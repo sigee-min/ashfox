@@ -440,7 +440,10 @@ Load `assets.json` with `runtime.load_manifest` before loading the world. Call
 `cameraSpawn.camera` on load. Select another resolved record with
 `world.set_camera(record, subject)` or `world.apply_glb_camera(bytes, subject)`.
 The optional subject is a Node3D. A missing or offscreen subject uses the
-authored distance. `world.set_quality(tier)` changes the post and voice budgets.
+authored distance. Distance and aperture must fit positive Float32.
+The camera spec requires aperture ≥ 2⁻⁶⁴ to bound shader gain. A zero blur radius
+disables depth of field. Positive radii must be at least 2⁻¹¹⁵ pixels at 1080p
+so normalization stays finite even for a one-pixel-high view. `world.set_quality(tier)` changes the post and voice budgets.
 Dispose the world to restore the lens and release render resources and buses.
 
 CameraPost runs after transparency and leaves the scene in linear HDR. WorldGrade

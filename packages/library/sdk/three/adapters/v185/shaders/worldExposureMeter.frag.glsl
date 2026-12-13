@@ -2,9 +2,12 @@
 // Generated from packages/library/sdk/shader-core/camera.core.glsl (glsl); do not edit.
 // Signed radius: foreground is negative, background positive. Lengths share one unit.
 float ashfoxCircleOfConfusion(float depth, float focus, float focal, float fNumber, float pixelsPerMeter) {
-  float diameter = focal * focal * (depth - focus)
-    / (fNumber * max(focus - focal, 0.0001) * max(depth, 0.0001));
-  return 0.5 * pixelsPerMeter * diameter;
+  // Divide by the larger length first so either depth or focus can approach Float32 max.
+  float lensDistance = max(focus - focal, 0.0001);
+  float viewDistance = max(depth, 0.0001);
+  float defocus = (depth - focus) / max(lensDistance, viewDistance);
+  float diameter = focal * focal * defocus / min(lensDistance, viewDistance);
+  return 0.5 * pixelsPerMeter * diameter / fNumber;
 }
 
 float ashfoxMeterWeight(vec2 uv, float centerWeighted) {

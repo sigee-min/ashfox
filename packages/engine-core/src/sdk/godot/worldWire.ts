@@ -1,4 +1,8 @@
-import { CAMERA_LENS_WIRE, CAMERA_EXPOSURE_WIRE } from '../../../../library/sdk/spec/camera';
+import {
+  CAMERA_LENS_LIMITS,
+  CAMERA_LENS_WIRE,
+  CAMERA_EXPOSURE_WIRE,
+} from '../../../../library/sdk/spec/camera';
 import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/spec/worldManifest';
 import { wireRequired } from '../../../../library/sdk/spec/wire';
 import {
@@ -165,7 +169,8 @@ export const buildGodotWire = (rules: AmbientRules = AMBIENT_PRESET_RULES): stri
   [
     buildMainGodotWire(rules).replace(
       '\t# @ashfox:camera-wire',
-      readSdkCoreFile('godot', 'camera_wire.gd'),
+      `\tconst LENS := ${JSON.stringify(CAMERA_LENS_LIMITS)}\n` +
+        readSdkCoreFile('godot', 'camera_wire.gd'),
     ),
     injectRequiredMarker(
       readSdkCoreFile('godot', 'ambience_wire.gd'),

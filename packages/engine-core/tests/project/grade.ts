@@ -101,7 +101,7 @@ function native(source: string) {
 
 // Run the emitted camera store and final exposure on a uniform, in-focus patch.
 // One bloom level reproduces the same patch when upsampled.
-function verifyCameraBloom(godot: string, threshold: number) {
+function cameraPipeline(godot: string) {
   const camera: string = JSON.parse(godot.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
   assert.match(camera, /if \(c\.automatic == 0\.0\) ev = 0\.0;/);
   assert.match(godot, /as WorldGrade\)\.camera = _camera_effect/);
@@ -131,6 +131,57 @@ function verifyCameraBloom(godot: string, threshold: number) {
     exp2: (v: GlslValue) => 2 ** Number(v),
     log2: (v: GlslValue) => Math.log2(Number(v)),
   };
+  return { kernel, ops };
+}
+
+function verifyCameraHighlights(godot: string) {
+  const { kernel, ops } = cameraPipeline(godot);
+  assert.match(godot, /imageStore\(frame,p,vec4\(c,src\.a\)\)/);
+  const white = [255, 255, 255] as const;
+  const grade = { coolRgb: white, warmRgb: white, saturation: 1, contrast: 1 };
+  const neutral = native(godot);
+  for (const stop of [-126, 0, 15, 16, 127]) {
+    for (const [bias, adapted] of [
+      [stop, 0],
+      [0, stop],
+    ] as const) {
+      const rgb = [1, 4, 65504];
+      const scene = evaluateKernel(
+        kernel,
+        'scenePatch',
+        [rgb, [0.5, 0.5], bias, adapted],
+        ops,
+        Math.fround,
+      );
+      assert.deepEqual(scene, rgb);
+      const gain = evaluateKernel(kernel, 'cameraGain', [bias, adapted], ops, Math.fround);
+      const ev = evaluateKernel(kernel, 'gradeEv', [0, gain], ops, Math.fround);
+      const exposed = evaluateKernel(
+        godot,
+        'displayLinear',
+        [scene, white, white, 1, 1, ev],
+        {
+          ...ops,
+          gradeTint: (v) => v,
+          neutralGrade: (v) => v,
+        },
+        Math.fround,
+      );
+      assert.ok(Array.isArray(exposed));
+      assert.deepEqual(
+        exposed,
+        rgb.map((channel) => Math.min(128, channel * 2 ** stop)),
+      );
+      const output = neutral(exposed, grade);
+      assert.ok(
+        output.every((channel) => Number.isFinite(channel) && channel >= 0 && channel <= 1),
+      );
+    }
+  }
+}
+
+function verifyCameraBloom(godot: string, threshold: number) {
+  const { kernel, ops } = cameraPipeline(godot);
   const target = 1;
   function render(level: number, attached: boolean) {
     const rgb = [level, level, level];
@@ -162,6 +213,7 @@ function verifyBloom(unity: string, godot: string, runtime: string) {
   const threshold = Number(/BloomThreshold = ([\d.]+)f/.exec(runtime)?.[1]);
   assert.equal(threshold, 1.25);
   verifyCameraBloom(godot, threshold);
+  verifyCameraHighlights(godot);
   assert.match(
     runtime,
     /"_AshfoxBloom", new Vector4\(AshfoxSdkTuning.BloomThreshold,\s+AshfoxSdkTuning.BloomStrength/,
