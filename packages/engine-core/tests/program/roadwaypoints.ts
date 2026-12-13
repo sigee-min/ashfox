@@ -78,10 +78,10 @@ assert.deepEqual(adjusted, [
 assert.deepEqual(insertMissedBridgeWaypoints(spline, spline.pts2d, misses.reverse()), adjusted);
 assert.equal(insertMissedBridgeWaypoints(spline, spline.pts2d, [bridge(45, 0)]), null);
 
-const measureMerge = (n: number) => {
+const measureMerge = (n: number, retrace = false) => {
   let reads = 0,
     tailReads = 0;
-  const points = Array.from({ length: n + 1 }, (_, i): Xz => [i * 10, 0]);
+  const points = Array.from({ length: n + 1 }, (_, i): Xz => [(retrace ? i % 2 : i) * 10, 0]);
   const pts2d = new Proxy(points, {
     get(target, key, receiver) {
       if (key !== 'length') reads++;
@@ -98,10 +98,52 @@ const measureMerge = (n: number) => {
   const bridges = Array.from({ length: n }, (_, i) => bridge(9 - i / n, 6));
   const merged = insertMissedBridgeWaypoints({ pts2d, legEnds }, waypoints, bridges)!;
   assert.equal(merged.length, 2 * n + 1);
+  assert.deepEqual(
+    merged.slice(1, n + 1),
+    bridges.reverse().map(({ x, z }) => [x, z]),
+  );
   assert.deepEqual(merged.slice(n + 1), points.slice(1));
   assert.equal(tailReads, n + 1);
   assert.ok(reads <= 5 * n);
   return reads;
+};
+
+const exhaustiveDiagonal = (points: readonly Xz[], bridges: ReturnType<typeof bridge>[]) => {
+  const hits = bridges.map(({ x, z }) => {
+    let best = { distance: Infinity, segment: -1, t: 0 };
+    for (let i = 0; i < points.length - 1; i++) {
+      const [a, b] = points[i]!;
+      const step = points[i + 1]![0] - a;
+      // Both axes have the same step and every projection lies inside the segment.
+      const t = ((x - a) * step + (z - b) * step) / (2 * step * step);
+      const distance = Math.hypot(x - (a + t * step), z - (b + t * step));
+      if (distance < best.distance) best = { distance, segment: i, t };
+    }
+    assert.ok(best.distance > 3.5);
+    return { ...best, point: [x, z] };
+  });
+  hits.sort((a, b) => a.segment - b.segment || a.t - b.t);
+  return points.flatMap((point, i) => [
+    point,
+    ...hits.filter((hit) => hit.segment === i).map((hit) => hit.point),
+  ]);
+};
+
+const measureDiagonal = (n: number) => {
+  const points = Array.from({ length: n + 1 }, (_, i): Xz => [10 * (i % 2), 10 * (i % 2)]);
+  const bridges = Array.from({ length: n }, (_, i) => bridge(2 + i / n, 8)).reverse();
+  let reads = 0;
+  const pts2d = new Proxy(points, {
+    get(target, key, receiver) {
+      if (key !== 'length') reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const legEnds = points.slice(1).map((_, i) => i + 1);
+  const merged = insertMissedBridgeWaypoints({ pts2d, legEnds }, points, bridges);
+  assert.deepEqual(merged, exhaustiveDiagonal(points, bridges));
+  // Indexing reads two endpoints per segment, then each projection reads two more.
+  return (reads - 2 * n) / 2;
 };
 
 const { village } = makeFixtureVillage('medieval_town', 0, 0);
@@ -156,6 +198,52 @@ export const verifyWaypoints = () => {
     checkSuggestions(n);
     verifyClearance(n);
   }
-  const small = measureMerge(128);
-  assert.ok(measureMerge(256) <= 2.1 * small);
+  for (const retrace of [true, false]) {
+    const small = measureMerge(128, retrace);
+    assert.ok(measureMerge(256, retrace) <= 2.1 * small);
+  }
+  const projections = measureDiagonal(128);
+  assert.ok(measureDiagonal(256) <= 2 * projections);
+  // Equal projections, including zero-length segments, use the earliest leg.
+  const tie = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [0, 10],
+    [0, 10],
+  ] as const;
+  const path = { pts2d: tie, legEnds: [1, 2, 3, 4] };
+  assert.deepEqual(insertMissedBridgeWaypoints(path, tie, [bridge(-5, 10), bridge(5, 5)]), [
+    [0, 0],
+    [5, 5],
+    [10, 0],
+    [10, 10],
+    [-5, 10],
+    [0, 10],
+    [0, 10],
+  ]);
+  // The later diagonal has the lower box bound, but ties the first segment at distance 5.
+  const folded = [
+    [-5, -10],
+    [-5, 15],
+    [10, -5],
+  ] as const;
+  assert.deepEqual(
+    insertMissedBridgeWaypoints({ pts2d: folded, legEnds: [1, 2] }, folded, [bridge(0, 0)]),
+    [folded[0], [0, 0], folded[1], folded[2]],
+  );
+  const zero = [
+    [0, 0],
+    [0, 0],
+    [10, 0],
+  ] as const;
+  assert.deepEqual(
+    insertMissedBridgeWaypoints({ pts2d: zero, legEnds: [1, 2] }, zero, [bridge(-5, 0)]),
+    [
+      [0, 0],
+      [-5, 0],
+      [0, 0],
+      [10, 0],
+    ],
+  );
 };

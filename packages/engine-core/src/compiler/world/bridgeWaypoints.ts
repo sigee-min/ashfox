@@ -5,26 +5,41 @@ import type { Xz } from './roadWaypoints';
 import type { WorldXzBounds } from './spatialBins';
 
 type Bridge = Pick<RoadBridgeZone, 'x' | 'z' | 'width'>;
-type Range = WorldXzBounds &
-  ({ readonly segment: number } | { readonly left: Range; readonly right: Range });
+type Range = WorldXzBounds & { readonly start: number } & (
+    { readonly left: null } | { readonly left: Range; readonly right: Range }
+  );
 
-// Split contiguous runs, sharing the knot at the split. No sorting or copying of spline samples.
-const buildRange = (points: readonly Xz[], start: number, end: number): Range => {
-  if (end - start <= 1) {
+// Keep the earliest segment in each direction. Reversing the projection can
+// round its distance differently, so both directions participate in the search.
+const segmentRanges = (points: readonly Xz[]): Range[] => {
+  const seen = new Set<string>();
+  const leaves: Range[] = [];
+  const count = Math.max(1, points.length - 1);
+  for (let start = 0; start < count; start++) {
     const [x, z] = points[start]!;
-    const [bx, bz] = points[end]!;
-    return {
-      segment: start,
+    const [bx, bz] = points[start + 1] ?? points[start]!;
+    const key = `${x},${z},${bx},${bz}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    leaves.push({
+      start,
+      left: null,
       minX: Math.min(x, bx),
       maxX: Math.max(x, bx),
       minZ: Math.min(z, bz),
       maxZ: Math.max(z, bz),
-    };
+    });
   }
+  return leaves;
+};
+
+const buildRange = (leaves: readonly Range[], start: number, end: number): Range => {
+  if (end - start === 1) return leaves[start]!;
   const mid = Math.floor((start + end) / 2);
-  const left = buildRange(points, start, mid);
-  const right = buildRange(points, mid, end);
+  const left = buildRange(leaves, start, mid);
+  const right = buildRange(leaves, mid, end);
   return {
+    start: left.start,
     left,
     right,
     minX: Math.min(left.minX, right.minX),
@@ -51,9 +66,9 @@ const project = (points: readonly Xz[], segment: number, { x, z }: Bridge) => {
 const nearest = (points: readonly Xz[], root: Range, bridge: Bridge) => {
   let best = { distance: Infinity, segment: Infinity, t: 0 };
   const visit = (node: Range, bound: number): void => {
-    if (bound > best.distance) return;
-    if ('segment' in node) {
-      const hit = project(points, node.segment, bridge);
+    if (bound > best.distance || (bound === best.distance && node.start >= best.segment)) return;
+    if (!node.left) {
+      const hit = project(points, node.start, bridge);
       if (
         hit.distance < best.distance ||
         (hit.distance === best.distance && hit.segment < best.segment)
@@ -88,7 +103,8 @@ export const insertMissedBridgeWaypoints = (
   bridges: readonly Bridge[],
 ): Xz[] | null => {
   if (!bridges.length || !pts2d.length) return null;
-  const root = buildRange(pts2d, 0, pts2d.length - 1);
+  const leaves = segmentRanges(pts2d);
+  const root = buildRange(leaves, 0, leaves.length);
   const misses: Miss[] = [];
   for (const bridge of bridges) {
     const { distance, segment, t } = nearest(pts2d, root, bridge);

@@ -149,6 +149,7 @@ const verifySwitchbacks = () => {
   const opts = {
     maxSlope: 0.22,
     roadWidth: 3,
+    nearOtherDeck: () => false,
     waypoints: pts.filter((_, i) => !(i % 24)),
     gridSize,
     size: 256,

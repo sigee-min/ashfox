@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { compileModelGlbBytes } from '@ashfox/engine-core';
-import { Group, PerspectiveCamera, Scene } from 'three';
+import { Group, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { exportProject } from '../../../../packages/engine-core/tests/export/fixture';
 import { VALID_ASSET_SOURCE } from '../../../../packages/engine-core/tests/program/asset/fixture';
 import { GifFrameRecorder } from '../../../../packages/render-core/src/capture/gifRecorder';
@@ -180,6 +180,7 @@ test('build GIF compiles once and reveals independent clay and textured parts', 
   const surface = {
     scene,
     camera: new PerspectiveCamera(),
+    focusTarget: new Vector3(),
     forward: document.settings.forward,
     width: 640,
     height: 360,

@@ -1,3 +1,4 @@
+import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
 import { verifyRoadRouting } from './roadrouting';
 import { verifyRoadScratch, measureGrading } from './roadscratch';
 import assert from 'node:assert/strict';
@@ -112,7 +113,7 @@ const testStandingWaterBeatsRoadMask = (): void => {
     surfaceIndex: 0,
     riverMask: new Float32Array(n * n),
     waterLevel: lakeLevel,
-    bridges: [],
+    bridgeReach: indexBridgeReach([]),
     lockedPads: new Uint8Array(n * n),
     gridSize: n,
     size: 32,
@@ -243,6 +244,7 @@ world grade_scratch {
 
   const makeContext = (): RoadCompileCtx => ({
     source,
+    bridges: indexRoadBridges(source),
     regions: new Map(),
     settlements: new Map(),
     buildings: new Uint8Array(count),

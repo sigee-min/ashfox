@@ -68,10 +68,35 @@ const segmentCost = (a: Point, b: Point, grid: Parameters<typeof gradeBounds>[2]
 const stepPoint = ([x, z]: Xz, [bx, bz]: Xz, t: number): Point =>
   t === 1 ? [bx, 0, bz] : [x + (bx - x) * t, 0, z + (bz - z) * t];
 
+type RoadStage = 'waypoints' | 'resolved';
+const visitRoadCosts = (
+  grid: Grid,
+  path: RoadPath,
+  points: readonly Xz[],
+  stage: RoadStage,
+  charge: (cost: number) => void,
+) => {
+  const stamp = { ...grid, profile: roadProfile(path, grid.cellSize) };
+  const reach = roadSlabReach(path.item.width);
+  for (let i = 1; i < points.length; i++) {
+    const [x, z] = points[i - 1]!;
+    const [bx, bz] = points[i]!;
+    const count =
+      stage === 'waypoints' ? roadSegmentCount(Math.hypot(bx - x, bz - z), grid.cellSize) : 1;
+    let a: Point = [x, 0, z];
+    for (let step = 1; step <= count; step++) {
+      const b = stepPoint(points[i - 1]!, points[i]!, step / count);
+      charge(segmentCost(a, b, stamp, reach));
+      a = b;
+    }
+  }
+};
+
 /** Estimate straight legs at spline spacing before A*. Each resolved pass independently
  * charges the actual clipped rectangles, including visits to previously covered cells. */
 export const createRoadBudget = (grid: Grid, file: string) => {
   let remaining = WORLD_ROAD_MAX_RASTER_CELLS;
+  const estimates = new Map<RoadPath['item'], number>();
   const charge = (path: RoadPath, cost: number) => {
     remaining -= cost;
     if (remaining < 0)
@@ -82,21 +107,12 @@ export const createRoadBudget = (grid: Grid, file: string) => {
         path.item.name,
       );
   };
-  return (path: RoadPath, points: readonly Xz[], stage: 'waypoints' | 'resolved') => {
+  return (path: RoadPath, points: readonly Xz[], stage: RoadStage) => {
     if (!roadTraits(path).grade) return;
-    const stamp = { ...grid, profile: roadProfile(path, grid.cellSize) };
-    const reach = roadSlabReach(path.item.width);
-    for (let i = 1; i < points.length; i++) {
-      const [x, z] = points[i - 1]!;
-      const [bx, bz] = points[i]!;
-      const count =
-        stage === 'waypoints' ? roadSegmentCount(Math.hypot(bx - x, bz - z), grid.cellSize) : 1;
-      let a: Point = [x, 0, z];
-      for (let step = 1; step <= count; step++) {
-        const b = stepPoint(points[i - 1]!, points[i]!, step / count);
-        charge(path, segmentCost(a, b, stamp, reach));
-        a = b;
-      }
-    }
+    // An adjusted path replaces its reservation. Resolved visits are always additive.
+    if (stage === 'waypoints') remaining += estimates.get(path.item) ?? 0;
+    const before = remaining;
+    visitRoadCosts(grid, path, points, stage, (cost) => charge(path, cost));
+    if (stage === 'waypoints') estimates.set(path.item, before - remaining);
   };
 };

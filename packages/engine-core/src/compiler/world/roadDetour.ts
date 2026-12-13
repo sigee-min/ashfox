@@ -17,12 +17,7 @@ export interface SwitchbackOpts {
   readonly roadMask?: Float32Array;
   readonly blocked: (index: number) => boolean;
   readonly repelled: (index: number) => boolean;
-  readonly otherBridges?: readonly {
-    readonly x: number;
-    readonly z: number;
-    readonly span: number;
-    readonly width: number;
-  }[];
+  readonly nearOtherDeck: (x: number, z: number) => boolean;
   readonly zones?: readonly {
     readonly minX: number;
     readonly minZ: number;
@@ -60,9 +55,6 @@ export const sampleSafeElev = (p: Pt2, opts: SwitchbackOpts): number => {
   return Math.max(raw, floor);
 };
 
-const isNearAnyDeck = (x: number, z: number, list?: SwitchbackOpts['otherBridges']): boolean =>
-  Boolean(list?.some((b) => Math.hypot(x - b.x, z - b.z) <= b.span * 0.5 + b.width * 0.5 + 4.0));
-
 const isCellClearForDetour = (
   x: number,
   z: number,
@@ -72,7 +64,6 @@ const isCellClearForDetour = (
 ): boolean => {
   const lim = opts.size * 0.5 - 8;
   if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
-  if (isNearAnyDeck(x, z, opts.otherBridges)) return false;
   if (plans.some((b) => isNearBridge([x, z], b))) return false;
   if (
     opts.zones?.some(
@@ -141,7 +132,7 @@ const isDetourStepClear = (
   opts: SwitchbackOpts,
 ): 'skip' | 'ok' | 'bad' => {
   const [px, pz] = pt;
-  if (isNearAnyDeck(px, pz, opts.otherBridges)) return 'bad';
+  if (opts.nearOtherDeck(px, pz)) return 'bad';
   if (
     Math.hypot(px - startPt[0], pz - startPt[1]) < endGuard ||
     Math.hypot(px - endPt[0], pz - endPt[1]) < endGuard

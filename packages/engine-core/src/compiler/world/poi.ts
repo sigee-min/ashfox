@@ -1,5 +1,5 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
-import { bridgeAxisNear, snapBridgeDirection } from './bridgeDeck';
+import { snapBridgeDirection } from './bridgeDeck';
 import { buildBridgePierCoords, orderRoadBridges, type ResolvedBridgePlan } from './bridgeSynth';
 import { snapBridgeAt, snapEvenBridgeSpan } from './bridgeWiden';
 import type { WorldCompiledBridge, WorldCompiledPoi, WorldCompiledRoad } from './contract';
@@ -234,28 +234,13 @@ export const compileExplicitBridges = (
   heights: Float32Array,
   roads: readonly WorldCompiledRoad[],
   gridSize: number,
-  resolvedPlans?: readonly ResolvedBridgePlan[],
+  plans: readonly ResolvedBridgePlan[],
   floodFloor?: Float32Array,
   waterLevel?: Float32Array,
   riverMask?: Float32Array,
 ): readonly WorldCompiledBridge[] => {
   const { size, chunkSize } = source.terrain;
   const roadByName = new Map(roads.map((r) => [r.name, r]));
-  const plans: readonly ResolvedBridgePlan[] =
-    resolvedPlans ??
-    source.bridges.map((b) => {
-      const road = roadByName.get(b.onRoad);
-      return {
-        name: b.name,
-        onRoad: b.onRoad,
-        at: b.at,
-        direction: bridgeAxisNear(road?.points ?? [], b.at[0], b.at[1], b.span),
-        span: b.span,
-        width: b.width ?? road?.width ?? 5,
-        style: b.style,
-        auto: false,
-      };
-    });
   const compiled = orderBridgePlans(plans, roadByName).map((plan) =>
     compileSingleBridge(
       plan,

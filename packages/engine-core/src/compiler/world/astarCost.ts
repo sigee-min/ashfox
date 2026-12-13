@@ -33,7 +33,7 @@ export interface AStarCostOpts {
   readonly waterLevel: Float32Array;
   readonly repelled: (index: number) => boolean;
   readonly selfAvoid: ReadonlySet<number>;
-  readonly bridges?: readonly { readonly x: number; readonly z: number; readonly span: number }[];
+  readonly bridgeEdge: ((x: number, z: number) => boolean) | null;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -101,12 +101,12 @@ const computeSlopeMultiplier = (slope: number, softCap: number, maxSlope: number
 };
 
 const isOnAnyBridge = (opts: AStarCostOpts, next: number): boolean => {
-  if (!opts.bridges?.length) return false;
+  if (!opts.bridgeEdge) return false;
   const nx = next % opts.gridSize;
   const nz = (next - nx) / opts.gridSize;
   const wx = gridWorldCoord(nx, opts.gridSize, opts.size);
   const wz = gridWorldCoord(nz, opts.gridSize, opts.size);
-  return opts.bridges.some((b) => Math.hypot(wx - b.x, wz - b.z) <= b.span * 0.55);
+  return opts.bridgeEdge(wx, wz);
 };
 
 const edgeWaterPenalty = (opts: AStarCostOpts, next: number): number => {

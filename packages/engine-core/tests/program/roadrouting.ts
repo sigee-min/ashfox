@@ -1,3 +1,5 @@
+import { verifyRoadGuards } from './roadguards';
+import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
 import { findWorldPath } from '../support/navpath';
 import { THROUGH_WORLD } from '../support/subworld';
 import { compileTestWorld } from '../support/world';
@@ -45,6 +47,7 @@ const n = 65,
 const at = (x: number, z: number) => (z + 32) * n + x + 32;
 const context = (): RoadCompileCtx => ({
   source,
+  bridges: indexRoadBridges(source),
   regions: new Map(),
   settlements: new Map(),
   buildings: new Uint8Array(count),
@@ -166,7 +169,7 @@ const verifyObstacles = () => {
     size: 64,
     surfaceIndex: 2,
     repelled: () => false,
-    bridges: [],
+    bridgeReach: indexBridgeReach([]),
   } as const;
   const endpoints = [
     [1.8, 0],
@@ -486,6 +489,7 @@ export const verifyRoadRouting = (hf: WorldHeightfield, settlement: WorldCompile
   verifyEntryLinks(hf, settlement);
   verifyTunnelNavigation();
   verifyNavDetour(hf);
+  verifyRoadGuards(context);
   verifyExemptions(10);
   verifyExemptions(12);
   verifyObstacles();
