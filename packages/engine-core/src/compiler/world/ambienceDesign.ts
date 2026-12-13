@@ -277,14 +277,18 @@ const parseAreaList = (
   file: string,
   label: string,
   span: SourceSpan,
-): readonly AmbienceAreaRuleEntry[] =>
-  Object.freeze(
-    raw.split('|').map((item) => {
-      const { preset, parts } = ruleComponents(item.trim(), 2, file, span, label);
-      const stages = parts[1]!.split(',').map((stage) => stage.trim());
-      return Object.freeze({ preset, stageMask: parseStageMask(stages, file, label, span) });
-    }),
+): readonly AmbienceAreaRuleEntry[] => {
+  // Each AreaRules key owns one region and geometry. Only stages vary within a preset.
+  const masks = new Map<AmbiencePresetId, number>();
+  for (const item of raw.split('|')) {
+    const { preset, parts } = ruleComponents(item.trim(), 2, file, span, label);
+    const stages = parts[1]!.split(',').map((stage) => stage.trim());
+    masks.set(preset, (masks.get(preset) ?? 0) | parseStageMask(stages, file, label, span));
+  }
+  return Object.freeze(
+    Array.from(masks, ([preset, stageMask]) => Object.freeze({ preset, stageMask })),
   );
+};
 
 const parseAreaRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
   const biomeRules: Record<string, readonly AmbienceAreaRuleEntry[]> = {};

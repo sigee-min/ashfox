@@ -221,12 +221,16 @@ type WetClampEnv = Pick<
 
 export const RIVER_BANK_BUFFER_M = 4.0;
 
+export const isSeaCell = (height: number, seaLevel: number): boolean => height <= seaLevel + 0.5;
+
 export const isWetCell = (
   env: Pick<VillageTerrainEnv, 'baseHeights' | 'riverMask' | 'waterLevel' | 'seaLevel'>,
   idx: number,
 ): boolean => {
   const h = env.baseHeights[idx]!;
-  return h <= env.seaLevel + 0.5 || env.riverMask[idx]! >= 0.12 || env.waterLevel[idx]! >= h - 0.1;
+  return (
+    isSeaCell(h, env.seaLevel) || env.riverMask[idx]! >= 0.12 || env.waterLevel[idx]! >= h - 0.1
+  );
 };
 
 export const isRiverChannelCell = (

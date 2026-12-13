@@ -1,3 +1,4 @@
+import { usesShorelineSite } from './village/districts';
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldSettlementSpec, WorldSourceUnit } from '../../project/world/contract';
 import { gridWorldCoord } from './noise';
@@ -51,14 +52,14 @@ const applyEnvelopeCell = (
   outerR: number,
   lockR: number,
   targetE: number,
-  isHarbor: boolean,
+  preserveShore: boolean,
   useDeflect: boolean,
   seaLevel: number,
   heights: Float32Array,
   siteLocked: Uint8Array,
 ): void => {
   const curH = heights[idx]!;
-  if (isHarbor && curH <= seaLevel + 1.5) return;
+  if (preserveShore && curH <= seaLevel + 1.5) return;
   const t =
     dist <= coreR
       ? 1
@@ -88,7 +89,7 @@ interface EnvelopeStampArgs {
   readonly lockR: number;
   readonly outerR: number;
   readonly targetE: number;
-  readonly isHarbor: boolean;
+  readonly preserveShore: boolean;
   readonly useDeflect: boolean;
 }
 
@@ -112,7 +113,7 @@ const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
         a.outerR,
         a.lockR,
         a.targetE,
-        a.isHarbor,
+        a.preserveShore,
         a.useDeflect,
         a.seaLevel,
         a.heights,
@@ -122,20 +123,24 @@ const stampSiteEnvelopeGrid = (a: EnvelopeStampArgs): void => {
   }
 };
 
-const resolveEnvelopeRadii = (spec: WorldSettlementSpec, isHarbor: boolean, pioneer: boolean) => {
+const resolveEnvelopeRadii = (
+  spec: WorldSettlementSpec,
+  preserveShore: boolean,
+  pioneer: boolean,
+) => {
   const smallPad =
     !pioneer && spec.radius <= 20
       ? spec.radius + Math.min(6, Math.max(2, spec.flatten.blend * 0.5))
       : spec.radius;
-  const capped = isHarbor
+  const capped = preserveShore
     ? Math.max(10, Math.min(spec.radius * 0.72, 22))
     : Math.max(10, Math.min(smallPad, 26));
   const coreR = pioneer
-    ? isHarbor
+    ? preserveShore
       ? Math.max(10, Math.round(spec.radius * 0.85))
       : Math.max(10, spec.radius)
     : capped;
-  const lockR = isHarbor ? coreR * 0.85 : coreR;
+  const lockR = preserveShore ? coreR * 0.85 : coreR;
   const outerR = pioneer
     ? coreR + Math.max(10, Math.min(28, spec.flatten.blend))
     : coreR + Math.min(10, Math.max(5, spec.flatten.blend * 0.6));
@@ -146,15 +151,15 @@ const applySingleSiteEnvelope = (
   exclusions: SiteExclusions,
   seaLevel: number,
   spec: WorldSettlementSpec,
+  preserveShore: boolean,
   heights: Float32Array,
   siteLocked: Uint8Array,
   gridSize: number,
   size: number,
   cellSize: number,
 ): void => {
-  const isHarbor = spec.village?.districts?.includes('harbor_quay') ?? false;
   const pioneer = spec.flatten.elevation !== undefined;
-  const { coreR, lockR, outerR } = resolveEnvelopeRadii(spec, isHarbor, pioneer);
+  const { coreR, lockR, outerR } = resolveEnvelopeRadii(spec, preserveShore, pioneer);
   const targetE =
     spec.flatten.elevation ??
     Math.max(
@@ -176,14 +181,14 @@ const applySingleSiteEnvelope = (
     lockR,
     outerR,
     targetE,
-    isHarbor,
+    preserveShore,
     useDeflect: !pioneer,
   });
 };
 
 /**
  * Applies a coarse pre-hydrology site envelope and deflection crown around settlements so rivers
- * route naturally around town cores and curtain walls while still kissing `harbor_quay` shores.
+ * route naturally around town cores and curtain walls while still preserving shoreline districts.
  */
 export const applyPreHydrologySiteEnvelopes = (
   source: WorldSourceUnit,
@@ -195,11 +200,14 @@ export const applyPreHydrologySiteEnvelopes = (
   const siteLocked = new Uint8Array(gridSize * gridSize);
   if (!source.settlements.length) return siteLocked;
   const exclusions = indexSiteExclusions(source, gridSize, size);
-  for (const spec of source.settlements) {
+  const terrain = { seaLevel: source.terrain.seaLevel, heights, gridSize, size, cellSize };
+  const shoreline = source.settlements.map((spec) => usesShorelineSite(spec, terrain));
+  for (const [i, spec] of source.settlements.entries()) {
     applySingleSiteEnvelope(
       exclusions,
       source.terrain.seaLevel,
       spec,
+      shoreline[i]!,
       heights,
       siteLocked,
       gridSize,

@@ -1,3 +1,7 @@
+import { collectSettlementBeds } from '../../src/compiler/world/village/ambientBeds';
+import { indexEnclosures } from '../../src/compiler/world/village/ambientEnclosures';
+import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
+import type { WorldAmbienceBed } from '../../../../packages/library/sdk/spec/ambience';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -210,4 +214,68 @@ const testMixerVectorsAndTiers = (): void => {
 
 testAmbienceModuleAndSounds();
 testMixerVectorsAndTiers();
+
+for (const regime of ['medieval_town', 'modern_urban'] as const) {
+  const { ambience } = resolveWorldAmbience('beds.ashfox', (path) => {
+    const src = readStd(path);
+    if (path !== virtualLibraryLogicalPath(WORLD_AMBIENCE_STD_MODULE)) return src;
+    return src
+      ?.replace(
+        'area_plaza: string = "plaza_crowd:day,dusk"',
+        'area_plaza: string = "plaza_crowd:day|plaza_crowd:day"',
+      )
+      .replace(
+        new RegExp(`settlement_${regime}: string = "[^"]+"`),
+        `settlement_${regime}: string = "plaza_crowd:night|plaza_crowd:dusk"`,
+      );
+  });
+  const beds: WorldAmbienceBed[] = [];
+  collectSettlementBeds(
+    [
+      {
+        name: 'square',
+        at: [0, 0],
+        regime,
+        radius: 40,
+        safeZone: 2,
+        padElevation: 5,
+        placements: [],
+        village: {
+          plan: 'plaza_ring',
+          center: 'well',
+          dressing: 'low',
+          plazaCenter: [0, 0],
+          plazaRadius: 8,
+          plazaElevation: 5,
+          lanes: [],
+          plinths: [],
+          exclusionMasks: [],
+          props: [
+            {
+              id: 'well',
+              kind: 'well',
+              asset: 'well',
+              position: [0, 5, 0],
+              scale: 1,
+              facingDeg: 0,
+            },
+          ],
+        },
+      },
+    ],
+    ambience,
+    indexEnclosures([]),
+    beds,
+  );
+  const r = regime === 'modern_urban' ? 30 : 18;
+  const { day, dusk, night } = AMBIENT_STAGE_BITS;
+  assert.deepEqual(
+    beds.map(({ region, stageMask, min, max, preset }) => [region, stageMask, min, max, preset]),
+    [
+      ['plaza:square', day, [-14, 5, -14], [14, 15, 14], 'plaza_crowd'],
+      ['settlement:square', night | dusk, [-r, 5, -r], [r, 15, r], 'plaza_crowd'],
+    ],
+  );
+}
+
 console.log('ambienceaudio tests ok');

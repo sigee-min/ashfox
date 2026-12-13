@@ -97,7 +97,7 @@ const checkDistricts = (): void => {
       );
       if (allowed) {
         const roles = allowed.split(', ');
-        for (const parcel of parcels) assert.ok(roles.includes(parcel.districtRole));
+        for (const parcel of parcels) assert.ok(roles.includes(parcel.districtName));
       }
     }
   }
@@ -161,12 +161,12 @@ const run = async (): Promise<void> => {
 
   const restricted: DistrictZoning = {
     ...urbanZoning,
-    allowed: ['market_ward', 'artisan_residential'],
+    allowed: { market_ward: 'market_ward', artisan_residential: 'artisan_residential' },
   };
   assert.equal(districtAt(restricted, [8, 0], 'avenue'), 'market_ward');
   assert.equal(
-    districtAt({ ...urbanZoning, allowed: ['harbor_quay'] }, [8, 0], 'avenue'),
-    'harbor_quay',
+    districtAt({ ...urbanZoning, allowed: { shoreline: 'harbor_quay' } }, [8, 0], 'avenue'),
+    'shoreline',
   );
 
   assert.equal(districtPenalty('hall', 'citadel_acropolis', 'modern_urban'), 0);

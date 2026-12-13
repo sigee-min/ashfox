@@ -1,3 +1,8 @@
+import type { WorldProduct, WorldRiver, WorldLake } from '../../src/compiler/world/contract';
+import {
+  resolveTriangleWaterBody,
+  sampleWaterMotion,
+} from '../../src/export/targets/gltf/world/worldWaterBody';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -232,6 +237,171 @@ const testThreeBindingAndClosedWire = (): void => {
   );
 };
 
+const triangle = (
+  product: WorldProduct,
+  x: number,
+  y: number,
+  z: number,
+  marine: number,
+  step: number,
+  cascade = false,
+) => {
+  const mesh = {
+    positions: [x - step, y, z - step, x + step, y, z - step, x, y, z + 2 * step],
+    depth: Array(3).fill(1 + marine),
+    indices: [0, 1, 2],
+    colors: [],
+    normals: [],
+    uvs: [],
+  };
+  return resolveTriangleWaterBody(mesh, product, 0, 1, 2, cascade, 3);
+};
+
+// Independent exhaustive reference for horizontal reaches, including point rivers.
+const exhaustive = (product: WorldProduct, x: number, y: number, z: number, marine: number) => {
+  if (marine >= 0.85) return 0;
+  let best = Infinity;
+  let id = 'sea';
+  for (const lake of product.lakes) {
+    const d = Math.hypot(x - lake.center[0], z - lake.center[1]);
+    if (Math.abs(y - lake.waterLevel) <= 2 && d <= lake.radius + 4 && d < best) {
+      best = d;
+      id = lake.id;
+    }
+  }
+  if (id === 'sea') {
+    for (const river of product.rivers) {
+      const xs = river.points.map((p) => p[0]);
+      const d = Math.hypot(
+        Math.max(0, Math.min(...xs) - x, x - Math.max(...xs)),
+        z - river.points[0]![2],
+      );
+      if (d <= Math.max(5, river.width / 2 + 3) && d < best) {
+        best = d;
+        id = river.id;
+      }
+    }
+  }
+  return product.water.findIndex((b) => b.id === id);
+};
+
+const testIndexedWater = () => {
+  const base = compileWithStdLook(parseWorldSource(WORLD_BASE(), 'water_probe.ashfox'));
+  const sea = { ...base.water[0]!, kind: 'ocean', id: 'sea', waveScale: 1 } as const;
+  const rivers: WorldRiver[] = [
+    {
+      id: 'long',
+      points: [
+        [-64, 0, -2],
+        [-16, 0, -2],
+        [64, 0, -2],
+      ],
+      width: 2,
+      maxFlow: 1,
+    },
+    { id: 'short', points: [[0, 0, 2]], width: 12, maxFlow: 1 },
+    {
+      id: 'point',
+      points: [
+        [40, 0, 12],
+        [40, 0, 12],
+      ],
+      width: 3,
+      maxFlow: 1,
+    },
+  ];
+  const lakes: WorldLake[] = [
+    { id: 'west', center: [-10, 20], radius: 10, waterLevel: 2, cellCount: 1 },
+    { id: 'east', center: [10, 20], radius: 6, waterLevel: 2, cellCount: 1 },
+  ];
+  const product: WorldProduct = {
+    ...base,
+    rivers,
+    lakes,
+    waterfalls: [],
+    water: [
+      sea,
+      ...rivers.map(({ id }, i) => ({
+        ...sea,
+        id,
+        kind: 'river' as const,
+        waveScale: 0.1 + i * 0.1,
+      })),
+      ...lakes.map(({ id }, i) => ({
+        ...sea,
+        id,
+        kind: 'lake' as const,
+        waveScale: 0.6 + i * 0.1,
+      })),
+    ],
+  };
+  for (const step of [1, 2, 4]) {
+    for (const [x, y, z] of [
+      [0, 0, 0],
+      [0, 0, 2],
+      [0, 0, 20],
+      [-24, 4, 20],
+      [-24, 4.01, 20],
+      [-24.001, 2, 20],
+      [40, 0, 17],
+      [64, 0, -2],
+      [65, 0, -2],
+      [-64, 0, -7],
+    ] as const) {
+      for (const marine of [0, 0.5, 0.84, 0.86]) {
+        assert.equal(
+          triangle(product, x, y, z, marine, step),
+          exhaustive(product, x, y, z, marine),
+        );
+        const fresh = product.water[x > 64 ? 0 : exhaustive(product, x, y, z, 0)]!;
+        const weight = fresh.kind === 'river' ? marine : 0;
+        assert.equal(
+          sampleWaterMotion(product, x, y, z, marine)[0],
+          fresh.waveScale * (1 - weight) + weight,
+        );
+      }
+    }
+  }
+  for (const count of [128, 256]) testDistantFeatures(product, count);
+};
+
+const testDistantFeatures = (product: WorldProduct, count: number) => {
+  let reads = 0;
+  const points = Array.from(
+    { length: count + 1 },
+    (_, i) =>
+      new Proxy<readonly [number, number, number]>([i, 0, 45], {
+        get(target, key) {
+          if (key === '0') reads++;
+          return Reflect.get(target, key);
+        },
+      }),
+  );
+  const lakes = Array.from({ length: count }, (_, i) => ({
+    ...product.lakes[0]!,
+    id: 'pond' + i,
+    get center(): readonly [number, number] {
+      reads++;
+      return [i, 45];
+    },
+  }));
+  const remote = {
+    ...product,
+    lakes,
+    rivers: [{ ...product.rivers[0]!, points }],
+    water: [...product.water, ...lakes.map(({ id }) => ({ ...product.water[4]!, id }))],
+  };
+  sampleWaterMotion(remote, 0, 0, 0, 0);
+  assert.ok(reads > 0);
+  reads = 0;
+  for (const x of [-64, 0, 64, 96]) {
+    assert.equal(triangle(remote, x, 0, -20, 0, 1), 0);
+    assert.equal(sampleWaterMotion(remote, x, 0, -20, 0)[0], 1);
+  }
+  assert.equal(reads, 0);
+};
+
+testIndexedWater();
 testStdWaterPresets();
 testShowcaseWorldWaterResolution();
 testOverridesAndErrors();

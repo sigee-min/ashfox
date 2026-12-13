@@ -287,6 +287,7 @@ export interface WorldCompiledParcel {
   readonly width: number;
   readonly depth: number;
   readonly elevation: number;
+  readonly districtName: string;
   readonly districtRole: WorldDistrictRole;
   readonly parcelKind: WorldParcelKind;
   readonly occupiedBy?: string;

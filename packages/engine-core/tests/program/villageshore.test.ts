@@ -1,17 +1,24 @@
 import assert from 'node:assert/strict';
 import type { VillageTerrainEnv, Xz } from '../../src/compiler/world/village/contract';
-import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
+import {
+  districtAt,
+  districtName,
+  type DistrictZoning,
+} from '../../src/compiler/world/village/districts';
 import { compileSettlementInfrastructure } from '../../src/compiler/world/village/infrastructure';
 import { detectWaterShoreEdges } from '../../src/compiler/world/village/streetContext';
 import { solveStreetGraph } from '../../src/compiler/world/village/streetGraph';
-import { parseWorldSource } from '../../src/project/world';
+import { applyPreHydrologySiteEnvelopes } from '../../src/compiler/world/hydroSite';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
 
-const source = parseWorldSource(`ashfox 1
+const site = (options: string) =>
+  parseWorldSource(`ashfox 1
 world shoreline_probe {
   terrain { size = 192u; chunk_size = 64u; seed = 1; sea_level = 0; }
   region plain { landform = continent; at = (0, 0); radius = 90; elevation = 12; climate = temperate; }
-  settlement harbor { at = (0, 0); radius = 40; tier = town; }
+  settlement harbor { at = (0, 0); radius = 40; tier = town; flatten { elevation = 9; } ${options} }
 }`);
+const source = site('');
 const spec = source.settlements[0]!;
 const center = spec.at;
 const elevation = 12;
@@ -48,6 +55,24 @@ for (const [axis, sign, orientation] of [
   [1, -1, '-Z'],
 ] as const) {
   const env = makeShoreTerrain(axis, sign);
+  const envelope = (options: string, waterFrom = 12) => {
+    const { heights, gridSize, size, cellSize } = makeShoreTerrain(axis, sign, waterFrom);
+    const locks = applyPreHydrologySiteEnvelopes(site(options), heights, gridSize, size, cellSize);
+    return { heights, locks };
+  };
+  const named = 'districts = [(fishers, shoreline), civic_plaza];';
+  const explicit = envelope('districts = [harbor_quay, civic_plaza];');
+  assert.deepEqual(envelope(named), explicit);
+  assert.deepEqual(envelope(''), explicit);
+  const inland = 'districts = [civic_plaza];';
+  const probe = 96 * 193 + 96 + sign * 12 * (axis === 0 ? 1 : 193);
+  assert.equal(explicit.heights[probe], -4);
+  assert.equal(envelope(inland).heights[probe], 9);
+  assert.deepEqual(envelope('', 100), envelope(inland, 100));
+  assert.deepEqual(envelope('plan = grid;'), envelope(inland));
+  assert.deepEqual(envelope('infill = false;'), envelope(inland));
+  assert.deepEqual(envelope(named + ' infill = false;'), explicit);
+
   const point = (normal: number, tangent: number): Xz =>
     axis === 0 ? [sign * normal, tangent] : [tangent, sign * normal];
   const segment = (tangent: number) => [point(21, tangent - 3), point(21, tangent + 3)];
@@ -82,7 +107,10 @@ for (const [axis, sign, orientation] of [
     regime,
     waterEdges: graph.waterEdgePoints,
   };
-  assert.equal(districtAt(zoning, point(15, 0), 'avenue'), 'harbor_quay', orientation);
+  assert.equal(districtAt(zoning, point(15, 0), 'avenue'), 'shoreline', orientation);
+  const custom = { ...zoning, allowed: site(named).settlements[0]!.village!.districts! };
+  assert.equal(districtName(custom, districtAt(custom, point(15, 0), 'avenue')), 'fishers');
+  assert.equal(districtName(zoning, 'shoreline'), 'harbor_quay');
   assert.equal(districtAt(zoning, center, 'avenue'), 'civic_plaza', orientation);
   const { quays } = compileSettlementInfrastructure(
     env,
@@ -114,4 +142,13 @@ for (const [axis, sign, orientation] of [
     [[point(27, -3), point(27, 3)]],
     orientation,
   );
+}
+for (const invalid of [
+  'fishers',
+  '(fishers, unknown)',
+  '(fishers, shoreline, x)',
+  '(fishers, shoreline), (fishers, civic_plaza)',
+  '(harbor_quay, civic_plaza)',
+]) {
+  assert.throws(() => site(`districts = [${invalid}];`), WorldInputError);
 }

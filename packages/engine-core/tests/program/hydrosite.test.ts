@@ -82,7 +82,11 @@ for (const harbor of [true, false]) {
     const spec: WorldSettlementSpec = {
       ...site,
       flatten: { blend: 8, elevation },
-      village: { plan: 'plaza_ring', center: 'well', districts: harbor ? ['harbor_quay'] : [] },
+      village: {
+        plan: 'plaza_ring',
+        center: 'well',
+        districts: harbor ? { shoreline: 'harbor_quay' } : { civic_plaza: 'civic_plaza' },
+      },
     };
     const unit = { ...source, terrain, settlements: [spec] };
     const heights = new Float32Array(65 ** 2).fill(12);

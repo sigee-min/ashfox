@@ -1,40 +1,33 @@
 import { clamp01 } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { radiusBounds, WorldBoundsIndex } from '../../../../compiler/world/spatialBins';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
 type ResolvedWaterBody = WorldProduct['water'][number];
+
+type Point = readonly [number, number, number];
+type Feature = { readonly index: number } & (
+  | {
+      readonly kind: 'waterfall' | 'river';
+      readonly a: Point;
+      readonly b: Point;
+      readonly halfW: number;
+    }
+  | { readonly kind: typeof FOUNTAIN; readonly x: number; readonly z: number }
+  | { readonly kind: 'lake'; readonly lake: WorldProduct['lakes'][number] }
+);
+const FOUNTAIN = 'fountain';
+const FOUNTAIN_RADIUS = 12;
+const LAKE_MARGIN = 4;
+// Include hits rounded onto an edge by the exact distance calculation.
+const SLACK = 1e-6;
 
 interface WaterBodySpatialIndex {
   readonly distinctLookCount: number;
   readonly seaIndex: number;
   readonly seaLevel: number;
-  readonly waterfalls: readonly {
-    readonly index: number;
-    readonly ax: number;
-    readonly az: number;
-    readonly bx: number;
-    readonly bz: number;
-    readonly halfW: number;
-  }[];
-  readonly fountains: readonly {
-    readonly index: number;
-    readonly x: number;
-    readonly z: number;
-    readonly r: number;
-  }[];
-  readonly lakes: readonly {
-    readonly index: number;
-    readonly cx: number;
-    readonly cz: number;
-    readonly r: number;
-    readonly waterLevel: number;
-  }[];
-  readonly rivers: readonly {
-    readonly index: number;
-    readonly points: readonly (readonly [number, number, number])[];
-    readonly halfW: number;
-  }[];
+  readonly features: WorldBoundsIndex<Feature>;
 }
 
 const WATER_BODY_INDEX_CACHE = new WeakMap<WorldProduct, WaterBodySpatialIndex>();
@@ -83,6 +76,71 @@ const buildLookIndexById = (
   return { idToIndex, distinctLookCount: canonicalByKey.size };
 };
 
+const addSegment = (
+  features: WorldBoundsIndex<Feature>,
+  kind: 'waterfall' | 'river',
+  index: number,
+  a: Point,
+  b: Point,
+  halfW: number,
+) => {
+  const pad = halfW + SLACK;
+  features.add(
+    {
+      minX: Math.min(a[0], b[0]) - pad,
+      maxX: Math.max(a[0], b[0]) + pad,
+      minZ: Math.min(a[2], b[2]) - pad,
+      maxZ: Math.max(a[2], b[2]) + pad,
+    },
+    { kind, index, a, b, halfW },
+  );
+};
+
+const indexRivers = (
+  features: WorldBoundsIndex<Feature>,
+  rivers: WorldProduct['rivers'],
+  ids: ReadonlyMap<string, number>,
+) => {
+  for (const river of rivers) {
+    const index = ids.get(river.id);
+    if (index === undefined) continue;
+    const { points, width } = river;
+    const halfW = Math.max(width * 0.5 + 3, 5);
+    if (points.length === 1) addSegment(features, 'river', index, points[0]!, points[0]!, halfW);
+    for (let i = 1; i < points.length; i++) {
+      addSegment(features, 'river', index, points[i - 1]!, points[i]!, halfW);
+    }
+  }
+};
+
+// WorldBoundsIndex returns candidates in insertion order, even across size tiers.
+// Insert by precedence, retaining source order within each class for distance ties.
+const indexFeatures = (product: WorldProduct, ids: ReadonlyMap<string, number>) => {
+  const features = new WorldBoundsIndex<Feature>();
+  for (const wf of product.waterfalls) {
+    const index = ids.get(wf.id);
+    if (index !== undefined)
+      addSegment(features, 'waterfall', index, wf.top, wf.bottom, Math.max(wf.width * 0.5 + 3, 6));
+  }
+  for (const s of product.source.settlements) {
+    const index = ids.get(`fountain_${s.name}`);
+    if (index === undefined || s.village?.center !== FOUNTAIN) continue;
+    const [x, z] = s.at;
+    features.add(radiusBounds(x, z, FOUNTAIN_RADIUS + SLACK), { kind: FOUNTAIN, index, x, z });
+  }
+  for (const lake of product.lakes) {
+    const index = ids.get(lake.id);
+    if (index !== undefined)
+      features.add(radiusBounds(...lake.center, lake.radius + LAKE_MARGIN + SLACK), {
+        kind: 'lake',
+        index,
+        lake,
+      });
+  }
+  indexRivers(features, product.rivers, ids);
+  return features;
+};
+
 const getWaterBodyIndex = (product: WorldProduct): WaterBodySpatialIndex => {
   const cached = WATER_BODY_INDEX_CACHE.get(product);
   if (cached) return cached;
@@ -91,148 +149,49 @@ const getWaterBodyIndex = (product: WorldProduct): WaterBodySpatialIndex => {
     distinctLookCount,
     seaIndex: idToIndex.get('sea') ?? -1,
     seaLevel: product.heightfield.seaLevel,
-    waterfalls: product.waterfalls
-      .filter((wf) => idToIndex.has(wf.id))
-      .map((wf) => ({
-        index: idToIndex.get(wf.id)!,
-        ax: wf.top[0],
-        az: wf.top[2],
-        bx: wf.bottom[0],
-        bz: wf.bottom[2],
-        halfW: Math.max(wf.width * 0.5 + 3, 6),
-      })),
-    fountains: product.source.settlements
-      .filter((s) => s.village?.center === 'fountain' && idToIndex.has(`fountain_${s.name}`))
-      .map((s) => ({
-        index: idToIndex.get(`fountain_${s.name}`)!,
-        x: s.at[0],
-        z: s.at[1],
-        r: 12,
-      })),
-    lakes: product.lakes
-      .filter((l) => idToIndex.has(l.id))
-      .map((l) => ({
-        index: idToIndex.get(l.id)!,
-        cx: l.center[0],
-        cz: l.center[1],
-        r: l.radius,
-        waterLevel: l.waterLevel,
-      })),
-    rivers: product.rivers
-      .filter((r) => idToIndex.has(r.id) && r.points.length > 0)
-      .map((r) => ({
-        index: idToIndex.get(r.id)!,
-        points: r.points,
-        halfW: Math.max(r.width * 0.5 + 3, 5),
-      })),
+    features:
+      distinctLookCount > 1 ? indexFeatures(product, idToIndex) : new WorldBoundsIndex<Feature>(),
   };
   WATER_BODY_INDEX_CACHE.set(product, index);
   return index;
 };
 
-const findWaterfallIndex = (
-  waterfalls: WaterBodySpatialIndex['waterfalls'],
-  wx: number,
-  wz: number,
-): number => {
-  let bestIdx = -1;
-  let bestDistSq = Infinity;
-  for (const wf of waterfalls) {
-    const dSq = distSqPointSeg2D(wx, wz, wf.ax, wf.az, wf.bx, wf.bz);
-    if (dSq <= wf.halfW * wf.halfW && dSq < bestDistSq) {
-      bestDistSq = dSq;
-      bestIdx = wf.index;
-    }
-  }
-  return bestIdx;
+const lakeDistance = (
+  lake: WorldProduct['lakes'][number],
+  x: number,
+  y: number,
+  z: number,
+  strongMarine: boolean,
+) => {
+  if (strongMarine || Math.abs(y - lake.waterLevel) > 2) return Infinity;
+  const d = Math.hypot(x - lake.center[0], z - lake.center[1]);
+  return d <= lake.radius + LAKE_MARGIN ? d : Infinity;
 };
 
-const findFountainIndex = (
-  fountains: WaterBodySpatialIndex['fountains'],
-  seaLevel: number,
-  wx: number,
-  wy: number,
-  wz: number,
-): number => {
-  if (wy <= seaLevel + 0.5) return -1;
-  for (const f of fountains) {
-    if ((wx - f.x) ** 2 + (wz - f.z) ** 2 <= f.r * f.r) return f.index;
-  }
-  return -1;
-};
-
-const findLakeIndex = (
-  lakes: WaterBodySpatialIndex['lakes'],
-  wx: number,
-  wy: number,
-  wz: number,
-): number => {
-  let bestIdx = -1;
-  let bestDist = Infinity;
-  for (const l of lakes) {
-    const d = Math.hypot(wx - l.cx, wz - l.cz);
-    if (d <= l.r + 4 && Math.abs(wy - l.waterLevel) <= 2.0 && d < bestDist) {
-      bestDist = d;
-      bestIdx = l.index;
-    }
-  }
-  return bestIdx;
-};
-
-const minRiverDistSq = (
-  points: readonly (readonly [number, number, number])[],
-  wx: number,
-  wz: number,
-): number => {
-  if (points.length === 1) {
-    const p = points[0]!;
-    return (wx - p[0]) ** 2 + (wz - p[2]) ** 2;
-  }
-  let best = Infinity;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const a = points[i]!;
-    const b = points[i + 1]!;
-    const dSq = distSqPointSeg2D(wx, wz, a[0], a[2], b[0], b[2]);
-    if (dSq < best) best = dSq;
-  }
-  return best;
-};
-
-const findRiverIndex = (
-  rivers: WaterBodySpatialIndex['rivers'],
-  wx: number,
-  wz: number,
-): number => {
-  let bestIdx = -1;
-  let bestDistSq = Infinity;
-  for (const r of rivers) {
-    const rDistSq = minRiverDistSq(r.points, wx, wz);
-    if (rDistSq <= r.halfW * r.halfW && rDistSq < bestDistSq) {
-      bestDistSq = rDistSq;
-      bestIdx = r.index;
-    }
-  }
-  return bestIdx;
-};
-
-const resolveFreshwaterIndex = (
-  idx: WaterBodySpatialIndex,
-  wx: number,
-  wy: number,
-  wz: number,
+const featureDistance = (
+  f: Feature,
+  x: number,
+  y: number,
+  z: number,
   isCascade: boolean,
   marine: number,
-  bestLakeIdx: number,
+  idx: WaterBodySpatialIndex,
 ): number => {
-  if (isCascade) {
-    const wfIdx = findWaterfallIndex(idx.waterfalls, wx, wz);
-    if (wfIdx >= 0) return wfIdx;
+  switch (f.kind) {
+    case FOUNTAIN:
+      return y > idx.seaLevel + 0.5 && (x - f.x) ** 2 + (z - f.z) ** 2 <= FOUNTAIN_RADIUS ** 2
+        ? 0
+        : Infinity;
+    case 'lake': {
+      return lakeDistance(f.lake, x, y, z, idx.seaIndex >= 0 && marine >= 0.85);
+    }
+    case 'river':
+    case 'waterfall': {
+      if (f.kind === 'river' ? marine >= 0.85 : !isCascade) return Infinity;
+      const d = distSqPointSeg2D(x, z, f.a[0], f.a[2], f.b[0], f.b[2]);
+      return d <= f.halfW * f.halfW ? d : Infinity;
+    }
   }
-  const fountainIdx = findFountainIndex(idx.fountains, idx.seaLevel, wx, wy, wz);
-  if (fountainIdx >= 0) return fountainIdx;
-  const strongMarine = idx.seaIndex >= 0 && marine >= 0.85;
-  if (bestLakeIdx >= 0 && !strongMarine) return bestLakeIdx;
-  return marine < 0.85 ? findRiverIndex(idx.rivers, wx, wz) : -1;
 };
 
 /** Returns true when `product.water` contains at least two distinct resolved water looks. */
@@ -251,11 +210,18 @@ const resolveWaterBodyIndexAt = (
   if (product.water.length <= 1) return 0;
   const idx = getWaterBodyIndex(product);
   if (idx.distinctLookCount <= 1) return 0;
-  const bestLakeIdx = findLakeIndex(idx.lakes, wx, wy, wz);
-  const freshIdx = resolveFreshwaterIndex(idx, wx, wy, wz, isCascade, marine, bestLakeIdx);
-  if (freshIdx >= 0) return freshIdx;
-  if (idx.seaIndex >= 0 && (marine >= 0.5 || wy <= idx.seaLevel + 0.35)) return idx.seaIndex;
-  return bestLakeIdx >= 0 ? bestLakeIdx : Math.max(idx.seaIndex, 0);
+  let best: Feature | undefined;
+  let distance = Infinity;
+  for (const { value } of idx.features.query(radiusBounds(wx, wz, 0))) {
+    if (best && best.kind !== value.kind) break;
+    const d = featureDistance(value, wx, wy, wz, isCascade, marine, idx);
+    if (d < distance) {
+      best = value;
+      distance = d;
+      if (d === 0) break;
+    }
+  }
+  return best?.index ?? Math.max(idx.seaIndex, 0);
 };
 
 const triangleMarineFraction = (

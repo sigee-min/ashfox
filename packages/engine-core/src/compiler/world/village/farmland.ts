@@ -1,5 +1,5 @@
 import { growPlacementBox } from '../siteGeometry';
-import { allowsDistrict } from './districts';
+import { allowsDistrict, districtName, type DistrictZoning } from './districts';
 import { hitsGameplayAnchor } from './reservations';
 import { WORLD_CROPS } from '../../../../../../packages/library/sdk/content/worldCrops';
 import type { WorldCompiledParcel } from '../contract';
@@ -100,7 +100,10 @@ export const planFarmPlots = (
 };
 
 /** The parcel record behind a farm plot, so masks and audits see fields like any other lot. */
-export const farmPlotParcel = (plot: WorldCompiledFarmPlot): WorldCompiledParcel => {
+export const farmPlotParcel = (
+  plot: WorldCompiledFarmPlot,
+  zoning: DistrictZoning,
+): WorldCompiledParcel => {
   const shape = {
     center: plot.center,
     streetFacingDeg: plot.facingDeg,
@@ -116,6 +119,7 @@ export const farmPlotParcel = (plot: WorldCompiledFarmPlot): WorldCompiledParcel
     frontageEdge: [boundary[3]!, boundary[2]!],
     elevation: plot.elevation,
     districtRole: FIELD_DISTRICT,
+    districtName: districtName(zoning, FIELD_DISTRICT),
     parcelKind: 'farmland_plot',
   };
 };
