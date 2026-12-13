@@ -285,8 +285,14 @@ assertRuleFailure(
   original.replace(key, key + '\n    ' + key.replace(':6', ':2')),
   'river_high_flow',
 );
+const assignment = key.replace(': string', '');
+const untyped = original.replace(key, assignment);
+assert.deepEqual(
+  manifest(() => untyped),
+  baseline,
+);
 assertRuleFailure(
-  original.replace('river_high_flow: string', 'river_high_flow'),
+  untyped.replace(assignment, assignment + '\n    ' + assignment.replace(':6', ':2')),
   'river_high_flow',
 );
 assertRuleFailure(

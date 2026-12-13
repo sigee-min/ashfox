@@ -125,20 +125,12 @@ const parseStageMask = (
   return mask;
 };
 
-const validateModuleAndReadImports = (
+const readImports = (
   statements: readonly AshfoxStatement[],
   file: string,
 ): Readonly<Record<string, string>> => {
   const out: Record<string, string> = {};
   for (const stmt of statements) {
-    if (
-      stmt.kind === 'export' &&
-      stmt.declaration.blockKind === 'design' &&
-      !stmt.declaration.typedDesign
-    ) {
-      const field = stmt.declaration.block.statements.find((field) => field.kind === 'assign');
-      if (field) failWorld(file, field.span, 'typed ambience rule field', field.path);
-    }
     if (stmt.kind !== 'import') continue;
     if (!isVirtualLibrarySpecifier(stmt.path) || !stmt.path.startsWith('std/sound/')) {
       failWorld(file, stmt.span, 'std/sound/* import specifier', stmt.path);
@@ -387,7 +379,7 @@ const parseAmbienceModule = (source: string, modulePath: string): ResolvedWorldA
   }
   const top = parsed.file?.top;
   if (!top || top.kind !== 'module') failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
-  const imports = validateModuleAndReadImports(top!.block.statements, modulePath);
+  const imports = readImports(top!.block.statements, modulePath);
   const { designs, typedDesigns } = extractExportedDesignData(
     top!.block.statements,
     (design, check, span) =>
