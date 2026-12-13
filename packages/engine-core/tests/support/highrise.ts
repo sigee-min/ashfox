@@ -79,7 +79,7 @@ const blocks = new Map(
   }),
 );
 
-export const compileBlock = (name: string) =>
+export const compileBlock = (name: string): ReturnType<typeof compileDirectoryStructure> =>
   compileDirectoryStructure(
     blocks,
     'structures/blocks/' + name + '.ashfox',
