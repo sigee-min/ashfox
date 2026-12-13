@@ -151,6 +151,8 @@ export const list = (value: unknown, min: number, max: number, path: string): un
   return value;
 };
 
+export const MAX_SOUND_SEQUENCES = 32;
+export const MAX_SEQUENCE_STEPS = 32;
 export const MAX_CONTROL_POINTS = 16;
 export const SOUND_ID_MAX_LENGTH = 32;
 

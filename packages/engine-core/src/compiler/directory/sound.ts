@@ -5,6 +5,7 @@ import { ImportDepth } from './importDepth';
 import { readUnit } from './cache';
 import {
   applySoundDefaults,
+  checkSoundSequenceCount,
   isSoundDecimal,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
@@ -71,6 +72,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     const file = state.files.get(filePath);
     if (!file) throw new Error(`${filePath}: sound.missing: Missing sound source`);
     const unit = readUnit(state.parsed, parseSoundUnit, file.source, filePath);
+    if (filePath === state.entryPath && unit.kind === 'sound') checkSoundSequenceCount(unit);
     if (filePath !== state.entryPath && unit.kind !== 'module') {
       throw new Error(`${filePath}: sound.expected-module: Import must refer to a sound module`);
     }
@@ -215,23 +217,21 @@ const resolveVoiceRef = (
   const resolved = resolveParamValue(designResolvedVoice, decl.params, (msg) => {
     throw new Error(`${decl.owner}: ${msg}`);
   }) as Record<string, unknown>;
+  Object.assign(placeholder, resolved, { id: assignedId });
   if (resolved.duck && typeof resolved.duck === 'object' && !Array.isArray(resolved.duck)) {
     const duck = { ...(resolved.duck as Record<string, unknown>) };
     duck.by = resolveVoiceRef(state, decl, duck.by, `voice.${decl.id}.duck.by`);
-    resolved.duck = duck;
+    placeholder.duck = duck;
   }
-  Object.assign(placeholder, resolved, { id: assignedId });
   return assignedId;
 };
 
 const resolveSequenceSteps = (
   state: SoundGraphState,
   decl: ResolvedSoundDecl,
-  outputId: string,
 ): Record<string, unknown> => {
   const { owner: ownerPath, params: ownerParams, id: sourceId } = decl;
-  const seqVal = { ...decl.value, id: outputId };
-  const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, seqVal);
+  const designResolvedSeq = resolveDesignRefsInSound(state, ownerPath, decl.value);
   const resolvedSeq = resolveParamValue(designResolvedSeq, ownerParams, (msg) => {
     throw new Error(`${ownerPath}: ${msg}`);
   }) as Record<string, unknown>;
@@ -293,14 +293,27 @@ const resolveRecipeGraph = (state: SoundGraphState) => {
     alias: null,
     params: root.params,
   };
+  const resolved = new Map<string, Record<string, unknown>>();
   const sequences = root.sequences.map((seq) => {
     state.usedDecls.add(`${state.entryPath}\u0000sequence\u0000${seq.id}`);
     const ref = seq.value.$seq;
-    const decl =
-      typeof ref === 'string'
-        ? resolveNamedDecl(state, scope, { name: ref, path: `sequence.${seq.id}` }, 'sequence')
-        : { ...scope, id: seq.id, value: seq.value };
-    return resolveSequenceSteps(state, decl, seq.id);
+    if (typeof ref !== 'string') {
+      const local = resolveSequenceSteps(state, { ...scope, id: seq.id, value: seq.value });
+      return { ...local, id: seq.id };
+    }
+    // Each reference is qualified by its import alias in this entry's scope.
+    let sequence = resolved.get(ref);
+    if (!sequence) {
+      const decl = resolveNamedDecl(
+        state,
+        scope,
+        { name: ref, path: `sequence.${seq.id}` },
+        'sequence',
+      );
+      sequence = resolveSequenceSteps(state, decl);
+      resolved.set(ref, sequence);
+    }
+    return { ...sequence, id: seq.id };
   });
   const resolvedBody = resolveDesignRefsInSound(state, state.entryPath, root.body) as Record<
     string,

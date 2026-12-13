@@ -20,6 +20,8 @@ import { readControl, readGainControl, readVoiceFilter } from './readControl';
 import { readVoiceFx } from './readFx';
 import { readSource } from './readSource';
 import {
+  MAX_SOUND_SEQUENCES,
+  MAX_SEQUENCE_STEPS,
   bool,
   choice,
   soundBlock,
@@ -99,7 +101,8 @@ const readSequences = (
 ): { readonly sequences: readonly SoundSequence[]; readonly referenced: Set<string> } => {
   const ids = new Set<string>();
   const referenced = new Set<string>();
-  const sequences = ordered(list(rawSequences, 1, 32, 'recipe.sequences')).map(
+  const checked = new Map<unknown[], readonly SoundStep[]>();
+  const sequences = ordered(list(rawSequences, 1, MAX_SOUND_SEQUENCES, 'recipe.sequences')).map(
     ({ raw, index: i }) => {
       const p = `recipe.sequences[${i}]`;
       const s = soundBlock(raw, soundSchemas.sequence, p);
@@ -116,10 +119,15 @@ const readSequences = (
         count === 1 ? 0 : 30,
         p + '.repeat.period',
       );
-      const stepIds = new Set<string>();
-      const steps = ordered(list(s.steps, 1, 32, p + '.steps')).map(({ raw: rawStep, index: j }) =>
-        readStep(rawStep, `${p}.steps[${j}]`, stepIds, voices, referenced),
-      );
+      const rawSteps = list(s.steps, 1, MAX_SEQUENCE_STEPS, p + '.steps');
+      let steps = checked.get(rawSteps);
+      if (!steps) {
+        const stepIds = new Set<string>();
+        steps = ordered(rawSteps).map(({ raw: rawStep, index: j }) =>
+          readStep(rawStep, `${p}.steps[${j}]`, stepIds, voices, referenced),
+        );
+        checked.set(rawSteps, steps);
+      }
       return { id: seqId, start, repeat: { count, period }, steps };
     },
   );

@@ -19,6 +19,7 @@ import {
 import { renderSpaceImpulsePcm } from './space';
 export { applySoundDefaults, resolveParamValue } from './soundParams';
 export {
+  checkSoundSequenceCount,
   parseSoundSource,
   parseSoundUnit,
   type SoundImportDecl,

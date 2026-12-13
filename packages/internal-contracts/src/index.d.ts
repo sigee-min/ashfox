@@ -451,6 +451,9 @@ interface DeclarationEntry {
   readonly value: DeclarationExpression;
   readonly span: LineTableSpan;
 }
+export declare function createDeclarationImports(): ReadonlySet<string> & {
+  add(name: string): void;
+};
 interface DeclarationScope {
   readonly schemas: Readonly<Record<string, DeclSchema>>;
   readonly imports: ReadonlySet<string>;
@@ -481,7 +484,6 @@ export declare function readDeclaration(
   },
   scope: DeclarationScope,
 ): DeclarationResult;
-
 export declare function blockSchema(
   id: string,
   required: readonly string[],

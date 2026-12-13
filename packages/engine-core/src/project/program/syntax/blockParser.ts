@@ -1,4 +1,4 @@
-import { declFailure } from '@ashfox/internal-contracts';
+import { createDeclarationImports, declFailure } from '@ashfox/internal-contracts';
 import { readTypedDesign } from './designReader';
 import { freeze } from '../../../immutable';
 import { choices, rootDiagnostics, compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
@@ -319,7 +319,8 @@ const parseStatement = (s: BlockParserState, topLevel: boolean): AshfoxStatement
   return null;
 };
 
-const parseBlock = (s: BlockParserState, aliases: Set<string> | null): AshfoxBlock => {
+type ImportScope = ReturnType<typeof createDeclarationImports>;
+const parseBlock = (s: BlockParserState, aliases: ImportScope | null): AshfoxBlock => {
   const open = expectSym(s, '{', 'Expected { to begin a block.');
   enterDepth(s, open);
   const statements: AshfoxStatement[] = [];
@@ -354,7 +355,7 @@ const parseBlock = (s: BlockParserState, aliases: Set<string> | null): AshfoxBlo
   }
 };
 
-type FileState = BlockParserState & { readonly imports: Set<string> };
+type FileState = BlockParserState & { readonly imports: ImportScope };
 const parseTopDecl = (s: FileState): AshfoxTopDecl | null => {
   const kindTok = currentTok(s);
   if (kindTok.kind !== 'identifier' || !TOP_KIND_SET.has(kindTok.value)) {
@@ -424,7 +425,7 @@ export const parseAshfoxTokens = (
   }
   const state: FileState = {
     tokens: expanded.tokens,
-    imports: new Set(),
+    imports: createDeclarationImports(),
     path,
     diagnostics: [],
     index: 0,

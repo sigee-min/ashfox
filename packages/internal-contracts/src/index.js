@@ -42,6 +42,7 @@ const {
   loweredBlock,
   createLiteralReader,
   literalExpression,
+  createDeclarationImports,
   createDeclarationReader,
 } = require('./declSchema');
 const { crc32 } = require('./crc32');
@@ -323,6 +324,7 @@ module.exports = {
   compareText,
   computeWaveformBars,
   crc32,
+  createDeclarationImports,
   createLineTable,
   damerauLevenshtein,
   decodeBase64Bytes,

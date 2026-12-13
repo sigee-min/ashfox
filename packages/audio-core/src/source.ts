@@ -4,9 +4,11 @@ import {
   createLineTable,
   exceedsUtf8ByteLimit,
   spanInLineTable,
+  type DesignAstExpr,
   type LineTableSpan,
 } from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
+import { MAX_SOUND_SEQUENCES, list } from './validate';
 import { readRecipe } from './read';
 import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import { applySoundDefaults, parseParamBlock, type SoundParameter } from './soundParams';
@@ -28,8 +30,6 @@ import {
   parseVoiceBlock,
 } from './sourceVoice';
 import { HOOK_DECL_KEYWORDS, skipHookDeclaration } from './hookSkip';
-
-import type { DesignAstExpr } from '@ashfox/internal-contracts';
 
 export interface SoundImportDecl {
   readonly pathSpan: LineTableSpan;
@@ -194,6 +194,8 @@ const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitD
   draft.sequenceNames.add(id);
   const path = `recipe.sequences[${draft.sequences.length}]`;
   cursor.spans.set(path, cursor.offset);
+  if (draft.sequences.length === MAX_SOUND_SEQUENCES)
+    cursor.spans.set('recipe.sequences', cursor.offset);
   if (cursor.tryTake('=')) {
     // `seq <id> = alias.seq_id;` instantiates an exported module sequence in the owning unit.
     if (exported)
@@ -462,9 +464,20 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   };
 };
 
+// Syntax inspection can read larger catalogs than a recipe can instantiate.
+export const checkSoundSequenceCount = (unit: SoundSourceUnit): void => {
+  if (unit.sequences.length <= MAX_SOUND_SEQUENCES) return;
+  try {
+    list(unit.sequences, 1, MAX_SOUND_SEQUENCES, 'recipe.sequences');
+  } catch (error) {
+    unit.report(error);
+  }
+};
+
 export const parseSoundDocument = (source: string, file = 'sound.ashfox') => {
   const unit = parseSoundUnit(source, file);
   if (unit.kind !== 'sound') throw new Error(`${file}: expected sound declaration`);
+  checkSoundSequenceCount(unit);
   if (unit.imports.length > 0) throw new Error(`${file}: imports require directory compilation`);
   try {
     const voices = unit.voices.map((v) => ({ ...v.value, id: v.id })),

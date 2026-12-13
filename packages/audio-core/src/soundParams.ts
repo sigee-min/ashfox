@@ -65,43 +65,38 @@ const resolveRef = (
   return result;
 };
 
-const resolveValue = (
-  val: unknown,
-  params: Readonly<Record<string, SoundParameter>>,
-  fail: (msg: string) => never,
-  narrow: (() => void)[],
-): unknown => {
-  if (!val || typeof val !== 'object' || isSoundDecimal(val)) return val;
-  if (isParamRef(val)) return resolveRef(val, params, fail);
-  if (Array.isArray(val)) {
-    const out: unknown[] = [];
-    for (const item of val) {
-      const value = resolveValue(item, params, fail, narrow);
-      const index = out.push(value) - 1;
-      if (isSoundDecimal(value))
-        narrow.push(() => {
-          out[index] = value.rounded;
-        });
-    }
-    return out;
-  }
-  const out: Record<string, unknown> = {};
+const mapBranch = (val: object, visit: (item: unknown) => unknown): object => {
+  let result: object = val;
   for (const [key, item] of Object.entries(val)) {
-    const value = resolveValue(item, params, fail, narrow);
-    out[key] = value;
-    if (isSoundDecimal(value))
-      narrow.push(() => {
-        out[key] = value.rounded;
-      });
+    const value = visit(item);
+    if (value === item) continue;
+    if (result === val) result = Array.isArray(val) ? val.slice() : { ...val };
+    Reflect.set(result, key, value);
   }
-  return out;
+  return result;
+};
+
+// A repeated sequence shares its steps. Visit each branch once per binding or
+// worker conversion and copy only the ancestors of changed leaves.
+const transformSound = (root: unknown, leaf: (value: SoundScalar | ParamValue) => unknown) => {
+  const seen = new Map<object, object>();
+  const visit = (val: unknown): unknown => {
+    if (!val || typeof val !== 'object') return val;
+    if (isSoundDecimal(val) || isParamRef(val)) return leaf(val);
+    const cached = seen.get(val);
+    if (cached) return cached;
+    const result = mapBranch(val, visit);
+    seen.set(val, result);
+    return result;
+  };
+  return visit(root);
 };
 
 export const resolveParamValue = (
   val: unknown,
   params: Readonly<Record<string, SoundParameter>>,
   fail: (msg: string) => never,
-) => resolveValue(val, params, fail, []);
+) => transformSound(val, (item) => (isParamRef(item) ? resolveRef(item, params, fail) : item));
 
 /** Default loop crossfade: 5% of the resolved loop length, clamped to 2-80 ms. */
 const withLoopCrossfade = (playback: unknown): unknown => {
@@ -110,8 +105,7 @@ const withLoopCrossfade = (playback: unknown): unknown => {
   const start = roundedScalar(p.start),
     end = roundedScalar(p.end);
   if (typeof start !== 'number' || typeof end !== 'number') return playback;
-  p.crossfade = Math.min(0.08, Math.max(0.002, (end - start) * 0.05));
-  return p;
+  return { ...p, crossfade: Math.min(0.08, Math.max(0.002, (end - start) * 0.05)) };
 };
 
 export const applySoundDefaults = (
@@ -119,8 +113,7 @@ export const applySoundDefaults = (
   params: Readonly<Record<string, SoundParameter>>,
   fail: (msg: string) => never,
 ) => {
-  const narrow: (() => void)[] = [];
-  const r = resolveValue(body, params, fail, narrow) as Record<string, unknown>;
+  const r = { ...(resolveParamValue(body, params, fail) as Record<string, unknown>) };
   r.sample_rate ??= 48000;
   r.channels ??= 2;
   r.playback ??= { kind: 'oneshot' };
@@ -133,12 +126,13 @@ export const applySoundDefaults = (
       { id: 'alternate', seed: (s ^ 0x9e3779b9) >>> 0 || 1 },
     ];
   }
-  // Only the fresh draft owns these slots. Preserve source order for worker serialization.
   return {
     raw: r,
     forWorker() {
-      for (const commit of narrow) commit();
-      return r;
+      return transformSound(r, (item) => (isSoundDecimal(item) ? item.rounded : item)) as Record<
+        string,
+        unknown
+      >;
     },
   };
 };

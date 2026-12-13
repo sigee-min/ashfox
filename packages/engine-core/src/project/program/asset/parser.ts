@@ -1,4 +1,4 @@
-import { diagnosticDetails } from '@ashfox/internal-contracts';
+import { createDeclarationImports, diagnosticDetails } from '@ashfox/internal-contracts';
 import { readAssetTraits } from '../syntax/designReader';
 import { parseNamedBlock } from '../syntax/blockParser';
 import { DEFAULT_TRAITS, type AssetTraits } from '../syntax/schemas';
@@ -303,7 +303,7 @@ export class Parser extends ParserCursor {
     declarations: AssetDeclaration[],
     assembly: ReturnType<typeof createAssemblyState> | null,
   ): void {
-    const aliases = new Set<string>();
+    const aliases = createDeclarationImports();
     while (!this.check('}') && !this.end()) {
       this.statement(() => {
         if (this.kebabAssignment()) this.failKebabKey();
