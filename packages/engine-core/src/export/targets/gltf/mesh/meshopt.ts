@@ -1,4 +1,4 @@
-import { meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
+import { canEncodeMeshoptView, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 import { groupFaceTriangles } from './meshoptFaces';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
@@ -53,11 +53,15 @@ const isValidReorderLayout = (
     return false;
   }
   if (
-    !Number.isSafeInteger(stride) ||
-    stride <= 0 ||
-    vertexView.byteLength !== position.count * stride ||
+    !canEncodeMeshoptView(
+      { mode: 'ATTRIBUTES', count: position.count, byteStride: stride },
+      vertexView.byteLength,
+    ) ||
     (index.byteOffset ?? 0) !== 0 ||
-    indexView.byteLength !== index.count * indexSize
+    !canEncodeMeshoptView(
+      { mode: 'TRIANGLES', count: index.count, byteStride: indexSize },
+      indexView.byteLength,
+    )
   ) {
     return false;
   }
@@ -272,51 +276,39 @@ const reorderVertices = (
     ? reorderVerticesWords(vertexSource, remap, vertexCount, stride)
     : reorderVerticesBytes(vertexSource, remap, vertexCount, stride);
 
-const reorderVertexView = (
-  source: Uint8Array,
-  target: Uint8Array,
-  view: GltfBufferView,
-  remap: Uint32Array,
-  count: number,
-  stride: number,
-): void => {
-  const offset = view.byteOffset ?? 0;
-  const bytes = source.subarray(offset, offset + view.byteLength);
-  target.set(reorderVertices(bytes, remap, count, stride), offset);
-};
-
 const reorderCandidateVertices = (
   source: Uint8Array,
-  target: Uint8Array,
+  overrides: Map<number, Uint8Array>,
   views: readonly GltfBufferView[],
   candidate: ReorderCandidate,
   remap: Uint32Array,
 ): void => {
-  reorderVertexView(
-    source,
-    target,
-    views[candidate.vertexView],
-    remap,
-    candidate.vertexCount,
-    candidate.vertexStride,
-  );
-  for (const id of candidate.auxiliary.values())
-    reorderVertexView(
-      source,
-      target,
-      views[id]!,
-      remap,
-      candidate.vertexCount,
-      views[id]!.byteStride!,
-    );
+  const reorder = (id: number, stride: number) => {
+    const view = views[id]!;
+    const offset = view.byteOffset ?? 0;
+    const bytes = source.subarray(offset, offset + view.byteLength);
+    overrides.set(id, reorderVertices(bytes, remap, candidate.vertexCount, stride));
+  };
+  reorder(candidate.vertexView, candidate.vertexStride);
+  for (const id of candidate.auxiliary.values()) reorder(id, views[id]!.byteStride!);
 };
 
-const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
-  const views = compiled.document.bufferViews;
-  if (!views) return compiled;
-  let binary: Uint8Array | undefined;
+const reorderMeshData = (compiled: CompiledGltf): ReadonlyMap<number, Uint8Array> => {
+  const views = compiled.document.bufferViews!;
+  const overrides = new Map<number, Uint8Array>();
   for (const candidate of reorderCandidates(compiled.document)) {
     const indexView = views[candidate.indexView];
+    const fits = (id: number) => {
+      const view = views[id]!;
+      const start = view.byteOffset ?? 0;
+      return (
+        Number.isSafeInteger(start) &&
+        start >= 0 &&
+        start + view.byteLength <= compiled.binary.byteLength
+      );
+    };
+    if (![candidate.indexView, candidate.vertexView, ...candidate.auxiliary.values()].every(fits))
+      continue;
     const indexSource = compiled.binary.subarray(
       indexView.byteOffset ?? 0,
       (indexView.byteOffset ?? 0) + indexView.byteLength,
@@ -340,18 +332,12 @@ const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {
     if (unique !== candidate.vertexCount || remap.length !== candidate.vertexCount) {
       continue;
     }
-    binary ??= compiled.binary.slice();
-    reorderCandidateVertices(compiled.binary, binary, views, candidate, remap);
-    writeIndices(
-      binary.subarray(
-        indexView.byteOffset ?? 0,
-        (indexView.byteOffset ?? 0) + indexView.byteLength,
-      ),
-      indices,
-      candidate.indexComponentType,
-    );
+    reorderCandidateVertices(compiled.binary, overrides, views, candidate, remap);
+    const target = new Uint8Array(indexView.byteLength);
+    writeIndices(target, indices, candidate.indexComponentType);
+    overrides.set(candidate.indexView, target);
   }
-  return binary ? { ...compiled, binary } : compiled;
+  return overrides;
 };
 
 const meshoptInit: {
@@ -443,7 +429,7 @@ export const encodeMeshoptGltfView = (
   raw: Uint8Array,
   spec: MeshoptViewSpec,
 ): Uint8Array | null => {
-  if (!isMeshoptEncoderReady() || spec.count < 0 || spec.byteStride <= 0) return null;
+  if (!canEncodeMeshoptView(spec, raw.byteLength) || !isMeshoptEncoderReady()) return null;
   try {
     return new Uint8Array(
       MeshoptEncoder.encodeGltfBuffer(raw, spec.count, spec.byteStride, spec.mode),
@@ -463,7 +449,7 @@ export const compressGltfWithMeshoptSync = (compiled: CompiledGltf): CompiledGlt
   ) {
     return compiled;
   }
-  return encodeMeshoptBufferViews(reorderMeshData(compiled));
+  return encodeMeshoptBufferViews(compiled, reorderMeshData(compiled));
 };
 
 /** Reorders triangle vertex/index streams and compresses eligible glTF buffer views with meshopt. */
@@ -477,5 +463,7 @@ export const compressGltfWithMeshopt = async (compiled: CompiledGltf): Promise<C
     return compiled;
   }
   await waitForMeshoptEncoder();
-  return meshoptInit.encoderReady ? encodeMeshoptBufferViews(reorderMeshData(compiled)) : compiled;
+  return meshoptInit.encoderReady
+    ? encodeMeshoptBufferViews(compiled, reorderMeshData(compiled))
+    : compiled;
 };

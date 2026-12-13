@@ -9,10 +9,15 @@ export interface MeshoptViewSpec {
 /** Limit each decoded view and expanded UV array to 64 MiB. */
 export const MAX_DECODED_VIEW_BYTES = 64 * 1024 * 1024;
 
-const validMeshoptLayout = ({ byteStride, mode, filter = 'NONE' }: MeshoptViewSpec): boolean => {
+const validMeshoptLayout = ({
+  count,
+  byteStride,
+  mode,
+  filter = 'NONE',
+}: MeshoptViewSpec): boolean => {
   if (mode !== 'ATTRIBUTES') {
     return (
-      (mode === 'INDICES' || mode === 'TRIANGLES') &&
+      (mode === 'INDICES' || (mode === 'TRIANGLES' && count % 3 === 0)) &&
       (byteStride === 2 || byteStride === 4) &&
       filter === 'NONE'
     );
@@ -30,3 +35,7 @@ export const meshoptDecodedSize = (spec: MeshoptViewSpec): number | null => {
   const size = count * byteStride;
   return size <= MAX_DECODED_VIEW_BYTES ? size : null;
 };
+
+/** The raw encoder does not apply the decoder's attribute post-filters. */
+export const canEncodeMeshoptView = (spec: MeshoptViewSpec, byteLength: number): boolean =>
+  (spec.filter === undefined || spec.filter === 'NONE') && meshoptDecodedSize(spec) === byteLength;
