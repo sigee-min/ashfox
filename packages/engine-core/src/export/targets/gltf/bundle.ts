@@ -28,9 +28,10 @@ const buildCrowdBatFiles = (
       ]
     : [];
 
-type GlbBundleContent = Pick<ExportBundle, 'target' | 'rootPath' | 'entrypoints'> & {
-  readonly files: readonly [ReturnType<typeof encodeOwnedGlb>, ...ExportFile[]];
-};
+type GlbBundleContent = Pick<ExportBundle, 'target' | 'rootPath' | 'entrypoints'> &
+  Pick<BoundGltf, 'baseImages' | 'materialByTextureId'> & {
+    readonly files: readonly [ReturnType<typeof encodeOwnedGlb>, ...ExportFile[]];
+  };
 
 export const glbBundleContent = (
   modelPath: string,

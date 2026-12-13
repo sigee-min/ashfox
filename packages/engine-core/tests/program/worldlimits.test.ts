@@ -1,4 +1,4 @@
-import { loadTestShowcaseCatalog } from '../support/trees';
+import { loadTestStampCatalog } from '../support/trees';
 import { attachBridgeKits } from '../../src/compiler/world/bridgeKit';
 import { indexBridgeDecks, findBridgeDeckAt } from '../../src/compiler/world/bridgeDeck';
 import {
@@ -367,22 +367,21 @@ settlement town { at = (0,0); radius = 14; flatten { elevation = 30; } buildings
   Float32Array.from = new Proxy(original, {
     apply(target, self, args) {
       const copy = Reflect.apply(target, self, args);
-      if (args[0] instanceof Float32Array && args[0].length === 129 * 129)
-        copies.push({ source: args[0], copy });
+      if (args[0] instanceof Float32Array) copies.push({ source: args[0], copy });
       return copy;
     },
   });
   try {
     const result = compileWithStdLook(unit, {
       file: 'probe.ashfox',
-      trees: loadTestShowcaseCatalog().trees,
-      naturalProps: loadTestShowcaseCatalog().naturalProps,
+      trees: loadTestStampCatalog().trees,
+      naturalProps: loadTestStampCatalog().naturalProps,
       structures: new Map([['hall', { id: 'hall', size: [4, 4, 4] }]]),
     });
-    // Crag fracture takes one independent snapshot in both worlds.
+    // Only populated layouts need a pre-flattening snapshot.
     assert.equal(
       copies.filter(({ source }) => source === result.heightfield.heights).length,
-      populated ? 2 : 1,
+      populated ? 1 : 0,
     );
     const foundations = result.z3Civil!.foundations;
     if (!populated) assert.equal(foundations.length, 0);
