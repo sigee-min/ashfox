@@ -1,5 +1,5 @@
-	static func camera_error(value) -> String:
-		var err := _record_error(value, CAMERA, "camera", true)
+	static func camera_error(value: Variant) -> String:
+		var err: String = _record_error(value, CAMERA, "camera", true)
 		if err != "":
 			return err
 		var e: Dictionary = value.exposure
@@ -19,7 +19,7 @@
 	static func _camera_records_error(doc: Dictionary) -> String:
 		if doc.has("cameraSpawn"):
 			var spawn: Dictionary = doc.cameraSpawn
-			var err := _record_error(spawn, SPAWN, "cameraSpawn", true)
+			var err: String = _record_error(spawn, SPAWN, "cameraSpawn", true)
 			if err != "":
 				return err
 			err = camera_error(spawn.camera)
@@ -27,9 +27,9 @@
 				return err
 			if spawn.camera.viewKind != "world_spawn" or spawn.get("fovDeg") != spawn.camera.fov:
 				return "cameraSpawn must match world_spawn camera"
-		var names := {}
+		var names: Dictionary = {}
 		for entry in doc.get("previews", []):
-			var err := _record_error(entry, PREVIEW, "preview", true)
+			var err: String = _record_error(entry, PREVIEW, "preview", true)
 			if err != "":
 				return err
 			if names.has(entry.name):

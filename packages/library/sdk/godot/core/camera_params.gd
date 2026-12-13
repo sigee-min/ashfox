@@ -1,6 +1,6 @@
-	var _lock := Mutex.new()
-	var _params := PackedFloat32Array()
-	var _generation := 0
+	var _lock: Mutex = Mutex.new()
+	var _params: PackedFloat32Array = PackedFloat32Array()
+	var _generation: int = 0
 
 	func reset_history() -> void:
 		_lock.lock()

@@ -1,4 +1,4 @@
-	var _camera_intent := {}
+	var _camera_intent: Dictionary = {}
 	var _camera_effect: CameraPost
 	var _camera_subject: Node3D
 	var _camera_node: Camera3D
@@ -9,7 +9,7 @@
 	func set_camera(record: Dictionary, subject: Node3D = null) -> bool:
 		if _disposed:
 			return false
-		var err := AshfoxWorldWire.camera_error(record)
+		var err: String = AshfoxWorldWire.camera_error(record)
 		if err != "":
 			push_error(err)
 			return false
@@ -21,17 +21,19 @@
 		return true
 
 	func apply_glb_camera(glb: PackedByteArray, subject: Node3D = null) -> bool:
-		var parsed := AshfoxWorldBatch._parse_glb_chunks(glb)
-		var extras = parsed.get("doc", {}).get("extras")
+		var parsed: Dictionary = AshfoxWorldBatch._parse_glb_chunks(glb)
+		var extras: Variant = parsed.get("doc", {}).get("extras")
 		if not extras is Dictionary or not extras.get("ashfox") is Dictionary:
 			return false
-		var record = extras.ashfox.get("camera")
+		var record: Variant = extras.ashfox.get("camera")
 		return record is Dictionary and set_camera(record, subject)
 
 	func set_quality(quality: String) -> bool:
 		if _disposed or not LOOK_QUALITY_TIERS.has(quality):
 			return false
 		_tier = LOOK_QUALITY_TIERS[quality]
+		if _tier.volumetricScale <= 0:
+			_detach_volume()
 		if _ambience != null:
 			_ambience.set_budget(_tier)
 		if not _look.is_empty():
@@ -43,7 +45,7 @@
 			_camera_effect = CameraPost.new()
 			if _world_env.compositor == null:
 				_world_env.compositor = Compositor.new()
-			var effects := _world_env.compositor.compositor_effects
+			var effects: Array[CompositorEffect] = _world_env.compositor.compositor_effects
 			effects.append(_camera_effect)
 			_world_env.compositor.compositor_effects = effects
 		env.tonemap_exposure = 1.0
@@ -60,7 +62,7 @@
 		if _camera_effect == null:
 			return
 		if is_instance_valid(_world_env) and _world_env.compositor != null:
-			var effects := _world_env.compositor.compositor_effects
+			var effects: Array[CompositorEffect] = _world_env.compositor.compositor_effects
 			effects.erase(_camera_effect)
 			_world_env.compositor.compositor_effects = effects
 		_camera_effect.dispose()
@@ -70,16 +72,18 @@
 		if _camera_intent.focus == "auto_center":
 			return Vector2(0.5, 0.5)
 		if _camera_intent.focus == "subject" and is_instance_valid(_camera_subject):
-			var target := _camera_subject.global_position
+			var target: Vector3 = _camera_subject.global_position
 			if not camera.is_position_behind(target):
-				var uv := camera.unproject_position(target) / camera.get_viewport().get_visible_rect().size
+				var uv: Vector2 = camera.unproject_position(target) / camera.get_viewport().get_visible_rect().size
 				if uv == uv.clamp(Vector2.ZERO, Vector2.ONE):
 					return uv
 		return Vector2(-1, -1)
 
-	func _update_view(dt: float, point: Vector3, candidate) -> void:
+	func _update_view(dt: float, point: Vector3, candidate: Variant) -> void:
 		if _disposed or not root.is_inside_tree() or not is_finite(dt) or dt < 0:
 			return
+		if _tier.volumetricScale <= 0:
+			_detach_volume()
 		if _ambience != null:
 			_ambience.update(self, point, dt)
 		if _camera_effect == null:
@@ -92,7 +96,7 @@
 			_camera_node = camera
 			_original_attributes = camera.attributes
 			_original_fov = camera.fov
-			var attributes := CameraAttributesPractical.new()
+			var attributes: CameraAttributesPractical = CameraAttributesPractical.new()
 			attributes.auto_exposure_enabled = false
 			attributes.dof_blur_near_enabled = false
 			attributes.dof_blur_far_enabled = false

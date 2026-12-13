@@ -2,12 +2,12 @@ class CameraPost:
 	extends CompositorEffect
 
 	var _rd: RenderingDevice
-	var _shader := RID()
-	var _pipeline := RID()
-	var _linear := RID()
-	var _nearest := RID()
-	var _views := {}
-	var _failed := false
+	var _shader: RID = RID()
+	var _pipeline: RID = RID()
+	var _linear: RID = RID()
+	var _nearest: RID = RID()
+	var _views: Dictionary = {}
+	var _failed: bool = false
 
 	func _init() -> void:
 		effect_callback_type = EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
@@ -22,9 +22,9 @@ class CameraPost:
 		_rd = RenderingServer.get_rendering_device()
 		if _rd == null:
 			return false
-		var source := RDShaderSource.new()
+		var source: RDShaderSource = RDShaderSource.new()
 		source.source_compute = CAMERA_COMPUTE
-		var code := _rd.shader_compile_spirv_from_source(source)
+		var code: RDShaderSPIRV = _rd.shader_compile_spirv_from_source(source)
 		if not code.compile_error_compute.is_empty():
 			push_error(code.compile_error_compute)
 			_failed = true
@@ -35,7 +35,7 @@ class CameraPost:
 		if not _pipeline.is_valid():
 			_failed = true
 			return false
-		var state := RDSamplerState.new()
+		var state: RDSamplerState = RDSamplerState.new()
 		_nearest = _rd.sampler_create(state)
 		state.min_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
 		state.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
@@ -57,7 +57,7 @@ class CameraPost:
 				_rd.free_rid(field)
 			view.fields.clear()
 			view.size = size
-			var format := RDTextureFormat.new()
+			var format: RDTextureFormat = RDTextureFormat.new()
 			format.width = size.x
 			format.height = size.y
 			format.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
@@ -67,7 +67,7 @@ class CameraPost:
 		return view
 
 	func _bind(uniforms: Array[RDUniform], kind: RenderingDevice.UniformType, ids: Array) -> void:
-		var uniform := RDUniform.new()
+		var uniform: RDUniform = RDUniform.new()
 		uniform.uniform_type = kind
 		uniform.binding = uniforms.size()
 		for id in ids:
@@ -88,23 +88,23 @@ class CameraPost:
 
 	func _dispatch(list: int, params: PackedFloat32Array, stage: int, size: Vector2i) -> void:
 		params[0] = stage
-		var bytes := params.to_byte_array()
+		var bytes: PackedByteArray = params.to_byte_array()
 		_rd.compute_list_set_push_constant(list, bytes, bytes.size())
 		_rd.compute_list_dispatch(list, ceili(size.x / 8.0), ceili(size.y / 8.0), 1)
 		if stage != 4:
 			_rd.compute_list_add_barrier(list)
 
 	func _render_view(buffers: RenderSceneBuffersRD, index: int, params: PackedFloat32Array, size: Vector2i) -> void:
-		var small := Vector2i(Vector2(size) * params[11]).max(Vector2i.ONE)
-		var meter := Vector2i(Vector2(size) * params[10]).max(Vector2i.ONE)
-		var groups := ceili(meter.x * meter.y / 64.0) if params[3] > 0 else 0
-		var view := _view(index, small, groups)
-		var generation := params[2]
+		var small: Vector2i = Vector2i(Vector2(size) * params[11]).max(Vector2i.ONE)
+		var meter: Vector2i = Vector2i(Vector2(size) * params[10]).max(Vector2i.ONE)
+		var groups: int = ceili(meter.x * meter.y / 64.0) if params[3] > 0 else 0
+		var view: Dictionary = _view(index, small, groups)
+		var generation: float = params[2]
 		params[2] = float(view.generation != generation)
 		view.generation = generation
-		var bindings := _bindings(buffers, index, view, 0)
-		var gather := _bindings(buffers, index, view, 2) if params[11] > 0 else RID()
-		var list := _rd.compute_list_begin()
+		var bindings: RID = _bindings(buffers, index, view, 0)
+		var gather: RID = _bindings(buffers, index, view, 2) if params[11] > 0 else RID()
+		var list: int = _rd.compute_list_begin()
 		_rd.compute_list_bind_compute_pipeline(list, _pipeline)
 		_rd.compute_list_bind_uniform_set(list, bindings, 0)
 		_dispatch(list, params, 0, Vector2i.ONE)
@@ -123,15 +123,15 @@ class CameraPost:
 		if kind != EFFECT_CALLBACK_TYPE_POST_TRANSPARENT:
 			return
 		_lock.lock()
-		var params := _params.duplicate()
+		var params: PackedFloat32Array = _params.duplicate()
 		_lock.unlock()
-		var buffers := data.get_render_scene_buffers() as RenderSceneBuffersRD
+		var buffers: RenderSceneBuffersRD = data.get_render_scene_buffers() as RenderSceneBuffersRD
 		if params.is_empty() or buffers == null or not _prepare():
 			return
-		var size := buffers.get_internal_size()
+		var size: Vector2i = buffers.get_internal_size()
 		if size.x < 1 or size.y < 1:
 			return
-		var projection := data.get_render_scene_data().get_cam_projection()
+		var projection: Projection = data.get_render_scene_data().get_cam_projection()
 		params[18] = absf(projection.y.y) * 0.024 * 0.5
 		for index in range(buffers.get_view_count()):
 			_render_view(buffers, index, params.duplicate(), size)
@@ -140,7 +140,7 @@ class CameraPost:
 	func read_lens_state(callback: Callable) -> void:
 		RenderingServer.call_on_render_thread(func():
 			if _views.has(0):
-				var values := _rd.buffer_get_data(_views[0].history, 0, 16).to_float32_array()
+				var values: PackedFloat32Array = _rd.buffer_get_data(_views[0].history, 0, 16).to_float32_array()
 				callback.call_deferred(values)
 		)
 

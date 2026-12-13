@@ -4,25 +4,25 @@ class AmbienceMath:
 			return 1.0
 		if d >= outer:
 			return 0.0
-		var t := (d - inner) / (outer - inner)
+		var t: float = (d - inner) / (outer - inner)
 		return pow(1.0 - t * t * (3.0 - 2.0 * t), WORLD_AMBIENCE_TUNING.distanceRolloffPower)
 
 	static func project(p: Array, points: Array) -> Dictionary:
-		var best := INF
-		var hit := {"closest": [0, 0, 0], "distance": INF, "segmentIndex": 0, "t": 0.0}
+		var best: float = INF
+		var hit: Dictionary = {"closest": [0, 0, 0], "distance": INF, "segmentIndex": 0, "t": 0.0}
 		if points.is_empty():
 			return hit
 		for i in range(maxi(1, points.size() - 1)):
 			var a: Array = points[i]
 			var b: Array = points[mini(i + 1, points.size() - 1)]
-			var ab := [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+			var ab: Array = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
 			var length_sq: float = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2]
-			var t := 0.0
+			var t: float = 0.0
 			if length_sq > 1e-12:
 				var dot: float = (p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]
 				t = clampf(dot / length_sq, 0.0, 1.0)
-			var q := [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]
-			var d := 0.0
+			var q: Array = [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]
+			var d: float = 0.0
 			for axis in range(3):
 				d = d + (p[axis] - q[axis]) * (p[axis] - q[axis])
 			if d < best:
@@ -32,11 +32,11 @@ class AmbienceMath:
 
 	static func attenuation(amount: float, db: float, cutoff: float) -> Dictionary:
 		var full: float = WORLD_AMBIENCE_TUNING.unoccludedLpfHz
-		var gain_db := db * clampf(amount, 0, 1)
+		var gain_db: float = db * clampf(amount, 0, 1)
 		return {"gainDb": gain_db, "gain": pow(10.0, gain_db / 20.0), "lowPassHz": full * pow(cutoff / full, clampf(amount, 0, 1))}
 
-	static func outdoor(openness) -> Dictionary:
-		var amount := 0.0 if openness == null else 1.0 - float(openness)
+	static func outdoor(openness: Variant) -> Dictionary:
+		var amount: float = 0.0 if openness == null else 1.0 - float(openness)
 		return attenuation(amount, WORLD_AMBIENCE_TUNING.indoorOutdoorBedAttenDb, WORLD_AMBIENCE_TUNING.indoorOutdoorBedLpfHz)
 
 	static func acoustic_room(room: Dictionary) -> Dictionary:
@@ -52,7 +52,7 @@ class AmbienceMath:
 	static func boundary(listener: int, emitter: int, rooms: Array) -> Dictionary:
 		if listener == emitter:
 			return outdoor(null)
-		var amount := 0.0
+		var amount: float = 0.0
 		if listener < 0 or emitter < 0:
 			amount = 1.0 - rooms[maxi(listener, emitter)].openness
 		else:
@@ -73,12 +73,12 @@ class AmbienceMath:
 	static func priority(input: Dictionary) -> float:
 		if input.effectiveGain <= WORLD_AMBIENCE_TUNING.audibleGainFloor:
 			return 0.0
-		var proximity := 1.0
+		var proximity: float = 1.0
 		if input.outerRadiusM > 0:
 			proximity = clampf(1.0 - input.distanceM / input.outerRadiusM, 0, 1)
 		var room: float = WORLD_AMBIENCE_TUNING.enclosurePriorityBonus if input.sameEnclosure else 0.0
 		var weather: float = WORLD_AMBIENCE_TUNING.weatherPriorityBonus if input.weatherCoupled else 0.0
-		var bed := -0.05 if input.isBed else 0.0
+		var bed: float = -0.05 if input.isBed else 0.0
 		return maxf(0, input.effectiveGain * (0.65 + 0.35 * proximity) + room + weather + bed)
 
 	static func before(a: Dictionary, b: Dictionary) -> bool:

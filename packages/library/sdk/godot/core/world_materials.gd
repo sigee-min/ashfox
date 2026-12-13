@@ -368,7 +368,7 @@
 
 	func _push_aerial_to_list(mats: Array[ShaderMaterial]) -> void:
 		for i in range(mats.size() - 1, -1, -1):
-			var sm := mats[i]
+			var sm: ShaderMaterial = mats[i]
 			if sm == null or not is_instance_valid(sm):
 				mats.remove_at(i)
 				continue
@@ -376,7 +376,7 @@
 
 	func _push_wetness_to_list(mats: Array[ShaderMaterial]) -> void:
 		for i in range(mats.size() - 1, -1, -1):
-			var sm := mats[i]
+			var sm: ShaderMaterial = mats[i]
 			if sm == null or not is_instance_valid(sm):
 				mats.remove_at(i)
 				continue
@@ -409,13 +409,13 @@
 			(_water_material as BaseMaterial3D).uv1_offset.y = off_y
 			return
 		for i in range(_water_shader_mats.size() - 1, -1, -1):
-			var sm := _water_shader_mats[i]
+			var sm: ShaderMaterial = _water_shader_mats[i]
 			if sm == null or not is_instance_valid(sm):
 				_water_shader_mats.remove_at(i)
 				continue
 			_bind_water_clock(sm, water_time)
 		for i in range(_water_base_mats.size() - 1, -1, -1):
-			var bm := _water_base_mats[i]
+			var bm: BaseMaterial3D = _water_base_mats[i]
 			if bm == null or not is_instance_valid(bm):
 				_water_base_mats.remove_at(i)
 				continue

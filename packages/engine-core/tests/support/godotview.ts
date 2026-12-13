@@ -98,7 +98,7 @@ function cameraVectors() {
     near(Number(evaluateKernel(shader, name, [...args])), result, 1e-4);
     assert.equal(shader.split(name + '(').length, 3);
   }
-  assert.equal(runtime.match(/extends CompositorEffect/g)?.length, 1);
+  assert.equal(runtime.match(/^class CameraPost:\s+extends CompositorEffect$/gm)?.length, 1);
   for (const field of ['auto_exposure', 'dof_blur_near', 'dof_blur_far'])
     assert.ok(runtime.includes('attributes.' + field + '_enabled = false'));
   for (const token of [
@@ -149,6 +149,7 @@ function budgets() {
   assert.match(runtime, /AmbienceMath.winners\(eligible, limit\)/);
   assert.match(runtime, /if voices.size\(\) >= limit:\s+break/);
   assert.match(runtime, /limit = tier.ambientVoicesMax/);
+  assert.match(runtime, /if _tier\.volumetricScale <= 0:\s+_detach_volume\(\)/);
   assert.match(
     runtime,
     /if params\[11\] > 0:\s+_dispatch\(list, params, 1, small\)\s+_rd.compute_list_bind_uniform_set\(list, gather, 0\)\s+_dispatch\(list, params, 2, small\)/,

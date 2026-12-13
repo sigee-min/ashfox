@@ -5,24 +5,24 @@ const STOPS := [-4, 4, 39, 54, 39]
 const EV_LIMIT := 0.25
 const COC_LIMIT := 0.10
 const RMS_LIMIT_DB := 1.5
-var runtime := Runtime.new()
-var camera := Camera3D.new()
-var environment := WorldEnvironment.new()
-var world
-var failed := false
-var history := PackedFloat32Array()
-var capture := AudioEffectCapture.new()
-var subject := MeshInstance3D.new()
-var wall := MeshInstance3D.new()
+var runtime: Runtime = Runtime.new()
+var camera: Camera3D = Camera3D.new()
+var environment: WorldEnvironment = WorldEnvironment.new()
+var world: Runtime.AshfoxWorldHandle
+var failed: bool = false
+var history: PackedFloat32Array = PackedFloat32Array()
+var capture: AudioEffectCapture = AudioEffectCapture.new()
+var subject: MeshInstance3D = MeshInstance3D.new()
+var wall: MeshInstance3D = MeshInstance3D.new()
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 func _plane(node: MeshInstance3D, size: Vector2, z: float, level: float) -> void:
-	var quad := QuadMesh.new()
+	var quad: QuadMesh = QuadMesh.new()
 	quad.size = size
 	node.mesh = quad
-	var material := ShaderMaterial.new()
+	var material: ShaderMaterial = ShaderMaterial.new()
 	material.shader = Shader.new()
 	material.shader.code = "shader_type spatial; render_mode unshaded, fog_disabled; uniform float level; void fragment(){ ALBEDO=vec3(level); }"
 	material.set_shader_parameter("level", level)
@@ -52,24 +52,24 @@ func _snapshot(label: String) -> void:
 	quit(1)
 
 func _measure(reference: Array, label: String) -> void:
-	var count := int(AudioServer.get_mix_rate())
+	var count: int = int(AudioServer.get_mix_rate())
 	if capture.get_frames_available() < count or capture.get_discarded_frames() > 0:
 		push_error("Incomplete audio capture")
 		failed = true
 		return
-	var samples := capture.get_buffer(capture.get_frames_available())
-	var sum := Vector2.ZERO
+	var samples: PackedVector2Array = capture.get_buffer(capture.get_frames_available())
+	var sum: Vector2 = Vector2.ZERO
 	for i in range(samples.size() - count, samples.size()):
 		sum += samples[i] * samples[i]
 	for channel in range(2):
-		var rms := 0.25 * sqrt(sum[channel] / count) # #1183 listener master gain
+		var rms: float = 0.25 * sqrt(sum[channel] / count) # #1183 listener master gain
 		_compare(linear_to_db(rms), linear_to_db(float(reference[channel])), RMS_LIMIT_DB, label + " channel " + str(channel))
 
 func _settle() -> void:
-	var start := Time.get_ticks_usec()
-	var last := start
+	var start: int = Time.get_ticks_usec()
+	var last: int = start
 	while Time.get_ticks_usec() - start < 2000000:
-		var now := Time.get_ticks_usec()
+		var now: int = Time.get_ticks_usec()
 		runtime.update((now - last) / 1000000.0, camera)
 		last = now
 		await process_frame
@@ -85,8 +85,8 @@ func _matches_stops(stops: Array) -> bool:
 	return true
 
 func _run() -> void:
-	var fixture = JSON.parse_string(FileAccess.get_file_as_string("res://fixture.json"))
-	var reference = JSON.parse_string(FileAccess.get_file_as_string("res://audio.json"))
+	var fixture: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://fixture.json"))
+	var reference: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://audio.json"))
 	if not reference is Dictionary or not reference.get("stops") is Array or not _matches_stops(reference.stops) or reference.table.mix.size() != STOPS.size():
 		push_error("Missing #1183 reference from audio.html")
 		quit(1)
@@ -96,7 +96,7 @@ func _run() -> void:
 	root.add_child(environment)
 	for asset in fixture.assets:
 		runtime._assets_by_id[asset.id] = asset
-		var bytes := Marshalls.base64_to_raw(asset.variants[0].file.get_slice(",", 1))
+		var bytes: PackedByteArray = Marshalls.base64_to_raw(asset.variants[0].file.get_slice(",", 1))
 		runtime.register_audio_stream(asset.id, AudioStreamWAV.load_from_buffer(bytes))
 	world = runtime.load_world_from_dict(fixture.manifest)
 	if world == null:
@@ -112,7 +112,7 @@ func _run() -> void:
 		wall.material_override.set_shader_parameter("level", fixture.levels[i])
 		capture.clear_buffer()
 		await _settle()
-		var label := "stop_" + str(i)
+		var label: String = "stop_" + str(i)
 		_measure(reference.table.mix[i], label)
 		await _snapshot(label)
 		_compare(history[0], fixture.ev[i], EV_LIMIT, label + " EV")

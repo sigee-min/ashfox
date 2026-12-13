@@ -139,9 +139,8 @@ const composeWorldBatch = (): string =>
     'world batch in world_batch.gd',
   );
 
-const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
-  const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
-  let runtime = composeCore('manifest_and_stream.gd', [
+const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
+  composeCore('manifest_and_stream.gd', [
     'ambience_math',
     'ambience',
     'runtime_nodes',
@@ -170,6 +169,10 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
     .replace('# @ashfox:world-batch', composeWorldBatch());
+
+const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
+  const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
+  let runtime = composeWorldRuntime(major);
   runtime = injectRequiredMarker(
     runtime,
     '# @ashfox:adapter-runtime',

@@ -1,20 +1,20 @@
 class AmbienceGrid:
-	var cells := {}
-	var large := []
+	var cells: Dictionary = {}
+	var large: Array = []
 
 	static func cell(p: Vector3) -> Vector2i:
 		return Vector2i(floori(p.x / 32.0), floori(p.z / 32.0))
 
-	func insert(lo: Vector3, hi: Vector3, item, radius: float = 0.0) -> void:
-		var first := cell(lo - Vector3.ONE * radius)
-		var last := cell(hi + Vector3.ONE * radius)
+	func insert(lo: Vector3, hi: Vector3, item: Variant, radius: float = 0.0) -> void:
+		var first: Vector2i = cell(lo - Vector3.ONE * radius)
+		var last: Vector2i = cell(hi + Vector3.ONE * radius)
 		# World-wide beds need one entry, not a copy in every cell.
 		if (last.x - first.x + 1) * (last.y - first.y + 1) > 1024:
 			large.append(item)
 			return
 		for x in range(first.x, last.x + 1):
 			for z in range(first.y, last.y + 1):
-				var key := Vector2i(x, z)
+				var key: Vector2i = Vector2i(x, z)
 				if not cells.has(key):
 					cells[key] = []
 				cells[key].append(item)
@@ -23,12 +23,12 @@ class AmbienceGrid:
 		return cells.get(cell(p), []) + large
 
 class AmbienceMix:
-	var rooms := AmbienceGrid.new()
-	var sources := AmbienceGrid.new()
+	var rooms: AmbienceGrid = AmbienceGrid.new()
+	var sources: AmbienceGrid = AmbienceGrid.new()
 	var acoustics: Array = []
 	var wire: Dictionary
-	var wind := {}
-	var max_wind := 1.0
+	var wind: Dictionary = {}
+	var max_wind: float = 1.0
 
 	static func vector(p: Array) -> Vector3:
 		return Vector3(p[0], p[1], p[2])
@@ -38,8 +38,8 @@ class AmbienceMix:
 			return [vector(source.min), vector(source.max)]
 		if source.has("position"):
 			return [vector(source.position), vector(source.position)]
-		var lo := vector(source.points[0])
-		var hi := lo
+		var lo: Vector3 = vector(source.points[0])
+		var hi: Vector3 = lo
 		for p in source.points:
 			lo = lo.min(vector(p))
 			hi = hi.max(vector(p))
@@ -54,21 +54,21 @@ class AmbienceMix:
 			var room: Dictionary = wire.enclosures[i]
 			acoustics.append(AmbienceMath.acoustic_room(room))
 			rooms.insert(vector(room.min), vector(room.max), i)
-		var serial := 0
-		var beds := {}
+		var serial: int = 0
+		var beds: Dictionary = {}
 		for source in wire.emitters + wire.beds:
-			var box := bounds(source)
+			var box: Array = bounds(source)
 			var layers: Array = wire.presets[source.preset].layers
 			for i in range(layers.size()):
 				var layer: Dictionary = layers[i]
 				var bed: bool = not source.has("shape")
-				var id := "%s:%d" % [source.preset, i]
+				var id: String = "%s:%d" % [source.preset, i]
 				if not bed or not beds.has(id):
 					if bed:
 						beds[id] = serial
 					serial += 1
 				var key: int = beds[id] if bed else serial - 1
-				var track := {"source": source, "layer": layer, "key": key, "bed": bed}
+				var track: Dictionary = {"source": source, "layer": layer, "key": key, "bed": bed}
 				sources.insert(box[0], box[1], track, 0.0 if bed else layer.outerRadius)
 
 	static func position(source: Dictionary, p: Vector3) -> Vector3:
@@ -90,7 +90,7 @@ class AmbienceMix:
 		return true
 
 	func room_at(p: Vector3) -> int:
-		var found := -1
+		var found: int = -1
 		for i in rooms.at(p):
 			if (found < 0 or i < found) and contains(wire.enclosures[i], p):
 				found = i
@@ -106,13 +106,13 @@ class AmbienceMix:
 		var layer: Dictionary = track.layer
 		if (int(s.stageMask) & int(layer.stageMask) & int(frame.mask)) == 0:
 			return
-		var enclosure := int(s.get("enclosure", -1))
-		var bus := -2 if track.bed else enclosure
+		var enclosure: int = int(s.get("enclosure", -1))
+		var bus: int = -2 if track.bed else enclosure
 		var wet: float = AmbienceMath.rain_gate(s, frame.rain)
 		var weather: float = frame.rain * layer.rainCoupling + frame.wind * layer.windCoupling
-		var d := position(s, frame.p).distance_to(frame.p)
+		var d: float = position(s, frame.p).distance_to(frame.p)
 		var gain: float = s.gainScale * layer.gain * wet * (1.0 + weather) * AmbienceMath.distance_gain(d, layer.innerRadius, layer.outerRadius)
-		var priority := AmbienceMath.priority({
+		var priority: float = AmbienceMath.priority({
 			"effectiveGain": gain * occlusion(frame.room, bus).gain, "distanceM": d,
 			"outerRadiusM": layer.outerRadius, "sameEnclosure": enclosure == frame.room,
 			"weatherCoupled": weather > 0, "isBed": track.bed
@@ -121,9 +121,9 @@ class AmbienceMix:
 			choices[track.key] = {"key": track.key, "track": track, "priority": priority, "gain": gain, "bus": bus}
 
 	func rank(p: Vector3, room: int, stage: String, rain: float, weather: String) -> Array:
-		var mask := 1 << maxi(0, AshfoxWorldWire.TIME_STAGES.find(stage))
-		var frame := {"p": p, "room": room, "mask": mask, "rain": rain, "wind": wind.get(weather, 0.0) / max_wind}
-		var choices := {}
+		var mask: int = 1 << maxi(0, AshfoxWorldWire.TIME_STAGES.find(stage))
+		var frame: Dictionary = {"p": p, "room": room, "mask": mask, "rain": rain, "wind": wind.get(weather, 0.0) / max_wind}
+		var choices: Dictionary = {}
 		for track in sources.at(p):
 			if not track.bed or contains(track.source, p):
 				_score(track, frame, choices)
@@ -137,21 +137,21 @@ class AmbienceMix:
 
 class AmbiencePlayer:
 	var mix: AmbienceMix
-	var voices := {}
+	var voices: Dictionary = {}
 	var free_players: Array[AudioStreamPlayer3D] = []
-	var reverbs := {}
-	var filters := {}
-	var next_shot := {}
-	var pending := {}
-	var clock := 0.0
-	var next_rank := 0.0
-	var deadline := 0.0
+	var reverbs: Dictionary = {}
+	var filters: Dictionary = {}
+	var next_shot: Dictionary = {}
+	var pending: Dictionary = {}
+	var clock: float = 0.0
+	var next_rank: float = 0.0
+	var deadline: float = 0.0
 	var limit: int
-	var host
+	var host: AshfoxRuntime
 	var parent: Node3D
 	var fade: float = WORLD_AMBIENCE_TUNING.crossfadeSeconds
 
-	func _init(runtime: Node, world, tier: Dictionary) -> void:
+	func _init(runtime: AshfoxRuntime, world: AshfoxWorldHandle, tier: Dictionary) -> void:
 		host = runtime
 		parent = world.root
 		mix = AmbienceMix.new(world.manifest.ambience, world.manifest.get("worldState", {}).get("weatherPresets", []))
@@ -174,9 +174,61 @@ class AmbiencePlayer:
 
 # @ashfox:spatial-player
 
+	func _room_send(id: int) -> String:
+		if id < 0:
+			return "Master"
+		var space: String = mix.wire.enclosures[id].space
+		var ir: String = mix.wire.get("reverb", {}).get(space, "")
+		if ir.is_empty() or not host._audio_streams.has(ir):
+			return "Master"
+		if not reverbs.has(space):
+			reverbs[space] = _reverb_bus(space, host._audio_streams[ir])
+		return reverbs[space]
+
+	func _route(id: int, room: int) -> String:
+		if not filters.has(id):
+			var low: AudioEffectLowPassFilter = AudioEffectLowPassFilter.new()
+			var send: String = _room_send(id)
+			var bus: String = _bus(str(id), low, send)
+			var occ: Dictionary = mix.occlusion(room, id)
+			low.cutoff_hz = occ.lowPassHz
+			_set_gain(bus, occ.gainDb)
+			filters[id] = {"name": bus, "low": low, "send": send, "gain": occ.gain}
+		return filters[id].name
+
+	func _transition(room: int, dt: float) -> void:
+		var alpha: float = AmbienceMath.alpha(dt, fade)
+		for id in filters:
+			var occ: Dictionary = mix.occlusion(room, id)
+			var entry: Dictionary = filters[id]
+			entry.low.cutoff_hz = lerpf(entry.low.cutoff_hz, occ.lowPassHz, alpha)
+			entry.gain = lerpf(entry.gain, occ.gain, alpha)
+			_set_gain(entry.name, linear_to_db(entry.gain))
+
+	func _release(key: int) -> void:
+		var player: AudioStreamPlayer3D = voices[key].player
+		player.stop()
+		player.stream = null
+		player.bus = "Master"
+		free_players.append(player)
+		voices.erase(key)
+
+	func _start(choice: Dictionary, room: int, point: Vector3) -> void:
+		var player: AudioStreamPlayer3D = _new_player() if free_players.is_empty() else free_players.pop_back()
+		var layer: Dictionary = choice.track.layer
+		player.volume_db = -120.0
+		player.global_position = mix.position(choice.track.source, point)
+		player.bus = _route(choice.bus, room)
+		if not host.configure_audio_player(layer.sound, player):
+			free_players.append(player)
+			return
+		voices[choice.key] = {"player": player, "choice": choice, "gain": 0.0, "target": choice.gain, "end": deadline}
+		if layer.has("intervalS"):
+			next_shot[choice.key] = clock + player.stream.get_length() + randf_range(layer.intervalS[0], layer.intervalS[1])
+
 	func _prune() -> void:
-		var used := {}
-		var sends := {}
+		var used: Dictionary = {}
+		var sends: Dictionary = {}
 		for voice in voices.values():
 			used[voice.choice.bus] = true
 		for id in filters.keys():
@@ -190,9 +242,9 @@ class AmbiencePlayer:
 				_remove_bus(reverbs[space])
 				reverbs.erase(space)
 
-	func _select(world, point: Vector3, room: int) -> void:
-		var ranked := mix.rank(point, room, world.active_time_stage, world._wet_rain_intensity, world.active_weather)
-		var eligible := []
+	func _select(world: AshfoxWorldHandle, point: Vector3, room: int) -> void:
+		var ranked: Array = mix.rank(point, room, world.active_time_stage, world._wet_rain_intensity, world.active_weather)
+		var eligible: Array = []
 		for choice in ranked:
 			if not host._audio_streams.has(choice.track.layer.sound):
 				continue
@@ -200,7 +252,7 @@ class AmbiencePlayer:
 				eligible.append(choice)
 		pending.clear()
 		deadline = clock + fade
-		var selected := {}
+		var selected: Dictionary = {}
 		for choice in AmbienceMath.winners(eligible, limit):
 			selected[choice.key] = true
 			if not voices.has(choice.key):
@@ -211,21 +263,21 @@ class AmbiencePlayer:
 			if voice.target != choice.gain:
 				voice.target = choice.gain
 				voice.end = deadline
-		var swaps := maxi(0, voices.size() + pending.size() - limit)
-		var index := 0
+		var swaps: int = maxi(0, voices.size() + pending.size() - limit)
+		var index: int = 0
 		for key in voices:
 			if selected.has(key):
 				continue
 			index += 1
 			var voice: Dictionary = voices[key]
-			var end := clock + fade * index / (2.0 * swaps) if index <= swaps else deadline
+			var end: float = clock + fade * index / (2.0 * swaps) if index <= swaps else deadline
 			voice.end = minf(voice.end, end) if voice.target == 0 else end
 			voice.target = 0.0
 
-	func update(world, point: Vector3, dt: float) -> void:
+	func update(world: AshfoxWorldHandle, point: Vector3, dt: float) -> void:
 		clock += dt
-		var room := mix.room_at(point)
-		var changed := false
+		var room: int = mix.room_at(point)
+		var changed: bool = false
 		for key in voices.keys():
 			var voice: Dictionary = voices[key]
 			if not voice.player.playing or (voice.target == 0 and clock >= voice.end):
