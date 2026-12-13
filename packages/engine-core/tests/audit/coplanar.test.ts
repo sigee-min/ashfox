@@ -132,11 +132,11 @@ const box = (id: string, from: Vec3, to: Vec3): AxisCubeNode => ({
   transform: IDENTITY_TRANSFORM,
   faces: mapCubeFaces(() => ({ enabled: true, textureId: null })),
 });
-const issue = (...boxes: AxisCubeNode[]) =>
-  firstSurfaceIssue({
-    roots: boxes.map((b) => b.id),
-    nodes: Object.fromEntries(boxes.map((b) => [b.id, b])),
-  });
+const sceneOf = (boxes: AxisCubeNode[]): SceneGraph => ({
+  roots: boxes.map((b) => b.id),
+  nodes: Object.fromEntries(boxes.map((b) => [b.id, b])),
+});
+const issue = (...boxes: AxisCubeNode[]) => firstSurfaceIssue(sceneOf(boxes));
 const tiny = box('a', [0, 0, 0], [0.2, 0.2, 0.2]);
 assert.ok(issue(tiny, box('b', [0.1, 0, 0], [0.3, 0.2, 0.2])));
 assert.equal(issue(tiny, box('b', [0.2, 0.2, 0.2], [0.4, 0.4, 0.4])), undefined);
@@ -217,6 +217,40 @@ const dense = Array.from({ length: 1024 }, (_, i) => {
 const start = performance.now();
 assert.equal(issue(...dense), undefined);
 console.log('Coplanar check, 1024 adjacent cubes (ms)', performance.now() - start);
+
+const nested = Array.from({ length: 1024 }, (_, i) => {
+  const r = i + 1;
+  return box('shell' + r, [-r, -r, -r], [r, r, r]);
+});
+for (const count of [512, 1024]) {
+  const shells = nested.slice(0, count);
+  const work = { pairs: 0, gaps: 0 };
+  assert.equal(firstSurfaceIssue(sceneOf(shells), work), undefined);
+  assert.deepEqual(work, { pairs: 0, gaps: 0 });
+  const insert = box('insert', [-0.5, -0.5, -0.5], [count, 0.5, 0.5]);
+  const expected = issue(insert, shells[count - 1]!);
+  assert.ok(expected);
+  assert.deepEqual(firstSurfaceIssue(sceneOf([...shells, insert]), work), expected);
+  assert.equal(work.pairs, 1);
+  assert.ok(work.gaps > 0 && work.gaps <= 6);
+}
+
+// Two-box checks use the exhaustive face loop. Compare a single possible
+// overlap against the indexed scene for separated, touching and rotated boxes.
+for (const rotation of [0, 31, 90]) {
+  const rotated = (cube: AxisCubeNode): AxisCubeNode => ({
+    ...cube,
+    transform: { ...IDENTITY_TRANSFORM, rotation: [rotation, 0, 0] },
+  });
+  const first = rotated(box('first', [0, 0, 0], [2, 2, 2]));
+  const distant = rotated(box('distant', [10, 10, 10], [11, 11, 11]));
+  for (const x of [1, 2, 3]) {
+    const second = rotated(box('second', [x, 0, 0], [x + 2, 2, 2]));
+    const expected = issue(first, second);
+    assert.equal(Boolean(expected), x < 2);
+    assert.deepEqual(issue(distant, second, first), expected);
+  }
+}
 
 const mirrorCase = (x: number) =>
   compile(x, false, 0, (s) => s.replace('cube b {', 'cube b { mirror_x = reflected;'));

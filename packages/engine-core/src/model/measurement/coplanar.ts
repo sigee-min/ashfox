@@ -138,11 +138,21 @@ const clippedArea = (a: Face, b: Face): number => {
 const parallel = (f: Face, g: Face) =>
   dot3(f.normal, g.normal) > 0 && length3(cross3(f.normal, g.normal)) <= roundoff;
 
-const checkPair = (a: Box, b: Box, tolerance: number): SurfaceIssue | undefined => {
+interface Work {
+  pairs: number;
+  gaps: number;
+}
+
+const faceGap = (f: Face, g: Face, work?: Work) => {
+  if (work) work.gaps++;
+  return Math.max(...g.points.map((p) => Math.abs(dot3(f.normal, sub3(p, f.points[0]!)))));
+};
+
+const checkPair = (a: Box, b: Box, tolerance: number, work?: Work): SurfaceIssue | undefined => {
   for (const f of a.faces)
     for (const g of b.faces) {
       if (!parallel(f, g)) continue;
-      const gap = Math.max(...g.points.map((p) => Math.abs(dot3(f.normal, sub3(p, f.points[0]!)))));
+      const gap = faceGap(f, g, work);
       if (gap > tolerance) continue;
       const area = f.area <= g.area ? clippedArea(f, g) : clippedArea(g, f);
       if (area > 0)
@@ -154,7 +164,8 @@ const checkPair = (a: Box, b: Box, tolerance: number): SurfaceIssue | undefined 
   return undefined;
 };
 
-type Tree = Bounds & ({ readonly leaf: Box } | { readonly left: Tree; readonly right: Tree });
+type Leaf = Bounds & { readonly leaf: Box };
+type Tree = Leaf | (Bounds & { readonly left: Tree; readonly right: Tree });
 
 type Axis = (typeof axes)[number];
 const compareCenter = (a: Box, b: Box, axis: Axis): number =>
@@ -206,12 +217,14 @@ const partition = (
   }
 };
 
-const treeOf = (boxes: Box[]): Tree => {
+const treeOf = (boxes: Box[], leaves: Leaf[]): Tree => {
   const indices = Uint32Array.from(boxes, (_, i) => i);
   const build = (start: number, end: number, prior: readonly Axis[]): Tree => {
     if (end - start === 1) {
       const leaf = boxes[indices[start]!]!;
-      return { min: leaf.min, max: leaf.max, leaf };
+      const node = { min: leaf.min, max: leaf.max, leaf };
+      leaves.push(node);
+      return node;
     }
     const bounds = emptyBounds();
     for (let i = start; i < end; i++) {
@@ -230,15 +243,84 @@ const treeOf = (boxes: Box[]): Tree => {
   return build(0, boxes.length, []);
 };
 
-const query = (a: Box, tree: Tree, tolerance: number): SurfaceIssue | undefined => {
+const query = (a: Box, tree: Tree, tolerance: number, work?: Work): SurfaceIssue | undefined => {
   if (axes.some((i) => a.max[i] + tolerance < tree.min[i] || tree.max[i] + tolerance < a.min[i]))
     return;
-  if ('leaf' in tree) return a.id < tree.leaf.id ? checkPair(a, tree.leaf, tolerance) : undefined;
-  return query(a, tree.left, tolerance) ?? query(a, tree.right, tolerance);
+  if ('leaf' in tree) {
+    if (a.id >= tree.leaf.id) return;
+    if (work) work.pairs++;
+    return checkPair(a, tree.leaf, tolerance, work);
+  }
+  return query(a, tree.left, tolerance, work) ?? query(a, tree.right, tolerance, work);
+};
+
+interface Plane {
+  readonly offset: number;
+  readonly face: Face;
+  readonly rank: number;
+}
+
+const lowerBound = (planes: readonly Plane[], offset: number): number => {
+  let lo = 0,
+    hi = planes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (planes[mid]!.offset < offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
+const planeOffset = (face: Face) => dot3(face.normal, face.points[0]!);
+
+// Dense plane bands (e.g. tiled walls) are cheaper to search spatially.
+const sparseStart = (planes: readonly Plane[], offset: number, padding: number) => {
+  const start = lowerBound(planes, offset - padding);
+  const limit = planes[start + 32];
+  return limit && limit.offset <= offset + padding ? undefined : start;
+};
+
+// For parallel unit normals the offset difference is bounded by the gap plus
+// |n1 - n2| * |point|. Allow extra roundoff for both dot products, even when
+// the exact gap tolerance is capped. Overflow leaves the spatial query intact.
+const planeCandidates = (leaves: readonly Leaf[], padding: number) => {
+  const planes: Plane[] = leaves.flatMap(({ leaf: box }, rank) =>
+    box.faces.map((face) => ({ offset: planeOffset(face), face, rank })),
+  );
+  if (planes.some((p) => !Number.isFinite(p.offset))) return undefined;
+  planes.sort((a, b) => a.offset - b.offset);
+  return (box: Box) => {
+    const ranks = new Set<number>();
+    for (const face of box.faces) {
+      const offset = planeOffset(face);
+      const start = sparseStart(planes, offset, padding);
+      if (start === undefined) return undefined;
+      for (let i = start; i < planes.length && planes[i]!.offset <= offset + padding; i++) {
+        const p = planes[i]!;
+        if (box.id < leaves[p.rank]!.leaf.id && parallel(face, p.face)) ranks.add(p.rank);
+      }
+    }
+    // Leaf order is exactly the original left-first diagnostic order.
+    return [...ranks].sort((a, b) => a - b);
+  };
+};
+
+const queryCandidates = (
+  box: Box,
+  ranks: readonly number[],
+  leaves: readonly Leaf[],
+  tolerance: number,
+  work?: Work,
+) => {
+  for (const rank of ranks) {
+    const issue = query(box, leaves[rank]!, tolerance, work);
+    if (issue) return issue;
+  }
+  return undefined;
 };
 
 /** Expression alternatives are planes. Each damage variant owns its own compiled scene. */
-export const firstSurfaceIssue = (scene: SceneGraph): SurfaceIssue | undefined => {
+export const firstSurfaceIssue = (scene: SceneGraph, work?: Work): SurfaceIssue | undefined => {
   const boxes: Box[] = [];
   for (const node of Object.values(scene.nodes)) {
     if (node.kind !== 'cube') continue;
@@ -251,10 +333,16 @@ export const firstSurfaceIssue = (scene: SceneGraph): SurfaceIssue | undefined =
     if (box) boxes.push(box);
   }
   if (boxes.length < 2) return;
-  const tree = treeOf(boxes);
-  const tolerance = Math.min(1e-8, roundoff * Math.max(1, ...tree.max, ...tree.min.map(Math.abs)));
+  const leaves: Leaf[] = [];
+  const tree = treeOf(boxes, leaves);
+  const error = roundoff * Math.max(1, ...tree.max, ...tree.min.map(Math.abs));
+  const tolerance = Math.min(1e-8, error);
+  const candidates = boxes.length > 2 ? planeCandidates(leaves, tolerance + 8 * error) : undefined;
   for (const box of boxes) {
-    const issue = query(box, tree, tolerance);
+    const ranks = candidates?.(box);
+    const issue = ranks
+      ? queryCandidates(box, ranks, leaves, tolerance, work)
+      : query(box, tree, tolerance, work);
     if (issue) return issue;
   }
   return;
