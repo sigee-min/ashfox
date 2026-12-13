@@ -156,7 +156,7 @@ const addPrimMat = (
   else map.set(matIdx, new Set([prim]));
 };
 
-export const groupPrimitivesByMaterial = (
+const groupPrimitivesByMaterial = (
   gltf: GlbJson,
 ): ReadonlyMap<number, ReadonlySet<GlbPrimitive>> => {
   const map = new Map<number, Set<GlbPrimitive>>();

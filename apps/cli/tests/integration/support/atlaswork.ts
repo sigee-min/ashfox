@@ -53,24 +53,38 @@ const checkGrouping = (count: number) => {
       KHR_materials_variants: { mappings: [{ material: 1 }, { material: 0 }, { material: 1 }] },
     },
   }));
+  const prop = sharedProp(0, 1, 1);
+  const mesh = prop.gltf.meshes![0]!;
+  const originals = mesh.primitives;
+  mesh.primitives = [...primitives, ...originals];
+  const atlas = inspection.createAtlasInspection(0, 32);
+  const variants = new Set<GlbPrimitive>(primitives);
+  const groups: Set<GlbPrimitive>[] = [];
   const add = Set.prototype.add;
   let additions = 0;
   const spy = mock.method(
     Set.prototype,
     'add',
     function (this: Set<GlbPrimitive>, value: GlbPrimitive) {
-      additions++;
+      if (variants.has(value)) additions++;
+      if (value === primitives[0] && !this.has(value)) groups.push(this);
       return add.call(this, value);
     },
   );
   try {
-    const groups = inspection.groupPrimitivesByMaterial({ meshes: [{ primitives }] });
+    const eligible = inspection.inspectPropMaterials(prop, 0, atlas);
     assert.equal(additions, count * 4);
-    assert.deepEqual([...groups.keys()], [0, 1]);
-    for (const group of groups.values()) {
-      assert.equal(group.size, count);
-      [...group].forEach((p, i) => assert.equal(p, primitives[i]));
-    }
+    // Both the default and variant materials reference unsupported extensions.
+    assert.deepEqual(
+      eligible.map((m) => m.matIndex),
+      [2],
+    );
+    assert.equal(groups.length, 2);
+    groups.forEach((group, index) => {
+      assert.equal(group.size, count + 1);
+      assert.ok(group.has(originals[index]!));
+      [...group].slice(0, count).forEach((p, i) => assert.equal(p, primitives[i]));
+    });
   } finally {
     spy.mock.restore();
   }
