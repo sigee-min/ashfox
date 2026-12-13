@@ -1,3 +1,4 @@
+import { createPaintIndex } from '../../src/audit/model/eyeMasks';
 import assert from 'node:assert/strict';
 import { compareText, ramp, round2 } from '@ashfox/internal-contracts';
 import { analyzeAnatomy, pointInsideObb } from '../../src/audit/model/anatomy';
@@ -75,6 +76,7 @@ const makeScene = (
   obbs: readonly AuditObb[],
   boneParents?: ReadonlyMap<string, string | null>,
 ): AuditSceneGeometry => ({
+  paint: createPaintIndex(),
   visibleNodeIds: new Set(obbs.map((o) => o.nodeId)),
   obbs,
   broadPhase: buildObbBroadPhase(obbs),

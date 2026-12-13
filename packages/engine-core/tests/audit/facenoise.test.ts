@@ -1,3 +1,4 @@
+import { createPaintIndex } from '../../src/audit/model/eyeMasks';
 import assert from 'node:assert/strict';
 import {
   evaluateAssetQuality,
@@ -45,6 +46,7 @@ const texture: TextureAsset = {
 };
 const face: CubeFace = { enabled: true, textureId: 'tex', uv: [0, 0, 8, 8], rotation: 0 };
 const scene: AuditSceneGeometry = {
+  paint: createPaintIndex(),
   visibleNodeIds: new Set(['plate']),
   obbs: [],
   broadPhase: buildObbBroadPhase([]),

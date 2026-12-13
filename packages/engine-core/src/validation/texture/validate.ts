@@ -1,6 +1,7 @@
 import type { ProjectDocument } from '../../model';
 import {
   TEXTURE_MAX_RESOLUTION,
+  texturePaintBudget,
   preserveRasterDetailLimit,
   preserveRasterTotalDetailLimit,
 } from '../../textures/limits';
@@ -74,19 +75,20 @@ const validateTextureRaster = (
   if (!texture.raster) return;
   const soft = texture.raster.alphaMode === 'soft';
   const limit = preserveRasterDetailLimit(density);
+  const admits = texturePaintBudget(texture.width, texture.height);
   const invalidCanvas = hasInvalidEntry(
     texture.raster.canvasDetails,
     limit,
     `${path}.raster.canvasDetails`,
     registerId,
-    (detail) => isInvalidCanvasDetail(detail, texture, soft),
+    (detail) => isInvalidCanvasDetail(detail, texture, soft) || !admits(detail),
   );
   const invalidMasks = hasInvalidEntry(
     texture.raster.alphaMasks ?? [],
     limit,
     `${path}.raster.alphaMasks`,
     registerId,
-    (mask) => isInvalidAlphaMask(mask, texture),
+    (mask) => !admits(mask) || isInvalidAlphaMask(mask, texture),
   );
   if (
     !COLOR_PATTERN.test(texture.raster.background) ||

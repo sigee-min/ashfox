@@ -424,6 +424,28 @@ export const verifyTones = (model: CompiledModel, head: CubeNode) => {
   const profile = profiles.profileFor(box);
   assert.ok(profile.matchesTone(hexToOklch('#000000')));
   assert.equal(visits, 3);
-  assert.ok(Math.abs(profile.bodyL - (hexToOklch('#ffffff').l * 4) / 5) < 1e-9);
+  assert.ok(Math.abs(profile.bodyL - (hexToOklch('#ffffff').l * 2) / 3) < 1e-9);
+  // Stamping both copies of the white face leaves only the visible black texel.
+  const stamp = { ...model.faceRig!.eyes[0]!, bounds: [0, 0, 4, 1] as const, pixels: [0, 1] };
+  const masked = {
+    ...atlas,
+    raster: {
+      ...atlas.raster,
+      canvasDetails: [...details, { ...details[2]!, id: 'hidden', width: 1, color: '#00ff00' }],
+      alphaMasks: [{ id: 'erase', x: 2, y: 0, width: 1, height: 1, bits: '0' }],
+    },
+  };
+  const stamped = eye.createEyeProfiles(
+    {
+      ...model,
+      faceRig: { ...model.faceRig!, eyes: [stamp] },
+      scene: { ...model.scene, nodes },
+      textures: { [tex.id]: masked },
+    },
+    { ...geometry, obbs, boneParents: new Map([['child', box.parentId]]) },
+  );
+  assert.equal(stamped.profileFor(box).bodyL, 0);
+  assert.ok(!stamped.profileFor(box).matchesTone(hexToOklch('#00ff00')));
+  assert.ok(!stamped.profileFor(box).matchesTone(hexToOklch('#ffffff')));
   assert.ok(profile.matchesTone(hexToOklch('#ffffff')));
 };

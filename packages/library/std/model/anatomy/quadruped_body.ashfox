@@ -200,7 +200,7 @@ bone spine{
 cube spine_block{origin=(-3u,8u,-2.5u);size=(6u,6u,4u);surface=skin.spine;}
 bone chest{
 cube chest_block{origin=(-4u,8u,-8.5u);size=(8u,6u,6u);surface=skin.chest;}
-cube chest_mane{origin=(-3u,7.5u,-9.2u);size=(6u,5u,1u);surface=skin.accent;}
+cube chest_mane{origin=(-3u,7.5u,-9.4u);size=(6u,5u,1u);surface=skin.accent;}
 bone neck{
 cube neck_block{origin=(-2.5u,10.8u,-10.6u);size=(5u,4u,4u);pivot=(0,12.2u,-8.5u);rotation=(-14deg,0,0);surface=skin.neck;}
 bone head{
@@ -268,7 +268,7 @@ cube tail_tip_seg{origin=(-1u,7.2u,13.8u);size=(2u,2u,3u);pivot=(0,8.2u,14u);rot
 bone back_left_thigh{
 cube back_left_thigh_seg{origin=(-3.7u,4.4u,4.2u);size=(2u,5u,3u);pivot=(-2.7u,9u,5.7u);rotation=(6deg,0,0);surface=skin.thigh;}
 bone back_left_hock{
-cube back_left_hock_seg{origin=(-3.6u,2.6u,4.9u);size=(2u,3u,2u);pivot=(-2.6u,4.5u,5.9u);rotation=(-10deg,0,0);surface=skin.limb_lower;}
+cube back_left_hock_seg{origin=(-3.6u,3.2u,5.65u);size=(2u,3u,2u);pivot=(-2.6u,4.5u,5.9u);rotation=(-10deg,0,0);surface=skin.limb_lower;}
 cube back_left_hock_seg_2{origin=(-3.3u,1.4u,4.2u);size=(2u,3u,2u);pivot=(-2.6u,1.6u,5.2u);rotation=(10deg,0,0);surface=skin.limb_lower;}
 bone back_left_paw{
 cube back_left_paw_seg{origin=(-3.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw;}
@@ -278,7 +278,7 @@ cube back_left_paw_seg{origin=(-3.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw
 bone back_right_thigh{
 cube back_right_thigh_seg{origin=(1.7u,4.4u,4.2u);size=(2u,5u,3u);pivot=(2.7u,9u,5.7u);rotation=(6deg,0,0);surface=skin.thigh;}
 bone back_right_hock{
-cube back_right_hock_seg{origin=(1.6u,2.6u,4.9u);size=(2u,3u,2u);pivot=(2.6u,4.5u,5.9u);rotation=(-10deg,0,0);surface=skin.limb_lower;}
+cube back_right_hock_seg{origin=(1.6u,3.2u,5.65u);size=(2u,3u,2u);pivot=(2.6u,4.5u,5.9u);rotation=(-10deg,0,0);surface=skin.limb_lower;}
 cube back_right_hock_seg_2{origin=(1.3u,1.4u,4.2u);size=(2u,3u,2u);pivot=(2.6u,1.6u,5.2u);rotation=(10deg,0,0);surface=skin.limb_lower;}
 bone back_right_paw{
 cube back_right_paw_seg{origin=(1.6u,0.1u,3.2u);size=(2u,2u,3u);surface=skin.paw;}

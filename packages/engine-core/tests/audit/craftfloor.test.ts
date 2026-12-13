@@ -1,3 +1,4 @@
+import { createPaintIndex } from '../../src/audit/model/eyeMasks';
 import assert from 'node:assert/strict';
 import { buildObbBroadPhase } from '../../src/audit/model/broadPhase';
 import { evaluateAssetQuality, evaluateCraftFloor, type AuditReport } from '../../src';
@@ -45,6 +46,7 @@ const compileAndAudit = (
     telemetry: prod.telemetry,
   });
   const craft = evaluateCraftFloor('creature', prod.model, {
+    paint: createPaintIndex(),
     visibleNodeIds: new Set(Object.keys(prod.model.scene.nodes)),
     obbs: [],
     broadPhase: buildObbBroadPhase([]),

@@ -1,3 +1,4 @@
+import { OCCLUSION_NEAR, OCCLUSION_FAR, type SolidIndex } from './eyeSolids';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
@@ -90,20 +91,14 @@ export const boneIsOrDescendsFrom = (
 
 const worstOverhangSample = (
   points: readonly Vec3[],
-  solids: readonly AuditObb[],
+  solids: SolidIndex,
   margin: number,
 ): { readonly pt: Vec3; readonly solid: AuditObb; readonly dist: number } | null => {
   let worst: { readonly pt: Vec3; readonly solid: AuditObb; readonly dist: number } | null = null;
   for (const pt of points) {
-    let nearest = solids[0]!;
-    let minDist = pointDistanceToObb(pt, nearest);
-    for (let i = 1; i < solids.length; i += 1) {
-      const d = pointDistanceToObb(pt, solids[i]!);
-      if (d < minDist) {
-        minDist = d;
-        nearest = solids[i]!;
-      }
-    }
+    const hit = solids.nearest(pt, pointDistanceToObb);
+    if (!hit) continue;
+    const { dist: minDist, solid: nearest } = hit;
     if (minDist > margin && (!worst || minDist > worst.dist)) {
       worst = { pt, solid: nearest, dist: minDist };
     }
@@ -113,11 +108,11 @@ const worstOverhangSample = (
 
 const buildOverhangFix = (
   plane: AuditObb,
-  solids: readonly AuditObb[],
+  solids: SolidIndex,
   margin: number,
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditSuggestedFix | null => {
-  if (solids.length === 0) {
+  if (solids.empty) {
     return {
       target: plane.nodeId,
       field: 'parent',
@@ -151,12 +146,12 @@ export const findOverhangingExpressionDetails = (
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
   owners = indexEyeOwners(scene, []),
 ): readonly OverhangingExpressionDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  const exprObbs = owners.expressions();
   if (exprObbs.length === 0) return [];
   const details = new Map<string, OverhangingExpressionDetail>();
   for (const expr of exprObbs) {
     if (details.has(expr.nodeId)) continue;
-    const owned = owners.solids(expr.parentId);
+    const owned = owners.spatial(expr.parentId);
     const suggestedFix = buildOverhangFix(expr, owned, margin, restWorld);
     if (suggestedFix) details.set(expr.nodeId, { nodeId: expr.nodeId, suggestedFix });
   }
@@ -226,7 +221,7 @@ const spanOverlap = (a0: number, a1: number, b0: number, b1: number): number =>
   Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 
 const measureFrontOcclusion = (box: ExprLocalBox, hu: number, hv: number): number => {
-  if (box.n1 <= 0.18 || box.n0 >= 6.0 || hu <= 1e-4 || hv <= 1e-4) return 0;
+  if (box.n1 <= OCCLUSION_NEAR || box.n0 >= OCCLUSION_FAR || hu <= 1e-4 || hv <= 1e-4) return 0;
   const fullU = spanOverlap(box.u0, box.u1, -hu, hu);
   const fullV = spanOverlap(box.v0, box.v1, -hv, hv);
   const totalRatio = (fullU * fullV) / (4 * hu * hv);
@@ -292,12 +287,12 @@ export const findOccludedExpressionDetails = (
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
   owners = indexEyeOwners(scene, []),
 ): readonly OccludedExpressionDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  const exprObbs = owners.expressions();
   if (exprObbs.length === 0) return [];
   const details = new Map<string, OccludedExpressionDetail>();
   for (const expr of exprObbs) {
     if (details.has(expr.nodeId)) continue;
-    const ownedCubes = owners.solids(expr.parentId);
+    const ownedCubes = owners.spatial(expr.parentId).candidates(expr);
     const hit = findWorstExprOccluder(expr, ownedCubes, restWorld);
     if (hit) details.set(expr.nodeId, hit);
   }
@@ -340,16 +335,20 @@ export const largestSkullProjection = (
 
 // Translation preserves projected area. Cache the first maximum for this
 // orientation, then reproject relative to the stamp and prefer itself on ties.
-export const indexSkulls = (owners: EyeOwners) => {
-  const winners = new Map<string, AuditObb>();
-  return (frame: AuditObb, source: AuditObb) => {
+export const indexSkulls = (
+  owners: EyeOwners,
+  eligible: (box: AuditObb) => boolean = () => true,
+) => {
+  const winners = new Map<string, AuditObb | undefined>();
+  return (frame: AuditObb, source?: AuditObb) => {
     const key = JSON.stringify([frame.parentId, frame.ax, frame.ay]);
     let winner = winners.get(key);
-    if (!winner) {
-      winner = selectSkull(null, frame, owners.solids(frame.parentId), () => true)?.cube;
-      if (!winner) return;
+    if (!winners.has(key)) {
+      winner = selectSkull(null, frame, owners.solids(frame.parentId), eligible)?.cube;
       winners.set(key, winner);
     }
+    if (!winner) return;
+    if (!source) return largestSkullProjection(frame, [winner]);
     return largestSkullProjection(frame, winner === source ? [source] : [winner, source]);
   };
 };
@@ -357,7 +356,7 @@ export const indexSkulls = (owners: EyeOwners) => {
 const evaluatePinprickEyeSlot = (
   expr: AuditObb,
   model: CompiledModel,
-  cubes: readonly AuditObb[],
+  skull: ReturnType<typeof indexSkulls>,
   chartFor: MaskedChartLookup,
 ): PinprickEyeDetail | null => {
   const node = model.scene.nodes[expr.nodeId];
@@ -367,7 +366,7 @@ const evaluatePinprickEyeSlot = (
   const { total, ones } = chart;
   if (total <= 0 || ones <= 0 || ones >= total) return null;
   const eyeAreaU2 = expr.half[0] * expr.half[1] * 4 * (ones / total);
-  const skullAreaU2 = largestSkullProjection(expr, cubes, isOpaqueCubeOccluder)?.area ?? 0;
+  const skullAreaU2 = skull(expr)?.area ?? 0;
   if (skullAreaU2 <= 1e-4) return null;
   const ratio = eyeAreaU2 / skullAreaU2;
   if (eyeAreaU2 >= MIN_EYE_AREA_U2 && ratio >= MIN_EYE_SKULL_RATIO) return null;
@@ -387,18 +386,18 @@ const evaluatePinprickEyeSlot = (
 /** Detect masked eye `expression_slot` panels whose painted eye glyphs are tiny pinpricks relative to the skull face. */
 export const findPinprickEyeSlots = (
   model: CompiledModel,
-  scene: AuditSceneGeometry,
   owners: EyeOwners,
   chartFor: MaskedChartLookup,
 ): readonly PinprickEyeDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  const exprObbs = owners.expressions();
   if (exprObbs.length === 0) return [];
   const seen = new Set<string>();
   const out: PinprickEyeDetail[] = [];
+  const skull = indexSkulls(owners, isOpaqueCubeOccluder);
   for (const expr of exprObbs) {
     if (seen.has(expr.nodeId)) continue;
     seen.add(expr.nodeId);
-    const detail = evaluatePinprickEyeSlot(expr, model, owners.solids(expr.parentId), chartFor);
+    const detail = evaluatePinprickEyeSlot(expr, model, skull, chartFor);
     if (detail) out.push(detail);
   }
   return out.sort((a, b) => compareText(a.nodeId, b.nodeId));

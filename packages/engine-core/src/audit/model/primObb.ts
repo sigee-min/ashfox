@@ -15,7 +15,7 @@ import {
 } from '../../model/scene';
 import type { ExpressionPlacement } from '../../model/expression';
 import { canonicalRotatePoint } from '../../model/transform';
-import type { TextureAsset } from '../../model/texture';
+import type { faceCoverage } from './eyeMasks';
 
 export interface AuditFaceBinding {
   readonly nodeId: string;
@@ -53,19 +53,6 @@ export interface AuditObb {
   readonly expressionPlacement?: ExpressionPlacement;
 }
 
-interface TransparentMaskSpan {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-}
-
-export interface TextureOpacityInfo {
-  readonly detailsOpaque: boolean;
-  readonly surfaceDefault: boolean;
-  readonly transparentMasks: readonly TransparentMaskSpan[];
-}
-
 const origin = (node: SceneNode): Vec3 => add3(node.transform.pivot, node.transform.position);
 
 export const toModelSpace = (localPoint: Vec3, chain: readonly SceneNode[]): Vec3 => {
@@ -101,57 +88,6 @@ export const primitivePointToModel = (
 };
 
 export const hasAngledRotation = (rot: Vec3): boolean => rot.some((deg) => Math.abs(deg) >= 2.5);
-
-export const buildTextureOpacityCache = (
-  textures: Readonly<Record<string, TextureAsset>>,
-): Map<string, TextureOpacityInfo> => {
-  const cache = new Map<string, TextureOpacityInfo>();
-  for (const [id, tex] of Object.entries(textures)) {
-    if (tex.renderMode !== 'default' || tex.raster === undefined) {
-      cache.set(id, { detailsOpaque: false, surfaceDefault: false, transparentMasks: [] });
-      continue;
-    }
-    const detailsOpaque =
-      tex.raster.backgroundAlpha === 255 && tex.raster.canvasDetails.every((d) => d.alpha === 255);
-    const transparentMasks: TransparentMaskSpan[] = [];
-    for (const m of tex.raster.alphaMasks ?? []) {
-      if (m.bits.includes('0')) {
-        transparentMasks.push({ x0: m.x, y0: m.y, x1: m.x + m.width, y1: m.y + m.height });
-      }
-    }
-    cache.set(id, { detailsOpaque, surfaceDefault: true, transparentMasks });
-  }
-  return cache;
-};
-
-const faceMaskCoversUv = (face: CubeFace, masks: readonly TransparentMaskSpan[]): boolean => {
-  if (masks.length === 0 || !face.uv) return false;
-  const x0 = Math.min(face.uv[0], face.uv[2]);
-  const x1 = Math.max(face.uv[0], face.uv[2]);
-  const y0 = Math.min(face.uv[1], face.uv[3]);
-  const y1 = Math.max(face.uv[1], face.uv[3]);
-  return masks.some((m) => m.x0 < x1 && m.x1 > x0 && m.y0 < y1 && m.y1 > y0);
-};
-
-export const isOpaqueFace = (
-  face: CubeFace,
-  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
-): boolean => {
-  if (!face.enabled || face.textureId === null) return false;
-  const info = opacityCache.get(face.textureId);
-  return info !== undefined && info.detailsOpaque && !faceMaskCoversUv(face, info.transparentMasks);
-};
-
-export const isSolidCubeFace = (
-  face: CubeFace,
-  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
-): boolean => {
-  if (!face.enabled || face.textureId === null) return false;
-  const info = opacityCache.get(face.textureId);
-  return (
-    info !== undefined && info.surfaceDefault && !faceMaskCoversUv(face, info.transparentMasks)
-  );
-};
 
 /** Corners and axis-aligned bounds of the box spanned from `p000` by edge vectors `vx`, `vy`, `vz`. */
 export const obbCornersAndBounds = (p000: Vec3, vx: Vec3, vy: Vec3, vz: Vec3) => {
@@ -261,13 +197,12 @@ const customPrimBounds = (
 export const customPrimObb = (
   node: TaperNode | WedgeNode | CylinderNode,
   chain: readonly SceneNode[],
-  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
+  coverage: ReturnType<typeof faceCoverage>,
 ): AuditObb => {
   const { from, to, angled } = customPrimBounds(node);
   const mapPt = (pt: Vec3): Vec3 => primitivePointToModel(node, chain, pt);
   const opaque =
-    node.kind === 'taper' &&
-    CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
+    node.kind === 'taper' && CUBE_FACE_DIRECTIONS.every((dir) => coverage(node.faces[dir]).opaque);
   return {
     ...buildObbFromBasisPoints(
       node.id,

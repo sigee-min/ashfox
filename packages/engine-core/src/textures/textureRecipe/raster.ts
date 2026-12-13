@@ -4,6 +4,7 @@ import type { TextureComposition } from './types';
 import { parseSurfaceColor, type RgbColor } from '../color';
 import {
   assertTextureDimensions,
+  texturePaintBudget,
   PRESERVE_RASTER_MAX_DETAILS,
   PRESERVE_RASTER_MAX_TOTAL_DETAILS,
 } from '../limits';
@@ -182,11 +183,24 @@ const assertTextureComposition = (
   ) {
     throw new RangeError('Texture raster details exceed the bounded asset budget.');
   }
+  return validatePaint(width, height, composition, soft, background);
+};
+const validatePaint = (
+  width: number,
+  height: number,
+  composition: TextureComposition,
+  soft: boolean,
+  background: RgbColor,
+) => {
+  const admits = texturePaintBudget(width, height);
   const detailColors: RgbColor[] = [];
   for (const [index, detail] of composition.canvasDetails.entries()) {
     detailColors.push(assertCanvasDetail(detail, index, width, height, soft));
+    if (!admits(detail)) throw new RangeError('Texture raster exceeds the paint work budget.');
   }
   for (const [index, mask] of composition.alphaMasks.entries()) {
+    if (mask && !admits(mask))
+      throw new RangeError('Texture raster exceeds the paint work budget.');
     assertAlphaMask(mask, index, width, height);
   }
   return { background, detailColors };

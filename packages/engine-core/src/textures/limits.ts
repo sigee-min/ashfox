@@ -2,6 +2,16 @@
 export const TEXTURE_MAX_RESOLUTION = 4_096;
 export const MAX_TEXTURE_WORK = 4_000_000;
 
+// Allow one full color pass and one full mask pass at every supported
+// resolution, plus bounded overdraw. The implicit background is one fixed pass.
+export const texturePaintBudget = (width: number, height: number) => {
+  let remaining = 2 * width * height + MAX_TEXTURE_WORK;
+  return (rect: { readonly width: number; readonly height: number }) => {
+    remaining -= rect.width * rect.height;
+    return remaining >= 0;
+  };
+};
+
 /**
  * A preserve-mode raster may be sparse (Minecraft planes and clustered
  * high-density faces). Keep an explicit bounded detail budget instead of

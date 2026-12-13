@@ -1,12 +1,11 @@
 import { indexEyeMasks, type MaskedChartLookup } from './eyeMasks';
 import { indexStamps } from './eyeStamps';
 import { indexBodyTones } from './eyeTones';
-import { indexEyeBounds } from './eyeBounds';
 import type { UvRect } from '../../model/identity';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { CubeNode, TaperNode } from '../../model/scene';
-import type { TextureAsset, TextureCanvasDetail } from '../../model/texture';
+import type { TextureAsset } from '../../model/texture';
 import { hexToOklch, type OklchColor } from '../../textures/oklch';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
@@ -37,57 +36,15 @@ interface EyeSampleAcc {
   maxLightness: number;
 }
 
-// A detail can straddle a stamp. Only subtract texels inside both rectangles.
-const bodyAreaFor = (tex: TextureAsset, uv: UvRect, stamps: ReturnType<typeof indexStamps>) => {
-  const x = Math.min(uv[0], uv[2]),
-    y = Math.min(uv[1], uv[3]);
-  const stamp = stamps(tex.id, x, y, Math.abs(uv[2] - uv[0]), Math.abs(uv[3] - uv[1]));
-  return (d: TextureCanvasDetail) => {
-    if (d.alpha < 128) return 0;
-    const x0 = Math.max(x, d.x),
-      y0 = Math.max(y, d.y);
-    const x1 = Math.min(Math.max(uv[0], uv[2]), d.x + d.width);
-    const y1 = Math.min(Math.max(uv[1], uv[3]), d.y + d.height);
-    if (x1 <= x0 || y1 <= y0) return 0;
-    return (x1 - x0) * (y1 - y0) - (stamp?.area(x0, y0, x1, y1) ?? 0);
-  };
-};
-
-const indexDetails = (details: readonly TextureCanvasDetail[]) => {
-  const entries = details.map((detail, order) => ({
-    detail,
-    order,
-    x0: detail.x,
-    y0: detail.y,
-    x1: detail.x + detail.width,
-    y1: detail.y + detail.height,
-  }));
-  const visit = indexEyeBounds(entries);
-  return ([u, v, s, t]: UvRect) => {
-    const matches: typeof entries = [];
-    visit(
-      { x0: Math.min(u, s), y0: Math.min(v, t), x1: Math.max(u, s), y1: Math.max(v, t) },
-      (item) => {
-        matches.push(item);
-        return false;
-      },
-    );
-    return matches.sort((a, b) => a.order - b.order).map((item) => item.detail);
-  };
-};
-
 const collectTonesForUv = (
-  details: readonly TextureCanvasDetail[],
-  bodyArea: ReturnType<typeof bodyAreaFor>,
+  colors: ReadonlyMap<string, number>,
+  toneFor: (key: string) => OklchColor,
 ) => {
   const tones = new Map<string, OklchColor>();
   let sumL = 0;
   let count = 0;
-  for (const d of details) {
-    const area = bodyArea(d);
-    if (area <= 0) continue;
-    const key = d.color.toLowerCase();
-    const ok = tones.get(key) ?? hexToOklch(key);
+  for (const [key, area] of colors) {
+    const ok = toneFor(key);
     tones.set(key, ok);
     sumL += ok.l * area;
     count += area;
@@ -136,29 +93,33 @@ const buildProfile = (
 };
 
 export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
+  const tones = new Map<string, OklchColor>();
+  const toneFor = (key: string) => {
+    const tone = tones.get(key) ?? hexToOklch(key);
+    tones.set(key, tone);
+    return tone;
+  };
   const stamps = indexStamps(model);
   const profiles = new Map<string | null, ReturnType<typeof buildProfile>>();
-  const indexes = new Map<TextureAsset, ReturnType<typeof indexDetails>>();
-  const detailsFor = (tex: TextureAsset, uv: UvRect) => {
-    let query = indexes.get(tex);
-    if (!query) {
-      query = indexDetails(tex.raster?.canvasDetails ?? []);
-      indexes.set(tex, query);
-    }
-    return query(uv);
-  };
   const owners = indexEyeOwners(scene, model.faceRig?.heads ?? []);
   const charts = new Map<TextureAsset, Map<string, ChartStats>>();
   const chartFor = (obb: AuditObb) => {
     const north = ownedNorthFace(obb, model);
     if (!north) return;
-    const { tex, uv } = north;
+    const {
+      tex,
+      uv: [u, v, s, t],
+    } = north;
+    if (!tex.raster) return;
+    const uv: UvRect = [Math.min(u, s), Math.min(v, t), Math.max(u, s), Math.max(v, t)];
     let cache = charts.get(tex);
     if (!cache) charts.set(tex, (cache = new Map()));
     const key = uv.join(',');
     let stats = cache.get(key);
     if (!stats) {
-      stats = collectTonesForUv(detailsFor(tex, uv), bodyAreaFor(tex, uv, stamps));
+      const [x, y, right, bottom] = uv;
+      const stamp = stamps(tex.id, x, y, right - x, bottom - y);
+      stats = collectTonesForUv(scene.paint.get(tex).pixels().colors(uv, stamp?.excluded), toneFor);
       cache.set(key, stats);
     }
     return stats;
@@ -171,31 +132,18 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     }
     return result;
   };
-  return { profileFor, detailsFor, stamps, owners, ...indexEyeMasks(model) };
+  return {
+    profileFor,
+    stamps,
+    owners,
+    score: indexScores(toneFor),
+    ...indexEyeMasks(model, scene.paint),
+  };
 };
 
 type EyeProfiles = ReturnType<typeof createEyeProfiles>;
 
 type MaskedChart = NonNullable<ReturnType<MaskedChartLookup>>;
-
-const accumulateEyeDetail = (
-  d: TextureCanvasDetail,
-  chart: MaskedChart,
-  bodyL: number,
-  matchesTone: ToneMatch,
-  acc: EyeSampleAcc,
-): void => {
-  const { uv } = chart;
-  const ox0 = Math.max(Math.floor(uv[0]), d.x);
-  const ox1 = Math.min(Math.ceil(uv[2]), d.x + d.width);
-  const oy0 = Math.max(Math.floor(uv[1]), d.y);
-  const oy1 = Math.min(Math.ceil(uv[3]), d.y + d.height);
-  if (ox1 <= ox0 || oy1 <= oy0) return;
-  const pixels = chart.count(ox0, ox1, oy0, oy1);
-  if (pixels === 0) return;
-  const ok = hexToOklch(d.color);
-  recordEyeColor(ok, bodyL, matchesTone, acc, pixels);
-};
 
 export const recordEyeColor = (
   ok: OklchColor,
@@ -217,21 +165,27 @@ export const recordEyeColor = (
 export const naturalEyeColor = (maxChroma: number, glowingRatio: number) =>
   maxChroma < 0.175 && glowingRatio < 0.28;
 
-const sampleEyeOklch = (
-  details: readonly TextureCanvasDetail[],
-  chart: MaskedChart,
-  bodyL: number,
-  matchesTone: ToneMatch,
-): EyeOklchSample | null => {
-  const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
-  for (const d of details) accumulateEyeDetail(d, chart, bodyL, matchesTone, acc);
-  return acc.total > 0
-    ? {
-        maxChroma: acc.maxChroma,
-        maxLightness: acc.maxLightness,
-        glowingRatio: acc.glowing / acc.total,
-      }
-    : null;
+type Profile = ReturnType<typeof buildProfile>;
+const indexScores = (toneFor: (key: string) => OklchColor) => {
+  const scores = new WeakMap<MaskedChart, WeakMap<Profile, EyeOklchSample>>();
+  return (chart: MaskedChart, profile: Profile) => {
+    let group = scores.get(chart);
+    if (!group) scores.set(chart, (group = new WeakMap()));
+    const cached = group.get(profile);
+    if (cached) return cached;
+    const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
+    for (const [color, count] of chart.colors()) {
+      const tone = toneFor(color);
+      recordEyeColor(tone, profile.bodyL, profile.matchesTone, acc, count);
+    }
+    const result = {
+      maxChroma: acc.maxChroma,
+      maxLightness: acc.maxLightness,
+      glowingRatio: acc.glowing / acc.total,
+    };
+    group.set(profile, result);
+    return result;
+  };
 };
 
 const evaluateNeonEyeSlot = (
@@ -250,13 +204,8 @@ const evaluateNeonEyeSlot = (
   )
     return null;
   const profile = profiles.profileFor(expr);
-  const stats = sampleEyeOklch(
-    profiles.detailsFor(found.tex, found.uv),
-    found,
-    profile.bodyL,
-    profile.matchesTone,
-  );
-  if (!stats || naturalEyeColor(stats.maxChroma, stats.glowingRatio)) return null;
+  const stats = profiles.score(found, profile);
+  if (naturalEyeColor(stats.maxChroma, stats.glowingRatio)) return null;
   return {
     nodeId: expr.nodeId,
     maxChroma: stats.maxChroma,
@@ -274,10 +223,9 @@ const evaluateNeonEyeSlot = (
 /** Detect non-emissive human/animal `expression_slot` irises with glowing/neon OKLCH chroma or luminance. */
 export const findNeonEyeSlots = (
   model: CompiledModel,
-  scene: AuditSceneGeometry,
   profiles: EyeProfiles,
 ): readonly NeonEyeDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  const exprObbs = profiles.owners.expressions();
   if (exprObbs.length === 0) return [];
   const seen = new Set<string>();
   const out: NeonEyeDetail[] = [];

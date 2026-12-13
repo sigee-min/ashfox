@@ -28,6 +28,7 @@ import {
   verifyTones,
   queryComparisons,
 } from '../support/eyeprobe';
+import { checkCrops } from '../support/eyepaint';
 import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
 import { eyeFailure } from '../../src/audit/model/eyeEvidence';
 const valid = compile(source);
@@ -431,22 +432,7 @@ const profiles = createEyeProfiles(model, geometry);
 assert.equal(profiles.profileFor(owner), profiles.profileFor({ ...owner, nodeId: 'other' }));
 assert.notEqual(profiles.profileFor(owner), createEyeProfiles(model, geometry).profileFor(owner));
 
-const details = Array.from({ length: 256 }, (_, i) => ({
-  id: String(i),
-  color: '#000000',
-  alpha: 255,
-  x: (255 - i) * 2,
-  y: 0,
-  width: 3,
-  height: 2,
-}));
-const exhaustive = details.map((d) => ({ ...d }));
-const atlas = { ...texture, raster: { ...texture.raster!, canvasDetails: details } };
-for (let x = 1; x < 512; x += 2)
-  assert.deepEqual(
-    profiles.detailsFor(atlas, [x + 1, 2, x, 0]),
-    exhaustive.filter((d) => d.x <= x + 1 && d.x + d.width >= x),
-  );
+checkCrops(model, head, geometry);
 
 assert.ok(queryComparisons(512) < 3 * queryComparisons(256));
 assert.ok(rayCounts(model, head, 0) > 0);

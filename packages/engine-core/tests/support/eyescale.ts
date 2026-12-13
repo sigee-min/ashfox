@@ -221,7 +221,7 @@ const nestedDiagnostics = () => {
     },
   };
   const diagnostics = (geometry: typeof scene) =>
-    findNeonEyeSlots(neon, geometry, createEyeProfiles(neon, geometry));
+    findNeonEyeSlots(neon, createEyeProfiles(neon, geometry));
   const expected = diagnostics(scene);
   assert.equal(expected.length, 1);
   const nested = {
