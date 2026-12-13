@@ -1,3 +1,4 @@
+import { headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
@@ -54,7 +55,7 @@ const emitBracketArm = (
   prof: TrimProfile,
 ): number => {
   const c = prof.slots.canopy;
-  const o = prof.slots.opening;
+  const { depth: dLo, cap: dHi, split: ySplit, top } = headerSection(prof.slots.opening);
   const backSkip = DIR_BIT[OPPOSITE[op.wall]];
   if (c.style === 'flat_cantilever') {
     const armD = Math.min(9, c.projection - 2);
@@ -63,18 +64,12 @@ const emitBracketArm = (
       armD,
       uA,
       uB,
-      4.6,
+      top,
       7.0,
       c.bracketTile,
       backSkip | DIR_BIT.up,
     ]);
   }
-  const [dLo, dHi, ySplit] =
-    o.headerStyle === 'timber_lintel'
-      ? [o.headerDepth, o.headerDepth + 0.7, 4.2]
-      : o.headerStyle === 'keystone_arch'
-        ? [o.headerDepth, o.headerDepth + 0.5, 4.0]
-        : [o.headerDepth, Math.max(1.2, o.headerDepth - 0.6), 4.0];
   const armD = Math.min(9.5, c.projection - 2);
   return (
     emitOutwardBox(t, pos, op.wall, [

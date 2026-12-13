@@ -1,3 +1,4 @@
+import { visitRoomCorners } from '../ops/corners';
 import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
 import {
   STRUCTURE_BOUNDS_EXPECTED,
@@ -13,7 +14,6 @@ import {
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { createLazyValue } from '../../../lazy';
 import {
-  formatBlockState,
   mirrorBlockState,
   parseBlockState,
   rotateBlockState,
@@ -25,7 +25,13 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { buildWeatheringExclusions } from './exclusions';
-import { seededNoise, type IndexedWeatheringContext, type WeatheringContext } from './weatherCtx';
+import {
+  isCustomTagged,
+  replaceWithPreservedProps,
+  seededNoise,
+  type IndexedWeatheringContext,
+  type WeatheringContext,
+} from './weatherCtx';
 import { applyExtraWeatheringRule } from './weatherRules';
 
 export interface EvalState extends RoomIndex {
@@ -33,6 +39,7 @@ export interface EvalState extends RoomIndex {
   readonly units: ReadonlyMap<string, ResolvedStructureUnit>;
   readonly relative: (owner: string, specifier: string) => string;
   readonly evaluatedGridCache?: Map<string, EvaluatedStructureResult>;
+  readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;
@@ -126,6 +133,7 @@ export const createEvalState = (
     relative,
     evaluatedGridCache,
     seed: root.seed,
+    groundY: -originY,
     size,
     voxels: new Int32Array(volume).fill(-1),
     customTags: new Array<string | null>(volume).fill(null),
@@ -180,21 +188,6 @@ export const pickWeightedState = (
 const matchesBlock = (actualState: string, targetState: string): boolean =>
   parseBlockState(actualState).name === parseBlockState(targetState).name;
 
-const replacePreservingProps = (actualState: string, intoState: string): string => {
-  const a = parseBlockState(actualState);
-  const b = parseBlockState(intoState);
-  if (Object.keys(b.properties).length > 0) return intoState;
-  return formatBlockState({ name: b.name, properties: a.properties });
-};
-
-const MOSSABLE_PLINTH_BLOCKS: ReadonlySet<string> = new Set([
-  'minecraft:cobblestone',
-  'minecraft:stone_bricks',
-  'minecraft:cracked_stone_bricks',
-  'minecraft:stone',
-  'minecraft:deepslate_bricks',
-]);
-
 const tryReplaceVoxel = (
   ctx: WeatheringContext,
   x: number,
@@ -207,13 +200,14 @@ const tryReplaceVoxel = (
 ): void => {
   const [w, _h, d] = ctx.size;
   const v = ctx.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return;
+  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   const cur = ctx.states[v]!;
   if (!matchesBlock(cur, target)) return;
-  if (!MOSSABLE_PLINTH_BLOCKS.has(parseBlockState(cur).name)) return;
-  if (seededNoise(ctx.seed + salt, x, y, z) < prob) {
-    const into = ctx.resolve(intoKey, ctx.ownerPath, [x, y, z]);
-    ctx.put(x, y, z, replacePreservingProps(cur, into.state), into.assetAlias);
+
+  const worldY = y - ctx.groundY;
+  if (seededNoise(ctx.seed + salt, x, worldY, z) < prob) {
+    const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
+    ctx.put(x, y, z, replaceWithPreservedProps(cur, into.state), into.assetAlias);
   }
 };
 
@@ -224,9 +218,10 @@ const applyGroundMoss = (
   const [w, h, d] = ctx.size;
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.into, ctx.ownerPath, [0, 0, 0]);
-  const maxY = Math.min(h - 1, rule.height);
-  for (let y = 0; y <= maxY; y += 1) {
-    const prob = rule.rate * (1 - y / (rule.height + 1));
+  if (rule.rate === 0) return;
+  const maxY = Math.min(h - 1, ctx.groundY + rule.height);
+  for (let y = ctx.groundY; y <= maxY; y += 1) {
+    const prob = rule.rate * (1 - (y - ctx.groundY) / (rule.height + 1));
     for (let z = 0; z < d; z += 1) {
       for (let x = 0; x < w; x += 1) {
         tryReplaceVoxel(ctx, x, y, z, target, rule.into, prob, 11);
@@ -243,20 +238,15 @@ const applyCornerQuoin = (
   const target = ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state;
   ctx.resolve(rule.corners, ctx.ownerPath, [0, 0, 0]);
   for (const room of ctx.rooms) {
-    const corners: readonly [number, number][] = [
-      [room.from[0], room.from[2]],
-      [room.to[0], room.from[2]],
-      [room.from[0], room.to[2]],
-      [room.to[0], room.to[2]],
-    ];
-    for (const [cx, cz] of corners) {
+    visitRoomCorners(room, (cx, cz) => {
       for (let y = room.from[1]; y <= room.to[1]; y += 2) {
         const v = ctx.voxels[(y * d + cz) * w + cx]!;
-        if (v <= 0 || !matchesBlock(ctx.states[v]!, target)) continue;
+        if (v <= 0 || isCustomTagged(ctx, cx, y, cz) || !matchesBlock(ctx.states[v]!, target))
+          continue;
         const rep = ctx.resolve(rule.corners, ctx.ownerPath, [cx, y, cz]);
         ctx.put(cx, y, cz, rep.state, rep.assetAlias);
       }
-    }
+    });
   }
 };
 
@@ -270,7 +260,7 @@ const trySootCell = (
   const [w, h, d] = ctx.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
   const v = ctx.voxels[(y * d + z) * w + x]!;
-  if (v <= 0) return;
+  if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   const name = parseBlockState(ctx.states[v]!).name;
   if (!name.includes('bricks') && !name.includes('cobblestone')) return;
   if (seededNoise(ctx.seed + 37, x, y, z) < rate)
@@ -281,6 +271,7 @@ const applyChimneySoot = (
   ctx: WeatheringContext,
   rule: Extract<WeatheringRule, { kind: 'chimney_soot' }>,
 ): void => {
+  if (rule.rate === 0) return;
   for (const [tx, ty, tz] of ctx.chimneyTops) {
     for (let dy = -rule.radius; dy <= 1; dy += 1) {
       for (let dz = -rule.radius; dz <= rule.radius; dz += 1) {
@@ -320,21 +311,21 @@ export const IDENTITY_FRAME: FrameTransform = {
   mirrorX: false,
 };
 
-export const rotatePt = ([x, y, z]: IntVec3, rotate: BlockRotation): IntVec3 =>
-  rotate === 90
-    ? [-z, y, x]
-    : rotate === 180
-      ? [-x, y, -z]
-      : rotate === 270
-        ? [z, y, -x]
-        : [x, y, z];
+export const rotatePt = (pt: IntVec3, rotate: BlockRotation): IntVec3 =>
+  applyLinear(pt, { ...IDENTITY_FRAME, rotate });
 
 export const applyLinear = ([x, y, z]: IntVec3, frame: FrameTransform): IntVec3 =>
-  rotatePt(frame.mirrorX ? [-x, y, z] : [x, y, z], frame.rotate);
+  applyFrameScalars(x, y, z, frame, IDENTITY_FRAME.offset);
 
-const applyFrameScalars = (x: number, y: number, z: number, frame: FrameTransform): IntVec3 => {
+const applyFrameScalars = (
+  x: number,
+  y: number,
+  z: number,
+  frame: FrameTransform,
+  offset = frame.offset,
+): IntVec3 => {
   const mx = frame.mirrorX ? -x : x;
-  const [ox, oy, oz] = frame.offset;
+  const [ox, oy, oz] = offset;
   if (frame.rotate === 90) return [-z + ox, y + oy, mx + oz];
   if (frame.rotate === 180) return [-mx + ox, y + oy, -z + oz];
   if (frame.rotate === 270) return [z + ox, y + oy, -mx + oz];
@@ -348,10 +339,9 @@ export const transformBlockState = (rawState: string, frame: FrameTransform): st
   rotateBlockState(frame.mirrorX ? mirrorBlockState(rawState, 'x') : rawState, frame.rotate);
 
 export const composeFrames = (outer: FrameTransform, inner: FrameTransform): FrameTransform => {
-  const [rx, ry, rz] = applyLinear(inner.offset, outer);
   const rawRotate = outer.mirrorX ? outer.rotate - inner.rotate : outer.rotate + inner.rotate;
   return {
-    offset: [outer.offset[0] + rx, outer.offset[1] + ry, outer.offset[2] + rz],
+    offset: applyFrame(inner.offset, outer),
     rotate: (((rawRotate % 360) + 360) % 360) as BlockRotation,
     mirrorX: outer.mirrorX !== inner.mirrorX,
   };

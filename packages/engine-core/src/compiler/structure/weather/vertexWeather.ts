@@ -109,7 +109,8 @@ export const sampleVertexWeather = (
   out.b = 1;
   out.bucket = 0;
   if (!isExteriorSample(grid, lighting, sx, sy, sz)) return;
-  const moss: 0 | 1 | 2 = dir === 'down' || y > 1 ? 0 : y === 0 ? 2 : 1;
+  const worldY = y + (grid.originY ?? 0);
+  const moss = dir === 'down' ? 0 : worldY === 0 ? 2 : worldY === 1 ? 1 : 0;
   const soot = chimneySootLevel(grid, x, y, z);
   if (moss > 0) blendMul(out, 0.89, 0.94, 0.86, moss === 2 ? 1 : 0.5);
   if (soot > 0) blendMul(out, 0.74, 0.73, 0.75, soot === 2 ? 1 : 0.55);

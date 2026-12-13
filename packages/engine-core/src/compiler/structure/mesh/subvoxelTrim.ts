@@ -3,7 +3,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import { tileSemantics } from '../tiles/tileSemantics';
 import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { CARDINALS, OPPOSITE, mapCardinals, voxelAt } from '../gridQuery';
+import { CARDINALS, OPPOSITE, mapCardinals, nativeVoxelAt } from '../gridQuery';
 import { bx, MASK_D, MASK_U, MASK_UD, type LocalBoxSpec } from './subvoxelBox';
 
 export const corbelStepSpecs = (
@@ -186,7 +186,9 @@ export const isTrueAirAt = (
 ): boolean => {
   const s = grid.size;
   if (x < 0 || x >= s[0] || y < 0 || y >= s[1] || z < 0 || z >= s[2]) return true;
-  const v = grid.voxels[(y * s[2] + z) * s[0] + x]!;
+  const i = (y * s[2] + z) * s[0] + x;
+  if (grid.customTags[i] !== null) return false;
+  const v = grid.voxels[i]!;
   return v <= 0 || !descriptors[v]!.solidOpaque;
 };
 
@@ -205,7 +207,7 @@ export const isTimberRoom = (
     [x0, z0 + 1],
     [x1, z1],
   ].some(([px, pz]) => {
-    const v = voxelAt(grid, px!, my, pz!);
+    const v = nativeVoxelAt(grid, px!, my, pz!);
     return v > 0 && isTimberWallTile(descriptors[v]!.side);
   });
 };

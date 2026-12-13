@@ -1,3 +1,11 @@
+import {
+  baseProbe,
+  assertHeaderContacts,
+  assertCorbels,
+  assertTrimRuns,
+  assertCustomTrim,
+  assertOpeningIndex,
+} from '../support/trimprobe';
 import assert from 'node:assert/strict';
 import {
   BatchStore,
@@ -357,7 +365,7 @@ structure spaced {
       emitBox: () => 1,
       emitStrut: () => 0,
     });
-    assert.equal(boxes, 15 * count);
+    assert.equal(boxes, 12 * count);
     assert.equal(reads, 2 * count);
     const first = tracked[0]!;
     const adjacent = { ...tracked[1]!, from: [5, 0, 1], to: [9, 4, 5] } as const;
@@ -375,6 +383,57 @@ structure spaced {
     assert.equal(isInteriorRoomAirCell(open, 3, 2, 3), false);
   }
 };
+
+ALL_ARCHES.forEach(assertHeaderContacts);
+assertCorbels();
+assertTrimRuns();
+assertCustomTrim();
+assertOpeningIndex();
+
+for (const [offset, hole, oct] of [
+  [0, false, false],
+  [1, false, false],
+  [0, true, false],
+  [0, false, true],
+] as const) {
+  const { t, boxes } = baseProbe(5, offset, hole, oct);
+  const count = emitPlinthCourses(t);
+  const { depth: d, height } = t.profile.slots.plinth;
+  const spans = boxes
+    .filter((b) => b.from[1] === 0 && b.to[1] === height)
+    .map(({ p, from, to }) => [p[0] - offset, p[2], from[0], from[2], to[0], to[2]]);
+  // Each span includes its anchor and local XZ bounds. Only east/west faces wrap.
+  const expected = oct
+    ? [
+        [1, 0, 0, -d, 48, 0],
+        [0, 1, 0, -d, 16, 0],
+        [4, 1, 0, -d, 16, 0],
+        [1, 4, 0, 16, 48, 16 + d],
+        [0, 3, 0, 16, 16, 16 + d],
+        [4, 3, 0, 16, 16, 16 + d],
+        [0, 1, -d, -d, 0, 48 + d],
+        [1, 0, -d, -d, 0, 16],
+        [1, 4, -d, 0, 0, 16 + d],
+        [4, 1, 16, -d, 16 + d, 48 + d],
+        [3, 0, 16, -d, 16 + d, 16],
+        [3, 4, 16, 0, 16 + d, 16 + d],
+      ]
+    : [
+        [0, 0, 0, -d, 80, 0],
+        [0, 4, 0, 16, 80, 16 + d],
+        [0, 0, -d, -d, 0, 80 + d],
+        [4, 0, 16, -d, 16 + d, 80 + d],
+      ];
+  if (hole)
+    expected.push(
+      [2, 3, 0, -d, 16, 0],
+      [2, 1, 0, 16, 16, 16 + d],
+      [3, 2, -d, 0, 0, 16],
+      [1, 2, 16, 0, 16 + d, 16],
+    );
+  assert.equal(count, expected.length * 3);
+  assert.deepEqual(spans.map(String).sort(), expected.map(String).sort());
+}
 
 const main = async (): Promise<void> => {
   testRoomProbes();

@@ -24,7 +24,7 @@ const cornerDist = (x: number, z: number, x0: number, x1: number, z0: number, z1
   Math.min(x - x0 + (z - z0), x1 - x + (z - z0), x - x0 + (z1 - z), x1 - x + (z1 - z));
 
 type CellRole = 'outside' | 'perimeter' | 'interior';
-type RoomFootprint = Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>;
+export type RoomFootprint = Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>;
 
 const rowInset = (from: IntVec3, to: IntVec3, shape: RoomFootprint['shape'], dz: number): number =>
   shape === 'octagon'
@@ -47,24 +47,35 @@ export const classifyFootprintCell = (
   return dx === inset || dz === 0 ? 'perimeter' : 'interior';
 };
 
+export const visitFootprintBoxes = (
+  { from, to, shape }: RoomFootprint,
+  visit: (from: IntVec3, to: IntVec3) => void,
+): void => {
+  if (shape !== 'octagon') {
+    visit(from, to);
+    return;
+  }
+  for (let z = from[2]; z <= to[2]; z++) {
+    const inset = rowInset(from, to, shape, Math.min(z - from[2], to[2] - z));
+    visit([from[0] + inset, from[1], z], [to[0] - inset, to[1], z]);
+  }
+};
+
 /** Enumerates just the perimeter, using the same footprint row bounds as classification. */
 export const visitRoomPerimeter = (
   { from, to, shape }: RoomFootprint,
   visit: (x: number, z: number) => void,
 ): void => {
-  for (let z = from[2]; z <= to[2]; z += 1) {
-    const dz = Math.min(z - from[2], to[2] - z);
-    const inset = rowInset(from, to, shape, dz);
-    const x0 = from[0] + inset;
-    const x1 = to[0] - inset;
-    if (x0 > x1) continue;
-    if (dz === 0) {
-      for (let x = x0; x <= x1; x += 1) visit(x, z);
-    } else {
-      visit(x0, z);
-      if (x1 !== x0) visit(x1, z);
+  visitFootprintBoxes({ from, to, shape }, ([x0, , start], [x1, , end]) => {
+    for (let z = start; z <= end; z++) {
+      if (z === from[2] || z === to[2]) {
+        for (let x = x0; x <= x1; x++) visit(x, z);
+      } else {
+        visit(x0, z);
+        if (x1 !== x0) visit(x1, z);
+      }
     }
-  }
+  });
 };
 
 /** Floors and ceilings bound the room volume; only its open vertical span is interior. */

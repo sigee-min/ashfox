@@ -12,6 +12,8 @@ import {
   pickWeightedState,
   emitRegionOp,
   type FrameTransform,
+  composeFrames,
+  applyLinear,
 } from '../../src/compiler/structure/weather/weathering';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
 import {
@@ -376,6 +378,19 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
   );
   const ok = compileOne(structureWith('    wall = "minecraft:tuff";'));
   assert.ok(ok.grid.states.includes('minecraft:tuff'));
+}
+
+{
+  const frames = ([0, 90, 180, 270] as const).flatMap((rotate) =>
+    [false, true].map((mirrorX) => ({ rotate, mirrorX, offset: [5, -1, 7] as const })),
+  );
+  const p = [2, 3, -4] as const;
+  for (const outer of frames)
+    for (const inner of frames) {
+      const combined = composeFrames(outer, inner);
+      assert.deepEqual(applyFrame(p, combined), applyFrame(applyFrame(p, inner), outer));
+      assert.deepEqual(applyLinear(p, combined), applyLinear(applyLinear(p, inner), outer));
+    }
 }
 
 // An asset palette entry's vanilla fallback is checked where it is authored.

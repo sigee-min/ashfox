@@ -1,3 +1,4 @@
+import { AIR, describeBlockState, inheritableKeys } from '../tiles/blocks';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -5,6 +6,7 @@ import { DIR_OFFSETS6, DIRS4, voxelAt } from '../gridQuery';
 import type { WeatheringExclusions } from './exclusions';
 
 export interface WeatheringContext {
+  readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;
@@ -91,13 +93,29 @@ export const matchesOptionalTarget = (
   return fallbackCheck(name);
 };
 
+const compatibleKeys = (
+  actual: ReturnType<typeof parseBlockState>,
+  name: string,
+): readonly string[] => {
+  if (actual.name === name) return Object.keys(actual.properties);
+  const source = describeBlockState(actual.name);
+  const dest = describeBlockState(name);
+  if (source.shape !== dest.shape) return [];
+  const allowed = inheritableKeys(dest);
+  return inheritableKeys(source).filter((key) => allowed.includes(key));
+};
+
 export const replaceWithPreservedProps = (actualState: string, intoState: string): string => {
-  const actual = parseBlockState(actualState);
   const into = parseBlockState(intoState);
-  if (Object.keys(into.properties).length > 0 || Object.keys(actual.properties).length === 0) {
-    return intoState;
+  if (into.name === AIR) return into.name;
+  if (!actualState.includes('[')) return intoState;
+  const actual = parseBlockState(actualState);
+  const properties: Record<string, string> = { ...into.properties };
+  for (const key of compatibleKeys(actual, into.name)) {
+    const value = actual.properties[key];
+    if (value !== undefined) properties[key] ??= value;
   }
-  return formatBlockState({ name: into.name, properties: actual.properties });
+  return formatBlockState({ name: into.name, properties });
 };
 
 export const findExteriorOutward = (
@@ -105,10 +123,13 @@ export const findExteriorOutward = (
   x: number,
   y: number,
   z: number,
+  purpose: 'growth' | 'exposure',
 ): readonly [number, number] | null => {
   for (const [dx, dz] of DIRS4) {
     const nx = x + dx;
     const nz = z + dz;
+    if (purpose === 'growth' && (nx < 0 || nz < 0 || nx >= ctx.size[0] || nz >= ctx.size[2]))
+      continue;
     if (voxelAt(ctx, nx, y, nz) <= 0 && !ctx.exclusions().isRoomInterior(nx, y, nz)) {
       return [dx, dz];
     }

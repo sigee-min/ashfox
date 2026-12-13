@@ -33,6 +33,7 @@ type BlockEmissiveKind = 'soul' | 'lantern' | 'hearth' | 'furnace' | 'torch';
 
 /** Closed block semantics: the single authority every structure consumer reads. */
 export interface BlockDescriptor extends BlockPhysicsFlags {
+  readonly keys: readonly string[];
   readonly shape: BlockShapeKind;
   readonly layer: BlockRenderLayer;
   readonly zone: BlockZoneKind;
@@ -58,26 +59,24 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
 }
 
 type BlockExtra = Partial<Omit<BlockDescriptor, 'doorOpen' | 'light' | 'shape' | 'standable'>>;
-
 type Derived =
   keyof BlockPhysicsFlags | 'light' | 'material' | 'interact' | 'emissive' | 'doorOpen';
-
 const seal = (
-  base: Omit<BlockDescriptor, Derived | 'framing' | 'glazed' | 'pillar'>,
+  base: Omit<BlockDescriptor, Derived | 'keys' | 'framing' | 'glazed' | 'pillar'>,
   extra: BlockExtra | undefined,
-  emissive: BlockEmissiveKind | null,
-  interact: PlayableInteractable['kind'] | null,
 ): BlockDescriptor => {
   const side = extra?.side ?? base.side;
-  const resolved = extra?.emissive ?? emissive;
+  const traits = SHAPE_TRAITS[base.shape];
+  const resolved = extra?.emissive ?? traits?.emissive ?? null;
   return Object.freeze({
     ...base,
     ...extra,
+    keys: extra?.keys ?? traits?.keys ?? [],
     emissive: resolved,
     light: resolved !== null,
     doorOpen: null,
     material: extra?.material ?? tileSemantics(side).material,
-    interact: extra?.interact ?? interact,
+    interact: extra?.interact ?? traits?.interact ?? null,
     ...derivePhysicsFlags(base.shape, { ...base, ...extra }, extra),
     framing: extra?.framing ?? base.shape === 'fence',
     glazed: extra?.glazed ?? base.shape === 'pane',
@@ -105,8 +104,6 @@ const full = (
       front,
     },
     extra,
-    null,
-    null,
   );
 
 const CUTOUT_SHAPES = new Set<BlockShapeKind>([
@@ -140,17 +137,31 @@ const FURNITURE_SHAPES = new Set<BlockShapeKind>([
   'anvil',
   'table',
 ]);
-const SHAPE_EMISSIVE: Partial<Record<BlockShapeKind, BlockEmissiveKind>> = {
-  lantern: 'lantern',
-  torch: 'torch',
-  campfire: 'hearth',
+type ShapeTraits = Pick<BlockExtra, 'emissive' | 'interact' | 'keys'>;
+const connections = ['north', 'east', 'south', 'west', 'waterlogged'];
+const SHAPE_TRAITS: Partial<Record<BlockShapeKind, ShapeTraits>> = {
+  stair: { keys: ['facing', 'half', 'shape', 'waterlogged'] },
+  fence: { keys: connections },
+  pane: { keys: connections },
+  wall: { keys: [...connections, 'up'] },
+  door: { interact: 'door', keys: ['facing', 'half', 'hinge', 'open', 'powered'] },
+  trapdoor: { keys: ['facing', 'half', 'open', 'powered', 'waterlogged'] },
+  lantern: { emissive: 'lantern', keys: ['hanging', 'waterlogged'] },
+  torch: { emissive: 'torch' },
+  campfire: { emissive: 'hearth', keys: ['facing', 'lit', 'signal_fire', 'waterlogged'] },
+  bed: { interact: 'bed', keys: ['facing', 'occupied', 'part'] },
+  chest: { interact: 'chest', keys: ['facing', 'type', 'waterlogged'] },
+  ladder: { keys: ['facing', 'waterlogged'] },
+  anvil: { interact: 'anvil', keys: ['facing'] },
+  table: { interact: 'workstation' },
 };
-const SHAPE_INTERACT: Partial<Record<BlockShapeKind, PlayableInteractable['kind']>> = {
-  door: 'door',
-  bed: 'bed',
-  chest: 'chest',
-  anvil: 'anvil',
-  table: 'workstation',
+
+/** Only state keys shared across variants of the same shape are safe to inherit. */
+export const inheritableKeys = (desc: BlockDescriptor): readonly string[] => {
+  if (desc.pillar) return ['axis'];
+  if (desc.interact === HEATING.interact) return ['facing', 'lit'];
+  if (desc.shape === 'slab' && !desc.furniture) return ['type', 'waterlogged'];
+  return desc.keys;
 };
 
 const shapeBlock = (shape: BlockShapeKind, tile: string, extra?: BlockExtra): BlockDescriptor =>
@@ -167,8 +178,6 @@ const shapeBlock = (shape: BlockShapeKind, tile: string, extra?: BlockExtra): Bl
       front: tile,
     },
     extra,
-    SHAPE_EMISSIVE[shape] ?? null,
-    SHAPE_INTERACT[shape] ?? null,
   );
 
 const LOG: BlockExtra = { framing: true, pillar: true };
@@ -263,6 +272,10 @@ const STONE_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:deepslate_brick_wall': shapeBlock('wall', 'deepslate_bricks'),
 };
 
+const HEATING = full('smooth_stone', 'stone', 'smooth_stone', 'furnace_front', {
+  ...FURNITURE,
+  interact: 'furnace',
+});
 const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:glass': shapeBlock('full', 'glass', { layer: 'cutout', solidOpaque: false }),
   'minecraft:glass_pane': shapeBlock('pane', 'glass', { layer: 'cutout' }),
@@ -332,16 +345,8 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
     top: 'oak_planks',
     layer: 'opaque',
   }),
-  'minecraft:furnace': full('smooth_stone', 'stone', 'smooth_stone', 'furnace_front', {
-    zone: 'interior',
-    furniture: true,
-    interact: 'furnace',
-  }),
-  'minecraft:blast_furnace': full('smooth_stone', 'stone', 'smooth_stone', 'furnace_front', {
-    zone: 'interior',
-    furniture: true,
-    interact: 'furnace',
-  }),
+  'minecraft:furnace': HEATING,
+  'minecraft:blast_furnace': HEATING,
   'minecraft:barrel': full('spruce_planks', 'barrel_side', 'spruce_planks', 'barrel_side', {
     zone: 'interior',
     furniture: true,
@@ -385,6 +390,8 @@ const INTERIOR_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:hay_block': full('hay_side', undefined, undefined, undefined, { pillar: true }),
 };
 
+const SIGN: BlockExtra = { passable: true, keys: ['rotation', 'waterlogged'] };
+const BANNER: BlockExtra = { passable: true, keys: ['rotation'] };
 const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:andesite': full('polished_andesite'),
   'minecraft:tuff': full('tuff'),
@@ -415,8 +422,8 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:lectern': shapeBlock('table', 'spruce_planks', { top: 'oak_planks', layer: 'opaque' }),
   'minecraft:brewing_stand': shapeBlock('pot', 'iron_bars', { interact: 'workstation' }),
   'minecraft:armor_stand': shapeBlock('chain', 'oak_planks'),
-  'minecraft:oak_sign': shapeBlock('chain', 'oak_planks', { passable: true }),
-  'minecraft:red_banner': shapeBlock('chain', 'carpet_red', { passable: true }),
+  'minecraft:oak_sign': shapeBlock('chain', 'oak_planks', SIGN),
+  'minecraft:red_banner': shapeBlock('chain', 'carpet_red', BANNER),
 };
 
 const LEAF: BlockExtra = { layer: 'cutout', solidOpaque: false };
@@ -427,7 +434,7 @@ const TREE_CATALOG: Readonly<Record<string, BlockDescriptor>> = Object.fromEntri
   ...TREE_LEAF_BLOCKS.map((b) => [b.name, full(b.tile, b.tile, b.tile, b.tile, LEAF)]),
 ]);
 
-const AIR = 'minecraft:air';
+export const AIR = 'minecraft:air';
 /** Air has no surface: its tiles are never sampled (every consumer skips palette index 0). */
 const AIR_DESCRIPTOR: BlockDescriptor = shapeBlock('air', 'stone');
 

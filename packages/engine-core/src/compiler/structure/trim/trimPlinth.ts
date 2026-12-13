@@ -13,12 +13,11 @@ const isPlinthFace = (
   x: number,
   y: number,
   z: number,
-  dirIdx: number,
   ox: number,
   oz: number,
   seen: Set<number>,
 ): boolean =>
-  !seen.has(packVoxelKey(x, y, z) * 4 + dirIdx) &&
+  !seen.has(packVoxelKey(x, y, z)) &&
   trimSolid(t, x, y, z) &&
   trimVox(t, x + ox, y, z + oz) <= 0 &&
   !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz);
@@ -97,7 +96,6 @@ const emitPlinthSpan = (
 const emitPlinthDirRow = (
   t: TrimCtx,
   dir: CardinalFacing,
-  dirIdx: number,
   y: number,
   v: number,
   uMin: number,
@@ -111,11 +109,11 @@ const emitPlinthDirRow = (
   return emitRuns(
     uMin,
     uMax + 1,
-    (u) => isPlinthFace(t, at(u)[0], y, at(u)[2], dirIdx, ox, oz, seen),
+    (u) => isPlinthFace(t, at(u)[0], y, at(u)[2], ox, oz, seen),
     (u0, u1) => {
       for (let u = u0; u <= u1; u += 1) {
         const c = at(u);
-        seen.add(packVoxelKey(c[0], y, c[2]) * 4 + dirIdx);
+        seen.add(packVoxelKey(c[0], y, c[2]));
       }
       const p0 = at(u0);
       const p1 = at(u1);
@@ -132,7 +130,11 @@ const emitPlinthDirRow = (
   );
 };
 
-const emitRoomPlinth = (t: TrimCtx, room: StructureRoomMeta, seen: Set<number>): number => {
+const emitRoomPlinth = (
+  t: TrimCtx,
+  room: StructureRoomMeta,
+  seen: readonly Set<number>[],
+): number => {
   const y = room.from[1];
   if (!room.enclosed || y < 0 || y >= t.ctx.maxY) return 0;
   const prof = resolveRoomTrimProfile(t.ctx.grid, room.name, t.profile);
@@ -143,7 +145,7 @@ const emitRoomPlinth = (t: TrimCtx, room: StructureRoomMeta, seen: Set<number>):
     const [vMin, vMax] = ax ? [room.from[2], room.to[2]] : [room.from[0], room.to[0]];
     const [uMin, uMax] = ax ? [room.from[0], room.to[0]] : [room.from[2], room.to[2]];
     for (let v = vMin; v <= vMax; v += 1) {
-      count += emitPlinthDirRow(t, dir, dirIdx, y, v, uMin, uMax, seen, prof);
+      count += emitPlinthDirRow(t, dir, y, v, uMin, uMax, seen[dirIdx]!, prof);
     }
   }
   return count;
@@ -151,7 +153,7 @@ const emitRoomPlinth = (t: TrimCtx, room: StructureRoomMeta, seen: Set<number>):
 
 /** Emit ground-level perimeter foundation plinth courses around enclosed rooms. */
 export const emitPlinthCourses = (t: TrimCtx): number => {
-  const seen = new Set<number>();
+  const seen = CARDINALS.map(() => new Set<number>());
   let count = 0;
   for (const room of t.ctx.grid.rooms) {
     count += emitRoomPlinth(t, room, seen);

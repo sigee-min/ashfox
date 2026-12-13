@@ -1,3 +1,4 @@
+import { isOpeningCell } from '../openingIndex';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { containsRoomAir } from './roomMask';
 import type { StructureRoomMeta } from '../contract';
@@ -214,19 +215,9 @@ export const filterSafeExteriorCorbels = (
 ): SafeCorbelPartition => {
   const safe: IntVec3[] = [];
   const blocked: IntVec3[] = [];
-  const hitsOp = (x: number, y: number, z: number) =>
-    openings.some(
-      (o) =>
-        x >= o.from[0] &&
-        x <= o.to[0] &&
-        y >= o.from[1] &&
-        y <= o.to[1] &&
-        z >= o.from[2] &&
-        z <= o.to[2],
-    );
   for (const cell of candidates) {
     if (
-      hitsOp(cell[0], cell[1], cell[2]) ||
+      isOpeningCell(openings, ...cell) ||
       rooms.some((room) => room.enclosed && containsRoomAir(room, ...cell))
     ) {
       blocked.push(cell);

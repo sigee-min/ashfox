@@ -138,6 +138,7 @@ const applyRustStreak = (
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const intoKey = rule.into ?? 'minecraft:exposed_copper';
   ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   for (let z = 0; z < d; z += 1) {
     for (let x = 0; x < w; x += 1) applyRustColumn(ctx, x, z, targetState, intoKey, rule);
   }
@@ -228,7 +229,7 @@ const tryCarveBreachPatch = (
   rule: WallBreachRule,
   canRemove: CanRemove,
 ): void => {
-  const outDir = findExteriorOutward(ctx, x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
   if (!outDir) return;
   const cells = breachPatchCells(ctx, x, y, z, outDir[0] === 0, rule);
   if (!cells.every(([cx, cy, cz]) => canBreachCell(ctx, cx, cy, cz, targetState))) return;
@@ -244,6 +245,7 @@ const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): v
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const rubbleKey = rule.rubble ?? 'minecraft:cobblestone_slab[type=bottom]';
   ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   const steps: IntVec3[] = [];
   scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) => {
     if (seededNoise(ctx.seed + 61, x, y, z) >= rule.rate * 0.35) return;
@@ -303,13 +305,14 @@ const stepShatterCell = (
   }
   ctx.put(x, y, z, 'minecraft:air', null);
   ctx.recordBreach?.(x, y, z);
-  const outDir = findExteriorOutward(ctx, x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
   if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
 };
 
 const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlassRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   const steps = removalSchedules.glass();
   scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
     if (shatterRoll(ctx, x, y, z) >= rule.rate) return;
@@ -355,7 +358,7 @@ const stepVineCell = (
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
   if (!matchesOptionalTarget(ctx.states[v]!, targetState, isBreachableWallName)) return;
   if (seededNoise(ctx.seed + 83, x, y, z) >= rule.rate * 0.45) return;
-  const outDir = findExteriorOutward(ctx, x, y, z);
+  const outDir = findExteriorOutward(ctx, x, y, z, 'growth');
   if (!outDir) return;
   const len = 1 + Math.floor(seededNoise(ctx.seed + 89, x, y, z) * rule.height);
   growVineStrand(ctx, x + outDir[0], y, z + outDir[1], intoKey, len);
@@ -368,6 +371,7 @@ const applyVineOvergrowth = (
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   const intoKey = rule.into ?? 'minecraft:oak_leaves[persistent=true]';
   ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
+  if (rule.rate === 0) return;
   scanCells(ctx.size, 2, ctx.size[1] - 2, 1, 1, (x, y, z) =>
     stepVineCell(ctx, x, y, z, targetState, intoKey, rule),
   );

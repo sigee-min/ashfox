@@ -1,3 +1,4 @@
+import { visitFootprintBoxes, classifyRoomCell } from '../ops/octagon';
 import type { StructureGrid, StructureRoomMeta } from '../contract';
 
 export const ROOM_INSIDE = 1;
@@ -6,46 +7,43 @@ const ROOM_AIR = 4;
 
 // Shell construction checks its own bounds before the final grid exists.
 export const containsRoomAir = (
-  { from, to }: Pick<StructureRoomMeta, 'from' | 'to'>,
+  room: Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>,
   x: number,
   y: number,
   z: number,
-): boolean => x > from[0] && x < to[0] && y > from[1] && y < to[1] && z > from[2] && z < to[2];
+): boolean => classifyRoomCell(room, x, y, z) === 'interior';
 
 const ENCLOSED_ROOM_CACHE = new WeakMap<StructureGrid, Uint8Array>();
 
-const flagsWithinHalo = (room: StructureRoomMeta, x: number, y: number, z: number): number => {
-  const { from, to } = room;
-  if (x < from[0] || x > to[0] || y < from[1] || y > to[1] || z < from[2] || z > to[2])
-    return ROOM_NEAR;
-  return ROOM_NEAR | ROOM_INSIDE | (containsRoomAir(room, x, y, z) ? ROOM_AIR : 0);
-};
-
-const markRoomInMask = (
+const markColumn = (
   mask: Uint8Array,
-  [w, h, d]: readonly [number, number, number],
-  r: StructureGrid['rooms'][number],
-): void => {
-  const x0 = Math.max(0, r.from[0] - 1);
-  const x1 = Math.min(w - 1, r.to[0] + 1);
-  const y0 = Math.max(0, r.from[1] - 1);
-  const y1 = Math.min(h - 1, r.to[1] + 1);
-  const z0 = Math.max(0, r.from[2] - 1);
-  const z1 = Math.min(d - 1, r.to[2] + 1);
-  for (let y = y0; y <= y1; y += 1) {
-    for (let z = z0; z <= z1; z += 1) {
-      const row = (y * d + z) * w;
-      for (let x = x0; x <= x1; x += 1) {
-        mask[row + x] |= flagsWithinHalo(r, x, y, z);
+  grid: StructureGrid,
+  room: StructureRoomMeta,
+  x: number,
+  z: number,
+) => {
+  const [w, h, d] = grid.size;
+  if (x < 0 || x >= w || z < 0 || z >= d) return;
+  for (let y = Math.max(0, room.from[1] - 1); y <= Math.min(h - 1, room.to[1] + 1); y++) {
+    const role = classifyRoomCell(room, x, y, z);
+    mask[(y * d + z) * w + x] |=
+      ROOM_NEAR | (role === 'outside' ? 0 : ROOM_INSIDE) | (role === 'interior' ? ROOM_AIR : 0);
+  }
+};
+const markRoomInMask = (mask: Uint8Array, grid: StructureGrid, room: StructureRoomMeta): void => {
+  visitFootprintBoxes(room, (from, to) => {
+    for (let z = from[2] - 1; z <= to[2] + 1; z++) {
+      for (let x = from[0] - 1; x <= to[0] + 1; x++) {
+        markColumn(mask, grid, room, x, z);
       }
     }
-  }
+  });
 };
 
 const buildEnclosedMask = (grid: StructureGrid): Uint8Array => {
   const [w, h, d] = grid.size;
   const mask = new Uint8Array(w * h * d);
-  for (const r of grid.rooms) if (r.enclosed) markRoomInMask(mask, grid.size, r);
+  for (const r of grid.rooms) if (r.enclosed) markRoomInMask(mask, grid, r);
   return mask;
 };
 

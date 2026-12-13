@@ -1,3 +1,7 @@
+import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
+import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
+import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
+import type { WeatheringContext } from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -210,4 +214,171 @@ testRustStreakDeterministic();
 testWallBreachPreservesGates();
 testShatteredGlassAndVineOvergrowth();
 testDungeonAndGenreStdKitsHooks();
+const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.length) => {
+  const states = ['minecraft:air', ...blocks];
+  const voxels = Int32Array.from(blocks, (block) => states.indexOf(block));
+  const ctx: WeatheringContext = {
+    size: [width, blocks.length / width, 1],
+    voxels,
+    states,
+    customTags: tags,
+    rooms: [],
+    roofCells: [],
+    chimneyTops: [],
+    groundY: 0,
+    ownerPath: 'weather.ashfox',
+    seed: 1,
+    resolve: (state) => ({ state, assetAlias: null }),
+    isEmptyWrite: (state) => state === states[0],
+    put: (x, y, z, state, alias) => {
+      const i = (y * ctx.size[2] + z) * ctx.size[0] + x;
+      if (!states.includes(state)) states.push(state);
+      voxels[i] = states.indexOf(state);
+      tags[i] = alias;
+    },
+  };
+  return ctx;
+};
+{
+  const target = 'minecraft:oak_planks',
+    into = 'minecraft:moss_block';
+  const ctx = testGrid([target, 'minecraft:stone', target], [null, null, 'unseen']);
+  applyWeatheringRules(ctx, [{ kind: 'ground_moss', target, into, height: 0, rate: 1 }]);
+  assert.deepEqual(
+    Array.from(ctx.voxels, (i) => ctx.states[i]),
+    [into, 'minecraft:stone', target],
+  );
+  assert.equal(ctx.customTags?.[2], 'unseen');
+}
+
+for (const [target, into, expected] of [
+  ['oak_stairs[facing=east]', 'exposed_copper', 'exposed_copper'],
+  ['oak_stairs[facing=east]', 'air', 'air'],
+  ['anvil[facing=east]', 'chipped_anvil', 'chipped_anvil[facing=east]'],
+  ['anvil[facing=east]', 'chipped_anvil[facing=west]', 'chipped_anvil[facing=west]'],
+  ['lantern[hanging=true]', 'soul_lantern', 'soul_lantern[hanging=true]'],
+  ['red_bed[facing=east,part=head]', 'blue_bed', 'blue_bed[facing=east,part=head]'],
+  ['furnace[facing=east,lit=true]', 'blast_furnace', 'blast_furnace[facing=east,lit=true]'],
+  ['oak_slab[type=top]', 'cauldron', 'cauldron'],
+  ['oak_sign[rotation=4]', 'red_banner', 'red_banner[rotation=4]'],
+  ['oak_sign[rotation=4,waterlogged=true]', 'red_banner', 'red_banner[rotation=4]'],
+  ['red_banner[rotation=4]', 'oak_sign[rotation=8]', 'oak_sign[rotation=8]'],
+  [
+    'oak_stairs[facing=east,half=top]',
+    'spruce_stairs[half=bottom]',
+    'spruce_stairs[facing=east,half=bottom]',
+  ],
+  ['chain[axis=x]', 'end_rod', 'end_rod'],
+  ['end_rod[facing=up]', 'chain', 'chain'],
+  ['wall_torch[facing=east]', 'torch', 'torch'],
+  ['oak_log[axis=x]', 'stone', 'stone'],
+  ['oak_log[axis=x]', 'birch_log', 'birch_log[axis=x]'],
+  [
+    'glass_pane[east=true,north=true]',
+    'cyan_stained_glass_pane[east=false]',
+    'cyan_stained_glass_pane[east=false,north=true]',
+  ],
+] as const) {
+  const ctx = testGrid(['minecraft:stone', 'minecraft:' + target], [null, null], 1);
+  applyWeatheringRules(ctx, [
+    {
+      kind: 'rust_streak',
+      target: 'minecraft:' + target,
+      into: 'minecraft:' + into,
+      rate: 1,
+      length: 1,
+    },
+  ]);
+  assert.equal(ctx.states[ctx.voxels[1]!], 'minecraft:' + expected);
+  if (expected === 'air') assert.equal(ctx.voxels[1], 0);
+}
+
+for (const depth of [0, 2]) {
+  const { grid, lighting } = compileInline(`ashfox 1
+structure below {
+size=(3b,4b,3b); origin_y = ${-depth}b;
+palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
+box {from=(0b,${-depth}b,0b);to=(2b,0b,2b);block=base;}
+weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
+}`);
+  const tint = (y: number) => {
+    const out = { r: 0, g: 0, b: 0, bucket: 0 };
+    sampleVertexWeather(grid, lighting, 0, y, 0, -1, y, 0, 'west', out);
+    return out.bucket;
+  };
+  assert.equal(grid.states[grid.voxels[depth * 9]!], 'minecraft:cobblestone');
+  assert.equal(tint(depth), 8);
+  if (depth) {
+    assert.equal(grid.states[grid.voxels[0]!], 'minecraft:stone');
+    assert.equal(tint(0), 0);
+  }
+}
+
+{
+  const base = testGrid(Array(64).fill('minecraft:stone'), Array(64).fill(null), 4);
+  const ctx: WeatheringContext = {
+    ...base,
+    size: [4, 4, 4],
+    chimneyTops: [[2, 2, 2]],
+    voxels: new Proxy(base.voxels, {
+      get() {
+        throw Error('unexpected read');
+      },
+    }),
+    resolve: (key) => {
+      if (key === 'missing') throw Error('unknown key');
+      return { state: key, assetAlias: null };
+    },
+    put: () => assert.fail('unexpected write'),
+  };
+  for (const rule of [
+    { kind: 'ground_moss', target: 'stone', into: 'moss', height: 1, rate: 0 },
+    { kind: 'chimney_soot', radius: 1, rate: 0 },
+    { kind: 'wall_breach', height: 2, maxWidth: 2, rate: 0, rubble: 'stone' },
+    { kind: 'vine_overgrowth', height: 2, rate: 0, into: 'leaves' },
+    { kind: 'rust_streak', length: 2, rate: 0, into: 'rust' },
+    { kind: 'shattered_glass', rate: 0, shard: 'glass' },
+  ] as const) {
+    applyWeatheringRules(ctx, [rule]);
+    if (rule.kind === 'chimney_soot') continue;
+    const key = 'into' in rule ? 'into' : 'rubble' in rule ? 'rubble' : 'shard';
+    assert.throws(() => applyWeatheringRules(ctx, [{ ...rule, [key]: 'missing' }]), /unknown key/);
+  }
+}
+
+{
+  const target = 'minecraft:stone_bricks',
+    into = 'minecraft:deepslate_bricks';
+  for (const rule of [
+    { kind: 'ground_moss', target, into, height: 0, rate: 1 },
+    { kind: 'corner_quoin', target, corners: into },
+    { kind: 'chimney_soot', radius: 1, rate: 1 },
+  ] as const) {
+    const tags = ['unseen', null];
+    const ctx = testGrid([target, target], tags);
+    applyWeatheringRules(
+      {
+        ...ctx,
+        rooms: [
+          {
+            name: 'test',
+            kind: 'hall',
+            acousticSpace: 'stone_hall',
+            enclosed: true,
+            from: [0, 0, 0],
+            to: [1, 0, 0],
+          },
+        ],
+        chimneyTops: [[0, 0, 0]],
+      },
+      [rule],
+    );
+    assert.equal(ctx.states[ctx.voxels[1]!], into);
+    assert.deepEqual(
+      buildCustomPlacementsFromTags(ctx.size, ctx.voxels, ctx.states, tags, () => 'north'),
+      [{ x: 0, y: 0, z: 0, facing: 'north', assetAlias: 'unseen', fallbackState: target }],
+    );
+  }
+}
+
 console.log('ashfox genre weathering & structure kit tests ok');

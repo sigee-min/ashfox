@@ -1,3 +1,7 @@
+import {
+  isInsideEnclosedRoom,
+  isNearEnclosedRoom,
+} from '../../src/compiler/structure/weather/vertexWeather';
 import assert from 'node:assert/strict';
 import {
   openAssetProject,
@@ -70,6 +74,28 @@ structure stair_hall {
     {},
     (_o, spec) => spec,
   );
+  for (const shape of ['octagon', undefined] as const) {
+    const grid = {
+      ...out.grid,
+      size: [12, 6, 12] as const,
+      rooms: [
+        {
+          name: 'hall',
+          kind: 'hall',
+          acousticSpace: 'stone_hall',
+          from: [0, 0, 0],
+          to: [11, 5, 11],
+          enclosed: true,
+          shape,
+        } as const,
+      ],
+    };
+    assert.equal(isInsideEnclosedRoom(grid, 0, 2, 0), !shape);
+    assert.equal(isNearEnclosedRoom(grid, 0, 2, 0), !shape);
+    assert.equal(isNearEnclosedRoom(grid, 1, 2, 0), true);
+    assert.equal(isInsideEnclosedRoom(grid, 3, 2, 0), true);
+    assert.equal(isInsideEnclosedRoom(grid, 6, 2, 6), true);
+  }
   const lod1 = out.lodLevels!.lod1;
   assert.ok(lod1.trimCount === 0);
   assert.ok(triCountOf(lod1.batches) < triCountOf(out.bakedMesh.batches));

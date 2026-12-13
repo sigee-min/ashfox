@@ -144,6 +144,7 @@ export const runWeatherAndSocketOp = (
     applyWeatheringRules(
       {
         seed: state.seed,
+        groundY: state.groundY,
         size: state.size,
         voxels: state.voxels,
         states: state.states,
