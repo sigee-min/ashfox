@@ -2,24 +2,30 @@
 
 프로젝트·확인 명령(`init --json`, `doctor --json`, `check`, `build`, `library`, `docs`)은 JSON 응답의 `diagnostics[].code`, `message`, 그리고 해결 힌트(`ashfox docs <topic>`, `ashfox library std list`)를 반환합니다. 단일 에셋 미디어 명령(`render`)은 stderr로 JSON 오류를 반환합니다. 종료 코드가 0이 아니면 새 빌드를 성공한 결과로 사용하면 안 됩니다. 발행 실패 시 이전 선택 빌드는 보존합니다.
 
-| 증상·코드 | 조치 |
-| --- | --- |
-| `cli.arguments` | `init`, `doctor`, `build`는 `--json`을 지원(`build`는 `--sdk` 포함). `check`, `render`, `dev`, `library`, `docs` 옵션은 [CLI 레퍼런스](cli.md)와 [렌더링과 확인](observe.md) 참고 |
-| `workspace.config` | 표시된 필드 수정. 루트는 필수 package·build·export와 선택 `packs`를 갖는 정확한 버전 1 설정이며 알 수 없는 필드는 실패 |
-| 예상하지 않은 에셋 빌드 | check·build는 상위 `.ashfoxworkspace`의 전체 프로젝트 선택. 독립 관찰·export는 명시 입력만 선택. 파일을 명시하거나 독립 진입점을 설정 범위 밖에 배치 |
-| 누락·미등록 원본이나 모듈 | 선택된 원본과 도달 가능한 모듈 등록, include·ignore·상대 import 수정 |
-| `source.import` / `source.cycle` | 모듈 경로와 순환 수정. 독립 import는 진입점 디렉터리를 벗어날 수 없음 |
-| `source.symlink` / `source.path` | 일반 파일과 정규화된 상대 경로 사용. 심볼릭 링크·상위 이동 거부 |
-| `source.changed` | 컴파일 중 소스 변경. 편집을 마치고 새 빌드 시작 |
-| `pack.source` / 알 수 없는 사운드 변형 | 호환되는 기존 export와 실제 변형 ID 참조. 원본의 `variants` 확인 |
-| `pack.collision` | 같은 파일을 내는 연결 또는 파일·폴더 충돌. ID·경로를 구분하거나 중복 제거 |
-| `audio.encoder` | 내장 WebAssembly Vorbis 인코딩·디코딩 실패. 입력 WAV 확인 또는 패키지 설치 재빌드 |
-| `audio.clipping` | 원본 피크 상한을 낮추고 재빌드. OGG는 WAV 피크를 넘을 수 있음 |
-| `audio.timeout` / `build.timeout` | 작업 축소 또는 멈춘 인코더 조사. 생성 영수증을 편집해 제한을 늘리지 말 것 |
-| 쓰기 충돌 / 종료 4 | 다른 작업 대기. 독립 작업은 겹치지 않는 대상 사용 |
-| 소유하지 않은 대상 | 새 빈 출력 폴더 선택. 관련 없는 기존 내용은 덮어쓰지 않음 |
-| `output.integrity` | 생성 파일 누락·변경·추가. 새 소유 대상에 재빌드하고 손상을 숨기려고 해시를 고치지 말 것 |
-| 출력이 오래되어 보임 | 시각상 최신 폴더가 아닌 반환된 불변 디렉터리 또는 `current.json` 사용 |
+| 증상·코드                              | 조치                                                                                                                                                                              |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli.arguments`                        | `init`, `doctor`, `build`는 `--json`을 지원(`build`는 `--sdk` 포함). `check`, `render`, `dev`, `library`, `docs` 옵션은 [CLI 레퍼런스](cli.md)와 [렌더링과 확인](observe.md) 참고 |
+| `workspace.config`                     | 표시된 필드 수정. 루트는 필수 package·build·export와 선택 `packs`를 갖는 정확한 버전 1 설정이며 알 수 없는 필드는 실패                                                            |
+| 예상하지 않은 에셋 빌드                | check·build는 상위 `.ashfoxworkspace`의 전체 프로젝트 선택. 독립 관찰·export는 명시 입력만 선택. 파일을 명시하거나 독립 진입점을 설정 범위 밖에 배치                              |
+| 누락·미등록 원본이나 모듈              | 선택된 원본과 도달 가능한 모듈 등록, include·ignore·상대 import 수정                                                                                                              |
+| `source.import` / `source.cycle`       | 모듈 경로와 순환 수정. 독립 import는 진입점 디렉터리를 벗어날 수 없음                                                                                                             |
+| `source.symlink` / `source.path`       | 일반 파일과 정규화된 상대 경로 사용. 심볼릭 링크·상위 이동 거부                                                                                                                   |
+| `source.changed`                       | 컴파일 중 소스 변경. 편집을 마치고 새 빌드 시작                                                                                                                                   |
+| `pack.source` / 알 수 없는 사운드 변형 | 호환되는 기존 export와 실제 변형 ID 참조. 원본의 `variants` 확인                                                                                                                  |
+| `pack.collision`                       | 같은 파일을 내는 연결 또는 파일·폴더 충돌. ID·경로를 구분하거나 중복 제거                                                                                                         |
+| `audio.encoder`                        | 내장 WebAssembly Vorbis 인코딩·디코딩 실패. 입력 WAV 확인 또는 패키지 설치 재빌드                                                                                                 |
+| `audio.clipping`                       | 원본 피크 상한을 낮추고 재빌드. OGG는 WAV 피크를 넘을 수 있음                                                                                                                     |
+| `audio.timeout` / `build.timeout`      | 작업 축소 또는 멈춘 인코더 조사. 생성 영수증을 편집해 제한을 늘리지 말 것                                                                                                         |
+| 쓰기 충돌 / 종료 4                     | 다른 작업 대기. 독립 작업은 겹치지 않는 대상 사용                                                                                                                                 |
+| 소유하지 않은 대상                     | 새 빈 출력 폴더 선택. 관련 없는 기존 내용은 덮어쓰지 않음                                                                                                                         |
+| `output.integrity`                     | 생성 파일 누락·변경·추가. 새 소유 대상에 재빌드하고 손상을 숨기려고 해시를 고치지 말 것                                                                                           |
+| 출력이 오래되어 보임                   | 시각상 최신 폴더가 아닌 반환된 불변 디렉터리 또는 `current.json` 사용                                                                                                             |
+
+## 소스 진단 읽기
+
+`ashfox check --json`과 `ashfox build --json`은 서로 독립적인 오류를 파일당 최대 20개까지 한 번에 보고합니다. `location.file`, `line`, `column`으로 오류가 발생한 토큰을 찾으세요. 줄과 열은 1부터 셉니다. 범위의 오프셋은 0부터 시작하며 UTF-16 코드 단위로 셉니다. 끝 위치는 범위에 포함하지 않습니다.
+
+필드 이름에 오타가 있으면 `actual`에 입력한 이름이, `expected.fields`에 허용된 이름이, `suggestions`에 가장 비슷한 이름이 표시됩니다. `docs` 명령이 있으면 해당 문서를 열 수 있습니다. 제안만 있으면 직접 검토하세요. `fix`가 있으면 `fix.span` 범위만 `fix.replacement`로 바꾸세요. 각 원본 파일에서 오프셋이 큰 순서대로 수정한 후 `check`를 다시 실행하세요. 삭제된 문법은 여전히 오류로 처리됩니다.
 
 ## 모델 대상이 에셋을 거부하는 경우
 
