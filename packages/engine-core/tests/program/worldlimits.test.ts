@@ -312,7 +312,7 @@ for (const oversized of [
   [{ ...deck, widthBlocks: 1_000_000 }],
   [{ ...deck, span: WORLD_BRIDGE_MAX_DIMENSION + 2 }],
   [{ ...boundary, width: boundary.width + 1 }],
-  [{ ...boundary, deckY: 2 }],
+  [{ ...boundary, deckY: 3 }],
   [deck, boundary],
   [{ ...deck, deckY: Infinity }],
 ])

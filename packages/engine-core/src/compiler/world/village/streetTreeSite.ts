@@ -10,7 +10,8 @@ import { roadClearanceIndex } from '../scatterGeometry';
 import { WorldBoundsIndex, radiusBounds } from '../spatialBins';
 import { expandBounds, segmentBounds } from './clearance';
 import { hitsSettlementFootprint } from '../landUse';
-import { sampleVoxelColumnElevation } from '../noise';
+import { columnLevel } from '../placement';
+import { blockCentre } from '../columnGrid';
 import {
   growPlacementBox,
   intersectingCells,
@@ -126,17 +127,9 @@ const checkStreetPitTerrain = (
 export const checkStreetPlantingElevation = (
   rawAt: Xz,
   groundY: number,
-  terrain: Pick<StreetTreeTerrainView, 'heights' | 'gridSize' | 'size' | 'chunkSize'>,
+  terrain: StreetTreeTerrainView,
 ): 'planting elevation' | null => {
-  const at = rawAt;
-  const expectedY = sampleVoxelColumnElevation(
-    terrain.heights,
-    terrain.gridSize,
-    terrain.size,
-    terrain.chunkSize,
-    at[0],
-    at[1],
-  );
+  const expectedY = columnLevel(terrain, ...blockCentre(terrain, rawAt));
   return groundY === expectedY ? null : 'planting elevation';
 };
 

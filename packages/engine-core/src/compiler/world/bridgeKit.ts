@@ -1,10 +1,11 @@
 import { WORLD_BRIDGE_MAX_DIMENSION, WORLD_BRIDGE_MAX_STAMPS } from '../../project/world/limits';
 import { bridgeKitAlias } from '../../project/world/contract';
 import { computeBridgePierIndices } from './bridgeSynth';
-import type { WorldCompiledBridge, WorldHeightfield } from './contract';
+import type { WorldCompiledBridge } from './contract';
 import type { WorldKitStamp } from './contractCivil';
 import { kitStampAt, type KitLookup } from './kitStamp';
-import { sampleVoxelColumnElevation } from './noise';
+import { columnLevel, type PlacementTerrain } from './placement';
+import { blockCentre } from './columnGrid';
 
 /** Named `export design` slices every `bridge_<style>` kit structure authors. */
 type BridgeKitDesign =
@@ -29,14 +30,7 @@ interface BridgeKitCtx {
   readonly acrossStart: number;
   readonly pierIndices: readonly number[];
   readonly pierSet: ReadonlySet<number>;
-  readonly put: (
-    design: BridgeKitDesign,
-    x: number,
-    y: number,
-    z: number,
-    count?: number,
-    grounded?: boolean,
-  ) => void;
+  readonly put: (design: BridgeKitDesign, x: number, y: number, z: number, count?: number) => void;
 }
 
 type RejectPlan = (name: string, expected: string) => never;
@@ -57,19 +51,19 @@ export const checkBridgeDimensions = (bridge: WorldCompiledBridge, reject: Rejec
 };
 
 /**
- * Repeats 1 m slices from under the deck down into the voxel bank or bed (one block below its
+ * Repeats 1 m slices from under the deck down to the voxel bank or bed (cut into a high bank at the deck
  * surface): bank abutments are `abutment` all the way, river piers a `pier_cap` over repeated
  * `pier_shaft`s.
  */
 const emitPier = (ctx: BridgeKitCtx, k: number, wx: number, wz: number): void => {
-  const bedY = ctx.groundAt(wx + 0.5, wz + 0.5);
+  const bedY = ctx.groundAt(wx, wz);
   const top = ctx.deckY - 2;
   const isAbutment = k === 0 || k === ctx.span - 1;
-  const base = Math.min(top, bedY - 1);
-  if (isAbutment) ctx.put('abutment', wx, base, wz, top - base + 1, true);
+  const base = Math.min(top, bedY);
+  if (isAbutment) ctx.put('abutment', wx, base, wz, top - base + 1);
   else {
-    if (base < top) ctx.put('pier_shaft', wx, base, wz, top - base, true);
-    ctx.put('pier_cap', wx, top, wz, 1, base === top);
+    if (base < top) ctx.put('pier_shaft', wx, base, wz, top - base);
+    ctx.put('pier_cap', wx, top, wz);
   }
 };
 
@@ -165,12 +159,12 @@ const checkStampBudget = (
  */
 export const attachBridgeKits = (
   bridges: readonly WorldCompiledBridge[],
-  hf: Pick<WorldHeightfield, 'heights' | 'size' | 'gridSize' | 'chunkSize'>,
+  hf: PlacementTerrain,
   kit: KitLookup,
   reject: RejectPlan,
 ): readonly WorldCompiledBridge[] => {
   const groundAt = (wx: number, wz: number): number =>
-    sampleVoxelColumnElevation(hf.heights, hf.gridSize, hf.size, hf.chunkSize, wx, wz);
+    columnLevel(hf, ...blockCentre(hf, [wx, wz]));
   checkStampBudget(bridges, groundAt, reject);
   return bridges.map((bridge) => {
     const alias = bridgeKitAlias(bridge.style);
@@ -178,11 +172,11 @@ export const attachBridgeKits = (
     expandBridgeKit(
       bridge,
       groundAt,
-      (design, x, y, z, count = 1, grounded = false) => {
+      (design, x, y, z, count = 1) => {
         const ref = kit(`${alias}.${design}`);
         for (let i = 0; i < count; i++) {
           const stamp = kitStampAt(hf, ref, x, y + i, z, bridge.cardinalDeg ?? 0);
-          out.push(grounded && i === 0 ? { ...stamp, grounded: true } : stamp);
+          out.push(stamp);
         }
       },
       reject,

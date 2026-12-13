@@ -196,8 +196,8 @@ const pushStampColumns = (
     const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
     out.push({
       kind,
-      min: [bx + dx, y0, bz + dz],
-      max: [bx + dx + 1, y0 + trunk[i + 2]! + 1, bz + dz + 1],
+      min: [bx + dx - 0.5, y0, bz + dz - 0.5],
+      max: [bx + dx + 0.5, y0 + trunk[i + 2]! + 1, bz + dz + 0.5],
     });
   }
 };
@@ -212,9 +212,15 @@ const collectPropBoxes = (
       pushSolidProp(prop, product.fixtures, out);
       continue;
     }
-    const entry = planBlockStamp(product, prop.asset, prop.position, prop.rotationY);
+    const entry = planBlockStamp(
+      product,
+      prop.asset,
+      prop.position,
+      prop.rotationY,
+      product.heightfield,
+    );
     if (!entry) continue;
-    const { bx, bz, groundY, stamp } = entry;
+    const { x: bx, z: bz, groundY, stamp } = entry;
     if ('speciesId' in stamp) pushStampColumns(stamp, 'trunk', bx, groundY, bz, out);
     else if (stamp.species === 'rock') pushStampColumns(stamp, 'boulder', bx, groundY, bz, out);
   }

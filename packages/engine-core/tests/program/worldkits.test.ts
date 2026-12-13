@@ -171,4 +171,61 @@ for (const fort of forts) {
   assert.equal(kit.length, towers.length + gates.length, 'fort kit stamps only fort structures');
 }
 
+import { placementViolations } from '../../src/compiler/world/placementFacts';
+const bridgeIssues = (b: WorldCompiledBridge) =>
+  placementViolations({ ...arch, bridges: [b] }).join(' ');
+assert.match(
+  bridgeIssues({ ...archBridge, deckEnds: [0, 999] }),
+  /cell .*detached bridge endpoint/,
+);
+assert.match(bridgeIssues({ ...archBridge, kit: archBridge.kit!.slice(1) }), /detached kit stamp/);
+const [first, ...rest] = archBridge.kit!;
+const [sx, sy, sz] = first!.position;
+assert.match(
+  bridgeIssues({ ...archBridge, kit: [{ ...first!, position: [sx, sy + 1, sz] }, ...rest] }),
+  /detached kit stamp/,
+);
+const missing = walled.civilBlocks!.find(
+  (b) => b.kind === 'foundation' && b.ownerId?.includes('/fort/'),
+);
+assert.ok(missing);
+assert.ok(
+  placementViolations({
+    ...walled,
+    civilBlocks: walled.civilBlocks!.filter((b) => b !== missing),
+  }).some((v) => v.includes('missing foundation')),
+);
 console.log('worldkits: fort and bridge kits stamp from .ashfox structures');
+
+import { PlacementResolver } from '../../src/compiler/world/placement';
+const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
+  size,
+  chunkSize,
+  gridSize,
+  cellSize: size / (gridSize - 1),
+  seaLevel: 0,
+  heights: new Float32Array(gridSize ** 2).fill(5),
+  waterLevel: new Float32Array(gridSize ** 2).fill(-10),
+});
+
+{
+  const terrain = flatColumns();
+  terrain.heights[17 * 33 + 25] = 6;
+  const resolver = new PlacementResolver(terrain);
+  const post = { footprint: [1, 1], pivot: [0, 0, 0], height: 4 } as const;
+  for (const x of [-3.5, 4.5]) {
+    const pose = resolver.ground([x, 0.5], 0, post);
+    assert.equal(resolver.reserveGround('post', pose, post), null);
+  }
+  const wire = { position: [0.5, 5.5, 0.5], footprint: [8, 0.1], facingDeg: 0 } as const;
+  const load = { ...post, height: 3.5 };
+  const obstacle = resolver.ground([3.5, 0.5], 0, load);
+  assert.equal(resolver.reserveGround('load', obstacle, load), null);
+  assert.match(resolver.reserveMount('wrong', wire, [3, 4], -1, true)!, /unanchored/);
+  assert.equal(resolver.reserveMount('rising', wire, [3, 4], 1, true), null);
+  assert.match(resolver.reserveMount('duplicate', wire, [3, 4], 1, true)!, /occupied/);
+  assert.match(
+    resolver.reserveGround('low', resolver.ground([-2.5, 0.5], 0, load), load)!,
+    /occupied by rising/,
+  );
+}

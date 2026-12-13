@@ -12,6 +12,7 @@ import {
 import { columnGridIndex, columnTopHeight, type ColumnTerrain } from './columnTop';
 import {
   placementWorldPoint,
+  placementLocalOffset,
   placementBounds,
   placementsOverlap,
   placementWorldDirection,
@@ -33,6 +34,7 @@ interface Occupant {
   readonly box: PlacementBox;
   readonly anchors: readonly Occupant[];
   readonly owner?: PlacementBox;
+  readonly rise?: number;
   readonly source: string;
   readonly bottom: number;
   readonly top: number;
@@ -57,7 +59,7 @@ export const placementCenter = (grid: ColumnGrid, at: Xz, footprint: Xz, facingD
   return [align(at[0], b.maxX - b.minX), align(at[1], b.maxZ - b.minZ)];
 };
 
-const cellsFor = function* (grid: ColumnGrid, box: PlacementBox): Generator<Cell> {
+export const cellsFor = function* (grid: ColumnGrid, box: PlacementBox): Generator<Cell> {
   const { step } = worldLod0ColumnGrid(grid);
   const b = placementBounds(box);
   const index = (value: number) => columnAddress(grid, value, step);
@@ -90,7 +92,7 @@ export class PlacementResolver {
   private readonly width: number;
 
   constructor(
-    private readonly terrain: PlacementTerrain,
+    readonly terrain: PlacementTerrain,
     private readonly catalog?: StampCatalog,
   ) {
     this.step = worldLod0ColumnGrid(terrain).step;
@@ -231,12 +233,40 @@ export class PlacementResolver {
         (o) =>
           o.bottom < claim.top - epsilon &&
           o.top > claim.bottom + epsilon &&
-          !claim.anchors.some((a) => a === o || (a.owner && a.owner === o.owner)) &&
-          !o.anchors.some((a) => claim.anchors.includes(a)),
+          !this.atJoint(claim, o, cell),
       );
     return conflict ? 'occupied by ' + conflict.source : null;
   }
 
+  private atJoint(claim: Occupant, other: Occupant, cell: Cell) {
+    return claim.anchors.some((a) => {
+      const anchor = this.address((a.owner ?? a.box).position);
+      if (anchor.x !== cell.x || anchor.z !== cell.z) return false;
+      if (a === other) return true;
+      if (!other.anchors.includes(a)) return false;
+      const [x, , z] = (a.owner ?? a.box).position;
+      const direction = (o: Occupant) => [o.box.position[0] - x, o.box.position[2] - z] as const;
+      const [u, v] = direction(claim),
+        [r, s] = direction(other);
+      return u * r + v * s <= epsilon;
+    });
+  }
+  private slice(claim: Occupant, cell: Cell) {
+    if (!claim.rise) return claim;
+    const coord = (i: number) => columnCoordinate(this.terrain, i, this.step);
+    const [mid] = placementLocalOffset(claim.box, coord(cell.x), coord(cell.z));
+    const [dx, , dz] = placementWorldDirection(claim.box, [1, 0, 0]);
+    const reach = ((Math.abs(dx) + Math.abs(dz)) * this.step) / 2;
+    const width = claim.box.footprint[0];
+    const delta = (x: number) => claim.rise! * Math.max(-0.5, Math.min(0.5, x / width));
+    const a = delta(mid - reach),
+      b = delta(mid + reach);
+    return {
+      ...claim,
+      bottom: claim.bottom + Math.abs(claim.rise) / 2 + Math.min(a, b),
+      top: claim.top - Math.abs(claim.rise) / 2 + Math.max(a, b),
+    };
+  }
   reserveAsset(
     source: string,
     asset: string,
@@ -246,7 +276,13 @@ export class PlacementResolver {
   ): string | null {
     const stamp =
       this.catalog &&
-      planBlockStamp(this.catalog, asset, pose.position, (pose.facingDeg * Math.PI) / 180);
+      planBlockStamp(
+        this.catalog,
+        asset,
+        pose.position,
+        (pose.facingDeg * Math.PI) / 180,
+        this.terrain,
+      );
     if (!stamp) return this.reserveGround(source, pose, geometry);
     if (!Number.isFinite(pose.facingDeg))
       return placementError(source, this.address(pose.position), 'invalid orientation');
@@ -352,7 +388,7 @@ export class PlacementResolver {
       if (!this.solids.supportsBack(box, hi))
         return placementError(source, cell, 'off supporting face');
     }
-    return this.commit(box, { source, bottom, top, box, anchors }, false);
+    return this.commit(box, { source, bottom, top, box, anchors, rise }, false);
   }
 
   private reserveParts(
@@ -394,9 +430,10 @@ export class PlacementResolver {
       return placementError(claim.source, this.address(box.position), 'intrudes into ' + obstacle);
     const before = pending.length;
     for (const cell of cellsFor(this.terrain, box)) {
-      const reason = this.check(cell, claim, ground);
+      const local = this.slice(claim, cell);
+      const reason = this.check(cell, local, ground);
       if (reason) return placementError(claim.source, cell, reason);
-      pending.push([cell.z * this.width + cell.x, claim]);
+      pending.push([cell.z * this.width + cell.x, local]);
     }
     return pending.length === before
       ? placementError(claim.source, this.address(box.position), 'empty support')
@@ -421,6 +458,7 @@ export const padClearanceDelta = (
   const { step } = worldLod0ColumnGrid(terrain);
   let delta = 0;
   for (const { x, z } of cellsFor(terrain, p)) {
+    if (x < 0 || z < 0 || x >= terrain.size / step || z >= terrain.size / step) return Infinity;
     const y = columnLevel(
       terrain,
       columnCoordinate(terrain, x, step),

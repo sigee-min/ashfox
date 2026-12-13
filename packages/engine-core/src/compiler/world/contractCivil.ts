@@ -38,11 +38,6 @@ export interface WorldKitStamp {
   readonly facingDeg: 0 | 90 | 180 | 270;
   /** Structure-local `[width, depth]` before applying `facingDeg`. */
   readonly footprint: readonly [number, number];
-  /**
-   * Foundation stamp (a pier or abutment base): chunk stamping extends its lowest blocks
-   * straight down through air or water until they meet the voxel bank or bed.
-   */
-  readonly grounded?: true;
 }
 
 export interface WorldCompiledFortification {

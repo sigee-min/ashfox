@@ -179,7 +179,7 @@ const assertStreetTreeStamp = (
   );
   const [chunkOx, chunkOz] = chunkOriginFor(product, cx, cz);
   const stamped = getChunkBlockProps(product, chunkOx, chunkOz).find(
-    (e) => e.asset === asset && e.bx === bx && e.bz === bz,
+    (e) => e.asset === asset && Math.floor(e.x) === bx && Math.floor(e.z) === bz,
   );
   assert.ok(stamped?.tree, `${id} stamps a concrete block tree at (${bx}, ${bz})`);
   assert.equal(
@@ -406,7 +406,7 @@ world quartz {
   scatter trees { asset = urban_street_tree; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
   scatter lights { asset = quartz_path_beacon; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
   poi tree { asset = urban_street_tree; at = (0.5, 0.5); }
-  poi beacon { asset = quartz_path_beacon; at = (${x}, ${scale > 1 ? 4 : facing === 0 ? 1 : 0.5}); facing = ${facing}; scale = ${scale}; }
+  poi beacon { asset = quartz_path_beacon; at = (${x}, ${scale > 1 ? 4 : 0.5}); facing = ${facing}; scale = ${scale}; }
 }`,
   });
   return prepareDirectoryWorld(files, entry, []).world;
@@ -437,17 +437,17 @@ const assertBeaconScatter = (world: WorldProduct): void => {
 export const assertCustomFixtureClearance = (base: string): void => {
   const files = createBeaconWorld();
   const edge = 0.5 + TREE_SCALE_TIERS.street.maxSpreadM / 2 + PROP_GAP_M + 1;
-  assert.throws(() => compileBeacon(files, Math.floor(edge), 90), /lamp head/);
-  const nearMiss = compileBeacon(files, Math.ceil(edge), 90);
+  assert.throws(() => compileBeacon(files, Math.floor(edge) - 0.5, 90), /lamp head/);
+  const nearMiss = compileBeacon(files, Math.ceil(edge) + 0.5, 90);
   assert.equal(nearMiss.pois[1]?.asset, 'quartz_path_beacon');
   assertBeaconScatter(nearMiss);
-  assertBeaconGeometry(compileBeacon(files, 11.75, 90, 1.5));
+  assertBeaconGeometry(compileBeacon(files, 11, 90, 1.5));
   assert.equal(compileBeacon(files, Math.floor(edge) + 0.5, 0).pois.length, 2);
   for (const facing of [90, 0]) {
     const unit = parseWorldSource(
       base.replace('  terrain {', `  ${beaconImport}\n  terrain {`).replace(
         '  scatter stray_street',
-        `    poi beacon { asset = quartz_path_beacon; at = (${facing === 90 ? '-5, 5.5' : '-4.5, 6'}); facing = ${facing}; }
+        `    poi beacon { asset = quartz_path_beacon; at = (${facing === 90 ? '-5.5, 5.5' : '-4.5, 5.5'}); facing = ${facing}; }
     scatter stray_street`,
       ),
     );

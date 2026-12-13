@@ -1,3 +1,5 @@
+import { attachBridgeKits } from './bridgeKit';
+import { fortKit, kitLookup, kitLevel, kitColumns } from './kitStamp';
 import { placementWorldDirection } from './footprint';
 import type { WorldKitStamp } from './contractCivil';
 import { stackedPlacements, structureTop } from './village/towerStack';
@@ -28,6 +30,105 @@ export const groundGeometry = (
     pivot: [0, 0, 0],
     height: (spec?.structure?.heightM ?? spec?.solidM ?? 1) * scale,
   };
+};
+
+const missingSupport = (
+  resolver: PlacementResolver,
+  k: WorldKitStamp,
+  id: string,
+  blocks: ReadonlySet<string>,
+) =>
+  Array.from(kitColumns(resolver.terrain, k)).find(({ x, z, height }) => {
+    for (let y = height; y < k.position[1]; y++)
+      if (!blocks.has([id, x, y, z].join(':'))) return true;
+    return false;
+  });
+const verifyFoundations = (resolver: PlacementResolver, world: WorldProduct, issues: string[]) => {
+  const blocks = new Set(
+    world.civilBlocks
+      ?.filter((b) => b.kind === 'foundation' && b.shape === 'full')
+      .map((b) => [b.ownerId, b.x, b.y, b.z].join(':')),
+  );
+  for (const s of world.settlements) {
+    for (const [i, k] of (s.village?.fortification?.kit ?? []).entries()) {
+      const id = s.name + '/fort/' + i;
+      if (k.position[1] !== kitLevel(resolver.terrain, k)) {
+        issues.push(resolver.failure(id, k.position, 'detached fort base'));
+        continue;
+      }
+      const missing = missingSupport(resolver, k, id, blocks);
+      if (missing)
+        issues.push(
+          resolver.failure(id, [missing.x, missing.height, missing.z], 'missing foundation'),
+        );
+    }
+  }
+};
+const verifyBridgeEnds = (b: WorldProduct['bridges'][number]) => {
+  if (
+    !b.spanEndpoints ||
+    b.deckEnds.some((y) => y !== b.deckY) ||
+    b.position[1] !== b.deckY ||
+    b.spanEndpoints.some((end, i) =>
+      end.some(
+        (v, j) => v !== b.position[j * 2]! + (2 * i - 1) * b.direction[j]! * Math.floor(b.span / 2),
+      ),
+    )
+  )
+    throw new Error('detached bridge endpoint');
+};
+const checkKit = (
+  resolver: PlacementResolver,
+  issues: string[],
+  owner: string,
+  stamps: readonly WorldKitStamp[] | undefined,
+  expected: readonly Omit<WorldKitStamp, 'footprint'>[],
+  origin: WorldKitStamp['position'],
+) => {
+  const problem = expected.find((p, i) => {
+    const k = stamps?.[i];
+    return (
+      !k ||
+      k.structure !== p.structure ||
+      k.facingDeg !== p.facingDeg ||
+      p.position.some((v, j) => v !== k.position[j])
+    );
+  });
+  if (problem || expected.length !== (stamps?.length ?? 0))
+    issues.push(resolver.failure(owner, problem?.position ?? origin, 'detached kit stamp'));
+};
+const verifyKits = (resolver: PlacementResolver, world: WorldProduct, issues: string[]) => {
+  const lookup = kitLookup(new Map(Object.entries(world.structures ?? {})), (alias) => {
+    throw new Error('missing kit ' + alias);
+  });
+  for (const b of world.bridges) {
+    try {
+      verifyBridgeEnds(b);
+      const [plan] = attachBridgeKits([b], resolver.terrain, lookup, (_, reason) => {
+        throw new Error(reason);
+      });
+      checkKit(resolver, issues, b.name, b.kit, plan!.kit!, b.position);
+    } catch (error) {
+      issues.push(resolver.failure(b.name, b.position, String(error)));
+    }
+  }
+  for (const s of world.settlements) {
+    const fort = s.village?.fortification;
+    if (!fort) continue;
+    try {
+      const pieces = [...fort.gatehouses, ...fort.towers].map((part) => {
+        const { ref, facingDeg } = fortKit(part, lookup);
+        return {
+          structure: ref.id,
+          facingDeg,
+          position: [part.pos[0], part.baseY, part.pos[1]] as const,
+        };
+      });
+      checkKit(resolver, issues, s.name, fort.kit, pieces, pieces[0]?.position ?? [0, 0, 0]);
+    } catch (error) {
+      issues.push(resolver.failure(s.name, [0, 0, 0], String(error)));
+    }
+  }
 };
 
 const indexKit = (
@@ -65,6 +166,8 @@ const indexBuilding = (
     if (level !== p && level.position[1] !== base)
       return resolver.failure(level.alias, level.position, 'detached stack level');
     const ref = structures[level.structure];
+    if (level !== p && ref && !resolver.solids.supportsLevel(level, ref))
+      return resolver.failure(level.alias, level.position, 'unsupported stack contact');
     const reason = resolver.reserveStructure(level, ref, level === p ? p.padElevation : undefined);
     if (reason) return reason;
     base += structureTop(ref!);
@@ -125,6 +228,8 @@ export const reservePoi = (
 export const placementViolations = (world: WorldProduct): string[] => {
   const resolver = new PlacementResolver(world.heightfield, world);
   const issues = addStructures(resolver, world.settlements, world.structures ?? {}, world.bridges);
+  verifyKits(resolver, world, issues);
+  verifyFoundations(resolver, world, issues);
   resolver.addCivil(world.civilBlocks);
   const check = (reason: string | null) => {
     if (reason) issues.push(reason);

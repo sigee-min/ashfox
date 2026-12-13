@@ -106,6 +106,24 @@ export class PlacementSolids {
     this.buildings.add(bounds, entry);
     return null;
   }
+  supportsLevel(placement: WorldCompiledPlacement, ref: WorldStructureRef) {
+    const grid = ref.grid;
+    if (!grid) return true;
+    const shape = measureFixture(grid);
+    if (shape.pivot[1] !== 0) return false;
+    return shape.parts!.every((part) => {
+      if (part.center[1] !== 0) return true;
+      const [x, y, z] = placementWorldPoint(placement, part.center);
+      return this.buildings.queryRadius(x, z, 1).some((b) => {
+        if (!b.structureRef.grid)
+          return (
+            b.placement.position[1] + b.structureRef.size[1] === y &&
+            placementsOverlap(b.placement, { position: [x, y, z], footprint: [1, 1], facingDeg: 0 })
+          );
+        return buildingAt(b, x, y - 0.5, z) === 'solid';
+      });
+    });
+  }
   supportsBack(box: PlacementBox, hi: number) {
     if (box.facingDeg % 90 !== 0) return false;
     const inward = placementWorldDirection(box, [0, 0, -1]);

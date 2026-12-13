@@ -15,9 +15,9 @@ export interface BlockPropEntry {
   readonly stamp: BlockStampPlan;
   /** The same plan when the entry is a catalog tree; `null` for every natural prop. */
   readonly tree: TreeStampPlan | null;
-  readonly bx: number;
+  readonly x: number;
   readonly groundY: number;
-  readonly bz: number;
+  readonly z: number;
 }
 
 interface WorldScatterChunkIndex {
@@ -76,17 +76,17 @@ const indexBlockPlacement = (
   pos: readonly [number, number, number],
   rotationY: number,
 ): void => {
-  const entry = planBlockStamp(b.product, asset, pos, rotationY);
+  const entry = planBlockStamp(b.product, asset, pos, rotationY, b.product.heightfield);
   if (!entry) return;
   const m = b.margin;
   insertAcrossChunks(
     b,
     b.byChunkWithMargin,
     entry,
-    entry.bx - m,
-    entry.bx + 1 + m,
-    entry.bz - m,
-    entry.bz + 1 + m,
+    entry.x - m,
+    entry.x + m,
+    entry.z - m,
+    entry.z + m,
   );
   const [wx, wz] = [pos[0], pos[2]];
   const pad = TREE_CENTER_PAD_M;

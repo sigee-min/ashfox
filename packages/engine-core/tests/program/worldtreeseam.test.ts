@@ -176,8 +176,7 @@ const farWillow = (() => {
 })();
 assertSeamless('weeping_willow', 8, farWillow, 2);
 
-// 2. Slope grounding: a 3m drop under half the root flare is filled by grounded root columns,
-//    so no bark voxel at or below the ground plane hangs over air.
+// A post-compile hole cannot cause export to invent extra support voxels.
 const SLOPE_X = 20;
 const SLOPE_Z = -20;
 const slopeTree = treeAt('english_oak', SLOPE_X, SLOPE_Z);
@@ -197,14 +196,13 @@ const slope = stampChunk(slopeProd, 0, -64, (vol) => {
   }
 });
 const slopeBark = plannedCells(slopePlan, slopeTree).bark;
-let grounded = 0;
+let gaps = 0;
 for (const [wx, wy, wz] of slopeBark.values()) {
-  if (wy > gy + slopePlan.yEmbed || getLayerWorld(slope.vol, wx, wy, wz) < 0) continue;
-  assert.ok(getLayerWorld(slope.vol, wx, wy - 1, wz) >= 0, `root ${wx},${wy},${wz} never floats`);
-  if (wx >= SLOPE_X) grounded += 1;
+  if (wx < SLOPE_X || wy > gy || wy < gy - 2 || slopeBark.has([wx, wy - 1, wz].join(','))) continue;
+  assert.ok(getLayerWorld(slope.vol, wx, wy - 1, wz) < 0, 'export must preserve the cleared cell');
+  gaps++;
 }
-assert.ok(grounded > 0, 'the root flare crosses the 3m drop');
-
+assert.ok(gaps > 0);
 // 3. No clip: bark never overwrites architecture blocks, leaves never fill architecture or
 //    sub-voxel cells (walls, roofs, curbs, lamps).
 const clipTree = treeAt('english_oak', -20, 20);

@@ -1,7 +1,8 @@
 import { buildLotColliders } from './village/lotColliders';
-import { worldLod0ColumnGrid } from './columnGrid';
+import { columnCoordinate, worldLod0ColumnGrid } from './columnGrid';
 import {
   columnLevel,
+  cellsFor,
   type PlacementResolver,
   type PlacementTerrain,
   placementCenter,
@@ -64,10 +65,24 @@ function* nearby(step: number, radius: number) {
 }
 
 /** Claim gates before their flanking towers. Publish only accepted centres to navigation and collision. */
-const fortKit = (part: FortPart, kit: KitLookup) =>
+export const fortKit = (part: FortPart, kit: KitLookup) =>
   'facingDeg' in part
     ? { ref: kit('fort_gatehouse'), facingDeg: snapCardinalDeg(part.facingDeg) }
     : { ref: kit('fort_bastion_tower'), facingDeg: 0 as const };
+export function* kitColumns(grid: PlacementTerrain, stamp: WorldKitStamp) {
+  const { step } = worldLod0ColumnGrid(grid);
+  const coord = (i: number) => columnCoordinate(grid, i, step);
+  for (const cell of cellsFor(grid, stamp)) {
+    const x = coord(cell.x),
+      z = coord(cell.z);
+    yield { x: Math.floor(x), z: Math.floor(z), height: columnLevel(grid, x, z) };
+  }
+}
+export const kitLevel = (grid: PlacementTerrain, stamp: WorldKitStamp) => {
+  let top = -Infinity;
+  for (const c of kitColumns(grid, stamp)) top = Math.max(top, c.height);
+  return top;
+};
 const fitFort = (
   owner: string,
   fort: WorldCompiledFortification,
@@ -87,7 +102,7 @@ const fitFort = (
       const [x, , z] = frame.position;
       if (Math.max(Math.abs(x), Math.abs(z)) + Math.max(...frame.footprint) / 2 > grid.size / 2)
         continue;
-      const baseY = columnLevel(grid, x, z);
+      const baseY = kitLevel(grid, frame);
       const stamp = { ...frame, position: [x, baseY, z] as const };
       reason = resolver.reserveStructure(
         { ...stamp, alias, settlement: owner, padElevation: baseY, maxClearanceDelta: 0 },

@@ -7,9 +7,7 @@
  * `planTreeStamp` / `planNaturalStamp`, so each chunk that sees a straddling prop stamps
  * identical blocks.
  *
- * - Grounded roots: every solid cell at or below the authored ground plane (and, for natural
- *   props, the lowest solid cell of every column) extends straight down until it meets solid
- *   ground, so slopes never show floating trunks, logs or overhanging boulder rims.
+ * - The compiler owns root contact. Only authored cells are emitted.
  * - No overwrite: solids skip cells already holding architecture blocks or sub-voxels, and
  *   leaves soft-stamp into air only, so props never carve or clip buildings, roads or lamps.
  */
@@ -32,8 +30,6 @@ import { placeTreeOffset, type BlockStampPlan } from '../../../../compiler/world
 
 export type { ChunkLeafVolume };
 
-/** Deepest a grounded root column reaches down a slope looking for solid ground (blocks). */
-const ROOT_REACH_BLOCKS = 6;
 
 /** Palette entry of a variant: a solid terrain/architecture layer, or a leaf species. */
 type TreeBlockCode = { readonly solid: string } | { readonly leaf: number };
@@ -76,9 +72,9 @@ const markGroundOccupied = (
   wx: number,
   wz: number,
 ): void => {
-  if (!scratch || vol.stepM !== 1) return;
-  const cx = wx - vol.originX;
-  const cz = wz - vol.originZ;
+  if (!scratch) return;
+  const cx = Math.floor((wx - vol.originX) / vol.stepM);
+  const cz = Math.floor((wz - vol.originZ) / vol.stepM);
   if (cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) return;
   scratch.flags[cz * vol.n + cx] = (scratch.flags[cz * vol.n + cx]! | 8) & 0xff;
 };
@@ -119,42 +115,25 @@ const placeLeaf = (
   setLeafWorld(vol, lv, wx, wy, wz, species, groundY);
 };
 
-/** Extends a grounded root/trunk cell down through air until it meets solid ground. */
-const groundRootColumn = (
+// Rasterize every column intersecting the authored one-metre cube with positive area.
+const coverVoxel = (
   vol: ChunkVoxelVolume,
-  wx: number,
-  wy: number,
-  wz: number,
-  layer: number,
-  half: number,
+  x: number,
+  z: number,
+  visit: (wx: number, wz: number) => void,
 ) => {
-  for (let d = 1; d <= ROOT_REACH_BLOCKS; d += 1) {
-    if (getLayerWorld(vol, wx, wy - d, wz) >= 0) return;
-    if (!placeBark(vol, wx, wy - d, wz, layer, half)) return;
+  const step = vol.stepM;
+  if (step === 1) {
+    visit(x, z);
+    return;
   }
-};
-
-const COLUMN_BASE_CACHE = new WeakMap<readonly TreeBlockCode[], ReadonlySet<number>>();
-
-/** Cell offsets of the lowest solid cell in every `(x, z)` column of a natural variant. */
-const naturalColumnBases = (
-  variant: WorldTreeVariant,
-  codes: readonly TreeBlockCode[],
-): ReadonlySet<number> => {
-  const hit = COLUMN_BASE_CACHE.get(codes);
-  if (hit) return hit;
-
-  const lowest = new Map<string, number>();
-  const { cells } = variant;
-  for (let i = 0; i < cells.length; i += 4) {
-    if (!('solid' in codes[cells[i + 3]!]!)) continue;
-    const key = `${cells[i]},${cells[i + 2]}`;
-    const prev = lowest.get(key);
-    if (prev === undefined || cells[i + 1]! < cells[prev + 1]!) lowest.set(key, i);
+  const first = (v: number, o: number) => Math.floor((v - o - 0.5) / step + 1e-9);
+  const end = (v: number, o: number) => Math.ceil((v - o + 0.5) / step - 1e-9);
+  for (let j = first(z, vol.originZ); j < end(z, vol.originZ); j++) {
+    for (let i = first(x, vol.originX); i < end(x, vol.originX); i++) {
+      visit(vol.originX + (i + 0.5) * step, vol.originZ + (j + 0.5) * step);
+    }
   }
-  const bases = new Set(lowest.values());
-  COLUMN_BASE_CACHE.set(codes, bases);
-  return bases;
 };
 
 const stampBlockSolid = (
@@ -167,22 +146,18 @@ const stampBlockSolid = (
   const codes = variantCodes(vol.surface, plan.variant);
   const { cells, trunk } = plan.variant;
   const baseY = e.groundY + plan.yEmbed;
-  // Trees root cells on the ground plane; natural props also ground every column's base cell.
-  const bases = e.tree ? null : naturalColumnBases(plan.variant, codes);
   for (let i = 0; i < cells.length; i += 4) {
     const code = codes[cells[i + 3]!]!;
     if (!('solid' in code)) continue;
     const ly = cells[i + 1]!;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    const [wx, wy, wz] = [e.bx + dx, baseY + ly, e.bz + dz];
-    const layer = vol.surface.index(code.solid);
-    if (placeBark(vol, wx, wy, wz, layer, half) && (ly <= 0 || bases?.has(i))) {
-      groundRootColumn(vol, wx, wy, wz, layer, half);
-    }
+    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) =>
+      placeBark(vol, wx, baseY + ly, wz, vol.surface.index(code.solid), half),
+    );
   }
   for (let i = 0; i < trunk.length; i += 3) {
     const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
-    markGroundOccupied(vol, scratch, e.bx + dx, e.bz + dz);
+    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) => markGroundOccupied(vol, scratch, wx, wz));
   }
 };
 
@@ -200,7 +175,9 @@ const stampBlockLeaves = (
     const code = codes[cells[i + 3]!]!;
     if (!('leaf' in code)) continue;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    placeLeaf(vol, lv, e.bx + dx, baseY + cells[i + 1]!, e.bz + dz, code.leaf, e.groundY, half);
+    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) =>
+      placeLeaf(vol, lv, wx, baseY + cells[i + 1]!, wz, code.leaf, e.groundY, half),
+    );
   }
 };
 
@@ -230,7 +207,7 @@ export const stampHorizonTreeSilhouettes = (vol: ChunkVoxelVolume, product: Worl
     const topY = e.groundY + e.tree.yEmbed + heightM - 1;
     const ly = Math.min(vol.height - 1, Math.floor((topY - vol.minY) / vol.stepY));
     const r = Math.floor(maxRadius / vol.stepM);
-    const [ax, , az] = localCell(vol, e.bx, topY, e.bz);
+    const [ax, , az] = localCell(vol, e.x, topY, e.z);
     for (let dz = -r; dz <= r && ly >= 0; dz += 1) {
       for (let dx = -r; dx <= r; dx += 1) {
         const [cx, cz] = [ax + dx, az + dz];

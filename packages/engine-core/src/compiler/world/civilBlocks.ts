@@ -1,3 +1,4 @@
+import { kitColumns } from './kitStamp';
 import { WORLD_HEIGHT_LIMIT, WORLD_MAX_FOUNDATION_BLOCKS } from '../../project/world/limits';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
@@ -138,6 +139,30 @@ const planBoxFoundation = (
   return remaining;
 };
 
+const planFortFoundations = (
+  s: WorldCompiledSettlement,
+  input: CivilBlocksInput,
+  foundations: WorldZ3BlockColumn[],
+  pads: { start: number; end: number; top: TopTile }[],
+  remaining: number,
+) => {
+  for (const [i, stamp] of (s.village?.fortification?.kit ?? []).entries()) {
+    const start = foundations.length;
+    const terrain = { ...input, cellSize: input.size / (input.gridSize - 1) };
+    const ownerId = s.name + '/fort/' + i;
+    const maxY = stamp.position[1] - 1;
+    for (const { x, z, height: minY } of kitColumns(terrain, stamp)) {
+      if (minY > maxY) continue;
+      const count = maxY - minY + 1;
+      if (!Number.isSafeInteger(count) || count > MAX_FOUNDATION_RUN || count > remaining)
+        input.rejectFoundation(ownerId, 'safe fort foundation');
+      remaining -= count;
+      foundations.push({ x, z, minY, maxY, kind: 'foundation', ownerId });
+    }
+    pads.push({ start, end: foundations.length, top: plainTop });
+  }
+  return remaining;
+};
 const collectFoundations = (
   input: CivilBlocksInput,
   foundations: WorldZ3BlockColumn[],
@@ -146,6 +171,7 @@ const collectFoundations = (
   let remaining = WORLD_MAX_FOUNDATION_BLOCKS;
   const pads: { start: number; end: number; top: TopTile }[] = [];
   for (const s of input.settlements) {
+    remaining = planFortFoundations(s, input, foundations, pads, remaining);
     const isWorn = s.village !== undefined && s.village.regime !== 'modern_urban';
     for (const p of s.placements) {
       const start = foundations.length;

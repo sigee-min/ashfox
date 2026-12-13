@@ -5,6 +5,7 @@
  * placement and mirrored by hash. LOD0/LOD1/LOD2 stamping, colliders, horizon silhouettes and
  * volume Y ranges all read this one plan.
  */
+import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 import type { WorldProduct } from './contract';
 import type { WorldTreeVariant } from './treeVariant';
 import {
@@ -144,10 +145,13 @@ export const planBlockStamp = (
   asset: string,
   [x, groundY, z]: readonly [number, number, number],
   rotationY: number,
+  grid: ColumnGrid,
 ) => {
-  const bx = x - 0.5,
-    bz = z - 0.5;
+  const { step } = worldLod0ColumnGrid(grid);
+  const index = (v: number) => columnAddress(grid, v, step) - columnAddress(grid, 0, step);
+  const bx = index(x),
+    bz = index(z);
   const tree = planTreeStamp(catalog, asset, bx, bz);
   const stamp = tree ?? planNaturalStamp(catalog, asset, bx, bz, rotationY);
-  return stamp ? { asset, stamp, tree, bx, bz, groundY } : null;
+  return stamp ? { asset, stamp, tree, x, z, groundY } : null;
 };

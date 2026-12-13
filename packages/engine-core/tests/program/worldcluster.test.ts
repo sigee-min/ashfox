@@ -97,7 +97,7 @@ assert.equal(tight.members, 0, 'overlapping mature crowns cannot share a voxel')
 // Independently intersect emitted voxel addresses, without the reservation index.
 const ringGrid = new PlacementResolver(crowded.heightfield);
 const oakVoxels = (position: readonly [number, number, number]) => {
-  const plan = planBlockStamp(crowded, 'english_oak', position, 0)!.stamp;
+  const plan = planBlockStamp(crowded, 'english_oak', position, 0, crowded.heightfield)!.stamp;
   const cells = plan.variant.cells;
   const occupied = new Set<string>();
   for (let i = 0; i < cells.length; i += 4) {

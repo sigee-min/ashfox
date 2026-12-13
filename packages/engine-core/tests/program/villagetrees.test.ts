@@ -391,10 +391,7 @@ const withExplicitGroundY = compileStreet(
 auditStreetCrowns(withExplicitGroundY);
 const [clearOx, clearOz] = chunkOriginFor(withExplicitGroundY, clearSite[0], clearSite[1]);
 const stampedGroundPoi = getChunkBlockProps(withExplicitGroundY, clearOx, clearOz).find(
-  (e) =>
-    e.asset === 'urban_street_tree' &&
-    e.bx === Math.floor(clearSite[0]) &&
-    e.bz === Math.floor(clearSite[1]),
+  (e) => e.asset === 'urban_street_tree' && e.x === clearSite[0] && e.z === clearSite[1],
 );
 assert.equal(stampedGroundPoi?.groundY, clearGroundY, 'explicit ground-Y street POI stamps on pit');
 expectStreetPoiFail(

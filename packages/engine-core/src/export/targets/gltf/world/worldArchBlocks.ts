@@ -327,23 +327,6 @@ const indexStructureStamp = (
 
 const ARCH_INDEX = new WeakMap<WorldProduct, ArchIndex>();
 
-/** Deepest a grounded kit foundation reaches down through air or water (blocks). */
-const KIT_GROUND_REACH = 24;
-
-/** Extends a grounded kit stamp's base blocks straight down until they meet solid voxels. */
-const groundKitStamp = (vol: ChunkVoxelVolume, stamp: WorldKitStamp, baseY: number): void => {
-  const b = placementBounds(stamp);
-  for (let x = Math.floor(b.minX); x < Math.ceil(b.maxX); x += 1) {
-    for (let z = Math.floor(b.minZ); z < Math.ceil(b.maxZ); z += 1) {
-      const layer = getLayerWorld(vol, x, baseY, z);
-      if (layer < 0) continue;
-      for (let d = 1; d <= KIT_GROUND_REACH && getLayerWorld(vol, x, baseY - d, z) < 0; d += 1) {
-        setVoxelWorld(vol, x, baseY - d, z, layer, true);
-      }
-    }
-  }
-};
-
 /** Indexes one fort or bridge kit stamp: its skyline box and its `StructureGrid` stamp. */
 const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitStamp): void => {
   const ref = product.structures?.[stamp.structure];
@@ -353,7 +336,6 @@ const indexKitStamp = (index: ArchIndex, product: WorldProduct, stamp: WorldKitS
   index.skylines.add(bounds, { bounds, topY: baseY + ref.grid.size[1] });
   indexStructureStamp(index, ref, bounds, (vol, promote) => {
     stampStructurePlacement(vol, stamp, ref, promote);
-    if (stamp.grounded) groundKitStamp(vol, stamp, baseY);
   });
 };
 
