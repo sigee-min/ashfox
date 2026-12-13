@@ -549,3 +549,25 @@ import { measureFixture, scaleGeometry } from '../../src/compiler/world/placemen
   const rotated = r.ground([-4, -4], 270, scaled);
   assert.equal(r.reserveGround('scaled', rotated, scaled), null);
 }
+
+{
+  const resolver = new PlacementResolver(flatColumns());
+  const frame: WorldCompiledPlacement = {
+    settlement: 'block',
+    alias: 'first',
+    structure: 'slab',
+    position: [0, 5, 0],
+    footprint: [2, 2],
+    facingDeg: 90,
+    padElevation: 5,
+    maxClearanceDelta: 0,
+  };
+  const ref: WorldStructureRef = { id: 'slab', size: [2, 2, 2] };
+  assert.equal(resolver.reserveStructure(frame, ref, 5), null);
+  assert.match(
+    resolver.reserveStructure({ ...frame, alias: 'next', position: [1, 6, 0] }, ref)!,
+    /next cell .*intrudes into first/,
+  );
+  assert.equal(resolver.reserveStructure({ ...frame, position: [2, 5, 0] }, ref), null);
+  assert.equal(resolver.reserveStructure({ ...frame, position: [0, 7, 0] }, ref), null);
+}

@@ -1,3 +1,4 @@
+import { fixtureSpecOf, STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import assert from 'node:assert/strict';
 import { planAnimals } from '../../src/compiler/world/village/fauna';
 import type { VillageWalk } from '../../src/compiler/world/village/walkGrid';
@@ -36,7 +37,7 @@ const testUnknownPropIsReportedNotDrawn = (): void => {
   const build = (asset: string) =>
     compileTestWorld(
       parseWorldSource(
-        `ashfox 1\nworld poi_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = ${asset}; at = (4, 4); } }`,
+        `ashfox 1\nworld poi_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = ${asset}; at = (${(fixtureSpecOf(STANDARD_FIXTURES, asset)?.half ?? [0.5, 0.5]).map((h) => (h > 0.5 ? 4 : 4.5)).join(',')}); } }`,
         'poi_probe.ashfox',
       ),
     );

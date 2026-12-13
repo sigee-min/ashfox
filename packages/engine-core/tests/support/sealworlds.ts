@@ -90,7 +90,7 @@ ${NATURAL_PROP_IMPORTS}
   }
   poi waystone_west {
     asset = town_signpost;
-    at = (-36, 38);
+    at = (-35.5, 38);
     facing = east;
     scale = 1.2;
   }

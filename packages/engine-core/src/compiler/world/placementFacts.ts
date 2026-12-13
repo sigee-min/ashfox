@@ -1,5 +1,5 @@
 import type { WorldKitStamp } from './contractCivil';
-import { stackedPlacements } from './village/towerStack';
+import { stackedPlacements, structureTop } from './village/towerStack';
 import { scaleGeometry } from './placementShape';
 import { boulevardFacing, boulevardGeometry } from './village/boulevard/furniture';
 import type {
@@ -38,15 +38,37 @@ const indexKit = (
 ) => {
   for (const [i, k] of stamps.entries()) {
     const alias = owner + '/' + k.structure + '/' + i;
-    const problem = resolver.frameViolation(alias, k);
+    const problem = resolver.reserveStructure(
+      { ...k, alias, settlement: owner, padElevation: k.position[1], maxClearanceDelta: 0 },
+      structures[k.structure],
+    );
     if (problem) issues.push(problem);
-    const ref = structures[k.structure];
-    if (ref)
-      resolver.solids.add(
-        { ...k, alias, settlement: owner, padElevation: k.position[1], maxClearanceDelta: 0 },
-        ref,
-      );
   }
+};
+
+const indexBuilding = (
+  resolver: PlacementResolver,
+  structures: Readonly<Record<string, WorldStructureRef>>,
+  p: WorldCompiledSettlement['placements'][number],
+) => {
+  const frame = p.stack?.frame;
+  if (
+    frame &&
+    (!p.stack?.levels.length ||
+      Math.abs(frame.offsetX) * 2 + frame.footprint[0] > p.footprint[0] ||
+      frame.footprint[1] !== p.footprint[1])
+  )
+    return resolver.failure(p.alias, p.position, 'invalid stack frame');
+  let base = p.padElevation;
+  for (const level of stackedPlacements([p])) {
+    if (level !== p && level.position[1] !== base)
+      return resolver.failure(level.alias, level.position, 'detached stack level');
+    const ref = structures[level.structure];
+    const reason = resolver.reserveStructure(level, ref, level === p ? p.padElevation : undefined);
+    if (reason) return reason;
+    base += structureTop(ref!);
+  }
+  return null;
 };
 
 export const addStructures = (
@@ -60,12 +82,8 @@ export const addStructures = (
   for (const s of settlements) {
     indexKit(resolver, structures, issues, s.name, s.village?.fortification?.kit);
     for (const p of s.placements) {
-      const reason = resolver.frameViolation(s.name + '.' + p.alias, p, p.padElevation);
+      const reason = indexBuilding(resolver, structures, p);
       if (reason) issues.push(reason);
-    }
-    for (const p of stackedPlacements(s.placements)) {
-      const ref = structures[p.structure];
-      if (ref) resolver.solids.add(p, ref);
     }
   }
   return issues;

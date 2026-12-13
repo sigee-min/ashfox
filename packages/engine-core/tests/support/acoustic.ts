@@ -63,7 +63,7 @@ export const linkedRooms = () => {
  }
  }
  scatter flowers { asset = blossom_maple; biome = any; density = 0.9; min_spacing = 5; avoid = [settlements, water]; }
- poi jet { asset = village_fountain; at = (0,24); }
+ poi jet { asset = village_fountain; at = (0.5,24.5); }
  }`,
     file,
   );

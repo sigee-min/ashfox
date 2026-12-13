@@ -397,3 +397,8 @@ testMountedBodyOccupancy();
 testWallContact();
 testCustomCeilingFixture();
 console.log('ashfox real grid interior occupancy tests ok');
+
+assert.throws(
+  () => compile('story tea_ceremony { on = missing_table; }'),
+  /existing supporting surface/,
+);

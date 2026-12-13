@@ -295,8 +295,8 @@ world z3_nature_poi {
 ${NATURAL_PROP_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
-  poi sacred_oak { asset = english_oak; at = (8, 8); facing = east; scale = 1; }
-  poi moss_rock { asset = granite_boulder; at = (-10, 10); facing = north; scale = 1; }
+  poi sacred_oak { asset = english_oak; at = (8.5, 8.5); facing = east; scale = 1; }
+  poi moss_rock { asset = granite_boulder; at = (-9.5, 10.5); facing = north; scale = 1; }
 }`;
 const poiProdBase = compileTestWorld(parseWorldSource(poiWorldSrc, 'z3_nature_poi.ashfox'));
 const hedgeGroundY = sampleVoxelColumnElevation(

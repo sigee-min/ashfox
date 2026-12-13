@@ -6,6 +6,7 @@ import {
   placementsOverlap,
   type PlacementBox,
 } from './footprint';
+import { measureFixture } from './placementShape';
 import { structureFrameOffset } from '../structure/meta/frame';
 import { WorldSpatialBins } from './spatialBins';
 import { buildingAt } from './village/shell';
@@ -75,11 +76,34 @@ const intersects = (entry: Building, box: PlacementBox, bottom: number, top: num
   return false;
 };
 
+const structuresOverlap = (a: Building, b: Building): boolean => {
+  if (!placementsOverlap(a.placement, b.placement)) return false;
+  const base = (e: Building) => e.placement.position[1] + (e.structureRef.grid?.originY ?? 0);
+  const top = (e: Building) => base(e) + (e.structureRef.grid ?? e.structureRef).size[1];
+  if (base(a) >= top(b) || base(b) >= top(a)) return false;
+  const grid = a.structureRef.grid;
+  if (!grid) return intersects(b, a.placement, base(a), top(a));
+  return measureFixture(grid).parts!.some((part) => {
+    const position = placementWorldPoint(a.placement, part.center);
+    return intersects(
+      b,
+      { position, facingDeg: a.placement.facingDeg, footprint: part.footprint },
+      position[1],
+      position[1] + part.height,
+    );
+  });
+};
+
 /** Static structures keep their sparse voxel grids. Only the intersecting patch is inspected. */
 export class PlacementSolids {
   private readonly buildings = new WorldSpatialBins<Building>(16);
   add(placement: WorldCompiledPlacement, structureRef: WorldStructureRef) {
-    this.buildings.add(placementBounds(placement), { placement, structureRef });
+    const entry = { placement, structureRef };
+    const bounds = placementBounds(placement);
+    const conflict = this.buildings.findFirst(bounds, (b) => structuresOverlap(entry, b));
+    if (conflict) return conflict.placement.alias;
+    this.buildings.add(bounds, entry);
+    return null;
   }
   wall(point: Point, inward: Point) {
     return this.buildings

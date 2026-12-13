@@ -1,3 +1,4 @@
+import type { WorldCompiledPlacement, WorldStructureRef } from './contract';
 import { stampGeometry } from './stampShape';
 import { planBlockStamp, type StampCatalog } from './worldTreePlan';
 import { PlacementSolids } from './placementSolids';
@@ -93,6 +94,25 @@ export class PlacementResolver {
   ) {
     this.step = worldLod0ColumnGrid(terrain).step;
     this.width = Math.round(terrain.size / this.step);
+  }
+
+  reserveStructure(
+    p: WorldCompiledPlacement,
+    ref: WorldStructureRef | undefined,
+    padElevation?: number,
+  ): string | null {
+    const source = p.settlement + '.' + p.alias;
+    const error = this.frameViolation(source, p, padElevation);
+    if (error) return error;
+    const cell = this.address(p.position);
+    if (padElevation !== undefined && p.position[1] !== padElevation)
+      return placementError(source, cell, 'detached building pad');
+    if (!ref) return placementError(source, cell, 'missing structure ' + p.structure);
+    const [w, , d] = (ref.grid ?? ref).size;
+    if (w !== p.footprint[0] || d !== p.footprint[1])
+      return placementError(source, cell, 'structure footprint mismatch');
+    const conflict = this.solids.add(p, ref);
+    return conflict ? placementError(source, cell, 'intrudes into ' + conflict) : null;
   }
 
   frameViolation(source: string, box: PlacementBox, padElevation?: number): string | null {
@@ -224,6 +244,10 @@ export class PlacementResolver {
     if (geometry.parts) return this.reserveParts(source, pose, geometry.parts, dy);
     const box: PlacementBox = { position: [x, y, z], footprint, facingDeg };
     return this.commit(box, { source, bottom: y, top: y + height, box, anchors: [] }, true);
+  }
+
+  failure(source: string, point: Point, reason: string) {
+    return placementError(source, this.address(point), reason);
   }
 
   private address([x, , z]: Point): Cell {
