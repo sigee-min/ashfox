@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { buildGodotWire } from '../../src/sdk/godot/worldWire';
-import { ambienceValidator } from '../support/nativewire/ambwire';
+import { testCamera } from '../support/worldatmo';
+import { bindings } from '../support/nativewire/godot';
+import { executeWire } from '../support/nativewire/source';
+import { ambienceValidator, worldRecords } from '../support/nativewire/ambwire';
 import { generateRuntimeSdk } from '../../src';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import {
@@ -296,3 +299,37 @@ function testGodotAmbienceIndex(): void {
   }
 }
 testGodotAmbienceIndex();
+
+function testClosedCameraFields(): void {
+  const source = buildGodotWire();
+  const rules = JSON.parse(source.match(/^\tconst CAMERA := (.+)$/m)![1]!);
+  const { camera } = testCamera();
+  let visits = 0;
+  const validate = executeWire(
+    worldRecords(source),
+    {
+      ...bindings,
+      rules,
+      gd_keys: () => assert.fail('Closed record validation copied a key array'),
+      gd_has: (container: unknown, key: string) => {
+        if (container === rules) visits++;
+        return bindings.gd_has(container, key);
+      },
+    },
+    'AshfoxWorldWire._record_error(JSON.parse(json), rules, "camera", true)',
+    [],
+  );
+  assert.equal(validate(JSON.stringify(camera)), null);
+  assert.equal(
+    validate(JSON.stringify({ ...camera, late: true })),
+    "camera has unknown field 'late'",
+  );
+  for (const count of [32, 4096]) {
+    const tail = Object.fromEntries(Array.from({ length: count }, (_, i) => ['extra' + i, i]));
+    const json = JSON.stringify({ first: true, ...tail });
+    visits = 0;
+    assert.equal(validate(json), "camera has unknown field 'first'");
+    assert.equal(visits, 1);
+  }
+}
+testClosedCameraFields();

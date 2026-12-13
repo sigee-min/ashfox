@@ -62,6 +62,13 @@ export const bindings = {
   absf: Math.abs,
   gd_size: size,
   gd_is_empty: (v: unknown) => size(v) === 0,
+  gd_iter: (v: unknown) => {
+    if (typeof v === 'string' || Array.isArray(v) || ArrayBuffer.isView(v)) return v;
+    const fields = dictionary(v);
+    return (function* () {
+      for (const key in fields) if (Object.hasOwn(fields, key)) yield key;
+    })();
+  },
   gd_keys: (v: unknown) => Object.keys(dictionary(v)),
   gd_has: (v: unknown, key: string) =>
     Array.isArray(v) ? v.includes(key) : Object.hasOwn(dictionary(v), key),
@@ -133,7 +140,8 @@ const gdStatement = (line: string): Statement => {
   if (line.startsWith('elif '))
     return { js: 'else if (' + gdExpression(line.slice(5, -1)) + ') {', close: '}' };
   const loop = /^for (\w+) in (.+):$/.exec(line);
-  if (loop) return { js: `for (const ${loop[1]} of ${gdExpression(loop[2]!)}) {`, close: '}' };
+  if (loop)
+    return { js: `for (const ${loop[1]} of gd_iter(${gdExpression(loop[2]!)})) {`, close: '}' };
   const match = /^match (.+):$/.exec(line);
   if (match) return { js: `switch (${gdExpression(match[1]!)}) {`, close: '}' };
   if (/^__literal\d+:$/.test(line)) return { js: `case ${line.slice(0, -1)}: {`, close: '}' };
