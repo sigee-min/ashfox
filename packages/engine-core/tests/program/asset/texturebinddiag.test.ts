@@ -202,6 +202,7 @@ const surfaceFixture = (
     contract: contractSymbol,
     textureSource: Object.freeze({
       kind: 'unlowered-texture-source',
+      stylePath: () => undefined,
       payload: source,
       span: source.span,
     }),

@@ -32,7 +32,7 @@ const compile = (body: string) => {
   const codes: string[] = [];
   const context: AssemblyContext = {
     resolve: () => rigEntry,
-    visitTreeNode: () => {},
+    chargeTree: () => {},
     issue: (file, span, code) => {
       assert.equal(file, path);
       assert.ok(span);

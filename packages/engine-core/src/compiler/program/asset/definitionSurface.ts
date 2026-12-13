@@ -1,3 +1,4 @@
+import { withStyleSources } from './styleSources';
 import type { ChartResolver } from './styles';
 import type { ProgramTextureStampDecl } from '../../../project/program/syntax/contract';
 import { freeze } from '../../../immutable';
@@ -185,7 +186,7 @@ const resolveTextureResources = (
   const statements = texture.statements.map((item) => {
     if (item.kind === 'stamp-decl') return resolveStamp(item, context, state);
     if (item.kind !== 'chart') return item;
-    return resolveChart(state, item);
+    return resolveChart.resolve(state, item);
   });
   return freeze({ ...texture, statements: freeze(statements) });
 };
@@ -208,6 +209,7 @@ export const buildSurface = (
       ? null
       : freeze({
           kind: 'unlowered-texture-source',
+          stylePath: resolveChart.stylePath,
           payload: resolveTextureResources(declaration.texture, context, state, resolveChart),
           span: declaration.texture.span,
         });
@@ -230,7 +232,7 @@ export const buildSurface = (
     contract,
     state.path,
     declaration.span,
-    context.issue,
+    withStyleSources(textureSource, context.issue),
   );
   return freeze({
     symbol: entry.symbol,

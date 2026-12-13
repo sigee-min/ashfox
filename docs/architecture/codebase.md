@@ -263,6 +263,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   field diagnostics list only the fixed schema fields.
   A style or chart can override an inherited mask once. During binding, the compiler
   reports a second local mask at its declaration before applying inheritance.
+  Unchanged styles share their parent’s frozen statements. Changed merges and inherited
+  chart uses draw from the closure’s semantic tree budget before expansion. Diagnostics
+  for inherited statements point to their declaring module, including nested paint values.
   Eye visibility uses the same plane corner order and UVs as Java and glTF export
   (`model/planeUv.ts`). Open cubes, cylinders and wedges sample alpha at ray hits on enabled
   exported polygons, so empty corners of the bounds remain visible.

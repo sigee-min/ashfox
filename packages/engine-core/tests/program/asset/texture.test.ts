@@ -173,6 +173,7 @@ const sourceAndContract = (width: number, height: number, source: ProgramTexture
   const { surface, contract } = symbols();
   const surfaceSource: AssetUnloweredTextureSource = Object.freeze({
     kind: 'unlowered-texture-source',
+    stylePath: () => undefined,
     payload: source,
     span: source.span,
   });

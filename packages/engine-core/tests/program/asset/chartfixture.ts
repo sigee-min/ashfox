@@ -154,6 +154,7 @@ export const sourceAndContract = (
   const { surface, contract } = symbols();
   const surfaceSource: AssetUnloweredTextureSource = Object.freeze({
     kind: 'unlowered-texture-source',
+    stylePath: () => undefined,
     payload: source,
     span: source.span,
   });

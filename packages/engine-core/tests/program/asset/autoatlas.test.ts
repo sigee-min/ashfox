@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
-import { mergeStyle } from '../../../src/compiler/program/asset/styles';
+import { mergeStyle, styleBody } from '../../../src/compiler/program/asset/styles';
 import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureBinding';
 import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
 import type { ProgramTexturePattern } from '../../../src/project/program/syntax/contract';
@@ -457,18 +457,25 @@ for (const size of [32, 64]) {
     },
   });
   const base = Array.from({ length: size }, () => pattern('ao'));
-  assert.deepEqual(mergeStyle(base, { parent: null, removals, statements: [] }), base);
+  assert.equal(
+    mergeStyle(styleBody(base), { parent: null, removals, statements: [] }, () => assert.fail()),
+    base,
+  );
   assert.equal(reads, size);
 }
 const first = pattern('ao');
 const last = pattern('gradient');
 const replacement = pattern('stripe');
 const added = pattern('blotch');
-const merged = mergeStyle([first, pattern('edge'), pattern('stripe'), last], {
-  parent: null,
-  removals: ['edge', 'edge'],
-  statements: [added, replacement],
-});
+const merged = mergeStyle(
+  styleBody([first, pattern('edge'), pattern('stripe'), last]),
+  {
+    parent: null,
+    removals: ['edge', 'edge'],
+    statements: [added, replacement],
+  },
+  (count) => assert.equal(count, 6),
+);
 assert.deepEqual(merged, [first, replacement, last, added]);
 assert.equal(merged[1], replacement);
 

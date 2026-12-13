@@ -378,7 +378,7 @@ const compileValidatedGeometry = (
     boundBones,
     anchorBone,
     issue: context.issue,
-    budget: (span) => context.visitTreeNode(state.path, span),
+    budget: (span) => context.chargeTree(state.path, span, 1),
   });
   validateMissingBones(context, state, jointBindings, socketBindings, geometryBones);
   return geometry;
