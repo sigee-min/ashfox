@@ -84,13 +84,9 @@ const verifyExemptions = (height: number) => {
       const blocked = routeBlocker(ctx, item, pts2d);
       return {
         item,
-        kind: 'road' as const,
         blocked,
         repelled: () => false,
-        isModern: false,
         regime: undefined,
-        grade: true,
-        width: item.width,
         pts2d,
         waypoints: pts2d,
       };

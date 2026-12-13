@@ -46,6 +46,10 @@ export const WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS: Readonly<Record<WorldSettleme
  */
 export const WORLD_GRID_MAX_SAMPLES = 1025;
 
+/** Roads stay narrower than the smallest terrain. Count overlapping segment visits separately. */
+export const WORLD_ROAD_MAX_WIDTH = WORLD_TERRAIN_SIZE_MIN / 2;
+export const WORLD_ROAD_MAX_RASTER_CELLS = 16 * WORLD_GRID_MAX_SAMPLES ** 2;
+
 /**
  * Authored `region` blocks per world. Field generation evaluates every region at every heightfield
  * sample, so this bounds that work to `WORLD_GRID_MAX_SAMPLES ** 2 * WORLD_MAX_REGIONS` landform

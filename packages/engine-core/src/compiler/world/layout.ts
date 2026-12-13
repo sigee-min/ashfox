@@ -1,3 +1,5 @@
+import { MODERN_REGIME } from './village/regime';
+import { createRoadBudget, roadTraits, type RoadPath } from './roadRaster';
 import { ROAD_SURFACES } from './roadSurface';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
@@ -19,9 +21,7 @@ import {
   buildRouteOpts,
   gradeSingleRoutedEntry,
   type RoadCompileCtx,
-  type RoadItem,
   type RoadWater,
-  type RoutedEntry,
 } from './roadGradePass';
 import { lockJunctionPlateaus } from './roadJunctions';
 import {
@@ -33,6 +33,7 @@ import {
   type Xz,
 } from './roadWaypoints';
 
+type RoadItem = RoadPath['item'];
 const PLACEMENT_BIN_M = 16;
 
 /** Fails when placement aliases duplicate within a settlement or footprints overlap / leave bounds. */
@@ -95,11 +96,10 @@ const inferRoadRegime = (
   refs: readonly WorldWaypointRef[],
   settlements: ReadonlyMap<string, WorldCompiledSettlement>,
 ): CivilRegime | undefined => {
-  if (ROAD_SURFACES[item.surface].profile === 'modern') return 'modern_urban';
+  if (ROAD_SURFACES[item.surface].profile === 'modern') return MODERN_REGIME;
   for (const r of refs) {
     if (r.kind !== 'anchor') continue;
     const reg = settlements.get(r.name)?.regime;
-    if (reg === 'modern_urban') return 'modern_urban';
     if (reg) return reg;
   }
   return undefined;
@@ -180,23 +180,16 @@ interface RoutingContext extends RoadCompileCtx {
   readonly repulsion: ReturnType<typeof createRoadRepulsion>;
 }
 
-const resolveEntryPath = (
-  ctx: RoutingContext,
-  item: RoadItem,
-  kind: 'road' | 'route',
-  waypoints: readonly Xz[],
-  isModern: boolean,
-  isFerry: boolean,
-) => {
+const resolveEntryPath = (ctx: RoutingContext, entry: RoadPath, waypoints: readonly Xz[]) => {
+  const { item } = entry;
+  const { kind, grade } = roadTraits(entry);
   const bridges = ctx.source.bridges
     .filter((b) => b.onRoad === item.name)
     .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? item.width }));
   const plan = (points: readonly Xz[]) => {
     const repelled = ctx.repulsion(points);
     const blocked = routeBlocker(ctx, item, points);
-    const pts2d = ctx.route(
-      buildRouteOpts(ctx, item, kind, points, isModern, bridges, blocked, repelled),
-    );
+    const pts2d = ctx.route(buildRouteOpts(ctx, entry, points, bridges, blocked, repelled));
     if (!pts2d)
       return failWorldLayout(
         ctx.file,
@@ -207,49 +200,42 @@ const resolveEntryPath = (
     return { waypoints: points, pts2d, repelled, blocked };
   };
   const first = plan(waypoints);
-  const adjusted = !isFerry ? insertMissedBridgeWaypoints(first.pts2d, waypoints, bridges) : null;
+  const adjusted = grade ? insertMissedBridgeWaypoints(first.pts2d, waypoints, bridges) : null;
   if (!adjusted) return first;
   assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
   return plan(adjusted);
 };
 
-const routeSingleEntry = (
-  ctx: RoutingContext,
-  item: RoadItem,
-  kind: 'road' | 'route',
-): RoutedEntry => {
-  const isFerry = 'kind' in item && item.kind === 'ferry';
+const prepareEntry = (ctx: RoutingContext, item: RoadItem) => {
   const refs = [item.from, ...item.through, item.to];
-  const initWaypoints = resolveRoadWaypoints(
-    refs,
-    item.name,
-    ctx.regions,
-    ctx.settlements,
-    isFerry,
-  );
-  assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
   const regime = inferRoadRegime(item, refs, ctx.settlements);
-  const isModern = regime === 'modern_urban';
-  const { waypoints, pts2d, repelled, blocked } = resolveEntryPath(
-    ctx,
-    item,
-    kind,
-    initWaypoints,
-    isModern,
-    isFerry,
-  );
+  const { grade } = roadTraits({ item, regime });
+  const initWaypoints = resolveRoadWaypoints(refs, item.name, ctx.regions, ctx.settlements, !grade);
+  assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
   return {
     item,
-    kind,
-    isModern,
     regime,
-    waypoints,
-    pts2d,
+    waypoints: initWaypoints,
     width: item.width,
-    grade: !isFerry,
-    blocked,
-    repelled,
+    grade,
   };
+};
+
+const routeNetwork = (ctx: RoutingContext) => {
+  const { source, gridSize, cellSize, file } = ctx;
+  const grid = { size: source.terrain.size, gridSize, cellSize };
+  const estimate = createRoadBudget(grid, file);
+  const resolved = createRoadBudget(grid, file);
+  const entries = [
+    ...source.roads.map((item) => prepareEntry(ctx, item)),
+    ...source.routes.map((item) => prepareEntry(ctx, item)),
+  ];
+  for (const entry of entries) estimate(entry, entry.waypoints, 'waypoints');
+  return entries.map((entry) => {
+    const path = resolveEntryPath(ctx, entry, entry.waypoints);
+    resolved(entry, path.pts2d, 'resolved');
+    return { ...entry, ...path };
+  });
 };
 
 const buildRoadCompileCtx = (
@@ -313,11 +299,7 @@ export const compileRoadNetwork = (
     file,
     caves,
   );
-  const entries = [
-    ...source.roads.map((item) => ({ item, kind: 'road' as const })),
-    ...source.routes.map((item) => ({ item, kind: 'route' as const })),
-  ];
-  const routed = entries.map(({ item, kind }) => routeSingleEntry(ctx, item, kind));
+  const routed = routeNetwork(ctx);
   lockJunctionPlateaus(
     routed,
     heights,

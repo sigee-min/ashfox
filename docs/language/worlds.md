@@ -54,6 +54,10 @@ Trees are catalog structures. Import a `role = tree` species under its own speci
 
 Settlement placement aligns each rotated footprint to the world voxel grid, so the shell and mounted interior share the same position for both odd and even dimensions. Chunk metadata carries every exact, greedily merged collider box for the placed architecture. The mounted structure's playable metadata keeps interior prop collision. Walk through an authored doorway to enter a village building. Portals can connect to dungeons and other separate spaces. The chunk performance audit enforces the GLB byte budget, and the chunk metadata reports the complete box array and its count.
 
+Farm plots and automatically placed buildings must stay outside each neighbouring settlement’s radius. A rotated edge may touch the boundary but cannot cross it.
+
+Road and route widths must be positive and at most 32 m. The compiler checks the network before routing and again after routing and bridge alignment. Grading and slab placement together allow 16,810,000 cell visits per world, counting overlaps. If a path exceeds the budget, shorten or narrow the network.
+
 Each road or route has its own waypoint clearances. If obstacles leave no path between waypoints, compilation reports `world.layout` on that declaration. Move the waypoint or open a gap in the obstruction.
 
 ### Look
@@ -110,7 +114,7 @@ For a fortified settlement, import `fort_bastion_tower.ashfox` and `fort_gatehou
 
 Import the kit for each bridge style used, from the same directory. For example, `style = arch` needs `import "../structures/civil/bridge_arch.ashfox" as bridge_arch;`. Use `bridge_timber`, `bridge_girder`, or `bridge_ford` for the other styles. The compiler repeats kit slices to fit the bridge span and width, and extends piers to the final terrain surface.
 
-Bridge span and width may each reach 2,048 blocks, including inherited widths and widened spans. The combined limit is 65,536 kit stamps per world, including supports and railings.
+Widened bridge spans and explicit bridge widths may each reach 2,048 blocks. Without an explicit width, a bridge inherits the road width rounded to the nearest block, with a minimum of one block. The combined limit is 65,536 kit stamps per world, including supports and railings.
 
 ## Streaming outputs
 

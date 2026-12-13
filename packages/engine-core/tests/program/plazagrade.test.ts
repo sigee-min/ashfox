@@ -1,3 +1,4 @@
+import { PriorPlacements } from '../../src/compiler/world/village/siteCheck';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
@@ -101,6 +102,7 @@ world grade_probe {
     structures,
     'low',
     'grade_probe.ashfox',
+    new PriorPlacements(),
   );
   return { planned, env, source };
 };

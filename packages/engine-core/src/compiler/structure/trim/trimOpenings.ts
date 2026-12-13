@@ -157,7 +157,7 @@ const emitHeaderCrown = (
   const backSkip = DIR_BIT[OPPOSITE[op.wall]];
   const { depth: d, split, cap: dTop, top, lower, upper } = headerSection(o);
   let count =
-    emitOutwardBox(t, pos, op.wall, [0, d, rx0, rx1, 0, split, lower, backSkip]) +
+    emitOutwardBox(t, pos, op.wall, [0, d, rx0, rx1, 0, split, lower, backSkip | DIR_BIT.up]) +
     emitOutwardBox(t, pos, op.wall, [
       0,
       dTop,
@@ -168,6 +168,12 @@ const emitHeaderCrown = (
       upper,
       backSkip | DIR_BIT.down,
     ]);
+  // The courses touch only over the shallower depth. Emit just the exposed ledge.
+  if (dTop > d) {
+    count += emitOutwardBox(t, pos, op.wall, [d, dTop, rx0, rx1, split, top, upper, ~DIR_BIT.down]);
+  } else if (d > dTop) {
+    count += emitOutwardBox(t, pos, op.wall, [dTop, d, rx0, rx1, 0, split, lower, ~DIR_BIT.up]);
+  }
   const accent = resolveHeaderAccent(prof);
   if (accent) {
     count += emitOutwardBox(t, pos, op.wall, [
@@ -190,15 +196,16 @@ const emitOpeningKeystone = (
   op: StructureOpeningMeta,
   hy: number,
   prof: TrimProfile,
+  start: number,
+  end: number,
 ): number => {
   const o = prof.slots.opening;
   if (o.headerStyle !== 'keystone_arch') return 0;
   const { tx, tz, len } = openingSpan(op);
-  const [ox, oz] = OUTWARD[op.wall];
   const midU = Math.floor(len / 2);
+  if (start > Math.floor((len - 1) / 2) || end < midU) return 0;
   const kx = op.from[0] + midU * tx;
   const kz = op.from[2] + midU * tz;
-  if (!trimSolid(t, kx, hy, kz) || trimVox(t, kx + ox, hy, kz + oz) > 0) return 0;
   const center = (len % 2) * 8;
   return emitOutwardBox(t, [kx, hy, kz], op.wall, [
     headerSection(o).cap,
@@ -222,12 +229,13 @@ const emitOpeningHeader = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfi
     const cz = op.from[2] + u * tz;
     return trimSolid(t, cx, hy, cz) && trimVox(t, cx + ox, hy, cz + oz) <= 0;
   };
-  const runs = emitRuns(-1, len + 1, ok, (u0, u1) => {
+  return emitRuns(-1, len + 1, ok, (u0, u1) => {
     const pos: V3 = [op.from[0] + u0 * tx, hy, op.from[2] + u0 * tz];
     const [rx0, rx1] = [u0 === -1 ? 12 : 0, (u1 - u0) * 16 + (u1 === len ? 4 : 16)];
-    return emitHeaderCrown(t, op, pos, rx0, rx1, prof);
+    return (
+      emitHeaderCrown(t, op, pos, rx0, rx1, prof) + emitOpeningKeystone(t, op, hy, prof, u0, u1)
+    );
   });
-  return runs + emitOpeningKeystone(t, op, hy, prof);
 };
 
 const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {

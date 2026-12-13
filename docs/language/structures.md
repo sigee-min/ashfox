@@ -100,6 +100,8 @@ A floor's jetty extends the exposed edges of its combined room footprint, includ
 
 Roof fields `under_eave` and `battlement` and chimney field `cap` accept the boolean literals `true` and `false`.
 
+Door and window headers show only the exposed ledge between courses in standalone and world meshes. An arched header needs solid support and clear space in front of every block under its keystone. For an even span, both middle blocks must qualify.
+
 Generated attic windows use the pane material and render layer declared by the trim profile. In a sci-fi room, an amber strip light also gives the gable pane an amber glow. Chimney trim hides the shaft ends beneath the cap in both standalone and world meshes.
 
 ## Interior architecture, props, and lighting

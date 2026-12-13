@@ -1,3 +1,4 @@
+import { growPlacementBox } from '../siteGeometry';
 import { allowsDistrict } from './districts';
 import { hitsGameplayAnchor } from './reservations';
 import { WORLD_CROPS } from '../../../../../../packages/library/sdk/content/worldCrops';
@@ -13,35 +14,35 @@ import {
 } from './contract';
 import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
-import { boxHitsCorridor, boxHitsStreet, parcelBox, type SitePlanCtx } from './siteCheck';
+import {
+  boxHitsCorridor,
+  boxHitsStreet,
+  hitsKeepout,
+  parcelBox,
+  type SitePlanCtx,
+} from './siteCheck';
 
 const FIELD_DISTRICT = 'outskirts_farmland';
 const MAX_FIELD_RELIEF = 3.5;
 const OUTFIELD_M = 14;
 
 const isFieldFree = (ctx: SitePlanCtx, box: PlacementBox, outfield: readonly PlacementBox[]) => {
-  const wide = {
-    ...box,
-    footprint: [box.footprint[0] + 3, box.footprint[1] + 3] as const,
-  };
+  const wide = growPlacementBox(box, 1.5);
   return !(
     outfield.some((o) => placementsOverlap(wide, o)) ||
     ctx.parcels.some((p) => placementsOverlap(box, parcelBox(p))) ||
-    [...ctx.entries.map((e) => e.placement), ...ctx.prior].some((p) =>
-      placementsOverlap(wide, p),
-    ) ||
+    ctx.entries.some((e) => placementsOverlap(wide, e.placement)) ||
+    ctx.prior.some(wide, (p) => placementsOverlap(wide, p)) ||
     hitsGameplayAnchor(ctx.anchors, box) ||
     boxHitsStreet(box, ctx.edges, 1) ||
-    boxHitsCorridor(box, ctx.corridors) ||
-    ctx.keepouts.some((k) =>
-      placementCorners(box).some(([x, z]) => Math.hypot(x - k.at[0], z - k.at[1]) < k.radius),
-    )
+    boxHitsCorridor(box, ctx.corridors.all) ||
+    hitsKeepout(box, ctx.keepouts)
   );
 };
 
-const fieldCandidates = (ctx: SitePlanCtx, fortified: boolean): readonly PlacementBox[] => {
+function* fieldCandidates(ctx: SitePlanCtx, fortified: boolean): Iterable<PlacementBox> {
   const outer = ctx.spec.radius + (fortified ? -8 : OUTFIELD_M);
-  const out: PlacementBox[] = [];
+
   for (let rad = ctx.spec.radius * 0.5; rad <= outer; rad += 3) {
     for (let a = 0; a < 32; a += 1) {
       const ang = ((a + hash2d(ctx.plazaCenter[0], ctx.plazaCenter[1], 313)) / 32) * Math.PI * 2;
@@ -51,15 +52,14 @@ const fieldCandidates = (ctx: SitePlanCtx, fortified: boolean): readonly Placeme
       ];
       const h = hash2d(at[0], at[1], 317);
       const size = [8 + Math.floor(h * 3) * 2, 8 + (Math.floor(h * 7) % 3)] as const;
-      out.push({
+      yield {
         position: [at[0], 0, at[1]],
         facingDeg: Math.abs(Math.sin(ang)) > 0.7 ? 90 : 0,
         footprint: size,
-      });
+      };
     }
   }
-  return out;
-};
+}
 
 /** Works the open ground between and behind the outer lots as crop, orchard and pasture plots. */
 export const planFarmPlots = (

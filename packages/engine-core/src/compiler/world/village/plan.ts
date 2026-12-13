@@ -1,9 +1,4 @@
-import type {
-  CivilRegime,
-  WorldCompiledParcel,
-  WorldCompiledPlacement,
-  WorldStructureCatalog,
-} from '../contract';
+import type { CivilRegime, WorldCompiledParcel, WorldStructureCatalog } from '../contract';
 import type {
   WorldSettlementPalette,
   WorldSettlementSpec,
@@ -47,7 +42,7 @@ import {
 } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
-import type { RoadCorridorSeg, SitePlanCtx } from './siteCheck';
+import { planCorridors, type RoadCorridorSeg, type SitePlanCtx } from './siteCheck';
 
 const defaultVillageSpec = (): WorldVillageSpec => ({
   plan: 'main_street',
@@ -217,7 +212,8 @@ interface PlanStageInput {
   readonly plazaCenter: Xz;
   readonly plazaRadius: number;
   readonly file: string;
-  readonly priorPlacements: readonly WorldCompiledPlacement[];
+  readonly priorPlacements: SitePlanCtx['prior'];
+  readonly corridors: SitePlanCtx['corridors'];
 }
 
 const computePlazaElevation = (p: PlanStageInput): number => {
@@ -277,7 +273,7 @@ const siteContext = (
   keepouts: p.source.settlements
     .filter((s) => s.name !== p.spec.name)
     .map((s) => ({ at: s.at, radius: s.radius })),
-  corridors: collectSourceRoadCorridors(p.source, p.spec),
+  corridors: p.corridors,
   anchors: collectGameplayAnchors(p.source, p.env.fixtures),
 });
 
@@ -426,7 +422,7 @@ export const planVillageLayout = (
   structures: WorldStructureCatalog,
   defaultDressing: PlannedVillage['dressing'],
   file: string,
-  priorPlacements: readonly WorldCompiledPlacement[] = [],
+  priorPlacements: SitePlanCtx['prior'],
 ): PlannedVillage => {
   const v = spec.village ?? defaultVillageSpec();
   const tier = inferSettlementTier(v.tier, spec.buildings.length, spec.radius, v.fortified);
@@ -464,5 +460,6 @@ export const planVillageLayout = (
     plazaRadius,
     file,
     priorPlacements,
+    corridors: planCorridors(collectSourceRoadCorridors(source, spec)),
   });
 };

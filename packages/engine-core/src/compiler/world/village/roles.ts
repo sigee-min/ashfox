@@ -215,6 +215,15 @@ export const districtPenalty = (
   return idx >= 0 ? idx : districts.length + 1;
 };
 
+export const MAX_WALL_GAP = Math.max(
+  1,
+  ...[
+    UNDECLARED,
+    ...Object.values(BUILDING_ROLE_PROFILES),
+    ...Object.values(MODERN_URBAN_ROLE_OVERRIDES),
+  ].map((profile) => profile.sideYardM),
+);
+
 /** Open metres two neighbours keep between their walls; party-wall pairs stand wall to wall. */
 export const requiredWallGap = (
   a: { readonly role?: StructureRole; readonly facingDeg: number },

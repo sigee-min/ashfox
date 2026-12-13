@@ -1,3 +1,4 @@
+import { roadSlabReach, slabBounds } from './roadRaster';
 import { resolveRoadSlopeTile } from './roadSurface';
 import { createLazyValue } from '../../lazy';
 import type { CardinalFacing } from '../../project/structure/contract';
@@ -164,16 +165,10 @@ const collectPolylineRoadCols = (
   occupiedCols: ReadonlySet<string>,
   roadCols: Map<string, RoadColInfo>,
 ): void => {
-  const half = input.size * 0.5;
-  const loBound = Math.ceil(-half) + 1;
-  const hiBound = Math.floor(half) - 2;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
     const b = points[i]!;
-    const minX = Math.max(loBound, Math.floor(Math.min(a[0], b[0]) - reach));
-    const maxX = Math.min(hiBound, Math.ceil(Math.max(a[0], b[0]) + reach));
-    const minZ = Math.max(loBound, Math.floor(Math.min(a[2], b[2]) - reach));
-    const maxZ = Math.min(hiBound, Math.ceil(Math.max(a[2], b[2]) + reach));
+    const { minX, maxX, minZ, maxZ } = slabBounds(a, b, reach, input.size);
     for (let iz = minZ; iz <= maxZ; iz += 1) {
       for (let ix = minX; ix <= maxX; ix += 1) {
         tryAddRoadCol(ix, iz, ownerId, input, occupiedCols, roadCols);
@@ -210,7 +205,7 @@ const collectAllRoadCols = (
     markCenterlineCells(road.points, polylineCols);
     collectPolylineRoadCols(
       road.points,
-      road.width * 0.5 + 1.4,
+      roadSlabReach(road.width),
       `road:${road.name}`,
       input,
       getOccupied(),

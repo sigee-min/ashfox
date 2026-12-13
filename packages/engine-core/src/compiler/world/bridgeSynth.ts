@@ -227,6 +227,8 @@ export const orderRoadBridges = (
   return ranked.map(({ plan }) => plan);
 };
 
+const deckWidth = (width: number) => Math.max(1, Math.round(width));
+
 const buildAuthoredPlans = (
   source: WorldSourceUnit,
   roadName: string,
@@ -247,7 +249,7 @@ const buildAuthoredPlans = (
           at: snappedAt,
           direction: bridgeAxisNear(pts3, snappedAt[0], snappedAt[1], snappedSpan),
           span: snappedSpan,
-          width: Math.max(1, Math.round(b.width ?? roadWidth)),
+          width: deckWidth(b.width ?? roadWidth),
           style: b.style,
           auto: false,
         },
@@ -292,7 +294,7 @@ const buildClusterAutoPlan = (
     at: [cx, cz],
     direction: dir,
     span,
-    width: Math.max(1, Math.round(roadWidth)),
+    width: deckWidth(roadWidth),
     style: resolveBridgeStyle(regime, span, clearance),
     auto: true,
   };
