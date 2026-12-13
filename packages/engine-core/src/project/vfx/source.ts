@@ -15,6 +15,7 @@ import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
+  AshfoxAssignStmt,
   AshfoxBareStmt,
   AshfoxExpr,
   AshfoxNamedBlock,
@@ -243,7 +244,13 @@ const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: Colle
     setUniqueEntry(acc.emitterBlocks, id, decl, file, decl.span, 'unique exported emitter name');
   } else if (decl.blockKind === 'recipe') {
     // Check each recipe before inheritance can mask duplicates. Named elements may repeat.
-    readVfxAssignments(decl.block.statements, file);
+    const assignments: AshfoxAssignStmt[] = [];
+    for (const stmt of decl.block.statements) {
+      if (stmt.kind === 'assign') assignments.push(stmt);
+      else if (stmt.kind !== 'named-block')
+        failVfx(file, stmt.span, 'property assignment', stmt.kind);
+    }
+    readVfxAssignments(assignments, file);
     setUniqueEntry(acc.recipeBlocks, id, decl, file, decl.span, 'unique exported recipe name');
   } else {
     failVfx(file, decl.span, 'exported palette, element, emitter, or recipe', decl.blockKind);
@@ -287,7 +294,7 @@ const collectVfxStatements = (
     entryEmitters: [],
     uses: [],
     props: readVfxAssignments(
-      statements.filter((s) => s.kind !== 'assign' || s.path !== 'outputs'),
+      statements.filter((s): s is AshfoxAssignStmt => s.kind === 'assign' && s.path !== 'outputs'),
       file,
     ),
   };

@@ -98,6 +98,26 @@ assert.equal(
   2,
 );
 assert.equal(compileWith(`${pal} use lib.burst() { duration = 1s; }`).recipe.durationSeconds, 1);
+assert.throws(
+  () =>
+    parseVfxSource(
+      `ashfox 1
+module lib {
+  export recipe burst {
+    fps 30;
+  }
+}`,
+      'module/lib.ashfox',
+    ),
+  (err: unknown) =>
+    err instanceof VfxInputError &&
+    err.detail.code === 'vfx.syntax' &&
+    err.detail.file === 'module/lib.ashfox' &&
+    err.detail.expected === 'property assignment' &&
+    err.detail.span?.start.line === 4 &&
+    err.detail.span.start.column === 5,
+  'an unused exported recipe must reject a missing equals sign',
+);
 const layered = lib.replace(
   'export recipe burst {',
   'export recipe defaults { duration = 0.7s; } export recipe burst {',

@@ -17,13 +17,11 @@ export const recipeFields = schemas.root.fields;
 const scope = { schemas, imports: new Set<string>() };
 
 export const readVfxAssignments = (
-  statements: readonly AshfoxStatement[],
+  statements: readonly AshfoxAssignStmt[],
   file: string,
   schema: DeclSchema = schemas.root,
 ): Map<string, AshfoxExpr> => {
-  const entries = statements
-    .filter((s): s is AshfoxAssignStmt => s.kind === 'assign')
-    .map(({ path: key, value, span }) => ({ key, value, span }));
+  const entries = statements.map(({ path: key, value, span }) => ({ key, value, span }));
   if (!entries.length) return new Map();
   const result = readDeclaration(schema, { entries, span: entries[0]!.span }, scope);
   const error = result.diagnostics[0];
@@ -80,16 +78,16 @@ const readBody = (
           id: tables.join('/'),
           fields: Object.assign({}, ...tables.map((k) => schemas[k].fields)),
         };
-  const props = readVfxAssignments(block.statements, file, schema);
+  const assignments: AshfoxAssignStmt[] = [];
   const blocks = new Map<string, AshfoxNamedBlock>();
   for (const stmt of block.statements) {
-    if (stmt.kind === 'assign') continue;
+    if (stmt.kind === 'assign') assignments.push(stmt);
     else if (stmt.kind !== 'named-block' || !childKinds.includes(stmt.blockKind)) {
       failVfxChild(stmt, childKinds, file);
     } else if (blocks.has(stmt.blockKind)) failVfx(file, stmt.span, 'unique block', stmt.blockKind);
     else blocks.set(stmt.blockKind, stmt);
   }
-  return { props, blocks };
+  return { props: readVfxAssignments(assignments, file, schema), blocks };
 };
 
 const TEXTURE_KINDS: readonly VfxTextureKind[] = [
