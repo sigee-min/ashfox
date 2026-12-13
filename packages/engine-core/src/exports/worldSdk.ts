@@ -1,3 +1,7 @@
+export {
+  worldLightFixtures,
+  type WorldLightFixture,
+} from '../../../library/sdk/spec/lightFixtures';
 export { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_ATMO_TUNING, WORLD_WATER_TUNING } from '../settings';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';

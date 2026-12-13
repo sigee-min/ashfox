@@ -9,7 +9,14 @@ import type {
 import { createDressingClearance } from '../../src/compiler/world/village/clearance';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 import { urbanJunctions } from '../../src/compiler/world/village/junctions';
-import { makeFixtureVillage } from '../support/worldpaving';
+import {
+  compileVillageLanes,
+  reassertVillagePlazaSurface,
+} from '../../src/compiler/world/village/lanes';
+import { buildVillageFootprintMask } from '../../src/compiler/world/village/padSeal';
+import { stampModernUrbanRoadMarkings } from '../../src/compiler/world/village/paving';
+import { URBAN_ROAD_SURFACE_CODES as codes } from '../../src/compiler/world/village/regime';
+import { makeEnv, makeFixtureVillage } from '../support/worldpaving';
 import { curbPoses } from '../../src/compiler/world/village/modernLane';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { parseWorldSource } from '../../src/project/world';
@@ -254,6 +261,42 @@ const testBlockedKerbFallbackSpacing = (): void => {
     }
   }
 };
+
+const verifyMarkingPasses = (): void => {
+  const { village, roads } = makeFixtureVillage('modern_urban', 0, 0);
+  const plaza = { ...village, center: 'well' as const, entries: [] };
+  const terrain = makeEnv(65, 64);
+  const writes: [string, number][] = [];
+  const markings = new Set<number>([
+    codes.asphaltLaneDashed,
+    codes.asphaltLaneDashedX,
+    codes.manholeCover,
+    codes.asphaltCrosswalk,
+    codes.asphaltCrosswalkX,
+  ]);
+  const env = {
+    ...terrain,
+    roadSurface: new Proxy(terrain.roadSurface, {
+      set(target, key, value: number) {
+        if (markings.has(value)) writes.push([String(key), value]);
+        return Reflect.set(target, key, value);
+      },
+    }),
+  };
+  const { lanes } = compileVillageLanes(plaza, env);
+  const checkPass = () => {
+    const actual = writes.splice(0);
+    stampModernUrbanRoadMarkings(plaza, lanes, env, buildVillageFootprintMask(plaza, env));
+    assert.ok(writes.some(([, code]) => code === codes.asphaltLaneDashed));
+    assert.ok(writes.some(([, code]) => code === codes.asphaltCrosswalkX));
+    assert.deepEqual(actual, writes.splice(0));
+  };
+  checkPass();
+  terrain.roadSurface.fill(0);
+  reassertVillagePlazaSurface(plaza, lanes, env, roads);
+  checkPass();
+};
+verifyMarkingPasses();
 
 testBlockedKerbFallbackSpacing();
 const medieval = compileTestWorld(parseWorldSource(MEDIEVAL_SRC, 'lamp_density_probe.ashfox'));

@@ -82,8 +82,7 @@ interface WorldDraft {
   readonly names: {
     readonly regions: Set<string>;
     readonly settlements: Set<string>;
-    readonly roads: Set<string>;
-    readonly routes: Set<string>;
+    readonly paths: Set<string>;
     readonly boulevards: Set<string>;
     readonly scatters: Set<string>;
     readonly caves: Set<string>;
@@ -155,7 +154,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
   road: (stmt, draft) =>
     addUniqueItem(
       draft.roads,
-      draft.names.roads,
+      draft.names.paths,
       parseRoadBlock(stmt, draft.file),
       'road',
       draft.file,
@@ -164,7 +163,7 @@ const NAMED_BLOCK_HANDLERS: Readonly<
   route: (stmt, draft) =>
     addUniqueItem(
       draft.routes,
-      draft.names.routes,
+      draft.names.paths,
       parseRouteBlock(stmt, draft.file),
       'route',
       draft.file,
@@ -299,8 +298,7 @@ const createEmptyDraft = (file: string): WorldDraft => ({
   names: {
     regions: new Set(),
     settlements: new Set(),
-    roads: new Set(),
-    routes: new Set(),
+    paths: new Set(),
     boulevards: new Set(),
     scatters: new Set(),
     caves: new Set(),
@@ -410,7 +408,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     ...baseTerrain,
     edge: resolveWorldEdge(baseTerrain.edge, regions),
   };
-  validateWorldRoutes(draft, regions, file);
+  validateWorldRoutes(draft, regions, draft.names.paths, file);
   validateWorldImportAliases(draft.entryImports, file);
   const { look, entryImports } = bindWorldLook(draft, top.span);
   validateEntryImports(entryImports, draft, file);

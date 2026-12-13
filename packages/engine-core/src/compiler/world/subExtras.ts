@@ -1,3 +1,4 @@
+import { worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCaveLighting } from '../../project/world/contract';
 import type {
@@ -290,7 +291,7 @@ export const collectCaveSubterraneanLights = (
       lights.push({
         id: `sublight_${c.name}_${i}`,
         sourceKind: 'cave',
-        fixture: 'cave',
+        fixture: worldLightFixtures.require('cave').id,
         position: [
           round2(sg.center[0]),
           round2(Math.min(sg.ceilingY - 0.5, sg.floorY + 2.6)),
@@ -306,7 +307,7 @@ export const collectCaveSubterraneanLights = (
       lights.push({
         id: `sublight_${c.name}_ch_${ch.id}`,
         sourceKind: 'cave',
-        fixture: 'cave',
+        fixture: worldLightFixtures.require('cave').id,
         position: [
           round2(ch.center[0]),
           round2(ch.center[1] + Math.min(3.5, ch.height - 0.6)),

@@ -1,4 +1,5 @@
 import type { ResolvedCamera } from '../../spec/camera';
+import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
 import type * as THREE from 'three';
 import type { AshfoxCameraTarget } from './types';
@@ -146,15 +147,8 @@ export interface AshfoxWorldWeatherPreset {
   readonly precipKind?: WorldPrecipKind;
 }
 
-/** Fixture class the light pool ranks a night light by. */
-export type AshfoxWorldLightFixture =
-  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
-
-/** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
-export interface AshfoxWorldLightEnclosure {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
-}
+export type AshfoxWorldLightFixture = WorldLightFixture;
+export type AshfoxWorldLightEnclosure = WorldLightEnclosure;
 
 export interface AshfoxWorldNightLight {
   readonly id: string;

@@ -1,8 +1,9 @@
 import { findWorldPath } from '../support/navpath';
 import { THROUGH_WORLD } from '../support/subworld';
 import { compileTestWorld } from '../support/world';
+import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
-import type { WorldHeightfield } from '../../src/compiler/world/contract';
+import type { WorldHeightfield, WorldCompiledSettlement } from '../../src/compiler/world/contract';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import assert from 'node:assert/strict';
 import { createRoadRouter } from '../../src/compiler/world/astar';
@@ -335,15 +336,18 @@ const verifyShortcuts = () => {
     assert.equal(calls, 1, 'expensive entrance rules out the exit search');
   }
 };
+const roadSpec = {
+  name: 'bend',
+  kind: 'road',
+  surface: item.surface,
+  width: 3,
+  maxSlopeLimit: 0.5,
+  actualMaxSlope: 0,
+} as const;
 const verifyNavDetour = (hf: WorldHeightfield) => {
   hf.waterLevel.fill(-1e6);
   const road = {
-    name: 'bend',
-    kind: 'road',
-    surface: item.surface,
-    width: 3,
-    maxSlopeLimit: 0.5,
-    actualMaxSlope: 0,
+    ...roadSpec,
     points: [
       [-10, 10, 0.49],
       [0, 10, 0.51],
@@ -422,7 +426,68 @@ const verifyTunnelNavigation = () => {
   }
 };
 
-export const verifyRoadRouting = (hf: WorldHeightfield) => {
+const verifyEntryLinks = (hf: WorldHeightfield, base: WorldCompiledSettlement) => {
+  const gate = [-7, 10, 0] as const;
+  const road = {
+    ...roadSpec,
+    name: 'arrival',
+    points: [gate, [-18, 10, 0]] as const,
+  };
+  const wall = {
+    id: 'wall',
+    start: [-3, -2],
+    end: [-3, 2],
+    thickness: 1,
+    baseY: 10,
+    topY: 14,
+  } as const;
+  const settlement: WorldCompiledSettlement = {
+    ...base,
+    placements: [],
+    gates: [{ id: 'gate', roadName: road.name, position: gate, outwardDir: [-1, 0], width: 3 }],
+    village: {
+      ...base.village!,
+      lanes: [],
+      fortification: { perimeter: [], towers: [], gatehouses: [], wallSegments: [wall] },
+    },
+  };
+  const arrival = 'road:arrival:0';
+  const blocked = compileNavGraph(hf, [settlement], [road], [], [], [], []);
+  assert.ok(blocked.nodes.some((n) => n.id === arrival));
+  assert.ok(!blocked.edges.some((e) => e.to === arrival));
+  const alternative = {
+    ...settlement,
+    village: {
+      ...settlement.village!,
+      lanes: [{ id: 'north', width: 3, points: [[0, 10, 10] as const] }],
+    },
+  };
+  const reachable = compileNavGraph(hf, [alternative], [road], [], [], [], []);
+  assert.ok(
+    reachable.edges.some(
+      (e) => e.kind === 'road' && e.to === arrival && e.from === 'street:retry_hamlet:north:0',
+    ),
+  );
+  const flooded = { ...hf, waterLevel: hf.waterLevel.slice() };
+  flooded.waterLevel[worldGridIndex(hf, -3, 0)] = 20;
+  const dryTown = { ...settlement, village: { ...base.village!, lanes: [] } };
+  const ferry = {
+    ...road,
+    name: 'boat',
+    kind: 'route' as const,
+    routeKind: 'ferry' as const,
+    points: [gate, [-3, 20, 0], [0, 10, 0]] as const,
+  };
+  const water = compileNavGraph(flooded, [dryTown], [road, ferry], [], [], [], []);
+  assert.ok(!water.edges.some((e) => e.to === arrival));
+  for (const i of [0, 1])
+    assert.ok(
+      water.edges.some((e) => e.from === `road:boat:${i}` && e.to === `road:boat:${i + 1}`),
+    );
+};
+
+export const verifyRoadRouting = (hf: WorldHeightfield, settlement: WorldCompiledSettlement) => {
+  verifyEntryLinks(hf, settlement);
   verifyTunnelNavigation();
   verifyNavDetour(hf);
   verifyExemptions(10);
