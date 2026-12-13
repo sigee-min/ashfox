@@ -6,6 +6,8 @@ import { floatRgbaToCanonicalRaster } from '../../src/compiler/sprite/alpha';
 import { applySmoothOutline } from '../../src/compiler/sprite/outline';
 import { createTelemetryDraft } from '../../src/compiler/sprite/track';
 import {
+  PRESET_PROFILES,
+  rampFromProfile,
   RAMP_PRESETS,
   expandRampFive,
   generateHueShiftedRamp,
@@ -66,6 +68,14 @@ for (const preset of RAMP_PRESETS) {
 // base caps the lift and keeps its authored color.
 assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1d2735', '#50565f', '#848a91']);
 assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#1c1c1c', '#252525', '#545454']);
+
+const unseen = { shale: { ...PRESET_PROFILES.stone } };
+for (const base of ['#50565f', '#80817f', '#252525', '#808080']) {
+  const ramp = rampFromProfile(base, unseen.shale);
+  assert.deepEqual(ramp, generateHueShiftedRamp(base, 'stone'));
+  if (base === '#252525' || base === '#808080')
+    for (const stop of ramp) assert.match(stop, /^#([0-9a-f]{2})\1\1$/);
+}
 
 // Tinted stone retains a measurable shadow hue on both sides of the neutral axis.
 for (const base of ['#727982', '#8e8279']) {

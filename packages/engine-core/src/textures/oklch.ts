@@ -141,7 +141,12 @@ export const mixOklabHex = (leftHex: string, rightHex: string, t: number): strin
   return oklchToHex({ l, c, h });
 };
 
+const neutralResponse = { hueThreshold: 0.02, tintGain: 0, tintLimit: 0 };
+
 interface PresetProfile {
+  readonly hueThreshold: number;
+  readonly tintGain: number;
+  readonly tintLimit: number;
   readonly shadowHueTarget: number;
   readonly shadowHuePull: number;
   readonly lightHueTarget: number;
@@ -152,8 +157,9 @@ interface PresetProfile {
   readonly lightChromaScale: number;
 }
 
-const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
+export const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
   warm: {
+    ...neutralResponse,
     shadowHueTarget: 355,
     shadowHuePull: 0.28,
     lightHueTarget: 78,
@@ -164,6 +170,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.88,
   },
   cool: {
+    ...neutralResponse,
     shadowHueTarget: 260,
     shadowHuePull: 0.28,
     lightHueTarget: 195,
@@ -174,6 +181,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.85,
   },
   metal: {
+    ...neutralResponse,
     shadowHueTarget: 252,
     shadowHuePull: 0.28,
     lightHueTarget: 205,
@@ -184,6 +192,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.55,
   },
   gem: {
+    ...neutralResponse,
     shadowHueTarget: 270,
     shadowHuePull: 0.24,
     lightHueTarget: 190,
@@ -194,6 +203,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.72,
   },
   wood: {
+    ...neutralResponse,
     shadowHueTarget: 38,
     shadowHuePull: 0.24,
     lightHueTarget: 82,
@@ -204,6 +214,9 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.88,
   },
   stone: {
+    hueThreshold: ACHROMATIC_CHROMA,
+    tintGain: 2,
+    tintLimit: 0.03,
     shadowHueTarget: 250,
     shadowHuePull: 0.2,
     lightHueTarget: 215,
@@ -214,6 +227,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.78,
   },
   organic: {
+    ...neutralResponse,
     shadowHueTarget: 210,
     shadowHuePull: 0.22,
     lightHueTarget: 98,
@@ -224,6 +238,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.92,
   },
   cloth: {
+    ...neutralResponse,
     shadowHueTarget: 275,
     shadowHuePull: 0.22,
     lightHueTarget: 82,
@@ -234,6 +249,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.86,
   },
   emissive: {
+    ...neutralResponse,
     shadowHueTarget: 285,
     shadowHuePull: 0.14,
     lightHueTarget: 88,
@@ -244,6 +260,7 @@ const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
     lightChromaScale: 0.78,
   },
   vivid: {
+    ...neutralResponse,
     shadowHueTarget: 275,
     shadowHuePull: 0.24,
     lightHueTarget: 75,
@@ -281,18 +298,19 @@ const liftDerivedShadow = (color: OklchColor, baseL: number): string => {
 export const generateHueShiftedRamp = (
   baseHex: string,
   preset: RampPreset,
+): readonly [string, string, string] => rampFromProfile(baseHex, PRESET_PROFILES[preset]);
+
+export const rampFromProfile = (
+  baseHex: string,
+  p: PresetProfile,
 ): readonly [string, string, string] => {
-  const p = PRESET_PROFILES[preset];
   const raw = hexToOklch(baseHex);
-  // Preserve the tint of desaturated stone in shadow without tinting gray.
-  // Cap the boost so stronger pigments still follow the preset's chroma scale.
-  const tintedStone = preset === 'stone' && raw.c >= ACHROMATIC_CHROMA;
-  const neutral = raw.c < 0.02 && !tintedStone;
-  const stoneTint = tintedStone ? Math.min(0.03, raw.c * 2) : 0;
+  const neutral = raw.c < p.hueThreshold;
+  const tint = neutral ? 0 : Math.min(p.tintLimit, raw.c * p.tintGain);
   const shadow = liftDerivedShadow(
     {
       l: Math.max(0, raw.l - p.shadowDrop),
-      c: Math.min(0.32, Math.max(stoneTint, raw.c * p.shadowChromaScale)),
+      c: Math.min(0.32, Math.max(tint, raw.c * p.shadowChromaScale)),
       h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
     },
     raw.l,
