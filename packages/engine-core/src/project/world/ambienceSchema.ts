@@ -1,6 +1,6 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
-import { layerExample, presetExample } from '../../../../library/src/language/ambience';
+import { layerExample, presetExample } from '../../../../library/sdk/language/ambience';
 
 const layerId = 'ambience_layer';
 const presetId = 'ambience_preset';
