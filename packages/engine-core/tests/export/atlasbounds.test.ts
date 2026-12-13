@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
+import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../library/sdk/spec/worldManifest';
+import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
+import {
+  bindWorldRootPom,
+  createAshfoxWorldAtmosphere,
+} from '../../../library/sdk/three/adapters/v185';
 import { POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../../library/sdk/spec/surface';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
 import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/mesh/faceBounds';
@@ -77,7 +82,7 @@ const width = (i: number) => split.pomBounds[i + 2]! - split.pomBounds[i]!;
 assert.equal(width(0), width(16) * 0.75);
 assert.equal(width(32), width(16) * 0.5);
 
-function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
+function atlasMesh(hasHeight = true, hasBounds = true, depth = 0.04) {
   const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
   const material = new THREE.MeshStandardMaterial({ map, roughnessMap: hasHeight ? map : null });
   material.userData.pomDepthM = depth;
@@ -91,14 +96,24 @@ function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
         true,
       ),
     );
-  const mesh = new THREE.Mesh(geometry, material);
+  return new THREE.Mesh(geometry, material);
+}
+
+function compile(material: THREE.MeshStandardMaterial) {
+  const shader = {
+    ...THREE.ShaderLib.standard,
+    uniforms: {},
+  } as THREE.WebGLProgramParametersWithUniforms;
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader;
+}
+
+function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
+  const mesh = atlasMesh(hasHeight, hasBounds, depth);
+  const { material, geometry } = mesh;
   try {
     bindWorldRootPom(mesh, mesh, { quality: 'high' });
-    const shader = {
-      ...THREE.ShaderLib.standard,
-      uniforms: {},
-    } as THREE.WebGLProgramParametersWithUniforms;
-    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    const shader = compile(material);
     const enabled = hasHeight && hasBounds && depth <= 0.05;
     assert.equal(material.customProgramCacheKey().includes('|pom:'), enabled);
     assert.equal(shader.fragmentShader.includes('ashfoxTerrainPomUv'), enabled);
@@ -112,13 +127,77 @@ function program(hasHeight: boolean, hasBounds: boolean, depth: number) {
   } finally {
     geometry.dispose();
     material.dispose();
-    map.dispose();
+    material.map!.dispose();
   }
 }
 program(true, true, 0.05);
 program(true, true, 0.051);
 program(true, false, 0.04);
 program(false, true, 0.04);
+
+function checkVariants() {
+  const first = atlasMesh();
+  const baked = new THREE.Mesh(first.geometry.clone(), first.material);
+  baked.geometry.setAttribute(
+    WORLD_LIGHT_BAKE_ATTRIBUTE.toLowerCase(),
+    new THREE.Float32BufferAttribute(
+      new Float32Array(baked.geometry.getAttribute('position').count * 4),
+      4,
+    ),
+  );
+  const root = new THREE.Group().add(first, baked);
+  const atmo = createAshfoxWorldAtmosphere(new THREE.Scene(), undefined, { quality: 'high' });
+  try {
+    atmo.attach(new THREE.Group());
+    const declaration = 'attribute vec4 ' + POM_BOUNDS_ATTRIBUTE.toLowerCase() + ';';
+    for (let i = 0; i < 2; i++) {
+      atmo.prepareRoot(root);
+      assert.notEqual(first.material, baked.material);
+      for (const mesh of [first, baked]) {
+        const shader = compile(mesh.material);
+        assert.equal(shader.vertexShader.split(declaration).length - 1, 1);
+        assert.equal(Boolean(mesh.material.defines?.ASHFOX_HAS_LIGHT_BAKE), mesh === baked);
+      }
+    }
+  } finally {
+    atmo.dispose();
+    first.geometry.dispose();
+    baked.geometry.dispose();
+    first.material.map!.dispose();
+    first.material.dispose();
+  }
+}
+checkVariants();
+
+function checkRebind() {
+  const mesh = atlasMesh();
+  const { material } = mesh;
+  try {
+    bindWorldRootPom(mesh, mesh, { quality: 'high', sunElevation: { value: 0.8 } });
+    const shader = compile(material);
+    const key = material.customProgramCacheKey();
+    const version = material.version;
+    assert.equal(shader.uniforms.uAshfoxAtlasDepth!.value, 0.04);
+    material.userData.pomDepthM = 0.01;
+    const sunElevation = { value: 0.3 };
+    const waterTuning = { ...WORLD_WATER_TUNING, pomFadeStartM: 2, pomFadeEndM: 6 };
+    bindWorldRootPom(mesh, mesh, { quality: 'high', sunElevation, waterTuning });
+    assert.equal(material.customProgramCacheKey(), key);
+    assert.equal(material.version, version);
+    sunElevation.value = 0.2;
+    for (const { uniforms } of [shader, compile(material)]) {
+      assert.equal(uniforms.uAshfoxAtlasDepth!.value, 0.01);
+      assert.equal(uniforms.uAshfoxSunElevation!.value, 0.2);
+      assert.equal(uniforms.uAshfoxPomFadeStart!.value, 2);
+      assert.equal(uniforms.uAshfoxPomFadeEnd!.value, 6);
+    }
+  } finally {
+    mesh.geometry.dispose();
+    material.map!.dispose();
+    material.dispose();
+  }
+}
+checkRebind();
 
 function checkGlb(glb: Uint8Array, compressed: boolean) {
   const length = new DataView(glb.buffer, glb.byteOffset).getUint32(12, true);

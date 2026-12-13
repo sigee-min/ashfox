@@ -41,6 +41,7 @@ import type {
 } from './worldTypes';
 import { syncWorldFloraSunDir } from './worldFlora';
 import type { AshfoxWaterElevationGrid } from './worldWaterMath';
+import { installVariantHooks } from './atlasPom';
 import { bindWorldRootPom } from './worldWaterPom';
 import { findEntityWetExposureOwner, type AshfoxEntityWetExposureRef } from './worldWetExposure';
 import { splitAerialMaterialState, type AshfoxAerialMaterialState } from './helpers';
@@ -687,7 +688,7 @@ function cloneSkyAccessMaterial(
   clone.userData = entityRef ? { ...baseData, __ashfoxEntityWetExposureRef: entityRef } : baseData;
   const hooks = threeAdapter().materialHooks;
   const authored = hooks.read(source);
-  hooks.install(clone, {
+  installVariantHooks(source, clone, {
     compile: state.__ashfoxBaseCompile ?? authored.compile,
     cacheKey: state.__ashfoxBaseKey ?? authored.cacheKey,
   });
