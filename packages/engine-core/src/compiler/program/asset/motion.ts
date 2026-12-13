@@ -20,7 +20,7 @@ import type {
 } from './contract';
 import { buildMotionExpressions as buildExpressions } from './motionExpr';
 import type { AssemblyContext, AssemblyEntry, AssemblyState } from './assembly';
-import { compileAndEvaluateHirExpression } from './hirValues';
+import { compileAndEvaluateHirExpression, evalNumber } from './hirValues';
 import { ASSET_BUDGET, withinFrameBudget } from './budgets';
 import {
   buildLayers,
@@ -33,7 +33,7 @@ import {
   collectMotionTracks,
   lowerCurveSpec,
 } from './motionPass';
-import { exactLess, toFloat } from './motionValues';
+import { exactLess, withinDuration } from './motionValues';
 import { buildCombatOps, buildCues } from './motionCombat';
 
 const properties = (
@@ -103,7 +103,7 @@ const validateKeyframeOrder = (
   duration: AssetNumberValue,
   previous: AssetNumberValue | null,
 ): void => {
-  if (time.value.numerator < 0n || exactLess(duration.value, time.value)) {
+  if (!withinDuration(time.value, time.value, duration.value)) {
     context.issue(
       state.path,
       span,
@@ -129,16 +129,8 @@ const buildKeyframe = (
   duration: AssetNumberValue,
   previous: AssetNumberValue | null,
 ): TypedMotionKey | null => {
-  const timeVal = compileAndEvaluateHirExpression(
-    key.time,
-    'second',
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
+  const time = evalNumber(context, state, key.time, 'second');
   const typedVector = evaluateChannelValue(context, state, property, key.value);
-  const time = timeVal?.kind === 'number' && timeVal.type === 'second' ? timeVal : null;
   if (time === null || typedVector === null) return null;
   validateKeyframeOrder(context, state, key.time.span, time, duration, previous);
   return freeze({
@@ -354,7 +346,7 @@ export const buildMotion = (
     iks: buildMotionIks(context, state, rig, header.duration, declaration.iks),
     secondaries: buildSecondaries(context, state, rig, declaration.secondaries),
     combat: buildCombatOps(context, state, rig, header.duration, declaration.combatOps),
-    cues: buildCues(context, state, rig, toFloat(header.duration), declaration.cues),
+    cues: buildCues(context, state, rig, header.duration, declaration.cues),
     ...(expressions.length > 0 ? { expressions } : {}),
     span: declaration.span,
   });

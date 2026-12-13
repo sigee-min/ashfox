@@ -278,6 +278,25 @@ const mapMotionVector = (
   }
 };
 
+const lowerMotionVector = (
+  session: InstantiationSession,
+  path: string,
+  rig: TypedRigContract,
+  skeleton: TypedSkeleton,
+  channel: Pick<TypedMotionTrack, 'target' | 'property'>,
+  key: { readonly value: AssetVectorValue; readonly span: SourceSpan },
+) => {
+  const value = mapMotionVector(rig, skeleton, key.value, channel.target, channel.property);
+  if (value === null)
+    session.issue(
+      path,
+      key.span,
+      'asset.motion-frame-map',
+      `Motion key cannot map semantic joint "${channel.target}" into its skeleton frame.`,
+    );
+  return value;
+};
+
 const lowerTrackList = (
   session: InstantiationSession,
   rig: TypedRigContract,
@@ -291,16 +310,8 @@ const lowerTrackList = (
       const keys: InstantiatedMotionKey[] = [];
       for (const key of track.keyframes) {
         session.ledger.use('motionKeys', path, key.span);
-        const value = mapMotionVector(rig, skeleton, key.value, track.target, track.property);
-        if (value === null) {
-          session.issue(
-            path,
-            key.span,
-            'asset.motion-frame-map',
-            `Motion key cannot map semantic joint "${track.target}" into its skeleton frame.`,
-          );
-          continue;
-        }
+        const value = lowerMotionVector(session, path, rig, skeleton, track, key);
+        if (value === null) continue;
         keys.push(
           freeze({
             time: key.time,
@@ -366,6 +377,8 @@ const poseChannelCount = (pose: InstantiatedPose): number => {
 };
 
 const lowerInstantiatedPose = (
+  session: InstantiationSession,
+  path: string,
   rig: TypedRigContract,
   skeleton: TypedSkeleton,
   pose: TypedMotion['poses'][number],
@@ -374,17 +387,10 @@ const lowerInstantiatedPose = (
     id: pose.id,
     entries: freeze(
       pose.entries.flatMap((entry): InstantiatedPoseEntry[] => {
-        const mapped = mapMotionVector(rig, skeleton, entry.value, entry.target, entry.property);
-        return mapped === null
-          ? []
-          : [
-              freeze({
-                targetBoneId: entry.target,
-                property: entry.property,
-                value: mapped,
-                span: entry.span,
-              }),
-            ];
+        const mapped = lowerMotionVector(session, path, rig, skeleton, entry, entry);
+        if (!mapped) return [];
+        const { target: targetBoneId, property, span } = entry;
+        return [freeze({ targetBoneId, property, value: mapped, span })];
       }),
     ),
     span: pose.span,
@@ -397,7 +403,9 @@ const lowerInstantiatedMotion = (
   motion: TypedMotion,
 ): InstantiatedMotion => {
   const path = session.pathFor(motion.symbol);
-  const poses = freeze(motion.poses.map((p) => lowerInstantiatedPose(rig, skeleton, p)));
+  const poses = freeze(
+    motion.poses.map((p) => lowerInstantiatedPose(session, path, rig, skeleton, p)),
+  );
   const counts = new Map(poses.map((pose) => [pose.id, poseChannelCount(pose)]));
   const lowerPoseKeys = (keys: readonly TypedPoseKey[]): readonly InstantiatedPoseKey[] =>
     freeze(

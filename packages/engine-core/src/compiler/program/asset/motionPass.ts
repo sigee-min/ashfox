@@ -1,3 +1,4 @@
+import { withinDuration } from './motionValues';
 import { freeze } from '../../../immutable';
 import {
   CURVE_KINDS,
@@ -29,7 +30,13 @@ import type {
 } from '../../../project/program/asset/contract';
 import type { ProgramExpr } from '../../../project/program/syntax/contract';
 import type { AssemblyContext, AssemblyState } from './assembly';
-import { compileAndEvaluateHirExpression, evalOptionalScalar } from './hirValues';
+import {
+  compileAndEvaluateHirExpression,
+  evalOptionalScalar,
+  evalNumber,
+  evalScalar,
+  toFloat,
+} from './hirValues';
 import type { AssetNumberValue } from './value/contract';
 import type {
   TypedMotionIk,
@@ -74,26 +81,6 @@ export const evaluateChannelValue = (
     return null;
   }
   return value as TypedPoseEntry['value'];
-};
-
-const toFloat = (number: AssetNumberValue): number =>
-  Number(number.value.numerator) / Number(number.value.denominator);
-
-const evalScalar = (
-  context: AssemblyContext,
-  state: AssemblyState,
-  expr: ProgramExpr,
-  type: AssetValueType,
-): number | null => {
-  const val = compileAndEvaluateHirExpression(
-    expr,
-    type,
-    new Map(),
-    new Map(),
-    state.path,
-    context.issue,
-  );
-  return val?.kind === 'number' ? toFloat(val) : null;
 };
 
 export const lowerCurveSpec = (
@@ -299,19 +286,12 @@ export const buildPoseKeys = (
 ): readonly TypedPoseKey[] => {
   const result: TypedPoseKey[] = [];
   for (const pk of keys) {
-    const t = compileAndEvaluateHirExpression(
-      pk.time,
-      'second',
-      new Map(),
-      new Map(),
-      state.path,
-      context.issue,
-    );
+    const t = evalNumber(context, state, pk.time, 'second');
     if (!poseIds.has(pk.poseId)) {
       context.issue(state.path, pk.span, 'asset.invalid-property', `Unknown pose "${pk.poseId}".`);
     }
     if (t?.kind !== 'number' || t.type !== 'second') continue;
-    if (toFloat(t) < 0 || toFloat(t) > toFloat(duration)) {
+    if (!withinDuration(t.value, t.value, duration.value)) {
       context.issue(
         state.path,
         pk.time.span,
@@ -372,16 +352,38 @@ export const buildMotionIks = (
     iks.map((ik) => {
       checkIkLimb(context, state, rig, ik.limb, ik.span);
       const footLocks = ik.footLocks.flatMap(([sExpr, eExpr]) => {
-        const s = evalScalar(context, state, sExpr, 'second');
-        const e = evalScalar(context, state, eExpr, 'second');
+        const s = evalNumber(context, state, sExpr, 'second');
+        const e = evalNumber(context, state, eExpr, 'second');
         if (s === null || e === null) return [];
         const span = { ...sExpr.span, end: eExpr.span.end };
-        checkTimeWindow(context, state, span, 'foot_lock', s, e, toFloat(duration));
-        return [freeze({ start: s, end: e })];
+        if (!checkTimeWindow(context, state, span, 'foot_lock', s.value, e.value, duration.value))
+          return [];
+        return [freeze({ start: toFloat(s), end: toFloat(e) })];
       });
       return freeze({ limb: ik.limb, footLocks: freeze(footLocks), span: ik.span });
     }),
   );
+
+const checkSecondaryChannels = (
+  context: AssemblyContext,
+  state: AssemblyState,
+  rig: TypedRigContract,
+  sec: AssetSecondaryDecl,
+): void => {
+  if (sec.targetKind === 'joint') {
+    checkJointChannel(context, state, rig, sec.targetId, 'rotation', sec.span);
+  } else if (!Object.hasOwn(rig.chains, sec.targetId)) {
+    context.issue(
+      state.path,
+      sec.span,
+      'asset.invalid-property',
+      `Unknown rig chain "${sec.targetId}".`,
+    );
+  } else {
+    for (const joint of rig.chains[sec.targetId]!.joints)
+      checkJointChannel(context, state, rig, joint, 'rotation', sec.span);
+  }
+};
 
 export const buildSecondaries = (
   context: AssemblyContext,
@@ -391,21 +393,7 @@ export const buildSecondaries = (
 ): readonly SecondarySpec[] => {
   const result: SecondarySpec[] = [];
   for (const sec of secondaries) {
-    if (sec.targetKind === 'chain' && rig.chains[sec.targetId] === undefined) {
-      context.issue(
-        state.path,
-        sec.span,
-        'asset.invalid-property',
-        `Unknown rig chain "${sec.targetId}".`,
-      );
-    } else if (sec.targetKind === 'joint' && rig.joints[sec.targetId] === undefined) {
-      context.issue(
-        state.path,
-        sec.span,
-        'asset.motion-target',
-        `Unknown rig joint "${sec.targetId}".`,
-      );
-    }
+    checkSecondaryChannels(context, state, rig, sec);
     const map = new Map(sec.properties.map((p) => [p.name, p]));
     const stiffness = evalOptionalScalar(context, state, map.get('stiffness'), ['ratio']) ?? 16;
     const damping = evalOptionalScalar(context, state, map.get('damping'), ['ratio']) ?? 0.35;
