@@ -6,7 +6,7 @@ import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { inspectCachedSource } from '../../src/compiler/directory/layout';
 import { prepareWorkspaceInputs } from '../../src/compiler/directory/compileCore';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from '../support/directoryworld';
 import { exportDirectoryWorkspace } from '../../src/export/directory';
 import {
   HAMLET_CONFIGURATION,

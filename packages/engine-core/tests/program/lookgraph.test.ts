@@ -1,7 +1,7 @@
 import { lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { readCompiledModelAuthority } from '../../src/compiler/directory/models';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from '../support/directoryworld';
 import { createLookDesignReader } from '../../src/compiler/look/design';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { compileFailure } from '../../src/compiler/directory/registry';

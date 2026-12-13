@@ -499,24 +499,6 @@ export type WorldDirectoryProduct = EntryProductBase & {
   readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
 };
 
-export const prepareDirectoryWorld = (
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-  entryPath: string,
-  packages: DirectoryWorkspace['packages'],
-  settings?: AshfoxSettingsOverride,
-  cache?: DirectoryWorkspaceCache,
-  models?: ReadonlyMap<string, CompiledModel>,
-  cameraFor = createCameraLookup(),
-) => {
-  const plan = planDirectoryWorld(filesByPath, entryPath, packages, settings, cache, cameraFor);
-  return {
-    unit: plan.unit,
-    paths: plan.paths,
-    propModelSources: plan.propModelSources,
-    world: plan.build(models),
-  };
-};
-
 export type PendingWorld = EntryProductBase & {
   readonly kind: 'world';
   readonly plan: DirectoryWorldPlan;

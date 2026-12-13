@@ -209,6 +209,19 @@ const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
 });
 
 {
+  // Both cells beside the seam belong to each post, but only at the joint.
+  const resolver = new PlacementResolver(flatColumns());
+  const post = { footprint: [1, 2], pivot: [0, 0, 0], height: 4 } as const;
+  for (const x of [-3.5, 4.5]) {
+    const pose = resolver.ground([x, 0], 0, post);
+    assert.equal(resolver.reserveGround('post', pose, post), null);
+  }
+  const wire = { position: [0.5, 5, 0], footprint: [8, 1.32], facingDeg: 0 } as const;
+  assert.equal(resolver.reserveMount('wire', wire, [3, 4], 0, true), null);
+  assert.match(resolver.reserveMount('duplicate', wire, [3, 4], 0, true)!, /occupied by wire/);
+}
+
+{
   const terrain = flatColumns();
   terrain.heights[17 * 33 + 25] = 6;
   const resolver = new PlacementResolver(terrain);

@@ -84,7 +84,7 @@ const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 =>
  * imported family, turned by the placement's quarter turn; `null` when the asset is not natural
  * or its family is not imported.
  */
-export const planNaturalStamp = (
+const planNaturalStamp = (
   product: Pick<WorldProduct, 'naturalProps' | 'source'>,
   asset: string,
   bx: number,

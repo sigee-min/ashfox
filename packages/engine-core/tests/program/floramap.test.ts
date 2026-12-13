@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from '../support/directoryworld';
 import { FLORA_CATALOG_PATH, WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';

@@ -82,7 +82,7 @@ export const cellsFor = function* (grid: ColumnGrid, box: PlacementBox): Generat
   }
 };
 
-export const placementError = (source: string, { x, z }: Cell, reason: string): string =>
+const placementError = (source: string, { x, z }: Cell, reason: string): string =>
   source + ' cell (' + x + ', ' + z + '): ' + reason;
 
 const civilInterval = (b: WorldZ3VoxelBlock) =>
@@ -255,11 +255,16 @@ export class PlacementResolver {
 
   private atJoint(claim: Occupant, other: Occupant, cell: Cell) {
     return claim.anchors.some((a) => {
-      const anchor = this.address((a.owner ?? a.box).position);
-      if (anchor.x !== cell.x || anchor.z !== cell.z) return false;
-      if (a === other) return true;
-      if (!other.anchors.includes(a)) return false;
+      // An anchor on a column boundary touches both adjacent cells.
       const [x, , z] = (a.owner ?? a.box).position;
+      const gap = (i: number, v: number) =>
+        Math.max(0, Math.abs(columnCoordinate(this.terrain, i, this.step) - v) - this.step / 2);
+      const distance = Math.hypot(gap(cell.x, x), gap(cell.z, z));
+      if (a === other) return distance <= epsilon;
+      if (!other.anchors.includes(a)) return false;
+      // Diverging spans also share the width of the joint at a bend.
+      const reach = (claim.box.footprint[1] + other.box.footprint[1]) / 2;
+      if (distance > reach + epsilon) return false;
       const direction = (o: Occupant) => [o.box.position[0] - x, o.box.position[2] - z] as const;
       const [u, v] = direction(claim),
         [r, s] = direction(other);

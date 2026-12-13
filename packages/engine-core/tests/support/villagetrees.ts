@@ -20,7 +20,8 @@ import {
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
-import { prepareDirectoryWorld, resolveWorldStructures } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from './directoryworld';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { testTreePackage } from './trees';
 import { compileWithStdLook } from './look';
