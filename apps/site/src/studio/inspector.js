@@ -1,4 +1,4 @@
-import { mountCameraPanel } from './camera.js';
+import { createCameraPanel } from './camera.js';
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
@@ -86,6 +86,14 @@ const queryInspectorElements = (root) => ({
   },
 });
 
+const renderSourceCode = (code, state, copy) => {
+  const source = state.source;
+  if (source.status === 'loading') code.textContent = copy.loadingSource || 'Loading…';
+  else if (source.status === 'error') code.textContent = state.activeEntry?.sourcePath || '';
+  else if (state.rawMode) code.textContent = source.text;
+  else code.innerHTML = highlightAshfox(source.text);
+};
+
 const renderSourceView = (els, state, copy) => {
   const source = state.source;
   if (els.copySourceBtn) {
@@ -93,13 +101,7 @@ const renderSourceView = (els, state, copy) => {
     if (els.copySourceBtn.disabled) resetCopyButton(els.copySourceBtn, copy.copy);
   }
   if (els.retrySourceBtn) els.retrySourceBtn.hidden = source.status !== 'error';
-  if (els.codeEl) {
-    if (source.status === 'loading') els.codeEl.textContent = copy.loadingSource || 'Loading…';
-    else if (source.status === 'error')
-      els.codeEl.textContent = state.activeEntry?.sourcePath || '';
-    else if (state.rawMode) els.codeEl.textContent = source.text;
-    else els.codeEl.innerHTML = highlightAshfox(source.text);
-  }
+  if (els.codeEl) renderSourceCode(els.codeEl, state, copy);
   if (els.rawToggleBtn) {
     els.rawToggleBtn.setAttribute('aria-pressed', String(state.rawMode));
     els.rawToggleBtn.textContent = state.rawMode
@@ -163,7 +165,7 @@ const renderUsePanel = (els, entry, { lang, copy, agentGuideUrl }) => {
 const showCameraPanel = (els, state, entry, copy) => {
   const panel = els.camera;
   if (!panel || state.source.status !== 'ready' || entry.domain !== 'world') return;
-  mountCameraPanel(panel, state.source.text, (text) => {
+  state.mountCameraPanel(state.source.text, (text) => {
     if (state.activeEntry !== entry) return;
     state.sourceCache.set(entry.sourceHref, text);
     state.source = { status: 'ready', text };
@@ -267,6 +269,7 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   const state = {
     /** @type {Map<string, string>} */
     sourceCache: new Map(),
+    mountCameraPanel: createCameraPanel(els.camera),
     activeEntry: null,
     /** @type {SourceState} */
     source: { status: 'loading' },

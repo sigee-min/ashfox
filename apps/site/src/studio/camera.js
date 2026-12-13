@@ -5,56 +5,115 @@ import {
 } from '../../../../packages/library/sdk/spec/camera.ts';
 import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look.ts';
 
-const { readAshfoxIdent, readAshfoxString, skipAshfoxSpace } = contracts;
+const { readAshfoxIdent, readAshfoxString, readAshfoxUnitSuffix } = contracts;
 
-// Index only block delimiters and scalar spans. Keep comments, string literals,
-// other previews and authored lens values byte-for-byte when editing one field.
-function tokens(source) {
-  const result = [];
-  for (let i = 0; i < source.length;) {
-    const { next: start, unclosedComment } = skipAshfoxSpace(source, i);
-    if (unclosedComment) throw new Error('Unclosed comment');
-    if (start === source.length) break;
-    const literal = readAshfoxString(source, start);
-    const text = readAshfoxIdent(source, start) ?? source[start];
-    i = literal?.next ?? start + text.length;
-    result.push({ text: literal ? literal.value : text, start, end: i, literal: !!literal });
-  }
-  return result;
+function skipSpace(source, offset) {
+  const { next, unclosedComment } = contracts.skipAshfoxSpace(source, offset);
+  if (unclosedComment) throw new Error('Unclosed comment');
+  return next;
 }
 
-function indexSource(source) {
-  const stack = [{ blocks: [], fields: new Map() }];
-  const input = tokens(source);
-  for (const [i, token] of input.entries()) {
-    if (token.literal) continue;
-    const parent = stack.at(-1);
-    if (token.text === '{') {
-      const previous = input[i - 1]?.text;
-      const kind = input[i - 2]?.text;
-      const named = kind === 'preview' || kind === 'world';
-      const block = {
-        start: token.start,
-        kind: named ? kind : previous,
-        name: named ? previous : 'default',
-        blocks: [],
-        fields: new Map(),
-      };
-      parent.blocks.push(block);
-      stack.push(block);
-    } else if (token.text === '}') {
-      stack.pop().end = token.start;
-    } else if (token.text === '=' && input[i + 2]?.text === ';') {
-      parent.fields.set(input[i - 1].text, input[i + 1]);
+// Jump between structural characters without tokenizing terrain or nested assets.
+function skipBlock(source, offset) {
+  const boundary = /[{}"/]/g;
+  boundary.lastIndex = offset;
+  let depth = 1;
+  while (boundary.test(source)) {
+    const at = boundary.lastIndex - 1;
+    switch (source[at]) {
+      case '{':
+        depth++;
+        break;
+      case '}':
+        if (--depth === 0) return boundary.lastIndex;
+        break;
+      case '"':
+        boundary.lastIndex = readAshfoxString(source, at)?.next ?? boundary.lastIndex;
+        break;
+      case '/':
+        boundary.lastIndex = Math.max(boundary.lastIndex, skipSpace(source, at));
+        break;
     }
   }
-  const world = stack[0].blocks.find((b) => b.kind === 'world');
-  if (!world || world.end === undefined) throw new Error('Expected a world');
-  return world;
+  throw new Error('Unclosed block');
 }
 
-const previewsOf = (world) => world.blocks.filter((block) => block.kind === 'preview');
-const lensOf = (preview) => preview?.blocks.find((block) => block.kind === 'camera');
+const number = /[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/uy;
+
+function tokenAt(source, start) {
+  const literal = readAshfoxString(source, start);
+  if (literal) return { text: literal.value, start, end: literal.next, literal: true };
+  number.lastIndex = start;
+  if (number.test(source)) {
+    const unit = readAshfoxUnitSuffix(source, number.lastIndex);
+    const end = unit?.next ?? number.lastIndex;
+    return { text: source.slice(start, end), start, end };
+  }
+  const text = readAshfoxIdent(source, start) ?? source[start];
+  return { text, start, end: start + text.length };
+}
+
+function openBlock(stack, before, previous, start) {
+  const parent = stack.at(-1);
+  const kind = previous?.text;
+  const named = !before?.literal && before?.text;
+  if (!parent && (named === 'world' || kind === 'world')) return { previews: new Map() };
+  if (parent?.previews && (named === 'preview' || kind === 'preview')) {
+    const name = named === 'preview' ? kind : 'default';
+    const view = { fields: new Map() };
+    parent.previews.set(name, view);
+    return view;
+  }
+  if (stack.length === 2 && kind === 'camera') {
+    parent.lens = { start, fields: new Map() };
+    return parent.lens;
+  }
+}
+
+// Only the last three tokens can form a scalar assignment or block header.
+function readStatement(source, offset) {
+  let first, second, last;
+  while (offset < source.length) {
+    const start = skipSpace(source, offset);
+    if (start === source.length) break;
+    const token = tokenAt(source, start);
+    offset = token.end;
+    if (!token.literal && '{};'.includes(token.text))
+      return { first, second, last, delimiter: token };
+    first = second;
+    second = last;
+    last = token;
+  }
+  throw new Error('Expected a world');
+}
+
+function closeBlock(stack, end) {
+  const block = stack.pop();
+  if (!block) throw new Error('Unexpected closing brace');
+  block.end = end;
+  return block;
+}
+
+// Keep offsets into the exact source so comments and advanced lens fields survive edits.
+function indexSource(source) {
+  const stack = [];
+  for (let offset = 0; offset < source.length;) {
+    const { first, second, last, delimiter } = readStatement(source, offset);
+    offset = delimiter.end;
+    if (delimiter.text === '{') {
+      const child = openBlock(stack, second, last, delimiter.start);
+      if (child) stack.push(child);
+      else offset = skipBlock(source, offset);
+    } else if (delimiter.text === '}') {
+      const block = closeBlock(stack, delimiter.start);
+      if (block.previews) return { source, world: block };
+    } else if (first && second.text === '=') {
+      stack.at(-1)?.fields?.set(first.text, last);
+    }
+  }
+  throw new Error('Expected a world');
+}
+
 const choices = {
   preset: CAMERA_PRESET_IDS,
   focus: CAMERA_FOCUS_MODES,
@@ -62,14 +121,31 @@ const choices = {
   look: LOOK_PRESET_IDS,
 };
 
+// Each inspector owns just its current revision. Direct source edits share the
+// same lookup policy without displacing an inspector's active source.
+function createRevisionReader() {
+  let revision;
+  return (source) => {
+    if (revision?.source !== source) revision = indexSource(source);
+    return revision;
+  };
+}
+
+const readRevision = createRevisionReader();
+
 export function writeWorldPreview(source, name, key, value) {
+  return editField(readRevision(source), name, key, value);
+}
+
+const isLensField = (key) => key === 'preset' || key === 'focus';
+
+function editField({ source, world }, name, key, value) {
   if (!Object.hasOwn(choices, key) || !choices[key].includes(value))
     throw new Error('Invalid preview selection');
-  const world = indexSource(source);
-  const view = previewsOf(world).find((b) => b.name === name);
+  const view = world.previews.get(name);
   if (!view && name !== 'default') throw new Error('Unknown preview');
-  const camera = key === 'preset' || key === 'focus';
-  const block = camera ? lensOf(view) : view;
+  const camera = isLensField(key);
+  const block = camera ? view?.lens : view;
   const field = block?.fields.get(key);
   if (field) return source.slice(0, field.start) + value + source.slice(field.end);
   const at = (block ?? view ?? world).end;
@@ -99,48 +175,66 @@ function selector(title, options, current, change) {
 // Named previews with an authored lens are reusable user camera designs.
 // Copy the complete source block, including advanced fields the panel never interprets.
 export function applyCameraDesign(source, name, design) {
-  const world = indexSource(source);
-  const views = previewsOf(world);
-  const view = views.find((p) => p.name === name);
-  const from = lensOf(views.find((p) => p.name === design));
+  return copyDesign(readRevision(source), name, design);
+}
+
+function copyDesign({ source, world }, name, design) {
+  const view = world.previews.get(name);
+  const from = world.previews.get(design)?.lens;
   if (!from || (!view && name !== 'default')) throw new Error('Unknown camera design');
   const block = source.slice(from.start, from.end + 1);
-  const lens = lensOf(view);
+  const lens = view?.lens;
   if (lens) return source.slice(0, lens.start) + block + source.slice(lens.end + 1);
   const at = (view ?? world).end;
   const text = view ? ' camera ' + block + ' ' : ' preview { camera ' + block + ' } ';
   return source.slice(0, at) + text + source.slice(at);
 }
 
-export function mountCameraPanel(panel, source, write, name = 'default') {
-  const world = indexSource(source);
-  const previews = previewsOf(world);
-  const names = new Set(['default', ...previews.map((p) => p.name)]);
-  const view = previews.find((p) => p.name === name);
-  const controls = [
-    selector('Preview', [...names], name, (next) => mountCameraPanel(panel, source, write, next)),
-  ];
-  if (view?.fields.get('camera')?.text !== 'top') {
-    const designs = previews.filter((p) => p !== view && lensOf(p)).map((p) => p.name);
-    if (designs.length)
-      controls.push(
-        selector('Camera design', ['', ...designs], '', (design) => {
-          const edited = applyCameraDesign(source, name, design);
-          write(edited);
-          mountCameraPanel(panel, edited, write, name);
-        }),
-      );
-    for (const [key, values] of Object.entries(choices)) {
-      const block = key === 'preset' || key === 'focus' ? lensOf(view) : view;
-      const value = block?.fields.get(key)?.text ?? '';
-      controls.push(
-        selector(key, ['', ...values], value, (next) => {
-          const edited = writeWorldPreview(source, name, key, next);
-          write(edited);
-          mountCameraPanel(panel, edited, write, name);
-        }),
-      );
-    }
+export function createCameraPanel(panel) {
+  const read = createRevisionReader();
+  let active;
+  function render(revision, name, write) {
+    const select = (next) => {
+      if (active === select) render(revision, next, write);
+    };
+    const change = (edit) => {
+      if (active !== select) return;
+      const text = edit();
+      if (text === revision.source) return;
+      const next = read(text);
+      write(text);
+      render(next, name, write);
+    };
+    active = select;
+    renderControls(panel, revision, name, select, change);
+  }
+  return (source, write) => render(read(source), 'default', write);
+}
+
+function renderControls(panel, revision, name, select, change) {
+  const { previews } = revision.world;
+  const names = new Set(['default', ...previews.keys()]);
+  const view = previews.get(name);
+  const controls = [selector('Preview', [...names], name, select)];
+  if (view?.fields.get('camera')?.text === 'top') return panel.replaceChildren(...controls);
+  const designs = [];
+  for (const [id, preview] of previews) {
+    if (preview !== view && preview.lens) designs.push(id);
+  }
+  if (designs.length)
+    controls.push(
+      selector('Camera design', ['', ...designs], '', (design) =>
+        change(() => copyDesign(revision, name, design)),
+      ),
+    );
+  for (const [key, values] of Object.entries(choices)) {
+    const block = isLensField(key) ? view?.lens : view;
+    const value = block?.fields.get(key)?.text ?? '';
+    controls.push(
+      selector(key, ['', ...values], value, (next) =>
+        change(() => editField(revision, name, key, next)),
+      ),
+    );
   }
   panel.replaceChildren(...controls);
 }
