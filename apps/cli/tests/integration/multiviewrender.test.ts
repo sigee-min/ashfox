@@ -1,3 +1,4 @@
+import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { assertWorldPng } from './support/worldframe';
@@ -175,6 +176,26 @@ const checkDistinctSets = async (world: string): Promise<void> => {
         [0, 1],
       ],
     ]);
+    assert.deepEqual(
+      [...prepared.worldView!.selections.keys()],
+      ['east_edge', 'west_edge', 'east_edge_again', 'top_map'],
+    );
+    for (const [last, controls, code] of [
+      ['missing', undefined, 'observe.view'],
+      ['top_map', readRenderControls({ cameraPreset: 'portrait_subject' }), 'observe.option'],
+    ] as const) {
+      await assert.rejects(
+        () =>
+          prepareObservation(snapshot, {
+            previewViews: ['east', 'west', last],
+            controls,
+            warmupChannel: 'invalid-batch',
+          }),
+        { code, exitCode: 2 },
+      );
+      assert.equal(compile.mock.callCount(), 2, last);
+      assert.equal(delivered.filter((stage) => stage === 'world compiled').length, 1, last);
+    }
     const bundles = prepared.worldView?.bundles;
     assert.ok(bundles);
     assert.equal(bundles.size, 3);
@@ -247,6 +268,30 @@ const runTests = async (): Promise<void> => {
     const world = path.join(root, 'multiview_probe.ashfox');
     fs.writeFileSync(world, WORLD);
     await checkUsageErrors(world, root);
+    for (const [last, flags, code] of [
+      ['missing', [], 'observe.view'],
+      ['top_map', ['--camera', 'portrait_subject'], 'observe.option'],
+    ] as const) {
+      const output = path.join(root, last);
+      const restore = enableTrace();
+      const result = await runCliAsync(
+        'render',
+        world,
+        '--view',
+        'east',
+        '--view',
+        'west',
+        '--view',
+        last,
+        ...flags,
+        '--output',
+        output,
+      ).finally(restore);
+      assert.equal(result.status, 2, result.stderr);
+      assert.ok(result.stderr.includes(code), result.stderr);
+      assert.equal(result.stderr.match(/browser start|world chunks |rendering /g)?.length ?? 0, 0);
+      assert.ok(!fs.existsSync(output));
+    }
     await checkLookupScale(world);
     await checkDistinctSets(world);
     const output = path.join(root, 'views');

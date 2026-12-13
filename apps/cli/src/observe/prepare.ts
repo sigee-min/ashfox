@@ -25,10 +25,10 @@ import {
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
+import { requireChromeExecutable } from './chrome';
 import { traceRender } from './trace';
 import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
 import { notifyRendererWarmup } from './warmup';
-import { assertWorldWeatherOptions } from './weather';
 import { buildPreviewView, resolveWorldViewCamera } from './worldView';
 
 const resolveInputFile = (file: string): string => {
@@ -246,32 +246,6 @@ const isSingleWorldSnapshot = (snapshot: Snapshot): boolean => {
   );
 };
 
-const canWarmupWorldRenderer = (
-  previews: WorldViewPrepared['previews'],
-  declarations: Prepared['declarations'],
-  names: readonly string[],
-): boolean => {
-  let usesWebgl = false;
-  try {
-    for (const name of names) {
-      const { view } = resolveValidatedPreviewView(
-        'world',
-        declarations,
-        name,
-        false,
-        undefined,
-        previews,
-      );
-      if (view.camera !== 'top') usesWebgl = true;
-    }
-  } catch (error) {
-    if (!(error instanceof BuildFailure)) throw error;
-    // Leave diagnostics to the normal preparation and render sequence.
-    return false;
-  }
-  return usesWebgl;
-};
-
 const prepareWorldView = async (
   snapshot: Snapshot,
   {
@@ -281,12 +255,39 @@ const prepareWorldView = async (
   }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
-  const prepared = prepareWorldSnapshot(snapshot, undefined, { previewViews, controls });
+  let usesWebgl = false;
+  let prepared: ReturnType<typeof prepareWorldSnapshot>;
+  try {
+    prepared = prepareWorldSnapshot(snapshot, undefined, {
+      previewViews,
+      controls,
+      onPerspectiveView: () => {
+        usesWebgl = true;
+      },
+    });
+  } catch (error) {
+    // An earlier WebGL view needs Chrome before a later unknown name is reached.
+    // Probe only the executable so invalid batches never start the renderer.
+    if (usesWebgl && error instanceof BuildFailure && error.code === 'observe.view')
+      requireChromeExecutable();
+    throw error;
+  }
   await traceRender('world compiled');
   const previews = indexPreviews(prepared.declarations);
-  if (warmupChannel && canWarmupWorldRenderer(previews, prepared.declarations, previewViews))
-    notifyRendererWarmup(warmupChannel);
-  const bundles = await prepareWorldBundles(prepared.world, previews, previewViews, signal);
+  const selections = new Map<string, ReturnType<typeof resolveValidatedPreviewView>>();
+  for (const name of previewViews) {
+    const selection = resolveValidatedPreviewView(
+      'world',
+      prepared.declarations,
+      name,
+      false,
+      controls,
+      previews,
+    );
+    selections.set(name, selection);
+  }
+  if (warmupChannel && usesWebgl) notifyRendererWarmup(warmupChannel);
+  const bundles = await prepareWorldBundles(prepared.world, selections, signal);
   // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
   const { floraSprites: _sprites, ...world } = prepared.world;
   return {
@@ -295,7 +296,7 @@ const prepareWorldView = async (
     declarations: prepared.declarations,
     products: [{ kind: 'world', entry: prepared.entry }],
     worldView: {
-      previews,
+      selections,
       world,
       bundles,
       sourcePath: prepared.sourcePath,
@@ -307,17 +308,12 @@ const prepareWorldView = async (
 
 const prepareWorldBundles = async (
   world: WorldViewPrepared['world'],
-  specs: WorldViewPrepared['previews'],
-  previewViews: readonly string[],
+  selections: WorldViewPrepared['selections'],
   signal?: AbortSignal,
 ): Promise<WorldViewPrepared['bundles']> => {
   const byChunks = new Map<string, WorldGltfBundle>();
   const byView = new Map<string, WorldGltfBundle>();
-  for (const name of previewViews) {
-    const spec = specs.get(name);
-    if (!spec && name !== 'default') continue;
-    const view = buildPreviewView(spec);
-    assertWorldWeatherOptions('world', view);
+  for (const [name, { view }] of selections) {
     if (view.camera === 'top') continue;
     const coords = selectVisibleWorldChunks(world.heightfield, resolveWorldViewCamera(world, view));
     const key = JSON.stringify([...coords].sort(([ax, az], [bx, bz]) => az - bz || ax - bx));

@@ -65,7 +65,7 @@ export const attachPreviewCameras = (
 ): AssetDeclarations => {
   const byName = new Map(views.previews.map((p) => [p.name, p.camera]));
   const previews: DeclaredPreviewSpec[] = declarations.previews.map((p) => {
-    const resolvedCamera = byName.get(p.name);
+    const resolvedCamera = p.resolvedCamera ?? byName.get(p.name);
     if (!resolvedCamera) throw new Error('Missing resolved camera for preview ' + p.name);
     return Object.freeze({ ...p, resolvedCamera });
   });

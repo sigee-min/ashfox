@@ -15,6 +15,17 @@ declare const ASHFOX_OBSERVER_BUNDLE: string;
 /** Each CDP request receives its own deadline, not the whole render. */
 export const CHROME_COMMAND_TIMEOUT_SECONDS = 120;
 
+export const requireChromeExecutable = (): string => {
+  const executable = findChromeExecutable();
+  if (!executable)
+    throw new BuildFailure(
+      'capture.browser',
+      'Chrome/Chromium is required for rendering. Set ASHFOX_CHROME_PATH to its executable.',
+      3,
+    );
+  return executable;
+};
+
 interface Reply {
   id?: number;
   result?: Record<string, unknown>;
@@ -77,13 +88,7 @@ export class ChromeRenderer {
     }
     if (this.closing) await this.closing;
     if (this.child) return;
-    const executable = findChromeExecutable();
-    if (!executable)
-      throw new BuildFailure(
-        'capture.browser',
-        'Chrome/Chromium is required for rendering. Set ASHFOX_CHROME_PATH to its executable.',
-        3,
-      );
+    const executable = requireChromeExecutable();
     void traceRender('browser start');
     this.profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-render-'));
     const child = this.spawnProcess(executable, this.profile);

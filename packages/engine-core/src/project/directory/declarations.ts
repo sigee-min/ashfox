@@ -1,3 +1,4 @@
+import { suggestionText } from '@ashfox/internal-contracts';
 import { expectTok, failDecl, readScalarToken } from './declTokens';
 import type { ProgramToken } from '../program/syntax/lex';
 import type {
@@ -37,6 +38,25 @@ export interface AssetDeclarations {
   readonly outputs: readonly DeclaredOutputSpec[];
   readonly previews: readonly DeclaredPreviewSpec[];
 }
+
+export const previewRequestFailure = (
+  declarations: AssetDeclarations,
+  name: string,
+  spec: DeclaredPreviewSpec | undefined,
+  world: boolean,
+  cameraOverride: boolean,
+) => {
+  if (!spec && name !== 'default') {
+    const declared = ['default', ...declarations.previews.map((p) => p.name)];
+    return {
+      code: 'observe.view',
+      message: `Unknown preview view: ${name}.${suggestionText(name, declared)} Declared views: ${declared.join(', ')}`,
+    };
+  }
+  if (cameraOverride && (!world || spec?.camera === 'top'))
+    return { code: 'observe.option', message: 'Camera overrides require a 3D world preview' };
+  return undefined;
+};
 
 export interface RawDeclaredOutput {
   readonly format: string;

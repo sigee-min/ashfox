@@ -1,6 +1,9 @@
-import { suggestionText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
-import { validateCapturePreview, validateModelBuildPreview } from '@ashfox/engine-core';
+import {
+  previewRequestFailure,
+  validateCapturePreview,
+  validateModelBuildPreview,
+} from '@ashfox/engine-core';
 import { WORLD_TIME_STAGES } from '@ashfox/engine-core/exports/worldSdk';
 import {
   DEFAULT_VIEW,
@@ -142,19 +145,17 @@ export const resolveValidatedPreviewView = (
   previews = indexPreviews(declarations),
 ): { readonly view: ViewOptions; readonly gif: boolean } => {
   const spec = previews.get(viewName);
-  if (!spec && viewName !== 'default') {
-    const declared = ['default', ...declarations.previews.map((p) => p.name)];
-    throw new BuildFailure(
-      'observe.view',
-      `Unknown preview view: ${viewName}.${suggestionText(viewName, declared)} Declared views: ${declared.join(', ')}`,
-      2,
-    );
-  }
+  const failure = previewRequestFailure(
+    declarations,
+    viewName,
+    spec,
+    kind === 'world',
+    Boolean(controls?.cameraOverrides),
+  );
+  if (failure) throw new BuildFailure(failure.code, failure.message, 2);
   const gif = spec?.kind === 'gif';
-  const { cameraOverrides, ...lighting } = controls ?? {};
+  const { cameraOverrides: _camera, ...lighting } = controls ?? {};
   const view = { ...buildPreviewView(spec), ...lighting };
-  if (cameraOverrides && (kind !== 'world' || view.camera === 'top'))
-    throw new BuildFailure('observe.option', 'Camera overrides require a 3D world preview', 2);
   assertRenderOptions(kind, hasEquipment, view, gif);
   return { view, gif };
 };

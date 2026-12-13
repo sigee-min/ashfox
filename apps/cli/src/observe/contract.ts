@@ -71,7 +71,13 @@ type SpritePrepared =
     };
 export type PreviewIndex = ReadonlyMap<string, AssetDeclarations['previews'][number]>;
 export interface WorldViewPrepared {
-  readonly previews: PreviewIndex;
+  readonly selections: ReadonlyMap<
+    string,
+    {
+      readonly view: import('@ashfox/render-core/observation/contract').ViewOptions;
+      readonly gif: boolean;
+    }
+  >;
   readonly world: WorldProduct;
   readonly bundles: ReadonlyMap<string, WorldGltfBundle>;
   readonly sourcePath: string;

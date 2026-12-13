@@ -322,14 +322,15 @@ export const renderMedia = async (
   signal: AbortSignal,
   controls?: RenderControls,
 ): Promise<Media> => {
-  const { view: v, gif } = resolveValidatedPreviewView(
-    asset.kind,
-    asset.declarations,
-    viewName,
-    Boolean(asset.equipment),
-    controls,
-    asset.worldView?.previews,
-  );
+  const { view: v, gif } =
+    (!controls && !asset.equipment ? asset.worldView?.selections.get(viewName) : undefined) ??
+    resolveValidatedPreviewView(
+      asset.kind,
+      asset.declarations,
+      viewName,
+      Boolean(asset.equipment),
+      controls,
+    );
   assertObservationActive(signal);
   if (v.sheet === 'inspect' && asset.kind === 'sprite') {
     const s = asset.sprite;

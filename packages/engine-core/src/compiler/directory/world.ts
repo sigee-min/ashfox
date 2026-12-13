@@ -1,3 +1,8 @@
+import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
+import {
+  validateAssetDeclarations,
+  type AssetDeclarations,
+} from '../../project/directory/declarations';
 import { CAMERA_PATH, createCameraLookup } from './resources';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -196,6 +201,7 @@ const addWorldStructureRefs = (
 };
 
 interface DirectoryWorldPrepared {
+  readonly previews?: AssetDeclarations;
   readonly unit: WorldSourceUnit;
   readonly world: WorldProduct;
   readonly paths: ReadonlySet<string>;
@@ -333,6 +339,36 @@ export const resolveWorldStructures = (
   return { structures, trees, naturalProps, paths };
 };
 
+const readWorldEntry = (
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  entryPath: string,
+  cache: DirectoryWorkspaceCache | undefined,
+  cameraFor: ReturnType<typeof createCameraLookup>,
+  request: WorldPreviewRequest | undefined,
+) => {
+  const file = filesByPath.get(entryPath);
+  if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
+  const unit = readUnit(cache?.worldUnits, parseWorldSource, file.source, entryPath);
+  const readSource = (path: string): string | undefined => filesByPath.get(path)?.source;
+  const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
+  const cameraResolver = cameraFor(readSource(CAMERA_PATH));
+  const previews =
+    request &&
+    resolveWorldPreviews(
+      validateAssetDeclarations('world', unit.outputs, unit.previews, entryPath),
+      request,
+      { unit, look, file: entryPath, resolver: cameraResolver, readSource },
+    );
+  const resolved = resolveWorldStructures(
+    unit,
+    entryPath,
+    readSource,
+    new Map(),
+    cache?.structureUnits,
+  );
+  return { unit, readSource, look, lookPaths, cameraResolver, previews, resolved };
+};
+
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
 export const prepareDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
@@ -342,24 +378,19 @@ export const prepareDirectoryWorld = (
   cache?: DirectoryWorkspaceCache,
   models?: ReadonlyMap<string, CompiledModel>,
   cameraFor = createCameraLookup(),
+  request?: WorldPreviewRequest,
 ): DirectoryWorldPrepared => {
-  const file = filesByPath.get(entryPath);
-  if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
-  const unit = readUnit(cache?.worldUnits, parseWorldSource, file.source, entryPath);
-  const readSource = (path: string): string | undefined => filesByPath.get(path)?.source;
-  const resolved = resolveWorldStructures(
-    unit,
+  const { unit, readSource, look, lookPaths, cameraResolver, previews, resolved } = readWorldEntry(
+    filesByPath,
     entryPath,
-    readSource,
-    new Map(),
-    cache?.structureUnits,
+    cache,
+    cameraFor,
+    request,
   );
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
-  const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
-  const cameraResolver = cameraFor(readSource(CAMERA_PATH));
   const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
   const { water, modulePath: waterModulePath } = resolveWorldWaterModule(entryPath, readSource);
   const { ambience, modulePath: ambienceModulePath } = resolveWorldAmbience(entryPath, readSource);
@@ -392,7 +423,7 @@ export const prepareDirectoryWorld = (
     ...(settings ? { settings } : {}),
   });
   assertWorldResidentModels(unit, world, entryPath, modelImports);
-  return { unit, world, paths, propModelSources: modelImports.byProp };
+  return { previews, unit, world, paths, propModelSources: modelImports.byProp };
 };
 
 export type WorldDirectoryProduct = EntryProductBase & {

@@ -95,6 +95,13 @@ const checkChromeUnavailableAndPrecedence = async (world: string, root: string):
   assert.equal(multiRes.status, 3, multiRes.stdout + multiRes.stderr);
   assert.deepEqual(parseLastErrorJson(multiRes.stderr), browserErr);
   assert.ok(!fs.existsSync(multiOut));
+  const cpuFirst = await runCliEnv(
+    ['render', world, '--view', 'top_map', '--view', 'missing_view', '--output', multiOut],
+    env,
+  );
+  assert.equal(cpuFirst.status, 2, cpuFirst.stdout + cpuFirst.stderr);
+  assert.deepEqual(parseLastErrorJson(cpuFirst.stderr), parseLastErrorJson(unknownRes.stderr));
+  assert.ok(!fs.existsSync(multiOut));
   assert.equal(argsRes.status, 2, argsRes.stdout + argsRes.stderr);
   assert.equal(parseLastErrorJson(argsRes.stderr).error.code, 'observe.arguments');
 };

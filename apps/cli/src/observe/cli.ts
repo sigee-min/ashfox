@@ -315,7 +315,13 @@ export const runMediaCommand = async (
     void traceRender('prepared');
     for (const view of parsed.views) {
       void traceRender(`rendering ${view}`);
-      const media = await renderMedia(asset, view, renderer, signal, parsed.controls);
+      const media = await renderMedia(
+        asset,
+        view,
+        renderer,
+        signal,
+        asset.worldView ? undefined : parsed.controls,
+      );
       if (directory) fs.mkdirSync(directory, { recursive: true });
       const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
       await writeMedia(media, output, signal);

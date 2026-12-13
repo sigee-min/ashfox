@@ -69,6 +69,7 @@ export {
   matchDirectoryPattern,
 } from '../project/directory/read';
 export {
+  previewRequestFailure,
   validateAssetDeclarations,
   type AssetDeclarations,
   type DeclaredOutputSpec,

@@ -9,10 +9,13 @@ import {
 import { ASSET_BUDGET } from './budgets';
 import { freeze } from '../../../immutable';
 import {
+  planExpressionChannels,
+  type ExpressionPlan,
   type ExpressionSlots,
   type ExpressionMotionEntry,
   type ExpressionMotionSlotSpec,
 } from '../../../model/expression';
+import type { AnimationClip } from '../../../model/motion';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { NUMBER_BOUNDARY, addIssue, canonicalNumber, type Location } from './canonicalSupport';
 import type { InstantiatedAssetIr, InstantiatedMotion } from './ir';
@@ -153,17 +156,51 @@ const lowerSchedule = (
   return finish();
 };
 
+export type LocatedExpression = ExpressionMotionSlotSpec & Location;
+
 /** Lower declarative facial expression slots inside an instantiated rig motion. */
 export const lowerMotionExpressions = (
   motion: InstantiatedMotion,
   duration: number,
   location: Location,
   diagnostics: AssetDiagnostic[],
-): readonly ExpressionMotionSlotSpec[] => {
-  const specs: ExpressionMotionSlotSpec[] = [];
+): readonly LocatedExpression[] => {
+  const specs: LocatedExpression[] = [];
   for (const exp of motion.expressions ?? []) {
     const spec = lowerSchedule(exp, duration, location, diagnostics);
-    if (spec.entries.length) specs.push(spec);
+    if (spec.entries.length) specs.push({ ...spec, path: motion.sourcePath, span: exp.span });
   }
   return freeze(specs);
+};
+
+export const planMotionExpressions = (
+  budget: InstantiatedAssetIr['budget'],
+  slots: ExpressionSlots,
+  animations: Readonly<Record<string, AnimationClip>>,
+  schedules: Readonly<Record<string, readonly LocatedExpression[]>>,
+) => {
+  let remaining = budget.limits.motionKeys - budget.used.motionKeys;
+  const plans = new Map<string, ExpressionPlan>();
+  for (const [id, specs] of Object.entries(schedules)) {
+    const plan = planExpressionChannels(
+      specs,
+      slots,
+      remaining,
+      animations[id]!.durationSeconds,
+      id,
+    );
+    if (!plan.ok) {
+      const diagnostics: AssetDiagnostic[] = [];
+      addIssue(
+        diagnostics,
+        plan.spec,
+        'asset.instantiation-limit',
+        'Asset instantiation exceeds the motionKeys budget for expression scale channels.',
+      );
+      return { ok: false as const, diagnostics };
+    }
+    remaining = plan.remaining;
+    plans.set(id, plan.emit);
+  }
+  return { ok: true as const, plans };
 };
