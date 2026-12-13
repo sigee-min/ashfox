@@ -355,7 +355,7 @@ export interface AshfoxWorldHandle {
   getActiveNightLights(): readonly AshfoxWorldNightLight[];
   getActiveSubterraneanLights(): readonly AshfoxWorldNightLight[];
   setWaterMaterial(material: THREE.Material): void;
-  updateWater(dt: number, speed?: number): void;
+  updateWater(dt: number): void;
   updateFlora(dt: number): void;
   attachAtmosphere(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera): AshfoxWorldAtmosphere;
   render(camera: THREE.Camera): boolean;

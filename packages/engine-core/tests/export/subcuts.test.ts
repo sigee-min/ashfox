@@ -205,18 +205,21 @@ for (const [i, chunk] of chunks.entries()) {
       (prim) => prim.material !== undefined && materials[prim.material]?.name === 'world_water',
     );
   assert.equal(waterPrimitives.length, 3, 'water in all three LODs');
+  // All water tiers sample flooded cuts on the LOD0 lattice before surface simplification.
+  const decoded = parseGlb(chunk.glbBytes);
   for (const [lod, { attributes }] of waterPrimitives.entries()) {
     const index = attributes._SKY_EDGE;
-    if (lod === 2) {
-      assert.equal(index, undefined, '_SKY_EDGE');
-      continue;
-    }
     assert.ok(index !== undefined, '_SKY_EDGE');
     const accessor = accessors[index]!;
     assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
     assert.equal(accessor.type, 'VEC4');
     assert.equal(accessor.componentType, 5121);
     assert.equal(accessor.normalized, true);
+    const sky = readAccessor(decoded.doc, decoded.bin, index);
+    assert.ok(
+      sky.some((value, j) => j % 4 === 0 && value < 1),
+      `sheltered water in LOD${lod}`,
+    );
   }
   const waterMaterials = materials.filter((mat) => mat.extras?.ashfoxWater);
   assert.ok(waterMaterials.length);
@@ -237,9 +240,10 @@ for (const [i, chunk] of chunks.entries()) {
 // The lower chamber now carries its own pool instead of borrowing the tunnel level.
 // Terrain stores sky and edges alongside packed lighting and extents in two 4-byte views.
 // Meshopt groups triangles by face data before reordering vertices (#797).
+// Both GLBs now carry _WATER_MOTION and retain flooded cuts through LOD2.
 assert.deepEqual(chunks.map(digestChunk), [
-  '859dcccc3cff0fcf86e8f099aa989e024dc8372c0b7b7ef39830478340bf35fd',
-  '021114fe336e18866d99f8c28033e6da625a9d1c58433a66d8ad7d7c723f3b94',
+  'c7e1f487067f292a53ed043edcf0b8df0477685e83bab897c479417f04d5c49c',
+  '354495e204e51ee83acea13aebcc2606a94345bd4a8107e810c43e0d5c44e0f7',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

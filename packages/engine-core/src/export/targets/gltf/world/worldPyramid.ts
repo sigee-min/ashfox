@@ -3,7 +3,6 @@ import {
   ensureChunkColumnScratch,
   PORTAL_OR_SKYLIGHT_FLAG,
   ROAD_CELL_FLAG,
-  sampleVoxelColumnWater,
   writeColumnSample,
   type ChunkColumnScratch,
 } from './worldColumns';
@@ -264,33 +263,17 @@ export const fillDownsampledColumnScratch = (
   }
 };
 
-/** Reduces a single coarse cell's overlapping LOD0 water columns identically to `reduceCell`. */
-export const sampleDownsampledWaterColumn = (
+/** Reuse the terrain reduction's source columns. Water simplifies triangles only after
+ * solving physical connectivity on the same lattice as streamed LOD0. */
+export const baseWaterColumns = (
   product: WorldProduct,
-  cellOriginX: number,
-  cellOriginZ: number,
-  stepM: number,
-  ds: RegionDownsample,
-): { readonly height: number; readonly waterLevel: number } => {
-  const hf = product.heightfield;
-  const a = axisColumns(hf, ds.baseStepM);
-  const eps = 1e-6;
-  const x0 = columnIndexAt(hf, a, cellOriginX + eps);
-  const x1 = columnIndexAt(hf, a, cellOriginX + stepM - eps);
-  const z0 = columnIndexAt(hf, a, cellOriginZ + eps);
-  const z1 = columnIndexAt(hf, a, cellOriginZ + stepM - eps);
-  const sign = ds.mode === 'ceilMax' ? 1 : -1;
-  let best = NaN;
-  const wetLevels: number[] = [];
-  for (let z = z0; z <= z1; z += 1) {
-    const wz = columnCentre(hf, a, z);
-    for (let x = x0; x <= x1; x += 1) {
-      const col = sampleVoxelColumnWater(product, columnCentre(hf, a, x), wz);
-      if (Number.isNaN(best) || sign * (col.height - best) > 0) best = col.height;
-      if (col.waterLevel > col.height + 0.05) wetLevels.push(col.waterLevel);
-    }
-  }
-  const h = ds.mode === 'ceilMax' ? Math.ceil(best / ds.layerM - 1e-9) * ds.layerM : best;
-  const water = pickDominantWetWaterLevel(wetLevels);
-  return { height: h, waterLevel: water > h + 0.05 ? water : -1e6 };
+  ox: number,
+  oz: number,
+  span: number,
+  baseStepM: number,
+) => {
+  const a = axisColumns(product.heightfield, baseStepM);
+  const range = (origin: number) => cellColumnRanges(product.heightfield, a, origin, span, 1);
+  const { scratch, width } = sampleBaseColumns(product, a, range(ox), range(oz));
+  return { n: width, stepM: span / width, heights: scratch.heights, waterTops: scratch.waterTops };
 };

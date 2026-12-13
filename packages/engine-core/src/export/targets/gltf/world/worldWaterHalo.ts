@@ -1,12 +1,7 @@
 import { smoothstep } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { pushQuadDepth, pushQuadFlat, type GreedyMeshBuffers } from './worldBuffer';
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
-import type { RiserDir } from './worldRisers';
 
-const WATER_UV_METRES = 8;
-const LOD_SKIRT_OUT_M = 0.15;
-const LOD_SKIRT_DROP_M = 0.06;
 const ESTUARY_REACH_M = 22;
 const LARGE_LAKE_MIN_RADIUS_M = 24;
 
@@ -171,53 +166,3 @@ export const waterRiserCorners = (
     : sign > 0
       ? [x, z + 1, 1, x + 1, z + 1, 0]
       : [x + 1, z, 2, x, z, 3];
-
-/** True when cell `(x, z)` edge along `d` lies on the chunk's outer perimeter. */
-export const isChunkBorderEdge = (n: number, x: number, z: number, d: RiserDir): boolean =>
-  (d.dx < 0 && x === 0) ||
-  (d.dx > 0 && x === n - 1) ||
-  (d.dz < 0 && z === 0) ||
-  (d.dz > 0 && z === n - 1);
-
-interface SkirtCorner {
-  readonly px: number;
-  readonly y: number;
-  readonly pz: number;
-  readonly fx: number;
-  readonly fz: number;
-  readonly packedDepth: number;
-  readonly crestMask: number;
-}
-
-/** Emits a 0.15m outward overlap skirt on LOD1/LOD2 chunk water borders to seal 2m-vs-1m seams. */
-export const emitLodPerimeterSkirt = (
-  buf: GreedyMeshBuffers,
-  d: RiserDir,
-  cA: SkirtCorner,
-  cB: SkirtCorner,
-): void => {
-  const [oxA, oyA, ozA] = [
-    cA.px + d.dx * LOD_SKIRT_OUT_M,
-    cA.y - LOD_SKIRT_DROP_M,
-    cA.pz + d.dz * LOD_SKIRT_OUT_M,
-  ];
-  const [oxB, oyB, ozB] = [
-    cB.px + d.dx * LOD_SKIRT_OUT_M,
-    cB.y - LOD_SKIRT_DROP_M,
-    cB.pz + d.dz * LOD_SKIRT_OUT_M,
-  ];
-  const [ux, uy, uz] = [cB.px - cA.px, cB.y - cA.y, cB.pz - cA.pz];
-  const [vx, vy, vz] = [cA.px - oxA, cA.y - oyA, cA.pz - ozA];
-  const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-  const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
-  const s = 1 / WATER_UV_METRES;
-  pushQuadFlat(
-    ...([buf, oxA, oyA, ozA, oxB, oyB, ozB, cB.px, cB.y, cB.pz, cA.px, cA.y, cA.pz] as const),
-    ...([nx * invLen, ny * invLen, nz * invLen] as const),
-    ...([oxA * s, ozA * s, oxB * s, ozB * s, cB.px * s, cB.pz * s, cA.px * s, cA.pz * s] as const),
-    ...([1, 1, 1, 1, 1, 1, 1] as const),
-  );
-  buf.uv1?.push(cA.fx, cA.fz, cB.fx, cB.fz, cB.fx, cB.fz, cA.fx, cA.fz);
-  pushQuadDepth(buf, cA.packedDepth, cB.packedDepth, cB.packedDepth, cA.packedDepth);
-  buf.cascade?.push(cA.crestMask, 0, 0, cB.crestMask, 0, 0, cB.crestMask, 0, 0, cA.crestMask, 0, 0);
-};

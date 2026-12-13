@@ -96,11 +96,6 @@ const cacheOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
   return remapStreams(streams, vertexCount, order.remap, order.indices);
 };
 
-/**
- * Canonicalizes vertex numbering to first-use order without changing triangle order.
- * Used when welding reused the input streams and no downstream reorder (Tipsify or
- * Meshopt) will establish a deterministic vertex order.
- */
 const firstUseOrderedStreams = (streams: PrimitiveStreams): PrimitiveStreams => {
   const vertexCount = streams.positions.length / 3;
   if (vertexCount === 0 || streams.indices.length === 0) return streams;
@@ -343,9 +338,31 @@ const addWorldAttributes = (
     ? { [WORLD_SKY_EDGE_ATTRIBUTE]: addWorldByteAttribute(writer, skyBytes(s), true) }
     : {}),
 });
+type WaterMotion = (
+  x: number,
+  y: number,
+  z: number,
+  packed: number,
+) => readonly [number, number, number];
+const waterMotionAttribute = (
+  writer: GltfBinaryWriter,
+  streams: PrimitiveStreams,
+  sample?: WaterMotion,
+) => {
+  const depth = streams.waterDepth;
+  if (!sample || !depth) return {};
+  const p = streams.positions;
+  const out = new Float32Array(depth.length * 3);
+  for (let i = 0; i < depth.length; i++) {
+    const j = i * 3;
+    out.set(sample(p[j]!, p[j + 1]!, p[j + 2]!, Math.fround(depth[i]!)), j);
+  }
+  return { _WATER_MOTION: addFloatAttribute(writer, out, 'VEC3') };
+};
 const buildPrimitiveAttributes = (
   writer: GltfBinaryWriter,
   streams: PrimitiveStreams,
+  motion?: WaterMotion,
 ): GltfPrimitive['attributes'] => {
   const attr = writer.addInterleavedVertexAccessors(
     streams.positions,
@@ -354,8 +371,9 @@ const buildPrimitiveAttributes = (
     streams.joints,
     streams.colors,
     streams.tangents,
-    true,
+    !streams.waterDepth,
     streams.uv1,
+    !streams.waterDepth,
   );
   const depthAcc = streams.waterDepth
     ? addFloatAttribute(writer, streams.waterDepth, 'SCALAR')
@@ -371,6 +389,7 @@ const buildPrimitiveAttributes = (
     ...(attr.uv1 !== undefined ? { TEXCOORD_1: attr.uv1 } : {}),
     ...(depthAcc !== undefined ? { _WATER_DEPTH: depthAcc } : {}),
     ...(cascadeAcc !== undefined ? { _WATER_CASCADE: cascadeAcc } : {}),
+    ...waterMotionAttribute(writer, streams, motion),
     ...pomAttribute(writer, streams),
     ...addWorldAttributes(writer, streams),
     ...vertexColorAttribute(attr.color),
@@ -399,6 +418,7 @@ export const compileGltfPrimitive = (
   pomBounds?: ArrayLike<number>,
   faceEdge?: ArrayLike<number>,
   faceSt?: ArrayLike<number>,
+  motion?: WaterMotion,
 ): GltfPrimitive => {
   const streams = preparePrimitiveStreams(
     {
@@ -422,7 +442,7 @@ export const compileGltfPrimitive = (
     writer.deferVertexCache,
   );
   return {
-    attributes: buildPrimitiveAttributes(writer, streams),
+    attributes: buildPrimitiveAttributes(writer, streams, motion),
     indices: writer.addIndexAccessor(streams.indices),
     ...(material !== undefined ? { material } : {}),
     mode: 4,

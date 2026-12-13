@@ -331,7 +331,7 @@
 			return
 		_water_time += dt
 		var off_y: float = fmod(_water_time * speed, 1.0)
-		_apply_water_time_binding(_water_time, off_y)
+		_apply_water_time_binding(_motion_seconds(), off_y)
 
 	static func _surface_count(mi: MeshInstance3D) -> int:
 		return mi.mesh.get_surface_count() if mi.mesh != null else 0
@@ -356,6 +356,9 @@
 			if _is_flora_mat(_surface_mat(mi, s)):
 				return true
 		return _is_flora_mat(mi.get_active_material(0))
+
+	func _motion_seconds() -> float:
+		return _water_time * float(manifest.get("waterFlowSpeed", 1.0))
 
 	func update_flora(dt: float) -> void:
 		if _disposed or dt <= 0.0:

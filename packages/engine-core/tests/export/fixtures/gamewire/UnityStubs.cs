@@ -309,6 +309,8 @@ namespace UnityEngine
     {
         public bool isReadable=true;public int[] triangles=Array.Empty<int>();public int subMeshCount=1;public Vector3[] vertices=Array.Empty<Vector3>();public int vertexCount=>vertices.Length;public Bounds bounds;
         public Vector2[] uv2=Array.Empty<Vector2>(),uv3=Array.Empty<Vector2>(); public Vector3[] normals=Array.Empty<Vector3>();
+        public readonly Dictionary<int,Vector4[]> waterStreams=new Dictionary<int,Vector4[]>();
+        public void SetUVs(int channel,List<Vector4> values){waterStreams[channel]=values.ToArray();}
         public void SetUVs(int channel,List<Vector2> values){if(channel==1)uv2=values.ToArray();else if(channel==2)uv3=values.ToArray();else throw new NotSupportedException();}
         public void GetUVs(int channel,List<Vector2> values){if(channel==1)values.AddRange(uv2);else if(channel==2)values.AddRange(uv3);}
         internal Mesh Copy()=>new(){name=name,vertices=vertices.ToArray(),normals=normals.ToArray(),uv2=uv2.ToArray(),uv3=uv3.ToArray(),bounds=bounds,subMeshCount=subMeshCount};

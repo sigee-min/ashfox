@@ -345,7 +345,7 @@
             _waterTime += dt;
             float shift = Mathf.Repeat(_waterTime * speed, 1f);
             var off = new Vector2(0f, shift);
-            PushWaterTime(_waterTime, off);
+            PushWaterTime(_waterTime * Manifest.waterFlowSpeed, off);
         }
         private static bool IsFloraRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "flora_ground") || AshfoxWorldBatch.IsUnderRole(r.transform, null, "leaf_shell") || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name)));
         public void UpdateFlora(float dt)

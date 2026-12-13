@@ -1,3 +1,4 @@
+import { sampleVoxelColumnWater } from '../../src/export/targets/gltf/world/worldColumns';
 import assert from 'node:assert/strict';
 import type { GreedyMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { WATER_DROP_THRESHOLD } from '../../src/export/targets/gltf/world/worldWaterFlow';
@@ -143,3 +144,34 @@ export const assertWatertightAndIdenticalCorners = (
     }
   }
 };
+
+export function assertPhysicalDrop(
+  world: Parameters<typeof sampleVoxelColumnWater>[0],
+  k: string,
+  seamZ: number,
+  lys: [number, number][],
+  rys: [number, number][],
+) {
+  // A genuine drop can now survive terrain reduction at a chunk edge.
+  const x =
+    k
+      .split(':')
+      .map(Number)
+      .reduce((a, b) => a + b) / 200;
+  const up = sampleVoxelColumnWater(world, x, seamZ - 0.5);
+  const down = sampleVoxelColumnWater(world, x, seamZ + 0.5);
+  if (Math.abs(up.waterLevel - down.waterLevel) >= 0.6) {
+    assert.ok(
+      rys.some(
+        ([r0, r1]) =>
+          Math.abs(r0 - down.waterLevel) < 1e-4 && Math.abs(r1 - down.waterLevel) < 1e-4,
+      ),
+    );
+    for (const [ly0, ly1] of lys) {
+      assert.ok(Math.abs(ly0 - up.waterLevel) < 1e-4);
+      assert.ok(Math.abs(ly1 - up.waterLevel) < 1e-4);
+    }
+    return true;
+  }
+  return false;
+}

@@ -358,6 +358,31 @@ class AshfoxWorldBatch:
 			result.append(Transform3D(Basis(q.normalized()).scaled_local(scale), p))
 		return result
 
+	static func _water_streams(arrays: Array, attrs: Dictionary, doc: Dictionary, data: PackedByteArray, n: int) -> bool:
+		var flow := _read_attribute_accessor(doc, data, int(attrs["TEXCOORD_1"]), 2, false)
+		var depth := _read_attribute_accessor(doc, data, int(attrs["_WATER_DEPTH"]), 1, false)
+		var mask := _read_attribute_accessor(doc, data, int(attrs["_WATER_CASCADE"]), 3, false)
+		var look := _read_attribute_accessor(doc, data, int(attrs["_WATER_MOTION"]), 3, false)
+		if flow.size() != n * 2 or depth.size() != n or mask.size() != n * 3 or look.size() != n * 3:
+			push_error("Invalid world water streams")
+			return false
+		var waves := PackedFloat32Array()
+		var motion := PackedFloat32Array()
+		waves.resize(n * 4)
+		motion.resize(n * 4)
+		for i in range(n):
+			waves[i*4] = flow[i*2]
+			waves[i*4+1] = flow[i*2+1]
+			waves[i*4+2] = depth[i]
+			waves[i*4+3] = look[i*3+2]
+			motion[i*4] = look[i*3]
+			motion[i*4+1] = look[i*3+1]
+			motion[i*4+2] = mask[i*3]
+			motion[i*4+3] = mask[i*3+1]
+		arrays[Mesh.ARRAY_CUSTOM1] = waves
+		arrays[Mesh.ARRAY_CUSTOM2] = motion
+		return true
+
 	static func _bind_sky_exposure_on_mesh_instance(mi: MeshInstance3D, doc: Dictionary, bin_chunk: PackedByteArray, mesh_idx: int) -> bool:
 		var meshes: Array = doc.get("meshes", [])
 		if mi == null or mi.mesh == null or mesh_idx < 0 or mesh_idx >= meshes.size():
@@ -367,6 +392,7 @@ class AshfoxWorldBatch:
 		if prims.is_empty() or surf_count <= 0:
 			return false
 		var any_bound := false
+		var has_motion := false
 		var rebuilt := ArrayMesh.new()
 		rebuilt.resource_name = mi.mesh.resource_name
 		var count_min: int = mini(surf_count, prims.size())
@@ -379,6 +405,13 @@ class AshfoxWorldBatch:
 			var vals := PackedFloat32Array()
 			if s < count_min:
 				var attrs: Dictionary = prims[s].get("attributes", {})
+				if attrs.has("_WATER_MOTION"):
+					if not _water_streams(arrays, attrs, doc, bin_chunk, verts.size()):
+						return false
+					has_motion = true
+					flags |= Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2
+					for shift in [Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT]:
+						flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << shift)) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << shift)
 				if attrs.has("_SKY_EDGE"):
 					vals = _read_sky_exposure_accessor(doc, bin_chunk, int(attrs["_SKY_EDGE"]))
 					if vals.size() == verts.size():
@@ -391,8 +424,9 @@ class AshfoxWorldBatch:
 			rebuilt.add_surface_from_arrays(prim_type, arrays, [], {}, flags)
 			if mat != null:
 				rebuilt.surface_set_material(s, mat)
-		if any_bound:
+		if has_motion or any_bound:
 			mi.mesh = rebuilt
+		if any_bound:
 			mi.set_instance_shader_parameter("has_sky_exposure", 1.0)
 		else:
 			mi.set_instance_shader_parameter("has_sky_exposure", 0.0)

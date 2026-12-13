@@ -173,7 +173,8 @@ const assertWaterPrimitives = (glb: Uint8Array, label: string): number => {
       assert.ok(
         prim.attributes.COLOR_0 === undefined &&
           prim.attributes.TEXCOORD_0 !== undefined &&
-          prim.attributes.TANGENT !== undefined,
+          prim.attributes.TANGENT !== undefined &&
+          prim.attributes._WATER_MOTION !== undefined,
         label,
       );
       const mat = doc.materials[prim.material!]!;
@@ -247,7 +248,11 @@ const runGlbChecks = async (): Promise<void> => {
   assert.equal(assertWaterPrimitives(bundle.horizonGlbBytes, 'world_horizon.glb'), 1);
   const basinBudget = horizonDrawBudget(world, readWorldManifest(JSON.parse(bundle.manifestJson)));
   assert.equal(basinBudget, 9, 'terrain plus two draws for each of four manifest water looks');
-  assert.equal(bundle.horizonDrawCalls, 7, 'terrain plus three surface and three cascade draws');
+  assert.equal(
+    bundle.horizonDrawCalls,
+    5,
+    'terrain and four water primitives on the physical lattice',
+  );
   assert.ok(bundle.horizonDrawCalls <= basinBudget);
   assertGlbWindingMatchesNormals(bundle.horizonGlbBytes, 'world_horizon.glb');
   const horizonRep = await validator.validateBytes(bundle.horizonGlbBytes);
@@ -269,11 +274,7 @@ const runGlbChecks = async (): Promise<void> => {
     readWorldManifest(JSON.parse(oceanBundle.manifestJson)),
   );
   assert.equal(oceanBudget, 7, 'terrain plus two draws for each of three manifest water looks');
-  assert.equal(
-    oceanBundle.horizonDrawCalls,
-    7,
-    'terrain plus surface and cascade draws for three water looks',
-  );
+  assert.equal(oceanBundle.horizonDrawCalls, 6, 'terrain and five ocean water primitives');
   assert.ok(oceanBundle.horizonDrawCalls <= oceanBudget);
   assertGlbWindingMatchesNormals(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb');
 

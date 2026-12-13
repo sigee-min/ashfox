@@ -429,9 +429,12 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		if _sky_mat != null:
 			_sky_mat.set_shader_parameter(param, val)
 
+	static func _bind_water_clock(sm: ShaderMaterial, water_time: float) -> void:
+		sm.set_shader_parameter("water_time", water_time)
+
 	func _apply_water_time_binding(water_time: float, off_y: float) -> void:
 		if _water_material is ShaderMaterial:
-			(_water_material as ShaderMaterial).set_shader_parameter("water_time", water_time)
+			_bind_water_clock(_water_material as ShaderMaterial, water_time)
 			return
 		if _water_material is BaseMaterial3D:
 			(_water_material as BaseMaterial3D).uv1_offset.y = off_y
@@ -441,7 +444,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			if sm == null or not is_instance_valid(sm):
 				_water_shader_mats.remove_at(i)
 				continue
-			sm.set_shader_parameter("water_time", water_time)
+			_bind_water_clock(sm, water_time)
 		for i in range(_water_base_mats.size() - 1, -1, -1):
 			var bm := _water_base_mats[i]
 			if bm == null or not is_instance_valid(bm):

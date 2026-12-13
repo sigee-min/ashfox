@@ -18,6 +18,7 @@ export type ShaderCoreModule =
   | 'noise'
   | 'sky'
   | 'aerial'
+  | 'waterMotion'
   | 'waterOptics'
   | 'waterSurface'
   | 'waterCausticsV1'
@@ -32,6 +33,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   noise: [],
   sky: ['noise'],
   aerial: [],
+  waterMotion: [],
   waterOptics: [],
   waterSurface: ['noise', 'waterOptics'],
   waterCausticsV1: [],

@@ -946,6 +946,14 @@ class AshfoxWorldHandle:
 
 	# @ashfox:water-grid
 
+	func _register_water_mesh(mi: MeshInstance3D) -> void:
+		mi.layers = _water_cull_mask
+		if _water_material != null:
+			mi.material_override = _water_material
+		for surface in range(_surface_count(mi)):
+			_track_water_mat(mi.get_active_material(surface))
+		_water_meshes.append(mi)
+
 	func _track_water_mat(mat: Material) -> void:
 		if mat == null:
 			return
@@ -956,6 +964,7 @@ class AshfoxWorldHandle:
 		if mat is ShaderMaterial:
 			var sm := mat as ShaderMaterial
 			_water_shader_mats.append(sm)
+			_bind_water_clock(sm, _motion_seconds())
 			if _has_aerial_params:
 				_apply_aerial_params_to_mat(sm)
 			_apply_wetness_params_to_mat(sm)
@@ -1069,12 +1078,8 @@ class AshfoxWorldHandle:
 				elif _is_horizon_or_lod2(mi):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if _is_water_mesh(cur):
-					(cur as VisualInstance3D).layers = _water_cull_mask
-					if _water_material != null:
-						mi.material_override = _water_material
-					_track_water_mat(mi.get_active_material(0))
+					_register_water_mesh(mi)
 					water_out.append(mi)
-					_water_meshes.append(mi)
 					_stamp_water_mesh(mi)
 				else:
 					var role: String = AshfoxWorldBatch.node_role(cur)
@@ -1287,6 +1292,8 @@ class AshfoxWorldHandle:
 		var stack: Array = [horizon_node]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
+			if cur is MeshInstance3D and _is_water_mesh(cur):
+				_register_water_mesh(cur as MeshInstance3D)
 			if cur is GeometryInstance3D:
 				(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for child in cur.get_children():

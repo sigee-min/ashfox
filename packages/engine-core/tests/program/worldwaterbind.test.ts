@@ -301,7 +301,7 @@ const testResolvedExtinctionAndFoamControls = (): void => {
     /vec3 extinction = mix\(uWaterShoreAbsorbCoeff, uWaterAbsorbCoeff, marine\);/,
     'fragment shader blends compiled per-body shore and marine extinction',
   );
-  assert.match(vertSrc, /uniform float uChoppiness;/);
+  assert.match(vertSrc, /attribute vec3 _water_motion;/);
   assert.match(fragSrc, /uniform float uFoamStyle;/);
   assert.match(fragSrc, /uniform float uFoamBandWidthM;/);
   assert.match(fragSrc, /uniform float uFoamPersistenceS;/);

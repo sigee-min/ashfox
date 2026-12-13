@@ -257,6 +257,7 @@ function createWorldHandle(
       }
       const { surface, variants } = entry;
       applyWaterUniformConfig(surface.uniforms, cfg, resolved, manifest.waterFlowSpeed);
+      surface.uniforms.uTime!.value = waterTime.value;
       if (!surface.uniforms.uRippleMap!.value) {
         const tex = extractWaterRippleMap(group.meshes) ?? sharedRipple;
         if (tex) {
@@ -453,13 +454,12 @@ function createWorldHandle(
     },
   });
 
-  const defaultWaterSpeed = 0.08 * WORLD_WATER_DEFAULT_SETTINGS.flowSpeed;
-  const updateWater = (dt: number, speed = defaultWaterSpeed): void => {
+  const updateWater = (dt: number): void => {
     if (disposed || !(dt > 0)) return;
     waterTime.advance(dt);
     floraTimeUniform.advance(dt);
     if (!customWaterMat && ownedWaterMats.size > 0) {
-      const t = waterTime.value * (speed / 0.08);
+      const t = waterTime.value;
       for (const entry of ownedWaterMats.values()) entry.surface.uniforms.uTime!.value = t;
       return;
     }

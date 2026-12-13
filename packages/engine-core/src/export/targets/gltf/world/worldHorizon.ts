@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { worldHorizonOuterHalf, worldHorizonStep } from '../../../../project/world/limits';
+import { worldHorizonStep } from '../../../../project/world/limits';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../../../../textures/textureRecipe/raster';
 import { GltfBinaryWriter } from '../mesh/binary';
@@ -10,8 +10,8 @@ import { compileGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
 import { ATLAS_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
-import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
-import { oceanSurface } from '../../../../compiler/world/waterSurface';
+import { type GreedyMeshBuffers } from './worldBuffer';
+import { appendOceanExtension } from './worldOceanMesh';
 import { applyHorizonMountainTones } from './worldHorizonTone';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
@@ -24,59 +24,6 @@ import {
   compileWaterBodyPrimitives,
   splitWaterBuffersByBody,
 } from './worldWaterLook';
-
-const OCEAN_SKIRT_OUTER_M = 4200;
-const OCEAN_SKIRT_SEGMENTS = 8;
-
-const hasPerimeterOceanWater = (product: WorldProduct): boolean => {
-  if (product.source.terrain.edge === 'ocean') return true;
-  const hf = product.heightfield;
-  const n = hf.gridSize;
-  for (let i = 0; i < n; i += 1) {
-    for (const idx of [i, (n - 1) * n + i, i * n, i * n + (n - 1)]) {
-      if (hf.heights[idx]! <= hf.seaLevel && hf.waterLevel[idx]! > hf.seaLevel) return true;
-    }
-  }
-  return false;
-};
-
-const appendInfiniteOceanSkirt = (product: WorldProduct, water: GreedyMeshBuffers): void => {
-  if (!hasPerimeterOceanWater(product)) return;
-  const hf = product.heightfield;
-  const innerHalf = worldHorizonOuterHalf(hf.size, hf.chunkSize);
-  const outerR = Math.max(OCEAN_SKIRT_OUTER_M, innerHalf + 2048);
-  const y = oceanSurface(hf.seaLevel);
-  const innerRing: readonly (readonly [number, number])[] = [
-    [0, -innerHalf],
-    [-innerHalf, -innerHalf],
-    [-innerHalf, 0],
-    [-innerHalf, innerHalf],
-    [0, innerHalf],
-    [innerHalf, innerHalf],
-    [innerHalf, 0],
-    [innerHalf, -innerHalf],
-  ];
-  const base = water.positions.length / 3;
-  for (let i = 0; i < OCEAN_SKIRT_SEGMENTS; i += 1) {
-    const [ix, iz] = innerRing[i]!;
-    const ang = (i / OCEAN_SKIRT_SEGMENTS) * Math.PI * 2;
-    const ox = -Math.sin(ang) * outerR;
-    const oz = -Math.cos(ang) * outerR;
-    water.positions.push(ix, y, iz, ox, y, oz);
-    water.uvs.push(ix / 8, iz / 8, ox / 8, oz / 8);
-    for (let k = 0; k < 2; k += 1) {
-      water.normals.push(0, 1, 0);
-      water.uv1!.push(0, 0);
-      water.depth!.push(packWaterDepth(12, 1));
-      water.cascade?.push(0, 0, 0);
-    }
-  }
-  for (let i = 0; i < OCEAN_SKIRT_SEGMENTS; i += 1) {
-    const next = (i + 1) % OCEAN_SKIRT_SEGMENTS;
-    const [i0, o0, i1, o1] = [base + i * 2, base + i * 2 + 1, base + next * 2, base + next * 2 + 1];
-    water.indices.push(i0, o0, o1, i0, o1, i1);
-  }
-};
 
 type Rgb = readonly [number, number, number];
 
@@ -144,11 +91,7 @@ const appendHorizonWater = (
   for (const v of src.uvs ?? []) dst.uvs.push(v);
   for (const v of src.uv1 ?? []) dst.uv1!.push(v);
   for (const v of src.depth ?? []) dst.depth!.push(v);
-  if (src.cascade && src.cascade.length === src.positions.length) {
-    for (const v of src.cascade) dst.cascade!.push(v);
-  } else {
-    for (let i = 0; i < src.positions.length; i += 1) dst.cascade!.push(0);
-  }
+  for (const v of src.cascade!) dst.cascade!.push(v);
 };
 
 const appendHorizonChunk = (
@@ -227,7 +170,7 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
     }
   }
   appendOuterHorizonRings(product, out);
-  appendInfiniteOceanSkirt(product, out.water);
+  appendOceanExtension(product, out.water);
   return out;
 };
 

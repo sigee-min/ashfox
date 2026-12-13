@@ -79,6 +79,7 @@ export interface GltfPrimitive {
     [POM_BOUNDS_ATTRIBUTE]?: number;
     [WORLD_LIGHT_ST_ATTRIBUTE]?: number;
     [WORLD_SKY_EDGE_ATTRIBUTE]?: number;
+    _WATER_MOTION?: number;
     _WATER_DEPTH?: number;
     _WATER_CASCADE?: number;
     COLOR_0?: number;
