@@ -10,7 +10,8 @@ import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import { GltfBinaryWriter } from '../mesh/binary';
-import { bindBaseImages, type BoundGltf, type CompiledGltf } from '../build';
+import { bindBaseImages } from '../bindings';
+import type { BoundGltf, CompiledGltf } from '../build';
 import type {
   GltfDocument,
   GltfExtensionName,

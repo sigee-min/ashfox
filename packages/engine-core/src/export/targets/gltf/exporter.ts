@@ -15,7 +15,8 @@ import {
 import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument } from './assemble';
 import { GltfBinaryWriter } from './mesh/binary';
-import { bindBaseImages, type BoundGltf, type CompiledGltf, type GltfBuildOptions } from './build';
+import { bindBaseImages } from './bindings';
+import type { BoundGltf, CompiledGltf, GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
 import { bakeModelCrowdBat } from './animation/crowdBat';
 import { appendHooksToGltfDocument } from './hooksEmit';
