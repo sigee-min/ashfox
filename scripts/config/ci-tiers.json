@@ -653,6 +653,7 @@
     "packages/engine-core/tests/project/sceneocclusion.test.ts",
     "packages/engine-core/tests/project/sdk.test.ts",
     "packages/engine-core/tests/project/sdkambience.test.ts",
+    "packages/engine-core/tests/project/sdkambient.test.ts",
     "packages/engine-core/tests/project/sdkanimlod.test.ts",
     "packages/engine-core/tests/project/sdkarmor.test.ts",
     "packages/engine-core/tests/project/sdkarmoratomic.test.ts",
