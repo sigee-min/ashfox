@@ -184,8 +184,9 @@ const seatProp = (
   p: WorldVillageProp,
   levelAt: (x: number, z: number) => number,
 ): WorldVillageProp | null => {
+  const span = reseatUtilityWire(p, levelAt);
+  if (span !== undefined) return span;
   if (p.kind === 'kerb' && !isKerbSeated(p, levelAt)) return null;
-  if (p.asset === 'utility_wire') return reseatUtilityWire(p, levelAt);
   if (isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs) return p;
   const [x, , z] = p.position;
   return { ...p, position: [x, levelAt(x, z), z] };
@@ -197,23 +198,19 @@ const seatSettlement = (
 ): WorldCompiledSettlement => {
   if (!s.village) return s;
   const props: WorldVillageProp[] = [];
-  let kerb = 0;
-  let utilityWires = 0;
+  const report = s.village.placementReport;
+  const counts = { ...report?.props };
   for (const p of s.village.props) {
     const seated = seatProp(p, levelAt);
-    if (!seated) continue;
-    props.push(seated);
-    if (p.kind === 'kerb') kerb++;
-    if (p.asset === 'utility_wire') utilityWires++;
+    if (seated) {
+      props.push(seated);
+      continue;
+    }
+    const row = counts[p.kind];
+    if (row) counts[p.kind] = { ...row, placed: row.placed - 1 };
   }
-  const report = s.village.placementReport;
   const village = { ...s.village, props };
   if (!report) return { ...s, village };
-  const counts = { ...report.props };
-  for (const [kind, placed] of Object.entries({ kerb, utility_wire: utilityWires })) {
-    const row = counts[kind];
-    if (row && row.placed !== placed) counts[kind] = { ...row, placed };
-  }
   return { ...s, village: { ...village, placementReport: { ...report, props: counts } } };
 };
 

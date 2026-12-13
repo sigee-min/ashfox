@@ -36,6 +36,14 @@ interface AcceptedPole {
 // Rounded span transforms cannot reliably recover the voxel column of either pole.
 const wireSites = new WeakMap<WorldVillageProp, readonly [Xz, Xz]>();
 
+export const registerWireSites = (
+  wire: WorldVillageProp,
+  sites: readonly [Xz, Xz],
+): WorldVillageProp => {
+  wireSites.set(wire, sites);
+  return wire;
+};
+
 const wireElevation = (start: number, end: number) => {
   const dy = end - start;
   if (Math.abs(dy) > MAX_WIRE_STEP_Y_M) return null;
@@ -45,12 +53,13 @@ const wireElevation = (start: number, end: number) => {
   };
 };
 
+/** Undefined means ordinary seating applies. Null rejects a registered span. */
 export const reseatUtilityWire = (
   wire: WorldVillageProp,
   levelAt: (x: number, z: number) => number,
-): WorldVillageProp | null => {
+): WorldVillageProp | null | undefined => {
   const sites = wireSites.get(wire);
-  if (!sites) return wire;
+  if (!sites) return undefined;
   const elevation = wireElevation(levelAt(...sites[0]), levelAt(...sites[1]));
   if (!elevation) return null;
   const {
@@ -64,8 +73,7 @@ export const reseatUtilityWire = (
     position: [x, elevation.levelY, z],
     ...(elevation.riseY ? { riseY: elevation.riseY } : {}),
   };
-  wireSites.set(seated, sites);
-  return seated;
+  return registerWireSites(seated, sites);
 };
 
 /** Spans an overhead `utility_wire` between two actual accepted neighboring utility poles. */
@@ -95,7 +103,7 @@ export const mountUtilityWireSpan = (
       facingDeg: (Math.atan2(-dz, dx) * 180) / Math.PI,
     },
   );
-  if (mounted) wireSites.set(ctx.props[ctx.props.length - 1]!, [a.at, b.at]);
+  if (mounted) registerWireSites(ctx.props[ctx.props.length - 1]!, [a.at, b.at]);
   return mounted;
 };
 

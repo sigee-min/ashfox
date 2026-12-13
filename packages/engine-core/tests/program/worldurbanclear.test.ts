@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import type { WorldCompiledLane } from '../../src/compiler/world/contract';
+import type { WorldCompiledLane, WorldVillageProp } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
 import {
   gridCellIndex,
@@ -8,6 +8,7 @@ import {
 import {
   dressModernUrban,
   mountUtilityWireSpan,
+  registerWireSites,
 } from '../../src/compiler/world/village/modernDress';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { placeProp, tryMountProp } from '../../src/compiler/world/village/propSite';
@@ -56,7 +57,25 @@ const makeBuildingEntry = (
   },
 });
 
-const checkFinalWires = (): void => {
+const customSpans = (wire: WorldVillageProp) => {
+  const custom = registerWireSites(
+    { ...wire, id: 'crossing', asset: 'copper_line', kind: 'cable', position: [0, GROUND_Y, 8] },
+    [
+      [-4, 8],
+      [4, 8],
+    ],
+  );
+  const flat = registerWireSites(
+    { ...custom, id: 'level', asset: 'fiber_line', position: [-8, GROUND_Y, 8] },
+    [
+      [-12, 8],
+      [-4, 8],
+    ],
+  );
+  return { custom, flat };
+};
+
+const wireSettlement = () => {
   const ctx = makeCtx({
     lanes: [
       {
@@ -73,6 +92,8 @@ const checkFinalWires = (): void => {
   dressModernUrban(ctx, []);
   const wires = ctx.props.filter((p) => p.asset === 'utility_wire');
   assert.ok(wires.length >= 2);
+  const { custom, flat } = customSpans(wires[0]!);
+  ctx.tally.set('cable', { requested: 3, placed: 2 });
   const placementReport = {
     ...ctx.village.placement,
     authoredRadius: 28,
@@ -86,14 +107,19 @@ const checkFinalWires = (): void => {
       ...ctx.village,
       lanes: ctx.lanes,
       plinths: [],
-      props: ctx.props,
+      props: [...ctx.props, custom, flat],
       exclusionMasks: [],
       placementReport,
     },
   };
+  return { settlement, wires, custom, flat, env: ctx.env };
+};
+
+const checkFinalWires = (): void => {
+  const { settlement, wires, custom, flat, env } = wireSettlement();
   for (const step of [0, 1, -1, 2]) {
     const heights = Float32Array.from(
-      ctx.env.heights,
+      env.heights,
       (_, i) => GROUND_Y + (i % GRID_SIZE > GRID_SIZE / 2 ? step : 0),
     );
     const result = reseatVillageProps([settlement], heights, GRID_SIZE, SIZE, 32)[0]!.village!;
@@ -101,6 +127,19 @@ const checkFinalWires = (): void => {
     const spans = result.props.filter((p) => p.asset === 'utility_wire');
     assert.equal(spans.length, wires.length - Number(step === 2));
     assert.equal(result.placementReport!.props.utility_wire!.placed, spans.length);
+    const crossing = result.props.find((p) => p.id === custom.id);
+    if (step === 2) assert.equal(crossing, undefined);
+    else {
+      assert.ok(crossing);
+      assert.equal(crossing.position[1], GROUND_Y + step / 2);
+      assert.equal(crossing.riseY ?? 0, step);
+    }
+    const level = result.props.find((p) => p.id === flat.id);
+    assert.deepEqual(level, flat);
+    assert.deepEqual(result.placementReport!.props.cable, {
+      requested: 3,
+      placed: step === 2 ? 1 : 2,
+    });
     if (step === 0) assert.deepEqual(spans, wires);
     for (const [i, w] of wires.entries()) {
       const a = poles[i]!.position[1];
