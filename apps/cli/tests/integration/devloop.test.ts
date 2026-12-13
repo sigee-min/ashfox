@@ -176,13 +176,13 @@ const verifyDirectoryReplacedWithFile = async (
   );
   try {
     fs.mkdirSync(replaced);
-    const first = await waitForRevision(url, state.revision);
+    const first = await waitForRevision(url, state.revision, () => swappedOnRead);
     assert.ok(swappedOnRead, 'the scan must enumerate the directory before it becomes a file');
     assert.equal(first.ok, true);
 
     fs.rmSync(replaced, { force: true });
     fs.mkdirSync(child, { recursive: true });
-    const second = await waitForRevision(url, first.revision);
+    const second = await waitForRevision(url, first.revision, () => swappedOnAttach);
     assert.ok(swappedOnAttach, 'the scan must read the child before its ancestor becomes a file');
     assert.equal(second.ok, true);
 
