@@ -420,6 +420,14 @@ process.stdout.write('suggest: fuzzy suggestions, case traps, and domain hints p
     broken(unit('model', 'settings { forwad = north; forward = south; }'))[0]?.fix,
     undefined,
   );
+  const preview = broken(unit('model', 'preview { widt = 45; hight = 42; }'));
+  assert.deepEqual(
+    preview.map((d) => [d.actual, d.fix?.replacement]),
+    [
+      ['widt', 'width'],
+      ['hight', 'height'],
+    ],
+  );
   const invalidKeys = Array.from({ length: 5 }, (_, i) => 'unknown_' + i + ' = 1;').join(' ');
   const files = ['a', 'b'].map((name) => ({
     path: 'assets/vfx/' + name + '.ashfox',
