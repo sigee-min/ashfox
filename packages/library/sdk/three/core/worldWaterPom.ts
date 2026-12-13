@@ -1,7 +1,13 @@
-import { bindAtlasPom, hasAtlasBounds, installPomMaterialHook, unbindAtlasPom } from './atlasPom';
-import { bindPomTier, refreshPomTier } from './worldPomTier';
+import {
+  bindWorldAtlas,
+  hasAtlasBounds,
+  installPomMaterialHook,
+  pomUniforms,
+  unbindAtlasPom,
+} from './atlasPom';
+import { bindPomTier, refreshPomTier, type BindWorldPomOptions } from './worldPomTier';
 import * as THREE from 'three';
-import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
+import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
 import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter } from './adapter';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
@@ -27,12 +33,6 @@ interface AshfoxTerrainArrayBundle {
   readonly uvScale: number;
   readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[];
   readonly surfaceLayers?: readonly THREE.Vector4[];
-}
-
-interface BindWorldPomOptions {
-  readonly sunElevation?: { value: number };
-  readonly waterTuning?: WaterTuningSpec;
-  readonly quality?: LookQualityTier;
 }
 
 const globalTerrainArrayCache = new WeakMap<object, Map<string, THREE.DataArrayTexture>>();
@@ -224,6 +224,19 @@ export function injectAshfoxTerrainArrayShader(
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
   sunElevation = { value: 1 },
 ): void {
+  patchTerrainProgram(shader, bundle, { waterTuning, quality, sunElevation });
+}
+
+function patchTerrainProgram(
+  shader: THREE.WebGLProgramParametersWithUniforms,
+  bundle: AshfoxTerrainArrayBundle,
+  settings: {
+    waterTuning: WaterTuningSpec;
+    quality: LookQualitySpec;
+    sunElevation: { value: number };
+  },
+): void {
+  const { waterTuning, quality } = settings;
   const depth = new Float32Array(MAX_ASHFOX_SURFACE_LAYERS);
   depth.set(bundle.pomDepthM);
   const packedEmissive = packTerrainEmissiveUniforms(bundle.emissiveLayers);
@@ -235,9 +248,7 @@ export function injectAshfoxTerrainArrayShader(
     uAshfoxHasOrmhArr: { value: bundle.ormh ? 1 : 0 },
     uAshfoxHasNormArr: { value: bundle.normal ? 1 : 0 },
     uAshfoxPomDepth: { value: depth },
-    uAshfoxSunElevation: sunElevation,
-    uAshfoxPomFadeStart: { value: waterTuning.pomFadeStartM },
-    uAshfoxPomFadeEnd: { value: waterTuning.pomFadeEndM },
+    ...pomUniforms(settings),
     uAshfoxTerrainUvScale: { value: bundle.uvScale },
     uAshfoxEmissiveCount: { value: packedEmissive.count },
     uAshfoxEmissiveLayers: { value: Array.from(packedEmissive.layers) },
@@ -367,25 +378,17 @@ function bindWorldMaterialPom(
   if (!std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_horizon') {
     return mat;
   }
-  const waterTuning = options?.waterTuning ?? WORLD_WATER_TUNING;
-  const tier: LookQualityTier = options?.quality ?? 'balanced';
-  if (refreshPomTier(worldRoot, std, tier)) return std;
+  if (refreshPomTier(worldRoot, std, options)) return std;
   const bundle = resolveAshfoxTerrainArray(std, worldRoot);
   if (!bundle) return std;
   const physical = terrainPhysicalMaterial(std);
   disposeDuplicateAtlasTextures(physical, worldRoot, protectedTexs);
   const ud = physical.userData as Record<string, unknown>;
-  const program = bindPomTier(worldRoot, physical, Boolean(bundle.ormh), tier);
+  const program = bindPomTier(worldRoot, physical, Boolean(bundle.ormh), options);
   ud.__ashfoxTerrainArr = bundle.base;
   ud.__ashfoxPomBound = true;
   installPomMaterialHook(physical, program.tag, (shader) =>
-    injectAshfoxTerrainArrayShader(
-      shader,
-      bundle,
-      waterTuning,
-      program.quality(),
-      options?.sunElevation,
-    ),
+    patchTerrainProgram(shader, bundle, program),
   );
   return physical;
 }
@@ -482,7 +485,7 @@ export function bindWorldRootPom(
   for (const mat of uses.atlas) {
     const target = uses.excluded.has(mat) ? mat.clone() : mat;
     if (target !== mat) replacements.set(mat, target);
-    bindAtlasPom(target, options);
+    bindWorldAtlas(target, root, worldRoot, options);
   }
   for (const mat of uses.terrain) {
     const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedTextures);

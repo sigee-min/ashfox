@@ -65,6 +65,11 @@ export function hasAtlasBounds(mesh: THREE.Mesh): boolean {
 }
 
 export function unbindAtlasPom(mat: THREE.Material): void {
+  atlasUses.get(mat)?.dispose();
+  removeAtlasHook(mat);
+}
+
+function removeAtlasHook(mat: THREE.Material): void {
   const binding = pomBindings.get(mat);
   if (!binding?.atlas) return;
   threeAdapter().materialHooks.install(mat, binding.base);
@@ -90,7 +95,7 @@ export function bindAtlasPom(
     !std.roughnessMap ||
     !quality.pomSteps
   ) {
-    unbindAtlasPom(mat);
+    removeAtlasHook(mat);
     return;
   }
   const water = options?.waterTuning ?? WORLD_WATER_TUNING;
@@ -124,6 +129,100 @@ function patchAtlasShader(
         return settings.depth;
       },
     },
+    ...pomUniforms(settings),
+  });
+  Object.assign(
+    shader,
+    threeAdapter().shaders.patchAtlasPom(
+      shader.vertexShader,
+      shader.fragmentShader,
+      settings.waterTuning,
+      LOOK_QUALITY_TIERS[settings.quality],
+    ),
+  );
+}
+
+interface AtlasUse {
+  readonly material: THREE.Material;
+  readonly world: THREE.Object3D;
+  readonly retain: (part: THREE.Object3D) => void;
+  readonly dispose: () => void;
+  options: NonNullable<Parameters<typeof bindAtlasPom>[1]>;
+}
+
+const atlasUses = new WeakMap<THREE.Material, AtlasUse>();
+const liveAtlases = new WeakMap<THREE.Object3D, Set<AtlasUse>>();
+
+function trackAtlas(material: THREE.Material, world: THREE.Object3D): AtlasUse {
+  const active = liveAtlases.get(world) ?? new Set<AtlasUse>();
+  liveAtlases.set(world, active);
+  const parts = new Set<THREE.Object3D>();
+  function dispose() {
+    for (const part of parts) part.removeEventListener('removed', removePart);
+    parts.clear();
+    material.removeEventListener('dispose', dispose);
+    active.delete(use);
+    atlasUses.delete(material);
+  }
+  function removePart(event: { target: THREE.Object3D }) {
+    event.target.removeEventListener('removed', removePart);
+    parts.delete(event.target);
+    if (!parts.size) dispose();
+  }
+  function retain(part: THREE.Object3D) {
+    if (parts.has(part)) return;
+    parts.add(part);
+    if (part !== world) part.addEventListener('removed', removePart);
+  }
+  const use = { material, world, options: {}, dispose, retain };
+  active.add(use);
+  atlasUses.set(material, use);
+  material.addEventListener('dispose', dispose);
+  return use;
+}
+
+export function bindWorldAtlas(
+  material: THREE.Material,
+  part: THREE.Object3D,
+  world: THREE.Object3D | null,
+  options: AtlasUse['options'] = {},
+): void {
+  const std = material as THREE.MeshStandardMaterial;
+  const previous = atlasUses.get(material);
+  if (!world || !std.isMeshStandardMaterial || !std.roughnessMap) {
+    previous?.dispose();
+    bindAtlasPom(material, options);
+    return;
+  }
+  if (previous && previous.world !== world) previous.dispose();
+  const use = atlasUses.get(material) ?? trackAtlas(material, world);
+  use.retain(part);
+  use.options = { ...use.options, ...options };
+  bindAtlasPom(material, use.options);
+}
+
+// Deduplication can reuse a cached material whose last chunk already left.
+export function shareWorldAtlas(
+  source: THREE.Material,
+  target: THREE.Material,
+  part: THREE.Object3D,
+): void {
+  const use = atlasUses.get(source);
+  if (use) bindWorldAtlas(target, part, use.world, use.options);
+}
+
+export function updateAtlasQuality(world: THREE.Object3D, quality: LookQualityTier): void {
+  liveAtlases.get(world)?.forEach((use) => {
+    use.options.quality = quality;
+    bindAtlasPom(use.material, use.options);
+  });
+}
+
+export function pomUniforms(settings: {
+  waterTuning: WaterTuningSpec;
+  sunElevation: { value: number };
+}) {
+  return {
     uAshfoxSunElevation: {
       get value() {
         return settings.sunElevation.value;
@@ -139,14 +238,5 @@ function patchAtlasShader(
         return settings.waterTuning.pomFadeEndM;
       },
     },
-  });
-  Object.assign(
-    shader,
-    threeAdapter().shaders.patchAtlasPom(
-      shader.vertexShader,
-      shader.fragmentShader,
-      settings.waterTuning,
-      LOOK_QUALITY_TIERS[settings.quality],
-    ),
-  );
+  };
 }

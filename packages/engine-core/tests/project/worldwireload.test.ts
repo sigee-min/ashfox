@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
+import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../../library/sdk/spec/look';
 import { createAshfoxRuntime } from '../../../../packages/library/sdk/three/adapters/v185';
 import { worldChunkFile } from '../../src/exports/worldSdk';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
@@ -337,7 +339,87 @@ const testRenderCoreChunkUrlsUseWorldChunkFile = async (): Promise<void> => {
   for (const worldCase of cases) await assertWorldChunkUrls(worldCase, validBin);
 };
 
+function boundedAtlas() {
+  const geometry = new THREE.PlaneGeometry().translate(-32, 0, -32);
+  geometry.setAttribute(
+    POM_BOUNDS_ATTRIBUTE.toLowerCase(),
+    new THREE.Uint16BufferAttribute(new Uint16Array(16), 4, true),
+  );
+  const material = new THREE.MeshStandardMaterial({
+    roughnessMap: new THREE.DataTexture(new Uint8Array(4), 1, 1),
+  });
+  material.userData.pomDepthM = 0.03;
+  return new THREE.Mesh(geometry, material);
+}
+
+function assertAtlasTier(root: THREE.Object3D, tier: LookQualityTier) {
+  const mesh = root.children[0];
+  assert.ok(mesh instanceof THREE.Mesh);
+  const material: THREE.Material = mesh.material;
+  const shader = {
+    ...THREE.ShaderLib.standard,
+    uniforms: {},
+  } as THREE.WebGLProgramParametersWithUniforms;
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  const steps = LOOK_QUALITY_TIERS[tier].pomSteps;
+  assert.equal(material.customProgramCacheKey().includes('|pom:'), steps > 0);
+  if (steps) assert.ok(shader.fragmentShader.includes('#define ASHFOX_POM_STEPS ' + steps + '\n'));
+  else assert.ok(!shader.fragmentShader.includes('ASHFOX_ATLAS_POM'));
+  return material;
+}
+
+// #2077 Existing and new chunks agree even if relief starts disabled.
+async function testAtlasStream(runtimeTier?: LookQualityTier, override?: LookQualityTier) {
+  const runtime = createAshfoxRuntime({
+    scene: new THREE.Scene(),
+    quality: runtimeTier,
+    loader: {
+      loadAsync: async () =>
+        ({
+          scene: new THREE.Group().add(boundedAtlas()),
+          animations: [],
+        }) as never,
+    },
+  });
+  try {
+    const manifest = makeWorldDoc('atlas', 2, [
+      [0, 0],
+      [1, 0],
+    ]);
+    const world = await runtime.loadWorld('atlas', {
+      manifest: manifest as never,
+      quality: override,
+      enableAtmosphere: false,
+      streamSidecars: false,
+    });
+    const first = await world.loadChunk(0, 0);
+    assert.ok(first);
+    const initial = override ?? runtimeTier ?? 'balanced';
+    const material = assertAtlasTier(first.root, initial);
+    const next = initial === 'mobile' ? 'high' : 'mobile';
+    world.setQuality(next);
+    const second = await world.loadChunk(1, 0);
+    assert.ok(second);
+    const other = assertAtlasTier(second.root, next);
+    assertAtlasTier(first.root, next);
+    assert.equal(material.customProgramCacheKey(), other.customProgramCacheKey());
+    assert.ok(world.unloadChunk(1, 0));
+    const version = other.version;
+    world.setQuality(initial);
+    assertAtlasTier(first.root, initial);
+    assert.equal(other.version, version);
+    material.dispose();
+    const disposed = material.version;
+    world.setQuality(next);
+    assert.equal(material.version, disposed);
+  } finally {
+    runtime.dispose();
+  }
+}
+
 const run = async (): Promise<void> => {
+  await testAtlasStream('mobile');
+  await testAtlasStream('high');
   await testThreeSdkRejects();
   await testRenderCoreRejects();
   await testRenderCoreDecodesHeightBins();

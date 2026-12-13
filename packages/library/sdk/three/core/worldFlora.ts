@@ -1,3 +1,4 @@
+import { shareWorldAtlas } from './atlasPom';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
@@ -761,6 +762,7 @@ export function deduplicateWorldMaterials(
       }
       if (canon !== m) {
         changed = true;
+        if (!superseded.has(m)) shareWorldAtlas(m, canon, partRoot);
         superseded.add(m);
       }
       return canon;

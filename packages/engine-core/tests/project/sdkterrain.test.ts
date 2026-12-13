@@ -1,3 +1,6 @@
+import { bindThreeAdapter, threeAdapter } from '../../../library/sdk/three/core/adapter';
+import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
+
 import { resolveAshfoxTerrainArray } from '../../../library/sdk/three/core/worldWaterPom';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -198,6 +201,15 @@ for (const [first, second] of [
   atlas.dispose();
 }
 
+function terrainShader(material: THREE.Material) {
+  const shader = {
+    ...THREE.ShaderLib.physical,
+    uniforms: {},
+  } as THREE.WebGLProgramParametersWithUniforms;
+  material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader;
+}
+
 function terrainMesh() {
   const atlas = makeTerrainAtlas();
   const material = new THREE.MeshPhysicalMaterial({ map: atlas, roughnessMap: atlas });
@@ -313,5 +325,87 @@ for (const count of [16, 32]) {
   for (const mat of new Set(slots)) mat.dispose();
   horizon.material.dispose();
   atlas.dispose();
+  mesh.geometry.dispose();
+}
+
+// #2078 Same-tier and cross-tier refreshes keep the atlas and update already linked uniforms.
+{
+  const original = threeAdapter();
+  let constructions = 0;
+  bindThreeAdapter({
+    ...original,
+    materialHooks: {
+      ...original.materialHooks,
+      createArrayTexture(...args) {
+        constructions++;
+        return original.materialHooks.createArrayTexture(...args);
+      },
+    },
+  });
+  try {
+    const mesh = terrainMesh();
+    const { material } = mesh;
+    const sun = { value: 0.8 };
+    bindWorldRootPom(mesh, mesh, { quality: 'high', sunElevation: sun });
+    const initial = terrainShader(material);
+    const cache = mesh.userData.__ashfoxArrCache as Map<string, THREE.DataArrayTexture>;
+    const arrays = [...cache.values()];
+    assert.equal(arrays.length, 2);
+    for (const quality of ['high', 'balanced'] as const) {
+      const version = material.version;
+      const next = { value: 0.2 };
+      const waterTuning = {
+        ...WORLD_WATER_TUNING,
+        pomFadeStartM: quality === 'high' ? 4 : 8,
+        pomFadeEndM: 16,
+      };
+      bindWorldRootPom(mesh, mesh, { quality, sunElevation: next, waterTuning });
+      if (quality === 'high') assert.equal(material.version, version);
+      next.value = 0.45;
+      sun.value = 0;
+      for (const shader of [initial, terrainShader(material)]) {
+        assert.equal(shader.uniforms.uAshfoxSunElevation!.value, next.value);
+        assert.equal(shader.uniforms.uAshfoxPomFadeStart!.value, waterTuning.pomFadeStartM);
+        assert.equal(shader.uniforms.uAshfoxPomFadeEnd!.value, 16);
+        assert.equal(shader.uniforms.uAshfoxTerrainBaseArr!.value, arrays[0]);
+        assert.equal(shader.uniforms.uAshfoxTerrainOrmhArr!.value, arrays[1]);
+      }
+      assert.equal(cache.size, 2);
+      assert.equal(constructions, 2);
+    }
+    for (const array of arrays) array.dispose();
+    material.dispose();
+    mesh.geometry.dispose();
+  } finally {
+    bindThreeAdapter(original);
+  }
+}
+
+// #2079 The shader header and key distinguish the same cutoff changes in either order.
+for (const cutoffs of [
+  [120, 73.5],
+  [73.5, 120],
+]) {
+  const mesh = terrainMesh();
+  const { material } = mesh;
+  bindWorldRootPom(mesh);
+  const defaultKey = material.customProgramCacheKey();
+  for (const pomMidTierMaxM of cutoffs) {
+    const waterTuning = { ...WORLD_WATER_TUNING, pomMidTierMaxM, pomFadeStartM: 8 };
+    bindWorldRootPom(mesh, mesh, { waterTuning });
+    assert.equal(
+      material.customProgramCacheKey() === defaultKey,
+      pomMidTierMaxM === WORLD_WATER_TUNING.pomMidTierMaxM,
+    );
+    const literal = Number.isInteger(pomMidTierMaxM)
+      ? pomMidTierMaxM + '.0'
+      : String(pomMidTierMaxM);
+    assert.ok(
+      terrainShader(material).fragmentShader.includes(
+        '#define ASHFOX_POM_MID_TIER_MAX_M ' + literal + '\n',
+      ),
+    );
+  }
+  material.dispose();
   mesh.geometry.dispose();
 }
