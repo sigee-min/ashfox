@@ -1,11 +1,11 @@
-import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
+import type { DeclSchema, FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import { ambienceLayer, ambiencePreset } from '../../world/ambienceSchema';
 
 export const LANGUAGE_SCHEMAS = deepFreeze({
   [ambienceLayer.id]: ambienceLayer,
   [ambiencePreset.id]: ambiencePreset,
-} satisfies Record<string, DeclSchema>);
+} satisfies Record<string, RegisteredSchema>);
 
 type Registry = typeof LANGUAGE_SCHEMAS;
 type Value<T extends FieldType> = T extends { kind: 'number' }

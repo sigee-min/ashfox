@@ -1,9 +1,15 @@
-import type { DeclSchema } from '@ashfox/internal-contracts';
+import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
+import { layerExample, presetExample } from '../../../../library/src/language/ambience';
+
+const layerId = 'ambience_layer';
+const presetId = 'ambience_preset';
 
 const stages = Object.keys(AMBIENT_STAGE_BITS).filter((key) => key !== 'all');
 export const ambienceLayer = {
-  id: 'ambience_layer',
+  id: layerId,
+  kinds: ['module', 'world'],
+  example: layerExample(layerId),
   since: 1,
   doc: 'One imported ambient voice with spatial and temporal controls.',
   fields: {
@@ -46,10 +52,12 @@ export const ambienceLayer = {
       doc: 'Minimum and maximum delays. Omit to loop.',
     },
   },
-} as const satisfies DeclSchema;
+} as const satisfies RegisteredSchema;
 
 export const ambiencePreset = {
-  id: 'ambience_preset',
+  id: presetId,
+  kinds: ['module', 'world'],
+  example: presetExample(presetId),
   since: 1,
   doc: 'Layers mixed for one world ambience preset.',
   fields: {
@@ -63,4 +71,4 @@ export const ambiencePreset = {
       doc: 'Ordered sound layers.',
     },
   },
-} as const satisfies DeclSchema;
+} as const satisfies RegisteredSchema;

@@ -19,7 +19,9 @@ import {
   type WorldTimeStage,
 } from '../../../../../packages/library/sdk/spec/timeStages';
 
-export type DeclaredAssetKind = 'model' | 'sprite' | 'sound' | 'structure' | 'vfx' | 'world';
+import type { LanguageUnit } from '@ashfox/internal-contracts';
+
+export type DeclaredAssetKind = Exclude<LanguageUnit, 'module'>;
 
 export interface DeclaredPreviewSpec {
   readonly name: string;

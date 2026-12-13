@@ -3,6 +3,8 @@
   "version": "0.0.0",
   "description": "Assets as Code for voxel games",
   "license": "MIT",
+  "main": "dist/ashfox.cjs",
+  "types": "src/main.ts",
   "bin": {
     "ashfox": "dist/ashfox.cjs"
   },

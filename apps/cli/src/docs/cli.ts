@@ -1,3 +1,4 @@
+import { renderSchema } from './schema';
 import { BuildFailure } from '@ashfox/asset-build';
 import { formatDidYouMean } from '@ashfox/engine-core';
 import { formatCliResult } from '../onboarding/cli';
@@ -43,12 +44,17 @@ const formatTopicIndexText = (topics: readonly DocsTopicEntry[]): string => {
     ...topics.map((t) => `  ${t.topic.padEnd(width + 2)}${t.description}`),
     '',
     'Run: ashfox docs <topic> [--json]',
+    'Grammar: ashfox docs schema --card <kind> or ashfox docs schema [name] --json',
     '',
   ];
   return lines.join('\n');
 };
 
 export const runDocsCommand = (args: readonly string[]): void => {
+  if (args[1] === 'schema') {
+    process.stdout.write(renderSchema(args.slice(2)));
+    return;
+  }
   const parsed = parseDocsArgs(args);
   if (!parsed.topic) {
     if (parsed.json) {

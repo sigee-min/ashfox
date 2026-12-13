@@ -17,6 +17,11 @@ Check Node.js and the local CLI with `node --version`,
 `npx --no-install ashfox --version` and `npx --no-install ashfox --help`.
 Do not replace a working pinned installation just because a newer version exists.
 
+For grammar, start with `ashfox docs schema --card <kind>` using the target
+asset kind, for example `world`. List declarations with `ashfox docs schema --json`,
+then request fields and a compiling example with `ashfox docs schema <name> --json`.
+Use `ashfox docs <topic>` for the full syntax guide.
+
 ## Optional: fetch the Ashfox skill directly
 
 If your client supports Agent Skills, you can also read or install the published

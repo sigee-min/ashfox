@@ -94,3 +94,36 @@ Code blocks marked `ashfox` in this reference are complete executable files.
 Blocks marked `text` are fragments or grammar sketches whose surrounding
 contracts must be supplied. The documentation tests compile, build and verify
 complete examples. See [troubleshooting](../guides/troubleshooting.md) for CLI failures.
+
+## Typed design fields
+
+Start with `ashfox docs schema --card <kind>`. Use `ashfox docs schema --json`
+to list units and registered declarations. For a complete module example,
+run `ashfox docs schema ambience_preset --json`. In JavaScript, import
+`describeLanguage` from `@ashfox/cli` to read the full version 1 registry.
+The type column includes units, bounds, choices and record references.
+
+<!-- ashfox:schema:start -->
+
+### `ambience_layer`
+
+One imported ambient voice with spatial and temporal controls.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `sound` | `{"kind":"ref","target":"export"}` | false | — | Imported voice. |
+| `gain` | `{"kind":"number","unit":"none","min":5e-324,"max":1}` | false | — | Linear gain. |
+| `radius` | `{"kind":"vec2","unit":"none"}` | false | — | Inner and outer radii in metres. |
+| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false | — | Active time stages. |
+| `weather` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Rain and wind coupling. |
+| `interval` | `{"kind":"vec2","unit":"second"}` | true | — | Minimum and maximum delays. Omit to loop. |
+
+### `ambience_preset`
+
+Layers mixed for one world ambience preset.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false | — | Ordered sound layers. |
+
+<!-- ashfox:schema:end -->
