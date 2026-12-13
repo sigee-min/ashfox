@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { WORLD_AMBIENT_TUNING } from '../../../../packages/library/sdk/spec/ambient';
+import {
+  AMBIENT_STAGE_BITS,
+  WORLD_AMBIENT_TUNING,
+} from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createWorldLifeController } from '../../../../packages/library/sdk/three/adapters/v185';
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
@@ -10,12 +13,10 @@ import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import {
   WORLD_BIOME_IDS,
   type WorldCompiledSettlement,
-  type WorldCompiledPlacement,
   type WorldHeightfield,
 } from '../../src/compiler/world/contract';
-import type { StructureGrid } from '../../src/compiler/structure/contract';
-import { publishReadonly } from '../../src/readonlyBuffer';
-import { collectAmbientEmitters, type LitBuilding } from '../../src/compiler/world/village/ambient';
+import { smokeBuilding } from '../support/ambient';
+import { collectAmbientEmitters } from '../../src/compiler/world/village/ambient';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -270,70 +271,6 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
   assert.equal(maxPerChunk(dense, 64, 4), WORLD_AMBIENT_TUNING.maxEmittersPerChunk);
 };
 
-const smokeBuilding = (
-  alias: string,
-  x: number,
-  role: WorldCompiledPlacement['role'],
-  width: number,
-): LitBuilding => {
-  const voxels = new Int32Array(5 ** 3);
-  const span = (width - 1) / 2;
-  if (width > 0)
-    for (let z = 2 - span; z <= 2 + span; z++)
-      for (let x = 2 - span; x <= 2 + span; x++) voxels[(3 * 5 + z) * 5 + x] = 1;
-  const grid: StructureGrid = {
-    id: alias,
-    dataVersion: 1,
-    density: 1,
-    seed: 1,
-    size: [5, 5, 5],
-    states: ['minecraft:air', 'minecraft:stone'],
-    voxels: publishReadonly(voxels),
-    customTags: Array.from({ length: voxels.length }, () => null),
-    customPlacements: [],
-    floors: [],
-    rooms: [],
-    openings: [],
-    sockets: [],
-    hasRoofTrim: false,
-    roofCount: 0,
-    dormerCount: 0,
-    chimneyCount: width > 0 ? 1 : 0,
-    ...(width > 0 ? { chimneyTops: [[2, 3, 2]] as const } : {}),
-    semanticStats: {
-      roomCount: 0,
-      facadeCount: 0,
-      stairCount: 0,
-      weatheringCount: 0,
-      rawSetCount: 0,
-    },
-  };
-  return {
-    grid,
-    placement: {
-      settlement: 'fixtures',
-      alias,
-      structure: alias,
-      role,
-      position: [x, 10, x],
-      facingDeg: 0,
-      padElevation: 10,
-      footprint: [5, 5],
-      maxClearanceDelta: 0,
-    },
-    lights: [
-      {
-        id: 'fire',
-        position: [0, 1, 0],
-        kind: 'hearth',
-        radius: 3,
-        intensity: 1,
-        color: '#ffffff',
-      },
-    ],
-  };
-};
-
 const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
   const { ambient } = resolveWorldAmbient('smoke.ashfox', () => STD_AMBIENT_SOURCE);
   const buildings = [
@@ -457,7 +394,64 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
   );
 };
 
+const testAreaMasks = (hf: WorldHeightfield) => {
+  const { ambient } = resolveWorldAmbient('masks.ashfox', () => STD_AMBIENT_SOURCE);
+  const { day, night } = AMBIENT_STAGE_BITS;
+  const meadow = { kind: 'meadow', preset: 'firefly', stageMask: day } as const;
+  const bank = { kind: 'riverbank', preset: 'firefly', stageMask: night } as const;
+  const collect = (split: number, areaRules: typeof ambient.areaRules) => {
+    const biomes = new Uint8Array(65 ** 2).map((_, i) =>
+      WORLD_BIOME_IDS.indexOf(i % 65 < split ? 'temperate_grass' : 'riverbed'),
+    );
+    const heightfield = {
+      ...hf,
+      size: 64,
+      chunkSize: 64,
+      chunksPerAxis: 1,
+      chunkQuads: 64,
+      cellSize: 1,
+      gridSize: 65,
+      biomes,
+      heights: new Float32Array(65 ** 2).fill(20),
+    };
+    return collectAmbientEmitters({
+      ambient: { ...ambient, areaRules },
+      heightfield,
+      settlements: [],
+      buildingsBySettlement: new Map(),
+      sunlitRooms: [],
+      pois: [],
+      scatters: [],
+    });
+  };
+  const rules = [meadow, bank];
+  assert.deepEqual(
+    collect(65, rules).map((e) => e.stageMask),
+    [day],
+  );
+  assert.deepEqual(
+    collect(0, rules).map((e) => e.stageMask),
+    [night],
+  );
+  const both = collect(32, rules);
+  assert.deepEqual(both, collect(32, [bank, meadow]));
+  assert.deepEqual(both, collect(32, rules));
+  assert.deepEqual(
+    both.map((e) => [e.stageMask, e.min?.[0], e.max?.[0]]),
+    [
+      [day, -28, -4],
+      [night, 4, 28],
+    ],
+  );
+  assert.equal(new Set(both.map((e) => e.seed)).size, 2);
+  assert.deepEqual(
+    collect(32, [meadow, { ...bank, stageMask: day }]).map((e) => e.seed),
+    ['area_0_0_firefly'],
+  );
+};
+
 const hf = testTerrainOnly();
+testAreaMasks(hf);
 testChunkCoordinates(hf);
 testSmokeRenderValues(hf);
 console.log('ambientgeometry tests ok');

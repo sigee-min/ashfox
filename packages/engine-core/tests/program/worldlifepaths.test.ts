@@ -96,9 +96,27 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
   return { residents, animals: planAnimals(s, () => log.walk), paths, steps, patches };
 };
 
+// Full resident schedules before indexing, including side rotation and yard ownership.
+const residentDigests = new Map([
+  [
+    'high_citadel castle_citadel',
+    '196a9029f56612cef2488f3f7ed97954439cf6b721e4e24dc3b908ddd401fc24',
+  ],
+  ['high_citadel modern_urban', 'd389208910924c981ac3dfa97fba5d9042ac0d2d585dd06fbe4fe14c05e5161b'],
+  [
+    'river_hamlet medieval_town',
+    'dd4383e374ae758b680213cc1eb4dc49820c34759505951f10452fc15f8fdd0f',
+  ],
+  ['river_hamlet modern_urban', 'b1ee444bb09ae0c819c69f4b498b7bc8f95671a5dfb5b9a5dbde2548cf1bce27'],
+]);
+
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
   const { residents, animals, paths, steps, patches } = planLife(world, s);
   const label = `${s.name} ${s.regime ?? ''}`;
+  assert.equal(
+    createHash('sha256').update(JSON.stringify(residents)).digest('hex'),
+    residentDigests.get(label),
+  );
   assert.ok(residents.length > 0, `${label} is lived in`);
   assert.equal(paths, legsOf(residents), `${label} searches once per emitted leg`);
   assert.equal(steps, stepsOf(residents), `${label} stores only the paths it emits`);
@@ -163,6 +181,69 @@ const testInvalidSeedsAndEndpoints = (world: WorldProduct, s: WorldCompiledSettl
   assert.equal(walk.pathTo(home, home, new Set([adjacent])), null);
 };
 
+const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
+  let visits = 0;
+  const seeds: number[] = [];
+  class Patch extends Set<number> {
+    override has(cell: number) {
+      visits++;
+      return super.has(cell);
+    }
+  }
+  const walk: VillageWalk = {
+    cellAt: (x) => Math.round(x),
+    pointOf: (x) => [x, 0, 0],
+    isOpen: (x) => x >= 0,
+    isPaved: () => true,
+    patchFrom: (seed) => {
+      seeds.push(seed);
+      return new Patch(seed < 4 ? [seed & ~1, seed | 1] : [seed]);
+    },
+    pathTo: (x, y) => [x, y],
+  };
+  // Two tied components each have a duplicate threshold. Source order beats cell order.
+  const cells = [3, 0, 2, 1, 3, 0, 2, 1, ...Array.from({ length: size }, (_, i) => 4 + i)];
+  const placements = cells.map((cell, i) => ({
+    ...s.placements[0]!,
+    alias: `house_${i}`,
+    doorThreshold: [cell, 0] as const,
+  }));
+  const residents = planResidents(
+    { ...s, placements, regime: 'modern_urban', village: { ...s.village!, props: [] } },
+    walk,
+  );
+  assert.deepEqual(
+    residents.map((r) => r.home),
+    ['house_0', 'house_2', 'house_4', 'house_6'],
+  );
+  assert.deepEqual(seeds.slice(0, 2), [3, 0]);
+  assert.equal(new Set(seeds).size, seeds.length);
+  assert.ok(seeds.length >= size - 2);
+  assert.ok(visits <= cells.length * 2, `${visits} door membership checks`);
+};
+
+const remoteMarket = (world: WorldProduct, s: WorldCompiledSettlement, size: number) => {
+  const walk = createVillageWalk(world, s);
+  const expected = planResidents(s, walk);
+  let visits = 0;
+  const extra = Array.from({ length: size }, (_, i): WorldVillageProp => ({
+    id: `market_stall_far_${i}`,
+    kind: 'market_stall',
+    asset: 'market_stall',
+    position: [10000 + i, 0, 0],
+    facingDeg: 0,
+    scale: 1,
+  }));
+  const props = new Proxy([...extra, ...s.village!.props], {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && Number.isInteger(Number(key))) visits++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  assert.deepEqual(planResidents({ ...s, village: { ...s.village!, props } }, walk), expected);
+  assert.equal(visits, props.length);
+};
+
 const city = compileTestWorld(
   parseWorldSource(WALLED_CITY_WORLD, 'walled_city.ashfox'),
   {},
@@ -172,6 +253,10 @@ const crowded = city.settlements.filter((s) => s.village).map((s) => crowd(city,
 assert.ok(crowded.length >= 2);
 const added = crowded.flatMap((s) => s.village!.props.filter((p) => p.id.includes('_crowd_')));
 assert.ok(added.length >= MIN_CANDIDATES, `${added.length} candidate destinations`);
+for (const n of [64, 128]) {
+  isolatedDoors(crowded[0]!, n);
+  remoteMarket(city, crowded[0]!, n);
+}
 for (const s of crowded) {
   testOnlyChosenWalksAreSearched(city, s);
   testOnlyChosenWalksAreSearched(city, { ...s, regime: 'modern_urban' });

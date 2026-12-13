@@ -76,27 +76,77 @@ const seatContact = ({ position: [x, y, z], scale }: WorldVillageProp) =>
 const largestNeighbourhood = (walk: VillageWalk, doors: readonly number[]): ReadonlySet<number> => {
   let best: ReadonlySet<number> = new Set();
   let count = 0;
-  let rest = doors;
-  while (rest.length > count) {
-    const patch = walk.patchFrom(rest[0]!);
-    const others = rest.filter((d) => !patch.has(d));
-    const n = rest.length - others.length;
+  const counts = new Map<number, number>();
+  for (const cell of doors) counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  let remaining = doors.length;
+  // Map order is door order, including when multiple thresholds share a cell.
+  for (const seed of counts.keys()) {
+    if (remaining <= count) break;
+    const patch = walk.patchFrom(seed);
+    let n = 0;
+    for (const cell of patch) {
+      n += counts.get(cell) ?? 0;
+      counts.delete(cell);
+    }
     if (n > count) [best, count] = [patch, n];
-    rest = others;
+    remaining -= n;
   }
   return best;
 };
 
+type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
+
+const DESTINATIONS: Readonly<Record<string, readonly Destination[]>> = {
+  well: ['water'],
+  fountain: ['water', 'morning'],
+  notice_board: ['notices'],
+  market_stall: ['shopping'],
+  bench: ['rest', 'midday'],
+  bus_shelter: ['morning'],
+  vending_machine: ['morning', 'midday'],
+  cafe_table_set: ['midday'],
+};
+
+const YARD_KINDS = new Set(Object.values(YARD_WORK).flat());
+
 class SettlementLife {
+  private readonly destinations = new Map<Destination, (readonly LifeSpot[])[]>();
+  private readonly yards = new Map<string, WorldVillageProp>();
+
   private readonly hub: ReadonlySet<number>;
   private readonly spots = new Map<string, readonly LifeSpot[]>();
 
   constructor(
     private readonly walk: VillageWalk,
-    private readonly props: readonly WorldVillageProp[],
+    props: readonly WorldVillageProp[],
     doors: readonly number[],
   ) {
     this.hub = largestNeighbourhood(walk, doors);
+    for (const prop of props) {
+      const groups = DESTINATIONS[prop.kind];
+      if (groups) this.addDestination(prop, groups);
+      this.indexYard(prop);
+    }
+  }
+
+  private addDestination(prop: WorldVillageProp, groups: readonly Destination[]): void {
+    const spots = this.spotsOf(prop);
+    if (!spots.length) return;
+    for (const group of groups) {
+      const list = this.destinations.get(group);
+      if (list) list.push(spots);
+      else this.destinations.set(group, [spots]);
+    }
+  }
+
+  private indexYard(prop: WorldVillageProp): void {
+    // Aliases can contain underscores. Preserve first-prefix ownership even if unreachable.
+    const { id } = prop;
+    if (!YARD_KINDS.has(prop.kind)) return;
+    for (let i = id.indexOf('_', prop.kind.length + 1); i >= 0; i = id.indexOf('_', i + 1)) {
+      const prefix = id.slice(0, i);
+      if (!this.yards.has(prefix)) this.yards.set(prefix, prop);
+    }
   }
 
   spotAt(cell: number, look: Omit<LifeSpot, 'cell'>): LifeSpot | null {
@@ -125,10 +175,9 @@ class SettlementLife {
   }
 
   /** The `turn`-th place in the village to pursue something, so neighbours spread out. */
-  public(kinds: readonly string[], turn: number): readonly LifeSpot[] {
-    const props = this.props.filter((p) => kinds.includes(p.kind));
-    const all = props.map((p) => this.spotsOf(p)).filter((s) => s.length > 0);
-    if (all.length === 0) return [];
+  public(group: Destination, turn: number): readonly LifeSpot[] {
+    const all = this.destinations.get(group);
+    if (!all) return [];
     const at = all[turn % all.length]!;
     return [at[Math.floor(turn / all.length) % at.length]!];
   }
@@ -136,7 +185,7 @@ class SettlementLife {
   /** Work waiting in one building's own yard. */
   own(alias: string, kinds: readonly string[]): readonly LifeSpot[] {
     return kinds.flatMap((kind) => {
-      const prop = this.props.find((p) => p.id.startsWith(`${kind}_${alias}_`));
+      const prop = this.yards.get(`${kind}_${alias}`);
       return prop ? this.spotsOf(prop).slice(0, 1) : [];
     });
   }
@@ -200,9 +249,9 @@ const dailyLoops = (
 ): readonly WorldLifeLoop[] => {
   const work = life.own(alias, YARD_WORK[trade]);
   const fields = trade === 'farmer' ? fieldSpots(s, walk, life, turn) : [];
-  const water = life.public(['well', 'fountain'], turn);
-  const errands = life.public(turn % 3 === 2 ? ['notice_board'] : ['market_stall'], turn);
-  const rest = life.public(['bench'], turn);
+  const water = life.public('water', turn);
+  const errands = life.public(turn % 3 === 2 ? 'notices' : 'shopping', turn);
+  const rest = life.public('rest', turn);
   const evening = tavern && trade !== 'innkeeper' && turn % 3 !== 1 ? [tavern, ...rest] : rest;
   return [
     traceLoop(walk, ['dawn'], home, [...water, ...work.slice(0, 1)]),
@@ -265,8 +314,8 @@ const commuterLoops = (
   home: LifeSpot,
   turn: number,
 ): readonly WorldLifeLoop[] => {
-  const stopA = life.public(['bus_shelter', 'vending_machine', 'fountain'], turn);
-  const stopB = life.public(['cafe_table_set', 'bench', 'vending_machine'], turn + 1);
+  const stopA = life.public('morning', turn);
+  const stopB = life.public('midday', turn + 1);
   const peer = doors.length > 1 ? [doors[(turn + 1) % doors.length]!] : [];
   const morning = [...stopA, ...peer];
   const midday = [...stopA, ...stopB, ...peer];

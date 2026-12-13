@@ -1,12 +1,9 @@
 import { round2 } from '@ashfox/internal-contracts';
-import type {
-  WorldAmbienceEmitter,
-  WorldAmbienceEnclosure,
-} from '../../../../../../packages/library/sdk/spec/ambience';
+import type { WorldAmbienceEmitter } from '../../../../../../packages/library/sdk/spec/ambience';
 import type { Vec3 } from '../../../model/identity';
 import type { AmbienceWaterRule, ResolvedWorldAmbience } from '../ambienceDesign';
 import type { WorldHeightfield, WorldRiver, WorldWaterfall } from '../contract';
-import { enclosureIndexAt } from './ambientEnclosures';
+import { enclosureIndexAt, type EnclosureIndex } from './ambientEnclosures';
 import { roundPoint } from './ambientShared';
 import { collectShorePaths, type ShoreMasks } from './shorePaths';
 
@@ -59,7 +56,7 @@ const emitPath = (
 const waterfallEmitter = (
   wf: WorldWaterfall,
   ambience: ResolvedWorldAmbience,
-  enclosures: readonly WorldAmbienceEnclosure[],
+  enclosures: EnclosureIndex,
 ): WorldAmbienceEmitter => {
   const rule = ambience.waterRules.waterfall;
   const seed = `water_waterfall_${wf.id}`;
@@ -89,7 +86,7 @@ export const collectWaterAmbienceEmitters = (
   rivers: readonly WorldRiver[],
   waterfalls: readonly WorldWaterfall[],
   shoreMasks: ShoreMasks,
-  enclosures: readonly WorldAmbienceEnclosure[],
+  enclosures: EnclosureIndex,
   ambience: ResolvedWorldAmbience,
   out: WorldAmbienceEmitter[],
 ): void => {

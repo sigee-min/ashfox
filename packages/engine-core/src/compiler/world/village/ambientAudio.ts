@@ -5,7 +5,6 @@ import {
   type AmbienceReverbSpace,
   type WorldAmbienceBed,
   type WorldAmbienceEmitter,
-  type WorldAmbienceEnclosure,
   type WorldAmbiencePresetWire,
   type WorldAmbienceWire,
 } from '../../../../../../packages/library/sdk/spec/ambience';
@@ -33,6 +32,7 @@ import {
   collectAmbienceEnclosures,
   enclosureIndexAt,
   type CollectedEnclosures,
+  type EnclosureIndex,
 } from './ambientEnclosures';
 import { chunkKey, roundPoint, type LitBuilding } from './ambientShared';
 import type { BoulevardSection } from './boulevard/contract';
@@ -68,7 +68,7 @@ const isReverbSpace = (space: string): space is AmbienceReverbSpace =>
 const pushPropAudio = (
   prop: PropPose,
   key: string,
-  enclosures: readonly WorldAmbienceEnclosure[],
+  enclosures: EnclosureIndex,
   ambience: ResolvedWorldAmbience,
   out: WorldAmbienceEmitter[],
 ): void => {
@@ -95,7 +95,7 @@ const pushPropAudio = (
 
 const collectPropAudio = (
   input: AmbienceCollectInput,
-  enclosures: readonly WorldAmbienceEnclosure[],
+  enclosures: EnclosureIndex,
   out: WorldAmbienceEmitter[],
 ): void => {
   for (const s of input.settlements) {
@@ -125,24 +125,28 @@ const emitBuildingRoleAndHearth = (
   ambience: ResolvedWorldAmbience,
   out: WorldAmbienceEmitter[],
 ): void => {
-  const { enclosures, records } = collected;
+  const { spatial, firstByBuilding } = collected;
   const buildingKey = `${settlementName}/${b.placement.alias}`;
-  const firstRec = records.find((r) => r.buildingKey === buildingKey);
+  const first = firstByBuilding.get(buildingKey) ?? -1;
+  const room = collected.enclosures[first];
   const rolePreset = b.placement.role ? ambience.structureRoleRules[b.placement.role] : undefined;
   const fire = b.lights.find((l) => l.kind === 'hearth');
+  const emitHearth = fire && b.placement.role !== 'forge';
+  if (!rolePreset && !emitHearth) return;
+  const anchor = roundPoint(
+    fire
+      ? placementWorldPoint(b.placement, fire.position)
+      : room
+        ? [
+            (room.min[0] + room.max[0]) * 0.5,
+            (room.min[1] + room.max[1]) * 0.5,
+            (room.min[2] + room.max[2]) * 0.5,
+          ]
+        : placementWorldPoint(b.placement, [0, 1.6, 0]),
+  );
+  const enc = enclosureIndexAt(spatial, anchor);
+  const enclosure = enc >= 0 ? enc : first;
   if (rolePreset) {
-    const anchor = roundPoint(
-      fire
-        ? placementWorldPoint(b.placement, fire.position)
-        : firstRec
-          ? [
-              (firstRec.enclosure.min[0] + firstRec.enclosure.max[0]) * 0.5,
-              (firstRec.enclosure.min[1] + firstRec.enclosure.max[1]) * 0.5,
-              (firstRec.enclosure.min[2] + firstRec.enclosure.max[2]) * 0.5,
-            ]
-          : placementWorldPoint(b.placement, [0, 1.6, 0]),
-    );
-    const enc = enclosureIndexAt(enclosures, anchor);
     out.push({
       preset: rolePreset,
       shape: 'point',
@@ -150,20 +154,18 @@ const emitBuildingRoleAndHearth = (
       gainScale: 1,
       seed: `role_${settlementName}_${b.placement.alias}_${rolePreset}`,
       stageMask: ambience.presets[rolePreset].stageMask,
-      enclosure: enc >= 0 ? enc : (firstRec?.index ?? -1),
+      enclosure,
     });
   }
-  if (fire && b.placement.role !== 'forge') {
-    const pos = roundPoint(placementWorldPoint(b.placement, fire.position));
-    const enc = enclosureIndexAt(enclosures, pos);
+  if (emitHearth) {
     out.push({
       preset: 'hearth_fire',
       shape: 'point',
-      position: pos,
+      position: anchor,
       gainScale: 1,
       seed: `hearth_${settlementName}_${b.placement.alias}`,
       stageMask: ambience.presets.hearth_fire.stageMask,
-      enclosure: enc >= 0 ? enc : (firstRec?.index ?? -1),
+      enclosure,
     });
   }
 };
@@ -174,18 +176,18 @@ const collectRoomAndRoleAudio = (
   out: WorldAmbienceEmitter[],
 ): void => {
   const { ambience, settlements, buildingsBySettlement } = input;
-  for (const rec of collected.records) {
-    const tonePreset = ambience.structureSpaceRules[rec.enclosure.space];
+  for (const [index, room] of collected.enclosures.entries()) {
+    const tonePreset = ambience.structureSpaceRules[room.space];
     if (!tonePreset) continue;
     out.push({
       preset: tonePreset,
       shape: 'box',
-      min: rec.enclosure.min,
-      max: rec.enclosure.max,
+      min: room.min,
+      max: room.max,
       gainScale: 1,
-      seed: `room_${rec.enclosure.id}`,
+      seed: `room_${room.id}`,
       stageMask: ambience.presets[tonePreset].stageMask,
-      enclosure: rec.index,
+      enclosure: index,
     });
   }
   for (const s of settlements) {
@@ -284,25 +286,25 @@ export const collectAudioAmbience = (input: AmbienceCollectInput): WorldAmbience
     input.rivers,
     input.waterfalls,
     input.shoreMasks,
-    collected.enclosures,
+    collected.spatial,
     input.ambience,
     emitters,
   );
   collectRoomAndRoleAudio(input, collected, emitters);
-  collectPropAudio(input, collected.enclosures, emitters);
+  collectPropAudio(input, collected.spatial, emitters);
   collectFarmyardAudio(input.animals, input.ambience, emitters);
   emitters.sort(compareAudioEmitters);
   const cappedEmitters = capAudioPerChunk(input.heightfield, emitters);
 
   const beds: WorldAmbienceBed[] = [];
-  collectBiomeAndHighlandBeds(input.heightfield, input.ambience, collected.enclosures, beds);
-  collectSettlementBeds(input.settlements, input.ambience, collected.enclosures, beds);
-  collectBoulevardBeds(input.boulevards, input.ambience, collected.enclosures, beds);
+  collectBiomeAndHighlandBeds(input.heightfield, input.ambience, collected.spatial, beds);
+  collectSettlementBeds(input.settlements, input.ambience, collected.spatial, beds);
+  collectBoulevardBeds(input.boulevards, input.ambience, collected.spatial, beds);
   collectWeatherBeds(
     input.heightfield,
     input.weatherPresets,
     input.ambience,
-    collected.enclosures,
+    collected.spatial,
     beds,
   );
   beds.sort(compareBeds);

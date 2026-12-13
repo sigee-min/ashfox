@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import type { StructureGrid, StructureOpeningMeta } from '../../src/compiler/structure/contract';
+import type { WorldCompiledSettlement } from '../../src/compiler/world/contract';
+import { smokeBuilding } from '../support/ambient';
 import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
 import type {
   WorldAmbienceBed,
@@ -9,6 +12,12 @@ import {
   collectAudioAmbience,
   type AmbienceCollectInput,
 } from '../../src/compiler/world/village/ambientAudio';
+import {
+  collectAmbienceEnclosures,
+  carveBedAgainstEnclosures,
+  enclosureIndexAt,
+  indexEnclosures,
+} from '../../src/compiler/world/village/ambientEnclosures';
 import { collectBoulevardBeds } from '../../src/compiler/world/village/ambientBeds';
 import { sampleBoulevardGradeY } from '../../src/compiler/world/village/boulevard/frame';
 import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
@@ -184,8 +193,8 @@ const enclosure: WorldAmbienceEnclosure = {
 const rules = resolveRules((s) => s);
 const uncarved: WorldAmbienceBed[] = [];
 const carved: WorldAmbienceBed[] = [];
-collectBoulevardBeds([flatRoad], rules, [], uncarved);
-collectBoulevardBeds([flatRoad], rules, [enclosure], carved);
+collectBoulevardBeds([flatRoad], rules, indexEnclosures([]), uncarved);
+collectBoulevardBeds([flatRoad], rules, indexEnclosures([enclosure]), carved);
 
 for (const x of [boundaryX - 1, boundaryX + 1]) {
   const indoors = [x, 2, frontageZ - 1] as const;
@@ -325,5 +334,112 @@ const riverPreset = (doc: typeof baseline) =>
   doc.emitters.find((e) => e.seed === 'water_river_zero')?.preset;
 assert.equal(riverPreset(baseline), 'stream_babble');
 assert.equal(riverPreset(zero), 'river_flow');
+
+const localQueries = (remote: number) => {
+  let reads = 0;
+  const room = (x: number, span: number): WorldAmbienceEnclosure => ({
+    ...enclosure,
+    get min(): WorldAmbienceEnclosure['min'] {
+      reads++;
+      return [x - span, 0, -span];
+    },
+    max: [x + span, 4, span],
+  });
+  const index = indexEnclosures([
+    room(0, 4),
+    room(0, 2),
+    room(0, 2),
+    ...Array.from({ length: remote }, (_, i) => room(64 + i * 32, 3)),
+  ]);
+  reads = 0;
+  assert.equal(enclosureIndexAt(index, [2, 4, 2]), 1);
+  assert.equal(enclosureIndexAt(index, [-4, 0, -4]), 0);
+  assert.equal(enclosureIndexAt(index, [0, 5, 0]), -1);
+  assert.equal(reads, 9);
+  const pieces = carveBedAgainstEnclosures(
+    { min: [-12, 0, -12], max: [12, 6, 12], clipPlanes: [] },
+    index,
+  );
+  assert.deepEqual(pieces, [
+    { min: [-12, 0, -12], max: [-4.1, 6, 12] },
+    { min: [4.1, 0, -12], max: [12, 6, 12] },
+    { min: [-4.1, 0, -12], max: [4.1, 6, -4.1] },
+    { min: [-4.1, 0, 4.1], max: [4.1, 6, 12] },
+  ]);
+  return reads;
+};
+assert.equal(localQueries(256), localQueries(0));
+
+const repeatedRooms = (count: number) => {
+  const base = smokeBuilding('house', 0, 'inn', 0);
+  let visits = 0;
+  const door: StructureOpeningMeta = {
+    kind: 'door',
+    wall: 'north',
+    room: 'a',
+    from: [0, 0, 0],
+    to: [0, 1, 0],
+  };
+  const shared = { ...door, connectsRooms: ['a', 'b'] as const };
+  const openings = new Proxy(
+    [door, shared, shared, { ...door, kind: 'window' as const, room: 'b' }],
+    {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && Number.isInteger(Number(key))) visits++;
+        return Reflect.get(target, key, receiver);
+      },
+    },
+  );
+  const grid: StructureGrid = {
+    ...base.grid,
+    openings,
+    rooms: ['b', 'a'].map((name, i) => ({
+      name,
+      kind: 'room',
+      acousticSpace: 'stone_hall',
+      enclosed: true,
+      from: [i * 2, 0, 0],
+      to: [i * 2 + 1, 1, 1],
+    })),
+  };
+  const buildings = Array.from({ length: count }, (_, i) => ({
+    ...base,
+    grid,
+    placement: {
+      ...base.placement,
+      alias: 'house' + i,
+      position: [i * 64, 10, 0] as const,
+      facingDeg: ([0, 90, 180, 270] as const)[i % 4]!,
+    },
+  }));
+  const settlement: WorldCompiledSettlement = {
+    name: 'fixtures',
+    at: [0, 0],
+    safeZone: 2,
+    radius: 128,
+    padElevation: 10,
+    placements: buildings.map((b) => b.placement),
+  };
+  const { enclosures, firstByBuilding } = collectAmbienceEnclosures(
+    [settlement],
+    new Map([['fixtures', buildings]]),
+    [],
+  );
+  assert.equal(visits, openings.length);
+  assert.equal(enclosures.length, count * 2);
+  for (const { placement } of buildings) {
+    const key = 'fixtures/' + placement.alias;
+    const first = firstByBuilding.get(key)!;
+    assert.deepEqual(
+      enclosures.slice(first, first + 2).map((e) => [e.id, e.openness, e.adjacent]),
+      [
+        [key + '/a', 0.09, [first + 1]],
+        [key + '/b', 0.04, [first]],
+      ],
+    );
+  }
+};
+repeatedRooms(2);
+repeatedRooms(64);
 
 console.log('world ambience rules and shore geometry ok');
