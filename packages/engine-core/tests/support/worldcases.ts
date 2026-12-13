@@ -71,6 +71,7 @@ const base = {
   beds: [],
   presets: { river_flow: { layers: [layer] } },
 };
+export const ambienceFixture = { base, bed, enclosure };
 const asCase = (label: string, doc: Doc, diagnostic?: RegExp): ManifestCase => ({
   label,
   json: JSON.stringify(doc),
