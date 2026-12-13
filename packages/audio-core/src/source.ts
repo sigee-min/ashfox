@@ -294,7 +294,7 @@ const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
   const { value: p, span: pathSpan } = cursor.stringWithSpan();
   if (cursor.name() !== 'as') cursor.fail('expected as after import path');
   const alias = cursor.name(),
-    params = cursor.peek() === '{' ? parseParamBlock(cursor, false) : undefined;
+    params = cursor.peek() === '{' ? parseParamBlock(cursor) : undefined;
   if (params) cursor.tryTake(';');
   else cursor.take(';');
   if (draft.aliases.has(alias)) cursor.fail(`duplicate import alias ${alias}`);
@@ -388,7 +388,7 @@ const parseUnitStatement = (
     return;
   }
   draft.seenNonImport = true;
-  if (first === 'params') Object.assign(draft.params, parseParamBlock(cursor));
+  if (first === 'params') parseParamBlock(cursor, draft.params);
   else if (first === 'voice') parseVoiceDecl(cursor, false, draft);
   else if (first === 'seq') parseSeqNamed(cursor, false, draft);
   else if (HOOK_DECL_KEYWORDS.has(first)) skipHookDeclaration(cursor, draft.hookAliases);

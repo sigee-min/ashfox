@@ -42,12 +42,18 @@ export function roundedScalar(value: unknown) {
   return isSoundDecimal(value) ? value.rounded : value;
 }
 
+const MAX_DECIMAL_DIGITS = 1024;
+export const decimalTooLong = (text: string) =>
+  text.length > MAX_DECIMAL_DIGITS && text.replace(/[^0-9]/g, '').length > MAX_DECIMAL_DIGITS;
+export const decimalLimitMessage = `expected a decimal with at most ${MAX_DECIMAL_DIGITS} digits`;
+
 export const scaleDecimal = (
   text: string,
   unit: string,
   target: string,
   fail: (message: string) => never,
 ): number | SoundDecimal => {
+  if (decimalTooLong(text)) return fail(decimalLimitMessage);
   const parts = exactDecimalParts(text.replace(/^[+-]/, ''), 324);
   if (!parts) return fail('expected a decimal with exponent within ±324');
   const signed = text.startsWith('-') ? -parts.numerator : parts.numerator;

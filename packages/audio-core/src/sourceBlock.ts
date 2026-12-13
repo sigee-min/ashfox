@@ -15,7 +15,7 @@ import {
   skipAshfoxSpace,
   type LineTable,
 } from '@ashfox/internal-contracts';
-import { SOUND_DOCS_HINT, SoundError, SoundSyntaxError } from './validate';
+import { MAX_CONTROL_POINTS, SOUND_DOCS_HINT, SoundError, SoundSyntaxError } from './validate';
 import {
   convertUnitValue,
   parseUnitScalar,
@@ -202,7 +202,11 @@ const parsePt = (cursor: SoundCursor, dim: UnitDim): CurvePt => {
     }
     cursor.offset = start;
   }
-  return { value: parseUnitScalar(cursor, dim) };
+  const value = parseUnitScalar(cursor, dim);
+  if (typeof value === 'object' && '$param' in value && cursor.tryTake(':')) {
+    return { at: { ...value, $dim: 'raw' }, value: parseUnitScalar(cursor, dim) };
+  }
+  return { value };
 };
 
 const readParenInterp = (
@@ -266,6 +270,7 @@ const finishCurve = (
 const readTransition = (
   cursor: SoundCursor,
   dim: UnitDim,
+  path: string,
   domainOvr?: 'linear' | 'log',
   interpOvr?: 'linear' | 'smooth',
   paren = false,
@@ -273,6 +278,9 @@ const readTransition = (
   const pts: CurvePt[] = [],
     easings: (string | undefined)[] = [];
   do {
+    cursor.space();
+    if (pts.length >= MAX_CONTROL_POINTS) cursor.fail(`expected 2..${MAX_CONTROL_POINTS} entries`);
+    cursor.spans.set(`${path}.points[${pts.length}].at`, cursor.offset);
     pts.push(parsePt(cursor, dim));
     const w = cursor.peekWord();
     easings.push(EASINGS.has(w) && !cursor.params.has(w) ? cursor.name() : undefined);
@@ -286,7 +294,7 @@ const readTransition = (
   return finishCurve(cursor, pts, easings, domainOvr, interp, dim);
 };
 
-export const parseCurveOrScalar = (cursor: SoundCursor, dim: UnitDim): unknown => {
+export const parseCurveOrScalar = (cursor: SoundCursor, dim: UnitDim, path: string): unknown => {
   const next = cursor.peek();
   if (next === '{')
     cursor.fail(
@@ -296,15 +304,15 @@ export const parseCurveOrScalar = (cursor: SoundCursor, dim: UnitDim): unknown =
       'sound.legacy-syntax',
     );
   if (next === '(')
-    return (cursor.take('('), readTransition(cursor, dim, undefined, 'linear', true));
+    return (cursor.take('('), readTransition(cursor, dim, path, undefined, 'linear', true));
   const w = cursor.peekWord(),
     mode = CURVE_MODES[w];
   if (mode && /^\w+\s*\(/.test(cursor.source.slice(cursor.offset))) {
     cursor.name();
     cursor.take('(');
-    return readTransition(cursor, dim, mode[0], mode[1], true);
+    return readTransition(cursor, dim, path, mode[0], mode[1], true);
   }
-  return readTransition(cursor, dim);
+  return readTransition(cursor, dim, path);
 };
 
 type Atom = UnitDim | 'enum' | 'bool' | 'voice' | { readonly range: UnitDim };

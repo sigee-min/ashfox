@@ -1,6 +1,12 @@
-import { isSoundDecimal, roundedScalar } from './scalar';
+import { isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
 import type { SoundCursor } from './sourceBlock';
-import { convertUnitValue, isParamRef, type ParamValue, readNumberAndUnit } from './soundUnits';
+import {
+  convertUnitValue,
+  isParamRef,
+  type ParamValue,
+  type UnitDim,
+  readNumberAndUnit,
+} from './soundUnits';
 
 export type SoundParameter =
   { readonly value: string | boolean } | { readonly decimal: string; readonly unit?: string };
@@ -12,28 +18,31 @@ const readParamValue = (cursor: SoundCursor): SoundParameter => {
     return { value: w === 'true' ? true : w === 'false' ? false : w };
   }
   const { num, unit } = readNumberAndUnit(cursor);
-  return { decimal: num, ...(unit ? { unit } : {}) };
+  return Object.freeze({ decimal: num, ...(unit ? { unit } : {}) });
 };
 
 export const parseParamBlock = (
   cursor: SoundCursor,
-  register = true,
+  declarations?: Record<string, SoundParameter>,
 ): Record<string, SoundParameter> => {
   cursor.take('{');
-  const out: Record<string, SoundParameter> = Object.create(null);
+  const out: Record<string, SoundParameter> = declarations ?? Object.create(null);
   cursor.statements(() => {
     const key = cursor.name();
     if (/[A-Z]/.test(key))
       cursor.fail(`camelCase param "${key}" removed`, undefined, undefined, 'sound.legacy-syntax');
-    if (Object.hasOwn(out, key)) cursor.fail(`duplicate param ${key}`);
+    if (Object.hasOwn(out, key)) cursor.fail(`duplicate param ${key}`, undefined, { actual: key });
     cursor.take('=');
     out[key] = readParamValue(cursor);
     cursor.take(';');
-    if (register) cursor.params.add(key);
+    if (declarations) cursor.params.add(key);
   });
   cursor.take('}');
   return out;
 };
+
+// Imports share unchanged bindings, while each override owns a distinct decimal.
+const conversions = new WeakMap<SoundParameter, Map<UnitDim, SoundScalar>>();
 
 const resolveRef = (
   val: ParamValue,
@@ -42,7 +51,18 @@ const resolveRef = (
 ) => {
   const e = params[val.$param];
   if (!e) return fail(`unknown param "${val.$param}"`);
-  return 'decimal' in e ? convertUnitValue(e.decimal, e.unit, val.$dim, fail) : e.value;
+  if (!('decimal' in e)) return e.value;
+  const byDimension = conversions.get(e) ?? new Map<UnitDim, SoundScalar>();
+  const cached = byDimension.get(val.$dim);
+  if (cached !== undefined) return cached;
+  const result = convertUnitValue(e.decimal, e.unit, val.$dim, fail);
+  if (isSoundDecimal(result)) {
+    Object.freeze(result.expression);
+    Object.freeze(result);
+  }
+  byDimension.set(val.$dim, result);
+  conversions.set(e, byDimension);
+  return result;
 };
 
 const resolveValue = (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { suggestClosest, damerauLevenshtein } from '@ashfox/internal-contracts';
-import { parseSoundSource, parseSoundUnit } from '../../src';
+import { parseSoundSource, parseSoundUnit, resolveParamValue, isSoundDecimal } from '../../src';
 
 const source = `ashfox 1 sound demo {
   profile = ui; duration = 1s; seed = 1; sample_rate = 48000hz;
@@ -90,6 +90,40 @@ parseSoundUnit(`ashfox 1 module exact { export design D {
 const names = Array.from({ length: 1000 }, (_, index) => 'track' + index);
 const body = names.map((id) => 'seq ' + id + ' = kit.play;').join('\n');
 const parse = (text: string) => parseSoundUnit('ashfox 1 sound tracks {\n' + text + '\n}');
+for (const between of ['', '} duration = span; params {']) {
+  assert.throws(
+    () => parse(`params { span = 1s; ${between}\n  span = 2s; }`),
+    /ashfox:3:3: duplicate param span/,
+  );
+}
+const scopes = parse(`import "kit.ashfox" as a { span = 2s; }
+import "kit.ashfox" as b { span = 3s; }
+params { span = 1s; } params { level = 0.5; }`);
+const resolve = (params: typeof scopes.params, dim: string) =>
+  resolveParamValue({ $param: 'span', $dim: dim }, params, assert.fail);
+assert.equal(resolve(scopes.params, 'sec'), 1);
+assert.deepEqual(scopes.params.level, { decimal: '0.5' });
+assert.deepEqual(
+  scopes.imports.map((i) => resolve(i.params!, 'sec')),
+  [2, 3],
+);
+const long = '0.' + '3'.repeat(1023);
+const repeated = parse(`params { span = ${long}s; }`).params;
+for (const dim of ['sec', 'ms']) {
+  const first = resolve(repeated, dim);
+  assert.ok(isSoundDecimal(first));
+  assert.equal(first.rounded, dim === 'sec' ? 1 / 3 : 1000 / 3);
+  for (let i = 1; i < 16; i++) assert.equal(resolve(repeated, dim), first);
+}
+assert.throws(() => parse(`params { span =\n  ${long}3s; }`), /ashfox:3:3: .*1024 digits/);
+assert.throws(() => parse(`duration =\n  ${long}3s;`), /ashfox:3:3: .*1024 digits/);
+const knots = Array(16).fill('level').join(' -> ');
+const curveSource = (extra: string) =>
+  parse(`params { level = ${long}; }
+voice v : noise { gain = ${knots}${extra}; }`);
+curveSource('');
+assert.throws(() => curveSource(' ->\n  invalid'), /ashfox:4:3: expected 2\.\.16 entries/);
+
 const has = Set.prototype.has;
 let checks = 0;
 try {

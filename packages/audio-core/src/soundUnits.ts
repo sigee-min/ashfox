@@ -1,4 +1,4 @@
-import { scaleDecimal, type SoundDecimal } from './scalar';
+import { decimalTooLong, decimalLimitMessage, scaleDecimal, type SoundDecimal } from './scalar';
 import { readAshfoxUnitSuffix } from '@ashfox/internal-contracts';
 import { choices, type DiagnosticDetails } from '@ashfox/internal-contracts';
 
@@ -40,6 +40,10 @@ export const readNumberAndUnit = (
   cursor: UnitCursor,
 ): { readonly num: string; readonly unit?: string } => {
   const numStr = cursor.match(/^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'expected number');
+  if (decimalTooLong(numStr)) {
+    cursor.offset -= numStr.length;
+    cursor.fail(decimalLimitMessage);
+  }
   const suf = readAshfoxUnitSuffix(cursor.source, cursor.offset);
   if (!suf) return { num: numStr };
   cursor.offset = suf.next;
