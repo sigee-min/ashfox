@@ -1,3 +1,5 @@
+import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
+import { CAMERA_PATH } from './resources';
 import { attachPreviewCameras } from '../camera/views';
 import { validateAssetDeclarations } from '../../project/directory/declarations';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -82,6 +84,7 @@ export const prepareWorldWorkspaceEntry = (
   files: readonly DirectoryFile[],
   virtualLibraries?: ReadonlyMap<string, string>,
   settings?: AshfoxSettingsOverride,
+  request?: WorldPreviewRequest,
 ): PreparedWorldWorkspace => {
   try {
     const prep = prepareWorkspaceInputs(configuration, files, false, virtualLibraries, settings);
@@ -119,7 +122,15 @@ export const prepareWorldWorkspaceEntry = (
       config,
       entry: target.entry,
       sourcePath: target.path,
-      declarations,
+      declarations: request
+        ? resolveWorldPreviews(declarations, request, {
+            unit: prepared.unit,
+            look: world.look,
+            file: target.path,
+            resolver: prep.cameraFor(filesByPath.get(CAMERA_PATH)?.source),
+            readSource: (path) => filesByPath.get(path)?.source,
+          })
+        : declarations,
       unit: prepared.unit,
       world,
       propModelSources: prepared.propModelSources,

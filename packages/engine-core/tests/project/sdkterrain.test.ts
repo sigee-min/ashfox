@@ -4,6 +4,7 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
+import { updateWorldPomQuality } from '../../../library/sdk/three/core/worldPomTier';
 import { bindWorldRootPom } from '../../../../packages/library/sdk/three/adapters/v185';
 import {
   deduplicateWorldMaterials,
@@ -163,4 +164,34 @@ for (const [first, second] of [
   } as THREE.WebGLRenderer;
   initPartTextures(world, renderer, world);
   assert.deepEqual(uploads, [original]);
+}
+
+{
+  const atlas = makeTerrainAtlas();
+  const material = new THREE.MeshPhysicalMaterial({ map: atlas, roughnessMap: atlas });
+  material.userData.ashfoxTerrainArray = terrainArray;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+  bindWorldRootPom(mesh, mesh, { quality: 'mobile' });
+  const original = material.customProgramCacheKey();
+  for (const tier of ['high', 'mobile'] as const) {
+    updateWorldPomQuality(mesh, tier);
+    assert.equal(material.customProgramCacheKey() === original, tier === 'mobile');
+    const shader = {
+      ...THREE.ShaderLib.physical,
+      uniforms: {},
+    } as THREE.WebGLProgramParametersWithUniforms;
+    material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    assert.ok(
+      shader.fragmentShader.includes(
+        '#define ASHFOX_POM_STEPS ' + LOOK_QUALITY_TIERS[tier].pomSteps + '\n',
+      ),
+    );
+  }
+  material.dispose();
+  const version = material.version;
+  updateWorldPomQuality(mesh, 'high');
+  assert.equal(material.version, version);
+  for (const texture of mesh.userData.__ashfoxArrCache.values()) texture.dispose();
+  mesh.geometry.dispose();
+  atlas.dispose();
 }

@@ -1,4 +1,8 @@
+import { prepareWorldSnapshot } from '@ashfox/asset-build';
+import { sealObservation } from '../../src/observe/prepare';
+import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
+import { presetLook } from '../../src/observe/studioLook';
 import { buildPreviewView } from '../../src/observe/worldView';
 import assert from 'node:assert/strict';
 import { runInThisContext } from 'node:vm';
@@ -21,6 +25,7 @@ const framing = {
 const { fov: expectedFov, ...viewFraming } = framing;
 const declaredFraming = {
   ...viewFraming,
+  resolvedLook: presetLook('sunlit_voxel'),
   resolvedCamera: testCameraResolver().resolve('world_preview', 0, { fov: expectedFov }),
 };
 
@@ -105,17 +110,17 @@ const verifyBundledLifeUpdate = async (): Promise<void> => {
   assert.equal(group.visible, true);
 };
 
-// Model and structure lenses are recorded but their runtime adoption is later;
-// projecting them into the world-only ViewOptions.fov would reject those previews.
+// Preserve the complete lens across the view boundary.
 for (const viewKind of ['model', 'structure'] as const) {
   const view = buildPreviewView({
     name: 'asset',
     resolvedCamera: testCameraResolver().resolve(viewKind, 0),
   });
-  assert.equal(view.fov, undefined);
+  assert.equal(view.resolvedCamera?.viewKind, viewKind);
 }
 
-for (const { preview } of cases) assert.equal(buildPreviewView(preview).fov, expectedFov);
+for (const { preview } of cases)
+  assert.equal(buildPreviewView(preview).resolvedCamera?.fov, expectedFov);
 
 const run = async (): Promise<void> => {
   await verifyBundledLifeUpdate();
@@ -134,7 +139,8 @@ const run = async (): Promise<void> => {
             ...servers,
             camPos: framing.position,
             lookAt: framing.target,
-            fovDeg: framing.fov,
+            resolvedCamera: preview.resolvedCamera,
+            resolvedLook: preview.resolvedLook,
             stage: preview.stage,
             look: expectedLook,
           });
@@ -161,3 +167,33 @@ run().catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
+
+{
+  const { writeWorldPreview } = require('../../../site/src/studio/camera.js') as {
+    writeWorldPreview: (text: string, name: string, key: string, value: string) => string;
+  };
+  const source = `ashfox 1 world tidal_glass {
+ terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
+ region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
+}`;
+  const defaultView = (text: string, controls?: ReturnType<typeof readRenderControls>) => {
+    const snapshot = sealObservation({ source: text, name: 'tidal_glass.ashfox' });
+    return prepareWorldSnapshot(snapshot, undefined, {
+      previewViews: ['default'],
+      controls,
+    }).declarations.previews.find((p) => p.name === 'default')!;
+  };
+  const implicit = defaultView(
+    source,
+    readRenderControls({ cameraPreset: 'portrait_subject', quality: 'high' }),
+  );
+  const explicit = defaultView(
+    writeWorldPreview(
+      writeWorldPreview(source, 'default', 'preset', 'portrait_subject'),
+      'default',
+      'quality',
+      'high',
+    ),
+  );
+  assert.equal(JSON.stringify(implicit), JSON.stringify(explicit));
+}

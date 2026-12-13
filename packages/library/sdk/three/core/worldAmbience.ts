@@ -201,6 +201,10 @@ function ambienceVoices(
     buses.prune([]);
   }
   return {
+    setQuality(quality: LookQualityTier) {
+      limit = LOOK_QUALITY_TIERS[quality].ambientVoicesMax;
+      pending.length = 0;
+    },
     advance(now: number) {
       releaseFinished(voices, now);
       while (pending.length && voices.size < limit) play(pending.shift()!, now);
@@ -254,5 +258,12 @@ export async function createWorldAmbience(
     voices.dispose();
     if (listener.parent === attached) listener.removeFromParent();
   }
-  return { update, dispose };
+  return {
+    update,
+    dispose,
+    setQuality(quality: LookQualityTier) {
+      voices.setQuality(quality);
+      next = 0;
+    },
+  };
 }

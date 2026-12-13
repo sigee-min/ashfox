@@ -1,4 +1,5 @@
 import { bindAtlasPom, hasAtlasBounds, installPomMaterialHook, unbindAtlasPom } from './atlasPom';
+import { bindPomTier, refreshPomTier } from './worldPomTier';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
@@ -361,23 +362,23 @@ function bindWorldMaterialPom(
   }
   const waterTuning = options?.waterTuning ?? WORLD_WATER_TUNING;
   const tier: LookQualityTier = options?.quality ?? 'balanced';
-  const qualitySpec: LookQualitySpec = LOOK_QUALITY_TIERS[tier];
+  if (refreshPomTier(worldRoot, std, tier)) return std;
   const bundle = resolveAshfoxTerrainArray(std, worldRoot);
   if (!bundle) return std;
   const physical = terrainPhysicalMaterial(std);
   disposeDuplicateAtlasTextures(physical, worldRoot, protectedTexs);
   const ud = physical.userData as Record<string, unknown>;
-  const relief =
-    bundle.ormh && qualitySpec.pomSteps
-      ? `|pom:${qualitySpec.pomSteps}:${qualitySpec.pomShadowSteps}`
-      : '';
-  const tag = (tier === 'balanced' ? 'terrainArr' : `terrainArr:${tier}`) + relief;
-  if (ud.__ashfoxTerrainArr === bundle.base && ud.__ashfoxTerrainTier === tag) return physical;
+  const program = bindPomTier(worldRoot, physical, Boolean(bundle.ormh), tier);
   ud.__ashfoxTerrainArr = bundle.base;
-  ud.__ashfoxTerrainTier = tag;
   ud.__ashfoxPomBound = true;
-  installPomMaterialHook(physical, tag, (shader) =>
-    injectAshfoxTerrainArrayShader(shader, bundle, waterTuning, qualitySpec, options?.sunElevation),
+  installPomMaterialHook(physical, program.tag, (shader) =>
+    injectAshfoxTerrainArrayShader(
+      shader,
+      bundle,
+      waterTuning,
+      program.quality(),
+      options?.sunElevation,
+    ),
   );
   return physical;
 }

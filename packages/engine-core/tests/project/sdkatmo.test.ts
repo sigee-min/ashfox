@@ -11,7 +11,7 @@ import {
   WORLD_SKY_FRAGMENT_GLSL,
   WORLD_WATER_TUNING,
 } from '../../src/exports/worldSdk';
-import { WORLD_WIRE_FIXTURE } from './worldwirefix';
+import { verifyWorldIntent } from '../support/worldintent';
 import type {
   AshfoxWorldAtmosphere,
   AshfoxWorldTimeStage,
@@ -199,13 +199,13 @@ const run = async (): Promise<void> => {
     noShadowAtmo.dispose();
     assert.equal(scene.getObjectByName('ashfoxWorldSunLight'), undefined);
     verifyNightFill(createAtmo);
+    await verifyWorldIntent(mod.exports);
   } finally {
     THREE.CubeCamera.prototype.update = origCubeUpdate;
     THREE.PMREMGenerator.prototype.fromCubemap = origFromCubemap;
   }
   origEnv.dispose();
   verifyPhase5QualityAndAtmo(mod.exports);
-  await verifyDisableAtmosphereOpt(mod.exports);
 };
 
 type CreateAtmo = (
@@ -422,60 +422,6 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
     THREE.CubeCamera.prototype.update = origCubeUpdate;
     THREE.PMREMGenerator.prototype.fromCubemap = origFromCubemap;
   }
-};
-
-const verifyDisableAtmosphereOpt = async (exportsObj: Record<string, unknown>): Promise<void> => {
-  const createRt = exportsObj.createAshfoxRuntime as (opts: {
-    scene: THREE.Scene;
-    loader: { loadAsync: (u: string) => Promise<{ scene: THREE.Group; animations: [] }> };
-    renderer: Record<string, unknown>;
-    manifest: { name: string; assets: unknown[] };
-  }) => {
-    loadWorld: (
-      id: string,
-      opts: Record<string, unknown>,
-    ) => Promise<{
-      atmosphere?: unknown;
-      dispose: () => void;
-    }>;
-    dispose: () => void;
-  };
-  const rtScene = new THREE.Scene();
-  const hGroup = new THREE.Group();
-  hGroup.add(new THREE.Mesh(new THREE.BoxGeometry(4, 1, 4), new THREE.MeshStandardMaterial()));
-  const fakeRenderer = {
-    setClearColor: () => undefined,
-    toneMapping: THREE.NoToneMapping,
-    toneMappingExposure: 1,
-  };
-  const rt = createRt({
-    scene: rtScene,
-    loader: { loadAsync: async () => ({ scene: hGroup, animations: [] }) },
-    renderer: fakeRenderer,
-    manifest: { name: 'test', assets: [] },
-  });
-  const worldManifest = {
-    ...WORLD_WIRE_FIXTURE,
-    id: 'test_world',
-    size: 64,
-    chunkSize: 64,
-    chunksPerAxis: 1,
-    horizonFile: 'horizon.glb',
-    chunks: [],
-    worldState: {
-      defaultStage: 'noon',
-      timeStages: [],
-      weatherPresets: [],
-    },
-  };
-  const world = await rt.loadWorld('test_world', {
-    manifest: worldManifest,
-    enableAtmosphere: false,
-    renderer: fakeRenderer,
-  });
-  assert.equal(world.atmosphere, undefined);
-  world.dispose();
-  rt.dispose();
 };
 
 const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })

@@ -509,11 +509,11 @@ export function createWorldLighting(
   const group = new THREE.Group();
   group.name = 'ashfoxWorldLights';
   root.add(group);
-  const { count, shadows, faceBudget } = resolveLightPoolBudget(state, options);
-  const pointShadows = createWorldPointShadows(faceBudget);
-  const slots = Array.from({ length: count }, () => createPointSlot(group));
+  let { count, shadows, faceBudget } = resolveLightPoolBudget(state, options);
+  let pointShadows = createWorldPointShadows(faceBudget);
+  let slots = Array.from({ length: count }, () => createPointSlot(group));
   const index = binWorldLights(state);
-  const selection = createLightSelectionScratch(count);
+  let selection = createLightSelectionScratch(count);
   const location = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   const windows = new Map<THREE.Material, StagedMaterial>();
@@ -539,8 +539,28 @@ export function createWorldLighting(
           visitor(light);
       }
     },
-    attachPointShadows: pointShadows.attach,
-    renderPointShadows: pointShadows.renderShadows,
+    attachPointShadows(scene: THREE.Scene) {
+      pointShadows.attach(scene);
+    },
+    renderPointShadows(...args: Parameters<typeof pointShadows.renderShadows>) {
+      pointShadows.renderShadows(...args);
+    },
+    setQuality(quality: LookQualityTier, scene: THREE.Scene) {
+      const budget = resolveLightPoolBudget(state, { ...options, quality });
+      if (budget.count === count && budget.shadows === shadows && budget.faceBudget === faceBudget)
+        return;
+      pointShadows.dispose();
+      for (const slot of slots) {
+        slot.light.removeFromParent();
+        slot.light.dispose();
+      }
+      ({ count, shadows, faceBudget } = budget);
+      pointShadows = createWorldPointShadows(faceBudget);
+      pointShadows.attach(scene);
+      slots = Array.from({ length: count }, () => createPointSlot(group));
+      selection = createLightSelectionScratch(count);
+      initial = true;
+    },
     setStage(next: string) {
       stage = next;
       for (const window of windows.values()) window.apply(stage);

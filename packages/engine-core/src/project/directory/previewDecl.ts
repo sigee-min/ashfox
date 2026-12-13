@@ -1,6 +1,7 @@
 import {
   LOOK_PRESET_IDS,
   type LookPresetId,
+  type ResolvedLook,
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../../packages/library/sdk/spec/look';
@@ -53,6 +54,7 @@ export interface DeclaredPreviewSpec {
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
   readonly resolvedCamera?: ResolvedCamera;
+  readonly resolvedLook?: ResolvedLook;
   readonly quality?: LookQualityTier;
   readonly weather?: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
   readonly wetness?: number;

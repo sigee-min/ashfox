@@ -48,6 +48,8 @@ interface SourceArgs {
 }
 
 interface ParsedCommon extends SourceArgs {
+  readonly cameraPreset?: string;
+  readonly cameraSet?: readonly string[];
   readonly look?: string;
   readonly quality?: string;
   readonly output?: string;
@@ -57,6 +59,8 @@ interface ParsedCommon extends SourceArgs {
 }
 
 interface ParseState {
+  cameraPreset?: string;
+  cameraSet?: string[];
   look?: string;
   quality?: string;
   file?: string;
@@ -107,6 +111,8 @@ const applyValueToken = (
     throw new BuildFailure('observe.arguments', 'Missing or unknown option: ' + arg, 2);
   }
   if (arg === '--name') state.name = setOnce(state.name, nextArg, '--name');
+  else if (arg === '--camera') state.cameraPreset = setOnce(state.cameraPreset, nextArg, arg);
+  else if (arg === '--camera-set') (state.cameraSet ??= []).push(nextArg);
   else if (arg === '--look') state.look = setOnce(state.look, nextArg, arg);
   else if (arg === '--quality') state.quality = setOnce(state.quality, nextArg, arg);
   else if (arg === '--output') state.output = setOnce(state.output, nextArg, '--output');
@@ -262,9 +268,9 @@ const writeMedia = async (media: Media, output: string | undefined, signal: Abor
 };
 
 const parseRenderArgs = (args: readonly string[]) => {
-  const { look, quality, ...parsed } = parseArgs(args, 'render');
+  const { look, quality, cameraPreset, cameraSet, ...parsed } = parseArgs(args, 'render');
   try {
-    return { ...parsed, controls: readRenderControls({ look, quality }) };
+    return { ...parsed, controls: readRenderControls({ look, quality, cameraPreset, cameraSet }) };
   } catch (error) {
     throw new BuildFailure(
       'observe.arguments',
@@ -298,6 +304,7 @@ export const runMediaCommand = async (
       signal,
       {
         previewViews: parsed.views,
+        controls: parsed.controls,
         ...(!input.equipment ? { warmupChannel: warmup.channel } : {}),
       },
       input.file,

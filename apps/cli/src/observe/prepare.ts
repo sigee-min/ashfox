@@ -268,11 +268,12 @@ const prepareWorldView = async (
   snapshot: Snapshot,
   {
     previewViews,
+    controls,
     warmupChannel,
   }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
-  const prepared = prepareWorldSnapshot(snapshot);
+  const prepared = prepareWorldSnapshot(snapshot, undefined, { previewViews, controls });
   await traceRender('world compiled');
   if (warmupChannel && canWarmupWorldRenderer(prepared.declarations, previewViews))
     notifyRendererWarmup(warmupChannel);

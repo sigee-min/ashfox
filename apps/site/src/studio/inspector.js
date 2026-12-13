@@ -1,3 +1,4 @@
+import { mountCameraPanel } from './camera.js';
 import { formatByteSize } from '../../../../scripts/landing/build/specs.js';
 import { highlightAshfox } from './highlight.js';
 import { buildAgentPrompt, buildUseSnippets } from './snippets.js';
@@ -59,6 +60,7 @@ const specRowsForEntry = (entry, copy) => {
 };
 
 const queryInspectorElements = (root) => ({
+  camera: root.querySelector('[data-camera-panel]'),
   dock: root.querySelector('[data-studio-inspector]'),
   titleEl: root.querySelector('[data-inspector-title]'),
   // The live region announces only the selected title, never the source or snippets.
@@ -158,11 +160,23 @@ const renderUsePanel = (els, entry, { lang, copy, agentGuideUrl }) => {
   }
 };
 
-// The loading state object is also the request identity. Only the current request
-// may publish its result or populate the success-only cache.
+const showCameraPanel = (els, state, entry, copy) => {
+  const panel = els.camera;
+  if (!panel || state.source.status !== 'ready' || entry.domain !== 'world') return;
+  mountCameraPanel(panel, state.source.text, (text) => {
+    if (state.activeEntry !== entry) return;
+    state.sourceCache.set(entry.sourceHref, text);
+    state.source = { status: 'ready', text };
+    renderSourceView(els, state, copy);
+  });
+  panel.hidden = false;
+};
+
+// Only the current request may publish its result or populate the success-only cache.
 const loadSource = async (els, state, entry, copy) => {
   if (state.sourceCache.has(entry.sourceHref)) {
     state.source = { status: 'ready', text: state.sourceCache.get(entry.sourceHref) };
+    showCameraPanel(els, state, entry, copy);
     renderSourceView(els, state, copy);
     return;
   }
@@ -182,11 +196,13 @@ const loadSource = async (els, state, entry, copy) => {
   if (state.source !== request) return;
   if (result.status === 'ready') state.sourceCache.set(entry.sourceHref, result.text);
   state.source = result;
+  showCameraPanel(els, state, entry, copy);
   renderSourceView(els, state, copy);
 };
 
 const renderAssetInspector = async (els, state, entry, ctx) => {
   state.activeEntry = entry;
+  if (els.camera) els.camera.hidden = true;
   resetCopyButton(els.copyPromptBtn, ctx.copy.studioCopyPrompt);
   resetCopyButton(els.copySourceBtn, ctx.copy.copy);
   if (!els.dock || !entry) {

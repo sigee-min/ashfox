@@ -6,7 +6,11 @@ import {
 } from '@ashfox/engine-core';
 import { DEFAULT_VIEW, type ViewOptions } from '@ashfox/render-core/observation/contract';
 
-const DEFAULT_WORLD_FOV_DEG = 46;
+export const worldIntent = (view: Pick<ViewOptions, 'resolvedCamera' | 'resolvedLook'>) => {
+  const { resolvedCamera, resolvedLook } = view;
+  if (!resolvedCamera || !resolvedLook) throw new Error('Missing resolved world preview');
+  return { resolvedCamera, resolvedLook };
+};
 
 /** Azimuths (degrees) for cardinal world preview camera presets. */
 export const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], number>> = {
@@ -19,11 +23,10 @@ export const WORLD_DIRECTIONAL_AZIMUTH: Partial<Record<ViewOptions['camera'], nu
 /** Merges a declared preview spec onto `DEFAULT_VIEW`. */
 export const buildPreviewView = (spec?: DeclaredPreviewSpec): ViewOptions => {
   if (!spec) return DEFAULT_VIEW;
-  const { name: _name, kind: _kind, resolvedCamera, ...fields } = spec;
+  const { name: _name, kind: _kind, ...fields } = spec;
   return {
     ...DEFAULT_VIEW,
     ...fields,
-    ...(resolvedCamera?.viewKind === 'world_preview' ? { fov: resolvedCamera.fov } : {}),
   };
 };
 
@@ -42,7 +45,7 @@ export const resolveWorldViewCamera = (world: WorldProduct, v: ViewOptions): Wor
   return {
     camPos,
     lookAt,
-    fovDeg: v.fov ?? DEFAULT_WORLD_FOV_DEG,
+    fovDeg: worldIntent(v).resolvedCamera.fov,
     aspect: v.width / Math.max(1, v.height),
   };
 };

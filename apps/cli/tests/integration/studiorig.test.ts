@@ -184,6 +184,50 @@ async function checkRenderArguments(): Promise<void> {
     await assert.rejects(render(flag), /Missing/);
     await assert.rejects(render(flag, 'x', flag, 'y'), /Duplicate/);
   }
+  const { parseWorldSource } =
+    require('@ashfox/engine-core') as typeof import('@ashfox/engine-core');
+  for (const [flag, value, field] of [
+    ['--camera', 'unknown', 'preset = unknown'],
+    ['--camera-set', 'unknown=5', 'unknown = 5'],
+  ] as const) {
+    let diagnostic = '';
+    try {
+      parseWorldSource(
+        'ashfox 1 world invalid { preview { camera { ' + field + '; } } }',
+        'invalid.ashfox',
+      );
+    } catch (error) {
+      diagnostic = (error as { diagnostics: { message: string }[] }).diagnostics[0]!.message;
+    }
+    assert.match(diagnostic, /camera/i);
+    await assert.rejects(render(flag, value), { message: diagnostic });
+  }
+  for (const key of ['distance', 'max_coc_px', 'preset', 'ev_compensation', 'constructor']) {
+    await assert.rejects(render('--camera-set', key + '=1'), /Unknown camera field/);
+  }
+  await assert.rejects(
+    render('--camera-set', 'fov=51', '--camera-set', 'fov=45'),
+    /Duplicate camera field/,
+  );
+  await assert.rejects(
+    render(
+      '--camera',
+      'portrait_subject',
+      '--camera-set',
+      'aperture=2',
+      '--camera-set',
+      'ev=-1',
+      '--camera-set',
+      'focus=subject',
+      '--camera-set',
+      'fov=60',
+      '--view',
+      'a',
+      '--view',
+      'b',
+    ),
+    /Multiple --view/,
+  );
   // Valid controls reach output validation before any source or browser is opened.
   for (const look of studioPresets)
     await assert.rejects(

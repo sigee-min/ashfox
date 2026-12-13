@@ -20,7 +20,7 @@ import { ChromeRenderer } from '../../../src/observe/chrome';
 import { prepare, prepareObservation, sealObservation } from '../../../src/observe/prepare';
 import { resolveValidatedPreviewView } from '../../../src/observe/viewValidation';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
-import { resolveWorldViewCamera } from '../../../src/observe/worldView';
+import { resolveWorldViewCamera, worldIntent } from '../../../src/observe/worldView';
 import { startPreparedWorldAssetServer } from '../../../src/observe/worldAssets';
 
 const { SDK_TEXT_LOADERS } = require('../../../../../scripts/shared/sdkLibrary') as {
@@ -41,7 +41,9 @@ export type SharedViews = readonly [string, ...string[]];
 
 /** The camera `ashfox render <world> --view <name>` resolves for a declared perspective view. */
 export const declaredWorldShot = (
-  prepared: Pick<Prepared, 'declarations'>,
+  prepared: Pick<Prepared, 'declarations' | 'product' | 'worldView'> & {
+    readonly world?: WorldProduct;
+  },
   name: string,
 ): WorldShot => {
   const spec = prepared.declarations.previews.find((preview) => preview.name === name);
@@ -50,7 +52,14 @@ export const declaredWorldShot = (
   return {
     camPos: spec.position,
     lookAt: spec.target,
-    ...(spec.resolvedCamera ? { fovDeg: spec.resolvedCamera.fov } : {}),
+    ...worldIntent({
+      ...spec,
+      resolvedLook:
+        spec.resolvedLook ??
+        prepared.world?.look ??
+        prepared.worldView?.world.look ??
+        (prepared.product?.kind === 'world' ? prepared.product.world.look : undefined),
+    }),
     ...(spec.stage && spec.stage !== 'final' ? { stage: spec.stage } : {}),
     look: resolveWorldObservationLook(spec),
     width: spec.width,
@@ -211,11 +220,11 @@ export const startWorldCapture = async (file: string, views: SharedViews) => {
           false,
         );
         assert.ok(!gif && view.camera === 'perspective', 'expected a perspective still');
-        const { camPos, lookAt, fovDeg } = resolveWorldViewCamera(world, view);
+        const { camPos, lookAt } = resolveWorldViewCamera(world, view);
         return {
           camPos,
           lookAt,
-          fovDeg,
+          ...worldIntent(view),
           ...(view.stage !== 'final' ? { stage: view.stage } : {}),
           look: resolveWorldObservationLook(view),
           transparent: view.background === 'transparent',

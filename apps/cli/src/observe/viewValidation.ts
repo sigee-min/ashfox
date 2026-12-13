@@ -107,9 +107,9 @@ const assertStageAndFramingOptions = (kind: Prepared['kind'], v: ViewOptions): v
   if (kind !== 'sprite' && kind !== 'world' && v.stage !== 'final') {
     throw new BuildFailure('observe.option', 'stage requires a sprite or world source', 2);
   }
-  const hasWorldCam = v.position !== undefined || v.target !== undefined || v.fov !== undefined;
+  const hasWorldCam = v.position !== undefined || v.target !== undefined;
   if (kind !== 'world' && hasWorldCam) {
-    throw new BuildFailure('observe.option', 'position, target, and fov require a world source', 2);
+    throw new BuildFailure('observe.option', 'position and target require a world source', 2);
   }
 };
 
@@ -158,7 +158,10 @@ export const resolveValidatedPreviewView = (
     );
   }
   const gif = spec?.kind === 'gif';
-  const view = { ...buildPreviewView(spec), ...controls };
+  const { cameraOverrides, ...lighting } = controls ?? {};
+  const view = { ...buildPreviewView(spec), ...lighting };
+  if (cameraOverrides && (kind !== 'world' || view.camera === 'top'))
+    throw new BuildFailure('observe.option', 'Camera overrides require a 3D world preview', 2);
   assertRenderOptions(kind, hasEquipment, view, gif);
   return { view, gif };
 };

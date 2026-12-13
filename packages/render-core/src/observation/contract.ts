@@ -1,4 +1,10 @@
 import { LOOK_PRESET_IDS, type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
+import {
+  readCameraOverrides,
+  unknownCameraField,
+  type CameraOverrides,
+  type ResolvedCamera,
+} from '../../../../packages/library/sdk/spec/camera';
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
 import {
   LOOK_QUALITY_TIERS,
@@ -29,7 +35,8 @@ export interface ViewOptions {
   readonly texture?: string;
   readonly position?: readonly [number, number, number];
   readonly target?: readonly [number, number, number];
-  readonly fov?: number;
+  readonly resolvedCamera?: ResolvedCamera;
+  readonly resolvedLook?: ResolvedLook;
   readonly quality?: DeclaredPreviewSpec['quality'];
   readonly weather?: DeclaredPreviewSpec['weather'];
   readonly wetness?: number;
@@ -38,11 +45,32 @@ export interface ViewOptions {
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
 }
 
-export type RenderControls = Pick<ViewOptions, 'look' | 'quality'>;
+export type RenderControls = Pick<ViewOptions, 'look' | 'quality'> & {
+  readonly cameraOverrides?: CameraOverrides;
+};
+
+const readCameraControls = (
+  preset: string | undefined,
+  assignments: readonly string[],
+): CameraOverrides => {
+  const fields: Record<string, unknown> = Object.create(null);
+  if (preset !== undefined) fields.preset = preset;
+  for (const assignment of assignments) {
+    const [key, raw, ...rest] = assignment.split('=').map((value) => value.trim());
+    if (!key || !raw || rest.length) throw new Error('Expected --camera-set key=value');
+    if (!['fov', 'aperture', 'focus', 'ev'].includes(key)) throw new Error(unknownCameraField(key));
+    const field = key === 'ev' ? 'ev_compensation' : key;
+    if (Object.hasOwn(fields, field)) throw new Error('Duplicate camera field "' + field + '"');
+    fields[field] = key === 'focus' ? raw : Number(raw);
+  }
+  return readCameraOverrides(fields);
+};
 
 export const RENDER_QUALITY = 'high';
 
 export const readRenderControls = (input: {
+  readonly cameraPreset?: string;
+  readonly cameraSet?: readonly string[];
   readonly look?: string;
   readonly quality?: string;
 }): RenderControls => {
@@ -50,7 +78,15 @@ export const readRenderControls = (input: {
   if (look !== undefined && !isLookPreset(look)) throw new Error(`Invalid look "${look}"`);
   if (quality !== undefined && !isQualityTier(quality))
     throw new Error(`Invalid quality "${quality}"`);
-  return { ...(look && { look }), ...(quality && { quality }) };
+  const cameraOverrides =
+    input.cameraPreset !== undefined || input.cameraSet?.length
+      ? readCameraControls(input.cameraPreset, input.cameraSet ?? [])
+      : undefined;
+  return {
+    ...(cameraOverrides && { cameraOverrides }),
+    ...(look && { look }),
+    ...(quality && { quality }),
+  };
 };
 
 const isLookPreset = (value: string): value is NonNullable<ViewOptions['look']> =>
@@ -73,10 +109,10 @@ export interface WorldObservationPayload {
   readonly structures?: Readonly<Record<string, string>>;
   readonly camPos: readonly [number, number, number];
   readonly lookAt: readonly [number, number, number];
-  readonly fovDeg?: number;
+  readonly resolvedCamera: ResolvedCamera;
   readonly stage?: string;
   readonly look: WorldObservationLook;
-  readonly resolvedLook?: ResolvedLook;
+  readonly resolvedLook: ResolvedLook;
   readonly transparent?: boolean;
 }
 
