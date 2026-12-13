@@ -1,3 +1,4 @@
+import { isSoundDecimal } from './scalar';
 import { soundSchemas } from './schema';
 import {
   SOUND_PROFILES,
@@ -176,7 +177,7 @@ const readVoiceEq = (raw: unknown, path: string): VoiceEqSpec => {
 };
 
 const readVoiceDrive = (raw: unknown, path: string): VoiceDriveSpec => {
-  if (typeof raw === 'number') return number(raw, 0, 10, path);
+  if (isSoundDecimal(raw) || typeof raw === 'number') return number(raw, 0, 10, path);
   const d = soundBlock(raw, soundSchemas.drive, path);
   return {
     amount: number(d.amount, 0, 10, `${path}.amount`),

@@ -1,3 +1,4 @@
+import { isSoundDecimal } from './scalar';
 import {
   readDeclaration,
   loweredBlock,
@@ -69,7 +70,7 @@ export const number = (
 ): number => {
   const result = readLiteral(
     { kind: 'number', unit: 'none', min, max, integer },
-    literalExpression(value),
+    isSoundDecimal(value) ? value.expression : literalExpression(value),
   );
   if (!result.value)
     return fail(

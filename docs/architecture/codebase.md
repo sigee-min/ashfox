@@ -260,6 +260,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   the repeated assignment.
 - **Sound**: parsed in `project/sound/`, synthesized through pure true-stereo DSP in
   `packages/audio-core` (`sourceFactory.ts` source registry), and checked against profile budgets (`impact | foley | creature | magic | ui | ambient`).
+  Sound literals retain exact decimal values through unit conversion, integer checks and
+  bounds validation. Recipe diagnostics use source declaration indexes even when validation
+  sorts names. Worker recipes carry validated numeric values in source order.
   World ambience presets require distinct sound import aliases. The compiler reports
   the second import before resolving voices.
 - **Structure**: parsed in `project/structure/`, evaluated via `StructureOpContext`
@@ -288,6 +291,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   a profile with `buildUrbanNightLight` and generating the Three.js SDK. Each ID has one positive finite weight.
   The generated SDK includes those registrations and accepts additional registrations before
   loading lights. The pool ranks lights by weighted distance and rejects unknown IDs.
+  It skips fixtures with invalid coordinates or nonpositive or nonfinite power. Repeated
+  structure placements share local enclosure queries. Compiled fixtures take precedence
+  over matching runtime mounts.
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `packages/library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.

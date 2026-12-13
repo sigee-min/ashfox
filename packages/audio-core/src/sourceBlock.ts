@@ -1,4 +1,6 @@
+import { SoundDecimal, isSoundDecimal } from './scalar';
 import {
+  ashfoxNumberRatio,
   createLineTable,
   spanInLineTable,
   readDeclaration,
@@ -102,7 +104,8 @@ export class SoundCursor {
   report(error: unknown): never {
     if (error instanceof SoundError) {
       let p = error.path;
-      while (!this.spans.has(p) && p.includes('.')) p = p.slice(0, p.lastIndexOf('.'));
+      while (!this.spans.has(p) && p.includes('.'))
+        p = p.slice(0, Math.max(p.lastIndexOf('.'), p.lastIndexOf('[')));
       this.offset = this.spans.get(p) ?? 0;
     }
     const hint = error instanceof SoundError ? (error.hint ?? SOUND_DOCS_HINT) : SOUND_DOCS_HINT;
@@ -130,8 +133,8 @@ const CURVE_MODES: Record<string, readonly ['linear' | 'log', 'linear' | 'smooth
   smooth: ['linear', 'smooth'],
 };
 interface CurvePt {
-  at?: number | ParamValue;
-  value: number | ParamValue;
+  at?: number | SoundDecimal | ParamValue;
+  value: number | SoundDecimal | ParamValue;
 }
 
 const parsePt = (cursor: SoundCursor, dim: UnitDim): CurvePt => {
@@ -167,8 +170,9 @@ const curveValues = (cursor: SoundCursor, pts: readonly CurvePt[]) => {
       kind: 'transition',
       span,
       steps: pts.map(({ value }) => ({
-        value:
-          typeof value === 'number'
+        value: isSoundDecimal(value)
+          ? { ...value.expression, span }
+          : typeof value === 'number'
             ? { kind: 'scalar', value, span }
             : { kind: 'path', value: value.$param, span },
       })),
@@ -189,7 +193,11 @@ const finishCurve = (
   if (hasAt && pts.some((p) => p.at === undefined)) cursor.fail('mixed curve knot times');
   if (!hasAt) pts.forEach((p, i) => (p.at = i / (pts.length - 1)));
   const values = curveValues(cursor, pts);
-  const isPos = pts.every((p) => typeof p.value !== 'number' || p.value > 0);
+  const isPos = pts.every((p) =>
+    isSoundDecimal(p.value)
+      ? p.value.expression.numerator > 0n
+      : typeof p.value !== 'number' || p.value > 0,
+  );
   const anySmooth = easings.some((e) => e !== undefined && SMOOTH_EASINGS.has(e));
   return {
     domain: domainOvr ?? (dim === 'hz' && isPos ? 'log' : 'linear'),
@@ -248,9 +256,11 @@ const literal = (cursor: SoundCursor, dim: UnitDim): DeclarationExpression => {
   const start = cursor.offset;
   const value = parseUnitScalar(cursor, dim);
   const span = cursor.span(start);
-  return typeof value === 'number'
-    ? { kind: 'scalar', value, span }
-    : { kind: 'path', value: value.$param, span };
+  return isSoundDecimal(value)
+    ? { ...value.expression, span }
+    : typeof value === 'number'
+      ? { kind: 'scalar', value, span }
+      : { kind: 'path', value: value.$param, span };
 };
 
 const tokenValue = (cursor: SoundCursor, atom: Atom): DeclarationExpression => {
@@ -274,6 +284,7 @@ const tokenValue = (cursor: SoundCursor, atom: Atom): DeclarationExpression => {
 const bindAtom = (value: DeclarationExpression, atom: Atom): unknown => {
   if (atom === 'voice' && value.kind === 'string' && value.value.includes('.'))
     return { $ref: value.value };
+  if (value.kind === 'number') return new SoundDecimal(value, ashfoxNumberRatio(value));
   if (value.kind === 'path') return { $param: value.value, $dim: atom === 'enum' ? 'raw' : atom };
   if (value.kind === 'boolean' || value.kind === 'scalar' || value.kind === 'string')
     return value.value;
@@ -302,10 +313,23 @@ const lookupAtom = (
   if (Object.hasOwn(atoms, key)) return atoms[key]![1];
   return cursor.fail(`unknown ${id} field "${key}"${soundDidYouMean(key, Object.keys(atoms))}`);
 };
+const recordAssignment = (
+  cursor: SoundCursor,
+  path: string | undefined,
+  target: string,
+  pos: number,
+) => {
+  if (!path) return;
+  const field = target.startsWith('vary_')
+    ? 'vary.' + (target === 'vary_pitch' ? 'pitchCents' : target.slice(5))
+    : target;
+  cursor.spans.set(`${path}.${field}`, pos);
+};
 export const soundAssignments = (
   cursor: SoundCursor,
   id: string,
   atoms?: Record<string, AtomSpec>,
+  path?: string,
 ): Record<string, unknown> => {
   const start = cursor.offset;
   if (cursor.peek() !== '{') cursor.fail(`sound.legacy-syntax: ${id} requires { ... } block`);
@@ -322,6 +346,7 @@ export const soundAssignments = (
     cursor.take('=');
     const value = tokenValue(cursor, atom);
     cursor.take(';');
+    recordAssignment(cursor, path, atoms?.[key]?.[0] ?? key, pos);
     entries.push({ key, value, span: cursor.span(pos) });
   }
   cursor.take('}');
