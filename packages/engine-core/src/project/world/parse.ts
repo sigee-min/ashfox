@@ -11,7 +11,7 @@ import {
   type ParsedLookBlock,
 } from '../directory/lookDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
-import { parseLexedProgram } from '../program/syntax/blockParser';
+import { parseAshfoxTokens, parseLexedProgram } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
 import { assertWellFormedSourceText } from '../workspace/path';
 import type { SourceSpan } from '../source/contract';
@@ -256,7 +256,10 @@ const parseTopWorldDecl = (source: string, file: string): AshfoxTopDecl => {
     tokens[2]?.kind === 'identifier' &&
     tokens[2].value === 'world';
   if (isWorldTop) tokens[2] = { ...tokens[2]!, value: 'module' };
-  const parsed = parseLexedProgram({ ...lexical, tokens }, source, file);
+  // Worlds only use the bounded program recovery path for lexical failures.
+  const parsed = lexical.diagnostics.length
+    ? parseLexedProgram({ ...lexical, tokens }, source, file)
+    : parseAshfoxTokens(tokens, source, file);
   if (parsed.diagnostics.length > 0 || parsed.file === null) {
     const first = parsed.diagnostics[0];
     return failWorld(

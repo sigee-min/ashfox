@@ -117,23 +117,25 @@ const declFailure = (code, summary, span, details = {}) => {
 };
 
 const rootDiagnostics = (diagnostics) => {
-  const seen = new Set();
+  const files = new Map();
   const roots = [];
+  const owner = (issue) => issue.file ?? issue.path;
+  const isHole = (issue) => issue.code.endsWith('.expected-expression');
   // A missing expression leaves a placeholder for the parser. Discard
-  // downstream type and delimiter errors attached to that same token.
-  const holes = new Set(
-    diagnostics
-      .filter((d) => d.code.endsWith('.expected-expression'))
-      .map((d) => d.span.start.offset),
-  );
+  // downstream errors at that token only within its owning source.
   for (const issue of diagnostics) {
-    if (holes.has(issue.span.start.offset) && !issue.code.endsWith('.expected-expression'))
-      continue;
-    const offset = issue.span.start.offset + ':' + issue.code + ':' + (issue.actual ?? '');
-    if (seen.has(offset)) continue;
-    seen.add(offset);
+    const file = owner(issue);
+    if (!files.has(file)) files.set(file, { holes: new Set(), seen: new Set() });
+    if (isHole(issue)) files.get(file).holes.add(issue.span.start.offset);
+  }
+  for (const issue of diagnostics) {
+    const { holes, seen } = files.get(owner(issue));
+    const offset = issue.span.start.offset;
+    if (seen.size >= 20 || (holes.has(offset) && !isHole(issue))) continue;
+    const key = offset + ':' + issue.code + ':' + (issue.actual ?? '');
+    if (seen.has(key)) continue;
+    seen.add(key);
     roots.push(issue);
-    if (roots.length === 20) break;
   }
   return roots;
 };

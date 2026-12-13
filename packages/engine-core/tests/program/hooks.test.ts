@@ -1,3 +1,4 @@
+import { rootDiagnostics } from '@ashfox/internal-contracts';
 import assert from 'node:assert/strict';
 import {
   STD_SCHEMAS,
@@ -412,3 +413,35 @@ const cycles = detectTransformCycles({
   },
 });
 assert.deepEqual(cycles, ['bone:a', 'bone:b']);
+
+const invalidDefaults = (name: string, count: number) => {
+  const fields = Array.from({ length: count }, (_, i) => `field n${i} : int(1..8) = 9;`).join(' ');
+  const parsed = parseHooksSource(
+    `ashfox 1 module ${name} { export schema Test : anchor { ${fields} } }`,
+    name + '.ashfox',
+  );
+  assert.ok(parsed.ok, JSON.stringify(parsed.diagnostics));
+  return parsed.unit;
+};
+const importing = parseHooksSource(
+  'ashfox 1 structure demo { import "a.ashfox" as a; import "b.ashfox" as b; }',
+);
+assert.ok(importing.ok);
+for (const count of [1, 21]) {
+  const { diagnostics } = validateHooksUnit(importing.unit, {
+    importedUnits: {
+      'a.ashfox': invalidDefaults('a', count),
+      'b.ashfox': invalidDefaults('b', 1),
+    },
+  });
+  assert.deepEqual(
+    diagnostics.map((d) => d.file),
+    [...Array(Math.min(count, 20)).fill('a.ashfox'), 'b.ashfox'],
+  );
+  assert.ok(diagnostics.every((d) => d.code === 'hooks.out-of-range'));
+  const first = diagnostics[0]!;
+  const last = diagnostics[diagnostics.length - 1]!;
+  assert.equal(first.span.start.offset, last.span.start.offset);
+  const hole = { ...first, code: 'program.expected-expression' };
+  assert.deepEqual(rootDiagnostics([first, hole, last]), [hole, last]);
+}
