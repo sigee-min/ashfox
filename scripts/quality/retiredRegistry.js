@@ -365,6 +365,9 @@ const RETIRED_AUTHORED_CONTRACT_TERMS = Object.freeze([
 ]);
 
 const RETIRED_CAPTURE_MODE_TERMS = Object.freeze([
+  /\benvironment\s*(?:\?\s*)?[:=]\s*['"]?(?:studio|day|evening|night)\b/u,
+  /\b(?:day\s*:\s*['"]sunlit_voxel|evening\s*:\s*['"]golden_hour|night\s*:\s*['"]moonlit_lantern)['"]/u,
+  /\bViewOptions(?:\.environment|\[['"]environment['"]\])/u,
   /\b(?:createResultPng|createAnimatedGif|renderAnimatedGif|resultCaptureFile)\b/u,
   /\bkind\s*[:=]\s*['"](?:result|animation|history)['"]/iu,
   /\b(?:result|animation|history)[ _-]+capture\b/iu,

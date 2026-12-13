@@ -1,3 +1,4 @@
+import { LOOK_PRESET_IDS, type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
 import {
   LOOK_QUALITY_TIERS,
@@ -13,7 +14,7 @@ export interface ViewOptions {
   readonly azimuth?: number;
   readonly elevation?: number;
   readonly zoom: number;
-  readonly environment: 'studio' | 'day' | 'evening' | 'night';
+  readonly look?: DeclaredPreviewSpec['look'];
   readonly background: 'environment' | 'transparent' | 'checker' | 'light' | 'dark';
   readonly clip?: string;
   readonly time: number;
@@ -37,6 +38,27 @@ export interface ViewOptions {
   readonly sheet?: 'turnaround' | 'inspect' | 'exterior' | 'cutaway' | 'interior' | 'flipbook';
 }
 
+export type RenderControls = Pick<ViewOptions, 'look' | 'quality'>;
+
+export const RENDER_QUALITY = 'high';
+
+export const readRenderControls = (input: {
+  readonly look?: string;
+  readonly quality?: string;
+}): RenderControls => {
+  const { look, quality } = input;
+  if (look !== undefined && !isLookPreset(look)) throw new Error(`Invalid look "${look}"`);
+  if (quality !== undefined && !isQualityTier(quality))
+    throw new Error(`Invalid quality "${quality}"`);
+  return { ...(look && { look }), ...(quality && { quality }) };
+};
+
+const isLookPreset = (value: string): value is NonNullable<ViewOptions['look']> =>
+  LOOK_PRESET_IDS.some((id) => id === value);
+
+const isQualityTier = (value: string): value is keyof typeof LOOK_QUALITY_TIERS =>
+  Object.hasOwn(LOOK_QUALITY_TIERS, value);
+
 export type WorldObservationWeather = NonNullable<ViewOptions['weather']>;
 
 export interface WorldObservationLook {
@@ -54,6 +76,7 @@ export interface WorldObservationPayload {
   readonly fovDeg?: number;
   readonly stage?: string;
   readonly look: WorldObservationLook;
+  readonly resolvedLook?: ResolvedLook;
   readonly transparent?: boolean;
 }
 
@@ -63,7 +86,7 @@ const isUnitFraction = (value: number | undefined): boolean =>
 type WorldLookInput = Pick<ViewOptions, keyof WorldObservationLook>;
 
 export const validateWorldObservationLook = (v: WorldLookInput): void => {
-  if (v.quality !== undefined && !Object.hasOwn(LOOK_QUALITY_TIERS, v.quality))
+  if (v.quality !== undefined && !isQualityTier(v.quality))
     throw new Error(`world preview does not support quality = "${v.quality}"`);
   if (v.weather !== undefined && !Object.hasOwn(WORLD_WEATHER_PRESETS, v.weather))
     throw new Error(`world preview does not support weather = "${v.weather}"`);
@@ -76,7 +99,7 @@ export const resolveWorldObservationLook = (v: WorldLookInput): WorldObservation
   const weather = v.weather ?? 'clear';
   const rain = v.rain ?? (weather === 'rain' ? WORLD_WEATHER_PRESETS.rain.precipIntensity : 0);
   const wetness = v.wetness ?? rain;
-  return { quality: v.quality ?? 'high', weather, wetness, rain };
+  return { quality: v.quality ?? RENDER_QUALITY, weather, wetness, rain };
 };
 
 export const DEFAULT_VIEW: ViewOptions = {
@@ -84,7 +107,6 @@ export const DEFAULT_VIEW: ViewOptions = {
   height: 360,
   camera: 'perspective',
   zoom: 1,
-  environment: 'studio',
   background: 'environment',
   time: 0,
   fps: 10,

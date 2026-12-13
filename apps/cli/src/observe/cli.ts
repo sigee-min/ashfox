@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { addAbortSignal } from 'node:stream';
 import { BuildFailure } from '@ashfox/asset-build';
+import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core';
 import { assertObservationActive } from './cancellation';
 import { ChromeRenderer } from './chrome';
@@ -47,6 +48,8 @@ interface SourceArgs {
 }
 
 interface ParsedCommon extends SourceArgs {
+  readonly look?: string;
+  readonly quality?: string;
   readonly output?: string;
   readonly views: readonly [string, ...string[]];
   readonly equipment?: Readonly<Record<string, string>>;
@@ -54,6 +57,8 @@ interface ParsedCommon extends SourceArgs {
 }
 
 interface ParseState {
+  look?: string;
+  quality?: string;
   file?: string;
   output?: string;
   name?: string;
@@ -102,10 +107,11 @@ const applyValueToken = (
     throw new BuildFailure('observe.arguments', 'Missing or unknown option: ' + arg, 2);
   }
   if (arg === '--name') state.name = setOnce(state.name, nextArg, '--name');
-  else if (mode === 'render' && arg === '--output')
-    state.output = setOnce(state.output, nextArg, '--output');
-  else if (mode === 'render' && arg === '--equip') addEquipSpec(state, nextArg);
-  else if (mode === 'render' && arg === '--view') {
+  else if (arg === '--look') state.look = setOnce(state.look, nextArg, arg);
+  else if (arg === '--quality') state.quality = setOnce(state.quality, nextArg, arg);
+  else if (arg === '--output') state.output = setOnce(state.output, nextArg, '--output');
+  else if (arg === '--equip') addEquipSpec(state, nextArg);
+  else if (arg === '--view') {
     if (state.views.has(nextArg))
       throw new BuildFailure('observe.arguments', 'Duplicate --view', 2);
     state.views.add(nextArg);
@@ -255,12 +261,25 @@ const writeMedia = async (media: Media, output: string | undefined, signal: Abor
     );
 };
 
+const parseRenderArgs = (args: readonly string[]) => {
+  const { look, quality, ...parsed } = parseArgs(args, 'render');
+  try {
+    return { ...parsed, controls: readRenderControls({ look, quality }) };
+  } catch (error) {
+    throw new BuildFailure(
+      'observe.arguments',
+      error instanceof Error ? error.message : String(error),
+      2,
+    );
+  }
+};
+
 export const runMediaCommand = async (
   args: readonly string[],
   executable: string,
   signal: AbortSignal,
 ): Promise<void> => {
-  const parsed = parseArgs(args, 'render');
+  const parsed = parseRenderArgs(args);
   const directory = multiViewDirectory(parsed);
   const rawInput = await loadSourceInput(parsed, signal);
   const mergedEquipment = mergeEquipmentSpecs(rawInput.equipment, parsed.equipment);
@@ -289,7 +308,7 @@ export const runMediaCommand = async (
     void traceRender('prepared');
     for (const view of parsed.views) {
       void traceRender(`rendering ${view}`);
-      const media = await renderMedia(asset, view, renderer, signal);
+      const media = await renderMedia(asset, view, renderer, signal, parsed.controls);
       if (directory) fs.mkdirSync(directory, { recursive: true });
       const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
       await writeMedia(media, output, signal);

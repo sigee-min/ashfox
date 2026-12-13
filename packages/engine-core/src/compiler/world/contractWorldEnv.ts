@@ -1,3 +1,4 @@
+import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
@@ -61,7 +62,7 @@ export interface WorldNightLight {
   readonly enclosure?: WorldLightEnclosure;
 }
 
-export interface WorldLivingState {
+export interface WorldLivingState extends WorldStagePolicy {
   /** Time stage the authored atmosphere anchors; runtimes start here. */
   readonly defaultStage: WorldTimeStage;
   readonly timeStages: readonly WorldTimeStageSpec[];
