@@ -12,7 +12,13 @@ import type {
   WorldCompiledSettlement,
 } from './contract';
 import { buildCaveTunnelShortcuts } from './tunnelRoute';
-import { placementCorners, placementsOverlap } from './footprint';
+import { WorldSpatialBins, type WorldXzBounds } from './spatialBins';
+import {
+  placementBounds,
+  placementBoundsOverlap,
+  placementCorners,
+  placementsOverlap,
+} from './footprint';
 import {
   buildRouteOpts,
   gradeSingleRoutedEntry,
@@ -31,6 +37,8 @@ import {
   type Xz,
 } from './roadWaypoints';
 
+const PLACEMENT_BIN_M = 16;
+
 /** Fails when placement aliases duplicate within a settlement or footprints overlap / leave bounds. */
 export const assertPlacementLayout = (
   all: readonly {
@@ -41,8 +49,11 @@ export const assertPlacementLayout = (
   file: string,
 ): void => {
   const seenAliases = new Set<string>();
-  for (let i = 0; i < all.length; i += 1) {
-    const a = all[i]!;
+  const prior = new WorldSpatialBins<{
+    readonly bounds: WorldXzBounds;
+    readonly placement: WorldCompiledPlacement;
+  }>(PLACEMENT_BIN_M);
+  for (const a of all) {
     const aliasKey = `${a.placement.settlement}\0${a.placement.alias}`;
     if (seenAliases.has(aliasKey)) {
       failWorldLayout(
@@ -64,9 +75,14 @@ export const assertPlacementLayout = (
         `corner (${outside[0].toFixed(2)}, ${outside[1].toFixed(2)})`,
       );
     }
-    for (let j = 0; j < i; j += 1) {
-      const b = all[j]!;
-      if (!placementsOverlap(a.placement, b.placement)) continue;
+    const bounds = placementBounds(a.placement);
+    const b = prior.findFirst(
+      bounds,
+      (candidate) =>
+        placementBoundsOverlap(bounds, candidate.bounds) &&
+        placementsOverlap(a.placement, candidate.placement),
+    );
+    if (b) {
       failWorldLayout(
         file,
         a.span,
@@ -74,6 +90,7 @@ export const assertPlacementLayout = (
         `overlapping ${a.placement.footprint[0]}x${a.placement.footprint[1]} and ${b.placement.footprint[0]}x${b.placement.footprint[1]} footprints`,
       );
     }
+    prior.add(bounds, { bounds, placement: a.placement });
   }
 };
 
