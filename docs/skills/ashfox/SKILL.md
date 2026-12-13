@@ -26,7 +26,7 @@ npx --no-install ashfox build <input> [--json] [--sdk three|unity|godot]  # Buil
 ## Rules
 
 1. Run `ashfox doctor` first; if missing, follow `https://ashfox.io/docs/guides/install/`.
-2. Before writing unfamiliar syntax, run `ashfox docs grammar` and `ashfox docs <topic>`.
+2. For grammar, run `ashfox docs schema --card <kind>` first. List declarations with `ashfox docs schema --json` and read fields and a compiling example with `ashfox docs schema <name> --json`. Follow with `ashfox docs grammar` and `ashfox docs <topic>`.
 3. Prefer `import "std/..."` over duplicating rigs, palettes, materials, VFX, sounds, interiors, or hook schemas.
 4. Always run `ashfox check`, inspect `ashfox render` views (or `ashfox dev`) and built audio, and verify `ashfox build` outputs before reporting completion.
 5. Follow right-handed rotations (`forward = north (-Z)`): `+X` pitches `-Z` parts up, hanging `-Y` limbs forward, and `+Y` torso/neck back; `-X` pitches `+Y` torso/neck forward (hunch/lunge). For Z roll on `-Y` hanging limbs/struts, `+Z` swings toward `+X` (tilts `-X`/left-side struts inward) and `-Z` swings toward `-X` (tilts `-X`/left-side struts outward; `mirror_x` flips the sign on `+X`). Seat angled struts inside both endpoints (`>= 0.25u` overlap) to counter cosine foreshortening (`L * (1 - cos θ)`). Set `mirror = antiphase;` or `mirror = sync;` (`mirrorMode`) explicitly on symmetric `layer`s—omitting it keeps single-limb tracks independent.

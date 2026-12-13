@@ -207,8 +207,11 @@ export const CLI_USAGE: Readonly<Record<CliVerb, VerbUsage>> = Object.freeze({
   },
   docs: {
     synopsis: 'docs [topic] [--json]',
-    summary: 'List documentation topics or print offline Markdown reference',
-    options: [JSON_OPTION],
+    summary: 'List topics, read Markdown or query schema [name] --json',
+    options: [
+      JSON_OPTION,
+      { flag: '--card <kind>', description: 'Print a compact grammar card with docs schema' },
+    ],
   },
 });
 

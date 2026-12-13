@@ -22,6 +22,7 @@ const packageCli = (root, out) => {
     fs.mkdirSync(path.join(stage, 'dist'));
     for (const [source, target] of [
       ['apps/cli/dist/ashfox.cjs', 'dist/ashfox.cjs'],
+      ['packages/internal-contracts/src/language.d.ts', 'language.d.ts'],
       ['apps/cli/README.md', 'README.md'],
       ['LICENSE', 'LICENSE'],
     ])
@@ -36,8 +37,10 @@ const packageCli = (root, out) => {
           description: 'Assets as Code for voxel games',
           license: 'MIT',
           engines,
+          main: 'dist/ashfox.cjs',
+          types: 'language.d.ts',
           bin: { ashfox: 'dist/ashfox.cjs' },
-          files: ['dist/ashfox.cjs', 'README.md', 'LICENSE'],
+          files: ['dist/ashfox.cjs', 'language.d.ts', 'README.md', 'LICENSE'],
           repository: { type: 'git', url: `${repositoryUrl}.git` },
         },
         null,

@@ -98,14 +98,7 @@ export declare const suggestClosest: (
   maxDistance?: number,
 ) => string | null;
 
-export declare const ASHFOX_TOP_KINDS: readonly [
-  'module',
-  'model',
-  'sprite',
-  'sound',
-  'structure',
-  'vfx',
-];
+export declare const ASHFOX_TOP_KINDS: import('./language').ProgramKinds;
 export declare const ASHFOX_UNIT_SUFFIXES: readonly string[];
 export declare const ASHFOX_LANGUAGE_KEYWORDS: readonly string[];
 
@@ -152,20 +145,17 @@ export declare const readAshfoxUnitSuffix: (
   offset: number,
 ) => { readonly unit: string; readonly next: number } | null;
 
-export type DesignUnit =
-  | 'plain'
-  | 'second'
-  | 'millisecond'
-  | 'degree'
-  | 'unit'
-  | 'texel'
-  | 'block'
-  | 'hertz'
-  | 'decibel'
-  | 'lufs'
-  | 'semitone'
-  | 'cent'
-  | 'ratio';
+import type { DeclSchema, DesignUnit } from './language';
+export type {
+  DeclSchema,
+  DesignUnit,
+  FieldType,
+  RefTarget,
+  LanguageDescription,
+  LanguageUnit,
+  LanguageDeclaration,
+  RegisteredSchema,
+} from './language';
 
 export type DesignValue =
   | { readonly kind: 'bool'; readonly value: boolean }
@@ -408,41 +398,6 @@ export declare const deterministicZipEntries: (
   options?: DeterministicZipOptions,
 ) => Record<string, [Uint8Array, DeterministicZipOptions & { readonly mtime: Date }]>;
 
-export type RefTarget = 'import' | 'export';
-export type FieldType =
-  | {
-      readonly kind: 'number';
-      readonly unit: DesignUnit | 'none';
-      readonly min?: number;
-      readonly max?: number;
-      readonly integer?: boolean;
-    }
-  | { readonly kind: 'bool' | 'string' | 'color' | 'tag' }
-  | { readonly kind: 'vec2' | 'vec3'; readonly unit: DesignUnit | 'none' }
-  | { readonly kind: 'enum'; readonly values: readonly string[] }
-  | { readonly kind: 'ref'; readonly target: RefTarget }
-  | { readonly kind: 'record'; readonly schema: string }
-  | {
-      readonly kind: 'list';
-      readonly of: FieldType;
-      readonly maxItems: number;
-    };
-export interface DeclSchema {
-  readonly id: string;
-  readonly doc: string;
-  readonly since: 1 | 2;
-  readonly fields: Readonly<
-    Record<
-      string,
-      {
-        readonly type: FieldType;
-        readonly optional: boolean;
-        readonly default?: unknown;
-        readonly doc: string;
-      }
-    >
-  >;
-}
 export interface DiagnosticDetails {
   readonly expected?: {
     readonly type: string;

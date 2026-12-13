@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
+import { ASHFOX_UNIT_SUFFIXES } from '@ashfox/internal-contracts';
+
+const cli = path.resolve(__dirname, '../../dist/ashfox.cjs');
+const run = (args: string[], status = 0): string => {
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, status, result.stderr);
+  return result.stdout;
+};
+const schema = (...args: string[]) => run([cli, 'docs', 'schema', ...args]);
+const language: LanguageDescription = describeLanguage();
+const sdk = 'process.stdout.write(JSON.stringify(require("@ashfox/cli").describeLanguage()))';
+assert.equal(run(['-e', sdk]), JSON.stringify(language));
+assert.equal(run(['-e', sdk]), JSON.stringify(language));
+const index = JSON.parse(schema('--json'));
+assert.equal(index.command, 'docs');
+assert.equal(index.result.schemaVersion, 1);
+assert.deepEqual(index.result.units, language.units);
+assert.deepEqual(
+  index.result.declarations,
+  language.declarations.map(({ id, doc }) => ({ id, doc })),
+);
+assert.deepEqual(
+  Object.keys(index.result.suffixes).filter(Boolean).sort(),
+  [...ASHFOX_UNIT_SUFFIXES].sort(),
+);
+assert.deepEqual(language.units.map((u) => u.id).sort(), [
+  'model',
+  'module',
+  'sound',
+  'sprite',
+  'structure',
+  'vfx',
+  'world',
+]);
+for (const unit of language.units) {
+  const card = schema('--card', unit.id);
+  assert.ok(card.includes(unit.doc));
+  assert.ok(Buffer.byteLength(card, 'utf8') <= 12000);
+  for (const decl of language.declarations)
+    assert.equal(card.includes(decl.id), decl.kinds.includes(unit.id));
+}
+for (const decl of language.declarations) {
+  assert.deepEqual(JSON.parse(schema(decl.id, '--json')).result, { schemaVersion: 1, ...decl });
+  assert.ok(Object.isFrozen(decl.fields));
+}
+const layer = language.declarations.find((d) => d.id === 'ambience_layer')!;
+assert.deepEqual(layer.parents, ['ambience_preset']);
+assert.deepEqual(language.declarations.find((d) => d.id === 'ambience_preset')?.children, [
+  layer.id,
+]);
+assert.deepEqual(layer.fields.weather.default, [0, 0]);
+for (const args of [
+  [],
+  ['--card'],
+  ['--card', 'bad'],
+  ['--card', 'world', '--json'],
+  ['--json', '--json'],
+  ['constructor', '--json'],
+]) {
+  const output = run([cli, 'docs', 'schema', ...args], 2);
+  if (args.includes('--json')) assert.equal(JSON.parse(output).ok, false);
+}

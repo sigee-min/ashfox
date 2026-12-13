@@ -69,3 +69,35 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 진단은 소스 위치나 필드 포인터를 포함합니다. 후속 오류를 해석하기 전에 가장 이른 원본 오류를 고치세요. 컴파일 성공은 계약 검증이며 외형과 동작은 렌더링·재생으로 판단합니다.
 
 이 레퍼런스의 `ashfox` 코드 블록은 완전한 실행 파일입니다. `text` 블록은 주변 계약이 필요한 조각이나 문법 개요입니다. 문서 테스트는 완전한 예제를 컴파일·빌드·검증합니다. CLI 실패는 [문제 해결](../guides/troubleshooting.md)을 참고하세요.
+
+## 타입이 지정된 설계 필드
+
+먼저 `ashfox docs schema --card <kind>`를 실행합니다. `ashfox docs schema --json`으로
+단위와 등록된 선언 목록을 확인하고, `ashfox docs schema ambience_preset --json`으로
+전체 모듈 예제를 확인합니다. JavaScript에서는 `@ashfox/cli`의 `describeLanguage`를
+가져와 버전 1 레지스트리를 읽습니다. 타입 열에는 단위, 범위, 선택지와 레코드 참조가 표시됩니다.
+
+<!-- ashfox:schema:start -->
+
+### `ambience_layer`
+
+One imported ambient voice with spatial and temporal controls.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `sound` | `{"kind":"ref","target":"export"}` | false | — | Imported voice. |
+| `gain` | `{"kind":"number","unit":"none","min":5e-324,"max":1}` | false | — | Linear gain. |
+| `radius` | `{"kind":"vec2","unit":"none"}` | false | — | Inner and outer radii in metres. |
+| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | false | — | Active time stages. |
+| `weather` | `{"kind":"vec2","unit":"none"}` | true | `[0,0]` | Rain and wind coupling. |
+| `interval` | `{"kind":"vec2","unit":"second"}` | true | — | Minimum and maximum delays. Omit to loop. |
+
+### `ambience_preset`
+
+Layers mixed for one world ambience preset.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false | — | Ordered sound layers. |
+
+<!-- ashfox:schema:end -->

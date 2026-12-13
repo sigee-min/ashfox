@@ -90,4 +90,12 @@ assert.equal(
   1,
 );
 
+const language = engine.describeLanguage();
+const { updateTables, verifyTables } = require('../docs/language');
+verifyTables(language);
+const changed = structuredClone(language);
+Object.values(changed.declarations[0].fields)[0].doc += ' changed';
+assert.throws(() => verifyTables(changed), /stale/);
+assert.throws(() => updateTables('missing', language), /markers/);
+
 console.log('ashfox doctest unit tests ok');

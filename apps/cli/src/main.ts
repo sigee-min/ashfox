@@ -5,40 +5,46 @@ import { dispatchCliCommand } from './commands/registry';
 import { handleCliFailure } from './diagnostics';
 import { executeWorker, isPoolWorker } from './workerEntry';
 
-const controller = new AbortController();
-const cancel = (): void => controller.abort();
+export { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 
-process.stdout.on('error', (error) => {
-  if ('code' in error && error.code === 'EPIPE') {
-    controller.abort();
-    process.exitCode = 130;
-  }
-});
+const run = (): void => {
+  const controller = new AbortController();
+  const cancel = (): void => controller.abort();
 
-if (isMainThread) {
-  process.on('SIGINT', cancel);
-  process.on('SIGTERM', cancel);
-  const args = process.argv.slice(2);
-  const command = args[0] ?? 'help';
-  void waitForMeshoptEncoder()
-    .then(() =>
-      dispatchCliCommand({
-        command,
-        args,
-        executable: __filename,
-        signal: controller.signal,
-      }),
-    )
-    .catch((error) => handleCliFailure(command, args, error))
-    .finally(() => {
-      process.off('SIGINT', cancel);
-      process.off('SIGTERM', cancel);
-    });
-} else if (isPoolWorker()) {
-  startPoolWorker();
-} else {
-  parentPort!.on('message', (message) => {
-    if (message === 'cancel') controller.abort();
+  process.stdout.on('error', (error) => {
+    if ('code' in error && error.code === 'EPIPE') {
+      controller.abort();
+      process.exitCode = 130;
+    }
   });
-  void executeWorker(controller.signal);
-}
+
+  if (isMainThread) {
+    process.on('SIGINT', cancel);
+    process.on('SIGTERM', cancel);
+    const args = process.argv.slice(2);
+    const command = args[0] ?? 'help';
+    void waitForMeshoptEncoder()
+      .then(() =>
+        dispatchCliCommand({
+          command,
+          args,
+          executable: __filename,
+          signal: controller.signal,
+        }),
+      )
+      .catch((error) => handleCliFailure(command, args, error))
+      .finally(() => {
+        process.off('SIGINT', cancel);
+        process.off('SIGTERM', cancel);
+      });
+  } else if (isPoolWorker()) {
+    startPoolWorker();
+  } else {
+    parentPort!.on('message', (message) => {
+      if (message === 'cancel') controller.abort();
+    });
+    void executeWorker(controller.signal);
+  }
+};
+
+if (require.main === module) run();
