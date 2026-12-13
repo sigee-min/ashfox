@@ -8,6 +8,7 @@ import {
   type AshfoxSettings,
   supportsDeliveryFormat,
   validateWorkspaceLayout,
+  workspaceEntryDeclarations,
   type DirectoryFile,
   type DirectoryWorkspace,
   type HookSchemaDecl,
@@ -27,7 +28,6 @@ import { checkModularityIncremental } from './modCache';
 import {
   buildSubConfigJson,
   entrySelectorKey,
-  joinPackagePath,
   loadSourceMetadata,
   requireEntryClosure,
   sliceModelEntryVariants,
@@ -345,14 +345,6 @@ const resolveBuildIdentityCached = (
   writeCacheJson(cache, key, identity);
   return identity;
 };
-
-const workspaceEntryDeclarations = (config: DirectoryWorkspace) =>
-  config.packages.flatMap((p) =>
-    p.manifest.entries.map((e) => ({
-      entry: { packageName: p.name, entryName: e.name },
-      path: joinPackagePath(p.root, e.path),
-    })),
-  );
 
 export const assertAllSourcesReachable = (
   files: readonly DirectoryFile[],

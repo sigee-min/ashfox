@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import { createScatterGeometry } from '../../src/compiler/world/scatterGeometry';
 import { createScatterPolicies } from '../../src/compiler/world/scatterPolicy';
 import { parseWorldSource } from '../../src/project/world';
 import type {
@@ -12,7 +13,7 @@ import { generateWorldScatter } from '../../src/compiler/world/scatter';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { compileTestWorld } from '../support/world';
 import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
-import { exhaustiveBounds, measureBinWork } from './worldbinwork';
+import { exhaustiveBounds, measureBinWork, measureCandidateVisits } from './worldbinwork';
 
 const source = parseWorldSource(
   `ashfox 1
@@ -257,3 +258,34 @@ const comparisonCount = (count: number) => {
 const comparisons = comparisonCount(0);
 assert.ok(comparisons.every((n) => n > 0));
 for (const count of [64, 128]) assert.deepEqual(comparisonCount(count), comparisons);
+
+const denseVisits = (count: number) =>
+  measureCandidateVisits(
+    () =>
+      createScatterGeometry(
+        [],
+        [],
+        Array.from({ length: count }, () => vault(0)),
+      ),
+    (index) => {
+      for (let i = 0; i < count; i++) assert.equal(index.hitsOpening(0, 0, Number.MAX_VALUE), true);
+    },
+  );
+assert.deepEqual([64, 128].map(denseVisits), [64, 128], 'one stored bound per dense first hit');
+
+const contacts = () => {
+  const index = createScatterGeometry([town(0), town(100)], [], [vault(0), vault(100)]);
+  return [
+    index.hitsOpening(4.2, 0, 0),
+    index.hitsOpening(4.2, 4.2, 0),
+    index.hitsOpening(500, 500, Number.MAX_VALUE),
+    index.hitsBuilding(3.75, -10, 0),
+    index.hitsBuilding(3.74, -10, 0),
+    index.hitsBuilding(500, 500, Number.MAX_VALUE),
+    index.hitsSettlement(0, -20),
+    index.hitsSettlement(4, -16),
+    index.hitsSettlement(104.5, 18),
+    index.hitsSettlement(104.51, 18),
+  ];
+};
+assert.deepEqual(contacts(), exhaustiveBounds(contacts));
