@@ -94,7 +94,7 @@ if (walk.ok) {
 }
 for (const [body, code] of [
   ['layer walk : biped_walk { foot_l = leg_l; foot_r = leg_r; }', 'asset.motion-target'],
-  [`layer walk : biped_walk { ${GAIT_MAP} frequency = 2; }`, 'asset.invalid-property'],
+  [`layer walk : biped_walk { ${GAIT_MAP} frequency = 2; }`, 'workspace.source.invalid-property'],
   [
     `layer walk : biped_walk { ${GAIT_MAP.replace('foot_l = leg_l', 'foot_l = leg_q')} }`,
     'asset.invalid-property',

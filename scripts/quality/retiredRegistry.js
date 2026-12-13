@@ -14,6 +14,7 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'validateVariantDamageProps',
   'assignMaterialMode',
   'readRigHandedness',
+  'GAIT_PROPS',
   'GAIT_PROP_NAMES',
   'LAYER_OWN_PROPS',
   'PATTERN_PROPERTIES',

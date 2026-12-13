@@ -1,7 +1,12 @@
 import { geometryKinds } from '../asset/geometryKinds';
 import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { GAIT_FOOT_ROLES, GAIT_JOINT_ROLES, WAVE_KINDS } from '../../../animation/contract';
+import {
+  GAIT_KINDS,
+  GAIT_FOOT_ROLES,
+  GAIT_JOINT_ROLES,
+  WAVE_KINDS,
+} from '../../../animation/contract';
 import { PBR_KEYS, CHART_PROPERTY_KEYS, STAMP_USE_KEYS } from './contract';
 
 const field = <const T extends FieldType>(
@@ -64,6 +69,13 @@ export const geometrySchemas = deepFreeze(
   ),
 );
 export const modelSchemas = deepFreeze({
+  assembly: schema('model', {
+    skeleton: { ...ref(), duplicate: 'duplicate-skeleton' },
+    motions: {
+      ...field({ kind: 'list', of: ref().type, maxItems: Number.MAX_SAFE_INTEGER }),
+      duplicate: 'duplicate-motions',
+    },
+  }),
   use: schema('use', {}),
   secondaryFields: motion(
     'secondary properties',
@@ -161,6 +173,8 @@ export const modelSchemas = deepFreeze({
     loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
   }),
   layer: motion('layer', { mode, ...expressions('mask', 'weight', 'mirror') }),
+  cuePayload: motion('cue payload', {}),
+  gaitKind: motion('gait kind', { kind: choices(GAIT_KINDS) }),
   gait: motion(
     'gait',
     expressions(
@@ -171,11 +185,11 @@ export const modelSchemas = deepFreeze({
       'counter_twist',
       'lean',
       'arm_swing',
-      'frequency',
-      'phase',
+      'footstep_sound',
+      'left_foot_anchor',
+      'right_foot_anchor',
       ...GAIT_FOOT_ROLES,
       ...GAIT_JOINT_ROLES,
-      'head',
     ),
   ),
   track: motion('track', { channel: channels }),

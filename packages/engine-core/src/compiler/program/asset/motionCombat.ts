@@ -2,7 +2,6 @@ import { freeze } from '../../../immutable';
 import { formatDidYouMean } from '../../../project/source/suggest';
 import { compareText } from '@ashfox/internal-contracts';
 import {
-  GAIT_KINDS,
   type CombatOps,
   type CueEvent,
   type GaitKind,
@@ -34,7 +33,6 @@ import {
   checkTimeWindow,
   resolveGaitMapping,
 } from './motionAuthoring';
-import { GAIT_FOOT_ROLES, GAIT_JOINT_ROLES } from '../../../animation/contract';
 import type { AssetNumberValue } from './value/contract';
 import { withinDuration, buildCuePayload } from './motionValues';
 
@@ -371,13 +369,6 @@ const GAIT_STRINGS = [
   ['right_foot_anchor', 'rightFootAnchor', 'right'],
 ] as const;
 
-const GAIT_PROPS: readonly string[] = [
-  ...GAIT_SCALARS.map(([name]) => name),
-  ...GAIT_STRINGS.map(([name]) => name),
-  ...GAIT_JOINT_ROLES,
-  ...GAIT_FOOT_ROLES,
-];
-
 const readGaitText = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -426,24 +417,6 @@ export const buildGaitSpec = (
   rig: TypedRigContract,
   gait: NonNullable<AssetMotionLayerDecl['gait']>,
 ): GaitSpec | null => {
-  if (!(GAIT_KINDS as readonly string[]).includes(gait.kind)) {
-    context.issue(
-      state.path,
-      gait.span,
-      'asset.invalid-property',
-      `Unknown gait "${gait.kind}".${formatDidYouMean(gait.kind, GAIT_KINDS)}`,
-    );
-    return null;
-  }
-  for (const prop of gait.properties) {
-    if (GAIT_PROPS.includes(prop.name)) continue;
-    context.issue(
-      state.path,
-      prop.span,
-      'asset.invalid-property',
-      `Unknown gait property "${prop.name}".${formatDidYouMean(prop.name, GAIT_PROPS)}`,
-    );
-  }
   const map = new Map(gait.properties.map((p) => [p.name, p]));
   const mapping = resolveGaitMapping(context, state, rig, map, gait.span);
   const fields = readGaitFields(context, state, map, rig, gait);

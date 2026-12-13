@@ -315,7 +315,14 @@ const readLayer = (reader: AssetReader): AssetMotionLayerDecl => {
   }
   const layer = buildLayerDecl(id.value, mode, state, join(start.span, endSpan));
   readFields(reader, schemas.layer, layer.properties, id.span);
+  readLayerGait(reader, layer.gait);
   return layer;
+};
+
+const readLayerGait = (reader: AssetReader, gait: AssetMotionLayerDecl['gait']) => {
+  if (!gait) return;
+  choice(reader, schemas.gaitKind, 'kind', { value: gait.kind, span: gait.span });
+  readFields(reader, schemas.gait, gait.properties, gait.span);
 };
 
 const classifyLayerProp = (

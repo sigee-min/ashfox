@@ -8,6 +8,7 @@ import { expressionField } from './modelSchema';
 type Field = DeclSchema['fields'][string] & {
   readonly code?: string;
   readonly missing?: string;
+  readonly duplicate?: string;
   readonly expression?: boolean;
 };
 type Input = Parameters<typeof readDeclaration>[1]['entries'][number]['value'];
@@ -42,7 +43,9 @@ const syntaxSchema = (schema: DeclSchema): DeclSchema => {
       key,
       field.type.kind === 'ref' || field.type.kind === 'tag'
         ? { ...field, type: { kind: 'string' as const } }
-        : field,
+        : field.type.kind === 'list' && field.type.of.kind === 'ref'
+          ? { ...field, type: { ...field.type, of: { kind: 'string' as const } } }
+          : field,
     ]),
   );
   const result = { ...schema, fields };
@@ -56,7 +59,8 @@ const input = (reader: Reader, expr: ProgramExpr, field?: Field): Input => {
     return { kind: 'string', value: reader.source.slice(span.start.offset, span.end.offset), span };
   if (field?.type.kind === 'list') {
     const items = expr.kind === 'vector' ? expr.values : [expr];
-    return { kind: 'list', span, elements: items.map((v) => input(reader, v)) };
+    const element = { ...field, type: field.type.of };
+    return { kind: 'list', span, elements: items.map((v) => input(reader, v, element)) };
   }
   if (expr.kind === 'name')
     return {
@@ -94,7 +98,7 @@ const report = (
   const field = lookup(schema, key);
   const code =
     expected?.type === 'unique field'
-      ? duplicate
+      ? (field?.duplicate ?? duplicate)
       : ((missing ? field?.missing : field?.code) ?? invalid);
   const options = expected?.allowed ?? expected?.fields;
   const hint = suggestions?.length ? ' Did you mean "' + suggestions[0] + '"?' : '';

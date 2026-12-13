@@ -1,5 +1,5 @@
 import { docsHint } from '../../source/suggest';
-import { schemas, readFields, choice } from '../syntax/modelReader';
+import { schemas, readFields, namedFields, choice } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
 import type { ProgramExpr } from '../syntax/contract';
 import type {
@@ -166,6 +166,8 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
         else reader.scopeError('cue');
       }).span
     : nameTok.span;
+  if (payload.length)
+    readFields(reader, namedFields(schemas.cuePayload, payload), payload, nameTok.span);
   if (endSpan === nameTok.span) reader.finish();
   else reader.match(';');
   return Object.freeze({

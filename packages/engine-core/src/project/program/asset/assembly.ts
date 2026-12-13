@@ -7,6 +7,7 @@ import type {
   AssetHitzoneDecl,
   AssetParamSetDecl,
   AssetQualifiedName,
+  AssetPropertyDecl,
   AssetSettingsDecl,
   AssetVariantDecl,
 } from './contract';
@@ -98,7 +99,7 @@ const readConnect = (reader: AssetReader): AssetAssemblyConnect => {
     Object.entries({ from, to }).map(([name, ref]) => ({
       name,
       span: ref.span,
-      value: { kind: 'name', value: ref.segments.join('.'), span: ref.span },
+      value: bindingName(ref),
     })),
     start.span,
   );
@@ -137,8 +138,7 @@ interface AssemblyState {
   settings: AssetSettingsDecl | null;
   settingsSeen: boolean;
   skeleton: AssetQualifiedName | null;
-  skeletonSeen: boolean;
-  motionsSeen: boolean;
+  readonly bindings: Omit<AssetPropertyDecl, 'kind'>[];
   readonly motions: AssetQualifiedName[];
   readonly uses: AssetAssemblyUse[];
   readonly connections: AssetAssemblyConnect[];
@@ -150,8 +150,7 @@ export const createAssemblyState = (): AssemblyState => ({
   settings: null,
   settingsSeen: false,
   skeleton: null,
-  skeletonSeen: false,
-  motionsSeen: false,
+  bindings: [],
   motions: [],
   uses: [],
   connections: [],
@@ -216,6 +215,11 @@ const readUniqueIdEntry = <T extends { readonly id: string; readonly span: Sourc
   list.push(item);
 };
 
+const bindingName = (ref: AssetQualifiedName) => ({
+  kind: 'name' as const,
+  value: ref.segments.join('.'),
+  span: ref.span,
+});
 const readAssemblyHeaderEntry = (reader: AssetReader, state: AssemblyState): boolean => {
   if (reader.checkWord('settings')) {
     if (state.settingsSeen) {
@@ -230,27 +234,21 @@ const readAssemblyHeaderEntry = (reader: AssetReader, state: AssemblyState): boo
     return true;
   }
   if (reader.checkWord('skeleton')) {
-    if (state.skeletonSeen) {
-      reader.failSpan(
-        'asset.duplicate-skeleton',
-        'An asset may contain only one skeleton binding.',
-        reader.current().span,
-      );
-    }
-    state.skeletonSeen = true;
-    state.skeleton = readNamedAssignment(reader, 'skeleton');
+    const ref = readNamedAssignment(reader, 'skeleton');
+    state.skeleton = ref;
+    state.bindings.push({ name: 'skeleton', value: bindingName(ref), span: ref.span });
     return true;
   }
   if (reader.checkWord('motions')) {
-    if (state.motionsSeen) {
-      reader.failSpan(
-        'asset.duplicate-motions',
-        'An asset may contain only one motions list.',
-        reader.current().span,
-      );
-    }
-    state.motionsSeen = true;
-    state.motions.push(...readMotionsAssignment(reader));
+    const start = reader.current();
+    const motions = readMotionsAssignment(reader);
+    const span = join(start.span, reader.prevSpan());
+    state.bindings.push({
+      name: 'motions',
+      value: { kind: 'vector', values: motions.map(bindingName), span },
+      span,
+    });
+    state.motions.push(...motions);
     return true;
   }
   return false;
@@ -278,12 +276,14 @@ export const readAssemblyEntry = (reader: AssetReader, state: AssemblyState): vo
 };
 
 export const buildAssemblyDecl = (
+  reader: AssetReader,
   id: string,
   exported: boolean,
   state: AssemblyState,
   span: SourceSpan,
-): AssetAssemblyDecl =>
-  Object.freeze({
+): AssetAssemblyDecl => {
+  readFields(reader, schemas.assembly, state.bindings, span);
+  return Object.freeze({
     kind: 'asset',
     exported,
     id,
@@ -296,3 +296,4 @@ export const buildAssemblyDecl = (
     ...(state.hitzones.length > 0 ? { hitzones: Object.freeze(state.hitzones) } : {}),
     span,
   });
+};

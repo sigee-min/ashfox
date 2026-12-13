@@ -298,7 +298,7 @@ export class Parser extends ParserCursor {
       const span = join(start.span, close.span);
       if (assembly !== null) {
         this.count();
-        declarations.push(buildAssemblyDecl(id.value, true, assembly, span));
+        declarations.push(buildAssemblyDecl(this.reader(), id.value, true, assembly, span));
       }
       const look = kind === 'asset' ? this.bindAssetLook(decls.look, imports, span) : null;
       return freezeUnitDecl(

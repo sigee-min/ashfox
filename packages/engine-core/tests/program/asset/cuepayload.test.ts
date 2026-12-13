@@ -104,10 +104,14 @@ assert.ok(emptyCue);
 assert.ok(!Object.hasOwn(emptyCue, 'payload'));
 
 for (const first of ['1', '2', '1 / 0']) {
-  const { source, result } = compileCue(`damage = ${first}; damage = 2; other = 1u + 1s;`);
-  assert.ok(!result.ok);
-  const duplicate = result.diagnostics.find((d) => d.code === 'asset.duplicate-property');
+  const { source, result: parsed } = compileCue(`damage = ${first}; damage = 2; other = 1u + 1s;`);
+  assert.ok(!parsed.ok);
+  const duplicate = parsed.diagnostics.find(
+    (d) => d.code === 'workspace.source.duplicate-property',
+  );
   assert.equal(duplicate?.source?.start.offset, source.lastIndexOf('damage'));
+  const { result } = compileCue(`damage = ${first}; other = 1u + 1s;`);
+  assert.ok(!result.ok);
   assert.ok(result.diagnostics.some((d) => d.code === 'asset.value.unit-mismatch'));
   assert.equal(
     result.diagnostics.some((d) => d.code === 'asset.value.division-by-zero'),
