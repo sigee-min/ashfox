@@ -1,7 +1,6 @@
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { preparePaletteEntry, resolvePaletteEntry } from '../../src/compiler/structure/ops/jigsaw';
 import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
-
 import { testSurfaceCatalog, testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -459,11 +458,9 @@ structure s {
     'mix("minecraft:stone", "minecraft:bogus" * 0.000001)',
   ]) {
     units.set('m1.ashfox', parseStructureSource(mod(value), 'm1.ashfox'));
+    const relative = (_: string, spec: string) => path.posix.normalize(spec);
     assert.throws(
-      () =>
-        compileStructureUnits(testSurfaces, 's.ashfox', units, {}, (_, spec) =>
-          path.posix.normalize(spec),
-        ),
+      () => compileStructureUnits(testSurfaces, 's.ashfox', units, {}, relative),
       (err: unknown) =>
         err instanceof StructureInputError &&
         err.detail.code === 'structure.unknown-block' &&

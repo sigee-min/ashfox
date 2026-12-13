@@ -265,9 +265,7 @@ assert.equal(digest, 'ed4a87b0cee9f6edc30ad333292fd0af3a3cd84c576ffb01c0b53bc16f
 const withCheck = (check: string) =>
   source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);
 assert.deepEqual(
-  resolveWorldAmbience('test', (lookup) =>
-    lookup === INDEX_PATH ? INDEX_SOURCE : withCheck('check good = true;'),
-  ).ambience,
+  resolveWorldAmbience('test', readPreset(withCheck('check good = true;'))).ambience,
   resolveWorldAmbience('test', readPreset(source)).ambience,
 );
 for (const value of ['1', 'missing', 'false']) {
@@ -383,9 +381,7 @@ assert.deepEqual(layer.interval, [0.25, 2]);
 assert.deepEqual(layer.weather, [0, 0]);
 assert.ok(Object.isFrozen(layer) && Object.isFrozen(layer.interval));
 assert.throws(() =>
-  resolveWorldAmbience('test', (lookup) =>
-    lookup === INDEX_PATH ? INDEX_SOURCE : source.replace(' : ambience_preset', ''),
-  ),
+  resolveWorldAmbience('test', readPreset(source.replace(' : ambience_preset', ''))),
 );
 
 const schema: DeclSchema = {
