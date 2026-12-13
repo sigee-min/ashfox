@@ -13,7 +13,6 @@ import { CIVIL_REGIME_PROFILES } from './regime';
 import { buildingRoleProfile } from './roles';
 import {
   boxHitsStreet,
-  nearestStreetElevAndDist,
   parcelBox,
   siteBoxAt,
   type BuildingRequest,
@@ -156,7 +155,7 @@ const lotElevation = (
           : Math.max(0, Math.min(4, rise));
     return clampAboveNeighborWater(ctx.env, idx, ctx.plazaElevation + step);
   }
-  const frontElev = nearestStreetElevAndDist(ctx, front).elev;
+  const frontElev = ctx.nearestStreet(front).elev;
   const tilted = Math.max(
     frontElev - 2,
     Math.min(frontElev + 2, Math.round(Math.max(ctx.env.seaLevel + 2, ctx.gradeAt(shape.center)))),

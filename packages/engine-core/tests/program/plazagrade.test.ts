@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import type { WorldStructureCatalog } from '../../src/compiler/world/contract';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import {
@@ -6,10 +7,16 @@ import {
   sampleBaseHeight,
   type PlannedVillage,
   type StreetNode,
+  type StreetEdge,
+  type Xz,
   type VillageTerrainEnv,
 } from '../../src/compiler/world/village/contract';
 import { planVillageLayout } from '../../src/compiler/world/village/plan';
-import { plazaGradeWeight } from '../../src/compiler/world/village/plazaGrade';
+import {
+  createStreetProbe,
+  plazaGradeWeight,
+  streetLevels,
+} from '../../src/compiler/world/village/plazaGrade';
 import { applyVillageTerraces } from '../../src/compiler/world/village/terrace';
 import { parseWorldSource } from '../../src/project/world';
 import type { WorldVillagePlan } from '../../src/project/world/contract';
@@ -51,11 +58,14 @@ const buildSlopedEnv = (): VillageTerrainEnv => {
   };
 };
 
-const planSettlement = (opts: {
-  readonly plan: WorldVillagePlan;
-  readonly radius: number;
-  readonly elevation?: number;
-}): {
+const planSettlement = (
+  opts: {
+    readonly plan: WorldVillagePlan;
+    readonly radius: number;
+    readonly elevation?: number;
+  },
+  structures = STRUCTURES,
+): {
   readonly planned: PlannedVillage;
   readonly env: VillageTerrainEnv;
   readonly source: ReturnType<typeof parseWorldSource>;
@@ -88,7 +98,7 @@ world grade_probe {
     source,
     source.settlements[0]!,
     env,
-    STRUCTURES,
+    structures,
     'low',
     'grade_probe.ashfox',
   );
@@ -201,4 +211,115 @@ for (const cfg of [
       `large non-hillside junction ${node.id}: got ${node.elevation}, expected ~${expected}`,
     );
   }
+}
+
+// Serialized plans captured with the exhaustive placement search at 14a19034b.
+const infill: WorldStructureCatalog = new Map([
+  ['cottage', { id: 'cottage', role: 'dwelling', size: [8, 8, 8] }],
+]);
+for (const [plan, digest] of [
+  ['grid', '490d645635274599199b104b8d0ff0631a9c99b657c7a5a7cf18ff0f205c2ef9'],
+  ['hillside', '9b53977ee6033a0074aad008d48d364a09d86b9321ccee0b051e06d2287890a5'],
+  ['crossroads', 'd65cc9bf5dc6e11304ee48283ebfcc04e4b5d16d971b079dfedc76f858dfc177'],
+] as const) {
+  const { planned } = planSettlement({ plan, radius: 42 }, infill);
+  assert.equal(planned.entries.length, 13);
+  assert.equal(createHash('sha256').update(JSON.stringify(planned)).digest('hex'), digest, plan);
+}
+
+// A counted endpoint and path expose repeated map construction and level interpolation.
+{
+  let nodeReads = 0;
+  let pathReads = 0;
+  const center: Xz = [0, 0];
+  const nodes: StreetNode[] = [
+    {
+      get id() {
+        nodeReads++;
+        return 'a';
+      },
+      kind: 'junction',
+      pos: [4, -2],
+      elevation: 10,
+    },
+    { id: 'b', kind: 'junction', pos: [4, 2], elevation: 15 },
+  ];
+  const path: Xz[] = [
+    [4, -2],
+    [4, 0],
+    [4, 2],
+  ];
+  const first: StreetEdge = {
+    id: 'first',
+    fromId: 'a',
+    toId: 'b',
+    points: path,
+    rank: 'avenue',
+    width: 3,
+    surface: 0,
+    isStepped: false,
+  };
+  const edges: StreetEdge[] = [
+    {
+      ...first,
+      get points() {
+        pathReads++;
+        return path;
+      },
+    },
+    {
+      ...first,
+      id: 'second',
+      points: [
+        [8, 2],
+        [8, -2],
+      ],
+    },
+    {
+      ...first,
+      id: 'pending',
+      toId: 'c',
+      points: [
+        [6, 0],
+        [7, 0],
+      ],
+    },
+  ];
+  const probe = createStreetProbe({ nodes, edges }, center, 20);
+  assert.deepEqual(probe([2, 0]), { dist: 2, elev: 20 });
+  assert.deepEqual(probe([6, 2]), { dist: 2, elev: 15 });
+  assert.deepEqual(probe([6, 0]), { dist: 2, elev: 13 });
+  assert.equal(nodeReads, 1);
+  assert.equal(pathReads, 1);
+  nodes.push({ id: 'c', kind: 'junction', pos: [7, 0], elevation: 25 });
+  assert.deepEqual(probe([7, 0]), { dist: 0, elev: 25 });
+  assert.equal(nodeReads, 2);
+  edges.push({
+    ...first,
+    id: 'side',
+    points: [
+      [2, 0],
+      [2, 1],
+    ],
+  });
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const levels = edges.flatMap((edge) => streetLevels(edge, byId));
+  const before = nodeReads;
+  const pathsBefore = pathReads;
+  for (let x = -2; x <= 10; x += 0.25) {
+    for (let z = -4; z <= 4; z += 0.5) {
+      let dist = Math.hypot(x, z);
+      let elev = 20;
+      for (const sample of levels) {
+        const d = Math.hypot(x - sample.at[0], z - sample.at[1]);
+        if (d < dist) {
+          dist = d;
+          elev = Math.round(sample.y);
+        }
+      }
+      assert.deepEqual(probe([x, z]), { dist, elev });
+    }
+  }
+  assert.equal(nodeReads, before + 1);
+  assert.equal(pathReads, pathsBefore + 1);
 }

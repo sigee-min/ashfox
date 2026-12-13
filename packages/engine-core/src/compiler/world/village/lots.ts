@@ -24,7 +24,6 @@ import { placementHeight } from './towerStack';
 import { standingSkyline, keepsSkyline, type SkylineBuilding } from './skyline';
 import {
   isPadLevelWithNeighbors,
-  nearestStreetElevAndDist,
   siteRejection,
   type BuildingRequest,
   type SiteBox,
@@ -101,7 +100,7 @@ const isPadReachable = (ctx: SitePlanCtx, site: SiteBox): boolean => {
   const climb = 2 + Math.hypot(x - ctx.plazaCenter[0], z - ctx.plazaCenter[1]) * MAX_CLIMB;
   if (Math.abs(padY - ctx.plazaElevation) > climb) return false;
   const door = doorThresholdOf([x, z], site.facingDeg, site.footprint, 1.5);
-  const street = nearestStreetElevAndDist(ctx, door);
+  const street = ctx.nearestStreet(door);
   return Math.abs(padY - street.elev) <= Math.max(1, Math.floor(street.dist) - 1);
 };
 

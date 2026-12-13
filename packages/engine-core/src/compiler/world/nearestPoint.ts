@@ -1,22 +1,24 @@
-type Point = readonly [number, number, number];
-interface Entry<T> {
-  readonly pos: Point;
+type Point2 = readonly [number, number];
+type Point3 = readonly [number, number, number];
+type Point = Point2 | Point3;
+interface Entry<T, P extends Point> {
+  readonly pos: P;
   readonly value: T;
   readonly order: number;
 }
-interface Node<T> {
-  readonly entry: Entry<T>;
+interface Node<T, P extends Point> {
+  readonly entry: Entry<T, P>;
   readonly axis: number;
-  readonly left: Node<T> | undefined;
-  readonly right: Node<T> | undefined;
+  readonly left: Node<T, P> | undefined;
+  readonly right: Node<T, P> | undefined;
 }
 
 // Split the widest extent so even a vertical shaft has useful pruning planes.
-const build = <T>(entries: Entry<T>[]): Node<T> | undefined => {
+const build = <T, P extends Point>(entries: Entry<T, P>[]): Node<T, P> | undefined => {
   if (!entries.length) return undefined;
   let axis = 0;
   let widest = -1;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < entries[0]!.pos.length; i++) {
     let min = Infinity;
     let max = -Infinity;
     for (const { pos } of entries) {
@@ -41,16 +43,20 @@ const build = <T>(entries: Entry<T>[]): Node<T> | undefined => {
 const closer = (d: number, distance: number, order: number, first: number): boolean =>
   d < distance || (d === distance && order < first);
 
-const nearestPoint = <T>(root: Node<T> | undefined, target: Point) => {
-  let best: Entry<T> | undefined;
+const nearestPoint = <T, P extends Point>(
+  root: Node<T, P> | undefined,
+  target: P,
+  distanceOf: (a: P, b: P) => number,
+) => {
+  let best: Entry<T, P> | undefined;
   let distance = Infinity;
   let first = Infinity;
   let competitor = Infinity;
-  const visit = (node: Node<T> | undefined): void => {
+  const visit = (node: Node<T, P> | undefined): void => {
     if (!node) return;
     const { axis, entry, left, right } = node;
     const p = entry.pos;
-    const d = Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]);
+    const d = distanceOf(p, target);
     if (closer(d, distance, entry.order, first)) {
       competitor = Math.min(competitor, distance);
       distance = d;
@@ -68,9 +74,21 @@ const nearestPoint = <T>(root: Node<T> | undefined, target: Point) => {
   return best && { value: best.value, distance, gap: competitor - distance };
 };
 
-export const indexNearestPoint = <T>(
-  points: readonly { readonly pos: Point; readonly value: T }[],
+type Sample<T, P extends Point> = { readonly pos: P; readonly value: T };
+
+const indexPoints = <T, P extends Point>(
+  points: readonly Sample<T, P>[],
+  distanceOf: (a: P, b: P) => number,
 ) => {
   const root = build(points.map((point, order) => ({ ...point, order })));
-  return (target: Point) => nearestPoint(root, target);
+  return (target: P) => nearestPoint(root, target, distanceOf);
 };
+
+export const indexNearestPoint = <T>(points: readonly Sample<T, Point3>[]) =>
+  indexPoints(points, (p, target) =>
+    Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]),
+  );
+
+// Keep the two-argument rounding used by planar distance tests, including exact ties.
+export const indexNearestPoint2d = <T>(points: readonly Sample<T, Point2>[]) =>
+  indexPoints(points, (p, target) => Math.hypot(p[0] - target[0], p[1] - target[1]));
