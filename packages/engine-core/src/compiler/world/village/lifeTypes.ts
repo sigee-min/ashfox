@@ -7,13 +7,15 @@ import type {
   WorldTimeStage,
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
 
+export const METALWORK_ACTIVITY = 'smith';
+
 export type WorldLifeActivity =
   | 'door'
   | 'sit'
   | 'browse'
   | 'draw_water'
   | 'read_notices'
-  | 'smith'
+  | typeof METALWORK_ACTIVITY
   | 'chores'
   | 'tend_field'
   | 'watch'

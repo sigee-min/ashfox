@@ -1,4 +1,4 @@
-import type { ResidentPursuit } from './lifeTypes';
+import { METALWORK_ACTIVITY, type ResidentPursuit } from './lifeTypes';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { isWorldPropAsset, type WorldPropAsset } from '../../../project/world/propIds';
 
@@ -105,7 +105,7 @@ export const WORLD_PROP_CATALOG = {
   village_trough: spec('trough', 0.8, 0.35, { pursuit: CHORE }),
   village_coal: spec('coal_pile', 0.8, 0.6, { pursuit: CHORE }),
   village_anvil: spec('anvil', 0.8, 0.5, {
-    pursuit: { groups: [], activity: 'smith', dwellS: 40, sides: ALL_SIDES },
+    pursuit: { groups: [], activity: METALWORK_ACTIVITY, dwellS: 40, sides: ALL_SIDES },
   }),
   village_sign: spec('shop_sign', 0.45, 0.2),
   sign_tavern: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
