@@ -46,7 +46,7 @@ export const expandBounds = (b: WorldXzBounds, by: number): WorldXzBounds => ({
   maxZ: b.maxZ + by,
 });
 
-const segmentBounds = (a: Xz, b: Xz): WorldXzBounds => ({
+export const segmentBounds = (a: Xz, b: Xz): WorldXzBounds => ({
   minX: Math.min(a[0], b[0]),
   maxX: Math.max(a[0], b[0]),
   minZ: Math.min(a[1], b[1]),
@@ -160,6 +160,28 @@ const generatedTree = (prop: WorldVillageProp, fixtures: FixtureCatalog): TreeOb
   return tree;
 };
 
+const treeBounds = (tree: TreeObstacle) => pointBounds(tree.at, tree.species.maxSpreadM / 2);
+
+interface FixedTrees {
+  readonly trees: Pick<WorldSpatialBins<TreeObstacle>, 'query'>;
+  readonly pits: Pick<WorldSpatialBins<PlacementBox>, 'query'>;
+}
+const fixedByInventory = new WeakMap<readonly GameplayAnchor[], FixedTrees>();
+
+const fixedTrees = (anchors: readonly GameplayAnchor[]): FixedTrees => {
+  const cached = fixedByInventory.get(anchors);
+  if (cached) return cached;
+  const trees = new WorldSpatialBins<TreeObstacle>(BIN_SPAN_M);
+  const pits = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
+  for (const a of anchors) {
+    if (a.kind === 'crownPit' || a.kind === 'tree') trees.add(treeBounds(a), a);
+    if (a.kind === 'crownPit') pits.add(placementBounds(a.pit), a.pit);
+  }
+  const fixed = { trees, pits };
+  fixedByInventory.set(anchors, fixed);
+  return fixed;
+};
+
 /** One dressing pass owns the ordered output and its private clearance bins. */
 export const createDressingClearance = (
   village: Pick<PlannedVillage, 'entries' | 'fortification' | 'retainingWalls'>,
@@ -180,17 +202,15 @@ export const createDressingClearance = (
   const ground = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
   const trees = new WorldSpatialBins<TreeObstacle>(BIN_SPAN_M);
-  const indexTree = (tree: TreeObstacle) =>
-    trees.add(pointBounds(tree.at, tree.species.maxSpreadM / 2), tree);
-  for (const a of anchors) {
-    if (a.kind === 'crownPit' || a.kind === 'tree') indexTree(a);
-    if (a.kind === 'crownPit') ground.add(placementBounds(a.pit), a.pit);
-  }
+  const fixed = fixedTrees(anchors);
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
     const blocker = blockerOf(prop, fixtures);
     if (blocker) blockers.add(placementBounds(blocker.box), blocker);
-    if (prop.kind === 'tree') indexTree(generatedTree(prop, fixtures));
+    if (prop.kind === 'tree') {
+      const tree = generatedTree(prop, fixtures);
+      trees.add(treeBounds(tree), tree);
+    }
     props.push(prop);
   };
   return {
@@ -205,9 +225,13 @@ export const createDressingClearance = (
       retaining: (bounds: WorldXzBounds) => retaining.query(bounds),
       protectedBoxes: (box: PlacementBox) =>
         protectedBoxes.query(placementBounds(box)).concat(nearbyProtectedBoxes(reservations, box)),
-      ground: (box: PlacementBox) => ground.query(placementBounds(box)),
+      ground: (box: PlacementBox) => {
+        const bounds = placementBounds(box);
+        return fixed.pits.query(bounds).concat(ground.query(bounds));
+      },
       blockers: (box: PlacementBox) => blockers.query(placementBounds(box)),
-      trees: (bounds: WorldXzBounds) => trees.query(bounds),
+      trees: (bounds: WorldXzBounds) => fixed.trees.query(bounds).concat(trees.query(bounds)),
+      generatedTrees: (bounds: WorldXzBounds) => trees.query(bounds),
       recordMount: record,
       recordGround: (box: PlacementBox, prop: WorldVillageProp) => {
         ground.add(placementBounds(box), box);

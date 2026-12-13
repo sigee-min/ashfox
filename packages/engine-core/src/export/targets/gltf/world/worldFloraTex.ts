@@ -1,6 +1,11 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import {
   assertFloraCanvas,
+  assertFloraCapacity,
+  FLORA_ATLAS_COLS,
+  FLORA_ATLAS_PX,
+  FLORA_CELL_GUTTER_PX,
+  FLORA_CELL_STRIDE_PX,
   FLORA_CELL_PX,
   floraCatalog,
   FLORA_CELL_IDS,
@@ -12,11 +17,7 @@ import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
 import { compileDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './atlasPng';
 
-export const FLORA_ATLAS_PX = 512;
-export { FLORA_CELL_PX };
-export const FLORA_CELL_GUTTER_PX = 8; // 8px RGB-bled bleed gutter on all 4 sides (80px slot = 8 * 10, exact mip0..3 alignment)
-export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2; // 80px
-const ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
+export { FLORA_CELL_PX, FLORA_ATLAS_PX, FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX };
 
 type FloraRgb = readonly [number, number, number];
 
@@ -27,12 +28,11 @@ interface FloraSlotSpec {
 }
 
 const floraSlots = (ids: readonly FloraCellId[]): readonly FloraSlotSpec[] => {
-  if (ids.length > ATLAS_COLS ** 2)
-    throw new Error(`Flora atlas supports at most ${ATLAS_COLS ** 2} cells`);
+  assertFloraCapacity(ids.length);
   return ids.map((id, i) => ({
     id,
-    x: (i % ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
-    y: Math.floor(i / ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
+    x: (i % FLORA_ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
+    y: Math.floor(i / FLORA_ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
   }));
 };
 

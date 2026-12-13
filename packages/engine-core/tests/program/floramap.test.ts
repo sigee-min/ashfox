@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
-import { WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
+import { FLORA_CATALOG_PATH, WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 
@@ -104,6 +104,38 @@ for (const size of [128, 256]) {
   } finally {
     hook.mock.restore();
     files.set(last.path, valid);
+  }
+}
+
+// Standard path overrides still occupy their original slots. Aliases share one painting.
+{
+  const path = 'assets/sprites/flora/frond.ashfox';
+  files.set(path, { path, source: valid.source });
+  const aliases = Array.from({ length: 15 }, (_, i) => `extra_${i}`);
+  const register = (count: number) => {
+    const imports = aliases.slice(0, count).map((id) => `import "./frond.ashfox" as ${id};`);
+    files.set(FLORA_CATALOG_PATH, {
+      path: FLORA_CATALOG_PATH,
+      source: `ashfox 1\nmodule catalog { ${imports.join(' ')} }`,
+    });
+    return prepareDirectoryWorld(files, entry, []);
+  };
+  const spy = mock.fn(paint.paintSpriteStages);
+  const hook = mock.getter(paint, 'paintSpriteStages', () => spy);
+  try {
+    assert.throws(() => register(15), /at most 36 cells/);
+    assert.equal(spy.mock.callCount(), 0);
+    const { world, paths } = register(14);
+    assert.equal(spy.mock.callCount(), WORLD_FLORA_SOURCES.length + 1);
+    assert.deepEqual(
+      [...world.floraSprites!.keys()],
+      [...WORLD_FLORA_SOURCES.map((s) => s.id), ...aliases.slice(0, 14)],
+    );
+    assert.ok(paths.has(path) && paths.has(FLORA_CATALOG_PATH) && paths.has(last.path));
+  } finally {
+    hook.mock.restore();
+    files.delete(path);
+    files.delete(FLORA_CATALOG_PATH);
   }
 }
 

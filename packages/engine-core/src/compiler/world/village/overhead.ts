@@ -1,4 +1,6 @@
 import type { WorldCompiledLane } from '../contract';
+import { WorldSpatialBins } from '../spatialBins';
+import { expandBounds, pointBounds, segmentBounds } from './clearance';
 import { distToSegment2d, hash2d, type PlannedPlacementEntry, type Xz } from './contract';
 import { signMounts } from './facade';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
@@ -26,12 +28,12 @@ interface Tie {
 }
 
 /** First wall a level line meets, or nothing if it runs into a window, a roof edge or the open. */
-const castToWall = (ctx: DressingCtx, from: Xz, dir: Xz, groundLevel: number): Tie | null => {
-  const near = ctx.village.entries.filter(
-    ({ placement: p }) =>
-      Math.hypot(p.position[0] - from[0], p.position[2] - from[1]) <
-      MAX_REACH_M + Math.max(...p.footprint),
-  );
+const castToWall = (
+  near: readonly PlannedPlacementEntry[],
+  from: Xz,
+  dir: Xz,
+  groundLevel: number,
+): Tie | null => {
   for (let d = 0; d <= MAX_REACH_M; d += CAST_STEP_M) {
     const [x, z] = [from[0] + dir[0] * d, from[1] + dir[1] * d];
     for (const entry of near) {
@@ -52,10 +54,18 @@ interface Line {
 }
 
 const lineAcross = (ctx: DressingCtx, at: Xz, dir: Xz): Line | null => {
+  const near = ctx.clearance
+    .buildings(pointBounds(at, MAX_REACH_M))
+    .filter(
+      ({ placement: p }) =>
+        Math.hypot(p.position[0] - at[0], p.position[2] - at[1]) <
+        MAX_REACH_M + Math.max(...p.footprint),
+    );
+  if (near.length < 2) return null;
   const level = groundY(ctx.env, at);
   const [left, right] = [
-    castToWall(ctx, at, [-dir[0], -dir[1]], level),
-    castToWall(ctx, at, dir, level),
+    castToWall(near, at, [-dir[0], -dir[1]], level),
+    castToWall(near, at, dir, level),
   ];
   if (!left || !right || left.entry === right.entry) return null;
   const span = left.distM + right.distM;
@@ -75,14 +85,17 @@ const lineAsset = (line: Line, spanM: number, isAlley: boolean): WorldPropAsset 
   return spanM <= 6.6 ? 'bunting_short' : 'bunting_long';
 };
 
-const isAirClear = (ctx: DressingCtx, { a, b }: Line, hung: readonly Xz[]): boolean => {
+const nearLine = (hung: WorldSpatialBins<Xz>, at: Xz, gap: number): boolean =>
+  hung.findFirst(pointBounds(at, gap), (h) => Math.hypot(h[0] - at[0], h[1] - at[1]) < gap) !==
+  undefined;
+
+const isAirClear = (ctx: DressingCtx, { a, b }: Line, hung: WorldSpatialBins<Xz>): boolean => {
   const mid: Xz = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
   return (
-    hung.every((h) => Math.hypot(h[0] - mid[0], h[1] - mid[1]) >= LINE_SPACING_M) &&
-    ctx.props.every(
-      (p) =>
-        p.kind !== 'tree' || distToSegment2d([p.position[0], p.position[2]], a, b) >= CROWN_CLEAR_M,
-    )
+    !nearLine(hung, mid, LINE_SPACING_M) &&
+    ctx.clearance
+      .generatedTrees(expandBounds(segmentBounds(a, b), CROWN_CLEAR_M))
+      .every((tree) => distToSegment2d(tree.at, a, b) >= CROWN_CLEAR_M)
   );
 };
 
@@ -117,15 +130,16 @@ const crossings = (lane: WorldCompiledLane, i: number): readonly Xz[] => {
 /** Slings bunting and washing between facing walls, high over every street narrow enough. */
 export const hangStreetLines = (ctx: DressingCtx): void => {
   if (ctx.village.dressing === 'low') return;
-  const hung: Xz[] = [];
+  const hung = new WorldSpatialBins<Xz>(LINE_SPACING_M);
   const streets = ctx.lanes.filter((l) => !l.targetAlias);
   for (const slant of SLANTS.keys()) {
     for (const lane of streets) {
       lane.points.forEach(([x, , z], i) => {
-        if (hung.some((h) => Math.hypot(h[0] - x, h[1] - z) < LINE_SPACING_M * 0.5)) return;
+        if (nearLine(hung, [x, z], LINE_SPACING_M * 0.5)) return;
         const line = lineAcross(ctx, [x, z], crossings(lane, i)[slant]!);
         if (line && isAirClear(ctx, line, hung)) {
-          hung.push(hangLine(ctx, line, lane.rank !== 'avenue'));
+          const mid = hangLine(ctx, line, lane.rank !== 'avenue');
+          hung.addPoint(...mid, mid);
         }
       });
     }
@@ -146,11 +160,10 @@ const EAVE_LAMP_OFFSET_M = 0.4;
 const LAMP_SPACING_M = 1.8;
 
 /** Hangs lanterns from the front wall; returns whether the door is lit without a lamp post. */
-export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard): boolean => {
+export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard, signed: boolean): boolean => {
   const { placement: p, structureRef } = yard.entry;
   const kit = buildingRoleProfile(p.role).yard;
   const mounts = structureRef ? signMounts(structureRef) : [];
-  const signed = ctx.props.some((q) => q.id === `shop_sign_${p.alias}`);
   const used: Xz[] = signed ? mounts.slice(0, 1) : [];
   const hung = used.length;
   for (const m of mounts) {

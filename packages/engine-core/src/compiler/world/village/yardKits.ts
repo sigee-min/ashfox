@@ -102,20 +102,20 @@ const TRADE_SIGNS: Partial<Readonly<Record<YardKit, WorldPropAsset>>> = {
 const SIGN_REACH_M = 0.5;
 
 /** Hangs the trade's sign from the front wall, or stands it on a post where no wall can carry it. */
-const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void => {
+const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): boolean => {
   const asset = TRADE_SIGNS[kit];
-  if (!asset) return;
+  if (!asset) return false;
   const { placement: p, structureRef } = yard.entry;
   const id = `shop_sign_${p.alias}`;
   const mount = structureRef && signMounts(structureRef)[0];
   if (mount) {
     const at = yardPoint(yard, mount[0], mount[1] + SIGN_REACH_M);
     mountProp(ctx, { id, asset, levelY: p.position[1] }, { at, facingDeg: p.facingDeg });
-    return;
+    return true;
   }
   const { half } = propSpecOf('village_sign');
   const poses = (['door', 'front', 'side'] as const).flatMap((a) => anchorPoses(yard, a, half, 1));
-  placeProp(ctx, { id, asset: 'village_sign', levelY: p.padElevation }, poses);
+  return placeProp(ctx, { id, asset: 'village_sign', levelY: p.padElevation }, poses) !== null;
 };
 
 const MEDIUM_ITEMS = 3;
@@ -164,8 +164,8 @@ export const dressYards = (
 ): void => {
   if (ctx.village.dressing === 'low') return;
   const kitOf = (y: BuildingYard) => buildingRoleProfile(y.entry.placement.role).yard;
-  for (const y of yards) hangTradeSign(ctx, y, kitOf(y));
-  for (const y of yards) dressYard(ctx, y, kitOf(y), hangEaveLamps(ctx, y));
+  const signed = new Set(yards.filter((y) => hangTradeSign(ctx, y, kitOf(y))));
+  for (const y of yards) dressYard(ctx, y, kitOf(y), hangEaveLamps(ctx, y, signed.has(y)));
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) encloseYard(ctx, y);
   stampVillageTrees(ctx, 'yard', treeSites, yards);
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) plantYardCorners(ctx, y);

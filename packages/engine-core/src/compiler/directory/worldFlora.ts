@@ -3,6 +3,7 @@ import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/s
 import type { SpriteProduct } from '../sprite/contract';
 import {
   assertFloraCanvas,
+  assertFloraCapacity,
   FLORA_CATALOG_PATH,
   floraSourcePaths,
   FLORA_CELL_IDS,
@@ -48,28 +49,38 @@ export const resolveWorldFloraSprites = (
   readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly paths: readonly string[];
 } => {
-  const pending = [];
+  const sources = floraSourcePaths(projectCells(filesByPath));
+  assertFloraCapacity(sources.size);
+  const pending = new Map<
+    string,
+    Extract<ReturnType<typeof prepareDirectorySprite>, { ok: true }>
+  >();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
   const cache = createSpriteLookupCache();
-  for (const [id, spritePath] of floraSourcePaths(projectCells(filesByPath))) {
-    if (!filesByPath.has(spritePath)) continue;
+  for (const spritePath of sources.values()) {
+    if (pending.has(spritePath) || !filesByPath.has(spritePath)) continue;
     const prepared = prepareDirectorySprite(filesByPath, spritePath, parsed, cache);
     if (!prepared.ok)
       throw new Error(
         `Failed to compile flora sprite ${spritePath}: ${prepared.result.diagnostics[0]?.actual}`,
       );
     assertFloraCanvas(spritePath, ...readCanvasDims(spritePath, prepared.canvas));
-    pending.push({ id, spritePath, compile: prepared.compile });
+    pending.set(spritePath, prepared);
     paths.push(...prepared.paths);
   }
-  for (const { id, spritePath, compile } of pending) {
+  const products = new Map<string, SpriteProduct>();
+  for (const [spritePath, { compile }] of pending) {
     const result = compile();
     if (!result.ok)
       throw new Error(
         `Failed to compile flora sprite ${spritePath}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
       );
-    floraSprites.set(id, result.products[0]!);
+    products.set(spritePath, result.products[0]!);
+  }
+  for (const [id, path] of sources) {
+    const product = products.get(path);
+    if (product) floraSprites.set(id, product);
   }
   return { floraSprites, paths };
 };

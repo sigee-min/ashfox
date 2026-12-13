@@ -1,23 +1,17 @@
 import assert from 'node:assert/strict';
-import type { WorldCompiledLane, WorldLandUseMask } from '../../src/compiler/world/contract';
+import type { WorldCompiledLane, WorldVillageProp } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
-import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
 import {
   gridCellIndex,
   type PlannedPlacementEntry,
-  type PlannedVillage,
-  type VillageTerrainEnv,
 } from '../../src/compiler/world/village/contract';
 import {
   dressModernUrban,
   mountUtilityWireSpan,
+  registerWireSites,
 } from '../../src/compiler/world/village/modernDress';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
-import {
-  placeProp,
-  tryMountProp,
-  type DressingCtx,
-} from '../../src/compiler/world/village/propSite';
+import { placeProp, tryMountProp } from '../../src/compiler/world/village/propSite';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
@@ -29,100 +23,8 @@ import {
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { testPropModels } from '../support/propbundle';
 
-const SIZE = 64;
-const CELL_SIZE = 0.5;
-const GRID_SIZE = SIZE / CELL_SIZE + 1;
-const GROUND_Y = 20;
-
-const makeEnv = (): VillageTerrainEnv => {
-  const n = GRID_SIZE * GRID_SIZE;
-  const heights = new Float32Array(n).fill(GROUND_Y);
-  const baseHeights = new Float32Array(n).fill(GROUND_Y);
-  return {
-    heights,
-    baseHeights,
-    riverMask: new Float32Array(n),
-    waterLevel: new Float32Array(n).fill(-10),
-    lockedPads: new Uint8Array(n),
-    roadMask: new Float32Array(n),
-    roadSurface: new Uint8Array(n).fill(URBAN_ROAD_SURFACE_CODES.sidewalkPaver),
-    gridSize: GRID_SIZE,
-    size: SIZE,
-    cellSize: CELL_SIZE,
-    seaLevel: 0,
-  };
-};
-
-const makeLandUse = (): WorldLandUseMask => ({
-  gridSize: GRID_SIZE,
-  size: SIZE,
-  cellSize: CELL_SIZE,
-  // Code 1 = village_yard
-  cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
-});
-
-const makeVillage = (overrides?: Partial<PlannedVillage>): PlannedVillage => ({
-  name: 'test_urban',
-  span: {
-    start: { offset: 0, line: 1, column: 1 },
-    end: { offset: 0, line: 1, column: 1 },
-  },
-  at: [0, 0],
-  radius: 28,
-  safeZone: 28,
-  regime: 'modern_urban',
-  plan: 'grid',
-  center: 'none',
-  dressing: 'high',
-  tier: 'town',
-  fortified: false,
-  palette: 'concrete_glass',
-  infill: false,
-  plazaCenter: [0, 0],
-  plazaRadius: 4,
-  plazaElevation: GROUND_Y,
-  mainAxisDeg: 0,
-  streetGraph: {
-    nodes: [],
-    edges: [],
-    perimeter: [],
-    gates: [],
-    vistaAxisDeg: 0,
-    waterEdgePoints: [],
-  },
-  parcels: [],
-  entries: [],
-  retainingWalls: [],
-  quays: [],
-  farmPlots: [],
-  authoredRadius: 28,
-  placement: { infillCandidates: 0, vacantLots: [] },
-  anchors: [],
-  blendWidth: 4,
-  gradeWidth: 4,
-  ...overrides,
-});
-
-const makeCtx = (opts?: {
-  readonly lanes?: readonly WorldCompiledLane[];
-  readonly keepClear?: readonly PlacementBox[];
-  readonly village?: Partial<PlannedVillage>;
-}): DressingCtx => {
-  const village = makeVillage(opts?.village);
-  const lanes = opts?.lanes ?? [];
-  const env = makeEnv();
-  return {
-    village,
-    env,
-    lanes,
-    roads: [],
-    landUse: makeLandUse(),
-    ...createDressingClearance(village, lanes, dressingRoads(env, []), opts?.keepClear ?? []),
-    masks: [],
-    tally: new Map(),
-    trees: { available: ['urban_street_tree'], shrubs: false, file: 'test_urban.ashfox' },
-  };
-};
+import { makeCtx, SIZE, GRID_SIZE, GROUND_Y, CELL_SIZE } from '../support/dressing';
+import { reseatVillageProps } from '../../src/compiler/world/village/dressing';
 
 const makeBuildingEntry = (
   alias: string,
@@ -154,6 +56,105 @@ const makeBuildingEntry = (
     end: { line: 1, column: 1, offset: 0 },
   },
 });
+
+const customSpans = (wire: WorldVillageProp) => {
+  const custom = registerWireSites(
+    { ...wire, id: 'crossing', asset: 'copper_line', kind: 'cable', position: [0, GROUND_Y, 8] },
+    [
+      [-4, 8],
+      [4, 8],
+    ],
+  );
+  const flat = registerWireSites(
+    { ...custom, id: 'level', asset: 'fiber_line', position: [-8, GROUND_Y, 8] },
+    [
+      [-12, 8],
+      [-4, 8],
+    ],
+  );
+  return { custom, flat };
+};
+
+const wireSettlement = () => {
+  const ctx = makeCtx({
+    lanes: [
+      {
+        id: 'cross',
+        rank: 'alley',
+        width: 3,
+        points: [
+          [-10, 20, 0],
+          [10, 20, 0],
+        ],
+      },
+    ],
+  });
+  dressModernUrban(ctx, []);
+  const wires = ctx.props.filter((p) => p.asset === 'utility_wire');
+  assert.ok(wires.length >= 2);
+  const { custom, flat } = customSpans(wires[0]!);
+  ctx.tally.set('cable', { requested: 3, placed: 2 });
+  const placementReport = {
+    ...ctx.village.placement,
+    authoredRadius: 28,
+    props: Object.fromEntries(ctx.tally),
+  };
+  const settlement = {
+    ...ctx.village,
+    padElevation: GROUND_Y,
+    placements: [],
+    village: {
+      ...ctx.village,
+      lanes: ctx.lanes,
+      plinths: [],
+      props: [...ctx.props, custom, flat],
+      exclusionMasks: [],
+      placementReport,
+    },
+  };
+  return { settlement, wires, custom, flat, env: ctx.env };
+};
+
+const checkFinalWires = (): void => {
+  const { settlement, wires, custom, flat, env } = wireSettlement();
+  for (const step of [0, 1, -1, 2]) {
+    const heights = Float32Array.from(
+      env.heights,
+      (_, i) => GROUND_Y + (i % GRID_SIZE > GRID_SIZE / 2 ? step : 0),
+    );
+    const result = reseatVillageProps([settlement], heights, GRID_SIZE, SIZE, 32)[0]!.village!;
+    const poles = result.props.filter((p) => p.asset === 'utility_pole');
+    const spans = result.props.filter((p) => p.asset === 'utility_wire');
+    assert.equal(spans.length, wires.length - Number(step === 2));
+    assert.equal(result.placementReport!.props.utility_wire!.placed, spans.length);
+    const crossing = result.props.find((p) => p.id === custom.id);
+    if (step === 2) assert.equal(crossing, undefined);
+    else {
+      assert.ok(crossing);
+      assert.equal(crossing.position[1], GROUND_Y + step / 2);
+      assert.equal(crossing.riseY ?? 0, step);
+    }
+    const level = result.props.find((p) => p.id === flat.id);
+    assert.deepEqual(level, flat);
+    assert.deepEqual(result.placementReport!.props.cable, {
+      requested: 3,
+      placed: step === 2 ? 1 : 2,
+    });
+    if (step === 0) assert.deepEqual(spans, wires);
+    for (const [i, w] of wires.entries()) {
+      const a = poles[i]!.position[1];
+      const b = poles[i + 1]!.position[1];
+      const span = spans.find((p) => p.id === w.id);
+      if (Math.abs(b - a) > 1) assert.equal(span, undefined);
+      else {
+        assert.ok(span);
+        assert.equal(span.position[1] - (span.riseY ?? 0) / 2, a);
+        assert.equal(span.position[1] + (span.riseY ?? 0) / 2, b);
+      }
+    }
+  }
+};
+checkFinalWires();
 
 const run = (): void => {
   // 1. Between-sample narrow crosswalk cell inside a wide ground prop footprint is rejected.
