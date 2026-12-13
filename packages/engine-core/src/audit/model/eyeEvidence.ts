@@ -1,3 +1,4 @@
+import { pixelColor } from './eyeMasks';
 import { createLazyValue } from '../../lazy';
 import { poseBonesAt } from './poseObb';
 import { visibleTexel, indexEyeScene } from './eyeVisibility';
@@ -14,7 +15,6 @@ import {
   pointDistanceToObb,
   MIN_EYE_AREA_U2,
   MIN_EYE_SKULL_RATIO,
-  largestSkullProjection,
 } from './exprAudit';
 import { findNeonEyeSlots, recordEyeColor, naturalEyeColor, createEyeProfiles } from './eyeAudit';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
@@ -38,15 +38,7 @@ interface Samples {
 const sample = (stats: Samples, raster: CanonicalTextureRaster, i: number, y: number) => {
   const offset = i * 4;
 
-  const rgb = [0, 1, 2]
-    .map((channel) =>
-      raster.rgba
-        .at(offset + channel)!
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('');
-  const color = hexToOklch('#' + rgb);
+  const color = hexToOklch(pixelColor(raster, offset));
   stats.count++;
   stats.sumY += y;
   stats.min = Math.min(stats.min, color.l);
@@ -107,10 +99,8 @@ export const createEyeFindings = (model: CompiledModel, scene: AuditSceneGeometr
     occlusion: createLazyValue(() =>
       findOccludedExpressionDetails(scene, restWorld(), profiles.owners),
     ),
-    size: createLazyValue(() =>
-      findPinprickEyeSlots(model, scene, profiles.owners, profiles.chartFor),
-    ),
-    color: createLazyValue(() => findNeonEyeSlots(model, scene, profiles)),
+    size: createLazyValue(() => findPinprickEyeSlots(model, profiles.owners, profiles.chartFor)),
+    color: createLazyValue(() => findNeonEyeSlots(model, profiles)),
   };
 };
 export interface EyeFindings {
@@ -171,18 +161,18 @@ const readable = (
     return binding.worldArea * fraction >= MIN_EYE_SKULL_RATIO * view.skullArea
       ? 1 - meanY
       : undefined;
-  return slotHeight(box, findings.owners, binding.worldArea * fraction, meanY);
+  return slotHeight(box, index(), binding.worldArea * fraction, meanY);
 };
 
-const slotHeight = (box: AuditObb, owners: EyeOwners, area: number, worldY: number) => {
+const slotHeight = (
+  box: AuditObb,
+  index: ReturnType<typeof indexEyeScene>,
+  area: number,
+  worldY: number,
+) => {
   if (!box.parentId) return;
-  const solids = owners.solids(box.parentId);
-  if (area < MIN_EYE_SKULL_RATIO * (largestSkullProjection(box, solids)?.area ?? 0)) return;
-  let support: AuditObb | undefined;
-  for (const solid of solids) {
-    if ((!support || solid.volume > support.volume) && pointDistanceToObb(box.center, solid) <= 0.5)
-      support = solid;
-  }
+  if (area < MIN_EYE_SKULL_RATIO * (index.skull(box)?.area ?? 0)) return;
+  const support = index.owners.spatial(box.parentId).support(box.center, pointDistanceToObb);
   if (!support) return;
   return (worldY - support.aabbMin[1]) / (support.aabbMax[1] - support.aabbMin[1]);
 };

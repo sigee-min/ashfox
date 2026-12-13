@@ -1,3 +1,4 @@
+import { indexSolids, type SolidIndex } from './eyeSolids';
 import { createLazyValue } from '../../lazy';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
@@ -59,8 +60,17 @@ const indexHeads = (heads: readonly string[], parents: AuditSceneGeometry['boneP
 
 export const indexEyeOwners = (scene: AuditSceneGeometry, heads: readonly string[]) => {
   const solids = createLazyValue(() => indexOwnedSolids(scene));
+  const expressions = createLazyValue(() => scene.obbs.filter((o) => o.isExpression === true));
+  const groups = new Map<string | null, SolidIndex>();
+  const spatial = (parent: string | null) => {
+    let result = groups.get(parent);
+    if (!result) groups.set(parent, (result = indexSolids(solids()(parent))));
+    return result;
+  };
   const head = createLazyValue(() => indexHeads(heads, scene.boneParents));
   return {
+    expressions,
+    spatial,
     solids: (parent: string | null) => solids()(parent),
     head: (parent: string | null) => head()(parent),
   };

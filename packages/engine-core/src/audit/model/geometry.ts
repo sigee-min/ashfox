@@ -1,3 +1,4 @@
+import { createPaintIndex, faceCoverage, type PaintIndex } from './eyeMasks';
 import { planeCorner } from '../../model/planeCorner';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../model/identity';
@@ -19,17 +20,13 @@ import { effectivelyVisibleGraphNodeIds } from '../../sceneVisibility';
 import { buildObbBroadPhase, type ObbBroadPhase } from './broadPhase';
 import {
   buildObbFromBasisPoints,
-  buildTextureOpacityCache,
   collectNodeFaces,
   customPrimObb,
   hasAngledRotation,
-  isOpaqueFace,
-  isSolidCubeFace,
   primitivePointToModel,
   toModelSpace,
   type AuditFaceBinding,
   type AuditObb,
-  type TextureOpacityInfo,
 } from './primObb';
 
 const boneChain = (
@@ -59,7 +56,7 @@ const boneChain = (
 const cubeObb = (
   node: CubeNode,
   chain: readonly SceneNode[],
-  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
+  coverage: ReturnType<typeof faceCoverage>,
 ): AuditObb => {
   const b = cubeUnrotatedBounds(node);
   const f = [b.from[0] - node.inflate, b.from[1] - node.inflate, b.from[2] - node.inflate] as const;
@@ -68,10 +65,9 @@ const cubeObb = (
   const angled =
     hasAngledRotation(cubeGeometryRotation(node)) ||
     chain.some((entry) => hasAngledRotation(entry.transform.rotation));
-  const opaque = CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
-  const solidOccluder = CUBE_FACE_DIRECTIONS.every((dir) =>
-    isSolidCubeFace(node.faces[dir], opacityCache),
-  );
+  const faces = CUBE_FACE_DIRECTIONS.map((dir) => coverage(node.faces[dir]));
+  const opaque = faces.every((face) => face.opaque);
+  const solidOccluder = faces.every((face) => face.solid);
   return {
     ...buildObbFromBasisPoints(
       node.id,
@@ -92,23 +88,10 @@ const cubeObb = (
   };
 };
 
-const isCutoutPlane = (
-  node: PlaneNode,
-  textures: Readonly<Record<string, TextureAsset>>,
-): boolean => {
-  const face = node.faces.front;
-  if (face.textureId === null || face.uv === undefined) return false;
-  const masks = textures[face.textureId]?.raster?.alphaMasks;
-  if (!masks || masks.length === 0) return false;
-  const ux = Math.min(face.uv[0], face.uv[2]);
-  const uy = Math.min(face.uv[1], face.uv[3]);
-  return masks.some((m) => m.x === ux && m.y === uy && m.bits.includes('0'));
-};
-
 const planeObb = (
   node: PlaneNode,
   chain: readonly SceneNode[],
-  textures: Readonly<Record<string, TextureAsset>>,
+  coverage: ReturnType<typeof faceCoverage>,
 ): AuditObb => {
   const mapPt = (u: 0 | 1, v: 0 | 1, n: number): Vec3 =>
     toModelSpace(planeCorner(node, u, v, n), chain);
@@ -122,7 +105,7 @@ const planeObb = (
     mapPt(0, 0, 0.05),
     true,
     true,
-    !isCutoutPlane(node, textures) && !expr,
+    !expr && !coverage(node.faces.front).cutout,
     false,
     'plane',
     expr,
@@ -151,6 +134,7 @@ const boneStats = (
 };
 
 export interface AuditSceneGeometry {
+  readonly paint: PaintIndex;
   readonly visibleNodeIds: ReadonlySet<string>;
   readonly obbs: readonly AuditObb[];
   readonly broadPhase: ObbBroadPhase;
@@ -178,20 +162,18 @@ const collectVisibleGeomNodes = (
 const buildNodeObb = (
   node: CubeNode | PlaneNode | TaperNode | WedgeNode | CylinderNode,
   chain: readonly SceneNode[],
-  textures: Readonly<Record<string, TextureAsset>>,
-  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
+  coverage: ReturnType<typeof faceCoverage>,
 ): AuditObb => {
-  if (node.kind === 'cube') return cubeObb(node, chain, opacityCache);
-  if (node.kind === 'plane') return planeObb(node, chain, textures);
-  return customPrimObb(node, chain, opacityCache);
+  if (node.kind === 'cube') return cubeObb(node, chain, coverage);
+  if (node.kind === 'plane') return planeObb(node, chain, coverage);
+  return customPrimObb(node, chain, coverage);
 };
 
 const collectGeometryPairs = (
   nodes: readonly SceneNode[],
   visible: ReadonlySet<string>,
   sceneNodes: Readonly<Record<string, SceneNode>>,
-  textures: Readonly<Record<string, TextureAsset>>,
-  opacityCache: ReadonlyMap<string, TextureOpacityInfo>,
+  coverage: ReturnType<typeof faceCoverage>,
   chainCache: Map<string, readonly SceneNode[]>,
 ) => {
   const obbs: AuditObb[] = [];
@@ -202,7 +184,7 @@ const collectGeometryPairs = (
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const node of collectVisibleGeomNodes(nodes, visible)) {
-    const obb = buildNodeObb(node, boneChain(sceneNodes, node, chainCache), textures, opacityCache);
+    const obb = buildNodeObb(node, boneChain(sceneNodes, node, chainCache), coverage);
     obbs.push(obb);
     pairs.push({ node, obb });
     for (let k = 0; k < 3; k += 1) {
@@ -224,14 +206,14 @@ export const analyzeSceneGeometry = (
 ): AuditSceneGeometry => {
   const visible = effectivelyVisibleGraphNodeIds(scene);
   const nodes = Object.values(scene.nodes).sort((a, b) => compareText(a.id, b.id));
-  const opacityCache = buildTextureOpacityCache(textures);
+  const paint = createPaintIndex();
+  const coverage = faceCoverage(textures, paint);
   const chainCache = new Map<string, readonly SceneNode[]>();
   const { obbs, pairs, min, max } = collectGeometryPairs(
     nodes,
     visible,
     scene.nodes,
-    textures,
-    opacityCache,
+    coverage,
     chainCache,
   );
   const worldCenterY = obbs.length > 0 ? (min[1] + max[1]) * 0.5 : 0;
@@ -243,6 +225,7 @@ export const analyzeSceneGeometry = (
     if (node.kind === 'bone' && visible.has(node.id)) boneParents.set(node.id, node.parentId);
   }
   return {
+    paint,
     visibleNodeIds: visible,
     obbs,
     broadPhase: buildObbBroadPhase(obbs),

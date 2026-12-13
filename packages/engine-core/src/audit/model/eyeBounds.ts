@@ -99,26 +99,38 @@ const span = <T>(items: readonly T[], start: number, end: number, axes: readonly
   return { low, high, axis: axes[widest]! };
 };
 
+const visitLeaf = <T>(
+  items: readonly T[],
+  start: number,
+  end: number,
+  accept: (item: T) => boolean,
+) => {
+  for (let i = start; i < end; i++) if (accept(items[i]!)) return true;
+  return false;
+};
+
 export const indexRanges = <T, Q>(
   input: Iterable<T>,
   axes: readonly Axis<T>[],
   intersects: Intersects<Q>,
+  coordinate?: (query: Q, axis: number) => number,
 ) => {
   const items = Array.from(input);
   type Query = (query: Q, accept: (item: T) => boolean) => boolean;
   const build = (start: number, end: number): Query => {
-    if (end - start <= 8)
-      return (_, accept) => {
-        for (let i = start; i < end; i++) if (accept(items[i]!)) return true;
-        return false;
-      };
+    if (end - start <= 8) return (_, accept) => visitLeaf(items, start, end, accept);
     const { low, high, axis } = span(items, start, end, axes);
     const mid = (start + end) >>> 1;
     selectMedian(items, start, end, mid, axis);
+    const dimension = axes.indexOf(axis);
+    const split = (axis[0](items[mid]!) + axis[1](items[mid]!)) / 2;
     const left = build(start, mid),
       right = build(mid, end);
     return (query, accept) =>
-      intersects(query, low, high) && (left(query, accept) || right(query, accept));
+      intersects(query, low, high) &&
+      (coordinate && coordinate(query, dimension) > split
+        ? right(query, accept) || left(query, accept)
+        : left(query, accept) || right(query, accept));
   };
   return build(0, items.length);
 };

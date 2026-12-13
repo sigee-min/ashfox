@@ -151,3 +151,59 @@ assert.throws(
   /exactly four bytes/,
   'Constructor provenance does not bypass dimensions or byte count validation.',
 );
+
+// Validation must stop before allocating or painting the billion-write input.
+let planned = 0;
+const fills = Array.from({ length: 1024 }, (_, i) => ({
+  ...detail({ width: 1024, height: 1024 }),
+  id: String(i),
+  get color() {
+    planned++;
+    return '#ffffff';
+  },
+}));
+assert.throws(
+  () => rasterizeCanonicalTexture(1024, 1024, composition({ canvasDetails: fills })),
+  /paint work budget/,
+);
+assert.equal(planned, 6);
+
+const red = detail({ color: '#ff0000', width: 2 });
+const blue = detail({ color: '#0000ff', width: 2 });
+for (const [x, reference] of [
+  [0, 'bb..'],
+  [1, 'rbb.'],
+  [2, 'rrbb'],
+] as const) {
+  const result = rasterizeCanonicalTexture(
+    4,
+    1,
+    composition({
+      background: '#123456',
+      canvasDetails: [red, { ...blue, x }],
+    }),
+  );
+  const pixels = { r: [255, 0, 0, 255], b: [0, 0, 255, 255], '.': [18, 52, 86, 0] };
+  assert.deepEqual(
+    [...result.rgba],
+    Array.from(reference).flatMap((key) => pixels[key as keyof typeof pixels]),
+  );
+}
+const full = detail({ width: 1000, height: 1000 });
+const layers = Array(6).fill(full);
+assert.equal(
+  rasterizeCanonicalTexture(1000, 1000, composition({ canvasDetails: layers })).rgba.at(3),
+  255,
+);
+assert.throws(
+  () =>
+    rasterizeCanonicalTexture(
+      1000,
+      1000,
+      composition({
+        canvasDetails: layers,
+        alphaMasks: [{ id: 'overflow', x: 0, y: 0, width: 1, height: 1, bits: '1' }],
+      }),
+    ),
+  /paint work budget/,
+);

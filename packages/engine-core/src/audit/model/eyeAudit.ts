@@ -171,31 +171,19 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     }
     return result;
   };
-  return { profileFor, detailsFor, stamps, owners, ...indexEyeMasks(model) };
+  return {
+    profileFor,
+    detailsFor,
+    stamps,
+    owners,
+    score: indexScores(),
+    ...indexEyeMasks(model, scene.paint),
+  };
 };
 
 type EyeProfiles = ReturnType<typeof createEyeProfiles>;
 
 type MaskedChart = NonNullable<ReturnType<MaskedChartLookup>>;
-
-const accumulateEyeDetail = (
-  d: TextureCanvasDetail,
-  chart: MaskedChart,
-  bodyL: number,
-  matchesTone: ToneMatch,
-  acc: EyeSampleAcc,
-): void => {
-  const { uv } = chart;
-  const ox0 = Math.max(Math.floor(uv[0]), d.x);
-  const ox1 = Math.min(Math.ceil(uv[2]), d.x + d.width);
-  const oy0 = Math.max(Math.floor(uv[1]), d.y);
-  const oy1 = Math.min(Math.ceil(uv[3]), d.y + d.height);
-  if (ox1 <= ox0 || oy1 <= oy0) return;
-  const pixels = chart.count(ox0, ox1, oy0, oy1);
-  if (pixels === 0) return;
-  const ok = hexToOklch(d.color);
-  recordEyeColor(ok, bodyL, matchesTone, acc, pixels);
-};
 
 export const recordEyeColor = (
   ok: OklchColor,
@@ -217,21 +205,29 @@ export const recordEyeColor = (
 export const naturalEyeColor = (maxChroma: number, glowingRatio: number) =>
   maxChroma < 0.175 && glowingRatio < 0.28;
 
-const sampleEyeOklch = (
-  details: readonly TextureCanvasDetail[],
-  chart: MaskedChart,
-  bodyL: number,
-  matchesTone: ToneMatch,
-): EyeOklchSample | null => {
-  const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
-  for (const d of details) accumulateEyeDetail(d, chart, bodyL, matchesTone, acc);
-  return acc.total > 0
-    ? {
-        maxChroma: acc.maxChroma,
-        maxLightness: acc.maxLightness,
-        glowingRatio: acc.glowing / acc.total,
-      }
-    : null;
+type Profile = ReturnType<typeof buildProfile>;
+const indexScores = () => {
+  const tones = new Map<string, OklchColor>();
+  const scores = new WeakMap<MaskedChart, WeakMap<Profile, EyeOklchSample>>();
+  return (chart: MaskedChart, profile: Profile) => {
+    let group = scores.get(chart);
+    if (!group) scores.set(chart, (group = new WeakMap()));
+    const cached = group.get(profile);
+    if (cached) return cached;
+    const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
+    for (const [color, count] of chart.colors()) {
+      const tone = tones.get(color) ?? hexToOklch(color);
+      tones.set(color, tone);
+      recordEyeColor(tone, profile.bodyL, profile.matchesTone, acc, count);
+    }
+    const result = {
+      maxChroma: acc.maxChroma,
+      maxLightness: acc.maxLightness,
+      glowingRatio: acc.glowing / acc.total,
+    };
+    group.set(profile, result);
+    return result;
+  };
 };
 
 const evaluateNeonEyeSlot = (
@@ -250,13 +246,8 @@ const evaluateNeonEyeSlot = (
   )
     return null;
   const profile = profiles.profileFor(expr);
-  const stats = sampleEyeOklch(
-    profiles.detailsFor(found.tex, found.uv),
-    found,
-    profile.bodyL,
-    profile.matchesTone,
-  );
-  if (!stats || naturalEyeColor(stats.maxChroma, stats.glowingRatio)) return null;
+  const stats = profiles.score(found, profile);
+  if (naturalEyeColor(stats.maxChroma, stats.glowingRatio)) return null;
   return {
     nodeId: expr.nodeId,
     maxChroma: stats.maxChroma,
@@ -274,10 +265,9 @@ const evaluateNeonEyeSlot = (
 /** Detect non-emissive human/animal `expression_slot` irises with glowing/neon OKLCH chroma or luminance. */
 export const findNeonEyeSlots = (
   model: CompiledModel,
-  scene: AuditSceneGeometry,
   profiles: EyeProfiles,
 ): readonly NeonEyeDetail[] => {
-  const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
+  const exprObbs = profiles.owners.expressions();
   if (exprObbs.length === 0) return [];
   const seen = new Set<string>();
   const out: NeonEyeDetail[] = [];

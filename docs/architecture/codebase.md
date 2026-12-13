@@ -268,7 +268,13 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   exported polygons, so empty corners of the bounds remain visible.
   Eye audits share a scene bounds index across stamps and cache skull support by
   owner and orientation. Repeated faces retain their overlap weights in body lightness.
-  Color matching searches distinct tones with circular hue distance.
+  Color matching searches distinct tones with circular hue distance. Geometry
+  and expression audits share final raster coverage by texture and clipped UVs.
+  Later fills replace earlier colors, then masks replace alpha in declaration
+  order. Visible background texels count toward eye color. Owner bounds prune
+  nearest and occlusion queries while preserving scene order on ties.
+  Explicit raster recipes allow two atlas areas plus `MAX_TEXTURE_WORK` texels
+  across fills and masks. The one background pass is separate.
 - **Sprite**: parsed in `project/sprite/`, compiled with OKLCH hue-shifted ramps,
   parametric shapes/masks, 2D patterns, selective outlines, and bounded grain in
   `compiler/sprite/`, evaluated via pure-CPU `audit/sprite/` quality gates, and
