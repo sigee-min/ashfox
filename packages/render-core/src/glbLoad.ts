@@ -63,10 +63,14 @@ const createAshfoxGltfLoader = (): GLTFLoader => {
   const needsNodeImageStub =
     typeof Image === 'undefined' && typeof createImageBitmap === 'undefined';
   const manager = needsNodeImageStub ? new THREE.LoadingManager() : undefined;
-  if (manager) {
-    manager.addHandler(/^(blob:|data:|.*\.png)/i, new NodeStubTextureLoader(manager));
-  }
   const loader = registerHeadlessImageSource(new GLTFLoader(manager));
+  if (manager) {
+    // Embedded images have no URI when Three selects the loader, so URL handlers miss them.
+    loader.register((parser) => {
+      parser.textureLoader = new NodeStubTextureLoader(manager);
+      return { name: 'ashfox_node_texture_loader' };
+    });
+  }
   if (meshoptDecoder) loader.setMeshoptDecoder(meshoptDecoder);
   return registerSharedTextures(loader);
 };
