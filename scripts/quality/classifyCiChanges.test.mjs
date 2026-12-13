@@ -15,6 +15,7 @@ for (const file of [
   'scripts/tests/unitTimings.js',
   'unknown.xyz',
   'packages/engine-core/src/index.ts',
+  'packages/engine-core/src/exports/model.ts',
   'packages/engine-core/package-lock.json',
   'packages/engine-core/tests/support/common.ts',
 ]) {
@@ -58,6 +59,7 @@ assert.ok(classify(['scripts/preview/prPreviewGate.mjs']).staticTasks.includes('
 for (const file of [
   'packages/render-core/src/worldRender.ts',
   'packages/engine-core/src/compiler/world/compile.ts',
+  'packages/engine-core/src/exports/model.ts',
   'packages/library/std/core/look/presets.ashfox',
   'docs/showcase/assets/worlds/metro_crossing.ashfox',
   'packages/asset-build/src/index.ts',
