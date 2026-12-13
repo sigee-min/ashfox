@@ -8,7 +8,7 @@ import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure/parse';
 import { compileDirectoryWorkspace } from '../support/camera';
 
-const compile = (source: string, name: string) => {
+const compile = (source: string, name: string, packageName = 'demo') => {
   const path = (name === 'sample' ? 'structures/' : 'models/') + name + '.ashfox';
   const config = JSON.stringify({
     format: 'ashfox-workspace',
@@ -16,7 +16,7 @@ const compile = (source: string, name: string) => {
     name: 'traits_demo',
     packages: [
       {
-        name: 'demo',
+        name: packageName,
         root: 'assets',
         manifest: {
           format: 'ashfox-package',
@@ -119,6 +119,24 @@ assert.equal(plain.kind, 'structure');
 assert.deepEqual(built.structure.nbt, plain.structure.nbt);
 assert.deepEqual(built.structure.playableMeta, plain.structure.playableMeta);
 
+for (const [name, authored] of [
+  ['village_lantern', source.replace(/traits \{[^}]+\}/, block)],
+  ['sample', structure(block)],
+] as const) {
+  const candidates = ['north', 'south'].map((pkg) => {
+    const { assetProfile } = compile(authored.replace('wood', pkg), name, pkg);
+    assert.equal(assetProfile.id, `${pkg}:${name}`);
+    assert.ok(assetProfile.tags.includes(pkg));
+    return { profile: assetProfile, weight: 1 };
+  });
+  const select = (items: readonly AssetCandidate[]) => {
+    const result = pickAsset({ all: ['seat'] }, items, 73, 'bench');
+    assert.ok(result.ok);
+    return result.asset;
+  };
+  assert.equal(select(candidates), select([...candidates].reverse()));
+}
+
 // Test measured supports at the inclusive width boundary and on a rotated top.
 // The corners of the diamond's bounding box are outside the actual face.
 const mesh = built.structure.bakedMesh;
@@ -150,6 +168,15 @@ assert.deepEqual(diamond.supportSurfaces, [{ minX: -0.5, maxX: 0.5, minZ: -0.5, 
 assert.deepEqual(diamond.footprint, [[-1, -1, 1, 1]]);
 assert.deepEqual(topProfile([1, 1, 0, 0, 1, 1, -1, 1, 0, 0, 1, -1]), diamond);
 assert.equal(topProfile([0, 1, 0, 0, 1, 1, 1, 2, 1, 1, 2, 0]).supportSurfaces.length, 0);
+
+const wideDiamond = topProfile([0, 1, -3, 3, 1, 0, 0, 1, 3, -3, 1, 0]);
+const occupied = (x: number, z: number) =>
+  wideDiamond.footprint.some(([x0, z0, x1, z1]) => x0 <= x && x < x1 && z0 <= z && z < z1);
+assert.equal(occupied(2, 2), false);
+assert.equal(occupied(2, 1), false);
+assert.equal(occupied(2, 0), true);
+assert.equal(occupied(1, 1), true);
+assert.equal(occupied(-1, -1), true);
 
 for (const bad of [
   'mount = rail;',

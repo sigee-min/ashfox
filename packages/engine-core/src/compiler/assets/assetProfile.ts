@@ -6,6 +6,7 @@ import { measureModelParts, type MeasuredPart } from '../../model/collider';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import { canonicalRotatePoint } from '../../model/transform';
+import type { WorkspaceEntrySelector } from '../../project/workspace';
 import type { AssetTraits } from '../../project/program/syntax/schemas';
 import type { StructureBakedMesh } from '../structure/contract';
 
@@ -23,14 +24,80 @@ const minimumWidth = 0.2;
 const sortedUnique = <T extends string>(items: readonly T[]) =>
   [...new Set(items)].sort(compareText);
 
-const recordRange = (out: Measurements, min: Vec3, max: Vec3) => {
-  const x = Math.floor(min[0] + epsilon),
-    z = Math.floor(min[2] + epsilon);
-  const endX = Math.ceil(max[0] - epsilon) || 0,
-    endZ = Math.ceil(max[2] - epsilon) || 0;
-  if (x >= endX || z >= endZ) return;
-  const range = [x, z, endX, endZ] as const;
-  out.ranges.set(range.join(','), range);
+export const assetProfileId = ({ packageName, entryName }: WorkspaceEntrySelector) =>
+  `${packageName}:${entryName}`;
+
+const turn = (a: Vec3, b: Vec3, c: Vec3) =>
+  (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]);
+
+const halfHull = (sorted: readonly Vec3[]) => {
+  const edge: Vec3[] = [];
+  for (const p of sorted) {
+    while (edge.length >= 2 && turn(edge[edge.length - 2]!, edge[edge.length - 1]!, p) <= 0)
+      edge.pop();
+    edge.push(p);
+  }
+  edge.pop();
+  return edge;
+};
+
+// Parts are convex but their transformed vertices need not be in boundary order.
+// Clip each hull edge to the metre strip, retaining partial cells on either side.
+const stripSpan = (hull: readonly Vec3[], z: number) => {
+  let left = Infinity,
+    right = -Infinity;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!,
+      b = hull[(i + 1) % hull.length]!;
+    if (a[2] >= z && a[2] <= z + 1) {
+      left = Math.min(left, a[0]);
+      right = Math.max(right, a[0]);
+    }
+    for (const boundary of [z, z + 1]) {
+      if ((a[2] - boundary) * (b[2] - boundary) >= 0) continue;
+      const x = a[0] + ((boundary - a[2]) * (b[0] - a[0])) / (b[2] - a[2]);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    }
+  }
+  return [Math.floor(left + epsilon), Math.ceil(right - epsilon) || 0] as const;
+};
+
+// A convex projection containing all four corners fills its bounds.
+const fillsBounds = (points: readonly Vec3[], min: Vec3, max: Vec3) =>
+  [min[0], max[0]].every((x) =>
+    [min[2], max[2]].every((z) => points.some((p) => p[0] === x && p[2] === z)),
+  );
+
+const recordStrips = (out: Measurements, points: readonly Vec3[], start: number, end: number) => {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+  const hull = halfHull(sorted).concat(halfHull(sorted.reverse()));
+  let run: CellMask[number] | undefined;
+  for (let z = start; z < end; z++) {
+    const [x, right] = stripSpan(hull, z);
+    if (x >= right) continue;
+    if (run && run[0] === x && run[2] === right && run[3] === z) {
+      run = [x, run[1], right, z + 1];
+    } else {
+      if (run) out.ranges.set(run.join(','), run);
+      run = [x, z, right, z + 1];
+    }
+  }
+  if (run) out.ranges.set(run.join(','), run);
+};
+
+const recordRange = (out: Measurements, points: readonly Vec3[], min: Vec3, max: Vec3) => {
+  const start = Math.floor(min[2] + epsilon),
+    end = Math.ceil(max[2] - epsilon);
+  const first = Math.floor(min[0] + epsilon),
+    last = Math.ceil(max[0] - epsilon) || 0;
+  if (start >= end || first >= last) return;
+  if (end - start === 1 || last - first === 1 || fillsBounds(points, min, max)) {
+    const range = [first, start, last, end || 0] as const;
+    out.ranges.set(range.join(','), range);
+    return;
+  }
+  recordStrips(out, points, start, end);
 };
 
 // Inscribe an axis-aligned rectangle in the convex horizontal face. A rotated
@@ -82,7 +149,7 @@ const recordGeometry = (out: Measurements, points: readonly Vec3[], up: boolean)
     out.min[i] = Math.min(out.min[i]!, min[i]!);
     out.max[i] = Math.max(out.max[i]!, max[i]!);
   }
-  recordRange(out, min, max);
+  recordRange(out, points, min, max);
   if (up && Math.min(max[0] - min[0], max[2] - min[2]) + epsilon >= minimumWidth)
     recordTop(out, points, max[1]);
 };

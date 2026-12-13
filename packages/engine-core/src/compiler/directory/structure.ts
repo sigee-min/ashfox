@@ -183,6 +183,7 @@ export const compileDirectoryStructure = (
   evaluateAudit: StructureAuditEvaluator,
   packages: DirectoryWorkspace['packages'],
   cache?: DirectoryWorkspaceCache,
+  profileId = entryPath,
 ): DirectoryStructureResult => {
   const evaluatedGrids: Map<string, EvaluatedStructureResult> | undefined = cache?.evaluatedGrids;
   const state = createStructureGraphState(filesByPath, entryPath, packages, cache);
@@ -204,6 +205,7 @@ export const compileDirectoryStructure = (
     evaluatedGrids,
     resolveHooks,
     cache?.tileTextures,
+    profileId,
   );
   const variants = Object.fromEntries(
     compileStructureDesignVariants(
@@ -214,6 +216,7 @@ export const compileDirectoryStructure = (
       evaluateAudit,
       resolveHooks,
       cache?.tileTextures,
+      profileId,
     ),
   );
   const hookSet = hookPaths.filter((p) => !state.customModelPaths.has(p));

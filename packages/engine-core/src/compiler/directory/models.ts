@@ -1,5 +1,5 @@
 import type { AssetProfile } from '../assets/contract';
-import { buildAssetProfile } from '../assets/assetProfile';
+import { assetProfileId, buildAssetProfile } from '../assets/assetProfile';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { CameraResolver } from '../camera/resolve';
@@ -269,7 +269,7 @@ const pushModelProducts = (
       sealModelProduct(
         {
           kind: 'model',
-          assetProfile: buildAssetProfile(entry.entryName, traits, geometry, hooks),
+          assetProfile: buildAssetProfile(assetProfileId(entry), traits, geometry, hooks),
           entry,
           sourcePath,
           model,
