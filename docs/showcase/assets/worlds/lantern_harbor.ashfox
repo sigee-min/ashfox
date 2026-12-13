@@ -33,7 +33,7 @@ world lantern_harbor {
 
   landmark beacon { kind = lighthouse; at = (27, 23); elevation = 32; }
 
-  poi guide_0 { asset = village_lantern; at = (-20.5, -30); }
+  poi guide_0 { asset = village_lantern; at = (-21.5, -31); }
   poi guide_1 { asset = village_lantern; at = (-15.5, -23); }
   poi guide_2 { asset = village_lantern; at = (-11.5, -16); }
   poi guide_3 { asset = village_lantern; at = (-10.5, -9); }

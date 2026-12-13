@@ -79,11 +79,12 @@ const RECORDED = {
   // The compact naturalSource boulder stamp uses one-sided normals at world edges.
   // Edge-aware greedy merging (#797) splits quads along surface boundaries.
   // LOD0 +6120 verts (+4.77%) / LOD1 +1564 (+5.06%) / LOD2 +444 (+5.24%) / -1 G3 edge.
-  // Per-world surfaces remove two LOD0 quads and one LOD2 quad (#1406).
-  lodVertices: [134464, 32480, 8908],
-  lodTriangles: [67232, 16240, 4454],
-  g3NonManifoldEdges: 1484,
-  g4CoarseSameLodWallOverlapM2: [304, 1040],
+  // All six former boulder sites had buried or floating base cells. Exact support changes
+  // fused faces by +44/+11/-3 quads and adds one enclosed 4x4 coarse border face.
+  lodVertices: [134640, 32524, 8896],
+  lodTriangles: [67320, 16262, 4448],
+  g3NonManifoldEdges: 1483,
+  g4CoarseSameLodWallOverlapM2: [304, 1056],
 } as const;
 
 const ratchet = (name: string, actual: number, recorded: number): void => {
@@ -363,6 +364,7 @@ const runTests = async (): Promise<void> => {
     parseWorldSource(worldSource('40deg', '135deg'), 'block_grid.ashfox'),
   );
   assert.equal(product.heightfield.chunksPerAxis, 2);
+  assert.equal(product.scatters.length, 6, 'all six boulders find supported cells');
   assertTileCoverage(product);
   assertMergeKeysCarryTile(product);
   const bundle = buildWorldGltfBundle(product);

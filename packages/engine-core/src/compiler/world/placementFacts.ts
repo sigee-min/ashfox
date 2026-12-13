@@ -117,6 +117,7 @@ export const reservePoi = (
 export const placementViolations = (world: WorldProduct): string[] => {
   const resolver = new PlacementResolver(world.heightfield, world);
   const issues = addStructures(resolver, world.settlements, world.structures ?? {}, world.bridges);
+  resolver.addCivil(world.civilBlocks);
   const check = (reason: string | null) => {
     if (reason) issues.push(reason);
   };

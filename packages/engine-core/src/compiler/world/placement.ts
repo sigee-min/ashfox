@@ -1,4 +1,4 @@
-import type { WorldCompiledPlacement, WorldStructureRef } from './contract';
+import type { WorldCompiledPlacement, WorldStructureRef, WorldZ3VoxelBlock } from './contract';
 import { stampGeometry } from './stampShape';
 import { planBlockStamp, type StampCatalog } from './worldTreePlan';
 import { PlacementSolids } from './placementSolids';
@@ -95,6 +95,26 @@ export class PlacementResolver {
   ) {
     this.step = worldLod0ColumnGrid(terrain).step;
     this.width = Math.round(terrain.size / this.step);
+  }
+
+  /** Index the final masonry before resolving dressing or scatter. Exposed edges of
+   * stairs also need clearance, so reserve the complete horizontal cell. */
+  addCivil(blocks: readonly WorldZ3VoxelBlock[] = []) {
+    for (const b of blocks) {
+      const box: PlacementBox = {
+        position: [b.x + 0.5, b.y, b.z + 0.5],
+        facingDeg: 0,
+        footprint: [1, 1],
+      };
+      const bottom = b.y + (b.shape === 'slab' && b.half === 'top' ? 0.5 : 0);
+      const top = b.y + (b.shape === 'slab' && b.half !== 'top' ? 0.5 : 1);
+      const source = b.kind + '/' + b.ownerId;
+      for (const cell of cellsFor(this.terrain, box)) {
+        if (!this.inside(cell)) continue;
+        if (top <= this.level(cell)) continue;
+        this.publish([[cell.z * this.width + cell.x, { box, bottom, top, source, anchors: [] }]]);
+      }
+    }
   }
 
   reserveStructure(
@@ -194,9 +214,13 @@ export class PlacementResolver {
     return { position: [x, y - dy, z], facingDeg, footprint };
   }
 
+  private inside({ x, z }: Cell) {
+    return x >= 0 && z >= 0 && x < this.width && z < this.width;
+  }
+
   private check(cell: Cell, claim: Occupant, ground: boolean): string | null {
     const { x, z } = cell;
-    if (x < 0 || z < 0 || x >= this.width || z >= this.width) return 'missing support column';
+    if (!this.inside(cell)) return 'missing support column';
     const y = this.level(cell);
     if (!Number.isFinite(y)) return 'missing column height';
     if (y > claim.bottom + epsilon) return 'buried below column top ' + y;

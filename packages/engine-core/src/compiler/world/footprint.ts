@@ -1,3 +1,4 @@
+import type { PlacementGeometry } from './placementShape';
 import type { WorldXzBounds } from './spatialBins';
 import type { WorldCompiledPlacement, WorldPlacementFacing } from './contract';
 
@@ -198,3 +199,13 @@ export const distSegmentToPlacementBox = (p: PlacementBox, a: Xz, b: Xz): number
   }
   return best;
 };
+
+/** The physical contact rectangle can be offset from the emitted model origin. */
+export const contactBox = (
+  pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
+  geometry: PlacementGeometry,
+): PlacementBox => ({
+  position: placementWorldPoint(pose, geometry.pivot),
+  footprint: geometry.footprint,
+  facingDeg: pose.facingDeg,
+});

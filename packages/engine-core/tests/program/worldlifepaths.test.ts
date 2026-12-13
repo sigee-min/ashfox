@@ -100,18 +100,18 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
   return { residents, animals: planAnimals(s, () => log.walk), paths, steps, patches };
 };
 
-// Full resident schedules from fb79a7874 before indexing, including side rotation and yard ownership.
+// Full resident schedules after resolving every obstacle to supported cells, including side rotation and yard ownership.
 const residentDigests = new Map([
   [
     'high_citadel castle_citadel',
-    'cc95c221fb6c5f5b68e399191c07aee69b722613ef097bd9ef91d5be2f540b4a',
+    '18f715059f1ed42c15f5dc4833b58da6892a32f7400d1d3f27eee37c95760b85',
   ],
-  ['high_citadel modern_urban', 'a1e9e728d17d3d2a6eb9de00680ad38cb85539e5bde8e670d10c4160a2fe53f3'],
+  ['high_citadel modern_urban', 'e7dacc8b5384794f2ed8b5c0fb3190ba4bdd1c9f6b310f25038b13178931ac09'],
   [
     'river_hamlet medieval_town',
-    '9886524c8a646699588aa1b04df36248f6c27dc4fb7e073c08936ce40d91d52a',
+    'd8b88c16c2c1fe1f361eae1966007d9c10a3d0e712617e28c1153c86b1071cd5',
   ],
-  ['river_hamlet modern_urban', 'b1ee444bb09ae0c819c69f4b498b7bc8f95671a5dfb5b9a5dbde2548cf1bce27'],
+  ['river_hamlet modern_urban', 'b029ccbdd1791d40ca1ebdbfb6adf2586739d3dca0f494690392ca60ea412c06'],
 ]);
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
@@ -357,12 +357,19 @@ for (const s of crowded) {
   testInvalidSeedsAndEndpoints(city, s);
 }
 
-// Captured with the exhaustive village compiler after locked-pad river routing at 46fcd034ab.
+// Exact cell obstacles change routes while retaining all homes, animals and market stalls.
+assert.equal(city.worldState.life?.residents.length, 13);
+assert.equal(city.worldState.life?.animals.length, 20);
+assert.equal(
+  city.settlements.flatMap((s) => s.village?.props ?? []).filter((p) => p.kind === 'market_stall')
+    .length,
+  3,
+);
 assert.equal(
   createHash('sha256')
     .update(JSON.stringify([city.worldState.life?.animals, city.worldState.life?.residents]))
     .digest('hex'),
-  '0453240e42056752df4f98290d294cbe887678008f3f3b1023ff0f98ff433f7d',
+  'fe9e5c640b5b747ded6f9c8a4075563a394f639b8292e83ecba6dffeaa927f7d',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.

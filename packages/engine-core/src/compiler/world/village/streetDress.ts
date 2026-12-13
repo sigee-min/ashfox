@@ -1,6 +1,6 @@
 import type { WorldVillageDressing } from '../../../project/world/contract';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
-import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
+import { snapCardinalDeg, hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
 import { isLampCovered } from './fixtureSpacing';
 import { dressModernUrban } from './modernDress';
 import { plazaRing } from './plazaRing';
@@ -86,7 +86,9 @@ const pitchStalls = (ctx: DressingCtx): void => {
       ctx,
       { id: `market_stall_${i + 1}`, asset: STALLS[i % STALLS.length]!, zone: 'paved' },
       [0, 1, 2, 3].flatMap((k) =>
-        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]),
+        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]).flatMap(
+          (p) => [p, { ...p, facingDeg: snapCardinalDeg(p.facingDeg) }],
+        ),
       ),
     );
   }

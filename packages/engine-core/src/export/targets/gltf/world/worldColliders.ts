@@ -12,8 +12,13 @@ import {
   type WorldScatterInstance,
   type WorldStructureRef,
 } from '../../../../compiler/world/contract';
-import { placementWorldPoint } from '../../../../compiler/world/footprint';
-import { isWorldPropAsset, propSpecOf } from '../../../../compiler/world/village';
+import { groundGeometry } from '../../../../compiler/world/placementFacts';
+import {
+  contactBox,
+  placementBounds,
+  placementWorldPoint,
+} from '../../../../compiler/world/footprint';
+import { fixtureSpecOf, type FixtureCatalog } from '../../../../compiler/world/village/propCatalog';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import {
@@ -160,22 +165,22 @@ const collectBridgeBoxes = (
 };
 
 const pushSolidProp = (
-  { position: [x, y, z], rotationY, scale }: ColliderPropInstance,
-  { half, solidM }: ReturnType<typeof propSpecOf>,
+  prop: ColliderPropInstance,
+  fixtures: FixtureCatalog,
   out: WorldBoxCollider[],
-): void => {
-  if (solidM === undefined) return;
-  const [c, s] = [Math.abs(Math.cos(rotationY)), Math.abs(Math.sin(rotationY))];
-  const ex = (half[0] * c + half[1] * s) * scale;
-  const ez = (half[0] * s + half[1] * c) * scale;
-  out.push({
-    kind: 'structure',
-    min: [round2(x - ex), y, round2(z - ez)],
-    max: [round2(x + ex), round2(y + solidM * scale), round2(z + ez)],
-  });
+) => {
+  const spec = fixtureSpecOf(fixtures, prop.asset);
+  if (!spec?.solidM && !spec?.structure) return;
+  const geometry = groundGeometry(fixtures, prop.asset, prop.scale);
+  const box = contactBox(
+    { position: prop.position, facingDeg: (prop.rotationY * 180) / Math.PI },
+    geometry,
+  );
+  const { minX, minZ, maxX, maxZ } = placementBounds(box);
+  const y = box.position[1];
+  out.push({ kind: 'structure', min: [minX, y, minZ], max: [maxX, y + geometry.height, maxZ] });
 };
 
-/** Upright stem columns of a stamped catalog tree as unit boxes (merged by box packing). */
 /** One box per grounded variant column: tree trunks, or a boulder's solid footprint. */
 const pushStampColumns = (
   plan: BlockStampPlan,
@@ -203,8 +208,8 @@ const collectPropBoxes = (
   out: WorldBoxCollider[],
 ): void => {
   for (const prop of props) {
-    if (isWorldPropAsset(prop.asset)) {
-      pushSolidProp(prop, propSpecOf(prop.asset), out);
+    if (fixtureSpecOf(product.fixtures, prop.asset)) {
+      pushSolidProp(prop, product.fixtures, out);
       continue;
     }
     const entry = planBlockStamp(product, prop.asset, prop.position, prop.rotationY);

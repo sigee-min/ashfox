@@ -323,6 +323,7 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
   );
 
 const compileLayoutFeatures = (
+  macro: ReturnType<typeof generateMacroTerrain>,
   source: WorldSourceUnit,
   hydro: WorldHydrologyResult,
   floodFloor: Float32Array,
@@ -347,6 +348,12 @@ const compileLayoutFeatures = (
   const issues = addStructures(resolver, raw.settlements, structures ?? {}, bridges);
   if (issues.length) throw new Error(inputs.file + ' ' + issues[0]);
   const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver);
+  const civil = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, {
+    ...raw,
+    settlements,
+    bridges,
+  });
+  resolver.addCivil(civil.civilBlocks);
   const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
   assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
   reserveExplicitPois(source, pois, resolver, pass.env.fixtures, inputs.file);
@@ -374,7 +381,7 @@ const compileLayoutFeatures = (
     { ...pass.env, chunkSize: source.terrain.chunkSize },
     inputs.file,
   );
-  return feat;
+  return { feat, civil };
 };
 
 const compileTerrainLayout = (
@@ -387,7 +394,7 @@ const compileTerrainLayout = (
   const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
   const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
-  const feat = compileLayoutFeatures(source, hydro, floodFloor, pass, inputs);
+  const { feat, civil } = compileLayoutFeatures(macro, source, hydro, floodFloor, pass, inputs);
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,
@@ -399,7 +406,6 @@ const compileTerrainLayout = (
     inputs.trees ?? {},
     pass.env.fixtures,
   );
-  const civil = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, feat);
   return {
     settlements: feat.settlements,
     boulevards: feat.boulevards,
