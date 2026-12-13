@@ -42,16 +42,6 @@ const indexPixels = (source: readonly number[], width: number) => {
       start = lowerBound(pixels, (row + 1) * width, right);
     }
   };
-  const area = (x0: number, y0: number, x1: number, y1: number) => {
-    let total = 0;
-    ranges(Math.floor(x0), Math.floor(y0), x1, y1, (left, right, row) => {
-      let span = right - left;
-      span -= Math.max(0, x0 - (pixels[left]! % width));
-      span -= Math.max(0, (pixels[right - 1]! % width) + 1 - x1);
-      total += span * (Math.min(row + 1, y1) - Math.max(row, y0));
-    });
-    return total;
-  };
   const crop = (x0: number, y0: number, x1: number, y1: number) => {
     const result: number[] = [];
     ranges(x0, y0, x1, y1, (left, right) => {
@@ -59,7 +49,7 @@ const indexPixels = (source: readonly number[], width: number) => {
     });
     return result;
   };
-  return { pixels, crop, area };
+  return { pixels, crop };
 };
 
 interface Stamp {
@@ -75,10 +65,6 @@ const selection = (stamp: Stamp, x0: number, y0: number, x1: number, y1: number)
   const full = x0 === stamp.x0 && x1 === stamp.x1 && y0 === stamp.y0 && y1 === stamp.y1;
   return {
     pixels: () => (full ? stamp.index().pixels : stamp.index().crop(x0, y0, x1, y1)),
-    area: (left: number, top: number, right: number, bottom: number) =>
-      stamp
-        .index()
-        .area(Math.max(left, Math.ceil(x0)), Math.max(top, Math.ceil(y0)), right, bottom),
   };
 };
 

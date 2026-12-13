@@ -1,12 +1,12 @@
-import { indexEyeMasks, type MaskedChartLookup } from './eyeMasks';
+import { indexEyeMasks, pixelColor, type MaskedChartLookup } from './eyeMasks';
 import { indexStamps } from './eyeStamps';
 import { indexBodyTones } from './eyeTones';
-import { indexEyeBounds } from './eyeBounds';
+import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
 import type { UvRect } from '../../model/identity';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { CubeNode, TaperNode } from '../../model/scene';
-import type { TextureAsset, TextureCanvasDetail } from '../../model/texture';
+import type { TextureAsset } from '../../model/texture';
 import { hexToOklch, type OklchColor } from '../../textures/oklch';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
@@ -37,60 +37,30 @@ interface EyeSampleAcc {
   maxLightness: number;
 }
 
-// A detail can straddle a stamp. Only subtract texels inside both rectangles.
-const bodyAreaFor = (tex: TextureAsset, uv: UvRect, stamps: ReturnType<typeof indexStamps>) => {
-  const x = Math.min(uv[0], uv[2]),
-    y = Math.min(uv[1], uv[3]);
-  const stamp = stamps(tex.id, x, y, Math.abs(uv[2] - uv[0]), Math.abs(uv[3] - uv[1]));
-  return (d: TextureCanvasDetail) => {
-    if (d.alpha < 128) return 0;
-    const x0 = Math.max(x, d.x),
-      y0 = Math.max(y, d.y);
-    const x1 = Math.min(Math.max(uv[0], uv[2]), d.x + d.width);
-    const y1 = Math.min(Math.max(uv[1], uv[3]), d.y + d.height);
-    if (x1 <= x0 || y1 <= y0) return 0;
-    return (x1 - x0) * (y1 - y0) - (stamp?.area(x0, y0, x1, y1) ?? 0);
-  };
-};
-
-const indexDetails = (details: readonly TextureCanvasDetail[]) => {
-  const entries = details.map((detail, order) => ({
-    detail,
-    order,
-    x0: detail.x,
-    y0: detail.y,
-    x1: detail.x + detail.width,
-    y1: detail.y + detail.height,
-  }));
-  const visit = indexEyeBounds(entries);
-  return ([u, v, s, t]: UvRect) => {
-    const matches: typeof entries = [];
-    visit(
-      { x0: Math.min(u, s), y0: Math.min(v, t), x1: Math.max(u, s), y1: Math.max(v, t) },
-      (item) => {
-        matches.push(item);
-        return false;
-      },
-    );
-    return matches.sort((a, b) => a.order - b.order).map((item) => item.detail);
-  };
-};
-
 const collectTonesForUv = (
-  details: readonly TextureCanvasDetail[],
-  bodyArea: ReturnType<typeof bodyAreaFor>,
+  raster: CanonicalTextureRaster,
+  uv: UvRect,
+  excluded: readonly number[],
 ) => {
   const tones = new Map<string, OklchColor>();
   let sumL = 0;
   let count = 0;
-  for (const d of details) {
-    const area = bodyArea(d);
-    if (area <= 0) continue;
-    const key = d.color.toLowerCase();
-    const ok = tones.get(key) ?? hexToOklch(key);
-    tones.set(key, ok);
-    sumL += ok.l * area;
-    count += area;
+  let next = 0;
+  const [x0, y0, x1, y1] = uv;
+  for (let y = Math.max(0, Math.floor(y0)); y < Math.min(y1, raster.height); y++) {
+    const height = Math.min(y + 1, y1) - Math.max(y, y0);
+    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(x1, raster.width); x++) {
+      const pixel = y * raster.width + x;
+      // Stamp pixels and the crop are both in row-major order.
+      while (next < excluded.length && excluded[next]! < pixel) next++;
+      if (excluded[next] === pixel || raster.rgba.at(pixel * 4 + 3)! < 128) continue;
+      const key = pixelColor(raster, pixel * 4);
+      const ok = tones.get(key) ?? hexToOklch(key);
+      tones.set(key, ok);
+      const area = height * (Math.min(x + 1, x1) - Math.max(x, x0));
+      sumL += ok.l * area;
+      count += area;
+    }
   }
   return { sumL, count, tones };
 };
@@ -138,27 +108,25 @@ const buildProfile = (
 export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
   const stamps = indexStamps(model);
   const profiles = new Map<string | null, ReturnType<typeof buildProfile>>();
-  const indexes = new Map<TextureAsset, ReturnType<typeof indexDetails>>();
-  const detailsFor = (tex: TextureAsset, uv: UvRect) => {
-    let query = indexes.get(tex);
-    if (!query) {
-      query = indexDetails(tex.raster?.canvasDetails ?? []);
-      indexes.set(tex, query);
-    }
-    return query(uv);
-  };
   const owners = indexEyeOwners(scene, model.faceRig?.heads ?? []);
   const charts = new Map<TextureAsset, Map<string, ChartStats>>();
   const chartFor = (obb: AuditObb) => {
     const north = ownedNorthFace(obb, model);
     if (!north) return;
-    const { tex, uv } = north;
+    const {
+      tex,
+      uv: [u, v, s, t],
+    } = north;
+    if (!tex.raster) return;
+    const uv: UvRect = [Math.min(u, s), Math.min(v, t), Math.max(u, s), Math.max(v, t)];
     let cache = charts.get(tex);
     if (!cache) charts.set(tex, (cache = new Map()));
     const key = uv.join(',');
     let stats = cache.get(key);
     if (!stats) {
-      stats = collectTonesForUv(detailsFor(tex, uv), bodyAreaFor(tex, uv, stamps));
+      const [x, y, right, bottom] = uv;
+      const stamp = stamps(tex.id, x, y, right - x, bottom - y);
+      stats = collectTonesForUv(scene.paint.get(tex).raster(), uv, stamp?.pixels() ?? []);
       cache.set(key, stats);
     }
     return stats;
@@ -173,7 +141,6 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
   };
   return {
     profileFor,
-    detailsFor,
     stamps,
     owners,
     score: indexScores(),

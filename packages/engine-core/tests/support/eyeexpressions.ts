@@ -1,7 +1,6 @@
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import { evaluateAssetQuality } from '../../src/audit/model/evaluate';
+import { parts, checkFinalPaint, checkCoverage } from './eyepaint';
 import { pointDistanceToObb } from '../../src/audit/model/exprAudit';
-import type { UvRect } from '../../src/model/identity';
 import type { SceneNode } from '../../src/model/scene';
 import * as oklch from '../../src/textures/oklch';
 import assert from 'node:assert/strict';
@@ -200,6 +199,7 @@ export const checkExpressions = (model: CompiledModel, scene: AuditSceneGeometry
   assert.ok(small.probes > 0 && large.probes < 3 * small.probes, JSON.stringify({ small, large }));
   tied(model, scene);
   checkFinalPaint(model);
+  checkCoverage(model);
   checkProfiles(model, scene);
   const a = sharedOwner(model, 32),
     b = sharedOwner(model, 64);
@@ -210,86 +210,6 @@ export const checkExpressions = (model: CompiledModel, scene: AuditSceneGeometry
     assert.deepEqual(sharedChart(model, scene, 64, 32, varied), once);
     assert.ok(sharedChart(model, scene, 128, 64, varied).reads < 3 * once.reads);
   }
-};
-
-const parts = (model: CompiledModel) => {
-  const list = Object.values(model.scene.nodes);
-  const slot = list.find((n) => n.kind === 'plane' && n.visible);
-  const cube = list.find((n) => n.kind === 'cube');
-  assert.ok(slot?.kind === 'plane' && cube?.kind === 'cube');
-  const tex = model.textures[slot.faces.front.textureId!]!;
-  return { slot, cube, tex };
-};
-
-const painted = (
-  model: CompiledModel,
-  layers: string[],
-  uv: UvRect,
-  colors: string[] = [],
-  background = '#000000',
-) => {
-  const { slot, cube, tex } = parts(model);
-  const front = { ...slot.faces.front, uv };
-  const faces = { north: front, south: front, east: front, west: front, up: front, down: front };
-  const plane = { ...slot, faces: { ...slot.faces, front } };
-  const nodes = {
-    ...model.scene.nodes,
-    [cube.id]: { ...cube, faces },
-    [slot.id]: plane,
-    card: { ...plane, id: 'card', tags: [] },
-  };
-  const rect = { x: 0, y: 0, width: 2, height: 1 };
-  const alphaMasks = layers.map((bits, i) => ({ ...rect, id: 'mask' + i, bits }));
-  const canvasDetails = colors.map((color, i) => ({ ...rect, id: 'fill' + i, color, alpha: 255 }));
-  const texture = {
-    ...tex,
-    width: 2,
-    height: 1,
-    raster: { background, backgroundAlpha: 255, alphaMasks, canvasDetails },
-  };
-  const sample = { ...model, scene: { ...model.scene, nodes }, textures: { [tex.id]: texture } };
-  const scene = analyzeSceneGeometry(sample.scene, sample.textures);
-  const findings = createEyeFindings(sample, scene);
-  return { sample, scene, findings, texture };
-};
-const checkFinalPaint = (model: CompiledModel) => {
-  const full: UvRect = [2, 1, 0, 0];
-  for (const layers of [
-    ['01', '11'],
-    ['11', '01'],
-  ]) {
-    const flat = [layers[1]!];
-    for (const uv of [full, [0, 0, 1, 1], [2, 1, 1, 0]] as const) {
-      const { scene, texture, sample, findings } = painted(model, layers, uv);
-      const reference = painted(model, flat, uv);
-      const bytes = raster.rasterizeTextureSpec(2, 1, texture.raster).rgba;
-      const opaque = Math.min(uv[0], uv[2]) === 1 || bytes.at(3) === 255;
-      const cube = scene.obbs.find((o) => !o.isPlane)!;
-      assert.equal(cube.opaque, opaque);
-      assert.equal(!!cube.solidOccluder, opaque);
-      assert.equal(scene.obbs.find((o) => o.nodeId === 'card')!.solidPlane, opaque);
-      assert.deepEqual(findings.occlusion(), reference.findings.occlusion());
-      assert.deepEqual(findings.size(), reference.findings.size());
-      assert.deepEqual(
-        evaluateAssetQuality({ model: sample }).pillars[0],
-        evaluateAssetQuality({ model: reference.sample }).pillars[0],
-      );
-    }
-  }
-  const color = (colors: string[], background?: string) => {
-    const { sample, scene } = painted(model, ['10'], full, colors, background);
-    // Only the expression uses this atlas in the color control.
-    return createEyeFindings(sample, {
-      ...scene,
-      obbs: scene.obbs.filter((o) => o.isExpression),
-    }).color();
-  };
-  const black = '#000000',
-    green = '#00ff00';
-  assert.deepEqual(color([green, black]), color([black]));
-  assert.equal(color([black]).length, 0);
-  assert.equal(color([black, green]).length, 1);
-  assert.deepEqual(color([], green), color([green]));
 };
 
 const sharedOwner = (model: CompiledModel, n: number) => {
@@ -466,13 +386,23 @@ const checkProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
     alpha: 255,
   }));
   const alphaMasks = [{ id: 'mask', x: 0, y: 0, width: 2, height: 1, bits: '10' }];
-  const atlas = { ...texture, raster: { ...texture.raster, alphaMasks, canvasDetails } };
-  const findings = createEyeFindings(
-    { ...sample, scene: { ...sample.scene, nodes }, textures: { [texture.id]: atlas } },
-    geometry,
-  );
+
+  const color = (fills: typeof canvasDetails) => {
+    const atlas = { ...texture, raster: { ...texture.raster, alphaMasks, canvasDetails: fills } };
+    return createEyeFindings(
+      { ...sample, scene: { ...sample.scene, nodes }, textures: { [texture.id]: atlas } },
+      geometry,
+    ).color();
+  };
   assert.deepEqual(
-    findings.color().map((hit) => hit.nodeId),
+    color(canvasDetails).map((hit) => hit.nodeId),
     ['slot0', 'slot2'],
   );
+  const black = { ...canvasDetails[2]!, id: 'cover', color: '#000000' };
+  const flat = color(canvasDetails.map((d) => (d.x === 2 ? black : d)));
+  assert.deepEqual(
+    flat.map((hit) => hit.nodeId),
+    ['slot0', 'slot1', 'slot2'],
+  );
+  assert.deepEqual(color([...canvasDetails, black]), flat);
 };

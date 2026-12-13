@@ -37,7 +37,7 @@ bone spine{
 cube spine_block{origin=(-4.5u,8.5u,-5u);size=(9u,9u,5u);surface=skin.spine;}
 bone chest{
 cube chest_block{origin=(-4.5u,8.5u,-11u);size=(9u,9u,6u);surface=skin.chest;}
-cube chest_mane{origin=(-3.5u,9.3u,-11.6u);size=(7u,7u,1u);surface=skin.accent;}
+cube chest_mane{origin=(-3.5u,8.3u,-11.9u);size=(7u,2u,1u);surface=skin.accent;}
 bone neck{
 cube neck_block{origin=(-4u,10.2u,-13u);size=(8u,7u,4u);surface=skin.neck;}
 bone head{

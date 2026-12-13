@@ -61,9 +61,12 @@ const indexTexture = (tex: TextureAsset) => {
       })),
     ),
   );
-  const charts = new Map<string, ReturnType<typeof sampleChart> | undefined>();
+  const charts = new Map<
+    string,
+    { masked: boolean; sample: () => ReturnType<typeof sampleChart> }
+  >();
   const chart = ([u, v, s, t]: UvRect) => {
-    if (!tex.raster!.alphaMasks?.length) return;
+    if (!tex.raster!.alphaMasks?.length && detailsOpaque()) return;
     const x0 = Math.max(0, Math.floor(Math.min(u, s))),
       y0 = Math.max(0, Math.floor(Math.min(v, t)));
     const x1 = Math.min(tex.width, Math.ceil(Math.max(u, s))),
@@ -76,7 +79,7 @@ const indexTexture = (tex: TextureAsset) => {
       { x0, x1, y0, y1 },
       (m) => m.x0 < x1 && m.x1 > x0 && m.y0 < y1 && m.y1 > y0,
     );
-    const result = masked ? sampleChart(tex, raster(), uv) : undefined;
+    const result = { masked, sample: createLazyValue(() => sampleChart(tex, raster(), uv)) };
     charts.set(key, result);
     return result;
   };
@@ -102,7 +105,8 @@ export const faceCoverage = (textures: CompiledModel['textures'], paint: PaintIn
     const tex = face.textureId === null ? undefined : textures[face.textureId];
     if (!tex?.raster) return { cutout: false, solid: false, opaque: false };
     const index = paint.get(tex);
-    const chart = face.uv ? index.chart(face.uv) : undefined;
+    const crop = face.uv ? index.chart(face.uv) : undefined;
+    const chart = crop && (crop.masked || !index.detailsOpaque()) ? crop.sample() : undefined;
     const cutout = chart?.opaque === false;
     const solid = face.enabled && tex.renderMode === 'default' && !cutout;
     return { cutout, solid, opaque: solid && (chart?.opaque ?? index.detailsOpaque()) };
@@ -118,7 +122,8 @@ export const indexEyeMasks = (model: CompiledModel, paint: PaintIndex) => {
     const { enabled, textureId, uv } = node.faces.front;
     if (!enabled || !textureId || !uv) return;
     const tex = model.textures[textureId];
-    return tex?.raster ? paint.get(tex).chart(uv) : undefined;
+    const chart = tex?.raster ? paint.get(tex).chart(uv) : undefined;
+    return chart?.masked ? chart.sample() : undefined;
   };
   return { lookup, chartFor };
 };
