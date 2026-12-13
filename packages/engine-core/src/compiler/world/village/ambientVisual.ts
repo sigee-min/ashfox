@@ -9,12 +9,7 @@ import type { IntVec3 } from '../../../project/structure/contract';
 import type { PlayableLight } from '../../structure/contract';
 import { voxelAt } from '../../structure/gridQuery';
 import { structureFrameOffset } from '../../structure/meta/frame';
-import type {
-  AmbientAreaKind,
-  AmbientAreaRule,
-  AmbientVolumePreset,
-  ResolvedWorldAmbient,
-} from '../ambientDesign';
+import type { AmbientAreaKind, AmbientAreaRule, ResolvedWorldAmbient } from '../ambientDesign';
 import {
   WORLD_BIOME_IDS,
   type WorldCompiledPoi,
@@ -201,22 +196,47 @@ const collectPropEmitters = (
   }
 };
 
+interface BiomeGroup {
+  readonly rule: AmbientAreaRule;
+  seed: string;
+}
+
+const biomeGroups = (byKind: ReadonlyMap<AmbientAreaKind, AmbientAreaRule>) => {
+  const groups = new Map<AmbientAreaRule['preset'], Map<number, BiomeGroup>>();
+  const rules = WORLD_BIOME_IDS.map((id) => {
+    const kind = BIOME_TO_AREA[id];
+    const rule = kind && byKind.get(kind);
+    if (!rule) return undefined;
+    const masks = groups.get(rule.preset) ?? new Map<number, BiomeGroup>();
+    const group = masks.get(rule.stageMask) ?? { rule, seed: rule.preset };
+    masks.set(rule.stageMask, group);
+    groups.set(rule.preset, masks);
+    return { kind: rule.kind, group };
+  });
+  // Keep the original seed for presets that need only one mask.
+  for (const [preset, masks] of groups) {
+    if (masks.size === 1) continue;
+    for (const [mask, group] of masks) group.seed = `${preset}_${mask}`;
+  }
+  return rules;
+};
+
 const sampleChunkBiomes = (
   hf: WorldHeightfield,
   xs: readonly BiomeSample[],
   zs: readonly BiomeSample[],
-  rules: readonly (AmbientAreaRule | undefined)[],
-): Map<AmbientVolumePreset, BoundsDraft> => {
-  const drafts = new Map<AmbientVolumePreset, BoundsDraft>();
+  rules: ReturnType<typeof biomeGroups>,
+): Map<BiomeGroup, BoundsDraft> => {
+  const drafts = new Map<BiomeGroup, BoundsDraft>();
   for (const [wz, gz] of zs) {
     const row = gz * hf.gridSize;
     for (const [wx, gx] of xs) {
       const idx = row + gx;
-      const rule = rules[hf.biomes[idx]!];
-      if (!rule) continue;
+      const sample = rules[hf.biomes[idx]!];
+      if (!sample) continue;
       const h = hf.heights[idx]!;
-      if (rule.kind === 'meadow' && h <= hf.seaLevel + 1) continue;
-      addBoundsPoint(drafts, rule.preset, wx, h, wz);
+      if (sample.kind === 'meadow' && h <= hf.seaLevel + 1) continue;
+      addBoundsPoint(drafts, sample.group, wx, h, wz);
     }
   }
   return drafts;
@@ -225,11 +245,11 @@ const sampleChunkBiomes = (
 const emitChunkBiomeDrafts = (
   cx: number,
   cz: number,
-  drafts: ReadonlyMap<AmbientVolumePreset, BoundsDraft>,
-  stageByPreset: ReadonlyMap<AmbientVolumePreset, number>,
+  drafts: ReadonlyMap<BiomeGroup, BoundsDraft>,
   out: WorldAmbientEmitter[],
 ): void => {
-  for (const [preset, b] of drafts) {
+  for (const [{ rule, seed }, b] of drafts) {
+    const { preset, stageMask } = rule;
     const minSamples = preset === 'shore_mist' ? MIN_SHORE_SAMPLES : MIN_BIOME_SAMPLES;
     if (b.count < minSamples) continue;
     const lift = AREA_HEIGHT_M[preset];
@@ -239,8 +259,8 @@ const emitChunkBiomeDrafts = (
       min: [Math.round(b.minX), Math.round(b.minY), Math.round(b.minZ)],
       max: [Math.round(b.maxX), Math.round(b.maxY + lift), Math.round(b.maxZ)],
       rateScale: 1,
-      seed: `area_${cx}_${cz}_${preset}`,
-      stageMask: stageByPreset.get(preset)!,
+      seed: `area_${cx}_${cz}_${seed}`,
+      stageMask,
     });
   }
 };
@@ -250,12 +270,7 @@ const collectBiomeAreaEmitters = (
   ruleByKind: ReadonlyMap<AmbientAreaKind, AmbientAreaRule>,
   out: WorldAmbientEmitter[],
 ): void => {
-  const stageByPreset = new Map<AmbientVolumePreset, number>();
-  for (const rule of ruleByKind.values()) stageByPreset.set(rule.preset, rule.stageMask);
-  const rules = WORLD_BIOME_IDS.map((id) => {
-    const kind = BIOME_TO_AREA[id];
-    return kind ? ruleByKind.get(kind) : undefined;
-  });
+  const rules = biomeGroups(ruleByKind);
   const origin = worldChunkOrigin(hf, 0);
   const step = hf.chunkSize / SAMPLES_PER_AXIS;
   const samples = Array.from({ length: hf.chunksPerAxis }, (_, chunk) =>
@@ -266,13 +281,7 @@ const collectBiomeAreaEmitters = (
   );
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
-      emitChunkBiomeDrafts(
-        cx,
-        cz,
-        sampleChunkBiomes(hf, samples[cx]!, samples[cz]!, rules),
-        stageByPreset,
-        out,
-      );
+      emitChunkBiomeDrafts(cx, cz, sampleChunkBiomes(hf, samples[cx]!, samples[cz]!, rules), out);
     }
   }
 };

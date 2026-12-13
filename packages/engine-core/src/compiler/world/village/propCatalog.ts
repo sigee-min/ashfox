@@ -1,7 +1,9 @@
+import { METALWORK_ACTIVITY, type ResidentPursuit } from './lifeTypes';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { isWorldPropAsset, type WorldPropAsset } from '../../../project/world/propIds';
 
 interface PropSpec {
+  readonly pursuit?: ResidentPursuit;
   readonly kind: string;
   /** Ground half extents `[across, deep]` in the prop's own frame, front on +Z. */
   readonly half: readonly [number, number];
@@ -28,12 +30,40 @@ const spec = (
   halfDepth: number,
   extra: Pick<
     PropSpec,
-    'emitsLight' | 'blocksCrown' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
+    | 'pursuit'
+    | 'emitsLight'
+    | 'blocksCrown'
+    | 'solidM'
+    | 'hangs'
+    | 'mountHeightM'
+    | 'underfoot'
+    | 'modernUrban'
   > = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
 export const BENCH_SEAT = { voxelM: 0.1, layer: 4 } as const;
 
+const ALL_SIDES = ['front', 'left', 'right', 'back'] as const;
+const CHORE: ResidentPursuit = { groups: [], activity: 'chores', dwellS: 14, sides: ALL_SIDES };
+const WATER: ResidentPursuit = {
+  groups: ['water'],
+  activity: 'draw_water',
+  dwellS: 12,
+  sides: ALL_SIDES,
+};
+const SHOPPING: ResidentPursuit = {
+  groups: ['shopping'],
+  activity: 'browse',
+  dwellS: 15,
+  sides: ['front', 'left', 'right'],
+};
+const REST: ResidentPursuit = {
+  groups: ['rest', 'midday'],
+  activity: 'sit',
+  dwellS: 30,
+  sides: ['front'],
+  outward: true,
+};
 const LIT = { emitsLight: true } as const;
 const HANGS = { hangs: true } as const;
 const UNDERFOOT = { underfoot: true } as const;
@@ -45,38 +75,47 @@ const MODERN = { modernUrban: true } as const;
  * runtime can swap the baked voxels for the full model.
  */
 export const WORLD_PROP_CATALOG = {
-  village_well: spec('well', 1.1, 0.9, { solidM: 1.1 }),
-  village_fountain: spec('fountain', 1.3, 1.3, { ...MODERN, solidM: 1.2 }),
+  village_well: spec('well', 1.1, 0.9, { solidM: 1.1, pursuit: WATER }),
+  village_fountain: spec('fountain', 1.3, 1.3, {
+    ...MODERN,
+    solidM: 1.2,
+    pursuit: { ...WATER, groups: ['water', 'morning'] },
+  }),
   village_hearth: spec('hearth', 0.9, 0.9, { ...LIT, solidM: 0.6 }),
-  market_stall: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
-  stall_cloth: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
-  stall_bakery: spec('market_stall', 1.1, 0.75, { solidM: 1.1 }),
-  notice_board: spec('notice_board', 0.9, 0.3, { solidM: 1.8 }),
+  market_stall: spec('market_stall', 1.1, 0.75, { solidM: 1.1, pursuit: SHOPPING }),
+  stall_cloth: spec('market_stall', 1.1, 0.75, { solidM: 1.1, pursuit: SHOPPING }),
+  stall_bakery: spec('market_stall', 1.1, 0.75, { solidM: 1.1, pursuit: SHOPPING }),
+  notice_board: spec('notice_board', 0.9, 0.3, {
+    solidM: 1.8,
+    pursuit: { groups: ['notices'], activity: 'read_notices', dwellS: 10, sides: ['front'] },
+  }),
   village_lantern: spec('lantern', 0.32, 0.58, LIT),
   wall_lantern: spec('yard_lamp', 0.25, 0.25, { ...LIT, mountHeightM: [1.5, 2.25] }),
   town_signpost: spec('signpost', 0.75, 0.2),
   war_banner: spec('banner', 0.7, 0.2),
   alarm_bell: spec('bell', 1, 0.75),
   goblin_war_totem: spec('totem', 0.85, 0.6, { solidM: 3 }),
-  village_bench: spec('bench', 0.7, 0.35),
-  village_crates: spec('crates', 0.6, 0.45),
-  village_barrels: spec('barrels', 0.7, 0.35),
+  village_bench: spec('bench', 0.7, 0.35, { pursuit: REST }),
+  village_crates: spec('crates', 0.6, 0.45, { pursuit: CHORE }),
+  village_barrels: spec('barrels', 0.7, 0.35, { pursuit: CHORE }),
   village_cart: spec('cart', 1.2, 0.8),
-  village_garden: spec('garden', 1.2, 0.8),
-  village_woodpile: spec('woodpile', 0.9, 0.35),
-  village_hay: spec('hay', 0.8, 0.7),
-  village_trough: spec('trough', 0.8, 0.35),
-  village_coal: spec('coal_pile', 0.8, 0.6),
-  village_anvil: spec('anvil', 0.8, 0.5),
+  village_garden: spec('garden', 1.2, 0.8, { pursuit: CHORE }),
+  village_woodpile: spec('woodpile', 0.9, 0.35, { pursuit: CHORE }),
+  village_hay: spec('hay', 0.8, 0.7, { pursuit: CHORE }),
+  village_trough: spec('trough', 0.8, 0.35, { pursuit: CHORE }),
+  village_coal: spec('coal_pile', 0.8, 0.6, { pursuit: CHORE }),
+  village_anvil: spec('anvil', 0.8, 0.5, {
+    pursuit: { groups: [], activity: METALWORK_ACTIVITY, dwellS: 40, sides: ALL_SIDES },
+  }),
   village_sign: spec('shop_sign', 0.45, 0.2),
   sign_tavern: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
   sign_forge: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
   sign_shop: spec('shop_sign', 0.15, 0.5, { ...HANGS, mountHeightM: [2.5, 3.3] }),
   herb_pots: spec('herb_pots', 0.4, 0.2),
-  laundry_line: spec('laundry', 1.5, 0.2),
+  laundry_line: spec('laundry', 1.5, 0.2, { pursuit: CHORE }),
   wheelbarrow: spec('wheelbarrow', 0.4, 0.75),
   hitching_rail: spec('hitching_rail', 0.9, 0.2),
-  barrel_stack: spec('barrels', 0.65, 0.35),
+  barrel_stack: spec('barrels', 0.65, 0.35, { pursuit: CHORE }),
   grain_sacks: spec('sacks', 0.6, 0.35),
   split_firewood: spec('firewood', 0.65, 0.25),
   stone_planter: spec('planter', 0.7, 0.3),
@@ -95,14 +134,27 @@ export const WORLD_PROP_CATALOG = {
   crop_grain: spec('crop', 1, 1),
   crop_greens: spec('crop', 1, 1),
   modern_streetlight: spec('lantern', 0.32, 0.68, { ...LIT, ...MODERN, blocksCrown: true }),
-  modern_bench: spec('bench', 0.7, 0.35, MODERN),
+  modern_bench: spec('bench', 0.7, 0.35, { ...MODERN, pursuit: REST }),
   modern_planter: spec('planter', 0.6, 0.6, MODERN),
   modern_bollard: spec('bollard', 0.2, 0.2, { ...LIT, ...MODERN }),
   traffic_signal: spec('traffic_signal', 0.4, 0.85, { ...MODERN, solidM: 4.0 }),
-  bus_shelter: spec('bus_shelter', 1.45, 0.65, { ...MODERN, solidM: 2.5 }),
-  vending_machine: spec('vending_machine', 0.55, 0.4, { ...LIT, ...MODERN, solidM: 1.9 }),
+  bus_shelter: spec('bus_shelter', 1.45, 0.65, {
+    ...MODERN,
+    solidM: 2.5,
+    pursuit: { groups: ['morning'], activity: 'watch', dwellS: 16, sides: ['front'] },
+  }),
+  vending_machine: spec('vending_machine', 0.55, 0.4, {
+    ...LIT,
+    ...MODERN,
+    solidM: 1.9,
+    pursuit: { groups: ['morning', 'midday'], activity: 'browse', dwellS: 10, sides: ['front'] },
+  }),
   urban_trash_bin: spec('urban_trash_bin', 0.32, 0.32, { ...MODERN, solidM: 1.0 }),
-  cafe_table_set: spec('cafe_table_set', 0.85, 0.85, { ...MODERN, solidM: 2.2 }),
+  cafe_table_set: spec('cafe_table_set', 0.85, 0.85, {
+    ...MODERN,
+    solidM: 2.2,
+    pursuit: { groups: ['midday'], activity: 'browse', dwellS: 18, sides: ALL_SIDES },
+  }),
   utility_pole: spec('utility_pole', 0.8, 0.25, { ...MODERN, solidM: 5.4 }),
   utility_wire: spec('utility_wire', 2.94, 0.66, {
     ...MODERN,

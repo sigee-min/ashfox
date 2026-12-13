@@ -12,20 +12,49 @@ import type {
 } from '../../structure/contract';
 import { structureFrameOffset } from '../../structure/meta/frame';
 import type { WorldCompiledCave, WorldCompiledSettlement } from '../contract';
+import {
+  WorldReachTieredBins,
+  type BinEntry,
+  type WorldSpatialBins,
+  type WorldXzBounds,
+} from '../spatialBins';
 import { placedBox } from '../lightEnclosure';
 import type { LitBuilding } from './ambientShared';
 
-export interface EnclosureRecord {
-  readonly index: number;
-  readonly enclosure: WorldAmbienceEnclosure;
-  readonly buildingKey?: string;
-}
-
 export interface CollectedEnclosures {
   readonly enclosures: readonly WorldAmbienceEnclosure[];
-  readonly records: readonly EnclosureRecord[];
-  readonly indexByRoomKey: ReadonlyMap<string, number>;
+  readonly firstByBuilding: ReadonlyMap<string, number>;
+  readonly spatial: EnclosureIndex;
 }
+
+export interface EnclosureIndex extends Pick<
+  WorldSpatialBins<WorldAmbienceEnclosure>,
+  'at' | 'query'
+> {
+  readonly size: number;
+}
+
+const ENCLOSURE_BIN_M = 16;
+
+export const indexEnclosures = (enclosures: readonly WorldAmbienceEnclosure[]): EnclosureIndex => {
+  // A cave may dwarf the world. Store its minimum corner once, regardless of its area.
+  const bins = new WorldReachTieredBins<BinEntry<WorldAmbienceEnclosure>>(ENCLOSURE_BIN_M);
+  enclosures.forEach((value, order) => {
+    const { min, max } = value;
+    const reach = Math.max(max[0] - min[0], max[2] - min[2]);
+    bins.add(min[0], min[2], reach, { order, value });
+  });
+  const spans = bins.spansFrom(0);
+  const candidates = ({ minX, maxX, minZ, maxZ }: WorldXzBounds) =>
+    spans
+      .flatMap((span) => bins.queryTier(span, { minX: minX - span, maxX, minZ: minZ - span, maxZ }))
+      .sort((a, b) => a.order - b.order);
+  return {
+    size: enclosures.length,
+    at: (x, z) => candidates({ minX: x, maxX: x, minZ: z, maxZ: z }),
+    query: (bounds) => candidates(bounds).map(({ value }) => value),
+  };
+};
 
 export type BedVolume = Pick<WorldAmbienceBed, 'min' | 'max' | 'clipPlanes'>;
 
@@ -61,20 +90,11 @@ const openingWallArea = (op: StructureOpeningMeta): number => {
   return Math.max(1, width) * Math.max(1, dy);
 };
 
-const roomOpenness = (
-  room: StructureRoomMeta,
-  openings: readonly StructureOpeningMeta[],
-): number => {
+const roomOpenness = (room: StructureRoomMeta, openArea: number): number => {
   const w = Math.max(1, room.to[0] - room.from[0] + 1);
   const h = Math.max(1, room.to[1] - room.from[1] + 1);
   const d = Math.max(1, room.to[2] - room.from[2] + 1);
   const wallArea = 2 * (w + d) * h;
-  let openArea = 0;
-  for (const op of openings) {
-    if (op.room !== room.name || op.connectsRooms) continue;
-    const factor = op.kind === 'window' || op.kind === 'bay_window' ? 0.35 : 0.75;
-    openArea += openingWallArea(op) * factor;
-  }
   return round2(clamp01(openArea / Math.max(1, wallArea)));
 };
 
@@ -87,45 +107,51 @@ const roomWorldBox = (building: LitBuilding, room: StructureRoomMeta): Aabb3 => 
   return roundBox(box.min, box.max);
 };
 
+const gridAcoustics = (grid: StructureGrid) => {
+  const areas = new Map<string, number>();
+  const enclosed = grid.rooms.filter((room) => room.enclosed);
+  const names = new Set(enclosed.map((room) => room.name));
+  const links: [string, string][] = [];
+  for (const op of grid.openings) {
+    if (op.connectsRooms) {
+      const [a, b] = op.connectsRooms;
+      if (a !== b && names.has(a) && names.has(b)) links.push([a, b]);
+      continue;
+    }
+    const factor = op.kind === 'window' || op.kind === 'bay_window' ? 0.35 : 0.75;
+    areas.set(op.room, (areas.get(op.room) ?? 0) + openingWallArea(op) * factor);
+  }
+  const rooms = enclosed.map((room) => ({
+    room,
+    openness: roomOpenness(room, areas.get(room.name) ?? 0),
+  }));
+  return { rooms, links };
+};
+
 const collectBuildingDrafts = (
   settlements: readonly WorldCompiledSettlement[],
   buildingsBySettlement: ReadonlyMap<string, readonly LitBuilding[]>,
   drafts: EnclosureDraft[],
   edges: [string, string][],
 ): void => {
+  const byGrid = new Map<StructureGrid, ReturnType<typeof gridAcoustics>>();
   for (const s of settlements) {
     for (const b of buildingsBySettlement.get(s.name) ?? []) {
       const buildingKey = `${s.name}/${b.placement.alias}`;
-      const roomKeys = new Map<string, string>();
-      for (const room of b.grid.rooms) {
-        if (!room.enclosed) continue;
-        const id = `${buildingKey}/${room.name}`;
-        const box = roomWorldBox(b, room);
+      const local = byGrid.get(b.grid) ?? gridAcoustics(b.grid);
+      byGrid.set(b.grid, local);
+      const idOf = (name: string) => `${buildingKey}/${name}`;
+      for (const { room, openness } of local.rooms) {
         drafts.push({
-          id,
-          min: box.min,
-          max: box.max,
+          id: idOf(room.name),
+          ...roomWorldBox(b, room),
           space: room.acousticSpace,
-          openness: roomOpenness(room, b.grid.openings),
+          openness,
           buildingKey,
         });
-        roomKeys.set(room.name, id);
       }
-      collectIntraBuildingLinks(b.grid, roomKeys, edges);
+      for (const [from, to] of local.links) edges.push([idOf(from), idOf(to)]);
     }
-  }
-};
-
-const collectIntraBuildingLinks = (
-  grid: StructureGrid,
-  roomKeys: ReadonlyMap<string, string>,
-  edges: [string, string][],
-): void => {
-  for (const op of grid.openings) {
-    if (!op.connectsRooms) continue;
-    const a = roomKeys.get(op.connectsRooms[0]);
-    const b = roomKeys.get(op.connectsRooms[1]);
-    if (a && b && a !== b) edges.push([a, b]);
   }
 };
 
@@ -201,7 +227,7 @@ export const collectAmbienceEnclosures = (
   }
 
   const enclosures: WorldAmbienceEnclosure[] = [];
-  const records: EnclosureRecord[] = [];
+  const firstByBuilding = new Map<string, number>();
   drafts.forEach((d, i) => {
     const enclosure: WorldAmbienceEnclosure = Object.freeze({
       id: d.id,
@@ -212,28 +238,22 @@ export const collectAmbienceEnclosures = (
       adjacent: Object.freeze([...adjSets[i]!].sort((x, y) => x - y)),
     });
     enclosures.push(enclosure);
-    records.push({
-      index: i,
-      enclosure,
-      ...(d.buildingKey ? { buildingKey: d.buildingKey } : {}),
-    });
+    if (d.buildingKey && !firstByBuilding.has(d.buildingKey)) firstByBuilding.set(d.buildingKey, i);
   });
-
-  return { enclosures, records, indexByRoomKey };
+  return { enclosures, firstByBuilding, spatial: indexEnclosures(enclosures) };
 };
 
 const boxVolume = (min: Vec3, max: Vec3): number =>
   (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]);
 
 /** Returns the smallest enclosure index containing `point`, or `-1` when outdoors. */
-export const enclosureIndexAt = (
-  enclosures: readonly WorldAmbienceEnclosure[],
-  [x, y, z]: Vec3,
-): number => {
+export const enclosureIndexAt = (enclosures: EnclosureIndex, [x, y, z]: Vec3): number => {
   let best = -1;
   let bestVol = Infinity;
-  for (let i = 0; i < enclosures.length; i += 1) {
-    const { min, max } = enclosures[i]!;
+  for (const {
+    order: i,
+    value: { min, max },
+  } of enclosures.at(x, z) ?? []) {
     if (x < min[0] || x > max[0] || y < min[1] || y > max[1] || z < min[2] || z > max[2]) continue;
     const vol = boxVolume(min, max);
     if (vol < bestVol) {
@@ -285,10 +305,17 @@ const compareCarvedPieces = (a: Aabb3, b: Aabb3): number =>
  */
 export const carveBedAgainstEnclosures = (
   { min, max, clipPlanes }: BedVolume,
-  enclosures: readonly WorldAmbienceEnclosure[],
+  enclosures: EnclosureIndex,
 ): readonly Aabb3[] => {
   const source = roundBox(min, max);
-  const hits = enclosures.filter((e) => boxesOverlap(source, e));
+  const hits = enclosures
+    .query({
+      minX: source.min[0] - CLEARANCE_M,
+      maxX: source.max[0] + CLEARANCE_M,
+      minZ: source.min[2] - CLEARANCE_M,
+      maxZ: source.max[2] + CLEARANCE_M,
+    })
+    .filter((e) => boxesOverlap(source, e));
   if (hits.length === 0) return [source];
 
   // Clip planes partition a continuous bed. Pruning its individual AABBs can create gaps.

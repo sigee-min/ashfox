@@ -7,17 +7,30 @@ import type {
   WorldTimeStage,
 } from '../../../../../../packages/library/sdk/spec/worldManifest';
 
+export const METALWORK_ACTIVITY = 'smith';
+
 export type WorldLifeActivity =
   | 'door'
   | 'sit'
   | 'browse'
   | 'draw_water'
   | 'read_notices'
-  | 'smith'
+  | typeof METALWORK_ACTIVITY
   | 'chores'
   | 'tend_field'
   | 'watch'
   | 'forage';
+
+export type Destination = 'water' | 'notices' | 'shopping' | 'rest' | 'morning' | 'midday';
+export type PropSide = 'front' | 'left' | 'right' | 'back';
+
+export interface ResidentPursuit {
+  readonly groups: readonly Destination[];
+  readonly activity: WorldLifeActivity;
+  readonly dwellS: number;
+  readonly sides: readonly PropSide[];
+  readonly outward?: true;
+}
 
 export interface WorldLifeStop {
   /** Index into the loop's points. */

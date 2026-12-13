@@ -249,6 +249,7 @@ export interface WorldCompiledLane {
 }
 
 export interface WorldVillageProp {
+  readonly ownerAlias?: string;
   readonly id: string;
   /** Ownership and purpose of a prop placed while dressing a farm plot. */
   readonly farmDressing?: {

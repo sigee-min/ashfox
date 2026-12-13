@@ -342,7 +342,7 @@ const testPoiLights = (product: WorldProduct): void => {
     product.look,
     testWorldAmbient('lights.ashfox'),
     testWorldAmbience('lights.ashfox'),
-    { heightfield: product.heightfield, settlements: [], bridges: [] },
+    { fixtures: product.fixtures, heightfield: product.heightfield, settlements: [], bridges: [] },
     pois,
     [],
     [],

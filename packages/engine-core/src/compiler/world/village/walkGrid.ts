@@ -11,7 +11,7 @@ import {
 } from '../walkability';
 import { WorldSpatialBins } from '../spatialBins';
 import type { Xz } from './contract';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import { fixtureSpecOf, type FixtureCatalog } from './propCatalog';
 
 /** Tallest ledge a villager steps over. */
 const MAX_STEP_M = 1.05;
@@ -85,8 +85,12 @@ const PLANT_HALF: Readonly<Record<string, Xz>> = {
 /** Ground dressing people walk over or through. */
 const PASSABLE: ReadonlySet<string> = new Set(['gate', 'crop']);
 
-const obstacleOf = (p: WorldVillageProp): PlacementBox | null => {
-  const spec = isWorldPropAsset(p.asset) ? propSpecOf(p.asset) : undefined;
+export interface VillageWalkContext extends WorldWalkContext {
+  readonly fixtures: FixtureCatalog;
+}
+
+const obstacleOf = (p: WorldVillageProp, fixtures: FixtureCatalog): PlacementBox | null => {
+  const spec = fixtureSpecOf(fixtures, p.asset);
   const half = spec?.half ?? PLANT_HALF[p.kind];
   if (!half || spec?.hangs || spec?.underfoot || PASSABLE.has(p.kind)) return null;
   return {
@@ -97,11 +101,15 @@ const obstacleOf = (p: WorldVillageProp): PlacementBox | null => {
 };
 
 /** Quarter-metre stencil of everything too solid to walk through. */
-const stampObstacles = (s: WorldCompiledSettlement, e: Extent): Uint8Array => {
+const stampObstacles = (
+  s: WorldCompiledSettlement,
+  e: Extent,
+  fixtures: FixtureCatalog,
+): Uint8Array => {
   const solid = new Uint8Array(e.w * SUB * e.d * SUB);
   const boxes: readonly PlacementBox[] = [
     ...s.placements,
-    ...(s.village?.props ?? []).flatMap((p) => obstacleOf(p) ?? []),
+    ...(s.village?.props ?? []).flatMap((p) => obstacleOf(p, fixtures) ?? []),
   ];
   for (const box of boxes) {
     const b = placementBounds(box);
@@ -186,10 +194,10 @@ class SettlementWalk implements VillageWalk {
   private readonly next: Int32Array;
   private readonly heap = new MinHeap(256);
 
-  constructor(ctx: WorldWalkContext, s: WorldCompiledSettlement) {
+  constructor(ctx: VillageWalkContext, s: WorldCompiledSettlement) {
     const e = extentOf(s, ctx.heightfield.size);
     this.e = e;
-    this.solid = stampObstacles(s, e);
+    this.solid = stampObstacles(s, e, ctx.fixtures);
     this.levels = surfaceLevels(localSurfaceContext(ctx, e), e);
     this.open = openCells(ctx, e, this.solid);
     this.dist = new Float64Array(this.open.length).fill(Infinity);
@@ -314,5 +322,7 @@ class SettlementWalk implements VillageWalk {
   }
 }
 
-export const createVillageWalk = (ctx: WorldWalkContext, s: WorldCompiledSettlement): VillageWalk =>
-  new SettlementWalk(ctx, s);
+export const createVillageWalk = (
+  ctx: VillageWalkContext,
+  s: WorldCompiledSettlement,
+): VillageWalk => new SettlementWalk(ctx, s);
