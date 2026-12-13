@@ -1,10 +1,9 @@
 import { checkAliasSuggestions } from '../support/aliases';
-import { INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
+import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { loadStdLibsCached } from '../support/stdlibs';
 import {
   readDeclaration,
   type DeclSchema,
@@ -253,8 +252,7 @@ if (!badSoundUnevalRes.ok) {
 }
 
 // Schema-bound designs share both parser entry points.
-const presets = resolve(__dirname, '../../../library/std/core/ambience/presets.ashfox');
-const source = readFileSync(presets, 'utf8');
+const source = loadStdLibsCached().get(ambienceSpec)!;
 const readPreset = (source: string) => (lookup: string) =>
   lookup === INDEX_PATH ? INDEX_SOURCE : source;
 const digest = createHash('sha256')

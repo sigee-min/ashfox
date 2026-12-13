@@ -23,6 +23,7 @@ import {
   compileDirectoryWorkspace,
   getCameraStdSource,
 } from '../../../../packages/engine-core/tests/support/camera';
+import { INDEX_PATH, INDEX_SOURCE } from '../../../../packages/engine-core/tests/support/defaults';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
 import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 
@@ -171,8 +172,11 @@ const assertVirtualSourceBudget = (snapshot: Snapshot): void => {
     path: spritePath(0),
     source: 'ashfox 1\nstructure probe {}',
   };
+  // The workspace supplies the standard index, leaving only its camera import virtual.
+  const config = readDirectoryWorkspace(workspaceJson(MAX_FILES - 1));
   const atFileLimit = [
-    ...Array.from({ length: MAX_FILES - 1 }, (_, i) => ({
+    { path: INDEX_PATH, source: INDEX_SOURCE },
+    ...Array.from({ length: MAX_FILES - 2 }, (_, i) => ({
       path: spritePath(i + 1),
       source: '',
     })),
@@ -182,7 +186,7 @@ const assertVirtualSourceBudget = (snapshot: Snapshot): void => {
   const bundledLibraries = new Map([
     [virtualLibrarySpecifierFromPath(CAMERA_STD_PATH)!, cameraStdSource],
   ]);
-  const effectiveFiles = declaredFiles(snapshot.config, atFileLimit, bundledLibraries);
+  const effectiveFiles = declaredFiles(config, atFileLimit, bundledLibraries);
   assert.equal(effectiveFiles.size, MAX_FILES + 1);
   assert.equal(effectiveFiles.get(CAMERA_STD_PATH)?.source, cameraStdSource);
 
