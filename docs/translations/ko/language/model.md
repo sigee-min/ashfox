@@ -6,15 +6,33 @@ Ashfox 원본은 에셋의 형상·표면·리그·동작을 정의하고 [CLI](
 
 상세 스펙은 [값과 표현식](values.md), [컴포넌트와 소켓](components.md), [모델 텍스처](textures.md)에 있습니다. 다른 에셋 종류는 [스프라이트](sprites.md), [사운드](sounds.md), [구조물](structures.md) 선언과 `ashfox 1` 헤더를 공유합니다.
 
+## 배치 특성
+
+모델이나 구조물의 진입점 안에 이름 없는 `traits` 블록을 하나 선언할 수 있습니다.
+
+{{source-code:0}}
+
+블록 전체를 생략해도 각 필드를 생략할 때와 같은 기본값을 사용합니다.
+
+- `mount`의 기본값은 `ground`이며 `wall`, `ceiling`, `surface`, `span`도 허용합니다.
+- `collision`의 기본값은 `solid`이며 `walkable`, `flat`, `overhang`, `none`도 허용합니다.
+- `join`의 기본값은 `none`이며 `run`, `corner`도 허용합니다.
+- `clearance`는 0미터 이상이어야 하며 기본값은 0미터입니다.
+- `access`, `tags`, `activities`는 기본적으로 빈 목록입니다. `access`에 접근이 가능해야 하는 방향(`north`, `south`, `east`, `west`)을 나열합니다. `tags`와 `activities`에는 소문자 태그를 쓰며 점으로 구간을 구분할 수 있습니다. 컴파일러는 목록을 정렬하고 중복을 제거합니다.
+
+디렉터리 컴파일러는 이 특성을 `assetProfile`에 담습니다. 경계와 에셋이 차지하는 미터 단위 셀을 측정하고, 두 축 모두 너비가 0.2m 이상인 평평한 지지면을 찾습니다. 바닥 점유 영역은 XZ 평면에서 한쪽 끝만 포함하는 셀 범위의 합집합입니다. 소켓은 [훅 앵커](hooks.md)에서 가져옵니다. 이러한 측정값은 원본에서 직접 지정할 수 없습니다.
+
+`pickAsset(query, pool, seed, siteId)`는 `all`의 태그를 모두 포함하고 `none`의 태그는 하나도 포함하지 않는 프로필을 선택합니다. `any`가 비어 있지 않으면 그중 하나 이상도 포함해야 합니다. 후보마다 프로필과 유한한 양의 가중치를 지정합니다. 시드와 배치 지점이 같으면 새 후보가 선택될 때만 결과가 달라집니다. 일치하는 후보가 없으면 가장 가까운 태그와 함께 경고를 반환합니다. 필수 슬롯에서는 다섯 번째 인수로 `true`를 전달하면 경고 대신 오류를 받습니다.
+
 ## 1. 소스 단위
 
 재사용 `module`과 진입점 `model` 단위를 설명합니다. 다른 종류는 [스프라이트](../guides/sprites.md)·[사운드](../guides/sounds.md)를 보세요. 단위 안의 선언은 export하여 다른 단위가 참조할 수 있습니다.
 
 **조각 — 두 소스 단위 형태:**
 
-{{source-code:0}}
-
 {{source-code:1}}
+
+{{source-code:2}}
 
 블록은 중괄호, 속성 대입은 `;`로 끝냅니다. component `use`도 닫는 중괄호 뒤 `;`가 필요합니다. 파일당 단위 하나를 유지하고 모든 파일은 `ashfox 1`로 시작합니다.
 
@@ -24,7 +42,7 @@ import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 �
 
 **조각 — 재사용 애니메이션 모듈 가져오기:**
 
-{{source-code:2}}
+{{source-code:3}}
 
 경로·별칭·선언 이름·필수 바인딩을 명시합니다. 비슷한 이름으로 rig·surface·chart·joint를 고르지 않습니다. 다른 단위나 진입점 조립에서 쓸 선언에는 `export`를 붙이세요.
 
@@ -32,16 +50,17 @@ import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 �
 
 대입은 `name = expression;`입니다. 일반 리터럴 단위는 다음과 같습니다.
 
-| 리터럴          | 의미                  |
-| --------------- | --------------------- |
-| `4u`            | 위치·크기 모델 단위   |
-| `16px`, `16tx`  | 텍스처 픽셀           |
-| `12deg`         | 도 단위 회전          |
-| `1.5s`          | 초 단위 동작 시간     |
-| `0.5`, `50%`    | 크기 또는 강도 비율   |
-| `16`            | density·fps 같은 정수 |
-| `true`, `false` | 불리언                |
-| `#d16b3a`       | 색                    |
+| 리터럴          | 의미                     |
+| --------------- | ------------------------ |
+| `4u`            | 위치·크기 모델 단위      |
+| `0.5m`          | 미터 단위 배치 여유 공간 |
+| `16px`, `16tx`  | 텍스처 픽셀              |
+| `12deg`         | 도 단위 회전             |
+| `1.5s`          | 초 단위 동작 시간        |
+| `0.5`, `50%`    | 크기 또는 강도 비율      |
+| `16`            | density·fps 같은 정수    |
+| `true`, `false` | 불리언                   |
+| `#d16b3a`       | 색                       |
 
 벡터는 `(0u, 4u, 0u)`, `(0deg, 10deg, 0deg)`, `(1, 1, 1)` 같은 괄호를 사용합니다. 이름 있는 값·산술·비교·벡터 `.x`, `.y`, `.z`를 쓸 수 있습니다. 주변 선언의 기대 단위를 유지하세요. `4u`와 `4px`는 다릅니다.
 
@@ -62,7 +81,7 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 **조각 — rig에 연결된 component:**
 
-{{source-code:3}}
+{{source-code:4}}
 
 형상 노드는 다음처럼 중첩합니다.
 
@@ -94,7 +113,7 @@ cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분�
 
 **조각 — 차트 계약과 구체 표면:**
 
-{{source-code:4}}
+{{source-code:5}}
 
 chart는 `box`·`flat`, coverage는 기본값인 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart와 정확히 하나의 `grain clustered { seed = ...; }`가 있습니다. `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
 
@@ -104,7 +123,7 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 **조각 — rig와 skeleton:**
 
-{{source-code:5}}
+{{source-code:6}}
 
 관절은 `position`, `rotation`, `scale` 채널 조합(예: `channels = (position, rotation);`)과 선택적 `limits`, `chain`, `ik_limb`, `anchor` 메타데이터를 선언합니다. 각 관절에는 `limits` 블록을 하나만 선언할 수 있으며, 블록 안의 `pitch`, `yaw`, `roll` 범위는 축마다 한 번만 지정할 수 있습니다. motion은 허용 채널만 사용합니다. parent·mirror는 관절 이름(없으면 생략 또는 `none`, 항등 `handedness = right`와 항등 `frame`도 생략 가능)입니다. 프레임은 부호 있는 직교 축이고 skeleton bind마다 정지 `parent_origin`과 비항등 프레임을 명시합니다.
 
@@ -116,7 +135,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 **조각 — 정지 공간 기준 상대 회전:**
 
-{{source-code:6}}
+{{source-code:7}}
 
 속성 규칙입니다.
 
@@ -135,7 +154,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 **조각 — skeleton·motion·component 선택:**
 
-{{source-code:7}}
+{{source-code:8}}
 
 현재 density는 `16`, forward는 `north`, `south`, `east`, `west`입니다. 선택적 `profile`(`creature`, `prop`, `block`)은 `ashfox check`의 품질 감사 가중치를 지정하며 `creature`에는 `capsule`+루트 AABB, `prop`/`block`에는 밀착 `box` 물리 `colliders`를 자동 계산해 `.hooks.json`, `assets.json`, `--sdk`로 출력합니다. 선택적 `crowd = true;`와 `crowd_fps = 30;`(`1..120`)을 지정하면 스키닝된 모든 애니메이션 클립을 리틀엔디언 RGBA16F 3x4 아핀 본 애니메이션 텍스처(`<name>.bat.bin` + `<name>.bat.json`)로 베이크하여 `createCrowd()` GPU 인스턴스 군중 렌더링에 사용할 수 있습니다(`crowd = true`가 없는 모델에는 출력 오버헤드가 없습니다). 모델 하나의 BAT는 축당 16384 텍셀(가로는 스킨 조인트당 3 텍셀, 세로는 모든 클립의 베이크 프레임당 1행)과 총 64 MiB로 제한되며, 어느 한도든 넘으면 진단과 함께 내보내기가 실패하므로 `crowd_fps`, 클립 길이, 클립 수 또는 애니메이션 조인트를 줄이세요. `use`는 이름 있는 인스턴스를 만들고 모든 required 포트를 연결합니다. 조립의 `skeleton`은 구체 구현, `use`의 rig 포트 바인딩은 대응 rig contract를 지정합니다. `motions = [...]`에 여러 동작을 나열할 수 있으며 모두 skeleton과 같은 rig를 사용하고 한 번씩만 나타나야 합니다.
 
@@ -143,7 +162,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 **조각 — 명시적 소켓 연결:**
 
-{{source-code:8}}
+{{source-code:9}}
 
 ### 작성 컨벤션과 위생 규칙
 
@@ -167,7 +186,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 **완전한 원본 — `sample.ashfox`:**
 
-{{source-code:9}}
+{{source-code:10}}
 
 ## 7. 정적 `for` 언롤링과 `variant` 매트릭스
 
@@ -175,7 +194,7 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 
 `model` 단위 안의 `variant <name> { key = value; ... }` 선언은 `<modelId>_<variant>` 엔트리로 전개되어 변형별 바인딩을 `use` 인자·`surface`·훅에 치환하며, 변경되지 않은 모듈·형상·텍스처·동작은 그대로 공유합니다.
 
-{{source-code:10}}
+{{source-code:11}}
 
 ## 8. 본 히트존, 손상 상태 및 방어구 소켓
 
@@ -185,4 +204,4 @@ motion은 움직일 rig contract를 이름으로 지정합니다. 트랙은 관�
 - **손상 상태(Damage states)**: `variant <name> { ... }` 블록 안에 `state = intact | damaged | destroyed;`(선택적으로 `break_vfx = "...";`, `break_sound = "...";`)를 선언해 런타임 `setDamageState(state)`로 전환 가능한 손상/파괴 엔트리(`<modelId>_damaged`, `<modelId>_destroyed`)를 전개합니다.
 - **방어구·장비 키트 (`std/model/armor/*`)**: `std/model/armor/helm`의 `HeadHelmSocket`(`head_helm`), `cuirass`, `shield` 소켓 계약을 사용해 런타임 `equip(socket, assetId)`로 장비를 착탈할 수 있습니다.
 
-{{source-code:11}}
+{{source-code:12}}

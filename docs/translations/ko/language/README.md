@@ -77,6 +77,16 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 전체 모듈 예제를 확인합니다. JavaScript에서는 `@ashfox/cli`의 `describeLanguage`를
 가져와 버전 1 레지스트리를 읽습니다. 타입 열에는 단위, 범위, 선택지와 레코드 참조가 표시됩니다.
 
+월드의 환경음 프리셋(`ambience_preset`)은 `layers`에 나열된 순서대로 음향 레이어를 섞습니다.
+각 `ambience_layer`는 가져온 소리(`sound`)의 선형 게인(`gain`), 안쪽과 바깥쪽 반경(`radius`, 미터 단위),
+활성 시간대(`stages`), 비와 바람의 영향(`weather`)을 지정합니다.
+`interval`은 재생 사이의 최소·최대 지연 시간이며, 생략하면 소리를 반복 재생합니다.
+
+모델과 구조물은 `asset_traits`로 배치 조건을 선언합니다. `tags`와 `activities`에는 각각 에셋 선택과
+활동에 사용할 태그를 자유롭게 지정할 수 있습니다. `mount`는 부착 조건, `collision`은 배치 시 충돌 유형,
+`join`은 허용하는 연결 방식을 지정합니다. `access`에는 접근할 수 있도록 비워 둘 방향을 나열하고,
+`clearance`에는 확보할 여유 공간을 미터 단위로 입력합니다.
+
 <!-- ashfox:schema:start -->
 
 ### `ambience_layer`
