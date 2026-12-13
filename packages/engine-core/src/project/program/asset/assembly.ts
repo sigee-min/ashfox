@@ -1,4 +1,4 @@
-import { schemas, readFields, namedFields } from '../syntax/modelReader';
+import { schemas, readFields } from '../syntax/modelReader';
 import type { SourceSpan } from '../../source/contract';
 import type {
   AssetAssemblyConnect,
@@ -69,11 +69,10 @@ const readAssemblyUse = (reader: AssetReader): AssetAssemblyUse => {
     reader.finish();
     endSpan = reader.prevSpan();
   }
-  const props = parameterSets.map(({ id: name, value, span }) => ({ name, value, span }));
   readFields(
     reader,
-    namedFields(schemas.use, props),
-    props,
+    schemas.use,
+    parameterSets,
     start.span,
     'invalid-property',
     'duplicate-parameter-set',
@@ -162,7 +161,7 @@ const readVariant = (reader: AssetReader): AssetVariantDecl => {
   const start = reader.expectWord('variant', 'Expected variant.');
   const id = reader.id('Expected variant name.');
   const properties = readProperties(reader, 'asset variant');
-  readFields(reader, namedFields(schemas.variant, properties), properties, id.span);
+  readFields(reader, schemas.variant, properties, id.span);
   return Object.freeze({
     kind: 'variant',
     id: id.value,

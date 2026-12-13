@@ -1,4 +1,4 @@
-import { geometryKinds } from '../asset/geometryKinds';
+import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
 import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
@@ -25,7 +25,7 @@ const ref = (missing?: string) => field({ kind: 'ref', target: 'export' }, !miss
 const tag = field({ kind: 'tag' });
 const text = field({ kind: 'string' });
 // Exact expressions remain source-owned until design elaboration and HIR type checking.
-export const expressionField = { ...text, doc: 'Source expression', expression: true } as const;
+const expressionField = { ...text, doc: 'Source expression', expression: true } as const;
 const expressions = (...names: string[]) =>
   Object.fromEntries(names.map((name) => [name, expressionField]));
 const channels = choices(['position', 'rotation', 'scale'], 'invalid-motion-property', false);
@@ -48,8 +48,14 @@ const patterns = {
   ao: expressions('strength', 'radius'),
   edge: expressions('strength', 'width', 'mode'),
 };
-const schema = <const F extends DeclSchema['fields']>(id: string, fields: F, domain = 'model') =>
-  ({ id, doc: domain, since: 1, fields }) as const satisfies DeclSchema;
+const closed = () => false;
+const open = () => true;
+const schema = <const F extends DeclSchema['fields']>(
+  id: string,
+  fields: F,
+  domain = 'model',
+  openName: (name: string) => boolean = closed,
+) => ({ id, doc: domain, since: 1, fields, openName }) as const;
 const rig = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
   schema(id, fields, 'rig');
 const surface = <const F extends DeclSchema['fields']>(id: string, fields: F) =>
@@ -60,11 +66,18 @@ export const geometrySchemas = deepFreeze(
   Object.fromEntries(
     Object.entries(geometryKinds).map(([id, { role, fields, option }]) => [
       id,
-      schema(id, {
-        ...expressions(...Object.keys(fields)),
-        ...(role === 'primitive' ? { mirror_x: expressionField } : {}),
-        ...(option ? { [option.name]: choices(option.allowed, 'invalid-geometry-property') } : {}),
-      }),
+      schema(
+        id,
+        {
+          ...expressions(...Object.keys(fields)),
+          ...(role === 'primitive' ? { mirror_x: expressionField } : {}),
+          ...(option
+            ? { [option.name]: choices(option.allowed, 'invalid-geometry-property') }
+            : {}),
+        },
+        'model',
+        role === 'slot' ? isSlotVariant : closed,
+      ),
     ]),
   ),
 );
@@ -76,7 +89,7 @@ export const modelSchemas = deepFreeze({
       duplicate: 'duplicate-motions',
     },
   }),
-  use: schema('use', {}),
+  use: schema('use', {}, 'model', open),
   secondaryFields: motion(
     'secondary properties',
     expressions('stiffness', 'damping', 'gravity', 'drag', 'lag'),
@@ -92,11 +105,16 @@ export const modelSchemas = deepFreeze({
     multiplier: expressionField,
     tag,
   }),
-  variant: schema('variant', {
-    state: choices(['intact', 'damaged', 'destroyed'], 'invalid-damage-state'),
-    break_vfx: text,
-    break_sound: text,
-  }),
+  variant: schema(
+    'variant',
+    {
+      state: choices(['intact', 'damaged', 'destroyed'], 'invalid-damage-state'),
+      break_vfx: text,
+      break_sound: text,
+    },
+    'model',
+    open,
+  ),
   connect: schema('connect', {
     from: ref('missing-socket-endpoint'),
     to: ref('missing-socket-endpoint'),
@@ -147,7 +165,7 @@ export const modelSchemas = deepFreeze({
     ...expressions('atlas', 'background', 'background_alpha', 'density', ...PBR_KEYS),
     render_mode: choices(['default', 'emissive'], 'texture.invalid-render-mode'),
   }),
-  palette: surface('palette', {}),
+  palette: schema('palette', {}, 'surface', open),
   chart: surface('chart', expressions(...CHART_PROPERTY_KEYS)),
   face: surface('chart face', expressions('fill', 'mirror', 'grain')),
   direction: surface('face direction', {
@@ -173,7 +191,7 @@ export const modelSchemas = deepFreeze({
     loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
   }),
   layer: motion('layer', { mode, ...expressions('mask', 'weight', 'mirror') }),
-  cuePayload: motion('cue payload', {}),
+  cuePayload: schema('cue payload', {}, 'animation', open),
   gaitKind: motion('gait kind', { kind: choices(GAIT_KINDS) }),
   gait: motion(
     'gait',

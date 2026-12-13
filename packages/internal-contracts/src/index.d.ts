@@ -451,20 +451,36 @@ interface DeclarationEntry {
   readonly value: DeclarationExpression;
   readonly span: LineTableSpan;
 }
+interface DeclarationScope {
+  readonly schemas: Readonly<Record<string, DeclSchema>>;
+  readonly imports: ReadonlySet<string>;
+}
+interface DeclarationResult {
+  readonly value: Readonly<Record<string, unknown>> | null;
+  readonly diagnostics: readonly DeclarationDiagnostic[];
+}
+/** Source expressions participate in field validation but stay in the caller's AST. */
+export declare function readDeclaration<T extends { readonly span: LineTableSpan }>(
+  schema: DeclSchema,
+  block: {
+    readonly entries: readonly T[];
+    readonly span: LineTableSpan;
+  },
+  scope: DeclarationScope,
+  source: {
+    readonly keyOf: (entry: T) => string;
+    readonly isExpression: (key: string) => boolean;
+    readonly input: (entry: T, key: string) => DeclarationExpression;
+  },
+): DeclarationResult;
 export declare function readDeclaration(
   schema: DeclSchema | string,
   block: {
     readonly entries: readonly DeclarationEntry[];
     readonly span: LineTableSpan;
   },
-  scope: {
-    readonly schemas: Readonly<Record<string, DeclSchema>>;
-    readonly imports: ReadonlySet<string>;
-  },
-): {
-  readonly value: Readonly<Record<string, unknown>> | null;
-  readonly diagnostics: readonly DeclarationDiagnostic[];
-};
+  scope: DeclarationScope,
+): DeclarationResult;
 
 export declare function blockSchema(
   id: string,

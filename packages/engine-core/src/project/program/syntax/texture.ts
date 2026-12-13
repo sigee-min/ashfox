@@ -1,4 +1,4 @@
-import { schemas, readFields, choice, namedFields } from './modelReader';
+import { schemas, readFields, choice } from './modelReader';
 import { stampDeclaration } from './stamp';
 import type { ProgramTextureReader } from './shared';
 import { freeze } from '../../../immutable';
@@ -225,7 +225,7 @@ export const parseProgramTextureStatement = (
     const properties = reader.block(() => reader.property('palette'));
     readFields(
       reader,
-      namedFields(schemas.palette, properties),
+      schemas.palette,
       properties,
       start.span,
       'invalid-property',
