@@ -119,16 +119,19 @@ const relaxVoxelPair = (
   gx: number,
   gz: number,
   isProtected?: (idx: number) => boolean,
-): void => {
+): boolean => {
+  let moved = false;
   for (let iter = 0; iter < 8; iter += 1) {
     const prevY = readVoxelBoxAvg(env, gxPrev, gzPrev);
     const curY = readVoxelBoxAvg(env, gx, gz);
-    if (Math.abs(curY - prevY) <= 1) return;
+    if (Math.abs(curY - prevY) <= 1) break;
     const mid = Math.round((prevY + curY) * 0.5);
     const a = nudgeVoxelBoxToward(env, gx, gz, mid, isProtected);
     const b = nudgeVoxelBoxToward(env, gxPrev, gzPrev, mid, isProtected);
-    if (!a && !b) return;
+    if (!a && !b) break;
+    moved = true;
   }
+  return moved;
 };
 
 const sealLaneDirectionPass = (
@@ -136,31 +139,37 @@ const sealLaneDirectionPass = (
   fwd: boolean,
   env: LaneStepSealEnv,
   isProtected?: (idx: number) => boolean,
-): void => {
+): boolean => {
+  let moved = false;
   const [sx, sz] = pts[fwd ? 0 : pts.length - 1]!;
   let [gxPrev, gzPrev] = voxelBoxBase(env, sx, sz);
   for (let k = 1; k < pts.length; k += 1) {
     const [bx, bz] = pts[fwd ? k : pts.length - 1 - k]!;
     const [gx, gz] = voxelBoxBase(env, bx, bz);
     if (gx === gxPrev && gz === gzPrev) continue;
-    relaxVoxelPair(env, gxPrev, gzPrev, gx, gz, isProtected);
+    if (relaxVoxelPair(env, gxPrev, gzPrev, gx, gz, isProtected)) moved = true;
     [gxPrev, gzPrev] = [gx, gz];
   }
+  return moved;
 };
 
 /** Ensures every 0.5m lane sample's 2x2 voxel column elevation steps by at most 1m. */
-export const enforceVoxelStepAlongLane = (
+export const prepareVoxelSteps = (
   points: readonly (readonly [number, number, number])[],
   env: LaneStepSealEnv,
   isProtected?: (idx: number) => boolean,
-): void => {
+) => {
   const pts = sampleLaneSamples(points, 0.5);
   const coarse = sampleLaneSamples(points, 1.0);
-  if (pts.length < 2) return;
-  for (let pass = 0; pass < 10; pass += 1) {
-    sealLaneDirectionPass(pts, pass % 2 === 0, env, isProtected);
-    sealLaneDirectionPass(coarse, pass % 2 === 0, env, isProtected);
-  }
+  return (): boolean => {
+    if (pts.length < 2) return false;
+    for (let pass = 0; pass < 10; pass++) {
+      const fineMoved = sealLaneDirectionPass(pts, pass % 2 === 0, env, isProtected);
+      const coarseMoved = sealLaneDirectionPass(coarse, pass % 2 === 0, env, isProtected);
+      if (!fineMoved && !coarseMoved) return pass > 0;
+    }
+    return true;
+  };
 };
 
 type PadGrid = Pick<VillageTerrainEnv, 'size' | 'cellSize' | 'gridSize'>;
@@ -407,7 +416,7 @@ export const sealSettlementLaneSteps = (
   for (const road of roads) {
     if (road.routeKind === 'ferry') continue;
     for (const span of collectDryRoadSpans(road.points, bridges, env)) {
-      enforceVoxelStepAlongLane(span, env, isMasked);
+      prepareVoxelSteps(span, env, isMasked)();
     }
   }
 };

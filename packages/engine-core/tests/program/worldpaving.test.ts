@@ -8,7 +8,7 @@ import {
 import {
   bakeLaneCurbBorders,
   buildRoadCoreLock,
-  gradeLaneOneBlockSteps,
+  prepareLaneGrade,
 } from '../../src/compiler/world/village/curbing';
 import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import {
@@ -353,7 +353,7 @@ const runRoadCoreLockSeamTest = (
   }
 
   const beforeHeights = Float32Array.from(env.heights);
-  gradeLaneOneBlockSteps(lanePoints, env, buildingsMask, roadCoreLock);
+  prepareLaneGrade(lanePoints, env, buildingsMask, roadCoreLock)();
 
   assertMaskHeightsUnchanged(beforeHeights, env.heights, roadCoreLock, `${label} roadCoreLock`);
   assertMaskHeightsUnchanged(beforeHeights, env.heights, buildingsMask, `${label} buildingsMask`);
@@ -366,7 +366,7 @@ const runRoadCoreLockSeamTest = (
   );
 };
 
-// Issue #1152: final enforceVoxelStepAlongLane subpass must preserve roadCoreLock cells at both
+// Issue #1152: final voxel step subpass must preserve roadCoreLock cells at both
 // road/village intersections and shared endpoints while still relaxing unlocked dry lane cells.
 runRoadCoreLockSeamTest(
   'road-village intersection',
@@ -386,5 +386,33 @@ runRoadCoreLockSeamTest(
   ],
   [-11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1],
 );
+
+const gradeReads = (n: number, slope: boolean) => {
+  const env = makeEnv(161, 160);
+  env.roadMask.fill(1);
+  if (slope) for (let i = 0; i < env.heights.length; i++) env.heights[i] = i % 161 < 80 ? 12 : 18;
+  const points = Array.from({ length: n }, (_, i) => [i - n / 2, 12, 0] as const);
+  let reads = 0;
+  const heights = new Proxy(env.heights, {
+    get(target, key) {
+      reads++;
+      return Reflect.get(target, key);
+    },
+  });
+  const grade = prepareLaneGrade(points, { ...env, heights });
+  assert.equal(grade(), slope);
+  const first = reads;
+  assert.equal(grade(), false);
+  assert.ok(first > 0 && reads - first <= first);
+  // Full heightfield after the original fixed sweep budget.
+  assert.equal(
+    createHash('sha256').update(env.heights).digest('hex'),
+    slope
+      ? '6be2a72c5427943dd63faceb90e15c45e2e76fbc7e1aa67179cb0ee93859e3e5'
+      : 'edc3e8be3d7d277573a68286d377ff316033de0ce01fb92fe373d5195cb2b93b',
+  );
+  return first;
+};
+for (const slope of [false, true]) assert.ok(gradeReads(128, slope) < 2.2 * gradeReads(64, slope));
 
 console.log('worldpaving: ok');

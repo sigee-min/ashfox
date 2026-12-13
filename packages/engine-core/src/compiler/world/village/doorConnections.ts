@@ -30,27 +30,89 @@ const obstructionScore = (distance: number, self: Hits, blocked: Hits, door: Xz,
   return blocked(door, pt) ? distance + 250 : distance;
 };
 
-export const nearestStreetPoint = (
-  village: PlannedVillage,
-  door: Xz,
-  box: Entry['placement'],
-  blocked: Hits,
-): Xz => {
-  const self = hitsBox(box);
-  let best = village.plazaCenter;
-  let bestScore = Infinity;
-  for (const edge of village.streetGraph.edges) {
-    for (const pt of edge.points) {
-      const distance = Math.hypot(door[0] - pt[0], door[1] - pt[1]);
-      if (distance >= bestScore) continue;
-      const d = obstructionScore(distance, self, blocked, door, pt);
-      if (d < bestScore) {
-        bestScore = d;
-        best = pt;
-      }
+interface Sample {
+  readonly point: Xz;
+  readonly ordinal: number;
+}
+interface Branch extends Sample {
+  readonly axis: 0 | 1;
+  readonly left: Branch | null;
+  readonly right: Branch | null;
+}
+
+const partition = (samples: Sample[]): Branch | null => {
+  if (!samples.length) return null;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
+  for (const {
+    point: [x, z],
+  } of samples) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  const axis = maxX - minX >= maxZ - minZ ? 0 : 1;
+  samples.sort((a, b) => a.point[axis] - b.point[axis]);
+  const mid = Math.floor(samples.length / 2);
+  return {
+    ...samples[mid]!,
+    axis,
+    left: partition(samples.slice(0, mid)),
+    right: partition(samples.slice(mid + 1)),
+  };
+};
+
+interface Search {
+  readonly door: Xz;
+  readonly self: Hits;
+  readonly blocked: Hits;
+  target: Xz;
+  score: number;
+  order: number;
+}
+
+const search = (node: Branch | null, query: Search): void => {
+  if (!node) return;
+  const { point, axis, left, right, ordinal } = node;
+  const { door, self, blocked } = query;
+  const delta = door[axis] - point[axis];
+  search(delta < 0 ? left : right, query);
+  if (Math.abs(delta) > query.score) return;
+  const distance = Math.hypot(door[0] - point[0], door[1] - point[1]);
+  if (distance <= query.score) {
+    const cost = obstructionScore(distance, self, blocked, door, point);
+    if (cost < query.score || (cost === query.score && ordinal < query.order)) {
+      query.target = point;
+      query.score = cost;
+      query.order = ordinal;
     }
   }
-  return best;
+  if (Math.abs(delta) <= query.score) search(delta < 0 ? right : left, query);
+};
+
+/** One spatial index per village. Penalties are nonnegative, so a split plane
+ * bounds the far side's score. Equal scores still need the original graph order. */
+export const indexStreetPoints = (village: PlannedVillage) => {
+  const samples: Sample[] = [];
+  for (const edge of village.streetGraph.edges) {
+    for (const point of edge.points) samples.push({ point, ordinal: samples.length });
+  }
+  const root = partition(samples);
+  return (entry: Entry, blocked: Hits) => {
+    const query: Search = {
+      door: entry.doorThreshold,
+      self: hitsBox(entry.placement),
+      blocked,
+      target: village.plazaCenter,
+      score: Infinity,
+      order: Infinity,
+    };
+    search(root, query);
+    return { target: query.target, score: query.score };
+  };
 };
 
 export const buildDoorWaypoints = (

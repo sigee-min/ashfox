@@ -2,6 +2,8 @@ import { distToPlacementBox, isPointInPlacement, placementCorners } from '../foo
 import {
   gridCellIndex,
   isPointDryAndInBounds,
+  isWetCell,
+  type BuildingMask,
   sampleBaseHeight,
   type PlannedPlacementEntry,
   type StreetEdge,
@@ -9,6 +11,7 @@ import {
   type Xz,
 } from './contract';
 import type { ExplicitBuildingDisc } from './streetContext';
+import { rasterizePavingSegment } from './urbanCurb';
 import { isSegmentDry } from './streetTrace';
 
 const segHitsPlacement = (a: Xz, b: Xz, entry: PlannedPlacementEntry, margin: number): boolean => {
@@ -173,10 +176,9 @@ const resolveDetourEndpoints = (
   edge: StreetEdge,
   entries: readonly PlannedPlacementEntry[],
   env: VillageTerrainEnv,
-  preserveEnds: boolean,
 ): readonly [Xz, Xz] => {
   let [start, end] = [edge.points[0]!, edge.points[edge.points.length - 1]!];
-  if (preserveEnds) return [start, end];
+
   for (const e of entries) {
     if (isPointInPlacement(e.placement, start[0], start[1], 0.5))
       start = pushOutsideEntry(end, e, env);
@@ -185,21 +187,29 @@ const resolveDetourEndpoints = (
   return [start, end];
 };
 
-const runDetourSetbackPasses = (
-  initial: Xz[],
+const avoidBuildings = (
+  initial: readonly Xz[],
   entries: readonly PlannedPlacementEntry[],
   env: VillageTerrainEnv,
-  preserveEnds: boolean,
-): Xz[] => {
+): readonly Xz[] | null => {
   let pts = initial;
   for (let pass = 0; pass < 8; pass += 1) {
     const span = findBlockedSpan(pts, entries, 0.35);
-    if (!span) break;
+    if (!span) return pts;
     const route = bypassPlacement(pts[span.enter]!, pts[span.exit]!, span.blocker, entries, env);
-    if (!route) break;
+    if (!route) return null;
     pts = [...pts.slice(0, span.enter), ...route, ...pts.slice(span.exit + 1)];
   }
-  if (preserveEnds) return pts;
+  return findBlockedSpan(pts, entries, 0.35) ? null : pts;
+};
+
+// A wider setback is optional once the street itself clears the buildings.
+const widenSetback = (
+  initial: readonly Xz[],
+  entries: readonly PlannedPlacementEntry[],
+  env: VillageTerrainEnv,
+) => {
+  let pts = initial;
   for (let pass = 0; pass < 4; pass += 1) {
     const setback = findBlockedSpan(pts, entries, 1.85);
     if (!setback) break;
@@ -216,21 +226,66 @@ const runDetourSetbackPasses = (
   return pts;
 };
 
+// Check the very same raster band the painter will use, including any cells
+// between snapped waypoints. A diagonal needs a painted cardinal link.
+const continuousLeg = (
+  a: Xz,
+  b: Xz,
+  width: number,
+  env: VillageTerrainEnv,
+  mask: BuildingMask,
+): boolean => {
+  const cells = new Set<number>();
+  const length = rasterizePavingSegment(env, a[0], a[1], b[0], b[1], width / 2, (inner) => ({
+    minDistance: 0,
+    maxDistance: inner,
+    paint: (idx) => {
+      if (!mask[idx] && !isWetCell(env, idx)) cells.add(idx);
+    },
+  }));
+  const steps = Math.max(1, Math.ceil((2 * length) / env.cellSize));
+  let prev = gridCellIndex(env, a[0], a[1]);
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const idx = gridCellIndex(env, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+    if (!cells.has(idx)) return false;
+    const dx = (idx % env.gridSize) - (prev % env.gridSize);
+    if (dx && idx - prev !== dx && !cells.has(prev + dx) && !cells.has(idx - dx)) return false;
+    prev = idx;
+  }
+  return true;
+};
+
+export const detourDoorPath = (
+  points: readonly Xz[],
+  entries: readonly PlannedPlacementEntry[],
+  env: VillageTerrainEnv,
+  mask: BuildingMask,
+  width: number,
+): readonly Xz[] | null => {
+  const route = avoidBuildings(points, entries, env);
+  if (!route || route.length < 2) return null;
+  const snapped = samplePoly(route, Math.max(1.2, env.cellSize));
+  if (snapped.length < 2 || findBlockedSpan(snapped, entries, 0)) return null;
+  const half = env.size / 2;
+  for (const [i, point] of snapped.entries()) {
+    if (Math.max(Math.abs(point[0]), Math.abs(point[1])) > half) return null;
+    if (i > 0 && !continuousLeg(snapped[i - 1]!, point, width, env, mask)) return null;
+  }
+  return snapped;
+};
+
 const detourSingleEdge = (
   env: VillageTerrainEnv,
   edge: StreetEdge,
   entries: readonly PlannedPlacementEntry[],
   hasVillage: boolean,
-  preserveEnds = false,
 ): StreetEdge | null => {
-  const [start, end] = resolveDetourEndpoints(edge, entries, env, preserveEnds);
+  const [start, end] = resolveDetourEndpoints(edge, entries, env);
   if (!hasVillage && Math.hypot(end[0] - start[0], end[1] - start[1]) < 3.0) return null;
-  const pts = runDetourSetbackPasses(
-    [start, ...edge.points.slice(1, -1), end],
-    entries,
-    env,
-    preserveEnds,
-  );
+  const clear = avoidBuildings([start, ...edge.points.slice(1, -1), end], entries, env);
+  if (!clear) return null;
+  const pts = widenSetback(clear, entries, env);
   const resampled = samplePoly(pts, Math.max(1.2, env.cellSize));
   const last = resampled[resampled.length - 1]!;
   const hEnd = Math.round(sampleBaseHeight(env, last[0], last[1]));
@@ -246,13 +301,10 @@ export const detourGraphEdgesAroundEntries = (
   edges: readonly StreetEdge[],
   entries: readonly PlannedPlacementEntry[],
   hasVillage: boolean,
-  preserveEnds = false,
 ): readonly StreetEdge[] => {
   if (entries.length === 0) return edges;
   return edges
-    .map((e) =>
-      e.points.length < 2 ? e : detourSingleEdge(env, e, entries, hasVillage, preserveEnds),
-    )
+    .map((e) => (e.points.length < 2 ? e : detourSingleEdge(env, e, entries, hasVillage)))
     .filter((e): e is StreetEdge => e !== null);
 };
 

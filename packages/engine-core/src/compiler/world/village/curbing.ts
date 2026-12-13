@@ -1,6 +1,6 @@
 import type { CivilRegime, WorldCompiledLane, WorldCompiledRoad } from '../contract';
 import { gridWorldCoord } from '../noise';
-import { enforceVoxelStepAlongLane } from './padSeal';
+import { prepareVoxelSteps } from './padSeal';
 import { URBAN_ROAD_SURFACE_CODES } from './regime';
 import { bakeModernUrbanCurbBorders, rasterizePavingSegment } from './urbanCurb';
 import {
@@ -264,19 +264,21 @@ const clampLaneNeighbors = (
   idx: number,
   isLocked: (idx: number) => boolean,
   roadCoreLock?: Uint8Array,
-): void => {
-  if (isLocked(idx)) return;
+): boolean => {
+  if (isLocked(idx)) return false;
   const gx = idx % env.gridSize;
   const gz = (idx - gx) / env.gridSize;
   const cur = Math.round(env.heights[idx]!);
   const [lo, hi] = sampleNeighborHeightBand(env, gx, gz, roadCoreLock);
   if (lo > hi) {
-    env.heights[idx] = cur;
-    return;
+    return false;
   }
   const clamped =
     hi - lo > 2 ? Math.round((lo + hi) * 0.5) : Math.max(hi - 1, Math.min(lo + 1, cur));
-  env.heights[idx] = clampAboveNeighborWater(env, idx, clamped);
+  const next = clampAboveNeighborWater(env, idx, clamped);
+  if (next === cur) return false;
+  env.heights[idx] = next;
+  return true;
 };
 
 const addCellWindow = (
@@ -333,29 +335,57 @@ const collectLaneCells = (
   return ordered;
 };
 
+const roundUnlocked = (
+  ordered: readonly number[],
+  env: VillageTerrainEnv,
+  isLocked: (idx: number) => boolean,
+) => {
+  let changed = false;
+  for (const idx of ordered) {
+    if (isLocked(idx)) continue;
+    const h = env.heights[idx]!;
+    if (!Number.isInteger(h)) {
+      env.heights[idx] = Math.round(h);
+      changed = true;
+    }
+  }
+  return changed;
+};
+
+const sweepLane = (
+  ordered: readonly number[],
+  forward: boolean,
+  env: VillageTerrainEnv,
+  isLocked: (idx: number) => boolean,
+  roadCoreLock?: Uint8Array,
+): boolean => {
+  let moved = false;
+  for (let k = 0; k < ordered.length; k++) {
+    const idx = ordered[forward ? k : ordered.length - 1 - k]!;
+    if (clampLaneNeighbors(env, idx, isLocked, roadCoreLock)) moved = true;
+  }
+  return moved;
+};
+
 /** Grades lane cells iteratively so adjacent street elevation steps stay within <= 1 block. */
-export const gradeLaneOneBlockSteps = (
+export const prepareLaneGrade = (
   points: readonly (readonly [number, number, number])[],
   env: VillageTerrainEnv,
   buildingsMask?: BuildingMask,
   roadCoreLock?: Uint8Array,
-): void => {
-  const isLocked = (idx: number): boolean =>
-    isLaneCellLocked(env, idx, buildingsMask, roadCoreLock);
-  const ordered = collectLaneCells(points, env, 2);
-  for (const idx of ordered) {
-    if (!isLocked(idx)) {
-      env.heights[idx] = Math.round(env.heights[idx]!);
+) => {
+  const isLocked = (idx: number) => isLaneCellLocked(env, idx, buildingsMask, roadCoreLock);
+  const ordered = collectLaneCells(points, env);
+  const seal = prepareVoxelSteps(points, env, isLocked);
+  const passes = Math.max(48, points.length * 3);
+  return (): boolean => {
+    let changed = roundUnlocked(ordered, env, isLocked);
+    for (let pass = 0; pass < passes; pass++) {
+      if (!sweepLane(ordered, pass % 2 === 0, env, isLocked, roadCoreLock)) break;
+      changed = true;
     }
-  }
-  const passes = Math.max(48, Math.ceil(points.length * 3));
-  for (let pass = 0; pass < passes; pass += 1) {
-    const fwd = pass % 2 === 0;
-    for (let k = 0; k < ordered.length; k += 1) {
-      clampLaneNeighbors(env, ordered[fwd ? k : ordered.length - 1 - k]!, isLocked, roadCoreLock);
-    }
-  }
-  enforceVoxelStepAlongLane(points, env, isLocked);
+    return seal() || changed;
+  };
 };
 
 const applyLaneCurbIdx = (
