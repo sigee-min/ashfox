@@ -195,13 +195,15 @@ assert.deepEqual(
   junctions.ordered.map((ix) => ix.node),
   graph.nodes,
 );
+const boundary = urbanJunctions(plazas([{ pos: [-1e-15, 0], width: 31 }]));
 for (const pad of Object.values(JUNCTION_PAD)) {
-  const compare = (x: number, z: number) => {
-    const expected = junctions.ordered.some(
+  const compare = (x: number, z: number, index = junctions) => {
+    const expected = index.ordered.some(
       ({ node, boxHalf }) => Math.hypot(node.pos[0] - x, node.pos[1] - z) <= boxHalf + pad,
     );
-    assert.equal(junctions.near(x, z, pad), expected, `${x},${z} pad ${pad}`);
+    assert.equal(index.near(x, z, pad), expected, `${x},${z} pad ${pad}`);
   };
+  compare(18.6, 0, boundary);
   for (const delta of [-1e-8, 0, 1e-8]) {
     compare(-16 + delta, -32 - delta);
     for (const {

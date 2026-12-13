@@ -216,10 +216,12 @@ export class WorldReachTieredBins<T> {
    */
   someNear(x: number, z: number, pad: number, accept: (value: T) => boolean): boolean {
     for (const span of this.spans) {
+      // A coordinate difference can round down to the inclusive radius. Expand only the search.
+      const radius = (span + pad) * (1 + Number.EPSILON);
       if (
         span === WORLD_REACH_OVERFLOW_SPAN
           ? this.overflow.some(accept)
-          : this.tiers.get(span)!.someRadius(x, z, span + pad, accept)
+          : this.tiers.get(span)!.someRadius(x, z, radius, accept)
       )
         return true;
     }
