@@ -112,6 +112,7 @@
       "packages/engine-core/tests/export/javablock.test.ts": 96,
       "packages/engine-core/tests/export/javaplane.test.ts": 68,
       "packages/engine-core/tests/export/jsonbundle.test.ts": 174,
+      "packages/engine-core/tests/export/maproles.test.ts": 1529,
       "packages/engine-core/tests/export/mcanimbudget.test.ts": 262,
       "packages/engine-core/tests/export/mcchildindex.test.ts": 647,
       "packages/engine-core/tests/export/mctexturecache.test.ts": 66,

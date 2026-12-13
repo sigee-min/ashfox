@@ -236,6 +236,7 @@
     "packages/engine-core/tests/export/javablock.test.ts",
     "packages/engine-core/tests/export/javaplane.test.ts",
     "packages/engine-core/tests/export/jsonbundle.test.ts",
+    "packages/engine-core/tests/export/maproles.test.ts",
     "packages/engine-core/tests/export/mcanimbudget.test.ts",
     "packages/engine-core/tests/export/mcchildindex.test.ts",
     "packages/engine-core/tests/export/mctexturecache.test.ts",
