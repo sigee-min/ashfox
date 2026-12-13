@@ -1,5 +1,7 @@
 class WorldGrade extends CompositorEffect:
 	const SOURCE := """// @ashfox:grade-source"""
+	var camera: CameraPost
+	var unity_gain := RID()
 	var parameters: PackedByteArray
 	var targets: Array[RID] = []
 	var plan: GradePlan
@@ -23,7 +25,12 @@ class WorldGrade extends CompositorEffect:
 			pipeline = rd.compute_pipeline_create(shader)
 		_prepare(rd, buffers.get_internal_size())
 		for view in buffers.get_view_count():
-			_render_view(rd, buffers.get_color_layer(view))
+			var history := camera.lens_history(view) if camera != null else RID()
+			if not history.is_valid():
+				if not unity_gain.is_valid():
+					unity_gain = rd.storage_buffer_create(16, PackedFloat32Array([0, 0, 1, 0]).to_byte_array())
+				history = unity_gain
+			_render_view(rd, buffers.get_color_layer(view), history)
 
 	func _release(rd: RenderingDevice) -> void:
 		for target in targets:
@@ -50,13 +57,17 @@ class WorldGrade extends CompositorEffect:
 		value.add_id(texture)
 		return value
 
-	func _render_view(rd: RenderingDevice, frame: RID) -> void:
+	func _render_view(rd: RenderingDevice, frame: RID, history: RID) -> void:
+		var lens := RDUniform.new()
+		lens.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
+		lens.binding = 2
+		lens.add_id(history)
 		var images: Array[RID] = [frame]
 		images.append_array(targets)
 		var commands := rd.compute_list_begin()
 		rd.compute_list_bind_compute_pipeline(commands, pipeline)
 		for stage in plan.passes:
-			var uniforms: Array[RDUniform] = [_image(0, images[stage.dst]), _image(1, images[stage.src])]
+			var uniforms: Array[RDUniform] = [_image(0, images[stage.dst]), _image(1, images[stage.src]), lens]
 			var bindings := UniformSetCacheRD.get_cache(shader, 0, uniforms)
 			if stage != plan.passes[0]:
 				rd.compute_list_add_barrier(commands)
@@ -70,3 +81,5 @@ class WorldGrade extends CompositorEffect:
 			var rd := RenderingServer.get_rendering_device()
 			_release(rd)
 			rd.free_rid(shader)
+			if unity_gain.is_valid():
+				rd.free_rid(unity_gain)

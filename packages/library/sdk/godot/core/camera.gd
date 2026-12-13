@@ -51,6 +51,7 @@
 		if _camera_effect != null:
 			effects.append(_camera_effect)
 		effects.append(WorldGrade.new(_grade_parameters()))
+		(effects.back() as WorldGrade).camera = _camera_effect
 		_post_compositor.compositor_effects = effects
 		_world_env.compositor = _post_compositor
 

@@ -4,7 +4,7 @@
 layout(local_size_x=8, local_size_y=8) in;
 layout(set=0,binding=0,rgba16f) uniform image2D scene;
 layout(set=0,binding=1) uniform sampler2D depthMap;
-layout(set=0,binding=2,std430) buffer History { float ev; float focus; float tracking; float background; vec2 partials[]; };
+layout(set=0,binding=2,std430) buffer History { float ev; float focus; float gain; float background; vec2 partials[]; };
 layout(set=0,binding=3,rgba16f) uniform image2D nearField;
 layout(set=0,binding=4,rgba16f) uniform image2D farField;
 layout(set=0,binding=5) uniform sampler2D nearSource;
@@ -16,7 +16,7 @@ layout(push_constant,std430) uniform Camera {
   float brighten, darken, meterScale, lensScale;
   float taps, maxCoc, aperture, distanceM;
   vec2 focusUv;
-  float focal, padding;
+  float focal, wasTracking;
   vec4 clipping;
 } c;
 
@@ -38,9 +38,8 @@ float coc(float depth) {
 void updateFocus() {
   bool track = c.focusUv.x >= 0.0 && c.lensScale > 0.0;
   float measured = track ? viewDepth(c.focusUv) : c.distanceM;
-  focus = track && c.reset == 0.0 && tracking > 0.0
+  focus = track && c.reset == 0.0 && c.wasTracking > 0.0
     ? mix(focus, measured, 1.0 - exp(-12.0 * c.dt)) : measured;
-  tracking = float(track);
   background = coc(viewDepth(vec2(0.75, 0.5)));
   if (c.automatic == 0.0) ev = 0.0;
 }
@@ -163,8 +162,9 @@ void main() {
   } else if (c.stage == 4.0) {
     if (any(greaterThanEqual(pixel, imageSize(scene)))) return;
     vec2 uv = (vec2(pixel) + 0.5) / vec2(imageSize(scene));
+    if (all(equal(pixel, ivec2(0)))) gain = exp2(c.bias + ev);
     vec4 source = imageLoad(scene, pixel);
-    imageStore(scene, pixel, vec4(resolve(source.rgb, uv) * exp2(c.bias + ev), source.a));
+    imageStore(scene, pixel, vec4(resolve(source.rgb, uv), source.a));
   } else {
     if (any(greaterThanEqual(pixel, imageSize(nearField)))) return;
     vec2 uv = (vec2(pixel) + 0.5) / vec2(imageSize(nearField));

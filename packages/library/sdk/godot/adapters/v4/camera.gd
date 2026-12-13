@@ -74,6 +74,10 @@ class CameraPost:
 			uniform.add_id(id)
 		uniforms.append(uniform)
 
+	# Render-thread only. WorldGrade borrows the history for the same view.
+	func lens_history(index: int) -> RID:
+		return _views[index].history if _views.has(index) else RID()
+
 	func _bindings(buffers: RenderSceneBuffersRD, index: int, view: Dictionary, output: int) -> RID:
 		var uniforms: Array[RDUniform] = []
 		_bind(uniforms, RenderingDevice.UNIFORM_TYPE_IMAGE, [buffers.get_color_layer(index)])
@@ -102,6 +106,8 @@ class CameraPost:
 		var generation: float = params[2]
 		params[2] = float(view.generation != generation)
 		view.generation = generation
+		params[19] = float(view.get("tracking", false))
+		view.tracking = params[16] >= 0 and params[11] > 0
 		var bindings: RID = _bindings(buffers, index, view, 0)
 		var gather: RID = _bindings(buffers, index, view, 2) if params[11] > 0 else RID()
 		var list: int = _rd.compute_list_begin()

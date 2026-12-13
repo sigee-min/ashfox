@@ -2,6 +2,7 @@
 layout(local_size_x=8, local_size_y=8) in;
 layout(rgba16f, set=0, binding=0) uniform image2D frame;
 layout(rgba16f, set=0, binding=1) readonly uniform image2D source;
+layout(set=0,binding=2,std430) readonly buffer Lens { float ev; float focus; float gain; } lens;
 layout(push_constant, std430) uniform Params { vec4 cool; vec4 warm; vec4 post; } params;
 // @ashfox:grade
 
@@ -45,6 +46,6 @@ void main() {
 	}
 	vec3 hdr = src.rgb;
 	if (params.post.z > 0.0) hdr += params.post.z * upsample(p);
-	vec3 c = displayLinear(hdr,params.cool.rgb,params.warm.rgb,params.warm.a,params.cool.a,params.post.x);
+	vec3 c = displayLinear(hdr,params.cool.rgb,params.warm.rgb,params.warm.a,params.cool.a,params.post.x + log2(lens.gain));
 	imageStore(frame,p,vec4(c,src.a));
 }

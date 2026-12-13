@@ -440,7 +440,10 @@ The optional subject is a Node3D. A missing or offscreen subject uses the
 authored distance. `world.set_quality(tier)` changes the post and voice budgets.
 Dispose the world to restore the lens and release render resources and buses.
 
-CameraPost runs after transparency and before native glow and ACES. Its four
+CameraPost runs after transparency and leaves the scene in linear HDR. WorldGrade
+extracts and composites bloom in scene units, then applies exposure once before
+neutral grading. It uses the target EV until CameraPost supplies the per-view
+gain through GPU history. Native glow is disabled. CameraPost's four
 RGBA16F fields use 32 bytes per reduced pixel plus 16 bytes of history per
 view. Auto exposure adds eight bytes per group of 64 meter samples. Mobile skips the field passes and binds one-pixel textures. The runtime
 ranks nearby layers four times per second. It routes pooled players through

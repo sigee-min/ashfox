@@ -99,9 +99,69 @@ function native(source: string) {
     );
 }
 
+// Run the emitted camera store and final exposure on a uniform, in-focus patch.
+// One bloom level reproduces the same patch when upsampled.
+function verifyCameraBloom(godot: string, threshold: number) {
+  const camera: string = JSON.parse(godot.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
+  assert.match(camera, /if \(c\.automatic == 0\.0\) ev = 0\.0;/);
+  assert.match(godot, /as WorldGrade\)\.camera = _camera_effect/);
+  assert.match(
+    godot,
+    /camera\.lens_history\(view\)[\s\S]*lens\.binding = 2\s+lens\.add_id\(history\)/,
+  );
+  assert.match(
+    godot,
+    /binding=2,std430\) readonly buffer Lens { float ev; float focus; float gain;/,
+  );
+  assert.match(camera, /buffer History { float ev; float focus; float gain;/);
+  const store = camera.match(/imageStore\(scene, pixel, vec4\((.+), source\.a\)\)/)![1]!;
+  const gain = camera.match(/gain = (.+);/)![1]!;
+  const exposure = godot.match(/displayLinear\(hdr,.*params\.cool\.a,(.+)\);/)![1]!;
+  const kernel = [
+    'vec3 scenePatch(vec3 source, vec2 uv, float bias, float ev) { return ' + store + '; }',
+    'float cameraGain(float bias, float ev) { return ' + gain + '; }',
+    'float gradeEv(float fallback, float gain) { return ' + exposure + '; }',
+  ]
+    .join('\n')
+    .replaceAll('c.bias', 'bias')
+    .replace('params.post.x', 'fallback')
+    .replace('lens.gain', 'gain');
+  const ops = {
+    resolve: (rgb: GlslValue) => rgb,
+    exp2: (v: GlslValue) => 2 ** Number(v),
+    log2: (v: GlslValue) => Math.log2(Number(v)),
+  };
+  const target = 1;
+  function render(level: number, attached: boolean) {
+    const rgb = [level, level, level];
+    const scene = attached
+      ? evaluateKernel(kernel, 'scenePatch', [rgb, [0.5, 0.5], target, 0], ops)
+      : rgb;
+    const scale = attached ? evaluateKernel(kernel, 'cameraGain', [target, 0], ops) : 1;
+    const ev = evaluateKernel(kernel, 'gradeEv', [attached ? 0 : target, scale], ops);
+    const bloom = evaluateKernel(godot, 'extractBloom', [scene, threshold]);
+    assert.ok(Array.isArray(scene) && Array.isArray(bloom));
+    const hdr = scene.map((v, i) => v + 0.25 * bloom[i]!);
+    const exposed = evaluateKernel(godot, 'displayLinear', [hdr, rgb, rgb, 1, 1, ev], {
+      ...ops,
+      gradeTint: (v) => v,
+      neutralGrade: (v) => v,
+    });
+    return { bloom, exposed };
+  }
+  for (const level of [1, 2]) {
+    const before = render(level, false);
+    const highlight = Math.max(0, level - threshold);
+    assert.deepEqual(before.bloom, Array(3).fill(highlight));
+    assert.deepEqual(before.exposed, Array(3).fill(2 * (level + 0.25 * highlight)));
+    assert.deepEqual(render(level, true), before);
+  }
+}
+
 function verifyBloom(unity: string, godot: string, runtime: string) {
   const threshold = Number(/BloomThreshold = ([\d.]+)f/.exec(runtime)?.[1]);
   assert.equal(threshold, 1.25);
+  verifyCameraBloom(godot, threshold);
   assert.match(
     runtime,
     /"_AshfoxBloom", new Vector4\(AshfoxSdkTuning.BloomThreshold,\s+AshfoxSdkTuning.BloomStrength/,

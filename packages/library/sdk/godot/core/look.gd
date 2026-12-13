@@ -86,7 +86,7 @@
 		return Color(rgb[0], rgb[1], rgb[2])
 
 	func _grade_parameters() -> PackedByteArray:
-		# Only an attached CameraPost applies exposure before grading.
+		# WorldGrade uses the per-view camera gain when attached, otherwise this EV.
 		var ev: float = 0.0
 		if _camera_effect == null:
 			ev = float(_look.exposureEv)
