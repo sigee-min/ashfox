@@ -2,7 +2,7 @@ import { roadSlabReach, slabBounds } from './roadRaster';
 import { resolveRoadSlopeTile } from './roadSurface';
 import { createLazyValue } from '../../lazy';
 import type { CardinalFacing } from '../../project/structure/contract';
-import { bridgeDeckHeightAt, findBridgeDeckAt, isPointOnBridgeDeck } from './bridgeDeck';
+import { bridgeDeckHeightAt, findBridgeDeckAt, deckCandidates } from './bridgeDeck';
 import type {
   WorldCompiledBridge,
   WorldCompiledCave,
@@ -13,7 +13,9 @@ import type {
   WorldZ3VoxelBlock,
   WorldZ3VoxelStep,
 } from './contract';
-import { isPointInPlacement } from './footprint';
+import { growPlacementBox } from './siteGeometry';
+import { radiusBounds, WorldBoundsIndex } from './spatialBins';
+import { isPointInPlacement, placementBounds } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import { sampleRoadTunnelFloorAt } from './tunnelRoute';
 
@@ -82,56 +84,72 @@ const isWetOrPortal = (input: RoadSlabsInput, gIdx: number, wx: number, wz: numb
   return Boolean(input.caves?.length && sampleRoadTunnelFloorAt(input.caves, wx, wz) !== null);
 };
 
-const isNearBridgeOrAbutment = (
-  bridges: readonly WorldCompiledBridge[],
-  wx: number,
-  wz: number,
-): boolean => {
-  for (const b of bridges) {
-    if (isPointOnBridgeDeck(b, wx, wz)) return true;
-    const dx = wx - b.position[0];
-    const dz = wz - b.position[2];
-    const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
-    const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
-    if (along <= b.span * 0.5 + 1.6 && across <= b.width * 0.5 + 1.5) return true;
-  }
-  return false;
-};
+const ABUTMENT_PAD = 1.6;
+const FOOTPRINT_PAD = 0.55;
+const DOOR_RADIUS = 1.8;
+const EDGE_PAD = 1e-9;
 
-const isBlockedBySingleSettlement = (
-  s: WorldCompiledSettlement,
-  wx: number,
-  wz: number,
-): boolean => {
-  const reach = s.radius + 36;
-  if (Math.abs(wx - s.at[0]) > reach || Math.abs(wz - s.at[1]) > reach) return false;
-  for (const p of s.placements) {
-    if (isPointInPlacement(p, wx, wz, 0.55)) return true;
-    if (p.doorThreshold && Math.hypot(wx - p.doorThreshold[0], wz - p.doorThreshold[1]) <= 1.8) {
-      return true;
+type PointTest = (x: number, z: number) => boolean;
+
+interface SlabObstacles {
+  readonly occupiedCols: ReadonlySet<string>;
+  readonly blocked: PointTest;
+}
+
+const indexSettlementObstacles = (settlements: readonly WorldCompiledSettlement[]): PointTest => {
+  if (!settlements.length) return () => false;
+  const index = new WorldBoundsIndex<PointTest>();
+  for (const s of settlements) {
+    const reach = s.radius + 36;
+    const within: PointTest = (x, z) =>
+      Math.abs(x - s.at[0]) <= reach && Math.abs(z - s.at[1]) <= reach;
+    for (const p of s.placements) {
+      index.add(
+        placementBounds(growPlacementBox(p, FOOTPRINT_PAD + EDGE_PAD)),
+        (x, z) => within(x, z) && isPointInPlacement(p, x, z, FOOTPRINT_PAD),
+      );
+      if (!p.doorThreshold) continue;
+      const [dx, dz] = p.doorThreshold;
+      index.add(
+        radiusBounds(dx, dz, DOOR_RADIUS + EDGE_PAD),
+        (x, z) => within(x, z) && Math.hypot(x - dx, z - dz) <= DOOR_RADIUS,
+      );
     }
   }
-  return false;
+  return (x, z) => {
+    for (const entry of index.query(radiusBounds(x, z, 0))) {
+      if (entry.value(x, z)) return true;
+    }
+    return false;
+  };
 };
 
-const isBlockedBySettlement = (
-  settlements: readonly WorldCompiledSettlement[],
-  wx: number,
-  wz: number,
-): boolean => settlements.some((s) => isBlockedBySingleSettlement(s, wx, wz));
+const indexSlabObstacles = (input: RoadSlabsInput): PointTest => {
+  const nearby = deckCandidates(input.bridges, ABUTMENT_PAD + EDGE_PAD);
+  const blockedBySettlement = indexSettlementObstacles(input.settlements);
+  return (wx, wz) => {
+    for (const { value: b } of nearby(wx, wz)) {
+      const dx = wx - b.position[0];
+      const dz = wz - b.position[2];
+      const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
+      const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
+      if (along <= b.span * 0.5 + ABUTMENT_PAD && across <= b.width * 0.5 + 1.5) return true;
+    }
+    return blockedBySettlement(wx, wz);
+  };
+};
 
 const isColumnBlocked = (
   input: RoadSlabsInput,
   ix: number,
   iz: number,
-  occupiedCols: ReadonlySet<string>,
+  obstacles: SlabObstacles,
 ): boolean => {
-  if (occupiedCols.has(colKey(ix, iz))) return true;
+  if (obstacles.occupiedCols.has(colKey(ix, iz))) return true;
   const [wx, wz] = [ix + 0.5, iz + 0.5];
   const gIdx = nearestGridIdx(input, wx, wz);
   if (isWetOrPortal(input, gIdx, wx, wz)) return true;
-  if (isNearBridgeOrAbutment(input.bridges, wx, wz)) return true;
-  return isBlockedBySettlement(input.settlements, wx, wz);
+  return obstacles.blocked(wx, wz);
 };
 
 const tryAddRoadCol = (
@@ -139,15 +157,15 @@ const tryAddRoadCol = (
   iz: number,
   ownerId: string,
   input: RoadSlabsInput,
-  occupiedCols: ReadonlySet<string>,
+  obstacles: SlabObstacles,
   roadCols: Map<string, RoadColInfo>,
 ): void => {
   const key = colKey(ix, iz);
-  if (roadCols.has(key) || occupiedCols.has(key)) return;
+  if (roadCols.has(key) || obstacles.occupiedCols.has(key)) return;
   const [wx, wz] = [ix + 0.5, iz + 0.5];
   const gIdx = nearestGridIdx(input, wx, wz);
   const maskVal = input.roadMask[gIdx]!;
-  if (maskVal < 0.52 || isColumnBlocked(input, ix, iz, occupiedCols)) return;
+  if (maskVal < 0.52 || isWetOrPortal(input, gIdx, wx, wz) || obstacles.blocked(wx, wz)) return;
   roadCols.set(key, {
     ix,
     iz,
@@ -162,7 +180,7 @@ const collectPolylineRoadCols = (
   reach: number,
   ownerId: string,
   input: RoadSlabsInput,
-  occupiedCols: ReadonlySet<string>,
+  obstacles: SlabObstacles,
   roadCols: Map<string, RoadColInfo>,
 ): void => {
   for (let i = 1; i < points.length; i += 1) {
@@ -171,7 +189,7 @@ const collectPolylineRoadCols = (
     const { minX, maxX, minZ, maxZ } = slabBounds(a, b, reach, input.size);
     for (let iz = minZ; iz <= maxZ; iz += 1) {
       for (let ix = minX; ix <= maxX; ix += 1) {
-        tryAddRoadCol(ix, iz, ownerId, input, occupiedCols, roadCols);
+        tryAddRoadCol(ix, iz, ownerId, input, obstacles, roadCols);
       }
     }
   }
@@ -196,7 +214,7 @@ const markCenterlineCells = (
 
 const collectAllRoadCols = (
   input: RoadSlabsInput,
-  getOccupied: () => ReadonlySet<string>,
+  getObstacles: () => SlabObstacles,
 ): { readonly roadCols: Map<string, RoadColInfo>; readonly polylineCols: Set<string> } => {
   const roadCols = new Map<string, RoadColInfo>();
   const polylineCols = new Set<string>();
@@ -208,7 +226,7 @@ const collectAllRoadCols = (
       roadSlabReach(road.width),
       `road:${road.name}`,
       input,
-      getOccupied(),
+      getObstacles(),
       roadCols,
     );
   }
@@ -216,7 +234,7 @@ const collectAllRoadCols = (
     for (const lane of s.village?.lanes ?? []) {
       markCenterlineCells(lane.points, polylineCols);
       const reach = lane.width * 0.5 + (lane.sidewalkWidthM ?? 0) + 1.3;
-      collectPolylineRoadCols(lane.points, reach, lane.id, input, getOccupied(), roadCols);
+      collectPolylineRoadCols(lane.points, reach, lane.id, input, getObstacles(), roadCols);
     }
   }
   return { roadCols, polylineCols };
@@ -245,7 +263,7 @@ interface SlopeEmitCtx {
   readonly input: RoadSlabsInput;
   readonly roadCols: ReadonlyMap<string, RoadColInfo>;
   readonly polylineCols: ReadonlySet<string>;
-  readonly occupiedCols: ReadonlySet<string>;
+  readonly obstacles: SlabObstacles;
   readonly curbSeen: Set<string>;
   readonly stairs: WorldZ3VoxelStep[];
   readonly roadShoulders: WorldZ3BlockColumn[];
@@ -264,7 +282,7 @@ const emitFlankingRetainingCurbs = (
     if (
       ctx.roadCols.has(sKey) ||
       ctx.curbSeen.has(sKey) ||
-      isColumnBlocked(ctx.input, sx, sz, ctx.occupiedCols)
+      isColumnBlocked(ctx.input, sx, sz, ctx.obstacles)
     ) {
       continue;
     }
@@ -448,14 +466,17 @@ export const collectRoadSlopeBlocks = (
   roadShoulders: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  const getOccupied = createLazyValue(buildOccupied);
-  const { roadCols, polylineCols } = collectAllRoadCols(input, getOccupied);
+  const getObstacles = createLazyValue(() => ({
+    occupiedCols: buildOccupied(),
+    blocked: indexSlabObstacles(input),
+  }));
+  const { roadCols, polylineCols } = collectAllRoadCols(input, getObstacles);
   if (roadCols.size === 0) return;
   const ctx: SlopeEmitCtx = {
     input,
     roadCols,
     polylineCols,
-    occupiedCols: getOccupied(),
+    obstacles: getObstacles(),
     curbSeen: new Set<string>(),
     stairs,
     roadShoulders,
