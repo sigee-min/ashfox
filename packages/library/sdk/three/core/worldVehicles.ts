@@ -190,6 +190,18 @@ function openTrackScale(tr: VehicleTrack): number {
   return Math.min(1, Math.max(0, edge / tr.fadeLen));
 }
 
+// At a shared endpoint, keep the incoming heading even across repeated points.
+function vehicleSegment(cumLen: readonly number[], distance: number): number {
+  let low = 0;
+  let high = cumLen.length - 2;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (cumLen[mid + 1]! < distance) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 class VehicleFleet {
   readonly mesh: THREE.InstancedMesh;
   private readonly tracks: readonly VehicleTrack[];
@@ -232,8 +244,7 @@ class VehicleFleet {
       const active = tr.loop.stages.includes(timeStage);
       tr.dist = (tr.dist + dt * tr.loop.speedMps) % tr.cycleLen;
       const sampleDist = Math.min(tr.dist, tr.totalLen);
-      let seg = 0;
-      while (seg < tr.cumLen.length - 2 && tr.cumLen[seg + 1]! < sampleDist) seg += 1;
+      const seg = vehicleSegment(tr.cumLen, sampleDist);
       const a = tr.points[seg]!;
       const b = tr.points[seg + 1]!;
       const segSpan = Math.max(1e-5, tr.cumLen[seg + 1]! - tr.cumLen[seg]!);

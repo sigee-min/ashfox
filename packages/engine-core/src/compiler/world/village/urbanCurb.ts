@@ -1,4 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { laneLength } from './laneLength';
 import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { isWetCell, type VillageTerrainEnv } from './contract';
@@ -109,11 +110,7 @@ export const bakeModernUrbanCurbBorders = (
 ): void => {
   const halfW = lane.width * 0.5;
   const sidewalkW = lane.sidewalkWidthM ?? 0;
-  let totalLen = 0;
-  for (let i = 1; i < lane.points.length; i += 1) {
-    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
-    totalLen += Math.hypot(b[0] - a[0], b[2] - a[2]);
-  }
+  const totalLen = laneLength(lane.points);
   let along = 0;
   for (let i = 1; i < lane.points.length; i += 1) {
     along = stampUrbanCurbSegment(

@@ -3,6 +3,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../contract';
 import { WORLD_TIME_STAGES } from '../../../../../../packages/library/sdk/spec/worldManifest';
 import { laneLength } from './laneLength';
+import { isArterialLane, isSecondaryOrAlley } from './modernLane';
 import type { WorldVehicleKind, WorldVehicleLoop } from './lifeTypes';
 
 const TAXI_YELLOW_COLOR = 0xe6b422;
@@ -21,10 +22,16 @@ const MIN_LANE_LEN_M = 12;
 const MAX_VEHICLES_PER_SETTLEMENT = 14;
 
 /** Offsets a lane polyline laterally to the right-hand driving side of the carriageway. */
-const offsetLanePoints = (points: readonly Vec3[], lateralM: number): readonly Vec3[] =>
-  points.map((pt, i) => {
-    const prev = points[Math.max(0, i - 1)]!;
-    const next = points[Math.min(points.length - 1, i + 1)]!;
+const offsetLanePoints = (
+  points: readonly Vec3[],
+  lateralM: number,
+  direction: 1 | -1,
+): readonly Vec3[] =>
+  Array.from({ length: points.length }, (_, index) => {
+    const i = direction === 1 ? index : points.length - 1 - index;
+    const pt = points[i]!;
+    const prev = points[i - direction] ?? pt;
+    const next = points[i + direction] ?? pt;
     const dx = next[0] - prev[0];
     const dz = next[2] - prev[2];
     const len = Math.hypot(dx, dz) || 1;
@@ -53,31 +60,29 @@ const buildVehicleLoop = (
   };
 };
 
-const selectDriveLanes = (lanes: readonly WorldCompiledLane[]): readonly WorldCompiledLane[] => {
-  const eligible = lanes.filter(
-    (l) =>
-      l.targetAlias === undefined && l.points.length >= 2 && laneLength(l.points) >= MIN_LANE_LEN_M,
-  );
-  const arterial = eligible.filter((l) => l.rank === 'avenue' || l.rank === 'ring');
-  return arterial.length > 0 ? arterial : eligible;
-};
-
-/** Compiles smoothly animated arterial lane vehicle loops for `modern_urban` settlements. */
-export const planVehicles = (s: WorldCompiledSettlement): readonly WorldVehicleLoop[] => {
-  if (s.regime !== 'modern_urban' || !s.village) return [];
-  const driveLanes = selectDriveLanes(s.village.lanes);
-  if (driveLanes.length === 0) return [];
+const driveLoops = (
+  settlement: string,
+  lanes: readonly WorldCompiledLane[],
+  matches: (lane: WorldCompiledLane) => boolean,
+): WorldVehicleLoop[] => {
   const out: WorldVehicleLoop[] = [];
-  let seq = 0;
-  for (const lane of driveLanes) {
-    if (out.length >= MAX_VEHICLES_PER_SETTLEMENT) break;
+  for (const lane of lanes) {
+    if (!matches(lane) || laneLength(lane.points, MIN_LANE_LEN_M) < MIN_LANE_LEN_M) continue;
     const offset = Math.min(lane.width * 0.24, 1.45);
-    const forward = offsetLanePoints(lane.points, offset);
-    out.push(buildVehicleLoop(s.name, (seq += 1), forward));
+    const forward = offsetLanePoints(lane.points, offset, 1);
+    out.push(buildVehicleLoop(settlement, out.length + 1, forward));
     if (lane.width >= 5.2 && out.length < MAX_VEHICLES_PER_SETTLEMENT) {
-      const reversed = offsetLanePoints([...lane.points].reverse(), offset);
-      out.push(buildVehicleLoop(s.name, (seq += 1), reversed));
+      const reversed = offsetLanePoints(lane.points, offset, -1);
+      out.push(buildVehicleLoop(settlement, out.length + 1, reversed));
     }
+    if (out.length === MAX_VEHICLES_PER_SETTLEMENT) break;
   }
   return out;
+};
+
+/** Compiles smoothly animated arterial lane vehicle loops for modern urban settlements. */
+export const planVehicles = (s: WorldCompiledSettlement): readonly WorldVehicleLoop[] => {
+  if (s.regime !== 'modern_urban' || !s.village) return [];
+  const arterial = driveLoops(s.name, s.village.lanes, isArterialLane);
+  return arterial.length ? arterial : driveLoops(s.name, s.village.lanes, isSecondaryOrAlley);
 };

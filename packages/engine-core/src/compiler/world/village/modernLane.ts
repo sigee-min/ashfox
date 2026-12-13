@@ -1,3 +1,4 @@
+import { laneLength } from './laneLength';
 import type { WorldCompiledLane } from '../contract';
 import type { Xz } from './contract';
 import { type PropPose } from './propSite';
@@ -23,11 +24,7 @@ export interface LaneSample {
 }
 
 export const sampleLanePoints = (lane: WorldCompiledLane, stepM: number): readonly LaneSample[] => {
-  let totalLen = 0;
-  for (let i = 1; i < lane.points.length; i += 1) {
-    const [a, b] = [lane.points[i - 1]!, lane.points[i]!];
-    totalLen += Math.hypot(b[0] - a[0], b[2] - a[2]);
-  }
+  const totalLen = laneLength(lane.points);
   if (totalLen < stepM * 0.6) return [];
   const out: LaneSample[] = [];
   let acc = 0;
