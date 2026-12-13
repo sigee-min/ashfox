@@ -2,6 +2,7 @@
   "standard": [
     "#optics-metrics",
     "apps/cli/tests/integration/armorequip.test.ts",
+    "apps/cli/tests/integration/atlasuv.test.ts",
     "apps/cli/tests/integration/audit.test.ts",
     "apps/cli/tests/integration/build.test.ts",
     "apps/cli/tests/integration/cachemetadata.test.ts",
@@ -716,6 +717,7 @@
     "packages/engine-core/tests/project/worldweathervfx.test.ts",
     "packages/engine-core/tests/project/worldwireload.test.ts",
     "packages/engine-core/tests/textures/atlaspack.test.ts",
+    "packages/engine-core/tests/textures/atlaspng.test.ts",
     "packages/engine-core/tests/textures/color.test.ts",
     "packages/engine-core/tests/textures/colorauthority.test.ts",
     "packages/engine-core/tests/textures/crackpattern.test.ts",
