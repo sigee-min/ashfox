@@ -1,3 +1,4 @@
+import { indexBonePath } from './bonePath';
 import { createPaintIndex, faceCoverage, type PaintIndex } from './eyeMasks';
 import { planeCorner } from '../../model/planeCorner';
 import { compareText } from '@ashfox/internal-contracts';
@@ -32,14 +33,11 @@ import {
 const boneChain = (
   nodes: Readonly<Record<string, SceneNode>>,
   node: SceneNode,
-  cache: Map<string, readonly SceneNode[]>,
 ): readonly SceneNode[] => {
-  const cached = cache.get(node.id);
-  if (cached !== undefined) return cached;
   const chain: SceneNode[] = [node];
   const seen = new Set<string>([node.id]);
   let parentId = node.parentId;
-  while (parentId !== null && chain.length < 128) {
+  while (parentId !== null) {
     if (seen.has(parentId)) break;
     const parent = Object.prototype.hasOwnProperty.call(nodes, parentId)
       ? nodes[parentId]
@@ -49,7 +47,6 @@ const boneChain = (
     chain.push(parent);
     parentId = parent.parentId;
   }
-  cache.set(node.id, chain);
   return chain;
 };
 
@@ -113,24 +110,16 @@ const planeObb = (
   );
 };
 
-const boneStats = (
-  nodes: readonly SceneNode[],
-  visible: ReadonlySet<string>,
-  sceneNodes: Readonly<Record<string, SceneNode>>,
-  chainCache: Map<string, readonly SceneNode[]>,
-) => {
-  const bones = nodes.filter((n) => n.kind === 'bone' && visible.has(n.id));
-  const usedAsParent = new Set(nodes.map((n) => n.parentId).filter((p): p is string => p !== null));
+const boneStats = (nodes: readonly SceneNode[], parents: ReadonlyMap<string, string | null>) => {
+  const usedAsParent = new Set(nodes.map((n) => n.parentId));
+  const depth = indexBonePath(parents, 0, (parentDepth) => parentDepth + 1);
   let maxBoneDepth = 0;
-  for (const bone of bones) {
-    const chain = boneChain(sceneNodes, bone, chainCache);
-    if (chain.length > maxBoneDepth) maxBoneDepth = chain.length;
+  let hasOrphanEmptyBones = false;
+  for (const id of parents.keys()) {
+    maxBoneDepth = Math.max(maxBoneDepth, depth(id));
+    if (!usedAsParent.has(id)) hasOrphanEmptyBones = true;
   }
-  return {
-    boneCount: bones.length,
-    maxBoneDepth,
-    hasOrphanEmptyBones: bones.some((b) => !usedAsParent.has(b.id)),
-  };
+  return { boneCount: parents.size, maxBoneDepth, hasOrphanEmptyBones };
 };
 
 export interface AuditSceneGeometry {
@@ -174,7 +163,6 @@ const collectGeometryPairs = (
   visible: ReadonlySet<string>,
   sceneNodes: Readonly<Record<string, SceneNode>>,
   coverage: ReturnType<typeof faceCoverage>,
-  chainCache: Map<string, readonly SceneNode[]>,
 ) => {
   const obbs: AuditObb[] = [];
   const pairs: Array<{
@@ -184,7 +172,7 @@ const collectGeometryPairs = (
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const node of collectVisibleGeomNodes(nodes, visible)) {
-    const obb = buildNodeObb(node, boneChain(sceneNodes, node, chainCache), coverage);
+    const obb = buildNodeObb(node, boneChain(sceneNodes, node), coverage);
     obbs.push(obb);
     pairs.push({ node, obb });
     for (let k = 0; k < 3; k += 1) {
@@ -208,18 +196,10 @@ export const analyzeSceneGeometry = (
   const nodes = Object.values(scene.nodes).sort((a, b) => compareText(a.id, b.id));
   const paint = createPaintIndex();
   const coverage = faceCoverage(textures, paint);
-  const chainCache = new Map<string, readonly SceneNode[]>();
-  const { obbs, pairs, min, max } = collectGeometryPairs(
-    nodes,
-    visible,
-    scene.nodes,
-    coverage,
-    chainCache,
-  );
+  const { obbs, pairs, min, max } = collectGeometryPairs(nodes, visible, scene.nodes, coverage);
   const worldCenterY = obbs.length > 0 ? (min[1] + max[1]) * 0.5 : 0;
   const enabledFaces: AuditFaceBinding[] = [];
   for (const pair of pairs) collectNodeFaces(pair.node, pair.obb, worldCenterY, enabledFaces);
-  const stats = boneStats(nodes, visible, scene.nodes, chainCache);
   const boneParents = new Map<string, string | null>();
   for (const node of nodes) {
     if (node.kind === 'bone' && visible.has(node.id)) boneParents.set(node.id, node.parentId);
@@ -232,7 +212,7 @@ export const analyzeSceneGeometry = (
     enabledFaces,
     worldMin: min,
     worldMax: max,
-    ...stats,
+    ...boneStats(nodes, boneParents),
     boneParents,
   };
 };

@@ -178,11 +178,17 @@ const validateNodes = (
 };
 
 const validateAcyclicHierarchy = (document: ProjectDocument, add: FindingSink): void => {
-  const visitState = new Map<string, 'visiting' | 'visited'>();
-  const visitNode = (nodeId: string): void => {
-    const state = visitState.get(nodeId);
-    if (state === 'visited') return;
-    if (state === 'visiting') {
+  const { nodes } = document.scene;
+  const visited = new Set<string>();
+  for (const start of Object.keys(nodes)) {
+    if (visited.has(start)) continue;
+    const path = new Set<string>();
+    let nodeId: string | null = start;
+    while (nodeId !== null && !visited.has(nodeId) && !path.has(nodeId)) {
+      path.add(nodeId);
+      nodeId = nodes[nodeId]?.parentId ?? null;
+    }
+    if (nodeId !== null && path.has(nodeId)) {
       add({
         code: 'scene.parent_cycle',
         severity: 'error',
@@ -190,14 +196,9 @@ const validateAcyclicHierarchy = (document: ProjectDocument, add: FindingSink): 
         path: `scene.nodes.${nodeId}.parentId`,
         entityIds: [nodeId],
       });
-      return;
     }
-    visitState.set(nodeId, 'visiting');
-    const parentId = document.scene.nodes[nodeId]?.parentId;
-    if (parentId && document.scene.nodes[parentId]) visitNode(parentId);
-    visitState.set(nodeId, 'visited');
-  };
-  Object.keys(document.scene.nodes).forEach(visitNode);
+    for (const id of path) visited.add(id);
+  }
 };
 
 export const validateScene = (
