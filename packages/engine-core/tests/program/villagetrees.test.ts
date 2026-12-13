@@ -20,7 +20,7 @@ import {
   villageTreeSpaceOf,
 } from '../../src/compiler/world/village/villageTrees';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';

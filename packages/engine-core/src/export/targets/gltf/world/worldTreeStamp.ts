@@ -28,7 +28,7 @@ import {
   type ChunkLeafVolume,
 } from './worldLeafVolume';
 import { getChunkBlockProps, type BlockPropEntry } from './worldTreeIndex';
-import { placeTreeOffset, type BlockStampPlan } from './worldTreePlan';
+import { placeTreeOffset, type BlockStampPlan } from '../../../../compiler/world/worldTreePlan';
 
 export type { ChunkLeafVolume };
 

@@ -119,9 +119,10 @@ const expandClusterGrove = (
   }
   const half = ctx.source.terrain.size * 0.5 - 4;
   const members: WorldScatterInstance[] = [];
-  const limit = Math.min(cluster.count - 1, remainingAttempts);
+  const target = Math.min(cluster.count - 1, remainingItems);
+  const limit = Math.min(target * 4, remainingAttempts);
   let attemptsUsed = 0;
-  for (let i = 0; i < limit && members.length < remainingItems; i += 1) {
+  for (let i = 0; i < limit && members.length < target; i += 1) {
     attemptsUsed += 1;
     const angle = rng() * Math.PI * 2;
     const dist = sampleClusterDistance(cluster.spacing, cluster.radius, rng);
@@ -174,7 +175,7 @@ const tryPlaceCandidate = (
   if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
     return null;
   }
-  if (ctx.resolver.reserveGround(ctx.rule.name, box, geometry)) return null;
+  if (ctx.resolver.reserveAsset(ctx.rule.name, asset, box, geometry, scale)) return null;
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);

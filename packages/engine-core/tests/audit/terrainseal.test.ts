@@ -21,7 +21,7 @@ import {
   setVoxelLocal,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { getLeafLocal } from '../../src/export/targets/gltf/world/worldLeafVolume';
-import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import {
   ensureChunkColumnScratch,

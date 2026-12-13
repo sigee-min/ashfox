@@ -19,7 +19,7 @@ import type { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
 import type { compileRoadNetwork } from './layout';
 import { measureRoadTerrainSlope } from './noise';
-import { compileExplicitBridges, compileExplicitPois } from './poi';
+import { compileExplicitBridges } from './poi';
 import { finalizeVillageColumns, sealSettlementLaneSteps } from './village';
 
 const refreshRoadSlopes = (
@@ -253,7 +253,7 @@ export const compileWorldFeatures = (
     cavePortalMask,
     skylight: computeHorizonSkylight(heights, gridSize, cellSize),
     ...roadFeat,
-    pois: compileExplicitPois(source, heights, gridSize),
+
     landmarks: compileLandmarks(source, heights, gridSize, size),
   };
 };

@@ -5,21 +5,21 @@
  * placement and mirrored by hash. LOD0/LOD1/LOD2 stamping, colliders, horizon silhouettes and
  * volume Y ranges all read this one plan.
  */
-import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
+import type { WorldProduct } from './contract';
+import type { WorldTreeVariant } from './treeVariant';
 import {
   NATURAL_PROP_FAMILIES,
   NATURAL_PROP_META,
   resolveNaturalPropAsset,
   type NaturalPropSpecies,
-} from '../../../../compiler/world/naturalCatalog';
+} from './naturalCatalog';
 import {
   TREE_SPECIES_IDS,
   TREE_SPECIES_META,
   TREE_SCALE_TIERS,
   resolveTreeAsset,
   type TreeSpeciesId,
-} from '../../../../compiler/world/treeCatalog';
+} from './treeCatalog';
 import { worldBlockHash } from './worldBlockHash';
 
 /** One placement of a compiled block variant: design, quarter turn, X mirror, ground embed. */
@@ -134,4 +134,20 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
   const margin = Math.max(MIN_CHUNK_MARGIN_M, reach + 2);
   MARGIN_CACHE.set(product, margin);
   return margin;
+};
+
+export type StampCatalog = Pick<WorldProduct, 'source' | 'trees' | 'naturalProps'>;
+
+/** The local origin denotes the centre of the anchor voxel, even on fractional world origins. */
+export const planBlockStamp = (
+  catalog: StampCatalog,
+  asset: string,
+  [x, groundY, z]: readonly [number, number, number],
+  rotationY: number,
+) => {
+  const bx = x - 0.5,
+    bz = z - 0.5;
+  const tree = planTreeStamp(catalog, asset, bx, bz);
+  const stamp = tree ?? planNaturalStamp(catalog, asset, bx, bz, rotationY);
+  return stamp ? { asset, stamp, tree, bx, bz, groundY } : null;
 };

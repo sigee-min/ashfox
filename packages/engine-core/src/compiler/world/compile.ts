@@ -1,5 +1,5 @@
-import { addStructures, reservePoi, placementViolations } from './placementFacts';
-import { failWorldLayout } from '../../project/world/parseSpec';
+import { compileExplicitPois } from './poi';
+import { addStructures, placementViolations } from './placementFacts';
 import { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
 import { resolveWorldCameraViews } from '../camera/views';
@@ -77,9 +77,9 @@ const compileBiomesAndScatter = (
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: WorldHydrologyResult,
   sediment: Float32Array,
-  feat: Pick<
+  feat: { readonly pois: WorldProduct['pois'] } & Pick<
     ReturnType<typeof compileWorldFeatures>,
-    'settlements' | 'roads' | 'caves' | 'cavePortalMask' | 'pois'
+    'settlements' | 'roads' | 'caves' | 'cavePortalMask'
   >,
   resolver: PlacementResolver,
   roadMask: Float32Array,
@@ -330,7 +330,7 @@ const compileLayoutFeatures = (
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
-  const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
+  const raw = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     rejectBridge: rejectWorldBounds(inputs.file),
     settlements: pass.settlements,
     roadNet: pass.roadNet,
@@ -340,18 +340,18 @@ const compileLayoutFeatures = (
     floodFloor,
     cavePass: pass.cavePass,
   });
-  const resolver = new PlacementResolver(pass.env);
-  addStructures(resolver, features.settlements, serializeWorldCatalogs(inputs).structures ?? {});
-  for (const [i, poi] of features.pois.entries()) {
-    const violation = reservePoi(resolver, pass.env.fixtures, poi);
-    if (violation)
-      failWorldLayout(
-        inputs.file,
-        source.pois[i]!.span,
-        'a supported, unoccupied block placement',
-        violation,
-      );
-  }
+  const { structures, catalogs } = serializeWorldCatalogs(inputs);
+  const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
+  const kit = worldKitLookup(inputs);
+  const settlements = attachFortKits(raw.settlements, kit, pass.env);
+  const bridges = attachBridgeKits(raw.bridges, pass.env, kit, rejectWorldBounds(inputs.file));
+  addStructures(resolver, settlements, structures ?? {}, bridges);
+  const features = {
+    ...raw,
+    settlements,
+    bridges,
+    pois: compileExplicitPois(source, resolver, pass.env.fixtures, inputs.file),
+  };
   const boulevards = furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs.file);
   const dressed = finalizeCivilSettlements(
     features.settlements,
@@ -365,7 +365,7 @@ const compileLayoutFeatures = (
     ...features,
     boulevards,
     resolver,
-    settlements: attachFortKits(dressed, worldKitLookup(inputs)),
+    settlements: dressed,
   };
   assertTreePoiClearance(
     source,
@@ -475,12 +475,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     rivers: compiled.hydro.rivers,
     waterfalls: compiled.feat.waterfalls,
     crossings: compiled.feat.crossings,
-    bridges: attachBridgeKits(
-      feat.bridges,
-      play.heightfield,
-      worldKitLookup(inputs),
-      rejectWorldBounds(inputs.file),
-    ),
+    bridges: feat.bridges,
     caves: compiled.feat.caves,
     pois: compiled.feat.pois,
     landmarks: compiled.feat.landmarks,

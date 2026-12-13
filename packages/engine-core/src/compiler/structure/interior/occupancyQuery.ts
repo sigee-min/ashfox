@@ -119,9 +119,9 @@ const wallBackedAt = (
           : rect.x0 - 1;
   for (let a = lo; a <= hi; a += 1) {
     const [bx, bz] = alongX ? [a, fixed] : [fixed, a];
-    if (wallSupportCell(structure, bx, bz, facing, body)) return true;
+    if (!wallSupportCell(structure, bx, bz, facing, body)) return false;
   }
-  return false;
+  return true;
 };
 
 const hasPropSupport = (
@@ -137,7 +137,7 @@ const hasPropSupport = (
     // is not a measurement of the externally mounted asset.
     const attachmentY =
       spec.kind === 'custom_prop' && spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
-    if (Math.abs(attachmentY - structure.bounds.ceilY) > 0.25) return false;
+    if (Math.abs(attachmentY - structure.bounds.ceilY) > 1e-8) return false;
     return (
       structure.solidAt(cx, structure.bounds.ceilY, cz).some((box) => box.from[1] === 0) ||
       structure.ceilingSupports.has(packCellKey(cx, cz))

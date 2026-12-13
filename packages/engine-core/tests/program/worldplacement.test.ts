@@ -507,3 +507,34 @@ import { groundGeometry } from '../../src/compiler/world/placementFacts';
     /occupied by stand/,
   );
 }
+
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { measureFixture, scaleGeometry } from '../../src/compiler/world/placementShape';
+{
+  const template = house('arch_probe', 9, 9).grid;
+  const voxels = new Int32Array(5 * 4 * 3);
+  for (const x of [0, 2]) {
+    for (let y = 1; y <= 3; y++) voxels[y * 15 + x] = 1;
+  }
+  voxels[46] = 1;
+  const geometry = measureFixture({
+    ...template,
+    size: [5, 4, 3],
+    originY: 0,
+    voxels: publishReadonly(voxels),
+  });
+  assert.deepEqual(geometry.pivot, [-1, 1, -1]);
+  assert.deepEqual(geometry.footprint, [3, 1]);
+  const r = new PlacementResolver(flatColumns());
+  const arch = r.ground([0, 0], 90, geometry);
+  assert.deepEqual(arch.position, [1.5, 4, -0.5]);
+  assert.equal(r.reserveGround('arch', arch, geometry), null);
+  const tiny = { footprint: [1, 1], pivot: [0, 0, 0], height: 2 } as const;
+  const gap = r.ground([0, 0], 0, tiny);
+  assert.match(r.reserveGround('tall', gap, { ...tiny, height: 2.1 })!, /occupied by arch/);
+  assert.equal(r.reserveGround('short', gap, tiny), null);
+  const scaled = scaleGeometry(geometry, 2);
+  assert.deepEqual(scaled.pivot, [-2, 2, -2]);
+  const rotated = r.ground([-4, -4], 270, scaled);
+  assert.equal(r.reserveGround('scaled', rotated, scaled), null);
+}

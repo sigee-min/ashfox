@@ -301,7 +301,7 @@ const pushProp = (
   box: PlacementBox,
 ): boolean => {
   const geometry = groundGeometry(ctx.clearance.fixtures, prop.asset, 1);
-  if (ctx.resolver.reserveGround(prop.id, box, geometry)) return false;
+  if (ctx.resolver.reserveAsset(prop.id, prop.asset, box, geometry, 1)) return false;
   ctx.clearance.recordGround(box, { ...prop, position: box.position, scale: 1 });
   return true;
 };

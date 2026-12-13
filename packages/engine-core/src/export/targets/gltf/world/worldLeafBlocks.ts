@@ -11,8 +11,7 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
 import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
-
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import { sourceTable } from './surfaceRegistry';

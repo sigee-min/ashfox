@@ -165,7 +165,7 @@ const checkStampBudget = (
  */
 export const attachBridgeKits = (
   bridges: readonly WorldCompiledBridge[],
-  hf: WorldHeightfield,
+  hf: Pick<WorldHeightfield, 'heights' | 'size' | 'gridSize' | 'chunkSize'>,
   kit: KitLookup,
   reject: RejectPlan,
 ): readonly WorldCompiledBridge[] => {
@@ -181,7 +181,7 @@ export const attachBridgeKits = (
       (design, x, y, z, count = 1, grounded = false) => {
         const ref = kit(`${alias}.${design}`);
         for (let i = 0; i < count; i++) {
-          const stamp = kitStampAt(ref, x, y + i, z, bridge.cardinalDeg ?? 0);
+          const stamp = kitStampAt(hf, ref, x, y + i, z, bridge.cardinalDeg ?? 0);
           out.push(grounded && i === 0 ? { ...stamp, grounded: true } : stamp);
         }
       },

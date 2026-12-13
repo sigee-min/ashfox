@@ -1,5 +1,7 @@
+import { stampGeometry } from './stampShape';
+import { planBlockStamp, type StampCatalog } from './worldTreePlan';
 import { PlacementSolids } from './placementSolids';
-import { placementWorldPoint } from './footprint';
+import type { PlacementGeometry } from './placementShape';
 import {
   columnAddress,
   columnCoordinate,
@@ -8,6 +10,7 @@ import {
 } from './columnGrid';
 import { columnGridIndex, columnTopHeight, type ColumnTerrain } from './columnTop';
 import {
+  placementWorldPoint,
   placementBounds,
   placementsOverlap,
   placementWorldDirection,
@@ -18,11 +21,7 @@ type Xz = readonly [number, number];
 type Point = PlacementBox['position'];
 export type PlacementTerrain = ColumnGrid & ColumnTerrain;
 
-export interface PlacementGeometry {
-  readonly footprint: Xz;
-  readonly pivot: Point;
-  readonly height: number;
-}
+export type { PlacementGeometry } from './placementShape';
 
 interface Cell {
   readonly x: number;
@@ -41,7 +40,7 @@ const epsilon = 1e-8;
 
 export const columnLevel = (terrain: PlacementTerrain, x: number, z: number): number => {
   const idx = columnGridIndex(terrain, x, z);
-  return columnTopHeight(terrain, idx, x, z);
+  return columnTopHeight(terrain, idx, x, z) + 0;
 };
 
 /** Align the centre of the rotated support pattern, then restore the model origin. */
@@ -88,9 +87,32 @@ export class PlacementResolver {
   private readonly step: number;
   private readonly width: number;
 
-  constructor(private readonly terrain: PlacementTerrain) {
+  constructor(
+    private readonly terrain: PlacementTerrain,
+    private readonly catalog?: StampCatalog,
+  ) {
     this.step = worldLod0ColumnGrid(terrain).step;
     this.width = Math.round(terrain.size / this.step);
+  }
+
+  frameViolation(source: string, box: PlacementBox, padElevation?: number): string | null {
+    const [x, y, z] = box.position;
+    const cell = this.address(box.position);
+    const [cx, cz] = placementCenter(this.terrain, [x, z], box.footprint, box.facingDeg);
+    if (
+      ![x, z, ...box.footprint].every(Number.isFinite) ||
+      !Number.isInteger(y) ||
+      Math.abs(x - cx) > epsilon ||
+      Math.abs(z - cz) > epsilon ||
+      box.facingDeg % 90 !== 0
+    )
+      return placementError(source, cell, 'off-grid structure frame');
+    if (
+      padElevation !== undefined &&
+      padClearanceDelta(this.terrain, { ...box, padElevation }) !== 0
+    )
+      return placementError(source, cell, 'unsupported building pad');
+    return null;
   }
 
   private level({ x, z }: Cell): number {
@@ -99,13 +121,27 @@ export class PlacementResolver {
   }
 
   ground(at: Xz, facingDeg: number, geometry: PlacementGeometry): PlacementBox {
+    const [x, z] = placementCenter(this.terrain, at, geometry.footprint, facingDeg);
+    const [dx, , dz] = placementWorldDirection({ facingDeg }, geometry.pivot);
+    return this.seat([x - dx, z - dz], facingDeg, geometry);
+  }
+
+  seat([x, z]: Xz, facingDeg: number, geometry: PlacementGeometry): PlacementBox {
     const { footprint, pivot } = geometry;
-    const [x, z] = placementCenter(this.terrain, at, footprint, facingDeg);
+
     const [dx, dy, dz] = placementWorldDirection({ facingDeg }, pivot);
-    const position: Point = [x, 0, z];
-    const first = cellsFor(this.terrain, { position, facingDeg, footprint }).next().value;
+    const position: Point = [x + dx, 0, z + dz];
+    const contact = geometry.parts?.find((p) => p.center[1] === dy);
+    const base = contact
+      ? {
+          position: placementWorldPoint({ position: [x, 0, z], facingDeg }, contact.center),
+          footprint: contact.footprint,
+          facingDeg,
+        }
+      : { position, facingDeg, footprint };
+    const first = cellsFor(this.terrain, base).next().value;
     const y = first ? this.level(first) : NaN;
-    return { position: [x - dx, y - dy, z - dz], facingDeg, footprint };
+    return { position: [x, y - dy, z], facingDeg, footprint };
   }
 
   private check(cell: Cell, claim: Occupant, ground: boolean): string | null {
@@ -125,6 +161,28 @@ export class PlacementResolver {
           !o.anchors.some((a) => claim.anchors.includes(a)),
       );
     return conflict ? 'occupied by ' + conflict.source : null;
+  }
+
+  reserveAsset(
+    source: string,
+    asset: string,
+    pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
+    geometry: PlacementGeometry,
+    scale: number,
+  ): string | null {
+    const stamp =
+      this.catalog &&
+      planBlockStamp(this.catalog, asset, pose.position, (pose.facingDeg * Math.PI) / 180);
+    if (!stamp) return this.reserveGround(source, pose, geometry);
+    if (!Number.isFinite(pose.facingDeg))
+      return placementError(source, this.address(pose.position), 'invalid orientation');
+    if (scale !== 1)
+      return placementError(source, this.address(pose.position), 'block stamp requires unit scale');
+    return this.reserveGround(
+      source,
+      { position: pose.position, facingDeg: 0 },
+      stampGeometry(stamp.stamp),
+    );
   }
 
   /** Validate every cell before publishing any part of a reservation. */
@@ -149,6 +207,7 @@ export class PlacementResolver {
     const [cx, cz] = placementCenter(this.terrain, [x, z], footprint, facingDeg);
     if (Math.abs(cx - x) > epsilon || Math.abs(cz - z) > epsilon)
       return placementError(source, cell, 'off-grid base');
+    if (geometry.parts) return this.reserveParts(source, pose, geometry.parts, dy);
     const box: PlacementBox = { position: [x, y, z], footprint, facingDeg };
     return this.commit(box, { source, bottom: y, top: y + height, box, anchors: [] }, true);
   }
@@ -219,18 +278,55 @@ export class PlacementResolver {
     return this.commit(box, { source, bottom, top, box, anchors }, false);
   }
 
+  private reserveParts(
+    source: string,
+    pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
+    parts: NonNullable<PlacementGeometry['parts']>,
+    base: number,
+  ): string | null {
+    const pending: [number, Occupant][] = [];
+    let supported = false;
+    for (const part of parts) {
+      const position = placementWorldPoint(pose, part.center);
+      const box = { position, footprint: part.footprint, facingDeg: pose.facingDeg };
+      const bottom = position[1];
+      const claim = { box, bottom, top: bottom + part.height, anchors: [], source };
+      const ground = part.center[1] === base;
+      supported ||= ground;
+      const error = this.stage(box, claim, ground, pending);
+      if (error) return error;
+    }
+    if (!supported) return placementError(source, this.address(pose.position), 'empty support');
+    return this.publish(pending);
+  }
+
   private commit(box: PlacementBox, claim: Occupant, ground: boolean): string | null {
+    const pending: [number, Occupant][] = [];
+    return this.stage(box, claim, ground, pending) ?? this.publish(pending);
+  }
+
+  private stage(
+    box: PlacementBox,
+    claim: Occupant,
+    ground: boolean,
+    pending: [number, Occupant][],
+  ): string | null {
     const obstacle = this.solids.conflict(box, claim.bottom, claim.top);
     if (obstacle)
       return placementError(claim.source, this.address(box.position), 'intrudes into ' + obstacle);
-    const keys: number[] = [];
+    const before = pending.length;
     for (const cell of cellsFor(this.terrain, box)) {
       const reason = this.check(cell, claim, ground);
       if (reason) return placementError(claim.source, cell, reason);
-      keys.push(cell.z * this.width + cell.x);
+      pending.push([cell.z * this.width + cell.x, claim]);
     }
-    if (!keys.length) return placementError(claim.source, { x: NaN, z: NaN }, 'empty support');
-    for (const key of keys) {
+    return pending.length === before
+      ? placementError(claim.source, this.address(box.position), 'empty support')
+      : null;
+  }
+
+  private publish(pending: readonly [number, Occupant][]): null {
+    for (const [key, claim] of pending) {
       const row = this.occupied.get(key) ?? [];
       row.push(claim);
       this.occupied.set(key, row);
@@ -238,3 +334,21 @@ export class PlacementResolver {
     return null;
   }
 }
+
+/** Check every LOD0 column intersecting the finished pad, including chunk seams. */
+export const padClearanceDelta = (
+  terrain: PlacementTerrain,
+  p: PlacementBox & { readonly padElevation: number },
+) => {
+  const { step } = worldLod0ColumnGrid(terrain);
+  let delta = 0;
+  for (const { x, z } of cellsFor(terrain, p)) {
+    const y = columnLevel(
+      terrain,
+      columnCoordinate(terrain, x, step),
+      columnCoordinate(terrain, z, step),
+    );
+    delta = Math.max(delta, Math.abs(y - p.padElevation));
+  }
+  return delta;
+};

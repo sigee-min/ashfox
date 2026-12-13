@@ -1,3 +1,4 @@
+import { placementCenter } from './placement';
 import type {
   WorldBoulevardSpec,
   WorldStreetwallSpec,
@@ -75,7 +76,13 @@ const sealLotPad = (env: VillageTerrainEnv, placement: WorldCompiledPlacement): 
 };
 
 const placeLot = (
-  ctx: { section: BoulevardSection; spec: WorldStreetwallSpec; settlement: string; file: string },
+  ctx: {
+    env: VillageTerrainEnv;
+    section: BoulevardSection;
+    spec: WorldStreetwallSpec;
+    settlement: string;
+    file: string;
+  },
   lot: StreetwallLot,
   structures: WorldStructureCatalog,
 ): WorldCompiledPlacement => {
@@ -92,12 +99,18 @@ const placeLot = (
   const mid = (lot.station[0] + lot.station[1]) / 2;
   const curb = section.sidewalks[lot.side === 'left' ? 0 : 1].curbHeightM;
   const y = Math.round(sampleBoulevardGradeY(section.gradeProfile, mid) + curb);
+  const [x, z] = placementCenter(
+    ctx.env,
+    lot.center,
+    [podium.size[0], podium.size[2]],
+    lot.facingDeg,
+  );
   assertTowerHeight(y, stack.totalHeight, spec.span, file);
   return {
     settlement: ctx.settlement,
     structure: podium.id,
     alias: `${ctx.settlement}/${lot.side}_${lot.index + 1}`,
-    position: [lot.center[0], y, lot.center[1]],
+    position: [x, y, z],
     facingDeg: lot.facingDeg,
     footprint: [podium.size[0], podium.size[2]],
     padElevation: y,
@@ -118,7 +131,7 @@ const compileStreetwall = (
   const modules = resolveModules(wall, ctx.structures, ctx.file);
   const plan = planStreetwall(section, wall, modules, ctx.seed);
   const settlement = streetwallSettlementName(spec.name);
-  const lotCtx = { section, spec: wall, settlement, file: ctx.file };
+  const lotCtx = { env: ctx.env, section, spec: wall, settlement, file: ctx.file };
   const placements = plan.lots.map((lot) => placeLot(lotCtx, lot, ctx.structures));
   for (const p of placements) sealLotPad(ctx.env, p);
   const at: readonly [number, number] = [

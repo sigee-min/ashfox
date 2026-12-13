@@ -2,13 +2,12 @@ import { WORLD_HEIGHT_LIMIT } from '../../project/world/limits';
 import { gradeForAudit, round2, type AuditQualityGrade } from '@ashfox/internal-contracts';
 import {
   WORLD_BIOME_IDS,
-  type WorldCompiledPlacement,
   type WorldHeightfield,
   type WorldProduct,
 } from '../../compiler/world/contract';
 import { findBridgeDeckAt } from '../../compiler/world/bridgeDeck';
-import { placementCorners } from '../../compiler/world/footprint';
-import { measureRoadTerrainSlope, sampleGridBilinear } from '../../compiler/world/noise';
+import { padClearanceDelta } from '../../compiler/world/placement';
+import { measureRoadTerrainSlope } from '../../compiler/world/noise';
 import { createScatterPolicies } from '../../compiler/world/scatterPolicy';
 import { auditVillageSettlements } from '../../compiler/world/village';
 import {
@@ -100,30 +99,16 @@ export interface WorldAuditReport {
   };
 }
 
-const PAD_TOLERANCE_M = 0.05;
+const PAD_TOLERANCE_M = 0;
 /** Single terrain primitive per chunk LOD (u16 on 64m chunks, u32 on >=128m chunks). */
 const MAX_CHUNK_PRIMITIVE_VERTICES = 262144;
-
-const placementClearanceDelta = (p: WorldCompiledPlacement, product: WorldProduct): number => {
-  const hf = product.heightfield;
-  const corners: readonly (readonly [number, number])[] = [
-    [p.position[0], p.position[2]],
-    ...placementCorners(p),
-  ];
-  let maxDelta = 0;
-  for (const [sx, sz] of corners) {
-    const h = sampleGridBilinear(hf.heights, hf.gridSize, hf.size, sx, sz);
-    maxDelta = Math.max(maxDelta, Math.abs(h - p.padElevation));
-  }
-  return maxDelta;
-};
 
 const checkPadClearance = (product: WorldProduct) => {
   let maxDelta = 0;
   const bad: string[] = [];
   for (const s of product.settlements) {
     for (const p of s.placements) {
-      const delta = placementClearanceDelta(p, product);
+      const delta = padClearanceDelta(product.heightfield, p);
       maxDelta = Math.max(maxDelta, delta);
       if (delta > PAD_TOLERANCE_M) bad.push(`${s.name}.${p.alias}`);
     }

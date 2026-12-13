@@ -1,3 +1,6 @@
+import type { WorldKitStamp } from './contractCivil';
+import { stackedPlacements } from './village/towerStack';
+import { scaleGeometry } from './placementShape';
 import { boulevardFacing, boulevardGeometry } from './village/boulevard/furniture';
 import type {
   WorldProduct,
@@ -17,6 +20,7 @@ export const groundGeometry = (
   scale: number,
 ): PlacementGeometry => {
   const spec = fixtureSpecOf(fixtures, asset);
+  if (spec?.geometry) return scaleGeometry(spec.geometry, scale);
   const [w, d] = spec?.half ?? [0.5, 0.5];
   return {
     footprint: [2 * w * scale, 2 * d * scale],
@@ -25,17 +29,46 @@ export const groundGeometry = (
   };
 };
 
+const indexKit = (
+  resolver: PlacementResolver,
+  structures: Readonly<Record<string, WorldStructureRef>>,
+  issues: string[],
+  owner: string,
+  stamps: readonly WorldKitStamp[] = [],
+) => {
+  for (const [i, k] of stamps.entries()) {
+    const alias = owner + '/' + k.structure + '/' + i;
+    const problem = resolver.frameViolation(alias, k);
+    if (problem) issues.push(problem);
+    const ref = structures[k.structure];
+    if (ref)
+      resolver.solids.add(
+        { ...k, alias, settlement: owner, padElevation: k.position[1], maxClearanceDelta: 0 },
+        ref,
+      );
+  }
+};
+
 export const addStructures = (
   resolver: PlacementResolver,
   settlements: readonly WorldCompiledSettlement[],
   structures: Readonly<Record<string, WorldStructureRef>>,
+  bridges: WorldProduct['bridges'],
 ) => {
+  const issues: string[] = [];
+  for (const bridge of bridges) indexKit(resolver, structures, issues, bridge.name, bridge.kit);
   for (const s of settlements) {
+    indexKit(resolver, structures, issues, s.name, s.village?.fortification?.kit);
     for (const p of s.placements) {
+      const reason = resolver.frameViolation(s.name + '.' + p.alias, p, p.padElevation);
+      if (reason) issues.push(reason);
+    }
+    for (const p of stackedPlacements(s.placements)) {
       const ref = structures[p.structure];
       if (ref) resolver.solids.add(p, ref);
     }
   }
+  return issues;
 };
 
 export const reserveFixture = (
@@ -46,7 +79,7 @@ export const reserveFixture = (
 ) => {
   const spec = fixtureSpecOf(fixtures, p.asset);
   const geometry = groundGeometry(fixtures, p.asset, p.scale);
-  if (!spec?.hangs) return resolver.reserveGround(id, p, geometry);
+  if (!spec?.hangs) return resolver.reserveAsset(id, p.asset, p, geometry, p.scale);
   const [lo, hi] = spec.mountHeightM ?? [0, 0];
   const [w, d] = geometry.footprint;
   return resolver.reserveMount(
@@ -64,9 +97,8 @@ export const reservePoi = (
 ) => reserveFixture(resolver, fixtures, poi, poi.name);
 
 export const placementViolations = (world: WorldProduct): string[] => {
-  const resolver = new PlacementResolver(world.heightfield);
-  addStructures(resolver, world.settlements, world.structures ?? {});
-  const issues: string[] = [];
+  const resolver = new PlacementResolver(world.heightfield, world);
+  const issues = addStructures(resolver, world.settlements, world.structures ?? {}, world.bridges);
   const check = (reason: string | null) => {
     if (reason) issues.push(reason);
   };
@@ -89,7 +121,13 @@ export const placementViolations = (world: WorldProduct): string[] => {
   for (const p of world.scatters) {
     const pose = { position: p.position, facingDeg: (p.rotationY * 180) / Math.PI };
     check(
-      resolver.reserveGround(p.scatterName, pose, groundGeometry(world.fixtures, p.asset, p.scale)),
+      resolver.reserveAsset(
+        p.scatterName,
+        p.asset,
+        pose,
+        groundGeometry(world.fixtures, p.asset, p.scale),
+        p.scale,
+      ),
     );
   }
   return issues;

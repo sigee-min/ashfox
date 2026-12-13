@@ -1,3 +1,4 @@
+import { measureFixture } from './placementShape';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import { fixtureSpecOf, STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
@@ -81,6 +82,7 @@ export const worldFixtures = (
     const [w, h, d] = ref.size;
     project.set(asset, {
       kind: 'structure',
+      ...(ref.grid ? { geometry: measureFixture(ref.grid) } : {}),
       half: [w / 2, d / 2],
       structure: { id: ref.id, heightM: h },
     });

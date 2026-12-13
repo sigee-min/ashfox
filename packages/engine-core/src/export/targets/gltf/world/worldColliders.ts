@@ -18,10 +18,9 @@ import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import {
   placeTreeOffset,
-  planNaturalStamp,
-  planTreeStamp,
+  planBlockStamp,
   type BlockStampPlan,
-} from './worldTreePlan';
+} from '../../../../compiler/world/worldTreePlan';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
@@ -208,18 +207,11 @@ const collectPropBoxes = (
       pushSolidProp(prop, propSpecOf(prop.asset), out);
       continue;
     }
-    const [bx, by, bz] = [
-      Math.floor(prop.position[0]),
-      Math.round(prop.position[1]),
-      Math.floor(prop.position[2]),
-    ];
-    const tree = planTreeStamp(product, prop.asset, bx, bz);
-    if (tree) {
-      pushStampColumns(tree, 'trunk', bx, by, bz, out);
-      continue;
-    }
-    const natural = planNaturalStamp(product, prop.asset, bx, bz, prop.rotationY);
-    if (natural?.species === 'rock') pushStampColumns(natural, 'boulder', bx, by, bz, out);
+    const entry = planBlockStamp(product, prop.asset, prop.position, prop.rotationY);
+    if (!entry) continue;
+    const { bx, bz, groundY, stamp } = entry;
+    if ('speciesId' in stamp) pushStampColumns(stamp, 'trunk', bx, groundY, bz, out);
+    else if (stamp.species === 'rock') pushStampColumns(stamp, 'boulder', bx, groundY, bz, out);
   }
 };
 

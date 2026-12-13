@@ -87,10 +87,12 @@ world urban_prop_kit_probe {
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 11; hydrology { rivers = 0; lakes = false; } }
   region flat { landform = continent; at = (0, 0); radius = 120; elevation = 16; climate = temperate; blend = 8; }
   ${MODERN_PHASE2_PROPS.map((asset, i) => {
+    if (propSpecOf(asset).hangs) return '';
     const col = i % 4;
     const row = Math.floor(i / 4);
-    const x = -24 + col * 16;
-    const z = -24 + row * 16;
+    const half = propSpecOf(asset).half;
+    const x = -24 + col * 16 + 0.5 * (Math.ceil(2 * half[i % 2]!) % 2);
+    const z = -24 + row * 16 + 0.5 * (Math.ceil(2 * half[1 - (i % 2)]!) % 2);
     const facing = (i % 4) * 90;
     return `poi p_${i} { asset = ${asset}; at = (${x}, ${z}); facing = ${facing}; }`;
   }).join('\n  ')}
@@ -251,12 +253,22 @@ const run = async (): Promise<void> => {
     assert.equal(propSpecOf(asset).hangs, true, `${asset} has hangs=true`);
   }
 
-  // 2. All 12 props compile into multi-chunk GLBs with 0 glTF errors and 0 warnings (K >= 2 chunks, 0/90/180/270 deg).
+  // 2. Ground props compile into multi-chunk GLBs with 0 glTF errors and 0 warnings (K >= 2 chunks, 0/90/180/270 deg).
+  for (const asset of HANGING_PHASE2_PROPS) {
+    const free = ALL_PROPS_POI_SRC.replace(
+      /}\s*$/,
+      'poi free {asset = ' + asset + '; at = (4,4);} }',
+    );
+    assert.throws(
+      () => compileTestWorld(parseWorldSource(free, 'free.ashfox')),
+      /free cell.*off supporting face/,
+    );
+  }
   const poiProd = compileTestWorld(
     parseWorldSource(ALL_PROPS_POI_SRC, 'urban_prop_kit_probe.ashfox'),
   );
   const poiBundle = buildWorldGltfBundle(poiProd);
-  assert.ok(poiBundle.chunks.length >= 4, 'multi-chunk K >= 4 export for all 12 props');
+  assert.ok(poiBundle.chunks.length >= 4, 'multi-chunk K >= 4 export for ground props');
   const scatterChunks = poiBundle.chunks.filter((c) =>
     Buffer.from(c.glbBytes).includes('_lod0_scatter'),
   );
@@ -267,7 +279,7 @@ const run = async (): Promise<void> => {
   assert.ok(glowNode, 'alley meter contributes a merged glow draw');
   const glow = doc.meshes[glowNode.mesh!]!.primitives[0]!;
   assert.equal(doc.materials?.[glow.material!]?.name, 'world_scatter_emissive');
-  await validateGlbsClean(poiBundle, 'all-12-props');
+  await validateGlbsClean(poiBundle, 'ground-props');
 
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.
   const src = parseWorldSource(MODERN_CITY_SRC, 'urban_phase2_probe.ashfox');

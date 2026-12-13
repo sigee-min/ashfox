@@ -246,7 +246,7 @@ const addGridCellCollisions = (
     if (physics.isFloorSupported(x, y + 1, z)) {
       for (const box of physics.solidAt(x, y, z)) {
         const top = y + box.to[1] / SUBVOXEL_UNITS_PER_BLOCK;
-        addOccupied(floorSupports, k, top - 1e-3, top + 1e-3);
+        addOccupied(floorSupports, k, top, top);
       }
     }
   }
@@ -279,13 +279,7 @@ const collectFloorSurfaces = (boxes: readonly SubVoxelBoxIR[]): OccupiedMap => {
     const [x0, z0, x1, z1] = boxCellRange16(box);
     const top = box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK;
     for (let z = z0; z <= z1; z += 1) {
-      for (let x = x0; x <= x1; x += 1)
-        addOccupied(
-          surfaces,
-          packCellKey(x, z),
-          top - 1 / SUBVOXEL_UNITS_PER_BLOCK,
-          top + 1 / SUBVOXEL_UNITS_PER_BLOCK,
-        );
+      for (let x = x0; x <= x1; x += 1) addOccupied(surfaces, packCellKey(x, z), top, top);
     }
   }
   return surfaces;

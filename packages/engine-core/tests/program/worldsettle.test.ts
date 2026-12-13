@@ -155,7 +155,7 @@ assert.throws(
   'a footprint corner past the map edge fails',
 );
 const inBounds = compileTestWorld(
-  parseWorldSource(world('poi crate_a { asset = crate; at = (63, -64); }', ''), 'w.ashfox'),
+  parseWorldSource(world('poi crate_a { asset = crate; at = (63.5, -63.5); }', ''), 'w.ashfox'),
 );
 const poiChunks = buildWorldGltfBundle(inBounds).chunks.filter((c) => c.meta.poiCount > 0);
 assert.equal(poiChunks.length, 1, 'an in-bounds edge POI lands in exactly one chunk');

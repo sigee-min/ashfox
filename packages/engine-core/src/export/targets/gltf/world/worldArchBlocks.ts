@@ -179,8 +179,8 @@ const stampStructureLayer = (
   for (let gz = 0; gz < d; gz += 1) {
     for (let gx = 0; gx < w; gx += 1) {
       const [wx, , wz] = placementWorldPoint(p, [offset[0] + gx + 0.5, 0, offset[2] + gz + 0.5]);
-      const cx = Math.floor((wx - 0.5 - vol.originX) / vol.stepM);
-      const cz = Math.floor((wz - 0.5 - vol.originZ) / vol.stepM);
+      const cx = Math.floor((wx - vol.originX) / vol.stepM);
+      const cz = Math.floor((wz - vol.originZ) / vol.stepM);
       if (cx < -1 || cx > vol.n || cz < -1 || cz > vol.n) continue;
       const idx = (gy * d + gz) * w + gx;
       stampStructureCell(

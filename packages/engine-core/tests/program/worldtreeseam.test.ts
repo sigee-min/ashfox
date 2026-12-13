@@ -26,7 +26,7 @@ import {
   placeTreeOffset,
   planTreeStamp,
   type TreeStampPlan,
-} from '../../src/export/targets/gltf/world/worldTreePlan';
+} from '../../src/compiler/world/worldTreePlan';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';

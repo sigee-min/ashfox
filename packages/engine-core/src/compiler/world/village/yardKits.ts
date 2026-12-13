@@ -99,7 +99,6 @@ const TRADE_SIGNS: Partial<Readonly<Record<YardKit, WorldPropAsset>>> = {
   forge: 'sign_forge',
   shopfront: 'sign_shop',
 };
-const SIGN_REACH_M = 0.5;
 
 /** Hangs the trade's sign from the front wall, or stands it on a post where no wall can carry it. */
 const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): boolean => {
@@ -107,9 +106,8 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): bool
   if (!asset) return false;
   const { placement: p, structureRef } = yard.entry;
   const id = `shop_sign_${p.alias}`;
-  const mount = structureRef && signMounts(structureRef)[0];
-  if (mount) {
-    const at = yardPoint(yard, mount[0], mount[1] + SIGN_REACH_M);
+  for (const mount of structureRef ? signMounts(structureRef) : []) {
+    const at = yardPoint(yard, mount[0], mount[1] + propSpecOf(asset).half[1]);
     if (tryMountProp(ctx, { id, asset, levelY: p.position[1] }, { at, facingDeg: p.facingDeg }))
       return true;
   }
