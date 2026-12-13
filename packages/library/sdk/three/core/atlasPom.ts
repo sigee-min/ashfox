@@ -77,7 +77,7 @@ function removeAtlasHook(mat: THREE.Material): void {
   mat.needsUpdate = true;
 }
 
-export function bindAtlasPom(
+function bindAtlasPom(
   mat: THREE.Material,
   options?: {
     quality?: LookQualityTier;
@@ -230,12 +230,14 @@ export function pomUniforms(settings: {
     },
     uAshfoxPomFadeStart: {
       get value() {
-        return settings.waterTuning.pomFadeStartM;
+        const waterTuning: WaterTuningSpec = settings.waterTuning;
+        return waterTuning.pomFadeStartM;
       },
     },
     uAshfoxPomFadeEnd: {
       get value() {
-        return settings.waterTuning.pomFadeEndM;
+        const waterTuning: WaterTuningSpec = settings.waterTuning;
+        return waterTuning.pomFadeEndM;
       },
     },
   };
