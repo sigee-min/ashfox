@@ -4,6 +4,7 @@ import {
   validPomDepth,
 } from '../../../../library/sdk/spec/surface';
 import {
+  MAX_DECODED_VIEW_BYTES,
   maxAtlasPageSize,
   readGltfTextureFilter,
   readPngBytesDimensions,
@@ -15,6 +16,7 @@ import { digest } from '../../shared/digest';
 import {
   groupUvLayouts,
   scanVec2,
+  uvComponentReader,
   scanChartBounds,
   type GlbJson,
   type UvLayout,
@@ -195,19 +197,33 @@ const groupPrimitivesByMaterial = (
   return map;
 };
 
-const readBounds = (layout: UvLayout, raw: Uint8Array) => {
+interface UvSource {
+  readonly layout: UvLayout;
+  readonly raw: Uint8Array;
+}
+
+interface PrimitiveUvs {
+  readonly uv: number;
+  readonly chart: number | undefined;
+}
+
+const readBounds = ({ layout, raw }: UvSource, chart?: UvSource) => {
   let minU = Infinity,
     minV = Infinity,
     maxU = -Infinity,
     maxV = -Infinity;
-  if (layout.isBounds)
-    scanChartBounds(layout, raw, (u0, v0, u1, v1) => {
-      minU = u0 >= u1 || v0 >= v1 ? NaN : Math.min(minU, u0);
+  if (chart) {
+    const read = uvComponentReader(layout, raw);
+    scanChartBounds(chart.layout, chart.raw, (u0, v0, u1, v1, i) => {
+      const u = read(i, 0),
+        v = read(i, 1);
+      const inside = u0 < u1 && v0 < v1 && u0 <= u && u <= u1 && v0 <= v && v <= v1;
+      minU = inside ? Math.min(minU, u0) : NaN;
       minV = Math.min(minV, v0);
       maxU = Math.max(maxU, u1);
       maxV = Math.max(maxV, v1);
     });
-  else
+  } else
     scanVec2(layout, raw, (u, v) => {
       minU = Math.min(minU, u);
       minV = Math.min(minV, v);
@@ -233,7 +249,7 @@ const chartMatches = (
 };
 
 const primitiveUvs = (primitives: ReadonlySet<GlbPrimitive>, gltf: GlbJson, relief: boolean) => {
-  const indices = new Set<number>();
+  const pairs: PrimitiveUvs[] = [];
   for (const prim of primitives) {
     if (prim.extensions && Object.keys(prim.extensions).length > 0) return null;
     const index = prim.attributes.TEXCOORD_0;
@@ -243,28 +259,60 @@ const primitiveUvs = (primitives: ReadonlySet<GlbPrimitive>, gltf: GlbJson, reli
     if (uv?.type !== 'VEC2') return null;
     const chart = attrs[POM_BOUNDS_ATTRIBUTE];
     if (relief !== (chart !== undefined)) return null;
-    indices.add(index);
-    if (chart === undefined) continue;
-    if (!chartMatches(gltf, chart, attrs.POSITION, uv.count)) return null;
-    indices.add(chart);
+    if (chart !== undefined && !chartMatches(gltf, chart, attrs.POSITION, uv.count)) return null;
+    pairs.push({ uv: index, chart });
   }
-  return indices;
+  return pairs;
 };
 
-const createUvCheck = (prop: PropRewriteTarget, indices: ReadonlySet<number>) => {
+const loadUvSources = (prop: PropRewriteTarget, indices: ReadonlyMap<number, boolean>) => {
   const bounds = new Map<number, ReturnType<typeof readBounds>>();
-  const groups = groupUvLayouts(prop.gltf, indices, () => {});
+  const sources = new Map<number, UvSource>();
+  const groups = groupUvLayouts(prop.gltf, indices.keys(), () => {});
+  // Paired lanes can span views. Bound the decoded bytes held for their joint scan.
+  let remaining = MAX_DECODED_VIEW_BYTES;
   for (const [view, layouts] of groups) {
-    const raw = decodeViewBytes(prop.gltf.bufferViews![view]!, prop.binChunk);
+    const bv = prop.gltf.bufferViews![view]!;
+    const retained =
+      bv.extensions?.EXT_meshopt_compression && [...layouts.keys()].some((idx) => indices.get(idx))
+        ? bv.byteLength
+        : 0;
+    if (retained > remaining) continue;
+    const raw = decodeViewBytes(bv, prop.binChunk);
     if (!raw) continue;
-    for (const [idx, layout] of layouts) bounds.set(idx, readBounds(layout, raw));
+    remaining -= retained;
+    for (const [idx, layout] of layouts) {
+      if (indices.get(idx)) sources.set(idx, { layout, raw });
+      else bounds.set(idx, readBounds({ layout, raw }));
+    }
   }
+  return { bounds, sources };
+};
+
+const createBoundsLookup = ({ bounds, sources }: ReturnType<typeof loadUvSources>) => {
+  const charts = new Map<string, ReturnType<typeof readBounds>>();
+  return ({ uv, chart }: PrimitiveUvs) => {
+    const source = sources.get(uv);
+    if (chart === undefined) {
+      if (source && !bounds.has(uv)) bounds.set(uv, readBounds(source));
+      return bounds.get(uv);
+    }
+    const rect = sources.get(chart);
+    if (!source || !rect) return;
+    const key = `${uv}:${chart}`;
+    if (!charts.has(key)) charts.set(key, readBounds(source, rect));
+    return charts.get(key);
+  };
+};
+
+const createUvCheck = (prop: PropRewriteTarget, indices: ReadonlyMap<number, boolean>) => {
+  const lookup = createBoundsLookup(loadUvSources(prop, indices));
   // Rotation is rejected, so endpoints suffice even for negative scales.
-  return (indices: ReadonlySet<number>, transform?: GlbTextureTransform) => {
+  return (pairs: readonly PrimitiveUvs[], transform?: GlbTextureTransform) => {
     const [ox, oy] = transform?.offset ?? [0, 0];
     const [sx, sy] = transform?.scale ?? [1, 1];
-    for (const idx of indices) {
-      const b = bounds.get(idx);
+    for (const pair of pairs) {
+      const b = lookup(pair);
       if (
         !b ||
         !isUnitUv(b.minU * sx + ox, b.minV * sy + oy) ||
@@ -272,7 +320,7 @@ const createUvCheck = (prop: PropRewriteTarget, indices: ReadonlySet<number>) =>
       )
         return false;
     }
-    return indices.size > 0;
+    return pairs.length > 0;
   };
 };
 
@@ -392,25 +440,32 @@ const inspectMaterialCandidate = (
   return buildEligibleMaterial(propIndex, candidate, base, mr, normal);
 };
 
+const recordUvPairs = (needsPair: Map<number, boolean>, pairs: readonly PrimitiveUvs[]) => {
+  for (const { uv, chart } of pairs) {
+    needsPair.set(uv, chart !== undefined || needsPair.get(uv) === true);
+    if (chart !== undefined) needsPair.set(chart, true);
+  }
+};
+
 const collectMaterialCandidates = (prop: PropRewriteTarget, inspection: AtlasInspection) => {
   const primitivesByMaterial = groupPrimitivesByMaterial(prop.gltf);
   const images = imageReader(prop, inspection);
-  const candidates: { candidate: MaterialCandidate; indices: ReadonlySet<number> }[] = [];
-  const allIndices = new Set<number>();
+  const candidates: { candidate: MaterialCandidate; pairs: readonly PrimitiveUvs[] }[] = [];
+  const needsPair = new Map<number, boolean>();
   (prop.gltf.materials ?? []).forEach((mat, matIndex) => {
     const primitives = primitivesByMaterial.get(matIndex);
     if (!primitives) return;
     const candidate = readMaterialCandidate(prop.gltf, matIndex, mat);
     if (!candidate || !candidate.sources.every(images.available)) return;
-    const indices = primitiveUvs(primitives, prop.gltf, mat.extras?.pomDepthM !== undefined);
-    if (!indices) return;
-    candidates.push({ candidate, indices });
-    for (const idx of indices) allIndices.add(idx);
+    const pairs = primitiveUvs(primitives, prop.gltf, mat.extras?.pomDepthM !== undefined);
+    if (!pairs) return;
+    candidates.push({ candidate, pairs });
+    recordUvPairs(needsPair, pairs);
   });
-  const check = createUvCheck(prop, allIndices);
+  const check = createUvCheck(prop, needsPair);
   const accepted: MaterialCandidate[] = [];
-  for (const { candidate, indices } of candidates) {
-    if (!check(indices, candidate.transform)) continue;
+  for (const { candidate, pairs } of candidates) {
+    if (!check(pairs, candidate.transform)) continue;
     images.markBase(candidate.sources[0]);
     accepted.push(candidate);
   }

@@ -83,7 +83,9 @@ const finishWriter = (
 
 // Round edges outward so FLOAT UVs on chart boundaries remain inside after UNORM16 encoding.
 const quantizeBound = (value: number, axis: number) => {
-  const scaled = clamp01(value) * POM_BOUNDS_LAYOUT.max;
+  const rounded = Math.fround(value);
+  const edge = axis < 2 ? Math.min(value, rounded) : Math.max(value, rounded);
+  const scaled = clamp01(edge) * POM_BOUNDS_LAYOUT.max;
   return axis < 2 ? Math.floor(scaled) : Math.ceil(scaled);
 };
 

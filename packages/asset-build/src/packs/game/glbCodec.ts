@@ -328,22 +328,24 @@ const resolveUvAccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
 
 export type UvLayout = NonNullable<ReturnType<typeof resolveUvAccessorLayout>>;
 
+// Keep normalized coordinates at the same precision as chart endpoints until storage.
+export const uvComponentReader = (layout: UvLayout, raw: Uint8Array) => {
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  return (i: number, axis: 0 | 1) => {
+    const off = layout.baseOffset + i * layout.stride;
+    return layout.isFloat
+      ? view.getFloat32(off + axis * 4, true)
+      : view.getUint16(off + axis * 2, true) / 65535;
+  };
+};
+
 export const scanVec2 = (
   layout: UvLayout,
   raw: Uint8Array,
   visit: (u: number, v: number, i: number) => void,
 ): void => {
-  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  for (let i = 0; i < layout.count; i += 1) {
-    const off = layout.baseOffset + i * layout.stride;
-    const u = layout.isFloat
-      ? view.getFloat32(off, true)
-      : Math.fround(view.getUint16(off, true) / 65535);
-    const v = layout.isFloat
-      ? view.getFloat32(off + 4, true)
-      : Math.fround(view.getUint16(off + 2, true) / 65535);
-    visit(u, v, i);
-  }
+  const read = uvComponentReader(layout, raw);
+  for (let i = 0; i < layout.count; i++) visit(read(i, 0), read(i, 1), i);
 };
 
 export const scanChartBounds = (

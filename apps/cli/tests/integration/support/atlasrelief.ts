@@ -14,13 +14,13 @@ const png = (red: number) =>
 const uvs = [0, 0, 1, 0, 1, 1, 0, 1];
 const chart = [0, 0, 65535, 65535];
 const relief = { uvs, chart, mrPng: png(55), basePng: png(100), pomDepthM: 0.02 };
-const mirrored = () => {
+const transformed = (red = 200, scale = -0.5, offset = 0.75) => {
   const { gltf, binChunk } = parseGlb(
-    makeGlb([{ ...relief, basePng: png(200), pomDepthM: 0.04, occlusion: false }]),
+    makeGlb([{ ...relief, basePng: png(red), pomDepthM: 0.04, occlusion: false }]),
   )!;
   const pbr = gltf.materials![0]!.pbrMetallicRoughness!;
   for (const info of [pbr.baseColorTexture!, pbr.metallicRoughnessTexture!]) {
-    info.extensions = { KHR_texture_transform: { offset: [0.75, 0.25], scale: [-0.5, 0.5] } };
+    info.extensions = { KHR_texture_transform: { offset: [offset, 0.25], scale: [scale, 0.5] } };
   }
   gltf.extensionsUsed = ['KHR_texture_transform'];
   return encodeGlb(gltf, binChunk);
@@ -72,14 +72,38 @@ const mixed = () => {
   return encodeGlb(gltf, binChunk);
 };
 
+const checkRoundedEdge = () => {
+  const files = [10, 20, 30, 40].map((red) => ({
+    path: 'models/edge' + red + '.glb',
+    bytes: transformed(red, 0.83333333, 0),
+  }));
+  const packed = packSharedWorldPropAtlas(files);
+  assert.equal(packed.stats.atlasWidth, 16);
+  const charts = packed.files.map(({ bytes }) => checkChart(bytes, 0.04));
+  assert.ok(charts.some((bounds) => bounds[2] === 21846 / 65535));
+};
+
+const mismatched = () => {
+  const { gltf, binChunk } = parseGlb(makeGlb([relief, relief]))!;
+  const [valid, invalid] = gltf.meshes![0]!.primitives;
+  invalid!.attributes.TEXCOORD_0 = valid!.attributes.TEXCOORD_0!;
+  const acc = gltf.accessors![invalid!.attributes[POM_BOUNDS_ATTRIBUTE]!]!;
+  const start = gltf.bufferViews![acc.bufferView!]!.byteOffset!;
+  // Only the second vertex misses its chart. Aggregate bounds still cover the quad.
+  new DataView(binChunk.buffer, binChunk.byteOffset + start).setUint16(8 + 4, 32767, true);
+  return encodeGlb(gltf, binChunk);
+};
+
 export const checkAtlasRelief = () => {
+  checkRoundedEdge();
   const standalone = [
+    makeGlb([{ ...relief, chart: [0, 0, 32767, 65535] }]),
     makeGlb([{ ...relief, chart: undefined }]),
     makeGlb([{ ...relief, pomDepthM: 0.06 }]),
     makeGlb([{ ...relief, chart: [123, 0, 0, 65535] }]),
     makeGlb([{ ...relief, mrPng: undefined }]),
   ];
-  const files = [mixed(), mirrored(), makeGlb([{ uvs, basePng: png(45) }]), ...standalone].map(
+  const files = [mixed(), transformed(), makeGlb([{ uvs, basePng: png(45) }]), ...standalone].map(
     (bytes, i) => ({ path: 'models/p' + i + '.glb', bytes }),
   );
   const packed = packSharedWorldPropAtlas(files);
@@ -92,4 +116,22 @@ export const checkAtlasRelief = () => {
   assert.ok(a[2]! < b[0]! || b[2]! < a[0]! || a[3]! < b[1]! || b[3]! < a[1]!);
   assert.notDeepEqual(packed.files[2]!.bytes, files[2]!.bytes);
   assert.deepEqual(packed.files.slice(3), files.slice(3));
+  // Equal UNORM16 endpoints coincide even when 1/3 rounds upward as FLOAT.
+  const third = {
+    ...relief,
+    ushortUv: true,
+    uvs: uvs.map((value, i) => (i % 2 ? value : value / 3)),
+    chart: [0, 0, 21845, 65535],
+  };
+  const shared = packSharedWorldPropAtlas([
+    { path: 'models/third.glb', bytes: makeGlb([third]) },
+    { path: 'models/shared.glb', bytes: mismatched() },
+    files[1]!,
+  ]);
+  assert.equal(shared.stats.propsPacked, 3);
+  const bytes = shared.files[1]!.bytes;
+  assert.notDeepEqual(checkChart(bytes, 0.02), [0, 0, 1, 1]);
+  const { gltf, binChunk } = parseGlb(bytes)!;
+  const attr = gltf.meshes![0]!.primitives[1]!.attributes;
+  assert.deepEqual(readVec2Accessor(gltf, binChunk, attr.TEXCOORD_0!), new Float32Array(uvs));
 };
