@@ -91,7 +91,7 @@ export const prepare = (input, timings) => {
     timings,
     trace,
   );
-  verifyJobCoverage(lists, captureGroups, full, inventory.tier);
+  verifyJobCoverage(lists, captureGroups, full, inventory.tier, jobs);
   if (scope.flags.products && !scope.products) scope.products = products(null);
   if (scope.flags.products && inventory.tier === 'standard') {
     const { files, previous } = productEdits(input, scope.fallback, root);

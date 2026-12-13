@@ -124,6 +124,7 @@ export const buildTestClosureIndex = (
   overlay = new Map(),
 ) => {
   const cfg = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile);
+  if (cfg.error) throw new Error('Cannot read module configuration');
   const compilerOptions = ts.parseJsonConfigFileContent(cfg.config, ts.sys, root).options;
   const dirs = ['packages', 'apps', 'scripts'].map((d) => path.join(root, d));
   const graphIndex = loadModuleClosureIndex(dirs, root, compilerOptions, overlay);
@@ -153,7 +154,14 @@ export const buildTestClosureIndex = (
     ),
   );
   const cliEager = cliClosures.flatMap(({ eager }) => [...eager]);
-  const resolveUnit = unitResolver({ root, cliFiles, cliEager, cliClosures, graphIndex, getScan });
+  const resolveUnit = unitResolver({
+    root,
+    cliFiles,
+    cliEager,
+    cliClosures,
+    graphIndex,
+    getScan,
+  });
   const affectedEffects = (files) =>
     baseSources &&
     affectedEffectfulModules(
@@ -163,6 +171,7 @@ export const buildTestClosureIndex = (
     );
   return {
     graphIndex,
+    root,
     cliFiles,
     unresolved: new Set(
       [...graphIndex.modules]
@@ -208,11 +217,11 @@ const selection = (units, reasons, alwaysCounts = counts()) => {
 const affectedInputs = (normalized, index) => {
   const effective = new Set(normalized);
   for (const [pkg, entries] of index.packageEntries) {
-    if (effective.has(pkg + '/package.json') || entries.some((entry) => effective.has(entry)))
-      entries.forEach((entry) => effective.add(entry));
+    if (effective.has(pkg + '/package.json')) entries.forEach((entry) => effective.add(entry));
   }
   const shared = effective.size && normalized.some((file) => file.startsWith('scripts/tests/'));
   return {
+    root: index.root,
     effective: [...effective].sort(),
     normalized,
     effects: index.affectedEffects(normalized),
@@ -230,7 +239,8 @@ const reasonFor = (unit, info, inputs) => {
   const dependency = effective.find((file) => info.files.has(file));
   if (dependency) return dependency;
   if (effects === null) return 'unresolved side effects';
-  if (findAffectedEffect(effects, info.entry, info.eager)) return 'transitive initialization';
+  const effect = findAffectedEffect(effects, info.entry, info.eager);
+  if (effect) return 'transitive initialization of ' + toRepoRel(effect, inputs.root);
   const data = normalized.find((file) =>
     [...info.dataRoots].some((root) => file === root || file.startsWith(root + '/')),
   );
@@ -239,6 +249,7 @@ const reasonFor = (unit, info, inputs) => {
 };
 
 const unionSelections = (units, changedFiles, captureGroups, indexes) => {
+  if (indexes.length !== 2) throw new Error('Missing revision graph');
   const reasons = new Map();
   const results = indexes.map((index) =>
     selectTestUnits(units, changedFiles, captureGroups, index),
@@ -248,6 +259,10 @@ const unionSelections = (units, changedFiles, captureGroups, indexes) => {
       if (!reasons.has(key)) reasons.set(key, (i ? 'base ' : 'head ') + value);
     }
   }
+  for (const result of results)
+    for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET))
+      if (result.alwaysCounts[kind] > cap)
+        throw new Error('Unbounded ' + kind + ' dependencies exceed ' + cap);
   return selection(units, reasons, results[0].alwaysCounts);
 };
 

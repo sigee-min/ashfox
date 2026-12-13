@@ -125,7 +125,7 @@
   "heroTitle": "Assets as Code.",
   "heroSubtitle": "Ask your coding agent for game assets. It writes the source, Ashfox compiles it, and you review the result in Git.",
   "heroBrowse": "Browse assets",
-  "pasteInstruction": "Paste it into whichever coding agent you use.",
+  "pasteInstruction": "Paste it into your coding agent.",
   "stageTitle": "One request. Readable source. A real asset.",
   "stageSubtitle": "Every asset on this site was written as .ashfox source and compiled by Ashfox.",
   "stageSource": "Source",

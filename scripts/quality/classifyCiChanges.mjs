@@ -20,12 +20,12 @@ const EMPTY_CI_FLAGS = Object.freeze({
 });
 
 /**
- * Repo-wide inputs: root manifests, base tsconfigs, every `.github/**` file, shared script
+ * Nonvisual global inputs: root manifests, base tsconfigs, every `.github/**` file, shared script
  * helpers, and internal contracts feed every job, so any change runs the full suite.
  */
-const FULL_FALLBACK_EXACT = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
+const GLOBAL_INPUTS = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
 
-const FULL_FALLBACK_PREFIXES = Object.freeze([
+const GLOBAL_PREFIXES = Object.freeze([
   '.github/',
   'scripts/config/',
   'scripts/tests/',
@@ -37,6 +37,8 @@ const FULL_FALLBACK_PREFIXES = Object.freeze([
   'scripts/quality/runParallelChecks',
   'scripts/quality/taskTelemetry',
   'scripts/quality/manifest/',
+  'packages/engine-core/src/shared/',
+  'packages/engine-core/src/core/',
   'packages/engine-core/tests/support/',
   'apps/cli/tests/integration/support/',
   'packages/internal-contracts/',
@@ -113,11 +115,15 @@ const isEngineLeafTest = (file) => ENGINE_LEAF_TEST_RE.test(file);
 
 const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsWith(prefix));
 
-const isFullFallback = (file) =>
-  FULL_FALLBACK_EXACT.has(file) ||
+const isNonVisualGlobalInput = (file) =>
+  GLOBAL_INPUTS.has(file) ||
+  file === 'packages/engine-core/src/index.ts' ||
+  /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|captureGroups\.json)$/.test(
+    file,
+  ) ||
   /^(?:apps|packages)\/[^/]+\/(?:package\.json|run\.js|tsconfig.*\.json)$/.test(file) ||
   /^tsconfig\.[^/]+\.json$/u.test(file) ||
-  matchesPrefix(file, FULL_FALLBACK_PREFIXES);
+  matchesPrefix(file, GLOBAL_PREFIXES);
 
 const isMetaOnly = (file) => META_EXACT.has(file) || matchesPrefix(file, META_PREFIXES);
 
@@ -136,7 +142,7 @@ export const classifyPreviewScope = (files) => ({
     normalizeFiles(files).some(
       (file) =>
         !isMetaOnly(file) &&
-        !isFullFallback(file) &&
+        !isNonVisualGlobalInput(file) &&
         !isEngineLeafTest(file) &&
         !SOUND_EXACT.has(file) &&
         !matchesPrefix(file, SOUND_PREFIXES) &&
@@ -182,7 +188,10 @@ const classifyDelivery = (file) => {
 };
 
 const classifySingleFile = (file) => {
-  if (isFullFallback(file)) return ALL_CI_FLAGS;
+  // Public exports require every CI track and remain eligible for visual previews.
+  if (file.startsWith('packages/engine-core/src/exports/') || isNonVisualGlobalInput(file)) {
+    return ALL_CI_FLAGS;
+  }
   if (/^apps\/cli\/tests\//.test(file)) return { cli: true };
   if (/^packages\/audio-core\/tests\//.test(file)) return { sound: true };
   if (isMetaOnly(file)) return EMPTY_CI_FLAGS;
@@ -248,13 +257,21 @@ export const selectStaticTasks = (normalized, flags) => {
 };
 const classifyNormalized = (normalized) => {
   if (normalized.some((file) => !file)) {
-    return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
+    return {
+      flags: { ...ALL_CI_FLAGS },
+      staticTasks: 'all',
+      prettierAll: true,
+    };
   }
   const flags = { ...EMPTY_CI_FLAGS };
   for (const file of normalized) {
     const patch = classifySingleFile(file);
     if (patch === ALL_CI_FLAGS) {
-      return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
+      return {
+        flags: { ...ALL_CI_FLAGS },
+        staticTasks: 'all',
+        prettierAll: true,
+      };
     }
     applyFlags(flags, patch);
     if (

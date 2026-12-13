@@ -332,15 +332,14 @@ const tierKey = (id) =>
     ? 'capture:' + id.slice(1)
     : (id.startsWith('apps/') ? 'cli:' : 'engine:') + id;
 const traceFixture = (prHeadSha) => {
-  const rest = listEngineUnits()
-    .filter(isStandard)
-    .filter((file) => file !== math);
+  const rest = listEngineUnits().filter((file) => isStandard(file) && file !== math);
   const jobs = [[math], rest.slice(0, 1), rest.slice(1)].map((engine) => ({
     engine,
     load: engine.length,
     cli: [],
     capture: [],
   }));
+  const included = jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort();
   const changedFiles = [math];
   const scope = { ...classifyStaticTasks(changedFiles), changedFiles };
   return {
@@ -363,7 +362,8 @@ const traceFixture = (prHeadSha) => {
         .map(tierKey)
         .filter((key) => !key.startsWith('engine:'))
         .sort(),
-      included: jobs.flatMap((job) => job.engine.map((id) => 'engine:' + id)).sort(),
+      reasons: Object.fromEntries(included.map((id) => [id, 'trace'])),
+      included,
     },
   };
 };

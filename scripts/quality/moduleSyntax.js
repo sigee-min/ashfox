@@ -238,6 +238,34 @@ const enumeratesNamespace = (calls, declarations, enumerations) => {
   } while (names.size + factories.size > size);
   return enumerations.some(value);
 };
+// Follow references from executed statements into local declarations. A function body
+// alone does not run when a barrel loads its module. Keep all edges on opaque loads.
+const initializationInputs = (sf, info) => {
+  const used = new Set();
+  const declarations = new Map();
+  const collect = (node) => {
+    if (ts.isIdentifier(node)) used.add(node.text);
+    ts.forEachChild(node, collect);
+  };
+  for (const stmt of sf.statements) {
+    if ((ts.isClassDeclaration(stmt) || ts.isFunctionDeclaration(stmt)) && stmt.name)
+      declarations.set(stmt.name.text, stmt);
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations)
+        if (ts.isIdentifier(decl.name)) declarations.set(decl.name.text, decl);
+    }
+    if (statementEffect(stmt)) collect(stmt);
+  }
+  for (const name of used) {
+    if (declarations.has(name)) collect(declarations.get(name));
+  }
+  if (used.has('eval') || sf.parseDiagnostics.length)
+    return new Set(info.imports.map((imp) => imp.target));
+  const targets = new Set(info.imports.filter((imp) => !imp.names).map((imp) => imp.target));
+  for (const [name, binding] of info.bindings) if (used.has(name)) targets.add(binding.target);
+  return targets;
+};
+
 const analyzeModule = (file, source, resolve, resolveDynamic) => {
   const sf = getSourceAst(file, source);
   const info = {
@@ -273,6 +301,7 @@ const analyzeModule = (file, source, resolve, resolveDynamic) => {
     } else if (!ts.isEmptyStatement(stmt)) info.mixed = true;
   }
   addDynamicLoads(sf, resolve, info, resolveDynamic);
+  if (info.effectful) info.initializers = initializationInputs(sf, info);
   info.barrel = info.named.size + info.stars.length > 0;
   info.transparent = info.barrel && !info.mixed && !info.unknown && !info.stars.includes(null);
   return info;

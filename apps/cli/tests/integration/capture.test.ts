@@ -21,6 +21,7 @@ import {
   testKnightArmorCapture,
   testKnightFlipbookCapture,
 } from './support/armorcapture';
+import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
 import { captureWorldFrames } from './support/worldcapture';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
@@ -107,33 +108,6 @@ const countChromaticPixels = (bytes: Buffer, minChroma = 40): number => {
     if (Math.max(r, g, b) - Math.min(r, g, b) >= minChroma) chromatic += 1;
   }
   return chromatic;
-};
-
-type TexturePatch = readonly [
-  label: string,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  minDelta: number,
-];
-
-const verifyTexturePatches = (frame: Buffer, patches: readonly TexturePatch[]): void => {
-  const image = decodePngBytesRgba(frame);
-  assert.ok(image);
-  for (const [label, x, y, width, height, minDelta] of patches) {
-    let delta = 0;
-    for (let row = y; row < y + height; row += 1) {
-      for (let col = x; col < x + width - 1; col += 1) {
-        const offset = (row * image.width + col) * 4;
-        for (let channel = 0; channel < 3; channel += 1) {
-          delta += Math.abs(image.rgba[offset + channel]! - image.rgba[offset + channel + 4]!);
-        }
-      }
-    }
-    const meanDelta = delta / ((width - 1) * height * 3);
-    assert.ok(meanDelta > minDelta, `${label} lost texture detail (mean pixel delta ${meanDelta})`);
-  }
 };
 
 interface WorldTextureView {
@@ -301,7 +275,12 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
           prototype.getContext = getContext;
           prototype.toDataURL = toDataURL;
         }
-      })()`)) as { mime: string; data: string; pngSizes: number[][]; contexts: number };
+      })()`)) as {
+      mime: string;
+      data: string;
+      pngSizes: number[][];
+      contexts: number;
+    };
     assert.equal(reply.contexts, sheet === 'flipbook' ? 1 : 0, 'reuse the loaded model renderer');
     assert.deepEqual(reply.pngSizes, [[view.width, view.height]], sheet);
     assert.equal(reply.mime, 'image/png');

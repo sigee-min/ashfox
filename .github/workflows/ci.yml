@@ -33,9 +33,10 @@ jobs:
       plan_digest: ${{ steps.plan.outputs.plan_digest }}
       products: ${{ steps.plan.outputs.products }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
+      build_cli: ${{ steps.plan.outputs.build_cli }}
       runtime_trace: ${{ steps.plan.outputs.runtime_trace }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           ref: ${{ env.ASHFOX_CI_HEAD_SHA }}
@@ -51,7 +52,7 @@ jobs:
       - run: node scripts/quality/ciCpuMeter.mjs start
       # Overlay the newest main telemetry without overwriting tracked seeds.
       - name: Restore timing telemetry
-        uses: actions/cache/restore@v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/ashfox-ci-timings/telemetry.json
           key: ci-test-timings-v2-${{ github.run_id }}
@@ -65,7 +66,7 @@ jobs:
             "$RUNNER_TEMP/ashfox-ci-timings/telemetry.json" \
             --out ci-plan/ci-test-timings.json
           node scripts/quality/ciPlan.mjs
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: ci-plan
           overwrite: true
@@ -76,7 +77,7 @@ jobs:
           retention-days: 1
       - if: steps.plan.outputs.build_cli == 'true'
         run: npm run build:cli
-      - uses: actions/upload-artifact@v7.0.1
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: steps.plan.outputs.build_cli == 'true'
         with:
           name: cli-dist
@@ -84,33 +85,44 @@ jobs:
           path: apps/cli/dist
           if-no-files-found: error
           retention-days: 1
-      - uses: ./.github/actions/ci-static
-        env:
-          ASHFOX_CI_PLAN: ci-plan/test-plan.json
-          ASHFOX_CI_PLAN_DIGEST: ${{ steps.plan.outputs.plan_digest }}
       - if: ${{ !cancelled() }}
         run: node scripts/quality/ciCpuMeter.mjs report prepare
 
   # Determinism and glTF validation share per-domain showcase caches; use the exact Node version.
   products:
     needs: prepare
-    if: needs.prepare.outputs.products == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
       oracle_keys: ${{ steps.oracle-key-set.outputs.keys }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           ref: ${{ env.ASHFOX_CI_HEAD_SHA }}
           persist-credentials: false
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: ci-plan
           path: ci-plan
+      - uses: ./.github/actions/setup-workspace
+        id: workspace
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        if: needs.prepare.outputs.build_cli == 'true'
+        with:
+          name: cli-dist
+          path: apps/cli/dist
+      - uses: ./.github/actions/ci-static
+        env:
+          ASHFOX_CI_PLAN: ci-plan/test-plan.json
+          ASHFOX_CI_PLAN_DIGEST: ${{ needs.prepare.outputs.plan_digest }}
       - uses: ./.github/actions/ci-products
+        if: needs.prepare.outputs.products == 'true'
         id: oracle-key-set
         env:
+          CI_NODE_VERSION: ${{ steps.workspace.outputs.node-version }}
           ASHFOX_CI_PLAN_DIGEST: ${{ needs.prepare.outputs.plan_digest }}
           ASHFOX_CI_PLAN: ci-plan/test-plan.json
 
@@ -126,7 +138,7 @@ jobs:
       ROW: ${{ toJSON(fromJSON(needs.prepare.outputs.matrix).include[0]) }}
       ASHFOX_CI_PLAN_DIGEST: ${{ needs.prepare.outputs.plan_digest }}
     steps: &test-steps
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.ASHFOX_CI_HEAD_SHA }}
           persist-credentials: false
@@ -134,11 +146,11 @@ jobs:
         uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           name: ci-plan
           path: ci-plan
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         if: fromJSON(env.ROW).cli
         with:
           name: cli-dist
@@ -164,7 +176,7 @@ jobs:
       # Red jobs still upload all available timings.
       - name: Upload unit timings
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: timings-tests-${{ env.SHARD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/ashfox-timings/*.json
@@ -178,7 +190,7 @@ jobs:
             --base ci-plan/ci-test-timings.json --out "$RUNNER_TEMP/ashfox-telemetry/telemetry.json"
       - name: Upload shard telemetry
         if: env.CI_ON_MAIN_PUSH == 'true'
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: telemetry-tests-${{ env.SHARD }}-a${{ github.run_attempt }}
           path: ${{ runner.temp }}/ashfox-telemetry/telemetry.json
@@ -189,7 +201,7 @@ jobs:
 
       - name: Upload runtime trace and per-file validation for the slice
         if: ${{ !cancelled() && needs.prepare.outputs.runtime_trace == 'true' && fromJSON(env.ROW).engine && (steps.units.outcome == 'success' || steps.units.outcome == 'failure') }}
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: ci-runtime-trace-part-${{ github.sha }}-${{ env.SHARD }}
           path: ${{ runner.temp }}/ashfox-runtime-trace/*.json
@@ -225,13 +237,7 @@ jobs:
 
   # Required aggregate gate: inline control and main-only data, no checkout or repo code.
   quality:
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'push' || needs.prepare.outputs.runtime_trace == 'true' ||
-      needs.prepare.result != 'success' || !needs.prepare.outputs.plan_digest || !needs.prepare.outputs.quality_skippable ||
-      (needs.products.result != 'success' && (needs.products.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'products'))) ||
-      (needs.tests1.result != 'success' && (needs.tests1.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'tests1'))) ||
-      (needs.tests2.result != 'success' && (needs.tests2.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'tests2'))) ||
-      (needs.tests3.result != 'success' && (needs.tests3.result != 'skipped' || !contains(fromJSON(needs.prepare.outputs.quality_skippable || '[]'), 'tests3')))) }}
+    if: ${{ always() }}
     needs:
       - prepare
       - products
@@ -247,21 +253,23 @@ jobs:
       - name: Bundle the validated runtime trace slices
         id: trace-archive
         if: ${{ !cancelled() && (needs.tests1.result == 'success' || needs.tests1.result == 'skipped') && (needs.tests2.result == 'success' || needs.tests2.result == 'skipped') && (needs.tests3.result == 'success' || needs.tests3.result == 'skipped') && needs.prepare.outputs.runtime_trace == 'true' }}
-        uses: actions/upload-artifact/merge@v7.0.1
+        uses: actions/upload-artifact/merge@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: ci-runtime-trace-full-${{ github.sha }}-a${{ github.run_attempt }}
           pattern: ci-runtime-trace-part-${{ github.sha }}-*
           separate-directories: true
           retention-days: 14
       - name: Aggregate quality jobs and every test shard
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         env:
+          CANCELLED: ${{ job.status == 'cancelled' }}
           NEEDS: ${{ toJSON(needs) }}
           SKIPPABLE: ${{ needs.prepare.outputs.quality_skippable }}
           TRACE_REQUIRED: ${{ needs.prepare.outputs.runtime_trace }}
           TRACE_ARCHIVE: ${{ steps.trace-archive.outcome }}
         run: |
           set -euo pipefail
+          if [ "$CANCELLED" = true ]; then exit 5; fi
           if [ "$TRACE_ARCHIVE" = failure ] || { [ "$TRACE_REQUIRED" = true ] && [ "$TRACE_ARCHIVE" != success ]; }; then
             echo "::error::Could not bundle the runtime trace slices."
             exit 5
@@ -269,7 +277,7 @@ jobs:
           jq -rn --argjson needs "$NEEDS" --argjson skippable "${SKIPPABLE:-null}" '
             if (($needs.prepare.outputs.plan_digest // "") | test("^[0-9a-f]{64}$") | not) then error("Missing or invalid execution plan") else . end
             | if ($needs | keys) != ["prepare","products","tests1","tests2","tests3"] or
-               ($skippable | type) != "array" or ($skippable|unique|length) != ($skippable|length) or ($skippable - ["products","tests1","tests2","tests3"]) != [] then error("prepare published invalid skippable list") else . end
+               ($skippable | type) != "array" or ($skippable|unique|length) != ($skippable|length) or ($skippable - ["tests1","tests2","tests3"]) != [] then error("prepare published invalid skippable list") else . end
             | [$needs | to_entries[]
                 | .key as $job
                 | select(.value.result != (if ($skippable | index($job)) == null then "success" else "skipped" end))
@@ -286,17 +294,17 @@ jobs:
           set -euo pipefail
           live=$(gh api "repos/$REPO/git/ref/heads/main" --jq '.object.sha')
           echo "live=$([ "$live" = "$RUN_HEAD" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
           name: ci-plan
           path: ${{ runner.temp }}/ashfox-ci-timings
-      - uses: actions/download-artifact@v8.0.1
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.main.outputs.live == 'true'
         with:
           pattern: telemetry-tests-*-a*
@@ -325,7 +333,7 @@ jobs:
         run: *check-main
       - name: Save timing telemetry
         if: env.CI_ON_MAIN_PUSH == 'true' && steps.publish.outputs.live == 'true'
-        uses: actions/cache/save@v6.1.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/ashfox-ci-timings/telemetry.json
           key: ci-test-timings-v2-${{ github.run_id }}

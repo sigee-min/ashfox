@@ -11,6 +11,7 @@ import {
   type ModelGlbMetaOptions,
 } from '@ashfox/render-core';
 import {
+  AshfoxEquipError,
   collectAnchors,
   readAshfoxArmorMeta,
 } from '../../../../../packages/library/sdk/three/adapters/v185';
@@ -126,7 +127,7 @@ const assertRigClipPoses = (
   );
 };
 
-const verifyRigTracking = async (
+export const verifyRigTracking = async (
   hostFile: string,
   slots: Readonly<Record<string, string>>,
   expectedRig: string,
@@ -191,7 +192,7 @@ const assertRenderPng = (
   );
 };
 
-const countDiffPixels = (equippedPng: Buffer, basePng: Buffer, minDelta = 24): number => {
+export const countDiffPixels = (equippedPng: Buffer, basePng: Buffer, minDelta = 24): number => {
   const eq = decodePngBytesRgba(equippedPng);
   const base = decodePngBytesRgba(basePng);
   assert.ok(eq && base, 'equipped and baseline PNGs must decode to RGBA');
@@ -319,9 +320,23 @@ const BARDING_CAPTURE_VIEWS: readonly CaptureViewSpec[] = [
   },
 ];
 
-const verifyCrossRigNegatives = async (runAsync: RunCli, dir: string): Promise<void> => {
+export const verifyCrossRigNegatives = async (dir: string, runAsync?: RunCli): Promise<void> => {
   const { host: human, slots: biped } = writeArmorFixture(dir, 'BipedRig', 'pair');
   const { host: horse, slots: quad } = writeArmorFixture(dir, 'QuadrupedRig', 'herd');
+  if (!runAsync) {
+    // Both hosts declare armor_head. Reject the wrong rig during scene loading, before rendering.
+    const mismatch = (error: unknown) =>
+      error instanceof AshfoxEquipError && error.code === 'equip.rig-mismatch';
+    await assert.rejects(
+      verifyRigTracking(human, { armor_head: quad.armor_head! }, 'BipedRig', 'pair', [], dir),
+      mismatch,
+    );
+    await assert.rejects(
+      verifyRigTracking(horse, { armor_head: biped.armor_head! }, 'QuadrupedRig', 'herd', [], dir),
+      mismatch,
+    );
+    return;
+  }
   const [negSaddleOnHuman, negGauntletOnHorse, negChanfronOnHuman, negHelmOnHorse] =
     await Promise.all([
       runAsync(['render', human, '--equip', `armor_saddle=${quad.armor_saddle}`]),
@@ -357,7 +372,7 @@ interface ArmorCaptureTools {
   readonly countChromaticPixels: CountChroma;
 }
 
-const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void> => {
+export const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void> => {
   const glbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-armor-glbs-'));
   try {
     await run(glbDir);
@@ -443,7 +458,7 @@ export const testBardingArmorCapture = async (tools: ArmorCaptureTools): Promise
       tools.countChromaticPixels,
     );
   });
-  await withGlbDir((dir) => verifyCrossRigNegatives(tools.runAsync, dir));
+  await withGlbDir((dir) => verifyCrossRigNegatives(dir, tools.runAsync));
 };
 
 /** Capture group `horse-flipbook`: war barding walk and gallop flipbooks on the war horse. */

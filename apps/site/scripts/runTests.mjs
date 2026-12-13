@@ -37,4 +37,6 @@ const runScript = (file) =>
     });
   });
 
+// Keep the real Chrome handshake outside the parallel viewer builds and fake timeline clock.
+await runScript('scripts/landing/startup.test.mjs');
 await Promise.all(tests.map(runScript));
