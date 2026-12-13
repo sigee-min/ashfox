@@ -167,8 +167,8 @@ const collectAdjacentStuds = (
   yEnd: number,
   u: number,
 ) => {
-  for (const op of openingsAt(t.ctx.grid.openings, ax ? u : fixed, ax ? fixed : u)) {
-    if (op.wall !== dir || op.from[1] > yEnd || op.to[1] < yStart) continue;
+  for (const op of openingsAt(t.ctx.grid.openings, ax ? u : fixed, ax ? fixed : u, yStart, yEnd)) {
+    if (op.wall !== dir) continue;
     const axis = ax ? 0 : 2;
     if (op.from[axis] === u) studs.add(u - 1);
     if (op.to[axis] === u) studs.add(u + 1);

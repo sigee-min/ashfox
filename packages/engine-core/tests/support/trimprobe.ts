@@ -1,3 +1,5 @@
+import { isOpeningCell, openingsAt } from '../../src/compiler/structure/openingIndex';
+import { collectGableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
 import assert from 'node:assert/strict';
 import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { emitEntryCanopies } from '../../src/compiler/structure/trim/trimCanopy';
@@ -183,7 +185,73 @@ export function assertCustomTrim() {
   }
 }
 
+function assertStackedOpenings(n: number) {
+  const grid = bareGrid([6, 2 * n + 2, 5], ['minecraft:oak_planks']);
+  grid.voxels.fill(1);
+  const room = { ...fixture.rooms[0]!, from: [0, 0, 0] as const, to: [5, n + 1, 4] as const };
+  let reads = 0;
+  const window = { kind: 'window', room: room.name, wall: 'north' } as const;
+  const stacked = Array.from({ length: n }, (_, i) => {
+    const y = n + 2 + i;
+    const from = [2, y, 0] as const;
+    Object.defineProperty(from, 1, {
+      get() {
+        reads++;
+        return y;
+      },
+    });
+    return { ...window, from, to: [2, y, 0] as const };
+  });
+  const openings = [...stacked, { ...window, from: [3, 1, 0] as const, to: [4, 2, 0] as const }];
+  const { t, boxes } = trimProbe({ ...grid, rooms: [room], openings });
+  assert.ok(isOpeningCell(openings, 2, n + 2, 0));
+  reads = 0;
+  emitTimberBayFraming(t);
+  assert.ok(boxes.some(({ p, to }) => p[0] === 2 && p[2] === 0 && to[1] === n * 16));
+  for (let y = 1; y <= n; y += 2) {
+    const panes = collectGableOpenings(
+      t,
+      {
+        dir: 'north',
+        ax: true,
+        v: 0,
+        yBase: y,
+        yApex: y + 1,
+        uBase0: 0,
+        uBase1: 5,
+        masonryWall: false,
+        rows: [y, y + 1].map((height) => ({ y: height, u0: 0, u1: 5 })),
+      },
+      () => false,
+    );
+    assert.equal(panes.exclusions.length, y === 1 ? 1 : 0);
+  }
+  assert.equal(reads, 0);
+}
+
+function assertOpeningRanges() {
+  const spans = [
+    { wall: 'north', from: [-2, 3, -1], to: [1, 4, -1] },
+    { wall: 'east', from: [-1, -2, -2], to: [-1, 0, 2] },
+    { wall: 'north', from: [-1, -1, -1], to: [0, 1, -1] },
+  ] as const;
+  for (let start = -3; start <= 5; start++) {
+    for (let end = start; end <= 5; end++) {
+      const expected = spans.flatMap(({ from, to }, i) =>
+        from[1] <= end && to[1] >= start ? [i] : [],
+      );
+      assert.deepEqual(
+        openingsAt(spans, -1, -1, start, end).map((s) => s.order),
+        expected,
+      );
+      if (start === end) assert.equal(isOpeningCell(spans, -1, start, -1), expected.length > 0);
+    }
+  }
+}
+
 export function assertOpeningIndex() {
+  assertOpeningRanges();
+  for (const n of [22, 44]) assertStackedOpenings(n);
   for (const n of [4, 8]) {
     const grid = bareGrid([n * 6, 5, 5], ['minecraft:oak_planks']);
     grid.voxels.fill(1);
