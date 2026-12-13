@@ -23,7 +23,10 @@ export const startPreparedWorldAssetServer = async (
     files.set(bundle.canopyGlbPath, bundle.canopyGlbBytes);
   }
   for (const tex of bundle.textures) files.set(tex.path, tex.bytes);
-  for (const chunk of bundle.chunks) files.set(chunk.glbPath, chunk.glbBytes);
+  for (const chunk of bundle.chunks) {
+    files.set(chunk.glbPath, chunk.glbBytes);
+    files.set(chunk.heightBinPath, chunk.heightBinBytes);
+  }
 
   for (const [id, bytes] of structureGlbs) files.set(structureGlbPath(id), bytes);
   for (const npc of npcs) files.set(npc.path, npc.bytes);
