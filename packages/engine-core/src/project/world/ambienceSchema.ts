@@ -1,5 +1,5 @@
 import type { DeclSchema } from '@ashfox/internal-contracts';
-import { AMBIENT_STAGE_BITS } from '../../../../../library/sdk/spec/ambient';
+import { AMBIENT_STAGE_BITS } from '../../../../library/sdk/spec/ambient';
 
 const stages = Object.keys(AMBIENT_STAGE_BITS).filter((key) => key !== 'all');
 export const ambienceLayer = {

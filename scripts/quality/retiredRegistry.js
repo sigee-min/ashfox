@@ -319,10 +319,7 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'WorldSoundCue',
   'WorldStageLevels',
   // #1394 replaces the delimited layer grammar with typed ambience records.
-  'parseRadiusPair',
-  'parseWeatherPair',
-  'parseInterval',
-  'parseLayer',
+  ...['parseRadiusPair', 'parseWeatherPair', 'parseInterval', 'parseLayer'],
 ]);
 
 const GLOBAL_LEGACY_TOKEN_RE = new RegExp(`\\b(?:${GLOBAL_LEGACY_TOKENS.join('|')})\\b`, 'g');
