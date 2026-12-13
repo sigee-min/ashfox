@@ -164,11 +164,15 @@ A `gait` layer maps its roles to rig joints with `pelvis`, `torso`, `thigh_l`,
 `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r` (`= none` disables one) and its
 feet to rig `ik_limb`s with `foot_l` / `foot_r`. Cue times must lie within the
 clip, with `start..end` ranges in order. Use `layer` blocks,
-named `pose` / `at <t> pose <name>` keys, facial `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` swaps (backed by `expression_slot` in geometry, zero extra draw calls), combat timing ops (`squash`, `smear`,
+named `pose` / `at <t> pose <name>` keys, facial `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` swaps (backed by `expression_slot` in geometry, zero extra draw calls), combat timing ops (`squash`, `smear`,
 `hitstop`, `recoil`), and timeline `cue` events (`sound`, `vfx`, `event`) baked
 into `gltf.animations[i].extras.ashfoxCues`. Bedrock and GeckoLib exports lower
 `sound` and `vfx` cues to `sound_effects` and `particle_effects`; `event` cues
 and cue anchors they cannot carry are reported as export adaptations.
+
+For a blink, bind all five same-size charts to the slot. Keep the pupil at the same texels. Paint the upper lid down one row, then two, then bring the lower lid up one row. Finish with a seam across the covered iris. The `lid_row`, `lid_half` and `lid_contact` stamps in `std/model/face/expressions` cover a four-pixel iris. Import the module as `lids` to use `lids.QuickLids.close` and `lids.QuickLids.reopen`, or use `SoftLids` for slower travel.
+
+List intermediate variants in closing order after `via`. The range specifies full contact. Travel starts `close` seconds before contact and ends `reopen` seconds after it, reversing the sequence with cosine easing. Use positive travel times and a nonnegative `stagger` to delay the second panel of a pair. Use `0s` for a frontal panel. Each sweep including the delay must fit inside the clip without overlapping other entries. Leave open time around the loop join. Vary the gaps between contact ranges for irregular rests. A plain entry without `via` still selects a discrete expression. See the [gecko double blink](../showcase/assets/models/climbing_gecko.ashfox).
 
 Within a motion, put all `at` entries for a slot in one `expression` block. A second block for the same slot fails compilation even when the time ranges are disjoint.
 

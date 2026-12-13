@@ -1,6 +1,12 @@
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
-import type { AnimationLoopMode, TransformChannel, TransformKeyframe } from '../../../model/motion';
+import {
+  TRANSFORM_CHANNELS,
+  type TransformChannelProperty,
+  type AnimationLoopMode,
+  type TransformChannel,
+  type TransformKeyframe,
+} from '../../../model/motion';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import {
   NUMBER_BOUNDARY,
@@ -73,7 +79,7 @@ const lowerMotionKey = (
   key: InstantiatedMotionKey,
   index: number,
   channelOwner: string,
-  property: 'position' | 'rotation' | 'scale',
+  property: TransformChannelProperty,
   timing: MotionTiming,
   cursor: KeyCursor,
   path: string,
@@ -110,7 +116,7 @@ const validateChannelMeta = (
   diagnostics: AssetDiagnostic[],
 ): Readonly<{
   readonly target: string;
-  readonly property: 'position' | 'rotation' | 'scale';
+  readonly property: TransformChannelProperty;
   readonly channelOwner: string;
   readonly channelId: string;
 }> | null => {
@@ -126,7 +132,7 @@ const validateChannelMeta = (
     return null;
   }
   const property = channel.property;
-  if (property !== 'position' && property !== 'rotation' && property !== 'scale') {
+  if (!TRANSFORM_CHANNELS.includes(property)) {
     addIssue(
       diagnostics,
       channelLocation,

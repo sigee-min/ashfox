@@ -4,6 +4,7 @@ import {
   boneTransformMatchesCanonicalFrame,
   cubeGeometryPivot,
   isCanonicalBoneFrame,
+  isExpressionVariantNode,
 } from '../../../model';
 import { effectivelyVisibleSceneNodeIds } from '../../../sceneVisibility';
 import { compileOpaqueCubeFaceOcclusion } from '../../occlusion/cube';
@@ -164,8 +165,7 @@ export const buildRestMaps = (
     restTranslationById.set(node.id, restTranslation(document, node, unitScale));
     restRotationById.set(node.id, [...gltfNodeGeometryRotation(node)]);
     const zeroExprScale =
-      node.tags?.includes('expression-variant') &&
-      node.transform.scale.some((s) => Math.abs(s) <= 1e-8);
+      isExpressionVariantNode(node) && node.transform.scale.some((s) => Math.abs(s) <= 1e-8);
     restScaleById.set(node.id, zeroExprScale ? [1, 1, 1] : [...node.transform.scale]);
   }
   return { restTranslationById, restRotationById, restScaleById };

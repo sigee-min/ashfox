@@ -1,5 +1,31 @@
 ashfox 1
 module expressions{
+export design QuickLids {
+  close: second = 0.084s;
+  reopen: second = 0.156s;
+}
+export design SoftLids {
+  close: second = 0.112s;
+  reopen: second = 0.204s;
+}
+
+// Overlay these on the same four-pixel iris at integer row offsets.
+export stamp lid_row(skin: color) {
+  size = (4px, 1px);
+  rect edge { x = 0px; y = 0px; width = 4px; height = 1px; fill = skin; }
+}
+
+export stamp lid_half(skin: color) {
+  size = (4px, 2px);
+  rect upper { x = 0px; y = 0px; width = 4px; height = 2px; fill = skin; }
+}
+
+export stamp lid_contact(skin: color, seam: color) {
+  size = (4px, 4px);
+  rect cover { x = 0px; y = 0px; width = 4px; height = 4px; fill = skin; }
+  rect edge { x = 0px; y = 2px; width = 4px; height = 1px; fill = seam; }
+}
+
 export stamp eyes_neutral(lash:color,iris:color,glint:color){
 size=(10px,3px);
 rect lash{x=0px;y=0px;width=2px;height=1px;mirror=x;fill=lash;}

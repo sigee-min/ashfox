@@ -1,3 +1,4 @@
+import './mountlights';
 import type {
   WorldNightLight,
   WorldWeatherPresetSpec,

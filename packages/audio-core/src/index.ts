@@ -2,6 +2,7 @@ import { compareText } from '@ashfox/internal-contracts';
 import { parseSoundDocument } from './source';
 import { SoundError, fail } from './validate';
 export { SoundError };
+export { isSoundDecimal } from './scalar';
 import { checkMastered, renderValidatedRecipe, measure } from './render';
 import { conditionMaster, masterVariants } from './master';
 import { decodeCanonicalPcm16Samples, encodeWav, quantizePcm16 } from './wav';

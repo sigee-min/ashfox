@@ -43,17 +43,19 @@ export const plazaSurface = (village: PlannedVillage): number => {
 /** Yards that live off a worn path rather than a paved approach. */
 const PATH_YARDS: ReadonlySet<string> = new Set(['cottage', 'farm']);
 
-/** What a street, or the path from one door, is paved with. */
 export const laneSurfaceOf = (
-  village: Pick<PlannedVillage, 'regime' | 'entries'>,
-  lane: Pick<WorldCompiledLane, 'rank' | 'targetAlias'>,
+  village: Pick<PlannedVillage, 'regime'>,
+  lane: Pick<WorldCompiledLane, 'rank'>,
 ): number => {
   const prof = CIVIL_REGIME_PROFILES[village.regime];
-  if (lane.targetAlias === undefined) {
-    return surfaceIndexOf(lane.rank === 'avenue' ? prof.avenueSurface : prof.streetSurface);
-  }
+  return surfaceIndexOf(lane.rank === 'avenue' ? prof.avenueSurface : prof.streetSurface);
+};
+
+export const doorSurfaceOf = (
+  village: Pick<PlannedVillage, 'regime'>,
+  entry: PlannedVillage['entries'][number] | undefined,
+): number => {
   if (village.regime === 'modern_urban') return URBAN_ROAD_SURFACE_CODES.sidewalkPaver;
-  const entry = village.entries.find((e) => e.placement.alias === lane.targetAlias);
   return PATH_YARDS.has(buildingRoleProfile(entry?.placement.role).yard)
     ? GRAVEL_SURFACE
     : STONE_SURFACE;

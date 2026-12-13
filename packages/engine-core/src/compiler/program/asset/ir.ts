@@ -4,6 +4,7 @@ import type {
   CurveSpec,
   GaitSpec,
   JointLimits,
+  LayerBlendMode,
   SecondarySpec,
   WaveSpec,
 } from '../../../animation/contract';
@@ -24,6 +25,7 @@ import type {
   TypedRigAnchor,
   TypedRigChain,
   TypedRigIkLimb,
+  TypedExpressionEntry,
 } from './contract';
 
 /** Compiler-private plan. Every authored expression has already been evaluated. */
@@ -180,7 +182,7 @@ export interface InstantiatedPoseKey {
 
 export interface InstantiatedMotionLayer {
   readonly id: string;
-  readonly mode: 'base' | 'override' | 'additive';
+  readonly mode: LayerBlendMode;
   readonly weight: number;
   readonly mask: readonly string[] | null;
   readonly mirrorMode: 'antiphase' | 'sync' | null;
@@ -192,6 +194,7 @@ export interface InstantiatedMotionLayer {
 }
 
 interface InstantiatedMotionExpressionEntry {
+  readonly aperture: TypedExpressionEntry['aperture'];
   readonly startTime: AssetNumberValue;
   readonly endTime: AssetNumberValue | null;
   readonly variant: string;

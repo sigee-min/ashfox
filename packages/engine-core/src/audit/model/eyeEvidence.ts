@@ -1,6 +1,6 @@
 import { createLazyValue } from '../../lazy';
 import { poseBonesAt } from './poseObb';
-import { visibleTexel } from './eyeVisibility';
+import { visibleTexel, indexEyeScene } from './eyeVisibility';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import { isExpressionVariantNode } from '../../model/expression';
 
@@ -54,7 +54,7 @@ const sample = (stats: Samples, raster: CanonicalTextureRaster, i: number, y: nu
   stats.sumY += y;
   stats.min = Math.min(stats.min, color.l);
   stats.max = Math.max(stats.max, color.l);
-  recordEyeColor(color, stats.profile.bodyL, stats.profile.skullTones, stats, 1);
+  recordEyeColor(color, stats.profile.bodyL, stats.profile.matchesTone, stats, 1);
 };
 
 const measurePixels = (
@@ -151,6 +151,7 @@ const readable = (
   findings: EyeFindings,
   box: AuditObb,
   scene: AuditSceneGeometry,
+  index: () => ReturnType<typeof indexEyeScene>,
 ) => {
   const slot = box.isExpression;
   const { textureId, uv, enabled } = binding.face;
@@ -172,7 +173,7 @@ const readable = (
     y0 + h > texture.height
   )
     return false;
-  const view = visibleTexel(box, binding, model, scene, lookup);
+  const view = visibleTexel(box, binding, model, index(), lookup);
   if (!view) return;
   const raster = lookup(textureId);
   if (!raster) return;
@@ -225,6 +226,7 @@ const candidate = (box: AuditObb, direction: string) =>
 
 const placement = (model: CompiledModel, scene: AuditSceneGeometry, findings: EyeFindings) => {
   const stamps = indexStamps(model);
+  const index = createLazyValue(() => indexEyeScene(scene));
   const boxes = new Map(scene.obbs.map((o) => [o.nodeId, o]));
   const lookup = textureLookup(model);
   const heads = model.faceRig?.heads ?? [];
@@ -234,7 +236,7 @@ const placement = (model: CompiledModel, scene: AuditSceneGeometry, findings: Ey
   for (const binding of scene.enabledFaces) {
     const box = boxes.get(binding.nodeId);
     if (!box || !attached(box) || !candidate(box, binding.direction)) continue;
-    const ratio = readable(stamps, binding, model, lookup, findings, box, scene);
+    const ratio = readable(stamps, binding, model, lookup, findings, box, scene, index);
     if (typeof ratio !== 'number') continue;
     if (ratio >= 0.38 && ratio <= 0.64) return 'valid';
     if (ratio >= 0.3 && ratio <= 0.68) marginal = true;

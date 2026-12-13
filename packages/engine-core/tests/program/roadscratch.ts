@@ -91,7 +91,7 @@ const verifyLegs = (opts: RoadRouteOptions) => {
     });
     assert.deepEqual(route(), first);
     assert.equal(
-      digest([first, failed, shortcut, reverse, multi]),
+      digest([first, failed, shortcut, reverse, multi].map((path) => path?.pts2d ?? null)),
       'c5b48d82a192714048f501a6fb3e0e1a055c796c446f843b0eb6edd4f0fcec3e',
       'lake, explicit no-path and tunnel trials',
     );

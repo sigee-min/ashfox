@@ -1,3 +1,5 @@
+import { CURVE_KINDS } from '../../../animation/contract';
+import type { TransformChannelProperty } from '../../../model/motion';
 import type { ProgramExpr } from '../syntax/shared';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
 
@@ -17,39 +19,30 @@ export interface AssetDiagnostic extends SourceDiagnostic {
   readonly path: string;
 }
 
-export type AssetValueType =
-  | 'unit'
-  | 'texel'
-  | 'degree'
-  | 'second'
-  | 'ratio'
-  | 'bool'
-  | 'color'
-  | 'vec2<unit>'
-  | 'vec2<ratio>'
-  | 'vec3<unit>'
-  | 'vec3<degree>'
-  | 'vec3<ratio>'
-  | 'vec2<texel>'
-  | 'texel_rect'
-  | 'integer'
-  | 'string';
-export type AssetMotionChannel = 'position' | 'rotation' | 'scale';
+export const ASSET_VALUE_TYPES = [
+  'unit',
+  'texel',
+  'degree',
+  'second',
+  'ratio',
+  'bool',
+  'color',
+  'integer',
+  'string',
+  'vec2<unit>',
+  'vec2<ratio>',
+  'vec3<unit>',
+  'vec3<degree>',
+  'vec3<ratio>',
+  'vec2<texel>',
+  'texel_rect',
+] as const;
+export type AssetValueType = (typeof ASSET_VALUE_TYPES)[number];
+export type AssetMotionChannel = TransformChannelProperty;
 
-export type AssetCurveName =
-  | 'linear'
-  | 'step'
-  | 'catmullrom'
-  | 'smooth'
-  | 'ease_in'
-  | 'ease_out'
-  | 'ease_in_out'
-  | 'cubic'
-  | 'snap'
-  | 'anticipate'
-  | 'overshoot'
-  | 'bounce'
-  | 'elastic';
+// Source catmullrom lowers to the smooth runtime curve.
+export const ASSET_CURVES = [...CURVE_KINDS, 'catmullrom'] as const;
+export type AssetCurveName = (typeof ASSET_CURVES)[number];
 
 export interface AssetCurveDecl {
   readonly kind: 'curve';

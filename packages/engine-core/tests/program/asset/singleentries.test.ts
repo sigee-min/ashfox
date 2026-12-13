@@ -1,3 +1,6 @@
+import { ASSET_CURVES, ASSET_VALUE_TYPES } from '../../../src/project/program/asset/baseTypes';
+import { LAYER_MODES } from '../../../src/animation/contract';
+import { TRANSFORM_CHANNELS } from '../../../src/model/motion';
 import assert from 'node:assert/strict';
 import type { AssetJointLimitsDecl } from '../../../src/project/program/asset/contract';
 import { readFields, schemas } from '../../../src/project/program/syntax/modelReader';
@@ -98,6 +101,15 @@ const texture = (body: string) => 'surface Coat: Skin { texture Atlas { ' + body
 const rigBody = (body: string) => 'rig contract Rig { ' + body + ' }';
 const motion = (body: string) => 'motion Run for Rig { ' + body + ' }';
 for (const body of [
+  ...TRANSFORM_CHANNELS.flatMap((channel) => [
+    rigBody(`joint arm { channels = ${channel}; }`),
+    motion(`track arm.${channel} {}`),
+  ]),
+  ...ASSET_CURVES.map((curve) =>
+    motion(`track arm.rotation { key 0s = (0deg,0deg,0deg) ${curve}; }`),
+  ),
+  ...ASSET_VALUE_TYPES.map((type) => `component A { param x: ${type}; }`),
+  ...LAYER_MODES.map((mode) => motion(`layer look : ${mode} { mode = ${mode}; }`)),
   'settings { forward = north; density = 4 * 4; profile = prop; } hitzone core { bone = Root; tag = "Upper Body"; }',
   'connect body.socket -> tool.mount; variant alt { state = damaged; color = #123456; break_sound = "crack"; }',
   'component Frame { geometry { bone Root { cylinder leg { axis = z; radius = 2u; } } } }',
@@ -153,6 +165,9 @@ for (const [body, code] of [
   [texture('chart a box { stamp A {} }'), 'invalid-scope'],
   [texture('chart a flat { coverage = 1; }'), 'retired-coverage'],
   [texture('shade voxel;'), 'retired-syntax'],
+  [motion('layer look { mode = nonsense; }'), 'invalid-property'],
+  ['component A { param x: nonsense; }', 'invalid-slot-type'],
+  [motion('track arm.rotation { key 0s = (0deg,0deg,0deg) nonsense; }'), 'missing-interpolation'],
   [motion('track arm.twist {}'), 'invalid-motion-property'],
   [motion('loop = looop;'), 'invalid-motion-loop'],
   [motion('cue 0s event "test" { value = 1; value = 2; }'), 'duplicate-property'],

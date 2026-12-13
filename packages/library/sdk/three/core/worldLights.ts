@@ -18,6 +18,7 @@ import {
   rankNearbyLights,
 } from './worldLightRank';
 export { LIGHT_ACTIVE_RANGE_M, binWorldLights, selectNearbyLights } from './worldLightRank';
+export { isLightPosition, hasLightPower } from './worldLightRank';
 
 interface PointSlot {
   readonly light: THREE.PointLight;
@@ -238,6 +239,7 @@ export function createWorldLighting(
   let initial = true;
   const controller = {
     addInteriorLights: index.addInteriorLights,
+    hasBuildingLight: index.hasBuildingLight,
     forEachPointLight(visitor: (light: THREE.PointLight) => void): void {
       for (const slot of slots) if (slot.source && slot.light.visible) visitor(slot.light);
     },

@@ -287,6 +287,12 @@ const binSpan = (bounds: WorldXzBounds): number => {
   return 2 ** Math.min(1023, Math.ceil(Math.log2(scale)));
 };
 
+const finiteBounds = (bounds: WorldXzBounds): boolean =>
+  Number.isFinite(bounds.minX) &&
+  Number.isFinite(bounds.maxX) &&
+  Number.isFinite(bounds.minZ) &&
+  Number.isFinite(bounds.maxZ);
+
 /** Large features use larger bins so their bounding boxes cannot exhaust memory. */
 export class WorldBoundsIndex<T> {
   private readonly tiers = new Map<number, WorldSpatialBins<BoundedEntry<T>>>();
@@ -308,6 +314,15 @@ export class WorldBoundsIndex<T> {
       },
       { bounds, value, order: this.nextOrder++ },
     );
+  }
+
+  /** Unordered existence check. A spanning entry may be tested in more than one bin. */
+  some(bounds: WorldXzBounds, accept: (value: T) => boolean): boolean {
+    if (!finiteBounds(bounds)) return false;
+    const matches = (entry: BoundedEntry<T>) =>
+      boundsOverlap(entry.bounds, bounds) && accept(entry.value);
+    for (const bins of this.tiers.values()) if (bins.someBounds(bounds, matches)) return true;
+    return false;
   }
 
   private appendPointEntries(
@@ -334,8 +349,7 @@ export class WorldBoundsIndex<T> {
 
   query(bounds: WorldXzBounds): readonly BoundedEntry<T>[] {
     if (this.tiers.size === 0) return [];
-    if (!Number.isFinite(bounds.minX) || !Number.isFinite(bounds.maxX)) return [];
-    if (!Number.isFinite(bounds.minZ) || !Number.isFinite(bounds.maxZ)) return [];
+    if (!finiteBounds(bounds)) return [];
     const isPoint = bounds.minX === bounds.maxX && bounds.minZ === bounds.maxZ;
     const entries: BoundedEntry<T>[] = isPoint ? [] : this.regionEntries(bounds);
     if (isPoint)

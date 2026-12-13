@@ -1,3 +1,4 @@
+import { exceeds, isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
 import { soundSchemas } from './schema';
 import {
   SOUND_PROFILES,
@@ -18,7 +19,18 @@ import { validatePlan, type SoundBudget } from './plan';
 import { readControl, readGainControl, readVoiceFilter } from './readControl';
 import { readVoiceFx } from './readFx';
 import { readSource } from './readSource';
-import { bool, choice, soundBlock, fail, freeze, id, list, number, ordered } from './validate';
+import {
+  bool,
+  choice,
+  soundBlock,
+  fail,
+  freeze,
+  id,
+  list,
+  number,
+  ordered,
+  scalar,
+} from './validate';
 
 const VARY_BOUNDS = {
   timing: [-0.5, 0.5, 0, 0],
@@ -38,10 +50,10 @@ const readVaryRange = (
   const [min, max, defLo, defHi] = VARY_BOUNDS[key];
   if (vary[key] === undefined) return [defLo, defHi];
   const range = list(vary[key], 2, 2, `${at}.${key}`);
-  const a = number(range[0], min, max, `${at}.${key}[0]`);
-  const b = number(range[1], min, max, `${at}.${key}[1]`);
-  if (a > b) fail(`${at}.${key}`, `minimum ${a} exceeds maximum ${b}`);
-  return [a, b];
+  const a = scalar(range[0], min, max, `${at}.${key}[0]`);
+  const b = scalar(range[1], min, max, `${at}.${key}[1]`);
+  if (exceeds(a, b)) fail(`${at}.${key}`, `minimum ${a} exceeds maximum ${b}`);
+  return [roundedScalar(a), roundedScalar(b)];
 };
 
 const readVary = (raw: unknown, at: string): Required<SoundVary> => {
@@ -114,7 +126,7 @@ const readSequences = (
   return { sequences, referenced };
 };
 
-const readPlayback = (raw: unknown, duration: number): SoundRecipe['playback'] => {
+const readPlayback = (raw: unknown, duration: SoundScalar): SoundRecipe['playback'] => {
   const playback = raw as Record<string, unknown> | null;
   if (playback?.kind === 'oneshot') {
     soundBlock(playback, soundSchemas.oneshot, 'recipe.playback');
@@ -176,7 +188,7 @@ const readVoiceEq = (raw: unknown, path: string): VoiceEqSpec => {
 };
 
 const readVoiceDrive = (raw: unknown, path: string): VoiceDriveSpec => {
-  if (typeof raw === 'number') return number(raw, 0, 10, path);
+  if (isSoundDecimal(raw) || typeof raw === 'number') return number(raw, 0, 10, path);
   const d = soundBlock(raw, soundSchemas.drive, path);
   return {
     amount: number(d.amount, 0, 10, `${path}.amount`),
@@ -344,7 +356,7 @@ export const readRecipeWithBudget = (
   const root = soundBlock(input, soundSchemas.recipe, 'recipe');
   const recipeId = id(root.id, 'recipe.id');
   const profile = choice(root.profile, SOUND_PROFILES, 'recipe.profile');
-  const duration = number(root.duration, 0.05, 30, 'recipe.duration');
+  const duration = scalar(root.duration, 0.05, 30, 'recipe.duration');
   number(root.sample_rate, 48000, 48000, 'recipe.sample_rate');
   const channels =
     root.channels === undefined
@@ -366,7 +378,7 @@ export const readRecipeWithBudget = (
   const normalized: SoundRecipe = {
     id: recipeId,
     profile,
-    duration,
+    duration: roundedScalar(duration),
     sample_rate: 48000,
     channels,
     seed,

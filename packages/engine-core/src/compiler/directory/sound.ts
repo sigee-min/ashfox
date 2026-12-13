@@ -5,6 +5,7 @@ import { ImportDepth } from './importDepth';
 import { readUnit } from './cache';
 import {
   applySoundDefaults,
+  isSoundDecimal,
   parseSoundUnit,
   resolveCrossModuleSoundDesigns,
   resolveParamValue,
@@ -230,31 +231,33 @@ const resolveSequenceSteps = (
   return { ...resolvedSeq, steps };
 };
 
+const resolveDesignField = (state: SoundGraphState, ownerPath: string, val: string): unknown => {
+  const parts = val.split('.');
+  if (parts.length !== 3) return val;
+  const [alias, designName, field] = parts as [string, string, string];
+  const unit = state.units.get(ownerPath);
+  const imp = unit?.imports.find((i) => i.alias === alias);
+  if (!imp) return val;
+  const targetPath = relativePath(ownerPath, imp.path);
+  const target = state.units.get(targetPath);
+  const entry =
+    state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
+    target?.designs?.[designName]?.[field];
+  if (!entry) return val;
+  markImportUsed(state, ownerPath, alias);
+  return entry.value;
+};
+
 const resolveDesignRefsInSound = (
   state: SoundGraphState,
   ownerPath: string,
   val: unknown,
 ): unknown => {
-  if (typeof val === 'string') {
-    const parts = val.split('.');
-    if (parts.length !== 3) return val;
-    const [alias, designName, field] = parts as [string, string, string];
-    const unit = state.units.get(ownerPath);
-    const imp = unit?.imports.find((i) => i.alias === alias);
-    if (!imp) return val;
-    const targetPath = relativePath(ownerPath, imp.path);
-    const target = state.units.get(targetPath);
-    const entry =
-      state.resolvedDesigns.get(targetPath)?.[designName]?.[field] ??
-      target?.designs?.[designName]?.[field];
-    if (!entry) return val;
-    markImportUsed(state, ownerPath, alias);
-    return entry.value;
-  }
+  if (typeof val === 'string') return resolveDesignField(state, ownerPath, val);
   if (Array.isArray(val))
     return val.map((item) => resolveDesignRefsInSound(state, ownerPath, item));
   if (val && typeof val === 'object') {
-    if (isRefValue(val)) return val;
+    if (isRefValue(val) || isSoundDecimal(val)) return val;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val)) {
       out[k] = resolveDesignRefsInSound(state, ownerPath, v);
@@ -264,7 +267,7 @@ const resolveDesignRefsInSound = (
   return val;
 };
 
-const resolveRecipeGraph = (state: SoundGraphState): Record<string, unknown> => {
+const resolveRecipeGraph = (state: SoundGraphState) => {
   const root = state.units.get(state.entryPath)!;
   const scope: SoundScope = {
     owner: state.entryPath,
@@ -394,9 +397,10 @@ export const prepareSoundGraph = (
   for (const [k, v] of resolvedDesigns) state.resolvedDesigns.set(k, v);
   const root = state.units.get(entryPath)!;
   if (root.kind !== 'sound') throw new Error(`${entryPath}: Expected sound entry`);
-  const resolvedRecipe = resolveRecipeGraph(state);
+  const input = resolveRecipeGraph(state);
   checkSoundHygiene(state);
-  const recipe = prepareSoundRecipe(resolvedRecipe);
+  const recipe = prepareSoundRecipe(input.raw);
+  const resolvedRecipe = input.forWorker();
   return {
     unit: root,
     recipe,

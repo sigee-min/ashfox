@@ -1,3 +1,4 @@
+import { isSoundDecimal } from './scalar';
 import { soundSchemas } from './schema';
 import type { Control, CurveEasing, CurvePoint, FilterSpec, GainControl } from './contract';
 import { choice, soundBlock, fail, list, number } from './validate';
@@ -42,7 +43,7 @@ export const readControl = (
   path: string,
   linear = false,
 ): Control => {
-  if (typeof value === 'number') return number(value, min, max, path);
+  if (isSoundDecimal(value) || typeof value === 'number') return number(value, min, max, path);
   const c = soundBlock(value, soundSchemas.control, path);
   const domain = choice(c.domain, linear ? ['linear'] : ['linear', 'log'], path + '.domain');
   const interpolation = choice(c.interpolation, ['linear', 'smooth'], path + '.interpolation');

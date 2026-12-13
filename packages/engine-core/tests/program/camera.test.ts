@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
   CAMERA_PRESET_IDS,
+  readCameraOverrides,
   readResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
@@ -161,6 +162,33 @@ const testCameraValidation = (): void => {
   );
 };
 testCameraValidation();
+
+for (const ev of [1024, -1024, Number.MAX_VALUE, -Number.MAX_VALUE]) {
+  assert.throws(() => readCameraOverrides({ ev_compensation: ev }), /camera.ev_compensation/);
+  assert.throws(() => resolver.resolve('world_spawn', ev), /targetEv/);
+  const camera = resolver.resolve('world_spawn', 0);
+  const exposure = { ...camera.exposure, evCompensation: ev, targetEv: ev };
+  assert.throws(() => readResolvedCamera({ ...camera, exposure }), /targetEv/);
+  assert.throws(() => resolver.resolve('world_spawn', 0, { min_ev: ev, max_ev: ev }), /targetEv/);
+}
+
+for (const [base, sign] of [
+  [126, 1],
+  [-125, -1],
+] as const) {
+  const fixed = { preset: 'fixed_exposure', ev_compensation: sign } as const;
+  const camera = resolver.resolve('world_spawn', base, fixed);
+  assert.equal(camera.exposure.targetEv, base + sign);
+  assert.deepEqual(readResolvedCamera(JSON.parse(JSON.stringify(camera))), camera);
+  assert.throws(() => resolver.resolve('world_spawn', base + sign * 0.01, fixed), /targetEv/);
+  const auto = { min_ev: -0.5, max_ev: 0.5, ev_compensation: sign * 0.5 };
+  const adapted = resolver.resolve('world_spawn', base, auto);
+  assert.equal(adapted.exposure.targetEv, base + sign * 0.5);
+  assert.throws(
+    () => resolver.resolve('world_spawn', base + sign * 0.01, auto),
+    sign > 0 ? /maxEv/ : /minEv/,
+  );
+}
 
 const testWorldRecords = (): void => {
   const unit = parseWorldSource(

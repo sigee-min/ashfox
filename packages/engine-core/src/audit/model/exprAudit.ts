@@ -350,19 +350,47 @@ const countMaskOpaqueBits = (bits: string): number => {
   return ones;
 };
 
-export const largestSkullProjection = (
+const selectSkull = (
+  preferred: string | null,
   expr: AuditObb,
   cubes: readonly AuditObb[],
   boneParents?: ReadonlyMap<string, string | null>,
 ) => {
-  let best: (ExprLocalBox & { readonly area: number }) | undefined;
+  let best: (ExprLocalBox & { readonly area: number; readonly cube: AuditObb }) | undefined;
   for (const cube of boneOwnedSolids(expr.parentId, cubes, boneParents)) {
     const box = projectCubeOntoExpr(cube, expr);
     const area = (box.u1 - box.u0) * (box.v1 - box.v0);
-    if (!best || area > best.area || (area === best.area && cube.nodeId === expr.nodeId))
-      best = { ...box, area };
+    if (!best || area > best.area || (area === best.area && cube.nodeId === preferred))
+      best = { ...box, area, cube };
   }
   return best;
+};
+
+export const largestSkullProjection = (
+  expr: AuditObb,
+  cubes: readonly AuditObb[],
+  parents?: ReadonlyMap<string, string | null>,
+) => selectSkull(expr.nodeId, expr, cubes, parents);
+
+// Translation preserves projected area. Cache the first maximum for this
+// orientation, then reproject relative to the stamp and prefer itself on ties.
+export const indexSkulls = (scene: AuditSceneGeometry) => {
+  const solids = scene.obbs.filter((o) => !o.isPlane);
+  const winners = new Map<string, AuditObb>();
+  return (frame: AuditObb, source: AuditObb) => {
+    const key = JSON.stringify([frame.parentId, frame.ax, frame.ay]);
+    let winner = winners.get(key);
+    if (!winner) {
+      winner = selectSkull(null, frame, solids, scene.boneParents)?.cube;
+      if (!winner) return;
+      winners.set(key, winner);
+    }
+    return largestSkullProjection(
+      frame,
+      winner === source ? [source] : [winner, source],
+      scene.boneParents,
+    );
+  };
 };
 
 const evaluatePinprickEyeSlot = (

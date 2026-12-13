@@ -1,5 +1,6 @@
 ashfox 1
 model climbing_gecko {
+import "std/model/face/expressions" as lids;
 import "./finishes/climbing_gecko.ashfox" as inks;
 export rig contract HeroRig{
  joint root{parent=none;role=root;channels=rotation;}
@@ -43,7 +44,7 @@ export component HeroForm{
     cube skull{origin=(-4u,1u,-11u);size=(8u,4u,5u);surface=finish.skull;}
     cube jaw{origin=(-2.5u,1u,-12u);size=(5u,1u,1u);surface=finish.jaw;}
     cube snout{origin=(-3u,2u,-13u);size=(6u,2u,3u);surface=finish.snout;pivot=(0,3u,-11.5u);rotation=(-10deg,0,0);}
-    expression_slot gaze{origin=(4u,2u,-10.5u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze;}
+    expression_slot gaze{origin=(4u,2u,-10.5u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
    }
    bone left_fore{
     cube left_fore_thigh{origin=(-7u,1u,-5u);size=(5u,2u,3u);surface=finish.left_fore_thigh;pivot=(-4.5u,2.0u,-3.5u);rotation=(0,18deg,0);}
@@ -85,6 +86,9 @@ export component HeroForm{
 }
 export motion climb for HeroRig {
  duration=2s;fps=24;loop=loop;
+ expression gaze {
+   at 1.37s..1.42s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+ }
  track head.rotation{
   key 0s=(0,0,0)linear;
   key 0.5s=(8deg,14deg,0)linear;
@@ -137,6 +141,10 @@ export motion climb for HeroRig {
 }
 export motion idle for HeroRig {
  duration=3s;fps=24;loop=loop;
+ expression gaze {
+   at 0.84s..0.887s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+   at 1.27s..1.304s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;
+ }
  track head.rotation{
   key 0s=(0,0,0)linear;
   key 1.5s=(3deg,5deg,0)linear;
@@ -173,7 +181,7 @@ export motion idle for HeroRig {
   key 3s=(0,0,0)linear;
  }
 }
-  settings { density = 16; forward = north; profile = creature; crowd = true; }
+  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
 motions=[idle,climb];
 use HeroForm as body{rigging=HeroRig;finish=inks.hero_paint;}

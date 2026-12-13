@@ -1,5 +1,6 @@
 ashfox 1
 model orchard_automaton {
+import "std/model/face/expressions" as lids;
 import "./finishes/orchard_automaton.ashfox" as inks;
 export rig contract HeroRig{
  joint root{parent=none;role=root;channels=rotation;}
@@ -41,7 +42,7 @@ export component HeroForm{
     cube apple{origin=(-4u,12u,4u);size=(3u,2u,3u);surface=finish.apple;mirror_x=other_apple;pivot=(-2.5u,13u,5.5u);rotation=(12deg,14deg,0);}
     bone dome{
      cube hood{origin=(-4u,15u,-3u);size=(8u,6u,6u);surface=finish.hood;}
-     expression_slot gaze{origin=(3u,16.5u,-3u);size=(6u,3u);u_axis=(-1u,0,0);v_axis=(0,1u,0);neutral=finish.gaze;}
+     expression_slot gaze{origin=(3u,16.5u,-3u);size=(6u,3u);u_axis=(-1u,0,0);v_axis=(0,1u,0);neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
      cube stalk{origin=(0,21u,0);size=(1u,4u,1u);surface=finish.stalk;pivot=(0.5u,22.5u,0.5u);rotation=(-16deg,0,0);}
      cube leaf{origin=(-4u,22u,-1u);size=(5u,1u,3u);surface=finish.leaf;pivot=(-1.5u,22.5u,0.5u);rotation=(24deg,32deg,0);}
     }
@@ -65,6 +66,9 @@ export component HeroForm{
 }
 export motion harvest for HeroRig {
  duration=2s;fps=24;loop=loop;
+ expression gaze {
+   at 0.76s..0.802s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+ }
  track chassis.rotation{
   key 0s=(0,0,0)linear;
   key 0.5s=(-5deg,12deg,0)linear;
@@ -103,6 +107,9 @@ export motion harvest for HeroRig {
 }
 export motion idle for HeroRig {
  duration=3s;fps=24;loop=loop;
+ expression gaze {
+   at 1.62s..1.665s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0s;
+ }
  track chassis.rotation{
   key 0s=(0,0,0)linear;
   key 1.5s=(-2deg,4deg,0)linear;
@@ -129,7 +136,7 @@ export motion idle for HeroRig {
   key 3s=(0,0,0)linear;
  }
 }
-  settings { density = 16; forward = north; profile = prop; crowd = true; }
+  settings { density = 16; forward = north; profile = prop; crowd = true; crowd_fps = 60; }
 skeleton=HeroFrame;
 motions=[idle,harvest];
 use HeroForm as body{rigging=HeroRig;finish=inks.hero_paint;}

@@ -1,3 +1,4 @@
+import { roundedScalar } from './scalar';
 import { SOUND_SOURCE_KINDS } from './readSource';
 import {
   createLineTable,
@@ -8,7 +9,7 @@ import {
 import type { SoundRecipe } from './contract';
 import { readRecipe } from './read';
 import { soundDidYouMean } from './validate';
-import { applySoundDefaults, parseParamBlock } from './soundParams';
+import { applySoundDefaults, parseParamBlock, type SoundParameter } from './soundParams';
 import { SoundCursor, parseEnumIdent, soundAssignments } from './sourceBlock';
 import { parseUnitScalar, readNumberAndUnit, type ParamEntry, type UnitDim } from './soundUnits';
 import {
@@ -34,7 +35,7 @@ export interface SoundImportDecl {
   readonly pathSpan: LineTableSpan;
   readonly path: string;
   readonly alias: string;
-  readonly params?: Readonly<Record<string, ParamEntry>>;
+  readonly params?: Readonly<Record<string, SoundParameter>>;
 }
 export interface SoundNamedDecl {
   readonly exported: boolean;
@@ -55,7 +56,7 @@ export interface SoundSourceUnit {
   readonly id: string;
   readonly imports: readonly SoundImportDecl[];
   readonly hookAliases?: readonly string[];
-  readonly params: Readonly<Record<string, ParamEntry>>;
+  readonly params: Readonly<Record<string, SoundParameter>>;
   readonly designs?: Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>;
   readonly pendingDesigns?: readonly PendingSoundDesign[];
   readonly outputs: readonly SoundOutputRaw[];
@@ -84,7 +85,7 @@ const parsePreview = (cursor: SoundCursor, start: number): SoundPreviewDraft => 
     cursor.take('=');
     const next = cursor.peek();
     if (next === '"') out[k] = cursor.stringLiteral();
-    else if (!/^[a-zA-Z_]/.test(next)) out[k] = parseUnitScalar(cursor, 'raw');
+    else if (!/^[a-zA-Z_]/.test(next)) out[k] = roundedScalar(parseUnitScalar(cursor, 'raw'));
     else {
       const w = cursor.dotted();
       out[k] = w === 'true' ? true : w === 'false' ? false : w;
@@ -133,13 +134,15 @@ interface SoundUnitDraft {
   readonly kind: 'sound' | 'module';
   readonly imports: SoundImportDecl[];
   readonly aliases: Set<string>;
-  readonly params: Record<string, ParamEntry>;
+  readonly params: Record<string, SoundParameter>;
   readonly designs: Record<string, Record<string, ParamEntry>>;
   readonly pendingDesigns: PendingSoundDesign[];
   readonly outputs: SoundOutputRaw[];
   readonly previews: SoundPreviewDraft[];
   readonly voices: SoundNamedDecl[];
   readonly sequences: SoundNamedDecl[];
+  readonly sequenceNames: Set<string>;
+  readonly voiceNames: Set<string>;
   readonly body: Record<string, unknown>;
   seenNonImport: boolean;
 }
@@ -161,7 +164,9 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
     : cursor.fail(
         `unknown voice source type "${rawType}"${soundDidYouMean(rawType, SOUND_SOURCE_KINDS)}`,
       );
-  if (draft.voices.some((d) => d.id === id)) cursor.fail(`duplicate voice ${id}`);
+  if (draft.voiceNames.has(id)) cursor.fail(`duplicate voice ${id}`);
+  draft.voiceNames.add(id);
+  cursor.spans.set(`recipe.voices[${draft.voices.length}]`, cursor.offset);
   draft.voices.push({
     exported,
     id,
@@ -172,7 +177,10 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
 const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {
   checkExportScope(cursor, exported, draft);
   const id = cursor.name();
-  if (draft.sequences.some((d) => d.id === id)) cursor.fail(`duplicate seq ${id}`);
+  if (draft.sequenceNames.has(id)) cursor.fail(`duplicate seq ${id}`);
+  draft.sequenceNames.add(id);
+  const path = `recipe.sequences[${draft.sequences.length}]`;
+  cursor.spans.set(path, cursor.offset);
   if (cursor.tryTake('=')) {
     // `seq <id> = alias.seq_id;` instantiates an exported module sequence in the owning unit.
     if (exported) cursor.fail('sound.seq-reference: export seq requires a body');
@@ -184,7 +192,7 @@ const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitD
     draft.sequences.push({ exported, id, value: { $seq: ref } });
     return;
   }
-  draft.sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`) });
+  draft.sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`, path) });
 };
 
 const LEGACY_TOP_KEYS = new Set(
@@ -286,7 +294,7 @@ const parseDesignFieldValue = (cursor: SoundCursor): ParamEntry | null => {
   if (/^[a-zA-Z_]/.test(next)) return parseDesignWordValue(cursor);
   if (!/^[-+0-9.]/.test(next)) return null;
   const { num, unit } = readNumberAndUnit(cursor);
-  return cursor.peek() === ';' ? { value: num, ...(unit ? { unit } : {}) } : null;
+  return cursor.peek() === ';' ? { value: Number(num), ...(unit ? { unit } : {}) } : null;
 };
 
 const readToSemicolon = (cursor: SoundCursor): string => {
@@ -328,7 +336,14 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
     const val = parseDesignFieldValue(cursor);
     if (val !== null && cursor.tryTake(';')) {
       fields[field] = val;
-      rawDesigns[field] = literalEntryToDesignAst(val, fieldType, valStart);
+      rawDesigns[field] =
+        typeof val.value === 'number'
+          ? parseSoundDesignFieldExpr(
+              cursor.source.slice(valStart, cursor.offset - 1),
+              fieldType,
+              valStart,
+            )
+          : literalEntryToDesignAst(val, fieldType, valStart);
       continue;
     }
     cursor.offset = valStart;
@@ -393,6 +408,8 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     previews: [],
     voices: [],
     sequences: [],
+    sequenceNames: new Set(),
+    voiceNames: new Set(),
     body: Object.create(null),
     seenNonImport: false,
   };
@@ -410,7 +427,7 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
     },
     draft.imports.length > 0,
   );
-  const { pendingDesigns, ...unitDraft } = draft;
+  const { pendingDesigns, sequenceNames: _seq, voiceNames: _voices, ...unitDraft } = draft;
   return {
     ...unitDraft,
     previews: locateSoundPreviews(draft.previews, source),
@@ -429,14 +446,14 @@ export const parseSoundDocument = (source: string, file = 'sound.ashfox') => {
   try {
     const voices = unit.voices.map((v) => ({ ...v.value, id: v.id })),
       sequences = unit.sequences.map((s) => ({ ...s.value, id: s.id }));
-    const raw = applySoundDefaults(
+    const input = applySoundDefaults(
       { ...unit.body, id: unit.id, voices, sequences },
       unit.params,
       (m) => {
         throw new Error(m);
       },
     );
-    return { recipe: readRecipe(raw), report: unit.report };
+    return { recipe: readRecipe(input.raw), report: unit.report };
   } catch (error) {
     return unit.report(error);
   }

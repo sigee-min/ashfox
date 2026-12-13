@@ -1,3 +1,4 @@
+import { verifyDoors } from './doorconnections';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 
@@ -20,6 +21,8 @@ import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { roadSurfaceAt, surfaceIndexOf } from '../../src/compiler/world/roadSurface';
+
+verifyDoors();
 
 type Settlement = WorldProduct['settlements'][number];
 type Village = NonNullable<Settlement['village']>;
