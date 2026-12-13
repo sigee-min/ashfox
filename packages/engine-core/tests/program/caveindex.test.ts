@@ -284,6 +284,40 @@ const testNetworks = () => {
   assert.equal(falls([river('outside', 5.51)]).length, 0);
   assert.equal(falls([], 4)[0]!.riverId, 'cenote');
 };
+const testFractionalBinEdges = () => {
+  const center = [-2.2, 0, 0] as const;
+  const chamber = { ...cave.chambers[0]!, center, skylight: 6.7, waterLevel: 0 };
+  const mine = { ...cave, entrance: center, radius: 6.2, chambers: [chamber] };
+  const portal = { ...spec, entrance: [6, 0, 0] as const };
+  const roads = [road('stone', 8), road('dirt', 0)];
+  const rivers = [river('outside', 8.000000000000002), river('rim', 8)];
+  const sockets = [socket('edge', -1e-16), socket('closer', 6)];
+
+  // Scan in authored order without rounding the search extent to bins.
+  const distance = ([x, , z]: readonly [number, number, number]) =>
+    Math.hypot(x - center[0], z - center[2]);
+  const surface = roads.find((r) => r.points.some((p) => distance(p) <= mine.radius + 4))?.surface;
+  const stream = rivers
+    .flatMap((r) => r.points.map((p) => ({ id: r.id, d: distance(p), y: p[1] })))
+    .filter(
+      ({ d, y }) =>
+        d >= chamber.skylight * 0.7 && d <= chamber.skylight + 3.5 && y - chamber.waterLevel >= 3,
+    )
+    .sort((a, b) => a.d - b.d)[0];
+  const dock = sockets.find(
+    ({ position }) =>
+      Math.hypot(portal.entrance[0] - position[0], portal.entrance[2] - position[2]) <= 6,
+  );
+  assert.deepEqual(
+    {
+      surface: attachRoadSurfacesToCaves([mine], roads)[0]!.portals[0]!.roadSurface,
+      riverId: detectCenoteWaterfalls([mine], rivers, grid().fill(NaN), 129, 128)[0]?.riverId,
+      dock: reserveCaveRaster([portal], sockets, 129, 128, 1)[0]!.entrance,
+    },
+    { surface, riverId: stream?.id, dock },
+  );
+};
+
 const testRemoteNetworks = (n: number) => {
   const caves = Array.from({ length: n }, () => cave);
   const roads = Array.from({ length: n }, (_, i) => road('stone', 100 + i));
@@ -340,6 +374,7 @@ testDocks();
 testPaths();
 testOpenings();
 testNetworks();
+testFractionalBinEdges();
 for (const n of [64, 128]) {
   testRemoteSockets(n, true);
   testRemoteSockets(n, false);

@@ -2,7 +2,8 @@ import type { WorldCaveSpec } from '../../project/world/contract';
 import { WORLD_CAVE_MAX_RASTER_CELLS } from '../../project/world/limits';
 import { failWorldBounds } from '../../project/world/parseSpec';
 import type { WorldSubterraneanSocket } from './contract';
-import { WorldSpatialBins, radiusBounds } from './spatialBins';
+import { WorldSpatialBins } from './spatialBins';
+import { conservativeAround } from './subCoverage';
 import { branchRadius } from './subPortals';
 
 type Point = readonly [number, number, number];
@@ -66,7 +67,7 @@ export const reserveCaveRaster = (
     const portal = (point: Point, radius: number, label: string, span = spec.span) => {
       const [x, , z] = point;
       const socket = bins.findFirst(
-        radiusBounds(x, z, DOCK_RADIUS),
+        conservativeAround(x, z, DOCK_RADIUS),
         (sk) => Math.hypot(x - sk.position[0], z - sk.position[2]) <= DOCK_RADIUS,
       );
       const reach = radius + (APRON_INSET + APRON_BLEND);

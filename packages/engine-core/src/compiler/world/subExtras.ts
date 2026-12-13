@@ -11,7 +11,8 @@ import type {
   WorldWaterfall,
 } from './contract';
 import type { WorldLightEnclosure } from './contractWorldEnv';
-import { WorldReachTieredBins, WorldSpatialBins, radiusBounds } from './spatialBins';
+import { WorldReachTieredBins, WorldSpatialBins } from './spatialBins';
+import { conservativeAround } from './subCoverage';
 import { type HeightGrid, sampleGridBilinear } from './noise';
 
 const LIGHT_COLOR: Readonly<Record<WorldCaveLighting, string>> = {
@@ -139,7 +140,7 @@ export const attachRoadSurfacesToCaves = (
     const [x, , z] = c.entrance;
     const reach = c.radius + 4;
     const hitRoad = bins.findFirst(
-      radiusBounds(x, z, reach),
+      conservativeAround(x, z, reach),
       ({ point }) => Math.hypot(point[0] - x, point[2] - z) <= reach,
     )?.owner;
     if (!hitRoad) return c;
@@ -168,7 +169,8 @@ const findChamberRimStream = (
   let riverId = 'cenote';
   let width = 2.0;
   const reach = ch.skylight + 3.5;
-  for (const { owner: r, point: p } of streams.queryRadius(ch.center[0], ch.center[2], reach)) {
+  const bounds = conservativeAround(ch.center[0], ch.center[2], reach);
+  for (const { owner: r, point: p } of streams.query(bounds)) {
     const d = Math.hypot(p[0] - ch.center[0], p[2] - ch.center[2]);
     if (d >= ch.skylight * 0.7 && d <= reach && p[1] - poolY >= 3.0 && d < bestDist) {
       bestDist = d;
