@@ -179,12 +179,12 @@ for (const s of crowded) {
   testInvalidSeedsAndEndpoints(city, s);
 }
 
-// Captured with the exhaustive compiler at 5f6b58bec4.
+// Captured with the exhaustive village compiler after locked-pad river routing at 46fcd034ab.
 assert.equal(
   createHash('sha256')
     .update(JSON.stringify([city.worldState.life?.animals, city.worldState.life?.residents]))
     .digest('hex'),
-  'a9c58d223b98bbcbb07799351d5845f3434f309f6769ae351dd1e227c33296ba',
+  '0453240e42056752df4f98290d294cbe887678008f3f3b1023ff0f98ff433f7d',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.
