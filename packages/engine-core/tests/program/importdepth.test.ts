@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { SourceInputError } from '../../src/project/source/failure';
 import { prepareDirectorySound } from '../../src/compiler/directory/sound';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
@@ -31,12 +32,33 @@ const walkers = {
   sound: (files: Files) => prepareDirectorySound(files, entry),
   sprite: (files: Files) => {
     const { result } = compileDirectorySprite(files, entry, new Map());
-    if (!result.ok) throw new Error(result.diagnostics[0]!.actual);
+    if (!result.ok) throw new SourceInputError(result.diagnostics[0]!);
   },
   structure: (files: Files) => compileDirectoryStructure(files, entry, () => assert.fail(), []),
 };
 
 for (const [grammar, walk] of Object.entries(walkers)) {
+  for (const spec of ['bare.ashfox', './bad//unit.ashfox', '../escape.ashfox']) {
+    const files: Files = new Map();
+    add(files, 'root', ['nested']);
+    const path = 'nested.ashfox';
+    const source = `ashfox 1
+module nested {
+  import "${spec}" as dep;
+}`;
+    files.set(path, { path, source });
+    assert.throws(
+      () => walk(files),
+      (error: unknown) => {
+        assert.ok(error instanceof SourceInputError);
+        assert.equal(error.detail.file, path);
+        assert.ok(error.detail.code.startsWith(grammar + '.'));
+        const span = error.detail.span!;
+        assert.equal(source.slice(span.start.offset, span.end.offset), JSON.stringify(spec));
+        return true;
+      },
+    );
+  }
   const depthError =
     grammar === 'sound'
       ? /unit32\.ashfox: sound\.depth: Import depth exceeds 32/

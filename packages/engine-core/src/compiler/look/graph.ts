@@ -1,3 +1,4 @@
+import type { SourceImport } from '../../project/program/syntax/blockAst';
 import { addUniqueImport } from '../../project/program/syntax/blockLowering';
 import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
@@ -32,7 +33,7 @@ const bindImports = (
   resolve: ResolvePath,
   visit: (file: string) => void,
 ) => {
-  const imports: { path: string; alias: string }[] = [];
+  const imports: SourceImport[] = [];
   const aliases = new Set<string>();
   for (const stmt of statements) {
     if (stmt.kind !== 'import') continue;
@@ -50,7 +51,7 @@ const bindImports = (
 const extractUnit = (
   file: string,
   statements: ReturnType<typeof parseModule>,
-  imports: readonly { path: string; alias: string }[],
+  imports: readonly SourceImport[],
 ) => {
   const { designs, checks } = extractExportedDesignData(
     statements,
@@ -77,7 +78,7 @@ export const evaluateLookGraph = (
   const sources = new Map([[root, source]]);
   const bound = new Map<
     string,
-    { statements: ReturnType<typeof parseModule>; imports: { path: string; alias: string }[] }
+    { statements: ReturnType<typeof parseModule>; imports: SourceImport[] }
   >();
   const depth = new ImportDepth(
     (path) => fail('acyclic look imports', `import cycle at ${path}`),

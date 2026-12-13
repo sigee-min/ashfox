@@ -7,6 +7,7 @@ import type {
   AshfoxBlock,
   AshfoxExpr,
   AshfoxImportStmt,
+  SourceImport,
   AshfoxNumberExpr,
   AshfoxStatement,
   AshfoxTopDecl,
@@ -254,14 +255,14 @@ export const registerImportAlias = (
 
 /** Records an import declaration while rejecting duplicate aliases in the same unit. */
 export const addUniqueImport = (
-  imports: { path: string; alias: string }[],
+  imports: SourceImport[],
   aliases: Set<string>,
   stmt: AshfoxImportStmt,
   file: string,
   fail: FailBlockSyntax,
 ): void => {
   registerImportAlias(aliases, stmt, file, fail);
-  imports.push({ path: stmt.path, alias: stmt.alias });
+  imports.push({ path: stmt.path, alias: stmt.alias, pathSpan: stmt.pathSpan });
 };
 
 /** Validates a 3-element tuple/array and maps each component via a domain strategy callback. */

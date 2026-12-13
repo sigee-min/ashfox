@@ -1,3 +1,5 @@
+import { StructureInputError } from '../../project/structure/contract';
+import { assetImportResolver } from './imports';
 import type { CompiledModel } from '../../model/compiled';
 import { joinPackagePath, resolveWorkspaceImport } from '../../project/directory/closure';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
@@ -13,11 +15,10 @@ import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import type { CachedCustomModel } from './cache';
 
 /** Resolves either a virtual `"std/..."` import or a relative structure `.ashfox` path. */
-export const resolveStructureImportPath = (owner: string, target: string): string => {
-  const resolved = resolveWorkspaceImport([], owner, target, false);
-  if (!resolved) throw new Error(`Invalid structure import: ${target}`);
-  return resolved;
-};
+export const resolveStructureImportPath = assetImportResolver(
+  'structure.import',
+  StructureInputError,
+);
 
 const resolveModelImport = (
   packages: DirectoryWorkspace['packages'],

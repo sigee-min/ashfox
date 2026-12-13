@@ -1,3 +1,4 @@
+import { assetImportResolver } from './imports';
 import { ImportDepth } from './importDepth';
 import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
 import { SpriteInputError } from '../../project/sprite/contract';
@@ -6,30 +7,13 @@ import { copySourceSpans } from '../../project/source/spans';
 import type { DirectoryFile } from '../../project/directory/contract';
 import { lowerDesignValue } from '../../project/program/syntax/designBuiltins';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
-import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { sha256Digest } from '../../provenance/digest';
 import { countNonEmptySourceLines } from '../sourceLines';
 import { compileSpriteDocument } from '../sprite/compile';
 import type { SpriteProduct } from '../sprite/contract';
 import type { DirectoryWorkspaceCache, SpriteModuleLookup } from './cache';
 
-const relative = (owner: string, target: string): string => {
-  if (isVirtualLibrarySpecifier(target)) return virtualLibraryLogicalPath(target);
-  if (!target.startsWith('./') && !target.startsWith('../'))
-    throw new Error('Sprite imports must be relative .ashfox paths');
-  if (!target.endsWith('.ashfox') || /[\\\x00-\x1f]/.test(target))
-    throw new Error('Invalid sprite import');
-  const parts = owner.split('/').slice(0, -1);
-  for (const p of target.split('/')) {
-    if (p === '.') continue;
-    if (p === '..') {
-      if (!parts.length) throw new Error('Import escapes root');
-      parts.pop();
-    } else if (!p) throw new Error('Empty import path component');
-    else parts.push(p);
-  }
-  return parts.join('/');
-};
+const relative = assetImportResolver('sprite.resolve', SpriteInputError);
 
 type DeclarationKind = 'masks' | 'materials';
 
@@ -106,7 +90,7 @@ const visitUnit = (graph: SpriteGraph, path: string): void => {
     graph.parsed.set(path, unit);
     if (path !== graph.entry && unit.kind !== 'module')
       throw new Error('Import must refer to a module: ' + path);
-    for (const dependency of unit.imports) visitUnit(graph, relative(path, dependency.path));
+    for (const dependency of unit.imports) visitUnit(graph, relative(path, dependency));
     graph.units.set(path, unit);
     indexUnitLookups(graph, path, unit);
   });

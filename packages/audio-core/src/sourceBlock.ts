@@ -7,6 +7,7 @@ import {
   type DeclarationExpression,
   type DeclSchema,
   positionInLineTable,
+  spanInLineTable,
   readAshfoxIdent,
   readAshfoxString,
   skipAshfoxSpace,
@@ -76,6 +77,12 @@ export class SoundCursor {
     if (!ident) return this.fail('expected identifier');
     this.take(ident);
     return ident;
+  }
+  stringWithSpan() {
+    this.space();
+    const start = this.offset;
+    const value = this.stringLiteral();
+    return { value, span: spanInLineTable(this.lineTable, start, this.offset) };
   }
   stringLiteral(): string {
     this.space();
