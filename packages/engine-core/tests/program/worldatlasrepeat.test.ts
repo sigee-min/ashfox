@@ -1,13 +1,9 @@
+import { testLayer, testSlotCount } from '../support/atlas';
+import { testAtlas, testTiles, records } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-import {
-  ATLAS_POM_DEPTH_M,
-  ATLAS_SLOT_COUNT,
-  buildTerrainPbrAtlas,
-  compileTerrainTileSurfaces,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+
 import {
   slotTileOrigin,
   terrainAtlasSpec,
@@ -23,13 +19,13 @@ const firstBakes = new Map<number, readonly string[]>();
 const assertHeightBytes = (tilePx: (typeof TILE_SIZES)[number], png: Uint8Array): void => {
   const decoded = decodePngBytesRgba(png);
   assert.ok(decoded);
-  const spec = terrainAtlasSpec(tilePx, ATLAS_SLOT_COUNT);
-  const surfaces = compileTerrainTileSurfaces(tilePx);
+  const spec = terrainAtlasSpec(tilePx, testSlotCount);
+  const surfaces = testTiles(tilePx);
   for (const tile of ['moss', 'prop_metal', 'arch_stone_brick', 'arch_neon_cyan']) {
-    const slot = resolveAnyTileLayer(tile);
+    const slot = testLayer(tile);
     const [x0, y0] = slotTileOrigin(spec, slot);
     const { height, reliefDepthM } = surfaces.get(tile)!;
-    assert.equal(ATLAS_POM_DEPTH_M[slot], reliefDepthM, `${tile} POM depth`);
+    assert.equal(records[slot]!.recipe.value.relief, reliefDepthM, `${tile} POM depth`);
     const heightScale = 1 / reliefDepthM;
     for (let y = 0; y < tilePx; y += 1) {
       for (let x = 0; x < tilePx; x += 1) {
@@ -48,7 +44,7 @@ const assertHeightBytes = (tilePx: (typeof TILE_SIZES)[number], png: Uint8Array)
 // change as the optimizer warms up cannot become the next expected result.
 for (let bake = 1; bake <= BAKE_PAIRS * 2; bake += 1) {
   for (const tilePx of TILE_SIZES) {
-    const atlas = buildTerrainPbrAtlas({ blocks: { tilePx } });
+    const atlas = testAtlas({ blocks: { tilePx } });
     const hashes = PNG_KEYS.map((key) =>
       createHash('sha256').update(atlas[key].bytes).digest('hex'),
     );

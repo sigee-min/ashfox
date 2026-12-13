@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -17,7 +18,7 @@ const relativePosix = (owner: string, spec: string): string =>
 
 const compileStructure = (source: string, filePath: string): StructureProduct => {
   const units = new Map([[filePath, parseStructureSource(source, filePath)]]);
-  return compileStructureUnits(filePath, units, {}, relativePosix);
+  return compileStructureUnits(testSurfaces, filePath, units, {}, relativePosix);
 };
 
 interface BinaryMaterializationStats {

@@ -1,3 +1,4 @@
+import { testSurfaces } from '../../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureDesignVariants,
@@ -42,7 +43,13 @@ structure repeat_test {
     set { at = (1b, 2b, 3b); block = oak; }
   }
 }`;
-  const product = compileStructureUnits(repeatFile, unitsOf(source, repeatFile), {}, relPosix);
+  const product = compileStructureUnits(
+    testSurfaces,
+    repeatFile,
+    unitsOf(source, repeatFile),
+    {},
+    relPosix,
+  );
   const { blocks, palette } = decodeStructureNbt(product.nbt);
   assert.equal(blocks.length, positions.length, `count = ${count} emits one block per iteration`);
   assert.deepEqual(
@@ -73,6 +80,7 @@ structure gated_test {
 }`;
 const gatedFile = 'trees/gated_test.ashfox';
 const gated = compileStructureDesignVariants(
+  testSurfaces,
   gatedFile,
   unitsOf(gatedSource(), gatedFile),
   {},
@@ -96,6 +104,7 @@ for (const [design, kept, gone] of [
 }
 // A zero count is a deterministic no-op: recompiling the gated-off design is byte-identical.
 const regated = compileStructureDesignVariants(
+  testSurfaces,
   gatedFile,
   unitsOf(gatedSource(), gatedFile),
   {},
@@ -109,7 +118,7 @@ const repeatErr = (source: string, kind: 'parse' | 'eval', expected: RegExp, wha
     () =>
       kind === 'parse'
         ? parseStructureSource(source, gatedFile)
-        : compileStructureUnits(gatedFile, unitsOf(source, gatedFile), {}, relPosix),
+        : compileStructureUnits(testSurfaces, gatedFile, unitsOf(source, gatedFile), {}, relPosix),
     (e: unknown) =>
       e instanceof StructureInputError &&
       e.detail.file === gatedFile &&
@@ -146,6 +155,7 @@ for (const [expr, got] of [
 assert.throws(
   () =>
     compileStructureUnits(
+      testSurfaces,
       gatedFile,
       unitsOf(gatedSource('sk', ' stray = "minecraft:stone";'), gatedFile),
       {},
@@ -178,6 +188,7 @@ structure gated_test {
   repeat { axis = y; count = mk; place birch_stem { at = (0b, 0b, 0b); rotate = 0; } }
 }`;
 const prefabGated = compileStructureDesignVariants(
+  testSurfaces,
   gatedFile,
   unitsOf(prefabGatedSource(), gatedFile),
   {},
@@ -195,6 +206,7 @@ for (const [design, gone] of [
 assert.throws(
   () =>
     compileStructureUnits(
+      testSurfaces,
       gatedFile,
       unitsOf(
         prefabGatedSource('\n  prefab stray_stump { set { at = (4b, 0b, 4b); block = oak; } }'),
@@ -247,7 +259,7 @@ const compileStatic = (root = staticRoot, parts = staticParts) => {
     ...moduleUnit,
     prefabs: moduleUnit.prefabs.map((p) => ({ ...p, exported: p.id === 'live' || p.id === 'off' })),
   });
-  return compileStructureUnits(gatedFile, units, {}, relPosix);
+  return compileStructureUnits(testSurfaces, gatedFile, units, {}, relPosix);
 };
 assert.equal(decodeStructureNbt(compileStatic().nbt).blocks.length, 1);
 for (const [root, parts, code] of [

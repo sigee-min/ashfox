@@ -1,3 +1,13 @@
+import {
+  cameraSpec,
+  lookSpec,
+  ambientSpec,
+  ambienceSpec,
+  waterSpec,
+  INDEX_SOURCE,
+  INDEX_PATH,
+  STD_INDEX,
+} from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,19 +26,10 @@ import { compileShowcaseWorld } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import { district } from '../support/district';
 import { linkedRooms, streamProbe } from '../support/acoustic';
-import {
-  WORLD_AMBIENCE_STD_MODULE,
-  WORLD_AMBIENT_STD_MODULE,
-  WORLD_IMPLICIT_STD_MODULES,
-  CAMERA_STD_MODULE,
-  WORLD_LOOK_STD_MODULE,
-  WORLD_WATER_STD_MODULE,
-  extractSourceImports,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
+const STD_AMBIENT_PATH = virtualLibraryLogicalPath(ambientSpec);
 const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
   'utf8',
@@ -69,26 +70,26 @@ const maxPerChunk = (
 
 // 1. Canonical implicit world std modules and ambient module resolution.
 const testAmbientModuleResolution = (): void => {
-  assert.deepEqual(WORLD_IMPLICIT_STD_MODULES, [
-    WORLD_LOOK_STD_MODULE,
-    WORLD_AMBIENT_STD_MODULE,
-    CAMERA_STD_MODULE,
-    WORLD_WATER_STD_MODULE,
-    WORLD_AMBIENCE_STD_MODULE,
+  assert.deepEqual(extractSourceImports(INDEX_SOURCE), [
+    lookSpec,
+    ambientSpec,
+    cameraSpec,
+    waterSpec,
+    ambienceSpec,
+    'std/world/surface/terrain',
+    'std/world/surface/structure',
   ]);
   const probeSrc = 'ashfox 1\nworld probe { terrain { size = 64u; chunk_size = 64u; seed = 1; } }';
-  assert.ok(extractSourceImports(probeSrc).includes(WORLD_AMBIENT_STD_MODULE));
-  assert.ok(
-    inspectNativeSource(probeSrc, 'probe.ashfox').imports.includes(WORLD_AMBIENT_STD_MODULE),
-  );
+  assert.ok(extractSourceImports(probeSrc).includes(STD_INDEX));
+  assert.ok(inspectNativeSource(probeSrc, 'probe.ashfox').imports.includes(STD_INDEX));
   assert.ok(
     worldSourceImports(parseWorldSource(probeSrc, 'probe.ashfox')).some(
-      (i) => i.path === WORLD_AMBIENT_STD_MODULE,
+      (i) => i.path === STD_INDEX,
     ),
   );
 
   const { ambient, modulePath } = resolveWorldAmbient('probe.ashfox', (p) =>
-    p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+    p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
   );
   assert.equal(modulePath, STD_AMBIENT_PATH);
   for (const id of AMBIENT_PRESET_IDS) {
@@ -102,21 +103,31 @@ const testAmbientModuleResolution = (): void => {
   assert.ok(ambient.propRules.village_fountain?.some((r) => r.preset === 'splash'));
 
   // Fail-closed error paths: missing module, bad prop id, bad stage token.
-  assert.throws(() => resolveWorldAmbient('probe.ashfox', () => undefined), WorldInputError);
   assert.throws(
     () =>
-      resolveWorldAmbient('probe.ashfox', () =>
-        STD_AMBIENT_SOURCE.replace('village_hearth:', 'nonexistent_prop_id:'),
+      resolveWorldAmbient('probe.ashfox', (lookup) =>
+        lookup === INDEX_PATH ? INDEX_SOURCE : undefined,
       ),
     WorldInputError,
   );
   assert.throws(
     () =>
-      resolveWorldAmbient('probe.ashfox', () =>
-        STD_AMBIENT_SOURCE.replace(
-          'stage_mask: string = "night";',
-          'stage_mask: string = "midnight";',
-        ),
+      resolveWorldAmbient('probe.ashfox', (lookup) =>
+        lookup === INDEX_PATH
+          ? INDEX_SOURCE
+          : STD_AMBIENT_SOURCE.replace('village_hearth:', 'nonexistent_prop_id:'),
+      ),
+    WorldInputError,
+  );
+  assert.throws(
+    () =>
+      resolveWorldAmbient('probe.ashfox', (lookup) =>
+        lookup === INDEX_PATH
+          ? INDEX_SOURCE
+          : STD_AMBIENT_SOURCE.replace(
+              'stage_mask: string = "night";',
+              'stage_mask: string = "midnight";',
+            ),
       ),
     WorldInputError,
   );
@@ -144,7 +155,11 @@ const testWorldManifestClosedSchema = (): void => {
     worldState: { defaultStage: 'noon', timeStages: [], life },
   });
   const { ambient } = resolveWorldAmbient('wire.ashfox', (p) =>
-    p === virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE) ? STD_AMBIENT_SOURCE : undefined,
+    p === INDEX_PATH
+      ? INDEX_SOURCE
+      : p === virtualLibraryLogicalPath(ambientSpec)
+        ? STD_AMBIENT_SOURCE
+        : undefined,
   );
   const validEmitters = [
     {

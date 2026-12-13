@@ -17,7 +17,7 @@ import {
   type TreeSpeciesId,
 } from '../../src/compiler/world/treeCatalog';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
-import { LEAF_SPECIES_IDS } from '../../src/textures/procedural/leafBlockAtlas';
+import { LEAF_SPECIES_IDS } from '../../src/compiler/structure/tiles/treeBlocks';
 import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 

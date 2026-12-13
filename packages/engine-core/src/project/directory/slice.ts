@@ -1,5 +1,5 @@
 import { compareText } from '@ashfox/internal-contracts';
-import { buildStdPackageEntry, isStdLibraryLogicalPath } from '../stdlib/resolve';
+import { buildStdPackageEntry, isStdLibraryLogicalPath, isStdAssetPath } from '../stdlib/resolve';
 import {
   ASHFOX_PACKAGE_FORMAT,
   ASHFOX_PACKAGE_VERSION,
@@ -169,6 +169,16 @@ const selections = new WeakMap<
     readonly modules: (paths: ReadonlySet<string>) => ModuleDeclaration[];
   }
 >();
+
+export const withStandardAssets = (
+  packages: DirectoryWorkspace['packages'],
+  paths: Iterable<string>,
+): DirectoryWorkspace['packages'] => {
+  const selected = [...paths];
+  if (!selected.some(isStdAssetPath)) return packages;
+  const std = buildStdPackageEntry(selected)!;
+  return [...packages.filter((p) => p.name !== 'std'), std];
+};
 
 const slicePackage = (
   pkg: WorkspacePackage,

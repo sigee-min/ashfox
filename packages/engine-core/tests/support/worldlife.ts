@@ -1,3 +1,4 @@
+import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from './defaults';
 import { worldLifeModels } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,19 +12,16 @@ import {
 import { NPC_CLIP_ORDER, NPC_CLIP_ROWS, syntheticNpcKit } from './npckit';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
-import {
-  WORLD_AMBIENT_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
+const STD_AMBIENT_PATH = virtualLibraryLogicalPath(ambientSpec);
 const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
   'utf8',
 );
 const RESOLVED_AMBIENT = resolveWorldAmbient('worldlifesdk.ashfox', (p) =>
-  p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+  p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
 ).ambient;
 
 const LIFE_EMITTERS = [

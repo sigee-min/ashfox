@@ -10,7 +10,7 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { sliceWorkspacePackages } from '../../project/directory/slice';
+import { sliceWorkspacePackages, withStandardAssets } from '../../project/directory/slice';
 import { sealSelectedModels } from './modelWorkspace';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import type { CachedCustomModel } from './cache';
@@ -109,7 +109,9 @@ export const selectCustomEntry = (
     keepEntryPaths: new Set([modelPath]),
     keepModulePaths: new Set(closurePaths),
   });
-  const owner = sliced.find((pkg) => !pkg.root || modelPath.startsWith(pkg.root + '/'));
+  const owner = sliced
+    .filter((pkg) => !pkg.root || modelPath.startsWith(pkg.root + '/'))
+    .sort((a, b) => b.root.length - a.root.length)[0];
   if (!owner) throw new Error(`Missing package for custom model: ${modelPath}`);
   const { entries, modules } = owner.manifest;
   const existing = entries.find((e) => joinPackagePath(owner.root, e.path) === modelPath);
@@ -151,7 +153,12 @@ export const compileImportedModel = (
     filesByPath.get(modelPath)!.source,
     assetUnits,
   ).unit!;
-  const selected = selectCustomEntry(packages, modelPath, entryUnit.id, closurePaths);
+  const selected = selectCustomEntry(
+    withStandardAssets(packages, closurePaths),
+    modelPath,
+    entryUnit.id,
+    closurePaths,
+  );
   const sealed = sealSelectedModels(selected.packages, [...closure.values()]);
   if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics, modelPath));
   const compiled = compileAssetWorkspaceEntry(sealed.value, {

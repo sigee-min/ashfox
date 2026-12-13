@@ -1,3 +1,4 @@
+import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import type { CompiledModel } from '../../../model/compiled';
 import type { TextureAsset } from '../../../model/texture';
@@ -428,6 +429,7 @@ const initGreedyState = (
 };
 
 const packGreedyMesh = (
+  catalog: SurfaceCatalog,
   g: GreedyState,
   grid: StructureGrid,
   tileTextureCache?: Map<string, TextureAsset>,
@@ -438,6 +440,7 @@ const packGreedyMesh = (
     g.repeatingKeys,
     g.ctx.batches.batches,
     grid,
+    catalog,
     tileTextureCache,
     'struct_atlas',
     'shell',
@@ -448,6 +451,7 @@ const packGreedyMesh = (
     g.intRepeatingKeys,
     g.intBatches.batches,
     grid,
+    catalog,
     tileTextureCache,
     'struct_interior_atlas',
     'interior',
@@ -459,6 +463,7 @@ const packGreedyMesh = (
 };
 
 export const buildStructureBakedMesh = (
+  catalog: SurfaceCatalog,
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -480,7 +485,7 @@ export const buildStructureBakedMesh = (
     emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
     grid.originY ?? 0,
   );
-  const packed = packGreedyMesh(g, grid, options?.tileTextureCache, options?.trimProfiles);
+  const packed = packGreedyMesh(catalog, g, grid, options?.tileTextureCache, options?.trimProfiles);
   return {
     batches: packed.batches,
     textures: packed.textures,

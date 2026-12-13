@@ -329,6 +329,7 @@ export interface EvaluatedStructureResult {
 
 export interface StructureProduct {
   readonly assetProfile: AssetProfile;
+  readonly surfaces: readonly import('../surface/surfaces').WorldSurface[];
   readonly id: string;
   readonly grid: StructureGrid;
   readonly customModels: Readonly<Record<string, CompiledModel>>;

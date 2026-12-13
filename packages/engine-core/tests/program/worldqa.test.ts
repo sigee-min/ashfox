@@ -1,3 +1,5 @@
+import { testLayer } from '../support/atlas';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,10 +27,7 @@ import {
   caveMaskCeilingAt,
   computePointSkyAccess,
 } from '../../src/export/targets/gltf/world/worldSkyLight';
-import {
-  atlasSlotAlbedoSrgb,
-  atlasSlotIndex,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { emitWaterSurfaceFromArrays } from '../../src/export/targets/gltf/world/worldWater';
 import { renderWorldTopMapPng } from '../../src/export/targets/gltf/world/worldQa';
 import {
@@ -133,7 +132,7 @@ const runMeshAndHorizonChecks = (): void => {
   assert.equal(ghAttrs.COLOR_0, undefined, 'horizon carries no vertex colour (no baked light)');
   assert.ok(ghAttrs.TEXCOORD_0 !== undefined, 'horizon samples the albedo palette by UV');
   assert.ok(ghDoc.materials[0]!.pbrMetallicRoughness.baseColorTexture, 'horizon albedo palette');
-  const [gr, gg, gb] = atlasSlotAlbedoSrgb(atlasSlotIndex('grass_top'));
+  const [gr, gg, gb] = sourceTable(grassWorld).albedo[testLayer('grass_top')]!;
   assert.ok(gg > gr + 5 && gg > gb + 20, 'grass slot albedo on the horizon palette is olive green');
 
   const caveWorld = quickWorld(

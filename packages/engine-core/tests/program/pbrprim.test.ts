@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   buildPrimitivePolygons,
@@ -11,7 +12,7 @@ import {
 import { compileDirectoryWorkspace } from '../support/camera';
 
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
-import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
@@ -323,11 +324,11 @@ const testFacialExpressions = async (): Promise<void> => {
 };
 
 const testStructureTilePbr = async (): Promise<void> => {
-  assert.equal(synthesizeProceduralStructureTile('iron_block', 128, 1).metallic[0]! > 0.8, true);
-  assert.equal(synthesizeProceduralStructureTile('glass', 128, 1).roughness[0]! < 0.2, true);
+  assert.equal(bakeStructureTile(testSurfaceCatalog, 'iron_block', 128).metallic[0]! > 0.8, true);
+  assert.equal(bakeStructureTile(testSurfaceCatalog, 'glass', 128).roughness[0]! < 0.2, true);
   for (const tile of ['glass', 'stained_glass']) {
     for (const size of [64, 128] as const) {
-      const surface = synthesizeProceduralStructureTile(tile, size, 1);
+      const surface = bakeStructureTile(testSurfaceCatalog, tile, size);
       assert.ok(
         surface.roughness.every((value) => value < 0.2),
         tile + ' remains polished',

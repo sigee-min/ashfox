@@ -1,3 +1,6 @@
+import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { cameraSpec, lookSpec, STD_INDEX } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +27,11 @@ for (const spec of modules.keys()) {
     assert.ok(mod, `Unresolved import ${current} from ${spec}`);
     for (const dependency of mod.imports.values()) expected.add(dependency);
   }
+  if (spec.startsWith('std/asset/')) {
+    expected.add(STD_INDEX);
+    expected.add(cameraSpec);
+    expected.add(lookSpec);
+  }
   const input = {
     path: 'assets/probe.ashfox',
     source: `ashfox 1 module probe { import "${spec}" as subject; }`,
@@ -42,3 +50,57 @@ for (const spec of modules.keys()) {
   }
 }
 console.log(`Verified import closures for ${modules.size} standard modules`);
+
+const hall = {
+  path: 'assets/structures/hall.ashfox',
+  source: `ashfox 1
+structure hall {
+  import "std/asset/notice_board" as board;
+  size = (5b,5b,5b);
+  palette { sign = asset(board, "minecraft:oak_planks"); }
+  set { at = (2b,1b,2b); block = sign; facing = north; }
+}`,
+};
+const config = buildStandaloneWorkspace({
+  entries: [{ name: 'hall', path: hall.path }],
+  filePaths: [hall.path],
+});
+const result = compileDirectoryWorkspace(config.configJson, [hall], library);
+assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+assert.equal(result.products.length, 1);
+assert.equal(result.products[0]?.kind, 'structure');
+const unused = mergeVirtualLibraryFiles(
+  [{ path: hall.path, source: 'ashfox 1 structure hall {}' }],
+  library,
+  (path, source) => ({ path, source }),
+);
+assert.deepEqual(
+  unused.map((item) => item.path).sort(),
+  [hall.path, ...[cameraSpec, lookSpec, STD_INDEX].map(virtualLibraryLogicalPath)].sort(),
+);
+
+const boardSpec = 'std/asset/notice_board';
+const probe = {
+  path: hall.path,
+  source: `ashfox 1 structure hall { import "${boardSpec}" as board; }`,
+};
+const closurePaths = (input: typeof hall) =>
+  mergeVirtualLibraryFiles([input], library, (path, source) => ({ path, source }))
+    .map((file) => file.path)
+    .sort();
+const probePaths = [...unused.map((item) => item.path), virtualLibraryLogicalPath(boardSpec)];
+assert.deepEqual(closurePaths(probe), probePaths.sort());
+const surfaceModules = [
+  'std/world/surface/terrain',
+  'std/world/surface/textures',
+  'std/world/surface/structure',
+  'std/world/leaf/canopy',
+  'std/structure/surface/materials',
+  'std/structure/surface/textures',
+  'std/structure/surface/blocks',
+  'std/structure/surface/fixtures',
+];
+assert.deepEqual(
+  closurePaths(hall),
+  [...probePaths, ...surfaceModules.map(virtualLibraryLogicalPath)].sort(),
+);

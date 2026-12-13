@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { createLazyValue } from '../../../../lazy';
+
 import {
   appendLightRgba,
   bakeVoxelBounce,
@@ -9,20 +9,25 @@ import {
   type VoxelSampler,
 } from '../../../../lighting/voxelBounce';
 import { SRGB_BYTE_TO_LINEAR } from '../../../../textures/colorSpace';
-import { atlasSlotAlbedoSrgb } from './worldAtlas';
+import { sourceTable } from './surfaceRegistry';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 import { bakeOwnerBlockLight, type BlockSources } from './worldBlockLight';
 import { tileOf, tileSide, type OwnerNeighbourhood } from './worldRegionCache';
 
 /** Linear mean albedo per atlas layer, from the atlas tile cache. */
-const layerAlbedo = createLazyValue((): Float32Array => {
-  const lut = new Float32Array(256 * 3);
-  for (let layer = 0; layer < 256; layer += 1) {
-    const rgb = atlasSlotAlbedoSrgb(layer);
+const albedos = new WeakMap<WorldProduct, Float32Array>();
+const layerAlbedo = (product: WorldProduct): Float32Array => {
+  const cached = albedos.get(product);
+  if (cached) return cached;
+  const colors = sourceTable(product).albedo;
+  const lut = new Float32Array(colors.length * 3);
+  for (let layer = 0; layer < colors.length; layer += 1) {
+    const rgb = colors[layer]!;
     for (let c = 0; c < 3; c += 1) lut[layer * 3 + c] = SRGB_BYTE_TO_LINEAR[rgb[c]!]!;
   }
+  albedos.set(product, lut);
   return lut;
-});
+};
 
 const scratch = createVoxelScratch();
 
@@ -106,7 +111,7 @@ export const bakeLightField = (
       columnAt: cacheOwnerColumns(sources),
       skyAt: (column, idx) => column.sky[idx]!,
       blockAt: block ? (x, y, z) => readBlock(vol, block, x, y, z) : () => 0,
-      albedo: layerAlbedo(),
+      albedo: layerAlbedo(product),
       groundAlbedo: [0, 0, 0],
     },
     scratch,

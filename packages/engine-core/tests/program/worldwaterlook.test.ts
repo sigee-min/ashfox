@@ -4,6 +4,7 @@ import {
   splitWaterBuffersByBody,
   waterPlanarUvs,
 } from '../../src/export/targets/gltf/world/worldWaterLook';
+import { waterSpec } from '../support/defaults';
 import type { WorldProduct, WorldRiver, WorldLake } from '../../src/compiler/world/contract';
 import {
   resolveTriangleWaterBody,
@@ -25,17 +26,14 @@ import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worl
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';
 import { inspectNativeSource } from '../../src/project/directory/source';
-import {
-  WORLD_WATER_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook, testWorldWater } from '../support/look';
 import { compileShowcaseWorld } from '../support/showworld';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
-const STD_WATER_PATH = virtualLibraryLogicalPath(WORLD_WATER_STD_MODULE);
+const STD_WATER_PATH = virtualLibraryLogicalPath(waterSpec);
 const STD_WATER_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'packages', STD_WATER_PATH), 'utf8');
 
 const PRESET_SET = new Set<string>(WATER_PRESET_IDS);

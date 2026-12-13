@@ -1,3 +1,4 @@
+import { INDEX_PATH } from '../project/stdlib/defaults';
 import { isStdLibraryLogicalPath } from '../project/stdlib/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HookSourceSpan, HookSourceUnit } from './contract';
@@ -196,7 +197,7 @@ const fileHygiene = (
     }
   }
   for (const i of f.imports) {
-    if (!f.usedAliases.has(i.alias)) {
+    if (f.file !== INDEX_PATH && !f.usedAliases.has(i.alias)) {
       out.push(
         hookGuardDiag(
           sev,

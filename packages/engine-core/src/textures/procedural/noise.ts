@@ -212,7 +212,11 @@ export const writeSobelNormal = (
 };
 
 /** Derives micro-cavity ambient occlusion `[0.44, 1]` from local heightfield concavity. */
-const computeHeightCavityAo = (height: Float32Array, n: number, strength = 1.0): Float32Array => {
+export const computeHeightCavityAo = (
+  height: Float32Array,
+  n: number,
+  strength = 1.0,
+): Float32Array => {
   const ao = new Float32Array(n * n);
   const step = Math.max(1, Math.round(n / 64));
   for (let y = 0; y < n; y += 1) {

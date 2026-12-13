@@ -1,3 +1,4 @@
+import { checkLayerDecoder } from '../support/layerdecoder';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,12 +18,7 @@ import { patchThreeTerrainArrayShaderSource } from '../../src/exports/worldSdk';
 import type { GltfDocument, GltfNode } from '../../src/export/targets/gltf/contract';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { multiplyMat4, trsMat4, type Mat4 } from '../../src/export/targets/gltf/mesh/transform';
-/**
- * Cross-engine SDK parity: the GLB hook nodes are the one authority for anchor and
- * hitzone placement, clip extras are the one authority for cues and loop mode, and the
- * Unity SDK crosses glTF space with one conversion rule.
- */
-// 1. Conformance fixture: a rest-rotated bone chain (arm rotated 90 deg about Z).
+// Compare SDK placement and cues against a rest-rotated GLB bone chain.
 const SIN45 = Math.SQRT1_2;
 const nodes: GltfNode[] = [
   { name: 'root', children: [1], extras: { ashfoxId: 'root', ashfoxKind: 'bone' } },
@@ -221,7 +217,7 @@ assert.equal(diagHeights[0], 0);
 assert.ok(Math.abs(diagHeights[resDst - 1]! - 1) < 1e-4);
 assert.ok(diagHeights[60]! > diagHeights[50]! && diagHeights[50]! > diagHeights[40]!);
 
-// 7. Cross-engine parity: bitmask orient, mipLevel POM, zero per-frame tree scans, interior_props cull.
+// 7. Cross-engine parity: terrain layer decoding, mipLevel POM, zero per-frame tree scans, interior_props cull.
 const rootDir = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
 const csTerrainArr = readRepo(
@@ -234,12 +230,8 @@ const { vertexShader: pomVertex, fragmentShader: threePom } = patchThreeTerrainA
   THREE.ShaderLib.standard.vertexShader,
   THREE.ShaderLib.standard.fragmentShader,
 );
-assert.equal(
-  /float\s+_OrientMask\s*\[\s*64\s*\]|orient_mask\s*\[\s*64\s*\]|uOrientMask\s*\[\s*64\s*\]|ashfoxCellDihedral|ashfox_cell_dihedral|uAshfoxLayerOrientMask|_OrientMaskLo/.test(
-    csTerrainArr + gdTerrainArr + threePom,
-  ),
-  false,
-);
+[csTerrainArr, gdTerrainArr, threePom].forEach(checkLayerDecoder);
+assert.doesNotMatch(gdRuntime, /orient_mask_bits/);
 assert.match(threePom, /vAshfoxTView[\s\S]*textureGrad\(uAshfoxTerrainOrmhArr/);
 assert.match(csTerrainArr, /vAshfoxMacroVal[\s\S]*SampleLevel\(sampler_OrmhArr/);
 assert.match(gdTerrainArr, /vAshfoxMacroVal[\s\S]*textureLod\(ormh_arr/);
@@ -471,12 +463,19 @@ for (const samples of [0, 1, 2, 4]) {
     const mat = new THREE.MeshStandardMaterial({ alphaTest: 0.5 });
     mat.name = name;
     mat.userData.ashfoxFlora = { windSway: true, swayAmplitude: 0.1 };
+    if (name === 'world_leaf_block')
+      mat.userData.ashfoxSss = { grid: [2, 1], transmission: [0.125, 0.75] };
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), mat);
     mesh.castShadow = true;
     bindChunkFloraMeshes(mesh, { value: 0 }, new Map(), undefined, env);
     const { uniforms } = compileMaterial(mesh.material);
     assert.equal(mesh.material.alphaToCoverage, name !== 'world_scatter' && samples >= 2);
     assert.equal(mesh.material.alphaTest, 0.5);
+    if (name === 'world_leaf_block')
+      assert.deepEqual(
+        uniforms.uLeafTransmission!.value.slice(0, 2),
+        new Float32Array([0.125, 0.75]),
+      );
     if (name === 'world_scatter')
       assert.equal(
         compileMaterial(mesh.customDepthMaterial!).uniforms.uFloraAmp,

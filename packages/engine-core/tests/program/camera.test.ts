@@ -1,3 +1,4 @@
+import { cameraSpec, STD_INDEX, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import { parsePreviewTokens } from '../../src/project/program/asset/preview';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { mock } from 'node:test';
@@ -35,7 +36,7 @@ import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure';
 import { SourceFailureError } from '../../src/project/source/failure';
-import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { compileWithStdLook } from '../support/look';
 import {
@@ -43,16 +44,13 @@ import {
   testCameraResolver,
   compileDirectoryWorkspace,
 } from '../support/camera';
-
 const resolver = testCameraResolver();
-
 const world = (body: string) => `ashfox 1
 world camera_probe {
   terrain { size = 64u; chunk_size = 64u; seed = 2; }
   region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
   ${body}
 }`;
-
 for (const preset of CAMERA_PRESET_IDS) {
   const camera = resolver.resolve('world_spawn', 1.25, { preset });
   assert.equal(camera.preset, preset);
@@ -79,13 +77,12 @@ assert.deepEqual(
     [0, 0, 1 / 32],
   ],
 );
-
 {
   const source = getCameraStdSource();
-  const file = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+  const file = virtualLibraryLogicalPath(cameraSpec);
   const reject = (input: string, message: string, start: number, end: number) => {
     assert.throws(
-      () => createCameraResolver(input),
+      () => createCameraResolver(input, file),
       (error: unknown) => {
         assert.ok(error instanceof SourceFailureError);
         const diagnostic = error.diagnostics[0];
@@ -98,7 +95,6 @@ assert.deepEqual(
       },
     );
   };
-
   const offset = source.length;
   reject(source + '\u0001\u0002', 'Unexpected character "\u0001".', offset, offset + 1);
   // The 20,000-code-unit guard normally fires before the parser can see 32,001 tokens.
@@ -110,21 +106,26 @@ assert.deepEqual(
     lengthGuard.mock.restore();
   }
 }
-
 const testCameraValidation = (): void => {
   assert.throws(
     () =>
       createCameraResolver(
         getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12.01;'),
+        virtualLibraryLogicalPath(cameraSpec),
       ),
     /maxCocPx/,
   );
   const edge = createCameraResolver(
     getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;'),
+    virtualLibraryLogicalPath(cameraSpec),
   );
   assert.equal(edge.resolve('world_spawn', 0).maxCocPx, 12);
   assert.throws(
-    () => createCameraResolver(getCameraStdSource().replace('max_coc_px:', 'unknown_key:')),
+    () =>
+      createCameraResolver(
+        getCameraStdSource().replace('max_coc_px:', 'unknown_key:'),
+        virtualLibraryLogicalPath(cameraSpec),
+      ),
     /Unknown camera field/,
   );
   assert.throws(
@@ -164,7 +165,6 @@ const testCameraValidation = (): void => {
   );
 };
 testCameraValidation();
-
 for (const ev of [1024, -1024, Number.MAX_VALUE, -Number.MAX_VALUE]) {
   assert.throws(() => readCameraOverrides({ ev_compensation: ev }), /camera.ev_compensation/);
   assert.throws(() => resolver.resolve('world_spawn', ev), /targetEv/);
@@ -173,7 +173,6 @@ for (const ev of [1024, -1024, Number.MAX_VALUE, -Number.MAX_VALUE]) {
   assert.throws(() => readResolvedCamera({ ...camera, exposure }), /targetEv/);
   assert.throws(() => resolver.resolve('world_spawn', 0, { min_ev: ev, max_ev: ev }), /targetEv/);
 }
-
 for (const [base, sign] of [
   [126, 1],
   [-125, -1],
@@ -191,7 +190,6 @@ for (const [base, sign] of [
     sign > 0 ? /maxEv/ : /minEv/,
   );
 }
-
 const testWorldRecords = (): void => {
   const unit = parseWorldSource(
     world(`
@@ -227,7 +225,6 @@ const testWorldRecords = (): void => {
   );
 };
 testWorldRecords();
-
 const testShowcaseViews = (): void => {
   const { cfg: config, files } = loadShowcaseWorkspaceCached();
   const cfg = readDirectoryWorkspace(config);
@@ -240,7 +237,7 @@ const testShowcaseViews = (): void => {
       assert.ok(source, file);
       const meta = inspectNativeSource(source, file);
       if (meta.kind !== 'world' && meta.kind !== 'model' && meta.kind !== 'structure') continue;
-      assert.ok(meta.imports.includes(CAMERA_STD_MODULE), file);
+      assert.ok(meta.imports.includes(STD_INDEX), file);
       const unit =
         meta.kind === 'world'
           ? parseWorldSource(source, file)
@@ -273,7 +270,7 @@ const countResolvers = <T>(run: () => T, expected: number): T => {
     'createCameraResolver',
     () => (source: string | undefined) => {
       calls++;
-      return create(source);
+      return create(source, virtualLibraryLogicalPath(cameraSpec));
     },
   );
   try {
@@ -340,7 +337,7 @@ structure ${name} {
   const compiled = countResolvers(() => compileEntries(entries, libraries), 1);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   assert.equal(compiled.products.length, 4);
-  libraries.set(CAMERA_STD_MODULE, getCameraStdSource() + '\n');
+  libraries.set(cameraSpec, getCameraStdSource() + '\n');
   const edited = countResolvers(() => compileEntries(structures, libraries), 1);
   assert.ok(edited.ok, edited.ok ? '' : JSON.stringify(edited.diagnostics));
   const byPath = new Map(compiled.products.map((entry) => [entry.sourcePath, entry]));
@@ -350,10 +347,10 @@ structure ${name} {
     assert.notEqual(product.closureHash, previous.closureHash);
     assert.deepEqual(product.camera, previous.camera);
   }
-  libraries.delete(CAMERA_STD_MODULE);
+  libraries.delete(cameraSpec);
   const missing = compileEntries(structures, libraries);
   assert.ok(!missing.ok);
-  assert.equal(missing.diagnostics[0]!.file, virtualLibraryLogicalPath(CAMERA_STD_MODULE));
+  assert.equal(missing.diagnostics[0]!.file, virtualLibraryLogicalPath(cameraSpec));
   assert.match(missing.diagnostics[0]!.message, /Missing implicit camera module/);
   const sprite = {
     name: 'grass',
@@ -375,11 +372,18 @@ countResolvers(() => {
   const lookup = createCameraLookup();
   const original = getCameraStdSource();
   const changed = original.replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;');
-  const first = lookup(original);
+  const files = (source: string) => {
+    const path = virtualLibraryLogicalPath(cameraSpec);
+    return new Map([
+      [path, { path, source }],
+      [INDEX_PATH, { path: INDEX_PATH, source: INDEX_SOURCE }],
+    ]);
+  };
+  const first = lookup(files(original));
   assert.equal(first.resolve('world_spawn', 0).maxCocPx, 0);
-  assert.equal(lookup(changed).resolve('world_spawn', 0).maxCocPx, 12);
-  assert.equal(lookup(original), first);
-  assert.notEqual(createCameraLookup()(original), first);
+  assert.equal(lookup(files(changed)).resolve('world_spawn', 0).maxCocPx, 12);
+  assert.equal(lookup(files(original)), first);
+  assert.notEqual(createCameraLookup()(files(original)), first);
 }, 3);
 
 const testAssetGlbs = async (): Promise<void> => {
@@ -405,7 +409,7 @@ const testAssetGlbs = async (): Promise<void> => {
     new Map([
       ...libraries,
       [
-        CAMERA_STD_MODULE,
+        cameraSpec,
         getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 13;'),
       ],
     ]),

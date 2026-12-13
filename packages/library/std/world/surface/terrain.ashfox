@@ -1,0 +1,249 @@
+ashfox 1
+module terrain {
+  import "std/world/surface/textures" as textures;
+  export design AlpineCliffSurface : surface {
+    tiles = [alpine_cliff];
+    texture = textures.alpine_cliff_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design AlpineCliffBSurface : surface {
+    tiles = [alpine_cliff_b];
+    texture = textures.alpine_cliff_b_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design AlpineCliffCSurface : surface {
+    tiles = [alpine_cliff_c];
+    texture = textures.alpine_cliff_c_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design AlpineCliffDSurface : surface {
+    tiles = [alpine_cliff_d];
+    texture = textures.alpine_cliff_d_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design AlpineRockSurface : surface {
+    tiles = [alpine_rock];
+    texture = textures.alpine_rock_texture; material = stone; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design AsphaltCrosswalkSurface : surface {
+    tiles = [asphalt_crosswalk];
+    texture = textures.asphalt_crosswalk_texture; material = stone; variation = none; connect = 2; border = curb_stone;
+    flags = { wet = true; snow = true; };
+  }
+  export design AsphaltLaneDashedSurface : surface {
+    tiles = [asphalt_lane_dashed];
+    texture = textures.asphalt_lane_dashed_texture; material = stone; variation = none; connect = 2; border = curb_stone;
+    flags = { wet = true; snow = true; };
+  }
+  export design AsphaltRoadSurface : surface {
+    tiles = [asphalt_road];
+    texture = textures.asphalt_road_texture; material = stone; variation = offset; connect = 2; border = curb_stone;
+    flags = { wet = true; snow = true; };
+  }
+  export design BeachSandSurface : surface {
+    tiles = [beach_sand, sand];
+    texture = textures.beach_sand_texture; material = soil; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design BridgeArchSurface : surface {
+    tiles = [bridge_arch];
+    texture = textures.bridge_arch_texture; material = brick; variation = mirror; connect = 1;
+    flags = { wet = true; snow = true; };
+  }
+  export design BridgeTimberSurface : surface {
+    tiles = [bridge_timber];
+    texture = textures.bridge_timber_texture; material = wood; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design CaveStoneSurface : surface {
+    tiles = [cave_stone];
+    texture = textures.cave_stone_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design CaveStoneBSurface : surface {
+    tiles = [cave_stone_b];
+    texture = textures.cave_stone_b_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design CaveStoneCSurface : surface {
+    tiles = [cave_stone_c];
+    texture = textures.cave_stone_c_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design CaveStoneDSurface : surface {
+    tiles = [cave_stone_d];
+    texture = textures.cave_stone_d_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design CobbleRoadSurface : surface {
+    tiles = [cobble_road];
+    texture = textures.cobble_road_texture; material = cobble; variation = rot4; connect = 2;
+    flags = { wet = true; snow = true; };
+  }
+  export design ConcreteSlabSurface : surface {
+    tiles = [concrete_slab];
+    texture = textures.concrete_slab_texture; material = stone; variation = rot4; connect = 2; border = curb_stone;
+    flags = { wet = true; snow = true; };
+  }
+  export design CurbStoneSurface : surface {
+    tiles = [curb_stone];
+    texture = textures.curb_stone_texture; material = stone; variation = none; connect = 3;
+    flags = { wet = true; snow = true; };
+  }
+  export design DarkBasaltSurface : surface {
+    tiles = [dark_basalt];
+    texture = textures.dark_basalt_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design DarkBasaltBSurface : surface {
+    tiles = [dark_basalt_b];
+    texture = textures.dark_basalt_b_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design DarkBasaltCSurface : surface {
+    tiles = [dark_basalt_c];
+    texture = textures.dark_basalt_c_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design DarkBasaltDSurface : surface {
+    tiles = [dark_basalt_d];
+    texture = textures.dark_basalt_d_texture; material = stone; variation = none;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design DirtSurface : surface {
+    tiles = [dirt];
+    texture = textures.dirt_texture; material = soil; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design DirtPathSurface : surface {
+    tiles = [dirt_path];
+    texture = textures.dirt_path_texture; material = soil; variation = offset;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design GrassSideSurface : surface {
+    tiles = [grass_side];
+    texture = textures.grass_side_texture; material = foliage; variation = none;
+    flags = { natural = true; wet = true; snow = true; foliage = true; };
+  }
+  export design GrassTopSurface : surface {
+    tiles = [grass_top];
+    texture = textures.grass_top_texture; material = foliage; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; foliage = true; };
+  }
+  export design GrassTopTropicalSurface : surface {
+    tiles = [grass_top_tropical];
+    texture = textures.grass_top_tropical_texture; material = foliage; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; foliage = true; };
+  }
+  export design ManholeCoverSurface : surface {
+    tiles = [manhole_cover];
+    texture = textures.manhole_cover_texture; material = metal; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design MossSurface : surface {
+    tiles = [moss];
+    texture = textures.moss_texture; material = foliage; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; foliage = true; };
+  }
+  export design PropBarkSurface : surface {
+    tiles = [prop_bark];
+    texture = textures.prop_bark_texture; material = wood; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropBarkPaleSurface : surface {
+    tiles = [prop_bark_pale];
+    texture = textures.prop_bark_pale_texture; material = wood; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropClothSurface : surface {
+    tiles = [prop_cloth];
+    texture = textures.prop_cloth_texture; material = foliage; variation = none;
+    flags = { wet = true; snow = true; foliage = true; };
+  }
+  export design PropGlassGlowSurface : surface {
+    tiles = [prop_glass_glow];
+    texture = textures.prop_glass_glow_texture; material = glass; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropLeafBroadSurface : surface {
+    tiles = [prop_leaf_broad];
+    texture = textures.prop_leaf_broad_texture; material = foliage; variation = rot4;
+    flags = { wet = true; snow = true; foliage = true; };
+  }
+  export design PropMetalSurface : surface {
+    tiles = [prop_metal];
+    texture = textures.prop_metal_texture; material = metal; variation = rot4;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropMossRockSurface : surface {
+    tiles = [prop_moss_rock];
+    texture = textures.prop_moss_rock_texture; material = stone; variation = rot4;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropSoilSurface : surface {
+    tiles = [prop_soil];
+    texture = textures.prop_soil_texture; material = soil; variation = rot4;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropStoneCutSurface : surface {
+    tiles = [prop_stone_cut];
+    texture = textures.prop_stone_cut_texture; material = stone; variation = rot4;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropThatchSurface : surface {
+    tiles = [prop_thatch];
+    texture = textures.prop_thatch_texture; material = wood; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design PropWaterSurface : surface {
+    tiles = [prop_water];
+    texture = textures.prop_water_texture; material = glass; variation = none;
+    flags = { wet = true; snow = true; water = true; };
+  }
+  export design PropWoodPlankSurface : surface {
+    tiles = [prop_wood_plank];
+    texture = textures.prop_wood_plank_texture; material = wood; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design RiverbedPebbleSurface : surface {
+    tiles = [riverbed_pebble, gravel];
+    texture = textures.riverbed_pebble_texture; material = cobble; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design SidewalkPaverSurface : surface {
+    tiles = [sidewalk_paver];
+    texture = textures.sidewalk_paver_texture; material = ceramic_tile; variation = mirror; connect = 2; border = curb_stone;
+    flags = { wet = true; snow = true; };
+  }
+  export design SnowTopSurface : surface {
+    tiles = [snow_top];
+    texture = textures.snow_top_texture; material = soil; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design StormDrainGrateSurface : surface {
+    tiles = [storm_drain_grate];
+    texture = textures.storm_drain_grate_texture; material = metal; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design TerracottaSurface : surface {
+    tiles = [terracotta];
+    texture = textures.terracotta_texture; material = soil; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+  export design TreeGrateSurface : surface {
+    tiles = [tree_grate];
+    texture = textures.tree_grate_texture; material = metal; variation = none;
+    flags = { wet = true; snow = true; };
+  }
+  export design TundraLichenSurface : surface {
+    tiles = [tundra_lichen];
+    texture = textures.tundra_lichen_texture; material = foliage; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; foliage = true; };
+  }
+  export design VolcanicAshSurface : surface {
+    tiles = [volcanic_ash];
+    texture = textures.volcanic_ash_texture; material = soil; variation = rot4;
+    flags = { natural = true; wet = true; snow = true; };
+  }
+}

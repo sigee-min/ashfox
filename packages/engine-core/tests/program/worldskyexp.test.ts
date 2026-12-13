@@ -1,13 +1,12 @@
+import { testLayer, testGlassLayer } from '../support/atlas';
+import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { weldIndexedMesh } from '../../src/export/targets/gltf/mesh/weld';
-import {
-  resolveAnyTileLayer,
-  WORLD_GLASS_LAYER,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+
 import {
   createTerrainMeshBuffers,
   type TerrainMeshBuffers,
@@ -52,7 +51,7 @@ const ROOF = GROUND + 5;
 /** House walls `x ∈ [-5, 4]`, `z ∈ [2, 11]`; the roof overhangs one voxel on every side. */
 const WALL = { x0: -5, x1: 4, z0: 2, z1: 11 } as const;
 const DOOR_X = 2;
-const STONE = resolveAnyTileLayer('arch_stone_brick');
+const STONE = testLayer('arch_stone_brick');
 
 const world = compileTestWorld(
   parseWorldSource(
@@ -216,7 +215,7 @@ const addSub = (
 ): void =>
   addSubVoxelLocal(vol, {
     ...{ x: x - vol.originX, y, z: z - vol.originZ, kind, facing: 0 },
-    layer: kind === 'pane' ? WORLD_GLASS_LAYER : STONE,
+    layer: kind === 'pane' ? testGlassLayer : STONE,
     ...{ half, connMask: 0 },
   });
 
@@ -393,7 +392,9 @@ const testShowcaseChunkGlb = async (): Promise<void> => {
     assert.deepEqual([...accessLevels], [255], 'no cave attenuation in _SKY_EDGE.x');
   }
   const textures = new Map(
-    buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
+    buildWorldTerrainTextures({ records: chunk.surfaceIds.map((id) => surfaceOf(prod, id)) }).map(
+      (t) => [t.path.replace(/^chunks\//, ''), t.bytes],
+    ),
   );
   const report = await gltfValidator.validateBytes(chunk.glbBytes, {
     externalResourceFunction: async (uri: string) => {

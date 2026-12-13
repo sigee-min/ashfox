@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
 import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
@@ -46,7 +47,7 @@ const compileInline = (source: string) => {
   const units = new Map<string, StructureSourceUnit>([
     ['w.ashfox', parseStructureSource(source, 'w.ashfox')],
   ]);
-  return compileStructureUnits('w.ashfox', units, {}, relPosix);
+  return compileStructureUnits(testSurfaces, 'w.ashfox', units, {}, relPosix);
 };
 
 const testRustStreakDeterministic = (): void => {

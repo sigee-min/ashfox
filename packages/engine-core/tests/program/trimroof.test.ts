@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -17,7 +19,7 @@ import {
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
-import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import {
   inferArchFromGridStates,
   resolveTrimProfile,
@@ -32,7 +34,7 @@ const relPosix = (_owner: string, spec: string): string => spec;
 
 const compileOne = (src: string, file = 'test.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(file, units, {}, relPosix);
+  return compileStructureUnits(testSurfaces, file, units, {}, relPosix);
 };
 
 const testTrimProfilesAcrossGenres = (): void => {
@@ -212,6 +214,7 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
   );
   assert.ok((modern.bakedMesh.trimCount ?? 0) > 0);
   const meshExplicit = buildStructureBakedMesh(
+    testSurfaceCatalog,
     modern.grid,
     modern.lighting,
     {},
@@ -356,12 +359,12 @@ const meanVal = (arr: Float32Array): number => {
 const testArchitecturalPbrClasses = (): void => {
   assert.equal(tileSemantics('scifi_rib').pbr, 'brushed_metal');
   assert.equal(
-    meanVal(synthesizeProceduralStructureTile('brushed_metal', 128, 1).metallic) >= 0.9,
+    meanVal(bakeStructureTile(testSurfaceCatalog, 'brushed_metal', 128).metallic) >= 0.9,
     true,
   );
   assert.equal(tileSemantics('anodized_mullion').pbr, 'anodized_metal');
   assert.equal(
-    meanVal(synthesizeProceduralStructureTile('anodized_metal', 128, 1).roughness) < 0.5,
+    meanVal(bakeStructureTile(testSurfaceCatalog, 'anodized_metal', 128).roughness) < 0.5,
     true,
   );
   assert.equal(tileSemantics('riveted_iron').pbr, 'corrugated_steel');
@@ -381,7 +384,7 @@ const testArchitecturalPbrClasses = (): void => {
     'concrete_coping',
   ]) {
     assert.equal(tileSemantics(tile).pbr, 'architectural_concrete', tile);
-    const meanR = meanVal(synthesizeProceduralStructureTile(tile, 128, 1).roughness);
+    const meanR = meanVal(bakeStructureTile(testSurfaceCatalog, tile, 128).roughness);
     assert.ok(meanR < 0.85, `${tile} should be smoother than rough stone (${meanR})`);
   }
 
@@ -391,7 +394,7 @@ const testArchitecturalPbrClasses = (): void => {
   assert.equal(describeBlockState('minecraft:polished_andesite').top, 'polished_andesite');
   assert.equal(describeBlockState('minecraft:polished_deepslate_stairs').top, 'deepslate_tiles');
 
-  const concreteSurf = synthesizeProceduralStructureTile('light_gray_concrete', 128, 1);
+  const concreteSurf = bakeStructureTile(testSurfaceCatalog, 'light_gray_concrete', 128);
   assert.equal(concreteSurf.size, 128);
   let minConcreteH = 255;
   let maxConcreteH = 0;
@@ -407,7 +410,7 @@ const testArchitecturalPbrClasses = (): void => {
       tileId,
       layer: 'opaque' as const,
     })),
-    1,
+    testSurfaceCatalog,
   );
   const opaqueAtlas = packed.textures['struct_atlas_opaque'];
   assert.ok(opaqueAtlas?.pbr?.baseColor);

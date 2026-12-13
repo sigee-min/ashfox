@@ -1,5 +1,7 @@
 import type { ChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldChunkVolume';
 
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { testSurfaceCatalog } from './look';
 export interface TestChunkVolumeOptions {
   readonly originX: number;
   readonly originZ: number;
@@ -34,7 +36,9 @@ export const makeTestChunkVolume = ({
     terrainFloorY,
     height,
     wordsY,
-    layers: new Uint8Array(stride * stride * height),
+    surface: sourceTable(testSurfaceCatalog),
+    surfaceFlags: sourceTable(testSurfaceCatalog).flags,
+    layers: new Uint16Array(stride * stride * height),
     opaqueBits: new Uint32Array(stride * stride * wordsY),
     skyLight,
     wetCol: new Uint8Array(stride * stride),

@@ -1,5 +1,6 @@
+import { standardSpecifier } from '../../project/stdlib/defaults';
 import type { TypedDesign } from '../../project/program/syntax/schemas';
-import { parseFailureError } from '../../project/source/failure';
+import { createRecordScope, type RecordScope } from '../../project/stdlib/records';
 import {
   AMBIENCE_ACOUSTIC_SPACES,
   AMBIENCE_EMITTER_SHAPES,
@@ -13,14 +14,8 @@ import { AMBIENT_STAGE_BITS } from '../../../../../packages/library/sdk/spec/amb
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr, AshfoxStatement } from '../../project/program/syntax/blockAst';
 import { registerImportAlias } from '../../project/program/syntax/blockLowering';
-import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
-import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
 import type { SourceSpan } from '../../project/source/contract';
-import {
-  WORLD_AMBIENCE_STD_MODULE,
-  isVirtualLibrarySpecifier,
-  virtualLibraryLogicalPath,
-} from '../../project/stdlib/resolve';
+import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import { isWorldPropAsset } from './village/propCatalog';
 
@@ -134,8 +129,8 @@ const readImports = (
   const out: Record<string, string> = Object.create(null);
   for (const stmt of statements) {
     if (stmt.kind !== 'import') continue;
-    if (!isVirtualLibrarySpecifier(stmt.path) || !stmt.path.startsWith('std/sound/')) {
-      failWorld(file, stmt.span, 'std/sound/* import specifier', stmt.path);
+    if (!isVirtualLibrarySpecifier(stmt.path) || stmt.path.split('/')[1] !== 'sound') {
+      failWorld(file, stmt.span, 'standard sound import specifier', stmt.path);
     }
     registerImportAlias(aliases, stmt, file, failWorld);
     out[stmt.alias] = stmt.path;
@@ -184,13 +179,11 @@ const resolveLayer = (
 
 const parsePresetDesign = (
   id: AmbiencePresetId,
-  design: TypedDesign | undefined,
+  design: Extract<TypedDesign, { schema: 'ambience_preset' }>,
   imports: Readonly<Record<string, string>>,
   file: string,
 ): AmbiencePresetSpec => {
   const name = presetDesignName(id);
-  if (design?.schema !== 'ambience_preset')
-    return failWorld(file, ZERO_SPAN, name + ' : ambience_preset', design?.schema ?? 'missing');
   const layers = Object.freeze(
     design.value.layers.map((layer) => resolveLayer(layer, imports, file, name)),
   );
@@ -378,27 +371,20 @@ const requireDesign = (
   return fields!;
 };
 
-const parseAmbienceModule = (source: string, modulePath: string): ResolvedWorldAmbience => {
-  const parsed = parseAshfoxProgram(source, modulePath);
-  const diagnostic = parsed.diagnostics[0];
-  if (diagnostic) {
-    throw parseFailureError(modulePath, parsed.diagnostics);
-  }
-  const top = parsed.file?.top;
-  if (!top || top.kind !== 'module') failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
-  const imports = readImports(top!.block.statements, modulePath);
-  const { designs, typedDesigns } = extractExportedDesignData(
-    top!.block.statements,
-    (design, check, span) =>
-      failWorld(modulePath, span, `design check ${design}.${check} to resolve to true`, 'failed'),
-    (span, expected, actual) => failWorld(modulePath, span, expected, actual),
-    { unitKey: modulePath },
-  );
+const parseAmbienceModule = (scope: RecordScope, modulePath: string): ResolvedWorldAmbience => {
+  const unit = scope.module(modulePath);
+  if (!unit) return failWorld(modulePath, ZERO_SPAN, 'module with typed presets', 'missing');
+  const imports = readImports(unit.statements, modulePath);
+  const { designs } = unit;
   const presets = {} as Record<AmbiencePresetId, AmbiencePresetSpec>;
   for (const id of AMBIENCE_PRESET_IDS) {
     presets[id] = parsePresetDesign(
       id,
-      typedDesigns.get(presetDesignName(id)),
+      scope.records.get('ambience_preset', {
+        id: presetDesignName(id),
+        file: modulePath,
+        target: modulePath,
+      }),
       imports,
       modulePath,
     );
@@ -429,24 +415,24 @@ const MAX_AMBIENCE_CACHE_ENTRIES = 4;
 export const resolveWorldAmbience = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
+  scope?: RecordScope,
 ): {
   readonly ambience: ResolvedWorldAmbience;
   readonly modulePath: string;
 } => {
-  const modulePath = virtualLibraryLogicalPath(WORLD_AMBIENCE_STD_MODULE);
+  const specifier = standardSpecifier(readSource, 'ambience');
+  const modulePath = virtualLibraryLogicalPath(specifier);
   const source = readSource(modulePath);
   if (source === undefined) {
-    return failWorldImport(
-      entryPath,
-      ZERO_SPAN,
-      'workspace ambience module',
-      WORLD_AMBIENCE_STD_MODULE,
-    );
+    return failWorldImport(entryPath, ZERO_SPAN, 'workspace ambience module', specifier);
   }
   const cacheKey = `${modulePath}\0${source}`;
   const cached = AMBIENCE_CACHE.get(cacheKey);
   if (cached) return { ambience: cached, modulePath };
-  const ambience = parseAmbienceModule(source, modulePath);
+  const ambience = parseAmbienceModule(
+    scope ?? createRecordScope([modulePath], readSource, failWorld),
+    modulePath,
+  );
   if (AMBIENCE_CACHE.size >= MAX_AMBIENCE_CACHE_ENTRIES) AMBIENCE_CACHE.clear();
   AMBIENCE_CACHE.set(cacheKey, ambience);
   return { ambience, modulePath };

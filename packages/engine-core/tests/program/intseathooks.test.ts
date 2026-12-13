@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -329,7 +330,13 @@ const testDiningSeatCapacitySourceValidation = (): void => {
     ['at = (5, 1, 5); size = (2, 2); seats = 6;', 6],
   ] as const) {
     const unit = parseStructureSource(diningStructSrc(body), file);
-    const compiled = compileStructureUnits(file, new Map([[file, unit]]), {}, relPath);
+    const compiled = compileStructureUnits(
+      testSurfaces,
+      file,
+      new Map([[file, unit]]),
+      {},
+      relPath,
+    );
     const sits = (compiled.playableMeta.interiors?.[0]?.hooks ?? []).flatMap((h) =>
       h.kind === 'sit' && h.prop_id.startsWith('feast:chair_') ? [h] : [],
     );

@@ -2,25 +2,24 @@ import type { CivilRegime } from '../../../../compiler/world/contract';
 import type { Vec3 } from '../../../../model/identity';
 import type { WorldSettlementPalette } from '../../../../project/world/contract';
 import { emitChunkArchFace } from './worldArchTrims';
-import { resolveAnyTileLayer, WORLD_GLASS_LAYER } from './worldAtlas';
+
 import type { TerrainMeshBuffers } from './worldBuffer';
 import type { FaceExposureSampler } from './worldSkyExposure';
 import { getLayerLocal, type ChunkVoxelVolume, type SubVoxelEntry } from './worldChunkVolume';
 import { getWindowToneBuffer, type WindowToneBufferMap } from './worldWindowLod';
 
-const TIMBER_FRAME_LAYER = resolveAnyTileLayer('timber_trim');
-const ANODIZED_FRAME_LAYER = resolveAnyTileLayer('arch_anodized_metal');
 const GLASS_INSET = 1 / 16;
 const BAR_HALF = 1 / 32;
 
 /** Resolves window mullion frame layer from the owning settlement regime and palette. */
 export const resolveWindowFrameLayerForRegime = (
+  surface: ChunkVoxelVolume['surface'],
   regime?: CivilRegime,
   palette?: WorldSettlementPalette,
 ): number =>
   regime === 'modern_urban' || palette === 'concrete_glass' || palette === 'modular_alloy'
-    ? ANODIZED_FRAME_LAYER
-    : TIMBER_FRAME_LAYER;
+    ? surface.index('arch_anodized_metal')
+    : surface.index('timber_trim');
 
 const paneRunsAlongX = (vol: ChunkVoxelVolume, pane: SubVoxelEntry): boolean => {
   const { x, y, z } = pane;
@@ -44,7 +43,7 @@ const emitPane = (
   windowTones?: WindowToneBufferMap,
   exposure?: FaceExposureSampler,
 ): void => {
-  const frameLayer = pane.frameLayer ?? TIMBER_FRAME_LAYER;
+  const frameLayer = pane.frameLayer ?? vol.surface.index('timber_trim');
   const alongX = paneRunsAlongX(vol, pane);
   const x = vol.originX + pane.x * vol.stepM;
   const y = vol.minY + pane.y * vol.stepY;
@@ -57,14 +56,7 @@ const emitPane = (
   const tone = pane.windowTone ?? 'amber';
   const glassTarget =
     tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
-  emitChunkArchFace(
-    glassTarget,
-    WORLD_GLASS_LAYER,
-    point(0, 0, 0.5),
-    point(1, 1, 0.5),
-    front,
-    bounds,
-  );
+  emitChunkArchFace(glassTarget, pane.layer, point(0, 0, 0.5), point(1, 1, 0.5), front, bounds);
   for (const [u0, v0, u1, v1] of [
     [0, 0, BAR_HALF, 1],
     [1 - BAR_HALF, 0, 1, 1],
@@ -92,7 +84,10 @@ export const emitWorldGlass = (
 ): ChunkVoxelVolume => {
   const opaque: SubVoxelEntry[] = [];
   for (const voxel of vol.subVoxels) {
-    if (voxel.layer === WORLD_GLASS_LAYER) {
+    if (
+      voxel.layer === vol.surface.index('glass') ||
+      voxel.layer === vol.surface.index('stained_glass')
+    ) {
       emitPane(vol, voxel, terrain, windows, windowTones, exposure);
     } else opaque.push(voxel);
   }

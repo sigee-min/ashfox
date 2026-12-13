@@ -1,6 +1,7 @@
 import { diagnosticDetails, compareText } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../canonicalJson';
 import { parseAssetSource } from '../program/asset/parse';
+import { INDEX_PATH, modelDefaults } from '../stdlib/defaults';
 import { implicitStdModules, virtualLibraryLogicalPath } from '../stdlib/resolve';
 import type {
   AssetDeclaration,
@@ -153,7 +154,8 @@ export const implicitEntryImports = (
 ): readonly WorkspaceParsedImport[] => {
   if (ref.kind !== 'entry' || unit.kind !== 'asset') return [];
   const std = indexes.get('std');
-  return implicitStdModules('model')
+  const index = std?.filesByPath.get(INDEX_PATH);
+  return [...implicitStdModules('model'), ...(index ? modelDefaults(index.source) : [])]
     .filter((specifier) => std?.modulesByPath.has(virtualLibraryLogicalPath(specifier)))
     .map((specifier) => ({
       packageName: ref.packageName,
@@ -239,9 +241,15 @@ const parseSource = (
     );
     return undefined;
   }
+  // Index imports are namespace exports, consumed by implicitEntryImports.
+  // They are not lexical imports of the model language.
+  const unit =
+    path === INDEX_PATH
+      ? Object.freeze({ ...parsed.unit, imports: Object.freeze([]) })
+      : parsed.unit;
   return Object.freeze({
-    unit: parsed.unit,
-    imports: buildParsedImports(packageName, path, parsed.unit),
+    unit,
+    imports: buildParsedImports(packageName, path, unit),
     abi: buildModuleAbi(packageName, expectedKind, parsed.unit),
   });
 };

@@ -1,3 +1,5 @@
+import { testTable } from '../support/atlas';
+import { leafPixels } from '../support/recipes';
 import assert from 'node:assert/strict';
 import * as worldScatter from '../../src/export/targets/gltf/world/worldScatter';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
@@ -6,15 +8,10 @@ import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
 import {
-  LEAF_ATLAS_COLS,
-  LEAF_ATLAS_H,
-  LEAF_ATLAS_ROWS,
-  LEAF_ATLAS_W,
   LEAF_SPECIES_IDS,
-  LEAF_TILE_PX,
-  buildLeafBlockAtlas,
   type LeafBlockSpecies,
-} from '../../src/textures/procedural/leafBlockAtlas';
+} from '../../src/compiler/structure/tiles/treeBlocks';
+import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 import { testPropModels } from '../support/propbundle';
@@ -102,6 +99,7 @@ emitGpuInstancedGroup(
   lodNodes,
   tierChildren,
   {
+    surface: testTable,
     solid: 0,
     emissive: -1,
   },
@@ -116,14 +114,7 @@ assert.equal(lodNodes[tierChildren[1][0]!]!.name, 'inst_village_well_LOD1');
 assert.equal(lodNodes[tierChildren[2][0]!]!.name, 'inst_village_well_LOD2');
 assert.equal(lodNodes[tierChildren[2][0]!]!.extras?.ashfoxCastShadow, false);
 
-// 5. Crisp 64x64 (4x4 of 16x16, 16 species slots) pixel-art cutout leaf block atlas verification.
-const leafAtlas = buildLeafBlockAtlas();
-assert.equal(leafAtlas.width, LEAF_ATLAS_W);
-assert.equal(leafAtlas.height, LEAF_ATLAS_H);
-assert.equal(leafAtlas.tilePx, LEAF_TILE_PX);
-assert.equal(leafAtlas.cols, LEAF_ATLAS_COLS);
-assert.equal(leafAtlas.rows, LEAF_ATLAS_ROWS);
-
+// Per-species coverage and colour.
 const stats = {} as Record<
   LeafBlockSpecies,
   { rMean: number; gMean: number; bMean: number; cov: number; redPx: number }
@@ -131,18 +122,12 @@ const stats = {} as Record<
 
 for (let i = 0; i < LEAF_SPECIES_IDS.length; i += 1) {
   const sp = LEAF_SPECIES_IDS[i]!;
-  const ox = (i % LEAF_ATLAS_COLS) * LEAF_TILE_PX;
-  const oy = Math.floor(i / LEAF_ATLAS_COLS) * LEAF_TILE_PX;
+  const pixels = leafPixels(sp);
   let [rSum, gSum, bSum, opaque, bled, redPx] = [0, 0, 0, 0, 0, 0];
   for (let y = 0; y < LEAF_TILE_PX; y += 1) {
     for (let x = 0; x < LEAF_TILE_PX; x += 1) {
-      const off = ((oy + y) * LEAF_ATLAS_W + (ox + x)) * 4;
-      const [r, g, b, a] = [
-        leafAtlas.rgba[off]!,
-        leafAtlas.rgba[off + 1]!,
-        leafAtlas.rgba[off + 2]!,
-        leafAtlas.rgba[off + 3]!,
-      ];
+      const off = (y * LEAF_TILE_PX + x) * 4;
+      const [r, g, b, a] = [pixels[off]!, pixels[off + 1]!, pixels[off + 2]!, pixels[off + 3]!];
       assert.ok(a === 0 || a === 255, `${sp} alpha must be binary {0, 255}, got ${a}`);
       if (a === 255) {
         rSum += r;

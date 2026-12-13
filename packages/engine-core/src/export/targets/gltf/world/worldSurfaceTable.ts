@@ -5,12 +5,8 @@ import {
   type WorldHeightfield,
 } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../compiler/world/noise';
-import {
-  atlasSlotIndex,
-  atlasTileIndex,
-  type TerrainAtlasSlot,
-  type TerrainAtlasTile,
-} from './worldAtlas';
+type TerrainAtlasTile = keyof typeof TERRAIN_SURFACE_STRATA;
+type TerrainAtlasSlot = TerrainAtlasTile | 'grass_top_tropical';
 
 const BIOME_TILES: Readonly<Record<WorldBiomeId, TerrainAtlasTile>> = {
   ocean_floor: 'riverbed_pebble',
@@ -32,12 +28,6 @@ const BIOME_SLOT_OVERRIDES: Readonly<Partial<Record<WorldBiomeId, TerrainAtlasSl
   tropical_rainforest: 'grass_top_tropical',
 };
 
-export const BIOME_TILE_IDX = Uint8Array.from(
-  WORLD_BIOME_IDS.map((b) => atlasTileIndex(BIOME_TILES[b])),
-);
-const BIOME_SLOT_IDX = Uint8Array.from(
-  WORLD_BIOME_IDS.map((b) => atlasSlotIndex(BIOME_SLOT_OVERRIDES[b] ?? BIOME_TILES[b])),
-);
 export const DEFAULT_BIOME_IDX = WORLD_BIOME_IDS.indexOf('temperate_grass');
 
 /**
@@ -124,9 +114,7 @@ interface SurfaceBlock {
 
 interface CellSurfaceResult {
   readonly tile: TerrainAtlasTile;
-  readonly tileIdx: number;
-  /** Atlas slot the cell renders: its tile, or a variant carrying the biome's albedo. */
-  readonly slotIdx: number;
+  readonly slot: TerrainAtlasSlot;
   readonly isRoad: boolean;
   /** True when the top-face texture UV should rotate 90° (E-W oriented road paint). */
   readonly topRot90?: boolean;
@@ -134,22 +122,22 @@ interface CellSurfaceResult {
 
 /** Vertical strata layers beneath a column's top tile: 1 m cap, mid-depth transition, and deep bedrock. */
 interface SurfaceStrata {
-  readonly topCap: TerrainAtlasTile;
-  readonly midLayer: TerrainAtlasTile;
-  readonly deepLayer: TerrainAtlasTile;
+  readonly topCap: string;
+  readonly midLayer: string;
+  readonly deepLayer: string;
 }
 
 /** Maximum depth (blocks below top layer) that risers display `midLayer` before switching to `deepLayer`. */
 export const STRATA_MID_DEPTH = 3;
 
 const strata = (
-  topCap: TerrainAtlasTile,
-  midLayer: TerrainAtlasTile,
-  deepLayer: TerrainAtlasTile = 'alpine_cliff',
+  topCap: string,
+  midLayer: string,
+  deepLayer: string = 'alpine_cliff',
 ): SurfaceStrata => ({ topCap, midLayer, deepLayer });
 
 /** Exhaustive side-strata mapping covering every `TerrainAtlasTile` entry (top 1m block has 6 identical faces). */
-export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceStrata>> = {
+export const TERRAIN_SURFACE_STRATA = {
   grass_top: strata('grass_top', 'dirt'),
   grass_side: strata('grass_side', 'dirt'),
   moss: strata('moss', 'dirt'),
@@ -186,17 +174,14 @@ export const TERRAIN_SURFACE_STRATA: Readonly<Record<TerrainAtlasTile, SurfaceSt
   cave_stone_b: strata('cave_stone_b', 'cave_stone'),
   cave_stone_c: strata('cave_stone_c', 'cave_stone'),
   cave_stone_d: strata('cave_stone_d', 'cave_stone'),
-};
+} as const;
 
 const tileResult = (
   tile: TerrainAtlasTile,
   isRoad = false,
   topRot90 = false,
 ): CellSurfaceResult => {
-  const tileIdx = atlasTileIndex(tile);
-  return topRot90
-    ? { tile, tileIdx, slotIdx: tileIdx, isRoad, topRot90 }
-    : { tile, tileIdx, slotIdx: tileIdx, isRoad };
+  return { tile, slot: tile, isRoad, ...(topRot90 ? { topRot90 } : {}) };
 };
 
 const MOUNTAIN_SURFACE_BIOMES = new Set<WorldBiomeId>([
@@ -330,11 +315,11 @@ export const resolveTerrainOrRoadCell = (
     const classified = classifyRoadCrossSection(roadMaskVal, roadSurfaceIdx);
     if (classified) return tileResult(classified.tile, true, classified.topRot90);
   }
-  const safeBiome = biomeIdx < BIOME_TILE_IDX.length ? biomeIdx : DEFAULT_BIOME_IDX;
+  const safeBiome = biomeIdx < WORLD_BIOME_IDS.length ? biomeIdx : DEFAULT_BIOME_IDX;
   return {
-    tile: BIOME_TILES[WORLD_BIOME_IDS[safeBiome]!] ?? 'grass_top',
-    tileIdx: BIOME_TILE_IDX[safeBiome]!,
-    slotIdx: BIOME_SLOT_IDX[safeBiome]!,
+    tile: BIOME_TILES[WORLD_BIOME_IDS[safeBiome]!],
+    slot:
+      BIOME_SLOT_OVERRIDES[WORLD_BIOME_IDS[safeBiome]!] ?? BIOME_TILES[WORLD_BIOME_IDS[safeBiome]!],
     isRoad: false,
   };
 };
@@ -389,12 +374,12 @@ export const resolveColumnSurface = (
   const rawBiome = hf.biomes[idx]!;
   const roadVal = hf.roadMask[idx]!;
   if (roadVal >= ROAD_CROSS_SECTION_MIN_MASK) {
-    const safeRoad = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
+    const safeRoad = rawBiome < WORLD_BIOME_IDS.length ? rawBiome : DEFAULT_BIOME_IDX;
     const resolved = resolveTerrainOrRoadCell(safeRoad, roadVal, hf.roadSurface[idx]!, block);
     if (resolved.isRoad) return resolved;
   }
   const dithered = ditherNeighborBiome(hf, idx, rawBiome, block);
-  const safeBiome = dithered < BIOME_TILE_IDX.length ? dithered : DEFAULT_BIOME_IDX;
+  const safeBiome = dithered < WORLD_BIOME_IDS.length ? dithered : DEFAULT_BIOME_IDX;
   const ny = hf.normals ? Math.max(0.01, hf.normals[idx * 3 + 1]!) : 1;
   const alt = block.y + 1 - (hf.seaLevel ?? 0);
   const geoTile = pickShoreOrGeologyTile(

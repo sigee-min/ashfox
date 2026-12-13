@@ -1,3 +1,5 @@
+import type { RecordScope } from '../../project/stdlib/records';
+import { isStdAssetPath, virtualLibrarySpecifierFromPath } from '../../project/stdlib/resolve';
 import {
   WORLD_FAUNA_CLIPS,
   WORLD_FLOCK_MODEL,
@@ -13,6 +15,42 @@ import { failWorldImport } from '../../project/world/parseSpec';
 import { streetwallSettlementName } from '../world/streetwallStage';
 import type { WorldProduct } from '../world';
 import { resolveImportPath } from '../../project/stdlib/resolve';
+
+import { validateEntryImports } from '../../project/world/validate';
+
+type AssetImport = WorldSourceUnit['entryImports'][number];
+
+const resolveAssetSource = (imp: AssetImport, file: string, scope: RecordScope): string => {
+  const path = resolveImportPath(file, imp.path)!;
+  const mod = scope.module(path);
+  if (mod?.kind !== 'module') return path;
+  const ref = scope.records.get('asset_ref', { id: imp.alias, file, target: path });
+  const target = mod.aliases.get(ref.value.source);
+  if (!target || !isStdAssetPath(target))
+    return failWorldImport(path, mod.spans.get(ref.id)!, 'standard asset source', ref.value.source);
+  return target;
+};
+
+export const classifyWorldAssets = (
+  unit: WorldSourceUnit,
+  file: string,
+  read: (path: string) => string | undefined,
+  scope: RecordScope,
+): WorldSourceUnit => {
+  if (!unit.entryImports.some((imp) => imp.kind === 'asset')) return unit;
+  const entryImports = unit.entryImports.map((imp) => {
+    if (imp.kind !== 'asset') return imp;
+    const path = resolveAssetSource(imp, file, scope);
+    const source = read(path);
+    if (source === undefined) return failWorldImport(file, imp.span, 'standard asset', imp.path);
+    const { kind } = inspectNativeSource(source, path);
+    if (kind !== 'model' && kind !== 'structure')
+      return failWorldImport(file, imp.span, 'model or structure', imp.path);
+    return { ...imp, kind, path: virtualLibrarySpecifierFromPath(path)! };
+  });
+  validateEntryImports(entryImports, unit, file);
+  return { ...unit, entryImports };
+};
 
 const ARCHETYPE_IDS: ReadonlySet<string> = new Set([
   ...WORLD_NPC_ARCHETYPES,

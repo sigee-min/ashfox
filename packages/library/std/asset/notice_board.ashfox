@@ -1,0 +1,40 @@
+ashfox 1
+model notice_board {
+  export rig contract NoticeRig {
+    handedness = right;
+    joint root { role = root; channels = rotation; }
+  }
+  skeleton Notice implements NoticeRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  surface contract NoticeSkin {
+    chart post box { coverage = opaque; }
+    chart board box { coverage = opaque; }
+    material = opaque;
+  }
+  surface masonry : NoticeSkin {
+    material = opaque;
+    texture t {
+      density = 1; atlas = (128px, 64px);
+      background = base; background_alpha = 255;
+      palette { base = #483124; timber = (#483124, #855535, #c99659); }
+      chart post box { fill = timber; }
+      chart board box { fill = timber; }
+      grain clustered { seed = 17; }
+    }
+  }
+  component NoticeBlock {
+    requires rig frame : NoticeRig;
+    requires surface skin : NoticeSkin;
+    bind bone root to frame.root;
+    geometry {
+      bone root {
+        cube board { origin = (-14u, 12u, -2u); size = (28u, 16u, 4u); surface = skin.board; }
+        cube post { origin = (-2u, 0u, -1u); size = (4u, 12u, 2u); surface = skin.post; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = Notice;
+  use NoticeBlock as block { frame = NoticeRig; skin = masonry; }
+}

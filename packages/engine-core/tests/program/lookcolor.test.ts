@@ -1,3 +1,4 @@
+import { lookSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { readResolvedLook } from '../../../../packages/library/sdk/spec/lookWire';
 import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
@@ -5,13 +6,13 @@ import { resolveWorldAtmoStage } from '../../../../packages/library/sdk/three/co
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { STD_LOOK_LIBRARY, compileWithStdLook } from '../support/look';
 
 const file = 'probe.ashfox';
-const moduleFile = virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE);
-const preset = STD_LOOK_LIBRARY.get(WORLD_LOOK_STD_MODULE)!;
+const moduleFile = virtualLibraryLogicalPath(lookSpec);
+const preset = STD_LOOK_LIBRARY.get(lookSpec)!;
 const world = (override: string) => `ashfox 1
 world probe {
   look { preset = sunlit_voxel; ${override} }
@@ -22,7 +23,9 @@ const design = (value: string) =>
   preset.replace('fog_color: color = #cfe4f7;', `fog_color: color = ${value};`);
 const inline = (value: string) => world(`fog_color = ${value};`);
 const resolve = (source: string, module: string) =>
-  resolveLook(parseWorldSource(source, file).look, file, () => module).look;
+  resolveLook(parseWorldSource(source, file).look, file, (lookup) =>
+    lookup === INDEX_PATH ? INDEX_SOURCE : module,
+  ).look;
 
 for (const value of ['#ff0000', '#FF0000ff', '"#Ff0000"', '"#ff0000Ff"']) {
   for (const look of [resolve(world(''), design(value)), resolve(inline(value), preset)]) {

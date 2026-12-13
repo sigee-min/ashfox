@@ -17,7 +17,7 @@ import { tileMeanSrgb } from '../tiles/tileSemantics';
 type Cell = readonly [number, number, number];
 
 const HALO = 1;
-type LightInputs = Pick<StructureProduct, 'grid' | 'lighting' | 'playableMeta'>;
+type LightInputs = Pick<StructureProduct, 'id' | 'surfaces' | 'grid' | 'lighting' | 'playableMeta'>;
 
 const makeGrid = (size: Cell) => {
   const [w, h, d] = size;
@@ -102,7 +102,7 @@ const projectShell = (
   }
   const albedo = new Float64Array((descs.length - 1) * 3);
   for (const state of solidStates) {
-    const rgb = tileMeanSrgb(descs[state]!.top, grid.seed);
+    const rgb = tileMeanSrgb(descs[state]!.top, product);
     if (rgb) albedo.set(rgb.map(srgbChannelToLinear), (state - 1) * 3);
   }
   return albedo;

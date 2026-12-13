@@ -23,6 +23,7 @@ const payload = (rooms: readonly Room[]): StructureObservationPayload => ({
   size: [120, 20, 40],
   rooms,
   floors: [],
+  surfaces: [],
   isTree: false,
   playableMeta: {
     schemaVersion: 1,

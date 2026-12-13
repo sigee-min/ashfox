@@ -1,3 +1,4 @@
+import { INDEX_PATH, modelDefaults, structureDefaults } from '../stdlib/defaults';
 import { implicitStdModules } from '../stdlib/resolve';
 import { parseSoundUnit } from '@ashfox/audio-core';
 import { type RawDeclaredOutput } from './declarations';
@@ -17,6 +18,8 @@ export interface NativeSourceMetadata {
   readonly id: string;
   readonly imports: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
+  readonly structureImports?: readonly string[];
+  readonly cameraImports?: readonly string[];
   readonly variantIds?: readonly string[];
 }
 
@@ -152,6 +155,12 @@ export const inspectLayoutSource = (
 /** Project discovery also follows implicit standard-library dependencies. */
 export const inspectNativeSource = (source: string, file: string): NativeSourceMetadata => {
   const meta = inspectLayoutSource(source, file);
+  if (file === INDEX_PATH)
+    return Object.freeze({
+      ...meta,
+      cameraImports: modelDefaults(source),
+      structureImports: structureDefaults(source),
+    });
   if (meta.kind === 'world') return meta;
   const implicit = implicitStdModules(meta.kind);
   if (!implicit.length) return meta;

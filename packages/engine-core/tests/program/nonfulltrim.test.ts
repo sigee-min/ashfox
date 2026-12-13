@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces as std } from '../support/look';
 import { assertRoomProbes } from '../support/roomprobes';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -26,14 +28,11 @@ import {
   resolveStructureTrimProfile,
   resolveTrimProfileAt,
 } from '../../src/compiler/structure/trim/trimProfile';
-
 const relPosix = (_owner: string, spec: string): string => spec;
-
 const compileOne = (src: string, file = 'nonfulltrim.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(file, units, {}, relPosix);
+  return compileStructureUnits(std, file, units, {}, relPosix);
 };
-
 const MULTI_ROOM_SOURCE = `ashfox 1
 structure room_trim_dispatch {
   density = 2; seed = 42; size = (16b, 6b, 9b);
@@ -173,7 +172,7 @@ const testNonTrimShapesSkipRoomProfileScans = (
     openings: [],
     interiors,
   };
-  const mesh = buildStructureBakedMesh(grid, lighting, {});
+  const mesh = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, {});
   assert.ok(mesh.rawFaceCount > 0, 'non-trim shapes must still emit geometry');
   assert.deepEqual(
     archReads,
@@ -285,7 +284,7 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
       archReads[roomIndex] = (archReads[roomIndex] ?? 0) + 1;
     }),
   };
-  const mesh = buildStructureBakedMesh(grid, lighting, {});
+  const mesh = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, {});
   assert.equal(mesh.trimCount, 0, 'no architectural trim can supply the tested faces');
   assert.deepEqual(archReads, [2, 1], 'the trim-dependent voxel recipes must share room profiles');
 
@@ -302,8 +301,7 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
       { layer: 'cutout', tileId: 'glass' },
       { layer: 'emissive', tileId: 'window_glow' },
     ],
-    grid.density,
-    grid.seed,
+    testSurfaceCatalog,
   );
   const interior = buildPackedStructureAtlases(
     [
@@ -314,8 +312,7 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
       'iron_block',
       ...trimTiles,
     ].map((tileId) => ({ layer: 'opaque' as const, tileId })),
-    grid.density,
-    grid.seed,
+    testSurfaceCatalog,
     'struct_interior_atlas',
   );
   for (const [id, texture] of Object.entries({ ...shell.textures, ...interior.textures })) {
@@ -461,7 +458,7 @@ const testPerRoomTrimProfileCachingAndMultiRoomGeometry = (): void => {
       archReads[roomIndex] = (archReads[roomIndex] ?? 0) + 1;
     }),
   };
-  const rebuilt = buildStructureBakedMesh(spiedGrid, built.lighting, {});
+  const rebuilt = buildStructureBakedMesh(testSurfaceCatalog, spiedGrid, built.lighting, {});
   assert.deepEqual(
     archReads,
     [2, 1],

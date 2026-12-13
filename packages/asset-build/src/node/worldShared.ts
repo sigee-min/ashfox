@@ -271,6 +271,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
     scatters: product.scatters,
     zones: product.zones,
     worldState: product.worldState,
+    surfaces: product.surfaces,
     ambience: product.ambience,
     navGraph: product.navGraph,
     climateOrder: product.climateOrder,

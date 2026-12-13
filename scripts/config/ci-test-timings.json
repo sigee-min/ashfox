@@ -141,6 +141,7 @@
       "packages/engine-core/tests/export/structmat.test.ts": 129,
       "packages/engine-core/tests/export/structurelight.test.ts": 23098,
       "packages/engine-core/tests/export/subcuts.test.ts": 591,
+      "packages/engine-core/tests/export/surfaceregistry.test.ts": 744,
       "packages/engine-core/tests/export/targetpreset.test.ts": 48,
       "packages/engine-core/tests/export/targetvis.test.ts": 706,
       "packages/engine-core/tests/export/uvorigin.test.ts": 28,

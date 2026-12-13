@@ -1,3 +1,4 @@
+import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { describeLanguage, virtualLibraryLogicalPath } from '../../src';
 import { parseStructureSource } from '../../src/project/structure/parse';
@@ -5,7 +6,7 @@ import { LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../src/project/program/syntax/designExtract';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
-import { WORLD_AMBIENCE_STD_MODULE } from '../../src/project/stdlib/resolve';
+
 import { STD_LOOK_LIBRARY } from '../support/look';
 
 const language = describeLanguage();
@@ -18,7 +19,7 @@ assert.deepEqual(
 const schemas = new Map(
   Object.values(LANGUAGE_SCHEMAS).map((schema) => [String(schema.id), schema]),
 );
-const presets = STD_LOOK_LIBRARY.get(WORLD_AMBIENCE_STD_MODULE)!;
+const presets = STD_LOOK_LIBRARY.get(ambienceSpec)!;
 const body = presets.slice(presets.indexOf('{') + 1, presets.lastIndexOf('}'));
 for (const { id, example, fields, kinds } of language.declarations) {
   assert.deepEqual(fields, schemas.get(id)?.fields);
@@ -38,13 +39,36 @@ for (const { id, example, fields, kinds } of language.declarations) {
     [...typedDesigns.values()].map((d) => d.schema),
     [id],
   );
+  if (id === 'leaf_texture') {
+    assert.ok(parseAshfoxProgram(example.replace('rect', 'unknown')).diagnostics.length);
+    continue;
+  }
+  if (id === 'surface' || id === 'surface_flags') {
+    assert.ok(parseAshfoxProgram(example.replace('wet = true', 'wet = 2')).diagnostics.length);
+    continue;
+  }
+  if (id === 'surface_texture' || id === 'texture_layer' || id === 'texture_roughness') {
+    const invalid = example.replace(/kernel = \w+|base = 0.9/, 'kernel = unknown');
+    assert.ok(parseAshfoxProgram(invalid).diagnostics.length);
+    continue;
+  }
+  if (id === 'asset_ref') {
+    assert.ok(
+      parseAshfoxProgram(example.replace('source = board', 'source = missing')).diagnostics.length,
+    );
+    continue;
+  }
   for (const stmt of statements) {
     if (stmt.kind === 'import')
       assert.ok(STD_LOOK_LIBRARY.has(stmt.path), virtualLibraryLogicalPath(stmt.path));
   }
   // Compile with the rest of the ambient module's mandatory exports.
   const compile = (source: string) =>
-    resolveWorldAmbience('test', () => source.replace('export design', body + 'export design'));
+    resolveWorldAmbience('test', (lookup) =>
+      lookup === INDEX_PATH
+        ? INDEX_SOURCE
+        : source.replace('export design', body + 'export design'),
+    );
   assert.ok(compile(example).ambience);
   assert.throws(() => compile(example.replace('gain = 0.5', 'gain = 2')));
 }

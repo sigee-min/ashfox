@@ -1,3 +1,8 @@
+import { structureDefaults, INDEX_PATH } from '../../project/stdlib/defaults';
+import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
+import { createRecordScope } from '../../project/stdlib/records';
+import { resolveSurfaces } from '../surface/surfaces';
 import { ImportDepth } from './importDepth';
 import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
 import { compileHooksForWorkspaceFile } from '../../hooks/resolve';
@@ -177,6 +182,24 @@ const createStructureGraphState = (
   customModelPaths: new Set(),
 });
 
+const structureSurfaces = (state: StructureGraphState, cache?: DirectoryWorkspaceCache) => {
+  const { entryPath, filesByPath, packages } = state;
+  const index = filesByPath.get(INDEX_PATH);
+  const defaults = index ? structureDefaults(index.source).map(virtualLibraryLogicalPath) : [];
+  const paths = collectHookModuleClosure(
+    [entryPath, ...defaults],
+    filesByPath,
+    buildModuleAliasMap({ packages }),
+  );
+  return resolveSurfaces(
+    createRecordScope(
+      paths,
+      (path) => filesByPath.get(path)?.source,
+      undefined,
+      cache?.recordModules,
+    ).records,
+  );
+};
 export const compileDirectoryStructure = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
@@ -196,7 +219,9 @@ export const compileDirectoryStructure = (
       hookPaths = paths;
     });
   const { units, customModels } = state;
+  const surfaces = structureSurfaces(state, cache);
   const structure = compileStructureUnits(
+    surfaces,
     entryPath,
     units,
     customModels,
@@ -209,6 +234,7 @@ export const compileDirectoryStructure = (
   );
   const variants = Object.fromEntries(
     compileStructureDesignVariants(
+      surfaces,
       entryPath,
       units,
       customModels,

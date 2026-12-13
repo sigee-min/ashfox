@@ -308,6 +308,7 @@ function createWetnessUniforms(
   emptyShoreTex: THREE.DataTexture,
 ): AshfoxWetnessUniforms {
   return {
+    uAshfoxSnowIntensity: { value: 0 },
     uAshfoxRainIntensity: { value: 0 },
     uAshfoxSurfaceWetness: { value: 0 },
     uAshfoxPuddleCoverage: { value: 0 },
@@ -336,6 +337,7 @@ function createWetnessUniforms(
 
 function syncWetnessUniforms(wu: AshfoxWetnessUniforms, ctrl: WetnessController): void {
   const st = ctrl.getState();
+  wu.uAshfoxSnowIntensity.value = ctrl.getSnowIntensity();
   wu.uAshfoxRainIntensity.value = st.rainIntensity;
   wu.uAshfoxSurfaceWetness.value = st.surfaceWetness;
   wu.uAshfoxPuddleCoverage.value = st.puddleCoverage;
@@ -632,6 +634,7 @@ function bindAerialWorldMaterial(
     ud.__ashfoxBaseCompile = authored.compile;
     ud.__ashfoxBaseKey = authored.cacheKey;
   }
+  const scatter = std.userData.ashfoxScatterGrid;
   const hasBake = Boolean(std.defines?.ASHFOX_HAS_LIGHT_BAKE);
   const sig = `${usePcss ? 'pcss' : 'pcf'}|${hasBake ? 'bake' : 'nobake'}`;
   if (
@@ -658,11 +661,12 @@ function bindAerialWorldMaterial(
       const pcss = std.defines?.ASHFOX_CSM_PCSS ? '|pcss' : '';
       const sky = std.defines?.ASHFOX_HAS_SKY_ACCESS ? 'sky' : 'nosky';
       const lb = std.defines?.ASHFOX_HAS_LIGHT_BAKE ? '|lightbake' : '';
-      return `${base}|wet:${materialWetMode(std)}|${csm ? 'csm' : ''}${pcss}|${sky}${lb}|aerial`;
+      return `${base}|wet:${materialWetMode(std)}|${csm ? 'csm' : ''}${pcss}|${sky}${lb}|aerial${scatter ? JSON.stringify(scatter) : ''}`;
     },
     compile: (shader, r) => {
       if (baseCompile && baseCompile !== csmCompile) baseCompile.call(std, shader, r);
       if (csmCompile) csmCompile.call(std, shader, r);
+      if (scatter) threeAdapter().shaders.patchScatterGrid(shader, scatter);
       injectAerialShader(shader, au, wu, entityRef);
       injectShadowAndBakeShader(shader, bake, usePcss, Boolean(std.defines?.ASHFOX_HAS_LIGHT_BAKE));
     },

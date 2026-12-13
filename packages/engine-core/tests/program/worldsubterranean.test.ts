@@ -1,3 +1,4 @@
+import { testSurfaces as std } from '../support/look';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -32,7 +33,6 @@ import {
 } from '../support/subworld';
 import { gameWireFixture, type RuntimeManifestFixture } from '../support/gamewire';
 import { compileWithStdLook } from '../support/look';
-
 const testGrammarAndProfiles = (): void => {
   assert.throws(
     () =>
@@ -60,7 +60,6 @@ const testGrammarAndProfiles = (): void => {
   assert.equal(unit.caves[0]!.chambers[0]!.skylight, 3.5);
   assert.equal(unit.caves[0]!.waterLevel, 10);
 };
-
 const testThroughTunnelOverburdenAndLod = (): void => {
   const prod = compileTestWorld(parseWorldSource(THROUGH_WORLD, 'sub_corridor.ashfox'));
   const cave = prod.caves[0]!;
@@ -72,7 +71,6 @@ const testThroughTunnelOverburdenAndLod = (): void => {
     (prod.worldState.subterraneanLights?.length ?? 0) > 0,
     'subterraneanLights exported 24/7',
   );
-
   // Coupling 1: LOD1 & LOD2 preserve open portal/skylight columns instead of sealing shut.
   const lod1 = ensureChunkColumnScratch(null, 16 * 16);
   fillDownsampledColumnScratch(
@@ -106,7 +104,6 @@ const testThroughTunnelOverburdenAndLod = (): void => {
     (lod2.flags[portalIdx2]! & 1) !== 0 && portalCeil - lod2.heights[portalIdx2]! >= 2.5,
     `LOD2 portal opening (${portalCeil - lod2.heights[portalIdx2]!}m) must remain >= 2.5m`,
   );
-
   // Coupling 4: road routes through tunnel + emits profile-matched portal collars & colliders.
   assert.ok(
     prod.navGraph.edges.some((e) => e.kind === 'cave'),
@@ -241,6 +238,7 @@ world sub_river_guard {
 const testBasementExcavationCoupling = (): void => {
   const sUnit = parseStructureSource(BASEMENT_SRC, 'keep_cellar.ashfox');
   const keepProduct = compileStructureUnits(
+    std,
     'keep_cellar.ashfox',
     new Map<string, StructureSourceUnit>([['keep_cellar.ashfox', sUnit]]),
     {},

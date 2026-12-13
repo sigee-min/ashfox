@@ -48,6 +48,8 @@ const sourceMetadata = cacheShape.record({
   id: cacheShape.text,
   imports: cacheShape.array(cacheShape.text),
   outputs: cacheShape.array(cacheShape.output),
+  cameraImports: optional(array(text)),
+  structureImports: optional(array(text)),
   variantIds: optional(array(text)),
 });
 const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {

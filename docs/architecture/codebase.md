@@ -9,6 +9,19 @@ ignore, package, build, pack, and export rules when needed; it is not required t
 author or compile an asset. Generated products and receipts are rebuildable outputs.
 See [Directory workspace](../guides/workspace.md).
 
+The compiler discovers defaults through `std/core/index`. Its imports name the namespaces
+used by each domain. Model and structure builds follow the camera and look imports, including
+when compiling world sidecars. A workspace source at the same logical path replaces a bundled
+source. Each entry collects schema-bound exports from its own dependencies. Two files in that
+closure cannot export the same ID for the same schema.
+
+Standard models and structures live under `library/std/asset/`. Import a model such as
+`std/asset/notice_board` directly for a world scatter or a structure palette, including
+interior mounts. A standard asset module can also import a model or structure as `item`
+and declare `export design board : asset_ref { source = item; }`. Importing that module
+as `board` in a world selects the corresponding record. The selected asset retains its
+declared ID. Private imports do not add directory products.
+
 The shared source header is `ashfox 1`. Five asset domains (`model`, `sprite`,
 `sound`, `structure`, `vfx`) and `hooks` units share the unified block lexer/parser
 in `project/program/syntax/` (with `project/world/` parsing `world` units) plus

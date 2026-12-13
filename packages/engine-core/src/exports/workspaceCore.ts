@@ -102,6 +102,7 @@ export {
 export {
   buildStandaloneWorkspace,
   sliceWorkspace,
+  withStandardAssets,
   type SliceWorkspaceOptions,
   type StandaloneWorkspaceOptions,
   type WorkspaceSliceResult,

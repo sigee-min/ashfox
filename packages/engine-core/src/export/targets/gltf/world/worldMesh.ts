@@ -221,7 +221,7 @@ const emitLodVolumeMesh = (
   return {
     scratch,
     ...boundary,
-    leaves: emitLeafBlockMesh(vol, leaves, product.source.terrain.seed, light),
+    leaves: emitLeafBlockMesh(product, vol, leaves, product.source.terrain.seed, light),
   };
 };
 
@@ -359,7 +359,7 @@ const emitFineVolumeMesh = (
     ...boundary,
     overhangColliders: vol.overhangColliders,
     trimCount,
-    leaves: emitLeafBlockMesh(vol, leafVol, product.source.terrain.seed, light),
+    leaves: emitLeafBlockMesh(product, vol, leafVol, product.source.terrain.seed, light),
     skyExposureSampler: pointSkyExposureSampler(vol, skyExposure),
   };
 };

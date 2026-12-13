@@ -6,6 +6,7 @@ import { readStandalone } from '../../../asset-build/src/node/standalone';
 import { compileNodeBundle } from '../../../asset-build/src/node/compile';
 import { resolveWorkerCount } from '../../../asset-build/src/node/workerPool';
 import {
+  compileWorldSettlementStructures,
   compileWorldLifeModels,
   createWorldNpcCompiler,
 } from '../../../asset-build/src/node/worldImports';
@@ -385,7 +386,46 @@ const testStandaloneModelBucket = async (): Promise<void> => {
   }
 };
 
+const testStandardSidecars = async () => {
+  const files = hamletFiles().map(({ path, source }) => {
+    if (path === HAMLET_WORLD_PATH)
+      return {
+        path,
+        source: source
+          .replace('../structures/cottage.ashfox', 'std/asset/cottage')
+          .replace('../models/npc/npc_villager.ashfox', 'std/asset/npc_villager'),
+      };
+    if (path === HAMLET_MODEL_PATH)
+      return {
+        path: 'library/std/asset/npc_villager.ashfox',
+        source: source.replace('kit/motion', 'std/asset/motion'),
+      };
+    if (path === 'assets/module/kit/motion.ashfox')
+      return { path: 'library/std/asset/motion.ashfox', source };
+    if (path === 'assets/structures/cottage.ashfox')
+      return {
+        path: 'library/std/asset/cottage.ashfox',
+        source: source
+          .replace(
+            'structure cottage {',
+            'structure cottage { import "std/asset/notice_board" as board;',
+          )
+          .replace('palette {', 'palette { sign = asset(board, "minecraft:oak_planks");')
+          .replace('  box {', '  set { at = (2b, 1b, 2b); block = sign; facing = north; } box {'),
+      };
+    return { path, source };
+  });
+  const world = compileHamlet(files);
+  const sources = { sourcePath: HAMLET_WORLD_PATH, files, workspace: HAMLET_WORKSPACE };
+  const buildings = compileWorldSettlementStructures(world, sources);
+  assert.ok(buildings.get('cottage')?.length);
+  const npcs = await createWorldNpcCompiler()(world, ['npc_villager'], sources);
+  assert.equal(npcs.length, 3);
+  assert.ok(npcs.every((f) => f.bytes.length > 0));
+};
+
 const pending = (async () => {
+  await testStandardSidecars();
   await testHamletCompilesItsNpcs();
   await testHamletWithoutArchetypeFailsClosed();
   await testHamletNpcEditsInvalidate();

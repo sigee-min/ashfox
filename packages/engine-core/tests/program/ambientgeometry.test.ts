@@ -1,3 +1,4 @@
+import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,10 +22,7 @@ import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  WORLD_AMBIENT_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook } from '../support/look';
 
 // These assignments are constrained by TypeScript, not casts or runtime guards.
@@ -42,12 +40,7 @@ const requiredAmbient: undefined extends WorldCompileInputs['ambient'] ? false :
 assert.equal(requiredAmbient, true);
 
 const STD_AMBIENT_SOURCE = fs.readFileSync(
-  path.resolve(
-    __dirname,
-    '../../../..',
-    'packages',
-    virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE),
-  ),
+  path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(ambientSpec)),
   'utf8',
 );
 
@@ -153,7 +146,9 @@ world ambient_only {
 
 // 5. Four distinct signed chunks, real index-space biome data, independent explicit bounds.
 const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
-  const { ambient } = resolveWorldAmbient('cap.ashfox', () => STD_AMBIENT_SOURCE);
+  const { ambient } = resolveWorldAmbient('cap.ashfox', (lookup) =>
+    lookup === INDEX_PATH ? INDEX_SOURCE : STD_AMBIENT_SOURCE,
+  );
   const biomes = new Uint8Array(hf.gridSize ** 2);
   for (let z = 0; z < hf.gridSize; z++) {
     for (let x = 0; x < hf.gridSize; x++) {
@@ -231,8 +226,10 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
   assert.deepEqual(petals[0].min, [-92, 20, 38]);
   assert.deepEqual(petals[0].max, [-88, 26, 42]);
 
-  const tilted = resolveWorldAmbient('pose.ashfox', () =>
-    STD_AMBIENT_SOURCE.replace('fountain_mist:0,1.2,0', 'fountain_mist:1,1.2,2'),
+  const tilted = resolveWorldAmbient('pose.ashfox', (lookup) =>
+    lookup === INDEX_PATH
+      ? INDEX_SOURCE
+      : STD_AMBIENT_SOURCE.replace('fountain_mist:0,1.2,0', 'fountain_mist:1,1.2,2'),
   ).ambient;
   const posed = collectAmbientEmitters({
     ...context,
@@ -272,7 +269,9 @@ const testChunkCoordinates = (hf: ReturnType<typeof testTerrainOnly>): void => {
 };
 
 const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
-  const { ambient } = resolveWorldAmbient('smoke.ashfox', () => STD_AMBIENT_SOURCE);
+  const { ambient } = resolveWorldAmbient('smoke.ashfox', (lookup) =>
+    lookup === INDEX_PATH ? INDEX_SOURCE : STD_AMBIENT_SOURCE,
+  );
   const buildings = [
     smokeBuilding('wide', -12, 'inn', 3),
     smokeBuilding('forge', 0, 'forge', 1),
@@ -395,7 +394,9 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
 };
 
 const testAreaMasks = (hf: WorldHeightfield) => {
-  const { ambient } = resolveWorldAmbient('masks.ashfox', () => STD_AMBIENT_SOURCE);
+  const { ambient } = resolveWorldAmbient('masks.ashfox', (lookup) =>
+    lookup === INDEX_PATH ? INDEX_SOURCE : STD_AMBIENT_SOURCE,
+  );
   const { day, night } = AMBIENT_STAGE_BITS;
   const meadow = { kind: 'meadow', preset: 'firefly', stageMask: day } as const;
   const bank = { kind: 'riverbank', preset: 'firefly', stageMask: night } as const;

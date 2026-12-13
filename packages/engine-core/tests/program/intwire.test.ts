@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -108,8 +109,13 @@ structure test_hall {
 const assertCanonicalObstructionsFail = (): void => {
   const file = 'test_hall.ashfox';
   const compileRoom = (source: string) =>
-    compileStructureUnits(file, new Map([[file, parseStructureSource(source, file)]]), {}, rel).grid
-      .interiors![0]!;
+    compileStructureUnits(
+      testSurfaces,
+      file,
+      new Map([[file, parseStructureSource(source, file)]]),
+      {},
+      rel,
+    ).grid.interiors![0]!;
   const windowBlocked = compileRoom(
     INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
   );
@@ -142,7 +148,7 @@ const run = async (): Promise<void> => {
   assert.equal(nestedRoom.interior.sunShaft?.enabled, true);
 
   const units = new Map<string, StructureSourceUnit>([['test_hall.ashfox', unit]]);
-  const product = compileStructureUnits('test_hall.ashfox', units, {}, rel);
+  const product = compileStructureUnits(testSurfaces, 'test_hall.ashfox', units, {}, rel);
 
   assert.ok(product.grid.interiors && product.grid.interiors.length === 1);
   const compiled = product.grid.interiors[0]!;
@@ -278,7 +284,7 @@ structure dedup_sunken {
   const dedupUnits = new Map<string, StructureSourceUnit>([
     ['d.ashfox', parseStructureSource(dedupSrc, 'd.ashfox')],
   ]);
-  const dedupProd = compileStructureUnits('d.ashfox', dedupUnits, {}, rel);
+  const dedupProd = compileStructureUnits(testSurfaces, 'd.ashfox', dedupUnits, {}, rel);
   const stationHooks = dedupProd.playableMeta.interiors![0]!.hooks.filter(
     (h) => h.kind === 'station',
   );
@@ -298,6 +304,7 @@ structure dedup_sunken {
 
   const alcoveSrc = `ashfox 1 structure alcove_carve_test { size = (15b, 10b, 15b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const alcoveProd = compileStructureUnits(
+    testSurfaces,
     'alc.ashfox',
     new Map([['alc.ashfox', parseStructureSource(alcoveSrc, 'alc.ashfox')]]),
     {},
@@ -317,6 +324,7 @@ structure dedup_sunken {
   );
   const rotMezSrc = `ashfox 1 structure rot_mez_test { size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 6b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = stone; ceiling = oak; interior { dna { arch = rustic; organic = 0; } mezzanine loft { on = north; depth = 3; y_offset = 4; railing = timber; chair loft_seat {} } table rot_tbl { at = (4, 1, 4); size = (3, 1); rotation_deg = 90; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const rotMezProd = compileStructureUnits(
+    testSurfaces,
     'rm.ashfox',
     new Map([['rm.ashfox', parseStructureSource(rotMezSrc, 'rm.ashfox')]]),
     {},
@@ -346,7 +354,7 @@ structure dedup_sunken {
   assert.equal(product.grid.states[product.grid.voxels[(7 * td + 6) * tw + 7]!], 'minecraft:air');
   const eastLineSrc = `ashfox 1 structure east_wall_line_test { size = (11b, 9b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; shelving s1 { size = (2, 1); } shelving s2 { size = (2, 1); } } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const compileOne = (f: string, s: string) =>
-    compileStructureUnits(f, new Map([[f, parseStructureSource(s, f)]]), {}, rel);
+    compileStructureUnits(testSurfaces, f, new Map([[f, parseStructureSource(s, f)]]), {}, rel);
   const [s1, s2] = compileOne('ewl.ashfox', eastLineSrc).grid.interiors![0]!.input.props ?? [];
   assert.deepEqual(
     [s1?.at, s2?.at],

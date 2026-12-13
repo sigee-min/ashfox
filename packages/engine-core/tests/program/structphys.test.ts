@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import {
   collectStaticBlockColliders,
   mergeColliders,
@@ -269,7 +270,7 @@ const compileExit = (before: string, after: string) => {
     ${after}
   }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  return compileStructureUnits(file, units, {}, (_, spec) => spec).grid;
+  return compileStructureUnits(testSurfaces, file, units, {}, (_, spec) => spec).grid;
 };
 
 const setExit = (z: number, y: number, block: string) =>

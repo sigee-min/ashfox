@@ -420,6 +420,7 @@ export interface WorldProduct extends WorldFloraProduct {
   readonly scatters: readonly WorldScatterInstance[];
   readonly zones: readonly WorldCompiledZone[];
   readonly worldState: WorldLivingState;
+  readonly surfaces: readonly import('../surface/surfaces').WorldSurface[];
   readonly ambience: WorldAmbienceWire;
   readonly navGraph: WorldNavGraph;
   readonly climateOrder: readonly WorldClimate[];

@@ -1,12 +1,13 @@
+import { lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { createLookDesignReader } from '../../src/compiler/look/design';
-import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { WorldInputError } from '../../src/project/world';
 import { STD_LOOK_LIBRARY } from '../support/look';
 
 const readLook = createLookDesignReader();
-const file = virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE);
-const source = STD_LOOK_LIBRARY.get(WORLD_LOOK_STD_MODULE)!;
+const file = virtualLibraryLogicalPath(lookSpec);
+const source = STD_LOOK_LIBRARY.get(lookSpec)!;
 
 const coverage = (literal: string): number => {
   const moduleSource = source.replace(

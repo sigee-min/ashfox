@@ -33,7 +33,7 @@ parentPort.postMessage = (message, transfers = []) => {
   }
   if (value?.chunks) {
     for (const c of value.chunks) {
-      inspect(c.glbPath, c.glbBytes);
+      inspect(c.glbPath, c.draft.binary);
       inspect(c.heightBinPath, c.heightBinBytes);
       inspect(c.navBinPath, c.navBinBytes);
       inspect(c.subBinPath, c.subBinBytes);

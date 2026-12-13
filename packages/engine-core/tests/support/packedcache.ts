@@ -1,3 +1,4 @@
+import { seededCatalog } from '../support/recipes';
 import assert from 'node:assert/strict';
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
 import { sha256ByteDigest } from '../../src/provenance/digest';
@@ -85,8 +86,7 @@ const TILES = [
 const buildAtlas = (tileCount: number, seed: number, prefix: string) => {
   const bundle = buildPackedStructureAtlases(
     TILES.slice(0, tileCount).map((tileId) => ({ layer: 'opaque', tileId })),
-    2,
-    seed,
+    seededCatalog('oak_planks', seed),
     prefix,
   );
   const asset = bundle.textures[`${prefix}_opaque`]!;

@@ -8,7 +8,7 @@ import {
 } from '../../../model/texture';
 import { sha256ByteDigest } from '../../../provenance/digest';
 import { publishReadonly } from '../../../readonlyBuffer';
-import type { cachedProceduralStructureTile } from '../../../textures/procedural/structure';
+import type { cachedStructureTile } from './tile';
 import type { StructureBakedBatch } from '../contract';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
@@ -58,7 +58,7 @@ const createSheetBuffers = (
 
 const blitSurface = (
   dst: SheetBuffers,
-  src: ReturnType<typeof cachedProceduralStructureTile>,
+  src: ReturnType<typeof cachedStructureTile>,
   px0: number,
   py0: number,
   pad: number,
@@ -139,7 +139,7 @@ export const createStructureTextureSheet = (
   pomDepthM: number,
 ): {
   readonly blit: (
-    src: ReturnType<typeof cachedProceduralStructureTile>,
+    src: ReturnType<typeof cachedStructureTile>,
     px0: number,
     py0: number,
     pad: number,

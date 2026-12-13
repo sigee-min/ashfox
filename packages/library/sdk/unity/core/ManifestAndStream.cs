@@ -1381,9 +1381,9 @@ namespace Ashfox.Runtime
                 if (isGround || isMicro) r.gameObject.layer = AshfoxReflDetailLayer;
                 foreach (var m in r.sharedMaterials)
                 {
-                    if (m != null && (m.HasProperty("_BaseArr") || m.HasProperty("_OrientMaskLo"))) _terrainArrayMatSet.Add(m);
+                    if (m != null && m.HasProperty("_BaseArr")) _terrainArrayMatSet.Add(m);
                 }
-                if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, null, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
+                if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
                 if (!IsFloraRenderer(r)) continue;
                 bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";
                 bool isScatter = matName == "world_scatter";

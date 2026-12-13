@@ -155,8 +155,15 @@ const enqueueClosureImports = (
   packages: Packages,
   metaByPath: Metadata,
   queue: ClosureStack,
+  kind: DeclaredAssetKind,
 ): ClosureFailure | null => {
-  for (const spec of owner.imports) {
+  const imports =
+    kind === 'structure'
+      ? (owner.structureImports ?? owner.imports)
+      : kind === 'model'
+        ? (owner.cameraImports ?? owner.imports)
+        : owner.imports;
+  for (const spec of imports) {
     const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
     const meta = target ? metaByPath.get(target) : undefined;
     if (!target || !meta) {
@@ -234,7 +241,7 @@ export const collectEntryClosure = (
     for (const root of worldRoots(packages, metaByPath)) queue.push(root);
   }
   for (let next = queue.pop(); next; next = queue.pop()) {
-    const failure = enqueueClosureImports(next, packages, metaByPath, queue);
+    const failure = enqueueClosureImports(next, packages, metaByPath, queue, entry.kind);
     if (failure) return { ok: false, failure };
   }
   return { ok: true, kind: entry.kind, paths: [...queue.seen].sort(compareText) };

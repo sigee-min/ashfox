@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -6,7 +7,7 @@ const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 
 const compileOne = (f: string, s: string) =>
-  compileStructureUnits(f, new Map([[f, parseStructureSource(s, f)]]), {}, rel);
+  compileStructureUnits(testSurfaces, f, new Map([[f, parseStructureSource(s, f)]]), {}, rel);
 
 const HOST_SRC = `ashfox 1
 structure placed_host {

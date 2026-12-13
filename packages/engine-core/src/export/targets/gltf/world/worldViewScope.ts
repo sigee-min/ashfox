@@ -2,8 +2,8 @@ import type { WorldHeightfield, WorldProduct } from '../../../../compiler/world/
 import type { AshfoxSettingsOverride } from '../../../../settings';
 import {
   assembleWorldGltfBundle,
-  buildWorldChunkArtifact,
-  type WorldChunkArtifact,
+  prepareWorldChunk,
+  type WorldChunkDraft,
   type WorldGltfBundle,
 } from './worldGltf';
 
@@ -236,9 +236,9 @@ export const buildWorldViewGltfBundle = (
 ): WorldGltfBundle => {
   const hf = product.heightfield;
   const coords = selectVisibleWorldChunks(hf, view);
-  const chunks: WorldChunkArtifact[] = [];
+  const chunks: WorldChunkDraft[] = [];
   for (const [cx, cz] of coords) {
-    chunks.push(buildWorldChunkArtifact(product, cx, cz, settings));
+    chunks.push(prepareWorldChunk(product, cx, cz, settings));
   }
   return assembleWorldGltfBundle(product, chunks, undefined, undefined, settings, {
     partial: true,

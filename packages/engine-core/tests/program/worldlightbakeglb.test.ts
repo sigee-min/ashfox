@@ -1,3 +1,4 @@
+import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -303,7 +304,9 @@ const testChunkGlbCarriesLightBake = async (): Promise<void> => {
   const acc = json.accessors[attr]!;
   assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, undefined]);
   const textures = new Map(
-    buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
+    buildWorldTerrainTextures({ records: first.surfaceIds.map((id) => surfaceOf(world, id)) }).map(
+      (t) => [t.path.replace(/^chunks\//, ''), t.bytes],
+    ),
   );
   const report = await gltfValidator.validateBytes(first.glbBytes, {
     externalResourceFunction: async (uri: string) => {

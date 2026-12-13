@@ -1,22 +1,16 @@
 import assert from 'node:assert/strict';
-import {
-  sampleBeachSand,
-  sampleDirt,
-  sampleDirtPath,
-  sampleGrassTop,
-  sampleSnowTop,
-  sampleTerracotta,
-} from '../../src/textures/procedural/ground';
-
+import { surfaceSampler } from '../../src/textures/surface/kernel';
+import { testRecord } from '../support/atlas';
+const sampler = (id: string) => surfaceSampler(testRecord(id).recipe.value);
 // Periodic boundary continuity: natural ground samplers wrap seamlessly across u=0/1 and v=0/1.
 const assertPeriodicContinuity = (): void => {
   const samplers = [
-    ['grass_top', sampleGrassTop],
-    ['dirt', sampleDirt],
-    ['dirt_path', sampleDirtPath],
-    ['beach_sand', sampleBeachSand],
-    ['terracotta', sampleTerracotta],
-    ['snow_top', sampleSnowTop],
+    ['grass_top', sampler('grass_top')],
+    ['dirt', sampler('dirt')],
+    ['dirt_path', sampler('dirt_path')],
+    ['beach_sand', sampler('beach_sand')],
+    ['terracotta', sampler('terracotta')],
+    ['snow_top', sampler('snow_top')],
   ] as const;
   const steps = 32;
   for (const [name, sample] of samplers) {
@@ -38,6 +32,7 @@ const assertPeriodicContinuity = (): void => {
 
 // Anti-swirl check: grass_top must not exhibit strong radial symmetry around tile center (0.5, 0.5).
 const assertNoRadialSwirl = (): void => {
+  const grass = sampler('grass_top');
   const n = 64;
   let radialCorrSum = 0;
   let ringMeans = new Float64Array(16);
@@ -46,7 +41,7 @@ const assertNoRadialSwirl = (): void => {
     const v = (y + 0.5) / n;
     for (let x = 0; x < n; x += 1) {
       const u = (x + 0.5) / n;
-      const s = sampleGrassTop(u, v);
+      const s = grass(u, v);
       const lum = 0.2126 * s.rgb[0] + 0.7152 * s.rgb[1] + 0.0722 * s.rgb[2];
       const r = Math.hypot(u - 0.5, v - 0.5);
       const bin = Math.min(15, Math.floor(r * 22));
@@ -72,11 +67,11 @@ const assertNoRadialSwirl = (): void => {
 const assertIsotropicGround = (): void => {
   const n = 64;
   for (const [name, sample] of [
-    ['beach_sand', sampleBeachSand],
-    ['terracotta', sampleTerracotta],
-    ['dirt', sampleDirt],
-    ['dirt_path', sampleDirtPath],
-    ['snow_top', sampleSnowTop],
+    ['beach_sand', sampler('beach_sand')],
+    ['terracotta', sampler('terracotta')],
+    ['dirt', sampler('dirt')],
+    ['dirt_path', sampler('dirt_path')],
+    ['snow_top', sampler('snow_top')],
   ] as const) {
     const rowMeans = new Float64Array(n);
     const colMeans = new Float64Array(n);

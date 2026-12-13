@@ -9,7 +9,7 @@ import type { CubeFaceDirection } from '../../../../model/scene';
 import type { CardinalFacing } from '../../../../project/structure/contract';
 import type { GltfMaterial } from '../contract';
 import { emitChunkArchFace, faceForNormal } from './worldArchTrims';
-import { WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
+
 import { createTerrainMeshBuffers, type TerrainMeshBuffers } from './worldBuffer';
 import type { ChunkVoxelVolume, WorldWindowTone } from './worldChunkVolume';
 
@@ -274,6 +274,6 @@ export function emitDistantWindows(
     low[axis] = high[axis] = plane;
     const target =
       tone !== 'amber' && windowTones ? getWindowToneBuffer(windowTones, tone) : windows;
-    emitChunkArchFace(target, WORLD_WINDOW_GLOW_LAYER, low, high, face, bounds);
+    emitChunkArchFace(target, vol.surface.index('window_glow'), low, high, face, bounds);
   }
 }

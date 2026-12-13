@@ -1,5 +1,4 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { isArchitectureAtlasLayer } from './worldAtlas';
 import { columnGridIndex, PORTAL_OR_SKYLIGHT_FLAG, type ChunkColumnScratch } from './worldColumns';
 import {
   clearVoxelLocal,
@@ -149,7 +148,7 @@ const accumulateMacroCol = (
     if (v > 0) {
       const l = v - 1;
       if (
-        isArchitectureAtlasLayer(l) ||
+        vol0.surfaceFlags[l]?.architecture ||
         (architectureOnly && vol0.sharedArchitectureVoxels?.has(idx))
       ) {
         stats[0] = stats[0]! + 1;

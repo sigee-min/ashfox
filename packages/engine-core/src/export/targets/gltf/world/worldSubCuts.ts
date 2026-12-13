@@ -1,5 +1,5 @@
 import { cutPadding } from '../../../../compiler/world/subCoverage';
-import { roadSurfaceAt, surfaceIndexOf } from '../../../../compiler/world/roadSurface';
+
 import { clamp, clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCaveChamber,
@@ -8,7 +8,7 @@ import type {
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import type { WorldCaveProfile } from '../../../../project/world/contract';
-import { atlasTileIndex } from './worldAtlas';
+
 import { subterraneanIndex, type IndexedBasement } from './worldSubIndex';
 
 export type SolidInterval = readonly [number, number];
@@ -16,25 +16,10 @@ export type SolidInterval = readonly [number, number];
 interface VaultCutSample {
   readonly floorY: number;
   readonly ceilingY: number;
-  readonly floorLayer: number;
-  readonly ceilLayer: number;
   readonly isPortal: boolean;
 }
 
-const TILE_CAVE = atlasTileIndex('cave_stone');
-const TILE_TIMBER = atlasTileIndex('bridge_timber');
-const TILE_ARCH = atlasTileIndex('bridge_arch');
-const TILE_COBBLE = atlasTileIndex('cobble_road');
-const TILE_CONCRETE = atlasTileIndex('concrete_slab');
-const TILE_DIRT = atlasTileIndex('dirt_path');
 const FLOOR_STEP_M = 0.25;
-
-const PROFILE_TILES: Readonly<Record<WorldCaveProfile, readonly [number, number]>> = {
-  karst_cavern: [TILE_CAVE, TILE_CAVE],
-  timbered_mine: [TILE_DIRT, TILE_TIMBER],
-  masonry_vault: [TILE_COBBLE, TILE_ARCH],
-  bored_tunnel: [TILE_CONCRETE, TILE_CONCRETE],
-};
 
 const snapStep = (v: number): number => Math.round(v / FLOOR_STEP_M) * FLOOR_STEP_M;
 
@@ -116,15 +101,10 @@ const sampleSegmentCutAt = (
     Math.max(a.ceilingY, b.ceilingY),
     normD,
   );
-  const [defFloor, defCeil] = PROFILE_TILES[cave.profile];
-  const floorLayer = b.roadSurface
-    ? atlasTileIndex(roadSurfaceAt(surfaceIndexOf(b.roadSurface)).slope.tunnelTile)
-    : defFloor;
-  return { floorY, ceilingY, floorLayer, ceilLayer: defCeil, isPortal: portalBoost > 0 };
+  return { floorY, ceilingY, isPortal: portalBoost > 0 };
 };
 
 const sampleChamberCutAt = (
-  cave: WorldCompiledCave,
   ch: WorldCaveChamber,
   wx: number,
   wz: number,
@@ -136,12 +116,10 @@ const sampleChamberCutAt = (
   const ceilY = inSkylight
     ? ch.center[1] + ch.height + 64
     : snapStep(ch.center[1] + Math.max(2.6, ch.height * (1 - 0.36 * rho * rho)));
-  const [defFloor, defCeil] = PROFILE_TILES[cave.profile];
+
   return {
     floorY: snapStep(ch.center[1]),
     ceilingY: ceilY,
-    floorLayer: defFloor,
-    ceilLayer: defCeil,
     isPortal: inSkylight,
   };
 };
@@ -171,7 +149,7 @@ const sampleVaultCut = (
   getBoostedCaves: () => BoostedCaves,
 ): VaultCutSample | null => {
   if (value.kind === 'chamber') {
-    return sampleChamberCutAt(value.cave, value.chamber, wx, wz);
+    return sampleChamberCutAt(value.chamber, wx, wz);
   }
   const portalBoost = boost > 0 && getBoostedCaves().has(value.cave) ? boost : 0;
   return sampleSegmentCutAt(value.cave, value.a, value.b, wx, wz, portalBoost);

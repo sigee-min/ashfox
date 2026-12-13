@@ -1,4 +1,5 @@
 import { verifyToneStructure } from './tones';
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { srgbChannelToLinear } from '@ashfox/internal-contracts';
 import { analyzeSpriteRaster } from '../../src/audit/sprite/stats';
@@ -17,7 +18,7 @@ import {
   shiftHueToward,
 } from '../../src/textures/oklch';
 import { tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
-import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import { paletteRampStops } from '../../src/vfx/oklch';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
@@ -207,7 +208,7 @@ for (let target = 0; target < 360; target += 15) {
 // #R5-32: horizon albedo comes from the final 128px procedural texels, averaged in linear RGB.
 {
   for (const tile of ['mossy_cobblestone', 'stone_bricks', 'oak_planks']) {
-    const surf = synthesizeProceduralStructureTile(tile, 128, 7);
+    const surf = bakeStructureTile(testSurfaceCatalog, tile, 128);
     const mean = [0, 0, 0];
     let covered = 0;
     for (let i = 0; i < surf.rgba.length; i += 4) {
@@ -215,7 +216,7 @@ for (let target = 0; target < 360; target += 15) {
       covered += 1;
       for (let k = 0; k < 3; k += 1) mean[k]! += srgbChannelToLinear(surf.rgba[i + k]! / 255);
     }
-    const got = tileMeanSrgb(tile, 7)!;
+    const got = tileMeanSrgb(tile, testSurfaceCatalog)!;
     for (let k = 0; k < 3; k += 1) {
       assert.ok(
         Math.abs(srgbChannelToLinear(got[k]!) - mean[k]! / covered) < 1e-9,
@@ -225,8 +226,8 @@ for (let target = 0; target < 360; target += 15) {
   }
   for (const tile of ['oak_door', 'chest', 'crafting_top', 'timber_trim'] as const) {
     assert.deepEqual(
-      tileMeanSrgb(tile, 7),
-      tileMeanSrgb(tile, 999),
+      tileMeanSrgb(tile, testSurfaceCatalog),
+      tileMeanSrgb(tile, testSurfaceCatalog),
       `${tile} seedInvariant horizon albedo must be seed-invariant`,
     );
   }

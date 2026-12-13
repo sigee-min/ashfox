@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type { CubeFaceDirection } from '../../src/model/scene';
 import type { IntVec3 } from '../../src/project/structure/contract';
@@ -120,8 +121,8 @@ const hasFace = (
 
 const grid = fixtureGrid();
 const lighting = { size, sky: new Uint8Array(grid.voxels.length).fill(255) };
-const lod0 = buildStructureBakedMesh(grid, lighting, {});
-const { lod1, lod2 } = buildStructureLodLevels(grid, lighting, {});
+const lod0 = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, {});
+const { lod1, lod2 } = buildStructureLodLevels(testSurfaceCatalog, grid, lighting, {});
 for (const [tier, mesh] of Object.entries({ lod0, lod1, lod2 })) {
   CASES.forEach((c, i) => {
     // Horizon intentionally omits wall posts; slabs must remain correct in every tier.

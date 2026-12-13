@@ -1,5 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import { resolveAnyTileLayer } from './worldAtlas';
+
 import { worldBlockHash } from './worldBlockHash';
 import {
   addSubVoxelLocal,
@@ -9,7 +9,7 @@ import {
   type ChunkVoxelVolume,
 } from './worldChunkVolume';
 import type { ChunkColumnScratch } from './worldColumns';
-import { FALLBACK_STRATA, STRATA_INDICES } from './worldRisers';
+import { columnStrata } from './worldRisers';
 
 const DIRS: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -108,21 +108,17 @@ export const stampVolumeTerrainDetails = (
   for (let cz = 1; cz < vol.n - 1; cz += 1) {
     for (let cx = 1; cx < vol.n - 1; cx += 1) {
       const topY = colTopAt(vol, cx, cz);
-      const strata = STRATA_INDICES[scratch.tiles[cz * vol.n + cx] ?? 1] ?? FALLBACK_STRATA;
-      tryStampCliffOverhang(vol, cx, cz, topY, strata[1], scratch.seed);
+      const [mid] = columnStrata(vol.surface, scratch.tiles[cz * vol.n + cx]!);
+      tryStampCliffOverhang(vol, cx, cz, topY, mid, scratch.seed);
     }
   }
   if (product.caves.length === 0) return;
   const [moss, lantern] = [
-    resolveAnyTileLayer('arch_moss_brick'),
-    resolveAnyTileLayer('arch_window_glow'),
+    vol.surface.index('arch_moss_brick'),
+    vol.surface.index('arch_window_glow'),
   ];
   for (const cave of product.caves) stampSingleCave(vol, cave, moss, lantern);
 };
-
-const CURB_LAYER = resolveAnyTileLayer('curb_stone');
-const SIDEWALK_LAYER = resolveAnyTileLayer('sidewalk_paver');
-const DRAIN_LAYER = resolveAnyTileLayer('storm_drain_grate');
 
 const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): boolean =>
   ly >= 0 &&
@@ -130,13 +126,13 @@ const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): b
   getLayerLocal(vol, cx, ly, cz) < 0 &&
   !vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
 
-const URBAN_CURB_TILES = new Set([CURB_LAYER, SIDEWALK_LAYER, DRAIN_LAYER]);
+const URBAN_CURB_TILES = new Set(['curb_stone', 'sidewalk_paver', 'storm_drain_grate']);
 
 const stampUrbanCurbCell = (vol: ChunkVoxelVolume, cx: number, cz: number, tile: number): void => {
-  if (!URBAN_CURB_TILES.has(tile) || isWetAt(vol, cx, cz)) return;
+  if (!URBAN_CURB_TILES.has(vol.surface.tile(tile)) || isWetAt(vol, cx, cz)) return;
   const aboveLy = colTopAt(vol, cx, cz) - vol.minY;
   if (!isEmptyAt(vol, cx, aboveLy, cz)) return;
-  const isDrain = tile === DRAIN_LAYER;
+  const isDrain = tile === vol.surface.index('storm_drain_grate');
   addSubVoxelLocal(vol, {
     x: cx,
     y: isDrain ? aboveLy - 1 : aboveLy,

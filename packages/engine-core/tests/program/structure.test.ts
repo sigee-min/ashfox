@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from '../support/look';
 import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -108,7 +110,7 @@ const testLowLevelGridAndHonestBareAudit = (): void => {
     ['hut.ashfox', parseStructureSource(LOW_LEVEL_HUT, 'hut.ashfox')],
     ['deco.ashfox', parseStructureSource(TEST_MOD, 'deco.ashfox')],
   ]);
-  const product = compileStructureUnits('hut.ashfox', units, {}, relativePosix);
+  const product = compileStructureUnits(testSurfaces, 'hut.ashfox', units, {}, relativePosix);
   assert.equal(product.audit.passed, false);
   assert.ok(product.audit.score < 70);
   assert.ok(product.grid.states.includes('minecraft:chest[facing=east]'));
@@ -151,7 +153,7 @@ structure s {
 }`;
   const unusedUnits = new Map([['u.ashfox', parseStructureSource(unusedPalette, 'u.ashfox')]]);
   assert.throws(
-    () => compileStructureUnits('u.ashfox', unusedUnits, {}, relativePosix),
+    () => compileStructureUnits(testSurfaces, 'u.ashfox', unusedUnits, {}, relativePosix),
     (e: unknown) =>
       e instanceof StructureInputError && e.detail.code === 'structure.unused-palette',
   );
@@ -182,6 +184,7 @@ structure s {
   anchor gate : std.road { at = (3b, 0b, 6b); facing = south; pool = "v:road"; target = "join"; }
 }`;
   const built = compileStructureUnits(
+    testSurfaces,
     's.ashfox',
     new Map([['s.ashfox', parseStructureSource(customSrc, 's.ashfox')]]),
     { 's.ashfox#rp': pillarModel },
@@ -197,6 +200,7 @@ structure s {
   floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
   mount a { asset = lamp; at = (3, 1, 3); facing = east; rotation_deg = 90; } mount b { asset = lamp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
   const mounted = compileStructureUnits(
+    testSurfaces,
     's.ashfox',
     new Map([['s.ashfox', parseStructureSource(mountSrc, 's.ashfox')]]),
     { 's.ashfox#rp': pillarModel },
@@ -215,6 +219,7 @@ structure s {
   assert.ok(nbt.blocks.some((b) => nbt.palette[b.state]?.Name === 'minecraft:jigsaw'));
 
   const cutMesh = buildStructureBakedMesh(
+    testSurfaceCatalog,
     built.grid,
     built.lighting,
     { 's.ashfox#rp': pillarModel },
@@ -340,6 +345,7 @@ structure lit_canopy {
   set { at = (3b, 1b, 3b); block = torch; }
 }`;
   const built = compileStructureUnits(
+    testSurfaces,
     'lit.ashfox',
     new Map([['lit.ashfox', parseStructureSource(src, 'lit.ashfox')]]),
     {},
@@ -382,6 +388,7 @@ structure placed_rooms {
   place HutB { at = (8b, 1b, 2b); rotate = 90; }
 }`;
   const built = compileStructureUnits(
+    testSurfaces,
     'placed.ashfox',
     new Map([['placed.ashfox', parseStructureSource(src, 'placed.ashfox')]]),
     {},
@@ -423,6 +430,7 @@ structure massing_test {
   roof { from = (3b, 12b, 3b); to = (9b, 18b, 9b); style = gable; axis = z; stair = stair; ridge = ridge; gable = stone; }
 }`;
   const built = compileStructureUnits(
+    testSurfaces,
     'm.ashfox',
     new Map([['m.ashfox', parseStructureSource(src, 'm.ashfox')]]),
     {},

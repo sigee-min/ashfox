@@ -6,10 +6,10 @@ import {
 import {
   assembleWorldGltfBundle,
   buildDeclaredCanopyGlb,
-  buildWorldChunkArtifact,
+  prepareWorldChunk,
   buildWorldGltfBundle,
   buildWorldHorizonGlb,
-  type WorldChunkArtifact,
+  type WorldChunkDraft,
   type WorldGltfBundle,
   type WorldProduct,
 } from '@ashfox/engine-core/exports/world';
@@ -101,9 +101,7 @@ export const compileWorldBundleParallel = async (
     (isNestedPoolWorker() && options?.maxWorkers === undefined)
   ) {
     if (!partial) return buildWorldGltfBundle(product, options?.settings);
-    const chunks = coords.map(([cx, cz]) =>
-      buildWorldChunkArtifact(product, cx, cz, options?.settings),
-    );
+    const chunks = coords.map(([cx, cz]) => prepareWorldChunk(product, cx, cz, options?.settings));
     return assembleWorldGltfBundle(product, chunks, undefined, undefined, options?.settings, {
       partial: true,
     });
@@ -122,7 +120,7 @@ export const compileWorldBundleParallel = async (
     const horizon = buildWorldHorizonGlb(product);
     const canopy = buildDeclaredCanopyGlb(product);
     const replies = await chunksPromise;
-    const chunks: WorldChunkArtifact[] = replies.flatMap((r) => r.chunks);
+    const chunks: WorldChunkDraft[] = replies.flatMap((r) => r.chunks);
     return assembleWorldGltfBundle(
       product,
       chunks,

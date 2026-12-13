@@ -1,3 +1,72 @@
+import { buildStructureGlbBytes } from '../../src';
+import { parseGlb, chunkTerrainMesh } from './blockglb';
+import { parseGlbJson } from '../support/worldgltf';
+import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
+
+function checkHouseTextures(structure: ReturnType<typeof house>, world: WorldProduct) {
+  const bytes = buildStructureGlbBytes(structure, { includeLods: false });
+  const { doc, bin } = parseGlb(bytes);
+  const images = (parseGlbJson(bytes) as { images: { bufferView: number }[] }).images.map(
+    ({ bufferView }) => {
+      const view = doc.bufferViews[bufferView]!;
+      return decodePngBytesRgba(
+        new Uint8Array(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0), view.byteLength),
+      )!;
+    },
+  );
+  const bundle = buildWorldGltfBundle(world);
+  const glb = bundle.chunks[0]!.glbBytes;
+  const mesh = chunkTerrainMesh(glb, 0, 0, 0);
+  const layers = new Set<number>();
+  for (let i = 1; i < mesh.uv1.length; i += 2) layers.add(Math.round(mesh.uv1[i]! * 255));
+  const chunk = parseGlbJson(glb) as {
+    images: { name: string; uri: string }[];
+    materials: { extras?: { ashfoxTerrainArray?: { cols: number; tilePx: number } } }[];
+  };
+  const { cols, tilePx: n } = chunk.materials
+    .map((m) => m.extras?.ashfoxTerrainArray)
+    .find(Boolean)!;
+  for (const name of ['terrain_base', 'terrain_normal', 'terrain_mr']) {
+    const uri = chunk.images.find((i) => i.name === name)!.uri;
+    const png = decodePngBytesRgba(bundle.textures.find((t) => t.path === 'chunks/' + uri)!.bytes)!;
+    for (const id of ['ArchStoneBrickSurface', 'Block_oak_planks']) {
+      const layer = bundle.surfaceIds.indexOf(id);
+      assert.ok(layers.has(layer), id);
+      const start = (Math.floor(layer / cols) * png.width + (layer % cols)) * n * 4;
+      const rows = Array.from({ length: n }, (_, y) => {
+        const offset = start + y * png.width * 4;
+        const row = Buffer.from(png.rgba.subarray(offset, offset + n * 4));
+        // ORMH alpha is normalized to the maximum relief in each standalone sheet.
+        if (name === 'terrain_mr') for (let i = 3; i < row.length; i += 4) row[i] = 255;
+        return row;
+      });
+      assert.ok(
+        images.some((image) => {
+          const pixels = Buffer.from(image.rgba);
+          if (name === 'terrain_mr') for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+          for (
+            let pos = pixels.indexOf(rows[0]!);
+            pos >= 0;
+            pos = pixels.indexOf(rows[0]!, pos + 4)
+          ) {
+            if (
+              rows.every((row, y) =>
+                row.equals(
+                  pixels.subarray(pos + y * image.width * 4, pos + y * image.width * 4 + n * 4),
+                ),
+              )
+            )
+              return true;
+          }
+          return false;
+        }),
+        id + ' ' + name,
+      );
+    }
+  }
+}
+import { testLayer } from '../support/atlas';
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, parseWorldSource } from '../../src';
 import { checkWorldChunkByteBudget, MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
@@ -9,7 +78,7 @@ import {
   type WorldZ3VoxelBlock,
 } from '../../src/compiler/world/contract';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { packWorldBoxes } from '../../src/export/targets/gltf/world/worldBoxPacking';
 import { getLayerWorld } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
@@ -46,7 +115,13 @@ structure ${id} {
 }`,
     file,
   );
-  return compileStructureUnits(file, new Map([[file, unit]]), {}, (_owner, spec) => spec);
+  return compileStructureUnits(
+    testSurfaces,
+    file,
+    new Map([[file, unit]]),
+    {},
+    (_owner, spec) => spec,
+  );
 };
 
 const sites = [
@@ -126,6 +201,7 @@ for (const [w, d, chunkSize] of [
     size: structure.grid.size,
     grid: structure.grid,
   });
+  if (w === 19) checkHouseTextures(structure, world);
   const door = structure.playableMeta.interactables.find((i) => i.kind === 'door');
   assert.ok(door);
   for (const [name, facing] of sites) {
@@ -185,8 +261,8 @@ const seamWorld = {
 for (const x of [-0.5, 0.5]) {
   const { volume } = regionAt(seamWorld, [x, block.y, block.z]);
   stampWorldArchBlocks(volume, seamWorld);
-  assert.equal(getLayerWorld(volume, -1, block.y, block.z), resolveAnyTileLayer('stone_brick'));
-  assert.equal(getLayerWorld(volume, 0, block.y, block.z), resolveAnyTileLayer('spruce_planks'));
+  assert.equal(getLayerWorld(volume, -1, block.y, block.z), testLayer('stone_brick'));
+  assert.equal(getLayerWorld(volume, 0, block.y, block.z), testLayer('spruce_planks'));
 }
 
 const crowded: WorldProduct = {

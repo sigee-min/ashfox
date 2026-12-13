@@ -1,6 +1,9 @@
+import { testLayer } from '../support/atlas';
+import { testSurfaceCatalog } from '../support/look';
+import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { setVoxelLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
@@ -10,8 +13,7 @@ import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldS
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { compileTestWorld } from '../support/world';
 import { parseWorldSource } from '../../src/project/world';
-import { synthesizeProceduralTerrainTile } from '../../src/textures/procedural';
-import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 
 const EDGE_DELTA_LIMIT = 0.04;
 
@@ -59,13 +61,12 @@ const measureSurfaceEdgeDeltas = (
 const structureTiles = ['cobblestone', 'mossy_cobblestone', 'stone_bricks', 'oak_planks'] as const;
 const tileTextures = buildStructureTileTextures(
   structureTiles.map((tileId) => ({ layer: 'opaque' as const, tileId })),
-  2,
-  7,
+  testSurfaceCatalog,
 );
 
 const measuredReports: string[] = [];
 for (const tileId of structureTiles) {
-  const surf = synthesizeProceduralStructureTile(tileId, 128, 7);
+  const surf = bakeStructureTile(testSurfaceCatalog, tileId, 128);
   const d = measureSurfaceEdgeDeltas(
     surf.size,
     surf.rgba,
@@ -98,7 +99,7 @@ for (const tileId of structureTiles) {
 
 // 2. Terrain cobble_road & alpine_rock 1x1 toroidal edge deltas (< 0.04).
 for (const tileId of ['cobble_road', 'alpine_rock'] as const) {
-  const surf = synthesizeProceduralTerrainTile(tileId, 128);
+  const surf = testTile(tileId, 128);
   const d = measureSurfaceEdgeDeltas(
     surf.size,
     surf.rgba,
@@ -114,8 +115,8 @@ for (const tileId of ['cobble_road', 'alpine_rock'] as const) {
 }
 
 // 3. Cobblestone <-> mossy_cobblestone share the exact Voronoi geometry & heightfield.
-const cobble = synthesizeProceduralStructureTile('cobblestone', 128, 7);
-const mossy = synthesizeProceduralStructureTile('mossy_cobblestone', 128, 7);
+const cobble = bakeStructureTile(testSurfaceCatalog, 'cobblestone', 128);
+const mossy = bakeStructureTile(testSurfaceCatalog, 'mossy_cobblestone', 128);
 let maxHeightDiff = 0;
 let rgbDiffSum = 0;
 for (let i = 0; i < cobble.height.length; i += 1) {
@@ -153,7 +154,7 @@ world seam_wall_test {
 );
 const seamScratch = ensureChunkColumnScratch(null, 34 * 34);
 const wallVol = buildChunkVoxelVolume(wallWorld, seamScratch, -16, -16, 16, 1, 1);
-const brickLayer = resolveAnyTileLayer('arch_stone_brick');
+const brickLayer = testLayer('arch_stone_brick');
 for (let wx = 0; wx < 5; wx += 1) {
   for (let wy = 5; wy < 8; wy += 1) setVoxelLocal(wallVol, wx, wy, 4, brickLayer);
 }

@@ -118,6 +118,30 @@ Import the kit for each bridge style used, from the same directory. For example,
 
 Widened bridge spans and explicit bridge widths may each reach 2,048 blocks. Without an explicit width, a bridge inherits the road width rounded to the nearest block, with a minimum of one block. The combined limit is 65,536 kit stamps per world, including supports and railings.
 
+## Surface records and texture layers
+
+The compiler loads the default records through `std/core/index`. Import a module to add
+records to the world. Give each design a unique name within its schema, including across
+imports. If two modules define the same name, the diagnostic identifies both files.
+Standard assets under `std/asset/` are built when an import or a resolved record needs them.
+
+A `surface` design binds tile names to a texture design. For example,
+`AlpineCliffSurface` in `std/world/surface/terrain` binds `alpine_cliff` to
+`textures.alpine_cliff_texture`. The `textures` alias imports `std/world/surface/textures`.
+Use the surface flags to control responses such as wetness and snow. A missing tile
+binding fails compilation.
+
+- A `surface_texture` combines periodic height layers with a colour ramp and roughness.
+  Structure meshes and world chunks use the same texture design for a given surface.
+- A `leaf_texture` combines a shape, a six-colour ramp and translucency with a square
+  `cluster_layout`. Supply 1, 2, 4, 8 or 16 equal-length rows, each as wide as the row
+  count. Use a dot for air and `d`, `m`, `l`, `h`, `g` or `b` for a ramp colour.
+  See `std/world/leaf/canopy` for complete designs.
+
+Each world packs its used surfaces and required border surfaces in sorted design ID
+order. The limit is 255 layers. Numeric layer indices can change between worlds or builds.
+Keep the chunk GLBs, texture files and manifest from the same build together.
+
 ## Streaming outputs
 
 Village buildings use walk-in interiors in the same world space as roads and terrain. The finest chunk LOD carries the placed building's facade trim, window frames, and translucent glass. Coarser chunk LODs preserve a simple window surface that reflects daylight and glows amber after dusk.

@@ -1,19 +1,15 @@
+import { propRoles } from '../support/atlas';
+import { testLayer, testRects, testSpec } from '../support/atlas';
+import { testAtlas } from '../support/atlas';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { decodePngBytesRgba } from '../../src';
 import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  ATLAS_TILE_UV_RECTS,
-  TERRAIN_ATLAS_SPEC,
-  buildTerrainPbrAtlas,
-  isArchitectureAtlasLayer,
-  propRoleSlotIndex,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
-import { LEAF_SPECIES_UV_RECTS } from '../../src/export/targets/gltf/world/worldLeafTex';
-import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+
 import { parseWorldSource } from '../../src/project/world';
 import { NATURAL_PROP_IMPORTS, compileTestWorld, VILLAGE_TREE_IMPORTS } from '../support/world';
 import { decodePrimitive, parseGlb } from './blockglb';
@@ -58,17 +54,23 @@ interface GltfDoc {
   samplers: { magFilter?: number; minFilter?: number }[];
 }
 
-const PROP_UV_RECTS = PROP_SURFACE_ROLES.map((r) => {
-  const off = propRoleSlotIndex(r) * 4;
-  return [
-    ATLAS_TILE_UV_RECTS[off]!,
-    ATLAS_TILE_UV_RECTS[off + 1]!,
-    ATLAS_TILE_UV_RECTS[off + 2]!,
-    ATLAS_TILE_UV_RECTS[off + 3]!,
-  ] as const;
-});
-
-const LEAF_UV_RECTS = Object.values(LEAF_SPECIES_UV_RECTS);
+import { buildSurfaceRegistry } from '../../src/export/targets/gltf/world/surfaceRegistry';
+const propRects = (bundle: WorldGltfBundle) => {
+  const registry = buildSurfaceRegistry(testSurfaceCatalog, bundle.surfaceIds, testSpec.tilePx);
+  const { cols, rows } = registry.spec;
+  const roles = new Set<string>(propRoles);
+  return registry.ids.flatMap((id, layer) => {
+    const surface = testSurfaceCatalog.surfaces.find((s) => s.id === id)!;
+    if (
+      surface.recipe.schema !== 'leaf_texture' &&
+      !surface.value.tiles.some((tile) => roles.has(tile))
+    )
+      return [];
+    const x = layer % cols,
+      y = Math.floor(layer / cols);
+    return [[x / cols, y / rows, (x + 1) / cols, (y + 1) / rows] as const];
+  });
+};
 
 const inAnyRect = (
   rects: readonly (readonly [number, number, number, number])[],
@@ -79,7 +81,12 @@ const inAnyRect = (
     ([u0, v0, u1, v1]) => u >= u0 - 1e-4 && u <= u1 + 1e-4 && v >= v0 - 1e-4 && v <= v1 + 1e-4,
   );
 
-const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): number => {
+const verifyChunkMeshes = (
+  glb: Uint8Array,
+  label: string,
+  seen: Set<string>,
+  rects: ReturnType<typeof propRects>,
+): number => {
   const { doc: rawDoc, bin } = parseGlb(glb);
   const doc = rawDoc as unknown as GltfDoc;
   const lod0Base = doc.meshes[0]?.name;
@@ -122,7 +129,7 @@ const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): n
         assert.ok(mat.extras?.ashfoxSss !== undefined);
         const texIdx = mat.pbrMetallicRoughness?.baseColorTexture?.index!;
         const tex = doc.textures[texIdx]!;
-        assert.equal(doc.images[tex.source!]?.uri, 'textures/leaf_base.png');
+        assert.equal(doc.images[tex.source!]?.uri, 'textures/terrain_base.png');
         const sampler = doc.samplers[tex.sampler!]!;
         assert.equal(sampler.magFilter, 9728, 'leaf_base magFilter must be NEAREST');
         assert.equal(sampler.minFilter, 9728, 'leaf_base minFilter must be NEAREST');
@@ -137,7 +144,7 @@ const verifyChunkMeshes = (glb: Uint8Array, label: string, seen: Set<string>): n
       for (let v = 0; v < uv.length / 2; v += 1) {
         const [tu, tv] = [uv[v * 2]!, uv[v * 2 + 1]!];
         assert.ok(
-          inAnyRect(isLeafMesh ? LEAF_UV_RECTS : PROP_UV_RECTS, tu, tv),
+          inAnyRect(rects, tu, tv),
           `${mesh.name} UV (${tu},${tv}) outside expected atlas rect`,
         );
       }
@@ -212,9 +219,10 @@ const run = async (): Promise<void> => {
     forbidScatter = false,
   ) => {
     const seen = new Set<string>();
+    const rects = propRects(bundle);
     const files = new Map(bundle.textures.map((t) => [t.path, t.bytes]));
     for (const chunk of bundle.chunks) {
-      const lod0Draws = verifyChunkMeshes(chunk.glbBytes, `${label}/${chunk.glbPath}`, seen);
+      const lod0Draws = verifyChunkMeshes(chunk.glbBytes, `${label}/${chunk.glbPath}`, seen, rects);
       assert.equal(chunk.meta.drawCallsLod0, lod0Draws, `${label}/${chunk.glbPath} drawCallsLod0`);
       const rep = await validator.validateBytes(chunk.glbBytes, {
         externalResourceFunction: async (uri) => files.get(`chunks/${uri}`) ?? new Uint8Array(),
@@ -244,29 +252,28 @@ const run = async (): Promise<void> => {
   await checkBundle(forestBundle, 'forest', ['c_0_0_lod0_leaves', 'c_0_0_lod1_leaves'], true);
   await checkBundle(villageBundle, 'village', ['c_1_0_lod0_scatter', 'c_1_1_lod0_scatter']);
 
-  // Single 64x64 pixel-art leaf_base.png shipped, zero legacy shoot_* textures.
-  const leafTex = forestBundle.textures.find((t) => t.path === 'chunks/textures/leaf_base.png');
-  assert.ok(leafTex, 'missing chunks/textures/leaf_base.png');
-  const decLeaf = decodePngBytesRgba(leafTex.bytes);
-  assert.ok(decLeaf && decLeaf.width === 64 && decLeaf.height === 64, 'leaf_base.png is 64x64');
+  assert.ok(!forestBundle.textures.some((t) => t.path.endsWith('/leaf_base.png')));
   assert.equal(
     forestBundle.textures.some((t) => t.path.includes('shoot')),
     false,
     'zero legacy shoot textures in world bundle',
   );
 
-  // Species bark layers live cleanly inside the 64-layer Terrain Texture2DArray with crisp contrast.
-  const atlas = buildTerrainPbrAtlas();
+  // Species bark layers live cleanly inside the Terrain Texture2DArray with crisp contrast.
+  const atlas = testAtlas();
   const baseImg = decodePngBytesRgba(atlas.baseColorPng.bytes)!;
   const normImg = decodePngBytesRgba(atlas.normalPng.bytes)!;
   for (const bark of ['arch_oak_log', 'arch_birch_log', 'arch_palm_log', 'arch_timber_frame']) {
-    const slot = resolveAnyTileLayer(bark);
-    assert.ok(isArchitectureAtlasLayer(slot), `${bark} slot ${slot} is architectural`);
-    const x0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4]! * baseImg.width);
-    const y0 = Math.round(ATLAS_TILE_UV_RECTS[slot * 4 + 1]! * baseImg.height);
+    const slot = testLayer(bark);
+    assert.ok(
+      sourceTable(testSurfaceCatalog).flags[slot]?.architecture,
+      `${bark} slot ${slot} is architectural`,
+    );
+    const x0 = Math.round(testRects[slot * 4]! * baseImg.width);
+    const y0 = Math.round(testRects[slot * 4 + 1]! * baseImg.height);
     let maxSlope = 0;
-    for (let y = 0; y < TERRAIN_ATLAS_SPEC.tilePx; y += 1) {
-      for (let x = 0; x < TERRAIN_ATLAS_SPEC.tilePx; x += 1) {
+    for (let y = 0; y < testSpec.tilePx; y += 1) {
+      for (let x = 0; x < testSpec.tilePx; x += 1) {
         const off = ((y0 + y) * baseImg.width + x0 + x) * 4;
         maxSlope = Math.max(
           maxSlope,

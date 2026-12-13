@@ -1,0 +1,195 @@
+ashfox 1
+module canopy {
+  export design crown_oak : leaf_texture {
+    relief = 0.01;
+    ramp = [#284a1c, #3e6c2a, #568a36, #72a644, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = none; translucency = 0.34;
+    cluster_layout = [
+      "dml.mhl.dml..hd.", "mh.mm.dmlh.dmm.l", ".dmh.dmhl.dmm.l.", "ml.dmh.mmhl.dm.m",
+      "hldm..dmhlmm..hl", "dmh.mhl..dmh.mhd", ".dm.dmh.mhl.dmm.", "mhlmm..dmlmh.mmd",
+      "dmmh.mhl.dmh..ml", ".dmh..dmhldmm.l.", "ml.dmh..dmhlm.dm", "hldmm.lmmd.dm.ld",
+      "dmhl.dmh.mhl.dm.", ".dmmh..dm.dmh.m.", "mhl.dmmh.mhl.dm.", "dm.mhl.dmm.l.mh."
+    ];
+  }
+  export design crown_birch : leaf_texture {
+    relief = 0.01;
+    ramp = [#4e722a, #6e9838, #8eb848, #b0d45c, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = none; translucency = 0.34;
+    cluster_layout = [
+      ".mlh.dml.hlm.dm.", "ml.dm.mlh.dml.md", "dml.hlm.dml.hlm.", ".hlmd..mlhdm.hl.",
+      "ml.dmlh.dmlh.dm.", "hdm.ml.dm.mlhdm.", ".dml.hlmdm.dmlh.", "mlhdm.dmlh.mlh..",
+      "dml.hlm.mlh.dml.", ".mlh.dml.hlmdm..", "hlmdm.mlh.dml.md", "dm.mlh.dmlh.dml.",
+      ".hlm.dml.hlmdm.l", "ml.dm.hlm.ml.dmh", "dml.mlh.dml.hlm.", ".mlh.dm.mlh.dml."
+    ];
+  }
+  export design crown_conifer : leaf_texture {
+    relief = 0.01;
+    ramp = [#18342e, #244c42, #326254, #447864, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = none; translucency = 0.34;
+    cluster_layout = [
+      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
+      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
+      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
+      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
+    ];
+  }
+  export design crown_palm : leaf_texture {
+    relief = 0.01;
+    ramp = [#325a1a, #4e8426, #6ca634, #8cc444, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = none; translucency = 0.34;
+    cluster_layout = [
+      "mlh.dmlh.mlh.dm.", "dml..mlh.dmlh.ml", ".mlhd.dmlh.mlhd.", "h.dmlh.mlh.dmlh.",
+      "lh.mlhd.dm.h.mlh", "dml..mlh.dmlh.dm", ".dmlh.dmlh.mlhd.", "mlh.mlh.dm.h.ml.",
+      "dmlh.dm.h.mlh.dm", ".mlhd.mlh.dmlhd.", "lh.dmlh.dml..mlh", "dmlh.mlhd.ml..dm",
+      ".dmlh.mlh.dmlh..", "mlh.dml..mlhd.lh", "dmlh.mlh.dml..dm", ".mlh.dmlh.mlh.d."
+    ];
+  }
+  export design crown_shrub : leaf_texture {
+    relief = 0.01;
+    ramp = [#22421c, #345e28, #487a34, #5e9242, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = none; translucency = 0.34;
+    cluster_layout = [
+      "dmh..dmhl.dmhl.d", "mhlm..mhlmd.mh.m", ".dmhl..dmhlm.dmh", "hlm.dmh.d.dmhlm.",
+      "dmhlm.mh.m.dmh.d", ".mhlm..dmhlm.mh.", "dm.dmhl..dmhl.dm", "mhlm.dmh.m.mhlm.",
+      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.dm.", "hlm.dmhl.dmhl.hl", "dmhlm.mh.m.dmh.d",
+      ".mhlmd.dmh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.mhlm..", "dmh.mhlm..dmhl.m"
+    ];
+  }
+  export design crown_berry : leaf_texture {
+    relief = 0.01;
+    ramp = [#22421c, #345e28, #487a34, #5e9242, #ec485a, #b21a2c];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = none; translucency = 0.34;
+    cluster_layout = [
+      "dmh..dmhl.dmhl.d", "mhlm..gbmd.mhlm.", ".dmhl..bbhlm.dmh", "hlm.dmh.d.dmhlm.",
+      "dmhlm.mh.m.gbh.d", ".mhlm..dmhlm.bb.", "dm.gbhl..dmhl.dm", "mhlm.bbh.m.mhlm.",
+      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.gb.", "hlm.dmhl.dmhl.bb", "dmhlm.gb.m.dmh.d",
+      ".mhlmd.bbh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.gbhm..", "dmh.mhlm..bbhl.m"
+    ];
+  }
+  export design crown_willow : leaf_texture {
+    relief = 0.01;
+    ramp = [#3a6028, #568034, #749e42, #94ba54, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = transpose; translucency = 0.34;
+    cluster_layout = [
+      "mlh.dmlh.mlh.dm.", "dml..mlh.dmlh.ml", ".mlhd.dmlh.mlhd.", "h.dmlh.mlh.dmlh.",
+      "lh.mlhd.dm.h.mlh", "dml..mlh.dmlh.dm", ".dmlh.dmlh.mlhd.", "mlh.mlh.dm.h.ml.",
+      "dmlh.dm.h.mlh.dm", ".mlhd.mlh.dmlhd.", "lh.dmlh.dml..mlh", "dmlh.mlhd.ml..dm",
+      ".dmlh.mlh.dmlh..", "mlh.dml..mlhd.lh", "dmlh.mlh.dml..dm", ".mlh.dmlh.mlh.d."
+    ];
+  }
+  export design crown_sakura : leaf_texture {
+    relief = 0.01;
+    ramp = [#b05c76, #d6849e, #eeaabe, #fcceda, #ffecf2, #7a483e];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = mirror; translucency = 0.34;
+    cluster_layout = [
+      "dmh..dmhl.dmhl.d", "mhlm..gbmd.mhlm.", ".dmhl..bbhlm.dmh", "hlm.dmh.d.dmhlm.",
+      "dmhlm.mh.m.gbh.d", ".mhlm..dmhlm.bb.", "dm.gbhl..dmhl.dm", "mhlm.bbh.m.mhlm.",
+      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.gb.", "hlm.dmhl.dmhl.bb", "dmhlm.gb.m.dmh.d",
+      ".mhlmd.bbh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.gbhm..", "dmh.mhlm..bbhl.m"
+    ];
+  }
+  export design crown_maple_autumn : leaf_texture {
+    relief = 0.01;
+    ramp = [#802416, #b03a1c, #d46022, #ec9434, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = mirror; translucency = 0.34;
+    cluster_layout = [
+      "dmh..dmhl.dmhl.d", "mhlm..mhlmd.mh.m", ".dmhl..dmhlm.dmh", "hlm.dmh.d.dmhlm.",
+      "dmhlm.mh.m.dmh.d", ".mhlm..dmhlm.mh.", "dm.dmhl..dmhl.dm", "mhlm.dmh.m.mhlm.",
+      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.dm.", "hlm.dmhl.dmhl.hl", "dmhlm.mh.m.dmh.d",
+      ".mhlmd.dmh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.mhlm..", "dmh.mhlm..dmhl.m"
+    ];
+  }
+  export design crown_spruce_snow : leaf_texture {
+    relief = 0.01;
+    ramp = [#16302c, #22463e, #d6e2e8, #f4f8fc, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = mirror; translucency = 0.34;
+    cluster_layout = [
+      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
+      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
+      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
+      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
+    ];
+  }
+  export design crown_larch_gold : leaf_texture {
+    relief = 0.01;
+    ramp = [#8a6018, #b28422, #d2a634, #ecc854, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = transpose; translucency = 0.34;
+    cluster_layout = [
+      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
+      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
+      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
+      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
+    ];
+  }
+  export design crown_linden_urban : leaf_texture {
+    relief = 0.01;
+    ramp = [#2e5622, #46762e, #62943a, #80b04a, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = mirror; translucency = 0.34;
+    cluster_layout = [
+      "dml.mhl.dml..hd.", "mh.mm.dmlh.dmm.l", ".dmh.dmhl.dmm.l.", "ml.dmh.mmhl.dm.m",
+      "hldm..dmhlmm..hl", "dmh.mhl..dmh.mhd", ".dm.dmh.mhl.dmm.", "mhlmm..dmlmh.mmd",
+      "dmmh.mhl.dmh..ml", ".dmh..dmhldmm.l.", "ml.dmh..dmhlm.dm", "hldmm.lmmd.dm.ld",
+      "dmhl.dmh.mhl.dm.", ".dmmh..dm.dmh.m.", "mhl.dmmh.mhl.dm.", "dm.mhl.dmm.l.mh."
+    ];
+  }
+  export design crown_cypress : leaf_texture {
+    relief = 0.01;
+    ramp = [#12281e, #1c3a2a, #284c36, #385e42, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = flip; translucency = 0.34;
+    cluster_layout = [
+      "dml.hmd.dml.hmd.", "ml.md.dmlh.d.dml", ".dmlhm.ml.mdm.hd", "mhd.dmlh.dml.md.",
+      "dmlh.d.dml.hmdm.", ".mlh.dmlhmd.dm.h", "dmdmlh..dmlhm.dm", "hlm.dmlh.dml.md.",
+      ".dmlhm.dmlh.dm.h", "mlh.d.dmlh.d.dml", "dml.hmdm..hmd.mh", ".dmlhmd.dmlhmd..",
+      "mhd.dmlh..dmlh.d", "dmlhm.dmlh.dml.h", ".mlhmd.dml.md.dm", "dm.dmlh..dml.hmd"
+    ];
+  }
+  export design crown_acacia : leaf_texture {
+    relief = 0.01;
+    ramp = [#4a5c22, #687c2e, #86963c, #a4ae50, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = mirror; translucency = 0.34;
+    cluster_layout = [
+      "mlh.dmlh.mlh.dm.", "dml..mlh.dmlh.ml", ".mlhd.dmlh.mlhd.", "h.dmlh.mlh.dmlh.",
+      "lh.mlhd.dm.h.mlh", "dml..mlh.dmlh.dm", ".dmlh.dmlh.mlhd.", "mlh.mlh.dm.h.ml.",
+      "dmlh.dm.h.mlh.dm", ".mlhd.mlh.dmlhd.", "lh.dmlh.dml..mlh", "dmlh.mlhd.ml..dm",
+      ".dmlh.mlh.dmlh..", "mlh.dml..mlhd.lh", "dmlh.mlh.dml..dm", ".mlh.dmlh.mlh.d."
+    ];
+  }
+  export design crown_moss_vine : leaf_texture {
+    relief = 0.01;
+    ramp = [#243e16, #3c5c1e, #587826, #789434, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = transpose; translucency = 0.34;
+    cluster_layout = [
+      "dmh..dmhl.dmhl.d", "mhlm..mhlmd.mh.m", ".dmhl..dmhlm.dmh", "hlm.dmh.d.dmhlm.",
+      "dmhlm.mh.m.dmh.d", ".mhlm..dmhlm.mh.", "dm.dmhl..dmhl.dm", "mhlm.dmh.m.mhlm.",
+      "dmhl..mhlmd.dmh.", ".dmhld.dmhlm.dm.", "hlm.dmhl.dmhl.hl", "dmhlm.mh.m.dmh.d",
+      ".mhlmd.dmh.m.mhl", "dm.dmhl..dmhl.dm", "mhlm.dmhl.mhlm..", "dmh.mhlm..dmhl.m"
+    ];
+  }
+  export design crown_ginkgo_gold : leaf_texture {
+    relief = 0.01;
+    ramp = [#aa8214, #cea822, #e6c63c, #f8e068, #000000, #000000];
+    roughness = { base = 0.82; from_height = -0.2; };
+    shape = rect; transform = mirror; translucency = 0.34;
+    cluster_layout = [
+      ".mlh.dml.hlm.dm.", "ml.dm.mlh.dml.md", "dml.hlm.dml.hlm.", ".hlmd..mlhdm.hl.",
+      "ml.dmlh.dmlh.dm.", "hdm.ml.dm.mlhdm.", ".dml.hlmdm.dmlh.", "mlhdm.dmlh.mlh..",
+      "dml.hlm.mlh.dml.", ".mlh.dml.hlmdm..", "hlmdm.mlh.dml.md", "dm.mlh.dmlh.dml.",
+      ".hlm.dml.hlmdm.l", "ml.dm.hlm.ml.dmh", "dml.mlh.dml.hlm.", ".mlh.dm.mlh.dml."
+    ];
+  }
+}

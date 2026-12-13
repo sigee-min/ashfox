@@ -1,3 +1,4 @@
+import { testSurfaces } from '../../../../packages/engine-core/tests/support/look';
 import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { resolveWorldAmbience } from '../../../../packages/engine-core/src/compiler/world/ambienceDesign';
@@ -32,6 +33,7 @@ const runTests = async (): Promise<void> => {
   const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
+    surfaces: testSurfaces,
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient(WORLD_ENTRY, readWorldSource).ambient,
     water: resolveWorldWaterModule(WORLD_ENTRY, readWorldSource).water,
@@ -125,6 +127,7 @@ const runTests = async (): Promise<void> => {
   const smallUnit = parseWorldSource(SMALL_WORLD, 'tiny_isle.ashfox');
   const smallProduct = compileWorld(smallUnit, {
     look: resolveLook(smallUnit.look, 'tiny_isle.ashfox', readWorldSource).look,
+    surfaces: testSurfaces,
     cameraResolver: testCameraResolver(),
     ambient: resolveWorldAmbient('tiny_isle.ashfox', readWorldSource).ambient,
     water: resolveWorldWaterModule('tiny_isle.ashfox', readWorldSource).water,

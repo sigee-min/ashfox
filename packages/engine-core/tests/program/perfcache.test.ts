@@ -1,3 +1,5 @@
+import { seededCatalog } from '../support/recipes';
+import { tileIdentity } from '../../src/compiler/structure/mesh/tile';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -158,8 +160,7 @@ const verifyCompleteCacheChecks = (): void => {
 const verifyAtlasSliceBoundary = (): void => {
   const tex = buildStructureTileTextures(
     [{ layer: 'opaque', tileId: 'oak_planks' }],
-    2,
-    901,
+    seededCatalog('oak_planks', 901),
   ).struct_opaque_oak_planks!;
   const batch = {
     layer: 'opaque' as const,
@@ -393,10 +394,10 @@ const verifyEvalAndTileCacheIsolation = (): void => {
     { layer: 'emissive' as const, tileId: 'window_glow' },
     { layer: 'opaque' as const, tileId: 'oak_planks' },
   ];
-  const uncached101 = buildStructureTileTextures(reqs, 2, 101);
-  const uncached202 = buildStructureTileTextures(reqs, 2, 202);
-  const cached101 = buildStructureTileTextures(reqs, 2, 101, tileCache);
-  const cached202 = buildStructureTileTextures(reqs, 2, 202, tileCache);
+  const uncached101 = buildStructureTileTextures(reqs, seededCatalog('oak_planks', 101));
+  const uncached202 = buildStructureTileTextures(reqs, seededCatalog('oak_planks', 202));
+  const cached101 = buildStructureTileTextures(reqs, seededCatalog('oak_planks', 101), tileCache);
+  const cached202 = buildStructureTileTextures(reqs, seededCatalog('oak_planks', 202), tileCache);
   assert.equal(canonicalJsonString(cached101), canonicalJsonString(uncached101));
   assert.equal(canonicalJsonString(cached202), canonicalJsonString(uncached202));
   assert.equal(cached101.struct_opaque_timber_trim, cached202.struct_opaque_timber_trim);
@@ -413,16 +414,23 @@ const verifyEvalAndTileCacheIsolation = (): void => {
     const copy = ownedCopy(base);
     copy[0] = copy[0]! ^ 1;
     assert.notEqual(sha256ByteDigest(copy), digest);
-    const warm = buildStructureTileTextures(reqs, 2, seed, tileCache).struct_opaque_oak_planks!;
+    const warm = buildStructureTileTextures(
+      reqs,
+      seededCatalog('oak_planks', seed),
+      tileCache,
+    ).struct_opaque_oak_planks!;
     assert.equal(warm.pbr!.baseColor!.rgba, base);
     assert.equal(sha256ByteDigest(warm.pbr!.baseColor!.rgba), digest);
     assert.equal(warm.source.contentHash, digest);
-    const independent = buildStructureTileTextures(reqs, 2, seed).struct_opaque_oak_planks!;
+    const independent = buildStructureTileTextures(
+      reqs,
+      seededCatalog('oak_planks', seed),
+    ).struct_opaque_oak_planks!;
     assert.equal(sha256ByteDigest(independent.pbr!.baseColor!.rgba), digest);
     assertMutationDetected(
       base,
-      () => buildStructureTileTextures(reqs, 2, seed, tileCache),
-      `struct_opaque_oak_planks\u0000${tex.width}\u0000${seed}`,
+      () => buildStructureTileTextures(reqs, seededCatalog('oak_planks', seed), tileCache),
+      `struct_opaque_oak_planks\u0000${tex.width}\u0000${tileIdentity(seededCatalog('oak_planks', seed), 'oak_planks')}`,
     );
   }
 };

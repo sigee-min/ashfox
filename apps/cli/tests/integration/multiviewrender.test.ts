@@ -118,6 +118,7 @@ const compileStub = async (
   ..._args: Parameters<typeof import('@ashfox/asset-build').compileWorldBundleParallel>
 ): Promise<WorldGltfBundle> => ({
   chunkSize: 32,
+  surfaceIds: [],
   chunks: [],
   horizonGlbPath: 'horizon.glb',
   horizonGlbBytes: new Uint8Array(0),

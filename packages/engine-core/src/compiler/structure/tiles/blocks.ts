@@ -428,7 +428,7 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
 
 const LEAF: BlockExtra = { layer: 'cutout', solidOpaque: false };
 
-/** Species bark logs (opaque pillars) and `leaf_base.png` species cutout leaves. */
+/** Species bark logs (opaque pillars) and foliage surface cutout leaves. */
 const TREE_CATALOG: Readonly<Record<string, BlockDescriptor>> = Object.fromEntries([
   ...TREE_BARK_BLOCKS.map((b) => [b.name, full(b.top, b.side, undefined, undefined, LOG)]),
   ...TREE_LEAF_BLOCKS.map((b) => [b.name, full(b.tile, b.tile, b.tile, b.tile, LEAF)]),

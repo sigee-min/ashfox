@@ -1,10 +1,15 @@
+import { testLayer } from '../support/atlas';
+import { applySurfaceRegistry } from '../../src/export/targets/gltf/world/surfacePacking';
+import { buildSurfaceRegistry } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { TERRAIN_TILE_PX } from '../../src/export/targets/gltf/world/worldAtlasSpec';
+import { encodeChunkDraft } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { terrainMetrics } from '../support/chunkperffixtures';
 import { ARCHIPELAGO_WORLD } from '../support/sealworlds';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { emitTerrainSkirts } from '../../src/export/targets/gltf/world/worldSkirts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { worldRimBottom } from '../../src/export/targets/gltf/world/worldBorder';
 import {
   createTerrainMeshBuffers,
@@ -23,7 +28,7 @@ import {
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
 import {
-  buildWorldChunkArtifact,
+  prepareWorldChunk,
   buildWorldGltfBundle,
 } from '../../src/export/targets/gltf/world/worldGltf';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
@@ -51,7 +56,7 @@ world seal_test {
   );
 
 const world = compileFixture(true);
-const stone = resolveAnyTileLayer('arch_stone_brick');
+const stone = testLayer('arch_stone_brick');
 const minY = 0;
 const maxY = 40;
 
@@ -287,8 +292,15 @@ for (let i = 0; i < caveBundle.chunks.length; i += 1) {
     assert.equal(seal.openRim, false);
   }
 }
-const isolated = buildWorldChunkArtifact(compileFixture(true), 1, 1);
-assert.equal(sha256(isolated.glbBytes), sha256(caveBundle.chunks[3]!.glbBytes));
+const isolatedWorld = compileFixture(true);
+const isolated = prepareWorldChunk(isolatedWorld, 1, 1);
+const isolatedRegistry = buildSurfaceRegistry(
+  isolatedWorld,
+  caveBundle.surfaceIds,
+  TERRAIN_TILE_PX,
+);
+applySurfaceRegistry([isolated], isolatedRegistry);
+assert.equal(sha256(encodeChunkDraft(isolated.draft)), sha256(caveBundle.chunks[3]!.glbBytes));
 
 assert.ok(gate(caveReport, 'terrain_watertightness').passed);
 

@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { compileAssetWorkspaceEntry, parseStructureSource } from '../../src';
@@ -74,8 +75,8 @@ const meshes = (
   lighting: StructureLightingField,
   models: Readonly<Record<string, CompiledModel>>,
 ): readonly StructureBakedMesh[] => {
-  const lod0 = buildStructureBakedMesh(grid, lighting, models);
-  const { lod1, lod2 } = buildStructureLodLevels(grid, lighting, models);
+  const lod0 = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, models);
+  const { lod1, lod2 } = buildStructureLodLevels(testSurfaceCatalog, grid, lighting, models);
   return [lod0, lod1, lod2];
 };
 

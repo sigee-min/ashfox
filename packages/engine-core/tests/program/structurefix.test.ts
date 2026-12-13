@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { compileCradle } from '../support/cradle';
 import { compileTestModels } from '../support/propbundle';
 import { loadSlicedShowcaseWorkspace } from '../support/showcasecache';
@@ -116,6 +117,7 @@ structure s {
     ['s.ashfox', parseStructureSource(root, 's.ashfox')],
   ]);
   const built = compileStructureUnits(
+    testSurfaces,
     's.ashfox',
     units,
     { 'm1.ashfox#prop': chest, 'm2.ashfox#prop': lantern },
@@ -194,6 +196,7 @@ structure mirror_test {
     ['root.ashfox', parseStructureSource(root, 'root.ashfox')],
   ]);
   const built = compileStructureUnits(
+    testSurfaces,
     'root.ashfox',
     units,
     { 'root.ashfox#rp': rotatedModel },
@@ -236,6 +239,7 @@ structure ew_window {
   }
 }`;
   const built = compileStructureUnits(
+    testSurfaces,
     'ew.ashfox',
     new Map([['ew.ashfox', parseStructureSource(src, 'ew.ashfox')]]),
     {},
@@ -274,6 +278,7 @@ structure steep_${axis} {
   roof { style = gable; axis = ${axis}; from = (1b, 1b, 1b); to = (9b, 10b, 9b); pitch = steep; stair = stair; ridge = ridge; gable = stone; }
 }`;
     const built = compileStructureUnits(
+      testSurfaces,
       `steep_${axis}.ashfox`,
       new Map([[`steep_${axis}.ashfox`, parseStructureSource(src, `steep_${axis}.ashfox`)]]),
       {},

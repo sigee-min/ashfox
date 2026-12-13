@@ -1,3 +1,4 @@
+import { lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,14 +20,14 @@ import { withLookExtras } from '../../src/export/targets/gltf/lookExtras';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure';
 import { parseWorldSource } from '../../src/project/world';
-import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { testWorldLook } from '../support/look';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_LOOK_SOURCE = fs.readFileSync(
-  path.join(REPO_ROOT, 'packages', virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE)),
+  path.join(REPO_ROOT, 'packages', virtualLibraryLogicalPath(lookSpec)),
   'utf8',
 );
 

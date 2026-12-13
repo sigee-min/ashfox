@@ -288,7 +288,11 @@ const buildLodMeshes = (
   return {
     meshes,
     lodMeshes: [push(0, lods[0]), push(1, lods[1]), push(2, lods[2])] as const,
-    scatterMats: { solid: extra.scatterMatIdx, emissive: extra.emissiveMatIdx },
+    scatterMats: {
+      surface: slots.surface,
+      solid: extra.scatterMatIdx,
+      emissive: extra.emissiveMatIdx,
+    },
     usesTextureTransform: true,
   };
 };
@@ -300,15 +304,8 @@ const countBaseLod0DrawCalls = (meshes: readonly GltfMesh[], lod0Mesh: ChunkLodM
   (lod0Mesh.flora >= 0 ? meshes[lod0Mesh.flora]!.primitives.length : 0) +
   (lod0Mesh.leaves >= 0 ? meshes[lod0Mesh.leaves]!.primitives.length : 0);
 
-const encodeAndCompressGlb = (
-  doc: ReturnType<typeof buildChunkGltfDoc>,
-  writer: GltfBinaryWriter,
-): Uint8Array => {
-  const quantized = quantizeGltfDocument({
-    document: doc,
-    binary: writer.toUint8Array(),
-  });
-  const compressed = compressGltfWithMeshoptSync(quantized);
+export const encodeChunkDraft = (draft: Parameters<typeof quantizeGltfDocument>[0]) => {
+  const compressed = compressGltfWithMeshoptSync(quantizeGltfDocument(draft));
   return buildGlb(compressed.document, compressed.binary);
 };
 
@@ -364,6 +361,13 @@ const assembleChunkNodes = (
   };
 };
 
+const chunkWaterSlices = (lods: ReturnType<typeof buildChunkLods>, product: WorldProduct) =>
+  [
+    splitWaterBuffersByBody(lods.lod0.water, product),
+    splitWaterBuffersByBody(lods.lod1.water, product),
+    splitWaterBuffersByBody(lods.lod2.water, product),
+  ] as const;
+
 const encodeChunkGlbBytes = (
   product: WorldProduct,
   cx: number,
@@ -381,13 +385,16 @@ const encodeChunkGlbBytes = (
     deferVertexCache: isMeshoptEncoderReady(),
   });
   const lodArr = [lods.lod0, lods.lod1, lods.lod2] as const;
-  const waterSlicesByLod = [
-    splitWaterBuffersByBody(lods.lod0.water, product),
-    splitWaterBuffersByBody(lods.lod1.water, product),
-    splitWaterBuffersByBody(lods.lod2.water, product),
-  ] as const;
+  const waterSlicesByLod = chunkWaterSlices(lods, product);
   const waterPlans = collectWaterBodyMaterialPlans(waterSlicesByLod);
-  const slots = buildChunkMaterials(writer, waterPlans, waterSettings, aoStrength, hasProps);
+  const slots = buildChunkMaterials(
+    product,
+    writer,
+    waterPlans,
+    waterSettings,
+    aoStrength,
+    hasProps,
+  );
   const built = buildLodMeshes(
     writer,
     name,
@@ -416,14 +423,14 @@ const encodeChunkGlbBytes = (
     includeNormal: hasProps,
   });
   return {
-    glbBytes: encodeAndCompressGlb(doc, writer),
+    draft: { document: doc, binary: writer.toUint8Array() },
     lodVertices: countChunkLodVertices(writer, built.meshes, built.lodMeshes),
     drawCallsLod0,
   };
 };
 
 /** Builds and encodes one terrain chunk GLB with 2D greedy LOD0/1/2, water, flora, and scatter. */
-export const buildSingleChunkGlb = (
+export const prepareSingleChunkGlb = (
   product: WorldProduct,
   cx: number,
   cz: number,
@@ -445,7 +452,7 @@ export const buildSingleChunkGlb = (
     (min, max) => expandScatterBounds(props, min, max, product.models),
   );
   const resolved = settings ? resolveSettings(settings) : DEFAULT_ASHFOX_SETTINGS;
-  const { glbBytes, lodVertices, drawCallsLod0 } = encodeChunkGlbBytes(
+  const { draft, lodVertices, drawCallsLod0 } = encodeChunkGlbBytes(
     product,
     cx,
     cz,
@@ -458,11 +465,16 @@ export const buildSingleChunkGlb = (
     scatterExposure,
   );
   return {
-    glbBytes,
+    draft,
     lodVertices,
     terrainSeal: chunkTerrainSeal(lods),
     drawCallsLod0,
     boundsMin,
     boundsMax,
   };
+};
+
+export const buildSingleChunkGlb = (...args: Parameters<typeof prepareSingleChunkGlb>) => {
+  const { draft, ...rest } = prepareSingleChunkGlb(...args);
+  return { ...rest, glbBytes: encodeChunkDraft(draft) };
 };

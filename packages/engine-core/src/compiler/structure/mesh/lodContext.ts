@@ -1,3 +1,4 @@
+import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import { BatchStore, createBatchDraft, pushQuad, type BatchDraft } from './batch';
@@ -14,6 +15,7 @@ import { isInsideEnclosedRoom } from '../weather/vertexWeather';
 export type P3 = readonly [number, number, number];
 
 export interface LodCtx {
+  catalog: SurfaceCatalog;
   grid: StructureGrid;
   descs: readonly BlockDescriptor[];
   states: readonly CachedBlockState[];
@@ -55,7 +57,7 @@ export const faceAxes = (d: CubeFaceDirection): readonly [0 | 1 | 2, 0 | 1 | 2, 
 const tileAlbedo = (ctx: LodCtx, tile: string): P3 => {
   const hit = ctx.albedo.get(tile);
   if (hit) return hit;
-  const srgb = tileMeanSrgb(tile, ctx.grid.seed);
+  const srgb = tileMeanSrgb(tile, ctx.catalog);
   const res: P3 = srgb
     ? [srgbChannelToLinear(srgb[0]), srgbChannelToLinear(srgb[1]), srgbChannelToLinear(srgb[2])]
     : [0.5, 0.5, 0.5];

@@ -3,7 +3,7 @@ import {
   type TreeSpeciesId,
   type WorldBiomeId,
 } from '../../project/world/contract';
-import type { LeafBlockSpecies } from '../../textures/procedural/leafBlockAtlas';
+import type { LeafBlockSpecies } from '../../compiler/structure/tiles/treeBlocks';
 
 /**
  * Canonical `TreeSpeciesMeta` SSOT: the one registry of block-structure tree species families,
@@ -91,7 +91,7 @@ export interface TreeSpeciesMeta {
   readonly maxTrunkSectionM2: number;
   /** Lowest permitted canopy underside above ground (pedestrian / vehicle clearance). */
   readonly minClearanceM: number;
-  /** Default `leaf_base.png` species tile; `null` only for leafless deadwood snags. */
+  /** Default foliage surface tile; `null` only for leafless deadwood snags. */
   readonly defaultLeafSpecies: LeafBlockSpecies | null;
   readonly barkLayer: TreeBarkLayer;
   readonly barkBlock: TreeBarkBlock;

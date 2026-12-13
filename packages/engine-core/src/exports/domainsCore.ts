@@ -79,20 +79,30 @@ export {
   type StructureProduct,
 } from '../compiler/structure';
 export const compileStructureUnits = (
+  surfaces: StructureProduct['surfaces'],
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
   relative: (owner: string, specifier: string) => string,
 ): StructureProduct =>
-  compileStructureUnitsWithAudit(rootPath, units, customModels, relative, evaluateStructureQuality);
+  compileStructureUnitsWithAudit(
+    surfaces,
+    rootPath,
+    units,
+    customModels,
+    relative,
+    evaluateStructureQuality,
+  );
 /** Compiles every own `designs` variant of a structure entry into its own audited product. */
 export const compileStructureDesignVariants = (
+  surfaces: StructureProduct['surfaces'],
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
   relative: (owner: string, specifier: string) => string,
 ): ReadonlyMap<string, StructureProduct> =>
   compileStructureDesignVariantsWithAudit(
+    surfaces,
     rootPath,
     units,
     customModels,

@@ -1,3 +1,5 @@
+import { withStandardAssets } from '../../project/directory/slice';
+import { isStdAssetPath } from '../../project/stdlib/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { joinPackagePath } from '../../project/directory/closure';
@@ -149,6 +151,18 @@ const promotePropModule = (config: DirectoryWorkspace, { entry, relativePath }: 
   ),
 });
 
+const standardProp = (
+  path: string,
+  config: DirectoryWorkspace,
+  files: ReadonlyMap<string, DirectoryFile>,
+): PropModule | undefined => {
+  if (!isStdAssetPath(path)) return;
+  const pkg = config.packages.find((p) => p.name === 'std')!;
+  const relativePath = path.slice(pkg.root.length + 1);
+  const entryName = inspectCachedSource(files.get(path)!.source, path).id;
+  return { entry: { packageName: pkg.name, entryName }, path, relativePath };
+};
+
 const compileSelectedPropModules = (
   config: DirectoryWorkspace,
   filesByPath: ReadonlyMap<string, DirectoryFile>,
@@ -158,16 +172,20 @@ const compileSelectedPropModules = (
   resources: DirectoryResources,
 ): ReturnType<typeof compileModels> => {
   const paths = new Set(selections.flatMap((selected) => [...selected.values()]));
-  const moduleAliases = buildModuleAliasMap(config);
+  const selectedConfig = {
+    ...config,
+    packages: withStandardAssets(config.packages, filesByPath.keys()),
+  };
+  const moduleAliases = buildModuleAliasMap(selectedConfig);
   for (const path of paths) {
-    const mod = modules.get(path);
+    const mod = modules.get(path) ?? standardProp(path, selectedConfig, filesByPath);
     if (!mod) continue;
     // Each source path owns a private workspace, so its authored model and variant IDs
     // can also be used by a different provider in the same package.
     const closure = collectHookModuleClosure([path], filesByPath, moduleAliases);
     const sources = new Map([...closure].map((file) => [file, filesByPath.get(file)!]));
     const failure = compileModels(
-      promotePropModule(config, mod),
+      promotePropModule(selectedConfig, mod),
       [...sources.values()],
       sources,
       {

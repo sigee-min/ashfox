@@ -1,3 +1,4 @@
+import { testSurfaceCatalog, testSurfaces } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, rasterizeCanonicalTexture } from '../../src';
@@ -112,6 +113,7 @@ structure eave_post {
   set { at = (3b, 4b, 2b); block = stair; }
 }`;
 const product = compileStructureUnits(
+  testSurfaces,
   'eave_post.ashfox',
   new Map([['eave_post.ashfox', parseStructureSource(structSrc, 'eave_post.ashfox')]]),
   {},
@@ -145,6 +147,7 @@ const skylight = new Float32Array(n * n);
 for (let gz = 0; gz < n; gz += 1) for (let gx = 0; gx < n; gx += 1) skylight[gz * n + gx] = gx / 3;
 const mkWorld = (sky: Float32Array) =>
   ({
+    ...testSurfaceCatalog,
     heightfield: {
       size: n,
       gridSize: n,

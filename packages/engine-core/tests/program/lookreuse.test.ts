@@ -1,9 +1,9 @@
+import { lookSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { compileDirectoryWorkspace, testCameraResolver } from '../support/camera';
 import { VALID_ASSET_SOURCE } from './asset/fixture';
 import { STD_LOOK_LIBRARY } from '../support/look';
-import { WORLD_LOOK_STD_MODULE } from '../../src/project/stdlib/resolve';
 
 import { createLookDesignReader } from '../../src/compiler/look/design';
 import { resolveLook } from '../../src/compiler/look/resolve';
@@ -11,7 +11,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { resolveWorldPreviews } from '../../src/compiler/camera/observation';
 
 const extraction: typeof import('../../src/project/program/syntax/designExtract') = require('../../src/project/program/syntax/designExtract');
-const source = STD_LOOK_LIBRARY.get(WORLD_LOOK_STD_MODULE)!;
+const source = STD_LOOK_LIBRARY.get(lookSpec)!;
 
 const batch = (size: number) => {
   const entries = Array.from({ length: size }, (_, i) => ({
@@ -141,7 +141,7 @@ const raw = previews.map(({ name }, i) => ({
 }));
 
 const snapshot = (moduleSource: string, override?: 'golden_hour') => {
-  const readSource = () => moduleSource;
+  const readSource = (lookup: string) => (lookup === INDEX_PATH ? INDEX_SOURCE : moduleSource);
   const expected = previews.map(({ look }) => resolveLook(override ?? look, file, readSource).look);
   const worldLook = resolveLook(unit.look, file, readSource).look;
   // Each reader construction allocates its own module cache.

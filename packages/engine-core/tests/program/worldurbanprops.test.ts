@@ -1,3 +1,4 @@
+import { testTable } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import {
@@ -148,7 +149,7 @@ const emittedPaint = (
     meshes,
     nodes,
     [0, 1, 2],
-    { solid: 0, emissive: 1 },
+    { surface: testTable, solid: 0, emissive: 1 },
     models,
     useInstancing,
   );

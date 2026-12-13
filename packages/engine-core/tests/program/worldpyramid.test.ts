@@ -1,10 +1,11 @@
+import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import {
   WORLD_BIOME_IDS,
   type WorldProduct,
   type WorldZ3VoxelBlock,
 } from '../../src/compiler/world/contract';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import type { TerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import {
   columnGridIndex,
@@ -183,7 +184,7 @@ for (const step of [2, 4]) {
       { downsample },
     );
     const centerX = x + step / 2;
-    const bridgeLayer = resolveAnyTileLayer(tile);
+    const bridgeLayer = testLayer(tile);
     assert.deepEqual(
       topFacesAt(terrain, centerX, step / 2).sort((a, b) => a.height - b.height),
       [

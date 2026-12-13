@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
@@ -20,7 +21,7 @@ structure indigo_canopy {
   }
 }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  const { grid } = compileStructureUnits(file, units, {}, (_, spec) => spec);
+  const { grid } = compileStructureUnits(testSurfaces, file, units, {}, (_, spec) => spec);
   return {
     stateAt: (x: number, z: number) => grid.states[grid.voxels[z * 7 + x]!]!,
     voxels: grid.voxels,

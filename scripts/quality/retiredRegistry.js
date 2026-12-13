@@ -4,6 +4,21 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #1406: the surface record supplies a periodic recipe for each selected layer.
+  'synthesizeProceduralTerrainTile',
+  'synthesizeProceduralPropTile',
+  'synthesizeArchTileSurface',
+  'synthesizePropTileSurface',
+  'appendArchTileSurfaces',
+  'appendPropTileSurfaces',
+  'proceduralReliefDepthM',
+  'compileTerrainTileSurfaces',
+  'buildTerrainPbrAtlas',
+  'atlasSlotAlbedoSrgb',
+  'applyCliffWeatheringStreaks',
+  'TERRAIN_TILE_METADATA',
+  'TERRAIN_TILE_FAMILIES',
+  'ATLAS_POM_DEPTH_M',
   // #1398: structured declaration errors and diagnostic-only retired syntax.
   'formatDidYouMean',
   'soundDidYouMean',
@@ -385,7 +400,7 @@ const RETIRED_MODEL_ONLY_STATEMENT_SYNTAX = Object.freeze([
   /(^|\n)[ \t]*shade\s*\{/iu,
   /(^|\n)[ \t]*amount\s*=(?!=)/iu,
   /(^|\n)[ \t]*colors\s*=/iu,
-  /(^|\n)[ \t]*roughness\s*=(?!=)(?![ \t]*[0-9.])/iu,
+  /(^|\n)[ \t]*roughness\s*=(?!=)(?![ \t]*(?:[0-9.]|\{\s*base\s*=))/iu,
   /\b(?:direction|cluster)\s*=(?!=)/iu,
   /(^|\n)[ \t]*(?:shadow|base|light)\s*=\s*#[0-9a-f]{6}\s*;/iu,
 ]);

@@ -3,7 +3,10 @@ import {
   validateAssetDeclarations,
   type AssetDeclarations,
 } from '../../project/directory/declarations';
-import { CAMERA_PATH, createCameraLookup } from './resources';
+import { resolveSurfaces } from '../surface/surfaces';
+import { resolveWorkspaceImport } from '../../project/directory/closure';
+import { createRecordScope } from '../../project/stdlib/records';
+import { createCameraLookup } from './resources';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
@@ -15,13 +18,13 @@ import {
   evaluateScalarInt,
 } from '../../project/structure/expr';
 import type { CardinalFacing, StructureSourceUnit } from '../../project/structure/contract';
-import { parseWorldSource, type WorldSourceUnit } from '../../project/world';
+import { parseWorldSource, worldSourceImports, type WorldSourceUnit } from '../../project/world';
 import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
 import { resolveLook } from '../look/resolve';
 import { resolveWorldWaterModule } from '../world/waterLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
-import { failWorldImport } from '../../project/world/parseSpec';
+import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import type { WorldPropAsset } from '../../project/world/propIds';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
@@ -53,7 +56,11 @@ import {
   type StructureUnits,
 } from './worldDependencies';
 import { resolveWorldFloraSprites } from './worldFlora';
-import { assertWorldResidentModels, resolveWorldModelImports } from './worldResidents';
+import {
+  classifyWorldAssets,
+  assertWorldResidentModels,
+  resolveWorldModelImports,
+} from './worldResidents';
 
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
   north: [0, 0, -1],
@@ -342,16 +349,24 @@ export const resolveWorldStructures = (
 const readWorldEntry = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
+  packages: DirectoryWorkspace['packages'],
   cache: DirectoryWorkspaceCache | undefined,
   cameraFor: ReturnType<typeof createCameraLookup>,
   request: WorldPreviewRequest | undefined,
 ) => {
   const file = filesByPath.get(entryPath);
   if (!file) throw new Error(`Missing world entry file: ${entryPath}`);
-  const unit = readUnit(cache?.worldUnits, parseWorldSource, file.source, entryPath);
+  const parsed = readUnit(cache?.worldUnits, parseWorldSource, file.source, entryPath);
   const readSource = (path: string): string | undefined => filesByPath.get(path)?.source;
+  const roots = worldSourceImports(parsed).flatMap(
+    ({ path }) => resolveWorkspaceImport(packages, entryPath, path, false) ?? [],
+  );
+  const paths = collectImportDependencyPaths(filesByPath, roots, packages, cache);
+  paths.add(entryPath);
+  const scope = createRecordScope(paths, readSource, failWorld, cache?.recordModules);
+  const unit = classifyWorldAssets(parsed, entryPath, readSource, scope);
   const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
-  const cameraResolver = cameraFor(readSource(CAMERA_PATH));
+  const cameraResolver = cameraFor(filesByPath);
   const previews =
     request &&
     resolveWorldPreviews(
@@ -366,7 +381,7 @@ const readWorldEntry = (
     new Map(),
     cache?.structureUnits,
   );
-  return { unit, readSource, look, lookPaths, cameraResolver, previews, resolved };
+  return { unit, readSource, look, lookPaths, cameraResolver, previews, resolved, scope, paths };
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
@@ -380,35 +395,18 @@ export const prepareDirectoryWorld = (
   cameraFor = createCameraLookup(),
   request?: WorldPreviewRequest,
 ): DirectoryWorldPrepared => {
-  const { unit, readSource, look, lookPaths, cameraResolver, previews, resolved } = readWorldEntry(
-    filesByPath,
-    entryPath,
-    cache,
-    cameraFor,
-    request,
-  );
+  const { unit, readSource, look, lookPaths, cameraResolver, previews, resolved, scope, paths } =
+    readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
-  const { ambient, modulePath: ambientModulePath } = resolveWorldAmbient(entryPath, readSource);
-  const { water, modulePath: waterModulePath } = resolveWorldWaterModule(entryPath, readSource);
-  const { ambience, modulePath: ambienceModulePath } = resolveWorldAmbience(entryPath, readSource);
-  const paths: ReadonlySet<string> = new Set([
-    entryPath,
-    ...lookPaths,
-    ambientModulePath,
-    CAMERA_PATH,
-    waterModulePath,
-    ...collectImportDependencyPaths(
-      filesByPath,
-      [ambienceModulePath, ...resolved.paths, ...modelImports.paths],
-      packages,
-      cache,
-    ),
-    ...flora.paths,
-  ]);
+  const { ambient } = resolveWorldAmbient(entryPath, readSource);
+  const { water } = resolveWorldWaterModule(entryPath, readSource);
+  for (const path of [...lookPaths, ...flora.paths]) paths.add(path);
+  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
   const world = compileWorld(unit, {
+    surfaces: resolveSurfaces(scope.records),
     look,
     cameraResolver,
     ambient,

@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import { formatBlockState } from '../../src/project/structure/state';
@@ -21,6 +22,7 @@ structure quartzgrove {
   anchor sky : std.road { at = (3b, 0b, 0b); facing = east; }
 }`;
 const product = compileStructureUnits(
+  testSurfaces,
   file,
   new Map([[file, parseStructureSource(source, file)]]),
   {},

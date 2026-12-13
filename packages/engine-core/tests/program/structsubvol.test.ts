@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -7,6 +8,7 @@ const rel = (owner: string, spec: string): string =>
 
 const compileInline = (src: string) =>
   compileStructureUnits(
+    testSurfaces,
     'subterranean_vol.ashfox',
     new Map([['subterranean_vol.ashfox', parseStructureSource(src, 'subterranean_vol.ashfox')]]),
     {},

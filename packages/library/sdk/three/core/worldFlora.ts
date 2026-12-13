@@ -291,6 +291,8 @@ function isWorldFloraMesh(obj: THREE.Object3D): obj is THREE.Mesh {
 }
 
 interface FloraSssSpec {
+  readonly grid?: readonly [number, number];
+  readonly transmission?: readonly number[];
   readonly strength?: number;
   readonly color?: readonly [number, number, number];
   readonly power?: number;
@@ -316,6 +318,11 @@ function patchFloraShader(
     const sssPow = typeof sssCfg?.power === 'number' ? sssCfg.power : 2.2;
     shader.uniforms.uSunDir = sunDirUniform;
     shader.uniforms.uFloraSunColor = environment?.sunColor ?? { value: new THREE.Color(1, 1, 1) };
+    const grid = sssCfg?.grid;
+    shader.uniforms.uLeafGrid = { value: new THREE.Vector2(grid?.[0] ?? 0, grid?.[1] ?? 0) };
+    const transmission = new Float32Array(256);
+    if (sssCfg?.transmission) transmission.set(sssCfg.transmission);
+    shader.uniforms.uLeafTransmission = { value: transmission };
     shader.uniforms.uFloraSssStrength = { value: sssStrength };
     shader.uniforms.uFloraSssColor = { value: new THREE.Vector3(sssCol[0], sssCol[1], sssCol[2]) };
     shader.uniforms.uFloraSssPower = { value: sssPow };

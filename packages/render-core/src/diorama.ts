@@ -1,12 +1,10 @@
 import * as THREE from 'three';
 
-import { compileTerrainTileSurfaces, type StructureProduct } from '@ashfox/engine-core';
+import { bakeSurfaceTexture, type StructureProduct } from '@ashfox/engine-core';
 
 type PlayableMeta = StructureProduct['playableMeta'];
 type CardinalFacing = PlayableMeta['interactables'][number]['facing'];
-type TileSurface =
-  ReturnType<typeof compileTerrainTileSurfaces> extends ReadonlyMap<string, infer V> ? V : never;
-
+type Surfaces = StructureProduct['surfaces'];
 const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
   south: [0, 1],
@@ -14,13 +12,8 @@ const FACING_DELTA: Readonly<Record<CardinalFacing, readonly [number, number]>> 
   west: [-1, 0],
 };
 
-let cachedTileSurfaces: ReadonlyMap<string, TileSurface> | null = null;
-const getTileSurfaces = (): ReadonlyMap<string, TileSurface> => {
-  if (!cachedTileSurfaces) cachedTileSurfaces = compileTerrainTileSurfaces();
-  return cachedTileSurfaces;
-};
-
 const createSurfaceMaterial = (
+  surfaces: Surfaces,
   tileName: string,
   repeatX: number,
   repeatZ: number,
@@ -28,21 +21,20 @@ const createSurfaceMaterial = (
   roughness: number,
   disposables: (() => void)[],
 ): THREE.MeshStandardMaterial => {
-  const surface = getTileSurfaces().get(tileName);
-  let map: THREE.DataTexture | null = null;
-  if (surface) {
-    map = new THREE.DataTexture(surface.rgba, surface.size, surface.size, THREE.RGBAFormat);
-    map.colorSpace = THREE.SRGBColorSpace;
-    map.magFilter = THREE.NearestFilter;
-    map.minFilter = THREE.NearestFilter;
-    map.wrapS = THREE.RepeatWrapping;
-    map.wrapT = THREE.RepeatWrapping;
-    map.repeat.set(Math.max(1, Math.round(repeatX)), Math.max(1, Math.round(repeatZ)));
-    map.needsUpdate = true;
-  }
+  const record = surfaces.find((r) => r.value.tiles.includes(tileName));
+  if (!record) throw new Error('Missing diorama surface ' + tileName);
+  const surface = bakeSurfaceTexture(record.recipe.value, 128);
+  const map = new THREE.DataTexture(surface.rgba, surface.size, surface.size, THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.magFilter = THREE.NearestFilter;
+  map.minFilter = THREE.NearestFilter;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(Math.max(1, Math.round(repeatX)), Math.max(1, Math.round(repeatZ)));
+  map.needsUpdate = true;
   const mat = new THREE.MeshStandardMaterial({ color: tint, map, roughness, metalness: 0.02 });
   disposables.push(() => {
-    map?.dispose();
+    map.dispose();
     mat.dispose();
   });
   return mat;
@@ -167,9 +159,10 @@ const appendEntryPath = (
 
 /**
  * Builds an observation-only voxel diorama plinth strictly at `y <= 0` using canonical engine
- * procedural terrain tile surfaces (`compileTerrainTileSurfaces`).
+ * procedural terrain tile surfaces (`bakeSurfaceTexture`).
  */
 export const createObservationDiorama = (
+  surfaces: Surfaces,
   size: readonly [number, number, number],
   isTree: boolean,
   playableMeta: PlayableMeta,
@@ -184,6 +177,7 @@ export const createObservationDiorama = (
   const topD = size[2] + margin * 2;
   // A grass plinth blends into the canopy under studio lighting and widens its silhouette.
   const groundMat = createSurfaceMaterial(
+    surfaces,
     isTree ? 'dirt' : 'grass_top',
     topW / 2,
     topD / 2,
@@ -191,10 +185,18 @@ export const createObservationDiorama = (
     0.94,
     disposables,
   );
-  const soilMat = createSurfaceMaterial('dirt', topW / 2, 1, tint, 0.96, disposables);
-  const stoneMat = createSurfaceMaterial('alpine_rock', topW / 2, 1, tint, 0.92, disposables);
-  const cobbleMat = createSurfaceMaterial('cobble_road', 2, 2, tint, 0.9, disposables);
-  const mossMat = createSurfaceMaterial('moss', 1, 1, tint, 0.92, disposables);
+  const soilMat = createSurfaceMaterial(surfaces, 'dirt', topW / 2, 1, tint, 0.96, disposables);
+  const stoneMat = createSurfaceMaterial(
+    surfaces,
+    'alpine_rock',
+    topW / 2,
+    1,
+    tint,
+    0.92,
+    disposables,
+  );
+  const cobbleMat = createSurfaceMaterial(surfaces, 'cobble_road', 2, 2, tint, 0.9, disposables);
+  const mossMat = createSurfaceMaterial(surfaces, 'moss', 1, 1, tint, 0.92, disposables);
   addStageBox(group, topW, 0.16, topD, 0, -0.088, 0, groundMat, disposables);
   addStageBox(group, topW - 0.5, 0.29, topD - 0.5, 0, -0.313, 0, soilMat, disposables);
   addStageBox(group, topW - 1.3, 0.39, topD - 1.3, 0, -0.653, 0, stoneMat, disposables);

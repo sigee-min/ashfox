@@ -1,32 +1,25 @@
+import { loadStdLibsCached } from './stdlibs';
+import { cameraSpec, lookSpec, INDEX_SOURCE, STD_INDEX } from './defaults';
 import fs from 'node:fs';
 import path from 'node:path';
 import { compileDirectoryWorkspace as compile } from '../../src/exports/workspace';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
-import {
-  CAMERA_STD_MODULE,
-  WORLD_LOOK_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import type { AshfoxSettingsOverride } from '../../src/settings';
 
-export const CAMERA_STD_PATH = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+export const CAMERA_STD_PATH = virtualLibraryLogicalPath(cameraSpec);
 let cachedCameraStdSource: string | undefined;
 export const getCameraStdSource = (): string =>
   (cachedCameraStdSource ??= fs.readFileSync(
     path.resolve(__dirname, '../../../..', 'packages', CAMERA_STD_PATH),
     'utf8',
   ));
-export const testCameraResolver = () => createCameraResolver(getCameraStdSource());
+export const testCameraResolver = () => createCameraResolver(getCameraStdSource(), CAMERA_STD_PATH);
 let cachedLookStdSource: string | undefined;
 const getLookStdSource = (): string =>
   (cachedLookStdSource ??= fs.readFileSync(
-    path.resolve(
-      __dirname,
-      '../../../..',
-      'packages',
-      virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE),
-    ),
+    path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(lookSpec)),
     'utf8',
   ));
 
@@ -41,8 +34,12 @@ export const compileDirectoryWorkspace = (
     config,
     files,
     new Map([
-      [CAMERA_STD_MODULE, getCameraStdSource()],
-      [WORLD_LOOK_STD_MODULE, getLookStdSource()],
+      ...[...loadStdLibsCached()].filter(
+        ([path]) => path.includes('/surface/') || path.includes('/leaf/'),
+      ),
+      [STD_INDEX, INDEX_SOURCE],
+      [cameraSpec, getCameraStdSource()],
+      [lookSpec, getLookStdSource()],
       ...(std ?? []),
     ]),
     settings,

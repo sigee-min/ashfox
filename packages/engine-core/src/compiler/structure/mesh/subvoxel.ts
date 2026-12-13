@@ -162,6 +162,13 @@ export const doorHingeCorner = (facing: CardinalFacing, hinge: string | undefine
     facing,
   ).from;
 
+export const doorPanelTile = (desc: BlockDescriptor): string =>
+  desc.front === 'iron_door'
+    ? 'iron_block'
+    : desc.front === 'spruce_door'
+      ? 'spruce_planks'
+      : 'oak_planks';
+
 export const doorBoxes = (
   desc: BlockDescriptor,
   props: Readonly<Record<string, string>>,
@@ -170,11 +177,7 @@ export const doorBoxes = (
 ): readonly LocalBoxSpec[] => {
   const isIron = desc.front === 'iron_door';
   const trim = isIron ? 'iron_flue' : trimTile;
-  const panel = isIron
-    ? 'iron_block'
-    : desc.front === 'spruce_door'
-      ? 'spruce_planks'
-      : 'oak_planks';
+  const panel = doorPanelTile(desc);
   const hingeLeft = props.hinge !== 'right';
   const raw: LocalBoxSpec[] = [
     bx(0, 0, 0, 2.5, 16, 3, trim),

@@ -1,3 +1,4 @@
+import type { RecordModuleCache } from '../../project/stdlib/records';
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
 import type { NativeSourceCache, NativeSourceMetadata } from '../../project/directory/source';
@@ -15,6 +16,7 @@ export interface SpriteModuleLookup {
 }
 
 export interface DirectoryWorkspaceCache extends NativeSourceCache {
+  readonly recordModules: RecordModuleCache;
   readonly inspected: Map<string, NativeSourceMetadata>;
   readonly customModels: Map<string, CachedCustomModel>;
   readonly evaluatedGrids: Map<string, EvaluatedStructureResult>;
@@ -26,6 +28,7 @@ export interface DirectoryWorkspaceCache extends NativeSourceCache {
 /** Creates per-workspace caches shared across directory compilation stages. */
 export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   readUnit,
+  recordModules: new Map(),
   topKinds: new Map(),
   inspected: new Map(),
   soundUnits: new Map(),

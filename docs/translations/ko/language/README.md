@@ -110,6 +110,14 @@ Layers mixed for one world ambience preset.
 | --- | --- | --- | --- | --- |
 | `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false | — | Ordered sound layers. |
 
+### `asset_ref`
+
+A named model or structure imported by a standard asset module.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `source` | `{"kind":"ref","target":"import"}` | false | — | Local import alias for the asset source. |
+
 ### `asset_traits`
 
 Placement facts declared on a model or structure.
@@ -123,5 +131,95 @@ Placement facts declared on a model or structure.
 | `clearance` | `{"kind":"number","unit":"metre","min":0}` | true | `0` | Free space in metres. |
 | `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
 | `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
+
+### `leaf_texture`
+
+A stamped leaf mask and periodic cluster layout.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours. |
+| `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters. |
+| `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
+| `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
+| `shape` | `{"kind":"enum","values":["rect","ellipse"]}` | false | — | Cell mask primitive. |
+| `transform` | `{"kind":"enum","values":["none","mirror","flip","transpose"]}` | true | `"none"` | Lattice orientation. |
+| `cluster_layout` | `{"kind":"list","of":{"kind":"string"},"maxItems":16}` | false | — | Square grid with 1, 2, 4, 8 or 16 rows of d, m, l, h, g, b or a dot for air. |
+| `translucency` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Transmitted light fraction. |
+
+### `surface`
+
+A named world material and its texture and contact properties.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tiles` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Block face identifiers bound to this surface. |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Classification tags. |
+| `texture` | `{"kind":"tag"}` | false | — | Source texture. |
+| `roughness` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Roughness. |
+| `metallic` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Metal fraction. |
+| `emissive` | `{"kind":"number","unit":"none","min":0}` | true | `0` | Emission intensity. |
+| `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
+| `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Relief. |
+| `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Variant count. |
+| `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | Texture coordinate space. |
+| `flags` | `{"kind":"record","schema":"surface_flags"}` | false | — | Interaction flags. |
+| `material` | `{"kind":"enum","values":["stone","brick","cobble","plaster","wood","metal","glass","ceramic_tile","soil","foliage"]}` | true | `"stone"` | Optical class. |
+| `variation` | `{"kind":"enum","values":["rot4","mirror","offset","none"]}` | true | `"none"` | Per-face variation. |
+| `connect` | `{"kind":"number","unit":"none","min":0,"max":5,"integer":true}` | true | `0` | Connected edge class. |
+| `border` | `{"kind":"tag"}` | true | — | Adjacent edge material. |
+
+### `surface_flags`
+
+Surface behaviour independent of texture array order.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `wet` | `{"kind":"bool"}` | true | `false` | Accept rain. |
+| `snow` | `{"kind":"bool"}` | true | `false` | Accept snow. |
+| `triplanar` | `{"kind":"bool"}` | true | `false` | Project on three axes. |
+| `natural` | `{"kind":"bool"}` | true | `false` | Forms ground contact edges. |
+| `architecture` | `{"kind":"bool"}` | true | `false` | Built surface. |
+| `foliage` | `{"kind":"bool"}` | true | `false` | Plant surface. |
+| `water` | `{"kind":"bool"}` | true | `false` | Water surface. |
+
+### `surface_texture`
+
+Seamless height, albedo and roughness recipe.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `size` | `{"kind":"number","unit":"texel","min":1,"max":512,"integer":true}` | false | — | Reference edge length. |
+| `seed` | `{"kind":"number","unit":"none","min":0,"max":2147483647,"integer":true}` | false | — | Repeatable pattern seed. |
+| `ramp` | `{"kind":"list","of":{"kind":"color"},"maxItems":16}` | false | — | Shadow to highlight colours. |
+| `layers` | `{"kind":"list","of":{"kind":"record","schema":"texture_layer"},"maxItems":16}` | false | — | Weighted height operations. |
+| `roughness` | `{"kind":"record","schema":"texture_roughness"}` | false | — | Roughness parameters. |
+| `contrast` | `{"kind":"number","unit":"none","min":0.1,"max":8,"integer":false}` | true | `1` | Height contrast around the midpoint. |
+| `relief` | `{"kind":"number","unit":"none","min":0.0001,"max":0.05,"integer":false}` | true | `0.02` | Relief in metres. |
+| `metallic` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Metal fraction. |
+
+### `texture_layer`
+
+One periodic height operation.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","ripples","stripes","blotch"]}` | false | — | Periodic pattern. |
+| `scale` | `{"kind":"number","unit":"none","min":1,"max":256,"integer":true}` | true | `6` | Periods per tile. |
+| `octaves` | `{"kind":"number","unit":"none","min":1,"max":8,"integer":true}` | true | `3` | Noise frequency bands. |
+| `amount` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `1` | Height weight. |
+| `width` | `{"kind":"number","unit":"texel","min":0,"max":256,"integer":false}` | true | `1` | Line width at recipe resolution. |
+| `phase` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Stripe shift in periods. |
+| `pattern` | `{"kind":"enum","values":["vertical","horizontal","dashed","rings"]}` | true | `"vertical"` | Stripe layout. |
+| `depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint depth. |
+
+### `texture_roughness`
+
+Linear roughness response to normalized height.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `base` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Roughness at zero elevation. |
+| `from_height` | `{"kind":"number","unit":"none","min":-1,"max":1,"integer":false}` | true | `0` | Change across the height interval. |
 
 <!-- ashfox:schema:end -->

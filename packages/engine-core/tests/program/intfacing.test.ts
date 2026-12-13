@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type {
@@ -288,6 +289,7 @@ structure suite_hall {
 }`;
   const compile = () =>
     compileStructureUnits(
+      testSurfaces,
       's.ashfox',
       new Map<string, StructureSourceUnit>([['s.ashfox', parseStructureSource(src, 's.ashfox')]]),
       {},
@@ -341,6 +343,7 @@ structure cp_test {
   }
 }`;
   const cpProd = compileStructureUnits(
+    testSurfaces,
     'cp.ashfox',
     new Map([['cp.ashfox', parseStructureSource(cpSrc, 'cp.ashfox')]]),
     {},

@@ -39,7 +39,7 @@ import {
   transformPrimitiveByWorldMat4,
 } from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
-import { propRoleUvRect } from './worldAtlas';
+
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 
@@ -47,6 +47,7 @@ export interface PropGeometry {
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
+  readonly roles: readonly PropSurfaceRole[];
   readonly colors: LinearVertexColors;
   readonly indices: readonly number[];
 }
@@ -69,6 +70,7 @@ interface PropDraft {
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
+  readonly roles: PropSurfaceRole[];
   readonly colors: VertexColorWriter;
   readonly indices: number[];
 }
@@ -94,6 +96,7 @@ const createDraft = (): PropDraft => ({
   positions: [],
   normals: [],
   uvs: [],
+  roles: [],
   colors: createVertexColorWriter(4),
   indices: [],
 });
@@ -102,6 +105,7 @@ const finishDraft = (draft: PropDraft): PropGeometry => ({
   positions: draft.positions,
   normals: draft.normals,
   uvs: draft.uvs,
+  roles: draft.roles,
   colors: draft.colors.finish(),
   indices: draft.indices,
 });
@@ -304,15 +308,8 @@ const classifyPropSurfaceRole = (
   return 'prop_stone_cut';
 };
 
-const remapAtlasUv = (role: PropSurfaceRole, u: number, v: number): readonly [number, number] => {
-  const [u0, v0, u1, v1] = propRoleUvRect(role);
-  const spanU = (u1 - u0) * (1 - 2 * ATLAS_TILE_INSET);
-  const spanV = (v1 - v0) * (1 - 2 * ATLAS_TILE_INSET);
-  const origU = u0 + (u1 - u0) * ATLAS_TILE_INSET;
-  const origV = v0 + (v1 - v0) * ATLAS_TILE_INSET;
-  return [origU + spanU * clamp(u, 0, 1), origV + spanV * clamp(v, 0, 1)];
-};
-
+const insetUv = (value: number) =>
+  ATLAS_TILE_INSET + (1 - 2 * ATLAS_TILE_INSET) * clamp(value, 0, 1);
 const emitFlattenedPrimitive = (
   item: FlattenedPrim,
   draft: PropDraft,
@@ -342,12 +339,8 @@ const emitFlattenedPrimitive = (
         prim.normals[vi * 3 + 1]!,
         prim.normals[vi * 3 + 2]!,
       );
-      const [au, av] = remapAtlasUv(
-        role,
-        prim.uvs ? (prim.uvs[vi * 2] ?? 0.5) : 0.5,
-        prim.uvs ? (prim.uvs[vi * 2 + 1] ?? 0.5) : 0.5,
-      );
-      draft.uvs.push(au, av);
+      draft.roles.push(role);
+      draft.uvs.push(insetUv(prim.uvs?.[vi * 2] ?? 0.5), insetUv(prim.uvs?.[vi * 2 + 1] ?? 0.5));
       draft.colors.corner(albedo, 1, 1);
       draft.indices.push(base + c);
     }
@@ -388,17 +381,27 @@ const flattenProp = (
   };
 };
 
-const structureBundles = new WeakMap<WorldStructureRef, ModelPropBundle>();
+type Catalog = import('../../../../compiler/surface/surfaceLookup').SurfaceCatalog;
+const bundlesByCatalog = new WeakMap<
+  Catalog['surfaces'],
+  WeakMap<WorldStructureRef, ModelPropBundle>
+>();
 
 /** Baked structure batches already use the centred footprint and authored ground plane. */
-export const compileStructurePropBundle = (ref: WorldStructureRef): ModelPropBundle | undefined => {
+export const compileStructurePropBundle = (
+  catalog: Catalog,
+  ref: WorldStructureRef,
+): ModelPropBundle | undefined => {
+  const structureBundles =
+    bundlesByCatalog.get(catalog.surfaces) ?? new WeakMap<WorldStructureRef, ModelPropBundle>();
+  bundlesByCatalog.set(catalog.surfaces, structureBundles);
   const cached = structureBundles.get(ref);
   if (cached) return cached;
   const { grid } = ref;
   if (!grid) return undefined;
   const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
   const { lighting } = computeStructureLighting(grid, descriptors);
-  const mesh = buildStructureBakedMesh(grid, lighting, {}, { descriptors });
+  const mesh = buildStructureBakedMesh(catalog, grid, lighting, {}, { descriptors });
   const prims = mesh.batches.map((prim) => ({
     prim,
     tex: mesh.textures[prim.textureId],

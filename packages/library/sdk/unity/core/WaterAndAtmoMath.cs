@@ -481,22 +481,6 @@
             }
             return false;
         }
-        private static void PackOrientMaskBits(float[] orientMask, out int lo, out int hi)
-        {
-            uint uLo = 0u; uint uHi = 0u;
-            if (orientMask != null)
-            {
-                int n = Math.Min(64, orientMask.Length);
-                for (int i = 0; i < n; i++)
-                {
-                    if (orientMask[i] <= 0.5f) continue;
-                    if (i < 32) uLo |= (1u << i);
-                    else uHi |= (1u << (i - 32));
-                }
-            }
-            lo = unchecked((int)uLo);
-            hi = unchecked((int)uHi);
-        }
         [Serializable] private sealed class TerrainArrayMetadata
         {
             public int layerCount;
@@ -508,13 +492,13 @@
         private static IReadOnlyList<float> ReadTerrainDepths(string terrainArrayJson, int layerCount)
         {
             var meta = JsonUtility.FromJson<TerrainArrayMetadata>(terrainArrayJson);
-            if (meta?.pomDepthM == null || layerCount <= 0 || meta.layerCount != layerCount || meta.pomDepthM.Length != layerCount ||
+            if (meta?.pomDepthM == null || layerCount <= 0 || layerCount > 255 || meta.layerCount != layerCount || meta.pomDepthM.Length != layerCount ||
                 Array.Exists(meta.pomDepthM, d => !(d > 0f) || float.IsInfinity(d)))
                 throw new InvalidDataException("Invalid terrain layer relief depths");
             return Array.AsReadOnly(meta.pomDepthM);
         }
 
-        public void BindTerrainAtlases(string terrainArrayJson, Texture2D baseAtlas, Texture2D ormhAtlas, Texture2D normAtlas, int cols, int rows, int tilePx, int layerCount, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
+        public void BindTerrainAtlases(string terrainArrayJson, Texture2D baseAtlas, Texture2D ormhAtlas, Texture2D normAtlas, int cols, int rows, int tilePx, int layerCount, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
         {
             TerrainReliefDepthsM = ReadTerrainDepths(terrainArrayJson, layerCount);
             if (_sharedBaseArr == null && baseAtlas != null) _sharedBaseArr = BuildTerrainTexture2DArray(baseAtlas, cols, rows, tilePx, layerCount, false);
@@ -522,6 +506,6 @@
             if (_sharedNormArr == null && normAtlas != null) _sharedNormArr = BuildTerrainTexture2DArray(normAtlas, cols, rows, tilePx, layerCount, true);
             if (_sharedBaseArr == null) return;
             PushGlobalFloat("_AshfoxPomEnable", 1f);
-            foreach (var m in _terrainArrayMatSet) ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, orientMask, scale, fadeEnd);
+            foreach (var m in _terrainArrayMatSet) ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, scale, fadeEnd);
         }
 // @ashfox:water-and-atmo-end

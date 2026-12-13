@@ -1,3 +1,4 @@
+import { standardSpecifier } from '../../project/stdlib/defaults';
 import {
   AMBIENT_BLEND_MODES,
   AMBIENT_PRESET_IDS,
@@ -14,7 +15,7 @@ import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
 import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
 import { lexProgramSource } from '../../project/program/syntax/lex';
-import { WORLD_AMBIENT_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import { isWorldPropAsset } from './village/propCatalog';
@@ -321,15 +322,11 @@ export const resolveWorldAmbient = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
 ): { readonly ambient: ResolvedWorldAmbient; readonly modulePath: string } => {
-  const modulePath = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
+  const specifier = standardSpecifier(readSource, 'ambient');
+  const modulePath = virtualLibraryLogicalPath(specifier);
   const source = readSource(modulePath);
   if (source === undefined) {
-    return failWorldImport(
-      entryPath,
-      ZERO_SPAN,
-      'workspace ambient module',
-      WORLD_AMBIENT_STD_MODULE,
-    );
+    return failWorldImport(entryPath, ZERO_SPAN, 'workspace ambient module', specifier);
   }
   const cacheKey = `${modulePath}\0${source}`;
   const cached = AMBIENT_CACHE.get(cacheKey);

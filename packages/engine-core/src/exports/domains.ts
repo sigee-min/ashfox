@@ -17,6 +17,8 @@ export {
 } from '../compiler/world/ambienceAssets';
 export {
   assembleWorldGltfBundle,
+  prepareWorldChunk,
+  type WorldChunkDraft,
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
   type WorldChunkArtifact,
@@ -28,13 +30,10 @@ export {
   selectVisibleWorldChunks,
   type WorldViewFrustum,
 } from '../export/targets/gltf/world/worldViewScope';
+export { bakeSurfaceTexture } from '../textures/surface/kernel';
 export { buildDeclaredCanopyGlb } from '../export/targets/gltf/world/worldCanopy';
 export { buildWorldHorizonGlb } from '../export/targets/gltf/world/worldHorizon';
-export {
-  buildTerrainPbrAtlas,
-  compileTerrainTileSurfaces,
-  terrainTileModule,
-} from '../export/targets/gltf/world/worldAtlas';
+
 export type { WorldChunkMeta } from '../export/targets/gltf/world/worldChunk';
 export { renderWorldTopMapPng } from '../export/targets/gltf/world/worldQa';
 export {

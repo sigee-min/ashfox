@@ -1,3 +1,5 @@
+import { textureSchemas } from '../../world/textureSchema';
+import { surface, surfaceFlags } from '../../world/surfaceSchema';
 import { vfxSchemas } from '../../vfx/schema';
 import { spriteSchemas } from '../../sprite/schema';
 import { modelSchemas, geometrySchemas } from './modelSchema';
@@ -54,8 +56,30 @@ const assetTraits = {
   },
 } as const satisfies RegisteredSchema;
 
+const assetRef = {
+  id: 'asset_ref',
+  kinds: ['module'],
+  example: `ashfox 1 module fixtures {
+   import "./board.ashfox" as board;
+   export design sign : asset_ref { source = board; }
+ }`,
+  since: 1,
+  doc: 'A named model or structure imported by a standard asset module.',
+  fields: {
+    source: {
+      type: { kind: 'ref', target: 'import' },
+      optional: false,
+      doc: 'Local import alias for the asset source.',
+    },
+  },
+} as const satisfies RegisteredSchema;
+
 export const LANGUAGE_SCHEMAS = deepFreeze({
   [assetTraits.id]: assetTraits,
+  ...textureSchemas,
+  [surface.id]: surface,
+  [surfaceFlags.id]: surfaceFlags,
+  [assetRef.id]: assetRef,
   [ambienceLayer.id]: ambienceLayer,
   [ambiencePreset.id]: ambiencePreset,
 } satisfies Record<string, RegisteredSchema>);

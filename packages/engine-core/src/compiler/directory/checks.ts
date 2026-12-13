@@ -1,10 +1,10 @@
+import { mergeVirtualLibraryFiles } from '../../project/stdlib/imports';
 import { compareText, utf8ContractByteLength } from '@ashfox/internal-contracts';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { isDirectorySource } from '../../project/directory/read';
 import { isSourcePath } from '../../project/workspace/path';
 import {
   isStdLibraryLogicalPath,
-  mergeVirtualLibraryFiles,
   virtualLibrarySpecifierFromPath,
 } from '../../project/stdlib/resolve';
 import { SourceFailureError } from '../../project/source/failure';

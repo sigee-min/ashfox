@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { roomWallCoords, wallStripBox } from '../../src/compiler/structure/interior/shellTrim';
@@ -69,6 +70,7 @@ const compile = (offset: number | null, options: CompileOptions = {}): Structure
   }`;
   const file = 'alcoves.ashfox';
   return compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},

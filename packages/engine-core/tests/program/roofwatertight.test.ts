@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -17,7 +18,7 @@ const relPosix = (_owner: string, spec: string): string => spec;
 
 const compileOne = (src: string, file = 'test.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(file, units, {}, relPosix);
+  return compileStructureUnits(testSurfaces, file, units, {}, relPosix);
 };
 
 const testStairBoxesNoDegenerateAndWatertight = (): void => {
@@ -296,7 +297,13 @@ structure translated_prefab {
     ['./roof_mod.ashfox', parseStructureSource(modSrc, './roof_mod.ashfox')],
     ['translated_prefab.ashfox', parseStructureSource(rootSrc, 'translated_prefab.ashfox')],
   ]);
-  const built = compileStructureUnits('translated_prefab.ashfox', units, {}, relPosix);
+  const built = compileStructureUnits(
+    testSurfaces,
+    'translated_prefab.ashfox',
+    units,
+    {},
+    relPosix,
+  );
   const stairs = built.grid.states.filter((s) => s.includes('_stairs'));
   assert.ok(
     stairs.some((s) => s.includes('shape=inner_left')) &&

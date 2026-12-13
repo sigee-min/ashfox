@@ -3,7 +3,7 @@
  * corner AO, sky exposure) and the emission of one merged quad.
  */
 import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
-import { resolveAnyTileLayer, WORLD_GLASS_LAYER, WORLD_WINDOW_GLOW_LAYER } from './worldAtlas';
+
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
@@ -117,12 +117,12 @@ export const packFaceLightMergeKey = (
   );
 };
 
-/** Merge-key bits `20..22` carry the 3-bit sky exposure so dry and wet faces never merge. */
-const SKY_EXPOSURE_SHIFT = 20;
+/** Merge-key bits `21..23` carry the 3-bit sky exposure so dry and wet faces never merge. */
+const SKY_EXPOSURE_SHIFT = 21;
 
-const AO_MASK = 0xfff << 7;
+const AO_MASK = 0xfff << 8;
 const packAoCorners = (a0: number, a1: number, a2: number, a3: number): number =>
-  (a0 << 7) | (a1 << 10) | (a2 << 13) | (a3 << 16);
+  (a0 << 8) | (a1 << 11) | (a2 << 14) | (a3 << 17);
 
 interface FaceAoRun {
   readonly keyAt: (u: number, v: number) => number | null;
@@ -135,10 +135,10 @@ interface FaceAoRun {
  * two dimensions, while a non-affine AO quad may only grow along a single axis.
  */
 export const faceAoRun = (key: number): FaceAoRun | null => {
-  const a0 = (key >>> 7) & 7;
-  const a1 = (key >>> 10) & 7;
-  const a2 = (key >>> 13) & 7;
-  const a3 = (key >>> 16) & 7;
+  const a0 = (key >>> 8) & 7;
+  const a1 = (key >>> 11) & 7;
+  const a2 = (key >>> 14) & 7;
+  const a3 = (key >>> 17) & 7;
   if (a0 === a1 && a0 === a2 && a0 === a3) return null;
   const affine = a0 + a2 === a1 + a3;
   const du0 = a1 - a0;
@@ -199,7 +199,11 @@ export const packFaceMergeKey = (
     faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
   const exposure = airCellSkyExposure(vol, field, ax, ay, az);
   return (
-    (layer + 1) | packAoCorners(q0, q1, q2, q3) | (rot90 << 19) | (exposure << SKY_EXPOSURE_SHIFT)
+    ((layer + 1) & 255) |
+    (((layer + 1) >>> 8) << 24) |
+    packAoCorners(q0, q1, q2, q3) |
+    (rot90 << 20) |
+    (exposure << SKY_EXPOSURE_SHIFT)
   );
 };
 
@@ -258,19 +262,17 @@ const computeCaveQuadSkyAccess = (
   return s0 < 0.999 || s1 < 0.999 || s2 < 0.999 || s3 < 0.999 ? [s0, s1, s2, s3] : undefined;
 };
 
-const GRASS_TOP = resolveAnyTileLayer('grass_top');
-const TROPICAL_GRASS = resolveAnyTileLayer('grass_top_tropical');
-const GRASS_SIDE = resolveAnyTileLayer('grass_side');
-
-const terrainFaceLayer = (layer: number, faceIdx: number): number => {
-  if (layer === WORLD_GLASS_LAYER || layer === WORLD_WINDOW_GLOW_LAYER) {
-    return COARSE_GLAZING_BACKING;
+const terrainFaceLayer = (vol: ChunkVoxelVolume, layer: number, faceIdx: number): number => {
+  if (layer === vol.surface.index('glass') || layer === vol.surface.index('window_glow')) {
+    return vol.surface.index('arch_iron');
   }
-  if (faceIdx >= 2 && (layer === GRASS_TOP || layer === TROPICAL_GRASS)) return GRASS_SIDE;
+  if (
+    faceIdx >= 2 &&
+    (layer === vol.surface.index('grass_top') || layer === vol.surface.index('grass_top_tropical'))
+  )
+    return vol.surface.index('grass_side');
   return layer;
 };
-
-const COARSE_GLAZING_BACKING = resolveAnyTileLayer('arch_iron');
 
 export const emitFaceSliceQuad = (
   vol: ChunkVoxelVolume,
@@ -286,18 +288,18 @@ export const emitFaceSliceQuad = (
   aoSteps: number,
   edgeWord = 0,
 ): void => {
-  const layer = (key & 127) - 1;
+  const layer = ((key & 255) | ((key >>> 24) << 8)) - 1;
   const div = Math.max(1, aoSteps - 1);
-  const a0 = ((key >>> 7) & 7) / div;
-  const a1 = ((key >>> 10) & 7) / div;
-  const a2 = ((key >>> 13) & 7) / div;
-  const a3 = ((key >>> 16) & 7) / div;
+  const a0 = ((key >>> 8) & 7) / div;
+  const a1 = ((key >>> 11) & 7) / div;
+  const a2 = ((key >>> 14) & 7) / div;
+  const a3 = ((key >>> 17) & 7) / div;
   const wm = w * vol.stepM;
   const hm = h * (faceIdx < 2 ? vol.stepM : vol.stepY);
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
-  const faceLayer = terrainFaceLayer(layer, faceIdx);
-  const rot90 = faceIdx === 0 && ((key >>> 19) & 1) === 1;
-  const flipV = faceLayer === GRASS_SIDE;
+  const faceLayer = terrainFaceLayer(vol, layer, faceIdx);
+  const rot90 = faceIdx === 0 && ((key >>> 20) & 1) === 1;
+  const flipV = faceLayer === vol.surface.index('grass_side');
   const uv = flipV
     ? [0, hm, wm, hm, wm, 0, 0, 0]
     : rot90

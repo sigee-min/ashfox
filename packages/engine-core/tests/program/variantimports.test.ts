@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import assert from 'node:assert/strict';
@@ -42,8 +43,8 @@ structure oak {
   ]);
 
 const units = unitsFor('rules.Tree.height');
-const base = compileStructureUnits(file, units, {}, relative);
-const products = compileStructureDesignVariants(file, units, {}, relative);
+const base = compileStructureUnits(testSurfaces, file, units, {}, relative);
+const products = compileStructureDesignVariants(testSurfaces, file, units, {}, relative);
 const evaluations = evaluateStructureDesigns(file, units, relative);
 assert.deepEqual([...products.keys()], ['young', 'same']);
 assert.deepEqual([...evaluations.keys()], ['young', 'same']);
@@ -59,7 +60,10 @@ const error = (e: unknown) =>
   e.detail.code === 'structure.unused-import' &&
   e.detail.file === file &&
   e.detail.actual === 'Unused import "rules"';
-assert.throws(() => compileStructureDesignVariants(file, unused, {}, relative), error);
+assert.throws(
+  () => compileStructureDesignVariants(testSurfaces, file, unused, {}, relative),
+  error,
+);
 assert.throws(() => evaluateStructureDesigns(file, unused, relative), error);
 
 const entry = 'worlds/probe.ashfox';

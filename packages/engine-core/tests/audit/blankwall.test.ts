@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import {
@@ -423,7 +424,12 @@ const testMixedGableCoverage = (): void => {
       ),
       'max_blank_exterior_wall',
     );
-  const { articulatedGables } = buildStructureBakedMesh(g.grid, emptyLighting(g.grid.size), {});
+  const { articulatedGables } = buildStructureBakedMesh(
+    testSurfaceCatalog,
+    g.grid,
+    emptyLighting(g.grid.size),
+    {},
+  );
   assert.ok(articulatedGables);
   const first = articulatedGables.filter((key) => Number(key.split(':')[3]) < 11);
   const second = articulatedGables.filter((key) => Number(key.split(':')[3]) > 11);

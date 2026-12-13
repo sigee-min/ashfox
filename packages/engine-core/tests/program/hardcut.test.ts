@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -75,6 +76,7 @@ for (const name of STRUCTURES) {
     const src = wrapRoom(name, `${kind} room_lamp { on = center; drop = 0.75; }`);
     const unit = parseStructureSource(src, `${name}.ashfox`);
     const prod = compileStructureUnits(
+      testSurfaces,
       `${name}.ashfox`,
       new Map<string, StructureSourceUnit>([[`${name}.ashfox`, unit]]),
       {},
@@ -122,6 +124,7 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
 }`;
   const unit = parseStructureSource(src, `gothic_${drop}.ashfox`);
   const prod = compileStructureUnits(
+    testSurfaces,
     `gothic_${drop}.ashfox`,
     new Map<string, StructureSourceUnit>([[`gothic_${drop}.ashfox`, unit]]),
     {},

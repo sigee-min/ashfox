@@ -11,12 +11,6 @@ import {
   type SubVoxelSkyContext,
 } from './worldSubVoxelSky';
 import { aoQuadUv1 } from './worldTerrainAo';
-import { resolveAnyTileLayer } from './worldAtlas';
-
-const LANTERN_LAYERS = new Set([
-  resolveAnyTileLayer('lantern'),
-  resolveAnyTileLayer('soul_lantern'),
-]);
 const FULL_FACE_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
 
 const pushBoxMeters = (
@@ -31,6 +25,7 @@ const pushBoxMeters = (
   ao: number,
   sky: SubVoxelSky,
   skipMask = 0,
+  fitTile = false,
 ): void => {
   const [dx, dy, dz] = [x1 - x0, y1 - y0, z1 - z0];
   const uv1 = aoQuadUv1(ao, ao, ao, ao, layer);
@@ -51,7 +46,7 @@ const pushBoxMeters = (
     [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX, 1],
     [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX, 2],
   ];
-  const fitTile = LANTERN_LAYERS.has(layer);
+
   const up = sky.exposure.up / SKY_EXPOSURE_MAX;
   const down = sky.exposure.down / SKY_EXPOSURE_MAX;
   for (const [c, n, uv, bit] of faces) {
@@ -444,6 +439,8 @@ const emitSimpleSubVoxel = (
       sv.layer,
       ao,
       sky,
+      0,
+      true,
     );
   } else pushBoxMeters(buf, x0, y0, z0 + 0.4375, x0 + 1, y0 + 1, z0 + 0.5625, sv.layer, ao, sky);
 };

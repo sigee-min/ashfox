@@ -1,6 +1,6 @@
+import { sourceTable } from './surfaceRegistry';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { fbm2d } from '../../../../compiler/world/noise';
-import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 
 type HorizonRgb = readonly [number, number, number];
 
@@ -44,15 +44,15 @@ const SNOW_RIDGE_RGB: readonly HorizonRgb[] = [
   [124, 134, 146], // windswept frost rock
 ];
 
-const NATURAL_SLOTS = new Set<number>([
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('grass_top')]!,
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('moss')]!,
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('tundra_lichen')]!,
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('alpine_rock')]!,
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('alpine_cliff')]!,
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('snow_top')]!,
-  ATLAS_SLOT_ALBEDO[atlasSlotIndex('terracotta')]!,
-  ATLAS_SLOT_ALBEDO[atlasTileIndex('dirt')]!,
+const NATURAL_SLOTS = new Set<string>([
+  'grass_top',
+  'moss',
+  'tundra_lichen',
+  'alpine_rock',
+  'alpine_cliff',
+  'snow_top',
+  'terracotta',
+  'dirt',
 ]);
 
 interface AlpineToneIndices {
@@ -230,6 +230,7 @@ const faceCentroid = (
 };
 
 const shadeHorizonFace = (
+  natural: ReadonlySet<number>,
   mesh: HorizonToneMesh,
   t: number,
   quad: boolean,
@@ -240,7 +241,7 @@ const shadeHorizonFace = (
 ): void => {
   const { positions, normals, entries, indices } = mesh;
   const i0 = indices[t]!;
-  if (!NATURAL_SLOTS.has(entries[i0]!)) return;
+  if (!natural.has(entries[i0]!)) return;
   const i1 = indices[t + 1]!;
   const i2 = indices[t + 2]!;
   const i3 = quad ? i0 + 3 : i2;
@@ -274,12 +275,13 @@ export const applyHorizonMountainTones = (
   const { size, seaLevel } = product.heightfield;
   const half = size * 0.5;
   const seed = product.source.terrain.seed;
+  const natural = new Set([...NATURAL_SLOTS].map(sourceTable(product).index));
   const tones = registerAlpinePalette(palette);
   const origIndexCount = mesh.indices.length;
 
   for (let t = 0; t + 2 < origIndexCount; t += 3) {
     const quad = isIsolatedQuad(mesh.indices, t);
-    shadeHorizonFace(mesh, t, quad, half, seaLevel, seed, tones);
+    shadeHorizonFace(natural, mesh, t, quad, half, seaLevel, seed, tones);
     if (quad) t += 3;
   }
 };

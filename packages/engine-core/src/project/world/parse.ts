@@ -58,7 +58,7 @@ import {
   validateWorldRoutes,
   worldImportKind,
 } from './validate';
-import { WORLD_IMPLICIT_STD_MODULES } from '../stdlib/resolve';
+import { implicitStdModules } from '../stdlib/resolve';
 
 interface WorldDraft {
   readonly file: string;
@@ -378,7 +378,7 @@ const bindWorldLook = (
 export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly path: string }[] => [
   ...unit.entryImports,
   ...(unit.look.preset.kind === 'design' ? [{ path: unit.look.preset.path }] : []),
-  ...WORLD_IMPLICIT_STD_MODULES.map((path) => ({ path })),
+  ...implicitStdModules('world').map((path) => ({ path })),
 ];
 
 /**

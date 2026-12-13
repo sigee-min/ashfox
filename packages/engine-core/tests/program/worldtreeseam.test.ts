@@ -1,9 +1,10 @@
+import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { TREE_LEAF_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import {
   addSubVoxelWorld,
   clearVoxelLocal,
@@ -210,7 +211,7 @@ const clipTree = treeAt('english_oak', -20, 20);
 const clipProd: WorldProduct = { ...base, scatters: [clipTree] };
 const clipPlan = planTreeStamp(clipProd, 'english_oak', -20, 20)!;
 const clipCells = plannedCells(clipPlan, clipTree);
-const WALL = resolveAnyTileLayer('arch_stone_brick');
+const WALL = testLayer('arch_stone_brick');
 const walls = [...clipCells.bark.values()].filter((_, i) => i % 3 === 0);
 const roofs = [...clipCells.leaf.values()].filter((_, i) => i % 4 === 0);
 const lamps = [...clipCells.leaf.values()].filter((_, i) => i % 4 === 1);

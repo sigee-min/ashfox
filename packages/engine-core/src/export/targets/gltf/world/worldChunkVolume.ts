@@ -1,4 +1,4 @@
-import { isArchitectureAtlasLayer } from './worldAtlas';
+import type { sourceTable } from './surfaceRegistry';
 import type { OverhangColliderBox } from './worldColliders';
 import { noteHaloSubVoxel } from './worldShelter';
 
@@ -32,6 +32,8 @@ export interface SubVoxelEntry {
 }
 
 export interface ChunkVoxelVolume {
+  readonly surface: ReturnType<typeof sourceTable>;
+  readonly surfaceFlags: ReturnType<typeof sourceTable>['flags'];
   readonly originX: number;
   readonly originZ: number;
   readonly n: number;
@@ -43,7 +45,7 @@ export interface ChunkVoxelVolume {
   readonly terrainFloorY: number;
   readonly height: number;
   readonly wordsY: number;
-  readonly layers: Uint8Array;
+  readonly layers: Uint16Array;
   readonly opaqueBits: Uint32Array;
   readonly skyLight: Uint8Array;
   readonly wetCol: Uint8Array;
@@ -92,8 +94,14 @@ export const setVoxelLocal = (
     return;
   }
   const idx = voxelIndex(vol, px, ly, pz);
+  if (!Number.isInteger(layer) || layer < 0 || layer >= 65535)
+    throw new RangeError('Invalid voxel surface layer ' + layer);
   vol.layers[idx] = layer + 1;
-  if (architecture && vol.sharedArchitectureVoxels !== null && !isArchitectureAtlasLayer(layer)) {
+  if (
+    architecture &&
+    vol.sharedArchitectureVoxels !== null &&
+    !vol.surfaceFlags[layer]?.architecture
+  ) {
     vol.sharedArchitectureVoxels.add(idx);
   } else vol.sharedArchitectureVoxels?.delete(idx);
   // Most volumes hold no emitter, so the common overwrite skips the set lookup.

@@ -18,6 +18,7 @@ import {
 import { parseGlslSections } from '../../core/glslSections';
 import { terrainVariationToMask } from '../../core/worldSurface';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
+import scatterGlsl from './shaders/worldScatter.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
 import worldFloraGlsl from './shaders/worldFlora.glsl';
 import worldGradeFragGlsl from './shaders/worldGrade.frag.glsl';
@@ -159,6 +160,40 @@ function buildLightBakeHeader(bake: WorldLightBakeSpec = WORLD_LIGHT_BAKE): stri
   ]);
 }
 
+const scatterChunks = parseGlslSections(scatterGlsl);
+const patchScatterGrid: ThreeShaderBridge['patchScatterGrid'] = (shader, grid) => {
+  const { source, packed, slots } = grid;
+  const valid = (n: number) => Number.isInteger(n) && n > 0 && n <= 255;
+  if (
+    !source.every(valid) ||
+    !packed.every(valid) ||
+    source.length !== 2 ||
+    packed.length !== 2 ||
+    !valid(slots.length) ||
+    slots.length > packed[0] * packed[1] ||
+    !slots.every((slot) => Number.isInteger(slot) && slot >= 0 && slot < source[0] * source[1])
+  ) {
+    throw new Error('Invalid scatter texture grid');
+  }
+  const constants = `
+    #define SOURCE_GRID vec2(${source.join(',')})
+    #define PACKED_GRID vec2(${packed.join(',')})
+  `;
+  const table = `const int sourceSlots[${slots.length}] = int[](${slots.join(',')});`;
+  shader.vertexShader =
+    constants +
+    scatterChunks.vert_pars +
+    '\n' +
+    table +
+    '\n' +
+    shader.vertexShader.replace('#include <uv_vertex>', scatterChunks.vert_body!);
+  shader.fragmentShader =
+    constants +
+    scatterChunks.frag_pars +
+    '\n' +
+    shader.fragmentShader.replace('#include <map_fragment>', scatterChunks.frag_body!);
+};
+
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
@@ -278,6 +313,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldParticlesFrag: worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,
   worldWeatherFrag: worldWeatherFragGlsl,
+  patchScatterGrid,
   aerial: Object.freeze({
     vertPars: WORLD_AERIAL_VERT_PARS,
     vertBody: WORLD_AERIAL_VERT_BODY,

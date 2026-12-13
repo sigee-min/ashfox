@@ -79,7 +79,7 @@ function* replyByteViews(value: WorkerTaskResult): IterableIterator<Uint8Array> 
       return;
     case 'build-world-chunk':
       for (const chunk of value.chunks) {
-        yield chunk.glbBytes;
+        yield chunk.draft.binary;
         yield chunk.heightBinBytes;
         yield chunk.navBinBytes;
         if (chunk.subBinBytes) yield chunk.subBinBytes;
