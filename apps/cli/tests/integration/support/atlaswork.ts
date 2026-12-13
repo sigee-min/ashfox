@@ -129,6 +129,40 @@ const checkUvs = (count: number) => {
   }
 };
 
+const orderByProp = () => {
+  const inspect = inspection.inspectPropMaterials;
+  // Control slot order independently of the PNG digest.
+  return mock.getter(
+    inspection,
+    'inspectPropMaterials',
+    () =>
+      (...args: Parameters<typeof inspect>) =>
+        inspect(...args).map((m) => ({ ...m, slotKey: String(m.propIndex).padStart(4, '0') })),
+  );
+};
+
+const checkPageLimit = () => {
+  const files = [file(1, 40, 8), file(2, 8, 8), file(3, 8, 8)];
+  const original = files[0]!.bytes.slice();
+  const order = orderByProp();
+  const decode = raster.decodePackPng;
+  const widths: number[] = [];
+  const spy = mock.getter(raster, 'decodePackPng', () => (bytes: Uint8Array) => {
+    const image = decode(bytes);
+    widths.push(image!.width);
+    return image;
+  });
+  try {
+    const result = packSharedWorldPropAtlas(files, { padding: 0, maxAtlasSize: 48 });
+    assert.deepEqual(widths, [8, 8]);
+    assert.deepEqual(result.files[0]!.bytes, original);
+    assert.equal(result.stats.propsPacked, 2);
+  } finally {
+    spy.mock.restore();
+    order.mock.restore();
+  }
+};
+
 // A full-height stack leaves a strip 32 pixels wide. All middle
 // candidates fit by area, but only the final narrow fallback fits the strip.
 const fragmented = (count: number) => {
@@ -138,18 +172,10 @@ const fragmented = (count: number) => {
     ...Array.from({ length: count }, (_, i) => file(i + count, 64, height / 2)),
     file(count * 2, 32, height),
   ];
-  const inspect = inspection.inspectPropMaterials;
   const pack = raster.packPaddedRects;
   let submitted = 0;
   let attempts = 0;
-  // Control slot order independently of the PNG digest.
-  const order = mock.getter(
-    inspection,
-    'inspectPropMaterials',
-    () =>
-      (...args: Parameters<typeof inspect>) =>
-        inspect(...args).map((m) => ({ ...m, slotKey: String(m.propIndex).padStart(4, '0') })),
-  );
+  const order = orderByProp();
   const spy = mock.getter(raster, 'packPaddedRects', () => (...args: Parameters<typeof pack>) => {
     attempts++;
     submitted += args[0].length;
@@ -183,6 +209,7 @@ export const checkAtlasWork = () => {
   assert.equal(mixed.stats.propsPacked, 2);
   assert.equal(mixed.stats.hasNormalAtlas, true);
   checkPadding();
+  checkPageLimit();
   for (const count of [16, 32]) {
     checkGrouping(count);
     checkUvs(count);

@@ -1,4 +1,5 @@
 import {
+  maxAtlasPageSize,
   readGltfTextureFilter,
   readPngBytesDimensions,
   textureFilterSampling,
@@ -76,7 +77,8 @@ const createPixelCache = (maxAtlasSize: number) => {
   };
   return { pixels, opaqueBase, clear: () => cache.clear() };
 };
-export const createAtlasInspection = (padding: number, maxAtlasSize: number) => {
+export const createAtlasInspection = (padding: number, limit: number) => {
+  const maxAtlasSize = maxAtlasPageSize(limit);
   const { pixels, opaqueBase, clear } = createPixelCache(maxAtlasSize);
   const inspect = (bytes: Uint8Array, needsOpacity: boolean): EmbeddedPng | null => {
     const size = readPngBytesDimensions(bytes);
