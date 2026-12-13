@@ -269,12 +269,14 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   Eye audits share a scene bounds index across stamps and cache skull support by
   owner and orientation. Repeated faces retain their overlap weights in body lightness.
   Color matching searches distinct tones with circular hue distance. Geometry
-  and expression audits share final raster coverage by texture and clipped UVs.
+  and expression audits share decoded texels and rectangle summaries across
+  overlapping UVs on each texture. Body profiles weight fractional texel
+  intersections by area and exclude stamped texels before recording tones.
   Later fills replace earlier colors, then masks replace alpha in declaration
   order. Geometry uses final crop alpha even without a mask. Expression eyes
-  still require a mask. Eye and body colors include visible background texels,
-  and body profiles exclude the eye stamp pixels. Owner bounds prune
-  nearest and occlusion queries while preserving scene order on ties.
+  still require a mask. Eye and body colors include visible background texels.
+  Owner bounds prune nearest and occlusion queries while preserving scene
+  order on ties.
   Explicit raster recipes allow two atlas areas plus `MAX_TEXTURE_WORK` texels
   across fills and masks. The one background pass is separate.
 - **Sprite**: parsed in `project/sprite/`, compiled with OKLCH hue-shifted ramps,

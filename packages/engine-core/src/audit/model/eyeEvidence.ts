@@ -1,4 +1,4 @@
-import { pixelColor } from './eyeMasks';
+import { pixelColor } from './eyePixels';
 import { createLazyValue } from '../../lazy';
 import { poseBonesAt } from './poseObb';
 import { visibleTexel, indexEyeScene } from './eyeVisibility';

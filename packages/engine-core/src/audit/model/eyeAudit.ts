@@ -1,7 +1,6 @@
-import { indexEyeMasks, pixelColor, type MaskedChartLookup } from './eyeMasks';
+import { indexEyeMasks, type MaskedChartLookup } from './eyeMasks';
 import { indexStamps } from './eyeStamps';
 import { indexBodyTones } from './eyeTones';
-import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
 import type { UvRect } from '../../model/identity';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
@@ -38,29 +37,17 @@ interface EyeSampleAcc {
 }
 
 const collectTonesForUv = (
-  raster: CanonicalTextureRaster,
-  uv: UvRect,
-  excluded: readonly number[],
+  colors: ReadonlyMap<string, number>,
+  toneFor: (key: string) => OklchColor,
 ) => {
   const tones = new Map<string, OklchColor>();
   let sumL = 0;
   let count = 0;
-  let next = 0;
-  const [x0, y0, x1, y1] = uv;
-  for (let y = Math.max(0, Math.floor(y0)); y < Math.min(y1, raster.height); y++) {
-    const height = Math.min(y + 1, y1) - Math.max(y, y0);
-    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(x1, raster.width); x++) {
-      const pixel = y * raster.width + x;
-      // Stamp pixels and the crop are both in row-major order.
-      while (next < excluded.length && excluded[next]! < pixel) next++;
-      if (excluded[next] === pixel || raster.rgba.at(pixel * 4 + 3)! < 128) continue;
-      const key = pixelColor(raster, pixel * 4);
-      const ok = tones.get(key) ?? hexToOklch(key);
-      tones.set(key, ok);
-      const area = height * (Math.min(x + 1, x1) - Math.max(x, x0));
-      sumL += ok.l * area;
-      count += area;
-    }
+  for (const [key, area] of colors) {
+    const ok = toneFor(key);
+    tones.set(key, ok);
+    sumL += ok.l * area;
+    count += area;
   }
   return { sumL, count, tones };
 };
@@ -106,6 +93,12 @@ const buildProfile = (
 };
 
 export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
+  const tones = new Map<string, OklchColor>();
+  const toneFor = (key: string) => {
+    const tone = tones.get(key) ?? hexToOklch(key);
+    tones.set(key, tone);
+    return tone;
+  };
   const stamps = indexStamps(model);
   const profiles = new Map<string | null, ReturnType<typeof buildProfile>>();
   const owners = indexEyeOwners(scene, model.faceRig?.heads ?? []);
@@ -126,7 +119,7 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     if (!stats) {
       const [x, y, right, bottom] = uv;
       const stamp = stamps(tex.id, x, y, right - x, bottom - y);
-      stats = collectTonesForUv(scene.paint.get(tex).raster(), uv, stamp?.pixels() ?? []);
+      stats = collectTonesForUv(scene.paint.get(tex).pixels().colors(uv, stamp?.excluded), toneFor);
       cache.set(key, stats);
     }
     return stats;
@@ -143,7 +136,7 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     profileFor,
     stamps,
     owners,
-    score: indexScores(),
+    score: indexScores(toneFor),
     ...indexEyeMasks(model, scene.paint),
   };
 };
@@ -173,8 +166,7 @@ export const naturalEyeColor = (maxChroma: number, glowingRatio: number) =>
   maxChroma < 0.175 && glowingRatio < 0.28;
 
 type Profile = ReturnType<typeof buildProfile>;
-const indexScores = () => {
-  const tones = new Map<string, OklchColor>();
+const indexScores = (toneFor: (key: string) => OklchColor) => {
   const scores = new WeakMap<MaskedChart, WeakMap<Profile, EyeOklchSample>>();
   return (chart: MaskedChart, profile: Profile) => {
     let group = scores.get(chart);
@@ -183,8 +175,7 @@ const indexScores = () => {
     if (cached) return cached;
     const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
     for (const [color, count] of chart.colors()) {
-      const tone = tones.get(color) ?? hexToOklch(color);
-      tones.set(color, tone);
+      const tone = toneFor(color);
       recordEyeColor(tone, profile.bodyL, profile.matchesTone, acc, count);
     }
     const result = {

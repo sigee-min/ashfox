@@ -1,5 +1,5 @@
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import { parts, checkFinalPaint, checkCoverage } from './eyepaint';
+import { parts, checkFinalPaint, checkCoverage, countPaintReads } from './eyepaint';
 import { pointDistanceToObb } from '../../src/audit/model/exprAudit';
 import type { SceneNode } from '../../src/model/scene';
 import * as oklch from '../../src/textures/oklch';
@@ -108,35 +108,17 @@ const exercise = (model: CompiledModel, scene: AuditSceneGeometry, n: number, bi
   assert.equal(chart.ones, ones);
   assert.equal(chart.total, 2);
   const issues = ones === 1 ? n : 0;
-  const original = raster.rasterizeTextureSpec;
-  let visits = 0;
-  try {
-    Object.assign(raster, {
-      rasterizeTextureSpec(...args: Parameters<typeof original>) {
-        const result = original(...args);
-        return {
-          ...result,
-          rgba: {
-            at(i: number) {
-              visits++;
-              return result.rgba.at(i);
-            },
-          },
-        };
-      },
-    });
+  const visits = countPaintReads(() => {
     const sizes = findings.size();
     assert.equal(sizes.length, issues);
     if (issues) assert.equal(sizes[0]!.eyeAreaU2, 0.5);
     assert.equal(findings.color().length, issues);
-    assert.equal(
-      visits,
-      (issues ? 7 : 2) * n,
-      'coverage and lazy RGB histogram visit only the crop',
-    );
-  } finally {
-    Object.assign(raster, { rasterizeTextureSpec: original });
-  }
+  });
+  assert.equal(
+    visits,
+    (issues ? 5 : 2) * n,
+    'read each cropped alpha and visible RGB channel once',
+  );
   assert.equal(findings.overhang().length, 0);
   assert.equal(findings.occlusion().length, 0);
   assert.ok(eyeFailure(sample, { profile: 'creature', findings, scene: geometry }));

@@ -8,7 +8,7 @@ import type { UvRect } from '../../src/model/identity';
 import assert from 'node:assert/strict';
 import type { CompiledModel } from '../../src/model/compiled';
 import { createEyeFindings } from '../../src/audit/model/eyeEvidence';
-import { indexEyeMasks } from '../../src/audit/model/eyeMasks';
+import { createPaintIndex, faceCoverage, indexEyeMasks } from '../../src/audit/model/eyeMasks';
 import * as raster from '../../src/textures/textureRecipe/raster';
 
 export const parts = (model: CompiledModel) => {
@@ -127,6 +127,9 @@ export const checkCoverage = (model: CompiledModel) => {
 };
 
 export const checkCrops = (model: CompiledModel, head: CubeNode, geometry: AuditSceneGeometry) => {
+  checkFractional(model, head, geometry);
+  for (const masked of [true, false])
+    for (const size of [32, 64]) checkOverlap(model, head, geometry, size, masked);
   const texture = model.textures[head.faces.north.textureId!]!;
   const base = geometry.obbs.find((o) => o.nodeId === head.id)!;
   // Each reversed crop starts on a shared column. The last fill owns that column.
@@ -164,5 +167,127 @@ export const checkCrops = (model: CompiledModel, head: CubeNode, geometry: Audit
     const x = details[Number(box.nodeId)]!.x;
     const last = details.filter((d) => d.x <= x && d.x + d.width > x).pop()!;
     assert.equal(crops.profileFor(box).bodyL, hexToOklch(last.color).l);
+  }
+};
+
+const checkFractional = (model: CompiledModel, head: CubeNode, geometry: AuditSceneGeometry) => {
+  const tex = model.textures[head.faces.north.textureId!]!;
+  const box = geometry.obbs.find((o) => o.nodeId === head.id)!;
+  const green = { id: 'eye', x: 0, y: 0, width: 1, height: 1, color: '#00ff00', alpha: 255 };
+  const profile = (uv: UvRect, width: number, height: number, stamped: boolean) => {
+    const atlas = {
+      ...tex,
+      width,
+      height,
+      raster: {
+        background: '#000000',
+        backgroundAlpha: 255,
+        canvasDetails: [green],
+        alphaMasks: [],
+      },
+    };
+    const stamp = {
+      ...model.faceRig!.eyes[0]!,
+      textureId: tex.id,
+      bounds: [0, 0, width, height] as const,
+      pixels: [0],
+    };
+    const north = { ...head.faces.north, uv };
+    const nodes = { ...model.scene.nodes, [head.id]: { ...head, faces: { ...head.faces, north } } };
+    const sample = {
+      ...model,
+      scene: { ...model.scene, nodes },
+      textures: { [tex.id]: atlas },
+      faceRig: { ...model.faceRig!, eyes: stamped ? [stamp] : [] },
+    };
+    return createEyeProfiles(sample, { ...geometry, obbs: [box] }).profileFor(box);
+  };
+  const tone = hexToOklch(green.color);
+  for (const uv of [
+    [0.5, 0, 2, 1],
+    [0, 0.5, 1, 2],
+  ] as const) {
+    const black = profile(uv, uv[2], uv[3], true);
+    assert.equal(black.bodyL, 0);
+    assert.ok(black.matchesTone(hexToOklch('#000000')));
+    assert.ok(!black.matchesTone(tone));
+    assert.ok(Math.abs(profile(uv, uv[2], uv[3], false).bodyL - tone.l / 3) < 1e-12);
+  }
+  for (const uv of [
+    [0.5, 0, 0.5, 1],
+    [0, 0.5, 1, 0.5],
+  ] as const) {
+    const empty = profile(uv, 1, 1, false);
+    assert.equal(empty.bodyL, 0.55);
+    assert.ok(!empty.matchesTone(tone));
+  }
+};
+
+const checkOverlap = (
+  model: CompiledModel,
+  head: CubeNode,
+  geometry: AuditSceneGeometry,
+  size: number,
+  masked: boolean,
+) => {
+  const tex = model.textures[head.faces.north.textureId!]!;
+  const box = geometry.obbs.find((o) => o.nodeId === head.id)!;
+  const rect = { x: size / 2, y: 0, width: size / 2, height: size };
+  const hole = { ...rect, id: 'hole', alpha: 0, color: '#ffffff' };
+  const canvasDetails = masked ? [] : [hole, { ...hole, id: 'cover', alpha: 255 }];
+  const alphaMasks = masked ? [{ ...rect, id: 'mask', bits: '1'.repeat(rect.width * size) }] : [];
+  const atlas = {
+    ...tex,
+    width: size,
+    height: size,
+    raster: { background: '#000000', backgroundAlpha: 255, canvasDetails, alphaMasks },
+  };
+  const textures = { [tex.id]: atlas };
+  const nodes = { ...model.scene.nodes };
+  const paint = createPaintIndex();
+  const coverage = faceCoverage(textures, paint);
+  const reads = countPaintReads((count) => {
+    const obbs = Array.from({ length: size }, (_, i) => {
+      const id = String(i);
+      const north = { ...head.faces.north, uv: [i, 0, size, size] as const };
+      assert.ok(coverage(north).opaque);
+      nodes[id] = { ...head, id, faces: { ...head.faces, north } };
+      return { ...box, nodeId: id, parentId: id };
+    });
+    assert.equal(count(), size * size);
+    const sample = { ...model, faceRig: undefined, scene: { ...model.scene, nodes }, textures };
+    const profiles = createEyeProfiles(sample, { ...geometry, obbs, paint });
+    for (const [i, obb] of obbs.entries()) {
+      const fraction = masked ? 0 : Math.min(1, rect.width / (size - i));
+      assert.ok(
+        Math.abs(profiles.profileFor(obb).bodyL - fraction * hexToOklch('#ffffff').l) < 1e-12,
+      );
+    }
+  });
+  assert.equal(reads, 4 * size * size);
+};
+
+export const countPaintReads = (run: (count: () => number) => void) => {
+  const original = raster.rasterizeTextureSpec;
+  let visits = 0;
+  try {
+    Object.assign(raster, {
+      rasterizeTextureSpec(...args: Parameters<typeof original>) {
+        const result = original(...args);
+        return {
+          ...result,
+          rgba: {
+            at(i: number) {
+              visits++;
+              return result.rgba.at(i);
+            },
+          },
+        };
+      },
+    });
+    run(() => visits);
+    return visits;
+  } finally {
+    Object.assign(raster, { rasterizeTextureSpec: original });
   }
 };

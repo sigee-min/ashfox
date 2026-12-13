@@ -3,49 +3,13 @@ import type { CompiledModel } from '../../model/compiled';
 import type { CubeFace, PlaneNode } from '../../model/scene';
 import type { UvRect } from '../../model/identity';
 import type { TextureAsset } from '../../model/texture';
-import {
-  rasterizeTextureSpec,
-  type CanonicalTextureRaster,
-} from '../../textures/textureRecipe/raster';
+import { rasterizeTextureSpec } from '../../textures/textureRecipe/raster';
 import { indexEyeBounds } from './eyeBounds';
-
-export const pixelColor = (raster: CanonicalTextureRaster, offset: number) => {
-  const bytes = raster.rgba;
-  return (
-    '#' +
-    (0x1000000 + bytes.at(offset)! * 65536 + bytes.at(offset + 1)! * 256 + bytes.at(offset + 2)!)
-      .toString(16)
-      .slice(1)
-  );
-};
-
-const sampleChart = (tex: TextureAsset, raster: CanonicalTextureRaster, uv: UvRect) => {
-  const [x0, y0, x1, y1] = uv;
-  const total = (x1 - x0) * (y1 - y0);
-  let ones = 0,
-    opaque = true;
-  const visit = (record: (offset: number) => void) => {
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) record((y * tex.width + x) * 4);
-  };
-  visit((offset) => {
-    const alpha = raster.rgba.at(offset + 3)!;
-    if (alpha >= 128) ones++;
-    if (alpha !== 255) opaque = false;
-  });
-  const colors = createLazyValue((): ReadonlyMap<string, number> => {
-    const histogram = new Map<string, number>();
-    visit((offset) => {
-      if (raster.rgba.at(offset + 3)! < 128) return;
-      const color = pixelColor(raster, offset);
-      histogram.set(color, (histogram.get(color) ?? 0) + 1);
-    });
-    return histogram;
-  });
-  return { tex, total, ones, opaque, colors };
-};
+import { indexPaintPixels } from './eyePixels';
 
 const indexTexture = (tex: TextureAsset) => {
   const raster = createLazyValue(() => rasterizeTextureSpec(tex.width, tex.height, tex.raster!));
+  const pixels = createLazyValue(() => indexPaintPixels(raster()));
   const detailsOpaque = createLazyValue(
     () =>
       tex.raster!.backgroundAlpha === 255 &&
@@ -61,6 +25,12 @@ const indexTexture = (tex: TextureAsset) => {
       })),
     ),
   );
+  const sampleChart = (uv: UvRect) => ({
+    tex,
+    total: (uv[2] - uv[0]) * (uv[3] - uv[1]),
+    ...pixels().coverage(uv),
+    colors: createLazyValue(() => pixels().colors(uv)),
+  });
   const charts = new Map<
     string,
     { masked: boolean; sample: () => ReturnType<typeof sampleChart> }
@@ -79,11 +49,11 @@ const indexTexture = (tex: TextureAsset) => {
       { x0, x1, y0, y1 },
       (m) => m.x0 < x1 && m.x1 > x0 && m.y0 < y1 && m.y1 > y0,
     );
-    const result = { masked, sample: createLazyValue(() => sampleChart(tex, raster(), uv)) };
+    const result = { masked, sample: createLazyValue(() => sampleChart(uv)) };
     charts.set(key, result);
     return result;
   };
-  return { raster, chart, detailsOpaque };
+  return { raster, chart, detailsOpaque, pixels };
 };
 
 // The geometry owns the cache for one audit. Texture identity distinguishes
