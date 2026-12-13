@@ -72,9 +72,6 @@ const smoothAndClampStripElevations = (
       locked[i] ??
       Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, pts[i]![0], zOf(pts[i]!))),
   );
-  if (endY !== undefined && rawH.length > 0 && locked[rawH.length - 1] === null) {
-    rawH[rawH.length - 1] = endY;
-  }
   for (let pass = 0; pass < 8; pass += 1) {
     for (let i = 1; i < rawH.length - 1; i += 1) {
       rawH[i] = locked[i] ?? Math.round((rawH[i - 1]! + rawH[i]! + rawH[i + 1]!) / 3);

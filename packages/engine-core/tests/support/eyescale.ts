@@ -5,7 +5,8 @@ import { createGltfMaterial } from '../../src/export/targets/gltf/material/mater
 import { indexBodyTones } from '../../src/audit/model/eyeTones';
 import { createEyeProfiles, findNeonEyeSlots } from '../../src/audit/model/eyeAudit';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import { eyeFailure, createEyeFindings, indexStamps } from '../../src/audit/model/eyeEvidence';
+import { indexStamps } from '../../src/audit/model/eyeStamps';
+import { eyeFailure, createEyeFindings } from '../../src/audit/model/eyeEvidence';
 import type { CompiledModel } from '../../src/model/compiled';
 import * as raster from '../../src/textures/textureRecipe/raster';
 

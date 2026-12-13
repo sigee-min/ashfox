@@ -100,11 +100,11 @@ const span = <T>(items: readonly T[], start: number, end: number, axes: readonly
 };
 
 export const indexRanges = <T, Q>(
-  input: readonly T[],
+  input: Iterable<T>,
   axes: readonly Axis<T>[],
   intersects: Intersects<Q>,
 ) => {
-  const items = input.slice();
+  const items = Array.from(input);
   type Query = (query: Q, accept: (item: T) => boolean) => boolean;
   const build = (start: number, end: number): Query => {
     if (end - start <= 8)

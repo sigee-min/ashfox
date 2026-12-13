@@ -52,6 +52,10 @@ export const expressionWindow = (
     endTime: end === null ? null : expressionTime(end, duration),
   });
 
+// Compare canonical times, including the exact representative of the final bucket.
+export const collapsedWindow = (window: ExpressionMotionEntry) =>
+  window.endTime !== null && window.endTime <= window.startTime;
+
 // Invert cosine easing at equal aperture increments. The end of each
 // half-open interval is the next interval's exact Float32 start in glTF.
 const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number, duration: number) => {
@@ -61,7 +65,7 @@ const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number, du
   const boundary = (i: number) => Math.acos(1 - (2 * i) / stages.length) / Math.PI;
   const windows: ExpressionMotionEntry[] = [];
   const add = (variant: string, a: number, b: number) => {
-    windows.push(expressionWindow(variant, a, b, duration));
+    windows.push(expressionWindow(variant, Math.max(0, a), Math.min(duration, b), duration));
   };
   stages.forEach((v, i) =>
     add(
@@ -105,8 +109,7 @@ export const expandAperture = (
   }
   const first = sweep(contact, timing, 0, duration);
   const second = stagger === 0 ? first : sweep(contact, timing, stagger, duration);
-  const tooShort = (w: ExpressionMotionEntry) => w.endTime! - w.startTime <= 1e-6;
-  if (first.some(tooShort) || (second !== first && second.some(tooShort))) {
+  if (first.some(collapsedWindow) || (second !== first && second.some(collapsedWindow))) {
     addIssue(
       diagnostics,
       source,

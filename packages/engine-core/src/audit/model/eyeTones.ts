@@ -25,7 +25,7 @@ const sameTone = (a: OklchColor, b: OklchColor) => {
   );
 };
 
-export const indexBodyTones = (tones: readonly OklchColor[]) => {
+export const indexBodyTones = (tones: Iterable<OklchColor>) => {
   const visit = indexRanges<OklchColor, OklchColor>(
     tones,
     [
@@ -37,7 +37,6 @@ export const indexBodyTones = (tones: readonly OklchColor[]) => {
   );
   const cache = new Map<string, boolean>();
   return (sample: OklchColor) => {
-    if (!tones.length) return false;
     const key = [sample.l, sample.c, sample.h].join(',');
     const cached = cache.get(key);
     if (cached !== undefined) return cached;

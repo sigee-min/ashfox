@@ -1,4 +1,3 @@
-import { indexEyeBounds } from './eyeBounds';
 import { createLazyValue } from '../../lazy';
 import { poseBonesAt } from './poseObb';
 import { visibleTexel, indexEyeScene } from './eyeVisibility';
@@ -114,6 +113,7 @@ export const createEyeFindings = (model: CompiledModel, scene: AuditSceneGeometr
   const restWorld = createLazyValue(() => poseBonesAt(model.scene.nodes, new Map(), 0));
   return {
     profileFor: profiles.profileFor,
+    stamps: profiles.stamps,
     restWorld,
     overhang: createLazyValue(() =>
       findOverhangingExpressionDetails(scene, undefined, restWorld()),
@@ -124,6 +124,7 @@ export const createEyeFindings = (model: CompiledModel, scene: AuditSceneGeometr
   };
 };
 export interface EyeFindings {
+  readonly stamps: ReturnType<typeof createEyeProfiles>['stamps'];
   readonly profileFor: ReturnType<typeof createEyeProfiles>['profileFor'];
   readonly restWorld: () => ReturnType<typeof poseBonesAt>;
   readonly overhang: () => ReturnType<typeof findOverhangingExpressionDetails>;
@@ -132,67 +133,7 @@ export interface EyeFindings {
   readonly color: () => ReturnType<typeof findNeonEyeSlots>;
 }
 
-// Preserve row-major sample order without copying already ordered lists.
-const orderedPixels = (pixels: readonly number[]) => {
-  if (pixels.every((i, k) => k === 0 || i > pixels[k - 1]!)) return pixels;
-  const sorted = pixels.slice().sort((a, b) => a - b);
-  let count = 0;
-  for (const i of sorted) if (count === 0 || sorted[count - 1] !== i) sorted[count++] = i;
-  sorted.length = count;
-  return sorted;
-};
-
-interface Stamp {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-  readonly order: number;
-  readonly pixels: () => readonly number[];
-}
-
-// Preserve the first containing declaration, including erased charts. A later
-// overlapping chart must never replace an empty selection.
-export const indexStamps = (model: CompiledModel) => {
-  const charts = new Map<string, Stamp[]>();
-  for (const {
-    textureId,
-    bounds: [x0, y0, x1, y1],
-    pixels,
-  } of model.faceRig?.eyes ?? []) {
-    const group = charts.get(textureId) ?? [];
-    group.push({
-      x0,
-      y0,
-      x1,
-      y1,
-      pixels: createLazyValue(() => orderedPixels(pixels)),
-      order: group.length,
-    });
-    charts.set(textureId, group);
-  }
-  const indexes = new Map([...charts].map(([id, group]) => [id, indexEyeBounds(group)]));
-  return (id: string, x0: number, y0: number, w: number, h: number) => {
-    const x1 = x0 + w,
-      y1 = y0 + h;
-    let first: Stamp | undefined;
-    indexes.get(id)?.({ x0, y0, x1, y1 }, (chart) => {
-      if (first && first.order <= chart.order) return false;
-      if (x0 >= chart.x0 && y0 >= chart.y0 && x1 <= chart.x1 && y1 <= chart.y1) first = chart;
-      return first?.order === 0;
-    });
-    if (!first) return;
-    const width = model.textures[id]!.width;
-    return first.pixels().filter((i) => {
-      const x = i % width,
-        y = Math.floor(i / width);
-      return x >= x0 && x < x1 && y >= y0 && y < y1;
-    });
-  };
-};
-
 const readable = (
-  stamps: ReturnType<typeof indexStamps>,
   binding: AuditFaceBinding,
   model: CompiledModel,
   lookup: ReturnType<typeof textureLookup>,
@@ -219,7 +160,7 @@ const readable = (
     y0 + h > texture.height
   )
     return false;
-  const pixels = stamps(textureId, x0, y0, w, h);
+  const pixels = findings.stamps(textureId, x0, y0, w, h);
   if (pixels ? !pixels.length : !slot) return;
   const view = visibleTexel(box, binding, model, index(), lookup);
   if (!view) return;
@@ -264,7 +205,6 @@ const candidate = (box: AuditObb, direction: string) =>
   box.isExpression ? direction === 'front' : box.primKind === 'cube';
 
 const placement = (model: CompiledModel, scene: AuditSceneGeometry, findings: EyeFindings) => {
-  const stamps = indexStamps(model);
   const index = createLazyValue(() => indexEyeScene(scene));
   const boxes = new Map(scene.obbs.map((o) => [o.nodeId, o]));
   const lookup = textureLookup(model);
@@ -275,7 +215,7 @@ const placement = (model: CompiledModel, scene: AuditSceneGeometry, findings: Ey
   for (const binding of scene.enabledFaces) {
     const box = boxes.get(binding.nodeId);
     if (!box || !attached(box) || !candidate(box, binding.direction)) continue;
-    const ratio = readable(stamps, binding, model, lookup, findings, box, scene, index);
+    const ratio = readable(binding, model, lookup, findings, box, scene, index);
     if (typeof ratio !== 'number') continue;
     if (ratio >= 0.38 && ratio <= 0.64) return 'valid';
     if (ratio >= 0.3 && ratio <= 0.68) marginal = true;

@@ -211,6 +211,67 @@ export async function checkApertures() {
   }
 }
 
+export async function checkBoundarySchedules(
+  scheduleSource: (key: string) => string,
+  compileOne: (source: string) => ReturnType<typeof compileDirectoryWorkspace>,
+  openModel: (result: ReturnType<typeof compileDirectoryWorkspace>) => ProjectDocument,
+) {
+  const start = (close: string) =>
+    `at 0.1s..0.2s = blink via (screech) close ${close}s reopen 0.1s stagger 0s;`;
+  for (const close of ['0.1', '0.1000000005']) {
+    await checkBoundaryKeys(openModel(compileOne(scheduleSource(start(close)))), 'screech', [
+      0,
+      Math.fround(0.2),
+    ]);
+  }
+  for (const key of [
+    start('0.100000002'),
+    'at 1s..1.00000001s = blink;',
+    'at 1s..1.00000001s = blink via (screech) close 0.1s reopen 0.1s stagger 0s;',
+  ]) {
+    const input = scheduleSource(key);
+    const failed = compileOne(input);
+    assert.ok(!failed.ok);
+    const error = failed.diagnostics.find((d) => d.code === 'asset.invalid-motion-key');
+    assert.equal(
+      error?.location?.span?.start.offset,
+      input.indexOf(key),
+      JSON.stringify(failed.diagnostics),
+    );
+  }
+  const adjacent = scheduleSource('at 1s..1.00000012s = blink; at 1.00000012s = screech;');
+  const document = openModel(compileOne(adjacent));
+  await checkBoundaryKeys(document, 'blink', [1]);
+  await checkBoundaryKeys(document, 'screech', [Math.fround(1.00000012), 2]);
+}
+
+async function checkBoundaryKeys(document: ProjectDocument, variant: string, times: number[]) {
+  const id = 'b/root/head/face/' + variant;
+  const animation = Object.values(document.animations)[0]!;
+  const channels = Object.values(animation.channels).filter((c) => c.property === 'scale');
+  const keys = channels.find((c) => c.targetNodeId === id)!.keys;
+  assert.deepEqual(
+    keys.filter((k) => k.value[0] === 1).map((k) => k.timeSeconds),
+    times,
+  );
+  const [clip] = exported(await compileModelGlbBytes(document));
+  const tracks = clip!.tracks.filter((t) => t.path === 'scale');
+  for (const channel of channels) {
+    const track = tracks.find((t) => t.id === channel.targetNodeId)!;
+    assert.equal(track.times[0], 0);
+    assert.ok(track.times.every((t, i) => !i || track.times[i - 1]! < t));
+    assert.deepEqual(
+      [...track.times],
+      channel.keys.map((k) => Math.fround(k.timeSeconds)),
+    );
+  }
+  const track = tracks.find((t) => t.id === id)!;
+  assert.deepEqual(
+    [...track.times].filter((_, i) => track.values[3 * i] === 1),
+    times,
+  );
+}
+
 export async function checkClipEnd(document: ProjectDocument, before: string, after: string) {
   const prefix = 'b/root/head/face/';
   const animation = Object.values(document.animations)[0]!;

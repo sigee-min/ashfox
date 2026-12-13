@@ -1,4 +1,4 @@
-import { checkApertures, checkClipEnd, checkSharedSweep } from './aperture';
+import { checkBoundarySchedules, checkApertures, checkClipEnd, checkSharedSweep } from './aperture';
 import assert from 'node:assert/strict';
 import {
   encodeCanonicalPng,
@@ -162,6 +162,9 @@ async function checkClipEndpoints() {
     u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
     neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
   }`;
+  const scheduleSource = (key: string) =>
+    makeModelSource(slot, 'north', `expression face { ${key} }`);
+  await checkBoundarySchedules(scheduleSource, compileOne, openModel);
   const sweep = 'at 0.9s..1s = blink via (screech) close 0.1s reopen 0.1s stagger 0s;';
   for (const [schedule, before, after] of [
     ['at 0.2s..0.4s = screech; at 1.1s = blink;', 'neutral', 'blink'],
@@ -472,4 +475,5 @@ async function main() {
 }
 
 const reg = globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] };
-reg.__ashfoxEngineTestPromises?.push(main());
+const pending = main();
+reg.__ashfoxEngineTestPromises?.push(pending);
