@@ -182,7 +182,8 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
     );
     frames.push(createHash('sha256').update(media.bytes).digest('hex'));
     if (name === 'sunset' || name === 'reset') {
-      const expected = name === 'sunset' ? presetLook('golden_hour') : asset.worldView.world.look;
+      const expected: ReturnType<typeof presetLook> =
+        name === 'sunset' ? presetLook('golden_hour') : asset.worldView.world.look;
       assert.deepEqual(await browser.evaluate('AshfoxObserver.stages()'), {
         defaultStage: expected.anchorStage,
         timeStages: deriveTimeStages(expected),
