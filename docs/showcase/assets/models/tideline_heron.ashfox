@@ -1,66 +1,46 @@
 ashfox 1
 model tideline_heron {
-  export surface contract HeroFinish {
-    material = opaque;
-    chart shank box { coverage = opaque; }
-    chart heel box { coverage = opaque; }
-    chart toe box { coverage = opaque; }
-    chart breast box { coverage = opaque; }
-    chart mantle box { coverage = opaque; }
-    chart tailfan box { coverage = opaque; }
-    chart fold box { coverage = opaque; }
-    chart quill box { coverage = opaque; }
-    chart rise box { coverage = opaque; }
-    chart bend box { coverage = opaque; }
-    chart throat box { coverage = opaque; }
-    chart skull box { coverage = opaque; }
-    chart crown box { coverage = opaque; }
-    chart crest box { coverage = opaque; }
-    chart gaze flat { coverage = opaque; }
-    chart beak box { coverage = opaque; }
-    chart point box { coverage = opaque; }
-  }
-  export surface hero_paint: HeroFinish {
-    material = opaque;
-    texture atlas {
-      density = 2; background = ink; background_alpha = 255;
-      palette {
-        ink = ramp(#273649, cool);
-        coat = ramp(#83aac1, organic);
-        light = ramp(#f7efdb, warm);
-        amber = #c28b55;
-        trim = ramp(#e39838, metal);
-        signal = ramp(#ffc44d, vivid);
-        shade = ramp(#425877, stone);
-      }
-      stamp glance {
-        size = (6px, 4px);
-        rect iris { x = 1px; y = 0px; width = 4px; height = 4px; fill = amber; }
-        rect pupil { x = 1px; y = 1px; width = 3px; height = 2px; fill = ink; }
-        rect glint { x = 3px; y = 1px; width = 1px; height = 1px; fill = light; }
-      }
-      chart shank box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart heel box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart toe box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart breast box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart mantle box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart tailfan box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart fold box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart quill box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart rise box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart bend box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart throat box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart skull box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart crown box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart crest box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart gaze flat { fill = ink; stamp glance { face_role = eye; at = (0px, 0px); protect = true; } }
-      chart beak box { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart point box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      tone painterly;
-      grain soft { seed = 43; }
+  import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,enamel_trim};
+  export surface hero_paint{
+   material=opaque;
+   texture atlas{
+    density = 2;background=ink;background_alpha=255;
+    palette{
+     ink=ramp(#273649,cool);
+     coat=ramp(#83aac1,organic);
+     light=ramp(#f7efdb,warm);
+     amber=#c28b55;
+     trim=ramp(#e39838,metal);
+     signal=ramp(#ffc44d,vivid);
+     shade=ramp(#425877,stone);
     }
+    stamp glance{
+     size=(6px,4px);
+     rect iris{x=1px;y=0px;width=4px;height=4px;fill=amber;}
+     rect pupil{x=1px;y=1px;width=3px;height=2px;fill=ink;}
+     rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
+    }
+    chart shank:enamel_trim{}
+    chart heel:enamel_shade{}
+    chart toe:enamel_trim{}
+    chart breast:enamel_light{}
+    chart mantle:enamel_coat{}
+    chart tailfan:enamel_ink{}
+    chart fold:enamel_shade{}
+    chart quill:enamel_coat{}
+    chart rise:enamel_light{}
+    chart bend:enamel_coat{}
+    chart throat:enamel_light{}
+    chart skull:enamel_light{}
+    chart crown:enamel_ink{}
+    chart crest:enamel_shade{}
+    chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+    chart beak:enamel_trim{}
+    chart point:enamel_signal{}
+    tone painterly;
+    grain soft{seed=43;}
+   }
   }
-
   export rig contract HeroRig {
     joint root { parent = none; role = root; channels = rotation; }
     joint fan { parent = root; role = tail; channels = rotation; }
@@ -81,7 +61,7 @@ model tideline_heron {
 
   export component HeroForm {
     requires rig rigging: HeroRig;
-    requires surface finish: HeroFinish;
+    requires surface finish: hero_paint;
     bind bone root to rigging.root;
     bind bone fan to rigging.fan;
     bind bone wings to rigging.wings;

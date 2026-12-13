@@ -53,7 +53,11 @@ const isIncreasingRamp = (colors: readonly string[]): boolean =>
   relativeLuminance(colors[0]!) < relativeLuminance(colors[1]!) &&
   relativeLuminance(colors[1]!) < relativeLuminance(colors[2]!);
 
-const rampRole = (shadow: string, base: string, light: string): PaletteRole =>
+export const rampRole = (
+  shadow: string,
+  base: string,
+  light: string,
+): Extract<PaletteRole, { kind: 'ramp' }> =>
   Object.freeze({
     kind: 'ramp',
     shadow,
@@ -106,7 +110,7 @@ const readRampCall = (
 };
 
 /** One palette role's accent or ramp, or null after reporting an invalid color set. */
-const readPaletteRole = (
+export const readPaletteRole = (
   entry: ProgramProperty,
   context: TextureExpressionContext,
   path: string,

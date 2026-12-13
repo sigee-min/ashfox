@@ -189,6 +189,7 @@ const countConcerns = (decls: readonly AssetDeclaration[]) => {
     )
       hasRig = true;
     else if (
+      decl.kind === 'style' ||
       decl.kind === 'surface' ||
       decl.kind === 'surface-contract' ||
       decl.kind === 'mask' ||

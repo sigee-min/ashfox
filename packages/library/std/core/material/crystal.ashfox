@@ -21,8 +21,9 @@ module crystal {
   }
 
   export surface contract CrystalSurface {
-    chart facet box { coverage = opaque; }
-    chart core box { coverage = opaque; }
+    chart facet box { }
+    chart core box { }
     material = double;
   }
+  export style amethyst { fill = (CrystalParams.amethyst_shadow,CrystalParams.amethyst_base,CrystalParams.amethyst_light); roughness = CrystalParams.roughness; metallic = CrystalParams.metallic; }
 }

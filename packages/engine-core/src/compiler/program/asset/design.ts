@@ -1,3 +1,5 @@
+import { validateBindings, directNames } from './imports';
+import { isFillToneProperty } from './texture/inline';
 import { isSlotField } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import type {
@@ -23,6 +25,7 @@ interface DesignOwner {
 
 interface DesignState {
   readonly owners: Map<string, Map<string, DesignOwner>>;
+  readonly direct: Map<string, Set<string>>;
   readonly nonDesign: Map<string, Set<string>>;
   readonly imports: Map<string, Map<string, string>>;
   readonly cached: Map<AssetDesignField, AssetValue | null>;
@@ -133,6 +136,8 @@ const collectFileOwners = (file: WorkspaceCompilationFile, state: DesignState): 
       nonDesign.add(declaration.id);
     }
   }
+  const direct = directNames(file);
+  state.direct.set(file.identity.key, direct);
   const fileImports = state.imports.get(file.identity.key);
   for (const [name, owner] of local) {
     if (fileImports?.has(name)) {
@@ -169,6 +174,9 @@ const resolveDesignOwner = (
   const local = state.owners.get(file.identity.key)?.get(segments[0]!);
   if (local !== undefined) return { owner: local, fieldIndex: 1, local: true };
   const targetKey = state.imports.get(file.identity.key)?.get(segments[0]!);
+  if (targetKey && state.direct.get(file.identity.key)?.has(segments[0]!)) {
+    return { owner: state.owners.get(targetKey)?.get(segments[0]!), fieldIndex: 1, local: false };
+  }
   if (isImportedNonDesign(state, targetKey, segments)) {
     return { owner: undefined, fieldIndex: 2, local: false };
   }
@@ -252,12 +260,14 @@ const transformDesignArray = <T>(
   state: DesignState,
   file: WorkspaceCompilationFile,
   input: readonly unknown[],
+  scope: unknown,
   depth: number,
 ): T => {
   let changed = false;
   let out: unknown[] | null = null;
   for (let index = 0; index < input.length; index += 1) {
     const item = input[index];
+    if (isFillToneProperty(scope, item)) continue;
     const next = transformDesignValue(state, file, item, depth + 1);
     if (next !== item) {
       if (out === null) out = input.slice();
@@ -278,18 +288,19 @@ const skipSlotSubstitution = (entry: unknown): boolean =>
 const transformDesignFieldValue = (
   state: DesignState,
   file: WorkspaceCompilationFile,
-  skipVariants: boolean,
+  owner: Record<string, unknown>,
   key: string,
   value: unknown,
   depth: number,
 ): unknown => {
+  const skipVariants = owner.kind === 'geometry-block' && owner.keyword === 'expression_slot';
   if (skipVariants && key === 'statements' && Array.isArray(value)) {
     const mapped = value.map((stmt) =>
       skipSlotSubstitution(stmt) ? stmt : transformDesignValue(state, file, stmt, depth + 1),
     );
     return mapped.some((m, i) => m !== value[i]) ? freeze(mapped) : value;
   }
-  return key === 'span' ? value : transformDesignValue(state, file, value, depth + 1);
+  return key === 'span' ? value : transformDesignValue(state, file, value, depth + 1, owner.kind);
 };
 
 const transformDesignRecord = <T>(
@@ -298,11 +309,10 @@ const transformDesignRecord = <T>(
   input: Record<string, unknown>,
   depth: number,
 ): T => {
-  const skipVariants = input.kind === 'geometry-block' && input.keyword === 'expression_slot';
   let out: Record<string, unknown> | null = null;
   for (const key of Object.keys(input)) {
     const value = input[key];
-    const next = transformDesignFieldValue(state, file, skipVariants, key, value, depth);
+    const next = transformDesignFieldValue(state, file, input, key, value, depth);
     if (next !== value) {
       if (out === null) out = { ...input };
       out[key] = next;
@@ -317,6 +327,7 @@ const transformDesignValue = <T>(
   file: WorkspaceCompilationFile,
   input: T,
   depth = 0,
+  scope?: unknown,
 ): T => {
   state.nodes += 1;
   if (state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128) {
@@ -329,7 +340,7 @@ const transformDesignValue = <T>(
     throw new AssetBudgetAbort();
   }
   if (input === null || typeof input !== 'object') return input;
-  if (Array.isArray(input)) return transformDesignArray<T>(state, file, input, depth);
+  if (Array.isArray(input)) return transformDesignArray<T>(state, file, input, scope, depth);
   if (isReference(input)) {
     const replacement = resolveDesignReference(state, file, input);
     if (replacement !== null) return replacement as T;
@@ -455,6 +466,7 @@ export const elaborateAssetDesigns = (
   const files = new Map(closure.files.map((file) => [file.identity.key, file]));
   const state: DesignState = {
     owners: new Map(),
+    direct: new Map(),
     nonDesign: new Map(),
     imports: buildImports(closure),
     cached: new Map(),
@@ -464,6 +476,8 @@ export const elaborateAssetDesigns = (
     fields: 0,
   };
   for (const file of closure.files) collectFileOwners(file, state);
+  for (const file of closure.files)
+    validateBindings(file, files, state.imports.get(file.identity.key), issue);
   for (const local of state.owners.values()) {
     for (const owner of local.values()) evaluateOwnerDesigns(state, owner);
   }

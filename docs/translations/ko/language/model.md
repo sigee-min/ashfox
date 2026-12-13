@@ -20,7 +20,7 @@ Ashfox 원본은 에셋의 형상·표면·리그·동작을 정의하고 [CLI](
 
 ### Import와 이름
 
-import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 라이브러리 경로(`"std/model/rig/biped"`)와 로컬 별칭을 씁니다. 가져온 선언은 `alias.name`, 같은 단위는 로컬 이름을 씁니다.
+import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 라이브러리 경로(`"std/model/rig/biped"`)를 씁니다. 별칭을 지정하면 `alias.name`으로 참조합니다. `import "std/core/material/metal" { worn_steel, brass };`로 가져온 이름은 바로 쓸 수 있습니다.
 
 **조각 — 재사용 애니메이션 모듈 가져오기:**
 
@@ -88,13 +88,13 @@ cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분�
 
 ### 표면 계약과 표면
 
-surface contract는 아틀라스와 형상이 쓸 이름 있는 chart를, 구체 surface는 재질·텍스처 레시피를 제공합니다. 차트 크기는 계약의 일부이며 큐브 box chart는 UV 전개도와 정확히 맞아야 합니다.
+`style`은 차트 필드와 패턴을 공유합니다. 계약 이름을 생략한 표면은 차트에서 계약을 추론합니다. 공유 surface contract는 아틀라스와 형상이 쓸 이름 있는 chart를, 구체 surface는 재질·텍스처 레시피를 제공합니다. 차트 크기는 계약의 일부이며 큐브 box chart는 UV 전개도와 정확히 맞아야 합니다.
 
 **조각 — 차트 계약과 구체 표면:**
 
 {{source-code:4}}
 
-chart는 `box`·`flat`, coverage는 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart와 정확히 하나의 `grain clustered { seed = ...; }`가 있습니다. `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
+chart는 `box`·`flat`, coverage는 기본값인 `opaque`·`binary`·`optional`, material은 `opaque`·`cutout`·`double`입니다. 레시피에는 atlas·background·palette·chart와 정확히 하나의 `grain clustered { seed = ...; }`가 있습니다. `tone voxel`은 조명을 받지 않는 `emissive` 텍스처에만 픽셀 명암을 적용하며, 면 로컬 stamp로 의도한 무늬를 추가하세요. 정밀 가이드는 정확한 픽셀 무늬·앵커 스탬프를 보여줍니다.
 
 ## 4. 리그와 스켈레톤
 

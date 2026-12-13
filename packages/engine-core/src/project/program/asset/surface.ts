@@ -1,10 +1,11 @@
 import { schemas, readFields, choice } from '../syntax/modelReader';
 import { readStampBody, readParameters } from '../syntax/stamp';
 import { readMask, readMaskShapes } from '../syntax/mask';
-import type { ProgramTextureDecl, ProgramTextureStatement } from '../syntax/contract';
-import { parseProgramTextureStatement } from '../syntax/texture';
+import type { SourceTexture, SourceStatement } from '../syntax/contract';
+import { parseProgramTextureStatement, readChartBody } from '../syntax/texture';
 import type { ProgramTextureReader } from '../syntax/shared';
 import type {
+  AssetStyleDecl,
   AssetStampDecl,
   AssetMaskDecl,
   AssetChartAbiDecl,
@@ -61,13 +62,23 @@ export const parseMask = (reader: AssetReader, exported: boolean): AssetMaskDecl
     span: join(start.span, reader.blockEnd()),
   });
 };
-const readTexture = (reader: AssetReader): ProgramTextureDecl => {
+export const parseStyle = (reader: AssetReader, exported: boolean): AssetStyleDecl => {
+  const start = reader.take();
+  const id = reader.id('Expected a style name.');
+  const body = readChartBody(textureReader(reader), 'box', start.span);
+  return Object.freeze({
+    kind: 'style',
+    exported,
+    id: id.value,
+    ...body,
+    span: join(start.span, reader.blockEnd()),
+  });
+};
+const readTexture = (reader: AssetReader): SourceTexture => {
   const start = reader.expectWord('texture', 'Expected texture.');
   const id = reader.name('Expected a texture name.');
   const texture = textureReader(reader);
-  const statements = reader.block<ProgramTextureStatement>(() =>
-    parseProgramTextureStatement(texture),
-  );
+  const statements = reader.block<SourceStatement>(() => parseProgramTextureStatement(texture));
   readFields(
     reader,
     schemas.texture,
@@ -90,14 +101,14 @@ const readChartAbi = (reader: AssetReader): AssetChartAbiDecl => {
   const layoutToken = reader.id('Expected chart layout box or flat.');
   const layout = choice(reader, schemas.layout, 'layout', layoutToken);
   const values = readProperties(reader, 'surface chart');
-  const { coverage = null } = readFields(reader, schemas.chartAbi, values, id.span);
+  const { coverage } = readFields(reader, schemas.chartAbi, values, id.span);
   return Object.freeze({
     kind: 'chart-abi',
     id: id.value,
     layout,
     width: propertyValue(values, 'width') ?? null,
     height: propertyValue(values, 'height') ?? null,
-    coverage,
+    coverage: coverage ?? reader.abort(),
     span: join(start.span, reader.prevSpan()),
   });
 };
@@ -152,7 +163,7 @@ const readSurfaceContractEntry = (reader: AssetReader, state: SurfaceContractSta
 };
 
 interface SurfaceState extends MaterialState {
-  texture: ProgramTextureDecl | null;
+  texture: SourceTexture | null;
   textureSeen: boolean;
 }
 
@@ -198,8 +209,7 @@ export const parseSurfaceContract = (
 export const parseSurface = (reader: AssetReader, exported: boolean): AssetSurfaceDecl => {
   const start = reader.expectWord('surface', 'Expected surface.');
   const id = reader.id('Expected a surface name.');
-  reader.expect(':', 'Expected : and a surface contract.');
-  const contract = reader.qualified('Expected surface contract name.');
+  const contract = reader.match(':') ? reader.qualified('Expected surface contract name.') : null;
   const state: SurfaceState = {
     texture: null,
     textureSeen: false,

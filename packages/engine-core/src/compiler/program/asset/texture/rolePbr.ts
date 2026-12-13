@@ -2,7 +2,7 @@ import type { GrainMode } from '../../../../model/telemetry';
 import type { ChartPbrSettings } from './pbr';
 
 const METAL_ROLE_RE =
-  /(?:metal|steel|iron|brass|gold|silver|chrome|bronze|blade|sword|dagger|axe|buckle|rivet|armor|pauldron|stirrup|visor|goggle|barrel|receiver|trim_metal)/i;
+  /(?:metal|steel|iron|gold|silver|chrome|bronze|blade|sword|dagger|axe|buckle|rivet|armor|pauldron|stirrup|visor|goggle|barrel|receiver|trim_metal)/i;
 const GEM_ROLE_RE = /(?:^|_)(?:eye|eyes|lens|gem|crystal|orb|jewel)(?:s|_|$)/i;
 const LEATHER_ROLE_RE =
   /(?:leather|boot|shoe|belt|strap|saddle|pack|bag|quiver|sheath|glove|gauntlet|hoof|paw|nose)/i;

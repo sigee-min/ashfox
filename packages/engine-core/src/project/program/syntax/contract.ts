@@ -97,11 +97,21 @@ export type ProgramChartStatement =
   | ProgramTextureChartFace
   | ProgramTextureMask;
 
+export interface ChartBody {
+  readonly parent: import('./shared').AssetQualifiedName | null;
+  readonly removals: readonly ProgramTexturePattern['algorithm'][];
+  readonly statements: readonly ProgramChartStatement[];
+}
+export type SourceChart = ProgramTextureChart & ChartBody;
+export type SourceStatement = Exclude<ProgramTextureStatement, ProgramTextureChart> | SourceChart;
+export interface SourceTexture extends ProgramTextureDecl {
+  readonly statements: readonly SourceStatement[];
+}
 export interface ProgramTextureChart {
+  readonly statements: readonly ProgramChartStatement[];
   readonly kind: 'chart';
   readonly id: string;
   readonly layout: 'box' | 'flat';
-  readonly statements: readonly ProgramChartStatement[];
   readonly span: SourceSpan;
 }
 

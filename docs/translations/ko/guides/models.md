@@ -10,6 +10,16 @@
 
 GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. 정적 소품에는 idle 애니메이션이 필요 없으며 워크스페이스도 필요 없습니다.
 
+## 차트 스타일 재사용하기
+
+모델이나 모듈에서 `import "std/core/material/metal" { worn_steel, brass };`를 쓰면 두 이름을 바로 사용할 수 있습니다. `import "std/core/material/metal" as metal;`로 가져오면 `metal.worn_steel`로 참조합니다. 각 스타일은 부모 하나를 상속하며 한 계보에 스타일을 세 개까지 연결할 수 있습니다.
+
+{{source-code:1}}
+
+텍스처에서 `chart rim : bright { roughness = 0.3; }`으로 필드 하나를 덮어씁니다. 기본 레이아웃은 box입니다. 평면에는 `chart badge flat : bright {}`를 쓰세요. 같은 종류의 패턴을 선언하면 기존 위치에서 교체하고 `pattern ao = none;`은 상속한 AO를 제거합니다. 색상 필드에서 `fill.shadow`, `fill.base`, `fill.light`로 최종 램프의 세 색을 참조하세요.
+
+표면이 하나라면 `surface paint { ... }`로 정의하고 `requires surface skin: paint;`로 요구하세요. 컴파일러가 차트 레이아웃과 커버리지를 추론합니다. 마스크가 있으면 `binary`, 없으면 `opaque`입니다. 여러 표면을 교체해서 쓸 때는 공유 `surface contract`를 선언하고 각 표면 이름 뒤에 콜론과 계약 이름을 붙이세요.
+
 ## 편집할 선언 이해하기
 
 | 선언               | 바꿀 수 있는 내용                                                                          |
@@ -26,13 +36,13 @@ GLB는 엔진용 모델이고 PNG는 그 모델의 관찰 이미지입니다. �
 
 ## 프로파일별 레퍼런스 예제
 
-| 프로파일    | 예제                                                 | 보여주는 구성                                                                                                                   |
-| ----------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox` | 한 골격에 대기 동작과 사냥 동작 연결 |
-| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox` | 마감 모듈 분리와 팔다리 대칭 |
-| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox` | 로컬 피벗을 중심으로 움직이는 지느러미 |
-| `prop` | `docs/showcase/assets/models/orchard_automaton.ashfox` | 관절로 움직이는 수확 장치 |
-| `prop` | `docs/showcase/assets/models/clockwork_tram.ashfox` | 고정된 전차 위에서 움직이는 집전기 |
+| 프로파일   | 예제                                                   | 보여주는 구성                          |
+| ---------- | ------------------------------------------------------ | -------------------------------------- |
+| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox`    | 한 골격에 대기 동작과 사냥 동작 연결   |
+| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox`    | 마감 모듈 분리와 팔다리 대칭           |
+| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox`       | 로컬 피벗을 중심으로 움직이는 지느러미 |
+| `prop`     | `docs/showcase/assets/models/orchard_automaton.ashfox` | 관절로 움직이는 수확 장치              |
+| `prop`     | `docs/showcase/assets/models/clockwork_tram.ashfox`    | 고정된 전차 위에서 움직이는 집전기     |
 
 `std/model/` 아래 표준 키트(`rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, `nature/{foliage,rock}`)도 함께 제공되며 `ashfox library std list model`로 전체를 조회할 수 있습니다.
 

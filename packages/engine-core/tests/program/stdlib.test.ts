@@ -182,7 +182,7 @@ assertOk(
   'std/core/material/wood',
   'mat_test',
   'models/mat_test.ashfox',
-  `ashfox 1\nmodel mat_test {\n  import "std/core/material/wood" as mat;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  component C { requires rig s: R; requires surface u: mat.WoodSurface; bind bone root to s.root; geometry { bone root { cube a { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.plank; } cube b { origin = (-1u, 4u, -1u); size = (2u, 1u, 2u); surface = u.bark; } } } }\n  use C as main { s = R; u = mat.oak_timber; }\n}`,
+  `ashfox 1\nmodel mat_test {\n  import "std/core/material/wood" as mat;\n  settings { density = 16; forward = north; profile = prop; }\n  rig contract R { joint root { parent = none; role = root; channels = rotation; } }\n  skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }\n  skeleton = S;\n  component C { requires rig s: R; requires surface u: mat.oak_timber; bind bone root to s.root; geometry { bone root { cube a { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.plank; } cube b { origin = (-1u, 4u, -1u); size = (2u, 1u, 2u); surface = u.bark; } } } }\n  use C as main { s = R; u = mat.oak_timber; }\n}`,
 );
 
 for (const [spec, hookLine] of [

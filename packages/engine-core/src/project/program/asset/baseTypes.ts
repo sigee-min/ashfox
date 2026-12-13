@@ -62,6 +62,7 @@ export interface AssetImportDecl {
   readonly kind: 'import';
   readonly path: string;
   readonly alias: string;
+  readonly binding: 'namespace' | 'direct';
   readonly ref: AssetSourceRef;
   readonly span: SourceSpan;
 }

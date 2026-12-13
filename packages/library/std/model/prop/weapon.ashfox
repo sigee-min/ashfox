@@ -1,62 +1,54 @@
 ashfox 1
-module weapon {
-  import "std/model/rig/biped" as biped;
-
-  export socket contract BladeTipSocket {
-  }
-
-  export rig contract GripPropRig {
-    joint root { parent = none; role = root; channels = rotation; }
-    anchor grip { joint = root; offset = (0u, 0u, 0u); }
-  }
-
-  export skeleton GripPropSkeleton implements GripPropRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-  }
-
-  export component GripSocketMount {
-    requires rig skeleton: GripPropRig;
-    provides socket mount: biped.HandGrip capacity = one;
-    bind bone root to skeleton.root;
-    bind socket mount to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    geometry { bone root {} }
-  }
-
-  export rig contract WeaponRig {
-    joint root { parent = none; role = root; channels = rotation; }
-    joint blade { parent = root; role = prop; channels = rotation; }
-    socket tip: BladeTipSocket { joint = blade; capacity = one; }
-  }
-
-  export skeleton WeaponSkeleton implements WeaponRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind blade { parent_origin = (0u, 6u, 0u); }
-  }
-
-  export surface contract WeaponSurface {
-    chart pommel box { coverage = opaque; }
-    chart grip box { coverage = opaque; }
-    chart guard box { coverage = opaque; }
-    chart blade box { coverage = opaque; }
-    chart point box { coverage = opaque; }
-    material = double;
-  }
-
-  export component Broadsword {
-    requires rig skeleton: WeaponRig;
-    requires surface skin: WeaponSurface;
-    bind bone root to skeleton.root;
-    bind bone blade to skeleton.blade;
-    geometry {
-      bone root {
-        cube pommel { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = skin.pommel; }
-        cube grip { origin = (-1u, 2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
-        cube crossguard { origin = (-3u, 6u, -1u); size = (6u, 2u, 2u); surface = skin.guard; }
-        bone blade {
-          cube fuller { origin = (-1u, 7.5u, -0.5u); size = (2u, 11u, 1u); surface = skin.blade; }
-          taper point { origin = (-1u, 18u, -0.5u); size = (2u, 3u, 1u); top_scale = (0.2, 0.4); axis = y; surface = skin.point; }
-        }
-      }
-    }
-  }
+module weapon{
+import "std/model/rig/biped" as biped;
+export socket contract BladeTipSocket{
+}
+export rig contract GripPropRig{
+joint root{parent=none;role=root;channels=rotation;}
+anchor grip{joint=root;offset=(0,0,0);}
+}
+export skeleton GripPropSkeleton implements GripPropRig{
+bind root{parent_origin=(0,0,0);}
+}
+export component GripSocketMount{
+requires rig skeleton:GripPropRig;
+provides socket mount:biped.HandGrip capacity=one;
+bind bone root to skeleton.root;
+bind socket mount to bone root{frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}}
+geometry{bone root{}}
+}
+export rig contract WeaponRig{
+joint root{parent=none;role=root;channels=rotation;}
+joint blade{parent=root;role=prop;channels=rotation;}
+socket tip:BladeTipSocket{joint=blade;capacity=one;}
+}
+export skeleton WeaponSkeleton implements WeaponRig{
+bind root{parent_origin=(0,0,0);}
+bind blade{parent_origin=(0,6u,0);}
+}
+export surface contract WeaponSurface{
+chart pommel box{}
+chart grip box{}
+chart guard box{}
+chart blade box{}
+chart point box{}
+material=double;
+}
+export component Broadsword{
+requires rig skeleton:WeaponRig;
+requires surface skin:WeaponSurface;
+bind bone root to skeleton.root;
+bind bone blade to skeleton.blade;
+geometry{
+bone root{
+cube pommel{origin=(-1u,0,-1u);size=(2u,2u,2u);surface=skin.pommel;}
+cube grip{origin=(-1u,2u,-1u);size=(2u,4u,2u);surface=skin.grip;}
+cube crossguard{origin=(-3u,6u,-1u);size=(6u,2u,2u);surface=skin.guard;}
+bone blade{
+cube fuller{origin=(-1u,7.5u,-0.5u);size=(2u,11u,1u);surface=skin.blade;}
+taper point{origin=(-1u,18u,-0.5u);size=(2u,3u,1u);top_scale=(0.2,0.4);axis=y;surface=skin.point;}
+}
+}
+}
+}
 }

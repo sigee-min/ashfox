@@ -1,12 +1,12 @@
 ashfox 1
-module staff {
-  export surface contract MageStaffSurface {
-    chart shaft box { coverage = opaque; }
-    chart wrap box { coverage = opaque; }
-    chart ferrule box { coverage = opaque; }
-    chart cradle box { coverage = opaque; }
-    chart orb box { coverage = opaque; }
-    chart ring box { coverage = opaque; }
-    material = double;
-  }
+module staff{
+export surface contract MageStaffSurface{
+chart shaft box{}
+chart wrap box{}
+chart ferrule box{}
+chart cradle box{}
+chart orb box{}
+chart ring box{}
+material=double;
+}
 }

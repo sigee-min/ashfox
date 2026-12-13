@@ -1,14 +1,13 @@
 ashfox 1
-module cuirass {
-  export socket contract ChestArmorSocket {
-  }
-
-  export surface contract CuirassSurface {
-    chart breastplate box { coverage = opaque; }
-    chart trim box { coverage = opaque; }
-    chart strap box { coverage = opaque; }
-    chart pauldron box { coverage = opaque; }
-    chart rim box { coverage = opaque; }
-    material = double;
-  }
+module cuirass{
+export socket contract ChestArmorSocket{
+}
+export surface contract CuirassSurface{
+chart breastplate box{}
+chart trim box{}
+chart strap box{}
+chart pauldron box{}
+chart rim box{}
+material=double;
+}
 }

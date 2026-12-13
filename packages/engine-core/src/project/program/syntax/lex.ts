@@ -11,6 +11,47 @@ export interface ProgramToken {
   readonly span: SourceSpan;
 }
 
+// Expand only model/module imports, keeping each binding's source token for diagnostics.
+const importGroup = (tokens: readonly ProgramToken[], start: number) => {
+  if (tokens[start + 1]?.kind !== 'string' || tokens[start + 2]?.value !== '{') return null;
+  const names: ProgramToken[] = [];
+  let i = start + 3;
+  while (tokens[i]?.kind === 'identifier') {
+    names.push(tokens[i++]!);
+    if (tokens[i]?.value !== ',') break;
+    i++;
+    if (tokens[i]?.kind !== 'identifier') return null;
+  }
+  if (!names.length || tokens[i]?.value !== '}' || tokens[i + 1]?.value !== ';') return null;
+  return { names, end: i + 1 };
+};
+
+const expandImports = (tokens: ProgramToken[]) => {
+  if (tokens[2]?.value !== 'model' && tokens[2]?.value !== 'module') return tokens;
+  let from = 0;
+  const out: ProgramToken[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const keyword = tokens[i]!;
+    if (keyword.kind !== 'identifier' || keyword.value !== 'import') continue;
+    const group = importGroup(tokens, i);
+    if (!group) continue;
+    for (let j = from; j < i; j++) out.push(tokens[j]!);
+    for (const name of group.names) {
+      const binding = Object.freeze({
+        kind: 'identifier' as const,
+        value: 'as',
+        span: name.span,
+        binding: 'direct' as const,
+      });
+      out.push(keyword, tokens[i + 1]!, binding, name, tokens[group.end]!);
+    }
+    i = group.end;
+    from = i + 1;
+  }
+  if (!from) return tokens;
+  for (let i = from; i < tokens.length; i++) out.push(tokens[i]!);
+  return out;
+};
 const isIdentStartCode = (code: number): boolean =>
   (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
 
@@ -392,7 +433,7 @@ export const lexProgramSource = (
   }
   state.tokens.push(token('eof', '', span, source.length, source.length));
   return Object.freeze({
-    tokens: Object.freeze(state.tokens),
+    tokens: Object.freeze(expandImports(state.tokens)),
     diagnostics: Object.freeze(state.diagnostics),
   });
 };

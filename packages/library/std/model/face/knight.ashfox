@@ -1,72 +1,61 @@
 ashfox 1
-module knight {
-  export surface contract KnightFaceSurface {
-    chart neutral flat { coverage = opaque; }
-    chart blink flat { coverage = opaque; }
-    chart fierce flat { coverage = opaque; }
-    chart hurt flat { coverage = opaque; }
-    material = cutout;
-  }
-
-  export surface knight_visor: KnightFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        steel = (#5c6672, #9aa6b4, #d4dde8);
-        slit = #181c22;
-        glow = #6ee2ff;
-        fierce = #ffb84d;
-        hurt_red = #e04f46;
-      }
-      stamp visor_neutral {
-        size = (10px, 3px);
-        rect slit { x = 0px; y = 0px; width = 10px; height = 1px; mirror = y; fill = slit; }
-        dot slit_2 { at = (0px, 1px); mirror = x; fill = slit; }
-        rect glow { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = glow; }
-        rect slit_3 { x = 3px; y = 1px; width = 4px; height = 1px; fill = slit; }
-      }
-      stamp visor_blink {
-        size = (10px, 3px);
-        rect slit { x = 0px; y = 0px; width = 10px; height = 3px; fill = slit; }
-      }
-      stamp visor_fierce {
-        size = (10px, 3px);
-        rect slit { x = 0px; y = 0px; width = 10px; height = 1px; fill = slit; }
-        rect slit_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = slit; }
-        rect fierce { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = fierce; }
-        rect slit_3 { x = 3px; y = 1px; width = 4px; height = 2px; fill = slit; }
-        rect glow { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = glow; }
-      }
-      stamp visor_hurt {
-        size = (10px, 3px);
-        rect slit { x = 0px; y = 0px; width = 10px; height = 1px; mirror = y; fill = slit; }
-        dot slit_2 { at = (0px, 1px); mirror = x; fill = slit; }
-        rect hurt_red { x = 1px; y = 1px; width = 2px; height = 1px; mirror = x; fill = hurt_red; }
-        rect slit_3 { x = 3px; y = 1px; width = 4px; height = 1px; fill = slit; }
-      }
-      chart neutral flat {
-        fill = steel;
-        stamp visor_neutral { at = (1px, 2px); protect = true; }
-      }
-      chart blink flat {
-        fill = steel;
-        stamp visor_blink { at = (1px, 2px); protect = true; }
-      }
-      chart fierce flat {
-        fill = steel;
-        stamp visor_fierce { at = (1px, 2px); protect = true; }
-      }
-      chart hurt flat {
-        fill = steel;
-        stamp visor_hurt { at = (1px, 2px); protect = true; }
-      }
-      grain brushed { seed = 5101; }
-      tone painterly;
-    }
-  }
+module knight{
+style expression{fill=steel;}
+export surface knight_visor{
+material=cutout;
+texture atlas{
+density=2;
+atlas=(128px,128px);
+background=void;
+background_alpha=0;
+palette{
+void=#000000;
+steel=(#5c6672,#9aa6b4,#d4dde8);
+slit=#181c22;
+glow=#6ee2ff;
+fierce=#ffb84d;
+hurt_red=#e04f46;
+}
+stamp visor_neutral{
+size=(10px,3px);
+rect slit{x=0px;y=0px;width=10px;height=1px;mirror=y;fill=slit;}
+dot slit_2{at=(0px,1px);mirror=x;fill=slit;}
+rect glow{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=glow;}
+rect slit_3{x=3px;y=1px;width=4px;height=1px;fill=slit;}
+}
+stamp visor_blink{
+size=(10px,3px);
+rect slit{x=0px;y=0px;width=10px;height=3px;fill=slit;}
+}
+stamp visor_fierce{
+size=(10px,3px);
+rect slit{x=0px;y=0px;width=10px;height=1px;fill=slit;}
+rect slit_2{x=0px;y=1px;width=1px;height=2px;mirror=x;fill=slit;}
+rect fierce{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=fierce;}
+rect slit_3{x=3px;y=1px;width=4px;height=2px;fill=slit;}
+rect glow{x=1px;y=2px;width=2px;height=1px;mirror=x;fill=glow;}
+}
+stamp visor_hurt{
+size=(10px,3px);
+rect slit{x=0px;y=0px;width=10px;height=1px;mirror=y;fill=slit;}
+dot slit_2{at=(0px,1px);mirror=x;fill=slit;}
+rect hurt_red{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=hurt_red;}
+rect slit_3{x=3px;y=1px;width=4px;height=1px;fill=slit;}
+}
+chart neutral flat:expression{
+stamp visor_neutral{at=(1px,2px);protect=true;}
+}
+chart blink flat:expression{
+stamp visor_blink{at=(1px,2px);protect=true;}
+}
+chart fierce flat:expression{
+stamp visor_fierce{at=(1px,2px);protect=true;}
+}
+chart hurt flat:expression{
+stamp visor_hurt{at=(1px,2px);protect=true;}
+}
+grain brushed{seed=5101;}
+tone painterly;
+}
+}
 }

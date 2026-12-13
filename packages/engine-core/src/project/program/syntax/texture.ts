@@ -4,18 +4,19 @@ import type { ProgramTextureReader } from './shared';
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../source/contract';
 import type {
+  ChartBody,
   ProgramChartStatement,
-  ProgramTextureChart,
+  SourceChart,
   ProgramTextureChartFace,
   ProgramTextureGrain,
   ProgramTexturePalette,
   ProgramTexturePattern,
   ProgramTextureStampUse,
   ProgramTextureTone,
-  ProgramTextureStatement,
+  SourceStatement,
 } from './contract';
 
-type ChartLayout = ProgramTextureChart['layout'];
+type ChartLayout = SourceChart['layout'];
 
 type ChartScope = 'chart' | 'face';
 
@@ -62,12 +63,23 @@ const tone = (reader: ProgramTextureReader): ProgramTextureTone => {
   });
 };
 
-const pattern = (reader: ProgramTextureReader): ProgramTexturePattern => {
+type Algorithm = ProgramTexturePattern['algorithm'];
+const pattern = (
+  reader: ProgramTextureReader,
+  removals: Algorithm[] | null,
+): ProgramTexturePattern | null => {
   const start = reader.take();
   const algorithm = choice(reader, schemas.pattern, 'algorithm', {
     span: reader.current().span,
     value: reader.word('Expected a pattern algorithm.'),
   });
+  if (removals && reader.current().value === '=') {
+    reader.take();
+    choice(reader, schemas.removal, 'value', reader.take());
+    reader.finish();
+    removals.push(algorithm);
+    return null;
+  }
   const properties = reader.block(() => reader.property('pattern'));
   readFields(
     reader,
@@ -151,7 +163,7 @@ const chartStatement = (
   scope: ChartScope,
   claimed: Set<string> | null,
 ): ProgramChartStatement => {
-  if (reader.checkWord('pattern')) return pattern(reader);
+  if (scope === 'face' && reader.checkWord('pattern')) return pattern(reader, null)!;
   if (reader.checkWord('shade')) {
     reader.fail(
       'program.retired-syntax',
@@ -191,35 +203,53 @@ const chartStatement = (
   return reader.property(scope);
 };
 
-const chart = (reader: ProgramTextureReader): ProgramTextureChart => {
-  const start = reader.take();
-  const id = reader.name('Expected a chart name.');
-  const actualLayout = choice(reader, schemas.layout, 'layout', {
-    span: reader.current().span,
-    value: reader.word('Expected chart layout.'),
-  });
+export const readChartBody = (
+  reader: ProgramTextureReader,
+  layout: ChartLayout,
+  span: SourceSpan,
+): ChartBody => {
+  const parent = reader.current().value === ':' ? (reader.take(), reader.qualified()) : null;
   const directions = new Set<string>();
-  const statements = reader.block(() => chartStatement(reader, actualLayout, 'chart', directions));
+  const removals: Algorithm[] = [];
+  const statements = reader
+    .block(() =>
+      reader.checkWord('pattern')
+        ? pattern(reader, removals)
+        : chartStatement(reader, layout, 'chart', directions),
+    )
+    .filter((s) => s !== null);
   readFields(
     reader,
     schemas.chart,
     statements.filter((s) => s.kind === 'property'),
-    start.span,
+    span,
     'invalid-property',
     'texture.duplicate-property',
   );
+  return freeze({ parent, removals: freeze(removals), statements: freeze(statements) });
+};
+
+const chart = (reader: ProgramTextureReader): SourceChart => {
+  const start = reader.take();
+  const id = reader.name('Expected a chart name.');
+  const actualLayout =
+    reader.current().value === ':'
+      ? 'box'
+      : choice(reader, schemas.layout, 'layout', {
+          span: reader.current().span,
+          value: reader.word('Expected chart layout.'),
+        });
+  const body = readChartBody(reader, actualLayout, start.span);
   return freeze({
     kind: 'chart',
     id,
     layout: actualLayout,
-    statements: freeze(statements),
+    ...body,
     span: join(start.span, reader.blockEnd()),
   });
 };
 
-export const parseProgramTextureStatement = (
-  reader: ProgramTextureReader,
-): ProgramTextureStatement => {
+export const parseProgramTextureStatement = (reader: ProgramTextureReader): SourceStatement => {
   if (reader.checkWord('palette')) {
     const start = reader.take();
     const properties = reader.block(() => reader.property('palette'));

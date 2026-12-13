@@ -15,4 +15,23 @@ module metal {
     normal_strength: ratio = 0.35;
     edge_wear: ratio = 0.35;
   }
+  export style worn_steel {
+    fill = ramp(#8a929c, metal);
+    roughness = 0.38; metallic = 0.58; grain = brushed;
+    pattern gradient { to = fill.light; axis = y; space = model; soft = 0.35; }
+    pattern ao { strength = 0.4; radius = 0.8u; }
+  }
+  export style rusty_steel : worn_steel { pattern blotch { paint = #7a4a2c; density = 0.2; } }
+  export style brass : worn_steel { fill = ramp(#bd8b34,metal); metallic = MetalParams.metallic; }
+  export style buoy_dark { fill = dark; grain = soft; pattern border { paint = patina; width = 2px; edges = top; } }
+  export style buoy_flame { fill = flame; grain = soft; pattern border { paint = gold; width = 2px; edges = bottom; } }
+  export style buoy_patina { fill = patina; grain = clustered; pattern border { paint = brass; width = 1px; edges = bottom; } }
+  export style enamel_coat { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+  export style enamel_ink { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+  export style enamel_light { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+  export style enamel_shade { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+  export style enamel_signal { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
+  export style enamel_trim { fill = trim; grain = soft; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
+  export style polished_band { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = all; } pattern ao { strength = 0.36; radius = 0.7u; } }
+  export style polished_trim { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
 }
