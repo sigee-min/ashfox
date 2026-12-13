@@ -1,4 +1,4 @@
-import { WorldSpatialBins } from './spatialBins';
+import { type BinEntry, WorldSpatialBins } from './spatialBins';
 import { clamp01, round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
 
@@ -109,7 +109,7 @@ export const findBridgeDeckAt = (
 export const deckCandidates = <T extends BridgeDeckFootprint>(
   decks: readonly T[],
   margin: number,
-) => {
+): ((x: number, z: number) => readonly BinEntry<T>[]) => {
   const span = decks.reduce((size, b) => Math.max(size, b.span / 32, b.width / 32), 16);
   const bins = new WorldSpatialBins<T>(span);
   const empty: readonly never[] = [];
@@ -122,7 +122,7 @@ export const deckCandidates = <T extends BridgeDeckFootprint>(
     const rz = Math.abs(dz) * along + Math.abs(dx) * across;
     bins.add({ minX: x - rx, maxX: x + rx, minZ: z - rz, maxZ: z + rz }, deck);
   }
-  return (x: number, z: number) => bins.at(x, z) ?? empty;
+  return (x, z) => bins.at(x, z) ?? empty;
 };
 
 type DeckLookup = (x: number, z: number) => WorldCompiledBridge | undefined;
