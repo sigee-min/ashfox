@@ -1,3 +1,4 @@
+import { indexExpressionSlots } from '../../../src/model/expression';
 import assert from 'node:assert/strict';
 
 import { finalizeCompiledModel } from '../../../src/compiler/program/asset/sceneIndex';
@@ -214,11 +215,21 @@ if (valid.ok) {
     hitzones: InstantiatedAssetIr['hitzones'],
     geometry: Parameters<typeof finalizeCompiledModel>[2] = [],
   ) =>
-    finalizeCompiledModel({ ...baseIr(), hitzones }, rig, geometry, valid.roots, {}, [], [16, 16], {
-      packageName: 'dragon',
-      path: 'dragon.ashfox',
-      span,
-    });
+    finalizeCompiledModel(
+      { ...baseIr(), hitzones },
+      rig,
+      geometry,
+      valid.roots,
+      {},
+      [],
+      [16, 16],
+      {
+        packageName: 'dragon',
+        path: 'dragon.ashfox',
+        span,
+      },
+      indexExpressionSlots(geometry),
+    );
 
   for (const zones of [undefined, []]) {
     const empty = finalize(zones);
@@ -464,7 +475,10 @@ if (valid.ok) {
   const schedule = { slot: 'eyes', entries, span };
   const unknown = { ...schedule, slot: 'unknown' };
   const validate = (expressions: NonNullable<InstantiatedMotion['expressions']>) =>
-    validateMotionExpressionRefs(baseIr([{ ...validMotionA, expressions }]), [node]);
+    validateMotionExpressionRefs(
+      baseIr([{ ...validMotionA, expressions }]),
+      indexExpressionSlots([node]),
+    );
   assert.deepEqual(validate([{ ...schedule, entries: [{ ...entries[0]!, variant: 'open' }] }]), []);
   const missing = validate([schedule]);
   assert.equal(missing.length, 256);

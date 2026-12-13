@@ -80,8 +80,7 @@ const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number, du
 export const expandAperture = (
   contact: ExpressionMotionEntry,
   timing: Timing,
-  entries: ExpressionMotionEntry[],
-  paired: ExpressionMotionEntry[],
+  append: (first: ExpressionMotionEntry[], second: ExpressionMotionEntry[]) => void,
   source: Location,
   duration: number,
   diagnostics: AssetDiagnostic[],
@@ -106,7 +105,8 @@ export const expandAperture = (
   }
   const first = sweep(contact, timing, 0, duration);
   const second = stagger === 0 ? first : sweep(contact, timing, stagger, duration);
-  if ([...first, ...second].some((w) => w.endTime! - w.startTime <= 1e-6)) {
+  const tooShort = (w: ExpressionMotionEntry) => w.endTime! - w.startTime <= 1e-6;
+  if (first.some(tooShort) || (second !== first && second.some(tooShort))) {
     addIssue(
       diagnostics,
       source,
@@ -115,8 +115,7 @@ export const expandAperture = (
     );
     return null;
   }
-  entries.push(...first);
-  paired.push(...second);
+  append(first, second);
   return { start, end, progressive: true, source };
 };
 

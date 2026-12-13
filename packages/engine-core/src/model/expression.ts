@@ -314,9 +314,6 @@ export const buildExpressionVariantPlanes = (
   );
 };
 
-export const matchesExpressionSlot = (slotId: string | null, slot: string): boolean =>
-  slotId !== null && (slotId === slot || slotId.endsWith(`/${slot}`));
-
 const makeStepScaleKey = (
   chId: string,
   index: number,
@@ -334,45 +331,36 @@ interface Change {
   readonly time: number;
   readonly on: boolean;
 }
+// Stable sorting preserves declaration order for coincident starts.
+// End markers advance the clock without displacing a new winner.
 const boundaries = (entries: readonly ExpressionMotionEntry[]) => {
-  const times = new Set([0]);
-  for (const e of entries) {
-    times.add(e.startTime);
-    if (e.endTime !== null) times.add(e.endTime);
+  const events: { time: number; entry?: ExpressionMotionEntry }[] = [{ time: 0 }];
+  for (const entry of entries) {
+    events.push({ time: entry.startTime, entry });
+    if (entry.endTime !== null) events.push({ time: entry.endTime });
   }
-  return [...times].sort((a, b) => a - b);
-};
-
-const prepareWinner = (sorted: readonly ExpressionMotionEntry[], fallback: string) => {
-  const windows: ExpressionMotionEntry[] = [];
-  let point = fallback;
-
-  let cursor = 0;
-  return (time: number) => {
-    while (cursor < sorted.length && sorted[cursor]!.startTime <= time) {
-      const entry = sorted[cursor++]!;
-      if (entry.endTime === null) point = entry.variant;
-      else windows.push(entry);
-    }
-    while (windows.length && windows.at(-1)!.endTime! <= time) windows.pop();
-    return windows.at(-1)?.variant ?? point;
-  };
+  return events.sort((a, b) => a.time - b.time);
 };
 
 // Resolve one winner at each boundary, then emit only the two visibility
 // changes. Later windows take priority and reveal the current point on exit.
 const compileTimeline = (entries: readonly ExpressionMotionEntry[], fallback: string) => {
-  const sorted = [...entries].sort((a, b) => a.startTime - b.startTime);
+  const events = boundaries(entries);
   const changes = new Map<string, Change[]>();
   const record = (variant: string, time: number, on: boolean) => {
     const keys = changes.get(variant) ?? [];
     keys.push({ time, on });
     changes.set(variant, keys);
   };
-  const active = prepareWinner(sorted, fallback);
+  const windows: ExpressionMotionEntry[] = [];
+  let point = fallback;
   let previous: string | null = null;
-  for (const time of boundaries(sorted)) {
-    const winner = active(time);
+  for (const [index, { time, entry }] of events.entries()) {
+    if (entry?.endTime === null) point = entry.variant;
+    else if (entry) windows.push(entry);
+    if (events[index + 1]?.time === time) continue;
+    while (windows.length && windows.at(-1)!.endTime! <= time) windows.pop();
+    const winner = windows.at(-1)?.variant ?? point;
     if (winner === previous) continue;
     if (previous !== null) record(previous, time, false);
     record(winner, time, true);
@@ -398,73 +386,110 @@ const visibilityChannel = (
 };
 
 export const isSecondFrame = (node: SceneNode) =>
-  node.tags?.some((tag) => tag === SECOND_FRAME_TAG);
+  node.tags?.some((tag) => tag === SECOND_FRAME_TAG) ?? false;
 
-const slotTimelines = (
-  spec: ExpressionMotionSlotSpec,
-  fallback: string,
-  slotNodes: SceneNode[],
-) => {
-  const first = compileTimeline(spec.entries, fallback);
-  const second = slotNodes.some((n) => isSecondFrame(n))
-    ? compileTimeline(spec.paired, fallback)
-    : first;
-  return { first, second };
+// A schedule's window identity includes all baked timing and side delays.
+// Duration affects the final channel key only, outside this clip-local cache.
+const timelineResolver = () => {
+  const cache = new Map<
+    readonly ExpressionMotionEntry[],
+    Map<string, ReturnType<typeof compileTimeline>>
+  >();
+  return (windows: readonly ExpressionMotionEntry[], rest: string) => {
+    let byRest = cache.get(windows);
+    if (!byRest) {
+      byRest = new Map();
+      cache.set(windows, byRest);
+    }
+    let timeline = byRest.get(rest);
+    if (!timeline) {
+      timeline = compileTimeline(windows, rest);
+      byRest.set(rest, timeline);
+    }
+    return timeline;
+  };
 };
 
-const restVariant = (nodes: readonly SceneNode[], fallback: string) => {
-  const active = nodes.find((n) => n.transform.scale[0] === 1);
-  return active ? (expressionVariantName(active) ?? fallback) : fallback;
-};
+interface ExpressionSlot {
+  readonly id: string;
+  readonly nodes: readonly {
+    readonly id: string;
+    readonly variant: string;
+    readonly second: boolean;
+  }[];
+  readonly variants: ReadonlySet<string>;
+  readonly rest: string | null;
+}
 
-const groupSlots = (nodes: Readonly<Record<string, SceneNode>>) => {
-  const groups = new Map<string, SceneNode[]>();
-  for (const node of Object.values(nodes)) {
+export type ExpressionSlots = Pick<ReadonlyMap<string, readonly ExpressionSlot[]>, 'get'>;
+
+// Preserve first appearance for diagnostics, including partial qualified suffixes.
+const collectSlots = (nodes: readonly SceneNode[]) => {
+  const groups = new Map<
+    string,
+    { nodes: ExpressionSlot['nodes'][number][]; variants: Set<string>; rest: string | null }
+  >();
+  for (const node of nodes) {
     if (!isExpressionVariantNode(node)) continue;
     const id = expressionSlotName(node);
-    if (id === null) continue;
-    const group = groups.get(id) ?? [];
-    group.push(node);
-    groups.set(id, group);
+    const variant = expressionVariantName(node);
+    if (id === null || variant === null) continue;
+    let group = groups.get(id);
+    if (!group) {
+      group = { nodes: [], variants: new Set(), rest: null };
+      groups.set(id, group);
+    }
+    if (node.transform.scale[0] === 1) group.rest ??= variant;
+    group.nodes.push({ id: node.id, variant, second: isSecondFrame(node) });
+    group.variants.add(variant);
   }
   return groups;
 };
 
-const emitSlotChannels = (
-  channels: Record<string, TransformChannel>,
-  spec: ExpressionMotionSlotSpec,
-  slotNodes: SceneNode[],
-  prefix: string,
-  defaultVariantFallback: string,
-  durationSeconds?: number,
-) => {
-  const fallback = restVariant(slotNodes, defaultVariantFallback);
-  const { first, second } = slotTimelines(spec, fallback, slotNodes);
-  for (const node of slotNodes) {
-    const variant = expressionVariantName(node);
-    if (variant === null) continue;
-    const chId = `${prefix}:${node.id}:scale`;
-    const timeline = isSecondFrame(node) ? second : first;
-    channels[chId] = visibilityChannel(chId, node.id, timeline.get(variant) ?? [], durationSeconds);
+export const indexExpressionSlots = (nodes: readonly SceneNode[]): ExpressionSlots => {
+  const groups = collectSlots(nodes);
+  const index = new Map<string, ExpressionSlot[]>();
+  for (const [id, group] of groups) {
+    const slot = { id, ...group };
+    let start = 0;
+    while (true) {
+      const name = id.slice(start);
+      const matches = index.get(name) ?? [];
+      matches.push(slot);
+      index.set(name, matches);
+      const slash = id.indexOf('/', start);
+      if (slash < 0) break;
+      start = slash + 1;
+    }
   }
+  return index;
 };
 
 /** Lower declarative `expression <slot>` motion schedules into glTF STEP scale channels. */
 export const compileExpressionChannels = (
   specs: readonly ExpressionMotionSlotSpec[],
-  nodes: Readonly<Record<string, SceneNode>>,
+  slots: ExpressionSlots,
   durationSeconds?: number,
   clipId = '',
   defaultVariantFallback = 'neutral',
 ): Record<string, TransformChannel> => {
   const channels: Record<string, TransformChannel> = Object.create(null);
-  const slots = groupSlots(nodes);
   const prefix = clipId ? `expression:${clipId}` : 'expression';
+  const timeline = timelineResolver();
+  const emit = (
+    node: ExpressionSlot['nodes'][number],
+    spec: ExpressionMotionSlotSpec,
+    rest: string,
+  ) => {
+    const id = `${prefix}:${node.id}:scale`;
+    const changes = timeline(node.second ? spec.paired : spec.entries, rest);
+    channels[id] = visibilityChannel(id, node.id, changes.get(node.variant) ?? [], durationSeconds);
+  };
   for (const spec of specs) {
     if (!spec.entries.length) continue;
-    for (const [slotId, slotNodes] of slots) {
-      if (!matchesExpressionSlot(slotId, spec.slot)) continue;
-      emitSlotChannels(channels, spec, slotNodes, prefix, defaultVariantFallback, durationSeconds);
+    for (const slot of slots.get(spec.slot) ?? []) {
+      const rest = slot.rest ?? defaultVariantFallback;
+      for (const node of slot.nodes) emit(node, spec, rest);
     }
   }
   return channels;

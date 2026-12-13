@@ -1,3 +1,4 @@
+import { indexExpressionSlots } from '../../../model/expression';
 import { canonicalJsonString } from '../../../canonicalJson';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
@@ -143,7 +144,8 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   if (!rig.ok) return failWith(rig.diagnostics);
   const geometry = lowerGeometryStage(rig.boneIndex, instantiated.ir, textures.plans, location);
   if (!geometry.ok) return failWith(geometry.diagnostics);
-  const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, geometry.nodes);
+  const slots = indexExpressionSlots(geometry.nodes);
+  const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, slots);
   if (exprDiagnostics.length > 0) return failWith(exprDiagnostics);
   const animations = pinDeathAnimationsToGround(
     rig.bones,
@@ -161,6 +163,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     textures.plans,
     textures.resolution,
     location,
+    slots,
     rig.expressionSpecsByClipId,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
