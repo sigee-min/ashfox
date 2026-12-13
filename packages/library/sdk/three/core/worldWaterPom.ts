@@ -13,6 +13,7 @@ import {
 import {
   MAX_ASHFOX_EMISSIVE_LAYERS,
   packTerrainEmissiveUniforms,
+  checkTerrainAtlasGrid,
   sliceAtlasToArrayBuffer,
   type AshfoxTerrainArrayMeta,
   type AshfoxTerrainEmissiveLayer,
@@ -67,11 +68,7 @@ function getScratch2dContext(
   return ctx;
 }
 
-function extractAshfoxTexPixels(tex: THREE.Texture): {
-  readonly data: Uint8Array | Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
-} | null {
+function terrainImage(tex: THREE.Texture, meta: AshfoxTerrainArrayMeta) {
   const img = tex.image as
     | (CanvasImageSource & {
         data?: Uint8Array | Uint8ClampedArray;
@@ -81,10 +78,16 @@ function extractAshfoxTexPixels(tex: THREE.Texture): {
         naturalHeight?: number;
       })
     | undefined;
-  const width = img?.width || img?.naturalWidth || 0;
-  const height = img?.height || img?.naturalHeight || 0;
-  if (!img || width <= 0 || height <= 0) return null;
-  if (img.data) return { data: img.data, width, height };
+  const width = img?.width ?? img?.naturalWidth ?? 0;
+  const height = img?.height ?? img?.naturalHeight ?? 0;
+  checkTerrainAtlasGrid(width, height, meta.cols, meta.rows, meta.tilePx, meta.layerCount);
+  if (!img) throw new Error('Missing terrain atlas image');
+  return { tex, img, width, height };
+}
+
+function extractAshfoxTexPixels({ img, width, height }: ReturnType<typeof terrainImage>) {
+  const data = img.data;
+  if (data) return { data, width, height };
   const ctx = getScratch2dContext(width, height);
   if (!ctx) return null;
   ctx.drawImage(img, 0, 0, width, height);
@@ -109,20 +112,21 @@ function resolveArrCache(
 }
 
 function buildAshfoxArrayTex(
-  tex: THREE.Texture | null | undefined,
+  image: ReturnType<typeof terrainImage> | undefined,
   meta: AshfoxTerrainArrayMeta,
   srgb: boolean,
   worldRoot?: THREE.Object3D | null,
   slotTag?: string,
 ): THREE.DataArrayTexture | null {
-  if (!tex) return null;
+  if (!image) return null;
+  const { tex } = image;
   const cache = resolveArrCache(tex, worldRoot);
   const img = tex.image as { src?: string } | undefined;
   const idPart = worldRoot && slotTag ? slotTag : img?.src || tex.uuid;
   const key = `${idPart}|${meta.cols}|${meta.layerCount}|${meta.tilePx}|${srgb ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const px = extractAshfoxTexPixels(tex);
+  const px = extractAshfoxTexPixels(image);
   if (!px) return null;
   const buf = sliceAtlasToArrayBuffer(
     px.data,
@@ -191,13 +195,16 @@ export function resolveAshfoxTerrainArray(
     !depths.every(validPomDepth)
   )
     throw new Error('Invalid terrain layer relief depths');
-  const base = buildAshfoxArrayTex(std.map, meta, true, worldRoot, 'terrain_base');
-  if (!base) return null;
-  const ormh = buildAshfoxArrayTex(std.roughnessMap, meta, false, worldRoot, 'terrain_ormh');
   const normalSrc =
     std.normalMap ??
     (std.userData as { __ashfoxNormalTex?: THREE.Texture } | undefined)?.__ashfoxNormalTex;
-  const normal = buildAshfoxArrayTex(normalSrc, meta, false, worldRoot, 'terrain_normal');
+  const baseImage = terrainImage(std.map, meta);
+  const ormhImage = std.roughnessMap ? terrainImage(std.roughnessMap, meta) : undefined;
+  const normalImage = normalSrc ? terrainImage(normalSrc, meta) : undefined;
+  const base = buildAshfoxArrayTex(baseImage, meta, true, worldRoot, 'terrain_base');
+  if (!base) return null;
+  const ormh = buildAshfoxArrayTex(ormhImage, meta, false, worldRoot, 'terrain_ormh');
+  const normal = buildAshfoxArrayTex(normalImage, meta, false, worldRoot, 'terrain_normal');
   const surfaceLayers = resolveSurfaceLayerTable(meta.layers, worldRoot);
   return {
     pomDepthM: depths,

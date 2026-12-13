@@ -104,6 +104,29 @@ export function computeUnderwaterBlend(
   return t * t * (3 - 2 * t);
 }
 
+// Bound both canvas readback and packed RGBA8 storage to a 4096² atlas per map.
+const MAX_TERRAIN_ATLAS_BYTES = 4096 * 4096 * 4;
+
+export function checkTerrainAtlasGrid(
+  width: number,
+  height: number,
+  cols: number,
+  rows: number,
+  tilePx: number,
+  layerCount: number,
+): void {
+  const dimensions = [width, height, cols, rows, tilePx, layerCount];
+  if (
+    !dimensions.every((n) => Number.isSafeInteger(n) && n > 0) ||
+    width * height * 4 > MAX_TERRAIN_ATLAS_BYTES ||
+    cols * tilePx > width ||
+    rows * tilePx > height ||
+    layerCount > cols * rows ||
+    layerCount * tilePx * tilePx * 4 > MAX_TERRAIN_ATLAS_BYTES
+  )
+    throw new Error('Invalid terrain atlas dimensions');
+}
+
 export function sliceAtlasToArrayBuffer(
   rgba: Uint8ClampedArray | Uint8Array,
   srcW: number,
@@ -112,6 +135,8 @@ export function sliceAtlasToArrayBuffer(
   tilePx: number,
   layerCount: number,
 ): Uint8Array {
+  checkTerrainAtlasGrid(srcW, srcH, cols, Math.ceil(layerCount / cols), tilePx, layerCount);
+  if (rgba.length < srcW * srcH * 4) throw new Error('Truncated terrain atlas data');
   const layerBytes = tilePx * tilePx * 4;
   const out = new Uint8Array(layerBytes * layerCount);
   const rowStride = srcW * 4;
@@ -119,7 +144,6 @@ export function sliceAtlasToArrayBuffer(
   for (let layer = 0; layer < layerCount; layer += 1) {
     const x0 = (layer % cols) * tilePx;
     const y0 = Math.floor(layer / cols) * tilePx;
-    if (x0 + tilePx > srcW || y0 + tilePx > srcH) continue;
     const dstBase = layer * layerBytes;
     for (let py = 0; py < tilePx; py += 1) {
       const srcOff = (y0 + py) * rowStride + x0 * 4;

@@ -284,6 +284,7 @@ const testSkyAccessPreservesShader = (skyFirst: boolean): void => {
   const material = new THREE.MeshStandardMaterial({ map: atlas });
   material.userData.ashfoxTerrainArray = {
     cols: 2,
+    rows: 1,
     tilePx: 1,
     pomDepthM: [0.03, 0.03],
     layerCount: 2,
