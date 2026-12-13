@@ -3,6 +3,12 @@ import type { BinaryExportFile, ExportBundle } from '../../src/export/contract';
 import type { AssetProject } from '../../src/project/asset';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from '../program/asset/fixture';
 
+// Request a nonuniform raster explicitly. Clustered grain alone implies no PBR material.
+export const PBR_ASSET_SOURCE = VALID_ASSET_SOURCE.replace(
+  'fill = body;',
+  'fill = body; roughness_variation = 0.08;',
+);
+
 /** Open the smallest complete asset authority used by export contract tests. */
 export const exportProject = (source = VALID_ASSET_SOURCE, id = 'export-project'): AssetProject => {
   const opened = openAssetProject({

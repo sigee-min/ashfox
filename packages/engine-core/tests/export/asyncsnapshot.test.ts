@@ -11,7 +11,7 @@ import { validateResolvedTexture } from '../../src/export/targets/gltf/material/
 import type { AssetProject } from '../../src/project/asset';
 import { snapshotAssetProject } from '../../src/export/pipeline/projectSnapshot';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
-import { binaryFiles, exportProject } from './fixture';
+import { binaryFiles, exportProject, PBR_ASSET_SOURCE } from './fixture';
 
 declare global {
   // The engine test harness waits for asynchronous module fixtures.
@@ -33,7 +33,7 @@ const checkSealedSnapshots = async (): Promise<void> => {
   assert.equal(cached.document, immutable.document);
   assert.equal(snapshotAssetProject(immutable), cached);
 
-  const project = exportProject(undefined, 'sealed-pbr');
+  const project = exportProject(PBR_ASSET_SOURCE, 'sealed-pbr');
   const textures = Object.values(project.document.textures);
   assert.equal(textures.length, 1);
   const texture = textures[0]!;
