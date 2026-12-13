@@ -9,6 +9,7 @@ import {
   compileExpressionChannels,
   isExpressionVariantNode,
   type ExpressionMotionSlotSpec,
+  type ExpressionSlots,
 } from '../../../model/expression';
 import type { AnimationClip } from '../../../model/motion';
 import type { SceneNode } from '../../../model/scene';
@@ -180,13 +181,13 @@ const buildTextureRecord = (
 
 const mergeClipExpressionSpecs = (
   animations: Readonly<Record<string, AnimationClip>>,
-  nodeRecord: Readonly<Record<string, SceneNode>>,
+  slots: ExpressionSlots,
   expressionSpecsByClipId: Readonly<Record<string, readonly ExpressionMotionSlotSpec[]>>,
 ): Readonly<Record<string, AnimationClip>> => {
   const expanded = Object.entries(animations).map(([clipId, clip]) => {
     const specs = expressionSpecsByClipId[clipId];
     if (!specs || specs.length === 0) return [clipId, clip] as const;
-    const exprChannels = compileExpressionChannels(specs, nodeRecord, clip.durationSeconds, clipId);
+    const exprChannels = compileExpressionChannels(specs, slots, clip.durationSeconds, clipId);
     const merged = Object.fromEntries(
       Object.entries({ ...clip.channels, ...exprChannels }).sort(([l], [r]) => compareText(l, r)),
     );
@@ -294,6 +295,7 @@ export const finalizeCompiledModel = (
   plans: readonly AssetTexturePlan[],
   resolution: readonly [number, number],
   location: RootLocation,
+  slots: ExpressionSlots,
   expressionSpecsByClipId: Readonly<Record<string, readonly ExpressionMotionSlotSpec[]>> = {},
 ): FinalizeModelResult => {
   const faceRig = faceRigOf(ir, plans);
@@ -304,7 +306,7 @@ export const finalizeCompiledModel = (
   );
   if (!texResult.ok) return texResult;
   const nodeRecord = Object.fromEntries(orderedNodes.map((node) => [node.id, node]));
-  const animationRecord = mergeClipExpressionSpecs(animations, nodeRecord, expressionSpecsByClipId);
+  const animationRecord = mergeClipExpressionSpecs(animations, slots, expressionSpecsByClipId);
   const { byId, diagnostics } = validateScene(
     orderedNodes,
     roots,

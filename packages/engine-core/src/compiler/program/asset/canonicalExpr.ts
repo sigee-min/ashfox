@@ -8,44 +8,21 @@ import {
 import { ASSET_BUDGET } from './budgets';
 import { freeze } from '../../../immutable';
 import {
-  expressionSlotName,
-  expressionVariantName,
-  isExpressionVariantNode,
-  matchesExpressionSlot,
+  type ExpressionSlots,
   type ExpressionMotionEntry,
   type ExpressionMotionSlotSpec,
 } from '../../../model/expression';
-import type { SceneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { NUMBER_BOUNDARY, addIssue, canonicalNumber, type Location } from './canonicalSupport';
 import type { InstantiatedAssetIr, InstantiatedMotion } from './ir';
 
-const collectExpressionSlots = (
-  nodes: readonly SceneNode[],
-): ReadonlyMap<string, ReadonlySet<string>> => {
-  const bySlot = new Map<string, Set<string>>();
-  for (const node of nodes) {
-    if (!isExpressionVariantNode(node)) continue;
-    const slotId = expressionSlotName(node);
-    const variant = expressionVariantName(node);
-    if (slotId === null || variant === null) continue;
-    let variants = bySlot.get(slotId);
-    if (!variants) {
-      variants = new Set<string>();
-      bySlot.set(slotId, variants);
-    }
-    variants.add(variant);
-  }
-  return bySlot;
-};
-
 const checkMotionSlotSchedule = (
   exp: NonNullable<InstantiatedAssetIr['motions'][number]['expressions']>[number],
   sourcePath: string,
-  slots: ReadonlyMap<string, ReadonlySet<string>>,
+  slots: ExpressionSlots,
   diagnostics: AssetDiagnostic[],
 ): void => {
-  const matched = [...slots].filter(([slotId]) => matchesExpressionSlot(slotId, exp.slot));
+  const matched = slots.get(exp.slot) ?? [];
   if (matched.length === 0) {
     addIssue(
       diagnostics,
@@ -62,7 +39,7 @@ const checkMotionSlotSchedule = (
     })),
   );
   for (const { variant, span } of references) {
-    for (const [slotId, variants] of matched) {
+    for (const { id: slotId, variants } of matched) {
       if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
       if (variants.has(variant)) continue;
       addIssue(
@@ -78,9 +55,8 @@ const checkMotionSlotSchedule = (
 /** Verify that every motion expression slot and scheduled variant resolves to compiled nodes. */
 export const validateMotionExpressionRefs = (
   ir: InstantiatedAssetIr,
-  nodes: readonly SceneNode[],
+  slots: ExpressionSlots,
 ): readonly AssetDiagnostic[] => {
-  const slots = collectExpressionSlots(nodes);
   const diagnostics: AssetDiagnostic[] = [];
   for (const motion of ir.motions) {
     for (const exp of motion.expressions ?? []) {
@@ -91,6 +67,25 @@ export const validateMotionExpressionRefs = (
   return diagnostics;
 };
 
+const readTimes = (
+  entry: NonNullable<InstantiatedMotion['expressions']>[number]['entries'][number],
+  location: Location,
+  diagnostics: AssetDiagnostic[],
+) => {
+  const startTime = canonicalNumber(
+    entry.startTime,
+    'second',
+    NUMBER_BOUNDARY,
+    location,
+    diagnostics,
+  );
+  const endTime = entry.endTime
+    ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
+    : null;
+  if (startTime === null || (entry.endTime !== null && endTime === null)) return null;
+  return { startTime, endTime };
+};
+
 const lowerSchedule = (
   exp: NonNullable<InstantiatedMotion['expressions']>[number],
   duration: number,
@@ -98,25 +93,23 @@ const lowerSchedule = (
   diagnostics: AssetDiagnostic[],
 ): ExpressionMotionSlotSpec => {
   const entries: ExpressionMotionEntry[] = [];
-  const paired: ExpressionMotionEntry[] = [];
+  let paired: ExpressionMotionEntry[] | undefined;
+  // Copy the shared prefix only when a stagger first separates the sides.
+  const append = (first: ExpressionMotionEntry[], second: ExpressionMotionEntry[]) => {
+    if (first !== second) paired ??= entries.slice();
+    entries.push(...first);
+    paired?.push(...second);
+  };
   const spans: Interval[] = [];
   for (const entry of exp.entries) {
-    const startTime = canonicalNumber(
-      entry.startTime,
-      'second',
-      NUMBER_BOUNDARY,
-      location,
-      diagnostics,
-    );
-    const endTime = entry.endTime
-      ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
-      : null;
-    if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
+    const times = readTimes(entry, location, diagnostics);
+    if (!times) continue;
+    const { startTime, endTime } = times;
     const source = { ...location, span: entry.span };
     if (!entry.aperture) {
       const window = expressionWindow(entry.variant, startTime, endTime, duration);
       entries.push(window);
-      paired.push(window);
+      paired?.push(window);
       spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
       continue;
     }
@@ -125,8 +118,7 @@ const lowerSchedule = (
     const span = expandAperture(
       { startTime, endTime, variant: entry.variant },
       timing,
-      entries,
-      paired,
+      append,
       source,
       duration,
       diagnostics,
@@ -134,7 +126,11 @@ const lowerSchedule = (
     if (span) spans.push(span);
   }
   checkOverlap(spans, diagnostics);
-  return freeze({ slot: exp.slot, entries: freeze(entries), paired: freeze(paired) });
+  return freeze({
+    slot: exp.slot,
+    entries: freeze(entries),
+    paired: paired ? freeze(paired) : entries,
+  });
 };
 
 /** Lower declarative facial expression slots inside an instantiated rig motion. */

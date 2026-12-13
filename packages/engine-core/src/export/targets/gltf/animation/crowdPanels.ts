@@ -5,7 +5,7 @@ import { float32ToFloat16 } from './float16';
 
 // Variants of one panel have the same bind and parent. At a switch the
 // incoming joint therefore supplies the outgoing joint's uncollapsed pose.
-export const panelLinks = (ids: readonly string[], nodes: ReadonlyMap<string, SceneNode>) => {
+export const panelGroups = (ids: readonly string[], nodes: ReadonlyMap<string, SceneNode>) => {
   const groups = new Map<string, number[]>();
   ids.forEach((id, index) => {
     const node = nodes.get(id);
@@ -17,27 +17,46 @@ export const panelLinks = (ids: readonly string[], nodes: ReadonlyMap<string, Sc
     group.push(index);
     groups.set(key, group);
   });
-  const links = new Map<number, number>();
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    group.forEach((bone, i) => links.set(bone, group[(i + 1) % group.length]!));
-  }
-  return links;
+  return [...groups.values()].filter((group) => group.length > 1);
 };
 
-// One trailing row outside the clip ranges links sibling joints in a ring.
-// Split the index into two base-128 digits for exact normalized half floats.
-export const writePanelLinks = (
+const visible = (view: DataView, offset: number) =>
+  view.getUint16(offset, true) !== 0 ||
+  view.getUint16(offset + 2, true) !== 0 ||
+  view.getUint16(offset + 4, true) !== 0;
+
+// After the affine rows, pack one texel per panel per absolute frame.
+// The final row maps each bone to its panel's first texel. The 64 MiB
+// budget caps addresses at 23 bits, exact in three normalized base-256 digits.
+export const writePanelLookup = (
   binary: Uint8Array,
   layout: CrowdBatLayout,
-  links: ReadonlyMap<number, number>,
+  groups: readonly (readonly number[])[],
 ) => {
+  if (!groups.length) return;
   const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
-  for (const [bone, next] of links) {
-    const offset =
-      ((layout.height - 1) * layout.width + bone * TEXELS_PER_BONE) * BYTES_PER_RGBA16F;
-    view.setUint16(offset + 4, float32ToFloat16(-1), true);
-    view.setUint16(offset, float32ToFloat16((next % 128) / 128), true);
-    view.setUint16(offset + 2, float32ToFloat16(Math.floor(next / 128) / 128), true);
+  const { width, height } = layout;
+  const frames = layout.clips.reduce((total, clip) => total + clip.frameCount, 0);
+  const digit = (value: number) => float32ToFloat16((value & 255) / 256);
+  for (const [index, group] of groups.entries()) {
+    const base = (width + index) * frames;
+    for (const bone of group) {
+      const offset = ((height - 1) * width + bone * TEXELS_PER_BONE) * BYTES_PER_RGBA16F;
+      view.setUint16(offset, digit(base), true);
+      view.setUint16(offset + 2, digit(base >> 8), true);
+      view.setUint16(offset + 4, float32ToFloat16(-1), true);
+      view.setUint16(offset + 6, digit(base >> 16), true);
+    }
+    for (let frame = 0; frame < frames; frame++) {
+      const row = frame * width;
+      const active = group.find((bone) =>
+        visible(view, (row + bone * TEXELS_PER_BONE) * BYTES_PER_RGBA16F),
+      );
+      if (active === undefined) continue;
+      const offset = (base + frame) * BYTES_PER_RGBA16F;
+      view.setUint16(offset, digit(active), true);
+      view.setUint16(offset + 2, digit(active >> 8), true);
+      view.setUint16(offset + 4, float32ToFloat16(1), true);
+    }
   }
 };

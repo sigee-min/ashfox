@@ -24,7 +24,7 @@ import {
   TIME_EPSILON,
   type CrowdBatLayout,
 } from './crowdLayout';
-import { panelLinks, writePanelLinks } from './crowdPanels';
+import { panelGroups, writePanelLookup } from './crowdPanels';
 import { float32ToFloat16 } from './float16';
 import {
   animatedNodeIds,
@@ -456,15 +456,15 @@ export const bakeModelCrowdBat = (
     .filter((clip) => Object.values(clip.channels).some((ch) => ch.keys.length > 0))
     .sort((left, right) => compareText(left.name, right.name) || compareText(left.id, right.id));
   if (clips.length === 0) return null;
-  const links = panelLinks(skin.jointIds, rest.byId);
+  const panels = panelGroups(skin.jointIds, rest.byId);
   const layout = planCrowdBatLayout(
     clips,
     resolveBatFps(document, options),
     skin.jointIds.length,
-    links.size > 0,
+    panels.length,
   );
   const binary = renderBatBinary(rest, skin, layout);
-  writePanelLinks(binary, layout, links);
+  writePanelLookup(binary, layout, panels);
   const metadata = buildBatMetadata(layout, skin.normalScale);
   return {
     binary,
