@@ -1,5 +1,5 @@
 import type { StructureOp } from '../../../project/structure/contract';
-import { markSkippedOpRefs, resolveStructurePrefab } from './hygiene';
+import { markStaticRefs, resolveStructurePrefab } from './hygiene';
 import { runWeatherAndSocketOp } from './frameOps';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { composeFrames, failEval, mirrorFrame, stepOffset } from '../weather/weathering';
@@ -19,7 +19,7 @@ const handleRepeatOp = (
     );
   }
   if (count === 0) {
-    markSkippedOpRefs(ctx.state, ctx.ownerPath, op.ops);
+    markStaticRefs(ctx.state, ctx.ownerPath, op.ops);
     return;
   }
   for (let i = 0; i < count; i += 1) {

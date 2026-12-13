@@ -54,8 +54,9 @@ export type CardinalFacing = 'north' | 'south' | 'east' | 'west';
 export type BlockRotation = 0 | 90 | 180 | 270;
 export type MirrorAxis = 'x' | 'z';
 export type RepeatAxis = 'x' | 'y' | 'z';
-export type RoofStyle =
-  'gable' | 'hip' | 'pyramid' | 'spire' | 'flat_parapet' | 'cantilever' | 'armored_bulkhead';
+export const DECK_ROOF_STYLES = ['flat_parapet', 'cantilever', 'armored_bulkhead'] as const;
+export type DeckRoofStyle = (typeof DECK_ROOF_STYLES)[number];
+export type RoofStyle = 'gable' | 'hip' | 'pyramid' | 'spire' | DeckRoofStyle;
 export type RoofPitch = 'shallow' | 'standard' | 'steep';
 export type StairStyle = 'straight' | 'l_turn' | 'u_turn' | 'spiral';
 export type AcousticSpace = 'stone_hall' | 'timber_room' | 'small_chamber' | 'outdoor';

@@ -209,3 +209,72 @@ assert.throws(
     /"stray_stump"/.test(String(e.detail.actual)),
   'never-placed prefabs still fail unused-prefab hygiene',
 );
+
+const staticRoot = `ashfox 1
+structure gated_test {
+  import "lamp.ashfox" as lamp;
+  import "parts.ashfox" as parts;
+  size = (9b, 9b, 9b);
+  palette {
+    light = asset(lamp, "minecraft:lantern");
+    brick = "minecraft:bricks"; pane = "minecraft:glass";
+    base = "minecraft:stone"; shared = "minecraft:oak_planks";
+  }
+  place parts.live { at = (0b, 0b, 0b); rotate = 0; }
+  repeat { axis = x; count = 0;
+    set { at = (1b, 2b, 3b); block = light; }
+    roof { style = gable; from = (1b, 1b, 1b); to = (7b, 7b, 7b);
+      stair = base; ridge = base;
+      chimney { block = brick; }
+      dormer { wall = north; width = 1; height = 2; window = pane; }
+    }
+  }
+}`;
+const staticParts = `ashfox 1
+module parts {
+  export prefab live { set { at = (0b, 0b, 0b); block = base; } }
+  export prefab off { place helper { at = (0b, 0b, 0b); rotate = 0; } }
+  export prefab helper {
+    set { at = (1b, 0b, 0b); block = shared; }
+    place off { at = (0b, 0b, 0b); rotate = 0; }
+  }
+}`;
+const compileStatic = (root = staticRoot, parts = staticParts) => {
+  const units = unitsOf(root, gatedFile);
+  // The text grammar requires exports. The compiler also accepts units with private helpers.
+  const moduleUnit = parseStructureSource(parts, 'parts.ashfox');
+  units.set('parts.ashfox', {
+    ...moduleUnit,
+    prefabs: moduleUnit.prefabs.map((p) => ({ ...p, exported: p.id === 'live' || p.id === 'off' })),
+  });
+  return compileStructureUnits(gatedFile, units, {}, relPosix);
+};
+assert.equal(decodeStructureNbt(compileStatic().nbt).blocks.length, 1);
+for (const [root, parts, code] of [
+  [
+    staticRoot.replace('import "lamp', 'import "unused.ashfox" as unused; import "lamp'),
+    staticParts,
+    'structure.unused-import',
+  ],
+  [
+    staticRoot.replace('palette {', 'palette { unused = "minecraft:stone";'),
+    staticParts,
+    'structure.unused-palette',
+  ],
+  [
+    staticRoot,
+    staticParts.replace(
+      'prefab helper',
+      'prefab unused { set { at = (0b, 0b, 0b); block = base; } } export prefab helper',
+    ),
+    'structure.unused-prefab',
+  ],
+] as const) {
+  assert.throws(
+    () => compileStatic(root, parts),
+    (e: unknown) =>
+      e instanceof StructureInputError &&
+      e.detail.code === code &&
+      String(e.detail.actual).includes('unused'),
+  );
+}

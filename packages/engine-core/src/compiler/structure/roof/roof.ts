@@ -1,6 +1,8 @@
 import { failEval } from '../weather/weathering';
 import type {
   CardinalFacing,
+  DeckRoofStyle,
+  RoofStyle,
   IntVec3,
   RoofChimneySpec,
   RoofDormerSpec,
@@ -302,22 +304,12 @@ const maxCellY = (cells: readonly IntVec3[], fallback: number): number => {
   return peak;
 };
 
-const DECK_EMITTERS = {
+type DeckEmitter = typeof emitFlatParapetRoof;
+const DECK_EMITTERS: Readonly<Partial<Record<RoofStyle, DeckEmitter>>> = {
   flat_parapet: emitFlatParapetRoof,
   cantilever: emitCantileverRoof,
   armored_bulkhead: emitArmoredBulkheadRoof,
-} as const;
-
-const emitDeckStyle = (
-  op: RoofOpInput,
-  style: 'flat_parapet' | 'cantilever' | 'armored_bulkhead',
-  min: IntVec3,
-  max: IntVec3,
-  roofPut: VoxelSetter,
-  resolve: StateResolver,
-  ownerPath: string,
-  roofCells: IntVec3[],
-): void => DECK_EMITTERS[style]({ ...op, style }, min, max, roofPut, resolve, ownerPath, roofCells);
+} satisfies Record<DeckRoofStyle, DeckEmitter>;
 
 const emitSlopedBody = (
   op: RoofOpInput,
@@ -330,8 +322,9 @@ const emitSlopedBody = (
   ownerPath: string,
   roofCells: IntVec3[],
 ): void => {
-  if (op.style === 'flat_parapet' || op.style === 'cantilever' || op.style === 'armored_bulkhead') {
-    emitDeckStyle(op, op.style, min, max, roofPut, resolve, ownerPath, roofCells);
+  const emitDeck = DECK_EMITTERS[op.style];
+  if (emitDeck) {
+    emitDeck(op, min, max, roofPut, resolve, ownerPath, roofCells);
     return;
   }
   if (op.style === 'spire') {

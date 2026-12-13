@@ -3,6 +3,9 @@ import type {
   StructureOpeningMeta,
   StructureRoomMeta,
 } from '../../src/compiler/structure/contract';
+import { stageFacadeTarget } from '../../src/compiler/structure/ops/facade';
+import { createOpeningPlan } from '../../src/compiler/structure/ops/openingPlan';
+import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
 import { runFacadeOp } from '../../src/compiler/structure/ops/jigsaw';
 
 type Target = Parameters<typeof runFacadeOp>[1]['targets'][number];
@@ -99,7 +102,7 @@ for (const count of [32, 64]) {
   place([east], 0);
   assert.equal(candidates, 0);
   assert.throws(() => place([north], 0), /structure\.opening-overlap/);
-  assert.ok(candidates > 0);
+  assert.equal(candidates, 1);
 }
 
 {
@@ -114,4 +117,98 @@ for (const count of [32, 64]) {
   assert.throws(() => place([north], 0), /structure\.opening-overlap/);
   place([east, other], 0);
   assert.equal(output.length, 3);
+}
+
+const hall: StructureRoomMeta = {
+  name: 'hall',
+  kind: 'hall',
+  acousticSpace: 'timber_room',
+  enclosed: true,
+  from: [0, 0, 0],
+  to: [95, 4, 6],
+};
+const fail = (code: string, message: string): never => {
+  throw new Error(code + ' ' + message);
+};
+const target = {
+  room: hall,
+  wall: 'north',
+  ownerPath: 'fixture',
+  fail,
+  resolve: (state: string) => ({ state, assetAlias: null }),
+} as const;
+{
+  let writes = 0;
+  let generated = 0;
+  const cells = new Map();
+  const write = () => {
+    writes++;
+  };
+  const plan = createOpeningPlan({ cells, fail, put: write, carve: write });
+  const repeat = {
+    kind: 'window',
+    width: 1,
+    height: 1,
+    placement: { mode: 'repeat', count: 94, margin: 0 },
+    get hinge() {
+      generated++;
+      return undefined;
+    },
+  } as const;
+  assert.throws(
+    () =>
+      stageFacadeTarget(
+        target,
+        Array.from({ length: 1000 }, () => repeat),
+        plan,
+      ),
+    /opening-overlap .* at 1,2,0/,
+  );
+  assert.equal(generated, 2);
+  assert.equal(writes, 0);
+  assert.equal(cells.size, 0);
+}
+{
+  const at = (at: number, width: number) =>
+    ({ kind: 'window', width, height: 1, placement: { mode: 'at', at } }) as const;
+  const stage = (...specs: ReturnType<typeof at>[]) =>
+    stageFacadeTarget(
+      target,
+      specs,
+      createOpeningPlan({ cells: new Map(), fail, put: () => {}, carve: () => {} }),
+    );
+  assert.throws(() => stage(at(0, 3), at(2, 2)), /opening-overlap .* at 3,2,0/);
+  assert.throws(() => stage(at(8, 1), at(8, 1), at(1, 1), at(1, 1)), /opening-overlap .* at 2,2,0/);
+  assert.deepEqual(
+    stage(at(3, 2), at(0, 3)).map((m) => m.from[0]),
+    [1, 4],
+  );
+}
+for (const count of [64, 128]) {
+  const index = createRoomIndex([64, 10, 64]);
+  let reads = 0;
+  for (let i = 0; i < count; i++) {
+    const x = (i % 16) * 4,
+      z = Math.floor(i / 16) * 4;
+    const room: StructureRoomMeta = {
+      ...hall,
+      name: String(i),
+      from: [x, 0, z],
+      to: [x + 3, 4, z + 3],
+    };
+    assert.equal(index.overlappingRoom(room), undefined);
+    index.registerRoom(room);
+    const { from } = room;
+    Object.defineProperty(room, 'from', {
+      get() {
+        reads++;
+        return from;
+      },
+    });
+  }
+  assert.equal(reads, 0);
+  assert.equal(index.overlappingRoom({ from: [0, 4, 0], to: [3, 8, 3] }), undefined);
+  const lastZ = (count / 16) * 4 - 1;
+  assert.equal(index.overlappingRoom({ from: [0, 0, lastZ], to: [3, 4, lastZ + 3] }), undefined);
+  assert.equal(index.overlappingRoom({ from: [1, 1, 1], to: [8, 5, 8] })?.name, '0');
 }
