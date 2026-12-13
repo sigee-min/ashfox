@@ -7,7 +7,12 @@ import { DEFAULT_TRAITS, LANGUAGE_SCHEMAS } from '../../src/project/program/synt
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure/parse';
 import { compileDirectoryWorkspace } from '../support/camera';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
+const metal = 'std/core/material/metal';
+const std = new Map([
+  [metal, readFileSync(resolve(__dirname, '../../../', virtualLibraryLogicalPath(metal)), 'utf8')],
+]);
 const compile = (source: string, name: string, packageName = 'demo') => {
   const path = (name === 'sample' ? 'structures/' : 'models/') + name + '.ashfox';
   const config = JSON.stringify({
@@ -32,7 +37,7 @@ const compile = (source: string, name: string, packageName = 'demo') => {
     build: { directory: 'dist/build' },
     exports: [],
   });
-  const result = compileDirectoryWorkspace(config, [{ path: 'assets/' + path, source }]);
+  const result = compileDirectoryWorkspace(config, [{ path: 'assets/' + path, source }], std);
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
   const product = result.products[0]!;
   assert.ok(product.kind === 'model' || product.kind === 'structure');
@@ -43,8 +48,8 @@ const source = readFileSync(
   resolve(__dirname, '../../../../docs/showcase/assets/models/props/tide_light.ashfox'),
   'utf8',
 );
-const model = (traits: string) =>
-  compile(source.replace(/traits \{[^}]+\}/, traits), 'village_lantern');
+const lantern = (traits: string) => source.replace(/traits\s*\{[^}]+\}/, traits);
+const model = (traits: string) => compile(lantern(traits), 'village_lantern');
 const defaults = model('');
 assert.equal(defaults.kind, 'model');
 const profile = defaults.assetProfile;
@@ -120,7 +125,7 @@ assert.deepEqual(built.structure.nbt, plain.structure.nbt);
 assert.deepEqual(built.structure.playableMeta, plain.structure.playableMeta);
 
 for (const [name, authored] of [
-  ['village_lantern', source.replace(/traits \{[^}]+\}/, block)],
+  ['village_lantern', lantern(block)],
   ['sample', structure(block)],
 ] as const) {
   const candidates = ['north', 'south'].map((pkg) => {
