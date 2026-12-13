@@ -7,6 +7,7 @@ import { waitForMeshoptEncoder } from '@ashfox/engine-core';
 import { LOOK_QUALITY_TIERS } from '@ashfox/engine-core/exports/worldSdk';
 import { build, type BuildOptions } from 'esbuild';
 import { deriveTimeStages } from '../../../../packages/engine-core/src/compiler/world/atmoLook';
+import { captureWorldState } from '../../../../packages/render-core/src/captureStages';
 import { presetLook } from '../../src/observe/studioLook';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import { DEFAULT_VIEW, readRenderControls } from '@ashfox/render-core/observation/contract';
@@ -57,42 +58,26 @@ world tidal_glass {
   }
 }`;
 
-async function checkStagePolicy(
-  asset: Awaited<ReturnType<typeof prepareObservation>>,
-  browser: ChromeRenderer,
-  signal: AbortSignal,
-): Promise<void> {
-  const view = asset.worldView;
-  assert.ok(view);
-  const bundle = view.bundles.get('sunset')!;
-  const manifest = JSON.parse(bundle.manifestJson);
-  const original = view.world.look;
+// Profile policy only changes metadata. Exercise it without reloading and drawing
+// a second world per profile. The real sunset and reset frames check the renderer.
+function checkStagePolicy(original: ReturnType<typeof presetLook>): void {
   const override = presetLook('golden_hour');
   const urbanStages = deriveTimeStages(override, true);
   assert.notDeepEqual(urbanStages, deriveTimeStages(override));
   for (const atmosphereProfile of ['modern_urban', 'harbor_after_rain']) {
     const worldState = {
-      ...manifest.worldState,
       atmosphereProfile,
       urbanStageLighting: true,
+      defaultStage: original.anchorStage,
       timeStages: deriveTimeStages(original, true),
     };
-    const urbanBundle = { ...bundle, manifestJson: JSON.stringify({ ...manifest, worldState }) };
-    const bundles = new Map(view.bundles);
-    for (const name of ['sunset', 'reset']) bundles.set(name, urbanBundle);
-    const urbanAsset = { ...asset, worldView: { ...view, bundles } };
-    await renderMedia(urbanAsset, 'sunset', browser, signal);
-    assert.deepEqual(await browser.evaluate('AshfoxObserver.stages()'), {
-      atmosphereProfile,
+    const snapshot = structuredClone(worldState);
+    assert.deepEqual(captureWorldState(worldState, override), {
+      ...snapshot,
       defaultStage: override.anchorStage,
       timeStages: urbanStages,
     });
-    await renderMedia(urbanAsset, 'reset', browser, signal);
-    assert.deepEqual(await browser.evaluate('AshfoxObserver.stages()'), {
-      atmosphereProfile,
-      defaultStage: original.anchorStage,
-      timeStages: worldState.timeStages,
-    });
+    assert.deepEqual(captureWorldState(worldState, undefined), snapshot);
   }
 }
 
@@ -196,10 +181,11 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
       name === 'flags' ? controls : undefined,
     );
     frames.push(createHash('sha256').update(media.bytes).digest('hex'));
-    if (name === 'sunset') {
+    if (name === 'sunset' || name === 'reset') {
+      const expected = name === 'sunset' ? presetLook('golden_hour') : asset.worldView.world.look;
       assert.deepEqual(await browser.evaluate('AshfoxObserver.stages()'), {
-        defaultStage: 'golden_hour',
-        timeStages: deriveTimeStages(presetLook('golden_hour')),
+        defaultStage: expected.anchorStage,
+        timeStages: deriveTimeStages(expected),
       });
     }
     const preset = name === 'sunset' || name === 'flags' ? 'golden_hour' : null;
@@ -226,7 +212,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<void>
   assert.notEqual(frames[3], frames[0]);
   assert.equal(frames[4], frames[3]);
   assert.equal(frames[5], frames[0]);
-  await checkStagePolicy(asset, browser, signal);
+  checkStagePolicy(asset.worldView.world.look);
 }
 
 async function run(): Promise<void> {

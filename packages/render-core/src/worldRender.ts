@@ -1,5 +1,5 @@
 import { atmosphereFromLook } from '../../../packages/library/sdk/spec/lookAtmosphere';
-import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
+import { captureWorldState } from './captureStages';
 import { puddleTargetFor } from '../../../packages/library/sdk/spec/wetness';
 import * as THREE from 'three';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -156,24 +156,6 @@ const pinWorldPrecision = (root: THREE.Object3D): void => {
     else if (material instanceof THREE.Material) pin(material);
   });
 };
-
-type CaptureStages = Pick<
-  AshfoxWorldStateMeta,
-  'defaultStage' | 'timeStages' | 'urbanStageLighting'
->;
-
-function captureWorldState<T extends CaptureStages>(
-  state: T,
-  look: WorldObservationPayload['resolvedLook'],
-) {
-  return look
-    ? {
-        ...state,
-        defaultStage: look.anchorStage,
-        timeStages: deriveTimeStages(look, state.urbanStageLighting),
-      }
-    : state;
-}
 
 class ObservationWorld {
   private stage = new ObservationStage();
