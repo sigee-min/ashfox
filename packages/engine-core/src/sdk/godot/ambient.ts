@@ -7,6 +7,7 @@ import {
   AMBIENT_PRESET_IDS,
 } from '../../../../../packages/library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../../packages/library/sdk/spec/look';
+import { injectRequiredMarker } from '../worldWire';
 import type { SdkMajor } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 
@@ -57,9 +58,22 @@ export const ambientTypes = (major: SdkMajor<'godot'>, bake: string): string => 
     .join('\n');
 };
 
+export const ambientClasses = (major: SdkMajor<'godot'>): string =>
+  [
+    readSdkCoreFile('godot', 'particle_budget.gd'),
+    injectRequiredMarker(
+      readSdkAdapterFile('godot', major, 'volume.gd'),
+      '# @ashfox:volume-frame',
+      readSdkCoreFile('godot', 'volume_frame.gd').trimEnd(),
+      'volume.gd',
+    ),
+  ].join('\n');
+
 export const ambientRuntime = (major: SdkMajor<'godot'>): string =>
   [
+    readSdkAdapterFile('godot', major, 'particles.gd'),
     readSdkCoreFile('godot', 'ambient.gd'),
     readSdkCoreFile('godot', 'precipitation.gd'),
+    readSdkCoreFile('godot', 'scattering.gd'),
     readSdkAdapterFile('godot', major, 'scattering.gd'),
   ].join('\n');

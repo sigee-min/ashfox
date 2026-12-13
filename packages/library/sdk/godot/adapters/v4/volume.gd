@@ -6,29 +6,14 @@ class AmbientVolume extends CompositorEffect:
 	var _input := RID()
 	var _target := RID()
 	var _size := Vector2i.ZERO
-	var _lock := Mutex.new()
-	var _snapshot := PackedFloat32Array()
-	var _scale := 0.0
-	var _frame := 0
-	var _dispatches := 0
 	var _failed := false
 
-	func dispatches() -> int:
-		_lock.lock()
-		var result := _dispatches
-		_lock.unlock()
-		return result
+# @ashfox:volume-frame
 
 	func _init() -> void:
 		effect_callback_type = EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT
 		access_resolved_depth = true
 		access_resolved_color = true
-
-	func publish(data: PackedFloat32Array, scale: float) -> void:
-		_lock.lock()
-		_snapshot = data
-		_scale = scale
-		_lock.unlock()
 
 	func _prepare(size: Vector2i, bytes: int) -> bool:
 		if _failed:
@@ -89,9 +74,7 @@ class AmbientVolume extends CompositorEffect:
 			if index == 0:
 				_device.compute_list_add_barrier(list)
 		_device.compute_list_end()
-		_lock.lock()
-		_dispatches += 1
-		_lock.unlock()
+		_record_dispatch()
 
 	func _render_callback(_kind: int, render_data: RenderData) -> void:
 		_lock.lock()
@@ -107,33 +90,11 @@ class AmbientVolume extends CompositorEffect:
 		if not _prepare(size, data.size() * 4):
 			return
 		var scene := render_data.get_render_scene_data()
-		var view := scene.get_cam_transform().affine_inverse()
-		var camera := scene.get_cam_transform()
-		data[32] = camera.basis.x.y
-		data[33] = camera.basis.y.y
-		data[34] = camera.basis.z.y
-		data[35] = camera.origin.y - data[35]
-		_transform(data, 36, Transform3D(view.basis, Vector3.ZERO))
-		data[47] = (_frame + 0.5) / VOLUME_JITTER
-		_frame = (_frame + 1) % VOLUME_JITTER
-		for i in range(int(data[50])):
-			_transform(data, 52 + i * 8, view)
+		_apply_view(data, scene.get_cam_transform())
 		for eye in range(buffers.get_view_count()):
 			var projection := scene.get_view_projection(eye)
-			_matrix(data, 0, projection)
-			_matrix(data, 16, projection.inverse())
+			_apply_projection(data, projection)
 			_dispatch(buffers, eye, data)
-
-	static func _transform(data: PackedFloat32Array, index: int, transform: Transform3D) -> void:
-		var p := transform * Vector3(data[index], data[index+1], data[index+2])
-		data[index] = p.x
-		data[index+1] = p.y
-		data[index+2] = p.z
-
-	static func _matrix(data: PackedFloat32Array, index: int, matrix: Projection) -> void:
-		for col in range(4):
-			for row in range(4):
-				data[index + col * 4 + row] = matrix[col][row]
 
 	func release() -> void:
 		enabled = false

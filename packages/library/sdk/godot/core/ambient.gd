@@ -96,12 +96,12 @@
 			_vfx_shaders[variant] = shader
 		mat.shader = _vfx_shaders[variant]
 		if not weather:
-			mat.set_shader_parameter("emitters", _vfx_texture)
-			mat.set_shader_parameter("sprite", PARTICLE_SPRITES.find(preset.sprite))
-			mat.set_shader_parameter("additive", variant == "additive")
-			mat.set_shader_parameter("soft", _tier.ambientSoft)
-			mat.set_shader_parameter("near_fade", Vector2(PARTICLE_NEAR[0], PARTICLE_NEAR[1]))
-			mat.set_shader_parameter("curl_frequency", PARTICLE_CURL)
+			_set_particle_param(mat, "emitters", _vfx_texture)
+			_set_particle_param(mat, "sprite", PARTICLE_SPRITES.find(preset.sprite))
+			_set_particle_param(mat, "additive", variant == "additive")
+			_set_particle_param(mat, "soft", _tier.ambientSoft)
+			_set_particle_param(mat, "near_fade", Vector2(PARTICLE_NEAR[0], PARTICLE_NEAR[1]))
+			_set_particle_param(mat, "curl_frequency", PARTICLE_CURL)
 			if _tier.ambientLit:
 				_track_point_receiver(mat)
 		node.material_override = mat
@@ -120,10 +120,10 @@
 		node.custom_aabb = AABB(eye - Vector3.ONE * radius, Vector3.ONE * radius * 2.0)
 		var mat := node.material_override as ShaderMaterial
 		if mat.shader == _vfx_shaders.get("weather"):
-			mat.set_shader_parameter("clock_s", _weather_time)
+			_set_particle_param(mat, "clock_s", _weather_time)
 		else:
-			mat.set_shader_parameter("clock_s", _vfx_time)
-			mat.set_shader_parameter("wind", _weather_wind)
+			_set_particle_param(mat, "clock_s", _vfx_time)
+			_set_particle_param(mat, "wind", _weather_wind)
 		node.visible = true
 
 	func _ambient_demand(eye: Vector3, groups: Dictionary) -> Array:

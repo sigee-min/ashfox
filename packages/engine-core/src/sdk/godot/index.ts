@@ -2,7 +2,7 @@ import {
   MAX_CROWD_BAT_AXIS_TEXELS,
   MAX_CROWD_BAT_BYTES,
 } from '../../export/targets/gltf/animation/crowdLayout';
-import { ambientTypes, ambientRuntime } from './ambient';
+import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
 import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -87,7 +87,7 @@ const composeCore = (name: string, parts: readonly string[]): string =>
   );
 
 const composePointLights = (major: SdkMajor<'godot'>): string =>
-  ['point_rank', 'casters'].reduce(
+  ['point_lights', 'point_rank', 'casters'].reduce(
     (source, part) =>
       injectRequiredMarker(
         source,
@@ -112,12 +112,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     'world_chunks',
     'world_queries',
   ])
-    .replace(
-      '# @ashfox:ambient-types',
-      readSdkCoreFile('godot', 'particle_budget.gd') +
-        '\n' +
-        readSdkAdapterFile('godot', major, 'volume.gd'),
-    )
+    .replace('# @ashfox:ambient-types', ambientClasses(major))
     .replace('# @ashfox:ambient-runtime', ambientRuntime(major))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))

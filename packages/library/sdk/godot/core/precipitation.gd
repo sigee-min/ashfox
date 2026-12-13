@@ -77,15 +77,15 @@
 			sky = sky.lerp(_aerial_sky_color.srgb_to_linear() * maxf(0.3, sky.get_luminance()), 0.45)
 		color *= sky
 		color.a = p.alphaStart * intensity
-		mat.set_shader_parameter("mode", ["rain", "snow", "splash"].find(kind))
-		mat.set_shader_parameter("tint", color)
-		mat.set_shader_parameter("half_size", size)
-		mat.set_shader_parameter("origin", eye - Vector3(15, 6, 15))
-		mat.set_shader_parameter("velocity", Vector3(_weather_wind.x * p.windCoupling, minf(-6.0 if rain else -0.6, p.buoyancy), _weather_wind.y * p.windCoupling))
-		mat.set_shader_parameter("curl", p.curlStrength)
-		mat.set_shader_parameter("columns", _columns)
-		mat.set_shader_parameter("map_bounds", Vector4(_column_origin.x, _column_origin.y, _column_range.x, _column_range.y))
-		mat.set_shader_parameter("span", COLUMN_SPAN)
+		_set_particle_param(mat, "mode", ["rain", "snow", "splash"].find(kind))
+		_set_particle_param(mat, "tint", color)
+		_set_particle_param(mat, "half_size", size)
+		_set_particle_param(mat, "origin", eye - Vector3(15, 6, 15))
+		_set_particle_param(mat, "velocity", Vector3(_weather_wind.x * p.windCoupling, minf(-6.0 if rain else -0.6, p.buoyancy), _weather_wind.y * p.windCoupling))
+		_set_particle_param(mat, "curl", p.curlStrength)
+		_set_particle_param(mat, "columns", _columns)
+		_set_particle_param(mat, "map_bounds", Vector4(_column_origin.x, _column_origin.y, _column_range.x, _column_range.y))
+		_set_particle_param(mat, "span", COLUMN_SPAN)
 
 	func _draw_weather(eye: Vector3) -> Array:
 		var rain := _wet_rain_intensity >= _snow
