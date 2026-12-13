@@ -305,6 +305,10 @@ export const compileRoadNetwork = (
     source.terrain.seaLevel,
   );
   const bridgePlans: ResolvedBridgePlan[] = [];
-  const roads = routed.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridgePlans, approaches));
+  // Bank locks guide initial grading only. Connected decks can later raise those banks.
+  const grading = { ...ctx, lockedPads: lockedPads.slice() };
+  const roads = routed.map((entry) =>
+    gradeSingleRoutedEntry(grading, entry, bridgePlans, approaches, lockedPads),
+  );
   return { roads, bridgePlans, approaches };
 };

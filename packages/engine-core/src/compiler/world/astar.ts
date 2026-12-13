@@ -300,6 +300,7 @@ const smoothUnlockedHeights = (
 export const sampleAndClampPolyline = (
   pts: readonly (readonly [number, number])[],
   opts: SampleOptions,
+  fixedPads = opts.lockedPads,
 ) => {
   const inlandFloors: number[] = [];
   const init = pts.map(([x, z]) => buildInitialPolyPoint(x, z, opts, inlandFloors));
@@ -310,7 +311,11 @@ export const sampleAndClampPolyline = (
   clampPolylineSlopes(out, limit, locked);
   smoothUnlockedHeights(out, locked);
   clampPolylineSlopes(out, limit, locked, opts.maxSlope > 0.3 ? inlandFloors : []);
-  return { points: out, constraints: { locked, floors: inlandFloors } };
+  const fixed = { ...opts, lockedPads: fixedPads };
+  const protectedPoints = init.map(
+    (r, i) => r.isTunnel || (locked[i]! && isLockedPoint(r.pt, fixed, first, last)),
+  );
+  return { points: out, constraints: { locked: protectedPoints, floors: inlandFloors } };
 };
 
 const markMaskDisc = (

@@ -227,9 +227,10 @@ const gradeRoutedPolyline = (
   opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch | undefined,
+  fixedPads: Uint8Array,
 ) => {
   scratch?.charge(entry, pts2d, 'resolved');
-  const { points, constraints } = sampleAndClampPolyline(pts2d, opts);
+  const { points, constraints } = sampleAndClampPolyline(pts2d, opts, fixedPads);
   const stampCtx = scratch ? buildRoadStampContext(entry, opts, decks, scratch) : undefined;
   let actualMaxSlope = 0;
   for (let i = 1; i < points.length; i += 1) {
@@ -264,6 +265,7 @@ export const gradeSingleRoutedEntry = (
   entry: RoutedEntry,
   allBridges: ResolvedBridgePlan[],
   approaches: Map<string, ApproachConstraints>,
+  fixedPads = ctx.lockedPads,
 ): WorldCompiledRoad => {
   const { item, waypoints } = entry;
   const { kind, routeKind } = roadTraits(entry);
@@ -275,6 +277,7 @@ export const gradeSingleRoutedEntry = (
     opts,
     toDeckFootprints(plans),
     opts.gradeTerrain ? getRoadGradeScratch(ctx) : undefined,
+    fixedPads,
   );
   if (plans.length) approaches.set(item.name, graded.constraints);
   return {

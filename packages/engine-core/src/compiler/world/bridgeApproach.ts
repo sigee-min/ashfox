@@ -166,6 +166,35 @@ const stampApproachTerrain = (
   stampExactAbutmentLip(env);
 };
 
+// Fit a ramp from the gate centre before pinning the rest of its level apron.
+// This keeps the full approach run available when selecting voxel transitions.
+const gradeGateRamp = (
+  pts: [number, number, number][],
+  locked: boolean[],
+  constraints: ApproachConstraints,
+  road: WorldCompiledRoad,
+  limit: number,
+) => {
+  const apron: number[] = [];
+  const releaseApron = (start: number, step: number) => {
+    if (!constraints.locked[start]) return;
+    for (let i = start + step; constraints.locked[i] && pts[i]![1] === pts[start]![1]; i += step) {
+      apron.push(i);
+      locked[i] = false;
+    }
+  };
+  releaseApron(0, 1);
+  releaseApron(pts.length - 1, -1);
+  clampPolylineSlopes(pts, limit, locked, constraints.floors);
+  if (!apron.length) return;
+  // Restore every pad exactly, then bound the join by the authored slope.
+  for (const i of apron) {
+    pts[i]![1] = road.points[i]![1];
+    locked[i] = true;
+  }
+  clampPolylineSlopes(pts, road.maxSlopeLimit, locked, constraints.floors);
+};
+
 const gradeSingleRoadApproaches = (
   road: WorldCompiledRoad,
   constraints: ApproachConstraints,
@@ -173,7 +202,7 @@ const gradeSingleRoadApproaches = (
 ): WorldCompiledRoad => {
   const { points: pts, locked } = projectRoadDecks(road, env.own, constraints.locked);
   const limit = Math.min(0.24, road.maxSlopeLimit * 0.78);
-  clampPolylineSlopes(pts, limit, locked, constraints.floors);
+  gradeGateRamp(pts, locked, constraints, road, limit);
   // Stamp the graded profile before rounding for output. Rounding can move a
   // segment across a voxel midpoint or flag an untouched sample as changed.
   const changed = pts.map((p, i) => p[1] !== road.points[i]![1]);

@@ -56,6 +56,14 @@ const verifyAlignment = () => {
   const pts = Array.from({ length: 41 }, (_, i) => [i - 20, 0] as const);
   const plan = { at: [0, 1], direction: [1, 0], span: 8, width: 4 } as const;
   const other = { ...plan, at: [0, -1] as const };
+  const gates = [
+    [-4, 4],
+    [0, 0],
+    [4, 4],
+  ] as const;
+  const aligned = straightenBridgeDeckPoints(gates, [plan]);
+  assert.deepEqual(aligned[0], gates[0]);
+  assert.deepEqual(aligned[aligned.length - 1], gates[2]);
   const single = straightenBridgeDeckPoints(pts, [plan]);
   assert.equal(single.length, 39);
   assert.deepEqual(single[19], [0, 1]);
