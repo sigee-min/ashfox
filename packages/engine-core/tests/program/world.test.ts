@@ -1,3 +1,5 @@
+import { gradeBridgeApproaches } from '../../src/compiler/world/bridgeApproach';
+import { clampPolylineSlopes } from '../../src/compiler/world/roadSlope';
 import assert from 'node:assert/strict';
 import { PLAYABLE_WORLD } from '../support/sealworlds';
 import { hamletFiles, HAMLET_WORLD_PATH } from '../support/hamlet';
@@ -142,4 +144,107 @@ assert.ok(
 );
 verifyWorld(paired);
 for (const id of showcaseEntryNames('worlds')) verifyWorld(compileShowcaseWorld(id));
+
+{
+  const points = [
+    [-10, 5, 0],
+    [0, 5, 0],
+    [10, 5, 0],
+    [10, 5, -10],
+    [0, 5, -10],
+    [0, 5, 0],
+    [0, 5, 10],
+  ] as const;
+  const original = structuredClone(points);
+  const mask = new Float32Array(21 * 21);
+  const [graded] = gradeBridgeApproaches(
+    [
+      {
+        name: 'loop',
+        width: 2,
+        kind: 'road',
+        surface: 'dirt',
+        maxSlopeLimit: 0.4,
+        actualMaxSlope: 0,
+        points,
+      },
+    ],
+    [
+      {
+        name: 'span',
+        roadName: 'loop',
+        position: [0, 6, 0],
+        direction: [1, 0],
+        span: 4,
+        width: 2,
+        deckEnds: [5, 5],
+        style: 'arch',
+      },
+    ],
+    new Float32Array(mask.length).fill(5),
+    new Float32Array(mask.length),
+    0,
+    mask,
+    21,
+    20,
+  );
+  assert.deepEqual(
+    graded!.points.map((p) => p[1]),
+    [5, 6, 5, 5, 5, 5, 5],
+  );
+  assert.deepEqual(points, original);
+  assert.ok(mask[10 * 21 + 3]! > 0, 'deck height change stamps the long approach beyond the lip');
+}
+
+type Point = [number, number, number];
+for (const rise of [0, 0.2]) {
+  let visits = 0;
+  const points = Array.from({ length: 5 }, (_, i): Point => [i, rise * i, 0]);
+  Object.defineProperty(points[2]!, 0, {
+    get() {
+      visits++;
+      return 2;
+    },
+  });
+  clampPolylineSlopes(points, 0.25, []);
+  assert.equal(visits, 6, 'one length scan and one forward/backward pair');
+}
+
+// Compare with the fixed sixteen-pair solver on adjacent locks, coincident points
+// and spans whose endpoint rise exceeds the nominal grade.
+const referenceSpan = (points: Point[], start: number, end: number) => {
+  const length = points[end]![0] - points[start]![0];
+  const rise = Math.abs(points[end]![1] - points[start]![1]);
+  const limit = length > 1e-3 ? Math.max(0.25, (rise / length) * 1.001) : 0.25;
+  for (let pass = 0; pass < 16; pass++) {
+    for (const step of [1, -1]) {
+      const [a, b] = step === 1 ? ([start, end] as const) : ([end, start] as const);
+      for (let i = a + step; i !== b; i += step) {
+        const p = points[i]!,
+          prev = points[i - step]!;
+        const d = Math.abs(p[0] - prev[0]) * limit;
+        p[1] = Math.max(prev[1] - d, Math.min(prev[1] + d, p[1]));
+      }
+    }
+  }
+};
+{
+  let seed = 123;
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0);
+  for (let trial = 0; trial < 80; trial++) {
+    let x = 0;
+    const points = Array.from({ length: 15 }, (): Point => [(x += next() % 3), next() % 40, 0]);
+    const expected = structuredClone(points);
+    const locks = points.map((_, i) => i === 1 || i === 2 || next() % 5 === 0);
+    let start = 0;
+    for (let end = 1; end < points.length; end++) {
+      if (!locks[end] && end !== points.length - 1) continue;
+      referenceSpan(expected, start, end);
+      start = end;
+    }
+    clampPolylineSlopes(points, 0.25, locks);
+    assert.deepEqual(points, expected);
+  }
+}
+
 console.log('world showcase tests ok');

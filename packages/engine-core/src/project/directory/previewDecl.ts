@@ -22,7 +22,14 @@ import {
   type WorldTimeStage,
 } from '../../../../../packages/library/sdk/spec/timeStages';
 
-import { type DeclSchema, type FieldType, type LanguageUnit } from '@ashfox/internal-contracts';
+import {
+  readLiteral,
+  literalExpression,
+  readDeclaration,
+  type DeclSchema,
+  type FieldType,
+  type LanguageUnit,
+} from '@ashfox/internal-contracts';
 
 export type DeclaredAssetKind = Exclude<LanguageUnit, 'module'>;
 
@@ -142,6 +149,42 @@ export const modelPreviewSchema: DeclSchema = Object.freeze({
     ),
   ),
 });
+const assertNonempty = (key: string, value: unknown, file: string, span?: SourceSpan): void => {
+  if (typeof value !== 'string' || !value.length)
+    failDecl(file, `Preview field ${key} must be nonempty string`, span);
+};
+
+/** Model tokens retain exact decimal inputs until the schema accepts them. */
+export class ModelPreview implements RawDeclaredPreview {
+  readonly properties: RawDeclaredPreview['properties'];
+  constructor(
+    readonly name: string,
+    block: Parameters<typeof readDeclaration>[1],
+    readonly fieldSpans: Readonly<Record<string, SourceSpan>>,
+    readonly camera: CameraOverrides | undefined,
+    file: string,
+  ) {
+    const result = readDeclaration(modelPreviewSchema, block, {
+      schemas: {},
+      imports: new Set(),
+    });
+    const error = result.diagnostics[0];
+    if (error)
+      failDecl(
+        file,
+        error.message +
+          (error.suggestions?.length ? ' Did you mean "' + error.suggestions[0] + '"?' : ''),
+        error.span,
+      );
+
+    this.properties = Object.freeze(result.value!);
+    for (const [key, value] of Object.entries(this.properties)) {
+      if (previewFields[key]!.type.kind === 'string')
+        assertNonempty(key, value, file, fieldSpans[key]);
+    }
+    Object.freeze(this);
+  }
+}
 const KNOWN_PREVIEW_KEYS = new Set([...Object.keys(previewFields), 'position', 'target']);
 export const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
   if (key === 'fov') failDecl(file, 'preview fov is removed; use camera { fov = … }', span);
@@ -163,32 +206,15 @@ const validatePreviewValue = (
   file: string,
   span?: SourceSpan,
 ): unknown => {
-  if (key in PREVIEW_ENUMS) {
-    const allowed = PREVIEW_ENUMS[key as keyof typeof PREVIEW_ENUMS] as readonly string[];
-    if (typeof val !== 'string' || !allowed.includes(val)) {
-      failDecl(file, `Invalid ${key} "${String(val)}"`, span);
-    }
+  const type = previewFields[key]!.type;
+  if (type.kind === 'string') {
+    assertNonempty(key, val, file, span);
     return val;
   }
-  if (key in PREVIEW_NUMERIC_RANGES) {
-    const [min, max, isInt] = PREVIEW_NUMERIC_RANGES[key]!;
-    const ok =
-      typeof val === 'number' &&
-      Number.isFinite(val) &&
-      val >= min &&
-      val <= max &&
-      (!isInt || Number.isInteger(val));
-    if (!ok) failDecl(file, `Preview field ${key} out of range`, span);
-    return val;
-  }
-  if (['wireframe', 'skeleton', 'textures'].includes(key)) {
-    if (typeof val !== 'boolean') failDecl(file, `Preview field ${key} must be boolean`, span);
-    return val;
-  }
-  if (typeof val !== 'string' || !val.length) {
-    failDecl(file, `Preview field ${key} must be nonempty string`, span);
-  }
-  return val;
+  if (readLiteral(type, literalExpression(val)).value) return val;
+  if (type.kind === 'enum') failDecl(file, `Invalid ${key} "${String(val)}"`, span);
+  if (type.kind === 'bool') failDecl(file, `Preview field ${key} must be boolean`, span);
+  failDecl(file, `Preview field ${key} out of range`, span);
 };
 
 const VIEW_CAMERA_KEYS = new Set(['camera', 'azimuth', 'elevation', 'zoom']);
@@ -293,8 +319,6 @@ const WORLD_SUPPORTED_CAMERAS = new Set(['perspective', 'top', 'front', 'back', 
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 
 const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void => {
-  if (out.sheet !== undefined)
-    failDecl(file, `world preview does not support sheet = "${out.sheet}"`);
   if (out.fps !== undefined || out.duration !== undefined)
     failDecl(file, 'world preview does not support fps or duration');
   if (out.background !== undefined && !WORLD_SUPPORTED_BACKGROUNDS.has(out.background))
@@ -311,30 +335,59 @@ type CapturePreviewOptions = Pick<DeclaredPreviewSpec, 'sheet' | 'texture' | 'mo
 
 interface CapturePreviewFailure {
   readonly field: keyof DeclaredPreviewSpec;
+  readonly observationMessage: string;
   readonly message: string;
 }
 
-/** The supported GIF capture combinations, shared by declarations and observation adapters. */
+const captureError = (
+  field: keyof DeclaredPreviewSpec,
+  message: string,
+  observationMessage = message,
+): CapturePreviewFailure => ({ field, message, observationMessage });
+
+const sheetFailure = (
+  kind: DeclaredAssetKind,
+  sheet: DeclaredPreviewSpec['sheet'],
+): CapturePreviewFailure | null => {
+  if (sheet === undefined) return null;
+  if (kind === 'world')
+    return captureError('sheet', `world preview does not support sheet = "${sheet}"`);
+  if (sheet === 'turnaround' && kind !== 'model' && kind !== 'structure')
+    return captureError(
+      'sheet',
+      'sheet turnaround requires model or structure asset',
+      'sheet turnaround requires a model or structure',
+    );
+  if ((sheet === 'exterior' || sheet === 'cutaway' || sheet === 'interior') && kind !== 'structure')
+    return captureError(
+      'sheet',
+      `sheet ${sheet} requires structure asset`,
+      `sheet ${sheet} requires a structure source`,
+    );
+  return null;
+};
+
+/** Capture combinations shared by declarations and observation adapters. */
 export const validateCapturePreview = (
   kind: DeclaredAssetKind,
   gif: boolean,
   view: CapturePreviewOptions,
 ): CapturePreviewFailure | null => {
-  if (!gif) return null;
+  if (!gif) return sheetFailure(kind, view.sheet);
   if (kind !== 'model' && kind !== 'structure' && kind !== 'vfx') {
-    return { field: 'kind', message: `${kind} preview does not support kind = "gif"` };
+    return captureError('kind', `${kind} preview does not support kind = "gif"`);
   }
   if (view.sheet !== undefined) {
-    return { field: 'sheet', message: 'preview with kind = "gif" cannot specify sheet' };
+    return captureError('sheet', 'preview with kind = "gif" cannot specify sheet');
   }
   if (view.texture !== undefined) {
-    return { field: 'texture', message: 'preview with kind = "gif" does not support texture' };
+    return captureError('texture', 'preview with kind = "gif" does not support texture');
   }
   if (kind === 'model' && (view.mode ?? 'motion') === 'motion' && !view.clip) {
-    return {
-      field: view.mode === undefined ? 'kind' : 'mode',
-      message: 'model motion GIF requires a clip',
-    };
+    return captureError(
+      view.mode === undefined ? 'kind' : 'mode',
+      'model motion GIF requires a clip',
+    );
   }
   return null;
 };
@@ -347,6 +400,13 @@ const assertCameraBlockKind = (
   raw: RawDeclaredPreview,
   file: string,
 ): void => {
+  if (kind === 'world' && raw.properties.camera === 'top' && raw.camera) {
+    const field = ['fov', 'aperture', 'focus', 'distance', 'max_coc_px'].find((key) =>
+      Object.hasOwn(raw.camera!, key),
+    );
+    if (field)
+      failDecl(file, `Top-down maps do not support camera.${field}`, previewSpan(raw, 'camera'));
+  }
   if (raw.camera && kind !== 'world' && kind !== 'model' && kind !== 'structure') {
     failDecl(file, 'camera block requires world, model or structure', previewSpan(raw, ''));
   }
@@ -366,9 +426,13 @@ export const validateSinglePreview = (
   seen.add(raw.name);
   const out: MutablePreview = { name: raw.name };
   assertCameraBlockKind(kind, raw, file);
-  for (const [key, val] of Object.entries(raw.properties)) {
-    const span = previewSpan(raw, key);
-    Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
+  if (kind === 'model' && raw instanceof ModelPreview) {
+    Object.assign(out, raw.properties);
+  } else {
+    for (const [key, val] of Object.entries(raw.properties)) {
+      const span = previewSpan(raw, key);
+      Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
+    }
   }
   const captureFailure = validateCapturePreview(kind, out.kind === 'gif', out);
   if (captureFailure) {
@@ -378,15 +442,6 @@ export const validateSinglePreview = (
   if (kind === 'model' && out.mode === 'build') {
     const err = validateModelBuildPreview(out);
     if (err) failDecl(file, err, previewSpan(raw, 'mode'));
-  }
-  if (out.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure') {
-    failDecl(file, 'sheet turnaround requires model or structure asset');
-  }
-  if (
-    (out.sheet === 'exterior' || out.sheet === 'cutaway' || out.sheet === 'interior') &&
-    kind !== 'structure'
-  ) {
-    failDecl(file, `sheet ${out.sheet} requires structure asset`);
   }
   return Object.freeze(out);
 };

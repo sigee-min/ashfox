@@ -1,8 +1,9 @@
+import { renderWorldTopMedia } from '../../src/observe/operations';
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { sealObservation } from '../../src/observe/prepare';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
 import { assertShadowMask, assertShadowMotion } from './support/shadowmask';
-import { encodeRgbaBufferPng } from '@ashfox/engine-core';
+import { decodePngBytesRgba, encodeRgbaBufferPng } from '@ashfox/engine-core';
 import { assertWorldPng, assertShowcaseFrame, captureSize } from './support/worldframe';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { presetLook } from '../../src/observe/studioLook';
@@ -241,3 +242,33 @@ assertShadowMotion(lit, moved);
 assert.throws(() => assertShadowMask(lit, moved), /differ/);
 assert.throws(() => assertShadowMask(new Uint8Array(8), new Uint8Array(8)), /empty/);
 assert.throws(() => assertShadowMotion(lit, edge), /absent/);
+
+{
+  const map = (ev: number) =>
+    `preview map { camera = top; width = 96; height = 64; background = transparent; camera { ev_compensation = ${ev}; } }`;
+  const source = `ashfox 1 world map_test {
+ camera { fov = 35; focus = distance; }
+ terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
+ region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
+ ${map(0)}
+ ${map(-2).replace('preview map', 'preview dim')}
+ }`;
+  const asset = prepareWorldSnapshot(
+    sealObservation({ source, name: 'map_test.ashfox' }),
+    undefined,
+    { previewViews: ['map', 'dim'] },
+  );
+  const capture = (name: string) => {
+    const v = buildPreviewView(asset.declarations.previews.find((p) => p.name === name));
+    assert.equal(v.resolvedCamera?.fov, 35);
+    const image = decodePngBytesRgba(renderWorldTopMedia(asset.world, v))!;
+    return Buffer.from(image.rgba);
+  };
+  const normal = capture('map'),
+    dim = capture('dim');
+  assert.notDeepEqual(normal, dim);
+  assert.deepEqual(
+    normal.filter((_, i) => i % 4 === 3),
+    dim.filter((_, i) => i % 4 === 3),
+  );
+}

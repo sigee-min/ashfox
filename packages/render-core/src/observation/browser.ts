@@ -226,7 +226,7 @@ const withModelSession = async (
   idleModel = undefined;
   const session = cached ?? (await createModelSession(model, v, size, payload));
   try {
-    if (cached) resetCaptureView(session.surface, size);
+    if (cached) resetCaptureView(session.surface, size, v.resolvedCamera);
     const result = await render(session);
     if (payload === loaded && !idleModel) idleModel = session;
     return result;
@@ -394,7 +394,11 @@ export const capture = async (
   }
   if (!loaded.document && !loaded.structure && !loaded.vfx) return captureNonModelAsset(v);
   if (!loaded.studio) throw new Error('Missing resolved studio look');
-  const view: StudioView = { ...v, studio: loaded.studio, twilight: loaded.twilight };
+  const view: StudioView = {
+    ...v,
+    studio: { ...loaded.studio, resolvedCamera: v.resolvedCamera },
+    twilight: loaded.twilight,
+  };
   if (loaded.structure) {
     return replay
       ? captureStructureGif(loaded.structure, view)

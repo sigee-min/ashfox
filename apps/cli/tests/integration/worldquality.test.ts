@@ -19,7 +19,7 @@ import { ChromeRenderer } from '../../src/observe/chrome';
 import { renderMedia } from '../../src/observe/operations';
 import { prepareObservation, sealObservation } from '../../src/observe/prepare';
 
-const views = ['lagoon', 'reef', 'inlet', 'sunset', 'flags', 'reset'] as const;
+const views = ['lagoon', 'reef', 'inlet', 'sunset', 'flags', 'reset', 'dim'] as const;
 const preview = (name: string, options: string) => `
   preview ${name} {
     camera = perspective;
@@ -52,6 +52,7 @@ world tidal_glass {
   ${preview(views[3], '')}
   ${preview(views[4], 'look = overcast_moody; quality = mobile;')}
   ${preview(views[5], '')}
+  ${preview(views[6], '').replace('fov = 52;', 'fov = 52; exposure_mode = manual; ev_compensation = -2;')}
   region island {
     landform = island;
     at = (0, 0);
@@ -240,6 +241,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
   assert.notEqual(frames[3], frames[0]);
   assert.equal(frames[4], frames[3]);
   assert.equal(frames[5], frames[0]);
+  assert.notEqual(frames[6], frames[5]);
   checkStagePolicy(asset.worldView.world.look);
   return frames[3]!;
 }

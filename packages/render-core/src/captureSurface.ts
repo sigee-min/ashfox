@@ -39,6 +39,7 @@ export interface CaptureSurface extends CaptureDimensions {
   environment: StudioEnvironment;
   readonly ground: ReturnType<typeof createCaptureGround>;
   forward: ProjectForwardDirection;
+  readonly focusTarget: THREE.Vector3;
 }
 
 const createRenderer = (
@@ -66,7 +67,11 @@ const captureCamera = (options: Omit<CaptureSurfaceOptions, 'studio'>) => {
 };
 
 // A fresh camera resets focus and exposure while retaining the mounted look.
-export const resetCaptureView = (surface: CaptureSurface, dimensions: CaptureDimensions) => {
+export const resetCaptureView = (
+  surface: CaptureSurface,
+  dimensions: CaptureDimensions,
+  intent: StudioOptions['resolvedCamera'],
+) => {
   const { width, height } = dimensions;
   if (surface.width !== width || surface.height !== height) {
     surface.renderer.setSize(width, height, false);
@@ -78,6 +83,7 @@ export const resetCaptureView = (surface: CaptureSurface, dimensions: CaptureDim
     forward: surface.forward,
     cameraMode: 'perspective',
   });
+  surface.environment.setCamera(surface.camera, intent);
 };
 
 const createCaptureGround = () => {
@@ -121,6 +127,7 @@ export const createCaptureSurface = (options: CaptureSurfaceOptions): CaptureSur
     camera,
     renderCanvas,
     forward,
+    focusTarget: new THREE.Vector3(),
     environment,
     ground: createCaptureGround(),
     width: options.width,
@@ -136,6 +143,7 @@ export const frameCaptureObject = (
   object: THREE.Object3D,
 ): void => {
   const target = applyCameraPreset(surface.camera, cameraMode, object, surface.forward);
+  surface.focusTarget.copy(target);
   const offset = surface.camera.position
     .clone()
     .sub(target)
@@ -146,7 +154,7 @@ export const frameCaptureObject = (
 };
 
 export const renderCaptureSurface = (surface: CaptureSurface): void => {
-  surface.environment.render(surface.camera);
+  surface.environment.render(surface.camera, 0, surface.focusTarget);
 };
 
 export const disposeCaptureSurface = (surface: CaptureSurface): void => {

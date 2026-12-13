@@ -1,9 +1,28 @@
-const clampLockedSpan = (
-  out: [number, number, number][],
-  a: number,
-  b: number,
+type RoadPoint = [number, number, number];
+
+const clampEdge = (cur: RoadPoint, anchor: RoadPoint, limit: number): boolean => {
+  const delta = Math.hypot(cur[0] - anchor[0], cur[2] - anchor[2]) * limit;
+  const height = Math.max(anchor[1] - delta, Math.min(anchor[1] + delta, cur[1]));
+  if (Object.is(height, cur[1])) return false;
+  cur[1] = height;
+  return true;
+};
+
+const sweep = (
+  out: RoadPoint[],
+  start: number,
+  end: number,
+  step: 1 | -1,
   limit: number,
-): void => {
+): boolean => {
+  let changed = false;
+  for (let i = start + step; i !== end; i += step) {
+    if (clampEdge(out[i]!, out[i - step]!, limit)) changed = true;
+  }
+  return changed;
+};
+
+const clampLockedSpan = (out: RoadPoint[], a: number, b: number, limit: number): void => {
   if (b - a <= 1) return;
   let spanLen = 0;
   for (let i = a + 1; i <= b; i += 1) {
@@ -12,23 +31,14 @@ const clampLockedSpan = (
   const dy = Math.abs(out[b]![1] - out[a]![1]);
   const effLimit = spanLen > 1e-3 ? Math.max(limit, (dy / spanLen) * 1.001) : limit;
   for (let pass = 0; pass < 16; pass += 1) {
-    for (let i = a + 1; i < b; i += 1) {
-      const prev = out[i - 1]!;
-      const cur = out[i]!;
-      const dPrev = Math.hypot(cur[0] - prev[0], cur[2] - prev[2]) * effLimit;
-      cur[1] = Math.max(prev[1] - dPrev, Math.min(prev[1] + dPrev, cur[1]));
-    }
-    for (let i = b - 1; i > a; i -= 1) {
-      const next = out[i + 1]!;
-      const cur = out[i]!;
-      const dNext = Math.hypot(cur[0] - next[0], cur[2] - next[2]) * effLimit;
-      cur[1] = Math.max(next[1] - dNext, Math.min(next[1] + dNext, cur[1]));
-    }
+    const forward = sweep(out, a, b, 1, effLimit);
+    const backward = sweep(out, b, a, -1, effLimit);
+    if (!forward && !backward) break;
   }
 };
 
 export const clampPolylineSlopes = (
-  out: [number, number, number][],
+  out: RoadPoint[],
   limit: number,
   locked: readonly boolean[],
 ): void => {

@@ -72,7 +72,7 @@ type TileRenderOptions = StructureSceneBuildOptions & {
     bounds: THREE.Box3,
     camera: THREE.PerspectiveCamera,
     root: THREE.Group,
-  ) => void;
+  ) => THREE.Vector3;
 };
 
 type SceneCacheEntry = {
@@ -120,8 +120,8 @@ const renderTileToCanvas = async (
   surface.scene.add(handle.root);
   try {
     surface.environment.prepare(handle.root);
-    options.positionCamera(handle.bounds, surface.camera, handle.root);
-    surface.environment.render(surface.camera);
+    const target = options.positionCamera(handle.bounds, surface.camera, handle.root);
+    surface.environment.render(surface.camera, 0, target);
     const bg = v.background === 'environment' ? 'transparent' : v.background;
     fillBackground(tileCanvas.context, tileCanvas.canvas.width, tileCanvas.canvas.height, bg);
     tileCanvas.context.drawImage(surface.renderCanvas, 0, 0);
@@ -215,20 +215,23 @@ const cutawayTiles = (
     label: s.label,
     glb: s.glb,
     clipY: s.cutY,
-    positionCamera: (b, cam) => frameBoxAtAngles(cam, b, 35, 58, zoom * 1.18, 42, 1.04),
+    positionCamera: (b, cam) => frameBoxAtAngles(cam, b, 35, 58, zoom * 1.18, cam.fov, 1.04),
   }));
   if (base.length === 3) {
     base.push({
       label: 'ISOMETRIC OVERVIEW',
 
       dioramaBase: false,
-      positionCamera: (b, cam) => frameBoxAtAngles(cam, b, -135, 24, zoom * 1.12, 42, 1.03),
+      positionCamera: (b, cam) => frameBoxAtAngles(cam, b, -135, 24, zoom * 1.12, cam.fov, 1.03),
     });
   }
   return base;
 };
 
-const interiorTiles = (payload: StructureObservationPayload): readonly SheetTileConfig[] => {
+const interiorTiles = (
+  payload: StructureObservationPayload,
+  fov: number,
+): readonly SheetTileConfig[] => {
   let resolveCamera: ReturnType<typeof createInteriorCameraResolver> | undefined;
   return planInteriorTiles(payload).map((tile) => ({
     label: tile.label,
@@ -236,7 +239,8 @@ const interiorTiles = (payload: StructureObservationPayload): readonly SheetTile
     positionCamera: (_b, camera, root) => {
       resolveCamera ??= createInteriorCameraResolver(root, payload);
       const { eye, lookAt } = resolveCamera(tile);
-      applyEyeLevelCamera(camera, eye, lookAt, 65);
+      applyEyeLevelCamera(camera, eye, lookAt, fov);
+      return new THREE.Vector3(...lookAt);
     },
   }));
 };
@@ -256,7 +260,7 @@ const buildSheetPlan = (
     return { cols: 2, rows: Math.max(1, Math.ceil(tiles.length / 2)), tiles, sheetBg };
   }
   if (v.sheet === 'interior') {
-    const tiles = interiorTiles(payload);
+    const tiles = interiorTiles(payload, v.resolvedCamera?.fov ?? 65);
     const cols = tiles.length === 1 ? 1 : 2;
     return {
       cols,
@@ -330,8 +334,14 @@ const renderStructureGifFrames = (
   const recorder = new GifFrameRecorder({ width: v.width, height: v.height });
   for (let i = 0; i < frames; i += 1) {
     if (clipPlane) clipPlane.constant = 1 + (payload.size[1] * (i + 1)) / frames;
-    frameHeroAngles(surface.camera, handle.bounds, baseAz + (360 * i) / frames, el, v.zoom);
-    surface.environment.render(surface.camera);
+    const target = frameHeroAngles(
+      surface.camera,
+      handle.bounds,
+      baseAz + (360 * i) / frames,
+      el,
+      v.zoom,
+    );
+    surface.environment.render(surface.camera, 0, target);
     fillBackground(output.context, v.width, v.height, bg);
     output.context.drawImage(surface.renderCanvas, 0, 0);
     recorder.addFrame(output.context, plan.delaysMs[i]!);

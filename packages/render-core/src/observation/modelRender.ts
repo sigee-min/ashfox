@@ -159,7 +159,7 @@ export const paintModelFrames = (
         target,
         distance,
       );
-      surface.environment.render(surface.camera);
+      surface.environment.render(surface.camera, 0, target);
       fillBackground(context, v.width, v.height, bg);
       context.drawImage(surface.renderCanvas, 0, 0);
       replay?.onFrame(plan.delaysMs[i]!);

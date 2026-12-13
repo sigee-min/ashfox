@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { applyWorldLens } from '../../library/sdk/three/core/worldIntent';
+import type { ResolvedCamera } from '../../library/sdk/spec/camera';
 import {
   createAshfoxWorldAtmosphere,
   createAshfoxWorldPost,
@@ -9,6 +11,7 @@ import { readResolvedLook } from '../../../packages/library/sdk/spec/lookWire';
 import { deriveTimeStages } from '../../engine-core/src/compiler/world/atmoLook';
 
 export interface StudioOptions {
+  readonly resolvedCamera?: ResolvedCamera;
   readonly quality: LookQualityTier;
   readonly backdrop: 'sky' | 'neutral';
   readonly look: ResolvedLook;
@@ -45,7 +48,8 @@ const studioRoot = (look: ResolvedLook) => {
 
 export interface StudioEnvironment {
   readonly prepare: (object: THREE.Object3D) => void;
-  readonly render: (camera: THREE.Camera, delta?: number) => void;
+  readonly setCamera: (camera: THREE.Camera, intent: ResolvedCamera | undefined) => void;
+  readonly render: (camera: THREE.Camera, delta?: number, subject?: THREE.Vector3) => void;
   readonly setBackdrop: (backdrop: StudioOptions['backdrop'], color?: THREE.Color) => void;
   readonly rebake: () => void;
   readonly dispose: () => void;
@@ -100,7 +104,7 @@ export const createStudioEnvironment = (
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  { quality, look, backdrop }: StudioOptions,
+  { quality, look, backdrop, resolvedCamera }: StudioOptions,
 ): StudioEnvironment => {
   configureStudioRenderer(renderer);
   const { atmosphere, setBackdrop, applyBounce, clearBackdrop } = createViewportAtmosphere(
@@ -111,12 +115,20 @@ export const createStudioEnvironment = (
   const post = createAshfoxWorldPost(renderer, scene, {
     quality,
     alpha: 'coverage',
+    get camera() {
+      return resolvedCamera;
+    },
   });
   const dispose = () => {
     post.dispose();
     atmosphere.dispose();
   };
   try {
+    const setCamera: StudioEnvironment['setCamera'] = (view, intent) => {
+      resolvedCamera = intent;
+      if (intent) applyWorldLens(view, intent);
+    };
+    setCamera(camera, resolvedCamera);
     atmosphere.attach(studioRoot(look), camera);
     atmosphere.setEnabled(true);
     applyBounce(look);
@@ -129,9 +141,10 @@ export const createStudioEnvironment = (
         atmosphere.prepareRoot(object);
         prepared.add(object);
       },
-      render(view, delta = 0) {
+      setCamera,
+      render(view, delta = 0, subject) {
         atmosphere.update(view, delta);
-        post.render(view, delta);
+        post.render(view, delta, subject);
       },
       setBackdrop,
       rebake: () => {

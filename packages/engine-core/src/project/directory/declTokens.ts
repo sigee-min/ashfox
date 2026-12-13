@@ -38,7 +38,9 @@ export const readScalarToken = (
   return failDecl(file, `Unexpected token "${tok.value}"`);
 };
 
-/** Expects the token at `index` to match `value` and returns the next token index. */
+export const isDeclSymbol = (token: ProgramToken | undefined, value: string): boolean =>
+  token?.kind === 'symbol' && token.value === value;
+
 export const expectTok = (
   tokens: readonly ProgramToken[],
   index: number,
@@ -46,6 +48,11 @@ export const expectTok = (
   file: string,
 ): number => {
   const tok = tokens[index];
-  if (tok?.value !== value) failDecl(file, `Expected "${value}", got "${tok?.value ?? 'EOF'}"`);
+  if (!isDeclSymbol(tok, value))
+    failDecl(
+      file,
+      `Expected symbol "${value}", got ${tok?.kind ?? 'EOF'} "${tok?.value ?? ''}"`,
+      tok?.span,
+    );
   return index + 1;
 };

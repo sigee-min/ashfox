@@ -1,7 +1,7 @@
 import { checkBridgeDimensions } from './bridgeKit';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
-import { alignRoadsToBridgeDecks, indexBridgeDecks } from './bridgeDeck';
+import { indexBridgeDecks } from './bridgeDeck';
 import { gradeBridgeApproaches } from './bridgeApproach';
 import { type compileCaves, detectWaterfalls } from './carve';
 import type { WorldCompiledBridge, WorldCompiledCave, WorldCompiledSettlement } from './contract';
@@ -74,7 +74,7 @@ const compileRoadFeatures = (
   );
   for (const bridge of bridges) checkBridgeDimensions(bridge, rejectBridge);
   const aligned = gradeBridgeApproaches(
-    alignRoadsToBridgeDecks(roadNet.roads, bridges),
+    roadNet.roads,
     bridges,
     heights,
     hydro.waterLevel,

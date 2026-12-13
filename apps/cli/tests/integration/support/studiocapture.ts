@@ -120,6 +120,22 @@ function checkLighting(frame: Buffer, prior: Buffer, name: string, preset: strin
 export async function testStudioLooks(root: string, browser: ChromeRenderer) {
   await waitForMeshoptEncoder();
   for (const [name, source] of studioSources) {
+    const fixture = studioFixture(name, source, 'sunlit_voxel');
+    const lens = (fov: number, ev: number) =>
+      studioFrame(
+        browser,
+        {
+          ...fixture,
+          source: fixture.source.replace(
+            'preview sample {',
+            `preview sample { camera { fov = ${fov}; exposure_mode = manual; ev_compensation = ${ev}; }`,
+          ),
+        },
+        'sample',
+      );
+    const normal = await lens(30, 0);
+    assert.notDeepEqual(await lens(60, 0), normal, name + ' changes projection');
+    checkLighting(await lens(30, -1), normal, name, 'manual exposure');
     const frames: Buffer[] = [];
     for (const preset of studioPresets) {
       const frame = await studioFrame(browser, studioFixture(name, source, preset), 'sample');

@@ -1,7 +1,7 @@
 import { clampPolylineSlopes } from './roadSlope';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
-import { bridgeDeckHeightAt, findBridgeDeckAt } from './bridgeDeck';
+import { projectRoadDecks, findBridgeDeckAt } from './bridgeDeck';
 
 interface ApproachStampEnv {
   readonly own: readonly WorldCompiledBridge[];
@@ -152,18 +152,15 @@ const gradeSingleRoadApproaches = (
   road: WorldCompiledRoad,
   env: ApproachStampEnv,
 ): WorldCompiledRoad => {
-  const pts: [number, number, number][] = road.points.map((p) => {
-    const deck = findBridgeDeckAt(env.own, p[0], p[2]);
-    return deck ? [p[0], bridgeDeckHeightAt(deck, p[0], p[2]), p[2]] : [p[0], p[1], p[2]];
-  });
-  const locked = pts.map(
-    (p, i) => i === 0 || i === pts.length - 1 || Boolean(findBridgeDeckAt(env.own, p[0], p[2])),
-  );
+  const { points: pts, locked } = projectRoadDecks(road, env.own);
   const limit = Math.min(0.24, road.maxSlopeLimit * 0.78);
   clampPolylineSlopes(pts, limit, locked);
-  const changed = pts.map((p, i) => Math.abs(p[1] - road.points[i]![1]) > 0.05);
+  const changed = pts.map((p, i) => {
+    p[1] = round2(p[1]);
+    return p[1] !== road.points[i]![1];
+  });
   stampApproachTerrain(env, pts, changed, road.width);
-  return { ...road, points: pts.map((p) => [p[0], round2(p[1]), p[2]] as const) };
+  return { ...road, points: pts };
 };
 
 /** Ramps road approaches smoothly onto aligned bridge decks and updates dry road terrain heights. */
@@ -177,23 +174,29 @@ export const gradeBridgeApproaches = (
   gridSize: number,
   size: number,
   riverMask?: Float32Array,
-): readonly WorldCompiledRoad[] =>
-  bridges.length === 0
-    ? roads
-    : roads.map((road) => {
-        if (road.routeKind === 'ferry') return road;
-        const own = bridges.filter((b) => b.roadName === road.name);
-        if (own.length === 0) return road;
-        const env: ApproachStampEnv = {
-          own,
-          heights,
-          waterLevel,
-          seaLevel,
-          roadMask,
-          gridSize,
-          size,
-          bestDist: new Map<number, number>(),
-          ...(riverMask ? { riverMask } : {}),
-        };
-        return gradeSingleRoadApproaches(road, env);
-      });
+): readonly WorldCompiledRoad[] => {
+  if (!bridges.length) return roads;
+  const byRoad = new Map<string, WorldCompiledBridge[]>();
+  for (const bridge of bridges) {
+    const group = byRoad.get(bridge.roadName);
+    if (group) group.push(bridge);
+    else byRoad.set(bridge.roadName, [bridge]);
+  }
+  return roads.map((road) => {
+    if (road.routeKind === 'ferry') return road;
+    const own = byRoad.get(road.name);
+    if (!own) return road;
+    const env: ApproachStampEnv = {
+      own,
+      heights,
+      waterLevel,
+      seaLevel,
+      roadMask,
+      gridSize,
+      size,
+      bestDist: new Map<number, number>(),
+      ...(riverMask ? { riverMask } : {}),
+    };
+    return gradeSingleRoadApproaches(road, env);
+  });
+};

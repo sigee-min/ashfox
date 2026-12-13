@@ -7,7 +7,7 @@ import type { ProgramToken } from '../program/syntax/lex';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
-import { expectTok, failDecl, readScalarToken } from './declTokens';
+import { isDeclSymbol, expectTok, failDecl, readScalarToken } from './declTokens';
 
 export const assertNewCameraBlock = (
   camera: CameraOverrides | undefined,
@@ -37,9 +37,9 @@ export const parseCameraTokens = (
 ): { camera: CameraOverrides; nextIndex: number } => {
   const fields: Record<string, unknown> = Object.create(null);
   let i = expectTok(tokens, start, '{', file);
-  while (tokens[i] && tokens[i]!.value !== '}') {
+  while (tokens[i] && !isDeclSymbol(tokens[i], '}')) {
     const key = tokens[i];
-    if (key?.kind !== 'identifier') failDecl(file, 'Expected camera field');
+    if (key?.kind !== 'identifier') failDecl(file, 'Expected camera field', key?.span);
     i = expectTok(tokens, i + 1, '=', file);
     const scalar = readScalarToken(tokens, i, file);
     addCameraField(fields, key.value, scalar.value, file, key.span);

@@ -44,18 +44,11 @@ const assertNonModelViewDefaults = (v: ViewOptions, allowVfx: boolean): void => 
   }
 };
 
-const STRUCTURE_ONLY_SHEETS = new Set(['exterior', 'cutaway', 'interior']);
 const WORLD_SUPPORTED_BACKGROUNDS = new Set(['environment', 'transparent']);
 const SPRITE_STAGES = new Set<ViewOptions['stage']>(['final', 'silhouette', 'shade', 'grain']);
 const WORLD_STAGES = new Set<ViewOptions['stage']>(WORLD_TIME_STAGES);
 
 const assertWorldRenderOptions = (v: ViewOptions): void => {
-  if (v.sheet !== undefined)
-    throw new BuildFailure(
-      'observe.option',
-      `world preview does not support sheet = "${v.sheet}"`,
-      2,
-    );
   if (!WORLD_SUPPORTED_BACKGROUNDS.has(v.background))
     throw new BuildFailure(
       'observe.option',
@@ -89,13 +82,6 @@ const assertWorldRenderOptions = (v: ViewOptions): void => {
   }
 };
 
-const assertSheetOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
-  if (v.sheet === 'turnaround' && kind !== 'model' && kind !== 'structure')
-    throw new BuildFailure('observe.option', 'sheet turnaround requires a model or structure', 2);
-  if (v.sheet && STRUCTURE_ONLY_SHEETS.has(v.sheet) && kind !== 'structure')
-    throw new BuildFailure('observe.option', `sheet ${v.sheet} requires a structure source`, 2);
-};
-
 const assertStageAndFramingOptions = (kind: Prepared['kind'], v: ViewOptions): void => {
   if (kind === 'sprite' && !SPRITE_STAGES.has(v.stage)) {
     throw new BuildFailure(
@@ -120,13 +106,13 @@ const assertRenderOptions = (
   gif: boolean,
 ): void => {
   const captureFailure = validateCapturePreview(kind, gif, v);
-  if (captureFailure) throw new BuildFailure('observe.option', captureFailure.message, 2);
+  if (captureFailure)
+    throw new BuildFailure('observe.option', captureFailure.observationMessage, 2);
   if (kind !== 'model' && kind !== 'structure') {
     assertNonModelViewDefaults(v, kind === 'vfx' || kind === 'world');
   }
   if (v.cutaway !== undefined && kind !== 'structure')
     throw new BuildFailure('observe.option', 'cutaway requires a structure source', 2);
-  assertSheetOptions(kind, v);
   if (kind === 'model' && v.mode === 'build') {
     const err = validateModelBuildPreview({ ...v, gif });
     if (err) throw new BuildFailure('observe.option', err, 2);

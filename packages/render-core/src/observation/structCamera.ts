@@ -129,7 +129,7 @@ export const frameHeroAngles = (
     az,
     el,
     zoom * (Math.abs(el) >= 20 && Math.abs(el) < 80 ? 1.15 : 1.08),
-    42,
+    cam.fov,
     1.03,
   );
 
