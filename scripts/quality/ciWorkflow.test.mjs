@@ -211,6 +211,9 @@ for (const [file, docs] of [
   );
 }
 
+const bundle = 'ci-plan/test-plan.json\n            ci-plan/ci-test-timings.json';
+assert.ok(jobsById.get('prepare').includes(bundle));
+
 const testsJob = jobsById.get('tests1');
 const testSteps = testsJob.split(/^ {6}- /m).slice(1);
 const cliDownload = testSteps.findIndex(

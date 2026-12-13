@@ -9,13 +9,16 @@ const index = buildTestClosureIndex(root);
 const select = productInputs([index]);
 const plan = (file) => select([file]);
 const world = 'packages/engine-core/src/compiler/world/compile.ts';
-const modulePath = 'docs/showcase/assets/module/fox/fox_fur.ashfox';
-assert.ok(plan(modulePath).fixtures.includes('docs/showcase/assets/models/red_fox.ashfox'));
-assert.ok(!plan(modulePath).fixtures.includes('docs/showcase/assets/sounds/claw_hit.ashfox'));
-const sound = 'docs/showcase/assets/sounds/arcane_cast.ashfox';
+const modulePath = 'docs/showcase/assets/module/quay/quay.ashfox';
+assert.ok(plan(modulePath).fixtures.includes('docs/showcase/assets/structures/kiln_hall.ashfox'));
+assert.ok(!plan(modulePath).fixtures.includes('docs/showcase/assets/sounds/leaf_steps.ashfox'));
+const sound = 'docs/showcase/assets/sounds/ferry_bell.ashfox';
 assert.deepEqual(plan(world).domains, ['worlds']);
-assert.deepEqual(plan(sound).domains, ['sounds']);
-assert.deepEqual(plan('docs/showcase/assets/sounds/storm.ashfox').domains, ['sounds', 'packs']);
+assert.deepEqual(plan(sound).domains, ['sounds', 'packs']);
+assert.deepEqual(plan('docs/showcase/assets/sounds/evening_marsh.ashfox').domains, [
+  'sounds',
+  'packs',
+]);
 assert.equal(plan('packages/library/sdk/spec/worldManifest.ts').full, true);
 assert.deepEqual(plan('packages/engine-core/src/export/targets/gltf/build.ts').domains, []);
 const disjoint = 'packages/engine-core/src/export/targets/gltf/build.ts';
@@ -31,8 +34,8 @@ const snapshot = readProductSnapshot();
 const pkg = snapshot.config.packages.find((p) => p.name === 'sounds');
 const entry = { name: 'custom_cast', path: 'custom_cast.ashfox' };
 const source = snapshot.files
-  .find((f) => f.path === 'assets/sounds/arcane_cast.ashfox')
-  .source.replace('sound arcane_cast', 'sound custom_cast');
+  .find((f) => f.path === 'assets/sounds/ferry_bell.ashfox')
+  .source.replace('sound ferry_bell', 'sound custom_cast');
 const custom = {
   ...snapshot,
   files: [...snapshot.files, { path: pkg.root + '/' + entry.path, source }],
@@ -69,12 +72,16 @@ const reduced = narrowSnapshotToDomains(
 ).snapshot;
 assert.ok(reduced.files.length < snapshot.files.length);
 assert.ok(reduced.config.exports.some((exp) => exp.format === 'glb'));
-assert.ok(reduced.config.exports.some((exp) => exp.name === 'cbd_towers'));
+assert.ok(reduced.config.exports.some((exp) => exp.name === 'dawn_salt_flats'));
 assert.deepEqual(
   reduced.config.packs.map((p) => p.name),
   snapshot.config.packs.map((p) => p.name),
 );
-assert.ok(reduced.config.packs.every((p) => p.assets.length > 0 && p.assets.length <= 4));
+assert.deepEqual(Object.fromEntries(reduced.config.packs.map((p) => [p.name, p.assets.length])), {
+  coastal_gallery: 5,
+  coastal_audio: 1,
+  voxel_game: 2,
+});
 const configOnly = standardProducts(
   select(null),
   ['docs/showcase/.ashfoxworkspace'],
@@ -82,10 +89,10 @@ const configOnly = standardProducts(
   snapshot.configuration,
 );
 assert.ok(configOnly.entries.includes('assets/sounds/custom_cast.ashfox'));
-const slash = 'docs/showcase/assets/sounds/sword_slash.ashfox';
-const fallback = standardProducts(select(null), [slash], snapshot);
-assert.ok(fallback.entries.includes(slash.slice('docs/showcase/'.length)));
-assert.ok(fallback.packSources.voxel_game.includes('sword_slash'));
+const chime = 'docs/showcase/assets/sounds/glass_chime.ashfox';
+const fallback = standardProducts(select(null), [chime], snapshot);
+assert.ok(fallback.entries.includes(chime.slice('docs/showcase/'.length)));
+assert.ok(fallback.packSources.voxel_game.includes('glass_chime'));
 const affected = standardProducts(
   authored,
   ['docs/showcase/assets/sounds/custom_cast.ashfox'],
@@ -106,17 +113,17 @@ const output = compiled.reports.sounds.inputs[0];
 assert.ok(output.assets.some((asset) => asset.id === entry.name));
 assert.ok(output.files.some((file) => file.path.startsWith('assets/custom_cast/')));
 const small = standardProducts(
-  select(['docs/showcase/assets/sounds/claw_hit.ashfox']),
+  select(['docs/showcase/assets/sounds/leaf_steps.ashfox']),
   [],
   snapshot,
 );
-const pair = [...small.entries, 'assets/sounds/arcane_cast.ashfox'];
+const pair = [...small.entries, 'assets/sounds/ferry_bell.ashfox'];
 const fixture = narrowSnapshotToDomains(snapshot, ['sounds'], [], pair).snapshot;
 const changed = {
   ...fixture,
   files: fixture.files.map((file) =>
-    file.path.endsWith('/claw_hit.ashfox')
-      ? { ...file, source: file.source.replace('duration = 0.58s;', 'duration = 0.59s;') }
+    file.path.endsWith('/leaf_steps.ashfox')
+      ? { ...file, source: file.source.replace('duration = 1.2s;', 'duration = 1.21s;') }
       : file,
   ),
 };
@@ -126,6 +133,6 @@ for (const entries of [small.entries, undefined]) {
     (await collectAllDomains(build, null, { scope, rawSnapshot, noCache: true })).reports.sounds;
   const first = await compile(fixture);
   assert.deepEqual(compareReports(first, await compile(fixture)), []);
-  assert.match(compareReports(first, await compile(changed))[0], /output changed .*claw_hit/);
+  assert.match(compareReports(first, await compile(changed))[0], /output changed .*leaf_steps/);
 }
 console.log('CI product planning fixtures passed');

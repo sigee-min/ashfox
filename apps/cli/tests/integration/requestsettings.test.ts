@@ -8,7 +8,7 @@ import { DEFAULT_ASHFOX_SETTINGS } from '@ashfox/engine-core';
 import { type CliBuildResult, runCliBuild, writeWorldWorkspace } from './support/requestkey';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const SEED_POUCH = path.join(REPO_ROOT, 'showcase/assets/sprites/seed_pouch.ashfox');
+const SEED_POUCH = path.join(REPO_ROOT, 'docs/showcase/assets/sprites/seed_pouch.ashfox');
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-reqkey-'));
 
 const chunkHashesOf = (build: CliBuildResult): ReadonlyMap<string, string> => {

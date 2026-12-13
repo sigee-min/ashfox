@@ -27,14 +27,14 @@ world mist_sky {
   region peak { landform = continent; at = (0, 0); radius = 32; elevation = 18; climate = temperate; }
 }`
             : fs.readFileSync(
-                path.join(ROOT, 'showcase/assets', group.name, `${name}.ashfox`),
+                path.join(ROOT, 'docs/showcase/assets', group.name, `${name}.ashfox`),
                 'utf8',
               );
       if (name === 'kiln_hall')
         source = source.replace(/  (?:import .* as quay;|place quay\.QuayBeacon .*})\n/g, '');
       if (name === 'gliding_ray')
         fs.cpSync(
-          path.join(ROOT, 'showcase/assets/models/finishes/gliding_ray.ashfox'),
+          path.join(ROOT, 'docs/showcase/assets/models/finishes/gliding_ray.ashfox'),
           path.join(dest, 'finishes/gliding_ray.ashfox'),
         );
       if (name === 'bedrock_actor') {

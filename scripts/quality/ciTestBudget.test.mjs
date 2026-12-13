@@ -44,10 +44,10 @@ assert.throws(
   /tests timeout/,
 );
 
-// Three jobs can each fit exactly 17 minutes with startup and contention. One extra millisecond
+// Three jobs can each fit exactly 18 minutes with startup and contention. One extra millisecond
 // must fail during placement, even if all three loads remain balanced.
 const flags = { engine: true, cli: true };
-const limit = 320_000;
+const limit = 340_000;
 const pack = (cost) =>
   packTestJobs(
     ['a', 'b', 'c'].map((id) => ({ kind: 'capture', id, cost })),
@@ -83,7 +83,7 @@ assert.throws(
 );
 
 // Two heavy slots share a 100 s cold file and twelve later 80 s files.
-// Replaying the cold file leaves 340 s for serial work. Adding thirty
+// Replaying the cold file leaves 400 s for serial work. Adding thirty
 // medium files consumes another 160 s under the shared capacity limit.
 const pooled = (serial, backfill = []) =>
   packTestJobs(
@@ -110,10 +110,10 @@ const backfill = Array.from({ length: 30 }, (_, i) => ({
   cost: 7500,
   observed: true,
 }));
-assert.doesNotThrow(() => pooled(340000));
-assert.doesNotThrow(() => pooled(180000, backfill));
-assert.throws(() => pooled(180001, backfill), /needs 1020001 ms/);
-assert.throws(() => pooled(340001), /needs 1020001 ms/);
+assert.doesNotThrow(() => pooled(400000));
+assert.doesNotThrow(() => pooled(240000, backfill));
+assert.throws(() => pooled(240001, backfill), /needs 1080001 ms/);
+assert.throws(() => pooled(400001), /needs 1080001 ms/);
 
 const manifest = unitTimings.readTimingManifest();
 const units = buildTestUnits(
@@ -279,14 +279,14 @@ assert.match(warnings[0], /^::warning::.*exceeding.*tracked seeds/);
 assert.throws(
   () =>
     packTestJobs(
-      [{ kind: 'engine', id: 'oversized', cost: 1020001 / 4, observed: true }],
+      [{ kind: 'engine', id: 'oversized', cost: 1080001 / 4, observed: true }],
       flags,
       new Set(),
     ),
-  /needs 1020001 ms/,
+  /needs 1080001 ms/,
 );
 
-// One measured capture and a cold delivery share the exact 17-minute boundary.
+// One measured capture and a cold delivery share the exact 18-minute boundary.
 const mixed = (cost) =>
   packTestJobs(
     [{ kind: 'capture', id: 'observed', cost, observed: true }],
@@ -294,8 +294,8 @@ const mixed = (cost) =>
     new Set(),
     { testJobs: 1, runnerCpus: 4, delivery },
   );
-assert.doesNotThrow(() => mixed(993000));
-assert.throws(() => mixed(993001), /needs 1020001 ms/);
+assert.doesNotThrow(() => mixed(1053000));
+assert.throws(() => mixed(1053001), /needs 1080001 ms/);
 
 const local = { ...flags, docs: true, site: true };
 const small = packTestJobs(units.slice(0, 3), local, new Set(), {

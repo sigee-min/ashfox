@@ -26,15 +26,15 @@ The published `docs/skills/ashfox/` skill is an asset workflow guide, not a repo
 
 ## Project areas
 
-| Area | Responsibility |
-| --- | --- |
-| `apps/cli` | Native asset commands (`init`, `doctor`, `check`, `render`, `build`, `export`) and integration tests |
-| `apps/site` | Landing, localized user guides and read-only example previews |
-| `packages/engine-core` | Host-independent source contracts, compiler and exports |
-| `packages/asset-build` | Bundle assembly, delivery and Node I/O adapters |
-| `packages/audio-core` | Deterministic audio synthesis |
-| `packages/render-core` | Headless scene rendering, capture and build replay |
-| `scripts/` | Build, release, media and quality automation |
+| Area                   | Responsibility                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `apps/cli`             | Native asset commands (`init`, `doctor`, `check`, `render`, `build`, `export`) and integration tests |
+| `apps/site`            | Landing, localized user guides and read-only example previews                                        |
+| `packages/engine-core` | Host-independent source contracts, compiler and exports                                              |
+| `packages/asset-build` | Bundle assembly, delivery and Node I/O adapters                                                      |
+| `packages/audio-core`  | Deterministic audio synthesis                                                                        |
+| `packages/render-core` | Headless scene rendering, capture and build replay                                                   |
+| `scripts/`             | Build, release, media and quality automation                                                         |
 
 ## Setup
 
@@ -54,23 +54,23 @@ not required for this product path.
 
 ## Verification
 
-| Change | Relevant checks |
-| --- | --- |
-| Source contracts and compiler | `npm run test:engine-core` |
-| CLI and asset delivery | `npm run test:cli` |
-| Real PNG/GIF capture | `npm run test:cli:capture` |
-| Site and localized documentation | `npm run test:site` |
-| Landing interaction and responsive layout | `npm --workspace @ashfox/site run test:browser` |
-| Downloadable documentation examples | `node scripts/docs/build.js && node scripts/docs/test.js` (add `--capture` for renders) |
-| Skill packages and update verification | `npm run test:skill` |
-| Audio synthesis | `npm run test:audio-core` |
-| Java pack delivery with built-in OGG | `npm --workspace @ashfox/cli run test:packs` |
-| Repository rules, types, complexity and architecture | `npm run quality:check` |
-| PR metadata and template check | `npm run quality:pr -- ...` (`node scripts/quality/prCheck.test.js`) |
-| Code formatting | `npm run format` |
-| Output determinism & glTF integrity | `npm run quality:products` |
-| Function size and complexity ratchet | `node scripts/quality/complexity.js` |
-| Complete release gate | `npm run quality` |
+| Change                                               | Relevant checks                                                                         |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Source contracts and compiler                        | `npm run test:engine-core`                                                              |
+| CLI and asset delivery                               | `npm run test:cli`                                                                      |
+| Real PNG/GIF capture                                 | `npm run test:cli:capture`                                                              |
+| Site and localized documentation                     | `npm run test:site`                                                                     |
+| Landing interaction and responsive layout            | `npm --workspace @ashfox/site run test:browser`                                         |
+| Downloadable documentation examples                  | `node scripts/docs/build.js && node scripts/docs/test.js` (add `--capture` for renders) |
+| Skill packages and update verification               | `npm run test:skill`                                                                    |
+| Audio synthesis                                      | `npm run test:audio-core`                                                               |
+| Java pack delivery with built-in OGG                 | `npm --workspace @ashfox/cli run test:packs`                                            |
+| Repository rules, types, complexity and architecture | `npm run quality:check`                                                                 |
+| PR metadata and template check                       | `npm run quality:pr -- ...` (`node scripts/quality/prCheck.test.js`)                    |
+| Code formatting                                      | `npm run format`                                                                        |
+| Output determinism & glTF integrity                  | `npm run quality:products`                                                              |
+| Function size and complexity ratchet                 | `node scripts/quality/complexity.js`                                                    |
+| Complete release gate                                | `npm run quality`                                                                       |
 
 Run `npm run typecheck` from the repository root to check source and test contracts.
 The build derives composite TypeScript projects from imports. CLI and engine tests
@@ -120,8 +120,9 @@ reports share the deadline calculated by `standardDeadline` in
 60 seconds for startup. PR site and
 documentation contracts each have 9 seconds. The product oracle and both
 cold product passes have separate budgets. Shard estimates use pooled timings, exclusive captures,
-delivery work and an allowance for one cold outlier. Three minutes of each
-job timeout cover setup and transfers. Use observed workflow and artifact
+delivery work and an allowance for one cold outlier. Two minutes of each
+standard job timeout cover setup, transfers and teardown. Prepare publishes
+the plan and timing manifest together in the same artifact. Use observed workflow and artifact
 timings for end-to-end comparisons.
 
 ## Pull request workflow

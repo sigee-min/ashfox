@@ -72,7 +72,7 @@ export const compiledManifests = async (): Promise<readonly ManifestCase[]> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-wire-'));
   try {
     const module = 'assets/module/quay/quay.ashfox';
-    fs.cpSync(path.join(REPO, 'showcase', module), path.join(root, module));
+    fs.cpSync(path.join(REPO, 'docs/showcase', module), path.join(root, module));
     for (const s of SOURCES) {
       const rel = `assets/${s.kind}/${s.name}.ashfox`;
       const dest = path.join(root, rel);

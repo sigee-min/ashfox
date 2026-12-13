@@ -1,4 +1,4 @@
-import { WORLD_FAUNA_CLIPS } from '../../../../library/sdk/spec/lifeModels';
+import { WORLD_FAUNA_CLIPS } from '../../../../packages/library/sdk/spec/lifeModels';
 import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 
 const heightById: Readonly<Record<string, number>> = {

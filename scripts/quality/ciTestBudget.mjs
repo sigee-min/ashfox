@@ -4,10 +4,11 @@ import { jobBlocks } from './ciWorkflow.mjs';
 
 class TestBudgetError extends Error {}
 
-// Allow three minutes for checkout, toolchains and transfers. Worker startup
-// is included in the cold outlier below, alongside runner contention.
+// Successful runs 48471508711, 48988540870 and 49000032238 took at most
+// 17 s through workspace setup, 11 s from there to test start, and 9 s
+// after tests excluding delivery. Keep worker startup in the cold outlier.
 const CONTENTION = 3;
-const RESERVE_MINUTES = 3;
+const STANDARD_RESERVE_MINUTES = 2;
 const TIMEOUT_MINUTES = 20;
 
 // Run 49031202366 exhausted 31 s on a 371 ms seed and 168 s on a 68 s
@@ -87,13 +88,14 @@ export const shardEstimate = (items, cpus, delivery, verify = false) => {
 };
 
 export const assertTestBudget = (buckets, cpus, delivery, nightly = false) => {
-  const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - RESERVE_MINUTES) * 60_000;
+  const reserve = nightly ? 3 : STANDARD_RESERVE_MINUTES;
+  const budget = ((nightly ? 75 : TIMEOUT_MINUTES) - reserve) * 60_000;
   buckets.forEach(({ items }, index) => {
     const estimate = shardEstimate(items, cpus, delivery[index], true);
     if (!Number.isFinite(estimate) || estimate > budget) {
       throw new TestBudgetError(
         `tests (${index + 1}) needs ${estimate} ms with ${CONTENTION}x contention on the slowest cold case, ` +
-          `exceeding ${budget} ms with ${RESERVE_MINUTES} minutes reserved`,
+          `exceeding ${budget} ms with ${reserve} minutes reserved`,
       );
     }
   });

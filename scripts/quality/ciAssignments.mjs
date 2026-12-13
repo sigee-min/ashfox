@@ -96,7 +96,7 @@ const place = (buckets, { unit, weight }, cpus) => {
   // A timing-only replay has no execution limits. In a revision-bound
   // plan, compare the actual wall estimates after adding the candidate.
   const projected = (bucket) =>
-    unit.limit === undefined
+    cpus === undefined || unit.limit === undefined
       ? bucket.load + weight
       : shardEstimate([...bucket.items, unit], cpus, bucket.delivery);
   const target = buckets.reduce((a, b) => (projected(a) <= projected(b) ? a : b));
@@ -105,13 +105,16 @@ const place = (buckets, { unit, weight }, cpus) => {
   return target;
 };
 
-const packConstrained = (units, volatileUnits, total, loads, cpus) => {
+const packConstrained = (units, volatileUnits, total, loads, plan) => {
   if (!Number.isInteger(total) || total < 1) throw new Error('Expected at least one test shard.');
   const buckets = Array.from({ length: total }, (_, i) => ({
     load: loads[i]?.cost ?? 0,
     delivery: loads[i],
     items: [],
   }));
+  // Nightly uses one flat 900 s deadline for every file. Balance actual
+  // loads there and still replay every cold outlier in assertTestBudget.
+  const cpus = plan.nightly ? undefined : plan.runnerCpus;
   const ordered = units
     .map((unit) => ({
       unit,
@@ -151,7 +154,7 @@ export const packTestJobs = (units, flags, volatileUnits, plan = CI_PLAN, affect
     volatileUnits,
     compact ? 1 : plan.testJobs,
     loads,
-    plan.runnerCpus,
+    plan,
   );
   while (buckets.length < plan.testJobs) buckets.push({ load: 0, items: [] });
   assertTestBudget(buckets, plan.runnerCpus, loads, plan.nightly);

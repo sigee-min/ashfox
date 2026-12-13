@@ -61,15 +61,7 @@ assert.deepEqual(graphFixture({ 'entry.ts': "import type { Other } from './barre
   'inner.ts',
   'type.ts',
 ]);
-const wholeBarrel = [
-  'barrel.ts',
-  'effect.ts',
-  'entry.ts',
-  'inner.ts',
-  'leaf.ts',
-  'other.ts',
-  'type.ts',
-];
+const wholeBarrel = 'barrel.ts effect.ts entry.ts inner.ts leaf.ts other.ts type.ts'.split(' ');
 for (const source of [
   "import * as mod from './barrel';",
   "void import('./barrel');",
@@ -486,15 +478,20 @@ const realUnits = [
   ...Object.keys(realGroups).map((id) => makeUnit('capture', id)),
 ];
 const leaf = 'packages/engine-core/src/animation/playback.ts';
-const real = selectTestUnits(realUnits, [leaf], realGroups, buildTestClosureIndex(ROOT));
+const index = buildTestClosureIndex(ROOT);
+const real = selectTestUnits(realUnits, [leaf], realGroups, index);
+const sdk = 'packages/library/sdk/spec/lifeModels.ts';
+const sdkSelection = selectTestUnits(realUnits, [sdk], realGroups, index);
+for (const unit of realUnits) {
+  const { files } = index.resolveUnit(unit, realGroups);
+  if (![...files].some((file) => /\/support\/(propmodel|streets)\.ts$/.test(file))) continue;
+  assert.equal(sdkSelection.reasons[unit.kind + ':' + unit.id], sdk, unit.id);
+}
 for (const [kind, cap] of Object.entries(ALWAYS_UNIT_BUDGET)) {
   assert.ok(
     real.alwaysCounts[kind] <= cap,
     `${kind} always count ${real.alwaysCounts[kind]} exceeds ratchet ${cap}`,
   );
 }
-assert.ok(
-  real.selectedByKind.engine / real.totalByKind.engine < 0.25,
-  'leaf engine closure selects <25%',
-);
+assert.ok(real.selectedByKind.engine / real.totalByKind.engine < 0.25);
 console.log('ciTestClosure tests ok');

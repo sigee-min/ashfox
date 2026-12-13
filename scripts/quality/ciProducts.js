@@ -124,12 +124,12 @@ const productInputs = (indexes, snapshot = readProductSnapshot()) => {
 
 // Use one real, exported entry per domain plus every edited source consumer.
 const representatives = [
-  'red_fox',
-  'iron_sword',
-  'hearth_embers',
-  'claw_hit',
-  'blacksmith',
-  'cbd_towers',
+  'tideline_heron',
+  'wayfinder_dial',
+  'firefly_spiral',
+  'leaf_steps',
+  'kiln_hall',
+  'dawn_salt_flats',
 ];
 const configurationChanges = (snapshot, previous) => {
   const { config } = snapshot;
