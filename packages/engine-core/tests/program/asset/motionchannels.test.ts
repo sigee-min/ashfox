@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { planMotionExpressions } from '../../../src/compiler/program/asset/canonicalExpr';
+import { InstantiationLedger } from '../../../src/compiler/program/asset/instantiatePlan';
+import { sourceSpan } from '../../../src/project/source/lexer';
 import {
   buildExpressionVariantPlanes,
-  compileExpressionChannels,
+  planExpressionChannels,
   indexExpressionSlots,
 } from '../../../src/model/expression';
 import { compileWorkspace, rig, root } from './parserfixture';
@@ -95,6 +98,22 @@ const makePlanes = (slotId: string, placement: 'front' | 'lateral_pair' = 'front
       uv: [0, 0, 1, 1] as const,
     })),
   );
+const compileExpressionChannels = (
+  specs: Parameters<typeof planExpressionChannels>[0],
+  slots: Parameters<typeof planExpressionChannels>[1],
+  duration?: number,
+  clip?: string,
+) => {
+  const plan = planExpressionChannels(
+    specs,
+    slots,
+    new InstantiationLedger(() => assert.fail()).snapshot().limits.motionKeys,
+    duration,
+    clip,
+  );
+  assert.ok(plan.ok);
+  return plan.emit();
+};
 const planes = makePlanes('prism');
 const visibility = compileExpressionChannels(
   [{ slot: 'prism', entries: [{ startTime: 0.5, endTime: null, variant: 'glowing' }], paired: [] }],
@@ -187,3 +206,97 @@ for (const size of [16, 32]) {
   assert.equal(timelineSorts(size, true, false), 2);
   assert.equal(timelineSorts(size, false, true), 2);
 }
+
+const budgetFixture = () => {
+  const planes = Array.from({ length: 64 }, (_, i) => makePlanes('rig/' + i + '/prism')).flatMap(
+    (pair, i) =>
+      i === 0
+        ? pair.map((plane, j) => ({
+            ...plane,
+            transform: { ...plane.transform, scale: pair[1 - j]!.transform.scale },
+          }))
+        : pair,
+  );
+  const matches = indexExpressionSlots(planes).get('prism')!;
+  let targets = 0;
+  const counted = matches.map((slot) => ({
+    ...slot,
+    nodes: slot.nodes.map((node) => ({
+      ...node,
+      get id() {
+        targets++;
+        return node.id;
+      },
+    })),
+  }));
+  const slots = { get: () => counted };
+  // 254 changes plus both clip boundaries, except one panel already starts glowing.
+  const entries = Array.from({ length: 254 }, (_, i) => ({
+    startTime: (i + 1) / 256,
+    endTime: null,
+    variant: i % 2 ? 'clear' : 'glowing',
+  }));
+  const spec = {
+    slot: 'prism',
+    entries,
+    paired: entries,
+    path: 'rig.ashfox',
+    span: sourceSpan('rig', 0, 1),
+  };
+  const second = { ...spec, span: sourceSpan('rig', 1, 2) };
+  const clip = (id: string) => ({
+    id,
+    name: id,
+    durationSeconds: 1,
+    fps: 24,
+    loop: 'once' as const,
+    channels: {},
+    triggers: {},
+  });
+  const plan = (used: number) => {
+    const ledger = new InstantiationLedger(() => assert.fail());
+    ledger.use('motionKeys', spec.path, spec.span, used);
+    return planMotionExpressions(
+      ledger.snapshot(),
+      slots,
+      { a: clip('a'), b: clip('b') },
+      { a: [spec], b: [second] },
+    );
+  };
+  return { plan, second, targets: () => targets };
+};
+const checkExpressionBudget = () => {
+  const { plan, second, targets } = budgetFixture();
+  const overflow = plan(5);
+  assert.ok(!overflow.ok);
+  assert.deepEqual(
+    overflow.diagnostics.map((d) => [d.code, d.path, d.span]),
+    [['asset.instantiation-limit', second.path, second.span]],
+  );
+  assert.equal(targets(), 0, 'no target IDs read for materialization, even in the first clip');
+  const exact = plan(4);
+  assert.ok(exact.ok);
+  assert.equal(exact.plans.size, 2);
+  for (const emit of exact.plans.values()) {
+    const channels = Object.values(emit());
+    assert.equal(channels.length, 128);
+    assert.equal(
+      channels.reduce((n, c) => n + c.keys.length, 0),
+      32766,
+    );
+    assert.ok(channels.every((c) => c.keys.every((k) => k.interpolation === 'step')));
+    assert.deepEqual(
+      channels
+        .slice(0, 4)
+        .map((c) => [c.keys[0]!.value[0], c.keys[1]!.timeSeconds, c.keys.at(-1)!.timeSeconds]),
+      [
+        [0, 2 / 256, 1],
+        [1, 2 / 256, 1],
+        [1, 1 / 256, 1],
+        [0, 1 / 256, 1],
+      ],
+    );
+  }
+  assert.equal(targets(), 256);
+};
+checkExpressionBudget();

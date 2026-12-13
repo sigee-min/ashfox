@@ -6,8 +6,7 @@ import {
   type AnimationLoopMode,
 } from '../../../model/motion';
 import type { EntityId } from '../../../model/identity';
-import type { ExpressionMotionSlotSpec } from '../../../model/expression';
-import { lowerMotionExpressions } from './canonicalExpr';
+import { lowerMotionExpressions, type LocatedExpression } from './canonicalExpr';
 import type { BoneNode } from '../../../model/scene';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { ASSET_BUDGET, withinFrameBudget } from './budgets';
@@ -36,9 +35,7 @@ type CanonicalRigLoweringResult =
       readonly bones: readonly BoneNode[];
       readonly roots: readonly EntityId[];
       readonly animations: Readonly<Record<string, AnimationClip>>;
-      readonly expressionSpecsByClipId: Readonly<
-        Record<string, readonly ExpressionMotionSlotSpec[]>
-      >;
+      readonly expressionSpecsByClipId: Readonly<Record<string, readonly LocatedExpression[]>>;
     }>
   | Readonly<{
       readonly ok: false;
@@ -178,7 +175,7 @@ const lowerMotion = (
   semanticToId: ReadonlyMap<string, string>,
   seenIds: Map<string, string>,
   diagnostics: AssetDiagnostic[],
-  expressionSpecsByClipId: Record<string, readonly ExpressionMotionSlotSpec[]>,
+  expressionSpecsByClipId: Record<string, readonly LocatedExpression[]>,
 ): AnimationClip | null => {
   const initialDiagnostics = diagnostics.length;
   const location = motionLocation(motion);
@@ -222,7 +219,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     if (plan === null) return deepFreeze({ ok: false, diagnostics });
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
-    const expressionSpecsByClipId: Record<string, readonly ExpressionMotionSlotSpec[]> =
+    const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
       Object.create(null);
     for (const motion of [...ir.motions].sort((left, right) =>
       compareText(left.symbol.key, right.symbol.key),

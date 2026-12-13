@@ -5,12 +5,7 @@ import { canonicalJsonString } from '../../../canonicalJson';
 import { deepFreeze } from '../../../immutable';
 import type { CompiledModel } from '../../../model/compiled';
 import type { CompiledHitZone } from '../../../model/hitzone';
-import {
-  compileExpressionChannels,
-  isExpressionVariantNode,
-  type ExpressionMotionSlotSpec,
-  type ExpressionSlots,
-} from '../../../model/expression';
+import { isExpressionVariantNode, type ExpressionPlan } from '../../../model/expression';
 import type { AnimationClip } from '../../../model/motion';
 import type { SceneNode } from '../../../model/scene';
 import type { TextureAsset } from '../../../model/texture';
@@ -181,13 +176,12 @@ const buildTextureRecord = (
 
 const mergeClipExpressionSpecs = (
   animations: Readonly<Record<string, AnimationClip>>,
-  slots: ExpressionSlots,
-  expressionSpecsByClipId: Readonly<Record<string, readonly ExpressionMotionSlotSpec[]>>,
+  plans: ReadonlyMap<string, ExpressionPlan>,
 ): Readonly<Record<string, AnimationClip>> => {
   const expanded = Object.entries(animations).map(([clipId, clip]) => {
-    const specs = expressionSpecsByClipId[clipId];
-    if (!specs || specs.length === 0) return [clipId, clip] as const;
-    const exprChannels = compileExpressionChannels(specs, slots, clip.durationSeconds, clipId);
+    const emit = plans.get(clipId);
+    if (!emit) return [clipId, clip] as const;
+    const exprChannels = emit();
     const merged = Object.fromEntries(
       Object.entries({ ...clip.channels, ...exprChannels }).sort(([l], [r]) => compareText(l, r)),
     );
@@ -289,8 +283,7 @@ export const finalizeCompiledModel = (
   plans: readonly AssetTexturePlan[],
   resolution: readonly [number, number],
   location: RootLocation,
-  slots: ExpressionSlots,
-  expressionSpecsByClipId: Readonly<Record<string, readonly ExpressionMotionSlotSpec[]>> = {},
+  expressionPlans: ReadonlyMap<string, ExpressionPlan>,
 ): FinalizeModelResult => {
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
   const texResult = buildTextureRecord(
@@ -299,7 +292,7 @@ export const finalizeCompiledModel = (
   );
   if (!texResult.ok) return texResult;
   const nodeRecord = Object.fromEntries(orderedNodes.map((node) => [node.id, node]));
-  const animationRecord = mergeClipExpressionSpecs(animations, slots, expressionSpecsByClipId);
+  const animationRecord = mergeClipExpressionSpecs(animations, expressionPlans);
   const { byId, diagnostics } = validateScene(
     orderedNodes,
     roots,

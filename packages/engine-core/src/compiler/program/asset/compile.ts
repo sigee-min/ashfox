@@ -23,7 +23,7 @@ import { decimateQuatSamples, decimateVec3Samples } from '../../../animation/bak
 import { pinDeathAnimationsToGround } from '../../../animation/deathPin';
 import type { BoneIndex } from './boneIndex';
 import { lowerIndexedAssetGeometry } from './canonicalGeometry';
-import { validateMotionExpressionRefs } from './canonicalExpr';
+import { planMotionExpressions, validateMotionExpressionRefs } from './canonicalExpr';
 import { lowerAssetRigAndMotions } from './canonicalRig';
 import {
   failWithDiagnostics,
@@ -158,6 +158,13 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   const slots = indexExpressionSlots(geometry.nodes);
   const exprDiagnostics = validateMotionExpressionRefs(instantiated.ir, slots);
   if (exprDiagnostics.length > 0) return failWith(exprDiagnostics);
+  const expressions = planMotionExpressions(
+    instantiated.ir.budget,
+    slots,
+    rig.animations,
+    rig.expressionSpecsByClipId,
+  );
+  if (!expressions.ok) return failWith(expressions.diagnostics);
   const animations = pinDeathAnimationsToGround(
     rig.bones,
     geometry.nodes,
@@ -174,8 +181,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     textures.plans,
     textures.resolution,
     location,
-    slots,
-    rig.expressionSpecsByClipId,
+    expressions.plans,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
   return {

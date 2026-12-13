@@ -228,7 +228,7 @@ if (valid.ok) {
         path: 'dragon.ashfox',
         span,
       },
-      indexExpressionSlots(geometry),
+      new Map(),
     );
 
   for (const zones of [undefined, []]) {
