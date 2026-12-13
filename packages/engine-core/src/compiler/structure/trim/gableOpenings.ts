@@ -83,7 +83,13 @@ const declaredOpenings = (t: TrimCtx, g: GableTriangle, result: GableOpenings) =
   const fixed = g.ax ? 2 : 0;
   const hits = new Map<number, GableOpeningRect>();
   for (let u = lo; u <= hi; u++) {
-    const column = openingsAt(t.ctx.grid.openings, g.ax ? u : g.v, g.ax ? g.v : u);
+    const column = openingsAt(
+      t.ctx.grid.openings,
+      g.ax ? u : g.v,
+      g.ax ? g.v : u,
+      g.yBase,
+      g.yApex,
+    );
     for (const { wall, from, to, order } of column) {
       if (wall !== g.dir || from[fixed] !== g.v || hits.has(order)) continue;
       hits.set(order, { u0: from[axis], u1: to[axis], y0: from[1], y1: to[1], authored: true });

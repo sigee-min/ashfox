@@ -43,23 +43,43 @@ const nextRow = <T extends GableRow>(
   return undefined;
 };
 
-const extendChain = <T extends GableRow>(
+interface Suffix<T> {
+  readonly row: T;
+  readonly apex: T;
+  readonly next: Suffix<T> | undefined;
+}
+
+const createExtender = <T extends GableRow>(
   rowsByY: ReadonlyMap<number, readonly T[]>,
   maxY: number,
-  start: T,
-  used: Set<T>,
-): T[] | undefined => {
-  const chain = [start];
-  let prev = start;
-  for (let y = start.y + 1; y < maxY - 1; y++) {
-    const match = nextRow(rowsByY.get(y) ?? [], prev, used);
-    if (!match) break;
-    used.add(match);
-    chain.push(match);
-    prev = match;
+  used: ReadonlySet<T>,
+) => {
+  const suffixes = new Map<T, Suffix<T>>();
+  const extend = (row: T): Suffix<T> => {
+    const cached = suffixes.get(row);
+    // The first accepted chain touching a cached path follows it to its apex.
+    // Once that apex is used, recompute to allow a different overlapping run.
+    if (cached && !used.has(cached.apex)) return cached;
+    const y = row.y + 1;
+    const match = y < maxY - 1 ? nextRow(rowsByY.get(y) ?? [], row, used) : undefined;
+    const next = match && extend(match);
+    const suffix = { row, apex: next?.apex ?? row, next };
+    suffixes.set(row, suffix);
+    return suffix;
+  };
+
+  return extend;
+};
+
+const acceptChain = <T extends GableRow>(candidate: Suffix<T>, used: Set<T>): T[] | undefined => {
+  const { row, apex } = candidate;
+  if (!candidate.next || apex.u1 - apex.u0 > row.u1 - row.u0) return undefined;
+  const chain: T[] = [];
+  for (let part: Suffix<T> | undefined = candidate; part; part = part.next) {
+    used.add(part.row);
+    chain.push(part.row);
   }
-  if (chain.length >= 2 && prev.u1 - prev.u0 <= start.u1 - start.u0) return chain;
-  return undefined;
+  return chain;
 };
 
 export const collectGableChains = <T extends GableRow>(
@@ -67,11 +87,12 @@ export const collectGableChains = <T extends GableRow>(
   maxY: number,
 ): T[][] => {
   const used = new Set<T>();
+  const extend = createExtender(rowsByY, maxY, used);
   const chains: T[][] = [];
   for (const rows of rowsByY.values()) {
     for (const start of rows) {
       if (used.has(start) || start.u1 - start.u0 < 2) continue;
-      const chain = extendChain(rowsByY, maxY, start, used);
+      const chain = acceptChain(extend(start), used);
       if (chain) chains.push(chain);
     }
   }
