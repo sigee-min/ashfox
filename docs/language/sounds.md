@@ -23,9 +23,9 @@ All IDs follow `[a-z][a-z0-9_]{0,31}` and are unique within their owner. Unknown
 ## Units, curves, envelopes, and modules
 
 - **Units**: `ms` (milliseconds), `s` (seconds), `hz` / `khz` (frequency), `db` (decibels), `lufs` (loudness), `cents` / `st` (pitch offset), `%` (percentage scaled to `0.01`).
-- **Transitions & curves**: `log(0: 1800hz -> 1: 950hz)`, `lin(0: 0 -> 0.5: 1 -> 1: 0)`, `smooth(0: 200hz -> 1: 800hz)`, or inline `a -> b [ease_out -> c]` transitions (`linear`/`smooth`/`ease_in`/`ease_out`/`ease_in_out`/`snap`). Curves support `2..16` knots with `>= 96` frames separation.
+- **Transitions & curves**: `log(0: 1800hz -> 1: 950hz)`, `lin(0: 0 -> 0.5: 1 -> 1: 0)`, `smooth(0: 200hz -> 1: 800hz)`, or inline `a -> b [ease_out -> c]` transitions (`linear`/`smooth`/`ease_in`/`ease_out`/`ease_in_out`/`snap`). Curves support `2..16` knots with `>= 96` frames separation. Explicit positions can use literals or parameters. They must increase strictly from exactly 0 to exactly 1.
 - **Envelopes**: `gain { env = ad; attack = 0ms; peak = 0.95; curve = exp; }` (`0ms..10s` attack) and `gain { env = adsr; attack = 20ms; decay = 120ms; sustain = 0.7; release = 150ms; peak = 0.9; curve = exp; }`.
-- **Modules & `params`**: Modules declare `params { key = val; }` and `export voice <id> : <type> { ... }` (or `export seq <id> { ... }`). Sound files import relative modules (`import "../module/kit.ashfox" as kit;`) or built-in standard-library modules (`import "std/sound/combat/blade" as blade;`) at the top of the block, optionally overriding params (`{ pitch = 440hz; }`), and reference voices as `alias.voice_id`.
+- **Modules & `params`**: Modules declare `params { key = val; }` and `export voice <id> : <type> { ... }` (or `export seq <id> { ... }`). Sound files import relative modules (`import "../module/kit.ashfox" as kit;`) or built-in standard-library modules (`import "std/sound/combat/blade" as blade;`) at the top of the block, optionally overriding params (`{ pitch = 440hz; }`), and reference voices as `alias.voice_id`. Declare each parameter name once per file across all `params` blocks. Import overrides apply only to their alias. Sound scalars can contain up to 1,024 digits including exponent digits.
 
 ## Voices, true-stereo sources, FX, and modulation
 

@@ -6,6 +6,7 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../../src/export/targets/gltf/build';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 import {
+  glbByteLength,
   encodeGlbContainer,
   buildGlb,
   parseGlbContainer,
@@ -28,6 +29,14 @@ const validator = require('gltf-validator') as {
     issues: { numErrors: number; numWarnings: number; messages: unknown[] };
   }>;
 };
+
+assert.equal(align4(0x7fffffff), 0x80000000);
+assert.equal(glbByteLength(2, 0x7fffffff), 0x80000020);
+assert.equal(glbByteLength(4, 0xffffffdc), 0xfffffffc);
+for (const invalid of [0xffffffdd, -1, 1.25, Number.NaN, Number.MAX_SAFE_INTEGER]) {
+  assert.throws(() => glbByteLength(4, invalid), RangeError);
+}
+assert.throws(() => glbByteLength(0xffffffff, 0), RangeError);
 
 const vertexCount = 60_000;
 const vertexStride = 12;

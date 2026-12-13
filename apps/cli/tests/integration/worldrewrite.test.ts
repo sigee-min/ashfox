@@ -275,7 +275,9 @@ const makeFixture = (compressedCount: number): Fixture => {
     min: [0, 0, 0],
     max: [1, 0, 0],
   });
-  gltf.meshes[0]!.primitives.push({ attributes: { POSITION: 0 }, mode: 0 });
+  gltf.bufferViews.push({ ...gltf.bufferViews[0]!, byteStride: 12 });
+  gltf.accessors.push({ ...gltf.accessors[0]!, bufferView: 1 });
+  gltf.meshes[0]!.primitives.push({ attributes: { POSITION: 0, _ALIAS: 1 }, mode: 0 });
   const views: FixtureView[] = [];
   const primitiveExpectations: ExpectedPrimitive[] = [];
   let offset = LARGE_BYTES;
@@ -364,6 +366,8 @@ const assertViewBytes = (
     assert.deepEqual(position.min, [0, 0, 0]);
     assert.deepEqual(position.max, [1, 1, 0]);
   }
+  assert.equal(parsed.gltf.bufferViews![1]!.byteOffset, 0);
+  assert.equal(parsed.gltf.bufferViews![1]!.byteStride, 12);
   assert.equal(Buffer.compare(readDecodedView(parsed.gltf, parsed.binChunk, 0), fixture.large), 0);
 };
 
@@ -406,7 +410,8 @@ const rewriteWithMetrics = (fixture: Fixture, compressedCount: number): Uint8Arr
     const deferredBytes = fixture.target.extraBytes!;
     const result = finalizeGlbTarget(fixture.target);
     assert.equal(compact.mock.callCount(), 1);
-    assert.equal(largeCopies, 2, 'retained input copy plus final GLB container copy only');
+    assert.equal(largeCopies, 1, 'both aliases share one copy into the final GLB');
+    assert.equal(fixture.target.binChunk.buffer, result.buffer);
     assert.ok(
       copied <= 3 * base.byteLength + 8 * deferredBytes,
       `non-linear copy budget: ${copied}`,

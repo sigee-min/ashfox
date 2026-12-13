@@ -63,10 +63,29 @@ assert.throws(
 );
 
 // Segment-specific transition easings preserve distinct authored shapes.
-const eased = (expr: string): Control =>
+const eased = (expr: string, params = ''): Control =>
   parseSoundSource(
-    `ashfox 1 sound e { profile = ui; duration = 0.5s; seed = 1; voice v : noise { color = white; pan = ${expr}; gain = 0 -> 0.8 -> 0; } seq s { step a { voice = v; at = 0s; duration = 0.4s; } } master { peak = -3db; } }`,
+    `ashfox 1 sound e { ${params} profile = ui; duration = 0.5s; seed = 1; voice v : noise { color = white; pan = ${expr}; gain = 0 -> 0.8 -> 0; } seq s { step a { voice = v; at = 0s; duration = 0.4s; } } master { peak = -3db; } }`,
   ).voices[0]!.pan!;
+for (const parameter of [false, true]) {
+  const endpoint = (value: string, first: boolean) => {
+    const at = parameter ? 'pos' : value;
+    return eased(
+      first ? `\n  ${at}:0 -> 1:1` : `0:0 ->\n  ${at}:1`,
+      parameter ? `params { pos = ${value}; }` : '',
+    );
+  };
+  assert.throws(() => endpoint('1e-324', true), /ashfox:2:3: .*points\[0\]\.at: knots/);
+  assert.throws(
+    () => endpoint('0.99999999999999999', false),
+    /ashfox:2:3: .*points\[1\]\.at: knots/,
+  );
+  assert.deepEqual(endpoint('0', true), endpoint('100%', false));
+}
+assert.throws(
+  () => eased('0:0 -> 0.5:0 -> 0.50000000000000001:1 -> 1:1'),
+  /points\[2\]\.at: knots/,
+);
 const easeIn = eased('0 ease_in -> 1');
 const easeOut = eased('0 ease_out -> 1');
 const snapCurve = eased('0 snap -> 1');

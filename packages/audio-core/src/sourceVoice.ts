@@ -27,11 +27,19 @@ const parseVowels = (cursor: SoundCursor): string | ParamValue => {
   return tokens.join(' -> ');
 };
 
-const parseBracketList = (cursor: SoundCursor, dim: UnitDim, isCurve: boolean): unknown[] => {
+const parseBracketList = (
+  cursor: SoundCursor,
+  key: 'formants' | 'bandwidths',
+  curvePath: string | undefined,
+): unknown[] => {
   cursor.take('[');
   const items: unknown[] = [];
   while (cursor.peek() !== ']') {
-    items.push(isCurve ? parseCurveOrScalar(cursor, dim) : parseUnitScalar(cursor, dim));
+    items.push(
+      key === 'formants' && curvePath
+        ? parseCurveOrScalar(cursor, 'hz', `${curvePath}[${items.length}]`)
+        : parseUnitScalar(cursor, 'hz'),
+    );
     if (!cursor.tryTake(',')) break;
   }
   cursor.take(']');
@@ -56,12 +64,11 @@ const CURVE_FIELDS = new Set(
 const parseAttrVal = (
   cursor: SoundCursor,
   key: string,
-  allowCurves: boolean,
+  curvePath: string | undefined,
   extraDims: Record<string, UnitDim>,
 ): unknown => {
   if (key === 'vowels') return parseVowels(cursor);
-  if (key === 'formants' || key === 'bandwidths')
-    return parseBracketList(cursor, 'hz', key === 'formants');
+  if (key === 'formants' || key === 'bandwidths') return parseBracketList(cursor, key, curvePath);
   if (IDENT_FIELDS.has(key)) return parseEnumIdent(cursor);
   if (key === 'pingPong') return parseBool(cursor);
   if (key === 'by') {
@@ -73,8 +80,8 @@ const parseAttrVal = (
     return convertUnitValue(num, unit, unit ? 'st' : 'raw', (m, d) => cursor.fail(m, undefined, d));
   }
   const dim = extraDims[key] ?? FIELD_DIMS[key] ?? 'raw';
-  return allowCurves && CURVE_FIELDS.has(key)
-    ? parseCurveOrScalar(cursor, dim)
+  return curvePath && CURVE_FIELDS.has(key)
+    ? parseCurveOrScalar(cursor, dim, curvePath)
     : parseUnitScalar(cursor, dim);
 };
 
@@ -117,7 +124,7 @@ const parseSubBlock = (
     if (Object.hasOwn(obj, k)) cursor.fail(`duplicate field ${rawKey}`);
     if (path !== undefined) cursor.spans.set(`${path}.${k}`, keyOffset);
     cursor.take('=');
-    obj[k] = parseAttrVal(cursor, k, key === 'filter', extraDims);
+    obj[k] = parseAttrVal(cursor, k, key === 'filter' ? `${path}.${k}` : undefined, extraDims);
     cursor.take(';');
   });
   cursor.take('}');
@@ -160,7 +167,7 @@ interface VoiceDraft {
   readonly source: Record<string, unknown>;
   readonly fxList: Record<string, unknown>[];
   readonly fields: ReadonlySet<string>;
-  readonly fxPath: string;
+  readonly path: string;
 }
 
 const VOICE_ASSIGN = new Set('highpass lowpass pan'.split(' '));
@@ -172,14 +179,16 @@ const setOnce = (cursor: SoundCursor, obj: Record<string, unknown>, key: string,
 const parseVoiceAssign = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): void => {
   cursor.take('=');
   if (VOICE_ASSIGN.has(rawKey))
-    setOnce(cursor, d.voice, rawKey, parseCurveOrScalar(cursor, rawKey === 'pan' ? 'raw' : 'hz'));
-  else
     setOnce(
       cursor,
-      d.source,
-      KEY_MAP[rawKey] ?? rawKey,
-      parseAttrVal(cursor, KEY_MAP[rawKey] ?? rawKey, true, {}),
+      d.voice,
+      rawKey,
+      parseCurveOrScalar(cursor, rawKey === 'pan' ? 'raw' : 'hz', `${d.path}.${rawKey}`),
     );
+  else {
+    const key = KEY_MAP[rawKey] ?? rawKey;
+    setOnce(cursor, d.source, key, parseAttrVal(cursor, key, `${d.path}.source.${key}`, {}));
+  }
   cursor.take(';');
 };
 
@@ -190,7 +199,7 @@ const parseGainStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
     return;
   }
   cursor.take('=');
-  d.voice.gain = parseCurveOrScalar(cursor, 'raw');
+  d.voice.gain = parseCurveOrScalar(cursor, 'raw', `${d.path}.gain`);
   cursor.take(';');
 };
 
@@ -258,10 +267,10 @@ const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): voi
   else if (rawKey === 'exciter') parseExciterStmt(cursor, d);
   else if (rawKey === 'fx')
     d.fxList.push(
-      parseSubBlock(cursor, 'fx', { damping: 'hz' }, `${d.fxPath}[${d.fxList.length}]`),
+      parseSubBlock(cursor, 'fx', { damping: 'hz' }, `${d.path}.fx[${d.fxList.length}]`),
     );
   else if (rawKey === 'filter' || rawKey === 'duck' || rawKey === 'drift')
-    setOnce(cursor, d.voice, rawKey, parseSubBlock(cursor, rawKey));
+    setOnce(cursor, d.voice, rawKey, parseSubBlock(cursor, rawKey, {}, `${d.path}.${rawKey}`));
   else parseVoiceAssign(cursor, rawKey, d);
 };
 
@@ -278,7 +287,7 @@ export const parseVoiceBlock = (
     voice: {},
     source: { kind: sourceKind },
     fxList: [],
-    fxPath: `recipe.voices[${voiceIndex}].fx`,
+    path: `recipe.voices[${voiceIndex}]`,
   };
   cursor.statements(() => {
     const keyOffset = (cursor.space(), cursor.offset),
@@ -286,7 +295,7 @@ export const parseVoiceBlock = (
     cursor.spans.set(`${path}.${rawKey}`, keyOffset);
     parseVoiceStmt(cursor, rawKey, d);
     const key = KEY_MAP[rawKey] ?? rawKey;
-    const prefix = `recipe.voices[${voiceIndex}]`;
+    const prefix = d.path;
     const owner = Object.hasOwn(d.source, key) ? prefix + '.source' : prefix;
     cursor.spans.set(`${owner}.${key}`, keyOffset);
   });

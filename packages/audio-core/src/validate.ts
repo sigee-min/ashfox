@@ -151,6 +151,7 @@ export const list = (value: unknown, min: number, max: number, path: string): un
   return value;
 };
 
+export const MAX_CONTROL_POINTS = 16;
 export const SOUND_ID_MAX_LENGTH = 32;
 
 export const id = (value: unknown, path: string, ids?: Set<string>): string => {

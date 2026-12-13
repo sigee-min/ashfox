@@ -1,7 +1,7 @@
-import { isSoundDecimal } from './scalar';
+import { exceeds, roundedScalar, isSoundDecimal } from './scalar';
 import { soundSchemas } from './schema';
 import type { Control, CurveEasing, CurvePoint, FilterSpec, GainControl } from './contract';
-import { choice, soundBlock, fail, list, number } from './validate';
+import { scalar, MAX_CONTROL_POINTS, choice, soundBlock, fail, list, number } from './validate';
 
 const CURVE_EASINGS: readonly CurveEasing[] = [
   'linear',
@@ -24,8 +24,12 @@ const validateControlPoint = (
 ): CurvePoint => {
   const p = `${path}.points[${i}]`;
   const point = soundBlock(raw, soundSchemas.point, p);
-  const at = number(point.at, 0, 1, p + '.at');
-  if (at <= previous || (i === 0 && at !== 0) || (i === count - 1 && at !== 1)) {
+  const position = scalar(point.at, 0, 1, p + '.at');
+  if ((i === 0 && exceeds(position, 0)) || (i === count - 1 && exceeds(1, position))) {
+    fail(p + '.at', 'knots must strictly increase from 0 to 1');
+  }
+  const at = roundedScalar(position);
+  if (at <= previous) {
     fail(p + '.at', 'knots must strictly increase from 0 to 1');
   }
   const v = number(point.value, min, max, p + '.value');
@@ -48,7 +52,7 @@ export const readControl = (
   const domain = choice(c.domain, linear ? ['linear'] : ['linear', 'log'], path + '.domain');
   const interpolation = choice(c.interpolation, ['linear', 'smooth'], path + '.interpolation');
   let previous = -1;
-  const rawPoints = list(c.points, 2, 16, path + '.points');
+  const rawPoints = list(c.points, 2, MAX_CONTROL_POINTS, path + '.points');
   const points = rawPoints.map((raw, i) => {
     const point = validateControlPoint(
       raw,
