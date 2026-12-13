@@ -113,8 +113,18 @@ public class EncounterSpawner : MonoBehaviour
 `extras.ashfox.look`을 선택합니다. 잘못된 레코드는 현재 설정을 변경하지 않습니다.
 프레임마다 `runtime.update(delta, camera)`를 한 번 호출합니다.
 
+Forward+는 글로우와 색 보정 전에 선택한 품질 단계로 화면 공간 반사(SSR)를 적용합니다.
+모바일에서는 이 단계를 건너뜁니다. Environment의 SSR은 꺼 두세요.
+`configure_planar_reflection`과 `update_planar_reflection` 호출을 제거하고
+젖음 효과를 갱신할 때는 `reflectionTier`를 생략합니다.
+`world.update_water(delta)`로 애니메이션을 진행하고 카메라가 수면을 통과할 때
+`world.update_underwater_optics(camera)`로 수중 효과를 갱신합니다.
+런타임은 스트리밍으로 불러온 폭포를 포함해 해석된 `water[]` 항목마다 재질 하나를 연결합니다.
+`set_water_material`에 ShaderMaterial을 전달하면 이 재질들의 템플릿으로 사용합니다.
+
 `register_chunk` 또는 `register_structure`에 원본 GLB 바이트를 전달합니다.
-임포터는 `_SKY_EDGE.y` 노출을 CUSTOM0에 저장하고 CUSTOM1/2는 물에 사용하며 원본
+임포터는 `_SKY_EDGE.y` 노출을 CUSTOM0에 저장하고 CUSTOM1/2는 물에 사용하며
+물의 충돌 강도와 하늘 접근도를 CUSTOM3.xy에 저장합니다. 조명을 받는 고체 표면은 원본
 `_LIGHT_ST`를 CUSTOM3에 복사합니다. 정점 셰이더는 보간 전에 x의 반사광 색을 풀고
 y를 실내 등불 등 블록 조명에 사용합니다. `world.bind_terrain_atlases`에 지형 재질의
 `ashfoxTerrainArray`와 기본색, ORMH, 노멀 텍스처를 전달하면 현재 지형과 새로 로드한
