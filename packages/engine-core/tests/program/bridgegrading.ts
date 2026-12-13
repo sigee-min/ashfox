@@ -77,11 +77,8 @@ const verifyPaint = () => {
     gradeBridgeApproaches([road], [deck(0)], unconstrained(road), grid);
     const at = (i: number) =>
       resolveTerrainOrRoadCell(0, grid.roadMask[i]!, grid.roadSurface[i]!).tile;
-    assert.equal(
-      grid.heights[center - 5],
-      5.5,
-      'halfway up the one-metre ramp before voxel sampling',
-    );
+    assert.equal(grid.heights[center - 5], 6, 'upper block of the half-metre transition');
+    assert.equal(grid.heights[center - 5 + grid.gridSize], 5, 'adjacent lower block');
     assert.equal(grid.heights[center - 2], 7, 'exact lip obeys flood floor');
     assert.equal(grid.roadMask[center - 2], Math.fround(0.88));
     assert.equal(at(center - 2), tile);

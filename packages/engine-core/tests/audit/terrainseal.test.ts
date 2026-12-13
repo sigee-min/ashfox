@@ -476,14 +476,13 @@ const borderAudit = gate(
 );
 assert.equal(borderAudit.passed, true, borderAudit.message);
 
-const arch = terrainMetrics(
-  compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox')),
-);
+const archWorld = compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
+const slope = evaluateWorldAudit(archWorld).hardGates.find((gate) => gate.id === 'road_slope')!;
+assert.ok(slope.passed, slope.message);
+const arch = terrainMetrics(archWorld);
 assert.ok(arch.gate.passed, arch.gate.message);
-// Sampling the continuous west_tradeway grade before rounding columns gives
-// chunks (0,2) and (1,2) at x=-128 21 and 22 LOD1 skirts, 20 and 30 LOD2.
-// Pin each tier so changes cannot cancel out.
-assert.deepEqual(arch.unlitSkirtsByLod, [0, 37 + 21 + 22, 90 + 20 + 30]);
+// Pin each tier independently for the integer west_tradeway approach ramps.
+assert.deepEqual(arch.unlitSkirtsByLod, [0, 81, 140]);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

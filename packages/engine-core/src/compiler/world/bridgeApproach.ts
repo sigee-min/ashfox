@@ -36,8 +36,10 @@ const stampHeight = (env: ApproachStampEnv, idx: number, py: number): void => {
   const dryFloor = Math.ceil(
     Math.max(env.floodFloor?.[idx] ?? -1e6, env.seaLevel + 0.88, wl > -1e5 ? wl + 0.88 : -1e6),
   );
-  // Keep the continuous grade until voxel columns sample the interpolated height.
-  env.heights[idx] = Math.max(py, dryFloor);
+  // Stagger adjacent half-block transitions so bilinear sampling preserves the
+  // mean ramp grade without fractional terrain or a full-width step.
+  const phase = ((idx % env.gridSize) + Math.floor(idx / env.gridSize)) % 2 ? 0.25 : -0.25;
+  env.heights[idx] = Math.max(Math.round(py + phase), dryFloor);
 };
 
 const LIP_MASK = Math.fround(0.88);
@@ -188,12 +190,12 @@ const gradeGateRamp = (
   releaseApron(pts.length - 1, -1);
   clampPolylineSlopes(pts, limit, locked, constraints.floors);
   if (!apron.length) return;
-  // Restore every pad exactly, then bound the join by the authored slope.
+  // Restore every pad, retaining the same rounding margin wherever the anchors permit.
   for (const i of apron) {
     pts[i]![1] = road.points[i]![1];
     locked[i] = true;
   }
-  clampPolylineSlopes(pts, road.maxSlopeLimit, locked, constraints.floors);
+  clampPolylineSlopes(pts, limit, locked, constraints.floors);
 };
 
 const gradeSingleRoadApproaches = (
