@@ -118,7 +118,7 @@ ${livestockImports}
     dressing = low;
     infill = false;
     buildings {
-      tavern as inn { offset = (0, 0, 0); facing = south; }
+      tavern as inn { offset = (0.5, 0, 0.5); facing = south; }
     }
   }
   settlement ridge_keep {
@@ -131,7 +131,7 @@ ${livestockImports}
     dressing = low;
     infill = false;
     buildings {
-      blacksmith as forge { offset = (0, 0, 0); facing = west; }
+      blacksmith as forge { offset = (0, 0, 0.5); facing = west; }
     }
   }
   road king_way {
@@ -157,7 +157,7 @@ ${livestockImports}
   }
   poi lamp {
     asset = wall_lantern;
-    at = (-32, 28);
+    at = (-31.5, 28.5);
     facing = east;
   }
   scatter oaks {

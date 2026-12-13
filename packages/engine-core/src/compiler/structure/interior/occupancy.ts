@@ -274,7 +274,11 @@ const collectGridOccupancy = (
 const collectFloorSurfaces = (boxes: readonly SubVoxelBoxIR[]): OccupiedMap => {
   const surfaces: OccupiedMap = new Map();
   for (const box of boxes) {
-    if (!['volume_platform', 'volume_sunken', 'volume_mezzanine'].includes(box.semantic_tag ?? ''))
+    if (
+      !['volume_platform', 'volume_sunken', 'volume_mezzanine', 'floor_grate'].includes(
+        box.semantic_tag ?? '',
+      )
+    )
       continue;
     const [x0, z0, x1, z1] = boxCellRange16(box);
     const top = box.to_16[1] / SUBVOXEL_UNITS_PER_BLOCK;

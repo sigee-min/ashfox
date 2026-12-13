@@ -90,7 +90,7 @@ ${NATURAL_PROP_IMPORTS}
   }
   poi waystone_west {
     asset = town_signpost;
-    at = (-35.5, 38);
+    at = (-32.5, 38);
     facing = east;
     scale = 1.2;
   }
@@ -136,7 +136,7 @@ world shattered_realms {
     plan = main_street; center = none; dressing = low; infill = false;
     buildings { outpost as mesa_gate { offset = (0, 0, 0); facing = north; } }
   }
-  road west_tradeway { from = port_haven; through = [(-95, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
+  road west_tradeway { from = port_haven; through = [(-98, 10)]; to = mesa_camp; width = 6; max_slope = 0.25; surface = cobble; }
   bridge west_bridge { on = west_tradeway; at = (-133.7, 2.8); span = 16; width = 6; style = timber; }
   route sea_ferry { kind = ferry; from = port_haven; to = palm_atoll; width = 8; }
   scatter tropical_palms { asset = savanna_cypress; biome = [tropical_rainforest, beach_sand, savanna]; density = 0.12; min_spacing = 10; avoid = [settlements, roads, water, cliffs]; }

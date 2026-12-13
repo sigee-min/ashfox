@@ -138,6 +138,10 @@ const assertZoneFloorGeometry = (
     [minX, minZ, maxX, maxZ],
   );
   assert.equal(baseBox.to_16[1], pattern === 'grate' ? surfY - 1 : surfY);
+  if (pattern === 'grate') {
+    for (const rail of floorBoxes.filter((b) => b.semantic_tag === 'floor_grate'))
+      assert.equal(rail.to_16[1], surfY);
+  }
   return floorBoxes;
 };
 

@@ -82,6 +82,7 @@ export const buildRouteOpts = (
 };
 
 const buildBridgeWaterEnv = (ctx: RoadCompileCtx) => ({
+  chunkSize: ctx.source.terrain.chunkSize,
   heights: ctx.heights,
   waterLevel: ctx.water.waterLevel,
   riverMask: ctx.water.riverMask,

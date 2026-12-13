@@ -1,4 +1,5 @@
 import type { WorldBridgeStyle } from '../../project/world/contract';
+import type { ColumnGrid } from './columnGrid';
 import { snapBridgeDirection } from './bridgeDeck';
 import type { WorldLake } from './contract';
 import { isWaterCell, worldGridIndex } from './walkability';
@@ -23,7 +24,7 @@ export interface ResolvedBridgePlan {
   readonly auto: boolean;
 }
 
-export interface BridgeSynthWater {
+export interface BridgeSynthWater extends ColumnGrid {
   readonly heights: Float32Array;
   readonly waterLevel: Float32Array;
   readonly riverMask: Float32Array;
@@ -31,8 +32,6 @@ export interface BridgeSynthWater {
   readonly lockedPads: Uint8Array;
   readonly lakes: readonly WorldLake[];
   readonly seaLevel: number;
-  readonly gridSize: number;
-  readonly size: number;
   readonly cellSize: number;
   readonly isUnderTunnel?: (wx: number, wz: number) => boolean;
 }

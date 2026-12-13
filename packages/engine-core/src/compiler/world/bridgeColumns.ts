@@ -1,0 +1,62 @@
+import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
+import { snapEvenBridgeSpan, type ResolvedBridgePlan } from './bridgeWiden';
+
+const axisOffset = (n: number, i: number) => i - Math.floor(n / 2);
+
+/** Keep one representative per actual column. Derive sides, piers and haunches
+ * from the reduced axes so neither end disappears on a coarse grid. */
+export const axisOffsets = (grid: ColumnGrid, n: number, center: number, sign: number) => {
+  const { step } = worldLod0ColumnGrid(grid);
+  const columns = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    const offset = axisOffset(n, i);
+    const cell = columnAddress(grid, Math.round(center + sign * offset), step);
+    columns.set(cell, offset);
+  }
+  return [...columns.values()];
+};
+
+const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
+  const { step } = worldLod0ColumnGrid(grid);
+  const [dx, dz] = plan.direction;
+  const extent = (center: number, sign: number, count: number) => {
+    const cell = (i: number) => columnAddress(grid, center + sign * axisOffset(count, i), step);
+    const first = cell(0);
+    const last = cell(count - 1);
+    return [Math.min(first, last), Math.max(first, last)] as const;
+  };
+  const [x0, x1] = extent(plan.at[0], dx || -dz, dx ? plan.span : plan.width);
+  const [z0, z1] = extent(plan.at[1], dz || dx, dz ? plan.span : plan.width);
+  return { x0, x1, z0, z1 };
+};
+
+/** At a bend, keep the far bank and shorten the generated approach in even
+ * increments until its end clears the crossing deck. Preserve the minimum span. */
+export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) => {
+  const reserved = plans.filter((p) => !p.auto).map((p) => deckBounds(grid, p));
+  for (const [index, plan] of plans.entries()) {
+    if (!plan.auto) continue;
+    const [dx, dz] = plan.direction;
+    const fits = (candidate: ResolvedBridgePlan) => {
+      const a = deckBounds(grid, candidate);
+      return reserved.every((b) => a.x1 < b.x0 || b.x1 < a.x0 || a.z1 < b.z0 || b.z1 < a.z0);
+    };
+    if (!fits(plan)) {
+      for (let shift = 1; shift <= plan.span / 2; shift++) {
+        const span = snapEvenBridgeSpan(plan.span - 2 * shift);
+        const candidate = [shift, -shift]
+          .map((d): ResolvedBridgePlan => ({
+            ...plan,
+            span,
+            at: [plan.at[0] + dx * d, plan.at[1] + dz * d],
+          }))
+          .find(fits);
+        if (!candidate) continue;
+        plans[index] = candidate;
+        break;
+      }
+    }
+    // Leave an unresolved conflict visible to final placement validation.
+    reserved.push(deckBounds(grid, plans[index]!));
+  }
+};

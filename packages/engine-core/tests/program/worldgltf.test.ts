@@ -125,6 +125,7 @@ const runTests = async (): Promise<void> => {
 
   const archUnit = parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox');
   const archProd = compileTestWorld(archUnit);
+  assert.equal(archProd.bridges.length, 6, 'keep all crossings at the tradeway bends');
   const archBundle = buildWorldGltfBundle(archProd);
   assert.equal(archBundle.chunks.length, 16);
   assert.equal(archBundle.canopyGlbBytes, undefined);

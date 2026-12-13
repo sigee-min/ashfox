@@ -5,7 +5,8 @@ import type { WorldCompiledBridge } from './contract';
 import type { WorldKitStamp } from './contractCivil';
 import { kitStampAt, type KitLookup } from './kitStamp';
 import { columnLevel, type PlacementTerrain } from './placement';
-import { blockCentre, columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
+import { axisOffsets } from './bridgeColumns';
+import { blockCentre, type ColumnGrid } from './columnGrid';
 
 /** Named `export design` slices every `bridge_<style>` kit structure authors. */
 const deckSlice = 'deck_slice';
@@ -99,19 +100,6 @@ const emitBridgeCell = (ctx: BridgeKitCtx, k: number, a: number): void => {
   if (bridge.style === 'ford' || !isSide) return;
   ctx.put('railing', wx, deckY, wz);
   if (isPier) ctx.put('railing_lantern', wx, deckY + 1, wz);
-};
-
-/** Keep one representative per actual column. Derive sides, piers and haunches
- * from the reduced axes so neither end disappears on a coarse grid. */
-const axisOffsets = (grid: ColumnGrid, n: number, center: number, sign: number) => {
-  const { step } = worldLod0ColumnGrid(grid);
-  const columns = new Map<number, number>();
-  for (let i = 0; i < n; i++) {
-    const offset = i - Math.floor(n / 2);
-    const cell = columnAddress(grid, Math.round(center + sign * offset), step);
-    columns.set(cell, offset);
-  }
-  return [...columns.values()];
 };
 
 const expandBridgeKit = (
