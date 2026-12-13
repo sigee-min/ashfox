@@ -1,3 +1,4 @@
+import { modelFrame, fixtureVector as scatterVector } from '../../../../compiler/world/modelFrame';
 import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
 import {
   isWorldPropAsset,
@@ -6,7 +7,7 @@ import {
 } from '../../../../compiler/world/village';
 import { fixtureSpecOf } from '../../../../compiler/world/village/propCatalog';
 import { hash2d } from '../../../../compiler/world/noise';
-import { projectCardinalBasis, type Vec3 } from '../../../../model/identity';
+import { projectCardinalBasis } from '../../../../model/identity';
 import { worldPropAssetOfModel } from '../../../../project/world/propIds';
 import type { CompiledModel } from '../../../../model/compiled';
 import {
@@ -113,21 +114,6 @@ type ScatterFrame = ReturnType<typeof projectCardinalBasis>;
 
 const SCATTER_FRAME = projectCardinalBasis('south');
 
-const scatterVector = (
-  vector: ArrayLike<number>,
-  offset: number,
-  basis: ScatterFrame,
-  yOffset: number,
-): Vec3 => {
-  const [across, acrossSign] = basis.right;
-  const [depth, depthSign] = basis.forward;
-  return [
-    vector[offset + across]! * acrossSign * SCATTER_FRAME.right[1],
-    vector[offset + 1]! + yOffset,
-    vector[offset + depth]! * depthSign * SCATTER_FRAME.forward[1],
-  ];
-};
-
 const transformPropGeometry = (
   geom: PropGeometry,
   basis: ScatterFrame,
@@ -149,7 +135,7 @@ const adaptBundleToWorldFrame = (
 ): ModelPropBundle => {
   const basis = projectCardinalBasis(model.forward);
   const mount = propSpecOf(asset).mountHeightM;
-  const yOffset = mount ? mount[1] - base.bounds.size[1] : 0;
+  const yOffset = modelFrame(model, mount?.[1]).mountOffsetY;
   if (basis === SCATTER_FRAME && yOffset === 0) return base;
   const a = scatterVector(base.bounds.min, 0, basis, yOffset);
   const b = scatterVector(base.bounds.max, 0, basis, yOffset);

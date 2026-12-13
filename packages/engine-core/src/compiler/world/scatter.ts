@@ -20,6 +20,7 @@ import {
   type ScatterPolicy,
 } from './scatterPolicy';
 
+import { worldLod0ColumnGrid } from './columnGrid';
 import { PlacementResolver } from './placement';
 import { groundGeometry } from './placementFacts';
 import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
@@ -84,6 +85,7 @@ interface ScatterCtx extends ScatterEnvironment {
   readonly fixtures: FixtureCatalog;
   readonly rule: WorldScatterSpec;
   readonly policy: ScatterPolicy;
+  readonly retries: { remaining: number };
   /** Imported catalog species a `wild_tree` rule draws from; absent for every other asset. */
   readonly palette?: readonly TreeSpeciesId[];
   readonly streetObstacles: StreetTreeObstacleIndex;
@@ -148,6 +150,36 @@ const resolveScatterScale = (ctx: ScatterCtx, rng: () => number): number => {
   return ctx.policy.blockStamped ? 1 : scale;
 };
 
+function* nearbyCells(step: number, spacing: number) {
+  const limit = Math.max(1, Math.min(4, Math.ceil(spacing / step)));
+  for (let radius = 1; radius <= limit; radius++) {
+    for (let i = -radius; i < radius; i++) {
+      yield [i * step, -radius * step] as const;
+      yield [radius * step, i * step] as const;
+      yield [-i * step, radius * step] as const;
+      yield [-radius * step, -i * step] as const;
+    }
+  }
+}
+
+const retryNearby = (
+  ctx: ScatterCtx,
+  x: number,
+  z: number,
+  tryAt: (x: number, z: number) => WorldScatterInstance | null,
+) => {
+  const { step } = worldLod0ColumnGrid({
+    ...ctx.heightfield,
+    chunkSize: ctx.source.terrain.chunkSize,
+  });
+  for (const [dx, dz] of nearbyCells(step, ctx.rule.minSpacing)) {
+    if (ctx.retries.remaining-- <= 0) break;
+    const next = tryAt(x + dx, z + dz);
+    if (next) return next;
+  }
+  return null;
+};
+
 const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
@@ -157,6 +189,7 @@ const tryPlaceCandidate = (
   cell: number,
   rng: () => number,
   parent?: WorldScatterInstance,
+  retry = true,
 ): WorldScatterInstance | null => {
   const { size } = ctx.source.terrain;
   const half = size * 0.5;
@@ -182,7 +215,12 @@ const tryPlaceCandidate = (
   if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
     return null;
   }
-  if (ctx.resolver.reserveAsset(ctx.rule.name, asset, box, geometry, scale)) return null;
+  if (ctx.resolver.reserveAsset(ctx.rule.name, asset, box, geometry, scale)) {
+    if (!retry || parent || !ctx.policy.blockStamped) return null;
+    return retryNearby(ctx, sx, sz, (x, z) =>
+      tryPlaceCandidate(ctx, x, z, buckets, placed, cell, rng, undefined, false),
+    );
+  }
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
@@ -293,6 +331,7 @@ export const generateWorldScatter = (
       fixtures,
       rule,
       policy: policyFor(rule),
+      retries: { remaining: 8000 },
       ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       streetObstacles,
       source,

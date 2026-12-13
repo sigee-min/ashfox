@@ -53,7 +53,7 @@ export const mountUtilityWireSpan = (
   const [dx, dz] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
   const span = Math.hypot(dx, dz);
   if (span < MIN_WIRE_SPAN_M || span > MAX_WIRE_SPAN_M) return false;
-  const baseSpan = propSpecOf('utility_wire').half[0] * 2;
+  const baseSpan = ctx.clearance.fixtures.utility_wire.half[0] * 2;
   const mounted = tryMountProp(
     ctx,
     {

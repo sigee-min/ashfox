@@ -41,8 +41,11 @@ export const compileShowcaseWorld = (id: string): WorldProduct => {
     sources,
     `assets/worlds/${id}.ashfox`,
     showcasePackages(),
+    undefined,
+    undefined,
+    testPropModels(),
   ).world;
-  return { ...world, models: testPropModels() };
+  return world;
 };
 
 /** Compiles a showcase structure (relative to `docs/showcase/assets/structures/`) with its module imports. */

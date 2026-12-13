@@ -275,9 +275,12 @@ export const compileExplicitPois = (
   source.pois.map((p) => {
     const { name, asset, facingDeg, scale } = p;
     const geometry = groundGeometry(fixtures, asset, scale);
-    const position = p.hasExplicitY
-      ? p.at
-      : resolver.seat([p.at[0], p.at[2]], facingDeg, geometry).position;
+    const position = resolver.atContact(
+      [p.at[0], p.at[2]],
+      facingDeg,
+      geometry,
+      p.hasExplicitY ? p.at[1] : undefined,
+    ).position;
     return { name, asset, facingDeg, scale, position };
   });
 

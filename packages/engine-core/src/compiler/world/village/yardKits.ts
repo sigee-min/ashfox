@@ -107,7 +107,7 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): bool
   const { placement: p, structureRef } = yard.entry;
   const id = `shop_sign_${p.alias}`;
   for (const mount of structureRef ? signMounts(structureRef) : []) {
-    const at = yardPoint(yard, mount[0], mount[1] + propSpecOf(asset).half[1]);
+    const at = yardPoint(yard, mount[0], mount[1] + ctx.clearance.fixtures[asset].half[1]);
     if (tryMountProp(ctx, { id, asset, levelY: p.position[1] }, { at, facingDeg: p.facingDeg }))
       return true;
   }

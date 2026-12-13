@@ -1,4 +1,11 @@
-import { placementCenter } from './placement';
+import { buildLotColliders } from './village/lotColliders';
+import { worldLod0ColumnGrid } from './columnGrid';
+import {
+  columnLevel,
+  type PlacementResolver,
+  type PlacementTerrain,
+  placementCenter,
+} from './placement';
 import type { ColumnGrid } from './columnGrid';
 import type { WorldCompiledSettlement, WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldCompiledFortification, WorldKitStamp } from './contractCivil';
@@ -39,38 +46,83 @@ export const kitStampAt = (
   };
 };
 
-const fortStamps = (
-  grid: ColumnGrid,
+type FortPart =
+  WorldCompiledFortification['towers'][number] | WorldCompiledFortification['gatehouses'][number];
+
+function* nearby(step: number, radius: number) {
+  yield [0, 0] as const;
+  for (let r = 1; r <= Math.ceil(radius / step); r++) {
+    for (let i = -r; i <= r; i++) {
+      yield [i * step, -r * step] as const;
+      yield [i * step, r * step] as const;
+      if (Math.abs(i) < r) {
+        yield [-r * step, i * step] as const;
+        yield [r * step, i * step] as const;
+      }
+    }
+  }
+}
+
+/** Claim gates before their flanking towers. Publish only accepted centres to navigation and collision. */
+const fortKit = (part: FortPart, kit: KitLookup) =>
+  'facingDeg' in part
+    ? { ref: kit('fort_gatehouse'), facingDeg: snapCardinalDeg(part.facingDeg) }
+    : { ref: kit('fort_bastion_tower'), facingDeg: 0 as const };
+const fitFort = (
+  owner: string,
   fort: WorldCompiledFortification,
+  grid: PlacementTerrain,
   kit: KitLookup,
-): WorldKitStamp[] => {
+  resolver: PlacementResolver,
+) => {
   const stamps: WorldKitStamp[] = [];
-  if (fort.towers.length > 0) {
-    const tower = kit('fort_bastion_tower');
-    for (const t of fort.towers) {
-      const [x, z] = t.pos;
-      stamps.push(kitStampAt(grid, tower, x, Math.round(t.baseY), z, 0));
+  const { step } = worldLod0ColumnGrid(grid);
+  const fit = <T extends FortPart>(part: T) => {
+    const gate = 'facingDeg' in part;
+    const { ref, facingDeg } = fortKit(part, kit);
+    const alias = part.id;
+    let reason: string | null = null;
+    for (const [dx, dz] of nearby(step, Math.max(...ref.size))) {
+      const frame = kitStampAt(grid, ref, part.pos[0] + dx, 0, part.pos[1] + dz, facingDeg);
+      const [x, , z] = frame.position;
+      if (Math.max(Math.abs(x), Math.abs(z)) + Math.max(...frame.footprint) / 2 > grid.size / 2)
+        continue;
+      const baseY = columnLevel(grid, x, z);
+      const stamp = { ...frame, position: [x, baseY, z] as const };
+      reason = resolver.reserveStructure(
+        { ...stamp, alias, settlement: owner, padElevation: baseY, maxClearanceDelta: 0 },
+        ref,
+      );
+      if (reason) continue;
+      stamps.push(stamp);
+      return {
+        ...part,
+        pos: [x, z] as const,
+        baseY,
+        topY: baseY + ref.size[1],
+        ...(gate ? { facingDeg } : { radius: Math.max(...frame.footprint) / 2 }),
+      };
     }
-  }
-  if (fort.gatehouses.length > 0) {
-    const gate = kit('fort_gatehouse');
-    for (const g of fort.gatehouses) {
-      const [x, z] = g.pos;
-      stamps.push(kitStampAt(grid, gate, x, Math.round(g.baseY), z, snapCardinalDeg(g.facingDeg)));
-    }
-  }
-  return stamps;
+    throw new Error(
+      reason ??
+        resolver.failure(alias, [part.pos[0], part.baseY, part.pos[1]], 'no room for fort kit'),
+    );
+  };
+  const gatehouses = fort.gatehouses.map(fit);
+  const towers = fort.towers.map(fit);
+  return { ...fort, gatehouses, towers, kit: stamps };
 };
 
-/** Attaches the `fort_bastion_tower` / `fort_gatehouse` kit stamps to every fortification. */
 export const attachFortKits = (
   settlements: readonly WorldCompiledSettlement[],
   kit: KitLookup,
-  grid: ColumnGrid,
+  grid: PlacementTerrain,
+  resolver: PlacementResolver,
 ): readonly WorldCompiledSettlement[] =>
   settlements.map((s) => {
     const fort = s.village?.fortification;
     if (!s.village || !fort) return s;
-    const fortification = { ...fort, kit: fortStamps(grid, fort, kit) };
-    return { ...s, village: { ...s.village, fortification } };
+    const fortification = fitFort(s.name, fort, grid, kit, resolver);
+    const colliders = buildLotColliders(s.village.retainingWalls ?? [], fortification);
+    return { ...s, village: { ...s.village, fortification, colliders } };
   });

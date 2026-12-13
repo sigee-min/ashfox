@@ -94,7 +94,7 @@ ${VILLAGE_TREE_IMPORTS}
   settlement east_hamlet { at = (64, 4); tier = hamlet; radius = 22; }
   road main_way { from = west_hamlet; to = east_hamlet; width = 5; max_slope = 0.25; surface = cobble; }
   bridge off_axis_arch { on = main_way; at = (0, 16); span = 14; width = 5; style = arch; }
-  poi stone_post { asset = town_signpost; at = (-22, 2.5); facing = north; }
+  poi stone_post { asset = town_signpost; at = (-23, 2.5); facing = north; }
 }`;
   const prod = compileAndAudit(src, 'flood_bridge_probe.ashfox');
   const br = prod.bridges.find((b) => b.name === 'off_axis_arch')!;

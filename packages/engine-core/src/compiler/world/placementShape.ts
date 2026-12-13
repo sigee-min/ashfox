@@ -46,7 +46,7 @@ export const measureFixture = (grid: StructureGrid): PlacementGeometry => {
   return contactBounds(parts, bottom, top);
 };
 
-const contactBounds = (
+export const contactBounds = (
   parts: readonly PlacementPart[],
   bottom: number,
   top: number,
@@ -57,15 +57,16 @@ const contactBounds = (
     z1 = -Infinity;
   for (const {
     center: [x, y, z],
+    footprint: [w, d],
   } of parts) {
     if (y !== bottom) continue;
-    x0 = Math.min(x0, x);
-    x1 = Math.max(x1, x);
-    z0 = Math.min(z0, z);
-    z1 = Math.max(z1, z);
+    x0 = Math.min(x0, x - w / 2);
+    x1 = Math.max(x1, x + w / 2);
+    z0 = Math.min(z0, z - d / 2);
+    z1 = Math.max(z1, z + d / 2);
   }
   return {
-    footprint: [x1 - x0 + 1, z1 - z0 + 1],
+    footprint: [x1 - x0, z1 - z0],
     pivot: [(x0 + x1) / 2, bottom, (z0 + z1) / 2],
     height: top - bottom,
     parts,

@@ -192,7 +192,8 @@ const benchWorld = (id: string, model?: string) => ({
       '  outputs',
       `${model ? `  import "../${model.slice('assets/'.length)}" as model;\n` : ''}  outputs`,
     )
-    .replace('wall_lantern', 'village_bench'),
+    .replace('wall_lantern', 'village_bench')
+    .replace('at = (0.5, 0.5)', model === benchA ? 'at = (0, 0.5)' : 'at = (0.5, 0.5)'),
 });
 const benchWorkspace = (worlds: readonly DirectoryFile[], samePackage: boolean) => {
   const modules = [benchA, benchB].map((file) => {

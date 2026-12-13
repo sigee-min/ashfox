@@ -1,3 +1,5 @@
+import { modelFrame } from './modelFrame';
+import { worldPropAssetOfModel } from '../../project/world/propIds';
 import { measureFixture } from './placementShape';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
@@ -66,13 +68,40 @@ export interface WorldCompileInputs extends WorldViewContext {
   readonly ambience: ResolvedWorldAmbience;
 }
 
+const modelFixtures = (models?: ReadonlyMap<string, CompiledModel>) => {
+  const project = new Map<string, FixtureCatalog[string]>();
+  for (const [name, model] of models ?? []) {
+    const asset = worldPropAssetOfModel(name);
+    if (!asset || project.has(asset)) continue;
+    const spec = fixtureSpecOf(STANDARD_FIXTURES, asset)!;
+    const { geometry, bounds } = modelFrame(model, spec.mountHeightM?.[1]);
+    if (!spec.hangs) {
+      project.set(asset, { ...spec, geometry });
+      continue;
+    }
+    const {
+      footprint: [w, d],
+      center: pivot,
+      height,
+    } = bounds;
+    project.set(asset, {
+      ...spec,
+      geometry: { footprint: [w, d], pivot, height },
+      half: [w / 2, d / 2],
+      mountHeightM: [pivot[1], pivot[1] + height],
+    });
+  }
+  return project;
+};
+
 /** Imported prop structures use their local block envelope (one block per metre). */
 export const worldFixtures = (
   source: WorldSourceUnit,
   structures: WorldStructureCatalog,
   file: string,
+  models?: ReadonlyMap<string, CompiledModel>,
 ): FixtureCatalog => {
-  const project = new Map<string, FixtureCatalog[string]>();
+  const project = modelFixtures(models);
   for (const { asset, span } of [...source.pois, ...source.scatters]) {
     if (project.has(asset) || fixtureSpecOf(STANDARD_FIXTURES, asset)) continue;
     const ref = structures.get(asset);

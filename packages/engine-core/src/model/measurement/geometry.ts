@@ -40,7 +40,7 @@ const planeLocalCorners = (node: Extract<SceneNode, { kind: 'plane' }>): readonl
   return points;
 };
 
-const localCorners = (node: SceneNode): readonly Vec3[] => {
+export const localCorners = (node: SceneNode): readonly Vec3[] => {
   if (node.kind === 'cube') return cubeLocalCorners(node);
   if (node.kind === 'plane') return planeLocalCorners(node);
   if (node.kind === 'taper' || node.kind === 'wedge' || node.kind === 'cylinder') {

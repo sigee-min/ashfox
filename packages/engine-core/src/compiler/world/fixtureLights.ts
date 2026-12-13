@@ -2,7 +2,7 @@
  * The single owner of lit catalog fixture light profiles: lamp-head anchors, colours and output
  * for lanterns, streetlights, bollards, neon and vending glow, and the night lights they emit.
  */
-import { round2 } from '@ashfox/internal-contracts';
+import { placementWorldPoint } from './footprint';
 import type { WorldNightLight, WorldVillageProp } from './contract';
 import {
   worldLightFixtures,
@@ -148,18 +148,11 @@ export const buildUrbanNightLight = (
   pose: FixturePose,
   urban: UrbanLightProfile,
 ): WorldNightLight => {
-  const [x, y, z] = pose.position;
-  const yaw = (pose.facingDeg * Math.PI) / 180;
-  const reach = urban.reachM * pose.scale;
   return {
     id,
     sourceKind: 'poi',
     fixture: worldLightFixtures.require(urban.fixture, `World light "${id}"`).id,
-    position: [
-      round2(x + Math.sin(yaw) * reach),
-      round2(y + urban.yOffset * pose.scale),
-      round2(z + Math.cos(yaw) * reach),
-    ],
+    position: placementWorldPoint(pose, [0, urban.yOffset * pose.scale, urban.reachM * pose.scale]),
     color: urban.color,
     radius: urban.radius,
     intensity: urban.intensity,
@@ -178,7 +171,7 @@ export const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNig
     id,
     sourceKind: 'poi',
     fixture: worldLightFixtures.require(isHearth ? 'hearth' : 'door_lantern').id,
-    position: [round2(prop.position[0]), round2(prop.position[1] + 2.2), round2(prop.position[2])],
+    position: placementWorldPoint(prop, [0, 2.2 * prop.scale, 0]),
     color: isHearth ? '#ff9d47' : '#ffd28a',
     radius: isHearth ? 16 : 11,
     intensity: isHearth ? 62 : 38,

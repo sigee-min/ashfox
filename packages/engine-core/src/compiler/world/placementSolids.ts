@@ -1,6 +1,7 @@
 import type { WorldCompiledPlacement, WorldStructureRef } from './contract';
 import {
   placementBounds,
+  placementWorldDirection,
   placementLocalOffset,
   placementWorldPoint,
   placementsOverlap,
@@ -104,6 +105,28 @@ export class PlacementSolids {
     if (conflict) return conflict.placement.alias;
     this.buildings.add(bounds, entry);
     return null;
+  }
+  supportsBack(box: PlacementBox, hi: number) {
+    if (box.facingDeg % 90 !== 0) return false;
+    const inward = placementWorldDirection(box, [0, 0, -1]);
+    const [width, depth] = box.footprint;
+    const point = (x: number) => placementWorldPoint(box, [x, hi - 1e-8, -depth / 2]);
+    const entry = this.wall(point(0), inward);
+    if (!entry) return false;
+    const [x, , z] = point(0);
+    const [u, v] = placementLocalOffset(entry, x, z);
+    const across =
+      box.facingDeg % 180 === entry.facingDeg % 180
+        ? u + entry.footprint[0] / 2
+        : v + entry.footprint[1] / 2;
+    if (Math.abs(across - Math.floor(across) - 0.5) > edge) return false;
+    const limit = Math.ceil((width - 1) / 2 - edge);
+    for (let i = 1; i <= limit; i++) {
+      const offset = Math.min(i, width / 2 - edge);
+      if (this.wall(point(offset), inward) !== entry || this.wall(point(-offset), inward) !== entry)
+        return false;
+    }
+    return true;
   }
   wall(point: Point, inward: Point) {
     return this.buildings

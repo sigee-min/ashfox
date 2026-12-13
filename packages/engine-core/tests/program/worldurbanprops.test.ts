@@ -1,4 +1,5 @@
 import { testTable } from '../support/atlas';
+import { modelFrame } from '../../src/compiler/world/modelFrame';
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import {
@@ -93,7 +94,9 @@ world urban_prop_kit_probe {
     if (propSpecOf(asset).hangs) return '';
     const col = i % 4;
     const row = Math.floor(i / 4);
-    const half = propSpecOf(asset).half;
+    const half = modelFrame(testPropModels().get(asset)!).geometry.footprint.map(
+      (size) => size / 2,
+    );
     const x = -24 + col * 16 + 0.5 * (Math.ceil(2 * half[i % 2]!) % 2);
     const z = -24 + row * 16 + 0.5 * (Math.ceil(2 * half[1 - (i % 2)]!) % 2);
     const facing = (i % 4) * 90;

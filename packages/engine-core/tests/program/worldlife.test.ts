@@ -1,4 +1,4 @@
-import { fixtureSpecOf, STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+import { modelFrame } from '../../src/compiler/world/modelFrame';
 import assert from 'node:assert/strict';
 import { planAnimals } from '../../src/compiler/world/village/fauna';
 import type { VillageWalk } from '../../src/compiler/world/village/walkGrid';
@@ -34,13 +34,16 @@ const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
 };
 
 const testUnknownPropIsReportedNotDrawn = (): void => {
-  const build = (asset: string) =>
-    compileTestWorld(
+  const build = (asset: string) => {
+    const model = testPropModels().get(asset);
+    const size = model ? modelFrame(model).geometry.footprint : [1, 1];
+    return compileTestWorld(
       parseWorldSource(
-        `ashfox 1\nworld poi_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = ${asset}; at = (${(fixtureSpecOf(STANDARD_FIXTURES, asset)?.half ?? [0.5, 0.5]).map((h) => (h > 0.5 ? 4 : 4.5)).join(',')}); } }`,
+        `ashfox 1\nworld poi_probe { ${FLAT_TEST_TERRAIN} poi relic { asset = ${asset}; at = (${size.map((width) => (Math.ceil(width) % 2 ? 4.5 : 4)).join(',')}); } }`,
         'poi_probe.ashfox',
       ),
     );
+  };
   const unknown = build('mystery_obelisk');
   const drawnGate = (prod: WorldProduct) =>
     evaluateWorldAudit(prod).hardGates.find((g) => g.id === 'drawn_prop_assets')!;

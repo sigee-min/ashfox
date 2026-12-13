@@ -168,7 +168,11 @@ export const finalizeCivilSettlements = (
       Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
     const retainingWalls = fitRetainingWalls(plan.retainingWalls, s.village.lanes, levelAt);
     const { props, exclusionMasks, report } = compileVillageDressing(
-      { ...plan, retainingWalls },
+      {
+        ...plan,
+        retainingWalls,
+        ...(s.village.fortification ? { fortification: s.village.fortification } : {}),
+      },
       env,
       s.village.lanes,
       s.village.exclusionMasks,
@@ -204,7 +208,6 @@ const reseatFortification = (
     sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
   return {
     ...fort,
-    towers: fort.towers.map((t) => ({ ...t, baseY: colY(t.pos[0], t.pos[1]) })),
     wallSegments: fort.wallSegments.map((w) => {
       const baseY = Math.min(colY(w.start[0], w.start[1]), colY(w.end[0], w.end[1]));
       return { ...w, baseY, topY: Math.max(w.topY, baseY + 2) };

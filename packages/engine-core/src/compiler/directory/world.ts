@@ -9,6 +9,7 @@ import { resolveSurfaces } from '../surface/surfaces';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
 import { createCameraLookup } from './resources';
+import { resolveWorldCameraViews } from '../camera/views';
 import type { CompiledModel } from '../../model/compiled';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
@@ -210,10 +211,11 @@ const addWorldStructureRefs = (
   }
 };
 
-interface DirectoryWorldPrepared {
+export interface DirectoryWorldPlan {
   readonly previews?: AssetDeclarations;
   readonly unit: WorldSourceUnit;
-  readonly world: WorldProduct;
+  readonly build: (models?: ReadonlyMap<string, CompiledModel>) => WorldProduct;
+  readonly cameraViews: WorldProduct['cameraViews'];
   readonly paths: ReadonlySet<string>;
   readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
 }
@@ -445,16 +447,15 @@ const readWorldEntry = (
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
-export const prepareDirectoryWorld = (
+export const planDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
   packages: DirectoryWorkspace['packages'],
   settings?: AshfoxSettingsOverride,
   cache?: DirectoryWorkspaceCache,
-  models?: ReadonlyMap<string, CompiledModel>,
   cameraFor = createCameraLookup(),
   request?: WorldPreviewRequest,
-): DirectoryWorldPrepared => {
+): DirectoryWorldPlan => {
   const { unit, readSource, lookPaths, viewContext, previews, resolved, scope, surfaces, paths } =
     readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
@@ -465,7 +466,7 @@ export const prepareDirectoryWorld = (
   const { water } = resolveWorldWaterModule(entryPath, readSource);
   for (const path of [...lookPaths, ...flora.paths]) paths.add(path);
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
-  const world = compileWorld(unit, {
+  const inputs = {
     surfaces,
     ...viewContext,
     ambient,
@@ -474,16 +475,50 @@ export const prepareDirectoryWorld = (
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,
-    ...(models && models.size > 0 ? { models } : {}),
     floraSprites: flora.floraSprites,
     ...(settings ? { settings } : {}),
-  });
-  assertWorldResidentModels(unit, world, entryPath, modelImports);
-  return { previews, unit, world, paths, propModelSources: modelImports.byProp };
+  };
+  const build: DirectoryWorldPlan['build'] = (models) => {
+    const world = compileWorld(unit, { ...inputs, ...(models?.size ? { models } : {}) });
+    assertWorldResidentModels(unit, world, entryPath, modelImports);
+    return world;
+  };
+  return {
+    unit,
+    build,
+    previews,
+    paths,
+    cameraViews: resolveWorldCameraViews(unit, inputs),
+    propModelSources: modelImports.byProp,
+  };
 };
 
 export type WorldDirectoryProduct = EntryProductBase & {
   readonly kind: 'world';
   readonly world: WorldProduct;
   readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
+};
+
+export const prepareDirectoryWorld = (
+  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  entryPath: string,
+  packages: DirectoryWorkspace['packages'],
+  settings?: AshfoxSettingsOverride,
+  cache?: DirectoryWorkspaceCache,
+  models?: ReadonlyMap<string, CompiledModel>,
+  cameraFor = createCameraLookup(),
+) => {
+  const plan = planDirectoryWorld(filesByPath, entryPath, packages, settings, cache, cameraFor);
+  return {
+    unit: plan.unit,
+    paths: plan.paths,
+    propModelSources: plan.propModelSources,
+    world: plan.build(models),
+  };
+};
+
+export type PendingWorld = EntryProductBase & {
+  readonly kind: 'world';
+  readonly plan: DirectoryWorldPlan;
+  readonly models: ReadonlyMap<string, CompiledModel>;
 };

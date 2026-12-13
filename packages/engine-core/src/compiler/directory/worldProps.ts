@@ -19,13 +19,9 @@ import { inspectCachedSource } from './layout';
 import { compileModels, type ModelCompileProduct } from './models';
 import type { DirectoryResources } from './resources';
 import type { EntryOutput, NonWorldDirectoryProduct } from './registry';
-import type { WorldDirectoryProduct } from './world';
+import type { PendingWorld, DirectoryWorldPlan } from './world';
 
-type WorldModelTarget = {
-  readonly world: WorldProduct;
-  readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
-};
-
+type WorldModelTarget = DirectoryWorldPlan;
 type ProviderPaths = ReadonlyMap<WorldPropAsset, ReadonlySet<string>>;
 type SelectedPaths = ReadonlyMap<WorldPropAsset, string>;
 
@@ -75,16 +71,18 @@ const indexPropSources = (
   return { providers, modules };
 };
 
-const collectWorldPropAssets = ({ world, propModelSources }: WorldModelTarget) => {
+const collectWorldPropAssets = (
+  { unit: world, propModelSources }: WorldModelTarget,
+  providers: ProviderPaths,
+) => {
   const used = new Set(propModelSources.keys());
   const record = (asset: string): void => {
     if (isWorldPropAsset(asset)) used.add(asset);
   };
   for (const poi of world.pois) record(poi.asset);
   for (const scatter of world.scatters) record(scatter.asset);
-  for (const settlement of world.settlements) {
-    for (const prop of settlement.village?.props ?? []) record(prop.asset);
-  }
+  if (world.settlements.length || world.boulevards.length)
+    for (const asset of providers.keys()) used.add(asset);
   return used;
 };
 
@@ -94,13 +92,13 @@ const resolveWorldPropPaths = (
   providers: ProviderPaths,
 ): SelectedPaths => {
   const selected = new Map<WorldPropAsset, string>();
-  for (const asset of collectWorldPropAssets(target)) {
+  for (const asset of collectWorldPropAssets(target, providers)) {
     const explicit = target.propModelSources.get(asset);
     const paths = providers.get(asset);
     if (!explicit && paths && paths.size > 1) {
       failWorldImport(
         sourcePath,
-        target.world.source.look.span,
+        target.unit.look.span,
         `one implicit model provider or an explicit model import for "${asset}"`,
         `ambiguous providers: ${[...paths].sort().join(', ')}`,
       );
@@ -122,17 +120,16 @@ const indexCompiledModels = (products: readonly ModelCompileProduct[]) => {
 };
 
 const bindWorldPropModels = (
-  world: WorldProduct,
   selection: SelectedPaths,
   compiled: ReadonlyMap<string, readonly ModelCompileProduct[]>,
-): WorldProduct => {
-  const models = new Map<string, CompiledModel>(world.models);
+) => {
+  const models = new Map<string, CompiledModel>();
   for (const [asset, path] of selection) {
     for (const { entry, model } of compiled.get(path) ?? []) {
       if (worldPropAssetOfModel(entry.entryName) === asset) models.set(entry.entryName, model);
     }
   }
-  return models.size > 0 ? { ...world, models } : world;
+  return models;
 };
 
 const promotePropModule = (config: DirectoryWorkspace, { entry, relativePath }: PropModule) => ({
@@ -205,7 +202,7 @@ export const compileDirectoryModels = (
   config: DirectoryWorkspace,
   files: readonly DirectoryFile[],
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-  output: EntryOutput<NonWorldDirectoryProduct | WorldDirectoryProduct>,
+  output: EntryOutput<NonWorldDirectoryProduct | PendingWorld>,
   resources: DirectoryResources,
 ): ReturnType<typeof compileModels> => {
   const worlds = output.products.flatMap((product, index) =>
@@ -220,7 +217,7 @@ export const compileDirectoryModels = (
     resources.cache,
   );
   const selections = worlds.map(({ product }) =>
-    resolveWorldPropPaths(product, product.sourcePath, providers),
+    resolveWorldPropPaths(product.plan, product.sourcePath, providers),
   );
   // The public model compiler restores any dependency reached by a declared model entry.
   const privatePaths = collectHookModuleClosure(
@@ -248,8 +245,8 @@ export const compileDirectoryModels = (
   if (propFailure) return propFailure;
   const compiled = indexCompiledModels(products);
   for (const [i, { product, index }] of worlds.entries()) {
-    const world = bindWorldPropModels(product.world, selections[i]!, compiled);
-    output.products[index] = { ...product, world };
+    const models = bindWorldPropModels(selections[i]!, compiled);
+    output.products[index] = { ...product, models };
   }
   return null;
 };
@@ -274,5 +271,5 @@ export const attachSingleWorldPropModels = (
     resources,
   );
   if (failure) throw new SourceFailureError(failure.diagnostics);
-  return bindWorldPropModels(target.world, selection, indexCompiledModels(products));
+  return target.build(bindWorldPropModels(selection, indexCompiledModels(products)));
 };

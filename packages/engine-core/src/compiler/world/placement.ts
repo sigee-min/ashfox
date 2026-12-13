@@ -32,6 +32,7 @@ interface Cell {
 interface Occupant {
   readonly box: PlacementBox;
   readonly anchors: readonly Occupant[];
+  readonly owner?: PlacementBox;
   readonly source: string;
   readonly bottom: number;
   readonly top: number;
@@ -156,7 +157,22 @@ export class PlacementResolver {
 
   ground(at: Xz, facingDeg: number, geometry: PlacementGeometry): PlacementBox {
     const [x, z] = placementCenter(this.terrain, at, geometry.footprint, facingDeg);
-    const [dx, , dz] = placementWorldDirection({ facingDeg }, geometry.pivot);
+    return this.atContact([x, z], facingDeg, geometry);
+  }
+
+  atContact(
+    [x, z]: Xz,
+    facingDeg: number,
+    geometry: PlacementGeometry,
+    explicitY?: number,
+  ): PlacementBox {
+    const [dx, dy, dz] = placementWorldDirection({ facingDeg }, geometry.pivot);
+    if (explicitY !== undefined)
+      return {
+        position: [x - dx, explicitY - dy, z - dz],
+        facingDeg,
+        footprint: geometry.footprint,
+      };
     return this.seat([x - dx, z - dz], facingDeg, geometry);
   }
 
@@ -191,7 +207,7 @@ export class PlacementResolver {
         (o) =>
           o.bottom < claim.top - epsilon &&
           o.top > claim.bottom + epsilon &&
-          !claim.anchors.includes(o) &&
+          !claim.anchors.some((a) => a === o || (a.owner && a.owner === o.owner)) &&
           !o.anchors.some((a) => claim.anchors.includes(a)),
       );
     return conflict ? 'occupied by ' + conflict.source : null;
@@ -260,10 +276,11 @@ export class PlacementResolver {
   private anchor(point: Point, level: number) {
     const { x, z } = this.address(point);
     return this.occupied.get(z * this.width + x)?.find((o) => {
-      const [ax, , az] = o.box.position;
+      const [ax, ay, az] = (o.owner ?? o.box).position;
       return (
         Math.hypot(ax - point[0], az - point[2]) < epsilon &&
-        Math.abs(o.bottom - level) < epsilon &&
+        Math.abs(ay - level) < epsilon &&
+        o.bottom <= point[1] &&
         o.top >= point[1]
       );
     });
@@ -308,9 +325,7 @@ export class PlacementResolver {
     const anchors = span ? this.spanAnchors(box, hi, rise) : [];
     if (!anchors) return placementError(source, cell, 'unanchored span');
     if (!span) {
-      const point = placementWorldPoint(box, [0, hi - epsilon, -box.footprint[1] / 2]);
-      const inward = placementWorldDirection(box, [0, 0, -1]);
-      if (!this.solids.wall(point, inward))
+      if (!this.solids.supportsBack(box, hi))
         return placementError(source, cell, 'off supporting face');
     }
     return this.commit(box, { source, bottom, top, box, anchors }, false);
@@ -324,11 +339,12 @@ export class PlacementResolver {
   ): string | null {
     const pending: [number, Occupant][] = [];
     let supported = false;
+    const owner = { ...pose, footprint: [1, 1] as const };
     for (const part of parts) {
       const position = placementWorldPoint(pose, part.center);
       const box = { position, footprint: part.footprint, facingDeg: pose.facingDeg };
       const bottom = position[1];
-      const claim = { box, bottom, top: bottom + part.height, anchors: [], source };
+      const claim = { box, owner, bottom, top: bottom + part.height, anchors: [], source };
       const ground = part.center[1] === base;
       supported ||= ground;
       const error = this.stage(box, claim, ground, pending);

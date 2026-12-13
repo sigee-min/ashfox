@@ -191,7 +191,7 @@ const createVillageEnv = (
   const roadSurface = new Uint8Array(gridSize * gridSize);
   const env = {
     chunkSize: source.terrain.chunkSize,
-    fixtures: worldFixtures(source, inputs.structures, inputs.file),
+    fixtures: worldFixtures(source, inputs.structures, inputs.file, inputs.models),
     heights,
     baseHeights:
       source.settlements.length || source.roads.length || source.boulevards.length
@@ -343,9 +343,10 @@ const compileLayoutFeatures = (
   const { structures, catalogs } = serializeWorldCatalogs(inputs);
   const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
   const kit = worldKitLookup(inputs);
-  const settlements = attachFortKits(raw.settlements, kit, pass.env);
   const bridges = attachBridgeKits(raw.bridges, pass.env, kit, rejectWorldBounds(inputs.file));
-  addStructures(resolver, settlements, structures ?? {}, bridges);
+  const issues = addStructures(resolver, raw.settlements, structures ?? {}, bridges);
+  if (issues.length) throw new Error(inputs.file + ' ' + issues[0]);
+  const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver);
   const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
   assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
   reserveExplicitPois(source, pois, resolver, pass.env.fixtures, inputs.file);

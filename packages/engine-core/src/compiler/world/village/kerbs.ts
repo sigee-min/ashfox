@@ -1,17 +1,21 @@
 import { packCellKey } from '../../structure/tiles/voxelKey';
-import { blockCentre, worldLod0ColumnGrid } from '../columnGrid';
+import {
+  blockCentre,
+  columnAddress,
+  columnCoordinate,
+  worldLod0ColumnGrid,
+  type ColumnGrid,
+} from '../columnGrid';
 import type { PlacementBox } from '../footprint';
 import { isPointInPlacement, placementsOverlap } from '../footprint';
 import { distToPolyline2d, landUseAt } from '../landUse';
-import { gridCellIndex, hash2d, isWetCell, type Xz } from './contract';
+import { gridCellIndex, isWetCell, type Xz } from './contract';
 import { propSpecOf } from './propCatalog';
 import { pointBounds } from './clearance';
 import { groundY, placeProp, type DressingCtx } from './propSite';
 import { createBedTest, pavedSquareM } from './streetWear';
 
 const KERB_HALF: Xz = propSpecOf('kerb_stone').half;
-/** Kerbs sunk, stolen or carted off over the years. */
-const LOST_SHARE = 0.1;
 const CLEAR_M = 0.1;
 
 const AROUND: readonly Xz[] = [
@@ -23,9 +27,10 @@ const AROUND: readonly Xz[] = [
 
 type Ground = 'framed' | 'street' | 'verge';
 
-/** One-metre column; its surface comes from the grid node half a block past its centre. */
-const nodeOf = ([x, z]: Xz): Xz => [x + 1, z + 1];
-const centerOf = ([x, z]: Xz): Xz => [x + 0.5, z + 0.5];
+const centerOf = (grid: ColumnGrid, [x, z]: Xz): Xz => {
+  const { step } = worldLod0ColumnGrid(grid);
+  return [columnCoordinate(grid, x, step), columnCoordinate(grid, z, step)];
+};
 
 const isWithin = (
   [x, z]: Xz,
@@ -57,14 +62,22 @@ const createSurvey = (ctx: DressingCtx): ((col: Xz) => Ground) => {
     const key = packCellKey(col[0], col[1]);
     const seen = known.get(key);
     if (seen) return seen;
-    const ground = classify(nodeOf(col));
+    const [x, z] = centerOf(ctx.env, col);
+    const { size, cellSize } = ctx.env;
+    const node = (v: number) => Math.round((v + size / 2) / cellSize) * cellSize - size / 2;
+    const ground = classify([node(x), node(z)]);
     known.set(key, ground);
     return ground;
   };
 };
 
-const columnsWithin = ([px, pz]: Xz, reach: number): readonly Xz[] => {
-  const [x0, z0, span] = [Math.floor(px - reach), Math.floor(pz - reach), Math.ceil(reach * 2) + 1];
+const columnsWithin = (grid: ColumnGrid, [px, pz]: Xz, reach: number): readonly Xz[] => {
+  const { step } = worldLod0ColumnGrid(grid);
+  const [x0, z0, span] = [
+    columnAddress(grid, px - reach, step),
+    columnAddress(grid, pz - reach, step),
+    Math.ceil((reach * 2) / step) + 1,
+  ];
   return Array.from({ length: span * span }, (_, i): Xz => [
     x0 + (i % span),
     z0 + Math.floor(i / span),
@@ -75,9 +88,11 @@ const framedColumns = (ctx: DressingCtx, groundOf: (col: Xz) => Ground): readonl
   const { plazaCenter, plazaRadius } = ctx.village;
   const near = ctx.lanes
     .filter((l) => l.rank === 'avenue' && !l.targetAlias)
-    .flatMap((l) => l.points.flatMap(([x, , z]) => columnsWithin([x, z], l.width * 0.5 + 1)));
+    .flatMap((l) =>
+      l.points.flatMap(([x, , z]) => columnsWithin(ctx.env, [x, z], l.width * 0.5 + 1)),
+    );
   const framed = new Map<number, Xz>();
-  for (const col of [...columnsWithin(plazaCenter, plazaRadius + 2), ...near]) {
+  for (const col of [...columnsWithin(ctx.env, plazaCenter, plazaRadius + 2), ...near]) {
     if (groundOf(col) === 'framed') framed.set(packCellKey(col[0], col[1]), col);
   }
   return [...framed.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
@@ -106,7 +121,6 @@ const setKerb = (ctx: DressingCtx, here: Xz, [dx, dz]: Xz): void => {
     groundY(ctx.env, [at[0] + Math.abs(dx) * off, at[1] + Math.abs(dz) * off])
   )
     return;
-  if (hash2d(at[0], at[1], 751) < LOST_SHARE) return;
   const facingDeg = dx !== 0 ? 90 : 0;
   const box: PlacementBox = {
     position: [at[0], 0, at[1]],
@@ -138,7 +152,7 @@ export const layKerbs = (ctx: DressingCtx): void => {
   for (const col of framedColumns(ctx, groundOf)) {
     for (const side of AROUND) {
       if (groundOf([col[0] + side[0], col[1] + side[1]]) !== 'verge') continue;
-      setKerb(ctx, centerOf(col), side);
+      setKerb(ctx, centerOf(ctx.env, col), side);
     }
   }
 };

@@ -4,7 +4,7 @@ import { WorldSpatialBins } from '../spatialBins';
 import { expandBounds, pointBounds, segmentBounds } from './clearance';
 import { distToSegment2d, hash2d, type PlannedPlacementEntry, type Xz } from './contract';
 import { signMounts } from './facade';
-import { propSpecOf, type WorldPropAsset } from './propCatalog';
+import { type WorldPropAsset } from './propCatalog';
 import { groundY, tryMountProp, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import { buildingAt } from './shell';
@@ -113,7 +113,7 @@ const hangLine = (ctx: DressingCtx, line: Line, isAlley: boolean): Xz | null => 
   const [dx, dz] = [line.b[0] - line.a[0], line.b[1] - line.a[1]];
   const span = Math.hypot(dx, dz);
   const asset = lineAsset(line, span, isAlley);
-  const { half, kind } = propSpecOf(asset);
+  const { half, kind } = ctx.clearance.fixtures[asset];
   const at: Xz = [(line.a[0] + line.b[0]) * 0.5, (line.a[1] + line.b[1]) * 0.5];
   const accepted = tryMountProp(
     ctx,
@@ -167,7 +167,7 @@ const EAVE_LAMPS: Readonly<Record<YardKit, number>> = {
   farm: 1,
   none: 0,
 };
-const EAVE_LAMP_OFFSET_M = 0.4;
+
 const LAMP_SPACING_M = 1.8;
 
 /** Hangs lanterns from the front wall; returns whether the door is lit without a lamp post. */
@@ -189,7 +189,7 @@ export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard, signed: bool
           levelY: p.position[1],
         },
         {
-          at: yardPoint(yard, m[0], m[1] + EAVE_LAMP_OFFSET_M),
+          at: yardPoint(yard, m[0], m[1] + ctx.clearance.fixtures.eave_lantern.half[1]),
           facingDeg: p.facingDeg,
         },
       )
