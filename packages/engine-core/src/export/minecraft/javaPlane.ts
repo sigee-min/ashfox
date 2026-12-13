@@ -1,6 +1,6 @@
 import { addScaled3, dot3 } from '../../math/vec3';
 import type { CubeFaceDirection, PlaneFaceDirection, PlaneNode, Vec2, Vec3 } from '../../model';
-import { canonicalPlaneTextureUvCorners } from './plane';
+import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../model/planeUv';
 
 /** Java element lowering of one canonical plane using its required `PlaneNode.basis`. */
 interface JavaPlaneBox {
@@ -122,20 +122,15 @@ export const lowerJavaPlaneFace = (
   const corners = canonicalPlaneTextureUvCorners(plane, plane.faces[side], side);
   if (corners === undefined) return undefined;
   const [w, h] = plane.size;
-  const points: readonly Vec2[] =
-    side === 'front'
-      ? [
-          [0, 0],
-          [w, 0],
-          [w, h],
-          [0, h],
-        ]
-      : [
-          [w, 0],
-          [0, 0],
-          [0, h],
-          [w, h],
-        ];
+  const points = planeFaceOrder<Vec2>(
+    [
+      [0, 0],
+      [w, 0],
+      [w, h],
+      [0, h],
+    ],
+    side,
+  );
   const uvAt = new Map(points.map((point, index) => [key(point[0], point[1]), corners[index]!]));
   const normal: Vec3 =
     side === 'front' ? box.normal : [-box.normal[0], -box.normal[1], -box.normal[2]];

@@ -5,7 +5,7 @@ import type {
   TextureAsset,
   Vec3,
 } from '../../../../model';
-import { canonicalPlaneTextureUvCorners } from '../../../minecraft/plane';
+import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../../../model/planeUv';
 import type { GltfPrimitiveData } from '../data';
 import { insetChartUvs, remapUvsByRect, uvInsetTexelsFor } from '../material/atlasPack';
 import { multiplyVec3 } from '../spatial';
@@ -59,16 +59,13 @@ const planeMaterial = (
 const compilePlaneFace = (
   document: ProjectDocument,
   plane: PlaneNode,
-  frontCorners: readonly Vec3[],
+  frontCorners: readonly [Vec3, Vec3, Vec3, Vec3],
   direction: PlaneFaceDirection,
   options: GltfSceneCompileOptions,
 ): GltfPrimitiveData | null => {
   const face = plane.faces[direction];
   if (!face.enabled) return null;
-  const corners =
-    direction === 'front'
-      ? frontCorners
-      : [frontCorners[1]!, frontCorners[0]!, frontCorners[3]!, frontCorners[2]!];
+  const corners = planeFaceOrder(frontCorners, direction);
   const normal = planeNormal(plane, direction);
   const texture = face.textureId === null ? undefined : document.textures[face.textureId];
   const rawUvs = faceUvs(plane, texture, face.uv, direction);
@@ -91,7 +88,7 @@ export const compileGltfPlanePrimitiveData = (
   plane: PlaneNode,
   options: GltfSceneCompileOptions,
 ): GltfPrimitiveData[] => {
-  const frontCorners: readonly Vec3[] = [
+  const frontCorners: readonly [Vec3, Vec3, Vec3, Vec3] = [
     planePoint(plane, 0, 0),
     planePoint(plane, plane.size[0], 0),
     planePoint(plane, plane.size[0], plane.size[1]),

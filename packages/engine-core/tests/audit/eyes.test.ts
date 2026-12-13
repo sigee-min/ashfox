@@ -1,4 +1,13 @@
 import assert from 'node:assert/strict';
+import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
+import { visibleTexel } from '../../src/audit/model/eyeVisibility';
+import {
+  IDENTITY_TRANSFORM,
+  type PlaneNode,
+  type WedgeNode,
+  type CylinderNode,
+} from '../../src/model/scene';
+import { sealCanonicalRgba } from '../../src/textures/textureRecipe/raster';
 import { evaluateAssetQuality } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 
@@ -273,4 +282,82 @@ for (const [sample, bounds] of [
     [skull.id]: { ...skull, bounds: { from: [-6, 0, -2], to: [6, 12, 4] } as const },
   };
   assert.equal(gate({ ...sample, scene: { ...sample.scene, nodes } }).passed, false);
+}
+
+// Probe individual north-face rays against a 4x4 chart with one asymmetric hole.
+const probe = (blocker: PlaneNode | WedgeNode | CylinderNode, hole: number | 'clear' | 'solid') => {
+  const nodes = { ...model.scene.nodes, [blocker.id]: blocker };
+  const scene = { ...model.scene, nodes };
+  const geometry = analyzeSceneGeometry(scene, model.textures);
+  const box = geometry.obbs.find((o) => o.nodeId === head.id)!;
+  const binding = geometry.enabledFaces.find(
+    (f) => f.nodeId === head.id && f.direction === 'north',
+  )!;
+  const bytes = new Uint8Array(64).fill(hole === 'clear' ? 0 : 255);
+  if (typeof hole === 'number') bytes[hole * 4 + 3] = 0;
+  const raster = { width: 4, height: 4, rgba: sealCanonicalRgba(bytes) };
+  return visibleTexel(box, binding, { ...model, scene }, geometry, () => raster)!.visible;
+};
+const chart = { enabled: true, textureId: texture.id, uv: [0, 0, 4, 4] as const };
+const base = {
+  id: 'c/a/beta',
+  name: 'obstacle',
+  parentId: head.parentId,
+  visible: true,
+  transform: IDENTITY_TRANSFORM,
+};
+// At world (2.25,3.75), the front spans right to left and the back spans left to right.
+for (const [side, rotation, x, y] of [
+  ['front', 90, 1, 3],
+  ['back', 90, 2, 3],
+  ['front', 270, 2, 0],
+  ['back', 270, 1, 0],
+] as const) {
+  for (const orientation of ['normal', 'mirror-u', 'mirror-v'] as const) {
+    const sign = side === 'front' ? -1 : 1;
+    const face = { ...chart, rotation };
+    const blocker: PlaneNode = {
+      ...visorNode,
+      ...base,
+      sidedness: 'double',
+      transform: { ...IDENTITY_TRANSFORM, position: [-3 * sign, 0, -5] },
+      basis: { uAxis: [sign, 0, 0], vAxis: [0, 1, 0], normal: [0, 0, sign], orientation },
+      faces: { front: face, back: face },
+    };
+    const hole =
+      (orientation === 'mirror-u' ? 3 - x : x) + 4 * (orientation === 'mirror-v' ? 3 - y : y);
+    assert.notEqual(
+      probe(blocker, hole)(0.125, 0.375),
+      undefined,
+      [side, rotation, orientation].join(' '),
+    );
+    assert.equal(probe(blocker, 15 - hole)(0.125, 0.375), undefined);
+  }
+}
+const faces = { north: chart, south: chart, up: chart, down: chart, east: chart, west: chart };
+const wedge: WedgeNode = {
+  ...base,
+  kind: 'wedge',
+  faces,
+  slope: 'east',
+  inflate: 0,
+  mirror: false,
+  bounds: { from: [-3, 0, -6], to: [3, 6, -4] },
+};
+const cylinder: CylinderNode = {
+  ...base,
+  kind: 'cylinder',
+  faces,
+  axis: 'z',
+  origin: [0, 3, -6],
+  height: 2,
+  radius: 3,
+  radiusTop: 3,
+  sides: 8,
+};
+for (const blocker of [wedge, cylinder]) {
+  const visible = probe(blocker, 'solid');
+  assert.equal(visible(0.625, 0.625), undefined);
+  assert.notEqual(visible(0.125, 0.125), undefined, 'empty corner inside the bounding box');
+  assert.notEqual(probe(blocker, 'clear')(0.625, 0.625), undefined);
 }
