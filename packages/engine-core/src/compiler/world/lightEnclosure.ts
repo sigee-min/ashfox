@@ -11,7 +11,7 @@ export type StructureGrid = NonNullable<WorldStructureRef['grid']>;
 type InteriorRoom = NonNullable<StructureGrid['interiors']>[number];
 
 /** A box in the structure output frame, from its low corner to its high one. */
-export interface FrameBox {
+interface FrameBox {
   readonly from: Vec3;
   readonly to: Vec3;
 }
