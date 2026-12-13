@@ -1,3 +1,4 @@
+import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { isWorldPropAsset, type WorldPropAsset } from '../../../project/world/propIds';
 
 interface PropSpec {
@@ -5,6 +6,10 @@ interface PropSpec {
   /** Ground half extents `[across, deep]` in the prop's own frame, front on +Z. */
   readonly half: readonly [number, number];
   readonly emitsLight?: true;
+  /** The elevated fixture envelope also occupies street-tree crown height. */
+  readonly blocksCrown?: true;
+  /** Compiled structure ID and height for a project-defined fixture. */
+  readonly structure?: { readonly id: string; readonly heightM: number };
   /** Height that stops a walker, for pieces that stand alone in open paving. */
   readonly solidM?: number;
   /** Fixed to a wall above head height; it needs no ground of its own. */
@@ -23,7 +28,7 @@ const spec = (
   halfDepth: number,
   extra: Pick<
     PropSpec,
-    'emitsLight' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
+    'emitsLight' | 'blocksCrown' | 'solidM' | 'hangs' | 'mountHeightM' | 'underfoot' | 'modernUrban'
   > = {},
 ): PropSpec => ({ kind, half: [halfWidth, halfDepth], ...extra });
 
@@ -89,7 +94,7 @@ export const WORLD_PROP_CATALOG = {
   village_gate: spec('gate', 0.75, 0.12),
   crop_grain: spec('crop', 1, 1),
   crop_greens: spec('crop', 1, 1),
-  modern_streetlight: spec('lantern', 0.32, 0.68, { ...LIT, ...MODERN }),
+  modern_streetlight: spec('lantern', 0.32, 0.68, { ...LIT, ...MODERN, blocksCrown: true }),
   modern_bench: spec('bench', 0.7, 0.35, MODERN),
   modern_planter: spec('planter', 0.6, 0.6, MODERN),
   modern_bollard: spec('bollard', 0.2, 0.2, { ...LIT, ...MODERN }),
@@ -132,3 +137,13 @@ export const WORLD_PROP_CATALOG = {
 export { isWorldPropAsset, type WorldPropAsset };
 
 export const propSpecOf = (asset: WorldPropAsset): PropSpec => WORLD_PROP_CATALOG[asset];
+
+export type FixtureCatalog = typeof WORLD_PROP_CATALOG & Readonly<Record<string, PropSpec>>;
+export const STANDARD_FIXTURES: FixtureCatalog = WORLD_PROP_CATALOG;
+
+export const fixtureSpecOf = (fixtures: FixtureCatalog, asset: string): PropSpec | undefined =>
+  Object.hasOwn(fixtures, asset) ? fixtures[asset] : undefined;
+
+export const blocksStreetCrown = (spec: PropSpec, scale: number): boolean =>
+  spec.blocksCrown === true ||
+  (spec.structure?.heightM ?? 0) * scale > TREE_SCALE_TIERS.street.minClearanceM;

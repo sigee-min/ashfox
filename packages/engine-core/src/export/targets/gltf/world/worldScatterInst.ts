@@ -10,7 +10,7 @@ import {
 import {
   instancedPropParts,
   placedPropModelId,
-  resolvePropBundle,
+  resolvePlacedPropBundle,
   type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
@@ -27,15 +27,15 @@ const MAX_INSTANCED_GROUPS = 10;
 
 export type ModelGroup = readonly [string, readonly InstancedWorldProp[]];
 
-const solidForModel = (modelId: string, models: CompiledPropModels | undefined) =>
-  instancedPropParts(modelId, models)?.solid ?? resolvePropBundle(modelId, models).solid;
+const solidForGroup = ([modelId, group]: ModelGroup, models: CompiledPropModels | undefined) =>
+  instancedPropParts(modelId, models)?.solid ?? resolvePlacedPropBundle(group[0]!, models).solid;
 
-const vertsOf = (modelId: string, models: CompiledPropModels | undefined): number =>
-  solidForModel(modelId, models).positions.length / 3;
+const vertsOf = (entry: ModelGroup, models: CompiledPropModels | undefined): number =>
+  solidForGroup(entry, models).positions.length / 3;
 
 /** Vertices a chunk stores less by drawing a group from one shared mesh. */
-const vertsSaved = ([modelId, group]: ModelGroup, models: CompiledPropModels | undefined): number =>
-  vertsOf(modelId, models) * (group.length - 1);
+const vertsSaved = (entry: ModelGroup, models: CompiledPropModels | undefined): number =>
+  vertsOf(entry, models) * (entry[1].length - 1);
 
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
@@ -58,9 +58,9 @@ export const partitionScatterByCost = (
   }
   const ranked = [...byModel]
     .filter(
-      ([modelId, group]) =>
-        group.length >= MIN_GPU_INSTANCE_COUNT &&
-        vertsOf(modelId, compiledModels) * group.length > COALESCE_VERT_BUDGET,
+      (entry) =>
+        entry[1].length >= MIN_GPU_INSTANCE_COUNT &&
+        vertsOf(entry, compiledModels) * entry[1].length > COALESCE_VERT_BUDGET,
     )
     .sort(
       (a, b) =>
@@ -133,7 +133,7 @@ export const emitGpuInstancedGroup = (
   mats: ScatterMaterialSlots,
   compiledModels: CompiledPropModels | undefined,
 ): number => {
-  const solid = solidForModel(modelId, compiledModels);
+  const solid = solidForGroup([modelId, group], compiledModels);
   const attributes = buildGroupAttributes(group, writer);
   // The pre-wetness stream is unchanged; each SDK binds an instance-local roof mask at stream-in.
   const primitive = compilePropPrimitive(

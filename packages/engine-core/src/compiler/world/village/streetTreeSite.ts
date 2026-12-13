@@ -15,14 +15,15 @@ import {
   pathHalfClearance,
   PROP_GAP_M,
 } from '../siteGeometry';
-import { TREE_SCALE_TIERS, resolveTreeAsset } from '../treeCatalog';
+import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { distToSegment2d, gridCellIndex, type VillageTerrainEnv, type Xz } from './contract';
-import { isWorldPropAsset } from './propCatalog';
+import { STANDARD_FIXTURES, type FixtureCatalog } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import {
   createStreetTreePointBins,
   isStreetTreeAsset,
   obstacleStreetViolation,
+  streetObstacleShape,
   streetCrownBox,
   streetPitBox,
   type StreetTreeObstacle,
@@ -63,6 +64,7 @@ export const markStreetTreeGrateCell = (
 };
 
 export interface StreetTreeTerrainView {
+  readonly fixtures?: FixtureCatalog;
   readonly gridSize: number;
   readonly size: number;
   readonly chunkSize: number;
@@ -76,6 +78,7 @@ export interface StreetTreeTerrainView {
 }
 
 interface StreetTreeCheckEnv {
+  readonly fixtures?: FixtureCatalog;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly extraObstacles?: readonly StreetTreeObstacle[];
@@ -178,6 +181,7 @@ const settlementStreetViolation = (
   pit: PlacementBox,
   paddedPit: PlacementBox,
   s: WorldCompiledSettlement,
+  fixtures: FixtureCatalog,
 ): string | null => {
   if (s.placements.some((b) => placementsOverlap(crown, b))) return 'building facade';
 
@@ -193,7 +197,13 @@ const settlementStreetViolation = (
   const masonryHit = settlementMasonryStreetViolation(at, v);
   if (masonryHit) return masonryHit;
   for (const prop of v.props) {
-    const hit = obstacleStreetViolation(at, crown, paddedCrown, paddedPit, prop);
+    const hit = obstacleStreetViolation(
+      at,
+      crown,
+      paddedCrown,
+      paddedPit,
+      streetObstacleShape(prop, fixtures),
+    );
     if (hit) return hit;
   }
   return null;
@@ -232,9 +242,10 @@ const firstSettlementStreetViolation = (
   pit: PlacementBox,
   paddedPit: PlacementBox,
   settlements: readonly WorldCompiledSettlement[],
+  fixtures: FixtureCatalog,
 ): string | null => {
   for (const s of settlements) {
-    const hit = settlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, s);
+    const hit = settlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, s, fixtures);
     if (hit) return hit;
   }
   return null;
@@ -246,9 +257,16 @@ const firstExtraObstacleViolation = (
   paddedCrown: PlacementBox,
   paddedPit: PlacementBox,
   obstacles: readonly StreetTreeObstacle[],
+  fixtures: FixtureCatalog,
 ): string | null => {
   for (const obs of obstacles) {
-    const hit = obstacleStreetViolation(at, crown, paddedCrown, paddedPit, obs);
+    const hit = obstacleStreetViolation(
+      at,
+      crown,
+      paddedCrown,
+      paddedPit,
+      streetObstacleShape(obs, fixtures),
+    );
     if (hit) return hit;
   }
   return null;
@@ -259,6 +277,7 @@ const firstExtraObstacleViolation = (
  * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
  */
 export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): string | null => {
+  const fixtures = env.fixtures ?? STANDARD_FIXTURES;
   const at = blockCentre(rawAt);
   const crown = streetCrownBox(at);
   const paddedCrown = growPlacementBox(crown, PROP_GAP_M);
@@ -267,8 +286,23 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
   return (
     terrainStreetViolation(at, pit, env.terrain, env.groundY) ??
     roadCarriagewayViolation(crown, env.roads) ??
-    firstSettlementStreetViolation(at, crown, paddedCrown, pit, paddedPit, env.settlements) ??
-    firstExtraObstacleViolation(at, crown, paddedCrown, paddedPit, env.extraObstacles ?? [])
+    firstSettlementStreetViolation(
+      at,
+      crown,
+      paddedCrown,
+      pit,
+      paddedPit,
+      env.settlements,
+      fixtures,
+    ) ??
+    firstExtraObstacleViolation(
+      at,
+      crown,
+      paddedCrown,
+      paddedPit,
+      env.extraObstacles ?? [],
+      fixtures,
+    )
   );
 };
 
@@ -306,18 +340,18 @@ export const createStreetScatterExclusion = (
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
   pois: readonly StreetTreeObstacle[],
+  fixtures: FixtureCatalog,
 ) => {
   const fixedTrees = createLazyValue(() => {
-    const index = createStreetTreePointBins();
+    const index = createStreetTreePointBins(fixtures);
     for (const at of fixedStreetTreeCentres(settlements, pois)) index.add(at);
     return index;
   });
-  const site = { settlements, roads, extraObstacles: pois };
+  const site = { settlements, roads, extraObstacles: pois, fixtures };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
     if (isStreetTreeAsset(asset)) {
       return streetTreeScatterExclusion(blockCentre([wx, wz]), site);
     }
-    if (resolveTreeAsset(asset) === null && !isWorldPropAsset(asset)) return null;
     const candidate: StreetTreeObstacle = { asset, position: [wx, 0, wz], scale: maxScale };
     return fixedTrees().hits(candidate) ? 'street crown clearance' : null;
   };

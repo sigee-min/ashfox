@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { assertBeaconGeometry } from './beaconglb';
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import {
@@ -8,7 +10,7 @@ import {
 } from '../../src/compiler/world/footprint';
 import { hitsSettlementFootprint } from '../../src/compiler/world/landUse';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { blockCentre } from '../../src/compiler/world/siteGeometry';
+import { blockCentre, PROP_GAP_M } from '../../src/compiler/world/siteGeometry';
 import {
   resolveTreeAsset,
   TREE_SCALE_TIERS,
@@ -17,9 +19,18 @@ import {
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
+import { prepareDirectoryWorld, resolveWorldStructures } from '../../src/compiler/directory/world';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { testTreePackage } from './trees';
+import { compileWithStdLook } from './look';
 import { isStreetTreeAsset } from '../../src/compiler/world/village/streetTreeObstacles';
 import { villageTreeSpaceOf } from '../../src/compiler/world/village/villageTrees';
-import { WorldInputError } from '../../src/project/world';
+import { parseWorldSource } from '../../src/project/world';
+import {
+  collectGameplayAnchors,
+  hitsGameplayAnchor,
+} from '../../src/compiler/world/village/reservations';
+import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
 
@@ -192,6 +203,22 @@ const assertStreetTreeStamp = (
   }
 };
 
+const assertLaneClearance = (
+  lanes: readonly Pick<WorldProduct['roads'][number], 'points' | 'width'>[],
+  crown: PlacementBox,
+  id: string,
+): void => {
+  for (const lane of lanes) {
+    for (let k = 1; k < lane.points.length; k += 1) {
+      const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
+      assert.ok(
+        distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
+        `${id} clears carriageway`,
+      );
+    }
+  }
+};
+
 /** Audits every street tree (village, POI, scatter) against all trees, lamps, lanes, facades and stamps. */
 export const auditStreetCrowns = (product: WorldProduct): void => {
   assertSettlementTreeTiers(product);
@@ -247,38 +274,59 @@ export const auditStreetCrowns = (product: WorldProduct): void => {
       lamps.every((lamp) => !placementsOverlap(crown, lamp)),
       `${t.id} clears lamp heads`,
     );
-    for (const lane of lanes) {
-      for (let k = 1; k < lane.points.length; k += 1) {
-        const [a, b] = [lane.points[k - 1]!, lane.points[k]!];
-        assert.ok(
-          distSegmentToPlacementBox(crown, [a[0], a[2]], [b[0], b[2]]) >= lane.width / 2,
-          `${t.id} clears carriageway`,
-        );
-      }
-    }
+    assertLaneClearance(lanes, crown, t.id);
     assertStreetTreeStamp(product, t.id, t.asset, cx, cz);
   }
 };
 
-/** Fixed orchard/lamp POIs must clear generated street trees, even without an authored street POI. */
+export const assertCrownCorners = (
+  base: string,
+  settlement: WorldProduct['settlements'][number],
+): void => {
+  const source = parseWorldSource(
+    base.replace(
+      '  scatter stray_street',
+      '  poi corner { asset = urban_street_tree; at = (15.99, -0.01); }\n  scatter stray_street',
+    ),
+    'corner.ashfox',
+  );
+  const anchors = collectGameplayAnchors(source);
+  const original = settlement.placements[0]!;
+  for (const [x, blocked] of [
+    [17.25, true],
+    [17.5, false],
+  ] as const) {
+    const building = {
+      ...original,
+      position: [x + 1, 0, 2.25] as const,
+      footprint: [2, 2] as const,
+      facingDeg: 0 as const,
+    };
+    assert.ok(Math.hypot(x - 15.5, 1.75) > 2);
+    assert.equal(hitsGameplayAnchor(anchors, building), blocked);
+    const result = streetTreeSiteViolation([15.99, -0.01], {
+      settlements: [{ ...settlement, village: undefined, placements: [building] }],
+      roads: [],
+    });
+    assert.equal(result, blocked ? 'building facade' : null);
+  }
+};
+
+/** Fixed orchard/lamp POIs own their sites before generated street trees are placed. */
 export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => WorldProduct): void => {
   // The urban fixture plants tree_plaza_2 at (-7.5, 5.5). Three metres clears the
   // generic anchor and pit, but not the orchard crown or the scaled, rotated lamp.
   const orchard = 'poi fixed_orchard { asset = orchard_tree; at = (-4.5, 5.5); }';
   const lamp =
     'poi fixed_lamp { asset = modern_streetlight; at = (-4.5, 5.5); facing = 90; scale = 2; }';
-  for (const [poi, violation] of [
-    [orchard, /poi fixed_orchard .*neighbouring tree crown/],
-    [lamp, /poi fixed_lamp .*lamp head/],
-  ] as const) {
-    assert.throws(
-      () => compile(poi),
-      (err: unknown) =>
-        err instanceof WorldInputError &&
-        err.detail.code === 'world.layout' &&
-        violation.test(err.message),
+  for (const poi of [orchard, lamp]) {
+    const world = compile(poi);
+    assert.equal(world.pois.length, 1);
+    assert.ok(
+      !villageTrees(world).some(({ p }) => p.position[0] === -7.5 && p.position[2] === 5.5),
       poi,
     );
+    auditStreetCrowns(world);
   }
   // At the orchard boundary, and with the lamp turned away or at unit scale,
   // the same generated street tree must still fit and the entire world audit must pass.
@@ -297,5 +345,120 @@ export const assertGeneratedStreetPoiClearance = (compile: (poi: string) => Worl
       'the adjacent generated street tree remains at its original site',
     );
     auditStreetCrowns(world);
+  }
+};
+
+const beaconImport = 'import "../structures/beacon.ashfox" as quartz_path_beacon;';
+
+const createBeaconWorld = () => {
+  const tree = testTreePackage(['urban_street_tree']);
+  const files = new Map(
+    Array.from(tree.libs, ([spec, source]) => {
+      const path = virtualLibraryLogicalPath(spec);
+      return [path, { path, source }] as const;
+    }),
+  );
+  for (const file of tree.files) files.set(file.path, file);
+  const path = 'assets/structures/beacon.ashfox';
+  files.set(path, {
+    path,
+    source: `ashfox 1
+structure beacon {
+  role = prop;
+  size = (1b, 5b, 2b);
+  data_version = 3955;
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (0b, 4b, 0b); block = stone; }
+  box { from = (0b, 4b, 1b); to = (0b, 4b, 1b); block = stone; }
+}`,
+  });
+  const tavern = 'assets/structures/tavern.ashfox';
+  files.set(tavern, {
+    path: tavern,
+    source: `ashfox 1
+structure tavern {
+  size = (8b, 8b, 8b);
+  data_version = 3955;
+  palette { stone = "minecraft:stone_bricks"; }
+  box { from = (0b, 0b, 0b); to = (7b, 0b, 7b); block = stone; }
+}`,
+  });
+  return files;
+};
+
+const entry = 'assets/worlds/quartz.ashfox';
+
+const compileBeacon = (
+  files: ReturnType<typeof createBeaconWorld>,
+  x: number,
+  facing: number,
+  scale = 1,
+) => {
+  files.set(entry, {
+    path: entry,
+    source: `ashfox 1
+world quartz {
+  import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;
+  ${beaconImport}
+  terrain { size = 64u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
+  region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
+  scatter trees { asset = urban_street_tree; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
+  scatter lights { asset = quartz_path_beacon; biome = any; density = 0.4; min_spacing = 2; avoid = []; }
+  poi tree { asset = urban_street_tree; at = (0.5, 0.5); }
+  poi beacon { asset = quartz_path_beacon; at = (${x}, 0.5); facing = ${facing}; scale = ${scale}; }
+}`,
+  });
+  return prepareDirectoryWorld(files, entry, []).world;
+};
+
+const assertBeaconScatter = (world: WorldProduct): void => {
+  const gate = (scatters: WorldProduct['scatters']) =>
+    evaluateWorldAudit({ ...world, scatters }).hardGates.find((g) => g.id === 'scatter_avoidance')!;
+  const tree = world.scatters.find((s) => s.scatterName === 'trees');
+  const beacon = world.scatters.find((s) => s.scatterName === 'lights');
+  assert.ok(tree && beacon);
+  assert.equal(gate(world.scatters).passed, true);
+  // Cross a spatial bin boundary. Only the rotated elevated end overlaps the crown.
+  const planted = { ...tree, position: [15.5, 12, 0.5] as const };
+  const fixture = {
+    ...beacon,
+    position: [18.5, 12, 0.5] as const,
+    scale: 1,
+    rotationY: Math.PI / 2,
+  };
+  const overlap = gate([fixture, planted]);
+  assert.equal(overlap.passed, false);
+  assert.match(overlap.message, /inter-scatter street crown clearance/);
+  assert.deepEqual([...overlap.targets].sort(), ['lights', 'trees']);
+  assert.equal(gate([planted, { ...fixture, rotationY: 0 }]).passed, true);
+};
+
+export const assertCustomFixtureClearance = (base: string): void => {
+  const files = createBeaconWorld();
+  const edge = 0.5 + TREE_SCALE_TIERS.street.maxSpreadM / 2 + PROP_GAP_M + 1;
+  assert.throws(() => compileBeacon(files, edge - 0.01, 90), /lamp head/);
+  const nearMiss = compileBeacon(files, edge + 0.01, 90);
+  assert.equal(nearMiss.pois[1]?.asset, 'quartz_path_beacon');
+  assertBeaconScatter(nearMiss);
+  assertBeaconGeometry(compileBeacon(files, 8.25, 90, 1.5));
+  assert.equal(compileBeacon(files, edge - 0.01, 0).pois.length, 2);
+  for (const facing of [90, 0]) {
+    const unit = parseWorldSource(
+      base.replace('  terrain {', `  ${beaconImport}\n  terrain {`).replace(
+        '  scatter stray_street',
+        `    poi beacon { asset = quartz_path_beacon; at = (-4.5, 5.5); facing = ${facing}; }
+    scatter stray_street`,
+      ),
+    );
+    const { structures, trees } = resolveWorldStructures(
+      unit,
+      entry,
+      (path) => files.get(path)?.source,
+    );
+    const world = compileWithStdLook(unit, { structures, trees, file: entry });
+    assert.equal(
+      villageTrees(world).some(({ p }) => p.position[0] === -7.5 && p.position[2] === 5.5),
+      facing === 0,
+    );
   }
 };

@@ -37,7 +37,7 @@ export const compileBoulevards = (
   if (source.boulevards.length === 0) return { boulevards: [], streetwalls: [] };
   const buildingsMask = buildWorldBuildingsMask(planned, env);
   const boulevards = source.boulevards.map((spec, idx) => {
-    const section = planBoulevard(spec, env, source.terrain.seed + idx);
+    const section = planBoulevard(spec, env, source.terrain.seed + idx, inputs.file);
     stampBoulevardPaving(section, env, buildingsMask);
     return section;
   });

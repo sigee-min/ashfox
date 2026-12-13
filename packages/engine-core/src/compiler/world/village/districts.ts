@@ -6,6 +6,8 @@ import type {
 import type { CivilRegime } from '../contract';
 import { sampleBaseHeight, type StreetEdge, type VillageTerrainEnv, type Xz } from './contract';
 
+type BuildingDistrict = (typeof FALLBACK_DISTRICTS)[number];
+
 const SHORE_WARD_M = 16;
 const HIGH_GROUND_M = 4;
 
@@ -40,7 +42,7 @@ const modernUrbanDistricts = (
   dist: number,
   onPlaza: boolean,
   rank: StreetEdge['rank'],
-): readonly WorldDistrictRole[] => {
+): readonly BuildingDistrict[] => {
   if (onPlaza) return ['civic_plaza', 'citadel_acropolis', 'market_ward', 'artisan_residential'];
   if (rank === 'avenue' || dist <= z.radius * 0.45) {
     return ['citadel_acropolis', 'market_ward', 'civic_plaza', 'artisan_residential'];
@@ -56,7 +58,7 @@ const candidateDistricts = (
   z: DistrictZoning,
   at: Xz,
   rank: StreetEdge['rank'],
-): readonly WorldDistrictRole[] => {
+): readonly BuildingDistrict[] => {
   const dist = Math.hypot(at[0] - z.center[0], at[1] - z.center[1]);
   const onPlaza = dist <= z.plazaRadius + 14;
   const busy = rank === 'avenue' || dist <= z.radius * 0.5;
@@ -73,25 +75,30 @@ const candidateDistricts = (
   ];
 };
 
-const FALLBACK_DISTRICTS: readonly WorldDistrictRole[] = [
+const FALLBACK_DISTRICTS = [
   'artisan_residential',
   'rural_homestead',
   'market_ward',
   'civic_plaza',
   'harbor_quay',
   'citadel_acropolis',
-];
+] as const satisfies readonly WorldDistrictRole[];
+
+export const allowsDistrict = (z: DistrictZoning, role: WorldDistrictRole): boolean =>
+  z.allowed === undefined || z.allowed.some((district) => district === role);
+
+export const fallbackBuildingDistrict = (z: DistrictZoning): BuildingDistrict | undefined =>
+  FALLBACK_DISTRICTS.find((role) => allowsDistrict(z, role));
 
 /** Zones one street-side spot from its place in the settlement and the authored district list. */
 export const districtAt = (
   z: DistrictZoning,
   at: Xz,
   rank: StreetEdge['rank'],
-): WorldDistrictRole => {
-  const allowed = (d: WorldDistrictRole) => !z.allowed || z.allowed.includes(d);
-  return (
-    candidateDistricts(z, at, rank).find(allowed) ??
-    FALLBACK_DISTRICTS.find(allowed) ??
-    'artisan_residential'
-  );
+): BuildingDistrict => {
+  const role =
+    candidateDistricts(z, at, rank).find((d) => allowsDistrict(z, d)) ??
+    fallbackBuildingDistrict(z);
+  if (!role) throw new Error('Cannot zone a building without an eligible building district');
+  return role;
 };

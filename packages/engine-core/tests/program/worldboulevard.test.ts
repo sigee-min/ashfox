@@ -12,7 +12,7 @@ import {
   CIVIL_REGIME_PROFILES,
   URBAN_ROAD_SURFACE_CODES,
 } from '../../src/compiler/world/village/regime';
-import { parseWorldSource } from '../../src/project/world';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { makeWorldSource } from './boulevardsrc';
 import { compileWithStdLook } from '../support/look';
 
@@ -95,8 +95,8 @@ const testPlannerDeterminismAndSlopes = (): void => {
     }
   }
   const terrain: BoulevardTerrainInput = { heights, gridSize, size: 256, cellSize: 1, seaLevel: 0 };
-  const a = planBoulevard(unit.boulevards[0]!, terrain, 42);
-  const b = planBoulevard(unit.boulevards[0]!, terrain, 42);
+  const a = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox');
+  const b = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox');
   assert.equal(JSON.stringify(a), JSON.stringify(b), 'planBoulevard must be byte-deterministic');
   assert.equal(Object.isFrozen(a), true);
   assert.equal(Object.isFrozen(a.carriageways), true);
@@ -291,6 +291,64 @@ const testCrossing58BothSidesAndAnchorMatch = (): void => {
   assert.deepEqual(rightSig.position, sec.crossings[0]!.signalAnchors[1]);
 };
 
+const testSignalClearance = (): void => {
+  const terrain: BoulevardTerrainInput = {
+    heights: new Float32Array(257 * 257),
+    gridSize: 257,
+    size: 256,
+    cellSize: 1,
+    seaLevel: 0,
+  };
+  let boulevardLine = 0;
+  const plan = (stations: readonly number[]): BoulevardSection => {
+    const src = makeWorldSource(`
+      from = (-60, 0);
+      to = (60, 0);
+      lanes = 6;
+      crossings = [${stations.join(', ')}];
+    `);
+    boulevardLine = src.split('\n').findIndex((line) => line.includes('boulevard main_ave')) + 1;
+    const unit = parseWorldSource(src, 'signal-clearance.ashfox');
+    return planBoulevard(unit.boulevards[0]!, terrain, 42, 'signal-clearance.ashfox');
+  };
+
+  for (const [stations, station, side] of [
+    [[1], 1, 'right'],
+    [[119], 119, 'left'],
+    [[8.34], 8.34, 'right'],
+    [[111.66], 111.66, 'left'],
+    [[45, 58], 45, 'left'],
+    [[45, 59], 59, 'right'],
+  ] as const) {
+    assert.throws(
+      () => plan(stations),
+      (error: unknown) => {
+        assert.ok(error instanceof WorldInputError);
+        assert.equal(error.detail.code, 'world.layout');
+        assert.equal(error.detail.file, 'signal-clearance.ashfox');
+        assert.equal(error.diagnostics[0]?.location?.line, boulevardLine);
+        assert.equal(
+          error.detail.actual,
+          `Boulevard main_ave crossing at ${station} cannot place the ${side} vehicle signal.`,
+        );
+        return true;
+      },
+    );
+  }
+
+  const section = plan([8.36, 45, 60, 111.64]);
+  const signals = section.furnitureSlots.filter((slot) => slot.kind === 'signal');
+  assert.equal(section.crossings.length, 4);
+  assert.equal(signals.length, 8);
+  for (const side of ['left', 'right'] as const) {
+    const slots = signals.filter((slot) => slot.side === side);
+    assert.equal(slots.length, section.crossings.length);
+    section.crossings.forEach((crossing, i) => {
+      assert.equal(crossing.signalAnchors[side === 'left' ? 0 : 1], slots[i]!.position);
+    });
+  }
+};
+
 const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
   const gridSize = 128;
   const size = 128;
@@ -332,6 +390,7 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
     },
     env,
     501,
+    'grade_guard.ashfox',
   );
   // Shift original terrain away from planned roadY (~24) so grading mutations are unmistakable.
   env.heights.fill(30);
@@ -376,6 +435,7 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
   assert.equal(endBeyondY, 30, 'terrain beyond length+2m end cap must remain original');
 };
 
+testSignalClearance();
 testPlannerDeterminismAndSlopes();
 testCrossSectionStampingVariants();
 testMultipleBoulevardsAcrossAxes();

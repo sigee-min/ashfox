@@ -3,8 +3,13 @@ import { placementsOverlap, type PlacementBox } from '../footprint';
 import { blockCentre, growPlacementBox, PROP_GAP_M } from '../siteGeometry';
 import { WorldReachTieredBins, WorldSpatialBins } from '../spatialBins';
 import { TREE_SCALE_TIERS, TREE_SPECIES_META, resolveTreeAsset } from '../treeCatalog';
-import type { Xz } from './contract';
-import { isWorldPropAsset, propSpecOf } from './propCatalog';
+import type { StreetObstacleShape, Xz } from './contract';
+import {
+  blocksStreetCrown,
+  fixtureSpecOf,
+  type FixtureCatalog,
+  type propSpecOf,
+} from './propCatalog';
 
 const STREET_TREE_BIN_SPAN_M = 16;
 const STREET_CROWN_PAD_REACH = TREE_SCALE_TIERS.street.maxSpreadM * 0.5 + PROP_GAP_M;
@@ -39,40 +44,13 @@ export const streetPitBox = (at: Xz): PlacementBox => ({
   footprint: [TREE_SCALE_TIERS.street.pitWidthM, TREE_SCALE_TIERS.street.pitWidthM],
 });
 
-const streetCrownsOverlap = (crown: PlacementBox, otherAt: Xz): boolean =>
-  placementsOverlap(crown, streetCrownBox(otherAt));
-
-const neighbouringTreeCrownReach = (id: NonNullable<ReturnType<typeof resolveTreeAsset>>) =>
-  (TREE_SCALE_TIERS.street.maxSpreadM + TREE_SPECIES_META[id].maxSpreadM) * 0.5;
-
-const neighbouringTreeCrownOverlaps = (
-  at: Xz,
-  crown: PlacementBox,
-  obs: Pick<StreetTreeObstacle, 'asset' | 'position'>,
-): boolean => {
-  const otherAt = blockCentre([obs.position[0], obs.position[2]]);
-  const otherId = resolveTreeAsset(obs.asset);
-  if (otherId === null || TREE_SPECIES_META[otherId].tier === 'street') {
-    return streetCrownsOverlap(crown, otherAt);
-  }
-  return Math.hypot(at[0] - otherAt[0], at[1] - otherAt[1]) < neighbouringTreeCrownReach(otherId);
-};
-
 const unorientedPropWidth = (half: readonly [number, number], scale: number): number =>
   Math.max(half[0], half[1]) * 2 * scale;
 
-export const obstacleStreetViolation = (
-  at: Xz,
-  crown: PlacementBox,
-  paddedCrown: PlacementBox,
-  paddedPit: PlacementBox,
+export const fixtureShape = (
   obs: StreetTreeObstacle,
-): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
-  if (obs.kind === 'tree' || resolveTreeAsset(obs.asset) !== null) {
-    return neighbouringTreeCrownOverlaps(at, crown, obs) ? 'neighbouring tree crown' : null;
-  }
-  if (!isWorldPropAsset(obs.asset)) return null;
-  const spec = propSpecOf(obs.asset);
+  spec: ReturnType<typeof propSpecOf>,
+): Extract<StreetObstacleShape, { kind: 'fixture' }> => {
   const scale = obs.scale ?? 1;
   const width = unorientedPropWidth(spec.half, scale);
   const box: PlacementBox =
@@ -87,17 +65,60 @@ export const obstacleStreetViolation = (
           facingDeg: obs.facingDeg,
           footprint: [spec.half[0] * 2 * scale * (obs.stretchX ?? 1), spec.half[1] * 2 * scale],
         };
-  if (obs.asset === 'modern_streetlight' && placementsOverlap(paddedCrown, box)) {
-    return 'lamp head';
+  return {
+    kind: 'fixture',
+    box,
+    blocksCrown: blocksStreetCrown(spec, scale),
+    ground: !spec.hangs && !spec.underfoot,
+  };
+};
+
+export const streetObstacleShape = (
+  obs: StreetTreeObstacle,
+  fixtures: FixtureCatalog,
+): StreetObstacleShape | null => {
+  const id = resolveTreeAsset(obs.asset);
+  if (obs.kind === 'tree' || id !== null) {
+    const at = blockCentre([obs.position[0], obs.position[2]]);
+    if (id !== null && TREE_SPECIES_META[id].tier !== 'street') {
+      return { kind: 'tree', at, radius: TREE_SPECIES_META[id].maxSpreadM / 2 };
+    }
+    return {
+      kind: 'crownPit',
+      at,
+      crown: streetCrownBox(at),
+      pit: streetPitBox(at),
+    };
   }
-  if (!spec.hangs && !spec.underfoot && placementsOverlap(paddedPit, box)) return 'ground prop';
+  const spec = fixtureSpecOf(fixtures, obs.asset);
+  return spec ? fixtureShape(obs, spec) : null;
+};
+
+export const obstacleStreetViolation = (
+  at: Xz,
+  crown: PlacementBox,
+  paddedCrown: PlacementBox,
+  paddedPit: PlacementBox,
+  shape: StreetObstacleShape | null,
+): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
+  if (!shape) return null;
+  if (shape.kind === 'crownPit')
+    return placementsOverlap(crown, shape.crown) ? 'neighbouring tree crown' : null;
+  if (shape.kind === 'tree') {
+    const reach = TREE_SCALE_TIERS.street.maxSpreadM / 2 + shape.radius;
+    return Math.hypot(at[0] - shape.at[0], at[1] - shape.at[1]) < reach
+      ? 'neighbouring tree crown'
+      : null;
+  }
+  if (shape.blocksCrown && placementsOverlap(paddedCrown, shape.box)) return 'lamp head';
+  if (shape.ground && placementsOverlap(paddedPit, shape.box)) return 'ground prop';
   return null;
 };
 
 /** Clearance violation between a street tree at `rawAt` and another tree or prop, or `null`. */
 const streetTreeObstacleViolation = (
   rawAt: Xz,
-  obs: StreetTreeObstacle,
+  shape: StreetObstacleShape | null,
 ): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
   const at = blockCentre(rawAt);
   const crown = streetCrownBox(at);
@@ -106,7 +127,7 @@ const streetTreeObstacleViolation = (
     crown,
     growPlacementBox(crown, PROP_GAP_M),
     growPlacementBox(streetPitBox(at), PROP_GAP_M),
-    obs,
+    shape,
   );
 };
 
@@ -114,15 +135,12 @@ const streetTreeObstacleViolation = (
 export const firstStreetTreeObstacleViolation = (
   streetTrees: readonly Xz[],
   obstacle: StreetTreeObstacle,
+  fixtures: FixtureCatalog,
 ): ReturnType<typeof streetTreeObstacleViolation> => {
-  if (
-    resolveTreeAsset(obstacle.asset) === null &&
-    !isWorldPropAsset(obstacle.asset) &&
-    obstacle.kind !== 'tree'
-  )
-    return null;
+  const shape = streetObstacleShape(obstacle, fixtures);
+  if (!shape) return null;
   for (const at of streetTrees) {
-    const violation = streetTreeObstacleViolation(at, obstacle);
+    const violation = streetTreeObstacleViolation(at, shape);
     if (violation) return violation;
   }
   return null;
@@ -139,35 +157,23 @@ export const scatterStreetObstacle = (
 });
 
 const streetObstacleQuery = (
-  obs: StreetTreeObstacle,
-): { readonly at: Xz; readonly ownReach: number; readonly treeReach: number } | null => {
-  const treeId = resolveTreeAsset(obs.asset);
-  if (obs.kind === 'tree' || treeId !== null) {
-    const at = blockCentre([obs.position[0], obs.position[2]]);
-    const ownReach =
-      treeId === null
-        ? TREE_SCALE_TIERS.street.maxSpreadM * 0.5
-        : TREE_SPECIES_META[treeId].maxSpreadM * 0.5;
-    const treeReach =
-      treeId === null ? TREE_SCALE_TIERS.street.maxSpreadM : neighbouringTreeCrownReach(treeId);
-    return { at, ownReach, treeReach };
+  shape: StreetObstacleShape,
+): { readonly at: Xz; readonly ownReach: number; readonly treeReach: number } => {
+  if (shape.kind === 'fixture') {
+    const { position, footprint } = shape.box;
+    const ownReach = Math.hypot(...footprint) / 2;
+    return {
+      at: [position[0], position[2]],
+      ownReach,
+      treeReach: ownReach + STREET_CROWN_PAD_REACH,
+    };
   }
-
-  if (!isWorldPropAsset(obs.asset)) return null;
-  const spec = propSpecOf(obs.asset);
-  const scale = Math.max(0, obs.scale ?? 1);
-  const ownReach =
-    obs.facingDeg === undefined
-      ? unorientedPropWidth(spec.half, scale) * 0.5
-      : Math.hypot(spec.half[0] * scale * Math.abs(obs.stretchX ?? 1), spec.half[1] * scale);
-  return {
-    at: [obs.position[0], obs.position[2]],
-    ownReach,
-    treeReach: ownReach + STREET_CROWN_PAD_REACH,
-  };
+  const halfSpread = TREE_SCALE_TIERS.street.maxSpreadM / 2;
+  const ownReach = shape.kind === 'tree' ? shape.radius : halfSpread;
+  return { at: shape.at, ownReach, treeReach: ownReach + halfSpread };
 };
 
-export const createStreetTreePointBins = () => {
+export const createStreetTreePointBins = (fixtures: FixtureCatalog) => {
   const bins = new WorldSpatialBins<{ readonly at: Xz; readonly id?: number }>(
     STREET_TREE_BIN_SPAN_M,
   );
@@ -185,8 +191,9 @@ export const createStreetTreePointBins = () => {
     },
     hits: (candidate: StreetTreeObstacle, excludeId?: number): boolean => {
       if (trees.length === 0) return false;
-      const q = streetObstacleQuery(candidate);
-      if (!q) return false;
+      const shape = streetObstacleShape(candidate, fixtures);
+      if (!shape) return false;
+      const q = streetObstacleQuery(shape);
       // A large authored scale cannot make the query visit bins outside the indexed street trees.
       const nearby = {
         minX: Math.max(bounds.minX, q.at[0] - q.treeReach),
@@ -199,7 +206,7 @@ export const createStreetTreePointBins = () => {
         trees,
         (entry) =>
           (excludeId === undefined || entry.id !== excludeId) &&
-          streetTreeObstacleViolation(entry.at, candidate) !== null,
+          streetTreeObstacleViolation(entry.at, shape) !== null,
       );
     },
   };
@@ -211,18 +218,21 @@ export interface StreetTreeObstacleIndex {
 }
 
 /** Shared spatial index for reciprocal inter-scatter street-tree crown and prop clearance. */
-export const createStreetTreeObstacleIndex = (): StreetTreeObstacleIndex => {
-  const streetTrees = createStreetTreePointBins();
+export const createStreetTreeObstacleIndex = (
+  fixtures: FixtureCatalog,
+): StreetTreeObstacleIndex => {
+  const streetTrees = createStreetTreePointBins(fixtures);
   const obstacles = new WorldReachTieredBins<{
-    readonly obs: StreetTreeObstacle;
+    readonly shape: StreetObstacleShape;
     readonly id?: number;
   }>(STREET_TREE_BIN_SPAN_M);
   return {
     add: (obs, id) => {
-      const q = streetObstacleQuery(obs);
-      if (!q) return;
+      const shape = streetObstacleShape(obs, fixtures);
+      if (!shape) return;
+      const q = streetObstacleQuery(shape);
       if (isStreetTreeAsset(obs.asset)) streetTrees.add(q.at, id);
-      obstacles.add(q.at[0], q.at[1], q.ownReach, id === undefined ? { obs } : { obs, id });
+      obstacles.add(q.at[0], q.at[1], q.ownReach, id === undefined ? { shape } : { shape, id });
     },
     hits: (candidate, excludeId) => {
       if (isStreetTreeAsset(candidate.asset)) {
@@ -233,7 +243,7 @@ export const createStreetTreeObstacleIndex = (): StreetTreeObstacleIndex => {
           STREET_CROWN_PAD_REACH,
           (entry) =>
             (excludeId === undefined || entry.id !== excludeId) &&
-            streetTreeObstacleViolation(at, entry.obs) !== null,
+            streetTreeObstacleViolation(at, entry.shape) !== null,
         );
       }
       return streetTrees.hits(candidate, excludeId);

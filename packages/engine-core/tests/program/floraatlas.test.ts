@@ -10,19 +10,27 @@ import {
   virtualLibraryLogicalPath,
   type DirectoryFile,
 } from '../../src';
+import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import type { SpriteProduct } from '../../src/compiler/sprite/contract';
-import type { FloraCellId } from '../../src/compiler/world/flora/contract';
+import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
+import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
+import {
+  FLORA_CATALOG_PATH,
+  FLORA_CELL_IDS,
+  type FloraCellId,
+} from '../../src/project/directory/worldFlora';
 import type { SpriteSourceUnit } from '../../src/project/sprite/source';
 import {
   FLORA_ATLAS_PX,
   FLORA_CELL_GUTTER_PX,
-  FLORA_CELL_IDS,
   FLORA_CELL_PX,
   FLORA_CELL_STRIDE_PX,
   buildFloraAtlasPng,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
+
+const atlasCols = 6;
 
 type DecodedPng = NonNullable<ReturnType<typeof decodePngBytesRgba>>;
 
@@ -195,7 +203,6 @@ const verifyCellPacking = (floraImg: DecodedPng): void => {
     );
   }
   const expectedUvSpan = FLORA_CELL_PX / FLORA_ATLAS_PX;
-  const atlasCols = 6;
   for (let idx = 0; idx < FLORA_CELL_IDS.length; idx += 1) {
     const id = FLORA_CELL_IDS[idx]!;
     const slotX = (idx % atlasCols) * FLORA_CELL_STRIDE_PX;
@@ -236,6 +243,126 @@ const verifyCellPacking = (floraImg: DecodedPng): void => {
   }
 };
 
+const packWithoutRasterCopies = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>): Uint8Array => {
+  const Bytes = Uint8Array;
+  const set = Bytes.prototype.set;
+  const copies = { sprite: 0, cell: 0, atlas: 0 };
+  const record = (length: number): void => {
+    if (length === FLORA_CELL_PX ** 2 * 4) copies.sprite++;
+    if (length === FLORA_CELL_STRIDE_PX ** 2 * 4) copies.cell++;
+    if (length === FLORA_ATLAS_PX ** 2 * 4) copies.atlas++;
+  };
+  try {
+    globalThis.Uint8Array = new Proxy(Bytes, {
+      construct(target, args) {
+        if (args[0] instanceof Bytes) record(args[0].length);
+        return Reflect.construct(target, args);
+      },
+    });
+    Bytes.prototype.set = function (source, offset) {
+      record(source.length);
+      set.call(this, source, offset);
+    };
+    const atlas = buildFloraAtlasPng(sprites);
+    assert.equal(atlas.ownership, 'disposable');
+    assert.deepEqual(copies, { sprite: 0, cell: 0, atlas: 0 });
+    return atlas.bytes;
+  } finally {
+    Bytes.prototype.set = set;
+    globalThis.Uint8Array = Bytes;
+  }
+};
+
+const verifyCustomPacking = (base: SpriteProduct, defaults: DecodedPng): void => {
+  const id = FLORA_CELL_IDS[0]!;
+  const source = new Uint8Array(FLORA_CELL_PX ** 2 * 4);
+  source.set([17, 31, 93, 127]);
+  source.set([211, 51, 12, 255], source.length - 4);
+  const raster = createCanonicalTextureRaster(FLORA_CELL_PX, FLORA_CELL_PX, source);
+  const sprites = new Map([[id, { ...base, raster }]]);
+  // Each corner reaches exactly eight pixels in every direction, without spreading alpha.
+  const expected = new Uint8Array(defaults.rgba);
+  for (let y = 0; y < 80; y++) {
+    for (let x = 0; x < 80; x++) {
+      const off = (y * defaults.width + x) * 4;
+      expected.fill(0, off, off + 4);
+      if (x <= 16 && y <= 16) expected.set([17, 31, 93, x === 8 && y === 8 ? 127 : 0], off);
+      if (x >= 63 && y >= 63) expected.set([211, 51, 12, x === 71 && y === 71 ? 255 : 0], off);
+    }
+  }
+  const png = encodeCanonicalPng(
+    createCanonicalTextureRaster(defaults.width, defaults.height, expected),
+  );
+  for (let pass = 0; pass < 2; pass++) {
+    const actual = packWithoutRasterCopies(sprites);
+    assertBytesEqual(actual, png, 'custom PNG byte parity');
+    assertBytesEqual(
+      decodePngRgba(actual).rgba,
+      expected,
+      'corner bleed, alpha and adjacent slots',
+    );
+    assertBytesEqual(raster.rgba.copy(), source, 'source pixels remain immutable');
+  }
+  const invalid = { ...base, raster: { ...raster, width: 63 } };
+  assert.throws(() => buildFloraAtlasPng(new Map([[id, invalid]])), /must be 64x64, got 63x64/);
+};
+
+const verifyRegistration = (): void => {
+  const path = 'assets/sprites/flora/frond.ashfox';
+  const sprite = {
+    path,
+    source: `ashfox 1
+sprite frond {
+ profile = item;
+ canvas = (64px,64px);
+ export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+ circle stem { cx = 32px; cy = 32px; radius = 12px; material = jade; shade { form = round; light = top_left; contrast = 2; } }
+}`,
+  };
+  const files = new Map([[path, sprite]]);
+  assert.equal(resolveWorldFloraSprites(files).floraSprites.size, 0);
+  const register = (body: string) => {
+    files.set(FLORA_CATALOG_PATH, {
+      path: FLORA_CATALOG_PATH,
+      source: `ashfox 1\nmodule catalog { ${body} }`,
+    });
+    return resolveWorldFloraSprites(files);
+  };
+  const declaration = 'import "./frond.ashfox" as quartz_sedge;';
+  assert.deepEqual([...register(declaration).floraSprites.keys()], ['quartz_sedge']);
+  assert.throws(
+    () => register(declaration.replace('quartz_sedge', FLORA_CELL_IDS[0]!)),
+    /Duplicate flora cell/,
+  );
+  assert.throws(() => register(declaration.replace('frond', 'absent')), /Unresolved flora sprite/);
+  assert.throws(() => register(declaration + declaration));
+};
+
+const verifyProjectSlots = (base: SpriteProduct, second: SpriteProduct): void => {
+  const project = new Map([
+    ['quartz_sedge', base],
+    ['amber_moss', second],
+  ]);
+  const image = decodePngRgba(buildFloraAtlasPng(project).bytes);
+  let slot = FLORA_CELL_IDS.length;
+  for (const sprite of project.values()) {
+    const x = (slot % atlasCols) * FLORA_CELL_STRIDE_PX + FLORA_CELL_GUTTER_PX;
+    const y = Math.floor(slot / atlasCols) * FLORA_CELL_STRIDE_PX + FLORA_CELL_GUTTER_PX;
+    slot++;
+    for (let row = 0; row < FLORA_CELL_PX; row++) {
+      const offset = ((y + row) * image.width + x) * 4;
+      for (let col = 0; col < FLORA_CELL_PX; col++) {
+        const pixel = (row * FLORA_CELL_PX + col) * 4;
+        assert.equal(image.rgba[offset + col * 4 + 3], sprite.raster.rgba.at(pixel + 3));
+      }
+    }
+  }
+  const overflow = new Map(
+    Array.from({ length: 37 - FLORA_CELL_IDS.length }, (_, i) => [`extra_${i}`, base] as const),
+  );
+  assert.throws(() => buildFloraAtlasPng(overflow), /at most 36 cells/);
+};
+
 const defaultAtlas = buildFloraAtlasPng().bytes;
 const floraImg = decodePngRgba(defaultAtlas);
 verifyAtlasCoverage(floraImg);
@@ -245,4 +372,7 @@ assertBytesEqual(buildFloraAtlasPng(defaults).bytes, defaultAtlas, 'default atla
 const compiledFlora = verifyCustomSprites(defaultAtlas);
 verifyWorkspaceFloraCompileParity(compiledFlora);
 verifyCellPacking(floraImg);
+verifyRegistration();
+verifyProjectSlots(compiledFlora.get(FLORA_CELL_IDS[0]!)!, compiledFlora.get(FLORA_CELL_IDS[1]!)!);
+verifyCustomPacking(compiledFlora.get(FLORA_CELL_IDS[0]!)!, floraImg);
 console.log('floraatlas: deterministic native 64x64 flora atlas packing and gutters verified');

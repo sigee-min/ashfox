@@ -1,3 +1,4 @@
+import { STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
 import type { WorldScatterAvoid, WorldScatterSpec } from '../../project/world/contract';
 import type {
   WorldCompiledCave,
@@ -117,6 +118,7 @@ export type ScatterEnvironment = Pick<
   WorldProduct,
   'settlements' | 'roads' | 'landUse' | 'caves'
 > & {
+  readonly fixtures?: FixtureCatalog;
   readonly heightfield: ScatterHeightfield;
   readonly pois?: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[];
 };
@@ -178,7 +180,12 @@ export interface ScatterPolicy {
 
 /** Placement and audit share the first failed clearance check and fixed obstacle index. */
 export const createScatterPolicies = (env: ScatterEnvironment) => {
-  const streetExclusion = createStreetScatterExclusion(env.settlements, env.roads, env.pois ?? []);
+  const streetExclusion = createStreetScatterExclusion(
+    env.settlements,
+    env.roads,
+    env.pois ?? [],
+    env.fixtures ?? STANDARD_FIXTURES,
+  );
   return (rule: WorldScatterSpec): ScatterPolicy => {
     const propRadius = scatterPropRadius(rule.asset);
     const blockStamped = isBlockStampedScatterAsset(rule.asset);

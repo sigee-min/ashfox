@@ -120,6 +120,7 @@
     "apps/cli/tests/integration/worldatlasreal.test.ts",
     "apps/cli/tests/integration/worldbuild.test.ts",
     "apps/cli/tests/integration/worldbuild2.test.ts",
+    "apps/cli/tests/integration/worldidentity.test.ts",
     "apps/cli/tests/integration/worldparallel.test.ts",
     "apps/cli/tests/integration/worldquality.test.ts",
     "apps/cli/tests/integration/worldrender.test.ts",
@@ -489,6 +490,7 @@
     "packages/engine-core/tests/program/spriteevidence.test.ts",
     "packages/engine-core/tests/program/spritegeometry.test.ts",
     "packages/engine-core/tests/program/spritehash.test.ts",
+    "packages/engine-core/tests/program/spritepart.test.ts",
     "packages/engine-core/tests/program/spritereceipt.test.ts",
     "packages/engine-core/tests/program/spritesdf.test.ts",
     "packages/engine-core/tests/program/spritesdfclip.test.ts",
@@ -747,7 +749,8 @@
     "packages/engine-core/tests/textures/pngcompact.test.ts",
     "packages/engine-core/tests/textures/pngdeflate.test.ts",
     "packages/engine-core/tests/textures/raster.test.ts",
-    "packages/engine-core/tests/textures/seamtiling.test.ts"
+    "packages/engine-core/tests/textures/seamtiling.test.ts",
+    "packages/engine-core/tests/textures/tileperiod.test.ts"
   ],
   "nightly": {
     "#knight-flipbook": ["#horse-flipbook"],

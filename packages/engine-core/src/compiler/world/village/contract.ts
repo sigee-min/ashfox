@@ -1,3 +1,4 @@
+import type { FixtureCatalog } from './propCatalog';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
   WorldSettlementPalette,
@@ -22,14 +23,30 @@ import type {
   WorldCompiledQuay,
   WorldCompiledRetainingWall,
 } from '../contractCivil';
-import { distToPlacementBox, placementCorners } from '../footprint';
+import { distToPlacementBox, placementCorners, type PlacementBox } from '../footprint';
 import { sampleGridBilinear } from '../noise';
 
 export { distToPlacementBox };
 
 export type Xz = readonly [number, number];
 
+export type StreetObstacleShape =
+  | {
+      readonly kind: 'crownPit';
+      readonly at: Xz;
+      readonly crown: PlacementBox;
+      readonly pit: PlacementBox;
+    }
+  | { readonly kind: 'tree'; readonly at: Xz; readonly radius: number }
+  | {
+      readonly kind: 'fixture';
+      readonly box: PlacementBox;
+      readonly blocksCrown: boolean;
+      readonly ground: boolean;
+    };
+
 export interface VillageTerrainEnv {
+  readonly fixtures?: FixtureCatalog;
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;
   readonly riverMask: Float32Array;
@@ -91,11 +108,8 @@ export interface PlannedPlacementEntry {
   readonly parcelId?: string;
 }
 
-export interface GameplayAnchor {
-  readonly at: Xz;
-  readonly radius: number;
-  readonly streetTree?: true;
-}
+export type GameplayAnchor =
+  StreetObstacleShape | { readonly kind: 'point'; readonly at: Xz; readonly radius: number };
 
 export interface PlannedVillage {
   readonly name: string;

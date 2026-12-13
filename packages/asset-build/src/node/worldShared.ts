@@ -239,6 +239,7 @@ const serializeWorldMeta = (product: WorldProduct, alloc: AllocateSlice): Uint8A
   const meta: WorldScalarMeta = {
     landUse,
     kind: product.kind,
+    fixtures: product.fixtures,
     id: product.id,
     source: product.source,
     look: product.look,

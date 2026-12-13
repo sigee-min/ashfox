@@ -4,12 +4,14 @@ import {
   propSpecOf,
   type WorldPropAsset,
 } from '../../../../compiler/world/village';
+import { fixtureSpecOf } from '../../../../compiler/world/village/propCatalog';
 import { hash2d } from '../../../../compiler/world/noise';
 import { projectCardinalBasis, type Vec3 } from '../../../../model/identity';
 import { worldPropAssetOfModel } from '../../../../project/world/propIds';
 import type { CompiledModel } from '../../../../model/compiled';
 import {
   compileModelToPropBundle,
+  compileStructurePropBundle,
   type ModelPropBundle,
   type PropGeometry,
 } from './worldModelProp';
@@ -26,11 +28,35 @@ export type PlacedWorldProp = Pick<
   readonly riseY?: number;
 };
 
-export type InstancedWorldProp = PlacedWorldProp & {
-  readonly asset: WorldPropAsset;
+type ModelPlacement = PlacedWorldProp & { readonly asset: WorldPropAsset };
+
+export type InstancedWorldProp =
+  ModelPlacement | (PlacedWorldProp & { readonly bundle: ModelPropBundle });
+
+type FixtureSource = Pick<WorldProduct, 'fixtures' | 'structures'>;
+
+const fixtureBundle = (product: FixtureSource, asset: string): ModelPropBundle | undefined => {
+  const structure = fixtureSpecOf(product.fixtures, asset)?.structure;
+  const ref = structure && product.structures?.[structure.id];
+  return ref && compileStructurePropBundle(ref);
 };
 
-export const isInstancedWorldProp = (prop: PlacedWorldProp): prop is InstancedWorldProp =>
+export const collectInstancedProps = (
+  product: FixtureSource,
+  props: readonly PlacedWorldProp[],
+): InstancedWorldProp[] => {
+  const instances: InstancedWorldProp[] = [];
+  for (const prop of props) {
+    if (isInstancedWorldProp(prop)) instances.push(prop);
+    else {
+      const bundle = fixtureBundle(product, prop.asset);
+      if (bundle) instances.push({ ...prop, bundle });
+    }
+  }
+  return instances;
+};
+
+export const isInstancedWorldProp = (prop: PlacedWorldProp): prop is ModelPlacement =>
   isWorldPropAsset(prop.asset);
 
 const poseOf = (p: {
@@ -69,13 +95,16 @@ export const collectStandingProps = (
 
 /** Authored assets with neither a block form nor catalog geometry, as `owner:asset`. */
 export const listUndrawnAssets = (
-  product: Pick<WorldProduct, 'pois' | 'source'>,
+  product: FixtureSource & Pick<WorldProduct, 'pois' | 'source'>,
 ): readonly string[] =>
   [
     ...product.pois.map((p) => ({ owner: p.name, asset: p.asset })),
     ...product.source.scatters.map((s) => ({ owner: s.name, asset: s.asset })),
   ]
-    .filter(({ asset }) => !isWorldPropAsset(asset) && !isBlockStampedAsset(asset))
+    .filter(
+      ({ asset }) =>
+        !isWorldPropAsset(asset) && !isBlockStampedAsset(asset) && !fixtureBundle(product, asset),
+    )
     .map(({ owner, asset }) => `${owner}:${asset}`);
 
 const scatterBundleCache = new WeakMap<CompiledModel, Map<WorldPropAsset, ModelPropBundle>>();
@@ -207,4 +236,5 @@ export const instancedPropParts = (
 export const resolvePlacedPropBundle = (
   inst: InstancedWorldProp,
   models: CompiledPropModels | undefined,
-): ModelPropBundle => resolvePropBundle(placedPropModelId(inst, models), models);
+): ModelPropBundle =>
+  'bundle' in inst ? inst.bundle : resolvePropBundle(placedPropModelId(inst, models), models);

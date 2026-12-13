@@ -1,3 +1,4 @@
+import { hitsGameplayAnchor } from './reservations';
 import type { SourceSpan } from '../../../project/source/contract';
 import type { StructureRole } from '../../../project/structure/contract';
 import type { WorldSettlementSpec } from '../../../project/world/contract';
@@ -176,8 +177,7 @@ export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejecti
     return 'building';
   }
   if (ctx.parcels.some((p) => placementsOverlap(site, parcelBox(p)))) return 'lot';
-  if (ctx.anchors.some((a) => distToPlacementBox(site, a.at[0], a.at[1]) < a.radius))
-    return 'anchor';
+  if (hitsGameplayAnchor(ctx.anchors, site)) return 'anchor';
   if (boxHitsStreet(site, ctx.edges)) return 'street';
   if (
     boxHitsCorridor(

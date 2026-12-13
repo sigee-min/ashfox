@@ -150,7 +150,7 @@ const resolvePatternRefs = (graph: SpriteGraph, entry: string, rawPattern: unkno
   for (const key of PATTERN_MAT_KEYS) {
     if (key in next) next[key] = resolve(graph, entry, next[key], 'materials');
   }
-  return next;
+  return copySourceSpans(rawPattern, next);
 };
 
 const resolveLayer = (graph: SpriteGraph, entry: string, l: Record<string, unknown>): unknown => {

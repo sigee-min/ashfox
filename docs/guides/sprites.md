@@ -52,7 +52,7 @@ Use the export directory from the response containing `gem.png`. Delivery (`buil
 - **Interior clipping (`clip_to`)**: Clip liquid fills, heraldry, or minimap paths cleanly inside any prior layer silhouette with optional `inset`.
 - **OKLCH ramps**: `ramp { mode = auto; base = #...; preset = ...; }` automatically generates continuous hue-shifted ramps around the unchanged base (warmer highlights, cooler shadows) across 10 presets (`warm`, `cool`, `metal`, `gem`, `wood`, `stone`, `organic`, `cloth`, `emissive`, `vivid`).
 - **`sel_out` & `inner_rim`**: `outline` draws smooth distance-field selective outlines (`strength = 1..3`) and subtle top-left interior rim highlights without flat black borders.
-- **Seamless tiles (`profile = tile`)**: Use `fill` and `pattern` layers (`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`) which wrap toroidally across canvas edges.
+- **Seamless tiles (`profile = tile`)**: Use `fill` and `pattern` layers (`brick`, `plank`, `voronoi`, `blotch`, `stripe`, `gradient`, `dither`, `crack`) which wrap toroidally across canvas edges. Stripe periods must divide the canvas along the stripe axis (both dimensions for diagonals). Brick widths must divide the canvas width, and brick and plank heights must divide the canvas height. Staggered bricks require an even number of rows. Linear tile gradients rise toward the center and return to their starting value at the opposite edge.
 
 Start with `docs/showcase/assets/sprites/wayfinder_dial.ashfox`, `seed_pouch.ashfox`, `reed_mat.ashfox`, `stitched_panel.ashfox` (`ui_9slice` with `slice = (18px, 18px, 18px, 18px)`), `shell_badge.ashfox` (`icon`), and the built-in sprite standard library (`ashfox library std list sprite`, including `std/sprite/ui/*` and `std/sprite/decal/*`). Keep project-specific shared sprite modules under `assets/module/` when shared across multiple sprites in a workspace.
 
@@ -73,3 +73,25 @@ Declaring `preview inspect { sheet = inspect; }` renders a 512×512 4-panel shee
 - **Tiles**: `1x tile`, `3×3 seamless repeat`, `value (luminance)`, and `palette + audit score`.
 
 See [observation controls](observe.md) for `stage` (`final`, `silhouette`, `shade`, `grain`) and `scale` previews, and [Minecraft packs](minecraft-packs.md) or [game assets](game-assets.md) for pack binding.
+
+## Register world flora cells
+
+Save this 64×64 sprite as `assets/sprites/flora/frond.ashfox`.
+
+```ashfox
+ashfox 1
+sprite frond {
+  profile = item;
+  canvas = (64px, 64px);
+  export material jade { ramp { mode = auto; base = #509a44; preset = organic; } }
+  capsule leaf {
+    from = (32px, 54px); to = (22px, 12px); radius = 8px;
+    material = jade;
+    shade { form = round; light = top_left; contrast = 2; }
+  }
+}
+```
+
+In the same directory, create `catalog.ashfox` with `ashfox 1` on the first line and `module catalog { import "./frond.ashfox" as quartz_sedge; }` on the second.
+
+Each alias names a new cell in the world flora atlas. Cells follow the standard slots in import order, up to 36 cells total. To replace a standard sprite, supply `assets/sprites/flora/<standard_id>.ashfox` directly. Other sprites stay outside the atlas unless registered. Registration allocates a texture slot and leaves biome placement unchanged.

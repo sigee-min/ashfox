@@ -1,7 +1,10 @@
+import type { WorldSourceUnit } from '../../project/world/contract';
+import { failWorldImport } from '../../project/world/parseSpec';
+import { fixtureSpecOf, STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
 import type { CameraResolver } from '../camera/resolve';
 import type { CompiledModel } from '../../model/compiled';
 import type { SpriteProduct } from '../sprite/contract';
-import type { FloraCellId } from './flora/contract';
+import type { FloraCellId } from '../../project/directory/worldFlora';
 import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';
@@ -64,3 +67,28 @@ export interface WorldCompileInputs {
   /** Resolved `std/core/ambience/presets` presets and attach rules (`resolveWorldAmbience`). */
   readonly ambience: ResolvedWorldAmbience;
 }
+
+/** Imported prop structures use their local block envelope (one block per metre). */
+export const worldFixtures = (
+  source: WorldSourceUnit,
+  structures: WorldStructureCatalog,
+  file: string,
+): FixtureCatalog => {
+  const project = new Map<string, FixtureCatalog[string]>();
+  for (const { asset, span } of [...source.pois, ...source.scatters]) {
+    if (project.has(asset) || fixtureSpecOf(STANDARD_FIXTURES, asset)) continue;
+    const ref = structures.get(asset);
+    if (!ref) continue;
+    if (ref.role !== 'prop')
+      failWorldImport(file, span, 'role = prop structure for a fixture', asset);
+    const [w, h, d] = ref.size;
+    project.set(asset, {
+      kind: 'structure',
+      half: [w / 2, d / 2],
+      structure: { id: ref.id, heightM: h },
+    });
+  }
+  return project.size
+    ? { ...STANDARD_FIXTURES, ...Object.fromEntries(project) }
+    : STANDARD_FIXTURES;
+};

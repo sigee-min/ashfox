@@ -6,7 +6,7 @@ import type {
 } from '../../../../compiler/world/contract';
 import { isFloraHardExcludedLandUse, landUseAt } from '../../../../compiler/world/landUse';
 import { worldBlockHash } from './worldBlockHash';
-import type { FloraCellId } from './worldFloraTex';
+import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 
 export type FloraForm = 'cross' | 'double' | 'flowerbed';

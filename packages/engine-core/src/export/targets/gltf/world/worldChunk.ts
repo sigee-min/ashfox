@@ -3,7 +3,7 @@ import type { WorldProduct } from '../../../../compiler/world/contract';
 import { atmosphereFromLook } from '../../../../../../../packages/library/sdk/spec/lookAtmosphere';
 import { SURFACE_TUNING } from '../../../../../../../packages/library/sdk/spec/surface';
 import { WORLD_SURFACE_LAYERS } from './worldSurfaceLayers';
-import type { FloraCellId } from '../../../../compiler/world/flora/contract';
+import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import {
   DEFAULT_ASHFOX_SETTINGS,

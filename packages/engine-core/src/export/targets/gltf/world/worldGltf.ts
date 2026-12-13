@@ -22,7 +22,7 @@ import type { ChunkTerrainSeal } from './worldSeal';
 import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
 import { encodeChunkSubBin } from './worldSubSidecar';
-import { isInstancedWorldProp } from './worldScatter';
+import { collectInstancedProps } from './worldScatterBatch';
 import { chunkStandingProps } from './worldStandingProps';
 import { getExactChunkScatters } from './worldTreeIndex';
 import { worldChunkFile } from './worldManifest';
@@ -71,7 +71,7 @@ const collectChunkProps = (
   const scatters = getExactChunkScatters(product, x0, z0);
   const { pois, village } = chunkStandingProps(product, cx, cz);
   const allProps = [...scatters, ...pois, ...village];
-  const customProps = allProps.filter(isInstancedWorldProp);
+  const customProps = collectInstancedProps(product, allProps);
   return { scatters, pois, allProps, customProps };
 };
 

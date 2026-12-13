@@ -277,13 +277,15 @@ const prepareWorldView = async (
   if (warmupChannel && canWarmupWorldRenderer(prepared.declarations, previewViews))
     notifyRendererWarmup(warmupChannel);
   const bundles = await prepareWorldBundles(prepared, previewViews, signal);
+  // Bundles already own the atlas. Keep compiler-local sprite raster methods off the worker wire.
+  const { floraSprites: _sprites, ...world } = prepared.world;
   return {
     kind: 'world',
     revision: snapshot.hash,
     declarations: prepared.declarations,
     products: [{ kind: 'world', entry: prepared.entry }],
     worldView: {
-      world: prepared.world,
+      world,
       bundles,
       sourcePath: prepared.sourcePath,
       workspace: snapshot.config,

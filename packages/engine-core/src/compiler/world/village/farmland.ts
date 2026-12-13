@@ -1,11 +1,8 @@
+import { allowsDistrict } from './districts';
+import { hitsGameplayAnchor } from './reservations';
 import type { WorldCompiledParcel } from '../contract';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
-import {
-  distToPlacementBox,
-  placementCorners,
-  placementsOverlap,
-  type PlacementBox,
-} from '../footprint';
+import { placementCorners, placementsOverlap, type PlacementBox } from '../footprint';
 import {
   clampAboveNeighborWater,
   gridCellIndex,
@@ -17,6 +14,7 @@ import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
 import { boxHitsCorridor, boxHitsStreet, parcelBox, type SitePlanCtx } from './siteCheck';
 
+const FIELD_DISTRICT = 'outskirts_farmland';
 const CROPS = ['grain', 'greens', 'orchard', 'pasture'] as const;
 const MAX_FIELD_RELIEF = 3.5;
 const OUTFIELD_M = 14;
@@ -32,7 +30,7 @@ const isFieldFree = (ctx: SitePlanCtx, box: PlacementBox, outfield: readonly Pla
     [...ctx.entries.map((e) => e.placement), ...ctx.prior].some((p) =>
       placementsOverlap(wide, p),
     ) ||
-    ctx.anchors.some((a) => distToPlacementBox(box, a.at[0], a.at[1]) < a.radius) ||
+    hitsGameplayAnchor(ctx.anchors, box) ||
     boxHitsStreet(box, ctx.edges, 1) ||
     boxHitsCorridor(box, ctx.corridors) ||
     ctx.keepouts.some((k) =>
@@ -68,6 +66,7 @@ export const planFarmPlots = (
   ctx: SitePlanCtx,
   fortified: boolean,
 ): readonly WorldCompiledFarmPlot[] => {
+  if (!allowsDistrict(ctx.zoning, FIELD_DISTRICT)) return [];
   const tier = SETTLEMENT_TIER_PROFILES[ctx.zoning.tier];
   if (!CIVIL_REGIME_PROFILES[ctx.regime].hasFarmland || !tier.hasFarmland) return [];
   const taken: PlacementBox[] = [];
@@ -114,7 +113,7 @@ export const farmPlotParcel = (plot: WorldCompiledFarmPlot): WorldCompiledParcel
     boundary,
     frontageEdge: [boundary[3]!, boundary[2]!],
     elevation: plot.elevation,
-    districtRole: 'outskirts_farmland',
+    districtRole: FIELD_DISTRICT,
     parcelKind: 'farmland_plot',
   };
 };

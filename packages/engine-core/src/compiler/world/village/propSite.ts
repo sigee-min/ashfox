@@ -38,7 +38,7 @@ import {
 import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
-import { propSpecOf, type WorldPropAsset } from './propCatalog';
+import { blocksStreetCrown, type propSpecOf, type WorldPropAsset } from './propCatalog';
 import { buildingAt, isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
@@ -341,7 +341,7 @@ export const placeProp = (
   req: PropRequest,
   poses: readonly PropPose[],
 ): PropPose | null => {
-  const { kind, half, emitsLight } = propSpecOf(req.asset);
+  const { kind, half, emitsLight } = ctx.clearance.fixtures[req.asset];
   for (const pose of poses) {
     const box: PlacementBox = {
       position: [round(pose.at[0]), 0, round(pose.at[1])],
@@ -380,7 +380,7 @@ export const tryMountProp = (
   req: MountRequest & { readonly overheadSpan?: true },
   pose: PropPose,
 ): boolean => {
-  const spec = propSpecOf(req.asset);
+  const spec = ctx.clearance.fixtures[req.asset];
   const levelY = req.levelY ?? groundY(ctx.env, pose.at);
   const box: PlacementBox = {
     position: [round(pose.at[0]), 0, round(pose.at[1])],
@@ -401,7 +401,7 @@ export const mountProp = (
   req: MountRequest,
   { at, facingDeg }: PropPose,
 ): void => {
-  const { kind, emitsLight } = propSpecOf(req.asset);
+  const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
   ctx.clearance.recordMount({
     id: req.id,
     kind,
@@ -441,7 +441,8 @@ export const placePlant = (
 
 const crowdsDressing = (ctx: DressingCtx, asset: WorldPropAsset, box: PlacementBox): boolean =>
   crowdsFixture(ctx.clearance, asset, [box.position[0], box.position[2]]) ||
-  (asset === 'modern_streetlight' && lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
+  (blocksStreetCrown(ctx.clearance.fixtures[asset], 1) &&
+    lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
 
 export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
-import { FLORA_CELL_IDS } from '../../src/compiler/world';
+import { WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { compileWithStdLook, STD_LOOK_LIBRARY } from '../support/look';
 
@@ -54,8 +54,7 @@ const check = (count: number) => {
 };
 
 check(0);
-for (const [index, id] of FLORA_CELL_IDS.entries()) {
-  const path = `assets/sprites/flora/${id}.ashfox`;
+for (const [index, { path }] of WORLD_FLORA_SOURCES.entries()) {
   files.set(path, {
     path,
     source: `ashfox 1
@@ -69,9 +68,9 @@ sprite quartz_frond_${index} {
   });
   if (index === 0) check(1);
 }
-check(FLORA_CELL_IDS.length);
+check(WORLD_FLORA_SOURCES.length);
 
-const invalidPath = `assets/sprites/flora/${FLORA_CELL_IDS[0]}.ashfox`;
+const invalidPath = WORLD_FLORA_SOURCES[0]!.path;
 files.set(invalidPath, {
   path: invalidPath,
   source: files.get(invalidPath)!.source.replace('to_material = lime', 'to_material = missing'),

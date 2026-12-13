@@ -18,6 +18,12 @@ interface GlbDoc {
   readonly nodes: readonly {
     readonly name?: string;
     readonly mesh?: number;
+    readonly children?: readonly number[];
+    readonly extensions?: {
+      readonly EXT_mesh_gpu_instancing?: {
+        readonly attributes: { readonly TRANSLATION: number };
+      };
+    };
     readonly translation?: readonly number[];
     readonly scale?: readonly number[];
     readonly rotation?: readonly number[];
@@ -189,7 +195,7 @@ export const parseGlb = (glb: Uint8Array): { readonly doc: GlbDoc; readonly bin:
   return { doc, bin: new DataView(glb.buffer, glb.byteOffset + binStart, binLen) };
 };
 
-const applyNodeTransform = (
+export const applyNodeTransform = (
   positions: Float64Array,
   node: GlbDoc['nodes'][number],
 ): Float64Array => {
