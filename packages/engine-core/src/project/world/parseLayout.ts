@@ -13,7 +13,7 @@ import { parseClusterBlock, splitBlockSubBlocks } from './parseExtra';
 import {
   WORLD_SETTLEMENT_RADIUS_MAX,
   WORLD_SETTLEMENT_TIER_DEFAULT_RADIUS,
-  WORLD_TERRAIN_SIZE_MAX,
+  WORLD_ROAD_MAX_WIDTH,
 } from './limits';
 import { parseBuildingsBlock } from './parseVillage';
 import {
@@ -261,7 +261,7 @@ export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadS
       ? readWaypoint(exprs.get('to')!, file)
       : failWorld(file, stmt.span, 'road to', 'missing'),
     width: exprs.has('width')
-      ? readLayoutLength(exprs.get('width')!, file, 'road width', WORLD_TERRAIN_SIZE_MAX)
+      ? readLayoutLength(exprs.get('width')!, file, 'road width', WORLD_ROAD_MAX_WIDTH)
       : 5,
     maxSlope: exprs.has('max_slope') ? readSlopeLimit(exprs.get('max_slope')!, file) : 0.22,
     surface: exprs.has('surface') ? readSurface(exprs.get('surface')!, file) : 'cobble',
@@ -285,7 +285,7 @@ export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRout
       ? readWaypoint(exprs.get('to')!, file)
       : failWorld(file, stmt.span, 'route to', 'missing'),
     width: exprs.has('width')
-      ? readLayoutLength(exprs.get('width')!, file, 'route width', WORLD_TERRAIN_SIZE_MAX)
+      ? readLayoutLength(exprs.get('width')!, file, 'route width', WORLD_ROAD_MAX_WIDTH)
       : 3.5,
     maxSlope: exprs.has('max_slope') ? readSlopeLimit(exprs.get('max_slope')!, file) : 0.3,
     surface: exprs.has('surface')

@@ -1,0 +1,87 @@
+import { WORLD_ROAD_MAX_RASTER_CELLS } from '../../project/world/limits';
+import { failWorldLayout } from '../../project/world/parseSpec';
+import { createRoadProfile, gradeBounds, resolveRoadProfileKind } from './roadGrade';
+import type { WorldSourceUnit } from '../../project/world/contract';
+import type { Xz } from './roadWaypoints';
+import { roadSegmentCount } from './roadSpline';
+import { surfaceIndexOf } from './roadSurface';
+import type { WorldXzBounds } from './spatialBins';
+
+export const roadSlabReach = (width: number) => width * 0.5 + 1.4;
+export const slabBounds = (
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  reach: number,
+  size: number,
+) => {
+  const half = size * 0.5;
+  const loBound = Math.ceil(-half) + 1;
+  const hiBound = Math.floor(half) - 2;
+  const minX = Math.max(loBound, Math.floor(Math.min(a[0], b[0]) - reach));
+  const maxX = Math.min(hiBound, Math.ceil(Math.max(a[0], b[0]) + reach));
+  const minZ = Math.max(loBound, Math.floor(Math.min(a[2], b[2]) - reach));
+  const maxZ = Math.min(hiBound, Math.ceil(Math.max(a[2], b[2]) + reach));
+  return { minX, maxX, minZ, maxZ };
+};
+
+interface Path {
+  readonly item: WorldSourceUnit['roads'][number] | WorldSourceUnit['routes'][number];
+  readonly grade: boolean;
+  readonly kind: 'road' | 'route';
+  readonly isModern: boolean;
+}
+type Point = readonly [number, number, number];
+
+const area = (b: WorldXzBounds) =>
+  Math.max(0, b.maxX - b.minX + 1) * Math.max(0, b.maxZ - b.minZ + 1);
+
+export const roadProfile = (
+  { item, kind, isModern }: Path,
+  cellSize: number,
+): ReturnType<typeof createRoadProfile> =>
+  createRoadProfile(
+    resolveRoadProfileKind(
+      kind,
+      'kind' in item ? item.kind : undefined,
+      isModern,
+      surfaceIndexOf(item.surface),
+    ),
+    item.width,
+    cellSize,
+  );
+
+interface Grid {
+  readonly size: number;
+  readonly cellSize: number;
+  readonly gridSize: number;
+}
+
+const segmentCost = (a: Point, b: Point, grid: Parameters<typeof gradeBounds>[2], reach: number) =>
+  area(gradeBounds(a, b, grid)) + area(slabBounds(a, b, reach, grid.size));
+
+/** Estimate straight legs at spline spacing before A*. Each resolved pass independently
+ * charges the actual clipped rectangles, including visits to previously covered cells. */
+export const createRoadBudget = (grid: Grid, file: string) => {
+  let remaining = WORLD_ROAD_MAX_RASTER_CELLS;
+  return (path: Path, points: readonly Xz[], stage: 'waypoints' | 'resolved') => {
+    if (!path.grade) return;
+    const stamp = { ...grid, profile: roadProfile(path, grid.cellSize) };
+    const reach = roadSlabReach(path.item.width);
+    for (let i = 1; i < points.length; i++) {
+      const [x, z] = points[i - 1]!;
+      const [bx, bz] = points[i]!;
+      const count =
+        stage === 'waypoints' ? roadSegmentCount(Math.hypot(bx - x, bz - z), grid.cellSize) : 1;
+      const a: Point = [x, 0, z];
+      const b: Point = count === 1 ? [bx, 0, bz] : [x + (bx - x) / count, 0, z + (bz - z) / count];
+      remaining -= count * segmentCost(a, b, stamp, reach);
+      if (remaining < 0)
+        failWorldLayout(
+          file,
+          path.item.span,
+          `at most ${WORLD_ROAD_MAX_RASTER_CELLS} cumulative road raster cells per world`,
+          path.item.name,
+        );
+    }
+  };
+};

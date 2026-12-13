@@ -3,7 +3,15 @@ import type { VillageTerrainEnv, Xz } from '../../src/compiler/world/village/con
 import { openGroundPoints } from '../../src/compiler/world/village/groundSearch';
 import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
 import { createStreetProbe } from '../../src/compiler/world/village/plazaGrade';
-import type { SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
+import { planFarmPlots } from '../../src/compiler/world/village/farmland';
+import { placementWorldPoint, placementsOverlap } from '../../src/compiler/world/footprint';
+import {
+  hitsKeepout,
+  siteRejection,
+  planCorridors,
+  PriorPlacements,
+  type SitePlanCtx,
+} from '../../src/compiler/world/village/siteCheck';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_SETTLEMENT_RADIUS_MAX } from '../../src/project/world/limits';
 import { testWorldStructures } from '../support/world';
@@ -40,7 +48,7 @@ const score = ([x, z]: Xz) => Math.hypot(x - plaza[0], z - plaza[1]);
 reference.sort((a, b) => score(a) - score(b));
 assert.deepEqual([...openGroundPoints(at, 20.5, plaza, 64)], reference);
 
-const planOnFlatGround = (radius: number, x: number) => {
+const flatContext = (radius: number, x: number) => {
   const source = parseWorldSource(world(radius, x), file);
   const spec = source.settlements[0]!;
   const size = source.terrain.size;
@@ -84,11 +92,15 @@ const planOnFlatGround = (radius: number, x: number) => {
     edges: [],
     entries: [],
     parcels: [],
-    prior: [],
+    prior: new PriorPlacements(),
     keepouts: [],
-    corridors: [],
+    corridors: planCorridors([]),
     anchors: [],
   };
+  return { ctx, source };
+};
+const planOnFlatGround = (radius: number, x: number) => {
+  const { ctx, source } = flatContext(radius, x);
   const catalog = testWorldStructures(source, { hut: [4, 5, 2] }, { hut: 'dwelling' });
   assert.equal(
     placeRequestedBuildings(ctx, catalog, file, 'last', () => {}),
@@ -104,4 +116,74 @@ for (const x of [-27, 27]) {
   const nearest = [x - Math.sign(x) * 8, 20, 0];
   assert.deepEqual(planOnFlatGround(20, x), nearest);
   assert.deepEqual(planOnFlatGround(WORLD_SETTLEMENT_RADIUS_MAX, x), nearest);
+}
+
+for (const facingDeg of [0, 45, 90, 180, 270]) {
+  const box = { position: [0, 0, 0] as const, footprint: [8, 8] as const, facingDeg };
+  for (const [x, z, radius, hit] of [
+    [31.9, 0, 28, true],
+    [32, 0, 28, false],
+    [33, 0, 28, false],
+    [0, 0, 1, true],
+    [7, 8, 5, false],
+    [7, 7.9, 5, true],
+  ] as const) {
+    const [wx, , wz] = placementWorldPoint(box, [x, 0, z]);
+    assert.equal(
+      hitsKeepout(box, [{ at: [wx, wz], radius }]),
+      hit,
+      JSON.stringify({ x, z, facingDeg }),
+    );
+  }
+}
+
+{
+  const { ctx } = flatContext(26, 0);
+  const prior = new PriorPlacements();
+  const indexed = { ...ctx, prior };
+  const seed = planFarmPlots(ctx, false);
+  assert.ok(seed.length);
+  let reads = 0;
+  const hut = {
+    settlement: 'other',
+    structure: 'hut',
+    alias: 'first',
+    position: [18, 20, 0],
+    footprint: [8, 2],
+    facingDeg: 90,
+    padElevation: 20,
+    maxClearanceDelta: 0,
+    role: 'hall',
+  } as const;
+  const site = { position: [14, 0, 0], footprint: [4, 4], facingDeg: 0 } as const;
+  assert.equal(siteRejection(indexed, site), null);
+  for (const n of [128, 256]) {
+    for (let i = 0; i < n; i++)
+      prior.add({
+        ...hut,
+        get position() {
+          reads++;
+          return [100 + i, 20, 0] as const;
+        },
+      });
+    reads = 0;
+    assert.deepEqual(planFarmPlots(indexed, false), seed);
+    ctx.env.riverMask.fill(1);
+    assert.deepEqual(planFarmPlots(indexed, false), []);
+    assert.equal(siteRejection(indexed, site), 'terrain');
+    ctx.env.riverMask.fill(0);
+    assert.equal(reads, 0);
+  }
+  prior.add(hut);
+  assert.equal(siteRejection(indexed, site), 'building');
+  prior.add({ ...hut, alias: 'second', position: [13, 20, 0] });
+  prior.add({ ...hut, alias: 'third', position: [14, 20, 0] });
+  const visited: string[] = [];
+  assert.ok(
+    prior.some(site, (p) => {
+      visited.push(p.alias);
+      return placementsOverlap(site, p);
+    }),
+  );
+  assert.deepEqual(visited, ['first', 'second']);
 }

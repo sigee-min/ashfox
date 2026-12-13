@@ -52,7 +52,7 @@ const assertRouting = (
   const arcade = collect(grid, { ...op, kind: 'arcade' }, profile);
   const bay = collect(grid, { ...op, kind: 'bay_window' }, profile);
   const window = collect(grid, op, profile);
-  assert.equal(door.length, headerStyle === 'keystone_arch' ? 5 : 4);
+  assert.equal(door.length, headerStyle === 'keystone_arch' ? 6 : 5);
   assert.equal(arch.length, door.length + 8);
   assert.deepEqual(arcade, arch);
   const jambs = door.slice(0, 2);

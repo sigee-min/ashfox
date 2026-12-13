@@ -1,3 +1,4 @@
+import { createRoadBudget, roadProfile } from './roadRaster';
 import { surfaceIndexOf } from './roadSurface';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { sampleAndClampPolyline } from './astar';
@@ -10,12 +11,7 @@ import type {
   WorldCompiledSettlement,
   WorldLake,
 } from './contract';
-import {
-  createRoadProfile,
-  resolveRoadProfileKind,
-  stampRoadProfileSegment,
-  type RoadStampContext,
-} from './roadGrade';
+import { stampRoadProfileSegment, type RoadStampContext } from './roadGrade';
 import { ensureGentleSpans } from './roadSwitchback';
 import type { Xz } from './roadWaypoints';
 import { isInsideTunnelOverburden, type TunnelShortcutEdge } from './tunnelRoute';
@@ -201,7 +197,11 @@ const alignEntryBridgesAndSwitchbacks = (
   return { plans: finalPlans, alignedPts2d: deckReady };
 };
 
-const createRoadGradeScratch = (sampleCount: number) => ({
+const createRoadGradeScratch = (sampleCount: number, ctx: RoadCompileCtx) => ({
+  charge: createRoadBudget(
+    { size: ctx.source.terrain.size, gridSize: ctx.gridSize, cellSize: ctx.cellSize },
+    ctx.file,
+  ),
   generation: 0,
   tags: new Uint32Array(sampleCount),
   baseHeights: new Float32Array(sampleCount),
@@ -213,6 +213,7 @@ const createRoadGradeScratch = (sampleCount: number) => ({
 type RoadGradeScratch = ReturnType<typeof createRoadGradeScratch>;
 
 const buildRoadStampContext = (
+  entry: RoutedEntry,
   opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch,
@@ -224,11 +225,7 @@ const buildRoadStampContext = (
   scratch.generation++;
   return {
     ...scratch,
-    profile: createRoadProfile(
-      resolveRoadProfileKind(opts.kind, opts.routeKind, opts.isModern, opts.surfaceIndex),
-      opts.width,
-      opts.cellSize,
-    ),
+    profile: roadProfile(entry, opts.cellSize),
     gradeTerrain: opts.gradeTerrain,
     surfaceIndex: opts.surfaceIndex,
     seaLevel: opts.seaLevel,
@@ -255,6 +252,7 @@ const buildRoadStampContext = (
 
 /** Samples/clamps road polyline elevations and 3-band grades terrain with switchback & flood-floor guards. */
 const gradeRoutedPolyline = (
+  entry: RoutedEntry,
   pts2d: readonly (readonly [number, number])[],
   opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
@@ -263,8 +261,9 @@ const gradeRoutedPolyline = (
   readonly points: readonly (readonly [number, number, number])[];
   readonly actualMaxSlope: number;
 } => {
+  scratch?.charge(entry, pts2d, 'resolved');
   const points = sampleAndClampPolyline(pts2d, opts);
-  const stampCtx = scratch ? buildRoadStampContext(opts, decks, scratch) : undefined;
+  const stampCtx = scratch ? buildRoadStampContext(entry, opts, decks, scratch) : undefined;
   let actualMaxSlope = 0;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1]!;
@@ -282,7 +281,7 @@ const gradeScratchByCompile = new WeakMap<RoadCompileCtx, RoadGradeScratch>();
 const getRoadGradeScratch = (ctx: RoadCompileCtx) => {
   const existing = gradeScratchByCompile.get(ctx);
   if (existing) return existing;
-  const scratch = createRoadGradeScratch(ctx.heights.length);
+  const scratch = createRoadGradeScratch(ctx.heights.length, ctx);
   gradeScratchByCompile.set(ctx, scratch);
   return scratch;
 };
@@ -308,6 +307,7 @@ export const gradeSingleRoutedEntry = (
     entry.repelled,
   );
   const graded = gradeRoutedPolyline(
+    entry,
     alignedPts2d,
     opts,
     toDeckFootprints(plans),

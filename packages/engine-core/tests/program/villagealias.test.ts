@@ -12,7 +12,11 @@ import type { VillageTerrainEnv } from '../../src/compiler/world/village/contrac
 import { infillStreetFronts } from '../../src/compiler/world/village/lots';
 import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
 import { createStreetProbe } from '../../src/compiler/world/village/plazaGrade';
-import type { SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
+import {
+  planCorridors,
+  PriorPlacements,
+  type SitePlanCtx,
+} from '../../src/compiler/world/village/siteCheck';
 import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
@@ -242,9 +246,9 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
     edges: [edge],
     entries: [],
     parcels: [],
-    prior: [],
+    prior: new PriorPlacements(),
     keepouts: [],
-    corridors: [{ a: [-22, 8], b: [-12, 8], halfClear: 5, isOwn: false }],
+    corridors: planCorridors([{ a: [-22, 8], b: [-12, 8], halfClear: 5, isOwn: false }]),
     anchors: [],
   };
   const structures = testWorldStructures(unit, ALIAS_SIZES, ALIAS_ROLES);

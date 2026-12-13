@@ -129,6 +129,11 @@ const sampleCatmullRomCurve = (
   return dense;
 };
 
+export const roadSegmentCount = (length: number, cellSize: number) => {
+  const step = Math.max(1.25, Math.min(Math.max(2.5, cellSize * 0.5), length / 180));
+  return Math.max(1, Math.round(length / step));
+};
+
 export const resampleByArcLength2d = (
   dense: readonly (readonly [number, number])[],
   cellSize: number,
@@ -142,8 +147,7 @@ export const resampleByArcLength2d = (
   }
   const totalLen = arc[dense.length - 1]!;
   if (totalLen <= 1e-4) return [[dense[0]![0], dense[0]![1]]];
-  const step = Math.max(1.25, Math.min(Math.max(2.5, cellSize * 0.5), totalLen / 180));
-  const count = Math.max(2, Math.round(totalLen / step) + 1);
+  const count = roadSegmentCount(totalLen, cellSize) + 1;
   const out: [number, number][] = [[dense[0]![0], dense[0]![1]]];
   let cursor = 1;
   for (let k = 1; k < count - 1; k += 1) {

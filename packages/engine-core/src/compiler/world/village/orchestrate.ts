@@ -20,6 +20,7 @@ import type { VillageTreeScope } from './treeUse';
 import { fitRetainingWalls, traceStaircases } from './groundworks';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
 import { buildLotColliders } from './lotColliders';
+import { PriorPlacements } from './siteCheck';
 import { planVillageLayout } from './plan';
 import { compileVillagePlinths } from './plinth';
 import { applyVillageTerraces } from './terrace';
@@ -108,7 +109,7 @@ export const compileCivilSettlements = (
   readonly planned: ReadonlyMap<string, PlannedVillage>;
 } => {
   const planned = new Map<string, PlannedVillage>();
-  const placedSoFar: WorldCompiledPlacement[] = [];
+  const placedSoFar = new PriorPlacements();
   const preliminary = source.settlements.map((spec) => {
     const plan = planVillageLayout(
       source,
@@ -121,7 +122,7 @@ export const compileCivilSettlements = (
     );
     applyVillageTerraces(plan, env, source);
     planned.set(spec.name, plan);
-    plan.entries.forEach((e) => placedSoFar.push(e.placement));
+    plan.entries.forEach((e) => placedSoFar.add(e.placement));
     return plannedToPreliminarySettlement(plan, env);
   });
   assertPlacementLayout(collectSpanItems(planned), source.terrain.size, file);

@@ -33,7 +33,9 @@ import {
 } from './contract';
 import type { DistrictZoning } from './districts';
 import type { StreetProbe } from './plazaGrade';
-import { requiredWallGap } from './roles';
+import { WorldSpatialBins } from '../spatialBins';
+import { growPlacementBox } from '../siteGeometry';
+import { MAX_WALL_GAP, requiredWallGap } from './roles';
 import { resolveTowerStack, type ResolvedTowerStack } from './towerStack';
 
 /** Authored road/bridge clearance segment to keep auto-placed buildings off roadways. */
@@ -44,6 +46,26 @@ export interface RoadCorridorSeg {
   /** The settlement's own road: houses meet it at the gate avenue, fields keep clear of it. */
   readonly isOwn: boolean;
 }
+
+export const planCorridors = (all: readonly RoadCorridorSeg[]) => ({
+  all,
+  foreign: all.filter((c) => !c.isOwn),
+});
+
+export class PriorPlacements {
+  private readonly bins = new WorldSpatialBins<WorldCompiledPlacement>(16);
+
+  add(placement: WorldCompiledPlacement): void {
+    this.bins.add(placementBounds(growPlacementBox(placement, MAX_WALL_GAP)), placement);
+  }
+
+  some(box: PlacementBox, accept: (p: WorldCompiledPlacement) => boolean): boolean {
+    return this.bins.query(placementBounds(box)).some(accept);
+  }
+}
+
+export const hitsKeepout = (box: PlacementBox, keepouts: readonly SettlementKeepout[]) =>
+  keepouts.some((k) => distToPlacementBox(box, ...k.at) < k.radius);
 
 interface SettlementKeepout {
   readonly at: Xz;
@@ -65,9 +87,9 @@ export interface SitePlanCtx {
   readonly edges: readonly StreetEdge[];
   readonly entries: PlannedPlacementEntry[];
   readonly parcels: WorldCompiledParcel[];
-  readonly prior: readonly WorldCompiledPlacement[];
+  readonly prior: Pick<PriorPlacements, 'some'>;
   readonly keepouts: readonly SettlementKeepout[];
-  readonly corridors: readonly RoadCorridorSeg[];
+  readonly corridors: ReturnType<typeof planCorridors>;
   readonly anchors: readonly GameplayAnchor[];
 }
 
@@ -151,10 +173,7 @@ const crowdsNeighbor = (
   regime: SitePlanCtx['zoning']['regime'],
 ): boolean => {
   const gap = requiredWallGap(site, other, regime);
-  return placementsOverlap(site, {
-    ...other,
-    footprint: [other.footprint[0] + gap * 2, other.footprint[1] + gap * 2],
-  });
+  return placementsOverlap(site, growPlacementBox(other, gap));
 };
 
 const isOutsideRadius = (spec: WorldSettlementSpec, box: PlacementBox): boolean =>
@@ -172,21 +191,15 @@ export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejecti
   if (distToPlacementBox(site, cx, cz) < ctx.plazaRadius + 1.5) return 'plaza';
   if (
     ctx.entries.some((e) => crowdsNeighbor(site, e.placement, ctx.zoning.regime)) ||
-    ctx.prior.some((p) => crowdsNeighbor(site, p, ctx.zoning.regime))
+    ctx.prior.some(site, (p) => crowdsNeighbor(site, p, ctx.zoning.regime))
   ) {
     return 'building';
   }
   if (ctx.parcels.some((p) => placementsOverlap(site, parcelBox(p)))) return 'lot';
   if (hitsGameplayAnchor(ctx.anchors, site)) return 'anchor';
   if (boxHitsStreet(site, ctx.edges)) return 'street';
-  if (
-    boxHitsCorridor(
-      site,
-      ctx.corridors.filter((c) => !c.isOwn),
-    )
-  )
-    return 'road_corridor';
-  if (ctx.keepouts.some((k) => distToPlacementBox(site, k.at[0], k.at[1]) < k.radius)) {
+  if (boxHitsCorridor(site, ctx.corridors.foreign)) return 'road_corridor';
+  if (hitsKeepout(site, ctx.keepouts)) {
     return 'settlement_keepout';
   }
   const [x, , z] = site.position;

@@ -1,3 +1,4 @@
+import { createRoadBudget } from './roadRaster';
 import { ROAD_SURFACES } from './roadSurface';
 import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/contract';
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
@@ -213,11 +214,7 @@ const resolveEntryPath = (
   return plan(adjusted);
 };
 
-const routeSingleEntry = (
-  ctx: RoutingContext,
-  item: RoadItem,
-  kind: 'road' | 'route',
-): RoutedEntry => {
+const prepareEntry = (ctx: RoutingContext, item: RoadItem, kind: 'road' | 'route') => {
   const isFerry = 'kind' in item && item.kind === 'ferry';
   const refs = [item.from, ...item.through, item.to];
   const initWaypoints = resolveRoadWaypoints(
@@ -230,26 +227,39 @@ const routeSingleEntry = (
   assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
   const regime = inferRoadRegime(item, refs, ctx.settlements);
   const isModern = regime === 'modern_urban';
-  const { waypoints, pts2d, repelled, blocked } = resolveEntryPath(
-    ctx,
-    item,
-    kind,
-    initWaypoints,
-    isModern,
-    isFerry,
-  );
   return {
     item,
     kind,
     isModern,
     regime,
-    waypoints,
-    pts2d,
+    waypoints: initWaypoints,
     width: item.width,
     grade: !isFerry,
-    blocked,
-    repelled,
   };
+};
+
+const routeNetwork = (ctx: RoutingContext): RoutedEntry[] => {
+  const { source, gridSize, cellSize, file } = ctx;
+  const grid = { size: source.terrain.size, gridSize, cellSize };
+  const estimate = createRoadBudget(grid, file);
+  const resolved = createRoadBudget(grid, file);
+  const entries = [
+    ...source.roads.map((item) => prepareEntry(ctx, item, 'road')),
+    ...source.routes.map((item) => prepareEntry(ctx, item, 'route')),
+  ];
+  for (const entry of entries) estimate(entry, entry.waypoints, 'waypoints');
+  return entries.map((entry) => {
+    const path = resolveEntryPath(
+      ctx,
+      entry.item,
+      entry.kind,
+      entry.waypoints,
+      entry.isModern,
+      !entry.grade,
+    );
+    resolved(entry, path.pts2d, 'resolved');
+    return { ...entry, ...path };
+  });
 };
 
 const buildRoadCompileCtx = (
@@ -313,11 +323,7 @@ export const compileRoadNetwork = (
     file,
     caves,
   );
-  const entries = [
-    ...source.roads.map((item) => ({ item, kind: 'road' as const })),
-    ...source.routes.map((item) => ({ item, kind: 'route' as const })),
-  ];
-  const routed = entries.map(({ item, kind }) => routeSingleEntry(ctx, item, kind));
+  const routed = routeNetwork(ctx);
   lockJunctionPlateaus(
     routed,
     heights,

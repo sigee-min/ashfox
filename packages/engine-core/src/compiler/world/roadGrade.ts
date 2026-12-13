@@ -251,15 +251,14 @@ const segmentDiagonalPad = (vx: number, vz: number, cellSize: number): number =>
   return 0.22 * ((Math.abs(vx) + Math.abs(vz)) / len - 1) * cellSize;
 };
 
-/** Stamps exact linear cross-section road/trail grading (core + continuous curb/shoulder + embankment). */
-export const stampRoadProfileSegment = (
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-  segIdx: number,
-  ctx: RoadStampContext,
-): void => {
+type RoadPoint = readonly [number, number, number];
+
+export const gradeBounds = (
+  a: RoadPoint,
+  b: RoadPoint,
+  ctx: Pick<RoadStampContext, 'profile' | 'size' | 'cellSize' | 'gridSize'>,
+) => {
   const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
-  const len2 = vx * vx + vz * vz;
   const diagPad = segmentDiagonalPad(vx, vz, ctx.cellSize);
   const totalW =
     ctx.profile.coreHalfWidth +
@@ -272,6 +271,19 @@ export const stampRoadProfileSegment = (
   const maxX = Math.min(maxG, Math.ceil((Math.max(a[0], b[0]) + totalW + half) / ctx.cellSize));
   const minZ = Math.max(0, Math.floor((Math.min(a[2], b[2]) - totalW + half) / ctx.cellSize));
   const maxZ = Math.min(maxG, Math.ceil((Math.max(a[2], b[2]) + totalW + half) / ctx.cellSize));
+  return { minX, maxX, minZ, maxZ, totalW, diagPad };
+};
+
+/** Stamps exact linear cross-section road/trail grading (core + continuous curb/shoulder + embankment). */
+export const stampRoadProfileSegment = (
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  segIdx: number,
+  ctx: RoadStampContext,
+): void => {
+  const [vx, vz] = [b[0] - a[0], b[2] - a[2]];
+  const len2 = vx * vx + vz * vz;
+  const { minX, maxX, minZ, maxZ, totalW, diagPad } = gradeBounds(a, b, ctx);
   for (let nz = minZ; nz <= maxZ; nz += 1) {
     const wz = gridWorldCoord(nz, ctx.gridSize, ctx.size);
     const rowBase = nz * ctx.gridSize;

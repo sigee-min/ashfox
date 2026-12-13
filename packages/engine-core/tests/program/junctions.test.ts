@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
-import { WORLD_TERRAIN_SIZE_MAX } from '../../src/project/world/limits';
+import { compileRoadNetwork } from '../../src/compiler/world/layout';
+import { createRoadBudget } from '../../src/compiler/world/roadRaster';
+import { WORLD_ROAD_MAX_WIDTH } from '../../src/project/world/limits';
 import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
 import {
   gridCellIndex,
@@ -137,14 +139,15 @@ world lanes {
 }`,
       'assets/worlds/lanes.ashfox',
     );
-  const source = parse(WORLD_TERRAIN_SIZE_MAX);
-  assert.equal([...source.roads, ...source.routes][0]!.width, WORLD_TERRAIN_SIZE_MAX);
-  for (const width of [WORLD_TERRAIN_SIZE_MAX + 1, 65_536]) {
+  const source = parse(WORLD_ROAD_MAX_WIDTH);
+  assert.equal([...source.roads, ...source.routes][0]!.width, WORLD_ROAD_MAX_WIDTH);
+  for (const width of [WORLD_ROAD_MAX_WIDTH + 1, 65_536]) {
     assert.throws(
       () => parse(width),
       (error) =>
         error instanceof WorldInputError &&
-        error.message.includes(`${kind} width <= ${WORLD_TERRAIN_SIZE_MAX}`),
+        error.diagnostics[0]?.location?.line === 4 &&
+        error.message.includes(`${kind} width <= ${WORLD_ROAD_MAX_WIDTH}`),
     );
   }
 }
@@ -228,4 +231,42 @@ for (const pad of Object.values(JUNCTION_PAD)) {
   assert.ok(!extreme.near(-Number.MAX_VALUE, 0, pad));
   assert.ok(extreme.near(Number.MAX_VALUE, 0, pad));
   assert.ok(extreme.near(Number.MAX_VALUE, -128, pad));
+}
+
+{
+  const file = 'wide.ashfox';
+  const paths = Array.from(
+    { length: 80 },
+    (_, i) =>
+      `${i % 2 ? 'road' : 'route'} path_${i} { from = (-50, 0); to = (50, 0); width = 28; }`,
+  );
+  const source = parseWorldSource(
+    `ashfox 1
+world wide {
+ terrain {size = 128u; chunk_size = 64u; chunk_quads = 64;}
+${paths.join('\n')}
+}`,
+    file,
+  );
+  const n = 129 ** 2;
+  const heights = new Float32Array(n).fill(10);
+  const mask = new Float32Array(n);
+  const locked = new Uint8Array(n);
+  const water = { riverMask: new Float32Array(n), waterLevel: new Float32Array(n).fill(-1e6) };
+  const overBudget = (e: unknown) =>
+    e instanceof WorldInputError &&
+    e.detail.code === 'world.layout' &&
+    e.detail.expected.includes('cumulative road raster') &&
+    (e.diagnostics[0]?.location?.line ?? 0) > 3;
+  assert.throws(
+    () =>
+      compileRoadNetwork(source, [], locked, heights, mask, new Uint8Array(n), water, 129, 1, file),
+    overBudget,
+  );
+  assert.ok(locked.every((v) => !v) && mask.every((v) => !v) && heights.every((v) => v === 10));
+  const charge = createRoadBudget({ gridSize: 129, cellSize: 1, size: 128 }, file);
+  const road = { item: source.roads[0]!, kind: 'road', isModern: false, grade: true } as const;
+  const detour = Array.from({ length: 1501 }, (_, i): Xz => [i % 2, 0]);
+  charge(road, detour, 'resolved');
+  assert.throws(() => charge(road, detour, 'resolved'), overBudget);
 }
