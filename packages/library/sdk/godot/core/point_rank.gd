@@ -17,7 +17,7 @@
 		var mounted := {}
 		var id := 0
 		for field in ["nightLights", "interiorLights", "subterraneanLights"]:
-			var outdoor := field == "nightLights"
+			var outdoor: bool = field == "nightLights"
 			var scale: float = WORLD_POINT_LIGHT.outdoorRadius if outdoor else WORLD_POINT_LIGHT.interiorRadius
 			for data in state.get(field, []):
 				var fixture = data.get("fixture")
