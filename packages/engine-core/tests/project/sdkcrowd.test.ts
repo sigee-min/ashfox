@@ -361,7 +361,17 @@ const runCrowdChecks = async () => {
     gdRuntime,
     /class AshfoxLifeModels:[\s\S]*?meta\.schemaVersion != AshfoxGameWire\.GAME_LIMITS\["crowdBatVersion"\]:\s+return false[\s\S]*?model\["bat"\] = bat/,
   );
-  assert.ok(gdRuntime.includes('Unsupported crowd BAT panel schemaVersion 1'));
+  assert.match(
+    gdRuntime,
+    /var version := -data\.decode_half\(off \+ 4\)[\s\S]*?if version != AshfoxGameWire\.GAME_LIMITS\["crowdBatVersion"\]:\s+return 0/,
+  );
+  assert.doesNotMatch(
+    gdRuntime.slice(
+      gdRuntime.indexOf('static func _bat_motion_limit'),
+      gdRuntime.indexOf('static func _bat_affine_rows'),
+    ),
+    /push_error/,
+  );
   assert.ok(csRuntime.includes('!Equals(version, 2d)'));
   assert.match(gdRuntime, /func create_crowd\(/);
   assert.match(gdRuntime, /class CrowdHandle:/);

@@ -15,11 +15,11 @@ static func _bat_motion_limit(data: PackedByteArray, width: int, height: int) ->
 			return height
 		if data.decode_u64(off) == 0:
 			continue
-		if data.decode_half(off + 4) == -1.0:
-			push_error("Unsupported crowd BAT panel schemaVersion 1")
-			return 0
-		if data.decode_half(off + 4) != -AshfoxGameWire.GAME_LIMITS["crowdBatVersion"]:
+		var version := -data.decode_half(off + 4)
+		if version <= 0.0:
 			return height
+		if version != AshfoxGameWire.GAME_LIMITS["crowdBatVersion"]:
+			return 0
 		var digits := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 6)) * 256.0
 		if digits != digits.floor() or digits != digits.clamp(Vector3.ZERO, Vector3.ONE * 255.0):
 			return 0

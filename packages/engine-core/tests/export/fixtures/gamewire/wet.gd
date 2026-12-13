@@ -314,7 +314,7 @@ func verify_bat(runtime: AshfoxRuntime, world: AshfoxRuntime.AshfoxWorldHandle) 
 		data.encode_half(off + 4, -1.0)
 	check(runtime._bat_sample(data,6,4,clips) == null,"reject legacy panel marker")
 	for off in [144,168]:
-		data.encode_half(off + 4, -2.0)
+		data.encode_half(off + 4, -float(AshfoxRuntime.AshfoxGameWire.GAME_LIMITS["crowdBatVersion"]))
 	var prior := runtime._bat_cache.size()
 	for frames in [3,4]:
 		var stale := {"a":{"startRow":0,"frameCount":frames}}
