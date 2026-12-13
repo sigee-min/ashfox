@@ -3,6 +3,10 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { ALWAYS_UNIT_BUDGET, buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import { readCaptureGroups } from './ciInventory.mjs';
+import { tierInventory } from './ciTiers.mjs';
+import { matrixFor } from './ciContract.mjs';
+import { resolveScope } from './ciRevisions.mjs';
+import { planAffectedJobs } from './ciAssignments.mjs';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const makeUnit = (kind, id) => ({ kind, id });
 // Ratchet against the real discovery authorities. No synthetic count or hand-maintained test list.
@@ -43,3 +47,73 @@ const direct = 'engine:packages/engine-core/tests/animation/ik2bone.test.ts';
 assert.ok(ik.reasons[direct]);
 assert.ok(!real.reasons[direct]);
 assert.ok(ik.selectedByKind.engine < ik.totalByKind.engine / 4);
+
+const units = realUnits.map((unit) => ({ ...unit, cost: 1, exclusive: false }));
+const { selected, project } = tierInventory(units, false);
+const config = { runnerCpus: 4, testJobs: 3, discovery: units, project };
+const cli = (name) => 'apps/cli/tests/integration/' + name + '.test.ts';
+const engine = (name) => 'packages/engine-core/tests/' + name + '.test.ts';
+const scans = [engine('program/lookwire'), engine('project/worldpostfx')];
+const replay = (file) => {
+  const { scope, indexes } = resolveScope(
+    { event: 'pull_request', changedFiles: [file] },
+    () => [index, index],
+    () => ({ domains: [] }),
+  );
+  const { jobs, summary } = planAffectedJobs(
+    selected,
+    scope.flags,
+    new Set(),
+    scope.fallback ? null : [file],
+    realGroups,
+    indexes,
+    config,
+  );
+  return { ids: summary.included, rows: matrixFor(jobs, scope.flags).include };
+};
+function expectShard(file, engineFiles, cliFiles, tools = {}) {
+  const { ids, rows } = replay(file);
+  assert.deepEqual(
+    ids,
+    [...engineFiles.map((id) => 'engine:' + id), ...cliFiles.map((id) => 'cli:' + id)].sort(),
+    file,
+  );
+  assert.deepEqual(
+    rows,
+    [1, 2, 3].map((shard) => ({
+      shard,
+      run: shard === 1,
+      tests: shard === 1,
+      engine: shard === 1 && engineFiles.length > 0,
+      site: false,
+      docs: false,
+      cli: false,
+      chrome: false,
+      native: false,
+      ...(shard === 1 ? tools : {}),
+    })),
+    file,
+  );
+}
+expectShard('packages/engine-core/src/animation/ik2bone.ts', [direct.slice(7), ...scans], []);
+expectShard(leaf, scans, [cli('replaytime')]);
+expectShard('apps/cli/src/commands/usage.ts', [], [cli('sourcediag')], { cli: true });
+expectShard(
+  'packages/render-core/src/observation/modelRender.ts',
+  [engine('project/worldssr')],
+  [cli('replaytime')],
+);
+const testReader = engine('export/worldmodelprop');
+expectShard(cli('gtao'), [testReader], [cli('gtao')], { chrome: true });
+expectShard(engine('export/gamewire'), [engine('export/gamewire'), testReader], [], {
+  native: true,
+});
+expectShard(cli('showcasecapture'), [testReader], [cli('worldshot')]);
+const shared = replay('scripts/tests/pool.js');
+assert.deepEqual(shared.ids, selected.map(({ kind, id }) => kind + ':' + id).sort());
+assert.deepEqual(
+  shared.ids.filter((id) => id.startsWith('capture:')),
+  ['capture:optics-metrics'],
+);
+for (const name of ['native', 'chrome', 'site', 'docs'])
+  assert.equal(shared.rows.filter((row) => row[name]).length, 1, name);

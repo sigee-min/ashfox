@@ -1,8 +1,8 @@
+import { assertWorldPng } from './worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { decodePngBytesRgba } from '@ashfox/engine-core';
 import { runCliAsync } from './clispawn';
 
 const WIDTH = 96;
@@ -74,7 +74,12 @@ export const captureViews = async (
   const result = await runCliAsync('render', worldPath, ...viewArgs, '--output', output);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   return views.map((view) => {
-    const image = decodePngBytesRgba(fs.readFileSync(path.join(output, `${view}.png`)));
+    const image = assertWorldPng(
+      fs.readFileSync(path.join(output, `${view}.png`)),
+      WIDTH,
+      HEIGHT,
+      view,
+    );
     assert.ok(image, `${view} renders a decodable PNG`);
     assert.deepEqual([image.width, image.height], [WIDTH, HEIGHT]);
     return image.rgba;

@@ -4,7 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { inlineBoxSource } from './support/studiocapture';
 import { runJson } from './support/clispawn';
-import { materializeShowcaseSlice, showcaseCheckSlices } from './support/showcaseslice';
+import {
+  assertSlicesPartitionShowcase,
+  materializeShowcaseSlice,
+  showcaseCheckSlices,
+} from './support/showcaseslice';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const testCheckShowcases = (temp: string): void => {
@@ -17,7 +21,9 @@ const testCheckShowcases = (temp: string): void => {
   const expectedStructures =
     wsConfig.packages.find((pkg) => pkg.name === 'structures')?.manifest.entries.length ?? 0;
   assert.ok(expectedStructures > 0, 'showcase workspace declares structure entries');
-  const slice = showcaseCheckSlices().find((s) => s.id === 'structures');
+  const slices = showcaseCheckSlices();
+  assertSlicesPartitionShowcase(slices);
+  const slice = slices.find((s) => s.id === 'structures');
   assert.ok(slice, 'showcase structures slice');
   assert.equal(slice.seeds.length, expectedStructures);
 

@@ -106,6 +106,7 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
       closure.hasDynamicSpecifier ||
       (unit.kind === 'engine' && hasDescendantLauncher(graphIndex.modules, eager));
     const scan = scanDependencies({ root, getScan, closure, relFiles, dataRoots }, initial);
+    const fixtures = [...relFiles].filter((file) => file.includes('/tests/'));
     let always = scan.always;
     if (scan.spawnsCli) {
       cliFiles.forEach((f) => relFiles.add(f));
@@ -113,7 +114,7 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
       CLI_ROOTS.forEach((r) => dataRoots.add(r));
       always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
     }
-    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager });
+    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager, fixtures });
     return unitCache.get(key);
   };
 };
@@ -214,7 +215,77 @@ const selection = (units, reasons, alwaysCounts = counts()) => {
   };
 };
 
-const affectedInputs = (normalized, index) => {
+// A test imports implementations through named barrels and helper fixtures.
+// Walk callers only until a tested boundary is reached. In particular the
+// entire bundled CLI is not a reader of every engine export.
+export const implementation = /^(?:packages\/[^/]+|apps\/cli)\/src\/.*\.[cm]?[jt]sx?$/;
+const boundaryCache = new WeakMap();
+const bindingInputs = (graphIndex, imp) => {
+  if (!imp.names || !graphIndex.modules.get(imp.target)?.transparent) return [imp.target];
+  return resolveModuleClosure(graphIndex, imp.target, imp).files;
+};
+const boundaryIndex = (index, units, groups) => {
+  const cached = boundaryCache.get(index);
+  if (cached?.units === units && cached.groups === groups) return cached;
+  const { graphIndex, root } = index;
+  const users = new Map();
+  for (const unit of units) {
+    const info = index.resolveUnit(unit, groups);
+    for (const file of info.fixtures) {
+      const abs = path.resolve(root, file);
+      if (!users.has(abs)) users.set(abs, new Set());
+      users.get(abs).add(unitKey(unit));
+    }
+  }
+  const reverse = new Map();
+  for (const [file, mod] of graphIndex.modules) {
+    if (!users.has(file) && !implementation.test(toRepoRel(file, root))) continue;
+    for (const imp of mod.imports) {
+      for (const dep of bindingInputs(graphIndex, imp)) {
+        if (!reverse.has(dep)) reverse.set(dep, new Set());
+        reverse.get(dep).add(file);
+      }
+    }
+  }
+  const boundaries = { users, reverse, units, groups };
+  boundaryCache.set(index, boundaries);
+  return boundaries;
+};
+
+const nearestReaders = ({ users, reverse }, target) => {
+  const readers = new Set();
+  const seen = new Set([target]);
+  let frontier = [target];
+  while (frontier.length && !readers.size) {
+    const next = [];
+    for (const file of frontier) {
+      for (const caller of reverse.get(file) ?? []) {
+        if (seen.has(caller)) continue;
+        seen.add(caller);
+        if (users.has(caller)) users.get(caller).forEach((key) => readers.add(key));
+        else next.push(caller);
+      }
+    }
+    frontier = next;
+  }
+  return readers;
+};
+const directReaders = (units, groups, index, files) => {
+  const inputs = files.filter((f) => implementation.test(f));
+  const readers = new Map();
+  if (!inputs.length) return readers;
+  const boundaries = boundaryIndex(index, units, groups);
+  for (const file of inputs) {
+    const target = path.resolve(index.root, file);
+    const found = nearestReaders(boundaries, target);
+    if (!found.size && index.graphIndex.modules.has(target))
+      throw new Error('No proven test boundary for ' + file);
+    readers.set(file, found);
+  }
+  return readers;
+};
+
+const affectedInputs = (normalized, index, readers) => {
   const effective = new Set(normalized);
   for (const [pkg, entries] of index.packageEntries) {
     if (effective.has(pkg + '/package.json')) entries.forEach((entry) => effective.add(entry));
@@ -222,9 +293,10 @@ const affectedInputs = (normalized, index) => {
   const shared = effective.size && normalized.some((file) => file.startsWith('scripts/tests/'));
   return {
     root: index.root,
+    readers,
     effective: [...effective].sort(),
     normalized,
-    effects: index.affectedEffects(normalized),
+    effects: index.affectedEffects(normalized.filter((file) => !readers.has(file))),
     engine: shared || effective.has('packages/engine-core/run.js'),
     cli:
       shared ||
@@ -234,9 +306,11 @@ const affectedInputs = (normalized, index) => {
 };
 
 const reasonFor = (unit, info, inputs) => {
-  const { effective, normalized, effects } = inputs;
+  const { effective, normalized, effects, readers } = inputs;
   if (unit.kind === 'engine' ? inputs.engine : inputs.cli) return 'shared test harness';
-  const dependency = effective.find((file) => info.files.has(file));
+  const dependency = effective.find((file) =>
+    readers.has(file) ? readers.get(file).has(unitKey(unit)) : info.files.has(file),
+  );
   if (dependency) return dependency;
   if (effects === null) return 'unresolved side effects';
   const effect = findAffectedEffect(effects, info.entry, info.eager);
@@ -245,14 +319,22 @@ const reasonFor = (unit, info, inputs) => {
     [...info.dataRoots].some((root) => file === root || file.startsWith(root + '/')),
   );
   if (data) return data;
-  return info.always && !inputs.testOnly ? 'dynamic dependency' : null;
+  return info.always && normalized.some((file) => !readers.has(file)) && !inputs.testOnly
+    ? 'dynamic dependency'
+    : null;
 };
 
 const unionSelections = (units, changedFiles, captureGroups, indexes) => {
   if (indexes.length !== 2) throw new Error('Missing revision graph');
   const reasons = new Map();
   const results = indexes.map((index) =>
-    selectTestUnits(units, changedFiles, captureGroups, index),
+    selectRevision(
+      units,
+      changedFiles,
+      captureGroups,
+      index,
+      directReaders(units, captureGroups, index, changedFiles),
+    ),
   );
   for (const [i, result] of results.entries()) {
     for (const [key, value] of Object.entries(result.reasons)) {
@@ -266,14 +348,26 @@ const unionSelections = (units, changedFiles, captureGroups, indexes) => {
   return selection(units, reasons, results[0].alwaysCounts);
 };
 
+// Revision-bound plans use the nearest contracts from both graphs. A
+// standalone runtime trace must still audit the entire conservative closure.
 export const selectTestUnits = (units, changedFiles, captureGroups, closureIndex) => {
   if (!changedFiles)
     return selection(units, new Map(units.map((unit) => [unitKey(unit), 'full scope'])));
   if (!changedFiles.length) return selection(units, new Map());
+  const files = changedFiles.map(normRel).sort();
   if (Array.isArray(closureIndex))
-    return unionSelections(units, changedFiles, captureGroups, closureIndex);
-  const index = closureIndex ?? buildTestClosureIndex();
-  const inputs = affectedInputs(changedFiles.map(normRel).sort(), index);
+    return unionSelections(units, files, captureGroups, closureIndex);
+  return selectRevision(
+    units,
+    files,
+    captureGroups,
+    closureIndex ?? buildTestClosureIndex(),
+    new Map(),
+  );
+};
+
+const selectRevision = (units, files, captureGroups, index, readers) => {
+  const inputs = affectedInputs(files, index, readers);
   const reasons = new Map();
   const alwaysCounts = counts();
   for (const unit of units) {

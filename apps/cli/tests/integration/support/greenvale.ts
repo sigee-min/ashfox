@@ -1,3 +1,4 @@
+import { assertWorldPng } from './worldframe';
 import { treeSource, kitSource } from '../../../../../packages/engine-core/tests/support/stamps';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -236,6 +237,7 @@ export const checkGreenvaleRender = (view: string, width: number, height: number
     const res = runCli('render', worldPath, '--view', view, '--output', out);
     assert.equal(res.status, 0, res.stdout + res.stderr);
     const png = fs.readFileSync(out);
+    assertWorldPng(png, width, height, view);
     assert.ok(isPngBytes(png), `${view} renders a PNG`);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height], view);
     console.log(`world ${view} render cli test ok`);
@@ -269,6 +271,8 @@ export const checkGreenvaleRenderPair = async (
     assert.equal(secondRes.status, 0, secondRes.stdout + secondRes.stderr);
     const firstPng = fs.readFileSync(firstOut);
     const secondPng = fs.readFileSync(secondOut);
+    assertWorldPng(firstPng, width, height, firstView);
+    assertWorldPng(secondPng, width, height, secondView);
     assert.ok(isPngBytes(firstPng), `${firstView} renders a PNG`);
     assert.ok(isPngBytes(secondPng), `${secondView} renders a PNG`);
     assert.deepEqual(

@@ -139,6 +139,8 @@ for (const mutate of [
   (p) => (p.scope.products.keys.models = 'bad'),
   (p) => p.nightlyOnly.pop(),
   (p) => (p.matrix.include[0].run = false),
+  (p) => (p.matrix.include[0].chrome = !p.matrix.include[0].chrome),
+  (p) => (p.matrix.include[0].native = !p.matrix.include[0].native),
   (p) => (p.budgets.cases = {}),
   (p) => p.jobs[0].engine.pop(),
   (p) => delete p.selection.reasons[p.selection.included[0]],
@@ -166,6 +168,22 @@ assert.deepEqual(
 );
 assert.equal(nightly.selection.included.length, new Set(nightly.selection.included).size);
 assert.ok(plan.nightlyOnly.length > 0);
+const main = prepare({ ...input, event: 'push', changedFiles: null }, timings.readTimingManifest());
+assert.deepEqual(main.selection.included, plan.selection.included);
+for (const replay of [main, plan, nightly]) {
+  assert.equal(replay.matrix.include.filter((row) => row.native).length, 1);
+  assert.ok(
+    replay.jobs[replay.matrix.include.findIndex((row) => row.native)].engine.includes(
+      'packages/engine-core/tests/export/gamewire.test.ts',
+    ),
+  );
+}
+assert.deepEqual(
+  main.jobs.flatMap((job) => job.capture),
+  ['optics-metrics'],
+);
+assert.ok(nightly.jobs.every((job, i) => !job.capture.length || nightly.matrix.include[i].chrome));
+
 if (plan.jobs.some((job) => job.load > 180000))
   console.warn('Full standard replay misses the 180 s ordinary PR target');
 console.log(

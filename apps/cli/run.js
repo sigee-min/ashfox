@@ -176,6 +176,14 @@ const createPoolWorker = (state, compileCacheDir) => {
   return monitor(child, state, flush);
 };
 
+const ensureCli = () => {
+  const exists = fs.existsSync(path.join(__dirname, 'dist/ashfox.cjs'));
+  if (process.env.ASHFOX_CLI_REQUIRED === '0') return;
+  if (process.env.ASHFOX_CLI_REQUIRED === '1' && !exists)
+    throw new Error('Missing planned CLI artifact');
+  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !exists) require('./build');
+};
+
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   const weight = timingWeight('cli');
@@ -204,10 +212,7 @@ const main = async () => {
     process.stdout.write(`${JSON.stringify(relative)}\n`);
     return;
   }
-  const cliDistPath = path.join(__dirname, 'dist/ashfox.cjs');
-  if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !fs.existsSync(cliDistPath)) {
-    require('./build');
-  }
+  ensureCli();
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
   // A capture group runs one capture file, so its unit is `<file>#<group>`.

@@ -1,5 +1,6 @@
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { execFileSync } from 'node:child_process';
+import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -204,6 +205,7 @@ async function verifyShots(file: string, browser: ChromeRenderer): Promise<strin
       declarationPayload = await browser.evaluate('AshfoxObserver.serialized()');
     if (name === 'flags')
       assert.equal(await browser.evaluate('AshfoxObserver.serialized()'), declarationPayload);
+    assertWorldPng(media.bytes, 99, 67, name);
     frames.push(createHash('sha256').update(media.bytes).digest('hex'));
     if (name === 'sunset' || name === 'reset') {
       const expected: ReturnType<typeof presetLook> =

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   assertSlicesPartitionShowcase,
   showcaseCheckSlices,
+  roundRobinPart,
   entrySourceProductKeys,
   materializeShowcaseSlice,
 } from './support/showcaseslice';
@@ -57,6 +58,16 @@ assert.deepEqual(
 
 const slices = showcaseCheckSlices();
 assertSlicesPartitionShowcase(slices);
+for (const count of [2, 3, 5]) {
+  const parts = Array.from({ length: count }, (_, i) => roundRobinPart(slices, i + 1, count));
+  assert.deepEqual(
+    parts
+      .flat()
+      .map((s) => s.id)
+      .sort(),
+    slices.map((s) => s.id).sort(),
+  );
+}
 assert.throws(() => assertSlicesPartitionShowcase(slices.slice(1)), /cover/u);
 assert.throws(() => assertSlicesPartitionShowcase([...slices, slices[0]!]), /overlap/u);
 

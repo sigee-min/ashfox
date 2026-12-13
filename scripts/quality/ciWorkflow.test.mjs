@@ -4,7 +4,6 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { assertCheckRecords } from './ciWorkflow.mjs';
 import { matrixFor } from './ciContract.mjs';
 import { packTestJobs } from './ciAssignments.mjs';
@@ -12,20 +11,14 @@ import { assertWorkflowGuards, expandWorkSteps, cacheFamily, jobBlocks } from '.
 import { classifyStaticTasks, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
 import { assertStaticChecks } from './static.test.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
 const matrix = matrixFor(packTestJobs([], ALL_CI_FLAGS, new Set()), ALL_CI_FLAGS);
 const expanded = assertCheckRecords(workflow, matrix);
-assert.deepEqual(expanded, [
-  'prepare',
-  'products',
-  'tests (1)',
-  'tests (2)',
-  'tests (3)',
-  'quality',
-]);
+const required = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
+assert.deepEqual(expanded, required);
 assert.throws(
   () => assertCheckRecords(workflow, { include: matrix.include.slice(1) }),
   /Unexpected check records/,
@@ -215,6 +208,12 @@ const cliDownload = testSteps.findIndex(
   (step) => /^uses: actions\/download-artifact@/.test(step) && /^ {10}name: cli-dist$/m.test(step),
 );
 assert.ok(cliDownload >= 0);
+assert.match(
+  testsJob,
+  /if: fromJSON\(env\.ROW\)\.native\s+run: bash \.github\/scripts\/native-wire/,
+);
+assert.match(testsJob, /if: fromJSON\(env\.ROW\)\.chrome\s+run: echo "ASHFOX_CHROME_PATH/);
+assert.match(jobsById.get('products'), /if: needs.prepare.outputs.static_cli == 'true'/);
 assert.match(testSteps[cliDownload], /^ {8}if: fromJSON\(env\.ROW\)\.cli$/m);
 assert.doesNotMatch(testsJob, /actions\/cache\/restore/);
 for (const domain of ORACLE_DOMAINS) {

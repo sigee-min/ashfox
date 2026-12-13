@@ -33,6 +33,7 @@ jobs:
       plan_digest: ${{ steps.plan.outputs.plan_digest }}
       products: ${{ steps.plan.outputs.products }}
       quality_skippable: ${{ steps.plan.outputs.quality_skippable }}
+      static_cli: ${{ steps.plan.outputs.static_cli }}
       build_cli: ${{ steps.plan.outputs.build_cli }}
       runtime_trace: ${{ steps.plan.outputs.runtime_trace }}
     steps:
@@ -110,7 +111,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        if: needs.prepare.outputs.build_cli == 'true'
+        if: needs.prepare.outputs.static_cli == 'true'
         with:
           name: cli-dist
           path: apps/cli/dist
@@ -156,10 +157,10 @@ jobs:
           name: cli-dist
           path: apps/cli/dist
       - name: Install pinned native wire toolchains for the LPT owner
-        if: fromJSON(env.ROW).tests
+        if: fromJSON(env.ROW).native
         run: bash .github/scripts/native-wire.sh "${{ env.SHARD }}"
       - name: Locate Chrome
-        if: fromJSON(env.ROW).tests
+        if: fromJSON(env.ROW).chrome
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
       - run: |
           node scripts/quality/ciCpuMeter.mjs start

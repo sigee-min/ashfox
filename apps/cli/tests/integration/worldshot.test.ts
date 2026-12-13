@@ -1,6 +1,9 @@
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { sealObservation } from '../../src/observe/prepare';
 import { readRenderControls } from '@ashfox/render-core/observation/contract';
+import { assertShadowMask, assertShadowMotion } from './support/shadowmask';
+import { encodeRgbaBufferPng } from '@ashfox/engine-core';
+import { assertWorldPng, assertShowcaseFrame, captureSize } from './support/worldframe';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { presetLook } from '../../src/observe/studioLook';
 import { buildPreviewView } from '../../src/observe/worldView';
@@ -72,7 +75,13 @@ const declarations: AssetDeclarations = {
   previews: cases.map(({ preview }) => preview),
 };
 const servers = { manifestUrl: 'https://example.invalid/world.json', structures: {} };
-const png = Buffer.from('test frame');
+const png = Buffer.from(
+  encodeRgbaBufferPng(
+    new Uint8Array(framing.width * framing.height * 4),
+    framing.width,
+    framing.height,
+  ),
+);
 
 /** The actual browser bundle must not capture render-only audit state in its life updater. */
 const verifyBundledLifeUpdate = async (): Promise<void> => {
@@ -159,6 +168,7 @@ const run = async (): Promise<void> => {
       false,
       atlasAudit,
     );
+    assertWorldPng(frame, shot.width, shot.height, preview.name);
     assert.deepEqual(frame, png);
   }
 };
@@ -197,3 +207,37 @@ run().catch((error) => {
   );
   assert.equal(JSON.stringify(implicit), JSON.stringify(explicit));
 }
+const pair = [
+  { ...declaredFraming, name: 'vista', width: 640, height: 400 },
+  { ...declaredFraming, name: 'crossing', position: [6, 4, 2] as const, width: 400, height: 640 },
+];
+const shots = pair.map(({ name }) =>
+  declaredWorldShot({ declarations: { ...declarations, previews: pair } }, name),
+);
+assert.notDeepEqual(shots[0]!.camPos, shots[1]!.camPos);
+for (const [i, shot] of shots.entries()) {
+  const bounded = captureSize(shot, 160);
+  const [width, height] = i === 0 ? ([160, 100] as const) : ([100, 160] as const);
+  assert.deepEqual(bounded, { ...shot, width, height });
+  assert.equal(captureSize(shot), shot);
+  const pixels = new Uint8Array(width * height * 4).fill(255);
+  const encode = () => Buffer.from(encodeRgbaBufferPng(pixels, width, height));
+  const blank = encode();
+  assert.throws(() => assertShowcaseFrame(blank, bounded, 'uniform'), /blank/);
+  pixels.fill(0, 0, 3);
+  const frame = encode();
+  assertShowcaseFrame(frame, bounded, 'contrast');
+  assert.throws(
+    () => assertShowcaseFrame(frame, { ...bounded, width: height }, 'wrong dimensions'),
+    /wrong dimensions/,
+  );
+}
+
+const lit = Uint8Array.of(1, 1, 1, 1, 0, 0, 0, 0);
+const moved = Uint8Array.of(0, 0, 1, 1, 1, 1, 0, 0);
+const edge = Uint8Array.of(0, 0, 1, 1, 1, 0, 0, 0);
+assertShadowMask(lit, edge);
+assertShadowMotion(lit, moved);
+assert.throws(() => assertShadowMask(lit, moved), /differ/);
+assert.throws(() => assertShadowMask(new Uint8Array(8), new Uint8Array(8)), /empty/);
+assert.throws(() => assertShadowMotion(lit, edge), /absent/);

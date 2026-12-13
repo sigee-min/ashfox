@@ -1,3 +1,4 @@
+import { assertShadowMask, assertShadowMotion } from './shadowmask';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as MeshoptModule from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -28,9 +29,6 @@ const readSilhouette = (
     rgba.subarray(i * 4, i * 4 + 4).some(Boolean) ? 1 : 0,
   );
 };
-
-const difference = (a: Uint8Array, b: Uint8Array): number =>
-  a.reduce((sum, pixel, i) => sum + Number(pixel !== b[i]), 0);
 
 function animalShadowFixture(species: string, bird: boolean): AshfoxWorldLifeMeta {
   return {
@@ -95,16 +93,14 @@ const auditAnimalShadow = async (manifestUrl: string, species: string): Promise<
     }
     const visible = readSilhouette(renderer, target, scene, camera, null);
     const shadow = readSilhouette(renderer, target, scene, camera, body.customDepthMaterial!);
-    if (difference(visible, shadow) > 3) throw new Error('Visible and shadow silhouettes differ');
-    if (!visible.some(Boolean)) throw new Error('Visible animal silhouette is empty');
+    assertShadowMask(visible, shadow);
     return shadow;
   };
 
   try {
     const head = frame(0);
     const grazing = frame(0.55);
-    if (difference(head, grazing) < 4)
-      throw new Error('Animated animal pose is absent from the shadow');
+    assertShadowMotion(head, grazing);
   } finally {
     renderer.setRenderTarget(null);
     target.dispose();
@@ -204,15 +200,13 @@ const auditResidentShadows = async (manifestUrl: string): Promise<void> => {
     if (renderer.info.render.calls > 12)
       throw new Error(`${renderer.info.render.calls} real NPC draw calls`);
     const shadow = readNpcShadow(renderer, target, scene, camera);
-    if (!visible.some(Boolean) || difference(visible, shadow) > 3)
-      throw new Error('Real BAT visible and depth silhouettes differ');
+    assertShadowMask(visible, shadow);
     return shadow;
   };
   try {
     const initial = frame(0);
     const posed = frame(0.33);
-    if (difference(initial, posed) < 4)
-      throw new Error('BAT animation is absent from the real resident shadow');
+    assertShadowMotion(initial, posed);
   } finally {
     renderer.setRenderTarget(null);
     target.dispose();

@@ -1,3 +1,4 @@
+import { assertWorldPng } from './support/worldframe';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +28,7 @@ const runTests = async (): Promise<void> => {
     const wide = runCli('render', worldPath, '--view', 'top_wide', '--output', widePng);
     assert.equal(wide.status, 0, wide.stdout + wide.stderr);
     const wideBytes = fs.readFileSync(widePng);
+    assertWorldPng(wideBytes, 320, 200, 'top_wide');
     assert.ok(isPngBytes(wideBytes));
     assert.equal(wideBytes.readUInt32BE(16), 320);
     assert.equal(wideBytes.readUInt32BE(20), 200);

@@ -226,6 +226,8 @@ const main = async () => {
   mkdirSync(fixtureDir, { recursive: true });
   // Every phase runs even after a failure, so one red run reports each failing unit.
   const phases = jobPhases(job, options.job, options.timingsDir, listDir, fixtureDir);
+  for (const phase of phases)
+    phase.env.ASHFOX_CLI_REQUIRED = plan.matrix.include[options.job - 1].cli ? '1' : '0';
   writePhaseInputs(phases, plan, listDir);
   const prHeadSha = process.env.ASHFOX_TRACE_PR_HEAD;
   const finishTrace =
