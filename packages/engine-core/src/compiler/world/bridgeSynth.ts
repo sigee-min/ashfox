@@ -1,5 +1,6 @@
 import { compareText } from '@ashfox/internal-contracts';
-import type { WorldBridgeStyle, WorldSourceUnit } from '../../project/world/contract';
+import type { WorldBridgeStyle } from '../../project/world/contract';
+import { deckWidth, type RoadBridge } from './roadBridges';
 import { gradeBridgeBankPairs } from './bridgeBanks';
 import {
   bridgeAxisNear,
@@ -227,35 +228,29 @@ export const orderRoadBridges = (
   return ranked.map(({ plan }) => plan);
 };
 
-const deckWidth = (width: number) => Math.max(1, Math.round(width));
-
 const buildAuthoredPlans = (
-  source: WorldSourceUnit,
-  roadName: string,
-  roadWidth: number,
+  bridges: readonly RoadBridge[],
   pts: readonly Pt2[],
   water: BridgeSynthWater,
 ): ResolvedBridgePlan[] => {
   const pts3 = pts.map(([x, z]): readonly [number, number, number] => [x, 0, z]);
-  return source.bridges
-    .filter((b) => b.onRoad === roadName)
-    .map((b) => {
-      const snappedAt = snapBridgeAt(b.at);
-      const snappedSpan = snapEvenBridgeSpan(b.span);
-      return widenPlanToDryBanks(
-        {
-          name: b.name,
-          onRoad: roadName,
-          at: snappedAt,
-          direction: bridgeAxisNear(pts3, snappedAt[0], snappedAt[1], snappedSpan),
-          span: snappedSpan,
-          width: deckWidth(b.width ?? roadWidth),
-          style: b.style,
-          auto: false,
-        },
-        water,
-      );
-    });
+  return bridges.map((b) => {
+    const snappedAt = snapBridgeAt([b.x, b.z]);
+    const snappedSpan = snapEvenBridgeSpan(b.span);
+    return widenPlanToDryBanks(
+      {
+        name: b.name,
+        onRoad: b.onRoad,
+        at: snappedAt,
+        direction: bridgeAxisNear(pts3, snappedAt[0], snappedAt[1], snappedSpan),
+        span: snappedSpan,
+        width: b.width,
+        style: b.style,
+        auto: false,
+      },
+      water,
+    );
+  });
 };
 
 const buildClusterAutoPlan = (
@@ -411,7 +406,7 @@ const appendClusterBridgePlan = (
  * flush abutment pads before vertical road grading runs.
  */
 export const prepareRoadBridgesAndBanks = (
-  source: WorldSourceUnit,
+  bridges: readonly RoadBridge[],
   roadName: string,
   roadWidth: number,
   gradeTerrain: boolean,
@@ -420,10 +415,7 @@ export const prepareRoadBridgesAndBanks = (
   regime: CivilRegime | undefined,
 ): readonly ResolvedBridgePlan[] => {
   const finePts = densifyPts2d(pts2d);
-  const authored = orderRoadBridges(
-    buildAuthoredPlans(source, roadName, roadWidth, finePts, water),
-    finePts,
-  );
+  const authored = orderRoadBridges(buildAuthoredPlans(bridges, finePts, water), finePts);
   if (!gradeTerrain || finePts.length < 2) {
     gradeBridgeBankPairs(authored, water);
     return authored;

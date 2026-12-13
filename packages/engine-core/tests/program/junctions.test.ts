@@ -1,3 +1,4 @@
+import type { RoadRouteOptions } from '../../src/compiler/world/astar';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
@@ -286,3 +287,144 @@ ${paths.join('\n')}
   charge(road, detour, 'resolved');
   assert.throws(() => charge(road, detour, 'resolved'), overBudget);
 }
+
+const budgetFile = 'preflight.ashfox';
+const budgetSource = (paths: string) =>
+  parseWorldSource(
+    `ashfox 1
+world preflight {
+terrain { size = 64u; chunk_size = 8u; chunk_quads = 128; sea_level = 0; }
+${paths}
+}`,
+    budgetFile,
+  );
+const compilePaths = (source: ReturnType<typeof budgetSource>, gridSize = 1025) => {
+  const count = gridSize ** 2;
+  return compileRoadNetwork(
+    source,
+    [],
+    new Uint8Array(count),
+    new Float32Array(count).fill(10),
+    new Float32Array(count),
+    new Uint8Array(count),
+    { riverMask: new Float32Array(count), waterLevel: new Float32Array(count).fill(-1e6) },
+    gridSize,
+    64 / (gridSize - 1),
+    budgetFile,
+  );
+};
+const overflowAt = (item: ReturnType<typeof budgetSource>['roads'][number]) => (e: unknown) =>
+  e instanceof WorldInputError &&
+  e.detail.span === item.span &&
+  e.detail.actual === item.name &&
+  e.detail.expected.includes('cumulative road raster');
+
+const verifyPreflight = () => {
+  const path = (name: string, extent: number) =>
+    `road ${name} { from = (-${extent},0); to = (${extent},0); width = 32; }`;
+  const first = 'route first {kind = trail; from = (-6,0); to = (6,0); width = 32;}';
+  for (const prefix of ['', first]) {
+    const input = budgetSource(
+      [
+        prefix,
+        path('overflow', prefix ? 6 : 10),
+        ...Array.from({ length: 100 }, (_, i) => path('tail_' + i, 2)),
+      ].join('\n'),
+    );
+    let trailing = 0;
+    const roads = input.roads.map((item, i) =>
+      i
+        ? {
+            ...item,
+            get through() {
+              trailing++;
+              return item.through;
+            },
+          }
+        : item,
+    );
+    assert.throws(() => compilePaths({ ...input, roads }), overflowAt(roads[0]!));
+    assert.equal(trailing, 0);
+  }
+  const mixed = budgetSource(first + path('second', 2));
+  assert.deepEqual(
+    compilePaths(mixed, 65).roads.map((r) => r.name),
+    ['second', 'first'],
+  );
+};
+
+const verifyAdjustment = () => {
+  const path = 'road crossing {from = (-6,0); through = [(0,0)]; to = (6,0); width = 32;}';
+  const decks = Array.from(
+    { length: 8 },
+    (_, i) =>
+      `bridge b_${i} { on = crossing; at = (${i - 4},${i % 2 ? 27 : -27}); span = 8; style = arch; }`,
+  );
+  const source = budgetSource([path, ...decks].join('\n'));
+  const calls: RoadRouteOptions[] = [];
+  // Spy on the actual module getter, before the test loader wraps namespace imports.
+  const astar: typeof import('../../src/compiler/world/astar') = require('../../src/compiler/world/astar');
+  const create = astar.createRoadRouter;
+  const spy = mock.getter(astar, 'createRoadRouter', () => (size: number) => {
+    const route = create(size);
+    return (opts: RoadRouteOptions) => {
+      calls.push(opts);
+      return route(opts);
+    };
+  });
+  try {
+    assert.throws(() => compilePaths(source), overflowAt(source.roads[0]!));
+    assert.equal(calls.length, 1);
+    calls.length = 0;
+    compilePaths(budgetSource(path + decks[0]), 65);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0]!.bridgeReach, calls[1]!.bridgeReach);
+    assert.deepEqual(calls[1]!.waypoints, [
+      [-6, 0],
+      [-4, -27],
+      [0, 0],
+      [6, 0],
+    ]);
+  } finally {
+    spy.mock.restore();
+  }
+  verifyReservation(source);
+};
+
+const verifyReservation = (source: ReturnType<typeof budgetSource>) => {
+  const estimate = createRoadBudget({ gridSize: 1025, cellSize: 1 / 16, size: 64 }, budgetFile);
+  const entry = { item: source.roads[0]!, regime: undefined };
+  // Each reservation fits on its own. Adding both would overflow.
+  estimate(
+    entry,
+    [
+      [-6, 0],
+      [6, 0],
+    ],
+    'waypoints',
+  );
+  estimate(
+    entry,
+    [
+      [-6, 0],
+      [0, 4],
+      [6, 0],
+    ],
+    'waypoints',
+  );
+  const extra = { ...entry.item, name: 'extra' };
+  assert.throws(
+    () =>
+      estimate(
+        { ...entry, item: extra },
+        [
+          [-6, 0],
+          [6, 0],
+        ],
+        'waypoints',
+      ),
+    overflowAt(extra),
+  );
+};
+verifyPreflight();
+verifyAdjustment();

@@ -1,3 +1,4 @@
+import type { indexRoadBridges } from './roadBridges';
 import { createRoadBudget, roadProfile, roadTraits, type RoadPath } from './roadRaster';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { sampleAndClampPolyline } from './astar';
@@ -26,6 +27,7 @@ export interface RoutedEntry extends RoadPath {
 
 export interface RoadCompileCtx {
   readonly source: WorldSourceUnit;
+  readonly bridges: ReturnType<typeof indexRoadBridges>;
   readonly regions: ReadonlyMap<string, Xz>;
   readonly settlements: ReadonlyMap<string, WorldCompiledSettlement>;
   readonly buildings: Uint8Array;
@@ -45,12 +47,7 @@ export const buildRouteOpts = (
   ctx: RoadCompileCtx,
   path: RoadPath,
   waypoints: readonly Xz[],
-  bridges: readonly {
-    readonly x: number;
-    readonly z: number;
-    readonly span: number;
-    readonly width: number;
-  }[],
+  bridgeCount: number,
   blocked: (index: number) => boolean,
   repelled: (index: number) => boolean,
 ) => {
@@ -63,7 +60,7 @@ export const buildRouteOpts = (
     isModern,
     waypoints,
     width: item.width,
-    maxSlope: bridges.length > 0 ? item.maxSlope * 0.94 : item.maxSlope,
+    maxSlope: bridgeCount > 0 ? item.maxSlope * 0.94 : item.maxSlope,
     surface: item.surface,
     surfaceIndex,
     gradeTerrain: grade,
@@ -77,7 +74,6 @@ export const buildRouteOpts = (
     blocked,
     repelled,
     ...(ctx.caveTunnels.length > 0 ? { caveTunnels: ctx.caveTunnels } : {}),
-    bridges,
     seaLevel: ctx.source.terrain.seaLevel,
     gridSize: ctx.gridSize,
     size: ctx.source.terrain.size,
@@ -104,16 +100,7 @@ const buildBridgeWaterEnv = (ctx: RoadCompileCtx) => ({
     : {}),
 });
 
-const buildSwitchbackOpts = (
-  ctx: RoadCompileCtx,
-  entry: RoutedEntry,
-  otherBridges: readonly {
-    readonly x: number;
-    readonly z: number;
-    readonly span: number;
-    readonly width: number;
-  }[],
-) => ({
+const buildSwitchbackOpts = (ctx: RoadCompileCtx, entry: RoutedEntry) => ({
   waypoints: entry.waypoints,
   maxSlope: entry.item.maxSlope,
   roadWidth: entry.item.width,
@@ -126,7 +113,7 @@ const buildSwitchbackOpts = (
   roadMask: ctx.roadMask,
   blocked: entry.blocked,
   repelled: entry.repelled,
-  otherBridges,
+  nearOtherDeck: (x: number, z: number) => ctx.bridges.detour(entry.item.name, x, z),
   zones: ctx.source.zones.map((z) => z.bounds),
   gridSize: ctx.gridSize,
   size: ctx.source.terrain.size,
@@ -141,8 +128,9 @@ const alignEntryBridgesAndSwitchbacks = (
   const { item, regime, pts2d } = entry;
   const { grade } = roadTraits(entry);
   const waterEnv = buildBridgeWaterEnv(ctx);
+  const owned = ctx.bridges.owned(item.name);
   const plans = prepareRoadBridgesAndBanks(
-    ctx.source,
+    owned,
     item.name,
     item.width,
     grade,
@@ -157,16 +145,13 @@ const alignEntryBridgesAndSwitchbacks = (
     cellSize: ctx.cellSize,
   };
   const straightened = straightenBridgeDeckPoints(pts2d, plans, guard);
-  const otherBridges = ctx.source.bridges
-    .filter((b) => b.onRoad !== item.name)
-    .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? item.width }));
   const alignedPts2d = !grade
     ? straightened
-    : ensureGentleSpans(straightened, plans, buildSwitchbackOpts(ctx, entry, otherBridges));
+    : ensureGentleSpans(straightened, plans, buildSwitchbackOpts(ctx, entry));
   const finalPlans = !grade
     ? plans
     : prepareRoadBridgesAndBanks(
-        ctx.source,
+        owned,
         item.name,
         item.width,
         grade,
@@ -280,8 +265,7 @@ export const gradeSingleRoutedEntry = (
   const { item, waypoints } = entry;
   const { kind, routeKind } = roadTraits(entry);
   const { plans, alignedPts2d } = alignEntryBridgesAndSwitchbacks(ctx, entry, allBridges);
-  const bridgeBoxes = plans.map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width }));
-  const opts = buildRouteOpts(ctx, entry, waypoints, bridgeBoxes, entry.blocked, entry.repelled);
+  const opts = buildRouteOpts(ctx, entry, waypoints, plans.length, entry.blocked, entry.repelled);
   const graded = gradeRoutedPolyline(
     entry,
     alignedPts2d,

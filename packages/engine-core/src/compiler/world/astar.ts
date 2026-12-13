@@ -3,7 +3,7 @@ import type { WorldRouteKind } from '../../project/world/contract';
 import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } from './astarCost';
 import { MinHeap } from '../../math/minHeap';
 import { gridWorldCoord, sampleGridBilinear } from './noise';
-import type { RoadBridgeZone } from './roadGrade';
+import type { indexBridgeReach } from './roadBridges';
 import { worldGridIndex, isWaterCell } from './walkability';
 import { crossesSolid, smoothLegToSpline } from './roadSpline';
 import { sampleTunnelElevAt, tryPickTunnelShortcut, type TunnelShortcutEdge } from './tunnelRoute';
@@ -26,7 +26,7 @@ export interface RoadRouteOptions {
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly floodFloor?: Float32Array;
-  readonly bridges: readonly RoadBridgeZone[];
+  readonly bridgeReach: ReturnType<typeof indexBridgeReach>;
   readonly lockedPads: Uint8Array;
   readonly blocked: (index: number) => boolean;
   readonly repelled: (index: number) => boolean;
@@ -213,7 +213,7 @@ const runAStarLeg = (
     waterLevel: opts.waterLevel,
     repelled: opts.repelled,
     selfAvoid: scratch.selfAvoid,
-    ...(opts.bridges.length > 0 ? { bridges: opts.bridges } : {}),
+    bridgeEdge: opts.bridgeReach.edge,
     gridSize: opts.gridSize,
     size: opts.size,
     cellSize: opts.cellSize,
@@ -230,9 +230,10 @@ const runAStarLeg = (
   return null;
 };
 
+type SampleOptions = Omit<RoadRouteOptions, 'bridgeReach'>;
 const isLockedPoint = (
   pt: readonly [number, number, number],
-  opts: RoadRouteOptions,
+  opts: SampleOptions,
   first: readonly [number, number, number],
   last: readonly [number, number, number],
 ): boolean => {
@@ -274,7 +275,7 @@ const enforceInlandFloodFloors = (
 const buildInitialPolyPoint = (
   x: number,
   z: number,
-  opts: RoadRouteOptions,
+  opts: SampleOptions,
   inlandFloors: number[],
 ): { readonly pt: [number, number, number]; readonly isTunnel: boolean } => {
   const tunY = sampleTunnelElevAt(opts.caveTunnels, x, z);
@@ -320,7 +321,7 @@ const smoothUnlockedHeights = (
 
 export const sampleAndClampPolyline = (
   pts: readonly (readonly [number, number])[],
-  opts: RoadRouteOptions,
+  opts: SampleOptions,
 ): [number, number, number][] => {
   const inlandFloors: number[] = [];
   const init = pts.map(([x, z]) => buildInitialPolyPoint(x, z, opts, inlandFloors));
@@ -368,7 +369,7 @@ const markSelfLegCorridor = (
     const [lx, lz] = leg[p]!;
     const dTurn = Math.hypot(lx - turnPt[0], lz - turnPt[1]);
     if (dTurn < skipTurn || dTurn > 22) continue;
-    if (opts.bridges.some((b) => Math.hypot(lx - b.x, lz - b.z) <= b.span)) continue;
+    if (opts.bridgeReach.corridor(lx, lz)) continue;
     markMaskDisc(mask, lx, lz, rad, opts);
   }
 };

@@ -5,8 +5,9 @@ import type { Xz } from './roadWaypoints';
 import type { WorldXzBounds } from './spatialBins';
 
 type Bridge = Pick<RoadBridgeZone, 'x' | 'z' | 'width'>;
-type Range = WorldXzBounds &
-  ({ readonly segment: number } | { readonly left: Range; readonly right: Range });
+type Range = WorldXzBounds & { readonly start: number } & (
+    { readonly left: null } | { readonly left: Range; readonly right: Range }
+  );
 
 // Split contiguous runs, sharing the knot at the split. No sorting or copying of spline samples.
 const buildRange = (points: readonly Xz[], start: number, end: number): Range => {
@@ -14,7 +15,8 @@ const buildRange = (points: readonly Xz[], start: number, end: number): Range =>
     const [x, z] = points[start]!;
     const [bx, bz] = points[end]!;
     return {
-      segment: start,
+      start,
+      left: null,
       minX: Math.min(x, bx),
       maxX: Math.max(x, bx),
       minZ: Math.min(z, bz),
@@ -25,6 +27,7 @@ const buildRange = (points: readonly Xz[], start: number, end: number): Range =>
   const left = buildRange(points, start, mid);
   const right = buildRange(points, mid, end);
   return {
+    start,
     left,
     right,
     minX: Math.min(left.minX, right.minX),
@@ -51,9 +54,9 @@ const project = (points: readonly Xz[], segment: number, { x, z }: Bridge) => {
 const nearest = (points: readonly Xz[], root: Range, bridge: Bridge) => {
   let best = { distance: Infinity, segment: Infinity, t: 0 };
   const visit = (node: Range, bound: number): void => {
-    if (bound > best.distance) return;
-    if ('segment' in node) {
-      const hit = project(points, node.segment, bridge);
+    if (bound > best.distance || (bound === best.distance && node.start >= best.segment)) return;
+    if (!node.left) {
+      const hit = project(points, node.start, bridge);
       if (
         hit.distance < best.distance ||
         (hit.distance === best.distance && hit.segment < best.segment)

@@ -6,6 +6,7 @@ import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec'
 import { isInsideWorldSquare } from '../../project/world/validate';
 import type { SourceSpan } from '../../project/source/contract';
 import { insertMissedBridgeWaypoints } from './bridgeWaypoints';
+import { indexRoadBridges, indexBridgeReach } from './roadBridges';
 import { createRoadRouter } from './astar';
 import type { ResolvedBridgePlan } from './bridgeSynth';
 import type {
@@ -16,7 +17,7 @@ import type {
   WorldCompiledSettlement,
 } from './contract';
 import { buildCaveTunnelShortcuts } from './tunnelRoute';
-import { boundsOverlap, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
+import { boundsOverlap, radiusBounds, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
 import { placementBounds, placementCorners, placementsOverlap } from './footprint';
 import {
   buildRouteOpts,
@@ -106,74 +107,32 @@ const inferRoadRegime = (
   return undefined;
 };
 
-const maskOtherBridgeFootprints = (
-  overrides: Map<number, boolean>,
-  source: WorldSourceUnit,
-  roadName: string,
-  gridSize: number,
-  size: number,
-  cellSize: number,
-): void => {
-  const others = source.bridges.filter((b) => b.onRoad !== roadName);
-  const half = size * 0.5;
-  for (const b of others) {
-    const r = b.span * 0.5 + (b.width ?? 6) * 0.5 + 3.0;
-    const rc = Math.ceil(r / cellSize);
-    const cx = Math.max(0, Math.min(gridSize - 1, Math.round((b.at[0] + half) / cellSize)));
-    const cz = Math.max(0, Math.min(gridSize - 1, Math.round((b.at[1] + half) / cellSize)));
-    for (let gz = Math.max(0, cz - rc); gz <= Math.min(gridSize - 1, cz + rc); gz += 1) {
-      const wz = gz * cellSize - half;
-      for (let gx = Math.max(0, cx - rc); gx <= Math.min(gridSize - 1, cx + rc); gx += 1) {
-        if (Math.hypot(gx * cellSize - half - b.at[0], wz - b.at[1]) <= r) {
-          overrides.set(gz * gridSize + gx, true);
-        }
-      }
-    }
-  }
-};
-
-const clearWaypointMaskCells = (
-  ctx: RoadCompileCtx,
-  waypoints: readonly (readonly [number, number])[],
-  width: number,
-  clear: (index: number) => void,
-): void => {
-  const half = ctx.source.terrain.size * 0.5;
-  const clrRad = Math.max(1.5, width * 0.4);
-  const clrCells = Math.ceil(clrRad / ctx.cellSize);
-  for (const [wx, wz] of waypoints) {
-    const cx = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wx + half) / ctx.cellSize)));
-    const cz = Math.max(0, Math.min(ctx.gridSize - 1, Math.round((wz + half) / ctx.cellSize)));
-    for (
-      let gz = Math.max(0, cz - clrCells);
-      gz <= Math.min(ctx.gridSize - 1, cz + clrCells);
-      gz += 1
-    ) {
-      for (
-        let gx = Math.max(0, cx - clrCells);
-        gx <= Math.min(ctx.gridSize - 1, cx + clrCells);
-        gx += 1
-      ) {
-        if (Math.hypot(gx - cx, gz - cz) * ctx.cellSize <= clrRad) {
-          clear(gz * ctx.gridSize + gx);
-        }
-      }
-    }
-  }
-};
-
+// Index waypoint centres, never the cells in their disks. Clear terrain needs no overrides.
 export const routeBlocker = (ctx: RoadCompileCtx, item: RoadItem, waypoints: readonly Xz[]) => {
-  const overrides = new Map<number, boolean>();
-  maskOtherBridgeFootprints(
-    overrides,
-    ctx.source,
-    item.name,
-    ctx.gridSize,
-    ctx.source.terrain.size,
-    ctx.cellSize,
-  );
-  clearWaypointMaskCells(ctx, waypoints, item.width, (index) => overrides.set(index, false));
-  return (index: number) => overrides.get(index) ?? ctx.buildings[index] === 1;
+  const { gridSize, cellSize, buildings, bridges } = ctx;
+  const half = ctx.source.terrain.size * 0.5;
+  const radius = Math.max(1.5, item.width * 0.4);
+  const cells = Math.ceil(radius / cellSize);
+  const cell = (v: number) =>
+    Math.max(0, Math.min(gridSize - 1, Math.round((v + half) / cellSize)));
+  const exemptions = new WorldSpatialBins<Xz>(cells);
+  for (const [x, z] of waypoints) {
+    const cx = cell(x),
+      cz = cell(z);
+    exemptions.add(radiusBounds(cx, cz, cells), [cx, cz]);
+  }
+  return (index: number) => {
+    const x = index % gridSize,
+      z = (index - x) / gridSize;
+    if (
+      buildings[index] !== 1 &&
+      !bridges.blocked(item.name, x * cellSize - half, z * cellSize - half)
+    )
+      return false;
+    return !exemptions
+      .at(x, z)
+      ?.some(({ value: [cx, cz] }) => Math.hypot(x - cx, z - cz) * cellSize <= radius);
+  };
 };
 
 interface RoutingContext extends RoadCompileCtx {
@@ -182,16 +141,23 @@ interface RoutingContext extends RoadCompileCtx {
   readonly repulsion: ReturnType<typeof createRoadRepulsion>;
 }
 
-const resolveEntryPath = (ctx: RoutingContext, entry: RoadPath, waypoints: readonly Xz[]) => {
+const resolveEntryPath = (
+  ctx: RoutingContext,
+  entry: RoadPath,
+  waypoints: readonly Xz[],
+  estimate: ReturnType<typeof createRoadBudget>,
+) => {
   const { item } = entry;
   const { kind, grade } = roadTraits(entry);
-  const bridges = ctx.source.bridges
-    .filter((b) => b.onRoad === item.name)
-    .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? item.width }));
+  const bridges = ctx.bridges.owned(item.name);
+  const bridgeReach = indexBridgeReach(bridges);
   const plan = (points: readonly Xz[]) => {
     const repelled = ctx.repulsion(points);
     const blocked = routeBlocker(ctx, item, points);
-    const spline = ctx.route(buildRouteOpts(ctx, entry, points, bridges, blocked, repelled));
+    const spline = ctx.route({
+      ...buildRouteOpts(ctx, entry, points, bridges.length, blocked, repelled),
+      bridgeReach,
+    });
     if (!spline)
       return failWorldLayout(
         ctx.file,
@@ -204,11 +170,14 @@ const resolveEntryPath = (ctx: RoutingContext, entry: RoadPath, waypoints: reado
   const first = plan(waypoints);
   const adjusted = grade ? insertMissedBridgeWaypoints(first, waypoints, bridges) : null;
   if (!adjusted) return first;
+  estimate(entry, adjusted, 'waypoints');
   assertWaypointsClearOfBuildings(item, adjusted, ctx.buildingAt, ctx.file);
   return plan(adjusted);
 };
 
-const prepareEntry = (ctx: RoutingContext, item: RoadItem) => {
+type PreparationContext = Omit<RoutingContext, 'bridges'>;
+
+const prepareEntry = (ctx: PreparationContext, item: RoadItem) => {
   const refs = [item.from, ...item.through, item.to];
   const regime = inferRoadRegime(item, refs, ctx.settlements);
   const { grade } = roadTraits({ item, regime });
@@ -223,21 +192,37 @@ const prepareEntry = (ctx: RoutingContext, item: RoadItem) => {
   };
 };
 
-const routeNetwork = (ctx: RoutingContext) => {
-  const { source, gridSize, cellSize, file } = ctx;
+// The parser stores roads and routes separately. Merge their source positions for
+// diagnostics while retaining roads-first order for routing, grading and output.
+const prepareNetwork = (ctx: PreparationContext, estimate: ReturnType<typeof createRoadBudget>) => {
+  const { roads, routes } = ctx.source;
+  const entries: ReturnType<typeof prepareEntry>[] = [];
+  let i = 0,
+    j = 0;
+  while (i < roads.length || j < routes.length) {
+    const road = roads[i],
+      route = routes[j];
+    const nextRoad = road && (!route || road.span.start.offset <= route.span.start.offset);
+    const entry = prepareEntry(ctx, nextRoad ? roads[i++]! : routes[j++]!);
+    estimate(entry, entry.waypoints, 'waypoints');
+    entries[nextRoad ? i - 1 : roads.length + j - 1] = entry;
+  }
+  return entries;
+};
+
+const routeNetwork = (base: PreparationContext) => {
+  const { source, gridSize, cellSize, file } = base;
   const grid = { size: source.terrain.size, gridSize, cellSize };
   const estimate = createRoadBudget(grid, file);
   const resolved = createRoadBudget(grid, file);
-  const entries = [
-    ...source.roads.map((item) => prepareEntry(ctx, item)),
-    ...source.routes.map((item) => prepareEntry(ctx, item)),
-  ];
-  for (const entry of entries) estimate(entry, entry.waypoints, 'waypoints');
-  return entries.map((entry) => {
-    const path = resolveEntryPath(ctx, entry, entry.waypoints);
+  const entries = prepareNetwork(base, estimate);
+  const ctx = { ...base, bridges: indexRoadBridges(source) };
+  const routed = entries.map((entry) => {
+    const path = resolveEntryPath(ctx, entry, entry.waypoints, estimate);
     resolved(entry, path.pts2d, 'resolved');
     return { ...entry, ...path };
   });
+  return { ctx, routed };
 };
 
 const buildRoadCompileCtx = (
@@ -252,7 +237,7 @@ const buildRoadCompileCtx = (
   cellSize: number,
   file: string,
   caves: readonly WorldCompiledCave[],
-): RoutingContext => ({
+): PreparationContext => ({
   buildingAt: indexRoadBuildings(settlements),
   route: createRoadRouter(gridSize),
   repulsion: createRoadRepulsion(source, gridSize),
@@ -289,7 +274,7 @@ export const compileRoadNetwork = (
   readonly bridgePlans: readonly ResolvedBridgePlan[];
 } => {
   if (!source.roads.length && !source.routes.length) return { roads: [], bridgePlans: [] };
-  const ctx = buildRoadCompileCtx(
+  const base = buildRoadCompileCtx(
     source,
     settlements,
     lockedPads,
@@ -302,7 +287,7 @@ export const compileRoadNetwork = (
     file,
     caves,
   );
-  const routed = routeNetwork(ctx);
+  const { ctx, routed } = routeNetwork(base);
   lockJunctionPlateaus(
     routed,
     heights,
