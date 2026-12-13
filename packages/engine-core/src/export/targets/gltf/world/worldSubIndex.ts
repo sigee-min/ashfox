@@ -55,7 +55,6 @@ const EMPTY_BOUNDS: WorldXzBounds = {
 
 const PORTAL_FLAG_PADDING = 1.5;
 const ROAD_FLAG_PADDING = 1;
-const WATER_LEVEL_PADDING = 0.5;
 
 const includeBounds = (a: WorldXzBounds, b: WorldXzBounds): WorldXzBounds => ({
   minX: Math.min(a.minX, b.minX),
@@ -166,6 +165,12 @@ class WorldSubterraneanIndex {
   private readonly cuts: SubterraneanBins<Cut>;
   private readonly portals: SubterraneanBins<CavePortal>;
   private readonly nodes: SubterraneanBins<CaveNode>;
+  private wet = false;
+
+  get hasWater(): boolean {
+    return this.wet;
+  }
+
   private colliderEnvelope = EMPTY_BOUNDS;
 
   constructor(product: WorldProduct) {
@@ -188,6 +193,7 @@ class WorldSubterraneanIndex {
       previous = segment;
     }
     for (const chamber of cave.chambers) {
+      if (chamber.waterLevel !== undefined) this.wet = true;
       const [x, , z] = chamber.center;
       this.cuts.add(conservativeAround(x, z, chamber.rx, chamber.rz), {
         kind: 'chamber',
@@ -215,7 +221,8 @@ class WorldSubterraneanIndex {
       this.colliderEnvelope,
       padBounds(around(x, z, b.radius), 2),
     );
-    if (cave.waterLevel !== undefined || (cave.connectRoads && !b.branchId)) {
+    if (b.waterLevel !== undefined) this.wet = true;
+    if (cave.connectRoads && !b.branchId) {
       this.nodes.add(conservativeAround(x, z, b.radius + ROAD_FLAG_PADDING), { cave, segment: b });
     }
     if (!a || b.breakBefore) return;
@@ -270,27 +277,6 @@ class WorldSubterraneanIndex {
             segment.radius + ROAD_FLAG_PADDING,
       );
     return 1 | (portal ? 2 : 0) | (road ? 4 : 0);
-  }
-
-  waterLevelAt(x: number, z: number): number {
-    let level = -Infinity;
-    for (const {
-      value: { cave, segment },
-    } of this.nodes.query(around(x, z, 0))) {
-      if (cave.waterLevel === undefined) continue;
-      if (
-        Math.hypot(x - segment.center[0], z - segment.center[2]) <=
-        segment.radius + WATER_LEVEL_PADDING
-      )
-        level = Math.max(level, cave.waterLevel);
-    }
-    for (const { value } of this.cutsNear(x, z, 0)) {
-      if (value.kind !== 'chamber' || value.cave.waterLevel === undefined) continue;
-      const { center, rx, rz } = value.chamber;
-      if (Math.hypot((x - center[0]) / rx, (z - center[2]) / rz) <= 1)
-        level = Math.max(level, value.cave.waterLevel);
-    }
-    return level;
   }
 
   portalsIn(bounds: WorldXzBounds): readonly WorldCavePortal[] {

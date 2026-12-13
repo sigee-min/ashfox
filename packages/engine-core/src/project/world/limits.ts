@@ -63,6 +63,9 @@ export const WORLD_HEIGHT_LIMIT = 512;
 /** Total 1m spline samples across a world's cave trunks and branches, including endpoints. */
 export const WORLD_CAVE_MAX_SAMPLES = 16_384;
 
+/** Two maximum grids of clipped portal and skylight visits, including overlaps. */
+export const WORLD_CAVE_MAX_RASTER_CELLS = 2 * WORLD_GRID_MAX_SAMPLES ** 2;
+
 /** LOD0 chunk column step: one voxel column per this many metres (owned here, used by meshing). */
 export const computeWorldBaseStep = (size: number, chunkSize: number, gridSize: number): number => {
   const cellSize = size / Math.max(1, gridSize - 1);

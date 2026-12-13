@@ -185,12 +185,12 @@ const sampleVaultCut = (
   return sampleSegmentCutAt(value.cave, value.a, value.b, wx, wz, portalBoost);
 };
 
-const visitCutsAtPoint = (
+export const visitCutsAtPoint = (
   product: WorldProduct,
   wx: number,
   wz: number,
   stepM: number,
-  addVault: (cut: VaultCutSample) => void,
+  addVault: (cut: VaultCutSample, owner: Exclude<IndexedCut, IndexedBasement>) => void,
   addBasement?: (interval: [number, number]) => void,
 ): void => {
   const index = subterraneanIndex(product);
@@ -205,20 +205,8 @@ const visitCutsAtPoint = (
       continue;
     }
     const cut = sampleVaultCut(value, wx, wz, boost, getBoostedCaves);
-    if (cut) addVault(cut);
+    if (cut) addVault(cut, value);
   }
-};
-
-/** Collects raw cave/chamber vault cuts intersecting `(wx, wz)`. */
-export const collectVaultCutsAtPoint = (
-  product: WorldProduct,
-  wx: number,
-  wz: number,
-  stepM = 1,
-): readonly VaultCutSample[] => {
-  const out: VaultCutSample[] = [];
-  visitCutsAtPoint(product, wx, wz, stepM, (cut) => out.push(cut));
-  return out;
 };
 
 /** Merges raw `[floorY, ceilingY]` cave + basement intervals at `(wx, wz)`. */
