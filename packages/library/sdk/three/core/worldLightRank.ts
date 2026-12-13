@@ -31,6 +31,13 @@ interface LightSelectionScratch {
 const LIGHT_BIN_METRES = 24;
 /** Lights within this camera distance hold a slot; they fade out over the last stretch. */
 export const LIGHT_ACTIVE_RANGE_M = 84;
+const LIGHT_BIN_SPAN = Math.ceil((2 * LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
+
+function supportedLightPosition({ x, y, z }: THREE.Vector3): boolean {
+  const limit = Number.MAX_SAFE_INTEGER - LIGHT_ACTIVE_RANGE_M;
+  return Math.abs(x) <= limit && Math.abs(y) <= limit && Math.abs(z) <= limit;
+}
+
 const OUTDOOR_RADIUS_SCALE = 1.65;
 const INTERIOR_RADIUS_SCALE = 1.25;
 /**
@@ -55,12 +62,14 @@ export function isLightPosition(value: unknown): value is AshfoxWorldNightLight[
   );
 }
 
+type LightField = 'nightLights' | 'interiorLights' | 'subterraneanLights';
+
 /**
  * Rejects a manifest light the pool cannot rank: JSON is not type-checked, so a manifest from an
  * older compiler can lack `fixture` (or name one this runtime does not know) and would otherwise
  * rank on a NaN score. Recompile the world to regenerate its lights.
  */
-function worldLightWeight(light: AshfoxWorldNightLight, field: string): number {
+function worldLightWeight(light: AshfoxWorldNightLight, field: LightField): number {
   const name = `World light "${String(light.id)}" in worldState.${field}`;
   if (light.fixture === undefined)
     throw new Error(`${name} is missing "fixture"; recompile the world manifest`);
@@ -92,21 +101,39 @@ function encloses(source: ScheduledLight, { x, y, z }: THREE.Vector3): boolean {
   return x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
 }
 
-export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
-  const bins = new Map<number, Map<number, RankedLight[]>>();
-  let binCount = 0;
-  const buildingFixtures = new Set<string>();
-  const buildingIds = new Set<string>();
-  const insert = (data: AshfoxWorldNightLight, outdoor: boolean, field: string) => {
+interface PreparedFixture {
+  readonly data: AshfoxWorldNightLight;
+  readonly weight: number;
+  readonly key: string | undefined;
+}
+
+/** Consume even one-shot batches completely before touching bins or building membership. */
+function prepareFixtures(
+  lights: Iterable<AshfoxWorldNightLight>,
+  field: LightField,
+): PreparedFixture[] {
+  const batch: PreparedFixture[] = [];
+  for (const data of lights) {
     const weight = worldLightWeight(data, field);
     if (
       !isLightPosition(data.position) ||
       !hasLightPower(data) ||
       !Number.isFinite(data.flicker ?? 0)
     )
-      return;
-    if (data.sourceKind === 'building') {
-      const key = mountedFixtureKey(data);
+      continue;
+    const key = data.sourceKind === 'building' ? mountedFixtureKey(data) : undefined;
+    batch.push({ data, weight, key });
+  }
+  return batch;
+}
+
+export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
+  const bins = new Map<number, Map<number, RankedLight[]>>();
+  let binCount = 0;
+  const buildingFixtures = new Set<string>();
+  const buildingIds = new Set<string>();
+  const insert = ({ data, weight, key }: PreparedFixture, outdoor: boolean) => {
+    if (key !== undefined) {
       if (buildingFixtures.has(key)) return;
       buildingFixtures.add(key);
       buildingIds.add(data.id);
@@ -134,15 +161,18 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     }
     bin.push(candidate);
   };
-  for (const light of state?.nightLights ?? []) insert(light, true, 'nightLights');
-  for (const light of state?.interiorLights ?? []) insert(light, false, 'interiorLights');
-  for (const light of state?.subterraneanLights ?? []) insert(light, false, 'subterraneanLights');
+  const add = (lights: Iterable<AshfoxWorldNightLight>, field: LightField) => {
+    for (const fixture of prepareFixtures(lights, field)) insert(fixture, field === 'nightLights');
+  };
+  add(state?.nightLights ?? [], 'nightLights');
+  add(state?.interiorLights ?? [], 'interiorLights');
+  add(state?.subterraneanLights ?? [], 'subterraneanLights');
   return {
     bins,
     hasLights: () => binCount > 0,
     hasBuildingLight: (id: string) => buildingIds.has(id),
     addInteriorLights(lights: Iterable<AshfoxWorldNightLight>) {
-      for (const light of lights) insert(light, false, 'interiorLights');
+      add(lights, 'interiorLights');
     },
   };
 }
@@ -211,6 +241,39 @@ export function findRankedLight(
   return undefined;
 }
 
+function rankLightBin(
+  bin: readonly RankedLight[],
+  position: THREE.Vector3,
+  forward: THREE.Vector3,
+  count: number,
+  outdoorLevel: number,
+  { ranked, reserved }: LightSelectionScratch,
+  reserve: number,
+  order: number,
+): number {
+  for (let i = 0; i < bin.length; i += 1) {
+    const entry = bin[i]!;
+    const source = entry.source;
+    if (source.outdoor && outdoorLevel <= 0) continue;
+    const [x, y, z] = source.data.position;
+    const dx = position.x - x;
+    const dy = position.y - y;
+    const dz = position.z - z;
+    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (distance >= LIGHT_ACTIVE_RANGE_M) continue;
+    const weight = source.weight * viewWeight(source, position, forward, distance);
+    entry.distance = distance;
+    entry.score = distance / weight;
+    entry.order = order++;
+    entry.shadowed = false;
+    insertLightRank(ranked, entry, count, compareLightRank);
+    if (!source.outdoor && distance <= effectiveLightRadius(source) && encloses(source, position)) {
+      insertLightRank(reserved, entry, reserve, compareLightReserve);
+    }
+  }
+  return order;
+}
+
 /** Rank nearby fixtures by weighted distance, reserving slots for the viewer's own enclosure. */
 export function rankNearbyLights(
   lightIndex: ReturnType<typeof binWorldLights>,
@@ -219,47 +282,22 @@ export function rankNearbyLights(
   count: number,
   outdoorLevel: number,
   scratch: LightSelectionScratch,
-): LightRanking {
+): LightRanking | undefined {
   const { ranked, reserved, selected } = scratch;
   ranked.size = reserved.size = selected.size = 0;
   if (count === 0 || !lightIndex.hasLights()) return selected;
-  const reach = LIGHT_ACTIVE_RANGE_M;
-  const minX = Math.floor((position.x - reach) / LIGHT_BIN_METRES);
-  const maxX = Math.floor((position.x + reach) / LIGHT_BIN_METRES);
-  const minZ = Math.floor((position.z - reach) / LIGHT_BIN_METRES);
-  const maxZ = Math.floor((position.z + reach) / LIGHT_BIN_METRES);
+  if (!supportedLightPosition(position)) return undefined;
+  const minX = Math.floor((position.x - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
+  const minZ = Math.floor((position.z - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
   const reserve = Math.min(count, Math.max(1, Math.floor(count / LOCAL_RESERVE_SHARE)));
   let order = 0;
-  for (let bx = minX; bx <= maxX; bx += 1) {
-    const row = lightIndex.bins.get(bx);
+  for (let dx = 0; dx <= LIGHT_BIN_SPAN; dx += 1) {
+    const row = lightIndex.bins.get(minX + dx);
     if (!row) continue;
-    for (let bz = minZ; bz <= maxZ; bz += 1) {
-      const bin = row.get(bz);
-      if (!bin) continue;
-      for (let i = 0; i < bin.length; i += 1) {
-        const entry = bin[i]!;
-        const source = entry.source;
-        if (source.outdoor && outdoorLevel <= 0) continue;
-        const [x, y, z] = source.data.position;
-        const dx = position.x - x;
-        const dy = position.y - y;
-        const dz = position.z - z;
-        const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (distance >= reach) continue;
-        const weight = source.weight * viewWeight(source, position, forward, distance);
-        entry.distance = distance;
-        entry.score = distance / weight;
-        entry.order = order++;
-        entry.shadowed = false;
-        insertLightRank(ranked, entry, count, compareLightRank);
-        if (
-          !source.outdoor &&
-          distance <= effectiveLightRadius(source) &&
-          encloses(source, position)
-        ) {
-          insertLightRank(reserved, entry, reserve, compareLightReserve);
-        }
-      }
+    for (let dz = 0; dz <= LIGHT_BIN_SPAN; dz += 1) {
+      const bin = row.get(minZ + dz);
+      if (bin)
+        order = rankLightBin(bin, position, forward, count, outdoorLevel, scratch, reserve, order);
     }
   }
   for (let i = 0; i < reserved.size; i += 1) {
@@ -290,6 +328,7 @@ export function selectNearbyLights(
     outdoorLevel,
     createLightSelectionScratch(count),
   );
+  if (!selected) return [];
   return Array.from({ length: selected.size }, (_, i) => {
     const { source, distance, score } = selected.values[i]!;
     return { source, distance, score };
