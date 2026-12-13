@@ -22,6 +22,8 @@ import {
   testKnightFlipbookCapture,
 } from './support/armorcapture';
 import { verifyTexturePatches, type TexturePatch } from './support/texturegrade';
+import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
+import { worldIntent } from '../../src/observe/worldView';
 import { captureWorldFrames } from './support/worldcapture';
 import { measureFrame, verifyLitStreet } from './support/nightgrade';
 import {
@@ -156,18 +158,30 @@ const WORLD_TEXTURE_VIEWS: Readonly<Record<string, WorldTextureView>> = {
 
 /** Renders one District view in-process. */
 const testWorldTextures = async (viewName: string): Promise<void> => {
-  const { patches, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
+  const { patches, fovDeg, ...view } = WORLD_TEXTURE_VIEWS[viewName]!;
   const source = streetFile('district');
   const [frame] = await captureWorldFrames(
     source,
-    () => [
-      {
-        ...view,
-        look: resolveWorldObservationLook({}),
-        width: 1152,
-        height: 720,
-      },
-    ],
+    ({ product }) => {
+      assert.equal(product?.kind, 'world');
+      const resolvedLook = product.world.look;
+      const resolvedCamera = testCameraResolver().resolve(
+        'world_preview',
+        resolvedLook.exposureEv,
+        {
+          fov: fovDeg,
+        },
+      );
+      return [
+        {
+          ...view,
+          ...worldIntent({ resolvedCamera, resolvedLook }),
+          look: resolveWorldObservationLook({}),
+          width: 1152,
+          height: 720,
+        },
+      ];
+    },
     { atlasAudit: true },
   );
   png(frame!, 1152, 720);

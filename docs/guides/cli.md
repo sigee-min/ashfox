@@ -24,7 +24,6 @@ There is no `export`, `clean`, or automatic game-install command.
 ## First-run commands
 
 <!-- ashfox:availability -->
-
 The stable CLI includes help, version, environment checks and offline starter creation.
 <!-- ashfox:availability-end -->
 
