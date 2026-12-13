@@ -1,4 +1,4 @@
-import { headerSection } from './header';
+import { bracketArmDepth, headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
@@ -70,7 +70,7 @@ const emitBracketArm = (
       backSkip | DIR_BIT.up,
     ]);
   }
-  const armD = Math.min(9.5, c.projection - 2);
+  const armD = bracketArmDepth(c.projection);
   return (
     emitOutwardBox(t, pos, op.wall, [
       dHi,

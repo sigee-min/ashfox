@@ -1,5 +1,5 @@
 import { nativeVoxelAt } from '../gridQuery';
-import { headerSection } from './header';
+import { headerAccentDepth, headerSection } from './header';
 import { OPPOSITE } from '../gridQuery';
 import type { StructureOpeningMeta } from '../contract';
 import { emitRuns } from '../mesh/greedyMask';
@@ -171,7 +171,7 @@ const emitHeaderCrown = (
   if (o.headerStyle === 'beveled_frame' && prof.family === 'scifi' && prof.accentTile) {
     count += emitOutwardBox(t, pos, op.wall, [
       dTop,
-      d - 0.2,
+      headerAccentDepth(d),
       rx0,
       rx1,
       4.2,

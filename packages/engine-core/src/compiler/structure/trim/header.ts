@@ -1,6 +1,6 @@
-import type { TrimProfile } from './trimProfile';
+import type { FacadeCraftSlots } from './trimSlotPresets';
 
-export const headerSection = (o: TrimProfile['slots']['opening']) => {
+export const headerSection = (o: FacadeCraftSlots['opening']) => {
   const depth = o.headerDepth;
   switch (o.headerStyle) {
     case 'timber_lintel':
@@ -41,3 +41,7 @@ export const headerSection = (o: TrimProfile['slots']['opening']) => {
       };
   }
 };
+
+export const headerAccentDepth = (depth: number): number => depth - 0.2;
+
+export const bracketArmDepth = (projection: number): number => Math.min(9.5, projection - 2);
