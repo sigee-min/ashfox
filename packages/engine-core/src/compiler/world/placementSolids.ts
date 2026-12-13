@@ -13,6 +13,22 @@ import { WorldSpatialBins } from './spatialBins';
 import { buildingAt } from './village/shell';
 
 type Point = PlacementBox['position'];
+export interface SupportColumn {
+  readonly x: number;
+  readonly z: number;
+  readonly height: number;
+}
+export const civilBox = (x: number, y: number, z: number): PlacementBox => ({
+  position: [x + 0.5, y, z + 0.5],
+  facingDeg: 0,
+  footprint: [1, 1],
+});
+
+interface Support {
+  readonly box: PlacementBox;
+  readonly top: number;
+  readonly alias: string;
+}
 interface Building {
   readonly placement: WorldCompiledPlacement;
   readonly structureRef: WorldStructureRef;
@@ -98,11 +114,33 @@ const structuresOverlap = (a: Building, b: Building): boolean => {
 /** Static structures keep their sparse voxel grids. Only the intersecting patch is inspected. */
 export class PlacementSolids {
   private readonly buildings = new WorldSpatialBins<Building>(16);
-  add(placement: WorldCompiledPlacement, structureRef: WorldStructureRef) {
+  private readonly supports = new WorldSpatialBins<Support>(16);
+
+  add(
+    placement: WorldCompiledPlacement,
+    structureRef: WorldStructureRef,
+    columns: Iterable<SupportColumn> = [],
+  ) {
     const entry = { placement, structureRef };
     const bounds = placementBounds(placement);
     const conflict = this.buildings.findFirst(bounds, (b) => structuresOverlap(entry, b));
     if (conflict) return conflict.placement.alias;
+    // A raised kit can clear a lower neighbour while its mandatory masonry cuts through it.
+    // Check both placement orders before publishing any part of this candidate.
+    const prior = this.supports.findFirst(bounds, ({ box, top }) =>
+      intersects(entry, box, box.position[1], top),
+    );
+    if (prior) return prior.alias;
+    const pending: Support[] = [];
+    const top = placement.position[1];
+    for (const { x, z, height } of columns) {
+      if (height >= top) continue;
+      const box = civilBox(x, height, z);
+      const obstacle = this.conflict(box, height, top);
+      if (obstacle) return obstacle;
+      pending.push({ box, top, alias: placement.alias });
+    }
+    for (const support of pending) this.supports.add(placementBounds(support.box), support);
     this.buildings.add(bounds, entry);
     return null;
   }

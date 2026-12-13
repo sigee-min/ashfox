@@ -1,7 +1,7 @@
 import type { WorldCompiledPlacement, WorldStructureRef, WorldZ3VoxelBlock } from './contract';
 import { stampGeometry } from './stampShape';
 import { planBlockStamp, type StampCatalog } from './worldTreePlan';
-import { PlacementSolids } from './placementSolids';
+import { civilBox, PlacementSolids, type SupportColumn } from './placementSolids';
 import type { PlacementGeometry } from './placementShape';
 import {
   columnAddress,
@@ -110,11 +110,7 @@ export class PlacementResolver {
     const issues: string[] = [];
     const civilBlocks: WorldZ3VoxelBlock[] = [];
     for (const b of blocks) {
-      const box: PlacementBox = {
-        position: [b.x + 0.5, b.y, b.z + 0.5],
-        facingDeg: 0,
-        footprint: [1, 1],
-      };
+      const box = civilBox(b.x, b.y, b.z);
       const [bottom, top] = civilInterval(b);
       const source = b.kind + '/' + b.ownerId;
       const conflict = this.solids.conflict(box, bottom, top);
@@ -136,6 +132,7 @@ export class PlacementResolver {
     p: WorldCompiledPlacement,
     ref: WorldStructureRef | undefined,
     padElevation?: number,
+    supports?: Iterable<SupportColumn>,
   ): string | null {
     const source = p.settlement + '.' + p.alias;
     const error = this.frameViolation(source, p, padElevation);
@@ -149,7 +146,7 @@ export class PlacementResolver {
     const [w, , d] = (ref.grid ?? ref).size;
     if (w !== p.footprint[0] || d !== p.footprint[1])
       return placementError(source, cell, 'structure footprint mismatch');
-    const conflict = this.solids.add(p, ref);
+    const conflict = this.solids.add(p, ref, supports);
     return conflict ? placementError(source, cell, 'intrudes into ' + conflict) : null;
   }
 

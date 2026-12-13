@@ -246,6 +246,32 @@ const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
 });
 
 {
+  // A high tower clears the gate, but its supports would pierce the lintel.
+  const ref = { id: 'piece', size: [1, 2, 1] } as const;
+  const piece = (alias: string, y: number) =>
+    ({
+      settlement: 'fort',
+      structure: ref.id,
+      alias,
+      position: [0.5, y, 0.5],
+      footprint: [1, 1],
+      facingDeg: 0,
+      padElevation: y,
+      maxClearanceDelta: 0,
+    }) as const;
+  const gate = piece('gate', 5);
+  const tower = piece('tower', 9);
+  const columns = [{ x: 0, z: 0, height: 5 }];
+  const first = new PlacementResolver(flatColumns());
+  assert.equal(first.reserveStructure(gate, ref), null);
+  assert.match(first.reserveStructure(tower, ref, undefined, columns)!, /intrudes into gate/);
+  assert.equal(first.reserveStructure(tower, ref), null, 'rejection leaves no tower behind');
+  const second = new PlacementResolver(flatColumns());
+  assert.equal(second.reserveStructure(tower, ref, undefined, columns), null);
+  assert.match(second.reserveStructure(gate, ref)!, /intrudes into tower/);
+}
+
+{
   // Both cells beside the seam belong to each post, but only at the joint.
   const resolver = new PlacementResolver(flatColumns());
   const post = { footprint: [1, 2], pivot: [0, 0, 0], height: 4 } as const;

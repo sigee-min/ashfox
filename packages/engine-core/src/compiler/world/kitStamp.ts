@@ -10,7 +10,7 @@ import {
 import type { ColumnGrid } from './columnGrid';
 import type { WorldCompiledSettlement, WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldCompiledFortification, WorldKitStamp } from './contractCivil';
-import { snapCardinalDeg } from './village/contract';
+import { distToSegment2d, snapCardinalDeg } from './village/contract';
 
 /**
  * Resolves an imported kit structure alias (`fort_gatehouse`, `bridge_arch.deck_slice`, ...)
@@ -107,6 +107,8 @@ const fitFort = (
       reason = resolver.reserveStructure(
         { ...stamp, alias, settlement: owner, padElevation: baseY, maxClearanceDelta: 0 },
         ref,
+        undefined,
+        kitColumns(grid, stamp),
       );
       if (reason) continue;
       stamps.push(stamp);
@@ -125,7 +127,16 @@ const fitFort = (
   };
   const gatehouses = fort.gatehouses.map(fit);
   const towers = fort.towers.map(fit);
-  return { ...fort, gatehouses, towers, kit: stamps };
+  // Route each opening through its resolved portal, keeping the curtain endpoints fixed.
+  const perimeter = [...fort.perimeter];
+  fort.gatehouses.forEach(({ pos }, i) => {
+    const distances = perimeter.map((a, j) =>
+      distToSegment2d(pos, a, perimeter[(j + 1) % perimeter.length]!),
+    );
+    const edge = distances.indexOf(Math.min(...distances));
+    perimeter.splice(edge + 1, 0, gatehouses[i]!.pos);
+  });
+  return { ...fort, perimeter, gatehouses, towers, kit: stamps };
 };
 
 export const attachFortKits = (
