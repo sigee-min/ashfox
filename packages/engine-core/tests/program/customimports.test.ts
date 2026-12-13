@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict';
+import { sealModelWorkspace } from '../../src/compiler/directory/modelWorkspace';
+import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
+import { DEFAULT_WORKSPACE_LIMITS } from '../../src/project/workspace';
+import {
+  emptyWorkspaceLock,
+  projectLocalWorkspaceLock,
+  sealWorkspaceCandidate,
+} from '../../src/project/workspace/seal';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
 
@@ -183,3 +191,30 @@ const referencedHouse = house
 const directGrid = compilePost(house);
 assert.equal(directGrid.customPlacements.length, 1);
 assert.deepEqual(compilePost(referencedHouse), directGrid);
+
+// A local module goes through the same seal with or without directory selection.
+{
+  const path = 'rig.ashfox';
+  const { manifest, packages } = buildStandaloneWorkspace({ entries: [], filePaths: [path] });
+  const lock = emptyWorkspaceLock();
+  const projected = projectLocalWorkspaceLock({ ...manifest, packages: [] }, new Map(), new Map());
+  assert.deepEqual(projected, { ok: true, value: lock });
+  assert.notEqual(lock.packages, emptyWorkspaceLock().packages);
+  for (const source of [rig, 'invalid']) {
+    const files = [{ path, source }];
+    const local = sealWorkspaceCandidate(
+      { manifest, files: [], lock },
+      files,
+      manifest,
+      DEFAULT_WORKSPACE_LIMITS,
+    );
+    const selected = sealModelWorkspace(packages, files, new Set());
+    assert.deepEqual(selected, local);
+    assert.equal(selected.ok, source === rig);
+    if (selected.ok) {
+      assert.equal(selected.value.lock.packages.length, 1);
+      assert.deepEqual({ ...selected.value.lock, packages: [] }, lock);
+    }
+    assert.deepEqual(lock.packages, []);
+  }
+}

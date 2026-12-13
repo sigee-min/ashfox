@@ -210,6 +210,8 @@ const workspaceLock = (packages: readonly LockedPackage[]): WorkspaceLock => ({
   packages,
 });
 
+export const emptyWorkspaceLock = (): WorkspaceLock => workspaceLock([]);
+
 const assembleWorkspaceLock = (
   local: readonly LockedPackage[],
   embedded: readonly LockedPackage[],
