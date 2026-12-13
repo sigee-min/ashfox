@@ -288,3 +288,24 @@ export const resolveTriangleWaterBody = (
   const marine = triangleMarineFraction(buf.depth, vertCount, a, b, c);
   return resolveWaterBodyIndexAt(product, cx, cy, cz, isCasc, marine);
 };
+
+/** Motion is sampled before choosing a triangle material. The continuous
+ * estuary field interpolates the two physical regimes at the same XYZ. */
+export const sampleWaterMotion = (
+  product: WorldProduct,
+  x: number,
+  y: number,
+  z: number,
+  marine: number,
+) => {
+  const bodies = product.water;
+  const idx = getWaterBodyIndex(product);
+  const sea = bodies[idx.seaIndex];
+  const offshore = sea && Math.max(Math.abs(x), Math.abs(z)) > product.heightfield.size / 2;
+  const fresh = offshore ? sea : bodies[resolveWaterBodyIndexAt(product, x, y, z, false, 0)];
+  // Large inland lakes use the swell kernel but retain their own motion.
+  const weight = sea && (fresh?.kind === 'stream' || fresh?.kind === 'river') ? marine : 0;
+  const blend = (key: 'waveScale' | 'choppiness' | 'flowSpeedScale', neutral: number) =>
+    (fresh?.[key] ?? neutral) * (1 - weight) + (sea?.[key] ?? neutral) * weight;
+  return [blend('waveScale', 1), blend('choppiness', 0.35), blend('flowSpeedScale', 1)] as const;
+};

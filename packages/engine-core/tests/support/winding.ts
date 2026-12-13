@@ -279,6 +279,7 @@ export interface GlbWaterVertex {
   readonly fz: number;
   readonly cascX: number;
   readonly cascY: number;
+  readonly motion?: readonly [number, number, number];
 }
 
 /** Converts greedy water buffers directly into decoded `GlbWaterVertex` entries. */
@@ -305,6 +306,7 @@ export const waterBufToVertices = (buf: GreedyMeshBuffers): GlbWaterVertex[] => 
 export const readGlbWaterVertices = (
   glb: Uint8Array,
   nodeSuffix = '_LOD0_water',
+  triangles?: number[],
 ): GlbWaterVertex[] => {
   const { json, bin } = parseGlb(glb);
   const wIdx = (json.nodes ?? []).findIndex((n) => n.name?.endsWith(nodeSuffix));
@@ -315,12 +317,20 @@ export const readGlbWaterVertices = (
   for (const prim of json.meshes![meshIdx]!.primitives) {
     const pos = readAccessor(json, bin, prim.attributes.POSITION!);
     applyNodeChainToPositions(json.nodes ?? [], meshIdx, pos);
+    const position = json.accessors![prim.attributes.POSITION!]!;
+    assert.equal(position.componentType, 5122);
+    assert.equal(position.normalized, true);
+    assert.equal(json.accessors![prim.attributes.TEXCOORD_1!]!.componentType, 5126);
     const uv1 = readAccessor(json, bin, prim.attributes.TEXCOORD_1!);
+    const motion = readAccessor(json, bin, prim.attributes._WATER_MOTION!);
+    if (triangles)
+      for (const i of readAccessor(json, bin, prim.indices!)) triangles.push(i + out.length);
     const dep = readAccessor(json, bin, prim.attributes._WATER_DEPTH!);
     const cas = readAccessor(json, bin, prim.attributes._WATER_CASCADE!);
     for (let i = 0; i < dep.length; i += 1) {
       const { depth, marine } = unpackWaterDepth(dep[i]!);
       out.push({
+        motion: [motion[i * 3]!, motion[i * 3 + 1]!, motion[i * 3 + 2]!],
         x: pos[i * 3]!,
         y: pos[i * 3 + 1]!,
         z: pos[i * 3 + 2]!,
@@ -345,15 +355,17 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
 export const evalWaterGerstner = (
   v: GlbWaterVertex,
   timeSec = 0.73,
-  waveHeight = 1.5,
+  waveHeight = v.motion?.[0] ?? 1.5,
 ): readonly [number, number, number] => {
-  const casc = v.cascX >= 0.5 || v.cascY > 0 ? 1 : Math.min(1, Math.max(0, v.cascX * 2));
+  timeSec *= v.motion?.[2] ?? 1;
+  const chop = Math.min(3, Math.max(0.15, (v.motion?.[1] ?? 0.35) / 0.35));
+  const casc = Math.min(1, Math.max(0, v.cascY * 20, v.cascX * 2));
   const waveScale = smoothstep(0.05, 0.95, Math.max(v.depth, 0)) * (1 - casc) * waveHeight;
   const flowLen = Math.hypot(v.fx, v.fz);
   const oceanW = v.marine * waveScale;
   const riverW = (1 - v.marine) * smoothstep(0.02, 0.35, flowLen) * waveScale;
   let [dx, dy, dz] = [0, 0, 0];
-  if (oceanW > 0.002) {
+  if (oceanW > 0) {
     const base = 0.032 * oceanW;
     for (const [nx, nz, k, c, st, amp, sp] of [
       [0.860129, 0.510077, 0.46542113, 4.591044, 0.22, base * 0.48, 1.0],
@@ -361,19 +373,24 @@ export const evalWaterGerstner = (
       [-0.769039, 0.639201, 1.61107316, 2.467612, 0.14, base * 0.2, 1.32],
     ] as const) {
       const ph = k * (nx * v.x + nz * v.z - c * timeSec * sp);
-      const q = st / Math.max(k * amp, 0.001);
-      dx += nx * q * amp * Math.cos(ph);
+      const lateral =
+        (st / k) *
+        smoothstep(0.05, 0.95, v.depth) *
+        (1 - casc) *
+        Math.min(1, waveHeight * chop) *
+        v.marine;
+      dx += nx * lateral * Math.cos(ph);
       dy += amp * Math.sin(ph);
-      dz += nz * q * amp * Math.cos(ph);
+      dz += nz * lateral * Math.cos(ph);
     }
   }
-  if (riverW > 0.002 && flowLen > 0.001) {
+  if (riverW > 0 && flowLen > 0.001) {
     const [dxF, dzF] = [v.fx / flowLen, v.fz / flowLen];
     const along = v.x * dxF + v.z * dzF;
     const across = v.x * -dzF + v.z * dxF;
     const ph0 = along * 2.4 - timeSec * 3.8 + across * 1.1;
     const ph1 = along * 4.3 - timeSec * 5.2 - across * 1.7;
-    dy += (Math.sin(ph0) * 0.62 + Math.sin(ph1) * 0.38) * 0.011 * riverW;
+    dy += (Math.sin(ph0) * 0.62 + Math.sin(ph1) * 0.38) * 0.011 * riverW * chop;
   }
   return [v.x + dx, v.y + dy, v.z + dz];
 };

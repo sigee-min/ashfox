@@ -14,7 +14,11 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
 import type { GreedyMeshBuffers } from './worldBuffer';
-import { hasDistinctWaterLooks, resolveTriangleWaterBody } from './worldWaterBody';
+import {
+  sampleWaterMotion,
+  hasDistinctWaterLooks,
+  resolveTriangleWaterBody,
+} from './worldWaterBody';
 
 /** One ripple tile per this many world metres on every water face (128 px / 8 m = 16 px/m). */
 const WATER_UV_METRES = WORLD_WATER_TUNING.uvMetres;
@@ -169,6 +173,7 @@ const compileWaterPrimitive = (
   writer: GltfBinaryWriter,
   buf: GreedyMeshBuffers,
   material: number,
+  product: WorldProduct | undefined,
 ): GltfPrimitive => {
   const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
   const uv1 = buf.uv1 && buf.uv1.length > 0 ? buf.uv1 : undefined;
@@ -199,11 +204,19 @@ const compileWaterPrimitive = (
     cascade,
     skyAccess,
     skyExposure,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    product
+      ? (x, y, z, packed) => sampleWaterMotion(product, x, y, z, packed - Math.floor(packed))
+      : undefined,
   );
 };
 
 /** Per-body split of a chunk or horizon water buffer into surface and cascade primitives. */
 export interface WaterBodySlice {
+  readonly product: WorldProduct | undefined;
   readonly bodyIndex: number;
   readonly isCascade: boolean;
   readonly buf: GreedyMeshBuffers;
@@ -222,7 +235,7 @@ export interface WaterBodyMaterialIndices {
   readonly cascade: number;
 }
 
-interface WaterBodyBucket extends WaterBodySlice {
+interface WaterBodyBucket extends Omit<WaterBodySlice, 'product'> {
   readonly map: Map<number, number>;
 }
 
@@ -259,7 +272,7 @@ export const splitWaterBuffersByBody = (
   if (!buf || buf.indices.length === 0) return [];
   const lookProduct = product && hasDistinctWaterLooks(product) ? product : undefined;
   const hasCasc = hasWaterCascadeGeometry(buf);
-  if (!lookProduct && !hasCasc) return [{ bodyIndex: 0, isCascade: false, buf }];
+  if (!lookProduct && !hasCasc) return [{ product, bodyIndex: 0, isCascade: false, buf }];
   const hasCascAttr = Boolean(buf.cascade && buf.cascade.length === buf.positions.length);
   const uvs = waterPlanarUvs(buf.positions, buf.normals, buf.uvs);
   const vertCount = buf.positions.length / 3;
@@ -282,6 +295,7 @@ export const splitWaterBuffersByBody = (
   return [...buckets.entries()]
     .sort((x, y) => x[0] - y[0])
     .map(([, v]) => ({
+      product,
       bodyIndex: v.bodyIndex,
       isCascade: v.isCascade,
       buf: v.buf,
@@ -320,7 +334,7 @@ export const compileWaterBodyPrimitives = (
     const mats = bodyMats.get(s.bodyIndex);
     if (!mats) continue;
     const matIdx = s.isCascade ? (mats.cascade >= 0 ? mats.cascade : mats.surface) : mats.surface;
-    if (matIdx >= 0) prims.push(compileWaterPrimitive(writer, s.buf, matIdx));
+    if (matIdx >= 0) prims.push(compileWaterPrimitive(writer, s.buf, matIdx, s.product));
   }
   return prims;
 };

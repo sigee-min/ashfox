@@ -106,6 +106,7 @@ export function applyWaterUniformConfig(
   worldFlowSpeed?: number,
 ): void {
   const d = WORLD_WATER_DEFAULT_SETTINGS;
+  uniforms.uMotionSpeed!.value = worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed;
   uniforms.uFlowSpeed!.value =
     (worldFlowSpeed ?? cfg?.flowSpeed ?? d.flowSpeed) * (resolved ? resolved.flowSpeedScale : 1);
   uniforms.uClarity!.value = resolved ? resolved.clarity : d.clarity;
@@ -180,6 +181,7 @@ export function createAshfoxWaterMaterial(
     side: THREE.DoubleSide,
     uniforms: {
       uTime: { value: 0 },
+      uMotionSpeed: { value: d.flowSpeed },
       uFlowSpeed: { value: d.flowSpeed },
       uClarity: { value: d.clarity },
       uWaveHeight: { value: d.waveHeight },

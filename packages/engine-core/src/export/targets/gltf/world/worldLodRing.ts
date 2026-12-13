@@ -1,16 +1,12 @@
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
-import { smoothstep } from '@ashfox/internal-contracts';
+import { fbm2d } from '../../../../compiler/world/noise';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import {
-  fbm2d,
-  ridgedMultifractal2d,
-  sampleGridBilinear,
-  warpedRidged2d,
-} from '../../../../compiler/world/noise';
-import { worldHorizonOuterHalf } from '../../../../project/world/limits';
+
 import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
-import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
+import { sampleOuterHeight, outerChunkSubSteps, oceanExtent } from './worldOceanBed';
+import { appendOceanTile } from './worldOceanMesh';
+import type { GreedyMeshBuffers } from './worldBuffer';
 
 /**
  * Chunk LOD rings: distance is measured from the camera to the nearest point of the chunk's
@@ -98,74 +94,6 @@ const SLOT_SAND = ATLAS_SLOT_ALBEDO[atlasSlotIndex('beach_sand')]!;
 const SLOT_PEBBLE = ATLAS_SLOT_ALBEDO[atlasSlotIndex('riverbed_pebble')]!;
 const SLOT_DIRT = ATLAS_SLOT_ALBEDO[atlasTileIndex('dirt')]!;
 
-const sampleBorderHeight = (hf: WorldProduct['heightfield'], wx: number, wz: number): number => {
-  const half = hf.size * 0.5;
-  const cx = Math.max(-half, Math.min(half, wx));
-  const cz = Math.max(-half, Math.min(half, wz));
-  return sampleGridBilinear(hf.heights, hf.gridSize, hf.size, cx, cz);
-};
-
-const outerOceanColumnHeight = (
-  hf: WorldProduct['heightfield'],
-  seed: number,
-  wx: number,
-  wz: number,
-  edgeDist: number,
-  borderH: number,
-): number => {
-  const seaFloor = hf.oceanFloor;
-  const nearBlend = smoothstep(0, 48, edgeDist);
-  const farBlend = smoothstep(420, 1080, edgeDist);
-  if (farBlend <= 1e-4) {
-    return Math.round(borderH * (1 - nearBlend) + seaFloor * nearBlend);
-  }
-  const contMask = smoothstep(0.08, 0.52, fbm2d(wx * 0.0017, wz * 0.0017, seed + 2203, 3));
-  const ridge = warpedRidged2d(wx, wz, 0.0026, seed + 2411, 90, 4);
-  const farPeak = seaFloor + contMask * farBlend * (35 + ridge * 195);
-  return Math.round(borderH * (1 - nearBlend) + farPeak * nearBlend);
-};
-
-const outerLandlockedColumnHeight = (
-  hf: WorldProduct['heightfield'],
-  seed: number,
-  wx: number,
-  wz: number,
-  edgeDist: number,
-  borderH: number,
-): number => {
-  const half = hf.size * 0.5;
-  const reliefSpan = Math.max(140, (hf.heightMax - hf.seaLevel) * 1.35);
-  const ridge = warpedRidged2d(wx, wz, 0.0024, seed + 1409, 110, 5);
-  const spur = ridgedMultifractal2d(wx * 0.0058, wz * 0.0058, seed + 1877, 4);
-  const valleyRoll = fbm2d(wx * 0.0018, wz * 0.0018, seed + 1601, 3) * 0.5 + 0.5;
-  const mountainH = hf.seaLevel + 18 + valleyRoll * 42 + (ridge * 0.72 + spur * 0.28) * reliefSpan;
-  const passOpen =
-    wz > half && Math.abs(wx) < half * 0.55
-      ? 1 - 0.55 * (1 - smoothstep(0.15, 0.55, Math.abs(wx) / half)) * smoothstep(260, 40, edgeDist)
-      : 1;
-  const farTarget = mountainH * passOpen;
-  const blend = smoothstep(0, Math.min(110, hf.size * 0.45), edgeDist);
-  const raw = borderH * (1 - blend) + farTarget * blend;
-  const quant = edgeDist > 420 ? 4 : 2;
-  return Math.round(raw / quant) * quant;
-};
-
-const sampleOuterHeight = (product: WorldProduct, wx: number, wz: number): number => {
-  const hf = product.heightfield;
-  const half = hf.size * 0.5;
-  if (Math.abs(wx) < half && Math.abs(wz) < half) {
-    return Math.round(sampleGridBilinear(hf.heights, hf.gridSize, hf.size, wx, wz)) - 12;
-  }
-  const cx = Math.max(-half, Math.min(half, wx));
-  const cz = Math.max(-half, Math.min(half, wz));
-  const edgeDist = Math.hypot(wx - cx, wz - cz);
-  const borderH = sampleBorderHeight(hf, wx, wz);
-  const seed = product.source.terrain.seed;
-  return product.source.terrain.edge === 'ocean'
-    ? outerOceanColumnHeight(hf, seed, wx, wz, edgeDist, borderH)
-    : outerLandlockedColumnHeight(hf, seed, wx, wz, edgeDist, borderH);
-};
-
 const pickOuterAlpineSlot = (
   alt: number,
   slope: number,
@@ -214,26 +142,6 @@ const pushOuterQuad = (
     dst.entries.push(slot);
   }
   dst.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-};
-
-const pushOuterWaterQuad = (
-  water: GreedyMeshBuffers,
-  x0: number,
-  z0: number,
-  x1: number,
-  z1: number,
-  y: number,
-  depth: number,
-): void => {
-  const base = water.positions.length / 3;
-  water.positions.push(x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0);
-  for (let v = 0; v < 4; v += 1) {
-    water.normals.push(0, 1, 0);
-    water.uv1!.push(0, 0);
-    water.depth!.push(depth);
-    water.cascade?.push(0, 0, 0);
-  }
-  water.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 };
 
 interface OuterWallSegment {
@@ -350,25 +258,8 @@ const emitOuterColumn = (
         : SLOT_DIRT;
   for (const seg of segs) emitStitchedWall(dst, seg, h, wallSlot);
   if (waterY !== null && h <= sea) {
-    pushOuterWaterQuad(
-      dst.water,
-      x0,
-      z0,
-      x1,
-      z1,
-      waterY,
-      packWaterDepth(Math.max(0.5, waterY - h), 1),
-    );
+    appendOceanTile(product, dst.water, x0, z0, step);
   }
-};
-
-const outerChunkSubSteps = (cx: number, cz: number, chunksPerAxis: number, cs: number): number => {
-  if (cs < 64) return 1;
-  const distX = cx < 0 ? -cx : cx >= chunksPerAxis ? cx - chunksPerAxis + 1 : 0;
-  const distZ = cz < 0 ? -cz : cz >= chunksPerAxis ? cz - chunksPerAxis + 1 : 0;
-  const distChunks = Math.max(distX, distZ);
-  if (distChunks === 1) return 4;
-  return distChunks <= 2 ? 2 : 1;
 };
 
 const emitOuterChunkTile = (
@@ -399,7 +290,7 @@ export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizon
   const hf = product.heightfield;
   const cs = hf.chunkSize;
   const half = hf.size * 0.5;
-  const padChunks = Math.max(1, Math.round((worldHorizonOuterHalf(hf.size, cs) - half) / cs));
+  const padChunks = Math.max(1, Math.round((oceanExtent(hf) - half) / cs));
   const minC = -padChunks;
   const maxC = hf.chunksPerAxis - 1 + padChunks;
   const waterY = product.source.terrain.edge === 'ocean' ? oceanSurface(hf.seaLevel) : null;

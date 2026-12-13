@@ -1,3 +1,5 @@
+import '../support/watermotion';
+import '../support/waterjoins';
 import assert from 'node:assert/strict';
 import {
   sampleVoxelColumnWater,
@@ -148,5 +150,5 @@ for (let primIdx = 0; primIdx < waterMesh.primitives.length; primIdx += 1) {
 }
 assert.deepEqual(
   [...surfaceLevels].sort((a, b) => a - b),
-  [1.88, 3.88, 5.88],
+  [1.88, 2.88, 3.88, 5.88, 9.88],
 );

@@ -369,3 +369,18 @@ Engine-core remains host-independent. Snapshot verification re-evaluates the
 configuration before publication. The evaluator is trusted project code, not a
 sandbox. `scripts/release/project/` owns the grouped CLI init template and sample
 consumer adapter; the portable release ZIP remains the standalone asset sample.
+
+## World water joins
+
+Water solves connected reaches on the LOD0 column lattice before reducing interior
+triangles. Streamed tiles and horizon footprints retain every boundary knot.
+Virtual ocean columns use the same corner solver, including the last ring.
+
+World water GLBs use grid-aligned quantized positions and float32 flow. Rebuild the GLBs and SDK together.
+`TEXCOORD_1` stores signed glTF XZ flow, `_WATER_DEPTH` stores the depth in 1/64 m
+units plus the marine fraction, and `_WATER_CASCADE` stores crest, fall and boil.
+`_WATER_MOTION` stores wave scale, choppiness and clock multiplier before the
+material split. Unity channels 3 and 4 and Godot CUSTOM1 and CUSTOM2 carry
+(flow X, flow Z, packed depth, multiplier) and (scale, choppiness, crest, fall).
+Three reads the original streams. The shared waterMotion kernel takes glTF
+world metres and elapsed seconds scaled by the manifest water speed.

@@ -143,6 +143,10 @@ namespace Ashfox.Runtime
     {
         public int POSITION = -1;
         public int _SKY_EDGE = -1;
+        public int TEXCOORD_1 = -1;
+        public int _WATER_DEPTH = -1;
+        public int _WATER_CASCADE = -1;
+        public int _WATER_MOTION = -1;
     }
 
     [Serializable]
@@ -419,7 +423,7 @@ namespace Ashfox.Runtime
             return dst;
         }
 
-        private static float[] ReadSkyExposureAccessor(AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int accIdx)
+        private static float[] ReadVertexStream(AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int accIdx, int width, bool exposure = false)
         {
             if (doc?.accessors == null || doc.bufferViews == null || accIdx < 0 || accIdx >= doc.accessors.Length) return null;
             var acc = doc.accessors[accIdx];
@@ -445,18 +449,45 @@ namespace Ashfox.Runtime
                 data = glb; dataBase = binOffset + bv.byteOffset; dataLen = bv.byteLength;
             }
             int elemBytes = acc.componentType == 5121 ? 1 : (acc.componentType == 5123 ? 2 : 4);
-            if (stride <= 0) stride = elemBytes * 4;
-            var vals = new float[acc.count];
-            for (int i = 0; i < acc.count; i++)
+            if (stride <= 0) stride = elemBytes * width;
+            if (!exposure && acc.componentType != 5126) return null;
+            int channels = exposure ? 1 : width;
+            var vals = new float[acc.count * channels];
+            for (int i = 0; i < vals.Length; i++)
             {
-                int rel = acc.byteOffset + i * stride + elemBytes;
-                if (rel < 0 || rel + elemBytes > dataLen) { vals[i] = 1f; continue; }
+                int rel = acc.byteOffset + (i / channels) * stride + (exposure ? 1 : i % channels) * elemBytes;
+                if (rel < 0 || rel + elemBytes > dataLen) return null;
                 int o = dataBase + rel;
                 if (acc.componentType == 5121) vals[i] = acc.normalized ? data[o] / 255f : Mathf.Clamp01(data[o]);
                 else if (acc.componentType == 5123) { ushort u = BitConverter.ToUInt16(data, o); vals[i] = acc.normalized ? u / 65535f : Mathf.Clamp01(u); }
-                else vals[i] = Mathf.Clamp01(BitConverter.ToSingle(data, o));
+                else vals[i] = exposure ? Mathf.Clamp01(BitConverter.ToSingle(data, o)) : BitConverter.ToSingle(data, o);
             }
             return vals;
+        }
+
+        // Bind unmodified glTF flow, bypassing texture-coordinate V inversion.
+        private static void BindWaterMotion(Mesh mesh, AshfoxGltfMesh source, AshfoxGltfNodeDocument doc, byte[] glb, int offset, int length)
+        {
+            var waves = new List<Vector4>(mesh.vertexCount);
+            var motion = new List<Vector4>(mesh.vertexCount);
+            foreach (var prim in source.primitives)
+            {
+                var a = prim.attributes;
+                var flow = ReadVertexStream(doc, glb, offset, length, a.TEXCOORD_1, 2);
+                var depth = ReadVertexStream(doc, glb, offset, length, a._WATER_DEPTH, 1);
+                var mask = ReadVertexStream(doc, glb, offset, length, a._WATER_CASCADE, 3);
+                var look = ReadVertexStream(doc, glb, offset, length, a._WATER_MOTION, 3);
+                if (depth == null || flow?.Length != depth.Length * 2 || mask?.Length != depth.Length * 3 || look?.Length != mask.Length)
+                    throw new FormatException("Invalid world water streams.");
+                for (int i = 0; i < depth.Length; i++)
+                {
+                    waves.Add(new Vector4(flow[i*2], flow[i*2+1], depth[i], look[i*3+2]));
+                    motion.Add(new Vector4(look[i*3], look[i*3+1], mask[i*3], mask[i*3+1]));
+                }
+            }
+            if (waves.Count != mesh.vertexCount) throw new FormatException("Water mesh vertex count mismatch.");
+            mesh.SetUVs(3, waves);
+            mesh.SetUVs(4, motion);
         }
 
         private static bool BindSkyExposureOnTransform(Transform tr, AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int meshIdx)
@@ -469,6 +500,8 @@ namespace Ashfox.Runtime
             if (mesh == null) return false;
             int totalVerts = mesh.vertexCount;
             if (totalVerts <= 0) return false;
+            if (gltfMesh.primitives[0]?.attributes?._WATER_MOTION >= 0)
+                BindWaterMotion(mesh, gltfMesh, doc, glb, binOffset, binLength);
             var parts = new List<(int vertexCount, float[] exposure)>();
             for (int p = 0; p < gltfMesh.primitives.Length; p++)
             {
@@ -477,7 +510,7 @@ namespace Ashfox.Runtime
                 int posIdx = prim?.attributes != null ? prim.attributes.POSITION : -1;
                 if (posIdx < 0 || posIdx >= doc.accessors.Length) return false;
                 int count = doc.accessors[posIdx].count;
-                var part = accIdx < 0 ? null : ReadSkyExposureAccessor(doc, glb, binOffset, binLength, accIdx);
+                var part = accIdx < 0 ? null : ReadVertexStream(doc, glb, binOffset, binLength, accIdx, 4, true);
                 if (accIdx >= 0 && part == null) return false;
                 parts.Add((count, part));
             }
@@ -896,6 +929,7 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldCameraSpawn { public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
     {
+        public float waterFlowSpeed = 1f;
         public int schemaVersion = 1; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
         public AshfoxWorldPlayableBounds playableBounds = new AshfoxWorldPlayableBounds(); public AshfoxWorldCameraSpawn cameraSpawn = new AshfoxWorldCameraSpawn();
         public float heightMin; public float heightMax; public string horizonFile = ""; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
@@ -1425,7 +1459,13 @@ namespace Ashfox.Runtime
             AshfoxWorldBatch.StampNodeMeta(horizonGo.transform, "horizon");
             horizonGo.transform.SetParent(Root.transform, false);
             foreach (var r in horizonGo.GetComponentsInChildren<Renderer>(true))
-                if (r != null) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            {
+                if (r == null) continue;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (!IsWaterRenderer(r)) continue;
+                BindWaterRendererMaterials(r);
+                _waterRenderers.Add(r);
+            }
         }
         // @ashfox:water-and-atmo
         public bool UnloadChunk(int cx, int cz)

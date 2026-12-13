@@ -1,7 +1,7 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadDepth, type GreedyMeshBuffers } from './worldBuffer';
 import { emitSubterraneanWater } from './worldSubWater';
-import type { RegionDownsample } from './worldPyramid';
+import { baseWaterColumns, type RegionDownsample } from './worldPyramid';
 import { RISER_DIRS, type RiserDir } from './worldRisers';
 import type { PointExposureSampler } from './worldSkyExposure';
 import { createWaterMeshBuffers, fillWaterSkyExposure } from './worldSkyExposure';
@@ -29,7 +29,7 @@ import {
   pushWaterRiserQuad,
   type RiserCornerAttrs,
 } from './worldWaterFlow';
-import { emitLodPerimeterSkirt, isChunkBorderEdge, waterRiserCorners } from './worldWaterHalo';
+import { waterRiserCorners } from './worldWaterHalo';
 
 const WATER_UV_METRES = 8;
 
@@ -323,7 +323,6 @@ const emitWaterRiser = (
   x: number,
   z: number,
   d: RiserDir,
-  emitSkirt: boolean,
 ): void => {
   const cell = cellSampleAt(grid, x, z);
   const nb = cellSampleAt(grid, x + d.dx, z + d.dz);
@@ -368,7 +367,6 @@ const emitWaterRiser = (
       cornerWaveAttrs(cB),
     );
   }
-  if (emitSkirt && isChunkBorderEdge(grid.n, x, z, d)) emitLodPerimeterSkirt(buf, d, cA, cB);
 };
 
 const emitCellRisers = (
@@ -381,10 +379,9 @@ const emitCellRisers = (
 ): void => {
   if (!isWetCell(grid, x, z)) return;
   const idx = z * grid.n + x;
-  const emitSkirt = grid.downsample?.mode === 'ceilMax';
   for (let dIdx = 0; dIdx < RISER_DIRS.length; dIdx += 1) {
     if ((cascadeHandled[idx]! & (1 << dIdx)) !== 0) continue;
-    emitWaterRiser(grid, table, buf, x, z, RISER_DIRS[dIdx]!, emitSkirt);
+    emitWaterRiser(grid, table, buf, x, z, RISER_DIRS[dIdx]!);
   }
 };
 
@@ -481,16 +478,19 @@ export const emitWaterSurfaceFromArrays = (
   skyExposureSampler?: PointExposureSampler,
 ): GreedyMeshBuffers | null => {
   const buf = createWaterMeshBuffers(Boolean(skyExposureSampler));
+  const base = downsample
+    ? baseWaterColumns(product, originX, originZ, n * stepM, downsample.baseStepM)
+    : { heights, waterTops, n, stepM };
   const grid = buildWaterGrid(
     product,
-    heights,
-    waterTops,
-    n,
+    base.heights,
+    base.waterTops,
+    base.n,
     originX,
     originZ,
-    stepM,
+    base.stepM,
     smoothRivers,
-    downsample,
+    downsample ? Math.max(4, Math.min(16, 2 * Math.round(stepM / base.stepM))) : 4,
   );
   emitAllWaterQuads(grid, buf, [], skyExposureSampler);
   emitSubterraneanWater(grid, buf);

@@ -3,7 +3,7 @@ import { packWaterDepth } from './worldBuffer';
 import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 import { populateWaterFlowGrid, worldWaterFlowField, type WaterFlowField } from './worldFlowField';
 import { sampleMarineBlend } from './worldWaterHalo';
-import { sampleDownsampledWaterColumn, type RegionDownsample } from './worldPyramid';
+import { oceanColumn } from './worldOceanBed';
 import {
   WATER_DROP_THRESHOLD,
   applyBridgeWaterCaps,
@@ -38,7 +38,7 @@ export interface WaterGrid {
   readonly isRiver: Uint8Array;
   readonly flowField: WaterFlowField;
   readonly smoothRivers: boolean;
-  readonly downsample?: RegionDownsample;
+  readonly blockSize: number;
 }
 
 export interface SolvedCorner {
@@ -76,18 +76,11 @@ export interface CornerTable {
   readonly slots: (CornerSlot | undefined)[];
 }
 
-const sampleOutsideColumn = (
-  product: WorldProduct,
-  wx: number,
-  wz: number,
-  cellOx: number,
-  cellOz: number,
-  stepM: number,
-  downsample?: RegionDownsample,
-) =>
-  downsample
-    ? sampleDownsampledWaterColumn(product, cellOx, cellOz, stepM, downsample)
-    : sampleVoxelColumnWater(product, wx, wz);
+const sampleOutsideColumn = (product: WorldProduct, x: number, z: number) =>
+  product.source.terrain.edge === 'ocean' &&
+  Math.max(Math.abs(x), Math.abs(z)) > product.heightfield.size / 2
+    ? oceanColumn(product, x, z)
+    : sampleVoxelColumnWater(product, x, z);
 
 const buildHaloWaterArrays = (
   product: WorldProduct,
@@ -97,7 +90,6 @@ const buildHaloWaterArrays = (
   originX: number,
   originZ: number,
   stepM: number,
-  downsample?: RegionDownsample,
 ): {
   readonly haloN: number;
   readonly haloHeights: Float32Array;
@@ -119,15 +111,7 @@ const buildHaloWaterArrays = (
         haloWaterTops[dst] = waterTops[src]!;
         continue;
       }
-      const col = sampleOutsideColumn(
-        product,
-        originX + (x + 0.5) * stepM,
-        wz,
-        originX + x * stepM,
-        originZ + z * stepM,
-        stepM,
-        downsample,
-      );
+      const col = sampleOutsideColumn(product, originX + (x + 0.5) * stepM, wz);
       haloHeights[dst] = col.height;
       haloWaterTops[dst] = col.waterLevel;
     }
@@ -144,7 +128,7 @@ export const buildWaterGrid = (
   originZ: number,
   stepM: number,
   smoothRivers: boolean,
-  downsample?: RegionDownsample,
+  blockSize = 4,
 ): WaterGrid => {
   const flowField = worldWaterFlowField(product);
   const { haloN, haloHeights, haloWaterTops } = buildHaloWaterArrays(
@@ -155,7 +139,6 @@ export const buildWaterGrid = (
     originX,
     originZ,
     stepM,
-    downsample,
   );
   const haloOx = originX - WATER_HALO_PAD * stepM;
   const haloOz = originZ - WATER_HALO_PAD * stepM;
@@ -191,7 +174,7 @@ export const buildWaterGrid = (
     isRiver,
     flowField,
     smoothRivers,
-    downsample,
+    blockSize,
   };
 };
 
@@ -221,15 +204,7 @@ export const cellSampleAt = (grid: WaterGrid, x: number, z: number): WaterCellSa
   }
   const wx = originX + (x + 0.5) * stepM;
   const wz = originZ + (z + 0.5) * stepM;
-  const col = sampleOutsideColumn(
-    grid.product,
-    wx,
-    wz,
-    originX + x * stepM,
-    originZ + z * stepM,
-    stepM,
-    grid.downsample,
-  );
+  const col = sampleOutsideColumn(grid.product, wx, wz);
   if (!isWetColumn(col.height, col.waterLevel)) {
     return {
       height: col.height,
@@ -282,7 +257,7 @@ const cornerWaterDepth = (cells: FourCells, mask: number, surfaceY: number): num
   let [wetCount, hasRiver, maxBed] = [0, false, -Infinity];
   for (let k = 0; k < 4; k += 1) {
     const col = cells[k]!;
-    if (!col.wet) continue;
+    if ((mask & (1 << k)) === 0 || !col.wet) continue;
     wetCount += 1;
     if (((mask >> k) & 1) !== 0 && col.isRiver) hasRiver = true;
     if (
@@ -436,7 +411,11 @@ const buildSolvedCorner = (
     hasSplitZ,
   );
   const [px, pz] = [grid.originX + vx * grid.stepM + tuckX, grid.originZ + vz * grid.stepM + tuckZ];
-  const marine = sampleMarineBlend(grid.product, px, pz, y, hasRiver);
+  const marine =
+    grid.product.source.terrain.edge === 'ocean' &&
+    Math.max(Math.abs(px), Math.abs(pz)) > grid.product.heightfield.size / 2
+      ? 1
+      : sampleMarineBlend(grid.product, px, pz, y, hasRiver);
   const rawMag = Math.hypot(rawFx, rawFz);
   const cascBoost = crestMask >= 0.5 && rawMag > 1e-4 && rawMag < 1.9 ? 1.9 / rawMag : 1;
   const flowScale = (1 - 0.72 * marine) * cascBoost;

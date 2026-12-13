@@ -294,3 +294,18 @@ export const sampleDownsampledWaterColumn = (
   const water = pickDominantWetWaterLevel(wetLevels);
   return { height: h, waterLevel: water > h + 0.05 ? water : -1e6 };
 };
+
+/** Reuse the terrain reduction's source columns. Water simplifies triangles only after
+ * solving physical connectivity on the same lattice as streamed LOD0. */
+export const baseWaterColumns = (
+  product: WorldProduct,
+  ox: number,
+  oz: number,
+  span: number,
+  baseStepM: number,
+) => {
+  const a = axisColumns(product.heightfield, baseStepM);
+  const range = (origin: number) => cellColumnRanges(product.heightfield, a, origin, span, 1);
+  const { scratch, width } = sampleBaseColumns(product, a, range(ox), range(oz));
+  return { n: width, stepM: span / width, heights: scratch.heights, waterTops: scratch.waterTops };
+};

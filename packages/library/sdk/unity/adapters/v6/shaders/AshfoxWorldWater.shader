@@ -108,7 +108,8 @@ Shader "Ashfox/WorldWater"
                 float4 vertex : POSITION;
                 float3 normal : NORMAL;
                 float2 uv0 : TEXCOORD0;
-                float2 uv1 : TEXCOORD1;
+                float4 wave : TEXCOORD3;
+                float4 motion : TEXCOORD4;
                 float2 uv2 : TEXCOORD2;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -129,18 +130,53 @@ Shader "Ashfox/WorldWater"
                 float vSkyExposure : TEXCOORD10;
             };
 
-            float3 addGerstnerWave(float2 xz, float2 dir, float k, float c, float steep, float amp, float t, inout float3 dX, inout float3 dZ)
-            {
-                float phase = k * (dot(dir, xz) - c * t);
-                float sn = sin(phase);
-                float cs = cos(phase);
-                float q = steep / max(k * amp, 0.001);
-                float3 disp = float3(dir.x * (q * amp) * cs, amp * sn, dir.y * (q * amp) * cs);
-                float wa = k * amp;
-                dX += float3(-dir.x * dir.x * wa * sn * q, dir.x * wa * cs, -dir.x * dir.y * wa * sn * q);
-                dZ += float3(-dir.x * dir.y * wa * sn * q, dir.y * wa * cs, -dir.y * dir.y * wa * sn * q);
-                return disp;
+            // @ashfox:generated-start waterMotion
+            // Generated from packages/library/sdk/shader-core/waterMotion.core.glsl (hlsl); do not edit.
+            // XZ in glTF world metres. Projection (1,0,0) selects displacement,
+            // (0,1,0) and (0,0,1) its analytic partials at fixed local parameters.
+            float3 ashfoxSwell(float2 p, float2 dir, float k, float travel, float steep, float weight, float2 gain, float3 projection) {
+              float phase = k * (dot(dir, p) - travel);
+              float s = sin(phase);
+              float c = cos(phase);
+              float gradient = k * dot(dir, projection.yz);
+              float lateral = steep * gain.y * (projection.x * c - gradient * s) / k;
+              float height = 0.032 * weight * gain.x * (projection.x * s + gradient * c);
+              return float3(dir.x * lateral, height, dir.y * lateral);
             }
+
+            float ashfoxChop(float2 p, float2 axis, float travel, float3 projection) {
+              float phase = dot(axis, p) - travel;
+              return projection.x * sin(phase) + dot(axis, projection.yz) * cos(phase);
+            }
+
+            // _WATER_DEPTH = round(metres * 64) + marine. _WATER_MOTION = height,
+            // choppiness and clock multiplier. Cascade XY carries crest and fall.
+            float3 ashfoxWaterMotion(float2 p, float2 flow, float packedDepth, float2 cascadeMask, float3 motion, float seconds, float3 projection) {
+              float marine = frac(packedDepth);
+              float shoreDamp = smoothstep(0.05, 0.95, floor(packedDepth) / 64.0);
+              float crest = clamp(max(cascadeMask.x * 2.0, cascadeMask.y * 20.0), 0.0, 1.0);
+              float scale = shoreDamp * (1.0 - crest) * max(motion.x, 0.0);
+              float chop = clamp(motion.y / 0.35, 0.15, 3.0);
+              float t = seconds * motion.z;
+              float2 gain = float2(scale * marine, shoreDamp * (1.0 - crest) * min(1.0, motion.x * chop) * marine);
+              float3 disp = ashfoxSwell(p, float2(0.860129, 0.510077), 0.46542113, 4.591044 * t, 0.22, 0.48, gain, projection);
+              disp += ashfoxSwell(p, float2(0.419058, -0.907959), 0.87266463, 3.3528245 * t * 1.15, 0.18, 0.32, gain, projection);
+              disp += ashfoxSwell(p, float2(-0.769039, 0.639201), 1.61107316, 2.467612 * t * 1.32, 0.14, 0.20, gain, projection);
+              float speed = sqrt(dot(flow, flow));
+              float2 dir = flow / max(speed, 0.0001);
+              float2 side = float2(-dir.y, dir.x);
+              float a = ashfoxChop(p, dir * 2.4 + side * 1.1, t * 3.8, projection);
+              float b = ashfoxChop(p, dir * 4.3 - side * 1.7, t * 5.2, projection);
+              float river = (1.0 - marine) * smoothstep(0.02, 0.35, speed) * scale;
+              return disp + float3(0.0, (a * 0.62 + b * 0.38) * 0.011 * river * chop, 0.0);
+            }
+
+            float3 ashfoxWaterNormal(float3 n, float2 p, float2 flow, float packedDepth, float2 cascadeMask, float3 motion, float seconds) {
+              float3 dx = float3(1.0, 0.0, 0.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, float3(0.0, 1.0, 0.0));
+              float3 dz = float3(0.0, 0.0, 1.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, float3(0.0, 0.0, 1.0));
+              return normalize(n + (cross(dz, dx) - float3(0.0, 1.0, 0.0)) * n.y);
+            }
+            // @ashfox:generated-end waterMotion
 
             // @ashfox:generated-start noise
             // Generated from packages/library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
@@ -517,49 +553,18 @@ Shader "Ashfox/WorldWater"
                 v2f o;
                 float3 worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
-                float flowLen = length(v.uv1);
-                float marine = 1.0 - smoothstep(0.12, 0.55, flowLen);
-                float cascMask = max(smoothstep(1.38, 1.80, flowLen), smoothstep(0.75, 0.92, 1.0 - abs(wn.y)));
-                float waveScale = (1.0 - cascMask) * max(_WaveHeight, 0.0);
-                float oceanW = marine * waveScale;
-                float riverW = (1.0 - marine) * smoothstep(0.02, 0.35, flowLen) * waveScale;
-                float t = _AshfoxWaterTime * max(_FlowSpeed, 0.0);
-                float3 dX = float3(1.0, 0.0, 0.0);
-                float3 dZ = float3(0.0, 0.0, 1.0);
-                float3 disp = float3(0.0, 0.0, 0.0);
-                if (oceanW > 0.002) {
-                    float baseAmp = 0.032 * oceanW;
-                    disp += addGerstnerWave(worldPos.xz, float2(0.860129, 0.510077), 0.46542113, 4.5910440, 0.22, baseAmp * 0.48, t, dX, dZ);
-                    disp += addGerstnerWave(worldPos.xz, float2(0.419058, -0.907959), 0.87266463, 3.3528245, 0.18, baseAmp * 0.32, t * 1.15, dX, dZ);
-                    disp += addGerstnerWave(worldPos.xz, float2(-0.769039, 0.639201), 1.61107316, 2.4676120, 0.14, baseAmp * 0.20, t * 1.32, dX, dZ);
-                }
-                if (riverW > 0.002 && flowLen > 0.001) {
-                    float2 flowDir = v.uv1 / flowLen;
-                    float along = dot(worldPos.xz, flowDir);
-                    float across = dot(worldPos.xz, float2(-flowDir.y, flowDir.x));
-                    float ph0 = along * 2.4 - t * 3.8 + across * 1.1;
-                    float ph1 = along * 4.3 - t * 5.2 - across * 1.7;
-                    float chopAmp = 0.011 * riverW;
-                    disp.y += (sin(ph0) * 0.62 + sin(ph1) * 0.38) * chopAmp;
-                    float c0 = cos(ph0) * 0.62;
-                    float c1 = cos(ph1) * 0.38;
-                    float dAlong = (2.4 * c0 + 4.3 * c1) * chopAmp;
-                    float dAcross = (1.1 * c0 - 1.7 * c1) * chopAmp;
-                    dX.y += flowDir.x * dAlong - flowDir.y * dAcross;
-                    dZ.y += flowDir.y * dAlong + flowDir.x * dAcross;
-                }
-                if (oceanW > 0.002 || (riverW > 0.002 && flowLen > 0.001)) {
-                    worldPos += disp;
-                    float3 gNorm = normalize(cross(dZ, dX));
-                    wn = normalize(lerp(wn, gNorm * (wn.y < 0.0 ? -1.0 : 1.0), saturate(max(oceanW, riverW) * 0.85)));
-                }
-                o.waveCrest = saturate(disp.y / max(0.032 * max(_WaveHeight, 0.001), 0.001));
-                o.marine = marine;
+                float3 basis = float3(-1.0, 1.0, 1.0);
+                float2 p = worldPos.xz * basis.xz;
+                float3 disp = ashfoxWaterMotion(p, v.wave.xy, v.wave.z, v.motion.zw, float3(v.motion.xy, v.wave.w), _AshfoxWaterTime, float3(1.0, 0.0, 0.0));
+                wn = basis * ashfoxWaterNormal(wn * basis, p, v.wave.xy, v.wave.z, v.motion.zw, float3(v.motion.xy, v.wave.w), _AshfoxWaterTime);
+                worldPos += basis * disp;
+                o.waveCrest = saturate(disp.y / max(0.032 * v.motion.x, 0.001));
+                o.marine = frac(v.wave.z);
                 o.worldPos = worldPos;
                 o.pos = mul(UNITY_MATRIX_VP, float4(worldPos, 1.0));
                 o.worldNormal = wn;
                 o.uv = v.uv0;
-                o.flow = v.uv1;
+                o.flow = v.wave.xy * basis.xz;
                 o.screenPos = ComputeScreenPos(o.pos);
                 o.reflPos = ComputeScreenPos(mul(_AshfoxWaterReflVP, float4(worldPos, 1.0)));
                 float skyAccess = ashfoxWaterSkyAccess(worldPos);

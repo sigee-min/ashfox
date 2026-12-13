@@ -18,7 +18,7 @@ import {
   waterBufToVertices,
   type GlbWaterVertex,
 } from '../support/winding';
-import { assertWatertightAndIdenticalCorners } from '../support/waterseam';
+import { assertPhysicalDrop, assertWatertightAndIdenticalCorners } from '../support/waterseam';
 import { compileWithStdLook } from '../support/look';
 
 const BODY =
@@ -163,6 +163,7 @@ for (let cx = 0; cx < hf.chunksPerAxis; cx += 1) {
     const rys = bMap.get(k);
     if (!rys) continue;
     for (const [ly0, ly1] of lys) {
+      if (assertPhysicalDrop(world, k, seamZ, lys, rys)) break;
       assert.ok(
         rys.some(([ry0, ry1]) => Math.abs(ly0 - ry0) < 1e-4 && Math.abs(ly1 - ry1) < 1e-4),
         `LOD1 water seam crack at z=${seamZ} (${k})`,
@@ -421,12 +422,12 @@ for (const [name, src] of [
   );
   assert.match(
     unityWater,
-    /cascMask[\s\S]*\(1\.0\s*-\s*cascMask\)/,
+    /cascadeMask\.x[\s\S]*\(1\.0 - crest\)/,
     'unity suppresses chop on cascades',
   );
   assert.match(
     godotWater,
-    /casc_mask[\s\S]*\(1\.0\s*-\s*casc_mask\)/,
+    /cascadeMask\.x[\s\S]*\(1\.0 - crest\)/,
     'godot suppresses chop on cascades',
   );
   const twoLakes: WorldProduct = {

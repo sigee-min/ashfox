@@ -138,6 +138,7 @@ interface RawPrimitiveStreams {
   readonly rawNorm: number[];
   readonly rawUvs: number[] | undefined;
   readonly rawUv1: number[] | undefined;
+  readonly rawMotion: number[] | undefined;
   readonly rawDepth: number[] | undefined;
   readonly rawCascade: number[] | undefined;
   readonly rawSkyEdge: Uint8Array | undefined;
@@ -178,6 +179,7 @@ const readRawPrimitiveStreams = (
     rawNorm,
     rawUvs,
     rawUv1,
+    rawMotion: read(prim.attributes._WATER_MOTION),
     rawDepth,
     rawCascade,
     rawSkyEdge,
@@ -220,9 +222,11 @@ const writeExtraStreamAccessors = (
         : Uint8Array.from(remapVertexAttribute(bytes, bytes.length / vCount, remap)),
       normalized,
     );
+  const motion = float(s.rawMotion, 3);
   const depth = float(s.rawDepth, 1);
   const cascade = float(s.rawCascade, 3);
   return {
+    ...(motion === undefined ? {} : { _WATER_MOTION: motion }),
     ...(depth === undefined ? {} : { _WATER_DEPTH: depth }),
     ...(cascade === undefined ? {} : { _WATER_CASCADE: cascade }),
     ...(s.rawSkyEdge ? { [WORLD_SKY_EDGE_ATTRIBUTE]: byteView(s.rawSkyEdge, true) } : {}),
@@ -234,7 +238,7 @@ const rebuildQuantizedPrimitive = (
   st: MutableQuantizeState,
   prim: GltfPrimitive,
   bounds: PositionBounds,
-  keepFloatUv1 = false,
+  keepFloatFlow = false,
 ): GltfPrimitive => {
   const s = readRawPrimitiveStreams(st.doc, st.binary, prim);
   const vCount = s.rawPos.length / 3;
@@ -258,7 +262,7 @@ const rebuildQuantizedPrimitive = (
     remapOpt(s.rawTan, vCount, order.remap),
     true,
     remapOpt(s.rawUv1, vCount, order.remap),
-    !keepFloatUv1,
+    !keepFloatFlow,
   );
   const extra = writeExtraStreamAccessors(st.writer, s, vCount, order.remap);
   return {
@@ -359,7 +363,6 @@ const UNIT_BOUNDS: PositionBounds = {
   halfExtent: [1, 1, 1],
 };
 
-/** Instanced meshes small enough to be written quantized still hang under a scaled chunk node. */
 const nodePositionBounds = (
   node: GltfNode,
   meshBounds: ReadonlyMap<number, PositionBounds>,
@@ -426,27 +429,27 @@ const remapQuantizedMeshesAndNodes = (
 } => {
   const accessors = doc.accessors ?? [];
   const shared = new WeakMap<GltfPrimitive, Map<string, GltfPrimitive>>();
-  const quantize = (primitive: GltfPrimitive, bounds: PositionBounds, keepFloatPos: boolean) => {
+  const quantize = (primitive: GltfPrimitive, bounds: PositionBounds, keepFloatFlow: boolean) => {
     if (!primitiveNeedsQuantization(primitive, accessors)) return primitive;
     let variants = shared.get(primitive);
     if (!variants) {
       variants = new Map();
       shared.set(primitive, variants);
     }
-    const key = `${bounds.center}|${bounds.halfExtent}|${keepFloatPos}`;
+    const key = `${bounds.center}|${bounds.halfExtent}|${keepFloatFlow}`;
     const existing = variants.get(key);
     if (existing) return existing;
-    const quantized = rebuildQuantizedPrimitive(st, primitive, bounds, keepFloatPos);
+    const quantized = rebuildQuantizedPrimitive(st, primitive, bounds, keepFloatFlow);
     variants.set(key, quantized);
     return quantized;
   };
   const meshes = (doc.meshes ?? []).map((mesh, idx) => {
     const bounds = meshBounds.get(idx);
     if (!bounds) return mesh;
-    const keepFloatPos = isWaterMesh(doc, mesh);
+    const keepFloatFlow = isWaterMesh(doc, mesh);
     return {
       ...mesh,
-      primitives: mesh.primitives.map((p) => quantize(p, bounds, keepFloatPos)),
+      primitives: mesh.primitives.map((p) => quantize(p, bounds, keepFloatFlow)),
     };
   });
   return {
@@ -455,7 +458,6 @@ const remapQuantizedMeshesAndNodes = (
   };
 };
 
-/** Ensures every mesh primitive in a compiled glTF uses quantized KHR_mesh_quantization streams. */
 export const quantizeGltfDocument = (compiled: CompiledGltf): CompiledGltf => {
   const { document: doc, binary } = compiled;
   const meshBounds = collectMeshBounds(doc, binary);

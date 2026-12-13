@@ -464,7 +464,7 @@ export const buildVoxelRegionMesh = (
     originZ,
     actualStep,
     scratch.visited,
-    downsample?.mode !== 'min',
+    true,
     downsample,
     options.skyExposureSampler ??
       ('skyExposureSampler' in fineOrCoarse ? fineOrCoarse.skyExposureSampler : undefined),
