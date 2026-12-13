@@ -7,7 +7,7 @@ import {
   type CubeNode,
   type SceneGraph,
 } from '../scene';
-import { buildParentChain, cubeLocalCorners, restPoint } from './geometry';
+import { buildParentChain, cubeLocalCorners, restPoint, restVector } from './geometry';
 
 interface Face {
   readonly direction: CubeFaceDirection;
@@ -34,29 +34,37 @@ interface SurfaceIssue {
 const roundoff = 128 * Number.EPSILON;
 const axes = [0, 1, 2] as const;
 
-const makeFace = (corners: readonly Vec3[], direction: CubeFaceDirection): Face => {
-  const indices = CUBE_FACE_FRAMES[direction].corners;
+const makeFace = (
+  corners: readonly Vec3[],
+  edges: readonly Vec3[],
+  direction: CubeFaceDirection,
+): Face => {
+  const {
+    corners: indices,
+    axes: [n, i, j],
+    normalSign,
+  } = CUBE_FACE_FRAMES[direction];
   const points = [0, 3, 6, 9].map(
     (i) => corners[4 * indices[i]! + 2 * indices[i + 1]! + indices[i + 2]!]!,
   );
-  const p = points[0]!;
-  const cross = cross3(sub3(points[1]!, p), sub3(points[3]!, p));
+  const cross = cross3(edges[i]!, edges[j]!);
   const area = length3(cross);
-  // Reflections reverse winding. Orient away from the opposite corner.
-  const opposite = corners[7 - corners.indexOf(p)]!;
-  const normal = scale3(cross, (dot3(cross, sub3(p, opposite)) > 0 ? 1 : -1) / area);
+  // A reflection reverses winding. Orient toward the face along its transformed axis.
+  const sign = dot3(cross, edges[n]!) * normalSign > 0 ? 1 : -1;
+  const normal = scale3(cross, sign / area);
   return { direction, points, normal, area };
 };
 
-const boundsOf = (points: readonly Vec3[]): Bounds => {
-  const min: [number, number, number] = [Infinity, Infinity, Infinity];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
-  for (const p of points)
-    for (const i of axes) {
-      min[i] = Math.min(min[i], p[i]);
-      max[i] = Math.max(max[i], p[i]);
-    }
-  return { min, max };
+const emptyBounds = () => ({
+  min: [Infinity, Infinity, Infinity] as [number, number, number],
+  max: [-Infinity, -Infinity, -Infinity] as [number, number, number],
+});
+
+const extend = (bounds: ReturnType<typeof emptyBounds>, min: Vec3, max: Vec3): void => {
+  for (const i of axes) {
+    bounds.min[i] = Math.min(bounds.min[i], min[i]);
+    bounds.max[i] = Math.max(bounds.max[i], max[i]);
+  }
 };
 
 const restBox = (scene: SceneGraph, cube: CubeNode): Box | null | undefined => {
@@ -64,14 +72,18 @@ const restBox = (scene: SceneGraph, cube: CubeNode): Box | null | undefined => {
   if (!result.ok) return undefined;
   if (result.chain.some((n) => !n.visible)) return null;
   if (result.chain.some((n) => n.transform.scale.includes(0))) return undefined;
-  const corners = cubeLocalCorners(cube).map((p) => restPoint(p, result.chain));
+  const local = cubeLocalCorners(cube);
+  const edges = [4, 2, 1].map((i) => restVector(sub3(local[i]!, local[0]!), result.chain));
+  const corners = local.map((p) => restPoint(p, result.chain));
   if (!corners.every((p) => p.every(Number.isFinite))) return undefined;
   const faces = CUBE_FACE_DIRECTIONS.filter((d) => cube.faces[d].enabled).map((d) =>
-    makeFace(corners, d),
+    makeFace(corners, edges, d),
   );
   if (faces.some((f) => !Number.isFinite(f.area) || !f.normal.every(Number.isFinite)))
     return undefined;
-  return { id: cube.id, faces, ...boundsOf(corners) };
+  const bounds = emptyBounds();
+  for (const point of corners) extend(bounds, point, point);
+  return { id: cube.id, faces, ...bounds };
 };
 
 const clip = (polygon: readonly Vec2[], axis: 0 | 1, limit: 0 | 1): Vec2[] => {
@@ -107,6 +119,7 @@ const polygonArea = (polygon: readonly Vec2[]): number => {
 // This also handles shear from nested non-uniform scales.
 const clippedArea = (a: Face, b: Face): number => {
   const p = a.points[0]!;
+  // Clip in the same translated coordinates as the polygon so shared edges coincide.
   const u = sub3(a.points[1]!, p),
     v = sub3(a.points[3]!, p);
   const n = cross3(u, v);
@@ -143,14 +156,78 @@ const checkPair = (a: Box, b: Box, tolerance: number): SurfaceIssue | undefined 
 
 type Tree = Bounds & ({ readonly leaf: Box } | { readonly left: Tree; readonly right: Tree });
 
+type Axis = (typeof axes)[number];
+const compareCenter = (a: Box, b: Box, axis: Axis): number =>
+  a.min[axis] + a.max[axis] - (b.min[axis] + b.max[axis]);
+
+const splitRange = (
+  indices: Uint32Array,
+  low: number,
+  high: number,
+  compare: (a: number, b: number) => number,
+): number => {
+  const pivot = indices[(low + high) >>> 1]!;
+  let i = low,
+    j = high;
+  for (;;) {
+    while (compare(indices[i]!, pivot) < 0) i++;
+    while (compare(indices[j]!, pivot) > 0) j--;
+    if (i >= j) return j;
+    const tmp = indices[i]!;
+    indices[i++] = indices[j]!;
+    indices[j--] = tmp;
+  }
+};
+
+// Partition [start, end) around the median. Equal centres inherit the preceding
+// split axes in most-recent-first order, then the stable root order.
+const partition = (
+  indices: Uint32Array,
+  start: number,
+  end: number,
+  mid: number,
+  boxes: readonly Box[],
+  order: readonly Axis[],
+): void => {
+  const compare = (a: number, b: number): number => {
+    for (const axis of order) {
+      const delta = compareCenter(boxes[a]!, boxes[b]!, axis);
+      if (delta) return delta;
+    }
+    return a - b;
+  };
+  let low = start,
+    high = end - 1;
+  while (low < high) {
+    const split = splitRange(indices, low, high, compare) + 1;
+    if (mid === split) break;
+    if (mid < split) high = split - 1;
+    else low = split;
+  }
+};
+
 const treeOf = (boxes: Box[]): Tree => {
-  if (boxes.length === 1) return { ...boxes[0]!, leaf: boxes[0]! };
-  const bounds = boundsOf(boxes.flatMap((b) => [b.min, b.max]));
-  const size = sub3(bounds.max, bounds.min);
-  const axis = axes.reduce((i, j) => (size[i] >= size[j] ? i : j));
-  boxes.sort((a, b) => a.min[axis] + a.max[axis] - (b.min[axis] + b.max[axis]));
-  const mid = boxes.length >> 1;
-  return { ...bounds, left: treeOf(boxes.slice(0, mid)), right: treeOf(boxes.slice(mid)) };
+  const indices = Uint32Array.from(boxes, (_, i) => i);
+  const build = (start: number, end: number, prior: readonly Axis[]): Tree => {
+    if (end - start === 1) {
+      const leaf = boxes[indices[start]!]!;
+      return { min: leaf.min, max: leaf.max, leaf };
+    }
+    const bounds = emptyBounds();
+    for (let i = start; i < end; i++) {
+      const box = boxes[indices[i]!]!;
+      extend(bounds, box.min, box.max);
+    }
+    const size = sub3(bounds.max, bounds.min);
+    const axis = axes.reduce((i, j) => (size[i] >= size[j] ? i : j));
+    const mid = (start + end) >>> 1;
+    const order = [axis, ...prior.filter((a) => a !== axis)];
+    // The outer diagnostic loop visits the private box list in root-axis order.
+    if (!prior.length) boxes.sort((a, b) => compareCenter(a, b, axis));
+    else partition(indices, start, end, mid, boxes, order);
+    return { ...bounds, left: build(start, mid, order), right: build(mid, end, order) };
+  };
+  return build(0, boxes.length, []);
 };
 
 const query = (a: Box, tree: Tree, tolerance: number): SurfaceIssue | undefined => {

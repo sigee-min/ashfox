@@ -4,36 +4,52 @@ import type { StreetGraphPlan, StreetNode, StreetEdge, Xz } from './contract';
 export interface UrbanIntersection {
   readonly node: StreetNode;
   readonly boxHalf: number;
-  readonly branches: readonly { readonly edge: StreetEdge; readonly dir: Xz }[];
+  readonly crossingEnd: number;
+  readonly crossingRadius: number;
+  readonly branches: readonly UrbanBranch[];
 }
 
-const edgeOutgoingDir = (edge: StreetEdge, fromStart: boolean): Xz | null => {
-  const pts = edge.points;
-  if (pts.length < 2) return null;
-  const a = fromStart ? pts[0]! : pts[pts.length - 1]!;
-  const b = fromStart ? pts[1]! : pts[pts.length - 2]!;
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  return len > 1e-4 ? [(b[0] - a[0]) / len, (b[1] - a[1]) / len] : null;
+interface UrbanBranch {
+  readonly edge: StreetEdge;
+  readonly dir: Xz;
+  readonly crossingHalfWidth: number;
+}
+
+const register = (
+  byNode: Map<string, UrbanBranch[]>,
+  id: string,
+  edge: StreetEdge,
+  sample: number,
+  step: 1 | -1,
+) => {
+  const a = edge.points[sample];
+  const b = edge.points[sample + step];
+  if (!a || !b) return;
+  const dx = b[0] - a[0],
+    dz = b[1] - a[1];
+  const len = Math.hypot(dx, dz);
+  if (len <= 1e-4) return;
+  const list = byNode.get(id) ?? [];
+  list.push({
+    edge,
+    dir: [dx / len, dz / len],
+    crossingHalfWidth: Math.max(1.2, edge.width * 0.5 - 0.35),
+  });
+  byNode.set(id, list);
 };
 
 const collectUrbanIntersections = (graph: StreetGraphPlan): readonly UrbanIntersection[] => {
-  const byNode = new Map<string, { edge: StreetEdge; dir: Xz }[]>();
+  const byNode = new Map<string, UrbanBranch[]>();
   for (const edge of graph.edges) {
-    const startDir = edgeOutgoingDir(edge, true);
-    if (startDir) {
-      const list = byNode.get(edge.fromId) ?? [];
-      list.push({ edge, dir: startDir });
-      byNode.set(edge.fromId, list);
-    }
-    const endDir = edgeOutgoingDir(edge, false);
-    if (endDir) {
-      const list = byNode.get(edge.toId) ?? [];
-      list.push({ edge, dir: endDir });
-      byNode.set(edge.toId, list);
-    }
+    register(byNode, edge.fromId, edge, 0, 1);
+    register(byNode, edge.toId, edge, edge.points.length - 1, -1);
   }
   const out: UrbanIntersection[] = [];
   for (const node of graph.nodes) {
+    if (node.kind === 'attachment') {
+      register(byNode, node.id, node.trunk, node.sample, -1);
+      register(byNode, node.id, node.trunk, node.sample, 1);
+    }
     const branches = byNode.get(node.id) ?? [];
     if (branches.length < 2) continue;
     const isCorner =
@@ -43,7 +59,13 @@ const collectUrbanIntersections = (graph: StreetGraphPlan): readonly UrbanInters
       ) < 0.85;
     if (branches.length < 3 && !isCorner && node.kind !== 'plaza') continue;
     const maxW = Math.max(...branches.map((b) => b.edge.width));
-    out.push({ node, boxHalf: maxW * 0.5 + 0.5, branches });
+    const boxHalf = maxW * 0.5 + 0.5;
+    const crossingEnd = boxHalf + 2.2;
+    const crossingRadius = Math.hypot(
+      crossingEnd,
+      Math.max(...branches.map((b) => b.crossingHalfWidth)),
+    );
+    out.push({ node, boxHalf, crossingEnd, crossingRadius, branches });
   }
   return out;
 };

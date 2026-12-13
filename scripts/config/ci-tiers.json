@@ -439,6 +439,7 @@
     "packages/engine-core/tests/program/intwire.test.ts",
     "packages/engine-core/tests/program/intwireplace.test.ts",
     "packages/engine-core/tests/program/jigsawstate.test.ts",
+    "packages/engine-core/tests/program/junctions.test.ts",
     "packages/engine-core/tests/program/keywordssot.test.ts",
     "packages/engine-core/tests/program/lampdensity.test.ts",
     "packages/engine-core/tests/program/language.test.ts",
