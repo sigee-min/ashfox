@@ -390,23 +390,32 @@ function bindWorldMaterialPom(
   return physical;
 }
 
-function replaceTerrainMaterial(
-  meshes: ReadonlySet<THREE.Mesh>,
-  previous: THREE.Material,
-  physical: THREE.Material,
-): void {
-  for (const mesh of meshes) {
-    mesh.material = Array.isArray(mesh.material)
-      ? mesh.material.map((mat) => (mat === previous ? physical : mat))
-      : physical;
-  }
-}
-
 interface TerrainMaterialUses {
-  readonly atlas: Map<THREE.Material, Set<THREE.Mesh>>;
-  readonly terrain: Map<THREE.Material, Set<THREE.Mesh>>;
+  readonly atlas: Set<THREE.Material>;
+  readonly terrain: Set<THREE.Material>;
+  readonly meshes: Set<THREE.Mesh>;
   readonly excluded: Set<THREE.Material>;
   readonly protectedTextures: Set<THREE.Texture>;
+}
+
+function applyReplacements(
+  uses: TerrainMaterialUses,
+  replacements: Map<THREE.Material, THREE.Material>,
+) {
+  if (!replacements.size) return;
+  for (const mesh of uses.meshes) {
+    const source = mesh.material;
+    if (Array.isArray(source)) {
+      const bounded = hasAtlasBounds(mesh);
+      const replacement = (mat: THREE.Material) =>
+        bounded || uses.terrain.has(mat) ? replacements.get(mat) : undefined;
+      if (source.some(replacement)) mesh.material = source.map((mat) => replacement(mat) ?? mat);
+    } else {
+      const next = replacements.get(source);
+      if (next) mesh.material = next;
+    }
+  }
+  for (const mat of replacements.keys()) if (!uses.excluded.has(mat)) mat.dispose();
 }
 
 function collectProtectedTextures(mat: THREE.Material, textures: Set<THREE.Texture>): void {
@@ -438,15 +447,15 @@ function collectMaterialUse(
     return;
   }
   const group = isTerrain ? uses.terrain : uses.atlas;
-  const meshes = group.get(mat) ?? new Set<THREE.Mesh>();
-  meshes.add(mesh);
-  group.set(mat, meshes);
+  group.add(mat);
+  uses.meshes.add(mesh);
 }
 
 function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
   const uses: TerrainMaterialUses = {
-    atlas: new Map(),
-    terrain: new Map(),
+    atlas: new Set(),
+    terrain: new Set(),
+    meshes: new Set(),
     excluded: new Set(),
     protectedTextures: new Set(),
   };
@@ -469,15 +478,15 @@ export function bindWorldRootPom(
   options?: BindWorldPomOptions,
 ): void {
   const uses = collectTerrainMaterialUses(root);
-  for (const [mat, meshes] of uses.atlas) {
+  const replacements = new Map<THREE.Material, THREE.Material>();
+  for (const mat of uses.atlas) {
     const target = uses.excluded.has(mat) ? mat.clone() : mat;
-    if (target !== mat) replaceTerrainMaterial(meshes, mat, target);
+    if (target !== mat) replacements.set(mat, target);
     bindAtlasPom(target, options);
   }
-  for (const [mat, meshes] of uses.terrain) {
+  for (const mat of uses.terrain) {
     const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedTextures);
-    if (physical === mat) continue;
-    replaceTerrainMaterial(meshes, mat, physical);
-    if (!uses.excluded.has(mat)) mat.dispose();
+    if (physical !== mat) replacements.set(mat, physical);
   }
+  applyReplacements(uses, replacements);
 }

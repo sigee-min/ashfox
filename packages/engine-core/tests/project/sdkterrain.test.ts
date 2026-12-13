@@ -267,3 +267,51 @@ function terrainMesh() {
     mesh.geometry.dispose();
   }
 }
+
+// #2076 Count every slot read, including reads from intermediate replacement arrays.
+for (const count of [16, 32]) {
+  const atlas = makeTerrainAtlas();
+  let disposals = 0;
+  const sources = Array.from({ length: count }, () => {
+    const mat = new THREE.MeshStandardMaterial({ map: atlas });
+    mat.userData.ashfoxTerrainArray = terrainArray;
+    mat.addEventListener('dispose', () => disposals++);
+    return mat;
+  });
+  const excluded = new THREE.MeshBasicMaterial();
+  let visits = 0;
+  let writes = 0;
+  const observe = (items: THREE.Material[]) =>
+    new Proxy(items, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && Number.isInteger(Number(key))) visits++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+  let slots = observe([...sources, excluded, sources[0]!]);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), slots);
+  Object.defineProperty(mesh, 'material', {
+    get: () => slots,
+    set: (next: THREE.Material[]) => {
+      writes++;
+      slots = observe(next);
+    },
+  });
+  const shared = new THREE.Mesh(mesh.geometry, sources[0]!);
+  const horizon = new THREE.Mesh(mesh.geometry, sources[1]!);
+  horizon.userData.ashfoxRole = 'horizon';
+  mesh.add(shared, horizon);
+  bindWorldRootPom(mesh);
+  assert.equal(writes, 1);
+  assert.ok(visits <= 3 * slots.length);
+  assert.equal(disposals, count - 1);
+  assert.equal(slots[count], excluded);
+  assert.equal(slots[0], slots.at(-1));
+  assert.equal(shared.material, slots[0]);
+  assert.equal(horizon.material, sources[1]);
+  assert.equal(new Set(slots.slice(0, count)).size, count);
+  for (const mat of new Set(slots)) mat.dispose();
+  horizon.material.dispose();
+  atlas.dispose();
+  mesh.geometry.dispose();
+}
