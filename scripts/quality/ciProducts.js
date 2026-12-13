@@ -28,6 +28,21 @@ const readProductSnapshot = () => {
   return readSnapshot(path.join(ROOT, WORKSPACE));
 };
 
+// A historical workspace may predate the current schema. Only its validation
+// diagnostics make the comparison unavailable. Head errors must still surface.
+const readBaseWorkspace = (source) => {
+  const {
+    readDirectoryWorkspace,
+    SpriteInputError,
+  } = require('@ashfox/engine-core/exports/nonWorld');
+  try {
+    return readDirectoryWorkspace(source);
+  } catch (error) {
+    if (error instanceof SpriteInputError && error.detail?.code === 'workspace.config') return null;
+    throw error;
+  }
+};
+
 const previousSnapshot = (snapshot, overlay) => {
   const files = new Map(snapshot.files.map((file) => [file.path, file]));
   for (const [absolute, source] of overlay) {
@@ -40,12 +55,14 @@ const previousSnapshot = (snapshot, overlay) => {
     if (source === null) files.delete(logical);
     else files.set(logical, { path: logical, source });
   }
-  const configuration = overlay.get(path.join(ROOT, WORKSPACE)) ?? snapshot.configuration;
-  const { readDirectoryWorkspace } = require('@ashfox/engine-core/exports/nonWorld');
+  const previous = overlay.get(path.join(ROOT, WORKSPACE));
+  const configuration = previous ?? snapshot.configuration;
+  const config = previous == null ? snapshot.config : readBaseWorkspace(previous);
+  if (!config) return null;
   return {
     ...snapshot,
     configuration,
-    config: readDirectoryWorkspace(configuration),
+    config,
     files: [...files.values()],
   };
 };
@@ -100,14 +117,21 @@ const productInputs = (indexes, snapshot = readProductSnapshot()) => {
   const closures = buildDomainClosures({ root: ROOT, snapshot, runtime: head?.graphIndex.runtime });
   const keys = hashDomainClosures(closures, SHOWCASE_DOMAINS, TOOLCHAIN, ROOT);
   return (changed) => {
+    const fixtures = new Set(fixtureConsumers(snapshot, changed));
+    const result = (scope) => ({
+      ...scope,
+      kind: bundleKind(scope, closures),
+      keys,
+      fixtures: [...fixtures].sort(),
+    });
     const current = selectProductScope(changed, closures);
     let scope = current;
-    const fixtures = new Set(fixtureConsumers(snapshot, changed));
     if (
       base &&
       (!current.full || fixtures.size || changed?.some((file) => file.endsWith('.ashfox')))
     ) {
       const old = previousSnapshot(snapshot, base.overlay);
+      if (!old) return result(selectProductScope(null, closures));
       for (const file of fixtureConsumers(old, changed)) fixtures.add(file);
       const previous = buildDomainClosures({
         root: ROOT,
@@ -118,7 +142,7 @@ const productInputs = (indexes, snapshot = readProductSnapshot()) => {
       scope = unionProducts(current, selectProductScope(changed, previous), closures);
     }
 
-    return { ...scope, kind: bundleKind(scope, closures), keys, fixtures: [...fixtures].sort() };
+    return result(scope);
   };
 };
 
@@ -131,10 +155,8 @@ const representatives = [
   'kiln_hall',
   'dawn_salt_flats',
 ];
-const configurationChanges = (snapshot, previous) => {
+const configurationChanges = (snapshot, base) => {
   const { config } = snapshot;
-  const { readDirectoryWorkspace } = require('@ashfox/engine-core/exports/nonWorld');
-  const base = previous ? readDirectoryWorkspace(previous) : {};
   const diff = (list, old) =>
     list.filter(
       (item) =>
@@ -164,9 +186,16 @@ const configurationChanges = (snapshot, previous) => {
 };
 
 const standardProducts = (scope, changed = [], snapshot = readProductSnapshot(), previous) => {
-  const { joinPackagePath } = require('@ashfox/engine-core/exports/nonWorld');
+  const {
+    joinPackagePath,
+    readDirectoryWorkspace,
+  } = require('@ashfox/engine-core/exports/nonWorld');
+  const workspaceChanged = changed.includes(WORKSPACE);
+  if (workspaceChanged) readDirectoryWorkspace(snapshot.configuration);
+  const base = workspaceChanged && previous != null ? readBaseWorkspace(previous) : {};
+  if (!base) scope = { ...productInputs(null, snapshot)(null), fixtures: scope.fixtures };
   const meta = sourceMetadata(snapshot);
-  const edits = changed.includes(WORKSPACE) ? configurationChanges(snapshot, previous) : null;
+  const edits = workspaceChanged ? configurationChanges(snapshot, base ?? {}) : null;
   const paths = new Set(
     changed
       ?.filter(

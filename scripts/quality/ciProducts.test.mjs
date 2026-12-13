@@ -62,6 +62,39 @@ assert.deepEqual(authored.domains, ['sounds']);
 assert.deepEqual(authored.packs, []);
 assert.equal(authored.kind, 'sound');
 const { narrowSnapshotToDomains } = require('./productSubset');
+const workspace = 'docs/showcase/.ashfoxworkspace';
+const historical = JSON.stringify({ ...JSON.parse(snapshot.configuration), version: 2 });
+const narrow = plan(sound);
+const full = select(null);
+const migrated = standardProducts(narrow, [workspace], snapshot, historical);
+assert.deepEqual(
+  migrated,
+  standardProducts({ ...full, fixtures: narrow.fixtures }, [workspace], snapshot),
+);
+const complete = narrowSnapshotToDomains(
+  snapshot,
+  migrated.domains,
+  migrated.packs,
+  migrated.entries,
+  migrated.packSources,
+).snapshot;
+assert.deepEqual(complete.config.packages, snapshot.config.packages);
+assert.deepEqual(complete.config.exports, snapshot.config.exports);
+assert.deepEqual(complete.config.packs, snapshot.config.packs);
+const overlay = new Map([[path.join(root, workspace), historical]]);
+assert.deepEqual(productInputs([index, { ...prior, overlay }])([sound]), {
+  ...full,
+  fixtures: narrow.fixtures,
+});
+assert.throws(
+  () =>
+    standardProducts(narrow, [workspace], { ...snapshot, configuration: historical }, historical),
+  /expected root configuration version 1/,
+);
+assert.deepEqual(
+  standardProducts(narrow, [workspace], snapshot, snapshot.configuration),
+  standardProducts(narrow, [], snapshot),
+);
 const all = standardProducts(select(null), [], snapshot);
 const reduced = narrowSnapshotToDomains(
   snapshot,
