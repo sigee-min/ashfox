@@ -8,6 +8,8 @@ import type {
 export { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../roadSurface';
 import type { CivilRegime } from '../contract';
 
+export const MODERN_REGIME = 'modern_urban' satisfies CivilRegime;
+
 interface CivilRegimeProfile {
   readonly defaultFortified: boolean;
   readonly hasFarmland: boolean;
@@ -58,7 +60,7 @@ export const CIVIL_REGIME_PROFILES: Readonly<Record<CivilRegime, CivilRegimeProf
     allowStaircasesOnMainStreets: true,
     allowMedievalProps: true,
   },
-  modern_urban: {
+  [MODERN_REGIME]: {
     defaultFortified: false,
     hasFarmland: false,
     maxGradeSlope: 0.04,
@@ -81,8 +83,8 @@ export const resolveCivilRegime = (input: {
   readonly fortified?: boolean;
 }): CivilRegime => {
   const { tier, plan, palette, explicitPalette, fortified } = input;
-  if (palette === 'concrete_glass' || palette === 'modular_alloy') return 'modern_urban';
-  if (plan === 'grid' && !explicitPalette && !fortified) return 'modern_urban';
+  if (palette === 'concrete_glass' || palette === 'modular_alloy') return MODERN_REGIME;
+  if (plan === 'grid' && !explicitPalette && !fortified) return MODERN_REGIME;
   if (plan === 'citadel' || (fortified === true && palette === 'masonry_slate')) {
     return 'castle_citadel';
   }
@@ -96,7 +98,7 @@ export const resolveEffectivePalette = (
   explicitPalette?: WorldSettlementPalette,
 ): WorldSettlementPalette => {
   if (explicitPalette) return explicitPalette;
-  if (regime === 'modern_urban') return 'concrete_glass';
+  if (regime === MODERN_REGIME) return 'concrete_glass';
   if (regime === 'castle_citadel') return 'masonry_slate';
   return 'timber_stone';
 };

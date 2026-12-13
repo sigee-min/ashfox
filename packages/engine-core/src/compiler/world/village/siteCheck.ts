@@ -60,7 +60,7 @@ export class PriorPlacements {
   }
 
   some(box: PlacementBox, accept: (p: WorldCompiledPlacement) => boolean): boolean {
-    return this.bins.query(placementBounds(box)).some(accept);
+    return this.bins.someBounds(placementBounds(box), accept);
   }
 }
 

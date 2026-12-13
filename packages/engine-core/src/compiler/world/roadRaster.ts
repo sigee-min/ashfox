@@ -1,7 +1,9 @@
+import { MODERN_REGIME } from './village/regime';
 import { WORLD_ROAD_MAX_RASTER_CELLS } from '../../project/world/limits';
 import { failWorldLayout } from '../../project/world/parseSpec';
 import { createRoadProfile, gradeBounds, resolveRoadProfileKind } from './roadGrade';
 import type { WorldSourceUnit } from '../../project/world/contract';
+import type { CivilRegime } from './contract';
 import type { Xz } from './roadWaypoints';
 import { roadSegmentCount } from './roadSpline';
 import { surfaceIndexOf } from './roadSurface';
@@ -24,31 +26,35 @@ export const slabBounds = (
   return { minX, maxX, minZ, maxZ };
 };
 
-interface Path {
+export interface RoadPath {
   readonly item: WorldSourceUnit['roads'][number] | WorldSourceUnit['routes'][number];
-  readonly grade: boolean;
-  readonly kind: 'road' | 'route';
-  readonly isModern: boolean;
+  readonly regime: CivilRegime | undefined;
 }
+
+export const roadTraits = ({ item, regime }: RoadPath) => ({
+  kind: 'kind' in item ? ('route' as const) : ('road' as const),
+  routeKind: 'kind' in item ? item.kind : undefined,
+  grade: !('kind' in item && item.kind === 'ferry'),
+  isModern: regime === MODERN_REGIME,
+  surfaceIndex: surfaceIndexOf(item.surface),
+});
+
 type Point = readonly [number, number, number];
 
 const area = (b: WorldXzBounds) =>
   Math.max(0, b.maxX - b.minX + 1) * Math.max(0, b.maxZ - b.minZ + 1);
 
 export const roadProfile = (
-  { item, kind, isModern }: Path,
+  path: RoadPath,
   cellSize: number,
-): ReturnType<typeof createRoadProfile> =>
-  createRoadProfile(
-    resolveRoadProfileKind(
-      kind,
-      'kind' in item ? item.kind : undefined,
-      isModern,
-      surfaceIndexOf(item.surface),
-    ),
-    item.width,
+): ReturnType<typeof createRoadProfile> => {
+  const { kind, routeKind, isModern, surfaceIndex } = roadTraits(path);
+  return createRoadProfile(
+    resolveRoadProfileKind(kind, routeKind, isModern, surfaceIndex),
+    path.item.width,
     cellSize,
   );
+};
 
 interface Grid {
   readonly size: number;
@@ -63,8 +69,8 @@ const segmentCost = (a: Point, b: Point, grid: Parameters<typeof gradeBounds>[2]
  * charges the actual clipped rectangles, including visits to previously covered cells. */
 export const createRoadBudget = (grid: Grid, file: string) => {
   let remaining = WORLD_ROAD_MAX_RASTER_CELLS;
-  return (path: Path, points: readonly Xz[], stage: 'waypoints' | 'resolved') => {
-    if (!path.grade) return;
+  return (path: RoadPath, points: readonly Xz[], stage: 'waypoints' | 'resolved') => {
+    if (!roadTraits(path).grade) return;
     const stamp = { ...grid, profile: roadProfile(path, grid.cellSize) };
     const reach = roadSlabReach(path.item.width);
     for (let i = 1; i < points.length; i++) {

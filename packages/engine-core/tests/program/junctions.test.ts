@@ -265,8 +265,10 @@ ${paths.join('\n')}
   );
   assert.ok(locked.every((v) => !v) && mask.every((v) => !v) && heights.every((v) => v === 10));
   const charge = createRoadBudget({ gridSize: 129, cellSize: 1, size: 128 }, file);
-  const road = { item: source.roads[0]!, kind: 'road', isModern: false, grade: true } as const;
+  const road = { item: source.roads[0]!, regime: undefined } as const;
   const detour = Array.from({ length: 1501 }, (_, i): Xz => [i % 2, 0]);
+  const ferry = { item: { ...source.routes[0]!, kind: 'ferry' as const }, regime: undefined };
+  for (const stage of ['waypoints', 'resolved'] as const) charge(ferry, detour, stage);
   charge(road, detour, 'resolved');
   assert.throws(() => charge(road, detour, 'resolved'), overBudget);
 }

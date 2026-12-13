@@ -143,6 +143,20 @@ for (const facingDeg of [0, 45, 90, 180, 270]) {
   const indexed = { ...ctx, prior };
   const seed = planFarmPlots(ctx, false);
   assert.ok(seed.length);
+  const first = seed[0]!;
+  const box = {
+    position: [first.center[0], 0, first.center[1]] as const,
+    footprint: first.size,
+    facingDeg: first.facingDeg,
+  };
+  for (const sign of [-1, 1]) {
+    const plotsAt = (gap: number) => {
+      const [x, , z] = placementWorldPoint(box, [sign * (first.size[0] / 2 + gap), 0, 0]);
+      return planFarmPlots({ ...ctx, keepouts: [{ at: [x, z], radius: 2 }] }, false);
+    };
+    assert.deepEqual(plotsAt(2)[0], first);
+    assert.notDeepEqual(plotsAt(1.9)[0], first);
+  }
   let reads = 0;
   const hut = {
     settlement: 'other',

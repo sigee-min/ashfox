@@ -271,13 +271,9 @@ world grade_scratch {
       item,
       blocked: () => false,
       repelled: () => false,
-      kind: 'kind' in item ? 'route' : 'road',
-      isModern: false,
       regime: undefined,
       waypoints: [pts2d[0]!, pts2d.at(-1)!],
       pts2d,
-      width: item.width,
-      grade: !('kind' in item) || item.kind !== 'ferry',
     };
   };
 

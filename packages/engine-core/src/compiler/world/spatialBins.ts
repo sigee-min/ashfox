@@ -113,8 +113,8 @@ export class WorldSpatialBins<T> {
     );
   }
 
-  someRadius(x: number, z: number, radius: number, accept: (value: T) => boolean): boolean {
-    return this.someIn(radiusBounds(x, z, radius), accept, 'occupied') === true;
+  someBounds(bounds: WorldXzBounds, accept: (value: T) => boolean): boolean {
+    return this.someIn(bounds, accept, 'occupied') === true;
   }
 
   /** Earliest-inserted entry inside `bounds` that `accept` admits; scans bins without sorting. */
@@ -226,7 +226,7 @@ export class WorldReachTieredBins<T> {
       if (
         span === WORLD_REACH_OVERFLOW_SPAN
           ? this.overflow.some(accept)
-          : this.tiers.get(span)!.someRadius(x, z, radius, accept)
+          : this.tiers.get(span)!.someBounds(radiusBounds(x, z, radius), accept)
       )
         return true;
     }
