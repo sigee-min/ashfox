@@ -4,6 +4,7 @@ import {
   type ResolvedLook,
 } from '../../../../../packages/library/sdk/spec/look';
 import { readResolvedLook } from '../../../../../packages/library/sdk/spec/lookWire';
+import { deepFreeze } from '../../immutable';
 import type { LookBlockSpec } from '../../project/directory/lookDecl';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';
@@ -118,5 +119,21 @@ export const resolveLook = (
   return {
     look: readResolvedLook(buildResolvedLook(preset, design, spec)),
     paths: design.paths,
+  };
+};
+
+/** Share standard designs within one source snapshot, keeping authored overrides separate. */
+export const createPresetLookResolver = (
+  entryPath: string,
+  readSource: (path: string) => string | undefined,
+) => {
+  const reader = createLookDesignReader();
+  const presets = new Map<LookPresetId, ResolvedLook>();
+  return (id: LookPresetId): ResolvedLook => {
+    const cached = presets.get(id);
+    if (cached) return cached;
+    const look = deepFreeze(resolveLook(id, entryPath, readSource, reader).look);
+    presets.set(id, look);
+    return look;
   };
 };

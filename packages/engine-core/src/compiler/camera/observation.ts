@@ -5,7 +5,7 @@ import type { DeclaredPreviewSpec } from '../../project/directory/previewDecl';
 import type { WorldSourceUnit } from '../../project/world';
 import type { CameraResolver } from './resolve';
 import { resolvePreviewCamera } from './views';
-import { resolveLook } from '../look/resolve';
+import { createPresetLookResolver } from '../look/resolve';
 
 export interface WorldPreviewRequest {
   readonly previewViews: readonly string[];
@@ -28,6 +28,7 @@ export function resolveWorldPreviews(
   },
 ): AssetDeclarations {
   const { unit, file, resolver, readSource } = context;
+  const resolvePreset = createPresetLookResolver(file, readSource);
   const selected = new Set(request.previewViews);
   const { cameraOverrides, ...controls } = request.controls ?? {};
   const raw = new Map(unit.previews.map((p) => [p.name, p.camera]));
@@ -37,7 +38,7 @@ export function resolveWorldPreviews(
     if (!selected.has(spec.name)) return spec;
     const view = { ...spec, ...controls };
     if (view.camera === 'top') return view;
-    const resolvedLook = view.look ? resolveLook(view.look, file, readSource).look : context.look;
+    const resolvedLook = view.look ? resolvePreset(view.look) : context.look;
     const resolvedCamera = resolvePreviewCamera(
       resolver,
       'world',
