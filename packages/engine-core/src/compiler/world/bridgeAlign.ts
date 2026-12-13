@@ -1,4 +1,4 @@
-import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
+import { deckCandidates, isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 
 interface BridgeDeckSpec {
   readonly at: readonly [number, number];
@@ -16,19 +16,18 @@ interface AlignBuildingGuard {
 
 type Pt2 = readonly [number, number];
 
-const isOnSpecDeck = (o: BridgeDeckSpec, x: number, z: number): boolean =>
-  isPointOnBridgeDeck(
-    { position: [o.at[0], 0, o.at[1]], direction: o.direction, span: o.span, width: o.width },
-    x,
-    z,
-  );
+type Blocked = (pt: Pt2) => boolean;
+const projectionMargin = 3.5;
+const footprint = (plan: BridgeDeckSpec) => ({
+  position: [plan.at[0], 0, plan.at[1]] as const,
+  direction: plan.direction,
+  span: plan.span,
+  width: plan.width,
+});
+type IndexedPlan = BridgeDeckFootprint & { readonly plan: BridgeDeckSpec };
+type Candidates = ReturnType<typeof deckCandidates<IndexedPlan>>;
 
-const isPtClear = (
-  pt: Pt2,
-  guard?: AlignBuildingGuard,
-  others: readonly BridgeDeckSpec[] = [],
-): boolean => {
-  if (others.some((o) => isOnSpecDeck(o, pt[0], pt[1]))) return false;
+const isPtClear = (pt: Pt2, guard?: AlignBuildingGuard): boolean => {
   if (!guard) return true;
   const half = guard.size * 0.5;
   const gx = Math.max(0, Math.min(guard.gridSize - 1, Math.round((pt[0] + half) / guard.cellSize)));
@@ -36,24 +35,22 @@ const isPtClear = (
   return guard.buildings[gz * guard.gridSize + gx] === 0;
 };
 
-const projectPtToBridgeDeck = (
-  pt: Pt2,
-  plans: readonly BridgeDeckSpec[],
-  guard?: AlignBuildingGuard,
-): Pt2 => {
+const projectPtToBridgeDeck = (pt: Pt2, near: Candidates, guard?: AlignBuildingGuard): Pt2 => {
   let bestPt = pt;
   let bestAcross = Infinity;
-  for (const b of plans) {
+  for (const {
+    value: { plan: b },
+  } of near(pt[0], pt[1])) {
     const dx = pt[0] - b.at[0];
     const dz = pt[1] - b.at[1];
     const along = dx * b.direction[0] + dz * b.direction[1];
     const halfSpan = b.span * 0.5;
-    if (Math.abs(along) > halfSpan + 3.5) continue;
+    if (Math.abs(along) > halfSpan + projectionMargin) continue;
     const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
-    if (across > b.width * 0.5 + 3.5 || across >= bestAcross) continue;
+    if (across > b.width * 0.5 + projectionMargin || across >= bestAcross) continue;
     bestAcross = across;
     const excess = Math.max(0, Math.abs(along) - halfSpan);
-    const blend = excess <= 0 ? 1 : Math.max(0, 1 - excess / 3.5);
+    const blend = excess <= 0 ? 1 : Math.max(0, 1 - excess / projectionMargin);
     const cx = b.at[0] + along * b.direction[0];
     const cz = b.at[1] + along * b.direction[1];
     const cand: Pt2 = [pt[0] * (1 - blend) + cx * blend, pt[1] * (1 - blend) + cz * blend];
@@ -66,15 +63,15 @@ const pickClearDeckEnd = (
   b: BridgeDeckSpec,
   sign: number,
   halfSpan: number,
+  blocked: Blocked,
   guard?: AlignBuildingGuard,
-  others: readonly BridgeDeckSpec[] = [],
 ): Pt2 | null => {
   for (const extra of [2, 1, 0]) {
     const pt: Pt2 = [
       Math.round(b.at[0] + b.direction[0] * sign * (halfSpan + extra)),
       Math.round(b.at[1] + b.direction[1] * sign * (halfSpan + extra)),
     ];
-    if (isPtClear(pt, guard, others)) return pt;
+    if (!blocked(pt) && isPtClear(pt, guard)) return pt;
   }
   return null;
 };
@@ -84,17 +81,18 @@ const findDeckHitSpan = (
   b: BridgeDeckSpec,
   halfSpan: number,
   halfW: number,
-  others: readonly BridgeDeckSpec[],
+  blocked: Blocked,
 ): { readonly first: number; readonly last: number } | null => {
   let [first, last, hitsDeck] = [-1, -1, false];
+  const { at, direction } = b;
   for (let i = 0; i < pts.length; i += 1) {
     const pt = pts[i]!;
-    if (others.some((o) => isOnSpecDeck(o, pt[0], pt[1]))) continue;
-    const dx = pt[0] - b.at[0];
-    const dz = pt[1] - b.at[1];
-    const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
-    const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
+    const dx = pt[0] - at[0];
+    const dz = pt[1] - at[1];
+    const along = Math.abs(dx * direction[0] + dz * direction[1]);
+    const across = Math.abs(-dx * direction[1] + dz * direction[0]);
     if (along > halfSpan + 2.5 || across > halfW + 1.5) continue;
+    if (blocked(pt)) continue;
     if (first < 0) first = i;
     last = i;
     if (along <= halfSpan + 1.5 && across <= halfW) hitsDeck = true;
@@ -105,17 +103,17 @@ const findDeckHitSpan = (
 const guideThroughDeckEnds = (
   pts: readonly Pt2[],
   b: BridgeDeckSpec,
-  others: readonly BridgeDeckSpec[],
+  blocked: Blocked,
   guard?: AlignBuildingGuard,
 ): readonly Pt2[] => {
-  const span = findDeckHitSpan(pts, b, b.span * 0.5, b.width * 0.5 + 4.5, others);
+  const span = findDeckHitSpan(pts, b, b.span * 0.5, b.width * 0.5 + 4.5, blocked);
   if (!span) return pts;
   const [prev, next] = [pts[span.first - 1]!, pts[span.last + 1]!];
   const signIn =
     (prev[0] - b.at[0]) * b.direction[0] + (prev[1] - b.at[1]) * b.direction[1] >= 0 ? 1 : -1;
   const half = b.span * 0.5;
-  const endIn = pickClearDeckEnd(b, signIn, half, guard, others);
-  const endOut = pickClearDeckEnd(b, -signIn, half, guard, others);
+  const endIn = pickClearDeckEnd(b, signIn, half, blocked, guard);
+  const endOut = pickClearDeckEnd(b, -signIn, half, blocked, guard);
   if (!endIn || !endOut) return pts;
   const deckA: Pt2 = [
     b.at[0] + b.direction[0] * signIn * Math.max(0.5, half - 0.5),
@@ -165,25 +163,19 @@ export const straightenBridgeDeckPoints = (
   guard?: AlignBuildingGuard,
 ): readonly Pt2[] => {
   if (plans.length === 0) return pts2d;
-  let guided: readonly Pt2[] = pts2d.map((pt) => projectPtToBridgeDeck(pt, plans, guard));
+  const near = deckCandidates(
+    plans.map((plan) => ({ ...footprint(plan), plan })),
+    projectionMargin,
+  );
+  let guided: readonly Pt2[] = pts2d.map((pt) => projectPtToBridgeDeck(pt, near, guard));
   for (const b of plans) {
-    guided = guideThroughDeckEnds(
-      guided,
-      b,
-      plans.filter((o) => o !== b),
-      guard,
-    );
+    const blocked: Blocked = ([x, z]) =>
+      near(x, z).some(({ value }) => value.plan !== b && isPointOnBridgeDeck(value, x, z));
+    guided = guideThroughDeckEnds(guided, b, blocked, guard);
   }
   return resampleAlignedBridgePts(guided);
 };
 
 /** Converts bridge plans into oriented deck footprints for road stamping exclusion. */
-export const toDeckFootprints = (plans: readonly BridgeDeckSpec[]): BridgeDeckFootprint[] => {
-  void isPointOnBridgeDeck;
-  return plans.map((b) => ({
-    position: [b.at[0], 0, b.at[1]] as const,
-    direction: b.direction,
-    span: b.span,
-    width: b.width,
-  }));
-};
+export const toDeckFootprints = (plans: readonly BridgeDeckSpec[]): BridgeDeckFootprint[] =>
+  plans.map(footprint);

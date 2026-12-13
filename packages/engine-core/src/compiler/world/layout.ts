@@ -247,8 +247,7 @@ const buildRoadCompileCtx = (
   source,
   regions: new Map<string, Xz>(source.regions.map((r) => [r.name, r.at])),
   settlements: new Map(settlements.map((s) => [s.name, s])),
-  buildings: markBuildingCells(settlements, gridSize, source.terrain.size, 1.35),
-  tightBuildings: markBuildingCells(settlements, gridSize, source.terrain.size, 0.4),
+  ...markBuildingCells(settlements, gridSize, source.terrain.size),
   heights,
   roadMask,
   roadSurface,
@@ -277,6 +276,7 @@ export const compileRoadNetwork = (
   readonly roads: readonly WorldCompiledRoad[];
   readonly bridgePlans: readonly ResolvedBridgePlan[];
 } => {
+  if (!source.roads.length && !source.routes.length) return { roads: [], bridgePlans: [] };
   const ctx = buildRoadCompileCtx(
     source,
     settlements,

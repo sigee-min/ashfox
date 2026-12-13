@@ -128,14 +128,15 @@ const isRoadBandClear = (
   return true;
 };
 
+export type RouteBlocked = (point: Pt2, start: Pt2, end: Pt2) => boolean;
+
 const isDetourStepClear = (
   pt: Pt2,
   startPt: Pt2,
   endPt: Pt2,
   endGuard: number,
-  minSelfDist: number,
   maxBandY: number,
-  otherPts: readonly Pt2[],
+  blocked: RouteBlocked,
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
 ): 'skip' | 'ok' | 'bad' => {
@@ -149,7 +150,7 @@ const isDetourStepClear = (
   }
   if (plans.some((b) => isNearBridge(pt, b))) return 'bad';
   if (!isCellClearForDetour(px, pz, maxBandY, plans, opts)) return 'bad';
-  if (otherPts.some((o) => Math.hypot(o[0] - px, o[1] - pz) < minSelfDist)) return 'bad';
+  if (blocked(pt, startPt, endPt)) return 'bad';
   return isRoadBandClear(px, pz, maxBandY, opts) ? 'ok' : 'bad';
 };
 
@@ -157,19 +158,13 @@ const scoreDetourPts = (
   cand: readonly Pt2[],
   yA: number,
   yB: number,
-  otherPts: readonly Pt2[],
+  blocked: RouteBlocked,
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
 ): number | null => {
   const endGuard = opts.roadWidth * 0.8 + 2.5;
-  const minSelfDist = opts.roadWidth * 1.4 + 2.0;
   const maxBandY = Math.max(yA, yB) + 2.5;
   const [startPt, endPt] = [cand[0]!, cand[cand.length - 1]!];
-  const guardOthers = otherPts.filter(
-    (o) =>
-      Math.hypot(o[0] - startPt[0], o[1] - startPt[1]) > minSelfDist + 4 &&
-      Math.hypot(o[0] - endPt[0], o[1] - endPt[1]) > minSelfDist + 4,
-  );
   let [maxDev, lockedPen] = [0, 0];
   for (let i = 1; i < cand.length - 1; i += 1) {
     const status = isDetourStepClear(
@@ -177,9 +172,8 @@ const scoreDetourPts = (
       startPt,
       endPt,
       endGuard,
-      minSelfDist,
       maxBandY,
-      guardOthers,
+      blocked,
       plans,
       opts,
     );
@@ -290,7 +284,7 @@ const pickAmpCandidate = (
   neededLen: number,
   yA: number,
   yB: number,
-  otherPts: readonly Pt2[],
+  blocked: RouteBlocked,
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
 ): { readonly cand: readonly Pt2[]; readonly score: number } | null => {
@@ -300,7 +294,7 @@ const pickAmpCandidate = (
     if (amp > maxAmp) break;
     for (const cand of buildAmpCandidates(span, nx, nz, waves, amp, opts.maxSlope)) {
       if (arcLength2d(cand) < neededLen) continue;
-      const score = scoreDetourPts(cand, yA, yB, otherPts, plans, opts);
+      const score = scoreDetourPts(cand, yA, yB, blocked, plans, opts);
       if (score !== null) return { cand, score };
     }
   }
@@ -312,7 +306,7 @@ const searchWaves = (
   neededLen: number,
   yA: number,
   yB: number,
-  otherPts: readonly Pt2[],
+  blocked: RouteBlocked,
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
   waveList: readonly number[],
@@ -332,7 +326,7 @@ const searchWaves = (
         neededLen,
         yA,
         yB,
-        otherPts,
+        blocked,
         plans,
         opts,
       );
@@ -351,10 +345,10 @@ export const pickGentleDetour = (
   neededLen: number,
   yA: number,
   yB: number,
-  otherPts: readonly Pt2[],
+  blocked: RouteBlocked,
   plans: readonly ResolvedBridgePlan[],
   opts: SwitchbackOpts,
 ): readonly Pt2[] =>
-  searchWaves(span, neededLen, yA, yB, otherPts, plans, opts, [1, 2]) ??
-  (opts.maxSlope < 0.3 ? searchWaves(span, neededLen, yA, yB, otherPts, plans, opts, [3]) : null) ??
+  searchWaves(span, neededLen, yA, yB, blocked, plans, opts, [1, 2]) ??
+  (opts.maxSlope < 0.3 ? searchWaves(span, neededLen, yA, yB, blocked, plans, opts, [3]) : null) ??
   span;

@@ -5,7 +5,7 @@ export interface WorldXzBounds {
   readonly maxZ: number;
 }
 
-interface BinEntry<T> {
+export interface BinEntry<T> {
   readonly order: number;
   readonly value: T;
 }
