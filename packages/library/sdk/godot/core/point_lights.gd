@@ -29,8 +29,8 @@
 				else:
 					_sync_caster(entry, focus, frame)
 			for job in _schedule.plan(frame, _tier.pointShadowFacesPerFrame):
-				if _submit_face(job):
-					_schedule.complete(job, frame)
+				_submit_face(job)
+				_schedule.complete(job, frame)
 		_bind_faces(frame)
 
 	func _dispose_points() -> void:
@@ -47,6 +47,14 @@
 	var _last_sources := PackedVector4Array()
 	var _last_faces: Array[Texture2D] = []
 
+	# Forward+ doubles light_specular for SPECULAR_AMOUNT. Reserve the next
+	# float32 values above its default for ready slots, decoded by point_slot.
+	func _set_shadow_slot(id: int, slot: int) -> void:
+		var lamp: OmniLight3D = _lights[id]
+		var amount := 1.0 + float(slot + 1) / (1 << 23)
+		if lamp.light_specular != amount * 0.5:
+			lamp.light_specular = amount * 0.5
+
 	func _bind_faces(frame: int) -> void:
 		var sources := PackedVector4Array()
 		sources.resize(MAX_SHADOW_LIGHTS)
@@ -55,6 +63,7 @@
 		var slot := 0
 		for id in _schedule.cubes:
 			var fade := _schedule.fade(id, frame)
+			_set_shadow_slot(id, slot if fade > 0 else -1)
 			if fade <= 0:
 				continue
 			var pos: Vector3 = _schedule.cubes[id].position

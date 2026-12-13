@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bindings, transpileClass } from './godot';
+import { bindings, godotSchedule, transpileClass } from './godot';
 import { maskLiterals } from './source';
 
 /** Run the generated index, bounded selection and shadow budget with Godot container primitives. */
@@ -39,6 +39,7 @@ export function godotPointPool(runtime: string) {
   const source = pointPoolSource(runtime);
   const primitives = {
     ...bindings,
+    PointSchedule: godotSchedule(runtime),
     _bins: Object.create(null),
     Vector2i: (x: number, z: number) => [x, z].join(','),
     Vector3: (x: number, y: number, z: number) => [x, y, z],

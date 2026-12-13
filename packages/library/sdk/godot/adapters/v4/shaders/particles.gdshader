@@ -213,6 +213,6 @@ void fragment() {
 
 void light() {
 	float visibility = ATTENUATION;
-	if (!LIGHT_IS_DIRECTIONAL && controls.w > 0.0) visibility *= point_visibility(world_center, mat3(INV_VIEW_MATRIX) * LIGHT);
+	if (!LIGHT_IS_DIRECTIONAL && controls.w > 0.0) visibility *= point_visibility(world_center, point_slot(SPECULAR_AMOUNT));
 	DIFFUSE_LIGHT += LIGHT_COLOR * visibility / PI;
 }

@@ -2,6 +2,11 @@
 class PointSchedule:
 	var cubes := {}
 
+	# Compare at camera precision, including radii that round down to the near plane.
+	static func renderable(radius: float) -> bool:
+		var planes := Vector2(FACE_NEAR, radius)
+		return planes.y > planes.x and is_finite(planes.y)
+
 	static func face_mask(position: Vector3, radius: float, bounds: AABB) -> int:
 		var low := bounds.position - position
 		var high := bounds.end - position
@@ -19,6 +24,9 @@ class PointSchedule:
 		return mask
 
 	func activate(id: int, position: Vector3, radius: float, frame: int) -> void:
+		if not renderable(radius):
+			cubes.erase(id)
+			return
 		if cubes.has(id) and cubes[id].position == position and cubes[id].radius == radius:
 			return
 		var since := []
