@@ -124,7 +124,7 @@
   "packages/engine-core/src/compiler/world/cragProtection.ts": {"rule 1 safeZone":1},
   "packages/engine-core/src/compiler/world/fixtureLights.ts": {"rule 1 village_lantern":1,"rule 1 street_lamp":2,"rule 1 accent":2,"rule 1 vending_machine":1,"rule 1 bollard":1,"rule 1 hearth":2},
   "packages/engine-core/src/compiler/world/hydroSite.ts": {"rule 1 harbor_quay":1},
-  "packages/engine-core/src/compiler/world/landUse.ts": {"rule 1 village_plaza":6,"rule 1 forest":1},
+  "packages/engine-core/src/compiler/world/landUse.ts": {"rule 1 village_plaza":4,"rule 1 forest":1},
   "packages/engine-core/src/compiler/world/layout.ts": {"rule 1 modern_urban":4},
   "packages/engine-core/src/compiler/world/naturalCatalog.ts": {"rule 1 natural_boulder":1,"rule 1 sandstone_rock":1,"rule 1 glacial_boulder":1,"rule 1 granite_boulder":1,"rule 1 mossy_outcrop":1,"rule 1 berry_bush":1},
   "packages/engine-core/src/compiler/world/navGraph.ts": {"rule 3 startsWith":1},

@@ -6,6 +6,7 @@ import type {
   WorldLandUseMask,
   WorldVillageExclusionMask,
 } from './contract';
+import { WORLD_LAND_USE_KINDS } from './contractWorldEnv';
 import {
   distToPlacementBox,
   isPointInPlacement,
@@ -18,23 +19,9 @@ import { WorldReachTieredBins, WorldSpatialBins, type WorldXzBounds } from './sp
 import { resolveTreeAsset, TREE_SPECIES_META, treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
 
-const WORLD_LAND_USE_KINDS = [
-  'wild',
-  'village_yard',
-  'village_plaza',
-  'village_road',
-  'building_footprint',
-  'water',
-] as const;
-
-const LAND_USE_CODE: Readonly<Record<WorldLandUse, number>> = {
-  wild: 0,
-  village_yard: 1,
-  village_plaza: 2,
-  village_road: 3,
-  building_footprint: 4,
-  water: 5,
-};
+const LAND_USE_CODE = Object.fromEntries(
+  WORLD_LAND_USE_KINDS.map((kind, code) => [kind, code]),
+) as Readonly<Record<WorldLandUse, number>>;
 
 // Mask codes are stable. Overlap precedence is independent of their numeric values.
 const LAND_USE_PRIORITY: Readonly<Record<WorldLandUse, number>> = {

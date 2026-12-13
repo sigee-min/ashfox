@@ -108,8 +108,17 @@ export interface WorldCompiledZone {
   readonly encounter?: WorldEncounterSpec;
 }
 
-export type WorldLandUse =
-  'wild' | 'village_yard' | 'village_plaza' | 'village_road' | 'building_footprint' | 'water';
+// Tuple indices are stored mask bytes. Keep wild at zero for uninitialized cells.
+export const WORLD_LAND_USE_KINDS = [
+  'wild',
+  'village_yard',
+  'village_plaza',
+  'village_road',
+  'building_footprint',
+  'water',
+] as const;
+
+export type WorldLandUse = (typeof WORLD_LAND_USE_KINDS)[number];
 
 export interface WorldLandUseMask {
   readonly gridSize: number;
