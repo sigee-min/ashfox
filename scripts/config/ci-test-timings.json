@@ -405,6 +405,7 @@
       "packages/engine-core/tests/program/treeops.test.ts": 6167,
       "packages/engine-core/tests/program/treeops/carve.test.ts": 350,
       "packages/engine-core/tests/program/treeops/repeat.test.ts": 333,
+      "packages/engine-core/tests/program/trimheader.test.ts": 4414,
       "packages/engine-core/tests/program/trimroof.test.ts": 15989,
       "packages/engine-core/tests/program/trimuv.test.ts": 5706,
       "packages/engine-core/tests/program/typedbuffer.test.ts": 7,
