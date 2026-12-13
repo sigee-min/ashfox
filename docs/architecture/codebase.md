@@ -253,8 +253,8 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   have the same meaning as bare values, and quoted punctuation stays in the cue name.
   Expression slots accept custom variant names and check them for duplicates. Invalid
   field diagnostics list only the fixed schema fields.
-  A style or chart can override an inherited mask once. The surface validator
-  reports a second local mask at its declaration, even when the parent has a mask.
+  A style or chart can override an inherited mask once. During binding, the compiler
+  reports a second local mask at its declaration before applying inheritance.
   Eye visibility uses the same plane corner order and UVs as Java and glTF export
   (`model/planeUv.ts`). Open cubes, cylinders and wedges sample alpha at ray hits on enabled
   exported polygons, so empty corners of the bounds remain visible.

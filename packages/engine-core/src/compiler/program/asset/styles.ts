@@ -32,8 +32,18 @@ const key = (s: ProgramChartStatement) => {
 // Bind each named mask before inheritance can change its module scope.
 const bindMasks = (context: AssemblyContext, state: AssemblyState, body: ChartBody): ChartBody => {
   let statements: ProgramChartStatement[] | undefined;
+  let maskCount = 0;
   body.statements.forEach((stmt, index) => {
-    if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return;
+    if (stmt.kind !== 'mask') return;
+    maskCount++;
+    if (maskCount === 2)
+      context.issue(
+        state.path,
+        stmt.span,
+        'asset.chart-coverage-mismatch',
+        'A chart or style may declare a mask only once.',
+      );
+    if (stmt.source.kind === 'inline') return;
     const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
     if (decl?.kind !== 'mask') return;
     statements ??= body.statements.slice();
@@ -55,7 +65,7 @@ export const mergeStyle = (base: Statements, body: ChartBody): Statements => {
     if (inherited.kind === 'pattern' && removals?.has(inherited.algorithm)) continue;
     const id = key(inherited);
     const next = overrides.get(id);
-    // Local masks supersede inherited coverage together. Keep each for surface validation.
+    // Keep local masks in their declared order after inherited operations.
     if (next?.kind === 'mask') continue;
     if (!next) result.push(inherited);
     else if (!replaced.has(id)) {

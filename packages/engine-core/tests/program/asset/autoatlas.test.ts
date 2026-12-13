@@ -392,24 +392,24 @@ assert.deepEqual(
 );
 
 const maskAssignment = 'mask=M;';
-for (const target of ['style', 'chart']) {
+for (const target of ['style', 'style-with-override', 'chart']) {
   for (const count of [0, 1, 2]) {
     const local = maskAssignment.repeat(count);
+    const styleMask = target === 'chart' ? '' : local;
+    const chartMask =
+      target === 'style-with-override' ? maskAssignment : target === 'chart' ? local : '';
     for (const parent of [' '.repeat(maskAssignment.length), maskAssignment]) {
       const source = inferred
         .replace(
           'surface coat {',
           `mask M { rect m { x=0px; y=0px; width=1px; height=1px; } }
           style Base { fill=crest; ${parent} }
-          style Badge:Base { ${target === 'style' ? local : ''} }
+          style Badge:Base { ${styleMask} }
           surface coat {`,
         )
         .replace('material = opaque;', 'material = cutout;')
         .replace('background_alpha = 255;', 'background_alpha = 0;')
-        .replace(
-          'chart badge flat { fill = crest; }',
-          `chart badge flat : Badge { ${target === 'chart' ? local : ''} }`,
-        );
+        .replace('chart badge flat { fill = crest; }', `chart badge flat : Badge { ${chartMask} }`);
       const entry = resolveWorkspaceEntryCompilation(
         workspaceFixture([{ path: 'dragon/main.ashfox', source }]),
         { packageName: 'dragon', entryName: 'main' },
@@ -424,17 +424,18 @@ for (const target of ['style', 'chart']) {
         const masks = chart.statements.filter((s) => s.kind === 'mask');
         assert.deepEqual(
           masks.map((m) => m.span.start.offset),
-          local || parent.trim() ? [source.lastIndexOf(maskAssignment)] : [],
+          styleMask || chartMask || parent.trim() ? [source.lastIndexOf(maskAssignment)] : [],
         );
       } else {
-        const duplicate = result.diagnostics.find(
+        const offset = source.indexOf(local) + maskAssignment.length;
+        const duplicates = result.diagnostics.filter(
           (d) => d.code === 'asset.chart-coverage-mismatch',
         );
-        assert.equal(duplicate?.span.start.offset, source.lastIndexOf(maskAssignment));
-        assert.equal(
-          duplicate?.span.end.offset,
-          source.lastIndexOf(maskAssignment) + maskAssignment.length,
-        );
+        assert.equal(duplicates.length, 1);
+        const duplicate = duplicates[0]!;
+        assert.equal(duplicate.path, 'dragon/main.ashfox');
+        assert.equal(duplicate.span.start.offset, offset);
+        assert.equal(duplicate.span.end.offset, offset + maskAssignment.length);
       }
     }
   }
