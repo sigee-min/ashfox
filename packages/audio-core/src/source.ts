@@ -323,6 +323,7 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
       cursor.take('>');
     }
     cursor.take('=');
+    cursor.space();
     const valStart = cursor.offset;
     const val = parseDesignFieldValue(cursor);
     if (val !== null && cursor.tryTake(';')) {

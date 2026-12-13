@@ -1,6 +1,7 @@
 import {
   DECLARED_DESIGN_UNITS,
   DESIGN_UNIT_TO_SHORT,
+  ashfoxNumberRatio,
   coerceDesignExprUnit,
   evalDesignExpr,
   parseDesignExpr,
@@ -58,7 +59,7 @@ export const parseSoundDesignFieldExpr = (
   const parsed = parseDesignExpr(raw);
   if (!parsed) return INVALID_EXPR(offset);
   const declared = DECLARED_DESIGN_UNITS[fieldType] ?? null;
-  return coerceDesignExprUnit(parsed, declared);
+  return { ...coerceDesignExprUnit(parsed, declared), span: offsetToSpan(offset) };
 };
 
 export const parseSoundDesignCheckExpr = (
@@ -71,11 +72,15 @@ export const parseSoundDesignCheckExpr = (
   span: offsetToSpan(offset),
 });
 
-const exprToParamEntry = (expr: DesignAstExpr): ParamEntry | null => {
+type FailAt = (offset: number, msg: string) => never;
+
+const exprToParamEntry = (expr: DesignAstExpr, failAt: FailAt): ParamEntry | null => {
   if (expr.kind === 'boolean') return { value: expr.value };
   if (expr.kind === 'string' || expr.kind === 'color') return { value: expr.value };
   if (expr.kind !== 'number') return null;
-  const value = Number(expr.numerator) / Number(expr.denominator);
+  const value = ashfoxNumberRatio(expr);
+  if (!Number.isFinite(value))
+    failAt(expr.span.start.offset, 'sound.nonfinite: Expected a finite design value.');
   const unit = DESIGN_UNIT_TO_SHORT[expr.unit];
   return unit && unit !== 'ratio' ? { value, unit } : { value };
 };
@@ -84,13 +89,14 @@ const syncResolvedFields = (
   pending: readonly PendingSoundDesign[],
   resolved: ReadonlyMap<string, ReadonlyMap<string, DesignAstExpr>>,
   out: Record<string, Record<string, ParamEntry>>,
+  failAt: FailAt,
 ): void => {
   for (const design of pending) {
     const map = resolved.get(design.designId);
     if (map) {
       for (const [field, expr] of map) {
         if (field in design.fields) continue;
-        const entry = exprToParamEntry(expr);
+        const entry = exprToParamEntry(expr, failAt);
         if (entry) design.fields[field] = entry;
       }
     }
@@ -102,7 +108,7 @@ const syncResolvedFields = (
 export const resolvePendingSoundDesigns = (
   pending: readonly PendingSoundDesign[],
   designsOut: Record<string, Record<string, ParamEntry>>,
-  failAt: (offset: number, msg: string) => never,
+  failAt: FailAt,
   hasExternalImports = false,
 ): void => {
   if (pending.length === 0) return;
@@ -141,7 +147,7 @@ export const resolvePendingSoundDesigns = (
     hasExternalImports ? undefined : {},
   );
   resolveDesignFields(designMap, cache, active);
-  syncResolvedFields(pending, designMap, designsOut);
+  syncResolvedFields(pending, designMap, designsOut, failAt);
 };
 
 export const literalEntryToDesignAst = (
@@ -209,12 +215,13 @@ export const resolveCrossModuleSoundDesigns = (
       ),
   );
   for (const [unitPath, designMap] of resolved) {
+    const failInUnit: FailAt = (offset, msg) => failAt(unitPath, offset, msg);
     const outDesigns = outByUnit.get(unitPath)!;
     for (const [designId, fields] of Object.entries(designMap)) {
       const target = outDesigns[designId] ?? (outDesigns[designId] = {});
       for (const [field, expr] of Object.entries(fields)) {
         if (field in target) continue;
-        const entry = exprToParamEntry(expr);
+        const entry = exprToParamEntry(expr, failInUnit);
         if (entry) target[field] = entry;
       }
     }
