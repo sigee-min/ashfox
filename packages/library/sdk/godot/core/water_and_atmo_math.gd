@@ -1,4 +1,4 @@
-# Layer 2 Godot core: water elevation grid, planar camera pose math, atmosphere stage resolution, and underwater optics.
+# Layer 2 Godot core: water elevation grid, atmosphere stage resolution, and underwater optics.
 # @ashfox:water-grid-start
 	func _ensure_water_grid() -> void:
 		if _water_grid_w > 0:
@@ -310,22 +310,6 @@
 		var mat := mi.get_active_material(0)
 		return mat != null and (mat.resource_name == "world_water" or mat.resource_name == "world_water_cascade")
 
-	func _apply_water_material_cached(mat: Material) -> void:
-		if mat == null:
-			return
-		_track_water_mat(mat)
-		for i in range(_water_meshes.size() - 1, -1, -1):
-			var mi := _water_meshes[i]
-			if mi == null or not is_instance_valid(mi):
-				_water_meshes.remove_at(i)
-				continue
-			(mi as VisualInstance3D).layers = _water_cull_mask
-			mi.material_override = mat
-
-	func set_water_material(mat: Material) -> void:
-		_water_material = mat
-		_apply_water_material_cached(mat)
-
 	func update_water(dt: float, speed: float = ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED) -> void:
 		if _disposed or dt <= 0.0:
 			return
@@ -382,70 +366,17 @@
 		update_wetness(dt)
 
 	func update_underwater_optics(main_cam: Camera3D, water_y: float = NAN) -> float:
+		if is_nan(water_y) and main_cam != null:
+			water_y = resolve_water_y_at(main_cam.global_position)
 		if not is_nan(water_y):
 			_water_plane_y = water_y
 		if main_cam == null:
 			return 0.0
 		var t: float = clampf((_water_plane_y + 0.08 - main_cam.global_position.y) / 0.20, 0.0, 1.0)
 		var uw: float = t * t * (3.0 - 2.0 * t)
-		_push_water_param("water_plane_y", _water_plane_y)
 		_push_water_param("underwater_factor", uw)
 		_apply_underwater_fog(uw)
 		return uw
-
-	func _has_visible_water_in_frustum(main_cam: Camera3D) -> bool:
-		if root == null or _water_meshes.is_empty():
-			return false
-		var planes: Array[Plane] = main_cam.get_frustum()
-		for i in range(_water_meshes.size() - 1, -1, -1):
-			var mi := _water_meshes[i]
-			if mi == null or not is_instance_valid(mi):
-				_water_meshes.remove_at(i)
-				continue
-			if mi.is_visible_in_tree():
-				var aabb: AABB = mi.global_transform * mi.get_aabb()
-				if main_cam.is_position_in_frustum(aabb.get_center()):
-					return true
-				var inside := true
-				for p in planes:
-					if p.is_point_over(aabb.get_support(-p.normal)):
-						inside = false
-						break
-				if inside:
-					return true
-		return false
-
-	func update_planar_reflection(main_cam: Camera3D) -> void:
-		if _disposed or main_cam == null:
-			_push_water_param("has_planar_refl", 0.0)
-			return
-		_ensure_refl_cam_cull_mask(main_cam)
-		var look_pos: Vector3 = main_cam.global_position + (-main_cam.global_transform.basis.z) * 16.0
-		var resolved_y: float = resolve_water_y_at(look_pos) if _has_water_grid else _water_plane_y
-		var uw: float = update_underwater_optics(main_cam, resolved_y)
-		if uw > 0.5 or main_cam.global_position.y < _water_plane_y + 0.02 or not _has_visible_water_in_frustum(main_cam):
-			_has_cached_refl = false
-			_set_planar_refl_enabled(false)
-			_push_water_param("has_planar_refl", 0.0)
-			return
-		var mp := main_cam.global_position
-		var mq := main_cam.global_transform.basis.get_rotation_quaternion()
-		if _has_cached_refl and _has_planar_refl_target() and mp.distance_squared_to(_last_refl_pos) < 0.0004 and mq.angle_to(_last_refl_quat) < 0.0005 and absf(_water_plane_y - _last_refl_water_y) < 0.005 and _refl_skip_frames < 2:
-			_refl_skip_frames += 1
-			_set_planar_refl_enabled(false)
-			_push_water_param("has_planar_refl", 1.0)
-			return
-		_refl_skip_frames = 0
-		var mf := -main_cam.global_transform.basis.z
-		var mu := main_cam.global_transform.basis.y
-		var r_pos := Vector3(mp.x, 2.0 * _water_plane_y - mp.y, mp.z)
-		var r_tgt := Vector3(mp.x + mf.x, 2.0 * _water_plane_y - (mp.y + mf.y), mp.z + mf.z)
-		var r_up := Vector3(mu.x, -mu.y, mu.z).normalized()
-		if _render_planar_reflection_pass(main_cam, r_pos, r_tgt, r_up):
-			_has_cached_refl = true
-			_last_refl_pos = mp
-			_last_refl_quat = mq
-			_last_refl_water_y = _water_plane_y
 
 	var terrain_relief_depths_m := PackedFloat32Array()
 	var _terrain_uv_scale: float

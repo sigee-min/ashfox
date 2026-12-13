@@ -149,20 +149,18 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /float denom = beforeH - afterH;/);
   assert.match(csWater, /_ReflectionTex/);
   assert.match(csWater, /_UnderwaterFactor/);
-  assert.match(gdRuntime, /const ASHFOX_REFL_DETAIL_MASK: int = 1 << 1/);
-  assert.match(gdRuntime, /func _has_visible_water_in_frustum\(/);
   assert.match(gdRuntime, /#define ASHFOX_POM_MID_TIER_MAX_M 120\.0/);
   assert.match(gdRuntime, /pom_mid_max\s*=\s*ASHFOX_POM_MID_TIER_MAX_M/);
-  assert.match(gdRuntime, /func configure_planar_reflection\(/);
-  assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);
   assert.match(gdRuntime, /func bind_terrain_atlases\(/);
-  assert.match(gdRuntime, /func _bind_water_layers_cached\(/);
-  assert.match(gdRuntime, /\(mi as VisualInstance3D\)\.layers = _water_cull_mask/);
-  assert.match(gdRuntime, /~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK/);
   assert.match(gdRuntime, /float hit = hi - stride/);
-  assert.match(gdWater, /reflection_tex/);
   assert.match(gdWater, /underwater_factor/);
+  assert.match(gdWater, /depth_draw_always/);
+  assert.doesNotMatch(
+    gdRuntime,
+    /_water_cull_mask|_bind_water_layers_cached|_has_visible_water_in_frustum/,
+  );
+  assert.doesNotMatch(gdWater, /reflection_tex|refl_vp/);
 
   // 6. Runtime Three.js SDK & render-core underwater fog transitions
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-sdk-water-'));

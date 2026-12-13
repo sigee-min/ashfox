@@ -1,9 +1,7 @@
+	# @ashfox:water
+
 	func _register_water_mesh(mi: MeshInstance3D) -> void:
-		mi.layers = _water_cull_mask
-		if _water_material != null:
-			mi.material_override = _water_material
-		for surface in range(_surface_count(mi)):
-			_track_water_mat(mi.get_active_material(surface))
+		_bind_water_surfaces(mi)
 		_water_meshes.append(mi)
 
 	func _track_water_mat(mat: Material) -> void:
@@ -177,26 +175,20 @@
 
 	func _bind_chunk_mesh(mi: MeshInstance3D, scope: Node, flora_out: Array) -> void:
 		var role := AshfoxWorldBatch.node_role(mi)
-		var has_ground_flora := false
 		var has_shadow_surface := false
 		var any_flora := false
-		var prop := role in ["scatter_solid", "leaf_shell", "structure_shell"]
 		for s in range(maxi(1, _surface_count(mi))):
 			var mat := _share_surface(mi, s)
 			var mat_name := mat.resource_name if mat != null else ""
 			var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"
 			var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"
 			var scatter := mat_name == "world_scatter"
-			has_ground_flora = has_ground_flora or is_ground_flora
 			has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)
-			prop = prop or scatter
 			if scatter or is_ground_flora or is_leaf_block:
 				any_flora = true
 				_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
 			else:
 				_bind_lit_surface(mi, s, role, mat)
-		if has_ground_flora or (prop and mi.get_aabb().size.length() * 0.5 < ASHFOX_REFL_MICRO_PROP_RADIUS_M):
-			mi.layers = ASHFOX_REFL_DETAIL_MASK
 		if any_flora:
 			if not has_shadow_surface and not _is_under_interior_props(mi, scope):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

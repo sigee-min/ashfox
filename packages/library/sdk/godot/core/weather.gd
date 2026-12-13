@@ -26,13 +26,6 @@
 				return w
 		return {}
 
-	static func _wet_reflection_tier_index(tier: String) -> float:
-		if tier == "off":
-			return 0.0
-		if tier == "ssr":
-			return 2.0
-		return 1.0
-
 	static func _wet_approach_moving(y0: float, g0: float, g1: float, dt: float, time_sec: float) -> float:
 		var decay: float = exp(-dt / time_sec)
 		var lag: float = ((g1 - g0) * time_sec * (1.0 - decay)) / dt
@@ -66,10 +59,6 @@
 			var p: float = float(state["puddleCoverage"])
 			if not is_nan(p) and not is_inf(p):
 				_wet_puddle = clampf(p, 0.0, 1.0)
-		if state.has("reflectionTier"):
-			var tier: String = str(state["reflectionTier"])
-			if tier == "off" or tier == "puddle_env" or tier == "ssr":
-				_wet_reflection_tier = tier
 		_push_wetness_params()
 		return get_wetness()
 
@@ -78,7 +67,6 @@
 			"rainIntensity": _wet_rain_intensity,
 			"surfaceWetness": _wet_surface,
 			"puddleCoverage": _wet_puddle,
-			"reflectionTier": _wet_reflection_tier,
 		}
 
 	func update_wetness(dt: float) -> Dictionary:

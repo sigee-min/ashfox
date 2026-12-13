@@ -249,12 +249,9 @@ const run = async (): Promise<void> => {
   assert.match(gdWaterShader, /god_ray_strength/);
   assert.match(gdWaterShader, /underwater_clarity/);
   assert.match(gdWaterShader, /hint_depth_texture/);
-  assert.match(
-    gdWaterShader,
-    /ashfoxGgxToksvigSpec\(n_sparkle, view_dir, l_dir, ASHFOX_WATER_ROUGHNESS/,
-  );
-  assert.match(gdWaterShader, /sample_flow_normals/);
-  assert.match(gdWaterShader, /rapids_foam/);
+  assert.match(gdWaterShader, /ashfoxGgxToksvigSpec\(N, V, L, ggx_roughness/);
+  assert.match(gdWaterShader, /sampleRipple/);
+  assert.match(gdWaterShader, /ashfoxWaterFoam\(contactDepthM/);
   assert.match(gdWaterShader, /ashfoxWaterSunCaustics\(/);
   assert.match(gdWaterShader, /void vertex\(\)/);
   assert.doesNotMatch(WORLD_WATER_FRAGMENT_GLSL, /uMode|voxelMode/);

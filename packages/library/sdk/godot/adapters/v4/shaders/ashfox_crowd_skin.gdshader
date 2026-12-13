@@ -14,7 +14,6 @@ uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
-uniform float uAshfoxReflectionTier = 1.0;
 varying float v_sky_exposure;
 varying vec3 v_wet_world_norm;
 // @ashfox:generated-start noise

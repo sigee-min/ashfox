@@ -125,7 +125,9 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
   ] as const;
 
   for (const [rel, dialect] of WET_SHADERS) {
-    const src = readRepo(rel);
+    const src = readRepo(rel).replace('// @ashfox:fragment', () =>
+      readRepo('packages/library/sdk/godot/adapters/v4/shaders/water_fragment.glsl'),
+    );
     assert.match(src, /\/\/ @ashfox:generated-start wetness\n/, `${rel} embeds wetness`);
     assert.equal(
       spliceGeneratedBlocks(src, (module) =>

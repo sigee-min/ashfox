@@ -22,7 +22,7 @@ import {
   buildGodotWaterDefines,
   buildGodotWetnessDefines,
 } from './tuning';
-import { buildGodotWire } from './worldWire';
+import { buildGodotWire, resolvedWaterClass } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
 const godotSection = (source: string, tag: string, label: string): string =>
@@ -98,13 +98,47 @@ const composePointLights = (major: SdkMajor<'godot'>): string =>
     readSdkAdapterFile('godot', major, 'points.gd'),
   );
 
-const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
-  const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
-  const worldBatch = godotSection(
+const waterReceiver = (major: SdkMajor<'godot'>): string => {
+  const read = (file: string) => readSdkAdapterFile('godot', major, 'shaders/' + file);
+  const water = read('ashfox_world_water.gdshader');
+  const fragment = read('water_fragment.glsl');
+  const section = (source: string, tag: string) =>
+    extractMarkedSection(source, `// @ashfox:${tag}-start`, `// @ashfox:${tag}-end`, tag);
+  const kernel = (tag: string) =>
+    extractMarkedSection(
+      water,
+      `// @ashfox:generated-start ${tag}`,
+      `// @ashfox:generated-end ${tag}`,
+      tag,
+    );
+  return read('receiver.glsl')
+    .replace('// @ashfox:tuning', buildGodotWaterDefines())
+    .replace('// @ashfox:sky', section(water, 'sky'))
+    .replace('// @ashfox:motion', kernel('waterMotion'))
+    .replace('// @ashfox:displace', section(water, 'displace'))
+    .replace('// @ashfox:noise', kernel('noise'))
+    .replace('// @ashfox:wetness', kernel('wetness'))
+    .replace('// @ashfox:ripple', section(fragment, 'ripple'))
+    .replace('// @ashfox:surface', section(fragment, 'surface'));
+};
+
+const composeSsr = (major: SdkMajor<'godot'>): string =>
+  [
+    `const SSR_RECEIVER := ${JSON.stringify(waterReceiver(major))}`,
+    `const SSR_SHADER := ${JSON.stringify(readSdkAdapterFile('godot', major, 'shaders/ssr.glsl'))}`,
+    readSdkCoreFile('godot', 'ssr.gd'),
+    readSdkAdapterFile('godot', major, 'ssr.gd'),
+  ].join('\n');
+
+const composeWorldBatch = (): string =>
+  godotSection(
     composeCore('world_batch.gd', ['accessors']),
     'batch',
     'world batch in world_batch.gd',
   );
+
+const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
+  const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
   let runtime = composeCore('manifest_and_stream.gd', [
     'runtime_nodes',
     'world_handle',
@@ -114,6 +148,9 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   ])
     .replace('# @ashfox:ambient-types', ambientClasses(major))
     .replace('# @ashfox:ambient-runtime', ambientRuntime(major))
+    .replace('# @ashfox:resolved-water', resolvedWaterClass())
+    .replace('# @ashfox:ssr', () => composeSsr(major))
+    .replace('\t# @ashfox:water\n', readSdkCoreFile('godot', 'water.gd'))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
@@ -125,7 +162,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     .replace('# @ashfox:life-models', godotLifeModels())
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
-    .replace('# @ashfox:world-batch', worldBatch);
+    .replace('# @ashfox:world-batch', composeWorldBatch());
   runtime = injectRequiredMarker(
     runtime,
     '# @ashfox:adapter-runtime',
@@ -180,11 +217,12 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
   const skyShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_sky.gdshader');
-  const waterShader = readSdkAdapterFile(
-    'godot',
-    major,
-    'shaders/ashfox_world_water.gdshader',
-  ).replace('// @ashfox:tuning', buildGodotWaterDefines());
+  const waterShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_water.gdshader')
+    .replace('// @ashfox:tuning', buildGodotWaterDefines())
+    .replace(
+      '// @ashfox:fragment',
+      readSdkAdapterFile('godot', major, 'shaders/water_fragment.glsl'),
+    );
   const adapterSrc = readSdkAdapterFile('godot', major, `adapter_${major}.gd`);
   const runtimeRaw = composeGodotRuntime(
     major,
@@ -201,7 +239,13 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     Object.freeze({
       target: 'godot',
       fileName: 'ashfox_runtime.gd',
-      content: manifestComment + runtimeRaw + hookSuffix,
+      content:
+        manifestComment +
+        runtimeRaw.replace(
+          '# @ashfox:water-source',
+          () => `const WATER_SHADER := ${JSON.stringify(waterShader)}`,
+        ) +
+        hookSuffix,
     }),
     Object.freeze({ target: 'godot', fileName: 'ashfox_actor.gd', content: actorRaw }),
     Object.freeze({

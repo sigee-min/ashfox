@@ -20,7 +20,6 @@ uniform float uAshfoxRainIntensity = 0.0;
 uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
-uniform float uAshfoxReflectionTier = 1.0;
 varying vec3 v_vn;
 varying vec3 v_world_norm;
 varying vec3 v_view_dir;

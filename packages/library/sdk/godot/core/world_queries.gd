@@ -90,7 +90,7 @@
 		var factor: float = 0.0
 		if not span.is_empty() and bool(span.get("subterranean", false)) and camera_pos.y <= float(span.get("ceilingY", -INF)) + 0.5:
 			factor = clampf(1.0 - float(span.get("skyAccess", 1.0)), 0.0, 1.0)
-		_set_water_material_param("camera_subterranean_factor", factor)
+		_push_water_param("camera_subterranean_factor", factor)
 
 	func is_walkable_at(wx: float, wz: float, ref_y: float = NAN) -> Variant:
 		if not is_nan(ref_y):
@@ -248,7 +248,11 @@
 			return
 		_disposed = true
 		life_models.clear()
-		_dispose_planar_water()
+		_restore_water_fog()
+		_detach_ssr()
+		_water_shader = null
+		_water_by_body.clear()
+		_water_material = null
 		_water_meshes.clear()
 		_water_shader_mats.clear()
 		_water_base_mats.clear()

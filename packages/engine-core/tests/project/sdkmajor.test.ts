@@ -206,8 +206,8 @@ const godotAdapterSrc = fs.readFileSync(
   'utf8',
 );
 assert.match(godotAdapterSrc, /set_shader_parameter\s*\(/);
-assert.match(godotAdapterSrc, /SubViewport\.UPDATE_ONCE/);
-assert.match(godotAdapterSrc, /SubViewport\.UPDATE_DISABLED/);
+assert.doesNotMatch(godotAdapterSrc, /SubViewport\.UPDATE_ONCE/);
+assert.doesNotMatch(godotAdapterSrc, /SubViewport\.UPDATE_DISABLED/);
 
 const UNITY_FORBIDDEN_CORE_API =
   /\bShader\.SetGlobal|\bRenderSettings\.|\bMaterialPropertyBlock\b|\bGraphics\.DrawMeshInstanced\b|\bQualitySettings\.|\bDynamicGI\./;
@@ -237,11 +237,7 @@ for (const file of [...godot, ...unity]) {
 }
 const gdRuntime = godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 const csRuntime = unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
-for (const sym of [
-  'func set_time_stage(',
-  'func set_weather(',
-  'func configure_planar_reflection(',
-]) {
+for (const sym of ['func set_time_stage(', 'func set_weather(', 'func _bind_ssr(']) {
   assert.ok(gdRuntime.includes(sym), `composed ashfox_runtime.gd includes ${sym}`);
 }
 for (const sym of [

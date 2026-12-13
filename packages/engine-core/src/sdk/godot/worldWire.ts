@@ -19,6 +19,7 @@ import {
   WORLD_AMBIENT_PRESET_WIRE,
   ambientEmitterWire,
 } from '../../../../../packages/library/sdk/spec/ambientWire';
+import { WORLD_WATER_WIRE } from '../../../../../packages/library/sdk/spec/waterWire';
 import { readSdkCoreFile } from '../library';
 import {
   extractMarkedSection,
@@ -34,6 +35,7 @@ import {
 } from '../worldWire';
 
 const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
+  WATER: 'WATER',
   WORLD_ATMOSPHERE: 'WORLD_ATMOSPHERE',
   RESOLVED_LOOK: 'RESOLVED_LOOK',
   LOOK_SKY: 'LOOK_SKY',
@@ -124,13 +126,33 @@ const buildMainGodotWire = (rules: AmbientRules): string =>
         'world wire in world_wire.gd',
       ),
       '\t# @ashfox:world-wire-rules',
-      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n${buildAmbientRules(rules)}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
+      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ WATER: WORLD_WATER_WIRE, WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n${buildAmbientRules(rules)}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
       'world_wire.gd',
     ),
     '\t# @ashfox:game-wire-rules',
     buildGodotGameWireRules(),
     'world_wire.gd',
   );
+
+export const resolvedWaterClass = (): string => {
+  const fields = Object.entries(WORLD_WATER_WIRE);
+  const fieldType = (kind: string): string => {
+    if (kind === 'vec3') return 'Vector3';
+    if (kind === 'enum' || kind === 'text') return 'String';
+    if (kind === 'positive' || kind === 'nonneg') return 'float';
+    throw new Error('Unsupported Godot water field kind ' + kind);
+  };
+  return [
+    'class ResolvedWater:',
+    ...fields.map(([key, rule]) => `\tvar ${key}: ${fieldType(rule.kind)}`),
+    '\tfunc _init(row: Dictionary) -> void:',
+    ...fields.map(([key, rule]) => {
+      const value = `row.${key}`;
+      const rhs = rule.kind === 'vec3' ? `Vector3(${value}[0], ${value}[1], ${value}[2])` : value;
+      return `\t\t${key} = ${rhs}`;
+    }),
+  ].join('\n');
+};
 
 export const buildGodotWire = (rules: AmbientRules = AMBIENT_PRESET_RULES): string =>
   [

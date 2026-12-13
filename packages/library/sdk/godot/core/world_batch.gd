@@ -9,7 +9,6 @@ class AshfoxWorldBatch:
 	const LOD0_END_M: float = 48.0
 	const LOD1_END_M: float = 128.0
 	const CLOUD_LUT_SIZE: int = 256
-	const REFL_MAX_RES_PX: int = 512
 	const ASHFOX_INTERIOR_PROP_MASK: int = 1 << 2
 
 	static func _hash_grid(ix: int, iy: int, seed_val: int) -> int:
@@ -208,6 +207,9 @@ class AshfoxWorldBatch:
 			result.append(Transform3D(Basis(q.normalized()).scaled_local(scale), p))
 		return result
 
+	class SurfaceMesh extends ArrayMesh:
+		var water_bodies: Dictionary = {}
+
 	static func _water_streams(arrays: Array, attrs: Dictionary, doc: Dictionary, data: PackedByteArray, n: int) -> bool:
 		var flow := _read_attribute_accessor(doc, data, int(attrs["TEXCOORD_1"]), 2, false)
 		var depth := _read_attribute_accessor(doc, data, int(attrs["_WATER_DEPTH"]), 1, false)
@@ -216,11 +218,14 @@ class AshfoxWorldBatch:
 		if flow.size() != n * 2 or depth.size() != n or mask.size() != n * 3 or look.size() != n * 3:
 			push_error("Invalid world water streams")
 			return false
+		var impact: PackedFloat32Array = PackedFloat32Array()
+		impact.resize(n * 4)
 		var waves := PackedFloat32Array()
 		var motion := PackedFloat32Array()
 		waves.resize(n * 4)
 		motion.resize(n * 4)
 		for i in range(n):
+			impact[i*4] = mask[i*3+2]
 			waves[i*4] = flow[i*2]
 			waves[i*4+1] = flow[i*2+1]
 			waves[i*4+2] = depth[i]
@@ -229,6 +234,7 @@ class AshfoxWorldBatch:
 			motion[i*4+1] = look[i*3+1]
 			motion[i*4+2] = mask[i*3]
 			motion[i*4+3] = mask[i*3+1]
+		arrays[Mesh.ARRAY_CUSTOM3] = impact
 		arrays[Mesh.ARRAY_CUSTOM1] = waves
 		arrays[Mesh.ARRAY_CUSTOM2] = motion
 		return true
@@ -244,7 +250,7 @@ class AshfoxWorldBatch:
 		var any_bound := false
 		var has_motion := false
 		var has_bake := false
-		var rebuilt := ArrayMesh.new()
+		var rebuilt: SurfaceMesh = SurfaceMesh.new()
 		rebuilt.resource_name = mi.mesh.resource_name
 		var count_min: int = mini(surf_count, prims.size())
 		for s in range(surf_count):
@@ -267,9 +273,13 @@ class AshfoxWorldBatch:
 				if attrs.has("_WATER_MOTION"):
 					if not _water_streams(arrays, attrs, doc, bin_chunk, verts.size()):
 						return false
+					var slot: int = int(prims[s].get("material", -1))
+					if slot >= 0 and slot < doc.get("materials", []).size():
+						var config: Dictionary = doc.materials[slot].get("extras", {}).get("ashfoxWater", {})
+						rebuilt.water_bodies[s] = int(config.get("bodyIndex", 0))
 					has_motion = true
-					flags |= Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2
-					for shift in [Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT]:
+					flags |= Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2 | Mesh.ARRAY_FORMAT_CUSTOM3
+					for shift in [Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT]:
 						flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << shift)) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << shift)
 				if attrs.has("_SKY_EDGE"):
 					var sky := _read_attribute_accessor(doc, bin_chunk, int(attrs["_SKY_EDGE"]), 4, true)
@@ -281,6 +291,8 @@ class AshfoxWorldBatch:
 					vals.resize(verts.size())
 					for i in range(verts.size()):
 						vals[i] = sky[i * 4 + 1]
+						if attrs.has("_WATER_MOTION"):
+							arrays[Mesh.ARRAY_CUSTOM3][i * 4 + 1] = sky[i * 4]
 					any_bound = true
 			if vals.size() != verts.size():
 				vals.resize(verts.size())
