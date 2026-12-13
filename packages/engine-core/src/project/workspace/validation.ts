@@ -14,10 +14,11 @@ import {
 } from './diagnostic';
 import {
   resolveWorkspaceLimits,
+  WorkspaceSourceBudget,
   workspaceBudgetRule,
   type WorkspaceLimitsOverride,
 } from './limits';
-import { assertUniqueLogicalPaths, assertWellFormedSourceText, sourceByteLength } from './path';
+import { assertUniqueLogicalPaths } from './path';
 import {
   addValidationDiagnostic,
   checkLockIntegrity,
@@ -200,13 +201,10 @@ const checkWorkspaceSources = (
   state: ValidationState,
 ): boolean => {
   const { limits } = state;
-  let sourceCodeUnits = 0;
-  let sourceBytes = 0;
+  const budget = new WorkspaceSourceBudget(limits);
   for (const file of files) {
     try {
-      assertWellFormedSourceText(file.source);
-      sourceCodeUnits += file.source.length;
-      sourceBytes += sourceByteLength(file.source);
+      budget.charge(file.source);
     } catch (error) {
       const ok = addValidationDiagnostic(
         state,
@@ -218,21 +216,10 @@ const checkWorkspaceSources = (
       );
       if (!ok) return false;
     }
-    if (sourceCodeUnits > limits.maxSourceCodeUnits || sourceBytes > limits.maxSourceBytes) break;
+    if (budget.exceeded) break;
   }
-  return (
-    enforceValidationRule(
-      state,
-      sourceCodeUnits > limits.maxSourceCodeUnits,
-      'workspace.budget.source_code_units',
-      `Workspace source exceeds ${limits.maxSourceCodeUnits} UTF-16 code units.`,
-    ) &&
-    enforceValidationRule(
-      state,
-      sourceBytes > limits.maxSourceBytes,
-      'workspace.budget.source_bytes',
-      `Workspace source exceeds ${limits.maxSourceBytes} UTF-8 bytes.`,
-    )
+  return budget.violations.every((rule) =>
+    enforceValidationRule(state, true, rule.code, rule.message),
   );
 };
 
