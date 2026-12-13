@@ -329,10 +329,9 @@ const readGrainSeed = (
   return Number(seed);
 };
 
-const eyeCoverage = (grid: PaintGrid) =>
-  grid.eyeDeclared
-    ? { eyePixels: Object.freeze([...grid.eyePixels].filter((i) => grid.values[i] !== 0)) }
-    : {};
+// Retain only the final set, never the paint grid or an intermediate list.
+const eyeCoverage = ({ eyeDeclared, eyePixels }: PaintGrid) =>
+  eyeDeclared ? { eyePixels: () => eyePixels.values() } : {};
 
 /** Compose all prepared charts into canonical canvas details, masks, and pre-grain telemetry. */
 export const composeTextureCharts = (

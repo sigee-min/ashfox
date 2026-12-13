@@ -1,8 +1,8 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
-import type { PlaneNode } from '../../model/scene';
-import type { TextureAlphaMask, TextureAsset } from '../../model/texture';
+import { indexEyeOwners, type EyeOwners } from './eyeOwners';
+import type { MaskedChartLookup } from './eyeMasks';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
@@ -88,42 +88,6 @@ export const boneIsOrDescendsFrom = (
   return false;
 };
 
-const appendOwned = <T>(groups: Map<string, T[]>, parent: string | null, item: T) => {
-  if (parent === null) return;
-  const group = groups.get(parent) ?? [];
-  group.push(item);
-  groups.set(parent, group);
-};
-
-// Group solids once, then visit only the requested subtree. Restore scene
-// order so ties and floating-point sums agree with a scene-order traversal.
-export const indexOwnedSolids = (scene: AuditSceneGeometry) => {
-  const children = new Map<string, string[]>();
-  for (const [id, parent] of scene.boneParents ?? []) appendOwned(children, parent, id);
-  const solids = scene.obbs.filter((box) => !box.isPlane && !box.isExpression);
-  const direct = new Map<string, number[]>();
-  solids.forEach((box, i) => appendOwned(direct, box.parentId, i));
-  return (owner: string | null) => {
-    if (owner === null) return solids;
-    const pending = new Set([owner]);
-    const indices: number[] = [];
-    for (const id of pending) {
-      for (const i of direct.get(id) ?? []) indices.push(i);
-      for (const child of children.get(id) ?? []) pending.add(child);
-    }
-    return indices.sort((a, b) => a - b).map((i) => solids[i]!);
-  };
-};
-
-const boneOwnedSolids = (
-  ownerId: string | null,
-  solids: readonly AuditObb[],
-  boneParents?: ReadonlyMap<string, string | null>,
-): readonly AuditObb[] => {
-  if (ownerId === null) return solids;
-  return solids.filter((s) => boneIsOrDescendsFrom(s.parentId, ownerId, boneParents));
-};
-
 const worstOverhangSample = (
   points: readonly Vec3[],
   solids: readonly AuditObb[],
@@ -185,14 +149,14 @@ export const findOverhangingExpressionDetails = (
   scene: AuditSceneGeometry,
   margin = 0.5,
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
+  owners = indexEyeOwners(scene, []),
 ): readonly OverhangingExpressionDetail[] => {
   const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
   if (exprObbs.length === 0) return [];
-  const solids = scene.obbs.filter((o) => !o.isPlane);
   const details = new Map<string, OverhangingExpressionDetail>();
   for (const expr of exprObbs) {
     if (details.has(expr.nodeId)) continue;
-    const owned = boneOwnedSolids(expr.parentId, solids, scene.boneParents);
+    const owned = owners.solids(expr.parentId);
     const suggestedFix = buildOverhangFix(expr, owned, margin, restWorld);
     if (suggestedFix) details.set(expr.nodeId, { nodeId: expr.nodeId, suggestedFix });
   }
@@ -308,6 +272,7 @@ const findWorstExprOccluder = (
   let bestScore = 0;
   let best: OccludedExpressionDetail | null = null;
   for (const cube of cubes) {
+    if (!isOpaqueCubeOccluder(cube)) continue;
     const box = projectCubeOntoExpr(cube, expr);
     const score = measureFrontOcclusion(box, expr.half[0], expr.half[1]);
     if (score <= bestScore) continue;
@@ -325,15 +290,14 @@ const findWorstExprOccluder = (
 export const findOccludedExpressionDetails = (
   scene: AuditSceneGeometry,
   restWorld: ReadonlyMap<string, PosedTransform> = new Map(),
+  owners = indexEyeOwners(scene, []),
 ): readonly OccludedExpressionDetail[] => {
   const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
   if (exprObbs.length === 0) return [];
-  const cubes = scene.obbs.filter(isOpaqueCubeOccluder);
-  if (cubes.length === 0) return [];
   const details = new Map<string, OccludedExpressionDetail>();
   for (const expr of exprObbs) {
     if (details.has(expr.nodeId)) continue;
-    const ownedCubes = boneOwnedSolids(expr.parentId, cubes, scene.boneParents);
+    const ownedCubes = owners.solids(expr.parentId);
     const hit = findWorstExprOccluder(expr, ownedCubes, restWorld);
     if (hit) details.set(expr.nodeId, hit);
   }
@@ -351,40 +315,15 @@ interface PinprickEyeDetail {
 export const MIN_EYE_AREA_U2 = 2.0;
 export const MIN_EYE_SKULL_RATIO = 0.04;
 
-const findMaskedNeutralChart = (
-  node: PlaneNode,
-  textures: Readonly<Record<string, TextureAsset>>,
-): TextureAlphaMask | null => {
-  const face = node.faces.front;
-  if (!face.enabled || !face.textureId || !face.uv) return null;
-  const masks = textures[face.textureId]?.raster?.alphaMasks;
-  if (!masks || masks.length === 0) return null;
-  const x0 = Math.min(face.uv[0], face.uv[2]);
-  const x1 = Math.max(face.uv[0], face.uv[2]);
-  const y0 = Math.min(face.uv[1], face.uv[3]);
-  const y1 = Math.max(face.uv[1], face.uv[3]);
-  for (const m of masks) {
-    if (m.x < x1 && m.x + m.width > x0 && m.y < y1 && m.y + m.height > y0) return m;
-  }
-  return null;
-};
-
-const countMaskOpaqueBits = (bits: string): number => {
-  let ones = 0;
-  for (let i = 0; i < bits.length; i += 1) {
-    if (bits[i] === '1') ones += 1;
-  }
-  return ones;
-};
-
 const selectSkull = (
   preferred: string | null,
   expr: AuditObb,
   cubes: readonly AuditObb[],
-  boneParents?: ReadonlyMap<string, string | null>,
+  eligible: (cube: AuditObb) => boolean,
 ) => {
   let best: (ExprLocalBox & { readonly area: number; readonly cube: AuditObb }) | undefined;
-  for (const cube of boneOwnedSolids(expr.parentId, cubes, boneParents)) {
+  for (const cube of cubes) {
+    if (!eligible(cube)) continue;
     const box = projectCubeOntoExpr(cube, expr);
     const area = (box.u1 - box.u0) * (box.v1 - box.v0);
     if (!best || area > best.area || (area === best.area && cube.nodeId === preferred))
@@ -396,27 +335,22 @@ const selectSkull = (
 export const largestSkullProjection = (
   expr: AuditObb,
   cubes: readonly AuditObb[],
-  parents?: ReadonlyMap<string, string | null>,
-) => selectSkull(expr.nodeId, expr, cubes, parents);
+  eligible: (cube: AuditObb) => boolean = () => true,
+) => selectSkull(expr.nodeId, expr, cubes, eligible);
 
 // Translation preserves projected area. Cache the first maximum for this
 // orientation, then reproject relative to the stamp and prefer itself on ties.
-export const indexSkulls = (scene: AuditSceneGeometry) => {
-  const solids = scene.obbs.filter((o) => !o.isPlane);
+export const indexSkulls = (owners: EyeOwners) => {
   const winners = new Map<string, AuditObb>();
   return (frame: AuditObb, source: AuditObb) => {
     const key = JSON.stringify([frame.parentId, frame.ax, frame.ay]);
     let winner = winners.get(key);
     if (!winner) {
-      winner = selectSkull(null, frame, solids, scene.boneParents)?.cube;
+      winner = selectSkull(null, frame, owners.solids(frame.parentId), () => true)?.cube;
       if (!winner) return;
       winners.set(key, winner);
     }
-    return largestSkullProjection(
-      frame,
-      winner === source ? [source] : [winner, source],
-      scene.boneParents,
-    );
+    return largestSkullProjection(frame, winner === source ? [source] : [winner, source]);
   };
 };
 
@@ -424,17 +358,16 @@ const evaluatePinprickEyeSlot = (
   expr: AuditObb,
   model: CompiledModel,
   cubes: readonly AuditObb[],
-  boneParents?: ReadonlyMap<string, string | null>,
+  chartFor: MaskedChartLookup,
 ): PinprickEyeDetail | null => {
   const node = model.scene.nodes[expr.nodeId];
   if (!node || node.kind !== 'plane') return null;
-  const mask = findMaskedNeutralChart(node, model.textures);
-  if (!mask) return null;
-  const total = mask.width * mask.height;
-  const ones = countMaskOpaqueBits(mask.bits);
+  const chart = chartFor(node);
+  if (!chart) return null;
+  const { total, ones } = chart;
   if (total <= 0 || ones <= 0 || ones >= total) return null;
   const eyeAreaU2 = expr.half[0] * expr.half[1] * 4 * (ones / total);
-  const skullAreaU2 = largestSkullProjection(expr, cubes, boneParents)?.area ?? 0;
+  const skullAreaU2 = largestSkullProjection(expr, cubes, isOpaqueCubeOccluder)?.area ?? 0;
   if (skullAreaU2 <= 1e-4) return null;
   const ratio = eyeAreaU2 / skullAreaU2;
   if (eyeAreaU2 >= MIN_EYE_AREA_U2 && ratio >= MIN_EYE_SKULL_RATIO) return null;
@@ -455,16 +388,17 @@ const evaluatePinprickEyeSlot = (
 export const findPinprickEyeSlots = (
   model: CompiledModel,
   scene: AuditSceneGeometry,
+  owners: EyeOwners,
+  chartFor: MaskedChartLookup,
 ): readonly PinprickEyeDetail[] => {
   const exprObbs = scene.obbs.filter((o) => o.isExpression === true);
-  const cubes = scene.obbs.filter(isOpaqueCubeOccluder);
-  if (exprObbs.length === 0 || cubes.length === 0) return [];
+  if (exprObbs.length === 0) return [];
   const seen = new Set<string>();
   const out: PinprickEyeDetail[] = [];
   for (const expr of exprObbs) {
     if (seen.has(expr.nodeId)) continue;
     seen.add(expr.nodeId);
-    const detail = evaluatePinprickEyeSlot(expr, model, cubes, scene.boneParents);
+    const detail = evaluatePinprickEyeSlot(expr, model, owners.solids(expr.parentId), chartFor);
     if (detail) out.push(detail);
   }
   return out.sort((a, b) => compareText(a.nodeId, b.nodeId));

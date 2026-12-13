@@ -1,5 +1,6 @@
 import { eyeBoundsOverlap, indexEyeBounds, indexRanges } from './eyeBounds';
-import { largestSkullProjection, indexSkulls, boneIsOrDescendsFrom } from './exprAudit';
+import { largestSkullProjection, indexSkulls } from './exprAudit';
+import type { EyeOwners } from './eyeOwners';
 import type { AuditSceneGeometry } from './geometry';
 import { cross3, add3, dot3, scale3, sub3 } from '../../math/vec3';
 import { FACE_UV_WEIGHTS, faceTexelToLocal } from '../../model/faceTexel';
@@ -115,13 +116,13 @@ const reachable = ({ box, normal }: Sweep, low: readonly number[], high: readonl
 };
 
 interface EyeScene {
-  readonly parents: AuditSceneGeometry['boneParents'];
+  readonly owners: EyeOwners;
   readonly skull: ReturnType<typeof indexSkulls>;
   readonly visit: ReturnType<typeof indexRanges<AuditObb, Sweep>>;
 }
-export const indexEyeScene = (scene: AuditSceneGeometry): EyeScene => ({
-  parents: scene.boneParents,
-  skull: indexSkulls(scene),
+export const indexEyeScene = (scene: AuditSceneGeometry, owners: EyeOwners): EyeScene => ({
+  owners,
+  skull: indexSkulls(owners),
   visit: indexRanges<AuditObb, Sweep>(
     scene.obbs.filter((o) => !o.isExpression),
     ([0, 1, 2] as const).map((i) => [(o) => o.aabbMin[i], (o) => o.aabbMax[i], 1] as const),
@@ -131,9 +132,7 @@ export const indexEyeScene = (scene: AuditSceneGeometry): EyeScene => ({
 
 // Project head solids into the outward view of the stamp, retaining model up.
 const stampSupport = (box: AuditObb, normal: Vec3, model: CompiledModel, scene: EyeScene) => {
-  const owner =
-    model.faceRig?.heads.find((id) => boneIsOrDescendsFrom(box.parentId, id, scene.parents)) ??
-    box.parentId;
+  const owner = scene.owners.head(box.parentId) ?? box.parentId;
   const length = Math.hypot(normal[0], normal[2]);
   const ax: Vec3 = [normal[2] / length, 0, -normal[0] / length];
   const ay: Vec3 = [(-normal[0] * normal[1]) / length, length, (-normal[2] * normal[1]) / length];
@@ -141,7 +140,7 @@ const stampSupport = (box: AuditObb, normal: Vec3, model: CompiledModel, scene: 
   // Without an explicit head the stamp is its own support.
   const skull = model.faceRig?.heads.length
     ? scene.skull(frame, box)
-    : largestSkullProjection(frame, [box], scene.parents);
+    : largestSkullProjection(frame, [box]);
   if (!skull) return;
   return {
     area: skull.area,

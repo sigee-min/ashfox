@@ -1,0 +1,52 @@
+import type { GltfAccessor, GltfDocument, GltfPrimitive } from '../contract';
+
+const increment = (counts: Map<number, number>, key: number): void => {
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+};
+
+// Count a primitive once per view, including interleaved attributes and
+// consumers whose layout or mode excludes them from reordering.
+const recordUses = (
+  primitive: GltfPrimitive,
+  accessors: readonly GltfAccessor[],
+  uses: Map<number, number>,
+) => {
+  const ids = new Set<number>();
+  for (const attribute of Object.values(primitive.attributes)) {
+    const accessor = accessors[attribute];
+    if (accessor) ids.add(accessor.bufferView);
+  }
+  for (const id of ids) increment(uses, id);
+  const index = primitive.indices === undefined ? undefined : accessors[primitive.indices];
+  if (index) increment(uses, index.bufferView);
+};
+
+const recordExternalUses = (
+  document: GltfDocument,
+  accessors: readonly GltfAccessor[],
+  uses: Map<number, number>,
+) => {
+  const record = (id: number | undefined) => {
+    if (id !== undefined && accessors[id]) increment(uses, accessors[id].bufferView);
+  };
+  for (const node of document.nodes) {
+    const instance = node.extensions?.EXT_mesh_gpu_instancing;
+    if (instance) Object.values(instance.attributes).forEach(record);
+  }
+  document.skins?.forEach((skin) => record(skin.inverseBindMatrices));
+  for (const animation of document.animations ?? [])
+    for (const sampler of animation.samplers) {
+      record(sampler.input);
+      record(sampler.output);
+    }
+  for (const image of document.images ?? [])
+    if ('bufferView' in image) increment(uses, image.bufferView);
+};
+
+export const viewUses = (document: GltfDocument, accessors: readonly GltfAccessor[]) => {
+  const uses = new Map<number, number>();
+  recordExternalUses(document, accessors, uses);
+  for (const mesh of document.meshes ?? [])
+    for (const primitive of mesh.primitives) recordUses(primitive, accessors, uses);
+  return uses;
+};

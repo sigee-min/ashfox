@@ -1,3 +1,5 @@
+import { checkExpressions } from './eyeexpressions';
+import * as sceneIndex from '../../src/compiler/program/asset/sceneIndex';
 import assert from 'node:assert/strict';
 import { compile, source, expressionSource } from './eyeprobe';
 import { createGltfMaterial } from '../../src/export/targets/gltf/material/material';
@@ -161,7 +163,7 @@ const sparseCharts = (model: CompiledModel) => {
       faceRig: { ...model.faceRig!, eyes: list },
     });
   const select = lookup([first, ...others]);
-  assert.deepEqual(select(id, 0, 0, size, size), [
+  assert.deepEqual(select(id, 0, 0, size, size)?.pixels(), [
     0,
     1,
     size - 1,
@@ -181,9 +183,12 @@ const sparseCharts = (model: CompiledModel) => {
         const i = row * size + col;
         if (pixels.includes(i)) dense.push(i);
       }
-    assert.deepEqual(select(id, x, y, w, h), dense);
+    assert.deepEqual(select(id, x, y, w, h)?.pixels(), dense);
   }
-  assert.deepEqual(lookup([{ ...first, pixels: [] }, ...others])(id, 0, 0, size, size), []);
+  assert.deepEqual(
+    lookup([{ ...first, pixels: [] }, ...others])(id, 0, 0, size, size)?.pixels(),
+    [],
+  );
 };
 
 const nestedDiagnostics = () => {
@@ -193,6 +198,7 @@ const nestedDiagnostics = () => {
   assert.ok(product.kind === 'model');
   const model = product.model;
   const scene = analyzeSceneGeometry(model.scene, model.textures);
+  checkExpressions(model, scene);
   const slot = scene.obbs.find((o) => o.isExpression)!;
   const plane = model.scene.nodes[slot.nodeId]!;
   assert.ok(plane.kind === 'plane');
@@ -231,6 +237,104 @@ export const checkScale = (model: CompiledModel) => {
   assert.ok(hostile(2048) < 3 * hostile(1024));
   assert.ok(siblings(model, 512) < 3 * siblings(model, 256));
   sparseCharts(model);
+  denseCharts(model, 64);
+  denseCharts(model, 128);
+  deferredEvidence(model);
   checkCovers();
   nestedDiagnostics();
+};
+
+const denseCharts = (model: CompiledModel, n: number) => {
+  const scene = analyzeSceneGeometry(model.scene, model.textures);
+  const south = scene.enabledFaces.find(
+    (f) => f.nodeId === 'c/a/alpha' && f.direction === 'south',
+  )!;
+  const stamp = model.faceRig!.eyes[0]!;
+  const id = stamp.textureId;
+  let reads = 0;
+  const pixels = new Proxy(
+    Array.from({ length: n * 8 }, (_, i) => i),
+    {
+      get(target, key) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key);
+      },
+    },
+  );
+  const bounds = [0, 0, n, 8] as const;
+  const sample = {
+    ...model,
+    textures: { [id]: { ...model.textures[id]!, width: n, height: 8 } },
+    faceRig: { ...model.faceRig!, eyes: [{ ...stamp, bounds, pixels }] },
+  };
+  const enabledFaces = Array.from({ length: n }, () => ({
+    ...south,
+    face: { ...south.face, uv: bounds },
+  }));
+  const geometry = { ...scene, enabledFaces };
+  const findings = createEyeFindings(sample, geometry);
+  assert.ok(eyeFailure(sample, { scene: geometry, profile: 'creature', findings }));
+  assert.equal(reads, 0);
+  for (let i = 0; i < n; i++) assert.equal(findings.stamps(id, 0, 0, n, 8)!.pixels(), pixels);
+  assert.ok(reads <= 2 * pixels.length);
+  reads = 0;
+  assert.deepEqual(findings.stamps(id, n - 1, 6, 1, 2)!.pixels(), [7 * n - 1, 8 * n - 1]);
+  assert.ok(reads < 80);
+};
+
+// Exercise actual composed plans against independent admission failures.
+const deferredEvidence = (model: CompiledModel) => {
+  const original = sceneIndex.finalizeCompiledModel;
+  let reads = 0;
+  let captured: Parameters<typeof original> | undefined;
+  const probe = (...args: Parameters<typeof original>) => {
+    captured = args;
+    return original(...args);
+  };
+  try {
+    Object.assign(sceneIndex, { finalizeCompiledModel: probe });
+    assert.ok(compile(source).ok);
+  } finally {
+    Object.assign(sceneIndex, { finalizeCompiledModel: original });
+  }
+  assert.ok(captured);
+  const args: Parameters<typeof original> = captured;
+  const plans = args[5].map((plan) => ({
+    ...plan,
+    charts: Object.fromEntries(
+      Object.entries(plan.charts).map(([id, chart]) => {
+        const source = chart.eyePixels;
+        if (!source) return [id, chart];
+        return [
+          id,
+          {
+            ...chart,
+            *eyePixels() {
+              for (const i of source()) {
+                reads++;
+                yield i;
+              }
+            },
+          },
+        ];
+      }),
+    ),
+  }));
+  args[5] = plans;
+  const invalid = [...args] as Parameters<typeof original>;
+  invalid[3] = [];
+  const failure = original(...invalid);
+  assert.ok(!failure.ok);
+  assert.equal(failure.diagnostics[0]!.code, 'asset.canonical-roots');
+  assert.equal(failure.diagnostics[0]!.source?.path, args[7].path);
+  invalid[5] = [...plans, ...plans];
+  const duplicate = original(...invalid);
+  assert.ok(!duplicate.ok);
+  assert.equal(duplicate.diagnostics[0]!.code, 'asset.canonical-texture-duplicate');
+  assert.equal(reads, 0);
+  const result = original(...args);
+  assert.ok(result.ok);
+  assert.deepEqual(result.model.faceRig, model.faceRig);
+  assert.equal(reads, model.faceRig!.eyes[0]!.pixels.length);
+  assert.ok(reads > 0);
 };

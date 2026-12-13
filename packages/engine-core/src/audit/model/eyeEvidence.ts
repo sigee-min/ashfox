@@ -4,17 +4,14 @@ import { visibleTexel, indexEyeScene } from './eyeVisibility';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import { isExpressionVariantNode } from '../../model/expression';
 
-import {
-  rasterizeTextureSpec,
-  type CanonicalTextureRaster,
-} from '../../textures/textureRecipe/raster';
+import type { CanonicalTextureRaster } from '../../textures/textureRecipe/raster';
+import type { EyeOwners } from './eyeOwners';
 import { hexToOklch } from '../../textures/oklch';
 import {
   findOccludedExpressionDetails,
   findOverhangingExpressionDetails,
   findPinprickEyeSlots,
   pointDistanceToObb,
-  boneIsOrDescendsFrom,
   MIN_EYE_AREA_U2,
   MIN_EYE_SKULL_RATIO,
   largestSkullProjection,
@@ -95,35 +92,30 @@ const measurePixels = (
 const enoughContrast = (stats: Samples, area: number) =>
   stats.count >= 2 && stats.max - stats.min >= 0.12 && area >= MIN_EYE_AREA_U2;
 
-const textureLookup = (model: CompiledModel) => {
-  const cache = new Map<string, CanonicalTextureRaster>();
-  return (id: string) => {
-    const cached = cache.get(id);
-    if (cached) return cached;
-    const texture = model.textures[id];
-    if (!texture?.raster) return;
-    const raster = rasterizeTextureSpec(texture.width, texture.height, texture.raster);
-    cache.set(id, raster);
-    return raster;
-  };
-};
-
 export const createEyeFindings = (model: CompiledModel, scene: AuditSceneGeometry): EyeFindings => {
   const profiles = createEyeProfiles(model, scene);
   const restWorld = createLazyValue(() => poseBonesAt(model.scene.nodes, new Map(), 0));
   return {
+    owners: profiles.owners,
+    lookup: profiles.lookup,
     profileFor: profiles.profileFor,
     stamps: profiles.stamps,
     restWorld,
     overhang: createLazyValue(() =>
-      findOverhangingExpressionDetails(scene, undefined, restWorld()),
+      findOverhangingExpressionDetails(scene, undefined, restWorld(), profiles.owners),
     ),
-    occlusion: createLazyValue(() => findOccludedExpressionDetails(scene, restWorld())),
-    size: createLazyValue(() => findPinprickEyeSlots(model, scene)),
+    occlusion: createLazyValue(() =>
+      findOccludedExpressionDetails(scene, restWorld(), profiles.owners),
+    ),
+    size: createLazyValue(() =>
+      findPinprickEyeSlots(model, scene, profiles.owners, profiles.chartFor),
+    ),
     color: createLazyValue(() => findNeonEyeSlots(model, scene, profiles)),
   };
 };
 export interface EyeFindings {
+  readonly owners: EyeOwners;
+  readonly lookup: ReturnType<typeof createEyeProfiles>['lookup'];
   readonly stamps: ReturnType<typeof createEyeProfiles>['stamps'];
   readonly profileFor: ReturnType<typeof createEyeProfiles>['profileFor'];
   readonly restWorld: () => ReturnType<typeof poseBonesAt>;
@@ -136,10 +128,8 @@ export interface EyeFindings {
 const readable = (
   binding: AuditFaceBinding,
   model: CompiledModel,
-  lookup: ReturnType<typeof textureLookup>,
   findings: EyeFindings,
   box: AuditObb,
-  scene: AuditSceneGeometry,
   index: () => ReturnType<typeof indexEyeScene>,
 ) => {
   const slot = box.isExpression;
@@ -160,11 +150,13 @@ const readable = (
     y0 + h > texture.height
   )
     return false;
-  const pixels = findings.stamps(textureId, x0, y0, w, h);
-  if (pixels ? !pixels.length : !slot) return;
-  const view = visibleTexel(box, binding, model, index(), lookup);
+  const stamp = findings.stamps(textureId, x0, y0, w, h);
+  if (!stamp && !slot) return;
+  const view = visibleTexel(box, binding, model, index(), findings.lookup);
   if (!view) return;
-  const raster = lookup(textureId);
+  const pixels = stamp?.pixels();
+  if (pixels?.length === 0) return;
+  const raster = findings.lookup(textureId);
   if (!raster) return;
   const stats = measurePixels(raster, pixels, x0, y0, w, h, findings.profileFor(box), view.visible);
   const fraction = stats.count / (w * h);
@@ -179,24 +171,18 @@ const readable = (
     return binding.worldArea * fraction >= MIN_EYE_SKULL_RATIO * view.skullArea
       ? 1 - meanY
       : undefined;
-  return slotHeight(box, scene, binding.worldArea * fraction, meanY);
+  return slotHeight(box, findings.owners, binding.worldArea * fraction, meanY);
 };
 
-const slotHeight = (box: AuditObb, scene: AuditSceneGeometry, area: number, worldY: number) => {
-  const solids = scene.obbs.filter((o) => !o.isPlane);
-  if (
-    area <
-    MIN_EYE_SKULL_RATIO * (largestSkullProjection(box, solids, scene.boneParents)?.area ?? 0)
-  )
-    return;
-  const support = solids
-    .filter(
-      (o) =>
-        box.parentId &&
-        boneIsOrDescendsFrom(o.parentId, box.parentId, scene.boneParents) &&
-        pointDistanceToObb(box.center, o) <= 0.5,
-    )
-    .sort((a, b) => b.volume - a.volume)[0];
+const slotHeight = (box: AuditObb, owners: EyeOwners, area: number, worldY: number) => {
+  if (!box.parentId) return;
+  const solids = owners.solids(box.parentId);
+  if (area < MIN_EYE_SKULL_RATIO * (largestSkullProjection(box, solids)?.area ?? 0)) return;
+  let support: AuditObb | undefined;
+  for (const solid of solids) {
+    if ((!support || solid.volume > support.volume) && pointDistanceToObb(box.center, solid) <= 0.5)
+      support = solid;
+  }
   if (!support) return;
   return (worldY - support.aabbMin[1]) / (support.aabbMax[1] - support.aabbMin[1]);
 };
@@ -205,17 +191,16 @@ const candidate = (box: AuditObb, direction: string) =>
   box.isExpression ? direction === 'front' : box.primKind === 'cube';
 
 const placement = (model: CompiledModel, scene: AuditSceneGeometry, findings: EyeFindings) => {
-  const index = createLazyValue(() => indexEyeScene(scene));
+  const index = createLazyValue(() => indexEyeScene(scene, findings.owners));
   const boxes = new Map(scene.obbs.map((o) => [o.nodeId, o]));
-  const lookup = textureLookup(model);
   const heads = model.faceRig?.heads ?? [];
   const attached = (box: AuditObb) =>
-    !heads.length || heads.some((id) => boneIsOrDescendsFrom(box.parentId, id, scene.boneParents));
+    !heads.length || findings.owners.head(box.parentId) !== undefined;
   let marginal = false;
   for (const binding of scene.enabledFaces) {
     const box = boxes.get(binding.nodeId);
     if (!box || !attached(box) || !candidate(box, binding.direction)) continue;
-    const ratio = readable(binding, model, lookup, findings, box, scene, index);
+    const ratio = readable(binding, model, findings, box, index);
     if (typeof ratio !== 'number') continue;
     if (ratio >= 0.38 && ratio <= 0.64) return 'valid';
     if (ratio >= 0.3 && ratio <= 0.68) marginal = true;

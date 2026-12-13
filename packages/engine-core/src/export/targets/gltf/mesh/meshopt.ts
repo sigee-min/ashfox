@@ -1,9 +1,10 @@
+import { viewUses } from './meshoptUses';
 import { canEncodeMeshoptView, meshoptDecodedSize, type MeshoptViewSpec } from './meshoptSpec';
 import { groupFaceTriangles } from './meshoptFaces';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 
 import type { CompiledGltf } from '../build';
-import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
+import type { GltfAccessor, GltfBufferView, GltfDocument, GltfPrimitive } from '../contract';
 import { encodeMeshoptBufferViews } from './meshoptEncode';
 import {
   POM_BOUNDS_ATTRIBUTE,
@@ -27,12 +28,8 @@ interface ReorderCandidate {
   indexComponentType: 5123 | 5125;
 }
 
-const increment = (counts: Map<number, number>, key: number): void => {
-  counts.set(key, (counts.get(key) ?? 0) + 1);
-};
-
 const isValidReorderLayout = (
-  primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
+  primitive: GltfPrimitive,
   position: GltfAccessor,
   index: GltfAccessor,
   vertexView: GltfBufferView | undefined,
@@ -90,7 +87,7 @@ const layouts = new Map<string, { componentType: number; byteStride: number; nor
 );
 
 function auxiliaryViews(
-  primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
+  primitive: GltfPrimitive,
   accessors: readonly GltfAccessor[],
   views: readonly GltfBufferView[],
   position: GltfAccessor,
@@ -119,7 +116,7 @@ function auxiliaryViews(
 }
 
 const primitiveReorderCandidate = (
-  primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
+  primitive: GltfPrimitive,
   accessors: readonly GltfAccessor[],
   views: readonly GltfBufferView[],
 ): ReorderCandidate | null => {
@@ -165,23 +162,18 @@ const reorderCandidates = (document: GltfDocument): ReorderCandidate[] => {
   const views = document.bufferViews;
   if (!accessors || !views) return [];
   const candidates: ReorderCandidate[] = [];
-  const vertexUses = new Map<number, number>();
-  const indexUses = new Map<number, number>();
+  const uses = viewUses(document, accessors);
   for (const mesh of document.meshes ?? []) {
     for (const primitive of mesh.primitives) {
       const candidate = primitiveReorderCandidate(primitive, accessors, views);
-      if (!candidate) continue;
-      candidates.push(candidate);
-      increment(vertexUses, candidate.vertexView);
-      for (const id of candidate.auxiliary.values()) increment(vertexUses, id);
-      increment(indexUses, candidate.indexView);
+      if (candidate) candidates.push(candidate);
     }
   }
   return candidates.filter(
     ({ vertexView, indexView, auxiliary }) =>
-      vertexUses.get(vertexView) === 1 &&
-      indexUses.get(indexView) === 1 &&
-      [...auxiliary.values()].every((id) => vertexUses.get(id) === 1),
+      uses.get(vertexView) === 1 &&
+      uses.get(indexView) === 1 &&
+      [...auxiliary.values()].every((id) => uses.get(id) === 1),
   );
 };
 

@@ -1,16 +1,16 @@
-import { createLazyValue } from '../../lazy';
+import { indexEyeMasks, type MaskedChartLookup } from './eyeMasks';
 import { indexStamps } from './eyeStamps';
 import { indexBodyTones } from './eyeTones';
 import { indexEyeBounds } from './eyeBounds';
 import type { UvRect } from '../../model/identity';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
-import type { CubeNode, PlaneNode, TaperNode } from '../../model/scene';
-import type { TextureAlphaMask, TextureAsset, TextureCanvasDetail } from '../../model/texture';
+import type { CubeNode, TaperNode } from '../../model/scene';
+import type { TextureAsset, TextureCanvasDetail } from '../../model/texture';
 import { hexToOklch, type OklchColor } from '../../textures/oklch';
 import type { AuditSuggestedFix } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
-import { indexOwnedSolids } from './exprAudit';
+import { indexEyeOwners } from './eyeOwners';
 import type { AuditObb } from './primObb';
 
 interface NeonEyeDetail {
@@ -37,43 +37,11 @@ interface EyeSampleAcc {
   maxLightness: number;
 }
 
-const findMaskedChart = (
-  node: PlaneNode,
-  textures: Readonly<Record<string, TextureAsset>>,
-): {
-  readonly tex: TextureAsset;
-  readonly mask: TextureAlphaMask;
-  readonly uv: readonly [number, number, number, number];
-} | null => {
-  const face = node.faces.front;
-  if (!face.enabled || !face.textureId || !face.uv) return null;
-  const tex = textures[face.textureId];
-  const masks = tex?.raster?.alphaMasks;
-  if (!tex || !masks || masks.length === 0) return null;
-  const [x0, x1] = [Math.min(face.uv[0], face.uv[2]), Math.max(face.uv[0], face.uv[2])];
-  const [y0, y1] = [Math.min(face.uv[1], face.uv[3]), Math.max(face.uv[1], face.uv[3])];
-  for (const m of masks) {
-    if (m.x < x1 && m.x + m.width > x0 && m.y < y1 && m.y + m.height > y0 && m.bits.includes('0')) {
-      return { tex, mask: m, uv: [x0, y0, x1, y1] };
-    }
-  }
-  return null;
-};
-
 // A detail can straddle a stamp. Only subtract texels inside both rectangles.
 const bodyAreaFor = (tex: TextureAsset, uv: UvRect, stamps: ReturnType<typeof indexStamps>) => {
   const x = Math.min(uv[0], uv[2]),
     y = Math.min(uv[1], uv[3]);
-  const pixels = stamps(tex.id, x, y, Math.abs(uv[2] - uv[0]), Math.abs(uv[3] - uv[1]));
-  const visit = pixels?.length
-    ? indexEyeBounds(
-        pixels.map((i) => {
-          const x0 = i % tex.width,
-            y0 = Math.floor(i / tex.width);
-          return { x0, y0, x1: x0 + 1, y1: y0 + 1 };
-        }),
-      )
-    : undefined;
+  const stamp = stamps(tex.id, x, y, Math.abs(uv[2] - uv[0]), Math.abs(uv[3] - uv[1]));
   return (d: TextureCanvasDetail) => {
     if (d.alpha < 128) return 0;
     const x0 = Math.max(x, d.x),
@@ -81,14 +49,7 @@ const bodyAreaFor = (tex: TextureAsset, uv: UvRect, stamps: ReturnType<typeof in
     const x1 = Math.min(Math.max(uv[0], uv[2]), d.x + d.width);
     const y1 = Math.min(Math.max(uv[1], uv[3]), d.y + d.height);
     if (x1 <= x0 || y1 <= y0) return 0;
-    let area = (x1 - x0) * (y1 - y0);
-    visit?.({ x0, y0, x1, y1 }, (pixel) => {
-      area -=
-        (Math.min(x1, pixel.x1) - Math.max(x0, pixel.x0)) *
-        (Math.min(y1, pixel.y1) - Math.max(y0, pixel.y0));
-      return false;
-    });
-    return area;
+    return (x1 - x0) * (y1 - y0) - (stamp?.area(x0, y0, x1, y1) ?? 0);
   };
 };
 
@@ -159,6 +120,7 @@ const buildProfile = (
   let sumL = 0;
   let count = 0;
   for (const obb of solids) {
+    if (obb.isExpression) continue;
     const stats = chartFor(obb);
     if (!stats) continue;
     sumL += stats.sumL;
@@ -185,7 +147,7 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     }
     return query(uv);
   };
-  const owned = createLazyValue(() => indexOwnedSolids(scene));
+  const owners = indexEyeOwners(scene, model.faceRig?.heads ?? []);
   const charts = new Map<TextureAsset, Map<string, ChartStats>>();
   const chartFor = (obb: AuditObb) => {
     const north = ownedNorthFace(obb, model);
@@ -204,59 +166,32 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
   const profileFor = (box: AuditObb) => {
     let result = profiles.get(box.parentId);
     if (!result) {
-      result = buildProfile(owned()(box.parentId), chartFor);
+      result = buildProfile(owners.solids(box.parentId), chartFor);
       profiles.set(box.parentId, result);
     }
     return result;
   };
-  return { profileFor, detailsFor, stamps };
+  return { profileFor, detailsFor, stamps, owners, ...indexEyeMasks(model) };
 };
 
 type EyeProfiles = ReturnType<typeof createEyeProfiles>;
 
-const isOpaqueMaskPixel = (mask: TextureAlphaMask, px: number, py: number): boolean => {
-  const lx = px - mask.x;
-  const ly = py - mask.y;
-  return (
-    lx >= 0 &&
-    ly >= 0 &&
-    lx < mask.width &&
-    ly < mask.height &&
-    mask.bits[ly * mask.width + lx] === '1'
-  );
-};
-
-const countMaskOverlapPixels = (
-  mask: TextureAlphaMask,
-  ox0: number,
-  ox1: number,
-  oy0: number,
-  oy1: number,
-): number => {
-  let count = 0;
-  for (let py = oy0; py < oy1; py += 1) {
-    for (let px = ox0; px < ox1; px += 1) {
-      if (isOpaqueMaskPixel(mask, px, py)) count += 1;
-    }
-  }
-  return count;
-};
+type MaskedChart = NonNullable<ReturnType<MaskedChartLookup>>;
 
 const accumulateEyeDetail = (
   d: TextureCanvasDetail,
-  mask: TextureAlphaMask,
-  uv: readonly [number, number, number, number],
+  chart: MaskedChart,
   bodyL: number,
   matchesTone: ToneMatch,
   acc: EyeSampleAcc,
 ): void => {
-  if (d.alpha < 128) return;
+  const { uv } = chart;
   const ox0 = Math.max(Math.floor(uv[0]), d.x);
   const ox1 = Math.min(Math.ceil(uv[2]), d.x + d.width);
   const oy0 = Math.max(Math.floor(uv[1]), d.y);
   const oy1 = Math.min(Math.ceil(uv[3]), d.y + d.height);
   if (ox1 <= ox0 || oy1 <= oy0) return;
-  const pixels = countMaskOverlapPixels(mask, ox0, ox1, oy0, oy1);
+  const pixels = chart.count(ox0, ox1, oy0, oy1);
   if (pixels === 0) return;
   const ok = hexToOklch(d.color);
   recordEyeColor(ok, bodyL, matchesTone, acc, pixels);
@@ -284,13 +219,12 @@ export const naturalEyeColor = (maxChroma: number, glowingRatio: number) =>
 
 const sampleEyeOklch = (
   details: readonly TextureCanvasDetail[],
-  mask: TextureAlphaMask,
-  uv: readonly [number, number, number, number],
+  chart: MaskedChart,
   bodyL: number,
   matchesTone: ToneMatch,
 ): EyeOklchSample | null => {
   const acc: EyeSampleAcc = { total: 0, glowing: 0, maxChroma: 0, maxLightness: 0 };
-  for (const d of details) accumulateEyeDetail(d, mask, uv, bodyL, matchesTone, acc);
+  for (const d of details) accumulateEyeDetail(d, chart, bodyL, matchesTone, acc);
   return acc.total > 0
     ? {
         maxChroma: acc.maxChroma,
@@ -307,13 +241,18 @@ const evaluateNeonEyeSlot = (
 ): NeonEyeDetail | null => {
   const node = model.scene.nodes[expr.nodeId];
   if (!node || node.kind !== 'plane') return null;
-  const found = findMaskedChart(node, model.textures);
-  if (!found || found.tex.renderMode === 'emissive') return null;
+  const found = profiles.chartFor(node);
+  if (
+    !found ||
+    found.ones === 0 ||
+    found.ones === found.total ||
+    found.tex.renderMode === 'emissive'
+  )
+    return null;
   const profile = profiles.profileFor(expr);
   const stats = sampleEyeOklch(
     profiles.detailsFor(found.tex, found.uv),
-    found.mask,
-    found.uv,
+    found,
     profile.bodyL,
     profile.matchesTone,
   );
