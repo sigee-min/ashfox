@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { compileSoundSource, parseSoundSource, parseSoundUnit } from '../../src';
+import {
+  compileSoundSource,
+  parseSoundSource,
+  parseSoundUnit,
+  resolveCrossModuleSoundDesigns,
+} from '../../src';
 
 // 1. Native Sound DSL (ashfox 1) block syntax, units, curves, envelopes, and smart defaults.
 const dsl = `ashfox 1
@@ -151,6 +156,107 @@ assert.deepEqual(designMod.designs?.T?.pitch, { value: 420, unit: 'hz' });
 assert.deepEqual(designMod.designs?.T?.voice_mat, { value: 'iron' });
 assert.deepEqual(designMod.designs?.T?.alias_mat, { value: 'iron' });
 assert.deepEqual(designMod.designs?.T?.double_dur, { value: 1.2, unit: 's' });
+
+const squares = (seed: string, count: number) =>
+  [
+    `x0: ratio = ${seed};`,
+    ...Array.from({ length: count }, (_, i) => `x${i + 1}: ratio = x${i} * x${i};`),
+  ].join('\n');
+
+const designSource = (fields: string, imports = '') =>
+  `ashfox 1 module growth { ${imports} export design D {\n${fields}\n} }`;
+
+// x11 = 2^-2048 is finite after conversion. Squaring its 2049-bit denominator
+// again must fail even when nothing references the final field.
+const small = parseSoundUnit(designSource(squares('0.5', 11)));
+assert.deepEqual(small.designs?.D?.x11, { value: 0 });
+for (const seed of ['0.5', '2']) {
+  assert.throws(
+    () => parseSoundUnit(designSource(squares(seed, 12)), 'unused.ashfox'),
+    /unused\.ashfox:14:14: sound\.design-budget: Product/,
+  );
+}
+
+const importedChain = designSource(squares('base.D.x0', 12), 'import "base" as base;');
+const consumer = designSource('check valid = chain.D.x12 > 0%;', 'import "chain" as chain;');
+assert.throws(
+  () =>
+    resolveCrossModuleSoundDesigns(
+      new Map([
+        ['consumer', parseSoundUnit(consumer)],
+        ['chain', parseSoundUnit(importedChain)],
+        ['base', parseSoundUnit(designSource('x0: ratio = 0.5;'))],
+      ]),
+      (_, path) => path,
+      () => {},
+      (file, offset, message) => {
+        assert.equal(file, 'chain');
+        assert.equal(offset, importedChain.indexOf('x11 * x11'));
+        throw new Error(message);
+      },
+    ),
+  /sound\.design-budget: Product/,
+);
+
+// Multiplication by the reciprocal fits. Comparing the same operands would
+// require a 4098-bit cross product.
+const wide = 1n << 2048n;
+const reciprocal = `(1 / ${wide})`;
+const exact = parseSoundUnit(
+  designSource(`
+  one: ratio = ${wide} * ${reciprocal};
+  check lt = -1 / 3 < 0;
+  check le = 1 / 3 <= 2 / 6;
+  check ge = 2 / 6 >= 1 / 3;
+  check gt = 2 / 3 > 1 / 3;
+  check eq = 1 / 3 == 2 / 6;
+  check ne = 1 / 3 != 2 / 3;
+`),
+);
+assert.deepEqual(exact.designs?.D?.one, { value: 1 });
+for (const expr of [
+  `${wide} < ${reciprocal}`,
+  `${wide} == ${reciprocal}`,
+  `min(${wide}, ${reciprocal}) == 0`,
+]) {
+  assert.throws(
+    () => parseSoundUnit(designSource(`check bound = ${expr};`), 'check.ashfox'),
+    /check\.ashfox:2:15: sound\.design-budget: Product/,
+  );
+}
+
+// Each square costs 2048² + 1 bit pairs, just over one sixteenth of the
+// shared budget. Remainder keeps every result small.
+const edge = 1n << 2047n;
+const workload = (count: number) =>
+  designSource(
+    Array.from({ length: count }, (_, i) => `v${i}: ratio = (${edge} * ${edge}) % 2;`).join('\n'),
+  );
+assert.deepEqual(parseSoundUnit(workload(15)).designs?.D?.v14, { value: 0 });
+assert.throws(
+  () => parseSoundUnit(workload(16), 'work.ashfox'),
+  /work\.ashfox:17:14: sound\.design-budget: Cumulative/,
+);
+
+// Each unit fits its own parse pass. The graph pass shares one allowance.
+const half = workload(8);
+assert.throws(
+  () =>
+    resolveCrossModuleSoundDesigns(
+      new Map([
+        ['first', parseSoundUnit(half)],
+        ['second', parseSoundUnit(half)],
+      ]),
+      (_, path) => path,
+      () => {},
+      (file, offset, message) => {
+        assert.equal(file, 'second');
+        assert.equal(offset, half.lastIndexOf('('));
+        throw new Error(message);
+      },
+    ),
+  /sound\.design-budget: Cumulative/,
+);
 
 const litMod = parseSoundUnit(
   `ashfox 1

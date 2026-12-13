@@ -5,6 +5,8 @@ const {
   evalDesignBuiltinCall,
   evalDesignMember,
   makeDesignNumber,
+  compareDesignNums,
+  multiply,
 } = require('./designBuiltins');
 
 const DECLARED_DESIGN_UNITS = Object.freeze({
@@ -60,28 +62,26 @@ const SHORT_TO_DESIGN_UNIT = Object.freeze({
   '%': 'ratio',
 });
 
-const evalEqual = (left, right) => {
+const evalEqual = (left, right, product) => {
   if (left.kind !== right.kind) return false;
   if (left.kind === 'number') {
-    return (
-      left.unit === right.unit &&
-      left.numerator * right.denominator === right.numerator * left.denominator
-    );
+    return left.unit === right.unit && compareDesignNums(left, right, product) === 0;
   }
   if (left.kind !== 'tuple') return left.value === right.value;
   return (
     left.items.length === right.items.length &&
-    left.items.every((item, idx) => evalEqual(item, right.items[idx]))
+    left.items.every((item, idx) => evalEqual(item, right.items[idx], product))
   );
 };
 
-const evalRelation = (op, left, right) => {
+const RELATIONS = new Set(['<', '<=', '>', '>=']);
+const evalRelation = (op, left, right, product) => {
   if (left.unit !== right.unit) return null;
-  const diff = left.numerator * right.denominator - right.numerator * left.denominator;
-  if (op === '<') return { kind: 'bool', value: diff < 0n };
-  if (op === '<=') return { kind: 'bool', value: diff <= 0n };
-  if (op === '>') return { kind: 'bool', value: diff > 0n };
-  if (op === '>=') return { kind: 'bool', value: diff >= 0n };
+  const diff = compareDesignNums(left, right, product);
+  if (op === '<') return { kind: 'bool', value: diff < 0 };
+  if (op === '<=') return { kind: 'bool', value: diff <= 0 };
+  if (op === '>') return { kind: 'bool', value: diff > 0 };
+  if (op === '>=') return { kind: 'bool', value: diff >= 0 };
   return null;
 };
 
@@ -101,21 +101,20 @@ const divUnit = (l, r) => {
   return l === r ? 'plain' : l;
 };
 
-const evalArith = (op, left, right) => {
+const evalArith = (op, left, right, product) => {
   if (op === '+' || op === '-') {
     if (left.unit !== right.unit) return null;
-    const num =
-      op === '+'
-        ? left.numerator * right.denominator + right.numerator * left.denominator
-        : left.numerator * right.denominator - right.numerator * left.denominator;
-    return makeDesignNumber(num, left.denominator * right.denominator, left.unit);
+    const a = product(left.numerator, right.denominator);
+    const b = product(right.numerator, left.denominator);
+    const num = op === '+' ? a + b : a - b;
+    return makeDesignNumber(num, product(left.denominator, right.denominator), left.unit);
   }
   if (op === '*') {
     const unit = mulUnit(left.unit, right.unit);
     return unit
       ? makeDesignNumber(
-          left.numerator * right.numerator,
-          left.denominator * right.denominator,
+          product(left.numerator, right.numerator),
+          product(left.denominator, right.denominator),
           unit,
         )
       : null;
@@ -124,8 +123,8 @@ const evalArith = (op, left, right) => {
     const unit = divUnit(left.unit, right.unit);
     return unit
       ? makeDesignNumber(
-          left.numerator * right.denominator,
-          left.denominator * right.numerator,
+          product(left.numerator, right.denominator),
+          product(left.denominator, right.numerator),
           unit,
         )
       : null;
@@ -157,26 +156,38 @@ const resolvePathExpr = (path, designName, allDesigns, cache, active, ctx) => {
 };
 
 const evalBinaryExpr = (expr, designName, allDesigns, cache, active, ctx) => {
-  const left = evalDesignExpr(expr.left, designName, allDesigns, cache, active, ctx);
-  const right = evalDesignExpr(expr.right, designName, allDesigns, cache, active, ctx);
+  const left = evalNode(expr.left, designName, allDesigns, cache, active, ctx);
+  const right = evalNode(expr.right, designName, allDesigns, cache, active, ctx);
   if (!left || !right) return null;
-  if (expr.operator === '==') return { kind: 'bool', value: evalEqual(left, right) };
-  if (expr.operator === '!=') return { kind: 'bool', value: !evalEqual(left, right) };
+  const product = ctx?.product ?? multiply;
+  if (expr.operator === '==') return { kind: 'bool', value: evalEqual(left, right, product) };
+  if (expr.operator === '!=') return { kind: 'bool', value: !evalEqual(left, right, product) };
   if (left.kind !== 'number' || right.kind !== 'number') return null;
-  return evalRelation(expr.operator, left, right) ?? evalArith(expr.operator, left, right);
+  return RELATIONS.has(expr.operator)
+    ? evalRelation(expr.operator, left, right, product)
+    : evalArith(expr.operator, left, right, product);
 };
 
 const evalSequenceItems = (items, designName, allDesigns, cache, active, ctx) => {
   const out = [];
   for (const item of items) {
-    const val = evalDesignExpr(item, designName, allDesigns, cache, active, ctx);
+    const val = evalNode(item, designName, allDesigns, cache, active, ctx);
     if (!val) return null;
     out.push(val);
   }
   return out;
 };
 
+// Bind the product guard once per field or check. Nested nodes retain that owner
+// until a path crosses into another declaration.
 const evalDesignExpr = (expr, designName, allDesigns, cache, active, ctx) => {
+  const scoped = ctx?.productAt
+    ? { ...ctx, product: ctx.productAt(ctx.unitKey ?? '', expr.span.start.offset) }
+    : ctx;
+  return evalNode(expr, designName, allDesigns, cache, active, scoped);
+};
+
+const evalNode = (expr, designName, allDesigns, cache, active, ctx) => {
   switch (expr.kind) {
     case 'boolean':
       return { kind: 'bool', value: expr.value };
@@ -185,11 +196,17 @@ const evalDesignExpr = (expr, designName, allDesigns, cache, active, ctx) => {
     case 'color':
       return { kind: 'color', value: expr.value };
     case 'number':
-      return makeDesignNumber(expr.numerator, expr.denominator, expr.unit, expr.rawUnit);
+      return makeDesignNumber(
+        expr.numerator,
+        expr.denominator,
+        expr.unit,
+        expr.rawUnit,
+        ctx?.product,
+      );
     case 'path':
       return resolvePathExpr(expr.value, designName, allDesigns, cache, active, ctx);
     case 'unary': {
-      const inner = evalDesignExpr(expr.operand, designName, allDesigns, cache, active, ctx);
+      const inner = evalNode(expr.operand, designName, allDesigns, cache, active, ctx);
       if (!inner || inner.kind !== 'number') return null;
       return expr.operator === '-'
         ? makeDesignNumber(-inner.numerator, inner.denominator, inner.unit)
@@ -203,10 +220,10 @@ const evalDesignExpr = (expr, designName, allDesigns, cache, active, ctx) => {
       return evalBinaryExpr(expr, designName, allDesigns, cache, active, ctx);
     case 'call': {
       const args = evalSequenceItems(expr.args, designName, allDesigns, cache, active, ctx);
-      return args ? evalDesignBuiltinCall(expr.callee, args) : null;
+      return args ? evalDesignBuiltinCall(expr.callee, args, ctx?.product) : null;
     }
     case 'member': {
-      const obj = evalDesignExpr(expr.object, designName, allDesigns, cache, active, ctx);
+      const obj = evalNode(expr.object, designName, allDesigns, cache, active, ctx);
       return obj ? evalDesignMember(obj, expr.member) : null;
     }
     default:
@@ -270,7 +287,7 @@ const verifyDesignChecks = (out, checksByDesign, cache, active, onFailure, ctx) 
   for (const { designName, checks } of checksByDesign) {
     for (const check of checks) {
       const res = evalDesignExpr(check.expr, designName, out, cache, active, ctx);
-      const passed = ctx ? res?.kind === 'bool' && res.value : res?.kind !== 'bool' || res.value;
+      const passed = res?.kind === 'bool' ? res.value : !ctx || ctx.deferUnresolvedChecks;
       if (passed) continue;
       if (onFailure) onFailure(designName, check.name, check.span);
       throw new Error(`asset.design-check: Design check "${designName}.${check.name}" failed.`);
@@ -288,6 +305,7 @@ const toDesignFieldMap = (record) => {
 
 const makeCrossContext = (ownerPath, state) => ({
   unitKey: ownerPath,
+  productAt: state.productAt,
   external: (rawPath) => {
     const parts = rawPath.split('.');
     if (parts.length !== 3) return null;
@@ -317,13 +335,20 @@ const makeCrossContext = (ownerPath, state) => ({
   },
 });
 
-const resolveCrossModuleDesigns = (units, resolveImport, onImportUsed, onCheckFailure) => {
+const resolveCrossModuleDesigns = (
+  units,
+  resolveImport,
+  onImportUsed,
+  onCheckFailure,
+  productAt,
+) => {
   const designsByUnit = new Map();
   for (const [unitPath, unit] of units) {
     designsByUnit.set(unitPath, toDesignFieldMap(unit.rawDesigns));
   }
   const state = {
     units,
+    productAt,
     designsByUnit,
     resolveImport,
     cache: new Map(),

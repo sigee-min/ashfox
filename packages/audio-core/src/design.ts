@@ -3,7 +3,6 @@ import {
   DESIGN_UNIT_TO_SHORT,
   ashfoxNumberRatio,
   coerceDesignExprUnit,
-  evalDesignExpr,
   parseDesignExpr,
   resolveCrossModuleDesigns,
   resolveDesignFields,
@@ -64,15 +63,41 @@ export const parseSoundDesignFieldExpr = (
 
 export const parseSoundDesignCheckExpr = (
   name: string,
-  raw: string,
   offset: number,
+  raw: string,
 ): SoundDesignCheck => ({
   name,
-  expr: parseDesignExpr(raw) ?? INVALID_EXPR(offset),
+  expr: { ...(parseDesignExpr(raw) ?? INVALID_EXPR(offset)), span: offsetToSpan(offset) },
   span: offsetToSpan(offset),
 });
 
 type FailAt = (offset: number, msg: string) => never;
+
+type FailInUnit = (file: string, offset: number, msg: string) => never;
+
+// Sum of operand widths bounds product width. Their product estimates the
+// bit operations of long multiplication, even when reduction cancels the result.
+const MAX_PRODUCT_BITS = 4096;
+const MAX_PRODUCT_WORK = 64 * 1024 * 1024;
+const bitLength = (n: bigint) => (n < 0n ? -n : n).toString(2).length;
+
+const createProductBudget = (failAt: FailInUnit) => {
+  let remaining = MAX_PRODUCT_WORK;
+  return (file: string, offset: number) => (a: bigint, b: bigint) => {
+    const left = bitLength(a);
+    const right = bitLength(b);
+    if (left + right > MAX_PRODUCT_BITS)
+      failAt(
+        file,
+        offset,
+        `sound.design-budget: Product exceeds the ${MAX_PRODUCT_BITS}-bit estimate limit.`,
+      );
+    remaining -= left * right;
+    if (remaining < 0)
+      failAt(file, offset, 'sound.design-budget: Cumulative multiplication work exceeded.');
+    return a * b;
+  };
+};
 
 const exprToParamEntry = (expr: DesignAstExpr, failAt: FailAt): ParamEntry | null => {
   if (expr.kind === 'boolean') return { value: expr.value };
@@ -125,18 +150,13 @@ export const resolvePendingSoundDesigns = (
   }
   const cache = new Map<string, DesignValue | null>();
   const active = new Set<string>();
-  const immediateChecks = hasExternalImports
-    ? checksByDesign.map((entry) => ({
-        designName: entry.designName,
-        checks: entry.checks.filter(
-          (check) =>
-            evalDesignExpr(check.expr, entry.designName, designMap, cache, active) !== null,
-        ),
-      }))
-    : checksByDesign;
+  const ctx = {
+    productAt: createProductBudget((_, offset, msg) => failAt(offset, msg)),
+    deferUnresolvedChecks: hasExternalImports,
+  };
   verifyDesignChecks(
     designMap,
-    immediateChecks,
+    checksByDesign,
     cache,
     active,
     (designName, checkName, span) =>
@@ -144,9 +164,9 @@ export const resolvePendingSoundDesigns = (
         span.start.offset,
         `asset.design-check: Design check "${designName}.${checkName}" failed.`,
       ),
-    hasExternalImports ? undefined : {},
+    ctx,
   );
-  resolveDesignFields(designMap, cache, active);
+  resolveDesignFields(designMap, cache, active, ctx);
   syncResolvedFields(pending, designMap, designsOut, failAt);
 };
 
@@ -200,7 +220,7 @@ export const resolveCrossModuleSoundDesigns = (
   units: ReadonlyMap<string, CrossSoundDesignUnit>,
   relativePath: (owner: string, specifier: string) => string,
   onImportUsed: (owner: string, alias: string) => void,
-  failAt: (file: string, offset: number, msg: string) => never,
+  failAt: FailInUnit,
 ): ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>> => {
   const { inputs, outByUnit } = buildCrossInputs(units);
   const resolved = resolveCrossModuleDesigns<OffsetSpan>(
@@ -213,6 +233,7 @@ export const resolveCrossModuleSoundDesigns = (
         span.start.offset,
         `asset.design-check: Design check "${designName}.${checkName}" failed.`,
       ),
+    createProductBudget(failAt),
   );
   for (const [unitPath, designMap] of resolved) {
     const failInUnit: FailAt = (offset, msg) => failAt(unitPath, offset, msg);

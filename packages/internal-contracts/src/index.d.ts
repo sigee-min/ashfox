@@ -229,15 +229,14 @@ export interface DesignCheckEntry<TSpan = LineTableSpan> {
 }
 
 export interface DesignEvalContext {
+  readonly productAt?: (file: string, offset: number) => (a: bigint, b: bigint) => bigint;
+  readonly deferUnresolvedChecks?: boolean;
   readonly external?: (path: string) => DesignValue | null;
   readonly unitKey?: string;
 }
 
 export interface CrossDesignModuleInput<TSpan = LineTableSpan> {
-  readonly imports: readonly {
-    readonly path: string;
-    readonly alias: string;
-  }[];
+  readonly imports: readonly { readonly path: string; readonly alias: string }[];
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheckEntry<TSpan>[]>>;
 }
@@ -305,6 +304,7 @@ export declare const resolveCrossModuleDesigns: <TSpan = LineTableSpan>(
   resolveImport: (ownerPath: string, specifier: string) => string,
   onImportUsed?: (ownerPath: string, alias: string) => void,
   onCheckFailure?: (filePath: string, designName: string, checkName: string, span: TSpan) => never,
+  productAt?: DesignEvalContext['productAt'],
 ) => ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>>;
 
 export declare const parseDesignExpr: (src: string) => DesignAstExpr | null;
