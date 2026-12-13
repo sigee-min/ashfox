@@ -103,11 +103,14 @@ const builtCatalog = JSON.parse(
 }
 
 {
-  const unitySdk = readFileSync(
-    path.join(repoRoot, 'packages/library/sdk/unity/core/ManifestAndStream.cs'),
-    'utf8',
-  );
-  for (const name of ['LoadWorldFromStreamingAssets', 'ChunksInRadius']) {
+  for (const [file, name] of [
+    ['AssetInstances.cs', 'LoadWorldFromStreamingAssets'],
+    ['WorldQueries.cs', 'ChunksInRadius'],
+  ]) {
+    const unitySdk = readFileSync(
+      path.join(repoRoot, 'packages/library/sdk/unity/core', file),
+      'utf8',
+    );
     assert.ok(unitySdk.includes(name), `Unity SDK exposes ${name}`);
   }
   for (const [file, name] of [
