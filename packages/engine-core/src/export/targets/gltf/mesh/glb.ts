@@ -53,11 +53,29 @@ export const parseGlbContainer = <TJson = Record<string, unknown>>(
   return gltf ? { gltf, binChunk: binChunk ?? new Uint8Array(0) } : null;
 };
 
-export const glbByteLength = (jsonBytes: number, binaryBytes: number): number =>
-  12 + 8 + align4(jsonBytes) + (binaryBytes > 0 ? 8 + align4(binaryBytes) : 0);
+export const glbByteLength = (jsonBytes: number, binaryBytes: number): number => {
+  const total = 20 + align4(jsonBytes) + (binaryBytes > 0 ? 8 + align4(binaryBytes) : 0);
+  if (
+    !Number.isSafeInteger(jsonBytes) ||
+    jsonBytes < 0 ||
+    !Number.isSafeInteger(binaryBytes) ||
+    binaryBytes < 0 ||
+    total > 0xffffffff
+  )
+    throw new RangeError('GLB length exceeds unsigned 32-bit range');
+  return total;
+};
+
+interface GlbBinaryPlan {
+  readonly byteLength: number;
+  readonly ranges: readonly { readonly offset: number; readonly bytes: Uint8Array }[];
+}
 
 /** Encodes a glTF JSON payload and optional BIN chunk into a canonical aligned GLB container. */
-export const encodeGlbContainer = (gltf: unknown, binary: Uint8Array): Uint8Array => {
+export const encodeGlbContainer = (
+  gltf: unknown,
+  binary: Uint8Array | GlbBinaryPlan,
+): Uint8Array => {
   const json = encodeUtf8(canonicalJsonString(gltf));
   const jsonLength = align4(json.byteLength);
   const binaryLength = align4(binary.byteLength);
@@ -76,7 +94,13 @@ export const encodeGlbContainer = (gltf: unknown, binary: Uint8Array): Uint8Arra
     const chunkOffset = 20 + jsonLength;
     view.setUint32(chunkOffset, binaryLength, true);
     view.setUint32(chunkOffset + 4, BIN_CHUNK_TYPE, true);
-    copyPadded(result, chunkOffset + 8, binary, binaryLength, 0);
+    // The fresh allocation already supplies zeroes between ranges and at the tail.
+    const start = chunkOffset + 8;
+    if (binary instanceof Uint8Array) result.set(binary, start);
+    else {
+      const target = result.subarray(start, start + binary.byteLength);
+      for (const { offset, bytes } of binary.ranges) target.set(bytes, offset);
+    }
   }
 
   return result;

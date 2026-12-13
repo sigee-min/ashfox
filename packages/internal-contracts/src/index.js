@@ -202,7 +202,7 @@ const UTF8_DECODER = new TextDecoder();
 const encodeUtf8 = (value) => UTF8_ENCODER.encode(value);
 const decodeUtf8 = (bytes) => UTF8_DECODER.decode(bytes);
 
-const align4 = (value) => (value + 3) & ~3;
+const align4 = (value) => Math.ceil(value / 4) * 4;
 const clamp = (value, min, max) => (value < min ? min : value > max ? max : value);
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
 const clampByte = (value) => Math.max(0, Math.min(255, Math.round(value)));

@@ -442,8 +442,10 @@ export const rewritePropGlbInPlace = (
 /** Compacts retained bufferViews once and encodes a dirty GLB target. */
 export const finalizeGlbTarget = (target: PropRewriteTarget): Uint8Array => {
   const compacted = compactBufferViews(target.gltf, target.binChunk, target.extraChunks);
-  target.binChunk = compacted;
+  const result = encodeGlb(target.gltf, compacted);
+  const start = result.byteLength - align4(compacted.byteLength);
+  target.binChunk = result.subarray(start, start + compacted.byteLength);
   target.extraChunks = undefined;
   target.extraBytes = 0;
-  return encodeGlb(target.gltf, compacted);
+  return result;
 };

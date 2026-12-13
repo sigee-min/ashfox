@@ -19,7 +19,7 @@ export interface GlbBufferView {
   };
 }
 
-const fitsRange = (offset: number, length: number, capacity: number): boolean =>
+export const fitsRange = (offset: number, length: number, capacity: number): boolean =>
   Number.isSafeInteger(offset) &&
   offset >= 0 &&
   Number.isSafeInteger(length) &&

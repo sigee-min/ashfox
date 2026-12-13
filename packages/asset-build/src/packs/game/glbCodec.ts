@@ -4,7 +4,7 @@ import {
   parseGlbContainer,
 } from '@ashfox/engine-core/exports/atlas';
 import { align4 } from '@ashfox/internal-contracts';
-import type { GlbBufferView } from './glbView';
+import { fitsRange, rangeKey, type GlbBufferView } from './glbView';
 
 export type { GlbBufferView } from './glbView';
 
@@ -114,8 +114,10 @@ export interface GlbJson {
 export const parseGlb = (bytes: Uint8Array): { gltf: GlbJson; binChunk: Uint8Array } | null =>
   parseGlbContainer<GlbJson>(bytes);
 
-export const encodeGlb = (gltf: GlbJson, binChunk: Uint8Array): Uint8Array =>
-  encodeGlbContainer(gltf, binChunk);
+export const encodeGlb = (
+  gltf: GlbJson,
+  binChunk: Parameters<typeof encodeGlbContainer>[1],
+): Uint8Array => encodeGlbContainer(gltf, binChunk);
 
 export const relativePackUri = (glbPath: string, targetPath: string): string => {
   const slash = glbPath.lastIndexOf('/');
@@ -134,17 +136,24 @@ const collectRetainedViews = (gltf: GlbJson): Set<number> => {
   return used;
 };
 
-const appendBinSlice = (
-  chunks: Uint8Array[],
-  cursor: { len: number },
-  slice: Uint8Array,
-): number => {
-  const aligned = align4(cursor.len);
-  if (aligned > cursor.len) chunks.push(new Uint8Array(aligned - cursor.len));
-  chunks.push(slice);
-  cursor.len = aligned + slice.byteLength;
-  return aligned;
-};
+class RetainedRanges {
+  private readonly offsets = new Map<ArrayBufferLike, Map<string, number>>();
+  readonly ranges: { offset: number; bytes: Uint8Array }[] = [];
+  byteLength = 0;
+
+  retain(bytes: Uint8Array): number {
+    const offsets = this.offsets.get(bytes.buffer) ?? new Map<string, number>();
+    const key = rangeKey(bytes);
+    const existing = offsets.get(key);
+    if (existing !== undefined) return existing;
+    const offset = align4(this.byteLength);
+    this.byteLength = offset + bytes.byteLength;
+    offsets.set(key, offset);
+    this.offsets.set(bytes.buffer, offsets);
+    this.ranges.push({ offset, bytes });
+    return offset;
+  }
+}
 
 const remapAccessorAndImageViews = (gltf: GlbJson, remap: ReadonlyMap<number, number>): void => {
   for (const acc of gltf.accessors ?? []) {
@@ -165,6 +174,8 @@ const sliceBinRange = (
   start: number,
   byteLength: number,
 ): Uint8Array => {
+  if (!fitsRange(start, byteLength, Number.MAX_SAFE_INTEGER))
+    throw new RangeError('Invalid GLB BIN range');
   if (start + byteLength <= binChunk.byteLength) {
     return binChunk.subarray(start, start + byteLength);
   }
@@ -179,12 +190,11 @@ export const compactBufferViews = (
   gltf: GlbJson,
   binChunk: Uint8Array,
   extraChunks?: ReadonlyMap<number, Uint8Array>,
-): Uint8Array => {
+) => {
   const used = collectRetainedViews(gltf);
   const remap = new Map<number, number>();
   const kept: GlbBufferView[] = [];
-  const chunks: Uint8Array[] = [];
-  const cursor = { len: 0 };
+  const plan = new RetainedRanges();
   (gltf.bufferViews ?? []).forEach((bv, idx) => {
     if (!used.has(idx)) return;
     remap.set(idx, kept.length);
@@ -194,30 +204,27 @@ export const compactBufferViews = (
       kept.push({
         ...bv,
         extensions: {
+          ...bv.extensions,
           EXT_meshopt_compression: {
             ...meshopt,
-            byteOffset: appendBinSlice(chunks, cursor, slice),
+            byteOffset: plan.retain(slice),
           },
         },
       });
     } else if ((bv.buffer ?? 0) === 0) {
       const slice = sliceBinRange(binChunk, extraChunks, bv.byteOffset ?? 0, bv.byteLength);
-      kept.push({ ...bv, byteOffset: appendBinSlice(chunks, cursor, slice) });
+      kept.push({ ...bv, byteOffset: plan.retain(slice) });
     } else kept.push(bv);
   });
   remapAccessorAndImageViews(gltf, remap);
   if (kept.length === 0) {
     delete gltf.bufferViews;
     delete gltf.buffers;
-    return new Uint8Array(0);
+    return plan;
   }
   gltf.bufferViews = kept;
-  if (gltf.buffers?.[0]) gltf.buffers[0] = { ...gltf.buffers[0], byteLength: cursor.len };
-  const merged = new Uint8Array(cursor.len);
-  for (let pos = 0, i = 0; i < chunks.length; pos += chunks[i]!.byteLength, i += 1) {
-    merged.set(chunks[i]!, pos);
-  }
-  return merged;
+  if (gltf.buffers?.[0]) gltf.buffers[0] = { ...gltf.buffers[0], byteLength: plan.byteLength };
+  return plan;
 };
 
 const COMPONENT_BYTES: Record<number, number> = {
