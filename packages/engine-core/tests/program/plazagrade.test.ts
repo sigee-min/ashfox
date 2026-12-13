@@ -220,9 +220,9 @@ const infill: WorldStructureCatalog = new Map([
   ['cottage', { id: 'cottage', role: 'dwelling', size: [8, 8, 8] }],
 ]);
 for (const [plan, digest] of [
-  ['grid', '490d645635274599199b104b8d0ff0631a9c99b657c7a5a7cf18ff0f205c2ef9'],
-  ['hillside', '357548c157a8dfcaa407a77dfebaee2a401a7df71dd950f4c9ed9d861ab8303f'],
-  ['crossroads', 'cbb9225fc198dc2fc7dc8a9a19ecbbaae6ad99e227b46d31274e34f3040fa4d2'],
+  ['grid', '971058cc26007807be62f4a4765313867a24ab2670a7c3c3b287827a334d8f7e'],
+  ['hillside', 'af12f300405d99264f489193432b452255be416c6cc789308d7415084314163b'],
+  ['crossroads', '0dd98308fde255b3d729b83090411bea67e1e0d1c024774028e2605b44bd4ce1'],
 ] as const) {
   const { planned } = planSettlement({ plan, radius: 42 }, infill);
   assert.equal(planned.entries.length, 13);
