@@ -214,10 +214,26 @@ model main {
   skeleton = S;
   use Body as body { skeleton = R; skin = coat; }
 
-  hitzone head { bone = head; shape = box; multiplier = 2.0; tag = headshot; }
+  hitzone head { bone = head; shape = box; multiplier = 2.0; tag = "headshot"; }
   hitzone torso { bone = torso; shape = capsule; multiplier = 1.0; tag = body; }
   hitzone weakpoint { bone = core; shape = sphere; multiplier = 2.5; tag = critical; }
 }`;
+
+for (const [literal, expected] of [
+  ['root', 'root'],
+  ['"root"', 'root'],
+  ['RoOt', 'RoOt'],
+] as const) {
+  const source = HITZONE_MODEL.replace('role = root;', `role = ${literal};`);
+  const result = compileDirectoryWorkspace(wsConfig, [
+    { path: 'assets/models/main.ashfox', source },
+  ]);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0];
+  assert.ok(product?.kind === 'model');
+  const root = product.telemetry?.boneRoles?.find((bone) => bone.semanticJoint === 'root');
+  assert.equal(root?.role, expected, literal);
+}
 
 // 1. Bone-bound multi-collider hitzones + glTF emission.
 const runAsync = async (): Promise<void> => {

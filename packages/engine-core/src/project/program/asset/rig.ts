@@ -88,14 +88,13 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     } else if (reader.assignment()) values.push(readProperty(reader));
     else reader.scopeError('rig contract joint');
   });
-  const { channels = [] } = readFields(reader, schemas.joint, values, id.span);
+  const { channels = [], role = null } = readFields(reader, schemas.joint, values, id.span);
   const mirrorValue = propertyValue(values, 'mirror');
-  const roleValue = propertyValue(values, 'role');
   return Object.freeze({
     kind: 'joint',
     id: id.value,
     parent: optionalTarget(propertyValue(values, 'parent'), id.span),
-    role: roleValue === undefined ? null : valueName(roleValue),
+    role,
     frame,
     channels,
     mirror: optionalTarget(mirrorValue, id.span),
