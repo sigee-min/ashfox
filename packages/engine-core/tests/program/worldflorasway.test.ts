@@ -331,6 +331,26 @@ const verifyCantileverShaderMath = (): void => {
   }
 };
 
+const verifyGodotFloraSun = (runtime: string): void => {
+  const functions = runtime.split(/^\s*func /m);
+  const body = (name: string) => functions.find((part) => part.startsWith(name + '(')) ?? '';
+  const stage = body('_apply_atmosphere_stage');
+  assert.match(stage, /_flora_sun_dir = _aerial_sun_dir[\s\S]*_push_aerial_params\(\)/);
+  assert.match(body('_push_aerial_params'), /_push_aerial_to_list\(_flora_mats\)/);
+  assert.match(
+    body('_push_aerial_to_list'),
+    /var sm := mats\[i\][\s\S]*_apply_aerial_params_to_mat\(sm\)/,
+  );
+  assert.match(
+    body('_apply_aerial_params_to_mat'),
+    /sm\.set_shader_parameter\("sun_dir", _aerial_sun_dir\)/,
+  );
+  assert.match(
+    body('_track_flora_mat'),
+    /_flora_mats\.append\(sm\)[\s\S]*_apply_aerial_params_to_mat\(sm\)/,
+  );
+};
+
 const verifySdkShaderParity = (): void => {
   assert.match(WORLD_FLORA_VERT_BODY, /floor\(uv1\.x\)/);
   assert.match(WORLD_FLORA_VERT_BODY, /0\.34 \* yArm/);
@@ -387,7 +407,7 @@ const verifySdkShaderParity = (): void => {
   assert.match(godotGd, /sun_dir/);
   assert.match(godotGd, /_flora_sun_dir/);
   assert.match(godotGd, /_build_flora_shader_mat\([^)]*_flora_sun_dir\)/);
-  assert.match(godotGd, /_push_flora_param\("sun_dir", _flora_sun_dir\)/);
+  verifyGodotFloraSun(godotGd);
   assert.match(godotGd, /BACKLIGHT/);
   assert.match(godotGd, /back_dot/);
 };

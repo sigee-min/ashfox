@@ -87,7 +87,7 @@ const ASSET_IDS = ['world.demo'];
   );
   const gdVert = gdTerrain.slice(
     gdTerrain.indexOf('void vertex()'),
-    gdTerrain.indexOf('vec2 ashfox_pom_arr_uv'),
+    gdTerrain.indexOf('float ashfoxPomFetch'),
   );
   const gdFrag = gdTerrain.slice(gdTerrain.indexOf('void fragment()'));
   assert.match(gdVert, /vAshfoxMacroVal\s*=/);
@@ -97,7 +97,7 @@ const ASSET_IDS = ['world.demo'];
     /ashfox_smooth_noise|dFdx|dFdy|cross|inversesqrt|length\(|exp\(|pow\(/.test(gdFrag),
     false,
   );
-  assert.match(gdTerrain, /for \(int i = 0; i < 3; i\+\+\)/);
+  assert.match(gdTerrain, /for \(int i = 1; i <= pom_steps; \+\+i\)/);
 }
 
 // Execute the emitted UV transform: all quarter turns, mirror and identity,
@@ -286,7 +286,9 @@ const ASSET_IDS = ['world.demo'];
   assert.match(csRuntime, /"_CloudLut"/);
   assert.match(csSky, /sampler2D _CloudLut/);
 
-  const gdRuntime = `${readRepo('packages/library/sdk/godot/core/manifest_and_stream.gd')}\n${readRepo('packages/library/sdk/godot/adapters/v4/adapter_v4.gd')}`;
+  const gdRuntime = generateAllRuntimeSdks(ASSET_IDS).godot.find(
+    (f) => f.fileName === 'ashfox_runtime.gd',
+  )!.content;
   const gdSky = readRepo(
     'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_sky.gdshader',
   );

@@ -152,6 +152,7 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @ashfox:generated-end wetness
 
 void vertex() {
+	baked_light = ashfoxBake(CUSTOM3);
 	float t_sway = actor_material ? 0.0 : UV2.y;
 	if (t_sway > 0.0) {
 		float h_packed = floor(UV2.x);
@@ -216,6 +217,7 @@ float actor_channel(vec4 value, int channel) {
 }
 
 void fragment() {
+	sun_transmission = 1.0;
 	vec2 uv = actor_material ? UV * actor_uv_scale + actor_uv_offset : UV;
 	vec4 c = (has_albedo ? texture(albedo_tex, uv) : vec4(1.0)) * albedo_col;
 	if (!actor_material || actor_vertex_color) { c *= COLOR; }
@@ -268,5 +270,7 @@ void fragment() {
 		NORMAL = normalize(mix(NORMAL, wet_view_n, flatten));
 	}
 	METALLIC = metallic;
+	EMISSION += ALBEDO * baked_light.a * block_light_rgb * block_light_gain;
+	ALBEDO *= vec3(1.0) + baked_light.rgb * stage_light_scale;
 	ROUGHNESS = rough;
 }

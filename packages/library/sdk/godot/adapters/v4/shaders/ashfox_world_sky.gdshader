@@ -1,13 +1,15 @@
 shader_type sky;
-// @ashfox:tuning
-
-uniform vec3 zenith_color : source_color = vec3(0.28, 0.50, 0.79);
-uniform vec3 horizon_color : source_color = vec3(0.81, 0.89, 0.97);
-uniform vec3 haze_color : source_color = vec3(0.81, 0.89, 0.97);
-uniform vec3 ground_color : source_color = vec3(0.28, 0.34, 0.42);
-uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
-uniform vec3 sun_color : source_color = vec3(1.0, 0.96, 0.88);
-uniform float cloud_cover : hint_range(0.0, 1.0) = ASHFOX_SKY_CLOUD_COVERAGE;
+uniform vec3 zenith_color : source_color;
+uniform vec3 horizon_color : source_color;
+uniform vec3 haze_color : source_color;
+uniform vec3 ground_color : source_color;
+uniform vec3 sun_dir;
+uniform vec3 sun_color : source_color;
+uniform float cloud_cover;
+uniform float cloud_altitude;
+uniform int cloud_layers;
+uniform float mie_halo;
+uniform float alpenglow;
 uniform float sky_time = 0.0;
 uniform sampler2D cloud_lut : hint_default_black, filter_linear, repeat_enable;
 
@@ -235,11 +237,11 @@ void sky() {
 	float h = dir.y;
 	vec3 sdir = normalize(sun_dir);
 
-	vec3 col = ashfoxEvalPhysicalSky(dir, sdir, sun_color, zenith_color, horizon_color, 0.34, 0.25);
+	vec3 col = ashfoxEvalPhysicalSky(dir, sdir, sun_color, zenith_color, horizon_color, mie_halo, alpenglow);
 	col = mix(col, mix(haze_color, ground_color, 0.45), smoothstep(0.0, -0.18, h));
 
 	if (h > 0.01 && cloud_cover > 0.001) {
-		vec4 cloud = ashfoxEvalCloudLayers(2, dir, sdir, sun_color, horizon_color, zenith_color, cloud_cover, 220.0, sky_time);
+		vec4 cloud = ashfoxEvalCloudLayers(cloud_layers, dir, sdir, sun_color, horizon_color, zenith_color, cloud_cover, cloud_altitude, sky_time);
 		col = col * (1.0 - cloud.a) + cloud.rgb;
 	}
 

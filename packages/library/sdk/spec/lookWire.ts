@@ -35,7 +35,7 @@ export const LOOK_VALLEY_MIST_WIRE = {
   density: wireRequired('finite'),
 } as const satisfies WireTable;
 
-const LOOK_SKY_WIRE = {
+export const LOOK_SKY_WIRE = {
   zenithRgb: wireRequired('vec3'),
   horizonRgb: wireRequired('vec3'),
   haloRgb: wireRequired('vec3'),
@@ -44,26 +44,26 @@ const LOOK_SKY_WIRE = {
   mieHalo: wireRequired('finite'),
 } as const satisfies WireTable;
 
-const LOOK_SUN_WIRE = {
+export const LOOK_SUN_WIRE = {
   keyRgb: wireRequired('vec3'),
   elevationDeg: wireRequired('finite'),
   azimuthDeg: wireRequired('finite'),
 } as const satisfies WireTable;
 
-const LOOK_BOUNCE_WIRE = {
+export const LOOK_BOUNCE_WIRE = {
   skyRgb: wireRequired('vec3'),
   groundRgb: wireRequired('vec3'),
   ambientRgb: wireRequired('vec3'),
 } as const satisfies WireTable;
 
-const LOOK_FOG_WIRE = {
+export const LOOK_FOG_WIRE = {
   color: wireRequired('text'),
   density: wireRequired('nonneg'),
   warmMix: wireRequired('finite'),
   heightFalloff: wireRequired('nonneg'),
 } as const satisfies WireTable;
 
-const RESOLVED_LOOK_WIRE = {
+export const RESOLVED_LOOK_WIRE = {
   preset: wireRequired('text'),
   sky: wireRequired('record'),
   sun: wireRequired('record'),
@@ -156,7 +156,7 @@ export const readResolvedLook = (value: unknown): ResolvedLook => {
  * the compiler's resolved look (`ResolvedLook` in `look.ts`). `preset` is the
  * std look id or `<alias>.<Design>`; `clouds` and `valleyMist` are closed too.
  */
-const WORLD_ATMOSPHERE_WIRE = {
+export const WORLD_ATMOSPHERE_WIRE = {
   preset: wireRequired('text'),
   sunElevationDeg: wireRequired('finite'),
   sunAzimuthDeg: wireRequired('finite'),

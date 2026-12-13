@@ -133,10 +133,135 @@ func verify_mixed(scope: Node, world: AshfoxRuntime.AshfoxWorldHandle, golden: A
 			stack.append(child)
 	check(visited == 36, "all three LODs bind all twelve instances")
 
+func look_glb(look: Dictionary) -> PackedByteArray:
+	var doc := {"asset": {"version": "2.0"}, "extras": {"ashfox": {"look": look}}}
+	var json := JSON.stringify(doc).to_utf8_buffer()
+	while json.size() % 4 != 0:
+		json.append(32)
+	var bytes := PackedByteArray()
+	bytes.resize(20)
+	bytes.append_array(json)
+	bytes.encode_u32(0, 0x46546C67)
+	bytes.encode_u32(4, 2)
+	bytes.encode_u32(8, bytes.size())
+	bytes.encode_u32(12, json.size())
+	bytes.encode_u32(16, 0x4E4F534A)
+	return bytes
+
+func grade_sample(runtime: AshfoxRuntime, data: Dictionary, glb: bool, field: String) -> Color:
+	var doc: Dictionary = data.manifest.duplicate(true)
+	var look: Dictionary = data.look.duplicate(true)
+	var grade: Dictionary = look.grade if glb else doc.atmosphere.grade
+	grade.warmRgb = [255, 255, 255]
+	grade.coolRgb = [255, 255, 255]
+	if not field.is_empty():
+		grade[field] = [255, 64, 32]
+	var world := runtime.load_world_from_dict(doc)
+	var host := WorldEnvironment.new()
+	world.configure_world_atmosphere(null, host)
+	if glb:
+		check(world.apply_glb_look(look_glb(look)), "standalone GLB grade accepted")
+	var correction := host.environment.adjustment_color_correction
+	check(correction is ImageTexture3D and correction == world._grade_texture, "bound grade texture")
+	# Headless renderers do not provide texture readback. Sample the upload pixels.
+	var sample := world._grade_slice(4).get_pixel(4, 4)
+	host.free()
+	world.dispose()
+	return sample
+
+func verify_grades(runtime: AshfoxRuntime, data: Dictionary) -> void:
+	for glb in [false, true]:
+		var neutral := grade_sample(runtime, data, glb, "")
+		var warm := grade_sample(runtime, data, glb, "warmRgb")
+		var cool := grade_sample(runtime, data, glb, "coolRgb")
+		check(is_equal_approx(neutral.r, neutral.b), "neutral grade preserves gray")
+		check(warm.r > neutral.r and warm.b < neutral.b, "warm tint changes the grade")
+		check(cool.r > warm.r and cool.b < warm.b, "cool tint contributes more in shadows")
+
+func night_world(runtime: AshfoxRuntime, data: Dictionary, profile: String, urban: bool) -> AshfoxRuntime.AshfoxWorldHandle:
+	var doc: Dictionary = data.manifest.duplicate(true)
+	var state: Dictionary = doc.worldState
+	state.atmosphereProfile = profile
+	state.urbanStageLighting = urban
+	state.timeStages.append({"stage": "night", "sunElevationDeg": -10})
+	state.interiorLights = []
+	state.subterraneanLights = []
+	state.nightLights = [{"position": [0, 2, 0], "color": "#ffffff", "intensity": 2, "radius": 8}]
+	var world := runtime.load_world_from_dict(doc)
+	world.set_time_stage("night")
+	world.update_point_lights(Vector3.ZERO, 0)
+	return world
+
+func stream_scatter(world: AshfoxRuntime.AshfoxWorldHandle) -> Array:
+	var chunk := Node3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.resource_name = "world_scatter"
+	var regular := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.material = mat
+	regular.mesh = box
+	chunk.add_child(regular)
+	var instances := MultiMeshInstance3D.new()
+	instances.set_meta("ashfox_instanced_scatter", true)
+	instances.set_meta("ashfox_instance_transforms", [Transform3D.IDENTITY])
+	instances.multimesh = MultiMesh.new()
+	instances.multimesh.mesh = box
+	chunk.add_child(instances)
+	world.register_chunk(0, 1, chunk)
+	return [regular.get_active_material(0), instances.material_override]
+
+func check_receivers(world: AshfoxRuntime.AshfoxWorldHandle, materials: Array, ready: bool) -> void:
+	for mat in materials:
+		check(mat is ShaderMaterial, "scatter shader bound")
+		var sources = mat.get_shader_parameter("point_sources")
+		var faces = mat.get_shader_parameter("point_faces")
+		check(sources != null and (sources[0].w > 0) == ready, "drawn scatter source fade")
+		for face in range(6):
+			var expected = world._faces[0][face].get_texture() if ready else null
+			check(faces != null and faces[face] == expected, "drawn scatter shadow face")
+
+func verify_points(runtime: AshfoxRuntime, data: Dictionary) -> void:
+	var original := night_world(runtime, data, "modern_urban", true)
+	var world := night_world(runtime, data, "unknown_harbor", true)
+	var rural := night_world(runtime, data, "unknown_harbor", false)
+	var energy: float = world._lights[0].light_energy
+	check(is_equal_approx(energy, original._lights[0].light_energy), "same resolved lighting for unseen profile")
+	check(energy > rural._lights[0].light_energy, "resolved urban policy controls gain")
+	original.dispose()
+	rural.dispose()
+	for frame in range(1, 12):
+		world.update_point_lights(Vector3.ZERO, frame)
+	var materials := stream_scatter(world)
+	check_receivers(world, materials, true)
+	world.update_point_lights(Vector3.ZERO, 12)
+	check(world._depth_root.get_child_count() == 1, "live caster has proxy")
+	world.set_time_stage("noon")
+	world.update_point_lights(Vector3.ZERO, 13)
+	check_receivers(world, materials, false)
+	check(world._depth_root.get_child_count() == 0, "idle pool drops proxies")
+	world.unload_chunk(0, 1)
+	for frame in range(14, 30):
+		materials = stream_scatter(world)
+		world.update_point_lights(Vector3.ZERO, frame)
+		check(world._casters.size() == 1, "one live daytime caster")
+		world.unload_chunk(0, 1)
+		check(world._casters.is_empty() and world._depth_root.get_child_count() == 0, "daytime unload releases caster")
+	materials = stream_scatter(world)
+	world.set_time_stage("night")
+	for frame in range(30, 42):
+		world.update_point_lights(Vector3.ZERO, frame)
+	check_receivers(world, materials, true)
+	check(world._depth_root.get_child_count() == 1, "night rebuilds only current proxy")
+	world.unload_chunk(0, 1)
+	check(world._casters.is_empty() and world._depth_root.get_child_count() == 0, "night unload releases proxy immediately")
+	world.dispose()
+
 func _run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://wet.json"))
 	var runtime := AshfoxRuntime.new()
 	root.add_child(runtime)
+	verify_grades(runtime, data)
+	verify_points(runtime, data)
 	var world := runtime.load_world_from_dict(data["manifest"])
 	var other_doc: Dictionary = data["manifest"].duplicate(true)
 	for meta in other_doc["chunks"]:

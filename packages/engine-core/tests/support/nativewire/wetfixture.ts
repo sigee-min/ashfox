@@ -337,7 +337,7 @@ export const wetFixture = () => {
     }
   }
   verifyWorldScatter(product, query);
-  return { manifest, golden, ...mixedWater(query) };
+  return { manifest, look: product.look, golden, ...mixedWater(query) };
 };
 
 const mixedWater = (query: (x: number, y: number, z: number) => number) => {

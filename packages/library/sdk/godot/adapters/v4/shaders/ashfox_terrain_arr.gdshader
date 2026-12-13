@@ -5,8 +5,13 @@ uniform sampler2DArray base_arr : source_color, filter_linear_mipmap_anisotropic
 uniform sampler2DArray ormh_arr : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray norm_arr : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ao_lut : hint_default_white, filter_linear, repeat_disable;
-uniform float pom_enable = 1.0;
-uniform float pom_scale : hint_range(0.0, 0.1) = ASHFOX_POM_HEIGHT_SCALE;
+uniform int pom_steps;
+uniform int pom_shadow_steps;
+uniform float pom_depth_m[256];
+uniform float fog_height_falloff;
+uniform float fog_ref_y;
+uniform vec2 valley_mist;
+varying vec3 tangent_sun;
 uniform float pom_fade_start = ASHFOX_POM_FADE_START_M;
 uniform float pom_fade_end = ASHFOX_POM_FADE_END_M;
 uniform float uv_scale = 0.00390625;
@@ -406,6 +411,7 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @ashfox:generated-end wetness
 
 void vertex() {
+	baked_light = ashfoxBake(CUSTOM3);
 	UV *= uv_scale;
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -427,64 +433,89 @@ void vertex() {
 	float dist = length(cam_vec);
 	v_cam_dist = dist;
 	vec3 wv = cam_vec / max(dist, 0.0001);
-	vAshfoxTView = vec3(dot(wv, voxel_t), dot(wv, voxel_b), max(abs(dot(wv, wn)), 0.25));
+	vAshfoxTView = vec3(dot(wv, voxel_t), dot(wv, voxel_b), dot(wv, wn));
+	tangent_sun = vec3(dot(sun_dir, voxel_t), dot(sun_dir, voxel_b), dot(sun_dir, wn));
 	v_view_t = normalize((VIEW_MATRIX * vec4(voxel_t, 0.0)).xyz);
 	v_view_b = normalize((VIEW_MATRIX * vec4(voxel_b, 0.0)).xyz);
 
 	vAshfoxMacroVal = ashfoxMacroValue(world_pos, macro_scales);
 
-	float sky_access = ashfox_compute_sub_sky_access(world_pos);
+	float sky_access = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? CUSTOM1.x : ashfox_compute_sub_sky_access(world_pos);
 	v_sky_access = sky_access;
 	v_sky_exposure = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? clamp(CUSTOM0.r, 0.0, 1.0) : 1.0;
 	v_wet_world_pos = world_pos;
 	v_wet_world_norm = wn;
 
-	float fg_clear = smoothstep(36.0, 210.0, dist);
-	float far_mix = smoothstep(210.0, 860.0, dist);
-	float fog_den = max(fog_density, 0.0);
-	float rayleigh_t = clamp(1.0 - exp(-max(dist - 36.0, 0.0) * fog_den * 1.15), 0.0, 0.88) * fg_clear * 0.88;
+	float far_mix = smoothstep(ASHFOX_AERIAL_MID_M, ASHFOX_AERIAL_FAR_M, dist);
 	float sun_dot = max(dot(-wv, normalize(sun_dir)), 0.0);
 	vec3 scatter_col = ashfoxAerialTerrainScatter(sky_color, horizon_color, fog_color, sun_color, sun_dot, far_mix);
-	float sub_mix = ashfoxAerialSubMix(sky_access, camera_subterranean_factor);
-	scatter_col = ashfoxAerialSubShadow(scatter_col, sub_mix);
-	float fog_d = dist * fog_den;
-	float exp_fog = 1.0 - exp(-(fog_d * fog_d));
-	float sub_fog = sub_mix * smoothstep(8.0, 52.0, dist);
-	vAshfoxAerial = vec4(scatter_col, clamp(max(max(rayleigh_t, exp_fog), sub_fog), 0.0, 0.96));
+	vAshfoxAerial = ashfoxEvalAerialFog(dist, cam_pos.y, world_pos.y, fog_ref_y, fog_density,
+		fog_height_falloff, valley_mist.x, valley_mist.y, scatter_col, sky_access, camera_subterranean_factor);
 }
 
-vec2 ashfox_pom_arr_uv(vec2 base_uv, vec3 t_view, float dist, float layer) {
-	float fade = 1.0 - smoothstep(pom_fade_start, pom_fade_end, dist);
-	if (pom_enable < 0.5 || fade <= 0.002) {
-		return base_uv;
+float ashfoxPomFetch(vec2 uv, float layer) {
+	return textureLod(ormh_arr, vec3(uv, layer), 0.0).a;
+}
+
+vec3 ashfoxTerrainPomUv(vec2 origin, vec3 eye, float layer, float depth, vec4 bounds) {
+	vec2 travel = -eye.xy * (depth / eye.z);
+	float stride = 1.0 / float(pom_steps);
+	float hi = 1.0;
+	float above = 1.0;
+	float below = 0.0;
+	for (int i = 1; i <= pom_steps; ++i) {
+		hi = float(i) * stride;
+		vec2 uv = ashfoxPomClamp(origin, travel * hi, depth, bounds);
+		below = hi + ashfoxPomFetch(uv, layer) - 1.0;
+		if (below >= 0.0) break;
+		above = -below;
 	}
-	float layers = mix(2.0, 3.0, 1.0 - clamp(abs(t_view.z), 0.0, 1.0));
-	float layer_depth = 1.0 / layers;
-	float cur_layer = 0.0;
-	vec2 delta_uv = ((t_view.xy / t_view.z) * (pom_scale * fade)) / layers;
-	vec2 cur_uv = base_uv;
-	float cur_h = 1.0 - textureLod(ormh_arr, vec3(cur_uv, layer), 0.0).a;
-	for (int i = 0; i < 3; i++) {
-		if (float(i) >= layers || cur_layer >= cur_h) {
-			break;
-		}
-		cur_uv -= delta_uv;
-		cur_layer += layer_depth;
-		cur_h = 1.0 - textureLod(ormh_arr, vec3(cur_uv, layer), 0.0).a;
+	if (hi == stride) above = max(0.0, stride - below);
+	stride *= 0.5;
+	vec2 mid_uv = ashfoxPomClamp(origin, travel * (hi - stride), depth, bounds);
+	float mid = hi - stride + ashfoxPomFetch(mid_uv, layer) - 1.0;
+	if (mid >= 0.0) {
+		hi -= stride;
+		below = mid;
+	} else {
+		above = -mid;
 	}
-	vec2 prev_uv = cur_uv + delta_uv;
-	float after_h = cur_h - cur_layer;
-	float before_h = (1.0 - textureLod(ormh_arr, vec3(prev_uv, layer), 0.0).a) - (cur_layer - layer_depth);
-	float denom = before_h - after_h;
-	float w = clamp(-after_h / max(denom, 0.0001), 0.0, 1.0);
-	return base_uv + clamp(mix(cur_uv, prev_uv, w) - base_uv, vec2(-0.02), vec2(0.02));
+	float hit = hi - stride * below / max(above + below, 0.00001);
+	return vec3(ashfoxPomClamp(origin, travel * hit, depth, bounds), hit);
+}
+
+float ashfoxPomSun(vec3 hit, vec2 origin, vec3 ray, float layer, float depth, float fade, vec4 bounds) {
+	if (pom_shadow_steps == 0 || ray.z <= 0.0 || sun_dir.y <= 0.0 || hit.z <= 0.0) return 1.0;
+	float obstruction = 0.0;
+	float rise = hit.z / float(pom_shadow_steps);
+	float stride = rise / ray.z;
+	for (int i = 1; i <= pom_shadow_steps; ++i) {
+		float t = float(i) * stride;
+		vec2 offset_uv = hit.xy - origin + ray.xy * (t * depth);
+		vec2 uv = ashfoxPomClamp(origin, offset_uv, depth, bounds);
+		float height = 1.0 - hit.z + float(i) * rise;
+		obstruction = max(obstruction, ashfoxPomShadowStep(ashfoxPomFetch(uv, layer), height, t));
+	}
+	return ashfoxPomTransmission(obstruction, fade, ray.z);
 }
 
 void fragment() {
 	float layer = clamp(floor(UV2.y * 255.0 + 0.5), 0.0, float(textureSize(base_arr, 0).z - 1));
 	float dist = v_cam_dist;
 	bool far_tier = dist > pom_mid_max;
-	vec2 sample_uv = (pom_enable > 0.5 && dist <= pom_fade_end) ? ashfox_pom_arr_uv(UV, vAshfoxTView, dist, layer) : UV;
+	vec2 sample_uv = UV;
+	sun_transmission = 1.0;
+	if (pom_steps > 0 && dist < pom_fade_end) {
+		float fade = 1.0 - smoothstep(pom_fade_start, pom_fade_end, dist);
+		fade *= ashfoxPomEdgeFade(v_wet_world_pos, normalize(v_wet_world_norm), float(textureSize(base_arr, 0).x));
+		float depth = ashfoxPomDepth(pom_depth_m[int(layer)], vAshfoxTView.z) * fade;
+		if (depth > 0.0) {
+			vec4 bounds = vec4(floor(UV), floor(UV) + 1.0 - 0.0001);
+			vec3 hit = ashfoxTerrainPomUv(UV, vAshfoxTView, layer, depth, bounds);
+			sample_uv = hit.xy;
+			sun_transmission = ashfoxPomSun(hit, UV, tangent_sun, layer, depth, fade, bounds);
+		}
+	}
 	vec4 ormh = texture(ormh_arr, vec3(sample_uv, layer));
 	float macro = vAshfoxMacroVal;
 	vec3 macro_tint = mix(vec3(0.97, 0.99, 1.02), vec3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
@@ -540,7 +571,11 @@ void fragment() {
 		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wet_n, 0.0)).xyz);
 		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));
 	}
+	EMISSION += ALBEDO * baked_light.a * block_light_rgb * block_light_gain;
+	ALBEDO *= vec3(1.0) + baked_light.rgb * stage_light_scale;
 	ROUGHNESS = rough;
 	METALLIC = ormh.b;
-	AO = texture(ao_lut, vec2(UV2.x, 0.5)).r * mix(1.0, ormh.r, 0.55) * v_sky_access;
+	// Forward+ combines material AO and screen-space occlusion on indirect light.
+	AO = min(texture(ao_lut, vec2(UV2.x, 0.5)).r * v_sky_access, ashfoxPomAo(ormh.r));
+	AO_LIGHT_AFFECT = 0.0;
 }

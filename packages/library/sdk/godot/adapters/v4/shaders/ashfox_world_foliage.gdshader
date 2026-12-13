@@ -221,6 +221,7 @@ void fragment() {
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cut;
+	// coverage
 	ROUGHNESS = rough;
 	NORMAL = normalize(v_vn);
 	BACKLIGHT = sss_col * 0.48 * day_fade;

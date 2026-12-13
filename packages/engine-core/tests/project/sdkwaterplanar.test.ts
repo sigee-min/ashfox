@@ -156,11 +156,11 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /func configure_planar_reflection\(/);
   assert.match(gdRuntime, /func update_planar_reflection\(/);
   assert.match(gdRuntime, /func update_underwater_optics\(/);
-  assert.match(gdRuntime, /func bind_terrain_pom\(/);
+  assert.match(gdRuntime, /func bind_terrain_atlases\(/);
   assert.match(gdRuntime, /func _bind_water_layers_cached\(/);
   assert.match(gdRuntime, /\(mi as VisualInstance3D\)\.layers = _water_cull_mask/);
   assert.match(gdRuntime, /~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK/);
-  assert.match(gdRuntime, /float denom = before_h - after_h;/);
+  assert.match(gdRuntime, /float hit = hi - stride/);
   assert.match(gdWater, /reflection_tex/);
   assert.match(gdWater, /underwater_factor/);
 
