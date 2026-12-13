@@ -1,4 +1,22 @@
-import type { GableRow } from './trimGableTruss';
+import type { CardinalFacing } from '../../../project/structure/contract';
+
+export interface GableRow {
+  readonly y: number;
+  readonly u0: number;
+  readonly u1: number;
+}
+
+export interface GableTriangle {
+  readonly dir: CardinalFacing;
+  readonly v: number;
+  readonly ax: boolean;
+  readonly yBase: number;
+  readonly yApex: number;
+  readonly uBase0: number;
+  readonly uBase1: number;
+  readonly rows: readonly GableRow[];
+  readonly masonryWall: boolean;
+}
 
 // Runs are disjoint and ordered by u, so both endpoints increase strictly.
 const firstOverlap = (rows: readonly GableRow[], u: number): number => {

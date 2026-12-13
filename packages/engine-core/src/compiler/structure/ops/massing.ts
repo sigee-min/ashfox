@@ -431,16 +431,3 @@ export const canPlaceRoofCell = (
   if (prev === y && voxels[(y * d + z) * w + x]! > 0) return false;
   return true;
 };
-
-export const recordRoofMaxY = (
-  roofMaxY: Int16Array,
-  size: IntVec3,
-  cells: readonly IntVec3[],
-): void => {
-  const [w, _h, d] = size;
-  for (const [x, y, z] of cells) {
-    if (x < 0 || x >= w || z < 0 || z >= d) continue;
-    const col = z * w + x;
-    if (y > roofMaxY[col]!) roofMaxY[col] = y;
-  }
-};

@@ -9,8 +9,10 @@ export type Span = { min: number; max: number };
 type Slice = Map<number, Span>;
 type StairLayer = {
   readonly cells: V3[];
-  readonly rows: Map<CardinalFacing, Map<number, number[]>>;
+  readonly rows: FaceRows;
 };
+type FaceRows = Map<CardinalFacing, Map<number, number[]>>;
+export type PlinthFaces = Map<number, FaceRows>;
 export interface RoofCandidates {
   readonly slopes: Map<CardinalFacing, Map<number, Slice>>;
   readonly stairs: Map<number, StairLayer>;
@@ -66,7 +68,51 @@ function addStair(index: RoofCandidates, dir: CardinalFacing, x: number, y: numb
 
 const isSlope = (shape: BlockDescriptor['shape']) => shape === 'stair' || shape === 'slab';
 
-export function indexRoofCandidates(ctx: TrimCtx['ctx']): RoofCandidates {
+// Only occupancy transitions can expose a face. In ascending z,x order both
+// horizontal and vertical lists are already sorted along the wall.
+function addFace(layer: FaceRows, dir: CardinalFacing, v: number, u: number) {
+  const rows = bucket(layer, dir, () => new Map<number, number[]>());
+  bucket(rows, v, (): number[] => []).push(u);
+}
+
+function indexEdges(layer: FaceRows, grid: TrimCtx['ctx']['grid'], i: number, solid: boolean) {
+  const [w, , d] = grid.size;
+  const x = i % w,
+    z = Math.floor(i / w) % d;
+  const left = x > 0 && grid.voxels[i - 1]! > 0;
+  const north = z > 0 && grid.voxels[i - w]! > 0;
+  if (left !== solid) addFace(layer, solid ? 'west' : 'east', x - Number(left), z);
+  if (north !== solid) addFace(layer, solid ? 'north' : 'south', z - Number(north), x);
+  if (solid && x === w - 1) addFace(layer, 'east', x, z);
+  if (solid && z === d - 1) addFace(layer, 'south', z, x);
+}
+
+function visitLayers(
+  grid: TrimCtx['ctx']['grid'],
+  plinth: PlinthFaces,
+  plane: number,
+  limit: number,
+  roof: boolean,
+  addRoof: (i: number, y: number, state: number) => void,
+) {
+  // Preserve ascending y,z,x for bargeboards, chimney caps and each stair run.
+  for (let y = 0; y < limit; y++) {
+    const layer = plinth.get(y);
+    const includeRoof = roof && y > 0;
+    if (!layer && !includeRoof) continue;
+    for (let i = y * plane; i < (y + 1) * plane; i++) {
+      const state = grid.voxels[i]!;
+      if (layer) indexEdges(layer, grid, i, state > 0);
+      if (includeRoof) addRoof(i, y, state);
+    }
+  }
+}
+
+export function indexTrimCandidates(
+  ctx: TrimCtx['ctx'],
+): RoofCandidates & { readonly plinth: PlinthFaces } {
+  const plinth: PlinthFaces = new Map();
+  for (const { from } of ctx.grid.rooms) plinth.set(from[1], new Map());
   const index: RoofCandidates = {
     slopes: new Map(),
     stairs: new Map(),
@@ -78,23 +124,21 @@ export function indexRoofCandidates(ctx: TrimCtx['ctx']): RoofCandidates {
     descriptors,
     (d) => d.shape === 'full' && isChimneyBrickTile(d.top),
   );
-  if (!slopes.includes(1) && !bricks.includes(1)) return index;
+  const roof = slopes.includes(1) || bricks.includes(1);
   const stairs = buildBottomStairMask(descriptors, parsedStates);
   const [w, h, d] = grid.size;
   const plane = w * d;
   const limit = Math.min(maxY, h);
-  // Preserve ascending y,z,x for bargeboards, chimney caps and each stair run.
-  for (let i = plane; i < limit * plane; i++) {
-    const state = grid.voxels[i]!;
-    if (grid.customTags[i] !== null || (!slopes[state] && !bricks[state])) continue;
-    const y = Math.floor(i / plane);
+  const addRoof = (i: number, y: number, state: number) => {
+    if (grid.customTags[i] !== null || (!slopes[state] && !bricks[state])) return;
     const x = i % w;
     const z = Math.floor(i / w) % d;
     if (slopes[state]) addSlope(index, ctx, x, y, z);
     if (stairs[state]) addStair(index, OPPOSITE[parsedStates[state]!.facing], x, y, z);
     if (bricks[state] && y >= 3 && y < limit - 1) index.bricks.push([x, y, z]);
-  }
-  return index;
+  };
+  visitLayers(grid, plinth, plane, limit, roof, addRoof);
+  return { ...index, plinth };
 }
 
 const isSlopeAt = (t: TrimCtx, x: number, y: number, z: number): boolean => {

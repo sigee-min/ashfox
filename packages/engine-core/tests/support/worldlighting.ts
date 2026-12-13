@@ -1,3 +1,4 @@
+import { chimneyFixture } from './trimdetails';
 import { testWorldAmbience, testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -105,6 +106,18 @@ const testPlacementAlignment = (product: WorldProduct): void => {
   )!;
   const template = settlement.placements.find((p) => p.structure === 'lodge')!;
   const bounds = { minX: -64, maxX: 64, minZ: -64, maxZ: 64 };
+  for (const slab of [true, false]) {
+    const { grid } = chimneyFixture(slab);
+    const placement = { ...template, position: [0, 0, 0] as const, facingDeg: 90 as const };
+    const world = {
+      ...product,
+      structures: { lodge: { id: 'lodge', grid, size: grid.size } },
+      settlements: [{ ...settlement, placements: [placement] }],
+    };
+    const mesh = createTerrainMeshBuffers();
+    const faces = emitChunkArchTrims(world, mesh, createTerrainMeshBuffers(), bounds);
+    assert.equal(faces, slab ? 9 : 14);
+  }
   const forFacing = (facingDeg: WorldPlacementFacing) => {
     const [x, z] = alignPlacementCenter([0, 0], template.footprint, facingDeg, -64);
     const placement = { ...template, position: [x, 0, z] as const, facingDeg };

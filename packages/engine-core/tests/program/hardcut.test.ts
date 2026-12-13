@@ -287,17 +287,19 @@ for (const style of DECK_ROOF_STYLES) {
   } as const;
   const resolve = (state: string) => ({ state, assetAlias: null });
   const expected: IntVec3[] = [];
-  deckEmitters[style](op, op.from, op.to, () => {}, resolve, 'deck', expected);
+  deckEmitters[style](op, op.from, op.to, (x, y, z) => expected.push([x, y, z]), resolve, 'deck');
+  const writes: IntVec3[] = [];
   const actual = emitRoof(
     op,
     new Map(),
-    () => {},
+    (x, y, z) => writes.push([x, y, z]),
     () => {},
     resolve,
     'deck',
   );
   assert.ok(expected.length > 0);
-  assert.deepEqual(actual.roofCells, expected, style);
+  assert.deepEqual(writes, expected, style);
+  assert.equal(actual.peakY, Math.max(...expected.map((c) => c[1])));
 }
 
 // #62 & #73: World landmark height, zone at/radius/4-tuple, and flat patrol_routes fail closed across K >= 2 worlds.

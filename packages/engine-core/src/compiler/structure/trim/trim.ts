@@ -44,7 +44,7 @@ import { emitEntryCanopies } from './trimCanopy';
 import { emitRoofCrowns } from './trimRoofCrown';
 import { emitFacadeAccents } from './trimAccents';
 import { emitCornerQuoins, emitTimberBayFraming } from './trimFraming';
-import { indexRoofCandidates } from './trimCandidates';
+import { indexTrimCandidates } from './trimCandidates';
 import { emitGableWindows } from './trimGable';
 import { packVoxelKey } from '../tiles/voxelKey';
 
@@ -384,11 +384,11 @@ export const emitTrimBoxes = (
   articulatedGables?: Set<string>,
 ): number => {
   const t: TrimCtx = { ctx, emitBox, emitStrut, profile };
-  const roof = indexRoofCandidates(ctx);
+  const roof = indexTrimCandidates(ctx);
   const beltLevels = collectBeltCourseLevels(ctx.grid);
   const beltSet = new Set<number>(beltLevels);
   return (
-    emitPlinthCourses(t) +
+    emitPlinthCourses(t, roof.plinth) +
     emitCornerPilasters(t, beltSet) +
     emitCornerQuoins(t) +
     emitTimberBayFraming(t) +

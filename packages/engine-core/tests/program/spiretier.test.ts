@@ -12,7 +12,6 @@ const ridge = 'minecraft:stone';
 const min: IntVec3 = [-9, 3, -7];
 
 const render = (width: number, depth: number, height: number, pitch: 'shallow' | 'steep') => {
-  const cells: IntVec3[] = [];
   const writes: Parameters<VoxelPut>[] = [];
   const max: IntVec3 = [min[0] + width - 1, min[1] + height - 1, min[2] + depth - 1];
   emitSpireRoof(
@@ -22,11 +21,6 @@ const render = (width: number, depth: number, height: number, pitch: 'shallow' |
     (...args) => writes.push(args),
     (state) => ({ state, assetAlias: null }),
     'roof',
-    cells,
-  );
-  assert.deepEqual(
-    cells,
-    writes.map(([x, y, z]) => [x, y, z]),
   );
   return writes;
 };

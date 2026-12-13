@@ -73,5 +73,5 @@ export interface RoofEmitResult {
   readonly dormerCount: number;
   readonly chimneyCount: number;
   readonly chimneyTops: readonly IntVec3[];
-  readonly roofCells: readonly IntVec3[];
+  readonly peakY: number;
 }

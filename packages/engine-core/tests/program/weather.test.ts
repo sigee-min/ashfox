@@ -223,7 +223,6 @@ const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.leng
     states,
     customTags: tags,
     rooms: [],
-    roofCells: [],
     chimneyTops: [],
     groundY: 0,
     ownerPath: 'weather.ashfox',

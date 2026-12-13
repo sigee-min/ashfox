@@ -36,6 +36,7 @@ const STONE_GOTHIC_PATCH = {
     beltTile: 'weathered_stone',
   },
   opening: {
+    paneTile: 'soul_lantern',
     headerStyle: 'keystone_arch' as const,
     jambTile: 'weathered_stone',
     headerTile: 'weathered_stone',
@@ -70,6 +71,7 @@ export const SLOTS_BY_ARCH: Readonly<Record<TrimArchKind, FacadeCraftSlots>> = {
   fantasy: patchSlots(MEDIEVAL_SLOTS, {
     plinth: { tile: 'mossy_stone_bricks', capTile: 'chiseled_stone_bricks' },
     crown: { finialTile: 'gold_block' },
+    opening: { paneTile: 'soul_lantern' },
     accent: { sconceGlowTile: 'soul_lantern' },
   }),
   rustic: patchSlots(MEDIEVAL_SLOTS, {
@@ -187,11 +189,11 @@ export const applySlotOverrides = (
   slots: FacadeCraftSlots,
   explicitTile: string | undefined,
   ledTile: string | null,
-  isScifi: boolean,
 ): FacadeCraftSlots => {
   const next = withExplicitTile(slots, explicitTile);
-  if (!isScifi || !ledTile) return next;
+  if (!ledTile) return next;
   return patchSlots(next, {
+    opening: { paneTile: ledTile, paneLayer: 'emissive' },
     plinth: { revealTile: ledTile },
     frame: { accentTile: ledTile },
     canopy: { accentTile: ledTile },

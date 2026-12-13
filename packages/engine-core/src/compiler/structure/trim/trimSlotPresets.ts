@@ -48,6 +48,8 @@ interface FrameSlotSpec {
 }
 
 interface OpeningSlotSpec {
+  readonly paneTile: string;
+  readonly paneLayer: BlockRenderLayer;
   readonly headerStyle: HeaderStyle;
   readonly jambDepth: number;
   readonly headerDepth: number;
@@ -138,6 +140,8 @@ export const MEDIEVAL_SLOTS: FacadeCraftSlots = Object.freeze({
     beltTile: 'timber_trim',
   }),
   opening: Object.freeze({
+    paneTile: 'window_glow',
+    paneLayer: 'emissive',
     headerStyle: 'timber_lintel',
     jambDepth: 2.0,
     headerDepth: 2.6,
@@ -204,6 +208,8 @@ export const SCIFI_SLOTS: FacadeCraftSlots = Object.freeze({
     beltTile: 'scifi_rib',
   }),
   opening: Object.freeze({
+    paneTile: 'scifi_led_cyan',
+    paneLayer: 'emissive',
     headerStyle: 'beveled_frame',
     jambDepth: 2.0,
     headerDepth: 2.8,
@@ -270,6 +276,8 @@ export const MODERN_SLOTS: FacadeCraftSlots = Object.freeze({
     beltTile: 'concrete_coping',
   }),
   opening: Object.freeze({
+    paneTile: 'window_glow',
+    paneLayer: 'opaque',
     headerStyle: 'cornice_hood',
     jambDepth: 1.6,
     headerDepth: 2.8,
@@ -336,6 +344,8 @@ export const INDUSTRIAL_SLOTS: FacadeCraftSlots = Object.freeze({
     beltTile: 'riveted_iron',
   }),
   opening: Object.freeze({
+    paneTile: 'window_glow',
+    paneLayer: 'emissive',
     headerStyle: 'beveled_frame',
     jambDepth: 2.0,
     headerDepth: 2.6,

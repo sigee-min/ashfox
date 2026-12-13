@@ -15,7 +15,7 @@ import {
   type FrameTransform,
 } from '../weather/weathering';
 import { buildSocketMeta, isEmptyWrite, putVoxel, resolvePaletteEntry } from './jigsaw';
-import { canPlaceRoofCell, emitJettyApronAndCorbels, recordRoofMaxY } from './massing';
+import { canPlaceRoofCell, emitJettyApronAndCorbels } from './massing';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { mirrorBlockState, rotateBlockState } from '../../../project/structure/state';
 
@@ -149,7 +149,6 @@ export const runWeatherAndSocketOp = (
         voxels: state.voxels,
         states: state.states,
         rooms: [...state.rooms.values()],
-        roofCells: state.roofCells,
         chimneyTops: state.chimneyTops,
         openings: state.openings,
         protectedAir: state.protectedAir,
@@ -221,6 +220,31 @@ const readRoofVoxel = (
   return worldPlaced ? raw : toLocalState(raw, frame);
 };
 
+const stageRoof = (state: EvalState, toW: (c: IntVec3) => IntVec3, roofMaxY: Int16Array) => {
+  // Publish only after all valley and soffit queries have read the previous roof.
+  const pending = new Map<number, number>();
+  const canPlace: RoofVoxelAccess['canPlace'] = (x, y, z, kind) => {
+    const world = toW([x, y, z]);
+    if (!canPlaceRoofCell(roofMaxY, state.voxels, state.size, state.isRoomInterior, world, kind))
+      return false;
+    if (kind === 'roof') {
+      const [wx, wy, wz] = world;
+      const col = wz * state.size[0] + wx;
+      if (wy > (pending.get(col) ?? roofMaxY[col]!)) pending.set(col, wy);
+    }
+    return true;
+  };
+  return {
+    canPlace,
+    commit: () => {
+      for (const [column, y] of pending) roofMaxY[column] = y;
+      const updated = pending.size;
+      pending.clear();
+      return updated;
+    },
+  };
+};
+
 export const getRoofGuard = (
   state: EvalState,
   ownerPath: string,
@@ -234,15 +258,7 @@ export const getRoofGuard = (
   }
   const toW = (c: IntVec3): IntVec3 => (worldPlaced ? c : applyFrame(c, frame));
   const [w, h, d] = state.size;
-  const canPlace = (x: number, y: number, z: number, kind: 'roof' | 'gable' | 'soffit'): boolean =>
-    canPlaceRoofCell(
-      roofMaxY!,
-      state.voxels,
-      state.size,
-      state.isRoomInterior,
-      toW([x, y, z]),
-      kind,
-    );
+  const { canPlace, commit } = stageRoof(state, toW, roofMaxY);
   const access: RoofVoxelAccess = {
     canPlace,
     readVoxel: (x, y, z) => readRoofVoxel(state, worldPlaced, frame, toW, x, y, z),
@@ -270,8 +286,5 @@ export const getRoofGuard = (
         a,
       ),
   };
-  return {
-    access,
-    record: (cells: readonly IntVec3[]): void => recordRoofMaxY(roofMaxY!, state.size, cells),
-  };
+  return { access, commit };
 };
