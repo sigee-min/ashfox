@@ -28,18 +28,6 @@
 		var record: Variant = extras.ashfox.get("camera")
 		return record is Dictionary and set_camera(record, subject)
 
-	func set_quality(quality: String) -> bool:
-		if _disposed or not LOOK_QUALITY_TIERS.has(quality):
-			return false
-		_tier = LOOK_QUALITY_TIERS[quality]
-		if _tier.volumetricScale <= 0:
-			_detach_volume()
-		if _ambience != null:
-			_ambience.set_budget(_tier)
-		if not _look.is_empty():
-			configure_world_atmosphere(_sun_light, _world_env)
-		return true
-
 	func _bind_camera_post(env: Environment) -> void:
 		if _camera_effect == null:
 			_camera_effect = CameraPost.new()

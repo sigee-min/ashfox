@@ -1,12 +1,4 @@
-	func configure_world_atmosphere(sun_light: DirectionalLight3D = null, world_env: WorldEnvironment = null, sky_shader: Shader = null) -> void:
-		if _look.is_empty():
-			push_error("Supply a world atmosphere or apply_glb_look first")
-			return
-		_sun_light = sun_light
-		if _world_env != world_env:
-			_detach_ssr()
-			_detach_camera()
-		_world_env = world_env
+	func _configure_sky(sky_shader: Shader) -> void:
 		if sky_shader != null:
 			_sky_mat = ShaderMaterial.new()
 			_sky_mat.shader = sky_shader
@@ -23,7 +15,6 @@
 				var viewport := _world_env.get_viewport()
 				viewport.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[_tier.msaaSamples]
 				viewport.scaling_3d_scale = _tier.renderScale
-		_apply_atmosphere_stage()
 
 	func _bind_lighting(sun: Dictionary, fill: Dictionary) -> void:
 		if _sun_light != null:
@@ -36,17 +27,6 @@
 			_sun_light.light_energy = sun.energy
 			var up := Vector3.FORWARD if absf(sun.direction.y) > 0.999 else Vector3.UP
 			_sun_light.look_at_from_position(sun.direction * WORLD_ATMO_TUNING.skyRadius, Vector3.ZERO, up)
-		_push_sky_param("zenith_color", _aerial_sky_color)
-		_push_sky_param("horizon_color", _aerial_horizon_color)
-		_push_sky_param("haze_color", _aerial_fog_color)
-		_push_sky_param("ground_color", fill.ground)
-		_push_sky_param("sun_dir", _aerial_sun_dir)
-		_push_sky_param("sun_color", _aerial_sun_color)
-		_push_sky_param("cloud_cover", _look.clouds.coverage)
-		_push_sky_param("cloud_altitude", _look.clouds.altitude)
-		_push_sky_param("cloud_layers", _tier.cloudLayers)
-		_push_sky_param("mie_halo", _look.mieHalo)
-		_push_sky_param("alpenglow", _look.alpenglow)
 		if _world_env != null:
 			var env := _world_env.environment
 			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -61,22 +41,6 @@
 			env.fog_aerial_perspective = clampf(_aerial_fog_density * WORLD_ATMO_TUNING.aerialFarMeters, 0, 1)
 			env.fog_sun_scatter = _look.mieHalo
 			_bind_post(env)
-
-	var _grade_texture: ImageTexture3D
-
-	func _grade_correction() -> ImageTexture3D:
-		var cool := _grade_tint(_look.grade.coolRgb)
-		var warm := _grade_tint(_look.grade.warmRgb)
-		if _grade_texture != null and cool == _grade_cool and warm == _grade_warm:
-			return _grade_texture
-		_grade_cool = cool
-		_grade_warm = warm
-		var slices: Array[Image] = []
-		for blue in range(GRADE_SIZE):
-			slices.append(_grade_slice(blue))
-		_grade_texture = ImageTexture3D.new()
-		_grade_texture.create(Image.FORMAT_RGBAH, GRADE_SIZE, GRADE_SIZE, GRADE_SIZE, false, slices)
-		return _grade_texture
 
 	func _bind_post(env: Environment) -> void:
 		_bind_ssr(env)
