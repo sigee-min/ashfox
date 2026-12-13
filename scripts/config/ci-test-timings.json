@@ -361,6 +361,7 @@
       "packages/engine-core/tests/program/spriteevidence.test.ts": 1324,
       "packages/engine-core/tests/program/spritegeometry.test.ts": 250,
       "packages/engine-core/tests/program/spritehash.test.ts": 384,
+      "packages/engine-core/tests/program/spritepart.test.ts": 148,
       "packages/engine-core/tests/program/spritereceipt.test.ts": 1237,
       "packages/engine-core/tests/program/spritesdf.test.ts": 118,
       "packages/engine-core/tests/program/spritesdfclip.test.ts": 117,
@@ -623,7 +624,8 @@
       "packages/engine-core/tests/textures/pngcompact.test.ts": 105,
       "packages/engine-core/tests/textures/pngdeflate.test.ts": 61,
       "packages/engine-core/tests/textures/raster.test.ts": 26,
-      "packages/engine-core/tests/textures/seamtiling.test.ts": 947
+      "packages/engine-core/tests/textures/seamtiling.test.ts": 947,
+      "packages/engine-core/tests/textures/tileperiod.test.ts": 247
     },
     "cli": {
       "apps/cli/tests/integration/armorequip.test.ts": 7548,
@@ -761,6 +763,7 @@
       "apps/cli/tests/integration/worldatlasreal.test.ts": 1828,
       "apps/cli/tests/integration/worldbuild.test.ts": 39000,
       "apps/cli/tests/integration/worldbuild2.test.ts": 39525,
+      "apps/cli/tests/integration/worldidentity.test.ts": 13597,
       "apps/cli/tests/integration/worldparallel.test.ts": 66006,
       "apps/cli/tests/integration/worldparallel2.test.ts": 78000,
       "apps/cli/tests/integration/worldquality.test.ts": 30000,
