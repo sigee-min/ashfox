@@ -72,14 +72,19 @@ export const bridgeAxisNear = (
   return snapBridgeDirection((b[0] - a[0]) / len, (b[2] - a[2]) / len).dir;
 };
 
-/** Returns true when `(wx, wz)` falls inside the oriented bridge deck footprint. */
-export const isPointOnBridgeDeck = (b: BridgeDeckFootprint, wx: number, wz: number): boolean => {
+const LIP_MARGIN = 0.5;
+const coversDeck = (b: BridgeDeckFootprint, wx: number, wz: number, inner: boolean): boolean => {
   const dx = wx - b.position[0];
   const dz = wz - b.position[2];
   const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
   const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
-  return along <= b.span * 0.5 && across <= b.width * 0.5;
+  return inner
+    ? along < b.span * 0.5 - 1.1 && across <= b.width * 0.5 + LIP_MARGIN
+    : along <= b.span * 0.5 && across <= b.width * 0.5;
 };
+
+export const isPointOnBridgeDeck = (b: BridgeDeckFootprint, wx: number, wz: number): boolean =>
+  coversDeck(b, wx, wz, false);
 
 /** Normalized deck parameter: 0 at the `-direction` bank, 1 at the `+direction` bank. */
 const bridgeDeckParam = (b: BridgeDeckFootprint, wx: number, wz: number): number =>
@@ -132,7 +137,7 @@ const deckIndexes = new WeakMap<
 >();
 
 const buildDeckIndex = (bridges: readonly WorldCompiledBridge[]) => {
-  const candidates = deckCandidates(bridges, 0);
+  const candidates = deckCandidates(bridges, LIP_MARGIN);
   const lookup: DeckLookup = (x, z) =>
     candidates(x, z).find(({ value }) => isPointOnBridgeDeck(value, x, z))?.value;
   return { lookup, candidates };
@@ -149,6 +154,15 @@ const getDeckIndex = (bridges: readonly WorldCompiledBridge[]) => {
 export const indexBridgeDecks = (bridges: readonly WorldCompiledBridge[]): DeckLookup =>
   getDeckIndex(bridges).lookup;
 
+export const isInnerBridgeDeck = (
+  own: readonly WorldCompiledBridge[],
+  wx: number,
+  wz: number,
+): boolean =>
+  getDeckIndex(own)
+    .candidates(wx, wz)
+    .some(({ value }) => coversDeck(value, wx, wz, true));
+
 const isTangentAligned = (
   pts: readonly (readonly [number, number, number])[],
   i: number,
@@ -164,14 +178,23 @@ const isTangentAligned = (
 };
 
 /** The owning road can return across its own deck at a different elevation. */
-export const projectRoadDecks = (road: WorldCompiledRoad, own: readonly WorldCompiledBridge[]) => {
+export const projectRoadDecks = (
+  road: WorldCompiledRoad,
+  own: readonly WorldCompiledBridge[],
+  protectedPoints: readonly boolean[],
+) => {
   const { candidates } = getDeckIndex(own);
   const locked: boolean[] = [];
   const points = road.points.map(([x, y, z], i): [number, number, number] => {
-    const deck = candidates(x, z).find(
-      ({ value }) => isPointOnBridgeDeck(value, x, z) && isTangentAligned(road.points, i, value),
-    )?.value;
-    locked.push(i === 0 || i === road.points.length - 1 || deck !== undefined);
+    const deck = protectedPoints[i]
+      ? undefined
+      : candidates(x, z).find(
+          ({ value }) =>
+            isPointOnBridgeDeck(value, x, z) && isTangentAligned(road.points, i, value),
+        )?.value;
+    locked.push(
+      protectedPoints[i]! || i === 0 || i === road.points.length - 1 || deck !== undefined,
+    );
     return [x, deck ? bridgeDeckHeightAt(deck, x, z) : y, z];
   });
   return { points, locked };

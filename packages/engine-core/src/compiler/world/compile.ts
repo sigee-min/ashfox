@@ -333,6 +333,7 @@ const compileLayoutFeatures = (
     settlements: pass.settlements,
     roadNet: pass.roadNet,
     lockedPads,
+    roadSurface: pass.roadSurface,
     roadMask: pass.roadMask,
     floodFloor,
     cavePass: pass.cavePass,

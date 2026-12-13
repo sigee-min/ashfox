@@ -1,33 +1,45 @@
 import { clampPolylineSlopes } from './roadSlope';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldCompiledBridge, WorldCompiledRoad } from './contract';
-import { projectRoadDecks, findBridgeDeckAt } from './bridgeDeck';
+import { surfaceIndexOf } from './roadSurface';
+import type { ApproachConstraints } from './roadGradePass';
+import { projectRoadDecks, findBridgeDeckAt, isInnerBridgeDeck } from './bridgeDeck';
 
-interface ApproachStampEnv {
-  readonly own: readonly WorldCompiledBridge[];
+interface ApproachTerrain {
+  readonly roadSurface: Uint8Array;
+  readonly lockedPads: Uint8Array;
+  readonly tunnelSkip: (x: number, z: number) => boolean;
+  readonly floodFloor: Float32Array | undefined;
   readonly heights: Float32Array;
   readonly waterLevel: Float32Array;
   readonly seaLevel: number;
   readonly roadMask: Float32Array;
   readonly gridSize: number;
   readonly size: number;
+  readonly riverMask: Float32Array;
+}
+
+interface ApproachStampEnv extends ApproachTerrain {
+  readonly own: readonly WorldCompiledBridge[];
+  readonly surfaceIndex: number;
   readonly bestDist: Map<number, number>;
-  readonly riverMask?: Float32Array;
 }
 
 const isSubmergedCell = (env: ApproachStampEnv, idx: number): boolean =>
   env.heights[idx]! <= env.seaLevel ||
   env.waterLevel[idx]! >= env.heights[idx]! + 0.05 ||
-  (env.riverMask ? env.riverMask[idx]! > 0.22 : false);
+  env.riverMask[idx]! > 0.22;
 
-const isInnerBridgeDeck = (own: readonly WorldCompiledBridge[], wx: number, wz: number): boolean =>
-  own.some((b) => {
-    const [dx, dz] = [wx - b.position[0], wz - b.position[2]];
-    const along = Math.abs(dx * b.direction[0] + dz * b.direction[1]);
-    const across = Math.abs(-dx * b.direction[1] + dz * b.direction[0]);
-    return along < b.span * 0.5 - 1.1 && across <= b.width * 0.5 + 0.5;
-  });
+const stampHeight = (env: ApproachStampEnv, idx: number, py: number): void => {
+  if (env.lockedPads[idx]) return;
+  const wl = env.waterLevel[idx]!;
+  const dryFloor = Math.ceil(
+    Math.max(env.floodFloor?.[idx] ?? -1e6, env.seaLevel + 0.88, wl > -1e5 ? wl + 0.88 : -1e6),
+  );
+  env.heights[idx] = Math.max(Math.round(py), dryFloor);
+};
 
+const LIP_MASK = Math.fround(0.88);
 const stampCellIfDry = (
   env: ApproachStampEnv,
   idx: number,
@@ -39,11 +51,13 @@ const stampCellIfDry = (
 ): void => {
   if (dist >= (env.bestDist.get(idx) ?? Infinity) || isSubmergedCell(env, idx)) return;
   if (allowLip ? isInnerBridgeDeck(env.own, wx, wz) : findBridgeDeckAt(env.own, wx, wz)) return;
+  if (env.tunnelSkip(wx, wz)) return;
   env.bestDist.set(idx, dist);
-  const wl = env.waterLevel[idx]!;
-  const dryFloor = Math.ceil(Math.max(env.seaLevel + 0.88, wl > -1e5 ? wl + 0.88 : -1e6));
-  env.heights[idx] = Math.max(Math.round(py), dryFloor);
-  if (env.roadMask[idx]! < 0.88) env.roadMask[idx] = 0.88;
+  stampHeight(env, idx, py);
+  if (env.roadMask[idx]! < LIP_MASK) {
+    env.roadMask[idx] = LIP_MASK;
+    env.roadSurface[idx] = env.surfaceIndex;
+  }
 };
 
 const stampApproachCell = (
@@ -108,11 +122,15 @@ const stampAbutmentBox = (env: ApproachStampEnv, ax: number, az: number, py: num
   const cellSize = env.size / (env.gridSize - 1);
   const gx0 = Math.max(0, Math.min(env.gridSize - 2, Math.floor((ax + half) / cellSize)));
   const gz0 = Math.max(0, Math.min(env.gridSize - 2, Math.floor((az + half) / cellSize)));
-  const rounded = Math.round(py);
+
   for (const dz of [0, 1] as const) {
     for (const dx of [0, 1] as const) {
       const idx = (gz0 + dz) * env.gridSize + (gx0 + dx);
-      if (!isSubmergedCell(env, idx)) env.heights[idx] = rounded;
+      if (
+        !isSubmergedCell(env, idx) &&
+        !env.tunnelSkip((gx0 + dx) * cellSize - half, (gz0 + dz) * cellSize - half)
+      )
+        stampHeight(env, idx, py);
     }
   }
 };
@@ -148,18 +166,52 @@ const stampApproachTerrain = (
   stampExactAbutmentLip(env);
 };
 
+// Fit a ramp from the gate centre before pinning the rest of its level apron.
+// This keeps the full approach run available when selecting voxel transitions.
+const gradeGateRamp = (
+  pts: [number, number, number][],
+  locked: boolean[],
+  constraints: ApproachConstraints,
+  road: WorldCompiledRoad,
+  limit: number,
+) => {
+  const apron: number[] = [];
+  const releaseApron = (start: number, step: number) => {
+    if (!constraints.locked[start]) return;
+    for (let i = start + step; constraints.locked[i] && pts[i]![1] === pts[start]![1]; i += step) {
+      apron.push(i);
+      locked[i] = false;
+    }
+  };
+  releaseApron(0, 1);
+  releaseApron(pts.length - 1, -1);
+  clampPolylineSlopes(pts, limit, locked, constraints.floors);
+  if (!apron.length) return;
+  // Restore every pad exactly, then bound the join by the authored slope.
+  for (const i of apron) {
+    pts[i]![1] = road.points[i]![1];
+    locked[i] = true;
+  }
+  clampPolylineSlopes(pts, road.maxSlopeLimit, locked, constraints.floors);
+};
+
 const gradeSingleRoadApproaches = (
   road: WorldCompiledRoad,
+  constraints: ApproachConstraints,
   env: ApproachStampEnv,
 ): WorldCompiledRoad => {
-  const { points: pts, locked } = projectRoadDecks(road, env.own);
+  const { points: pts, locked } = projectRoadDecks(road, env.own, constraints.locked);
   const limit = Math.min(0.24, road.maxSlopeLimit * 0.78);
-  clampPolylineSlopes(pts, limit, locked);
+  gradeGateRamp(pts, locked, constraints, road, limit);
   // Stamp the graded profile before rounding for output. Rounding can move a
   // segment across a voxel midpoint or flag an untouched sample as changed.
   const changed = pts.map((p, i) => p[1] !== road.points[i]![1]);
   stampApproachTerrain(env, pts, changed, road.width);
-  for (const p of pts) p[1] = round2(p[1]);
+  for (const [i, p] of pts.entries()) {
+    if (constraints.locked[i]) continue;
+    const rounded = round2(p[1]);
+    p[1] = locked[i] ? rounded : Math.max(rounded, constraints.floors[i]!);
+  }
   return { ...road, points: pts };
 };
 
@@ -167,13 +219,8 @@ const gradeSingleRoadApproaches = (
 export const gradeBridgeApproaches = (
   roads: readonly WorldCompiledRoad[],
   bridges: readonly WorldCompiledBridge[],
-  heights: Float32Array,
-  waterLevel: Float32Array,
-  seaLevel: number,
-  roadMask: Float32Array,
-  gridSize: number,
-  size: number,
-  riverMask?: Float32Array,
+  approaches: ReadonlyMap<string, ApproachConstraints>,
+  terrain: ApproachTerrain,
 ): readonly WorldCompiledRoad[] => {
   if (!bridges.length) return roads;
   const byRoad = new Map<string, WorldCompiledBridge[]>();
@@ -186,17 +233,13 @@ export const gradeBridgeApproaches = (
     if (road.routeKind === 'ferry') return road;
     const own = byRoad.get(road.name);
     if (!own) return road;
-    const env: ApproachStampEnv = {
+    const constraints = approaches.get(road.name);
+    if (!constraints) throw new Error(`Missing approach constraints for ${road.name}`);
+    return gradeSingleRoadApproaches(road, constraints, {
+      ...terrain,
       own,
-      heights,
-      waterLevel,
-      seaLevel,
-      roadMask,
-      gridSize,
-      size,
+      surfaceIndex: surfaceIndexOf(road.surface),
       bestDist: new Map<number, number>(),
-      ...(riverMask ? { riverMask } : {}),
-    };
-    return gradeSingleRoadApproaches(road, env);
+    });
   });
 };

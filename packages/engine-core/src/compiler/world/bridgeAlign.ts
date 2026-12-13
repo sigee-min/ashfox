@@ -167,7 +167,9 @@ export const straightenBridgeDeckPoints = (
     plans.map((plan) => ({ ...footprint(plan), plan })),
     projectionMargin,
   );
-  let guided: readonly Pt2[] = pts2d.map((pt) => projectPtToBridgeDeck(pt, near, guard));
+  let guided: readonly Pt2[] = pts2d.map((pt, i) =>
+    i === 0 || i === pts2d.length - 1 ? pt : projectPtToBridgeDeck(pt, near, guard),
+  );
   for (const b of plans) {
     const blocked: Blocked = ([x, z]) =>
       near(x, z).some(({ value }) => value.plan !== b && isPointOnBridgeDeck(value, x, z));

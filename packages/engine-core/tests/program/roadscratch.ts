@@ -135,7 +135,7 @@ world junction {
     'junction.ashfox',
   );
   assert.equal(
-    digest([result, locked, heights]),
+    digest([{ roads: result.roads, bridgePlans: result.bridgePlans }, locked, heights]),
     '9ba45f87ba0c10a7ad1c8c1e180c2263e3e21899fc40bdd57bce715a8d5aa340',
     'pre-change junction, locks and graded terrain',
   );
@@ -188,7 +188,7 @@ export const measureGrading = (ctx: RoadCompileCtx, entries: readonly RoutedEntr
   globalThis.Int32Array = trackGridAllocations(nativeInt);
   try {
     const bridges: Parameters<typeof gradeSingleRoutedEntry>[2] = [];
-    const roads = entries.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridges));
+    const roads = entries.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridges, new Map()));
     if (allocations)
       assert.ok(
         initialized > 0 && initialized < entries.length * 1000,

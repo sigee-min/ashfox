@@ -469,7 +469,10 @@ const arch = terrainMetrics(
 );
 assert.ok(arch.gate.passed, arch.gate.message);
 // The archipelago uses the fixture tree catalog for its oak and cypress stamps.
-assert.equal(arch.unlitSkirts, 232);
+// Regrading the temporary banks raises the connected west_tradeway decks to y=11.
+// At x=-128, chunks (0,2) and (1,2) need 17 and 21 LOD1 skirts. The other
+// chunks contribute 56. Pin each tier separately so changes cannot cancel out.
+assert.deepEqual(arch.unlitSkirtsByLod, [0, 56 + 17 + 21, 133]);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

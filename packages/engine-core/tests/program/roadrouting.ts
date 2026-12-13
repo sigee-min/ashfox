@@ -100,7 +100,7 @@ const verifyExemptions = (height: number) => {
       ctx.heights[center] = height;
       ctx.roadMask[center] = 0.25;
       ctx.roadSurface[center] = 7;
-      gradeSingleRoutedEntry(ctx, entry, []);
+      gradeSingleRoutedEntry(ctx, entry, [], new Map());
       if (!owner) {
         assert.equal(ctx.heights[center], height);
         assert.equal(ctx.roadMask[center], 0.25);

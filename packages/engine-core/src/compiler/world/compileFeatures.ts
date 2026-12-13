@@ -6,7 +6,11 @@ import { gradeBridgeApproaches } from './bridgeApproach';
 import { type compileCaves, detectWaterfalls } from './carve';
 import type { WorldCompiledBridge, WorldCompiledCave, WorldCompiledSettlement } from './contract';
 import { attachRoadSurfacesToCaves, enforceCaveOverburden } from './subExtras';
-import { sampleRoadTunnelFloorAt } from './tunnelRoute';
+import {
+  buildCaveTunnelShortcuts,
+  isInsideTunnelOverburden,
+  sampleRoadTunnelFloorAt,
+} from './tunnelRoute';
 import { applyProtectedCragFracture } from './cragFracture';
 import { detectRoadCrossings } from './crossings';
 import { softenZonePatrolTerrains } from './encounters';
@@ -55,12 +59,11 @@ const compileRoadFeatures = (
   size: number,
   cellSize: number,
   hydro: ReturnType<typeof compileHydrology>,
-  rejectBridge: WorldFeaturesLayout['rejectBridge'],
-  roadNet: ReturnType<typeof compileRoadNetwork>,
-  roadMask: Float32Array,
+  layout: WorldFeaturesLayout,
   caves: readonly WorldCompiledCave[],
-  floodFloor?: Float32Array,
 ) => {
+  const { rejectBridge, roadNet, roadMask, roadSurface, lockedPads, floodFloor } = layout;
+  const tunnels = buildCaveTunnelShortcuts(caves);
   const waterfalls = detectWaterfalls(hydro.rivers, caves, hydro.waterLevel, gridSize, size);
   const bridges = compileExplicitBridges(
     source,
@@ -73,17 +76,19 @@ const compileRoadFeatures = (
     hydro.riverMask,
   );
   for (const bridge of bridges) checkBridgeDimensions(bridge, rejectBridge);
-  const aligned = gradeBridgeApproaches(
-    roadNet.roads,
-    bridges,
+  const aligned = gradeBridgeApproaches(roadNet.roads, bridges, roadNet.approaches, {
     heights,
-    hydro.waterLevel,
-    source.terrain.seaLevel,
+    waterLevel: hydro.waterLevel,
+    seaLevel: source.terrain.seaLevel,
     roadMask,
+    roadSurface,
     gridSize,
     size,
-    hydro.riverMask,
-  );
+    riverMask: hydro.riverMask,
+    lockedPads,
+    floodFloor,
+    tunnelSkip: (x, z) => isInsideTunnelOverburden(tunnels, x, z),
+  });
   const roads = refreshRoadSlopes(
     aligned,
     bridges,
@@ -192,6 +197,7 @@ type WorldFeaturesLayout = {
   readonly rejectBridge: (name: string, expected: string) => never;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roadNet: ReturnType<typeof compileRoadNetwork>;
+  readonly roadSurface: Uint8Array;
   readonly lockedPads: Uint8Array;
   readonly roadMask: Float32Array;
   readonly floodFloor?: Float32Array;
@@ -226,11 +232,8 @@ export const compileWorldFeatures = (
     size,
     cellSize,
     hydro,
-    layout.rejectBridge,
-    layout.roadNet,
-    layout.roadMask,
+    layout,
     caves,
-    layout.floodFloor,
   );
   const dressedCaves = attachRoadSurfacesToCaves(caves, roadFeat.roads);
   const settlements = finalizeCompiledSettlements(

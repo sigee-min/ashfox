@@ -208,11 +208,10 @@ export const terrainMetrics = (product: WorldProduct) => {
   });
   const indices = count('indices'),
     positions = count('positions');
-  const unlitSkirts = chunks.reduce(
-    (sum, chunk) => sum + chunk.terrainSeal.reduce((total, tier) => total + tier.skirtQuads, 0),
-    0,
+  const unlitSkirtsByLod = ([0, 1, 2] as const).map((tier) =>
+    chunks.reduce((sum, chunk) => sum + chunk.terrainSeal[tier].skirtQuads, 0),
   );
-  return { gate, indices, positions, unlitSkirts };
+  return { gate, indices, positions, unlitSkirtsByLod };
 };
 
 export const checkTerrainFixtureGroup = (group: Group): readonly string[] => {
