@@ -49,10 +49,19 @@ assert.deepEqual(runtime.match(/class \w+ extends CompositorEffect/g)?.sort(), [
   'class WaterSsr extends CompositorEffect',
   'class WorldGrade extends CompositorEffect',
 ]);
+const gradeRegistration = runtime
+  .split('\n')
+  .map((line) => line.trim())
+  .filter(
+    (line) => line.includes('WorldGrade.new(') || line.includes('effects.append(_grade_effect)'),
+  );
+assert.deepEqual(gradeRegistration, [
+  '_grade_effect = WorldGrade.new(_grade_parameters())',
+  'effects.append(_grade_effect)',
+]);
 for (const token of [
   '_bind_ssr(env)',
   'effects.push_front(_ssr)',
-  'effects.append(WorldGrade.new(_grade_parameters()))',
   'env.ssr_enabled = false',
   'needs_normal_roughness = true',
   'RenderingServer.frame_pre_draw.connect(_sync_water_receivers)',
