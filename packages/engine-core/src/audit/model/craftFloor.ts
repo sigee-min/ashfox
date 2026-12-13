@@ -1,4 +1,10 @@
-import { eyeFailure, eyeFix, marginalEyes } from './eyeEvidence';
+import {
+  createEyeFindings,
+  type EyeFindings,
+  eyeFailure,
+  eyeFix,
+  marginalEyes,
+} from './eyeEvidence';
 import { isExpressionVariantNode } from '../../model/expression';
 import type { AssetQualityProfile, CompiledModel } from '../../model/compiled';
 import { resolveModelViewAxes, type ModelViewAxes } from '../../model/identity';
@@ -34,6 +40,7 @@ interface CraftFloorCheck {
 
 export interface CraftFloorReport {
   /** Shared evidence prepared once for both craft checks and the model quality pillars. */
+  readonly eyes: EyeFindings;
   readonly raster: AuditRasterStats;
   readonly checks: readonly CraftFloorCheck[];
   readonly formPenalty: number;
@@ -125,8 +132,13 @@ const checkPrimitiveAppropriateness = (
   );
 };
 
-const checkEyePlacement = (model: CompiledModel, scene: AuditSceneGeometry): CraftFloorCheck => {
-  const failure = eyeFailure(model, scene, true);
+const checkEyePlacement = (
+  model: CompiledModel,
+  scene: AuditSceneGeometry,
+  profile: AssetQualityProfile,
+  findings: EyeFindings,
+): CraftFloorCheck => {
+  const failure = eyeFailure(model, { scene, profile, findings });
   if (failure === marginalEyes)
     return {
       ...failCheck('craft.eyePlacement', 2, failure, model.faceRig?.heads ?? [], eyeFix),
@@ -364,9 +376,10 @@ export const evaluateCraftFloor = (
   const raster = analyzeRasterStats(scene, model.textures);
   const bones = Object.values(model.scene.nodes).filter((n): n is BoneNode => n.kind === 'bone');
   const axes = resolveModelViewAxes(model.forward);
+  const eyes = createEyeFindings(model, scene);
   const checks: readonly CraftFloorCheck[] = [
     checkPrimitiveAppropriateness(profile, scene.obbs),
-    checkEyePlacement(model, scene),
+    checkEyePlacement(model, scene, profile, eyes),
     checkWingedProportions(profile, axes, scene, bones),
     checkLimbCoherence(profile, axes, scene, bones),
     checkPbrHeadroom(raster.badPbrHeadroomTargets),
@@ -388,5 +401,5 @@ export const evaluateCraftFloor = (
       targets: c.targets,
       fix: c.fix,
     }));
-  return { raster, checks, formPenalty, texturePenalty, blockingFailures, deductions };
+  return { eyes, raster, checks, formPenalty, texturePenalty, blockingFailures, deductions };
 };

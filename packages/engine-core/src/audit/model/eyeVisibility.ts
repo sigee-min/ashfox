@@ -1,6 +1,7 @@
+import { eyeBoundsOverlap, indexEyeBounds } from './eyeBounds';
 import { largestSkullProjection, boneIsOrDescendsFrom } from './exprAudit';
 import type { AuditSceneGeometry } from './geometry';
-import { add3, dot3, scale3, sub3 } from '../../math/vec3';
+import { cross3, add3, dot3, scale3, sub3 } from '../../math/vec3';
 import { FACE_UV_WEIGHTS, faceTexelToLocal } from '../../model/faceTexel';
 import { projectCardinalBasis, type Vec3 } from '../../model/identity';
 import { canonicalPlaneTextureUvCorners, planeFaceOrder } from '../../model/planeUv';
@@ -68,8 +69,7 @@ const planeBlocker = (
   const face = node.faces[direction];
   if (!face.enabled) return () => false;
   const { uv, textureId } = face;
-  const raster = textureId && lookup(textureId);
-  if (!uv || !raster) return (point: Vec3) => blocks(point, normal, plane);
+  if (!uv || !textureId) return (point: Vec3) => blocks(point, normal, plane);
   const corners = canonicalPlaneTextureUvCorners(node, face, direction)!;
   const [bottom, , right, top] = planeFaceOrder(corners, direction);
   return (point: Vec3) => {
@@ -80,6 +80,8 @@ const planeBlocker = (
     const s = 0.5 + dot3(hit, plane.ax) / (2 * plane.half[0]);
     const t = 0.5 - dot3(hit, plane.ay) / (2 * plane.half[1]);
     if (s < 0 || s > 1 || t < 0 || t > 1) return false;
+    const raster = lookup(textureId);
+    if (!raster) return blocks(point, normal, plane);
     const u = top[0] + s * (right[0] - top[0]) + t * (bottom[0] - top[0]);
     const v = top[1] + s * (right[1] - top[1]) + t * (bottom[1] - top[1]);
     return opaqueSample(raster, uv, u, v);
@@ -120,19 +122,68 @@ const stampSupport = (
   };
 };
 
+const project = (other: AuditObb, u: Vec3, v: Vec3, normal: Vec3) => {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity,
+    near = Infinity,
+    far = -Infinity;
+  for (const corner of other.corners) {
+    const x = dot3(corner, u),
+      y = dot3(corner, v),
+      z = dot3(corner, normal);
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+    near = Math.min(near, z);
+    far = Math.max(far, z);
+  }
+  const pad = 1e-8 * Math.max(1, x1 - x0, y1 - y0, far - near);
+  return {
+    x0: x0 - pad,
+    y0: y0 - pad,
+    x1: x1 + pad,
+    y1: y1 + pad,
+    near: near - pad,
+    far: far + pad,
+  };
+};
+
 const blockers = (
   scene: AuditSceneGeometry,
   box: AuditObb,
   normal: Vec3,
   model: CompiledModel,
   lookup: RasterLookup,
-) =>
-  scene.obbs.flatMap((o): ((point: Vec3) => boolean)[] => {
-    if (o === box) return [];
-    if (o.eyeSurface) return [surfaceBlocker(o, o.eyeSurface, normal, lookup)];
-    if (o.isPlane && !o.isExpression) return [planeBlocker(o, normal, model, lookup)];
-    return o.solidOccluder || o.opaque ? [(point) => blocks(point, normal, o)] : [];
-  });
+) => {
+  // Project perpendicular to the ray. The facing check excludes vertical normals.
+  const u = cross3(normal, [0, 1, 0]);
+  const v = cross3(normal, u);
+  const source = project(box, u, v, normal);
+  const entries = [];
+  for (const o of scene.obbs) {
+    if (o === box || o.isExpression) continue;
+    const bounds = project(o, u, v, normal);
+    if (bounds.far < source.near || !eyeBoundsOverlap(source, bounds)) continue;
+    const hit = exactBlocker(o, normal, model, lookup);
+    if (hit) entries.push({ ...bounds, hit });
+  }
+  const visit = indexEyeBounds(entries);
+  return (point: Vec3) => {
+    const x = dot3(point, u),
+      y = dot3(point, v),
+      z = dot3(point, normal);
+    return visit({ x0: x, x1: x, y0: y, y1: y }, (entry) => entry.far >= z && entry.hit(point));
+  };
+};
+
+const exactBlocker = (o: AuditObb, normal: Vec3, model: CompiledModel, lookup: RasterLookup) => {
+  if (o.eyeSurface) return surfaceBlocker(o, o.eyeSurface, normal, lookup);
+  if (o.isPlane) return planeBlocker(o, normal, model, lookup);
+  if (o.solidOccluder || o.opaque) return (point: Vec3) => blocks(point, normal, o);
+};
 
 export const visibleTexel = (
   box: AuditObb,
@@ -162,7 +213,7 @@ export const visibleTexel = (
       add3(box.center, scale3(box.ax, x)),
       add3(scale3(box.ay, y), scale3(box.az, z)),
     );
-    if (obstacles.some((block) => block(point))) return;
+    if (obstacles(point)) return;
     return support ? support.fromTop(point) : point[1];
   };
   return { visible, skullArea: support?.area ?? 0 };
