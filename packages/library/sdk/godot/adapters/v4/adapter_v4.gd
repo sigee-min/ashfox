@@ -243,7 +243,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.resource_name = bm.resource_name
 		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		sm.set_shader_parameter("alpha_cut", (bm.alpha_scissor_threshold if bm.alpha_scissor_threshold > 0.0 else 0.5) if is_leaf_block else bm.alpha_scissor_threshold)
+		sm.set_shader_parameter("alpha_cut", 0.5)
 		sm.set_shader_parameter("rough_val", bm.roughness)
 		sm.set_shader_parameter("flora_amp", 0.09 if is_ground else 0.10)
 		sm.set_shader_parameter("flora_freq", 1.45 if is_ground else 1.15)

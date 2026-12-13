@@ -31,5 +31,4 @@ sprite dandelion {
     material = flora.dandelion_gold;
     shade { form = round; light = top_left; contrast = 2; }
   }
-  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

@@ -33,6 +33,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'surface.ts',
   'water.ts',
   'wetness.ts',
+  'foliage.ts',
   'vfx.ts',
   'runtime.ts',
   'wire.ts',

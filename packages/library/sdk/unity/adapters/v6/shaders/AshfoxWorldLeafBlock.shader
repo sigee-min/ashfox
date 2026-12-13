@@ -60,6 +60,7 @@ Shader "Ashfox/WorldLeafBlock"
 
 // @ashfox:actor-input-start
         sampler2D _MainTex;
+        // @ashfox:foliage
         sampler2D _BumpMap;
         sampler2D _MetallicGlossMap;
         sampler2D _OcclusionMap;
@@ -341,7 +342,7 @@ Shader "Ashfox/WorldLeafBlock"
             bool actor = _ActorMaterial > 0.5;
             bool gltf = _ActorGltfPbr > 0.5;
             float2 baseUv = gltf ? ActorTextureUv(IN.vActorUv, _MainTex_ST, _MainTex_ActorUv) : IN.uv_MainTex;
-            fixed4 c = tex2D(_MainTex, baseUv) * _Color;
+            fixed4 c = (!actor && _IsOpaque < 0.5 ? ashfoxFoliageSample(baseUv) : tex2D(_MainTex, baseUv)) * _Color;
             if (!actor || _ActorVertexColor > 0.5) c *= IN.color;
             if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
             float2 mrUv = actor ? ActorTextureUv(IN.vActorUv, _MetallicGlossMap_ST, _MetallicGlossMap_ActorUv) : IN.uv_MainTex;

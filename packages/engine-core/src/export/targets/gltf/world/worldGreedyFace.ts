@@ -7,7 +7,7 @@ import { VOXEL_AO_CURVE, voxelAoLevel } from '../../../../math/voxelAo';
 
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
-import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
+import { voxelIndex, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { computePointSkyAccess } from './worldSkyLight';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
 import { cornerPacking } from '../../../../lighting/cornerPacking';
@@ -196,8 +196,13 @@ export const packFaceMergeKey = (
   const q1 = quantAoStep(c1, aoSteps);
   const q2 = quantAoStep(c2, aoSteps);
   const q3 = quantAoStep(c3, aoSteps);
+  const axis = vol.barkAxes.get(voxelIndex(vol, cx + 1, ly, cz + 1));
   const rot90 =
-    faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
+    axis !== undefined
+      ? Number(spec.uAxis[axis] !== 0)
+      : faceIdx === 0 && vol.topRot90
+        ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0)
+        : 0;
   const face = terrainFaceLayer(vol, layer, faceIdx, cx, ly, cz);
   const exposure = airCellSkyExposure(vol, field, ax, ay, az);
   return (
@@ -317,7 +322,7 @@ export const emitFaceSliceQuad = (
   const wm = local ? 1 : w * vol.stepM;
   const hm = local ? 1 : h * (faceIdx < 2 ? vol.stepM : vol.stepY);
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
-  const rot90 = faceIdx === 0 && ((key >>> 20) & 1) === 1;
+  const rot90 = ((key >>> 20) & 1) === 1;
   const uv = flipV
     ? [0, hm, wm, hm, wm, 0, 0, 0]
     : rot90

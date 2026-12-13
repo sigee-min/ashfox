@@ -49,6 +49,7 @@ export const makeTestChunkVolume = ({
     haloSubKinds: new Map(),
     overhangColliders: [],
     sharedArchitectureVoxels: null,
+    barkAxes: new Map(),
     lightEmitters: new Set(),
   };
 };

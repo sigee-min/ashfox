@@ -1,4 +1,5 @@
 import { atlasMaterialKey, shareWorldAtlas } from './atlasPom';
+import { foliageSampler } from '../../spec/foliage';
 import type { LookQualitySpec } from '../../spec/look';
 import * as THREE from 'three';
 import { threeAdapter } from './adapter';
@@ -312,6 +313,21 @@ function patchFloraShader(
   environment?: FloraEnvironment,
 ): void {
   if (!isScatter && typeof shader.fragmentShader === 'string') {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <map_pars_fragment>',
+        `#include <map_pars_fragment>
+#ifdef USE_MAP
+${foliageSampler('three')}
+#endif`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `
+#ifdef USE_MAP
+ diffuseColor *= ashfoxFoliageSample(vMapUv);
+#endif`,
+      );
     const sssStrength =
       typeof sssCfg?.strength === 'number' ? sssCfg.strength : isGroundMat ? 0.22 : 0.34;
     const sssCol = sssCfg?.color ?? [0.58, 0.74, 0.24];
@@ -397,7 +413,7 @@ function installFloraCompileHook(
       ? '|ashfox_flora_sway'
       : '|ashfox_foliage_norm';
   threeAdapter().materialHooks.install(target, {
-    cacheKey: () => `${prevKey ? prevKey.call(target) : ''}${tag}`,
+    cacheKey: () => `${prevKey ? prevKey.call(target) : ''}${tag}:${isGroundMat}:${isLeafBlock}`,
   });
   threeAdapter().materialHooks.install(target, {
     compile: (shader, r) => {

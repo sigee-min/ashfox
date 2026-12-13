@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha, fog_disabled;
 // @ashfox:tuning
-uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_enable;
+uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap, repeat_disable;
 uniform vec4 albedo_col = vec4(1.0);
 uniform float alpha_cut = 0.5;
 uniform float rough_val = 0.96;
@@ -188,11 +188,12 @@ void vertex() {
 	vAshfoxAerial = vec4(scatter_col, clamp(max(rayleigh_t, exp_fog), 0.0, 0.96));
 }
 
+// @ashfox:foliage
 void fragment() {
 	if (v_flora_fade <= 0.002) {
 		discard;
 	}
-	vec4 c = texture(albedo_tex, UV) * albedo_col * COLOR;
+	vec4 c = ashfoxFoliageSample(UV) * albedo_col * COLOR;
 	vec3 sdir = normalize(sun_dir);
 	vec3 vdir = normalize(v_view_dir);
 	vec3 wn = normalize(v_world_norm);

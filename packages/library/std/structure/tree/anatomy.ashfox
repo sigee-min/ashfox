@@ -25,6 +25,20 @@ module anatomy {
     limb { from = (0b, 0b, 0b); to = (4b, 3b, 0b); mid = (2b, 2b, 0b); radius = 1; end_radius = 0; block = bark; }
   }
 
+  // Local origin is the collar. Rotate around the trunk to stagger tiers.
+  export prefab Fork {
+    limb { from = (0b, 0b, 0b); to = (3b, 2b, 0b); mid = (2b, 1b, 0b); radius = 0; block = bark; }
+    limb { from = (2b, 1b, 0b); to = (3b, 3b, -2b); radius = 0; block = bark; }
+    limb { from = (3b, 2b, 0b); to = (4b, 3b, 1b); radius = 0; block = bark; }
+    limb { from = (3b, 3b, -2b); to = (3b, 4b, -2b); radius = 0; block = bark; }
+  }
+
+  export prefab OrchardFork {
+    limb { from = (0b, 0b, 0b); to = (1b, 0b, 0b); radius = 0; block = bark; }
+    limb { from = (1b, 0b, 0b); to = (2b, 1b, 0b); radius = 0; block = bark; }
+    limb { from = (1b, 1b, 0b); to = (1b, 2b, -1b); radius = 0; block = bark; }
+  }
+
   export prefab Twig {
     limb { from = (0b, 0b, 0b); to = (2b, 2b, 0b); radius = 0; block = bark; }
   }

@@ -36,12 +36,12 @@ export const buildChunkMediaArrays = (water: WaterMediaSlot | null, includeNorma
     name,
   }));
   // 0: packed terrain/prop sheets (bilinear within a tile, no cross-tile mips), 1: ground flora (nearest mag + mip), 2: AO LUT (linear clamp),
-  // 3: 16x16 pixel-art cutout leaf block sheet (strict NEAREST/NEAREST clamp for razor-sharp pores).
+  // 3: 16x16 pixel-art cutout leaf block sheet (nearest within aligned mips).
   const samplers: GltfSampler[] = [
     { ...resolvePackedAtlasFilter('linear'), wrapS: 33071, wrapT: 33071 },
     { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
     { magFilter: 9729, minFilter: 9729, wrapS: 33071, wrapT: 33071 },
-    { magFilter: 9728, minFilter: 9728, wrapS: 33071, wrapT: 33071 },
+    { magFilter: 9728, minFilter: 9986, wrapS: 33071, wrapT: 33071 },
   ];
   textures.push({ source: 0, sampler: 3, name: 'terrain_cutout' });
   if (water) {

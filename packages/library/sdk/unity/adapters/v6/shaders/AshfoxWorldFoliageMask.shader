@@ -17,6 +17,7 @@ Shader "Ashfox/WorldFoliageMask"
         Pass
         {
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
@@ -24,6 +25,7 @@ Shader "Ashfox/WorldFoliageMask"
             // @ashfox:tuning
 
             sampler2D _MainTex;
+        // @ashfox:foliage
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
@@ -276,7 +278,7 @@ Shader "Ashfox/WorldFoliageMask"
             fixed4 frag(v2f i) : SV_Target
             {
                 if (i.vFloraFade <= 0.002) discard;
-                fixed4 col = tex2D(_MainTex, i.uv) * i.color;
+                fixed4 col = ashfoxFoliageSample(i.uv) * i.color;
                 clip(col.a - _Cutoff);
                 float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
                 float3 viewDirW = normalize(i.vViewDir);

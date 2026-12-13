@@ -1,3 +1,4 @@
+import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
 /**
  * Cutout 1m^3 voxel leaf-block mesher, canopy skylight attenuation, LOD1/LOD2 pooling,
  * and canonical `world_leaf_block` glTF material & quantized primitive compiler.
@@ -297,6 +298,20 @@ const bakeLeafQuadLight = (draft: LeafMeshDraft, base: number, face: LeafFaceAxi
   sampleQuadLightBake(draft.light, draft.positions, face.normal, draft.lightBake, base * 3);
 };
 
+// A small world-locked tilt preserves hard silhouettes and keeps the same
+// lighting at a shared chunk boundary. Bake and occlusion use the true plane.
+const leafNormal = (face: LeafFaceAxis, hash: number): readonly number[] => {
+  const a = ((hash & 15) - 7.5) / 48,
+    b = (((hash >>> 4) & 15) - 7.5) / 48;
+  const length = Math.hypot(1, a, b);
+  return face.normal.map((n, k) => (n + a * face.uAxis[k]! + b * face.vAxis[k]!) / length);
+};
+const leafTone = (wx0: number, wy0: number, wz0: number, seed: number): number =>
+  0.95 +
+  ((worldBlockHash(Math.floor(wx0) >> 1, Math.floor(wy0) >> 1, Math.floor(wz0) >> 1, seed) & 7) /
+    7) *
+    0.1;
+
 const emitLeafFace = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
@@ -323,16 +338,13 @@ const emitLeafFace = (
   const wx0 = vol.originX + cx * vol.stepM;
   const wy0 = vol.minY + ly * vol.stepY;
   const wz0 = vol.originZ + cz * vol.stepM;
-  const tone =
-    0.95 +
-    ((worldBlockHash(Math.floor(wx0) >> 1, Math.floor(wy0) >> 1, Math.floor(wz0) >> 1, seed) & 7) /
-      7) *
-      0.1;
+  const tone = leafTone(wx0, wy0, wz0, seed);
   const skyPx = Math.max(0, Math.min(vol.stride - 1, ax + 1));
   const skyPz = Math.max(0, Math.min(vol.stride - 1, az + 1));
   const skyLy = Math.max(0, Math.min(vol.height - 1, ay));
   const sky = vol.skyLight[(skyPz * vol.stride + skyPx) * vol.height + skyLy]! / 255;
-  const skyMul = 0.72 + 0.28 * sky;
+  const skyMul = 0.68 + 0.32 * sky;
+  const normal = leafNormal(face, worldBlockHash(wx0, wy0, wz0, seed));
   const base = draft.positions.length / 3;
   const aoLvls: [number, number, number, number] = [0, 0, 0, 0];
   const [su1, sv1] = packLeafSwayUv1(wx0, wy0 + vol.stepY, wz0, baseY, centerShift);
@@ -344,7 +356,7 @@ const emitLeafFace = (
     const aoVal = 0.58 + 0.42 * VOXEL_AO_CURVE[aoLvl]!;
     const [px, py, pz] = [wx0 + dx * vol.stepM, wy0 + dy * vol.stepY, wz0 + dz * vol.stepM];
     draft.positions.push(px, py, pz);
-    draft.normals.push(nx, ny, nz);
+    draft.normals.push(...normal);
     draft.uvs.push(uvCorners[i]![0], uvCorners[i]![1]);
     draft.uv1.push(su1, sv1);
     const shade = Math.min(1, tone * skyMul);
@@ -440,7 +452,7 @@ export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial
     roughnessFactor: 0.86,
   },
   alphaMode: 'MASK',
-  alphaCutoff: 0.5,
+  alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: false,
   extras: {
     ashfoxFlora: { windSway: true, swayAmplitude: 0.045, swayFrequency: 1.15 },

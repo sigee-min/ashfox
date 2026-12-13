@@ -1,3 +1,4 @@
+import './cutout';
 import { readEmbeddedSource } from '../../src/sdk/library';
 import { compileDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import assert from 'node:assert/strict';
@@ -315,14 +316,14 @@ const verifyCustomPacking = (base: SpriteProduct, defaults: DecodedPng): void =>
   source.set([211, 51, 12, 255], source.length - 4);
   const raster = createCanonicalTextureRaster(FLORA_CELL_PX, FLORA_CELL_PX, source);
   const sprites = new Map([[id, { ...base, raster }]]);
-  // Each corner reaches exactly eight pixels in every direction, without spreading alpha.
+  // Each corner owns its nearest half of the slot, without spreading alpha.
   const expected = new Uint8Array(defaults.rgba);
   for (let y = 0; y < 80; y++) {
     for (let x = 0; x < 80; x++) {
       const off = (y * defaults.width + x) * 4;
       expected.fill(0, off, off + 4);
-      if (x <= 16 && y <= 16) expected.set([17, 31, 93, x === 8 && y === 8 ? 127 : 0], off);
-      if (x >= 63 && y >= 63) expected.set([211, 51, 12, x === 71 && y === 71 ? 255 : 0], off);
+      if (x + y <= 79) expected.set([17, 31, 93, x === 8 && y === 8 ? 127 : 0], off);
+      else expected.set([211, 51, 12, x === 71 && y === 71 ? 255 : 0], off);
     }
   }
   const png = encodeCanonicalPng(

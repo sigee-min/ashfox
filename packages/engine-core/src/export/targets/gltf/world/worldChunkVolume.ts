@@ -46,6 +46,7 @@ export interface ChunkVoxelVolume {
   readonly height: number;
   readonly wordsY: number;
   readonly layers: Uint16Array;
+  readonly barkAxes: Map<number, number>;
   readonly opaqueBits: Uint32Array;
   readonly skyLight: Uint8Array;
   readonly wetCol: Uint8Array;
@@ -96,6 +97,7 @@ export const setVoxelLocal = (
   const idx = voxelIndex(vol, px, ly, pz);
   if (!Number.isInteger(layer) || layer < 0 || layer >= 65535)
     throw new RangeError('Invalid voxel surface layer ' + layer);
+  if (vol.barkAxes.size) vol.barkAxes.delete(idx);
   vol.layers[idx] = layer + 1;
   if (
     architecture &&
@@ -123,6 +125,7 @@ export const clearVoxelLocal = (
     return;
   }
   const idx = voxelIndex(vol, px, ly, pz);
+  if (vol.barkAxes.size) vol.barkAxes.delete(idx);
   vol.layers[idx] = 0;
   vol.sharedArchitectureVoxels?.delete(idx);
   if (vol.lightEmitters.size > 0) vol.lightEmitters.delete(idx);

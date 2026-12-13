@@ -132,7 +132,7 @@ const verifyChunkMeshes = (
         assert.equal(doc.images[tex.source!]?.uri, 'textures/terrain_base.png');
         const sampler = doc.samplers[tex.sampler!]!;
         assert.equal(sampler.magFilter, 9728, 'leaf_base magFilter must be NEAREST');
-        assert.equal(sampler.minFilter, 9728, 'leaf_base minFilter must be NEAREST');
+        assert.equal(sampler.minFilter, 9986, 'leaf_base samples nearest texels with aligned mips');
       } else {
         assert.equal(mat.name, isGlowMesh ? 'world_scatter_emissive' : 'world_scatter');
         assert.equal(mat.alphaMode, undefined);

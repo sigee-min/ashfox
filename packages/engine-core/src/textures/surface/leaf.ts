@@ -1,3 +1,4 @@
+import { padCutoutCell } from '../procedural/cutout';
 import type { RecordEntry } from '../../project/stdlib/records';
 import type { BlockTilePx } from '../../settings';
 import { sampleMask } from '../shape/mask';
@@ -5,58 +6,6 @@ import { parseHexRgbBytes } from '../color';
 import { computeHeightCavityAo, wornRoughness } from '../procedural/noise';
 type Leaf = RecordEntry<'leaf_texture'>['value'];
 export const LEAF_TILE_PX = 16;
-const NEIGHBORS_8: readonly (readonly [number, number])[] = [
-  [-1, 0],
-  [1, 0],
-  [0, -1],
-  [0, 1],
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
-];
-
-const averageTileNeighborRgb = (
-  snap: Uint8Array,
-  x: number,
-  y: number,
-): readonly [number, number, number] | null => {
-  let [sr, sg, sb, count] = [0, 0, 0, 0];
-  for (const [dx, dy] of NEIGHBORS_8) {
-    const nx = (x + dx + LEAF_TILE_PX) & (LEAF_TILE_PX - 1);
-    const ny = (y + dy + LEAF_TILE_PX) & (LEAF_TILE_PX - 1);
-    const off = (ny * LEAF_TILE_PX + nx) * 4;
-    if (snap[off + 3]! === 0 && snap[off]! === 0 && snap[off + 1]! === 0 && snap[off + 2]! === 0) {
-      continue;
-    }
-    sr += snap[off]!;
-    sg += snap[off + 1]!;
-    sb += snap[off + 2]!;
-    count += 1;
-  }
-  return count > 0
-    ? [Math.round(sr / count), Math.round(sg / count), Math.round(sb / count)]
-    : null;
-};
-
-const dilateTileTransparentRgb = (tileRgba: Uint8Array): void => {
-  const snap = new Uint8Array(tileRgba.length);
-  for (let pass = 0; pass < 4; pass += 1) {
-    snap.set(tileRgba);
-    for (let y = 0; y < LEAF_TILE_PX; y += 1) {
-      for (let x = 0; x < LEAF_TILE_PX; x += 1) {
-        const off = (y * LEAF_TILE_PX + x) * 4;
-        if (snap[off + 3]! > 0) continue;
-        const avg = averageTileNeighborRgb(snap, x, y);
-        if (!avg) continue;
-        tileRgba[off] = avg[0];
-        tileRgba[off + 1] = avg[1];
-        tileRgba[off + 2] = avg[2];
-      }
-    }
-  }
-};
-
 const levels = [0, 0.38, 0.72, 1, 0.5, 0.9];
 const cell = (leaf: Leaf, x: number, y: number) => {
   const n = leaf.cluster_layout.length;
@@ -88,7 +37,7 @@ export const bakeLeaf = (leaf: Leaf, size: BlockTilePx) => {
       tile[index * 4 + 3] = 255;
       depth[index] = levels[k]!;
     }
-  dilateTileTransparentRgb(tile);
+  padCutoutCell(tile, LEAF_TILE_PX);
   return expand(leaf, size, tile, depth);
 };
 const expand = (leaf: Leaf, size: BlockTilePx, tile: Uint8Array, depth: Float32Array) => {

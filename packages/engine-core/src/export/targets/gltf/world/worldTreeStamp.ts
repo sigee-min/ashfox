@@ -17,7 +17,7 @@ import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlock
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { descriptorTile } from './worldArchBlocks';
 
-import { getLayerWorld, setVoxelLocal, type ChunkVoxelVolume } from './worldChunkVolume';
+import { voxelIndex, getLayerWorld, setVoxelLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import type { ChunkColumnScratch } from './worldColumns';
 import {
   createEmptyLeafVolume,
@@ -89,6 +89,7 @@ const placeBark = (
   wz: number,
   layer: number,
   half: number,
+  axis: number,
 ): boolean => {
   if (!isInsideWorld(wx, wz, half)) return false;
   const [cx, ly, cz] = localCell(vol, wx, wy, wz);
@@ -96,6 +97,7 @@ const placeBark = (
   if (vol.surfaceFlags[getLayerWorld(vol, wx, wy, wz)]?.architecture) return false;
   if (hasSubVoxelLocal(vol, cx, ly, cz)) return false;
   setVoxelLocal(vol, cx, ly, cz, layer);
+  if (axis >= 0) vol.barkAxes.set(voxelIndex(vol, cx + 1, ly, cz + 1), axis);
   return true;
 };
 
@@ -150,8 +152,10 @@ const stampBlockSolid = (
     if (!('solid' in code)) continue;
     const ly = cells[i + 1]!;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
+    const grain = plan.variant.grain[cells[i + 3]!]!;
+    const axis = grain >= 0 && plan.rotSteps % 2 ? 2 - grain : grain;
     coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) => {
-      const placed = placeBark(vol, wx, baseY + ly, wz, vol.surface.index(code.solid), half);
+      const placed = placeBark(vol, wx, baseY + ly, wz, vol.surface.index(code.solid), half, axis);
       if (placed && baseY + ly === e.groundY) markGroundOccupied(vol, scratch, wx, wz);
     });
   }
