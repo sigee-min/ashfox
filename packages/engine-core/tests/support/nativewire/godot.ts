@@ -88,7 +88,8 @@ const argsOf = (parameters: string): string =>
     .split(',')
     .filter(Boolean)
     .map((arg) => {
-      const match = /^\s*(\w+)(?:: (?:Array|Dictionary|String|int|float|bool))?\s*$/.exec(arg);
+      const match =
+        /^\s*(\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB))?\s*$/.exec(arg);
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);
       return match[1];
     })
@@ -101,13 +102,17 @@ interface Statement {
 }
 
 const gdStatement = (line: string): Statement => {
-  const method = /^static func (\w+)\((.*)\) -> (?:bool|String):$/.exec(line);
+  const method = /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array):$/.exec(
+    line,
+  );
   if (method)
     return { js: `function ${method[1]}(${argsOf(method[2]!)}) {`, close: '}', member: method[1] };
   const constant = /^const (\w+) := (.+)$/.exec(line);
   if (constant) return { js: `const ${constant[1]} = ${gdExpression(constant[2]!)}` };
   const variable =
-    /^var (\w+)(?:: (?:Array|Dictionary|String|int|float|bool))?\s*(?::=|=) (.+)$/.exec(line);
+    /^var (\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB))?\s*(?::=|=) (.+)$/.exec(
+      line,
+    );
   if (variable) return { js: `let ${variable[1]} = ${gdExpression(variable[2]!)}` };
   const branch = /^if (.+):$/.exec(line);
   if (branch) return { js: `if (${gdExpression(branch[1]!)}) {`, close: '}' };
@@ -117,10 +122,17 @@ const gdStatement = (line: string): Statement => {
   if (match) return { js: `switch (${gdExpression(match[1]!)}) {`, close: '}' };
   if (/^__literal\d+:$/.test(line)) return { js: `case ${line.slice(0, -1)}: {`, close: '}' };
   if (line.startsWith('return ')) return { js: `return ${gdExpression(line.slice(7))}` };
+  if (line === 'break' || line === 'return') return { js: line };
+  if (/^while .+:$/.test(line))
+    return { js: `while (${gdExpression(line.slice(6, -1))}) {`, close: '}' };
+  if (
+    line.startsWith('order(') ||
+    /^\w+\.(?:resize|fill|sort_custom)\(/.test(line) ||
+    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&]?= /.test(line)
+  )
+    return { js: gdExpression(line) };
   if (line === 'continue') return { js: line };
   if (/^\w+\.append\(.+\)$/.test(line)) return { js: gdExpression(line) };
-  const assignment = /^(\w+(?:\[[^\]]+\])?) = (.+)$/.exec(line);
-  if (assignment) return { js: `${assignment[1]} = ${gdExpression(assignment[2]!)}` };
   throw new Error(`Unsupported GDScript statement: ${line}`);
 };
 
@@ -172,3 +184,53 @@ export const godotValidator = (
     [],
   );
 };
+
+// Execute the emitted pure schedule, translating only Variant operations and vector arithmetic.
+export function godotSchedule(runtime: string) {
+  const start = runtime.indexOf('class PointSchedule:');
+  const end = runtime.indexOf('class AshfoxWorldBatch:', start);
+  assert.ok(start > 0 && end > start);
+  const constants = runtime.match(/^const (?:FACE_NEAR|FACE_AGE|FADE_FRAMES|FACE_COUNT) := .*$/gm)!;
+  const masked = maskLiterals(
+    runtime
+      .slice(start, end)
+      .split('\n')
+      .slice(1)
+      .join('\n')
+      .replace(/bounds\.(position|end) - position/g, 'subtract(bounds.$1, position)')
+      .replace('low.max(-high).max(Vector3.ZERO)', 'nearestVector(low,high)')
+      .replace('cubes.values()', 'Object.values(cubes)')
+      .replace('cubes.keys()', 'ids(cubes)')
+      .replace('since.resize(FACE_COUNT)', 'since.length = FACE_COUNT')
+      .replace('pending.pop_at(index)', 'pending.splice(index,1)[0]')
+      .replace('pending.sort_custom(_older)', 'order(pending, _older)'),
+  );
+  const source = masked.restore(
+    transpileClass('PointSchedule', [
+      ...constants.map((v) => '\t' + v),
+      ...masked.code.split('\n'),
+    ]),
+  );
+  const primitives = {
+    ...bindings,
+    ids: (v: object) => Object.keys(v).map(Number),
+    maxi: Math.max,
+    maxf: Math.max,
+    clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
+    subtract: (a: number[], b: number[]) => a.map((v, i) => v - b[i]!),
+    nearestVector: (a: number[], b: number[]) => a.map((v, i) => Math.max(v, -b[i]!, 0)),
+    order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
+      items.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0)),
+  };
+  type Bounds = { position: number[]; end: number[] };
+  return new Function(...Object.keys(primitives), source + '\nreturn PointSchedule;')(
+    ...Object.values(primitives),
+  ) as {
+    face_mask(pos: number[], radius: number, box: Bounds): number;
+    activate(id: number, pos: number[], radius: number, frame: number): void;
+    invalidate(bounds: Bounds, frame: number): void;
+    plan(frame: number, budget: number): { light: number; face: number }[];
+    complete(job: { light: number; face: number }, frame: number): void;
+    fade(id: number, frame: number): number;
+  };
+}

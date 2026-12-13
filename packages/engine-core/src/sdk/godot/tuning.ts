@@ -17,6 +17,18 @@ import {
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
 } from '../../../../../packages/library/sdk/spec/runtime';
+import { LOOK_QUALITY_TIERS } from '../../../../../packages/library/sdk/spec/look';
+import {
+  POINT_SHADOW_MAP_SIZE,
+  POINT_SHADOW_FACE_COUNT,
+  POINT_SHADOW_NEAR_M,
+  POINT_SHADOW_MAX_AGE,
+  POINT_SHADOW_FADE_FRAMES,
+} from '../../../../../packages/library/sdk/spec/pointShadows';
+import {
+  WORLD_LIGHT_BAKE,
+  WORLD_FACE_EDGE,
+} from '../../../../../packages/library/sdk/spec/worldManifest';
 import { STAGED_PLANAR } from '../planar';
 
 const T = WORLD_WATER_TUNING;
@@ -24,18 +36,8 @@ const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 const f = formatShaderFloat;
 
-// #697: preserve emitted post settings until this SDK adopts the resolved look.
-const STAGED_GODOT_POST_BLOOM_STRENGTH = 0.14;
-const STAGED_GODOT_POST_BLOOM_THRESHOLD = 1.25;
-const STAGED_GODOT_POST_EXPOSURE = 0.98;
-const STAGED_GODOT_POST_CONTRAST = 1.08;
-const STAGED_GODOT_POST_SATURATION = 1.052;
-
 const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([k, v]) => `#define ${k} ${v}`).join('\n');
-
-export const buildGodotSkyDefines = (): string =>
-  gdDefineBlock([['ASHFOX_SKY_CLOUD_COVERAGE', '0.32']]);
 
 type DefinePair = readonly [string, string];
 
@@ -111,6 +113,28 @@ export const buildGodotWaterDefines = (): string => {
   ]);
 };
 
+const maxShadowLights = Math.max(
+  ...Object.values(LOOK_QUALITY_TIERS).map((t) => t.shadowedPointLights),
+);
+const maxFaces = maxShadowLights * POINT_SHADOW_FACE_COUNT;
+
+export const buildFaceSamples = (): string =>
+  Array.from(
+    { length: maxFaces },
+    (_, i) => `if (index == ${i}) encoded = textureLod(point_faces[${i}], uv, 0.0).rgb;`,
+  ).join('\n');
+
+export const buildBakeDefines = (): string =>
+  gdDefineBlock([
+    ['MAX_SHADOW_LIGHTS', String(maxShadowLights)],
+    ['MAX_SHADOW_FACES', String(maxFaces)],
+    ['CUBE_FACES', String(POINT_SHADOW_FACE_COUNT)],
+    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
+    ['TINT_STEP', f(WORLD_LIGHT_BAKE.tintStep)],
+    ['TINT_MAX', f(WORLD_LIGHT_BAKE.tintLevels - 1)],
+    ['BLOCK_MAX', f(WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions)],
+  ]);
+
 export const buildGodotWetnessDefines = (): string =>
   gdDefineBlock([
     ['ASHFOX_WET_POROSITY_DARKEN', f(W.porosityDarkening)],
@@ -125,7 +149,8 @@ export const buildGodotWetnessDefines = (): string =>
 
 export const buildGodotTerrainArrDefines = (): string =>
   gdDefineBlock([
-    ['ASHFOX_POM_HEIGHT_SCALE', f(T.pomHeightScale)],
+    ['ASHFOX_AERIAL_MID_M', f(A.aerialMidMeters)],
+    ['ASHFOX_AERIAL_FAR_M', f(A.aerialFarMeters)],
     ['ASHFOX_POM_FADE_START_M', f(T.pomFadeStartM)],
     ['ASHFOX_POM_FADE_END_M', f(T.pomFadeEndM)],
     ['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)],
@@ -146,23 +171,14 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const ASHFOX_REFL_MAX_FAR_M: float = ${f(STAGED_PLANAR.maxFarM)}`,
     `const ASHFOX_REFL_MAX_RES_PX: int = ${STAGED_PLANAR.maxResPx}`,
     `const ASHFOX_REFL_MICRO_PROP_RADIUS_M: float = ${f(STAGED_PLANAR.microPropRadiusM)}`,
-    `const ASHFOX_POM_SCALE: float = ${f(T.pomHeightScale)}`,
-    `const ASHFOX_POM_FADE_END_M: float = ${f(T.pomFadeEndM)}`,
-    `const ASHFOX_ATMO_FALLBACK_SUN_EL_DEG: float = ${f(A.fallbackSunElevationDeg)}`,
-    `const ASHFOX_ATMO_FALLBACK_SUN_AZ_DEG: float = ${f(A.fallbackSunAzimuthDeg)}`,
-    `const ASHFOX_ATMO_FALLBACK_SKY_COLOR := ${JSON.stringify(A.fallbackSkyColor)}`,
-    `const ASHFOX_ATMO_FALLBACK_HORIZON_COLOR := ${JSON.stringify(A.fallbackHorizonColor)}`,
-    `const ASHFOX_ATMO_FALLBACK_FOG_COLOR := ${JSON.stringify(A.fallbackFogColor)}`,
-    `const ASHFOX_ATMO_FALLBACK_FOG_DENSITY: float = ${f(A.fallbackFogDensity)}`,
-    `const ASHFOX_ATMO_BLOOM_STRENGTH: float = ${f(STAGED_GODOT_POST_BLOOM_STRENGTH)}`,
-    `const ASHFOX_ATMO_BLOOM_THRESHOLD: float = ${f(STAGED_GODOT_POST_BLOOM_THRESHOLD)}`,
-    `const ASHFOX_ATMO_ACES_EXPOSURE: float = ${f(STAGED_GODOT_POST_EXPOSURE)}`,
-    `const ASHFOX_ATMO_GRADE_CONTRAST: float = ${f(STAGED_GODOT_POST_CONTRAST)}`,
-    `const ASHFOX_ATMO_GRADE_SATURATION: float = ${f(STAGED_GODOT_POST_SATURATION)}`,
-    `const ASHFOX_ATMO_CSM_MAX_FAR: float = 145.0`,
-    `const ASHFOX_ATMO_SUN_NIGHT_INTENSITY: float = 0.48`,
-    `const ASHFOX_ATMO_SUN_DAY_INTENSITY: float = 2.85`,
-    `const ASHFOX_ATMO_CLOUD_COVERAGE: float = 0.32`,
+    `const LOOK_QUALITY_TIERS := ${JSON.stringify(LOOK_QUALITY_TIERS)}`,
+    `const WORLD_ATMO_TUNING := ${JSON.stringify(A)}`,
+    `const MAX_SHADOW_LIGHTS := ${maxShadowLights}`,
+    `const FACE_SIZE := ${POINT_SHADOW_MAP_SIZE}`,
+    `const FACE_COUNT := ${POINT_SHADOW_FACE_COUNT}`,
+    `const FACE_NEAR := ${f(POINT_SHADOW_NEAR_M)}`,
+    `const FACE_AGE := ${POINT_SHADOW_MAX_AGE}`,
+    `const FADE_FRAMES := ${POINT_SHADOW_FADE_FRAMES}`,
     `const ASHFOX_UW_TINT_COLOR := Color(${uwTint})`,
     `const ASHFOX_ENCOUNTER_SEED_MIX: int = 0x${ENCOUNTER_SEED_MIX.toString(16).toUpperCase()}`,
     `const ASHFOX_ENCOUNTER_XA: int = ${xa}`,

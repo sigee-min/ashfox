@@ -63,8 +63,38 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /SHADOW_PARALLEL_2_SPLITS/);
   assert.match(gdRuntime, /TONE_MAPPER_ACES/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
-  assert.match(gdRuntime, /ssao_enabled = true/);
-  assert.match(gdRuntime, /glow_enabled = true/);
+  for (const [name, spec] of Object.entries({ LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING })) {
+    const rows = gdRuntime.split('\n').filter((line) => line.startsWith(`const ${name} := `));
+    assert.equal(rows.length, 1);
+    assert.deepEqual(JSON.parse(rows[0]!.split(' := ')[1]!), spec);
+  }
+  assert.equal(LOOK_QUALITY_TIERS.mobile.gtaoScale, 0);
+  assert.match(
+    gdRuntime,
+    /var ao := float\(_tier.gtaoScale\)\s+env.ssao_enabled = ao > 0\s+env.ssil_enabled = ao > 0/,
+  );
+  assert.match(gdRuntime, /env.glow_intensity = _look.bloom.intensity/);
+  assert.match(gdRuntime, /env.glow_hdr_threshold = _look.bloom.threshold/);
+  assert.match(gdRuntime, /level < _tier.bloomMips/);
+  assert.match(gdRuntime, /tonemap_exposure = pow\(2.0, _look.exposureEv\)/);
+  assert.match(gdRuntime, /adjustment_contrast = _look.grade.contrast/);
+  assert.match(gdRuntime, /adjustment_saturation = _look.grade.saturation/);
+  assert.match(gdRuntime, /SHADOW_PARALLEL_4_SPLITS if _tier.csmCascades > 2/);
+  assert.match(gdRuntime, /shadow_blur = .*_tier.shadowFilter/);
+  assert.match(gdRuntime, /directional_shadow_max_distance = _tier.csmMaxFar/);
+  assert.doesNotMatch(
+    gdRuntime,
+    /(?:env\.(?:ssao|ssil|glow)_\w+|_sun_light\.directional_shadow_max_distance) = (?:1\.35|1\.45|0\.65|0\.28|145)|STAGED_GODOT_POST_|ASHFOX_ATMO_/,
+  );
+  assert.match(gdRuntime, /_tier.msaaSamples >= 2 and _tier.alphaToCoverage/);
+  assert.match(gdRuntime, /render_mode alpha_to_coverage/);
+  assert.match(gdSkyShader, /ashfoxEvalPhysicalSky\(.*mie_halo, alpenglow\)/);
+  assert.match(
+    gdSkyShader,
+    /ashfoxEvalCloudLayers\(cloud_layers, .*cloud_cover, cloud_altitude, sky_time\)/,
+  );
+  assert.match(gdRuntime, /look_error\(doc.atmosphere, false\)/);
+  assert.match(gdRuntime, /extras.ashfox.get\("look"\)[\s\S]*look_error\(value, true\)/);
 
   // 1b. 4-way tuning SSOT parity across engine-core, Three SDK, Unity SDK, and Godot SDK (#091)
   assert.match(

@@ -445,10 +445,7 @@ function testRetiredTuning(): void {
       { issue: 1177, prefix: 'STAGED_UNITY_PLANAR_' },
       { issue: 1177, prefix: 'STAGED_PLANAR' },
     ],
-    godot: [
-      { issue: 697, prefix: 'STAGED_GODOT_POST_' },
-      { issue: 1178, prefix: 'STAGED_PLANAR' },
-    ],
+    godot: [{ issue: 1178, prefix: 'STAGED_PLANAR' }],
   };
   assert.deepEqual(adoption.stagedEmitterConstants, staged);
   const sdk = path.join(repo, 'packages/engine-core/src/sdk');

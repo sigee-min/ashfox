@@ -220,12 +220,17 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			_apply_wetness_params_to_mat(shader_mat)
 		mi.set_meta("ashfox_actor_wet_variants", owned)
 
-	static func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3(0.45, 0.78, -0.42)) -> ShaderMaterial:
+	func _build_flora_shader_mat(mat: Material, is_ground: bool = true, is_leaf_block: bool = false, sun_dir: Vector3 = Vector3.ZERO) -> ShaderMaterial:
 		if not (mat is BaseMaterial3D):
 			return null
 		var bm := mat as BaseMaterial3D
 		var sh := Shader.new()
-		sh.code = ASHFOX_WORLD_FLORA_SHADER.replace("cull_disabled", "cull_back") if is_leaf_block else ASHFOX_WORLD_FLORA_SHADER
+		var code := ASHFOX_WORLD_FLORA_SHADER
+		if _tier.msaaSamples >= 2 and _tier.alphaToCoverage:
+			# ShaderMaterial equivalent of BaseMaterial3D.alpha_antialiasing_mode.
+			code = code.replace("render_mode ", "render_mode alpha_to_coverage, ")
+			code = code.replace("// coverage", "ALPHA_ANTIALIASING_EDGE = alpha_cut * 0.5; ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(albedo_tex, 0));")
+		sh.code = code.replace("cull_disabled", "cull_back") if is_leaf_block else code
 		var sm := ShaderMaterial.new()
 		sm.shader = sh
 		sm.resource_name = bm.resource_name
@@ -244,101 +249,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		if _sky_mat != null:
 			_sky_mat.set_shader_parameter("cloud_lut", _cloud_lut)
 
-	func configure_world_atmosphere(sun_light: DirectionalLight3D = null, world_env: WorldEnvironment = null, sky_shader: Shader = null) -> void:
-		_sun_light = sun_light
-		_world_env = world_env
-		if _sky_mat == null and sky_shader != null:
-			_sky_mat = ShaderMaterial.new()
-			_sky_mat.shader = sky_shader
-		_ensure_cloud_lut()
-		if _world_env != null:
-			if _world_env.environment == null:
-				_world_env.environment = Environment.new()
-			var env := _world_env.environment
-			env.background_mode = Environment.BG_SKY
-			if _sky_mat != null:
-				var sky := Sky.new()
-				sky.sky_material = _sky_mat
-				env.sky = sky
-			env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-			env.ambient_light_sky_contribution = 0.85
-			env.ssao_enabled = true
-			env.ssao_radius = 1.35
-			env.ssao_intensity = 1.45
-			env.ssao_detail = 0.65
-			env.glow_enabled = true
-			env.glow_intensity = 0.28
-			env.glow_bloom = ASHFOX_ATMO_BLOOM_STRENGTH
-			env.glow_hdr_threshold = ASHFOX_ATMO_BLOOM_THRESHOLD
-			env.tonemap_mode = Environment.TONE_MAPPER_ACES
-			env.tonemap_exposure = ASHFOX_ATMO_ACES_EXPOSURE
-			env.adjustment_enabled = true
-			env.adjustment_contrast = ASHFOX_ATMO_GRADE_CONTRAST
-			env.adjustment_saturation = ASHFOX_ATMO_GRADE_SATURATION
-		if _sun_light != null:
-			_sun_light.shadow_enabled = true
-			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			_sun_light.directional_shadow_max_distance = 145.0
-			_sun_light.directional_shadow_split_1 = 0.22
-			_sun_light.directional_shadow_blend_splits = true
-			_sun_light.shadow_bias = 0.02
-			_sun_light.shadow_normal_bias = 0.45
-		_apply_atmosphere_stage()
-
-	func _apply_atmosphere_stage() -> void:
-		var st := _resolve_active_stage()
-		var el_deg: float = float(st.get("sunElevationDeg", ASHFOX_ATMO_FALLBACK_SUN_EL_DEG))
-		var az_deg: float = float(st.get("sunAzimuthDeg", ASHFOX_ATMO_FALLBACK_SUN_AZ_DEG))
-		var daylight: float = clampf((el_deg + 6.0) / 24.0, 0.0, 1.0)
-		var light_el: float = el_deg if el_deg >= 0.0 else maxf(18.0, -el_deg + 10.0)
-		var az: float = deg_to_rad(az_deg)
-		var el: float = deg_to_rad(light_el)
-		var true_el: float = deg_to_rad(el_deg)
-		var light_dir := Vector3(sin(az) * cos(el), sin(el), cos(az) * cos(el)).normalized()
-		var sun_dir := Vector3(sin(az) * cos(true_el), sin(true_el), cos(az) * cos(true_el)).normalized()
-		var warmth: float = 1.0 - clampf((light_el - 12.0) / 42.0, 0.0, 1.0)
-		var sun_col := Color("#fff5e4").lerp(Color("#ffba73"), warmth * 0.72)
-		if daylight < 1.0:
-			sun_col = Color("#9ab0e6").lerp(sun_col, daylight)
-		var sun_int: float = lerpf(ASHFOX_ATMO_SUN_NIGHT_INTENSITY, ASHFOX_ATMO_SUN_DAY_INTENSITY + (1.0 - warmth) * 0.45, daylight)
-		var zenith := Color(str(st.get("skyColor", ASHFOX_ATMO_FALLBACK_SKY_COLOR))) * 0.94
-		var horizon := Color(str(st.get("horizonColor", ASHFOX_ATMO_FALLBACK_HORIZON_COLOR)))
-		var haze := Color(str(st.get("fogColor", ASHFOX_ATMO_FALLBACK_FOG_COLOR))).lerp(horizon, 0.32)
-		if _sun_light != null:
-			_sun_light.light_color = sun_col
-			_sun_light.light_energy = sun_int
-			_sun_light.look_at_from_position(light_dir * 200.0, Vector3.ZERO, Vector3.UP)
-		var aerial_sun_col := sun_col * (0.2 + 0.8 * daylight)
-		var fog_dens: float = maxf(0.0, float(st.get("fogDensity", ASHFOX_ATMO_FALLBACK_FOG_DENSITY))) * _active_weather_mult()
-		if _sky_mat != null:
-			_ensure_cloud_lut()
-			_sky_mat.set_shader_parameter("zenith_color", zenith)
-			_sky_mat.set_shader_parameter("horizon_color", horizon)
-			_sky_mat.set_shader_parameter("haze_color", haze)
-			_sky_mat.set_shader_parameter("ground_color", haze * 0.55)
-			_sky_mat.set_shader_parameter("sun_dir", sun_dir)
-			_sky_mat.set_shader_parameter("sun_color", aerial_sun_col)
-			_sky_mat.set_shader_parameter("cloud_cover", ASHFOX_ATMO_CLOUD_COVERAGE)
-		_flora_sun_dir = sun_dir
-		_push_flora_param("sun_dir", _flora_sun_dir)
-		_has_aerial_params = true
-		_aerial_sun_dir = sun_dir
-		_aerial_sun_color = aerial_sun_col
-		_aerial_sky_color = zenith
-		_aerial_horizon_color = horizon
-		_aerial_fog_color = haze
-		_aerial_fog_density = fog_dens
-		_push_aerial_params()
-		if _world_env != null and _world_env.environment != null:
-			var env := _world_env.environment
-			env.fog_enabled = true
-			env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-			env.fog_light_color = haze
-			env.fog_density = fog_dens
-			env.fog_aerial_perspective = 0.85
-			env.fog_sun_scatter = 0.35
-			env.fog_sky_affect = 0.72
-
 	func _apply_aerial_params_to_mat(sm: ShaderMaterial) -> void:
 		if sm == null or not is_instance_valid(sm):
 			return
@@ -348,6 +258,13 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("horizon_color", _aerial_horizon_color)
 		sm.set_shader_parameter("fog_color", _aerial_fog_color)
 		sm.set_shader_parameter("fog_density", _aerial_fog_density)
+		sm.set_shader_parameter("block_light_rgb", _rgb8(_look.blockLightRgb))
+		sm.set_shader_parameter("block_light_gain", _block_gain)
+		sm.set_shader_parameter("stage_light_scale", _stage_scale)
+		sm.set_shader_parameter("fog_height_falloff", _look.fogHeightFalloff)
+		sm.set_shader_parameter("fog_ref_y", manifest.get("waterLevel", 0))
+		var mist: Dictionary = _look.get("valleyMist", {})
+		sm.set_shader_parameter("valley_mist", Vector2(mist.get("altitude", 0), mist.get("density", 0) * 0.004))
 
 	func _push_aerial_to_list(mats: Array[ShaderMaterial]) -> void:
 		for i in range(mats.size() - 1, -1, -1):
@@ -542,73 +459,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			_refl_cam.far = minf(main_cam.far, ASHFOX_REFL_MAX_FAR_M)
 			_refl_cam.cull_mask = main_cam.cull_mask & ~_water_cull_mask & ~ASHFOX_REFL_DETAIL_MASK & ~AshfoxWorldBatch.ASHFOX_INTERIOR_PROP_MASK
 
-	static func build_terrain_texture_array(atlas_tex: Texture2D, cols: int, rows: int, tile_px: int, layer_count: int) -> Texture2DArray:
-		if atlas_tex == null or cols <= 0 or tile_px <= 0 or layer_count <= 0:
-			return null
-		var src := atlas_tex.get_image()
-		if src == null:
-			return null
-		src.decompress()
-		var slices: Array[Image] = []
-		for l in range(layer_count):
-			var x0 := (l % cols) * tile_px
-			var y0 := int(l / cols) * tile_px
-			var tile := Image.create(tile_px, tile_px, true, src.get_format())
-			if x0 + tile_px <= src.get_width() and y0 + tile_px <= src.get_height():
-				tile.blit_rect(src, Rect2i(x0, y0, tile_px, tile_px), Vector2i.ZERO)
-			tile.generate_mipmaps()
-			slices.append(tile)
-		var arr := Texture2DArray.new()
-		arr.create_from_images(slices)
-		return arr
-
-	static func _apply_terrain_arr_to_mat(sm: ShaderMaterial, base_arr: Texture2DArray, ormh_arr: Texture2DArray, norm_arr: Texture2DArray, orient_mask: Array, pom_scale: float, fade_end: float) -> void:
-		if sm == null:
-			return
-		sm.set_shader_parameter("base_arr", base_arr)
-		if ormh_arr != null:
-			sm.set_shader_parameter("ormh_arr", ormh_arr)
-		if norm_arr != null:
-			sm.set_shader_parameter("norm_arr", norm_arr)
-		if not orient_mask.is_empty():
-			sm.set_shader_parameter("orient_mask_bits", _pack_orient_mask_bits(orient_mask))
-		sm.set_shader_parameter("pom_scale", pom_scale)
-		sm.set_shader_parameter("pom_fade_end", fade_end)
-
-	static func bind_terrain_array(scope: Node, base_arr: Texture2DArray, ormh_arr: Texture2DArray, norm_arr: Texture2DArray, orient_mask: Array = [], pom_scale: float = ASHFOX_POM_SCALE, fade_end: float = ASHFOX_POM_FADE_END_M) -> void:
-		if scope == null or base_arr == null:
-			return
-		var stack: Array = [scope]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and not _is_water_mesh(cur):
-				var mat := (cur as MeshInstance3D).get_active_material(0)
-				if mat is ShaderMaterial:
-					_apply_terrain_arr_to_mat(mat as ShaderMaterial, base_arr, ormh_arr, norm_arr, orient_mask, pom_scale, fade_end)
-			for child in cur.get_children():
-				stack.append(child)
-
-	static func bind_terrain_pom(scope: Node, height_tex: Texture2D, pom_scale: float = ASHFOX_POM_SCALE, fade_end: float = ASHFOX_POM_FADE_END_M) -> void:
-		if scope == null or height_tex == null:
-			return
-		var stack: Array = [scope]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D and not _is_water_mesh(cur):
-				var mat := (cur as MeshInstance3D).get_active_material(0)
-				if mat is BaseMaterial3D:
-					var bm := mat as BaseMaterial3D
-					bm.heightmap_enabled = true
-					bm.heightmap_deep_parallax = true
-					bm.heightmap_texture = height_tex
-					bm.heightmap_scale = pom_scale
-				elif mat is ShaderMaterial:
-					var sm := mat as ShaderMaterial
-					sm.set_shader_parameter("height_tex", height_tex)
-					sm.set_shader_parameter("pom_scale", pom_scale)
-					sm.set_shader_parameter("pom_fade_end", fade_end)
-			for child in cur.get_children():
-				stack.append(child)
+# @ashfox:terrain
 
 	func _dispose_planar_water() -> void:
 		if _uw_fog_saved and _world_env != null and _world_env.environment != null:

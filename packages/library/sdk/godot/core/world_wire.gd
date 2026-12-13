@@ -99,6 +99,38 @@ class AshfoxWorldWire:
 			seen[key] = true
 		return ""
 
+	static func look_error(doc, nested: bool) -> String:
+		var label := "look" if nested else "atmosphere"
+		var err := _record_error(doc, RESOLVED_LOOK if nested else WORLD_ATMOSPHERE, label, true)
+		if err != "":
+			return err
+		var sections := {"grade": LOOK_GRADE, "bloom": LOOK_BLOOM, "clouds": LOOK_CLOUDS}
+		if doc.has("valleyMist"):
+			sections.valleyMist = LOOK_VALLEY_MIST
+		if nested:
+			sections.merge({"sky": LOOK_SKY, "sun": LOOK_SUN, "bounce": LOOK_BOUNCE, "fog": LOOK_FOG})
+		for key in sections:
+			err = _record_error(doc[key], sections[key], label + "." + key, true)
+			if err != "":
+				return err
+		var fog: String = doc.fog.color if nested else doc.fogColor
+		if fog.length() != 7 or not fog.begins_with("#") or not Color.html_is_valid(fog):
+			return label + " requires a #RRGGBB fog color"
+		var colors := [doc.grade.warmRgb, doc.grade.coolRgb, doc.blockLightRgb]
+		if nested:
+			colors.append_array([doc.sky.zenithRgb, doc.sky.horizonRgb, doc.sky.haloRgb, doc.bounce.groundRgb])
+		else:
+			colors.append(doc.groundBounceRgb)
+		for color in colors:
+			for channel in color:
+				if not _whole(channel, 0) or channel > 255:
+					return label + " requires sRGB bytes"
+		if doc.clouds.coverage < 0 or doc.clouds.coverage > 1:
+			return label + " cloud coverage outside [0,1]"
+		if doc.has("valleyMist") and (doc.valleyMist.density < 0 or doc.valleyMist.density > 1):
+			return label + " mist density outside [0,1]"
+		return ""
+
 	static func _stages_error(state) -> String:
 		if typeof(state) != TYPE_DICTIONARY:
 			return ""
@@ -119,6 +151,10 @@ class AshfoxWorldWire:
 		var err := _record_error(doc, MANIFEST, "manifest", true)
 		if err != "":
 			return err
+		if doc.has("atmosphere"):
+			err = look_error(doc.atmosphere, false)
+			if err != "":
+				return err
 		var size: float = float(doc["size"])
 		var span: float = float(doc["chunkSize"]) * float(doc["chunksPerAxis"])
 		if absf(span - size) > 1e-6 * size:

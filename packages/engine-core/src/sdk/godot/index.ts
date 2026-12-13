@@ -11,7 +11,8 @@ import { emitGodotHookSchemas } from './hookSchemas';
 import {
   buildGodotOffhandIkConsts,
   buildGodotRuntimeTuningConsts,
-  buildGodotSkyDefines,
+  buildBakeDefines,
+  buildFaceSamples,
   buildGodotTerrainArrDefines,
   buildGodotWaterDefines,
   buildGodotWetnessDefines,
@@ -31,42 +32,84 @@ const extractCrowdBase = (source: string): string =>
   );
 
 const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
-  const terrainArrShader = readSdkAdapterFile(
-    'godot',
-    major,
-    'shaders/ashfox_terrain_arr.gdshader',
-  ).replace('// @ashfox:tuning', buildGodotTerrainArrDefines());
+  const bake =
+    buildBakeDefines() +
+    '\n' +
+    readSdkAdapterFile('godot', major, 'shaders/light_bake.glsl').replace(
+      '// @face-samples',
+      buildFaceSamples(),
+    );
+  const direct = '\n' + readSdkAdapterFile('godot', major, 'shaders/direct_light.glsl');
+  const terrainArrShader =
+    readSdkAdapterFile('godot', major, 'shaders/ashfox_terrain_arr.gdshader').replace(
+      '// @ashfox:tuning',
+      buildGodotTerrainArrDefines() + '\n' + bake,
+    ) + direct;
   const wetDefines = buildGodotWetnessDefines();
   const floraShader = readSdkAdapterFile(
     'godot',
     major,
     'shaders/ashfox_world_foliage.gdshader',
   ).replace('// @ashfox:tuning', wetDefines);
-  const scatterShader = readSdkAdapterFile(
-    'godot',
-    major,
-    'shaders/ashfox_world_scatter.gdshader',
-  ).replace('// @ashfox:tuning', wetDefines);
+  const scatterShader =
+    readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader').replace(
+      '// @ashfox:tuning',
+      wetDefines + '\n' + bake,
+    ) + direct;
   const crowdBase = extractCrowdBase(
     readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
   ).replace('// @ashfox:tuning', wetDefines);
   return [
+    `const POINT_DEPTH := ${JSON.stringify(readSdkAdapterFile('godot', major, 'shaders/point_depth.gdshader'))}`,
     `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
     `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
     `const ASHFOX_WORLD_SCATTER_SHADER := ${JSON.stringify(scatterShader)}`,
     `const ASHFOX_TERRAIN_ARRAY_SHADER := ${JSON.stringify(terrainArrShader)}`,
-    'const ASHFOX_TERRAIN_POM_SHADER := ASHFOX_TERRAIN_ARRAY_SHADER',
   ].join('\n');
 };
 
+const composeCore = (name: string, parts: readonly string[]): string =>
+  parts.reduce(
+    (source, part) =>
+      injectRequiredMarker(
+        source,
+        `# @ashfox:${part}`,
+        readSdkCoreFile('godot', part + '.gd').trimEnd(),
+        name,
+      ),
+    readSdkCoreFile('godot', name),
+  );
+
+const composePointLights = (major: SdkMajor<'godot'>): string =>
+  ['point_rank', 'casters'].reduce(
+    (source, part) =>
+      injectRequiredMarker(
+        source,
+        `# @ashfox:${part}`,
+        readSdkCoreFile('godot', part + '.gd').trimEnd(),
+        'points.gd',
+      ),
+    readSdkAdapterFile('godot', major, 'points.gd'),
+  );
+
 const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
-  const waterAtmoSrc = readSdkCoreFile('godot', 'water_and_atmo_math.gd');
+  const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
   const worldBatch = godotSection(
-    readSdkCoreFile('godot', 'world_batch.gd'),
+    composeCore('world_batch.gd', ['accessors']),
     'batch',
     'world batch in world_batch.gd',
   );
-  let runtime = readSdkCoreFile('godot', 'manifest_and_stream.gd')
+  let runtime = composeCore('manifest_and_stream.gd', [
+    'runtime_nodes',
+    'world_handle',
+    'world_materials',
+    'world_chunks',
+    'world_queries',
+  ])
+    .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
+    .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
+    .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
+    .replace('\t# @ashfox:points', composePointLights(major))
     .replace('# @ashfox:life-models', godotLifeModels())
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts())
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
@@ -106,7 +149,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
 const composeGodotActor = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
   injectRequiredMarker(
     injectRequiredMarker(
-      readSdkCoreFile('godot', 'actor_core.gd'),
+      composeCore('actor_core.gd', ['actor_collision']),
       '# @ashfox:offhand-ik',
       buildGodotOffhandIkConsts(),
       'actor_core.gd',
@@ -124,17 +167,22 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   const hookSchemaLines = emitGodotHookSchemas(options?.hookSchemas ?? [], {
     ...(options?.classPrefix ? { classPrefix: options.classPrefix } : {}),
   });
-  const skyShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_sky.gdshader').replace(
-    '// @ashfox:tuning',
-    buildGodotSkyDefines(),
-  );
+  const skyShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_sky.gdshader');
   const waterShader = readSdkAdapterFile(
     'godot',
     major,
     'shaders/ashfox_world_water.gdshader',
   ).replace('// @ashfox:tuning', buildGodotWaterDefines());
   const adapterSrc = readSdkAdapterFile('godot', major, `adapter_${major}.gd`);
-  const runtimeRaw = composeGodotRuntime(major, adapterSrc);
+  const runtimeRaw = composeGodotRuntime(
+    major,
+    injectRequiredMarker(
+      adapterSrc,
+      '# @ashfox:terrain',
+      readSdkAdapterFile('godot', major, 'terrain.gd'),
+      'adapter',
+    ),
+  );
   const hookSuffix = hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '';
   const actorRaw = composeGodotActor(major, adapterSrc);
   return Object.freeze([

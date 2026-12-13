@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
+import { godotSchedule } from '../support/nativewire/godot';
 import { generateRuntimeSdk } from '../../src';
 
 const ASSET_IDS = ['creature.goblin', 'sfx.fire_loop'];
@@ -285,3 +287,44 @@ assert.match(
   /asset_updated\.emit\(parsed\)/,
 );
 assert.match(bodyOf(gdRuntime, 'func _process_hot_reload_payload('), /_request_latest_event\(\)/);
+
+const schedule = godotSchedule(gdRuntime);
+const { light, initialActivation } = vectors;
+for (const { min, max, mask } of vectors.intersections) {
+  assert.equal(schedule.face_mask(light.position, light.radius, { position: min, end: max }), mask);
+}
+for (const id of initialActivation.lights) schedule.activate(id, light.position, light.radius, 0);
+for (const { frame, jobs, fade } of initialActivation.frames) {
+  const plan = schedule.plan(frame, initialActivation.budget);
+  assert.deepEqual(
+    plan.map((j) => [j.light, j.face]),
+    jobs,
+  );
+  for (const job of plan) schedule.complete(job, frame);
+  assert.deepEqual(
+    initialActivation.lights.map((id) => schedule.fade(id, frame)),
+    fade,
+  );
+}
+schedule.invalidate({ position: [2, 0, 0], end: [3, 1, 1] }, 7);
+assert.deepEqual(
+  schedule.plan(7, 2).map((j) => [j.light, j.face]),
+  [
+    [3, 0],
+    [4, 0],
+  ],
+);
+assert.match(gdRuntime, /_schedule.plan\(frame, _tier.pointShadowFacesPerFrame\)/);
+assert.match(gdRuntime, /_tier.shadowedPointLights/);
+assert.match(gdRuntime, /_tier.maxPointLights/);
+assert.match(gdRuntime, /attrs.has\("_LIGHT_ST"\)[\s\S]+arrays\[Mesh.ARRAY_CUSTOM3\] = bake/);
+for (const name of ['ASHFOX_TERRAIN_ARRAY_SHADER', 'ASHFOX_WORLD_SCATTER_SHADER']) {
+  const shader = JSON.parse(gdRuntime.split(`const ${name} := `)[1]!.split('\n')[0]!);
+  assert.match(shader, /void vertex\(\) \{\s+baked_light = ashfoxBake\(CUSTOM3\)/);
+  assert.match(shader, /baked_light.a \* block_light_rgb \* block_light_gain/);
+  assert.match(shader, /point_visibility\(v_wet_world_pos/);
+}
+assert.match(gdRuntime, /set_shader_parameter\("pom_shadow_steps", _tier.pomShadowSteps\)/);
+assert.match(gdRuntime, /d > 0.05/);
+assert.match(gdRuntime, /min\(ATTENUATION, sun_transmission\)/);
+assert.match(gdRuntime, /ashfoxPomAo\(ormh.r\)/);

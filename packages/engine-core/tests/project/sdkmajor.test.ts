@@ -160,14 +160,18 @@ const countLines = (rel: string): number =>
 assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/godot/v4')), false);
 assert.equal(fs.existsSync(path.join(REPO_ROOT, 'packages/library/sdk/unity/v6')), false);
 
-const godotCoreLoc = [
-  'packages/library/sdk/godot/core/manifest_and_stream.gd',
-  'packages/library/sdk/godot/core/water_and_atmo_math.gd',
-  'packages/library/sdk/godot/core/actor_core.gd',
-  'packages/library/sdk/godot/core/world_batch.gd',
-  'packages/library/sdk/godot/core/world_wire.gd',
-].reduce((sum, rel) => sum + countLines(rel), 0);
-const godotAdapterLoc = countLines('packages/library/sdk/godot/adapters/v4/adapter_v4.gd');
+const gdSources = (folder: string) => {
+  const dir = 'packages/library/sdk/godot/' + folder;
+  return fs
+    .readdirSync(path.join(REPO_ROOT, dir))
+    .filter((name) => name.endsWith('.gd'))
+    .map((name) => dir + '/' + name);
+};
+const godotCoreFiles = gdSources('core');
+const godotAdapters = gdSources('adapters/v4');
+for (const file of [...godotCoreFiles, ...godotAdapters]) assert.ok(countLines(file) <= 500, file);
+const godotCoreLoc = godotCoreFiles.reduce((sum, rel) => sum + countLines(rel), 0);
+const godotAdapterLoc = godotAdapters.reduce((sum, rel) => sum + countLines(rel), 0);
 assert.ok(
   godotAdapterLoc / (godotCoreLoc + godotAdapterLoc) <= 0.15,
   `Godot v4 adapter bridge must stay <= 15% of Godot SDK LOC (${godotAdapterLoc}/${godotCoreLoc + godotAdapterLoc})`,
@@ -187,13 +191,6 @@ assert.ok(
 );
 
 // Layer 2 core must remain free of version-specific rendering/binding APIs owned by Layer 3 adapters.
-const godotCoreFiles = [
-  'packages/library/sdk/godot/core/manifest_and_stream.gd',
-  'packages/library/sdk/godot/core/water_and_atmo_math.gd',
-  'packages/library/sdk/godot/core/actor_core.gd',
-  'packages/library/sdk/godot/core/world_batch.gd',
-  'packages/library/sdk/godot/core/world_wire.gd',
-];
 const GODOT_FORBIDDEN_CORE_API =
   /\bset_shader_parameter\s*\(|SubViewport\.(?:UPDATE_|new\b)|render_target_update_mode|\benv\.fog_(?:enabled|light_color|density)\b/;
 for (const rel of godotCoreFiles) {

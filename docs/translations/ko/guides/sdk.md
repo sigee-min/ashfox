@@ -25,7 +25,7 @@ npx --no-install ashfox build .ashfoxworkspace --sdk three,unity,godot --json
 | ------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `three` | `ashfox-three.ts`                                                                                  | `GLTFLoader` + `MeshoptDecoder`, `ashfoxTier`/`ashfoxLod` -> `THREE.LOD`, `KHR_materials_unlit` 및 `ashfoxBlendMode` -> 공유 스트레이트 알파 블렌드 표(`additive` -> `THREE.AdditiveBlending`, `blend`/`premul` -> `THREE.NormalBlending`), `.hooks.json` 앵커/콜라이더, 프레임 정확도 `ashfoxCues` (`vfx` 풀링, `loopStartSample`/`loopEndSample` 기반 풀링 WebAudio 3D `PositionalAudio`와 `stream` 변형의 미디어 요소 스트리밍, `onCue` 월드 좌표 전달), 지오메트리/머티리얼/텍스처를 공유하는 스켈레톤 안전 복제 기반 URL별 glTF 템플릿 캐시, `spawnInstanced()` 및 GPU-BAT `createCrowd()` 군중 렌더링, 야외 하늘·구름·Rayleigh-Mie 산란·CSM 대기 효과 및 FBO에 직접 렌더링하는 ACES/블룸/비네트 후처리 파이프라인(`createAshfoxWorldAtmosphere`, `createAshfoxWorldPost`), `getStats()` |
 | `unity` | `AshfoxRuntime.cs`, `AshfoxAssetActor.cs`, `AshfoxWorldWater.shader`, `AshfoxWorldSky.shader`      | `MonoBehaviour` 매니페스트/훅/VFX 로더, `RegisterVfxPrefab` 시 `.vfx.json` 블렌드 모드를 VFX 프리팹 머티리얼에 적용(`_SrcBlend`/`_DstBlend`), Unity 좌표계(`AshfoxGltfSpace`) 기준 `CapsuleCollider`/`BoxCollider` 자동 부착, 스펙 기반 수명의 VFX 풀링(`RegisterVfxPrefab`, `StopVfx`), `AudioSource` 3D 재생, GLB 클립 extras 기반 큐·루프 재생(`RegisterModelGlb`), `CreateCrowd()` (`AshfoxCrowdBatch` RGBAHalf BAT 인스턴싱 + `CrowdSkinShaderSource`), `ConfigureWorldAtmosphere` / `ConfigureWorldPostVolume` (하늘 돔, 적운, CSM, Trilight GI, URP ACES/블룸/비네트)                                                                                                                                                                                                                  |
-| `godot` | `ashfox_runtime.gd`, `ashfox_actor.gd`, `ashfox_world_water.gdshader`, `ashfox_world_sky.gdshader` | Godot 4 `Node3D` 래퍼, GLB 클립 extras로 구동하는 `AnimationPlayer`(`register_model_glb`), 풀링된 VFX 머티리얼에 `.vfx.json` 블렌드 모드 적용(`BLEND_MODE_ADD`/`MIX`, unshaded), GLB `anchor_` 노드, 본을 따라가는 히트존 `Area3D`, `CollisionShape3D`, 스펙 기반 수명의 VFX 풀링(`register_vfx_scene`, `stop_vfx`), `AudioStreamPlayer3D` (`LOOPSTART`/`LOOPLENGTH`), `cue_triggered` 시그널, `create_crowd()` (`MultiMeshInstance3D` + RGBA16F BAT 셰이더), `configure_world_atmosphere` (하늘/적운, 4분할 CSM, 대기 원근 안개, SSAO, 글로우, ACES `WorldEnvironment`)                                                                                                                                                                                                                      |
+| `godot` | `ashfox_runtime.gd`, `ashfox_actor.gd`, `ashfox_world_water.gdshader`, `ashfox_world_sky.gdshader` | Godot 4 `Node3D` 래퍼, GLB 클립 extras로 구동하는 `AnimationPlayer`(`register_model_glb`), 풀링된 VFX 머티리얼에 `.vfx.json` 블렌드 모드 적용(`BLEND_MODE_ADD`/`MIX`, unshaded), GLB `anchor_` 노드, 본을 따라가는 히트존 `Area3D`, `CollisionShape3D`, 스펙 기반 수명의 VFX 풀링(`register_vfx_scene`, `stop_vfx`), `AudioStreamPlayer3D` (`LOOPSTART`/`LOOPLENGTH`), `cue_triggered` 시그널, `create_crowd()` (`MultiMeshInstance3D` + RGBA16F BAT 셰이더), `configure_world_atmosphere` (하늘/적운, 단계별 CSM, 높이 안개, SSAO/SSIL, 글로우, ACES `WorldEnvironment`)                                                                                                                                                                                                                      |
 
 ## Three.js 빠른 시작
 
@@ -73,11 +73,11 @@ runtime.update(dt);
 - **VFX 수명**: 각 VFX는 `.vfx.json` 스펙과 함께 등록합니다(`RegisterVfxPrefab(id, prefab, spec)` / `register_vfx_scene(id, scene, spec)`). 생성된 인스턴스는 클립을 처음부터 재생하고, `once`는 `durationSeconds` 뒤 풀로 돌아가며, `loop`는 `StopVfx` / `stop_vfx`를 호출할 때까지 유지됩니다.
 - **Unity 좌표**: glTFast와 UnityGLTF는 X를 반전해 glTF를 가져옵니다. `AshfoxGltfSpace`는 `assets.json`, `.hooks.json`, `.world.json`에서 읽는 모든 위치에 같은 규칙을 적용합니다. 월드 쿼리는 Unity 좌표를 받고 돌려주며, 야간 조명 `position` 같은 원본 매니페스트 배열은 glTF 좌표 그대로입니다.
 
-**Three.js 월드 점광원 그림자:** 품질 단계는 프레임마다 다시 렌더링할 큐브 맵 면 수를 제한합니다
+**Three.js와 Godot 월드 점광원 그림자** 품질 단계는 프레임마다 다시 렌더링할 큐브 맵 면 수를 제한합니다
 (mobile 0, balanced 2, high 3, ultra 6). 정적인 면은 재사용하고, 이동하거나 스트리밍 또는 LOD가
 변경된 그림자 투사체는 광원 반경 안에서 이전 또는 새 경계와 교차하는 면만 무효화합니다.
 새로 활성화된 큐브 맵을 우선 처리하고 여섯 면이 모두 렌더링된 뒤 그림자를 점차 표시합니다. 렌더링 전에
-프레임당 한 번 월드를 업데이트합니다. Unity와 Godot는 네이티브 점광원 그림자 백엔드가 구현되면
+프레임당 한 번 월드를 업데이트합니다. Unity는 네이티브 점광원 그림자 백엔드가 구현되면
 공통 스케줄링 규칙을 적용할 예정입니다.
 
 ## Unity C# 연동
@@ -105,6 +105,20 @@ public class EncounterSpawner : MonoBehaviour
 ```
 
 ## Godot 4 GDScript 연동
+
+지오메트리를 등록하기 전에 `runtime.load_world(path, "high")`로 품질 단계를 지정합니다.
+기본값은 `balanced`입니다. Forward+ 뷰포트에서 생성된 하늘 셰이더를
+`world.configure_world_atmosphere(sun, environment, sky_shader)`에 전달합니다.
+월드는 `atmosphere`를 사용합니다. GLB 미리보기에서는 먼저 `world.apply_glb_look(bytes)`로
+`extras.ashfox.look`을 선택합니다. 잘못된 레코드는 현재 설정을 변경하지 않습니다.
+프레임마다 `runtime.update(delta, camera)`를 한 번 호출합니다.
+
+`register_chunk` 또는 `register_structure`에 원본 GLB 바이트를 전달합니다.
+임포터는 `_SKY_EDGE.y` 노출을 CUSTOM0에 저장하고 CUSTOM1/2는 물에 사용하며 원본
+`_LIGHT_ST`를 CUSTOM3에 복사합니다. 정점 셰이더는 보간 전에 x의 반사광 색을 풀고
+y를 실내 등불 등 블록 조명에 사용합니다. `world.bind_terrain_atlases`에 지형 재질의
+`ashfoxTerrainArray`와 기본색, ORMH, 노멀 텍스처를 전달하면 현재 지형과 새로 로드한
+지형에 레이어별 깊이와 단계별 스텝 수가 적용됩니다. 모바일에서는 요철과 SSAO/SSIL이 꺼집니다.
 
 ```gdscript
 extends Node3D

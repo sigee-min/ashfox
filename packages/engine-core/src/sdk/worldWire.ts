@@ -29,7 +29,7 @@ interface WireRuleRow {
 /** One projected table: its host constant name and ordered rule rows. */
 type WireTableRows = readonly (readonly [string, readonly WireRuleRow[]])[];
 
-const tableRows = (tables: Readonly<Record<string, WireTable>>): WireTableRows =>
+export const tableRows = (tables: Readonly<Record<string, WireTable>>): WireTableRows =>
   Object.entries(tables).map(([name, table]) => [
     name,
     Object.entries(table).map(([key, rule]) => ({

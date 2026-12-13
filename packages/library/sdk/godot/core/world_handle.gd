@@ -1,0 +1,147 @@
+class AshfoxWorldHandle:
+	var life_models: Dictionary = {}
+	var manifest: Dictionary = {}
+	var base_dir: String = ""
+	var root: Node3D = null
+	var active_time_stage: String = ""
+	var active_weather: String = "clear"
+	var _chunks: Dictionary = {}
+	var _settlement_nodes: Array = []
+	var _cloud_lut: ImageTexture = null
+	var _has_collider_focus: bool = false
+	var _collider_focus: Vector3 = Vector3.ZERO
+	var _water_material: Material = null
+	var _water_time: float = 0.0
+	var _flora_time: float = 0.0
+	var _flora_sun_dir: Vector3
+	var _has_aerial_params := false
+	var _aerial_sun_dir: Vector3
+	var _aerial_sun_color: Color
+	var _aerial_sky_color: Color
+	var _aerial_horizon_color: Color
+	var _aerial_fog_color: Color
+	var _aerial_fog_density: float
+	var _wet_rain_intensity: float = 0.0
+	var _wet_target_rain: float = 0.0
+	var _wet_surface: float = 0.0
+	var _wet_puddle: float = 0.0
+	var _wet_ripple_time: float = 0.0
+	var _wet_reflection_tier: String = "puddle_env"
+	var _shore_tex: ImageTexture = null
+	var _shore_bounds: Vector4 = Vector4.ZERO
+	var _shore_range: Vector4 = Vector4(0.0, 1.0, 0.0, 0.0)
+	var _bound_crowds: Array = []
+	var _bound_actors: Array = []
+	var _shelter_grids: Dictionary = {}
+	var _chunk_meta_by_key: Dictionary = {}
+	var _disposed: bool = false
+	var _sun_light: DirectionalLight3D = null
+	var _world_env: WorldEnvironment = null
+	var _sky_mat: ShaderMaterial = null
+	var _sky_time: float = 0.0
+	var _refl_viewport: SubViewport = null
+	var _refl_cam: Camera3D = null
+	var _water_plane_y: float = 0.0
+	var _refl_downsample: int = 2
+	var _water_cull_mask: int = 2
+	var _water_meshes: Array[MeshInstance3D] = []
+	var _water_shader_mats: Array[ShaderMaterial] = []
+	var _water_base_mats: Array[BaseMaterial3D] = []
+	var _water_mat_seen: Dictionary = {}
+	var _flora_meshes: Array[MeshInstance3D] = []
+	var _flora_mats: Array[ShaderMaterial] = []
+	var _flora_mat_seen: Dictionary = {}
+	var _terrain_arr_mats: Array[ShaderMaterial] = []
+	var _terrain_mat_seen: Dictionary = {}
+	var _shared_chunk_mats: Dictionary = {}
+	var _chunk_cached_nodes: Dictionary = {}
+	var _shared_base_arr: Texture2DArray = null
+	var _shared_ormh_arr: Texture2DArray = null
+	var _shared_norm_arr: Texture2DArray = null
+	var _water_grid_y: PackedFloat32Array = PackedFloat32Array()
+	var _water_grid_w: int = 0
+	var _has_water_grid: bool = false
+	var _has_cached_refl: bool = false
+	var _last_refl_pos: Vector3 = Vector3.ZERO
+	var _last_refl_quat: Quaternion = Quaternion.IDENTITY
+	var _last_refl_water_y: float = 0.0
+	var _refl_skip_frames: int = 0
+	var _uw_fog_saved: bool = false
+	var _saved_fog_enabled: bool = false
+	var _saved_fog_color: Color = Color.WHITE
+	var _saved_fog_density: float = 0.0012
+
+	func _init(data: Dictionary, dir_path: String, parent_node: Node) -> void:
+		manifest = data
+		for cm in manifest.get("chunks", []):
+			_chunk_meta_by_key["%d_%d" % [int(cm["cx"]), int(cm["cz"])]] = cm
+		base_dir = dir_path
+		root = Node3D.new()
+		root.name = "world_" + str(data.get("id", "world"))
+		if parent_node != null:
+			parent_node.add_child(root)
+		active_time_stage = str(data.get("worldState", {}).get("defaultStage", ""))
+
+	func _find_chunk_meta(cx: int, cz: int) -> Dictionary:
+		return _chunk_meta_by_key.get("%d_%d" % [cx, cz], {})
+
+	func _attach_chunk_colliders(cx: int, cz: int, node: Node3D, height_bin: PackedByteArray) -> StaticBody3D:
+		if node == null:
+			return null
+		var meta := _find_chunk_meta(cx, cz)
+		if meta.is_empty():
+			return null
+		var body := StaticBody3D.new()
+		body.name = "AshfoxColliders"
+		for b in meta.get("boxColliders", []):
+			var bmin: Array = b.get("min", [])
+			var bmax: Array = b.get("max", [])
+			if bmin.size() < 3 or bmax.size() < 3:
+				continue
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(absf(float(bmax[0]) - float(bmin[0])), absf(float(bmax[1]) - float(bmin[1])), absf(float(bmax[2]) - float(bmin[2])))
+			var cs := CollisionShape3D.new()
+			cs.shape = shape
+			cs.position = Vector3((float(bmin[0]) + float(bmax[0])) * 0.5, (float(bmin[1]) + float(bmax[1])) * 0.5, (float(bmin[2]) + float(bmax[2])) * 0.5)
+			body.add_child(cs)
+		var fmt: Dictionary = manifest["heightBin"]
+		var n: int = int(fmt["samplesPerAxis"])
+		if n > 1 and height_bin.size() >= n * n * 2:
+			var dmin: float = float(fmt["decodeMin"])
+			var span: float = float(fmt["decodeMax"]) - dmin
+			var spacing: float = float(fmt["spacing"])
+			var data := PackedFloat32Array()
+			data.resize(n * n)
+			for i in range(n * n):
+				data[i] = dmin + (float(height_bin.decode_u16(i * 2)) / 65535.0) * span
+			var hm := HeightMapShape3D.new()
+			hm.map_width = n
+			hm.map_depth = n
+			hm.map_data = data
+			var hcs := CollisionShape3D.new()
+			hcs.shape = hm
+			var half_w: float = float(manifest["size"]) * 0.5
+			var chunk_s: float = float(manifest["chunkSize"])
+			hcs.position = Vector3(-half_w + (float(cx) + 0.5) * chunk_s, 0.0, -half_w + (float(cz) + 0.5) * chunk_s)
+			hcs.scale = Vector3(spacing, 1.0, spacing)
+			body.add_child(hcs)
+		if body.get_child_count() > 0:
+			node.add_child(body)
+			return body
+		body.free()
+		return null
+
+	static func _is_under_interior_props(n: Node, stop: Node) -> bool:
+		return AshfoxWorldBatch.is_under_role(n, stop, "interior_props")
+
+	static func _is_horizon_or_lod2(mi: MeshInstance3D) -> bool:
+		return AshfoxWorldBatch.is_under_lod_tier(mi, null, 2) or AshfoxWorldBatch.is_under_role(mi, null, "horizon") or AshfoxWorldBatch.has_no_shadow_extra(mi)
+
+	static func _canonical_mat_key(mi: MeshInstance3D, mat: Material) -> String:
+		var mname: String = mat.resource_name if mat != null and not mat.resource_name.is_empty() else ""
+		if mname.is_empty():
+			return ""
+		var lod12: bool = AshfoxWorldBatch.is_under_lod_tier(mi, null, 1) or AshfoxWorldBatch.is_under_lod_tier(mi, null, 2)
+		return mname + ("|lod12" if lod12 else "|lod0")
+
+	# @ashfox:water-grid

@@ -56,12 +56,15 @@ const loadSpecContract = () => {
       'packages/library/sdk/spec/ambient.ts',
       VOLUMETRIC,
     ),
-    atmo: keySpec(
-      'WORLD_ATMO_TUNING',
-      'AtmoTuningSpec',
-      'packages/library/sdk/spec/atmo.ts',
-      WORLD_ATMO_TUNING,
-    ),
+    atmo: {
+      godotProjection: WORLD_ATMO_TUNING,
+      ...keySpec(
+        'WORLD_ATMO_TUNING',
+        'AtmoTuningSpec',
+        'packages/library/sdk/spec/atmo.ts',
+        WORLD_ATMO_TUNING,
+      ),
+    },
     water: keySpec(
       'WORLD_WATER_TUNING',
       'WaterTuningSpec',
@@ -79,12 +82,15 @@ const loadSpecContract = () => {
       source: 'WETNESS_UNIFORMS',
       symbols: Object.values(WETNESS_UNIFORMS),
     },
-    look: keySpec(
-      'LOOK_QUALITY_TIERS',
-      'LookQualitySpec',
-      'packages/library/sdk/spec/look.ts',
-      LOOK_QUALITY_TIERS.balanced,
-    ),
+    look: {
+      godotProjection: LOOK_QUALITY_TIERS,
+      ...keySpec(
+        'LOOK_QUALITY_TIERS',
+        'LookQualitySpec',
+        'packages/library/sdk/spec/look.ts',
+        LOOK_QUALITY_TIERS.balanced,
+      ),
+    },
     surfaceClasses: keySpec(
       'SURFACE_CLASSES',
       'SurfaceClassesSpec',

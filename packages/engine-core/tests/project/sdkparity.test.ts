@@ -300,18 +300,14 @@ assert.equal(csRuntime.includes('StampWaterBoundsToGrid'), false);
 assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);
 assert.equal(gdRuntime.includes('_stamp_water_aabb'), false);
 
-// #696 and #697 will adopt these functions. Until then only generated blocks may reference them.
 const pomKernel = readRepo('packages/library/sdk/shader-core/terrainPom.core.glsl');
 const pomFunctions = [...pomKernel.matchAll(/(?:float|vec2) (ashfoxPom\w+)\(/g)];
 assert.ok(pomFunctions.length >= 7);
 for (const shader of [csTerrainArr, gdTerrainArr]) {
-  const outside = shader.replace(
-    /\/\/ @ashfox:generated-start terrainPom[\s\S]*?\/\/ @ashfox:generated-end terrainPom/,
-    '',
-  );
+  const outside = shader.split('@ashfox:generated-end terrainPom')[1]!;
   for (const [, name] of pomFunctions) {
-    assert.ok(shader.includes(name!));
-    assert.ok(!outside.includes(name!), name);
+    if (name === 'ashfoxPomTransmissionFloor') continue;
+    assert.equal(outside.includes(name!), shader === gdTerrainArr, name);
   }
 }
 

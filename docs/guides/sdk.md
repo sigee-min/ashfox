@@ -25,7 +25,7 @@ Generated files are written deterministically to `<build.directory>/sdk/`:
 | --- | --- | --- |
 | `three` | `ashfox-three.ts` | `GLTFLoader` + `MeshoptDecoder`, `ashfoxTier`/`ashfoxLod` -> `THREE.LOD`, `KHR_materials_unlit` & `ashfoxBlendMode` -> one shared straight-alpha blend table (`additive` -> `THREE.AdditiveBlending`, `blend`/`premul` -> `THREE.NormalBlending`), `.hooks.json` anchors & colliders, frame-accurate `ashfoxCues` (`vfx` pooling, pooled WebAudio 3D `PositionalAudio` w/ `loopStartSample`/`loopEndSample` and media-element streaming for `stream` variants, `onCue` world position), per-URL glTF template cache with skeleton-safe clones sharing geometry/materials/textures, `spawnInstanced()` & GPU-BAT `createCrowd()` instanced crowds, outdoor sky/cloud/Rayleigh-Mie/CSM atmosphere + direct-FBO ACES/bloom/vignette post pipeline (`createAshfoxWorldAtmosphere`, `createAshfoxWorldPost`), `getStats()` |
 | `unity` | `AshfoxRuntime.cs`, `AshfoxAssetActor.cs`, `AshfoxWorldWater.shader`, `AshfoxWorldSky.shader` | `MonoBehaviour` manifest/hooks/VFX loader, `.vfx.json` blend modes applied to VFX prefab materials on `RegisterVfxPrefab` (`_SrcBlend`/`_DstBlend`), `CapsuleCollider`/`BoxCollider` attachment in Unity space (`AshfoxGltfSpace`), spec-timed VFX pool (`RegisterVfxPrefab`, `StopVfx`), `AudioSource` 3D playback, GLB clip-extras cue and loop playback (`RegisterModelGlb`), `CreateCrowd()` (`AshfoxCrowdBatch` RGBAHalf BAT instancing + `CrowdSkinShaderSource`), `ConfigureWorldAtmosphere` / `ConfigureWorldPostVolume` (sky dome, cumulus clouds, CSM, Trilight GI, URP ACES/Bloom/Vignette) |
-| `godot` | `ashfox_runtime.gd`, `ashfox_actor.gd`, `ashfox_world_water.gdshader`, `ashfox_world_sky.gdshader` | Godot 4 `Node3D` wrapper with `AnimationPlayer` driven by GLB clip extras (`register_model_glb`), `.vfx.json` blend modes applied to pooled VFX materials (`BLEND_MODE_ADD`/`MIX`, unshaded), GLB `anchor_` nodes, bone-following hitzone `Area3D`s, `CollisionShape3D`, spec-timed VFX pool (`register_vfx_scene`, `stop_vfx`), `AudioStreamPlayer3D` (`LOOPSTART`/`LOOPLENGTH`), `cue_triggered` signal, `create_crowd()` (`MultiMeshInstance3D` + RGBA16F BAT shader), and `configure_world_atmosphere` (sky/cumulus clouds, 4-split CSM, aerial perspective fog, SSAO, glow, ACES `WorldEnvironment`) |
+| `godot` | `ashfox_runtime.gd`, `ashfox_actor.gd`, `ashfox_world_water.gdshader`, `ashfox_world_sky.gdshader` | Godot 4 `Node3D` wrapper with `AnimationPlayer` driven by GLB clip extras (`register_model_glb`), `.vfx.json` blend modes applied to pooled VFX materials (`BLEND_MODE_ADD`/`MIX`, unshaded), GLB `anchor_` nodes, bone-following hitzone `Area3D`s, `CollisionShape3D`, spec-timed VFX pool (`register_vfx_scene`, `stop_vfx`), `AudioStreamPlayer3D` (`LOOPSTART`/`LOOPLENGTH`), `cue_triggered` signal, `create_crowd()` (`MultiMeshInstance3D` + RGBA16F BAT shader), and `configure_world_atmosphere` (sky/cumulus clouds, tiered CSM, height fog, SSAO/SSIL, glow, ACES `WorldEnvironment`) |
 
 ## Three.js quickstart
 
@@ -73,12 +73,11 @@ All three SDKs follow the same rules, so one asset behaves the same in every eng
 - **VFX lifetime**: register each VFX with its `.vfx.json` spec (`RegisterVfxPrefab(id, prefab, spec)` / `register_vfx_scene(id, scene, spec)`). Spawned instances restart their clip, `once` instances return to the pool after `durationSeconds`, and `loop` instances live until `StopVfx` / `stop_vfx`.
 - **Unity coordinates**: glTFast and UnityGLTF import glTF by negating X. `AshfoxGltfSpace` applies the same rule to every position read from `assets.json`, `.hooks.json` and `.world.json`: world queries take and return Unity-space positions, while raw manifest arrays such as night-light `position` stay in glTF space.
 
-**Three.js world point shadows:** the quality tier limits dirty cube-face renders per frame (mobile
+**Three.js and Godot world point shadows** the quality tier limits dirty cube-face renders per frame (mobile
 0, balanced 2, high 3, ultra 6). Static faces are reused; moving or streamed/LOD-changed casters
 invalidate only the faces their old or new bounds intersect within the light radius. Newly
 activated cubes are prioritized and their shadows fade in once all six faces have rendered. Call the world update once
-per frame before rendering. The shared scheduling rule is staged for Unity and Godot pending
-their native point-shadow backends.
+per frame before rendering. Unity adoption remains staged.
 
 ## Unity C# integration
 
@@ -105,6 +104,19 @@ public class EncounterSpawner : MonoBehaviour
 ```
 
 ## Godot 4 GDScript integration
+
+Pass the tier to `runtime.load_world(path, "high")` before registering geometry.
+The default is `balanced`. Call `world.configure_world_atmosphere(sun, environment, sky_shader)`
+with the generated sky shader and a Forward+ viewport. The world supplies `atmosphere`.
+For a GLB preview, call `world.apply_glb_look(bytes)` first to select `extras.ashfox.look`.
+Invalid records leave the active look unchanged. Call `runtime.update(delta, camera)` once per frame.
+
+Pass original GLB bytes to `register_chunk` or `register_structure`. The importer preserves
+`_SKY_EDGE.y` exposure in CUSTOM0, reserves CUSTOM1/2 for water, and copies raw `_LIGHT_ST`
+to CUSTOM3. The vertex shader unpacks bounce tint from x before interpolation. The y component
+drives block light, including interior lamps. Supply the terrain material's `ashfoxTerrainArray`
+and base, ORMH and normal textures to `world.bind_terrain_atlases`. The runtime binds layer depths
+and tier step counts to current and newly streamed terrain. Mobile disables relief and SSAO/SSIL.
 
 ```gdscript
 extends Node3D
