@@ -256,6 +256,9 @@ for (const [target, into, expected] of [
   ['oak_stairs[facing=east]', 'air', 'air'],
   ['anvil[facing=east]', 'chipped_anvil', 'chipped_anvil[facing=east]'],
   ['anvil[facing=east]', 'chipped_anvil[facing=west]', 'chipped_anvil[facing=west]'],
+  ['chain[axis=x]', 'end_rod', 'end_rod'],
+  ['end_rod[facing=up]', 'chain', 'chain'],
+  ['wall_torch[facing=east]', 'torch', 'torch'],
   ['oak_log[axis=x]', 'stone', 'stone'],
   ['oak_log[axis=x]', 'birch_log', 'birch_log[axis=x]'],
   [

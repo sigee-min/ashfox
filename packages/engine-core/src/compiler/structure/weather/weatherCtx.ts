@@ -1,4 +1,4 @@
-import { describeBlockState } from '../tiles/blocks';
+import { describeBlockState, type BlockShapeKind } from '../tiles/blocks';
 import type { IntVec3 } from '../../../project/structure/contract';
 import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -93,6 +93,23 @@ export const matchesOptionalTarget = (
   return fallbackCheck(name);
 };
 
+// Only properties common to every block with the shape can transfer by shape alone.
+const connections = ['north', 'east', 'south', 'west', 'waterlogged'];
+const sharedProperties: Partial<Record<BlockShapeKind, readonly string[]>> = {
+  stair: ['facing', 'half', 'shape', 'waterlogged'],
+  fence: connections,
+  pane: connections,
+  wall: [...connections, 'up'],
+  door: ['facing', 'half', 'hinge', 'open', 'powered'],
+  trapdoor: ['facing', 'half', 'open', 'powered', 'waterlogged'],
+  lantern: ['hanging', 'waterlogged'],
+  bed: ['facing', 'occupied', 'part'],
+  chest: ['facing', 'type', 'waterlogged'],
+  ladder: ['facing', 'waterlogged'],
+  campfire: ['facing', 'lit', 'signal_fire', 'waterlogged'],
+  anvil: ['facing'],
+};
+
 const compatibleKeys = (
   actual: ReturnType<typeof parseBlockState>,
   name: string,
@@ -104,8 +121,8 @@ const compatibleKeys = (
   // Full cubes share geometry across unrelated states. Only shared traits carry properties.
   if (dest.pillar && source.pillar) return ['axis'];
   if (dest.interact === 'furnace' && source.interact === 'furnace') return ['facing', 'lit'];
-  if (dest.shape === 'full' || (dest.shape === 'slab' && dest.furniture)) return [];
-  return Object.keys(actual.properties);
+  if (dest.shape === 'slab' && !dest.furniture && !source.furniture) return ['type', 'waterlogged'];
+  return sharedProperties[dest.shape] ?? [];
 };
 
 export const replaceWithPreservedProps = (actualState: string, intoState: string): string => {
