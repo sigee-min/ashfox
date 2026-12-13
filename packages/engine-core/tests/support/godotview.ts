@@ -6,7 +6,7 @@ import vectors from '../../../library/sdk/spec/ambience.vectors.json';
 import { WORLD_AMBIENCE_TUNING } from '../../../library/sdk/spec/ambience';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import { evaluateKernel } from './glslkernel';
-import { godotAmbience } from './nativewire/godot';
+import { godotAmbience, godotStops } from './nativewire/godot';
 import { WORLD_WIRE_FIXTURE } from '../project/worldwirefix';
 import { baseAtmosphere, NOON, testCamera } from './worldatmo';
 
@@ -36,6 +36,48 @@ function ambienceVectors() {
   for (const v of vectors.crossfadeAlpha)
     near(math.alpha(v.dtSeconds, v.crossfadeSeconds), v.expected);
 }
+function loadedRooms() {
+  const adjacent = vectors.crossEnclosureOcclusion.find(
+    (v) => v.listenerEnclosure === 0 && v.emitterEnclosure === 1,
+  )!;
+  const rooms = adjacent.enclosures.slice(0, 2);
+  // Box JSON numbers so Array.has distinguishes them from integer indices until int() runs.
+  const parsed: object[] = JSON.parse(JSON.stringify(rooms), (_, value) =>
+    typeof value === 'number' ? Object(value) : value,
+  );
+  for (const input of [rooms, parsed]) {
+    const loaded = input.map(math.acoustic_room);
+    attenuation(math.boundary(0, 1, loaded), adjacent.expected);
+    attenuation(math.boundary(1, 0, loaded), adjacent.expected);
+  }
+  assert.match(runtime, /acoustics.append\(AmbienceMath.acoustic_room\(room\)\)/);
+  assert.match(runtime, /AmbienceMath.boundary\(room, bus, acoustics\)/);
+}
+
+function weatherBeds() {
+  const storm = { preset: 'unseen_storm', region: 'weather:rain' };
+  const ordinary = { preset: 'rain_bed', region: 'exterior' };
+  for (const rain of [0, 0.5, 1]) {
+    near(math.rain_gate(storm, rain), rain);
+    near(math.rain_gate(ordinary, rain), 1);
+    near(math.rain_gate({ preset: 'point' }, rain), 1);
+  }
+  assert.match(runtime, /var wet: float = AmbienceMath.rain_gate\(s, frame.rain\)/);
+}
+
+function probeStops() {
+  const probe = fs.readFileSync(path.join(__dirname, 'viewprobe.gd'), 'utf8');
+  const browser = fs.readFileSync(path.join(__dirname, 'ambrender.js'), 'utf8');
+  const stops: number[] = JSON.parse(browser.match(/^const stops = (.*);$/m)![1]!);
+  const matches = godotStops(probe);
+  assert.match(probe, /not _matches_stops\(reference.stops\)/);
+  assert.ok(matches(stops));
+  assert.ok(!matches(stops.slice(1)));
+  assert.ok(!matches([...stops, 39]));
+  assert.ok(!matches([...stops.slice(0, -1), 39.5]));
+  assert.ok(!matches(['-4', ...stops.slice(1)]));
+}
+
 function cameraVectors() {
   const shader: string = JSON.parse(runtime.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
   const kernel = fs.readFileSync(
@@ -114,6 +156,9 @@ function budgets() {
 }
 export function verifyGodotView() {
   ambienceVectors();
+  loadedRooms();
+  weatherBeds();
+  probeStops();
   cameraVectors();
   budgets();
   const dir = process.env.ASHFOX_GODOT_VIEW;

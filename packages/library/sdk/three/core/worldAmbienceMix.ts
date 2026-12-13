@@ -1,4 +1,5 @@
 import {
+  AMBIENCE_RAIN_REGION,
   ambienceBedContains,
   ambienceDistanceGain,
   ambienceVoicePriority,
@@ -100,7 +101,7 @@ function scoreAmbience(track: AmbienceTrack, frame: AmbienceFrame, wire: WorldAm
   const p = ambiencePosition(source, point);
   const distanceM = Math.hypot(point[0] - p[0], point[1] - p[1], point[2] - p[2]);
   const weather = rain * layer.rainCoupling + wind * layer.windCoupling;
-  const wet = source.preset === 'rain_bed' ? rain : 1;
+  const wet = bed && source.region === AMBIENCE_RAIN_REGION ? rain : 1;
   const gain =
     source.gainScale *
     layer.gain *

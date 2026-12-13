@@ -39,6 +39,16 @@ class AmbienceMath:
 		var amount := 0.0 if openness == null else 1.0 - float(openness)
 		return attenuation(amount, WORLD_AMBIENCE_TUNING.indoorOutdoorBedAttenDb, WORLD_AMBIENCE_TUNING.indoorOutdoorBedLpfHz)
 
+	static func acoustic_room(room: Dictionary) -> Dictionary:
+		var adjacent: Array = []
+		for index in room.adjacent:
+			var neighbour: int = int(index)
+			adjacent.append(neighbour)
+		return {"openness": room.openness, "adjacent": adjacent}
+
+	static func rain_gate(source: Dictionary, rain: float) -> float:
+		return rain if source.get("region") == AMBIENCE_RAIN_REGION else 1.0
+
 	static func boundary(listener: int, emitter: int, rooms: Array) -> Dictionary:
 		if listener == emitter:
 			return outdoor(null)

@@ -74,10 +74,20 @@ func _settle() -> void:
 		last = now
 		await process_frame
 
+func _matches_stops(stops: Array) -> bool:
+	if stops.size() != STOPS.size():
+		return false
+	for i in range(STOPS.size()):
+		if typeof(stops[i]) != TYPE_FLOAT and typeof(stops[i]) != TYPE_INT:
+			return false
+		if stops[i] != STOPS[i]:
+			return false
+	return true
+
 func _run() -> void:
 	var fixture = JSON.parse_string(FileAccess.get_file_as_string("res://fixture.json"))
 	var reference = JSON.parse_string(FileAccess.get_file_as_string("res://audio.json"))
-	if not reference is Dictionary or JSON.stringify(reference.stops) != JSON.stringify(STOPS) or reference.table.mix.size() != STOPS.size():
+	if not reference is Dictionary or not reference.get("stops") is Array or not _matches_stops(reference.stops) or reference.table.mix.size() != STOPS.size():
 		push_error("Missing #1183 reference from audio.html")
 		quit(1)
 		return

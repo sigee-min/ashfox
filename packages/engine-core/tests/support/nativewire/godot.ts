@@ -449,6 +449,21 @@ export function godotPointPool(runtime: string) {
   };
 }
 
+export function godotStops(probe: string) {
+  const method = probe.match(/^func _matches_stops[\s\S]*?(?=^func )/m)![0];
+  const source = transpileClass(
+    'Probe',
+    method
+      .trim()
+      .split('\n')
+      .map((line) => '\t' + line),
+  );
+  const primitives = { ...bindings, STOPS: JSON.parse(probe.match(/^const STOPS := (.*)$/m)![1]!) };
+  return new Function(...Object.keys(primitives), source + '\nreturn Probe._matches_stops;')(
+    ...Object.values(primitives),
+  ) as (stops: unknown[]) => boolean;
+}
+
 // Run the emitted scalar and array operations with the same dialect as the point scheduler.
 export function godotAmbience(runtime: string) {
   const body = runtime.split('class AmbienceMath:')[1]!.split('class AmbienceGrid:')[0]!;
@@ -469,6 +484,7 @@ export function godotAmbience(runtime: string) {
     minf: Math.min,
     maxf: Math.max,
     clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
+    AMBIENCE_RAIN_REGION: JSON.parse(runtime.match(/^const AMBIENCE_RAIN_REGION := (.*)$/m)![1]!),
     WORLD_AMBIENCE_TUNING: JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
     order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
       items.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0)),
@@ -479,6 +495,8 @@ export function godotAmbience(runtime: string) {
     distance_gain(d: number, inner: number, outer: number): number;
     project(point: number[], points: number[][]): unknown;
     outdoor(openness: number | null): Record<string, number>;
+    acoustic_room(room: object): object;
+    rain_gate(source: object, rain: number): number;
     boundary(listener: number, emitter: number, rooms: object[]): Record<string, number>;
     alpha(dt: number, seconds: number): number;
     priority(input: object): number;

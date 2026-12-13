@@ -25,6 +25,7 @@ class AmbienceGrid:
 class AmbienceMix:
 	var rooms := AmbienceGrid.new()
 	var sources := AmbienceGrid.new()
+	var acoustics: Array = []
 	var wire: Dictionary
 	var wind := {}
 	var max_wind := 1.0
@@ -51,6 +52,7 @@ class AmbienceMix:
 			max_wind = maxf(max_wind, wind[w.preset])
 		for i in range(wire.enclosures.size()):
 			var room: Dictionary = wire.enclosures[i]
+			acoustics.append(AmbienceMath.acoustic_room(room))
 			rooms.insert(vector(room.min), vector(room.max), i)
 		var serial := 0
 		var beds := {}
@@ -97,7 +99,7 @@ class AmbienceMix:
 	func occlusion(room: int, bus: int) -> Dictionary:
 		if bus == -2:
 			return AmbienceMath.outdoor(null if room < 0 else wire.enclosures[room].openness)
-		return AmbienceMath.boundary(room, bus, wire.enclosures)
+		return AmbienceMath.boundary(room, bus, acoustics)
 
 	func _score(track: Dictionary, frame: Dictionary, choices: Dictionary) -> void:
 		var s: Dictionary = track.source
@@ -106,7 +108,7 @@ class AmbienceMix:
 			return
 		var enclosure := int(s.get("enclosure", -1))
 		var bus := -2 if track.bed else enclosure
-		var wet: float = frame.rain if s.preset == "rain_bed" else 1.0
+		var wet: float = AmbienceMath.rain_gate(s, frame.rain)
 		var weather: float = frame.rain * layer.rainCoupling + frame.wind * layer.windCoupling
 		var d := position(s, frame.p).distance_to(frame.p)
 		var gain: float = s.gainScale * layer.gain * wet * (1.0 + weather) * AmbienceMath.distance_gain(d, layer.innerRadius, layer.outerRadius)
