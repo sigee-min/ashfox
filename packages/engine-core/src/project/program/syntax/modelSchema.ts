@@ -1,7 +1,10 @@
+import { TRANSFORM_CHANNELS } from '../../../model/motion';
+import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
 import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
 import type { DeclSchema, FieldType } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import {
+  LAYER_MODES,
   GAIT_KINDS,
   GAIT_FOOT_ROLES,
   GAIT_JOINT_ROLES,
@@ -28,7 +31,7 @@ const text = field({ kind: 'string' });
 const expressionField = { ...text, doc: 'Source expression', expression: true } as const;
 const expressions = (...names: string[]) =>
   Object.fromEntries(names.map((name) => [name, expressionField]));
-const channels = choices(['position', 'rotation', 'scale'], 'invalid-motion-property', false);
+const channels = choices(TRANSFORM_CHANNELS, 'invalid-motion-property', false);
 const capacity = choices(
   ['one', 'many'],
   'invalid-socket-capacity',
@@ -38,7 +41,7 @@ const capacity = choices(
 const handedness = { ...choices(['right', 'left'], 'invalid-handedness'), default: 'right' };
 const layout = choices(['box', 'flat'], 'invalid-chart-layout', false);
 const compass = ['north', 'south', 'east', 'west'] as const;
-const mode = choices(['base', 'override', 'additive']);
+const mode = choices(LAYER_MODES);
 const timing = expressions('joint', 'at');
 const patterns = {
   blotch: expressions('paint', 'scale', 'density', 'phase'),
@@ -214,24 +217,7 @@ export const modelSchemas = deepFreeze({
   track: motion('track', { channel: channels }),
   wave: motion('wave', { axis: choices(['x', 'y', 'z']), kind: choices(WAVE_KINDS) }),
   curve: motion('curve', {
-    name: choices(
-      [
-        'linear',
-        'step',
-        'catmullrom',
-        'smooth',
-        'ease_in',
-        'ease_out',
-        'ease_in_out',
-        'cubic',
-        'snap',
-        'anticipate',
-        'overshoot',
-        'bounce',
-        'elastic',
-      ],
-      'missing-interpolation',
-    ),
+    name: choices(ASSET_CURVES, 'missing-interpolation'),
   }),
   ik: motion('ik', expressions('foot_lock', 'contact')),
   secondary: motion('secondary', { target: choices(['chain', 'joint']) }),
@@ -241,26 +227,6 @@ export const modelSchemas = deepFreeze({
   recoil: motion('recoil', { ...timing, ...expressions('impulse', 'decay') }),
   hitstop: motion('hitstop', { ...timing, ...expressions('hold', 'shake') }),
   valueType: schema('value type', {
-    type: choices(
-      [
-        'unit',
-        'texel',
-        'degree',
-        'second',
-        'ratio',
-        'bool',
-        'color',
-        'integer',
-        'string',
-        'vec2<unit>',
-        'vec2<ratio>',
-        'vec3<unit>',
-        'vec3<degree>',
-        'vec3<ratio>',
-        'vec2<texel>',
-        'texel_rect',
-      ],
-      'invalid-slot-type',
-    ),
+    type: choices(ASSET_VALUE_TYPES, 'invalid-slot-type'),
   }),
 });

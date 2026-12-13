@@ -121,7 +121,7 @@ const testStandingWaterBeatsRoadMask = (): void => {
   verifyRoadScratch(routeOpts);
   const routed = createRoadRouter(n)(routeOpts);
   assert.ok(routed);
-  const closest = Math.min(...routed.map(([x, z]) => Math.hypot(x, z)));
+  const closest = Math.min(...routed.pts2d.map(([x, z]) => Math.hypot(x, z)));
   assert.ok(closest >= 4, `road must route around the 6 m lake, came within ${closest} m`);
 
   const hf = BRIDGED.heightfield;

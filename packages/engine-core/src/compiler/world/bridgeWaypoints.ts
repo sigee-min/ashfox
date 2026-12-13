@@ -1,0 +1,113 @@
+import { clamp01 } from '@ashfox/internal-contracts';
+import type { RoadSpline } from './astar';
+import type { RoadBridgeZone } from './roadGrade';
+import type { Xz } from './roadWaypoints';
+import type { WorldXzBounds } from './spatialBins';
+
+type Bridge = Pick<RoadBridgeZone, 'x' | 'z' | 'width'>;
+type Range = WorldXzBounds &
+  ({ readonly segment: number } | { readonly left: Range; readonly right: Range });
+
+// Split contiguous runs, sharing the knot at the split. No sorting or copying of spline samples.
+const buildRange = (points: readonly Xz[], start: number, end: number): Range => {
+  if (end - start <= 1) {
+    const [x, z] = points[start]!;
+    const [bx, bz] = points[end]!;
+    return {
+      segment: start,
+      minX: Math.min(x, bx),
+      maxX: Math.max(x, bx),
+      minZ: Math.min(z, bz),
+      maxZ: Math.max(z, bz),
+    };
+  }
+  const mid = Math.floor((start + end) / 2);
+  const left = buildRange(points, start, mid);
+  const right = buildRange(points, mid, end);
+  return {
+    left,
+    right,
+    minX: Math.min(left.minX, right.minX),
+    maxX: Math.max(left.maxX, right.maxX),
+    minZ: Math.min(left.minZ, right.minZ),
+    maxZ: Math.max(left.maxZ, right.maxZ),
+  };
+};
+
+const lowerBound = ({ x, z }: Bridge, b: Range) =>
+  Math.hypot(Math.max(0, b.minX - x, x - b.maxX), Math.max(0, b.minZ - z, z - b.maxZ));
+
+const project = (points: readonly Xz[], segment: number, { x, z }: Bridge) => {
+  const a = points[segment]!;
+  const b = points[segment + 1] ?? a;
+  const dx = b[0] - a[0],
+    dz = b[1] - a[1];
+  const length2 = dx * dx + dz * dz;
+  const t = length2 === 0 ? 0 : clamp01(((x - a[0]) * dx + (z - a[1]) * dz) / length2);
+  const distance = Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz));
+  return { distance, segment, t };
+};
+
+const nearest = (points: readonly Xz[], root: Range, bridge: Bridge) => {
+  let best = { distance: Infinity, segment: Infinity, t: 0 };
+  const visit = (node: Range, bound: number): void => {
+    if (bound > best.distance) return;
+    if ('segment' in node) {
+      const hit = project(points, node.segment, bridge);
+      if (
+        hit.distance < best.distance ||
+        (hit.distance === best.distance && hit.segment < best.segment)
+      )
+        best = hit;
+      return;
+    }
+    const l = lowerBound(bridge, node.left),
+      r = lowerBound(bridge, node.right);
+    if (l <= r) {
+      visit(node.left, l);
+      visit(node.right, r);
+    } else {
+      visit(node.right, r);
+      visit(node.left, l);
+    }
+  };
+  visit(root, 0);
+  return best;
+};
+
+interface Miss {
+  readonly segment: number;
+  readonly t: number;
+  readonly point: Xz;
+}
+
+/** Order ties by centre so declaration order never changes the retry route. */
+export const insertMissedBridgeWaypoints = (
+  { pts2d, legEnds }: RoadSpline,
+  waypoints: readonly Xz[],
+  bridges: readonly Bridge[],
+): Xz[] | null => {
+  if (!bridges.length || !pts2d.length) return null;
+  const root = buildRange(pts2d, 0, pts2d.length - 1);
+  const misses: Miss[] = [];
+  for (const bridge of bridges) {
+    const { distance, segment, t } = nearest(pts2d, root, bridge);
+    if (distance > Math.max(2, bridge.width * 0.4))
+      misses.push({ segment, t, point: [bridge.x, bridge.z] });
+  }
+  if (!misses.length) return null;
+  misses.sort(
+    (a, b) =>
+      a.segment - b.segment || a.t - b.t || a.point[0] - b.point[0] || a.point[1] - b.point[1],
+  );
+  const out: Xz[] = [waypoints[0]!];
+  let cursor = 0;
+  for (let i = 0; i < legEnds.length; i++) {
+    const end = legEnds[i]!;
+    while (cursor < misses.length && (misses[cursor]!.segment < end || i === legEnds.length - 1)) {
+      out.push(misses[cursor++]!.point);
+    }
+    out.push(waypoints[i + 1]!);
+  }
+  return out;
+};

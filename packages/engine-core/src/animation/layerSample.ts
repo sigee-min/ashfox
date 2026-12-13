@@ -1,3 +1,4 @@
+import { TRANSFORM_CHANNELS } from '../model/motion';
 import { add3, mul3 } from '../math/vec3';
 import type {
   CurveSpec,
@@ -215,9 +216,7 @@ export const resolveTrackSource = (
   layer: Pick<PreparedLayer, 'spec' | 'tracksByKey'>,
   joint: RigJoint,
 ): { readonly sourceId: string; readonly mirrored: boolean; readonly antiphase: boolean } => {
-  const hasOwn = (['position', 'rotation', 'scale'] as const).some((prop) =>
-    layer.tracksByKey.has(trackKey(joint.id, prop)),
-  );
+  const hasOwn = TRANSFORM_CHANNELS.some((prop) => layer.tracksByKey.has(trackKey(joint.id, prop)));
   const mirrored = !hasOwn && Boolean(joint.mirror) && Boolean(layer.spec.mirrorMode);
   return {
     sourceId: mirrored ? joint.mirror! : joint.id,

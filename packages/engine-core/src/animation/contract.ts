@@ -1,5 +1,5 @@
 import type { Vec3 } from '../model/identity';
-import type { MotionCue } from '../model/motion';
+import type { MotionCue, TransformChannelProperty } from '../model/motion';
 
 export type Quat = readonly [number, number, number, number];
 
@@ -25,7 +25,7 @@ export interface CurveSpec {
   readonly params?: readonly number[];
 }
 
-export type JointChannelKind = 'position' | 'rotation' | 'scale';
+export type JointChannelKind = TransformChannelProperty;
 
 export type JointRole =
   | 'root'
@@ -223,8 +223,8 @@ export interface JointTrack {
   readonly keys: readonly TransformKeyframe[];
 }
 
-const LAYER_MODES = ['base', 'override', 'additive'] as const;
-type LayerBlendMode = (typeof LAYER_MODES)[number];
+export const LAYER_MODES = ['base', 'override', 'additive'] as const;
+export type LayerBlendMode = (typeof LAYER_MODES)[number];
 
 type MirrorMode = 'antiphase' | 'sync';
 

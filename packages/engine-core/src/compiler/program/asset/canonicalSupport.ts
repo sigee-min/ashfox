@@ -1,6 +1,7 @@
 import { ASSET_BUDGET } from './budgets';
 import type { SourceSpan } from '../../../project/source/contract';
 import { freeze } from '../../../immutable';
+import type { TransformChannelProperty } from '../../../model/motion';
 import type { Vec3 } from '../../../model/identity';
 import { sha256Digest } from '../../../provenance/digest';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
@@ -174,7 +175,7 @@ const CHANNEL_UNITS = { position: 'unit', rotation: 'degree', scale: 'ratio' } a
 
 export const keyVector = (
   key: InstantiatedMotionKey,
-  property: 'position' | 'rotation' | 'scale',
+  property: TransformChannelProperty,
   location: Location,
   diagnostics: AssetDiagnostic[],
 ): readonly [number, number, number] | null => {

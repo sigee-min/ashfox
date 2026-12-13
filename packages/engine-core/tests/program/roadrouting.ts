@@ -181,10 +181,10 @@ const verifyObstacles = () => {
       blocked: (i) => i === at(1, 0),
     });
     assert.ok(path);
-    assert.deepEqual(path[0], waypoints[0]);
-    assert.deepEqual(path.at(-1), waypoints[1]);
+    assert.deepEqual(path.pts2d[0], waypoints[0]);
+    assert.deepEqual(path.pts2d.at(-1), waypoints[1]);
     assert.ok(
-      path.some(([x, z]) => Math.abs(x) < 2 && z > 2),
+      path.pts2d.some(([x, z]) => Math.abs(x) < 2 && z > 2),
       'detour through (0,4)',
     );
   }
@@ -193,7 +193,7 @@ const verifyObstacles = () => {
     const solid = (x: number, z: number) => blocked(at(Math.round(x), Math.round(z)));
     assert.equal(smoothLegToSpline(opts.waypoints, 1, 3, solid, solid, 64), null);
     const detour = route({ ...opts, blocked });
-    assert.ok(detour && detour.length > 2);
+    assert.ok(detour && detour.pts2d.length > 2);
     assert.equal(route({ ...opts, blocked: (i) => i % n === 33 }), null);
   }
 };

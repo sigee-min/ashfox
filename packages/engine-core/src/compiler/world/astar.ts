@@ -388,10 +388,13 @@ const joinRoadLeg = (
   return raw && smooth(raw);
 };
 
-const routeSplinePoints = (
-  opts: RoadRouteOptions,
-  scratch: SearchScratch,
-): [number, number][] | null => {
+export interface RoadSpline {
+  readonly pts2d: readonly (readonly [number, number])[];
+  readonly legEnds: readonly number[];
+}
+
+const routeSplinePoints = (opts: RoadRouteOptions, scratch: SearchScratch): RoadSpline | null => {
+  const legEnds: number[] = [];
   scratch.selfAvoid.clear();
   const splinePts: [number, number][] = [];
   const cell = (x: number, z: number) => {
@@ -430,8 +433,9 @@ const routeSplinePoints = (
       leg.shift();
     }
     splinePts.push(...leg);
+    legEnds.push(splinePts.length - 1);
   }
-  return splinePts;
+  return { pts2d: splinePts, legEnds };
 };
 
 /** One sequential router for all legs, bridge retries and tunnel probes in a network. */
