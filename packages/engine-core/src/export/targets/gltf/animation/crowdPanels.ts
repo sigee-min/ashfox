@@ -35,8 +35,7 @@ export const writePanelLookup = (
 ) => {
   if (!groups.length) return;
   const view = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
-  const { width, height } = layout;
-  const frames = layout.clips.reduce((total, clip) => total + clip.frameCount, 0);
+  const { width, height, affineRows: frames } = layout;
   const digit = (value: number) => float32ToFloat16((value & 255) / 256);
   for (const [index, group] of groups.entries()) {
     const base = (width + index) * frames;

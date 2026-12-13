@@ -364,6 +364,7 @@ const runCrowdChecks = async () => {
   assert.match(gdRuntime, /u_bat_norm_scale/);
   assert.match(gdRuntime, /_extract_surface_appearance/);
   assert.match(gdRuntime, /_compute_bat_aabb/);
+  assert.ok(gdRuntime.includes('_bat_affine_rows(clips, _bat_motion_limit(data, width, height))'));
   assert.match(gdRuntime, /custom_aabb/);
   assert.match(gdRuntime, /_build_crowd_shader_code/);
   assert.match(gdRuntime, /TRANSPARENCY_ALPHA_SCISSOR/);

@@ -22,6 +22,12 @@ type PointCasterSurface = THREE.Material &
   Partial<THREE.MeshDistanceMaterialProperties> & { wireframe?: boolean };
 
 const casterMotion = new WeakMap<ThreePointShadowCaster, number>();
+const managedCasterBoxes = new WeakMap<THREE.InstancedMesh, THREE.Box3>();
+
+export function bindPointCasterBox(mesh: THREE.InstancedMesh, box: THREE.Box3): void {
+  managedCasterBoxes.set(mesh, box);
+}
+
 const dynamicCasters = new WeakSet<ThreePointShadowCaster>();
 
 /** Marks a caster as dynamic so it overlays the cached static cube instead of baking into it. */
@@ -85,7 +91,10 @@ function pointCasterPose(
 
 function pointCasterBounds(caster: ThreePointShadowCaster, scratch: THREE.Box3): PointShadowBounds {
   const geometry = caster.geometry;
-  if (caster instanceof THREE.InstancedMesh || caster instanceof THREE.SkinnedMesh) {
+  const managed = caster instanceof THREE.InstancedMesh && managedCasterBoxes.get(caster);
+  if (managed) {
+    scratch.copy(managed);
+  } else if (caster instanceof THREE.InstancedMesh || caster instanceof THREE.SkinnedMesh) {
     caster.computeBoundingBox();
     scratch.copy(caster.boundingBox!);
   } else {

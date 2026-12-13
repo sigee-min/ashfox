@@ -7,8 +7,8 @@ export const TIME_EPSILON = 1e-6;
 
 // SDKs upload the BAT as one 2D texture (joints across, frames down), so neither axis may exceed
 // the common GPU texture limit. The byte budget bounds the sidecar independently of its shape.
-const MAX_CROWD_BAT_AXIS_TEXELS = 16_384;
-const MAX_CROWD_BAT_BYTES = 64 * 1024 * 1024;
+export const MAX_CROWD_BAT_AXIS_TEXELS = 16_384;
+export const MAX_CROWD_BAT_BYTES = 64 * 1024 * 1024;
 
 interface CrowdBatClipRows {
   readonly clip: AnimationClip;
@@ -23,6 +23,7 @@ export interface CrowdBatLayout {
   readonly fps: number;
   readonly width: number;
   readonly height: number;
+  readonly affineRows: number;
   readonly byteLength: number;
   readonly clips: readonly CrowdBatClipRows[];
 }
@@ -85,12 +86,14 @@ export const planCrowdBatLayout = (
     rows.push({ clip, id, startRow: height, frameCount });
     height += frameCount;
   }
+  const affineRows = height;
   if (panelCount) height += Math.ceil((height * panelCount) / width) + 1;
   return {
     boneCount,
     fps,
     width,
     height,
+    affineRows,
     byteLength: height * rowBytes,
     clips: rows,
   };

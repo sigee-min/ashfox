@@ -57,6 +57,7 @@ export const trsMat4 = (
   t: readonly [number, number, number],
   q: readonly [number, number, number, number],
   s: readonly [number, number, number],
+  out = new Array<number>(16),
 ): number[] => {
   const [x, y, z, w] = q;
   const x2 = x + x;
@@ -71,29 +72,27 @@ export const trsMat4 = (
   const wx = w * x2;
   const wy = w * y2;
   const wz = w * z2;
-  return [
-    (1 - (yy + zz)) * s[0],
-    (xy + wz) * s[0],
-    (xz - wy) * s[0],
-    0,
-    (xy - wz) * s[1],
-    (1 - (xx + zz)) * s[1],
-    (yz + wx) * s[1],
-    0,
-    (xz + wy) * s[2],
-    (yz - wx) * s[2],
-    (1 - (xx + yy)) * s[2],
-    0,
-    t[0],
-    t[1],
-    t[2],
-    1,
-  ];
+  out[0] = (1 - (yy + zz)) * s[0];
+  out[1] = (xy + wz) * s[0];
+  out[2] = (xz - wy) * s[0];
+  out[3] = 0;
+  out[4] = (xy - wz) * s[1];
+  out[5] = (1 - (xx + zz)) * s[1];
+  out[6] = (yz + wx) * s[1];
+  out[7] = 0;
+  out[8] = (xz + wy) * s[2];
+  out[9] = (yz - wx) * s[2];
+  out[10] = (1 - (xx + yy)) * s[2];
+  out[11] = 0;
+  out[12] = t[0];
+  out[13] = t[1];
+  out[14] = t[2];
+  out[15] = 1;
+  return out;
 };
 
 /** Multiplies two column-major 4x4 matrices (`a * b`). */
-export const multiplyMat4 = (a: Mat4, b: Mat4): number[] => {
-  const out = new Array<number>(16);
+export const multiplyMat4 = (a: Mat4, b: Mat4, out = new Array<number>(16)): number[] => {
   for (let col = 0; col < 4; col += 1) {
     const b0 = b[col * 4]!;
     const b1 = b[col * 4 + 1]!;
