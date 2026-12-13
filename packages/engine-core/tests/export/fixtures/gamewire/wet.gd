@@ -186,7 +186,10 @@ func night_world(runtime: AshfoxRuntime, data: Dictionary, profile: String, urba
 	state.timeStages.append({"stage": "night", "sunElevationDeg": -10})
 	state.interiorLights = []
 	state.subterraneanLights = []
-	state.nightLights = [{"position": [0, 2, 0], "color": "#ffffff", "intensity": 2, "radius": 8}]
+	state.nightLights = [{
+		"fixture": "street_lamp", "shadow": true,
+		"position": [0, 2, 0], "color": "#ffffff", "intensity": 2, "radius": 8
+	}]
 	var world := runtime.load_world_from_dict(doc)
 	world.set_time_stage("night")
 	world.update_point_lights(Vector3.ZERO, 0)
