@@ -126,10 +126,23 @@ const runPreloadFixture = (name, source) => {
   mkdirSync(records);
   copyFileSync(preload, localPreload);
   symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction');
-  write(math, "require('../../src/math/vec3.ts').cleanVec3;");
+  write(
+    math,
+    `
+    const vector = require('../../src/math/vec3.ts');
+    const add = Set.prototype.add;
+    let count = 0;
+    Set.prototype.add = function (value) {
+      if (value === 'packages/engine-core/src/math/vec3.ts\\0cleanVec3') count++;
+      return add.call(this, value);
+    };
+    if (vector.cleanVec3 === vector.cleanVec3 || count !== 1) throw Error('expected one trace for two live reads');
+    Set.prototype.add = add;
+  `,
+  );
   write(
     'packages/engine-core/src/math/vec3.ts',
-    "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => true });",
+    "Object.defineProperty(exports, 'cleanVec3', { configurable: true, enumerable: true, get: () => ({}) });",
   );
   write(descendantModule, 'exports.color = true;');
   write(
@@ -470,9 +483,7 @@ try {
   );
   assert.deepEqual(explicit.namespaceReads, ['packages/engine-core/src/mixed.ts']);
 
-  const code = `
-    const code = 'require(' + JSON.stringify(target) + ');';
-  `;
+  const code = `const code = "require(" + JSON.stringify(target) + ");";`;
   for (const [name, launch] of [
     ['child', "require('node:child_process').execFileSync(process.execPath, ['-e', code]);"],
     ['worker', "new (require('node:worker_threads').Worker)(code, { eval: true, execArgv: [] });"],

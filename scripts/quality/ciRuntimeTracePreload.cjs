@@ -94,20 +94,24 @@ if (TRACE_DIR) {
       const desc = Object.getOwnPropertyDescriptor(exportsObj, key);
       if (!desc || !desc.configurable || typeof desc.get !== 'function') continue;
       const origGet = desc.get;
+      // Raster loops can read the same export millions of times. Record a leaf
+      // once per unit, but always invoke live getters and follow barrel reads.
+      let recorded = -1;
       Object.defineProperty(exportsObj, key, {
         configurable: true,
         enumerable: desc.enumerable,
         set: desc.set,
         get() {
-          const prevInner = innerGetterFired;
           innerGetterFired = false;
           try {
             const value = origGet.call(this);
-            if (!innerGetterFired && currentUnit) reads.add(`${rel}\0${key}`);
+            if (!innerGetterFired && currentUnit && recorded !== seq) {
+              reads.add(`${rel}\0${key}`);
+              recorded = seq;
+            }
             return value;
           } finally {
             innerGetterFired = true;
-            if (prevInner) innerGetterFired = true;
           }
         },
       });
