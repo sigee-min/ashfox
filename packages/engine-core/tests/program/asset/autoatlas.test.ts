@@ -225,7 +225,7 @@ assert.deepEqual(observeAtlas(pairedSource(48)), {
   plans: [
     [
       'coat',
-      'sha256:37a422f7892ad0467e1bb6c23785fa774910910f77c6e6974a977b818b43212b',
+      'sha256:aade27e6909b493c3892e82be25ff3b2ffed2caab8272d85608edebfe5726326',
       [
         ['badge', [19, 1], 2, 2],
         ['body', [1, 1], 16, 10],
@@ -233,7 +233,7 @@ assert.deepEqual(observeAtlas(pairedSource(48)), {
     ],
     [
       'trim',
-      'sha256:8f7feca6da972c1209440b40c1518c1ca9b154fb80839f793bfc36997f673f9d',
+      'sha256:3ba194603fd06d67ccc5e25c008b1abe1422b2e127ccfb7334d0b311e34c8a2e',
       [['panel', [1, 1], 48, 48]],
     ],
   ],
@@ -247,7 +247,7 @@ assert.deepEqual(observeAtlas(pairedSource(2)), {
   plans: [
     [
       'coat',
-      'sha256:7f16b02655cefb8405b03fad78fd51eca3f70d6360d8db1342c611263c334557',
+      'sha256:f920350f410a8aa7831d9272b70d3425b16ea67c664a6e77d1c9a16596eb4790',
       [
         ['badge', [19, 1], 2, 2],
         ['body', [1, 1], 16, 10],

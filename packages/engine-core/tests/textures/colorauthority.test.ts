@@ -64,8 +64,17 @@ for (const preset of RAMP_PRESETS) {
 
 // A lifted shadow reaches the rendering floor when the base leaves room. A dark
 // base caps the lift and keeps its authored color.
-assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#23272d', '#50565f', '#858a91']);
+assert.deepEqual(generateHueShiftedRamp('#50565f', 'stone'), ['#1d2735', '#50565f', '#848a91']);
 assert.deepEqual(generateHueShiftedRamp('#252525', 'stone'), ['#1c1c1c', '#252525', '#545454']);
+
+// Tinted stone retains a measurable shadow hue on both sides of the neutral axis.
+for (const base of ['#727982', '#8e8279']) {
+  const [shadow, anchor, light] = generateHueShiftedRamp(base, 'stone');
+  assert.equal(anchor, base);
+  const dark = hexToOklch(shadow);
+  assert.ok(dark.c > 0.025 && dark.c < 0.032);
+  assert.ok(hueGap(dark.h, hexToOklch(light).h) > 4);
+}
 
 // The cyan seed would stop at [0, 44, 69] with the audit tolerance as its floor.
 // The pale seed already clears the rendering floor without a lift.

@@ -24,6 +24,7 @@ export interface OklchColor {
   readonly h: number;
 }
 
+const ACHROMATIC_CHROMA = 1e-6;
 const HEX_DIGITS = '0123456789abcdef';
 
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */
@@ -53,7 +54,7 @@ export const hexToOklch = (hex: string): OklchColor => {
   const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
   const bv = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   const c = Math.hypot(a, bv);
-  const h = c < 1e-6 ? 0 : ((Math.atan2(bv, a) * 180) / Math.PI + 360) % 360;
+  const h = c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(bv, a) * 180) / Math.PI + 360) % 360;
   return { l: L, c, h };
 };
 
@@ -136,7 +137,7 @@ export const mixOklabHex = (leftHex: string, rightHex: string, t: number): strin
   const ca = a[1] + (b[1] - a[1]) * w;
   const cb = a[2] + (b[2] - a[2]) * w;
   const c = Math.hypot(ca, cb);
-  const h = c < 1e-6 ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360;
+  const h = c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360;
   return oklchToHex({ l, c, h });
 };
 
@@ -283,11 +284,15 @@ export const generateHueShiftedRamp = (
 ): readonly [string, string, string] => {
   const p = PRESET_PROFILES[preset];
   const raw = hexToOklch(baseHex);
-  const neutral = raw.c < 0.02;
+  // Preserve the tint of desaturated stone in shadow without tinting gray.
+  // Cap the boost so stronger pigments still follow the preset's chroma scale.
+  const tintedStone = preset === 'stone' && raw.c >= ACHROMATIC_CHROMA;
+  const neutral = raw.c < 0.02 && !tintedStone;
+  const stoneTint = tintedStone ? Math.min(0.03, raw.c * 2) : 0;
   const shadow = liftDerivedShadow(
     {
       l: Math.max(0, raw.l - p.shadowDrop),
-      c: Math.min(0.32, raw.c * p.shadowChromaScale),
+      c: Math.min(0.32, Math.max(stoneTint, raw.c * p.shadowChromaScale)),
       h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
     },
     raw.l,
