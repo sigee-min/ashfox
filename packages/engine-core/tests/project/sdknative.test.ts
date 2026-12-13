@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
-import { godotSchedule } from '../support/nativewire/godot';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { godotSchedule, godotParticleBudget } from '../support/nativewire/godot';
 import { generateRuntimeSdk } from '../../src';
 
 const ASSET_IDS = ['creature.goblin', 'sfx.fire_loop'];
@@ -394,3 +395,79 @@ assert.deepEqual(
     [4, 2],
   ],
 );
+
+const emittedTiers = JSON.parse(
+  gdRuntime.split('const LOOK_QUALITY_TIERS := ')[1]!.split('\n')[0]!,
+);
+assert.deepEqual(emittedTiers, LOOK_QUALITY_TIERS);
+assert.deepEqual(
+  Object.values(LOOK_QUALITY_TIERS).map((tier) => [
+    tier.ambientParticlesMax,
+    tier.ambientDrawCallsMax,
+    tier.weatherParticlesMax,
+    tier.volumetricScale,
+    tier.volumetricSteps,
+    tier.haloLightsMax,
+  ]),
+  [
+    [65536, 8, 16384, 0.5, 24, 16],
+    [32768, 8, 8192, 0.5, 24, 12],
+    [16384, 8, 4096, 0.25, 12, 8],
+    [4096, 8, 1024, 0, 0, 0],
+  ],
+);
+const budget = godotParticleBudget(gdRuntime);
+for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
+  for (const rain of [true, false]) {
+    for (const intensity of [0, 0.0001, 0.0002, 0.5, 1, 2]) {
+      const [drops, splash, remaining, draws] = budget.reserve(tier, intensity, rain);
+      const weather = drops + splash;
+      assert.equal(
+        weather,
+        intensity <= 0.0001
+          ? 0
+          : Math.min(
+              tier.weatherParticlesMax,
+              Math.max(1, Math.round(tier.weatherParticlesMax * intensity)),
+            ),
+      );
+      assert.equal(
+        splash,
+        rain && tier.weatherSplashes ? Math.min(2048, Math.floor(weather * 0.2)) : 0,
+      );
+      for (const demand of [
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        Array(10).fill(65536),
+        [0, remaining - 1, 0, 3],
+      ]) {
+        const counts = budget.allocate(demand, remaining, draws);
+        assert.ok(counts.every((n, i) => n >= 0 && n <= demand[i]!));
+        const total = counts.reduce((a, b) => a + b, weather);
+        const calls = counts.filter(Boolean).length + Number(drops > 0) + Number(splash > 0);
+        assert.ok(total <= tier.ambientParticlesMax && calls <= tier.ambientDrawCallsMax);
+        if (demand[1] === 1) assert.equal(calls, tier.ambientDrawCallsMax);
+        else assert.equal(total, tier.ambientParticlesMax);
+      }
+    }
+  }
+}
+assert.deepEqual(budget.allocate([0, 123, 500, 20], 256, 3), [0, 123, 133, 0]);
+assert.match(
+  gdRuntime,
+  /w.update_point_lights\(cam_pos, _frame_index\)\s+w.update_ambient\(dt, cam_pos\)/,
+);
+assert.match(gdRuntime, /_ambient_error\(state.life\)/);
+assert.match(
+  gdRuntime,
+  /ParticleBudget.allocate\(_ambient_demand\(eye, groups\), plan\[2\], plan\[3\]\)/,
+);
+assert.match(gdRuntime, /mesh.visible_instance_count = count/);
+assert.match(gdRuntime, /if _tier.ambientLit:\s+_track_point_receiver\(mat\)/);
+assert.doesNotMatch(gdRuntime, /GPUParticles3D/);
+assert.match(gdRuntime, /if _tier.volumetricScale <= 0/);
+assert.match(gdRuntime, /effects.erase\(_volume\)/);
+assert.match(gdRuntime, /RenderingServer.call_on_render_thread\(_free_resources\)/);
+assert.match(gdRuntime, /_columns_dirty = true\s+_chunks.erase/);
+assert.match(gdRuntime, /_columns_dirty = true\s+_chunks\[key\] =/);
+assert.match(gdRuntime, /_snow_target \+ \(_snow - _snow_target\) \* exp/);
+assert.match(gdRuntime, /_wet_target_rain = precip if kind == "rain" else 0.0/);

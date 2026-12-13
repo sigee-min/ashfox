@@ -69,15 +69,15 @@ const gdExpression = (input: string): string => {
     .replace(/\band\b/g, '&&')
     .replace(/\bor\b/g, '||')
     .replace(/\bnot\s+/g, '!')
-    .replace(/\{\}/g, 'gdDict()')
     .replace(/(?<![=!])==(?![=])/g, '===')
     .replace(/!=(?!=)/g, '!==')
     .replace(/(__literal\d+) % (\[(?:[^\[\]]|\[[^\[\]]*\])*\]|\w+)/g, 'gd_format($1, $2)')
     .replace(
-      /(String\([^()]+\)|\w+(?:\[[^\[\]]+\])*)\.(size|is_empty|keys|has|get|append)\(([^()]*)\)/g,
+      /(String\([^()]+\)|\w+(?:\.\w+|\[[^\[\]]+\])*)\.(size|is_empty|keys|has|get|append)\(([^()]*)\)/g,
       (_, receiver: string, method: string, args: string) =>
         `gd_${method}(${receiver}${args ? `, ${args}` : ''})`,
     );
+  s = s.replace(/\{\}/g, 'gdDict()');
   const ternary = /^(.*?) if (.*?) else (.*)$/.exec(s);
   if (ternary) s = `(${ternary[2]} ? ${ternary[1]} : ${ternary[3]})`;
   return s;
@@ -89,7 +89,9 @@ const argsOf = (parameters: string): string =>
     .filter(Boolean)
     .map((arg) => {
       const match =
-        /^\s*(\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB))?\s*$/.exec(arg);
+        /^\s*(\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB|Image|RegEx))?\s*$/.exec(
+          arg,
+        );
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);
       return match[1];
     })
@@ -110,12 +112,15 @@ const gdStatement = (line: string): Statement => {
   const constant = /^const (\w+) := (.+)$/.exec(line);
   if (constant) return { js: `const ${constant[1]} = ${gdExpression(constant[2]!)}` };
   const variable =
-    /^var (\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB))?\s*(?::=|=) (.+)$/.exec(
+    /^var (\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB|Image|RegEx))?\s*(?::=|=) (.+)$/.exec(
       line,
     );
   if (variable) return { js: `let ${variable[1]} = ${gdExpression(variable[2]!)}` };
   const branch = /^if (.+):$/.exec(line);
   if (branch) return { js: `if (${gdExpression(branch[1]!)}) {`, close: '}' };
+  if (line === 'else:') return { js: 'else {', close: '}' };
+  if (line.startsWith('elif '))
+    return { js: 'else if (' + gdExpression(line.slice(5, -1)) + ') {', close: '}' };
   const loop = /^for (\w+) in (.+):$/.exec(line);
   if (loop) return { js: `for (const ${loop[1]} of ${gdExpression(loop[2]!)}) {`, close: '}' };
   const match = /^match (.+):$/.exec(line);
@@ -126,9 +131,12 @@ const gdStatement = (line: string): Statement => {
   if (/^while .+:$/.test(line))
     return { js: `while (${gdExpression(line.slice(6, -1))}) {`, close: '}' };
   if (
+    /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_vfx_bins\[cell\]\.append)\(/.test(
+      line,
+    ) ||
     line.startsWith('order(') ||
     /^\w+\.(?:resize|fill|sort_custom)\(/.test(line) ||
-    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&]?= /.test(line)
+    /^\w+(?:\.\w+)?(?:\[[^\]]+\])? [|&+]?= /.test(line)
   )
     return { js: gdExpression(line) };
   if (line === 'continue') return { js: line };
@@ -233,4 +241,147 @@ export function godotSchedule(runtime: string) {
     complete(job: { light: number; face: number }, frame: number): void;
     fade(id: number, frame: number): number;
   };
+}
+
+/** Execute the generated budget through the same GDScript subset as the shadow scheduler. */
+export function godotParticleBudget(runtime: string) {
+  const block = /^class ParticleBudget:\n([\s\S]*?)^class /m.exec(runtime);
+  assert.ok(block);
+  const source = transpileClass('ParticleBudget', block[1]!.split('\n'));
+  const primitives = {
+    ...bindings,
+    mini: Math.min,
+    roundi: Math.round,
+    floori: Math.floor,
+    clampi: (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n)),
+  };
+  return new Function(...Object.keys(primitives), source + '\nreturn ParticleBudget;')(
+    ...Object.values(primitives),
+  ) as {
+    reserve(tier: object, intensity: number, rain: boolean): [number, number, number, number];
+    allocate(demand: number[], remaining: number, draws: number): number[];
+  };
+}
+
+const ambientBody = (source: string, name: string) => {
+  const start = source.indexOf('func ' + name + '(');
+  assert.ok(start >= 0, name);
+  return '\t' + source.slice(start, source.indexOf('\n\n', start));
+};
+
+// Execute the emitted validator, index, texture packing and selection at the camera origin.
+function ambientSource(runtime: string) {
+  const helpers = runtime.slice(
+    runtime.indexOf('\tstatic func _is_num'),
+    runtime.indexOf('\tstatic func _chunks_error'),
+  );
+  const body = [
+    helpers,
+    ambientBody(runtime, '_ambient_error'),
+    ambientBody(runtime, '_index_ambient'),
+    ambientBody(runtime, '_retired_ambient'),
+    ambientBody(runtime, '_pack_ambient'),
+    ambientBody(runtime, '_consider_ambient'),
+  ]
+    .join('\n')
+    .replace('for key in presets:', 'for key in presets.keys():')
+    .replace('manifest.get("worldState", {}).get("life", {})', 'manifest.worldState.life')
+    .replace(/(item.position|Vector3.ZERO|256) if point else ([\w.]+)/g, '(point ? $1 : $2)')
+    .replace(
+      'Vector3.ONE * float(item.get("radius", 0.22))',
+      'uniformSpan(item.get("radius", 0.22))',
+    )
+    .replace('_vfx_position(item.max) - pos', 'subtract(_vfx_position(item.max),pos)')
+    .replace(/var values := \[[\s\S]*?\n\t\t\]/, (value) => value.replace(/\n\s*/g, ' '))
+    .replace('PARTICLE_SHAPES.find(', 'PARTICLE_SHAPES.indexOf(')
+    .replace('group.rows.append(', 'gd_append(group.rows, ');
+  const masked = maskLiterals(body.replace(/^\t*#.*$/gm, ''));
+  return masked.restore(transpileClass('Ambient', masked.code.split('\n')));
+}
+
+const vector = (x: number, y: number, z: number) => ({ x, y, z });
+type Vec = ReturnType<typeof vector>;
+const ambientPrimitives = {
+  ...bindings,
+  gd_get: (v: unknown, key: string, fallback: unknown) => dictionary(v)[key] ?? fallback,
+  range: (a: number, b?: number) =>
+    Array.from({ length: b === undefined ? a : b - a }, (_, i) => i + (b === undefined ? 0 : a)),
+  mini: Math.min,
+  maxi: Math.max,
+  maxf: Math.max,
+  ceili: Math.ceil,
+  roundi: Math.round,
+  sqrt: Math.sqrt,
+  clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
+  clampi: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
+  RegEx: {
+    new: () => {
+      let compiled: RegExp;
+      return {
+        compile: (source: string) => {
+          compiled = new RegExp(source);
+        },
+        search: (seed: string) => compiled.exec(seed),
+      };
+    },
+  },
+  Vector2: Array,
+  Vector2i: Array,
+  Vector3: Object.assign(vector, { ZERO: vector(0, 0, 0) }),
+  uniformSpan: (n: number) => vector(n, n, n),
+  subtract: (a: Vec, b: Vec) => vector(a.x - b.x, a.y - b.y, a.z - b.z),
+  Color: (...channels: unknown[]) => Object.assign(channels, { srgb_to_linear: () => ({}) }),
+  AABB: (position: Vec, span: Vec) => ({
+    position,
+    end: vector(position.x + span.x, position.y + span.y, position.z + span.z),
+  }),
+  _vfx_position: ([x, y, z]: [number, number, number]) => vector(x, y, z),
+  _vfx_cell: () => ({ x: 0, y: 0 }),
+  _vfx_hash: () => 0,
+  smoothstep: () => 0,
+  ImageTexture: { create_from_image: () => ({}) },
+};
+
+export function godotAmbient(runtime: string, life: object, weather: string) {
+  const constants = Object.fromEntries(
+    [
+      ...runtime.matchAll(
+        /^\s*const (AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
+      ),
+    ].map(([, key, value]) => [key, JSON.parse(value!)]),
+  );
+  const pixels: number[][] = [];
+  const bins: Record<string, object[]> = {};
+  const inputs = {
+    ...ambientPrimitives,
+    ...constants,
+    AshfoxWorldWire: constants,
+    manifest: { worldState: { life } },
+    active_weather: weather,
+    _vfx_presets: {},
+    _vfx_quad: {},
+    _vfx_texture: null,
+    _vfx_bins: bins,
+    _vfx_large: [],
+    _tier: { ambientLit: true, ambientDistanceM: 96 },
+    Image: {
+      create: () => ({
+        set_pixel: (x: number, y: number, c: number[]) => {
+          pixels[y * 1024 + x] = c;
+        },
+      }),
+    },
+  };
+  const instance = new Function(
+    ...Object.keys(inputs),
+    ambientSource(runtime) + '\nreturn Ambient;',
+  )(...Object.values(inputs));
+  const error: string = instance._ambient_error(life);
+  const groups: Record<string, { rows: Vec[] }> = {};
+  if (!error) {
+    instance._index_ambient();
+    for (const entry of Object.values(bins).flat())
+      instance._consider_ambient(entry, 15, { distance_to: () => 0, clamp: () => 0 }, groups, {});
+  }
+  return { error, pixels, visible: Object.values(groups).flatMap((g) => g.rows.map((r) => r.x)) };
 }

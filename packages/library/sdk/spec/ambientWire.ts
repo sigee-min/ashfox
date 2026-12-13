@@ -1,6 +1,8 @@
 /** Closed wire validation for the compiled visual ambient emitter and preset records. */
 import {
   AMBIENT_BLEND_MODES,
+  AMBIENT_PRESET_RULES,
+  type AmbientPresetId,
   AMBIENT_EMITTER_SHAPES,
   AMBIENT_PRESET_IDS,
   AMBIENT_SPRITE_SHAPES,
@@ -9,7 +11,7 @@ import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 
 /** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
-const WORLD_AMBIENT_PRESET_WIRE = {
+export const WORLD_AMBIENT_PRESET_WIRE = {
   spawnRate: wireRequired('positive'),
   lifetime: wireRequired('positive'),
   sizeStart: wireRequired('nonneg'),
@@ -30,28 +32,30 @@ const WORLD_AMBIENT_PRESET_WIRE = {
 } as const satisfies WireTable;
 
 /** Closed key set of one `worldState.life.ambientEmitters[]` entry. */
-const WORLD_AMBIENT_EMITTER_WIRE = {
-  preset: wireRequired('enum', AMBIENT_PRESET_IDS),
-  shape: wireRequired('enum', AMBIENT_EMITTER_SHAPES),
-  position: wireOptional('vec3'),
-  min: wireOptional('vec3'),
-  max: wireOptional('vec3'),
-  rateScale: wireRequired('positive'),
-  seed: wireRequired('text'),
-  radius: wireOptional('positive'),
-  stageMask: wireRequired('count'),
-  lightRef: wireOptional('text'),
-} as const satisfies WireTable;
+export const ambientEmitterWire = (ids: readonly string[]) =>
+  ({
+    preset: wireRequired('enum', ids),
+    shape: wireRequired('enum', AMBIENT_EMITTER_SHAPES),
+    position: wireOptional('vec3'),
+    min: wireOptional('vec3'),
+    max: wireOptional('vec3'),
+    rateScale: wireRequired('positive'),
+    seed: wireRequired('text'),
+    radius: wireOptional('positive'),
+    stageMask: wireRequired('count'),
+    lightRef: wireOptional('text'),
+  }) as const satisfies WireTable;
+export const WORLD_AMBIENT_EMITTER_WIRE = ambientEmitterWire(AMBIENT_PRESET_IDS);
 
 const checkAmbientEmitter = (raw: unknown, index: number): void => {
   const label = `worldState.life.ambientEmitters[${index}]`;
   const rec = checkWireRecord(raw, WORLD_AMBIENT_EMITTER_WIRE, label, true);
   if (Number(rec.stageMask) > 15) failWorldWire(`${label}.stageMask must be in 1..15`);
-  if (rec.preset === 'chimney_smoke') {
+  if (AMBIENT_PRESET_RULES[rec.preset as AmbientPresetId].requiresRadius) {
     if (rec.shape !== 'point' || !('radius' in rec))
-      failWorldWire(label + ' chimney_smoke requires point shape and radius');
+      failWorldWire(label + ' preset requires point shape and radius');
   } else if ('radius' in rec) {
-    failWorldWire(label + ' radius is only valid for chimney_smoke');
+    failWorldWire(label + ' radius is invalid for this preset');
   }
   if (rec.shape === 'point') {
     if (!('position' in rec)) failWorldWire(`${label} point shape requires position`);

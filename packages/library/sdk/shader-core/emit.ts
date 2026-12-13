@@ -25,6 +25,7 @@ export type ShaderCoreModule =
   | 'wetness'
   | 'surface'
   | 'terrainPom'
+  | 'volume'
   | 'particles'
   | 'camera';
 
@@ -40,6 +41,7 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   wetness: ['noise'],
   surface: ['noise'],
   terrainPom: ['surface'],
+  volume: [],
   particles: ['noise'],
   camera: [],
 };

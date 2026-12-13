@@ -1,3 +1,4 @@
+import { generateRuntimeSdk } from '../../src';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. All kernels exist and emit deterministically in every dialect.
 const EXPECTED_MODULES =
-  'ssr noise sky aerial waterMotion waterOptics waterSurface waterCausticsV1 wetness surface terrainPom particles camera'.split(
+  'ssr noise sky aerial waterMotion waterOptics waterSurface waterCausticsV1 wetness surface terrainPom volume particles camera'.split(
     ' ',
   );
 assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);
@@ -342,4 +343,64 @@ const adjacentCorrelation = (cells: Uint32Array, side: number, stride: number): 
       ),
     /requires an earlier 'noise'/,
   );
+}
+
+// Execute the embedded shader bytes, including multiple phase cycles, shadow and grazing rays.
+const runtime = generateRuntimeSdk('godot').find(
+  (f) => f.fileName === 'ashfox_runtime.gd',
+)!.content;
+const embedded = (key: string): string =>
+  JSON.parse(runtime.split('const ' + key + ' := ')[1]!.split('\n')[0]!);
+const particles = embedded('PARTICLE_SOURCE');
+const volume = embedded('VOLUME_SOURCE');
+const weather = embedded('WEATHER_SOURCE');
+assert.ok(particles.includes(emitShaderCore('particles', source('particles'), 'gdshader')));
+assert.ok(volume.includes(emitShaderCore('volume', source('volume'), 'gdshader')));
+assert.match(particles, /hint_depth_texture/);
+assert.match(particles, /point_visibility\(world_center/);
+assert.match(particles, /float visibility = ATTENUATION/);
+assert.match(weather, /vec3 box = vec3\(30.0,20.0,30.0\)/);
+assert.match(weather, /center.y < height_at\(occ\) \+ 0.05/);
+for (const [time, expected] of [
+  [0, [0.25, 0.5, 0]],
+  [1.5, [0, 0, 1]],
+  [4.5, [0.5, 1, 2]],
+] as const) {
+  assert.deepEqual(evaluateKernel(particles, 'ashfoxParticlePhase', [time, 2, 0.25]), expected);
+}
+assert.deepEqual(
+  evaluateKernel(particles, 'ashfoxParticleIntegrate', [[1, 1, 0], [0, 0, 2], 1, 0, 2]),
+  [2, 4, 0],
+);
+const intrinsics = {
+  atan: (x: GlslValue) => Math.atan(Number(x)),
+  inversesqrt: (x: GlslValue) => 1 / Math.sqrt(Number(x)),
+  exp2: (x: GlslValue) => 2 ** Number(x),
+};
+const halo = (x: number, z: number, len: number) =>
+  scalar(
+    evaluateKernel(volume, 'ashfoxVolumeHaloIntegral', [[x, 0, z], [0, 0, 1], len, 2], intrinsics),
+  );
+assert.equal(halo(2, 3, 6), 0);
+assert.equal(halo(0, 3, 1), 0);
+assert.equal(halo(0, -3, 10), 0);
+assert.ok(Math.abs(halo(0, 3, 6) - (10 * Math.atan(10) - 4 / 4.04)) < 1e-6);
+assert.ok(Math.abs(halo(0, 3, 3) * 2 - halo(0, 3, 6)) < 1e-6);
+for (const visible of [0, 1]) {
+  const step = vec(evaluateKernel(volume, 'ashfoxVolumeStep', [1, -1, 1, visible], intrinsics));
+  assert.deepEqual(step, [0.4 * visible, 0.6]);
+}
+for (const packed of [
+  [1, 1, 1, 1],
+  [0, 0, 0, 1],
+  [0.5, 0.5, 1, 1],
+]) {
+  const height = scalar(
+    evaluateKernel(
+      weather.replaceAll('map_bounds.z', '-32.0').replaceAll('map_bounds.w', '192.0'),
+      'height_at',
+      [packed],
+    ),
+  );
+  assert.ok(Math.abs(height - (-32 + 192 * packed[0]!)) < 1e-6);
 }

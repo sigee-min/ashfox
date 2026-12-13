@@ -2,6 +2,7 @@ import {
   MAX_CROWD_BAT_AXIS_TEXELS,
   MAX_CROWD_BAT_BYTES,
 } from '../../export/targets/gltf/animation/crowdLayout';
+import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
 import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -64,6 +65,7 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
     readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
   ).replace('// @ashfox:tuning', wetDefines);
   return [
+    ambientTypes(major, bake),
     `const POINT_DEPTH := ${JSON.stringify(readSdkAdapterFile('godot', major, 'shaders/point_depth.gdshader'))}`,
     `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
     `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
@@ -85,7 +87,7 @@ const composeCore = (name: string, parts: readonly string[]): string =>
   );
 
 const composePointLights = (major: SdkMajor<'godot'>): string =>
-  ['point_rank', 'casters'].reduce(
+  ['point_lights', 'point_rank', 'casters'].reduce(
     (source, part) =>
       injectRequiredMarker(
         source,
@@ -110,6 +112,8 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     'world_chunks',
     'world_queries',
   ])
+    .replace('# @ashfox:ambient-types', ambientClasses(major))
+    .replace('# @ashfox:ambient-runtime', ambientRuntime(major))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))
