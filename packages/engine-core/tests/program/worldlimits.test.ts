@@ -339,7 +339,7 @@ const slope = (at: typeof lookup) =>
   );
 assert.equal(
   slope(lookup),
-  slope((x, z) => exhaustive(x, z)),
+  slope((x: number, z: number) => exhaustive(x, z)),
 );
 let checks = 0;
 const remote = Array.from({ length: 128 }, (_, i) => ({
