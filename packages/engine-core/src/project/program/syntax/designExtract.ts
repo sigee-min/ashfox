@@ -111,6 +111,16 @@ const collectDesignBlock = (
 const hasDesignChecks = (declaration: AshfoxNamedBlock) =>
   declaration.block.statements.some((item) => item.kind === 'bare' && item.stmtKind === 'check');
 
+const registerTypedDesign = (
+  declaration: AshfoxNamedBlock,
+  name: string,
+  typedDesigns: Map<string, TypedDesign>,
+): boolean => {
+  if (!declaration.typedDesign) return false;
+  typedDesigns.set(name, declaration.typedDesign);
+  return !hasDesignChecks(declaration);
+};
+
 /** Extracts exported `design` AST fields and `check` constraints from an `ashfox 1` module AST. */
 export const extractExportedDesignData = (
   statements: readonly AshfoxStatement[],
@@ -142,10 +152,7 @@ export const extractExportedDesignData = (
     }
     if (reject && (out.has(name) || typedDesigns.has(name)))
       reject(stmt.span, `unique exported design ${name}`, 'duplicate');
-    if (stmt.declaration.typedDesign) {
-      typedDesigns.set(name, stmt.declaration.typedDesign);
-      if (!hasDesignChecks(stmt.declaration)) continue;
-    }
+    if (registerTypedDesign(stmt.declaration, name, typedDesigns)) continue;
     const { fields, checks } = collectDesignBlock(stmt.declaration, reject);
     out.set(name, fields as ReadonlyMap<string, DesignAstExpr>);
     if (checks.length > 0) {

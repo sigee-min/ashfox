@@ -370,6 +370,7 @@ const parseAmbienceModule = (source: string, modulePath: string): ResolvedWorldA
     top!.block.statements,
     (design, check, span) =>
       failWorld(modulePath, span, `design check ${design}.${check} to resolve to true`, 'failed'),
+    undefined,
     { unitKey: modulePath },
   );
   const presets = {} as Record<AmbiencePresetId, AmbiencePresetSpec>;
