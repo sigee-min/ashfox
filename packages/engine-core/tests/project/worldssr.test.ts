@@ -44,7 +44,10 @@ const tiers: typeof LOOK_QUALITY_TIERS = JSON.parse(
     .slice('const LOOK_QUALITY_TIERS := '.length),
 );
 assert.ok(compute.includes(emitShaderCore('ssr', core, 'gdshader')));
-assert.equal(runtime.match(/extends CompositorEffect/g)?.length, 1);
+assert.deepEqual(runtime.match(/class \w+ extends CompositorEffect/g)?.sort(), [
+  'class AmbientVolume extends CompositorEffect',
+  'class WaterSsr extends CompositorEffect',
+]);
 for (const token of [
   '_bind_ssr(env)',
   'env.ssr_enabled = false',

@@ -1,14 +1,14 @@
 # The pass order also determines the stage numbers in the compute shader.
 class SsrPlan:
 	var sizes: Array[Vector2i] = []
-	var atlas := Vector2i.ZERO
+	var atlas: Vector2i = Vector2i.ZERO
 	var trace: Vector2i
 	var top: int
 	var iterations: int
 	var refine: int
 
 	func _init(size: Vector2i, tier: Dictionary) -> void:
-		var extent := size
+		var extent: Vector2i = size
 		for level in range(tier.ssrHizLevels):
 			extent = (extent + Vector2i.ONE) / 2
 			sizes.append(extent)
@@ -24,11 +24,11 @@ class SsrPlan:
 		sizes.append(size)
 
 	func parameters(projection: Projection, up: Vector3) -> PackedByteArray:
-		var values := PackedFloat32Array()
+		var values: PackedFloat32Array = PackedFloat32Array()
 		for col in [projection.x, projection.y, projection.z, projection.w]:
 			values.append_array(PackedFloat32Array([col.x, col.y, col.z, col.w]))
 		values.append_array(PackedFloat32Array([up.x, up.y, up.z, 0]))
-		var bytes := values.to_byte_array()
+		var bytes: PackedByteArray = values.to_byte_array()
 		bytes.append_array(PackedInt32Array([0, top, iterations, refine]).to_byte_array())
 		return bytes
 

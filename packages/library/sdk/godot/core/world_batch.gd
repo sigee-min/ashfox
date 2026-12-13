@@ -208,7 +208,7 @@ class AshfoxWorldBatch:
 		return result
 
 	class SurfaceMesh extends ArrayMesh:
-		var water_bodies := {}
+		var water_bodies: Dictionary = {}
 
 	static func _water_streams(arrays: Array, attrs: Dictionary, doc: Dictionary, data: PackedByteArray, n: int) -> bool:
 		var flow := _read_attribute_accessor(doc, data, int(attrs["TEXCOORD_1"]), 2, false)
@@ -218,7 +218,7 @@ class AshfoxWorldBatch:
 		if flow.size() != n * 2 or depth.size() != n or mask.size() != n * 3 or look.size() != n * 3:
 			push_error("Invalid world water streams")
 			return false
-		var impact := PackedFloat32Array()
+		var impact: PackedFloat32Array = PackedFloat32Array()
 		impact.resize(n * 4)
 		var waves := PackedFloat32Array()
 		var motion := PackedFloat32Array()
@@ -250,7 +250,7 @@ class AshfoxWorldBatch:
 		var any_bound := false
 		var has_motion := false
 		var has_bake := false
-		var rebuilt := SurfaceMesh.new()
+		var rebuilt: SurfaceMesh = SurfaceMesh.new()
 		rebuilt.resource_name = mi.mesh.resource_name
 		var count_min: int = mini(surf_count, prims.size())
 		for s in range(surf_count):
@@ -273,7 +273,7 @@ class AshfoxWorldBatch:
 				if attrs.has("_WATER_MOTION"):
 					if not _water_streams(arrays, attrs, doc, bin_chunk, verts.size()):
 						return false
-					var slot := int(prims[s].get("material", -1))
+					var slot: int = int(prims[s].get("material", -1))
 					if slot >= 0 and slot < doc.get("materials", []).size():
 						var config: Dictionary = doc.materials[slot].get("extras", {}).get("ashfoxWater", {})
 						rebuilt.water_bodies[s] = int(config.get("bodyIndex", 0))

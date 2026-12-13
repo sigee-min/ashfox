@@ -183,9 +183,9 @@ class AshfoxWorldWire:
 		var err := _record_error(doc, MANIFEST, "manifest", true)
 		if err != "":
 			return err
-		var ids := {}
+		var ids: Dictionary = {}
 		for i in range(doc.get("water", []).size()):
-			var body = doc.water[i]
+			var body: Variant = doc.water[i]
 			err = _record_error(body, WATER, "water[%d]" % i, true)
 			if err != "":
 				return err

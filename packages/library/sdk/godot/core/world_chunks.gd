@@ -136,7 +136,7 @@
 			if cur is MeshInstance3D:
 				var mi := cur as MeshInstance3D
 				for surface in range(_surface_count(mi)):
-					var mat := mi.get_active_material(surface)
+					var mat: Material = mi.get_active_material(surface)
 					if mat is ShaderMaterial:
 						_apply_subterranean_params_to_mat(mat as ShaderMaterial, info)
 			for ch in cur.get_children():

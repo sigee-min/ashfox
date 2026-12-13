@@ -167,7 +167,7 @@ class AshfoxWorldHandle:
 	func _detach_ssr() -> void:
 		if _ssr == null:
 			return
-		var effects := _ssr_stack.compositor_effects
+		var effects: Array[CompositorEffect] = _ssr_stack.compositor_effects
 		effects.erase(_ssr)
 		_ssr_stack.compositor_effects = effects
 		RenderingServer.frame_pre_draw.disconnect(_sync_water_receivers)
@@ -191,6 +191,6 @@ class AshfoxWorldHandle:
 		_ssr.tier = _tier
 		# Snapshot after all water, weather and transform updates for this frame.
 		RenderingServer.frame_pre_draw.connect(_sync_water_receivers)
-		var effects := _ssr_stack.compositor_effects
+		var effects: Array[CompositorEffect] = _ssr_stack.compositor_effects
 		effects.push_front(_ssr)
 		_ssr_stack.compositor_effects = effects
