@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const flora = require('../../packages/library/sdk/spec/worldFlora.json');
 const { collectDirectoryFiles } = require('./index');
 
 const SDK_TEXT_EXTENSIONS = Object.freeze(['.glsl', '.shader', '.gdshader', '.cs', '.gd']);
@@ -14,6 +15,8 @@ const SDK_TEXT_LOADERS = Object.freeze({
   '.gd': 'text',
 });
 
+const readText = (filename) => fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
+
 /** Collects raw source files under `<repoRoot>/packages/library/sdk/<target>/v<major>/**` as normalized text. */
 const loadSdkLibraryBundle = (repoRoot) => {
   const sdkRoot = path.join(repoRoot, 'packages/library/sdk');
@@ -23,7 +26,19 @@ const loadSdkLibraryBundle = (repoRoot) => {
     extensions: SDK_BUNDLE_EXTENSIONS,
   })) {
     const key = relative.replace(/\\/g, '/');
-    entries[key] = fs.readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
+    entries[key] = readText(fullPath);
+  }
+  return entries;
+};
+
+// Keep SDK discovery scoped to the SDK tree. The engine also needs the native
+// sprites and their material module in the same injected text map.
+const loadEmbeddedLibraryBundle = (repoRoot) => {
+  const entries = loadSdkLibraryBundle(repoRoot);
+  const modulePath = `library/${flora.materialModule}.ashfox`;
+  entries[modulePath] = readText(path.join(repoRoot, 'packages', modulePath));
+  for (const { path: spritePath } of flora.cells) {
+    entries[spritePath] = readText(path.join(repoRoot, 'packages/engine-core', spritePath));
   }
   return entries;
 };
@@ -33,12 +48,12 @@ const registerSdkTextExtensions = (repoRoot) => {
   for (const ext of SDK_TEXT_EXTENSIONS) {
     if (!extensions[ext]) {
       extensions[ext] = (mod, filename) => {
-        mod.exports = fs.readFileSync(filename, 'utf8').replace(/\r\n/g, '\n');
+        mod.exports = readText(filename);
       };
     }
   }
   if (!globalThis.ASHFOX_SDK_LIBRARY && repoRoot) {
-    globalThis.ASHFOX_SDK_LIBRARY = loadSdkLibraryBundle(repoRoot);
+    globalThis.ASHFOX_SDK_LIBRARY = loadEmbeddedLibraryBundle(repoRoot);
   }
 };
 
@@ -46,5 +61,6 @@ module.exports = Object.freeze({
   SDK_TEXT_EXTENSIONS,
   SDK_TEXT_LOADERS,
   loadSdkLibraryBundle,
+  loadEmbeddedLibraryBundle,
   registerSdkTextExtensions,
 });

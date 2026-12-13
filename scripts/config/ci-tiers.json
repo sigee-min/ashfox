@@ -41,6 +41,7 @@
     "apps/cli/tests/integration/equipment.test.ts",
     "apps/cli/tests/integration/exports.test.ts",
     "apps/cli/tests/integration/exportwarn.test.ts",
+    "apps/cli/tests/integration/floracache.test.ts",
     "apps/cli/tests/integration/game.test.ts",
     "apps/cli/tests/integration/gameaudio.test.ts",
     "apps/cli/tests/integration/gifdispose.test.ts",
