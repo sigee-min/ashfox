@@ -5,12 +5,13 @@ import { structureFrameOffset } from '../structure/meta/frame';
 import type { WorldCompiledPlacement, WorldStructureRef } from './contract';
 import type { WorldLightEnclosure } from './contractWorldEnv';
 import { placementWorldPoint } from './footprint';
+import { WorldSpatialBins } from './spatialBins';
 
 export type StructureGrid = NonNullable<WorldStructureRef['grid']>;
 type InteriorRoom = NonNullable<StructureGrid['interiors']>[number];
 
 /** A box in the structure output frame, from its low corner to its high one. */
-interface FrameBox {
+export interface FrameBox {
   readonly from: Vec3;
   readonly to: Vec3;
 }
@@ -53,19 +54,37 @@ const frameBoxVolume = ({ from, to }: FrameBox): number =>
  * ranks like any outdoor light, and an enclosed zone bounds it. Only a fixture in no zone falls
  * back to the whole building shell.
  */
-export const lightEnclosure = (
-  grid: StructureGrid,
+export const indexLightEnclosures = (grid: StructureGrid) => {
+  const shell = shellFrameBox(grid);
+  const bins = new WorldSpatialBins<{ box: FrameBox; enclosed: boolean }>(
+    Math.max(8, ...grid.size.map((n) => n / 16)),
+  );
+  const zones = grid.rooms.map((room) => ({
+    enclosed: room.enclosed,
+    box: zoneFrameBox(grid, room),
+  }));
+  zones.sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box));
+  for (const zone of zones) {
+    const { from, to } = zone.box;
+    bins.add({ minX: from[0], maxX: to[0], minZ: from[2], maxZ: to[2] }, zone);
+  }
+  return ([x, y, z]: Vec3): FrameBox | undefined => {
+    const zone = bins.at(x, z)?.find(
+      ({
+        value: {
+          box: { from, to },
+        },
+      }) => x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2],
+    )?.value;
+    return zone && !zone.enclosed ? undefined : (zone?.box ?? shell);
+  };
+};
+
+export const placedLightEnclosure = (
   placement: WorldCompiledPlacement,
-  [x, y, z]: Vec3,
-): WorldLightEnclosure | undefined => {
-  const inside = ({ from, to }: FrameBox) =>
-    x >= from[0] && x <= to[0] && y >= from[1] && y <= to[1] && z >= from[2] && z <= to[2];
-  const zone = grid.rooms
-    .map((room) => ({ enclosed: room.enclosed, box: zoneFrameBox(grid, room) }))
-    .filter(({ box }) => inside(box))
-    .sort((a, b) => frameBoxVolume(a.box) - frameBoxVolume(b.box))[0];
-  if (zone && !zone.enclosed) return undefined;
-  const { min, max } = placedBox(placement, zone?.box ?? shellFrameBox(grid));
+  box: FrameBox,
+): WorldLightEnclosure => {
+  const { min, max } = placedBox(placement, box);
   return {
     min: [round2(min[0]), round2(min[1]), round2(min[2])],
     max: [round2(max[0]), round2(max[1]), round2(max[2])],

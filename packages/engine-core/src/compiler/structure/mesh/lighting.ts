@@ -216,6 +216,13 @@ const collectBlockLights = (
   return lights;
 };
 
+export const collectStructureLights = (
+  grid: StructureGrid,
+  descs: readonly BlockDescriptor[],
+  customModels: Readonly<Record<string, CompiledModel>> = {},
+): readonly PlayableLight[] =>
+  collectInteriorLights(grid, collectBlockLights(grid, descs, customModels));
+
 /**
  * Sky visibility (view-independent occlusion) plus the runtime light descriptors. Block,
  * torch, window and interior bounce light are never baked: the engine lights the structure
@@ -233,7 +240,7 @@ export const computeStructureLighting = (
   floodSkyLight(grid, descs, sky, createRingQueue(sky.length));
   return {
     lighting: { size: grid.size, sky },
-    lights: collectInteriorLights(grid, collectBlockLights(grid, descs, customModels)),
+    lights: collectStructureLights(grid, descs, customModels),
   };
 };
 
