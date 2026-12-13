@@ -281,7 +281,9 @@ const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1
   const awning = mount('shop_awning', 'shop_awning_', yard.doorX, 0, true);
   mount('neon_sign_vertical', 'neon_vert_', flip * yard.wall.x, 0);
   const target = -flip * yard.wall.x;
-  if (!awning || !mount('neon_sign_horizontal', 'neon_horiz_', target, 0.7))
+  const [bottom] = ctx.clearance.fixtures.neon_sign_horizontal.mountHeightM!;
+  const lintel = Math.ceil(ctx.clearance.fixtures.shop_awning.mountHeightM![1]);
+  if (!awning || !mount('neon_sign_horizontal', 'neon_horiz_', target, lintel - bottom))
     mount('neon_sign_horizontal', 'neon_horiz_', target, 0);
 };
 

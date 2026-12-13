@@ -347,7 +347,7 @@ testFixedTrees();
 const overhead = (remote: number) => {
   let reads = 0;
   const entries = [-6, 6].map((z, i) => {
-    const e = lot(0, z, i);
+    const e = lot(0.5, z, i);
     return { ...e, structureRef: { ...e.structureRef!, size: [6, 12, 9] as const } };
   });
   const distant = Array.from({ length: remote }, (_, i) => {
@@ -376,6 +376,12 @@ const overhead = (remote: number) => {
     ],
   });
   ctx.env.heights.fill(10);
+  for (const { placement, structureRef } of entries) {
+    assert.equal(
+      ctx.resolver.reserveStructure(placement, structureRef, placement.padElevation),
+      null,
+    );
+  }
   for (let i = 0; i < remote; i++)
     ctx.clearance.recordMount({
       kind: 'tree',

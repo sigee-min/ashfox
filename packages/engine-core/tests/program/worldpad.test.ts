@@ -11,6 +11,7 @@ import {
   placementCorners,
   placementWorldPoint,
 } from '../../src/compiler/world/footprint';
+import { PlacementResolver } from '../../src/compiler/world/placement';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import {
   buildBuildingMask,
@@ -20,34 +21,41 @@ import {
 import { collectMergedCaveAndBasementIntervals } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { parseWorldSource } from '../../src/project/world';
 import {
-  compileTestWorld,
+  testWorldStructures,
   testWorldKits,
   testWorldTrees,
   VILLAGE_TREE_IMPORTS,
 } from '../support/world';
 
 const sites = [
-  ['east', 90, 3, 0.5, -23.5],
+  ['east', 90, 0, 0.5, -23.5],
   ['north', 180, 0, 24.5, 0.5],
-  ['west', 270, -3, 0.5, 24.5],
+  ['west', 270, 3, 0.5, 24.5],
 ] as const;
 const source = parseWorldSource(
   `ashfox 1
 world reedbank {
   import "./quillery.ashfox" as quillery;
+  import "./cellar.ashfox" as cellar;
   terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } }
   region valley { landform = continent; at = (0, 0); radius = 80; elevation = 46; climate = temperate; }
   settlement fen {
     at = (0, 0); radius = 45; center = none; infill = false; dressing = low;
     flatten { elevation = 46; }
     buildings {
-      ${sites.map(([face, , dy, x, z]) => `quillery as wing_${face} { offset = (${x}, ${dy}, ${z}); facing = ${face}; }`).join('\n')}
+      ${sites.map(([face, , depth, x, z]) => `${depth ? 'cellar' : 'quillery'} as wing_${face} { offset = (${x}, 0, ${z}); facing = ${face}; }`).join('\n')}
     }
   }
 }`,
   'reedbank.ashfox',
 );
-const world = compileTestWorld(source, { quillery: [9, 8, 7] });
+const structures = new Map(testWorldStructures(source, { quillery: [9, 8, 7] }));
+structures.set('cellar', {
+  id: 'cellar',
+  size: [9, 8, 7],
+  subterraneanVolumes: [{ id: 'basement', min: [-4, -3, -3], max: [4, 0, 3] }],
+});
+const world = compileWithStdLook(source, { file: 'reedbank.ashfox', structures });
 const settlement = world.settlements[0]!;
 const hf = world.heightfield;
 const { gridSize, size, cellSize } = hf;
@@ -86,22 +94,33 @@ const assertPad = (p: WorldCompiledPlacement, field = hf.heights): void => {
   }
 };
 
-for (const [face, degrees, dy] of sites) {
+for (const [face, degrees, depth] of sites) {
   const p = settlement.placements.find((entry) => entry.alias === `wing_${face}`)!;
   const [x, y, z] = p.position;
   assert.equal(p.facingDeg, degrees);
   assert.equal(p.padElevation, 46);
-  assert.equal(y, p.padElevation + Math.round(dy));
+  assert.equal(y, p.padElevation);
   assertPad(p);
+  for (const offset of [-3, 3]) {
+    const detached = { ...p, position: [x, y + offset, z] as const };
+    assert.match(
+      new PlacementResolver(hf).reserveStructure(
+        detached,
+        structures.get(p.structure),
+        p.padElevation,
+      )!,
+      /detached building pad/,
+    );
+  }
   const plinth = settlement.village?.plinths.find((entry) => entry.alias === p.alias);
   assert.equal(plinth?.topY, p.padElevation);
   const columns = world.z3Civil!.foundations.filter((c) => c.ownerId === `fen.${p.alias}`);
   assert.ok(columns.length > 0);
   for (const c of columns) assert.equal(c.maxY + 1, p.padElevation);
-  assert.equal(plinth?.basementFloorY, dy < 0 ? y : undefined);
+  assert.equal(plinth?.basementFloorY, depth ? y - depth : undefined);
   assert.deepEqual(
     collectMergedCaveAndBasementIntervals(world, x, z),
-    dy < 0 ? [[y, p.padElevation]] : [],
+    depth ? [[y - depth, p.padElevation]] : [],
   );
 }
 
@@ -131,10 +150,10 @@ assert.equal(heights[center - 1], 46);
 
 const file = 'worlds/facade.ashfox';
 const shopSites = [
-  ['south', -23.5, 3, 0],
-  ['east', 0, -1, -23.5],
-  ['north', 24.5, 0, 0],
-  ['west', 0, 3, 24.5],
+  ['south', -23.5, 0],
+  ['east', 0, -23.5],
+  ['north', 24.5, 0],
+  ['west', 0, 24.5],
 ] as const;
 const compileShops = (modern: boolean) => {
   const unit = parseWorldSource(
@@ -149,7 +168,7 @@ world facade {
    ${modern ? 'tier = metropolis; plan = grid; palette = concrete_glass;' : ''}
    flatten { elevation = 46; }
    buildings {
-    ${shopSites.map(([face, x, y, z]) => `store as shop_${face} { offset = (${x}, ${y}, ${z}); facing = ${face}; }`).join('\n')}
+    ${shopSites.map(([face, x, z]) => `store as shop_${face} { offset = (${x}, 0, ${z}); facing = ${face}; }`).join('\n')}
    }
  }
 }`,
@@ -202,14 +221,10 @@ for (const modern of [false, true]) {
     const height = (prefix: string) => props.find((q) => q.id === prefix + p.alias)?.position[1];
     const y = p.position[1];
     if (modern) {
-      const lowered = y < p.padElevation;
-      assert.equal(
-        height('shop_awning_'),
-        lowered ? undefined : y,
-        'low awning would block the door',
-      );
-      assert.equal(height('neon_horiz_'), lowered ? y : y + 0.7);
-      if (y > p.padElevation) assert.equal(height('neon_vert_'), y);
+      assert.equal(height('shop_awning_'), y);
+      const [bottom] = world.fixtures.neon_sign_horizontal.mountHeightM!;
+      assert.equal(height('neon_horiz_')! + bottom, y + 4, 'sign clears the projecting lintel');
+      assert.equal(height('neon_vert_'), y);
       assert.equal(height('cafe_table_'), p.padElevation);
     } else {
       assert.equal(height('shop_sign_'), y);
