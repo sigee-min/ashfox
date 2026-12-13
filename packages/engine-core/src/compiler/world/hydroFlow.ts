@@ -46,10 +46,40 @@ export const priorityFloodFill = (heights: Float32Array, gridSize: number): Floa
   return filled;
 };
 
+// Distinguish a blocked descent from a natural sink that can host a pond.
+export const BLOCKED_RECEIVER = -2;
+
+const downhillReceiver = (
+  idx: number,
+  filled: Float32Array,
+  lockedPads: Uint8Array,
+  gridSize: number,
+): number => {
+  const cx = idx % gridSize;
+  const cz = (idx - cx) / gridSize;
+  if (cx === 0 || cz === 0 || cx === gridSize - 1 || cz === gridSize - 1) return -1;
+  const h = filled[idx]!;
+  let bestSlope = 0;
+  let bestIdx = -1;
+  for (let d = 0; d < 8; d += 1) {
+    const nIdx = (cz + D8_DZ[d]!) * gridSize + (cx + D8_DX[d]!);
+    const slope = (h - filled[nIdx]!) / D8_DIST[d]!;
+    if (slope <= bestSlope) continue;
+    if (lockedPads[nIdx]) {
+      if (bestIdx < 0) bestIdx = BLOCKED_RECEIVER;
+      continue;
+    }
+    bestSlope = slope;
+    bestIdx = nIdx;
+  }
+  return bestIdx;
+};
+
 /** Computes D8 steepest-descent flow accumulation and downstream receiver indices. */
 export const computeFlowAccum = (
   filled: Float32Array,
   moisture: Float32Array,
+  lockedPads: Uint8Array,
   gridSize: number,
 ): { readonly flow: Float32Array; readonly downstream: Int32Array } => {
   const count = gridSize * gridSize;
@@ -63,24 +93,10 @@ export const computeFlowAccum = (
   sortOrderByHeightDesc(order, filled);
   for (let k = 0; k < count; k += 1) {
     const idx = order[k]!;
-    const cx = idx % gridSize;
-    const cz = (idx - cx) / gridSize;
-    if (cx === 0 || cz === 0 || cx === gridSize - 1 || cz === gridSize - 1) continue;
-    const h = filled[idx]!;
-    let bestSlope = 0;
-    let bestIdx = -1;
-    for (let d = 0; d < 8; d += 1) {
-      const nIdx = (cz + D8_DZ[d]!) * gridSize + (cx + D8_DX[d]!);
-      const slope = (h - filled[nIdx]!) / D8_DIST[d]!;
-      if (slope > bestSlope) {
-        bestSlope = slope;
-        bestIdx = nIdx;
-      }
-    }
-    if (bestIdx >= 0) {
-      downstream[idx] = bestIdx;
-      flow[bestIdx]! += flow[idx]!;
-    }
+    if (lockedPads[idx]) continue;
+    const bestIdx = downhillReceiver(idx, filled, lockedPads, gridSize);
+    downstream[idx] = bestIdx;
+    if (bestIdx >= 0) flow[bestIdx]! += flow[idx]!;
   }
   return { flow, downstream };
 };
