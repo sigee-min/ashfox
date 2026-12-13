@@ -1,4 +1,9 @@
 import {
+  POM_BOUNDS_ATTRIBUTE,
+  POM_BOUNDS_LAYOUT,
+  validPomDepth,
+} from '../../../../library/sdk/spec/surface';
+import {
   maxAtlasPageSize,
   readGltfTextureFilter,
   readPngBytesDimensions,
@@ -8,10 +13,11 @@ import {
 } from '@ashfox/engine-core/exports/atlas';
 import { digest } from '../../shared/digest';
 import {
-  groupVec2Layouts,
+  groupUvLayouts,
   scanVec2,
+  scanChartBounds,
   type GlbJson,
-  type Vec2Layout,
+  type UvLayout,
   type GlbMaterial,
   type GlbPrimitive,
   type GlbSampler,
@@ -189,34 +195,65 @@ const groupPrimitivesByMaterial = (
   return map;
 };
 
-const readBounds = (layout: Vec2Layout, raw: Uint8Array) => {
+const readBounds = (layout: UvLayout, raw: Uint8Array) => {
   let minU = Infinity,
     minV = Infinity,
     maxU = -Infinity,
     maxV = -Infinity;
-  scanVec2(layout, raw, (u, v) => {
-    minU = Math.min(minU, u);
-    minV = Math.min(minV, v);
-    maxU = Math.max(maxU, u);
-    maxV = Math.max(maxV, v);
-  });
+  if (layout.isBounds)
+    scanChartBounds(layout, raw, (u0, v0, u1, v1) => {
+      minU = u0 >= u1 || v0 >= v1 ? NaN : Math.min(minU, u0);
+      minV = Math.min(minV, v0);
+      maxU = Math.max(maxU, u1);
+      maxV = Math.max(maxV, v1);
+    });
+  else
+    scanVec2(layout, raw, (u, v) => {
+      minU = Math.min(minU, u);
+      minV = Math.min(minV, v);
+      maxU = Math.max(maxU, u);
+      maxV = Math.max(maxV, v);
+    });
   return { minU, minV, maxU, maxV };
 };
 
-const primitiveUvs = (primitives: ReadonlySet<GlbPrimitive>) => {
+const chartMatches = (
+  gltf: GlbJson,
+  chart: number,
+  position: number | undefined,
+  count: number | undefined,
+) => {
+  const acc = gltf.accessors?.[chart];
+  return (
+    acc?.type === POM_BOUNDS_LAYOUT.type &&
+    acc.count === count &&
+    position !== undefined &&
+    count === gltf.accessors?.[position]?.count
+  );
+};
+
+const primitiveUvs = (primitives: ReadonlySet<GlbPrimitive>, gltf: GlbJson, relief: boolean) => {
   const indices = new Set<number>();
   for (const prim of primitives) {
     if (prim.extensions && Object.keys(prim.extensions).length > 0) return null;
     const index = prim.attributes.TEXCOORD_0;
     if (index === undefined || prim.attributes.TEXCOORD_1 !== undefined) return null;
+    const attrs = prim.attributes;
+    const uv = gltf.accessors?.[index];
+    if (uv?.type !== 'VEC2') return null;
+    const chart = attrs[POM_BOUNDS_ATTRIBUTE];
+    if (relief !== (chart !== undefined)) return null;
     indices.add(index);
+    if (chart === undefined) continue;
+    if (!chartMatches(gltf, chart, attrs.POSITION, uv.count)) return null;
+    indices.add(chart);
   }
   return indices;
 };
 
 const createUvCheck = (prop: PropRewriteTarget, indices: ReadonlySet<number>) => {
   const bounds = new Map<number, ReturnType<typeof readBounds>>();
-  const groups = groupVec2Layouts(prop.gltf, indices, () => {});
+  const groups = groupUvLayouts(prop.gltf, indices, () => {});
   for (const [view, layouts] of groups) {
     const raw = decodeViewBytes(prop.gltf.bufferViews![view]!, prop.binChunk);
     if (!raw) continue;
@@ -293,6 +330,8 @@ const readMaterialCandidate = (
   const mr = readAuxSource(gltf, pbr.metallicRoughnessTexture, base.filter, transform);
   const normal = readAuxSource(gltf, mat.normalTexture, base.filter, transform);
   if (mr === null || normal === null) return null;
+  const depth = mat.extras?.pomDepthM;
+  if (depth !== undefined && (!validPomDepth(depth) || mr === undefined)) return null;
   return { matIndex, pbr, transform, filter: base.filter, sources: [base.imageIndex, mr, normal] };
 };
 
@@ -363,7 +402,7 @@ const collectMaterialCandidates = (prop: PropRewriteTarget, inspection: AtlasIns
     if (!primitives) return;
     const candidate = readMaterialCandidate(prop.gltf, matIndex, mat);
     if (!candidate || !candidate.sources.every(images.available)) return;
-    const indices = primitiveUvs(primitives);
+    const indices = primitiveUvs(primitives, prop.gltf, mat.extras?.pomDepthM !== undefined);
     if (!indices) return;
     candidates.push({ candidate, indices });
     for (const idx of indices) allIndices.add(idx);

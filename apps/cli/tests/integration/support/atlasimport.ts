@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import {
   scanVec2,
-  groupVec2Layouts,
+  groupUvLayouts,
   type GlbJson,
 } from '../../../../../packages/asset-build/src/packs/game/glbCodec';
 import { decodeViewBytes } from '../../../../../packages/asset-build/src/packs/game/glbView';
@@ -29,7 +29,7 @@ const view = { byteStride: 12 };
 
 // Materialize a single accessor only for roundtrip assertions.
 export const readVec2Accessor = (gltf: GlbJson, bin: Uint8Array, index: number) => {
-  const groups = groupVec2Layouts(gltf, [index], () => {});
+  const groups = groupUvLayouts(gltf, [index], () => {});
   const layout = groups.values().next().value?.get(index);
   if (!layout) return null;
   const bytes = decodeViewBytes(layout.bv, bin);
