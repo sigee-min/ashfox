@@ -6,10 +6,12 @@
 		err = _record_error(e, EXPOSURE, "camera.exposure", true)
 		if err != "":
 			return err
-		if value.distance < LENS.minPositive or value.distance > LENS.maxFinite:
+		if value.distance < LENS.minDistance or value.distance > LENS.maxFinite:
 			return "camera.distance must fit positive Float32"
-		if value.aperture < LENS.minPositive or value.aperture > LENS.maxFinite:
-			return "camera.aperture must fit positive Float32"
+		if value.aperture < LENS.minAperture or value.aperture > LENS.maxFinite:
+			return "camera.aperture out of bounds"
+		if value.maxCocPx > 0 and value.maxCocPx < LENS.minCocPx:
+			return "camera.maxCocPx too small"
 		if value.fov < LENS.minFov or value.fov > LENS.maxFov or value.maxCocPx > LENS.maxCocPx:
 			return "camera lens out of bounds"
 		if e.minEv > e.maxEv or e.targetEv != float(e.exposureEv) + float(e.evCompensation):

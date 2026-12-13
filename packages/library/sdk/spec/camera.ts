@@ -76,9 +76,14 @@ const checkExposureEv = (field: string, ev: number): void => {
   if (ev < -126 || ev > 127) throw new Error(field + ' must be in [-126, 127]');
 };
 
-// Both values are packed even when tracking is active (distance is the fallback).
+// Distance is packed even when tracking is active (it is the fallback).
 export const CAMERA_LENS_LIMITS = {
-  minPositive: 2 ** -149,
+  minDistance: 2 ** -149,
+  // Limit reciprocal aperture to 2^64. With focal < 0.1 m, the
+  // guarded depth ratios contribute at most 1e8 and pixels/m < 1e11 (int32 height).
+  minAperture: 2 ** -64,
+  // Keep radius normal even at one pixel high after the 1080p scale.
+  minCocPx: 2 ** -115,
   maxFinite: (2 - 2 ** -23) * 2 ** 127,
   minFov: 15,
   maxFov: 110,
@@ -86,16 +91,20 @@ export const CAMERA_LENS_LIMITS = {
 } as const;
 
 const checkCameraBounds = (camera: Readonly<Record<string, unknown>>): void => {
-  const { minPositive, maxFinite, minFov, maxFov, maxCocPx } = CAMERA_LENS_LIMITS;
-  for (const key of ['distance', 'aperture']) {
-    const field = Number(camera[key]);
-    if (field < minPositive || field > maxFinite)
-      throw new Error('camera.' + key + ' must fit positive Float32');
-  }
+  const { minDistance, minAperture, maxFinite, minFov, maxFov, minCocPx, maxCocPx } =
+    CAMERA_LENS_LIMITS;
+  const distance = Number(camera.distance);
+  const aperture = Number(camera.aperture);
+  const radius = Number(camera.maxCocPx);
+  if (distance < minDistance || distance > maxFinite)
+    throw new Error('camera.distance must fit positive Float32');
+  if (aperture < minAperture || aperture > maxFinite)
+    throw new Error(`camera.aperture must be in [${minAperture}, ${maxFinite}]`);
   if (Number(camera.fov) < minFov || Number(camera.fov) > maxFov)
     throw new Error(`camera.fov must be in [${minFov}, ${maxFov}]`);
-  if (Number(camera.maxCocPx) > maxCocPx)
-    throw new Error('camera.maxCocPx must be at most ' + maxCocPx);
+  if (radius > 0 && radius < minCocPx)
+    throw new Error('camera.maxCocPx must be zero or at least ' + minCocPx);
+  if (radius > maxCocPx) throw new Error('camera.maxCocPx must be at most ' + maxCocPx);
 };
 function assertResolvedCamera(value: unknown): asserts value is ResolvedCamera {
   const error = wireRecordError(

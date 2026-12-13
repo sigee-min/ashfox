@@ -113,25 +113,43 @@ function cameraPrecision(shader: string) {
   const { camera } = testCamera(0, { focus: 'distance', aperture: 2 });
   assert.match(runtime, /tier\.dofTaps, intent\.maxCocPx, intent\.aperture, intent\.distance/);
   const max = new Float32Array(new Uint32Array([0x7f7fffff]).buffer)[0]!;
-  for (const distance of [2 ** -149, 4, max / 2, max]) {
-    const record = { ...camera, distance };
-    assert.equal(native(JSON.stringify(record)), null);
-    assert.equal(readCameraOverrides({ distance }).distance, distance);
-    const lens = readResolvedCamera(record);
-    for (const depth of [1, 64]) {
-      const packed = Float32Array.of(depth, lens.distance, 0.04, lens.aperture, 45000);
-      assert.ok(packed.every(Number.isFinite));
-      const radius = Number(
-        evaluateKernel(shader, 'ashfoxCircleOfConfusion', [...packed], {}, Math.fround),
-      );
-      assert.ok(Number.isFinite(radius));
-      if (distance >= max / 2) near(radius, -18 / depth, 1e-4);
+  for (const aperture of [2 ** -64, 2, max]) {
+    assert.equal(readCameraOverrides({ aperture }).aperture, aperture);
+    for (const distance of [2 ** -149, 4, max / 2, max]) {
+      const record = { ...camera, distance, aperture };
+      assert.equal(native(JSON.stringify(record)), null);
+      assert.equal(readCameraOverrides({ distance }).distance, distance);
+      const lens = readResolvedCamera(record);
+      for (const depth of [1, 64, max]) {
+        const packed = Float32Array.of(depth, lens.distance, 0.04, lens.aperture, 45000);
+        assert.ok(packed.every(Number.isFinite));
+        const radius = Number(
+          evaluateKernel(shader, 'ashfoxCircleOfConfusion', [...packed], {}, Math.fround),
+        );
+        assert.ok(Number.isFinite(radius));
+        if (distance >= max / 2 && depth < max) near(radius * aperture, -36 / depth, 1e-4);
+        if (distance === 4 && depth === 1) near(radius * aperture, -108 / 3.96, 1e-4);
+      }
     }
   }
-  for (const field of ['aperture', 'distance']) {
-    for (const value of [2 ** -150, max * (1 + Number.EPSILON), 1e40]) {
-      const patch = { [field]: value };
-      const record = { ...camera, ...patch };
+  assert.match(runtime, /tier.dofScale if intent.maxCocPx > 0 else 0.0/);
+  for (const maxCocPx of [0, 2 ** -115]) {
+    const record = { ...camera, maxCocPx };
+    assert.equal(native(JSON.stringify(record)), null);
+    assert.equal(readCameraOverrides({ max_coc_px: maxCocPx }).max_coc_px, maxCocPx);
+    const packed = Math.fround(readResolvedCamera(record).maxCocPx);
+    const radius = Math.fround(packed / 1080);
+    if (maxCocPx === 0) assert.equal(radius, 0);
+    else assert.ok(radius >= 2 ** -126);
+  }
+  for (const [field, values] of Object.entries({
+    aperture: [2 ** -150, 1e-38, 2 ** -65, max * (1 + Number.EPSILON), 1e40],
+    distance: [2 ** -150, max * (1 + Number.EPSILON), 1e40],
+    maxCocPx: [1e-50, 2 ** -149, 2 ** -116],
+  })) {
+    for (const value of values) {
+      const patch = { [field === 'maxCocPx' ? 'max_coc_px' : field]: value };
+      const record = { ...camera, [field]: value };
       assert.match(native(JSON.stringify(record)) ?? '', new RegExp(field));
       assert.throws(() => readResolvedCamera(record), new RegExp(field));
       assert.throws(() => readCameraOverrides(patch), new RegExp(field));
