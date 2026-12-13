@@ -8,6 +8,7 @@ import { normRel, toRepoRel, scanRuntimeReads } from './ciRuntimeReads.mjs';
 const require = createRequire(import.meta.url);
 const {
   affectedEffectfulModules,
+  indexConsumers,
   loadModuleClosureIndex,
   resolveModuleClosure,
 } = require('./moduleGraph');
@@ -114,7 +115,9 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
       CLI_ROOTS.forEach((r) => dataRoots.add(r));
       always ||= cliClosures.some((closure) => closure.hasDynamicSpecifier);
     }
-    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager, fixtures });
+    const opaqueReads =
+      closure.opaqueReads || (scan.spawnsCli && cliClosures.some((item) => item.opaqueReads));
+    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager, fixtures, opaqueReads });
     return unitCache.get(key);
   };
 };
@@ -220,10 +223,6 @@ const selection = (units, reasons, alwaysCounts = counts()) => {
 // entire bundled CLI is not a reader of every engine export.
 export const implementation = /^(?:packages\/[^/]+|apps\/cli)\/src\/.*\.[cm]?[jt]sx?$/;
 const boundaryCache = new WeakMap();
-const bindingInputs = (graphIndex, imp) => {
-  if (!imp.names || !graphIndex.modules.get(imp.target)?.transparent) return [imp.target];
-  return resolveModuleClosure(graphIndex, imp.target, imp).files;
-};
 const boundaryIndex = (index, units, groups) => {
   const cached = boundaryCache.get(index);
   if (cached?.units === units && cached.groups === groups) return cached;
@@ -237,33 +236,26 @@ const boundaryIndex = (index, units, groups) => {
       users.get(abs).add(unitKey(unit));
     }
   }
-  const reverse = new Map();
-  for (const [file, mod] of graphIndex.modules) {
-    if (!users.has(file) && !implementation.test(toRepoRel(file, root))) continue;
-    for (const imp of mod.imports) {
-      for (const dep of bindingInputs(graphIndex, imp)) {
-        if (!reverse.has(dep)) reverse.set(dep, new Set());
-        reverse.get(dep).add(file);
-      }
-    }
-  }
-  const boundaries = { users, reverse, units, groups };
+  const reverse = indexConsumers(graphIndex);
+  const boundaries = { users, reverse, root, units, groups };
   boundaryCache.set(index, boundaries);
   return boundaries;
 };
 
-const nearestReaders = ({ users, reverse }, target) => {
+const nearestReaders = ({ users, reverse, root }, target) => {
   const readers = new Set();
   const seen = new Set([target]);
   let frontier = [target];
-  while (frontier.length && !readers.size) {
+  // Finish both the leaf and its immediate consumers even if a leaf test
+  // exists. Search deeper only when neither level has a contract.
+  for (let depth = 0; frontier.length && (depth < 2 || !readers.size); depth++) {
     const next = [];
     for (const file of frontier) {
-      for (const caller of reverse.get(file) ?? []) {
+      for (const { file: caller } of reverse.get(file) ?? []) {
         if (seen.has(caller)) continue;
         seen.add(caller);
         if (users.has(caller)) users.get(caller).forEach((key) => readers.add(key));
-        else next.push(caller);
+        else if (implementation.test(toRepoRel(caller, root))) next.push(caller);
       }
     }
     frontier = next;
@@ -296,7 +288,7 @@ const affectedInputs = (normalized, index, readers) => {
     readers,
     effective: [...effective].sort(),
     normalized,
-    effects: index.affectedEffects(normalized.filter((file) => !readers.has(file))),
+    effects: index.affectedEffects(normalized),
     engine: shared || effective.has('packages/engine-core/run.js'),
     cli:
       shared ||
@@ -309,7 +301,9 @@ const reasonFor = (unit, info, inputs) => {
   const { effective, normalized, effects, readers } = inputs;
   if (unit.kind === 'engine' ? inputs.engine : inputs.cli) return 'shared test harness';
   const dependency = effective.find((file) =>
-    readers.has(file) ? readers.get(file).has(unitKey(unit)) : info.files.has(file),
+    readers.has(file) && !info.opaqueReads
+      ? readers.get(file).has(unitKey(unit))
+      : info.files.has(file),
   );
   if (dependency) return dependency;
   if (effects === null) return 'unresolved side effects';
@@ -319,9 +313,7 @@ const reasonFor = (unit, info, inputs) => {
     [...info.dataRoots].some((root) => file === root || file.startsWith(root + '/')),
   );
   if (data) return data;
-  return info.always && normalized.some((file) => !readers.has(file)) && !inputs.testOnly
-    ? 'dynamic dependency'
-    : null;
+  return info.always && !inputs.testOnly ? 'dynamic dependency' : null;
 };
 
 const unionSelections = (units, changedFiles, captureGroups, indexes) => {

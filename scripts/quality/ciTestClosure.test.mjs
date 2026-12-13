@@ -16,13 +16,7 @@ const {
   resolveModuleClosure,
 } = require('./moduleGraph');
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const ALL = {
-  engine: true,
-  cli: true,
-  products: true,
-  site: true,
-  sound: true,
-};
+const ALL = { engine: true, cli: true, products: true, site: true, sound: true };
 const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 const makeUnit = (kind, id) => ({ kind, id, cost: 1, exclusive: false });
 
@@ -361,6 +355,8 @@ try {
     planAffectedJobs(units, flags, new Set(), files, groups, ix);
   const selected = (result, kind) => result.jobs.flatMap((job) => job[kind]).sort();
   const leafPlan = plan([leaf]);
+  const revisions = [index, buildTestClosureIndex(scratch)];
+  assert.deepEqual(plan([leaf], ALL, revisions).summary.included, leafPlan.summary.included);
   const other = 'docs/showcase/assets/worlds/other.ashfox';
   assert.deepEqual(selected(plan([other]), 'engine'), [dyn, unknown].sort());
   const mixed = plan([leaf, world]);
@@ -434,19 +430,33 @@ try {
     [],
   );
 
-  // A newly effectful pure leaf is evaluated by every eager barrel importer.
+  const mixedReader = test('mixed');
+  makeFixtureTree(scratch, {
+    [namespace]: "import * as api from '../src/index'; void api.leaf;",
+    [`${engine}/src/mixed.ts`]: "export * from './index'; export const local = 1;",
+    [mixedReader]: "import { leaf } from '../src/mixed';",
+  });
+  const readers = [a, namespace, mixedReader].map((id) => makeUnit('engine', id));
+  const head = buildTestClosureIndex(scratch);
+  writeFileSync(path.join(scratch, namespace), "import { world } from '../src/index';");
+  const base = buildTestClosureIndex(scratch);
+  const result = selectTestUnits(readers, [leaf], groups, [head, base]);
+  assert.equal(result.alwaysCounts.engine, 0);
+  assert.equal(result.reasons['engine:' + namespace], 'head ' + leaf);
+  assert.deepEqual(result.selectedUnits, readers);
+
+  // Adding or removing an eager effect must reach sibling imports and CLI launches.
   const effectfulLeaf = 'export const leaf = 1; throw new Error("top-level mutation");';
   writeFileSync(path.join(scratch, leaf), effectfulLeaf);
-  const effectPlan = plan([leaf], ALL, buildTestClosureIndex(scratch));
-  assert.deepEqual(selected(effectPlan, 'engine'), [a, b, dyn, unknown].sort());
-  assert.deepEqual(selected(effectPlan, 'capture'), ['capture']);
-  // The base version must remain authoritative when an effect is removed in head.
+  const effect = buildTestClosureIndex(scratch);
   writeFileSync(path.join(scratch, leaf), 'export const leaf = 1;');
-  const baseIndex = buildTestClosureIndex(
-    scratch,
-    new Map([[path.join(scratch, leaf), effectfulLeaf]]),
-  );
-  assert.deepEqual(selected(plan([leaf], ALL, baseIndex), 'engine'), [a, b, dyn, unknown].sort());
+  const previous = new Map([[path.join(scratch, leaf), effectfulLeaf]]);
+  const removed = buildTestClosureIndex(scratch, previous);
+  for (const graphs of [effect, removed, [effect, index], [index, effect]]) {
+    const effectPlan = plan([leaf], ALL, graphs);
+    assert.deepEqual(selected(effectPlan, 'engine'), [a, b, dyn, unknown].sort());
+    assert.deepEqual(selected(effectPlan, 'capture'), ['capture']);
+  }
   // Round 2 planner fixtures: cyclic imported constant and mutated path catalog both fail closed.
   const cyclicTest = test('cyclic');
   const mutatedCatalogTest = test('mutatedcatalog');

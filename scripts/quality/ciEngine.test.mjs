@@ -53,7 +53,22 @@ const { selected, project } = tierInventory(units, false);
 const config = { runnerCpus: 4, testJobs: 3, discovery: units, project };
 const cli = (name) => 'apps/cli/tests/integration/' + name + '.test.ts';
 const engine = (name) => 'packages/engine-core/tests/' + name + '.test.ts';
-const scans = [engine('program/lookwire'), engine('project/worldpostfx')];
+const scans = [
+  engine('program/lookwire'),
+  engine('project/worldpostfx'),
+  engine('audit/craftfloor'),
+];
+const animationCli = [
+  'modeltexcache',
+  'transientsnapshot',
+  'workerpool',
+  'workerreplyentry',
+  'workerreplyflora',
+  'workerreplysound',
+  'workerreplyterrain',
+  'workerreplyworld',
+  'worldrewrite',
+].map(cli);
 const replay = (file) => {
   const { scope, indexes } = resolveScope(
     { event: 'pull_request', changedFiles: [file] },
@@ -71,20 +86,35 @@ const replay = (file) => {
   );
   return { ids: summary.included, rows: matrixFor(jobs, scope.flags).include };
 };
-function expectShard(file, engineFiles, cliFiles, tools = {}) {
+function expectShard(file, engineFiles, cliFiles, tools = {}, count) {
   const { ids, rows } = replay(file);
-  assert.deepEqual(
-    ids,
-    [...engineFiles.map((id) => 'engine:' + id), ...cliFiles.map((id) => 'cli:' + id)].sort(),
-    file,
-  );
+  const required = [
+    ...engineFiles.map((id) => 'engine:' + id),
+    ...cliFiles.map((id) => 'cli:' + id),
+  ];
+  if (count) {
+    // Check the runtime safety floor independently of the revision search.
+    const effects = index.affectedEffects([file]);
+    const selectedUnits = units.filter((unit) => {
+      const info = index.resolveUnit(unit, realGroups);
+      return (
+        info.always ||
+        (info.opaqueReads && info.files.has(file)) ||
+        [...effects].some((effect) => effect !== info.entry && info.eager.has(effect))
+      );
+    });
+    for (const unit of project({ selectedUnits, reasons: {} }).selectedUnits)
+      required.push(unit.kind + ':' + unit.id);
+    assert.equal(ids.length, count, file);
+  }
+  assert.deepEqual(ids, [...new Set(required)].sort(), file);
   assert.deepEqual(
     rows,
     [1, 2, 3].map((shard) => ({
       shard,
       run: shard === 1,
       tests: shard === 1,
-      engine: shard === 1 && engineFiles.length > 0,
+      engine: shard === 1 && (Boolean(count) || engineFiles.length > 0),
       site: false,
       docs: false,
       cli: false,
@@ -95,13 +125,22 @@ function expectShard(file, engineFiles, cliFiles, tools = {}) {
     file,
   );
 }
-expectShard('packages/engine-core/src/animation/ik2bone.ts', [direct.slice(7), ...scans], []);
-expectShard(leaf, scans, [cli('replaytime')]);
-expectShard('apps/cli/src/commands/usage.ts', [], [cli('sourcediag')], { cli: true });
+const runtimeTools = { cli: true, native: true };
+expectShard(
+  'packages/engine-core/src/animation/ik2bone.ts',
+  [direct.slice(7), ...scans],
+  animationCli,
+  runtimeTools,
+  103,
+);
+expectShard(leaf, scans, [...animationCli, cli('replaytime')], runtimeTools, 102);
+expectShard('apps/cli/src/commands/usage.ts', [], [cli('sourcediag')], runtimeTools, 78);
 expectShard(
   'packages/render-core/src/observation/modelRender.ts',
   [engine('project/worldssr')],
   [cli('replaytime')],
+  runtimeTools,
+  61,
 );
 const testReader = engine('export/worldmodelprop');
 expectShard(cli('gtao'), [testReader], [cli('gtao')], { chrome: true });

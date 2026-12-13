@@ -294,9 +294,9 @@ const resolveModuleClosure = (index, entryFile, binding) => {
     const info = modules.get(file);
     if (!info ? !knownFiles.has(file) : info.unknown) hasDynamicSpecifier = true;
   }
-  if ([...eager].some((file) => modules.get(file)?.opaqueReads))
-    eager.forEach((file) => files.add(file));
-  return { files, hasDynamicSpecifier, eager };
+  const opaqueReads = [...eager].some((file) => modules.get(file)?.opaqueReads);
+  if (opaqueReads) eager.forEach((file) => files.add(file));
+  return { files, hasDynamicSpecifier, eager, opaqueReads };
 };
 const eagerModuleClosure = (index, entryFile) => {
   const files = new Set([entryFile]);
@@ -312,8 +312,9 @@ const eagerModuleClosure = (index, entryFile) => {
 // Reverse edges for value flow and for initialization are different. Resolve each
 // named import through transparent re-exports before adding an edge. A side effect
 // in a skipped sibling is still intersected with the entire eager load set.
-const effectCache = new WeakMap();
-const indexEffects = (index) => {
+const consumerCache = new WeakMap();
+const indexConsumers = (index) => {
+  if (consumerCache.has(index)) return consumerCache.get(index);
   const reverse = new Map();
   for (const [file, info] of index.modules) {
     const imports = [...info.imports];
@@ -329,12 +330,12 @@ const indexEffects = (index) => {
       }
     }
   }
+  consumerCache.set(index, reverse);
   return reverse;
 };
 
 const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) => {
-  if (!effectCache.has(index)) effectCache.set(index, indexEffects(index));
-  const reverse = effectCache.get(index);
+  const reverse = indexConsumers(index);
   const affected = new Set(changedFiles);
   const out = new Set();
   for (const file of changedFiles) {
@@ -387,6 +388,7 @@ module.exports = {
   dependencyGraph,
   eagerModuleClosure,
   importSpecifiers,
+  indexConsumers,
   loadModuleClosureIndex,
   loadModuleGraph,
   reachableFiles,
