@@ -1,3 +1,4 @@
+import { buildAssetProfile } from '../assets/assetProfile';
 import { hasHooksContent } from '../../hooks/resolve';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
@@ -151,6 +152,12 @@ export const compileEvaluatedStructure = (
   const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights);
   return {
     id: root.id,
+    assetProfile: buildAssetProfile(
+      root.id,
+      root.traits,
+      { kind: 'structure', mesh: bakedMesh, models: customModels },
+      hooks,
+    ),
     grid,
     customModels,
     nbt,

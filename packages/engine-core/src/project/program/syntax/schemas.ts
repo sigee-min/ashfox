@@ -4,8 +4,58 @@ import { modelSchemas, geometrySchemas } from './modelSchema';
 import type { DeclSchema, FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
 import { ambienceLayer, ambiencePreset } from '../../world/ambienceSchema';
+import { traitsExample } from '../../../../../library/sdk/language/traits';
+import { CARDINAL_FACINGS } from '../../structure/facings';
+
+const openTags = { kind: 'list', of: { kind: 'tag' }, maxItems: 128 } as const;
+const assetTraits = {
+  id: 'asset_traits',
+  kinds: ['model', 'structure'],
+  example: traitsExample,
+  since: 1,
+  doc: 'Placement facts declared on a model or structure.',
+  fields: {
+    tags: { type: openTags, optional: true, default: [], doc: 'Open selection tags.' },
+    mount: {
+      type: { kind: 'enum', values: ['ground', 'wall', 'ceiling', 'surface', 'span'] },
+      optional: true,
+      default: 'ground',
+      doc: 'Attachment constraint.',
+    },
+    collision: {
+      type: { kind: 'enum', values: ['solid', 'walkable', 'flat', 'overhang', 'none'] },
+      optional: true,
+      default: 'solid',
+      doc: 'Placement collision class.',
+    },
+    access: {
+      type: {
+        kind: 'list',
+        of: { kind: 'enum', values: CARDINAL_FACINGS },
+        maxItems: CARDINAL_FACINGS.length,
+      },
+      optional: true,
+      default: [],
+      doc: 'Sides to keep reachable.',
+    },
+    clearance: {
+      type: { kind: 'number', unit: 'metre', min: 0 },
+      optional: true,
+      default: 0,
+      doc: 'Free space in metres.',
+    },
+    join: {
+      type: { kind: 'enum', values: ['none', 'run', 'corner'] },
+      optional: true,
+      default: 'none',
+      doc: 'Permitted joining mode.',
+    },
+    activities: { type: openTags, optional: true, default: [], doc: 'Open activity tags.' },
+  },
+} as const satisfies RegisteredSchema;
 
 export const LANGUAGE_SCHEMAS = deepFreeze({
+  [assetTraits.id]: assetTraits,
   [ambienceLayer.id]: ambienceLayer,
   [ambiencePreset.id]: ambiencePreset,
 } satisfies Record<string, RegisteredSchema>);
@@ -48,3 +98,15 @@ export type TypedDesign = {
     readonly value: Fields<Registry[K]['fields']>;
   };
 }[keyof Registry];
+
+export type AssetTraits = Fields<typeof assetTraits.fields>;
+const defaults = assetTraits.fields;
+export const DEFAULT_TRAITS: AssetTraits = Object.freeze({
+  tags: defaults.tags.default,
+  mount: defaults.mount.default,
+  collision: defaults.collision.default,
+  access: defaults.access.default,
+  clearance: defaults.clearance.default,
+  join: defaults.join.default,
+  activities: defaults.activities.default,
+});

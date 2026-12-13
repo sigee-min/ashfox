@@ -11,9 +11,10 @@ Use the shared `ashfox 1` header with an entry `structure` or a reusable `module
 
 | Unit                 | Role                                       | Allowed declarations                                                                                                                                                                                                        |
 | -------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `structure id { … }` | Buildable building entry                   | `import`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
+| `structure id { … }` | Buildable building entry                   | `import`, `traits`, `density`, `seed`, `size`, `role`, `origin_y`, `data_version`, `params`, `outputs`, `preview`, `palette`, `prefab`, `floor`, `staircase`, `roof`, `weathering`, `anchor`, `volume`, `zone`, `mc_block`, voxel ops |
 | `module id { … }`    | Shared prefab, schema & furnishing library | `import`, `palette`, `export schema`, `export prefab`, `prefab`                                                                                                                                                             |
 
+- Declare [placement traits](model.md#placement-traits) once per structure when needed.
 - `density = 1 | 2;`: procedural multi-tile texture resolution (`16px` at `1`, `32px` at `2`, defaults to `2`).
 - `seed = 101;`: deterministic PRNG seed for `mix(...)` palettes, weathering, and surface grain.
 - `size = (9b, 13b, 9b);`: integer voxel dimensions (`1b..96b`, total volume `<= 131072`).

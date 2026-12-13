@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pickAsset, type AssetCandidate } from '../../src';
+import { buildAssetProfile } from '../../src/compiler/assets/assetProfile';
+import { DEFAULT_TRAITS, LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
+import { parseAssetSource } from '../../src/project/program/asset/parse';
+import { parseStructureSource } from '../../src/project/structure/parse';
+import { compileDirectoryWorkspace } from '../support/camera';
+
+const compile = (source: string, name: string) => {
+  const path = (name === 'sample' ? 'structures/' : 'models/') + name + '.ashfox';
+  const config = JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 2,
+    name: 'traits_demo',
+    packages: [
+      {
+        name: 'demo',
+        root: 'assets',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          entries: [{ name, path }],
+          modules: [],
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  const result = compileDirectoryWorkspace(config, [{ path: 'assets/' + path, source }]);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.ok(product.kind === 'model' || product.kind === 'structure');
+  return product;
+};
+
+const source = readFileSync(
+  resolve(__dirname, '../../../../docs/showcase/assets/models/props/tide_light.ashfox'),
+  'utf8',
+);
+const model = (traits: string) =>
+  compile(source.replace(/traits \{[^}]+\}/, traits), 'village_lantern');
+const defaults = model('');
+assert.equal(defaults.kind, 'model');
+const profile = defaults.assetProfile;
+assert.deepEqual(profile.tags, []);
+assert.deepEqual(profile.activities, []);
+assert.deepEqual(profile.access, []);
+assert.equal(profile.mount, 'ground');
+assert.equal(profile.join, 'none');
+assert.equal(profile.collision, 'solid');
+assert.equal(profile.clearance, 0);
+assert.deepEqual(profile.bounds, { min: [-5 / 16, 0, -5 / 16], max: [5 / 16, 58 / 16, 5 / 16] });
+assert.deepEqual(profile.footprint, [[-1, -1, 1, 1]]);
+assert.ok(profile.supportSurfaces.some((r) => r.y === 58 / 16 && r.maxX - r.minX === 0.25));
+const fields = [
+  'tags = [wood, seat, wood, style.worn];',
+  'mount = wall;',
+  'access = [west, north];',
+  'clearance = 0.5m;',
+  'collision = overhang;',
+  'join = corner;',
+  'activities = [rest, read];',
+];
+const block = 'traits { ' + fields.join(' ') + ' }';
+const reversed = 'traits { ' + [...fields].reverse().join(' ') + ' }';
+const first = model(block);
+assert.equal(first.kind, 'model');
+assert.deepEqual(first.model, defaults.model);
+assert.deepEqual(first.hooks, defaults.hooks);
+assert.deepEqual(first.assetProfile, model(block).assetProfile);
+assert.deepEqual(first.assetProfile, model(reversed).assetProfile);
+assert.deepEqual(first.assetProfile, {
+  ...profile,
+  tags: ['seat', 'style.worn', 'wood'],
+  activities: ['read', 'rest'],
+  clearance: 0.5,
+  mount: 'wall',
+  join: 'corner',
+  access: ['north', 'west'],
+  collision: 'overhang',
+});
+assert.ok(Object.isFrozen(first.assetProfile.tags));
+
+const structure = (traits: string) => `ashfox 1
+structure sample {
+ ${traits}
+ role = prop;
+ size = (6b, 4b, 2b);
+ palette { material = "minecraft:stone"; }
+ set { at = (0b, 0b, 0b); block = material; }
+ set { at = (5b, 1b, 0b); block = material; }
+ anchor dock : std.entry { at = (1b, 1b, 1b); facing = east; }
+}`;
+const example = compile(LANGUAGE_SCHEMAS.asset_traits.example, 'sample');
+assert.equal(example.kind, 'structure');
+assert.equal(example.assetProfile.clearance, 0.5);
+assert.deepEqual(example.assetProfile.tags, ['seat', 'stone']);
+const built = compile(structure(block), 'sample');
+assert.equal(built.kind, 'structure');
+assert.equal(built.assetProfile, built.structure.assetProfile);
+assert.deepEqual(built.assetProfile, compile(structure(reversed), 'sample').assetProfile);
+assert.deepEqual(built.assetProfile.sockets, built.structure.hooks?.anchors);
+assert.equal(built.assetProfile.sockets[0]?.id, 'dock');
+assert.deepEqual(built.assetProfile.tags, first.assetProfile.tags);
+assert.deepEqual(built.assetProfile.bounds, { min: [-3, 0, -1], max: [3, 2, 0] });
+assert.deepEqual(built.assetProfile.footprint, [
+  [-3, -1, -2, 0],
+  [2, -1, 3, 0],
+]);
+assert.equal(built.assetProfile.supportSurfaces.length, 2);
+const plain = compile(structure(''), 'sample');
+assert.equal(plain.kind, 'structure');
+assert.deepEqual(built.structure.nbt, plain.structure.nbt);
+assert.deepEqual(built.structure.playableMeta, plain.structure.playableMeta);
+
+// Test measured supports at the inclusive width boundary and on a rotated top.
+// The corners of the diamond's bounding box are outside the actual face.
+const mesh = built.structure.bakedMesh;
+const topProfile = (positions: readonly number[]) =>
+  buildAssetProfile(
+    'panel',
+    DEFAULT_TRAITS,
+    {
+      kind: 'structure',
+      models: {},
+      mesh: {
+        ...mesh,
+        batches: [
+          {
+            ...mesh.batches[0]!,
+            positions,
+            normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+          },
+        ],
+      },
+    },
+    undefined,
+  );
+const panel = (width: number) => topProfile([0, 1, 0, 0, 1, 1, width, 1, 1, width, 1, 0]);
+assert.equal(panel(0.199).supportSurfaces.length, 0);
+assert.equal(panel(0.2).supportSurfaces.length, 1);
+const diamond = topProfile([0, 1, -1, -1, 1, 0, 0, 1, 1, 1, 1, 0]);
+assert.deepEqual(diamond.supportSurfaces, [{ minX: -0.5, maxX: 0.5, minZ: -0.5, maxZ: 0.5, y: 1 }]);
+assert.deepEqual(diamond.footprint, [[-1, -1, 1, 1]]);
+assert.deepEqual(topProfile([1, 1, 0, 0, 1, 1, -1, 1, 0, 0, 1, -1]), diamond);
+assert.equal(topProfile([0, 1, 0, 0, 1, 1, 1, 2, 1, 1, 2, 0]).supportSurfaces.length, 0);
+
+for (const bad of [
+  'mount = rail;',
+  'collision = rigid;',
+  'access = [up];',
+  'clearance = -1m;',
+  'clearance = 2s;',
+  'join = bend;',
+  'tags = [Bad];',
+  'bounds = 1;',
+  'sockets = [lamp];',
+  'support_surfaces = [];',
+  'mount = wall; mount = wall;',
+  '} traits {',
+]) {
+  const invalid = 'traits { ' + bad + ' }';
+  assert.ok(
+    parseAssetSource('ashfox 1\nmodel example { ' + invalid + ' }').diagnostics.length,
+    bad,
+  );
+  assert.throws(() => parseStructureSource(structure(invalid), 'sample.ashfox'), bad);
+}
+
+const candidate = (i: number): AssetCandidate => ({
+  profile: { ...first.assetProfile, id: 'item_' + i },
+  weight: i + 1,
+});
+const pool = Array.from({ length: 20 }, (_, i) => candidate(i));
+const larger = [candidate(20), ...pool];
+const query = { all: ['wood'], any: ['seat', 'desk'], none: ['metal'] };
+const winner = (items: readonly AssetCandidate[], site: string) => {
+  const result = pickAsset(query, items, 73, site);
+  assert.ok(result.ok);
+  return result.asset.id;
+};
+let changes = 0;
+for (let i = 0; i < 1000; i++) {
+  const site = String(i);
+  const before = winner(pool, site);
+  assert.equal(winner([...pool].reverse(), site), before);
+  const after = winner(larger, site);
+  if (before !== after) {
+    assert.equal(after, 'item_20');
+    changes++;
+  }
+}
+assert.ok(changes > 0 && changes < 1000);
+for (const required of [true, false]) {
+  const miss = pickAsset({ all: ['seet'] }, pool, 73, 'position', required);
+  assert.ok(!miss.ok);
+  assert.equal(miss.diagnostic.severity, required ? 'error' : 'warning');
+  assert.match(miss.diagnostic.message, /seat/);
+  assert.equal(miss.diagnostic.suggestions[0], 'seat');
+}
+assert.equal(pickAsset({ none: ['wood'] }, pool, 1, 'slot').ok, false);
+assert.throws(() => pickAsset({}, [{ profile, weight: 0 }], 1, 'slot'), RangeError);

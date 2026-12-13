@@ -13,6 +13,43 @@ For the full specification, see [values and expressions](values.md),
 [components and sockets](components.md), and [model textures](textures.md).
 Other asset kinds share `ashfox 1` with [sprite](sprites.md), [sound](sounds.md), and [structure](structures.md) declarations.
 
+## Placement traits
+
+A model or structure can declare one unnamed `traits` block inside its entry.
+
+```text
+traits {
+  tags = [seat, wood, style.rustic];
+  mount = ground;
+  collision = solid;
+  access = [north];
+  clearance = 0.5m;
+  join = none;
+  activities = [rest];
+}
+```
+
+Omitting the block or a field uses the same defaults. Mount defaults to `ground`
+and also accepts `wall`, `ceiling`, `surface` and `span`. Collision defaults to
+`solid` and also accepts `walkable`, `flat`, `overhang` and `none`. Join defaults
+to `none` and also accepts `run` and `corner`. Clearance defaults to zero metres
+and must be nonnegative. All three lists default to empty. Access lists the
+north, south, east or west sides that must stay reachable. Tags and activities
+accept lowercase tags with optional dotted segments. The compiler sorts and
+deduplicates the lists.
+
+The directory compiler exposes these facts on `assetProfile`. It measures bounds,
+occupied metre cells and flat supports at least 0.2 m wide along both axes.
+The footprint is the union of half-open XZ cell ranges. Sockets come from
+[hook anchors](hooks.md). These measurements cannot be assigned in source.
+
+When selecting a profile, `pickAsset(query, pool, seed, siteId)` requires every
+tag in `all`, at least one in a nonempty `any`, and no tag in `none`. Each pool
+entry pairs a profile with a positive finite weight. With a fixed seed and site,
+adding a candidate changes the selection only if that candidate wins. An empty
+match returns a warning with the nearest tags. Pass `true` as the fifth argument
+for a required slot to receive an error instead.
+
 ## 1. Source units
 
 This page covers model units: reusable `module` and entry-oriented `model`.
@@ -66,6 +103,7 @@ Assignments use `name = expression;`. Common literal units are:
 | Literal          | Meaning                             |
 | ---------------- | ----------------------------------- |
 | `4u`             | model units for positions and sizes |
+| `0.5m`           | placement clearance in metres       |
 | `16px` or `16tx` | texture pixels                      |
 | `12deg`          | rotation degrees                    |
 | `1.5s`           | motion time in seconds              |

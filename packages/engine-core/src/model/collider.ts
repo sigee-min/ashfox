@@ -26,7 +26,7 @@ import {
 import type { AssetAuthoringTelemetry } from './telemetry';
 import { canonicalRotatePoint } from './transform';
 
-interface ModelAabb {
+export interface ModelAabb {
   readonly min: Vec3;
   readonly max: Vec3;
 }
@@ -100,11 +100,14 @@ const nodeLocalVerts = (node: SceneNode): readonly Vec3[] => {
   return [];
 };
 
-const nodeWorldAabb = (
+export interface MeasuredPart extends VisiblePartBox {
+  readonly vertices: readonly Vec3[];
+}
+const measurePart = (
   node: SceneNode,
   nodes: Readonly<Record<string, SceneNode>>,
   unitScale: number,
-): ModelAabb | null => {
+): MeasuredPart | null => {
   const verts = nodeLocalVerts(node);
   if (verts.length === 0) return null;
   const chain: SceneNode[] = [];
@@ -114,6 +117,7 @@ const nodeWorldAabb = (
   }
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const vertices: Vec3[] = [];
   for (const local of verts) {
     let pt = local;
     for (let i = 0; i < chain.length; i += 1) {
@@ -125,14 +129,19 @@ const nodeWorldAabb = (
         tr,
       );
     }
+    vertices.push([pt[0] * unitScale, pt[1] * unitScale, pt[2] * unitScale]);
     for (let a = 0; a < 3; a += 1) {
       min[a] = Math.min(min[a]!, pt[a]! * unitScale);
       max[a] = Math.max(max[a]!, pt[a]! * unitScale);
     }
   }
   return {
-    min: [roundMetric(min[0]), roundMetric(min[1]), roundMetric(min[2])],
-    max: [roundMetric(max[0]), roundMetric(max[1]), roundMetric(max[2])],
+    node,
+    vertices,
+    box: {
+      min: [roundMetric(min[0]), roundMetric(min[1]), roundMetric(min[2])],
+      max: [roundMetric(max[0]), roundMetric(max[1]), roundMetric(max[2])],
+    },
   };
 };
 
@@ -359,31 +368,48 @@ const normalizeColliderProfile = (
   return 'prop';
 };
 
-/**
- * Fit deterministic physics colliders to compiled model geometry in meters
- * (`capsule` + root AABB for creatures; tight `box` collider(s) + root AABB for props/blocks).
- */
-export const computeModelColliders = (
-  model: Readonly<{
-    scene: SceneGraph;
-    profile?: CompiledModel['profile'];
-    hitzones?: readonly CompiledHitZone[];
-    animations?: Readonly<Record<string, AnimationClip>>;
-  }>,
-  telemetry?: AssetAuthoringTelemetry,
-): ModelColliderSet => {
-  const partEntries: VisiblePartBox[] = [];
-  const visible = effectivelyVisibleGraphNodeIds(model.scene);
-  const ordered = Object.values(model.scene.nodes).sort((a, b) => compareText(a.id, b.id));
+export const measureModelParts = (scene: SceneGraph): readonly MeasuredPart[] => {
+  const partEntries: MeasuredPart[] = [];
+  const visible = effectivelyVisibleGraphNodeIds(scene);
+  const ordered = Object.values(scene.nodes).sort((a, b) => compareText(a.id, b.id));
   for (const node of ordered) {
     if (node.kind === 'bone' || node.kind === 'locator') continue;
     if (isExpressionVariantNode(node) && node.transform.scale.some((s) => Math.abs(s) <= 1e-6)) {
       continue;
     }
     if (!visible.has(node.id)) continue;
-    const box = nodeWorldAabb(node, model.scene.nodes, UNIT_SCALE);
-    if (box !== null) partEntries.push({ node, box });
+    const part = measurePart(node, scene.nodes, UNIT_SCALE);
+    if (part) partEntries.push(part);
   }
+  return partEntries;
+};
+
+/**
+ * Fit deterministic physics colliders to compiled model geometry in meters
+ * (`capsule` + root AABB for creatures; tight `box` collider(s) + root AABB for props/blocks).
+ */
+export const computeModelColliders = (
+  model: ColliderInput,
+  telemetry?: AssetAuthoringTelemetry,
+): ModelColliderSet => measureModelPhysics(model, telemetry).colliders;
+
+type ColliderInput = Readonly<{
+  scene: SceneGraph;
+  profile?: CompiledModel['profile'];
+  hitzones?: readonly CompiledHitZone[];
+  animations?: Readonly<Record<string, AnimationClip>>;
+}>;
+
+export const measureModelPhysics = (model: ColliderInput, telemetry?: AssetAuthoringTelemetry) => {
+  const parts = measureModelParts(model.scene);
+  return { parts, colliders: fitColliders(model, parts, telemetry) };
+};
+
+const fitColliders = (
+  model: ColliderInput,
+  partEntries: readonly MeasuredPart[],
+  telemetry?: AssetAuthoringTelemetry,
+): ModelColliderSet => {
   const physicalEntries = partEntries.filter((entry) => entry.node.kind !== 'plane');
   const colliderEntries = physicalEntries.length > 0 ? physicalEntries : partEntries;
   const colliderBoxes = colliderEntries.map((entry) => entry.box);

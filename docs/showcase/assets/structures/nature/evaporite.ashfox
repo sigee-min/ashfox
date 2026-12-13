@@ -1,5 +1,6 @@
 ashfox 1
 structure natural_boulder {
+  traits { tags = [boulder, rock]; }
   role = prop;
   size = (6b, 5b, 5b);
   params { ledge = 3; height = 4; }

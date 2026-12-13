@@ -1,3 +1,10 @@
+export type { AssetProfile } from '../compiler/assets/contract';
+export {
+  pickAsset,
+  type AssetCandidate,
+  type AssetPick,
+  type TagQuery,
+} from '../compiler/assets/tagQuery';
 import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import {
   compileStructureDesignVariants as compileStructureDesignVariantsWithAudit,

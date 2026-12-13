@@ -1,4 +1,7 @@
 import { diagnosticDetails } from '@ashfox/internal-contracts';
+import { readAssetTraits } from '../syntax/designReader';
+import { parseNamedBlock } from '../syntax/blockParser';
+import { DEFAULT_TRAITS, type AssetTraits } from '../syntax/schemas';
 import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
@@ -38,6 +41,13 @@ import {
   type ParsedLookBlock,
 } from '../../directory/lookDecl';
 import type { RawDeclaredPreview } from '../../directory/previewDecl';
+
+interface UnitDeclarations {
+  outputs: RawDeclaredOutput[];
+  previews: RawDeclaredPreview[];
+  look: ParsedLookBlock | null;
+  traits: AssetTraits | null;
+}
 
 export class Parser extends ParserCursor {
   private block<T>(read: () => T): T[] {
@@ -97,17 +107,34 @@ export class Parser extends ParserCursor {
     return readImportDecl(this.reader(), this.path);
   }
 
+  private blockState(imports: readonly AssetImportDecl[]): BlockParserState {
+    return {
+      tokens: this.tokens,
+      path: this.path,
+      diagnostics: this.diagnostics,
+      index: this.index,
+      depth: 0,
+      statements: 0,
+      imports: new Set(imports.map((item) => item.alias)),
+    };
+  }
+
+  private traits(kind: AssetSourceUnit['kind'], decls: UnitDeclarations): void {
+    if (kind !== 'asset' || decls.traits)
+      this.fail('asset.invalid-declaration', 'Expected a single traits block on a model.');
+    const state = this.blockState([]);
+    const stmt = parseNamedBlock(state);
+    this.index = state.index;
+    stmt.block.statements.forEach(() => this.count());
+    decls.traits = readAssetTraits(stmt, this.path, (message, span) => {
+      this.failSpan('asset.invalid-traits', message, span);
+      throw new ParserAbort();
+    });
+  }
+
   private design(exported: boolean, imports: readonly AssetImportDecl[]): AssetDeclaration {
     if (this.tokens[this.index + 2]?.value === ':') {
-      const state: BlockParserState = {
-        tokens: this.tokens,
-        path: this.path,
-        diagnostics: this.diagnostics,
-        index: this.index,
-        depth: 0,
-        statements: 0,
-        imports: new Set(imports.map((item) => item.alias)),
-      };
+      const state = this.blockState(imports);
       const result = readSchemaDesign(state, exported, () => this.count());
       this.index = state.index;
       return result;
@@ -211,14 +238,11 @@ export class Parser extends ParserCursor {
     return true;
   }
 
-  private unitDeclarationBlock(
-    kind: AssetSourceUnit['kind'],
-    decls: {
-      outputs: RawDeclaredOutput[];
-      previews: RawDeclaredPreview[];
-      look: ParsedLookBlock | null;
-    },
-  ): boolean {
+  private unitDeclarationBlock(kind: AssetSourceUnit['kind'], decls: UnitDeclarations): boolean {
+    if (this.checkWord('traits')) {
+      this.traits(kind, decls);
+      return true;
+    }
     if (this.unitLookBlock(kind, decls)) return true;
     const isOutputs = this.matchWord('outputs');
     if (!isOutputs && !this.matchWord('preview')) return false;
@@ -277,11 +301,7 @@ export class Parser extends ParserCursor {
 
   private unitBody(
     kind: AssetSourceUnit['kind'],
-    decls: {
-      outputs: RawDeclaredOutput[];
-      previews: RawDeclaredPreview[];
-      look: ParsedLookBlock | null;
-    },
+    decls: UnitDeclarations,
     imports: AssetImportDecl[],
     declarations: AssetDeclaration[],
     assembly: ReturnType<typeof createAssemblyState> | null,
@@ -320,11 +340,7 @@ export class Parser extends ParserCursor {
     this.enter();
     const imports: AssetImportDecl[] = [];
     const declarations: AssetDeclaration[] = [];
-    const decls: {
-      outputs: RawDeclaredOutput[];
-      previews: RawDeclaredPreview[];
-      look: ParsedLookBlock | null;
-    } = { outputs: [], previews: [], look: null };
+    const decls: UnitDeclarations = { outputs: [], previews: [], look: null, traits: null };
     const assembly = kind === 'asset' ? createAssemblyState() : null;
     try {
       this.unitBody(kind, decls, imports, declarations, assembly);
@@ -342,6 +358,7 @@ export class Parser extends ParserCursor {
         declarations,
         decls.outputs,
         decls.previews,
+        decls.traits ?? DEFAULT_TRAITS,
         look,
         span,
       );

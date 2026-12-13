@@ -48,6 +48,7 @@ export type NonWorldDirectoryProduct = EntryProductBase &
     | {
         readonly kind: 'structure';
         readonly structure: StructureProduct;
+        readonly assetProfile: StructureProduct['assetProfile'];
         readonly camera: ResolvedCamera;
         readonly look: ResolvedLook;
         /** Compiled own `export design` variants keyed by stable design name (declaration order). */
@@ -278,6 +279,7 @@ const compileStructureDomain = (
       entry: selector,
       sourcePath,
       structure: result.structure,
+      assetProfile: result.structure.assetProfile,
       camera: cameraViews.camera,
       look,
       variants: result.variants,

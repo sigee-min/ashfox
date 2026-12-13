@@ -1,5 +1,6 @@
 import { type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { schemas, readFields } from '../syntax/modelReader';
+import type { AssetTraits } from '../syntax/schemas';
 import type { ProgramExpr } from '../syntax/contract';
 import type { ProgramToken } from '../syntax/lex';
 import type { SourceSpan } from '../../source/contract';
@@ -336,6 +337,7 @@ export const freezeUnitDecl = (
   declarations: readonly AssetDeclaration[],
   outputs: readonly RawDeclaredOutput[],
   previews: readonly RawDeclaredPreview[],
+  traits: AssetTraits,
   look: LookBlockSpec | null,
   span: SourceSpan,
 ): AssetSourceUnit =>
@@ -348,6 +350,7 @@ export const freezeUnitDecl = (
       ? {
           outputs: Object.freeze([...outputs]),
           previews: Object.freeze([...previews]),
+          traits,
           look,
         }
       : {}),
