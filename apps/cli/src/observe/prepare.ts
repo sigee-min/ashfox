@@ -25,6 +25,7 @@ import {
   type WorldGltfBundle,
 } from '@ashfox/engine-core';
 import type { Prepared, PrepareOptions, SourceInput, WorldViewPrepared } from './contract';
+import { requireChromeExecutable } from './chrome';
 import { traceRender } from './trace';
 import { indexPreviews, resolveValidatedPreviewView } from './viewValidation';
 import { notifyRendererWarmup } from './warmup';
@@ -254,11 +255,26 @@ const prepareWorldView = async (
   }: Extract<PrepareOptions, { readonly previewViews: readonly string[] }>,
   signal?: AbortSignal,
 ): Promise<Prepared> => {
-  const prepared = prepareWorldSnapshot(snapshot, undefined, { previewViews, controls });
+  let usesWebgl = false;
+  let prepared: ReturnType<typeof prepareWorldSnapshot>;
+  try {
+    prepared = prepareWorldSnapshot(snapshot, undefined, {
+      previewViews,
+      controls,
+      onPerspectiveView: () => {
+        usesWebgl = true;
+      },
+    });
+  } catch (error) {
+    // An earlier WebGL view needs Chrome before a later unknown name is reached.
+    // Probe only the executable so invalid batches never start the renderer.
+    if (usesWebgl && error instanceof BuildFailure && error.code === 'observe.view')
+      requireChromeExecutable();
+    throw error;
+  }
   await traceRender('world compiled');
   const previews = indexPreviews(prepared.declarations);
   const selections = new Map<string, ReturnType<typeof resolveValidatedPreviewView>>();
-  let usesWebgl = false;
   for (const name of previewViews) {
     const selection = resolveValidatedPreviewView(
       'world',
@@ -269,7 +285,6 @@ const prepareWorldView = async (
       previews,
     );
     selections.set(name, selection);
-    if (selection.view.camera !== 'top') usesWebgl = true;
   }
   if (warmupChannel && usesWebgl) notifyRendererWarmup(warmupChannel);
   const bundles = await prepareWorldBundles(prepared.world, selections, signal);

@@ -12,6 +12,7 @@ import { resolvePreviewCamera } from './views';
 import { createPresetLookResolver } from '../look/resolve';
 
 export interface WorldPreviewRequest {
+  readonly onPerspectiveView?: () => void;
   readonly previewViews: readonly string[];
   readonly controls?: Pick<DeclaredPreviewSpec, 'quality' | 'look'> & {
     readonly cameraOverrides?: CameraOverrides;
@@ -37,14 +38,10 @@ export function resolveWorldPreviews(
   const { cameraOverrides, ...controls } = request.controls ?? {};
   const byName = new Map(declarations.previews.map((spec) => [spec.name, spec]));
   for (const name of selected) {
-    const failure = previewRequestFailure(
-      declarations,
-      name,
-      byName.get(name),
-      true,
-      Boolean(cameraOverrides),
-    );
+    const spec = byName.get(name);
+    const failure = previewRequestFailure(declarations, name, spec, true, Boolean(cameraOverrides));
     if (failure) throw new SourceFailureError([{ ...failure, file }]);
+    if (spec?.camera !== 'top') request.onPerspectiveView?.();
   }
   const raw = new Map(unit.previews.map((p) => [p.name, p.camera]));
   const views = [...declarations.previews];
