@@ -1,5 +1,4 @@
 import {
-  AMBIENCE_RAIN_REGION,
   ambienceBedContains,
   ambienceDistanceGain,
   ambienceVoicePriority,
@@ -13,6 +12,7 @@ import {
   type WorldAmbienceLayerWire,
   type WorldAmbienceEnclosure,
 } from '../../spec/ambience';
+import { AMBIENCE_RAIN_REGION } from '../../spec/ambienceWire';
 import { WORLD_TIME_STAGES } from '../../spec/worldManifest';
 
 type AmbienceSource = WorldAmbienceEmitter | WorldAmbienceBed;

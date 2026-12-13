@@ -1,5 +1,6 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
-import { AMBIENCE_RAIN_REGION, WORLD_AMBIENCE_TUNING } from '../../../../library/sdk/spec/ambience';
+import { AMBIENCE_RAIN_REGION } from '../../../../library/sdk/spec/ambienceWire';
+import { WORLD_AMBIENCE_TUNING } from '../../../../library/sdk/spec/ambience';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,

@@ -127,7 +127,6 @@ export interface WorldAmbienceEnclosure {
 
 /** Compiler and runtime share the weather condition carried by a bed's region. */
 export const ambienceWeatherRegion = (condition: string) => `weather:${condition}`;
-export const AMBIENCE_RAIN_REGION = ambienceWeatherRegion('rain');
 
 /** Area-wide outdoor ambience bed bound to a world region or global weather layer. */
 export interface WorldAmbienceBed {

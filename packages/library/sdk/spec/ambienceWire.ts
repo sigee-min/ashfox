@@ -10,9 +10,13 @@ import {
   AMBIENCE_EMITTER_SHAPES,
   AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
+  ambienceWeatherRegion,
 } from './ambience.ts';
+import { AMBIENT_RAIN_CONDITION } from './ambient.ts';
 import { isWireWhole, wireOptional, wireRequired, type WireTable } from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
+
+export const AMBIENCE_RAIN_REGION = ambienceWeatherRegion(AMBIENT_RAIN_CONDITION);
 
 const WORLD_AMBIENCE_WIRE = {
   emitters: wireRequired('list'),
