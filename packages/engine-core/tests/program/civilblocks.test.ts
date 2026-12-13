@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileWorldCivilBlocks } from '../../src/compiler/world/civilBlocks';
 import type { WorldCompiledRoad, WorldCompiledSettlement } from '../../src/compiler/world/contract';
@@ -240,3 +241,46 @@ const testRepeatedYColumnDeduplicationAndDeterminism = (): void => {
 
 testRepeatedYColumnDeduplicationAndDeterminism();
 console.log('civilblocks tests ok');
+
+const testOccupancyConsumers = (): void => {
+  const { input } = buildFixture(false);
+  const ferry = { ...input.roads[0]!, routeKind: 'ferry' as const };
+  for (const roads of [[], [ferry]]) {
+    const spy = mock.method(Set.prototype, 'add');
+    try {
+      const output = compileWorldCivilBlocks({ ...input, roads });
+      assert.ok(output.civilBlocks.length > 1000);
+      assert.ok(!spy.mock.calls.some((call) => typeof call.arguments[0] === 'string'));
+    } finally {
+      spy.mock.restore();
+    }
+  }
+  const fixture = buildFixture(true);
+  const rampart = fixture.input.settlements[2]!;
+  const road = fixture.input.roads[0]!;
+  const lane = {
+    id: 'road:' + road.name,
+    width: road.width,
+    sidewalkWidthM: 0.1,
+    points: road.points,
+  };
+  const withLane = { ...rampart, village: { ...rampart.village!, lanes: [lane] } };
+  const settlements = fixture.input.settlements.map((s) => (s === rampart ? withLane : s));
+  const onlyLane = compileWorldCivilBlocks({ ...fixture.input, settlements, roads: [] });
+  const mixed = compileWorldCivilBlocks({ ...fixture.input, settlements, roads: [ferry] });
+  const equivalent = compileWorldCivilBlocks({ ...fixture.input, roads: [road] });
+  assert.ok(onlyLane.civilBlocks.some((b) => b.kind === 'road_slope'));
+  assert.deepEqual(mixed, equivalent);
+  const network = compileWorldCivilBlocks({
+    ...fixture.input,
+    settlements,
+    roads: [fixture.input.roads[1]!],
+  });
+  const allRoads = compileWorldCivilBlocks({
+    ...fixture.input,
+    roads: [fixture.input.roads[1]!, road],
+  });
+  assert.deepEqual(network, allRoads);
+  assert.deepEqual(onlyLane, equivalent);
+};
+testOccupancyConsumers();

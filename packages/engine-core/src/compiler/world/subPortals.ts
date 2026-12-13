@@ -3,14 +3,8 @@ import type { SourceSpan } from '../../project/source/contract';
 import type { WorldCaveSpec } from '../../project/world/contract';
 import { WORLD_CAVE_MAX_SAMPLES } from '../../project/world/limits';
 import { failWorldBounds } from '../../project/world/parseSpec';
-import type {
-  WorldCaveOpening,
-  WorldCavePortal,
-  WorldCaveSegment,
-  WorldSubterraneanSocket,
-} from './contract';
-import { sampleGridBilinear } from './noise';
-import { clampOverburdenAndWater } from './subExtras';
+import type { WorldCavePortal, WorldSubterraneanSocket } from './contract';
+import { type HeightGrid, sampleGridBilinear } from './noise';
 
 const catmullScalar = (p0: number, p1: number, p2: number, p3: number, t: number): number => {
   const t2 = t * t;
@@ -95,7 +89,7 @@ export const clampCavePt = (
 export const dockToSocket = (
   pt: readonly [number, number, number],
   hasY: boolean,
-  heights: Float32Array,
+  heights: HeightGrid,
   gridSize: number,
   size: number,
   sockets: readonly WorldSubterraneanSocket[],
@@ -154,18 +148,16 @@ export const buildCavePortals = (
   return { portals, dir };
 };
 
-const pushBranchExitPortal = (
+const branchExitPortal = (
   spec: WorldCaveSpec,
   br: WorldCaveSpec['branches'][number],
   ex: { readonly pos: readonly [number, number, number]; readonly socketId?: string },
   prev: readonly [number, number, number],
   bRadius: number,
   bHeight: number,
-  portals: WorldCavePortal[],
-  openings: WorldCaveOpening[],
-): void => {
+): WorldCavePortal => {
   const d = Math.hypot(ex.pos[0] - prev[0], ex.pos[2] - prev[2]) || 1;
-  portals.push({
+  return {
     id: `${spec.name}:${br.id}:exit`,
     kind: 'branch_exit',
     position: ex.pos,
@@ -173,58 +165,14 @@ const pushBranchExitPortal = (
     radius: bRadius,
     height: bHeight,
     ...(ex.socketId ? { dockedSocketId: ex.socketId } : {}),
-  });
-  openings.push({ position: ex.pos, radius: bRadius, kind: 'portal' });
+  };
 };
 
-const appendBranchSpanSegments = (
-  spec: WorldCaveSpec,
-  brId: string,
-  bRadius: number,
-  bHeight: number,
-  sampled: Iterable<CavePoint>,
-  heights: Float32Array,
-  gridSize: number,
-  size: number,
-  portals: readonly WorldCavePortal[],
-  openings: readonly WorldCaveOpening[],
-  segments: WorldCaveSegment[],
-): void => {
-  let breakBefore = true;
-  for (const raw of sampled) {
-    const p = clampCavePt(raw, size);
-    const [fl, cl] = clampOverburdenAndWater(
-      p[1],
-      p[1] + bHeight,
-      p[0],
-      p[2],
-      heights,
-      gridSize,
-      size,
-      portals,
-      openings,
-    );
-    segments.push({
-      center: [p[0], fl, p[2]],
-      radius: bRadius,
-      height: cl - fl,
-      floorY: fl,
-      ceilingY: cl,
-      profile: spec.profile,
-      breakBefore,
-      branchId: brId,
-      ...(spec.waterLevel !== undefined ? { waterLevel: Math.min(spec.waterLevel, cl - 1.5) } : {}),
-    });
-    breakBefore = false;
-  }
-};
-
-/** Resolves and reserves one branch before it can emit segments or mutate the portal list. */
 export const planBranchSegments = (
   spec: WorldCaveSpec,
   br: WorldCaveSpec['branches'][number],
   crownH: number,
-  heights: Float32Array,
+  heights: HeightGrid,
   gridSize: number,
   size: number,
   sockets: readonly WorldSubterraneanSocket[],
@@ -247,35 +195,8 @@ export const planBranchSegments = (
     ...(ex ? [ex.pos] : []),
   ];
   const sample = planSpline(ctrls, spec.file, br.span, `branch ${spec.name}.${br.id}`);
-  return (
-    portals: WorldCavePortal[],
-    openings: WorldCaveOpening[],
-    segments: WorldCaveSegment[],
-  ): void => {
-    if (ex) {
-      pushBranchExitPortal(
-        spec,
-        br,
-        ex,
-        ctrls[ctrls.length - 2] ?? fromPt,
-        bRadius,
-        bHeight,
-        portals,
-        openings,
-      );
-    }
-    appendBranchSpanSegments(
-      spec,
-      br.id,
-      bRadius,
-      bHeight,
-      sample(),
-      heights,
-      gridSize,
-      size,
-      portals,
-      openings,
-      segments,
-    );
-  };
+  const portal = ex
+    ? branchExitPortal(spec, br, ex, ctrls[ctrls.length - 2]!, bRadius, bHeight)
+    : undefined;
+  return { sample, portal, branchId: br.id, radius: bRadius, height: bHeight };
 };

@@ -91,9 +91,14 @@ export const warpedRidged2d = (
   return ridgedMultifractal2d((wx + dx) * freq, (wz + dz) * freq, seed + 911, octaves);
 };
 
+export type HeightGrid = Float32Array | ((index: number) => number);
+
+const readGridCell = (grid: HeightGrid, index: number): number =>
+  typeof grid === 'function' ? grid(index) : grid[index]!;
+
 /** Grid coordinates in [0, gridSize - 1], with at least two samples per axis. */
 export const sampleCellBilinear = (
-  heights: Float32Array,
+  heights: HeightGrid,
   gridSize: number,
   x: number,
   z: number,
@@ -105,10 +110,10 @@ export const sampleCellBilinear = (
   const v = z - iz;
   const row0 = iz * gridSize;
   const row1 = row0 + gridSize;
-  const h00 = heights[row0 + ix]!;
-  const h10 = heights[row0 + ix + 1]!;
-  const h01 = heights[row1 + ix]!;
-  const h11 = heights[row1 + ix + 1]!;
+  const h00 = readGridCell(heights, row0 + ix);
+  const h10 = readGridCell(heights, row0 + ix + 1);
+  const h01 = readGridCell(heights, row1 + ix);
+  const h11 = readGridCell(heights, row1 + ix + 1);
   if (gradient) {
     gradient[0] = (h10 - h00) * (1 - v) + (h11 - h01) * v;
     gradient[1] = (h01 - h00) * (1 - u) + (h11 - h10) * u;
@@ -117,13 +122,13 @@ export const sampleCellBilinear = (
 };
 
 export const sampleGridBilinear = (
-  grid: Float32Array,
+  grid: HeightGrid,
   gridSize: number,
   size: number,
   wx: number,
   wz: number,
 ): number => {
-  if (gridSize === 1) return grid[0]!;
+  if (gridSize === 1) return readGridCell(grid, 0);
   const half = size * 0.5;
   const last = gridSize - 1;
   const cellSize = size / last;

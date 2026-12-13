@@ -1,3 +1,4 @@
+import { createLazyValue } from '../../lazy';
 import type { CardinalFacing } from '../../project/structure/contract';
 import { bridgeDeckHeightAt, findBridgeDeckAt, isPointOnBridgeDeck } from './bridgeDeck';
 import type {
@@ -214,7 +215,7 @@ const markCenterlineCells = (
 
 const collectAllRoadCols = (
   input: RoadSlabsInput,
-  occupiedCols: ReadonlySet<string>,
+  getOccupied: () => ReadonlySet<string>,
 ): { readonly roadCols: Map<string, RoadColInfo>; readonly polylineCols: Set<string> } => {
   const roadCols = new Map<string, RoadColInfo>();
   const polylineCols = new Set<string>();
@@ -226,7 +227,7 @@ const collectAllRoadCols = (
       road.width * 0.5 + 1.4,
       `road:${road.name}`,
       input,
-      occupiedCols,
+      getOccupied(),
       roadCols,
     );
   }
@@ -234,7 +235,7 @@ const collectAllRoadCols = (
     for (const lane of s.village?.lanes ?? []) {
       markCenterlineCells(lane.points, polylineCols);
       const reach = lane.width * 0.5 + (lane.sidewalkWidthM ?? 0) + 1.3;
-      collectPolylineRoadCols(lane.points, reach, lane.id, input, occupiedCols, roadCols);
+      collectPolylineRoadCols(lane.points, reach, lane.id, input, getOccupied(), roadCols);
     }
   }
   return { roadCols, polylineCols };
@@ -461,18 +462,19 @@ const emitPlannedSlopeCol = (col: RoadColInfo, slope: SlopePlan, ctx: SlopeEmitC
  */
 export const collectRoadSlopeBlocks = (
   input: RoadSlabsInput,
-  occupiedCols: ReadonlySet<string>,
+  buildOccupied: () => ReadonlySet<string>,
   stairs: WorldZ3VoxelStep[],
   roadShoulders: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  const { roadCols, polylineCols } = collectAllRoadCols(input, occupiedCols);
+  const getOccupied = createLazyValue(buildOccupied);
+  const { roadCols, polylineCols } = collectAllRoadCols(input, getOccupied);
   if (roadCols.size === 0) return;
   const ctx: SlopeEmitCtx = {
     input,
     roadCols,
     polylineCols,
-    occupiedCols,
+    occupiedCols: getOccupied(),
     curbSeen: new Set<string>(),
     stairs,
     roadShoulders,

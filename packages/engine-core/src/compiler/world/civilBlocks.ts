@@ -387,8 +387,13 @@ export const compileWorldCivilBlocks = (
     collectFortWalls(s, civilBlocks);
   }
   collectRoadShoulders(input, roadShoulders, civilBlocks);
-  const occupiedCols = collectOccupiedCols(civilBlocks);
-  collectRoadSlopeBlocks(input, occupiedCols, stairs, roadShoulders, civilBlocks);
+  collectRoadSlopeBlocks(
+    input,
+    () => collectOccupiedCols(civilBlocks),
+    stairs,
+    roadShoulders,
+    civilBlocks,
+  );
   return {
     civilBlocks,
     z3Civil: { foundations, terraceWalls, stairs, roadShoulders },

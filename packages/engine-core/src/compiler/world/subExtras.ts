@@ -3,7 +3,6 @@ import type { WorldCaveLighting } from '../../project/world/contract';
 import type {
   WorldCaveChamber,
   WorldCaveOpening,
-  WorldCavePortal,
   WorldCompiledCave,
   WorldCaveSegment,
   WorldCompiledRoad,
@@ -12,7 +11,8 @@ import type {
   WorldWaterfall,
 } from './contract';
 import type { WorldLightEnclosure } from './contractWorldEnv';
-import { sampleGridBilinear } from './noise';
+import { WorldReachTieredBins } from './spatialBins';
+import { type HeightGrid, sampleGridBilinear } from './noise';
 
 const LIGHT_COLOR: Readonly<Record<WorldCaveLighting, string>> = {
   torch: '#ff9d47',
@@ -30,26 +30,16 @@ const LIGHT_SPEC: Readonly<Record<WorldCaveLighting, readonly [number, number]>>
   none: [0, 0],
 };
 
-const isNearPortalOrSkylight = (
-  wx: number,
-  wz: number,
-  portals: readonly WorldCavePortal[],
-  openings: readonly WorldCaveOpening[],
-): boolean => {
-  for (const p of portals) {
-    if (Math.hypot(wx - p.position[0], wz - p.position[2]) <= Math.max(5.5, p.radius * 1.85)) {
-      return true;
-    }
+export const indexCaveOpenings = (openings: readonly WorldCaveOpening[]) => {
+  const bins = new WorldReachTieredBins<{ x: number; z: number; reach: number }>(8);
+  for (const opening of openings) {
+    const [x, , z] = opening.position;
+    const reach =
+      opening.kind === 'skylight' ? opening.radius + 1 : Math.max(5.5, opening.radius * 1.85);
+    bins.add(x, z, reach, { x, z, reach });
   }
-  for (const op of openings) {
-    if (
-      op.kind === 'skylight' &&
-      Math.hypot(wx - op.position[0], wz - op.position[2]) <= op.radius + 1.0
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return (wx: number, wz: number) =>
+    bins.someNear(wx, wz, 0, ({ x, z, reach }) => Math.hypot(wx - x, wz - z) <= reach);
 };
 
 /** Enforces minimum rock overburden `ceilingY <= surfaceBedY - 3.0m` outside portals/skylights. */
@@ -58,13 +48,12 @@ export const clampOverburdenAndWater = (
   ceilingY: number,
   wx: number,
   wz: number,
-  heights: Float32Array,
+  heights: HeightGrid,
   gridSize: number,
   size: number,
-  portals: readonly WorldCavePortal[],
-  openings: readonly WorldCaveOpening[],
+  nearOpening: ReturnType<typeof indexCaveOpenings>,
 ): readonly [number, number] => {
-  if (isNearPortalOrSkylight(wx, wz, portals, openings)) return [floorY, ceilingY];
+  if (nearOpening(wx, wz)) return [floorY, ceilingY];
   const bedY = sampleGridBilinear(heights, gridSize, size, wx, wz);
   const maxCeil = bedY - 3.0;
   const clampedCeil = Math.min(ceilingY, maxCeil);
@@ -81,31 +70,33 @@ export const enforceCaveOverburden = (
   size: number,
 ): readonly WorldCompiledCave[] => {
   if (caves.length === 0) return caves;
-  return caves.map((c) => ({
-    ...c,
-    segments: c.segments.map((sg) => {
-      const [fl, cl] = clampOverburdenAndWater(
-        sg.floorY,
-        sg.ceilingY,
-        sg.center[0],
-        sg.center[2],
-        heights,
-        gridSize,
-        size,
-        c.portals,
-        c.openings,
-      );
-      if (fl === sg.floorY && cl === sg.ceilingY) return sg;
-      return {
-        ...sg,
-        center: [sg.center[0], fl, sg.center[2]],
-        floorY: fl,
-        ceilingY: cl,
-        height: cl - fl,
-        ...(sg.waterLevel !== undefined ? { waterLevel: Math.min(sg.waterLevel, cl - 1.5) } : {}),
-      };
-    }),
-  }));
+  return caves.map((c) => {
+    const nearOpening = indexCaveOpenings(c.openings);
+    return {
+      ...c,
+      segments: c.segments.map((sg) => {
+        const [fl, cl] = clampOverburdenAndWater(
+          sg.floorY,
+          sg.ceilingY,
+          sg.center[0],
+          sg.center[2],
+          heights,
+          gridSize,
+          size,
+          nearOpening,
+        );
+        if (fl === sg.floorY && cl === sg.ceilingY) return sg;
+        return {
+          ...sg,
+          center: [sg.center[0], fl, sg.center[2]],
+          floorY: fl,
+          ceilingY: cl,
+          height: cl - fl,
+          ...(sg.waterLevel !== undefined ? { waterLevel: Math.min(sg.waterLevel, cl - 1.5) } : {}),
+        };
+      }),
+    };
+  });
 };
 
 export const attachRoadSurfacesToCaves = (

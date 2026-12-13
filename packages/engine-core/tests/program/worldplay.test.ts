@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { compileWorldZones } from '../../src/compiler/world/encounters';
+import type { WorldCompiledSettlement } from '../../src/compiler/world/contract';
 import crypto from 'node:crypto';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -294,3 +297,82 @@ world cave_far {
 
 runTests();
 console.log('world gameplay tests ok');
+
+const world = parseWorldSource(
+  `ashfox 1
+world encounters {
+ terrain {size = 128u; chunk_size = 64u;}
+ zone camp {bounds = ((-10, -10), (10, 10)); danger = 1;}
+}`,
+  'assets/worlds/encounters.ashfox',
+);
+const n = 129;
+const sampleEncounter = (
+  settlements: readonly WorldCompiledSettlement[],
+  danger: number,
+  count: number,
+) => {
+  const zone = {
+    ...world.zones[0]!,
+    danger,
+    patrolRoutes: [
+      [
+        [0, 4.5],
+        [0, 4.51],
+        [4, 0],
+        ...Array.from({ length: count }, () => [8, 8] as const),
+      ] as const,
+    ],
+  };
+  return compileWorldZones(
+    { ...world, zones: [zone] },
+    new Float32Array(n * n).fill(20),
+    new Float32Array(n * n * 3).fill(1),
+    new Float32Array(n * n).fill(-1e6),
+    settlements,
+    n,
+  )[0]!;
+};
+const settlement = (name: string, x: number, safeZone: number): WorldCompiledSettlement => ({
+  name,
+  at: [x, 0],
+  radius: 2,
+  padElevation: 20,
+  safeZone,
+  placements: [
+    {
+      settlement: name,
+      structure: 'hut',
+      alias: 'hut',
+      position: [x, 20, 0],
+      facingDeg: 90,
+      footprint: [8, 2],
+      padElevation: 20,
+      maxClearanceDelta: 0,
+    },
+  ],
+});
+const testEncounterBounds = (): void => {
+  const first = settlement('first', 42, 32);
+  const second = settlement('second', 12, 2);
+  assert.equal(sampleEncounter([first, second], 1, 0).safeZoneConflict, 'first');
+  assert.equal(sampleEncounter([second, first], 1, 0).safeZoneConflict, 'second');
+  const hut = settlement('village', 0, 5);
+  const peaceful = sampleEncounter([hut], 0, 0);
+  assert.equal(peaceful.safeZoneConflict, undefined);
+  assert.equal(peaceful.unwalkablePatrolPoints, 1);
+  assert.equal(peaceful.spawnPoints.length, 22);
+  assert.equal(sampleEncounter([hut], 1, 0).unwalkablePatrolPoints, 3);
+  for (const count of [64, 128]) {
+    const remote = Array.from({ length: count }, (_, i) => settlement(String(i), 100 + 40 * i, 4));
+    const baseline = sampleEncounter([], 1, count);
+    const spy = mock.method(Math, 'hypot');
+    try {
+      assert.deepEqual(sampleEncounter(remote, 1, count), baseline);
+      assert.ok(spy.mock.callCount() <= count);
+    } finally {
+      spy.mock.restore();
+    }
+  }
+};
+testEncounterBounds();

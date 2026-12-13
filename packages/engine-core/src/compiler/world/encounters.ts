@@ -1,9 +1,27 @@
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import type { WorldCompiledSettlement, WorldCompiledZone } from './contract';
-import { isPointInPlacement } from './footprint';
+import { WorldReachTieredBins } from './spatialBins';
+import { isPointInPlacement, type PlacementBox } from './footprint';
 import { sampleVoxelColumnElevation } from './noise';
 import { isWaterCell } from './walkability';
+
+const spawnMargin = 0.5;
+
+const indexObstacles = (settlements: readonly WorldCompiledSettlement[]) => {
+  const safe = new WorldReachTieredBins<{ order: number; settlement: WorldCompiledSettlement }>(16);
+  const placements = new WorldReachTieredBins<PlacementBox>(16);
+  settlements.forEach((settlement, order) => {
+    safe.add(settlement.at[0], settlement.at[1], settlement.safeZone, { order, settlement });
+    for (const p of settlement.placements) {
+      const reach = Math.hypot(p.footprint[0] / 2 + spawnMargin, p.footprint[1] / 2 + spawnMargin);
+      placements.add(p.position[0], p.position[2], reach, p);
+    }
+  });
+  return { safe, placements };
+};
+
+type Obstacles = ReturnType<typeof indexObstacles>;
 
 const isSafeSpawnCoord = (
   wx: number,
@@ -12,7 +30,7 @@ const isSafeSpawnCoord = (
   heights: Float32Array,
   normals: Float32Array,
   waterLevel: Float32Array,
-  settlements: readonly WorldCompiledSettlement[],
+  obstacles: Obstacles,
   gridSize: number,
   size: number,
   seaLevel: number,
@@ -24,25 +42,36 @@ const isSafeSpawnCoord = (
   const idx = gz * gridSize + gx;
   if (isWaterCell(heights, waterLevel, seaLevel, idx)) return false;
   if (normals[idx * 3 + 1]! < 0.72) return false;
-  for (const s of settlements) {
-    if (danger > 0 && Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone) return false;
-    for (const p of s.placements) {
-      if (isPointInPlacement(p, wx, wz, 0.5)) return false;
-    }
-  }
-  return true;
+  if (
+    danger > 0 &&
+    obstacles.safe.someNear(
+      wx,
+      wz,
+      0,
+      ({ settlement: s }) => Math.hypot(wx - s.at[0], wz - s.at[1]) <= s.safeZone,
+    )
+  )
+    return false;
+  return !obstacles.placements.someNear(wx, wz, 0, (p) =>
+    isPointInPlacement(p, wx, wz, spawnMargin),
+  );
 };
 
 const findSafeZoneConflict = (
-  minX: number,
-  minZ: number,
-  maxX: number,
-  maxZ: number,
+  { minX, minZ, maxX, maxZ }: WorldSourceUnit['zones'][number]['bounds'],
   danger: number,
-  settlements: readonly WorldCompiledSettlement[],
+  obstacles: Obstacles,
 ): string | undefined => {
   if (danger <= 0) return undefined;
-  for (const s of settlements) {
+  const candidates = obstacles.safe.spansFrom(0).flatMap((span) =>
+    obstacles.safe.queryTier(span, {
+      minX: minX - span,
+      maxX: maxX + span,
+      minZ: minZ - span,
+      maxZ: maxZ + span,
+    }),
+  );
+  for (const { settlement: s } of candidates.sort((a, b) => a.order - b.order)) {
     const cx = Math.max(minX, Math.min(maxX, s.at[0]));
     const cz = Math.max(minZ, Math.min(maxZ, s.at[1]));
     if (Math.hypot(cx - s.at[0], cz - s.at[1]) <= s.safeZone) return s.name;
@@ -56,7 +85,7 @@ const collectZoneSpawnPoints = (
   heights: Float32Array,
   normals: Float32Array,
   waterLevel: Float32Array,
-  settlements: readonly WorldCompiledSettlement[],
+  obstacles: Obstacles,
   gridSize: number,
   terrain: WorldSourceUnit['terrain'],
 ): readonly (readonly [number, number, number])[] => {
@@ -74,7 +103,7 @@ const collectZoneSpawnPoints = (
           heights,
           normals,
           waterLevel,
-          settlements,
+          obstacles,
           gridSize,
           size,
           seaLevel,
@@ -94,7 +123,7 @@ const groundZonePatrols = (
   heights: Float32Array,
   normals: Float32Array,
   waterLevel: Float32Array,
-  settlements: readonly WorldCompiledSettlement[],
+  obstacles: Obstacles,
   gridSize: number,
   terrain: WorldSourceUnit['terrain'],
 ) => {
@@ -110,7 +139,7 @@ const groundZonePatrols = (
           heights,
           normals,
           waterLevel,
-          settlements,
+          obstacles,
           gridSize,
           size,
           seaLevel,
@@ -130,7 +159,7 @@ const compileSingleZone = (
   heights: Float32Array,
   normals: Float32Array,
   waterLevel: Float32Array,
-  settlements: readonly WorldCompiledSettlement[],
+  obstacles: Obstacles,
   gridSize: number,
   terrain: WorldSourceUnit['terrain'],
 ): WorldCompiledZone => {
@@ -140,25 +169,18 @@ const compileSingleZone = (
     heights,
     normals,
     waterLevel,
-    settlements,
+    obstacles,
     gridSize,
     terrain,
   );
-  const safeZoneConflict = findSafeZoneConflict(
-    z.bounds.minX,
-    z.bounds.minZ,
-    z.bounds.maxX,
-    z.bounds.maxZ,
-    z.danger,
-    settlements,
-  );
+  const safeZoneConflict = findSafeZoneConflict(z.bounds, z.danger, obstacles);
   const spawnPoints = collectZoneSpawnPoints(
     z.bounds,
     z.danger,
     heights,
     normals,
     waterLevel,
-    settlements,
+    obstacles,
     gridSize,
     terrain,
   );
@@ -242,7 +264,10 @@ export const compileWorldZones = (
   waterLevel: Float32Array,
   settlements: readonly WorldCompiledSettlement[],
   gridSize: number,
-): readonly WorldCompiledZone[] =>
-  source.zones.map((z) =>
-    compileSingleZone(z, heights, normals, waterLevel, settlements, gridSize, source.terrain),
+): readonly WorldCompiledZone[] => {
+  if (!source.zones.length) return [];
+  const obstacles = indexObstacles(settlements);
+  return source.zones.map((z) =>
+    compileSingleZone(z, heights, normals, waterLevel, obstacles, gridSize, source.terrain),
   );
+};
