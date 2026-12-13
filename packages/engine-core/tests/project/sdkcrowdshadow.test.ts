@@ -107,7 +107,7 @@ for (const inst of [body!, face!]) {
     assert.match(shader.vertexShader, /vec3 transformed = ashfoxSkinPos\(position\);/);
     assert.equal(count(shader.vertexShader, 'uniform sampler2D uBatTex;'), 1);
     assert.ok(shader.uniforms.uBatTex?.value instanceof THREE.DataTexture);
-    assert.equal(shadowMat.customProgramCacheKey(), 'ashfox-crowd-bat-v4|shadow');
+    assert.equal(shadowMat.customProgramCacheKey(), 'ashfox-crowd-bat-v5|shadow');
   }
 }
 const faceDepth = face!.customDepthMaterial as THREE.MeshDepthMaterial;
@@ -115,7 +115,7 @@ assert.equal(faceDepth.map, faceMap, 'cut-out shadows keep the decal alpha');
 assert.equal(faceDepth.alphaTest, 0.5);
 
 // 2. Authored hooks chain under the crowd skinning with a distinct program cache key.
-assert.equal(bodyCrowdMat.customProgramCacheKey(), 'authored-v1|ashfox-crowd-bat-v4');
+assert.equal(bodyCrowdMat.customProgramCacheKey(), 'authored-v1|ashfox-crowd-bat-v5');
 assert.equal(bodyCrowdMat.userData.ashfoxCrowdBat, true);
 const before = compileWith(bodyCrowdMat);
 assert.equal(authoredCalls, 1);
@@ -123,7 +123,7 @@ assert.match(before.vertexShader, /^\/\/ authored/);
 assert.match(before.vertexShader, /ashfoxSkinNormal\(objectNormal\)/);
 assert.equal(
   (face!.material as THREE.Material).customProgramCacheKey(),
-  'ashfox-crowd-bat-v4',
+  'ashfox-crowd-bat-v5',
   'untouched materials keep the bare crowd key',
 );
 
@@ -134,7 +134,7 @@ const atmo = createAshfoxWorldAtmosphere(scene, undefined);
 atmo.attach(root, new THREE.PerspectiveCamera(46, 1, 0.25, 500));
 atmo.prepareRoot(root);
 const aerialKey = bodyCrowdMat.customProgramCacheKey();
-assert.match(aerialKey, /^authored-v1\|ashfox-crowd-bat-v4\|.*\|aerial$/);
+assert.match(aerialKey, /^authored-v1\|ashfox-crowd-bat-v5\|.*\|aerial$/);
 assert.notEqual(aerialKey, (face!.material as THREE.Material).customProgramCacheKey());
 const aerial = compileWith(bodyCrowdMat);
 assert.equal(authoredCalls, 2);
@@ -146,7 +146,7 @@ assert.equal(
   'aerial injected once',
 );
 assert.notEqual(aerial.fragmentShader, FRAGMENT, 'aerial fragment haze applied');
-assert.equal(body!.customDepthMaterial?.customProgramCacheKey(), 'ashfox-crowd-bat-v4|shadow');
+assert.equal(body!.customDepthMaterial?.customProgramCacheKey(), 'ashfox-crowd-bat-v5|shadow');
 
 // 4. A template already bound by the atmosphere re-clones without stale aerial state.
 const boundCrowd = createCrowdGroup(
@@ -171,7 +171,7 @@ const freshCrowd = createCrowdGroup(
 );
 const freshMat = freshCrowd.meshes[0]!.material as THREE.Material;
 assert.equal(freshMat.userData.__ashfoxAerialBound, undefined);
-assert.equal(freshMat.customProgramCacheKey(), 'authored-v1|ashfox-crowd-bat-v4');
+assert.equal(freshMat.customProgramCacheKey(), 'authored-v1|ashfox-crowd-bat-v5');
 assert.equal(bodyMat.userData.__ashfoxAerialBound, true, 'source binding stays intact');
 boundCrowd.dispose();
 freshCrowd.dispose();

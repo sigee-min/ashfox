@@ -296,46 +296,87 @@ function checkMovingPanels(document: ProjectDocument) {
   });
   assert.ok(bat);
   verifyPanelFrames(bat, move.targetNodeId);
+  for (const count of [128, 256]) {
+    const nodes = { ...document.scene.nodes };
+    const scales = channels.flatMap((channel) => {
+      const node = nodes[channel.targetNodeId]!;
+      if (expressionVariantName(node) !== 'blink') return [];
+      return Array.from({ length: count }, (_, i) => {
+        const id = node.id.slice(0, node.id.lastIndexOf('/') + 1) + String(i).padStart(3, '0');
+        nodes[id] = { ...node, id };
+        const keys = [0, 0.02].map((timeSeconds, k) => {
+          const v = Number(i === count - 1 - k);
+          return { ...channel.keys[0]!, timeSeconds, value: [v, v, v] as const };
+        });
+        return { ...channel, id, targetNodeId: id, keys };
+      });
+    });
+    const reverse = {
+      ...clip,
+      channels: Object.fromEntries([...scales, move].map((c) => [c.id, c])),
+    };
+    const scaled = bakeModelCrowdBat(
+      { ...document, scene: { ...document.scene, nodes }, animations: { [clip.id]: reverse } },
+      undefined,
+      { force: true, fps: 50 },
+    );
+    assert.ok(scaled);
+    verifyPanelFrames(scaled, move.targetNodeId, count);
+  }
 }
 
-function verifyPanelFrames(bat: NonNullable<ReturnType<typeof bakeModelCrowdBat>>, headId: string) {
+function verifyPanelFrames(
+  bat: NonNullable<ReturnType<typeof bakeModelCrowdBat>>,
+  headId: string,
+  count = 3,
+) {
   const { width, height } = bat.metadata;
   const view = new DataView(bat.binary.buffer);
-  const row = (bone: number, frame: number) =>
-    [0, 2, 4, 6].map((offset) =>
-      float16ToFloat32(view.getUint16((frame * width + bone * 3) * 8 + offset, true)),
+  let reads = 0;
+  const texel = (address: number) => {
+    reads++;
+    return [0, 2, 4, 6].map((offset) =>
+      float16ToFloat32(view.getUint16(address * 8 + offset, true)),
     );
+  };
+  const row = (bone: number, frame: number) => texel(frame * width + bone * 3);
   const head = bat.jointIds.indexOf(headId);
   assert.ok(head >= 0, JSON.stringify([headId, bat.jointIds]));
   const sampleX = (bone: number, frame: number, f: number) => {
+    reads = 0;
     const a = row(bone, frame);
     if (!a[0]) return [0, 0];
-    let next = bone;
-    for (let i = 0; i < bat.jointIds.length && !row(next, frame + 1)[0]; i++) {
-      const [x, y, marker] = row(next, height - 1);
+    let b = row(bone, frame + 1);
+    if (!b[0]) {
+      const [x, y, marker, w] = row(bone, height - 1);
       assert.equal(marker, -1);
-      next = x! * 128 + y! * 16384;
+      const [lo, hi, active] = texel(x! * 256 + y! * 65536 + w! * 16777216 + frame + 1);
+      assert.equal(active, 1);
+      const next = lo! * 256 + hi! * 65536;
+      b = row(next, frame + 1);
+      assert.equal(reads, 5);
+      if (count > 3) assert.equal(next, bone - 1);
       assert.notEqual(next, bone);
       assert.equal(
         bat.jointIds[next]!.split('/').slice(0, -1).join('/'),
         bat.jointIds[bone]!.split('/').slice(0, -1).join('/'),
       );
     }
-    const b = row(next, frame + 1);
+    assert.equal(b[0], 1);
     return [0.25, 0.375].map((x) => (a[0]! * x + a[3]!) * (1 - f) + (b[0]! * x + b[3]!) * f);
   };
   for (const side of ['left', 'right']) {
     const bones = bat.jointIds.flatMap((id, i) =>
       id.startsWith(`b/root/head/${side}/eyes/`) ? [i] : [],
     );
-    assert.equal(bones.length, 3);
-    for (const frame of [1, 2, 3, 6, 7]) {
+    assert.equal(bones.length, count);
+    for (const frame of count === 3 ? [1, 2, 3, 6, 7] : [0]) {
       for (const f of [0, 0.25, 0.5, 0.99]) {
         const visible = bones.map((b) => sampleX(b, frame, f)).filter(([a, b]) => a !== b);
         assert.equal(visible.length, 1);
         const [left, right] = visible[0]!;
         const skull = sampleX(head, frame, f)[0]! - 0.25;
-        assert.ok(Math.abs(skull - (frame + f) / 10) < 0.001);
+        assert.ok(Math.abs(skull - (frame + f) / bat.metadata.fps) < 0.001);
         assert.ok(Math.abs(right! - left! - 0.125) < 0.001);
         assert.ok(Math.abs(left! - skull - 0.25) < 0.001);
       }

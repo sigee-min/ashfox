@@ -128,6 +128,14 @@ const lastPath = `animations.${lastClip.id}.durationSeconds`;
     rejectsAt(lastPath, /16352 total frame rows for 171 skin joints.*67108864 bytes/),
   );
 
+  const panelRows = Math.floor(((MAX_AXIS - 1) * 6) / 7);
+  const panels = [{ ...lastClip, durationSeconds: panelRows - 1 }];
+  assert.equal(planCrowdBatLayout(panels, 1, 2, 1).height, MAX_AXIS);
+  assert.throws(
+    () => planCrowdBatLayout([{ ...lastClip, durationSeconds: panelRows }], 1, 2, 1),
+    ProjectExportError,
+  );
+
   const still = [{ ...lastClip, durationSeconds: 0 }];
   assert.equal(planCrowdBatLayout(still, 30, 5461).width, 16_383);
   assert.throws(

@@ -143,18 +143,19 @@ Shader "Ashfox/CrowdBatLit"
       int batNextBone(int bone, int r1, float4 fromRow, out float4 toRow) {
         toRow = fromRow;
         if (dot(fromRow.xyz, fromRow.xyz) == 0.0) return -1;
-        int candidate = bone;
-        int count = int(_AshfoxBatTex_TexelSize.z) / 3;
+        toRow = SampleBat(bone, 0, r1);
+        if (dot(toRow.xyz, toRow.xyz) > 0.0) return bone;
+        int width = int(_AshfoxBatTex_TexelSize.z);
         int last = int(_AshfoxBatTex_TexelSize.w) - 1;
-        for (int i = 0; i < count; i++) {
-          toRow = SampleBat(candidate, 0, r1);
-          if (dot(toRow.xyz, toRow.xyz) > 0.0) return candidate;
-          float4 link = SampleBat(candidate, 0, last);
-          if (link.z != -1.0) break;
-          candidate = int(link.x * 128.0 + link.y * 16384.0);
-          if (candidate == bone || candidate < 0 || candidate >= count) break;
-        }
-        return -1;
+        float4 panel = SampleBat(bone, 0, last);
+        if (panel.z != -1.0) return -1;
+        int address = int(panel.x * 256.0 + panel.y * 65536.0 + panel.w * 16777216.0) + r1;
+        if (address < 0 || address >= last * width) return -1;
+        float4 link = SampleBat(0, address % width, address / width);
+        int candidate = int(link.x * 256.0 + link.y * 65536.0);
+        if (link.z != 1.0 || candidate < 0 || candidate >= width / 3) return -1;
+        toRow = SampleBat(candidate, 0, r1);
+        return candidate;
       }
       void AccumBone(int bone, float w, int r0, int r1, float f, float4 p4, float3 n3, inout float3 ap, inout float3 an) {
         if (w <= 0.0) return;

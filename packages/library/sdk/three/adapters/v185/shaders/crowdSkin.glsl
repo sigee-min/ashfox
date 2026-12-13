@@ -25,18 +25,19 @@ void ashfoxBatFrame(out int r0, out int r1, out float frac) {
 int batNextBone(int bone, int r1, vec4 fromRow, out vec4 toRow) {
   toRow = fromRow;
   if (dot(fromRow.xyz, fromRow.xyz) == 0.0) return -1;
-  int candidate = bone;
-  int count = int(textureSize(uBatTex, 0).x) / 3;
+  toRow = ashfoxBatTexel(bone, 0, r1);
+  if (dot(toRow.xyz, toRow.xyz) > 0.0) return bone;
+  int width = int(textureSize(uBatTex, 0).x);
   int last = int(textureSize(uBatTex, 0).y) - 1;
-  for (int i = 0; i < count; i++) {
-    toRow = ashfoxBatTexel(candidate, 0, r1);
-    if (dot(toRow.xyz, toRow.xyz) > 0.0) return candidate;
-    vec4 link = ashfoxBatTexel(candidate, 0, last);
-    if (link.z != -1.0) break;
-    candidate = int(link.x * 128.0 + link.y * 16384.0);
-    if (candidate == bone || candidate < 0 || candidate >= count) break;
-  }
-  return -1;
+  vec4 panel = ashfoxBatTexel(bone, 0, last);
+  if (panel.z != -1.0) return -1;
+  int address = int(panel.x * 256.0 + panel.y * 65536.0 + panel.w * 16777216.0) + r1;
+  if (address < 0 || address >= last * width) return -1;
+  vec4 link = ashfoxBatTexel(0, address % width, address / width);
+  int candidate = int(link.x * 256.0 + link.y * 65536.0);
+  if (link.z != 1.0 || candidate < 0 || candidate >= width / 3) return -1;
+  toRow = ashfoxBatTexel(candidate, 0, r1);
+  return candidate;
 }
 vec3 ashfoxSkinPos(vec3 pos) {
   float sw = skinWeight.x + skinWeight.y + skinWeight.z + skinWeight.w;

@@ -122,18 +122,19 @@ vec4 _bat_texel(int bone, int off, int row) {
 int batNextBone(int bone, int r1, vec4 fromRow, out vec4 toRow) {
 	toRow = fromRow;
 	if (dot(fromRow.xyz, fromRow.xyz) == 0.0) return -1;
-	int candidate = bone;
-	int count = int(textureSize(u_bat_tex, 0).x) / 3;
+	toRow = _bat_texel(bone, 0, r1);
+	if (dot(toRow.xyz, toRow.xyz) > 0.0) return bone;
+	int width = int(textureSize(u_bat_tex, 0).x);
 	int last = int(textureSize(u_bat_tex, 0).y) - 1;
-	for (int i = 0; i < count; i++) {
-		toRow = _bat_texel(candidate, 0, r1);
-		if (dot(toRow.xyz, toRow.xyz) > 0.0) return candidate;
-		vec4 link = _bat_texel(candidate, 0, last);
-		if (link.z != -1.0) break;
-		candidate = int(link.x * 128.0 + link.y * 16384.0);
-		if (candidate == bone || candidate < 0 || candidate >= count) break;
-	}
-	return -1;
+	vec4 panel = _bat_texel(bone, 0, last);
+	if (panel.z != -1.0) return -1;
+	int address = int(panel.x * 256.0 + panel.y * 65536.0 + panel.w * 16777216.0) + r1;
+	if (address < 0 || address >= last * width) return -1;
+	vec4 link = _bat_texel(0, address % width, address / width);
+	int candidate = int(link.x * 256.0 + link.y * 65536.0);
+	if (link.z != 1.0 || candidate < 0 || candidate >= width / 3) return -1;
+	toRow = _bat_texel(candidate, 0, r1);
+	return candidate;
 }
 void _bat_accum(int bone, float w, int r0, int r1, float f, vec4 p4, vec3 n3, inout vec3 ap, inout vec3 an) {
 	if (w <= 0.0) return;

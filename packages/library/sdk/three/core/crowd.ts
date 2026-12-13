@@ -11,7 +11,7 @@ import type {
   AshfoxCrowdOptions,
 } from './types';
 
-const CROWD_SKIN_KEY = 'ashfox-crowd-bat-v4';
+const CROWD_SKIN_KEY = 'ashfox-crowd-bat-v5';
 const CROWD_RIGID_KEY = 'ashfox-crowd-rigid-v1';
 // Per-channel tint floor: instances shift subtly below the authored albedo and never brighten it.
 const CROWD_TINT_MIN = 0.72;
