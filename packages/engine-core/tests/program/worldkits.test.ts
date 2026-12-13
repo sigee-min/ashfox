@@ -229,3 +229,120 @@ const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
     /occupied by rising/,
   );
 }
+
+import { attachBridgeKits, cutBridgeBanks } from '../../src/compiler/world/bridgeKit';
+import { columnLevel } from '../../src/compiler/world/placement';
+import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
+{
+  const terrain = flatColumns(1560, 130, 513);
+  const { step } = worldLod0ColumnGrid(terrain);
+  assert.ok(!Number.isInteger(step));
+  terrain.heights.fill(archBridge.deckY! + 5);
+  const reject = (name: string, reason: string): never => {
+    throw new Error(name + reason);
+  };
+  const plan = () =>
+    attachBridgeKits([archBridge], terrain, (id) => arch.structures![id]!, reject)[0]!;
+  assert.throws(plan, /high bank/);
+  cutBridgeBanks([archBridge], terrain, reject);
+  const bridge = plan();
+  const deck = bridge.kit!.filter((s) => designOf(s) === 'deck_slice');
+  assert.ok(deck.length > 1 && deck.length < bridge.span * bridge.width);
+  assert.equal(new Set(deck.map((s) => s.position.join(','))).size, deck.length);
+  for (const {
+    position: [x, y, z],
+  } of deck)
+    assert.equal(columnLevel(terrain, x, z), y + 1);
+  assert.deepEqual(plan(), bridge);
+  assert.deepEqual(
+    placementViolations({
+      ...arch,
+      heightfield: { ...arch.heightfield, ...terrain },
+      bridges: [bridge],
+      scatters: [],
+    }),
+    [],
+  );
+}
+
+import { publishReadonly } from '../../src/readonlyBuffer';
+import type { WorldStructureRef, WorldCompiledPlacement } from '../../src/compiler/world/contract';
+import { addStructures } from '../../src/compiler/world/placementFacts';
+import { placementCenter } from '../../src/compiler/world/placement';
+{
+  const terrain = flatColumns(1560, 130, 513);
+  const size = [5, 1, 1] as const;
+  const grid = arch.structures![first!.structure]!.grid!;
+  const moduleRef = (id: string, cells: number[]): WorldStructureRef => ({
+    id,
+    size,
+    grid: {
+      ...grid,
+      id,
+      size,
+      originY: 0,
+      states: ['minecraft:air', 'minecraft:stone'],
+      voxels: publishReadonly(new Int32Array(cells)),
+    },
+  });
+  const podium = moduleRef('podium', [1, 0, 0, 0, 1]);
+  const footprint = [5, 1] as const;
+  const [x, z] = placementCenter(terrain, [0, 0], footprint, 0);
+  const placement: WorldCompiledPlacement = {
+    alias: 'stack',
+    structure: 'podium',
+    settlement: 'probe',
+    position: [x, 5, z],
+    facingDeg: 0,
+    footprint,
+    padElevation: 5,
+    maxClearanceDelta: 0,
+    stack: { frame: { footprint, offsetX: 0 }, levels: [{ structure: 'shaft', yOffset: 1 }] },
+  };
+  const check = (cells: number[], resolver = new PlacementResolver(terrain)) =>
+    addStructures(
+      resolver,
+      [
+        {
+          name: 'probe',
+          at: [0, 0],
+          radius: 8,
+          safeZone: 0,
+          padElevation: 5,
+          placements: [placement],
+        },
+      ],
+      { podium, shaft: moduleRef('shaft', cells) },
+      [],
+    );
+  const resolver = new PlacementResolver(terrain);
+  const aligned = [1, 0, 0, 0, 1];
+  assert.deepEqual(check(aligned, resolver), []);
+  assert.match(check([1, 0, 1, 0, 1]).join(), /unsupported stack contact/);
+  assert.match(check([0, 0, 0, 0, 0]).join(), /unsupported stack contact/);
+  const wall = {
+    x: -2,
+    y: 6,
+    z: Math.floor(z),
+    kind: 'retaining_wall',
+    tile: 'stone_brick',
+    shape: 'full',
+    facing: 0,
+  } as const;
+  assert.match(resolver.addCivil([wall]).issues.join(), /intrudes into stack\/1/);
+  assert.deepEqual(resolver.addCivil([{ ...wall, x: 0 }]).issues, []);
+  terrain.heights[256 * 513 + 255] = 12;
+  assert.match(check(aligned).join(), /unsupported building pad/);
+}
+
+for (const settlement of walled.settlements) {
+  const rows = new Map<string, number>();
+  for (const panel of settlement.village?.props ?? []) {
+    if (panel.kind !== 'fence' && panel.kind !== 'gate') continue;
+    const row = panel.id.split('_').slice(1, -1).join('_');
+    const [x, , z] = panel.position;
+    const across = panel.facingDeg % 180 ? x : z;
+    assert.equal(rows.get(row) ?? across, across, row);
+    rows.set(row, across);
+  }
+}

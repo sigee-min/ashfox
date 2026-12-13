@@ -230,7 +230,7 @@ export const placementViolations = (world: WorldProduct): string[] => {
   const issues = addStructures(resolver, world.settlements, world.structures ?? {}, world.bridges);
   verifyKits(resolver, world, issues);
   verifyFoundations(resolver, world, issues);
-  resolver.addCivil(world.civilBlocks);
+  resolver.addCivil(world.civilBlocks).issues.forEach((issue) => issues.push(issue));
   const check = (reason: string | null) => {
     if (reason) issues.push(reason);
   };

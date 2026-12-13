@@ -144,20 +144,17 @@ const stampBlockSolid = (
   scratch?: ChunkColumnScratch,
 ): void => {
   const codes = variantCodes(vol.surface, plan.variant);
-  const { cells, trunk } = plan.variant;
+  const { cells } = plan.variant;
   const baseY = e.groundY + plan.yEmbed;
   for (let i = 0; i < cells.length; i += 4) {
     const code = codes[cells[i + 3]!]!;
     if (!('solid' in code)) continue;
     const ly = cells[i + 1]!;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) =>
-      placeBark(vol, wx, baseY + ly, wz, vol.surface.index(code.solid), half),
-    );
-  }
-  for (let i = 0; i < trunk.length; i += 3) {
-    const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
-    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) => markGroundOccupied(vol, scratch, wx, wz));
+    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) => {
+      const placed = placeBark(vol, wx, baseY + ly, wz, vol.surface.index(code.solid), half);
+      if (placed && baseY + ly === e.groundY) markGroundOccupied(vol, scratch, wx, wz);
+    });
   }
 };
 

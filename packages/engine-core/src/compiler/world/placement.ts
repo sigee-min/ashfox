@@ -85,6 +85,11 @@ export const cellsFor = function* (grid: ColumnGrid, box: PlacementBox): Generat
 export const placementError = (source: string, { x, z }: Cell, reason: string): string =>
   source + ' cell (' + x + ', ' + z + '): ' + reason;
 
+const civilInterval = (b: WorldZ3VoxelBlock) =>
+  [
+    b.y + (b.shape === 'slab' && b.half === 'top' ? 0.5 : 0),
+    b.y + (b.shape === 'slab' && b.half !== 'top' ? 0.5 : 1),
+  ] as const;
 export class PlacementResolver {
   readonly solids = new PlacementSolids();
   private readonly occupied = new Map<number, Occupant[]>();
@@ -102,21 +107,29 @@ export class PlacementResolver {
   /** Index the final masonry before resolving dressing or scatter. Exposed edges of
    * stairs also need clearance, so reserve the complete horizontal cell. */
   addCivil(blocks: readonly WorldZ3VoxelBlock[] = []) {
+    const issues: string[] = [];
+    const civilBlocks: WorldZ3VoxelBlock[] = [];
     for (const b of blocks) {
       const box: PlacementBox = {
         position: [b.x + 0.5, b.y, b.z + 0.5],
         facingDeg: 0,
         footprint: [1, 1],
       };
-      const bottom = b.y + (b.shape === 'slab' && b.half === 'top' ? 0.5 : 0);
-      const top = b.y + (b.shape === 'slab' && b.half !== 'top' ? 0.5 : 1);
+      const [bottom, top] = civilInterval(b);
       const source = b.kind + '/' + b.ownerId;
+      const conflict = this.solids.conflict(box, bottom, top);
+      if (conflict) {
+        issues.push(this.failure(source, box.position, 'intrudes into ' + conflict));
+        continue;
+      }
+      civilBlocks.push(b);
       for (const cell of cellsFor(this.terrain, box)) {
         if (!this.inside(cell)) continue;
         if (top <= this.level(cell)) continue;
         this.publish([[cell.z * this.width + cell.x, { box, bottom, top, source, anchors: [] }]]);
       }
     }
+    return { issues, civilBlocks };
   }
 
   reserveStructure(
@@ -131,6 +144,8 @@ export class PlacementResolver {
     if (padElevation !== undefined && p.position[1] !== padElevation)
       return placementError(source, cell, 'detached building pad');
     if (!ref) return placementError(source, cell, 'missing structure ' + p.structure);
+    if (ref.grid && !ref.grid.voxels.some((v) => v > 0))
+      return placementError(source, cell, 'empty structure grid');
     const [w, , d] = (ref.grid ?? ref).size;
     if (w !== p.footprint[0] || d !== p.footprint[1])
       return placementError(source, cell, 'structure footprint mismatch');

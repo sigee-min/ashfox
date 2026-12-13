@@ -33,7 +33,7 @@ import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } f
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec';
-import { attachBridgeKits } from './bridgeKit';
+import { attachBridgeKits, cutBridgeBanks } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
 import { serializeWorldCatalogs, worldFixtures, type WorldCompileInputs } from './compileCatalogs';
 
@@ -344,20 +344,18 @@ const compileLayoutFeatures = (
   const { structures, catalogs } = serializeWorldCatalogs(inputs);
   const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
   const kit = worldKitLookup(inputs);
+  cutBridgeBanks(raw.bridges, pass.env, rejectWorldBounds(inputs.file));
   const bridges = attachBridgeKits(raw.bridges, pass.env, kit, rejectWorldBounds(inputs.file));
   const issues = addStructures(resolver, raw.settlements, structures ?? {}, bridges);
   if (issues.length) throw new Error(inputs.file + ' ' + issues[0]);
   const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver);
-  const civil = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, {
-    ...raw,
-    settlements,
-    bridges,
-  });
-  resolver.addCivil(civil.civilBlocks);
+  const layout = { ...raw, settlements, bridges };
+  const planned = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, layout);
+  const civil = { ...planned, civilBlocks: resolver.addCivil(planned.civilBlocks).civilBlocks };
   const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
   assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
   reserveExplicitPois(source, pois, resolver, pass.env.fixtures, inputs.file);
-  const features = { ...raw, settlements, bridges, pois };
+  const features = { ...layout, pois };
   const boulevards = furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs.file);
   const dressed = finalizeCivilSettlements(
     features.settlements,

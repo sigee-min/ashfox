@@ -56,6 +56,7 @@ interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing' | 'ow
   readonly optional?: true;
   /** Boundary panels and tiled beds butt against each other instead of keeping the usual gap. */
   readonly joins?: true;
+  readonly scale?: number;
   /** Stands right against a wall, on any ground the building's own blocks leave open. */
   readonly flush?: true;
 }
@@ -300,13 +301,14 @@ const pushProp = (
   ctx: DressingCtx,
   prop: Omit<WorldVillageProp, 'position' | 'scale'>,
   box: PlacementBox,
+  scale = 1,
 ): boolean => {
-  const geometry = groundGeometry(ctx.clearance.fixtures, prop.asset, 1);
-  if (ctx.resolver.reserveAsset(prop.id, prop.asset, box, geometry, 1)) return false;
+  const geometry = groundGeometry(ctx.clearance.fixtures, prop.asset, scale);
+  if (ctx.resolver.reserveAsset(prop.id, prop.asset, box, geometry, scale)) return false;
   ctx.clearance.recordGround(contactBox(box, geometry), {
     ...prop,
     position: box.position,
-    scale: 1,
+    scale,
   });
   return true;
 };
@@ -324,7 +326,7 @@ export const placeProp = (
 ): PropPose | null => {
   const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
   if (ctx.clearance.fixtures[req.asset].hangs) return null;
-  const geometry = groundGeometry(ctx.clearance.fixtures, req.asset, 1);
+  const geometry = groundGeometry(ctx.clearance.fixtures, req.asset, req.scale ?? 1);
   const extras = {
     ...propOwnership(req),
     ...(emitsLight ? { emitsLight } : {}),
@@ -348,6 +350,7 @@ export const placeProp = (
           ...extras,
         },
         box,
+        req.scale,
       )
     )
       continue;

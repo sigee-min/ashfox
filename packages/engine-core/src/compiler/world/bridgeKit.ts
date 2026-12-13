@@ -5,7 +5,7 @@ import type { WorldCompiledBridge } from './contract';
 import type { WorldKitStamp } from './contractCivil';
 import { kitStampAt, type KitLookup } from './kitStamp';
 import { columnLevel, type PlacementTerrain } from './placement';
-import { blockCentre } from './columnGrid';
+import { blockCentre, columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 
 /** Named `export design` slices every `bridge_<style>` kit structure authors. */
 type BridgeKitDesign =
@@ -26,8 +26,8 @@ interface BridgeKitCtx {
   readonly span: number;
   readonly widthBlocks: number;
   readonly deckY: number;
-  readonly halfSpan: number;
-  readonly acrossStart: number;
+  readonly along: readonly number[];
+  readonly across: readonly number[];
   readonly pierIndices: readonly number[];
   readonly pierSet: ReadonlySet<number>;
   readonly put: (design: BridgeKitDesign, x: number, y: number, z: number, count?: number) => void;
@@ -84,8 +84,8 @@ const isHaunchCell = (k: number, pierIndices: readonly number[]): boolean => {
 
 const emitBridgeCell = (ctx: BridgeKitCtx, k: number, a: number): void => {
   const { bridge, deckY, dx, dz } = ctx;
-  const along = k - ctx.halfSpan;
-  const across = ctx.acrossStart + a;
+  const along = ctx.along[k]!;
+  const across = ctx.across[a]!;
   const wx = Math.round(bridge.position[0] + dx * along - dz * across);
   const wz = Math.round(bridge.position[2] + dz * along + dx * across);
   ctx.put('deck_slice', wx, deckY - 1, wz);
@@ -100,16 +100,35 @@ const emitBridgeCell = (ctx: BridgeKitCtx, k: number, a: number): void => {
   if (isPier) ctx.put('railing_lantern', wx, deckY + 1, wz);
 };
 
-/** Expands one planned cardinal bridge into its `bridge_<style>` kit slices along the span. */
+/** Keep one representative per actual column. Derive sides, piers and haunches
+ * from the reduced axes so neither end disappears on a coarse grid. */
+const axisOffsets = (grid: ColumnGrid, n: number, center: number, sign: number) => {
+  const { step } = worldLod0ColumnGrid(grid);
+  const columns = new Map<number, number>();
+  for (let i = 0; i < n; i++) {
+    const offset = i - Math.floor(n / 2);
+    const cell = columnAddress(grid, Math.round(center + sign * offset), step);
+    columns.set(cell, offset);
+  }
+  return [...columns.values()];
+};
+
 const expandBridgeKit = (
   bridge: WorldCompiledBridge,
+  grid: ColumnGrid,
   groundAt: BridgeKitCtx['groundAt'],
   put: BridgeKitCtx['put'],
   reject: RejectPlan,
 ): void => {
-  const { span, widthBlocks } = checkBridgeDimensions(bridge, reject);
+  const dims = checkBridgeDimensions(bridge, reject);
+  const [x, , z] = bridge.position;
+  const [dx, dz] = bridge.direction;
+  const along = axisOffsets(grid, dims.span, dx ? x : z, dx || dz);
+  const across = axisOffsets(grid, dims.widthBlocks, dx ? z : x, dx || -dz);
+  const span = along.length,
+    widthBlocks = across.length;
+  if (span < 2) reject(bridge.name, 'distinct bridge endpoint cells');
   const pierIndices = computeBridgePierIndices(span, bridge.style);
-
   const ctx: BridgeKitCtx = {
     bridge,
     groundAt,
@@ -118,8 +137,8 @@ const expandBridgeKit = (
     span,
     widthBlocks,
     deckY: bridge.deckY ?? Math.round(bridge.position[1]),
-    halfSpan: Math.floor(span * 0.5),
-    acrossStart: -Math.floor(widthBlocks * 0.5),
+    along,
+    across,
     pierIndices,
     pierSet: new Set(pierIndices),
     put,
@@ -134,6 +153,7 @@ const stampLimit = `at most ${WORLD_BRIDGE_MAX_STAMPS} bridge kit stamps per wor
 /** Count the same vertical runs we emit, without allocating stamps or resolving kits. */
 const checkStampBudget = (
   bridges: readonly WorldCompiledBridge[],
+  hf: PlacementTerrain,
   groundAt: BridgeKitCtx['groundAt'],
   reject: RejectPlan,
 ) => {
@@ -141,6 +161,7 @@ const checkStampBudget = (
   for (const bridge of bridges) {
     expandBridgeKit(
       bridge,
+      hf,
       groundAt,
       (_design, _x, y, _z, count = 1) => {
         if (!Number.isSafeInteger(y) || !Number.isSafeInteger(count) || count < 1 || count > left)
@@ -165,14 +186,17 @@ export const attachBridgeKits = (
 ): readonly WorldCompiledBridge[] => {
   const groundAt = (wx: number, wz: number): number =>
     columnLevel(hf, ...blockCentre(hf, [wx, wz]));
-  checkStampBudget(bridges, groundAt, reject);
+  checkStampBudget(bridges, hf, groundAt, reject);
   return bridges.map((bridge) => {
     const alias = bridgeKitAlias(bridge.style);
     const out: WorldKitStamp[] = [];
     expandBridgeKit(
       bridge,
+      hf,
       groundAt,
       (design, x, y, z, count = 1) => {
+        if (design === 'deck_slice' && groundAt(x, z) > y + 1)
+          reject(bridge.name, 'high bank above deck at cell ' + blockCentre(hf, [x, z]).join(','));
         const ref = kit(`${alias}.${design}`);
         for (let i = 0; i < count; i++) {
           const stamp = kitStampAt(hf, ref, x, y + i, z, bridge.cardinalDeg ?? 0);
@@ -183,4 +207,36 @@ export const attachBridgeKits = (
     );
     return { ...bridge, kit: out };
   });
+};
+
+/** Lower high banks before measuring any pier. The four interpolation samples
+ * belong to the final terrain shared by navigation, placement and meshing. */
+export const cutBridgeBanks = (
+  bridges: readonly WorldCompiledBridge[],
+  hf: PlacementTerrain,
+  reject: RejectPlan,
+) => {
+  for (const bridge of bridges) {
+    const deck = bridge.deckY ?? bridge.position[1];
+    expandBridgeKit(
+      bridge,
+      hf,
+      () => deck,
+      (design, x, _, z) => {
+        if (design !== 'deck_slice') return;
+        const [cx, cz] = blockCentre(hf, [x, z]);
+        if (Math.max(Math.abs(cx), Math.abs(cz)) >= hf.size / 2)
+          reject(bridge.name, 'missing bridge cell ' + [cx, cz].join(','));
+        if (columnLevel(hf, cx, cz) <= deck) return;
+        const lower = (v: number) => Math.floor((v + hf.size / 2) / hf.cellSize);
+        for (const i of [lower(cx), lower(cx) + 1]) {
+          for (const j of [lower(cz), lower(cz) + 1]) {
+            const index = j * hf.gridSize + i;
+            hf.heights[index] = Math.min(hf.heights[index]!, deck);
+          }
+        }
+      },
+      reject,
+    );
+  }
 };
