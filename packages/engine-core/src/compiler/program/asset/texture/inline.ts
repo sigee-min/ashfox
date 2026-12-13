@@ -12,7 +12,18 @@ const tones = new Map<string, 'shadow' | 'light' | 'base'>([
   ['fill.base', 'base'],
   ['fill.light', 'light'],
 ] as const);
-export const isFillTone = (name: string) => tones.has(name);
+const isPatternPaint = (name: string) => name === 'paint' || name === 'from' || name === 'to';
+
+export const isFillToneProperty = (scope: unknown, item: unknown): boolean => {
+  if (!item || typeof item !== 'object' || !('kind' in item) || item.kind !== 'property')
+    return false;
+  const { name, value } = item as ProgramProperty;
+  const paint =
+    scope === 'pattern'
+      ? isPatternPaint(name)
+      : (scope === 'chart' || scope === 'style' || scope === 'face') && name === 'fill';
+  return paint && value.kind === 'name' && tones.has(value.value);
+};
 
 interface Resources {
   readonly roles: Map<string, PaletteRole>;
@@ -59,9 +70,7 @@ const lower = (
     if (s.kind !== 'pattern') return s;
     return {
       ...s,
-      properties: s.properties.map((p) =>
-        p.name === 'paint' || p.name === 'from' || p.name === 'to' ? roleFor(p, role, r) : p,
-      ),
+      properties: s.properties.map((p) => (isPatternPaint(p.name) ? roleFor(p, role, r) : p)),
     };
   });
 };

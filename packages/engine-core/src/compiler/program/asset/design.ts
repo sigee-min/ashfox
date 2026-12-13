@@ -1,5 +1,5 @@
 import { validateBindings, directNames } from './imports';
-import { isFillTone } from './texture/inline';
+import { isFillToneProperty } from './texture/inline';
 import { isSlotField } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import type {
@@ -238,7 +238,6 @@ const resolveDesignReference = (
 ): ProgramExpr | null => {
   const name = referenceName(expression);
   if (name === null || !name.includes('.')) return null;
-  if (isFillTone(name)) return null;
   const target = lookupDesignField(state, file, name, expression.span);
   if (target === null) return null;
   const value = evaluateDesignField(state, target.owner, target.field);
@@ -261,12 +260,14 @@ const transformDesignArray = <T>(
   state: DesignState,
   file: WorkspaceCompilationFile,
   input: readonly unknown[],
+  scope: unknown,
   depth: number,
 ): T => {
   let changed = false;
   let out: unknown[] | null = null;
   for (let index = 0; index < input.length; index += 1) {
     const item = input[index];
+    if (isFillToneProperty(scope, item)) continue;
     const next = transformDesignValue(state, file, item, depth + 1);
     if (next !== item) {
       if (out === null) out = input.slice();
@@ -287,18 +288,19 @@ const skipSlotSubstitution = (entry: unknown): boolean =>
 const transformDesignFieldValue = (
   state: DesignState,
   file: WorkspaceCompilationFile,
-  skipVariants: boolean,
+  owner: Record<string, unknown>,
   key: string,
   value: unknown,
   depth: number,
 ): unknown => {
+  const skipVariants = owner.kind === 'geometry-block' && owner.keyword === 'expression_slot';
   if (skipVariants && key === 'statements' && Array.isArray(value)) {
     const mapped = value.map((stmt) =>
       skipSlotSubstitution(stmt) ? stmt : transformDesignValue(state, file, stmt, depth + 1),
     );
     return mapped.some((m, i) => m !== value[i]) ? freeze(mapped) : value;
   }
-  return key === 'span' ? value : transformDesignValue(state, file, value, depth + 1);
+  return key === 'span' ? value : transformDesignValue(state, file, value, depth + 1, owner.kind);
 };
 
 const transformDesignRecord = <T>(
@@ -307,11 +309,10 @@ const transformDesignRecord = <T>(
   input: Record<string, unknown>,
   depth: number,
 ): T => {
-  const skipVariants = input.kind === 'geometry-block' && input.keyword === 'expression_slot';
   let out: Record<string, unknown> | null = null;
   for (const key of Object.keys(input)) {
     const value = input[key];
-    const next = transformDesignFieldValue(state, file, skipVariants, key, value, depth);
+    const next = transformDesignFieldValue(state, file, input, key, value, depth);
     if (next !== value) {
       if (out === null) out = { ...input };
       out[key] = next;
@@ -326,6 +327,7 @@ const transformDesignValue = <T>(
   file: WorkspaceCompilationFile,
   input: T,
   depth = 0,
+  scope?: unknown,
 ): T => {
   state.nodes += 1;
   if (state.nodes > ASSET_BUDGET.treeNodes * 16 || depth > 128) {
@@ -338,7 +340,7 @@ const transformDesignValue = <T>(
     throw new AssetBudgetAbort();
   }
   if (input === null || typeof input !== 'object') return input;
-  if (Array.isArray(input)) return transformDesignArray<T>(state, file, input, depth);
+  if (Array.isArray(input)) return transformDesignArray<T>(state, file, input, scope, depth);
   if (isReference(input)) {
     const replacement = resolveDesignReference(state, file, input);
     if (replacement !== null) return replacement as T;

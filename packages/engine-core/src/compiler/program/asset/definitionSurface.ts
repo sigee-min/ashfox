@@ -148,18 +148,6 @@ export const buildSurfaceContract = (
   });
 };
 
-const mapChanged = <T>(entries: readonly T[], resolve: (entry: T) => T): readonly T[] => {
-  let changed: T[] | undefined;
-  for (let i = 0; i < entries.length; i++) {
-    const original = entries[i]!;
-    const resolved = resolve(original);
-    if (original === resolved) continue;
-    changed ??= entries.slice();
-    changed[i] = resolved;
-  }
-  return changed ? freeze(changed) : entries;
-};
-
 const resolveStamp = (
   stamp: ProgramTextureStampDecl,
   context: AssemblyContext,
@@ -197,14 +185,7 @@ const resolveTextureResources = (
   const statements = texture.statements.map((item) => {
     if (item.kind === 'stamp-decl') return resolveStamp(item, context, state);
     if (item.kind !== 'chart') return item;
-    const chart = resolveChart(state, item);
-    const children = mapChanged(chart.statements, (stmt) => {
-      if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return stmt;
-      const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
-      if (decl?.kind !== 'mask') return stmt;
-      return freeze({ ...stmt, source: freeze({ kind: 'inline' as const, shapes: decl.shapes }) });
-    });
-    return children === chart.statements ? chart : freeze({ ...chart, statements: children });
+    return resolveChart(state, item);
   });
   return freeze({ ...texture, statements: freeze(statements) });
 };

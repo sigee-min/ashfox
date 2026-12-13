@@ -344,3 +344,58 @@ assert.equal(
   true,
   inheritedMask.ok ? '' : JSON.stringify(inheritedMask.diagnostics),
 );
+
+const maskWorkspace = workspaceFixture(
+  [
+    {
+      path: 'dragon/styles.ashfox',
+      source: `ashfox 1
+module styles {
+  mask M { rect original { x=0px; y=0px; width=1px; height=1px; } }
+  export style Badge { fill=crest; mask=M; }
+}`,
+    },
+    {
+      path: 'dragon/main.ashfox',
+      source: inferred
+        .replace(
+          'model main {',
+          `model main {
+        import "./styles.ashfox" { Badge };
+        mask M { rect local { x=1px; y=1px; width=1px; height=1px; } }`,
+        )
+        .replace('material = opaque;', 'material = cutout;')
+        .replace('background_alpha = 255;', 'background_alpha = 0;')
+        .replace('chart badge flat { fill = crest; }', 'chart badge flat : Badge {}'),
+    },
+  ],
+  { modules: [{ subpath: './styles', path: 'styles.ashfox' }] },
+);
+const maskEntry = resolveWorkspaceEntryCompilation(maskWorkspace, {
+  packageName: 'dragon',
+  entryName: 'main',
+});
+assert.ok(maskEntry.ok, maskEntry.ok ? '' : JSON.stringify(maskEntry.diagnostics));
+const masked = buildAssetHir(maskEntry.value.closure);
+assert.ok(masked.ok, masked.ok ? '' : JSON.stringify(masked.diagnostics));
+const badge = Object.values(masked.hir.surfaces)[0]!.textureSource?.payload.statements.find(
+  (s) => s.kind === 'chart' && s.id === 'badge',
+);
+assert.ok(badge?.kind === 'chart');
+const mask = badge.statements.find((s) => s.kind === 'mask');
+assert.ok(mask?.source.kind === 'inline');
+assert.deepEqual(
+  mask.source.shapes.map((s) => s.id),
+  ['original'],
+);
+
+const toneAndDesign = inferred
+  .replace('surface coat {', 'design fill { base: unit = 4u; } surface coat {')
+  .replace(
+    'chart body box { fill = coat; }',
+    'chart body box { fill=coat; pattern gradient { to=fill.base; axis=y; space=model; soft=0.35; } }',
+  );
+assert.deepEqual(
+  observeAtlas(toneAndDesign.replace('size = (4u, 6u', 'size = (fill.base, 6u')),
+  observeAtlas(toneAndDesign.replace('to=fill.base', 'to=#804020')),
+);

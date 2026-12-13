@@ -29,6 +29,22 @@ const key = (s: ProgramChartStatement) => {
   }
 };
 
+// Bind each named mask before inheritance can change its module scope.
+const bindMasks = (context: AssemblyContext, state: AssemblyState, body: ChartBody): ChartBody => {
+  let statements: ProgramChartStatement[] | undefined;
+  body.statements.forEach((stmt, index) => {
+    if (stmt.kind !== 'mask' || stmt.source.kind === 'inline') return;
+    const decl = context.resolve(state, stmt.source, 'mask')?.declaration;
+    if (decl?.kind !== 'mask') return;
+    statements ??= body.statements.slice();
+    statements[index] = freeze({
+      ...stmt,
+      source: freeze({ kind: 'inline' as const, shapes: decl.shapes }),
+    });
+  });
+  return statements ? { ...body, statements: freeze(statements) } : body;
+};
+
 // Replace a pattern in its original paint slot. New operations follow inherited ones.
 const merge = (base: Statements, body: ChartBody): Statements => {
   const overrides = new Map(body.statements.map((s) => [key(s), s]));
@@ -87,7 +103,10 @@ const styleResolver = (context: AssemblyContext, states: ReadonlyMap<string, Ass
         'asset.style-depth',
         'Style inheritance allows at most three levels.',
       );
-    const result = { depth: base.depth + 1, statements: merge(base.statements, style) };
+    const result = {
+      depth: base.depth + 1,
+      statements: merge(base.statements, bindMasks(context, state, style)),
+    };
     cache.set(entry, result);
     return result;
   };
@@ -102,11 +121,12 @@ export const resolveStyles = (
   for (const { entry } of styles) resolve(entry);
   return (state, chart) => {
     const { id, span, layout, parent } = chart;
-    const plain = { kind: 'chart' as const, id, span, layout, statements: chart.statements };
+    const body = bindMasks(context, state, chart);
+    const plain = { kind: 'chart' as const, id, span, layout, statements: body.statements };
     if (!parent) return freeze(plain);
     const entry = context.resolve(state, parent, 'style');
     if (!entry) return freeze(plain);
-    const statements = merge(resolve(entry).statements, chart);
+    const statements = merge(resolve(entry).statements, body);
     if (chart.layout === 'flat' && statements.some((s) => s.kind === 'face'))
       context.issue(
         state.path,
