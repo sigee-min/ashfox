@@ -127,66 +127,42 @@ const pushVerticalColumnSpans = (
   return true;
 };
 
-const collectEdgeSpans = (
-  details: readonly TextureCanvasDetail[],
-  start: number,
-  ox: number,
-  oy: number,
-  w: number,
-  h: number,
-): Readonly<{
-  readonly topRow: readonly TextureCanvasDetail[];
-  readonly bottomRow: readonly TextureCanvasDetail[];
-  readonly leftColors: readonly (string | undefined)[];
-  readonly rightColors: readonly (string | undefined)[];
-}> => {
+/** Capture only perimeter data while final paint runs enter the atlas. */
+export const createChartDetailEmitter = (
+  chart: PreparedChart,
+  atlasWidth: number,
+  atlasHeight: number,
+  backgroundAlpha: 0 | 255,
+  owner: string,
+  emit: EmitDetail,
+): Readonly<{ emitDetail: EmitDetail; emitGutter: () => boolean }> => {
+  const [ox, oy] = chart.origin;
+  const w = chart.abiWidth;
+  const h = chart.abiHeight;
+  if (
+    isCutoutChart(chart, backgroundAlpha) ||
+    !chart.autoPacked ||
+    !hasGutterMargin(chart.origin, w, h, atlasWidth, atlasHeight)
+  ) {
+    return { emitDetail: emit, emitGutter: () => true };
+  }
   const topRow: TextureCanvasDetail[] = [];
   const bottomRow: TextureCanvasDetail[] = [];
   const leftColors = new Array<string | undefined>(h);
   const rightColors = new Array<string | undefined>(h);
-  for (let index = start; index < details.length; index++) {
-    const detail = details[index]!;
+  const emitDetail: EmitDetail = (detail) => {
+    if (!emit(detail)) return false;
     if (detail.y === oy) topRow.push(detail);
     if (detail.y === oy + h - 1) bottomRow.push(detail);
-    const rowIdx = detail.y - oy;
-    if (rowIdx < 0 || rowIdx >= h) continue;
-    if (detail.x === ox) leftColors[rowIdx] = detail.color;
-    if (detail.x + detail.width === ox + w) rightColors[rowIdx] = detail.color;
-  }
-  return { topRow, bottomRow, leftColors, rightColors };
-};
-
-/**
- * Append 1px edge-clamp extrusion details around an auto-packed opaque chart
- * inside its allocated padding band without spilling into neighboring charts.
- */
-export const extrudeOpaqueChartEdgeDetails = (
-  details: readonly TextureCanvasDetail[],
-  start: number,
-  chart: PreparedChart,
-  atlasWidth: number,
-  atlasHeight: number,
-  owner: string,
-  emit: EmitDetail,
-): boolean => {
-  const [ox, oy] = chart.origin;
-  const w = chart.abiWidth;
-  const h = chart.abiHeight;
-  if (!chart.autoPacked || !hasGutterMargin(chart.origin, w, h, atlasWidth, atlasHeight)) {
+    const row = detail.y - oy;
+    if (detail.x === ox) leftColors[row] = detail.color;
+    if (detail.x + detail.width === ox + w) rightColors[row] = detail.color;
     return true;
-  }
-  const { topRow, bottomRow, leftColors, rightColors } = collectEdgeSpans(
-    details,
-    start,
-    ox,
-    oy,
-    w,
-    h,
-  );
-  return (
+  };
+  const emitGutter = () =>
     pushClampedRowSpans(topRow, ox, w, oy - 1, 'top', owner, emit) &&
     pushClampedRowSpans(bottomRow, ox, w, oy + h, 'bottom', owner, emit) &&
     pushVerticalColumnSpans(leftColors, ox - 1, oy, 'left', owner, emit) &&
-    pushVerticalColumnSpans(rightColors, ox + w, oy, 'right', owner, emit)
-  );
+    pushVerticalColumnSpans(rightColors, ox + w, oy, 'right', owner, emit);
+  return { emitDetail, emitGutter };
 };

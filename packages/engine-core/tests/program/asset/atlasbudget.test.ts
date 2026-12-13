@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createChartDetailEmitter } from '../../../src/compiler/program/asset/texture/bleed';
 import { observe } from '../../audit/namecapture';
 import {
   prepareCharts,
@@ -169,6 +170,51 @@ assertOverflow([...panels.slice(0, -1), panel(count - 1, height - 2), packed]);
 const covered = compose([{ ...packed, coverage: '1111' }]);
 assert.equal(covered.result?.masks.length, 5);
 assert.equal(covered.result?.details.length, 2);
+
+// A checkerboard maximizes run count. Only the atlas owns the interior spans.
+for (const size of [1, 64]) {
+  const atlas = raster.createAtlasLayers();
+  const chart: PreparedChart = { ...panel(1, size, size), origin: [1, 1], autoPacked: true };
+  const writer = createChartDetailEmitter(chart, size + 2, size + 2, 255, 'tile', atlas.emitDetail);
+  const pixel = (x: number, y: number) => ((x + y) % 2 ? '#ffffff' : '#000000');
+  for (let i = 0; i < size * size; i++) {
+    const x = 1 + (i % size);
+    const y = 1 + Math.floor(i / size);
+    const detail = {
+      id: 'tile:paint:' + i,
+      x,
+      y,
+      color: pixel(x, y),
+      alpha: 255,
+      width: 1,
+      height: 1,
+    };
+    assert.ok(writer.emitDetail(detail));
+    assert.equal(atlas.details[i], detail);
+  }
+  assert.equal(atlas.details.length, size * size);
+  assert.ok(writer.emitGutter());
+  assert.equal(atlas.details.length, size * size + 4 * size);
+  let index = size * size;
+  for (const side of ['top', 'bottom', 'left', 'right']) {
+    const horizontal = side === 'top' || side === 'bottom';
+    const edge = side === 'top' || side === 'left' ? 0 : size + 1;
+    for (let i = 0; i < size; i++) {
+      const x = horizontal ? i + 1 : edge;
+      const y = horizontal ? edge : i + 1;
+      const clamp = (v: number) => Math.max(1, Math.min(size, v));
+      assert.deepEqual(atlas.details[index++], {
+        id: 'tile:bleed:' + side + ':' + i,
+        x: horizontal && i === 0 ? 0 : x,
+        y,
+        color: pixel(clamp(x), clamp(y)),
+        alpha: 255,
+        width: horizontal ? 1 + Number(i === 0) + Number(i === size - 1) : 1,
+        height: 1,
+      });
+    }
+  }
+}
 
 const grids: raster.PaintGrid[] = [];
 const many = observe(
