@@ -3,11 +3,15 @@ import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import type { CompiledGltf } from '../build';
 import type { GltfAccessor, GltfBufferView, GltfDocument } from '../contract';
 import { encodeMeshoptBufferViews } from './meshoptEncode';
+import {
+  POM_BOUNDS_ATTRIBUTE,
+  POM_BOUNDS_LAYOUT,
+} from '../../../../../../../packages/library/sdk/spec/surface';
 import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
 
 interface ReorderCandidate {
   vertexView: number;
-  lightBakeView?: number;
+  auxiliary: ReadonlyMap<string, number>;
   indexView: number;
   vertexCount: number;
   vertexStride: number;
@@ -27,7 +31,7 @@ const isValidReorderLayout = (
   indexView: GltfBufferView | undefined,
   accessors: readonly GltfAccessor[],
   stride: number,
-  lightBakeView: number | undefined,
+  auxiliary: ReadonlyMap<string, number>,
 ): boolean => {
   const indexSize = index.componentType === 5125 ? 4 : 2;
   if (
@@ -53,37 +57,45 @@ const isValidReorderLayout = (
     const accessor = accessors[accessorIndex];
     return (
       accessor !== undefined &&
-      accessor.bufferView ===
-        (name === WORLD_LIGHT_BAKE_ATTRIBUTE ? lightBakeView : position.bufferView) &&
+      accessor.bufferView === (auxiliary.get(name) ?? position.bufferView) &&
       accessor.count === position.count
     );
   });
 };
 
-/** The additive bake view follows the legacy reorder, without changing its eligibility. */
-const resolveLightBakeView = (
+const layouts = new Map<string, { componentType: number; byteStride: number }>([
+  [WORLD_LIGHT_BAKE_ATTRIBUTE, { componentType: 5121, byteStride: 4 }],
+  [POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT],
+]);
+
+function auxiliaryViews(
   primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
   accessors: readonly GltfAccessor[],
   views: readonly GltfBufferView[],
   position: GltfAccessor,
-): number | undefined => {
-  const id = primitive.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
-  if (id === undefined) return undefined;
-  const acc = accessors[id];
-  if (!acc || acc.bufferView === position.bufferView || acc.count !== position.count)
-    return undefined;
-  const view = views[acc.bufferView];
-  return acc.type === 'VEC4' &&
-    acc.componentType === 5121 &&
-    acc.normalized === true &&
-    (acc.byteOffset ?? 0) === 0 &&
-    view?.buffer === 0 &&
-    view.target === 34962 &&
-    view.byteStride === 4 &&
-    view.byteLength === position.count * 4
-    ? acc.bufferView
-    : undefined;
-};
+) {
+  const result = new Map<string, number>();
+  for (const [name, layout] of layouts) {
+    const id = primitive.attributes[name as keyof typeof primitive.attributes];
+    if (id === undefined) continue;
+    const acc = accessors[id];
+    if (!acc || acc.bufferView === position.bufferView) return null;
+    const view = views[acc.bufferView];
+    if (
+      acc.type !== 'VEC4' ||
+      acc.componentType !== layout.componentType ||
+      !acc.normalized ||
+      (acc.byteOffset ?? 0) !== 0 ||
+      view?.buffer !== 0 ||
+      view.target !== 34962 ||
+      view.byteStride !== layout.byteStride ||
+      view.byteLength !== position.count * layout.byteStride
+    )
+      return null;
+    result.set(name, acc.bufferView);
+  }
+  return result;
+}
 
 const primitiveReorderCandidate = (
   primitive: NonNullable<GltfDocument['meshes']>[number]['primitives'][number],
@@ -100,7 +112,8 @@ const primitiveReorderCandidate = (
   const indexView = views[index.bufferView];
   const stride =
     vertexView?.byteStride ?? (vertexView ? vertexView.byteLength / position.count : 0);
-  const lightBakeView = resolveLightBakeView(primitive, accessors, views, position);
+  const auxiliary = auxiliaryViews(primitive, accessors, views, position);
+  if (!auxiliary) return null;
   if (
     !isValidReorderLayout(
       primitive,
@@ -110,14 +123,14 @@ const primitiveReorderCandidate = (
       indexView,
       accessors,
       stride,
-      lightBakeView,
+      auxiliary,
     )
   ) {
     return null;
   }
   return {
     vertexView: position.bufferView,
-    lightBakeView,
+    auxiliary,
     indexView: index.bufferView,
     vertexCount: position.count,
     vertexStride: stride,
@@ -139,15 +152,15 @@ const reorderCandidates = (document: GltfDocument): ReorderCandidate[] => {
       if (!candidate) continue;
       candidates.push(candidate);
       increment(vertexUses, candidate.vertexView);
-      if (candidate.lightBakeView !== undefined) increment(vertexUses, candidate.lightBakeView);
+      for (const id of candidate.auxiliary.values()) increment(vertexUses, id);
       increment(indexUses, candidate.indexView);
     }
   }
   return candidates.filter(
-    ({ vertexView, indexView, lightBakeView }) =>
+    ({ vertexView, indexView, auxiliary }) =>
       vertexUses.get(vertexView) === 1 &&
       indexUses.get(indexView) === 1 &&
-      (lightBakeView === undefined || vertexUses.get(lightBakeView) === 1),
+      [...auxiliary.values()].every((id) => vertexUses.get(id) === 1),
   );
 };
 
@@ -270,16 +283,15 @@ const reorderCandidateVertices = (
     candidate.vertexCount,
     candidate.vertexStride,
   );
-  if (candidate.lightBakeView !== undefined) {
+  for (const id of candidate.auxiliary.values())
     reorderVertexView(
       source,
       target,
-      views[candidate.lightBakeView],
+      views[id]!,
       remap,
       candidate.vertexCount,
-      4,
+      views[id]!.byteStride!,
     );
-  }
 };
 
 const reorderMeshData = (compiled: CompiledGltf): CompiledGltf => {

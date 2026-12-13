@@ -260,6 +260,7 @@
     "packages/engine-core/tests/export/streetprops.test.ts",
     "packages/engine-core/tests/export/structbucket.test.ts",
     "packages/engine-core/tests/export/structglb.test.ts",
+    "packages/engine-core/tests/export/atlasbounds.test.ts",
     "packages/engine-core/tests/export/structmat.test.ts",
     "packages/engine-core/tests/export/structurelight.test.ts",
     "packages/engine-core/tests/export/subcuts.test.ts",

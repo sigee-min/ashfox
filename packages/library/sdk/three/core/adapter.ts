@@ -165,6 +165,12 @@ export interface ThreeShaderBridge {
   gradeHeader(water: WaterTuningSpec): string;
   particlesHeader(ambient: AmbientTuningSpec): string;
   lightBakeHeader(bake?: WorldLightBakeSpec): string;
+  patchAtlasPom(
+    vertexShader: string,
+    fragmentShader: string,
+    water: WaterTuningSpec,
+    quality: LookQualitySpec,
+  ): ThreeShaderSources;
   patchTerrainArray(
     vertexShader: string,
     fragmentShader: string,

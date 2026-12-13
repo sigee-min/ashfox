@@ -176,6 +176,8 @@ export interface StructureLightingField {
 }
 
 export interface StructureBakedBatch {
+  /** Per-vertex atlas UV rectangles, empty on untextured meshes. */
+  readonly pomBounds: readonly number[];
   readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent';
   readonly role?: 'shell' | 'interior';
   readonly textureId: string;

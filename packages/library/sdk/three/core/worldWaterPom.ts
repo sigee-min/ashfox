@@ -1,7 +1,8 @@
+import { bindAtlasPom, hasAtlasBounds, installPomMaterialHook, unbindAtlasPom } from './atlasPom';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import { validPomDepth } from '../../spec/surface';
-import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter, type ThreeProgramHook } from './adapter';
+import { MAX_ASHFOX_SURFACE_LAYERS, threeAdapter } from './adapter';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../spec/water';
 import {
   ASHFOX_SURFACE_CLASS_UNIFORMS,
@@ -256,30 +257,6 @@ export function injectAshfoxTerrainArrayShader(
   shader.fragmentShader = patched.fragmentShader;
 }
 
-function installPomMaterialHook(
-  std: THREE.MeshStandardMaterial,
-  tag: string,
-  inject: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
-): void {
-  const ud = std.userData as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(ud, '__ashfoxPomBaseCompile')) {
-    ud.__ashfoxPomBaseCompile = threeAdapter().materialHooks.read(std).compile;
-    ud.__ashfoxPomBaseKey = threeAdapter().materialHooks.read(std).cacheKey;
-  }
-  const baseCompile = ud.__ashfoxPomBaseCompile as ThreeProgramHook['compile'];
-  const baseKey = ud.__ashfoxPomBaseKey as ThreeProgramHook['cacheKey'];
-  threeAdapter().materialHooks.install(std, {
-    cacheKey: () => `${baseKey ? baseKey.call(std) : ''}|${tag}`,
-  });
-  threeAdapter().materialHooks.install(std, {
-    compile: (shader, r) => {
-      if (baseCompile) baseCompile.call(std, shader, r);
-      inject(shader);
-    },
-  });
-  std.needsUpdate = true;
-}
-
 function isPomExcludedNode(obj: THREE.Object3D): boolean {
   for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
     const role = (cur.userData as { ashfoxRole?: unknown } | undefined)?.ashfoxRole;
@@ -418,6 +395,7 @@ function replaceTerrainMaterial(
 }
 
 interface TerrainMaterialUses {
+  readonly atlas: Map<THREE.Material, Set<THREE.Mesh>>;
   readonly terrain: Map<THREE.Material, Set<THREE.Mesh>>;
   readonly excluded: Set<THREE.Material>;
   readonly protectedTextures: Set<THREE.Texture>;
@@ -445,14 +423,21 @@ function collectMaterialUse(
     uses.excluded.add(mat);
     return;
   }
-  if (!isTerrain || mat.blending === THREE.AdditiveBlending) return;
-  const meshes = uses.terrain.get(mat) ?? new Set<THREE.Mesh>();
+  if (mat.blending === THREE.AdditiveBlending) return;
+  if (!isTerrain && (!validPomDepth(mat.userData.pomDepthM) || !hasAtlasBounds(mesh))) {
+    unbindAtlasPom(mat);
+    uses.excluded.add(mat);
+    return;
+  }
+  const group = isTerrain ? uses.terrain : uses.atlas;
+  const meshes = group.get(mat) ?? new Set<THREE.Mesh>();
   meshes.add(mesh);
-  uses.terrain.set(mat, meshes);
+  group.set(mat, meshes);
 }
 
 function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
   const uses: TerrainMaterialUses = {
+    atlas: new Map(),
     terrain: new Map(),
     excluded: new Set(),
     protectedTextures: new Set(),
@@ -469,13 +454,18 @@ function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
   return uses;
 }
 
-/** Binds terrain array POM and physical surface optics, excluding horizon nodes. */
+/** Binds atlas relief, terrain array POM and physical surface optics, excluding horizon nodes. */
 export function bindWorldRootPom(
   root: THREE.Object3D,
   worldRoot: THREE.Object3D | null = root,
   options?: BindWorldPomOptions,
 ): void {
   const uses = collectTerrainMaterialUses(root);
+  for (const [mat, meshes] of uses.atlas) {
+    const target = uses.excluded.has(mat) ? mat.clone() : mat;
+    if (target !== mat) replaceTerrainMaterial(meshes, mat, target);
+    bindAtlasPom(target, options);
+  }
   for (const [mat, meshes] of uses.terrain) {
     const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedTextures);
     if (physical === mat) continue;

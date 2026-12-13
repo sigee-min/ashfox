@@ -134,6 +134,7 @@
       "packages/engine-core/tests/export/structbucket.test.ts": 1000,
       "packages/engine-core/tests/export/structglb.test.ts": 1049,
       "packages/engine-core/tests/export/structinterior.test.ts": 67602,
+      "packages/engine-core/tests/export/atlasbounds.test.ts": 500,
       "packages/engine-core/tests/export/structmat.test.ts": 129,
       "packages/engine-core/tests/export/structurelight.test.ts": 23098,
       "packages/engine-core/tests/export/subcuts.test.ts": 591,

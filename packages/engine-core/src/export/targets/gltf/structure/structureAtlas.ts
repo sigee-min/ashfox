@@ -1,3 +1,4 @@
+import { appendQuadBounds, type UvRemapRect } from '../../../../compiler/structure/mesh/faceBounds';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import {
   appendDemotedFullBatch,
@@ -68,7 +69,7 @@ const packLayerSlices = (
   doubleSided: boolean,
 ): {
   readonly asset: PackedStructureLayerAsset;
-  readonly rects: ReadonlyMap<string, { u0: number; v0: number; uSpan: number; vSpan: number }>;
+  readonly rects: ReadonlyMap<string, UvRemapRect>;
 } => {
   const [w, h] = [layout.width, layout.height];
   const depth = Math.max(...slices.map((s) => s.pomDepthM));
@@ -82,7 +83,7 @@ const packLayerSlices = (
   const normRgba = slices.some((s) => s.normal !== undefined)
     ? new Uint8Array(w * h * 4)
     : undefined;
-  const rects = new Map<string, { u0: number; v0: number; uSpan: number; vSpan: number }>();
+  const rects = new Map<string, UvRemapRect>();
   for (const s of slices) {
     const p = layout.placements.get(s.id)!;
     rects.set(s.id, { u0: p.x / w, v0: p.y / h, uSpan: p.width / w, vSpan: p.height / h });
@@ -113,20 +114,39 @@ const packLayerSlices = (
   };
 };
 
+function remapBounds(out: number[], src: LayerDrawSource, rect: UvRemapRect): void {
+  if (!src.pomBounds.length) {
+    // A flat prop in a relief atlas has no displacement or crevice shading.
+    for (let i = 0; i < src.positions.length; i += 3) out.push(0, 0, 0, 0);
+    return;
+  }
+  for (let i = 0; i < src.pomBounds.length; i += 2) {
+    out.push(
+      rect.u0 + src.pomBounds[i]! * rect.uSpan,
+      rect.v0 + src.pomBounds[i + 1]! * rect.vSpan,
+    );
+  }
+}
+
 const mergeLayerGeometry = (
   layer: 'opaque' | 'cutout' | 'emissive',
   atlasId: string,
   sources: readonly LayerDrawSource[],
-  rects: ReadonlyMap<string, { u0: number; v0: number; uSpan: number; vSpan: number }>,
+  rects: ReadonlyMap<string, UvRemapRect>,
+  relief: boolean,
 ): StructureBakedBatch => {
   const dst = createMeshBatchBuffers();
+  const pomBounds: number[] = [];
   for (const src of sources) {
     const rect = rects.get(src.texId);
     if (!rect) throw new Error(`Missing structure atlas rectangle for ${src.texId}`);
     if (src.needsDemote) {
+      const start = dst.uvs.length;
       appendDemotedFullBatch(dst, src, rect);
+      if (relief) appendQuadBounds(pomBounds, dst.uvs.subarray(), start);
       continue;
     }
+    if (relief) remapBounds(pomBounds, src, rect);
     const base = dst.positions.length / 3;
     dst.positions.pushArray(src.positions);
     dst.normals.pushArray(src.normals);
@@ -143,6 +163,7 @@ const mergeLayerGeometry = (
     layer,
     textureId: atlasId,
     ...finalizeMeshBatchBuffers(dst),
+    pomBounds,
   };
 };
 
@@ -167,6 +188,7 @@ const unpackedSourceBatches = (
     out.push({
       layer,
       textureId: src.texId,
+      pomBounds: src.pomBounds,
       positions: Array.from(src.positions),
       normals: Array.from(src.normals),
       uvs: Array.from(src.uvs),
@@ -206,7 +228,15 @@ const packSourcesWithFallback = (
     const packed = packLayerSlices(atlasId, layer, sliceList, layout, doubleSided);
     nextTextures[atlasId] = packed.asset.texture;
     preEncoded.set(atlasId, packed.asset);
-    return [mergeLayerGeometry(layer, atlasId, sources, packed.rects)];
+    return [
+      mergeLayerGeometry(
+        layer,
+        atlasId,
+        sources,
+        packed.rects,
+        Boolean(packed.asset.texture.pbr?.pomDepthM),
+      ),
+    ];
   }
   if (sliceList.length < 2) return unpackedSourceBatches(layer, sources, nextTextures);
   const mid = Math.floor(sliceList.length / 2);

@@ -70,6 +70,7 @@ const compileBakedVoxelMesh = (
       undefined,
       undefined,
       ctx.sampleLight(batch),
+      tex?.pbr?.pomDepthM && batch.pomBounds.length ? batch.pomBounds : undefined,
     );
   });
   return { mesh: { name: `${id}_voxels`, primitives }, bounds };

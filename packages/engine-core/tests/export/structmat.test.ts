@@ -311,6 +311,7 @@ structure pom_lod_box {
   const quad = (textureId: string, x0: number) => ({
     layer: 'opaque' as const,
     textureId,
+    pomBounds: Array(4).fill([0, 0, 1, 1]).flat(),
     positions: [x0, 0, 0, x0 + 1, 0, 0, x0 + 1, 1, 0, x0, 1, 0],
     normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
     uvs: [0, 0, 1, 0, 1, 1, 0, 1],
@@ -444,6 +445,7 @@ structure pom_lod_box {
   const one4 = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
   const repBatch: StructureBakedBatch = Object.freeze({
     layer: 'opaque',
+    pomBounds: [],
     textureId: texA.id,
     positions: Object.freeze([
       0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0, 4, 0, 0, 5, 0, 0, 5, 1, 0, 4, 1, 0,
@@ -455,6 +457,7 @@ structure pom_lod_box {
   });
   const unitBatch: StructureBakedBatch = Object.freeze({
     layer: 'opaque',
+    pomBounds: [],
     textureId: texB.id,
     positions: Object.freeze([8, 0, 0, 9, 0, 0, 9, 1, 0, 8, 1, 0]),
     normals: Object.freeze([...nz4]),

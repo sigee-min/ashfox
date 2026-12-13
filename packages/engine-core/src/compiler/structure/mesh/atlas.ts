@@ -21,6 +21,7 @@ import {
   finalizeMeshBatchBuffers,
   readableMeshBatch,
 } from './atlasDemote';
+import { appendQuadBounds } from './faceBounds';
 import { createStructureTextureSheet } from './atlasSheet';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
@@ -375,12 +376,18 @@ export const packStructureBatches = (
   );
   const originY = grid.originY ?? 0;
   const batches = [...atlasBatches, ...plan.repeatingBatches, ...plan.activeSpecial]
-    .map((batch): StructureBakedBatch => ({
-      layer: batch.layer,
-      ...(role === 'interior' ? { role } : {}),
-      textureId: batch.textureId,
-      ...finalizeMeshBatchBuffers(batch, originY),
-    }))
+    .map((batch): StructureBakedBatch => {
+      const pomBounds: number[] = [];
+      if (textures[batch.textureId]?.pbr?.pomDepthM)
+        appendQuadBounds(pomBounds, batch.uvs.subarray());
+      return {
+        pomBounds,
+        layer: batch.layer,
+        ...(role === 'interior' ? { role } : {}),
+        textureId: batch.textureId,
+        ...finalizeMeshBatchBuffers(batch, originY),
+      };
+    })
     .sort((a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId));
   return { batches, textures };
 };

@@ -446,7 +446,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
   assert.match(highFragment, /ashfoxVaries = ashfoxVarMask != 0u/);
   assert.match(
     highFragment,
-    /ashfoxTerrainPomUv\(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries\)/,
+    /ashfoxTerrainPomUv\(ashfoxStochUv, ashfoxUvGradX, ashfoxUvGradY, ashfoxRotTView, ashfoxArrLayer, ashfoxPomScale, ashfoxVaries, ashfoxTileBounds\(ashfoxStochUv\)\)/,
   );
   assert.match(
     highFragment,

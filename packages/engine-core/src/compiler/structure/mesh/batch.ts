@@ -41,6 +41,7 @@ export const finalizeBatchDraft = (batch: BatchDraft, originY = 0): StructureBak
   layer: batch.layer,
   textureId: batch.textureId,
   ...finalizeMeshBatchBuffers(batch, originY),
+  pomBounds: [],
 });
 
 export interface NonFullScratch {
