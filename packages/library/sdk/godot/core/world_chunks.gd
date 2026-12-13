@@ -27,7 +27,7 @@
 				body = _attach_chunk_colliders(cx, cz, node, height_bin)
 			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out, "casters": caster_ids}
-		_columns_dirty = true
+		_invalidate_columns(cx, cz)
 		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
 		if node != null:
 			_bind_streamed_scatter(node)
@@ -158,7 +158,7 @@
 		if not _chunks.has(key):
 			return false
 		var entry: Dictionary = _chunks[key]
-		_columns_dirty = true
+		_invalidate_columns(cx, cz)
 		_chunks.erase(key)
 		_shelter_grids.erase(key)
 		var n = entry.get("node", null)

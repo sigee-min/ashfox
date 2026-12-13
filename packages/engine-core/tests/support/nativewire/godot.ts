@@ -97,7 +97,7 @@ const argsOf = (parameters: string): string =>
     .filter(Boolean)
     .map((arg) => {
       const match =
-        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Vector3|AABB|Image|RegEx))?\s*$/.exec(
+        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Vector3|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
           arg,
         );
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);
@@ -113,7 +113,7 @@ interface Statement {
 
 const gdStatement = (line: string): Statement => {
   const method =
-    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array|Dictionary):$/.exec(
+    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array|Dictionary|Vector2|Color):$/.exec(
       line,
     );
   if (method)
@@ -143,6 +143,9 @@ const gdStatement = (line: string): Statement => {
     return { js: `while (${gdExpression(line.slice(6, -1))}) {`, close: '}' };
   if (
     /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_vfx_bins\[cell\]\.append)\(/.test(
+      line,
+    ) ||
+    /^(?:_column_pixels\.(?:set_pixel|blit_rect)|_column_changes\.clear|_columns\.update|_(?:read|pack|refresh)_columns)\(/.test(
       line,
     ) ||
     line.startsWith('_insert_rank(') ||
@@ -286,6 +289,7 @@ function ambientSource(runtime: string) {
   const body = [
     helpers,
     ambientBody(runtime, '_ambient_error'),
+    ambientBody(runtime, '_ambient_rows'),
     ambientBody(runtime, '_index_ambient'),
     ambientBody(runtime, '_retired_ambient'),
     ambientBody(runtime, '_pack_ambient'),
@@ -340,18 +344,19 @@ const ambientPrimitives = {
   _vfx_cell: () => ({ x: 0, y: 0 }),
   _vfx_hash: () => 0,
   smoothstep: () => 0,
-  ImageTexture: { create_from_image: () => ({}) },
 };
 
-export function godotAmbient(runtime: string, life: object, weather: string) {
+export function godotAmbient(runtime: string, life: object, weather: string, limit = 16384) {
   const constants = Object.fromEntries(
     [
       ...runtime.matchAll(
-        /^\s*const (AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
+        /^\s*const (AMBIENT_MAX_BYTES|AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
       ),
     ].map(([, key, value]) => [key, JSON.parse(value!)]),
   );
   const pixels: number[][] = [];
+  const images: number[][] = [];
+  let uploads = 0;
   const bins: Record<string, object[]> = {};
   const inputs = {
     ...ambientPrimitives,
@@ -365,82 +370,36 @@ export function godotAmbient(runtime: string, life: object, weather: string) {
     _vfx_bins: bins,
     _vfx_large: [],
     _tier: { ambientLit: true, ambientDistanceM: 96 },
+    ImageTexture: { create_from_image: () => ++uploads },
     Image: {
-      create: () => ({
-        set_pixel: (x: number, y: number, c: number[]) => {
-          pixels[y * 1024 + x] = c;
-        },
-      }),
+      create: (w: number, h: number) => {
+        images.push([w, h]);
+        return {
+          set_pixel: (x: number, y: number, c: number[]) => {
+            pixels[y * 1024 + x] = c;
+          },
+        };
+      },
     },
   };
   const instance = new Function(
     ...Object.keys(inputs),
     ambientSource(runtime) + '\nreturn Ambient;',
   )(...Object.values(inputs));
-  const error: string = instance._ambient_error(life);
+  const rows: object[] = [];
+  const error: string = instance._ambient_error(life) || instance._ambient_rows(life, rows, limit);
   const groups: Record<string, { rows: Vec[] }> = {};
   if (!error) {
-    instance._index_ambient();
+    instance._index_ambient(life, rows);
     for (const entry of Object.values(bins).flat())
       instance._consider_ambient(entry, 15, { distance_to: () => 0, clamp: () => 0 }, groups, {});
   }
-  return { error, pixels, visible: Object.values(groups).flatMap((g) => g.rows.map((r) => r.x)) };
-}
-
-/** Run the generated index, bounded selection and shadow budget with Godot container primitives. */
-function pointPoolSource(runtime: string) {
-  const start = runtime.indexOf('\tstatic func _mount_key(');
-  const end = runtime.indexOf('\tfunc _outdoor_gain(', start);
-  const activity = runtime.slice(
-    runtime.indexOf('\tstatic func _point_activity('),
-    runtime.indexOf('\tfunc _select_lights('),
-  );
-  const constants = runtime.match(/^const (?:WORLD_POINT_LIGHT|FIXTURE_WEIGHTS) := .*$/gm)!;
-  assert.ok(start > 0 && end > start && activity.length);
-  const masked = maskLiterals(runtime.slice(start, end) + activity);
-  const code = masked.code
-    .replace('id.left(id.rfind(', 'id.slice(0, id.lastIndexOf(')
-    .replace('items.pop_back()', 'items.pop()')
-    .replace('items.insert(i, entry)', 'items.splice(i, 0, entry)');
-  return masked.restore(
-    transpileClass('Pool', [...constants.map((v) => '\t' + v), ...code.split('\n')]),
-  );
-}
-
-export function godotPointPool(runtime: string) {
-  const source = pointPoolSource(runtime);
-  const primitives = {
-    ...bindings,
-    _bins: Object.create(null),
-    Vector2i: (x: number, z: number) => [x, z].join(','),
-    Vector3: (x: number, y: number, z: number) => [x, y, z],
-    AshfoxWorldWire: {
-      _is_num: Number.isFinite,
-      _vec3: (v: unknown) => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite),
-    },
-    smoothstep: (lo: number, hi: number, v: number) => {
-      const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
-      return t * t * (3 - 2 * t);
-    },
-  };
-  type Entry = { id: number; data: { id: string } };
-  const pool = new Function(...Object.keys(primitives), source + '\nreturn Pool;')(
-    ...Object.values(primitives),
-  ) as {
-    _index_point_sources(state: object, bins: object): string;
-    _nearby(focus: object, forward: object, level: number, count: number): Entry[];
-    _point_activity(entries: Entry[], budget: number): Record<number, boolean>;
-  };
   return {
-    index: (state: object) => pool._index_point_sources(state, primitives._bins),
-    select: (focus: object, forward: object, level: number, count: number, budget: number) => {
-      const entries = pool._nearby(focus, forward, level, count);
-      const active = pool._point_activity(entries, budget);
-      return {
-        ids: entries.map((e) => e.data.id),
-        shadows: entries.filter((e) => active[e.id]).map((e) => e.data.id),
-      };
-    },
+    error,
+    pixels,
+    images,
+    uploads,
+    visible: Object.values(groups).flatMap((g) => g.rows.map((r) => r.x)),
   };
 }
 

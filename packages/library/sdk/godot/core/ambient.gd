@@ -21,24 +21,41 @@
 		h = ((h ^ (h >> 15)) * 2246822507) & 0xffffffff
 		return float(h ^ (h >> 13)) / 4294967296.0
 
-	func _index_ambient() -> void:
-		var life: Dictionary = manifest.get("worldState", {}).get("life", {})
-		_vfx_presets = life.get("ambientPresets", {})
-		_vfx_quad.size = Vector2(2, 2)
+	# Eight RGBAF texels per emitter, 128 emitters per shader row. Bound staging
+	# and upload separately to 256 MiB even on devices supporting larger images.
+	const AMBIENT_MAX_BYTES := 268435456
+
+	static func _ambient_limit() -> int:
+		var device := RenderingServer.get_rendering_device()
+		if device == null:
+			return 4096
+		return device.limit_get(RenderingDevice.LIMIT_MAX_TEXTURE_SIZE_2D)
+
+	static func _ambient_rows(life: Dictionary, rows: Array, limit: int) -> String:
+		var capacity := floori(limit / 8.0)
+		if capacity >= 128:
+			var row_bytes := 8 * 128 * 16
+			capacity = 128 * mini(limit, floori(float(AMBIENT_MAX_BYTES) / row_bytes))
+		var filters := {}
 		var items: Array = life.get("ambientEmitters", [])
-		if items.is_empty():
-			return
-		var image := Image.create(8 * mini(items.size(), 128), ceili(items.size() / 128.0), false, Image.FORMAT_RGBAF)
-		var filters: Dictionary = {}
-		var row := 0
 		for point in [true, false]:
 			for item in items:
-				if (item.shape == "point") != point:
+				if (item.shape == "point") != point or _retired_ambient(item, filters):
 					continue
-				if _retired_ambient(item, filters):
-					continue
-				_pack_ambient(image, row, item, point)
-				row += 1
+				if rows.size() >= capacity:
+					return "worldState.life.ambientEmitters exceeds the RGBAF texture limit"
+				rows.append(item)
+		return ""
+
+	func _index_ambient(life: Dictionary, rows: Array) -> void:
+		_vfx_presets = life.get("ambientPresets", {})
+		_vfx_quad.size = Vector2(2, 2)
+		if rows.is_empty():
+			return
+		var image := Image.create(8 * mini(rows.size(), 128), ceili(rows.size() / 128.0), false, Image.FORMAT_RGBAF)
+		for row in range(rows.size()):
+			var item: Dictionary = rows[row]
+			_pack_ambient(image, row, item, item.shape == "point")
 		_vfx_texture = ImageTexture.create_from_image(image)
 
 	static func _retired_ambient(item: Dictionary, filters: Dictionary) -> bool:
@@ -225,4 +242,8 @@
 		_vfx_shaders.clear()
 		_vfx_texture = null
 		_columns = null
+		_column_pixels = null
+		_column_heights.clear()
+		_column_changes.clear()
+		_column_extremes.clear()
 		_vfx_stats.clear()

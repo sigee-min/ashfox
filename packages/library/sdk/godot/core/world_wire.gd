@@ -163,6 +163,35 @@ class AshfoxWorldWire:
 						return label + " inverted bounds"
 		return ""
 
+	const LIGHT_LISTS := ["nightLights", "interiorLights", "subterraneanLights"]
+	const LIGHT_FIELDS := {
+		"fixture": ["text", true], "position": ["vec3", true], "color": ["text", true],
+		"radius": ["finite", true], "intensity": ["finite", true], "flicker": ["finite", false],
+		"id": ["text", false], "sourceKind": ["text", false], "enclosure": ["record", false]
+	}
+	const LIGHT_BOX := {"min": ["vec3", true], "max": ["vec3", true]}
+
+	static func _light_error(item, label: String, fixtures: Dictionary) -> String:
+		var err := _record_error(item, LIGHT_FIELDS, label, false)
+		if err != "":
+			return err
+		if not fixtures.has(item.fixture):
+			return "Unknown fixture in " + label + ": " + item.fixture
+		if item.get("sourceKind") == "building" and not item.has("id"):
+			return label + " requires a building mount id"
+		return _record_error(item.enclosure, LIGHT_BOX, label + ".enclosure", false) if item.has("enclosure") else ""
+
+	static func lights_error(state: Dictionary, fixtures: Dictionary) -> String:
+		for field in LIGHT_LISTS:
+			var items = state.get(field, [])
+			if typeof(items) != TYPE_ARRAY:
+				return "worldState.%s must be a list" % field
+			for i in range(items.size()):
+				var err := _light_error(items[i], "worldState.%s[%d]" % [field, i], fixtures)
+				if err != "":
+					return err
+		return ""
+
 	static func _stages_error(state) -> String:
 		if typeof(state) != TYPE_DICTIONARY:
 			return ""
