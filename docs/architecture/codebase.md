@@ -325,6 +325,15 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   audited in `audit/world/`, animated by the standalone Three.js module `packages/library/sdk/three/v185/worldLife.ts` (not yet in the generated SDK bundle), exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
   `worldColumns.ts`, `worldPyramid.ts`, `worldLodRing.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldWater.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldCanopy.ts`, `worldQa.ts`,
   `worldQaCam.ts`; 3D world capture runs on real WebGL in `packages/render-core/src/worldRender.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+  World surfaces resolve `side`, `opaque`, `pane_lod` and `border` against the same catalog
+  of surface IDs and tile aliases. The source declarations also set `flip_v`, `hosts`,
+  `horizon`, `emits_light` and `verge`. For tree and natural stamps, bind block names without the
+  Minecraft namespace through `leaf_blocks` on a foliage surface with a `leaf_texture`.
+  Leaf codes, LOD votes and packed rectangles follow the bound surfaces.
+  With `variants = 4`, world block coordinates choose one of four deterministic recipes
+  before greedy merging. Only visible choices consume packed layers. With `tiling = local`,
+  a merged face spans one tile and skips triplanar projection. World tiling repeats per metre.
+  Scattered structures split repeating faces at tile boundaries before the world atlas is packed.
   Ocean horizon tiles use the same resolved column wetness as the water halo.
   The extension samples each side by integer chunk index so fractional chunk
   sizes produce one ray at each corner.

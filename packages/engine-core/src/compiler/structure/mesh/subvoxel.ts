@@ -1,3 +1,4 @@
+import { SourceFailureError } from '../../../project/source/failure';
 import { partitionBoxes } from './partition';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
@@ -162,12 +163,14 @@ export const doorHingeCorner = (facing: CardinalFacing, hinge: string | undefine
     facing,
   ).from;
 
-export const doorPanelTile = (desc: BlockDescriptor): string =>
-  desc.front === 'iron_door'
-    ? 'iron_block'
-    : desc.front === 'spruce_door'
-      ? 'spruce_planks'
-      : 'oak_planks';
+const doorParts = (desc: BlockDescriptor) => {
+  if (!desc.doorParts)
+    throw new SourceFailureError([
+      { file: desc.front, code: 'structure.door', message: 'Missing door parts for ' + desc.front },
+    ]);
+  return desc.doorParts;
+};
+export const doorPanelTile = (desc: BlockDescriptor) => doorParts(desc).panel;
 
 export const doorBoxes = (
   desc: BlockDescriptor,
@@ -175,9 +178,8 @@ export const doorBoxes = (
   facing: CardinalFacing,
   trimTile: string,
 ): readonly LocalBoxSpec[] => {
-  const isIron = desc.front === 'iron_door';
-  const trim = isIron ? 'iron_flue' : trimTile;
-  const panel = doorPanelTile(desc);
+  const { panel, window, handle, trim: frame } = doorParts(desc);
+  const trim = frame ?? trimTile;
   const hingeLeft = props.hinge !== 'right';
   const raw: LocalBoxSpec[] = [
     bx(0, 0, 0, 2.5, 16, 3, trim),
@@ -187,7 +189,7 @@ export const doorBoxes = (
   if (props.half === 'upper') {
     raw.push(
       bx(2.5, 0, 0, 13.5, 2, 3, trim),
-      bx(2.5, 2, 0.75, 13.5, 13.5, 2.25, isIron ? 'iron_bars' : 'glass', 'cutout'),
+      bx(2.5, 2, 0.75, 13.5, 13.5, 2.25, window, 'cutout'),
       bx(7.25, 2, 0.5, 8.75, 13.5, 2.5, trim),
       bx(2.5, 7, 0.5, 13.5, 8.5, 2.5, trim),
     );
@@ -196,7 +198,7 @@ export const doorBoxes = (
     raw.push(
       bx(2.5, 0, 0, 13.5, 2.5, 3, trim),
       bx(2.5, 2.5, 0.5, 13.5, 13.5, 2.5, panel),
-      bx(hx, 12, -0.4, hx + 1.5, 14, 3.4, isIron ? 'iron_flue' : 'gold_block'),
+      bx(hx, 12, -0.4, hx + 1.5, 14, 3.4, handle),
     );
   }
   return partitionBoxes(raw).map((b) => {

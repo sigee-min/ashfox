@@ -29,15 +29,6 @@ import { sampleAoColumn } from './worldTerrainAo';
 
 export type { FloraMeshBuffer } from './worldFloraCard';
 
-const DIRT_IDX = 'dirt';
-const GRASS_HOST_TILES: ReadonlySet<string> = new Set(['grass_top', 'moss', 'tundra_lichen']);
-const ARID_HOST_TILES: ReadonlySet<string> = new Set(['beach_sand', DIRT_IDX, 'terracotta']);
-const isAllowedHostTile = (biome: WorldBiomeId, tileIdx: string): boolean => {
-  if (biome === 'beach_sand' || biome === 'desert_sand') return ARID_HOST_TILES.has(tileIdx);
-  if (biome === 'savanna') return GRASS_HOST_TILES.has(tileIdx) || tileIdx === DIRT_IDX;
-  return GRASS_HOST_TILES.has(tileIdx);
-};
-
 const NEIGHBOR_8: readonly (readonly [number, number])[] = [
   [-1, 0],
   [1, 0],
@@ -189,7 +180,7 @@ const canEmitFloraColumn = (
     isWetColumn(h, scratch.waterTops[cellIdx]!) ||
     h <= hf.seaLevel ||
     (scratch.flags[cellIdx]! & 9) !== 0 ||
-    !isAllowedHostTile(biome, sourceTable(ctx.product).tile(scratch.tiles[cellIdx]!))
+    !sourceTable(ctx.product).traits[scratch.tiles[cellIdx]!]!.hosts.includes(biome)
   ) {
     return false;
   }

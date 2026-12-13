@@ -1,3 +1,4 @@
+import { testSurfaces } from './look';
 import { boulevardProbe } from './highrise';
 import { compileWithStdLook } from './look';
 import { PLAYABLE_WORLD } from './sealworlds';
@@ -67,8 +68,11 @@ export const linkedRooms = () => {
     file,
   );
   const imports = unit.entryImports.filter((i) => files.has('structures/' + i.alias + '.ashfox'));
-  const { structures } = resolveWorldStructures({ ...unit, entryImports: imports }, file, (path) =>
-    files.get(path),
+  const { structures } = resolveWorldStructures(
+    testSurfaces,
+    { ...unit, entryImports: imports },
+    file,
+    (path) => files.get(path),
   );
   return compileWithStdLook(unit, {
     file,

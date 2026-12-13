@@ -98,7 +98,7 @@ structure moonvault {
   }
   anchor portal : std.entry { at = (4b, elevation, 7b); facing = south; }
 }`;
-  return resolveWorldStructures(world, entry, () => source, new Map()).structures;
+  return resolveWorldStructures(testSurfaces, world, entry, () => source, new Map()).structures;
 };
 
 const lower = 'export design lower { level: int = 1; }';

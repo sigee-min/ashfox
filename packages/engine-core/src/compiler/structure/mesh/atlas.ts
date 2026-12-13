@@ -361,3 +361,48 @@ export const packStructureBatches = (
     .sort((a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId));
   return { batches, textures };
 };
+
+interface DraftStore {
+  readonly batches: Map<string, AtlasBatchDraft>;
+}
+interface MeshStores {
+  readonly fullBatches: DraftStore;
+  readonly intFullBatches: DraftStore;
+  readonly ctx: { readonly batches: DraftStore };
+  readonly intBatches: DraftStore;
+  readonly repeatingKeys: Set<string>;
+  readonly intRepeatingKeys: Set<string>;
+}
+export const packGreedyMesh = (
+  catalog: SurfaceCatalog,
+  g: MeshStores,
+  grid: StructureGrid,
+  tileTextureCache?: Map<string, TextureAsset>,
+  profiles?: TrimProfileRegistry,
+) => {
+  const shell = packStructureBatches(
+    g.fullBatches.batches,
+    g.repeatingKeys,
+    g.ctx.batches.batches,
+    grid,
+    catalog,
+    tileTextureCache,
+    'struct_atlas',
+    'shell',
+    profiles,
+  );
+  const interior = packStructureBatches(
+    g.intFullBatches.batches,
+    g.intRepeatingKeys,
+    g.intBatches.batches,
+    grid,
+    catalog,
+    tileTextureCache,
+    'struct_interior_atlas',
+    'interior',
+  );
+  return {
+    batches: [...shell.batches, ...interior.batches],
+    textures: { ...shell.textures, ...interior.textures },
+  };
+};

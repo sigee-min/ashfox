@@ -1,7 +1,7 @@
 import { parseHexRgbBytes } from '../../../../textures/color';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { SourceFailureError } from '../../../../project/source/failure';
-import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
+import { leafBindings, surfaceIndex, surfaceOf } from '../../../../compiler/surface/surfaceLookup';
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { SURFACE_CLASSES } from '../../../../../../../packages/library/sdk/spec/surface';
@@ -30,6 +30,7 @@ const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) =>
   return {
     surfaceClass,
     ...flags,
+    triplanar: flags.triplanar && record.value.tiling === 'world',
     variation,
     connectClass: connect,
     borderLayer: border ? resolveLayer(indices, border) : -1,
@@ -63,23 +64,99 @@ const buildColumnStrata = (records: readonly Surface[], indices: ReadonlyMap<str
   return Object.freeze(layers);
 };
 
+const expandChoices = (record: Surface): Surface[] =>
+  Array.from({ length: record.value.variants }, (_, index) => {
+    if (!index) return record;
+    const suffix = '@' + index;
+    const { recipe } = record;
+    const variant =
+      recipe.schema === 'surface_texture'
+        ? {
+            ...recipe,
+            id: recipe.id + suffix,
+            value: { ...recipe.value, seed: recipe.value.seed + index },
+          }
+        : {
+            ...recipe,
+            id: recipe.id + suffix,
+            value: {
+              ...recipe.value,
+              cluster_layout: recipe.value.cluster_layout.map((row) => {
+                const offset = index % row.length;
+                return row.slice(offset) + row.slice(0, offset);
+              }),
+            },
+          };
+    return {
+      ...record,
+      id: record.id + suffix,
+      recipe: variant,
+      value: {
+        ...record.value,
+        variants: 1,
+        tiles: [],
+        leaf_blocks: [],
+        side: undefined,
+        opaque: undefined,
+      },
+    };
+  });
+const traitsOf = ({ value, recipe }: Surface, indices: ReadonlyMap<string, number>) => {
+  const ref = (id: string | undefined) => (id ? resolveLayer(indices, id) : undefined);
+  return {
+    side: ref(value.side),
+    opaque: ref(value.opaque),
+    paneLod: ref(value.pane_lod),
+    flipV: value.flip_v,
+    hosts: value.hosts,
+    verge: value.verge,
+    emitsLight: value.emits_light,
+    local: value.tiling === 'local',
+    variants: value.variants,
+    seed: recipe.schema === 'surface_texture' ? recipe.value.seed : 0,
+  };
+};
+
+const leafSlots = (records: readonly Surface[], surfaces: Catalog['surfaces']) => {
+  const slots: number[] = [];
+  const codes = new Map<string, number>();
+  for (const [slot, record] of records.entries()) {
+    if (record.recipe.schema !== 'leaf_texture') continue;
+    const code = slots.push(slot);
+    for (const name of [record.id, ...record.value.tiles]) codes.set(name, code);
+  }
+  for (const [block, id] of leafBindings(surfaces)) codes.set(block, codes.get(id)!);
+  return { slots, codes };
+};
 const sourceTables = new WeakMap<Catalog, ReturnType<typeof buildSourceTable>>();
 const buildSourceTable = (world: Catalog) => {
   // Keep source slots grouped by declaring module. Packed chunks still sort visible IDs globally.
-  const records = [...world.surfaces].sort(
-    (a, b) => compareText(a.file, b.file) || compareText(a.id, b.id),
-  );
+  surfaceIndex(world);
+  const records = [...world.surfaces]
+    .sort((a, b) => compareText(a.file, b.file) || compareText(a.id, b.id))
+    .flatMap(expandChoices);
+  if (records.length > 65535)
+    throw new SourceFailureError([
+      {
+        code: 'surface.count',
+        file: world.id,
+        message: 'Too many source layers ' + records.length,
+      },
+    ]);
   const indices = new Map<string, number>();
   for (const [i, r] of records.entries()) {
     indices.set(r.id, i);
     for (const alias of r.value.tiles) indices.set(alias, i);
   }
   return {
+    records,
+    traits: records.map((r) => traitsOf(r, indices)),
+    leaves: leafSlots(records, world.surfaces),
+    horizon: new Set(records.flatMap((r, i) => (r.value.horizon ? [i] : []))),
     strata: buildColumnStrata(records, indices),
     draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),
     pomDepthM: records.map(({ recipe }) => recipe.value.relief),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),
-    tile: (slot: number) => records[slot]!.value.tiles[0] ?? records[slot]!.id,
     id: (slot: number) => records[slot]!.id,
     albedo: records.map(({ recipe }) => {
       const ramp = recipe.value.ramp;
@@ -104,9 +181,11 @@ export const buildSurfaceRegistry = (
   used: Iterable<string>,
   tilePx: TerrainTilePx,
 ) => {
-  const names = new Set([...used].map((id) => surfaceOf(world, id).id));
+  const table = sourceTable(world);
+  const recordFor = (id: string) => table.records[table.index(id)]!;
+  const names = new Set([...used].map((id) => recordFor(id).id));
   for (const id of names) {
-    const { border } = surfaceOf(world, id).value;
+    const { border } = recordFor(id).value;
     if (border) names.add(surfaceOf(world, border).id);
   }
   const ids = [...names].sort(compareText);
@@ -118,7 +197,7 @@ export const buildSurfaceRegistry = (
         message: 'Expected 1 to 255 surfaces, got ' + ids.length + ': ' + ids.join(', '),
       },
     ]);
-  const records = ids.map((id) => surfaceOf(world, id));
+  const records = ids.map(recordFor);
   const indices = new Map(ids.map((id, i) => [id, i]));
   for (const [index, record] of records.entries()) {
     for (const tile of record.value.tiles) indices.set(tile, index);
@@ -128,7 +207,7 @@ export const buildSurfaceRegistry = (
   return {
     ids,
     records,
-    draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, world.surfaces.length),
+    draftSpec: table.draftSpec,
     sourceSlots: () => ids.map(sourceTable(world).index),
     spec,
     remap: (slot: number) => resolveLayer(indices, sourceTable(world).id(slot)),

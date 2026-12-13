@@ -25,8 +25,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { loadTestTreeCatalog } from '../support/trees';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
-import { compileWithStdLook } from '../support/look';
-
+import { testSurfaces, compileWithStdLook } from '../support/look';
 // 1. TreeSpeciesMeta asset registry: species ids resolve; the retired village aliases do not.
 for (const id of TREE_SPECIES_IDS) {
   const meta = TREE_SPECIES_META[id];
@@ -62,7 +61,6 @@ assert.equal(
 );
 assert.ok(isBlockStampedAsset('english_oak') && isBlockStampedAsset(TREE_PALETTE_ASSET));
 assert.ok(!isBlockStampedAsset('palm_tree'), 'retired procedural tree ids are no longer stamped');
-
 // 2. Biome palette: seeded, weight-proportional, and empty for unhosted biomes or no species.
 for (const biome of WORLD_BIOME_IDS) {
   for (const u of [0, 0.25, 0.5, 0.999999]) {
@@ -94,7 +92,6 @@ for (const u of [0, 0.5, 0.99]) {
     'blossom_maple',
   );
 }
-
 // 3. Compiled catalog: designs match TreeSpeciesMeta.variants and every variant stands on its root.
 const catalog = loadTestTreeCatalog();
 for (const id of TREE_SPECIES_IDS) {
@@ -112,7 +109,6 @@ for (const id of TREE_SPECIES_IDS) {
     );
   }
 }
-
 // 4. Both stamping catalogs enforce identity, dependency closure and declaration order.
 
 const ENTRY = 'assets/worlds/probe.ashfox';
@@ -120,6 +116,7 @@ const files = new Map<string, string>();
 for (const [spec, source] of loadStdLibsCached()) files.set(`library/${spec}.ashfox`, source);
 const resolveImport = (line: string) =>
   resolveWorldStructures(
+    testSurfaces,
     parseWorldSource(
       `ashfox 1\nworld probe {\n  ${line}\n  terrain { size = 64u; chunk_size = 64u; }\n}\n`,
       ENTRY,

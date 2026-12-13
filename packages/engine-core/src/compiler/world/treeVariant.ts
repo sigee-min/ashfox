@@ -1,6 +1,6 @@
 import type { StructureGrid } from '../structure/contract';
 import { describeBlockState, isInteriorVoxelDescriptor } from '../structure/tiles/blocks';
-import { isTreeBarkBlockName, isTreeLeafBlockName } from '../structure/tiles/treeBlocks';
+import { isTreeBarkBlockName } from '../structure/tiles/treeBlocks';
 import type { TreeSpeciesId } from '../../project/world/contract';
 
 /**
@@ -34,8 +34,6 @@ const bareBlockName = (state: string): string => state.split('[')[0]!;
 
 /** Which bare block names a compiled variant keeps. */
 type KeepBlock = (name: string) => boolean;
-
-const keepTreeBlock: KeepBlock = (name) => isTreeBarkBlockName(name) || isTreeLeafBlockName(name);
 
 /** Natural props keep every placed solid; air and interior-only voxels never stamp. */
 const keepPropBlock: KeepBlock = (name) => {
@@ -159,8 +157,17 @@ const compileBlockVariant = (
  * places: offsets from the trunk anchor (the grid's centre column, `ly = 0` the authored
  * ground plane), bark logs and cutout leaves only, in deterministic `(y, z, x)` order.
  */
-export const compileWorldTreeVariant = (design: string, grid: StructureGrid): WorldTreeVariant =>
-  compileBlockVariant(design, grid, keepTreeBlock, isTreeBarkBlockName);
+export const compileWorldTreeVariant = (
+  design: string,
+  grid: StructureGrid,
+  leafBlocks: ReadonlyMap<string, string>,
+): WorldTreeVariant =>
+  compileBlockVariant(
+    design,
+    grid,
+    (name) => isTreeBarkBlockName(name) || leafBlocks.has(name),
+    isTreeBarkBlockName,
+  );
 
 /**
  * Compacts one evaluated `role = prop` natural design grid (boulder, fallen log, shrub/hedge)

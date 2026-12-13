@@ -126,18 +126,17 @@ const isEmptyAt = (vol: ChunkVoxelVolume, cx: number, ly: number, cz: number): b
   getLayerLocal(vol, cx, ly, cz) < 0 &&
   !vol.subMap.has((cz * vol.n + cx) * vol.height + ly);
 
-const URBAN_CURB_TILES = new Set(['curb_stone', 'sidewalk_paver', 'storm_drain_grate']);
-
 const stampUrbanCurbCell = (vol: ChunkVoxelVolume, cx: number, cz: number, tile: number): void => {
-  if (!URBAN_CURB_TILES.has(vol.surface.tile(tile)) || isWetAt(vol, cx, cz)) return;
+  const { verge } = vol.surface.traits[tile]!;
+  if (verge === 'none' || isWetAt(vol, cx, cz)) return;
   const aboveLy = colTopAt(vol, cx, cz) - vol.minY;
   if (!isEmptyAt(vol, cx, aboveLy, cz)) return;
-  const isDrain = tile === vol.surface.index('storm_drain_grate');
+
   addSubVoxelLocal(vol, {
     x: cx,
-    y: isDrain ? aboveLy - 1 : aboveLy,
+    y: verge === 'drain' ? aboveLy - 1 : aboveLy,
     z: cz,
-    kind: isDrain ? 'drain' : 'curb',
+    kind: verge,
     layer: tile,
     facing: 0,
     half: 'bottom',

@@ -177,12 +177,21 @@ A named world material and its texture and contact properties.
 | `emissive` | `{"kind":"number","unit":"none","min":0}` | true | `0` | Emission intensity. |
 | `emission_color` | `{"kind":"vec3","unit":"none"}` | true | — | Linear RGB emission tint. |
 | `height` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Relief. |
-| `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Variant count. |
-| `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | Texture coordinate space. |
+| `variants` | `{"kind":"number","unit":"none","min":1,"max":255,"integer":true}` | true | `1` | Seeded texture choices per surface, selected by world block position. |
+| `tiling` | `{"kind":"enum","values":["world","local"]}` | true | `"world"` | World repeats per metre. Local maps a single tile across the merged face. |
 | `flags` | `{"kind":"record","schema":"surface_flags"}` | false | — | Interaction flags. |
 | `material` | `{"kind":"enum","values":["stone","brick","cobble","plaster","wood","metal","glass","ceramic_tile","soil","foliage"]}` | true | `"stone"` | Optical class. |
 | `variation` | `{"kind":"enum","values":["rot4","mirror","offset","none"]}` | true | `"none"` | Per-face variation. |
 | `connect` | `{"kind":"number","unit":"none","min":0,"max":5,"integer":true}` | true | `0` | Connected edge class. |
+| `side` | `{"kind":"tag"}` | true | — | Surface on vertical faces. |
+| `opaque` | `{"kind":"tag"}` | true | — | Opaque replacement on full voxel faces. |
+| `pane_lod` | `{"kind":"tag"}` | true | — | Treat as glazing and use this surface at coarse resolution. |
+| `flip_v` | `{"kind":"bool"}` | true | `false` | Reverse vertical texture coordinates. |
+| `horizon` | `{"kind":"bool"}` | true | `false` | Apply mountain tones at distance. |
+| `emits_light` | `{"kind":"bool"}` | true | `false` | Emit light from a civil block. |
+| `verge` | `{"kind":"enum","values":["none","curb","drain"]}` | true | `"none"` | Road edge geometry. |
+| `hosts` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Biomes that allow ground cover on this surface. |
+| `leaf_blocks` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Block names bound to this cutout canopy in tree and natural stamps. |
 | `border` | `{"kind":"tag"}` | true | — | Adjacent edge material. |
 
 ### `surface_flags`

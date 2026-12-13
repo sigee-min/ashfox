@@ -14,10 +14,6 @@ import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlock
 
 import { worldBlockHash } from './worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
-import {
-  LEAF_SPECIES_IDS,
-  leafStructureTileId,
-} from '../../../../compiler/structure/tiles/treeBlocks';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
 import { sourceTable } from './surfaceRegistry';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
@@ -211,7 +207,7 @@ export const downsampleLeafVolume = (
 ): ChunkLeafVolume => {
   const out = createEmptyLeafVolume(volCoarse);
   if (lv0.count === 0) return out;
-  const votes = new Int32Array(LEAF_SPECIES_IDS.length + 1);
+  const votes = new Int32Array(volCoarse.surface.leaves.slots.length + 1);
   for (let cz = 0; cz < out.n; cz += 1) {
     for (let cx = 0; cx < out.n; cx += 1) {
       for (let ly = 0; ly < out.height; ly += 1) {
@@ -398,9 +394,8 @@ export const emitLeafBlockMesh = (
   const table = sourceTable(catalog);
   const { cols, rows } = table.draftSpec;
   const draft: LeafMeshDraft = {
-    rects: LEAF_SPECIES_IDS.map((species) => {
-      const slot = table.index(leafStructureTileId(species)),
-        x = slot % cols,
+    rects: table.leaves.slots.map((slot) => {
+      const x = slot % cols,
         y = Math.floor(slot / cols);
       const inset = 0.05 / 16;
       return [

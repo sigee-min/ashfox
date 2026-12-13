@@ -374,7 +374,7 @@ export const buildTerrainPbrMaterial = (
       cols: sourceTable(world).draftSpec.cols,
       rows: sourceTable(world).draftSpec.rows,
       tilePx: sourceTable(world).draftSpec.tilePx,
-      layerCount: world.surfaces.length,
+      layerCount: sourceTable(world).layers.length,
       uvScale: TERRAIN_UV_TRANSFORM_SCALE,
       hasOrmhHeight: true,
       pomDepthM: sourceTable(world).pomDepthM,

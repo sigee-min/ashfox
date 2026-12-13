@@ -1,7 +1,7 @@
 import { checkPackedLayers } from '../support/layerdecoder';
 import { parseGlbJson } from '../support/worldgltf';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
-import { chunkTerrainMesh } from '../program/blockglb';
+import { chunkTerrainMesh, parseGlb, readAccessor } from '../program/blockglb';
 import { compileTestWorld } from '../support/world';
 import { parseWorldSource } from '../../src/project/world';
 import assert from 'node:assert/strict';
@@ -217,6 +217,10 @@ for (const [input, error] of [
 }
 
 // Distinct canopy materials share the regular world layer budget.
+const blocks =
+  'stone smooth_stone cobblestone mossy_cobblestone stone_bricks cracked_stone_bricks mossy_stone_bricks chiseled_stone_bricks deepslate_bricks deepslate_tiles bricks terracotta calcite white_terracotta light_gray_wool white_wool white_concrete light_gray_concrete gray_concrete smooth_quartz'.split(
+    ' ',
+  );
 const declarations = Array.from({ length: 20 }, (_, i) => {
   const ramp = '#' + (0x123400 + i).toString(16);
   return (
@@ -232,7 +236,9 @@ const declarations = Array.from({ length: 20 }, (_, i) => {
     i +
     ' : surface { texture = crown' +
     i +
-    '; flags = { foliage = true; }; }'
+    '; leaf_blocks = [' +
+    blocks[i] +
+    ']; flags = { foliage = true; }; }'
   );
 });
 const canopy = 'ashfox 1 module custom {' + declarations.join(' ') + '}';
@@ -243,24 +249,64 @@ assert.throws(
     resolveSurfaces(createRecordScope(['bad.ashfox'], () => canopy.replace('"dm"', '"d"')).records),
   /square power-of-two/,
 );
-const forest = buildWorldChunkArtifact(
-  {
-    ...base,
-    surfaces: [...base.surfaces, ...leaves],
-    civilBlocks: leaves.map(({ id }, i) => ({
-      x: 2 + i,
-      z: 2,
-      y: 24,
-      shape: 'full',
-      kind: 'plaza',
-      tile: id,
-      facing: 0,
-    })),
-  },
-  1,
-  1,
+import { leafBindings } from '../../src/compiler/surface/surfaceLookup';
+import { compileWorldTreeVariant } from '../../src/compiler/world/treeVariant';
+import { parseStructureSource, compileStructureUnits, buildStructureGlbBytes } from '../../src';
+import { evaluateStructure } from '../../src/compiler/structure/eval';
+const structureFrom = (body: string) => {
+  const file = 'probe.ashfox';
+  const unit = parseStructureSource('ashfox 1 structure probe {' + body + '}', file);
+  return evaluateStructure(file, new Map([[file, unit]]), () => file);
+};
+const tree = structureFrom(
+  'size = (26b, 9b, 26b); palette {' +
+    blocks.map((block, i) => 'b' + i + ' = "minecraft:' + block + '";').join(' ') +
+    '} ' +
+    blocks
+      .map((_, i) => {
+        const x = 2 + (i % 5) * 5,
+          z = 2 + Math.floor(i / 5) * 5;
+        return `box { from = (${x}b, 6b, ${z}b); to = (${x + 2}b, 8b, ${z + 2}b); block = b${i}; }`;
+      })
+      .join(' '),
 );
-for (const leaf of leaves) assert.ok(forest.surfaceIds.includes(leaf.id));
+const variant = compileWorldTreeVariant('mature', tree.grid, leafBindings(leaves));
+assert.equal(variant.palette.length, 20);
+const placement = {
+  scatterName: 'sample',
+  position: [16, 18, 16],
+  rotationY: 0,
+  scale: 1,
+  biome: 'temperate_grass',
+} as const;
+const canopyWorld = {
+  ...base,
+  surfaces: [...base.surfaces, ...leaves],
+  trees: { english_oak: [variant] },
+  scatters: [{ ...placement, asset: 'english_oak' }],
+};
+const forest = buildWorldChunkArtifact(canopyWorld, 1, 1);
+const packedUvs = (chunk: typeof forest, nodeName: string) => {
+  const { doc, bin } = parseGlb(chunk.glbBytes);
+  const node = doc.nodes.find((n) => n.name === nodeName);
+  assert.ok(node?.mesh !== undefined, nodeName);
+  const primitive = doc.meshes[node.mesh]!.primitives[0]!;
+  return readAccessor(doc, bin, primitive.attributes.TEXCOORD_0!);
+};
+const packedIds = (uvs: Float64Array, registry: ReturnType<typeof buildSurfaceRegistry>) => {
+  const seen = new Set<string>();
+  const { cols, rows } = registry.spec;
+  for (let i = 0; i < uvs.length; i += 2) {
+    const slot = Math.floor(uvs[i]! * cols) + Math.floor(uvs[i + 1]! * rows) * cols;
+    seen.add(registry.ids[slot]!);
+  }
+  return seen;
+};
+const forestTable = buildSurfaceRegistry(canopyWorld, forest.surfaceIds, 16);
+for (const lod of [0, 1, 2]) {
+  const uv = packedUvs(forest, 'c_1_1_LOD' + lod + '_leaves');
+  assert.deepEqual(packedIds(uv, forestTable), new Set(leaves.map((r) => r.id)));
+}
 const sheet = packSurfaceAtlas(leaves, { blocks: { tilePx: 16 } });
 const pixels = decodePngBytesRgba(sheet.baseColorPng.bytes)!;
 const grid = buildSurfaceRegistry(
@@ -279,3 +325,143 @@ for (let layer = 0; layer < 20; layer++) {
   hashes.add(Buffer.from(bytes).toString('hex'));
 }
 assert.equal(hashes.size, 20);
+
+import { SourceFailureError } from '../../src/project/source/failure';
+const choiceWorld = (variants: number, tiling: 'local' | 'world') => {
+  const custom = {
+    ...trim,
+    id: 'Unseen',
+    value: { ...trim.value, tiles: [], variants, tiling, side: 'Rim' },
+  };
+  const rim = { ...trim, id: 'Rim', value: { ...trim.value, tiles: [], flip_v: true } };
+  return {
+    ...base,
+    surfaces: [...base.surfaces, custom, rim],
+    civilBlocks: Array.from({ length: 64 }, (_, i) => ({
+      x: 4 + (i % 8),
+      y: 24,
+      z: 4 + Math.floor(i / 8),
+      shape: 'full' as const,
+      kind: 'plaza' as const,
+      tile: 'Unseen',
+      facing: 0 as const,
+    })),
+  };
+};
+const faceUv = (variants: number, tiling: 'local' | 'world') => {
+  const product = choiceWorld(variants, tiling);
+  const chunk = buildWorldChunkArtifact(product, 1, 1);
+  const mesh = chunkTerrainMesh(chunk.glbBytes, 1, 1, 0);
+  const ids = new Set<string>();
+  const coords = [];
+  for (let i = 0; i < mesh.uv1.length; i += 2) {
+    const id = chunk.surfaceIds[Math.round(mesh.uv1[i + 1]! * 255)]!;
+    if (!id.startsWith('Unseen')) continue;
+    ids.add(id);
+    coords.push(mesh.uvs[i]!, mesh.uvs[i + 1]!);
+  }
+  assert.ok(chunk.surfaceIds.includes('Rim'));
+  assert.equal(ids.size, variants);
+  return { max: Math.max(...coords), registry: buildSurfaceRegistry(product, ids, 16) };
+};
+assert.ok(faceUv(1, 'world').max > 1);
+assert.ok(Math.abs(faceUv(1, 'local').max - 1) < 0.01);
+const choices = faceUv(4, 'world').registry;
+const image = decodePngBytesRgba(
+  packSurfaceAtlas(choices.records, { blocks: { tilePx: 16 } }).baseColorPng.bytes,
+)!;
+const tiles = new Set<string>();
+for (let i = 0; i < 4; i++) {
+  const bytes = [];
+  for (let y = 0; y < 16; y++) {
+    const off = ((Math.floor(i / 2) * 16 + y) * image.width + (i % 2) * 16) * 4;
+    bytes.push(...image.rgba.subarray(off, off + 64));
+  }
+  tiles.add(Buffer.from(bytes).toString('hex'));
+}
+assert.equal(tiles.size, 4);
+sources.set('textures.ashfox', textureSchemas.surface_texture.example);
+sources.set(
+  'world.ashfox',
+  sources.get('world.ashfox')!.replace('texture =', 'side = missing_rim; texture ='),
+);
+assert.throws(
+  resolveRecipe,
+  (err) =>
+    err instanceof SourceFailureError &&
+    err.diagnostics[0]?.code === 'surface.unknown' &&
+    err.diagnostics[0].file === 'world.ashfox' &&
+    err.message.includes('Custom.side'),
+);
+
+// Compare each triangle's base texel in the standalone and scattered GLBs.
+{
+  const file = 'marker.ashfox';
+  const unit = parseStructureSource(
+    `ashfox 1 structure marker {
+size = (3b, 2b, 2b);
+palette { a = "minecraft:stone"; b = "minecraft:smooth_stone"; }
+box { from = (0b, 0b, 0b); to = (0b, 0b, 0b); block = a; }
+box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
+}`,
+    file,
+  );
+  const marker = compileStructureUnits(testSurfaces, file, new Map([[file, unit]]), {}, () => file);
+  const world = {
+    ...base,
+    fixtures: {
+      ...base.fixtures,
+      marker: { kind: 'marker', half: [1.5, 1] as const, structure: { id: 'marker', heightM: 2 } },
+    },
+    structures: { marker: { id: 'marker', size: marker.grid.size, grid: marker.grid } },
+    scatters: [{ ...placement, asset: 'marker' }],
+  };
+  const chunk = buildWorldChunkArtifact(world, 1, 1);
+  const registry = buildSurfaceRegistry(world, chunk.surfaceIds, 128);
+  const atlas = decodePngBytesRgba(packSurfaceAtlas(registry.records).baseColorPng.bytes)!;
+
+  type Mesh = ReturnType<typeof parseGlb>;
+  type Primitive = Mesh['doc']['meshes'][number]['primitives'][number];
+  const samples = (glb: Mesh, primitive: Primitive, image: typeof atlas) => {
+    const { doc, bin } = glb;
+    const uv = readAccessor(doc, bin, primitive.attributes.TEXCOORD_0!);
+    const indices = readAccessor(doc, bin, primitive.indices!);
+    const colors = [];
+    for (let i = 0; i < indices.length; i += 3) {
+      const center = (axis: number) =>
+        [0, 1, 2].reduce((s, k) => s + uv[indices[i + k]! * 2 + axis]!, 0) / 3;
+      const off =
+        (Math.floor(center(0) * image.width) + Math.floor(center(1) * image.height) * image.width) *
+        4;
+      colors.push(Buffer.from(image.rgba.subarray(off, off + 4)).toString('hex'));
+    }
+    return colors;
+  };
+  const single = parseGlb(buildStructureGlbBytes(marker, { includeLods: false }));
+  const media = single.doc as typeof single.doc & {
+    materials: { pbrMetallicRoughness: { baseColorTexture: { index: number } } }[];
+    textures: { source: number }[];
+    images: { bufferView: number }[];
+  };
+  const standalone = single.doc.meshes.flatMap((mesh) =>
+    mesh.primitives.flatMap((prim) => {
+      const texture = media.materials[prim.material!]!.pbrMetallicRoughness.baseColorTexture.index;
+      const view = media.bufferViews[media.images[media.textures[texture]!.source]!.bufferView]!;
+      const png = new Uint8Array(
+        single.bin.buffer,
+        single.bin.byteOffset + (view.byteOffset ?? 0),
+        view.byteLength,
+      );
+      return samples(single, prim, decodePngBytesRgba(png)!);
+    }),
+  );
+  const scattered = parseGlb(chunk.glbBytes);
+  const node = scattered.doc.nodes.find((n) => n.name === 'c_1_1_LOD0_scatter')!;
+  const prim = scattered.doc.meshes[node.mesh!]!.primitives[0]!;
+  assert.deepEqual(
+    packedIds(packedUvs(chunk, 'c_1_1_LOD0_scatter'), registry),
+    new Set(['stone', 'smooth_stone'].map((id) => surfaceOf(world, id).id)),
+  );
+  assert.equal(standalone.length, 24);
+  assert.deepEqual(samples(scattered, prim, atlas).sort(), standalone.sort());
+}

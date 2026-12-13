@@ -145,14 +145,13 @@ const stampStructureCell = (
     return;
   }
   const sourceLayer = vol.surface.index(st.tile);
-  const glaze =
-    sourceLayer === vol.surface.index('glass') ||
-    sourceLayer === vol.surface.index('stained_glass');
+  const { paneLod } = vol.surface.traits[sourceLayer]!;
+  const glaze = paneLod !== undefined;
   const isFull = !glaze && !SUB_SHAPE_SET.has(st.desc.shape);
   const structureAlreadyStamped =
     coarse && vol.surfaceFlags[getLayerLocal(vol, cx, ly, cz)]?.architecture;
   if (structureAlreadyStamped && !isFull && !glaze) return;
-  const layer = glaze && promoteSubToFull ? vol.surface.index('window_glow') : sourceLayer;
+  const layer = glaze && promoteSubToFull ? paneLod : sourceLayer;
   if (isFull || promoteSubToFull) {
     setVoxelLocal(vol, cx, ly, cz, layer, true, st.desc.light);
     return;
@@ -243,10 +242,6 @@ const stampStructurePlacement = (
   }
 };
 
-/** The only light-bearing civil block is the lantern (by shape or by tile). */
-const civilBlockEmitsLight = (b: WorldZ3VoxelBlock): boolean =>
-  b.shape === 'lantern' || b.tile === 'lantern';
-
 const stampCivilBlocks = (
   product: WorldProduct,
   vol: ChunkVoxelVolume,
@@ -265,7 +260,15 @@ const stampCivilBlocks = (
     if (b.shape === 'full' || promoteSubToFull) {
       if (b.shape !== 'full' && vol.surfaceFlags[getLayerWorld(vol, b.x, b.y, b.z)]?.architecture)
         continue;
-      setVoxelWorld(vol, b.x, b.y, b.z, layer, true, civilBlockEmitsLight(b));
+      setVoxelWorld(
+        vol,
+        b.x,
+        b.y,
+        b.z,
+        layer,
+        true,
+        b.shape === 'lantern' || vol.surface.traits[layer]!.emitsLight,
+      );
     } else if (
       vol.stepM === 1 ||
       !vol.surfaceFlags[getLayerWorld(vol, b.x, b.y, b.z)]?.architecture
@@ -400,7 +403,10 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
   for (const b of product.civilBlocks ?? []) {
     const bounds = squareBounds(b.x, b.z, 0);
     index.civil.add(bounds, b);
-    if (civilBlockEmitsLight(b)) {
+    if (
+      b.shape === 'lantern' ||
+      sourceTable(product).traits[sourceTable(product).index(b.tile)]!.emitsLight
+    ) {
       const cell = { minX: b.x, maxX: b.x + 1, minZ: b.z, maxZ: b.z + 1 };
       index.emitters.add(cell, cell);
     }

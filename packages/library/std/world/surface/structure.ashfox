@@ -89,7 +89,7 @@ module structure {
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchGlassSurface : surface {
-    tiles = [arch_glass, glass];
+    tiles = [arch_glass, glass]; opaque = arch_iron; pane_lod = window_glow;
     texture = textures.arch_glass_texture; material = glass; variation = none; connect = 4;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -104,7 +104,7 @@ module structure {
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchLanternSurface : surface {
-    tiles = [arch_lantern, lantern];
+    tiles = [arch_lantern, lantern]; emits_light = true;
     texture = textures.arch_lantern_texture; material = metal; variation = none;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -217,7 +217,7 @@ module structure {
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchWindowGlowSurface : surface {
-    tiles = [arch_window_glow, window_glow];
+    tiles = [arch_window_glow, window_glow]; opaque = arch_iron;
     texture = textures.arch_window_glow_texture; material = glass; variation = none; connect = 4;
     flags = { wet = true; snow = true; architecture = true; };
   }
@@ -226,67 +226,67 @@ module structure {
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_oak : surface {
-    tiles = [leaf_oak]; texture = canopy.crown_oak; material = foliage;
+    tiles = [leaf_oak]; leaf_blocks = [oak_leaves]; texture = canopy.crown_oak; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_birch : surface {
-    tiles = [leaf_birch]; texture = canopy.crown_birch; material = foliage;
+    tiles = [leaf_birch]; leaf_blocks = [birch_leaves]; texture = canopy.crown_birch; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_conifer : surface {
-    tiles = [leaf_conifer]; texture = canopy.crown_conifer; material = foliage;
+    tiles = [leaf_conifer]; leaf_blocks = [conifer_leaves, spruce_leaves]; texture = canopy.crown_conifer; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_palm : surface {
-    tiles = [leaf_palm]; texture = canopy.crown_palm; material = foliage;
+    tiles = [leaf_palm]; leaf_blocks = [palm_leaves]; texture = canopy.crown_palm; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_shrub : surface {
-    tiles = [leaf_shrub]; texture = canopy.crown_shrub; material = foliage;
+    tiles = [leaf_shrub]; leaf_blocks = [shrub_leaves]; texture = canopy.crown_shrub; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_berry : surface {
-    tiles = [leaf_berry]; texture = canopy.crown_berry; material = foliage;
+    tiles = [leaf_berry]; leaf_blocks = [berry_leaves]; texture = canopy.crown_berry; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_willow : surface {
-    tiles = [leaf_willow]; texture = canopy.crown_willow; material = foliage;
+    tiles = [leaf_willow]; leaf_blocks = [willow_leaves]; texture = canopy.crown_willow; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_sakura : surface {
-    tiles = [leaf_sakura]; texture = canopy.crown_sakura; material = foliage;
+    tiles = [leaf_sakura]; leaf_blocks = [sakura_leaves]; texture = canopy.crown_sakura; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_maple_autumn : surface {
-    tiles = [leaf_maple_autumn]; texture = canopy.crown_maple_autumn; material = foliage;
+    tiles = [leaf_maple_autumn]; leaf_blocks = [maple_autumn_leaves]; texture = canopy.crown_maple_autumn; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_spruce_snow : surface {
-    tiles = [leaf_spruce_snow]; texture = canopy.crown_spruce_snow; material = foliage;
+    tiles = [leaf_spruce_snow]; leaf_blocks = [spruce_snow_leaves]; texture = canopy.crown_spruce_snow; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_larch_gold : surface {
-    tiles = [leaf_larch_gold]; texture = canopy.crown_larch_gold; material = foliage;
+    tiles = [leaf_larch_gold]; leaf_blocks = [larch_gold_leaves]; texture = canopy.crown_larch_gold; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_linden_urban : surface {
-    tiles = [leaf_linden_urban]; texture = canopy.crown_linden_urban; material = foliage;
+    tiles = [leaf_linden_urban]; leaf_blocks = [linden_urban_leaves]; texture = canopy.crown_linden_urban; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_cypress : surface {
-    tiles = [leaf_cypress]; texture = canopy.crown_cypress; material = foliage;
+    tiles = [leaf_cypress]; leaf_blocks = [cypress_leaves]; texture = canopy.crown_cypress; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_acacia : surface {
-    tiles = [leaf_acacia]; texture = canopy.crown_acacia; material = foliage;
+    tiles = [leaf_acacia]; leaf_blocks = [acacia_leaves]; texture = canopy.crown_acacia; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_moss_vine : surface {
-    tiles = [leaf_moss_vine]; texture = canopy.crown_moss_vine; material = foliage;
+    tiles = [leaf_moss_vine]; leaf_blocks = [moss_vine_leaves]; texture = canopy.crown_moss_vine; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
   export design Crown_ginkgo_gold : surface {
-    tiles = [leaf_ginkgo_gold]; texture = canopy.crown_ginkgo_gold; material = foliage;
+    tiles = [leaf_ginkgo_gold]; leaf_blocks = [ginkgo_gold_leaves]; texture = canopy.crown_ginkgo_gold; material = foliage;
     flags = { foliage = true; wet = true; snow = true; };
   }
 }

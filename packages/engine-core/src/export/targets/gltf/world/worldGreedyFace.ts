@@ -1,3 +1,4 @@
+import { worldBlockHash } from './worldBlockHash';
 /**
  * Greedy-mesh faces of a chunk voxel volume: the six face axes, the per-face merge key (layer,
  * corner AO, sky exposure) and the emission of one merged quad.
@@ -197,10 +198,11 @@ export const packFaceMergeKey = (
   const q3 = quantAoStep(c3, aoSteps);
   const rot90 =
     faceIdx === 0 && vol.topRot90 ? (vol.topRot90[(cz + 1) * vol.stride + (cx + 1)] ?? 0) : 0;
+  const face = terrainFaceLayer(vol, layer, faceIdx, cx, ly, cz);
   const exposure = airCellSkyExposure(vol, field, ax, ay, az);
   return (
-    ((layer + 1) & 255) |
-    (((layer + 1) >>> 8) << 24) |
+    ((face + 1) & 255) |
+    (((face + 1) >>> 8) << 24) |
     packAoCorners(q0, q1, q2, q3) |
     (rot90 << 20) |
     (exposure << SKY_EXPOSURE_SHIFT)
@@ -262,16 +264,32 @@ const computeCaveQuadSkyAccess = (
   return s0 < 0.999 || s1 < 0.999 || s2 < 0.999 || s3 < 0.999 ? [s0, s1, s2, s3] : undefined;
 };
 
-const terrainFaceLayer = (vol: ChunkVoxelVolume, layer: number, faceIdx: number): number => {
-  if (layer === vol.surface.index('glass') || layer === vol.surface.index('window_glow')) {
-    return vol.surface.index('arch_iron');
-  }
-  if (
-    faceIdx >= 2 &&
-    (layer === vol.surface.index('grass_top') || layer === vol.surface.index('grass_top_tropical'))
-  )
-    return vol.surface.index('grass_side');
-  return layer;
+const faceSource = (vol: ChunkVoxelVolume, layer: number, faceIdx: number) => {
+  const traits = vol.surface.traits[layer];
+  return traits?.opaque ?? (faceIdx >= 2 ? traits?.side : undefined) ?? layer;
+};
+// Keep the source identity in the merge key, including when several surfaces
+// share one opaque proxy. Extra variants occupy consecutive draft slots.
+const terrainFaceLayer = (
+  vol: ChunkVoxelVolume,
+  layer: number,
+  faceIdx: number,
+  cx: number,
+  ly: number,
+  cz: number,
+) => {
+  const slot = faceSource(vol, layer, faceIdx);
+  const traits = vol.surface.traits[slot];
+  if (!traits || traits.variants === 1) return layer;
+  const { seed, variants: count } = traits;
+  const choice =
+    worldBlockHash(
+      vol.originX + cx * vol.stepM,
+      vol.minY + ly * vol.stepY,
+      vol.originZ + cz * vol.stepM,
+      seed,
+    ) % count;
+  return choice === 0 ? layer : slot + choice;
 };
 
 export const emitFaceSliceQuad = (
@@ -289,17 +307,17 @@ export const emitFaceSliceQuad = (
   edgeWord = 0,
 ): void => {
   const layer = ((key & 255) | ((key >>> 24) << 8)) - 1;
+  const faceLayer = faceSource(vol, layer, faceIdx);
   const div = Math.max(1, aoSteps - 1);
   const a0 = ((key >>> 8) & 7) / div;
   const a1 = ((key >>> 11) & 7) / div;
   const a2 = ((key >>> 14) & 7) / div;
   const a3 = ((key >>> 17) & 7) / div;
-  const wm = w * vol.stepM;
-  const hm = h * (faceIdx < 2 ? vol.stepM : vol.stepY);
+  const { local, flipV } = vol.surface.traits[faceLayer] ?? { local: false, flipV: false };
+  const wm = local ? 1 : w * vol.stepM;
+  const hm = local ? 1 : h * (faceIdx < 2 ? vol.stepM : vol.stepY);
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
-  const faceLayer = terrainFaceLayer(vol, layer, faceIdx);
   const rot90 = faceIdx === 0 && ((key >>> 20) & 1) === 1;
-  const flipV = faceLayer === vol.surface.index('grass_side');
   const uv = flipV
     ? [0, hm, wm, hm, wm, 0, 0, 0]
     : rot90

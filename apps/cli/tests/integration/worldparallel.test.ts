@@ -30,7 +30,7 @@ process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
 const runTests = async (): Promise<void> => {
   const unit = parseWorldSource(MULTI_CHUNK_WORLD, WORLD_ENTRY);
-  const resolved = resolveWorldStructures(unit, WORLD_ENTRY, readWorldSource);
+  const resolved = resolveWorldStructures(testSurfaces, unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
     surfaces: testSurfaces,

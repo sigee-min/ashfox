@@ -16,7 +16,7 @@ import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/worl
 import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { compileWithStdLook, testWorldAmbient } from '../support/look';
+import { testSurfaces, compileWithStdLook, testWorldAmbient } from '../support/look';
 import { compileBlock, readBlock as readAsset } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
@@ -27,19 +27,15 @@ import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
-
 const MODULES = ['foyer', 'storey', 'attic'] as const;
-
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError &&
   error.detail.code === code &&
   (error.detail.span?.start.line ?? 0) >= 1;
-
 const IMPORTS = [
   ...MODULES.map((m) => `import "../structures/blocks/${m}.ashfox" as ${m};`),
   'import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;',
 ].join('\n  ');
-
 const world = (towerBody: string, size = 256): string =>
   `ashfox 1
 world tower_probe {
@@ -211,7 +207,7 @@ const testDesignModuleReads = (): void => {
   const { probe, file, sources, root, middle, leaf, shaft } = designModuleProbe();
   const reads: string[] = [];
   const resolve = () =>
-    resolveWorldStructures(probe, file, (key) => {
+    resolveWorldStructures(testSurfaces, probe, file, (key) => {
       reads.push(key);
       return sources.get(key);
     }).structures;
@@ -242,6 +238,7 @@ const testDesignCatalog = (): void => {
   const src = world(tower(20, 'storey.center'));
   const unit = parseWorldSource(src, 'assets/worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'assets/worlds/tower_probe.ashfox',
     readAsset,
@@ -286,6 +283,7 @@ const testPlacementHeightLimit = (): void => {
 const testSubterraneanOriginY = (): void => {
   const unit = parseWorldSource(world(tower(2)), 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'worlds/tower_probe.ashfox',
     readAsset,
@@ -345,6 +343,7 @@ const stampChunk = (product: WorldProduct, originX: number, originZ: number, n: 
 const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   const unit = parseWorldSource(world(tower(40)), 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'worlds/tower_probe.ashfox',
     readAsset,
@@ -403,6 +402,7 @@ const testTowerChunkBudget = (): void => {
   assert.equal(Math.max(...floors), 40);
 
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'assets/worlds/banking.ashfox',
     readAsset,

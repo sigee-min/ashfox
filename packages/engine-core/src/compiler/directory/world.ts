@@ -1,3 +1,5 @@
+import { WORLD_BIOME_IDS } from '../../project/world/contract';
+import { leafBindings, type WorldSurface } from '../surface/surfaceLookup';
 import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
 import {
   validateAssetDeclarations,
@@ -30,7 +32,8 @@ import type { AshfoxSettingsOverride } from '../../settings';
 import type { EvaluatedStructureResult, StructureGrid } from '../structure/contract';
 import { evaluateStructureDesigns } from '../structure/designVariants';
 import { evaluateStructure } from '../structure/eval';
-import { describeBlockState } from '../structure/tiles/blocks';
+import { SourceFailureError } from '../../project/source/failure';
+import { describeBlockState, isKnownBlockState } from '../structure/tiles/blocks';
 import {
   compileWorld,
   type WorldProduct,
@@ -221,7 +224,11 @@ interface StampCatalog<Id extends string> {
   readonly role: 'tree' | 'prop';
   readonly name: string;
   readonly entries: Readonly<Record<Id, { readonly variants: readonly string[] }>>;
-  readonly compile: (design: string, grid: StructureGrid) => WorldTreeVariant;
+  readonly compile: (
+    design: string,
+    grid: StructureGrid,
+    leafBlocks: ReadonlyMap<string, string>,
+  ) => WorldTreeVariant;
 }
 
 const TREES: StampCatalog<TreeSpeciesId> = {
@@ -249,6 +256,7 @@ const readStamp = <Id extends string>(
   path: string,
   structure: StructureSourceUnit,
   sources: StructureSources,
+  leafBlocks: ReadonlyMap<string, string>,
 ): readonly [Id, readonly WorldTreeVariant[]] => {
   const id = imp.alias;
   if (!hasStampAlias(catalog, id) || structure.role !== catalog.role || structure.id !== id) {
@@ -271,7 +279,10 @@ const readStamp = <Id extends string>(
       designs.join(', '),
     );
   }
-  return [id, Array.from(variants, ([design, { grid }]) => catalog.compile(design, grid))];
+  return [
+    id,
+    Array.from(variants, ([design, { grid }]) => catalog.compile(design, grid, leafBlocks)),
+  ];
 };
 
 /** A fort or bridge kit alias must import the `role = prop` kit structure of that same id. */
@@ -290,13 +301,36 @@ const assertKitImport = (
   );
 };
 
-/**
- * Resolves a world's structure imports to their compiled ids, declared sizes, and evaluated
- * `StructureGrid`s, the one authority for settlement footprints and block integration.
- * `role = tree` species and `role = prop` natural family imports compile into the world's
- * tree and natural stamping catalogs instead.
- */
+const validateSurfaceBindings = (surfaces: readonly WorldSurface[]) => {
+  const biomes = new Set<string>(WORLD_BIOME_IDS);
+  for (const { value, id, file } of surfaces) {
+    const invalid = value.hosts.find((name) => !biomes.has(name));
+    if (invalid)
+      throw new SourceFailureError([
+        {
+          file,
+          code: 'surface.unknown',
+          message: id + '.hosts references unknown biome ' + invalid,
+        },
+      ]);
+  }
+  const leafBlocks = leafBindings(surfaces);
+  for (const [block, id] of leafBlocks) {
+    if (!isKnownBlockState(block))
+      throw new SourceFailureError([
+        {
+          code: 'surface.leaf',
+          file: surfaces.find((r) => r.id === id)!.file,
+          message: id + '.leaf_blocks references unknown block ' + block,
+        },
+      ]);
+  }
+  return leafBlocks;
+};
+
+/** Resolve world structure imports and bound tree and natural stamps. */
 export const resolveWorldStructures = (
+  surfaces: readonly WorldSurface[],
   unit: WorldSourceUnit,
   entryPath: string,
   readSource: (path: string) => string | undefined,
@@ -308,6 +342,7 @@ export const resolveWorldStructures = (
   readonly naturalProps: WorldNaturalCatalog;
   readonly paths: readonly string[];
 } => {
+  const leafBlocks = validateSurfaceBindings(surfaces);
   const sources = { readSource, units };
   const structures = new Map<string, WorldStructureRef>();
   const trees: Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>> = {};
@@ -330,12 +365,20 @@ export const resolveWorldStructures = (
     }
     paths.push(path);
     if (structure.role === 'tree' || hasStampAlias(TREES, imp.alias)) {
-      const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, sources);
+      const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, sources, leafBlocks);
       trees[id] = variants;
       continue;
     }
     if (hasStampAlias(NATURALS, imp.alias)) {
-      const [id, variants] = readStamp(NATURALS, entryPath, imp, path, structure, sources);
+      const [id, variants] = readStamp(
+        NATURALS,
+        entryPath,
+        imp,
+        path,
+        structure,
+        sources,
+        leafBlocks,
+      );
       naturalProps[id] = variants;
       continue;
     }
@@ -374,14 +417,27 @@ const readWorldEntry = (
       request,
       { unit, look, file: entryPath, resolver: cameraResolver, readSource },
     );
+  const surfaces = resolveSurfaces(scope.records);
   const resolved = resolveWorldStructures(
+    surfaces,
     unit,
     entryPath,
     readSource,
     new Map(),
     cache?.structureUnits,
   );
-  return { unit, readSource, look, lookPaths, cameraResolver, previews, resolved, scope, paths };
+  return {
+    unit,
+    readSource,
+    look,
+    lookPaths,
+    cameraResolver,
+    previews,
+    resolved,
+    scope,
+    surfaces,
+    paths,
+  };
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
@@ -395,8 +451,18 @@ export const prepareDirectoryWorld = (
   cameraFor = createCameraLookup(),
   request?: WorldPreviewRequest,
 ): DirectoryWorldPrepared => {
-  const { unit, readSource, look, lookPaths, cameraResolver, previews, resolved, scope, paths } =
-    readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
+  const {
+    unit,
+    readSource,
+    look,
+    lookPaths,
+    cameraResolver,
+    previews,
+    resolved,
+    scope,
+    surfaces,
+    paths,
+  } = readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
@@ -406,7 +472,7 @@ export const prepareDirectoryWorld = (
   for (const path of [...lookPaths, ...flora.paths]) paths.add(path);
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
   const world = compileWorld(unit, {
-    surfaces: resolveSurfaces(scope.records),
+    surfaces,
     look,
     cameraResolver,
     ambient,

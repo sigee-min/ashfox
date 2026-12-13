@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -155,6 +156,7 @@ world facade {
     file,
   );
   const { structures } = resolveWorldStructures(
+    testSurfaces,
     { ...unit, entryImports: unit.entryImports.filter((i) => i.alias === 'store') },
     file,
     (path) => districtFiles.get(path),

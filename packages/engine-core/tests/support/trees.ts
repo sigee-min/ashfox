@@ -1,3 +1,4 @@
+import { testSurfaces } from './look';
 import { treeSource, naturalSource, kitSource } from './stamps';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import type { WorldTreeCatalog } from '../../src/compiler/world';
@@ -85,8 +86,11 @@ export const loadTestStampCatalog = (): TestStampCatalog => {
   ];
   const entry = 'assets/worlds/stamp_catalog.ashfox';
   const source = `ashfox 1\nworld stamp_catalog {\n${imports.join('\n')}\n  terrain { size = 64u; chunk_size = 64u; }\n}\n`;
-  const resolved = resolveWorldStructures(parseWorldSource(source, entry), entry, (p) =>
-    files.get(p),
+  const resolved = resolveWorldStructures(
+    testSurfaces,
+    parseWorldSource(source, entry),
+    entry,
+    (p) => files.get(p),
   );
   cached = {
     trees: resolved.trees,

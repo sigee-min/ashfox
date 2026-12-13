@@ -227,7 +227,7 @@ module materials {
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design Block_stained_glass : surface {
-    tiles = [stained_glass]; texture = fixtures.block_stained_glass; material = glass;
+    tiles = [stained_glass]; pane_lod = window_glow; texture = fixtures.block_stained_glass; material = glass;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design Block_emissive_glass : surface {

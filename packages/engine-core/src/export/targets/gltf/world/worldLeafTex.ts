@@ -1,9 +1,5 @@
 import { resolvePackedAtlasFilter } from '../../../../model/textureFilter';
 import type { GltfImage, GltfSampler, GltfTexture } from '../contract';
-export {
-  LEAF_SPECIES_IDS,
-  type LeafBlockSpecies,
-} from '../../../../compiler/structure/tiles/treeBlocks';
 export const TERRAIN_TEXTURE_URIS = [
   ['terrain_base', 'textures/terrain_base.png'],
   ['terrain_mr', 'textures/terrain_mr.png'],

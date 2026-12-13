@@ -44,17 +44,6 @@ const SNOW_RIDGE_RGB: readonly HorizonRgb[] = [
   [124, 134, 146], // windswept frost rock
 ];
 
-const NATURAL_SLOTS = new Set<string>([
-  'grass_top',
-  'moss',
-  'tundra_lichen',
-  'alpine_rock',
-  'alpine_cliff',
-  'snow_top',
-  'terracotta',
-  'dirt',
-]);
-
 interface AlpineToneIndices {
   readonly cliff: readonly number[];
   readonly pine: readonly number[];
@@ -275,7 +264,7 @@ export const applyHorizonMountainTones = (
   const { size, seaLevel } = product.heightfield;
   const half = size * 0.5;
   const seed = product.source.terrain.seed;
-  const natural = new Set([...NATURAL_SLOTS].map(sourceTable(product).index));
+  const natural = sourceTable(product).horizon;
   const tones = registerAlpinePalette(palette);
   const origIndexCount = mesh.indices.length;
 
