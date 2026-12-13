@@ -145,7 +145,6 @@ module.exports = {
   declFailure,
   diagnosticDetails,
   choices,
-  renderSuggestion,
   RETIRED_SYNTAX,
   rootDiagnostics,
   damerauLevenshtein,
