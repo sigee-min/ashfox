@@ -144,31 +144,56 @@ const readValue = (ctx, type, expr, depth) => {
   return value;
 };
 
-const readEntry = (ctx, schema, result, entry, depth) => {
-  const { key, value, span } = entry;
+const declarationEntries = {
+  keyOf: (entry) => entry.key,
+  isExpression: () => false,
+  input: (entry) => entry.value,
+};
+
+// Only diagnostics need the source-defined names in front of the fixed fields.
+const fieldNames = (schema, block, source) => {
+  const fields = Object.keys(schema.fields);
+  if (source === declarationEntries) return fields;
+  const names = new Set();
+  for (const entry of block.entries) {
+    const key = source.keyOf(entry);
+    if (!Object.hasOwn(schema.fields, key) && source.isExpression(key)) names.add(key);
+  }
+  return [...names, ...fields];
+};
+
+const readEntry = (ctx, schema, result, block, entry, depth) => {
+  const { span } = entry;
+  const key = ctx.source.keyOf(entry);
+  if (Object.hasOwn(result, key) || ctx.expressions?.has(key))
+    return report(ctx, span, { type: 'unique field' }, key);
+  if (ctx.source.isExpression(key)) {
+    (ctx.expressions ??= new Set()).add(key);
+    return;
+  }
   if (!Object.hasOwn(schema.fields, key)) {
-    const fields = Object.keys(schema.fields);
+    const fields = (ctx.fields ??= fieldNames(schema, block, ctx.source));
     report(ctx, span, { type: schema.id + ' field', fields }, key, fields);
     const [closest, ...other] = ctx.diagnostics.at(-1).suggestions ?? [];
     if (closest && !other.length) ctx.misspelled.add(closest);
     return;
   }
-  if (Object.hasOwn(result, key)) return report(ctx, span, { type: 'unique field' }, key);
+  const value = ctx.source.input(entry, key);
   result[key] = readValue(ctx, schema.fields[key].type, value, depth);
 };
 
-function decodeBlock(ctx, id, block, depth) {
+function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
   const schema =
     typeof id === 'string' ? (Object.hasOwn(ctx.schemas, id) ? ctx.schemas[id] : null) : id;
   if (!schema) {
     const allowed = Object.keys(ctx.schemas);
     return report(ctx, block.span, { type: 'schema', allowed }, id, allowed);
   }
-  ctx = { ...ctx, misspelled: new Set() };
+  ctx = { ...ctx, source, misspelled: new Set(), expressions: null, fields: null };
   const result = Object.create(null);
-  for (const entry of block.entries) readEntry(ctx, schema, result, entry, depth);
+  for (const entry of block.entries) readEntry(ctx, schema, result, block, entry, depth);
   for (const [key, field] of Object.entries(schema.fields)) {
-    if (Object.hasOwn(result, key)) continue;
+    if (Object.hasOwn(result, key) || ctx.expressions?.has(key)) continue;
     if (Object.hasOwn(field, 'default')) result[key] = field.default;
     else if (!field.optional && !ctx.misspelled.has(key))
       report(
@@ -181,9 +206,9 @@ function decodeBlock(ctx, id, block, depth) {
   return Object.fromEntries(Object.entries(result));
 }
 
-exports.createDeclarationReader = (distance) => (schema, block, scope) => {
+exports.createDeclarationReader = (distance) => (schema, block, scope, source) => {
   const diagnostics = [];
-  const value = decodeBlock({ ...scope, distance, diagnostics }, schema, block, 1);
+  const value = decodeBlock({ ...scope, distance, diagnostics }, schema, block, 1, source);
   return frozen({ value: diagnostics.length ? null : value, diagnostics });
 };
 

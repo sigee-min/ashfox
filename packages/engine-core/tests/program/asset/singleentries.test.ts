@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { AssetJointLimitsDecl } from '../../../src/project/program/asset/contract';
+import { readFields, schemas } from '../../../src/project/program/syntax/modelReader';
 import { parseAssetSource } from '../../../src/project/program/asset/parse';
 
 const path = 'parts.ashfox';
@@ -230,4 +231,67 @@ for (const [layer, token, code] of [
   const offset = input.lastIndexOf(token);
   assert.equal(first.span.start.offset, offset, layer);
   assert.equal(first.span.end.offset, offset + token.length, layer);
+}
+
+// Reuse the same names across instances while retaining the exact argument and block ASTs.
+const bindings = Array.from({ length: 128 }, (_, i) => 'p' + i + ' = ' + i + 'u;').join(' ');
+const repeated = parseModel(
+  'use Part(width = 1u + 2u) as first { ' +
+    bindings +
+    ' } use Part(width = 3u) as second { ' +
+    bindings +
+    ' }',
+);
+assert.deepEqual(repeated.diagnostics, []);
+const assembly = repeated.unit?.declarations[0];
+assert.ok(assembly?.kind === 'asset');
+assert.deepEqual(
+  assembly.uses.map((use) => use.parameterSets[0]?.value.kind),
+  ['binary', 'number'],
+);
+const reader = { abort: () => assert.fail(), failSpan: () => assert.fail() };
+const untouched = {
+  name: 'custom',
+  span: assembly.span,
+  get value(): never {
+    return assert.fail('Source expressions must stay in the AST.');
+  },
+};
+for (const schema of [schemas.use, schemas.palette, schemas.variant, schemas.cuePayload]) {
+  assert.deepEqual(readFields(reader, schema, [untouched], assembly.span), {});
+}
+for (const use of assembly.uses) {
+  assert.equal(use.parameterSets.length, 129);
+  assert.deepEqual(readFields(reader, schemas.use, use.parameterSets, use.span), {});
+  assert.deepEqual(readFields(reader, schemas.palette, use.parameterSets, use.span), {});
+}
+for (const [body, token, code, message] of [
+  [
+    'use Part(a = 2) as first { a = 3; }',
+    'a = 3',
+    'duplicate-parameter-set',
+    'use "a": Expected unique field, got a.',
+  ],
+  [
+    texture('palette { blue = #123456; blue = #abcdef; }'),
+    'blue = #abcdef',
+    'texture.duplicate-property',
+    'palette "blue": Expected unique field, got blue.',
+  ],
+  [
+    'component A { geometry { expression_slot slot { axis = 3; red = 2; } } }',
+    'axis = 3',
+    'invalid-geometry-property',
+    'expression_slot "axis": Expected expression_slot field, got axis. Expected red | position | rotation | visible | pivot | origin | size | u_axis | v_axis | placement. Did you mean "u_axis"?',
+  ],
+] as const) {
+  const parsed = parseModel(body);
+  assert.equal(parsed.diagnostics.length, 1);
+  const diagnostic = parsed.diagnostics[0]!;
+  assert.equal(diagnostic.code, 'asset.' + code);
+  assert.equal(diagnostic.message, message);
+  assert.equal(
+    parsed.source.slice(diagnostic.span.start.offset, diagnostic.span.end.offset),
+    token,
+  );
 }

@@ -6,9 +6,9 @@ import type {
   AssetGeometrySurfaceBind,
   AssetGeometryStatement,
 } from './contract';
-import { geometryKinds, isSlotVariant } from './geometryKinds';
+import { geometryKinds } from './geometryKinds';
 import { declarationSchemas } from '../syntax/schemas';
-import { namedFields, readFields } from '../syntax/modelReader';
+import { readFields } from '../syntax/modelReader';
 
 const readGeometrySurfaceBinding = (reader: AssetReader): AssetGeometrySurfaceBind => {
   const start = reader.expectWord('surface', 'Expected surface.');
@@ -48,14 +48,7 @@ const block = (reader: AssetReader): AssetGeometryBlock => {
   const id = reader.id('Expected a geometry node name.').value;
   const body = statements(reader);
   const props = body.statements.filter((s) => s.kind === 'geometry-property');
-  const base = declarationSchemas.geometry[keyword]!;
-  const schema =
-    keyword === 'expression_slot'
-      ? namedFields(
-          base,
-          props.filter((p) => isSlotVariant(p.name)),
-        )
-      : base;
+  const schema = declarationSchemas.geometry[keyword]!;
   readFields(
     reader,
     schema,
