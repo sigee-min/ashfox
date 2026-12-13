@@ -110,7 +110,7 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): void
   const mount = structureRef && signMounts(structureRef)[0];
   if (mount) {
     const at = yardPoint(yard, mount[0], mount[1] + SIGN_REACH_M);
-    mountProp(ctx, { id, asset, levelY: p.padElevation }, { at, facingDeg: p.facingDeg });
+    mountProp(ctx, { id, asset, levelY: p.position[1] }, { at, facingDeg: p.facingDeg });
     return;
   }
   const { half } = propSpecOf('village_sign');

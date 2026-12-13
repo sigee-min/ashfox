@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
-import type { WorldCompiledPlacement } from '../../src/compiler/world/contract';
-import { isPointInPlacement, placementCorners } from '../../src/compiler/world/footprint';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
+import { districtFiles } from '../support/district';
+import { compileWithStdLook } from '../support/look';
+import type { WorldCompiledPlacement, WorldStructureRef } from '../../src/compiler/world/contract';
+import {
+  isPointInPlacement,
+  placementCorners,
+  placementWorldPoint,
+} from '../../src/compiler/world/footprint';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import {
   sealPlacementPads,
@@ -8,7 +17,12 @@ import {
 } from '../../src/compiler/world/village/padSeal';
 import { collectMergedCaveAndBasementIntervals } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { parseWorldSource } from '../../src/project/world';
-import { compileTestWorld } from '../support/world';
+import {
+  compileTestWorld,
+  testWorldKits,
+  testWorldTrees,
+  VILLAGE_TREE_IMPORTS,
+} from '../support/world';
 
 const sites = [
   ['east', 90, 2.6, 0, -24],
@@ -112,3 +126,91 @@ sealSettlementLaneSteps([{ ...settlement, village: undefined }], env);
 assert.equal(heights[center], 35);
 assert.equal(heights[center + 1], 35);
 assert.equal(heights[center - 1], 46);
+
+const file = 'worlds/facade.ashfox';
+const shopSites = [
+  ['south', -24, 3, 0],
+  ['east', 0, -3, -24],
+  ['north', 24, 0, 0],
+  ['west', 0, 3, 24],
+] as const;
+const compileShops = (modern: boolean) => {
+  const unit = parseWorldSource(
+    `ashfox 1
+world facade {
+ ${VILLAGE_TREE_IMPORTS}
+ import "../structures/store.ashfox" as store;
+ terrain { size = 128u; chunk_size = 64u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } }
+ region plain { landform = continent; at = (0, 0); radius = 80; elevation = 46; climate = temperate; }
+ settlement shops {
+   at = (0, 0); radius = 45; center = none; infill = false; dressing = medium;
+   ${modern ? 'tier = metropolis; plan = grid; palette = concrete_glass;' : ''}
+   flatten { elevation = 46; }
+   buildings {
+    ${shopSites.map(([face, x, y, z]) => `store as shop_${face} { offset = (${x}, ${y}, ${z}); facing = ${face}; }`).join('\n')}
+   }
+ }
+}`,
+    file,
+  );
+  const { structures } = resolveWorldStructures(
+    { ...unit, entryImports: unit.entryImports.filter((i) => i.alias === 'store') },
+    file,
+    (path) => districtFiles.get(path),
+  );
+  return compileWithStdLook(unit, {
+    file,
+    trees: testWorldTrees(unit),
+    structures: new Map([...testWorldKits(), ...structures]),
+  });
+};
+
+const checkWall = (base: WorldCompiledPlacement, ref: WorldStructureRef) => {
+  const grid = ref.grid!;
+  const [w, h, d] = grid.size;
+  const voxels = new Int32Array(w * h * d);
+  const cell = (layer: number) => (layer * d + d - 1) * w + 1;
+  voxels[cell(0)] = grid.states.indexOf('minecraft:stone_bricks');
+  voxels[cell(3)] = grid.states.findIndex((state) => state.startsWith('minecraft:glass_pane'));
+  const structureRef = { ...ref, grid: { ...grid, originY: -2, voxels: publishReadonly(voxels) } };
+  for (const offset of [-3, 0, 3]) {
+    const [cx, , cz] = base.position;
+    const placement = { ...base, position: [cx, base.padElevation + offset, cz] as const };
+    const [x, y, z] = placementWorldPoint(placement, [1.5 - w / 2, 0, d / 2 - 0.5]);
+    const entry = { placement, structureRef };
+    assert.equal(buildingAt(entry, x, y - 1.5, z), 'solid');
+    assert.equal(buildingAt(entry, x, y + 0.99, z), 'open');
+    assert.equal(buildingAt(entry, x, y + 1, z), 'fragile');
+    assert.equal(isUnbuiltGround(entry, [x, z]), offset === -3);
+    const box = { placement, structureRef: { id: ref.id, size: ref.size } };
+    assert.equal(buildingAt(box, x, y - 0.1, z), 'open');
+    assert.equal(buildingAt(box, x, y, z), 'solid');
+  }
+};
+
+for (const modern of [false, true]) {
+  const world = compileShops(modern);
+  const s = world.settlements[0]!;
+  assert.equal(s.placements.length, 4);
+
+  for (const p of s.placements) {
+    if (!modern) checkWall(p, world.structures![p.structure]!);
+    const props = s.village!.props;
+    const height = (prefix: string) => props.find((q) => q.id === prefix + p.alias)?.position[1];
+    const y = p.position[1];
+    if (modern) {
+      const lowered = y < p.padElevation;
+      assert.equal(
+        height('shop_awning_'),
+        lowered ? undefined : y,
+        'low awning would block the door',
+      );
+      assert.equal(height('neon_horiz_'), lowered ? y : y + 0.7);
+      if (y > p.padElevation) assert.equal(height('neon_vert_'), y);
+      assert.equal(height('cafe_table_'), p.padElevation);
+    } else {
+      assert.equal(height('shop_sign_'), y);
+      assert.equal(props.find((q) => q.id === 'lantern_eave_' + p.alias + '_1')?.position[1], y);
+    }
+  }
+}

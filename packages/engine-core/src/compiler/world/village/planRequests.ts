@@ -33,7 +33,6 @@ const makePlacementEntry = (
   settlementName: string,
   req: BuildingRequest,
   site: SiteBox,
-  yOffset: number,
   padElevation: number,
   parcelId?: string,
 ): PlannedPlacementEntry => {
@@ -42,8 +41,7 @@ const makePlacementEntry = (
     facingDeg,
   } = site;
   const padY = Math.round(padElevation);
-  const intYOffset = Math.round(yOffset);
-  const placementY = padY + intYOffset;
+  const placementY = padY + Math.round(req.offset?.[1] ?? 0);
   if (req.towerStack) {
     assertTowerHeight(placementY, req.towerStack.totalHeight, req.span, req.towerStack.file);
   }
@@ -98,14 +96,7 @@ export const settleOnLot = (
   street: Pick<StreetEdge, 'id' | 'rank'>,
 ): PlannedPlacementEntry => {
   const lot = cutLot(ctx, site, req.alias, street, req.alias);
-  const entry = makePlacementEntry(
-    ctx.spec.name,
-    req,
-    site,
-    0,
-    settledPadY(ctx, site, lot),
-    lot.id,
-  );
+  const entry = makePlacementEntry(ctx.spec.name, req, site, settledPadY(ctx, site, lot), lot.id);
   ctx.parcels.push(lot);
   ctx.entries.push(entry);
   return entry;
@@ -294,8 +285,7 @@ const placeAuthoredRequest = (ctx: SitePlanCtx, req: BuildingRequest, file: stri
       spec.name,
       req,
       site,
-      req.offset?.[1] ?? 0,
-      Math.round(spec.flatten.elevation ?? Math.max(env.seaLevel + 2, meanH)),
+      spec.flatten.elevation ?? Math.max(env.seaLevel + 2, meanH),
     ),
   );
 };
