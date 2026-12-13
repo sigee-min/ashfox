@@ -1,4 +1,4 @@
-import { pixelColor } from './eyePixels';
+import { pixelColor, sampleTexel, scanTexels } from './eyePixels';
 import { createLazyValue } from '../../lazy';
 import { poseBonesAt } from './poseObb';
 import { visibleTexel, indexEyeScene } from './eyeVisibility';
@@ -35,15 +35,21 @@ interface Samples {
   sumY: number;
 }
 
-const sample = (stats: Samples, raster: CanonicalTextureRaster, i: number, y: number) => {
+const sample = (
+  stats: Samples,
+  raster: CanonicalTextureRaster,
+  i: number,
+  y: number,
+  area: number,
+) => {
   const offset = i * 4;
 
   const color = hexToOklch(pixelColor(raster, offset));
   stats.count++;
-  stats.sumY += y;
+  stats.sumY += y * area;
   stats.min = Math.min(stats.min, color.l);
   stats.max = Math.max(stats.max, color.l);
-  recordEyeColor(color, stats.profile.bodyL, stats.profile.matchesTone, stats, 1);
+  recordEyeColor(color, stats.profile.bodyL, stats.profile.matchesTone, stats, area);
 };
 
 const measurePixels = (
@@ -67,16 +73,25 @@ const measurePixels = (
     profile,
     sumY: 0,
   };
-  const visit = (i: number, x: number, y: number) => {
+  const crop = [x0, y0, x0 + w, y0 + h] as const;
+  const visit = (
+    out: Samples,
+    x: number,
+    y: number,
+    area: number,
+    centerX: number,
+    centerY: number,
+  ) => {
+    const i = y * raster.width + x;
     if ((raster.rgba.at(i * 4 + 3) ?? 0) < 128) return;
-    const ySample = visible((x + 0.5) / w, (y + 0.5) / h);
-    if (ySample !== undefined) sample(stats, raster, i, ySample);
+    const ySample = visible((centerX - x0) / w, (centerY - y0) / h);
+    if (ySample !== undefined) sample(out, raster, i, ySample, area);
   };
   if (pixels) {
-    for (const i of pixels) visit(i, (i % raster.width) - x0, Math.floor(i / raster.width) - y0);
+    for (const i of pixels)
+      sampleTexel(stats, crop, i % raster.width, Math.floor(i / raster.width), visit);
   } else {
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) visit((y0 + y) * raster.width + x0 + x, x, y);
+    scanTexels(stats, crop, visit);
   }
   return stats;
 };
@@ -149,14 +164,14 @@ const readable = (
   const raster = findings.lookup(textureId);
   if (!raster) return;
   const stats = measurePixels(raster, pixels, x0, y0, w, h, findings.profileFor(box), view.visible);
-  const fraction = stats.count / (w * h);
+  const fraction = stats.total / (w * h);
   if (!enoughContrast(stats, binding.worldArea * fraction)) return false;
   if (
     texture.renderMode !== 'emissive' &&
     !naturalEyeColor(stats.maxChroma, stats.glowing / stats.total)
   )
     return;
-  const meanY = stats.sumY / stats.count;
+  const meanY = stats.sumY / stats.total;
   if (!slot)
     return binding.worldArea * fraction >= MIN_EYE_SKULL_RATIO * view.skullArea
       ? 1 - meanY

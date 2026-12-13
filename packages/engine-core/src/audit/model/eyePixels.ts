@@ -16,15 +16,28 @@ const split = ([x, y, right, bottom]: UvRect): readonly [UvRect, UvRect] => {
   ];
 };
 
-type Sample<T> = (out: T, x: number, y: number, area: number) => void;
-const scan = <T>(target: T, [left, top, end, stop]: UvRect, add: Sample<T>) => {
-  for (let row = Math.floor(top); row < stop; row++) {
-    const height = Math.min(row + 1, stop) - Math.max(row, top);
-    for (let col = Math.floor(left); col < end; col++) {
-      const area = height * (Math.min(col + 1, end) - Math.max(col, left));
-      if (area > 0) add(target, col, row, area);
-    }
-  }
+type Sample<T> = (
+  out: T,
+  x: number,
+  y: number,
+  area: number,
+  centerX: number,
+  centerY: number,
+) => void;
+
+export const sampleTexel = <T>(target: T, crop: UvRect, x: number, y: number, add: Sample<T>) => {
+  const left = Math.max(x, crop[0]),
+    top = Math.max(y, crop[1]);
+  const right = Math.min(x + 1, crop[2]),
+    bottom = Math.min(y + 1, crop[3]);
+  if (right <= left || bottom <= top) return;
+  add(target, x, y, (right - left) * (bottom - top), (left + right) / 2, (top + bottom) / 2);
+};
+
+export const scanTexels = <T>(target: T, crop: UvRect, add: Sample<T>) => {
+  for (let row = Math.floor(crop[1]); row < crop[3]; row++)
+    for (let col = Math.floor(crop[0]); col < crop[2]; col++)
+      sampleTexel(target, crop, col, row, add);
 };
 
 // Cache complete subtrees, descending only along crop boundaries on subsequent
@@ -48,7 +61,7 @@ const rectangles = <T>(
     if (saved) return merge(out, saved);
     const target = full ? empty() : out;
     if (right - x <= 16 && bottom - y <= 16) {
-      scan(target, [left, top, end, stop], add);
+      scanTexels(target, [left, top, end, stop], add);
     } else {
       const [a, b] = split(bounds);
       visit(target, id * 2, a, crop);

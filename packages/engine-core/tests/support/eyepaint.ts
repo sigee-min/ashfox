@@ -7,7 +7,7 @@ import { evaluateAssetQuality } from '../../src/audit/model/evaluate';
 import type { UvRect } from '../../src/model/identity';
 import assert from 'node:assert/strict';
 import type { CompiledModel } from '../../src/model/compiled';
-import { createEyeFindings } from '../../src/audit/model/eyeEvidence';
+import { createEyeFindings, eyeFailure, eyeFix } from '../../src/audit/model/eyeEvidence';
 import { createPaintIndex, faceCoverage, indexEyeMasks } from '../../src/audit/model/eyeMasks';
 import * as raster from '../../src/textures/textureRecipe/raster';
 
@@ -128,6 +128,7 @@ export const checkCoverage = (model: CompiledModel) => {
 
 export const checkCrops = (model: CompiledModel, head: CubeNode, geometry: AuditSceneGeometry) => {
   checkFractional(model, head, geometry);
+  checkStampArea(model, head);
   for (const masked of [true, false])
     for (const size of [32, 64]) checkOverlap(model, head, geometry, size, masked);
   const texture = model.textures[head.faces.north.textureId!]!;
@@ -167,6 +168,42 @@ export const checkCrops = (model: CompiledModel, head: CubeNode, geometry: Audit
     const x = details[Number(box.nodeId)]!.x;
     const last = details.filter((d) => d.x <= x && d.x + d.width > x).pop()!;
     assert.equal(crops.profileFor(box).bodyL, hexToOklch(last.color).l);
+  }
+};
+
+const checkStampArea = (model: CompiledModel, head: CubeNode) => {
+  assert.ok(head.geometryMode === 'axis-box');
+  const tex = model.textures[head.faces.north.textureId!]!;
+  const mark = { id: 'eye', x: 1, y: 0, width: 1, height: 1, color: '#ffffff', alpha: 255 };
+  const atlas = {
+    ...tex,
+    width: 2,
+    height: 1,
+    raster: { background: '#000000', backgroundAlpha: 255, canvasDetails: [mark], alphaMasks: [] },
+  };
+  const stamp = { ...model.faceRig!.eyes[0]!, bounds: [0, 0, 2, 1] as const, pixels: [0, 1] };
+  const bones = Object.fromEntries(
+    Object.entries(model.scene.nodes).filter(([, n]) => n.kind === 'bone'),
+  );
+  const failure = (uv: UvRect, width: number, rotation: 0 | 90 = 0) => {
+    const north = { ...head.faces.north, uv, rotation };
+    const bounds = { from: [0, 0, 0], to: [width, 1, 1] } as const;
+    const nodes = { ...bones, [head.id]: { ...head, bounds, faces: { ...head.faces, north } } };
+    return eyeFailure({
+      ...model,
+      scene: { ...model.scene, nodes },
+      textures: { [tex.id]: atlas },
+      faceRig: { ...model.faceRig!, eyes: [stamp] },
+    });
+  };
+  // After rotation the narrow sliver contributes only 1/17 of the vertical mean.
+  assert.equal(failure([0.9375, 0, 2, 1], 2, 90), undefined);
+  for (const uv of [
+    [1.75, 1, 0.25, 0],
+    [0.75, 0, 1.25, 1],
+  ] as const) {
+    assert.equal(failure(uv, 1.5), eyeFix);
+    assert.equal(failure(uv, 2), undefined);
   }
 };
 
