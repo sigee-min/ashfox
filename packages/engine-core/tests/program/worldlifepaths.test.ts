@@ -96,16 +96,16 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
   return { residents, animals: planAnimals(s, () => log.walk), paths, steps, patches };
 };
 
-// Full resident schedules before indexing, including side rotation and yard ownership.
+// Full resident schedules from fb79a7874 before indexing, including side rotation and yard ownership.
 const residentDigests = new Map([
   [
     'high_citadel castle_citadel',
-    '196a9029f56612cef2488f3f7ed97954439cf6b721e4e24dc3b908ddd401fc24',
+    'cc95c221fb6c5f5b68e399191c07aee69b722613ef097bd9ef91d5be2f540b4a',
   ],
-  ['high_citadel modern_urban', 'd389208910924c981ac3dfa97fba5d9042ac0d2d585dd06fbe4fe14c05e5161b'],
+  ['high_citadel modern_urban', 'a1e9e728d17d3d2a6eb9de00680ad38cb85539e5bde8e670d10c4160a2fe53f3'],
   [
     'river_hamlet medieval_town',
-    'dd4383e374ae758b680213cc1eb4dc49820c34759505951f10452fc15f8fdd0f',
+    '9886524c8a646699588aa1b04df36248f6c27dc4fb7e073c08936ce40d91d52a',
   ],
   ['river_hamlet modern_urban', 'b1ee444bb09ae0c819c69f4b498b7bc8f95671a5dfb5b9a5dbde2548cf1bce27'],
 ]);
@@ -210,7 +210,7 @@ const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
   }));
   const residents = planResidents(
     { ...s, placements, regime: 'modern_urban', village: { ...s.village!, props: [] } },
-    walk,
+    () => walk,
   );
   assert.deepEqual(
     residents.map((r) => r.home),
@@ -224,7 +224,7 @@ const isolatedDoors = (s: WorldCompiledSettlement, size: number) => {
 
 const remoteMarket = (world: WorldProduct, s: WorldCompiledSettlement, size: number) => {
   const walk = createVillageWalk(world, s);
-  const expected = planResidents(s, walk);
+  const expected = planResidents(s, () => walk);
   let visits = 0;
   const extra = Array.from({ length: size }, (_, i): WorldVillageProp => ({
     id: `market_stall_far_${i}`,
@@ -240,7 +240,10 @@ const remoteMarket = (world: WorldProduct, s: WorldCompiledSettlement, size: num
       return Reflect.get(target, key, receiver);
     },
   });
-  assert.deepEqual(planResidents({ ...s, village: { ...s.village!, props } }, walk), expected);
+  assert.deepEqual(
+    planResidents({ ...s, village: { ...s.village!, props } }, () => walk),
+    expected,
+  );
   assert.equal(visits, props.length);
 };
 
