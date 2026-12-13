@@ -127,7 +127,9 @@ function verifyBloom(unity: string, godot: string, runtime: string) {
     unity,
     /hdr = src\.rgb \+ bloomAt\(i\.texcoord\);\s+return float4\(displayLinear\(hdr,/,
   );
-  assert.match(godot, /step < levels\s+var dst := step \+ 1 if down else 2 \* levels - step - 1/);
+  assert.match(godot, /for step: int in maxi\(1, 2 \* levels\):\s+var down: bool = step < levels/);
+  assert.match(godot, /var dst: int = step \+ 1 if down else 2 \* levels - step - 1/);
+  assert.match(godot, /var src: int = dst - 1 if down else mini\(dst \+ 1, levels\)/);
   assert.match(
     godot,
     /values\[11\] = dst if down else -dst[\s\S]*?compute_list_add_barrier\(commands\)/,

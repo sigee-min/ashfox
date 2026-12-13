@@ -18,16 +18,16 @@ class GradePlan:
 
 	func _init(size: Vector2i, parameters: PackedByteArray) -> void:
 		sizes.append(size)
-		var values := parameters.to_float32_array()
-		var levels := int(values[11]) if values[10] > 0 else 0
+		var values: PackedFloat32Array = parameters.to_float32_array()
+		var levels: int = int(values[11]) if values[10] > 0 else 0
 		for level in levels:
 			size = Vector2i(Vector2(size) * 0.5).max(Vector2i.ONE)
 			sizes.append(size)
 		values[10] = values[10] / levels if levels > 0 else 0.0
-		for step in maxi(1, 2 * levels):
-			var down := step < levels
-			var dst := step + 1 if down else 2 * levels - step - 1
+		for step: int in maxi(1, 2 * levels):
+			var down: bool = step < levels
+			var dst: int = step + 1 if down else 2 * levels - step - 1
 			dst = maxi(dst, 0)
-			var src := dst - 1 if down else mini(dst + 1, levels)
+			var src: int = dst - 1 if down else mini(dst + 1, levels)
 			values[11] = dst if down else -dst
 			passes.append(Pass.new(src, dst, values, sizes[dst]))

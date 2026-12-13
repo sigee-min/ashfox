@@ -365,38 +365,3 @@
 				(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for child in cur.get_children():
 				stack.append(child)
-
-	func _push_aerial_to_list(mats: Array[ShaderMaterial]) -> void:
-		for i in range(mats.size() - 1, -1, -1):
-			var sm := mats[i]
-			if sm == null or not is_instance_valid(sm):
-				mats.remove_at(i)
-				continue
-			_apply_aerial_params_to_mat(sm)
-
-	func _push_wetness_to_list(mats: Array[ShaderMaterial]) -> void:
-		for i in range(mats.size() - 1, -1, -1):
-			var sm := mats[i]
-			if sm == null or not is_instance_valid(sm):
-				mats.remove_at(i)
-				continue
-			_apply_wetness_params_to_mat(sm)
-
-	func _push_wetness_params() -> void:
-		_push_wetness_to_list(_terrain_arr_mats)
-		_push_wetness_to_list(_flora_mats)
-		for crowd in _bound_crowds:
-			if crowd != null and is_instance_valid(crowd.node):
-				for mat in crowd.materials:
-					_apply_crowd_wetness_params_to_mat(mat)
-		if _water_material is ShaderMaterial:
-			_apply_wetness_params_to_mat(_water_material as ShaderMaterial)
-		_push_wetness_to_list(_water_shader_mats)
-
-	func _push_aerial_params() -> void:
-		_push_aerial_to_list(_terrain_arr_mats)
-		_push_aerial_to_list(_flora_mats)
-		if _water_material is ShaderMaterial:
-			_apply_aerial_params_to_mat(_water_material as ShaderMaterial)
-		_push_aerial_to_list(_water_shader_mats)
-		_push_wetness_params()
