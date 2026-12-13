@@ -1,3 +1,4 @@
+import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
 import { bindThreeAdapter, threeAdapter } from '../../../library/sdk/three/core/adapter';
 import { WORLD_WATER_TUNING } from '../../../library/sdk/spec/water';
 
@@ -408,4 +409,40 @@ for (const cutoffs of [
   }
   material.dispose();
   mesh.geometry.dispose();
+}
+
+// #2077 Mobile has no relief hook, but deduplication must preserve future atlas bindings.
+for (const reverse of [false, true]) {
+  const roughnessMap = makeTerrainAtlas();
+  const shared = new THREE.MeshStandardMaterial({ name: 'stone', roughnessMap });
+  shared.userData.pomDepthM = 0.03;
+  const bounds = new THREE.PlaneGeometry();
+  bounds.setAttribute(
+    POM_BOUNDS_ATTRIBUTE.toLowerCase(),
+    new THREE.Uint16BufferAttribute(new Uint16Array(16), 4, true),
+  );
+  const bounded = new THREE.Mesh(bounds, shared);
+  const unbounded = new THREE.Mesh(new THREE.PlaneGeometry(), shared);
+  const flat = new THREE.Mesh(
+    bounds,
+    new THREE.MeshStandardMaterial({ name: 'stone', roughnessMap }),
+  );
+  const shallow = new THREE.Mesh(bounds, shared.clone());
+  shallow.material.userData.pomDepthM = 0.01;
+  const meshes = [bounded, unbounded, shallow, flat];
+  const chunk = new THREE.Group().add(...(reverse ? meshes.reverse() : meshes));
+  const world = new THREE.Group().add(chunk);
+  bindWorldRootPom(chunk, world, { quality: 'mobile' });
+  deduplicateWorldMaterials(chunk, world);
+  for (const mesh of meshes)
+    assert.equal(terrainShader(mesh.material).uniforms.uAshfoxAtlasDepth, undefined);
+  updateWorldPomQuality(world, 'high');
+  assert.equal(terrainShader(bounded.material).uniforms.uAshfoxAtlasDepth?.value, 0.03);
+  assert.equal(terrainShader(unbounded.material).uniforms.uAshfoxAtlasDepth, undefined);
+  assert.equal(terrainShader(flat.material).uniforms.uAshfoxAtlasDepth, undefined);
+  assert.equal(terrainShader(shallow.material).uniforms.uAshfoxAtlasDepth?.value, 0.01);
+  for (const mesh of meshes) mesh.material.dispose();
+  bounds.dispose();
+  unbounded.geometry.dispose();
+  roughnessMap.dispose();
 }

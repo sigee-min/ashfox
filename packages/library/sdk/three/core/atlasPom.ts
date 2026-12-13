@@ -201,6 +201,12 @@ export function bindWorldAtlas(
   bindAtlasPom(material, use.options);
 }
 
+// Mobile retains atlas eligibility even while the shader hook is disabled.
+export function atlasMaterialKey(material: THREE.Material): string {
+  const depth: unknown = material.userData.pomDepthM;
+  return `${atlasUses.has(material) ? 1 : 0}:${validPomDepth(depth) ? depth : ''}`;
+}
+
 // Deduplication can reuse a cached material whose last chunk already left.
 export function shareWorldAtlas(
   source: THREE.Material,
