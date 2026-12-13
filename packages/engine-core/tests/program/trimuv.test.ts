@@ -343,6 +343,21 @@ const testHeaderDepth = (): void => {
   }
 };
 
+const testSouthHeaderBoundary = (): void => {
+  const { grid, lighting } = compileHouse();
+  const door = grid.openings.find((op) => op.kind === 'door' && op.wall === 'south')!;
+  const halfStep = 8 * Number.EPSILON;
+  for (const depth of [Number.EPSILON, halfStep])
+    assert.throws(() => new TrimProfileRegistry([customHeader(depth)]), /custom.*headerDepth/);
+
+  const profile = new TrimProfileRegistry([customHeader(halfStep * 2)]).get('custom');
+  const ctx = makeMeshCtx({ ...grid, interiors: [], openings: [door] }, lighting);
+  emitArchitecturalTrims(ctx, makeScratch(), profile);
+  const positions = ctx.batches.get('opaque', 'custom_header').positions.toArray();
+  const x = positions.filter((_, i) => i % 3 === 0);
+  assert.ok(Math.max(...x) - Math.min(...x) > 1, 'south header must span multiple blocks');
+};
+
 const testSubdivisionBudget = (): void => {
   const { grid, lighting } = compileHouse();
   const ctx = makeMeshCtx(grid, lighting);
@@ -460,6 +475,7 @@ const testSubdividedTrimAoContinuity = (): void => {
 
 const main = async (): Promise<void> => {
   testHeaderDepth();
+  testSouthHeaderBoundary();
   testSubdivisionBudget();
   testFlowerBoxFlushOnWallAndTrimRoom();
   testMultiBlockTrimUvAndNoInternalCaps();

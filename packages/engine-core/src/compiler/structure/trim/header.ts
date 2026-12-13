@@ -42,6 +42,7 @@ export const headerSection = (o: FacadeCraftSlots['opening']) => {
   }
 };
 
-export const headerAccentDepth = (depth: number): number => depth - 0.2;
-
-export const bracketArmDepth = (projection: number): number => Math.min(9.5, projection - 2);
+export const bracketArmInterval = (canopy: FacadeCraftSlots['canopy'], cap: number) =>
+  canopy.style === 'flat_cantilever'
+    ? { start: 0, end: Math.min(9, canopy.projection - 2) }
+    : { start: cap, end: Math.min(9.5, canopy.projection - 2) };

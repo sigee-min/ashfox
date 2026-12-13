@@ -75,6 +75,8 @@ export const pilasterSpecs = (
   ];
 };
 
+export const positiveWallCoordinate = (depth: number): number => 16 + depth;
+
 export const writeOutwardBoxSpec = (
   out: {
     from: [number, number, number];
@@ -100,8 +102,8 @@ export const writeOutwardBoxSpec = (
     axes: [axis, u],
     normalSign,
   } = CUBE_FACE_FRAMES[dir];
-  out.from[axis] = normalSign < 0 ? -d1 : 16 + d0;
-  out.to[axis] = normalSign < 0 ? -d0 : 16 + d1;
+  out.from[axis] = normalSign < 0 ? -d1 : positiveWallCoordinate(d0);
+  out.to[axis] = normalSign < 0 ? -d0 : positiveWallCoordinate(d1);
   out.from[u] = u0;
   out.to[u] = u1;
 };

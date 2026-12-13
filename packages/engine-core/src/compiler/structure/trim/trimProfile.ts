@@ -4,7 +4,8 @@ import { isKnownTile } from '../tiles/tileSemantics';
 import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid } from '../contract';
 import { type FacadeCraftSlots, type TrimArchKind } from './trimSlotPresets';
-import { bracketArmDepth, headerAccentDepth, headerSection } from './header';
+import { positiveWallCoordinate } from '../mesh/subvoxelTrim';
+import { bracketArmInterval, headerSection } from './header';
 import { SLOTS_BY_ARCH, applySlotOverrides } from './trimSlots';
 
 type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
@@ -145,22 +146,32 @@ const snapshotProfile = (profile: TrimProfile): TrimProfile =>
 // Half a block leaves room for the cap and the projecting canopy bracket.
 export const MAX_HEADER_DEPTH = 8;
 
+export const resolveHeaderAccent = (profile: TrimProfile) => {
+  const { opening } = profile.slots;
+  if (!opening.headerAccent || opening.headerStyle !== 'beveled_frame' || !profile.accentTile)
+    return null;
+  return { depth: opening.headerDepth - 0.2, tile: profile.accentTile, layer: profile.accentLayer };
+};
+
+// South and east translate both endpoints, which can round distinct depths to the same coordinate.
+const hasDepth = (start: number, end: number): boolean =>
+  positiveWallCoordinate(start) < positiveWallCoordinate(end);
+
 const validateHeader = (profile: TrimProfile): void => {
   const { opening, canopy } = profile.slots;
   const depth = opening.headerDepth;
   const path = `Trim profile ${profile.arch}.slots.opening.headerDepth`;
-  if (!Number.isFinite(depth) || depth <= 0 || depth > MAX_HEADER_DEPTH)
-    throw new RangeError(`${path} must be finite and in (0, ${MAX_HEADER_DEPTH}]`);
+  if (!Number.isFinite(depth) || !hasDepth(0, depth) || depth > MAX_HEADER_DEPTH)
+    throw new RangeError(
+      `${path} must be finite, representable on every wall and in (0, ${MAX_HEADER_DEPTH}]`,
+    );
   const { cap } = headerSection(opening);
-  const accent =
-    opening.headerStyle === 'beveled_frame' && profile.family === 'scifi' && profile.accentTile;
-  if (accent && cap >= headerAccentDepth(depth))
+  const accent = resolveHeaderAccent(profile);
+  if (accent && !hasDepth(cap, accent.depth))
     throw new RangeError(`${path} leaves no space for the header accent`);
-  if (
-    canopy.style !== 'none' &&
-    canopy.style !== 'flat_cantilever' &&
-    !(cap < bracketArmDepth(canopy.projection))
-  )
+  if (canopy.style === 'none') return;
+  const arm = bracketArmInterval(canopy, cap);
+  if (!hasDepth(arm.start, arm.end))
     throw new RangeError(`${path} leaves no space for the canopy bracket`);
 };
 
