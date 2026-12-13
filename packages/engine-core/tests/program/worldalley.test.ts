@@ -12,6 +12,7 @@ import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { bakeLaneCurbBorders } from '../../src/compiler/world/village/curbing';
 import { reseatVillageProps } from '../../src/compiler/world/village/dressing';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
+import { firstWallWidth } from '../../src/compiler/world/village/wallBase';
 import { wearStreets } from '../../src/compiler/world/village/streetWear';
 import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
@@ -281,6 +282,41 @@ const testSuspendedPropsKeepAnchors = (s: Settlement): void => {
     'changed columns leave wall and span elevations intact',
   );
 };
+
+// A repeated choice retains its weight. Reject array methods and count
+// indexed reads so even a first fit cannot eagerly copy the remaining choices.
+{
+  const assets = ['wall_ivy', 'grain_sacks', 'wall_ivy', 'flower_trough', 'herb_pots'] as const;
+  for (const length of [2, 3, 4, 5]) {
+    const choices = assets.slice(0, length);
+    for (let turn = 0; turn < length * 2; turn += 1) {
+      const start = turn % length;
+      const order = choices.slice(start).concat(choices.slice(0, start));
+      for (let fit = 0; fit <= length; fit += 1) {
+        const reads: number[] = [];
+        const indexed = new Proxy(choices, {
+          get(target, key) {
+            if (key === 'length') return target.length;
+            assert.match(String(key), /^\d+$/);
+            reads.push(Number(key));
+            return target[Number(key)];
+          },
+        });
+        const attempts: string[] = [];
+        const width = firstWallWidth(indexed, turn, (asset) => {
+          attempts.push(asset);
+          return attempts.length === fit + 1 ? 1.75 : 0;
+        });
+        assert.equal(width, fit < length ? 1.75 : 0);
+        assert.deepEqual(attempts, order.slice(0, fit + 1));
+        assert.deepEqual(
+          reads,
+          attempts.map((_, i) => (start + i) % length),
+        );
+      }
+    }
+  }
+}
 
 testAuthoredHairpin();
 

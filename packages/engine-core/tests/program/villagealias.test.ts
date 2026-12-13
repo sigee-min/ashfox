@@ -6,7 +6,7 @@ import {
   wrapInfillWorld,
 } from '../support/sealvillages';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import type { WorldProduct } from '../../src/compiler/world/contract';
+import type { WorldCompiledPlacement, WorldProduct } from '../../src/compiler/world/contract';
 import { assertPlacementLayout } from '../../src/compiler/world/layout';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import { infillStreetFronts } from '../../src/compiler/world/village/lots';
@@ -294,6 +294,52 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
       'distinct_settlements.ashfox',
     ),
   );
+
+  // The right lot was inserted first but the wide 90-degree lot visits the left bin first.
+  const right = makePlacement('oakford', 'right', 20);
+  const left = makePlacement('oakford', 'left', -20);
+  for (const facingDeg of [90, 270] as const) {
+    const wide = (depth: number) => ({
+      span,
+      placement: {
+        ...makePlacement('oakford', 'wide', 0).placement,
+        footprint: [2, depth] as const,
+        facingDeg,
+      },
+    });
+    assertPlacementLayout([right, left, wide(32)], 192, 'touch.ashfox');
+    assertPlacementLayout([right, left, wide(32.000001)], 192, 'epsilon.ashfox');
+    assert.throws(
+      () => assertPlacementLayout([right, left, wide(34)], 192, 'conflict.ashfox'),
+      (err: unknown) =>
+        err instanceof WorldInputError &&
+        err.detail.expected === 'place wide clear of oakford.right',
+    );
+  }
+
+  // Bounds and terrain validation read each yaw locally. Each exact pair
+  // additionally reads both yaws, so compare against isolated placements.
+  const yawReads = (count: number, step: number) => {
+    let reads = 0;
+    const lots = Array.from({ length: count }, (_, i) => {
+      const placement: WorldCompiledPlacement = {
+        ...makePlacement('oakford', String(i), 0).placement,
+        position: [(i % 64) * step - 320, 10, Math.floor(i / 64) * step - 320],
+        get facingDeg() {
+          reads += 1;
+          return 180 as const;
+        },
+      };
+      return { placement, span };
+    });
+    assertPlacementLayout(lots, 1024, 'scale.ashfox');
+    return reads;
+  };
+  const isolated = yawReads(1, 10);
+  assert.ok(yawReads(2, 8) > 2 * isolated, 'edge contact reaches the exact predicate');
+  for (const count of [2000, 4000]) {
+    assert.equal(yawReads(count, 10), count * isolated, 'no exact pairs even in shared bins');
+  }
 }
 
 console.log('villagealias tests ok');

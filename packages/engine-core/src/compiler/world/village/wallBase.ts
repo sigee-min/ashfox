@@ -93,6 +93,18 @@ const standPiece = (
   return placed ? half[0] * 2 : 0;
 };
 
+export const firstWallWidth = (
+  choices: readonly WorldPropAsset[],
+  turn: number,
+  attempt: (asset: WorldPropAsset) => number,
+): number => {
+  for (let i = 0; i < choices.length; i += 1) {
+    const width = attempt(choices[(turn + i) % choices.length]!);
+    if (width) return width;
+  }
+  return 0;
+};
+
 /** Walks along a wall, setting pieces down with uneven gaps between them. */
 const clutterRun = (
   ctx: DressingCtx,
@@ -104,10 +116,9 @@ const clutterRun = (
   const [x, z] = yardPoint(yard, run.faceM, run.from);
   let turn = Math.floor(hash2d(x, z, 701) * choices.length);
   let along = run.from + hash2d(x, z, 709) * 0.8;
+  const attempt = (asset: WorldPropAsset) => standPiece(ctx, yard, run, along, asset);
   while (along < run.to) {
-    const wide = choices
-      .map((_, i) => choices[(turn + i) % choices.length]!)
-      .reduce((got, asset) => got || standPiece(ctx, yard, run, along, asset), 0);
+    const wide = firstWallWidth(choices, turn, attempt);
     turn += 1;
     along += wide ? wide + least + hash2d(x + along, z, 719) * (most - least) : NUDGE_M;
   }
