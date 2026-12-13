@@ -155,9 +155,11 @@ alone cannot define a wave.
 
 `ik <limb>` opts one rig `ik_limb` into the solve: `foot_lock` windows are clip
 seconds inside `0s..duration`, and outside them the authored leg rotation is
-kept. A `layer` takes only `mode = base | override | additive;`, `weight`
+kept. Layer properties include `mode = base | override | additive;`, `weight`
 (`0..1`), `mask = [joint, ...]` (rig joints), and `mirror = antiphase | sync;`;
 `base` and `override` layers replace only the joint channels they animate.
+Declare at most one gait per layer. Choose a header (`layer walk : biped_walk { ... }`),
+a block (`gait biped_walk { ... }`), or an assignment (`gait = biped_walk;`).
 A `gait` layer maps its roles to rig joints with `pelvis`, `torso`, `thigh_l`,
 `shin_l`, `thigh_r`, `shin_r`, `arm_l`, `arm_r` (`= none` disables one) and its
 feet to rig `ik_limb`s with `foot_l` / `foot_r`. Cue times must lie within the
