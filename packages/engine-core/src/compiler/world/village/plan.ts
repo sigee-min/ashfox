@@ -30,7 +30,7 @@ import { fallbackBuildingDistrict } from './districts';
 import { farmPlotParcel, planFarmPlots } from './farmland';
 import { compileSettlementInfrastructure } from './infrastructure';
 import { infillStreetFronts } from './lots';
-import { plazaGradeWeight, streetLevels, type PlazaGradeArea } from './plazaGrade';
+import { createStreetProbe, plazaGradeWeight, type PlazaGradeArea } from './plazaGrade';
 import {
   failUnplaced,
   LANE_STAGES,
@@ -269,7 +269,7 @@ const siteContext = (
   plazaRadius: p.plazaRadius,
   plazaElevation,
   gradeAt,
-  streetLevelsOf: (edge) => streetLevels(edge, new Map(graph.nodes.map((n) => [n.id, n]))),
+  nearestStreet: createStreetProbe(graph, p.plazaCenter, plazaElevation),
   edges: graph.edges,
   entries,
   parcels: [],

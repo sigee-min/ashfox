@@ -32,7 +32,7 @@ import {
   type Xz,
 } from './contract';
 import type { DistrictZoning } from './districts';
-import type { StreetLevel } from './plazaGrade';
+import type { StreetProbe } from './plazaGrade';
 import { requiredWallGap } from './roles';
 import { resolveTowerStack, type ResolvedTowerStack } from './towerStack';
 
@@ -61,7 +61,7 @@ export interface SitePlanCtx {
   readonly plazaElevation: number;
   /** Level the finished ground will have at a spot before any building stands on it. */
   readonly gradeAt: (at: Xz) => number;
-  readonly streetLevelsOf: (edge: StreetEdge) => readonly StreetLevel[];
+  readonly nearestStreet: StreetProbe;
   readonly edges: readonly StreetEdge[];
   readonly entries: PlannedPlacementEntry[];
   readonly parcels: WorldCompiledParcel[];
@@ -195,24 +195,6 @@ export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejecti
   return ground.outOfBounds || ground.wet || ground.relief > maxRelief ? 'terrain' : null;
 };
 
-/** The street or plaza nearest a spot, and the level its paving will have there. */
-export const nearestStreetElevAndDist = (
-  ctx: SitePlanCtx,
-  pt: Xz,
-): { readonly dist: number; readonly elev: number } => {
-  let best = {
-    dist: Math.hypot(pt[0] - ctx.plazaCenter[0], pt[1] - ctx.plazaCenter[1]),
-    elev: ctx.plazaElevation,
-  };
-  for (const edge of ctx.edges) {
-    for (const { at, y } of ctx.streetLevelsOf(edge)) {
-      const dist = Math.hypot(pt[0] - at[0], pt[1] - at[1]);
-      if (dist < best.dist) best = { dist, elev: y };
-    }
-  }
-  return { dist: best.dist, elev: Math.round(best.elev) };
-};
-
 const footprintExtents = (
   facingDeg: number,
   fp: readonly [number, number],
@@ -249,7 +231,7 @@ export const clampPadYToStreetAndNeighbors = (
   const { facingDeg: facing, footprint: fp } = site;
   const [cx, , cz] = site.position;
   const door = doorThresholdOf([cx, cz], facing, fp, 1.5);
-  const st = nearestStreetElevAndDist(ctx, door);
+  const st = ctx.nearestStreet(door);
   const stDh = Math.max(2, Math.floor(st.dist / env.cellSize) - 2);
   let y = Math.max(st.elev - stDh, Math.min(st.elev + stDh, rawY));
   const [rw, rd] = footprintExtents(facing, fp);

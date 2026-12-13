@@ -11,6 +11,7 @@ import { assertPlacementLayout } from '../../src/compiler/world/layout';
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 import { infillStreetFronts } from '../../src/compiler/world/village/lots';
 import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
+import { createStreetProbe } from '../../src/compiler/world/village/plazaGrade';
 import type { SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
 import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -227,7 +228,17 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
       waterEdges: [],
     },
     gradeAt: () => 24,
-    streetLevelsOf: (e) => e.points.map((at) => ({ at, y: 24, halfWidth: e.width * 0.5 })),
+    nearestStreet: createStreetProbe(
+      {
+        nodes: [
+          { id: 'w', pos: [-32, 0], kind: 'junction', elevation: 24 },
+          { id: 'e', pos: [32, 0], kind: 'junction', elevation: 24 },
+        ],
+        edges: [edge],
+      },
+      [0, 0],
+      24,
+    ),
     edges: [edge],
     entries: [],
     parcels: [],

@@ -1,5 +1,6 @@
+import { indexNearestPoint2d } from '../nearestPoint';
 import type { WorldVillagePlan } from '../../../project/world/contract';
-import type { StreetEdge, StreetNode, Xz } from './contract';
+import type { StreetEdge, StreetGraphPlan, StreetNode, Xz } from './contract';
 
 export const quinticFade = (edge0: number, edge1: number, x: number): number => {
   if (edge0 === edge1) return x >= edge1 ? 1 : 0;
@@ -46,10 +47,45 @@ export const streetLevels = (
 ): readonly StreetLevel[] => {
   const [a, b] = [nodes.get(edge.fromId), nodes.get(edge.toId)];
   if (!a || !b) return [];
-  const last = Math.max(1, edge.points.length - 1);
-  return edge.points.map((at, i) => ({
+  const { points } = edge;
+  const last = Math.max(1, points.length - 1);
+  return points.map((at, i) => ({
     at,
     y: a.elevation + (b.elevation - a.elevation) * (i / last),
     halfWidth: edge.width * 0.5,
   }));
+};
+
+type GradeGraph = Pick<StreetGraphPlan, 'nodes' | 'edges'>;
+export type StreetProbe = (at: Xz) => { readonly dist: number; readonly elev: number };
+
+const indexStreetGrades = (graph: GradeGraph, center: Xz, elevation: number): StreetProbe => {
+  const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
+  // Input order breaks distance ties, with the plaza winning before any street.
+  const samples = [{ pos: center, value: elevation }];
+  for (const edge of graph.edges) {
+    for (const { at, y } of streetLevels(edge, nodes)) samples.push({ pos: at, value: y });
+  }
+  const nearest = indexNearestPoint2d(samples);
+  return (at) => {
+    const hit = nearest(at)!;
+    return { dist: hit.distance, elev: Math.round(hit.value) };
+  };
+};
+
+/** Side streets only append nodes and edges during placement. Index each queried revision once. */
+export const createStreetProbe = (
+  graph: GradeGraph,
+  center: Xz,
+  elevation: number,
+): StreetProbe => {
+  let revision: { nodes: number; edges: number; probe: StreetProbe } | undefined;
+  return (at) => {
+    const nodes = graph.nodes.length;
+    const edges = graph.edges.length;
+    if (!revision || revision.nodes !== nodes || revision.edges !== edges) {
+      revision = { nodes, edges, probe: indexStreetGrades(graph, center, elevation) };
+    }
+    return revision.probe(at);
+  };
 };

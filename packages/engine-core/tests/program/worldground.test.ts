@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { VillageTerrainEnv, Xz } from '../../src/compiler/world/village/contract';
 import { openGroundPoints } from '../../src/compiler/world/village/groundSearch';
 import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
+import { createStreetProbe } from '../../src/compiler/world/village/plazaGrade';
 import type { SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { WORLD_SETTLEMENT_RADIUS_MAX } from '../../src/project/world/limits';
@@ -79,7 +80,7 @@ const planOnFlatGround = (radius: number, x: number) => {
       waterEdges: [],
     },
     gradeAt: () => 20,
-    streetLevelsOf: () => [],
+    nearestStreet: createStreetProbe({ nodes: [], edges: [] }, center, 20),
     edges: [],
     entries: [],
     parcels: [],
