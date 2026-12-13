@@ -1,11 +1,11 @@
 ashfox 1
-module shield {
-  export surface contract ShieldSurface {
-    chart face box { coverage = opaque; }
-    chart tip box { coverage = opaque; }
-    chart rim box { coverage = opaque; }
-    chart boss box { coverage = opaque; }
-    chart grip box { coverage = opaque; }
-    material = double;
-  }
+module shield{
+export surface contract ShieldSurface{
+chart face box{}
+chart tip box{}
+chart rim box{}
+chart boss box{}
+chart grip box{}
+material=double;
+}
 }

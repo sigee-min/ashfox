@@ -19,6 +19,27 @@ npx --no-install ashfox render marker.ashfox --output marker-front.png
 The GLB is the model for your engine; the PNG is an observation of it. Static
 props do not need an idle animation. No workspace is required.
 
+## Reuse a chart style
+
+Inside a model or module, write `import "std/core/material/metal" { worn_steel, brass };`
+to bind both names directly. With `import "std/core/material/metal" as metal;`, use
+`metal.worn_steel` instead. A style can extend one parent, up to three styles in a chain.
+
+```text
+style clean : worn_steel { pattern ao = none; }
+style bright : clean { pattern gradient { to = fill.light; axis = y; } }
+```
+
+Inside a texture, `chart rim : bright { roughness = 0.3; }` overrides one field.
+Styled charts default to box layout. Use `chart badge flat : bright {}` for a plane.
+A pattern replaces the inherited pattern of that kind in place. Use `fill.shadow`,
+`fill.base` and `fill.light` in paint fields to sample the final ramp.
+
+For a single finish, write `surface paint { ... }` and `requires surface skin: paint;`.
+The compiler infers the chart layout and binary coverage for masked charts. For
+interchangeable finishes, declare a shared `surface contract` and name it after
+each surface's colon. Contract coverage defaults to `opaque`.
+
 ## Understand what to edit
 
 | Declaration        | Change it to…                                                                                                |
@@ -39,13 +60,13 @@ for shared design variables and exact resize relationships.
 
 ## Reference examples by profile
 
-| Profile     | Example                                              | What it demonstrates                                                                                                                     |
-| ----------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox` | Paired idle and fishing clips on one skeleton |
-| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox` | Separate finish module and mirrored limbs |
-| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox` | Fin motion around local pivots |
-| `prop` | `docs/showcase/assets/models/orchard_automaton.ashfox` | Articulated harvesting mechanism |
-| `prop` | `docs/showcase/assets/models/clockwork_tram.ashfox` | Movement above a rigid carriage |
+| Profile    | Example                                                | What it demonstrates                          |
+| ---------- | ------------------------------------------------------ | --------------------------------------------- |
+| `creature` | `docs/showcase/assets/models/tideline_heron.ashfox`    | Paired idle and fishing clips on one skeleton |
+| `creature` | `docs/showcase/assets/models/climbing_gecko.ashfox`    | Separate finish module and mirrored limbs     |
+| `creature` | `docs/showcase/assets/models/gliding_ray.ashfox`       | Fin motion around local pivots                |
+| `prop`     | `docs/showcase/assets/models/orchard_automaton.ashfox` | Articulated harvesting mechanism              |
+| `prop`     | `docs/showcase/assets/models/clockwork_tram.ashfox`    | Movement above a rigid carriage               |
 
 Standard library kits under `std/model/` also provide `rig/{biped,quadruped,winged,winged_quadruped,slime,mushroom}`, `motion/{humanoid/*,quadruped,winged,monster_cute,nature}`, `armor/{helm,cuirass,shield}`, `weapon/{sword,axe,bow,staff,shield,polearm,dagger}`, and `nature/{foliage,rock}` — inspect them via `ashfox library std list model`.
 

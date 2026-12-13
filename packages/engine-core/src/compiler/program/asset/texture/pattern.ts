@@ -112,7 +112,12 @@ const withinPatternBounds = (
 const readPatternProperties = (
   statement: PatternStatement,
   report: TextureReporter,
-): Readonly<Record<'paint' | 'scale' | 'density' | 'phase', ProgramProperty>> | null => {
+): Readonly<{
+  paint: ProgramProperty;
+  density: ProgramProperty;
+  scale: ProgramProperty | undefined;
+  phase: ProgramProperty | undefined;
+}> | null => {
   const entries = properties(
     statement.properties,
     Object.keys(modelSchemas.patterns.blotch!.fields),
@@ -125,7 +130,7 @@ const readPatternProperties = (
   const scale = entries.get('scale');
   const density = entries.get('density');
   const phase = entries.get('phase');
-  if (paint === undefined || scale === undefined || density === undefined || phase === undefined) {
+  if (paint === undefined || density === undefined) {
     report.report(
       statement.span,
       'asset.texture.missing-property',
@@ -152,16 +157,20 @@ const readPatternSettings = (
     propertyIssue(report),
     fields.paint.span,
   );
-  const scaleValue = readTexelScale(fields.scale.value, context, report, fields.scale.span);
+  const scaleValue = !fields.scale
+    ? ([1, 1, 1] as const)
+    : readTexelScale(fields.scale.value, context, report, fields.scale.span);
   const densityValue = readRatioValue(fields.density.value, context, report, fields.density.span);
-  const phaseValue = readInteger(
-    fields.phase.value,
-    context,
-    'plain',
-    report.path,
-    propertyIssue(report),
-    fields.phase.span,
-  );
+  const phaseValue = !fields.phase
+    ? 0n
+    : readInteger(
+        fields.phase.value,
+        context,
+        'plain',
+        report.path,
+        propertyIssue(report),
+        fields.phase.span,
+      );
   if (selected === null || scaleValue === null || densityValue === null || phaseValue === null) {
     return null;
   }

@@ -1,97 +1,86 @@
 ashfox 1
-module goblin {
-  export surface contract GoblinFaceSurface {
-    chart neutral flat { coverage = binary; }
-    chart blink flat { coverage = binary; }
-    chart fierce flat { coverage = binary; }
-    chart hurt flat { coverage = binary; }
-    material = cutout;
-  }
-
-  export surface goblin_fierce: GoblinFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        skin = (#3c5c22, #6f9c3b, #a7cf5e);
-        skin_dark = (#2c441a, #50752b, #7ea644);
-        eye = #b88b2e;
-        glint = #f2ead8;
-        pupil = #211a14;
-        hurt_red = #c44444;
-      }
-      stamp face_neutral {
-        size = (10px, 3px);
-        rect skin_dark { x = 1px; y = 0px; width = 3px; height = 1px; mirror = x; fill = skin_dark; }
-        dot pupil { at = (0px, 1px); mirror = x; fill = pupil; }
-        dot glint { at = (1px, 1px); mirror = x; fill = glint; }
-        dot eye { at = (2px, 1px); mirror = x; fill = eye; }
-        rect pupil_2 { x = 3px; y = 1px; width = 1px; height = 2px; mirror = x; fill = pupil; }
-        dot pupil_3 { at = (1px, 2px); mirror = x; fill = pupil; }
-        dot skin_dark_2 { at = (2px, 2px); mirror = x; fill = skin_dark; }
-      }
-      stamp face_blink {
-        size = (10px, 3px);
-        rect pupil { x = 1px; y = 2px; width = 3px; height = 1px; mirror = x; fill = pupil; }
-      }
-      stamp face_fierce {
-        size = (10px, 3px);
-        rect skin_dark { x = 0px; y = 0px; width = 2px; height = 1px; mirror = x; fill = skin_dark; }
-        dot pupil { at = (1px, 1px); mirror = x; fill = pupil; }
-        dot eye { at = (2px, 1px); fill = eye; }
-        dot glint { at = (3px, 1px); fill = glint; }
-        rect pupil_2 { x = 4px; y = 1px; width = 2px; height = 1px; fill = pupil; }
-        dot eye_2 { at = (6px, 1px); fill = eye; }
-        dot glint_2 { at = (7px, 1px); fill = glint; }
-        rect hurt_red { x = 1px; y = 2px; width = 7px; height = 1px; fill = hurt_red; }
-        dot pupil_3 { at = (8px, 2px); fill = pupil; }
-      }
-      stamp face_hurt {
-        size = (10px, 3px);
-        rect skin_dark { x = 1px; y = 0px; width = 2px; height = 1px; mirror = x; fill = skin_dark; }
-        dot pupil { at = (0px, 1px); mirror = x; fill = pupil; }
-        dot pupil_2 { at = (3px, 1px); mirror = x; fill = pupil; }
-        rect hurt_red { x = 1px; y = 2px; width = 2px; height = 1px; mirror = x; fill = hurt_red; }
-      }
-      chart neutral flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1.5px; height = 1.5px; }
-          rect panel2 { mirror = x; x = 0.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp face_neutral { at = (1px, 2px); protect = true; }
-      }
-      chart blink flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 2px; width = 1.5px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp face_blink { at = (1px, 2px); protect = true; }
-      }
-      chart fierce flat {
-        mask {
-          rect panel1 { mirror = y; x = 1px; y = 1.5px; width = 4px; height = 0.5px; }
-          rect panel2 { mirror = x; x = 0.5px; y = 1px; width = 1px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp face_fierce { at = (1px, 2px); protect = true; }
-      }
-      chart hurt flat {
-        mask {
-          rect panel1 { mirror = x; x = 1px; y = 1px; width = 1px; height = 0.5px; }
-          rect panel2 { mirror = x; x = 1px; y = 2px; width = 1px; height = 0.5px; }
-          rect panel3 { mirror = x; x = 0.5px; y = 1.5px; width = 0.5px; height = 0.5px; }
-          rect panel4 { mirror = x; x = 2px; y = 1.5px; width = 0.5px; height = 0.5px; }
-        }
-        fill = skin;
-        stamp face_hurt { at = (1px, 2px); protect = true; }
-      }
-      grain soft { seed = 4111; }
-      tone painterly;
-    }
-  }
+module goblin{
+style expression{fill=skin;}
+export surface goblin_fierce{
+material=cutout;
+texture atlas{
+density=2;
+atlas=(128px,128px);
+background=void;
+background_alpha=0;
+palette{
+void=#000000;
+skin=(#3c5c22,#6f9c3b,#a7cf5e);
+skin_dark=(#2c441a,#50752b,#7ea644);
+eye=#b88b2e;
+glint=#f2ead8;
+pupil=#211a14;
+hurt_red=#c44444;
+}
+stamp face_neutral{
+size=(10px,3px);
+rect skin_dark{x=1px;y=0px;width=3px;height=1px;mirror=x;fill=skin_dark;}
+dot pupil{at=(0px,1px);mirror=x;fill=pupil;}
+dot glint{at=(1px,1px);mirror=x;fill=glint;}
+dot eye{at=(2px,1px);mirror=x;fill=eye;}
+rect pupil_2{x=3px;y=1px;width=1px;height=2px;mirror=x;fill=pupil;}
+dot pupil_3{at=(1px,2px);mirror=x;fill=pupil;}
+dot skin_dark_2{at=(2px,2px);mirror=x;fill=skin_dark;}
+}
+stamp face_blink{
+size=(10px,3px);
+rect pupil{x=1px;y=2px;width=3px;height=1px;mirror=x;fill=pupil;}
+}
+stamp face_fierce{
+size=(10px,3px);
+rect skin_dark{x=0px;y=0px;width=2px;height=1px;mirror=x;fill=skin_dark;}
+dot pupil{at=(1px,1px);mirror=x;fill=pupil;}
+dot eye{at=(2px,1px);fill=eye;}
+dot glint{at=(3px,1px);fill=glint;}
+rect pupil_2{x=4px;y=1px;width=2px;height=1px;fill=pupil;}
+dot eye_2{at=(6px,1px);fill=eye;}
+dot glint_2{at=(7px,1px);fill=glint;}
+rect hurt_red{x=1px;y=2px;width=7px;height=1px;fill=hurt_red;}
+dot pupil_3{at=(8px,2px);fill=pupil;}
+}
+stamp face_hurt{
+size=(10px,3px);
+rect skin_dark{x=1px;y=0px;width=2px;height=1px;mirror=x;fill=skin_dark;}
+dot pupil{at=(0px,1px);mirror=x;fill=pupil;}
+dot pupil_2{at=(3px,1px);mirror=x;fill=pupil;}
+rect hurt_red{x=1px;y=2px;width=2px;height=1px;mirror=x;fill=hurt_red;}
+}
+chart neutral flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1px;width=1.5px;height=1.5px;}
+rect panel2{mirror=x;x=0.5px;y=1.5px;width=0.5px;height=0.5px;}
+}
+stamp face_neutral{at=(1px,2px);protect=true;}
+}
+chart blink flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=2px;width=1.5px;height=0.5px;}
+}
+stamp face_blink{at=(1px,2px);protect=true;}
+}
+chart fierce flat:expression{
+mask{
+rect panel1{mirror=y;x=1px;y=1.5px;width=4px;height=0.5px;}
+rect panel2{mirror=x;x=0.5px;y=1px;width=1px;height=0.5px;}
+}
+stamp face_fierce{at=(1px,2px);protect=true;}
+}
+chart hurt flat:expression{
+mask{
+rect panel1{mirror=x;x=1px;y=1px;width=1px;height=0.5px;}
+rect panel2{mirror=x;x=1px;y=2px;width=1px;height=0.5px;}
+rect panel3{mirror=x;x=0.5px;y=1.5px;width=0.5px;height=0.5px;}
+rect panel4{mirror=x;x=2px;y=1.5px;width=0.5px;height=0.5px;}
+}
+stamp face_hurt{at=(1px,2px);protect=true;}
+}
+grain soft{seed=4111;}
+tone painterly;
+}
+}
 }

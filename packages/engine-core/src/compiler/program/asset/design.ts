@@ -1,3 +1,5 @@
+import { validateBindings, directNames } from './imports';
+import { isFillTone } from './texture/inline';
 import { isSlotField } from '../../../project/program/asset/geometryKinds';
 import { freeze } from '../../../immutable';
 import type {
@@ -23,6 +25,7 @@ interface DesignOwner {
 
 interface DesignState {
   readonly owners: Map<string, Map<string, DesignOwner>>;
+  readonly direct: Map<string, Set<string>>;
   readonly nonDesign: Map<string, Set<string>>;
   readonly imports: Map<string, Map<string, string>>;
   readonly cached: Map<AssetDesignField, AssetValue | null>;
@@ -133,6 +136,8 @@ const collectFileOwners = (file: WorkspaceCompilationFile, state: DesignState): 
       nonDesign.add(declaration.id);
     }
   }
+  const direct = directNames(file);
+  state.direct.set(file.identity.key, direct);
   const fileImports = state.imports.get(file.identity.key);
   for (const [name, owner] of local) {
     if (fileImports?.has(name)) {
@@ -169,6 +174,9 @@ const resolveDesignOwner = (
   const local = state.owners.get(file.identity.key)?.get(segments[0]!);
   if (local !== undefined) return { owner: local, fieldIndex: 1, local: true };
   const targetKey = state.imports.get(file.identity.key)?.get(segments[0]!);
+  if (targetKey && state.direct.get(file.identity.key)?.has(segments[0]!)) {
+    return { owner: state.owners.get(targetKey)?.get(segments[0]!), fieldIndex: 1, local: false };
+  }
   if (isImportedNonDesign(state, targetKey, segments)) {
     return { owner: undefined, fieldIndex: 2, local: false };
   }
@@ -230,6 +238,7 @@ const resolveDesignReference = (
 ): ProgramExpr | null => {
   const name = referenceName(expression);
   if (name === null || !name.includes('.')) return null;
+  if (isFillTone(name)) return null;
   const target = lookupDesignField(state, file, name, expression.span);
   if (target === null) return null;
   const value = evaluateDesignField(state, target.owner, target.field);
@@ -455,6 +464,7 @@ export const elaborateAssetDesigns = (
   const files = new Map(closure.files.map((file) => [file.identity.key, file]));
   const state: DesignState = {
     owners: new Map(),
+    direct: new Map(),
     nonDesign: new Map(),
     imports: buildImports(closure),
     cached: new Map(),
@@ -464,6 +474,8 @@ export const elaborateAssetDesigns = (
     fields: 0,
   };
   for (const file of closure.files) collectFileOwners(file, state);
+  for (const file of closure.files)
+    validateBindings(file, files, state.imports.get(file.identity.key), issue);
   for (const local of state.owners.values()) {
     for (const owner of local.values()) evaluateOwnerDesigns(state, owner);
   }

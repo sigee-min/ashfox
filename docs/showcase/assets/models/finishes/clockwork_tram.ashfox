@@ -1,66 +1,42 @@
 ashfox 1
-module clockwork_tram_finish {
-  export surface contract HeroFinish {
-    material = opaque;
-    chart deck box { coverage = opaque; }
-    chart sill box { coverage = opaque; }
-    chart stripe box { coverage = opaque; }
-    chart post box { coverage = opaque; }
-    chart aft box { coverage = opaque; }
-    chart mid box { coverage = opaque; }
-    chart seat box { coverage = opaque; }
-    chart roof box { coverage = opaque; }
-    chart cap box { coverage = opaque; }
-    chart lamp box { coverage = opaque; }
-    chart buffer box { coverage = opaque; }
-    chart sign box { coverage = opaque; }
-    chart route box { coverage = opaque; }
-    chart forward_wheel box { coverage = opaque; }
-    chart forward_hub box { coverage = opaque; }
-    chart forward_spoke box { coverage = opaque; }
-    chart rear_wheel box { coverage = opaque; }
-    chart rear_hub box { coverage = opaque; }
-    chart rear_spoke box { coverage = opaque; }
-    chart armature box { coverage = opaque; }
-    chart bracket box { coverage = opaque; }
-    chart shoe box { coverage = opaque; }
+module clockwork_tram_finish{
+import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_band,polished_trim};
+export surface hero_paint{
+ material=opaque;
+ texture atlas{
+  density=2;background=ink;background_alpha=255;
+  palette{
+   ink=ramp(#303446,cool);
+   coat=ramp(#ae3435,organic);
+   light=ramp(#ffe19d,warm);
+   trim=ramp(#c18743,metal);
+   signal=ramp(#ff9c26,vivid);
+   shade=ramp(#306273,stone);
   }
-  export surface hero_paint: HeroFinish {
-    material = opaque;
-    texture atlas {
-      density = 2; background = ink; background_alpha = 255;
-      palette {
-        ink = ramp(#303446, cool);
-        coat = ramp(#ae3435, organic);
-        light = ramp(#ffe19d, warm);
-        trim = ramp(#c18743, metal);
-        signal = ramp(#ff9c26, vivid);
-        shade = ramp(#306273, stone);
-      }
-      chart deck box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart sill box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart stripe box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart post box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart aft box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart mid box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart seat box { fill = shade; grain = soft; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart roof box { fill = coat; grain = clustered; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart cap box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart lamp box { fill = signal; grain = none; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart buffer box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart sign box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart route box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart forward_wheel box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart forward_hub box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = all; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart forward_spoke box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart rear_wheel box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart rear_hub box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = all; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart rear_spoke box { fill = light; grain = soft; pattern border { paint = trim; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = coat; width = 1px; edges = top; } } }
-      chart armature box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      chart bracket box { fill = ink; grain = soft; pattern border { paint = shade; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } face up { pattern border { paint = light; width = 1px; edges = top; } } }
-      chart shoe box { fill = trim; roughness = 0.28; metallic = 0.76; grain = brushed; pattern border { paint = light; width = 1px; edges = bottom; } pattern ao { strength = 0.36; radius = 0.7u; } }
-      tone painterly;
-      grain soft { seed = 43; }
-    }
-  }
+  chart deck:enamel_ink{}
+  chart sill:enamel_coat{}
+  chart stripe:polished_trim{}
+  chart post:enamel_light{}
+  chart aft:enamel_light{}
+  chart mid:enamel_coat{}
+  chart seat:enamel_shade{}
+  chart roof:enamel_coat{}
+  chart cap:enamel_light{}
+  chart lamp:enamel_signal{}
+  chart buffer:polished_trim{}
+  chart sign:enamel_ink{}
+  chart route:enamel_light{}
+  chart forward_wheel:enamel_ink{}
+  chart forward_hub:polished_band{}
+  chart forward_spoke:enamel_light{}
+  chart rear_wheel:enamel_ink{}
+  chart rear_hub:polished_band{}
+  chart rear_spoke:enamel_light{}
+  chart armature:polished_trim{}
+  chart bracket:enamel_ink{}
+  chart shoe:polished_trim{}
+  tone painterly;
+  grain soft{seed=43;}
+ }
+}
 }

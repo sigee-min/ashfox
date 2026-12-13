@@ -1,11 +1,12 @@
+import { directNames } from './imports';
 import type { AssetDeclaration, AssetQualifiedName } from '../../../project/program/asset/contract';
 import { visitGeometry } from './geometryVisit';
 import type {
   ProgramChartStatement,
   ProgramExpr,
   ProgramProperty,
-  ProgramTextureDecl,
-  ProgramTextureStatement,
+  SourceTexture,
+  SourceStatement,
 } from '../../../project/program/syntax/contract';
 import type { WorkspaceCompilationFile } from '../../../project/workspace/closure';
 import { parseHooksSource } from '../../../hooks/parse';
@@ -18,6 +19,7 @@ export const declarationKey = (
 ): string => [fileKey, kind, id].join('\u0000');
 
 interface FileRefSet {
+  readonly direct: ReadonlySet<string>;
   readonly aliases: Set<string>;
   readonly dependencies: Set<string>;
   readonly localKey: string;
@@ -39,7 +41,7 @@ const recordDottedRef = (name: string, refs: FileRefSet): void => {
   const [head = '', member] = name.split('.', 2);
   const target = refs.fileImports.get(head);
   if (target !== undefined) refs.aliases.add(head);
-  const id = target === undefined ? head : member;
+  const id = target === undefined || refs.direct.has(head) ? head : member;
   const key = id && refs.symbols.get(target ?? refs.localKey)?.get(id);
   if (key) refs.dependencies.add(key);
 };
@@ -101,9 +103,8 @@ const walkQName = (
   refs: FileRefSet,
 ): string | undefined => {
   if (!qname) return;
-  if (qname.segments.length === 1) return refs.localKey;
-  if (qname.segments.length !== 2) return;
   const alias = qname.segments[0]!;
+  if (qname.segments.length === 1 && !refs.direct.has(alias)) return refs.localKey;
   const target = refs.fileImports.get(alias);
   if (target !== undefined) refs.aliases.add(alias);
   return target;
@@ -141,27 +142,38 @@ const CHART_STMT_WALKERS: Readonly<Record<ProgramChartStatement['kind'], ChartSt
   }),
 };
 
-type TextureStmtWalker = (stmt: ProgramTextureStatement, refs: FileRefSet) => void;
+const walkBody = (
+  body: import('../../../project/program/syntax/contract').ChartBody,
+  refs: FileRefSet,
+) => {
+  const file = walkQName(body.parent, refs);
+  if (file && body.parent) {
+    const key = refs.symbols.get(file)?.get(body.parent.segments.at(-1)!);
+    if (key) refs.dependencies.add(key);
+  }
+  walkChartStmts(body.statements, refs);
+};
+type TextureStmtWalker = (stmt: SourceStatement, refs: FileRefSet) => void;
 
 const textureWalker =
-  <K extends ProgramTextureStatement['kind']>(
-    walk: (stmt: Extract<ProgramTextureStatement, { readonly kind: K }>, refs: FileRefSet) => void,
+  <K extends SourceStatement['kind']>(
+    walk: (stmt: Extract<SourceStatement, { readonly kind: K }>, refs: FileRefSet) => void,
   ): TextureStmtWalker =>
   (stmt, refs) =>
-    walk(stmt as Extract<ProgramTextureStatement, { readonly kind: K }>, refs);
+    walk(stmt as Extract<SourceStatement, { readonly kind: K }>, refs);
 
-const TEXTURE_STMT_WALKERS: Readonly<Record<ProgramTextureStatement['kind'], TextureStmtWalker>> = {
+const TEXTURE_STMT_WALKERS: Readonly<Record<SourceStatement['kind'], TextureStmtWalker>> = {
   property: textureWalker<'property'>((stmt, refs) => walkExpr(stmt.value, refs)),
   palette: textureWalker<'palette'>((stmt, refs) => walkProps(stmt.properties, refs)),
   'stamp-decl': textureWalker<'stamp-decl'>((stmt, refs) => {
     if (stmt.source.kind === 'reference') walkQName(stmt.source.target, refs);
   }),
-  chart: textureWalker<'chart'>((stmt, refs) => walkChartStmts(stmt.statements, refs)),
+  chart: textureWalker<'chart'>(walkBody),
   grain: textureWalker<'grain'>((stmt, refs) => walkExpr(stmt.seed?.value, refs)),
   tone: noop,
 };
 
-const walkTexture = (texture: ProgramTextureDecl | null, refs: FileRefSet): void => {
+const walkTexture = (texture: SourceTexture | null, refs: FileRefSet): void => {
   if (!texture) return;
   for (const stmt of texture.statements) TEXTURE_STMT_WALKERS[stmt.kind](stmt, refs);
 };
@@ -346,6 +358,7 @@ const DECL_WALKERS: Readonly<Record<AssetDeclaration['kind'], DeclWalker>> = {
   }),
   'rig-contract': declWalker<'rig-contract'>(walkRigContract),
   skeleton: declWalker<'skeleton'>(walkSkeleton),
+  style: declWalker<'style'>(walkBody),
   mask: noop,
   stamp: noop,
   'surface-contract': declWalker<'surface-contract'>(walkSurfaceContract),
@@ -362,9 +375,11 @@ export const collectFileRefs = (
   dependencies: Map<string, ReadonlySet<string>>,
 ): ReadonlySet<string> => {
   const localKey = file.identity.key;
+  const direct = directNames(file);
   const aliases = new Set<string>();
   for (const decl of file.unit.declarations) {
     const refs: FileRefSet = {
+      direct,
       aliases,
       dependencies: new Set(),
       localKey,

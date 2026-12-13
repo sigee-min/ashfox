@@ -1,17 +1,15 @@
 ashfox 1
-module mushroom {
-  export rig contract MushroomRig {
-    joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint stem { parent = root; role = body; channels = (position, rotation, scale); }
-    joint cap { parent = stem; role = head; channels = (position, rotation, scale); }
-
-    chain spine = [root, stem, cap];
-    anchor cap_apex { joint = cap; offset = (0u, 6u, 0u); }
-  }
-
-  export skeleton MushroomSkeleton implements MushroomRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind stem { parent_origin = (0u, 1u, 0u); }
-    bind cap { parent_origin = (0u, 6u, 0u); }
-  }
+module mushroom{
+export rig contract MushroomRig{
+joint root{parent=none;role=root;channels=(position,rotation,scale);}
+joint stem{parent=root;role=body;channels=(position,rotation,scale);}
+joint cap{parent=stem;role=head;channels=(position,rotation,scale);}
+chain spine=[root,stem,cap];
+anchor cap_apex{joint=cap;offset=(0,6u,0);}
+}
+export skeleton MushroomSkeleton implements MushroomRig{
+bind root{parent_origin=(0,0,0);}
+bind stem{parent_origin=(0,1u,0);}
+bind cap{parent_origin=(0,6u,0);}
+}
 }

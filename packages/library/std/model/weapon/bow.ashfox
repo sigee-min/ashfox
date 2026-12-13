@@ -1,84 +1,78 @@
 ashfox 1
-module bow {
-  import "std/model/rig/biped" as biped;
-
-  export rig contract BowRig {
-    joint root { parent = none; role = root; channels = (position, rotation); }
-    joint upper_limb { parent = root; role = prop; channels = rotation; }
-    joint lower_limb { parent = root; role = prop; channels = rotation; }
-    joint string_upper { parent = upper_limb; role = prop; channels = (position, rotation, scale); }
-    joint string_lower { parent = lower_limb; role = prop; channels = (position, rotation, scale); }
-    joint arrow { parent = root; role = prop; channels = (position, rotation); }
-
-    anchor bow_grip { joint = root; offset = (0u, 0u, 0u); }
-    anchor nock_point { joint = arrow; offset = (0u, 0u, 2.25u); }
-    anchor arrow_tip { joint = arrow; offset = (0u, 0u, -15.75u); }
-
-    socket grip: biped.HandGrip {
-      joint = root;
-      capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    }
-  }
-
-  export skeleton BowSkeleton implements BowRig {
-    bind root { parent_origin = (0u, 0u, 0u); }
-    bind upper_limb { parent_origin = (0u, 4u, -0.5u); }
-    bind lower_limb { parent_origin = (0u, -4u, -0.5u); }
-    bind string_upper { parent_origin = (0u, 5u, 2.65u); }
-    bind string_lower { parent_origin = (0u, -5u, 2.65u); }
-    bind arrow { parent_origin = (0u, 0u, 0u); }
-  }
-
-  export surface contract ShortBowSurface {
-    chart grip box { coverage = opaque; }
-    chart riser box { coverage = opaque; }
-    chart limb box { coverage = opaque; }
-    chart tip box { coverage = opaque; }
-    chart string box { coverage = opaque; }
-    chart shaft box { coverage = opaque; }
-    chart fletch box { coverage = opaque; }
-    chart head box { coverage = opaque; }
-    material = double;
-  }
-
-  export component BowBody(param draw_scale : ratio = 1.0) {
-    requires rig skeleton: BowRig;
-    requires surface skin: ShortBowSurface;
-    bind bone root to skeleton.root;
-    bind bone upper_limb to skeleton.upper_limb;
-    bind bone lower_limb to skeleton.lower_limb;
-    bind bone string_upper to skeleton.string_upper;
-    bind bone string_lower to skeleton.string_lower;
-    bind bone arrow to skeleton.arrow;
-    geometry {
-      bone root {
-        cube grip_wrap { origin = (-1.5u, -2u, -2u); size = (3u, 4u, 2u); surface = skin.grip; }
-        cube riser_upper { origin = (-1u, 2u, -2u); size = (2u, 2u, 2u); pivot = (0u, 2u, -1u); rotation = (-10deg, 0deg, 0deg); surface = skin.riser; }
-        cube riser_lower { origin = (-1u, -4u, -2u); size = (2u, 2u, 2u); pivot = (0u, -2u, -1u); rotation = (10deg, 0deg, 0deg); surface = skin.riser; }
-        bone upper_limb {
-          taper limb_top { origin = (-1u, 4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
-          cube upper_nock { origin = (-1u, 8.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, 4u, -0.5u); rotation = (18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
-          bone string_upper {
-            cube string_top { origin = (-0.5u, 0u, 2.25u); size = (1u, 9u, 1u); surface = skin.string; }
-          }
-        }
-        bone lower_limb {
-          taper limb_bot { origin = (-1u, -4u, -1.5u); size = (2u, 5u, 2u); top_scale = (0.65, 0.65); axis = y; pivot = (0u, -4u, -0.5u); rotation = (180deg - 18deg * draw_scale, 0deg, 0deg); surface = skin.limb; }
-          cube lower_nock { origin = (-1u, -10.5u, -0.5u); size = (2u, 2u, 2u); pivot = (0u, -4u, -0.5u); rotation = (-18deg * draw_scale, 0deg, 0deg); surface = skin.tip; }
-          bone string_lower {
-            cube string_bot { origin = (-0.5u, -9u, 2.25u); size = (1u, 9u, 1u); surface = skin.string; }
-          }
-        }
-        bone arrow {
-          cube arrow_shaft { origin = (-0.5u, -0.5u, -12.75u); size = (1u, 1u, 15u); surface = skin.shaft; }
-          cube fletch_v { origin = (-0.5u, 0.5u, 0.25u); size = (1u, 1u, 2u); surface = skin.fletch; }
-          cube fletch_v_opp { origin = (-0.5u, -1.5u, 0.25u); size = (1u, 1u, 2u); surface = skin.fletch; }
-          cube fletch_h { origin = (-0.5u, 0.5u, 0.25u); size = (1u, 1u, 2u); pivot = (0u, 0u, 0.75u); rotation = (0deg, 0deg, 90deg); surface = skin.fletch; }
-          cube fletch_h_opp { origin = (-0.5u, -1.5u, 0.25u); size = (1u, 1u, 2u); pivot = (0u, 0u, 0.75u); rotation = (0deg, 0deg, 90deg); surface = skin.fletch; }
-          taper broadhead { origin = (-1u, -1u, -15.75u); size = (2u, 2u, 3u); top_scale = (0.12, 0.12); axis = z; pivot = (0u, 0u, -14.25u); rotation = (0deg, 180deg, 0deg); surface = skin.head; }
-        }
-      }
-    }
-  }
+module bow{
+import "std/model/rig/biped" as biped;
+export rig contract BowRig{
+joint root{parent=none;role=root;channels=(position,rotation);}
+joint upper_limb{parent=root;role=prop;channels=rotation;}
+joint lower_limb{parent=root;role=prop;channels=rotation;}
+joint string_upper{parent=upper_limb;role=prop;channels=(position,rotation,scale);}
+joint string_lower{parent=lower_limb;role=prop;channels=(position,rotation,scale);}
+joint arrow{parent=root;role=prop;channels=(position,rotation);}
+anchor bow_grip{joint=root;offset=(0,0,0);}
+anchor nock_point{joint=arrow;offset=(0,0,2.25u);}
+anchor arrow_tip{joint=arrow;offset=(0,0,-15.75u);}
+socket grip:biped.HandGrip{
+joint=root;
+capacity=one;
+frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+}
+}
+export skeleton BowSkeleton implements BowRig{
+bind root{parent_origin=(0,0,0);}
+bind upper_limb{parent_origin=(0,4u,-0.5u);}
+bind lower_limb{parent_origin=(0,-4u,-0.5u);}
+bind string_upper{parent_origin=(0,5u,2.65u);}
+bind string_lower{parent_origin=(0,-5u,2.65u);}
+bind arrow{parent_origin=(0,0,0);}
+}
+export surface contract ShortBowSurface{
+chart grip box{}
+chart riser box{}
+chart limb box{}
+chart tip box{}
+chart string box{}
+chart shaft box{}
+chart fletch box{}
+chart head box{}
+material=double;
+}
+export component BowBody(param draw_scale:ratio=1.0){
+requires rig skeleton:BowRig;
+requires surface skin:ShortBowSurface;
+bind bone root to skeleton.root;
+bind bone upper_limb to skeleton.upper_limb;
+bind bone lower_limb to skeleton.lower_limb;
+bind bone string_upper to skeleton.string_upper;
+bind bone string_lower to skeleton.string_lower;
+bind bone arrow to skeleton.arrow;
+geometry{
+bone root{
+cube grip_wrap{origin=(-1.5u,-2u,-2u);size=(3u,4u,2u);surface=skin.grip;}
+cube riser_upper{origin=(-1u,2u,-2u);size=(2u,2u,2u);pivot=(0,2u,-1u);rotation=(-10deg,0,0);surface=skin.riser;}
+cube riser_lower{origin=(-1u,-4u,-2u);size=(2u,2u,2u);pivot=(0,-2u,-1u);rotation=(10deg,0,0);surface=skin.riser;}
+bone upper_limb{
+taper limb_top{origin=(-1u,4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,4u,-0.5u);rotation=(18deg*draw_scale,0,0);surface=skin.limb;}
+cube upper_nock{origin=(-1u,8.5u,-0.5u);size=(2u,2u,2u);pivot=(0,4u,-0.5u);rotation=(18deg*draw_scale,0,0);surface=skin.tip;}
+bone string_upper{
+cube string_top{origin=(-0.5u,0,2.25u);size=(1u,9u,1u);surface=skin.string;}
+}
+}
+bone lower_limb{
+taper limb_bot{origin=(-1u,-4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,-4u,-0.5u);rotation=(180deg - 18deg*draw_scale,0,0);surface=skin.limb;}
+cube lower_nock{origin=(-1u,-10.5u,-0.5u);size=(2u,2u,2u);pivot=(0,-4u,-0.5u);rotation=(-18deg*draw_scale,0,0);surface=skin.tip;}
+bone string_lower{
+cube string_bot{origin=(-0.5u,-9u,2.25u);size=(1u,9u,1u);surface=skin.string;}
+}
+}
+bone arrow{
+cube arrow_shaft{origin=(-0.5u,-0.5u,-12.75u);size=(1u,1u,15u);surface=skin.shaft;}
+cube fletch_v{origin=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
+cube fletch_v_opp{origin=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
+cube fletch_h{origin=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotation=(0,0,90deg);surface=skin.fletch;}
+cube fletch_h_opp{origin=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotation=(0,0,90deg);surface=skin.fletch;}
+taper broadhead{origin=(-1u,-1u,-15.75u);size=(2u,2u,3u);top_scale=(0.12,0.12);axis=z;pivot=(0,0,-14.25u);rotation=(0,180deg,0);surface=skin.head;}
+}
+}
+}
+}
 }

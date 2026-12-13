@@ -268,3 +268,79 @@ if (!incompatible.ok)
     incompatible.diagnostics.some((d) => d.code === 'asset.texture.resolution-mismatch'),
     JSON.stringify(incompatible.diagnostics),
   );
+
+// Styles are erased before texture planning. A component can require a single surface directly.
+const inferred = autoPackedSource('normal')
+  .replace(/surface contract Skin [\s\S]*?surface coat: Skin/, 'surface coat')
+  .replace('skin: Skin', 'skin: coat');
+const styled = (styles: string, parent: string, body = '') =>
+  compileSingle(
+    inferred
+      .replace('surface coat {', styles + ' surface coat {')
+      .replace('chart body box { fill = coat; }', 'chart body : ' + parent + ' { ' + body + ' }'),
+  );
+const baseStyle = 'style Base { fill=coat; pattern ao { strength=0.4;radius=0.8u; } }';
+const variants = styled(
+  baseStyle + ' style Second:Base { fill=crest; } style Third:Second { pattern ao=none; }',
+  'Third',
+  'fill=coat;',
+);
+assert.equal(variants.ok, true, variants.ok ? '' : JSON.stringify(variants.diagnostics));
+if (
+  variants.ok &&
+  normal.ok &&
+  variants.products[0]?.kind === 'model' &&
+  normal.products[0]?.kind === 'model'
+) {
+  assert.equal(
+    Object.values(variants.products[0].model.textures)[0]!.source.contentHash,
+    Object.values(normal.products[0].model.textures)[0]!.source.contentHash,
+  );
+}
+const paint = styled(
+  'style Steel {fill=ramp(#8a929c,metal);pattern gradient{to=fill.light;axis=y;space=model;soft=0.35;} pattern blotch{paint=#7a4a2c;density=0.2;}}',
+  'Steel',
+);
+assert.equal(paint.ok, true, paint.ok ? '' : JSON.stringify(paint.diagnostics));
+for (const [styles, parent, code] of [
+  ['style A:B{} style B:A{}', 'A', 'asset.style-cycle'],
+  ['style A{} style B:A{} style C:B{} style D:C{}', 'D', 'asset.style-depth'],
+  ['', 'Unknown', 'asset.unresolved-symbol'],
+] as const) {
+  const result = styled(styles, parent);
+  assert.equal(result.ok, false);
+  if (!result.ok)
+    assert.ok(
+      result.diagnostics.some((d) => d.code === code),
+      JSON.stringify(result.diagnostics),
+    );
+}
+
+// A second implementation must name an explicit shared contract.
+const invalidSharing = compileSingle(
+  inferred.replace(
+    'component Body {',
+    'surface second: coat { material=opaque; } component Body {',
+  ),
+);
+assert.equal(invalidSharing.ok, false);
+if (!invalidSharing.ok)
+  assert.ok(invalidSharing.diagnostics.some((d) => d.code === 'asset.symbol-kind'));
+const replaced = styled(baseStyle, 'Base', 'pattern ao {strength=0.2;radius=0.5u;}');
+assert.equal(replaced.ok, true, replaced.ok ? '' : JSON.stringify(replaced.diagnostics));
+
+const inheritedMask = compileSingle(
+  inferred
+    .replace(
+      'surface coat {',
+      'style Badge {fill=crest; mask {rect center {x=0px;y=0px;width=1px;height=1px;}}} surface coat {',
+    )
+    .replace('material = opaque;', 'material = cutout;')
+    .replace('background_alpha = 255;', 'background_alpha = 0;')
+    .replace('chart badge flat { fill = crest; }', 'chart badge flat : Badge {}'),
+);
+assert.equal(
+  inheritedMask.ok,
+  true,
+  inheritedMask.ok ? '' : JSON.stringify(inheritedMask.diagnostics),
+);

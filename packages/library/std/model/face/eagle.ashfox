@@ -1,90 +1,79 @@
 ashfox 1
-module eagle {
-  import "std/model/face/expressions" as details;
-  export surface contract EagleFaceSurface {
-    chart neutral flat { coverage = binary; }
-    chart blink flat { coverage = binary; }
-    chart fierce flat { coverage = binary; }
-    chart hurt flat { coverage = binary; }
-    material = cutout;
-  }
-
-  export surface eagle_fierce: EagleFaceSurface {
-    material = cutout;
-    texture atlas {
-      density = 2;
-      atlas = (128px, 128px);
-      background = void;
-      background_alpha = 0;
-      palette {
-        void = #000000;
-        ivory = (#9b9789, #d9d4c2, #f8f2e2);
-        ivory_mid = (#78746a, #b0ab9d, #dbd5c5);
-        brow = #5c4b3c;
-        eye = #1b383d;
-        gleam = #5c8a82;
-        hurt_red = #b8443c;
-      }
-      stamp eye_neutral {
-        size = (6px, 4px);
-        rect brow { x = 0px; y = 0px; width = 6px; height = 2px; fill = brow; }
-        rect eye { x = 0px; y = 2px; width = 6px; height = 1px; fill = eye; }
-        rect eye_2 { x = 0px; y = 3px; width = 3px; height = 1px; fill = eye; }
-        rect gleam { x = 3px; y = 3px; width = 2px; height = 1px; fill = gleam; }
-        dot eye_3 { at = (5px, 3px); fill = eye; }
-      }
-      stamp eye_blink = details.bird_blink(eye);
-      stamp eye_fierce {
-        size = (6px, 4px);
-        rect brow { x = 0px; y = 0px; width = 4px; height = 1px; fill = brow; }
-        rect brow_2 { x = 1px; y = 1px; width = 5px; height = 1px; fill = brow; }
-        rect gleam { x = 0px; y = 2px; width = 5px; height = 1px; fill = gleam; }
-        rect eye { x = 5px; y = 2px; width = 1px; height = 2px; fill = eye; }
-        rect eye_2 { x = 0px; y = 3px; width = 3px; height = 1px; fill = eye; }
-        rect gleam_2 { x = 3px; y = 3px; width = 2px; height = 1px; fill = gleam; }
-      }
-      stamp eye_hurt {
-        size = (6px, 4px);
-        rect brow { x = 1px; y = 0px; width = 4px; height = 2px; fill = brow; }
-        dot brow_2 { at = (0px, 1px); mirror = x; fill = brow; }
-        rect hurt_red { x = 0px; y = 2px; width = 2px; height = 1px; mirror = x; fill = hurt_red; }
-        dot eye { at = (2px, 2px); fill = eye; }
-        dot hurt_red_2 { at = (3px, 2px); fill = hurt_red; }
-        rect ivory_mid { x = 0px; y = 3px; width = 6px; height = 1px; fill = ivory_mid; }
-      }
-      chart neutral flat {
-        mask {
-          rect panel1 { mirror = y; x = 0.5px; y = 1px; width = 3px; height = 1px; }
-        }
-        fill = ivory;
-        stamp eye_neutral { at = (1px, 2px); protect = true; }
-      }
-      chart blink flat {
-        mask {
-          rect panel1 { x = 0.5px; y = 2.5px; width = 3px; height = 0.5px; }
-        }
-        fill = ivory;
-        stamp eye_blink { at = (1px, 2px); protect = true; }
-      }
-      chart fierce flat {
-        mask {
-          rect panel1 { x = 1px; y = 1.5px; width = 2.5px; height = 1.5px; }
-          rect panel2 { x = 0.5px; y = 1px; width = 2px; height = 0.5px; }
-          rect panel3 { x = 0.5px; y = 2px; width = 0.5px; height = 1px; }
-        }
-        fill = ivory;
-        stamp eye_fierce { at = (1px, 2px); protect = true; }
-      }
-      chart hurt flat {
-        mask {
-          rect panel1 { x = 0.5px; y = 1.5px; width = 3px; height = 1.5px; }
-          rect panel2 { x = 1px; y = 1px; width = 2px; height = 0.5px; }
-        }
-        fill = ivory;
-        stamp eye_hurt { at = (1px, 2px); protect = true; }
-      }
-      grain soft { seed = 7301; }
-      tone painterly;
-    }
-  }
+module eagle{
+import "std/model/face/expressions" as details;
+style expression{fill=ivory;}
+export surface eagle_fierce{
+material=cutout;
+texture atlas{
+density=2;
+atlas=(128px,128px);
+background=void;
+background_alpha=0;
+palette{
+void=#000000;
+ivory=(#9b9789,#d9d4c2,#f8f2e2);
+ivory_mid=(#78746a,#b0ab9d,#dbd5c5);
+brow=#5c4b3c;
+eye=#1b383d;
+gleam=#5c8a82;
+hurt_red=#b8443c;
+}
+stamp eye_neutral{
+size=(6px,4px);
+rect brow{x=0px;y=0px;width=6px;height=2px;fill=brow;}
+rect eye{x=0px;y=2px;width=6px;height=1px;fill=eye;}
+rect eye_2{x=0px;y=3px;width=3px;height=1px;fill=eye;}
+rect gleam{x=3px;y=3px;width=2px;height=1px;fill=gleam;}
+dot eye_3{at=(5px,3px);fill=eye;}
+}
+stamp eye_blink=details.bird_blink(eye);
+stamp eye_fierce{
+size=(6px,4px);
+rect brow{x=0px;y=0px;width=4px;height=1px;fill=brow;}
+rect brow_2{x=1px;y=1px;width=5px;height=1px;fill=brow;}
+rect gleam{x=0px;y=2px;width=5px;height=1px;fill=gleam;}
+rect eye{x=5px;y=2px;width=1px;height=2px;fill=eye;}
+rect eye_2{x=0px;y=3px;width=3px;height=1px;fill=eye;}
+rect gleam_2{x=3px;y=3px;width=2px;height=1px;fill=gleam;}
+}
+stamp eye_hurt{
+size=(6px,4px);
+rect brow{x=1px;y=0px;width=4px;height=2px;fill=brow;}
+dot brow_2{at=(0px,1px);mirror=x;fill=brow;}
+rect hurt_red{x=0px;y=2px;width=2px;height=1px;mirror=x;fill=hurt_red;}
+dot eye{at=(2px,2px);fill=eye;}
+dot hurt_red_2{at=(3px,2px);fill=hurt_red;}
+rect ivory_mid{x=0px;y=3px;width=6px;height=1px;fill=ivory_mid;}
+}
+chart neutral flat:expression{
+mask{
+rect panel1{mirror=y;x=0.5px;y=1px;width=3px;height=1px;}
+}
+stamp eye_neutral{at=(1px,2px);protect=true;}
+}
+chart blink flat:expression{
+mask{
+rect panel1{x=0.5px;y=2.5px;width=3px;height=0.5px;}
+}
+stamp eye_blink{at=(1px,2px);protect=true;}
+}
+chart fierce flat:expression{
+mask{
+rect panel1{x=1px;y=1.5px;width=2.5px;height=1.5px;}
+rect panel2{x=0.5px;y=1px;width=2px;height=0.5px;}
+rect panel3{x=0.5px;y=2px;width=0.5px;height=1px;}
+}
+stamp eye_fierce{at=(1px,2px);protect=true;}
+}
+chart hurt flat:expression{
+mask{
+rect panel1{x=0.5px;y=1.5px;width=3px;height=1.5px;}
+rect panel2{x=1px;y=1px;width=2px;height=0.5px;}
+}
+stamp eye_hurt{at=(1px,2px);protect=true;}
+}
+grain soft{seed=7301;}
+tone painterly;
+}
+}
 }
