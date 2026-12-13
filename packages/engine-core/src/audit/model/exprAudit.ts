@@ -350,17 +350,19 @@ const countMaskOpaqueBits = (bits: string): number => {
   return ones;
 };
 
-export const maxOwnedSkullProjArea = (
+export const largestSkullProjection = (
   expr: AuditObb,
   cubes: readonly AuditObb[],
   boneParents?: ReadonlyMap<string, string | null>,
-): number => {
-  let bestArea = 0;
+) => {
+  let best: (ExprLocalBox & { readonly area: number }) | undefined;
   for (const cube of boneOwnedSolids(expr.parentId, cubes, boneParents)) {
     const box = projectCubeOntoExpr(cube, expr);
-    bestArea = Math.max(bestArea, (box.u1 - box.u0) * (box.v1 - box.v0));
+    const area = (box.u1 - box.u0) * (box.v1 - box.v0);
+    if (!best || area > best.area || (area === best.area && cube.nodeId === expr.nodeId))
+      best = { ...box, area };
   }
-  return bestArea;
+  return best;
 };
 
 const evaluatePinprickEyeSlot = (
@@ -377,7 +379,7 @@ const evaluatePinprickEyeSlot = (
   const ones = countMaskOpaqueBits(mask.bits);
   if (total <= 0 || ones <= 0 || ones >= total) return null;
   const eyeAreaU2 = expr.half[0] * expr.half[1] * 4 * (ones / total);
-  const skullAreaU2 = maxOwnedSkullProjArea(expr, cubes, boneParents);
+  const skullAreaU2 = largestSkullProjection(expr, cubes, boneParents)?.area ?? 0;
   if (skullAreaU2 <= 1e-4) return null;
   const ratio = eyeAreaU2 / skullAreaU2;
   if (eyeAreaU2 >= MIN_EYE_AREA_U2 && ratio >= MIN_EYE_SKULL_RATIO) return null;

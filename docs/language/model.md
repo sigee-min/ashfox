@@ -142,7 +142,7 @@ slope swaps, and a plane keeps its front face on the reflected side. A cylinder 
 mirrors its geometry and reuses its chart unmirrored. `mirror = true` on a cube, taper,
 or wedge mirrors that node's face UVs in place.
 `taper`, `wedge`, and `cylinder` export cleanly to glTF/GLB (`LOD0`/`LOD1`/`LOD2`) and fail closed on Minecraft block/actor targets (`java_block`/`bedrock`/`geckolib5`).
-Give creatures and characters with a `head` joint role readable eyes. Use an active `expression_slot` with contrasting paint, or bind a stamp on a visible face with `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`. Declare the stamp in the texture first. The binding belongs to the placement. Hidden or overwritten marks and projecting cubes cannot supply eyes.
+Give creatures and characters with a `head` joint role readable eyes. Use an active `expression_slot` with contrasting paint, or bind a stamp on a visible face with `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`. Declare the stamp in the texture first. The binding belongs to the placement. Hidden or overwritten marks and projecting cubes cannot supply eyes. A separate face panel can carry eye stamps. Keep the visible paint within the skull outline and cover at least 4% of its projected area. Leave openings over the eyes in any cutout visor.
 
 The compiler and model audit reject outward cube faces sharing any coplanar area, even across joints or rotations. Trim the intersection or split the pieces at the seam. Opposite internal faces and edge contacts are valid.
 

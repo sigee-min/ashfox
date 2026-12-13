@@ -15,7 +15,7 @@ import {
   boneIsOrDescendsFrom,
   MIN_EYE_AREA_U2,
   MIN_EYE_SKULL_RATIO,
-  maxOwnedSkullProjArea,
+  largestSkullProjection,
 } from './exprAudit';
 import {
   findNeonEyeSlots,
@@ -150,8 +150,14 @@ const readable = (
   if (!data) return;
   const { texture, raster } = data;
   if (!validRegion(x0, y0, w, h, raster)) return false;
-  const visible = visibleTexel(box, binding, model, scene.obbs);
-  if (!visible) return;
+  const view = visibleTexel(
+    box,
+    binding,
+    model,
+    scene,
+    (id) => textureData(model, id, cache)?.raster,
+  );
+  if (!view) return;
   const stats = measurePixels(
     raster,
     pixels ?? null,
@@ -160,7 +166,7 @@ const readable = (
     w,
     h,
     resolveSkullBodyProfile(box, model, scene),
-    visible,
+    view.visible,
   );
   const fraction = stats.count / (w * h);
   if (!enoughContrast(stats, binding.worldArea * fraction)) return false;
@@ -170,13 +176,20 @@ const readable = (
   )
     return;
   const height = 1 - stats.sumY / stats.count;
-  if (!slot) return fraction >= MIN_EYE_SKULL_RATIO ? height : undefined;
+  if (!slot)
+    return binding.worldArea * fraction >= MIN_EYE_SKULL_RATIO * view.skullArea
+      ? height
+      : undefined;
   return slotHeight(box, scene, binding.worldArea * fraction, height);
 };
 
 const slotHeight = (box: AuditObb, scene: AuditSceneGeometry, area: number, height: number) => {
   const solids = scene.obbs.filter((o) => !o.isPlane);
-  if (area < MIN_EYE_SKULL_RATIO * maxOwnedSkullProjArea(box, solids, scene.boneParents)) return;
+  if (
+    area <
+    MIN_EYE_SKULL_RATIO * (largestSkullProjection(box, solids, scene.boneParents)?.area ?? 0)
+  )
+    return;
   const support = solids
     .filter(
       (o) =>

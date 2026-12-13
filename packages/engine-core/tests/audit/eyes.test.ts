@@ -158,3 +158,119 @@ for (const rotation of [0, 90, 180, 270] as const) {
   };
   assert.equal(gate(shifted).passed, rotation === 0 || rotation === 180);
 }
+
+const accepted = (input: string) => {
+  const result = compile(input);
+  assert.ok(result.ok, JSON.stringify(result.ok ? null : result.diagnostics));
+  const product = result.products[0]!;
+  assert.ok(product.kind === 'model');
+  assert.ok(gate(product.model).passed);
+  return product.model;
+};
+const rejected = (input: string) => {
+  const result = compile(input);
+  assert.ok(
+    !result.ok && result.diagnostics.some((d) => d.code === 'asset.missing-visible-eyes'),
+    JSON.stringify(result.ok ? 'unexpected success' : result.diagnostics),
+  );
+};
+
+const visor = (mask: string) =>
+  source
+    .replaceAll('material = opaque;', 'material = cutout;')
+    .replace('background_alpha = 255', 'background_alpha = 0')
+    .replace(
+      'chart bead box { coverage',
+      'chart shield flat { coverage = binary; } chart bead box { coverage',
+    )
+    .replace(
+      'chart bead box { fill',
+      `chart shield flat { mask { ${mask} } fill = dark; } chart bead box { fill`,
+    )
+    .replace(
+      'cube alpha',
+      `plane visor { origin = (3u,0u,-5u); size = (6u,6u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); surface = paint.shield; }
+  cube alpha`,
+    );
+const open = accepted(
+  visor(`
+  rect top { x = 0px; y = 0px; width = 6px; height = 2px; mirror = y; }
+  rect bridge { x = 2.5px; y = 2px; width = 1px; height = 2px; }
+`),
+);
+const visorNode = open.scene.nodes['c/a/visor'];
+assert.ok(visorNode?.kind === 'plane');
+for (const rotation of [90, 180, 270] as const) {
+  const faces = { ...visorNode.faces, front: { ...visorNode.faces.front, rotation } };
+  const nodes: typeof open.scene.nodes = {
+    ...open.scene.nodes,
+    [visorNode.id]: { ...visorNode, faces },
+  };
+  assert.equal(gate({ ...open, scene: { ...open.scene, nodes } }).passed, rotation === 180);
+}
+const cover = visor(`
+  rect top { x = 0.5px; y = 0px; width = 5.5px; height = 0.5px; }
+  rect rest { x = 0px; y = 0.5px; width = 6px; height = 5.5px; }
+`);
+const shield = Object.values(open.textures).find((t) => t.raster?.alphaMasks?.length)!;
+const closed = {
+  ...shield,
+  raster: {
+    ...shield.raster!,
+    alphaMasks: shield.raster!.alphaMasks!.map((m) => ({
+      ...m,
+      bits: '0' + '1'.repeat(m.width * m.height - 1),
+    })),
+  },
+};
+assert.equal(gate({ ...open, textures: { ...open.textures, [shield.id]: closed } }).passed, false);
+rejected(cover);
+
+const portrait = source
+  .replace('role = root', 'role = head')
+  .replace(
+    /cube beta .*}/,
+    'cube skull { origin = (-6u,0u,-2u); size = (12u,12u,6u); surface = paint.bead; }',
+  )
+  .replace('(-3u,0u,-3u); size = (6u,6u,6u)', '(-3u,3u,-3u); size = (6u,6u,1u)');
+const broad = portrait.replace('width = 3px; height = 4px;', 'width = 4px; height = 4px;');
+const panel = accepted(broad);
+accepted(
+  broad
+    .replace(/cube skull .*}/, '')
+    .replace(/chart bead box .*/g, '')
+    .replace('(-3u,3u,-3u); size = (6u,6u,1u)', '(-6u,0u,-3u); size = (12u,12u,6u)')
+    .replace('at = (2px,4px)', 'at = (8px,10px)'),
+);
+const ornament = portrait
+  .replace('(-3u,3u,-3u); size = (6u,6u,1u)', '(-1u,12u,-3u); size = (2u,2u,1u)')
+  .replace('size = (8px,4px)', 'size = (4px,4px)')
+  .replace('width = 3px;', 'width = 2px;')
+  .replace('at = (2px,4px)', 'at = (0px,0px)');
+rejected(ornament);
+
+rejected(ornament.replace('12u,-3u)', '5u,-3u)'));
+rejected(broad.replace('3u,3u,-3u)', '3u,12u,-3u)'));
+
+const small = accepted(
+  ornament
+    .replace('12u,-3u)', '3u,-3u)')
+    .replace('(-6u,0u,-2u); size = (12u,12u,6u)', '(-4u,0u,-2u); size = (8u,8u,6u)'),
+);
+
+for (const [sample, bounds] of [
+  [small, { from: [-1, 12, -3], to: [1, 14, -2] }],
+  [small, { from: [-1, 5, -3], to: [1, 7, -2] }],
+  [panel, { from: [-3, 12, -3], to: [3, 18, -2] }],
+] as const) {
+  const receiver = sample.scene.nodes['c/a/alpha'];
+  assert.ok(receiver?.kind === 'cube' && receiver.geometryMode === 'axis-box');
+  const skull = sample.scene.nodes['c/a/skull'];
+  assert.ok(skull?.kind === 'cube' && skull.geometryMode === 'axis-box');
+  const nodes = {
+    ...sample.scene.nodes,
+    [receiver.id]: { ...receiver, bounds },
+    [skull.id]: { ...skull, bounds: { from: [-6, 0, -2], to: [6, 12, 4] } as const },
+  };
+  assert.equal(gate({ ...sample, scene: { ...sample.scene, nodes } }).passed, false);
+}
