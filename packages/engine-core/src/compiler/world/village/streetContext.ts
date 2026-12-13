@@ -249,11 +249,10 @@ const scanShoreEdgesAt = (
 const scanShore = (
   env: ShoreTerrain,
   center: Xz,
-  radius: number,
+  scanR: number,
   limit: number,
 ): readonly (readonly [Xz, Xz])[] => {
   const edges: (readonly [Xz, Xz])[] = [];
-  const scanR = radius + 14;
   // A wet endpoint can lie one sample before the first eligible dry endpoint.
   const first = -scanR - SHORE_SAMPLE_STEP;
   for (let dz = first; dz <= scanR; dz += SHORE_SAMPLE_STEP) {
@@ -269,7 +268,8 @@ export const detectWaterShoreEdges = (env: VillageTerrainEnv, center: Xz, radius
   scanShore(
     { size: env.size, wetAt: (x, z) => isWetCell(env, gridCellIndex(env, x, z)) },
     center,
-    radius,
+    // Street zoning also needs nearby shores outside the settlement site.
+    radius + 14,
     SHORE_EDGE_LIMIT,
   );
 

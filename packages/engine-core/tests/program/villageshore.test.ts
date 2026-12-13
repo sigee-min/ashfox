@@ -68,6 +68,8 @@ for (const [axis, sign, orientation] of [
   const probe = 96 * 193 + 96 + sign * 12 * (axis === 0 ? 1 : 193);
   assert.equal(explicit.heights[probe], -4);
   assert.equal(envelope(inland).heights[probe], 9);
+  // A coast in the street scan margin must not shrink an inland building pad.
+  assert.deepEqual(envelope('', 48), envelope(inland, 48));
   assert.deepEqual(envelope('', 100), envelope(inland, 100));
   assert.deepEqual(envelope('plan = grid;'), envelope(inland));
   assert.deepEqual(envelope('infill = false;'), envelope(inland));

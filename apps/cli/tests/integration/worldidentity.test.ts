@@ -22,11 +22,12 @@ import { STRUCTURES } from './support/worldparallel';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-identity-'));
 const cache = { directory, enabled: true, fingerprint: 'fixed' };
-const props = testPropWorkspace(['cow']);
+const props = testPropWorkspace(['cow', 'sheep']);
 const trees = testTreePackage();
 const source = `ashfox 1
 world amber_delta {
   import "../models/livestock/cow.ashfox" as cow;
+  import "../models/livestock/sheep.ashfox" as sheep;
 ${VILLAGE_TREE_IMPORTS}
   terrain { size = 128u; chunk_size = 64u; seed = 21; sea_level = 0; ocean_floor = -16; hydrology { rivers = 1; lakes = true; } }
   region slope_hills { landform = continent; at = (0, 0); radius = 60; elevation = 42; climate = temperate; blend = 12; ruggedness = 0.5; }
