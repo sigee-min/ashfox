@@ -281,7 +281,7 @@ const cull = (
   index: number,
   maxY = 5,
   pos: Vec3 = CENTER,
-): boolean => isBoxBoundaryOccluded(grid, descriptors, states, maxY, 'slab', spec, ...pos, index);
+): boolean => isBoxBoundaryOccluded(grid, descriptors, maxY, 'slab', null, spec, ...pos, index);
 
 const testBoundaryCullAndSkip = (): void => {
   for (const [index, e] of EXPECTED.entries()) {
