@@ -10,7 +10,7 @@ import {
 } from '../../../../textures/curvature';
 import { computeBentAoForChart } from './ao';
 import type { PreparedChart } from './chart';
-import { emitGutterAlphaMasks, extrudeOpaqueChartEdgeDetails, isCutoutChart } from './bleed';
+import { createChartDetailEmitter, emitGutterAlphaMasks, isCutoutChart } from './bleed';
 import type { AssetTextureChartPlan } from './contract';
 import type { TextureExpressionContext } from './expressions';
 import { applyGrainModes, applyVoxelTone } from './grain';
@@ -192,7 +192,14 @@ const composeChartDetailsAndMask = (
   owner: string,
 ): ChartCurvatureMask | undefined | null => {
   const { layers, prepared } = compose;
-  const start = layers.details.length;
+  const { emitDetail, emitGutter } = createChartDetailEmitter(
+    chart,
+    prepared.width,
+    prepared.height,
+    prepared.backgroundAlpha,
+    owner,
+    layers.emitDetail,
+  );
   const chartKey = `${compose.surfaceKey}\u0000${chart.chart.id}`;
   const curvature = buildChartCurvature(
     chartKey,
@@ -212,23 +219,11 @@ const composeChartDetailsAndMask = (
             grid,
             curvature,
             wear,
-            layers.emitDetail,
+            emitDetail,
           )
-      : layers.emitDetail;
+      : emitDetail;
   if (!gridDetails(grid, owner, chart.origin[0], chart.origin[1], emit)) return null;
-  if (
-    !isCutoutChart(chart, prepared.backgroundAlpha) &&
-    !extrudeOpaqueChartEdgeDetails(
-      layers.details,
-      start,
-      chart,
-      prepared.width,
-      prepared.height,
-      owner,
-      layers.emitDetail,
-    )
-  )
-    return null;
+  if (!emitGutter()) return null;
   return emitGutterAlphaMasks(
     `${owner}:coverage`,
     chart,
