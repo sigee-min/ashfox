@@ -2,7 +2,7 @@
  * Prepared chunk regions, shared between a chunk's own mesh and its neighbours' light bakes.
  *
  * A region is stamped, sky lit and canopy attenuated once per LOD pipeline. The emitted chunk
- * meshes it, and the `_LIGHT_BAKE` field of every chunk around it reads the cells it owns
+ * meshes it, and the `_LIGHT_ST` field of every chunk around it reads the cells it owns
  * (`worldLightBake`), so no chunk restamps a neighbour's cells.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';

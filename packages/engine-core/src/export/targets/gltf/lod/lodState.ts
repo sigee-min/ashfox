@@ -1,5 +1,8 @@
 import { POM_BOUNDS_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/surface';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
+import {
+  WORLD_LIGHT_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+} from '../../../../../../../packages/library/sdk/spec/worldManifest';
 import type { TextureAsset } from '../../../../model/texture';
 import type { CompiledGltf } from '../build';
 import type {
@@ -28,8 +31,9 @@ const ATTR_KEYS = [
   'COLOR_0',
   'JOINTS_0',
   'WEIGHTS_0',
-  WORLD_LIGHT_BAKE_ATTRIBUTE,
   POM_BOUNDS_ATTRIBUTE,
+  WORLD_LIGHT_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
 ] as const;
 
 interface AshfoxLodMetadata {

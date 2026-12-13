@@ -1,5 +1,5 @@
 /**
- * Block light of `_LIGHT_BAKE` (`a`): a 15-level occlusion-aware flood from emissive cells,
+ * Block light of `_LIGHT_ST` (`a`): a 15-level occlusion-aware flood from emissive cells,
  * lanterns and world light descriptors, on a chunk-local typed-array window over the cells the
  * owner chunks within reach hold (`worldLightBake`), one block-light reach past the chunk halo.
  */

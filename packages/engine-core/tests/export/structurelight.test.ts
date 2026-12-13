@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
   WORLD_LIGHT_BAKE,
-  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_LIGHT_ST_ATTRIBUTE,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import type { StructureProduct } from '../../src/compiler/structure/contract';
 import { prepareStructureLightBake } from '../../src/compiler/structure/mesh/lightBake';
@@ -156,7 +156,7 @@ const streamDigests = (bytes: Uint8Array): Record<string, string> => {
   for (const [meshIndex, mesh] of doc.meshes.entries()) {
     for (const [primitiveIndex, p] of mesh.primitives.entries()) {
       for (const [key, id] of Object.entries({ ...p.attributes, indices: p.indices })) {
-        if (key === WORLD_LIGHT_BAKE_ATTRIBUTE || id === undefined) continue;
+        if (key === WORLD_LIGHT_ST_ATTRIBUTE || id === undefined) continue;
         const hash = hashes.get(key) ?? createHash('sha256');
         hash.update(JSON.stringify([meshIndex, primitiveIndex, doc.accessors[id]!.count]));
         hash.update(readAccessorBytes(doc, bin, id));
@@ -172,13 +172,14 @@ const assertBakedStreams = (bytes: Uint8Array, product: StructureProduct): void 
   let litMeshes = 0;
   for (const mesh of doc.meshes) {
     const streams = mesh.primitives.flatMap((p) => {
-      const index = p.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
+      const index = p.attributes[WORLD_LIGHT_ST_ATTRIBUTE];
       if (index === undefined) return [];
       const acc = doc.accessors[index]!;
       assert.equal(acc.count, doc.accessors[p.attributes.POSITION!]!.count);
       assert.equal(acc.type, 'VEC4');
       assert.equal(acc.componentType, 5121);
-      assert.equal(acc.normalized, true);
+      assert.equal(acc.normalized, undefined);
+      assert.ok(readAccessorBytes(doc, bin, index).every((x, i) => i % 4 < 2 || x === 0));
       return [readAccessorBytes(doc, bin, index)];
     });
     if (streams.length > 0) litMeshes += 1;

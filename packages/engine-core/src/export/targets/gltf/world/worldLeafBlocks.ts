@@ -29,7 +29,7 @@ export interface LeafBlockMeshBuffer {
   readonly uvs: number[];
   readonly uv1: number[];
   readonly colors: LinearVertexColors;
-  /** `_LIGHT_BAKE` bytes, 4 per vertex; empty when no light field was baked. */
+  /** `_LIGHT_ST` bytes, 4 per vertex; empty when no light field was baked. */
   readonly lightBake: number[];
   readonly indices: number[];
 }
@@ -292,7 +292,7 @@ const packLeafSwayUv1 = (
   return [uv1X, tSway];
 };
 
-/** Bakes `_LIGHT_BAKE` for the leaf quad whose first vertex is `base`. */
+/** Bakes `_LIGHT_ST` for the leaf quad whose first vertex is `base`. */
 const bakeLeafQuadLight = (draft: LeafMeshDraft, base: number, face: LeafFaceAxis): void => {
   if (!draft.light) return;
   sampleQuadLightBake(draft.light, draft.positions, face.normal, draft.lightBake, base * 3);
@@ -382,7 +382,7 @@ const emitLeafFacePass = (
 
 /**
  * Meshes exposed faces of `lv` grouped by face axis with neighbor/solid culling, 4-level AO, sway
- * `uv1`, and per-vertex `_LIGHT_BAKE` when a light field is given.
+ * `uv1`, and per-vertex `_LIGHT_ST` when a light field is given.
  */
 export const emitLeafBlockMesh = (
   vol: ChunkVoxelVolume,

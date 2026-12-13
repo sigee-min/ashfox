@@ -205,18 +205,17 @@ for (const [i, chunk] of chunks.entries()) {
     );
   assert.equal(waterPrimitives.length, 3, 'water in all three LODs');
   for (const [lod, { attributes }] of waterPrimitives.entries()) {
-    for (const key of ['_SKY_ACCESS', '_SKY_EXPOSURE'] as const) {
-      const index = attributes[key];
-      if (lod === 2) {
-        assert.equal(index, undefined, key);
-        continue;
-      }
-      assert.ok(index !== undefined, key);
-      const accessor = accessors[index]!;
-      assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
-      assert.equal(accessor.componentType, 5121);
-      assert.equal(accessor.normalized, true);
+    const index = attributes._SKY_EDGE;
+    if (lod === 2) {
+      assert.equal(index, undefined, '_SKY_EDGE');
+      continue;
     }
+    assert.ok(index !== undefined, '_SKY_EDGE');
+    const accessor = accessors[index]!;
+    assert.equal(accessor.count, accessors[attributes.POSITION]!.count);
+    assert.equal(accessor.type, 'VEC4');
+    assert.equal(accessor.componentType, 5121);
+    assert.equal(accessor.normalized, true);
   }
   const waterMaterials = materials.filter((mat) => mat.extras?.ashfoxWater);
   assert.ok(waterMaterials.length);
@@ -228,16 +227,18 @@ for (const [i, chunk] of chunks.entries()) {
   }
 }
 // Grass-side relief uses the full soil depth (0.02m) in the serialized POM array.
-// Exact-affine `_LIGHT_BAKE` splits and compatible AO runs (#692) change the terrain GLB layout.
+// Exact-affine `_LIGHT_ST` splits and compatible AO runs (#692) change the terrain GLB layout.
 // Canonical surface layers add terrain material extras to each chunk GLB (#796).
 // Sheltered water now serializes separate cave sky access and above-ground rain exposure.
 // Water materials carry only the resolved body index and flow speed (#1174).
 // Mixed-LOD seam skirts add terrain faces to both chunk GLBs (#1300).
 // One-sided boundary normals change the terrain in both chunks.
 // The lower chamber now carries its own pool instead of borrowing the tunnel level.
+// Terrain stores sky and edges alongside packed lighting and extents in two 4-byte views.
+// Meshopt groups triangles by face data before reordering vertices (#797).
 assert.deepEqual(chunks.map(digestChunk), [
-  '0475c3e983e50a99f07f4c9607d2de320059e53289a62d749537f3fe99d7d375',
-  '59c0bd5e6d15fe6213cf6f2330ef65bb163b9539948314269e31d1726329a89d',
+  '859dcccc3cff0fcf86e8f099aa989e024dc8372c0b7b7ef39830478340bf35fd',
+  '021114fe336e18866d99f8c28033e6da625a9d1c58433a66d8ad7d7c723f3b94',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

@@ -12,21 +12,9 @@ import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './w
 import { cornerPacking } from '../../../../lighting/cornerPacking';
 import { sampleLatticeLightRgba, type LightBakeField } from './worldLightBake';
 import { aoQuadUv1 } from './worldTerrainAo';
+import { FACE_SPECS, remapFaceEdgeToUv, type FaceAxisSpec } from './worldFaceEdge';
 
-interface FaceAxisSpec {
-  readonly normal: readonly [number, number, number];
-  readonly uAxis: readonly [number, number, number];
-  readonly vAxis: readonly [number, number, number];
-}
-
-export const FACE_SPECS: readonly FaceAxisSpec[] = [
-  { normal: [0, 1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, -1] },
-  { normal: [0, -1, 0], uAxis: [1, 0, 0], vAxis: [0, 0, 1] },
-  { normal: [0, 0, 1], uAxis: [1, 0, 0], vAxis: [0, 1, 0] },
-  { normal: [0, 0, -1], uAxis: [-1, 0, 0], vAxis: [0, 1, 0] },
-  { normal: [1, 0, 0], uAxis: [0, 0, -1], vAxis: [0, 1, 0] },
-  { normal: [-1, 0, 0], uAxis: [0, 0, 1], vAxis: [0, 1, 0] },
-];
+export { FACE_SPECS };
 
 const cornerVoxelAo = (
   vol: ChunkVoxelVolume,
@@ -108,7 +96,7 @@ const FACE_LIGHT_BASE: readonly (readonly [number, number, number])[] = [
   [0, 0, 1],
 ];
 
-/** Exact-affine `_LIGHT_BAKE` merge key (`(du, dv)` or `-(slot + 1)` if non-affine). */
+/** Exact-affine `_LIGHT_ST` merge key (`(du, dv)` or `-(slot + 1)` if non-affine). */
 export const packFaceLightMergeKey = (
   f: LightBakeField,
   cx: number,
@@ -296,6 +284,7 @@ export const emitFaceSliceQuad = (
   h: number,
   key: number,
   aoSteps: number,
+  edgeWord = 0,
 ): void => {
   const layer = (key & 127) - 1;
   const div = Math.max(1, aoSteps - 1);
@@ -308,12 +297,13 @@ export const emitFaceSliceQuad = (
   const corners = quadCornersForFace(vol, faceIdx, sliceCoord, u, v, w, h);
   const faceLayer = terrainFaceLayer(layer, faceIdx);
   const rot90 = faceIdx === 0 && ((key >>> 19) & 1) === 1;
-  const uv =
-    faceLayer === GRASS_SIDE
-      ? [0, hm, wm, hm, wm, 0, 0, 0]
-      : rot90
-        ? [0, 0, 0, wm, hm, wm, hm, 0]
-        : [0, 0, wm, 0, wm, hm, 0, hm];
+  const flipV = faceLayer === GRASS_SIDE;
+  const uv = flipV
+    ? [0, hm, wm, hm, wm, 0, 0, 0]
+    : rot90
+      ? [0, 0, 0, wm, hm, wm, hm, 0]
+      : [0, 0, wm, 0, wm, hm, 0, hm];
+  const { edge, st } = remapFaceEdgeToUv(edgeWord, wm, hm, rot90, flipV);
   pushTerrainQuad(
     buf,
     corners,
@@ -323,5 +313,7 @@ export const emitFaceSliceQuad = (
     a0 + a2 < a1 + a3,
     computeCaveQuadSkyAccess(product, corners),
     ((key >>> SKY_EXPOSURE_SHIFT) & SKY_EXPOSURE_MAX) / SKY_EXPOSURE_MAX,
+    edge,
+    st,
   );
 };

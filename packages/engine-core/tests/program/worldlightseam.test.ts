@@ -144,7 +144,7 @@ const testStampedEmitterIdentity = (): void => {
   assert.equal(pooledVolume(...chunkOf(clay)).lightEmitters.size, 0, 'pooling invents none');
 };
 
-/** `_LIGHT_BAKE` of every terrain vertex on the plane `x = seam`, keyed by position and normal. */
+/** `_LIGHT_ST` of every terrain vertex on the plane `x = seam`, keyed by position and normal. */
 const seamBytes = (mesh: ReturnType<typeof buildVoxelRegionMesh>, seam: number) => {
   const { positions, normals, lightBake } = mesh.terrain;
   const out = new Map<string, string>();

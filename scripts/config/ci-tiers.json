@@ -575,6 +575,8 @@
     "packages/engine-core/tests/program/worldcraft.test.ts",
     "packages/engine-core/tests/program/worlddressbins.test.ts",
     "packages/engine-core/tests/program/worlddupprops.test.ts",
+    "packages/engine-core/tests/program/worldedgebind.test.ts",
+    "packages/engine-core/tests/program/worldfaceedge.test.ts",
     "packages/engine-core/tests/program/worldfeatures.test.ts",
     "packages/engine-core/tests/program/worldfloodfloor.test.ts",
     "packages/engine-core/tests/program/worldflora.test.ts",

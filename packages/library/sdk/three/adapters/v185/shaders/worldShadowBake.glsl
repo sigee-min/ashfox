@@ -94,13 +94,20 @@ float ashfoxGetCsmShadowPcss(
 
 // @section bake_vert_pars
 #ifdef ASHFOX_HAS_LIGHT_BAKE
-attribute vec4 _light_bake;
+attribute vec4 _light_st;
 varying vec4 vAshfoxLightBake;
 #endif
 
 // @section bake_vert_body
 #ifdef ASHFOX_HAS_LIGHT_BAKE
-vAshfoxLightBake = _light_bake;
+int ashfoxTint = int( _light_st.x );
+const int ashfoxMask = (1 << ASHFOX_TINT_BITS) - 1;
+vAshfoxLightBake = vec4(
+  float( ashfoxTint & ashfoxMask ),
+  float( (ashfoxTint >> ASHFOX_TINT_BITS) & ashfoxMask ),
+  float( (ashfoxTint >> (2 * ASHFOX_TINT_BITS)) & ashfoxMask ),
+  _light_st.y
+) / 255.0;
 #endif
 
 // @section bake_frag_pars

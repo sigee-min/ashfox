@@ -5,7 +5,7 @@ import {
   LOOK_QUALITY_TIERS,
   type LookQualityTier,
 } from '../../../../packages/library/sdk/spec/look';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE } from '../../../../packages/library/sdk/spec/worldManifest';
+import { WORLD_LIGHT_ST_ATTRIBUTE } from '../../../../packages/library/sdk/spec/worldManifest';
 import {
   createAshfoxRuntime,
   createAshfoxWorldAtmosphere,
@@ -101,11 +101,11 @@ const makeLoader = async () => {
         const geometry = new THREE.BoxGeometry();
         if (!url.includes('c_0_0')) {
           geometry.setAttribute(
-            WORLD_LIGHT_BAKE_ATTRIBUTE.toLowerCase(),
+            WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase(),
             new THREE.Uint8BufferAttribute(
               new Uint8Array(geometry.attributes.position!.count * 4),
               4,
-              true,
+              false,
             ),
           );
         }

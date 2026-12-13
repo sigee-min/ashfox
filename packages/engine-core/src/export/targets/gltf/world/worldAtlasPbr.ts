@@ -38,44 +38,58 @@ export type TerrainTileModule =
   | 'cave'
   | 'wood';
 
-export const TILE_STD_MODULE: Readonly<Record<string, TerrainTileModule>> = {
-  grass_top: 'earth',
-  grass_side: 'earth',
-  dirt: 'earth',
-  dirt_path: 'ground',
-  beach_sand: 'ground',
-  terracotta: 'ground',
-  snow_top: 'snow',
-  moss: 'foliage',
-  tundra_lichen: 'foliage',
-  alpine_rock: 'stone',
-  cobble_road: 'stone',
-  asphalt_road: 'stone',
-  asphalt_lane_dashed: 'stone',
-  asphalt_crosswalk: 'stone',
-  concrete_slab: 'stone',
-  sidewalk_paver: 'stone',
-  curb_stone: 'stone',
-  storm_drain_grate: 'stone',
-  manhole_cover: 'stone',
-  tree_grate: 'stone',
-  bridge_arch: 'stone',
-  riverbed_pebble: 'gravel',
-  volcanic_ash: 'gravel',
-  alpine_cliff: 'cliff',
-  alpine_cliff_b: 'cliff',
-  alpine_cliff_c: 'cliff',
-  alpine_cliff_d: 'cliff',
-  dark_basalt: 'basalt',
-  dark_basalt_b: 'basalt',
-  dark_basalt_c: 'basalt',
-  dark_basalt_d: 'basalt',
-  cave_stone: 'cave',
-  cave_stone_b: 'cave',
-  cave_stone_c: 'cave',
-  cave_stone_d: 'cave',
-  bridge_timber: 'wood',
-};
+interface TerrainTileMetadata {
+  readonly module: TerrainTileModule;
+  readonly natural: boolean;
+}
+
+const natural = (module: TerrainTileModule): TerrainTileMetadata => ({ module, natural: true });
+const built = (module: TerrainTileModule): TerrainTileMetadata => ({ module, natural: false });
+
+/** Surface synthesis and ground contact are independent, even for the same stone material. */
+export const TERRAIN_TILE_METADATA = {
+  grass_top: natural('earth'),
+  grass_side: natural('earth'),
+  dirt: natural('earth'),
+  dirt_path: natural('ground'),
+  beach_sand: natural('ground'),
+  terracotta: natural('ground'),
+  snow_top: natural('snow'),
+  moss: natural('foliage'),
+  tundra_lichen: natural('foliage'),
+  alpine_rock: natural('stone'),
+  cobble_road: built('stone'),
+  asphalt_road: built('stone'),
+  asphalt_lane_dashed: built('stone'),
+  asphalt_crosswalk: built('stone'),
+  concrete_slab: built('stone'),
+  sidewalk_paver: built('stone'),
+  curb_stone: built('stone'),
+  storm_drain_grate: built('stone'),
+  manhole_cover: built('stone'),
+  tree_grate: built('stone'),
+  bridge_arch: built('stone'),
+  riverbed_pebble: natural('gravel'),
+  volcanic_ash: natural('gravel'),
+  alpine_cliff: natural('cliff'),
+  alpine_cliff_b: natural('cliff'),
+  alpine_cliff_c: natural('cliff'),
+  alpine_cliff_d: natural('cliff'),
+  dark_basalt: natural('basalt'),
+  dark_basalt_b: natural('basalt'),
+  dark_basalt_c: natural('basalt'),
+  dark_basalt_d: natural('basalt'),
+  cave_stone: natural('cave'),
+  cave_stone_b: natural('cave'),
+  cave_stone_c: natural('cave'),
+  cave_stone_d: natural('cave'),
+  bridge_timber: built('wood'),
+} as const;
+
+export const terrainContactFlags = <T extends string>(
+  tiles: readonly T[],
+  metadata: Readonly<Record<T, TerrainTileMetadata>>,
+): Uint8Array => Uint8Array.from(tiles, (tile) => Number(metadata[tile].natural));
 
 /** Procedural source-resolution surface of one tile: albedo, height, cavity AO, and roughness. */
 export interface TileSurface {

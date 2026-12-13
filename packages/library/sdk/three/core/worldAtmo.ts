@@ -12,7 +12,11 @@ import {
   type AshfoxWetnessState,
   type WetnessTuningSpec,
 } from '../../spec/wetness';
-import { WORLD_LIGHT_BAKE_ATTRIBUTE, type WorldAtmosphereWire } from '../../spec/worldManifest';
+import {
+  WORLD_LIGHT_ST_ATTRIBUTE,
+  WORLD_SKY_EDGE_ATTRIBUTE,
+  type WorldAtmosphereWire,
+} from '../../spec/worldManifest';
 import { threeAdapter, type ThreeCsm } from './adapter';
 import { getWorldLighting } from './worldLights';
 import type { WorldVolumeLighting } from './worldVolume';
@@ -58,7 +62,8 @@ const SUN_DAY_BASE = 2.97;
 const SCENE_ENV_BASE = 0.68;
 const ENV_MAP_TERRAIN = 0.55;
 const ENV_MAP_DEFAULT = 0.78;
-const LIGHT_BAKE_ATTR = WORLD_LIGHT_BAKE_ATTRIBUTE.toLowerCase();
+const LIGHT_BAKE_ATTR = WORLD_LIGHT_ST_ATTRIBUTE.toLowerCase();
+const SKY_EDGE_ATTR = WORLD_SKY_EDGE_ATTRIBUTE.toLowerCase();
 
 const SHADOW_EXCLUDE = /water|canopy|vfx|sky|flora|world_leaf_block|horizon|_lod2/i;
 const SHADOW_CAST_ROLES = new Set([
@@ -356,7 +361,7 @@ function readMeshEntityExposureRef(mesh: THREE.Mesh): AshfoxEntityWetExposureRef
 function meshWetMode(mesh: THREE.Mesh, std: THREE.MeshStandardMaterial): WetExposureMode {
   if (mesh.geometry?.getAttribute('aAshfoxWetExposure')) return 'inst';
   if (readMeshEntityExposureRef(mesh)) return 'dyn';
-  if (mesh.geometry?.getAttribute('_sky_exposure')) return 'attr';
+  if (mesh.geometry?.getAttribute(SKY_EDGE_ATTR)) return 'attr';
   if (
     (std.name === 'world_scatter' || std.name === 'world_scatter_emissive') &&
     mesh.geometry?.getAttribute('uv1')
@@ -702,7 +707,7 @@ function resolveWorldMaterialVariants(
   ownerRoot: THREE.Object3D,
   store: WetVariantStore,
 ): THREE.Material[] {
-  const hasSky = Boolean(mesh.geometry?.getAttribute('_sky_access'));
+  const hasSky = Boolean(mesh.geometry?.getAttribute(SKY_EDGE_ATTR));
   const hasBake = Boolean(mesh.geometry?.getAttribute(LIGHT_BAKE_ATTR));
   const entityRef = readMeshEntityExposureRef(mesh);
   const raw = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

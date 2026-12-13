@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { cornerPacking, createCornerPacking } from '../../src/lighting/cornerPacking';
 import {
   WORLD_LIGHT_BAKE,
-  WORLD_LIGHT_BAKE_ATTRIBUTE,
+  WORLD_LIGHT_ST_ATTRIBUTE,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { worldChunkIndex, worldChunkOrigin } from '../../src/compiler/world/walkability';
@@ -128,16 +128,27 @@ const compareChunkStreams = (disabled: Uint8Array, enabled: Uint8Array): void =>
     assert.equal(mesh.primitives.length, other.primitives.length);
     mesh.primitives.forEach((p, i) => {
       const q = other.primitives[i]!;
-      assert.equal(p.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE], undefined);
-      const { [WORLD_LIGHT_BAKE_ATTRIBUTE]: light, ...attrs } = q.attributes;
-      assert.deepEqual(Object.keys(attrs).sort(), Object.keys(p.attributes).sort());
+      const { [WORLD_LIGHT_ST_ATTRIBUTE]: neutral, ...baseAttrs } = p.attributes;
+      const { [WORLD_LIGHT_ST_ATTRIBUTE]: light, ...attrs } = q.attributes;
+      assert.deepEqual(Object.keys(attrs).sort(), Object.keys(baseAttrs).sort());
       const isTerrain = mesh.extras?.ashfoxRole === 'terrain';
+      assert.equal(neutral !== undefined, isTerrain);
       assert.equal(light !== undefined, isTerrain || mesh.extras?.ashfoxRole === 'leaf_shell');
       if (light !== undefined) {
         baked += 1;
+        const bytes = readAccessorBytes(b.doc, b.bin, light);
+        for (let j = 0; j < bytes.length; j += 4) {
+          const tint = bytes[j]!;
+          assert.ok((tint & 3) < 3 && ((tint >> 2) & 3) < 3 && tint >> 4 < 3);
+          assert.ok(
+            bytes[j + 1]! <=
+              WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions,
+          );
+          if (!isTerrain) assert.equal(bytes[j + 2]! | bytes[j + 3]!, 0);
+        }
         const acc = b.doc.accessors[light]!;
         assert.equal(acc.count, b.doc.accessors[q.attributes.POSITION!]!.count);
-        assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, true]);
+        assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, undefined]);
       }
       if (isTerrain) {
         baseTris += a.doc.accessors[p.indices!]!.count / 3;
@@ -271,7 +282,7 @@ const testSmallChunkReach = (): void => {
     const terrain = json.meshes.filter((m) => m.extras?.ashfoxRole === 'terrain');
     assert.equal(terrain.length, 3);
     for (const mesh of terrain) {
-      const attr = mesh.primitives[0]?.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
+      const attr = mesh.primitives[0]?.attributes[WORLD_LIGHT_ST_ATTRIBUTE];
       assert.ok(attr !== undefined);
       assert.deepEqual(
         [json.accessors[attr]!.type, json.accessors[attr]!.componentType],
@@ -287,10 +298,10 @@ const testChunkGlbCarriesLightBake = async (): Promise<void> => {
   assert.equal(Buffer.compare(first.glbBytes, second.glbBytes), 0, 'two builds are identical');
   const json = parseGlb(first.glbBytes).doc;
   const terrain = json.meshes.find((m) => m.extras?.ashfoxRole === 'terrain');
-  const attr = terrain?.primitives[0]?.attributes[WORLD_LIGHT_BAKE_ATTRIBUTE];
-  assert.ok(attr !== undefined, 'chunk terrain carries _LIGHT_BAKE');
+  const attr = terrain?.primitives[0]?.attributes[WORLD_LIGHT_ST_ATTRIBUTE];
+  assert.ok(attr !== undefined, 'chunk terrain carries _LIGHT_ST');
   const acc = json.accessors[attr]!;
-  assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, true]);
+  assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, undefined]);
   const textures = new Map(
     buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
   );

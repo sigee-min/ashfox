@@ -87,7 +87,7 @@ const levelAt = (f: LightBakeField, x: number, ly: number, z: number): number =>
   return f.block ? f.block[col * src.height + ly]! : 0;
 };
 
-/** `_LIGHT_BAKE` bytes of the four corners of the top face of floor cell `(x, z)`. */
+/** `_LIGHT_ST` bytes of the four corners of the top face of floor cell `(x, z)`. */
 const floorBytes = (f: LightBakeField, x: number, z: number): number[] => {
   const y = GROUND + 1;
   const out: number[] = [];

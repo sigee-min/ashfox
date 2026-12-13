@@ -381,3 +381,16 @@ export const computeCanonicalWaterBounds = (
   const bz = canonicalAxisBounds(mins[2]!, maxs[2]!, false);
   return { center: [bx.c, by.c, bz.c], halfExtent: [bx.h, by.h, bz.h] };
 };
+
+/** Retain packed vertex bytes through cache remapping, without normalizing the sky. */
+export const readWorldBytes = (
+  doc: GltfDocument,
+  binary: Uint8Array,
+  id: number | undefined,
+): Uint8Array | undefined => {
+  if (id === undefined) return undefined;
+  const acc = doc.accessors![id]!;
+  const view = doc.bufferViews![acc.bufferView]!;
+  const start = view.byteOffset ?? 0;
+  return binary.subarray(start, start + view.byteLength);
+};

@@ -185,7 +185,13 @@ const checkThreeWaterCompile = (dir: string): void => {
       camera.lookAt(0, 0, 0);
       const geometry = new THREE.PlaneGeometry(4, 4);
       geometry.rotateX(-Math.PI / 2);
-      geometry.setAttribute('_sky_exposure', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 1]), 1));
+      geometry.setAttribute(
+        '_sky_edge',
+        new THREE.BufferAttribute(
+          new Float32Array([1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0]),
+          4,
+        ),
+      );
       const mesh = new THREE.Mesh(geometry);
       mesh.material = createAshfoxWaterMaterial(new Set([mesh]));
       scene.add(mesh);

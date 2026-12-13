@@ -329,7 +329,7 @@ const latticeSample = (
 
 /**
  * Corner sample of the air cells in the chunk-frame `lo..hi` box seen past receiving slot `skip`:
- * the vertex's exact quantised `_LIGHT_BAKE` value in the packed corner layout. A corner with
+ * the vertex's exact quantised `_LIGHT_ST` value in the packed corner layout. A corner with
  * no air cell is neutral and unlit. Lattice vertices are sampled once.
  */
 const cornerSample = (f: SampleField, lo: Int32Array, hi: Int32Array, skip: number): number =>

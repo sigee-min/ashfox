@@ -4,7 +4,11 @@ import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
 import { POM_BOUNDS_ATTRIBUTE, SURFACE_TUNING } from '../../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
-import { WORLD_LIGHT_BAKE, type WorldLightBakeSpec } from '../../../spec/worldManifest';
+import {
+  WORLD_FACE_EDGE,
+  WORLD_LIGHT_BAKE,
+  type WorldLightBakeSpec,
+} from '../../../spec/worldManifest';
 import {
   ASHFOX_SURFACE_CLASS_COUNT,
   MAX_ASHFOX_SURFACE_LAYERS,
@@ -296,7 +300,10 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   shadowBake: Object.freeze({
     pcssPars: SHADOW_BAKE_SECTIONS.pcss_pars!,
     bakeVertPars: SHADOW_BAKE_SECTIONS.bake_vert_pars!,
-    bakeVertBody: SHADOW_BAKE_SECTIONS.bake_vert_body!,
+    bakeVertBody: SHADOW_BAKE_SECTIONS.bake_vert_body!.replaceAll(
+      'ASHFOX_TINT_BITS',
+      String(WORLD_FACE_EDGE.tintBits),
+    ),
     bakeFragPars: SHADOW_BAKE_SECTIONS.bake_frag_pars!,
     bakeFragBody: SHADOW_BAKE_SECTIONS.bake_frag_body!,
   }),

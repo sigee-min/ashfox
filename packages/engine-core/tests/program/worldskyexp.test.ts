@@ -117,7 +117,7 @@ interface FloorQuad {
   readonly cells: readonly (readonly [number, number])[];
 }
 
-/** Rounded `_SKY_EXPOSURE` levels of every quad whose normal matches `normal`. */
+/** Rounded `_SKY_EDGE.y` levels of every quad whose normal matches `normal`. */
 const quadLevels = (buf: TerrainMeshBuffers, normal: readonly number[]): number[] => {
   const out: number[] = [];
   for (let q = 0; q < buf.positions.length / 12; q += 1) {
@@ -185,7 +185,7 @@ const assertHouseExposure = (vol: ChunkVoxelVolume, field: SkyExposureField): vo
   if (vol.originX < 0) assert.ok(subLevels.has(0), 'an indoor slab is bone dry');
   assert.ok(
     subs.skyAccess!.every((v) => v === 1),
-    '_SKY_ACCESS stays cave-only: roofs never attenuate it',
+    '_SKY_EDGE.x stays cave-only: roofs never attenuate it',
   );
 };
 
@@ -352,10 +352,10 @@ const attributeBytes = (glb: Uint8Array, name: string): Uint8Array[] => {
       const acc = doc.accessors[idx]!;
       assert.equal(acc.componentType, 5121, `${name} is UNSIGNED_BYTE`);
       assert.equal(acc.normalized, true, `${name} is normalized`);
-      assert.equal(acc.type, 'SCALAR');
+      assert.equal(acc.type, 'VEC4');
       const view = doc.bufferViews[acc.bufferView]!;
       const stride = view.extensions?.EXT_meshopt_compression?.byteStride ?? view.byteStride;
-      assert.equal(stride, 4, `${name} elements are 4-byte aligned`);
+      assert.equal(stride, 4, `${name} uses one packed byte vector`);
       const bytes = Uint8Array.from(readAccessor(doc, bin, idx), (v) => Math.round(v * 255));
       out.push(bytes);
     }
@@ -375,17 +375,22 @@ const testShowcaseChunkGlb = async (): Promise<void> => {
   const [cx, cz] = firstSettlementChunk(prod);
   const chunk = buildWorldChunkArtifact(prod, cx, cz);
   assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, 'fixture chunk GLB within budget');
-  const exposure = attributeBytes(chunk.glbBytes, '_SKY_EXPOSURE');
-  assert.ok(exposure.length > 0, 'a settlement chunk emits _SKY_EXPOSURE on world_terrain');
-  const levels = new Set(exposure.flatMap((b) => [...b]));
+  const skyEdge = attributeBytes(chunk.glbBytes, '_SKY_EDGE');
+  assert.ok(skyEdge.length > 0, 'a settlement chunk emits _SKY_EDGE on world_terrain');
+  const expLevels = new Set(
+    skyEdge.flatMap((b) => Array.from({ length: b.length / 4 }, (_, i) => b[i * 4 + 1]!)),
+  );
   const eave = Math.round((SKY_EXPOSURE_EAVE / SKY_EXPOSURE_MAX) * 255);
   assert.deepEqual(
-    [...levels].sort((x, y) => x - y),
+    [...expLevels].sort((x, y) => x - y),
     [0, eave, 255],
-    'dry, eave, and wet bytes',
+    'dry, eave, and wet bytes in _SKY_EDGE.y',
   );
   if (prod.caves.length === 0) {
-    assert.equal(attributeBytes(chunk.glbBytes, '_SKY_ACCESS').length, 0, 'no cave channel');
+    const accessLevels = new Set(
+      skyEdge.flatMap((b) => Array.from({ length: b.length / 4 }, (_, i) => b[i * 4]!)),
+    );
+    assert.deepEqual([...accessLevels], [255], 'no cave attenuation in _SKY_EDGE.x');
   }
   const textures = new Map(
     buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
