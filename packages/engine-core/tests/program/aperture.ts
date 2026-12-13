@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict';
+import {
+  compileModelGlbBytes,
+  evaluateAssetQuality,
+  openAssetProject,
+  rasterizeTexture,
+  type PlaneNode,
+  type ProjectDocument,
+} from '../../src';
+import { expressionVariantName, isExpressionVariantNode } from '../../src/model/expression';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { parseGlb, readAccessor } from './blockglb';
+
+const heroes = ['tideline_heron', 'climbing_gecko', 'gliding_ray', 'orchard_automaton'];
+const { cfg, files } = loadSlicedShowcaseWorkspace({ models: heroes });
+const compile = (change: (s: string) => string) =>
+  compileDirectoryWorkspace(
+    cfg,
+    files.map((f) => ({ ...f, source: change(f.source) })),
+    loadStdLibsCached(),
+  );
+const documents = (change: (s: string) => string) => {
+  const result = compile(change);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  return result.products.map((p) => {
+    assert.equal(p.kind, 'model');
+    const gates = evaluateAssetQuality({ model: p.model, telemetry: p.telemetry }).hardGates;
+    assert.deepEqual(
+      gates.filter((g) => !g.passed),
+      [],
+    );
+    const r = openAssetProject({
+      workspace: p.workspace,
+      entry: p.entry,
+      identity: { id: p.model.name, revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
+    });
+    assert.ok(r.ok);
+    return r.project.document;
+  });
+};
+
+const verifyRows = (doc: ProjectDocument, planes: PlaneNode[], variants: string[]) => {
+  const ref = planes[0]!;
+  const raster = rasterizeTexture(doc, doc.textures[ref.faces.front.textureId!]!);
+  const rgba = raster.rgba.copy();
+  const charts = variants.map((v) => {
+    const plane = planes.find((n) => expressionVariantName(n) === v)!;
+    assert.equal(plane.parentId, ref.parentId);
+    assert.deepEqual(plane.transform.position, ref.transform.position);
+    assert.deepEqual(plane.basis, ref.basis);
+    assert.deepEqual(plane.size, ref.size);
+    const [x, y, right, bottom] = plane.faces.front.uv!;
+    assert.equal(plane.faces.front.rotation, 0);
+    return Array.from({ length: bottom - y }, (_, row) => {
+      const start = ((row + y) * raster.width + x) * 4;
+      const bytes = rgba.slice(start, start + 4 * (right - x));
+      assert.ok(bytes.every((b, k) => k % 4 !== 3 || b === 255));
+      return bytes;
+    });
+  });
+  const front = ref.size[0] === 6;
+  for (const col of front ? [1, 7] : [1]) {
+    const rows = charts.map((chart) =>
+      chart.slice(+front, +front + 4).map((row) => row.slice(col * 4, (col + 4) * 4).join(',')),
+    );
+    const open = rows[0]!;
+    for (const [stage, pose] of rows.entries()) {
+      // Every remaining iris row must be byte-identical to the same row in the open chart.
+      const visible = pose.filter((pixels, y) => pixels === open[y]);
+      assert.equal(visible.length, 4 - stage, doc.name + ' ' + variants[stage]);
+    }
+    assert.equal(new Set(rows[4]).size, 2);
+  }
+};
+
+interface Clip {
+  readonly name: string;
+  readonly channels: readonly { target: { node: number; path: string }; sampler: number }[];
+  readonly samplers: readonly { input: number; output: number; interpolation: string }[];
+}
+const exported = (bytes: Uint8Array) => {
+  const { doc, bin } = parseGlb(bytes);
+  const animations = (doc as typeof doc & { animations: Clip[] }).animations;
+  return animations.map((clip) => ({
+    name: clip.name,
+    tracks: clip.channels.map(({ target, sampler }) => {
+      const s = clip.samplers[sampler]!;
+      return {
+        id: doc.nodes[target.node]!.name,
+        path: target.path,
+        mode: s.interpolation,
+        times: readAccessor(doc, bin, s.input),
+        values: readAccessor(doc, bin, s.output),
+      };
+    }),
+  }));
+};
+
+type Track = ReturnType<typeof exported>[number]['tracks'][number];
+const sample = (tracks: Track[], time: number) => {
+  const on = tracks.filter((track) => {
+    let i = track.times.length - 1;
+    while (i >= 0 && track.times[i]! > time) i--;
+    assert.ok(i >= 0);
+    const v = track.values[i * 3]!;
+    assert.ok(v === 0 || v === 1);
+    assert.equal(track.values[i * 3 + 1], v);
+    assert.equal(track.values[i * 3 + 2], v);
+    return v === 1;
+  });
+  assert.equal(on.length, 1, String(time));
+  return on[0]!.id!;
+};
+
+const verifyTimeline = (
+  tracks: Track[],
+  planes: PlaneNode[],
+  variants: string[],
+  duration: number,
+) => {
+  const group = tracks.filter((t) => planes.some((p) => p.id === t.id));
+  assert.equal(group.length, 5);
+  assert.ok(group.every((t) => t.mode === 'STEP' && t.path === 'scale'));
+  const at = (t: number) =>
+    expressionVariantName(planes.find((p) => p.id === sample(group, (t + duration) % duration))!);
+  const times = Array.from({ length: duration * 500 }, (_, i) => i / 500);
+  const poses = times.map(at);
+  const changes = poses.filter((v, i) => v !== poses[i - 1]);
+  const cycle = [...variants, ...variants.slice(0, -1).reverse()];
+  assert.deepEqual(changes, changes.length > cycle.length ? [...cycle, ...cycle.slice(1)] : cycle);
+  assert.equal(at(-0.001), variants[0]);
+  assert.equal(at(duration + 0.001), variants[0]);
+  for (let i = times.length - 1; i >= 0; i--) assert.equal(at(times[i]!), poses[i]);
+  const first = poses.indexOf(variants[1]!);
+  const contact = poses.indexOf(variants[4]!);
+  const reopen = poses.indexOf(variants[3]!, contact);
+  const restored = poses.indexOf(variants[0]!, reopen);
+  assert.ok(contact - first < restored - reopen && reopen - contact >= 12);
+  return contact;
+};
+
+const verify = async (doc: ProjectDocument, reference: ProjectDocument, variants: string[]) => {
+  const planes = Object.values(doc.scene.nodes).filter(
+    (n): n is PlaneNode => n.kind === 'plane' && isExpressionVariantNode(n),
+  );
+  const groups = new Map<string, PlaneNode[]>();
+  for (const plane of planes) {
+    const key = plane.basis.normal.join(',');
+    groups.set(key, [...(groups.get(key) ?? []), plane]);
+  }
+  assert.equal(groups.size, doc.name === 'orchard_automaton' ? 1 : 2);
+  for (const group of groups.values()) verifyRows(doc, group, variants);
+  const clips = exported(await compileModelGlbBytes(doc, { includeLods: true }));
+  const baseline = exported(await compileModelGlbBytes(reference, { includeLods: true }));
+  assert.equal(clips.length, 2);
+  for (const clip of clips) {
+    const animation = Object.values(doc.animations).find((a) => a.name === clip.name)!;
+    const motion = clip.tracks.filter((t) => !planes.some((p) => p.id === t.id));
+    assert.deepEqual(motion, baseline.find((c) => c.name === clip.name)!.tracks);
+    const contacts = [...groups.values()].map((group) =>
+      verifyTimeline(clip.tracks, group, variants, animation.durationSeconds),
+    );
+    assert.equal(new Set(contacts).size, groups.size);
+  }
+};
+
+export async function checkApertures() {
+  const baseline = documents((s) =>
+    (s.includes('expression_slot') && !s.includes('stamp glance')
+      ? s.replace('import "std/model/face/expressions" as lids;', '')
+      : s
+    ).replace(/expression gaze \{[^}]*\}/gu, ''),
+  );
+  const variants = ['neutral', 'lowered', 'half', 'slit', 'shut'];
+  const names = ['dawn', 'veil', 'mist', 'dusk', 'night'];
+  for (const [rename, order] of [
+    [false, variants],
+    [true, names],
+  ] as const) {
+    const models = documents((s) =>
+      rename
+        ? s
+            .replace(/\bgaze\b/gu, 'portal')
+            .replace(/\b(neutral|lowered|half|slit|shut)\b/gu, (v) => names[variants.indexOf(v)]!)
+        : s,
+    );
+    assert.equal(models.length, 4);
+    for (const doc of models)
+      await verify(
+        doc,
+        baseline.find((b) => b.name === doc.name)!,
+        order,
+      );
+  }
+  for (const [from, to, code] of [
+    ['lowered, half', 'lowered, missing', 'asset.invalid-expression-variant'],
+    ['lowered, half', 'half, half', 'asset.invalid-motion-key'],
+    ['close lids.QuickLids.close', 'close 0s', 'asset.invalid-motion-key'],
+    ['close lids.QuickLids.close', 'close 1s', 'asset.invalid-motion-key'],
+    ['at 1.28s', 'at 1.25s = neutral; at 1.28s', 'asset.invalid-motion-key'],
+    ['1.28s..1.315s', '1.28s', 'asset.invalid-motion-key'],
+  ] as const) {
+    const result = compile((s) => s.replace(from, to));
+    assert.ok(
+      !result.ok && result.diagnostics.some((d) => d.code === code),
+      result.ok ? '' : JSON.stringify(result.diagnostics),
+    );
+  }
+}

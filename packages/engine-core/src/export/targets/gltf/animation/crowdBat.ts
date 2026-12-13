@@ -297,7 +297,11 @@ const prepareNodeSampler = (
 ): NodeMatrixSampler => {
   const restPos = rest.restTranslationById.get(id) ?? [0, 0, 0];
   const restRot = rest.restRotationById.get(id) ?? [0, 0, 0];
-  const restScale = rest.restScaleById.get(id) ?? [1, 1, 1];
+  // The inverse bind uses unit scale even for hidden variants. A clip
+  // without a visibility channel must still retain the authored rest pose.
+  const restScale = channels?.scale
+    ? (rest.restScaleById.get(id) ?? ([1, 1, 1] as const))
+    : rest.byId.get(id)!.transform.scale;
   const pos =
     channels?.position &&
     prepareComposedNumericTransformChannel(channels.position, {

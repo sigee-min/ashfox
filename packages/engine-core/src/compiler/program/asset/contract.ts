@@ -324,6 +324,12 @@ export interface TypedMotionIk {
 }
 
 export interface TypedExpressionEntry {
+  readonly aperture: Readonly<{
+    stages: readonly string[];
+    close: AssetTypedNumberValue<'second'>;
+    reopen: AssetTypedNumberValue<'second'>;
+    stagger: AssetTypedNumberValue<'second'>;
+  }> | null;
   readonly startTime: AssetTypedNumberValue<'second'>;
   readonly endTime: AssetTypedNumberValue<'second'> | null;
   readonly variant: string;

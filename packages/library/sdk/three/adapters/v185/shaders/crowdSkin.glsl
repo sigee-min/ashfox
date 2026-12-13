@@ -30,9 +30,13 @@ vec3 ashfoxSkinPos(vec3 pos) {
     if (w <= 0.0) continue;
     float jf = i == 0 ? skinIndex.x : (i == 1 ? skinIndex.y : (i == 2 ? skinIndex.z : skinIndex.w));
     int bone = int(jf + 0.5);
-    vec4 c0 = mix(ashfoxBatTexel(bone, 0, r0), ashfoxBatTexel(bone, 0, r1), frac);
-    vec4 c1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(bone, 1, r1), frac);
-    vec4 c2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(bone, 2, r1), frac);
+    // A collapsed joint encodes STEP visibility. Never interpolate its footprint.
+    vec4 fromRow = ashfoxBatTexel(bone, 0, r0);
+    vec4 toRow = ashfoxBatTexel(bone, 0, r1);
+    float blend = dot(fromRow.xyz, fromRow.xyz) == 0.0 || dot(toRow.xyz, toRow.xyz) == 0.0 ? 0.0 : frac;
+    vec4 c0 = mix(fromRow, toRow, blend);
+    vec4 c1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(bone, 1, r1), blend);
+    vec4 c2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(bone, 2, r1), blend);
     acc += w * vec3(dot(c0, p4), dot(c1, p4), dot(c2, p4));
   }
   return acc;
@@ -47,9 +51,13 @@ vec3 ashfoxSkinDir(vec3 dir, bool useCofactor) {
     if (w <= 0.0) continue;
     float jf = i == 0 ? skinIndex.x : (i == 1 ? skinIndex.y : (i == 2 ? skinIndex.z : skinIndex.w));
     int bone = int(jf + 0.5);
-    vec3 rn0 = mix(ashfoxBatTexel(bone, 0, r0), ashfoxBatTexel(bone, 0, r1), frac).xyz * uBatNormalScale;
-    vec3 rn1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(bone, 1, r1), frac).xyz * uBatNormalScale;
-    vec3 rn2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(bone, 2, r1), frac).xyz * uBatNormalScale;
+    // A collapsed joint encodes STEP visibility. Never interpolate its footprint.
+    vec4 fromRow = ashfoxBatTexel(bone, 0, r0);
+    vec4 toRow = ashfoxBatTexel(bone, 0, r1);
+    float blend = dot(fromRow.xyz, fromRow.xyz) == 0.0 || dot(toRow.xyz, toRow.xyz) == 0.0 ? 0.0 : frac;
+    vec3 rn0 = mix(fromRow, toRow, blend).xyz * uBatNormalScale;
+    vec3 rn1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(bone, 1, r1), blend).xyz * uBatNormalScale;
+    vec3 rn2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(bone, 2, r1), blend).xyz * uBatNormalScale;
     if (useCofactor) {
       vec3 cf0 = cross(rn1, rn2); vec3 cf1 = cross(rn2, rn0); vec3 cf2 = cross(rn0, rn1);
       float sgn = dot(rn0, cf0) < 0.0 ? -1.0 : 1.0;

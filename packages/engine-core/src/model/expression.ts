@@ -7,6 +7,7 @@ import type { PlaneNode, SceneNode } from './scene';
 export type ExpressionPlacement = 'front' | 'lateral_pair' | 'corner_wrap';
 
 const EXPRESSION_PLANE_OFFSET = 0.02;
+const SECOND_FRAME_TAG = 'expression-second-frame';
 const EXPRESSION_VARIANT_TAG = 'expression-variant';
 const EXPRESSION_SLOT_TAG_PREFIX = 'expression-slot:';
 const EXPRESSION_KEY_TAG_PREFIX = 'expression:';
@@ -47,6 +48,7 @@ export interface ExpressionMotionEntry {
 export interface ExpressionMotionSlotSpec {
   readonly slot: string;
   readonly entries: readonly ExpressionMotionEntry[];
+  readonly paired: readonly ExpressionMotionEntry[];
 }
 
 /** True when a scene node was lowered from an `expression_slot` variant. */
@@ -240,6 +242,7 @@ const buildVariantPlaneNode = (
     EXPRESSION_VARIANT_TAG,
     `${EXPRESSION_SLOT_TAG_PREFIX}${spec.slotId}`,
     `${EXPRESSION_KEY_TAG_PREFIX}${item.variant}`,
+    ...(frame.suffix === '/right' ? [SECOND_FRAME_TAG] : []),
     ...(frame.placementTag ? [`${EXPRESSION_PLACEMENT_TAG_PREFIX}${frame.placementTag}`] : []),
   ];
   const rotY = cleanZero(spec.rotation[1] + (frame.rotationYawDeg ?? 0));
@@ -311,33 +314,8 @@ export const buildExpressionVariantPlanes = (
   );
 };
 
-const activeVariantAt = (
-  entries: readonly ExpressionMotionEntry[],
-  fallback: string,
-  t: number,
-): string => {
-  let pointVariant = fallback;
-  let windowVariant: string | null = null;
-  for (const entry of entries) {
-    if (entry.endTime === null && entry.startTime <= t + 1e-9) {
-      pointVariant = entry.variant;
-    } else if (entry.endTime !== null && entry.startTime <= t + 1e-9 && t < entry.endTime - 1e-9) {
-      windowVariant = entry.variant;
-    }
-  }
-  return windowVariant ?? pointVariant;
-};
-
 export const matchesExpressionSlot = (slotId: string | null, slot: string): boolean =>
   slotId !== null && (slotId === slot || slotId.endsWith(`/${slot}`));
-
-const collectSlotTimes = (entries: readonly ExpressionMotionEntry[]): number[] => {
-  const raw = [
-    0,
-    ...entries.flatMap((e) => (e.endTime === null ? [e.startTime] : [e.startTime, e.endTime])),
-  ];
-  return [...new Set(raw)].sort((a, b) => a - b);
-};
 
 const makeStepScaleKey = (
   chId: string,
@@ -352,32 +330,90 @@ const makeStepScaleKey = (
     interpolation: 'step' as const,
   });
 
-const buildVariantScaleChannel = (
-  chId: string,
+interface Change {
+  readonly time: number;
+  readonly on: boolean;
+}
+const boundaries = (entries: readonly ExpressionMotionEntry[]) => {
+  const times = new Set([0]);
+  for (const e of entries) {
+    times.add(e.startTime);
+    if (e.endTime !== null) times.add(e.endTime);
+  }
+  return [...times].sort((a, b) => a - b);
+};
+
+const prepareWinner = (sorted: readonly ExpressionMotionEntry[], fallback: string) => {
+  const windows: ExpressionMotionEntry[] = [];
+  let point = fallback;
+
+  let cursor = 0;
+  return (time: number) => {
+    while (cursor < sorted.length && sorted[cursor]!.startTime <= time) {
+      const entry = sorted[cursor++]!;
+      if (entry.endTime === null) point = entry.variant;
+      else windows.push(entry);
+    }
+    while (windows.length && windows.at(-1)!.endTime! <= time) windows.pop();
+    return windows.at(-1)?.variant ?? point;
+  };
+};
+
+// Resolve one winner at each boundary, then emit only the two visibility
+// changes. Later windows take priority and reveal the current point on exit.
+const compileTimeline = (entries: readonly ExpressionMotionEntry[], fallback: string) => {
+  const sorted = [...entries].sort((a, b) => a.startTime - b.startTime);
+  const changes = new Map<string, Change[]>();
+  const record = (variant: string, time: number, on: boolean) => {
+    const keys = changes.get(variant) ?? [];
+    keys.push({ time, on });
+    changes.set(variant, keys);
+  };
+  const active = prepareWinner(sorted, fallback);
+  let previous: string | null = null;
+  for (const time of boundaries(sorted)) {
+    const winner = active(time);
+    if (winner === previous) continue;
+    if (previous !== null) record(previous, time, false);
+    record(winner, time, true);
+    previous = winner;
+  }
+  return changes;
+};
+
+const visibilityChannel = (
+  id: string,
   targetNodeId: string,
-  variant: string,
-  sorted: readonly ExpressionMotionEntry[],
-  times: readonly number[],
-  fallback: string,
-  durationSeconds?: number,
+  events: readonly Change[],
+  duration?: number,
 ): TransformChannel => {
   const keys: TransformKeyframe[] = [];
-  let prevOn: boolean | null = null;
-  for (const t of times) {
-    const isOn = activeVariantAt(sorted, fallback, t) === variant;
-    if (prevOn === null || isOn !== prevOn) {
-      keys.push(makeStepScaleKey(chId, keys.length, t, isOn));
-      prevOn = isOn;
-    }
+
+  if (events[0]?.time !== 0) keys.push(makeStepScaleKey(id, 0, 0, false));
+  for (const event of events) keys.push(makeStepScaleKey(id, keys.length, event.time, event.on));
+  if (duration !== undefined && keys.at(-1)!.timeSeconds < duration - 1e-6) {
+    keys.push(makeStepScaleKey(id, keys.length, duration, events.at(-1)?.on ?? false));
   }
-  if (durationSeconds !== undefined && durationSeconds > 1e-6) {
-    const lastKey = keys.at(-1);
-    if (lastKey === undefined || lastKey.timeSeconds < durationSeconds - 1e-6) {
-      const endOn = activeVariantAt(sorted, fallback, durationSeconds) === variant;
-      keys.push(makeStepScaleKey(chId, keys.length, durationSeconds, endOn));
-    }
-  }
-  return freeze({ id: chId, targetNodeId, property: 'scale' as const, keys: freeze(keys) });
+  return freeze({ id, targetNodeId, property: 'scale' as const, keys: freeze(keys) });
+};
+
+const isSecondFrame = (node: SceneNode) => node.tags?.some((tag) => tag === SECOND_FRAME_TAG);
+
+const slotTimelines = (
+  spec: ExpressionMotionSlotSpec,
+  fallback: string,
+  slotNodes: SceneNode[],
+) => {
+  const first = compileTimeline(spec.entries, fallback);
+  const second = slotNodes.some((n) => isSecondFrame(n))
+    ? compileTimeline(spec.paired, fallback)
+    : first;
+  return { first, second };
+};
+
+const restVariant = (nodes: readonly SceneNode[], fallback: string) => {
+  const active = nodes.find((n) => n.transform.scale[0] === 1);
+  return active ? (expressionVariantName(active) ?? fallback) : fallback;
 };
 
 /** Lower declarative `expression <slot>` motion schedules into glTF STEP scale channels. */
@@ -396,22 +432,18 @@ export const compileExpressionChannels = (
       matchesExpressionSlot(expressionSlotName(n), spec.slot),
     );
     if (slotNodes.length === 0 || spec.entries.length === 0) continue;
-    const sorted = [...spec.entries].sort((a, b) => a.startTime - b.startTime);
-    const fallback = slotNodes.some((n) => expressionVariantName(n) === defaultVariantFallback)
-      ? defaultVariantFallback
-      : (expressionVariantName(slotNodes[0]!) ?? sorted[0]!.variant);
-    const times = collectSlotTimes(sorted);
+
+    const fallback = restVariant(slotNodes, defaultVariantFallback);
+    const { first, second } = slotTimelines(spec, fallback, slotNodes);
     for (const node of slotNodes) {
       const variant = expressionVariantName(node);
       if (variant === null) continue;
       const chId = `${prefix}:${node.id}:scale`;
-      channels[chId] = buildVariantScaleChannel(
+      const timeline = isSecondFrame(node) ? second : first;
+      channels[chId] = visibilityChannel(
         chId,
         node.id,
-        variant,
-        sorted,
-        times,
-        fallback,
+        timeline.get(variant) ?? [],
         durationSeconds,
       );
     }

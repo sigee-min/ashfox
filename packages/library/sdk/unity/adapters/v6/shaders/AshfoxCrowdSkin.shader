@@ -139,9 +139,13 @@ Shader "Ashfox/CrowdBatLit"
       float4 SampleBat(int bone, int off, int row) { return tex2Dlod(_AshfoxBatTex, float4((bone * 3 + off + 0.5) * _AshfoxBatTex_TexelSize.x, (row + 0.5) * _AshfoxBatTex_TexelSize.y, 0, 0)); }
       void AccumBone(int bone, float w, int r0, int r1, float f, float4 p4, float3 n3, inout float3 ap, inout float3 an) {
         if (w <= 0.0) return;
-        float4 c0 = lerp(SampleBat(bone, 0, r0), SampleBat(bone, 0, r1), f);
-        float4 c1 = lerp(SampleBat(bone, 1, r0), SampleBat(bone, 1, r1), f);
-        float4 c2 = lerp(SampleBat(bone, 2, r0), SampleBat(bone, 2, r1), f);
+        // A collapsed joint encodes STEP visibility. Never interpolate its footprint.
+        float4 fromRow = SampleBat(bone, 0, r0);
+        float4 toRow = SampleBat(bone, 0, r1);
+        float blend = dot(fromRow.xyz, fromRow.xyz) == 0.0 || dot(toRow.xyz, toRow.xyz) == 0.0 ? 0.0 : f;
+        float4 c0 = lerp(fromRow, toRow, blend);
+        float4 c1 = lerp(SampleBat(bone, 1, r0), SampleBat(bone, 1, r1), blend);
+        float4 c2 = lerp(SampleBat(bone, 2, r0), SampleBat(bone, 2, r1), blend);
         ap += w * float3(dot(c0, p4), dot(c1, p4), dot(c2, p4));
         float3 r0n = c0.xyz * _AshfoxBatNormScale.xyz; float3 r1n = c1.xyz * _AshfoxBatNormScale.xyz; float3 r2n = c2.xyz * _AshfoxBatNormScale.xyz;
         float3 cf0 = cross(r1n, r2n); float3 cf1 = cross(r2n, r0n); float3 cf2 = cross(r0n, r1n);

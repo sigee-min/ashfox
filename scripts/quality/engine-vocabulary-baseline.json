@@ -185,7 +185,6 @@
   "packages/engine-core/src/export/targetCheck/actor.ts": {"rule 3 includes":1},
   "packages/engine-core/src/export/targets/gltf/hooksEmit.ts": {"rule 1 WeaponMeta":1},
   "packages/engine-core/src/export/targets/gltf/mesh/glbInspect.ts": {"rule 3 test":3},
-  "packages/engine-core/src/export/targets/gltf/scene.ts": {"rule 3 includes":1},
   "packages/engine-core/src/export/targets/gltf/world/worldArchBlocks.ts": {"rule 1 lantern":5,"rule 1 modern_urban":1,"rule 1 gatehouse":1},
   "packages/engine-core/src/export/targets/gltf/world/worldArchTiles.ts": {"rule 1 cobblestone":2,"rule 1 oak_planks":2,"rule 1 lantern":2,"rule 1 spruce_timber":1,"rule 1 anvil":1,"rule 1 bridge_arch":2,"rule 1 alpine_cliff":2,"rule 1 beach_sand":1},
   "packages/engine-core/src/export/targets/gltf/world/worldArchTrims.ts": {"rule 1 modernUrban":2,"rule 1 modern_urban":1},

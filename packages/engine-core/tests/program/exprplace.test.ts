@@ -1,3 +1,4 @@
+import { checkApertures } from './aperture';
 import assert from 'node:assert/strict';
 import {
   encodeCanonicalPng,
@@ -201,6 +202,7 @@ function checkPairedSchedules() {
 }
 
 async function main() {
+  await checkApertures();
   checkExpressionSchedules();
   checkPairedSchedules();
   // 1. Default / explicit front placement keeps exact single-plane behavior.

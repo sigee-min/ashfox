@@ -119,9 +119,13 @@ vec4 _bat_texel(int bone, int off, int row) {
 }
 void _bat_accum(int bone, float w, int r0, int r1, float f, vec4 p4, vec3 n3, inout vec3 ap, inout vec3 an) {
 	if (w <= 0.0) return;
-	vec4 c0 = mix(_bat_texel(bone, 0, r0), _bat_texel(bone, 0, r1), f);
-	vec4 c1 = mix(_bat_texel(bone, 1, r0), _bat_texel(bone, 1, r1), f);
-	vec4 c2 = mix(_bat_texel(bone, 2, r0), _bat_texel(bone, 2, r1), f);
+	// A collapsed joint encodes STEP visibility. Never interpolate its footprint.
+	vec4 fromRow = _bat_texel(bone, 0, r0);
+	vec4 toRow = _bat_texel(bone, 0, r1);
+	float blend = dot(fromRow.xyz, fromRow.xyz) == 0.0 || dot(toRow.xyz, toRow.xyz) == 0.0 ? 0.0 : f;
+	vec4 c0 = mix(fromRow, toRow, blend);
+	vec4 c1 = mix(_bat_texel(bone, 1, r0), _bat_texel(bone, 1, r1), blend);
+	vec4 c2 = mix(_bat_texel(bone, 2, r0), _bat_texel(bone, 2, r1), blend);
 	ap += w * vec3(dot(c0, p4), dot(c1, p4), dot(c2, p4));
 	vec3 r0n = c0.xyz * u_bat_norm_scale; vec3 r1n = c1.xyz * u_bat_norm_scale; vec3 r2n = c2.xyz * u_bat_norm_scale;
 	vec3 cf0 = cross(r1n, r2n); vec3 cf1 = cross(r2n, r0n); vec3 cf2 = cross(r0n, r1n);

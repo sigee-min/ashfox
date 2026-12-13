@@ -185,7 +185,7 @@ const lowerMotion = (
   const clipId = resolveMotionClipId(motion.symbol, location, seenIds, diagnostics);
   const timing = clipId === null ? null : readMotionTiming(motion, location, diagnostics);
   if (clipId === null || timing === null) return null;
-  const exprSpecs = lowerMotionExpressions(motion, location, diagnostics);
+  const exprSpecs = lowerMotionExpressions(motion, timing.duration, location, diagnostics);
   if (exprSpecs.length > 0) expressionSpecsByClipId[clipId] = exprSpecs;
   const clip = shouldUseMotionBake(motion)
     ? bakeInstantiatedMotion(

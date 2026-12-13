@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 
 const EXPRESSION_VARIANT_TAG = 'expression-variant';
-const EXPRESSION_KEY_PREFIX = 'expression:';
 
 /** Resolved glTF expression-variant target tracked for canonical clip-switch reset. */
 interface GltfExpressionVariantTarget {
@@ -17,15 +16,6 @@ interface AshfoxNodeUserData {
   readonly name?: unknown;
 }
 
-const variantFromTags = (tags: readonly unknown[]): string | null => {
-  for (const tag of tags) {
-    if (typeof tag === 'string' && tag.startsWith(EXPRESSION_KEY_PREFIX)) {
-      return tag.slice(EXPRESSION_KEY_PREFIX.length).toLowerCase();
-    }
-  }
-  return null;
-};
-
 /** Identify whether a Three.js glTF object represents an `expression-variant` node via `ashfoxTags`. */
 export const resolveGltfExpressionVariant = (
   object: THREE.Object3D,
@@ -37,8 +27,8 @@ export const resolveGltfExpressionVariant = (
   ) {
     return null;
   }
-  const variant = variantFromTags(userData.ashfoxTags);
-  return variant === null ? null : { isNeutral: variant === 'neutral' };
+  // Read the exported rest pose once, before any mixer action starts.
+  return { isNeutral: object.scale.x === 1 };
 };
 
 const collectMatchNames = (object: THREE.Object3D, userData: AshfoxNodeUserData): string[] => {
@@ -88,15 +78,9 @@ export const clipAnimatedScaleNodeNames = (clip: THREE.AnimationClip): ReadonlyS
   return names;
 };
 
-const isObject3D = (
-  value: THREE.Object3D | readonly GltfExpressionVariantTarget[],
-): value is THREE.Object3D => 'traverse' in value;
-
-/** Reset every `expression-variant` node to rest scale (`neutral=[1,1,1]`, others=`[0,0,0]`). */
 export const resetGltfExpressionVariants = (
-  target: THREE.Object3D | readonly GltfExpressionVariantTarget[],
+  entries: readonly GltfExpressionVariantTarget[],
 ): number => {
-  const entries = isObject3D(target) ? collectGltfExpressionVariants(target) : target;
   for (const entry of entries) {
     entry.object.scale.set(entry.restScale[0], entry.restScale[1], entry.restScale[2]);
   }
