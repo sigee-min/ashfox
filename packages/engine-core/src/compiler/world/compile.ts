@@ -35,7 +35,11 @@ import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec';
 import { attachBridgeKits, cutBridgeBanks } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
-import { serializeWorldCatalogs, worldFixtures, type WorldCompileInputs } from './compileCatalogs';
+import {
+  serializeWorldCatalogs,
+  placementFixtures,
+  type WorldCompileInputs,
+} from './compileCatalogs';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -181,17 +185,14 @@ const createVillageEnv = (
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
   inputs: WorldCompileInputs,
-): {
-  env: VillageTerrainEnv & { readonly fixtures: FixtureCatalog };
-  roadMask: Float32Array;
-  roadSurface: Uint8Array;
-} => {
+) => {
   const { gridSize, cellSize, heights } = macro;
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
+  const { fixtures, resolved } = placementFixtures(source, inputs);
   const env = {
     chunkSize: source.terrain.chunkSize,
-    fixtures: worldFixtures(source, inputs.structures, inputs.file, inputs.models),
+    fixtures,
     heights,
     baseHeights:
       source.settlements.length || source.roads.length || source.boulevards.length
@@ -207,8 +208,8 @@ const createVillageEnv = (
     size: source.terrain.size,
     cellSize,
     seaLevel: source.terrain.seaLevel,
-  };
-  return { env, roadMask, roadSurface };
+  } satisfies VillageTerrainEnv;
+  return { env, resolved, roadMask, roadSurface };
 };
 
 const villageAssetOptions = (inputs: WorldCompileInputs) => ({
@@ -407,7 +408,7 @@ const compileTerrainLayout = (
   return {
     settlements: feat.settlements,
     boulevards: feat.boulevards,
-    fixtures: pass.env.fixtures,
+    fixtures: pass.resolved,
     hydro,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,

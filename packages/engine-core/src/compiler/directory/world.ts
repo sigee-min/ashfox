@@ -10,7 +10,7 @@ import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
 import { createCameraLookup } from './resources';
 import { resolveWorldCameraViews } from '../camera/views';
-import type { CompiledModel } from '../../model/compiled';
+import type { WorldCompileInputs } from '../world/compileCatalogs';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
 import { collectImportDependencyPaths, inspectCachedSource } from './layout';
@@ -211,10 +211,12 @@ const addWorldStructureRefs = (
   }
 };
 
+type WorldModels = Pick<WorldCompileInputs, 'models' | 'implicitModels'>;
+
 export interface DirectoryWorldPlan {
   readonly previews?: AssetDeclarations;
   readonly unit: WorldSourceUnit;
-  readonly build: (models?: ReadonlyMap<string, CompiledModel>) => WorldProduct;
+  readonly build: (models?: WorldModels) => WorldProduct;
   readonly cameraViews: WorldProduct['cameraViews'];
   readonly paths: ReadonlySet<string>;
   readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
@@ -469,7 +471,7 @@ export const planDirectoryWorld = (
     ...(settings ? { settings } : {}),
   };
   const build: DirectoryWorldPlan['build'] = (models) => {
-    const world = compileWorld(unit, { ...inputs, ...(models?.size ? { models } : {}) });
+    const world = compileWorld(unit, { ...inputs, ...models });
     assertWorldResidentModels(unit, world, entryPath, modelImports);
     return world;
   };
@@ -490,7 +492,7 @@ export type WorldDirectoryProduct = EntryProductBase & {
 };
 
 export type PendingWorld = EntryProductBase & {
+  readonly bindings?: WorldModels;
   readonly kind: 'world';
   readonly plan: DirectoryWorldPlan;
-  readonly models: ReadonlyMap<string, CompiledModel>;
 };

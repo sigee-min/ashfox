@@ -58,7 +58,6 @@ const compileWorldDomain = (
       entry: selector,
       sourcePath,
       plan: compiled,
-      models: new Map(),
       declarations,
     }),
   };
@@ -155,8 +154,12 @@ export const compileDirectoryWorkspace = (
       products: Object.freeze(
         result.products.map((p): DirectoryProduct => {
           if (p.kind !== 'world') return p;
-          const { plan, models, ...entry } = p;
-          return { ...entry, world: plan.build(models), propModelSources: plan.propModelSources };
+          const { plan, bindings, ...entry } = p;
+          return {
+            ...entry,
+            world: plan.build(bindings),
+            propModelSources: plan.propModelSources,
+          };
         }),
       ),
     };
