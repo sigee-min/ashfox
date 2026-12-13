@@ -1,3 +1,4 @@
+import { POM_BOUNDS_ATTRIBUTE } from '../../../../library/sdk/spec/surface';
 import { canonicalJsonString } from '@ashfox/engine-core/exports/digest';
 import { resolvePackedAtlasFilter } from '@ashfox/engine-core/exports/atlas';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
@@ -12,7 +13,7 @@ import {
   type GlbTextureInfo,
   type GlbTextureTransform,
 } from './glbCodec';
-import { rewriteVec2AccessorViews, type UvOutput } from './glbUv';
+import { rewriteUvAccessorViews, type UvOutput } from './glbUv';
 import type { PackedRect } from './raster';
 
 export interface BuiltWorldAtlas {
@@ -131,6 +132,7 @@ const indexNonExclusiveAccessors = (gltf: GlbJson): Set<number> => {
 interface AccessorRewrite {
   readonly plan: MaterialRewritePlan;
   readonly primitives: GlbPrimitive[];
+  readonly attribute: 'TEXCOORD_0' | typeof POM_BOUNDS_ATTRIBUTE;
 }
 
 const rewriteSignature = (plan: MaterialRewritePlan): string =>
@@ -147,21 +149,22 @@ const collectPrimitiveRewrite = (
   rewrites: Map<number, Map<string, AccessorRewrite>>,
   raw: Set<number>,
 ): void => {
-  for (const [attribute, idx] of Object.entries(prim.attributes)) {
-    if (attribute !== 'TEXCOORD_0' || !plan) raw.add(idx);
-  }
   if (prim.indices !== undefined) raw.add(prim.indices);
-  const idx = prim.attributes.TEXCOORD_0;
-  if (!plan || idx === undefined) return;
-  const signatures = rewrites.get(idx) ?? new Map<string, AccessorRewrite>();
-  const key = rewriteSignature(plan);
-  const group = signatures.get(key) ?? { plan, primitives: [] };
-  group.primitives.push(prim);
-  signatures.set(key, group);
-  rewrites.set(idx, signatures);
+  for (const [attribute, idx] of Object.entries(prim.attributes)) {
+    if (!plan || (attribute !== 'TEXCOORD_0' && attribute !== POM_BOUNDS_ATTRIBUTE)) {
+      raw.add(idx);
+      continue;
+    }
+    const signatures = rewrites.get(idx) ?? new Map<string, AccessorRewrite>();
+    const key = rewriteSignature(plan);
+    const group: AccessorRewrite = signatures.get(key) ?? { plan, attribute, primitives: [] };
+    group.primitives.push(prim);
+    signatures.set(key, group);
+    rewrites.set(idx, signatures);
+  }
 };
 
-const uvOutput = ({ plan, primitives }: AccessorRewrite): UvOutput => {
+const uvOutput = ({ plan, primitives, attribute }: AccessorRewrite): UvOutput => {
   const { atlas, transform } = plan;
   const slot = atlas.slotByKey.get(plan.slotKey)!;
   const [sx, sy] = transform?.scale ?? [1, 1];
@@ -170,7 +173,7 @@ const uvOutput = ({ plan, primitives }: AccessorRewrite): UvOutput => {
     u: (u) => (slot.x + clamp01(u * sx + ox) * slot.width) / atlas.width,
     v: (v) => (slot.y + clamp01(v * sy + oy) * slot.height) / atlas.height,
     bind: (idx) => {
-      for (const prim of primitives) prim.attributes.TEXCOORD_0 = idx;
+      for (const prim of primitives) prim.attributes[attribute] = idx;
     },
   };
 };
@@ -191,7 +194,7 @@ const remapPropUvs = (
   for (const [idx, groups] of rewrites) outputs.set(idx, Array.from(groups.values(), uvOutput));
   const protectedIndices = indexNonExclusiveAccessors(prop.gltf);
   for (const idx of raw) protectedIndices.add(idx);
-  rewriteVec2AccessorViews(prop.gltf, prop.binChunk, outputs, protectedIndices, (bytes) =>
+  rewriteUvAccessorViews(prop.gltf, prop.binChunk, outputs, protectedIndices, (bytes) =>
     appendChunkToProp(prop, bytes),
   );
 };
@@ -408,6 +411,7 @@ const buildRewrittenMaterial = (
     : undefined;
   const preserveMrFactors = plan.hasMr || mrTexIdx === undefined;
   return {
+    ...(prevMat.extras ? { extras: prevMat.extras } : {}),
     ...(prevMat.name ? { name: prevMat.name } : {}),
     pbrMetallicRoughness: {
       baseColorTexture: { index: baseTexIdx },

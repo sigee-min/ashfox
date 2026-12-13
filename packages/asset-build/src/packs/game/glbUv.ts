@@ -1,11 +1,13 @@
+import { POM_BOUNDS_LAYOUT } from '../../../../library/sdk/spec/surface';
 import { MAX_DECODED_VIEW_BYTES, encodeMeshoptGltfView } from '@ashfox/engine-core/exports/atlas';
 import { clamp01 } from '@ashfox/internal-contracts';
 import {
-  groupVec2Layouts,
+  groupUvLayouts,
   scanVec2,
+  scanChartBounds,
   type GlbJson,
   type GlbBufferView,
-  type Vec2Layout,
+  type UvLayout,
 } from './glbCodec';
 import { decodeViewBytes } from './glbView';
 
@@ -43,7 +45,7 @@ const allowsViewMutation = (bv: GlbBufferView): boolean => {
 const finishWriter = (
   gltf: GlbJson,
   append: Append,
-  layout: Vec2Layout,
+  layout: UvLayout,
   output: UvOutput,
   bytes: Uint8Array,
   clone: boolean,
@@ -65,25 +67,42 @@ const finishWriter = (
   const idx = gltf.accessors!.length;
   gltf.accessors!.push({
     bufferView,
-    componentType: 5126,
     count: layout.count,
-    type: 'VEC2',
+    ...(layout.isBounds
+      ? {
+          componentType: POM_BOUNDS_LAYOUT.componentType,
+          type: POM_BOUNDS_LAYOUT.type,
+          normalized: POM_BOUNDS_LAYOUT.normalized,
+        }
+      : { componentType: 5126, type: 'VEC2' }),
     min,
     max,
   });
   output.bind(idx);
 };
 
-const createWriter = (bytes: Uint8Array, layout: Vec2Layout, output: UvOutput, clone: boolean) => {
+// Round edges outward so FLOAT UVs on chart boundaries remain inside after UNORM16 encoding.
+const quantizeBound = (value: number, axis: number) => {
+  const rounded = Math.fround(value);
+  const edge = axis < 2 ? Math.min(value, rounded) : Math.max(value, rounded);
+  const scaled = clamp01(edge) * POM_BOUNDS_LAYOUT.max;
+  return axis < 2 ? Math.floor(scaled) : Math.ceil(scaled);
+};
+
+const createWriter = (bytes: Uint8Array, layout: UvLayout, output: UvOutput, clone: boolean) => {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const isFloat = clone || layout.isFloat;
+  const isFloat = !layout.isBounds && (clone || layout.isFloat);
   const stride = clone ? 8 : layout.stride;
   const start = clone ? 0 : layout.baseOffset;
-  const min = [Infinity, Infinity],
-    max = [-Infinity, -Infinity];
+  const size = layout.isBounds ? POM_BOUNDS_LAYOUT.components : 2;
+  const min = Array<number>(size).fill(Infinity),
+    max = Array<number>(size).fill(-Infinity);
   const store = (offset: number, axis: number, value: number) => {
-    const rounded = Math.fround(value);
-    const stored = isFloat ? rounded : Math.round(clamp01(rounded) * 65535);
+    const stored = layout.isBounds
+      ? quantizeBound(value, axis)
+      : isFloat
+        ? Math.fround(value)
+        : Math.round(clamp01(Math.fround(value)) * 65535);
     min[axis] = Math.min(min[axis]!, stored);
     max[axis] = Math.max(max[axis]!, stored);
     if (isFloat) view.setFloat32(offset, stored, true);
@@ -94,14 +113,25 @@ const createWriter = (bytes: Uint8Array, layout: Vec2Layout, output: UvOutput, c
     store(off, 0, output.u(u));
     store(off + (isFloat ? 4 : 2), 1, output.v(v));
   };
+  const writeBounds = (u0: number, v0: number, u1: number, v1: number, i: number) => {
+    const off = start + i * stride;
+    const a = output.u(u0),
+      b = output.u(u1),
+      c = output.v(v0),
+      d = output.v(v1);
+    store(off, 0, Math.min(a, b));
+    store(off + 2, 1, Math.min(c, d));
+    store(off + 4, 2, Math.max(a, b));
+    store(off + 6, 3, Math.max(c, d));
+  };
   const finish = (gltf: GlbJson, append: Append) =>
     finishWriter(gltf, append, layout, output, bytes, clone, min, max);
-  return { write, finish };
+  return { write, writeBounds, finish };
 };
 
 interface ViewPlan {
   readonly bv: GlbBufferView;
-  readonly entries: { layout: Vec2Layout; outputs: readonly UvOutput[]; clone: boolean }[];
+  readonly entries: { layout: UvLayout; outputs: readonly UvOutput[]; clone: boolean }[];
   edited: boolean;
 }
 
@@ -115,7 +145,7 @@ const planViews = (
   outputs: ReadonlyMap<number, readonly UvOutput[]>,
   protectedIndices: ReadonlySet<number>,
 ) => {
-  const groups = groupVec2Layouts(gltf, outputs.keys(), (idx) => {
+  const groups = groupUvLayouts(gltf, outputs.keys(), (idx) => {
     throw new Error(`Unsupported GLB UV accessor ${idx}`);
   });
   const plans: ViewPlan[] = [];
@@ -126,7 +156,7 @@ const planViews = (
     for (const [idx, layout] of layouts) {
       const targets = outputs.get(idx)!;
       const clone = targets.length !== 1 || protectedIndices.has(idx) || !allowsViewMutation(bv);
-      // One retained view for exclusive lanes, one FLOAT payload per cloned signature.
+      // One retained view for exclusive lanes, one eight-byte-per-vertex payload per cloned signature.
       const bytes = outputBytes(plan, clone, layout.count, targets.length);
       if (!Number.isSafeInteger(bytes) || bytes > remaining)
         throw new Error('GLB UV rewrite exceeds byte budget');
@@ -139,6 +169,20 @@ const planViews = (
   return plans;
 };
 
+const writeLayout = (
+  layout: UvLayout,
+  raw: Uint8Array,
+  writers: ReturnType<typeof createWriter>[],
+) => {
+  if (layout.isBounds)
+    scanChartBounds(layout, raw, (a, b, c, d, i) => {
+      for (const writer of writers) writer.writeBounds(a, b, c, d, i);
+    });
+  else
+    scanVec2(layout, raw, (u, v, i) => {
+      for (const writer of writers) writer.write(u, v, i);
+    });
+};
 const rewriteView = (gltf: GlbJson, binChunk: Uint8Array, plan: ViewPlan, append: Append) => {
   const raw = decodeViewBytes(plan.bv, binChunk);
   if (!raw) throw new Error('Cannot decode GLB UV bufferView');
@@ -148,16 +192,14 @@ const rewriteView = (gltf: GlbJson, binChunk: Uint8Array, plan: ViewPlan, append
     const writers = outputs.map((output) =>
       createWriter(clone ? new Uint8Array(layout.count * 8) : edited, layout, output, clone),
     );
-    scanVec2(layout, raw, (u, v, i) => {
-      for (const writer of writers) writer.write(u, v, i);
-    });
+    writeLayout(layout, raw, writers);
     for (const writer of writers) writer.finish(gltf, append);
   }
   if (plan.edited) appendRewrittenView(plan.bv, edited, append);
 };
 
 /** Admit the entire prop before decoding, allocating payloads or editing references. */
-export const rewriteVec2AccessorViews = (
+export const rewriteUvAccessorViews = (
   gltf: GlbJson,
   binChunk: Uint8Array,
   outputs: ReadonlyMap<number, readonly UvOutput[]>,

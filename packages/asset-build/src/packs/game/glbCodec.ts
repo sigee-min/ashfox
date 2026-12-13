@@ -1,3 +1,4 @@
+import { POM_BOUNDS_LAYOUT } from '../../../../library/sdk/spec/surface';
 import {
   MAX_DECODED_VIEW_BYTES,
   encodeGlbContainer,
@@ -267,21 +268,24 @@ export const accessorByteSpan = (gltf: GlbJson, idx: number) => {
   };
 };
 
-const isSupportedVec2Accessor = (acc: NonNullable<GlbJson['accessors']>[number]): boolean =>
+const isSupportedUvAccessor = (acc: NonNullable<GlbJson['accessors']>[number]): boolean =>
   acc.bufferView !== undefined &&
   !acc.sparse &&
-  acc.type === 'VEC2' &&
   Number.isSafeInteger(acc.count) &&
   acc.count! > 0 &&
   acc.count! * 8 <= MAX_DECODED_VIEW_BYTES &&
-  (acc.componentType === 5126 || (acc.componentType === 5123 && Boolean(acc.normalized)));
+  (acc.type === POM_BOUNDS_LAYOUT.type
+    ? acc.componentType === POM_BOUNDS_LAYOUT.componentType &&
+      acc.normalized === POM_BOUNDS_LAYOUT.normalized
+    : acc.type === 'VEC2' &&
+      (acc.componentType === 5126 || (acc.componentType === 5123 && Boolean(acc.normalized))));
 
 const isComponentAligned = (offset: number, viewOffset: number, stride: number, bytes: number) =>
   offset % bytes === 0 && (offset + viewOffset) % bytes === 0 && stride % bytes === 0;
 
-const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
+const resolveUvAccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
   const acc = gltf.accessors?.[accessorIdx];
-  if (!acc || !isSupportedVec2Accessor(acc)) return null;
+  if (!acc || !isSupportedUvAccessor(acc)) return null;
   const span = accessorByteSpan(gltf, accessorIdx);
   if (!span) return null;
   const bv = gltf.bufferViews![span.bv]!;
@@ -315,46 +319,62 @@ const resolveVec2AccessorLayout = (gltf: GlbJson, accessorIdx: number) => {
     bv,
     meshopt,
     count: acc.count!,
+    isBounds: acc.type === POM_BOUNDS_LAYOUT.type,
     isFloat: acc.componentType === 5126,
     stride,
     baseOffset: span.start,
   };
 };
 
-export type Vec2Layout = NonNullable<ReturnType<typeof resolveVec2AccessorLayout>>;
+export type UvLayout = NonNullable<ReturnType<typeof resolveUvAccessorLayout>>;
+
+// Keep normalized coordinates at the same precision as chart endpoints until storage.
+export const uvComponentReader = (layout: UvLayout, raw: Uint8Array) => {
+  const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  return (i: number, axis: 0 | 1) => {
+    const off = layout.baseOffset + i * layout.stride;
+    return layout.isFloat
+      ? view.getFloat32(off + axis * 4, true)
+      : view.getUint16(off + axis * 2, true) / 65535;
+  };
+};
 
 export const scanVec2 = (
-  layout: Vec2Layout,
+  layout: UvLayout,
   raw: Uint8Array,
   visit: (u: number, v: number, i: number) => void,
 ): void => {
+  const read = uvComponentReader(layout, raw);
+  for (let i = 0; i < layout.count; i++) visit(read(i, 0), read(i, 1), i);
+};
+
+export const scanChartBounds = (
+  layout: UvLayout,
+  raw: Uint8Array,
+  visit: (u0: number, v0: number, u1: number, v1: number, i: number) => void,
+): void => {
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  for (let i = 0; i < layout.count; i += 1) {
+  const read = (offset: number) => view.getUint16(offset, true) / POM_BOUNDS_LAYOUT.max;
+  for (let i = 0; i < layout.count; i++) {
     const off = layout.baseOffset + i * layout.stride;
-    const u = layout.isFloat
-      ? view.getFloat32(off, true)
-      : Math.fround(view.getUint16(off, true) / 65535);
-    const v = layout.isFloat
-      ? view.getFloat32(off + 4, true)
-      : Math.fround(view.getUint16(off + 2, true) / 65535);
-    visit(u, v, i);
+    visit(read(off), read(off + 2), read(off + 4), read(off + 6), i);
   }
 };
 
-export const groupVec2Layouts = (
+export const groupUvLayouts = (
   gltf: GlbJson,
   accessorIndices: Iterable<number>,
   invalid: (idx: number) => void,
 ) => {
-  const byView = new Map<number, Map<number, Vec2Layout>>();
+  const byView = new Map<number, Map<number, UvLayout>>();
   for (const idx of accessorIndices) {
-    const layout = resolveVec2AccessorLayout(gltf, idx);
+    const layout = resolveUvAccessorLayout(gltf, idx);
     if (!layout) {
       invalid(idx);
       continue;
     }
     const viewIdx = layout.acc.bufferView!;
-    const group = byView.get(viewIdx) ?? new Map<number, Vec2Layout>();
+    const group = byView.get(viewIdx) ?? new Map<number, UvLayout>();
     group.set(idx, layout);
     byView.set(viewIdx, group);
   }

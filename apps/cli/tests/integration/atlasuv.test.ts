@@ -1,3 +1,4 @@
+import { checkAtlasRelief } from './support/atlasrelief';
 import { checkAtlasImport, readVec2Accessor } from './support/atlasimport';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -12,7 +13,7 @@ import {
   type GlbBufferView,
 } from '../../../../packages/asset-build/src/packs/game/glbCodec';
 
-import { rewriteVec2AccessorViews } from '../../../../packages/asset-build/src/packs/game/glbUv';
+import { rewriteUvAccessorViews } from '../../../../packages/asset-build/src/packs/game/glbUv';
 const engine =
   require('@ashfox/engine-core/exports/atlas') as typeof import('@ashfox/engine-core/exports/atlas');
 const spec = { count: 2, byteStride: 12, mode: 'ATTRIBUTES' as const };
@@ -26,7 +27,7 @@ const fixture = (bv: GlbBufferView, acc = accessor): GlbJson => ({
 });
 
 const rewriteTruncated = () =>
-  rewriteVec2AccessorViews(
+  rewriteUvAccessorViews(
     fixture(view),
     raw.subarray(1),
     new Map([[0, [{ u: () => assert.fail(), v: () => assert.fail(), bind: () => assert.fail() }]]]),
@@ -161,6 +162,7 @@ const main = async () => {
   checkSpriteUvs();
   await waitForMeshoptEncoder();
   checkAtlasImport(forbidAllocations);
+  checkAtlasRelief();
   const compressed = engine.encodeMeshoptGltfView(raw, spec)!;
   assert.ok(compressed);
   const ext = { ...spec, buffer: 0, byteOffset: 0, byteLength: compressed.length };

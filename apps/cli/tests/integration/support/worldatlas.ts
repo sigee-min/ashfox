@@ -1,3 +1,7 @@
+import {
+  POM_BOUNDS_ATTRIBUTE,
+  POM_BOUNDS_LAYOUT,
+} from '../../../../../packages/library/sdk/spec/surface';
 import { encodeGlbContainer } from '@ashfox/engine-core/exports/atlas';
 
 export const makeGlb = (
@@ -6,6 +10,8 @@ export const makeGlb = (
     mrPng?: Uint8Array;
     normalPng?: Uint8Array;
     uvs: number[];
+    pomDepthM?: number;
+    chart?: number[];
     filter?: 9728 | 9729;
     baseColorFactor?: [number, number, number, number];
     metallicFactor?: number;
@@ -104,6 +110,7 @@ export const makeGlb = (
     const matIdx = gltfMats.length;
     gltfMats.push({
       name: `mat_${i}`,
+      ...(m.pomDepthM !== undefined ? { extras: { pomDepthM: m.pomDepthM } } : {}),
       pbrMetallicRoughness: {
         baseColorTexture: { index: baseTex },
         ...(m.baseColorFactor ? { baseColorFactor: m.baseColorFactor } : {}),
@@ -174,6 +181,18 @@ export const makeGlb = (
       primitives.push({
         attributes: {
           POSITION: posAcc,
+          ...(m.chart
+            ? {
+                [POM_BOUNDS_ATTRIBUTE]: pushAcc(
+                  u16(Array(4).fill(m.chart).flat()),
+                  POM_BOUNDS_LAYOUT.componentType,
+                  4,
+                  POM_BOUNDS_LAYOUT.type,
+                  34962,
+                  { normalized: true },
+                ),
+              }
+            : {}),
           NORMAL: nrmAcc,
           ...(nrmTex !== undefined ? { TANGENT: tanAcc } : {}),
           TEXCOORD_0: uvAcc,
