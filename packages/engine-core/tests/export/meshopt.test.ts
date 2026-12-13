@@ -1,4 +1,4 @@
-import { addConsumer, verifyIndexed } from '../support/meshopt';
+import { addConsumer, verifyIndexed, verifyMeshRanges } from '../support/meshopt';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { align4 } from '@ashfox/internal-contracts';
@@ -478,6 +478,7 @@ const verifySharedMesh = (size: number) => {
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   verifyContracts();
+  verifyMeshRanges();
   for (const scale of [1, 2]) {
     verifyReorder(rawSize * scale, 3);
     verifyReorder(rawSize * scale, 300);
