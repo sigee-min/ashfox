@@ -215,7 +215,7 @@ const testExposedCompiledHeadroom = (): void => {
 
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
   'carousel_pavilion.ashfox': '020335d8417fe9a6576d8eae4988b7d196e9e85fd7814c64d9cf75d1b225cfc3',
-  'cliff_archive.ashfox': '919f399b820aca0b70974a55baa9a8822abb109f0c79c723c815b9c2aeae27fb',
+  'cliff_archive.ashfox': '5e8d8041d31a48fa6f7f0c87e868a8f17dbbce04abd13375e2091721cbdec536',
   'hillside_greenhouse.ashfox': '604f4b3bda4a1f8dbc0c0c5d4ac7eb1672a7011567ca681dc8e35c5a636b4ec6',
   'kiln_hall.ashfox': '86ee8360ab5f394b3a71754789372311b60afce0404b425da11a6087a1f893a0',
   'tidal_observatory.ashfox': '8418a662ada596fdc0d086003c6b82c9df9c547b184274ebe4e8097c262b8a20',

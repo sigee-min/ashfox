@@ -405,7 +405,7 @@ export const buildCeilingLightBoxes = (
 ): readonly LocalBoxDraft[] => {
   const em = mat.emissiveColor;
   if (kind === 'pendant') {
-    const topY = Math.max(12.0, Math.round((dropBlocks ?? 0.75) * 16 * 10) / 10);
+    const topY = Math.max(6.4, (dropBlocks ?? 0.75) * 16);
     const canopyBot = topY - 0.8;
     return toBoxes([
       ['canopy', 6.5, canopyBot, 6.5, 9.5, topY, 9.5, mat.metal],
@@ -415,7 +415,7 @@ export const buildCeilingLightBoxes = (
       ['finial', 6.8, 0.2, 6.8, 9.2, 1.0, 9.2, mat.metal],
     ]);
   }
-  const topY = Math.max(16.0, Math.round((dropBlocks ?? 1.0) * 16 * 10) / 10);
+  const topY = Math.max(8.6, (dropBlocks ?? 1.0) * 16);
   const canopyBot = topY - 1.0;
   return toBoxes([
     ['canopy', 6.0, canopyBot, 6.0, 10.0, topY, 10.0, mat.metal],
