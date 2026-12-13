@@ -85,6 +85,154 @@ const verifyAlignment = () => {
   }
 };
 
+const verifyDeckSequences = () => {
+  const pts = Array.from({ length: 29 }, (_, i) => [i - 14, 0] as const);
+  const left = { at: [-6, 1], direction: [1, 0], span: 4, width: 2 } as const;
+  const right = { ...left, at: [6, -1] } as const;
+  const overlap = { ...left, at: [-1, -1] } as const;
+  // Complete sequences from sequential deck application, including resampling roundoff.
+  assert.deepEqual(straightenBridgeDeckPoints(pts, [right, left]), [
+    [-14, 0],
+    [-13, 0],
+    [-12, 0],
+    [-11, 0.1428571428571429],
+    [-9.833333333333334, 0.4285714285714286],
+    [-8.666666666666668, 0.7142857142857143],
+    [-7.5, 1],
+    [-6, 1],
+    [-4.5, 1],
+    [-3.3333333333333335, 0.7142857142857143],
+    [-2.166666666666667, 0.4285714285714286],
+    [-1, 0.1428571428571429],
+    [0, 0],
+    [1, -0.1428571428571429],
+    [2.1666666666666665, -0.4285714285714286],
+    [3.333333333333333, -0.7142857142857143],
+    [4.5, -1],
+    [6, -1],
+    [7.5, -1],
+    [8.666666666666666, -0.7142857142857143],
+    [9.833333333333332, -0.4285714285714286],
+    [11, -0.1428571428571429],
+    [12, 0],
+    [13, 0],
+    [14, 0],
+  ]);
+  assert.deepEqual(straightenBridgeDeckPoints([...pts].reverse(), [left, right]), [
+    [14, 0],
+    [13, 0],
+    [12, 0],
+    [11, -0.1428571428571429],
+    [9.833333333333334, -0.4285714285714286],
+    [8.666666666666668, -0.7142857142857143],
+    [7.5, -1],
+    [6, -1],
+    [4.5, -1],
+    [3.3333333333333335, -0.7142857142857143],
+    [2.166666666666667, -0.4285714285714286],
+    [1, -0.1428571428571429],
+    [0, 0],
+    [-1, 0.1428571428571429],
+    [-2.1666666666666665, 0.4285714285714286],
+    [-3.333333333333333, 0.7142857142857143],
+    [-4.5, 1],
+    [-6, 1],
+    [-7.5, 1],
+    [-8.666666666666666, 0.7142857142857143],
+    [-9.833333333333332, 0.4285714285714286],
+    [-11, 0.1428571428571429],
+    [-12, 0],
+    [-13, 0],
+    [-14, 0],
+  ]);
+  assert.deepEqual(straightenBridgeDeckPoints(pts, [left, overlap]), [
+    [-14, 0],
+    [-13, 0],
+    [-12, 0],
+    [-11, 0.1428571428571429],
+    [-9.833333333333334, 0.4285714285714286],
+    [-8.666666666666668, 0.7142857142857143],
+    [-7.5, 1],
+    [-6, 1],
+    [-4.5, 1],
+    [-4.75, 0],
+    [-5, -1],
+    [-3.75, -1],
+    [-2.5, -1],
+    [-1, -1],
+    [0.5, -1],
+    [1.6666666666666665, -0.7142857142857143],
+    [2.833333333333333, -0.4285714285714286],
+    [4, -0.1428571428571429],
+    [5, 0],
+    [6, 0],
+    [7, 0],
+    [8, 0],
+    [9, 0],
+    [10, 0],
+    [11, 0],
+    [12, 0],
+    [13, 0],
+    [14, 0],
+  ]);
+};
+
+const measureAlignment = (count: number) => {
+  let visits = 0;
+  let copies = 0;
+  const pts = Array.from(
+    { length: count * 16 + 1 },
+    (_, i) =>
+      new Proxy([i, 0] as const, {
+        get(target, key) {
+          if (key === '0') visits++;
+          return Reflect.get(target, key);
+        },
+      }),
+  );
+  const plans = Array.from({ length: count }, (_, i) => ({
+    at: [8 + i * 16, 1] as const,
+    direction: [1, 0] as const,
+    span: 4,
+    width: 2,
+  })).reverse();
+  // Count references appended or sliced during this synchronous call, including
+  // unchanged prefixes and suffixes if per-deck route copies return.
+  const { push, slice } = Array.prototype;
+  try {
+    Array.prototype.push = new Proxy(push, {
+      apply(target, array, args) {
+        if (Array.isArray(args[0])) copies += args.length;
+        return Reflect.apply(target, array, args);
+      },
+    });
+    Array.prototype.slice = new Proxy(slice, {
+      apply(target, array, args) {
+        const result = Reflect.apply(target, array, args);
+        if (Array.isArray(result[0])) copies += result.length;
+        return result;
+      },
+    });
+    const aligned = straightenBridgeDeckPoints(pts, plans);
+    assert.equal(aligned.length, pts.length - count * 2);
+  } finally {
+    Array.prototype.push = push;
+    Array.prototype.slice = slice;
+  }
+  return { visits, copies };
+};
+
+const verifyDeckScaling = () => {
+  const small = measureAlignment(64);
+  const large = measureAlignment(128);
+  for (const key of ['visits', 'copies'] as const) {
+    assert.ok(
+      small[key] > 0 && large[key] < 2.5 * small[key],
+      key + ' ' + small[key] + ' -> ' + large[key],
+    );
+  }
+};
+
 const verifyTunnels = () => {
   const tunnel: TunnelShortcutEdge = {
     name: 'a',
@@ -231,6 +379,8 @@ const verifySwitchbacks = () => {
 export const verifyRoadQueries = (source: WorldSourceUnit) => {
   verifyExclusion(source);
   verifyAlignment();
+  verifyDeckSequences();
+  verifyDeckScaling();
   verifyTunnels();
   verifySwitchbacks();
 };

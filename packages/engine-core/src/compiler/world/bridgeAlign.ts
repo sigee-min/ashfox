@@ -18,6 +18,8 @@ type Pt2 = readonly [number, number];
 
 type Blocked = (pt: Pt2) => boolean;
 const projectionMargin = 3.5;
+const crossingMargin = 4.5;
+const edgeMargin = 1.5;
 const footprint = (plan: BridgeDeckSpec) => ({
   position: [plan.at[0], 0, plan.at[1]] as const,
   direction: plan.direction,
@@ -76,45 +78,80 @@ const pickClearDeckEnd = (
   return null;
 };
 
-const findDeckHitSpan = (
-  pts: readonly Pt2[],
-  b: BridgeDeckSpec,
-  halfSpan: number,
-  halfW: number,
-  blocked: Blocked,
-): { readonly first: number; readonly last: number } | null => {
-  let [first, last, hitsDeck] = [-1, -1, false];
+interface Edit {
+  readonly last: number;
+  readonly points: readonly Pt2[];
+}
+
+// An edit occupies its first original slot. Both ends are indexed so adjacent
+// crossings see the current neighbours even when plans arrive in reverse order.
+interface Route {
+  readonly points: readonly Pt2[];
+  readonly edits: Map<number, Edit>;
+  readonly starts: Map<number, number>;
+  readonly removed: Uint8Array;
+  readonly candidates: Set<number>[];
+  readonly near: Candidates;
+}
+
+const indexPoint = (route: Route, pt: Pt2, slot: number, after: number) => {
+  for (const { order } of route.near(pt[0], pt[1])) {
+    if (order > after) route.candidates[order]!.add(slot);
+  }
+};
+
+interface Hit {
+  readonly slot: number;
+  readonly offset: number;
+}
+
+const inspectCandidates = (
+  route: Route,
+  order: number,
+  inspect: (pt: Pt2, slot: number, offset: number) => void,
+) => {
+  for (const slot of route.candidates[order]!) {
+    if (route.removed[slot]) continue;
+    const edit = route.edits.get(slot);
+    if (edit) edit.points.forEach((pt, offset) => inspect(pt, slot, offset));
+    else inspect(route.points[slot]!, slot, 0);
+  }
+};
+
+const findDeckHitSpan = (route: Route, order: number, b: BridgeDeckSpec, blocked: Blocked) => {
+  let first: Hit | undefined;
+  let last: Hit | undefined;
+  let hitsDeck = false;
   const { at, direction } = b;
-  for (let i = 0; i < pts.length; i += 1) {
-    const pt = pts[i]!;
+  const halfSpan = b.span * 0.5;
+  const halfW = b.width * 0.5 + crossingMargin;
+  const inspect = (pt: Pt2, slot: number, offset: number) => {
     const dx = pt[0] - at[0];
     const dz = pt[1] - at[1];
     const along = Math.abs(dx * direction[0] + dz * direction[1]);
     const across = Math.abs(-dx * direction[1] + dz * direction[0]);
-    if (along > halfSpan + 2.5 || across > halfW + 1.5) continue;
-    if (blocked(pt)) continue;
-    if (first < 0) first = i;
-    last = i;
+    if (along > halfSpan + 2.5 || across > halfW + edgeMargin || blocked(pt)) return;
+    if (!first || slot < first.slot) first = { slot, offset };
+    if (!last || slot >= last.slot) last = { slot, offset };
     if (along <= halfSpan + 1.5 && across <= halfW) hitsDeck = true;
-  }
-  return hitsDeck && first > 0 && last < pts.length - 1 ? { first, last } : null;
+  };
+  inspectCandidates(route, order, inspect);
+  return hitsDeck && first && last ? { first, last } : null;
 };
 
 const guideThroughDeckEnds = (
-  pts: readonly Pt2[],
+  prev: Pt2,
+  next: Pt2,
   b: BridgeDeckSpec,
   blocked: Blocked,
   guard?: AlignBuildingGuard,
-): readonly Pt2[] => {
-  const span = findDeckHitSpan(pts, b, b.span * 0.5, b.width * 0.5 + 4.5, blocked);
-  if (!span) return pts;
-  const [prev, next] = [pts[span.first - 1]!, pts[span.last + 1]!];
+): readonly Pt2[] | null => {
   const signIn =
     (prev[0] - b.at[0]) * b.direction[0] + (prev[1] - b.at[1]) * b.direction[1] >= 0 ? 1 : -1;
   const half = b.span * 0.5;
   const endIn = pickClearDeckEnd(b, signIn, half, blocked, guard);
   const endOut = pickClearDeckEnd(b, -signIn, half, blocked, guard);
-  if (!endIn || !endOut) return pts;
+  if (!endIn || !endOut) return null;
   const deckA: Pt2 = [
     b.at[0] + b.direction[0] * signIn * Math.max(0.5, half - 0.5),
     b.at[1] + b.direction[1] * signIn * Math.max(0.5, half - 0.5),
@@ -125,15 +162,72 @@ const guideThroughDeckEnds = (
   ];
   const needIn = Math.hypot(prev[0] - endIn[0], prev[1] - endIn[1]) > 1.5;
   const needOut = Math.hypot(next[0] - endOut[0], next[1] - endOut[1]) > 1.5;
-  return [
-    ...pts.slice(0, span.first),
-    ...(needIn ? [endIn] : []),
-    deckA,
-    b.at,
-    deckB,
-    ...(needOut ? [endOut] : []),
-    ...pts.slice(span.last + 1),
-  ];
+  return [...(needIn ? [endIn] : []), deckA, b.at, deckB, ...(needOut ? [endOut] : [])];
+};
+
+const clearInterval = (route: Route, start: number, end: number) => {
+  // Absorb intersecting edits, retaining any points outside the new hit span.
+  for (let i = start; i <= end; i++) {
+    const edit = route.edits.get(i);
+    if (!edit) continue;
+    route.starts.delete(edit.last);
+    route.edits.delete(i);
+    i = edit.last;
+  }
+  route.removed.fill(1, start + 1, end + 1);
+};
+
+const applyDeck = (route: Route, b: BridgeDeckSpec, order: number, guard?: AlignBuildingGuard) => {
+  const blocked: Blocked = ([x, z]) =>
+    route.near(x, z).some(({ value }) => value.plan !== b && isPointOnBridgeDeck(value, x, z));
+  const span = findDeckHitSpan(route, order, b, blocked);
+  if (!span) return;
+  const { first, last } = span;
+  const start = first.slot;
+  const end = route.edits.get(last.slot)?.last ?? last.slot;
+  const prefix = route.edits.get(start)?.points.slice(0, first.offset) ?? [];
+  const suffix = route.edits.get(last.slot)?.points.slice(last.offset + 1) ?? [];
+  const before = route.starts.get(start - 1) ?? start - 1;
+  const prev = prefix.at(-1) ?? route.edits.get(before)?.points.at(-1) ?? route.points[before];
+  const next = suffix[0] ?? route.edits.get(end + 1)?.points[0] ?? route.points[end + 1];
+  if (!prev || !next) return;
+  const deck = guideThroughDeckEnds(prev, next, b, blocked, guard);
+  if (!deck) return;
+
+  clearInterval(route, start, end);
+  const points = prefix.length || suffix.length ? [...prefix, ...deck, ...suffix] : deck;
+  route.edits.set(start, { last: end, points });
+  route.starts.set(end, start);
+  for (const pt of points) indexPoint(route, pt, start, order);
+};
+
+const guideRoute = (
+  points: readonly Pt2[],
+  plans: readonly BridgeDeckSpec[],
+  near: Candidates,
+  guard?: AlignBuildingGuard,
+) => {
+  const route: Route = {
+    points,
+    near,
+    edits: new Map(),
+    starts: new Map(),
+    removed: new Uint8Array(points.length),
+    candidates: plans.map(() => new Set<number>()),
+  };
+  points.forEach((pt, i) => indexPoint(route, pt, i, -1));
+  plans.forEach((plan, i) => applyDeck(route, plan, i, guard));
+  if (!route.edits.size) return points;
+  const guided: Pt2[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const edit = route.edits.get(i);
+    if (!edit) guided.push(points[i]!);
+    else {
+      for (const pt of edit.points) guided.push(pt);
+      i = edit.last;
+    }
+  }
+  return guided;
 };
 
 const resampleAlignedBridgePts = (aligned: readonly Pt2[]): readonly Pt2[] => {
@@ -165,17 +259,12 @@ export const straightenBridgeDeckPoints = (
   if (plans.length === 0) return pts2d;
   const near = deckCandidates(
     plans.map((plan) => ({ ...footprint(plan), plan })),
-    projectionMargin,
+    crossingMargin + edgeMargin,
   );
-  let guided: readonly Pt2[] = pts2d.map((pt, i) =>
+  const projected: readonly Pt2[] = pts2d.map((pt, i) =>
     i === 0 || i === pts2d.length - 1 ? pt : projectPtToBridgeDeck(pt, near, guard),
   );
-  for (const b of plans) {
-    const blocked: Blocked = ([x, z]) =>
-      near(x, z).some(({ value }) => value.plan !== b && isPointOnBridgeDeck(value, x, z));
-    guided = guideThroughDeckEnds(guided, b, blocked, guard);
-  }
-  return resampleAlignedBridgePts(guided);
+  return resampleAlignedBridgePts(guideRoute(projected, plans, near, guard));
 };
 
 /** Converts bridge plans into oriented deck footprints for road stamping exclusion. */
