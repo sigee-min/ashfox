@@ -46,14 +46,17 @@ const bindMasks = (context: AssemblyContext, state: AssemblyState, body: ChartBo
 };
 
 // Replace a pattern in its original paint slot. New operations follow inherited ones.
-const merge = (base: Statements, body: ChartBody): Statements => {
+export const mergeStyle = (base: Statements, body: ChartBody): Statements => {
+  const removals = body.removals.length ? new Set(body.removals) : null;
   const overrides = new Map(body.statements.map((s) => [key(s), s]));
   const result: ProgramChartStatement[] = [];
   const replaced = new Set<ReturnType<typeof key>>();
   for (const inherited of base) {
-    if (inherited.kind === 'pattern' && body.removals.includes(inherited.algorithm)) continue;
+    if (inherited.kind === 'pattern' && removals?.has(inherited.algorithm)) continue;
     const id = key(inherited);
     const next = overrides.get(id);
+    // Local masks supersede inherited coverage together. Keep each for surface validation.
+    if (next?.kind === 'mask') continue;
     if (!next) result.push(inherited);
     else if (!replaced.has(id)) {
       result.push(next);
@@ -105,7 +108,7 @@ const styleResolver = (context: AssemblyContext, states: ReadonlyMap<string, Ass
       );
     const result = {
       depth: base.depth + 1,
-      statements: merge(base.statements, bindMasks(context, state, style)),
+      statements: mergeStyle(base.statements, bindMasks(context, state, style)),
     };
     cache.set(entry, result);
     return result;
@@ -126,7 +129,7 @@ export const resolveStyles = (
     if (!parent) return freeze(plain);
     const entry = context.resolve(state, parent, 'style');
     if (!entry) return freeze(plain);
-    const statements = merge(resolve(entry).statements, body);
+    const statements = mergeStyle(resolve(entry).statements, body);
     if (chart.layout === 'flat' && statements.some((s) => s.kind === 'face'))
       context.issue(
         state.path,
