@@ -1,139 +1,159 @@
-class AmbienceGrid:
-	var cells: Dictionary = {}
-	var large: Array = []
-
-	static func cell(p: Vector3) -> Vector2i:
-		return Vector2i(floori(p.x / 32.0), floori(p.z / 32.0))
-
-	func insert(lo: Vector3, hi: Vector3, item: Variant, radius: float = 0.0) -> void:
-		var first: Vector2i = cell(lo - Vector3.ONE * radius)
-		var last: Vector2i = cell(hi + Vector3.ONE * radius)
-		# World-wide beds need one entry, not a copy in every cell.
-		if (last.x - first.x + 1) * (last.y - first.y + 1) > 1024:
-			large.append(item)
-			return
-		for x in range(first.x, last.x + 1):
-			for z in range(first.y, last.y + 1):
-				var key: Vector2i = Vector2i(x, z)
-				if not cells.has(key):
-					cells[key] = []
-				cells[key].append(item)
-
-	func at(p: Vector3) -> Array:
-		return cells.get(cell(p), []) + large
-
 class AmbienceMix:
-	var rooms: AmbienceGrid = AmbienceGrid.new()
-	var sources: AmbienceGrid = AmbienceGrid.new()
+	var rooms: Dictionary
+	var emitters: Dictionary
+	var beds: Dictionary
 	var acoustics: Array = []
 	var wire: Dictionary
 	var wind: Dictionary = {}
 	var max_wind: float = 1.0
+	var listener_room: int = -1
+	var attenuation: Dictionary = {}
 
 	static func vector(p: Array) -> Vector3:
 		return Vector3(p[0], p[1], p[2])
 
-	static func bounds(source: Dictionary) -> Array:
-		if source.has("min"):
-			return [vector(source.min), vector(source.max)]
-		if source.has("position"):
-			return [vector(source.position), vector(source.position)]
-		var lo: Vector3 = vector(source.points[0])
-		var hi: Vector3 = lo
-		for p in source.points:
-			lo = lo.min(vector(p))
-			hi = hi.max(vector(p))
-		return [lo, hi]
+	static func _leaf(source: Dictionary, base: int, radius: float) -> Dictionary:
+		var bed: bool = not source.has("shape")
+		var tree: Dictionary = {}
+		var box: Dictionary = source
+		if source.has("points"):
+			tree = AmbienceMath.segments(source.points)
+			box = tree
+		var low: Array = source.get("position", box.get("min"))
+		var high: Array = source.get("position", box.get("max"))
+		var lo: Vector3 = vector(low) - Vector3.ONE * radius
+		var hi: Vector3 = vector(high) + Vector3.ONE * radius
+		return {"min": [lo.x, lo.y, lo.z], "max": [hi.x, hi.y, hi.z], "source": source, "base": base, "bed": bed, "tree": tree}
 
 	func _init(section: Dictionary, weather: Array) -> void:
 		wire = section
 		for w in weather:
 			wind[w.preset] = w.get("windSpeed", 0.0)
 			max_wind = maxf(max_wind, wind[w.preset])
+		var boxes: Array = []
 		for i in range(wire.enclosures.size()):
 			var room: Dictionary = wire.enclosures[i]
 			acoustics.append(AmbienceMath.acoustic_room(room))
-			rooms.insert(vector(room.min), vector(room.max), i)
-		var serial: int = 0
-		var beds: Dictionary = {}
-		for source in wire.emitters + wire.beds:
-			var box: Array = bounds(source)
-			var layers: Array = wire.presets[source.preset].layers
-			for i in range(layers.size()):
-				var layer: Dictionary = layers[i]
-				var bed: bool = not source.has("shape")
-				var id: String = "%s:%d" % [source.preset, i]
-				if not bed or not beds.has(id):
-					if bed:
-						beds[id] = serial
-					serial += 1
-				var key: int = beds[id] if bed else serial - 1
-				var track: Dictionary = {"source": source, "layer": layer, "key": key, "bed": bed}
-				sources.insert(box[0], box[1], track, 0.0 if bed else layer.outerRadius)
+			var entry: Dictionary = {"min": room.min, "max": room.max, "index": i}
+			boxes.append(entry)
+		rooms = AshfoxAmbienceWire.bounds_tree(boxes, range(boxes.size()))
+		_index_sources()
 
-	static func position(source: Dictionary, p: Vector3) -> Vector3:
+	func _index_sources() -> void:
+		# One leaf per geometry. Reserve contiguous layer keys without expanding shared presets.
+		var radii: Dictionary = {}
+		for preset in wire.presets:
+			var radius: float = 0.0
+			for layer in wire.presets[preset].layers:
+				radius = maxf(radius, layer.outerRadius)
+			radii[preset] = radius
+		var serial: int = 0
+		var geometries: Array = []
+		for source in wire.emitters:
+			var leaf: Dictionary = _leaf(source, serial, radii[source.preset])
+			geometries.append(leaf)
+			serial += wire.presets[source.preset].layers.size()
+		var bases: Dictionary = {}
+		var cuts: Array = []
+		for source in wire.beds:
+			if not bases.has(source.preset):
+				bases[source.preset] = serial
+				serial += wire.presets[source.preset].layers.size()
+			var leaf: Dictionary = _leaf(source, bases[source.preset], 0.0)
+			cuts.append(leaf)
+		emitters = AshfoxAmbienceWire.bounds_tree(geometries, range(geometries.size()))
+		beds = AshfoxAmbienceWire.bounds_tree(cuts, range(cuts.size()))
+
+	static func position(entry: Dictionary, p: Vector3) -> Vector3:
+		var source: Dictionary = entry.source
 		match source.get("shape", ""):
 			"point":
 				return vector(source.position)
 			"box":
 				return p.clamp(vector(source.min), vector(source.max))
 			"polyline":
-				return vector(AmbienceMath.project([p.x, p.y, p.z], source.points).closest)
+				if not entry.has("listener") or entry.listener != p:
+					entry.closest = vector(AmbienceMath.project([p.x, p.y, p.z], source.points, entry.tree).closest)
+					entry.listener = p
+				return entry.closest
 		return p
 
 	static func contains(box: Dictionary, p: Vector3) -> bool:
-		if p != p.clamp(vector(box.min), vector(box.max)):
+		if box.is_empty() or p != p.clamp(vector(box.min), vector(box.max)):
 			return false
-		for plane in box.get("clipPlanes", []):
+		if not box.has("clipPlanes"):
+			return true
+		for plane in box.clipPlanes:
 			if plane[0] * p.x + plane[1] * p.y + plane[2] * p.z > plane[3] + 1e-8:
 				return false
 		return true
 
+	static func _room(node: Dictionary, p: Vector3, found: int) -> int:
+		if not contains(node, p):
+			return found
+		if node.has("left"):
+			return _room(node.right, p, _room(node.left, p, found))
+		return node.index if found < 0 else mini(found, node.index)
+
 	func room_at(p: Vector3) -> int:
-		var found: int = -1
-		for i in rooms.at(p):
-			if (found < 0 or i < found) and contains(wire.enclosures[i], p):
-				found = i
-		return found
+		return _room(rooms, p, -1)
 
 	func occlusion(room: int, bus: int) -> Dictionary:
-		if bus == -2:
-			return AmbienceMath.outdoor(null if room < 0 else wire.enclosures[room].openness)
-		return AmbienceMath.boundary(room, bus, acoustics)
+		if room != listener_room:
+			listener_room = room
+			attenuation = {}
+		if not attenuation.has(bus):
+			if bus == -2:
+				var openness: Variant = null if room < 0 else wire.enclosures[room].openness
+				attenuation[bus] = AmbienceMath.outdoor(openness)
+			else:
+				attenuation[bus] = AmbienceMath.boundary(room, bus, acoustics)
+		return attenuation[bus]
 
-	func _score(track: Dictionary, frame: Dictionary, choices: Dictionary) -> void:
-		var s: Dictionary = track.source
-		var layer: Dictionary = track.layer
-		if (int(s.stageMask) & int(layer.stageMask) & int(frame.mask)) == 0:
+	func _score(entry: Dictionary, frame: Dictionary, layer: Dictionary, key: int, d: float) -> void:
+		var s: Dictionary = entry.source
+		if (int(s.stageMask) & int(layer.stageMask) & int(frame.mask)) == 0 or d >= layer.outerRadius:
+			return
+		if not frame.eligible.call(key, layer.sound):
 			return
 		var enclosure: int = int(s.get("enclosure", -1))
-		var bus: int = -2 if track.bed else enclosure
+		var bus: int = -2 if entry.bed else enclosure
 		var wet: float = AmbienceMath.rain_gate(s, frame.rain)
 		var weather: float = frame.rain * layer.rainCoupling + frame.wind * layer.windCoupling
-		var d: float = position(s, frame.p).distance_to(frame.p)
 		var gain: float = s.gainScale * layer.gain * wet * (1.0 + weather) * AmbienceMath.distance_gain(d, layer.innerRadius, layer.outerRadius)
 		var priority: float = AmbienceMath.priority({
 			"effectiveGain": gain * occlusion(frame.room, bus).gain, "distanceM": d,
 			"outerRadiusM": layer.outerRadius, "sameEnclosure": enclosure == frame.room,
-			"weatherCoupled": weather > 0, "isBed": track.bed
+			"weatherCoupled": weather > 0, "isBed": entry.bed
 		})
-		if priority > choices.get(track.key, {}).get("priority", 0.0):
-			choices[track.key] = {"key": track.key, "track": track, "priority": priority, "gain": gain, "bus": bus}
+		if priority > 0.0:
+			var choice: Dictionary = {"key": key, "entry": entry, "layer": layer, "priority": priority, "gain": gain, "bus": bus}
+			AmbienceMath.offer(frame.choices, choice, frame.limit)
 
-	func rank(p: Vector3, room: int, stage: String, rain: float, weather: String) -> Array:
+	func _visit(node: Dictionary, p: Vector3, frame: Dictionary) -> void:
+		if not contains(node, p):
+			return
+		if node.has("left"):
+			_visit(node.left, p, frame)
+			_visit(node.right, p, frame)
+			return
+		if node.bed and not contains(node.source, p):
+			return
+		var d: float = position(node, frame.p).distance_to(frame.p)
+		var layers: Array = wire.presets[node.source.preset].layers
+		for i in range(layers.size()):
+			_score(node, frame, layers[i], node.base + i, d)
+
+	func rank(p: Vector3, room: int, stage: String, rain: float, weather: String, limit: int, eligible: Callable) -> Array:
 		var mask: int = 1 << maxi(0, AshfoxWorldWire.TIME_STAGES.find(stage))
-		var frame: Dictionary = {"p": p, "room": room, "mask": mask, "rain": rain, "wind": wind.get(weather, 0.0) / max_wind}
-		var choices: Dictionary = {}
-		for track in sources.at(p):
-			if not track.bed or contains(track.source, p):
-				_score(track, frame, choices)
+		var frame: Dictionary = {"p": p, "room": room, "mask": mask, "rain": rain, "wind": wind.get(weather, 0.0) / max_wind, "choices": [], "limit": limit, "eligible": eligible}
+		_visit(emitters, p, frame)
+		_visit(beds, p, frame)
 		if room >= 0:
 			var box: Dictionary = wire.enclosures[room]
 			for probe in [Vector3(box.min[0] - 0.001, p.y, p.z), Vector3(box.max[0] + 0.001, p.y, p.z), Vector3(p.x, p.y, box.min[2] - 0.001), Vector3(p.x, p.y, box.max[2] + 0.001)]:
-				for track in sources.at(probe):
-					if track.bed and contains(track.source, probe):
-						_score(track, frame, choices)
-		return choices.values()
+				_visit(beds, probe, frame)
+		return frame.choices
 
 class AmbiencePlayer:
 	var mix: AmbienceMix
@@ -215,9 +235,9 @@ class AmbiencePlayer:
 
 	func _start(choice: Dictionary, room: int, point: Vector3) -> void:
 		var player: AudioStreamPlayer3D = _new_player() if free_players.is_empty() else free_players.pop_back()
-		var layer: Dictionary = choice.track.layer
+		var layer: Dictionary = choice.layer
 		player.volume_db = -120.0
-		player.global_position = mix.position(choice.track.source, point)
+		player.global_position = mix.position(choice.entry, point)
 		player.bus = _route(choice.bus, room)
 		var one_shot: bool = layer.has("intervalS")
 		if not host.configure_audio_player(layer.sound, player, one_shot):
@@ -243,18 +263,15 @@ class AmbiencePlayer:
 				_remove_bus(reverbs[space])
 				reverbs.erase(space)
 
+	func _eligible(key: int, sound: String) -> bool:
+		return host._audio_streams.has(sound) and (voices.has(key) or next_shot.get(key, 0.0) <= clock)
+
 	func _select(world: AshfoxWorldHandle, point: Vector3, room: int) -> void:
-		var ranked: Array = mix.rank(point, room, world.active_time_stage, world._wet_rain_intensity, world.active_weather)
-		var eligible: Array = []
-		for choice in ranked:
-			if not host._audio_streams.has(choice.track.layer.sound):
-				continue
-			if voices.has(choice.key) or next_shot.get(choice.key, 0.0) <= clock:
-				eligible.append(choice)
+		var ranked: Array = mix.rank(point, room, world.active_time_stage, world._wet_rain_intensity, world.active_weather, limit, _eligible)
 		pending.clear()
 		deadline = clock + fade
 		var selected: Dictionary = {}
-		for choice in AmbienceMath.winners(eligible, limit):
+		for choice in ranked:
 			selected[choice.key] = true
 			if not voices.has(choice.key):
 				pending[choice.key] = choice
@@ -288,7 +305,7 @@ class AmbiencePlayer:
 			var blend: float = 1.0 if clock >= voice.end else dt / (voice.end - clock + dt)
 			voice.gain = lerpf(voice.gain, voice.target, blend)
 			voice.player.volume_db = linear_to_db(maxf(voice.gain, 1e-6))
-			voice.player.global_position = mix.position(voice.choice.track.source, point)
+			voice.player.global_position = mix.position(voice.choice.entry, point)
 		if clock >= next_rank:
 			_select(world, point, room)
 			next_rank = maxf(clock, next_rank) + 0.25

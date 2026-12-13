@@ -7,7 +7,9 @@ import { WORLD_AMBIENCE_TUNING } from '../../../library/sdk/spec/ambience';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 import { evaluateKernel } from './glslkernel';
 import { sharedSound } from './nativewire/godotaudio';
-import { godotAmbience, godotStops } from './nativewire/godot';
+import { verifyAmbienceMix } from './ambiencemix';
+import { godotAmbience } from './nativewire/godotmix';
+import { godotStops } from './nativewire/godot';
 import { WORLD_WIRE_FIXTURE } from '../project/worldwirefix';
 import { baseAtmosphere, NOON, testCamera } from './worldatmo';
 
@@ -29,10 +31,13 @@ function ambienceVectors() {
   for (const v of vectors.distanceGain)
     near(math.distance_gain(v.distanceM, v.innerRadiusM, v.outerRadiusM), v.expected);
   for (const v of vectors.polylineProjection)
-    assert.deepEqual(math.project(v.point, v.points), v.expected);
+    assert.deepEqual(math.project(v.point, v.points, math.segments(v.points)), v.expected);
   for (const v of vectors.outdoorBedOcclusion) attenuation(math.outdoor(v.openness), v.expected);
   for (const v of vectors.crossEnclosureOcclusion)
-    attenuation(math.boundary(v.listenerEnclosure, v.emitterEnclosure, v.enclosures), v.expected);
+    attenuation(
+      math.boundary(v.listenerEnclosure, v.emitterEnclosure, v.enclosures.map(math.acoustic_room)),
+      v.expected,
+    );
   for (const v of vectors.voicePriority) near(math.priority(v.input), v.expected);
   for (const v of vectors.crossfadeAlpha)
     near(math.alpha(v.dtSeconds, v.crossfadeSeconds), v.expected);
@@ -129,8 +134,11 @@ function budgets() {
       key,
       priority: key % 3,
     })).reverse();
+    const ranked: { key: number }[] = [];
+    for (const candidate of candidates)
+      math.offer(ranked, { ...candidate, entry: { bed: false } }, n);
     assert.deepEqual(
-      math.winners(candidates, n).map((v) => v.key),
+      ranked.map((v) => v.key),
       Array.from({ length: n }, (_, i) => 3 * i + 2),
     );
     for (const [w, h] of [
@@ -154,7 +162,7 @@ function budgets() {
     /_detach_ssr\(\)\s+_tier = LOOK_QUALITY_TIERS\[quality\]\s+_push_water_param\("uWaterCausticOctaves", float\(_tier.waterCausticOctaves\)\)/,
   );
   assert.match(runtime, /if _world_env != world_env:\s+_detach_ssr\(\)\s+_detach_camera\(\)/);
-  assert.match(runtime, /AmbienceMath.winners\(eligible, limit\)/);
+  assert.match(runtime, /mix.rank\(point, room, .*limit, _eligible\)/);
   assert.match(runtime, /if voices.size\(\) >= limit:\s+break/);
   assert.match(runtime, /limit = tier.ambientVoicesMax/);
   assert.match(runtime, /if _tier\.volumetricScale <= 0:\s+_detach_volume\(\)/);
@@ -165,6 +173,7 @@ function budgets() {
 }
 export function verifyGodotView() {
   ambienceVectors();
+  verifyAmbienceMix(runtime);
   loadedRooms();
   weatherBeds();
   sharedSound(runtime);
