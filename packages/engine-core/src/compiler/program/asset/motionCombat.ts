@@ -4,7 +4,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import {
   type CombatOps,
   type CueEvent,
-  type GaitKind,
   type GaitSpec,
   type HitstopOp,
   type RecoilOp,
@@ -421,7 +420,7 @@ export const buildGaitSpec = (
   const mapping = resolveGaitMapping(context, state, rig, map, gait.span);
   const fields = readGaitFields(context, state, map, rig, gait);
   return freeze({
-    kind: gait.kind as GaitKind,
+    kind: gait.kind,
     ...fields,
     joints: mapping.joints,
     feet: mapping.feet,

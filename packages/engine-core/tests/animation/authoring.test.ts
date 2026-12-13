@@ -283,8 +283,8 @@ const cueMotions = [
     cue 0.5s sound "footstep_default" at foot_r { gain = 0.5; };
     cue 0s sound "footstep_default" at foot_l;
     layer walk : biped_walk { ${GAIT_MAP} }
-    layer repeat : biped_walk { ${GAIT_MAP} }
-    layer swapped : biped_walk { ${GAIT_MAP} left_foot_anchor = foot_r; right_foot_anchor = foot_l; }
+    layer repeat { gait biped_walk { ${GAIT_MAP} } }
+    layer swapped { ${GAIT_MAP} gait = biped_walk; left_foot_anchor = foot_r; right_foot_anchor = foot_l; }
   `,
   ),
 ].join('\n');

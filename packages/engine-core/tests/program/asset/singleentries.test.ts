@@ -214,6 +214,8 @@ for (const [layer, token, code] of [
     'duplicate-gait',
   ],
   ['layer base { gait = biped_walk; gait = biped_walk; }', 'gait', 'duplicate-gait'],
+  ['layer base : biped_walk { gait = biped_run; }', 'gait', 'duplicate-gait'],
+  ['layer base { gait = biped_walk; gait unknown {} }', 'gait', 'duplicate-gait'],
   ['layer base : biped_walk { gait biped_run {} }', 'gait', 'duplicate-gait'],
   ['layer base { gait biped_walk {} gait = biped_run; }', 'gait', 'duplicate-gait'],
 ] as const) {
