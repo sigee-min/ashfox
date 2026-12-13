@@ -449,6 +449,7 @@
     "packages/engine-core/tests/program/pitchrise.test.ts",
     "packages/engine-core/tests/program/plazagrade.test.ts",
     "packages/engine-core/tests/program/presetnames.test.ts",
+    "packages/engine-core/tests/program/roadslabs.test.ts",
     "packages/engine-core/tests/program/roofabut.test.ts",
     "packages/engine-core/tests/program/roofbounds.test.ts",
     "packages/engine-core/tests/program/roofwatertight.test.ts",
