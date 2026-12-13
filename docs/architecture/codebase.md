@@ -450,7 +450,10 @@ world metres and elapsed seconds scaled by the manifest water speed.
 Load `assets.json` with `runtime.load_manifest` before loading the world. Call
 `world.configure_world_atmosphere(sun, world_environment)` once, then call
 `runtime.update(delta, camera)` each frame. The world reads
-`cameraSpawn.camera` on load. Select another resolved record with
+`cameraSpawn.camera` on load. Each view update applies the selected field of view even without
+an atmosphere. Attaching an environment later keeps that lens. If you replace
+the compositor, the next update moves camera post-processing to the new stack.
+Select another resolved record with
 `world.set_camera(record, subject)` or `world.apply_glb_camera(bytes, subject)`.
 The optional subject is a Node3D. A missing or offscreen subject uses the
 authored distance. Distance and aperture must fit positive Float32.

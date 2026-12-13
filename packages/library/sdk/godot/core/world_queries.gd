@@ -247,7 +247,7 @@
 		if _disposed:
 			return
 		_disposed = true
-		_detach_camera()
+		_restore_lens()
 		if _ambience != null:
 			_ambience.dispose()
 			_ambience = null
@@ -285,7 +285,7 @@
 		_shared_ormh_arr = null
 		_shared_norm_arr = null
 		_cloud_lut = null
-		_detach_post()
+		_detach_camera()
 		for sn in _settlement_nodes:
 			if sn != null and is_instance_valid(sn):
 				sn.queue_free()
