@@ -1,3 +1,4 @@
+import { checkAliasSuggestions } from '../support/aliases';
 import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -291,6 +292,7 @@ module test {
 }`;
 const valid = sample('gain=0.5; stages=[day,dusk]; interval=(250ms,2s);', 'check good = true;');
 for (const parse of [parseAssetSource, parseAshfoxProgram]) {
+  checkAliasSuggestions(parse);
   assert.deepEqual(parse(valid).diagnostics, []);
   const typoSource = valid.replace('ambience_preset', 'ambience_presett');
   const unknown = parse(typoSource).diagnostics[0]!;

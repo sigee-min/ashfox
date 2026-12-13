@@ -1,3 +1,4 @@
+import { MAX_SEQUENCE_STEPS } from './validate';
 import { soundSchemas } from './schema';
 import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import {
@@ -338,6 +339,16 @@ const parseSeqStep = (cursor: SoundCursor, id: string, path: string): Record<str
   );
   return { id, at: 0, ...fields, ...(Object.keys(vary).length ? { vary } : {}) };
 };
+const checkStepCount = (cursor: SoundCursor, indexed: string, count: number): void => {
+  if (count >= MAX_SEQUENCE_STEPS)
+    cursor.fail(
+      `${indexed}.steps: expected 1..${MAX_SEQUENCE_STEPS} entries; received ${count + 1}`,
+      undefined,
+      { actual: 'step' },
+      'sound.invalid',
+    );
+};
+
 /** Lower a `seq <id> { ... }` block into a raw sequence record. */
 export const parseSeqDecl = (
   cursor: SoundCursor,
@@ -373,6 +384,7 @@ export const parseSeqDecl = (
         indexed + '.repeat',
       );
     } else if (stmt === 'step') {
+      checkStepCount(cursor, indexed, steps.length);
       const stepId = cursor.name();
       cursor.spans.set(`${path}.steps[${steps.length}]`, cursor.offset);
       const stepPath = `${indexed}.steps[${steps.length}]`;

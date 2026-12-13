@@ -24,14 +24,51 @@ const describe = (type) => {
   return result;
 };
 
-const report = (ctx, span, expected, actual, candidates = []) => {
-  const suggestions = candidates
-    .filter((name) => Math.abs(actual.length - name.length) <= 2)
-    .map((name) => ({ name, distance: damerauLevenshtein(actual, name, 2) }))
-    .filter((item) => item.distance <= 2)
-    .sort((a, b) => a.distance - b.distance)
-    .slice(0, 3)
-    .map((item) => item.name);
+const maxDistance = 2;
+const maxSuggestions = 3;
+
+// Parser scopes grow in source order. Keep that order across length buckets.
+class DeclarationImports extends Set {
+  #byLength = new Map();
+
+  add(name) {
+    if (this.has(name)) return this;
+    const bucket = this.#byLength.get(name.length) ?? [];
+    bucket.push({ name, order: this.size });
+    this.#byLength.set(name.length, bucket);
+    return super.add(name);
+  }
+
+  *eligible(length) {
+    for (let n = length - maxDistance; n <= length + maxDistance; n++) {
+      const bucket = this.#byLength.get(n);
+      if (bucket) yield* bucket;
+    }
+  }
+}
+
+exports.createDeclarationImports = () => new DeclarationImports();
+
+const closest = (actual, candidates) => {
+  const best = [];
+  for (const { name, order } of candidates) {
+    if (Math.abs(actual.length - name.length) > maxDistance) continue;
+    const distance = damerauLevenshtein(actual, name, maxDistance);
+    if (distance > maxDistance) continue;
+    best.push({ name, distance, order });
+    best.sort((a, b) => a.distance - b.distance || a.order - b.order);
+    if (best.length > maxSuggestions) best.pop();
+  }
+  return best.map((item) => item.name);
+};
+
+const suggestionsFor = (actual, names = []) =>
+  closest(
+    actual,
+    names.map((name, order) => ({ name, order })),
+  );
+
+const report = (ctx, span, expected, actual, suggestions = []) => {
   const docs = ctx.schema && 'ashfox docs schema ' + ctx.schema.id + ' --json';
   const issue = declFailure('design.invalid-declaration', undefined, span, {
     expected,
@@ -137,8 +174,15 @@ const actualValue = (expr) => {
 };
 
 const referenceCandidates = (ctx, expr) => {
-  const suffix = expr.value.slice(expr.value.split('.')[0].length);
-  return Array.from(ctx.imports, (alias) => alias + suffix);
+  const { imports, index } = ctx;
+  if (!index.aliases) {
+    index.aliases = imports instanceof DeclarationImports ? imports : new DeclarationImports();
+    if (imports !== index.aliases) for (const name of imports) index.aliases.add(name);
+  }
+  const dot = expr.value.indexOf('.');
+  const alias = dot < 0 ? expr.value : expr.value.slice(0, dot);
+  const suffix = expr.value.slice(alias.length);
+  return closest(alias, index.aliases.eligible(alias.length)).map((name) => name + suffix);
 };
 
 const readValue = (ctx, type, expr, depth) => {
@@ -158,9 +202,12 @@ const readValue = (ctx, type, expr, depth) => {
     return decodeBlock(ctx, type.schema, expr, depth + 1);
   const value = scalar(ctx, type, expr);
   if (value === undefined) {
-    const candidates =
-      type.kind === 'ref' && expr.kind === 'path' ? referenceCandidates(ctx, expr) : type.values;
-    report(ctx, expr.span, describe(type), actualValue(expr), candidates);
+    const actual = actualValue(expr);
+    const suggestions =
+      type.kind === 'ref' && expr.kind === 'path'
+        ? referenceCandidates(ctx, expr)
+        : suggestionsFor(actual, type.values);
+    report(ctx, expr.span, describe(type), actual, suggestions);
   }
   return value;
 };
@@ -183,7 +230,13 @@ const readEntry = (ctx, schema, result, entry, depth) => {
   }
   if (!Object.hasOwn(schema.fields, key)) {
     const fields = (ctx.fields ??= Object.keys(schema.fields));
-    const issue = report(ctx, span, { type: schema.id + ' field', fields }, key, fields);
+    const issue = report(
+      ctx,
+      span,
+      { type: schema.id + ' field', fields },
+      key,
+      suggestionsFor(key, fields),
+    );
     const [closest, ...other] = issue.suggestions ?? [];
     if (closest && !other.length) {
       ctx.misspelled.add(closest);
@@ -242,7 +295,7 @@ function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
     typeof id === 'string' ? (Object.hasOwn(ctx.schemas, id) ? ctx.schemas[id] : null) : id;
   if (!schema) {
     const allowed = Object.keys(ctx.schemas);
-    return report(ctx, block.span, { type: 'schema', allowed }, id, allowed);
+    return report(ctx, block.span, { type: 'schema', allowed }, id, suggestionsFor(id, allowed));
   }
   ctx = {
     ...ctx,
@@ -273,7 +326,7 @@ function decodeBlock(ctx, id, block, depth, source = declarationEntries) {
 
 exports.createDeclarationReader = () => (schema, block, scope, source) => {
   const diagnostics = [];
-  const value = decodeBlock({ ...scope, diagnostics }, schema, block, 1, source);
+  const value = decodeBlock({ ...scope, diagnostics, index: {} }, schema, block, 1, source);
   return frozen({ value: diagnostics.length ? null : value, diagnostics });
 };
 

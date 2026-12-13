@@ -218,3 +218,81 @@ for (const [first, second, a, b] of [
 const invalid = compile(layeredEntry('soft', 'loud').replace('0.4;', '1ms;'), layeredKit);
 assert.equal(invalid.ok, false);
 assert.match(invalid.diagnostics[0]!.message, /unit "ms" is invalid for raw/u);
+
+// Count traversal of source, resolved and worker branches separately from
+// playback instances. The parser's assignment records don't carry step ids.
+const measureLayers = (layers: number, steps: number) => {
+  const root = entry.replace(
+    /voice tail[\s\S]*?seq layer = fx.extra;/u,
+    Array.from({ length: layers }, (_, i) => `seq layer${i} = fx.extra;`).join(' '),
+  );
+  const moduleSource = kit.replace(
+    /step hit [^}]*\}/u,
+    Array.from(
+      { length: steps },
+      (_, i) =>
+        `step probe${i} { voice = hit; at = ${i * 30}ms; duration = 20.000000000000001ms; }`,
+    ).join(' '),
+  );
+  const files = new Map([
+    [entryPath, { path: entryPath, source: root.replace('100ms', '1s') }],
+    [kitPath, { path: kitPath, source: moduleSource }],
+  ]);
+  const branches = new Set<object>();
+  let visits = 0;
+  const entries = Object.entries;
+  Object.entries = new Proxy(entries, {
+    apply(target, receiver, args) {
+      const [item] = args;
+      if (typeof item?.id === 'string' && item.id.startsWith('probe')) {
+        visits++;
+        branches.add(item);
+      }
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  try {
+    if (layers > 32 || steps > 32) {
+      assert.throws(
+        () => prepareDirectorySound(files, entryPath),
+        layers > 32
+          ? /recipe.sequences: expected 1\.\.32 entries; received 33/u
+          : /recipe.sequences\[0\].steps: expected 1\.\.32 entries; received 33/u,
+      );
+    } else if (layers * steps > 256) {
+      assert.throws(() => prepareDirectorySound(files, entryPath), /expanded instance limit 256/u);
+    } else {
+      const { resolvedRecipe } = prepareDirectorySound(files, entryPath);
+      const sequences = resolvedRecipe.sequences as { id: string; steps: object[] }[];
+      assert.equal(new Set(sequences.map((s) => s.steps)).size, 1);
+      const expected = Array.from({ length: steps }, (_, i) => ({
+        id: 'probe' + i,
+        voice: 'hit',
+        at: (i * 30) / 1000,
+        duration: 0.02,
+      }));
+      assert.deepEqual(
+        sequences,
+        Array.from({ length: layers }, (_, i) => ({ id: 'layer' + i, start: 0, steps: expected })),
+      );
+      assert.deepEqual(JSON.parse(JSON.stringify(resolvedRecipe)), resolvedRecipe);
+    }
+    return { visits, branches: branches.size };
+  } finally {
+    Object.entries = entries;
+  }
+};
+for (const layers of [32, 33]) {
+  for (const steps of [32, 33]) {
+    const counts = measureLayers(layers, steps);
+    if (layers === 32 && steps === 32) {
+      assert.ok(counts.visits > 0 && counts.visits <= 5 * steps, JSON.stringify(counts));
+      assert.ok(counts.branches <= 3 * steps, JSON.stringify(counts));
+    } else assert.deepEqual(counts, { visits: 0, branches: 0 });
+  }
+}
+for (const steps of [1, 32]) {
+  const single = measureLayers(1, steps);
+  assert.ok(single.visits > 0);
+  assert.deepEqual(measureLayers(steps === 1 ? 32 : 2, steps), single);
+}
