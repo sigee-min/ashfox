@@ -1,4 +1,4 @@
-import type { WorldCompiledLane } from '../contract';
+import type { WorldCompiledLane, WorldVillageProp } from '../contract';
 import { hash2d, type Xz } from './contract';
 import { signMounts } from './facade';
 import {
@@ -32,6 +32,42 @@ interface AcceptedPole {
   readonly y: number;
 }
 
+// Keep the accepted sites through terrain finalization without serializing compiler metadata.
+// Rounded span transforms cannot reliably recover the voxel column of either pole.
+const wireSites = new WeakMap<WorldVillageProp, readonly [Xz, Xz]>();
+
+const wireElevation = (start: number, end: number) => {
+  const dy = end - start;
+  if (Math.abs(dy) > MAX_WIRE_STEP_Y_M) return null;
+  return {
+    levelY: (start + end) * 0.5,
+    ...(Math.abs(dy) > 1e-4 ? { riseY: Math.round(dy * 1000) / 1000 } : {}),
+  };
+};
+
+export const reseatUtilityWire = (
+  wire: WorldVillageProp,
+  levelAt: (x: number, z: number) => number,
+): WorldVillageProp | null => {
+  const sites = wireSites.get(wire);
+  if (!sites) return wire;
+  const elevation = wireElevation(levelAt(...sites[0]), levelAt(...sites[1]));
+  if (!elevation) return null;
+  const {
+    riseY,
+    position: [x, y, z],
+    ...rest
+  } = wire;
+  if (y === elevation.levelY && riseY === elevation.riseY) return wire;
+  const seated: WorldVillageProp = {
+    ...rest,
+    position: [x, elevation.levelY, z],
+    ...(elevation.riseY ? { riseY: elevation.riseY } : {}),
+  };
+  wireSites.set(seated, sites);
+  return seated;
+};
+
 /** Spans an overhead `utility_wire` between two actual accepted neighboring utility poles. */
 export const mountUtilityWireSpan = (
   ctx: DressingCtx,
@@ -39,21 +75,19 @@ export const mountUtilityWireSpan = (
   b: AcceptedPole,
   id: string,
 ): boolean => {
-  const dy = b.y - a.y;
-  if (Math.abs(dy) > MAX_WIRE_STEP_Y_M) return false;
+  const elevation = wireElevation(a.y, b.y);
+  if (!elevation) return false;
   const [dx, dz] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
   const span = Math.hypot(dx, dz);
   if (span < MIN_WIRE_SPAN_M || span > MAX_WIRE_SPAN_M) return false;
   const baseSpan = propSpecOf('utility_wire').half[0] * 2;
-  const riseY = Math.abs(dy) > 1e-4 ? Math.round(dy * 1000) / 1000 : undefined;
-  return tryMountProp(
+  const mounted = tryMountProp(
     ctx,
     {
       id,
       asset: 'utility_wire',
-      levelY: (a.y + b.y) * 0.5,
+      ...elevation,
       stretchX: Math.round((span / baseSpan) * 1000) / 1000,
-      ...(riseY !== undefined ? { riseY } : {}),
       overheadSpan: true,
     },
     {
@@ -61,6 +95,8 @@ export const mountUtilityWireSpan = (
       facingDeg: (Math.atan2(-dz, dx) * 180) / Math.PI,
     },
   );
+  if (mounted) wireSites.set(ctx.props[ctx.props.length - 1]!, [a.at, b.at]);
+  return mounted;
 };
 
 const intersectionSignalPoses = (

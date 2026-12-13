@@ -12,6 +12,7 @@ import { createDressingClearance, dressingRoads } from './clearance';
 import type { PlannedVillage, VillageTerrainEnv } from './contract';
 import { dressFields } from './fieldDress';
 import { isKerbSeated, layKerbs } from './kerbs';
+import { reseatUtilityWire } from './modernDress';
 import { hangStreetLines } from './overhead';
 import { buildVillageFootprintMask } from './padSeal';
 import { isWorldPropAsset, propSpecOf } from './propCatalog';
@@ -179,7 +180,44 @@ export const compileVillageDressing = (
   };
 };
 
-/** Re-seats village props on exact quantized voxel column heights, less any kerb left on a step. */
+const seatProp = (
+  p: WorldVillageProp,
+  levelAt: (x: number, z: number) => number,
+): WorldVillageProp | null => {
+  if (p.kind === 'kerb' && !isKerbSeated(p, levelAt)) return null;
+  if (p.asset === 'utility_wire') return reseatUtilityWire(p, levelAt);
+  if (isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs) return p;
+  const [x, , z] = p.position;
+  return { ...p, position: [x, levelAt(x, z), z] };
+};
+
+const seatSettlement = (
+  s: WorldCompiledSettlement,
+  levelAt: (x: number, z: number) => number,
+): WorldCompiledSettlement => {
+  if (!s.village) return s;
+  const props: WorldVillageProp[] = [];
+  let kerb = 0;
+  let utilityWires = 0;
+  for (const p of s.village.props) {
+    const seated = seatProp(p, levelAt);
+    if (!seated) continue;
+    props.push(seated);
+    if (p.kind === 'kerb') kerb++;
+    if (p.asset === 'utility_wire') utilityWires++;
+  }
+  const report = s.village.placementReport;
+  const village = { ...s.village, props };
+  if (!report) return { ...s, village };
+  const counts = { ...report.props };
+  for (const [kind, placed] of Object.entries({ kerb, utility_wire: utilityWires })) {
+    const row = counts[kind];
+    if (row && row.placed !== placed) counts[kind] = { ...row, placed };
+  }
+  return { ...s, village: { ...village, placementReport: { ...report, props: counts } } };
+};
+
+/** Seat fixtures and attached wires on final columns, dropping invalid kerbs and spans. */
 export const reseatVillageProps = (
   settlements: readonly WorldCompiledSettlement[],
   heights: Float32Array,
@@ -189,36 +227,5 @@ export const reseatVillageProps = (
 ): readonly WorldCompiledSettlement[] => {
   const levelAt = (x: number, z: number): number =>
     sampleVoxelColumnElevation(heights, gridSize, size, chunkSize, x, z);
-  return settlements.map((s) => {
-    if (!s.village) return s;
-    let retainedKerbs = 0;
-    const props = s.village.props
-      .filter((p) => {
-        if (p.kind !== 'kerb') return true;
-        if (!isKerbSeated(p, levelAt)) return false;
-        retainedKerbs++;
-        return true;
-      })
-      .map((p) =>
-        isWorldPropAsset(p.asset) && propSpecOf(p.asset).hangs
-          ? p
-          : {
-              ...p,
-              position: [
-                p.position[0],
-                levelAt(p.position[0], p.position[2]),
-                p.position[2],
-              ] as const,
-            },
-      );
-    const report = s.village.placementReport;
-    const kerb = report?.props.kerb;
-    const village = { ...s.village, props };
-    if (!report || !kerb || kerb.placed === retainedKerbs) return { ...s, village };
-    const placementReport = {
-      ...report,
-      props: { ...report.props, kerb: { ...kerb, placed: retainedKerbs } },
-    };
-    return { ...s, village: { ...village, placementReport } };
-  });
+  return settlements.map((s) => seatSettlement(s, levelAt));
 };

@@ -8,7 +8,20 @@ import {
   type PlacementBox,
 } from '../../src/compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
-import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
+import { makeCtx } from '../support/dressing';
+import { hangStreetLines } from '../../src/compiler/world/village/overhead';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+import {
+  streetObstacleShape,
+  streetCrownBox,
+} from '../../src/compiler/world/village/streetTreeObstacles';
+import { growPlacementBox } from '../../src/compiler/world/siteGeometry';
+import {
+  lampCrowdsTree,
+  treeCrownBlocked,
+  createDressingClearance,
+  dressingRoads,
+} from '../../src/compiler/world/village/clearance';
 import type {
   PlannedPlacementEntry,
   VillageTerrainEnv,
@@ -270,3 +283,117 @@ testSharedRoads();
 console.log(
   `worlddressbins tests ok: ${shortWork} bins at 256 m, ${longWork} at 2048 m, ${wideWork} at 512 m wide`,
 );
+
+const testFixedTrees = () => {
+  const anchors = Array.from({ length: 128 }, (_, i) => {
+    const tree = streetObstacleShape(
+      { asset: 'urban_street_tree', position: [i * 32 + 15.5, 0, -0.5] },
+      STANDARD_FIXTURES,
+    );
+    assert.ok(tree?.kind === 'crownPit');
+    return tree;
+  });
+  const add = mock.method(WorldSpatialBins.prototype, 'add');
+  try {
+    const first = createDressingClearance(emptyVillage, [], () => [], [], anchors).clearance;
+    const indexed = add.mock.callCount();
+    assert.ok(indexed >= anchors.length);
+    const second = createDressingClearance(emptyVillage, [], () => [], [], anchors).clearance;
+    assert.equal(add.mock.callCount(), indexed);
+    const fresh = createDressingClearance(
+      emptyVillage,
+      [],
+      () => [],
+      [],
+      anchors.slice(1),
+    ).clearance;
+    assert.equal(treeCrownBlocked(fresh, anchors[0]!.at, 'urban_street_tree', 0.1), false);
+    for (const [index, c] of [first, second].entries()) {
+      for (const delta of [2.29, 2.3, 3.59, 3.6, 3.99, 4, 4.01]) {
+        const x = anchors[index]!.at[0] + delta;
+        const at = [x, -0.5] as const;
+        const lamp = boxAt(...at, 0);
+        const expanded = growPlacementBox(lamp, 0.1);
+        assert.equal(
+          lampCrowdsTree(c, lamp, 0.1),
+          anchors.some((t) => placementsOverlap(growPlacementBox(t.crown, 0.1), lamp)),
+        );
+        assert.equal(
+          treeCrownBlocked(c, at, 'urban_street_tree', 0.1),
+          anchors.some((t) => placementsOverlap(streetCrownBox(at), t.crown)),
+        );
+        assert.equal(
+          c.ground(expanded).some((b) => placementsOverlap(expanded, b)),
+          anchors.some((t) => placementsOverlap(expanded, t.pit)),
+        );
+      }
+    }
+    first.recordMount({
+      kind: 'tree',
+      asset: 'urban_street_tree',
+      id: 'local',
+      position: [0.5, 0, 0.5],
+      scale: 1,
+      facingDeg: 0,
+    });
+    assert.equal(treeCrownBlocked(second, [0.5, 0.5], 'urban_street_tree', 0.1), false);
+  } finally {
+    add.mock.restore();
+  }
+};
+testFixedTrees();
+
+const overhead = (remote: number) => {
+  let reads = 0;
+  const entries = [-6, 6].map((z, i) => {
+    const e = lot(0, z, i);
+    return { ...e, structureRef: { ...e.structureRef!, size: [6, 12, 9] as const } };
+  });
+  const distant = Array.from({ length: remote }, (_, i) => {
+    const e = lot(128 + i * 32, 0, i + 2);
+    return {
+      ...e,
+      get placement() {
+        reads++;
+        return e.placement;
+      },
+    };
+  });
+  const ctx = makeCtx({
+    village: { entries: [...entries, ...distant] },
+    lanes: [
+      {
+        id: 'lane',
+        width: 3,
+        rank: 'alley',
+        points: [
+          [-2.25, 10, 0],
+          [0, 10, 0],
+          [2.25, 10, 0],
+        ],
+      },
+    ],
+  });
+  ctx.env.heights.fill(10);
+  for (let i = 0; i < remote; i++)
+    ctx.clearance.recordMount({
+      kind: 'tree',
+      asset: 'urban_street_tree',
+      id: String(i),
+      scale: 1,
+      facingDeg: 0,
+      get position() {
+        reads++;
+        return [128.5 + i * 32, 10, 0.5] as const;
+      },
+    });
+  reads = 0;
+  hangStreetLines(ctx);
+  assert.equal(reads, 0);
+  return ctx.props.slice(remote).map((p) => p.position);
+};
+assert.deepEqual(overhead(0), [
+  [-2.25, 10, 0],
+  [2.25, 10, 0],
+]);
+assert.deepEqual(overhead(512), overhead(0));

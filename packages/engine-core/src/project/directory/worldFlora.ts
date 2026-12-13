@@ -3,6 +3,15 @@ import { virtualLibraryLogicalPath } from '../stdlib/resolve';
 import type { DirectoryFile } from './contract';
 
 export const FLORA_CELL_PX = 64;
+export const FLORA_ATLAS_PX = 512;
+export const FLORA_CELL_GUTTER_PX = 8;
+export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2;
+export const FLORA_ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
+
+export const assertFloraCapacity = (count: number): void => {
+  const capacity = FLORA_ATLAS_COLS ** 2;
+  if (count > capacity) throw new Error(`Flora atlas supports at most ${capacity} cells`);
+};
 
 export const assertFloraCanvas = (id: string, width: number, height: number): void => {
   if (width !== FLORA_CELL_PX || height !== FLORA_CELL_PX) {
