@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { ambientBody, bindings, godotAmbience, transpileClass } from './godot';
+import { ambientBody, bindings, transpileClass } from './godot';
+import { godotAmbience, vector } from './godotmix';
 import { maskLiterals } from './source';
 
 class AudioStreamWAV {
@@ -50,7 +51,7 @@ class Player {
 function audioSource(runtime: string) {
   const player = runtime.split('class AmbiencePlayer:')[1]!;
   const configure = ambientBody(runtime, 'configure_audio_player').replace(/\n/g, '\n\t');
-  const methods = ['_release', '_start', '_select', 'update'].map((name) =>
+  const methods = ['_eligible', '_release', '_start', '_select', 'update'].map((name) =>
     ambientBody(player, name),
   );
   const body = [configure, ...methods]
@@ -67,10 +68,36 @@ function audioSource(runtime: string) {
   return masked.restore(transpileClass('Audio', masked.code.split('\n')));
 }
 
+function sharedMix(runtime: string) {
+  const mix = godotAmbience(runtime);
+  const layer = {
+    sound: 'river',
+    stageMask: 15,
+    gain: 1,
+    innerRadius: 1,
+    outerRadius: 5,
+    windCoupling: 0,
+    rainCoupling: 0,
+  };
+  const layers = [{ ...layer, sound: 'missing' }, layer, { ...layer, intervalS: [2, 2] }];
+  const emitter = {
+    preset: 'river_flow',
+    shape: 'point',
+    position: [0, 0, 0],
+    enclosure: -1,
+    stageMask: 15,
+    gainScale: 1,
+  };
+  mix._init(
+    { emitters: [emitter], beds: [], enclosures: [], presets: { river_flow: { layers } } },
+    [],
+  );
+  return mix;
+}
+
 function simulate(runtime: string, stream: AudioStreamWAV | AudioStreamOggVorbis) {
   const players: Player[] = [];
-  const layers = [{ sound: 'river' }, { sound: 'river', intervalS: [2, 2] }];
-  const choices = layers.map((layer, key) => ({ key, track: { layer }, gain: 1, priority: 1 }));
+  const mix = sharedMix(runtime);
   const host = { _audio_streams: { river: stream } };
   const primitives = {
     ...bindings,
@@ -78,7 +105,6 @@ function simulate(runtime: string, stream: AudioStreamWAV | AudioStreamOggVorbis
     ...host,
     AudioStreamWAV,
     AudioStreamOggVorbis,
-    AmbienceMath: godotAmbience(runtime),
     _primary_variant: () => ({ playback: { kind: 'loop', startFrame: 10, endFrame: 48000 } }),
     _new_player: () => {
       const player = new Player();
@@ -89,7 +115,7 @@ function simulate(runtime: string, stream: AudioStreamWAV | AudioStreamOggVorbis
     _prune: () => {},
     _transition: () => {},
     erase: (items: Record<string, unknown>, key: string) => delete items[key],
-    mix: { rank: () => choices, room_at: () => -1, position: () => 0 },
+    mix,
     voices: {},
     pending: {},
     free_players: [],
@@ -109,7 +135,15 @@ function simulate(runtime: string, stream: AudioStreamWAV | AudioStreamOggVorbis
     ...Object.values(primitives),
   );
   Object.assign(host, audio);
-  return { players, advance: (dt: number) => audio.update({}, 0, dt) };
+  return {
+    players,
+    advance: (dt: number) =>
+      audio.update(
+        { active_time_stage: 'noon', _wet_rain_intensity: 0, active_weather: 'clear' },
+        vector(0, 0, 0),
+        dt,
+      ),
+  };
 }
 
 export function sharedSound(runtime: string) {

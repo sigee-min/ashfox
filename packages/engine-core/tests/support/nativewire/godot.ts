@@ -97,7 +97,7 @@ const argsOf = (parameters: string): string =>
     .filter(Boolean)
     .map((arg) => {
       const match =
-        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Vector3|MultiMesh|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
+        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Callable|Vector3|MultiMesh|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
           arg,
         );
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);
@@ -113,7 +113,7 @@ interface Statement {
 
 const gdStatement = (line: string): Statement => {
   const method =
-    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array|Dictionary|Vector2|Vector2i|Color):$/.exec(
+    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array|Dictionary|Vector2|Vector2i|Vector3|Color):$/.exec(
       line,
     );
   if (method)
@@ -146,6 +146,9 @@ const gdStatement = (line: string): Statement => {
       line,
     ) ||
     /^(?:_column_pixels\.(?:set_pixel|blit_rect)|_column_changes\.clear|_columns\.update|_(?:read|pack|refresh)_columns)\(/.test(
+      line,
+    ) ||
+    /^(?:_segment|_nearest|_index_sources|_visit|_score|AmbienceMath\.offer|choices\.insert)\(/.test(
       line,
     ) ||
     line.startsWith('_insert_rank(') ||
@@ -301,39 +304,4 @@ export function godotStops(probe: string) {
   return new Function(...Object.keys(primitives), source + '\nreturn Probe._matches_stops;')(
     ...Object.values(primitives),
   ) as (stops: unknown[]) => boolean;
-}
-
-// Run the emitted scalar and array operations with the same dialect as the point scheduler.
-export function godotAmbience(runtime: string) {
-  const body = runtime.split('class AmbienceMath:')[1]!.split('class AmbienceGrid:')[0]!;
-  const masked = maskLiterals(
-    body
-      .replace('choices.sort_custom(before)', 'order(choices, before)')
-      .replace('choices.resize(limit)', 'choices.length = limit'),
-  );
-  const source = masked.restore(transpileClass('AmbienceMath', masked.code.split('\n')));
-  const primitives = {
-    ...bindings,
-    INF: Infinity,
-    exp: Math.exp,
-    pow: Math.pow,
-    minf: Math.min,
-    AMBIENCE_RAIN_REGION: JSON.parse(runtime.match(/^const AMBIENCE_RAIN_REGION := (.*)$/m)![1]!),
-    WORLD_AMBIENCE_TUNING: JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
-    order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
-      items.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0)),
-  };
-  return new Function(...Object.keys(primitives), source + '\nreturn AmbienceMath;')(
-    ...Object.values(primitives),
-  ) as {
-    distance_gain(d: number, inner: number, outer: number): number;
-    project(point: number[], points: number[][]): unknown;
-    outdoor(openness: number | null): Record<string, number>;
-    acoustic_room(room: object): object;
-    rain_gate(source: object, rain: number): number;
-    boundary(listener: number, emitter: number, rooms: object[]): Record<string, number>;
-    alpha(dt: number, seconds: number): number;
-    priority(input: object): number;
-    winners<T>(choices: T[], limit: number): T[];
-  };
 }

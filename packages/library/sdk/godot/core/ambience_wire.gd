@@ -92,7 +92,9 @@ class AshfoxAmbienceWire:
 		return true
 
 	# Split where lower bounds vary most. Keep wire numbers in arrays to avoid Vector3 rounding.
-	static func _enclosure_tree(boxes: Array, ids: Array) -> Dictionary:
+	static func bounds_tree(boxes: Array, ids: Array) -> Dictionary:
+		if ids.is_empty():
+			return {}
 		if ids.size() == 1:
 			return boxes[ids[0]]
 		var low: Array = boxes[ids[0]]["min"].slice(0)
@@ -113,8 +115,8 @@ class AshfoxAmbienceWire:
 				split = axis
 		ids.sort_custom(func(a, b): return _before(boxes, split, a, b))
 		var mid := floori(ids.size() * 0.5)
-		var left := _enclosure_tree(boxes, ids.slice(0, mid))
-		var right := _enclosure_tree(boxes, ids.slice(mid))
+		var left := bounds_tree(boxes, ids.slice(0, mid))
+		var right := bounds_tree(boxes, ids.slice(mid))
 		return {"min": low, "max": high, "left": left, "right": right}
 
 	static func _before(boxes: Array, axis: int, a: int, b: int) -> bool:
@@ -154,7 +156,7 @@ class AshfoxAmbienceWire:
 			if enclosures.is_empty():
 				continue
 			if tree.is_empty():
-				tree = _enclosure_tree(enclosures, range(enclosures.size()))
+				tree = bounds_tree(enclosures, range(enclosures.size()))
 			if _hits_enclosure(bed, tree):
 				return label + " overlaps indoor ambience.enclosures"
 		return ""
