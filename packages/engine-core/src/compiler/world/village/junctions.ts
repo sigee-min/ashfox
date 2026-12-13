@@ -1,4 +1,4 @@
-import { WorldSpatialBins } from '../spatialBins';
+import { WorldReachTieredBins } from '../spatialBins';
 import type { StreetGraphPlan, StreetNode, StreetEdge, Xz } from './contract';
 
 export interface UrbanIntersection {
@@ -72,7 +72,6 @@ const collectUrbanIntersections = (graph: StreetGraphPlan): readonly UrbanInters
 
 export const JUNCTION_PAD = { secondary: 2.6, arterial: 2.9, vehicle: 4.8 } as const;
 type JunctionPad = (typeof JUNCTION_PAD)[keyof typeof JUNCTION_PAD];
-const MAX_PAD = Math.max(...Object.values(JUNCTION_PAD));
 
 export interface UrbanJunctions {
   readonly ordered: readonly UrbanIntersection[];
@@ -81,26 +80,24 @@ export interface UrbanJunctions {
 
 const byGraph = new WeakMap<StreetGraphPlan, UrbanJunctions>();
 
-/** Index the widest clearance once. Signals and crosswalks retain street graph order. */
+/** Index each centre once by clearance reach. Signals and crosswalks retain street graph order. */
 export const urbanJunctions = (graph: StreetGraphPlan): UrbanJunctions => {
   const cached = byGraph.get(graph);
   if (cached) return cached;
   const ordered = collectUrbanIntersections(graph);
-  const bins = new WorldSpatialBins<UrbanIntersection>(16);
+  const bins = new WorldReachTieredBins<UrbanIntersection>(16);
   for (const ix of ordered) {
-    const [x, z] = ix.node.pos;
-    const r = ix.boxHalf + MAX_PAD;
-    bins.add({ minX: x - r, maxX: x + r, minZ: z - r, maxZ: z + r }, ix);
+    bins.add(...ix.node.pos, ix.boxHalf, ix);
   }
   const index: UrbanJunctions = {
     ordered,
     near(x, z, pad) {
-      const candidates = bins.at(x, z);
-      if (!candidates) return false;
-      for (const { value: ix } of candidates) {
-        if (Math.hypot(x - ix.node.pos[0], z - ix.node.pos[1]) <= ix.boxHalf + pad) return true;
-      }
-      return false;
+      return bins.someNear(
+        x,
+        z,
+        pad,
+        (ix) => Math.hypot(x - ix.node.pos[0], z - ix.node.pos[1]) <= ix.boxHalf + pad,
+      );
     },
   };
   byGraph.set(graph, index);
