@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+export function verifyUnityLook(
+  unity: readonly { fileName: string; content: string }[],
+  csRuntime: string,
+  csSkyShader: string,
+) {
+  assert.match(csRuntime, /ConfigureWorldAtmosphere/);
+  assert.match(csRuntime, /ConfigureWorldPostVolume/);
+  const rows = csRuntime
+    .split('\n')
+    .filter((line) => line.includes(' Tiers LOOK_QUALITY_TIERS = '));
+  assert.equal(rows.length, 1);
+  const table = JSON.parse(JSON.parse(rows[0]!.split('FromJson<Tiers>(')[1]!.slice(0, -2)));
+  for (const [id, tier] of Object.entries(LOOK_QUALITY_TIERS)) {
+    for (const [key, value] of Object.entries(tier))
+      assert.deepEqual(table[id][key], value, id + '.' + key);
+    assert.equal(table[id].splits.length, tier.csmCascades);
+  }
+  assert.match(csRuntime, /GetMethod\("Add", new\[\] \{ typeof\(Type\), typeof\(bool\) \}\)/);
+  assert.match(csRuntime, /add.Invoke\(profile, new object\[\] \{ type, false \}\)/);
+  for (const name of ['Tonemapping', 'Bloom', 'ColorAdjustments', 'SplitToning', 'Vignette'])
+    assert.ok(csRuntime.includes('Override(profile, "' + name + '")'));
+  assert.match(csRuntime, /Enum.Parse\(mode, "ACES"\)/);
+  assert.match(csRuntime, /AmbientMode\.Trilight/);
+  assert.doesNotMatch(
+    csRuntime,
+    /(?:shadowDistance|shadowCascades|shadowCascade2Split|shadowBias|shadowNormalBias)\s*=\s*\d/,
+  );
+  assert.match(csRuntime, /"shadowDistance", \(float\)_tier.csmMaxFar/);
+  assert.match(csRuntime, /"SetActive"\).Invoke\(feature, new object\[\] \{ _tier.gtaoScale > 0/);
+  assert.match(csRuntime, /extras.ashfox.look/);
+  assert.match(csSkyShader, /ashfoxEvalCloudLayers\(_CloudLayers,.*_CloudAltitude/);
+  assert.match(csSkyShader, /ashfoxEvalPhysicalSky\(dir,.*_MieHalo, _Alpenglow/);
+  const unityTerrain = unity.find((f) => f.fileName === 'AshfoxWorldTerrainArray.shader')!.content;
+  assert.match(unityTerrain, /ashfoxPomAo\(ormh.r\)/);
+  assert.match(unityTerrain, /min\(sun.shadowAttenuation, transmission\)/);
+  assert.match(unityTerrain, /_AshfoxPomShadowSteps/);
+  assert.match(unityTerrain, /o.bake = DecodeLight\(v.lightSt\)/);
+  const leaf = unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
+  assert.match(leaf, /UniversalForwardOnly[\s\S]*UniversalFragmentPBR[\s\S]*ShadowCaster/);
+  assert.match(leaf, /UnpackNormalScale/);
+  assert.match(
+    unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content,
+    /AlphaToMask On/,
+  );
+}

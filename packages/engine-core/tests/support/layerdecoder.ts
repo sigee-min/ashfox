@@ -38,7 +38,7 @@ export function checkPackedLayers(
 ): void {
   const unity = sdk('unity/adapters/v6/AdapterV6.cs');
   const godot = sdk('godot/adapters/v4/terrain.gd');
-  const stream = sdk('unity/core/ManifestAndStream.cs');
+  const stream = sdk('unity/core/WorldChunks.cs');
   assert.ok(stream.includes('_sharedNormArr, AshfoxSdkTuning.PomHeightScale'));
   assert.ok(unity.includes('layerCount > 255'));
   assert.ok(
@@ -54,7 +54,7 @@ export function checkPackedLayers(
   assert.ok(godot.includes('var y0 := int(l / cols) * tile_px'));
   assert.ok(godot.includes('slices.append(tile)'));
   const [cs, gd, three] = [
-    'unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+    'unity/adapters/v6/shaders/TerrainLit.hlsl',
     'godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
     'three/adapters/v185/shaders/worldPom.glsl',
   ].map((file) => layerDecoder(sdk(file)));

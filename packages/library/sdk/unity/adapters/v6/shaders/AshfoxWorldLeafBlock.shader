@@ -2,6 +2,8 @@ Shader "Ashfox/WorldLeafBlock"
 {
     Properties
     {
+        _BakedStructure ("Baked structure", Float) = 0
+        _AlphaToMask ("Cutout coverage", Float) = 1
         _MainTex ("Albedo (RGB) Alpha (A)", 2D) = "white" {}
         _BumpMap ("Normal Map", 2D) = "bump" {}
         _BumpScale ("Normal Scale", Float) = 1.0
@@ -42,6 +44,7 @@ Shader "Ashfox/WorldLeafBlock"
         _AshfoxPuddleZenithColor ("Puddle zenith color", Vector) = (0,0,0,0)
         uAshfoxReflectionTier ("Puddle reflection tier", Float) = 0
     }
+    // @ashfox:urp-actor
     SubShader
     {
         Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
@@ -55,6 +58,7 @@ Shader "Ashfox/WorldLeafBlock"
         #pragma multi_compile_instancing
         // @ashfox:tuning
 
+// @ashfox:actor-input-start
         sampler2D _MainTex;
         sampler2D _BumpMap;
         sampler2D _MetallicGlossMap;
@@ -73,7 +77,7 @@ Shader "Ashfox/WorldLeafBlock"
             fixed4 _Color;
             float _Cutoff;
             float _AlphaClip;
-            float _ActorMaterial;
+            float _ActorMaterial, _BakedStructure;
             float _ActorVertexColor;
             float _ActorPremultiply;
             float _ActorGltfPbr;
@@ -217,6 +221,7 @@ Shader "Ashfox/WorldLeafBlock"
           normal = normalize(lerp(normal, float3(0.0, 1.0, 0.0), ((float3)(saturate(darkenDropMinFlatten.w * puddleMask)))));
         }
         // @ashfox:generated-end wetness
+// @ashfox:actor-input-end
 
         float ashfoxLeafSkyAccess(float3 wp)
         {
@@ -259,6 +264,7 @@ Shader "Ashfox/WorldLeafBlock"
             UNITY_SETUP_INSTANCE_ID(v);
             UNITY_INITIALIZE_OUTPUT(Input, o);
             o.vActorUv = float4(v.texcoord.xy, v.texcoord1.xy);
+// @ashfox:sway-start
             float tSway = _AshfoxEntitySkyExposure >= 0.0 ? 0.0 : v.texcoord1.y;
             if (tSway > 0.0)
             {
@@ -288,6 +294,7 @@ Shader "Ashfox/WorldLeafBlock"
                     dot(worldDisp, c2) / max(1e-8, dot(c2, c2))
                 );
             }
+// @ashfox:sway-end
             float3 wp = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
             float3 camVec = _WorldSpaceCameraPos - wp;
             float aerialDist = length(camVec);
@@ -321,11 +328,13 @@ Shader "Ashfox/WorldLeafBlock"
             o.vSkyExposure = _AshfoxEntitySkyExposure >= 0.0 ? _AshfoxEntitySkyExposure : (instanceExposure >= 0.0 ? instanceExposure : ((_IsOpaque >= 0.5 && tSway <= 0.0) ? saturate(v.texcoord1.x) : 1.0));
         }
 
+// @ashfox:actor-uv-start
         float2 ActorTextureUv(float4 texCoords, float4 st, float4 binding)
         {
             float2 uv = binding.z > 0.5 ? texCoords.zw : texCoords.xy;
             return uv * st.xy + uv.yx * binding.yx + st.zw;
         }
+// @ashfox:actor-uv-end
 
         void surf(Input IN, inout SurfaceOutputStandard o)
         {

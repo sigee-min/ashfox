@@ -220,9 +220,7 @@ assert.ok(diagHeights[60]! > diagHeights[50]! && diagHeights[50]! > diagHeights[
 // 7. Cross-engine parity: terrain layer decoding, mipLevel POM, zero per-frame tree scans, interior_props cull.
 const rootDir = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
-const csTerrainArr = readRepo(
-  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
-);
+const csTerrainArr = sdkFile('unity', 'AshfoxWorldTerrainArray.shader');
 const gdTerrainArr = readRepo(
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_terrain_arr.gdshader',
 );
@@ -299,7 +297,7 @@ for (const shader of [csTerrainArr, gdTerrainArr]) {
   const outside = shader.split('@ashfox:generated-end terrainPom')[1]!;
   for (const [, name] of pomFunctions) {
     if (name === 'ashfoxPomTransmissionFloor') continue;
-    assert.equal(outside.includes(name!), shader === gdTerrainArr, name);
+    assert.ok(outside.includes(name!), name);
   }
 }
 

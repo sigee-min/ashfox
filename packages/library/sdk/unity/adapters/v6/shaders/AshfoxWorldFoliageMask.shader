@@ -13,6 +13,7 @@ Shader "Ashfox/WorldFoliageMask"
     {
         Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
         Cull Off
+        AlphaToMask On
         Pass
         {
             HLSLPROGRAM

@@ -409,6 +409,8 @@ const main = async (): Promise<void> => {
       'AshfoxAssetActor.cs',
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
+      'AshfoxWorldTerrainArray.shader',
+      'AshfoxPointDepth.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
       'AshfoxWorldGrade.shader',

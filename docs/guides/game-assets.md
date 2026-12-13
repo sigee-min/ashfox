@@ -18,16 +18,24 @@ before presentation. Keep a single display transfer.
 
 - Three.js uses the world post pass and its 65³ half-float LUT. The canvas pass
   encodes sRGB.
-- In Unity 6 use linear color space and HDR. Add one URP Full Screen Pass Renderer
-  Feature before post-processing with Color fetched and a material using
-  `Ashfox/WorldGrade` from `AshfoxWorldGrade.shader`. Call `ConfigureWorldAtmosphere`
-  with the post volume. The active world supplies global grade parameters.
+- In Unity 6 use linear color space, HDR, camera post-processing and a global
+  URP Volume. Enable additional lights per pixel. Add Screen Space Ambient
+  Occlusion on the renderer. Call `world.SetQuality("high")` and
+  `world.ConfigureWorldAtmosphere(sun, skyMaterial, volume)`. The SDK binds
+  ACES, Bloom, Color Adjustments, Split Toning and Vignette on the private
+  profile. Remove the old WorldGrade full-screen pass to avoid double grading.
+  Keep the generated shaders in the player build, including Hidden/Ashfox/PointDepth.
+  Supply the GLB bytes when registering chunks and structures. The importer
+  must preserve vertex order and reserve Unity UV channel 5 (TEXCOORD5)
+  for raw `_LIGHT_ST` bytes. The SDK decodes tint and block light before
+  interpolation. Use `world.ApplyGlbLook(bytes)` to select a GLB look.
+  Call `runtime.Update(delta, camera)` each frame for wetness and shadow updates.
 - In Godot 4.3+ use Forward+ and pass a WorldEnvironment to
   `configure_world_atmosphere`. Its compositor grades resolved HDR color after
   transparency. Unity and Godot supply the display transfer at presentation.
 
 Both native adapters extract and composite bloom in linear HDR before grading.
-Keep URP Bloom, Godot Glow, other tone mappers and extra color adjustments disabled. Rebuild
+Keep Godot Glow and extra tone mappers disabled. Rebuild
 models and SDKs together. Lit painterly surfaces vary the albedo of unprotected
 ramps. Occlusion stays in ORM. Explicit PBR settings take precedence over whole
 chart tokens such as `steel`. A chart named `blade` alone uses neutral defaults.

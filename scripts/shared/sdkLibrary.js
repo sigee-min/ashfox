@@ -7,6 +7,7 @@ const { collectDirectoryFiles } = require('./index');
 
 const SDK_TEXT_EXTENSIONS = Object.freeze([
   '.glsl',
+  '.hlsl',
   '.shader',
   '.gdshader',
   '.gdshaderinc',
@@ -16,6 +17,7 @@ const SDK_TEXT_EXTENSIONS = Object.freeze([
 const SDK_BUNDLE_EXTENSIONS = Object.freeze(['.ts', ...SDK_TEXT_EXTENSIONS]);
 const SDK_TEXT_LOADERS = Object.freeze({
   '.glsl': 'text',
+  '.hlsl': 'text',
   '.shader': 'text',
   '.gdshader': 'text',
   '.gdshaderinc': 'text',

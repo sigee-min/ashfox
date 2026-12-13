@@ -232,8 +232,9 @@ namespace UnityEngine
         public void Apply(bool updateMipmaps=true,bool makeNoLongerReadable=false){} public void LoadRawTextureData(byte[] bytes){}
     }
     public class Texture2DArray : Texture {public Texture2DArray(int w,int h,int d,TextureFormat f,bool mip,bool linear=false){width=w;height=h;} public void SetPixels(Color[] data,int layer,int mip=0){} public void Apply(bool m=true,bool r=false){}}
-    public enum RenderTextureFormat {ARGBHalf,ARGB32,DefaultHDR}
-    public class RenderTexture : Texture {public RenderTexture(int w,int h,int depth,RenderTextureFormat format){width=w;height=h;} public bool useMipMap,autoGenerateMips;public void Create(){} public void Release(){}}
+    public enum CubemapFace { Unknown }
+    public enum RenderTextureFormat {RFloat,ARGBHalf,ARGB32,DefaultHDR}
+    public class RenderTexture : Texture {public RenderTexture(int w,int h,int depth,RenderTextureFormat format){width=w;height=h;} public TextureDimension dimension; public int volumeDepth; public bool useMipMap,autoGenerateMips;public void Create(){} public void Release(){}}
     public class Shader : Object {
         static readonly Dictionary<string,Shader> shaders=new();
         readonly List<(string Name,ShaderPropertyFlags Flags)> props=new();
@@ -353,6 +354,7 @@ namespace UnityEngine
     }
     public static class QualitySettings {public static float lodBias=1;public static int maximumLODLevel=0,shadowCascades;public static float shadowDistance,shadowCascade2Split;public static ColorSpace activeColorSpace=ColorSpace.Linear;}
     public static class Graphics {
+        public static void ExecuteCommandBuffer(CommandBuffer c){}
         public record Draw(Mesh Mesh,int SubMesh,Material Material,Matrix4x4[] Matrices,Dictionary<string,object> Properties,Camera Camera);
         public static List<Draw> Draws=new();
         public static void DrawMeshInstanced(Mesh mesh,int subMesh,Material material,Matrix4x4[] matrices,int count,MaterialPropertyBlock block=null,ShadowCastingMode shadow=ShadowCastingMode.On,bool receive=true,int layer=0,Camera camera=null)
@@ -375,9 +377,10 @@ namespace UnityEngine
     public class AudioSource : Behaviour {public AudioClip clip;public bool loop,playOnAwake,isPlaying;public float spatialBlend,volume,pitch,minDistance,maxDistance;public int timeSamples;public void Play(){} public void Stop(){} public void PlayOneShot(AudioClip c){}}
     public enum AudioType {OGGVORBIS,WAV}
     public enum AudioClipLoadType {Streaming,DecompressOnLoad}
+    public class UniversalRenderPipelineAsset : Object {}
     public class Light : Behaviour {public Color color;public float intensity,shadowBias,shadowNormalBias,range;public LightType type;public LightShadows shadows;}
     public enum LightType {Directional,Point}
-    public enum LightShadows {Soft,None}
+    public enum LightShadows {Soft,None,Hard}
     public enum FogMode {Exponential,ExponentialSquared,Linear}
     public static class RenderSettings {public static bool fog;public static FogMode fogMode;public static Color fogColor,ambientLight,ambientSkyColor,ambientEquatorColor,ambientGroundColor;public static float fogDensity,ambientIntensity;public static Material skybox;public static Light sun;public static AmbientMode ambientMode;}
     public static class GL {public static bool invertCulling;public static Matrix4x4 GetGPUProjectionMatrix(Matrix4x4 m,bool flip)=>m;}
@@ -396,6 +399,15 @@ namespace UnityEngine
 }
 namespace UnityEngine.Rendering
 {
+    public enum TextureDimension { Tex2DArray }
+    public class CommandBuffer : IDisposable {
+        public void SetRenderTarget(RenderTexture t,int m,CubemapFace f,int slice){}
+        public void ClearRenderTarget(bool d,bool c,Color v){}
+        public void SetGlobalVector(string n,Vector4 v){}
+        public void SetGlobalFloat(string n,float v){}
+        public void DrawRenderer(Renderer r,Material m,int sub,int pass){}
+        public void Dispose(){}
+    }
     public static class GraphicsSettings {public static Object currentRenderPipeline;public static bool useScriptableRenderPipelineBatching;}
     [Flags] public enum ShaderPropertyFlags {None=0,HideInInspector=1,PerRendererData=2,NoScaleOffset=4,Normal=8,HDR=16,Gamma=32,NonModifiableTextureData=64,MainTexture=128,MainColor=256}
     public enum ShadowCastingMode {Off,On,TwoSided,ShadowsOnly}

@@ -1,46 +1,147 @@
-        private static Vector4 GradeVector(float[] rgb, float value) =>
-            new Vector4(rgb?[0] ?? 255f, rgb?[1] ?? 255f, rgb?[2] ?? 255f, value);
+        private AshfoxSdkTuning.Tier _tier = AshfoxSdkTuning.Quality("balanced");
+        private Component _volume;
+        private static bool _aoHint;
+        private const System.Reflection.BindingFlags Members = System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+
+        private static object ReadMember(object target, string name)
+        {
+            var type = target?.GetType();
+            return type?.GetField(name, Members)?.GetValue(target) ?? type?.GetProperty(name, Members)?.GetValue(target);
+        }
+
+        private static void WriteMember(object target, string name, object value)
+        {
+            var type = target.GetType();
+            var property = type.GetProperty(name, Members);
+            if (property?.CanWrite == true) property.SetValue(target, value);
+            else
+            {
+                var field = type.GetField(name, Members) ?? type.GetField("m_" + char.ToUpperInvariant(name[0]) + name.Substring(1), Members);
+                if (field != null) field.SetValue(target, field.FieldType.IsEnum ? Enum.ToObject(field.FieldType, value) : value);
+            }
+        }
+
+        private static Type Universal(string name) =>
+            Type.GetType("UnityEngine.Rendering.Universal." + name + ", Unity.RenderPipelines.Universal.Runtime");
+
+        private static object Override(object profile, string name)
+        {
+            var type = Universal(name);
+            if (type == null) return null;
+            var list = (System.Collections.IList)ReadMember(profile, "components");
+            foreach (var item in list)
+                if (type.IsInstanceOfType(item)) { WriteMember(item, "active", true); return item; }
+            var add = profile.GetType().GetMethod("Add", new[] { typeof(Type), typeof(bool) });
+            return add.Invoke(profile, new object[] { type, false });
+        }
+
+        private static void Parameter(object component, string name, object value)
+        {
+            var parameter = ReadMember(component, name);
+            if (parameter == null) return;
+            WriteMember(parameter, "overrideState", true);
+            WriteMember(parameter, "value", value);
+        }
+
+        public void ConfigureWorldPostVolume(Component volume)
+        {
+            _volume = volume;
+            // Volume.profile creates a private profile when sharedProfile is empty.
+            var profile = ReadMember(volume, "profile");
+            var look = Look;
+            if (profile == null || look == null) return;
+            var mode = Universal("TonemappingMode");
+            if (mode != null) Parameter(Override(profile, "Tonemapping"), "mode", Enum.Parse(mode, "ACES"));
+            var bloom = Override(profile, "Bloom");
+            Parameter(bloom, "threshold", look.bloom.threshold);
+            Parameter(bloom, "intensity", look.bloom.intensity);
+            Parameter(bloom, "scatter", _tier.bloomScatter);
+            Parameter(bloom, "maxIterations", _tier.bloomMips);
+            var adjustments = Override(profile, "ColorAdjustments");
+            Parameter(adjustments, "postExposure", ExposureEv);
+            Parameter(adjustments, "contrast", (look.grade.contrast - 1f) * 100f);
+            Parameter(adjustments, "saturation", (look.grade.saturation - 1f) * 100f);
+            var split = Override(profile, "SplitToning");
+            Parameter(split, "shadows", Bytes(look.grade.coolRgb));
+            Parameter(split, "highlights", Bytes(look.grade.warmRgb));
+            Parameter(Override(profile, "Vignette"), "intensity", _tier.vignette);
+        }
+
+        private float ExposureEv => Manifest.cameraSpawn?.camera?.exposure?.targetEv ?? Look.exposureEv;
+        private static Vector4 GradeVector(float[] rgb, float value) => new Vector4(rgb[0], rgb[1], rgb[2], value);
+
         private void BindGrade()
         {
-            var atmo = Manifest.atmosphere;
-            var grade = atmo?.grade;
-            Shader.SetGlobalVector("_AshfoxCool", GradeVector(grade?.coolRgb, grade?.contrast ?? 1f));
-            Shader.SetGlobalVector("_AshfoxWarm", GradeVector(grade?.warmRgb, grade?.saturation ?? 1f));
-            Shader.SetGlobalVector("_AshfoxBloom", new Vector4(AshfoxSdkTuning.BloomThreshold,
-                AshfoxSdkTuning.BloomStrength, AshfoxSdkTuning.BloomRadius, 0f));
-            Shader.SetGlobalFloat("_AshfoxEV", Manifest.cameraSpawn?.camera?.exposure?.targetEv ?? atmo?.exposureEv ?? 0f);
+            if (Look == null) return;
+            var grade = Look.grade;
+            Shader.SetGlobalVector("_AshfoxCool", GradeVector(grade.coolRgb, grade.contrast));
+            Shader.SetGlobalVector("_AshfoxWarm", GradeVector(grade.warmRgb, grade.saturation));
+            Shader.SetGlobalVector("_AshfoxBloom", new Vector4(Look.bloom.threshold, Look.bloom.intensity, _tier.bloomScatter, 0f));
+            Shader.SetGlobalFloat("_AshfoxEV", ExposureEv);
+            if (_volume != null) ConfigureWorldPostVolume(_volume);
         }
-        private static void SetUrpOverride(object profile, string typeName, Action<object> configure)
+
+        public void SetQuality(string quality)
         {
-            if (profile == null) return;
-            var compType = Type.GetType(typeName + ", Unity.RenderPipelines.Universal.Runtime") ?? Type.GetType(typeName + ", Unity.RenderPipelines.Core.Runtime");
-            if (compType == null) return;
-            var pType = profile.GetType();
-            var list = (pType.GetField("components")?.GetValue(profile) ?? pType.GetProperty("components")?.GetValue(profile)) as System.Collections.IList;
-            if (list == null) return;
-            foreach (var item in list) { if (compType.IsInstanceOfType(item)) { configure(item); return; } }
+            _tier = AshfoxSdkTuning.Quality(quality);
+            ApplyAtmosphereStage();
         }
-        private static void SetParamValue(object comp, string fieldName, object val)
+
+        private void BindQuality()
         {
-            var f = comp?.GetType().GetField(fieldName);
-            var p = f?.GetValue(comp);
-            if (p == null) return;
-            var pt = p.GetType();
-            pt.GetProperty("overrideState")?.SetValue(p, true);
-            pt.GetField("overrideState")?.SetValue(p, true);
-            pt.GetProperty("value")?.SetValue(p, val);
-            pt.GetField("value")?.SetValue(p, val);
+            Shader.SetGlobalFloat("_AshfoxPomSteps", _tier.pomSteps);
+            Shader.SetGlobalFloat("_AshfoxPomShadowSteps", _tier.pomShadowSteps);
+            Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
+            var asset = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            if (asset == null)
+            {
+                QualitySettings.shadowCascades = _tier.csmCascades;
+                QualitySettings.shadowDistance = _tier.csmMaxFar;
+                QualitySettings.shadowCascade2Split = _tier.splits[0];
+                return;
+            }
+            if (asset.GetType().Name != "UniversalRenderPipelineAsset") return;
+            WriteMember(asset, "shadowCascadeCount", _tier.csmCascades);
+            WriteMember(asset, "shadowDistance", (float)_tier.csmMaxFar);
+            WriteMember(asset, "shadowDepthBias", _tier.shadowDepthBias);
+            WriteMember(asset, "shadowNormalBias", _tier.shadowNormalBias);
+            WriteMember(asset, "mainLightShadowmapResolution", _tier.csmMapSize);
+            WriteMember(asset, "supportsSoftShadows", SoftShadows);
+            WriteMember(asset, "msaaSampleCount", Math.Max(1, _tier.msaaSamples));
+            WriteMember(asset, "renderScale", _tier.renderScale);
+            var splits = _tier.splits;
+            switch (splits.Length)
+            {
+                case 2: WriteMember(asset, "cascade2Split", splits[0]); break;
+                case 3: WriteMember(asset, "cascade3Split", new Vector2(splits[0], splits[1])); break;
+                case 4: WriteMember(asset, "cascade4Split", new Vector3(splits[0], splits[1], splits[2])); break;
+            }
+            ConfigureOcclusion(asset);
         }
-        public static void ConfigureWorldPostVolume(Component volume)
+
+        private bool SoftShadows => _tier.shadowFilter == "pcss";
+
+        private void ConfigureOcclusion(object asset)
         {
-            if (volume == null) return;
-            var profile = volume.GetType().GetProperty("sharedProfile")?.GetValue(volume) ?? volume.GetType().GetProperty("profile")?.GetValue(volume);
-            if (profile == null) return;
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Tonemapping", c => {
-                var modeEnum = Type.GetType("UnityEngine.Rendering.Universal.TonemappingMode, Unity.RenderPipelines.Universal.Runtime");
-                if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "None"));
-            });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Bloom", c => SetParamValue(c, "intensity", 0f));
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", 0f); SetParamValue(c, "saturation", 0f); SetParamValue(c, "postExposure", 0f); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
+            bool found = false;
+            if (ReadMember(asset, "m_RendererDataList") is Array renderers)
+                foreach (var data in renderers)
+                    if (ReadMember(data, "rendererFeatures") is System.Collections.IList features)
+                        foreach (var feature in features) found |= ConfigureFeature(feature);
+            if (found || _aoHint) return;
+            Debug.LogWarning("Ashfox: add Screen Space Ambient Occlusion to the URP renderer to enable tiered AO.");
+            _aoHint = true;
+        }
+
+        private bool ConfigureFeature(object feature)
+        {
+            if (feature?.GetType().Name != "ScreenSpaceAmbientOcclusion") return false;
+            var settings = ReadMember(feature, "m_Settings");
+            if (settings == null) return false;
+            WriteMember(settings, "Intensity", _tier.ssaoIntensity);
+            WriteMember(settings, "Radius", _tier.ssaoRadius);
+            WriteMember(settings, "Downsample", _tier.gtaoScale < 1f);
+            feature.GetType().GetMethod("SetActive").Invoke(feature, new object[] { _tier.gtaoScale > 0 });
+            return true;
         }

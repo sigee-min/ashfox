@@ -15,6 +15,39 @@ float[] Vec(JsonElement element) => element.EnumerateArray().Select(x => x.GetSi
 using var input = JsonDocument.Parse(File.ReadAllText("wet.json"));
 var root = input.RootElement;
 var manifest = root.GetProperty("manifest");
+using var points = JsonDocument.Parse(File.ReadAllText("points.json"));
+var vectors = points.RootElement;
+Vector3 Point(JsonElement v) { var a = Vec(v); return new Vector3(a[0],a[1],a[2]); }
+var center = Point(vectors.GetProperty("light").GetProperty("position"));
+float range = vectors.GetProperty("light").GetProperty("radius").GetSingle();
+foreach (var v in vectors.GetProperty("intersections").EnumerateArray())
+    Check(AshfoxWorldHandle.PointSchedule.Mask(center, range, Point(v.GetProperty("min")), Point(v.GetProperty("max"))) ==
+        v.GetProperty("mask").GetInt32(), "caster face mask");
+var scheduler = new AshfoxWorldHandle.PointSchedule();
+var activation = vectors.GetProperty("initialActivation");
+var ids = activation.GetProperty("lights").EnumerateArray().Select(x=>x.GetInt32()).ToArray();
+foreach (int id in ids) scheduler.Activate(id, center, range, 0);
+foreach (var row in activation.GetProperty("frames").EnumerateArray())
+{
+    int frame = row.GetProperty("frame").GetInt32();
+    var jobs = scheduler.Plan(frame, activation.GetProperty("budget").GetInt32());
+    var expected = row.GetProperty("jobs").EnumerateArray().Select(j=>(j[0].GetInt32(),j[1].GetInt32()));
+    Check(jobs.Select(j=>(j.light,j.face)).SequenceEqual(expected), "point jobs " + frame);
+    foreach (var job in jobs) scheduler.Complete(job, frame);
+    Check(ids.Select(id=>scheduler.Fade(id,frame)).SequenceEqual(Vec(row.GetProperty("fade"))), "activation fade");
+}
+scheduler.Invalidate(new Bounds(new Vector3(2,0,0),Vector3.one),7,false);
+var firstJob = scheduler.Plan(7,1)[0];
+Check(!firstJob.staticDirty && firstJob.face == 0 && scheduler.Plan(8,1)[0].since == 7, "unsubmitted face remains dirty");
+scheduler.Invalidate(new Bounds(Vector3.zero, Vector3.one),8,true);
+scheduler.Activate(ids[1], Vector3.up, range, 9);
+for(int frame=9;frame<=12;frame++)
+    foreach(var job in scheduler.Plan(frame,3)) {
+        Check(frame-job.since < AshfoxSdkTuning.MaxAge, "face deadline");
+        scheduler.Complete(job,frame);
+    }
+Check(scheduler.Plan(13,3).Count==0,"dirty faces drained");
+
 var size = manifest.GetProperty("size").GetSingle();
 var step = manifest.GetProperty("chunkSize").GetSingle();
 var grids = new Dictionary<(int,int),AshfoxShelterGrid>();
@@ -189,7 +222,7 @@ float[] Draw(AshfoxWorldHandle worldAOrB,bool both,Camera supplied=null)
         var stage = owner == worldA ? "noon" : "golden_hour";
         var sky = owner.Manifest.worldState.timeStages.Single(s => s.stage == stage);
         Check(ColorUtility.TryParseHtmlString(sky.skyColor, out var zenith) &&
-            ((Vector4)(zenith * .94f)).Equals(draw.Properties["_AshfoxPuddleZenithColor"]), "owning-world puddle zenith on actual draw");
+            ((Vector4)zenith).Equals(draw.Properties["_AshfoxPuddleZenithColor"]), "owning-world puddle zenith on actual draw");
         Check(ColorUtility.TryParseHtmlString(sky.horizonColor, out var horizon) &&
             ((Vector4)horizon).Equals(draw.Properties["_AshfoxPuddleHorizonColor"]), "owning-world puddle horizon on actual draw");
         Check((float)draw.Properties["uAshfoxReflectionTier"]==(owner==worldA?2f:0f),"owning-world reflection tier");
@@ -264,8 +297,8 @@ VerifyActor(armorA,armorOriginal,.8f,0);VerifyActor(armorB,armorOriginal,.4f,1);
 Check(!actorOriginal.HasProperty("_AshfoxEntitySurfaceWetness")&&!armorOriginal.HasProperty("_AshfoxEntitySurfaceWetness"),"prefab materials untouched");
 // glTFast uses G/B metallic-roughness, XYZ normals and per-texture UV bindings.
 var leafShaderSource = File.ReadAllText("AshfoxWorldLeafBlock.shader");
-Check(!leafShaderSource.Contains("UniversalPipeline", StringComparison.Ordinal),
-    "WorldLeafBlock has no UniversalPipeline SubShader");
+Check(leafShaderSource.Contains("UniversalPipeline", StringComparison.Ordinal),
+    "WorldLeafBlock has a UniversalPipeline SubShader");
 Shader.RegisterSource(leafShaderSource);
 Shader.Find("glTF/PbrMetallicRoughness").DefineProperty("metallicFactor", ShaderPropertyFlags.Gamma);
 Shader.Find("Shader Graphs/glTF-pbrMetallicRoughness").DefineProperty("metallicFactor", ShaderPropertyFlags.None);
@@ -340,36 +373,34 @@ void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, f
     Check(mat.GetFloat("_AshfoxEntitySurfaceWetness") == wetness && mat.GetFloat("_AshfoxEntitySkyExposure") == exposure,
         "glTFast actor/equipment receives owning-world wetness");
 }
-// A scriptable pipeline preserves imported and equipped materials even in a wet world.
-GraphicsSettings.currentRenderPipeline = new UnityEngine.Object { name = "URP" };
+// Switch the already equipped hierarchy, including an unsupported pipeline.
+var builtinArmor = VerifyActor(armorA, armorOriginal, .8f, 0);
+var urp = new UniversalRenderPipelineAsset();
+GraphicsSettings.currentRenderPipeline = urp;
+runtime.Update(0f);
+var wetUrp = VerifyActor(actorA, actorOriginal, .8f, 0);
+var armorUrp = VerifyActor(armorA, armorOriginal, .8f, 0);
+Check(wetUrp != dryA && armorUrp != builtinArmor, "separate pipeline variants");
+int allocated = Material.CreatedCount;
+GraphicsSettings.currentRenderPipeline = new UnityEngine.Object();
+runtime.Update(0f);
+Check(actorA.GetComponent<MeshRenderer>().sharedMaterial == actorOriginal &&
+      armorA.GetComponent<MeshRenderer>().sharedMaterial == armorOriginal, "unsupported pipeline restores imported slots");
+GraphicsSettings.currentRenderPipeline = null;
+runtime.Update(0f);
+Check(dryA == VerifyActor(actorA, actorOriginal, .8f, 0) &&
+      builtinArmor == VerifyActor(armorA, armorOriginal, .8f, 0), "Built-in instances restored");
+GraphicsSettings.currentRenderPipeline = urp;
+runtime.Update(0f);
+Check(wetUrp == VerifyActor(actorA, actorOriginal, .8f, 0) &&
+      armorUrp == VerifyActor(armorA, armorOriginal, .8f, 0) && allocated == Material.CreatedCount, "URP instances reused");
 QualitySettings.activeColorSpace = ColorSpace.Linear;
 var gltfUrpMat = GltfPbr(false, "Shader Graphs/glTF-pbrMetallicRoughness", .5f);
-var urpLitMat = Authored(true);
-var gltfUrpPrefab = Prefab(gltfUrpMat, true);
-var materialsBeforeSpawn = Material.CreatedCount;
-var urpActor = runtime.Spawn("gltf_urp_actor", gltfUrpPrefab, worldB, new Vector3(10, 1, 8), Quaternion.identity);
-Check(Material.CreatedCount == materialsBeforeSpawn, "scriptable pipeline spawns without allocating a wet material");
-
-void VerifyScriptableMaterial(AshfoxAssetActor actor, Material source)
-{
-    Check(ReferenceEquals(actor.GetComponent<MeshRenderer>().sharedMaterial, source),
-        $"scriptable pipeline preserves {source.shader.name} material identity");
-    Check(!source.HasProperty("_AshfoxEntitySkyExposure") && !source.HasProperty("_AshfoxEntitySurfaceWetness"),
-        $"scriptable pipeline leaves {source.shader.name} wetness properties untouched");
-}
-
-foreach (var source in new[] { gltfUrpMat, urpLitMat })
-{
-    var prefab = Prefab(source, false);
-    var materialsBeforeEquip = Material.CreatedCount;
-    var equipped = urpActor.Equip("chest", prefab);
-    Check(Material.CreatedCount == materialsBeforeEquip, "scriptable pipeline equips without allocating a wet material");
-    VerifyScriptableMaterial(equipped, source);
-    runtime.Update(0f);
-    Check(Material.CreatedCount == materialsBeforeEquip, "scriptable pipeline updates without allocating a wet material");
-    VerifyScriptableMaterial(equipped, source);
-    VerifyScriptableMaterial(urpActor, gltfUrpMat);
-}
+var urpActor = runtime.Spawn("gltf_urp_actor", Prefab(gltfUrpMat, true), worldB, new Vector3(10, 1, 8), Quaternion.identity);
+var urpArmor = urpActor.Equip("chest", Prefab(gltfUrpMat, false));
+runtime.Update(0f);
+VerifyGltfActor(urpActor, gltfUrpMat, .4f, 1);
+VerifyGltfActor(urpArmor, gltfUrpMat, .4f, 1);
 
 // Built-in + Linear project with [Gamma] glTF/PbrMetallicRoughness: shader input for 0.5 must be ~0.21404114, not raw 0.5.
 GraphicsSettings.currentRenderPipeline = null;

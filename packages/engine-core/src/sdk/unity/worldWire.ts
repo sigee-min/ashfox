@@ -1,6 +1,19 @@
+import {
+  WORLD_ATMOSPHERE_WIRE,
+  RESOLVED_LOOK_WIRE,
+  LOOK_SKY_WIRE,
+  LOOK_SUN_WIRE,
+  LOOK_BOUNCE_WIRE,
+  LOOK_FOG_WIRE,
+  LOOK_CLOUDS_WIRE,
+  LOOK_VALLEY_MIST_WIRE,
+  LOOK_GRADE_WIRE,
+  LOOK_BLOOM_WIRE,
+} from '../../../../../packages/library/sdk/spec/lookWire';
 import { readSdkCoreFile } from '../library';
 import {
   extractMarkedSection,
+  tableRows,
   gameAssetWireTables,
   gameNestedWireTables,
   gameWireLimits,
@@ -74,7 +87,21 @@ const buildMainUnityWire = (): string =>
         'world wire in WorldWire.cs',
       ),
       '        // @ashfox:world-wire-rules',
-      `${buildUnityWireRules(worldWireTables())}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
+      `${buildUnityWireRules([
+        ...worldWireTables(),
+        ...tableRows({
+          Atmosphere: WORLD_ATMOSPHERE_WIRE,
+          Look: RESOLVED_LOOK_WIRE,
+          Sky: LOOK_SKY_WIRE,
+          Sun: LOOK_SUN_WIRE,
+          Bounce: LOOK_BOUNCE_WIRE,
+          Fog: LOOK_FOG_WIRE,
+          Clouds: LOOK_CLOUDS_WIRE,
+          Valley: LOOK_VALLEY_MIST_WIRE,
+          Grade: LOOK_GRADE_WIRE,
+          Bloom: LOOK_BLOOM_WIRE,
+        }),
+      ])}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
         .map((s) => JSON.stringify(s))
         .join(', ')} };`,
       'WorldWire.cs',

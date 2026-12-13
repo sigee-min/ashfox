@@ -298,3 +298,17 @@ export interface ResolvedLook {
   readonly nightEmissiveGain: number;
   readonly anchorStage: LookAnchorStage;
 }
+
+/** Engine-specific projection of the shared shadow and post budgets. */
+export function urpQuality(tier: LookQualitySpec, splits: readonly number[]) {
+  return {
+    ...tier,
+    splits,
+    shadowDepthBias: 0.02,
+    shadowNormalBias: 0.45,
+    ssaoIntensity: tier.gtaoScale * 2,
+    ssaoRadius: tier.gtaoScale,
+    bloomScatter: 1 - 1 / tier.bloomMips,
+    vignette: 0.18,
+  };
+}

@@ -210,15 +210,11 @@ function verifyCameraBloom(godot: string, threshold: number) {
 }
 
 function verifyBloom(unity: string, godot: string, runtime: string) {
-  const threshold = Number(/BloomThreshold = ([\d.]+)f/.exec(runtime)?.[1]);
-  assert.equal(threshold, 1.25);
+  const threshold = 1.25;
   verifyCameraBloom(godot, threshold);
   verifyCameraHighlights(godot);
-  assert.match(
-    runtime,
-    /"_AshfoxBloom", new Vector4\(AshfoxSdkTuning.BloomThreshold,\s+AshfoxSdkTuning.BloomStrength/,
-  );
-  assert.match(runtime, /Universal\.Bloom", c => SetParamValue\(c, "intensity", 0f\)/);
+  assert.match(runtime, /"_AshfoxBloom", new Vector4\(Look.bloom.threshold, Look.bloom.intensity/);
+  assert.match(runtime, /Parameter\(bloom, "intensity", look.bloom.intensity\)/);
   const white = [255, 255, 255] as const;
   const grade = { coolRgb: white, warmRgb: white, saturation: 1, contrast: 1 };
   for (const source of [unity, godot]) {
@@ -272,7 +268,12 @@ export function verifyGrade(unity: string, godot: string, runtime: string) {
   for (const grade of [
     { contrast: 1, saturation: 1, coolRgb: neutral, warmRgb: neutral },
     { contrast: 1.1, saturation: 1.1, coolRgb: neutral, warmRgb: neutral },
-    { contrast: 0.94, saturation: 1.08, coolRgb: [153, 201, 255], warmRgb: [255, 213, 157] },
+    {
+      contrast: 0.94,
+      saturation: 1.08,
+      coolRgb: [153, 201, 255],
+      warmRgb: [255, 213, 157],
+    },
   ] as const) {
     const texture = lut.resolve(grade);
     let last = -1;

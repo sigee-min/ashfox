@@ -290,12 +290,17 @@ export const checkNativeWetBinding = (): void => {
         path.join(dir, 'NuGet.Config'),
         '<configuration><packageSources><clear /></packageSources></configuration>',
       );
+      fs.copyFileSync(
+        path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
+        path.join(dir, 'points.json'),
+      );
       fs.copyFileSync(path.join(fixtureDir, 'Wet.cs'), path.join(dir, 'Program.cs'));
       fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);
       fs.writeFileSync(
         path.join(dir, 'wet.json'),
         JSON.stringify({
           manifest: fixture.manifest,
+          look: fixture.look,
           golden: fixture.golden,
           parts: fixture.parts,
           scatterGolden: fixture.scatterGolden,

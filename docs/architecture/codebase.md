@@ -357,7 +357,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   has no view bias. In-range rooms and caves enclosing the camera reserve one eighth of the
   pool (at least one slot), nearest first. The first building mount at a placement and quantized
   position wins. Only `shadow: true` requests a shadow slot. Omission and `false` opt out.
-  Unity exposes the weight and shadow flag on descriptors without scheduling a light pool.
+  Unity ranks point fixtures by weighted distance and budgets shadow faces per tier.
   The pool rejects unknown fixture IDs.
   It skips fixtures with invalid coordinates or nonpositive or nonfinite power. Repeated
   structure placements share local enclosure queries. Compiled fixtures take precedence

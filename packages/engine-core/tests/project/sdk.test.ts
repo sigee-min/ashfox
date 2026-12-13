@@ -113,6 +113,8 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
       'AshfoxAssetActor.cs',
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
+      'AshfoxWorldTerrainArray.shader',
+      'AshfoxPointDepth.shader',
       'AshfoxWorldFoliageMask.shader',
       'AshfoxWorldLeafBlock.shader',
       'AshfoxWorldGrade.shader',

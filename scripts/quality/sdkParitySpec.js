@@ -32,7 +32,10 @@ const loadSpecContract = () => {
   const { WORLD_ATMO_TUNING } = loadTs('packages/library/sdk/spec/atmo.ts');
   const { WORLD_WATER_TUNING } = loadTs('packages/library/sdk/spec/water.ts');
   const { WETNESS_TUNING, WETNESS_UNIFORMS } = loadTs('packages/library/sdk/spec/wetness.ts');
-  const { LOOK_QUALITY_TIERS } = loadTs('packages/library/sdk/spec/look.ts');
+  const { computeCsmSplits } = requireViaTsRegister(
+    path.join(REPO_ROOT, 'packages/library/sdk/three/core/worldAtmoMath.ts'),
+  );
+  const { LOOK_QUALITY_TIERS, urpQuality } = loadTs('packages/library/sdk/spec/look.ts');
   const { SURFACE_CLASSES, SURFACE_TUNING } = loadTs('packages/library/sdk/spec/surface.ts');
   const { WORLD_LIGHT_BAKE, WORLD_FACE_EDGE, WORLD_WATER_WIRE } = requireViaTsRegister(
     path.join(REPO_ROOT, 'packages/library/sdk/spec/worldManifest.ts'),
@@ -58,6 +61,7 @@ const loadSpecContract = () => {
     ),
     atmo: {
       godotProjection: WORLD_ATMO_TUNING,
+      unityProjection: WORLD_ATMO_TUNING,
       ...keySpec(
         'WORLD_ATMO_TUNING',
         'AtmoTuningSpec',
@@ -84,6 +88,13 @@ const loadSpecContract = () => {
     },
     look: {
       godotProjection: LOOK_QUALITY_TIERS,
+      unityProjection: Object.fromEntries(
+        Object.entries(LOOK_QUALITY_TIERS).map(([name, tier]) => {
+          const splits = [];
+          computeCsmSplits(tier.csmCascades, 0, tier.csmMaxFar, splits);
+          return [name, urpQuality(tier, splits)];
+        }),
+      ),
       ...keySpec(
         'LOOK_QUALITY_TIERS',
         'LookQualitySpec',

@@ -2,13 +2,6 @@ Shader "Ashfox/WorldSky"
 {
     Properties
     {
-        _ZenithColor ("Zenith Color", Color) = (0.28, 0.50, 0.79, 1)
-        _HorizonColor ("Horizon Color", Color) = (0.81, 0.89, 0.97, 1)
-        _HazeColor ("Haze Color", Color) = (0.81, 0.89, 0.97, 1)
-        _GroundColor ("Ground Color", Color) = (0.28, 0.34, 0.42, 1)
-        _SunDir ("Sun Direction", Vector) = (0.45, 0.78, -0.42, 0)
-        _SunColor ("Sun Color", Color) = (1, 0.96, 0.88, 1)
-        _CloudCover ("Cloud Coverage", Range(0, 1)) = 0.5
         _SkyTime ("Sky Time", Float) = 0
         _CloudLut ("Cloud LUT", 2D) = "black" {}
     }
@@ -31,7 +24,8 @@ Shader "Ashfox/WorldSky"
             CBUFFER_START(UnityPerMaterial)
                 float4 _ZenithColor;
                 float4 _HorizonColor;
-                float4 _HazeColor;
+                float _CloudAltitude, _MieHalo, _Alpenglow;
+                int _CloudLayers;
                 float4 _GroundColor;
                 float4 _SunDir;
                 float4 _SunColor;
@@ -283,23 +277,23 @@ Shader "Ashfox/WorldSky"
             }
             // @ashfox:generated-end sky
 
-            fixed4 frag(v2f i) : SV_Target
+            float4 frag(v2f i) : SV_Target
             {
                 float3 dir = normalize(i.dir);
                 float h = dir.y;
                 float3 sdir = normalize(_SunDir.xyz);
 
-                float3 col = ashfoxEvalPhysicalSky(dir, sdir, _SunColor.rgb, _ZenithColor.rgb, _HorizonColor.rgb, 0.34, 0.25);
-                col = lerp(col, lerp(_HazeColor.rgb, _GroundColor.rgb, 0.45), smoothstep(0.0, -0.18, h));
+                float3 col = ashfoxEvalPhysicalSky(dir, sdir, _SunColor.rgb, _ZenithColor.rgb, _HorizonColor.rgb, _MieHalo, _Alpenglow);
+                col = lerp(col, _GroundColor.rgb, saturate(-h));
 
                 if (h > 0.01 && _CloudCover > 0.001)
                 {
-                    float4 cloud = ashfoxEvalCloudLayers(2, dir, sdir, _SunColor.rgb, _HorizonColor.rgb, _ZenithColor.rgb, _CloudCover, 220.0, _SkyTime);
+                    float4 cloud = ashfoxEvalCloudLayers(_CloudLayers, dir, sdir, _SunColor.rgb, _HorizonColor.rgb, _ZenithColor.rgb, _CloudCover, _CloudAltitude, _SkyTime);
                     col = col * (1.0 - cloud.a) + cloud.rgb;
                 }
 
                 col += ashfoxEvalSunDisc(dir, sdir, _SunColor.rgb);
-                return fixed4(col, 1.0);
+                return float4(col, 1.0);
             }
             ENDHLSL
         }

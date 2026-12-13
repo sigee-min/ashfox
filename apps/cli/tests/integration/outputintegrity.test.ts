@@ -381,17 +381,17 @@ const main = async (): Promise<void> => {
   fs.writeFileSync(cfg, workspace());
   const build = path.join(ws, 'dist/build');
   const listing = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
-
-  // R4-22: generated SDK directory holds exactly the selected targets.
   const full = runCli(['build', cfg, '--json', '--sdk', 'three,unity']);
   assert.equal(full.status, 0, full.stdout + full.stderr);
   assert.deepEqual(listing(path.join(build, 'sdk')), [
     'AshfoxAssetActor.cs',
+    'AshfoxPointDepth.shader',
     'AshfoxRuntime.cs',
     'AshfoxWorldFoliageMask.shader',
     'AshfoxWorldGrade.shader',
     'AshfoxWorldLeafBlock.shader',
     'AshfoxWorldSky.shader',
+    'AshfoxWorldTerrainArray.shader',
     'AshfoxWorldWater.shader',
     'ashfox-three.ts',
   ]);

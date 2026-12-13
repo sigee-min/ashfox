@@ -3,10 +3,6 @@
   "stagedEmitterConstants": {
     "unity": [
       {
-        "issue": 696,
-        "prefix": "STAGED_UNITY_POST_"
-      },
-      {
         "issue": 1177,
         "prefix": "STAGED_UNITY_PLANAR_"
       },
@@ -206,31 +202,6 @@
         "dustFalloff",
         "detailScaleM"
       ],
-      "atmo": [
-        "skyRadius",
-        "nightFillRatio",
-        "twilightKeyBoost",
-        "hemiDayBoost",
-        "twilightHemiBoost",
-        "nightHemiBoost",
-        "twilightEnvBoost",
-        "outdoorLightGain",
-        "outdoorNightLevel",
-        "outdoorUrbanNightLevel",
-        "outdoorGoldenHourLevel",
-        "outdoorDawnLevel",
-        "nightSkyFillHex",
-        "nightBounceFillHex",
-        "nightKeyTintMix",
-        "nightKeyTintThreshold",
-        "nightHemiSkyMix",
-        "nightHemiBounceMix",
-        "hemiDayAmbientMix",
-        "hemiGroundFogMix",
-        "hemiGroundWarmWhiteMix",
-        "hemiGroundWarmHex",
-        "fallbackAmbientRgb"
-      ],
       "water": [
         "defaultFlowSpeed",
         "defaultWaveHeight",
@@ -254,51 +225,9 @@
         "peakFoamOpacity",
         "foamAlphaBoostMax",
         "cascadeThicknessM",
-        "boilApronMeters",
-        "pomFadeStartM"
+        "boilApronMeters"
       ],
       "volumetric": ["anisotropy", "extinctionScale", "jitterSequenceLength", "haloRadiusMaxM"],
-      "look": [
-        "csmCascades",
-        "csmMapSize",
-        "csmMaxFar",
-        "shadowFilter",
-        "pomSteps",
-        "pomShadowSteps",
-        "cloudLayers",
-        "ssrScale",
-        "ssrHizLevels",
-        "ssrMaxIterations",
-        "ssrRefineSteps",
-        "gtaoScale",
-        "volumetricScale",
-        "volumetricSteps",
-        "haloLightsMax",
-        "bloomMips",
-        "msaaSamples",
-        "postBudgetMiB",
-        "alphaToCoverage",
-        "maxPointLights",
-        "shadowedPointLights",
-        "pointShadowFacesPerFrame",
-        "renderScale",
-        "ambientParticlesMax",
-        "ambientDrawCallsMax",
-        "ambientSoft",
-        "ambientLit",
-        "ambientDistanceM",
-        "dofScale",
-        "dofTaps",
-        "exposureMeterScale",
-        "ambientVoicesMax",
-        "surfaceVariation",
-        "surfaceDetailFadeM",
-        "surfaceClearcoat",
-        "waterCausticOctaves",
-        "weatherParticlesMax",
-        "weatherSplashes"
-      ],
-      "lightBake": ["tintLevels", "tintStep", "blockLightLevels", "blockLightSubdivisions"],
       "resolvedWater": [
         "id",
         "kind",
@@ -351,7 +280,6 @@
       "faceEdge": [
         "bitsPerEdge",
         "viewByteStride",
-        "tintBits",
         "kindContinue",
         "kindConvex",
         "kindConcave",

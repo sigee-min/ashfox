@@ -6,7 +6,8 @@ Shader "Ashfox/WorldTerrainArray"
         _OrmhArr ("ORMH Texture2DArray", 2DArray) = "" {}
         _NormArr ("Normal Texture2DArray", 2DArray) = "" {}
         _AoLut ("AO LUT", 2D) = "white" {}
-        _PomScale ("POM Height Scale", Range(0, 0.1)) = 0.035
+        _TileSize ("Tile pixels", Float) = 1
+        _PomScale ("POM Height Scale", Range(0, 0.05)) = 0
         _PomFadeStart ("POM Fade Start", Float) = 5.0
         _PomFadeEnd ("POM Fade End", Float) = 10.0
         _UvScale ("UV Scale", Float) = 0.00390625
@@ -15,24 +16,30 @@ Shader "Ashfox/WorldTerrainArray"
     }
     SubShader
     {
-        Tags { "RenderType"="Opaque" }
+        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
+            Tags { "LightMode"="UniversalForwardOnly" }
             HLSLPROGRAM
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
             #pragma multi_compile_instancing
-            #include "UnityCG.cginc"
             // @ashfox:tuning
-
-            UNITY_DECLARE_TEX2DARRAY(_BaseArr);
-            UNITY_DECLARE_TEX2DARRAY(_OrmhArr);
-            UNITY_DECLARE_TEX2DARRAY(_NormArr);
-            sampler2D _AoLut;
+            TEXTURE2D_ARRAY(_BaseArr); SAMPLER(sampler_BaseArr);
+            TEXTURE2D_ARRAY(_OrmhArr); SAMPLER(sampler_OrmhArr);
+            TEXTURE2D_ARRAY(_NormArr); SAMPLER(sampler_NormArr);
+            float _AshfoxPomSteps, _AshfoxPomShadowSteps;
+            float4 _AshfoxDepths[256], _AshfoxSunColor;
+            TEXTURE2D(_AoLut); SAMPLER(sampler_AoLut);
 
             CBUFFER_START(UnityPerMaterial)
-                float _PomScale;
+                float _PomScale, _TileSize;
                 float _PomFadeStart;
                 float _PomFadeEnd;
                 float _UvScale;
@@ -53,7 +60,7 @@ Shader "Ashfox/WorldTerrainArray"
             float _AshfoxAerialNear;
             float _AshfoxAerialMid;
             float _AshfoxAerialFar;
-            sampler2D _AshfoxShoreMap;
+            TEXTURE2D(_AshfoxShoreMap); SAMPLER(sampler_AshfoxShoreMap);
             float4 _AshfoxShoreBounds;
             float4 _AshfoxShoreRange;
             float uAshfoxRainIntensity;
@@ -414,191 +421,7 @@ Shader "Ashfox/WorldTerrainArray"
             }
             // @ashfox:generated-end wetness
 
-            struct appdata
-            {
-                float4 vertex : POSITION;
-                float3 normal : NORMAL;
-                float2 uv : TEXCOORD0;
-                float2 uv1 : TEXCOORD1;
-                float2 uv2 : TEXCOORD2;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            struct v2f
-            {
-                float4 pos : SV_POSITION;
-                float2 uv : TEXCOORD0;
-                float2 uv1 : TEXCOORD1;
-                float3 tView : TEXCOORD2;
-                float vAshfoxMacroVal : TEXCOORD3;
-                float vSkyAccess : TEXCOORD4;
-                float camDist : TEXCOORD5;
-                float4 vAshfoxAerial : TEXCOORD6;
-                float3 worldPos : TEXCOORD7;
-                float3 worldNorm : TEXCOORD8;
-                float vSkyExposure : TEXCOORD9;
-            };
-
-            v2f vert(appdata v)
-            {
-                UNITY_SETUP_INSTANCE_ID(v);
-                v2f o;
-                o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv * _UvScale;
-                o.uv1 = v.uv1;
-                float3 worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
-                float3 wn = normalize(UnityObjectToWorldNormal(v.normal));
-                float3 absN = abs(wn);
-                float3 wt;
-                float3 wb;
-                if (absN.y >= absN.x && absN.y >= absN.z)
-                {
-                    wt = float3(1.0, 0.0, 0.0);
-                    wb = float3(0.0, 0.0, 1.0);
-                }
-                else if (absN.x >= absN.z)
-                {
-                    wt = float3(0.0, 0.0, wn.x >= 0.0 ? -1.0 : 1.0);
-                    wb = float3(0.0, -1.0, 0.0);
-                }
-                else
-                {
-                    wt = float3(wn.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
-                    wb = float3(0.0, -1.0, 0.0);
-                }
-                float3 camVec = _WorldSpaceCameraPos - worldPos;
-                float dist = length(camVec);
-                o.camDist = dist;
-                float3 wv = camVec / max(dist, 0.0001);
-                o.tView = float3(dot(wv, wt), dot(wv, wb), max(abs(dot(wv, wn)), 0.25));
-                o.vAshfoxMacroVal = ashfoxMacroValue(worldPos, _MacroScales.xy);
-                float skyAccess = ashfoxComputeSubSkyAccess(worldPos);
-                o.vSkyAccess = skyAccess;
-                o.worldPos = worldPos;
-                o.worldNorm = wn;
-                o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
-
-                float nearM = _AshfoxAerialNear > 0.5 ? _AshfoxAerialNear : 36.0;
-                float midM = _AshfoxAerialMid > 0.5 ? _AshfoxAerialMid : 210.0;
-                float farM = _AshfoxAerialFar > 0.5 ? _AshfoxAerialFar : 860.0;
-                float fgClear = smoothstep(nearM, midM, dist);
-                float farMix = smoothstep(midM, farM, dist);
-                float fogDen = abs(unity_FogParams.x) * 0.8325546;
-                float rayleighT = clamp(1.0 - exp(-max(dist - nearM, 0.0) * fogDen * 1.15), 0.0, 0.88) * fgClear * 0.88;
-                float3 sunDir = length(_AshfoxSunDir.xyz) > 0.001 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-                float3 scatterCol = ashfoxAerialTerrainScatter(_AshfoxZenithColor.rgb, _AshfoxHorizonColor.rgb, unity_FogColor.rgb, float3(1.0, 0.96, 0.88), max(dot(-wv, sunDir), 0.0), farMix);
-                float subMix = ashfoxAerialSubMix(skyAccess, _AshfoxCameraSubterranean);
-                scatterCol = ashfoxAerialSubShadow(scatterCol, subMix);
-                float fogFactor = unity_FogParams.x * dist;
-                float expFog = 1.0 - exp2(-(fogFactor * fogFactor));
-                float subFog = subMix * smoothstep(8.0, 52.0, dist);
-                o.vAshfoxAerial = float4(scatterCol, clamp(max(max(rayleighT, expFog), subFog), 0.0, 0.96));
-                return o;
-            }
-
-            float2 ashfoxPomArrUv(float2 baseUv, float3 tView, float dist, float layer)
-            {
-                float fade = 1.0 - smoothstep(_PomFadeStart, _PomFadeEnd, dist);
-                if (_AshfoxPomEnable < 0.5 || fade <= 0.002) return baseUv;
-                float layers = lerp(2.0, 3.0, 1.0 - saturate(abs(tView.z)));
-                float layerDepth = 1.0 / layers;
-                float curLayer = 0.0;
-                float2 deltaUv = ((tView.xy / tView.z) * (_PomScale * fade)) / layers;
-                float2 curUv = baseUv;
-                float curH = 1.0 - _OrmhArr.SampleLevel(sampler_OrmhArr, float3(curUv, layer), 0.0).a;
-                for (int k = 0; k < 3; k++)
-                {
-                    if ((float)k >= layers || curLayer >= curH) break;
-                    curUv -= deltaUv;
-                    curLayer += layerDepth;
-                    curH = 1.0 - _OrmhArr.SampleLevel(sampler_OrmhArr, float3(curUv, layer), 0.0).a;
-                }
-                float2 prevUv = curUv + deltaUv;
-                float afterH = curH - curLayer;
-                float beforeH = (1.0 - _OrmhArr.SampleLevel(sampler_OrmhArr, float3(prevUv, layer), 0.0).a) - (curLayer - layerDepth);
-                float denom = beforeH - afterH;
-                float w = saturate(-afterH / max(denom, 0.0001));
-                return baseUv + clamp(lerp(curUv, prevUv, w) - baseUv, float2(-0.02, -0.02), float2(0.02, 0.02));
-            }
-
-            fixed4 frag(v2f i) : SV_Target
-            {
-                float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 255.0);
-                float dist = i.camDist;
-                bool farTier = dist > ASHFOX_POM_MID_TIER_MAX_M;
-                float2 sampleUv = (_AshfoxPomEnable > 0.5 && dist <= _PomFadeEnd) ? ashfoxPomArrUv(i.uv, i.tView, dist, layer) : i.uv;
-                fixed4 col = _BaseArr.Sample(sampler_BaseArr, float3(sampleUv, layer));
-                float4 ormh = _OrmhArr.Sample(sampler_OrmhArr, float3(sampleUv, layer));
-                if (!farTier)
-                {
-                    float3 mapN = _NormArr.Sample(sampler_NormArr, float3(sampleUv, layer)).xyz * 2.0 - 1.0;
-                    col.rgb *= saturate(0.85 + 0.15 * mapN.z);
-                }
-                float macro = i.vAshfoxMacroVal;
-                float3 macroTint = lerp(float3(0.97, 0.99, 1.02), float3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
-                float skyAo = tex2D(_AoLut, float2(i.uv1.x, 0.5)).r * lerp(1.0, ormh.r, 0.55);
-                col.rgb *= (1.0 + 0.07 * macro) * macroTint * lerp(0.55, 1.0, skyAo) * i.vSkyAccess;
-                if (uAshfoxSurfaceWetness > 0.0 || _AshfoxShoreRange.z > 0.5)
-                {
-                    float3 wetN = normalize(i.worldNorm);
-                    float upFacing = clamp(wetN.y, -1.0, 1.0);
-                    float rainWet = ashfoxWetSkyMask(i.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
-                    float shoreWet = 0.0;
-                    if (_AshfoxShoreRange.z > 0.5)
-                    {
-                        float2 shoreUv = (i.worldPos.xz - _AshfoxShoreBounds.xy) * _AshfoxShoreBounds.zw;
-                        if (shoreUv.x >= 0.0 && shoreUv.x <= 1.0 && shoreUv.y >= 0.0 && shoreUv.y <= 1.0)
-                        {
-                            float4 shoreTex = tex2Dlod(_AshfoxShoreMap, float4(shoreUv, 0.0, 0.0));
-                            float localWaterY = _AshfoxShoreRange.x + ((shoreTex.r * 65280.0 + shoreTex.g * 255.0) / 65535.0) * _AshfoxShoreRange.y;
-                            shoreWet = ashfoxWetShoreMask(i.worldPos.y, localWaterY, shoreTex.b, upFacing, i.vSkyExposure, ASHFOX_WET_DRY_CUTOFF);
-                        }
-                    }
-                    float wetMask = max(rainWet, shoreWet);
-                    float cavity = 0.65 * ashfoxValueNoise(i.worldPos.xz * 0.22) + 0.35 * ashfoxValueNoise(i.worldPos.xz * 0.78);
-                    float puddleMask = ashfoxWetPuddleMask(rainWet, uAshfoxPuddleCoverage, cavity, upFacing);
-                    if (wetMask > 0.0 || puddleMask > 0.0)
-                    {
-                        float wetRough = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
-                        float porosity = (1.0 - ormh.b) * clamp(wetRough, 0.15, 1.0);
-                        ashfoxApplyWetnessPbr(
-                            col.rgb,
-                            wetRough,
-                            wetN,
-                            wetMask,
-                            puddleMask,
-                            porosity,
-                            float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
-                        );
-                        if (puddleMask > 0.001 && uAshfoxRainIntensity > 0.001)
-                        {
-                            float3 ripN = ashfoxWetRippleNormal(i.worldPos.xz * 0.65, uAshfoxRippleTime, uAshfoxRainIntensity, float2(ASHFOX_WET_RIPPLE_FREQ, ASHFOX_WET_RIPPLE_SPEED));
-                            wetN = normalize(lerp(wetN, ripN, saturate(puddleMask * 0.55)));
-                        }
-                        float3 wetV = normalize(_WorldSpaceCameraPos - i.worldPos);
-                        float f1 = 1.0 - saturate(dot(wetN, wetV));
-                        float f2 = f1 * f1;
-                        float sheen = ashfoxWetVerticalSheen(rainWet, upFacing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
-                        wetRough = clamp(wetRough - sheen * 0.25, ASHFOX_WET_MIN_ROUGHNESS, 1.0);
-                        float wetSmooth = 1.0 - wetRough;
-                        float a2 = max(wetRough * wetRough, 0.0064);
-                        float3 sunDirW = dot(_AshfoxSunDir.xyz, _AshfoxSunDir.xyz) > 1e-6 ? normalize(_AshfoxSunDir.xyz) : normalize(float3(0.45, 0.78, -0.42));
-                        float ndh = saturate(dot(wetN, normalize(sunDirW + wetV)));
-                        float dDenom = ndh * ndh * (a2 - 1.0) + 1.0;
-                        float wetSpec = min(2.0, (a2 / max(3.14159265 * dDenom * dDenom, 0.0005)) * 0.14) * max(wetMask, puddleMask);
-                        col.rgb += float3(1.0, 0.96, 0.88) * wetSpec;
-                        if (uAshfoxReflectionTier > 0.5)
-                        {
-                            float3 reflDir = reflect(-wetV, wetN);
-                            float3 envTint = lerp(_AshfoxHorizonColor.rgb, _AshfoxZenithColor.rgb, sqrt(saturate(reflDir.y)));
-                            float reflW = saturate((puddleMask * (0.18 + 0.48 * f2) + sheen * 0.28) * (0.35 + 0.65 * wetSmooth));
-                            col.rgb = lerp(col.rgb, envTint, reflW);
-                        }
-                    }
-                }
-                col.rgb = lerp(col.rgb, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
-                return col;
-            }
+            // @ashfox:terrain-lit
             ENDHLSL
         }
         Pass
@@ -609,12 +432,11 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma vertex vertShadow
             #pragma fragment fragShadow
             #pragma target 4.5
-            #pragma multi_compile_shadowcaster
             #pragma multi_compile_instancing
-            #include "UnityCG.cginc"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
-                float _PomScale;
+                float _PomScale, _TileSize;
                 float _PomFadeStart;
                 float _PomFadeEnd;
                 float _UvScale;
@@ -622,23 +444,13 @@ Shader "Ashfox/WorldTerrainArray"
                 float _AshfoxHasSkyExposure;
             CBUFFER_END
 
-            struct v2fShadow
-            {
-                V2F_SHADOW_CASTER;
-            };
-
-            v2fShadow vertShadow(appdata_base v)
+            struct ShadowVertex { float3 position : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            float4 vertShadow(ShadowVertex v) : SV_POSITION
             {
                 UNITY_SETUP_INSTANCE_ID(v);
-                v2fShadow o;
-                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
-                return o;
+                return TransformObjectToHClip(v.position);
             }
-
-            float4 fragShadow(v2fShadow i) : SV_Target
-            {
-                SHADOW_CASTER_FRAGMENT(i)
-            }
+            float4 fragShadow() : SV_Target { return 0; }
             ENDHLSL
         }
     }
