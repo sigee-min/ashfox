@@ -1,3 +1,4 @@
+import { testVehicleLanes } from '../support/vehiclelanes';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compiler/world/contract';
 import { laneLength } from '../../src/compiler/world/village/laneLength';
 import { planVehicles } from '../../src/compiler/world/village/vehicles';
@@ -231,6 +232,7 @@ const testTransitGridCompilation = (): void => {
   assert.equal(crossing?.regime, 'modern_urban');
   assert.ok(crossing?.village);
   testLaneLength(crossing);
+  testVehicleLanes(crossing);
   const life = product.worldState?.life;
   assert.ok(life && life.residents.length > 0, 'transit has commuters');
   assert.ok(
