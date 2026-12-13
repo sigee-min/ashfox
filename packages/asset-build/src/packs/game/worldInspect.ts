@@ -4,7 +4,7 @@ import {
   textureFilterSampling,
   validatePngBytes,
   type TextureFilter,
-} from '@ashfox/engine-core/exports/nonWorld';
+} from '@ashfox/engine-core/exports/atlas';
 import { digest } from '../../shared/digest';
 import {
   readVec2Accessor,

@@ -4,13 +4,15 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { mock } from 'node:test';
 import { queryObjects } from 'node:v8';
+import { isMainThread, Worker } from 'node:worker_threads';
 import zlib from 'node:zlib';
-import { packSharedWorldPropAtlas } from '@ashfox/asset-build';
 import { parseGlb } from '../../../../packages/asset-build/src/packs/game/glbCodec';
-import { packSharedWorldPropAtlasInPlace } from '../../../../packages/asset-build/src/packs/game/worldAtlas';
+import {
+  packSharedWorldPropAtlas,
+  packSharedWorldPropAtlasInPlace,
+} from '../../../../packages/asset-build/src/packs/game/worldAtlas';
 import { makeGlb } from './support/worldatlas';
 
-const validator = require('gltf-validator');
 const raster =
   require('../../../../packages/asset-build/src/packs/game/raster') as typeof import('../../../../packages/asset-build/src/packs/game/raster');
 
@@ -51,6 +53,7 @@ const parseGlbJson = (b: Uint8Array) =>
   );
 
 const validateAll = async (files: readonly { path: string; bytes: Uint8Array }[]) => {
+  const validator = require('gltf-validator');
   const byPath = new Map(files.map((f) => [f.path, f.bytes]));
   for (const f of files.filter((x) => x.path.endsWith('.glb'))) {
     const base = path.posix.dirname(f.path);
@@ -393,4 +396,13 @@ const main = async () => {
   console.log('world prop atlas synthetic & guard tests ok (gltf-validator 0 errors/warnings)');
 };
 
-main().catch((err) => (console.error(err), (process.exitCode = 1)));
+// queryObjects scans the entire isolate. Keep prior CLI tests' retained modules and
+// fixtures out of every ownership check, with startup and exit inside this file's deadline.
+if (isMainThread) {
+  const worker = new Worker(__filename, {
+    execArgv: ['--require', require.resolve('../../../../scripts/tests/tsRegister')],
+  });
+  worker.once('exit', (code) => assert.equal(code, 0, 'atlas checks failed'));
+} else {
+  main().catch((err) => (console.error(err), (process.exitCode = 1)));
+}

@@ -1,4 +1,4 @@
-import { encodeGlbContainer } from '@ashfox/engine-core';
+import { encodeGlbContainer } from '@ashfox/engine-core/exports/atlas';
 
 export const makeGlb = (
   materials: Array<{

@@ -1,7 +1,5 @@
-import {
-  canonicalJsonString,
-  resolvePackedAtlasFilter,
-} from '@ashfox/engine-core/exports/nonWorld';
+import { canonicalJsonString } from '@ashfox/engine-core/exports/digest';
+import { resolvePackedAtlasFilter } from '@ashfox/engine-core/exports/atlas';
 import { align4, clamp01 } from '@ashfox/internal-contracts';
 import {
   accessorByteSpan,
