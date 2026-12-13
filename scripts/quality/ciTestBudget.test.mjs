@@ -8,6 +8,7 @@ import { matrixFor, CHECK_RECORDS } from './ciContract.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
 import { executionBudgets, mergeTimings, overlayTimings } from './ciTimings.mjs';
 import { jobPhases, runPhase } from './ciTestJob.mjs';
+import packing from '../tests/packing.js';
 import unitTimings from '../tests/unitTimings.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -199,6 +200,16 @@ for (const [file, elapsed] of [
   ['packages/engine-core/tests/export/structinterior.test.ts', 167609],
 ]) {
   assert.ok(budgets.cases[file] > elapsed);
+}
+// Run 49047204626 stopped both workers when the atlas case hit its own
+// deadline. Their elapsed times are lower bounds, not completed samples.
+for (const [name, elapsed] of [
+  ['worldatlasrepeat', 91527],
+  ['towerproxy2', 233394],
+]) {
+  const file = `packages/engine-core/tests/program/${name}.test.ts`;
+  assert.ok(budgets.cases[file] > elapsed);
+  assert.equal(packing.demand(file, 0), 1.5);
 }
 assert.equal(standardDeadline(371), 61113);
 assert.equal(standardDeadline(67602), 262806);
