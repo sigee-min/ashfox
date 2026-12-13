@@ -316,7 +316,6 @@ const testHipRidgeSpans = (): void => {
   const ridge = 'minecraft:stone';
   const stair = 'minecraft:oak_stairs';
   const check = (width: number, depth: number, crest: IntVec3[], maxY = 2): void => {
-    const cells: IntVec3[] = [];
     const writes: IntVec3[] = [];
     const ridges: IntVec3[] = [];
     emitHipPyramid(
@@ -332,9 +331,7 @@ const testHipRidgeSpans = (): void => {
       },
       (state) => ({ state, assetAlias: null }),
       'hip.ashfox',
-      cells,
     );
-    assert.deepEqual(cells, writes);
     const backing = crest.map(([x, y, z]) => [x, y - 1, z]);
     assert.deepEqual(ridges, [...backing, ...crest], `${width}x${depth} ridge and backing`);
     assert.deepEqual(

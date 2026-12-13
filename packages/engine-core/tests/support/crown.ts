@@ -1,4 +1,4 @@
-import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -63,7 +63,7 @@ function assertRidgePair(base: Grid, full: string) {
         },
         limit,
       );
-      emitRoofCrowns(ctx, indexRoofCandidates(ctx.ctx).stairs);
+      emitRoofCrowns(ctx, indexTrimCandidates(ctx.ctx).stairs);
       assert.deepEqual(
         beams,
         supports.flatMap((id, x) => (id === 2 && limit === 3 ? [] : [[x, id === 1 ? 2.5 : 3]])),
@@ -98,13 +98,13 @@ export function assertCrownCandidates(base: Grid) {
   assert.equal(
     emitRoofCrowns(
       { ...empty, ctx: { ...empty.ctx, grid: { ...grid, voxels } } },
-      indexRoofCandidates(empty.ctx).stairs,
+      indexTrimCandidates(empty.ctx).stairs,
     ),
     0,
   );
   cells.set([2, 1, 3, 2, 1, 3, 2, 1, 3], 18);
   const ridge = trimFixture({ ...grid, voxels: publishReadonly(cells.slice()) }, () => 1);
-  assert.equal(emitRoofCrowns(ridge, indexRoofCandidates(ridge.ctx).stairs), 3);
+  assert.equal(emitRoofCrowns(ridge, indexTrimCandidates(ridge.ctx).stairs), 3);
   cells.fill(0);
   cells[13] = cells[22] = 1;
   const room = {

@@ -2,7 +2,7 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 import type { StructureRoomMeta } from '../contract';
 import { isInteriorRoomAirCell } from '../interior/roomMask';
 import { CARDINALS, OPPOSITE } from '../gridQuery';
-import { emitRuns } from '../mesh/greedyMask';
+import type { PlinthFaces } from './trimCandidates';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
@@ -19,7 +19,6 @@ const isPlinthFace = (
 ): boolean =>
   !seen.has(packVoxelKey(x, y, z)) &&
   trimSolid(t, x, y, z) &&
-  trimVox(t, x + ox, y, z + oz) <= 0 &&
   !isInteriorRoomAirCell(t.ctx.grid, x + ox, y, z + oz);
 
 const cornerWrapExt = (
@@ -98,6 +97,7 @@ const emitPlinthDirRow = (
   dir: CardinalFacing,
   y: number,
   v: number,
+  offsets: readonly number[],
   uMin: number,
   uMax: number,
   seen: Set<number>,
@@ -106,33 +106,63 @@ const emitPlinthDirRow = (
   const ax = dir === 'north' || dir === 'south';
   const [ox, oz] = OUTWARD[dir];
   const at = (u: number): V3 => [ax ? u : v, y, ax ? v : u];
-  return emitRuns(
-    uMin,
-    uMax + 1,
-    (u) => isPlinthFace(t, at(u)[0], y, at(u)[2], ox, oz, seen),
-    (u0, u1) => {
-      for (let u = u0; u <= u1; u += 1) {
-        const c = at(u);
-        seen.add(packVoxelKey(c[0], y, c[2]));
-      }
-      const p0 = at(u0);
-      const p1 = at(u1);
-      const mid = at(Math.floor((u0 + u1) / 2));
-      const d = prof.slots.plinth.depth;
-      const ext0 = ax ? 0 : cornerWrapExt(t, p0[0], y, p0[2], ox, -1, d);
-      const ext1 = ax ? 0 : cornerWrapExt(t, p1[0], y, p1[2], ox, 1, d);
-      return emitPlinthSpan(t, p0, dir, -ext0, (u1 - u0 + 1) * 16 + ext1, prof, [
-        mid[0] + ox,
-        y,
-        mid[2] + oz,
-      ]);
-    },
-  );
+  const allowed = (u: number) => isPlinthFace(t, at(u)[0], y, at(u)[2], ox, oz, seen);
+  return visitFaceRuns(offsets, uMin, uMax, allowed, (u0, u1) => {
+    for (let u = u0; u <= u1; u += 1) {
+      const c = at(u);
+      seen.add(packVoxelKey(c[0], y, c[2]));
+    }
+    const p0 = at(u0);
+    const p1 = at(u1);
+    const mid = at(Math.floor((u0 + u1) / 2));
+    const d = prof.slots.plinth.depth;
+    const ext0 = ax ? 0 : cornerWrapExt(t, p0[0], y, p0[2], ox, -1, d);
+    const ext1 = ax ? 0 : cornerWrapExt(t, p1[0], y, p1[2], ox, 1, d);
+    return emitPlinthSpan(t, p0, dir, -ext0, (u1 - u0 + 1) * 16 + ext1, prof, [
+      mid[0] + ox,
+      y,
+      mid[2] + oz,
+    ]);
+  });
 };
+
+function visitFaceRuns(
+  offsets: readonly number[],
+  uMin: number,
+  uMax: number,
+  allowed: (u: number) => boolean,
+  emit: (u0: number, u1: number) => number,
+) {
+  let count = 0;
+  for (let i = firstOffset(offsets, uMin); i < offsets.length; i++) {
+    const u0 = offsets[i]!;
+    if (u0 > uMax) break;
+    if (!allowed(u0)) continue;
+    let u1 = u0;
+    while (u1 < uMax && offsets[i + 1] === u1 + 1 && allowed(u1 + 1)) {
+      i++;
+      u1++;
+    }
+    count += emit(u0, u1);
+  }
+  return count;
+}
+
+function firstOffset(offsets: readonly number[], u: number) {
+  let lo = 0,
+    hi = offsets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (offsets[mid]! < u) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
 const emitRoomPlinth = (
   t: TrimCtx,
   room: StructureRoomMeta,
+  faces: PlinthFaces,
   seen: readonly Set<number>[],
 ): number => {
   const y = room.from[1];
@@ -144,19 +174,23 @@ const emitRoomPlinth = (
     const ax = dir === 'north' || dir === 'south';
     const [vMin, vMax] = ax ? [room.from[2], room.to[2]] : [room.from[0], room.to[0]];
     const [uMin, uMax] = ax ? [room.from[0], room.to[0]] : [room.from[2], room.to[2]];
+    const rows = faces.get(y)?.get(dir);
+    if (!rows) continue;
     for (let v = vMin; v <= vMax; v += 1) {
-      count += emitPlinthDirRow(t, dir, y, v, uMin, uMax, seen[dirIdx]!, prof);
+      const offsets = rows.get(v);
+      if (offsets)
+        count += emitPlinthDirRow(t, dir, y, v, offsets, uMin, uMax, seen[dirIdx]!, prof);
     }
   }
   return count;
 };
 
 /** Emit ground-level perimeter foundation plinth courses around enclosed rooms. */
-export const emitPlinthCourses = (t: TrimCtx): number => {
+export const emitPlinthCourses = (t: TrimCtx, faces: PlinthFaces): number => {
   const seen = CARDINALS.map(() => new Set<number>());
   let count = 0;
   for (const room of t.ctx.grid.rooms) {
-    count += emitRoomPlinth(t, room, seen);
+    count += emitRoomPlinth(t, room, faces, seen);
   }
   return count;
 };

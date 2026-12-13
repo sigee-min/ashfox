@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
-import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 import { createHash } from 'node:crypto';
 import type { MeshCtx } from '../../src/compiler/structure/mesh/batch';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -30,7 +30,7 @@ const roofSample = (grid: MeshCtx['grid']) => {
     emitBox: record,
     emitStrut: record,
   };
-  const { slopes, stairs, bricks } = indexRoofCandidates(t.ctx);
+  const { slopes, stairs, bricks } = indexTrimCandidates(t.ctx);
   let probes = 0;
   const voxels = new Proxy(grid.voxels, {
     get(target, key) {
@@ -101,7 +101,7 @@ export function assertSparseRoof(grid: MeshCtx['grid']) {
   const small = sparseRoof(grid, 8);
   assert.deepEqual(small.candidates, [16, 3, 2]);
   assert.deepEqual(small.counts, [0, 6, 3]);
-  assert.equal(small.digest, 'c3273d3adac22c109e763e91e41a03003305d3f026c2a3d3aec812db96b9b1d6');
+  assert.equal(small.digest, '92564b0aa5cbb292e8b879f4ea81c0324665c0d9c0fe73d1f81a2f7477883f7b');
   const { faceReads, ...large } = sparseRoof(grid, 64);
   const { faceReads: smallReads, ...reference } = small;
   assert.ok(faceReads <= smallReads);

@@ -163,6 +163,11 @@ export class TrimProfileRegistry {
         throw new Error(`Invalid or duplicate trim profile: ${id}`);
       const tile = profile.slots.crown.eaveTile;
       if (!isKnownTile(this.tileSource(tile))) throw new Error(`Unknown crown tile: ${tile}`);
+      const { paneTile, paneLayer } = profile.slots.opening;
+      if (!isKnownTile(this.tileSource(paneTile)))
+        throw new Error(`Unknown pane tile: ${paneTile}`);
+      if (!['opaque', 'cutout', 'emissive'].includes(paneLayer))
+        throw new Error(`Invalid pane layer: ${paneLayer}`);
       this.#profiles.set(id, snapshotProfile(profile));
     }
   }
@@ -191,8 +196,8 @@ export const resolveTrimProfile = (id: string, options?: TrimOverrides): TrimPro
   const base = (options?.trimProfiles ?? DEFAULT_PROFILES).get(id);
   const explicit = options?.trimTile;
   const ledOverride =
-    base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : base.accentTile;
-  if (!explicit && ledOverride === base.accentTile) return base;
+    base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : null;
+  if (!explicit && !ledOverride) return base;
   return Object.freeze({
     ...base,
     ...(explicit
@@ -203,8 +208,8 @@ export const resolveTrimProfile = (id: string, options?: TrimOverrides): TrimPro
           mullionTile: explicit,
         }
       : {}),
-    accentTile: ledOverride,
-    slots: applySlotOverrides(base.slots, explicit, ledOverride, base.family === 'scifi'),
+    accentTile: ledOverride ?? base.accentTile,
+    slots: applySlotOverrides(base.slots, explicit, ledOverride),
   });
 };
 

@@ -218,14 +218,12 @@ const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
     (c, m) => ctx.fail(c, m),
     guard.access,
   );
-  const worldCells = res.roofCells.map(toW);
-  guard.record(worldCells);
+  guard.commit();
   state.roofCount += 1;
   if (res.hasTrim) state.hasRoofTrim = true;
   state.dormerCount += res.dormerCount;
   state.chimneyCount += res.chimneyCount;
   state.chimneyTops.push(...res.chimneyTops.map(toW));
-  state.roofCells.push(...worldCells);
 };
 
 const handleFacadeOp = (

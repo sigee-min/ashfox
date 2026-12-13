@@ -174,7 +174,6 @@ const emitHipRing = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
   half: 'bottom' | 'top' = 'bottom',
 ): void => {
   if (x0 === x1 || z0 === z1) {
@@ -182,7 +181,6 @@ const emitHipRing = (
     for (let x = x0; x <= x1; x += 1) {
       for (let z = z0; z <= z1; z += 1) {
         put(x, y, z, ridge.state, ridge.assetAlias);
-        cells.push([x, y, z]);
       }
     }
     return;
@@ -190,15 +188,11 @@ const emitHipRing = (
   const { state: stair, assetAlias } = resolve(stairKey, owner, [x0, y, z0]);
   for (let x = x0; x <= x1; x += 1) {
     put(x, y, z0, withStairFacing(stair, 'south', half), assetAlias);
-    cells.push([x, y, z0]);
     put(x, y, z1, withStairFacing(stair, 'north', half), assetAlias);
-    cells.push([x, y, z1]);
   }
   for (let z = z0 + 1; z < z1; z += 1) {
     put(x0, y, z, withStairFacing(stair, 'east', half), assetAlias);
-    cells.push([x0, y, z]);
     put(x1, y, z, withStairFacing(stair, 'west', half), assetAlias);
-    cells.push([x1, y, z]);
   }
 };
 
@@ -216,13 +210,12 @@ const emitHipLevel = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   if (level > 0 && pitchStepY(pitch, level) > pitchStepY(pitch, level - 1))
-    emitHipRing(y - 1, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put, cells, 'top');
-  emitHipRing(y, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put, cells);
+    emitHipRing(y - 1, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put, 'top');
+  emitHipRing(y, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put);
   if (pitch === 'steep' && y + 1 <= maxY) {
-    emitHipRing(y + 1, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put, cells);
+    emitHipRing(y + 1, x0, x1, z0, z1, stairKey, ridgeKey, resolve, owner, put);
   }
 };
 
@@ -235,7 +228,6 @@ export const emitHipPyramid = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const half = Math.min(Math.ceil((max[0] - min[0] + 1) / 2), Math.ceil((max[2] - min[2] + 1) / 2));
   for (let level = 0; level < half; level += 1) {
@@ -245,22 +237,7 @@ export const emitHipPyramid = (
     const z0 = min[2] + level;
     const z1 = max[2] - level;
     if (y > max[1] || x0 > x1 || z0 > z1) break;
-    emitHipLevel(
-      pitch,
-      stairKey,
-      ridgeKey,
-      y,
-      max[1],
-      x0,
-      x1,
-      z0,
-      z1,
-      level,
-      put,
-      resolve,
-      owner,
-      cells,
-    );
+    emitHipLevel(pitch, stairKey, ridgeKey, y, max[1], x0, x1, z0, z1, level, put, resolve, owner);
   }
 };
 
@@ -275,20 +252,17 @@ const emitBattlementCell = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   const shape = octagonal ? 'octagon' : 'rect';
   const role = classifyFootprintCell(x, z, min, max, shape);
   if (role === 'outside') return;
   const base = resolve(blockKey, owner, [x, y, z]);
   put(x, y, z, base.state, base.assetAlias);
-  cells.push([x, y, z]);
   if (role !== 'perimeter' || y + 1 > max[1]) return;
   const corner = isFootprintCorner(x, z, min, max, shape);
   if (corner || (x + z) % 2 === 0) {
     const merlon = resolve(blockKey, owner, [x, y + 1, z]);
     put(x, y + 1, z, merlon.state, merlon.assetAlias);
-    cells.push([x, y + 1, z]);
   }
 };
 
@@ -300,11 +274,10 @@ export const emitBattlementRing = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   for (let z = min[2]; z <= max[2]; z += 1) {
     for (let x = min[0]; x <= max[0]; x += 1) {
-      emitBattlementCell(x, min[1], z, min, max, octagonal, blockKey, resolve, owner, put, cells);
+      emitBattlementCell(x, min[1], z, min, max, octagonal, blockKey, resolve, owner, put);
     }
   }
 };
@@ -358,7 +331,6 @@ const emitSpireTierLayer = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   const innerMin: IntVec3 = [boxMin[0] + 1, y, boxMin[2] + 1];
   const innerMax: IntVec3 = [boxMax[0] - 1, y, boxMax[2] - 1];
@@ -372,7 +344,6 @@ const emitSpireTierLayer = (
       const res = resolve(solidKey, owner, [x, y, z]);
       put(x, y, z, res.state, res.assetAlias);
     }
-    cells.push([x, y, z]);
   };
 
   visitSpireTierRows(boxMin, boxMax, innerMin, innerMax, isTop, emit);
@@ -410,19 +381,15 @@ const emitSpireFinial = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   if (startY > maxY) return;
   const cap = resolve(ridgeKey, owner, [cx, startY, cz]);
   put(cx, startY, cz, cap.state, cap.assetAlias);
-  cells.push([cx, startY, cz]);
   if (startY + 2 <= maxY) {
     put(cx, startY + 1, cz, 'minecraft:dark_oak_fence', null);
     put(cx, startY + 2, cz, 'minecraft:lantern[hanging=false]', null);
-    cells.push([cx, startY + 1, cz], [cx, startY + 2, cz]);
   } else if (startY + 1 <= maxY) {
     put(cx, startY + 1, cz, 'minecraft:lantern[hanging=false]', null);
-    cells.push([cx, startY + 1, cz]);
   }
 };
 
@@ -448,7 +415,6 @@ const emitSpireTier = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const boxMin: IntVec3 = [x0, curY, z0];
   const boxMax: IntVec3 = [x1, curY, z1];
@@ -463,7 +429,6 @@ const emitSpireTier = (
       resolve,
       owner,
       put,
-      cells,
     );
   }
 };
@@ -475,20 +440,19 @@ export const emitSpireRoof = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const solidKey = op.gable ?? op.trim ?? op.ridge;
   const inset = op.battlement ? 1 : 0;
-  if (op.battlement) emitBattlementRing(min, max, true, solidKey, resolve, owner, put, cells);
+  if (op.battlement) emitBattlementRing(min, max, true, solidKey, resolve, owner, put);
   let [x0, curY, z0] = [min[0] + inset, min[1] + inset, min[2] + inset];
   let [x1, z1] = [max[0] - inset, max[2] - inset];
   for (let level = 0; x0 <= x1 && z0 <= z1 && curY <= max[1]; level += 1) {
     if (x0 === x1 && z0 === z1) {
-      emitSpireFinial(x0, z0, curY, max[1], op.ridge, resolve, owner, put, cells);
+      emitSpireFinial(x0, z0, curY, max[1], op.ridge, resolve, owner, put);
       break;
     }
     const tierH = op.pitch === 'shallow' ? 1 : op.pitch === 'steep' || level < 2 ? 2 : 1;
-    emitSpireTier(op, curY, tierH, max[1], x0, x1, z0, z1, solidKey, put, resolve, owner, cells);
+    emitSpireTier(op, curY, tierH, max[1], x0, x1, z0, z1, solidKey, put, resolve, owner);
     curY += tierH;
     x0 += 1;
     x1 -= 1;

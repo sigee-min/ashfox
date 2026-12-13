@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
-import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 import {
   DIR_BIT,
   emitRoofEavesAndBargeboards,
@@ -127,7 +127,7 @@ const assertCrownBoards = (
 ): void => {
   const boards: number[][] = [];
   const brackets: number[][] = [];
-  const { stairs } = indexRoofCandidates(ctx);
+  const { stairs } = indexTrimCandidates(ctx);
   emitRoofEavesAndBargeboards(
     {
       ctx,

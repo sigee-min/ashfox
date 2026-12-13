@@ -14,14 +14,14 @@ const roof = {
 } as const;
 
 const render = (width: number, depth: number, height = 3) => {
-  const cells: IntVec3[] = [];
+  let written = 0;
   const voxels: [number, number, number, string, string | null][] = [];
   let visits = 0;
   let reads = 0;
   // Count bounds reads after the solid deck. Output alone cannot detect an interior scan.
   const max = new Proxy<IntVec3>([width - 1, height - 1, depth - 1], {
     get(target, key) {
-      if (key === '0' && cells.length >= width * depth) reads++;
+      if (key === '0' && written >= width * depth) reads++;
       return Reflect.get(target, key);
     },
   });
@@ -30,6 +30,7 @@ const render = (width: number, depth: number, height = 3) => {
     [0, 0, 0],
     max,
     (x, y, z, state, alias) => {
+      written++;
       if (y > 0) voxels.push([x, y, z, state, alias]);
     },
     (key) => {
@@ -37,11 +38,6 @@ const render = (width: number, depth: number, height = 3) => {
       return { state: key, assetAlias: key };
     },
     'roof',
-    cells,
-  );
-  assert.deepEqual(
-    cells.slice(width * depth),
-    voxels.map(([x, y, z]) => [x, y, z]),
   );
   return { visits, reads, voxels };
 };

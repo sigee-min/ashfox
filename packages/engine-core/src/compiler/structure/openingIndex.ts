@@ -2,12 +2,13 @@ import type { StructureOpeningMeta } from './contract';
 import { packCellKey } from './tiles/voxelKey';
 
 type Opening = Pick<StructureOpeningMeta, 'wall' | 'from' | 'to'>;
-const cache = new WeakMap<readonly Opening[], Map<number, Opening[]>>();
+type IndexedOpening = Opening & { readonly order: number };
+const cache = new WeakMap<readonly Opening[], Map<number, IndexedOpening[]>>();
 
 const buildColumns = (openings: readonly Opening[]) => {
-  const index = new Map<number, Opening[]>();
-  for (const { from, to, wall } of openings) {
-    const span = { from, to, wall };
+  const index = new Map<number, IndexedOpening[]>();
+  for (const [order, { from, to, wall }] of openings.entries()) {
+    const span = { from, to, wall, order };
     for (let px = from[0]; px <= to[0]; px++)
       for (let pz = from[2]; pz <= to[2]; pz++) {
         const key = packCellKey(px, pz);
@@ -22,7 +23,7 @@ export const openingsAt = (
   openings: readonly Opening[],
   x: number,
   z: number,
-): readonly Opening[] => {
+): readonly IndexedOpening[] => {
   let index = cache.get(openings);
   if (!index) {
     index = buildColumns(openings);

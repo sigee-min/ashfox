@@ -12,7 +12,6 @@ export interface WeatheringContext {
   readonly voxels: Int32Array;
   readonly states: readonly string[];
   readonly rooms: readonly StructureRoomMeta[];
-  readonly roofCells: readonly IntVec3[];
   readonly chimneyTops: readonly IntVec3[];
   readonly openings?: readonly StructureOpeningMeta[];
   readonly protectedAir?: Uint8Array;

@@ -152,7 +152,6 @@ const weather = (
       voxels: readable(voxels),
       states,
       rooms: [],
-      roofCells: [],
       chimneyTops: [],
       groundY: 0,
       ownerPath: 'w.ashfox',

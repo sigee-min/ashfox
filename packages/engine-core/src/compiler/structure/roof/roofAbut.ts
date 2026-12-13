@@ -62,7 +62,6 @@ interface AbutExtendCtx {
   readonly fA: CardinalFacing;
   readonly fB: CardinalFacing;
   readonly valleyPut: VoxelSetter;
-  readonly cells: IntVec3[];
 }
 
 const extendRidgeInward = (ctx: AbutExtendCtx, vPos: number, y: number): void => {
@@ -74,7 +73,6 @@ const extendRidgeInward = (ctx: AbutExtendCtx, vPos: number, y: number): void =>
     const cur = ctx.access.readVoxel(wx, y, wz);
     if (cur !== null && prevMax >= y) break;
     ctx.valleyPut(wx, y, wz, ctx.ridge.state, ctx.ridge.assetAlias);
-    ctx.cells.push([wx, y, wz]);
     backAbuttingColumn(ctx.access, wx, y, wz, ctx.minY, ctx.backing);
   }
 };
@@ -91,7 +89,6 @@ const extendSlopeSideInward = (
     const prevMax = ctx.access.prevRoofMaxY(wx, wz);
     if (prevMax < ctx.minY || prevMax > y || !ctx.access.inBounds(wx, y, wz)) break;
     ctx.valleyPut(wx, y, wz, state, null);
-    ctx.cells.push([wx, y, wz]);
     backAbuttingColumn(ctx.access, wx, y, wz, ctx.minY, ctx.backing);
     if (prevMax === y) break;
   }
@@ -135,7 +132,6 @@ const extendOneAbuttingEnd = (
   valleyPut: VoxelSetter,
   resolve: StateResolver,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const access = op.access;
   if (!access) return;
@@ -155,7 +151,6 @@ const extendOneAbuttingEnd = (
     fA: alongX ? 'south' : 'east',
     fB: alongX ? 'north' : 'west',
     valleyPut,
-    cells,
   };
   for (let level = 0; level < half; level += 1) {
     const y = min[1] + pitchStepY(op.pitch, level);
@@ -220,11 +215,10 @@ export const extendAbuttingGables = (
   valleyPut: VoxelSetter,
   resolve: StateResolver,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   if (op.style !== 'gable' || (!abut.abutMin && !abut.abutMax)) return;
   const alongX = op.axis === 'x';
   const [minU, maxU] = alongX ? [min[0], max[0]] : [min[2], max[2]];
-  if (abut.abutMin) extendOneAbuttingEnd(op, minU, -1, min, max, valleyPut, resolve, owner, cells);
-  if (abut.abutMax) extendOneAbuttingEnd(op, maxU, 1, min, max, valleyPut, resolve, owner, cells);
+  if (abut.abutMin) extendOneAbuttingEnd(op, minU, -1, min, max, valleyPut, resolve, owner);
+  if (abut.abutMax) extendOneAbuttingEnd(op, maxU, 1, min, max, valleyPut, resolve, owner);
 };

@@ -1,4 +1,5 @@
-import { collectGableChains } from './gableChains';
+import { collectGableOpenings } from './gableOpenings';
+import { collectGableChains, type GableRow, type GableTriangle } from './gableChains';
 import { gableCellKey } from '../gableCoverage';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { hasRoofSlopeFlank, type Span, orderedRows, type RoofCandidates } from './trimCandidates';
@@ -6,13 +7,7 @@ import { CARDINALS, nativeVoxelAt, OPPOSITE } from '../gridQuery';
 import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
-import {
-  emitGableTrussFraming,
-  hasClearGableFace,
-  type GableOpeningRect,
-  type GableRow,
-  type GableTriangle,
-} from './trimGableTruss';
+import { emitGableTrussFraming, hasClearGableFace } from './trimGableTruss';
 import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
 
 interface RawGableRow extends GableRow {
@@ -180,17 +175,13 @@ const emitGablePaneAndMullions = (
 ): number => {
   const o = prof.slots.opening;
   const backSkip = DIR_BIT[OPPOSITE[dir]];
-  const glowTile =
-    prof.slots.accent.sconceGlowTile === 'soul_lantern' ? 'soul_lantern' : 'window_glow';
-  const paneTile = prof.family === 'scifi' ? 'scifi_led_cyan' : glowTile;
-  const glassLayer = prof.family === 'modern' ? 'opaque' : 'emissive';
   const mTile = o.mullionTile;
   return (
     emitOutwardBox(
       t,
       pos,
       dir,
-      [0, 0.85, 2.8, 13.2, 2.5, 13.5, paneTile, backSkip, glassLayer],
+      [0, 0.85, 2.8, 13.2, 2.5, 13.5, o.paneTile, backSkip, o.paneLayer],
       smp,
     ) +
     emitOutwardBox(t, pos, dir, [0.85, 1.65, 7.3, 8.7, 2.5, 13.5, mTile, backSkip], smp) +
@@ -319,79 +310,6 @@ const pickGableFeatureCell = (
   return null;
 };
 
-const rowSpanOpen = (
-  isAuthored: (u: number, y: number) => boolean,
-  u0: number,
-  u1: number,
-  y: number,
-): boolean => {
-  for (let u = u0; u <= u1; u += 1) if (!isAuthored(u, y)) return false;
-  return true;
-};
-
-const scanAuthoredGableRect = (
-  u0: number,
-  uMax: number,
-  y0: number,
-  yApex: number,
-  isAuthored: (u: number, y: number) => boolean,
-  seen: Set<string>,
-): GableOpeningRect => {
-  let u1 = u0;
-  while (u1 + 1 <= uMax && isAuthored(u1 + 1, y0)) u1 += 1;
-  let y1 = y0;
-  while (y1 + 1 <= yApex && rowSpanOpen(isAuthored, u0, u1, y1 + 1)) y1 += 1;
-  for (let yy = y0; yy <= y1; yy += 1) {
-    for (let uu = u0; uu <= u1; uu += 1) seen.add(`${uu}:${yy}`);
-  }
-  return { u0, u1, y0, y1, authored: true };
-};
-
-const overlapsGable = (g: GableTriangle, rect: GableOpeningRect) => {
-  for (let y = Math.max(g.yBase, rect.y0); y <= Math.min(g.yApex, rect.y1); y++) {
-    const row = g.rows[y - g.yBase]!;
-    if (row.u0 <= rect.u1 && row.u1 >= rect.u0) return true;
-  }
-  return false;
-};
-
-const collectGridGableOpenings = (t: TrimCtx, g: GableTriangle): GableOpeningRect[] => {
-  const rects: GableOpeningRect[] = [];
-  for (const op of t.ctx.grid.openings) {
-    const sameWall = op.wall === g.dir && (g.ax ? op.from[2] : op.from[0]) === g.v;
-    if (!sameWall) continue;
-    const u0 = g.ax ? op.from[0] : op.from[2];
-    const u1 = g.ax ? op.to[0] : op.to[2];
-    const rect = { u0, u1, y0: op.from[1], y1: op.to[1], authored: true };
-    if (overlapsGable(g, rect)) rects.push(rect);
-  }
-  return rects;
-};
-
-const collectGableOpenings = (t: TrimCtx, g: GableTriangle): readonly GableOpeningRect[] => {
-  const rects = collectGridGableOpenings(t, g);
-  const seen = new Set<string>();
-  const isAuthored = (u: number, y: number) => {
-    const row = g.rows[y - g.yBase]!;
-    return (
-      u >= row.u0 &&
-      u <= row.u1 &&
-      isOpeningCell(t, g.ax ? u : g.v, y, g.ax ? g.v : u) &&
-      !isRectMatch(rects, u, y)
-    );
-  };
-  for (const row of g.rows) {
-    for (let u = row.u0; u <= row.u1; u += 1) {
-      if (seen.has(`${u}:${row.y}`) || !isAuthored(u, row.y)) continue;
-      rects.push(scanAuthoredGableRect(u, row.u1, row.y, g.yApex, isAuthored, seen));
-    }
-  }
-  return rects;
-};
-
-const isRectMatch = (rects: readonly GableOpeningRect[], u: number, y: number): boolean =>
-  rects.some((r) => u >= r.u0 && u <= r.u1 && y >= r.y0 && y <= r.y1);
-
 const recordCoverage = (g: GableTriangle, articulatedGables: Set<string>): void => {
   for (const row of g.rows) {
     for (let u = row.u0; u <= row.u1; u++) {
@@ -410,25 +328,15 @@ const emitSingleGable = (
   const px = g.ax ? uMidBase : g.v;
   const pz = g.ax ? g.v : uMidBase;
   const prof = resolveTrimProfileAt(t.ctx.grid, px, g.yBase, pz, t.profile);
-  const openings = [...collectGableOpenings(t, g)];
-  const feature = hasOpening || openings.length > 0 ? null : pickGableFeatureCell(t, g);
-  const exclusions = [...openings];
-  if (feature) {
-    openings.push({
-      u0: feature.uMid,
-      u1: feature.uMid,
-      y0: feature.row.y,
-      y1: feature.row.y,
-    });
-    const pad = feature.useWindow && prof.family === 'medieval' ? 1 : 0;
-    exclusions.push({
-      u0: feature.uMid - pad,
-      u1: feature.uMid + pad,
-      y0: feature.row.y,
-      y1: feature.row.y,
-    });
-  }
-  let count = emitGableTrussFraming(t, g, prof, openings, exclusions);
+  const openings = collectGableOpenings(t, g, isOpeningCell);
+  const feature = hasOpening || openings.exclusions.length ? null : pickGableFeatureCell(t, g);
+  if (feature)
+    openings.addFeature(
+      feature.uMid,
+      feature.row.y,
+      feature.useWindow && prof.family === 'medieval',
+    );
+  let count = emitGableTrussFraming(t, g, prof, openings);
   if (feature) {
     count += feature.useWindow
       ? emitGableWindowAssembly(

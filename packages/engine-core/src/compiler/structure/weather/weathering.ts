@@ -56,7 +56,6 @@ export interface EvalState extends RoomIndex {
   readonly openings: StructureOpeningMeta[];
   readonly sockets: StructureSocketMeta[];
   readonly socketIds: Set<string>;
-  readonly roofCells: IntVec3[];
   readonly chimneyTops: IntVec3[];
   readonly intentionalBreaches: IntVec3[];
   readonly interiorSpecs: {
@@ -150,7 +149,6 @@ export const createEvalState = (
     openings: [],
     sockets: [],
     socketIds: new Set(),
-    roofCells: [],
     chimneyTops: [],
     intentionalBreaches: [],
     interiorSpecs: [],

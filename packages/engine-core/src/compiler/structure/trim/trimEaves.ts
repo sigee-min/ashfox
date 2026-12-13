@@ -151,7 +151,13 @@ export const emitTrimBox = (
 ): number => {
   return pos[1] < 0 || pos[1] >= t.ctx.maxY
     ? 0
-    : t.emitBox(pos, smp, spec, spec.tileOverride ?? t.profile.primaryTile, skipMask);
+    : t.emitBox(
+        pos,
+        smp,
+        spec,
+        spec.tileOverride ?? t.profile.primaryTile,
+        skipMask | (spec.skipMask ?? 0),
+      );
 };
 
 export const emitStructureTrimBox = (

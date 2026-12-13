@@ -1,3 +1,4 @@
+import { assertPaneSlots, assertPaneIntervals, assertChimneyMasks } from '../support/trimdetails';
 import {
   baseProbe,
   assertHeaderContacts,
@@ -28,10 +29,7 @@ import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixt
 
 import { assertCrownCandidates, trimFixture, type Grid } from '../support/crown';
 import { publishReadonly } from '../../src/readonlyBuffer';
-import {
-  emitGableTrussFraming,
-  type GableTriangle,
-} from '../../src/compiler/structure/trim/trimGableTruss';
+import { emitGableTrussFraming } from '../../src/compiler/structure/trim/trimGableTruss';
 
 function wallFixture(base: Grid, height: number) {
   const grid: Grid = {
@@ -64,11 +62,13 @@ function assertStrutSpans(base: Grid) {
   for (const pane of [-1, 3, 59]) {
     const samples: number[] = [];
     const t = trimFixture(grid, () => 1);
+    const openings = new GableOpenings(g);
+    if (pane >= 0) openings.addFeature(pane, 0, false);
     emitGableTrussFraming(
       { ...t, emitStrut: (_, __, [x]) => samples.push(x) },
       g,
       t.profile,
-      pane < 0 ? [] : [{ u0: pane, u1: pane, y0: 0, y1: 0 }],
+      openings,
     );
     assert.deepEqual(
       samples.filter((x) => x > 10 && x < 52),
@@ -77,8 +77,10 @@ function assertStrutSpans(base: Grid) {
   }
 }
 
+import type { GableTriangle } from '../../src/compiler/structure/trim/gableChains';
+import { GableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
 import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
-import { indexRoofCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 
 function assertSeparateGables(base: Grid) {
   const cells = new Int32Array(15 * 4);
@@ -102,7 +104,7 @@ function assertSeparateGables(base: Grid) {
       if (spec.from[2] === -1.5 && spec.to[1] === 16) jambs.push(u);
       return 1;
     });
-    const slopes = indexRoofCandidates(t.ctx).slopes;
+    const slopes = indexTrimCandidates(t.ctx).slopes;
     emitGableWindows(t, new Map([['north', slopes.get('north')!]]));
     assert.deepEqual(vents, [14 - x]);
     assert.deepEqual(jambs, [x - 1, x + 1]);
@@ -125,9 +127,9 @@ function assertJambLimits(base: Grid) {
         if (spec.from[2] === -1.5) (x === 3 ? lintels : jambs).push(y);
         return 1;
       });
-      emitGableTrussFraming(t, { ...g, rows }, t.profile, [
-        { u0: 3, u1: 3, y0: -10, y1: end, authored: true },
-      ]);
+      const openings = new GableOpenings(g);
+      openings.add({ u0: 3, u1: 3, y0: -10, y1: end, authored: true });
+      emitGableTrussFraming(t, { ...g, rows }, t.profile, openings);
 
       assert.deepEqual(
         jambs,
@@ -164,6 +166,7 @@ const collectSlotTiles = (arch: TrimArchKind): readonly string[] => {
     s.frame.capitalTile,
     s.frame.beltTile,
     ...(s.frame.accentTile ? [s.frame.accentTile] : []),
+    s.opening.paneTile,
     s.opening.jambTile,
     s.opening.headerTile,
     s.opening.keystoneTile,
@@ -359,12 +362,11 @@ structure spaced {
     const grid = { ...product.grid, rooms: tracked };
     const descriptors = grid.states.map(describeBlockState);
     const parsedStates = grid.states.map(cacheBlockState);
-    const boxes = emitPlinthCourses({
-      ctx: { grid, descriptors, parsedStates, maxY: 2 },
-      profile: resolveTrimProfile('medieval'),
-      emitBox: () => 1,
-      emitStrut: () => 0,
-    });
+    const ctx = { grid, descriptors, parsedStates, maxY: 2 };
+    const boxes = emitPlinthCourses(
+      { ctx, profile: resolveTrimProfile('medieval'), emitBox: () => 1, emitStrut: () => 0 },
+      indexTrimCandidates(ctx).plinth,
+    );
     assert.equal(boxes, 12 * count);
     assert.equal(reads, 2 * count);
     const first = tracked[0]!;
@@ -389,6 +391,18 @@ assertCorbels();
 assertTrimRuns();
 assertCustomTrim();
 assertOpeningIndex();
+assertPaneSlots();
+assertPaneIntervals();
+assertChimneyMasks();
+for (const size of [16, 32, 64]) {
+  const { t } = baseProbe(size);
+  const faces = indexTrimCandidates(t.ctx).plinth;
+  let candidates = 0;
+  for (const rows of faces.get(0)!.values())
+    for (const offsets of rows.values()) candidates += offsets.length;
+  assert.equal(candidates, 4 * size);
+  assert.equal(emitPlinthCourses(t, faces), 12);
+}
 
 for (const [offset, hole, oct] of [
   [0, false, false],
@@ -397,7 +411,7 @@ for (const [offset, hole, oct] of [
   [0, false, true],
 ] as const) {
   const { t, boxes } = baseProbe(5, offset, hole, oct);
-  const count = emitPlinthCourses(t);
+  const count = emitPlinthCourses(t, indexTrimCandidates(t.ctx).plinth);
   const { depth: d, height } = t.profile.slots.plinth;
   const spans = boxes
     .filter((b) => b.from[1] === 0 && b.to[1] === height)

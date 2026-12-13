@@ -43,7 +43,7 @@ for (const key of ['values', 'keys', 'entries', 'forEach', Symbol.iterator]) {
 
 const check = (from: IntVec3, to: IntVec3) => {
   const expected = roof(undefined, from, to);
-  assert.ok(expected.roofCells.length);
+  assert.ok(expected.peakY > from[1]);
   assert.deepEqual(index.roofBounds('all'), { from, to });
   for (let i = 0; i < 3; i++) assert.deepEqual(roof('all'), expected);
   assert.equal(scans, 0);
@@ -129,7 +129,7 @@ for (const pitch of ['shallow', 'standard', 'steep'] as const) {
     assert.deepEqual(gableWrites('x', pitch, span), gableWrites('z', pitch, span));
 }
 
-import { createEvalState } from '../../src/compiler/structure/weather/weathering';
+import { applyFrame, createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { getRoofGuard } from '../../src/compiler/structure/ops/frameOps';
 function roofState() {
   const file = 'roof.ashfox';
@@ -242,7 +242,7 @@ for (const base of [0, 4]) {
     'fixture',
   );
   assert.deepEqual(below, expected);
-  assert.ok(result.roofCells.some(([x, y, z]) => x === 2 && z === 2 && y === base + 1));
+  assert.equal(result.peakY, base + 1);
 }
 
 function checkChimneyRoom() {
@@ -291,3 +291,42 @@ function checkChimneyRoom() {
   ]);
 }
 checkChimneyRoom();
+
+// A later roof sees the last sealed columns, never the partially written deck.
+for (const rotate of [0, 90, 180, 270] as const) {
+  const state = roofState();
+  const frame = { rotate, offset: [4, 2, 4] as IntVec3, mirrorX: true };
+  for (let pass = 0; pass < 100; pass++) {
+    const guard = getRoofGuard(state, 'repeated', false, frame);
+    let writes = 0;
+    const result = emitRoof(
+      {
+        style: 'flat_parapet',
+        axis: 'x',
+        pitch: 'standard',
+        from: [-4, 0, -4],
+        to: [4, 0, 4],
+        overhang: 0,
+        stair: 'minecraft:oak_stairs',
+        ridge: 'minecraft:stone',
+        access: guard.access,
+      },
+      state.rooms,
+      (x, y, z) => {
+        writes++;
+        assert.equal(guard.access.prevRoofMaxY(x, z), -Infinity);
+        const [wx, wy, wz] = applyFrame([x, y, z], frame);
+        state.voxels[(wy * 9 + wz) * 9 + wx] = 1;
+      },
+      () => {},
+      (state) => ({ state, assetAlias: null }),
+      'repeated',
+    );
+    assert.equal(result.peakY, 0);
+    assert.equal(guard.commit(), pass ? 0 : 81);
+    assert.equal(writes, pass ? 0 : 81);
+    assert.equal(guard.access.prevRoofMaxY(-4, 4), 0);
+    assert.equal(guard.access.prevRoofMaxY(-5, 4), -Infinity);
+    assert.ok(!('roofCells' in state));
+  }
+}

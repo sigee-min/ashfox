@@ -68,7 +68,6 @@ const weather = (
       rooms,
       openings,
       chimneyTops: [],
-      roofCells: [],
       groundY: 0,
       ownerPath: 'weather.ashfox',
       resolve: (state) => ({ state, assetAlias: null }),

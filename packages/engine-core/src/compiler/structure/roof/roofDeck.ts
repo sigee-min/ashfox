@@ -25,11 +25,9 @@ const putResolved = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   const res = resolve(key, owner, [x, y, z]);
   put(x, y, z, res.state, res.assetAlias);
-  cells.push([x, y, z]);
 };
 
 const putInwardCoping = (
@@ -42,16 +40,14 @@ const putInwardCoping = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   const res = resolve(key, owner, [x, y, z]);
   const parsed = parseBlockState(res.state);
   if (facing && parsed.name.endsWith('_stairs')) {
     put(x, y, z, withStairFacing(res.state, facing), null);
-    cells.push([x, y, z]);
     return;
   }
-  putResolved(x, y, z, facing ? key : fallbackKey, resolve, owner, put, cells);
+  putResolved(x, y, z, facing ? key : fallbackKey, resolve, owner, put);
 };
 
 const inwardFacing = (
@@ -92,13 +88,7 @@ const isSkylightCell = (x: number, z: number, min: IntVec3, max: IntVec3): boole
   );
 };
 
-const emitParapetMechanical = (
-  min: IntVec3,
-  max: IntVec3,
-  y: number,
-  put: VoxelPut,
-  cells: IntVec3[],
-): void => {
+const emitParapetMechanical = (min: IntVec3, max: IntVec3, y: number, put: VoxelPut): void => {
   const w = max[0] - min[0] + 1;
   const d = max[2] - min[2] + 1;
   if (w < 6 || d < 6 || y > max[1]) return;
@@ -107,11 +97,9 @@ const emitParapetMechanical = (
   const mw = w >= 8 ? 2 : 1;
   for (let dx = 0; dx < mw; dx += 1) {
     put(mx + dx, y, mz, 'minecraft:smooth_stone', null);
-    cells.push([mx + dx, y, mz]);
   }
   if (y + 1 <= max[1]) {
     put(mx, y + 1, mz, 'minecraft:iron_bars', null);
-    cells.push([mx, y + 1, mz]);
   }
 };
 
@@ -122,7 +110,6 @@ const emitParapetDeck = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const y0 = min[1];
   const deckKey = op.gable ?? op.ridge;
@@ -135,7 +122,6 @@ const emitParapetDeck = (
         const state = y0 + 1 <= max[1] ? toTopSlabIfSlab(res.state) : res.state;
         put(x, y0, z, state, res.assetAlias);
       }
-      cells.push([x, y0, z]);
     }
   }
 };
@@ -147,16 +133,15 @@ const emitParapetRim = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const y = min[1] + 1;
   const deckKey = op.gable ?? op.ridge;
   const rimKey = op.trim ?? deckKey;
   visitRoomPerimeter({ from: min, to: max, shape: 'rect' }, (x, z) => {
     const dir = inwardFacing(x, z, min[0], max[0], min[2], max[2]);
-    putInwardCoping(x, y, z, dir, rimKey, deckKey, resolve, owner, put, cells);
+    putInwardCoping(x, y, z, dir, rimKey, deckKey, resolve, owner, put);
     if (op.battlement && y + 1 <= max[1] && (!dir || (x + z) % 2 === 0)) {
-      putResolved(x, y + 1, z, op.ridge, resolve, owner, put, cells);
+      putResolved(x, y + 1, z, op.ridge, resolve, owner, put);
     }
   });
 };
@@ -169,12 +154,11 @@ export const emitFlatParapetRoof = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
-  emitParapetDeck(op, min, max, put, resolve, owner, cells);
+  emitParapetDeck(op, min, max, put, resolve, owner);
   if (min[1] + 1 > max[1]) return;
-  emitParapetRim(op, min, max, put, resolve, owner, cells);
-  emitParapetMechanical(min, max, min[1] + 1, put, cells);
+  emitParapetRim(op, min, max, put, resolve, owner);
+  emitParapetMechanical(min, max, min[1] + 1, put);
 };
 
 const emitCantileverFin = (
@@ -185,7 +169,6 @@ const emitCantileverFin = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const w = max[0] - min[0] + 1;
   const d = max[2] - min[2] + 1;
@@ -194,13 +177,13 @@ const emitCantileverFin = (
   if (op.axis === 'x') {
     const cz = Math.floor((min[2] + max[2]) / 2);
     for (let x = min[0] + 1; x <= max[0] - 1; x += 1) {
-      putResolved(x, y, cz, finKey, resolve, owner, put, cells);
+      putResolved(x, y, cz, finKey, resolve, owner, put);
     }
     return;
   }
   const cx = Math.floor((min[0] + max[0]) / 2);
   for (let z = min[2] + 1; z <= max[2] - 1; z += 1) {
-    putResolved(cx, y, z, finKey, resolve, owner, put, cells);
+    putResolved(cx, y, z, finKey, resolve, owner, put);
   }
 };
 
@@ -212,7 +195,6 @@ export const emitCantileverRoof = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const y0 = min[1];
   const w = max[0] - min[0] + 1;
@@ -221,7 +203,7 @@ export const emitCantileverRoof = (
   const neckKey = op.gable ?? op.ridge;
   for (let z = min[2] + inset; z <= max[2] - inset; z += 1) {
     for (let x = min[0] + inset; x <= max[0] - inset; x += 1) {
-      putResolved(x, y0, z, neckKey, resolve, owner, put, cells);
+      putResolved(x, y0, z, neckKey, resolve, owner, put);
     }
   }
   if (y0 + 1 > max[1]) return;
@@ -229,10 +211,10 @@ export const emitCantileverRoof = (
   for (let z = min[2]; z <= max[2]; z += 1) {
     for (let x = min[0]; x <= max[0]; x += 1) {
       const onEdge = x === min[0] || x === max[0] || z === min[2] || z === max[2];
-      putResolved(x, y0 + 1, z, onEdge ? edgeKey : op.ridge, resolve, owner, put, cells);
+      putResolved(x, y0 + 1, z, onEdge ? edgeKey : op.ridge, resolve, owner, put);
     }
   }
-  emitCantileverFin(op, min, max, y0 + 2, put, resolve, owner, cells);
+  emitCantileverFin(op, min, max, y0 + 2, put, resolve, owner);
 };
 
 const emitArmorTier = (
@@ -246,17 +228,16 @@ const emitArmorTier = (
   resolve: StateResolve,
   owner: string,
   put: VoxelPut,
-  cells: IntVec3[],
 ): void => {
   for (let z = z0; z <= z1; z += 1) {
     for (let x = x0; x <= x1; x += 1) {
       const onPerim = x === x0 || x === x1 || z === z0 || z === z1;
       if (!onPerim) {
-        putResolved(x, y, z, deckKey, resolve, owner, put, cells);
+        putResolved(x, y, z, deckKey, resolve, owner, put);
         continue;
       }
       const dir = inwardFacing(x, z, x0, x1, z0, z1);
-      putInwardCoping(x, y, z, dir, slopeKey, deckKey, resolve, owner, put, cells);
+      putInwardCoping(x, y, z, dir, slopeKey, deckKey, resolve, owner, put);
     }
   }
 };
@@ -269,7 +250,6 @@ const emitBulkheadVentsAndAntenna = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const w = max[0] - min[0] + 1;
   const d = max[2] - min[2] + 1;
@@ -280,16 +260,14 @@ const emitBulkheadVentsAndAntenna = (
   const zSpan: readonly [number, number] = op.axis === 'z' ? [min[2] + 2, max[2] - 2] : [cz, cz];
   for (let z = zSpan[0]; z <= zSpan[1]; z += 1) {
     for (let x = xSpan[0]; x <= xSpan[1]; x += 1) {
-      putResolved(x, y, z, op.ridge, resolve, owner, put, cells);
+      putResolved(x, y, z, op.ridge, resolve, owner, put);
     }
   }
   const ax = min[0] + 2;
   const az = min[2] + 2;
   put(ax, y, az, 'minecraft:iron_bars', null);
-  cells.push([ax, y, az]);
   if (y + 1 <= max[1]) {
     put(ax, y + 1, az, 'minecraft:iron_bars', null);
-    cells.push([ax, y + 1, az]);
   }
 };
 
@@ -301,22 +279,9 @@ export const emitArmoredBulkheadRoof = (
   put: VoxelPut,
   resolve: StateResolve,
   owner: string,
-  cells: IntVec3[],
 ): void => {
   const deckKey = op.gable ?? op.ridge;
-  emitArmorTier(
-    min[1],
-    min[0],
-    max[0],
-    min[2],
-    max[2],
-    op.stair,
-    deckKey,
-    resolve,
-    owner,
-    put,
-    cells,
-  );
+  emitArmorTier(min[1], min[0], max[0], min[2], max[2], op.stair, deckKey, resolve, owner, put);
   const w = max[0] - min[0] + 1;
   const d = max[2] - min[2] + 1;
   if (min[1] + 1 <= max[1] && w >= 5 && d >= 5) {
@@ -331,8 +296,7 @@ export const emitArmoredBulkheadRoof = (
       resolve,
       owner,
       put,
-      cells,
     );
-    emitBulkheadVentsAndAntenna(op, min, max, min[1] + 2, put, resolve, owner, cells);
+    emitBulkheadVentsAndAntenna(op, min, max, min[1] + 2, put, resolve, owner);
   }
 };

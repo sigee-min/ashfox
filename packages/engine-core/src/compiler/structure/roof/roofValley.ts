@@ -123,13 +123,24 @@ const sealLowerOverlap = (
   }
 };
 
+// Preserve the original seal order without retaining a triple for every neighbor.
+type Junction = readonly [number, number, number, number];
+const priorMask = (access: RoofVoxelAccess, x: number, z: number, prevMax: number) => {
+  let mask = Number.isFinite(prevMax) ? 1 : 0;
+  for (let i = 0; i < DIRS4.length; i++) {
+    const [dx, dz] = DIRS4[i]!;
+    if (Number.isFinite(access.prevRoofMaxY(x + dx, z + dz))) mask |= 2 << i;
+  }
+  return mask;
+};
+
 const putValleyAware = (
   access: RoofVoxelAccess,
   roofPut: VoxelSetter,
   backing: string,
   mainStairName: string,
   valleyMiters: IntVec3[],
-  placed: IntVec3[],
+  junctions: Junction[],
   x: number,
   y: number,
   z: number,
@@ -137,16 +148,18 @@ const putValleyAware = (
   alias: string | null,
 ): void => {
   const prevMax = access.prevRoofMaxY(x, z);
+  if (prevMax <= y) {
+    const mask = priorMask(access, x, z, prevMax);
+    if (mask) junctions.push([x, y, z, mask]);
+  }
   if (
     prevMax === y &&
     handleSameLevel(access, x, y, z, state, alias, mainStairName, valleyMiters)
   ) {
-    placed.push([x, y, z]);
     return;
   }
   if (Number.isFinite(prevMax) && prevMax < y) {
     roofPut(x, y, z, state, alias);
-    placed.push([x, y, z]);
     sealBuriedLower(access, x, prevMax, z, backing);
     return;
   }
@@ -155,7 +168,6 @@ const putValleyAware = (
     return;
   }
   roofPut(x, y, z, state, alias);
-  placed.push([x, y, z]);
 };
 
 const hasAdjacentPriorRoofAt = (
@@ -208,23 +220,19 @@ const sealValleyCorners = (
   access: RoofVoxelAccess,
   backing: string,
   valleyMiters: readonly IntVec3[],
-  placed: readonly IntVec3[],
+  junctions: readonly Junction[],
   minY: number,
 ): void => {
   for (const [vx, vy, vz] of valleyMiters) backCellBelow(access, backing, vx, vy, vz, minY);
-  for (const [px, py, pz] of placed) {
-    if (Number.isFinite(access.prevRoofMaxY(px, pz)) && isValleyJunctionCell(access, px, py, pz)) {
-      backCellBelow(access, backing, px, py, pz, minY);
-    }
-    for (const [dx, dz] of DIRS4) {
-      const nx = px + dx;
-      const nz = pz + dz;
-      if (
-        Number.isFinite(access.prevRoofMaxY(nx, nz)) &&
-        isValleyJunctionCell(access, nx, py, nz)
-      ) {
-        backCellBelow(access, backing, nx, py, nz, minY);
-      }
+  const seal = (x: number, y: number, z: number) => {
+    if (isValleyJunctionCell(access, x, y, z)) backCellBelow(access, backing, x, y, z, minY);
+  };
+  for (const [x, y, z, mask] of junctions) {
+    if (mask & 1) seal(x, y, z);
+    for (let i = 0; i < DIRS4.length; i++) {
+      if (!(mask & (2 << i))) continue;
+      const [dx, dz] = DIRS4[i]!;
+      seal(x + dx, y, z + dz);
     }
   }
 };
@@ -252,7 +260,7 @@ export const createValleyRoofSetter = (
   const backing = resolveSolidRoofBacking(op, resolve, ownerPath);
   const mainStairName = parseBlockState(resolve(op.stair, ownerPath, op.from).state).name;
   const valleyMiters: IntVec3[] = [];
-  const placed: IntVec3[] = [];
+  const junctions: Junction[] = [];
   return {
     put: (x, y, z, state, alias) =>
       putValleyAware(
@@ -261,14 +269,14 @@ export const createValleyRoofSetter = (
         backing,
         mainStairName,
         valleyMiters,
-        placed,
+        junctions,
         x,
         y,
         z,
         state,
         alias,
       ),
-    sealValleys: (minY) => sealValleyCorners(access, backing, valleyMiters, placed, minY),
+    sealValleys: (minY) => sealValleyCorners(access, backing, valleyMiters, junctions, minY),
     sealDormerCell: (x, y, z, minY) => {
       if (y - 1 < minY || access.isInsideRoom(x, y - 1, z)) return;
       const below = access.readVoxel(x, y - 1, z);
