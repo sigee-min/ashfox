@@ -23,15 +23,38 @@ export type AssetPick =
       };
     };
 
-const matches = ({ all = [], any = [], none = [] }: TagQuery, tags: readonly string[]) => {
-  const tagSet = new Set(tags);
-  const has = (tag: string) => tagSet.has(tag);
-  return all.every(has) && (!any.length || any.some(has)) && !none.some(has);
-};
-
 // Reserve full matrices (including the boundary row and column) before scoring.
 // The cutoff can save work without making exhaustion depend on candidate order.
 const MAX_TAG_DISTANCE_CELLS = 1_000_000;
+
+const normalize = ({ all = [], any = [], none = [] }: TagQuery) => {
+  // Charge every supplied term, even when repeated, without flattening the query.
+  let rows = 0;
+  const clause = (names: readonly string[]) => {
+    const distinct = new Set<string>();
+    for (const name of names) {
+      rows += name.length + 1;
+      distinct.add(name);
+    }
+    return distinct;
+  };
+  const required = clause(all);
+  const alternatives = clause(any);
+  const excluded = clause(none);
+  return { rows, required, alternatives, excluded };
+};
+
+const matches = (
+  { required, alternatives, excluded }: ReturnType<typeof normalize>,
+  tags: readonly string[],
+) => {
+  if (required.size > tags.length) return false;
+  const present = new Set(tags);
+  for (const tag of required) if (!present.has(tag)) return false;
+  for (const tag of excluded) if (present.has(tag)) return false;
+  for (const tag of alternatives) if (present.has(tag)) return true;
+  return !alternatives.size;
+};
 
 const candidateTags = (pool: readonly AssetCandidate[], rows: number) => {
   let remaining = MAX_TAG_DISTANCE_CELLS;
@@ -40,7 +63,7 @@ const candidateTags = (pool: readonly AssetCandidate[], rows: number) => {
     for (const tag of profile.tags) {
       if (tags.has(tag)) continue;
       remaining -= rows * (tag.length + 1);
-      if (remaining < 0) return [];
+      if (remaining < 0) return null;
       tags.add(tag);
     }
   }
@@ -59,12 +82,14 @@ const nearestDistance = (wanted: readonly string[], tag: string, cutoff: number)
   return best;
 };
 
-const closest = (query: TagQuery, pool: readonly AssetCandidate[]) => {
-  const wanted = [...(query.all ?? []), ...(query.any ?? []), ...(query.none ?? [])];
-  const rows = wanted.reduce((total, name) => total + name.length + 1, 0);
+const closest = (query: ReturnType<typeof normalize>, pool: readonly AssetCandidate[]) => {
+  const { rows, required, alternatives, excluded } = query;
   if (!rows || rows > MAX_TAG_DISTANCE_CELLS) return [];
+  const candidates = candidateTags(pool, rows);
+  if (!candidates?.size) return [];
+  const wanted = [...required, ...alternatives, ...excluded];
   const top: { tag: string; distance: number }[] = [];
-  for (const tag of candidateTags(pool, rows)) {
+  for (const tag of candidates) {
     const distance = nearestDistance(wanted, tag, top[2]?.distance ?? Infinity);
     if (!Number.isFinite(distance)) continue;
     const index = top.findIndex(
@@ -85,12 +110,16 @@ export const pickAsset = (
   siteId: string,
   required = false,
 ): AssetPick => {
+  const normalized = normalize(query);
+  const ids = new Set<string>();
   let best: AssetProfile | undefined;
   let score = Infinity;
   for (const { profile, weight } of pool) {
     if (!Number.isFinite(weight) || weight <= 0)
       throw new RangeError('Expected a positive finite asset weight.');
-    if (!matches(query, profile.tags)) continue;
+    if (ids.has(profile.id)) throw new RangeError(`Duplicate asset profile ID: ${profile.id}.`);
+    ids.add(profile.id);
+    if (!matches(normalized, profile.tags)) continue;
     const hash = fnv1a32(JSON.stringify([seed, siteId, profile.id])) >>> 0;
     const cost = Math.log(-Math.log((hash + 0.5) / 4294967296)) - Math.log(weight);
     if (cost < score || (cost === score && best && compareText(profile.id, best.id) < 0)) {
@@ -99,7 +128,7 @@ export const pickAsset = (
     }
   }
   if (best) return { ok: true, asset: best };
-  const suggestions = closest(query, pool);
+  const suggestions = closest(normalized, pool);
   return {
     ok: false,
     diagnostic: {
