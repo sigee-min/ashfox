@@ -24,7 +24,7 @@ import {
   buildWorldTerrainTextures,
   buildWorldWindowMaterial,
 } from '../../src/export/targets/gltf/world/worldChunk';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../support/chunk';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import {
@@ -269,7 +269,7 @@ ${VILLAGE_TREE_IMPORTS}
     [0, 1, -64, 0],
     [1, 1, 0, 0],
   ] as const) {
-    const chunk = buildSingleChunkGlb(
+    const chunk = buildTestChunk(
       hydrated,
       cx,
       cz,

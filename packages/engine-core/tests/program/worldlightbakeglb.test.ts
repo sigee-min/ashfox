@@ -21,7 +21,7 @@ import {
   encodeChunkHeightBin,
 } from '../../src/export/targets/gltf/world/worldChunk';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../support/chunk';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { compileShowcaseWorld } from '../support/showworld';
@@ -177,8 +177,7 @@ const testShowcasePartition = (): void => {
     const z = worldChunkOrigin(hf, cz);
     const heights = encodeChunkHeightBin(product, x, z);
     const build = (bake: boolean) =>
-      buildSingleChunkGlb(product, cx, cz, x, z, heights.min, heights.max, [], undefined, bake)
-        .glbBytes;
+      buildTestChunk(product, cx, cz, x, z, heights.min, heights.max, [], undefined, bake).glbBytes;
     compareChunkStreams(build(false), build(true));
   };
   for (const id of showcaseEntryNames('worlds').slice(0, 2))

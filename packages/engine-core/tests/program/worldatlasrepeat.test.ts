@@ -4,10 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
 
-import {
-  slotTileOrigin,
-  terrainAtlasSpec,
-} from '../../src/export/targets/gltf/world/worldAtlasSpec';
+import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 
 const TILE_SIZES = [16, 32, 64] as const;
 const PNG_KEYS = ['baseColorPng', 'metallicRoughnessPng', 'normalPng'] as const;
@@ -23,7 +20,8 @@ const assertHeightBytes = (tilePx: (typeof TILE_SIZES)[number], png: Uint8Array)
   const surfaces = testTiles(tilePx);
   for (const tile of ['moss', 'prop_metal', 'arch_stone_brick', 'arch_neon_cyan']) {
     const slot = testLayer(tile);
-    const [x0, y0] = slotTileOrigin(spec, slot);
+    const x0 = (slot % spec.cols) * spec.slotPx + spec.gutterPx;
+    const y0 = Math.floor(slot / spec.cols) * spec.slotPx + spec.gutterPx;
     const { height, reliefDepthM } = surfaces.get(tile)!;
     assert.equal(records[slot]!.recipe.value.relief, reliefDepthM, `${tile} POM depth`);
     const heightScale = 1 / reliefDepthM;

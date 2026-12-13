@@ -473,8 +473,3 @@ export const prepareSingleChunkGlb = (
     boundsMax,
   };
 };
-
-export const buildSingleChunkGlb = (...args: Parameters<typeof prepareSingleChunkGlb>) => {
-  const { draft, ...rest } = prepareSingleChunkGlb(...args);
-  return { ...rest, glbBytes: encodeChunkDraft(draft) };
-};

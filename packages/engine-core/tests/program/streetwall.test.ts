@@ -14,7 +14,7 @@ import type {
 } from '../../src/compiler/world/village/boulevard/contract';
 import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/streetwall';
 import { resolveTowerStack } from '../../src/compiler/world/village/towerStack';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../support/chunk';
 import { waitForMeshoptEncoder } from '../../src/index';
 import type { WorldTowerStackSpec } from '../../src/project/world/contract';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
@@ -147,8 +147,8 @@ const testChunkBudget = (product: WorldProduct): void => {
   let largest = { bytes: 0, key: '', draws: 0 };
   for (const [cx, cz] of towerChunks(product)) {
     const [ox, oz] = [origin + cx * hf.chunkSize, origin + cz * hf.chunkSize];
-    const chunk = buildSingleChunkGlb(product, cx, cz, ox, oz, 0, 260, []);
-    const base = buildSingleChunkGlb(baseline, cx, cz, ox, oz, 0, 260, []);
+    const chunk = buildTestChunk(product, cx, cz, ox, oz, 0, 260, []);
+    const base = buildTestChunk(baseline, cx, cz, ox, oz, 0, 260, []);
     const bytes = chunk.glbBytes.byteLength;
     assert.ok(
       bytes <= MAX_CHUNK_GLB_BYTES,

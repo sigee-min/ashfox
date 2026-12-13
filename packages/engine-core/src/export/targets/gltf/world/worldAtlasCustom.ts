@@ -6,15 +6,15 @@ import { resolveTileTexel, tileSurfaceNormals, type TileSurface } from './worldA
 import type { TerrainAtlasSpec } from './worldAtlasSpec';
 import type { WorldAtlasPng } from './atlasPng';
 
-export type AtlasRgb = readonly [number, number, number];
+type AtlasRgb = readonly [number, number, number];
 
-export interface SurfaceProperties {
+interface SurfaceProperties {
   readonly roughness?: number;
   readonly metallic?: number;
   readonly height?: number;
 }
 
-export interface AtlasSlotSpec<Tile extends string = string> {
+interface AtlasSlotSpec<Tile extends string = string> {
   readonly properties?: SurfaceProperties;
   readonly albedo: number;
   readonly tile: Tile;
@@ -28,7 +28,7 @@ export interface TerrainPbrAtlas {
   readonly normalPng: WorldAtlasPng;
 }
 
-export interface TerrainAtlasRaw {
+interface TerrainAtlasRaw {
   readonly baseRgba: Uint8Array;
   readonly mrRgba: Uint8Array;
   readonly normRgba: Uint8Array;

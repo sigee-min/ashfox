@@ -12,12 +12,6 @@ export const mixRgb = (a: LinearTriple, b: LinearTriple, t: number): LinearTripl
   lerp(a[2], b[2], t),
 ];
 
-export const scaleRgb = (c: LinearTriple, k: number): LinearTriple => [
-  clamp01(c[0] * k),
-  clamp01(c[1] * k),
-  clamp01(c[2] * k),
-];
-
 /** Seamless periodic 2D value noise over `[0, 1)^2` with integer lattice periods `(px, py)`. */
 const periodicValue2 = (u: number, v: number, px: number, py: number, seed: number): number => {
   const fx = (u - Math.floor(u)) * px;
@@ -61,21 +55,6 @@ export const periodicFbm2 = (
     py *= 2;
   }
   return sum / norm;
-};
-
-/** Seamless domain-warped fBM in `[0, 1]`. */
-export const warpedFbm2 = (
-  u: number,
-  v: number,
-  basePeriodX: number,
-  basePeriodY: number,
-  warpAmp: number,
-  octaves: number,
-  seed: number,
-): number => {
-  const wu = periodicFbm2(u + 0.17, v + 0.31, basePeriodX, basePeriodY, 2, seed + 17) - 0.5;
-  const wv = periodicFbm2(u + 0.61, v + 0.13, basePeriodX, basePeriodY, 2, seed + 53) - 0.5;
-  return periodicFbm2(u + wu * warpAmp, v + wv * warpAmp, basePeriodX, basePeriodY, octaves, seed);
 };
 
 interface VoronoiSample {
@@ -166,18 +145,11 @@ export const periodicVoronoi2 = (
   return { f1, f2, edge: f2 - f1, cellHash, cellHash2 };
 };
 
-/** Maps a 4-window sheared terrain family tile `(w, u, v)` into continuous periodic `(X, Y)`. */
-export const shearedFieldUv = (
-  windowIdx: number,
-  u: number,
-  v: number,
-): readonly [number, number] => [fract((windowIdx + u) * 0.25 - 0.5 * v), fract(v)];
-
 const sampleHeightWrap = (h: Float32Array, n: number, x: number, y: number): number =>
   h[modInt(y, n) * n + modInt(x, n)]!;
 
 /** Computes one texel's cavity AO `[0.44, 1]` from immediate and wide heightfield concavity. */
-export const computePixelCavityAo = (
+const computePixelCavityAo = (
   c: number,
   avgNear: number,
   avgWide: number,

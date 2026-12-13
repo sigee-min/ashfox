@@ -4,7 +4,7 @@ import { createWetShelterSampler } from '../../../../../packages/library/sdk/spe
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { compileStructureUnits, parseStructureSource } from '../../../src';
-import { buildSingleChunkGlb } from '../../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../chunk';
 import { encodeChunkHeightBin } from '../../../src/export/targets/gltf/world/worldChunk';
 import {
   samplePropSkyExposure,
@@ -163,7 +163,7 @@ const verifyWorldScatter = (
       .filter((p): p is typeof p & InstancedWorldProp => isInstancedWorldProp(p))
       .filter((p) => (p.position[0] < 0 ? 0 : 1) === cx);
     const h = encodeChunkHeightBin(instanced, cx * 32 - 32, 0);
-    const baseline = buildSingleChunkGlb(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
+    const baseline = buildTestChunk(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
     assert.deepEqual(
       chunk.glbBytes,
       baseline.glbBytes,
@@ -228,7 +228,7 @@ const verifyWorldScatter = (
     );
     if (x === -7.9) {
       const h = encodeChunkHeightBin(merged, cx * 32 - 32, 0);
-      const original = buildSingleChunkGlb(
+      const original = buildTestChunk(
         merged,
         cx,
         1,

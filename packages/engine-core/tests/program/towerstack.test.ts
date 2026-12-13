@@ -10,7 +10,7 @@ import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../support/chunk';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { waitForMeshoptEncoder } from '../../src/index';
@@ -353,8 +353,8 @@ const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   const b = compileWithStdLook(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
   assert.equal(JSON.stringify(a.settlements), JSON.stringify(b.settlements), 'deterministic');
 
-  const glbA = buildSingleChunkGlb(a, 1, 1, -32, -32, 0, 260, []);
-  const glbB = buildSingleChunkGlb(b, 1, 1, -32, -32, 0, 260, []);
+  const glbA = buildTestChunk(a, 1, 1, -32, -32, 0, 260, []);
+  const glbB = buildTestChunk(b, 1, 1, -32, -32, 0, 260, []);
   assert.ok(Buffer.from(glbA.glbBytes).equals(Buffer.from(glbB.glbBytes)), 'byte-identical GLB');
 
   const settlement = a.settlements[0]!;
@@ -429,8 +429,8 @@ const testTowerChunkBudget = (): void => {
     })),
   };
   // Chunk (5, 2) covers x=[32,64), z=[-64,-32) containing 40-floor bank_3 at (48, -40).
-  const towerChunk = buildSingleChunkGlb(product, 5, 2, 32, -64, 0, 260, []);
-  const baseChunk = buildSingleChunkGlb(baseline, 5, 2, 32, -64, 0, 260, []);
+  const towerChunk = buildTestChunk(product, 5, 2, 32, -64, 0, 260, []);
+  const baseChunk = buildTestChunk(baseline, 5, 2, 32, -64, 0, 260, []);
   assert.ok(
     towerChunk.glbBytes.byteLength <= MAX_CHUNK_GLB_BYTES,
     `chunk GLB ${towerChunk.glbBytes.byteLength} bytes <= ${MAX_CHUNK_GLB_BYTES}`,
