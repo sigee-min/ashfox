@@ -86,10 +86,14 @@ const appendPool = (
 };
 
 /** Plans the final view order before allocating the physical BIN buffer. */
-export const assembleMeshoptLayout = (
+export const planMeshoptLayout = (
   document: GltfDocument,
   payloads: readonly MeshoptViewPayload[],
-): { readonly document: GltfDocument; readonly binary: Uint8Array } => {
+): {
+  readonly document: GltfDocument;
+  readonly byteLength: number;
+  readonly assemble: () => Uint8Array;
+} => {
   const poolable = poolableBufferViews(document, payloads);
   const chunks: { readonly offset: number; readonly bytes: Uint8Array }[] = [];
   let length = 0;
@@ -109,7 +113,10 @@ export const assembleMeshoptLayout = (
   const nextDocument = poolable.size
     ? appendPool(document, payloads, poolable, bufferViews, viewRemap, append)
     : { ...document, bufferViews };
-  const binary = new Uint8Array(length);
-  for (const { offset, bytes } of chunks) binary.set(bytes, offset);
-  return { document: nextDocument, binary };
+  const assemble = () => {
+    const binary = new Uint8Array(length);
+    for (const { offset, bytes } of chunks) binary.set(bytes, offset);
+    return binary;
+  };
+  return { document: nextDocument, byteLength: length, assemble };
 };

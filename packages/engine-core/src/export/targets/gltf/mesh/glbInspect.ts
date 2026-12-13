@@ -50,28 +50,33 @@ const collectExplicitTiers = (nodes: readonly GltfNode[]): Map<number, 0 | 1 | 2
   return explicitTiers;
 };
 
-const accumulateNodeMesh = (
-  node: GltfNode,
-  tier: 0 | 1 | 2,
-  gltf: Partial<GltfDocument>,
-  trianglesByTier: number[],
-  verticesByTier: number[],
-): void => {
+type MeshCounts = ReturnType<typeof primitiveCounts>;
+
+const accumulateNodeMesh = (node: GltfNode, tier: 0 | 1 | 2, state: NodeTraverseState): void => {
   if (node.mesh === undefined) return;
-  const accessors = gltf.accessors ?? [];
-  const meshes = gltf.meshes ?? [];
-  const instances = nodeInstances(node, accessors);
-  for (const prim of meshes[node.mesh]?.primitives ?? []) {
-    const { tris, verts } = primitiveCounts(prim, accessors);
-    trianglesByTier[tier]! += tris * instances;
-    verticesByTier[tier]! += verts * instances;
+  const accessors = state.gltf.accessors ?? [];
+  let totals = state.meshCounts.get(node.mesh);
+  if (!totals) {
+    let tris = 0;
+    let verts = 0;
+    for (const prim of state.gltf.meshes?.[node.mesh]?.primitives ?? []) {
+      const counts = primitiveCounts(prim, accessors);
+      tris += counts.tris;
+      verts += counts.verts;
+    }
+    totals = { tris, verts };
+    state.meshCounts.set(node.mesh, totals);
   }
+  const instances = nodeInstances(node, accessors);
+  state.trianglesByTier[tier]! += totals.tris * instances;
+  state.verticesByTier[tier]! += totals.verts * instances;
 };
 
 interface NodeTraverseState {
   readonly gltf: Partial<GltfDocument>;
   readonly nodes: readonly GltfNode[];
   readonly explicitTiers: ReadonlyMap<number, 0 | 1 | 2>;
+  readonly meshCounts: Map<number, MeshCounts>;
   readonly visited: Set<number>;
   readonly trianglesByTier: number[];
   readonly verticesByTier: number[];
@@ -85,7 +90,7 @@ const visitGlbNode = (s: NodeTraverseState, idx: number, inheritedTier: 0 | 1 | 
   s.visited.add(idx);
   const tier = s.explicitTiers.get(idx) ?? inheritedTier;
   if (s.explicitTiers.has(idx)) s.hasTier[tier] = true;
-  accumulateNodeMesh(node, tier, s.gltf, s.trianglesByTier, s.verticesByTier);
+  accumulateNodeMesh(node, tier, s);
   for (const child of node.children ?? []) visitGlbNode(s, child, tier);
 };
 
@@ -98,6 +103,7 @@ const traverseGlbNodes = (
     gltf,
     nodes,
     explicitTiers,
+    meshCounts: new Map(),
     visited: new Set<number>(),
     trianglesByTier: [0, 0, 0],
     verticesByTier: [0, 0, 0],

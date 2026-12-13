@@ -53,12 +53,15 @@ export const parseGlbContainer = <TJson = Record<string, unknown>>(
   return gltf ? { gltf, binChunk: binChunk ?? new Uint8Array(0) } : null;
 };
 
+export const glbByteLength = (jsonBytes: number, binaryBytes: number): number =>
+  12 + 8 + align4(jsonBytes) + (binaryBytes > 0 ? 8 + align4(binaryBytes) : 0);
+
 /** Encodes a glTF JSON payload and optional BIN chunk into a canonical aligned GLB container. */
 export const encodeGlbContainer = (gltf: unknown, binary: Uint8Array): Uint8Array => {
   const json = encodeUtf8(canonicalJsonString(gltf));
   const jsonLength = align4(json.byteLength);
   const binaryLength = align4(binary.byteLength);
-  const totalLength = 12 + 8 + jsonLength + (binaryLength > 0 ? 8 + binaryLength : 0);
+  const totalLength = glbByteLength(json.byteLength, binary.byteLength);
   const result = new Uint8Array(totalLength);
   const view = new DataView(result.buffer);
 
