@@ -209,19 +209,13 @@ const resolvePlacement = (
   authored: AssetAuthoringTelemetry | undefined,
   virtualPath: string,
   sourcePath: string,
-  filesByPath: Files,
-  moduleAliases: ReadonlyMap<string, string>,
+  files: Files,
+  aliases: ReadonlyMap<string, string>,
 ) => {
-  const boneContext = buildHooksBoneContext(model.scene.nodes);
-  const resolvedHooks = resolveDirectoryHooks(
-    virtualPath,
-    filesByPath,
-    undefined,
-    boneContext,
-    moduleAliases,
-  );
-  if (resolvedHooks.failure) return { failure: resolvedHooks.failure };
-  const framed = mergeRigFrames(model.name, resolvedHooks.hooks, authored, boneContext);
+  const bones = buildHooksBoneContext(model.scene.nodes);
+  const resolved = resolveDirectoryHooks(virtualPath, files, undefined, bones, aliases);
+  if (resolved.failure) return { failure: resolved.failure };
+  const framed = mergeRigFrames(model.name, resolved.hooks, authored, bones);
   if (framed.duplicate !== undefined) {
     return { failure: duplicateRigFrameFailure(framed.duplicate, sourcePath) };
   }
