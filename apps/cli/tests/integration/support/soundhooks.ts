@@ -1,6 +1,6 @@
 export const soundHooksParityConfig = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'sound_hooks_parity',
   packages: [
     {

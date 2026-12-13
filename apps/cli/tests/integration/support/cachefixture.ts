@@ -81,7 +81,7 @@ const writeConfiguration = (
 ) => {
   const configuration = {
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'cache_metadata',
     packages: [
       ...groups.map((group) => ({

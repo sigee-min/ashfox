@@ -10,7 +10,7 @@ const configPath = path.join(temp, '.ashfoxworkspace');
 
 const config = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'nine-slice-test',
   packages: [
     {

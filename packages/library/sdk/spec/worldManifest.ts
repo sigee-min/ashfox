@@ -27,7 +27,7 @@ import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
 
 export { WORLD_WATER_WIRE, type ResolvedWater } from './waterWire.ts';
 
-export const WORLD_MANIFEST_SCHEMA_VERSION = 2;
+export const WORLD_MANIFEST_SCHEMA_VERSION = 1;
 
 export { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 /** Per-chunk wire files, each stored at `chunks/c_<cx>_<cz><suffix>` beside the manifest. */

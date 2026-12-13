@@ -16,7 +16,7 @@
 
 ## 워크스페이스에 빌드 정책 작성하기
 
-`.ashfoxworkspace`는 이식 가능한 JSON입니다. `.ashfoxworkspace.mjs`는 같은 버전 2 객체를 default export하는 실행 가능한 Node ESM입니다. 루트마다 하나를 선택하세요. 둘 다 있으면 조용히 선택하지 않고 거부합니다. 소스 빌드는 Git 루트까지 위로 탐색하며 두 형식 중 하나를 찾습니다. 관찰 명령은 기존처럼 소스만 다룹니다.
+`.ashfoxworkspace`는 이식 가능한 JSON입니다. `.ashfoxworkspace.mjs`는 같은 버전 1 객체를 default export하는 실행 가능한 Node ESM입니다. 루트마다 하나를 선택하세요. 둘 다 있으면 조용히 선택하지 않고 거부합니다. 소스 빌드는 Git 루트까지 위로 탐색하며 두 형식 중 하나를 찾습니다. 관찰 명령은 기존처럼 소스만 다룹니다.
 
 {{source-code:2}}
 

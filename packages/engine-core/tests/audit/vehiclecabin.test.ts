@@ -35,7 +35,7 @@ const virtualLibs = loadStdLibs();
 const workspaceConfig = (entryName = 'main', fileName = 'main.ashfox'): string =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'audit-vehicle-cabin',
     packages: [
       {

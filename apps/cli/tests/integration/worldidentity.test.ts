@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Snapshot } from '@ashfox/asset-build';
 import {
+  ASHFOX_WORKSPACE_FORMAT,
+  ASHFOX_WORKSPACE_VERSION,
   compileDirectoryWorkspace,
   readDirectoryWorkspace,
   DEFAULT_ASHFOX_SETTINGS,
@@ -57,8 +59,8 @@ const structurePackage = {
 
 function fixture(world: boolean, settings?: AshfoxSettingsOverride): Snapshot {
   const configuration = JSON.stringify({
-    format: 'ashfox-workspace',
-    version: 2,
+    format: ASHFOX_WORKSPACE_FORMAT,
+    version: ASHFOX_WORKSPACE_VERSION,
     name: 'identity',
     settings,
     packages: world ? [worldPackage, trees.package, ...props.packages] : [structurePackage],

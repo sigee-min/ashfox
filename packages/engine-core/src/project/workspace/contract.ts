@@ -9,7 +9,7 @@
 export const ASHFOX_WORKSPACE_FORMAT = 'ashfox-workspace' as const;
 export const ASHFOX_PACKAGE_FORMAT = 'ashfox-package' as const;
 export const ASHFOX_LOCK_FORMAT = 'ashfox-lock' as const;
-export const ASHFOX_WORKSPACE_VERSION = 2 as const;
+export const ASHFOX_WORKSPACE_VERSION = 1 as const;
 export const ASHFOX_PACKAGE_VERSION = 1 as const;
 export const ASHFOX_LOCK_VERSION = 1 as const;
 export const ASHFOX_MODEL_GRAMMAR = 'ashfox 1' as const;

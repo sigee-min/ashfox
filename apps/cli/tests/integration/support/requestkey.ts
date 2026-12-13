@@ -43,7 +43,7 @@ export const writeWorldWorkspace = (
     configPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'request-key-probe',
       packages: [
         {

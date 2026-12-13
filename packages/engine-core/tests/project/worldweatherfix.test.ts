@@ -76,7 +76,7 @@ const makeMockRuntime = (scene: THREE.Scene) =>
 
 const makeBaseManifest = (overrides?: Record<string, unknown>): AshfoxWorldManifest =>
   ({
-    schemaVersion: 2,
+    schemaVersion: 1,
     id: 'weather_fix_test',
     size: 64,
     chunkSize: 32,
@@ -387,7 +387,7 @@ const mkEmitter = (
   stageMask = 15,
 ): WorldAmbientEmitter => ({ preset, shape: 'box', min, max, rateScale, seed, stageMask });
 
-// 5 & 6. Existing v2 manifest legacy rain/snow emitters retired; combined ambient+weather budget.
+// 5 & 6. Legacy rain/snow emitters retired; combined ambient+weather budget.
 const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
   const legacyEmitters: WorldAmbientEmitter[] = [
     mkEmitter('rain', [-32, 0, -32], [32, 40, 32], 'weather_rain_rain'),
@@ -412,7 +412,7 @@ const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
       },
     },
   });
-  const world = await runtime.loadWorld('legacy_v2', {
+  const world = await runtime.loadWorld('legacy_emitters', {
     manifest,
     quality: 'mobile',
     streamSidecars: false,

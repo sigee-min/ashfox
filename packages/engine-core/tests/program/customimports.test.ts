@@ -122,7 +122,7 @@ const compile = (mode: Mode, target: string, missing: Missing = 'none', height =
   const packages = fixturePackages(mode, local, missing);
   const config = {
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'test',
     packages,
     include: ['assets/**/*.ashfox'],

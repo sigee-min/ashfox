@@ -146,7 +146,7 @@ sprite coin {
     configPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'sprite-atlas-test',
       packages: [
         {

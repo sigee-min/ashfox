@@ -13,7 +13,7 @@ import { readMeshWorldPositions, windingDecoderReady } from '../../support/windi
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'prim_pivot_demo',
   packages: [
     {

@@ -81,7 +81,7 @@ const parseGlbJson = (glb: Uint8Array) => {
 
 const wsConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'craft_demo',
   packages: [
     {

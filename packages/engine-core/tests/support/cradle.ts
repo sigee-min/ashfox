@@ -39,7 +39,7 @@ model cradle {
 export const compileCradle = () => {
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'fixture',
     packages: [
       {

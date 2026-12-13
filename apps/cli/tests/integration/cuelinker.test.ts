@@ -102,7 +102,7 @@ vfx spark_burst {
     cfgPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'cli_cuelinker',
       packages: [
         {

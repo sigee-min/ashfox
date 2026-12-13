@@ -896,7 +896,7 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxWorldCameraSpawn { public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
     {
-        public int schemaVersion = 2; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
+        public int schemaVersion = 1; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
         public AshfoxWorldPlayableBounds playableBounds = new AshfoxWorldPlayableBounds(); public AshfoxWorldCameraSpawn cameraSpawn = new AshfoxWorldCameraSpawn();
         public float heightMin; public float heightMax; public string horizonFile = ""; public string canopyFile = ""; public AshfoxWorldHeightBinFormat heightBin = new AshfoxWorldHeightBinFormat();
         public AshfoxWorldState worldState = new AshfoxWorldState(); public AshfoxWorldNavGraph navGraph = new AshfoxWorldNavGraph();

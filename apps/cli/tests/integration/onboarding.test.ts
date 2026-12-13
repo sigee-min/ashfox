@@ -232,6 +232,13 @@ const main = async (): Promise<void> => {
     /^\*\.ashfox text eol=lf$/m,
     'init keeps sources LF across checkouts',
   );
+  const workspace = 'assets/.ashfoxworkspace.mjs';
+  assert.match(
+    fs.readFileSync(path.join(temp, workspace), 'utf8'),
+    /format: 'ashfox-workspace',\s*version: 1,/,
+  );
+  const checked = run('check', workspace, '--json');
+  assert.equal(checked.status, 0, checked.stderr);
   const dialRel = 'assets/assets/sprites/wayfinder_dial.ashfox';
   const original = fs.readFileSync(path.join(temp, dialRel));
   assert.notEqual(run('init', 'assets').status, 0);

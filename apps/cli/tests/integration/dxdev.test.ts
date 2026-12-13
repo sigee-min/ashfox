@@ -304,7 +304,7 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
     path.join(devDir, '.ashfoxworkspace'),
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'dev_select',
       packages: [
         pkg('models', 'models', 'tideline_heron'),

@@ -14,7 +14,7 @@ const OVERRIDE_ID = 'ambience/gusts/deep_gust';
 
 const workspace = (collision: boolean) => ({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'world_ambience_pack',
   packages: [
     { kind: 'worlds', entry: 'gusts' },

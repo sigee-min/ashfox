@@ -16,7 +16,7 @@ import { rasterizeTextureSpec } from '../../src/textures/textureRecipe/raster';
 
 const workspaceConfig = JSON.stringify({
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'bleed_test',
   packages: [
     {

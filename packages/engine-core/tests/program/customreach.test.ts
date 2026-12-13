@@ -5,7 +5,7 @@ import type { AssetSourceParseResult } from '../../src/project/program/asset/con
 
 const config: DirectoryWorkspace = {
   format: 'ashfox-workspace',
-  version: 2,
+  version: 1,
   name: 'custom',
   packages: [],
   include: [],

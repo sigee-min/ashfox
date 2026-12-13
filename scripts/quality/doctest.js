@@ -94,7 +94,7 @@ const MODULE_PROBE_ENTRY = Object.freeze({
 const singleEntryConfig = (entryName, entryPath, modules = []) =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'standalone',
     packages: [
       {

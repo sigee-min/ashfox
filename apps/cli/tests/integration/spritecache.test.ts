@@ -46,7 +46,7 @@ const createWorkspace = (directory: string, targetNames: readonly string[]) => {
     configPath,
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'sprite-cache-test',
       packages: [
         {

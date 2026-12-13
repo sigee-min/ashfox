@@ -267,9 +267,9 @@ const validateAssetWorkspaceVersioning = (value, repoRoot) => {
     MANIFEST_KEYS.assetWorkspaceVersioning,
   );
   const expectedWorkspace = {
-    version: 2,
+    version: 1,
     sourceGrammar: 'ashfox 1',
-    container: 'ashfox-workspace:2',
+    container: 'ashfox-workspace:1',
     compatibility: 'exact-current-contract',
     authority: 'packages/engine-core/src/project/directory/contract.ts',
     compiler: 'packages/engine-core/src/compiler/directory/compile.ts',

@@ -19,7 +19,7 @@ const makeWorkspace = (
   ];
   const cfg = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: workspaceName ?? (includeSoundVfx ? 'cue_linker_test' : 'single_model_test'),
     packages: [
       {

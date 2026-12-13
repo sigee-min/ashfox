@@ -45,7 +45,7 @@ const openModel = (name: string, source: string) => {
   const compiled = compileDirectoryWorkspace(
     JSON.stringify({
       format: 'ashfox-workspace',
-      version: 2,
+      version: 1,
       name: 'stdspin',
       packages: [
         {

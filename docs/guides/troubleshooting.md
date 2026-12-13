@@ -8,7 +8,7 @@ preserves the previous selected build.
 | Symptom / code | What to do |
 | --- | --- |
 | `cli.arguments` | `init`, `doctor`, and `build` accept `--json` (`build` also accepts `--sdk`). For `check`, `render`, `dev`, `library`, and `docs` options, see [CLI reference](cli.md) and [Render and check](observe.md). |
-| `workspace.config` | Fix the reported field. The root is an exact version-2 configuration with required package/build/export fields and optional `packs`. Unknown fields fail. |
+| `workspace.config` | Fix the reported field. The root is an exact version-1 configuration with required package/build/export fields and optional `packs`. Unknown fields fail. |
 | Unexpected assets build | For `check` and `build`, a parent `.ashfoxworkspace` selects the whole project. Standalone observation/export commands always select their explicit input. Pass that file explicitly or move a standalone entry outside its scope. |
 | Missing/undeclared source or module | Register every selected source and reachable module; fix include/ignore rules and relative imports. |
 | `source.import` / `source.cycle` | Fix explicit module paths and cycles. Standalone imports cannot escape the entry directory. |

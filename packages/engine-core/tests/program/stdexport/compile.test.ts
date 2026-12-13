@@ -28,7 +28,7 @@ const stdFiles = new Map<string, DirectoryFile>(
 const workspace = (entries: readonly SynthEntry[]) =>
   JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: 1,
     name: 'std_export_gate',
     packages: [
       {
