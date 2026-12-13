@@ -184,11 +184,11 @@ const main = prepare({ ...input, event: 'push', changedFiles: null }, timings.re
 assert.deepEqual(main.selection.included, plan.selection.included);
 for (const replay of [main, plan, nightly]) {
   assert.equal(replay.matrix.include.filter((row) => row.native).length, 1);
+  const owner = replay.matrix.include.findIndex((row) => row.native);
   assert.ok(
-    replay.jobs[replay.matrix.include.findIndex((row) => row.native)].engine.includes(
-      'packages/engine-core/tests/export/gamewire.test.ts',
-    ),
+    replay.jobs[owner].engine.includes('packages/engine-core/tests/export/gamewire.test.ts'),
   );
+  assert.equal(replay.matrix.include[owner].chrome, true);
 }
 assert.deepEqual(
   main.jobs.flatMap((job) => job.capture),

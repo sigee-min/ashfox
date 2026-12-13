@@ -24,6 +24,7 @@ const consumers = Object.fromEntries(
 export const requirements = ({ engine, cli, capture }) => ({
   native: engine.some((file) => consumers.native.has(file)),
   chrome:
+    engine.some((file) => consumers.chrome.has(file)) ||
     cli.some((file) => consumers.chrome.has(file)) ||
     capture.some((group) => consumers.chrome.has('#' + group)),
   cli:

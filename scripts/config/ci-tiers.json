@@ -919,7 +919,8 @@
       "apps/cli/tests/integration/worldtrans.test.ts",
       "apps/cli/tests/integration/worldviews.test.ts",
       "apps/cli/tests/integration/worldweatheralpha.test.ts",
-      "apps/cli/tests/integration/worldweatherwet.test.ts"
+      "apps/cli/tests/integration/worldweatherwet.test.ts",
+      "packages/engine-core/tests/export/gamewire.test.ts"
     ],
     "cli": [
       "#cli",

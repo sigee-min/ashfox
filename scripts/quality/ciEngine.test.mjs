@@ -143,9 +143,9 @@ expectShard(
   [direct.slice(7), ...scans],
   animationCli,
   runtimeTools,
-  102,
+  103,
 );
-expectShard(leaf, scans, [...animationCli, cli('replaytime')], runtimeTools, 101);
+expectShard(leaf, scans, [...animationCli, cli('replaytime')], runtimeTools, 102);
 const usage = expectShard(
   'apps/cli/src/commands/usage.ts',
   [],
@@ -165,6 +165,7 @@ const testReader = engine('export/worldmodelprop');
 expectShard(cli('gtao'), [testReader], [cli('gtao')], { chrome: true });
 expectShard(gamewire, [gamewire, testReader], [], {
   native: true,
+  chrome: true,
 });
 expectShard(cli('showcasecapture'), [testReader], [cli('worldshot')]);
 const shared = replay('scripts/tests/pool.js');
