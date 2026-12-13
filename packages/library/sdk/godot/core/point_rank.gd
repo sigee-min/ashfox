@@ -14,6 +14,7 @@
 		return AshfoxWorldWire._is_num(data.get("flicker", 0))
 
 	static func _index_point_sources(state: Dictionary, bins: Dictionary) -> String:
+		var bin_metres: float = float(WORLD_POINT_LIGHT.binMetres)
 		var mounted := {}
 		var id := 0
 		for field in ["nightLights", "interiorLights", "subterraneanLights"]:
@@ -29,14 +30,15 @@
 				if not _powered(data) or _duplicate_mount(data, mounted):
 					continue
 				var p: Array = data.position
-				var cell := Vector2i(floori(p[0] / WORLD_POINT_LIGHT.binMetres), floori(p[2] / WORLD_POINT_LIGHT.binMetres))
+				var cell: Vector2i = Vector2i(floori(p[0] / bin_metres), floori(p[2] / bin_metres))
 				if not bins.has(cell):
 					bins[cell] = []
 				var entry := {"id": id, "position": Vector3(p[0], p[1], p[2]), "data": data, "outdoor": outdoor}
 				entry.box = box
 				entry.weight = FIXTURE_WEIGHTS[fixture]
 				entry.reach = scale * data.radius
-				entry.shadow = data.get("shadow", WORLD_POINT_LIGHT.shadow)
+				var shadow: Variant = data.get("shadow", WORLD_POINT_LIGHT.shadow)
+				entry.shadow = typeof(shadow) == TYPE_BOOL and shadow == true
 				bins[cell].append(entry)
 				id += 1
 		return ""

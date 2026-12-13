@@ -113,7 +113,7 @@ const gdStatement = (line: string): Statement => {
   const constant = /^const (\w+) := (.+)$/.exec(line);
   if (constant) return { js: `const ${constant[1]} = ${gdExpression(constant[2]!)}` };
   const variable =
-    /^var (\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector3|AABB|Image|RegEx))?\s*(?::=|=) (.+)$/.exec(
+    /^var (\w+)(?:: (?:Array|Dictionary|String|int|float|bool|Vector2i|Vector3|AABB|Image|RegEx|Variant))?\s*(?::=|=) (.+)$/.exec(
       line,
     );
   if (variable) return { js: `let ${variable[1]} = ${gdExpression(variable[2]!)}` };

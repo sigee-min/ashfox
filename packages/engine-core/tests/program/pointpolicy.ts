@@ -82,6 +82,27 @@ assert.match(
   /Unknown fixture/,
 );
 
+const malformed = godotPointPool(runtime);
+assert.equal(
+  malformed.index({
+    nightLights: [
+      { ...light('string', 1), shadow: 'false' },
+      { ...light('enabled', 2), shadow: true },
+    ],
+  }),
+  '',
+);
+assert.deepEqual(malformed.select(vector(0), vector(0), 1, 2, 1), {
+  ids: ['string', 'enabled'],
+  shadows: ['enabled'],
+});
+
+// JS always divides as floats. Integer dictionary coordinates need a float divisor in Godot.
+assert.ok(runtime.includes('var bin_metres: float = float(WORLD_POINT_LIGHT.binMetres)'));
+for (const axis of [0, 2]) {
+  assert.ok(runtime.includes(`floori(p[${axis}] / bin_metres)`));
+}
+
 const competition = {
   ...state,
   interiorLights: [],
