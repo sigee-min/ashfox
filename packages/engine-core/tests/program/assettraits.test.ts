@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pickAsset, type AssetCandidate } from '../../src';
+import { ASHFOX_WORKSPACE_VERSION, pickAsset, type AssetCandidate } from '../../src';
 import { buildAssetProfile } from '../../src/compiler/assets/assetProfile';
 import { DEFAULT_TRAITS, LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
@@ -12,7 +12,7 @@ const compile = (source: string, name: string, packageName = 'demo') => {
   const path = (name === 'sample' ? 'structures/' : 'models/') + name + '.ashfox';
   const config = JSON.stringify({
     format: 'ashfox-workspace',
-    version: 2,
+    version: ASHFOX_WORKSPACE_VERSION,
     name: 'traits_demo',
     packages: [
       {
