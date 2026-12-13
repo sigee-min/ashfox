@@ -236,6 +236,7 @@ const validateWaypoints = (
 export const validateWorldRoutes = (
   draft: Pick<WorldSourceUnit, 'settlements' | 'roads' | 'routes' | 'bridges'>,
   regions: WorldSourceUnit['regions'],
+  pathNames: ReadonlySet<string>,
   file: string,
 ): void => {
   const anchors = new Set<string>([
@@ -246,10 +247,6 @@ export const validateWorldRoutes = (
     validateWaypoints([road.from, ...road.through, road.to], anchors, file);
   for (const route of draft.routes)
     validateWaypoints([route.from, ...route.through, route.to], anchors, file);
-  const pathNames = new Set<string>([
-    ...draft.roads.map((r) => r.name),
-    ...draft.routes.map((r) => r.name),
-  ]);
   for (const bridge of draft.bridges) {
     if (!pathNames.has(bridge.onRoad)) {
       failWorld(

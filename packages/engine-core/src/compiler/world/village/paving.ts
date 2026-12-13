@@ -293,9 +293,6 @@ export const repaveStreetOrder = (
   buildingsMask: BuildingMask,
 ): void => {
   const streets = lanes.filter((l) => l.targetAlias === undefined);
-  const order = [...streets].sort(
-    (a, b) => Number(a.rank === 'avenue') - Number(b.rank === 'avenue'),
-  );
+  const order = streets.sort((a, b) => Number(a.rank === 'avenue') - Number(b.rank === 'avenue'));
   for (const lane of order) repaveLane(lane, laneSurfaceOf(village, lane), env, buildingsMask);
-  stampModernUrbanRoadMarkings(village, lanes, env, buildingsMask);
 };

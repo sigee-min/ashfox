@@ -1,3 +1,4 @@
+import { FIXTURE_PRIORITY } from '../../content/lightFixtures';
 import * as THREE from 'three';
 import { WORLD_ATMO_TUNING } from '../../spec/atmo';
 import { POINT_SHADOW_MAP_SIZE } from '../../spec/pointShadows';
@@ -6,7 +7,6 @@ import { threeAdapter } from './adapter';
 import { WorldFrameClock } from './worldFrame';
 import { createWorldPointShadows } from './worldPointShadows';
 import type {
-  AshfoxWorldLightFixture,
   AshfoxWorldLoadOptions,
   AshfoxWorldNightLight,
   AshfoxWorldStateMeta,
@@ -66,17 +66,6 @@ const POINT_LIGHT_DECAY = 1.25;
 const OUTDOOR_RADIUS_SCALE = 1.65;
 const INTERIOR_RADIUS_SCALE = 1.25;
 const INTERIOR_INTENSITY_SCALE = 0.85;
-/** Ranking weight per fixture: lamps that light streets win slots over colour and interiors. */
-const FIXTURE_PRIORITY: Readonly<Record<AshfoxWorldLightFixture, number>> = {
-  street_lamp: 4,
-  hearth: 4,
-  beacon: 4,
-  neon: 2.5,
-  door_lantern: 1,
-  accent: 1.5,
-  interior: 1,
-  cave: 1,
-};
 /**
  * Pool share held for indoor and cave fixtures whose enclosure holds the camera and whose reach
  * covers it, so a viewer inside keeps the room's own light even when a lamp outside ranks higher

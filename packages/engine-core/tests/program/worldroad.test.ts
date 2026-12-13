@@ -12,9 +12,52 @@ import { hasHighReliefRegion } from '../../src/compiler/world/relief';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
-import { parseWorldSource } from '../../src/project/world';
+import { WorldInputError, parseWorldSource } from '../../src/project/world';
 
 const sha256 = (data: Uint8Array): string => crypto.createHash('sha256').update(data).digest('hex');
+
+const testPathNames = (): void => {
+  const road = 'road lane { from = (-20, 0); to = (20, 0); width = 4; surface = stone; }';
+  const route =
+    'route lane { kind = trail; from = (-20, 12); to = (20, 12); width = 3; surface = dirt; }';
+  const bridge = 'bridge deck { on = lane; at = (0, 0); span = 12; width = 4; style = arch; }';
+  const parse = (paths: string, crossing: string) =>
+    parseWorldSource(
+      `ashfox 1
+world names {
+  terrain { size = 64u; chunk_size = 32u; seed = 3; hydrology { rivers = 0; lakes = false; } }
+  region land { landform = continent; at = (0, 0); radius = 32; elevation = 10; climate = temperate; }
+  ${paths}
+  ${crossing}
+}`,
+      'names.ashfox',
+    );
+  for (const crossing of ['', bridge]) {
+    for (const [first, second] of [
+      [road, route],
+      [route, road],
+    ] as const) {
+      assert.throws(
+        () => parse(`${first}\n${second}`, crossing),
+        (error: unknown) =>
+          error instanceof WorldInputError &&
+          error.detail.actual === 'lane' &&
+          error.detail.expected === `unique ${second.split(' ')[0]} name` &&
+          error.detail.span?.start.line === 6,
+      );
+    }
+  }
+  const product = compileTestWorld(parse(road + route.replace('lane', 'trailway'), bridge));
+  assert.deepEqual(
+    product.roads.map((r) => r.name),
+    ['lane', 'trailway'],
+  );
+  assert.deepEqual(
+    product.bridges.map((b) => b.roadName),
+    ['lane'],
+  );
+};
+testPathNames();
 
 const testSplineRoadsAndThreeBandGrading = (): void => {
   const unit = parseWorldSource(

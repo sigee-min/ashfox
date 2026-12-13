@@ -1,3 +1,4 @@
+import { FIXTURE_PRIORITY } from '../../../../library/sdk/content/lightFixtures';
 import { WORLD_LIFE_CATALOG } from '../../../../../packages/library/sdk/content/worldLife';
 import {
   resolveSdkMajor,
@@ -26,6 +27,7 @@ const THREE_SPEC_MODULES: readonly string[] = [
   'ambient.ts',
   'atmo.ts',
   'look.ts',
+  'lightFixtures.ts',
   'pointShadows.ts',
   'surface.ts',
   'water.ts',
@@ -197,6 +199,7 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     : '';
   const strip = (source: string): string => stripImportsAndInlineShaders(source, major);
   const bodyModules = [
+    `const FIXTURE_PRIORITY = ${JSON.stringify(FIXTURE_PRIORITY)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
     ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readThreeCoreFile(file))),

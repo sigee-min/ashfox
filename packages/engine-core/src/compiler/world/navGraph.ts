@@ -166,11 +166,6 @@ const shouldKeepRoadNode = (
   );
 };
 
-/**
- * Chains road polyline points into junction nodes. Points in open water (no deck) never become
- * nodes and break the chain, so road edges exist only where walkable geometry exists. Ferry
- * routes are boat links by design and stay continuous.
- */
 /** Picks the closest walkable node in `entry` to connect an arriving road node cleanly. */
 const findEntryAnchorNode = (
   ctx: WorldWalkContext,
@@ -178,29 +173,19 @@ const findEntryAnchorNode = (
   nodes: readonly WorldNavNode[],
   pos: readonly [number, number, number],
 ): WorldNavNode | undefined => {
-  const pfx = [
-    `settlement:${entry.name}`,
-    `street:${entry.name}:`,
-    `lane:${entry.name}:`,
-    `entrance:${entry.name}:`,
-  ];
+  const hub = `settlement:${entry.name}`;
+  const prefixes = [`street:${entry.name}:`, `lane:${entry.name}:`, `entrance:${entry.name}:`];
   let bestWalk: WorldNavNode | undefined;
   let bestWalkD = Infinity;
-  let bestAny: WorldNavNode | undefined;
-  let bestAnyD = Infinity;
   for (const n of nodes) {
-    if (n.id !== pfx[0] && !pfx.slice(1).some((p) => n.id.startsWith(p))) continue;
+    if (n.id !== hub && !prefixes.some((p) => n.id.startsWith(p))) continue;
     const d = Math.hypot(pos[0] - n.position[0], pos[2] - n.position[2]);
-    if (d < bestAnyD) {
-      bestAnyD = d;
-      bestAny = n;
-    }
     if (d < bestWalkD && isWalkableLink(ctx, n.position[0], n.position[2], pos[0], pos[2])) {
       bestWalkD = d;
       bestWalk = n;
     }
   }
-  return bestWalk ?? bestAny;
+  return bestWalk;
 };
 
 const linkEntryAnchorEdge = (
@@ -212,17 +197,21 @@ const linkEntryAnchorEdge = (
   pos: readonly [number, number, number],
 ): void => {
   const anchor = findEntryAnchorNode(ctx, entry, nodes, pos);
-  const targetId = anchor?.id ?? `settlement:${entry.name}`;
-  const ax = anchor?.position[0] ?? entry.at[0];
-  const az = anchor?.position[2] ?? entry.at[1];
+  if (!anchor) return;
+  const [ax, , az] = anchor.position;
   edges.push({
-    from: targetId,
+    from: anchor.id,
     to: id,
     cost: round2(Math.hypot(pos[0] - ax, pos[2] - az)),
     kind: 'road',
   });
 };
 
+/**
+ * Chains road polyline points into junction nodes. Points in open water (no deck) never become
+ * nodes and break the chain, so road edges exist only where walkable geometry exists. Ferry
+ * routes are boat links by design and stay continuous.
+ */
 const appendRoadChain = (
   ctx: WorldWalkContext,
   r: WorldCompiledRoad,

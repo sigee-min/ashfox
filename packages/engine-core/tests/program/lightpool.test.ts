@@ -1,9 +1,15 @@
+import type {
+  WorldNightLight,
+  WorldWeatherPresetSpec,
+} from '../../src/compiler/world/contractWorldEnv';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { weatherRainTarget, weatherSnowTarget } from '../../../library/sdk/spec/wetness';
 import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec/atmo';
 import {
   type AshfoxWorldLightFixture,
   type AshfoxWorldNightLight,
+  type AshfoxWorldWeatherPreset,
   LIGHT_ACTIVE_RANGE_M,
   binWorldLights,
   createWorldLighting,
@@ -14,6 +20,28 @@ import {
   placeSettlementStructures,
   type SettlementPlacement,
 } from '../../../render-core/src/worldSettle';
+
+type Same<A, B> = [A, B] extends [B, A] ? true : false;
+type Precip = WorldWeatherPresetSpec['precipKind'];
+const weather = ['none', 'rain', 'snow'] as const;
+type Fixture =
+  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
+const coverage: [
+  Same<Precip, NonNullable<AshfoxWorldWeatherPreset['precipKind']>>,
+  Same<WorldNightLight['fixture'], AshfoxWorldLightFixture>,
+  Same<Pick<WorldNightLight, 'enclosure'>, Pick<AshfoxWorldNightLight, 'enclosure'>>,
+  Same<(typeof weather)[number], Precip>,
+  Same<Fixture, AshfoxWorldLightFixture>,
+] = [true, true, true, true, true];
+assert.ok(coverage.every(Boolean));
+assert.deepEqual(
+  weather.map((kind) => weatherRainTarget('clear', 1, kind)),
+  [0, 1, 0],
+);
+assert.deepEqual(
+  weather.map((kind) => weatherSnowTarget('clear', 1, kind)),
+  [0, 0, 1],
+);
 
 const light = (
   id: string,

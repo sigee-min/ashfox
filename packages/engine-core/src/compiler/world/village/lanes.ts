@@ -450,5 +450,6 @@ export const compileVillageLanes = (
   gradeAllLanesSimultaneously(lanes, env, buildingsMask);
   sealPlacementPads(village, env);
   repaveStreetOrder(village, lanes, env, buildingsMask);
+  stampModernUrbanRoadMarkings(village, lanes, env, buildingsMask);
   return { lanes, masks: collectExclusionMasks(village, lanes) };
 };

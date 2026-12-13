@@ -216,13 +216,12 @@ const appendGentleSpan = (
   }
   const { span, len, dy } = measured;
   const effDy = forceDetour ? Math.max(dy, len * targetSlope * 1.2) : dy;
+  let samples: readonly Pt2[] = span;
   if (measured.j - i >= 4 && len >= 4 && effDy / len > targetSlope) {
     const bent = lengthenSteepSpan(measured, effDy, search);
-    const nextPts = resampleByArcLength2d(bent, Math.max(1, opts.cellSize));
-    out.push(...nextPts.slice(1));
-  } else {
-    out.push(...span.slice(1));
+    if (bent !== span) samples = resampleByArcLength2d(bent, Math.max(1, opts.cellSize));
   }
+  out.push(...samples.slice(1));
   return measured.j;
 };
 

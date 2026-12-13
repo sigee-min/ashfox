@@ -1,3 +1,8 @@
+import type {
+  WorldLightFixture,
+  WorldLightEnclosure,
+} from '../../../../library/sdk/spec/lightFixtures';
+import type { WorldPrecipKind } from '../../../../library/sdk/spec/wetness';
 import { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces';
 import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
 import type { WorldTimeStage } from '../../../../../packages/library/sdk/spec/worldManifest';
@@ -13,6 +18,8 @@ import type {
 import type { WorldEncounterSpec, WorldZoneBounds } from '../../project/world/zone/contract';
 import type { WorldLifeState } from './village/lifeTypes';
 
+export type { WorldLightFixture, WorldLightEnclosure };
+
 export interface WorldTimeStageSpec {
   readonly stage: WorldTimeStage;
   readonly sunElevationDeg: number;
@@ -24,8 +31,6 @@ export interface WorldTimeStageSpec {
   readonly ambientRgb: readonly [number, number, number];
 }
 
-export type WorldPrecipKind = 'none' | 'rain' | 'snow';
-
 export interface WorldWeatherPresetSpec {
   readonly preset: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
   readonly climates: readonly WorldClimate[];
@@ -33,20 +38,6 @@ export interface WorldWeatherPresetSpec {
   readonly windSpeed: number;
   readonly precipIntensity: number;
   readonly precipKind: WorldPrecipKind;
-}
-
-/**
- * What a night light is, so a runtime with a limited light pool can rank it: street lamps,
- * hearths and beacons light the open world; neon signs and small accents add colour; interior
- * and cave lights matter mostly from inside.
- */
-export type WorldLightFixture =
-  'street_lamp' | 'door_lantern' | 'hearth' | 'beacon' | 'neon' | 'accent' | 'interior' | 'cave';
-
-/** World-space box a viewer stands inside to be in the room or cave stretch a light serves. */
-export interface WorldLightEnclosure {
-  readonly min: readonly [number, number, number];
-  readonly max: readonly [number, number, number];
 }
 
 export interface WorldNightLight {

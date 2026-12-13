@@ -161,6 +161,22 @@ const verifySwitchbacks = () => {
     lockedPads: new Uint8Array(n),
     riverMask: new Float32Array(n),
   };
+  const steep = pts.slice(0, 25).filter((_, i) => i !== 8 && i !== 16);
+  const section = { ...opts, waypoints: [steep[0]!, steep.at(-1)!] };
+  let attempts = 0;
+  const unchanged = ensureGentleSpans(steep, [], {
+    ...section,
+    blocked: () => {
+      attempts++;
+      return true;
+    },
+  });
+  assert.ok(attempts > 0);
+  assert.deepEqual(unchanged, steep);
+  steep.forEach((point, i) => assert.equal(unchanged[i], point));
+  const detour = ensureGentleSpans(steep, [], section);
+  assert.ok(detour.some(([, z]) => z !== 0));
+  assert.deepEqual([detour[0], detour.at(-1)], section.waypoints);
   const tied = indexRoute(pts, { ...opts, waypoints: [pts[0]!, [0.5, 0], pts[192]!] });
   assert.equal(tied.anchored([0, 0], 96), false);
   assert.equal(tied.anchored([1, 0], 97), true);
