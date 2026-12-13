@@ -37,6 +37,10 @@ const extractCrowdBase = (source: string): string =>
   );
 
 const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
+  const camera = readSdkAdapterFile('godot', major, 'shaders/camera.glsl').replace(
+    '// @kernel',
+    readSdkAdapterFile('godot', major, 'shaders/ashfox_camera.gdshaderinc'),
+  );
   const bake =
     buildBakeDefines() +
     '\n' +
@@ -66,6 +70,7 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
   ).replace('// @ashfox:tuning', wetDefines);
   return [
     ambientTypes(major, bake),
+    'const CAMERA_COMPUTE := ' + JSON.stringify(camera),
     `const POINT_DEPTH := ${JSON.stringify(readSdkAdapterFile('godot', major, 'shaders/point_depth.gdshader'))}`,
     `const CROWD_SHADER_BASE := ${JSON.stringify(crowdBase)}`,
     `const ASHFOX_WORLD_FLORA_SHADER := ${JSON.stringify(floraShader)}`,
@@ -140,6 +145,8 @@ const composeWorldBatch = (): string =>
 const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string => {
   const waterAtmoSrc = composeCore('water_and_atmo_math.gd', ['weather']);
   let runtime = composeCore('manifest_and_stream.gd', [
+    'ambience_math',
+    'ambience',
     'runtime_nodes',
     'world_handle',
     'world_materials',
@@ -151,6 +158,9 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
     .replace('# @ashfox:resolved-water', resolvedWaterClass())
     .replace('# @ashfox:ssr', () => composeSsr(major))
     .replace('\t# @ashfox:water\n', readSdkCoreFile('godot', 'water.gd'))
+    .replace('# @ashfox:camera-effect', readSdkAdapterFile('godot', major, 'camera.gd'))
+    .replace('# @ashfox:spatial-player', readSdkAdapterFile('godot', major, 'ambience.gd'))
+    .replace('\t# @ashfox:camera-view', readSdkCoreFile('godot', 'camera.gd'))
     .replace('# @ashfox:point-schedule', readSdkCoreFile('godot', 'point_schedule.gd'))
     .replace('\t# @ashfox:look', readSdkCoreFile('godot', 'look.gd'))
     .replace('\t# @ashfox:lighting', readSdkAdapterFile('godot', major, 'lighting.gd'))

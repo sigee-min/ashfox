@@ -448,3 +448,40 @@ export function godotPointPool(runtime: string) {
     },
   };
 }
+
+// Run the emitted scalar and array operations with the same dialect as the point scheduler.
+export function godotAmbience(runtime: string) {
+  const body = runtime.split('class AmbienceMath:')[1]!.split('class AmbienceGrid:')[0]!;
+  const masked = maskLiterals(
+    body
+      .replace('choices.sort_custom(before)', 'order(choices, before)')
+      .replace('choices.resize(limit)', 'choices.length = limit'),
+  );
+  const source = masked.restore(transpileClass('AmbienceMath', masked.code.split('\n')));
+  const primitives = {
+    ...bindings,
+    INF: Infinity,
+    sqrt: Math.sqrt,
+    exp: Math.exp,
+    pow: Math.pow,
+    maxi: Math.max,
+    mini: Math.min,
+    minf: Math.min,
+    maxf: Math.max,
+    clampf: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi)),
+    WORLD_AMBIENCE_TUNING: JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
+    order: (items: unknown[], less: (a: unknown, b: unknown) => boolean) =>
+      items.sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0)),
+  };
+  return new Function(...Object.keys(primitives), source + '\nreturn AmbienceMath;')(
+    ...Object.values(primitives),
+  ) as {
+    distance_gain(d: number, inner: number, outer: number): number;
+    project(point: number[], points: number[][]): unknown;
+    outdoor(openness: number | null): Record<string, number>;
+    boundary(listener: number, emitter: number, rooms: object[]): Record<string, number>;
+    alpha(dt: number, seconds: number): number;
+    priority(input: object): number;
+    winners<T>(choices: T[], limit: number): T[];
+  };
+}

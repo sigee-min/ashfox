@@ -5,6 +5,7 @@
 		_sun_light = sun_light
 		if _world_env != world_env:
 			_detach_ssr()
+			_detach_camera()
 		_world_env = world_env
 		if sky_shader != null:
 			_sky_mat = ShaderMaterial.new()
@@ -80,7 +81,10 @@
 	func _bind_post(env: Environment) -> void:
 		_bind_ssr(env)
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = pow(2.0, _look.exposureEv)
+		if _camera_intent.is_empty():
+			env.tonemap_exposure = pow(2.0, _look.exposureEv)
+		else:
+			_bind_camera_post(env)
 		env.glow_enabled = _tier.bloomMips > 0 and _look.bloom.intensity > 0
 		env.glow_intensity = _look.bloom.intensity
 		env.glow_hdr_threshold = _look.bloom.threshold

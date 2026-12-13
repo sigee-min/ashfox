@@ -7,6 +7,7 @@
 	func _initialize_look(quality: String) -> void:
 		_tier = LOOK_QUALITY_TIERS[quality]
 		_look = manifest.get("atmosphere", {})
+		_camera_intent = manifest.get("cameraSpawn", {}).get("camera", {}).duplicate(true)
 		_apply_atmosphere_stage()
 
 	func quality_budget() -> Dictionary:

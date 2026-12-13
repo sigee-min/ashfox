@@ -154,20 +154,6 @@
         "boilApronMeters"
       ],
       "resolvedWater": ["id", "kind", "preset"],
-      "ambience": [
-        "indoorOutdoorBedAttenDb",
-        "indoorOutdoorBedLpfHz",
-        "unoccludedLpfHz",
-        "crossEnclosureAttenDb",
-        "crossEnclosureLpfHz",
-        "indirectEnclosureAttenDb",
-        "indirectEnclosureLpfHz",
-        "crossfadeSeconds",
-        "distanceRolloffPower",
-        "audibleGainFloor",
-        "enclosurePriorityBonus",
-        "weatherPriorityBonus"
-      ],
       "ambient": ["maxEmittersPerChunk"],
       "faceEdge": [
         "bitsPerEdge",

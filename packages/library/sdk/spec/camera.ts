@@ -51,7 +51,7 @@ export interface ResolvedCamera {
     readonly metering: CameraPresetFields['metering'];
   };
 }
-const CAMERA_LENS_WIRE = {
+export const CAMERA_LENS_WIRE = {
   viewKind: wireRequired('enum', CAMERA_VIEW_KINDS),
   preset: wireRequired('enum', CAMERA_PRESET_IDS),
   fov: wireRequired('positive'),
@@ -60,7 +60,7 @@ const CAMERA_LENS_WIRE = {
   distance: wireRequired('positive'),
   maxCocPx: wireRequired('nonneg'),
 };
-const CAMERA_EXPOSURE_WIRE = {
+export const CAMERA_EXPOSURE_WIRE = {
   mode: wireRequired('enum', CAMERA_EXPOSURE_MODES),
   exposureEv: wireRequired('finite'),
   evCompensation: wireRequired('finite'),

@@ -1,3 +1,4 @@
+import { verifyGodotView } from '../support/godotview';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,7 @@ import { mockRenderer, targetBytes } from '../support/csmrenderer';
 import { evaluateKernel } from '../support/glslkernel';
 import { testCamera } from '../support/worldatmo';
 
+verifyGodotView();
 const kernel = fs.readFileSync(
   path.resolve(__dirname, '../../../../packages/library/sdk/shader-core/camera.core.glsl'),
   'utf8',

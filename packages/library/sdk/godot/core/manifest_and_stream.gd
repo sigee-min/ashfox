@@ -380,6 +380,7 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 	for w in _worlds:
 		w.sync_dynamic_wet_exposure()
 		if has_cam:
+			w._update_view(dt, cam_pos, camera_or_pos)
 			w.update_collider_ring(cam_pos)
 			w.update_point_lights(cam_pos, _frame_index, forward)
 			w.update_ambient(dt, cam_pos)
@@ -388,6 +389,13 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 # @ashfox:runtime_nodes
 
 # @ashfox:ambient-types
+# @ashfox:ambience_math
+
+# @ashfox:ambience
+
+# @ashfox:camera-effect
+
+# @ashfox:spatial-player
 
 # @ashfox:point-schedule
 
@@ -435,5 +443,7 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 	handle.life_models = models
 	handle._initialize_look(quality)
 	handle._index_ambient()
+	if data.has("ambience"):
+		handle._ambience = AmbiencePlayer.new(self, handle, handle._tier)
 	_worlds.append(handle)
 	return handle

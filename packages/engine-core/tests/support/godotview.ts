@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { generateRuntimeSdk } from '../../src';
+import vectors from '../../../library/sdk/spec/ambience.vectors.json';
+import { WORLD_AMBIENCE_TUNING } from '../../../library/sdk/spec/ambience';
+import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
+import { evaluateKernel } from './glslkernel';
+import { godotAmbience } from './nativewire/godot';
+import { WORLD_WIRE_FIXTURE } from '../project/worldwirefix';
+import { baseAtmosphere, NOON, testCamera } from './worldatmo';
+
+const files = generateRuntimeSdk('godot', []);
+const runtime = files.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+const math = godotAmbience(runtime);
+const near = (a: number, b: number, tolerance = vectors.tolerance) =>
+  assert.ok(Math.abs(a - b) <= tolerance, `${a} differs from ${b}`);
+const attenuation = (actual: Record<string, number>, expected: Record<string, number>) => {
+  assert.deepEqual(Object.keys(actual), Object.keys(expected));
+  for (const key of Object.keys(expected)) near(actual[key]!, expected[key]!);
+};
+
+function ambienceVectors() {
+  assert.deepEqual(
+    JSON.parse(runtime.match(/^const WORLD_AMBIENCE_TUNING := (.*)$/m)![1]!),
+    WORLD_AMBIENCE_TUNING,
+  );
+  for (const v of vectors.distanceGain)
+    near(math.distance_gain(v.distanceM, v.innerRadiusM, v.outerRadiusM), v.expected);
+  for (const v of vectors.polylineProjection)
+    assert.deepEqual(math.project(v.point, v.points), v.expected);
+  for (const v of vectors.outdoorBedOcclusion) attenuation(math.outdoor(v.openness), v.expected);
+  for (const v of vectors.crossEnclosureOcclusion)
+    attenuation(math.boundary(v.listenerEnclosure, v.emitterEnclosure, v.enclosures), v.expected);
+  for (const v of vectors.voicePriority) near(math.priority(v.input), v.expected);
+  for (const v of vectors.crossfadeAlpha)
+    near(math.alpha(v.dtSeconds, v.crossfadeSeconds), v.expected);
+}
+function cameraVectors() {
+  const shader: string = JSON.parse(runtime.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
+  const kernel = fs.readFileSync(
+    path.resolve(__dirname, '../../../library/sdk/shader-core/camera.core.glsl'),
+    'utf8',
+  );
+  assert.ok(shader.includes(kernel.trim()));
+  for (const [name, args, result] of [
+    ['ashfoxAdaptExposure', [1, -1, 3, 2, 0.25], 0.5],
+    ['ashfoxAdaptExposure', [-1, 1, 3, 2, 0.25], -0.25],
+    ['ashfoxMeterWeight', [[0.5, 0.5], 1], 1],
+    ['ashfoxMeterWeight', [[0, 1], 1], 0.25],
+    ['ashfoxMeterWeight', [[0.25, 0.75], 0], 1],
+    ['ashfoxCircleOfConfusion', [4, 2, 0.04, 2, 45000], 4.591836735],
+    ['ashfoxCircleOfConfusion', [1, 2, 0.04, 2, 45000], -9.18367347],
+    ['ashfoxCircleOfConfusion', [2, 2, 0.04, 2, 45000], 0],
+  ] as const) {
+    near(Number(evaluateKernel(shader, name, [...args])), result, 1e-4);
+    assert.equal(shader.split(name + '(').length, 3);
+  }
+  assert.equal(runtime.match(/extends CompositorEffect/g)?.length, 1);
+  for (const field of ['auto_exposure', 'dof_blur_near', 'dof_blur_far'])
+    assert.ok(runtime.includes('attributes.' + field + '_enabled = false'));
+  for (const token of [
+    'effects.append(_camera_effect)',
+    'effects.erase(_camera_effect)',
+    '_rd.free_rid(view.history)',
+    '_rd.free_rid(field)',
+    'AudioServer.remove_bus',
+    'host.configure_audio_player',
+    'AudioEffectLowPassFilter.new',
+    'AudioEffectReverb.new',
+    '_ambience.dispose()',
+    'set_quality(',
+    'set_camera(',
+    'extras.ashfox.get("camera")',
+  ])
+    assert.ok(runtime.includes(token), token);
+}
+function budgets() {
+  assert.deepEqual(
+    JSON.parse(runtime.match(/^const LOOK_QUALITY_TIERS := (.*)$/m)![1]!),
+    LOOK_QUALITY_TIERS,
+  );
+  for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
+    const n = tier.ambientVoicesMax;
+    const candidates = Array.from({ length: n * 3 }, (_, key) => ({
+      key,
+      priority: key % 3,
+    })).reverse();
+    assert.deepEqual(
+      math.winners(candidates, n).map((v) => v.key),
+      Array.from({ length: n }, (_, i) => 3 * i + 2),
+    );
+    for (const [w, h] of [
+      [1920, 1080],
+      [2560, 1440],
+    ] as const) {
+      const pixels =
+        Math.max(1, Math.floor(w * tier.dofScale)) * Math.max(1, Math.floor(h * tier.dofScale));
+      const groups = Math.ceil(
+        (Math.floor(w * tier.exposureMeterScale) * Math.floor(h * tier.exposureMeterScale)) / 64,
+      );
+      assert.ok(pixels * 32 + 16 + 8 * groups <= 32 * 1024 ** 2);
+      assert.ok(groups <= 225);
+      assert.ok(pixels * tier.dofTaps <= 45_000_000);
+    }
+  }
+  assert.match(runtime, /AmbienceMath.winners\(eligible, limit\)/);
+  assert.match(runtime, /if voices.size\(\) >= limit:\s+break/);
+  assert.match(runtime, /limit = tier.ambientVoicesMax/);
+  assert.match(
+    runtime,
+    /if params\[11\] > 0:\s+_dispatch\(list, params, 1, small\)\s+_rd.compute_list_bind_uniform_set\(list, gather, 0\)\s+_dispatch\(list, params, 2, small\)/,
+  );
+}
+export function verifyGodotView() {
+  ambienceVectors();
+  cameraVectors();
+  budgets();
+  const dir = process.env.ASHFOX_GODOT_VIEW;
+  if (dir) writeProbe(dir);
+}
+
+function writeProbe(dir: string) {
+  const { renderFixture, writeAmbiencePage } = require('./ambpage') as typeof import('./ambpage');
+  const fixture = renderFixture();
+  fs.mkdirSync(dir, { recursive: true });
+  for (const file of files) fs.writeFileSync(path.join(dir, file.fileName), file.content);
+  writeAmbiencePage(path.join(dir, 'audio.html'));
+  const cameraSpawn = testCamera(0, { preset: 'street_level' });
+  const manifest = {
+    ...WORLD_WIRE_FIXTURE,
+    id: 'street',
+    size: 128,
+    chunkSize: 64,
+    chunksPerAxis: 2,
+    chunks: [],
+    cameraSpawn,
+    atmosphere: baseAtmosphere(),
+    ambience: fixture.wire,
+    worldState: {
+      defaultStage: 'noon',
+      timeStages: [NOON],
+      weatherPresets: [{ preset: 'clear', windSpeed: 0.5, fogMultiplier: 1 }],
+    },
+  };
+  const levels = [0.72, 0.72, 0.72, 0.045, 0.72];
+  // A uniform HDR wall makes the web log-average exact at every meter scale.
+  const ev = levels.map((level) => 0.25 * Math.log2(0.18 / level));
+  const portrait = testCamera(0, { preset: 'portrait_subject' }).camera;
+  const focal = 0.012 / Math.tan((portrait.fov * Math.PI) / 360);
+  const kernel = JSON.parse(runtime.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
+  const coc = Number(
+    evaluateKernel(kernel, 'ashfoxCircleOfConfusion', [
+      20,
+      4,
+      focal,
+      portrait.aperture,
+      1080 / 0.024,
+    ]),
+  );
+  fs.writeFileSync(
+    path.join(dir, 'fixture.json'),
+    JSON.stringify({ assets: fixture.assets, manifest, levels, ev, portrait, coc }),
+  );
+  fs.copyFileSync(path.join(__dirname, 'viewprobe.gd'), path.join(dir, 'viewprobe.gd'));
+  fs.writeFileSync(
+    path.join(dir, 'project.godot'),
+    'config_version=5\n[display]\nwindow/size/viewport_width=1920\nwindow/size/viewport_height=1080\n[audio]\ndriver/mix_rate=48000\n',
+  );
+}
