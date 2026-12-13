@@ -10,7 +10,8 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { sealModelWorkspace } from './modelWorkspace';
+import { sliceWorkspacePackages } from '../../project/directory/slice';
+import { sealSelectedModels } from './modelWorkspace';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import type { CachedCustomModel } from './cache';
 
@@ -98,16 +99,21 @@ const collectModelClosure = (
 
 // A structure-only model may be declared as a module. Select it as the root
 // of its own package without exposing it twice in the sealed manifest.
-const selectCustomEntry = (
+export const selectCustomEntry = (
   packages: DirectoryWorkspace['packages'],
   modelPath: string,
   id: string,
+  closurePaths: readonly string[],
 ) => {
-  const owner = packages.find((pkg) => !pkg.root || modelPath.startsWith(pkg.root + '/'));
+  const sliced = sliceWorkspacePackages(packages, {
+    keepEntryPaths: new Set([modelPath]),
+    keepModulePaths: new Set(closurePaths),
+  });
+  const owner = sliced.find((pkg) => !pkg.root || modelPath.startsWith(pkg.root + '/'));
   if (!owner) throw new Error(`Missing package for custom model: ${modelPath}`);
   const { entries, modules } = owner.manifest;
   const existing = entries.find((e) => joinPackagePath(owner.root, e.path) === modelPath);
-  if (existing) return { packages, packageName: owner.name, entryName: existing.name };
+  if (existing) return { packages: sliced, packageName: owner.name, entryName: existing.name };
   const module = modules.find((m) => joinPackagePath(owner.root, m.path) === modelPath);
   if (!module) throw new Error(`Undeclared custom model: ${modelPath}`);
   const manifest = {
@@ -116,7 +122,7 @@ const selectCustomEntry = (
     modules: modules.filter((m) => m !== module),
   };
   return {
-    packages: packages.map((pkg) => (pkg === owner ? { ...owner, manifest } : pkg)),
+    packages: sliced.map((pkg) => (pkg === owner ? { ...owner, manifest } : pkg)),
     packageName: owner.name,
     entryName: id,
   };
@@ -145,8 +151,8 @@ export const compileImportedModel = (
     filesByPath.get(modelPath)!.source,
     assetUnits,
   ).unit!;
-  const selected = selectCustomEntry(packages, modelPath, entryUnit.id);
-  const sealed = sealModelWorkspace(selected.packages, [...closure.values()], new Set([modelPath]));
+  const selected = selectCustomEntry(packages, modelPath, entryUnit.id, closurePaths);
+  const sealed = sealSelectedModels(selected.packages, [...closure.values()]);
   if (!sealed.ok) throw new SourceFailureError(workspaceFailures(sealed.diagnostics, modelPath));
   const compiled = compileAssetWorkspaceEntry(sealed.value, {
     packageName: selected.packageName,

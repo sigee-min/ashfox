@@ -35,14 +35,16 @@ const collectDesignEntries = (
 
 export const readTypedDesign = (
   state: ReaderState,
-  schema: string,
+  type: { readonly value: string; readonly span: AshfoxBlock['span'] },
   block: AshfoxBlock,
   checks = true,
 ): TypedDesign | null => {
+  const schema = type.value;
+  const span = Object.hasOwn(declarationSchemas.design, schema) ? block.span : type.span;
   const entries = collectDesignEntries(state, block, checks);
   const result = readDeclaration(
     schema,
-    { entries, span: block.span },
+    { entries, span },
     { schemas: declarationSchemas.design, imports: state.imports },
   );
   for (const diagnostic of result.diagnostics)
@@ -60,7 +62,7 @@ export const readAssetTraits = (
   const state: ReaderState = { imports: new Set(), path, diagnostics: [] };
   const result = readTypedDesign(
     state,
-    declarationSchemas.design.asset_traits.id,
+    { value: declarationSchemas.design.asset_traits.id, span: stmt.block.span },
     stmt.block,
     false,
   );

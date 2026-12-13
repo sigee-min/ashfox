@@ -212,3 +212,38 @@ const badType = parseAssetSource(
 assert.equal(badType.unit, null);
 assert.ok(badType.diagnostics.some((item) => item.code === 'asset.invalid-slot-type'));
 console.log('asset design values and checks ok');
+
+for (const count of [100, 200]) {
+  const imports = Array.from({ length: count }, (_, i) => `import "./s${i}.ashfox" as tone_${i};`);
+  const designs = Array.from(
+    { length: count },
+    (_, i) => `design Sound${i} : ambience_preset { layers=[]; }`,
+  );
+  const input = `ashfox 1 module test { ${imports.join(' ')} ${designs.join(' ')} }`;
+  const add = Set.prototype.add;
+  let visits = 0;
+  try {
+    Set.prototype.add = function (value) {
+      if (typeof value === 'string' && value.startsWith('tone_')) visits++;
+      return add.call(this, value);
+    };
+    assert.deepEqual(parseAssetSource(input).diagnostics, []);
+  } finally {
+    Set.prototype.add = add;
+  }
+  assert.equal(visits, count);
+}
+
+{
+  const unit = (body: string) => parseAssetSource(`ashfox 1 module test { ${body} }`).diagnostics;
+  const statement = 'import "./sound.ashfox" as fire;';
+  const preset = (name: string) =>
+    `design ${name} : ambience_preset { layers=[{sound=fire.voice;radius=(1,10);gain=1;stages=[day];}]; }`;
+  const refs = (body: string) => unit(body).filter((d) => d.actual === 'fire.voice').length;
+  assert.deepEqual(unit(statement + preset('After')), []);
+  assert.equal(refs(preset('Before') + statement + preset('After')), 1);
+  assert.equal(refs(preset('Isolated')), 1);
+  const nested = `design Outer : ambience_preset { ${statement} layers=[]; }${preset('Next')}`;
+  assert.ok(unit(nested).some((d) => d.code === 'program.invalid-import-scope'));
+  assert.equal(refs(nested), 1);
+}

@@ -19,6 +19,8 @@ shared by the block parser and design expressions) are owned by `@ashfox/interna
 workspace snapshots are an internal compiler projection, not a fallback when
 opening a directory project's root configuration.
 
+Both asset and block parsers highlight an unknown design type at its name.
+Missing design fields point to the end of the body.
 The block parser reports up to 20 independent errors per file. The world reader
 normalizes its header before invoking the same bounded recovery. The lexer tracks
 the next token after a discarded character so whitespace and comments cannot

@@ -9,9 +9,11 @@ import {
   applyWeatheringRules,
   createEvalState,
   IDENTITY_FRAME,
-  pickWeightedState,
 } from '../../src/compiler/structure/weather/weathering';
-import type { WeatheringContext } from '../../src/compiler/structure/weather/weatherCtx';
+import {
+  seededNoise,
+  type WeatheringContext,
+} from '../../src/compiler/structure/weather/weatherCtx';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -474,14 +476,8 @@ structure quoin {
     visitRoomPerimeter(room, (x, z) => {
       if (!isFootprintCorner(x, z, room.from, room.to, room.shape)) return;
       for (const y of [0, 2]) {
-        expected[(y * 96 + z) * 6 + x] = pickWeightedState(
-          [
-            { state: 'minecraft:bricks', weight: 1 },
-            { state: 'minecraft:glass', weight: 1 },
-          ],
-          37,
-          [x, y, z],
-        );
+        expected[(y * 96 + z) * 6 + x] =
+          seededNoise(37, x, y, z) <= 0.5 ? 'minecraft:bricks' : 'minecraft:glass';
       }
     });
     assert.deepEqual(

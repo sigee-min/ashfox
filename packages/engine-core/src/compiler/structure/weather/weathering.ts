@@ -49,6 +49,7 @@ export interface EvalState extends RoomIndex {
   readonly stateToIdx: Map<string, number>;
   readonly states: string[];
   readonly usedImports: Map<string, Set<string>>;
+  readonly palettes: Map<string, Map<string, PreparedPalette>>;
   readonly usedPaletteKeys: Map<string, Set<string>>;
   readonly usedPrefabs: Map<string, Set<string>>;
   readonly floors: StructureFloorMeta[];
@@ -141,6 +142,7 @@ export const createEvalState = (
     stateToIdx: new Map([['minecraft:air', 0]]),
     states: ['minecraft:air'],
     usedImports: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
+    palettes: new Map(),
     usedPaletteKeys: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
     usedPrefabs: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
     floors: [],
@@ -169,18 +171,42 @@ export const createEvalState = (
   };
 };
 
-export const pickWeightedState = (
+export const prepareWeightedPalette = (
   entries: readonly { readonly state: string; readonly weight: number }[],
   seed: number,
-  pos: IntVec3,
-): string => {
-  const total = entries.reduce((sum, e) => sum + e.weight, 0);
-  let target = seededNoise(seed, pos[0], pos[1], pos[2]) * total;
-  for (const entry of entries) {
-    target -= entry.weight;
-    if (target <= 0) return entry.state;
-  }
-  return entries[entries.length - 1]!.state;
+  validate: (state: string) => void,
+): ((pos: IntVec3) => PaletteResolution) => {
+  let total = 0;
+  const options = entries.map(({ state, weight }) => {
+    validate(state);
+    total += weight;
+    return { limit: total, weight, material: { state, assetAlias: null } };
+  });
+  // Cumulative addition and successive subtraction can round differently
+  // at a boundary. Preserve the original inclusive comparison inside that band.
+  const tolerance = Number.EPSILON * options.length * total * 2;
+  const resolveBoundary = (remaining: number): PaletteResolution => {
+    for (const option of options) {
+      remaining -= option.weight;
+      if (remaining <= 0) return option.material;
+    }
+    return options[options.length - 1]!.material;
+  };
+  return ([x, y, z]) => {
+    const target = seededNoise(seed, x, y, z) * total;
+    let low = 0;
+    let high = options.length - 1;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      const limit = options[mid]!.limit;
+      if (Math.abs(target - limit) <= tolerance || !Number.isFinite(target)) {
+        return resolveBoundary(target);
+      }
+      if (target <= limit) high = mid;
+      else low = mid + 1;
+    }
+    return options[low]!.material;
+  };
 };
 
 const matchesBlock = (actualState: string, targetState: string): boolean =>

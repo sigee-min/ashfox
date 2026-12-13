@@ -28,7 +28,7 @@ import {
   type FrameTransform,
   CARVED_AIR,
   failEval,
-  pickWeightedState,
+  prepareWeightedPalette,
   type EvalState,
   type VoxelWrite,
   type PaletteResolution,
@@ -364,26 +364,31 @@ export const preparePaletteEntry = (
   if (!entry) {
     return failEval(ownerPath, 'structure.unknown-block', `Unknown palette key "${keyOrState}"`);
   }
-  if (entry.kind === 'mix') return (pos) => resolveNamedEntry(state, targetOwner, entry, pos);
-  return resolveNamedEntry(state, targetOwner, entry, [0, 0, 0]);
+  let palette = state.palettes.get(targetOwner);
+  if (!palette) {
+    palette = new Map();
+    state.palettes.set(targetOwner, palette);
+  }
+  const cached = palette.get(keyOrState);
+  if (cached) return cached;
+  const prepared = prepareNamedEntry(state.seed, targetOwner, entry);
+  palette.set(keyOrState, prepared);
+  return prepared;
 };
 
-const resolveNamedEntry = (
-  state: EvalState,
+const prepareNamedEntry = (
+  seed: number,
   targetOwner: string,
   entry: StructurePaletteEntry,
-  pos: IntVec3,
-): PaletteResolution => {
+): PreparedPalette => {
   if (entry.kind === 'block') {
     assertCatalogBlock(targetOwner, entry.state);
     return { state: entry.state, assetAlias: null };
   }
   if (entry.kind === 'mix') {
-    for (const option of entry.entries) assertCatalogBlock(targetOwner, option.state);
-    return {
-      state: pickWeightedState(entry.entries, state.seed, pos),
-      assetAlias: null,
-    };
+    return prepareWeightedPalette(entry.entries, seed, (block) =>
+      assertCatalogBlock(targetOwner, block),
+    );
   }
   assertCatalogBlock(targetOwner, entry.fallback);
   return { state: entry.fallback, assetAlias: `${targetOwner}#${entry.alias}` };

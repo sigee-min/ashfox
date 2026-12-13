@@ -292,6 +292,18 @@ module test {
 const valid = sample('gain=0.5; stages=[day,dusk]; interval=(250ms,2s);', 'check good = true;');
 for (const parse of [parseAssetSource, parseAshfoxProgram]) {
   assert.deepEqual(parse(valid).diagnostics, []);
+  const typoSource = valid.replace('ambience_preset', 'ambience_presett');
+  const unknown = parse(typoSource).diagnostics[0]!;
+  assert.equal(unknown.suggestions?.[0], 'ambience_preset');
+  assert.equal(
+    typoSource.slice(unknown.span.start.offset, unknown.span.end.offset),
+    'ambience_presett',
+  );
+  const empty = 'ashfox 1 module test { design Test : ambience_preset { } }';
+  const missing = parse(empty).diagnostics[0]!;
+  assert.equal(missing.actual, 'missing layers');
+  assert.equal(missing.span.start.offset, empty.indexOf('}') + 1);
+  assert.deepEqual(missing.span.start, missing.span.end);
   assert.deepEqual(parse(valid.replace('gain=0.5', 'gain=1')).diagnostics, []);
   const literal = '1.00000000000000001';
   const excess = valid.replace('gain=0.5', 'gain=' + literal);
@@ -357,11 +369,6 @@ assert.deepEqual(
 const unitTypo = parseAshfoxProgram(valid.replace('250ms', '250msec')).diagnostics[0];
 assert.deepEqual(unitTypo?.suggestions, ['ms']);
 assert.equal(unitTypo?.actual, 'msec');
-assert.equal(
-  parseAshfoxProgram(valid.replace('ambience_preset', 'ambience_presett')).diagnostics[0]
-    ?.suggestions?.[0],
-  'ambience_preset',
-);
 const design = parseAssetSource(valid).unit?.declarations[0];
 assert.ok(design?.kind === 'design' && design.typedDesign?.schema === 'ambience_preset');
 const layer = design.typedDesign.value.layers[0]!;

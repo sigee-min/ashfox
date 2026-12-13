@@ -13,7 +13,7 @@ export class BlockAbort extends Error {}
 const SNAKE_CASE_RE = /^[a-z][a-z0-9_]*$/;
 
 export interface BlockParserState {
-  readonly imports: Set<string>;
+  readonly imports: ReadonlySet<string>;
   readonly tokens: readonly ProgramToken[];
   readonly path: string;
   readonly diagnostics: AshfoxParseDiagnostic[];
