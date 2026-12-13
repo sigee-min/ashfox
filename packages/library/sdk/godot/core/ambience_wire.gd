@@ -13,7 +13,7 @@ class AshfoxAmbienceWire:
 				return false
 		return true
 
-	static func _enclosure_error(raw, label: String, index: int, total: int) -> String:
+	static func _enclosure_error(raw, label: String, index: int, total: int, seen: Dictionary) -> String:
 		var err := AshfoxWorldWire._record_error(raw, ENCLOSURE, label, true)
 		if err != "":
 			return err
@@ -21,23 +21,27 @@ class AshfoxAmbienceWire:
 			return label + " min must not exceed max"
 		if raw["openness"] > 1:
 			return label + ".openness must be in 0..1"
-		var seen := {}
 		for other in raw["adjacent"]:
 			if not AshfoxWorldWire._whole(other, 0) or other >= total or other == index:
 				return label + ".adjacent contains an invalid neighbour index"
-			if seen.has(int(other)):
+			var target := int(other)
+			if seen.has(target):
 				return label + ".adjacent contains a duplicated index"
-			seen[int(other)] = true
+			seen[target] = true
 		return ""
 
 	static func _enclosures_error(enclosures: Array) -> String:
+		var links := []
 		for i in range(enclosures.size()):
-			var err := _enclosure_error(enclosures[i], "ambience.enclosures[%d]" % i, i, enclosures.size())
+			var seen := {}
+			var err := _enclosure_error(enclosures[i], "ambience.enclosures[%d]" % i, i, enclosures.size(), seen)
 			if err != "":
 				return err
+			links.append(seen)
 		for i in range(enclosures.size()):
 			for other in enclosures[i]["adjacent"]:
-				if not enclosures[int(other)]["adjacent"].has(float(i)) and not enclosures[int(other)]["adjacent"].has(i):
+				var reverse: Dictionary = links[int(other)]
+				if not reverse.has(i):
 					return "ambience.enclosures[%d].adjacent is asymmetric" % i
 		return ""
 
@@ -87,24 +91,72 @@ class AshfoxAmbienceWire:
 				return false
 		return true
 
+	# Split where lower bounds vary most. Keep wire numbers in arrays to avoid Vector3 rounding.
+	static func _enclosure_tree(boxes: Array, ids: Array) -> Dictionary:
+		if ids.size() == 1:
+			return boxes[ids[0]]
+		var low: Array = boxes[ids[0]]["min"].slice(0)
+		var far := low.slice(0)
+		var high: Array = boxes[ids[0]]["max"].slice(0)
+		for id in ids:
+			var box: Dictionary = boxes[id]
+			for axis in range(3):
+				if box["min"][axis] < low[axis]:
+					low[axis] = box["min"][axis]
+				if box["min"][axis] > far[axis]:
+					far[axis] = box["min"][axis]
+				if box["max"][axis] > high[axis]:
+					high[axis] = box["max"][axis]
+		var split := 0
+		for axis in range(3):
+			if float(far[axis]) - low[axis] > float(far[split]) - low[split]:
+				split = axis
+		ids.sort_custom(func(a, b): return _before(boxes, split, a, b))
+		var mid := floori(ids.size() * 0.5)
+		var left := _enclosure_tree(boxes, ids.slice(0, mid))
+		var right := _enclosure_tree(boxes, ids.slice(mid))
+		return {"min": low, "max": high, "left": left, "right": right}
+
+	static func _before(boxes: Array, axis: int, a: int, b: int) -> bool:
+		var x = boxes[a]["min"][axis]
+		var y = boxes[b]["min"][axis]
+		return a < b if x == y else x < y
+
+	static func _hits_enclosure(bed: Dictionary, node: Dictionary) -> bool:
+		if not _boxes_overlap(bed, node):
+			return false
+		if not node.has("left"):
+			return true
+		return _hits_enclosure(bed, node["left"]) or _hits_enclosure(bed, node["right"])
+
+	static func _bed_error(bed, label: String, presets: Dictionary) -> String:
+		var err := AshfoxWorldWire._record_error(bed, BED, label, true)
+		if err != "":
+			return err
+		if bed["stageMask"] > 15:
+			return label + ".stageMask must be in 1..15"
+		if not _box_ordered(bed):
+			return label + " min must not exceed max"
+		if not _bed_clip_planes_ok(bed["clipPlanes"]):
+			return label + ".clipPlanes must contain at most 6 finite planes with nonzero normals"
+		if not presets.has(bed["preset"]):
+			return "ambience.presets is missing used preset " + str(bed["preset"])
+		return ""
+
 	static func _beds_error(beds: Array, enclosures: Array, presets: Dictionary) -> String:
+		var tree := {}
 		for i in range(beds.size()):
 			var bed = beds[i]
 			var label := "ambience.beds[%d]" % i
-			var err := AshfoxWorldWire._record_error(bed, BED, label, true)
+			var err := _bed_error(bed, label, presets)
 			if err != "":
 				return err
-			if bed["stageMask"] > 15:
-				return label + ".stageMask must be in 1..15"
-			if not _box_ordered(bed):
-				return label + " min must not exceed max"
-			if not _bed_clip_planes_ok(bed["clipPlanes"]):
-				return label + ".clipPlanes must contain at most 6 finite planes with nonzero normals"
-			if not presets.has(bed["preset"]):
-				return "ambience.presets is missing used preset " + str(bed["preset"])
-			for enclosure in enclosures:
-				if _boxes_overlap(bed, enclosure):
-					return label + " overlaps indoor ambience.enclosures"
+			if enclosures.is_empty():
+				continue
+			if tree.is_empty():
+				tree = _enclosure_tree(enclosures, range(enclosures.size()))
+			if _hits_enclosure(bed, tree):
+				return label + " overlaps indoor ambience.enclosures"
 		return ""
 
 	static func _layer_error(layer, label: String) -> String:
