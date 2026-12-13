@@ -133,6 +133,11 @@ const readSettings = (reader: AssetReader): AssetSettingsDecl => {
   });
 };
 
+interface IndexedEntries<T> {
+  readonly ids: Set<string>;
+  readonly items: T[];
+}
+
 interface AssemblyState {
   settings: AssetSettingsDecl | null;
   settingsSeen: boolean;
@@ -141,8 +146,8 @@ interface AssemblyState {
   readonly motions: AssetQualifiedName[];
   readonly uses: AssetAssemblyUse[];
   readonly connections: AssetAssemblyConnect[];
-  readonly variants: AssetVariantDecl[];
-  readonly hitzones: AssetHitzoneDecl[];
+  readonly variants: IndexedEntries<AssetVariantDecl>;
+  readonly hitzones: IndexedEntries<AssetHitzoneDecl>;
 }
 
 export const createAssemblyState = (): AssemblyState => ({
@@ -153,8 +158,8 @@ export const createAssemblyState = (): AssemblyState => ({
   motions: [],
   uses: [],
   connections: [],
-  variants: [],
-  hitzones: [],
+  variants: { ids: new Set(), items: [] },
+  hitzones: { ids: new Set(), items: [] },
 });
 
 const readVariant = (reader: AssetReader): AssetVariantDecl => {
@@ -201,17 +206,18 @@ const readMotionsAssignment = (reader: AssetReader): readonly AssetQualifiedName
 };
 
 const readUniqueIdEntry = <T extends { readonly id: string; readonly span: SourceSpan }>(
-  list: T[],
+  { ids, items }: IndexedEntries<T>,
   readFn: (reader: AssetReader) => T,
   reader: AssetReader,
   code: string,
   label: string,
 ): void => {
   const item = readFn(reader);
-  if (list.some((existing) => existing.id === item.id)) {
+  if (ids.has(item.id)) {
     reader.failSpan(code, `${label} "${item.id}" is declared more than once.`, item.span);
   }
-  list.push(item);
+  ids.add(item.id);
+  items.push(item);
 };
 
 const bindingName = (ref: AssetQualifiedName) => ({
@@ -291,8 +297,8 @@ export const buildAssemblyDecl = (
     motions: Object.freeze(state.motions),
     uses: Object.freeze(state.uses),
     connections: Object.freeze(state.connections),
-    ...(state.variants.length > 0 ? { variants: Object.freeze(state.variants) } : {}),
-    ...(state.hitzones.length > 0 ? { hitzones: Object.freeze(state.hitzones) } : {}),
+    ...(state.variants.items.length > 0 ? { variants: Object.freeze(state.variants.items) } : {}),
+    ...(state.hitzones.items.length > 0 ? { hitzones: Object.freeze(state.hitzones.items) } : {}),
     span,
   });
 };
