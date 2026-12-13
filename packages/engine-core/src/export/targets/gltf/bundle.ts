@@ -29,7 +29,7 @@ const buildCrowdBatFiles = (
     : [];
 
 type GlbBundleContent = Pick<ExportBundle, 'target' | 'rootPath' | 'entrypoints'> &
-  Pick<BoundGltf, 'baseImages' | 'materialByTextureId'> & {
+  Pick<BoundGltf, 'imageBindings' | 'materialByTextureId'> & {
     readonly files: readonly [ReturnType<typeof encodeOwnedGlb>, ...ExportFile[]];
   };
 
@@ -49,7 +49,7 @@ export const glbBundleContent = (
   );
   return {
     target,
-    baseImages: compiled.baseImages,
+    imageBindings: compiled.imageBindings,
     materialByTextureId: compiled.materialByTextureId,
     rootPath: artifact.rootPath,
     entrypoints: [modelFile.path],

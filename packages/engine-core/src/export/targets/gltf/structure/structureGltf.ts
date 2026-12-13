@@ -10,7 +10,7 @@ import type { CompiledModel } from '../../../../model/compiled';
 import type { TextureAsset } from '../../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import { GltfBinaryWriter } from '../mesh/binary';
-import { bindBaseImages } from '../bindings';
+import { bindMaterialImages } from '../bindings';
 import type { BoundGltf, CompiledGltf } from '../build';
 import type {
   GltfDocument,
@@ -343,7 +343,7 @@ const bindStructureTextures = (
     materialByTextureId.set(texture.id, i);
   }
   return {
-    compiled: { ...compiled, ...bindBaseImages(compiled.document, materialByTextureId) },
+    compiled: { ...compiled, ...bindMaterialImages(compiled.document, materialByTextureId) },
     textures: Object.fromEntries(textures),
   };
 };

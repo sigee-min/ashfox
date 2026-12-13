@@ -220,23 +220,23 @@ for (const mixed of [false, true]) {
     { profileId: 'gltf.2', errorMessage: 'invalid atlas' },
   );
   const glb = buildGltf(validated.document);
-  const publish = (baseImages: typeof glb.baseImages) =>
+  const publish = (imageBindings: typeof glb.imageBindings) =>
     createGltfBundle(
       validated.document,
       project.build,
-      { ...glb, baseImages },
+      { ...glb, imageBindings },
       validated.findings,
       validated.animationCapabilities,
     );
-  const atlas = glb.baseImages.get('z')!;
-  assert.equal(atlas.imageIndex, glb.baseImages.get(base.id)!.imageIndex);
-  const bundle = publish(glb.baseImages);
+  const atlas = glb.imageBindings.get('z')!;
+  assert.equal(atlas.baseColor.imageIndex, glb.imageBindings.get(base.id)!.baseColor.imageIndex);
+  const bundle = publish(glb.imageBindings);
   assert.ok(verifyExportBundleLineage(bundle));
   assert.equal(bundle.schemaVersion, 2);
   const parsed = parseGlbContainer<typeof glb.document>(binaryFiles(bundle)[0]!.data)!;
   for (const entry of bundle.lineage.textures) {
     const index = entry.embeddedImageIndex!;
-    assert.equal(index, glb.baseImages.get(entry.id)!.imageIndex);
+    assert.equal(index, glb.imageBindings.get(entry.id)!.baseColor.imageIndex);
     const image = parsed.gltf.images![index]!;
     assert.ok('bufferView' in image);
     const view = parsed.gltf.bufferViews![image.bufferView]!;
@@ -246,22 +246,22 @@ for (const mixed of [false, true]) {
       digest(parsed.binChunk.subarray(start, start + view.byteLength)),
     );
   }
-  const bad = new Map(glb.baseImages);
+  const bad = new Map(glb.imageBindings);
   bad.delete('z');
   assert.throws(() => publish(bad), /bindings/);
-  const wrong = mixed ? glb.baseImages.get(solo.id)!.imageIndex : -1;
-  assert.notEqual(wrong, atlas.imageIndex);
-  bad.set('z', { ...atlas, imageIndex: wrong });
+  const wrong = mixed ? glb.imageBindings.get(solo.id)!.baseColor.imageIndex : -1;
+  assert.notEqual(wrong, atlas.baseColor.imageIndex);
+  bad.set('z', { ...atlas, baseColor: { ...atlas.baseColor, imageIndex: wrong } });
   assert.throws(() => publish(bad), /binding/);
   if (mixed) {
-    const reassigned = new Map(glb.baseImages);
+    const reassigned = new Map(glb.imageBindings);
     reassigned.set(solo.id, atlas);
     assert.throws(() => publish(reassigned), /binding/);
     // Both images remain covered, but the sources still resolve to the wrong materials.
-    reassigned.set('z', glb.baseImages.get(solo.id)!);
+    reassigned.set('z', glb.imageBindings.get(solo.id)!);
     assert.throws(() => publish(reassigned), /binding/);
   }
-  const image = parsed.gltf.images![atlas.imageIndex]!;
+  const image = parsed.gltf.images![atlas.baseColor.imageIndex]!;
   assert.ok('bufferView' in image);
   const offset = parsed.gltf.bufferViews![image.bufferView]!.byteOffset ?? 0;
   parsed.binChunk[offset] = parsed.binChunk[offset]! ^ 1;

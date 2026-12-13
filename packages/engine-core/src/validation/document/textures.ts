@@ -1,3 +1,4 @@
+import { PBR_MAP_KEYS } from '../../model/texture';
 import { validPomDepth } from '../../../../../packages/library/sdk/spec/surface';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 import { exactByteLength, isTextureDimension, TEXTURE_MAX_RESOLUTION } from '../../textures/limits';
@@ -217,8 +218,6 @@ const validateTextureMetadata = (value: unknown, path: string, context: Contract
     reject(context, entryPath, `${entryPath} must be a finite JSON scalar.`);
   }
 };
-
-export const PBR_MAP_KEYS = ['baseColor', 'metallicRoughness', 'normal'] as const;
 
 export const validatePbrMapRaster = (
   value: unknown,

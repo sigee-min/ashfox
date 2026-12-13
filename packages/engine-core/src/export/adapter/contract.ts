@@ -1,5 +1,12 @@
+import type { TextureMapRole } from '../../model/texture';
+
 /** A transient Minecraft resource binding derived immediately for delivery. */
-export interface MinecraftTextureBinding {
+export interface BaseTextureBinding {
+  readonly mapRole: Extract<TextureMapRole, 'baseColor'>;
+  readonly sourceId: string;
+}
+
+export interface MinecraftTextureBinding extends BaseTextureBinding {
   key: string;
   resource: MinecraftResourceLocation;
   extension: 'png';

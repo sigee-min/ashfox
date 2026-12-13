@@ -10,7 +10,10 @@ import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
 import { snapshotExportData } from './dataSnapshot';
-import type { BoundGltf } from '../targets/gltf/build';
+import type { BaseTextureBinding } from '../adapter/contract';
+import { minecraftTextureBinding, minecraftTexturePath } from '../minecraft/texture';
+import { materialImages, sameMaterialImages } from '../targets/gltf/bindings';
+import type { BoundGltf, MaterialImages } from '../targets/gltf/build';
 import type { GltfDocument } from '../targets/gltf/contract';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 import { takeOwnedFile, type OwnedExportFile } from '../owned';
@@ -63,27 +66,28 @@ const readBaseImages = (file: ExportFile) => {
   if (!parsed) throw new TypeError('Invalid GLB');
   const { gltf, binChunk } = parsed;
   const digests = new Map<number, string>();
-  const sources = new Map<number, { textureIndex: number; imageIndex: number }>();
+  const sources = new Map<number, MaterialImages>();
   for (const [i, material] of (gltf.materials ?? []).entries()) {
-    const base = material.pbrMetallicRoughness.baseColorTexture;
-    if (!base) continue;
-    const index = gltf.textures?.[base.index]?.source;
-    if (!Number.isSafeInteger(base.index) || index === undefined || !Number.isSafeInteger(index))
-      throw new TypeError('Invalid base texture reference');
-    sources.set(i, { textureIndex: base.index, imageIndex: index });
+    if (!material.pbrMetallicRoughness.baseColorTexture) continue;
+    const slots = materialImages(gltf, material);
+    sources.set(i, slots);
+    const index = slots.baseColor.imageIndex;
     if (digests.has(index)) continue;
     digests.set(index, baseImageDigest(gltf, binChunk, index));
   }
   return { sources, digests };
 };
 
+const isGlbModel = (file: ExportFile): boolean =>
+  file.kind === 'binary' && file.role === 'model' && file.contentType === 'model/gltf-binary';
+
 const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) => {
-  const file = content.files.find((file) => file.path.toLowerCase().endsWith('.glb'));
+  const file = content.files.find(isGlbModel);
   if (!file) {
     if (content.target.id === 'gltf.2') throw new TypeError('Missing GLB file');
     return null;
   }
-  const bindings = content.baseImages;
+  const bindings = content.imageBindings;
   const materials = content.materialByTextureId;
   if (!bindings || bindings.size !== ids.length || materials?.size !== ids.length)
     throw new TypeError('Missing GLB source bindings');
@@ -93,22 +97,20 @@ const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) =>
   for (const id of ids) {
     const expected = sources.get(materials.get(id)!);
     const binding = bindings.get(id);
-    if (
-      !binding ||
-      !expected ||
-      expected.textureIndex !== binding.textureIndex ||
-      expected.imageIndex !== binding.imageIndex ||
-      result.has(id)
-    )
+    if (!binding || !expected || !sameMaterialImages(expected, binding) || result.has(id))
       throw new TypeError(`Invalid GLB source binding for ${id}`);
-    covered.add(binding.imageIndex);
-    result.set(id, { index: binding.imageIndex, digest: digests.get(binding.imageIndex)! });
+    covered.add(binding.baseColor.imageIndex);
+    result.set(id, {
+      index: binding.baseColor.imageIndex,
+      digest: digests.get(binding.baseColor.imageIndex)!,
+    });
   }
   if (covered.size !== digests.size) throw new TypeError('Incomplete GLB source bindings');
   return result;
 };
 
-type ExportContentFile = ExportFile | OwnedExportFile;
+type ExportContentFile =
+  ExportFile | OwnedExportFile | (ExportFile & { readonly textureBinding: BaseTextureBinding });
 
 interface ExportBundleContent<File = ExportFile> {
   target: { id: ExportTargetId; version: string };
@@ -116,7 +118,7 @@ interface ExportBundleContent<File = ExportFile> {
   entrypoints: readonly string[];
   files: readonly File[];
   readonly materialByTextureId?: BoundGltf['materialByTextureId'];
-  readonly baseImages?: BoundGltf['baseImages'];
+  readonly imageBindings?: BoundGltf['imageBindings'];
 }
 
 const emittedFileLineage = (file: ExportFile) => {
@@ -170,21 +172,31 @@ const snapshotExportFile = (file: ExportContentFile, path: string): ExportFile =
   });
 };
 
-const snapshotContentFiles = (files: readonly ExportContentFile[]): ExportFile[] => {
+const snapshotContentFiles = (
+  document: ExportAdaptedDocument,
+  content: ExportBundleContent<ExportContentFile>,
+) => {
+  const paths = new Map<string, string>();
   // Keep the validated paths in input order before copying bytes or taking single-use encoder outputs.
   const byPath = new Map<string, ExportContentFile>();
-  for (const file of files) {
+  for (const file of content.files) {
     const path = file.path;
     if (path === lineagePath || byPath.has(path)) {
       throw new TypeError(
         'Export content paths must be unique and cannot claim the lineage manifest.',
       );
     }
+    if (file.role === 'texture') {
+      const binding = 'textureBinding' in file ? file.textureBinding : null;
+      bindTexturePath(document, paths, path, binding);
+    }
     byPath.set(path, file);
   }
+  const expected = content.target.id === 'gltf.2' ? 0 : Object.keys(document.textures).length;
+  if (paths.size !== expected) throw new TypeError('Incomplete texture resource bindings');
   const snapshots: ExportFile[] = [];
   byPath.forEach((file, path) => snapshots.push(snapshotExportFile(file, path)));
-  return snapshots;
+  return { files: snapshots, paths };
 };
 
 const textureCoverageById = (
@@ -204,27 +216,30 @@ const textureCoverageById = (
   return coverage;
 };
 
-const texturePathLookup = (
-  orderedTextures: readonly ExportAdaptedDocument['textures'][string][],
-  contentFiles: readonly ExportFile[],
-): ReadonlyMap<string, string | null> => {
-  const textureFiles = contentFiles.filter(
-    (file) =>
-      file.role === 'texture' &&
-      !file.path.endsWith('_mr.png') &&
-      !file.path.endsWith('_normal.png'),
-  );
-  if (textureFiles.length !== orderedTextures.length) {
-    return new Map(orderedTextures.map((texture) => [texture.id, null]));
-  }
-  return new Map(
-    orderedTextures.map((texture, index) => [texture.id, textureFiles[index]?.path ?? null]),
-  );
+const bindTexturePath = (
+  document: ExportAdaptedDocument,
+  paths: Map<string, string>,
+  path: string,
+  binding: BaseTextureBinding | null,
+): void => {
+  if (binding?.mapRole !== 'baseColor') throw new TypeError('Invalid texture map role');
+  const { sourceId } = binding;
+  const texture = document.textures[sourceId];
+  const layout = document.formatProfile.id === 'minecraft.bedrock' ? 'bedrock' : 'java';
+  if (
+    !texture ||
+    texture.id !== sourceId ||
+    paths.has(sourceId) ||
+    minecraftTexturePath(minecraftTextureBinding(texture), layout) !== path
+  )
+    throw new TypeError(`Invalid texture resource binding for ${sourceId}`);
+  paths.set(sourceId, path);
 };
 
 const buildTextureLineageEntries = (
   document: ExportAdaptedDocument,
   content: ExportBundleContent,
+  pathById: ReadonlyMap<string, string>,
 ) => {
   const orderedTextures = Object.values(document.textures).sort((left, right) =>
     compareText(left.id, right.id),
@@ -233,7 +248,6 @@ const buildTextureLineageEntries = (
     content,
     orderedTextures.map((texture) => texture.id),
   );
-  const pathById = texturePathLookup(orderedTextures, content.files);
   const coverageById = textureCoverageById(document, orderedTextures);
   return Object.freeze(
     orderedTextures.map((texture) =>
@@ -257,6 +271,7 @@ const buildBundleLineage = (
   build: AssetBuildIdentity,
   content: ExportBundleContent,
   target: ExportBundleContent['target'],
+  paths: ReadonlyMap<string, string>,
 ) =>
   Object.freeze({
     policy: 'ashfox-export-lineage' as const,
@@ -273,7 +288,7 @@ const buildBundleLineage = (
     buildKey: build.buildKey,
     compilerFingerprint: build.compilerFingerprint,
     productHash: build.productHash,
-    textures: buildTextureLineageEntries(document, content),
+    textures: buildTextureLineageEntries(document, content, paths),
     files: Object.freeze(content.files.map(emittedFileLineage)),
   });
 
@@ -284,11 +299,17 @@ export const createExportBundle = (
   content: ExportBundleContent<ExportContentFile>,
   animationCapabilities: ProjectAnimationCapabilityReport,
 ): ExportBundle => {
-  const contentFiles = snapshotContentFiles(content.files);
+  const { files: contentFiles, paths } = snapshotContentFiles(document, content);
   const target = Object.isFrozen(content.target)
     ? content.target
     : Object.freeze({ ...content.target });
-  const lineage = buildBundleLineage(document, build, { ...content, files: contentFiles }, target);
+  const lineage = buildBundleLineage(
+    document,
+    build,
+    { ...content, files: contentFiles },
+    target,
+    paths,
+  );
   const lineageFile = createCompactJsonExportFile('manifest', lineagePath, lineage);
   const files = Object.freeze([...contentFiles, lineageFile]);
   const bundle: ExportBundle = Object.freeze({
@@ -386,9 +407,7 @@ const hasValidEmbeddedGlbTextures = (bundle: ExportBundle): boolean => {
   ) {
     return false;
   }
-  const embeddedFile = bundle.files.find(
-    (file) => file.kind === 'binary' && file.path.toLowerCase().endsWith('.glb'),
-  );
+  const embeddedFile = bundle.files.find(isGlbModel);
   if (embeddedFile === undefined) return bundle.target.id !== 'gltf.2';
   try {
     const { digests } = readBaseImages(embeddedFile);
@@ -406,25 +425,24 @@ const hasValidEmbeddedGlbTextures = (bundle: ExportBundle): boolean => {
 };
 
 const hasValidExternalTexturePaths = (bundle: ExportBundle): boolean => {
-  const filesByPath = new Map(bundle.files.map((file) => [file.path, file]));
-  const lineageFilesByPath = new Map(bundle.lineage.files.map((entry) => [entry.path, entry]));
-  const paths = new Set<string>();
+  if (bundle.target.id === 'gltf.2')
+    return bundle.lineage.textures.every((texture) => texture.path === null);
+  const emitted = new Map(
+    bundle.lineage.files.filter((file) => file.role === 'texture').map((file) => [file.path, file]),
+  );
   for (const texture of bundle.lineage.textures) {
-    if (texture.path === null) continue;
-    if (paths.has(texture.path)) return false;
-    paths.add(texture.path);
-    const file = filesByPath.get(texture.path);
-    const fileEntry = lineageFilesByPath.get(texture.path);
+    if (texture.path === null) return false;
+    const fileEntry = emitted.get(texture.path);
     if (
-      file?.role !== 'texture' ||
       fileEntry === undefined ||
       texture.pngSha256 !== fileEntry.sha256 ||
       texture.byteLength !== fileEntry.byteLength
     ) {
       return false;
     }
+    emitted.delete(texture.path);
   }
-  return true;
+  return emitted.size === 0;
 };
 
 /** Verifies the target envelope and every emitted non-manifest byte. */

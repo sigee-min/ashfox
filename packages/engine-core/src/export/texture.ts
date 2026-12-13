@@ -3,9 +3,12 @@ import { rasterizeTexture } from '../textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import type { BlobCopyExportFile } from './contract';
 import type { ExportAdaptedDocument, ExportTextureAsset } from './adapter';
+import type { BaseTextureBinding } from './adapter/contract';
 import { encodeOwnedPng } from './owned';
 
-export type MaterializedTextureFile = BlobCopyExportFile | ReturnType<typeof encodeOwnedPng>;
+export type MaterializedTextureFile =
+  | (BlobCopyExportFile & { readonly textureBinding: BaseTextureBinding })
+  | ReturnType<typeof encodeOwnedPng>;
 
 export const canonicalTextureBytes = (
   document: ProjectDocument,
@@ -18,12 +21,14 @@ export const createTextureExportFile = (
   document: ExportAdaptedDocument,
   texture: ExportTextureAsset,
   path: string,
+  binding: BaseTextureBinding,
 ): MaterializedTextureFile => {
   if (texture.raster !== undefined) {
-    return encodeOwnedPng(document, texture, path);
+    return encodeOwnedPng(document, texture, path, binding);
   }
   return {
     kind: 'blob-copy',
+    textureBinding: binding,
     role: 'texture',
     path,
     contentType: texture.source.contentType,

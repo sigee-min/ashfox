@@ -6,6 +6,7 @@ import * as assetBuildDigest from '../../../asset-build/src/shared/digest';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { canonicalJsonString } from '../../src/canonicalJson';
 import { adaptProjectForExport } from '../../src/export/adapter';
+import { createTextureCopy } from '../../src/export/minecraft';
 import { createCompactJsonExportFile } from '../../src/export/json';
 import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
@@ -319,7 +320,10 @@ withSha256Hashers(null, null, () => {
       target: { id: 'minecraft.java_block', version: '1.21' },
       rootPath: 'resource-pack',
       entrypoints: [mutableFile.path],
-      files: [mutableFile],
+      files: [
+        mutableFile,
+        ...Object.values(adapted.textures).map((texture) => createTextureCopy(adapted, texture)),
+      ],
     },
     analyzeProjectAnimationCapabilities(adapted, adapted.formatProfile.id),
   );

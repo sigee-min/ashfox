@@ -113,6 +113,9 @@ export interface TexturePbrMapRaster {
   readonly rgba: ReadonlyUint8Array;
 }
 
+export const PBR_MAP_KEYS = ['baseColor', 'metallicRoughness', 'normal'] as const;
+export type TextureMapRole = (typeof PBR_MAP_KEYS)[number];
+
 export interface TexturePbrMaterial {
   /** Physical height represented by ORMH alpha 1. */
   readonly pomDepthM?: number;

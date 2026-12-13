@@ -1,11 +1,12 @@
-import type { TextureAsset, TexturePbrMapRaster } from '../../../../model/texture';
+import type { TextureAsset, TextureMapRole } from '../../../../model/texture';
 import { resolveAssetTextureFilter } from '../../../../model/textureFilter';
 import { resolvePbrMapPngBytes } from '../../../../textures/pbrMaps';
 import type { ExportAdaptedDocument } from '../../../adapter';
 import { canonicalTextureBytes } from '../../../texture';
 import { ensureGltfSampler, type MegaAtlasRect } from './atlasPack';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import type { GltfBuildOptions } from '../build';
+import { bindMaterialImages } from '../bindings';
+import type { BoundGltf, GltfBuildOptions } from '../build';
 import type { GltfImage, GltfMaterial, GltfSampler, GltfTexture } from '../contract';
 import { createGltfMaterial } from './material';
 import { collectNodeTextureUsage, packModelMegaAtlases, type NodeTextureUsage } from './megaAtlas';
@@ -38,12 +39,15 @@ const materialForTexture = (
     normalTexIndex,
   );
 
-export interface CompiledGltfTextures {
+interface TextureTables {
   readonly samplers: GltfSampler[];
   readonly materials: GltfMaterial[];
   readonly images: GltfImage[];
   readonly gltfTextures: GltfTexture[];
-  readonly materialByTextureId: ReadonlyMap<string, number>;
+}
+
+export interface CompiledGltfTextures
+  extends TextureTables, Pick<BoundGltf, 'materialByTextureId' | 'imageBindings'> {
   readonly singleSidedMaterialByTextureId: ReadonlyMap<string, number>;
   readonly uvRectByTextureId: ReadonlyMap<string, MegaAtlasRect>;
 }
@@ -73,18 +77,17 @@ const embeddedTextureImage = (
 
 const appendAuxPbrTexture = (
   texture: TextureAsset,
-  suffix: string,
-  raster: TexturePbrMapRaster | undefined,
+  role: Exclude<TextureMapRole, 'baseColor'>,
   writer: GltfBinaryWriter,
   samplers: GltfSampler[],
   images: GltfImage[],
   gltfTextures: GltfTexture[],
 ): number | undefined => {
-  const bytes = resolvePbrMapPngBytes(raster);
+  const bytes = resolvePbrMapPngBytes(texture.pbr?.[role]);
   if (!bytes) return undefined;
   const samplerIdx = ensureGltfSampler(samplers, resolveAssetTextureFilter(texture));
   const imgIdx = images.length;
-  const label = `${texture.name}_${suffix}`;
+  const label = `${texture.name}_${role === 'metallicRoughness' ? 'mr' : role}`;
   images.push({
     bufferView: writer.addBufferView(bytes),
     mimeType: 'image/png',
@@ -116,15 +119,11 @@ const appendColorTexture = (
 const appendPbrTexturesForEntry = (
   texture: TextureAsset,
   writer: GltfBinaryWriter,
-  acc: Omit<
-    CompiledGltfTextures,
-    'materialByTextureId' | 'singleSidedMaterialByTextureId' | 'uvRectByTextureId'
-  >,
+  acc: TextureTables,
 ): Readonly<{ readonly mrTexIdx?: number; readonly normalTexIdx?: number }> => ({
   mrTexIdx: appendAuxPbrTexture(
     texture,
-    'mr',
-    texture.pbr?.metallicRoughness,
+    'metallicRoughness',
     writer,
     acc.samplers,
     acc.images,
@@ -133,7 +132,6 @@ const appendPbrTexturesForEntry = (
   normalTexIdx: appendAuxPbrTexture(
     texture,
     'normal',
-    texture.pbr?.normal,
     writer,
     acc.samplers,
     acc.images,
@@ -147,10 +145,7 @@ const compileSingleGltfTexture = (
   writer: GltfBinaryWriter,
   options: GltfBuildOptions,
   usage: NodeTextureUsage,
-  acc: Omit<
-    CompiledGltfTextures,
-    'materialByTextureId' | 'singleSidedMaterialByTextureId' | 'uvRectByTextureId'
-  >,
+  acc: TextureTables,
   materialByTextureId: Map<string, number>,
   singleSidedMaterialByTextureId: Map<string, number>,
 ): void => {
@@ -224,7 +219,10 @@ export const compileGltfTextures = (
   });
   return {
     ...acc,
-    materialByTextureId,
+    ...bindMaterialImages(
+      { materials: acc.materials, textures: acc.gltfTextures, images: acc.images },
+      materialByTextureId,
+    ),
     singleSidedMaterialByTextureId,
     uvRectByTextureId: packed.uvRectByTextureId,
   };

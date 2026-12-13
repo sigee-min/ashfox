@@ -22,6 +22,7 @@ import { createCompactJsonPrimaryExportFile } from '../../src/export/json';
 import type { ExportFormatProfile } from '../../src/model/exportFormat';
 import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
+import { createTextureCopy } from '../../src/export/minecraft';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
 import { exportProject } from './fixture';
@@ -321,7 +322,10 @@ const assertFrozenReceipts = (bundle: ExportBundle): void => {
     namespace: 'ashfox',
     modelPath: 'adapter_hardcut',
   });
-  const source = { ...Object.values(document.textures)[0]!.source };
+  const texture = Object.values(document.textures)[0]!;
+  const copy = createTextureCopy(document, { ...texture, raster: undefined });
+  assert.equal(copy.kind, 'blob-copy');
+  const { textureBinding: _binding, ...blob } = copy;
   const data = new Uint8Array([1, 2, 3]);
   const files = [
     {
@@ -338,13 +342,7 @@ const assertFrozenReceipts = (bundle: ExportBundle): void => {
       contentType: 'application/json',
       text: '{}',
     },
-    {
-      kind: 'blob-copy',
-      role: 'texture',
-      path: 'texture.png',
-      contentType: source.contentType,
-      source,
-    },
+    blob,
   ] satisfies readonly ExportBundle['files'][number][];
   const bundle = createExportBundle(
     document,
@@ -361,7 +359,7 @@ const assertFrozenReceipts = (bundle: ExportBundle): void => {
       target: { ...exportTargetDescriptorForPreset('java_block').target },
       rootPath: 'fixture',
       entrypoints: ['model.json'],
-      files,
+      files: files.map((file) => (file.kind === 'blob-copy' ? copy : file)),
     },
     analyzeProjectAnimationCapabilities(document, document.formatProfile.id),
   );
