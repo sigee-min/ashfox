@@ -12,7 +12,7 @@ import { bindPointCasterBox, markPointCasterDynamic, markPointCasterMotion } fro
 import { threeAdapter, type ThreeProgramHook } from './adapter';
 import { INSTANCE_SCRATCH, isSecondaryLod, type AshfoxTemplate } from './assets';
 import { splitAerialMaterialState } from './helpers';
-import { ensureInstancedWetExposureAttr } from './worldWetExposure';
+import { commitCrowdMatrix, ensureInstancedWetExposureAttr } from './worldWetExposure';
 import type { AshfoxCrowdHandle, AshfoxCrowdMeta, AshfoxCrowdOptions } from './types';
 
 const CROWD_SKIN_KEY = 'ashfox-crowd-bat-v6';
@@ -259,7 +259,7 @@ class CrowdInstances {
   commit(count: number, countChanged = false): void {
     if (!this.dirty && !countChanged) return;
     for (const { source, bounds, parts } of this.batches) {
-      if (this.dirty) source.instanceMatrix.needsUpdate = true;
+      if (this.dirty) commitCrowdMatrix(source.instanceMatrix);
       const extent = bounds.resolve(count);
       for (const mesh of parts) {
         mesh.count = count;

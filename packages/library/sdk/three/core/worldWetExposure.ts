@@ -192,6 +192,16 @@ interface WetCrowd {
 
 const wetCrowds = new WeakMap<THREE.Object3D, WetCrowd>();
 
+const sampledVersions = new WeakMap<THREE.InstancedBufferAttribute, number>();
+
+// A world tick can sample setter writes before the runtime uploads them.
+// Carry that sample forward only if no direct mesh update intervened.
+export function commitCrowdMatrix(matrix: THREE.InstancedBufferAttribute): void {
+  const sampled = sampledVersions.get(matrix) === matrix.version;
+  matrix.needsUpdate = true;
+  if (sampled) sampledVersions.set(matrix, matrix.version);
+}
+
 // Runtime setter revisions include uncommitted writes during a world-only tick.
 export function trackWetCrowd(crowd: AshfoxCrowdHandle) {
   const sources = new Map<THREE.InstancedBufferAttribute, WetCrowdSource>();
@@ -245,10 +255,12 @@ function syncWetCrowd(crowd: WetCrowd, query: WorldWetExposureQuery): void {
     if (
       source.count === part.count &&
       source.revision === crowd.revision &&
+      sampledVersions.get(part.instanceMatrix) === part.instanceMatrix.version &&
       source.transform.equals(part.matrixWorld)
     )
       continue;
     sampleWetInstances(part, query);
+    sampledVersions.set(part.instanceMatrix, part.instanceMatrix.version);
     source.transform.copy(part.matrixWorld);
     source.count = part.count;
     source.revision = crowd.revision;
