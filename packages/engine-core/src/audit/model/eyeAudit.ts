@@ -1,4 +1,5 @@
 import { createLazyValue } from '../../lazy';
+import { indexStamps } from './eyeStamps';
 import { indexBodyTones } from './eyeTones';
 import { indexEyeBounds } from './eyeBounds';
 import type { UvRect } from '../../model/identity';
@@ -59,15 +60,36 @@ const findMaskedChart = (
   return null;
 };
 
-const detailOverlapArea = (
-  d: TextureCanvasDetail,
-  uv: readonly [number, number, number, number],
-): number => {
-  if (d.alpha < 128) return 0;
-  const w = Math.min(Math.max(uv[0], uv[2]), d.x + d.width) - Math.max(Math.min(uv[0], uv[2]), d.x);
-  const h =
-    Math.min(Math.max(uv[1], uv[3]), d.y + d.height) - Math.max(Math.min(uv[1], uv[3]), d.y);
-  return w > 0 && h > 0 ? w * h : 0;
+// A detail can straddle a stamp. Only subtract texels inside both rectangles.
+const bodyAreaFor = (tex: TextureAsset, uv: UvRect, stamps: ReturnType<typeof indexStamps>) => {
+  const x = Math.min(uv[0], uv[2]),
+    y = Math.min(uv[1], uv[3]);
+  const pixels = stamps(tex.id, x, y, Math.abs(uv[2] - uv[0]), Math.abs(uv[3] - uv[1]));
+  const visit = pixels?.length
+    ? indexEyeBounds(
+        pixels.map((i) => {
+          const x0 = i % tex.width,
+            y0 = Math.floor(i / tex.width);
+          return { x0, y0, x1: x0 + 1, y1: y0 + 1 };
+        }),
+      )
+    : undefined;
+  return (d: TextureCanvasDetail) => {
+    if (d.alpha < 128) return 0;
+    const x0 = Math.max(x, d.x),
+      y0 = Math.max(y, d.y);
+    const x1 = Math.min(Math.max(uv[0], uv[2]), d.x + d.width);
+    const y1 = Math.min(Math.max(uv[1], uv[3]), d.y + d.height);
+    if (x1 <= x0 || y1 <= y0) return 0;
+    let area = (x1 - x0) * (y1 - y0);
+    visit?.({ x0, y0, x1, y1 }, (pixel) => {
+      area -=
+        (Math.min(x1, pixel.x1) - Math.max(x0, pixel.x0)) *
+        (Math.min(y1, pixel.y1) - Math.max(y0, pixel.y0));
+      return false;
+    });
+    return area;
+  };
 };
 
 const indexDetails = (details: readonly TextureCanvasDetail[]) => {
@@ -95,13 +117,13 @@ const indexDetails = (details: readonly TextureCanvasDetail[]) => {
 
 const collectTonesForUv = (
   details: readonly TextureCanvasDetail[],
-  uv: readonly [number, number, number, number],
+  bodyArea: ReturnType<typeof bodyAreaFor>,
 ) => {
   const tones = new Map<string, OklchColor>();
   let sumL = 0;
   let count = 0;
   for (const d of details) {
-    const area = detailOverlapArea(d, uv);
+    const area = bodyArea(d);
     if (area <= 0) continue;
     const key = d.color.toLowerCase();
     const ok = tones.get(key) ?? hexToOklch(key);
@@ -147,11 +169,12 @@ const buildProfile = (
   }
   return {
     bodyL: count > 0 ? sumL / count : 0.55,
-    matchesTone: indexBodyTones([...tones.values()]),
+    matchesTone: indexBodyTones(tones.values()),
   };
 };
 
 export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometry) => {
+  const stamps = indexStamps(model);
   const profiles = new Map<string | null, ReturnType<typeof buildProfile>>();
   const indexes = new Map<TextureAsset, ReturnType<typeof indexDetails>>();
   const detailsFor = (tex: TextureAsset, uv: UvRect) => {
@@ -173,7 +196,7 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     const key = uv.join(',');
     let stats = cache.get(key);
     if (!stats) {
-      stats = collectTonesForUv(detailsFor(tex, uv), uv);
+      stats = collectTonesForUv(detailsFor(tex, uv), bodyAreaFor(tex, uv, stamps));
       cache.set(key, stats);
     }
     return stats;
@@ -186,7 +209,7 @@ export const createEyeProfiles = (model: CompiledModel, scene: AuditSceneGeometr
     }
     return result;
   };
-  return { profileFor, detailsFor };
+  return { profileFor, detailsFor, stamps };
 };
 
 type EyeProfiles = ReturnType<typeof createEyeProfiles>;

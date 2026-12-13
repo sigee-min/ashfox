@@ -307,14 +307,7 @@ export const buildWork = (model: CompiledModel, head: CubeNode, size: number) =>
 export const boundsWork = (size: number) => {
   let copied = 0,
     reads = 0;
-  class Entries extends Array<{ x0: number; x1: number; y0: number; y1: number; id: number }> {
-    override slice(start?: number, end?: number) {
-      const result = super.slice(start, end);
-      copied += result.length;
-      return result;
-    }
-  }
-  const items = new Entries();
+  const items: { x0: number; x1: number; y0: number; y1: number; id: number }[] = [];
   for (let i = 0; i < size; i++) {
     const x = (i * 71) % size,
       y = (i * 43) % size;
@@ -329,7 +322,13 @@ export const boundsWork = (size: number) => {
       y1: y + size,
     });
   }
-  const visit = indexEyeBounds(Object.freeze(items));
+  const borrowed = new Proxy(Object.freeze(items), {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && Number.isInteger(Number(key))) copied++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const visit = indexEyeBounds(borrowed);
   const buildReads = reads;
   assert.equal(copied, size);
   for (const x of [0, 1, size / 2, size, 2 * size]) {

@@ -1,5 +1,6 @@
 import {
   checkOverlap,
+  collapsedWindow,
   expandAperture,
   expressionWindow,
   readTiming,
@@ -86,12 +87,7 @@ const readTimes = (
   return { startTime, endTime };
 };
 
-const lowerSchedule = (
-  exp: NonNullable<InstantiatedMotion['expressions']>[number],
-  duration: number,
-  location: Location,
-  diagnostics: AssetDiagnostic[],
-): ExpressionMotionSlotSpec => {
+const scheduleBuilder = (slot: string) => {
   const entries: ExpressionMotionEntry[] = [];
   let paired: ExpressionMotionEntry[] | undefined;
   // Copy the shared prefix only when a stagger first separates the sides.
@@ -100,6 +96,26 @@ const lowerSchedule = (
     entries.push(...first);
     paired?.push(...second);
   };
+  const add = (window: ExpressionMotionEntry) => {
+    entries.push(window);
+    paired?.push(window);
+  };
+  const finish = (): ExpressionMotionSlotSpec =>
+    freeze({
+      slot,
+      entries: freeze(entries),
+      paired: paired ? freeze(paired) : entries,
+    });
+  return { append, add, finish };
+};
+
+const lowerSchedule = (
+  exp: NonNullable<InstantiatedMotion['expressions']>[number],
+  duration: number,
+  location: Location,
+  diagnostics: AssetDiagnostic[],
+): ExpressionMotionSlotSpec => {
+  const { append, add, finish } = scheduleBuilder(exp.slot);
   const spans: Interval[] = [];
   for (const entry of exp.entries) {
     const times = readTimes(entry, location, diagnostics);
@@ -108,8 +124,16 @@ const lowerSchedule = (
     const source = { ...location, span: entry.span };
     if (!entry.aperture) {
       const window = expressionWindow(entry.variant, startTime, endTime, duration);
-      entries.push(window);
-      paired?.push(window);
+      if (collapsedWindow(window)) {
+        addIssue(
+          diagnostics,
+          source,
+          'asset.invalid-motion-key',
+          'Expression ranges must span distinct animation timestamps.',
+        );
+        continue;
+      }
+      add(window);
       spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
       continue;
     }
@@ -126,11 +150,7 @@ const lowerSchedule = (
     if (span) spans.push(span);
   }
   checkOverlap(spans, diagnostics);
-  return freeze({
-    slot: exp.slot,
-    entries: freeze(entries),
-    paired: paired ? freeze(paired) : entries,
-  });
+  return finish();
 };
 
 /** Lower declarative facial expression slots inside an instantiated rig motion. */
