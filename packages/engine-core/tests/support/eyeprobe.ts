@@ -1,3 +1,8 @@
+import assert from 'node:assert/strict';
+import { indexEyeBounds } from '../../src/audit/model/eyeBounds';
+import { surfaceBlocker } from '../../src/audit/model/eyeSurface';
+import { visibleTexel } from '../../src/audit/model/eyeVisibility';
+import { sealCanonicalRgba } from '../../src/textures/textureRecipe/raster';
 import * as expr from '../../src/audit/model/exprAudit';
 import * as eye from '../../src/audit/model/eyeAudit';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
@@ -179,4 +184,86 @@ export const rayCounts = (model: CompiledModel, head: CubeNode, remote: number) 
   const scene = { ...geometry, obbs: [source, ...blockers] };
   eyeFailure(model, { scene, profile: 'creature', findings: createEyeFindings(model, scene) });
   return count;
+};
+
+export const overlappingRays = (model: CompiledModel, head: CubeNode, cube: CubeNode) => {
+  // Equal projections keep ID order through median splits. Only the final cube has ink.
+  const nodes = { ...model.scene.nodes };
+  const chart = cube.faces.north;
+  for (let i = 0; i < 17; i++) {
+    const id = 'layer' + String(i).padStart(2, '0');
+    const face = { ...chart, textureId: i === 16 ? 'mask' : 'clear' };
+    nodes[id] = {
+      ...cube,
+      id,
+      faces: { ...cube.faces, north: face, south: face, east: face, west: face },
+    };
+  }
+  const scene = { ...model.scene, nodes };
+  const geometry = analyzeSceneGeometry(scene, model.textures);
+  const box = geometry.obbs.find((o) => o.nodeId === head.id)!;
+  const binding = geometry.enabledFaces.find(
+    (f) => f.nodeId === head.id && f.direction === 'north',
+  )!;
+  const layers = geometry.obbs.filter((o) => o.nodeId.startsWith('layer'));
+  assert.equal(layers.length, 17);
+  const raster = (bytes: Uint8Array) => ({ width: 4, height: 4, rgba: sealCanonicalRgba(bytes) });
+  const clear = raster(new Uint8Array(64));
+  const bytes = new Uint8Array(64).fill(255);
+  for (const hole of [5, 6, 9, 10]) bytes[hole * 4 + 3] = 0;
+  const mask = raster(bytes);
+  const lookup = (id: string) => (id === 'mask' ? mask : clear);
+  const exact = layers.map((o) => surfaceBlocker(o, o.eyeSurface!, [0, 0, -1], lookup));
+  const indexed = visibleTexel(
+    box,
+    binding,
+    { ...model, scene },
+    { ...geometry, obbs: [box, ...layers] },
+    lookup,
+  )!;
+  return (x: number, y: number) => {
+    const hits = exact.filter((hit) => hit([x, y, -3]));
+    assert.ok(hits.length <= 1);
+    const visible = indexed.visible((3 - x) / 6, (6 - y) / 6) !== undefined;
+    assert.equal(
+      visible,
+      hits.length === 0,
+      JSON.stringify({ rotation: cube.transform.rotation, x, y }),
+    );
+    return visible;
+  };
+};
+
+// Each overlap test reads query.x1 first, including checks at internal nodes.
+export const queryComparisons = (size: number) => {
+  const items = Array.from({ length: size }, (_, i) => ({
+    x0: i * 2,
+    x1: i * 2 + 1,
+    y0: 0,
+    y1: 1,
+  }));
+  const visit = indexEyeBounds(items);
+  let comparisons = 0;
+  for (let i = 0; i < size; i++) {
+    const x = i * 2 + 0.5;
+    const matches: number[] = [];
+    visit(
+      {
+        x0: x,
+        get x1() {
+          comparisons++;
+          return x;
+        },
+        y0: 0,
+        y1: 1,
+      },
+      (item) => {
+        matches.push(item.x0);
+        return false;
+      },
+    );
+    assert.deepEqual(matches, [i * 2]);
+  }
+  assert.ok(comparisons >= size);
+  return comparisons;
 };

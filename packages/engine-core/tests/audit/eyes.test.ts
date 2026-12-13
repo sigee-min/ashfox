@@ -19,6 +19,8 @@ import {
   countDetectors,
   animated,
   rayCounts,
+  overlappingRays,
+  queryComparisons,
 } from '../support/eyeprobe';
 import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
 import { eyeFailure } from '../../src/audit/model/eyeEvidence';
@@ -384,18 +386,30 @@ for (const [x, mirror, offset] of [
 // The central ray travels north. A Y turn swaps the intersected pair of faces.
 const off = { ...chart, enabled: false };
 const roof = { north: off, south: off, east: off, west: off, down: off, up: chart };
+const rotatedCube = (angle: number): CubeNode => ({
+  ...base,
+  kind: 'cube',
+  geometryMode: 'axis-box',
+  inflate: 0,
+  mirror: false,
+  boxUv: false,
+  bounds: { from: [-2, -2, -2], to: [2, 2, 2] },
+  transform: { ...IDENTITY_TRANSFORM, position: [0, 3, -7], rotation: [0, angle, 0] },
+  faces: roof,
+});
+for (const angle of [0, 20, 90, 180, 270]) {
+  const visible = overlappingRays(model, head, {
+    ...rotatedCube(angle),
+    faces: { ...faces, up: off, down: off },
+  });
+  assert.ok(visible(0, 3));
+  assert.ok(!visible(0, 5));
+  for (const x of [-2.001, -2, -1.999, 0, 1.999, 2, 2.001]) {
+    for (const y of [1, 1.001, 2.5, 3, 4.999, 5]) visible(x, y);
+  }
+}
 for (const angle of [0, 90, 180, 270]) {
-  const cube: CubeNode = {
-    ...base,
-    kind: 'cube',
-    geometryMode: 'axis-box',
-    inflate: 0,
-    mirror: false,
-    boxUv: false,
-    bounds: { from: [-2, -2, -2], to: [2, 2, 2] },
-    transform: { ...IDENTITY_TRANSFORM, position: [0, 3, -7], rotation: [0, angle, 0] },
-    faces: roof,
-  };
+  const cube = rotatedCube(angle);
   const clear = (node: CubeNode) => probe(node, 'solid')(0.5, 0.5) !== undefined;
   assert.ok(clear(cube));
   assert.ok(!clear({ ...cube, faces }));
@@ -413,15 +427,12 @@ const owner = geometry.obbs[0]!;
 const profiles = createEyeProfiles(model, geometry);
 assert.equal(profiles.profileFor(owner), profiles.profileFor({ ...owner, nodeId: 'other' }));
 assert.notEqual(profiles.profileFor(owner), createEyeProfiles(model, geometry).profileFor(owner));
-let comparisons = 0;
+
 const details = Array.from({ length: 256 }, (_, i) => ({
   id: String(i),
   color: '#000000',
   alpha: 255,
-  get x() {
-    comparisons++;
-    return (255 - i) * 2;
-  },
+  x: (255 - i) * 2,
   y: 0,
   width: 3,
   height: 2,
@@ -433,7 +444,8 @@ for (let x = 1; x < 512; x += 2)
     profiles.detailsFor(atlas, [x + 1, 2, x, 0]),
     exhaustive.filter((d) => d.x <= x + 1 && d.x + d.width >= x),
   );
-assert.ok(comparisons < details.length * 16);
+
+assert.ok(queryComparisons(512) < 3 * queryComparisons(256));
 assert.ok(rayCounts(model, head, 0) > 0);
 for (const size of [16, 32]) assert.equal(rayCounts(model, head, size), 0);
 assert.equal(rayCounts({ ...model, textures: { [texture.id]: erased } }, head, 0), 0);
