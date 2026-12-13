@@ -255,6 +255,7 @@ model rune_bricks {
     texture atlas {
       density = 1; background = bg; background_alpha = 255;
       palette { bg = #181a1f; base = (#555963, #777c88, #999faa); dark = (#32353d, #484c57, #616673); rune = #48d1ff; }
+      tone painterly;
       stamp glyph { size = (4px, 4px); rect rune { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = rune; } rect rune_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = rune; } }
       chart block box { fill = base; roughness = 0.85; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.25; } pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp glyph { at = (6px, 6px); protect = true; } } }
     }
@@ -339,6 +340,10 @@ model isolated_block {
   const markerCheck = JSON.parse(String(success(run(['check', markerPath])))).result;
   assert.equal(markerCheck.kind, 'model');
   assert.equal(markerCheck.audit.profile, 'block');
+  const depth = markerCheck.audit.pillars
+    .find((pillar: { id: string }) => pillar.id === 'texture')
+    .metrics.find((metric: { id: string }) => metric.id === 'texture.roleDepth');
+  assert.ok(depth.value >= depth.target, depth.detail);
   assert.equal(markerCheck.declarations.outputs.length, 2);
 
   const retiredNode = run(['check', markerPath, '--node', 'root']);
