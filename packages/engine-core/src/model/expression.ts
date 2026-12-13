@@ -397,7 +397,8 @@ const visibilityChannel = (
   return freeze({ id, targetNodeId, property: 'scale' as const, keys: freeze(keys) });
 };
 
-const isSecondFrame = (node: SceneNode) => node.tags?.some((tag) => tag === SECOND_FRAME_TAG);
+export const isSecondFrame = (node: SceneNode) =>
+  node.tags?.some((tag) => tag === SECOND_FRAME_TAG);
 
 const slotTimelines = (
   spec: ExpressionMotionSlotSpec,
@@ -416,6 +417,38 @@ const restVariant = (nodes: readonly SceneNode[], fallback: string) => {
   return active ? (expressionVariantName(active) ?? fallback) : fallback;
 };
 
+const groupSlots = (nodes: Readonly<Record<string, SceneNode>>) => {
+  const groups = new Map<string, SceneNode[]>();
+  for (const node of Object.values(nodes)) {
+    if (!isExpressionVariantNode(node)) continue;
+    const id = expressionSlotName(node);
+    if (id === null) continue;
+    const group = groups.get(id) ?? [];
+    group.push(node);
+    groups.set(id, group);
+  }
+  return groups;
+};
+
+const emitSlotChannels = (
+  channels: Record<string, TransformChannel>,
+  spec: ExpressionMotionSlotSpec,
+  slotNodes: SceneNode[],
+  prefix: string,
+  defaultVariantFallback: string,
+  durationSeconds?: number,
+) => {
+  const fallback = restVariant(slotNodes, defaultVariantFallback);
+  const { first, second } = slotTimelines(spec, fallback, slotNodes);
+  for (const node of slotNodes) {
+    const variant = expressionVariantName(node);
+    if (variant === null) continue;
+    const chId = `${prefix}:${node.id}:scale`;
+    const timeline = isSecondFrame(node) ? second : first;
+    channels[chId] = visibilityChannel(chId, node.id, timeline.get(variant) ?? [], durationSeconds);
+  }
+};
+
 /** Lower declarative `expression <slot>` motion schedules into glTF STEP scale channels. */
 export const compileExpressionChannels = (
   specs: readonly ExpressionMotionSlotSpec[],
@@ -425,27 +458,13 @@ export const compileExpressionChannels = (
   defaultVariantFallback = 'neutral',
 ): Record<string, TransformChannel> => {
   const channels: Record<string, TransformChannel> = Object.create(null);
-  const allNodes = Object.values(nodes).filter(isExpressionVariantNode);
+  const slots = groupSlots(nodes);
   const prefix = clipId ? `expression:${clipId}` : 'expression';
   for (const spec of specs) {
-    const slotNodes = allNodes.filter((n) =>
-      matchesExpressionSlot(expressionSlotName(n), spec.slot),
-    );
-    if (slotNodes.length === 0 || spec.entries.length === 0) continue;
-
-    const fallback = restVariant(slotNodes, defaultVariantFallback);
-    const { first, second } = slotTimelines(spec, fallback, slotNodes);
-    for (const node of slotNodes) {
-      const variant = expressionVariantName(node);
-      if (variant === null) continue;
-      const chId = `${prefix}:${node.id}:scale`;
-      const timeline = isSecondFrame(node) ? second : first;
-      channels[chId] = visibilityChannel(
-        chId,
-        node.id,
-        timeline.get(variant) ?? [],
-        durationSeconds,
-      );
+    if (!spec.entries.length) continue;
+    for (const [slotId, slotNodes] of slots) {
+      if (!matchesExpressionSlot(slotId, spec.slot)) continue;
+      emitSlotChannels(channels, spec, slotNodes, prefix, defaultVariantFallback, durationSeconds);
     }
   }
   return channels;

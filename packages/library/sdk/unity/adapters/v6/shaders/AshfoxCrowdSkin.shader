@@ -13,6 +13,7 @@ Shader "Ashfox/CrowdBatLit"
     Pass
     {
       CGPROGRAM
+      #pragma target 3.5
       #pragma vertex vert
       #pragma fragment frag
       #pragma multi_compile_instancing
@@ -137,15 +138,34 @@ Shader "Ashfox/CrowdBatLit"
       struct appdata { float4 vertex : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; uint4 joints : BLENDINDICES; float4 weights : BLENDWEIGHT; UNITY_VERTEX_INPUT_INSTANCE_ID };
       struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; float3 normal : TEXCOORD1; float3 worldPos : TEXCOORD2; float vSkyExposure : TEXCOORD3; };
       float4 SampleBat(int bone, int off, int row) { return tex2Dlod(_AshfoxBatTex, float4((bone * 3 + off + 0.5) * _AshfoxBatTex_TexelSize.x, (row + 0.5) * _AshfoxBatTex_TexelSize.y, 0, 0)); }
+      // STEP visibility comes from r0. Only a visible-to-hidden edge needs
+      // the incoming sibling's full parent transform from the same panel.
+      int batNextBone(int bone, int r1, float4 fromRow, out float4 toRow) {
+        toRow = fromRow;
+        if (dot(fromRow.xyz, fromRow.xyz) == 0.0) return -1;
+        int candidate = bone;
+        int count = int(_AshfoxBatTex_TexelSize.z) / 3;
+        int last = int(_AshfoxBatTex_TexelSize.w) - 1;
+        for (int i = 0; i < count; i++) {
+          toRow = SampleBat(candidate, 0, r1);
+          if (dot(toRow.xyz, toRow.xyz) > 0.0) return candidate;
+          float4 link = SampleBat(candidate, 0, last);
+          if (link.z != -1.0) break;
+          candidate = int(link.x * 128.0 + link.y * 16384.0);
+          if (candidate == bone || candidate < 0 || candidate >= count) break;
+        }
+        return -1;
+      }
       void AccumBone(int bone, float w, int r0, int r1, float f, float4 p4, float3 n3, inout float3 ap, inout float3 an) {
         if (w <= 0.0) return;
-        // A collapsed joint encodes STEP visibility. Never interpolate its footprint.
         float4 fromRow = SampleBat(bone, 0, r0);
-        float4 toRow = SampleBat(bone, 0, r1);
-        float blend = dot(fromRow.xyz, fromRow.xyz) == 0.0 || dot(toRow.xyz, toRow.xyz) == 0.0 ? 0.0 : f;
+        float4 toRow;
+        int nextBone = batNextBone(bone, r1, fromRow, toRow);
+        float blend = nextBone < 0 ? 0.0 : f;
+        if (nextBone < 0) nextBone = bone;
         float4 c0 = lerp(fromRow, toRow, blend);
-        float4 c1 = lerp(SampleBat(bone, 1, r0), SampleBat(bone, 1, r1), blend);
-        float4 c2 = lerp(SampleBat(bone, 2, r0), SampleBat(bone, 2, r1), blend);
+        float4 c1 = lerp(SampleBat(bone, 1, r0), SampleBat(nextBone, 1, r1), blend);
+        float4 c2 = lerp(SampleBat(bone, 2, r0), SampleBat(nextBone, 2, r1), blend);
         ap += w * float3(dot(c0, p4), dot(c1, p4), dot(c2, p4));
         float3 r0n = c0.xyz * _AshfoxBatNormScale.xyz; float3 r1n = c1.xyz * _AshfoxBatNormScale.xyz; float3 r2n = c2.xyz * _AshfoxBatNormScale.xyz;
         float3 cf0 = cross(r1n, r2n); float3 cf1 = cross(r2n, r0n); float3 cf2 = cross(r0n, r1n);

@@ -1,4 +1,10 @@
-import { checkOverlap, expandAperture, readTiming, type Interval } from './aperture';
+import {
+  checkOverlap,
+  expandAperture,
+  expressionWindow,
+  readTiming,
+  type Interval,
+} from './aperture';
 import { ASSET_BUDGET } from './budgets';
 import { freeze } from '../../../immutable';
 import {
@@ -106,9 +112,9 @@ const lowerSchedule = (
       ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
       : null;
     if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
-    const window = freeze({ startTime, endTime, variant: entry.variant });
     const source = { ...location, span: entry.span };
     if (!entry.aperture) {
+      const window = expressionWindow(entry.variant, startTime, endTime);
       entries.push(window);
       paired.push(window);
       spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
@@ -116,7 +122,15 @@ const lowerSchedule = (
     }
     const timing = readTiming(entry.aperture, source, diagnostics);
     if (!timing) continue;
-    const span = expandAperture(window, timing, entries, paired, source, duration, diagnostics);
+    const span = expandAperture(
+      { startTime, endTime, variant: entry.variant },
+      timing,
+      entries,
+      paired,
+      source,
+      duration,
+      diagnostics,
+    );
     if (span) spans.push(span);
   }
   checkOverlap(spans, diagnostics);

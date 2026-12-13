@@ -340,6 +340,13 @@ const runCrowdChecks = async () => {
     'godot',
     manifest.assets.map((asset) => asset.id),
   ).find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  for (const shader of [fakeShader.vertexShader, csRuntime, gdRuntime]) {
+    assert.match(shader, /batNextBone\(bone, r1, fromRow, toRow\)/);
+    assert.match(shader, /link.x \* 128.0 \+ link.y \* 16384.0/);
+    assert.ok(shader.includes('(candidate, 0, r1)'));
+    assert.ok(shader.includes('(fromRow, toRow, blend)'));
+    for (const row of [1, 2]) assert.ok(shader.includes(`(nextBone, ${row}, r1)`));
+  }
   assert.match(gdRuntime, /func create_crowd\(/);
   assert.match(gdRuntime, /class CrowdHandle:/);
   assert.match(gdRuntime, /Image\.FORMAT_RGBAH/);

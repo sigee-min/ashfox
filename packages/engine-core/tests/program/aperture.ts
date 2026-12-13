@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {
+  bakeModelCrowdBat,
+  float16ToFloat32,
   compileModelGlbBytes,
   evaluateAssetQuality,
   openAssetProject,
@@ -206,5 +208,103 @@ export async function checkApertures() {
       !result.ok && result.diagnostics.some((d) => d.code === code),
       result.ok ? '' : JSON.stringify(result.diagnostics),
     );
+  }
+}
+
+export async function checkSharedSweep(document: ProjectDocument) {
+  checkMovingPanels(document);
+  const [clip] = exported(await compileModelGlbBytes(document));
+  for (const [side, rest] of [
+    ['left', 'amber'],
+    ['right', 'azure'],
+  ] as const) {
+    const prefix = `b/root/head/${side}/eyes/`;
+    const tracks = clip!.tracks.filter((t) => t.id?.startsWith(prefix));
+    assert.equal(tracks.length, 3, JSON.stringify(clip));
+    for (const track of tracks) {
+      assert.equal(track.mode, 'STEP');
+      assert.ok(track.times.every((t, i) => !i || track.times[i - 1]! < t));
+    }
+    const pose = (t: number) => sample(tracks, Math.fround(t)).slice(prefix.length);
+    assert.deepEqual([0, 0.11, 0.13, 0.16, 0.18].map(pose), [
+      rest,
+      'screech',
+      'blink',
+      'screech',
+      rest,
+    ]);
+    assert.deepEqual([0.69, 0.7, 0.71].map(pose), ['screech', 'blink', 'blink']);
+  }
+}
+
+// Translate the head one glTF unit per second so every switch has a moving parent.
+function checkMovingPanels(document: ProjectDocument) {
+  const clip = Object.values(document.animations)[0]!;
+  const channels = Object.values(clip.channels).filter((c) => c.property === 'scale');
+  const move = {
+    id: 'move',
+    targetNodeId: Object.values(clip.channels).find((c) => c.property === 'rotation')!.targetNodeId,
+    property: 'position' as const,
+    keys: [0, 2].map((t) => ({
+      id: String(t),
+      timeSeconds: t,
+      value: [16 * t, 0, 0] as const,
+      interpolation: 'linear' as const,
+    })),
+  };
+  const animated = {
+    ...clip,
+    channels: Object.fromEntries([...channels, move].map((c) => [c.id, c])),
+  };
+  const bat = bakeModelCrowdBat({ ...document, animations: { [clip.id]: animated } }, undefined, {
+    force: true,
+    fps: 10,
+  });
+  assert.ok(bat);
+  verifyPanelFrames(bat, move.targetNodeId);
+}
+
+function verifyPanelFrames(bat: NonNullable<ReturnType<typeof bakeModelCrowdBat>>, headId: string) {
+  const { width, height } = bat.metadata;
+  const view = new DataView(bat.binary.buffer);
+  const row = (bone: number, frame: number) =>
+    [0, 2, 4, 6].map((offset) =>
+      float16ToFloat32(view.getUint16((frame * width + bone * 3) * 8 + offset, true)),
+    );
+  const head = bat.jointIds.indexOf(headId);
+  assert.ok(head >= 0, JSON.stringify([headId, bat.jointIds]));
+  const sampleX = (bone: number, frame: number, f: number) => {
+    const a = row(bone, frame);
+    if (!a[0]) return [0, 0];
+    let next = bone;
+    for (let i = 0; i < bat.jointIds.length && !row(next, frame + 1)[0]; i++) {
+      const [x, y, marker] = row(next, height - 1);
+      assert.equal(marker, -1);
+      next = x! * 128 + y! * 16384;
+      assert.notEqual(next, bone);
+      assert.equal(
+        bat.jointIds[next]!.split('/').slice(0, -1).join('/'),
+        bat.jointIds[bone]!.split('/').slice(0, -1).join('/'),
+      );
+    }
+    const b = row(next, frame + 1);
+    return [0.25, 0.375].map((x) => (a[0]! * x + a[3]!) * (1 - f) + (b[0]! * x + b[3]!) * f);
+  };
+  for (const side of ['left', 'right']) {
+    const bones = bat.jointIds.flatMap((id, i) =>
+      id.startsWith(`b/root/head/${side}/eyes/`) ? [i] : [],
+    );
+    assert.equal(bones.length, 3);
+    for (const frame of [1, 2, 3, 6, 7]) {
+      for (const f of [0, 0.25, 0.5, 0.99]) {
+        const visible = bones.map((b) => sampleX(b, frame, f)).filter(([a, b]) => a !== b);
+        assert.equal(visible.length, 1);
+        const [left, right] = visible[0]!;
+        const skull = sampleX(head, frame, f)[0]! - 0.25;
+        assert.ok(Math.abs(skull - (frame + f) / 10) < 0.001);
+        assert.ok(Math.abs(right! - left! - 0.125) < 0.001);
+        assert.ok(Math.abs(left! - skull - 0.25) < 0.001);
+      }
+    }
   }
 }

@@ -117,15 +117,34 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 vec4 _bat_texel(int bone, int off, int row) {
 	return texelFetch(u_bat_tex, ivec2(bone * 3 + off, row), 0);
 }
+// STEP visibility comes from r0. Only a visible-to-hidden edge needs
+// the incoming sibling's full parent transform from the same panel.
+int batNextBone(int bone, int r1, vec4 fromRow, out vec4 toRow) {
+	toRow = fromRow;
+	if (dot(fromRow.xyz, fromRow.xyz) == 0.0) return -1;
+	int candidate = bone;
+	int count = int(textureSize(u_bat_tex, 0).x) / 3;
+	int last = int(textureSize(u_bat_tex, 0).y) - 1;
+	for (int i = 0; i < count; i++) {
+		toRow = _bat_texel(candidate, 0, r1);
+		if (dot(toRow.xyz, toRow.xyz) > 0.0) return candidate;
+		vec4 link = _bat_texel(candidate, 0, last);
+		if (link.z != -1.0) break;
+		candidate = int(link.x * 128.0 + link.y * 16384.0);
+		if (candidate == bone || candidate < 0 || candidate >= count) break;
+	}
+	return -1;
+}
 void _bat_accum(int bone, float w, int r0, int r1, float f, vec4 p4, vec3 n3, inout vec3 ap, inout vec3 an) {
 	if (w <= 0.0) return;
-	// A collapsed joint encodes STEP visibility. Never interpolate its footprint.
 	vec4 fromRow = _bat_texel(bone, 0, r0);
-	vec4 toRow = _bat_texel(bone, 0, r1);
-	float blend = dot(fromRow.xyz, fromRow.xyz) == 0.0 || dot(toRow.xyz, toRow.xyz) == 0.0 ? 0.0 : f;
+	vec4 toRow;
+	int nextBone = batNextBone(bone, r1, fromRow, toRow);
+	float blend = nextBone < 0 ? 0.0 : f;
+	if (nextBone < 0) nextBone = bone;
 	vec4 c0 = mix(fromRow, toRow, blend);
-	vec4 c1 = mix(_bat_texel(bone, 1, r0), _bat_texel(bone, 1, r1), blend);
-	vec4 c2 = mix(_bat_texel(bone, 2, r0), _bat_texel(bone, 2, r1), blend);
+	vec4 c1 = mix(_bat_texel(bone, 1, r0), _bat_texel(nextBone, 1, r1), blend);
+	vec4 c2 = mix(_bat_texel(bone, 2, r0), _bat_texel(nextBone, 2, r1), blend);
 	ap += w * vec3(dot(c0, p4), dot(c1, p4), dot(c2, p4));
 	vec3 r0n = c0.xyz * u_bat_norm_scale; vec3 r1n = c1.xyz * u_bat_norm_scale; vec3 r2n = c2.xyz * u_bat_norm_scale;
 	vec3 cf0 = cross(r1n, r2n); vec3 cf1 = cross(r2n, r0n); vec3 cf2 = cross(r0n, r1n);

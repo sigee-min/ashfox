@@ -33,6 +33,18 @@ export const readTiming = (
   return { close, reopen, stagger, stages: input.stages };
 };
 
+// Discrete keys and generated windows must share the same STEP time grid.
+export const expressionWindow = (
+  variant: string,
+  start: number,
+  end: number | null,
+): ExpressionMotionEntry =>
+  freeze({
+    variant,
+    startTime: Math.fround(start),
+    endTime: end === null ? null : Math.fround(end),
+  });
+
 // Invert cosine easing at equal aperture increments. The end of each
 // half-open interval is the next interval's exact Float32 start in glTF.
 const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number) => {
@@ -42,7 +54,7 @@ const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number) =>
   const boundary = (i: number) => Math.acos(1 - (2 * i) / stages.length) / Math.PI;
   const windows: ExpressionMotionEntry[] = [];
   const add = (variant: string, a: number, b: number) => {
-    windows.push(freeze({ variant, startTime: Math.fround(a), endTime: Math.fround(b) }));
+    windows.push(expressionWindow(variant, a, b));
   };
   stages.forEach((v, i) =>
     add(
