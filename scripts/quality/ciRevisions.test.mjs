@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { revisions, revisionGraphs } from './ciRevisions.mjs';
 import { planDigest, validatePlan, formatPlanOutput } from './ciContract.mjs';
 import { prepare } from './ciPlan.mjs';
-import { selectTestUnits } from './ciTestClosure.mjs';
+import { buildTestClosureIndex, selectTestUnits } from './ciTestClosure.mjs';
 import timings from '../tests/unitTimings.js';
 
 const root = mkdtempSync(path.join(tmpdir(), 'ci-revisions-'));
@@ -40,6 +40,18 @@ try {
       },
     }),
   );
+  const wire = { kind: 'engine', id: 'packages/engine-core/tests/export/gamewire.test.ts' };
+  const native = 'packages/engine-core/tests/support/nativewire/native.ts';
+  const launch = "import {spawnSync} from 'node:child_process'; spawnSync('godot', ['--version']);";
+  const resolveWire = () => buildTestClosureIndex(root).resolveUnit(wire, {});
+  write(wire.id, "import '../support/nativewire/native';");
+  write(native, launch);
+  assert.equal(resolveWire().always, false);
+  write(native, launch + "import fs from 'node:fs'; fs.readFileSync(process.argv[2]);");
+  assert.equal(resolveWire().always, true);
+  write(native, launch + "import './extra';");
+  write('packages/engine-core/tests/support/nativewire/extra.ts', launch);
+  assert.equal(resolveWire().always, true);
   const old = 'packages/example/source.ts';
   const next = 'packages/other/new.ts';
   write(old, 'export const sample = 1;');

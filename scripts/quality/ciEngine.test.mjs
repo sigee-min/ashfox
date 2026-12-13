@@ -124,27 +124,46 @@ function expectShard(file, engineFiles, cliFiles, tools = {}, count) {
     })),
     file,
   );
+  return ids;
 }
-const runtimeTools = { cli: true, native: true };
+const runtimeTools = { cli: true };
+const gamewire = engine('export/gamewire');
+const wire = index.resolveUnit(makeUnit('engine', gamewire), realGroups);
+assert.equal(wire.always, false);
+for (const file of [
+  'packages/engine-core/tests/export/fixtures/gamewire/Wet.cs',
+  'packages/engine-core/tests/export/fixtures/gamewire/UnityStubs.cs',
+  'packages/engine-core/tests/export/fixtures/gamewire/wet.gd',
+  'docs/showcase/assets/models/tideline_heron.ashfox',
+  'packages/library/sdk',
+])
+  assert.ok(wire.dataRoots.has(file), file);
 expectShard(
   'packages/engine-core/src/animation/ik2bone.ts',
   [direct.slice(7), ...scans],
   animationCli,
   runtimeTools,
-  103,
+  102,
 );
-expectShard(leaf, scans, [...animationCli, cli('replaytime')], runtimeTools, 102);
-expectShard('apps/cli/src/commands/usage.ts', [], [cli('sourcediag')], runtimeTools, 78);
+expectShard(leaf, scans, [...animationCli, cli('replaytime')], runtimeTools, 101);
+const usage = expectShard(
+  'apps/cli/src/commands/usage.ts',
+  [],
+  [cli('sourcediag')],
+  runtimeTools,
+  77,
+);
+assert.ok(!usage.includes('engine:' + gamewire));
 expectShard(
   'packages/render-core/src/observation/modelRender.ts',
   [engine('project/worldssr')],
   [cli('replaytime')],
   runtimeTools,
-  61,
+  60,
 );
 const testReader = engine('export/worldmodelprop');
 expectShard(cli('gtao'), [testReader], [cli('gtao')], { chrome: true });
-expectShard(engine('export/gamewire'), [engine('export/gamewire'), testReader], [], {
+expectShard(gamewire, [gamewire, testReader], [], {
   native: true,
 });
 expectShard(cli('showcasecapture'), [testReader], [cli('worldshot')]);

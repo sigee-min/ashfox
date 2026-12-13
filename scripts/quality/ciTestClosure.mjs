@@ -67,11 +67,37 @@ const readWorkspaceEntries = (root) => {
   );
 };
 
-const hasDescendantLauncher = (modules, eager) => {
+// Gamewire runs generated SDKs and copied fixtures in temporary projects.
+// Its compiler uses the asset-build worker entrypoints. Keep every other
+// launcher conservative, including new ones in the same test closure.
+const workerRoot = 'packages/asset-build/src/node';
+const wireLaunchers = new Set([
+  'packages/engine-core/tests/support/nativewire/native.ts',
+  ...[
+    'diskCache',
+    'job',
+    'workerTask',
+    'worldChunkPool',
+    'configuration',
+    'workerPool',
+    'workerCore',
+    'workerNonWorld',
+    'workerWorld',
+  ].map((name) => `${workerRoot}/${name}.ts`),
+]);
+
+const descendantScope = (root, modules, eager, entry) => {
+  let bounded = false;
   for (const file of eager) {
-    if (modules.get(file)?.canLaunchDescendant) return true;
+    if (!modules.get(file)?.canLaunchDescendant) continue;
+    if (
+      entry !== 'packages/engine-core/tests/export/gamewire.test.ts' ||
+      !wireLaunchers.has(toRepoRel(file, root))
+    )
+      return 'unknown';
+    bounded = true;
   }
-  return false;
+  return bounded ? 'wire' : null;
 };
 
 const scanDependencies = ({ root, getScan, closure, relFiles, dataRoots }, initial) => {
@@ -103,9 +129,10 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
     const { eager } = closure;
     const relFiles = new Set(unit.kind === 'capture' ? [`${CAPTURE_DIR}/captureGroups.json`] : []);
     const dataRoots = new Set();
-    const initial =
-      closure.hasDynamicSpecifier ||
-      (unit.kind === 'engine' && hasDescendantLauncher(graphIndex.modules, eager));
+    const descendants =
+      unit.kind === 'engine' && descendantScope(root, graphIndex.modules, eager, relEntry);
+    if (descendants === 'wire') dataRoots.add(workerRoot);
+    const initial = closure.hasDynamicSpecifier || descendants === 'unknown';
     const scan = scanDependencies({ root, getScan, closure, relFiles, dataRoots }, initial);
     const fixtures = [...relFiles].filter((file) => file.includes('/tests/'));
     let always = scan.always;
@@ -117,7 +144,16 @@ const unitResolver = ({ root, cliFiles, cliEager, cliClosures, graphIndex, getSc
     }
     const opaqueReads =
       closure.opaqueReads || (scan.spawnsCli && cliClosures.some((item) => item.opaqueReads));
-    unitCache.set(key, { entry, files: relFiles, dataRoots, always, eager, fixtures, opaqueReads });
+    unitCache.set(key, {
+      entry,
+      files: relFiles,
+      dataRoots,
+      always,
+      eager,
+      fixtures,
+      opaqueReads,
+      descendants,
+    });
     return unitCache.get(key);
   };
 };
