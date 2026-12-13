@@ -172,7 +172,10 @@ func verify_grade(runtime: AshfoxRuntime, data: Dictionary, glb: bool, field: St
 	var params := effect.parameters.to_float32_array()
 	var exposure: Dictionary = doc.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
 	var ev := float(look.exposureEv if glb else exposure.get("targetEv", doc.atmosphere.exposureEv))
-	check(params == PackedFloat32Array(grade.coolRgb + [grade.contrast] + grade.warmRgb + [grade.saturation, ev, 0, 0, 0]), "resolved neutral grade parameters")
+	var bloom: Dictionary = look.bloom if glb else doc.atmosphere.bloom
+	var post := [grade.saturation, ev, bloom.threshold, bloom.intensity, world.quality_budget().bloomMips]
+	check(params == PackedFloat32Array(grade.coolRgb + [grade.contrast] + grade.warmRgb + post), "resolved neutral grade parameters")
+	check(not host.environment.glow_enabled, "no glow after grading")
 	world.dispose()
 	check(host.compositor == original, "restore original compositor")
 	host.free()

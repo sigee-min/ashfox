@@ -6,7 +6,7 @@ import {
 } from '../../../library/sdk/three/core/worldGradeLut';
 import type { ResolvedLook } from '../../../library/sdk/spec/look';
 import { WORLD_GRADE_FRAGMENT_GLSL } from '../../src/exports/worldSdk';
-import { evaluateKernel } from '../support/glslkernel';
+import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 
 type Grade = ResolvedLook['grade'];
 const luma = (c: number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
@@ -99,7 +99,52 @@ function native(source: string) {
     );
 }
 
-export function verifyGrade(unity: string, godot: string) {
+function verifyBloom(unity: string, godot: string, runtime: string) {
+  const threshold = Number(/BloomThreshold = ([\d.]+)f/.exec(runtime)?.[1]);
+  assert.equal(threshold, 1.25);
+  assert.match(
+    runtime,
+    /"_AshfoxBloom", new Vector4\(AshfoxSdkTuning.BloomThreshold,\s+AshfoxSdkTuning.BloomStrength/,
+  );
+  assert.match(runtime, /Universal\.Bloom", c => SetParamValue\(c, "intensity", 0f\)/);
+  const white = [255, 255, 255] as const;
+  const grade = { coolRgb: white, warmRgb: white, saturation: 1, contrast: 1 };
+  for (const source of [unity, godot]) {
+    const emitter = [8, 8, 8];
+    const extract = (rgb: number[]): GlslValue =>
+      evaluateKernel(source.replaceAll('float3', 'vec3'), 'extractBloom', [rgb, threshold]);
+    const compressed = native(source)(emitter, grade);
+    assert.ok(compressed.every((value) => value > 0.99 && value < 1));
+    assert.deepEqual(extract(compressed), [0, 0, 0]);
+    assert.deepEqual(extract(emitter), [6.75, 6.75, 6.75]);
+    assert.equal(source.match(/\bdisplayLinear\(/g)?.length, 2);
+  }
+  assert.match(
+    unity,
+    /hdr = SAMPLE_TEXTURE2D_X\([^;]+;\s+sum \+= weight \* extractBloom\(hdr, _AshfoxBloom\.x\)/,
+  );
+  assert.match(
+    unity,
+    /hdr = src\.rgb \+ bloomAt\(i\.texcoord\);\s+return float4\(displayLinear\(hdr,/,
+  );
+  assert.match(godot, /step < levels\s+var dst := step \+ 1 if down else 2 \* levels - step - 1/);
+  assert.match(
+    godot,
+    /values\[11\] = dst if down else -dst[\s\S]*?compute_list_add_barrier\(commands\)/,
+  );
+  assert.match(
+    godot,
+    /hdr = imageLoad\(source,[^;]+;\s+sum \+= params\.post\.w == 1\.0 \? extractBloom\(hdr, params\.post\.y\)/,
+  );
+  assert.match(godot, /imageStore\(frame,p,vec4\(downsample\(p\),0\.0\)\);\s+return;/);
+  assert.match(
+    godot,
+    /hdr = src\.rgb;\s+if \(params\.post\.z > 0\.0\) hdr \+= params\.post\.z \* upsample\(p\);\s+vec3 c = displayLinear\(hdr,/,
+  );
+}
+
+export function verifyGrade(unity: string, godot: string, runtime: string) {
+  verifyBloom(unity, godot, runtime);
   const kernels = [native(unity), native(godot)];
   for (const source of [unity, godot]) {
     assert.match(source, /hdr \* exp2\(ev\)/);

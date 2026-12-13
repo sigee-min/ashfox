@@ -26,7 +26,8 @@ before presentation. Keep a single display transfer.
   `configure_world_atmosphere`. Its compositor grades resolved HDR color after
   transparency. Unity and Godot supply the display transfer at presentation.
 
-Leave other tone mappers and additional color adjustments disabled. Rebuild
+Both native adapters extract and composite bloom in linear HDR before grading.
+Keep URP Bloom, Godot Glow, other tone mappers and extra color adjustments disabled. Rebuild
 models and SDKs together. Lit painterly surfaces vary the albedo of unprotected
 ramps. Occlusion stays in ORM. Explicit PBR settings take precedence over whole
 chart tokens such as `steel`. A chart named `blade` alone uses neutral defaults.

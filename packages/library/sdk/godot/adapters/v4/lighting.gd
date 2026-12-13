@@ -69,12 +69,7 @@
 		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 		env.tonemap_exposure = 1.0
 		env.adjustment_enabled = false
-		env.glow_enabled = _tier.bloomMips > 0 and _look.bloom.intensity > 0
-		env.glow_intensity = _look.bloom.intensity
-		env.glow_hdr_threshold = _look.bloom.threshold
-		env.glow_normalized = true
-		for level in range(7):
-			env.set_glow_level(level, 1.0 if level < _tier.bloomMips else 0.0)
+		env.glow_enabled = false
 		var ao := float(_tier.gtaoScale)
 		env.ssao_enabled = ao > 0
 		env.ssil_enabled = ao > 0

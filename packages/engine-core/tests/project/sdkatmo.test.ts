@@ -44,7 +44,11 @@ const run = async (): Promise<void> => {
     assert.match(skySrc, /ashfoxHgPhase\(/, `${name} sky shader implements Mie HG phase`);
   }
 
-  verifyGrade(sdks.unity.find((f) => f.fileName === 'AshfoxWorldGrade.shader')!.content, gdRuntime);
+  verifyGrade(
+    sdks.unity.find((f) => f.fileName === 'AshfoxWorldGrade.shader')!.content,
+    gdRuntime,
+    csRuntime,
+  );
   assert.match(threeTs, /createAshfoxWorldAtmosphere/);
   assert.match(threeTs, /createAshfoxWorldPost/);
   assert.doesNotMatch(threeTs, /EffectComposer|GTAOPass|UnrealBloomPass|OutputPass/);
@@ -75,9 +79,8 @@ const run = async (): Promise<void> => {
     gdRuntime,
     /var ao := float\(_tier.gtaoScale\)\s+env.ssao_enabled = ao > 0\s+env.ssil_enabled = ao > 0/,
   );
-  assert.match(gdRuntime, /env.glow_intensity = _look.bloom.intensity/);
-  assert.match(gdRuntime, /env.glow_hdr_threshold = _look.bloom.threshold/);
-  assert.match(gdRuntime, /level < _tier.bloomMips/);
+  assert.match(gdRuntime, /env\.glow_enabled = false/);
+  assert.match(gdRuntime, /ev, _look\.bloom\.threshold, _look\.bloom\.intensity, _tier\.bloomMips/);
   assert.match(gdRuntime, /env\.tonemap_exposure = 1\.0\s+env\.adjustment_enabled = false/);
   assert.doesNotMatch(gdRuntime, /adjustment_(?:contrast|saturation|color_correction)/);
   assert.match(gdRuntime, /WorldGrade\.new\(_grade_parameters\(\)\)/);

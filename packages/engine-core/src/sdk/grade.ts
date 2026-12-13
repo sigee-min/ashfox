@@ -24,5 +24,10 @@ ${section('grade')}
 }
 ${vector} displayLinear(${vector} hdr, ${vector} cool, ${vector} warm, float saturation, float contrast, float ev) {
  return neutralGrade(clamp(hdr * exp2(ev), 0.0, 128.0),gradeTint(cool),gradeTint(warm),saturation,contrast);
+}
+${vector} extractBloom(${vector} rgb, float threshold) {
+ rgb = max(rgb, 0.0);
+ float luma = dot(rgb, ${vector}(0.2126, 0.7152, 0.0722));
+ return rgb * (max(luma - threshold, 0.0) / max(luma, 0.0001));
 }`;
 }

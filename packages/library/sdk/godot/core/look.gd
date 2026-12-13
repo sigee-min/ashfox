@@ -93,7 +93,7 @@
 		return PackedFloat32Array([
 			cool[0], cool[1], cool[2], grade.contrast,
 			warm[0], warm[1], warm[2], grade.saturation,
-			ev, 0, 0, 0
+			ev, _look.bloom.threshold, _look.bloom.intensity, _tier.bloomMips
 		]).to_byte_array()
 
 	func _resolve_active_stage() -> Dictionary:

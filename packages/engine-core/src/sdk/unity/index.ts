@@ -105,6 +105,12 @@ const injectPointPolicy = (runtime: string): string => {
   );
 };
 
+const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =>
+  [
+    unitySection(source, 'adapter-world', `adapter world in ${adapterFileName(major)}`),
+    readSdkAdapterFile('unity', major, 'WorldPost.cs'),
+  ].join('\n');
+
 const composeUnityRuntime = (
   major: SdkMajor<'unity'>,
   crowdShader: string,
@@ -155,7 +161,7 @@ const composeUnityRuntime = (
   runtime = injectRequiredMarker(
     runtime,
     '        // @ashfox:adapter-world',
-    unitySection(adapterSrc, 'adapter-world', `adapter world in ${adapterFile}`),
+    composeWorldAdapter(major, adapterSrc),
     'ManifestAndStream.cs',
   );
   return injectRequiredMarker(
