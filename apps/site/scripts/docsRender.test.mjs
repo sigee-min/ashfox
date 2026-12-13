@@ -425,7 +425,7 @@ const assertQueryLinkHtml = (doc) => {
       ? `href="${b}#unit-types">frag</a> href="${b}?mode=one">qonly</a> href="${b}?mode=one#unit-types">qfrag</a> href="${b}?hash=%23&q=%3F#unit-types">enc</a> href="${b}?hash=%23&q=%3F">encq</a> href="${b}?a=1?b=2#unit-types">litq</a> href="${b}#unit-types-extra-1">fragq</a> href="${b}?mode=one#unit-types">ref</a> src="${b}?mode=one#unit-types"`.split(
           ' ',
         )
-      : `href="${doc.locale.prefix}/docs/?tab=cli#start">back</a> href="/docs/showcase/assets/models/tideline_heron.ashfox?v=1#top">show</a> href="https://example.com/b.md?mode=one#Head">ext</a> href="/docs/target/?mode=one#Unit%20Types">root</a> href="?mode=one#Head">q</a> href="?hash=%23&q=%3F">qenc</a> href="#Units">f</a> href="diagram.png?from=target.md#top">asset</a>`.split(
+      : `href="${doc.locale.prefix}/docs/?tab=cli#start">back</a> href="/showcase/assets/models/tideline_heron.ashfox?v=1#top">show</a> href="https://example.com/b.md?mode=one#Head">ext</a> href="/docs/target/?mode=one#Unit%20Types">root</a> href="?mode=one#Head">q</a> href="?hash=%23&q=%3F">qenc</a> href="#Units">f</a> href="diagram.png?from=target.md#top">asset</a>`.split(
           ' ',
         );
   for (const snippet of checks) assert.ok(doc.html.includes(snippet), snippet);
