@@ -1,11 +1,12 @@
 import {
   decodePngBytesRgba,
   encodeCanonicalPng,
+  extendPaddedAtlas,
   packMaxRectsAtlas,
   wrapCanonicalRgba,
   type AtlasPlacement,
 } from '@ashfox/engine-core/exports/atlas';
-import { compareText } from '@ashfox/internal-contracts';
+import { compareText, nextPow2 } from '@ashfox/internal-contracts';
 
 export const PACK_ATLAS_MIN_SIZE = 16;
 
@@ -64,4 +65,24 @@ export const packPaddedRects = (
     .map(([id, p]) => ({ id, ...p }))
     .sort((a, b) => compareText(a.id, b.id));
   return { width: layout.width, height: layout.height, slots };
+};
+
+/** Attempt each remaining slot once, then compact the selected set once if possible. */
+export const fillPaddedPage = (
+  prefix: PackedRects,
+  tail: readonly { readonly id: string; readonly width: number; readonly height: number }[],
+  pad: number,
+  maxDim: number,
+): PackedRects => {
+  const added = extendPaddedAtlas(prefix.slots, tail, pad, maxDim);
+  if (!added.length) return prefix;
+  const slots = [...prefix.slots, ...added];
+  const compact = packPaddedRects(slots, pad, maxDim);
+  if (compact) return compact;
+  let { width, height } = prefix;
+  for (const slot of added) {
+    width = Math.max(width, nextPow2(slot.x + slot.width + pad, PACK_ATLAS_MIN_SIZE));
+    height = Math.max(height, nextPow2(slot.y + slot.height + pad, PACK_ATLAS_MIN_SIZE));
+  }
+  return { width, height, slots };
 };

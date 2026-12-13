@@ -11,7 +11,7 @@ export {
   readPngBytesDimensions,
   validatePngBytes,
 } from '../audit/raster/pngDecode';
-export { packMaxRectsAtlas } from '../textures/atlas/maxRects';
+export { extendPaddedAtlas, maxAtlasPageSize, packMaxRectsAtlas } from '../textures/atlas/maxRects';
 export type { AtlasPlacement } from '../textures/atlas/contract';
 export {
   blitAtlasAuxChannel,

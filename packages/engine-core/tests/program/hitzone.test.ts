@@ -1,3 +1,4 @@
+import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { DEFAULT_WORKSPACE_LIMITS as limits } from '../../src/project/workspace/limits';
 import {
   emitModelVariants,
@@ -341,6 +342,25 @@ const runAsync = async (): Promise<void> => {
     'variant elaboration must pass damageState in memory without injecting DSL text',
   );
 
+  const grouped = variantSrc
+    .replace('state = damaged;', 'state = (damaged);')
+    .replace('"vfx.splinter"', '("vfx.splinter")');
+  assert.deepEqual(elaborateModelVariants(grouped), elaborated);
+  for (const mark of ['{', '}', ';', '(']) {
+    const result = elaborateModelVariants(
+      grouped.replace('state = intact;', 'state = intact; break_sound = "' + mark + '";'),
+    );
+    assert.deepEqual(
+      result.map((v) => v.variantId),
+      ['intact', 'damaged', 'destroyed'],
+    );
+    assert.equal(result[0]?.damageState?.breakSound, mark);
+    assert.deepEqual(result.slice(1), elaborated.slice(1));
+  }
+  const invalid = grouped.replace('(damaged)', 'broken');
+  const [error] = parseAssetSource(invalid, 'main.ashfox').diagnostics;
+  assert.equal(error?.code, 'asset.invalid-damage-state');
+  assert.equal(error?.span.start.offset, invalid.indexOf('broken'));
   const path = 'assets/models/main.ashfox';
   const matrix = (count: number) =>
     HITZONE_MODEL.replace(

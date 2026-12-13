@@ -1,15 +1,21 @@
 import { blitAtlasAuxChannel, blitPaddedRgba } from '@ashfox/engine-core/exports/atlas';
 import { clamp01, compareText } from '@ashfox/internal-contracts';
 import { BuildFailure, type Artifact } from '../../bundle/contract';
-import { parseGlb, type GlbJson, type GlbPrimitive } from './glbCodec';
+import { parseGlb, type GlbJson } from './glbCodec';
 import {
   decodePackPng,
   encodePackPng,
+  fillPaddedPage,
   packPaddedRects,
   type DecodedPng,
   type PackedRect,
 } from './raster';
-import { inspectPropMaterials, type EligibleMaterial } from './worldInspect';
+import {
+  createAtlasInspection,
+  inspectPropMaterials,
+  type AtlasInspection,
+  type EligibleMaterial,
+} from './worldInspect';
 import {
   finalizeGlbTarget,
   rewritePropGlbInPlace,
@@ -57,30 +63,6 @@ const isStaticPropGlb = (
 ): boolean => {
   if (propPaths) return propPaths.has(file.path);
   return !(gltf.skins?.length ?? 0) && !(gltf.animations?.length ?? 0);
-};
-
-const addPrimMat = (
-  map: Map<number, GlbPrimitive[]>,
-  matIdx: number | undefined,
-  prim: GlbPrimitive,
-): void => {
-  if (matIdx === undefined) return;
-  const list = map.get(matIdx) ?? [];
-  if (!list.includes(prim)) list.push(prim);
-  map.set(matIdx, list);
-};
-
-const groupPrimitivesByMaterial = (gltf: GlbJson): Map<number, GlbPrimitive[]> => {
-  const map = new Map<number, GlbPrimitive[]>();
-  for (const mesh of gltf.meshes ?? []) {
-    for (const prim of mesh.primitives) {
-      addPrimMat(map, prim.material, prim);
-      for (const mapping of prim.extensions?.KHR_materials_variants?.mappings ?? []) {
-        addPrimMat(map, mapping.material, prim);
-      }
-    }
-  }
-  return map;
 };
 
 const collectFilterGroups = (eligible: readonly EligibleMaterial[]) => {
@@ -174,12 +156,13 @@ const resolveAtlasPaths = (
   };
 };
 
+const slotRect = (s: AtlasSlotData) => ({
+  id: s.slotKey,
+  width: s.base.width,
+  height: s.base.height,
+});
 const tryPackSlotList = (list: readonly AtlasSlotData[], padding: number, maxAtlasSize: number) =>
-  packPaddedRects(
-    list.map((s) => ({ id: s.slotKey, width: s.base.width, height: s.base.height })),
-    padding,
-    maxAtlasSize,
-  );
+  packPaddedRects(list.map(slotRect), padding, maxAtlasSize);
 
 const slotPaddedArea = (s: AtlasSlotData, padding: number): number =>
   (s.base.width + padding * 2) * (s.base.height + padding * 2);
@@ -193,11 +176,12 @@ const maxPrefixFit = (
   readonly count: number;
   readonly packed: NonNullable<ReturnType<typeof tryPackSlotList>>;
 } | null => {
-  const prefixArea = new Float64Array(candidates.length + 1);
+  let area = 0;
   let maxBudgetIdx = 0;
-  for (let i = 0; i < candidates.length; i += 1) {
-    prefixArea[i + 1] = prefixArea[i]! + slotPaddedArea(candidates[i]!, padding);
-    if (prefixArea[i + 1]! <= maxArea) maxBudgetIdx = i + 1;
+  for (const slot of candidates) {
+    area += slotPaddedArea(slot, padding);
+    if (area > maxArea) break;
+    maxBudgetIdx++;
   }
   let lo = 1;
   let hi = maxBudgetIdx;
@@ -222,35 +206,23 @@ const packFittingSlots = (
   padding: number,
   maxAtlasSize: number,
 ) => {
-  const candidates = slotList
-    .filter(
-      (s) =>
-        s.base.width + padding * 2 <= maxAtlasSize && s.base.height + padding * 2 <= maxAtlasSize,
-    )
-    .sort((a, b) => compareText(a.slotKey, b.slotKey));
+  const candidates = [...slotList].sort((a, b) => compareText(a.slotKey, b.slotKey));
   if (candidates.length < 2) return null;
   const maxArea = maxAtlasSize * maxAtlasSize;
   const totalArea = candidates.reduce((sum, s) => sum + slotPaddedArea(s, padding), 0);
   if (totalArea <= maxArea) {
     const full = tryPackSlotList(candidates, padding, maxAtlasSize);
-    if (full) return { used: candidates, packed: full };
+    if (full) return full;
   }
   const prefix = maxPrefixFit(candidates, padding, maxAtlasSize, maxArea);
-  const fitted: AtlasSlotData[] = prefix ? candidates.slice(0, prefix.count) : [];
-  let usedArea = fitted.reduce((sum, s) => sum + slotPaddedArea(s, padding), 0);
-  let bestPacked = prefix?.packed ?? null;
-  for (let i = fitted.length; i < candidates.length; i += 1) {
-    const item = candidates[i]!;
-    const area = slotPaddedArea(item, padding);
-    if (usedArea + area > maxArea) continue;
-    const trial = tryPackSlotList([...fitted, item], padding, maxAtlasSize);
-    if (trial) {
-      fitted.push(item);
-      usedArea += area;
-      bestPacked = trial;
-    }
-  }
-  return fitted.length >= 2 && bestPacked ? { used: fitted, packed: bestPacked } : null;
+  if (!prefix) return null;
+  const packed = fillPaddedPage(
+    prefix.packed,
+    candidates.slice(prefix.count).map(slotRect),
+    padding,
+    maxAtlasSize,
+  );
+  return packed.slots.length >= 2 ? packed : null;
 };
 
 const buildSingleFilterAtlas = (
@@ -258,13 +230,13 @@ const buildSingleFilterAtlas = (
   slotMap: ReadonlyMap<string, AtlasSlotData>,
   idx: number,
   options: WorldPropAtlasOptions,
+  inspection: AtlasInspection,
   occupiedLower: Set<string>,
 ): { readonly atlas: BuiltWorldAtlas; readonly artifacts: Artifact[] } | null => {
-  const padding = options.padding ?? 2;
-  const maxAtlasSize = options.maxAtlasSize ?? 2048;
-  const fit = packFittingSlots([...slotMap.values()], padding, maxAtlasSize);
-  if (!fit) return null;
-  const { used: slotList, packed } = fit;
+  const { padding, maxAtlasSize } = inspection;
+  const packed = packFittingSlots([...slotMap.values()], padding, maxAtlasSize);
+  if (!packed) return null;
+  const slotList = packed.slots.map((s) => slotMap.get(s.id)!);
   const hasMr = slotList.some((s) => s.mr !== undefined);
   const hasNormal = slotList.some((s) => s.normal !== undefined);
   const baseRgba = new Uint8Array(packed.width * packed.height * 4);
@@ -278,7 +250,7 @@ const buildSingleFilterAtlas = (
     blitPaddedRgba(
       baseRgba,
       packed.width,
-      decodeSlotImage(base).rgba,
+      (inspection.pixels(base.hash) ?? decodeSlotImage(base)).rgba,
       base.width,
       base.height,
       rect.x,
@@ -312,6 +284,7 @@ const buildSingleFilterAtlas = (
 
 const buildGroupAtlases = (
   eligible: readonly EligibleMaterial[],
+  inspection: AtlasInspection,
   options: WorldPropAtlasOptions,
   occupiedLower: Set<string>,
 ): {
@@ -322,7 +295,14 @@ const buildGroupAtlases = (
   const textures: Artifact[] = [];
   let pageIdx = 0;
   for (const [filter, slotMap] of collectFilterGroups(eligible)) {
-    const built = buildSingleFilterAtlas(filter, slotMap, pageIdx, options, occupiedLower);
+    const built = buildSingleFilterAtlas(
+      filter,
+      slotMap,
+      pageIdx,
+      options,
+      inspection,
+      occupiedLower,
+    );
     if (!built) continue;
     atlases.set(filter, built.atlas);
     textures.push(...built.artifacts);
@@ -345,11 +325,6 @@ const emptyResult = (files: readonly Artifact[]): WorldPropAtlasResult => ({
     hasNormalAtlas: false,
   },
 });
-
-const inspectEligibleFromProps = (props: readonly PropRewriteTarget[]): EligibleMaterial[] =>
-  props.flatMap((prop, propIndex) =>
-    inspectPropMaterials(prop, propIndex, groupPrimitivesByMaterial(prop.gltf)),
-  );
 
 const collectCandidateProps = (
   files: readonly Artifact[],
@@ -406,6 +381,22 @@ const buildMaterialPlans = (
   return planByProp;
 };
 
+const prepareAtlases = (
+  props: readonly PropRewriteTarget[],
+  allFilePaths: readonly string[],
+  options: WorldPropAtlasOptions,
+) => {
+  const inspection = createAtlasInspection(options.padding ?? 2, options.maxAtlasSize ?? 2048);
+  try {
+    const eligible = props.flatMap((prop, index) => inspectPropMaterials(prop, index, inspection));
+
+    const occupiedLower = new Set(allFilePaths.map((p) => p.toLowerCase()));
+    return { eligible, ...buildGroupAtlases(eligible, inspection, options, occupiedLower) };
+  } finally {
+    inspection.clear();
+  }
+};
+
 /**
  * In-memory static-prop atlas pass operating directly on pre-parsed `PropRewriteTarget` records
  * without re-encoding GLB containers.
@@ -418,10 +409,7 @@ export const packSharedWorldPropAtlasInPlace = (
   if (options.enabled === false || props.length < 2) {
     return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
   }
-  const eligible = inspectEligibleFromProps(props);
-  if (eligible.length < 2) return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
-  const occupiedLower = new Set(allFilePaths.map((p) => p.toLowerCase()));
-  const { atlases, textures } = buildGroupAtlases(eligible, options, occupiedLower);
+  const { eligible, atlases, textures } = prepareAtlases(props, allFilePaths, options);
   if (atlases.size === 0) return { sharedTextures: [], stats: EMPTY_PROP_ATLAS_STATS };
   const planByProp = buildMaterialPlans(eligible, atlases);
   let materialsBefore = 0;

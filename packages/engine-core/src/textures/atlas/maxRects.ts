@@ -337,3 +337,34 @@ export const packMaxRectsAtlas = (
   }
   return searchAutoSizedLayout(sorted, resolved, observer);
 };
+
+export const maxAtlasPageSize = (limit: number) => 2 ** Math.floor(Math.log2(limit));
+
+/** Keep the fitted prefix fixed while trying overflow slots in caller priority order.
+ * Each padded slot includes the trailing gutter, so the free page includes both margins.
+ */
+export const extendPaddedAtlas = (
+  prefix: readonly AtlasPlacement[],
+  tail: readonly AtlasRectInput[],
+  pad: number,
+  limit: number,
+): readonly (AtlasPlacement & { readonly id: string })[] => {
+  const size = maxAtlasPageSize(limit);
+  let free: FreeRect[] = [{ x: 0, y: 0, w: size, h: size }];
+  for (const slot of prefix) {
+    free = updateFreeRects(free, {
+      x: slot.x - pad,
+      y: slot.y - pad,
+      w: slot.width + 2 * pad,
+      h: slot.height + 2 * pad,
+    });
+  }
+  const added = [];
+  for (const item of tail) {
+    const placed = findBestFreeRect(free, item.width + 2 * pad, item.height + 2 * pad);
+    if (!placed) continue;
+    added.push({ ...item, x: placed.x + pad, y: placed.y + pad });
+    free = updateFreeRects(free, placed);
+  }
+  return added;
+};

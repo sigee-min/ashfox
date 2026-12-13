@@ -11,6 +11,7 @@ import {
   packSharedWorldPropAtlas,
   packSharedWorldPropAtlasInPlace,
 } from '../../../../packages/asset-build/src/packs/game/worldAtlas';
+import { checkAtlasWork } from './support/atlaswork';
 import { makeGlb } from './support/worldatlas';
 
 const raster =
@@ -100,7 +101,7 @@ const checkSharedImages = async (
   });
   try {
     const actual = packList(props.map((mats) => makeGlb(mats, false, true)));
-    assert.equal(decodeCalls, 2 + 4 * 3, 'inspect one base per GLB and blit four slots');
+    assert.equal(decodeCalls, 2 + 4 * 2, 'reuse opaque bases across both filter pages');
     assert.equal(actual.stats.propsPacked, 2);
     assert.equal(actual.stats.texturesMerged, 4, 'preserve slots for both samplers');
     assert.ok(actual.stats.hasMrAtlas && actual.stats.hasNormalAtlas);
@@ -120,7 +121,7 @@ const checkSharedImages = async (
     const mixed = packList(mixedProps.map((mats) => makeGlb(mats, false, true)));
     assert.equal(
       decodeCalls,
-      4 + 4 * 3,
+      4 + 4 * 2,
       'skip tiling images and inspect shared rejected bases once',
     );
     assert.deepEqual(mixed.sharedTextures, expected.sharedTextures);
@@ -140,7 +141,10 @@ const packWithPixelBudget = (inputs: Uint8Array[], capacity: number, maxImageByt
   const decoderExport = mock.getter(raster, 'decodePackPng', () => (bytes: Uint8Array) => {
     // queryObjects collects garbage before enumerating reachable objects. This is a
     // deterministic ownership bound rather than RSS or a timing-sensitive GC heuristic.
-    assert.equal(liveCount(), 0, 'previous decoded RGBA must be released before the next image');
+    assert.ok(
+      liveCount() * maxImageBytes <= capacity * capacity * 4,
+      'retain at most one page of base pixels',
+    );
     const decoded = decode(bytes);
     decodeCalls += 1;
     if (decoded) {
@@ -153,7 +157,8 @@ const packWithPixelBudget = (inputs: Uint8Array[], capacity: number, maxImageByt
     const packed = packList(inputs, capacity);
     assert.equal(liveCount(), 0, 'no decoded images are retained after packing');
     assert.equal(peakBytes, maxImageBytes);
-    assert.equal(decodeCalls, inputs.length + packed.stats.texturesMerged * 3);
+    // Skip one oversized and two repeated bases. Only selected index 19 falls outside the first 16 cached bases.
+    assert.equal(decodeCalls, inputs.length - 3 + 1 + packed.stats.texturesMerged * 2);
     return packed;
   } finally {
     decoderExport.mock.restore();
@@ -173,7 +178,7 @@ const checkSelectedDecodeFailure = (inputs: Uint8Array[]) => {
   const decoderExport = mock.getter(
     raster,
     'decodePackPng',
-    () => (bytes: Uint8Array) => (++calls === inputs.length + 2 ? null : decode(bytes)),
+    () => (bytes: Uint8Array) => (++calls === inputs.length + 1 ? null : decode(bytes)),
   );
   try {
     assert.throws(
@@ -224,7 +229,7 @@ const checkCapacity = async () => {
   const inputs = [...mats, ...rejected].map((mat) => makeGlb([mat]));
   const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   const original = inputs.map(sha256);
-  const packed = packWithPixelBudget(inputs, 64, 64 * 16 * 4);
+  const packed = packWithPixelBudget(inputs, 64, 16 * 16 * 4);
   const selectedIndices = [1, 3, 4, 8, 9, 11, 12, 13, 19];
   const selected = selectedIndices.map((i) => packed.files[i]!);
   assert.equal(packed.stats.propsPacked, 9, 'only nine padded 16×16 slots fit in a 64×64 atlas');
@@ -260,6 +265,7 @@ const main = async () => {
   const unitUvs = [0, 0, 1, 0, 1, 1, 0, 1];
   const tilingUvs = [0, 0, 2, 0, 2, 2, 0, 2];
 
+  checkAtlasWork();
   await checkCapacity();
   await checkSharedImages(texA, texB, mrA, nrmA, unitUvs);
 
