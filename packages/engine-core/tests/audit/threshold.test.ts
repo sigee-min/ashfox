@@ -68,7 +68,7 @@ model threshold_block {
         ${detailed ? 'face north { stamp crest { at = (5px, 6px); protect = true; } }' : ''}
       }
       grain clustered { seed = 101; }
-      tone painterly;
+      ${detailed ? 'tone painterly;' : ''}
     }
   }
   component Body {
@@ -165,7 +165,7 @@ const assertFailedHardGate = (evaluate: EvaluateAudit, gateId: string): void => 
 };
 
 const simpleSprite = compileSprite(0);
-const shadedSprite = compileSprite(1);
+const shadedSprite = compileSprite(2);
 for (const [sprite, defaultPass] of [
   [simpleSprite, false],
   [shadedSprite, true],

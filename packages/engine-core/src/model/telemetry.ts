@@ -7,6 +7,7 @@ export interface ChartAuthoringTelemetry {
   readonly authoredDeltaTexels: number;
   readonly aoTexels: number;
   readonly protectedTexels: number;
+  readonly tonalArea: number;
   readonly distinctRoles: number;
   readonly regionGrainModes: Readonly<Record<string, GrainMode>>;
   readonly faceSymmetry: Readonly<Record<string, number>>;

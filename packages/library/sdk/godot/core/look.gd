@@ -18,8 +18,11 @@
 		if _world_env != world_env:
 			_detach_ssr()
 			_detach_camera()
+			_detach_volume()
+			_detach_post()
 		_world_env = world_env
 		_configure_sky(sky_shader)
+		_attach_post()
 		_apply_atmosphere_stage()
 
 	func set_quality(quality: String) -> bool:
@@ -72,6 +75,7 @@
 			"skyColor": _rgb8(value.sky.zenithRgb), "horizonColor": _rgb8(value.sky.horizonRgb),
 			"fogColor": value.fog.color, "fogDensity": value.fog.density
 		}
+		_attach_post()
 		_apply_atmosphere_stage()
 		return true
 
@@ -81,41 +85,21 @@
 	static func _linear_rgb(rgb: Array) -> Color:
 		return Color(rgb[0], rgb[1], rgb[2])
 
-	# Godot applies this 3D correction after tone mapping. Match worldGradeLut's
-	# luminance-normalized linear tints without applying ACES a second time.
-	const GRADE_SIZE := 16
-	var _grade_cool: Color
-	var _grade_warm: Color
-
-	static func _grade_tint(rgb: Array) -> Color:
-		var tint := _rgb8(rgb).srgb_to_linear()
-		var scale := 0.35 / maxf(tint.get_luminance(), 0.001)
-		return Color(0.65 + tint.r * scale, 0.65 + tint.g * scale, 0.65 + tint.b * scale)
-
-	func _grade_slice(blue: int) -> Image:
-		var image := Image.create(GRADE_SIZE, GRADE_SIZE, false, Image.FORMAT_RGBAH)
-		var step := 1.0 / (GRADE_SIZE - 1)
-		for green in range(GRADE_SIZE):
-			for red in range(GRADE_SIZE):
-				var pixel := Color(red * step, green * step, blue * step)
-				image.set_pixel(red, green, pixel * _grade_cool.lerp(_grade_warm, pixel.get_luminance()))
-		return image
-
-	var _grade_texture: ImageTexture3D
-
-	func _grade_correction() -> ImageTexture3D:
-		var cool := _grade_tint(_look.grade.coolRgb)
-		var warm := _grade_tint(_look.grade.warmRgb)
-		if _grade_texture != null and cool == _grade_cool and warm == _grade_warm:
-			return _grade_texture
-		_grade_cool = cool
-		_grade_warm = warm
-		var slices: Array[Image] = []
-		for blue in range(GRADE_SIZE):
-			slices.append(_grade_slice(blue))
-		_grade_texture = ImageTexture3D.new()
-		_grade_texture.create(Image.FORMAT_RGBAH, GRADE_SIZE, GRADE_SIZE, GRADE_SIZE, false, slices)
-		return _grade_texture
+	func _grade_parameters() -> PackedByteArray:
+		# WorldGrade uses the per-view camera gain when attached, otherwise this EV.
+		var ev: float = 0.0
+		if _camera_effect == null:
+			ev = float(_look.exposureEv)
+			if _anchor.is_empty() and not _camera_intent.is_empty():
+				ev = float(_camera_intent.exposure.targetEv)
+		var grade: Dictionary = _look.grade
+		var cool: Array = grade.coolRgb
+		var warm: Array = grade.warmRgb
+		return PackedFloat32Array([
+			cool[0], cool[1], cool[2], grade.contrast,
+			warm[0], warm[1], warm[2], grade.saturation,
+			ev, _look.bloom.threshold, _look.bloom.intensity, _tier.bloomMips
+		]).to_byte_array()
 
 	func _resolve_active_stage() -> Dictionary:
 		if not _anchor.is_empty() and active_time_stage == _anchor.stage:

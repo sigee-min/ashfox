@@ -17,6 +17,8 @@
 		_camera_subject = subject
 		if _camera_effect != null:
 			_camera_effect.reset_history()
+		elif not _look.is_empty():
+			_attach_post()
 		_apply_atmosphere_stage()
 		return true
 
@@ -28,15 +30,30 @@
 		var record: Variant = extras.ashfox.get("camera")
 		return record is Dictionary and set_camera(record, subject)
 
-	func _bind_camera_post(env: Environment) -> void:
-		if _camera_effect == null:
-			_camera_effect = CameraPost.new()
-			if _world_env.compositor == null:
-				_world_env.compositor = Compositor.new()
-			var effects: Array[CompositorEffect] = _world_env.compositor.compositor_effects
+	var _original_compositor: Compositor
+	var _post_compositor: Compositor
+
+	func _detach_post() -> void:
+		if is_instance_valid(_world_env) and _world_env.compositor == _post_compositor:
+			_world_env.compositor = _original_compositor
+		_post_compositor = null
+		_original_compositor = null
+
+	func _attach_post() -> void:
+		if not is_instance_valid(_world_env):
+			return
+		_detach_post()
+		_original_compositor = _world_env.compositor
+		_post_compositor = Compositor.new()
+		var effects: Array[CompositorEffect] = []
+		if _original_compositor != null:
+			effects.assign(_original_compositor.compositor_effects)
+		if _camera_effect != null:
 			effects.append(_camera_effect)
-			_world_env.compositor.compositor_effects = effects
-		env.tonemap_exposure = 1.0
+		effects.append(WorldGrade.new(_grade_parameters()))
+		(effects.back() as WorldGrade).camera = _camera_effect
+		_post_compositor.compositor_effects = effects
+		_world_env.compositor = _post_compositor
 
 	func _restore_lens() -> void:
 		if is_instance_valid(_camera_node):
@@ -74,11 +91,15 @@
 			_detach_volume()
 		if _ambience != null:
 			_ambience.update(self, point, dt)
-		if _camera_effect == null:
+		if _camera_intent.is_empty() or not is_instance_valid(_world_env):
 			return
 		var camera: Camera3D = candidate if candidate is Camera3D else root.get_viewport().get_camera_3d()
 		if camera == null:
 			return
+		if _camera_effect == null:
+			_camera_effect = CameraPost.new()
+			_attach_post()
+			_apply_atmosphere_stage()
 		if _camera_node != camera:
 			_restore_lens()
 			_camera_node = camera

@@ -11,7 +11,6 @@ import { exercisePendingRetirement } from './support/outputretirement';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const CLI = path.join(REPO_ROOT, 'apps/cli/dist/ashfox.cjs');
-
 const runCli = (args: readonly string[], env: NodeJS.ProcessEnv = {}) =>
   spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8',
@@ -390,6 +389,7 @@ const main = async (): Promise<void> => {
     'AshfoxAssetActor.cs',
     'AshfoxRuntime.cs',
     'AshfoxWorldFoliageMask.shader',
+    'AshfoxWorldGrade.shader',
     'AshfoxWorldLeafBlock.shader',
     'AshfoxWorldSky.shader',
     'AshfoxWorldWater.shader',

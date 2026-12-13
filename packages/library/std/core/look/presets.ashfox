@@ -3,7 +3,7 @@ ashfox 1
 // clouds, exposure, grade, bloom, block light and anchor stage). A world picks one with
 // `look { preset = <id>; }`; the bare id `golden_hour` selects design GoldenHour.
 module presets {
-  // Default look: high-contrast warm noon sun over a cool sky bounce.
+  // Default look: warm noon sun over neutral sky bounce.
   export design SunlitVoxel {
     zenith: color = #3f78c8;
     horizon: color = #cfe4f7;
@@ -16,9 +16,9 @@ module presets {
     sun_key_b: ratio = 0.86;
     sun_elevation: degree = 48deg;
     sun_azimuth: degree = 210deg;
-    sky_bounce_r: ratio = 0.28;
+    sky_bounce_r: ratio = 0.4;
     sky_bounce_g: ratio = 0.4;
-    sky_bounce_b: ratio = 0.64;
+    sky_bounce_b: ratio = 0.4;
     ground_bounce: color = #7a8a52;
     ambient_r: ratio = 0.86;
     ambient_g: ratio = 0.9;
@@ -30,10 +30,10 @@ module presets {
     cloud_altitude: integer = 220;
     cloud_coverage: ratio = 0.32;
     exposure_ev: ratio = 0;
-    grade_warm: color = #ffe2b8;
-    grade_cool: color = #a8c4ec;
-    grade_contrast: ratio = 1.1;
-    grade_saturation: ratio = 1.1;
+    grade_warm: color = #ffffff;
+    grade_cool: color = #ffffff;
+    grade_contrast: ratio = 1;
+    grade_saturation: ratio = 1;
     bloom_threshold: ratio = 0.88;
     bloom_intensity: ratio = 0.25;
     block_light: color = #ffc27a;

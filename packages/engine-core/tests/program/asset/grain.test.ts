@@ -54,20 +54,21 @@ const sample = (first: PaintTone, area: TextureRegion, empty = false) => {
   return grid.tones;
 };
 
+// Neutral anchors stay within tones 1–3, including unrelaxed face boundaries.
 // The first two cells are fixed and accent respectively. Only the third chooses relaxation.
 assert.deepEqual(sample(2, region, true), new Uint8Array(25).fill(2));
 assert.deepEqual(
   sample(2, region),
-  Uint8Array.from([2, 2, 1, 2, 2, 1, 1, 2, 2, 1, 2, 2, 1, 2, 2, 2, 2, 2, 2, 3, 3, 2, 3, 3, 2]),
+  Uint8Array.from([2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 3, 2, 2, 2, 3, 2, 3]),
 );
 assert.deepEqual(
   sample(2, { ...region, direction: 'north' }),
-  Uint8Array.from([2, 2, 4, 0, 1, 2, 2, 3, 2, 4, 0, 2, 2, 2, 2, 3, 3, 2, 2, 2, 0, 4, 3, 1, 4]),
+  Uint8Array.from([2, 2, 3, 1, 1, 2, 1, 2, 2, 3, 1, 2, 1, 2, 2, 3, 2, 2, 3, 2, 1, 3, 3, 2, 3]),
 );
 // Zero is a valid anchor even when later cells are neutral.
 assert.deepEqual(
   sample(0, region),
-  Uint8Array.from([2, 2, 2, 0, 1, 2, 1, 0, 0, 4, 0, 0, 0, 2, 2, 3, 4, 2, 4, 2, 0, 4, 3, 1, 4]),
+  Uint8Array.from([2, 2, 2, 1, 1, 2, 1, 1, 1, 3, 1, 1, 1, 2, 2, 3, 3, 2, 3, 2, 1, 3, 3, 2, 3]),
 );
 
 const rejected = makeGrid(5, 5);

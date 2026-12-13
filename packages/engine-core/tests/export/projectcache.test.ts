@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { snapshotAssetProject } from '../../src/export/pipeline/projectSnapshot';
-import { exportProject } from './fixture';
+import { exportProject, PBR_ASSET_SOURCE } from './fixture';
 
-const original = exportProject(undefined, 'sealed-export');
+const original = exportProject(PBR_ASSET_SOURCE, 'sealed-export');
 const first = snapshotAssetProject(original);
 assert.notEqual(first.document, original.document);
 assert.ok(Object.isFrozen(first.document.scene.nodes));

@@ -309,6 +309,14 @@ const ASSET_IDS = ['world.demo'];
       `godot runtime must sync ${param} to spatial shaders`,
     );
   }
+  const pushMethods = gdRuntime.match(/^\tfunc _push_(?:aerial|wetness)_(?:params|to_list)\b/gm);
+  assert.deepEqual(pushMethods?.sort(), [
+    '\tfunc _push_aerial_params',
+    '\tfunc _push_aerial_to_list',
+    '\tfunc _push_wetness_params',
+    '\tfunc _push_wetness_to_list',
+  ]);
+  assert.equal(gdRuntime.match(/var sm: ShaderMaterial = mats\[i\]/g)?.length, 2);
   assert.match(gdRuntime, /_push_aerial_params\(\)/);
   assert.match(gdRuntime, /_push_aerial_to_list\(_terrain_arr_mats\)/);
   assert.match(gdRuntime, /_push_aerial_to_list\(_flora_mats\)/);

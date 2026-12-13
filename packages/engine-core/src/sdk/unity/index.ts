@@ -1,4 +1,5 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
+import { gradeShader } from '../grade';
 import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -104,6 +105,12 @@ const injectPointPolicy = (runtime: string): string => {
   );
 };
 
+const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =>
+  [
+    unitySection(source, 'adapter-world', `adapter world in ${adapterFileName(major)}`),
+    readSdkAdapterFile('unity', major, 'WorldPost.cs'),
+  ].join('\n');
+
 const composeUnityRuntime = (
   major: SdkMajor<'unity'>,
   crowdShader: string,
@@ -154,7 +161,7 @@ const composeUnityRuntime = (
   runtime = injectRequiredMarker(
     runtime,
     '        // @ashfox:adapter-world',
-    unitySection(adapterSrc, 'adapter-world', `adapter world in ${adapterFile}`),
+    composeWorldAdapter(major, adapterSrc),
     'ManifestAndStream.cs',
   );
   return injectRequiredMarker(
@@ -195,6 +202,13 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     unityFile('AshfoxWorldSky.shader', shaders.skyShader),
     unityFile('AshfoxWorldFoliageMask.shader', shaders.foliageMaskShader),
     unityFile('AshfoxWorldLeafBlock.shader', shaders.leafBlockShader),
+    unityFile(
+      'AshfoxWorldGrade.shader',
+      readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldGrade.shader').replace(
+        '// @ashfox:grade',
+        gradeShader('float3'),
+      ),
+    ),
   ]);
 };
 

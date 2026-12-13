@@ -385,7 +385,6 @@ export const prepareTexture = (
     inline.palette,
     header.defaultPbr,
     report,
-    blocks.grain.algorithm,
     header.hasExplicitHeaderPbr,
   );
   if (layout === null || report.bad) return null;

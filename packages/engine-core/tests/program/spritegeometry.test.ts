@@ -369,10 +369,10 @@ assert.deepEqual(coverage({ ...fill, alpha: 0.0015 }), [0, 0, 0]);
 //    and blade ridge width). `sheen` and `occupied_speck` are overlay patterns that shade from the
 //    preceding layer's tone, so all four rasters depend on each stage tracking base tones correctly.
 const expectedProduct = {
-  final: 'sha256:6865ed5cd298c4268fc9b09af5369d195ade8435a14b5f909a156b86b22cd519',
+  final: 'sha256:ae6c518222c053c0620c7052da54f5220f61455244530542ec6b84a8e71fc60d',
   silhouette: 'sha256:ef0e5effcba8f3984f33e5674eec9d9c0ebee5c59aa347dad02c920f95b20b5e',
-  shade: 'sha256:ff2bb4b4efa132158aa5278af67c704667d3e3763f900ec6a523a7dfdcb898dd',
-  grain: 'sha256:d016262cac4232f586a9172ff07fc7acc94eb1defccca16bef8f6f1bf82e9726',
+  shade: 'sha256:24c192ecc398ae9b7464d72500efb281793f0d54c37ae9269122dab20fdc1d93',
+  grain: 'sha256:f7c73b2d15849f735a27d6f9acb5c41b275583e1374f6982a3f334164c2fd505',
   evidence: 'sha256:283c46fcea26d1838b5248cd069e8258a7140a8479f02a13a1da0297cdd1df19',
   telemetry: {
     width: 64,

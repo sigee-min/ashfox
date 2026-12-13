@@ -36,7 +36,7 @@ assert.deepEqual(parseSdkTargetSpec('godot@v4'), {
   major: 'v4',
 });
 assert.equal(generateRuntimeSdk('three@v185')[0]!.fileName, 'ashfox-three.ts');
-assert.equal(generateRuntimeSdk('unity@v6').length, 6);
+assert.equal(generateRuntimeSdk('unity@v6').length, 7);
 assert.equal(generateRuntimeSdk('godot@v4').length, 4);
 
 for (const bad of ['unity@v5', 'godot@v3', 'three@v150', 'three@', 'unknown@v1']) {
@@ -185,7 +185,11 @@ const unityCoreFiles = [
   'packages/library/sdk/unity/core/WorldWire.cs',
 ];
 const unityCoreLoc = unityCoreFiles.reduce((sum, rel) => sum + countLines(rel), 0);
-const unityAdapterLoc = countLines('packages/library/sdk/unity/adapters/v6/AdapterV6.cs');
+const unityAdapterDir = 'packages/library/sdk/unity/adapters/v6';
+const unityAdapterLoc = fs
+  .readdirSync(path.join(REPO_ROOT, unityAdapterDir))
+  .filter((name) => name.endsWith('.cs'))
+  .reduce((sum, name) => sum + countLines(unityAdapterDir + '/' + name), 0);
 assert.ok(
   unityAdapterLoc / (unityCoreLoc + unityAdapterLoc) <= 0.15,
   `Unity v6 adapter bridge must stay <= 15% of Unity SDK LOC (${unityAdapterLoc}/${unityCoreLoc + unityAdapterLoc})`,

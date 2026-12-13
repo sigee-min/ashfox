@@ -24,6 +24,7 @@ export interface OklchColor {
   readonly h: number;
 }
 
+const ACHROMATIC_CHROMA = 1e-6;
 const HEX_DIGITS = '0123456789abcdef';
 
 /** Parse a #rrggbb hex string to normalized [0..1] RGB triple. */
@@ -53,7 +54,7 @@ export const hexToOklch = (hex: string): OklchColor => {
   const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
   const bv = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   const c = Math.hypot(a, bv);
-  const h = c < 1e-6 ? 0 : ((Math.atan2(bv, a) * 180) / Math.PI + 360) % 360;
+  const h = c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(bv, a) * 180) / Math.PI + 360) % 360;
   return { l: L, c, h };
 };
 
@@ -136,11 +137,16 @@ export const mixOklabHex = (leftHex: string, rightHex: string, t: number): strin
   const ca = a[1] + (b[1] - a[1]) * w;
   const cb = a[2] + (b[2] - a[2]) * w;
   const c = Math.hypot(ca, cb);
-  const h = c < 1e-6 ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360;
+  const h = c < ACHROMATIC_CHROMA ? 0 : ((Math.atan2(cb, ca) * 180) / Math.PI + 360) % 360;
   return oklchToHex({ l, c, h });
 };
 
+const neutralResponse = { hueThreshold: 0.02, tintGain: 0, tintLimit: 0 };
+
 interface PresetProfile {
+  readonly hueThreshold: number;
+  readonly tintGain: number;
+  readonly tintLimit: number;
   readonly shadowHueTarget: number;
   readonly shadowHuePull: number;
   readonly lightHueTarget: number;
@@ -151,105 +157,117 @@ interface PresetProfile {
   readonly lightChromaScale: number;
 }
 
-const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
+export const PRESET_PROFILES: Readonly<Record<RampPreset, PresetProfile>> = {
   warm: {
+    ...neutralResponse,
     shadowHueTarget: 355,
-    shadowHuePull: 0.2,
+    shadowHuePull: 0.28,
     lightHueTarget: 78,
     lightHuePull: 0.24,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.2,
-    shadowChromaScale: 1.04,
+    shadowChromaScale: 0.84,
     lightChromaScale: 0.88,
   },
   cool: {
+    ...neutralResponse,
     shadowHueTarget: 260,
     shadowHuePull: 0.28,
     lightHueTarget: 195,
     lightHuePull: 0.22,
-    shadowDrop: 0.23,
+    shadowDrop: 0.19,
     lightLift: 0.2,
-    shadowChromaScale: 1.08,
+    shadowChromaScale: 0.86,
     lightChromaScale: 0.85,
   },
   metal: {
+    ...neutralResponse,
     shadowHueTarget: 252,
     shadowHuePull: 0.28,
     lightHueTarget: 205,
     lightHuePull: 0.18,
-    shadowDrop: 0.27,
+    shadowDrop: 0.22,
     lightLift: 0.26,
-    shadowChromaScale: 1.15,
+    shadowChromaScale: 0.9,
     lightChromaScale: 0.55,
   },
   gem: {
+    ...neutralResponse,
     shadowHueTarget: 270,
     shadowHuePull: 0.24,
     lightHueTarget: 190,
     lightHuePull: 0.22,
-    shadowDrop: 0.26,
+    shadowDrop: 0.21,
     lightLift: 0.24,
-    shadowChromaScale: 1.15,
+    shadowChromaScale: 0.92,
     lightChromaScale: 0.72,
   },
   wood: {
+    ...neutralResponse,
     shadowHueTarget: 38,
     shadowHuePull: 0.24,
     lightHueTarget: 82,
     lightHuePull: 0.22,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.19,
-    shadowChromaScale: 0.96,
+    shadowChromaScale: 0.8,
     lightChromaScale: 0.88,
   },
   stone: {
+    hueThreshold: ACHROMATIC_CHROMA,
+    tintGain: 2,
+    tintLimit: 0.03,
     shadowHueTarget: 250,
     shadowHuePull: 0.2,
     lightHueTarget: 215,
     lightHuePull: 0.14,
-    shadowDrop: 0.23,
+    shadowDrop: 0.19,
     lightLift: 0.18,
-    shadowChromaScale: 1.05,
+    shadowChromaScale: 0.78,
     lightChromaScale: 0.78,
   },
   organic: {
+    ...neutralResponse,
     shadowHueTarget: 210,
     shadowHuePull: 0.22,
     lightHueTarget: 98,
     lightHuePull: 0.24,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.2,
-    shadowChromaScale: 1.05,
+    shadowChromaScale: 0.84,
     lightChromaScale: 0.92,
   },
   cloth: {
+    ...neutralResponse,
     shadowHueTarget: 275,
     shadowHuePull: 0.22,
     lightHueTarget: 82,
     lightHuePull: 0.18,
-    shadowDrop: 0.22,
+    shadowDrop: 0.18,
     lightLift: 0.19,
-    shadowChromaScale: 1.08,
+    shadowChromaScale: 0.82,
     lightChromaScale: 0.86,
   },
   emissive: {
+    ...neutralResponse,
     shadowHueTarget: 285,
     shadowHuePull: 0.14,
     lightHueTarget: 88,
     lightHuePull: 0.24,
-    shadowDrop: 0.23,
+    shadowDrop: 0.19,
     lightLift: 0.22,
-    shadowChromaScale: 1.1,
+    shadowChromaScale: 0.88,
     lightChromaScale: 0.78,
   },
   vivid: {
+    ...neutralResponse,
     shadowHueTarget: 275,
     shadowHuePull: 0.24,
     lightHueTarget: 75,
     lightHuePull: 0.28,
-    shadowDrop: 0.24,
+    shadowDrop: 0.2,
     lightLift: 0.22,
-    shadowChromaScale: 1.16,
+    shadowChromaScale: 0.92,
     lightChromaScale: 0.92,
   },
 };
@@ -280,22 +298,27 @@ const liftDerivedShadow = (color: OklchColor, baseL: number): string => {
 export const generateHueShiftedRamp = (
   baseHex: string,
   preset: RampPreset,
+): readonly [string, string, string] => rampFromProfile(baseHex, PRESET_PROFILES[preset]);
+
+export const rampFromProfile = (
+  baseHex: string,
+  p: PresetProfile,
 ): readonly [string, string, string] => {
-  const p = PRESET_PROFILES[preset];
   const raw = hexToOklch(baseHex);
-  const neutral = raw.c < 0.02;
+  const neutral = raw.c < p.hueThreshold;
+  const tint = neutral ? 0 : Math.min(p.tintLimit, raw.c * p.tintGain);
   const shadow = liftDerivedShadow(
     {
       l: Math.max(0, raw.l - p.shadowDrop),
-      c: Math.min(0.32, raw.c * p.shadowChromaScale + (raw.c < 0.03 ? 0.012 : 0)),
-      h: neutral ? p.shadowHueTarget : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
+      c: Math.min(0.32, Math.max(tint, raw.c * p.shadowChromaScale)),
+      h: neutral ? raw.h : shiftHueToward(raw.h, p.shadowHueTarget, p.shadowHuePull),
     },
     raw.l,
   );
   const light = oklchToHex({
     l: Math.min(1, raw.l + p.lightLift),
-    c: Math.min(0.32, raw.c * p.lightChromaScale + (raw.c < 0.03 ? 0.008 : 0)),
-    h: neutral ? p.lightHueTarget : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
+    c: Math.min(0.32, raw.c * p.lightChromaScale),
+    h: neutral ? raw.h : shiftHueToward(raw.h, p.lightHueTarget, p.lightHuePull),
   });
   return Object.freeze([shadow, baseHex.toLowerCase(), light]);
 };

@@ -53,5 +53,4 @@ export const ambientRuntime = (major: SdkMajor<'godot'>): string =>
     readSdkCoreFile('godot', 'ambient.gd'),
     readSdkCoreFile('godot', 'precipitation.gd'),
     readSdkCoreFile('godot', 'scattering.gd'),
-    readSdkAdapterFile('godot', major, 'scattering.gd'),
   ].join('\n');

@@ -120,7 +120,7 @@ void main() {
   highp vec2 adapted = texelFetch(tAdaptedExposure, ivec2(0), 0).rg;
   ev += adapted.x + adapted.y;
 #endif
-  vec3 hdr = min(c * (exp2(ev) / 0.6), ASHFOX_GRADE_HDR_LIMIT);
+  vec3 hdr = min(c * exp2(ev), ASHFOX_GRADE_HDR_LIMIT);
   vec3 lutUv = log2(hdr + ASHFOX_GRADE_SHADOW_OFFSET) * ASHFOX_GRADE_UV_SCALE + ASHFOX_GRADE_UV_OFFSET;
   c = texture(tGradeLut, lutUv).rgb;
 

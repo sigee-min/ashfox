@@ -4,6 +4,18 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 
 같은 `.ashfox` 원본과 이름 있는 `exports`를 한 번의 원자적 빌드에서 여러 게임 팩·Minecraft 팩에 전달할 수 있습니다. 새 소스 언어를 도입하거나 컴파일러를 특정 엔진에 결합하지 않습니다.
 
+## 색상과 재질 설정
+
+알베도는 sRGB로 작성합니다. 월드 색 보정은 선형 HDR 색상에 카메라의 목표 노출값(EV)을 적용합니다. 카메라가 없으면 룩의 EV를 사용합니다. 이어서 Khronos PBR Neutral 톤 매핑과 지정한 차가운 색조·따뜻한 색조를 적용하고, 18% 회색을 기준으로 휘도 대비를 조정합니다. 화면에 표시하기 전에 채도를 압축합니다. 디스플레이 전송 함수는 한 번만 적용합니다.
+
+- Three.js는 월드 후처리 패스와 65³ 반정밀도 부동소수점 LUT를 사용합니다. 캔버스 패스에서 sRGB로 인코딩합니다.
+- Unity 6에서는 선형 색 공간과 HDR을 사용합니다. 후처리 전에 URP Full Screen Pass Renderer Feature를 하나 추가하고 Color를 가져오도록 설정합니다. `AshfoxWorldGrade.shader`의 `Ashfox/WorldGrade` 셰이더를 사용하는 머티리얼을 지정합니다. 후처리 볼륨을 인수로 전달해 `ConfigureWorldAtmosphere`를 호출합니다. 활성 월드가 전역 색 보정 매개변수를 제공합니다.
+- Godot 4.3 이상에서는 Forward+를 사용하고 `configure_world_atmosphere`에 WorldEnvironment를 전달합니다. 컴포지터가 투명도 처리 후 리졸브된 HDR 색상을 보정합니다. Unity와 Godot은 화면에 표시할 때 디스플레이 전송 함수를 적용합니다.
+
+Unity와 Godot용 어댑터는 모두 색 보정 전에 선형 HDR 공간에서 블룸을 추출하고 합성합니다. URP Bloom, Godot Glow, 다른 톤 매퍼와 추가 색상 조정 기능은 꺼 둡니다. 모델과 SDK를 함께 다시 빌드합니다.
+
+조명을 받는 `painterly` 표면에서는 보호되지 않은 색상 램프의 알베도에 변화를 줍니다. 오클루전은 ORM에 유지합니다. 명시한 PBR 설정은 차트 이름에서 독립된 토큰으로 쓰인 `steel` 등의 재질 단서보다 우선합니다. 차트 이름이 `blade`뿐이면 중립 기본값을 사용합니다. 팔레트 역할별 색조 깊이 감사에서는 같은 역할 안에 눈에 띄게 구분되는 색조가 모여 일관된 영역을 이루는지 확인합니다.
+
 ## 설정
 
 [쇼케이스 프로젝트](/downloads/showcase.zip)를 풀거나 저장소의 `docs/showcase/.ashfoxworkspace`에서 전체 다중 도메인 구성을 확인할 수 있습니다. 팩 선언은 다음과 같습니다.
@@ -36,12 +48,12 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 `assets.json`은 `format: ashfox-game-assets`, `version: 1`, ID순 `assets`를 가집니다. 파일 경로는 매니페스트 폴더 기준입니다. 팩에 GLB 에셋이 두 개 이상 포함되면 동일한 내장 PNG 텍스처는 SHA-256 콘텐츠 해시 기준으로 `textures/<hash12>.png`에 한 번만 저장되고(`assets.json`의 `sharedTextures`에 기록), 각 GLB는 상대 URI로 공유 PNG를 참조하며 불필요한 이미지 바이너리를 제거합니다. 단일 GLB 팩은 단독 배포 편의를 위해 텍스처를 GLB 내부에 유지합니다. 게임 폴더에는 절대 경로·컴파일 영수증·Minecraft 등록 파일이 없습니다. 영수증은 정식 빌드 번들에 남습니다.
 
-| 종류 | 런타임 필드 |
-| --- | --- |
-| `model` | `model` 경로, glTF 좌표 규칙, `unitsPerMeter`, 필수 확장, 클립 이름·길이, 자동 피팅 물리 `colliders` (`capsule`/`box` + 루트 `aabb`), 선택적 `crowd` (`settings { crowd = true; }` 시 `.bat.bin`·`.bat.json` 경로 및 클립 행 메타데이터) |
-| `structure` | `model` 경로, `meta` (`.structure.json`), `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수 |
-| `sprite` | `image` 경로, 너비·높이, 단위당 픽셀, 필터, `ui_9slice` 스프라이트의 `nineSlice` 여백(`left`, `right`, `top`, `bottom`, 텍셀 단위) |
-| `sound` | 코덱, 파일 경로·`frames`·`durationSeconds`·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
+| 종류        | 런타임 필드                                                                                                                                                                                                                                                                                                                                    |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`     | `model` 경로, glTF 좌표 규칙, `unitsPerMeter`, 필수 확장, 클립 이름·길이, 자동 피팅 물리 `colliders` (`capsule`/`box` + 루트 `aabb`), 선택적 `crowd` (`settings { crowd = true; }` 시 `.bat.bin`·`.bat.json` 경로 및 클립 행 메타데이터)                                                                                                       |
+| `structure` | `model` 경로, `meta` (`.structure.json`), `unitsPerBlock`, 필수 확장, `size`, 구역·조명·상호작용 수                                                                                                                                                                                                                                            |
+| `sprite`    | `image` 경로, 너비·높이, 단위당 픽셀, 필터, `ui_9slice` 스프라이트의 `nineSlice` 여백(`left`, `right`, `top`, `bottom`, 텍셀 단위)                                                                                                                                                                                                             |
+| `sound`     | 코덱, 파일 경로·`frames`·`durationSeconds`·`sampleRate`·채널 수·`playback` 및 갭리스 OGG 루프 구간(`loopStartSample`, `loopEndSample`), `stream`(루프와 6초 이상 변형은 스트리밍, 짧은 원샷은 메모리에 미리 로드)을 가진 변형. Vorbis 인코더를 사용할 수 있는 `wav` 팩에서는 스트리밍 변형을 `.ogg`로 변환하고 변형 단위 `codec: "ogg"`를 표기 |
 
 ### 스프라이트 아틀라스
 
@@ -55,11 +67,11 @@ GLB는 기존 glTF exporter와 같이 원본 `u` 하나를 1/16미터로 인코�
 
 모든 모델·구조물 GLB는 런타임 성능 예산(드로우 콜, 삼각형 수, 바이트, LOD 비율)으로 측정되며, 예산을 초과하는 모든 GLB는 초과한 지표와 권장 수정 방법을 알려 주는 `quality.gate` 오류로 빌드에 실패합니다.
 
-| 에셋 등급 | 드로우 콜 | 삼각형 수 (LOD0) | GLB 크기 | LOD1 삼각형 비율 | LOD2 드로우 콜 |
-| --- | --- | --- | --- | --- | --- |
-| `creature` | `<= 4` (스키닝 `<= 3`) | `<= 1,500` | `<= 320 KB` | `<= 55%` | `1` |
-| `prop` | `<= 4` (스키닝 `<= 2`) | `<= 2,000` | `<= 192 KB` | `<= 65%` | `1` |
-| `structure` | `<= 18` | `<= 55,000` | `<= 6 MB` | `<= 25%` | `1` |
+| 에셋 등급   | 드로우 콜              | 삼각형 수 (LOD0) | GLB 크기    | LOD1 삼각형 비율 | LOD2 드로우 콜 |
+| ----------- | ---------------------- | ---------------- | ----------- | ---------------- | -------------- |
+| `creature`  | `<= 4` (스키닝 `<= 3`) | `<= 1,500`       | `<= 320 KB` | `<= 55%`         | `1`            |
+| `prop`      | `<= 4` (스키닝 `<= 2`) | `<= 2,000`       | `<= 192 KB` | `<= 65%`         | `1`            |
+| `structure` | `<= 18`                | `<= 55,000`      | `<= 6 MB`   | `<= 25%`         | `1`            |
 
 모든 항목에는 `id`와 정확한 바이트 길이·SHA-256을 기록한 `files`도 있습니다. 사운드 길이는 48,000Hz에서 전달된 `frames` 수를 기준으로 계산합니다. 리더는 `round(durationSeconds * sampleRate) == frames`(양수의 반 프레임 경계는 올림)를 요구하며, 파싱한 소수 값 대신 `frames / sampleRate`를 노출합니다. OGG는 디코딩 중 작은 인코더 패딩이 더해지거나 빠질 수 있으며 인코딩 어댑터가 이를 검사합니다.
 

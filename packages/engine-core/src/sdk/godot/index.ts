@@ -3,6 +3,7 @@ import {
   MAX_CROWD_BAT_BYTES,
 } from '../../export/targets/gltf/animation/crowdLayout';
 import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
+import { gradeShader } from '../grade';
 import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -139,6 +140,22 @@ const composeWorldBatch = (): string =>
     'world batch in world_batch.gd',
   );
 
+const composeGrade = (major: SdkMajor<'godot'>): string =>
+  readSdkAdapterFile('godot', major, 'grade.gd').replace(
+    '// @ashfox:grade-source',
+    readSdkAdapterFile('godot', major, 'shaders/grade.glsl').replace(
+      '// @ashfox:grade',
+      gradeShader('vec3').replace(/^ +/gm, '\t'),
+    ),
+  );
+
+const composeAdapterRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): string =>
+  [
+    godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    readSdkCoreFile('godot', 'grade.gd'),
+    composeGrade(major),
+  ].join('\n');
+
 const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
   composeCore('manifest_and_stream.gd', [
     'ambience_math',
@@ -176,7 +193,7 @@ const composeGodotRuntime = (major: SdkMajor<'godot'>, adapterSrc: string): stri
   runtime = injectRequiredMarker(
     runtime,
     '# @ashfox:adapter-runtime',
-    godotSection(adapterSrc, 'adapter-runtime', `adapter runtime in adapter_${major}.gd`),
+    composeAdapterRuntime(major, adapterSrc),
     'manifest_and_stream.gd',
   );
   runtime = injectRequiredMarker(

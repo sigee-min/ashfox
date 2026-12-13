@@ -29,7 +29,8 @@ import {
 import { propertyIssue, type TextureReporter } from './report';
 import { snapshotChartPreGrain } from './telemetry';
 import type { ChartAuthoringTelemetry, GrainMode } from '../../../../model/telemetry';
-import { applyPainterlyTone } from './tone';
+import { tonalArea } from './roleDepth';
+import { applyPainterlyTone, painterlyAlbedo } from './tone';
 
 export interface ComposeContext {
   readonly createGrid: PaintGridFactory;
@@ -264,7 +265,11 @@ export const finalizeChartResult = (
   const hasRelief = hasChartReliefSignal(chart, grid);
   const seed = applyToneAndGrain(grid, chart, modeFor, compose, owner);
   if (seed === null) return null;
-  const curvature = composeChartDetailsAndMask(chart, grid, compose, owner);
+  const albedo =
+    compose.prepared.renderMode === 'default' && compose.prepared.tone === 'painterly'
+      ? painterlyAlbedo(grid, chart.regions, seed)
+      : grid;
+  const curvature = composeChartDetailsAndMask(chart, albedo, compose, owner);
   if (curvature === null) {
     compose.report.report(
       chart.chart.span,
@@ -274,7 +279,7 @@ export const finalizeChartResult = (
     return null;
   }
   return Object.freeze({
-    telemetry,
+    telemetry: Object.freeze({ ...telemetry, tonalArea: tonalArea(albedo, chart.regions) }),
     pbrGrid: {
       origin: chart.origin,
       width: chart.abiWidth,

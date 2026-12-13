@@ -44,21 +44,10 @@
 
 	func _bind_post(env: Environment) -> void:
 		_bind_ssr(env)
-		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		if _camera_intent.is_empty():
-			env.tonemap_exposure = pow(2.0, _look.exposureEv)
-		else:
-			_bind_camera_post(env)
-		env.glow_enabled = _tier.bloomMips > 0 and _look.bloom.intensity > 0
-		env.glow_intensity = _look.bloom.intensity
-		env.glow_hdr_threshold = _look.bloom.threshold
-		env.glow_normalized = true
-		for level in range(7):
-			env.set_glow_level(level, 1.0 if level < _tier.bloomMips else 0.0)
-		env.adjustment_enabled = true
-		env.adjustment_color_correction = _grade_correction()
-		env.adjustment_contrast = _look.grade.contrast
-		env.adjustment_saturation = _look.grade.saturation
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		env.tonemap_exposure = 1.0
+		env.adjustment_enabled = false
+		env.glow_enabled = false
 		var ao := float(_tier.gtaoScale)
 		env.ssao_enabled = ao > 0
 		env.ssil_enabled = ao > 0
@@ -69,9 +58,6 @@
 			env.ssao_detail = ao
 			env.ssil_radius = env.ssao_radius
 			env.ssil_intensity = bounce * (1.0 + ao)
-
-	var _terrain_material: ShaderMaterial
-	var _baked_materials := {}
 
 	func _bind_lit_surface(mi: MeshInstance3D, surface: int, role: String, mat: Material) -> void:
 		if role == "terrain":
@@ -86,9 +72,4 @@
 				_terrain_material.set_shader_parameter("ao_lut", mat.ao_texture)
 			mi.set_surface_override_material(surface, _terrain_material)
 		elif mat is BaseMaterial3D and mi.mesh is ArrayMesh and mi.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_CUSTOM3:
-			if not _baked_materials.has(mat):
-				var sm := _build_actor_shader_mat(mat)
-				_track_point_receiver(sm)
-				_baked_materials[mat] = sm
-				_track_flora_mat(sm)
-			mi.set_surface_override_material(surface, _baked_materials[mat])
+			mi.set_surface_override_material(surface, _baked_surface_material(mat))

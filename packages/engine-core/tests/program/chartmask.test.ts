@@ -158,10 +158,10 @@ assert.ok(mask?.kind === 'mask' && mask.source.kind === 'inline');
 assert.equal(mask.source.shapes[0]?.shape.kind, 'capsule');
 assert.equal(compileWorkspace(root, { surface: imported }).ok, false);
 
-// Canonical PNGs compiled before moving shape evaluation (722effe21).
-const parentPngHashes = [
-  '0883c3600fbd0dd23e01948e6cbe341b107062d80bd8e37f5b08832526a80f14',
-  '456f63b2fb5780846059ae89e3bd7d0c587305eebffe809d5ef0a3650e608a8d',
+// Canonical rectangle and capsule PNGs with the neutral metal ramp (#2123).
+const expectedPngHashes = [
+  'fe45e39efa5d391dd1796f5964d9f4217fe2d6b1bf61e0cae78148e764fe8251',
+  '4cf3f728cb6e3d3740a915914249b262053dd49b25f0f422f088950f314848a7',
 ];
 for (const [i, shape] of [
   'rect stamp { x = 2px; y = 3px; width = 60px; height = 58px; radius = 4px;',
@@ -183,5 +183,5 @@ sprite maskproof {
     file,
   );
   if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
-  assert.equal(createHash('sha256').update(r.products[0]!.png).digest('hex'), parentPngHashes[i]);
+  assert.equal(createHash('sha256').update(r.products[0]!.png).digest('hex'), expectedPngHashes[i]);
 }

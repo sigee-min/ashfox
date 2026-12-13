@@ -69,7 +69,7 @@ if (!built.ok) throw new Error('expected sprite build');
 const prod = built.products[0]!;
 assert.equal(
   createHash('sha256').update(prod.raster.rgba.copy()).digest('hex'),
-  '3aed79996c7ad8271e804c3a42f54e9a67297ac1c0f4481faca31f4a072b3ace',
+  'b4d2c392cd421be32444a14b9e8b82e11cd0563f1954ce7e0b466485ea9a970e',
 );
 assert.equal(prod.receipt.width, 128);
 assert.equal(prod.receipt.height, 128);

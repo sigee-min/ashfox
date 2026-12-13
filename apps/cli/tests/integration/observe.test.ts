@@ -1,4 +1,5 @@
 'use strict';
+import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -239,34 +240,10 @@ async function main() {
   fs.writeFileSync(ignored, 'invalid workspace deliberately ignored');
   const standaloneDir = path.join(temp, 'standalone');
   fs.mkdirSync(standaloneDir);
-  const markerSrc = `ashfox 1
-model rune_bricks {
-  outputs {
+  const markerSrc = runeBricksSource(`outputs {
     glb;
     java_block namespace = "demo" path = "props/marker";
-  }
-  settings { density = 16; forward = north; profile = block; }
-  rig contract BlockRig { joint root { parent = none; role = root; channels = rotation; } }
-  skeleton BlockSkeleton implements BlockRig { bind root { parent_origin = (0u, 0u, 0u); } }
-  skeleton = BlockSkeleton;
-  surface contract BlockSkin { chart block box { coverage = opaque; } material = opaque; }
-  surface stone: BlockSkin {
-    material = opaque;
-    texture atlas {
-      density = 1; background = bg; background_alpha = 255;
-      palette { bg = #181a1f; base = (#555963, #777c88, #999faa); dark = (#32353d, #484c57, #616673); rune = #48d1ff; }
-      stamp glyph { size = (4px, 4px); rect rune { x = 1px; y = 0px; width = 2px; height = 1px; mirror = y; fill = rune; } rect rune_2 { x = 0px; y = 1px; width = 1px; height = 2px; mirror = x; fill = rune; } }
-      chart block box { fill = base; roughness = 0.85; grain = soft; pattern gradient { to = dark; axis = y; space = local; soft = 0.25; } pattern border { paint = dark; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 1u; } face north { stamp glyph { at = (6px, 6px); protect = true; } } }
-    }
-  }
-  component BlockBody {
-    requires rig skeleton: BlockRig;
-    requires surface skin: BlockSkin;
-    bind bone root to skeleton.root;
-    geometry { bone root { cube main { origin = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = skin.block; } } }
-  }
-  use BlockBody as block_mesh { skeleton = BlockRig; skin = stone; }
-}`;
+  }`);
   const markerPath = path.join(standaloneDir, 'rune_bricks.ashfox');
   fs.writeFileSync(markerPath, markerSrc);
   const badAncestor = run(['check', markerPath]);
@@ -339,6 +316,10 @@ model isolated_block {
   const markerCheck = JSON.parse(String(success(run(['check', markerPath])))).result;
   assert.equal(markerCheck.kind, 'model');
   assert.equal(markerCheck.audit.profile, 'block');
+  const depth = markerCheck.audit.pillars
+    .find((pillar: { id: string }) => pillar.id === 'texture')
+    .metrics.find((metric: { id: string }) => metric.id === 'texture.roleDepth');
+  assert.ok(depth.value >= depth.target, depth.detail);
   assert.equal(markerCheck.declarations.outputs.length, 2);
 
   const retiredNode = run(['check', markerPath, '--node', 'root']);

@@ -7,6 +7,7 @@ export interface TelemetrySummary {
   readonly totalVisibleTexels: number;
   readonly globalDeltaRatio: number;
   readonly craftedChartRatio: number;
+  readonly tonalCoverage: number;
   readonly weightedDistinctRoles: number;
   readonly maxDistinctRoles: number;
   readonly aoTexelRatio: number;
@@ -23,6 +24,7 @@ const EMPTY_SUMMARY: TelemetrySummary = {
   totalVisibleTexels: 0,
   globalDeltaRatio: 0,
   craftedChartRatio: 0,
+  tonalCoverage: 0,
   weightedDistinctRoles: 0,
   maxDistinctRoles: 0,
   aoTexelRatio: 0,
@@ -40,6 +42,7 @@ interface TelemetryAcc {
   ao: number;
   crafted: number;
   aoCharts: number;
+  tonalArea: number;
   weightedRoles: number;
   maxDistinctRoles: number;
   hasProtected: boolean;
@@ -57,6 +60,7 @@ const recordChartTelemetry = (
   c: ChartAuthoringTelemetry,
   forward: CompiledModel['forward'],
 ): void => {
+  acc.tonalArea += c.tonalArea;
   acc.visible += c.visibleTexels;
   acc.delta += c.authoredDeltaTexels;
   acc.ao += c.aoTexels;
@@ -88,6 +92,7 @@ export const summarizeTelemetry = (
     ao: 0,
     crafted: 0,
     aoCharts: 0,
+    tonalArea: 0,
     weightedRoles: 0,
     maxDistinctRoles: 0,
     hasProtected: false,
@@ -103,6 +108,7 @@ export const summarizeTelemetry = (
     totalVisibleTexels: acc.visible,
     globalDeltaRatio: acc.visible > 0 ? acc.delta / acc.visible : 0,
     craftedChartRatio: n > 0 ? acc.crafted / n : 0,
+    tonalCoverage: acc.tonalArea / Math.max(1, acc.visible),
     weightedDistinctRoles: acc.visible > 0 ? acc.weightedRoles / acc.visible : 0,
     maxDistinctRoles: acc.maxDistinctRoles,
     aoTexelRatio: acc.visible > 0 ? acc.ao / acc.visible : 0,

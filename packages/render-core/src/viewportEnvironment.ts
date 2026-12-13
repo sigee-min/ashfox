@@ -82,21 +82,23 @@ export const createViewportAtmosphere = (
   return { atmosphere, setBackdrop, applyBounce, clearBackdrop };
 };
 
-// Isolated subjects have no surrounding geometry or baked world light. Keep the SDK
-// sky fill at least as bright as the authored bounce before the grade clips shadows.
-// Three's Lambert diffuse response divides incident irradiance by pi.
+// Lambert diffuse divides incident irradiance by pi. Keep the ground's
+// radiance independent of the sky chromaticity and leave EV to the post pass.
 const applyStudioBounce = (group: THREE.Object3D, look: ResolvedLook): void => {
   const fill = group.children.find((child) => child instanceof THREE.HemisphereLight);
   if (!fill) throw new Error('Missing SDK sky fill');
   // Angle the studio fill so vertical faces retain shape at night.
   fill.position.set(1, 1, 0);
   const [r, g, b] = look.bounce.skyRgb;
-  const scale = (Math.PI * 2 ** look.exposureEv) / fill.intensity;
-  fill.color.setRGB(
-    Math.max(fill.color.r, r * scale),
-    Math.max(fill.color.g, g * scale),
-    Math.max(fill.color.b, b * scale),
-  );
+  const peak = Math.max(r, g, b);
+  if (peak <= 0) {
+    fill.color.setRGB(0, 0, 0);
+    return;
+  }
+  const intensity = Math.PI * peak;
+  fill.groundColor.multiplyScalar(fill.intensity / intensity);
+  fill.intensity = intensity;
+  fill.color.setRGB(r / peak, g / peak, b / peak);
 };
 
 /** One atmosphere bake and post chain per mounted look, shared across poses and sheet tiles. */

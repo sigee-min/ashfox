@@ -34,6 +34,9 @@ const noon = presetLook('sunlit_voxel');
 const evening = presetLook('golden_hour');
 const night = presetLook('moonlit_lantern');
 const mist = { altitude: 22, density: 0.028 };
+assert.deepEqual(noon.bounce.skyRgb, [0.4, 0.4, 0.4]);
+assert.equal(noon.grade.contrast, 1);
+assert.equal(noon.grade.saturation, 1);
 const dry = atmosphereFromLook(noon);
 assert.ok(!Object.hasOwn(dry, 'valleyMist'));
 assert.deepEqual(atmosphereFromLook({ ...noon, valleyMist: mist }), {
@@ -76,6 +79,18 @@ assert.throws(
     }),
   /unknown field/,
 );
+
+function checkBounce(scene: THREE.Scene, look: StudioOptions['look']) {
+  const fill = scene.getObjectByProperty('isHemisphereLight', true);
+  assert.ok(fill instanceof THREE.HemisphereLight);
+  const sky = look.bounce.skyRgb;
+  const peak = Math.max(...sky);
+  assert.ok(Math.abs(fill.intensity - Math.PI * peak) < 1e-8);
+  assert.deepEqual(
+    fill.color.toArray(),
+    sky.map((channel) => channel / peak),
+  );
+}
 
 function inspectStudio(options: StudioOptions) {
   const scene = new THREE.Scene();
@@ -121,6 +136,7 @@ function inspectStudio(options: StudioOptions) {
       draw(object, view);
     };
     studio.render(camera);
+    checkBounce(scene, options.look);
     assert.ok(graded);
     assert.ok(targets.size > 0);
     assert.deepEqual(getActiveWorldPostLook(scene)?.atmosphere, atmosphereFromLook(options.look));

@@ -196,45 +196,12 @@
             else if (_skyboxMat == null) { var sh = Shader.Find("Ashfox/WorldSky"); if (sh != null) _skyboxMat = new Material(sh); }
             if (_skyboxMat != null) RenderSettings.skybox = _skyboxMat;
             EnsureCloudLut();
+            BindGrade();
             QualitySettings.shadowCascades = 2;
             QualitySettings.shadowDistance = 145f;
             QualitySettings.shadowCascade2Split = 0.22f;
             ApplyAtmosphereStage();
             if (postVolume != null) ConfigureWorldPostVolume(postVolume);
-        }
-        private static void SetUrpOverride(object profile, string typeName, Action<object> configure)
-        {
-            if (profile == null) return;
-            var compType = Type.GetType(typeName + ", Unity.RenderPipelines.Universal.Runtime") ?? Type.GetType(typeName + ", Unity.RenderPipelines.Core.Runtime");
-            if (compType == null) return;
-            var pType = profile.GetType();
-            var list = (pType.GetField("components")?.GetValue(profile) ?? pType.GetProperty("components")?.GetValue(profile)) as System.Collections.IList;
-            if (list == null) return;
-            foreach (var item in list) { if (compType.IsInstanceOfType(item)) { configure(item); return; } }
-        }
-        private static void SetParamValue(object comp, string fieldName, object val)
-        {
-            var f = comp?.GetType().GetField(fieldName);
-            var p = f?.GetValue(comp);
-            if (p == null) return;
-            var pt = p.GetType();
-            pt.GetProperty("overrideState")?.SetValue(p, true);
-            pt.GetField("overrideState")?.SetValue(p, true);
-            pt.GetProperty("value")?.SetValue(p, val);
-            pt.GetField("value")?.SetValue(p, val);
-        }
-        public static void ConfigureWorldPostVolume(Component volume)
-        {
-            if (volume == null) return;
-            var profile = volume.GetType().GetProperty("sharedProfile")?.GetValue(volume) ?? volume.GetType().GetProperty("profile")?.GetValue(volume);
-            if (profile == null) return;
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Tonemapping", c => {
-                var modeEnum = Type.GetType("UnityEngine.Rendering.Universal.TonemappingMode, Unity.RenderPipelines.Universal.Runtime");
-                if (modeEnum != null) SetParamValue(c, "mode", Enum.Parse(modeEnum, "ACES"));
-            });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Bloom", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.BloomStrength); SetParamValue(c, "threshold", AshfoxSdkTuning.BloomThreshold); SetParamValue(c, "scatter", AshfoxSdkTuning.BloomRadius); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.ColorAdjustments", c => { SetParamValue(c, "contrast", AshfoxSdkTuning.GradeContrastDelta); SetParamValue(c, "saturation", AshfoxSdkTuning.GradeVibranceDelta); });
-            SetUrpOverride(profile, "UnityEngine.Rendering.Universal.Vignette", c => { SetParamValue(c, "intensity", AshfoxSdkTuning.GradeVignette); });
         }
         private static (Color zenith, Color horizon) ReadAtmosphereSkyColors(AshfoxWorldTimeStage stage) =>
             (ParseHexColor(stage.skyColor, new Color(0.28f, 0.50f, 0.79f)) * 0.94f,
