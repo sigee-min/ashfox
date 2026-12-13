@@ -69,7 +69,7 @@ const parseAttrVal = (
   }
   if (key === 'shiftSemitones') {
     const { num, unit } = readNumberAndUnit(cursor);
-    return unit ? convertUnitValue(num, unit, 'st', (m) => cursor.fail(m)) : num;
+    return convertUnitValue(num, unit, unit ? 'st' : 'raw', (m) => cursor.fail(m));
   }
   const dim = extraDims[key] ?? FIELD_DIMS[key] ?? 'raw';
   return allowCurves && CURVE_FIELDS.has(key)
@@ -248,6 +248,10 @@ export const parseVoiceBlock = (
       rawKey = cursor.name();
     cursor.spans.set(`${path}.${rawKey}`, keyOffset);
     parseVoiceStmt(cursor, rawKey, d);
+    const key = KEY_MAP[rawKey] ?? rawKey;
+    const prefix = `recipe.voices[${voiceIndex}]`;
+    const owner = Object.hasOwn(d.source, key) ? prefix + '.source' : prefix;
+    cursor.spans.set(`${owner}.${key}`, keyOffset);
   }
   cursor.take('}');
   if (sourceKind === 'whoosh' && d.source.velocity === undefined) {
@@ -258,24 +262,29 @@ export const parseVoiceBlock = (
   return d.voice;
 };
 
-const parseSeqStep = (cursor: SoundCursor, id: string): Record<string, unknown> => {
+const parseSeqStep = (cursor: SoundCursor, id: string, path: string): Record<string, unknown> => {
   const {
     vary_timing: timing,
     vary_pitch: pitchCents,
     vary_gain: gain,
     vary_duration: duration,
     ...fields
-  } = soundAssignments(cursor, 'step', {
-    voice: ['voice', 'voice'],
-    at: ['at', 'sec'],
-    duration: ['duration', 'sec'],
-    gain: ['gain', 'raw'],
-    pitch: ['pitchCents', 'cents'],
-    vary_timing: ['vary_timing', { range: 'sec' }],
-    vary_pitch: ['vary_pitch', { range: 'cents' }],
-    vary_gain: ['vary_gain', { range: 'raw' }],
-    vary_duration: ['vary_duration', { range: 'raw' }],
-  });
+  } = soundAssignments(
+    cursor,
+    'step',
+    {
+      voice: ['voice', 'voice'],
+      at: ['at', 'sec'],
+      duration: ['duration', 'sec'],
+      gain: ['gain', 'raw'],
+      pitch: ['pitchCents', 'cents'],
+      vary_timing: ['vary_timing', { range: 'sec' }],
+      vary_pitch: ['vary_pitch', { range: 'cents' }],
+      vary_gain: ['vary_gain', { range: 'raw' }],
+      vary_duration: ['vary_duration', { range: 'raw' }],
+    },
+    path,
+  );
   const vary = Object.fromEntries(
     Object.entries({ timing, pitchCents, gain, duration }).filter(
       ([, value]) => value !== undefined,
@@ -284,7 +293,11 @@ const parseSeqStep = (cursor: SoundCursor, id: string): Record<string, unknown> 
   return { id, at: 0, ...fields, ...(Object.keys(vary).length ? { vary } : {}) };
 };
 /** Lower a `seq <id> { ... }` block into a raw sequence record. */
-export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, unknown> => {
+export const parseSeqDecl = (
+  cursor: SoundCursor,
+  path: string,
+  indexed: string,
+): Record<string, unknown> => {
   if (cursor.peek() !== '{') cursor.fail('sound.legacy-syntax: seq header attributes removed');
   cursor.take('{');
   let start: unknown = 0,
@@ -292,7 +305,9 @@ export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, 
     sawStart = false;
   const steps: Record<string, unknown>[] = [];
   while (cursor.peek() !== '}') {
+    const pos = cursor.offset;
     const stmt = cursor.name();
+    cursor.spans.set(`${indexed}.${stmt}`, pos);
     if (stmt === 'start') {
       if (sawStart) cursor.fail('duplicate start in seq');
       sawStart = true;
@@ -301,14 +316,21 @@ export const parseSeqDecl = (cursor: SoundCursor, path: string): Record<string, 
       cursor.take(';');
     } else if (stmt === 'repeat') {
       if (repeat) cursor.fail('duplicate repeat in seq');
-      repeat = soundAssignments(cursor, 'repeat', {
-        count: ['count', 'raw'],
-        period: ['period', 'sec'],
-      });
+      repeat = soundAssignments(
+        cursor,
+        'repeat',
+        {
+          count: ['count', 'raw'],
+          period: ['period', 'sec'],
+        },
+        indexed + '.repeat',
+      );
     } else if (stmt === 'step') {
       const stepId = cursor.name();
       cursor.spans.set(`${path}.steps[${steps.length}]`, cursor.offset);
-      steps.push(parseSeqStep(cursor, stepId));
+      const stepPath = `${indexed}.steps[${steps.length}]`;
+      cursor.spans.set(stepPath, pos);
+      steps.push(parseSeqStep(cursor, stepId, stepPath));
     } else {
       cursor.fail(
         `unknown seq statement "${stmt}"${soundDidYouMean(stmt, ['start', 'repeat', 'step'])}`,

@@ -1,6 +1,7 @@
 import {
   DEFAULT_ASHFOX_SETTINGS,
   collectEntryClosure,
+  workspaceEntryDeclarations,
   declaredFiles,
   elaborateModelVariants,
   inspectNativeSource,
@@ -246,11 +247,9 @@ export const narrowSnapshotToEntries = (
   const metaByPath = loadSourceMetadata(snapshot.files, cache);
   const keepEntryPaths = new Set<string>();
   const usedPaths = new Set<string>();
+  const declared = new Set(workspaceEntryDeclarations(snapshot.config).map((item) => item.path));
   for (const rel of entryPaths) {
-    const owner = snapshot.config.packages.find((p) =>
-      p.manifest.entries.some((e) => joinPackagePath(p.root, e.path) === rel),
-    );
-    if (!owner)
+    if (!declared.has(rel))
       throw failureFromDiagnostics([
         { code: 'source.entry', file: rel, message: `Undeclared entry: ${rel}` },
       ]);

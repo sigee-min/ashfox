@@ -65,14 +65,13 @@ try {
     `,
   );
 
-  // 1. Naming pattern & tag detection unit tests
   {
     const root = new THREE.Group();
     const tagNeutral = new THREE.Group();
     tagNeutral.name = 'foxrootface_neutral';
     tagNeutral.userData = {
       ashfoxId: 'fox/root/face/neutral',
-      ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:neutral'],
+      ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:dawn'],
     };
     const tagBlink = new THREE.Group();
     tagBlink.name = 'foxrootface_blink';
@@ -80,6 +79,7 @@ try {
       ashfoxId: 'fox/root/face/blink',
       ashfoxTags: ['expression-variant', 'expression-slot:fox/root/face', 'expression:blink'],
     };
+    tagBlink.scale.setScalar(0);
     const vgNeutral = new THREE.Group();
     vgNeutral.name = 'headvariant_groupneutralleft';
     vgNeutral.userData = { name: 'head/variant_group/neutral/left' };
@@ -106,12 +106,12 @@ try {
     assert.equal(resolveGltfExpressionVariant(exprContainer), null);
     assert.equal(resolveGltfExpressionVariant(bone), null);
 
-    // Scramble scales and verify canonical reset touches only tagged expression-variant nodes
+    const captured = collectGltfExpressionVariants(root);
     for (const node of [tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral]) {
       node.scale.set(0.4, 0.4, 0.4);
     }
     bone.scale.set(2, 2, 2);
-    const resetCount = resetGltfExpressionVariants(root);
+    const resetCount = resetGltfExpressionVariants(captured);
     assert.equal(resetCount, 2);
     assert.deepEqual(tagNeutral.scale.toArray(), [1, 1, 1]);
     assert.deepEqual(tagBlink.scale.toArray(), [0, 0, 0]);
@@ -199,7 +199,6 @@ try {
       return { root, neutral, blink, alert, clips: [quadIdle, quadTrot, tailWag] };
     };
 
-    // Case A: crossfade switch while playing mid-blink -> quad_idle
     {
       const { root, neutral, blink, alert, clips } = makeFoxScene();
       const ctrl = createMotionController({ matches: false });

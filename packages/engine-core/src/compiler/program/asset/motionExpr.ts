@@ -42,7 +42,18 @@ const compileExprEntry = (
     );
     return null;
   }
+  const timing = (expr: typeof entry.startTime) =>
+    compileExprTime(expr, duration, state, context) as TypedExpressionEntry['startTime'] | null;
+  let aperture = null;
+  if (entry.aperture) {
+    const close = timing(entry.aperture.close);
+    const reopen = timing(entry.aperture.reopen);
+    const stagger = timing(entry.aperture.stagger);
+    if (!close || !reopen || !stagger) return null;
+    aperture = freeze({ stages: entry.aperture.stages, close, reopen, stagger });
+  }
   return freeze({
+    aperture,
     startTime: startTime as TypedExpressionEntry['startTime'],
     endTime: endTime as TypedExpressionEntry['endTime'],
     variant: entry.variant,

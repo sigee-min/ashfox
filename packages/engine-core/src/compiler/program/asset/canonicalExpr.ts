@@ -1,3 +1,10 @@
+import {
+  checkOverlap,
+  expandAperture,
+  expressionWindow,
+  readTiming,
+  type Interval,
+} from './aperture';
 import { ASSET_BUDGET } from './budgets';
 import { freeze } from '../../../immutable';
 import {
@@ -48,15 +55,21 @@ const checkMotionSlotSchedule = (
     );
     return;
   }
-  for (const entry of exp.entries) {
+  const references = exp.entries.flatMap((entry) =>
+    [entry.variant, ...(entry.aperture?.stages ?? [])].map((variant) => ({
+      variant,
+      span: entry.span,
+    })),
+  );
+  for (const { variant, span } of references) {
     for (const [slotId, variants] of matched) {
       if (diagnostics.length >= ASSET_BUDGET.diagnostics) return;
-      if (variants.has(entry.variant)) continue;
+      if (variants.has(variant)) continue;
       addIssue(
         diagnostics,
-        { path: sourcePath, span: entry.span },
+        { path: sourcePath, span },
         'asset.invalid-expression-variant',
-        `Expression slot "${slotId}" has no declared variant "${entry.variant}".`,
+        `Expression slot "${slotId}" has no declared variant "${variant}".`,
       );
     }
   }
@@ -78,30 +91,63 @@ export const validateMotionExpressionRefs = (
   return diagnostics;
 };
 
+const lowerSchedule = (
+  exp: NonNullable<InstantiatedMotion['expressions']>[number],
+  duration: number,
+  location: Location,
+  diagnostics: AssetDiagnostic[],
+): ExpressionMotionSlotSpec => {
+  const entries: ExpressionMotionEntry[] = [];
+  const paired: ExpressionMotionEntry[] = [];
+  const spans: Interval[] = [];
+  for (const entry of exp.entries) {
+    const startTime = canonicalNumber(
+      entry.startTime,
+      'second',
+      NUMBER_BOUNDARY,
+      location,
+      diagnostics,
+    );
+    const endTime = entry.endTime
+      ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
+      : null;
+    if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
+    const source = { ...location, span: entry.span };
+    if (!entry.aperture) {
+      const window = expressionWindow(entry.variant, startTime, endTime, duration);
+      entries.push(window);
+      paired.push(window);
+      spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });
+      continue;
+    }
+    const timing = readTiming(entry.aperture, source, diagnostics);
+    if (!timing) continue;
+    const span = expandAperture(
+      { startTime, endTime, variant: entry.variant },
+      timing,
+      entries,
+      paired,
+      source,
+      duration,
+      diagnostics,
+    );
+    if (span) spans.push(span);
+  }
+  checkOverlap(spans, diagnostics);
+  return freeze({ slot: exp.slot, entries: freeze(entries), paired: freeze(paired) });
+};
+
 /** Lower declarative facial expression slots inside an instantiated rig motion. */
 export const lowerMotionExpressions = (
   motion: InstantiatedMotion,
+  duration: number,
   location: Location,
   diagnostics: AssetDiagnostic[],
 ): readonly ExpressionMotionSlotSpec[] => {
   const specs: ExpressionMotionSlotSpec[] = [];
   for (const exp of motion.expressions ?? []) {
-    const entries: ExpressionMotionEntry[] = [];
-    for (const entry of exp.entries) {
-      const startTime = canonicalNumber(
-        entry.startTime,
-        'second',
-        NUMBER_BOUNDARY,
-        location,
-        diagnostics,
-      );
-      const endTime = entry.endTime
-        ? canonicalNumber(entry.endTime, 'second', NUMBER_BOUNDARY, location, diagnostics)
-        : null;
-      if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
-      entries.push(freeze({ startTime, endTime, variant: entry.variant }));
-    }
-    if (entries.length > 0) specs.push(freeze({ slot: exp.slot, entries: freeze(entries) }));
+    const spec = lowerSchedule(exp, duration, location, diagnostics);
+    if (spec.entries.length) specs.push(spec);
   }
   return freeze(specs);
 };

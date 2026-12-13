@@ -53,6 +53,7 @@ export const planCrowdBatLayout = (
   clips: readonly AnimationClip[],
   fps: number,
   boneCount: number,
+  hasPanelLinks = false,
 ): CrowdBatLayout => {
   const width = boneCount * TEXELS_PER_BONE;
   if (width > MAX_CROWD_BAT_AXIS_TEXELS) {
@@ -63,7 +64,9 @@ export const planCrowdBatLayout = (
     });
   }
   const rowBytes = width * BYTES_PER_RGBA16F;
-  const maxRows = Math.min(MAX_CROWD_BAT_AXIS_TEXELS, Math.floor(MAX_CROWD_BAT_BYTES / rowBytes));
+  const maxRows =
+    Math.min(MAX_CROWD_BAT_AXIS_TEXELS, Math.floor(MAX_CROWD_BAT_BYTES / rowBytes)) -
+    Number(hasPanelLinks);
   const rows: CrowdBatClipRows[] = [];
   let height = 0;
   for (const [id, clip] of clips.entries()) {
@@ -82,6 +85,7 @@ export const planCrowdBatLayout = (
     rows.push({ clip, id, startRow: height, frameCount });
     height += frameCount;
   }
+  if (hasPanelLinks) height++;
   return {
     boneCount,
     fps,
