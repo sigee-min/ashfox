@@ -2,6 +2,7 @@ import {
   MAX_CROWD_BAT_AXIS_TEXELS,
   MAX_CROWD_BAT_BYTES,
 } from '../../export/targets/gltf/animation/crowdLayout';
+import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
 import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
 import { gradeShader } from '../grade';
 import { godotLifeModels } from '../lifeModels';
@@ -135,7 +136,10 @@ const composeSsr = (major: SdkMajor<'godot'>): string =>
 
 const composeWorldBatch = (): string =>
   godotSection(
-    composeCore('world_batch.gd', ['accessors']),
+    composeCore('world_batch.gd', ['accessors']).replace(
+      '@VIEW_BYTES@',
+      String(MAX_DECODED_VIEW_BYTES),
+    ),
     'batch',
     'world batch in world_batch.gd',
   );
@@ -161,6 +165,7 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
     'ambience_math',
     'ambience',
     'runtime_nodes',
+    'bat_sample',
     'world_handle',
     'world_materials',
     'world_chunks',

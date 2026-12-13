@@ -1,5 +1,5 @@
 import type {
-  CrowdBatClipMeta,
+  CrowdBatMetadata,
   DirectoryFile,
   GAME_ASSETS_FORMAT,
   GAME_ASSETS_VERSION,
@@ -33,18 +33,7 @@ export type RuntimeAsset = RuntimeAssetBase &
         damageState?: ModelDamageStateMeta;
         rig?: ModelRigMeta;
         armor?: ModelArmorMeta;
-        crowd?: Readonly<{
-          texture: string;
-          meta: string;
-          boneCount: number;
-          texelsPerBone: 3;
-          width: number;
-          height: number;
-          fps: number;
-          format: 'rgba16f';
-          normalScale?: readonly [number, number, number];
-          clips: Readonly<Record<string, CrowdBatClipMeta>>;
-        }>;
+        crowd?: CrowdBatMetadata & Readonly<{ texture: string; meta: string }>;
       }>
     | Readonly<{
         kind: 'structure';

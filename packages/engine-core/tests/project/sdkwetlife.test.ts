@@ -202,6 +202,7 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
         texture: 'hero.bat',
         meta: 'hero.bat.json',
         boneCount: 1,
+        schemaVersion: 2,
         texelsPerBone: 3,
         width: 3,
         height: 1,

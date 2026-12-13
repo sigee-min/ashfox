@@ -1,3 +1,4 @@
+import { GAME_WIRE_LIMITS } from '../../../../../../library/sdk/spec/gameManifest';
 import { compareText } from '@ashfox/internal-contracts';
 import type { Quat } from '../../../../animation/contract';
 import { alignQuatHemisphere, mulQuat, slerpQuat } from '../../../../animation/quat';
@@ -49,7 +50,7 @@ export interface CrowdBatClipMeta {
 }
 
 export interface CrowdBatMetadata {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: typeof GAME_WIRE_LIMITS.crowdBatVersion;
   readonly boneCount: number;
   readonly texelsPerBone: 3;
   readonly width: number;
@@ -423,7 +424,7 @@ const buildBatMetadata = (
   layout: CrowdBatLayout,
   normalScale?: readonly [number, number, number],
 ): CrowdBatMetadata => ({
-  schemaVersion: 1,
+  schemaVersion: GAME_WIRE_LIMITS.crowdBatVersion,
   boneCount: layout.boneCount,
   texelsPerBone: TEXELS_PER_BONE,
   width: layout.width,

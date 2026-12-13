@@ -126,7 +126,7 @@ int batNextBone(int bone, int r1, vec4 fromRow, out vec4 toRow) {
 	int width = int(textureSize(u_bat_tex, 0).x);
 	int last = int(textureSize(u_bat_tex, 0).y) - 1;
 	vec4 panel = _bat_texel(bone, 0, last);
-	if (panel.z != -1.0) return -1;
+	if (panel.z != -2.0) return -1;
 	int address = int(panel.x * 256.0 + panel.y * 65536.0 + panel.w * 16777216.0) + r1;
 	if (address < 0 || address >= last * width) return -1;
 	vec4 link = _bat_texel(0, address % width, address / width);

@@ -97,7 +97,7 @@ const argsOf = (parameters: string): string =>
     .filter(Boolean)
     .map((arg) => {
       const match =
-        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Callable|Vector3|MultiMesh|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
+        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Callable|PackedByteArray|Node|Vector3|MultiMesh|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
           arg,
         );
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);
@@ -113,7 +113,7 @@ interface Statement {
 
 const gdStatement = (line: string): Statement => {
   const method =
-    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|int|void|float|Array|Dictionary|Vector2|Vector2i|Vector3|Color):$/.exec(
+    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|PackedByteArray|int|void|float|Array|Dictionary|Vector2|Vector2i|Vector3|Color):$/.exec(
       line,
     );
   if (method)
@@ -151,6 +151,8 @@ const gdStatement = (line: string): Statement => {
     /^(?:_segment|_nearest|_index_sources|_visit|_score|AmbienceMath\.offer|choices\.insert)\(/.test(
       line,
     ) ||
+    line === 'views.clear()' ||
+    line.startsWith('push_error(') ||
     line.startsWith('_insert_rank(') ||
     line.startsWith('order(') ||
     /^(?:player\.(?:play|stop)|stream\.set_meta|_(?:release|select|start|prune|transition)|erase)\(/.test(

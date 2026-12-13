@@ -8,7 +8,12 @@ import type {
   AshfoxTextureLoaderLike,
 } from './spriteTypes';
 import type { AshfoxWorldHandle, AshfoxWorldLoadOptions } from './worldTypes';
-import type { GameAssetsWire, GameFileWire, GameSoundVariant } from '../../spec/gameManifest';
+import type {
+  GAME_WIRE_LIMITS,
+  GameAssetsWire,
+  GameFileWire,
+  GameSoundVariant,
+} from '../../spec/gameManifest';
 import type { LookQualityTier } from '../../spec/look';
 
 type AshfoxCueKind = 'vfx' | 'sound' | 'event';
@@ -115,6 +120,7 @@ export interface AshfoxCrowdClipMeta {
 }
 
 export interface AshfoxCrowdMeta {
+  readonly schemaVersion: typeof GAME_WIRE_LIMITS.crowdBatVersion;
   readonly texture: string;
   readonly meta?: string;
   readonly boneCount: number;

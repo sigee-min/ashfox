@@ -52,7 +52,10 @@ export const readCatalogCrowdMeta = (
   if (!binPath || !metaPath || !jsonBytes) return undefined;
   try {
     const parsed = JSON.parse(decodeUtf8(jsonBytes)) as CrowdBatMetadata;
+    if (parsed.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
+      throw new BuildFailure('pack.source', `${sourceId}: unsupported BAT schemaVersion`);
     return {
+      schemaVersion: parsed.schemaVersion,
       texture: binPath,
       meta: metaPath,
       boneCount: parsed.boneCount,
@@ -64,7 +67,8 @@ export const readCatalogCrowdMeta = (
       ...(parsed.normalScale ? { normalScale: parsed.normalScale } : {}),
       clips: parsed.clips,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof BuildFailure) throw error;
     return undefined;
   }
 };

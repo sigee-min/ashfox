@@ -27,6 +27,7 @@ export const NPC_CLIP_ORDER = ['idle', 'walk', 'sit', 'work'] as const;
 
 const npcCrowdMeta = (): Omit<AshfoxCrowdMeta, 'texture' | 'meta'> => ({
   boneCount: 1,
+  schemaVersion: 2,
   texelsPerBone: 3,
   width: 3,
   height: NPC_CLIP_ORDER.length * NPC_CLIP_ROWS,

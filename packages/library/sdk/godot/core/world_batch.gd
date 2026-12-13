@@ -211,10 +211,10 @@ class AshfoxWorldBatch:
 		var water_bodies: Dictionary = {}
 
 	static func _water_streams(arrays: Array, attrs: Dictionary, doc: Dictionary, data: PackedByteArray, n: int) -> bool:
-		var flow := _read_attribute_accessor(doc, data, int(attrs["TEXCOORD_1"]), 2, false)
-		var depth := _read_attribute_accessor(doc, data, int(attrs["_WATER_DEPTH"]), 1, false)
-		var mask := _read_attribute_accessor(doc, data, int(attrs["_WATER_CASCADE"]), 3, false)
-		var look := _read_attribute_accessor(doc, data, int(attrs["_WATER_MOTION"]), 3, false)
+		var flow := _read_attribute_accessor(doc, data, attrs["TEXCOORD_1"], 2, false, n)
+		var depth := _read_attribute_accessor(doc, data, attrs["_WATER_DEPTH"], 1, false, n)
+		var mask := _read_attribute_accessor(doc, data, attrs["_WATER_CASCADE"], 3, false, n)
+		var look := _read_attribute_accessor(doc, data, attrs["_WATER_MOTION"], 3, false, n)
 		if flow.size() != n * 2 or depth.size() != n or mask.size() != n * 3 or look.size() != n * 3:
 			push_error("Invalid world water streams")
 			return false
@@ -239,93 +239,109 @@ class AshfoxWorldBatch:
 		arrays[Mesh.ARRAY_CUSTOM2] = motion
 		return true
 
+	static func _mesh_streams(prims: Array, count: int) -> Dictionary:
+		var streams := {}
+		for s in range(mini(count, prims.size())):
+			var attrs: Dictionary = prims[s].get("attributes", {})
+			for key in ["_LIGHT_ST", "_SKY_EDGE", "_WATER_MOTION"]:
+				if attrs.has(key):
+					streams[key] = true
+		return streams
+
+	static func _custom_format(flags: int, shift: int, channel: int, format: int) -> int:
+		return (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << shift)) | (format << shift) | channel
+
+	static func _bind_surface(rebuilt: SurfaceMesh, mesh: ArrayMesh, s: int, prim: Dictionary, doc: Dictionary, data: PackedByteArray, views: Dictionary) -> bool:
+		var attrs: Dictionary = prim.get("attributes", {})
+		var n := mesh.surface_get_array_len(s)
+		var bake := PackedFloat32Array()
+		var sky := PackedFloat32Array()
+		if attrs.has("_LIGHT_ST"):
+			bake = _read_attribute_accessor(doc, data, attrs["_LIGHT_ST"], 4, false, n, views)
+			if bake.size() != n * 4:
+				push_error("Invalid _LIGHT_ST accessor layout or vertex count")
+				return false
+		if attrs.has("_SKY_EDGE"):
+			sky = _read_attribute_accessor(doc, data, attrs["_SKY_EDGE"], 4, true, n, views)
+			if sky.size() != n * 4:
+				push_error("Invalid _SKY_EDGE accessor layout or vertex count")
+				return false
+		var arrays := mesh.surface_get_arrays(s)
+		var flags := mesh.surface_get_format(s)
+		if not bake.is_empty():
+			arrays[Mesh.ARRAY_CUSTOM3] = bake
+			flags = _custom_format(flags, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3, Mesh.ARRAY_CUSTOM_RGBA_FLOAT)
+		if attrs.has("_WATER_MOTION"):
+			if not _water_streams(arrays, attrs, doc, data, n):
+				return false
+			var slot: int = int(prim.get("material", -1))
+			if slot >= 0 and slot < doc.get("materials", []).size():
+				var config: Dictionary = doc.materials[slot].get("extras", {}).get("ashfoxWater", {})
+				rebuilt.water_bodies[s] = int(config.get("bodyIndex", 0))
+			flags |= Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2 | Mesh.ARRAY_FORMAT_CUSTOM3
+			for shift in [Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT]:
+				flags = _custom_format(flags, shift, 0, Mesh.ARRAY_CUSTOM_RGBA_FLOAT)
+		elif not sky.is_empty():
+			arrays[Mesh.ARRAY_CUSTOM1] = sky
+			flags = _custom_format(flags, Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM1, Mesh.ARRAY_CUSTOM_RGBA_FLOAT)
+		var vals := PackedFloat32Array()
+		vals.resize(n)
+		if sky.is_empty():
+			vals.fill(-1.0)
+		else:
+			for i in range(n):
+				vals[i] = sky[i * 4 + 1]
+				if attrs.has("_WATER_MOTION"):
+					arrays[Mesh.ARRAY_CUSTOM3][i * 4 + 1] = sky[i * 4]
+		arrays[Mesh.ARRAY_CUSTOM0] = vals
+		flags = _custom_format(flags, Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM0, Mesh.ARRAY_CUSTOM_R_FLOAT)
+		rebuilt.add_surface_from_arrays(mesh.surface_get_primitive_type(s), arrays, [], {}, flags)
+		rebuilt.surface_set_material(s, mesh.surface_get_material(s))
+		return true
+
 	static func _bind_sky_exposure_on_mesh_instance(mi: MeshInstance3D, doc: Dictionary, bin_chunk: PackedByteArray, mesh_idx: int) -> bool:
 		var meshes: Array = doc.get("meshes", [])
 		if mi == null or mi.mesh == null or mesh_idx < 0 or mesh_idx >= meshes.size():
 			return false
 		var prims: Array = meshes[mesh_idx].get("primitives", [])
 		var surf_count: int = mi.mesh.get_surface_count()
-		if prims.is_empty() or surf_count <= 0:
-			return false
-		var any_bound := false
-		var has_motion := false
-		var has_bake := false
-		var rebuilt: SurfaceMesh = SurfaceMesh.new()
-		rebuilt.resource_name = mi.mesh.resource_name
-		var count_min: int = mini(surf_count, prims.size())
-		for s in range(surf_count):
-			var arrays: Array = mi.mesh.surface_get_arrays(s)
-			var flags: int = mi.mesh.surface_get_format(s)
-			var prim_type: int = mi.mesh.surface_get_primitive_type(s)
-			var mat := mi.mesh.surface_get_material(s)
-			var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var vals := PackedFloat32Array()
-			if s < count_min:
-				var attrs: Dictionary = prims[s].get("attributes", {})
-				if attrs.has("_LIGHT_ST"):
-					var bake := _read_attribute_accessor(doc, bin_chunk, int(attrs["_LIGHT_ST"]), 4, false)
-					if bake.size() != verts.size() * 4:
-						push_error("Invalid _LIGHT_ST vertex count")
-						return false
-					arrays[Mesh.ARRAY_CUSTOM3] = bake
-					flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT)) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT) | Mesh.ARRAY_FORMAT_CUSTOM3
-					has_bake = true
-				if attrs.has("_WATER_MOTION"):
-					if not _water_streams(arrays, attrs, doc, bin_chunk, verts.size()):
-						return false
-					var slot: int = int(prims[s].get("material", -1))
-					if slot >= 0 and slot < doc.get("materials", []).size():
-						var config: Dictionary = doc.materials[slot].get("extras", {}).get("ashfoxWater", {})
-						rebuilt.water_bodies[s] = int(config.get("bodyIndex", 0))
-					has_motion = true
-					flags |= Mesh.ARRAY_FORMAT_CUSTOM1 | Mesh.ARRAY_FORMAT_CUSTOM2 | Mesh.ARRAY_FORMAT_CUSTOM3
-					for shift in [Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT]:
-						flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << shift)) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << shift)
-				if attrs.has("_SKY_EDGE"):
-					var sky := _read_attribute_accessor(doc, bin_chunk, int(attrs["_SKY_EDGE"]), 4, true)
-					if sky.size() != verts.size() * 4:
-						return false
-					if not attrs.has("_WATER_MOTION"):
-						arrays[Mesh.ARRAY_CUSTOM1] = sky
-						flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) | Mesh.ARRAY_FORMAT_CUSTOM1
-					vals.resize(verts.size())
-					for i in range(verts.size()):
-						vals[i] = sky[i * 4 + 1]
-						if attrs.has("_WATER_MOTION"):
-							arrays[Mesh.ARRAY_CUSTOM3][i * 4 + 1] = sky[i * 4]
-					any_bound = true
-			if vals.size() != verts.size():
-				vals.resize(verts.size())
-				vals.fill(-1.0)
-			arrays[Mesh.ARRAY_CUSTOM0] = vals
-			flags = (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)) | (Mesh.ARRAY_CUSTOM_R_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | Mesh.ARRAY_FORMAT_CUSTOM0
-			rebuilt.add_surface_from_arrays(prim_type, arrays, [], {}, flags)
-			if mat != null:
-				rebuilt.surface_set_material(s, mat)
-		if has_motion or any_bound or has_bake:
-			mi.mesh = rebuilt
-		if any_bound:
-			mi.set_instance_shader_parameter("has_sky_exposure", 1.0)
-		else:
+		var streams := _mesh_streams(prims, surf_count)
+		if streams.is_empty() or not mi.mesh is ArrayMesh:
 			mi.set_instance_shader_parameter("has_sky_exposure", 0.0)
-		return any_bound or has_bake
+			return false
+		var rebuilt := SurfaceMesh.new()
+		rebuilt.resource_name = mi.mesh.resource_name
+		var views := {}
+		for s in range(surf_count):
+			var prim: Dictionary = prims[s] if s < prims.size() else {}
+			if not _bind_surface(rebuilt, mi.mesh, s, prim, doc, bin_chunk, views):
+				return false
+		mi.mesh = rebuilt
+		mi.set_instance_shader_parameter("has_sky_exposure", 1.0 if streams.has("_SKY_EDGE") else 0.0)
+		return streams.has("_SKY_EDGE") or streams.has("_LIGHT_ST")
 
-	static func _find_child_for_gltf_node(parent: Node, node_name: String, slot_idx: int, used: Dictionary) -> Node:
-		if parent == null:
-			return null
-		var count: int = parent.get_child_count()
+	# Reverse insertion lets pop_back consume duplicate names in original order.
+	static func _child_slots(parent: Node) -> Dictionary:
+		var slots := {}
+		for i in range(parent.get_child_count() - 1, -1, -1):
+			var key := str(parent.get_child(i).name)
+			if not slots.has(key):
+				slots[key] = []
+			slots[key].append(i)
+		return slots
+
+	static func _take_slot(slots: Dictionary, used: Dictionary, node_name: String, slot_idx: int, count: int) -> int:
 		if not node_name.is_empty():
-			for i in range(count):
-				if used.has(i):
-					continue
-				var ch := parent.get_child(i)
-				if ch != null and ch.name == node_name:
+			var named: Array = slots.get(node_name, [])
+			while not named.is_empty():
+				var i: int = named.pop_back()
+				if not used.has(i):
 					used[i] = true
-					return ch
+					return i
 		if slot_idx >= 0 and slot_idx < count and not used.has(slot_idx):
 			used[slot_idx] = true
-			return parent.get_child(slot_idx)
-		return null
+			return slot_idx
+		return -1
 
 	# A host importer may expand instances, import a MultiMesh, or import the base mesh.
 	# For the base/MultiMesh paths the exported TRS is the authority; never read GPU transforms back.
@@ -369,15 +385,21 @@ class AshfoxWorldBatch:
 					bound += 1
 			else:
 				(node as MeshInstance3D).set_instance_shader_parameter("has_sky_exposure", 0.0)
-		var children: Array = gn.get("children", [])
-		var used: Dictionary = {}
+		return bound + _bind_children(node, doc, bin_chunk, gltf_nodes, gn.get("children", []))
+
+	static func _bind_children(parent: Node, doc: Dictionary, bin_chunk: PackedByteArray, gltf_nodes: Array, children: Array) -> int:
+		if children.is_empty():
+			return 0
+		var slots := _child_slots(parent)
+		var used := {}
+		var bound := 0
 		for i in range(children.size()):
-			var ci: int = int(children[i])
+			var ci := int(children[i])
 			if ci < 0 or ci >= gltf_nodes.size():
 				continue
-			var ch := _find_child_for_gltf_node(node, str(gltf_nodes[ci].get("name", "")), i, used)
-			if ch != null:
-				bound += _bind_sky_exposure_node_recursive(ch, doc, bin_chunk, gltf_nodes, ci)
+			var slot := _take_slot(slots, used, str(gltf_nodes[ci].get("name", "")), i, parent.get_child_count())
+			if slot >= 0:
+				bound += _bind_sky_exposure_node_recursive(parent.get_child(slot), doc, bin_chunk, gltf_nodes, ci)
 		return bound
 
 	static func bind_sky_exposure_from_glb(scope: Node, glb: PackedByteArray) -> int:
@@ -401,16 +423,7 @@ class AshfoxWorldBatch:
 			var r0: int = int(root_indices[0])
 			if r0 >= 0 and r0 < gltf_nodes.size() and str(gltf_nodes[r0].get("name", "")) == container.name:
 				return _bind_sky_exposure_node_recursive(container, doc, bin_chunk, gltf_nodes, r0)
-		var bound: int = 0
-		var used: Dictionary = {}
-		for i in range(root_indices.size()):
-			var ri: int = int(root_indices[i])
-			if ri < 0 or ri >= gltf_nodes.size():
-				continue
-			var ch := _find_child_for_gltf_node(container, str(gltf_nodes[ri].get("name", "")), i, used)
-			if ch != null:
-				bound += _bind_sky_exposure_node_recursive(ch, doc, bin_chunk, gltf_nodes, ri)
-		return bound
+		return _bind_children(container, doc, bin_chunk, gltf_nodes, root_indices)
 
 	static func chunk_dist_sq(meta: Dictionary, cx: int, cz: int, manifest_size: float, chunk_size: float, focus: Vector3) -> float:
 		var bmin: Array = meta.get("boundsMin", [])

@@ -143,7 +143,7 @@ const verifyBatAccuracy = (
   customIbms?: readonly Mat4[],
 ): void => {
   const { metadata, binary, jointIds } = bat;
-  assert.equal(metadata.schemaVersion, 1);
+  assert.equal(metadata.schemaVersion, 2);
   assert.equal(metadata.texelsPerBone, 3);
   assert.equal(metadata.format, 'rgba16f');
   assert.equal(metadata.width, metadata.boneCount * 3);

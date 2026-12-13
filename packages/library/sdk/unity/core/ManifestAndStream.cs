@@ -19,7 +19,7 @@ namespace Ashfox.Runtime
     [Serializable] public sealed class AshfoxArmorMeta { public string rig = ""; public string slot = ""; public float clearanceU; public string setId = ""; }
     [Serializable] public sealed class AshfoxColliderSet { public string profile = "prop"; public AshfoxColliderEntry[] colliders = Array.Empty<AshfoxColliderEntry>(); public AshfoxHitZoneEntry[] hitzones = Array.Empty<AshfoxHitZoneEntry>(); }
     [Serializable] public sealed class AshfoxCrowdClipMeta { public int id; public int startRow; public int frameCount; public float durationSeconds; public string loop = "loop"; }
-    [Serializable] public sealed class AshfoxCrowdMeta { public string texture = ""; public string meta = ""; public int boneCount; public int texelsPerBone = 3; public int width; public int height; public int fps = 30; public string format = "rgba16f"; public float[] normalScale = Array.Empty<float>(); }
+    [Serializable] public sealed class AshfoxCrowdMeta { public int schemaVersion; public string texture = ""; public string meta = ""; public int boneCount; public int texelsPerBone = 3; public int width; public int height; public int fps = 30; public string format = "rgba16f"; public float[] normalScale = Array.Empty<float>(); }
     [Serializable] public sealed class AshfoxAssetEntry { public string id = ""; public string kind = "model"; public string path = ""; public string meta = ""; public string model = ""; public string vfxSpec = ""; public string loop = ""; public float durationSeconds; public string hooks = ""; public string codec = ""; public AshfoxSoundVariant[] variants = Array.Empty<AshfoxSoundVariant>(); public AshfoxColliderSet colliders; public AshfoxDamageStateMeta damageState; public AshfoxRigMeta rig; public AshfoxArmorMeta armor; public AshfoxCrowdMeta crowd; public string image = ""; public int width; public int height; public float pixelsPerUnit; public string filter = ""; public AshfoxNineSlice nineSlice; }
     [Serializable] public sealed class AshfoxManifest { public string format = ""; public int version; public AshfoxAssetEntry[] assets = Array.Empty<AshfoxAssetEntry>(); }
     [Serializable] public sealed class AshfoxHookAnchor { public string id = ""; public string schema = ""; public string bone = ""; public float[] position = Array.Empty<float>(); public float[] rotation = Array.Empty<float>(); }
@@ -2249,7 +2249,13 @@ namespace Ashfox.Runtime
             }
         }
 
-        public static Dictionary<string, AshfoxCrowdClip> ParseBatClipsJson(string batJson) => string.IsNullOrEmpty(batJson) ? new Dictionary<string, AshfoxCrowdClip>() : ExtractCrowdClipsInRange(batJson, 0, batJson.Length);
+        public static Dictionary<string, AshfoxCrowdClip> ParseBatClipsJson(string batJson)
+        {
+            if (string.IsNullOrEmpty(batJson) || !(new AshfoxWorldWire.JsonCursor(batJson).ReadDocument() is Dictionary<string, object> meta)
+                || !meta.TryGetValue("schemaVersion", out object version) || !Equals(version, @BAT_VERSION@d))
+                throw new FormatException("Unsupported crowd BAT schemaVersion");
+            return ExtractCrowdClipsInRange(batJson, 0, batJson.Length);
+        }
 
         private static int FindMatchingBrace(string json, int openIdx)
         {

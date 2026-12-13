@@ -148,7 +148,7 @@ Shader "Ashfox/CrowdBatLit"
         int width = int(_AshfoxBatTex_TexelSize.z);
         int last = int(_AshfoxBatTex_TexelSize.w) - 1;
         float4 panel = SampleBat(bone, 0, last);
-        if (panel.z != -1.0) return -1;
+        if (panel.z != -2.0) return -1;
         int address = int(panel.x * 256.0 + panel.y * 65536.0 + panel.w * 16777216.0) + r1;
         if (address < 0 || address >= last * width) return -1;
         float4 link = SampleBat(0, address % width, address / width);

@@ -1,3 +1,4 @@
+import { godotBatVersion } from '../support/nativewire/godotbake';
 import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -182,6 +183,7 @@ const runCrowdChecks = async () => {
           texture: 'models/walker.bat.bin',
           meta: 'models/walker.bat.json',
           boneCount: baked.metadata.boneCount,
+          schemaVersion: 2,
           texelsPerBone: 3,
           width: baked.metadata.width,
           height: baked.metadata.height,
@@ -348,12 +350,31 @@ const runCrowdChecks = async () => {
     );
     assert.doesNotMatch(lookup, /\b(for|while)\s*\(/);
     assert.equal(lookup.match(/(?:ashfoxBatTexel|SampleBat|_bat_texel)\(/g)?.length, 4);
+    assert.ok(lookup.includes('panel.z != -2.0'));
+    assert.ok(lookup.includes('panel.w * 16777216.0'));
     assert.match(lookup, /address % width, address \/ width/);
     assert.match(lookup, /link.x \* 256.0 \+ link.y \* 65536.0/);
     assert.ok(shader.includes('(candidate, 0, r1)'));
     assert.ok(shader.includes('(fromRow, toRow, blend)'));
     for (const row of [1, 2]) assert.ok(shader.includes(`(nextBone, ${row}, r1)`));
   }
+  checkBatVersions(gdRuntime);
+  assert.match(
+    gdRuntime,
+    /class AshfoxLifeModels:[\s\S]*?if not _valid_bat_version\(path, meta\.get\("schemaVersion"\)\).*:\s+return false[\s\S]*?model\["bat"\] = bat/,
+  );
+  assert.match(
+    gdRuntime,
+    /var version := -data\.decode_half\(off \+ 4\)[\s\S]*?if version != AshfoxGameWire\.GAME_LIMITS\["crowdBatVersion"\]:\s+return 0/,
+  );
+  assert.doesNotMatch(
+    gdRuntime.slice(
+      gdRuntime.indexOf('static func _bat_motion_limit'),
+      gdRuntime.indexOf('static func _bat_affine_rows'),
+    ),
+    /push_error/,
+  );
+  assert.ok(csRuntime.includes('!Equals(version, 2d)'));
   assert.match(gdRuntime, /func create_crowd\(/);
   assert.match(gdRuntime, /class CrowdHandle:/);
   assert.match(gdRuntime, /Image\.FORMAT_RGBAH/);
@@ -382,3 +403,17 @@ const pending = runCrowdChecks();
 (
   globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] }
 ).__ashfoxEngineTestPromises?.push(pending);
+
+function checkBatVersions(runtime: string) {
+  const errors: string[] = [];
+  const bake = godotBatVersion(runtime, errors);
+  for (const version of [1, 99]) {
+    assert.equal(bake._valid_bat_version('models/test.json', version), false);
+    assert.equal(
+      errors.pop(),
+      `BAT sidecar models/test.json received schema version ${version}, supported version 2. Re-export the model.`,
+    );
+  }
+  assert.equal(bake._valid_bat_version('models/test.json', 2), true);
+  assert.deepEqual(errors, []);
+}
