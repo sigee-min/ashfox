@@ -1,7 +1,8 @@
 // Signed radius: foreground is negative, background positive. Lengths share one unit.
 float ashfoxCircleOfConfusion(float depth, float focus, float focal, float fNumber, float pixelsPerMeter) {
-  float diameter = focal * focal * (depth - focus)
-    / (fNumber * max(focus - focal, 0.0001) * max(depth, 0.0001));
+  // Divide out focus before multiplying by aperture or depth can overflow.
+  float defocus = (depth - focus) / max(focus - focal, 0.0001);
+  float diameter = focal * focal * defocus / max(depth, 0.0001) / fNumber;
   return 0.5 * pixelsPerMeter * diameter;
 }
 

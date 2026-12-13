@@ -76,10 +76,26 @@ const checkExposureEv = (field: string, ev: number): void => {
   if (ev < -126 || ev > 127) throw new Error(field + ' must be in [-126, 127]');
 };
 
+// Both values are packed even when tracking is active (distance is the fallback).
+export const CAMERA_LENS_LIMITS = {
+  minPositive: 2 ** -149,
+  maxFinite: (2 - 2 ** -23) * 2 ** 127,
+  minFov: 15,
+  maxFov: 110,
+  maxCocPx: 12,
+} as const;
+
 const checkCameraBounds = (camera: Readonly<Record<string, unknown>>): void => {
-  if (Number(camera.fov) < 15 || Number(camera.fov) > 110)
-    throw new Error('camera.fov must be in [15, 110]');
-  if (Number(camera.maxCocPx) > 12) throw new Error('camera.maxCocPx must be at most 12');
+  const { minPositive, maxFinite, minFov, maxFov, maxCocPx } = CAMERA_LENS_LIMITS;
+  for (const key of ['distance', 'aperture']) {
+    const field = Number(camera[key]);
+    if (field < minPositive || field > maxFinite)
+      throw new Error('camera.' + key + ' must fit positive Float32');
+  }
+  if (Number(camera.fov) < minFov || Number(camera.fov) > maxFov)
+    throw new Error(`camera.fov must be in [${minFov}, ${maxFov}]`);
+  if (Number(camera.maxCocPx) > maxCocPx)
+    throw new Error('camera.maxCocPx must be at most ' + maxCocPx);
 };
 function assertResolvedCamera(value: unknown): asserts value is ResolvedCamera {
   const error = wireRecordError(

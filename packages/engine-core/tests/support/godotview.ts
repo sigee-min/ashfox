@@ -9,7 +9,13 @@ import { evaluateKernel } from './glslkernel';
 import { sharedSound } from './nativewire/godotaudio';
 import { verifyAmbienceMix } from './ambiencemix';
 import { godotAmbience } from './nativewire/godotmix';
-import { godotStops } from './nativewire/godot';
+import {
+  CAMERA_LENS_LIMITS,
+  readCameraOverrides,
+  readResolvedCamera,
+} from '../../../library/sdk/spec/camera';
+import { executeWire, maskLiterals } from './nativewire/source';
+import { bindings, transpileClass, godotStops } from './nativewire/godot';
 import { WORLD_WIRE_FIXTURE } from '../project/worldwirefix';
 import { baseAtmosphere, NOON, testCamera } from './worldatmo';
 
@@ -84,6 +90,61 @@ function probeStops() {
   assert.ok(!matches(['-4', ...stops.slice(1)]));
 }
 
+function cameraReader() {
+  const wire = runtime
+    .split('class AshfoxWorldWire:')[1]!
+    .split('\n\tstatic func _camera_records_error')[0]!;
+  const masked = maskLiterals(
+    wire
+      .replace(/\n\tstatic func _chunks_error[\s\S]*?(?=\n\tconst LENS )/, '')
+      .replace(/^\t*#.*$/gm, ''),
+  );
+  const source = masked.restore(transpileClass('AshfoxWorldWire', masked.code.split('\n')));
+  const { camera } = testCamera();
+  return executeWire(source, bindings, 'AshfoxWorldWire.camera_error(JSON.parse(json))', [
+    ...Object.keys(camera),
+    ...Object.keys(camera.exposure),
+    ...Object.keys(CAMERA_LENS_LIMITS),
+  ]);
+}
+
+function cameraPrecision(shader: string) {
+  const native = cameraReader();
+  const { camera } = testCamera(0, { focus: 'distance', aperture: 2 });
+  assert.match(runtime, /tier\.dofTaps, intent\.maxCocPx, intent\.aperture, intent\.distance/);
+  const max = new Float32Array(new Uint32Array([0x7f7fffff]).buffer)[0]!;
+  for (const distance of [2 ** -149, 4, max / 2, max]) {
+    const record = { ...camera, distance };
+    assert.equal(native(JSON.stringify(record)), null);
+    assert.equal(readCameraOverrides({ distance }).distance, distance);
+    const lens = readResolvedCamera(record);
+    for (const depth of [1, 64]) {
+      const packed = Float32Array.of(depth, lens.distance, 0.04, lens.aperture, 45000);
+      assert.ok(packed.every(Number.isFinite));
+      const radius = Number(
+        evaluateKernel(shader, 'ashfoxCircleOfConfusion', [...packed], {}, Math.fround),
+      );
+      assert.ok(Number.isFinite(radius));
+      if (distance >= max / 2) near(radius, -18 / depth, 1e-4);
+    }
+  }
+  for (const field of ['aperture', 'distance']) {
+    for (const value of [2 ** -150, max * (1 + Number.EPSILON), 1e40]) {
+      const patch = { [field]: value };
+      const record = { ...camera, ...patch };
+      assert.match(native(JSON.stringify(record)) ?? '', new RegExp(field));
+      assert.throws(() => readResolvedCamera(record), new RegExp(field));
+      assert.throws(() => readCameraOverrides(patch), new RegExp(field));
+    }
+  }
+  const mismatch = {
+    ...camera,
+    exposure: { ...camera.exposure, targetEv: camera.exposure.targetEv + 1e-13 },
+  };
+  assert.match(native(JSON.stringify(mismatch)) ?? '', /targetEv/);
+  assert.throws(() => readResolvedCamera(mismatch), /targetEv/);
+}
+
 function cameraVectors() {
   const shader: string = JSON.parse(runtime.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
   const kernel = fs.readFileSync(
@@ -91,6 +152,7 @@ function cameraVectors() {
     'utf8',
   );
   assert.ok(shader.includes(kernel.trim()));
+  cameraPrecision(shader);
   for (const [name, args, result] of [
     ['ashfoxAdaptExposure', [1, -1, 3, 2, 0.25], 0.5],
     ['ashfoxAdaptExposure', [-1, 1, 3, 2, 0.25], -0.25],

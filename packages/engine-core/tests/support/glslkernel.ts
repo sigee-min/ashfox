@@ -104,6 +104,7 @@ export const evaluateKernel = (
   name: string,
   args: readonly GlslValue[],
   functions: GlslFunctions = {},
+  round: (value: number) => number = (value) => value,
 ): GlslValue => {
   const { clean, tokens, params } = extractFunction(kernel, name);
   const scope = new Map<string, GlslValue>(params.map((param, i) => [param, args[i]!]));
@@ -123,7 +124,7 @@ export const evaluateKernel = (
       let left = next();
       while (ops.includes(peek())) {
         const op = take();
-        left = zip(left, next(), BINARY_OPS[op]!);
+        left = zip(left, next(), (a, b) => round(BINARY_OPS[op]!(a, b)));
       }
       return left;
     };
@@ -136,7 +137,7 @@ export const evaluateKernel = (
     } else if (token === '-') {
       value = zip(primary(), 0, (x) => -x);
     } else if (/^\d/.test(token)) {
-      value = Number(token);
+      value = round(Number(token));
     } else if (peek() === '(') {
       take('(');
       const callArgs: GlslValue[] = [];
@@ -146,7 +147,7 @@ export const evaluateKernel = (
       }
       take(')');
       const fn = functions[token] ?? BUILTINS[token];
-      value = fn ? fn(...callArgs) : evaluateKernel(clean, token, callArgs, functions);
+      value = fn ? fn(...callArgs) : evaluateKernel(clean, token, callArgs, functions, round);
     } else {
       assert.ok(scope.has(token), `bound ${token}`);
       value = scope.get(token)!;
