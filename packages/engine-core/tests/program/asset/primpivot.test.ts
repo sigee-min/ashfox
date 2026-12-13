@@ -156,8 +156,11 @@ const checkDocumentedDefaults = (): void => {
     ['cylinder', 'axis', 'y'],
     ['cylinder', 'sides', '8'],
   ] as const) {
-    const row = doc.split('\n').find((line) => line.startsWith(`| \`${kind}\` |`));
-    const [, , required = '', optional = ''] = row?.split(/(?<!\\)\|/) ?? [];
+    const row = doc
+      .split('\n')
+      .find((line) => line.startsWith('|') && line.split('|', 2)[1]?.trim() === `\`${kind}\``);
+    assert.ok(row, `Missing geometry reference row for ${kind}`);
+    const [, , required = '', optional = ''] = row.split(/(?<!\\)\|/);
     assert.ok(!required.includes(`\`${option}\``), `${kind}.${option} is not required`);
     assert.match(optional, new RegExp(`\`${option}\` \\([^)]*default \`${fallback}\``));
   }
