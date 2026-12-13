@@ -1,3 +1,5 @@
+import { mock } from 'node:test';
+import { indexCaveOpenings } from '../../src/compiler/world/subExtras';
 import assert from 'node:assert/strict';
 import { compileSubterraneanCaves } from '../../src/compiler/world/subterranean';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
@@ -104,7 +106,29 @@ const testWorldSampleBudget = (): void => {
       `  cave first { ${first} }\n  cave second { entrance = (8, ${lower}, 0); ${second(tail)} }`,
     );
   const heights = new Float32Array(gridSize ** 2);
-  assertBudgetFailure(() => compile(source(lower + 1), heights), 'cave second', 5);
+  const parsed = parseWorldSource(source(lower + 1), file);
+  let emissions = 0;
+  const initial = parsed.caves[0]!;
+  const observed = {
+    ...initial,
+    get waterLevel() {
+      emissions++;
+      return initial.waterLevel;
+    },
+  };
+  assertBudgetFailure(
+    () =>
+      compileSubterraneanCaves(
+        { ...parsed, caves: [observed, parsed.caves[1]!] },
+        heights,
+        gridSize,
+        size,
+        1,
+      ),
+    'cave second',
+    5,
+  );
+  assert.equal(emissions, 0);
   assert.ok(heights.every((height) => height === 0));
 
   const { caves } = compile(source(lower + 2), heights);
@@ -126,3 +150,88 @@ testCoordinateBounds();
 testAcceptedSampleOrder();
 testWorldSampleBudget();
 testBranchSampleBudget();
+
+const testStagedAprons = (): void => {
+  const a = 'cave first { entrance = (0, -3.12, 0); path = (20, 0); }';
+  const b = 'cave second { entrance = (-3.5, 0); path = (-14, 0); }';
+  const n = 1025;
+  const expected = new Float32Array(n * n).fill(10);
+  const run = (source: string, h: Float32Array) =>
+    compileSubterraneanCaves(parseWorldSource(world(source), file), h, n, 1024, 1);
+  const firstCave = run(a, expected);
+  const secondCave = run(b, expected);
+  const actual = new Float32Array(n * n).fill(10);
+  let reads = 0;
+  let writes = 0;
+  const observed = new Proxy(actual, {
+    get(target, key) {
+      assert.notEqual(key, 'slice');
+      assert.notEqual(key, 'set');
+      reads++;
+      return Reflect.get(target, key);
+    },
+    set(target, key, value) {
+      writes++;
+      return Reflect.set(target, key, value);
+    },
+  });
+  const combined = run(a + '\n' + b, observed);
+  assert.deepEqual(combined.caves, [...firstCave.caves, ...secondCave.caves]);
+  assert.deepEqual(
+    combined.cavePortalMask,
+    firstCave.cavePortalMask.map((v, i) => v | secondCave.cavePortalMask[i]!),
+  );
+  assert.deepEqual(actual, expected);
+  assert.ok(writes > 0 && writes < 512 && reads < 1024);
+};
+
+const testCompleteExits = (): void => {
+  const spur = 'branch spur { from = (0, 0, 0); path = (0, 0, 16); }';
+  const vent = 'branch vent { from = (20, 0, 0); exit = (0, 0, 1); }';
+  const sample = (branches: string) => {
+    const cave = compile(
+      world(`cave passage { entrance = (-24, 0, 0); path = (24, 0, 0); ${branches} }`),
+    ).caves[0]!;
+    const result = cave.segments.map((s) => {
+      const [x, , z] = s.center;
+      const near = cave.portals.some(
+        (p) => Math.hypot(x - p.position[0], z - p.position[2]) <= Math.max(5.5, p.radius * 1.85),
+      );
+      assert.equal(
+        s.ceilingY,
+        near ? (s.branchId ? Math.max(3, cave.height * 0.85) : cave.height) : -3,
+      );
+      return [s.branchId ?? 'main', x, z, s.floorY, s.ceilingY];
+    });
+    return result.sort();
+  };
+  assert.deepEqual(sample(spur + vent), sample(vent + spur));
+};
+
+const testOpeningChecks = (): void => {
+  const openings = Array.from({ length: 256 }, (_, i) => ({
+    kind: 'portal' as const,
+    position: [100 + i * 40, 0, 0] as const,
+    radius: 3,
+  }));
+  const near = indexCaveOpenings([
+    ...openings,
+    { kind: 'portal', position: [0, 0, 0], radius: 2 },
+    { kind: 'skylight', position: [7, 0, 0], radius: 2 },
+  ]);
+  const spy = mock.method(Math, 'hypot');
+  try {
+    for (let i = 0; i < 256; i++) assert.equal(near(-100 - i, 0), false);
+    assert.equal(spy.mock.callCount(), 0);
+  } finally {
+    spy.mock.restore();
+  }
+  assert.ok(near(-5.5, 0));
+  assert.ok(!near(-5.51, 0));
+  assert.ok(near(5, 0));
+  assert.ok(near(10, 0));
+  assert.ok(!near(10.01, 0));
+};
+testStagedAprons();
+testCompleteExits();
+testOpeningChecks();

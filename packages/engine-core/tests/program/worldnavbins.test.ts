@@ -287,3 +287,86 @@ testDistantCavePortalsAvoidCrossCavePortalScans();
 testWidePortalsBoundIndexWork();
 testExtremeFinitePortalReachKeepsCandidates();
 console.log('world nav spatial bins tests ok');
+
+const measureCaveLinks = (count: number): number => {
+  const spine = Array.from({ length: count }, (_, i) => [i * 4, 0, 0] as const);
+  const branches = spine.map(([x]) => [x + 2, 1, 0] as const);
+  const base = makeCave('mine', [...spine, ...branches], []);
+  const cave: WorldCompiledCave = {
+    ...base,
+    segments: base.segments.map((s, i) =>
+      i < count ? s : { ...s, branchId: String(i), breakBefore: true },
+    ),
+    chambers: branches.map(([x], i) => ({
+      id: String(i),
+      center: [x, i % 2 ? 5 : -5, 0],
+      height: 4,
+      rx: 2,
+      rz: 2,
+      skylight: 0,
+      pillars: 'none',
+    })),
+  };
+  const spy = mock.method(Math, 'hypot');
+  const graph = (() => {
+    try {
+      return compileNavGraph(makeFlatHeightfield(2048, 129), [], [], [], [cave], [], []);
+    } finally {
+      spy.mock.restore();
+    }
+  })();
+  const work = spy.mock.callCount();
+  assert.equal(graph.nodes.length, count * 3);
+  for (let i = count; i < count * 3; i++) {
+    const node = graph.nodes[i]!;
+    const [x, y, z] = node.position;
+    const options = graph.nodes.slice(0, i < count * 2 ? count : count * 2);
+    const distance = (p: typeof node) =>
+      Math.hypot(p.position[0] - x, p.position[1] - y, p.position[2] - z);
+    const best = options.reduce((a, b) => (distance(a) <= distance(b) ? a : b));
+    assert.deepEqual(graph.edges[i - 1], {
+      from: best.id,
+      to: node.id,
+      cost: round2(distance(best)),
+      kind: 'cave',
+    });
+  }
+  return work;
+};
+const smallWork = measureCaveLinks(64);
+const largeWork = measureCaveLinks(128);
+assert.ok(largeWork < smallWork * 3 && largeWork < 128 * 70, `${smallWork} -> ${largeWork}`);
+
+const testRoundedVerticalJunctions = (): void => {
+  const cave = makeCave(
+    'shaft',
+    [
+      [0, 0, 0],
+      [0, 2, 0],
+      [0, 1.004, 0],
+      [0, 1.8, 0],
+    ],
+    [],
+  );
+  const segments = cave.segments.map((segment, i) =>
+    i < 2 ? segment : { ...segment, branchId: String(i), breakBefore: true },
+  );
+  const graph = compileNavGraph(
+    makeFlatHeightfield(128, 129),
+    [],
+    [],
+    [],
+    [{ ...cave, segments }],
+    [],
+    [],
+  );
+  assert.deepEqual(
+    graph.nodes.map((node) => node.id),
+    ['cave:shaft:in', 'cave:shaft:1', 'cave:shaft:2', 'cave:shaft:3:3'],
+  );
+  assert.deepEqual(graph.edges.slice(1), [
+    { from: 'cave:shaft:in', to: 'cave:shaft:2', cost: 1, kind: 'cave' },
+    { from: 'cave:shaft:1', to: 'cave:shaft:3:3', cost: 0.2, kind: 'cave' },
+  ]);
+};
+testRoundedVerticalJunctions();
