@@ -454,7 +454,7 @@ for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
 assert.deepEqual(budget.allocate([0, 123, 500, 20], 256, 3), [0, 123, 133, 0]);
 assert.match(
   gdRuntime,
-  /w.update_point_lights\(cam_pos, _frame_index\)\s+w.update_ambient\(dt, cam_pos\)/,
+  /w.update_point_lights\(cam_pos, _frame_index, forward\)\s+w.update_ambient\(dt, cam_pos\)/,
 );
 assert.match(gdRuntime, /_ambient_error\(state.life\)/);
 assert.match(
