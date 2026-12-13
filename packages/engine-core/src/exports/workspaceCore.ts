@@ -93,6 +93,7 @@ export {
 } from '../project/directory/canonicalLayout';
 export {
   collectEntryClosure,
+  workspaceEntryDeclarations,
   joinPackagePath,
   resolvePackageImport,
   resolveWorkspaceImport,

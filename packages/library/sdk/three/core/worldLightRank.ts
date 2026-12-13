@@ -45,11 +45,13 @@ export function effectiveLightRadius(source: ScheduledLight): number {
   return source.data.radius * (source.outdoor ? OUTDOOR_RADIUS_SCALE : INTERIOR_RADIUS_SCALE);
 }
 
-function isVec3(value: unknown): boolean {
+export function isLightPosition(value: unknown): value is AshfoxWorldNightLight['position'] {
   return (
     Array.isArray(value) &&
     value.length === 3 &&
-    value.every((n) => typeof n === 'number' && Number.isFinite(n))
+    Number.isFinite(value[0]) &&
+    Number.isFinite(value[1]) &&
+    Number.isFinite(value[2])
   );
 }
 
@@ -64,10 +66,22 @@ function worldLightWeight(light: AshfoxWorldNightLight, field: string): number {
     throw new Error(`${name} is missing "fixture"; recompile the world manifest`);
   const { weight } = worldLightFixtures.require(light.fixture, name);
   const enclosure = light.enclosure;
-  if (enclosure !== undefined && !(isVec3(enclosure?.min) && isVec3(enclosure?.max))) {
+  if (
+    enclosure !== undefined &&
+    !(isLightPosition(enclosure?.min) && isLightPosition(enclosure?.max))
+  ) {
     throw new Error(`${name} has an invalid "enclosure"; expected { min, max } of three numbers`);
   }
   return weight;
+}
+
+export function hasLightPower(data: Pick<AshfoxWorldNightLight, 'radius' | 'intensity'>): boolean {
+  return (
+    Number.isFinite(data.radius) &&
+    data.radius > 0 &&
+    Number.isFinite(data.intensity) &&
+    data.intensity > 0
+  );
 }
 
 function encloses(source: ScheduledLight, { x, y, z }: THREE.Vector3): boolean {
@@ -82,13 +96,20 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   const bins = new Map<number, Map<number, RankedLight[]>>();
   let binCount = 0;
   const buildingFixtures = new Set<string>();
+  const buildingIds = new Set<string>();
   const insert = (data: AshfoxWorldNightLight, outdoor: boolean, field: string) => {
     const weight = worldLightWeight(data, field);
-    if (!(data.radius > 0 && data.intensity > 0)) return;
+    if (
+      !isLightPosition(data.position) ||
+      !hasLightPower(data) ||
+      !Number.isFinite(data.flicker ?? 0)
+    )
+      return;
     if (data.sourceKind === 'building') {
       const key = mountedFixtureKey(data);
       if (buildingFixtures.has(key)) return;
       buildingFixtures.add(key);
+      buildingIds.add(data.id);
     }
     const [x, , z] = data.position;
     const bx = Math.floor(x / LIGHT_BIN_METRES);
@@ -119,7 +140,8 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   return {
     bins,
     hasLights: () => binCount > 0,
-    addInteriorLights(lights: readonly AshfoxWorldNightLight[]) {
+    hasBuildingLight: (id: string) => buildingIds.has(id),
+    addInteriorLights(lights: Iterable<AshfoxWorldNightLight>) {
       for (const light of lights) insert(light, false, 'interiorLights');
     },
   };

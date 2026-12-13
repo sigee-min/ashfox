@@ -25,6 +25,7 @@ import type {
   TypedRigAnchor,
   TypedRigChain,
   TypedRigIkLimb,
+  TypedExpressionEntry,
 } from './contract';
 
 /** Compiler-private plan. Every authored expression has already been evaluated. */
@@ -193,6 +194,7 @@ export interface InstantiatedMotionLayer {
 }
 
 interface InstantiatedMotionExpressionEntry {
+  readonly aperture: TypedExpressionEntry['aperture'];
   readonly startTime: AssetNumberValue;
   readonly endTime: AssetNumberValue | null;
   readonly variant: string;

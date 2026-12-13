@@ -128,7 +128,7 @@ Geometry nodes may be nested as follows:
 | `taper`              | `origin`, `size`, `top_scale`, one surface chart                            | `axis` (`x\|y\|z`, default `y`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                |
 | `wedge`              | `origin`, `size`, one surface chart                                         | `slope` (`north\|south\|east\|west`, default `north`), `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                          |
 | `cylinder`           | `origin`, `radius`, `height`, one surface chart                             | `sides` (`6\|8\|12`, default `8`), `axis` (`x\|y\|z`, default `y`), `radius_top` (default `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot`    | `origin`, `size`, `u_axis`, `v_axis`, `neutral` + named variant flat charts | `position`, `rotation`, `pivot`, `visible`                                                                                                                  |
+| `expression_slot`    | `origin`, `size`, `u_axis`, `v_axis`, named variant flat charts (rest is `neutral` or the first variant) | `position`, `rotation`, `pivot`, `visible`                                                                                                                  |
 | `locator`            | none                                                                        | `position`, `rotation`, `visible`                                                                                                                           |
 | `face` inside a cube | none                                                                        | `enabled`, `rotation`                                                                                                                                       |
 
@@ -146,7 +146,7 @@ Give creatures and characters with a `head` joint role readable eyes. Use an act
 
 The compiler and model audit reject outward cube faces sharing any coplanar area, even across joints or rotations. Trim the intersection or split the pieces at the seam. Opposite internal faces and edge contacts are valid.
 
-An `expression_slot` lowers variant quads at a `0.02u` surface offset sharing the single atlas (0 extra draw calls) and switches via `motion` `expression <slot> { at 0.00s = neutral; at 1.45s..1.58s = blink; }` tracks baked into glTF `STEP` `scale` keyframes.
+An `expression_slot` lowers variant quads at a `0.02u` surface offset sharing the single atlas (0 extra draw calls) and switches via `motion` `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` tracks baked into glTF `STEP` `scale` keyframes.
 
 `cube` sizes and `plane` sizes must be positive. A plane's `size` is a two
 component unit vector and its `u_axis` and `v_axis` are distinct signed unit

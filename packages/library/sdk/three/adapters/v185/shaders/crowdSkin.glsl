@@ -20,6 +20,24 @@ void ashfoxBatFrame(out int r0, out int r1, out float frac) {
   r1 = int(aBatClip.x) + int(min(floor(fr) + 1.0, fmax));
   frac = fract(fr);
 }
+// STEP visibility comes from r0. Only a visible-to-hidden edge needs
+// the incoming sibling's full parent transform from the same panel.
+int batNextBone(int bone, int r1, vec4 fromRow, out vec4 toRow) {
+  toRow = fromRow;
+  if (dot(fromRow.xyz, fromRow.xyz) == 0.0) return -1;
+  int candidate = bone;
+  int count = int(textureSize(uBatTex, 0).x) / 3;
+  int last = int(textureSize(uBatTex, 0).y) - 1;
+  for (int i = 0; i < count; i++) {
+    toRow = ashfoxBatTexel(candidate, 0, r1);
+    if (dot(toRow.xyz, toRow.xyz) > 0.0) return candidate;
+    vec4 link = ashfoxBatTexel(candidate, 0, last);
+    if (link.z != -1.0) break;
+    candidate = int(link.x * 128.0 + link.y * 16384.0);
+    if (candidate == bone || candidate < 0 || candidate >= count) break;
+  }
+  return -1;
+}
 vec3 ashfoxSkinPos(vec3 pos) {
   float sw = skinWeight.x + skinWeight.y + skinWeight.z + skinWeight.w;
   if (sw <= 0.0 || aBatClip.y <= 0.0) return pos;
@@ -30,9 +48,14 @@ vec3 ashfoxSkinPos(vec3 pos) {
     if (w <= 0.0) continue;
     float jf = i == 0 ? skinIndex.x : (i == 1 ? skinIndex.y : (i == 2 ? skinIndex.z : skinIndex.w));
     int bone = int(jf + 0.5);
-    vec4 c0 = mix(ashfoxBatTexel(bone, 0, r0), ashfoxBatTexel(bone, 0, r1), frac);
-    vec4 c1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(bone, 1, r1), frac);
-    vec4 c2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(bone, 2, r1), frac);
+    vec4 fromRow = ashfoxBatTexel(bone, 0, r0);
+    vec4 toRow;
+    int nextBone = batNextBone(bone, r1, fromRow, toRow);
+    float blend = nextBone < 0 ? 0.0 : frac;
+    if (nextBone < 0) nextBone = bone;
+    vec4 c0 = mix(fromRow, toRow, blend);
+    vec4 c1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(nextBone, 1, r1), blend);
+    vec4 c2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(nextBone, 2, r1), blend);
     acc += w * vec3(dot(c0, p4), dot(c1, p4), dot(c2, p4));
   }
   return acc;
@@ -47,9 +70,17 @@ vec3 ashfoxSkinDir(vec3 dir, bool useCofactor) {
     if (w <= 0.0) continue;
     float jf = i == 0 ? skinIndex.x : (i == 1 ? skinIndex.y : (i == 2 ? skinIndex.z : skinIndex.w));
     int bone = int(jf + 0.5);
-    vec3 rn0 = mix(ashfoxBatTexel(bone, 0, r0), ashfoxBatTexel(bone, 0, r1), frac).xyz * uBatNormalScale;
-    vec3 rn1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(bone, 1, r1), frac).xyz * uBatNormalScale;
-    vec3 rn2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(bone, 2, r1), frac).xyz * uBatNormalScale;
+    vec4 fromRow = ashfoxBatTexel(bone, 0, r0);
+    vec4 toRow;
+    int nextBone = batNextBone(bone, r1, fromRow, toRow);
+    float blend = nextBone < 0 ? 0.0 : frac;
+    if (nextBone < 0) nextBone = bone;
+    vec4 c0 = mix(fromRow, toRow, blend);
+    vec4 c1 = mix(ashfoxBatTexel(bone, 1, r0), ashfoxBatTexel(nextBone, 1, r1), blend);
+    vec4 c2 = mix(ashfoxBatTexel(bone, 2, r0), ashfoxBatTexel(nextBone, 2, r1), blend);
+    vec3 rn0 = c0.xyz * uBatNormalScale;
+    vec3 rn1 = c1.xyz * uBatNormalScale;
+    vec3 rn2 = c2.xyz * uBatNormalScale;
     if (useCofactor) {
       vec3 cf0 = cross(rn1, rn2); vec3 cf1 = cross(rn2, rn0); vec3 cf2 = cross(rn0, rn1);
       float sgn = dot(rn0, cf0) < 0.0 ? -1.0 : 1.0;

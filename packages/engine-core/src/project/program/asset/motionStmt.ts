@@ -181,15 +181,38 @@ export const readCue = (reader: AssetReader): AssetCueDecl => {
   });
 };
 
+const readAperture = (reader: AssetReader): AssetExpressionEntryDecl['aperture'] => {
+  if (!reader.checkWord('via')) return null;
+  reader.take();
+  reader.expect('(', 'Expected ordered aperture variants.');
+  const stages: string[] = [];
+  do {
+    stages.push(reader.id('Expected an intermediate variant.').value);
+  } while (reader.match(','));
+  reader.expect(')', 'Expected ) after aperture variants.');
+  const seconds = (name: string) => {
+    reader.expectWord(name, 'Expected ' + name + ' duration.');
+    return reader.expression();
+  };
+  return Object.freeze({
+    stages: Object.freeze(stages),
+    close: seconds('close'),
+    reopen: seconds('reopen'),
+    stagger: seconds('stagger'),
+  });
+};
+
 const readExpressionEntry = (reader: AssetReader): AssetExpressionEntryDecl => {
   const start = reader.expectWord('at', 'Expression blocks contain at declarations.');
   const startTime = reader.expression();
   const endTime = reader.match('..') ? reader.expression() : null;
   reader.expect('=', 'Expected = after expression time.');
   const variant = reader.id('Expected expression variant identifier.');
+  const aperture = readAperture(reader);
   reader.finish();
   return Object.freeze({
     kind: 'expression-entry',
+    aperture,
     startTime,
     endTime,
     variant: variant.value,

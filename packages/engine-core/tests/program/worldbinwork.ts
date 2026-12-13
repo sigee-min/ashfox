@@ -63,9 +63,21 @@ export const exhaustiveBounds = <T>(run: () => T): T => {
   const query = mock.method(proto, 'query', function (this: WorldBoundsIndex<unknown>) {
     return values.get(this) ?? [];
   });
+  const some = mock.method(
+    proto,
+    'some',
+    function (
+      this: WorldBoundsIndex<unknown>,
+      _bounds: WorldXzBounds,
+      accept: (value: unknown) => boolean,
+    ) {
+      return values.get(this)?.some((entry) => accept(entry.value)) ?? false;
+    },
+  );
   try {
     return run();
   } finally {
+    some.mock.restore();
     query.mock.restore();
     insert.mock.restore();
   }
