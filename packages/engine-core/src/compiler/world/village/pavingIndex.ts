@@ -1,6 +1,6 @@
 import type { WorldCompiledLane } from '../contract';
 import { distToPolyline2d } from '../landUse';
-import { gridCellIndex, type VillageTerrainEnv } from './contract';
+import { gridCellIndex, type BuildingMask, type VillageTerrainEnv } from './contract';
 
 type LanePoint = WorldCompiledLane['points'][number];
 type LaneSegment = readonly [LanePoint, LanePoint];
@@ -50,7 +50,7 @@ const collectRepaveCells = (
   reach: number,
   surface: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): Map<number, SamplePairs> => {
   const cells = new Map<number, SamplePairs>();
   for (const [px, , pz] of points) {
@@ -204,7 +204,7 @@ export const repaveLane = (
   lane: WorldCompiledLane,
   surface: number,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   const { points } = lane;
   if (points.length === 0) return;

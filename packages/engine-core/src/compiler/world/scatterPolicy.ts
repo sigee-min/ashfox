@@ -72,16 +72,6 @@ const hitsBuildingClearance = (
     s.placements.some((p) => distToPlacementBox(p, wx, wz) < crownRadius + 0.75),
   );
 
-export const isNearRoadOrBuilding = (
-  wx: number,
-  wz: number,
-  crownRadius: number,
-  roads: readonly WorldCompiledRoad[],
-  settlements: readonly WorldCompiledSettlement[],
-): boolean =>
-  hitsBuildingClearance(wx, wz, crownRadius + 2.0, settlements) ||
-  roads.some((r) => distToPolyline2d(wx, wz, r.points) <= r.width * 0.5 + crownRadius + 2.0);
-
 const hitsCaveOpening = (
   wx: number,
   wz: number,
@@ -171,8 +161,6 @@ const authoredExclusion = (
 };
 
 export interface ScatterPolicy {
-  readonly propRadius: number;
-  readonly crownRadius: number;
   readonly maxScale: number;
   readonly blockStamped: boolean;
   readonly exclusionAt: (wx: number, wz: number, asset: string) => ScatterExclusion | null;
@@ -187,13 +175,11 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
     env.fixtures ?? STANDARD_FIXTURES,
   );
   return (rule: WorldScatterSpec): ScatterPolicy => {
-    const propRadius = scatterPropRadius(rule.asset);
     const blockStamped = isBlockStampedScatterAsset(rule.asset);
     const maxScale = blockStamped ? 1 : Math.max(1, rule.scaleRange[1]);
-    const crownRadius = propRadius * maxScale;
+    // Reserve at least unit scale for clearance. Proximity never changes the authored draw.
+    const crownRadius = scatterPropRadius(rule.asset) * maxScale;
     return {
-      propRadius,
-      crownRadius,
       maxScale,
       blockStamped,
       exclusionAt: (wx, wz, asset) => {

@@ -5,7 +5,12 @@ import {
   type UrbanIntersection,
 } from './junctions';
 import type { WorldCompiledLane } from '../contract';
-import { gridCellIndex, type PlannedVillage, type VillageTerrainEnv } from './contract';
+import {
+  gridCellIndex,
+  type BuildingMask,
+  type PlannedVillage,
+  type VillageTerrainEnv,
+} from './contract';
 import { repaveLane } from './pavingIndex';
 import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingRoleProfile } from './roles';
@@ -78,7 +83,7 @@ export const isPlazaCobble = (village: PlannedVillage, dx: number, dz: number): 
 export const repavePlaza = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   if (village.center === 'none') return;
   const [cx, cz] = village.plazaCenter;
@@ -207,7 +212,7 @@ const stampUrbanLaneCenter = (
   lane: WorldCompiledLane,
   intersections: UrbanJunctions,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   let arcLen = 0;
   for (let i = 1; i < lane.points.length; i += 1) {
@@ -236,7 +241,7 @@ const stampCrosswalkBranch = (
   ix: UrbanIntersection,
   { dir, crossingHalfWidth: halfW }: UrbanIntersection['branches'][number],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   const [ux, uz] = dir;
   const [px, pz] = [-uz, ux];
@@ -258,7 +263,7 @@ const stampCrosswalkBranch = (
 const stampUrbanCrosswalks = (
   intersections: readonly UrbanIntersection[],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   for (const ix of intersections) {
     for (const branch of ix.branches) {
@@ -272,7 +277,7 @@ export const stampModernUrbanRoadMarkings = (
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   if (village.regime !== 'modern_urban') return;
   const streets = lanes.filter((l) => l.targetAlias === undefined);
@@ -288,7 +293,7 @@ export const repaveStreetOrder = (
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
   const streets = lanes.filter((l) => l.targetAlias === undefined);
   const order = [...streets].sort(

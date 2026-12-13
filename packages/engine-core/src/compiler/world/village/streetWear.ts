@@ -5,6 +5,7 @@ import {
   hash2d,
   isWetCell,
   type PlannedVillage,
+  type BuildingMask,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
@@ -263,7 +264,7 @@ const wearSquareCell = (
 const wearPlaza = (
   village: WearVillage,
   env: VillageTerrainEnv,
-  buildings: Uint8Array,
+  buildings: BuildingMask,
   bands: Map<number, StreetBand>,
   inBed: ReturnType<typeof createBedTest>,
 ): void => {
@@ -290,7 +291,7 @@ const wearPlaza = (
 
 const wearStreetCell = (
   env: VillageTerrainEnv,
-  buildings: Uint8Array,
+  buildings: BuildingMask,
   idx: number,
   band: StreetBand,
 ): void => {
@@ -319,7 +320,7 @@ export const wearStreets = (
   roads: readonly WorldCompiledRoad[],
   props: readonly WorldVillageProp[],
   env: VillageTerrainEnv,
-  buildings: Uint8Array,
+  buildings: BuildingMask,
 ): void => {
   if (village.regime === 'modern_urban') return;
   const bands = surveyStreets(streetsOf(lanes, roads), env, village);

@@ -120,6 +120,8 @@ export interface PlannedPlacementEntry {
 export type GameplayAnchor =
   StreetObstacleShape | { readonly kind: 'point'; readonly at: Xz; readonly radius: number };
 
+export type BuildingMask = Readonly<Record<number, number | undefined>>;
+
 export interface PlannedVillage {
   readonly name: string;
   /** The authored `settlement` block, where dressing failures point. */

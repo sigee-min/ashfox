@@ -12,6 +12,7 @@ import {
 } from '../../src/compiler/world/footprint';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import {
+  buildBuildingMask,
   sealPlacementPads,
   sealSettlementLaneSteps,
 } from '../../src/compiler/world/village/padSeal';
@@ -214,3 +215,60 @@ for (const modern of [false, true]) {
     }
   }
 }
+
+// Compare the union against an independent full-grid raster, including fractional corner vertices.
+const checkUnion = (n: number) => {
+  const edge = (n - 1) / 2;
+  const pads = [
+    [-edge, edge - 1, 0],
+    [edge - 1, -edge, 90],
+    [0.25, -0.5, 180],
+    [1.25, 0.5, 270],
+  ] as const;
+  const boxes = pads.map(([x, z, facingDeg]): WorldCompiledPlacement => ({
+    ...settlement.placements[0]!,
+    position: [x, 46, z],
+    facingDeg,
+    footprint: [5.6, 3.6],
+  }));
+  const expected = new Uint8Array(n * n);
+  for (const box of boxes) {
+    for (let z = 0; z < n; z++) {
+      for (let x = 0; x < n; x++) {
+        if (isPointInPlacement(box, x - edge, z - edge, 0.2)) expected[z * n + x] = 1;
+      }
+    }
+    for (const [cx, cz] of placementCorners(box)) {
+      for (const x of [Math.floor(cx + edge), Math.ceil(cx + edge)]) {
+        for (const z of [Math.floor(cz + edge), Math.ceil(cz + edge)]) {
+          if (x >= 0 && x < n && z >= 0 && z < n) expected[z * n + x] = 1;
+        }
+      }
+    }
+  }
+  let reads = 0;
+  const villages = boxes.map((box) => ({
+    entries: [
+      {
+        placement: {
+          ...box,
+          get facingDeg() {
+            reads++;
+            return box.facingDeg;
+          },
+        },
+      },
+    ],
+  }));
+  const mask = buildBuildingMask(villages, { gridSize: n, size: n - 1, cellSize: 1 });
+  const actual = new Uint8Array(n * n);
+  for (const key of Object.keys(mask)) actual[Number(key)] = mask[Number(key)]!;
+  assert.deepEqual(actual, expected);
+  assert.equal(
+    Object.keys(mask).length,
+    expected.reduce((sum, cell) => sum + cell, 0),
+  );
+  assert.ok(reads > 0 && reads < boxes.length * 80, `bounded placement checks: ${reads}`);
+  return reads;
+};
+assert.equal(checkUnion(65), checkUnion(1025), 'world area does not affect pad visits');

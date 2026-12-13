@@ -3,7 +3,13 @@ import type { WorldCompiledLane } from '../contract';
 import { gridWorldCoord } from '../noise';
 import { sampleBoulevardGradeY } from './boulevard/frame';
 import type { BoulevardSection } from './boulevard/plan';
-import { gridCellIndex, isWetCell, type VillageTerrainEnv, type Xz } from './contract';
+import {
+  gridCellIndex,
+  isWetCell,
+  type BuildingMask,
+  type VillageTerrainEnv,
+  type Xz,
+} from './contract';
 import { ASPHALT_SURFACE } from './paving';
 import { URBAN_ROAD_SURFACE_CODES } from './regime';
 import { markStreetTreeGrateCell } from './streetTreeSite';
@@ -45,6 +51,7 @@ const blendBoulevardShoulder = (
 const gradeBoulevardCell = (
   section: BoulevardSection,
   env: VillageTerrainEnv,
+  locks: number[],
   idx: number,
   station: number,
   absLat: number,
@@ -57,7 +64,7 @@ const gradeBoulevardCell = (
     blendBoulevardShoulder(section, env, idx, station, absLat, roadY);
   } else {
     env.heights[idx] = lockedY;
-    env.lockedPads[idx] = 1;
+    locks.push(idx);
   }
   return inLength;
 };
@@ -86,25 +93,12 @@ const stampBoulevardCellSurface = (
   }
 };
 
-const gradeAndStampBoulevardCell = (
-  section: BoulevardSection,
-  env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
-  idx: number,
-  station: number,
-  absLat: number,
-): void => {
-  if (buildingsMask[idx] || isWetCell(env, idx) || env.lockedPads[idx]) return;
-  if (gradeBoulevardCell(section, env, idx, station, absLat)) {
-    stampBoulevardCellSurface(section, env, idx, absLat);
-  }
-};
-
 const stampBoulevardCorridor = (
   sec: BoulevardSection,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
-): void => {
+  isProtected: (idx: number) => boolean,
+): number[] => {
+  const locks: number[] = [];
   const pad = sec.sidewalks[0].outerOffset + 4;
   const half = env.size * 0.5;
   const maxG = env.gridSize - 1;
@@ -123,15 +117,20 @@ const stampBoulevardCorridor = (
       const station = dx * sec.axis[0] + dz * sec.axis[1];
       const absLat = Math.abs(dx * sec.right[0] + dz * sec.right[1]);
       if (station < -2 || station > sec.length + 2 || absLat > pad) continue;
-      gradeAndStampBoulevardCell(sec, env, buildingsMask, row + gx, station, absLat);
+      const idx = row + gx;
+      if (isProtected(idx) || isWetCell(env, idx)) continue;
+      if (gradeBoulevardCell(sec, env, locks, idx, station, absLat)) {
+        stampBoulevardCellSurface(sec, env, idx, absLat);
+      }
     }
   }
+  return locks;
 };
 
 const stampBoulevardLine = (
   section: BoulevardSection,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  isProtected: (idx: number) => boolean,
   lateral: number,
   surface: number,
 ): void => {
@@ -143,7 +142,7 @@ const stampBoulevardLine = (
     const wx = section.from[0] + section.axis[0] * s + section.right[0] * lateral;
     const wz = section.from[1] + section.axis[1] * s + section.right[1] * lateral;
     const idx = gridCellIndex(env, wx, wz);
-    if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
+    if (isProtected(idx) || env.roadMask[idx]! < 0.9) continue;
     env.roadMask[idx] = 0.97;
     env.roadSurface[idx] = surface;
   }
@@ -152,7 +151,7 @@ const stampBoulevardLine = (
 const stampBoulevardBand = (
   sec: BoulevardSection,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  isProtected: (idx: number) => boolean,
   range: readonly [number, number, number, number],
   skipMedian: boolean,
   surface: number,
@@ -165,7 +164,7 @@ const stampBoulevardBand = (
       const wx = sec.from[0] + sec.axis[0] * s + sec.right[0] * lat;
       const wz = sec.from[1] + sec.axis[1] * s + sec.right[1] * lat;
       const idx = gridCellIndex(env, wx, wz);
-      if (buildingsMask[idx] || env.roadMask[idx]! < 0.9) continue;
+      if (isProtected(idx) || env.roadMask[idx]! < 0.9) continue;
       env.roadMask[idx] = 0.98;
       env.roadSurface[idx] = surface;
     }
@@ -175,7 +174,7 @@ const stampBoulevardBand = (
 const stampBoulevardCrossings = (
   sec: BoulevardSection,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  isProtected: (idx: number) => boolean,
 ): void => {
   const medH = sec.median.halfWidth;
   const curb = sec.sidewalks[0].curbOffset;
@@ -188,7 +187,7 @@ const stampBoulevardCrossings = (
     stampBoulevardBand(
       sec,
       env,
-      buildingsMask,
+      isProtected,
       [c.station - zH, c.station + zH, -curb + 0.25, curb - 0.25],
       true,
       zebraCode,
@@ -198,7 +197,7 @@ const stampBoulevardCrossings = (
       stampBoulevardBand(
         sec,
         env,
-        buildingsMask,
+        isProtected,
         [sb.station - 0.35, sb.station + 0.35, lo, hi],
         false,
         URBAN_ROAD_SURFACE_CODES.stopBar,
@@ -211,13 +210,11 @@ const stampBoulevardCrossings = (
 export const stampBoulevardPaving = (
   section: BoulevardSection,
   env: VillageTerrainEnv,
-  buildingsMask: Uint8Array,
+  buildingsMask: BuildingMask,
 ): void => {
-  const protectedMask = new Uint8Array(buildingsMask.length);
-  for (let i = 0; i < protectedMask.length; i += 1) {
-    if (buildingsMask[i] || env.lockedPads[i]) protectedMask[i] = 1;
-  }
-  stampBoulevardCorridor(section, env, protectedMask);
+  // Publish new locks only after the section's own markings and curbs have been stamped.
+  const isProtected = (idx: number) => Boolean(buildingsMask[idx] || env.lockedPads[idx]);
+  const locks = stampBoulevardCorridor(section, env, isProtected);
   const curbOffset = section.sidewalks[0].curbOffset;
   const boulevardLane: WorldCompiledLane = {
     id: `boulevard:${section.name}`,
@@ -231,11 +228,11 @@ export const stampBoulevardPaving = (
       section.from[1] + section.axis[1] * g.station,
     ]),
   };
-  bakeModernUrbanCurbBorders(boulevardLane, env, protectedMask);
+  bakeModernUrbanCurbBorders(boulevardLane, env, isProtected);
   for (const pit of section.treePits) {
     const at: Xz = [pit.position[0], pit.position[2]];
     const idx = gridCellIndex(env, ...at);
-    if (protectedMask[idx] || isWetCell(env, idx)) continue;
+    if (isProtected(idx) || isWetCell(env, idx)) continue;
     markStreetTreeGrateCell(env, at);
   }
   const dashedCode =
@@ -247,21 +244,22 @@ export const stampBoulevardPaving = (
   stampBoulevardLine(
     section,
     env,
-    protectedMask,
+    isProtected,
     medianHalf + 0.4,
     URBAN_ROAD_SURFACE_CODES.laneSolid,
   );
   stampBoulevardLine(
     section,
     env,
-    protectedMask,
+    isProtected,
     -(medianHalf + 0.4),
     URBAN_ROAD_SURFACE_CODES.laneSolid,
   );
   for (let k = 1; k < halfLanes; k += 1) {
     const lat = medianHalf + k * section.laneWidth;
-    stampBoulevardLine(section, env, protectedMask, lat, dashedCode);
-    stampBoulevardLine(section, env, protectedMask, -lat, dashedCode);
+    stampBoulevardLine(section, env, isProtected, lat, dashedCode);
+    stampBoulevardLine(section, env, isProtected, -lat, dashedCode);
   }
-  stampBoulevardCrossings(section, env, protectedMask);
+  stampBoulevardCrossings(section, env, isProtected);
+  for (const idx of locks) env.lockedPads[idx] = 1;
 };

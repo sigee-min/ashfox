@@ -16,7 +16,6 @@ import { hitsSettlementFootprint } from './landUse';
 import { hash2d, sampleVoxelColumnElevation } from './noise';
 import {
   createScatterPolicies,
-  isNearRoadOrBuilding,
   type ScatterEnvironment,
   type ScatterPolicy,
 } from './scatterPolicy';
@@ -134,19 +133,11 @@ const expandClusterGrove = (
   return { members, attemptsUsed };
 };
 
-const resolveScatterScale = (
-  ctx: ScatterCtx,
-  sx: number,
-  sz: number,
-  rng: () => number,
-): number => {
-  const [sMin, sMax] = ctx.rule.scaleRange;
-  const rawScale = sMin + rng() * (sMax - sMin);
-  if (ctx.policy.blockStamped) return 1;
-  return ctx.policy.propRadius >= 3.0 &&
-    isNearRoadOrBuilding(sx, sz, ctx.policy.crownRadius, ctx.roads, ctx.settlements)
-    ? Math.max(rawScale, 2.8 / 3.5)
-    : rawScale;
+const resolveScatterScale = (ctx: ScatterCtx, rng: () => number): number => {
+  const [min, max] = ctx.rule.scaleRange;
+  // Consume the same draw for stamps so rotations and later candidates stay seed-stable.
+  const scale = min + rng() * (max - min);
+  return ctx.policy.blockStamped ? 1 : scale;
 };
 
 const tryPlaceCandidate = (
@@ -179,7 +170,7 @@ const tryPlaceCandidate = (
   bucket.push(placed.length);
   buckets.set(key, bucket);
   placed.push([sx, sz]);
-  const scale = resolveScatterScale(ctx, sx, sz, rng);
+  const scale = resolveScatterScale(ctx, rng);
   const elevation =
     Math.round(
       sampleVoxelColumnElevation(
