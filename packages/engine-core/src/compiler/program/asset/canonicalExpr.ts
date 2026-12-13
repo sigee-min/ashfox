@@ -114,7 +114,7 @@ const lowerSchedule = (
     if (startTime === null || (entry.endTime !== null && endTime === null)) continue;
     const source = { ...location, span: entry.span };
     if (!entry.aperture) {
-      const window = expressionWindow(entry.variant, startTime, endTime);
+      const window = expressionWindow(entry.variant, startTime, endTime, duration);
       entries.push(window);
       paired.push(window);
       spans.push({ start: startTime, end: endTime ?? startTime, progressive: false, source });

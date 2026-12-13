@@ -33,28 +33,35 @@ export const readTiming = (
   return { close, reopen, stagger, stages: input.stages };
 };
 
-// Discrete keys and generated windows must share the same STEP time grid.
+// Use the exact clip duration for the entire final Float32 bucket. This keeps
+// coincident STEP transitions together even when rounding would overshoot.
+const expressionTime = (seconds: number, duration: number): number => {
+  const time = Math.fround(seconds);
+  return time === Math.fround(duration) ? duration : time;
+};
+
 export const expressionWindow = (
   variant: string,
   start: number,
   end: number | null,
+  duration: number,
 ): ExpressionMotionEntry =>
   freeze({
     variant,
-    startTime: Math.fround(start),
-    endTime: end === null ? null : Math.fround(end),
+    startTime: expressionTime(start, duration),
+    endTime: end === null ? null : expressionTime(end, duration),
   });
 
 // Invert cosine easing at equal aperture increments. The end of each
 // half-open interval is the next interval's exact Float32 start in glTF.
-const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number) => {
+const sweep = (contact: ExpressionMotionEntry, timing: Timing, delay: number, duration: number) => {
   const { close, reopen, stages } = timing;
   const start = contact.startTime + delay;
   const end = contact.endTime! + delay;
   const boundary = (i: number) => Math.acos(1 - (2 * i) / stages.length) / Math.PI;
   const windows: ExpressionMotionEntry[] = [];
   const add = (variant: string, a: number, b: number) => {
-    windows.push(expressionWindow(variant, a, b));
+    windows.push(expressionWindow(variant, a, b, duration));
   };
   stages.forEach((v, i) =>
     add(
@@ -97,8 +104,8 @@ export const expandAperture = (
     );
     return null;
   }
-  const first = sweep(contact, timing, 0);
-  const second = stagger === 0 ? first : sweep(contact, timing, stagger);
+  const first = sweep(contact, timing, 0, duration);
+  const second = stagger === 0 ? first : sweep(contact, timing, stagger, duration);
   if ([...first, ...second].some((w) => w.endTime! - w.startTime <= 1e-6)) {
     addIssue(
       diagnostics,

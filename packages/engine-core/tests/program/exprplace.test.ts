@@ -1,4 +1,4 @@
-import { checkApertures, checkSharedSweep } from './aperture';
+import { checkApertures, checkClipEnd, checkSharedSweep } from './aperture';
 import assert from 'node:assert/strict';
 import {
   encodeCanonicalPng,
@@ -143,6 +143,38 @@ function checkExpressionSchedules() {
   ]);
 }
 
+function openModel(result: ReturnType<typeof compileOne>) {
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const model = result.products[0]!;
+  assert.equal(model.kind, 'model');
+  const project = openAssetProject({
+    workspace: model.workspace,
+    entry: model.entry,
+    identity: { id: 'main', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
+  });
+  assert.ok(project.ok);
+  return project.project.document;
+}
+
+async function checkClipEndpoints() {
+  const slot = `expression_slot face {
+    origin = (3u, 12u, -3.5u); size = (6u, 2u);
+    u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u);
+    neutral = skin.eye_n; blink = skin.eye_b; screech = skin.eye_s;
+  }`;
+  const sweep = 'at 0.9s..1s = blink via (screech) close 0.1s reopen 0.1s stagger 0s;';
+  for (const [schedule, before, after] of [
+    ['at 0.2s..0.4s = screech; at 1.1s = blink;', 'neutral', 'blink'],
+    [sweep, 'screech', 'neutral'],
+    [sweep + ' at 1.1s = blink;', 'screech', 'blink'],
+  ] as const) {
+    const source = makeModelSource(slot, 'north', `expression face { ${schedule} }`)
+      .replace('duration = 2.0s', 'duration = 1.1s')
+      .replace('key 2s', 'key 1.1s');
+    await checkClipEnd(openModel(compileOne(source)), before, after);
+  }
+}
+
 async function checkPairedSchedules() {
   const eye = (side: string, blink: boolean) => `bone ${side} {
     cube socket { origin = (${side === 'left' ? 1 : -3}u, 12u, -3.5u); size = (2u, 2u, 1u); surface = skin.socket; }
@@ -189,16 +221,7 @@ async function checkPairedSchedules() {
     }`,
       ),
   );
-  assert.ok(shared.ok, shared.ok ? '' : JSON.stringify(shared.diagnostics));
-  const model = shared.products[0]!;
-  assert.equal(model.kind, 'model');
-  const project = openAssetProject({
-    workspace: model.workspace,
-    entry: model.entry,
-    identity: { id: 'main', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
-  });
-  assert.ok(project.ok);
-  await checkSharedSweep(project.project.document);
+  await checkSharedSweep(openModel(shared));
 
   const result = compileOne(paired(true, true));
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
@@ -228,6 +251,7 @@ async function checkPairedSchedules() {
 async function main() {
   await checkApertures();
   checkExpressionSchedules();
+  await checkClipEndpoints();
   await checkPairedSchedules();
   // 1. Default / explicit front placement keeps exact single-plane behavior.
   const frontRes = compileOne(

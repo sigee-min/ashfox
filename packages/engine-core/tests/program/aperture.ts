@@ -211,6 +211,40 @@ export async function checkApertures() {
   }
 }
 
+export async function checkClipEnd(document: ProjectDocument, before: string, after: string) {
+  const prefix = 'b/root/head/face/';
+  const animation = Object.values(document.animations)[0]!;
+  assert.equal(animation.durationSeconds, 1.1);
+  const channels = Object.values(animation.channels).filter((c) =>
+    c.targetNodeId.startsWith(prefix),
+  );
+  assert.equal(channels.length, 3);
+  for (const channel of channels) {
+    assert.ok(
+      channel.keys.every(
+        (key, i) =>
+          key.interpolation === 'step' &&
+          (!i || channel.keys[i - 1]!.timeSeconds < key.timeSeconds),
+      ),
+    );
+    const last = channel.keys.at(-1)!;
+    assert.equal(last.timeSeconds, animation.durationSeconds);
+    assert.equal(last.value[0], Number(channel.targetNodeId === prefix + after));
+  }
+  const [clip] = exported(await compileModelGlbBytes(document));
+  const tracks = clip!.tracks.filter((t) => t.id?.startsWith(prefix));
+  assert.equal(tracks.length, 3);
+  const end = Math.fround(animation.durationSeconds);
+  for (const track of tracks) {
+    assert.equal(track.path, 'scale');
+    assert.equal(track.mode, 'STEP');
+    assert.ok(track.times.every((t, i) => !i || track.times[i - 1]! < t));
+    assert.equal(track.times.at(-1), end);
+  }
+  assert.equal(sample(tracks, 1.099), prefix + before);
+  assert.equal(sample(tracks, end), prefix + after);
+}
+
 export async function checkSharedSweep(document: ProjectDocument) {
   checkMovingPanels(document);
   const [clip] = exported(await compileModelGlbBytes(document));
