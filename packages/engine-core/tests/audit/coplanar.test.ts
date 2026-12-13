@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { evaluateAssetQuality } from '../../src';
+import { compiledModelToProjectDocument } from '../../src/project/create';
+import { evaluateAssetQuality, measureSceneGeometry } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { firstSurfaceIssue } from '../../src/model/measurement/coplanar';
 import {
   IDENTITY_TRANSFORM,
   mapCubeFaces,
   type AxisCubeNode,
+  type CubeNode,
   type SceneGraph,
 } from '../../src/model/scene';
 import type { Vec3 } from '../../src/model/identity';
@@ -218,3 +220,72 @@ assert.ok(
   !invalidVariant.ok &&
     invalidVariant.diagnostics.some((d) => d.code === 'asset.invalid-surface-overlap'),
 );
+
+const pivotCase = (x: number, angle: number) =>
+  compile(x, false, 0, (source) =>
+    source
+      .replace('cube a { origin = (0u,', 'cube a { origin = (9u,')
+      .replaceAll('size = (10u, 2u, 1u)', 'size = (2u, 2u, 2u)')
+      .replace('pivot = (0u, 0u, 0u)', 'pivot = (10u, 0u, 0u)')
+      .replace('rotation = (0deg,', `rotation = (${angle}deg,`)
+      .replace(`cube b { origin = (${x}u, 0u,`, `cube b { origin = (${x}u, -1u,`),
+  );
+
+const separated = pivotCase(-1, 45);
+assert.ok(separated.ok, JSON.stringify(separated.ok ? null : separated.diagnostics));
+const pivotProduct = separated.products[0]!;
+assert.ok(pivotProduct.kind === 'model');
+const pivotModel = pivotProduct.model;
+const { scene } = pivotModel;
+const a = scene.nodes['sample/root/a']!;
+const b = scene.nodes['sample/root/b']!;
+assert.ok(a.kind === 'cube' && a.geometryMode === 'axis-box');
+assert.ok(b.kind === 'cube' && b.geometryMode === 'axis-box');
+// Source cubes store the pivot on the transform. Oriented cubes own it in geometry.
+const oriented: CubeNode = {
+  ...a,
+  geometryMode: 'oriented-box',
+  bounds: undefined,
+  transform: IDENTITY_TRANSFORM,
+  orientedBox: {
+    unrotatedFrom: a.bounds.from,
+    unrotatedTo: a.bounds.to,
+    pivot: a.transform.pivot,
+    rotation: { axis: 'x', angle22_5Units: 2 },
+    cornerDenominator: 1,
+    cornerNumerators: [],
+    cornerDigest: '',
+    faceChartDigest: '',
+    coverProofDigest: '',
+  },
+};
+const orientedModel = {
+  ...pivotModel,
+  scene: { ...scene, nodes: { ...scene.nodes, [a.id]: oriented } },
+};
+const measured = measureSceneGeometry(compiledModelToProjectDocument(orientedModel), {
+  nodeId: a.id,
+  scope: 'node',
+  groundY: 0,
+  tolerance: 0,
+});
+assert.ok(measured.ok);
+assert.equal(measured.value.bounds.min[0], 9);
+assert.equal(measured.value.bounds.max[0], 11);
+const overlapGate = (other: AxisCubeNode) =>
+  evaluateAssetQuality({
+    model: {
+      ...orientedModel,
+      scene: { ...scene, nodes: { ...orientedModel.scene.nodes, [b.id]: other } },
+    },
+  }).hardGates.find((gate) => gate.id === 'no_coplanar_overlap')!;
+assert.ok(overlapGate(b).passed);
+const overlap = overlapGate({ ...b, bounds: { from: [9, -1, 0], to: [11, 1, 2] } });
+assert.equal(overlap.passed, false);
+for (const angle of [45, 90]) {
+  const coincident = pivotCase(9, angle);
+  assert.ok(!coincident.ok);
+  const diagnostic = coincident.diagnostics.find((d) => d.code === 'asset.invalid-surface-overlap');
+  assert.ok(diagnostic, JSON.stringify(coincident.diagnostics));
+  if (angle === 45) assert.equal(overlap.message, diagnostic.message);
+}

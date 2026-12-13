@@ -114,7 +114,11 @@ export const restPoint = (local: Vec3, chain: readonly SceneNode[]): Vec3 => {
   for (let index = 0; index < chain.length; index += 1) {
     const owner = chain[index]!;
     const parent = chain[index + 1];
-    const translation = sub3(nodeOrigin(owner), parent ? nodeOrigin(parent) : [0, 0, 0]);
+    const origin =
+      owner.kind === 'cube'
+        ? add3(cubeGeometryPivot(owner), owner.transform.position)
+        : nodeOrigin(owner);
+    const translation = sub3(origin, parent ? nodeOrigin(parent) : [0, 0, 0]);
     point = add3(
       canonicalRotatePoint(
         mul3(point, owner.transform.scale),
