@@ -21,12 +21,26 @@ import { decodePrimitive, parseGlb } from './blockglb';
 import { compileTestWorld } from '../support/world';
 import { SURFACE_CLASSES } from '../../../../packages/library/sdk/spec/surface';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
-const testLayers = sourceTable(testSurfaceCatalog).layers;
+import { columnStrata } from '../../src/export/targets/gltf/world/worldRisers';
+const table = sourceTable(testSurfaceCatalog);
+const testLayers = table.layers;
 
 const assertExhaustiveStrata = (): void => {
   assert.deepEqual(Object.keys(TERRAIN_SURFACE_STRATA).sort(), [...terrainTiles].sort());
   assert.equal(STRATA_MID_DEPTH, 3);
+  for (let slot = 0; slot < testSlotCount; slot++) {
+    const [mid, deep] = columnStrata(table, slot);
+    assert.equal(table.index(table.id(mid)), mid);
+    assert.equal(table.index(table.id(deep)), deep);
+    if (table.flags[slot]!.architecture) assert.deepEqual([mid, deep], [slot, slot]);
+  }
+  assert.throws(() => columnStrata(table, testSlotCount), /Unknown surface slot/);
   for (const tile of terrainTiles) {
+    const { midLayer, deepLayer } = TERRAIN_SURFACE_STRATA[tile];
+    assert.deepEqual(columnStrata(table, testLayer(tile)), [
+      testLayer(midLayer),
+      testLayer(deepLayer),
+    ]);
     assert.ok(!tile.endsWith('_lip'), `forbidden *_lip tile in terrainTiles: ${tile}`);
     assert.equal(
       TERRAIN_SURFACE_STRATA[tile].topCap,

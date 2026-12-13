@@ -5,6 +5,7 @@ import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { SURFACE_CLASSES } from '../../../../../../../packages/library/sdk/spec/surface';
+import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainTilePx } from './worldAtlasSpec';
 
 type Catalog = Pick<WorldProduct, 'id' | 'surfaces'>;
@@ -50,6 +51,18 @@ const emissionLayers = (records: readonly Surface[]) =>
     ];
   });
 
+// A stamped block is solid through both depths. Terrain caps replace those layers
+// with their geological profile, resolved once against this world's source slots.
+const buildColumnStrata = (records: readonly Surface[], indices: ReadonlyMap<string, number>) => {
+  const layers = records.map((_, slot) => [slot, slot] as const);
+  for (const { topCap, midLayer, deepLayer } of Object.values(TERRAIN_SURFACE_STRATA)) {
+    const slot = indices.get(topCap);
+    if (slot === undefined) continue;
+    layers[slot] = [resolveLayer(indices, midLayer), resolveLayer(indices, deepLayer)];
+  }
+  return Object.freeze(layers);
+};
+
 const sourceTables = new WeakMap<Catalog, ReturnType<typeof buildSourceTable>>();
 const buildSourceTable = (world: Catalog) => {
   // Keep source slots grouped by declaring module. Packed chunks still sort visible IDs globally.
@@ -62,6 +75,7 @@ const buildSourceTable = (world: Catalog) => {
     for (const alias of r.value.tiles) indices.set(alias, i);
   }
   return {
+    strata: buildColumnStrata(records, indices),
     draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),
     pomDepthM: records.map(({ recipe }) => recipe.value.relief),
     index: (id: string) => indices.get(id) ?? resolveLayer(indices, surfaceOf(world, id).id),

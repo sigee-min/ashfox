@@ -12,7 +12,6 @@ import {
 } from './worldRegion';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
-import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { getChunkBlockProps } from './worldTreeIndex';
 
 /** Volume Y headroom (blocks) above a natural block prop's ground. */
@@ -66,10 +65,9 @@ export const columnLayerBounds = (
 ];
 
 export const columnStrata = (table: ReturnType<typeof sourceTable>, tile: number) => {
-  const name = table.tile(tile);
-  const strata = TERRAIN_SURFACE_STRATA[name as keyof typeof TERRAIN_SURFACE_STRATA];
-  if (!strata) throw new Error('Missing terrain strata for ' + name);
-  return [table.index(strata.midLayer), table.index(strata.deepLayer)] as const;
+  const strata = table.strata[tile];
+  if (!strata) throw new Error('Unknown surface slot ' + tile);
+  return strata;
 };
 const supportedFloor = (y: number) => Math.floor(y) - 2;
 
