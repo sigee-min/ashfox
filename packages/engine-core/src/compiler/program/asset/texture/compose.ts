@@ -13,7 +13,7 @@ import { finalizeAtlasOutput, finalizeChartResult, type ComposeContext } from '.
 import type { AssetTextureChartPlan } from './contract';
 import { readInteger, type TextureExpressionContext } from './expressions';
 import { applyFaceFill, copyMirroredFace, readGrainModeProperty } from './face';
-import { readRole } from './palette';
+
 import { applyPatternStatement } from './pattern';
 import type { ChartPbrGridEntry } from './pbr';
 import type { PreparedTexture } from './prepare';
@@ -241,22 +241,10 @@ const applyDeferredMirrors = (state: ChartRunState, compose: ComposeContext): bo
 const fillChartBase = (
   chart: PreparedChart,
   compose: ComposeContext,
-): Readonly<{ readonly grid: PaintGrid; readonly baseRoleId: number }> | null => {
+): Readonly<{ readonly grid: PaintGrid; readonly baseRoleId: number }> => {
   const grid = compose.createGrid(chart.abiWidth, chart.abiHeight);
-  const fillEntry = chart.chart.statements.find(
-    (entry) => entry.kind === 'property' && entry.name === 'fill',
-  );
-  if (fillEntry === undefined || fillEntry.kind !== 'property') return null;
-  const selected = readRole(
-    fillEntry.value,
-    compose.prepared.palette,
-    true,
-    compose.report.path,
-    propertyIssue(compose.report),
-    fillEntry.span,
-  );
-  const selectedId = selected === null ? null : roleId(grid, selected.name);
-  if (selectedId === null) return null;
+  const selectedId = roleId(grid, chart.fillRole);
+  if (selectedId === null) throw new Error(`Missing prepared chart fill ${chart.fillRole}`);
   fill(grid, 0, 0, chart.abiWidth, chart.abiHeight, selectedId, 2);
   return { grid, baseRoleId: selectedId };
 };
@@ -267,7 +255,6 @@ const applyChart = (
   owner: string,
 ): ReturnType<typeof finalizeChartResult> => {
   const base = fillChartBase(chart, compose);
-  if (base === null) return null;
   const chartGrain = readGrainModeProperty(chart.chart.statements, compose.report);
   if (chartGrain === null) return null;
   const state: ChartRunState = {

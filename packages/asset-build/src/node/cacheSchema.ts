@@ -13,7 +13,7 @@ import { cacheShape, type Guard } from './cacheShape';
 import type { PackageInterfaceDigest, TargetExportSpec, TargetOutput } from './workerCore';
 
 /** Version of the derived metadata families, part of every disk-cache fingerprint. */
-export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v3';
+export const CACHE_SCHEMA_VERSION = 'ashfox-disk-cache:v4';
 
 export interface BlobLayout {
   readonly count: number;
@@ -137,6 +137,7 @@ const lineage = record({
       id: text,
       path: nullableText,
       coverageIds: array(text),
+      embeddedImageIndex: nullableCount,
       embeddedSha256: nullableText,
       pngSha256: nullableText,
       byteLength: nullableCount,

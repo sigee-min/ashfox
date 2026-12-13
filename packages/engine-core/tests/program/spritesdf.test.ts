@@ -356,8 +356,8 @@ assert.deepEqual(
     pngHash: curveBuilt.products[0]!.receipt.pngHash,
   },
   {
-    productHash: 'sha256:02f85abe510d1c569a9ad9b72bf79f4f0ce8ba61d6887c532954f5685f75c244',
-    pngHash: 'sha256:a2737eb24fc075085d03b35f77e8270b3e2635c1e7f906964d1f3c4376a57893',
+    productHash: 'sha256:75910ed52a17d4d232b85d0534510a00100fc651f340b6ce06581f2748cc78e5',
+    pngHash: 'sha256:94d90198ac0ca844cdb74a79253b0e6a25aa0acc26fdd3bee38323e32784ff7e',
   },
 );
 

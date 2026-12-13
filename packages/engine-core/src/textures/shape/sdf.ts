@@ -402,13 +402,16 @@ export const prepareMaskSdf = (
       const sample = evalMirrored(entry.evalShape, lx, ly, maskW, maskH, effectiveMirror);
       const scaledDist = sample.dist * scale;
       if (entry.mode === 'subtract') {
-        acc = Math.max(acc, -scaledDist);
+        if (-scaledDist > acc) {
+          acc = -scaledDist;
+          bestSample = { dist: acc };
+        }
       } else if (scaledDist < acc) {
         acc = scaledDist;
         bestSample = { ...sample, dist: acc };
       }
     }
-    return { ...bestSample, dist: acc };
+    return bestSample;
   };
 };
 

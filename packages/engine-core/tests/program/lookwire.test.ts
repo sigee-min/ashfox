@@ -154,8 +154,8 @@ const testEqualLookAcrossKinds = (): void => {
     sun_elevation = 24deg;
     sun_azimuth = 145deg;
     fog_color = #d0bfa4;
-    fog_density = 0.011;
-    clouds { altitude = 210; coverage = 0.42; }
+    fog_density = 1.1%;
+    clouds { altitude = 210b; coverage = 42%; }
     valley_mist { altitude = 22; density = 0.028; }
   }`;
   const worldUnit = parseWorldSource(WORLD_TEMPLATE(lookBlock), 'probe.ashfox');
@@ -326,3 +326,42 @@ testEqualLookAcrossKinds();
 testErrorParity();
 testSingleParserAndResolver();
 globalThis.__ashfoxEngineTestPromises?.push(testDefaultLookAndGlbInvariance());
+
+for (const [assignment, literal] of [
+  ['sun_elevation = 50%;', '50%'],
+  ['sun_azimuth = 2u;', '2u'],
+  ['fog_density = 2u;', '2u'],
+  ['fog_density = -1;', '-1'],
+  ['clouds { coverage = 101%; }', '101%'],
+  ['clouds { coverage = 2b; }', '2b'],
+  ['clouds { altitude = 50%; }', '50%'],
+  ['clouds { altitude = 3deg; }', '3deg'],
+] as const) {
+  const block = `look { preset = golden_hour; ${assignment} }`;
+  for (const [template, parse] of [
+    [WORLD_TEMPLATE, parseWorldSource],
+    [STRUCTURE_TEMPLATE, parseStructureSource],
+  ] as const) {
+    const source = template(block);
+    assert.throws(
+      () => parse(source, 'probe.ashfox'),
+      (error: { detail: { span: { start: { offset: number } } } }) =>
+        error.detail.span.start.offset === source.indexOf(literal),
+    );
+  }
+  const model = MODEL_TEMPLATE(block);
+  assert.equal(
+    parseAssetSource(model, 'probe.ashfox').diagnostics[0]?.span?.start.offset,
+    model.indexOf(literal),
+  );
+}
+for (const literal of ['0.5', '50%']) {
+  const look = parseWorldSource(
+    WORLD_TEMPLATE(
+      `look {preset = golden_hour; sun_elevation = 0; fog_density = ${literal}; clouds { altitude = 12u; coverage = ${literal}; } }`,
+    ),
+    'probe.ashfox',
+  ).look;
+  assert.equal(look.fogDensity, 0.5);
+  assert.deepEqual(look.clouds, { altitude: 12, coverage: 0.5 });
+}

@@ -15,7 +15,8 @@ import {
 import { compileGltfAnimations } from './animation/animation';
 import { assembleGltfDocument } from './assemble';
 import { GltfBinaryWriter } from './mesh/binary';
-import type { CompiledGltf, GltfBuildOptions } from './build';
+import { bindBaseImages } from './bindings';
+import type { BoundGltf, CompiledGltf, GltfBuildOptions } from './build';
 import { createGltfBundle } from './bundle';
 import { bakeModelCrowdBat } from './animation/crowdBat';
 import { appendHooksToGltfDocument } from './hooksEmit';
@@ -49,7 +50,7 @@ const collectNormalMaterialIndices = (
 export const buildGltf = (
   document: ExportAdaptedDocument,
   options: GltfBuildOptions = {},
-): CompiledGltf => {
+): BoundGltf => {
   assertValidatedExportTargetDocument(document, ['glb']);
   const profile = document.formatProfile;
   if (profile.id !== 'gltf.2') throw new Error('Project does not use the gltf.2 profile.');
@@ -85,6 +86,7 @@ export const buildGltf = (
     animations,
   );
   return {
+    ...bindBaseImages(gltfDoc, compiledTex.materialByTextureId),
     document: gltfDoc,
     binary,
     atlasMeta: {
@@ -154,7 +156,7 @@ export const exportValidatedGltf = async (
   return createGltfBundle(
     validatedDocument,
     build,
-    compiled,
+    { ...plain, ...compiled },
     validation.findings,
     validation.animationCapabilities,
     crowdBat,

@@ -13,7 +13,8 @@ import { createExportBundle, verifyExportBundleLineage } from '../../src/export/
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { createGltfBundle, glbBundleContent } from '../../src/export/targets/gltf/bundle';
 import { buildGltf } from '../../src/export/targets/gltf/exporter';
-import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
+import { buildGlb, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
+import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { testStructureSource } from '../support/structuresource';
 import { binaryFiles, exportProject } from './fixture';
 
@@ -103,6 +104,45 @@ for (const bytes of [
   assert.ok(verifyExportBundleLineage(bundle));
 }
 
+const compileKeep = (block: string) => {
+  const path = 'keep.ashfox';
+  const unit = parseStructureSource(
+    `ashfox 1
+structure keep {
+  size = (6b, 6b, 6b);
+  palette { stone = "minecraft:${block}"; }
+  box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
+}`,
+    path,
+  );
+  return compileStructureUnits(path, new Map([[path, unit]]), {}, (_, spec) => spec);
+};
+
+const checkLodAtlas = (bundle: ExportBundle, includeLods: boolean) => {
+  const { gltf, binChunk } = parseGlbContainer<typeof compiled.document>(
+    binaryFiles(bundle)[0]!.data,
+  )!;
+  const lod = gltf.meshes!.find((mesh) => mesh.name === 'keep_lod1');
+  const entry = bundle.lineage.textures.find((texture) => texture.id === 'keep_lod1_atlas_opaque');
+  if (!includeLods) {
+    assert.equal(lod, undefined);
+    assert.equal(entry, undefined);
+    return;
+  }
+  assert.ok(lod && entry);
+  const material = gltf.materials![lod.primitives[0]!.material!]!;
+  const index = gltf.textures![material.pbrMetallicRoughness.baseColorTexture!.index]!.source;
+  assert.equal(entry.embeddedImageIndex, index);
+  const image = gltf.images![index]!;
+  assert.ok('bufferView' in image);
+  const view = gltf.bufferViews![image.bufferView]!;
+  const start = view.byteOffset ?? 0;
+  assert.equal(entry.embeddedSha256, digest(binChunk.subarray(start, start + view.byteLength)));
+  const base = bundle.lineage.textures.find((texture) => texture.id === 'keep_atlas_opaque')!;
+  assert.notEqual(entry.embeddedImageIndex, base.embeddedImageIndex);
+  assert.notEqual(entry.embeddedSha256, base.embeddedSha256);
+};
+
 const run = async () => {
   const large = new Uint8Array(1024 * 1024 + 1);
   large.set(compiled.binary);
@@ -110,30 +150,43 @@ const run = async () => {
     const gltf = { ...compiled.document, buffers: [{ byteLength: binary.length }] };
     const bytes = buildGlb(gltf, binary);
     const bundle = await checkTransfer(bytes, () =>
-      createGltfBundle(document, project.build, { document: gltf, binary }, [], capabilities),
+      createGltfBundle(
+        document,
+        project.build,
+        { ...compiled, document: gltf, binary },
+        [],
+        capabilities,
+      ),
     );
     assert.ok(verifyExportBundleLineage(bundle));
   }
 
-  const path = 'keep.ashfox';
-  const unit = parseStructureSource(
-    `ashfox 1
-structure keep {
-  size = (6b, 6b, 6b);
-  palette { stone = "minecraft:stone_bricks"; }
-  box { from = (0b, 0b, 0b); to = (5b, 0b, 5b); block = stone; }
-}`,
-    path,
-  );
-  const structure = compileStructureUnits(path, new Map([[path, unit]]), {}, (_, spec) => spec);
+  await waitForMeshoptEncoder();
+  const bars = compileKeep('iron_bars');
+  for (const distinct of [false, true]) {
+    const cutout = distinct ? { ...bars, lodLevels: compileKeep('oak_door').lodLevels } : bars;
+    const bundle = await exportStructureGltfResolved(cutout, 'keep', testStructureSource('keep'));
+    const entries = bundle.lineage.textures;
+    assert.deepEqual(
+      entries.map((entry) => entry.id),
+      distinct ? ['keep_lod1_struct_atlas_cutout', 'struct_atlas_cutout'] : ['struct_atlas_cutout'],
+    );
+    if (distinct) {
+      assert.notEqual(entries[0]!.embeddedImageIndex, entries[1]!.embeddedImageIndex);
+      assert.notEqual(entries[0]!.embeddedSha256, entries[1]!.embeddedSha256);
+    }
+    assert.ok(verifyExportBundleLineage(bundle));
+  }
+  const base = compileKeep('stone_bricks');
+  const structure = { ...base, lodLevels: compileKeep('oak_planks').lodLevels };
   for (const includeLods of [true, false]) {
     const bytes = buildStructureGlbBytes(structure, { includeLods });
     const bundle = await checkTransfer(bytes, () =>
       exportStructureGltfResolved(structure, 'keep', testStructureSource('keep'), { includeLods }),
     );
+    checkLodAtlas(bundle, includeLods);
     assert.equal(bundle.lineage.productHash, digest(bytes));
-    // Without LODs the baseline atlas has an unmatched texture entry. Check both byte digests above.
-    if (includeLods) assert.ok(verifyExportBundleLineage(bundle));
+    assert.ok(verifyExportBundleLineage(bundle));
   }
 };
 
@@ -141,3 +194,76 @@ const pending = run();
 (globalThis as { __ashfoxEngineTestPromises?: Promise<void>[] }).__ashfoxEngineTestPromises?.push(
   pending,
 );
+
+for (const mixed of [false, true]) {
+  const base = Object.values(project.document.textures)[0]!;
+  const clone = (id: string) => ({
+    ...base,
+    id,
+    name: id,
+    raster: {
+      ...base.raster!,
+      canvasDetails: base.raster!.canvasDetails.map((detail, i) => ({
+        ...detail,
+        id: id + '_detail_' + i,
+      })),
+    },
+    source: { ...base.source, key: id + '.png' },
+  });
+  const solo = {
+    ...clone('a_normal'),
+    sampling: base.sampling === 'nearest' ? ('linear' as const) : ('nearest' as const),
+  };
+  const textures = { z: clone('z'), [base.id]: base, ...(mixed ? { [solo.id]: solo } : {}) };
+  const validated = validateExportTarget(
+    adaptProjectForExport({ ...project.document, textures }, { target: 'glb', modelPath: 'atlas' }),
+    { profileId: 'gltf.2', errorMessage: 'invalid atlas' },
+  );
+  const glb = buildGltf(validated.document);
+  const publish = (baseImages: typeof glb.baseImages) =>
+    createGltfBundle(
+      validated.document,
+      project.build,
+      { ...glb, baseImages },
+      validated.findings,
+      validated.animationCapabilities,
+    );
+  const atlas = glb.baseImages.get('z')!;
+  assert.equal(atlas.imageIndex, glb.baseImages.get(base.id)!.imageIndex);
+  const bundle = publish(glb.baseImages);
+  assert.ok(verifyExportBundleLineage(bundle));
+  assert.equal(bundle.schemaVersion, 2);
+  const parsed = parseGlbContainer<typeof glb.document>(binaryFiles(bundle)[0]!.data)!;
+  for (const entry of bundle.lineage.textures) {
+    const index = entry.embeddedImageIndex!;
+    assert.equal(index, glb.baseImages.get(entry.id)!.imageIndex);
+    const image = parsed.gltf.images![index]!;
+    assert.ok('bufferView' in image);
+    const view = parsed.gltf.bufferViews![image.bufferView]!;
+    const start = view.byteOffset ?? 0;
+    assert.equal(
+      entry.embeddedSha256,
+      digest(parsed.binChunk.subarray(start, start + view.byteLength)),
+    );
+  }
+  const bad = new Map(glb.baseImages);
+  bad.delete('z');
+  assert.throws(() => publish(bad), /bindings/);
+  const wrong = mixed ? glb.baseImages.get(solo.id)!.imageIndex : -1;
+  assert.notEqual(wrong, atlas.imageIndex);
+  bad.set('z', { ...atlas, imageIndex: wrong });
+  assert.throws(() => publish(bad), /binding/);
+  if (mixed) {
+    const reassigned = new Map(glb.baseImages);
+    reassigned.set(solo.id, atlas);
+    assert.throws(() => publish(reassigned), /binding/);
+    // Both images remain covered, but the sources still resolve to the wrong materials.
+    reassigned.set('z', glb.baseImages.get(solo.id)!);
+    assert.throws(() => publish(reassigned), /binding/);
+  }
+  const image = parsed.gltf.images![atlas.imageIndex]!;
+  assert.ok('bufferView' in image);
+  const offset = parsed.gltf.bufferViews![image.bufferView]!.byteOffset ?? 0;
+  parsed.binChunk[offset] = parsed.binChunk[offset]! ^ 1;
+  assert.equal(verifyExportBundleLineage(bundle), false);
+}

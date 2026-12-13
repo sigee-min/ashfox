@@ -24,6 +24,10 @@ export const WORLD_TERRAIN_SIZE_MAX = WORLD_HORIZON_MAX_COLUMNS * worldHorizonSt
 /** Settlement planning reach in metres. Its one-metre site lattice is clipped to the terrain. */
 export const WORLD_SETTLEMENT_RADIUS_MAX = WORLD_TERRAIN_SIZE_MAX;
 
+/** Cardinal kit dimensions cannot exceed a terrain side. Cap retained kit objects per world. */
+export const WORLD_BRIDGE_MAX_DIMENSION = WORLD_TERRAIN_SIZE_MAX;
+export const WORLD_BRIDGE_MAX_STAMPS = 65_536;
+
 /**
  * Default settlement radius in metres per tier. Shared by source parsing (when `radius` is
  * omitted) and village street-graph planning (capping expanded urban reach).

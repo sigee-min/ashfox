@@ -20,3 +20,11 @@ export interface CompiledGltf {
   binary: Uint8Array;
   atlasMeta?: GltfAtlasMeta;
 }
+
+export interface BoundGltf extends CompiledGltf {
+  readonly materialByTextureId: ReadonlyMap<string, number>;
+  readonly baseImages: ReadonlyMap<
+    string,
+    { readonly textureIndex: number; readonly imageIndex: number }
+  >;
+}

@@ -1,6 +1,7 @@
+import { checkBridgeDimensions } from './bridgeKit';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
-import { alignRoadsToBridgeDecks, findBridgeDeckAt } from './bridgeDeck';
+import { alignRoadsToBridgeDecks, indexBridgeDecks } from './bridgeDeck';
 import { gradeBridgeApproaches } from './bridgeApproach';
 import { compileCaves, detectWaterfalls } from './carve';
 import type { WorldCompiledBridge, WorldCompiledCave, WorldCompiledSettlement } from './contract';
@@ -26,7 +27,8 @@ const refreshRoadSlopes = (
   gridSize: number,
   size: number,
 ) => {
-  const skipDeck = (x: number, z: number) => Boolean(findBridgeDeckAt(bridges, x, z));
+  const deckAt = indexBridgeDecks(bridges);
+  const skipDeck = (x: number, z: number) => Boolean(deckAt(x, z));
   const sampleTunnel = (x: number, z: number) => sampleRoadTunnelFloorAt(caves, x, z);
   return roads.map((road) => ({
     ...road,
@@ -53,6 +55,7 @@ const compileRoadFeatures = (
   size: number,
   cellSize: number,
   hydro: ReturnType<typeof compileHydrology>,
+  rejectBridge: WorldFeaturesLayout['rejectBridge'],
   roadNet: ReturnType<typeof compileRoadNetwork>,
   roadMask: Float32Array,
   caves: readonly WorldCompiledCave[],
@@ -69,6 +72,7 @@ const compileRoadFeatures = (
     hydro.waterLevel,
     hydro.riverMask,
   );
+  for (const bridge of bridges) checkBridgeDimensions(bridge, rejectBridge);
   const aligned = gradeBridgeApproaches(
     alignRoadsToBridgeDecks(roadNet.roads, bridges),
     bridges,
@@ -187,6 +191,7 @@ const finalizeCompiledSettlements = (
 
 /** Finalizes caves, voxel terrain quantization, roads/bridges/crossings, POIs, and landmarks. */
 type WorldFeaturesLayout = {
+  readonly rejectBridge: (name: string, expected: string) => never;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roadNet: ReturnType<typeof compileRoadNetwork>;
   readonly lockedPads: Uint8Array;
@@ -228,6 +233,7 @@ export const compileWorldFeatures = (
     size,
     cellSize,
     hydro,
+    layout.rejectBridge,
     layout.roadNet,
     layout.roadMask,
     caves,

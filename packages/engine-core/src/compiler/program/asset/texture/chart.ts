@@ -18,6 +18,7 @@ import type { TextureRegion } from './raster';
 import { ownEntries, type TextureReporter } from './report';
 
 export interface PreparedChart {
+  readonly fillRole: string;
   readonly chart: ProgramTextureChart;
   readonly abiWidth: number;
   readonly abiHeight: number;
@@ -108,6 +109,7 @@ const resolveExplicitOrigins = (
     charts.push(
       Object.freeze({
         chart: draft.chart,
+        fillRole: draft.fillRole,
         abiWidth: draft.abiWidth,
         abiHeight: draft.abiHeight,
         origin: draft.origin!,
@@ -161,6 +163,7 @@ const finalizeChartPlacement = (
   const charts = sorted.map((draft) =>
     Object.freeze({
       chart: draft.chart,
+      fillRole: draft.fillRole,
       abiWidth: draft.abiWidth,
       abiHeight: draft.abiHeight,
       origin: packed.origins.get(draft.chart.id)!,

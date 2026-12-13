@@ -89,6 +89,7 @@ export interface ExportBundle {
       readonly id: string;
       readonly path: string | null;
       readonly coverageIds: readonly string[];
+      readonly embeddedImageIndex: number | null;
       readonly embeddedSha256: string | null;
       readonly pngSha256: string | null;
       readonly byteLength: number | null;

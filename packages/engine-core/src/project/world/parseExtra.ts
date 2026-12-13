@@ -1,3 +1,4 @@
+import { WORLD_BRIDGE_MAX_DIMENSION } from './limits';
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedProps } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
@@ -29,6 +30,13 @@ import {
   readWorldHeight,
   recordWorldProp,
 } from './parseSpec';
+
+const readBridgeDimension = (expr: AshfoxExpr, file: string, label: string): number => {
+  const value = readPositiveNum(expr, file, label);
+  if (value > WORLD_BRIDGE_MAX_DIMENSION)
+    failWorld(file, expr.span, `${label} <= ${WORLD_BRIDGE_MAX_DIMENSION}`, String(value));
+  return value;
+};
 
 const CLUSTER_KEYS = new Set(['radius', 'count', 'spacing']);
 const CAVE_KEYS = new Set([
@@ -241,7 +249,7 @@ export const parseBridgeBlock = (stmt: AshfoxNamedBlock, file: string): WorldBri
   const name = stmt.name ?? failWorld(file, stmt.span, 'bridge <name>', 'anonymous');
   const { exprs } = collectWorldProps(stmt.block, file, BRIDGE_KEYS);
   const width = exprs.has('width')
-    ? readPositiveNum(exprs.get('width')!, file, 'bridge width')
+    ? readBridgeDimension(exprs.get('width')!, file, 'bridge width')
     : undefined;
   return {
     name,
@@ -251,7 +259,7 @@ export const parseBridgeBlock = (stmt: AshfoxNamedBlock, file: string): WorldBri
     at: exprs.has('at')
       ? readVec2(exprs.get('at')!, file)
       : failWorld(file, stmt.span, 'bridge at = (x, z);', 'missing'),
-    span: exprs.has('span') ? readPositiveNum(exprs.get('span')!, file, 'bridge span') : 12,
+    span: exprs.has('span') ? readBridgeDimension(exprs.get('span')!, file, 'bridge span') : 12,
     ...(width !== undefined ? { width } : {}),
     style: exprs.has('style') ? readBridgeStyle(exprs.get('style')!, file) : 'arch',
   };
