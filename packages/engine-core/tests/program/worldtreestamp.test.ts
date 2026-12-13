@@ -390,6 +390,43 @@ for (const [label, at] of [
   assert.match(edgeAudit!.message, /forest crown intersects settlement/, label);
 }
 
+for (const count of [8, 16]) {
+  const terrain = clearForest.heightfield;
+  const source = {
+    ...clearForest.source,
+    pois: Array.from({ length: count }, (_, i) => ({
+      ...clearForest.source.pois[0]!,
+      asset: 'urban_street_tree',
+      name: 'tree_' + i,
+      at: [(i - 8) * 6, 0, 0] as const,
+      hasExplicitY: false,
+    })),
+  };
+  const pois = compileExplicitPois(source, terrain.heights, terrain.gridSize);
+  let reads = 0;
+  const measured = new Proxy(pois, {
+    get(target, key, receiver) {
+      if (/^\d+$/.test(String(key))) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  assertTreePoiClearance(source, measured, [], [], terrain, ENTRY);
+  assert.equal(reads, count);
+  const colliding = { ...source, pois: source.pois.map((p) => ({ ...p, at: source.pois[0]!.at })) };
+  assert.throws(
+    () =>
+      assertTreePoiClearance(
+        colliding,
+        compileExplicitPois(colliding, terrain.heights, terrain.gridSize),
+        [],
+        [],
+        terrain,
+        ENTRY,
+      ),
+    /poi tree_0.*neighbouring tree crown/,
+  );
+}
+
 // 6. Placement plan: seeded per (worldSeed, bx, bz, species); covers every transform and variant.
 const planProd: Pick<WorldProduct, 'trees' | 'source'> = paletteProd;
 assert.equal(planTreeStamp(planProd, 'unknown_species', 3, 4), null, 'unknown species id');

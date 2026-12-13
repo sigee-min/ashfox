@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import { WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -69,6 +70,42 @@ sprite quartz_frond_${index} {
   if (index === 0) check(1);
 }
 check(WORLD_FLORA_SOURCES.length);
+
+// A bad final override must fail before even the first valid cell is painted.
+const last = WORLD_FLORA_SOURCES.at(-1)!;
+const valid = files.get(last.path)!;
+const { unit } = prepareDirectoryWorld(files, entry, []);
+const paint: typeof import('../../src/compiler/sprite/paint') = require('../../src/compiler/sprite/paint');
+for (const size of [128, 256]) {
+  files.set(last.path, { path: last.path, source: valid.source.replaceAll('64px', size + 'px') });
+  const spy = mock.fn(paint.paintSpriteStages);
+  const hook = mock.getter(paint, 'paintSpriteStages', () => spy);
+  try {
+    assert.throws(
+      () => prepareDirectoryWorld(files, entry, []),
+      (e: unknown) =>
+        e instanceof Error && e.message.includes(last.path) && e.message.includes('64x64'),
+    );
+    assert.equal(spy.mock.callCount(), 0);
+    const generic = compileDirectorySprite(files, last.path, new Map()).result;
+    assert.ok(generic.ok);
+    assert.equal(generic.products[0]!.raster.width, size);
+    assert.equal(spy.mock.callCount(), 1);
+    assert.throws(
+      () =>
+        compileWithStdLook(unit, {
+          file: entry,
+          structures: new Map(),
+          models: new Map(),
+          floraSprites: new Map([[last.id, generic.products[0]!]]),
+        }),
+      /must be 64x64/,
+    );
+  } finally {
+    hook.mock.restore();
+    files.set(last.path, valid);
+  }
+}
 
 const invalidPath = WORLD_FLORA_SOURCES[0]!.path;
 files.set(invalidPath, {

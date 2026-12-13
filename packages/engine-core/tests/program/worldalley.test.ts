@@ -259,6 +259,41 @@ const testAuthoredHairpin = (): void => {
   assert.ok(env.roadMask[edge]! > 0, 'modern streets still paint the edge');
 };
 
+const testRetainedKerbs = (s: Settlement): void => {
+  const village = s.village!;
+  const props = [0, 8].map((x) => ({
+    kind: 'kerb',
+    asset: 'kerb_stone',
+    id: String(x),
+    scale: 1,
+    facingDeg: 90,
+    position: [x, 7, 0] as const,
+  }));
+  const placementReport = {
+    ...village.placementReport!,
+    props: { kerb: { requested: 3, placed: 2 } },
+  };
+  for (const stepped of [true, false]) {
+    const heights = Float32Array.from({ length: 65 ** 2 }, (_, i) =>
+      stepped && i % 65 > 32 ? 11 : 7,
+    );
+    const [result] = reseatVillageProps(
+      [{ ...s, village: { ...village, props, placementReport } }],
+      heights,
+      65,
+      64,
+      32,
+    );
+    const kept = result!.village!;
+    assert.deepEqual(
+      kept.props.map((p) => p.id),
+      stepped ? ['8'] : ['0', '8'],
+    );
+    assert.deepEqual(kept.placementReport!.props.kerb, { requested: 3, placed: kept.props.length });
+    assert.equal(placementReport.props.kerb.placed, 2);
+  }
+};
+
 const testSuspendedPropsKeepAnchors = (s: Settlement): void => {
   const village = s.village!;
   const props = village.props.filter((p) => p.kind === 'eave_lantern' || p.kind === 'bunting');
@@ -329,6 +364,7 @@ for (const plan of ['plaza_ring', 'crossroads', 'main_street']) {
     testNobodyIsBlocked(s);
     testKerbsFrameMainStreets(w, s);
     testLanternsHangUnderEaves(w, s);
+    testRetainedKerbs(s);
     testSuspendedPropsKeepAnchors(s);
     lines += testLinesAreTiedToWallsOverhead(w, s);
   }

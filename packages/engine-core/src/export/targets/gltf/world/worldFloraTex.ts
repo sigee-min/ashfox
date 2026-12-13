@@ -1,5 +1,7 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import {
+  assertFloraCanvas,
+  FLORA_CELL_PX,
   floraCatalog,
   FLORA_CELL_IDS,
   type FloraCellId,
@@ -11,7 +13,7 @@ import { compileDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './atlasPng';
 
 export const FLORA_ATLAS_PX = 512;
-export const FLORA_CELL_PX = 64;
+export { FLORA_CELL_PX };
 export const FLORA_CELL_GUTTER_PX = 8; // 8px RGB-bled bleed gutter on all 4 sides (80px slot = 8 * 10, exact mip0..3 alignment)
 export const FLORA_CELL_STRIDE_PX = FLORA_CELL_PX + FLORA_CELL_GUTTER_PX * 2; // 80px
 const ATLAS_COLS = Math.floor(FLORA_ATLAS_PX / FLORA_CELL_STRIDE_PX);
@@ -93,11 +95,7 @@ const blitSpriteProductToCell = (
   cell: Uint8Array,
 ): void => {
   const { width, height, rgba } = sprite.raster;
-  if (width !== FLORA_CELL_PX || height !== FLORA_CELL_PX) {
-    throw new Error(
-      `Flora sprite "${id}" must be ${FLORA_CELL_PX}x${FLORA_CELL_PX}, got ${width}x${height}`,
-    );
-  }
+  assertFloraCanvas(id, width, height);
   cell.fill(0);
   const rowBytes = FLORA_CELL_PX * 4;
   for (let y = 0; y < FLORA_CELL_PX; y += 1) {

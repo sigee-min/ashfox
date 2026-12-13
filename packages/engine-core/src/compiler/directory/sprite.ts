@@ -301,11 +301,8 @@ const documentOf = (graph: SpriteGraph, entry: string) => {
   const masks = resolveDeclListDesigns(graph, 'masks');
   const materials = resolveDeclListDesigns(graph, 'materials');
   checkSpriteHygiene(graph);
-  return {
-    masks,
-    materials,
-    item: { ...resolvedRootItem, layers },
-  };
+  const item: Record<string, unknown> = { ...resolvedRootItem, layers };
+  return { masks, materials, item };
 };
 
 const resolveFailure = (entry: string, error: unknown) =>
@@ -341,7 +338,7 @@ const resolveSpriteGraph = (graph: SpriteGraph): void => {
   resolveSpriteGraphDesigns(graph);
 };
 
-export const compileDirectorySprite = (
+export const prepareDirectorySprite = (
   files: ReadonlyMap<string, DirectoryFile>,
   entry: string,
   parsed: Map<string, SpriteSourceUnit>,
@@ -350,14 +347,31 @@ export const compileDirectorySprite = (
   const graph = createSpriteGraph(files, entry, parsed, cache);
   try {
     resolveSpriteGraph(graph);
-    const result = compileSpriteDocument(documentOf(graph, entry), entry);
-    return { result, paths: [...graph.units.keys()].sort() };
+    const raw = documentOf(graph, entry);
+    return {
+      ok: true as const,
+      canvas: raw.item.canvas,
+      compile: () => {
+        try {
+          return compileSpriteDocument(raw, entry);
+        } catch (error) {
+          return { ok: false as const, diagnostics: [resolveFailure(entry, error)] };
+        }
+      },
+      paths: [...graph.units.keys()].sort(),
+    };
   } catch (error) {
     return {
+      ok: false as const,
       result: { ok: false as const, diagnostics: [resolveFailure(entry, error)] },
       paths: [...graph.units.keys()],
     };
   }
+};
+
+export const compileDirectorySprite = (...args: Parameters<typeof prepareDirectorySprite>) => {
+  const prepared = prepareDirectorySprite(...args);
+  return { result: prepared.ok ? prepared.compile() : prepared.result, paths: prepared.paths };
 };
 
 interface CompiledModuleTile {

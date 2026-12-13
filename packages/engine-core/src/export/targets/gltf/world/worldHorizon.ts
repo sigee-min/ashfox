@@ -11,7 +11,7 @@ import { quantizeGltfDocument } from '../mesh/quantize';
 import { ATLAS_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import { packWaterDepth, type GreedyMeshBuffers } from './worldBuffer';
-import { WATER_FLUSH_OFFSET } from './worldColumns';
+import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { applyHorizonMountainTones } from './worldHorizonTone';
 import { appendOuterHorizonRings } from './worldLodRing';
 import { buildVoxelRegionMesh } from './worldMesh';
@@ -40,19 +40,12 @@ const hasPerimeterOceanWater = (product: WorldProduct): boolean => {
   return false;
 };
 
-const alignOuterWaterY = (water: GreedyMeshBuffers, fromVert: number, seaY: number): void => {
-  for (let v = fromVert; v < water.positions.length / 3; v += 1) {
-    const ny = water.normals[v * 3 + 1]!;
-    if (ny > 0.5) water.positions[v * 3 + 1] = seaY;
-  }
-};
-
 const appendInfiniteOceanSkirt = (product: WorldProduct, water: GreedyMeshBuffers): void => {
   if (!hasPerimeterOceanWater(product)) return;
   const hf = product.heightfield;
   const innerHalf = worldHorizonOuterHalf(hf.size, hf.chunkSize);
   const outerR = Math.max(OCEAN_SKIRT_OUTER_M, innerHalf + 2048);
-  const y = hf.seaLevel + WATER_FLUSH_OFFSET;
+  const y = oceanSurface(hf.seaLevel);
   const innerRing: readonly (readonly [number, number])[] = [
     [0, -innerHalf],
     [-innerHalf, -innerHalf],
@@ -233,11 +226,7 @@ const buildHorizonMesh = (product: WorldProduct): HorizonMesh => {
       );
     }
   }
-  const preOuterVerts = out.water.positions.length / 3;
   appendOuterHorizonRings(product, out);
-  if (product.source.terrain.edge === 'ocean') {
-    alignOuterWaterY(out.water, preOuterVerts, hf.seaLevel + WATER_FLUSH_OFFSET);
-  }
   appendInfiniteOceanSkirt(product, out.water);
   return out;
 };

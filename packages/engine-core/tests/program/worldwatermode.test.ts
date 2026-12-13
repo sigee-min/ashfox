@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {
+  sampleVoxelColumnWater,
   columnGridIndex,
   ensureChunkColumnScratch,
   WATER_FLUSH_OFFSET,
 } from '../../src/export/targets/gltf/world/worldColumns';
+import { waterSurface } from '../../src/compiler/world/waterSurface';
+import { sampleMarineBlend } from '../../src/export/targets/gltf/world/worldWaterHalo';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import {
   fillDownsampledColumnScratch,
@@ -76,6 +79,50 @@ for (const mode of ['min', 'ceilMax'] as const) {
     assert.equal(sampled.waterLevel, waterLevel, `${mode} water sample at ${x},${z}`);
     assert.equal(scratch.waterTops[i], Math.fround(waterLevel), `${mode} scratch at ${x},${z}`);
   }
+}
+
+for (const seaLevel of [0.25, -1.75, 0, -2]) {
+  const expected = Math.ceil(seaLevel) + WATER_FLUSH_OFFSET;
+  const ocean = {
+    ...world,
+    source: {
+      ...world.source,
+      terrain: { ...world.source.terrain, edge: 'ocean' as const, seaLevel },
+    },
+    heightfield: {
+      ...hf,
+      seaLevel,
+      waterLevel: new Float32Array(hf.waterLevel.length).fill(seaLevel + WATER_FLUSH_OFFSET),
+    },
+  };
+  assert.equal(waterSurface(dry, bed, seaLevel), expected);
+  assert.equal(sampleVoxelColumnWater(ocean, -63.5, -63.5).waterLevel, expected);
+  assert.equal(sampleMarineBlend(ocean, -63.5, -63.5, expected + 0.5, false), 1);
+  const { doc, bin } = parseGlb(buildWorldHorizonGlb(ocean));
+  const node = doc.nodes.find((n) => n.name === ocean.id + '_horizon_water')!;
+  let outer = 0;
+  for (const i of doc.meshes[node.mesh!]!.primitives.keys()) {
+    const { positions, normals } = decodePrimitive(doc, bin, node, i);
+    for (let j = 0; j < positions.length; j += 3) {
+      if (normals[j + 1]! < 0.99) continue;
+      if (Math.abs(positions[j]!) > 64) outer++;
+      assert.ok(
+        Math.abs(positions[j + 1]! - expected) < 0.005,
+        `sea ${seaLevel} horizon ${positions[j + 1]}`,
+      );
+    }
+  }
+  assert.ok(outer > 0);
+  const empty = {
+    ...ocean,
+    heightfield: {
+      ...ocean.heightfield,
+      waterLevel: new Float32Array(hf.waterLevel.length).fill(dry),
+    },
+  };
+  assert.equal(sampleVoxelColumnWater(empty, -63.5, -63.5).waterLevel, dry);
+  assert.equal(sampleMarineBlend(empty, -63.5, -63.5, expected, false), 0);
+  assert.equal(waterSurface(7.4, bed, null), 7.88);
 }
 
 const cold = { ...product };

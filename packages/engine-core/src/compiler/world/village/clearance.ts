@@ -9,11 +9,7 @@ import {
 import { PROP_GAP_M, growPlacementBox, pathHalfClearance } from '../siteGeometry';
 import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
 import type { GameplayAnchor, PlannedVillage, VillageTerrainEnv, Xz } from './contract';
-import {
-  TREE_SCALE_TIERS,
-  TREE_SPECIES_META,
-  type StreetOrCourtyardSpeciesId,
-} from '../treeCatalog';
+import { TREE_SPECIES_META, type StreetOrCourtyardSpeciesId } from '../treeCatalog';
 import {
   STANDARD_FIXTURES,
   fixtureSpecOf,
@@ -21,6 +17,9 @@ import {
   type propSpecOf,
 } from './propCatalog';
 import {
+  crownsOverlap,
+  streetObstacleShape,
+  type TreeObstacle,
   fixtureShape,
   obstacleStreetViolation,
   streetCrownBox,
@@ -155,6 +154,12 @@ const blockerOf = (prop: WorldVillageProp, fixtures: FixtureCatalog): PlacedBloc
 const wallBounds = (wall: { readonly start: Xz; readonly end: Xz; readonly thickness: number }) =>
   expandBounds(segmentBounds(wall.start, wall.end), wall.thickness * 0.5);
 
+const generatedTree = (prop: WorldVillageProp, fixtures: FixtureCatalog): TreeObstacle => {
+  const tree = streetObstacleShape(prop, fixtures);
+  if (!tree || tree.kind === 'fixture') throw new Error(`Unknown village tree ${prop.asset}`);
+  return tree;
+};
+
 /** One dressing pass owns the ordered output and its private clearance bins. */
 export const createDressingClearance = (
   village: Pick<PlannedVillage, 'entries' | 'fortification' | 'retainingWalls'>,
@@ -174,20 +179,18 @@ export const createDressingClearance = (
   const reservations = reservationIndex(anchors);
   const ground = new WorldSpatialBins<PlacementBox>(BIN_SPAN_M);
   const blockers = new WorldSpatialBins<PlacedBlocker>(BIN_SPAN_M);
-  const trees = new WorldSpatialBins<Xz>(BIN_SPAN_M);
+  const trees = new WorldSpatialBins<TreeObstacle>(BIN_SPAN_M);
+  const indexTree = (tree: TreeObstacle) =>
+    trees.add(pointBounds(tree.at, tree.species.maxSpreadM / 2), tree);
   for (const a of anchors) {
-    if (a.kind !== 'crownPit') continue;
-    trees.add(pointBounds(a.at, 0), a.at);
-    ground.add(placementBounds(a.pit), a.pit);
+    if (a.kind === 'crownPit' || a.kind === 'tree') indexTree(a);
+    if (a.kind === 'crownPit') ground.add(placementBounds(a.pit), a.pit);
   }
   const props: WorldVillageProp[] = [];
   const record = (prop: WorldVillageProp): void => {
     const blocker = blockerOf(prop, fixtures);
     if (blocker) blockers.add(placementBounds(blocker.box), blocker);
-    if (prop.kind === 'tree') {
-      const at: Xz = [prop.position[0], prop.position[2]];
-      trees.add(pointBounds(at, 0), at);
-    }
+    if (prop.kind === 'tree') indexTree(generatedTree(prop, fixtures));
     props.push(prop);
   };
   return {
@@ -229,12 +232,15 @@ export const boxHitsPath = (
         distSegmentToPlacementBox(box, start, end) < margin,
     );
 
-/** Reciprocal clearance for a streetlight placed after a street tree. */
+/** Reciprocal clearance for a streetlight placed after a tree. */
 export const lampCrowdsTree = (clearance: Clearance, lamp: PlacementBox, gap: number): boolean => {
-  const spread = TREE_SCALE_TIERS.street.maxSpreadM;
   return clearance
-    .trees(expandBounds(placementBounds(lamp), spread / 2 + gap))
-    .some((at) => placementsOverlap(growPlacementBox(streetCrownBox(at), gap), lamp));
+    .trees(expandBounds(placementBounds(lamp), gap))
+    .some((tree) =>
+      tree.kind === 'crownPit'
+        ? placementsOverlap(growPlacementBox(tree.crown, gap), lamp)
+        : distToPlacementBox(lamp, ...tree.at) < tree.radius + gap,
+    );
 };
 
 const streetCrownBlocked = (clearance: Clearance, at: Xz, spread: number, gap: number): boolean => {
@@ -247,15 +253,13 @@ const streetCrownBlocked = (clearance: Clearance, at: Xz, spread: number, gap: n
       ...at,
       spread / 2 + gap,
       (a) =>
-        a.kind !== 'point' && obstacleStreetViolation(at, crown, padded, paddedPit, a) !== null,
+        a.kind === 'fixture' && obstacleStreetViolation(at, crown, padded, paddedPit, a) !== null,
     ) ||
     clearance
       .buildings(placementBounds(crown))
       .some((e) => placementsOverlap(crown, e.placement)) ||
     clearance.blockers(padded).some((b) => b.blocksCrown && placementsOverlap(padded, b.box)) ||
-    clearance
-      .trees(pointBounds(at, spread))
-      .some((other) => placementsOverlap(crown, streetCrownBox(other)))
+    clearance.trees(placementBounds(crown)).some((other) => crownsOverlap(at, crown, other))
   );
 };
 
@@ -266,15 +270,22 @@ export const treeCrownBlocked = (
   asset: StreetOrCourtyardSpeciesId,
   lampGap: number,
 ): boolean => {
-  const tier = TREE_SPECIES_META[asset].tier;
-  const spread = TREE_SCALE_TIERS[tier].maxSpreadM;
+  const { tier, maxSpreadM: spread } = TREE_SPECIES_META[asset];
   if (tier === 'street') return streetCrownBlocked(clearance, at, spread, lampGap);
+  const radius = spread / 2;
+  const reach = radius + lampGap;
+  const bounds = pointBounds(at, radius);
+  const hitsLamp = (box: PlacementBox) => distToPlacementBox(box, ...at) < reach;
   return (
+    clearance.buildings(bounds).some((e) => distToPlacementBox(e.placement, ...at) < radius) ||
+    clearance.trees(bounds).some((other) => crownsOverlap(at, radius, other)) ||
+    clearance.reservations.someNear(
+      ...at,
+      reach,
+      (a) => a.kind === 'fixture' && a.blocksCrown && hitsLamp(a.box),
+    ) ||
     clearance
-      .buildings(pointBounds(at, spread / 2))
-      .some((e) => distToPlacementBox(e.placement, ...at) < spread / 2) ||
-    clearance
-      .trees(pointBounds(at, spread))
-      .some(([x, z]) => Math.hypot(x - at[0], z - at[1]) < spread)
+      .blockers({ position: [at[0], 0, at[1]], facingDeg: 0, footprint: [2 * reach, 2 * reach] })
+      .some((b) => b.blocksCrown && hitsLamp(b.box))
   );
 };

@@ -22,7 +22,7 @@ import type { WorldTreeCatalog } from './treeVariant';
 import {
   firstStreetTreeObstacleViolation,
   isStreetTreeAsset,
-  type StreetTreeObstacle,
+  indexPoiObstacles,
 } from './village/streetTreeObstacles';
 import {
   checkStreetPlantingElevation,
@@ -182,13 +182,15 @@ const streetTreePoiViolation = (
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
   terrain: StreetTreeTerrainView,
-  otherPois: readonly StreetTreeObstacle[],
+  poiViolation: ReturnType<typeof indexPoiObstacles>,
+  excludePoiId: number,
 ): string | null =>
   (poi.hasExplicitY ? checkStreetPlantingElevation(at, poi.at[1], terrain) : null) ??
   streetTreeSiteViolation(at, {
     settlements,
     roads,
-    extraObstacles: otherPois,
+    poiViolation,
+    excludePoiId,
     fixtures: terrain.fixtures,
     ...(inSettlement ? { terrain } : {}),
     ...(poi.hasExplicitY ? { groundY: poi.at[1] } : {}),
@@ -196,7 +198,8 @@ const streetTreePoiViolation = (
 
 const assertStreetTreePoiClearance = (
   poi: WorldSourceUnit['pois'][number],
-  otherPois: readonly StreetTreeObstacle[],
+  poiViolation: ReturnType<typeof indexPoiObstacles>,
+  excludePoiId: number,
   settlements: readonly WorldCompiledSettlement[],
   roads: readonly WorldCompiledRoad[],
   terrain: StreetTreeTerrainView,
@@ -212,7 +215,8 @@ const assertStreetTreePoiClearance = (
     settlements,
     roads,
     terrain,
-    otherPois,
+    poiViolation,
+    excludePoiId,
   );
   if (violation) {
     failWorldLayout(
@@ -238,20 +242,18 @@ export const assertTreePoiClearance = (
   terrain: StreetTreeTerrainView,
   file: string,
 ): void => {
+  const fixtures = terrain.fixtures ?? STANDARD_FIXTURES;
+  let poiViolation: ReturnType<typeof indexPoiObstacles> | undefined;
   const generatedStreetTrees = fixedStreetTreeCentres(settlements, []);
   for (const [i, p] of source.pois.entries()) {
     if (forestCrownIntersectsSettlement(p.asset, p.at[0], p.at[2], settlements)) {
       failWorldLayout(file, p.span, `poi ${p.name} forest tree crown outside settlements`, p.asset);
     }
     if (isStreetTreeAsset(p.asset)) {
-      const otherPois = pois.filter((_, j) => j !== i);
-      assertStreetTreePoiClearance(p, otherPois, settlements, roads, terrain, file);
+      poiViolation ??= indexPoiObstacles(pois, fixtures);
+      assertStreetTreePoiClearance(p, poiViolation, i, settlements, roads, terrain, file);
     } else {
-      const violation = firstStreetTreeObstacleViolation(
-        generatedStreetTrees,
-        pois[i]!,
-        terrain.fixtures ?? STANDARD_FIXTURES,
-      );
+      const violation = firstStreetTreeObstacleViolation(generatedStreetTrees, pois[i]!, fixtures);
       if (violation) {
         failWorldLayout(
           file,

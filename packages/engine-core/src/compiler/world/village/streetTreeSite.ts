@@ -21,6 +21,7 @@ import { STANDARD_FIXTURES, type FixtureCatalog } from './propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import {
   createStreetTreePointBins,
+  indexPoiObstacles,
   isStreetTreeAsset,
   obstacleStreetViolation,
   streetObstacleShape,
@@ -81,7 +82,8 @@ interface StreetTreeCheckEnv {
   readonly fixtures?: FixtureCatalog;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly roads: readonly WorldCompiledRoad[];
-  readonly extraObstacles?: readonly StreetTreeObstacle[];
+  readonly poiViolation?: ReturnType<typeof indexPoiObstacles>;
+  readonly excludePoiId?: number;
   readonly terrain?: StreetTreeTerrainView;
   readonly groundY?: number;
 }
@@ -251,27 +253,6 @@ const firstSettlementStreetViolation = (
   return null;
 };
 
-const firstExtraObstacleViolation = (
-  at: Xz,
-  crown: PlacementBox,
-  paddedCrown: PlacementBox,
-  paddedPit: PlacementBox,
-  obstacles: readonly StreetTreeObstacle[],
-  fixtures: FixtureCatalog,
-): string | null => {
-  for (const obs of obstacles) {
-    const hit = obstacleStreetViolation(
-      at,
-      crown,
-      paddedCrown,
-      paddedPit,
-      streetObstacleShape(obs, fixtures),
-    );
-    if (hit) return hit;
-  }
-  return null;
-};
-
 /**
  * Single SSOT street-tier crown and grate-pit clearance check shared by authored POI validation,
  * scatter policy, and audits. Returns the first violated requirement or `null` when clear.
@@ -295,14 +276,8 @@ export const streetTreeSiteViolation = (rawAt: Xz, env: StreetTreeCheckEnv): str
       env.settlements,
       fixtures,
     ) ??
-    firstExtraObstacleViolation(
-      at,
-      crown,
-      paddedCrown,
-      paddedPit,
-      env.extraObstacles ?? [],
-      fixtures,
-    )
+    env.poiViolation?.(at, env.excludePoiId) ??
+    null
   );
 };
 
@@ -347,7 +322,7 @@ export const createStreetScatterExclusion = (
     for (const at of fixedStreetTreeCentres(settlements, pois)) index.add(at);
     return index;
   });
-  const site = { settlements, roads, extraObstacles: pois, fixtures };
+  const site = { settlements, roads, poiViolation: indexPoiObstacles(pois, fixtures), fixtures };
   return (asset: string, wx: number, wz: number, maxScale: number) => {
     if (isStreetTreeAsset(asset)) {
       return streetTreeScatterExclusion(blockCentre([wx, wz]), site);

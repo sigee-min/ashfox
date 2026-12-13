@@ -66,7 +66,7 @@ export const parseLandmarkBlock = (stmt: AshfoxNamedBlock, file: string): WorldL
     at: at.pos,
     hasExplicitY: at.hasY,
     elevation,
-    visibilityFrom: visItems.map((el) => readCoord2Or3(el, file).pos),
+    visibilityFrom: visItems.map((el) => readCoord2Or3(el, file)),
   };
 };
 

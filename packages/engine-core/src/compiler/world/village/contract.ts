@@ -1,3 +1,4 @@
+import type { TreeSpeciesMeta } from '../treeCatalog';
 import type { FixtureCatalog } from './propCatalog';
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
@@ -33,11 +34,17 @@ export type Xz = readonly [number, number];
 export type StreetObstacleShape =
   | {
       readonly kind: 'crownPit';
+      readonly species: TreeSpeciesMeta;
       readonly at: Xz;
       readonly crown: PlacementBox;
       readonly pit: PlacementBox;
     }
-  | { readonly kind: 'tree'; readonly at: Xz; readonly radius: number }
+  | {
+      readonly kind: 'tree';
+      readonly species: TreeSpeciesMeta;
+      readonly at: Xz;
+      readonly radius: number;
+    }
   | {
       readonly kind: 'fixture';
       readonly box: PlacementBox;

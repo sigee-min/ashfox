@@ -78,13 +78,15 @@ export const streetObstacleShape = (
   fixtures: FixtureCatalog,
 ): StreetObstacleShape | null => {
   const id = resolveTreeAsset(obs.asset);
-  if (obs.kind === 'tree' || id !== null) {
+  if (id !== null) {
+    const species = TREE_SPECIES_META[id];
     const at = blockCentre([obs.position[0], obs.position[2]]);
-    if (id !== null && TREE_SPECIES_META[id].tier !== 'street') {
-      return { kind: 'tree', at, radius: TREE_SPECIES_META[id].maxSpreadM / 2 };
+    if (species.tier !== 'street') {
+      return { kind: 'tree', species, at, radius: species.maxSpreadM / 2 };
     }
     return {
       kind: 'crownPit',
+      species,
       at,
       crown: streetCrownBox(at),
       pit: streetPitBox(at),
@@ -92,6 +94,22 @@ export const streetObstacleShape = (
   }
   const spec = fixtureSpecOf(fixtures, obs.asset);
   return spec ? fixtureShape(obs, spec) : null;
+};
+
+export type TreeObstacle = Exclude<StreetObstacleShape, { kind: 'fixture' }>;
+
+/** Street pairs have square crowns. Other pairs clear the sum of their radii. */
+export const crownsOverlap = (
+  at: Xz,
+  crown: PlacementBox | number,
+  other: TreeObstacle,
+): boolean => {
+  if (typeof crown !== 'number' && other.kind === 'crownPit')
+    return placementsOverlap(crown, other.crown);
+  const radius = typeof crown === 'number' ? crown : crown.footprint[0] / 2;
+  return (
+    Math.hypot(at[0] - other.at[0], at[1] - other.at[1]) < radius + other.species.maxSpreadM / 2
+  );
 };
 
 export const obstacleStreetViolation = (
@@ -102,14 +120,8 @@ export const obstacleStreetViolation = (
   shape: StreetObstacleShape | null,
 ): 'neighbouring tree crown' | 'lamp head' | 'ground prop' | null => {
   if (!shape) return null;
-  if (shape.kind === 'crownPit')
-    return placementsOverlap(crown, shape.crown) ? 'neighbouring tree crown' : null;
-  if (shape.kind === 'tree') {
-    const reach = TREE_SCALE_TIERS.street.maxSpreadM / 2 + shape.radius;
-    return Math.hypot(at[0] - shape.at[0], at[1] - shape.at[1]) < reach
-      ? 'neighbouring tree crown'
-      : null;
-  }
+  if (shape.kind !== 'fixture')
+    return crownsOverlap(at, crown, shape) ? 'neighbouring tree crown' : null;
   if (shape.blocksCrown && placementsOverlap(paddedCrown, shape.box)) return 'lamp head';
   if (shape.ground && placementsOverlap(paddedPit, shape.box)) return 'ground prop';
   return null;
@@ -173,6 +185,43 @@ const streetObstacleQuery = (
   return { at: shape.at, ownReach, treeReach: ownReach + halfSpread };
 };
 
+type ObstacleEntry = { readonly shape: StreetObstacleShape; readonly id?: number };
+
+const addObstacle = (
+  bins: WorldReachTieredBins<ObstacleEntry>,
+  shape: StreetObstacleShape,
+  id?: number,
+) => {
+  const q = streetObstacleQuery(shape);
+  bins.add(...q.at, q.ownReach, id === undefined ? { shape } : { shape, id });
+};
+
+/** Preserve source order across reach tiers even when a larger fixture is visited last. */
+export const indexPoiObstacles = (
+  pois: readonly StreetTreeObstacle[],
+  fixtures: FixtureCatalog,
+) => {
+  const bins = new WorldReachTieredBins<ObstacleEntry>(STREET_TREE_BIN_SPAN_M);
+  for (const [id, poi] of pois.entries()) {
+    const shape = streetObstacleShape(poi, fixtures);
+    if (shape) addObstacle(bins, shape, id);
+  }
+  return (at: Xz, excludeId?: number): ReturnType<typeof streetTreeObstacleViolation> => {
+    let first = Infinity;
+    let violation: ReturnType<typeof streetTreeObstacleViolation> = null;
+    bins.someNear(...at, STREET_CROWN_PAD_REACH, ({ id, shape }) => {
+      if (id === undefined || id === excludeId || id >= first) return false;
+      const hit = streetTreeObstacleViolation(at, shape);
+      if (hit) {
+        first = id;
+        violation = hit;
+      }
+      return first === 0;
+    });
+    return violation;
+  };
+};
+
 export const createStreetTreePointBins = (fixtures: FixtureCatalog) => {
   const bins = new WorldSpatialBins<{ readonly at: Xz; readonly id?: number }>(
     STREET_TREE_BIN_SPAN_M,
@@ -222,17 +271,13 @@ export const createStreetTreeObstacleIndex = (
   fixtures: FixtureCatalog,
 ): StreetTreeObstacleIndex => {
   const streetTrees = createStreetTreePointBins(fixtures);
-  const obstacles = new WorldReachTieredBins<{
-    readonly shape: StreetObstacleShape;
-    readonly id?: number;
-  }>(STREET_TREE_BIN_SPAN_M);
+  const obstacles = new WorldReachTieredBins<ObstacleEntry>(STREET_TREE_BIN_SPAN_M);
   return {
     add: (obs, id) => {
       const shape = streetObstacleShape(obs, fixtures);
       if (!shape) return;
-      const q = streetObstacleQuery(shape);
-      if (isStreetTreeAsset(obs.asset)) streetTrees.add(q.at, id);
-      obstacles.add(q.at[0], q.at[1], q.ownReach, id === undefined ? { shape } : { shape, id });
+      if (shape.kind === 'crownPit') streetTrees.add(shape.at, id);
+      addObstacle(obstacles, shape, id);
     },
     hits: (candidate, excludeId) => {
       if (isStreetTreeAsset(candidate.asset)) {

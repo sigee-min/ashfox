@@ -409,7 +409,10 @@ export interface WorldLandmarkSpec {
   readonly at: readonly [number, number, number];
   readonly hasExplicitY: boolean;
   readonly elevation: number;
-  readonly visibilityFrom: readonly (readonly [number, number, number])[];
+  readonly visibilityFrom: readonly {
+    readonly pos: readonly [number, number, number];
+    readonly hasY: boolean;
+  }[];
 }
 
 export interface WorldWaterOverrideSpec {
