@@ -62,12 +62,14 @@ export interface VillageTerrainEnv {
   readonly seaLevel: number;
 }
 
-export interface StreetNode {
+export type StreetNode = {
   readonly id: string;
   readonly pos: Xz;
   readonly elevation: number;
-  readonly kind: 'plaza' | 'gate' | 'junction' | 'quay' | 'acropolis' | 'rural';
-}
+} & (
+  | { readonly kind: 'plaza' | 'gate' | 'junction' | 'quay' | 'acropolis' | 'rural' }
+  | { readonly kind: 'attachment'; readonly trunk: StreetEdge; readonly sample: number }
+);
 
 export interface StreetEdge {
   readonly id: string;

@@ -391,7 +391,7 @@ export const makeNode = (
   id: string,
   pos: Xz,
   elevation: number,
-  kind: StreetNode['kind'],
+  kind: Exclude<StreetNode['kind'], 'attachment'>,
 ): StreetNode => {
   const ipos: Xz = [Math.round(pos[0]), Math.round(pos[1])];
   return {

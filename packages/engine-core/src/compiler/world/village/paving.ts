@@ -5,13 +5,7 @@ import {
   type UrbanIntersection,
 } from './junctions';
 import type { WorldCompiledLane } from '../contract';
-import {
-  gridCellIndex,
-  type PlannedVillage,
-  type StreetEdge,
-  type VillageTerrainEnv,
-  type Xz,
-} from './contract';
+import { gridCellIndex, type PlannedVillage, type VillageTerrainEnv } from './contract';
 import { repaveLane } from './pavingIndex';
 import { CIVIL_REGIME_PROFILES, URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from './regime';
 import { buildingRoleProfile } from './roles';
@@ -127,13 +121,7 @@ const expandWorldBox = (box: WorldBox, x: number, z: number, radius: number): vo
 const expandUrbanCrosswalkBounds = (box: WorldBox, village: PlannedVillage): void => {
   if (village.regime !== 'modern_urban') return;
   for (const ix of urbanJunctions(village.streetGraph).ordered) {
-    const maxCrosswalkHalfW = Math.max(1.2, ix.boxHalf - 0.85);
-    expandWorldBox(
-      box,
-      ix.node.pos[0],
-      ix.node.pos[1],
-      Math.hypot(ix.boxHalf + 2.2, maxCrosswalkHalfW),
-    );
+    expandWorldBox(box, ix.node.pos[0], ix.node.pos[1], ix.crossingRadius);
   }
 };
 
@@ -246,8 +234,7 @@ const stampUrbanLaneCenter = (
 
 const stampCrosswalkBranch = (
   ix: UrbanIntersection,
-  edge: StreetEdge,
-  dir: Xz,
+  { dir, crossingHalfWidth: halfW }: UrbanIntersection['branches'][number],
   env: VillageTerrainEnv,
   buildingsMask: Uint8Array,
 ): void => {
@@ -257,8 +244,7 @@ const stampCrosswalkBranch = (
     Math.abs(ux) > Math.abs(uz)
       ? URBAN_ROAD_SURFACE_CODES.asphaltCrosswalkX
       : URBAN_ROAD_SURFACE_CODES.asphaltCrosswalk;
-  const halfW = Math.max(1.2, edge.width * 0.5 - 0.35);
-  for (let along = ix.boxHalf; along <= ix.boxHalf + 2.2; along += 0.5) {
+  for (let along = ix.boxHalf; along <= ix.crossingEnd; along += 0.5) {
     for (let across = -halfW; across <= halfW; across += 0.5) {
       const wx = ix.node.pos[0] + ux * along + px * across;
       const wz = ix.node.pos[1] + uz * along + pz * across;
@@ -275,8 +261,8 @@ const stampUrbanCrosswalks = (
   buildingsMask: Uint8Array,
 ): void => {
   for (const ix of intersections) {
-    for (const { edge, dir } of ix.branches) {
-      stampCrosswalkBranch(ix, edge, dir, env, buildingsMask);
+    for (const branch of ix.branches) {
+      stampCrosswalkBranch(ix, branch, env, buildingsMask);
     }
   }
 };

@@ -312,6 +312,7 @@
       "packages/engine-core/tests/program/intwire.test.ts": 4500,
       "packages/engine-core/tests/program/intwireplace.test.ts": 2200,
       "packages/engine-core/tests/program/jigsawstate.test.ts": 1000,
+      "packages/engine-core/tests/program/junctions.test.ts": 876,
       "packages/engine-core/tests/program/keywordssot.test.ts": 35,
       "packages/engine-core/tests/program/lampdensity.test.ts": 12787,
       "packages/engine-core/tests/program/language.test.ts": 3731,

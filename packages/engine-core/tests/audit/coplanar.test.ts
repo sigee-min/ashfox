@@ -289,3 +289,38 @@ for (const angle of [45, 90]) {
   assert.ok(diagnostic, JSON.stringify(coincident.diagnostics));
   if (angle === 45) assert.equal(overlap.message, diagnostic.message);
 }
+
+// Shared translation must not tilt the normal of the shorter north face.
+for (const y of [0, 4096, -4096, 16384]) {
+  const moved = (cube: AxisCubeNode, angle = 45, offset = 0): AxisCubeNode => ({
+    ...cube,
+    transform: { ...IDENTITY_TRANSFORM, rotation: [angle, 0, 0], position: [0, y, offset] },
+  });
+  const first = moved(box('first', [0, 0, 0], [2, 1, 1]));
+  const second = box('second', [1, 0.5, 0], [3, 4.5, 2]);
+  assert.match(
+    issue(first, moved(second))?.message ?? '',
+    /first\.north and second\.north .*area 0\.5u/,
+  );
+  assert.equal(issue(first, moved(second, 45.01)), undefined);
+  assert.equal(issue(first, moved(second, 45, 0.01)), undefined);
+  assert.equal(issue(first, moved(box('second', [1, 1, 0], [3, 4.5, 2]))), undefined);
+  assert.equal(issue(first, moved(box('second', [2, 0.5, 0], [3, 4.5, 2]))), undefined);
+}
+
+// Preserve the stable root sweep and inherited tie order across median partitions.
+for (const count of [128, 256]) {
+  const sparse = Array.from({ length: count }, (_, i) => {
+    const x = (count - i) * 4;
+    return box('s' + i, [x, 0, 0], [x + 1, 1, 1]);
+  });
+  assert.equal(issue(...sparse), undefined);
+  const tied = ['a', 'c', 'b'].map((id) => box(id, [0, 0, 0], [1, 1, 1]));
+  const cubes = [...sparse, { ...sparse[0]!, id: 'z' }, ...tied];
+  const nodes = Object.freeze(Object.fromEntries(cubes.map((c) => [c.id, c])));
+  const roots = cubes.map((c) => c.id);
+  const scene = { nodes, roots };
+  assert.deepEqual(firstSurfaceIssue(scene), issue(...tied));
+  assert.deepEqual(firstSurfaceIssue(scene)?.targets, ['a', 'c']);
+  assert.deepEqual(Object.keys(nodes), roots);
+}

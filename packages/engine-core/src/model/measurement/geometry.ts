@@ -109,6 +109,15 @@ export const buildParentChain = (
   return { ok: true, chain, seen };
 };
 
+const transformVector = (vector: Vec3, owner: SceneNode): Vec3 =>
+  canonicalRotatePoint(
+    mul3(vector, owner.transform.scale),
+    owner.kind === 'cube' ? cubeGeometryRotation(owner) : owner.transform.rotation,
+  );
+
+export const restVector = (local: Vec3, chain: readonly SceneNode[]): Vec3 =>
+  chain.reduce(transformVector, local);
+
 export const restPoint = (local: Vec3, chain: readonly SceneNode[]): Vec3 => {
   let point = local;
   for (let index = 0; index < chain.length; index += 1) {
@@ -119,13 +128,7 @@ export const restPoint = (local: Vec3, chain: readonly SceneNode[]): Vec3 => {
         ? add3(cubeGeometryPivot(owner), owner.transform.position)
         : nodeOrigin(owner);
     const translation = sub3(origin, parent ? nodeOrigin(parent) : [0, 0, 0]);
-    point = add3(
-      canonicalRotatePoint(
-        mul3(point, owner.transform.scale),
-        owner.kind === 'cube' ? cubeGeometryRotation(owner) : owner.transform.rotation,
-      ),
-      translation,
-    );
+    point = add3(transformVector(point, owner), translation);
   }
   return point;
 };

@@ -90,9 +90,8 @@ const pushStreet = (
   rank: StreetEdge['rank'],
   width: number,
   surface: number,
+  start: StreetNode,
 ): void => {
-  const fromPlaza = path[0]![0] === ctx.center[0] && path[0]![1] === ctx.center[1];
-  const start = fromPlaza ? ctx.nodes[0]! : addJunction(ctx, `${id}_start`, path[0]!);
   const end = addJunction(ctx, `${id}_end`, path[path.length - 1]!);
   ctx.edges.push(
     makeStreetEdge(ctx.env, id, start.id, end.id, rank, width, path, surface, {
@@ -181,7 +180,7 @@ const addPlazaArm = (ctx: StreetPlanCtx, gates: readonly GateAnchor[], dir: Xz):
   });
   if (!path) return;
   const id = `arm_${dir[0]}_${dir[1]}`;
-  pushStreet(ctx, id, path, 'avenue', AVENUE_W, avenueSurface(ctx));
+  pushStreet(ctx, id, path, 'avenue', AVENUE_W, avenueSurface(ctx), ctx.nodes[0]!);
 };
 
 const chordLength = (ctx: StreetPlanCtx, from: Xz, dir: Xz): number => {
@@ -197,13 +196,40 @@ const chordLength = (ctx: StreetPlanCtx, from: Xz, dir: Xz): number => {
   return len;
 };
 
+// A sample belongs to one trunk. Reuse the node when the other side opens too.
+const branchOrigin = (
+  ctx: StreetPlanCtx,
+  trunk: StreetEdge,
+  sample: number,
+  origins: Map<string, StreetNode>,
+): StreetNode => {
+  if (sample === 0 || sample === trunk.points.length - 1) {
+    const id = sample === 0 ? trunk.fromId : trunk.toId;
+    return origins.get(id)!;
+  }
+  const pos = trunk.points[sample]!;
+  const id = `join_${trunk.id}_${sample}`;
+  const existing = origins.get(id);
+  if (existing) return existing;
+  const node: StreetNode = {
+    ...makeNode(id, pos, junctionLevel(ctx, pos), 'junction'),
+    kind: 'attachment',
+    trunk,
+    sample,
+  };
+  origins.set(id, node);
+  ctx.nodes.push(node);
+  return node;
+};
+
 const tryBranch = (
   ctx: StreetPlanCtx,
   trunk: StreetEdge,
-  at: Xz,
+  sample: number,
   dir: Xz,
-  rank: StreetEdge['rank'],
+  origins: Map<string, StreetNode>,
 ): boolean => {
+  const at = trunk.points[sample]!;
   const length = chordLength(ctx, at, dir) - 2;
   if (length < 14) return false;
   const path = traceStreet({
@@ -225,9 +251,10 @@ const tryBranch = (
     ctx,
     `lane_${trunk.id}_${at[0]}_${at[1]}_${dir[0]}_${dir[1]}`,
     path,
-    rank,
+    'secondary',
     LANE_W,
     laneSurface(ctx),
+    branchOrigin(ctx, trunk, sample, origins),
   );
   return true;
 };
@@ -240,6 +267,7 @@ const junctionSlots = (
 ): readonly {
   readonly trunk: StreetEdge;
   readonly at: Xz;
+  readonly sample: number;
   readonly dir: Xz;
   readonly s: number;
 }[] =>
@@ -256,12 +284,13 @@ const junctionSlots = (
           [-1, 0],
         ];
     const first = ctx.plazaRadius + 6;
-    const out: { trunk: StreetEdge; at: Xz; dir: Xz; s: number }[] = [];
+    const out: { trunk: StreetEdge; at: Xz; sample: number; dir: Xz; s: number }[] = [];
     for (let s = first; s < ctx.reach - 6; s += SLOT_STEP_M) {
-      const at = trunk.points.find(
+      const sample = trunk.points.findIndex(
         (p) => Math.hypot(p[0] - ctx.center[0], p[1] - ctx.center[1]) >= s,
       );
-      if (at) dirs.forEach((dir) => out.push({ trunk, at, dir, s }));
+      if (sample >= 0)
+        dirs.forEach((dir) => out.push({ trunk, at: trunk.points[sample]!, sample, dir, s }));
     }
     return out;
   });
@@ -272,10 +301,11 @@ export const addBranchLanes = (ctx: StreetPlanCtx, limit: number): void => {
     hash2d(s.at[0] + s.dir[0] * 3, s.at[1] + s.dir[1] * 3, 433);
   let added = 0;
   for (let pass = 0; pass < 2; pass += 1) {
+    const origins = new Map(ctx.nodes.map((n) => [n.id, n]));
     const slots = [...junctionSlots(ctx)].sort((a, b) => a.s - b.s || order(a) - order(b));
     for (const slot of slots) {
       if (added >= limit) return;
-      if (tryBranch(ctx, slot.trunk, slot.at, slot.dir, 'secondary')) added += 1;
+      if (tryBranch(ctx, slot.trunk, slot.sample, slot.dir, origins)) added += 1;
     }
   }
 };
@@ -324,7 +354,15 @@ export const addRing = (ctx: StreetPlanCtx): void => {
         (p, i) => !isTaken(p) && (i === 0 || isSegmentDry(ctx.env, path[i - 1]!, p)),
       );
       if (!clear) continue;
-      pushStreet(ctx, `ring_${q}`, path, 'ring', 3.4, laneSurface(ctx));
+      pushStreet(
+        ctx,
+        `ring_${q}`,
+        path,
+        'ring',
+        3.4,
+        laneSurface(ctx),
+        addJunction(ctx, `ring_${q}_start`, path[0]!),
+      );
       break;
     }
   }
@@ -346,10 +384,11 @@ export const addTerraceStreets = (ctx: StreetPlanCtx): void => {
     });
     if (!path) continue;
     const alley = `alley_${side > 0 ? 'up' : 'down'}`;
-    pushStreet(ctx, alley, path, 'secondary', LANE_W, laneSurface(ctx));
+    pushStreet(ctx, alley, path, 'secondary', LANE_W, laneSurface(ctx), ctx.nodes[0]!);
     const trunk = ctx.edges[ctx.edges.length - 1]!;
-    const at = trunk.points[trunk.points.length - 1]!;
-    tryBranch(ctx, trunk, at, ctx.basis.forward, 'secondary');
-    tryBranch(ctx, trunk, at, flip(ctx.basis.forward), 'secondary');
+    const last = trunk.points.length - 1;
+    const origins = new Map([[trunk.toId, ctx.nodes[ctx.nodes.length - 1]!]]);
+    tryBranch(ctx, trunk, last, ctx.basis.forward, origins);
+    tryBranch(ctx, trunk, last, flip(ctx.basis.forward), origins);
   }
 };
