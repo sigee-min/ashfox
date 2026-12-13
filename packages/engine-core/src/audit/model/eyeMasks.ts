@@ -85,21 +85,23 @@ const indexTexture = (tex: TextureAsset) => {
 
 // The geometry owns the cache for one audit. Texture identity distinguishes
 // replacement atlases even if they reuse the same asset id and chart coordinates.
-export const createPaintIndex = () => {
-  const indexes = new WeakMap<TextureAsset, ReturnType<typeof indexTexture>>();
-  return (tex: TextureAsset) => {
-    let index = indexes.get(tex);
-    if (!index) indexes.set(tex, (index = indexTexture(tex)));
+export class PaintIndex {
+  readonly #indexes = new WeakMap<TextureAsset, ReturnType<typeof indexTexture>>();
+
+  get(tex: TextureAsset) {
+    let index = this.#indexes.get(tex);
+    if (!index) this.#indexes.set(tex, (index = indexTexture(tex)));
     return index;
-  };
-};
-export type PaintIndex = ReturnType<typeof createPaintIndex>;
+  }
+}
+
+export const createPaintIndex = () => new PaintIndex();
 
 export const faceCoverage = (textures: CompiledModel['textures'], paint: PaintIndex) => {
   return (face: CubeFace) => {
     const tex = face.textureId === null ? undefined : textures[face.textureId];
     if (!tex?.raster) return { cutout: false, solid: false, opaque: false };
-    const index = paint(tex);
+    const index = paint.get(tex);
     const chart = face.uv ? index.chart(face.uv) : undefined;
     const cutout = chart?.opaque === false;
     const solid = face.enabled && tex.renderMode === 'default' && !cutout;
@@ -110,13 +112,13 @@ export const faceCoverage = (textures: CompiledModel['textures'], paint: PaintIn
 export const indexEyeMasks = (model: CompiledModel, paint: PaintIndex) => {
   const lookup = (id: string) => {
     const tex = model.textures[id];
-    return tex?.raster ? paint(tex).raster() : undefined;
+    return tex?.raster ? paint.get(tex).raster() : undefined;
   };
   const chartFor = (node: PlaneNode) => {
     const { enabled, textureId, uv } = node.faces.front;
     if (!enabled || !textureId || !uv) return;
     const tex = model.textures[textureId];
-    return tex?.raster ? paint(tex).chart(uv) : undefined;
+    return tex?.raster ? paint.get(tex).chart(uv) : undefined;
   };
   return { lookup, chartFor };
 };
