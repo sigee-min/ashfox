@@ -26,7 +26,7 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 ## `.ashfox`에 `preview` 뷰 선언하기
 
-3D 월드 뷰를 렌더링하려면 `ashfox render island.ashfox --camera portrait_subject --quality high`를 실행하세요. 개별 필드를 덮어쓰려면 `--camera-set fov=52 --camera-set focus=subject --camera-set aperture=2 --camera-set ev=-0.5`처럼 `--camera-set`을 여러 번 지정합니다. `ev`는 노출 보정값(`ev_compensation`)을 −126에서 127스톱 사이로 설정합니다. 룩의 기본 노출과 보정값의 합도 이 범위 안에 있어야 합니다. 자동 모드에서는 조정 범위의 양 끝값을 각각 더한 결과도 같은 범위 안에 있어야 합니다. 각 필드에는 명령줄 플래그, `preview`의 카메라 블록, 월드 카메라 순으로 우선순위가 적용됩니다. 초점은 `auto_center`, `subject`, `distance` 중에서 선택하세요. 위에서 내려다보는 지도에는 렌즈를 사용하지 않습니다.
+3D 월드 뷰를 렌더링하려면 `ashfox render island.ashfox --camera portrait_subject --quality high`를 실행하세요. 개별 필드를 덮어쓰려면 `--camera-set fov=52 --camera-set focus=subject --camera-set aperture=2 --camera-set ev=-0.5`처럼 `--camera-set`을 여러 번 지정합니다. `ev`는 노출 보정값(`ev_compensation`)을 −126에서 127스톱 사이로 설정합니다. 조명 스타일(`look`)의 노출값과 보정값의 합도 이 범위 안에 있어야 합니다. 자동 모드에서는 이 합에 자동 조정 범위의 최솟값과 최댓값을 각각 더한 결과도 모두 같은 범위 안에 있어야 합니다. 각 필드에는 명령줄 플래그, `preview`의 카메라 블록, 월드 카메라 순으로 우선순위가 적용됩니다. 초점은 `auto_center`, `subject`, `distance` 중에서 선택하세요. 위에서 내려다보는 지도에는 렌즈를 사용하지 않습니다.
 
 Studio에서는 월드의 소스 패널을 열고 기본 미리보기 또는 이름이 지정된 뷰를 선택하세요. 프리셋, 초점, 품질 또는 조명 스타일(`look`)을 선택할 수 있습니다. 카메라 디자인 메뉴에서 이름이 지정된 미리보기의 카메라 블록을 현재 선택한 미리보기로 복사할 수 있습니다. 편집한 소스를 로컬 파일에 복사하고 `--view`로 선택한 뷰를 지정해 렌더링하세요. Studio에서 편집한 내용은 현재 세션에서만 유지됩니다.
 
