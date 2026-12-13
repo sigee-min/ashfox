@@ -33,7 +33,11 @@ export type MaterialImages = {
     : ImageReference | null;
 };
 
+export interface MaterialImageBinding extends MaterialImages {
+  readonly materialIndices: readonly number[];
+}
+
 export interface BoundGltf extends CompiledGltf {
   readonly materialByTextureId: ReadonlyMap<string, number>;
-  readonly imageBindings: ReadonlyMap<string, MaterialImages>;
+  readonly imageBindings: ReadonlyMap<string, MaterialImageBinding>;
 }

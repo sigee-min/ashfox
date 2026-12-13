@@ -76,6 +76,62 @@ for (const name of ['stone_normal', 'stone_mr']) {
   }
 }
 
+const scene = project.document.scene;
+const cube = Object.values(scene.nodes).find((node) => node.kind === 'cube')!;
+const plane = {
+  id: 'plane',
+  name: 'plane',
+  kind: 'plane' as const,
+  parentId: cube.parentId,
+  visible: true,
+  transform: cube.transform,
+  sidedness: 'double' as const,
+  size: [4, 4] as const,
+  basis: { normal: [0, 0, 1], uAxis: [1, 0, 0], vAxis: [0, 1, 0], orientation: 'normal' } as const,
+  coverageId: 'plane',
+  faces: { front: cube.faces.north, back: cube.faces.south },
+};
+const mixed = validateExportTarget(
+  adaptProjectForExport(
+    {
+      ...project.document,
+      scene: { ...scene, nodes: { ...scene.nodes, plane } },
+      textures: { [base.id]: { ...base, renderSides: 'double', pbr } },
+    },
+    { target: 'glb', modelPath: 'mixed' },
+  ),
+  { profileId: 'gltf.2', errorMessage: 'invalid mixed fixture' },
+);
+const shared = buildGltf(mixed.document);
+const publishMixed = () =>
+  createGltfBundle(
+    mixed.document,
+    project.build,
+    shared,
+    mixed.findings,
+    mixed.animationCapabilities,
+  );
+const valid = publishMixed();
+assert.ok(verifyExportBundleLineage(valid));
+assert.equal(valid.lineage.textures.length, 1);
+assert.equal(shared.document.materials!.length, 2);
+const [primary, front] = shared.document.materials!;
+assert.equal(primary!.doubleSided, true);
+assert.equal(front!.doubleSided ?? false, false);
+const slots = shared.imageBindings.get(base.id)!;
+assert.ok(slots.normal && slots.metallicRoughness);
+for (const material of shared.document.materials!) {
+  assert.equal(material.pbrMetallicRoughness.baseColorTexture!.index, slots.baseColor.textureIndex);
+  assert.equal(material.normalTexture!.index, slots.normal.textureIndex);
+  assert.equal(
+    material.pbrMetallicRoughness.metallicRoughnessTexture!.index,
+    slots.metallicRoughness.textureIndex,
+  );
+}
+front!.normalTexture!.index = slots.metallicRoughness.textureIndex;
+front!.pbrMetallicRoughness.metallicRoughnessTexture!.index = slots.normal.textureIndex;
+assert.throws(publishMixed, /binding/);
+
 // Identical bytes must still be associated with the right resource, regardless of file order.
 const second = { ...base, id: 'zz_mr' };
 const document = adaptProjectForExport(

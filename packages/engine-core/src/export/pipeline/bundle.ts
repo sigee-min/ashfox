@@ -13,7 +13,7 @@ import { snapshotExportData } from './dataSnapshot';
 import type { BaseTextureBinding } from '../adapter/contract';
 import { minecraftTextureBinding, minecraftTexturePath } from '../minecraft/texture';
 import { materialImages, sameMaterialImages } from '../targets/gltf/bindings';
-import type { BoundGltf, MaterialImages } from '../targets/gltf/build';
+import type { BoundGltf, MaterialImageBinding, MaterialImages } from '../targets/gltf/build';
 import type { GltfDocument } from '../targets/gltf/contract';
 import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 import { takeOwnedFile, type OwnedExportFile } from '../owned';
@@ -81,6 +81,20 @@ const readBaseImages = (file: ExportFile) => {
 const isGlbModel = (file: ExportFile): boolean =>
   file.kind === 'binary' && file.role === 'model' && file.contentType === 'model/gltf-binary';
 
+const checkMaterialBindings = (
+  id: string,
+  binding: MaterialImageBinding,
+  sources: ReadonlyMap<number, MaterialImages>,
+  covered: Set<number>,
+): void => {
+  for (const index of binding.materialIndices) {
+    const actual = sources.get(index);
+    if (!actual || !sameMaterialImages(actual, binding))
+      throw new TypeError(`Invalid GLB material binding for ${id}`);
+    covered.add(index);
+  }
+};
+
 const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) => {
   const file = content.files.find(isGlbModel);
   if (!file) {
@@ -95,17 +109,22 @@ const embeddedImages = (content: ExportBundleContent, ids: readonly string[]) =>
   const result = new Map<string, { index: number; digest: string }>();
   const covered = new Set<number>();
   for (const id of ids) {
-    const expected = sources.get(materials.get(id)!);
+    const primary = materials.get(id);
     const binding = bindings.get(id);
-    if (!binding || !expected || !sameMaterialImages(expected, binding) || result.has(id))
+    if (
+      !binding ||
+      primary === undefined ||
+      !binding.materialIndices.includes(primary) ||
+      result.has(id)
+    )
       throw new TypeError(`Invalid GLB source binding for ${id}`);
-    covered.add(binding.baseColor.imageIndex);
+    checkMaterialBindings(id, binding, sources, covered);
     result.set(id, {
       index: binding.baseColor.imageIndex,
       digest: digests.get(binding.baseColor.imageIndex)!,
     });
   }
-  if (covered.size !== digests.size) throw new TypeError('Incomplete GLB source bindings');
+  if (covered.size !== sources.size) throw new TypeError('Incomplete GLB source bindings');
   return result;
 };
 
