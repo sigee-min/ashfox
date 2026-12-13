@@ -195,15 +195,37 @@ static func load_bat_texture(bat_bytes: PackedByteArray, width: int, height: int
 	var img := Image.create_from_data(width, height, false, Image.FORMAT_RGBAH, bat_bytes)
 	return ImageTexture.create_from_image(img)
 
+# Motion can also contain -1. Verify directory padding and packed lookup addresses.
+static func _bat_motion_limit(data: PackedByteArray, width: int, height: int) -> int:
+	var bases := {}
+	for off in range(data.size() - width * 8, data.size(), 24):
+		if data.decode_u64(off + 8) != 0 or data.decode_u64(off + 16) != 0:
+			return height
+		if data.decode_u64(off) == 0:
+			continue
+		if data.decode_half(off + 4) != -1.0:
+			return height
+		var digits := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 6)) * 256.0
+		if digits != digits.floor() or digits != digits.clamp(Vector3.ZERO, Vector3.ONE * 255.0):
+			return 0
+		bases[int(digits.x) + (int(digits.y) << 8) + (int(digits.z) << 16)] = true
+	if bases.is_empty():
+		return height
+	var frames := int(float(bases.keys().min()) / width)
+	for i in range(bases.size()):
+		if not bases.has((width + i) * frames):
+			return 0
+	return frames if frames + ceili(float(frames * bases.size()) / width) + 1 == height else 0
+
 # Clips tile a dense prefix. Lookup texels and the panel directory follow it.
-static func _bat_affine_rows(clips: Dictionary, height: int) -> int:
+static func _bat_affine_rows(clips: Dictionary, limit: int) -> int:
 	var spans := {}
 	for clip in clips.values():
 		if not clip is Dictionary or not AshfoxWorldWire._whole(clip.get("startRow"), 0) or not AshfoxWorldWire._whole(clip.get("frameCount"), 1):
 			return 0
 		var start := int(clip.startRow)
 		var frames := int(clip.frameCount)
-		if spans.has(start) or start + frames > height:
+		if spans.has(start) or start >= limit or frames > limit - start:
 			return 0
 		spans[start] = frames
 	var rows := 0
@@ -226,7 +248,7 @@ var _bat_cache: Array[BatSample] = []
 func _bat_sample(data: PackedByteArray, width: int, height: int, clips: Dictionary) -> BatSample:
 	if not _valid_bat_size(data, width, height):
 		return null
-	var rows := _bat_affine_rows(clips, height)
+	var rows := _bat_affine_rows(clips, _bat_motion_limit(data, width, height))
 	if rows == 0:
 		return null
 	var size := data.size()
@@ -256,7 +278,7 @@ static func _compute_bat_aabb(sample: BatSample, rest_aabb: AABB) -> AABB:
 	var out_aabb := rest_aabb
 	for r in range(sample.rows):
 		for b in range(bones):
-			var off := (r * bones + b) * 24
+			var off: int = (r * bones + b) * 24
 			var r0 := Vector3(data.decode_half(off), data.decode_half(off + 2), data.decode_half(off + 4))
 			var r1 := Vector3(data.decode_half(off + 8), data.decode_half(off + 10), data.decode_half(off + 12))
 			var r2 := Vector3(data.decode_half(off + 16), data.decode_half(off + 18), data.decode_half(off + 20))
@@ -286,7 +308,6 @@ static func _crowd_vec3(value: Variant, fallback: Vector3) -> Vector3:
 	if value is Array and value.size() == 3:
 		return Vector3(float(value[0]), float(value[1]), float(value[2]))
 	return fallback
-
 
 func _crowd_materials(node: MultiMeshInstance3D, mesh: Mesh, bat_tex: ImageTexture, norm_scale: Vector3, material: ShaderMaterial) -> Array:
 	var mats: Array = []

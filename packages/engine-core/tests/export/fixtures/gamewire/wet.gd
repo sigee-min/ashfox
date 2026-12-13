@@ -258,35 +258,50 @@ func verify_points(runtime: AshfoxRuntime, data: Dictionary) -> void:
 
 func verify_bat(runtime: AshfoxRuntime, world: AshfoxRuntime.AshfoxWorldHandle) -> void:
 	var data := PackedByteArray()
-	data.resize(48)
-	for off in [0, 10, 20, 24, 34, 44]:
+	data.resize(96)
+	data.fill(0)
+	for off in [0, 10, 20, 48, 58, 68]:
 		data.encode_half(off, 1.0)
-	data.encode_half(30, 2.0)
+	data.encode_half(54, 2.0)
 	var clips := {"b":{"startRow":1,"frameCount":1},"a":{"startRow":0,"frameCount":1}}
 	var rest := AABB(Vector3(-1,-1,-100), Vector3(2,2,200))
-	var plain := runtime._bat_sample(data,3,2,clips)
+	var plain := runtime._bat_sample(data,6,2,clips)
 	var expected := AshfoxRuntime._compute_bat_aabb(plain,rest)
 	check(expected.size.x == 4.0,"second clip contributes")
-	data.resize(96)
-	data.encode_half(52, 1.0)
-	data.encode_half(76, -1.0)
-	var panels := runtime._bat_sample(data,3,4,clips)
+	data.encode_half(52, -1.0)
+	check(runtime._bat_sample(data,6,2,clips) != null,"motion coefficient is not a directory")
+	data.encode_half(52, 0.0)
+	var trailer := PackedByteArray()
+	trailer.resize(96)
+	trailer.fill(0)
+	data.append_array(trailer)
+	for off in [96,104]:
+		data.encode_half(off + 4, 1.0)
+	for off in [144,168]:
+		data.encode_half(off, 12.0 / 256.0)
+		data.encode_half(off + 4, -1.0)
+	var prior := runtime._bat_cache.size()
+	for frames in [3,4]:
+		var stale := {"a":{"startRow":0,"frameCount":frames}}
+		check(runtime.create_crowd("stale",BoxMesh.new(),data,world,6,4,stale) == null,"reject panel rows")
+		check(runtime._bat_cache.size() == prior,"stale span never cached")
+	var panels := runtime._bat_sample(data,6,4,clips)
 	check(AshfoxRuntime._compute_bat_aabb(panels,rest) == expected,"lookup and directory ignored")
-	var repeated := runtime._bat_sample(data.duplicate(),3,4,clips)
+	var repeated := runtime._bat_sample(data.duplicate(),6,4,clips)
 	check(repeated == panels and repeated.boxes[rest] == expected,"reuse decoded box and texture")
 	check(AshfoxRuntime._compute_bat_aabb(repeated,AABB()).size.x == 2.0,"different rest box")
-	var shorter := runtime._bat_sample(data,3,4,{"a":clips.a})
+	var shorter := runtime._bat_sample(data,6,4,{"a":clips.a})
 	check(AshfoxRuntime._compute_bat_aabb(shorter,rest) == rest,"changed affine range invalidates")
 	var before := runtime._bat_cache.size()
 	var overlap := {"a":{"startRow":0,"frameCount":2},"b":clips.b}
-	check(runtime._bat_sample(data,3,4,overlap) == null,"reject overlapping clips")
+	check(runtime._bat_sample(data,6,4,overlap) == null,"reject overlapping clips")
 	for bad in [[-1,1],[0,0],[0,5],[0.5,1],[1,1],[0,1.5]]:
 		var invalid := {"a":{"startRow":bad[0],"frameCount":bad[1]}}
-		check(runtime.create_crowd("bad",BoxMesh.new(),data,world,3,4,invalid) == null,"reject invalid range")
-	check(runtime._bat_sample(data,4,3,clips) == null and runtime._bat_sample(data,3,3,clips) == null,"reject invalid width or bytes")
+		check(runtime.create_crowd("bad",BoxMesh.new(),data,world,6,4,invalid) == null,"reject invalid range")
+	check(runtime._bat_sample(data,8,3,clips) == null and runtime._bat_sample(data,6,3,clips) == null,"reject invalid width or bytes")
 	check(runtime._bat_cache.size() == before,"reject before upload")
-	data.encode_half(30, 9.0)
-	var changed := runtime._bat_sample(data,3,4,clips)
+	data.encode_half(54, 9.0)
+	var changed := runtime._bat_sample(data,6,4,clips)
 	check(AshfoxRuntime._compute_bat_aabb(changed,rest).size.x == 11.0,"changed bytes invalidate")
 	check(AshfoxRuntime._compute_bat_aabb(panels,rest) == expected,"original snapshot retained")
 
