@@ -126,7 +126,7 @@ const assertRigClipPoses = (
   );
 };
 
-const verifyRigTracking = async (
+export const verifyRigTracking = async (
   hostFile: string,
   slots: Readonly<Record<string, string>>,
   expectedRig: string,
@@ -191,7 +191,7 @@ const assertRenderPng = (
   );
 };
 
-const countDiffPixels = (equippedPng: Buffer, basePng: Buffer, minDelta = 24): number => {
+export const countDiffPixels = (equippedPng: Buffer, basePng: Buffer, minDelta = 24): number => {
   const eq = decodePngBytesRgba(equippedPng);
   const base = decodePngBytesRgba(basePng);
   assert.ok(eq && base, 'equipped and baseline PNGs must decode to RGBA');
@@ -357,7 +357,7 @@ interface ArmorCaptureTools {
   readonly countChromaticPixels: CountChroma;
 }
 
-const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void> => {
+export const withGlbDir = async (run: (glbDir: string) => Promise<void>): Promise<void> => {
   const glbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-armor-glbs-'));
   try {
     await run(glbDir);

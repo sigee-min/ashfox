@@ -22,7 +22,7 @@ import {
   planAffectedJobs,
 } from './ciAssignments.mjs';
 import { readCaptureGroups, readPoolSubjects, readVolatileUnits } from './ciInventory.mjs';
-import { jobPhases } from './ciTestJob.mjs';
+import { jobPhases, verifyResults } from './ciTestJob.mjs';
 import unitTimings from '../tests/unitTimings.js';
 
 import { execFileSync } from 'node:child_process';
@@ -71,7 +71,13 @@ const unboundedDomainLoader = domainLoaderSource.replace(
 assert.equal(analyzeDomainLoader(unboundedDomainLoader).unknown, true);
 
 const TESTS = { engine: true, cli: true };
-const NONE = { engine: false, cli: false, products: false, site: false, sound: false };
+const NONE = {
+  engine: false,
+  cli: false,
+  products: false,
+  site: false,
+  sound: false,
+};
 
 // #641: three plain tests jobs on 4-vCPU runners inside exactly six check records per run.
 assert.deepEqual(CI_PLAN, { testJobs: 3, runnerCpus: 4, maxSpreadPercent: 15 });
@@ -97,7 +103,10 @@ const manifest = {
     },
   },
 };
-const lists = { engine: ['e/a.test.ts', 'e/b.test.ts'], cli: ['c/build.test.ts', 'c/x.test.ts'] };
+const lists = {
+  engine: ['e/a.test.ts', 'e/b.test.ts'],
+  cli: ['c/build.test.ts', 'c/x.test.ts'],
+};
 const units = buildTestUnits(lists, manifest, groups, new Set(['build.test.ts']));
 assert.deepEqual(
   units.map((unit) => [unit.kind, unit.id, unit.cost, unit.exclusive]),
@@ -240,7 +249,10 @@ const assertVolatilePlan = (entries) => {
     .sort((a, b) => b.cost - a.cost || (`${a.kind}:${a.id}` < `${b.kind}:${b.id}` ? -1 : 1));
   assert.ok(ranked.length >= CI_PLAN.testJobs);
   assert.equal(ranked.length, volatile.size);
-  const jobs = packTestJobs(entries, TESTS, volatile, { ...CI_PLAN, nightly: true });
+  const jobs = packTestJobs(entries, TESTS, volatile, {
+    ...CI_PLAN,
+    nightly: true,
+  });
   const placements = ranked.map((unit) =>
     jobs.findIndex((job) => job[unit.kind].includes(unit.id)),
   );
@@ -286,7 +298,10 @@ const collisionOrder = [
   ...flaggedUnits.filter((unit) => !firstRound.includes(unit) && unit !== build),
 ];
 assertVolatilePlan([
-  ...collisionOrder.map((unit, rank) => ({ ...unit, cost: collisionOrder.length - rank })),
+  ...collisionOrder.map((unit, rank) => ({
+    ...unit,
+    cost: collisionOrder.length - rank,
+  })),
   ...flaggedAndExclusiveUnits.filter((unit) => !isFlagged(unit)),
 ]);
 
@@ -302,7 +317,11 @@ assert.throws(() => assertExactPartition('t', ['a'], [['a'], ['z']]), /extra=\[z
 
 // A tests job runs one pool at a time: engine, then CLI core, then each capture group.
 const phases = jobPhases(
-  { engine: ['e/a.test.ts'], cli: ['c/x.test.ts'], capture: ['knight', 'tree'] },
+  {
+    engine: ['e/a.test.ts'],
+    cli: ['c/x.test.ts'],
+    capture: ['knight', 'tree'],
+  },
   2,
   '/t',
   '/l',
@@ -322,6 +341,28 @@ assert.equal(phases[3].env.ASHFOX_CAPTURE_GROUP, 'tree');
 assert.equal(phases[3].env.ASHFOX_TEST_TIMINGS_OUT, '/t/tests-2-capture-tree.json');
 assert.ok(phases.every((phase) => phase.env.ASHFOX_FIXTURE_CACHE_DIR === '/f'));
 assert.deepEqual(jobPhases({ engine: [], cli: [], capture: [] }, 1, '/t', '/l', '/f'), []);
+
+const proof = phases.map(({ slot, files, env }, index) => ({
+  slot,
+  suite: index === 0 ? 'engine-core' : 'cli',
+  units: Object.fromEntries(
+    (
+      files ?? [
+        'apps/cli/tests/integration/' +
+          groups[env.ASHFOX_CAPTURE_GROUP] +
+          '#' +
+          env.ASHFOX_CAPTURE_GROUP,
+      ]
+    ).map((file) => [file, 1]),
+  ),
+}));
+verifyResults(phases, proof, groups);
+for (const broken of [
+  proof.slice(1),
+  [...proof, proof[0]],
+  [{ ...proof[0], units: {} }, ...proof.slice(1)],
+])
+  assert.throws(() => verifyResults(phases, broken, groups), /partition|runs in shards/);
 
 // The real workflow lists exactly the six records on every event, no reusable test quarters.
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));

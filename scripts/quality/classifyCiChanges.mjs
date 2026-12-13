@@ -37,6 +37,9 @@ const FULL_FALLBACK_PREFIXES = Object.freeze([
   'scripts/quality/runParallelChecks',
   'scripts/quality/taskTelemetry',
   'scripts/quality/manifest/',
+  'packages/engine-core/src/exports/',
+  'packages/engine-core/src/shared/',
+  'packages/engine-core/src/core/',
   'packages/engine-core/tests/support/',
   'apps/cli/tests/integration/support/',
   'packages/internal-contracts/',
@@ -115,6 +118,10 @@ const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsW
 
 const isFullFallback = (file) =>
   FULL_FALLBACK_EXACT.has(file) ||
+  file === 'packages/engine-core/src/index.ts' ||
+  /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|captureGroups\.json)$/.test(
+    file,
+  ) ||
   /^(?:apps|packages)\/[^/]+\/(?:package\.json|run\.js|tsconfig.*\.json)$/.test(file) ||
   /^tsconfig\.[^/]+\.json$/u.test(file) ||
   matchesPrefix(file, FULL_FALLBACK_PREFIXES);
@@ -248,13 +255,21 @@ export const selectStaticTasks = (normalized, flags) => {
 };
 const classifyNormalized = (normalized) => {
   if (normalized.some((file) => !file)) {
-    return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
+    return {
+      flags: { ...ALL_CI_FLAGS },
+      staticTasks: 'all',
+      prettierAll: true,
+    };
   }
   const flags = { ...EMPTY_CI_FLAGS };
   for (const file of normalized) {
     const patch = classifySingleFile(file);
     if (patch === ALL_CI_FLAGS) {
-      return { flags: { ...ALL_CI_FLAGS }, staticTasks: 'all', prettierAll: true };
+      return {
+        flags: { ...ALL_CI_FLAGS },
+        staticTasks: 'all',
+        prettierAll: true,
+      };
     }
     applyFlags(flags, patch);
     if (

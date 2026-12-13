@@ -59,7 +59,10 @@ export const productEdits = (input, fallback, root) => {
   const config = 'docs/showcase/.ashfoxworkspace';
   if (!files.includes(config)) return { files };
   const exists = git(['ls-tree', '--name-only', input.base, '--', config], root).trim();
-  return { files, previous: exists ? git(['show', input.base + ':' + config], root) : undefined };
+  return {
+    files,
+    previous: exists ? git(['show', input.base + ':' + config], root) : undefined,
+  };
 };
 
 const baseOverlay = ({ changedFiles, base }, root) => {
@@ -88,6 +91,13 @@ export const revisionGraphs = (input, root) => {
   for (const index of indexes) {
     const unresolved = index.unresolved.values().next().value;
     if (unresolved) throw new Error('Unresolved dependency in ' + unresolved);
+  }
+  for (const file of input.changedFiles) {
+    if (!/^packages\/engine-core\/src\//.test(file)) continue;
+    const absolute = path.resolve(root, file);
+    const modules = indexes.map((index) => index.graphIndex.modules.get(absolute)).filter(Boolean);
+    if (!modules.length || modules.some((module) => module.unknown))
+      throw new Error('Unresolved engine input ' + file);
   }
   return indexes;
 };
@@ -126,7 +136,10 @@ export const resolveScope = (input, graph, productScope) => {
     const reason = changedFiles.length
       ? 'changed inputs and reverse dependencies'
       : 'verified empty diff';
-    return { scope: { ...classified, products, changedFiles, fallback: null, reason }, indexes };
+    return {
+      scope: { ...classified, products, changedFiles, fallback: null, reason },
+      indexes,
+    };
   } catch (error) {
     return { scope: fullScope(input, error.message) };
   }

@@ -68,6 +68,10 @@ const validInventory = (plan) => {
   if (plan.tier === 'nightly') expected.push(...nightly);
   const actual = [...plan.selection.included, ...plan.selection.excluded].sort();
   return (
+    isDeepStrictEqual(Object.keys(plan.selection.reasons ?? {}).sort(), plan.selection.included) &&
+    Object.values(plan.selection.reasons ?? {}).every(
+      (reason) => typeof reason === 'string' && reason.length,
+    ) &&
     isDeepStrictEqual(nightly, plan.nightlyOnly) &&
     isDeepStrictEqual(actual, expected.sort()) &&
     (!plan.scope.fallback || plan.selection.excluded.length === 0) &&
@@ -151,7 +155,6 @@ export const formatPlanOutput = (plan) => {
     test_count: plan.jobs.length,
     products: scope.flags.products,
     quality_skippable: [
-      ...(scope.flags.products ? [] : ['products']),
       ...matrix.include.filter((row) => !row.run).map((row) => 'tests' + row.shard),
     ],
     runtime_trace: plan.trace,

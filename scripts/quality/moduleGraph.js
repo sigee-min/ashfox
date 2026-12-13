@@ -25,7 +25,7 @@ const importSpecifiers = (source, file = 'module.ts', includeTypes = false) => {
     .map(({ fileName }) => fileName);
 };
 
-const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache) => {
+const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache, host = ts.sys) => {
   if (specifier.startsWith('.')) {
     const base = path.resolve(path.dirname(fromFile), specifier.split(/[?#]/)[0]);
     const local = [
@@ -42,7 +42,7 @@ const resolveImport = (fromFile, specifier, knownFiles, compilerOptions, cache) 
     ].find((candidate) => knownFiles.has(candidate));
     if (local) return { resolvedFileName: local };
   }
-  return ts.resolveModuleName(specifier, fromFile, compilerOptions, ts.sys, cache).resolvedModule;
+  return ts.resolveModuleName(specifier, fromFile, compilerOptions, host, cache).resolvedModule;
 };
 
 const runtimeTarget = (file, specifier) => {
@@ -154,15 +154,25 @@ const createModuleClosureIndex = ({
   compilerOptions = {},
   rootDir = process.cwd(),
   assetFiles = [],
+  overlay = new Map(),
 }) => {
   const knownFiles = new Set([...files, ...assetFiles]);
   const cache = ts.createModuleResolutionCache(rootDir, (fileName) => fileName, compilerOptions);
+  const directories = new Set([...overlay.keys()].map((file) => path.dirname(file)));
+  for (const dir of directories) if (dir !== path.dirname(dir)) directories.add(path.dirname(dir));
+  const host = {
+    ...ts.sys,
+    fileExists: (file) =>
+      overlay.has(file) ? overlay.get(file) !== null : ts.sys.fileExists(file),
+    directoryExists: (dir) => directories.has(dir) || ts.sys.directoryExists(dir),
+  };
+  const aliases = Object.keys(compilerOptions.paths ?? {}).map((pattern) => pattern.split('*')[0]);
   const resolveSource = (file, specifier) => {
     if (specifier === '@ashfox/cli/dist/ashfox.cjs') {
       const entry = path.join(rootDir, 'apps/cli/src/main.ts');
       return knownFiles.has(entry) ? entry : null;
     }
-    const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache);
+    const result = resolveImport(file, specifier, knownFiles, compilerOptions, cache, host);
     const target = result && path.resolve(result.resolvedFileName);
     return knownFiles.has(target) ? target : null;
   };
@@ -179,7 +189,12 @@ const createModuleClosureIndex = ({
     const resolve = (specifier, staticLoad = true) => {
       canLaunchDescendant ||= /^(?:node:)?(?:child_process|worker_threads)$/.test(specifier);
       const target = resolveSource(file, specifier);
-      if (!target && (specifier.startsWith('.') || specifier.startsWith('@ashfox/')))
+      if (
+        !target &&
+        (specifier.startsWith('.') ||
+          specifier.startsWith('@ashfox/') ||
+          aliases.some((prefix) => specifier.startsWith(prefix)))
+      )
         unresolved = true;
       if (staticLoad && target && sources.has(target)) targets.add(target);
       return target;
@@ -203,7 +218,7 @@ const createModuleClosureIndex = ({
 };
 const reExports = (info) =>
   [...info.stars, ...[...info.named.values()].map((entry) => entry.target)].filter(Boolean);
-const resolveModuleClosure = (index, entryFile) => {
+const resolveModuleClosure = (index, entryFile, binding) => {
   const { modules, knownFiles, exportNames: namesOf } = index;
   const files = new Set();
   const full = new Set();
@@ -219,6 +234,7 @@ const resolveModuleClosure = (index, entryFile) => {
       hasDynamicSpecifier ||= !knownFiles.has(file);
       return;
     }
+    if (binding && !info.transparent) return;
     hasDynamicSpecifier ||= info.unknown;
     if (!names || !info.transparent || info.stars.some((target) => !namesOf(target))) {
       full.add(file);
@@ -271,7 +287,8 @@ const resolveModuleClosure = (index, entryFile) => {
     return matches.length > 0;
   };
 
-  visit(entryFile);
+  visit(entryFile, binding?.names);
+  if (binding) return { files };
   const eager = eagerModuleClosure(index, entryFile);
   for (const file of eager) {
     const info = modules.get(file);
@@ -292,31 +309,46 @@ const eagerModuleClosure = (index, entryFile) => {
   return files;
 };
 
-// Traverse the static reverse-import graph, then intersect effectful modules with eager loads.
+// Reverse edges for value flow and for initialization are different. Resolve each
+// named import through transparent re-exports before adding an edge. A side effect
+// in a skipped sibling is still intersected with the entire eager load set.
 const effectCache = new WeakMap();
-const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) => {
-  if (!effectCache.has(index)) {
-    const reverse = new Map();
-    for (const [file, info] of index.modules) {
-      for (const dep of [...info.imports.map((imp) => imp.target), ...reExports(info)]) {
-        if (!reverse.has(dep)) reverse.set(dep, new Set());
-        reverse.get(dep).add(file);
+const indexEffects = (index) => {
+  const reverse = new Map();
+  for (const [file, info] of index.modules) {
+    const imports = [...info.imports];
+    if (!info.transparent)
+      for (const target of reExports(info)) imports.push({ target, names: null });
+    for (const imp of imports) {
+      const inputs = index.modules.get(imp.target)?.transparent
+        ? resolveModuleClosure(index, imp.target, imp).files
+        : [imp.target];
+      for (const dep of inputs) {
+        if (!reverse.has(dep)) reverse.set(dep, []);
+        reverse.get(dep).push({ file, initializes: info.initializers?.has(imp.target) });
       }
     }
-    effectCache.set(index, reverse);
   }
+  return reverse;
+};
+
+const affectedEffectfulModules = (index, changedFiles, baseSources = new Map()) => {
+  if (!effectCache.has(index)) effectCache.set(index, indexEffects(index));
   const reverse = effectCache.get(index);
   const affected = new Set(changedFiles);
-  for (const file of affected) {
-    for (const importer of reverse.get(file) ?? []) affected.add(importer);
-  }
   const out = new Set();
-  for (const file of affected) {
+  for (const file of changedFiles) {
     if (
       index.modules.get(file)?.effectful ||
       (baseSources.has(file) && moduleHasEffects(getSourceAst(file, baseSources.get(file))))
     )
       out.add(file);
+  }
+  for (const file of affected) {
+    for (const edge of reverse.get(file) ?? []) {
+      if (edge.initializes) out.add(edge.file);
+      affected.add(edge.file);
+    }
   }
   return out;
 };
@@ -345,6 +377,7 @@ const loadModuleClosureIndex = (roots, rootDir, compilerOptions, overlay = new M
     compilerOptions,
     rootDir,
     assetFiles: inventory,
+    overlay,
   });
 };
 

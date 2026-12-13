@@ -31,12 +31,23 @@ const commit = () => {
 try {
   git('init', '-q');
   write('package.json', '{"workspaces":[]}');
-  write('tsconfig.json', '{}');
+  write(
+    'tsconfig.json',
+    JSON.stringify({
+      compilerOptions: {
+        baseUrl: '.',
+        paths: { '@alias/*': ['packages/example/*'] },
+      },
+    }),
+  );
   const old = 'packages/example/source.ts';
   const next = 'packages/other/new.ts';
   write(old, 'export const sample = 1;');
-  write('packages/example/left.ts', "import './source';");
-  write('packages/example/right.ts', "import './source';");
+  write(
+    'packages/example/left.ts',
+    "import {sample as alias} from '@alias/source';export const value=alias;",
+  );
+  write('packages/example/right.ts', "import {sample} from '@alias/source';");
   const a = 'packages/example/a.test.ts';
   const b = 'packages/example/b.test.ts';
   const c = 'packages/example/c.test.ts';
@@ -78,8 +89,14 @@ try {
   );
   assert.throws(() => revisions({ ...env, ASHFOX_CI_HEAD_SHA: base }, root), /Stale/);
   assert.equal(
-    revisions({ ...env, ASHFOX_CI_HEAD_SHA: removed, ASHFOX_CI_BASE_SHA: '0'.repeat(40) }, root)
-      .changedFiles,
+    revisions(
+      {
+        ...env,
+        ASHFOX_CI_HEAD_SHA: removed,
+        ASHFOX_CI_BASE_SHA: '0'.repeat(40),
+      },
+      root,
+    ).changedFiles,
     null,
   );
 } finally {
@@ -97,13 +114,13 @@ const digest = planDigest(plan);
 const empty = prepare({ ...input, changedFiles: [] }, timings.readTimingManifest());
 assert.ok(empty.matrix.include.every((job) => !job.run));
 assert.equal(empty.scope.flags.products, false);
-assert.match(
-  formatPlanOutput(empty),
-  /^quality_skippable=\["products","tests1","tests2","tests3"\]$/m,
-);
+assert.match(formatPlanOutput(empty), /^quality_skippable=\["tests1","tests2","tests3"\]$/m);
 assert.deepEqual(empty.selection.excluded, plan.selection.included);
 assert.match(formatPlanOutput(empty), /^build_cli=false$/m);
-const soundOnly = { ...empty, scope: { ...empty.scope, staticTasks: ['release:sound'] } };
+const soundOnly = {
+  ...empty,
+  scope: { ...empty.scope, staticTasks: ['release:sound'] },
+};
 assert.match(formatPlanOutput(soundOnly), /^build_cli=true$/m);
 assert.equal(validatePlan(plan, { ...input, digest }), plan);
 assert.throws(() => validatePlan(plan, { ...input, base: 'bad', digest }), /Stale/);
@@ -124,6 +141,7 @@ for (const mutate of [
   (p) => (p.matrix.include[0].run = false),
   (p) => (p.budgets.cases = {}),
   (p) => p.jobs[0].engine.pop(),
+  (p) => delete p.selection.reasons[p.selection.included[0]],
 ]) {
   const invalid = structuredClone(plan);
   mutate(invalid);
@@ -133,8 +151,10 @@ for (const mutate of [
   );
 }
 assert.ok(
-  formatPlanOutput({ ...plan, scope: { ...plan.scope, changedFiles: ['x'.repeat(200000)] } })
-    .length < 10000,
+  formatPlanOutput({
+    ...plan,
+    scope: { ...plan.scope, changedFiles: ['x'.repeat(200000)] },
+  }).length < 10000,
 );
 const nightly = prepare(
   { ...input, event: 'schedule', changedFiles: [] },
