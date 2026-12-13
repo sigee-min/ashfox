@@ -7,12 +7,17 @@
 		_generation += 1
 		_lock.unlock()
 
+	static func _history_reset(view: Dictionary, generation: int) -> float:
+		var reset := float(view.generation != generation)
+		view.generation = generation
+		return reset
+
 	func configure(intent: Dictionary, tier: Dictionary, uv: Vector2, dt: float, camera: Camera3D) -> void:
 		var e: Dictionary = intent.exposure
 		var scale: float = tier.dofScale if intent.maxCocPx > 0 else 0.0
 		_lock.lock()
 		_params = PackedFloat32Array([
-			0, dt, _generation, float(e.mode == "auto"),
+			0, dt, 0, float(e.mode == "auto"),
 			e.targetEv, e.minEv, e.maxEv, float(e.metering == "center_weighted"),
 			e.brightenEvPerSec, e.darkenEvPerSec, tier.exposureMeterScale, scale,
 			tier.dofTaps, intent.maxCocPx, intent.aperture, intent.distance,

@@ -98,14 +98,12 @@ class CameraPost:
 		if stage != 4:
 			_rd.compute_list_add_barrier(list)
 
-	func _render_view(buffers: RenderSceneBuffersRD, index: int, params: PackedFloat32Array, size: Vector2i) -> void:
+	func _render_view(buffers: RenderSceneBuffersRD, index: int, params: PackedFloat32Array, generation: int, size: Vector2i) -> void:
 		var small: Vector2i = Vector2i(Vector2(size) * params[11]).max(Vector2i.ONE)
 		var meter: Vector2i = Vector2i(Vector2(size) * params[10]).max(Vector2i.ONE)
 		var groups: int = ceili(meter.x * meter.y / 64.0) if params[3] > 0 else 0
 		var view: Dictionary = _view(index, small, groups)
-		var generation: float = params[2]
-		params[2] = float(view.generation != generation)
-		view.generation = generation
+		params[2] = _history_reset(view, generation)
 		params[19] = float(view.get("tracking", false))
 		view.tracking = params[16] >= 0 and params[11] > 0
 		var bindings: RID = _bindings(buffers, index, view, 0)
@@ -130,6 +128,7 @@ class CameraPost:
 			return
 		_lock.lock()
 		var params: PackedFloat32Array = _params.duplicate()
+		var generation: int = _generation
 		_lock.unlock()
 		var buffers: RenderSceneBuffersRD = data.get_render_scene_buffers() as RenderSceneBuffersRD
 		if params.is_empty() or buffers == null or not _prepare():
@@ -140,7 +139,7 @@ class CameraPost:
 		var projection: Projection = data.get_render_scene_data().get_cam_projection()
 		params[18] = absf(projection.y.y) * 0.024 * 0.5
 		for index in range(buffers.get_view_count()):
-			_render_view(buffers, index, params.duplicate(), size)
+			_render_view(buffers, index, params.duplicate(), generation, size)
 
 	# Explicit native acceptance readback only. Never stall the normal frame path.
 	func read_lens_state(callback: Callable) -> void:

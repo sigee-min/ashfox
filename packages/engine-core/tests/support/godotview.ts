@@ -163,6 +163,43 @@ function cameraPrecision(shader: string) {
   assert.throws(() => readResolvedCamera(mismatch), /targetEv/);
 }
 
+function cameraHistory(shader: string) {
+  const post = runtime.slice(
+    runtime.indexOf('class CameraPost:'),
+    runtime.indexOf('\tfunc read_lens_state('),
+  );
+  assert.match(
+    post,
+    /_lock\.lock\(\)\s+var params: PackedFloat32Array = _params\.duplicate\(\)\s+var generation: int = _generation\s+_lock\.unlock\(\)/,
+  );
+  assert.match(post, /_render_view\(buffers, index, params.duplicate\(\), generation, size\)/);
+  assert.match(post, /params: PackedFloat32Array, generation: int, size: Vector2i/);
+  assert.match(post, /params\[2\] = _history_reset\(view, generation\)/);
+  assert.match(post, /_params = PackedFloat32Array\(\[\s+0, dt, 0, float\(e.mode == "auto"\)/);
+  assert.match(shader, /float stage, dt, reset, automatic;/);
+  assert.match(shader, /focus = track && c.reset == 0.0/);
+  assert.match(shader, /ev = c.reset > 0.0/);
+
+  const helper = post.slice(
+    post.indexOf('\tstatic func _history_reset('),
+    post.indexOf('\tfunc configure('),
+  );
+  const code = transpileClass('History', helper.split('\n'));
+  const reset = new Function('float', code + '\nreturn History._history_reset;')(
+    bindings.float,
+  ) as (view: { generation: number }, generation: number) => number;
+  const boundary = 2 ** 24;
+  assert.equal(Math.fround(boundary), Math.fround(boundary + 1));
+  const views = [{ generation: -1 }, { generation: -1 }];
+  for (let generation = boundary - 1; generation <= boundary + 2; generation++) {
+    for (const view of views) assert.equal(reset(view, generation), 1);
+    for (const view of views) {
+      assert.equal(view.generation, generation);
+      assert.equal(reset(view, generation), 0);
+    }
+  }
+}
+
 function cameraVectors() {
   const shader: string = JSON.parse(runtime.match(/^const CAMERA_COMPUTE := (.*)$/m)![1]!);
   const kernel = fs.readFileSync(
@@ -171,6 +208,7 @@ function cameraVectors() {
   );
   assert.ok(shader.includes(kernel.trim()));
   cameraPrecision(shader);
+  cameraHistory(shader);
   for (const [name, args, result] of [
     ['ashfoxAdaptExposure', [1, -1, 3, 2, 0.25], 0.5],
     ['ashfoxAdaptExposure', [-1, 1, 3, 2, 0.25], -0.25],
