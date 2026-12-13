@@ -146,7 +146,12 @@ const run = async (): Promise<void> => {
     csRuntime,
     /RenderSettings\.fog = _savedFogEnabled; RenderSettings\.fogMode = _savedFogMode;/,
   );
-  assert.match(csRuntime, /float denom = beforeH - afterH;/);
+  const csTerrain = sdks.unity.find(
+    (f) => f.fileName === 'AshfoxWorldTerrainArray.shader',
+  )!.content;
+  const refinement = 'float hit = hi - stride * below / max(above + below, 0.00001);';
+  assert.equal(csTerrain.split(refinement).length - 1, 1, 'one URP terrain POM refinement');
+  assert.ok(csRuntime.includes(`public const string TerrainArray = ${JSON.stringify(csTerrain)};`));
   assert.match(csWater, /_ReflectionTex/);
   assert.match(csWater, /_UnderwaterFactor/);
   assert.match(gdRuntime, /#define ASHFOX_POM_MID_TIER_MAX_M 120\.0/);
