@@ -1,3 +1,4 @@
+import { DRY_WATER_LEVEL } from './waterSurface';
 import { clampPolylineSlopes } from './roadSlope';
 import type { WorldRouteKind } from '../../project/world/contract';
 import { DIRS_16, computeAStarEdgeCost, isKnightStepClear, type AStarCostOpts } from './astarCost';
@@ -249,29 +250,6 @@ const isLockedPoint = (
   return opts.lockedPads[idx] === 1;
 };
 
-const enforceInlandFloodFloors = (
-  out: [number, number, number][],
-  floodFloors: readonly number[],
-  locked: boolean[],
-  limit: number,
-): void => {
-  for (let iter = 0; iter < 4; iter += 1) {
-    let worstIdx = -1;
-    let worstDeficit = 0.05;
-    for (let i = 1; i < out.length - 1; i += 1) {
-      const deficit = floodFloors[i]! - out[i]![1];
-      if (deficit > worstDeficit) {
-        worstDeficit = deficit;
-        worstIdx = i;
-      }
-    }
-    if (worstIdx < 0) break;
-    out[worstIdx]![1] = floodFloors[worstIdx]!;
-    locked[worstIdx] = true;
-    clampPolylineSlopes(out, limit, locked);
-  }
-};
-
 const buildInitialPolyPoint = (
   x: number,
   z: number,
@@ -280,18 +258,18 @@ const buildInitialPolyPoint = (
 ): { readonly pt: [number, number, number]; readonly isTunnel: boolean } => {
   const tunY = sampleTunnelElevAt(opts.caveTunnels, x, z);
   if (tunY !== null) {
-    inlandFloors.push(-1e6);
+    inlandFloors.push(DRY_WATER_LEVEL);
     return { pt: [x, tunY, z], isTunnel: true };
   }
   const [cx, cz] = worldToCell(x, z, opts.gridSize, opts.size);
   const idx = cz * opts.gridSize + cx;
   const rawY = sampleGridBilinear(opts.heights, opts.gridSize, opts.size, x, z);
-  const datum = opts.floodFloor?.[idx] ?? -1e6;
+  const datum = opts.floodFloor?.[idx] ?? DRY_WATER_LEVEL;
   const wlDatum = opts.waterLevel[idx]! > -1e5 ? opts.waterLevel[idx]! + 1.0 : -1e6;
   const isWet =
     opts.heights[idx]! <= opts.seaLevel || opts.waterLevel[idx]! > opts.heights[idx]! + 0.05;
   const dryFloor = Math.max(datum, wlDatum, opts.seaLevel + 1.0);
-  inlandFloors.push(!isWet && datum > opts.seaLevel + 2.5 ? datum : -1e6);
+  inlandFloors.push(isWet ? DRY_WATER_LEVEL : datum);
   return { pt: [x, !isWet ? Math.max(rawY, dryFloor) : rawY, z], isTunnel: false };
 };
 
@@ -322,7 +300,7 @@ const smoothUnlockedHeights = (
 export const sampleAndClampPolyline = (
   pts: readonly (readonly [number, number])[],
   opts: SampleOptions,
-): [number, number, number][] => {
+) => {
   const inlandFloors: number[] = [];
   const init = pts.map(([x, z]) => buildInitialPolyPoint(x, z, opts, inlandFloors));
   const out = init.map((r) => r.pt);
@@ -331,9 +309,8 @@ export const sampleAndClampPolyline = (
   const limit = Math.min(opts.maxSlope * 0.68, Math.max(0.05, opts.maxSlope - 0.06));
   clampPolylineSlopes(out, limit, locked);
   smoothUnlockedHeights(out, locked);
-  clampPolylineSlopes(out, limit, locked);
-  if (opts.maxSlope > 0.3) enforceInlandFloodFloors(out, inlandFloors, locked, limit);
-  return out;
+  clampPolylineSlopes(out, limit, locked, opts.maxSlope > 0.3 ? inlandFloors : []);
+  return { points: out, constraints: { locked, floors: inlandFloors } };
 };
 
 const markMaskDisc = (

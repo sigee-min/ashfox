@@ -296,6 +296,10 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   Foundations reserve their full block count before emission, with a per-world budget
   equal to one maximum heightfield grid.
   Roads and routes share a name registry in `project/world/parse.ts` for bridge references and navigation IDs.
+  Gate cleanup trims backtracking through points and preserves coincident region anchors.
+  Bridge approaches keep routed pad and tunnel heights and dry flood minima. Where those
+  constraints conflict with the slope target, the affected span can steepen. A dry lip
+  takes its road surface when it raises the mask and preserves stronger markings.
   Settlement entry links require a walkable anchor. Explicit ferry segments can cross open water.
   The compiler and Three.js share precipitation kinds and light fixture and enclosure types through
   `packages/library/sdk/spec/wetness.ts` and `packages/library/sdk/spec/lightFixtures.ts`.

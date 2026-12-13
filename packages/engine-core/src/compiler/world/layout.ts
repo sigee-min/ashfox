@@ -22,6 +22,7 @@ import { placementBounds, placementCorners, placementsOverlap } from './footprin
 import {
   buildRouteOpts,
   gradeSingleRoutedEntry,
+  type ApproachConstraints,
   type RoadCompileCtx,
   type RoadWater,
 } from './roadGradePass';
@@ -272,8 +273,11 @@ export const compileRoadNetwork = (
 ): {
   readonly roads: readonly WorldCompiledRoad[];
   readonly bridgePlans: readonly ResolvedBridgePlan[];
+  readonly approaches: ReadonlyMap<string, ApproachConstraints>;
 } => {
-  if (!source.roads.length && !source.routes.length) return { roads: [], bridgePlans: [] };
+  const approaches = new Map<string, ApproachConstraints>();
+  if (!source.roads.length && !source.routes.length)
+    return { roads: [], bridgePlans: [], approaches };
   const base = buildRoadCompileCtx(
     source,
     settlements,
@@ -301,6 +305,6 @@ export const compileRoadNetwork = (
     source.terrain.seaLevel,
   );
   const bridgePlans: ResolvedBridgePlan[] = [];
-  const roads = routed.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridgePlans));
-  return { roads, bridgePlans };
+  const roads = routed.map((entry) => gradeSingleRoutedEntry(ctx, entry, bridgePlans, approaches));
+  return { roads, bridgePlans, approaches };
 };

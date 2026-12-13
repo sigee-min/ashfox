@@ -53,14 +53,22 @@ const pickBestGate = (
 
 const gateXz = (g: WorldGatePortal): Xz => [g.position[0], g.position[2]];
 
-const pushUniquePt = (out: Xz[], pt: Xz): void => {
+interface Waypoint {
+  readonly at: Xz;
+  readonly kind: WorldWaypointRef['kind'];
+}
+
+const pushUniquePt = (out: Waypoint[], pt: Xz, kind: Waypoint['kind'] = 'anchor'): void => {
   const prev = out[out.length - 1];
-  if (prev && Math.hypot(prev[0] - pt[0], prev[1] - pt[1]) < 0.25) return;
-  out.push(pt);
+  if (prev && Math.hypot(prev.at[0] - pt[0], prev.at[1] - pt[1]) < 0.25) {
+    if (kind === 'anchor' && prev.kind === 'point') out[out.length - 1] = { at: pt, kind };
+    return;
+  }
+  out.push({ at: pt, kind });
 };
 
 const pushSettlementRef = (
-  out: Xz[],
+  out: Waypoint[],
   s: WorldCompiledSettlement,
   roadName: string,
   prevCenter: Xz | undefined,
@@ -93,24 +101,37 @@ const isBacktrackPoint = (gate: Xz, sCenter: Xz, pt: Xz, other: Xz): boolean => 
 
 /** Drops authored points inside an end settlement that would turn the road back past its gate. */
 const pruneEndpointBacktracks = (
-  out: Xz[],
+  out: Waypoint[],
   refs: readonly WorldWaypointRef[],
   settlements: ReadonlyMap<string, WorldCompiledSettlement>,
-): void => {
-  const through = refs.filter((r) => r.kind === 'point').length;
-  const s0 = refs[0]?.kind === 'anchor' ? settlements.get(refs[0].name) : undefined;
-  for (let k = 0; s0 && k < through && out.length >= 3; k += 1) {
-    if (refs[k + 1]?.kind !== 'point' || !isBacktrackPoint(out[0]!, s0.at, out[1]!, out[2]!)) break;
-    out.splice(1, 1);
-  }
-  const last = refs.length - 1;
-  const s1 = refs[last]?.kind === 'anchor' ? settlements.get(refs[last].name) : undefined;
-  for (let k = 0; s1 && k < through && out.length >= 3; k += 1) {
-    const n = out.length;
-    if (refs[last - 1 - k]?.kind !== 'point') break;
-    if (!isBacktrackPoint(out[n - 1]!, s1.at, out[n - 2]!, out[n - 3]!)) break;
-    out.splice(n - 2, 1);
-  }
+): Xz[] => {
+  if (out.length < 3) return out.map((p) => p.at);
+  const first = refs[0]!;
+  const last = refs[refs.length - 1]!;
+  const start = first.kind === 'anchor' ? settlements.get(first.name) : undefined;
+  const end = last.kind === 'anchor' ? settlements.get(last.name) : undefined;
+  const head = out[0]!.at;
+  const tail = out[out.length - 1]!.at;
+  let left = 1;
+  let right = out.length - 2;
+  while (
+    start &&
+    left <= right &&
+    out[left]!.kind === 'point' &&
+    isBacktrackPoint(head, start.at, out[left]!.at, out[left + 1]!.at)
+  )
+    left++;
+  while (
+    end &&
+    right >= left &&
+    out[right]!.kind === 'point' &&
+    isBacktrackPoint(tail, end.at, out[right]!.at, right === left ? head : out[right - 1]!.at)
+  )
+    right--;
+  const points = [head];
+  for (let i = left; i <= right; i++) points.push(out[i]!.at);
+  points.push(tail);
+  return points;
 };
 
 /**
@@ -124,11 +145,11 @@ export const resolveRoadWaypoints = (
   isFerry: boolean,
 ): Xz[] => {
   const centers = refs.map((r) => refCenter(r, regions, settlements));
-  const out: Xz[] = [];
+  const out: Waypoint[] = [];
   refs.forEach((ref, i) => {
     const s = ref.kind === 'anchor' ? settlements.get(ref.name) : undefined;
     if (!s) {
-      pushUniquePt(out, centers[i]!);
+      pushUniquePt(out, centers[i]!, ref.kind);
       return;
     }
     pushSettlementRef(
@@ -140,8 +161,7 @@ export const resolveRoadWaypoints = (
       isFerry,
     );
   });
-  pruneEndpointBacktracks(out, refs, settlements);
-  return out;
+  return pruneEndpointBacktracks(out, refs, settlements);
 };
 
 function* roadBuildings(settlements: readonly WorldCompiledSettlement[]) {

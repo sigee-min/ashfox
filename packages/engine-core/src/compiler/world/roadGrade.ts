@@ -1,7 +1,7 @@
 import { roadSurfaceAt, surfaceIndexOf } from './roadSurface';
 import { clamp01, smoothstep } from '@ashfox/internal-contracts';
 import type { WorldRouteKind } from '../../project/world/contract';
-import { isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
+import { deckCandidates, isPointOnBridgeDeck, type BridgeDeckFootprint } from './bridgeDeck';
 import { gridWorldCoord } from './noise';
 
 type RoadProfileKind = 'road' | 'trail' | 'modern';
@@ -45,7 +45,7 @@ export interface RoadStampContext {
   readonly generation: number;
   readonly tags: Uint32Array;
   readonly tunnelSkip?: (wx: number, wz: number) => boolean;
-  readonly bridges: readonly BridgeDeckFootprint[];
+  readonly decksAt: ReturnType<typeof indexGradeDecks>;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;
@@ -160,13 +160,17 @@ const evaluateBandSample = (
   };
 };
 
+const ABUTMENT_RADIUS = 9.5;
+export const indexGradeDecks = (decks: readonly BridgeDeckFootprint[]) =>
+  deckCandidates(decks, ABUTMENT_RADIUS);
+
 const isNearBridgeAbutment = (ctx: RoadStampContext, wx: number, wz: number): boolean =>
-  ctx.bridges.some((b) => {
+  ctx.decksAt(wx, wz).some(({ value: b }) => {
     const hs = b.span * 0.5;
     for (const s of [-1, 1]) {
       const ex = b.position[0] + b.direction[0] * hs * s;
       const ez = b.position[2] + b.direction[1] * hs * s;
-      if (Math.hypot(wx - ex, wz - ez) <= 9.5) return true;
+      if (Math.hypot(wx - ex, wz - ez) <= ABUTMENT_RADIUS) return true;
     }
     return false;
   });
@@ -222,7 +226,7 @@ const stampBandCell = (
     ctx.roadDist[nIdx] = Infinity;
     ctx.roadSegIdx[nIdx] = -1;
   }
-  const inBridge = ctx.bridges.some((b) => isPointOnBridgeDeck(b, wx, wz));
+  const inBridge = ctx.decksAt(wx, wz).some(({ value: b }) => isPointOnBridgeDeck(b, wx, wz));
   const ownedByCurrent = ctx.roadDist[nIdx]! < 1e8;
   const blockedPad = Boolean(
     ctx.lockedPads[nIdx] && !ownedByCurrent && ctx.roadMask[nIdx]! >= 0.85,

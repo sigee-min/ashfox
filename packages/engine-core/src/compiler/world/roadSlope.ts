@@ -1,3 +1,5 @@
+import { DRY_WATER_LEVEL } from './waterSurface';
+
 type RoadPoint = [number, number, number];
 
 const clampEdge = (cur: RoadPoint, anchor: RoadPoint, limit: number): boolean => {
@@ -41,12 +43,61 @@ export const clampPolylineSlopes = (
   out: RoadPoint[],
   limit: number,
   locked: readonly boolean[],
+  floors: readonly number[] = [],
 ): void => {
   let start = 0;
   while (start < out.length - 1) {
     let end = start + 1;
-    while (end < out.length - 1 && !locked[end]) end += 1;
-    clampLockedSpan(out, start, end, limit);
+    let hasFloor = false;
+    while (end < out.length - 1 && !locked[end]) {
+      if (floors.length && floors[end]! > DRY_WATER_LEVEL) hasFloor = true;
+      end++;
+    }
+    if (hasFloor) {
+      const forward = floorLimit(out, floors, start, end, 1, limit);
+      const feasible = floorLimit(out, floors, end, start, -1, forward);
+      clampLockedSpan(out, start, end, feasible);
+      raiseToFloors(out, floors, start, end, 1, feasible);
+      raiseToFloors(out, floors, end, start, -1, feasible);
+    } else clampLockedSpan(out, start, end, limit);
     start = end;
+  }
+};
+
+// Each floor raises its neighbours by at most the permitted rise per edge.
+// When a floor cannot be reached from a fixed anchor, preserve both heights
+// and relax the slope just enough for this span.
+const floorLimit = (
+  out: RoadPoint[],
+  floors: readonly number[],
+  start: number,
+  end: number,
+  step: 1 | -1,
+  limit: number,
+) => {
+  let distance = 0;
+  for (let i = start + step; i !== end; i += step) {
+    const p = out[i]!,
+      prev = out[i - step]!;
+    distance += Math.hypot(p[0] - prev[0], p[2] - prev[2]);
+    if (distance > 0) limit = Math.max(limit, (floors[i]! - out[start]![1]) / distance);
+  }
+  return limit;
+};
+
+const raiseToFloors = (
+  out: RoadPoint[],
+  floors: readonly number[],
+  start: number,
+  end: number,
+  step: 1 | -1,
+  limit: number,
+) => {
+  let min = -Infinity;
+  for (let i = start + step; i !== end; i += step) {
+    const p = out[i]!,
+      prev = out[i - step]!;
+    min = Math.max(floors[i]!, min - limit * Math.hypot(p[0] - prev[0], p[2] - prev[2]));
+    p[1] = Math.max(p[1], min);
   }
 };

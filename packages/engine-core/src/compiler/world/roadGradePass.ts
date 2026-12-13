@@ -6,7 +6,7 @@ import { straightenBridgeDeckPoints, toDeckFootprints } from './bridgeAlign';
 import type { BridgeDeckFootprint } from './bridgeDeck';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
 import type { WorldCompiledRoad, WorldCompiledSettlement, WorldLake } from './contract';
-import { stampRoadProfileSegment, type RoadStampContext } from './roadGrade';
+import { indexGradeDecks, stampRoadProfileSegment, type RoadStampContext } from './roadGrade';
 import { ensureGentleSpans } from './roadSwitchback';
 import type { Xz } from './roadWaypoints';
 import { isInsideTunnelOverburden, type TunnelShortcutEdge } from './tunnelRoute';
@@ -213,7 +213,7 @@ const buildRoadStampContext = (
             isInsideTunnelOverburden(opts.caveTunnels, wx, wz),
         }
       : {}),
-    bridges: decks,
+    decksAt: indexGradeDecks(decks),
     gridSize: opts.gridSize,
     size: opts.size,
     cellSize: opts.cellSize,
@@ -227,12 +227,9 @@ const gradeRoutedPolyline = (
   opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch | undefined,
-): {
-  readonly points: readonly (readonly [number, number, number])[];
-  readonly actualMaxSlope: number;
-} => {
+) => {
   scratch?.charge(entry, pts2d, 'resolved');
-  const points = sampleAndClampPolyline(pts2d, opts);
+  const { points, constraints } = sampleAndClampPolyline(pts2d, opts);
   const stampCtx = scratch ? buildRoadStampContext(entry, opts, decks, scratch) : undefined;
   let actualMaxSlope = 0;
   for (let i = 1; i < points.length; i += 1) {
@@ -242,7 +239,7 @@ const gradeRoutedPolyline = (
     if (ds > 1e-4) actualMaxSlope = Math.max(actualMaxSlope, Math.abs(b[1] - a[1]) / ds);
     if (stampCtx) stampRoadProfileSegment(a, b, i, stampCtx);
   }
-  return { points, actualMaxSlope };
+  return { points, actualMaxSlope, constraints };
 };
 
 // The road compile context is local to one network and does not outlive grading.
@@ -256,11 +253,17 @@ const getRoadGradeScratch = (ctx: RoadCompileCtx) => {
   return scratch;
 };
 
+export interface ApproachConstraints {
+  readonly locked: readonly boolean[];
+  readonly floors: readonly number[];
+}
+
 /** Grades a routed road or trail entry along its bridge-aligned and switchback-adjusted path. */
 export const gradeSingleRoutedEntry = (
   ctx: RoadCompileCtx,
   entry: RoutedEntry,
   allBridges: ResolvedBridgePlan[],
+  approaches: Map<string, ApproachConstraints>,
 ): WorldCompiledRoad => {
   const { item, waypoints } = entry;
   const { kind, routeKind } = roadTraits(entry);
@@ -273,6 +276,7 @@ export const gradeSingleRoutedEntry = (
     toDeckFootprints(plans),
     opts.gradeTerrain ? getRoadGradeScratch(ctx) : undefined,
   );
+  if (plans.length) approaches.set(item.name, graded.constraints);
   return {
     name: item.name,
     kind,

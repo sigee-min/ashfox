@@ -33,7 +33,7 @@ const verifyExclusion = (source: WorldSourceUnit) => {
     1,
     'probe.ashfox',
   );
-  assert.deepEqual(result, { roads: [], bridgePlans: [] });
+  assert.deepEqual(result, { roads: [], bridgePlans: [], approaches: new Map() });
   for (const facingDeg of [0, 45, 90, 135, 180, 270]) {
     for (const x of [0, -15, 15]) {
       const p = { position: [x, 0, 0] as const, facingDeg, footprint: [4, 4] as const };

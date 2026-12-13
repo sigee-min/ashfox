@@ -1,6 +1,9 @@
+import type { WorldCompiledSettlement } from '../../src/compiler/world/contract';
+import type { WorldWaypointRef } from '../../src/project/world/contract';
 import assert from 'node:assert/strict';
 import { insertMissedBridgeWaypoints } from '../../src/compiler/world/bridgeWaypoints';
 import {
+  resolveRoadWaypoints,
   assertWaypointsClearOfBuildings,
   indexRoadBuildings,
   type Xz,
@@ -193,7 +196,71 @@ const verifyClearance = (n: number) => {
   assert.ok(visits >= n * n);
 };
 
+const town: WorldCompiledSettlement = {
+  name: 'town',
+  at: [0, 0],
+  radius: 10,
+  safeZone: 10,
+  padElevation: 5,
+  placements: [],
+  gates: [{ id: 'east', roadName: 'lane', position: [10, 5, 0], outwardDir: [1, 0], width: 3 }],
+};
+const gate = { kind: 'anchor', name: town.name } as const;
+const region = { kind: 'anchor', name: 'land' } as const;
+const point = (x: number, z = 0): WorldWaypointRef => ({ kind: 'point', at: [x, z] });
+const fromGate = (refs: WorldWaypointRef[], reverse: boolean) => {
+  const route = [gate, ...refs, point(20)];
+  const points = resolveRoadWaypoints(
+    reverse ? route.reverse() : route,
+    'lane',
+    new Map([['land', [9, 0]]]),
+    new Map([[town.name, town]]),
+    false,
+  );
+  return reverse ? points.reverse() : points;
+};
+
+const verifyGateCleanup = (reverse: boolean) => {
+  for (const refs of [
+    [point(10), region],
+    [point(9), region],
+    [region, point(9)],
+    [point(9.1), region],
+  ]) {
+    assert.deepEqual(fromGate(refs, reverse), [
+      [10, 0],
+      [9, 0],
+      [20, 0],
+    ]);
+  }
+  assert.deepEqual(fromGate([point(9), point(13), point(15)], reverse), [
+    [10, 0],
+    [13, 0],
+    [15, 0],
+    [20, 0],
+  ]);
+  for (const count of [1024, 2048]) {
+    const rejected = Array.from({ length: count }, (_, i) => point(1, i % 2 ? 5 : -5));
+    const splice = Array.prototype.splice;
+    let moved = 0;
+    Array.prototype.splice = function <T>(this: T[], start: number, remove = 0, ...items: T[]) {
+      moved += this.length - start - remove;
+      return splice.call(this, start, remove, ...items);
+    };
+    try {
+      assert.deepEqual(fromGate(rejected, reverse), [
+        [10, 0],
+        [20, 0],
+      ]);
+      assert.ok(moved <= count);
+    } finally {
+      Array.prototype.splice = splice;
+    }
+  }
+};
+
 export const verifyWaypoints = () => {
+  for (const reverse of [false, true]) verifyGateCleanup(reverse);
   for (const n of [32, 64]) {
     checkSuggestions(n);
     verifyClearance(n);

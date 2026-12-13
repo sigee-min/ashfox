@@ -1,3 +1,4 @@
+import { verifyBridgeGrading } from './bridgegrading';
 import { gradeBridgeApproaches } from '../../src/compiler/world/bridgeApproach';
 import { clampPolylineSlopes } from '../../src/compiler/world/roadSlope';
 import assert from 'node:assert/strict';
@@ -128,6 +129,7 @@ const verifyWorld = (prod: WorldProduct): void => {
   for (const b of prod.bridges) assertBridgeIntegrity(prod, name, b);
 };
 
+verifyBridgeGrading();
 assertResidentImports();
 // Keep the authored arch and exercise two auto-bridged crossings on a second watershed.
 const river = (source: string) => compileTestWorld(parseWorldSource(source, 'river.ashfox'));
@@ -181,12 +183,20 @@ for (const id of showcaseEntryNames('worlds')) verifyWorld(compileShowcaseWorld(
         style: 'arch',
       },
     ],
-    new Float32Array(mask.length).fill(5),
-    new Float32Array(mask.length),
-    0,
-    mask,
-    21,
-    20,
+    new Map([['loop', { locked: points.map(() => false), floors: points.map(() => -1e6) }]]),
+    {
+      heights: new Float32Array(mask.length).fill(5),
+      waterLevel: new Float32Array(mask.length),
+      seaLevel: 0,
+      roadMask: mask,
+      roadSurface: new Uint8Array(mask.length),
+      gridSize: 21,
+      size: 20,
+      riverMask: new Float32Array(mask.length),
+      lockedPads: new Uint8Array(mask.length),
+      floodFloor: undefined,
+      tunnelSkip: () => false,
+    },
   );
   assert.deepEqual(
     graded!.points.map((p) => p[1]),
