@@ -14,13 +14,13 @@ import { resolveBuildOptions } from '../../../../packages/asset-build/src/node/p
 import { resolveStdLibraryFiles } from '../../../../packages/asset-build/src/node/stdlib';
 import { testTreePackage } from '../../../../packages/engine-core/tests/support/trees';
 import { VILLAGE_TREE_IMPORTS } from '../../../../packages/engine-core/tests/support/world';
-import { loadShowcasePropWorkspace } from '../../../../packages/engine-core/tests/support/propbundle';
+import { testPropWorkspace } from '../../../../packages/engine-core/tests/support/propbundle';
 
 import { STRUCTURES } from './support/worldparallel';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-identity-'));
 const cache = { directory, enabled: true, fingerprint: 'fixed' };
-const props = loadShowcasePropWorkspace(['cow']);
+const props = testPropWorkspace(['cow']);
 const trees = testTreePackage();
 const source = `ashfox 1
 world amber_delta {

@@ -10,10 +10,17 @@ import { assertWorldAtlasReplies, worldReplyTask } from './support/worldreply';
 
 const floraPath = 'assets/sprites/flora/short_grass.ashfox';
 const materialPath = 'library/std/sprite/tile/flora.ashfox';
-const source = fs.readFileSync(path.join(__dirname, '../../../../showcase', floraPath), 'utf8');
+const source = `ashfox 1
+sprite short_grass {
+  import "std/sprite/tile/flora" as flora;
+  profile = item;
+  canvas = (64px, 64px);
+  ellipse leaf { cx = 31px; cy = 35px; rx = 14px; ry = 22px; material = flora.biome_leaf; shade { form = round; light = top_left; contrast = 2; } }
+  outline rim { mode = sel_out; strength = 1; inner_rim = true; }
+}`;
 const grass = {
   path: floraPath,
-  source: source.replace('34px, 22px', '34px, 18px'),
+  source: source.replace('ry = 22px', 'ry = 18px'),
 };
 const other = {
   path: 'assets/sprites/flora/other.ashfox',
@@ -62,7 +69,7 @@ const assertInvalidation = (root: string, files: readonly DirectoryFile[], hash:
   );
   assert.equal(plan([...files, other]), hash);
   assert.equal(
-    plan([...files, { ...other, source: other.source.replace('34px, 22px', '34px, 19px') }]),
+    plan([...files, { ...other, source: other.source.replace('ry = 22px', 'ry = 19px') }]),
     hash,
   );
   assert.throws(
