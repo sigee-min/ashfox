@@ -59,6 +59,10 @@ export const WORLD_MAX_REGIONS = 16;
  * Riser geometry grows with height, so the bound also caps riser quads per column.
  */
 export const WORLD_HEIGHT_LIMIT = 512;
+export const withinWorldHeight = (value: number): boolean => Math.abs(value) <= WORLD_HEIGHT_LIMIT;
+
+/** Reserve at most one full terrain layer of materialized foundation voxels per world. */
+export const WORLD_MAX_FOUNDATION_BLOCKS = WORLD_GRID_MAX_SAMPLES ** 2;
 
 /** Total 1m spline samples across a world's cave trunks and branches, including endpoints. */
 export const WORLD_CAVE_MAX_SAMPLES = 16_384;

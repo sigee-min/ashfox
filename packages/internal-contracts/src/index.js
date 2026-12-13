@@ -1,4 +1,5 @@
 'use strict';
+const { ashfoxNumberRatio } = require('./exact');
 
 const {
   ASHFOX_LANGUAGE_KEYWORDS,
@@ -401,6 +402,7 @@ module.exports = {
   isUniqueContractTextArray,
   lerp,
   linearChannelToSrgb,
+  ashfoxNumberRatio,
   makeDesignNumber,
   mimeTypeForPath,
   modInt,

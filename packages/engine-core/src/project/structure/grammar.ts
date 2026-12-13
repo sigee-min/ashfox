@@ -1,3 +1,4 @@
+import { ashfoxNumberRatio } from '@ashfox/internal-contracts';
 import type {
   AshfoxAssignStmt,
   AshfoxBlock,
@@ -6,7 +7,6 @@ import type {
   AshfoxUnit,
 } from '../program/syntax/blockAst';
 import {
-  ashfoxNumberRatio,
   assertClosedChoice,
   assertClosedProps,
   assertSimpleAssign,

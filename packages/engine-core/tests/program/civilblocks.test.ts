@@ -162,6 +162,9 @@ const buildFixture = (includeRoadBlockingPiers: boolean) => {
 
   return {
     input: {
+      rejectFoundation: (actual: string, expected: string): never => {
+        throw new RangeError(`${expected}: ${actual}`);
+      },
       settlements: [...settlements, ...ramparts],
       bridges: [],
       roads,
@@ -284,3 +287,48 @@ const testOccupancyConsumers = (): void => {
   assert.deepEqual(onlyLane, equivalent);
 };
 testOccupancyConsumers();
+
+const foundationFixture = (depth: number, width: number) => {
+  const { input } = buildFixture(false);
+  const s = input.settlements[0]!;
+  const pad = {
+    ...s.placements[0]!,
+    position: [0, 0, 0] as const,
+    footprint: [width, width] as const,
+    padElevation: 0,
+  };
+  return {
+    ...input,
+    roads: [],
+    settlements: [{ ...s, placements: [pad] }],
+    heights: input.heights.fill(-depth),
+    baseHeights: input.baseHeights.fill(0),
+  };
+};
+const ordinary = compileWorldCivilBlocks(foundationFixture(3, 2));
+assert.deepEqual(
+  ordinary.civilBlocks.map((b) => b.y),
+  Array(4).fill([-3, -2, -1]).flat(),
+);
+for (const fixture of [
+  foundationFixture(100000000, 2),
+  foundationFixture(2 ** 55, 2),
+  foundationFixture(512, 48),
+]) {
+  let emitted = 0;
+  const push = Array.prototype.push;
+  Array.prototype.push = function (this: unknown[], ...items: unknown[]) {
+    const first = items[0];
+    if (first && typeof first === 'object' && 'shape' in first) {
+      emitted++;
+      throw new Error('unexpected voxel emission');
+    }
+    return push.apply(this, items);
+  };
+  try {
+    assert.throws(() => compileWorldCivilBlocks(fixture), /safe foundation runs/);
+  } finally {
+    Array.prototype.push = push;
+  }
+  assert.equal(emitted, 0);
+}

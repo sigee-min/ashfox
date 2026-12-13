@@ -1,4 +1,6 @@
 'use strict';
+const { makeDesignNumber, compareDesignNums } = require('./designBuiltins');
+const { ashfoxNumberRatio, exactDecimalParts } = require('./exact');
 
 const tag = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/u;
 const reference = /^[A-Za-z_][A-Za-z0-9_]*$/u;
@@ -41,31 +43,49 @@ const report = (ctx, span, expected, actual, candidates = []) => {
 };
 
 const numeric = (expr, unit) => {
-  if (expr.kind === 'scalar') return expr.value;
   if (expr.kind === 'unary') {
     const n = numeric(expr.operand, unit);
-    return n === undefined ? undefined : expr.operator === '-' ? -n : n;
+    return n && expr.operator === '-' ? { ...n, numerator: -n.numerator } : n;
   }
   if (expr.kind !== 'number') return undefined;
-  let value = Number(expr.numerator) / Number(expr.denominator);
-  const actual = expr.unit;
-  if (actual === 'millisecond' && unit === 'second') return value / 1000;
-  if (actual !== 'plain' && actual !== unit) return undefined;
-  if (expr.rawUnit === 'khz') value *= 1000;
-  if (expr.rawUnit === '%') value /= 100;
-  return value;
+  // A schema that explicitly requests milliseconds or cents keeps that denomination.
+  const raw = expr.unit === unit && (unit === 'millisecond' || unit === 'cent');
+  const value = makeDesignNumber(
+    expr.numerator,
+    expr.denominator,
+    raw ? 'plain' : expr.unit,
+    expr.rawUnit,
+  );
+  return value && (value.unit === 'plain' || value.unit === unit) ? value : undefined;
 };
+
+// Schema limits are decimal numbers, including subnormals such as 5e-324.
+const compareLimit = (value, limit) => {
+  const bound = exactDecimalParts(String(Math.abs(limit)), 324);
+  if (!bound) return -Math.sign(limit);
+  if (limit < 0) bound.numerator = -bound.numerator;
+  return compareDesignNums(value, bound);
+};
+
 const scalarNumber = (type, expr) => {
+  const integer = type.integer || type.kind === 'int';
+  if (expr.kind === 'scalar') {
+    const value = expr.value;
+    if (!Number.isFinite(value) || value < type.min || value > type.max) return undefined;
+    return integer && !Number.isInteger(value) ? undefined : value;
+  }
   const value = numeric(expr, type.unit);
-  if (!Number.isFinite(value) || value < type.min || value > type.max) return undefined;
-  if ((type.integer || type.kind === 'int') && !Number.isInteger(value)) return undefined;
-  return value;
+  if (!value || (integer && value.denominator !== 1n)) return undefined;
+  if (type.min !== undefined && compareLimit(value, type.min) < 0) return undefined;
+  if (type.max !== undefined && compareLimit(value, type.max) > 0) return undefined;
+  const rounded = ashfoxNumberRatio(value);
+  return Number.isFinite(rounded) ? rounded : undefined;
 };
 
 const vector = (type, expr) => {
   if (expr.kind !== 'tuple' || expr.elements.length !== (type.kind === 'vec2' ? 2 : 3))
     return undefined;
-  const values = expr.elements.map((item) => numeric(item, type.unit));
+  const values = expr.elements.map((item) => scalarNumber(type, item));
   return values.every(Number.isFinite) ? values : undefined;
 };
 

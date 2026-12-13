@@ -42,10 +42,10 @@ export interface AuditObb {
   readonly solidPlane: boolean;
   readonly opaque: boolean;
   readonly solidOccluder?: boolean;
-  readonly eyeSurface?: {
-    readonly node: CylinderNode | WedgeNode;
-    readonly toModel: (point: Vec3) => Vec3;
-  };
+  readonly eyeSurface?: { readonly toModel: (point: Vec3) => Vec3 } & (
+    | { readonly node: CylinderNode | WedgeNode }
+    | { readonly node: CubeNode; readonly from: Vec3; readonly to: Vec3 }
+  );
   readonly primRotation?: Vec3;
   readonly isExpression?: boolean;
   readonly expressionPlacement?: ExpressionPlacement;

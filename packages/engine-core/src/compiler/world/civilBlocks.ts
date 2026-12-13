@@ -1,3 +1,4 @@
+import { WORLD_HEIGHT_LIMIT, WORLD_MAX_FOUNDATION_BLOCKS } from '../../project/world/limits';
 import type { CardinalFacing } from '../../project/structure/contract';
 import type {
   WorldCompiledBridge,
@@ -21,6 +22,7 @@ import { missingDoorSteps } from './village/facade';
 import { isUnbuiltGround } from './village/shell';
 
 interface CivilBlocksInput {
+  readonly rejectFoundation: (actual: string, expected: string) => never;
   readonly settlements: readonly WorldCompiledSettlement[];
   readonly structures?: WorldStructureCatalog;
   readonly bridges: readonly WorldCompiledBridge[];
@@ -83,17 +85,18 @@ const wornApron = (
   };
 };
 
-const emitBoxFoundation = (
+const MAX_FOUNDATION_RUN = 2 * WORLD_HEIGHT_LIMIT + 1;
+
+const planBoxFoundation = (
   ownerId: string,
   pos: readonly [number, number, number],
   facingDeg: number,
   footprint: readonly [number, number],
   padY: number,
-  topTile: TopTile,
   input: CivilBlocksInput,
   foundations: WorldZ3BlockColumn[],
-  blocks: WorldZ3VoxelBlock[],
-): void => {
+  remaining: number,
+): number => {
   const rot90 = ((Math.round(facingDeg / 90) % 2) + 2) % 2 === 1;
   const rw = rot90 ? footprint[1] : footprint[0];
   const rd = rot90 ? footprint[0] : footprint[1];
@@ -116,11 +119,23 @@ const emitBoxFoundation = (
         iz,
       );
       const minY = Math.min(topY, rawY, curY);
+      const count = topY - minY + 1;
+      if (
+        !Number.isSafeInteger(minY) ||
+        !Number.isSafeInteger(topY) ||
+        count > MAX_FOUNDATION_RUN ||
+        count > remaining
+      ) {
+        return input.rejectFoundation(
+          `${ownerId} [${minY}, ${topY}]`,
+          `safe foundation runs up to ${MAX_FOUNDATION_RUN} blocks and ${WORLD_MAX_FOUNDATION_BLOCKS} total blocks`,
+        );
+      }
+      remaining -= count;
       foundations.push({ x: ix, z: iz, minY, maxY: topY, kind: 'foundation', ownerId });
-      pushColBlocks(blocks, ix, iz, minY, topY - 1, 'stone_brick', 'foundation', ownerId);
-      pushColBlocks(blocks, ix, iz, topY, topY, topTile(ix, iz), 'foundation', ownerId);
     }
   }
+  return remaining;
 };
 
 const collectFoundations = (
@@ -128,20 +143,31 @@ const collectFoundations = (
   foundations: WorldZ3BlockColumn[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
+  let remaining = WORLD_MAX_FOUNDATION_BLOCKS;
+  const pads: { start: number; end: number; top: TopTile }[] = [];
   for (const s of input.settlements) {
     const isWorn = s.village !== undefined && s.village.regime !== 'modern_urban';
     for (const p of s.placements) {
-      emitBoxFoundation(
+      const start = foundations.length;
+      remaining = planBoxFoundation(
         `${s.name}.${p.alias}`,
         p.position,
         p.facingDeg,
         p.footprint,
         p.padElevation,
-        isWorn ? wornApron(p, input.structures?.get(p.structure)) : plainTop,
         input,
         foundations,
-        blocks,
+        remaining,
       );
+      const top = isWorn ? wornApron(p, input.structures?.get(p.structure)) : plainTop;
+      pads.push({ start, end: foundations.length, top });
+    }
+  }
+  for (const { start, end, top } of pads) {
+    for (let i = start; i < end; i++) {
+      const { x, z, minY, maxY, ownerId } = foundations[i]!;
+      pushColBlocks(blocks, x, z, minY, maxY - 1, 'stone_brick', 'foundation', ownerId!);
+      pushColBlocks(blocks, x, z, maxY, maxY, top(x, z), 'foundation', ownerId!);
     }
   }
 };

@@ -88,11 +88,9 @@ const cubeObb = (
     hasAngledRotation(cubeGeometryRotation(node)) ||
     chain.some((entry) => hasAngledRotation(entry.transform.rotation));
   const opaque = CUBE_FACE_DIRECTIONS.every((dir) => isOpaqueFace(node.faces[dir], opacityCache));
-  const solidOccluder =
-    CUBE_FACE_DIRECTIONS.some((dir) => node.faces[dir].enabled) &&
-    CUBE_FACE_DIRECTIONS.every(
-      (dir) => !node.faces[dir].enabled || isSolidCubeFace(node.faces[dir], opacityCache),
-    );
+  const solidOccluder = CUBE_FACE_DIRECTIONS.every((dir) =>
+    isSolidCubeFace(node.faces[dir], opacityCache),
+  );
   return {
     ...buildObbFromBasisPoints(
       node.id,
@@ -108,6 +106,7 @@ const cubeObb = (
       'cube',
     ),
     ...(solidOccluder ? { solidOccluder: true } : {}),
+    ...(!opaque ? { eyeSurface: { node, from: f, to: t, toModel: mapPt } } : {}),
     primRotation: cubeGeometryRotation(node),
   };
 };

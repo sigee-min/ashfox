@@ -257,6 +257,10 @@ export declare const DECLARED_DESIGN_UNITS: Readonly<Record<string, DesignUnit>>
 export declare const DESIGN_UNIT_TO_SHORT: Readonly<Record<DesignUnit, string>>;
 export declare const SHORT_TO_DESIGN_UNIT: Readonly<Record<string, DesignUnit>>;
 
+export declare const ashfoxNumberRatio: (value: {
+  readonly numerator: bigint;
+  readonly denominator: bigint;
+}) => number;
 export declare const makeDesignNumber: (
   numerator: bigint,
   denominator: bigint,

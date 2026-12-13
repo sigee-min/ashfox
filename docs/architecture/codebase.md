@@ -177,7 +177,8 @@ Additional permanent architecture fitness gates enforced by `scripts/quality/arc
 - Zero `eslint-disable` suppression comments across `packages/`, `apps/`, and `scripts/`.
 
 Design elaboration consumes the sealed parsed closure and substitutes exact
-values before HIR; it does not parse again or create another durable source.
+values before HIR. Declaration readers normalize units as rational numbers and check
+bounds and integrality before rounding to binary64. The compiler reuses the parsed closure.
 The asset value compiler's `signatures.ts` owns design relation names, input and
 result types, contextual typing, and evaluator routing. Mirror and box alignment
 use their signature inputs as context. Texel conversion infers its arguments
@@ -249,7 +250,7 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   plus `animation/` solvers (`curves`, `quat`, `wave`, `gait`, `ik`, `spring`,
   `combat`, `layers`, `bake`, `motionExpr`).
   Eye visibility uses the same plane corner order and UVs as Java and glTF export
-  (`model/planeUv.ts`). Cylinder and wedge blockers sample alpha at ray hits on the
+  (`model/planeUv.ts`). Open cubes, cylinders and wedges sample alpha at ray hits on enabled
   exported polygons, so empty corners of the bounds remain visible.
 - **Sprite**: parsed in `project/sprite/`, compiled with OKLCH hue-shifted ramps,
   parametric shapes/masks, 2D patterns, selective outlines, and bounded grain in
@@ -275,6 +276,10 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   audited in `audit/world/`, animated by the standalone Three.js module `packages/library/sdk/three/v185/worldLife.ts` (not yet in the generated SDK bundle), exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
   `worldColumns.ts`, `worldPyramid.ts`, `worldLodRing.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldWater.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldCanopy.ts`, `worldQa.ts`,
   `worldQaCam.ts`; 3D world capture runs on real WebGL in `packages/render-core/src/worldRender.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+  World compilation validates chamber floors and ceilings within ±512 metres before
+  applying terrain edits. Feature placement consumes the original carve and portal mask.
+  Foundations reserve their full block count before emission, with a per-world budget
+  equal to one maximum heightfield grid.
   The `.world.json` wire schema, fail-closed `readWorldManifest` validator and little-endian `decodeWorldHeightBin` live in
   `packages/library/sdk/spec/worldManifest.ts`. Engine-core re-exports them from `export/targets/gltf/world/worldManifest.ts` and `exports/worldSdk`, the Three.js SDK inlines the module, and
   the Godot and Unity generators (`sdk/{godot,unity}/worldWire.ts`) project its rule tables into `AshfoxWorldWire`. Render-core, the site build and every SDK loader validate through it.

@@ -138,6 +138,7 @@ const parseCaveChamber = (stmt: AshfoxNamedBlock, file: string): WorldCaveChambe
   }
   return {
     id,
+    span: stmt.span,
     at: at.pos,
     hasExplicitY: at.hasY,
     size,
