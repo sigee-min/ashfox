@@ -186,7 +186,10 @@ func night_world(runtime: AshfoxRuntime, data: Dictionary, profile: String, urba
 	state.timeStages.append({"stage": "night", "sunElevationDeg": -10})
 	state.interiorLights = []
 	state.subterraneanLights = []
-	state.nightLights = [{"position": [0, 2, 0], "color": "#ffffff", "intensity": 2, "radius": 8}]
+	state.nightLights = [{
+		"fixture": "street_lamp", "shadow": true,
+		"position": [0, 2, 0], "color": "#ffffff", "intensity": 2, "radius": 8
+	}]
 	var world := runtime.load_world_from_dict(doc)
 	world.set_time_stage("night")
 	world.update_point_lights(Vector3.ZERO, 0)
@@ -219,6 +222,28 @@ func check_receivers(world: AshfoxRuntime.AshfoxWorldHandle, materials: Array, r
 		for face in range(6):
 			var expected = world._faces[0][face].get_texture() if ready else null
 			check(faces != null and faces[face] == expected, "drawn scatter shadow face")
+
+func verify_integer_bins(runtime: AshfoxRuntime, data: Dictionary) -> void:
+	for axis in [0, 2]:
+		var doc: Dictionary = data.manifest.duplicate(true)
+		var positive: Dictionary = {
+			"fixture": "street_lamp", "position": [0, 0, 0], "shadow": true,
+			"color": "#ffffff", "intensity": 2, "radius": 8
+		}
+		var negative: Dictionary = positive.duplicate(true)
+		positive.position[axis] = 8
+		negative.position[axis] = -8
+		negative.shadow = "false"
+		doc.worldState.nightLights = [positive, negative]
+		doc.worldState.interiorLights = []
+		doc.worldState.subterraneanLights = []
+		var world: AshfoxRuntime.AshfoxWorldHandle = runtime.load_world_from_dict(doc)
+		var picked: Array = world._nearby(Vector3.ZERO, Vector3.ZERO, 1.0, 1)
+		check(picked.size() == 1 and picked[0].position[axis] == -8, "negative integer bin wins tie")
+		var both: Array = world._nearby(Vector3.ZERO, Vector3.ZERO, 1.0, 2)
+		var active: Dictionary = AshfoxRuntime.AshfoxWorldHandle._point_activity(both, 1)
+		check(active.get(0) == true and active.get(1) == false, "only literal true takes the shadow slot")
+		world.dispose()
 
 func verify_points(runtime: AshfoxRuntime, data: Dictionary) -> void:
 	var original := night_world(runtime, data, "modern_urban", true)
@@ -310,6 +335,7 @@ func _run() -> void:
 	var runtime := AshfoxRuntime.new()
 	root.add_child(runtime)
 	verify_grades(runtime, data)
+	verify_integer_bins(runtime, data)
 	verify_points(runtime, data)
 	var world := runtime.load_world_from_dict(data["manifest"])
 	verify_bat(runtime, world)

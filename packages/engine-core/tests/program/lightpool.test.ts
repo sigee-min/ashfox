@@ -1,3 +1,4 @@
+import './pointpolicy';
 import './mountlights';
 import './lightbounds';
 import type {

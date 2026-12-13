@@ -345,9 +345,11 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 	_tick_hot_reload(dt)
 	var has_cam := false
 	var cam_pos := Vector3.ZERO
+	var forward := Vector3.ZERO
 	if camera_or_pos is Node3D:
 		has_cam = true
 		cam_pos = camera_or_pos.global_position
+		forward = -camera_or_pos.global_transform.basis.z
 	elif camera_or_pos is Vector3:
 		has_cam = true
 		cam_pos = camera_or_pos
@@ -357,6 +359,7 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 		if active_cam != null:
 			has_cam = true
 			cam_pos = active_cam.global_position
+			forward = -active_cam.global_transform.basis.z
 	for i in range(_actors.size() - 1, -1, -1):
 		var actor = _actors[i]
 		if not is_instance_valid(actor):
@@ -375,7 +378,7 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 		w.sync_dynamic_wet_exposure()
 		if has_cam:
 			w.update_collider_ring(cam_pos)
-			w.update_point_lights(cam_pos, _frame_index)
+			w.update_point_lights(cam_pos, _frame_index, forward)
 			w.update_ambient(dt, cam_pos)
 	_frame_index += 1
 
@@ -419,7 +422,13 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 	if not AshfoxLifeModels.read(data.get("worldState", {}).get("life", {}), base_dir, models):
 		push_error("World life sidecar missing or invalid")
 		return null
+	var bins := {}
+	var error := AshfoxWorldHandle._index_point_sources(data.get("worldState", {}), bins)
+	if error != "":
+		push_error(error)
+		return null
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
+	handle._bins = bins
 	handle.life_models = models
 	handle._initialize_look(quality)
 	handle._index_ambient()

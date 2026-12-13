@@ -304,9 +304,15 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   The compiler and Three.js share precipitation kinds and light fixture and enclosure types through
   `packages/library/sdk/spec/wetness.ts` and `packages/library/sdk/spec/lightFixtures.ts`.
   Call `worldLightFixtures.register('harbor_signal', 8)` through engine-core before compiling
-  a profile with `buildUrbanNightLight` and generating the Three.js SDK. Each ID has one positive finite weight.
-  The generated SDK includes those registrations and accepts additional registrations before
-  loading lights. The pool ranks lights by weighted distance and rejects unknown IDs.
+  a profile with `buildUrbanNightLight` and generating SDKs. Each ID has one positive finite weight.
+  All SDKs receive the registered weights. Three.js also accepts registrations before loading lights.
+  Three.js and Godot rank nearby fixtures by distance divided by fixture and view weights.
+  Ties use distance, then X/Z bin traversal and insertion order. A position-only Godot update
+  has no view bias. In-range rooms and caves enclosing the camera reserve one eighth of the
+  pool (at least one slot), nearest first. The first building mount at a placement and quantized
+  position wins. Only `shadow: true` requests a shadow slot. Omission and `false` opt out.
+  Unity exposes the weight and shadow flag on descriptors without scheduling a light pool.
+  The pool rejects unknown fixture IDs.
   It skips fixtures with invalid coordinates or nonpositive or nonfinite power. Repeated
   structure placements share local enclosure queries. Compiled fixtures take precedence
   over matching runtime mounts.

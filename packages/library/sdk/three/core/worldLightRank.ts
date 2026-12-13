@@ -1,4 +1,4 @@
-import { worldLightFixtures } from '../../spec/lightFixtures';
+import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../spec/lightFixtures';
 import * as THREE from 'three';
 import type { AshfoxWorldNightLight, AshfoxWorldStateMeta } from './worldTypes';
 
@@ -28,9 +28,9 @@ interface LightSelectionScratch {
   readonly selected: LightRanking;
 }
 
-const LIGHT_BIN_METRES = 24;
+const LIGHT_BIN_METRES = WORLD_POINT_LIGHT.binMetres;
 /** Lights within this camera distance hold a slot; they fade out over the last stretch. */
-export const LIGHT_ACTIVE_RANGE_M = 84;
+export const LIGHT_ACTIVE_RANGE_M = WORLD_POINT_LIGHT.activeRange;
 const LIGHT_BIN_SPAN = Math.ceil((2 * LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
 
 function supportedLightPosition({ x, y, z }: THREE.Vector3): boolean {
@@ -38,18 +38,11 @@ function supportedLightPosition({ x, y, z }: THREE.Vector3): boolean {
   return Math.abs(x) <= limit && Math.abs(y) <= limit && Math.abs(z) <= limit;
 }
 
-const OUTDOOR_RADIUS_SCALE = 1.65;
-const INTERIOR_RADIUS_SCALE = 1.25;
-/**
- * Pool share held for indoor and cave fixtures whose enclosure holds the camera and whose reach
- * covers it, so a viewer inside keeps the room's own light even when a lamp outside ranks higher
- * (one slot at `maxLights: 1`). A viewer outside, however near the wall, keeps the plain ranking.
- */
-const LOCAL_RESERVE_SHARE = 8;
-/** Weight of a light out of view and beyond its own reach, relative to one dead ahead. */
-const OFF_VIEW_WEIGHT = 0.3;
 export function effectiveLightRadius(source: ScheduledLight): number {
-  return source.data.radius * (source.outdoor ? OUTDOOR_RADIUS_SCALE : INTERIOR_RADIUS_SCALE);
+  return (
+    source.data.radius *
+    (source.outdoor ? WORLD_POINT_LIGHT.outdoorRadius : WORLD_POINT_LIGHT.interiorRadius)
+  );
 }
 
 export function isLightPosition(value: unknown): value is AshfoxWorldNightLight['position'] {
@@ -179,10 +172,10 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
 
 function mountedFixtureKey(light: AshfoxWorldNightLight): string {
   const placement = light.id.slice(0, light.id.lastIndexOf('/'));
-  return `${placement}:${light.position.map((value) => Math.round(value * 1024)).join(',')}`;
+  return `${placement}:${light.position.map((value) => Math.round(value * WORLD_POINT_LIGHT.mountPrecision)).join(',')}`;
 }
 
-/** 1 for a light the camera looks at or stands within the reach of, down to `OFF_VIEW_WEIGHT`. */
+/** 1 for a light the camera looks at or stands within the reach of, down to `WORLD_POINT_LIGHT.offViewWeight`. */
 function viewWeight(
   source: ScheduledLight,
   position: THREE.Vector3,
@@ -192,9 +185,13 @@ function viewWeight(
   if (distance <= effectiveLightRadius(source)) return 1;
   const [x, , z] = source.data.position;
   const fl = Math.sqrt(forward.x * forward.x + forward.z * forward.z);
-  if (fl < 1e-4) return 1;
+  if (fl < WORLD_POINT_LIGHT.minForward) return 1;
   const dot = ((x - position.x) * forward.x + (z - position.z) * forward.z) / (fl * distance || 1);
-  return OFF_VIEW_WEIGHT + (1 - OFF_VIEW_WEIGHT) * THREE.MathUtils.smoothstep(dot, -0.25, 0.5);
+  return (
+    WORLD_POINT_LIGHT.offViewWeight +
+    (1 - WORLD_POINT_LIGHT.offViewWeight) *
+      THREE.MathUtils.smoothstep(dot, WORLD_POINT_LIGHT.viewStart, WORLD_POINT_LIGHT.viewEnd)
+  );
 }
 
 export function createLightSelectionScratch(count: number): LightSelectionScratch {
@@ -289,7 +286,7 @@ export function rankNearbyLights(
   if (!supportedLightPosition(position)) return undefined;
   const minX = Math.floor((position.x - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
   const minZ = Math.floor((position.z - LIGHT_ACTIVE_RANGE_M) / LIGHT_BIN_METRES);
-  const reserve = Math.min(count, Math.max(1, Math.floor(count / LOCAL_RESERVE_SHARE)));
+  const reserve = Math.min(count, Math.max(1, Math.floor(count / WORLD_POINT_LIGHT.reserveShare)));
   let order = 0;
   for (let dx = 0; dx <= LIGHT_BIN_SPAN; dx += 1) {
     const row = lightIndex.bins.get(minX + dx);

@@ -5,14 +5,13 @@
 	var _casters := {}
 	var _point_frame := 0
 	var _receivers := {}
-	const BIN_M := 84.0
 
-	func update_point_lights(focus: Vector3, frame: int) -> void:
+	func update_point_lights(focus: Vector3, frame: int, forward: Vector3 = Vector3.ZERO) -> void:
 		if _disposed or _bins.is_empty() or not root.is_inside_tree():
 			return
 		_point_frame = frame
 		var had_cubes := not _schedule.cubes.is_empty()
-		_select_lights(focus, frame)
+		_select_lights(focus, frame, forward)
 		if had_cubes and _schedule.cubes.is_empty():
 			for entry in _casters.values():
 				_drop_proxy(entry, frame)
