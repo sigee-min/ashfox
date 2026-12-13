@@ -5,7 +5,12 @@ import { verifyNpcGateBoundaries } from './support/npcgrade';
 import { verifyStreetMetrics } from './support/worldgates';
 import { verifyTexturePatches } from './support/texturegrade';
 import { foliage, frameStats } from './support/treeframes';
-import { countDiffPixels, verifyRigTracking, withGlbDir } from './support/armorcapture';
+import {
+  countDiffPixels,
+  verifyCrossRigNegatives,
+  verifyRigTracking,
+  withGlbDir,
+} from './support/armorcapture';
 import { writeArmorFixture } from './support/armorfixture';
 import { verifyFlushClearanceNegative } from './support/armorclearance';
 
@@ -58,6 +63,7 @@ assert.throws(() => verifyTexturePatches(plain, [['flat', 0, 0, 24, 36, 0.3]]), 
 
 verifyFlushClearanceNegative();
 const checkRigs = async () => {
+  await withGlbDir(verifyCrossRigNegatives);
   for (const [rig, set, clips] of [
     ['BipedRig', 'pair', ['walk', 'reach']],
     ['QuadrupedRig', 'herd', ['walk', 'gallop']],
