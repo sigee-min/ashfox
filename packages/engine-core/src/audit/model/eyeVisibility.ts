@@ -1,5 +1,5 @@
-import { eyeBoundsOverlap, indexEyeBounds } from './eyeBounds';
-import { largestSkullProjection, boneIsOrDescendsFrom } from './exprAudit';
+import { eyeBoundsOverlap, indexEyeBounds, indexRanges } from './eyeBounds';
+import { largestSkullProjection, indexSkulls, boneIsOrDescendsFrom } from './exprAudit';
 import type { AuditSceneGeometry } from './geometry';
 import { cross3, add3, dot3, scale3, sub3 } from '../../math/vec3';
 import { FACE_UV_WEIGHTS, faceTexelToLocal } from '../../model/faceTexel';
@@ -88,27 +88,60 @@ const planeBlocker = (
   };
 };
 
+interface Sweep {
+  readonly box: AuditObb;
+  readonly normal: Vec3;
+}
+
+// Intersect the interval of forward translations that can bring the source
+// bounds into each slab. Keep grazing contacts for the exact polygon test.
+const reachable = ({ box, normal }: Sweep, low: readonly number[], high: readonly number[]) => {
+  let near = 0,
+    far = Infinity;
+  for (const i of [0, 1, 2] as const) {
+    const pad = 1e-8 * Math.max(1, high[i]! - low[i]!, box.aabbMax[i] - box.aabbMin[i]);
+    const a = low[i]! - box.aabbMax[i] - pad,
+      b = high[i]! - box.aabbMin[i] + pad;
+    const speed = normal[i];
+    if (speed === 0) {
+      if (a > 0 || b < 0) return false;
+      continue;
+    }
+    near = Math.max(near, Math.min(a / speed, b / speed));
+    far = Math.min(far, Math.max(a / speed, b / speed));
+    if (near > far) return false;
+  }
+  return true;
+};
+
+interface EyeScene {
+  readonly parents: AuditSceneGeometry['boneParents'];
+  readonly skull: ReturnType<typeof indexSkulls>;
+  readonly visit: ReturnType<typeof indexRanges<AuditObb, Sweep>>;
+}
+export const indexEyeScene = (scene: AuditSceneGeometry): EyeScene => ({
+  parents: scene.boneParents,
+  skull: indexSkulls(scene),
+  visit: indexRanges<AuditObb, Sweep>(
+    scene.obbs.filter((o) => !o.isExpression),
+    ([0, 1, 2] as const).map((i) => [(o) => o.aabbMin[i], (o) => o.aabbMax[i], 1] as const),
+    reachable,
+  ),
+});
+
 // Project head solids into the outward view of the stamp, retaining model up.
-const stampSupport = (
-  box: AuditObb,
-  normal: Vec3,
-  model: CompiledModel,
-  scene: AuditSceneGeometry,
-) => {
+const stampSupport = (box: AuditObb, normal: Vec3, model: CompiledModel, scene: EyeScene) => {
   const owner =
-    model.faceRig?.heads.find((id) => boneIsOrDescendsFrom(box.parentId, id, scene.boneParents)) ??
+    model.faceRig?.heads.find((id) => boneIsOrDescendsFrom(box.parentId, id, scene.parents)) ??
     box.parentId;
   const length = Math.hypot(normal[0], normal[2]);
   const ax: Vec3 = [normal[2] / length, 0, -normal[0] / length];
   const ay: Vec3 = [(-normal[0] * normal[1]) / length, length, (-normal[2] * normal[1]) / length];
   const frame = { ...box, parentId: owner, ax, ay, az: normal };
-  const skull = largestSkullProjection(
-    frame,
-    // A root-only creature may bind the entire body to one joint. Only an
-    // explicit head joint identifies other pieces as part of the skull.
-    model.faceRig?.heads.length ? scene.obbs.filter((o) => !o.isPlane) : [box],
-    scene.boneParents,
-  );
+  // Without an explicit head the stamp is its own support.
+  const skull = model.faceRig?.heads.length
+    ? scene.skull(frame, box)
+    : largestSkullProjection(frame, [box], scene.parents);
   if (!skull) return;
   return {
     area: skull.area,
@@ -152,7 +185,7 @@ const project = (other: AuditObb, u: Vec3, v: Vec3, normal: Vec3) => {
 };
 
 const blockers = (
-  scene: AuditSceneGeometry,
+  scene: EyeScene,
   box: AuditObb,
   normal: Vec3,
   model: CompiledModel,
@@ -162,14 +195,16 @@ const blockers = (
   const u = cross3(normal, [0, 1, 0]);
   const v = cross3(normal, u);
   const source = project(box, u, v, normal);
-  const entries = [];
-  for (const o of scene.obbs) {
-    if (o === box || o.isExpression) continue;
+  const entries: Array<ReturnType<typeof project> & { hit: (point: Vec3) => boolean }> = [];
+  const sweep = { box, normal };
+  scene.visit(sweep, (o) => {
+    if (o === box || !reachable(sweep, o.aabbMin, o.aabbMax)) return false;
     const bounds = project(o, u, v, normal);
-    if (bounds.far < source.near || !eyeBoundsOverlap(source, bounds)) continue;
+    if (bounds.far < source.near || !eyeBoundsOverlap(source, bounds)) return false;
     const hit = exactBlocker(o, normal, model, lookup);
     if (hit) entries.push({ ...bounds, hit });
-  }
+    return false;
+  });
   const visit = indexEyeBounds(entries);
   return (point: Vec3) => {
     const x = dot3(point, u),
@@ -189,7 +224,7 @@ export const visibleTexel = (
   box: AuditObb,
   binding: AuditFaceBinding,
   model: CompiledModel,
-  scene: AuditSceneGeometry,
+  scene: EyeScene,
   lookup: RasterLookup,
 ) => {
   const side = binding.direction as CubeFaceDirection;

@@ -1,10 +1,11 @@
+import { isWetColumn } from './worldColumns';
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { fbm2d } from '../../../../compiler/world/noise';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 
 import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
-import { sampleOuterHeight, outerChunkSubSteps, oceanExtent } from './worldOceanBed';
+import { sampleOuterHeight, outerChunkSubSteps, oceanPadding } from './worldOceanBed';
 import { appendOceanTile } from './worldOceanMesh';
 import type { GreedyMeshBuffers } from './worldBuffer';
 
@@ -257,7 +258,7 @@ const emitOuterColumn = (
         ? SLOT_CLIFF
         : SLOT_DIRT;
   for (const seg of segs) emitStitchedWall(dst, seg, h, wallSlot);
-  if (waterY !== null && h <= sea) {
+  if (waterY !== null && isWetColumn(h, waterY)) {
     appendOceanTile(product, dst.water, x0, z0, step);
   }
 };
@@ -290,7 +291,7 @@ export const appendOuterHorizonRings = (product: WorldProduct, dst: OuterHorizon
   const hf = product.heightfield;
   const cs = hf.chunkSize;
   const half = hf.size * 0.5;
-  const padChunks = Math.max(1, Math.round((oceanExtent(hf) - half) / cs));
+  const padChunks = oceanPadding(hf);
   const minC = -padChunks;
   const maxC = hf.chunksPerAxis - 1 + padChunks;
   const waterY = product.source.terrain.edge === 'ocean' ? oceanSurface(hf.seaLevel) : null;

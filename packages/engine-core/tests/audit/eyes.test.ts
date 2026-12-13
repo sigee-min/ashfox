@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
-import { visibleTexel } from '../../src/audit/model/eyeVisibility';
+import { visibleTexel, indexEyeScene } from '../../src/audit/model/eyeVisibility';
 import {
   IDENTITY_TRANSFORM,
   type PlaneNode,
@@ -21,6 +21,10 @@ import {
   rayCounts,
   overlappingRays,
   queryComparisons,
+  buildWork,
+  boundsWork,
+  toneWork,
+  verifyTones,
 } from '../support/eyeprobe';
 import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
 import { eyeFailure } from '../../src/audit/model/eyeEvidence';
@@ -248,7 +252,7 @@ const probe = (
   const bytes = new Uint8Array(64).fill(hole === 'clear' ? 0 : 255);
   if (typeof hole === 'number') bytes[hole * 4 + 3] = 0;
   const raster = { width: 4, height: 4, rgba: sealCanonicalRgba(bytes) };
-  return visibleTexel(box, binding, { ...model, scene }, geometry, () => {
+  return visibleTexel(box, binding, { ...model, scene }, indexEyeScene(geometry), () => {
     onLookup();
     return raster;
   })!.visible;
@@ -480,3 +484,11 @@ for (const position of [
   })(0.5, 0.5);
 }
 assert.equal(requests, 0);
+
+const smallBuild = buildWork(model, head, 256);
+const largeBuild = buildWork(model, head, 512);
+assert.ok(largeBuild.cornersRead < smallBuild.cornersRead * 3);
+assert.ok(largeBuild.boxesRead < smallBuild.boxesRead * 3);
+assert.ok(boundsWork(2048) < 3 * boundsWork(1024));
+assert.ok(toneWork(512) < 3 * toneWork(256));
+verifyTones(model, head);
