@@ -1,6 +1,6 @@
 	var _vfx_presets: Dictionary
 	var _vfx_bins := {}
-	var _vfx_large := []
+	var _vfx_streams := []
 	var _vfx_layouts := {}
 	var _vfx_nodes := {}
 	var _vfx_texture: ImageTexture
@@ -91,21 +91,30 @@
 		var count := clampi(roundi(p.spawnRate * p.lifetime * item.rateScale * scale), 1, 256 if point else 512)
 		var bounds := AABB(pos, Vector3.ZERO if point else span)
 		var entry := {"row":row, "bounds":bounds, "count":count, "mask":int(item.stageMask), "preset":item.preset, "key":p.sprite + ":" + p.blend}
-		var first := _vfx_cell(bounds.position)
-		var last := _vfx_cell(bounds.end)
-		# Large authored surfaces must not expand into an unbounded grid.
-		if last.x - first.x > 3 or last.y - first.y > 3:
-			_vfx_large.append(entry)
-			return
+		_index_bounds(entry, bounds)
+
+	# Pad by the visibility radius once. Each emitter occupies at most four
+	# cells at one scale, so each eye finds it at most once.
+	func _index_bounds(entry: Dictionary, bounds: AABB) -> void:
+		var radius := float(_tier.ambientDistanceM)
+		var width := radius * 2.0
+		var reach := maxf(bounds.size.x, bounds.size.z) + width
+		while width < reach:
+			width = width * 2.0
+		if not _vfx_bins.has(width):
+			_vfx_bins[width] = {}
+		var bins: Dictionary = _vfx_bins[width]
+		var first := _vfx_cell(bounds.position, width, -radius)
+		var last := _vfx_cell(bounds.end, width, radius)
 		for x in range(first.x, last.x + 1):
 			for z in range(first.y, last.y + 1):
 				var cell := Vector2i(x, z)
-				if not _vfx_bins.has(cell):
-					_vfx_bins[cell] = []
-				_vfx_bins[cell].append(entry)
+				if not bins.has(cell):
+					bins[cell] = []
+				bins[cell].append(entry)
 
-	func _vfx_cell(pos: Vector3) -> Vector2i:
-		return Vector2i((Vector2(pos.x, pos.z) / float(_tier.ambientDistanceM)).floor())
+	func _vfx_cell(pos: Vector3, width: float, padding: float) -> Vector2i:
+		return Vector2i(floori((pos.x + padding) / width), floori((pos.z + padding) / width))
 
 	func _vfx_bucket(key: String, preset: Dictionary, weather: bool) -> MultiMeshInstance3D:
 		if _vfx_nodes.has(key):
@@ -155,54 +164,92 @@
 			_set_particle_param(mat, "wind", _weather_wind)
 		node.visible = true
 
-	func _ambient_demand(eye: Vector3, groups: Dictionary) -> Array:
-		var cell := _vfx_cell(eye)
-		var seen := {}
-		var stage := int(PARTICLE_STAGES.get(active_time_stage, PARTICLE_STAGES.all))
-		for x in range(-1, 2):
-			for z in range(-1, 2):
-				for entry in _vfx_bins.get(cell + Vector2i(x, z), []):
-					_consider_ambient(entry, stage, eye, groups, seen)
-		for entry in _vfx_large:
-			_consider_ambient(entry, stage, eye, groups, seen)
-		var demand := []
-		for group in groups.values():
-			demand.append(group.count)
-		return demand
+	# Packing establishes global point-first, then source order. Merge only
+	# the local streams in that order, before grouping by sprite and blend.
+	func _ambient_streams(eye: Vector3) -> void:
+		_vfx_streams.clear()
+		for width in _vfx_bins.keys():
+			var cell := _vfx_cell(eye, width, 0.0)
+			var bins: Dictionary = _vfx_bins[width]
+			if bins.has(cell):
+				var stream := {"entries":bins[cell], "cursor":0}
+				_vfx_streams.append(stream)
 
-	func _consider_ambient(entry: Dictionary, stage: int, eye: Vector3, groups: Dictionary, seen: Dictionary) -> void:
-		if seen.has(entry.row) or (entry.mask & stage) == 0:
-			return
-		seen[entry.row] = true
+	func _next_ambient() -> Dictionary:
+		var best := -1
+		var first := INF
+		for i in range(_vfx_streams.size()):
+			var stream: Dictionary = _vfx_streams[i]
+			if stream.cursor >= stream.entries.size():
+				continue
+			var candidate: Dictionary = stream.entries[stream.cursor]
+			if candidate.row < first:
+				first = float(candidate.row)
+				best = i
+		if best < 0:
+			return {}
+		var selected: Dictionary = _vfx_streams[best]
+		var entry: Dictionary = selected.entries[selected.cursor]
+		selected.cursor += 1
+		return entry
+
+	func _ambient_demand(eye: Vector3, stage: int, remaining: int, draws: int) -> Dictionary:
+		var groups := {}
+		var budget := {"particles":remaining, "draws":draws}
+		_ambient_streams(eye)
+		while budget.particles > 0 and draws > 0:
+			var entry := _next_ambient()
+			if entry.is_empty():
+				break
+			var fade := _ambient_fade(entry, stage, eye)
+			if fade <= 0.0:
+				continue
+			var new_bucket := not groups.has(entry.key)
+			var demand := maxi(1, roundi(entry.count * fade))
+			var count := ParticleBudget.allocate(budget, demand, new_bucket)
+			if count == 0:
+				continue
+			if new_bucket:
+				groups[entry.key] = {"preset":_vfx_presets[entry.preset], "rows":[], "count":0}
+			var group: Dictionary = groups[entry.key]
+			var row := Vector4(entry.row, count, fade, group.count)
+			group.rows.append(row)
+			group.count += count
+		return groups
+
+	func _ambient_fade(entry: Dictionary, stage: int, eye: Vector3) -> float:
+		if (entry.mask & stage) == 0:
+			return 0.0
 		var weather: String = AshfoxWorldWire.AMBIENT_RULES[entry.preset].weather
 		if weather != "" and active_weather != weather:
-			return
+			return 0.0
 		var box: AABB = entry.bounds
 		var distance := eye.distance_to(eye.clamp(box.position, box.end))
-		var fade := 1.0 - smoothstep(_tier.ambientDistanceM * PARTICLE_FADE, _tier.ambientDistanceM, distance)
-		if fade <= 0.0:
-			return
-		if not groups.has(entry.key):
-			groups[entry.key] = {"preset":_vfx_presets[entry.preset], "rows":[], "count":0}
-		var group: Dictionary = groups[entry.key]
-		var count := maxi(1, roundi(entry.count * fade))
-		group.rows.append(Vector3(entry.row, count, fade))
-		group.count += count
+		return 1.0 - smoothstep(_tier.ambientDistanceM * PARTICLE_FADE, _tier.ambientDistanceM, distance)
 
-	func _draw_ambient(key: String, group: Dictionary, count: int, eye: Vector3) -> void:
+	# Rows store texture index, allocated length, fade and bucket offset.
+	# Match by index so unchanged ranges survive earlier insertions/removals.
+	func _upload_ambient(mesh: MultiMesh, rows: Array, old: Array) -> void:
+		var previous := 0
+		for row in rows:
+			while previous < old.size() and old[previous].x < row.x:
+				previous += 1
+			var start := 0
+			if previous < old.size():
+				var prior: Vector4 = old[previous]
+				if prior.x == row.x and prior.z == row.z and prior.w == row.w:
+					start = int(prior.y)
+			for i in range(start, int(row.y)):
+				mesh.set_instance_custom_data(int(row.w) + i, Color(row.x, i, row.z, 0))
+
+	func _draw_ambient(key: String, group: Dictionary, eye: Vector3) -> void:
 		var node := _vfx_bucket(key, group.preset, false)
-		_prepare_bucket(node, count, eye)
-		var old: Dictionary = _vfx_layouts.get(key, {})
-		if old.get("count", 0) == count and old.rows == group.rows:
-			return
-		_vfx_layouts[key] = {"count":count, "rows":group.rows}
-		var cursor := 0
-		for row in group.rows:
-			for i in range(mini(row.y, count - cursor)):
-				node.multimesh.set_instance_custom_data(cursor, Color(row.x, i, row.z, 0))
-				cursor += 1
-			if cursor >= count:
-				break
+		var mesh := node.multimesh
+		# Growing the MultiMesh invalidates all existing instance data.
+		var old: Array = [] if mesh.instance_count < group.count else _vfx_layouts.get(key, [])
+		_prepare_bucket(node, group.count, eye)
+		_upload_ambient(mesh, group.rows, old)
+		_vfx_layouts[key] = group.rows
 
 	func update_ambient(dt: float, camera_pos: Vector3) -> void:
 		if _disposed or not root.is_inside_tree() or not is_finite(dt):
@@ -213,18 +260,14 @@
 		for node in _vfx_nodes.values():
 			node.visible = false
 		var plan := _draw_weather(eye)
-		var groups := {}
-		var counts := ParticleBudget.allocate(_ambient_demand(eye, groups), plan[2], plan[3])
+		var stage := int(PARTICLE_STAGES.get(active_time_stage, PARTICLE_STAGES.all))
+		var groups := _ambient_demand(eye, stage, plan[2], plan[3])
 		var particles: int = plan[0] + plan[1]
 		var draws := int(plan[0] > 0) + int(plan[1] > 0)
-		var i := 0
 		for key in groups:
-			var count: int = counts[i]
-			if count > 0:
-				_draw_ambient(key, groups[key], count, eye)
-				particles += count
-				draws += 1
-			i += 1
+			_draw_ambient(key, groups[key], eye)
+			particles += groups[key].count
+			draws += 1
 		_update_volume()
 		_vfx_stats = {"particles":particles, "drawCalls":draws, "precipitation":plan[0], "splashes":plan[1]}
 
@@ -237,7 +280,7 @@
 		_detach_volume()
 		_vfx_bins.clear()
 		_vfx_layouts.clear()
-		_vfx_large.clear()
+		_vfx_streams.clear()
 		_vfx_nodes.clear()
 		_vfx_shaders.clear()
 		_vfx_texture = null

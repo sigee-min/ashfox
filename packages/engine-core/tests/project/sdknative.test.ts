@@ -417,6 +417,10 @@ assert.deepEqual(
   ],
 );
 const budget = godotParticleBudget(gdRuntime);
+function allocateBuckets(demand: number[], remaining: number, draws: number) {
+  const available = { particles: remaining, draws };
+  return demand.map((wanted) => budget.allocate(available, wanted, true));
+}
 for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
   for (const rain of [true, false]) {
     for (const intensity of [0, 0.0001, 0.0002, 0.5, 1, 2]) {
@@ -440,7 +444,7 @@ for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
         Array(10).fill(65536),
         [0, remaining - 1, 0, 3],
       ]) {
-        const counts = budget.allocate(demand, remaining, draws);
+        const counts = allocateBuckets(demand, remaining, draws);
         assert.ok(counts.every((n, i) => n >= 0 && n <= demand[i]!));
         const total = counts.reduce((a, b) => a + b, weather);
         const calls = counts.filter(Boolean).length + Number(drops > 0) + Number(splash > 0);
@@ -451,16 +455,13 @@ for (const tier of Object.values(LOOK_QUALITY_TIERS)) {
     }
   }
 }
-assert.deepEqual(budget.allocate([0, 123, 500, 20], 256, 3), [0, 123, 133, 0]);
+assert.deepEqual(allocateBuckets([0, 123, 500, 20], 256, 3), [0, 123, 133, 0]);
 assert.match(
   gdRuntime,
   /w.update_point_lights\(cam_pos, _frame_index, forward\)\s+w.update_ambient\(dt, cam_pos\)/,
 );
 assert.match(gdRuntime, /_ambient_error\(state.life\)/);
-assert.match(
-  gdRuntime,
-  /ParticleBudget.allocate\(_ambient_demand\(eye, groups\), plan\[2\], plan\[3\]\)/,
-);
+assert.match(gdRuntime, /_ambient_demand\(eye, stage, plan\[2\], plan\[3\]\)/);
 assert.match(gdRuntime, /mesh.visible_instance_count = count/);
 assert.match(gdRuntime, /if _tier.ambientLit:\s+_track_point_receiver\(mat\)/);
 assert.doesNotMatch(gdRuntime, /GPUParticles3D/);
