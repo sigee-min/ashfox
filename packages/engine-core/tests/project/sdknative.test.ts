@@ -373,6 +373,27 @@ assert.match(gdBody('unbind_actor'), /_release_actor_mesh\(mi\)/);
 assert.match(gdBody('_release_actor_mesh'), /_release_actor_variant\(entry\)/);
 assert.match(gdBody('_release_actor_variant'), /_receivers.erase\(mat\)[\s\S]+"point_faces", null/);
 
+assert.match(
+  gdBody('_actor_meshes'),
+  /return _actor_discovery\[actor\].meshes[\s\S]+child_order_changed.connect\(invalidate\)/,
+);
+assert.match(
+  gdBody('_forget_actor_meshes'),
+  /child_order_changed.disconnect[\s\S]+_actor_discovery.erase/,
+);
+assert.match(gdBody('unbind_actor'), /_forget_actor_meshes\(actor\)/);
+assert.match(gdBody('_prepare_scatter_instance_node'), /target.cast_shadow = source.cast_shadow/);
+assert.match(
+  gdBody('_sync_batch'),
+  /proxy.multimesh = source.multimesh[\s\S]+_schedule.invalidate\(bounds, frame\)/,
+);
+assert.match(
+  gdBody('_consider_caster'),
+  /SHADOW_CASTING_SETTING_OFF[\s\S]+not _in_reach[\s\S]+_drop_proxy[\s\S]+_sync_batch[\s\S]+_sync_caster/,
+);
+assert.match(gdBody('_hits_cube'), /PointSchedule.face_mask\(cube.position, cube.radius, bounds\)/);
+assert.doesNotMatch(gdBody('_in_reach'), /append|_sync_deformation|proxy\./);
+
 // A bone moves from +X toward +Y without changing the mesh or world transform.
 // Both the old silhouette and the expanded pose must reach the face scheduler.
 assert.match(gdBody('_caster_pose'), /rig.get_bone_global_pose\(bone\) \* skin.get_bind_pose\(i\)/);

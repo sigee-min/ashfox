@@ -33,8 +33,13 @@
 			if not active.get(id, false):
 				_schedule.cubes.erase(id)
 
-	func _register_caster(mesh: MeshInstance3D) -> int:
-		if _tier.shadowedPointLights == 0 or _bins.is_empty() or not mesh.mesh:
+	func _has_geometry(mesh: GeometryInstance3D) -> bool:
+		if mesh is MultiMeshInstance3D:
+			return mesh.multimesh != null and mesh.multimesh.mesh != null
+		return mesh is MeshInstance3D and mesh.mesh != null
+
+	func _register_caster(mesh: GeometryInstance3D) -> int:
+		if _tier.shadowedPointLights == 0 or _bins.is_empty() or not _has_geometry(mesh):
 			return 0
 		var id := mesh.get_instance_id()
 		if not _casters.has(id):
@@ -46,21 +51,37 @@
 			_drop_proxy(_casters[id], _point_frame)
 			_casters.erase(id)
 
-	# The depth viewport shares the scene tree. Resolve the live skeleton from
-	# the proxy's location so both instances use the same animated bones.
-	func _caster_pose(source: MeshInstance3D, rig: Skeleton3D) -> Array[Transform3D]:
-		var pose: Array[Transform3D] = []
-		var skin := source.skin
+	func _caster_pose(skin: Skin, rig: Skeleton3D, i: int) -> Transform3D:
 		if skin == null:
-			for bone in range(rig.get_bone_count()):
-				pose.append(rig.get_bone_global_pose(bone) * rig.get_bone_global_rest(bone).affine_inverse())
-			return pose
-		for i in range(skin.get_bind_count()):
-			var name := skin.get_bind_name(i)
-			var bone := rig.find_bone(name) if not name.is_empty() else skin.get_bind_bone(i)
-			if bone >= 0 and bone < rig.get_bone_count():
-				pose.append(rig.get_bone_global_pose(bone) * skin.get_bind_pose(i))
-		return pose
+			return rig.get_bone_global_pose(i) * rig.get_bone_global_rest(i).affine_inverse()
+		var name := skin.get_bind_name(i)
+		var bone := rig.find_bone(name) if not name.is_empty() else skin.get_bind_bone(i)
+		if bone >= 0 and bone < rig.get_bone_count():
+			return rig.get_bone_global_pose(bone) * skin.get_bind_pose(i)
+		return Transform3D.IDENTITY
+
+	func _hits_cube(bounds: AABB) -> bool:
+		for id in _schedule.cubes:
+			var cube: Dictionary = _schedule.cubes[id]
+			if PointSchedule.face_mask(cube.position, cube.radius, bounds) != 0:
+				return true
+		return false
+
+	# A rest box alone cannot exclude an animated caster. Bound the live
+	# skin without materializing a pose array or touching a depth proxy.
+	func _in_reach(source: GeometryInstance3D, local_bounds: AABB, bounds: AABB) -> bool:
+		if _hits_cube(bounds):
+			return true
+		if not source is MeshInstance3D:
+			return false
+		var rig := source.get_node_or_null(source.skeleton) as Skeleton3D
+		if rig == null:
+			return false
+		var skin: Skin = source.skin
+		var xf := source.global_transform
+		for i in range(skin.get_bind_count() if skin else rig.get_bone_count()):
+			bounds = bounds.merge(xf * _caster_pose(skin, rig, i) * local_bounds)
+		return _hits_cube(bounds)
 
 	func _sync_deformation(entry: Dictionary, source: MeshInstance3D, proxy: MeshInstance3D) -> bool:
 		var rig := source.get_node_or_null(source.skeleton) as Skeleton3D
@@ -70,7 +91,10 @@
 			proxy.skin = source.skin
 			proxy.skeleton = path
 		if rig != null:
-			var pose := _caster_pose(source, rig)
+			var pose: Array[Transform3D] = []
+			var skin := source.skin
+			for i in range(skin.get_bind_count() if skin else rig.get_bone_count()):
+				pose.append(_caster_pose(skin, rig, i))
 			if entry.get("pose") != pose:
 				entry.pose = pose
 				changed = true
@@ -83,20 +107,44 @@
 				changed = true
 		return changed
 
-	func _sync_caster(entry: Dictionary, focus: Vector3, frame: int) -> void:
-		var source: MeshInstance3D = entry.source
-		if source.mesh == null:
+	func _consider_caster(entry: Dictionary, focus: Vector3, frame: int) -> void:
+		var source: GeometryInstance3D = entry.source
+		if not _has_geometry(source) or not source.is_visible_in_tree() or source.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 			_drop_proxy(entry, frame)
 			return
 		var local_bounds := source.get_aabb()
+		if source.custom_aabb != AABB():
+			local_bounds = source.custom_aabb if source is MultiMeshInstance3D else local_bounds.merge(source.custom_aabb)
 		var bounds := source.global_transform * local_bounds
 		var dist := focus.distance_to(bounds.get_center())
-		var visible := source.is_visible_in_tree() and source.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		visible = visible and dist >= source.visibility_range_begin and (source.visibility_range_end <= 0 or dist < source.visibility_range_end)
-		var proxy: MeshInstance3D = entry.proxy
-		if not visible:
+		var visible := dist >= source.visibility_range_begin and (source.visibility_range_end <= 0 or dist < source.visibility_range_end)
+		if not visible or not _in_reach(source, local_bounds, bounds):
 			_drop_proxy(entry, frame)
+		elif source is MultiMeshInstance3D:
+			_sync_batch(entry, source, bounds, frame)
+		else:
+			_sync_caster(entry, local_bounds, bounds, frame)
+
+	func _sync_batch(entry: Dictionary, source: MultiMeshInstance3D, bounds: AABB, frame: int) -> void:
+		var proxy: MultiMeshInstance3D = entry.proxy
+		if proxy == null:
+			proxy = MultiMeshInstance3D.new()
+			proxy.material_override = _depth_material
+			_depth_root.add_child(proxy)
+			entry.proxy = proxy
+		elif proxy.multimesh == source.multimesh and proxy.global_transform == source.global_transform and entry.bounds == bounds:
 			return
+		else:
+			_schedule.invalidate(entry.bounds, frame)
+		proxy.multimesh = source.multimesh
+		proxy.custom_aabb = source.custom_aabb
+		proxy.global_transform = source.global_transform
+		entry.bounds = bounds
+		_schedule.invalidate(bounds, frame)
+
+	func _sync_caster(entry: Dictionary, local_bounds: AABB, bounds: AABB, frame: int) -> void:
+		var source: MeshInstance3D = entry.source
+		var proxy: MeshInstance3D = entry.proxy
 		var created := proxy == null
 		if created:
 			proxy = MeshInstance3D.new()

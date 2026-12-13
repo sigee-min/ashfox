@@ -27,7 +27,7 @@
 				if not is_instance_valid(entry.source) or not entry.source.is_inside_tree():
 					_release_caster(id)
 				else:
-					_sync_caster(entry, focus, frame)
+					_consider_caster(entry, focus, frame)
 			for job in _schedule.plan(frame, _tier.pointShadowFacesPerFrame):
 				_submit_face(job)
 				_schedule.complete(job, frame)

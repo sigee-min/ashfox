@@ -87,7 +87,11 @@
 		mm.visible_instance_count = -1
 		# CPU-owned upload buffer avoids GPU readback (also on headless hosts).
 		var buffer := PackedFloat32Array()
+		var bounds := AABB()
+		var local_bounds := mm.mesh.get_aabb()
 		for xf: Transform3D in transforms:
+			var box := xf * local_bounds
+			bounds = box if buffer.is_empty() else bounds.merge(box)
 			var exposure := _scatter_probe(node.global_transform * xf)
 			buffer.append_array(PackedFloat32Array([
 				xf.basis.x.x, xf.basis.y.x, xf.basis.z.x, xf.origin.x,
@@ -96,6 +100,7 @@
 				exposure, 0.0, 0.0, 0.0,
 			]))
 		mm.buffer = buffer
+		node.custom_aabb = bounds
 		node.set_meta("ashfox_scatter_buffer", buffer)
 		node.remove_meta("ashfox_instance_transforms")
 		node.multimesh = mm
@@ -124,11 +129,12 @@
 		var stack: Array = [scope]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D:
-				var mi := cur as MeshInstance3D
-				var caster_id := _register_caster(mi)
+			if cur is MeshInstance3D or (cur is MultiMeshInstance3D and _is_instanced_scatter(cur, scope)):
+				var caster_id := _register_caster(cur as GeometryInstance3D)
 				if caster_id != 0:
 					caster_ids.append(caster_id)
+			if cur is MeshInstance3D:
+				var mi := cur as MeshInstance3D
 				if _is_under_interior_props(cur, scope):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					(cur as GeometryInstance3D).visibility_range_end = AshfoxWorldBatch.INTERIOR_CULL_DIST_M
@@ -232,6 +238,7 @@
 			actor.tree_exiting.disconnect(unbind_actor.bind(actor))
 			for mi in _actor_meshes(actor):
 				_release_actor_mesh(mi)
+			_forget_actor_meshes(actor)
 
 	func sync_actor_wet_exposure(actor: Node3D) -> float:
 		if actor == null or not is_instance_valid(actor):
@@ -254,17 +261,40 @@
 		for entry in owned.values():
 			_release_actor_variant(entry)
 
+	# Only cache bound actors. A child list change at any depth invalidates
+	# discovery synchronously, including reparenting between paired updates.
+	var _actor_discovery := {}
+
+	func _forget_actor_meshes(actor: Node3D) -> void:
+		if not _actor_discovery.has(actor):
+			return
+		var invalidate := _forget_actor_meshes.bind(actor)
+		for node: Node in _actor_discovery[actor].nodes:
+			if is_instance_valid(node) and node.child_order_changed.is_connected(invalidate):
+				node.child_order_changed.disconnect(invalidate)
+		_actor_discovery.erase(actor)
+
 	func _actor_meshes(actor: Node3D) -> Array[MeshInstance3D]:
+		if _actor_discovery.has(actor):
+			return _actor_discovery[actor].meshes
+		var cache: bool = actor is AshfoxActor and actor._wet_world == self
+		var nodes: Array[Node] = []
+		var invalidate := _forget_actor_meshes.bind(actor)
 		var meshes: Array[MeshInstance3D] = []
 		var stack: Array = [actor]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
 			if cur != actor and cur is AshfoxActor:
 				continue
+			if cache:
+				nodes.append(cur)
+				cur.child_order_changed.connect(invalidate)
 			if cur is MeshInstance3D:
 				meshes.append(cur)
 			for ch in cur.get_children():
 				stack.append(ch)
+		if cache:
+			_actor_discovery[actor] = {"nodes": nodes, "meshes": meshes}
 		return meshes
 
 	func sync_dynamic_wet_exposure() -> void:
