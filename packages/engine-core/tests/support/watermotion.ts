@@ -10,7 +10,7 @@ const sdk = (file: string) =>
 const core = sdk('shader-core/waterMotion.core.glsl');
 const close = (a: readonly number[], b: readonly number[]) =>
   a.forEach((x, i) => assert.ok(Math.abs(x - b[i]!) < 1e-7, `${x} vs ${b[i]}`));
-const reference: GlbWaterVertex = {
+export const reference: GlbWaterVertex = {
   x: -17,
   y: 0.88,
   z: 35,

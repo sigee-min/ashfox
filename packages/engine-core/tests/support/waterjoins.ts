@@ -240,3 +240,19 @@ const checkSwaps = () => {
   }
 };
 checkSwaps();
+
+// The native render probes swap decoded samples while keeping the LOD0 oracle fixed.
+export const seamSamples = [-8, -32].flatMap((z) => {
+  const reference = pick(z);
+  return [chunks[0]![0]!, chunks[1]![1]!, chunks[1]![2]!, far, chunks[1]![0]!].map(
+    (part, index) => {
+      const vertex = part.vertices.find((v) => Math.hypot(v.x, v.z - z) < 1e-6);
+      assert.ok(vertex);
+      return {
+        label: z + '/' + ['west', 'east1', 'east2', 'horizon', 'east0'][index],
+        vertex,
+        reference,
+      };
+    },
+  );
+});
