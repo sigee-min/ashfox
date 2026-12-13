@@ -376,9 +376,12 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 		if has_cam:
 			w.update_collider_ring(cam_pos)
 			w.update_point_lights(cam_pos, _frame_index)
+			w.update_ambient(dt, cam_pos)
 	_frame_index += 1
 
 # @ashfox:runtime_nodes
+
+# @ashfox:ambient-types
 
 # @ashfox:point-schedule
 
@@ -393,6 +396,8 @@ func update(dt: float, camera_or_pos: Variant = null) -> void:
 # @ashfox:world_materials
 
 # @ashfox:world_chunks
+
+# @ashfox:ambient-runtime
 
 # @ashfox:world_queries
 
@@ -417,5 +422,6 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 	var handle := AshfoxWorldHandle.new(data, base_dir, self)
 	handle.life_models = models
 	handle._initialize_look(quality)
+	handle._index_ambient()
 	_worlds.append(handle)
 	return handle

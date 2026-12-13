@@ -50,6 +50,8 @@ const ADOPTION_PATH = 'packages/library/sdk/spec/adoption.json';
  * fails the gate instead of silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
+  'packages/library/sdk/godot/adapters/v4/shaders/particles.gdshader': ['noise', 'particles'],
+  'packages/library/sdk/godot/adapters/v4/shaders/volume.glsl': ['volume'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureAdapt.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldDofLens.glsl': ['camera'],

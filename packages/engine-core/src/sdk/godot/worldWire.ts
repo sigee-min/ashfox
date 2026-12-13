@@ -10,6 +10,10 @@ import {
   LOOK_GRADE_WIRE,
   LOOK_BLOOM_WIRE,
 } from '../../../../../packages/library/sdk/spec/lookWire';
+import {
+  WORLD_AMBIENT_PRESET_WIRE,
+  WORLD_AMBIENT_EMITTER_WIRE,
+} from '../../../../../packages/library/sdk/spec/ambientWire';
 import { readSdkCoreFile } from '../library';
 import {
   extractMarkedSection,
@@ -39,6 +43,8 @@ const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   HeightBin: 'HEIGHT_BIN',
   Chunk: 'CHUNK',
   Life: 'LIFE',
+  AmbientPreset: 'AMBIENT_PRESET',
+  AmbientEmitter: 'AMBIENT_EMITTER',
   Ambience: 'AMBIENCE',
   AmbienceEmitter: 'EMITTER',
   AmbienceEnclosure: 'ENCLOSURE',
@@ -100,7 +106,7 @@ const buildMainGodotWire = (): string =>
         'world wire in world_wire.gd',
       ),
       '\t# @ashfox:world-wire-rules',
-      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
+      `${buildGodotWireRules([...worldWireTables(), ...tableRows({ AmbientPreset: WORLD_AMBIENT_PRESET_WIRE, AmbientEmitter: WORLD_AMBIENT_EMITTER_WIRE }), ...tableRows({ WORLD_ATMOSPHERE: WORLD_ATMOSPHERE_WIRE, RESOLVED_LOOK: RESOLVED_LOOK_WIRE, LOOK_SKY: LOOK_SKY_WIRE, LOOK_SUN: LOOK_SUN_WIRE, LOOK_BOUNCE: LOOK_BOUNCE_WIRE, LOOK_FOG: LOOK_FOG_WIRE, LOOK_CLOUDS: LOOK_CLOUDS_WIRE, LOOK_VALLEY_MIST: LOOK_VALLEY_MIST_WIRE, LOOK_GRADE: LOOK_GRADE_WIRE, LOOK_BLOOM: LOOK_BLOOM_WIRE })])}\n\tconst TIME_STAGES := ${JSON.stringify(worldWireTimeStages())}`,
       'world_wire.gd',
     ),
     '\t# @ashfox:game-wire-rules',

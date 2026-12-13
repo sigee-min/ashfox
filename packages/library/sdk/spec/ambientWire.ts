@@ -9,7 +9,7 @@ import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 
 /** Closed key set of one `worldState.life.ambientPresets[id]` entry. */
-const WORLD_AMBIENT_PRESET_WIRE = {
+export const WORLD_AMBIENT_PRESET_WIRE = {
   spawnRate: wireRequired('positive'),
   lifetime: wireRequired('positive'),
   sizeStart: wireRequired('nonneg'),
@@ -30,7 +30,7 @@ const WORLD_AMBIENT_PRESET_WIRE = {
 } as const satisfies WireTable;
 
 /** Closed key set of one `worldState.life.ambientEmitters[]` entry. */
-const WORLD_AMBIENT_EMITTER_WIRE = {
+export const WORLD_AMBIENT_EMITTER_WIRE = {
   preset: wireRequired('enum', AMBIENT_PRESET_IDS),
   shape: wireRequired('enum', AMBIENT_EMITTER_SHAPES),
   position: wireOptional('vec3'),

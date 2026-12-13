@@ -267,6 +267,7 @@
 				unbind_actor(a)
 				a.queue_free()
 		_bound_actors.clear()
+		_dispose_ambient()
 		_dispose_points()
 		_shelter_grids.clear()
 		_shore_tex = null

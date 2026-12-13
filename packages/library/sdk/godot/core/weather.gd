@@ -6,12 +6,21 @@
 				return s
 		return {}
 
+	var _precip_kind := "none"
+	var _snow := 0.0
+	var _snow_target := 0.0
+	var _weather_wind := Vector2(0.7, 0.3)
+
 	func set_weather(preset: String) -> Dictionary:
 		for w in manifest.get("worldState", {}).get("weatherPresets", []):
 			if str(w.get("preset", "")) == preset:
 				active_weather = preset
-				var precip: float = float(w.get("precipIntensity", 0.0))
-				_wet_target_rain = clampf(precip if precip > 0.0 else 1.0, 0.0, 1.0) if preset == "rain" else 0.0
+				var precip := clampf(float(w.get("precipIntensity", 1.0)), 0.0, 1.0)
+				var kind: String = w.get("precipKind", "snow" if preset == "snowstorm" else preset)
+				_precip_kind = kind
+				_wet_target_rain = precip if kind == "rain" else 0.0
+				_snow_target = precip if kind == "snow" else 0.0
+				_weather_wind = Vector2(0.7, 0.3) * float(w.get("windSpeed", 1.0))
 				_apply_atmosphere_stage()
 				_push_wetness_params()
 				return w
@@ -75,6 +84,7 @@
 	func update_wetness(dt: float) -> Dictionary:
 		if _disposed or dt <= 0.0 or is_nan(dt) or is_inf(dt):
 			return get_wetness()
+		_snow = _snow_target + (_snow - _snow_target) * exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC)
 		var steps: int = mini(2048, maxi(1, int(ceil(dt / 0.25))))
 		var h: float = dt / float(steps)
 		var r0: float = _wet_rain_intensity

@@ -234,3 +234,23 @@ export function godotSchedule(runtime: string) {
     fade(id: number, frame: number): number;
   };
 }
+
+/** Execute the generated budget through the same GDScript subset as the shadow scheduler. */
+export function godotParticleBudget(runtime: string) {
+  const block = /^class ParticleBudget:\n([\s\S]*?)^class /m.exec(runtime);
+  assert.ok(block);
+  const source = transpileClass('ParticleBudget', block[1]!.split('\n'));
+  const primitives = {
+    ...bindings,
+    mini: Math.min,
+    roundi: Math.round,
+    floori: Math.floor,
+    clampi: (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n)),
+  };
+  return new Function(...Object.keys(primitives), source + '\nreturn ParticleBudget;')(
+    ...Object.values(primitives),
+  ) as {
+    reserve(tier: object, intensity: number, rain: boolean): [number, number, number, number];
+    allocate(demand: number[], remaining: number, draws: number): number[];
+  };
+}
