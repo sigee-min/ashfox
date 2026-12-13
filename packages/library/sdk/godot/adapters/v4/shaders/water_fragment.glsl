@@ -34,6 +34,7 @@ float waterUnderwaterRays(vec2 surfaceXZ, float time, float sunY, float clearSky
   return ashfoxWaterCausticPattern(surfaceXZ, time, 1.0) * daylight * clearSkyGate * strength;
 }
 
+// @ashfox:ripple-start
 vec3 sampleRipple(vec2 uv, float gain) {
   if (uHasRippleMap > 0.5) {
     vec3 m = texture(ripple_map, uv).xyz * 2.0 - 1.0;
@@ -46,6 +47,7 @@ vec3 sampleRipple(vec2 uv, float gain) {
   return normalize(vec3((hL - hR) * gain * 0.55, 1.0, (hD - hU) * gain * 0.55));
 }
 
+// @ashfox:ripple-end
 vec3 sampleSkyFallback(vec3 dir, vec3 sunDir) {
   float h = clamp(dir.y, 0.0, 1.0);
   vec3 skyCol = mix(horizon_color, sky_color, pow(h, 0.55));
@@ -77,6 +79,7 @@ void fragment() {
   float dist = length(toCam);
   vec3 V = dist > 0.001 ? toCam / dist : vec3(0.0, 1.0, 0.0);
   vec3 L = normalize(sun_dir);
+// @ashfox:surface-start
   vec3 surfN = normalize(v_world_norm);
   float isVert = 1.0 - abs(surfN.y);
 
@@ -130,6 +133,7 @@ void fragment() {
     N = normalize(mix(N, rainRipN, clamp(rainMask * 0.48, 0.0, 0.48)));
   }
 
+// @ashfox:surface-end
   float contactDepthM = max(centerSceneZ - vViewZ, 0.0);
   float thickness = PROJECTION_MATRIX[3][3] == 1.0 ? contactDepthM : contactDepthM * dist / vViewZ;
   vec2 offset = ashfoxWaterRefractOffset(tangN, thickness, refraction * mix(1.0, 0.75, fallMask), 24.0);
@@ -216,6 +220,4 @@ void fragment() {
 
   col = softShoulderCap(col);
   ALBEDO = ashfoxWaterSceneComposite(col, texture(screen_texture, SCREEN_UV).rgb, alpha);
-  NORMAL = normalize(mat3(VIEW_MATRIX) * N);
-  ROUGHNESS = ggx_roughness;
 }

@@ -136,6 +136,31 @@ class AshfoxWorldHandle:
 
 	# @ashfox:water-grid
 
+	var _water_surfaces: Dictionary = {}
+
+	func _sync_water_receivers() -> void:
+		if _ssr == null:
+			return
+		var current: Dictionary = {}
+		var visible: Array[WaterSurface] = []
+		for source in _water_meshes:
+			if not is_instance_valid(source) or not source.is_inside_tree():
+				continue
+			for surface in range(_surface_count(source)):
+				var sm: ShaderMaterial = source.get_active_material(surface) as ShaderMaterial
+				if sm == null or sm.get_shader_parameter("ggx_roughness") == null:
+					continue
+				var key: String = "%d/%d" % [source.get_instance_id(), surface]
+				var entry: WaterSurface = _water_surfaces.get(key)
+				if entry == null or entry.mesh != source.mesh or entry.material != sm or entry.transform != source.global_transform:
+					entry = WaterSurface.new(source, surface, sm)
+				current[key] = entry
+				if entry.count > 0 and source.is_visible_in_tree():
+					visible.append(entry)
+		_water_surfaces = current
+		var clock: Vector3 = Vector3(_motion_seconds(), _wet_rain_intensity, _wet_ripple_time)
+		RenderingServer.call_on_render_thread(_ssr.sync.bind(visible, clock))
+
 	var _ssr: WaterSsr
 	var _ssr_stack: Compositor
 
@@ -145,8 +170,10 @@ class AshfoxWorldHandle:
 		var effects := _ssr_stack.compositor_effects
 		effects.erase(_ssr)
 		_ssr_stack.compositor_effects = effects
+		RenderingServer.frame_pre_draw.disconnect(_sync_water_receivers)
 		_ssr.enabled = false
 		RenderingServer.call_on_render_thread(_ssr.release)
+		_water_surfaces.clear()
 		_ssr = null
 		_ssr_stack = null
 
@@ -162,6 +189,8 @@ class AshfoxWorldHandle:
 		_ssr_stack = _world_env.compositor
 		_ssr = WaterSsr.new()
 		_ssr.tier = _tier
+		# Snapshot after all water, weather and transform updates for this frame.
+		RenderingServer.frame_pre_draw.connect(_sync_water_receivers)
 		var effects := _ssr_stack.compositor_effects
 		effects.push_front(_ssr)
 		_ssr_stack.compositor_effects = effects

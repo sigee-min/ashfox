@@ -49,6 +49,12 @@ for (const token of [
   '_bind_ssr(env)',
   'env.ssr_enabled = false',
   'needs_normal_roughness = true',
+  'RenderingServer.frame_pre_draw.connect(_sync_water_receivers)',
+  'RenderingServer.frame_pre_draw.disconnect(_sync_water_receivers)',
+  'rd.free_rid(surfaces[entry])',
+  'rd.free_rid(receiver)',
+  'rd.free_rid(repeat_sampler)',
+  'rd.free_rid(frame)',
   'EFFECT_CALLBACK_TYPE_POST_TRANSPARENT',
   '_tier.ssrScale <= 0',
   'plan.sizes.back() != size',
@@ -64,11 +70,56 @@ for (const token of [
   'reduceDepth(pixel, params.stage)',
   'tracePixel(pixel)',
   'src.rgb += weight * upsample',
-  'ashfoxSsrReceiverWeight(roughness, dot(normal, params.viewUp.xyz))',
+  'ashfoxSsrReceiverWeight(roughness, dot(normal, viewUp))',
+  'decodeReceiver(textureLod(normalRoughness, uv, 0.0), params.viewUp.xyz)',
+  'vec4 surface = receiver(uv)',
+  'float weight = receiver(uv).w',
   'i < params.iterations',
   'i < params.refine',
 ])
   assert.ok(compute.includes(token), token);
+// Replay the generated depth test, RGBA8 attachment write, and Forward+ decode.
+const receiver = emitted('SSR_RECEIVER');
+const water = emitted('WATER_SHADER');
+assert.ok(water.includes('hint_depth_texture') && water.includes('depth_draw_always'));
+assert.ok(!water.includes('depth_prepass_alpha'));
+assert.ok(receiver.includes('imageStore(receivers, pixel, waterReceiver(normal, ggx_roughness))'));
+assert.ok(
+  receiver.includes(
+    'if (!visibleWater(z, texelFetch(depthBuffer, pixel, 0).r, fwidth(z))) discard',
+  ),
+);
+assert.ok(runtime.includes('surfaces[entry], depth, ripple, normals'));
+assert.match(
+  runtime,
+  /_draw_water\(depth, normals,[^\n]+\n\s*var bindings: RID = _bindings\(shader, \[buffers.get_color_layer\(view\), depth, normals,/,
+);
+for (const tag of ['sky', 'displace', 'ripple', 'surface']) {
+  const block = water
+    .split('// @ashfox:' + tag + '-start')[1]!
+    .split('// @ashfox:' + tag + '-end')[0]!;
+  assert.ok(receiver.includes(block.trim()), tag);
+}
+const builtins = { vec4: (...args: (number | readonly number[])[]) => args.flat() };
+const selectReceiver = (sceneZ: number, roughness: number) => {
+  // Upward bed, roughness 1, packed as in Forward+.
+  let sample: readonly number[] = [0.5, 1, 0.5, 127 / 255];
+  if (evaluateKernel(receiver, 'visibleWater', [0.6, sceneZ, 0])) {
+    const encoded = evaluateKernel(receiver, 'waterReceiver', [[0.6, 0.8, 0], roughness], builtins);
+    assert.ok(Array.isArray(encoded));
+    sample = encoded.map((channel: number) => Math.round(channel * 255) / 255);
+  }
+  const surface = evaluateKernel(compute, 'decodeReceiver', [sample, [0, 1, 0]], builtins);
+  assert.ok(Array.isArray(surface));
+  return surface;
+};
+const smooth = selectReceiver(0.6, 0.06);
+// RGBA8 encodes the normal as (204, 230, 128), so decode before comparing.
+const expectedNormal = new THREE.Vector3(153, 205, 1).normalize();
+assert.ok(expectedNormal.distanceTo(new THREE.Vector3(smooth[0], smooth[1], smooth[2])) <= 1e-4);
+assert.equal(smooth[3], 1);
+assert.equal(selectReceiver(0.7, 0.06)[3], 0);
+assert.equal(selectReceiver(0.6, 0.5)[3], 0);
 for (const [uv, dz, depth, facing, golden] of [
   [[0.5, 0.5], 0, 10, 1, 1],
   [[0.08, 0.5], 0.06, 10, 0.125, 0.125],
@@ -77,7 +128,8 @@ for (const [uv, dz, depth, facing, golden] of [
   [[0.5, 0.5], 0, 1, -1, 0],
 ] as const) {
   for (const source of [adapter, compute]) {
-    const actual = Number(evaluateKernel(source, 'ashfoxSsrConfidence', [uv, dz, depth, facing]));
+    const actual =
+      smooth[3] * Number(evaluateKernel(source, 'ashfoxSsrConfidence', [uv, dz, depth, facing]));
     assert.ok(Math.abs(actual - golden) <= 1e-4);
   }
 }

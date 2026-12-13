@@ -86,12 +86,15 @@ vec3 viewPoint(vec3 p) {
   return h.xyz / h.w;
 }
 
-vec4 receiver(vec2 uv) {
-  vec4 packedNR = textureLod(normalRoughness, uv, 0.0);
+vec4 decodeReceiver(vec4 packedNR, vec3 viewUp) {
   vec3 normal = normalize(packedNR.xyz * 2.0 - 1.0);
   // Forward+ folds the material flag into the high half of the roughness channel.
   float roughness = min(packedNR.a, 1.0 - packedNR.a) * (255.0 / 127.0);
-  return vec4(normal, ashfoxSsrReceiverWeight(roughness, dot(normal, params.viewUp.xyz)));
+  return vec4(normal, ashfoxSsrReceiverWeight(roughness, dot(normal, viewUp)));
+}
+
+vec4 receiver(vec2 uv) {
+  return decodeReceiver(textureLod(normalRoughness, uv, 0.0), params.viewUp.xyz);
 }
 
 vec3 projectPoint(vec3 p) {

@@ -45,6 +45,7 @@ varying float v_sky_access;
 varying float v_sky_exposure;
 varying vec4 vAshfoxAerial;
 
+// @ashfox:sky-start
 float ashfox_water_sky_access(vec3 wp) {
 	if (sub_opening_count < 0.5 || sub_zone_count < 0.5) {
 		return 1.0;
@@ -75,6 +76,7 @@ float ashfox_water_sky_access(vec3 wp) {
 	return clamp(exp(-min_d / 11.0), 0.03, 1.0);
 }
 
+// @ashfox:sky-end
 // @ashfox:generated-start waterMotion
 // Generated from packages/library/sdk/shader-core/waterMotion.core.glsl (gdshader); do not edit.
 // XZ in glTF world metres. Projection (1,0,0) selects displacement,
@@ -455,8 +457,10 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 wn = normalize(MODEL_NORMAL_MATRIX * NORMAL);
+// @ashfox:displace-start
 	vec3 disp = ashfoxWaterMotion(wp.xz, CUSTOM1.xy, CUSTOM1.z, CUSTOM2.zw, vec3(CUSTOM2.xy, CUSTOM1.w), water_time, vec3(1.0, 0.0, 0.0));
 	wn = ashfoxWaterNormal(wn, wp.xz, CUSTOM1.xy, CUSTOM1.z, CUSTOM2.zw, vec3(CUSTOM2.xy, CUSTOM1.w), water_time);
+// @ashfox:displace-end
 	VERTEX += (inverse(MODEL_MATRIX) * vec4(disp, 0.0)).xyz;
 	v_wave_crest = clamp(disp.y / max(0.032 * CUSTOM2.x, 0.001), 0.0, 1.0);
 	vCascade = vec3(CUSTOM2.zw, CUSTOM3.x);

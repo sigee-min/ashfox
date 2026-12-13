@@ -98,8 +98,33 @@ const composePointLights = (major: SdkMajor<'godot'>): string =>
     readSdkAdapterFile('godot', major, 'points.gd'),
   );
 
+const waterReceiver = (major: SdkMajor<'godot'>): string => {
+  const read = (file: string) => readSdkAdapterFile('godot', major, 'shaders/' + file);
+  const water = read('ashfox_world_water.gdshader');
+  const fragment = read('water_fragment.glsl');
+  const section = (source: string, tag: string) =>
+    extractMarkedSection(source, `// @ashfox:${tag}-start`, `// @ashfox:${tag}-end`, tag);
+  const kernel = (tag: string) =>
+    extractMarkedSection(
+      water,
+      `// @ashfox:generated-start ${tag}`,
+      `// @ashfox:generated-end ${tag}`,
+      tag,
+    );
+  return read('receiver.glsl')
+    .replace('// @ashfox:tuning', buildGodotWaterDefines())
+    .replace('// @ashfox:sky', section(water, 'sky'))
+    .replace('// @ashfox:motion', kernel('waterMotion'))
+    .replace('// @ashfox:displace', section(water, 'displace'))
+    .replace('// @ashfox:noise', kernel('noise'))
+    .replace('// @ashfox:wetness', kernel('wetness'))
+    .replace('// @ashfox:ripple', section(fragment, 'ripple'))
+    .replace('// @ashfox:surface', section(fragment, 'surface'));
+};
+
 const composeSsr = (major: SdkMajor<'godot'>): string =>
   [
+    `const SSR_RECEIVER := ${JSON.stringify(waterReceiver(major))}`,
     `const SSR_SHADER := ${JSON.stringify(readSdkAdapterFile('godot', major, 'shaders/ssr.glsl'))}`,
     readSdkCoreFile('godot', 'ssr.gd'),
     readSdkAdapterFile('godot', major, 'ssr.gd'),

@@ -78,6 +78,14 @@ function godotProbe(source, runtime) {
   const kernel = compute.match(
     /\/\/ @ashfox:generated-start ssr[\s\S]*?\/\/ @ashfox:generated-end ssr/,
   )[0];
+  const receiver = JSON.parse(
+    runtime
+      .split('\n')
+      .find((row) => row.startsWith('const SSR_RECEIVER := '))
+      .slice('const SSR_RECEIVER := '.length),
+  );
+  const selection = receiver.match(/bool visibleWater[\s\S]*?vec4 waterReceiver[\s\S]*?\n}/)[0];
+  const decode = compute.match(/vec4 decodeReceiver[\s\S]*?\n}/)[0];
   const end = source.indexOf('\n}', source.indexOf('void vertex()'));
   assert.ok(end > 0 && source.slice(0, end).includes('v_world_norm = wn;'));
   return (
@@ -87,6 +95,8 @@ function godotProbe(source, runtime) {
       .replace(
         'void vertex()',
         `${kernel}
+      ${selection}
+      ${decode}
       uniform vec3 expected_position;
       uniform vec3 expected_normal;
       varying vec3 actual;
@@ -99,8 +109,15 @@ function godotProbe(source, runtime) {
     void fragment() {
       bool p = distance(actual, expected_position) < 0.0002 && distance(v_world_pos, expected_position) < 0.0002;
       bool n = distance(v_world_norm, expected_normal) < 0.0002;
-      float hit = ashfoxSsrConfidence(vec2(0.08, 0.5), 0.06, 10.0, 0.125);
-      float miss = ashfoxSsrConfidence(vec2(0.0, 0.5), 0.0, 10.0, 1.0);
+      vec4 sampleNR = vec4(0.5, 1.0, 0.5, 127.0 / 255.0);
+      vec3 up = vec3(0.0, 1.0, 0.0);
+      p = p && decodeReceiver(sampleNR, up).w == 0.0 && !visibleWater(0.6, 0.7, 0.0);
+      if (visibleWater(0.6, 0.6, 0.0)) {
+        sampleNR = waterReceiver(vec3(0.6, 0.8, 0.0), 0.06);
+      }
+      float weight = decodeReceiver(sampleNR, up).w;
+      float hit = weight * ashfoxSsrConfidence(vec2(0.08, 0.5), 0.06, 10.0, 0.125);
+      float miss = weight * ashfoxSsrConfidence(vec2(0.0, 0.5), 0.0, 10.0, 1.0);
       vec3 trans = ashfoxWaterTransmittance(vec3(0.2, 0.4, 0.6), 1.5, 1.0);
       p = p && abs(hit - 0.125) <= 0.0001 && abs(miss) <= 0.0001;
       p = p && distance(trans, vec3(0.60653066, 0.36787944, 0.22313016)) <= 0.0001;
