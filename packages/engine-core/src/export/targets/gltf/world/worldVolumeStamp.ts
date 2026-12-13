@@ -3,6 +3,7 @@
  * volume and the per-column stamping of terrain spans, halo columns and border walls.
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
+import { WORLD_MAX_VOLUME_CELLS } from '../../../../project/world/limits';
 import { borderWallBottom } from './worldBorder';
 import {
   isWetColumn,
@@ -64,6 +65,10 @@ const createEmptyVolume = (
   const height = Math.max(2, Math.ceil((maxY - minY) / stepY));
   const wordsY = Math.ceil(height / 32);
   const cells = stride * height * stride;
+  if (!Number.isSafeInteger(cells) || cells > WORLD_MAX_VOLUME_CELLS)
+    throw new RangeError(
+      `Chunk (${originX}, ${originZ}) exceeds the voxel volume budget of ${WORLD_MAX_VOLUME_CELLS} cells (${cells} requested).`,
+    );
   return {
     originX,
     originZ,

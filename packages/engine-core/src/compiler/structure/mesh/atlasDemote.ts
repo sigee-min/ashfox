@@ -1,4 +1,4 @@
-import type { UvRemapRect } from './faceBounds';
+import { packedU, packedV, type UvRemapRect } from './faceBounds';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 
@@ -156,8 +156,23 @@ const pushCornerAttr = (
 };
 
 const pushRemappedUv = (dst: GrowableFloat64, u: number, v: number, rect?: UvRemapRect): void => {
-  if (rect) dst.push2(rect.u0 + u * rect.uSpan, rect.v0 + v * rect.vSpan);
+  if (rect) dst.push2(packedU(rect, u), packedV(rect, v));
   else dst.push2(u, v);
+};
+
+export const appendPackedBatch = (
+  dst: DemotableBatch,
+  src: ReadableMeshBatch,
+  rect: UvRemapRect,
+): void => {
+  const base = dst.positions.length / 3;
+  dst.positions.pushArray(src.positions);
+  dst.normals.pushArray(src.normals);
+  dst.colors.pushArray(src.colors);
+  dst.uvs.ensure(src.uvs.length);
+  for (let i = 0; i < src.uvs.length; i += 2)
+    pushRemappedUv(dst.uvs, src.uvs[i]!, src.uvs[i + 1]!, rect);
+  dst.indices.pushOffset(src.indices, base);
 };
 
 const pushSubQuadUvs = (

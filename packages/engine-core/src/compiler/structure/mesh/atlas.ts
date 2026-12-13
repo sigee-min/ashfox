@@ -16,12 +16,13 @@ import type { BlockRenderLayer } from '../tiles/blocks';
 import type { StructureBakedBatch, StructureGrid } from '../contract';
 import {
   appendDemotedFullBatch,
+  appendPackedBatch,
   countMultiQuadSavings,
   createMeshBatchBuffers,
   finalizeMeshBatchBuffers,
   readableMeshBatch,
 } from './atlasDemote';
-import { appendQuadBounds } from './faceBounds';
+import { appendQuadBounds, type UvRemapRect } from './faceBounds';
 import { createStructureTextureSheet } from './atlasSheet';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
@@ -36,12 +37,8 @@ interface AtlasBatchDraft {
   readonly indices: GrowableUint32;
 }
 
-interface AtlasSubRect {
+interface AtlasSubRect extends UvRemapRect {
   readonly textureId: string;
-  readonly u0: number;
-  readonly v0: number;
-  readonly uSpan: number;
-  readonly vSpan: number;
 }
 
 interface PackedStructureAtlasBundle {
@@ -201,19 +198,6 @@ export const buildStructureTileTextures = (
 const MAX_REPEATING_BATCHES = 9;
 const MIN_REPEATING_QUAD_SAVINGS = 12;
 
-const appendBatch = (dst: AtlasBatchDraft, src: AtlasBatchDraft, rect: AtlasSubRect): void => {
-  const base = dst.positions.length / 3;
-  dst.positions.pushArray(src.positions.subarray());
-  dst.normals.pushArray(src.normals.subarray());
-  dst.colors.pushArray(src.colors.subarray());
-  const srcUvs = src.uvs.subarray();
-  dst.uvs.ensure(srcUvs.length);
-  for (let i = 0; i < srcUvs.length; i += 2) {
-    dst.uvs.push2(rect.u0 + srcUvs[i]! * rect.uSpan, rect.v0 + srcUvs[i + 1]! * rect.vSpan);
-  }
-  dst.indices.pushOffset(src.indices.subarray(), base);
-};
-
 const makeDraft = (
   layer: AtlasBatchLayer,
   tileId: string,
@@ -330,7 +314,7 @@ const buildAtlasBatches = (
       atlasByLayer.get(entry.layer) ??
       makeDraft(entry.layer, structureAtlasTextureId(entry.layer, atlasPrefix));
     atlasByLayer.set(entry.layer, dst);
-    if (entry.nonRepeating) appendBatch(dst, entry.nonRepeating, rect);
+    if (entry.nonRepeating) appendPackedBatch(dst, readableMeshBatch(entry.nonRepeating), rect);
     for (const demotedSrc of entry.demoted) {
       appendDemotedFullBatch(dst, readableMeshBatch(demotedSrc), rect);
     }

@@ -97,6 +97,10 @@ export const worldHorizonOuterHalf = (size: number, chunkSize: number): number =
   return Math.max(activeHalf + 4, Math.min(WORLD_HORIZON_OUTER_MAX_CHUNKS_HALF, targetHalf)) * cs;
 };
 
+// Two byte grids plus occupancy bits use about 68 MiB per 32M-cell volume.
+// Leave room in the 512 MiB worker for the seam ring, LODs and mesh buffers.
+export const WORLD_MAX_VOLUME_CELLS = 32 * 1024 ** 2;
+
 /** Allow 32 full 1024² layers across all underground output grids, counting overlaps. */
 export const WORLD_MAX_CUT_CELLS = 32 * WORLD_MAX_TERRAIN_COLUMNS ** 2;
 export const subResolution = (chunkQuads: number) => Math.min(64, Math.max(8, chunkQuads));

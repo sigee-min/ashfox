@@ -1,3 +1,4 @@
+import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
 import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
 import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
@@ -63,6 +64,62 @@ const axes: Vec3[] = [
   [0, 0, 1],
   [0, 0, -1],
 ];
+function checkProjection(node: PlaneNode) {
+  const { normal, uAxis, vAxis } = node.basis;
+  const expected = [
+    [-1, -1],
+    [3, -1],
+    [3, 1],
+    [-1, 1],
+  ].map(([u, v]) =>
+    normal.map((n, i) => (n ? -2 * n : uAxis[i] ? u! * uAxis[i]! : v! * vAxis[i]!)),
+  );
+  const parent = {
+    name: 'root',
+    visible: true,
+    parentId: null,
+    kind: 'bone' as const,
+    id: 'root',
+    transform: { ...node.transform, position: [0, 0, 0] as Vec3, scale: [2, 3, 4] as Vec3 },
+  };
+  for (const orientation of ['normal', 'rotate-90', 'mirror-u', 'mirror-v'] as const) {
+    const p: PlaneNode = {
+      ...node,
+      parentId: 'root',
+      transform: { ...node.transform, pivot: [1, 1, 2] },
+      basis: { ...node.basis, orientation },
+    };
+    const scene = { roots: ['root'], nodes: { root: parent, p } };
+    const obb = analyzeSceneGeometry(scene, {}).obbs[0]!;
+    const faces = compileGltfPlanePrimitiveData({ ...projectionDoc, scene }, p, {
+      writer: new GltfBinaryWriter(),
+      unitScale: 1,
+      materialByTextureId: new Map(),
+      singleSidedMaterialByTextureId: new Map(),
+    });
+    assert.equal(faces.length, 2);
+    for (const [side, order] of [
+      [0, [0, 1, 2, 3]],
+      [1, [1, 0, 3, 2]],
+    ] as const) {
+      const face = faces[side]!;
+      assert.deepEqual(face.indices, [0, 1, 2, 0, 2, 3]);
+      assert.deepEqual(
+        face.positions,
+        order.flatMap((i) => expected[i]!),
+      );
+      for (const i of order) {
+        const offset = [0, 4, 6, 2][i]!;
+        const middle = obb.corners[offset]!.map((x, k) => (x + obb.corners[offset + 1]![k]!) / 2);
+        assert.deepEqual(
+          middle,
+          expected[i]!.map((x, k) => (x + [3, 4, 7][k]!) * (k + 2)),
+        );
+      }
+    }
+  }
+}
+const projectionDoc = exportProject().document;
 let frames = 0;
 for (const uAxis of axes) {
   for (const vAxis of axes) {
@@ -73,6 +130,7 @@ for (const uAxis of axes) {
       uAxis[0] * vAxis[1] - uAxis[1] * vAxis[0],
     ];
     const node = plane({ normal, uAxis, vAxis });
+    checkProjection(node);
     const box = javaPlaneBox(node);
     const flat = normal.findIndex((value) => value !== 0);
     assert.equal(box.from[flat], box.to[flat]);
@@ -96,7 +154,7 @@ console.log('Java plane export honours the canonical plane basis for all 24 fram
 // End to end through the java_block validator and exporter: the emitted
 // element, face key, uv and rotation follow the basis, and the bounds check
 // reads the lowered box rather than the basis-less XY rectangle.
-const base = exportProject().document;
+const base = projectionDoc;
 const textureId = Object.keys(base.textures).sort()[0]!;
 const withPlanes = (planes: readonly PlaneNode[]): ProjectDocument => {
   const doc = structuredClone(base) as ProjectDocument;
