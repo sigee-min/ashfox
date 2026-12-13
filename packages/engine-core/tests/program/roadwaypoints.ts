@@ -108,6 +108,44 @@ const measureMerge = (n: number, retrace = false) => {
   return reads;
 };
 
+const exhaustiveDiagonal = (points: readonly Xz[], bridges: ReturnType<typeof bridge>[]) => {
+  const hits = bridges.map(({ x, z }) => {
+    let best = { distance: Infinity, segment: -1, t: 0 };
+    for (let i = 0; i < points.length - 1; i++) {
+      const [a, b] = points[i]!;
+      const step = points[i + 1]![0] - a;
+      // Both axes have the same step and every projection lies inside the segment.
+      const t = ((x - a) * step + (z - b) * step) / (2 * step * step);
+      const distance = Math.hypot(x - (a + t * step), z - (b + t * step));
+      if (distance < best.distance) best = { distance, segment: i, t };
+    }
+    assert.ok(best.distance > 3.5);
+    return { ...best, point: [x, z] };
+  });
+  hits.sort((a, b) => a.segment - b.segment || a.t - b.t);
+  return points.flatMap((point, i) => [
+    point,
+    ...hits.filter((hit) => hit.segment === i).map((hit) => hit.point),
+  ]);
+};
+
+const measureDiagonal = (n: number) => {
+  const points = Array.from({ length: n + 1 }, (_, i): Xz => [10 * (i % 2), 10 * (i % 2)]);
+  const bridges = Array.from({ length: n }, (_, i) => bridge(2 + i / n, 8)).reverse();
+  let reads = 0;
+  const pts2d = new Proxy(points, {
+    get(target, key, receiver) {
+      if (key !== 'length') reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const legEnds = points.slice(1).map((_, i) => i + 1);
+  const merged = insertMissedBridgeWaypoints({ pts2d, legEnds }, points, bridges);
+  assert.deepEqual(merged, exhaustiveDiagonal(points, bridges));
+  // Indexing reads two endpoints per segment, then each projection reads two more.
+  return (reads - 2 * n) / 2;
+};
+
 const { village } = makeFixtureVillage('medieval_town', 0, 0);
 const building = village.entries[0]!.placement;
 const verifyClearance = (n: number) => {
@@ -164,6 +202,8 @@ export const verifyWaypoints = () => {
     const small = measureMerge(128, retrace);
     assert.ok(measureMerge(256, retrace) <= 2.1 * small);
   }
+  const projections = measureDiagonal(128);
+  assert.ok(measureDiagonal(256) <= 2 * projections);
   // Equal projections, including zero-length segments, use the earliest leg.
   const tie = [
     [0, 0],

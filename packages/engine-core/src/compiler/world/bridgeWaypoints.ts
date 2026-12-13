@@ -9,25 +9,37 @@ type Range = WorldXzBounds & { readonly start: number } & (
     { readonly left: null } | { readonly left: Range; readonly right: Range }
   );
 
-// Split contiguous runs, sharing the knot at the split. No sorting or copying of spline samples.
-const buildRange = (points: readonly Xz[], start: number, end: number): Range => {
-  if (end - start <= 1) {
+// Keep the earliest segment in each direction. Reversing the projection can
+// round its distance differently, so both directions participate in the search.
+const segmentRanges = (points: readonly Xz[]): Range[] => {
+  const seen = new Set<string>();
+  const leaves: Range[] = [];
+  const count = Math.max(1, points.length - 1);
+  for (let start = 0; start < count; start++) {
     const [x, z] = points[start]!;
-    const [bx, bz] = points[end]!;
-    return {
+    const [bx, bz] = points[start + 1] ?? points[start]!;
+    const key = `${x},${z},${bx},${bz}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    leaves.push({
       start,
       left: null,
       minX: Math.min(x, bx),
       maxX: Math.max(x, bx),
       minZ: Math.min(z, bz),
       maxZ: Math.max(z, bz),
-    };
+    });
   }
+  return leaves;
+};
+
+const buildRange = (leaves: readonly Range[], start: number, end: number): Range => {
+  if (end - start === 1) return leaves[start]!;
   const mid = Math.floor((start + end) / 2);
-  const left = buildRange(points, start, mid);
-  const right = buildRange(points, mid, end);
+  const left = buildRange(leaves, start, mid);
+  const right = buildRange(leaves, mid, end);
   return {
-    start,
+    start: left.start,
     left,
     right,
     minX: Math.min(left.minX, right.minX),
@@ -91,7 +103,8 @@ export const insertMissedBridgeWaypoints = (
   bridges: readonly Bridge[],
 ): Xz[] | null => {
   if (!bridges.length || !pts2d.length) return null;
-  const root = buildRange(pts2d, 0, pts2d.length - 1);
+  const leaves = segmentRanges(pts2d);
+  const root = buildRange(leaves, 0, leaves.length);
   const misses: Miss[] = [];
   for (const bridge of bridges) {
     const { distance, segment, t } = nearest(pts2d, root, bridge);
