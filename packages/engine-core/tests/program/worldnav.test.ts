@@ -223,7 +223,6 @@ const testNavNodesAreGroundedAndValidated = (): void => {
 
 const testSequentialGradingScratch = (): void => {
   const gridSize = WORLD_GRID_MAX_SAMPLES;
-  const size = gridSize - 1;
   const count = gridSize ** 2;
   const file = 'grade_scratch.ashfox';
   const roadCount = 24;
