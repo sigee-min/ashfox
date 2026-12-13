@@ -333,7 +333,7 @@ type CraftCase = readonly [InteriorPropKind, string, number, number, boolean?];
 
 const CRAFT_CASES: readonly CraftCase[] = [
   ['cooking_stove', 'hearth_base', 15, 15.2],
-  ['pot_rack', 'chain_l', 9, 14, true],
+  ['pot_rack', 'chain_l', 9, 12, true],
   ['washstand', 'leg_fl', 12, 12.6],
   ['loom', 'foot_l', 11, 26.6],
   ['woodpile', 'cradle_l', 9, 9.4],
