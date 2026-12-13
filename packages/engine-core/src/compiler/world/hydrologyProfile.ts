@@ -1,4 +1,9 @@
-import { propagateLakeComponentCaps } from './hydroLakes';
+import { collectBasin, type LakeGrid, type LakeWorkspace } from './hydroLakes';
+import {
+  WATER_FLUSH_OFFSET as FLUSH_OFFSET,
+  DRY_WATER_LEVEL,
+  hasStandingWater,
+} from './waterSurface';
 import type { WorldTerrainEdge } from '../../project/world/contract';
 
 export interface RiverStep {
@@ -13,21 +18,16 @@ export interface RiverStep {
   readonly preH: number;
 }
 
-interface RiverPoolContext {
-  readonly preCarveHeights: Float32Array;
-  readonly lockedPads: Uint8Array;
-  readonly lakeMask: Uint8Array;
+export interface WaterRegion extends LakeGrid {
   readonly oceanMask: Uint8Array;
-  readonly heights: Float32Array;
-  readonly waterLevel: Float32Array;
   readonly riverMask: Float32Array;
-  readonly gridSize: number;
-  readonly cellSize: number;
+}
+
+interface RiverPoolContext extends WaterRegion {
+  readonly preCarveHeights: Float32Array;
   readonly seaLevel: number;
   readonly edge: WorldTerrainEdge;
 }
-
-export const FLUSH_OFFSET = 0.88;
 
 const snapFlushPool = (level: number): number =>
   Math.floor(level - FLUSH_OFFSET + 1e-4) + FLUSH_OFFSET;
@@ -62,7 +62,7 @@ export const buildPoolAndDropProfile = (
   steps: readonly RiverStep[],
   ctx: RiverPoolContext,
 ): { readonly pools: readonly number[]; readonly plunges: readonly boolean[] } => {
-  const minPool = ctx.edge === 'ocean' ? ctx.seaLevel + FLUSH_OFFSET : -1e6;
+  const minPool = ctx.edge === 'ocean' ? ctx.seaLevel + FLUSH_OFFSET : DRY_WATER_LEVEL;
   const pools: number[] = [];
   const plunges: boolean[] = [];
   if (steps.length === 0) return { pools, plunges };
@@ -86,14 +86,14 @@ export const buildPoolAndDropProfile = (
   return { pools, plunges };
 };
 
-const minDryBankCap = (idx: number, ctx: RiverPoolContext): number => {
+const minDryBankCap = (idx: number, ctx: WaterRegion): number => {
   const { heights, waterLevel, riverMask, lakeMask, oceanMask, gridSize } = ctx;
   const x = idx % gridSize;
   const z = (idx - x) / gridSize;
   let cap = Infinity;
   const check = (ni: number) => {
     const dry = !lakeMask[ni] && !oceanMask[ni] && riverMask[ni]! < 0.22;
-    if (dry && waterLevel[ni]! <= Math.round(heights[ni]!) + 0.05) {
+    if (dry && !hasStandingWater(waterLevel[ni]!, Math.round(heights[ni]!))) {
       cap = Math.min(cap, Math.round(heights[ni]!) - 0.12);
     }
   };
@@ -136,26 +136,51 @@ const relaxRegionCaps = (
   }
 };
 
-export const containWaterRegion = (
-  ctx: RiverPoolContext,
-  passes: number,
-  inRegion: (i: number) => boolean,
-  canShare: (a: number, b: number) => boolean,
-  propagateComponents = false,
-): void => {
-  const { heights, waterLevel, lockedPads, gridSize } = ctx;
-  const count = heights.length;
-  const caps = new Float32Array(count).fill(Infinity);
-  for (let i = 0; i < count; i += 1) {
+const lowerBed = (ctx: WaterRegion, i: number): void => {
+  const { waterLevel, heights } = ctx;
+  if (!hasStandingWater(waterLevel[i]!, Math.round(heights[i]!))) {
+    heights[i] = Math.min(heights[i]!, waterLevel[i]! - FLUSH_OFFSET);
+  }
+};
+
+export const containRivers = (ctx: WaterRegion): void => {
+  const { heights, waterLevel, lockedPads, gridSize, riverMask, lakeMask, oceanMask } = ctx;
+  const inRegion = (i: number) => riverMask[i]! >= 0.22 && !lakeMask[i] && !oceanMask[i];
+  const samePool = (a: number, b: number) => Math.abs(waterLevel[a]! - waterLevel[b]!) < 0.08;
+  const caps = new Float32Array(heights.length).fill(Infinity);
+  for (let i = 0; i < caps.length; i++) {
     if (inRegion(i) && !lockedPads[i]) caps[i] = minDryBankCap(i, ctx);
   }
-  if (propagateComponents) propagateLakeComponentCaps(caps, ctx.lakeMask, lockedPads, gridSize);
-  else relaxRegionCaps(caps, gridSize, passes, inRegion, canShare);
-  for (let i = 0; i < count; i += 1) {
+  relaxRegionCaps(caps, gridSize, 4, inRegion, samePool);
+  for (let i = 0; i < caps.length; i++) {
     if (!inRegion(i) || lockedPads[i]) continue;
-    if (caps[i]! < Infinity && waterLevel[i]! > caps[i]!) waterLevel[i] = snapFlushPool(caps[i]!);
-    if (waterLevel[i]! <= Math.round(heights[i]!) + 0.05) {
-      heights[i] = Math.min(heights[i]!, waterLevel[i]! - FLUSH_OFFSET);
+    if (waterLevel[i]! > caps[i]!) waterLevel[i] = snapFlushPool(caps[i]!);
+    lowerBed(ctx, i);
+  }
+};
+
+export const containLakes = (ctx: WaterRegion, work: LakeWorkspace): void => {
+  const { lakeMask, lockedPads, gridSize, waterLevel } = ctx;
+  const { cells, visited } = work;
+  visited.fill(0);
+  const accepts = (i: number) => !!lakeMask[i] && !lockedPads[i];
+  for (let i = 0; i < lakeMask.length; i++) {
+    if (visited[i] || !accepts(i)) continue;
+    const end = collectBasin(work, 0, i, gridSize, accepts);
+    let cap = Infinity,
+      level = Infinity;
+    for (let k = 0; k < end; k++) {
+      const j = cells[k]!;
+      cap = Math.min(cap, minDryBankCap(j, ctx));
+      // A terminus pond can join a previously extracted basin.
+      level = Math.min(level, waterLevel[j]!);
+    }
+    cap = Math.fround(cap);
+    if (level > cap) level = snapFlushPool(cap);
+    for (let k = 0; k < end; k++) {
+      const j = cells[k]!;
+      waterLevel[j] = level;
+      lowerBed(ctx, j);
     }
   }
 };

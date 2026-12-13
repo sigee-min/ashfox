@@ -1,3 +1,5 @@
+import { resolveTriangleWaterBody } from '../../src/export/targets/gltf/world/worldWaterBody';
+import { computeFloodFloorGrid } from '../../src/compiler/world/hydroSite';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
@@ -420,3 +422,69 @@ if (Array.isArray(bucket)) bucket.push(pending);
 else pending.catch((e) => (console.error(e), (process.exitCode = 1)));
 runConfluenceStopChecks();
 runBundleWindingChecks();
+
+for (const [height, raw, sea, expected, site] of [
+  [0, -1e6, 0, -1e6, 0.88],
+  [0.25, -1e6, 0.25, -1e6, 1.13],
+  [1, 1.05, 0, -1e6, -1e6],
+  [5, 5.05, 0, 5.88, 5.88],
+  [5, 5.88009, 0, 5.88, 5.88],
+  [5, 5.88011, 0, 6.88, 6.88],
+] as const) {
+  const world = uniformWorld(height, raw);
+  assert.equal(sampleVoxelColumnWater(world, 0, 0).waterLevel, expected);
+  const floor = computeFloodFloorGrid(
+    new Float32Array([height]),
+    new Float32Array([raw]),
+    new Float32Array(1),
+    sea,
+    1,
+    1,
+  );
+  assert.equal(floor[0], site === -1e6 ? site : Math.fround(site + 1.25));
+}
+
+for (const nested of [false, true]) {
+  const n = 65;
+  const radius = nested ? 7 : 24;
+  const heights = new Float32Array(n * n).fill(30);
+  for (let z = 0; z < n; z++)
+    for (let x = 0; x < n; x++) {
+      const distance = Math.max(Math.abs(x - 32), Math.abs(z - 32));
+      if (distance === radius || (nested && distance <= 2)) heights[z * n + x] = 10;
+    }
+  for (let z = 0; z < 32 - radius; z++) heights[z * n + 32] = 20;
+  const result = compileHydrology(
+    heights,
+    new Float32Array(n * n),
+    n,
+    64,
+    1,
+    0,
+    { lakes: 1, rivers: 0 },
+    'landlocked',
+    new Uint8Array(n * n),
+  );
+  assert.equal(result.lakes.length, nested ? 2 : 1);
+  const outer = result.lakes[0]!;
+  assert.equal(outer.waterLevel, Math.fround(19.88));
+  assert.equal(outer.waterLevel, result.waterLevel[(32 - radius) * n + 32]);
+  if (nested) assert.equal(result.lakes[1]!.waterLevel, Math.fround(29.88));
+  if (!nested) continue;
+  const base = quickWorld('nested', FLAT);
+  const water = base.water[0]!;
+  const product = {
+    ...base,
+    lakes: result.lakes,
+    water: [water, { ...water, id: outer.id, clarity: 0.123 }],
+  };
+  const y = outer.waterLevel;
+  const mesh = {
+    positions: [0, y, -7, 1, y, -7, 0, y, -6.9],
+    indices: [0, 1, 2],
+    colors: [],
+    uvs: [],
+    normals: [],
+  };
+  assert.equal(resolveTriangleWaterBody(mesh, product, 0, 1, 2, false, 3), 1);
+}

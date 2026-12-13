@@ -263,6 +263,8 @@
       "packages/engine-core/tests/program/hooksguard.test.ts": 49,
       "packages/engine-core/tests/program/hooksusage.test.ts": 216,
       "packages/engine-core/tests/program/hookunits.test.ts": 127,
+      "packages/engine-core/tests/program/hydrology.test.ts": 319,
+      "packages/engine-core/tests/program/hydrosite.test.ts": 396,
       "packages/engine-core/tests/program/immutable.test.ts": 214,
       "packages/engine-core/tests/program/importdepth.test.ts": 350,
       "packages/engine-core/tests/program/intacoustic.test.ts": 2549,

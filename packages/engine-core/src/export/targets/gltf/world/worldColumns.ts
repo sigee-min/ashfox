@@ -1,3 +1,9 @@
+import {
+  WATER_FLUSH_OFFSET,
+  hasStandingWater,
+  waterSurface,
+} from '../../../../compiler/world/waterSurface';
+export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/waterSurface';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { worldChunkIndex, worldChunkOrigin } from '../../../../compiler/world/walkability';
@@ -50,44 +56,12 @@ export const ensureChunkColumnScratch = (
   };
 };
 
-/** Flush 7/8-block water offset on each 1m unit step (`dryShoreBlockTop - 0.12m`). */
-export const WATER_FLUSH_OFFSET = 0.88;
-const WATER_LEVEL_QUANTUM = WATER_FLUSH_OFFSET;
-/** Raw water must clear the quantized terrain top by more than this to count as standing water. */
-const WET_CLEARANCE = 0.05;
-/** Sentinel water level for a dry column. */
-const DRY_WATER_LEVEL = -1e6;
-
-/**
- * The single wet rule: raw water stands on a column when it clears the column's quantized terrain
- * top by more than `WET_CLEARANCE`. Its surface is then lifted onto the flush `k + 0.88`
- * (`7/8`-block) water grid, so a wet column's resolved level always clears that top.
- */
-const hasStandingWater = (rawLevel: number, quantizedTop: number): boolean =>
-  rawLevel > quantizedTop + WET_CLEARANCE;
-
 /** Whether a resolved column (quantized top, resolved water level) carries a water surface. */
 export const isWetColumn = (height: number, waterLevel: number): boolean =>
-  waterLevel >= height + WATER_LEVEL_QUANTUM - 1e-4;
+  waterLevel >= height + WATER_FLUSH_OFFSET - 1e-4;
 
 const clampGridCoord = (val: number, maxGrid: number): number =>
   val < 0 ? 0 : val > maxGrid ? maxGrid : val;
-
-/**
- * The single authority for a column's flush `7/8`-block water level (`k + 0.88m`):
- * `hasStandingWater` decides wetness and the surface snaps to `k + 0.88m` (`dryShoreBlockTop - 0.12m`).
- * Dry columns resolve to `DRY_WATER_LEVEL`.
- */
-const resolveColumnWaterLevel = (
-  hf: WorldProduct['heightfield'],
-  idx: number,
-  height: number,
-): number => {
-  const raw = hf.waterLevel[idx]!;
-  if (!hasStandingWater(raw, height)) return DRY_WATER_LEVEL;
-  const step = Math.ceil(raw - WATER_FLUSH_OFFSET - 1e-4);
-  return Math.max(height + WATER_FLUSH_OFFSET, step + WATER_FLUSH_OFFSET);
-};
 
 /**
  * QA colour band of a resolved column (-1 = dry). Wetness is the column rule above; the band
@@ -164,7 +138,7 @@ const columnTopHeight = (
   const maxWet = maxWetNeighborLevel(hf, idx, wx, wz);
   if (maxWet > rawH - 0.05) {
     if (bedTop > rawH) return Math.max(rawH, Math.min(bedTop, Math.ceil(maxWet)));
-    if (bedTop === hf.seaLevel && hf.waterLevel[idx]! <= bedTop + 0.05) return hf.seaLevel + 1;
+    if (bedTop === hf.seaLevel) return hf.seaLevel + 1;
   }
   return rawH;
 };
@@ -189,7 +163,7 @@ export const sampleVoxelColumnWater = (
   const hf = product.heightfield;
   const idx = columnGridIndex(hf, wx, wz);
   const height = columnTopHeight(hf, idx, wx, wz);
-  const waterLevel = resolveColumnWaterLevel(hf, idx, height);
+  const waterLevel = waterSurface(hf.waterLevel[idx]!, height, null);
   return {
     idx,
     height,
@@ -292,7 +266,7 @@ const writeSingleColumnScratch = (
   // Cells merge only when they render the same atlas slot: no light or tint is baked per vertex,
   // so the slot (which carries the tile index) is the whole surface identity.
   scratch.keys[cellIdx] = slotIdx;
-  const waterLevel = resolveColumnWaterLevel(hf, idx, h);
+  const waterLevel = waterSurface(hf.waterLevel[idx]!, h, null);
   scratch.waterTops[cellIdx] = waterLevel;
   scratch.waterBands[cellIdx] = resolveColumnWaterBand(hf, idx, h, waterLevel);
 };
