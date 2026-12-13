@@ -22,7 +22,7 @@ import {
 
 const validator = require('gltf-validator');
 const engine =
-  require('@ashfox/engine-core/exports/nonWorld') as typeof import('@ashfox/engine-core/exports/nonWorld');
+  require('@ashfox/engine-core/exports/atlas') as typeof import('@ashfox/engine-core/exports/atlas');
 const codec =
   require('../../../../packages/asset-build/src/packs/game/glbCodec') as typeof import('../../../../packages/asset-build/src/packs/game/glbCodec');
 

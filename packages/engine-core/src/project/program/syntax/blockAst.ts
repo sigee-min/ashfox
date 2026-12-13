@@ -145,6 +145,8 @@ export type AshfoxExpr =
   | AshfoxListExpr
   | AshfoxInlineMapExpr;
 
+export type SourceImport = Pick<AshfoxImportStmt, 'path' | 'alias' | 'pathSpan'>;
+
 export interface AshfoxImportStmt {
   readonly kind: 'import';
   readonly path: string;

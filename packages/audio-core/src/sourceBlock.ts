@@ -77,6 +77,12 @@ export class SoundCursor {
     this.take(ident);
     return ident;
   }
+  stringWithSpan() {
+    this.space();
+    const start = this.offset;
+    const value = this.stringLiteral();
+    return { value, span: spanInLineTable(this.lineTable, start, this.offset) };
+  }
   stringLiteral(): string {
     this.space();
     const str = readAshfoxString(this.source, this.offset);

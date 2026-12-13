@@ -31,6 +31,7 @@ import { HOOK_DECL_KEYWORDS, skipHookDeclaration } from './hookSkip';
 import type { DesignAstExpr } from '@ashfox/internal-contracts';
 
 export interface SoundImportDecl {
+  readonly pathSpan: LineTableSpan;
   readonly path: string;
   readonly alias: string;
   readonly params?: Readonly<Record<string, ParamEntry>>;
@@ -259,7 +260,7 @@ const parseSoundBodyStmt = (
 
 const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
   if (draft.seenNonImport) cursor.fail('imports must appear at top of block');
-  const p = cursor.stringLiteral();
+  const { value: p, span: pathSpan } = cursor.stringWithSpan();
   if (cursor.name() !== 'as') cursor.fail('expected as after import path');
   const alias = cursor.name(),
     params = cursor.peek() === '{' ? parseParamBlock(cursor, false) : undefined;
@@ -267,7 +268,7 @@ const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
   else cursor.take(';');
   if (draft.aliases.has(alias)) cursor.fail(`duplicate import alias ${alias}`);
   draft.aliases.add(alias);
-  draft.imports.push({ path: p, alias, ...(params ? { params } : {}) });
+  draft.imports.push({ path: p, pathSpan, alias, ...(params ? { params } : {}) });
 };
 
 const parseDesignWordValue = (cursor: SoundCursor): ParamEntry | null => {

@@ -1,3 +1,4 @@
+import type { SourceImport } from '../program/syntax/blockAst';
 import { deepFreeze } from '../../immutable';
 import {
   DEFAULT_VFX_SCALE_CURVE,
@@ -180,7 +181,7 @@ export const readVfxElement = (
 };
 
 interface CollectedVfx {
-  readonly imports: { path: string; alias: string }[];
+  readonly imports: SourceImport[];
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
   readonly params: Map<string, AshfoxExpr>;
@@ -301,7 +302,8 @@ const collectVfxStatements = (
   for (const stmt of statements) {
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) acc.outputs.push(...outputs);
-    else if (stmt.kind === 'import') acc.imports.push({ path: stmt.path, alias: stmt.alias });
+    else if (stmt.kind === 'import')
+      acc.imports.push({ path: stmt.path, alias: stmt.alias, pathSpan: stmt.pathSpan });
     else if (stmt.kind === 'export') collectExportedVfxDecl(stmt.declaration, file, acc);
     else if (stmt.kind === 'named-block') collectNamedVfxStmt(stmt, file, acc);
     else if (stmt.kind === 'bare' && stmt.stmtKind === 'use') acc.uses.push(stmt);

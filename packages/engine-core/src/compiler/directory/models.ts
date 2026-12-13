@@ -13,7 +13,12 @@ import {
 } from '../../project/directory/declarations';
 import { sealModelWorkspace } from './modelWorkspace';
 import { isStdLibraryLogicalPath } from '../../project/stdlib/resolve';
-import { elaborateModelVariants } from '../../project/program/asset/variants';
+import {
+  planModelVariants,
+  emitModelVariants,
+  type VariantPlan,
+  type ElaboratedVariantSource,
+} from '../../project/program/asset/variants';
 import { collectStructureOnlyCustomPaths } from './structureCustom';
 import type { DirectoryWorkspaceCache } from './cache';
 import {
@@ -271,9 +276,10 @@ const applyVariantEntries = (
   config: DirectoryWorkspace,
   filesByPath: Files,
   modelEntries: readonly ModelCompileEntry[],
-  expandedByOrigin: ReadonlyMap<string, ReturnType<typeof elaborateModelVariants>>,
+  retained: readonly DirectoryFile[],
+  expandedByOrigin: ReadonlyMap<string, readonly ElaboratedVariantSource[]>,
 ): ExpandedVariantModels => {
-  const replacedPaths = new Set<string>();
+  const sources = [...retained];
   const nextEntries: ModelCompileEntry[] = [];
   const nextFilesMap = new Map(filesByPath);
   const originPaths = new Map<string, string>();
@@ -283,12 +289,12 @@ const applyVariantEntries = (
 
   for (const entry of modelEntries) {
     const key = entryKey(entry.entry);
-    const variants = expandedByOrigin.get(key);
+    const variants = expandedByOrigin.get(entry.path);
     if (!variants) {
       nextEntries.push(entry);
       continue;
     }
-    replacedPaths.add(entry.path);
+    nextFilesMap.delete(entry.path);
     removedPkgEntries.add(key);
     const pkg = config.packages.find((p) => p.name === entry.entry.packageName)!;
     const added = extraPkgEntries.get(pkg.name) ?? [];
@@ -298,18 +304,19 @@ const applyVariantEntries = (
       const selector = { packageName: pkg.name, entryName: v.modelId };
       const selectorKey = entryKey(selector);
       nextEntries.push({ entry: selector, path: fullPath });
-      nextFilesMap.set(fullPath, { path: fullPath, source: v.source });
+      const file = { path: fullPath, source: v.source };
+      sources.push(file);
+      nextFilesMap.set(fullPath, file);
       originPaths.set(selectorKey, entry.path);
       if (v.damageState) damageStates.set(selectorKey, v.damageState);
       added.push({ name: v.modelId, path: rel });
     }
     extraPkgEntries.set(pkg.name, added);
   }
-  for (const p of replacedPaths) nextFilesMap.delete(p);
   const nextConfig = rebuildConfigWithVariants(config, removedPkgEntries, extraPkgEntries);
   return {
     config: nextConfig,
-    files: [...nextFilesMap.values()],
+    files: sources,
     filesByPath: nextFilesMap,
     modelEntries: nextEntries,
     originPaths,
@@ -343,14 +350,14 @@ const expandVariantModels = (
   filesByPath: Files,
   modelEntries: readonly ModelCompileEntry[],
 ): ExpandedVariantModels => {
-  const expandedByOrigin = new Map<string, ReturnType<typeof elaborateModelVariants>>();
+  const plans = new Map<string, VariantPlan>();
   for (const entry of modelEntries) {
     const src = filesByPath.get(entry.path)?.source;
     if (!src || !/\bvariant\b/.test(src)) continue;
-    const variants = elaborateModelVariants(src, entry.path);
-    if (variants.length > 0) expandedByOrigin.set(entryKey(entry.entry), variants);
+    const plan = planModelVariants(src, entry.path);
+    if (plan) plans.set(entry.path, plan);
   }
-  if (expandedByOrigin.size === 0) {
+  if (plans.size === 0) {
     return {
       config,
       files,
@@ -360,7 +367,9 @@ const expandVariantModels = (
       damageStates: new Map(),
     };
   }
-  return applyVariantEntries(config, filesByPath, modelEntries, expandedByOrigin);
+  const retained = files.filter((file) => !plans.has(file.path));
+  const expandedByOrigin = emitModelVariants(plans, retained, modelEntries.length - plans.size);
+  return applyVariantEntries(config, filesByPath, modelEntries, retained, expandedByOrigin);
 };
 
 const mapModelDiagnostics = (diagnostics: readonly WorkspaceDiagnostic[]): ModelCompileFailure => ({
@@ -368,41 +377,37 @@ const mapModelDiagnostics = (diagnostics: readonly WorkspaceDiagnostic[]): Model
   diagnostics: workspaceFailures(diagnostics),
 });
 
-const buildModelWorkspace = (
-  expanded: ExpandedVariantModels,
+// Variants inherit their origin's imports and directory. Select the sealed slice once.
+const prepareModelWorkspace = (
+  config: DirectoryWorkspace,
+  files: readonly DirectoryFile[],
+  filesByPath: Files,
   output: ModelWorkspaceSelection,
   cache?: DirectoryWorkspaceCache,
 ) => {
-  const entryPaths = expanded.modelEntries.map((e) => e.path);
+  const entryPaths = output.modelEntries.map((e) => e.path);
   const excludedCustom = collectStructureOnlyCustomPaths(
-    expanded.config,
+    config,
     entryPaths,
     output.structureCustomPaths,
-    expanded.filesByPath,
+    filesByPath,
     cache?.assetUnits,
   );
-  const moduleAliases = buildModuleAliasMap(expanded.config);
-  const modelReachable = collectHookModuleClosure(entryPaths, expanded.filesByPath, moduleAliases);
+  const moduleAliases = buildModuleAliasMap(config);
+  const modelReachable = collectHookModuleClosure(entryPaths, filesByPath, moduleAliases);
   const nonModelPaths = new Set([...output.nonModelPaths].filter((p) => !modelReachable.has(p)));
-  const sources = expanded.files.filter(
+  const sources = files.filter(
     (f) =>
       !nonModelPaths.has(f.path) &&
       (!excludedCustom.has(f.path) || modelReachable.has(f.path)) &&
       (!isStdLibraryLogicalPath(f.path) || modelReachable.has(f.path)),
   );
-  const sealed = sealModelWorkspace(expanded.config.packages, sources, new Set(entryPaths));
-  return { sealed, moduleAliases };
-};
-
-const prepareModelWorkspace = (
-  config: DirectoryWorkspace,
-  files: readonly DirectoryFile[],
-  filesByPath: Files,
-  selection: ModelWorkspaceSelection,
-  cache?: DirectoryWorkspaceCache,
-) => {
-  const expanded = expandVariantModels(config, files, filesByPath, selection.modelEntries);
-  const { sealed, moduleAliases } = buildModelWorkspace(expanded, selection, cache);
+  const expanded = expandVariantModels(config, sources, filesByPath, output.modelEntries);
+  const sealed = sealModelWorkspace(
+    expanded.config.packages,
+    expanded.files,
+    new Set(expanded.modelEntries.map((e) => e.path)),
+  );
   return { expanded, moduleAliases, sealed };
 };
 

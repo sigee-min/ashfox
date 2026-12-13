@@ -2,7 +2,7 @@ import {
   canonicalJsonString,
   sha256ByteDigest,
   sha256Digest,
-} from '@ashfox/engine-core/exports/nonWorld';
+} from '@ashfox/engine-core/exports/digest';
 
 const SHA256_PREFIX_LENGTH = 'sha256:'.length;
 

@@ -1,3 +1,4 @@
+import type { SourceImport } from '../program/syntax/blockAst';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { AshfoxExpr } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
@@ -70,10 +71,7 @@ export type ExprVec2 = readonly [StructureScalarExpr, StructureScalarExpr];
 export type ExprVec3 = readonly [StructureScalarExpr, StructureScalarExpr, StructureScalarExpr];
 export type StructureParamValue = number | boolean | string;
 
-export interface StructureImport {
-  readonly path: string;
-  readonly alias: string;
-}
+export type StructureImport = SourceImport;
 
 export type StructurePaletteEntry =
   | Readonly<{ kind: 'block'; state: string }>

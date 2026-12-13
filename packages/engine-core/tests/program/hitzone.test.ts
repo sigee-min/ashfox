@@ -1,3 +1,10 @@
+import { DEFAULT_WORKSPACE_LIMITS as limits } from '../../src/project/workspace/limits';
+import {
+  emitModelVariants,
+  planModelVariants,
+  type VariantPlan,
+} from '../../src/project/program/asset/variants';
+import { SourceFailureError } from '../../src/project/source/failure';
 import { eyePalette, eyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import {
@@ -333,6 +340,76 @@ const runAsync = async (): Promise<void> => {
     false,
     'variant elaboration must pass damageState in memory without injecting DSL text',
   );
+
+  const path = 'assets/models/main.ashfox';
+  const matrix = (count: number) =>
+    HITZONE_MODEL.replace(
+      /\}$/,
+      Array.from({ length: count }, (_, i) => `variant v${i} { state = intact; }`).join('\n') + '}',
+    );
+  assert.equal(elaborateModelVariants(matrix(limits.maxEntries), path).length, limits.maxEntries);
+  const separate = matrix(limits.maxEntries + 1);
+  assert.equal(elaborateModelVariants(separate, path).length, limits.maxEntries + 1);
+  const overflow = compileDirectoryWorkspace(wsConfig, [{ path, source: separate }]);
+  assert.ok(!overflow.ok);
+  assert.equal(overflow.diagnostics[0]?.code, 'workspace.budget.entries');
+
+  const plan = planModelVariants(variantSrc, path)!;
+  let attempts = 0;
+  let acceptedBytes = 0;
+  const tracked: VariantPlan = {
+    count: plan.count,
+    emit(charge) {
+      attempts++;
+      return plan.emit((text) => {
+        charge(text);
+        acceptedBytes += Buffer.byteLength(text);
+      });
+    },
+  };
+  const plans = new Map([
+    [path, tracked],
+    ['other.ashfox', tracked],
+  ]);
+  const rejection = (kind: string) => (error: unknown) =>
+    error instanceof SourceFailureError &&
+    error.diagnostics[0]?.code === 'workspace.budget.' + kind;
+  const modules = Array.from({ length: limits.maxFiles - plan.count * 2 }, (_, i) => ({
+    path: `m${i}.ashfox`,
+    source: '',
+  }));
+  assert.throws(
+    () => emitModelVariants(plans, modules, limits.maxEntries - plan.count * 2 + 1),
+    rejection('entries'),
+  );
+  assert.throws(
+    () => emitModelVariants(plans, [...modules, { path: 'extra.ashfox', source: '' }], 0),
+    rejection('files'),
+  );
+  assert.equal(attempts, 0);
+  const generated = elaborated.map((v) => v.source).join('');
+  for (const multibyte of [false, true]) {
+    const remaining = multibyte
+      ? limits.maxSourceBytes - 2 * Buffer.byteLength(generated)
+      : limits.maxSourceCodeUnits - 2 * generated.length;
+    const padding = multibyte
+      ? 'é'.repeat(Math.floor(remaining / 2)) + 'a'.repeat(remaining % 2)
+      : 'a'.repeat(remaining);
+    modules[0]!.source = padding;
+    attempts = acceptedBytes = 0;
+    const exact = emitModelVariants(plans, modules, limits.maxEntries - plan.count * 2);
+    assert.equal(exact.size, 2);
+    assert.equal(attempts, 2);
+    assert.equal(acceptedBytes, 2 * Buffer.byteLength(generated));
+    modules[0]!.source += generated + 'a';
+    attempts = acceptedBytes = 0;
+    assert.throws(
+      () => emitModelVariants(plans, modules, 0),
+      rejection(multibyte ? 'source_bytes' : 'source_code_units'),
+    );
+    assert.equal(attempts, 1);
+    assert.ok(acceptedBytes < Buffer.byteLength(generated));
+  }
 
   const compiledVars = compileDirectoryWorkspace(wsConfig, [
     { path: 'assets/models/main.ashfox', source: variantSrc },

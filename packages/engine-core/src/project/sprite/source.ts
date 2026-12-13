@@ -1,3 +1,4 @@
+import type { SourceImport } from '../program/syntax/blockAst';
 import { SHAPE_KINDS, SHAPE_KEYS_BY_KIND, normalizeShapeBlock } from '../../textures/shape/source';
 import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
@@ -36,7 +37,7 @@ import {
 export interface SpriteSourceUnit {
   readonly kind: 'sprite' | 'module';
   readonly id: string;
-  readonly imports: readonly { readonly path: string; readonly alias: string }[];
+  readonly imports: readonly SourceImport[];
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
@@ -52,7 +53,7 @@ export interface SpriteSourceUnit {
 interface ParsedMembers {
   readonly file: string;
   readonly kind: 'sprite' | 'module';
-  readonly imports: { path: string; alias: string }[];
+  readonly imports: SourceImport[];
   readonly aliases: Set<string>;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];

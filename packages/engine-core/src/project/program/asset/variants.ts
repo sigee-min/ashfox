@@ -1,3 +1,9 @@
+import {
+  DEFAULT_WORKSPACE_LIMITS,
+  WorkspaceSourceBudget,
+  workspaceBudgetRule,
+} from '../../workspace/limits';
+import { SourceFailureError } from '../../source/failure';
 import { modelSchemas } from '../syntax/modelSchema';
 import type { DamageStateKind, ModelDamageStateMeta } from '../../../model/hitzone';
 import { lexProgramSource, type ProgramToken } from '../syntax/lex';
@@ -145,19 +151,22 @@ const NO_SPACE_BEFORE = new Set(['.', ';', ',', ':', ')', ']']);
 const NO_SPACE_AFTER = new Set(['.', '(', '[']);
 const NEWLINE_AFTER = new Set(['{', '}', ';']);
 
-const serializeTokens = (tokens: readonly ProgramToken[]): string => {
+const variantWriter = (charge: (text: string) => void) => {
   const parts: string[] = [];
   let prev: ProgramToken | undefined;
-  for (const tok of tokens) {
+  const emit = (tok: ProgramToken) => {
     const text = tok.kind === 'string' ? JSON.stringify(tok.value) : tok.value;
+    let separator = '';
     if (prev !== undefined) {
-      if (NEWLINE_AFTER.has(prev.value)) parts.push('\n');
-      else if (!NO_SPACE_BEFORE.has(tok.value) && !NO_SPACE_AFTER.has(prev.value)) parts.push(' ');
+      if (NEWLINE_AFTER.has(prev.value)) separator = '\n';
+      else if (!NO_SPACE_BEFORE.has(tok.value) && !NO_SPACE_AFTER.has(prev.value)) separator = ' ';
     }
-    parts.push(text);
+    const part = separator + text;
+    charge(part);
+    parts.push(part);
     prev = tok;
-  }
-  return parts.join('');
+  };
+  return { emit, finish: () => parts.join('') };
 };
 
 const stepParenBracket = (
@@ -203,7 +212,7 @@ const stepVariantToken = (
   i: number,
   depth: number,
   bindings: ReadonlyMap<string, readonly ProgramToken[]>,
-  out: ProgramToken[],
+  emit: (token: ProgramToken) => void,
 ): number => {
   const tok = baseTokens[i]!;
   if (
@@ -212,10 +221,14 @@ const stepVariantToken = (
     baseTokens[i + 1]?.value === '=' &&
     bindings.has(tok.value)
   ) {
-    out.push(tok, baseTokens[i + 1]!, ...bindings.get(tok.value)!);
+    emit(tok);
+    emit(baseTokens[i + 1]!);
+    for (const token of bindings.get(tok.value)!) emit(token);
     return findRhsEnd(baseTokens, i + 2);
   }
-  out.push(...(canReplaceValueIdent(baseTokens, i, bindings) ? bindings.get(tok.value)! : [tok]));
+  if (canReplaceValueIdent(baseTokens, i, bindings)) {
+    for (const token of bindings.get(tok.value)!) emit(token);
+  } else emit(tok);
   return i + 1;
 };
 
@@ -224,15 +237,16 @@ const substituteForVariant = (
   modelNameIndex: number,
   targetModelId: string,
   bindings: ReadonlyMap<string, readonly ProgramToken[]>,
-): readonly ProgramToken[] => {
-  const out: ProgramToken[] = [];
+  charge: (text: string) => void,
+): string => {
+  const { emit, finish } = variantWriter(charge);
   let inImport = false;
   let depth = 0;
   let i = 0;
   while (i < baseTokens.length) {
     const tok = baseTokens[i]!;
     if (i === modelNameIndex) {
-      out.push(Object.freeze({ ...tok, value: targetModelId }));
+      emit(Object.freeze({ ...tok, value: targetModelId }));
       i += 1;
       continue;
     }
@@ -240,52 +254,110 @@ const substituteForVariant = (
     inImport = inImport || tok.value === 'import';
     if (inImport) {
       if (tok.value === ';') inImport = false;
-      out.push(tok);
+      emit(tok);
       i += 1;
       continue;
     }
-    i = stepVariantToken(baseTokens, i, depth, bindings, out);
+    i = stepVariantToken(baseTokens, i, depth, bindings, emit);
   }
-  return out;
+  return finish();
 };
 
 export const modelVariantId = (base: string, variant: string): string => `${base}_${variant}`;
 
-/** Expands `variant` matrix blocks inside an asset model into concrete model sources. */
+export interface VariantPlan {
+  readonly count: number;
+  readonly emit: (charge: (text: string) => void) => readonly ElaboratedVariantSource[];
+}
+
+/** Imports remain unchanged and variant files stay beside their authoring source. */
+export const planModelVariants = (
+  source: string,
+  path = 'main.ashfox',
+): VariantPlan | undefined => {
+  const parsed = parseAssetSource(source, path);
+  if (parsed.diagnostics.length > 0 || parsed.unit?.kind !== 'asset') return undefined;
+  const assembly = parsed.unit.declarations.find((d) => d.kind === 'asset');
+  if (!assembly?.variants || assembly.variants.length === 0) return undefined;
+  const lexed = lexProgramSource(source);
+  if (lexed.diagnostics.length > 0) return undefined;
+  const expanded = expandStaticForTokens(lexed.tokens);
+  if (expanded.diagnostics.length > 0) return undefined;
+  const extracted = extractVariantsAndBase(expanded.tokens);
+  if (!extracted || extracted.variants.length === 0) return undefined;
+  const baseModelId = parsed.unit.id;
+  return {
+    count: extracted.variants.length,
+    emit: (charge) =>
+      Object.freeze(
+        extracted.variants.map((variant) => {
+          const modelId = modelVariantId(baseModelId, variant.id);
+          const source = substituteForVariant(
+            extracted.baseTokens,
+            extracted.modelNameIndex,
+            modelId,
+            variant.bindings,
+            charge,
+          );
+          const damageState: ModelDamageStateMeta | undefined = variant.damageMeta
+            ? Object.freeze({ ...variant.damageMeta, baseId: baseModelId })
+            : undefined;
+          return Object.freeze({
+            baseModelId,
+            variantId: variant.id,
+            modelId,
+            source,
+            ...(damageState ? { damageState } : {}),
+          });
+        }),
+      ),
+  };
+};
+
+const createSourceCharge = () => {
+  const budget = new WorkspaceSourceBudget(DEFAULT_WORKSPACE_LIMITS);
+  return (file: string, text: string) => {
+    budget.charge(text);
+    if (budget.exceeded)
+      throw new SourceFailureError(budget.violations.map((rule) => ({ ...rule, file })));
+  };
+};
+
+export const emitModelVariants = (
+  plans: ReadonlyMap<string, VariantPlan>,
+  retained: readonly { readonly path: string; readonly source: string }[],
+  retainedEntries: number,
+): ReadonlyMap<string, readonly ElaboratedVariantSource[]> => {
+  const limits = DEFAULT_WORKSPACE_LIMITS;
+  let entries = retainedEntries;
+  let files = retained.length;
+  for (const [file, plan] of plans) {
+    entries += plan.count;
+    files += plan.count;
+    if (entries > limits.maxEntries || files > limits.maxFiles) {
+      const rule = workspaceBudgetRule(entries > limits.maxEntries ? 'entries' : 'files', limits);
+      throw new SourceFailureError([{ ...rule, file }]);
+    }
+  }
+  const charge = createSourceCharge();
+  for (const file of retained) charge(file.path, file.source);
+  const emitted = new Map<string, readonly ElaboratedVariantSource[]>();
+  for (const [path, plan] of plans)
+    emitted.set(
+      path,
+      plan.emit((text) => charge(path, text)),
+    );
+  return emitted;
+};
+
 export const elaborateModelVariants = (
   source: string,
   path = 'main.ashfox',
 ): readonly ElaboratedVariantSource[] => {
-  const parsed = parseAssetSource(source, path);
-  if (parsed.diagnostics.length > 0 || parsed.unit?.kind !== 'asset') return Object.freeze([]);
-  const assembly = parsed.unit.declarations.find((d) => d.kind === 'asset');
-  if (!assembly?.variants || assembly.variants.length === 0) return Object.freeze([]);
-  const lexed = lexProgramSource(source);
-  if (lexed.diagnostics.length > 0) return Object.freeze([]);
-  const expanded = expandStaticForTokens(lexed.tokens);
-  if (expanded.diagnostics.length > 0) return Object.freeze([]);
-  const extracted = extractVariantsAndBase(expanded.tokens);
-  if (!extracted || extracted.variants.length === 0) return Object.freeze([]);
-  const baseModelId = parsed.unit.id;
-  return Object.freeze(
-    extracted.variants.map((variant) => {
-      const modelId = modelVariantId(baseModelId, variant.id);
-      const tokens = substituteForVariant(
-        extracted.baseTokens,
-        extracted.modelNameIndex,
-        modelId,
-        variant.bindings,
-      );
-      const damageState: ModelDamageStateMeta | undefined = variant.damageMeta
-        ? Object.freeze({ ...variant.damageMeta, baseId: baseModelId })
-        : undefined;
-      return Object.freeze({
-        baseModelId,
-        variantId: variant.id,
-        modelId,
-        source: serializeTokens(tokens),
-        ...(damageState ? { damageState } : {}),
-      });
-    }),
-  );
+  const plan = planModelVariants(source, path);
+  if (!plan) return Object.freeze([]);
+  // Standalone callers seal each variant separately. Bound the retained text here
+  // and count entries and files only when assembling a shared workspace.
+  const charge = createSourceCharge();
+  return plan.emit((text) => charge(path, text));
 };

@@ -1,3 +1,7 @@
+import { collectEntryClosure } from '../../src/project/directory/closure';
+import { inspectNativeSource } from '../../src/project/directory/source';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
+import { VfxInputError } from '../../src/project/vfx/contract';
 import assert from 'node:assert/strict';
 import {
   auditVfx,
@@ -105,6 +109,49 @@ vfx spark_probe {
   }
 }
 `;
+
+const entryPath = 'assets/vfx/spark_probe.ashfox';
+const relative = '../module/palettes.ashfox';
+const local = 'assets/module/palettes.ashfox';
+const virtual = 'library/std/vfx/palettes.ashfox';
+for (const [specifier, expected] of [
+  [relative, local],
+  ['std/vfx/palettes', virtual],
+  ['./missing.ashfox', null],
+  [local, null],
+  ['vfx_pipe/palettes', null],
+  ['../module//palettes.ashfox', null],
+  ['../../../assets/module/palettes.ashfox', null],
+] as const) {
+  const source = vfxSource.replace(relative, specifier);
+  const files = new Map([
+    [entryPath, { path: entryPath, source }],
+    [local, { path: local, source: palSource }],
+    [virtual, { path: virtual, source: palSource }],
+  ]);
+  const meta = new Map(
+    [...files].map(([path, file]) => [path, inspectNativeSource(file.source, path)]),
+  );
+  const closure = collectEntryClosure(entryPath, JSON.parse(config).packages, meta);
+  assert.equal(closure.ok, expected !== null, specifier);
+  if (expected) {
+    assert.ok(closure.ok);
+    assert.deepEqual([...compileDirectoryVfx(files, entryPath).paths].sort(), closure.paths);
+    assert.ok(closure.paths.includes(expected));
+  } else {
+    assert.throws(
+      () => compileDirectoryVfx(files, entryPath),
+      (error: unknown) => {
+        assert.ok(error instanceof VfxInputError);
+        assert.equal(error.detail.code, 'vfx.import');
+        assert.equal(error.detail.file, entryPath);
+        const span = error.detail.span!;
+        assert.equal(source.slice(span.start.offset, span.end.offset), JSON.stringify(specifier));
+        return true;
+      },
+    );
+  }
+}
 
 const compiled = compileDirectoryWorkspace(config, [
   { path: 'assets/module/palettes.ashfox', source: palSource },

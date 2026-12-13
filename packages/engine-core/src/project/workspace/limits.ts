@@ -1,7 +1,7 @@
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import { errorMessage } from './diagnostic';
-import { MAX_PATH_CODE_UNITS } from './path';
+import { MAX_PATH_CODE_UNITS, sourceByteLength } from './path';
 
 /** Resource ceilings applied before graph traversal or hashing. */
 export interface WorkspaceLimits {
@@ -115,3 +115,38 @@ export const workspaceBudgetRule = (
       };
   }
 };
+
+/** The sealer and generated sources charge the same two independent text limits. */
+export class WorkspaceSourceBudget {
+  private codeUnits = 0;
+  private bytes = 0;
+  constructor(private readonly limits: WorkspaceLimits) {}
+  charge(source: string): void {
+    const bytes = sourceByteLength(source);
+    this.codeUnits += source.length;
+    this.bytes += bytes;
+  }
+  private get exceedsUnits(): boolean {
+    return this.codeUnits > this.limits.maxSourceCodeUnits;
+  }
+  private get exceedsBytes(): boolean {
+    return this.bytes > this.limits.maxSourceBytes;
+  }
+  get violations(): readonly WorkspaceBudgetRule[] {
+    const rules: WorkspaceBudgetRule[] = [];
+    if (this.exceedsUnits)
+      rules.push({
+        code: 'workspace.budget.source_code_units',
+        message: `Workspace source exceeds ${this.limits.maxSourceCodeUnits} UTF-16 code units.`,
+      });
+    if (this.exceedsBytes)
+      rules.push({
+        code: 'workspace.budget.source_bytes',
+        message: `Workspace source exceeds ${this.limits.maxSourceBytes} UTF-8 bytes.`,
+      });
+    return rules;
+  }
+  get exceeded(): boolean {
+    return this.exceedsUnits || this.exceedsBytes;
+  }
+}

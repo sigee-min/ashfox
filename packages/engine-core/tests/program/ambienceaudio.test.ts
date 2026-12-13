@@ -32,6 +32,7 @@ import {
   extractSourceImports,
   virtualLibraryLogicalPath,
 } from '../../src/project/stdlib/resolve';
+import { SourceInputError } from '../../src/project/source/failure';
 import { parseWorldSource, worldSourceImports } from '../../src/project/world';
 import { STD_LOOK_LIBRARY } from '../support/look';
 
@@ -98,6 +99,16 @@ const testAmbienceModuleAndSounds = (): void => {
     presets: allPresets,
     reverb: allReverb,
   };
+  assert.throws(
+    () => compileAmbienceSoundAssets(fullWire, ambience, new Map()),
+    (error: unknown) => {
+      assert.ok(error instanceof SourceInputError);
+      assert.equal(error.detail.code, 'sound.missing');
+      assert.match(error.detail.file, /^assets\/sounds\/ambience_/u);
+      assert.equal(error.detail.span?.start.line, 3);
+      return true;
+    },
+  );
   const compiled = compileAmbienceSoundAssets(fullWire, ambience, sourceFiles);
   const compiledAgain = compileAmbienceSoundAssets(fullWire, ambience, sourceFiles);
   assert.equal(compiledAgain.length, compiled.length, 'deterministic sound count');

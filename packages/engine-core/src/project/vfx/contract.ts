@@ -1,3 +1,4 @@
+import type { SourceImport } from '../program/syntax/blockAst';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
@@ -15,7 +16,7 @@ export class VfxInputError extends SourceInputError {
 export interface VfxSourceUnit {
   readonly kind: 'vfx' | 'module';
   readonly id: string;
-  readonly imports: readonly { readonly path: string; readonly alias: string }[];
+  readonly imports: readonly SourceImport[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly params: Readonly<Record<string, AshfoxExpr>>;

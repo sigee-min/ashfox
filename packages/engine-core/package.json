@@ -5,6 +5,8 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./exports/atlas": "./src/exports/atlas.ts",
+    "./exports/digest": "./src/exports/digest.ts",
     "./exports/nonWorld": "./src/exports/nonWorld.ts",
     "./exports/std": "./src/exports/std.ts",
     "./exports/world": "./src/exports/world.ts",

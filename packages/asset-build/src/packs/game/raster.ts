@@ -4,7 +4,7 @@ import {
   packMaxRectsAtlas,
   wrapCanonicalRgba,
   type AtlasPlacement,
-} from '@ashfox/engine-core/exports/nonWorld';
+} from '@ashfox/engine-core/exports/atlas';
 import { compareText } from '@ashfox/internal-contracts';
 
 export const PACK_ATLAS_MIN_SIZE = 16;

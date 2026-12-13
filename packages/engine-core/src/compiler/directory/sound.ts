@@ -1,3 +1,5 @@
+import { SourceInputError } from '../../project/source/failure';
+import { assetImportResolver, type DirectoryFileIndex } from './imports';
 import { ImportDepth } from './importDepth';
 import { readUnit } from './cache';
 import {
@@ -15,32 +17,17 @@ import {
   type SoundProduct,
   type SoundSourceUnit,
 } from '@ashfox/audio-core';
-import type { DirectoryFile } from '../../project/directory/contract';
-import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { countNonEmptySourceLines } from '../sourceLines';
 
-const relativePath = (owner: string, target: string): string => {
-  if (isVirtualLibrarySpecifier(target)) return virtualLibraryLogicalPath(target);
-  if (!target.startsWith('./') && !target.startsWith('../')) {
-    throw new Error(`${owner}: sound.invalid-import: Sound imports must be relative .ashfox paths`);
-  }
-  if (!target.endsWith('.ashfox') || /[\\\x00-\x1f]/u.test(target)) {
-    throw new Error(`${owner}: sound.invalid-import: Invalid sound import "${target}"`);
-  }
-  const parts = owner.split('/').slice(0, -1);
-  for (const segment of target.split('/')) {
-    if (segment === '.') continue;
-    if (segment === '..') {
-      if (!parts.length) throw new Error(`${owner}: sound.invalid-import: Import escapes root`);
-      parts.pop();
-    } else if (!segment) throw new Error(`${owner}: sound.invalid-import: Empty path segment`);
-    else parts.push(segment);
-  }
-  return parts.join('/');
-};
+const relativePath = assetImportResolver(
+  'sound.invalid-import',
+  SourceInputError,
+  'existing sound module file',
+  'sound.missing',
+);
 
 interface SoundGraphState {
-  readonly files: Pick<ReadonlyMap<string, DirectoryFile>, 'get'>;
+  readonly files: DirectoryFileIndex;
   readonly entryPath: string;
   readonly parsed: Map<string, SoundSourceUnit> | undefined;
   readonly units: Map<string, SoundSourceUnit>;
@@ -76,7 +63,7 @@ const visitSoundUnit = (state: SoundGraphState, filePath: string): void => {
     if (filePath !== state.entryPath && unit.kind !== 'module') {
       throw new Error(`${filePath}: sound.expected-module: Import must refer to a sound module`);
     }
-    for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep.path));
+    for (const dep of unit.imports) visitSoundUnit(state, relativePath(filePath, dep, state.files));
     state.units.set(filePath, unit);
   });
 };

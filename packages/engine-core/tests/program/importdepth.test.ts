@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
+import { SourceInputError } from '../../src/project/source/failure';
 import { prepareDirectorySound } from '../../src/compiler/directory/sound';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 
 const entry = 'root.ashfox';
 type Files = Map<string, DirectoryFile>;
 
-const add = (files: Files, name: string, targets: string[]): void => {
+const add = (files: Files, name: string, targets: string[], kind = 'module'): void => {
   const path = name + '.ashfox';
   const imports = targets.map((target) => `import "./${target}.ashfox" as ${target};`);
   files.set(path, {
     path,
-    source: `ashfox 1\nmodule ${name} { ${imports.join(' ')} }`,
+    source: `ashfox 1\n${kind} ${name} { ${imports.join(' ')} }`,
   });
 };
 
@@ -31,10 +33,45 @@ const walkers = {
   sound: (files: Files) => prepareDirectorySound(files, entry),
   sprite: (files: Files) => {
     const { result } = compileDirectorySprite(files, entry, new Map());
-    if (!result.ok) throw new Error(result.diagnostics[0]!.actual);
+    if (!result.ok) throw new SourceInputError(result.diagnostics[0]!);
   },
   structure: (files: Files) => compileDirectoryStructure(files, entry, () => assert.fail(), []),
 };
+
+const importCases = [
+  [walkers.sound, 'sound.invalid-import', 'sound.missing', 'module'],
+  [walkers.sprite, 'sprite.resolve', 'sprite.resolve', 'module'],
+  [walkers.structure, 'structure.import', 'structure.import', 'module'],
+  [(files: Files) => compileDirectoryVfx(files, entry), 'vfx.import', 'vfx.import', 'vfx'],
+] as const;
+for (const [walk, invalidCode, missingCode, kind] of importCases) {
+  for (const [spec, code] of [
+    ['bare.ashfox', invalidCode],
+    ['./bad//unit.ashfox', invalidCode],
+    ['../escape.ashfox', invalidCode],
+    ['./missing.ashfox', missingCode],
+  ] as const) {
+    const files: Files = new Map();
+    add(files, 'root', ['nested'], kind);
+    const path = 'nested.ashfox';
+    const source = `ashfox 1
+module nested {
+  import "${spec}" as dep;
+}`;
+    files.set(path, { path, source });
+    assert.throws(
+      () => walk(files),
+      (error: unknown) => {
+        assert.ok(error instanceof SourceInputError);
+        assert.equal(error.detail.file, path);
+        assert.equal(error.detail.code, code);
+        const span = error.detail.span!;
+        assert.equal(source.slice(span.start.offset, span.end.offset), JSON.stringify(spec));
+        return true;
+      },
+    );
+  }
+}
 
 for (const [grammar, walk] of Object.entries(walkers)) {
   const depthError =

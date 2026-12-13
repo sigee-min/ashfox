@@ -1,8 +1,8 @@
+import { assetImportResolver } from './imports';
 import { readUnit } from './cache';
 import type { DirectoryFile } from '../../project/directory/contract';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { resolveCrossModuleDesignGraph } from '../../project/program/syntax/designResolve';
-import { isVirtualLibrarySpecifier, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { VfxInputError, type VfxSourceUnit } from '../../project/vfx/contract';
 import { asName, VFX_HEX, type VfxParamEnv } from '../../project/vfx/expr';
 import { parseVfxSource, readPaletteBlockWithEnv } from '../../project/vfx/source';
@@ -25,17 +25,11 @@ interface CompiledVfxBundle {
   readonly paths: ReadonlySet<string>;
 }
 
-const resolveImportPath = (ownerPath: string, specifier: string): string => {
-  if (isVirtualLibrarySpecifier(specifier)) return virtualLibraryLogicalPath(specifier);
-  if (!specifier.startsWith('./') && !specifier.startsWith('../')) return specifier;
-  const parts = ownerPath.split('/').slice(0, -1);
-  for (const segment of specifier.split('/')) {
-    if (segment === '.' || segment === '') continue;
-    if (segment === '..') parts.pop();
-    else parts.push(segment);
-  }
-  return parts.join('/');
-};
+const resolveImportPath = assetImportResolver(
+  'vfx.import',
+  VfxInputError,
+  'existing VFX module file',
+);
 
 const unitDesignEnv = (
   unit: VfxSourceUnit,
@@ -76,29 +70,20 @@ const collectModules = (
         throw new VfxInputError({
           code: 'vfx.import',
           file: owner,
+          span: imp.pathSpan,
           pointer: 'import',
           expected: 'unique import alias',
           actual: imp.alias,
         });
       }
-      imports.set(imp.alias, resolveImportPath(owner, imp.path));
-    }
-    bindings.set(owner, imports);
-    for (const path of imports.values()) {
+      const path = resolveImportPath(owner, imp, files);
+      imports.set(imp.alias, path);
       if (units.has(path)) continue;
-      const file = files.get(path);
-      if (!file) {
-        throw new VfxInputError({
-          code: 'vfx.import',
-          file: path,
-          pointer: 'import',
-          expected: 'existing VFX module file',
-          actual: 'missing',
-        });
-      }
+      const file = files.get(path)!;
       paths.add(path);
       units.set(path, readUnit(parsed, parseVfxSource, file.source, path));
     }
+    bindings.set(owner, imports);
   }
   return { units, bindings };
 };
