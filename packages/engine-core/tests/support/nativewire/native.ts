@@ -258,6 +258,7 @@ export const checkNativeWetBinding = (): void => {
         path.join(dir, 'wet.json'),
         JSON.stringify({
           manifest: fixture.manifest,
+          look: fixture.look,
           golden: fixture.golden,
           scatterGolden: fixture.scatterGolden,
         }),

@@ -59,6 +59,22 @@
 			env.fog_sun_scatter = _look.mieHalo
 			_bind_post(env)
 
+	var _grade_texture: ImageTexture3D
+
+	func _grade_correction() -> ImageTexture3D:
+		var cool := _grade_tint(_look.grade.coolRgb)
+		var warm := _grade_tint(_look.grade.warmRgb)
+		if _grade_texture != null and cool == _grade_cool and warm == _grade_warm:
+			return _grade_texture
+		_grade_cool = cool
+		_grade_warm = warm
+		var slices: Array[Image] = []
+		for blue in range(GRADE_SIZE):
+			slices.append(_grade_slice(blue))
+		_grade_texture = ImageTexture3D.new()
+		_grade_texture.create(Image.FORMAT_RGBAH, GRADE_SIZE, GRADE_SIZE, GRADE_SIZE, false, slices)
+		return _grade_texture
+
 	func _bind_post(env: Environment) -> void:
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = pow(2.0, _look.exposureEv)
@@ -69,6 +85,7 @@
 		for level in range(7):
 			env.set_glow_level(level, 1.0 if level < _tier.bloomMips else 0.0)
 		env.adjustment_enabled = true
+		env.adjustment_color_correction = _grade_correction()
 		env.adjustment_contrast = _look.grade.contrast
 		env.adjustment_saturation = _look.grade.saturation
 		var ao := float(_tier.gtaoScale)
@@ -91,13 +108,13 @@
 				_terrain_material = ShaderMaterial.new()
 				_terrain_material.shader = Shader.new()
 				_terrain_material.shader.code = ASHFOX_TERRAIN_ARRAY_SHADER
-				_bind_point_material(_terrain_material)
+				_track_point_receiver(_terrain_material)
 				_track_terrain_arr_mat(_terrain_material)
 			mi.set_surface_override_material(surface, _terrain_material)
-		elif mat is BaseMaterial3D and mi.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_CUSTOM3:
+		elif mat is BaseMaterial3D and mi.mesh is ArrayMesh and mi.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_CUSTOM3:
 			if not _baked_materials.has(mat):
 				var sm := _build_actor_shader_mat(mat)
-				_bind_point_material(sm)
+				_track_point_receiver(sm)
 				_baked_materials[mat] = sm
 				_track_flora_mat(sm)
 			mi.set_surface_override_material(surface, _baked_materials[mat])

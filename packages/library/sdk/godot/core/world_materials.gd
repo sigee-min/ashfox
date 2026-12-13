@@ -110,12 +110,17 @@
 				mat = _shared_chunk_mats[key]
 			if mat is ShaderMaterial:
 				node.material_override = mat
-				_track_flora_mat(mat)
+				_track_scatter_material(mat)
 		node.set_instance_shader_parameter("scatter_instance_buffer", true)
 		if AshfoxWorldBatch.is_under_lod_tier(node, null, 2):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array) -> void:
+	func _track_scatter_material(mat: Material) -> void:
+		if mat is ShaderMaterial:
+			_track_point_receiver(mat)
+			_track_flora_mat(mat)
+
+	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array, caster_ids: Array = []) -> void:
 		if scope == null:
 			return
 		var stack: Array = [scope]
@@ -123,7 +128,9 @@
 			var cur: Node = stack.pop_back()
 			if cur is MeshInstance3D:
 				var mi := cur as MeshInstance3D
-				_register_caster(mi)
+				var caster_id := _register_caster(mi)
+				if caster_id != 0:
+					caster_ids.append(caster_id)
 				if _is_under_interior_props(cur, scope):
 					(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 					(cur as GeometryInstance3D).visibility_range_end = AshfoxWorldBatch.INTERIOR_CULL_DIST_M
@@ -137,71 +144,64 @@
 					water_out.append(mi)
 					_stamp_water_mesh(mi)
 				else:
-					var role: String = AshfoxWorldBatch.node_role(cur)
-					var surf_count: int = maxi(1, _surface_count(mi))
-					var is_ground_flora := role == "flora_ground"
-					var is_leaf_block := role == "leaf_shell"
-					var has_shadow_surf := false
-					var any_micro := false
-					var any_flora := false
-					for s in range(surf_count):
-						var base_mat := _surface_mat(mi, s)
-						var ckey: String = _canonical_mat_key(mi, base_mat)
-						if not ckey.is_empty():
-							if _shared_chunk_mats.has(ckey):
-								var shared: Material = _shared_chunk_mats[ckey]
-								if shared != null and shared != base_mat:
-									mi.set_surface_override_material(s, shared)
-									base_mat = shared
-							else:
-								_shared_chunk_mats[ckey] = base_mat
-						var mat_name: String = base_mat.resource_name if base_mat != null else ""
-						var is_ground_s := role == "flora_ground" or mat_name == "world_flora_mask"
-						var is_leaf_s := role == "leaf_shell" or mat_name == "world_leaf_block"
-						var is_scatter_s := mat_name == "world_scatter"
-						if is_ground_s:
-							is_ground_flora = true
-						if is_leaf_s:
-							is_leaf_block = true
-						if not is_ground_s and not is_leaf_s:
-							has_shadow_surf = true
-						var is_prop := role == "scatter_solid" or role == "leaf_shell" or role == "structure_shell" or is_scatter_s
-						if is_prop and (mi.get_aabb().size.length() * 0.5) < ASHFOX_REFL_MICRO_PROP_RADIUS_M:
-							any_micro = true
-						_bind_lit_surface(mi, s, role, base_mat)
-						if is_scatter_s:
-							any_flora = true
-							var skey: String = _canonical_mat_key(mi, base_mat) + "|scatter_sh"
-							if _shared_chunk_mats.has(skey) and _shared_chunk_mats[skey] is ShaderMaterial:
-								mi.set_surface_override_material(s, _shared_chunk_mats[skey])
-							else:
-								var sm := _build_scatter_shader_mat(base_mat)
-								if sm != null:
-									mi.set_surface_override_material(s, sm)
-									if not skey.begins_with("|"):
-										_shared_chunk_mats[skey] = sm
-							_track_flora_mat(_surface_mat(mi, s))
-						elif is_ground_s or is_leaf_s:
-							any_flora = true
-							var fkey: String = _canonical_mat_key(mi, base_mat) + "|flora_sh"
-							if _shared_chunk_mats.has(fkey) and _shared_chunk_mats[fkey] is ShaderMaterial:
-								mi.set_surface_override_material(s, _shared_chunk_mats[fkey])
-							else:
-								var fm := _build_flora_shader_mat(base_mat, is_ground_s, is_leaf_s, _flora_sun_dir)
-								if fm != null:
-									mi.set_surface_override_material(s, fm)
-									if not fkey.begins_with("|"):
-										_shared_chunk_mats[fkey] = fm
-							_track_flora_mat(_surface_mat(mi, s))
-					if is_ground_flora or any_micro:
-						(cur as VisualInstance3D).layers = ASHFOX_REFL_DETAIL_MASK
-					if any_flora:
-						if (is_ground_flora or is_leaf_block) and not has_shadow_surf and not _is_under_interior_props(cur, scope):
-							(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-						flora_out.append(mi)
-						_flora_meshes.append(mi)
+					_bind_chunk_mesh(mi, scope, flora_out)
 			for child in cur.get_children():
 				stack.append(child)
+
+	func _share_surface(mi: MeshInstance3D, s: int) -> Material:
+		var base_mat := _surface_mat(mi, s)
+		var key := _canonical_mat_key(mi, base_mat)
+		if key.is_empty():
+			return base_mat
+		if not _shared_chunk_mats.has(key):
+			_shared_chunk_mats[key] = base_mat
+		var shared: Material = _shared_chunk_mats[key]
+		if shared != null and shared != base_mat:
+			mi.set_surface_override_material(s, shared)
+			return shared
+		return base_mat
+
+	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool) -> void:
+		var key := _canonical_mat_key(mi, mat) + ("|scatter_sh" if scatter else "|flora_sh")
+		var shader_mat := _shared_chunk_mats.get(key) as ShaderMaterial
+		if shader_mat == null:
+			shader_mat = _build_scatter_shader_mat(mat) if scatter else _build_flora_shader_mat(mat, ground, leaf, _flora_sun_dir)
+			if shader_mat != null and not key.begins_with("|"):
+				_shared_chunk_mats[key] = shader_mat
+		if shader_mat != null:
+			mi.set_surface_override_material(s, shader_mat)
+		if scatter:
+			_track_scatter_material(_surface_mat(mi, s))
+		else:
+			_track_flora_mat(_surface_mat(mi, s))
+
+	func _bind_chunk_mesh(mi: MeshInstance3D, scope: Node, flora_out: Array) -> void:
+		var role := AshfoxWorldBatch.node_role(mi)
+		var has_ground_flora := false
+		var has_shadow_surface := false
+		var any_flora := false
+		var prop := role in ["scatter_solid", "leaf_shell", "structure_shell"]
+		for s in range(maxi(1, _surface_count(mi))):
+			var mat := _share_surface(mi, s)
+			var mat_name := mat.resource_name if mat != null else ""
+			var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"
+			var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"
+			var scatter := mat_name == "world_scatter"
+			has_ground_flora = has_ground_flora or is_ground_flora
+			has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)
+			prop = prop or scatter
+			if scatter or is_ground_flora or is_leaf_block:
+				any_flora = true
+				_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
+			else:
+				_bind_lit_surface(mi, s, role, mat)
+		if has_ground_flora or (prop and mi.get_aabb().size.length() * 0.5 < ASHFOX_REFL_MICRO_PROP_RADIUS_M):
+			mi.layers = ASHFOX_REFL_DETAIL_MASK
+		if any_flora:
+			if not has_shadow_surface and not _is_under_interior_props(mi, scope):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			flora_out.append(mi)
+			_flora_meshes.append(mi)
 
 	func bind_crowd(crowd: CrowdHandle) -> void:
 		if _disposed or crowd == null:

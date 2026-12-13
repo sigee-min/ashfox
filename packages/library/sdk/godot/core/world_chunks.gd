@@ -7,12 +7,13 @@
 		unload_chunk(cx, cz)
 		var water_out: Array = []
 		var flora_out: Array = []
+		var caster_ids := []
 		var body: StaticBody3D = null
 		if node != null and root != null:
 			root.add_child(node)
 			if not glb.is_empty():
 				AshfoxWorldBatch.bind_sky_exposure_from_glb(node, glb)
-			_index_and_share_scope(node, water_out, flora_out)
+			_index_and_share_scope(node, water_out, flora_out, caster_ids)
 			AshfoxWorldBatch.apply_lod_visibility_ranges(node)
 			var collider_radius: float = AshfoxWorldBatch.COLLIDER_RADIUS_M
 			var meta := _find_chunk_meta(cx, cz)
@@ -25,7 +26,7 @@
 			if not _has_collider_focus or AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest["size"]), float(manifest["chunkSize"]), _collider_focus) <= collider_radius * collider_radius:
 				body = _attach_chunk_colliders(cx, cz, node, height_bin)
 			_push_sub_shader_params(node)
-		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out}
+		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out, "casters": caster_ids}
 		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
 		if node != null:
 			_bind_streamed_scatter(node)
@@ -147,6 +148,8 @@
 		if _chunk_cached_nodes.has(key):
 			var cached: Dictionary = _chunk_cached_nodes[key]
 			_chunk_cached_nodes.erase(key)
+			for id in cached.casters:
+				_release_caster(id)
 			for w in cached.get("water", []):
 				_water_meshes.erase(w)
 			for f in cached.get("flora", []):

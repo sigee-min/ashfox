@@ -25,12 +25,18 @@
 			if not active.get(id, false):
 				_schedule.cubes.erase(id)
 
-	func _register_caster(mesh: MeshInstance3D) -> void:
+	func _register_caster(mesh: MeshInstance3D) -> int:
 		if _tier.shadowedPointLights == 0 or _bins.is_empty() or not mesh.mesh:
-			return
+			return 0
 		var id := mesh.get_instance_id()
 		if not _casters.has(id):
 			_casters[id] = {"source": mesh, "proxy": null}
+		return id
+
+	func _release_caster(id: int) -> void:
+		if _casters.has(id):
+			_drop_proxy(_casters[id], _point_frame)
+			_casters.erase(id)
 
 	func _sync_caster(entry: Dictionary, focus: Vector3, frame: int) -> void:
 		var source: MeshInstance3D = entry.source

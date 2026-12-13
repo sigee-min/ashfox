@@ -15,7 +15,7 @@
 		var t := WORLD_ATMO_TUNING
 		match active_time_stage:
 			"night":
-				var urban: bool = manifest.worldState.get("atmosphereProfile") == "modern_urban"
+				var urban: bool = manifest.worldState.get("urbanStageLighting", false)
 				return t.outdoorLightGain * (t.outdoorUrbanNightLevel if urban else t.outdoorNightLevel)
 			"golden_hour":
 				return t.outdoorLightGain * t.outdoorGoldenHourLevel

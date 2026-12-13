@@ -53,6 +53,26 @@
 	static func _linear_rgb(rgb: Array) -> Color:
 		return Color(rgb[0], rgb[1], rgb[2])
 
+	# Godot applies this 3D correction after tone mapping. Match worldGradeLut's
+	# luminance-normalized linear tints without applying ACES a second time.
+	const GRADE_SIZE := 16
+	var _grade_cool: Color
+	var _grade_warm: Color
+
+	static func _grade_tint(rgb: Array) -> Color:
+		var tint := _rgb8(rgb).srgb_to_linear()
+		var scale := 0.35 / maxf(tint.get_luminance(), 0.001)
+		return Color(0.65 + tint.r * scale, 0.65 + tint.g * scale, 0.65 + tint.b * scale)
+
+	func _grade_slice(blue: int) -> Image:
+		var image := Image.create(GRADE_SIZE, GRADE_SIZE, false, Image.FORMAT_RGBAH)
+		var step := 1.0 / (GRADE_SIZE - 1)
+		for green in range(GRADE_SIZE):
+			for red in range(GRADE_SIZE):
+				var pixel := Color(red * step, green * step, blue * step)
+				image.set_pixel(red, green, pixel * _grade_cool.lerp(_grade_warm, pixel.get_luminance()))
+		return image
+
 	func _resolve_active_stage() -> Dictionary:
 		if not _anchor.is_empty() and active_time_stage == _anchor.stage:
 			return _anchor

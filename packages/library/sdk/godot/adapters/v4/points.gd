@@ -5,6 +5,8 @@
 	var _lights := {}
 	var _faces := {}
 	var _casters := {}
+	var _point_frame := 0
+	var _receivers := {}
 	var _depth_world: World3D
 	var _depth_root: Node3D
 	var _depth_material: ShaderMaterial
@@ -64,7 +66,12 @@
 	func update_point_lights(focus: Vector3, frame: int) -> void:
 		if _disposed or _bins.is_empty() or not root.is_inside_tree():
 			return
+		_point_frame = frame
+		var had_cubes := not _schedule.cubes.is_empty()
 		_select_lights(focus, frame)
+		if had_cubes and _schedule.cubes.is_empty():
+			for entry in _casters.values():
+				_drop_proxy(entry, frame)
 		for id in _faces.keys():
 			if not _schedule.cubes.has(id):
 				for vp in _faces[id].values():
@@ -75,8 +82,7 @@
 			for id in _casters.keys():
 				var entry: Dictionary = _casters[id]
 				if not is_instance_valid(entry.source) or not entry.source.is_inside_tree():
-					_drop_proxy(entry, frame)
-					_casters.erase(id)
+					_release_caster(id)
 				else:
 					_sync_caster(entry, focus, frame)
 			for job in _schedule.plan(frame, _tier.pointShadowFacesPerFrame):
@@ -90,6 +96,7 @@
 		_faces.clear()
 		_lights.clear()
 		_casters.clear()
+		_receivers.clear()
 		_bins.clear()
 		_schedule.cubes.clear()
 		_depth_world = null
@@ -117,10 +124,13 @@
 			return
 		_last_sources = sources
 		_last_faces = textures
-		for mat in _baked_materials.values():
+		for mat in _receivers:
 			_bind_point_material(mat)
-		if _terrain_material != null:
-			_bind_point_material(_terrain_material)
+
+	func _track_point_receiver(mat: ShaderMaterial) -> void:
+		if not _receivers.has(mat):
+			_receivers[mat] = true
+			_bind_point_material(mat)
 
 	func _bind_point_material(mat: ShaderMaterial) -> void:
 		if _last_sources.is_empty():

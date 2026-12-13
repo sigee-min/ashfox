@@ -134,6 +134,8 @@ class AshfoxWorldWire:
 	static func _stages_error(state) -> String:
 		if typeof(state) != TYPE_DICTIONARY:
 			return ""
+		if state.has("urbanStageLighting") and typeof(state.urbanStageLighting) != TYPE_BOOL:
+			return "worldState.urbanStageLighting must be a boolean"
 		if state.has("defaultStage") and not TIME_STAGES.has(state["defaultStage"]):
 			return "worldState.defaultStage is not a time stage"
 		if not state.has("timeStages"):
