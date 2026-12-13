@@ -83,8 +83,17 @@ const run = async (): Promise<void> => {
   assert.match(gdRuntime, /ev, _look\.bloom\.threshold, _look\.bloom\.intensity, _tier\.bloomMips/);
   assert.match(gdRuntime, /env\.tonemap_exposure = 1\.0\s+env\.adjustment_enabled = false/);
   assert.doesNotMatch(gdRuntime, /adjustment_(?:contrast|saturation|color_correction)/);
-  assert.match(gdRuntime, /WorldGrade\.new\(_grade_parameters\(\)\)/);
-  assert.match(gdRuntime, /ev := float\(_look.exposureEv\)[\s\S]*exposure.get\("targetEv", ev\)/);
+  assert.match(
+    gdRuntime,
+    /_configure_sky\(sky_shader\)\s+_attach_post\(\)\s+_apply_atmosphere_stage\(\)/,
+  );
+  assert.match(
+    gdRuntime,
+    /effects\.append\(_camera_effect\)\s+effects\.append\(WorldGrade\.new\(_grade_parameters\(\)\)\)/,
+  );
+  assert.match(gdRuntime, /float\(_look\.exposureEv\) if _camera_intent\.is_empty\(\) else 0\.0/);
+  assert.match(gdRuntime, /e\.targetEv, e\.minEv, e\.maxEv/);
+  assert.match(gdRuntime, /exp2\(c\.bias \+ ev\)/);
   assert.match(gdRuntime, /SHADOW_PARALLEL_4_SPLITS if _tier.csmCascades > 2/);
   assert.match(gdRuntime, /shadow_blur = .*_tier.shadowFilter/);
   assert.match(gdRuntime, /directional_shadow_max_distance = _tier.csmMaxFar/);

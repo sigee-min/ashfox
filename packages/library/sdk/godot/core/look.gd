@@ -18,8 +18,11 @@
 		if _world_env != world_env:
 			_detach_ssr()
 			_detach_camera()
+			_detach_volume()
+			_detach_post()
 		_world_env = world_env
 		_configure_sky(sky_shader)
+		_attach_post()
 		_apply_atmosphere_stage()
 
 	func set_quality(quality: String) -> bool:
@@ -72,7 +75,7 @@
 			"skyColor": _rgb8(value.sky.zenithRgb), "horizonColor": _rgb8(value.sky.horizonRgb),
 			"fogColor": value.fog.color, "fogDensity": value.fog.density
 		}
-		_attach_grade()
+		_attach_post()
 		_apply_atmosphere_stage()
 		return true
 
@@ -83,10 +86,8 @@
 		return Color(rgb[0], rgb[1], rgb[2])
 
 	func _grade_parameters() -> PackedByteArray:
-		var ev := float(_look.exposureEv)
-		if _anchor.is_empty():
-			var exposure: Dictionary = manifest.get("cameraSpawn", {}).get("camera", {}).get("exposure", {})
-			ev = float(exposure.get("targetEv", ev))
+		# CameraPost already applies metered or manual exposure to the HDR scene.
+		var ev: float = float(_look.exposureEv) if _camera_intent.is_empty() else 0.0
 		var grade: Dictionary = _look.grade
 		var cool: Array = grade.coolRgb
 		var warm: Array = grade.warmRgb

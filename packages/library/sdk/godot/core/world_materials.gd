@@ -365,3 +365,14 @@
 				(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for child in cur.get_children():
 				stack.append(child)
+
+	var _terrain_material: ShaderMaterial
+	var _baked_materials := {}
+
+	func _baked_surface_material(mat: BaseMaterial3D) -> ShaderMaterial:
+		if not _baked_materials.has(mat):
+			var sm := _build_actor_shader_mat(mat)
+			_track_point_receiver(sm)
+			_baked_materials[mat] = sm
+			_track_flora_mat(sm)
+		return _baked_materials[mat]
