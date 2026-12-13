@@ -1,5 +1,5 @@
 import { WORLD_ROAD_SURFACES, type WorldSourceUnit } from '../../project/world/contract';
-import { sampleAndClampPolyline, type RoadRouteOptions } from './astar';
+import { sampleAndClampPolyline } from './astar';
 import { straightenBridgeDeckPoints, toDeckFootprints } from './bridgeAlign';
 import type { BridgeDeckFootprint } from './bridgeDeck';
 import { prepareRoadBridgesAndBanks, type ResolvedBridgePlan } from './bridgeSynth';
@@ -37,7 +37,7 @@ export interface RoutedEntry {
   readonly pts2d: readonly Xz[];
   readonly width: number;
   readonly grade: boolean;
-  readonly repulsionMask?: Uint8Array;
+  readonly repelled: (index: number) => boolean;
 }
 
 export interface RoadCompileCtx {
@@ -69,8 +69,8 @@ export const buildRouteOpts = (
     readonly span: number;
     readonly width: number;
   }[],
-  buildings: Uint8Array,
-  repulsionMask?: Uint8Array,
+  blocked: (index: number) => boolean,
+  repelled: (index: number) => boolean,
 ) => ({
   name: item.name,
   kind,
@@ -89,8 +89,9 @@ export const buildRouteOpts = (
   waterLevel: ctx.water.waterLevel,
   ...(ctx.water.floodFloor ? { floodFloor: ctx.water.floodFloor } : {}),
   lockedPads: ctx.lockedPads,
-  buildings,
-  ...(repulsionMask ? { repulsionMask } : {}),
+  buildings: ctx.buildings,
+  blocked,
+  repelled,
   ...(ctx.caveTunnels.length > 0 ? { caveTunnels: ctx.caveTunnels } : {}),
   bridges,
   seaLevel: ctx.source.terrain.seaLevel,
@@ -139,7 +140,7 @@ const buildSwitchbackOpts = (
   lockedPads: ctx.lockedPads,
   roadMask: ctx.roadMask,
   buildings: ctx.buildings,
-  ...(entry.repulsionMask ? { repulsionMask: entry.repulsionMask } : {}),
+  repelled: entry.repelled,
   otherBridges,
   zones: ctx.source.zones.map((z) => z.bounds),
   gridSize: ctx.gridSize,
@@ -209,7 +210,7 @@ const createRoadGradeScratch = (sampleCount: number) => ({
 type RoadGradeScratch = ReturnType<typeof createRoadGradeScratch>;
 
 const buildRoadStampContext = (
-  opts: RoadRouteOptions,
+  opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch,
 ): RoadStampContext => {
@@ -235,7 +236,7 @@ const buildRoadStampContext = (
     waterLevel: opts.waterLevel,
     ...(opts.floodFloor ? { floodFloor: opts.floodFloor } : {}),
     lockedPads: opts.lockedPads,
-    ...(opts.buildings ? { buildings: opts.buildings } : {}),
+    buildings: opts.buildings,
     ...(opts.caveTunnels?.length
       ? {
           tunnelSkip: (wx: number, wz: number) =>
@@ -252,7 +253,7 @@ const buildRoadStampContext = (
 /** Samples/clamps road polyline elevations and 3-band grades terrain with switchback & flood-floor guards. */
 const gradeRoutedPolyline = (
   pts2d: readonly (readonly [number, number])[],
-  opts: RoadRouteOptions,
+  opts: ReturnType<typeof buildRouteOpts>,
   decks: readonly BridgeDeckFootprint[],
   scratch: RoadGradeScratch | undefined,
 ): {
@@ -293,7 +294,16 @@ export const gradeSingleRoutedEntry = (
   const routeKind = 'kind' in item ? item.kind : undefined;
   const { plans, alignedPts2d } = alignEntryBridgesAndSwitchbacks(ctx, entry, allBridges);
   const bridgeBoxes = plans.map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width }));
-  const opts = buildRouteOpts(ctx, item, kind, waypoints, isModern, bridgeBoxes, ctx.buildings);
+  const opts = buildRouteOpts(
+    ctx,
+    item,
+    kind,
+    waypoints,
+    isModern,
+    bridgeBoxes,
+    (index) => ctx.buildings[index] === 1,
+    entry.repelled,
+  );
   const graded = gradeRoutedPolyline(
     alignedPts2d,
     opts,

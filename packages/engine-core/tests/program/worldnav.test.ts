@@ -1,8 +1,9 @@
+import { verifyRoadScratch } from './roadscratch';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { round2 } from '@ashfox/internal-contracts';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { routePath2d } from '../../src/compiler/world/astar';
+import { createRoadRouter } from '../../src/compiler/world/astar';
 import { bridgeDeckHeightAt, isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import type {
   WorldCompiledSettlement,
@@ -100,6 +101,8 @@ const testStandingWaterBeatsRoadMask = (): void => {
   }
   const routeOpts = {
     name: 'lake_road',
+    blocked: () => false,
+    repelled: () => false,
     kind: 'road' as const,
     waypoints: [[-12, 0] as const, [12, 0] as const],
     width: 3,
@@ -118,7 +121,8 @@ const testStandingWaterBeatsRoadMask = (): void => {
     size: 32,
     cellSize: 1,
   };
-  const routed = routePath2d(routeOpts);
+  verifyRoadScratch(routeOpts);
+  const routed = createRoadRouter(n)(routeOpts);
   const closest = Math.min(...routed.map(([x, z]) => Math.hypot(x, z)));
   assert.ok(closest >= 4, `road must route around the 6 m lake, came within ${closest} m`);
 
@@ -268,6 +272,7 @@ world grade_scratch {
     });
     return {
       item,
+      repelled: () => false,
       kind: 'kind' in item ? 'route' : 'road',
       isModern: false,
       regime: undefined,

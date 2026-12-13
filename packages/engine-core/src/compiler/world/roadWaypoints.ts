@@ -305,12 +305,11 @@ export const markBuildingCells = (
   return out;
 };
 
-const stampDiskMask = (
-  mask: Uint8Array,
+const visitDisk = (
+  visit: (index: number) => void,
   wx: number,
   wz: number,
   rad: number,
-  value: 0 | 1,
   gridSize: number,
   size: number,
 ): void => {
@@ -323,23 +322,31 @@ const stampDiskMask = (
     const z = gridWorldCoord(gz, gridSize, size);
     for (let gx = Math.max(0, cx - rCells); gx <= Math.min(gridSize - 1, cx + rCells); gx += 1) {
       const x = gridWorldCoord(gx, gridSize, size);
-      if (Math.hypot(x - wx, z - wz) <= rad) mask[gz * gridSize + gx] = value;
+      if (Math.hypot(x - wx, z - wz) <= rad) visit(gz * gridSize + gx);
     }
   }
 };
 
-/** Marks cells within 1.5m of POIs / cave mouths / landmarks as repelled from road centerlines. */
-export const buildPoiRepulsion = (
-  source: WorldSourceUnit,
-  waypoints: readonly Xz[],
-  gridSize: number,
-): Uint8Array => {
-  const mask = new Uint8Array(gridSize * gridSize);
+/** Rasterize once per network. Only exemptions overlapping a repeller survive routing. */
+export const createRoadRepulsion = (source: WorldSourceUnit, gridSize: number) => {
   const size = source.terrain.size;
-  for (const p of source.pois) stampDiskMask(mask, p.at[0], p.at[2], 1.5, 1, gridSize, size);
+  const empty = () => false;
+  if (!source.pois.length && !source.caves.length && !source.landmarks.length) return () => empty;
+  const mask = new Uint8Array(gridSize * gridSize);
+  const mark = (index: number) => {
+    mask[index] = 1;
+  };
+  for (const p of source.pois) visitDisk(mark, p.at[0], p.at[2], 1.5, gridSize, size);
   for (const c of source.caves)
-    stampDiskMask(mask, c.entrance[0], c.entrance[2], c.radius + 2, 1, gridSize, size);
-  for (const l of source.landmarks) stampDiskMask(mask, l.at[0], l.at[1], 2.0, 1, gridSize, size);
-  for (const wp of waypoints) stampDiskMask(mask, wp[0], wp[1], 2.8, 0, gridSize, size);
-  return mask;
+    visitDisk(mark, c.entrance[0], c.entrance[2], c.radius + 2, gridSize, size);
+  for (const l of source.landmarks) visitDisk(mark, l.at[0], l.at[1], 2, gridSize, size);
+  const repelled = (index: number) => mask[index] === 1;
+  return (waypoints: readonly Xz[]) => {
+    const exempt = new Set<number>();
+    const clear = (index: number) => {
+      if (repelled(index)) exempt.add(index);
+    };
+    for (const [x, z] of waypoints) visitDisk(clear, x, z, 2.8, gridSize, size);
+    return exempt.size ? (index: number) => repelled(index) && !exempt.has(index) : repelled;
+  };
 };

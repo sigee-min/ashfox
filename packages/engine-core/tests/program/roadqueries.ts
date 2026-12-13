@@ -157,6 +157,7 @@ const verifySwitchbacks = () => {
     seaLevel: 0,
     waterLevel: new Float32Array(n),
     buildings: new Uint8Array(n),
+    repelled: () => false,
     lockedPads: new Uint8Array(n),
     riverMask: new Float32Array(n),
   };

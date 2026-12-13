@@ -16,7 +16,7 @@ export interface SwitchbackOpts {
   readonly lockedPads: Uint8Array;
   readonly roadMask?: Float32Array;
   readonly buildings: Uint8Array;
-  readonly repulsionMask?: Uint8Array;
+  readonly repelled: (index: number) => boolean;
   readonly otherBridges?: readonly {
     readonly x: number;
     readonly z: number;
@@ -85,7 +85,7 @@ const isCellClearForDetour = (
   if (
     opts.buildings[idx] === 1 ||
     opts.lockedPads[idx] === 1 ||
-    opts.repulsionMask?.[idx] === 1 ||
+    opts.repelled(idx) ||
     (opts.roadMask?.[idx] ?? 0) >= 0.5
   ) {
     return false;
@@ -116,7 +116,7 @@ const isRoadBandClear = (
       if (
         opts.buildings[nIdx] === 1 ||
         opts.lockedPads[nIdx] === 1 ||
-        opts.repulsionMask?.[nIdx] === 1 ||
+        opts.repelled(nIdx) ||
         (opts.roadMask?.[nIdx] ?? 0) >= 0.5 ||
         isWaterCell(opts.heights, opts.waterLevel, opts.seaLevel, nIdx) ||
         (opts.floodFloor?.[nIdx] ?? -1e6) > maxBandY

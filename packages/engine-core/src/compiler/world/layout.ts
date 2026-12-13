@@ -2,7 +2,7 @@ import type { WorldSourceUnit, WorldWaypointRef } from '../../project/world/cont
 import { failWorldBounds, failWorldLayout } from '../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../project/world/validate';
 import type { SourceSpan } from '../../project/source/contract';
-import { routePath2d } from './astar';
+import { createRoadRouter } from './astar';
 import type { ResolvedBridgePlan } from './bridgeSynth';
 import type {
   CivilRegime,
@@ -24,7 +24,7 @@ import {
 import { lockJunctionPlateaus } from './roadJunctions';
 import {
   assertWaypointsClearOfBuildings,
-  buildPoiRepulsion,
+  createRoadRepulsion,
   insertMissedBridgeWaypoints,
   markBuildingCells,
   resolveRoadWaypoints,
@@ -93,16 +93,14 @@ const inferRoadRegime = (
 };
 
 const maskOtherBridgeFootprints = (
-  base: Uint8Array,
+  overrides: Map<number, boolean>,
   source: WorldSourceUnit,
   roadName: string,
   gridSize: number,
   size: number,
   cellSize: number,
-): Uint8Array => {
+): boolean => {
   const others = source.bridges.filter((b) => b.onRoad !== roadName);
-  if (others.length === 0) return base;
-  const out = Uint8Array.from(base);
   const half = size * 0.5;
   for (const b of others) {
     const r = b.span * 0.5 + (b.width ?? 6) * 0.5 + 3.0;
@@ -113,19 +111,19 @@ const maskOtherBridgeFootprints = (
       const wz = gz * cellSize - half;
       for (let gx = Math.max(0, cx - rc); gx <= Math.min(gridSize - 1, cx + rc); gx += 1) {
         if (Math.hypot(gx * cellSize - half - b.at[0], wz - b.at[1]) <= r) {
-          out[gz * gridSize + gx] = 1;
+          overrides.set(gz * gridSize + gx, true);
         }
       }
     }
   }
-  return out;
+  return others.length > 0;
 };
 
 const clearWaypointMaskCells = (
   ctx: RoadCompileCtx,
   waypoints: readonly (readonly [number, number])[],
   width: number,
-  routeBuildings: Uint8Array,
+  clear: (index: number) => void,
 ): void => {
   const half = ctx.source.terrain.size * 0.5;
   const clrRad = Math.max(1.5, width * 0.4);
@@ -144,31 +142,49 @@ const clearWaypointMaskCells = (
         gx += 1
       ) {
         if (Math.hypot(gx - cx, gz - cz) * ctx.cellSize <= clrRad) {
-          routeBuildings[gz * ctx.gridSize + gx] = 0;
+          clear(gz * ctx.gridSize + gx);
         }
       }
     }
   }
 };
 
-const resolveEntryPath = (
-  ctx: RoadCompileCtx,
-  item: RoadItem,
-  kind: 'road' | 'route',
-  waypoints: readonly Xz[],
-  isModern: boolean,
-  isFerry: boolean,
-) => {
-  const repulsionMask = buildPoiRepulsion(ctx.source, waypoints, ctx.gridSize);
-  const routeBuildings = maskOtherBridgeFootprints(
-    ctx.buildings,
+const routeBlocker = (ctx: RoadCompileCtx, item: RoadItem, waypoints: readonly Xz[]) => {
+  const overrides = new Map<number, boolean>();
+  const hasOtherBridges = maskOtherBridgeFootprints(
+    overrides,
     ctx.source,
     item.name,
     ctx.gridSize,
     ctx.source.terrain.size,
     ctx.cellSize,
   );
-  clearWaypointMaskCells(ctx, waypoints, item.width, routeBuildings);
+  // As before, ordinary entrance clearances persist into grading. Routes avoiding
+  // another bridge instead clear only their private overlay.
+  if (!hasOtherBridges) {
+    clearWaypointMaskCells(ctx, waypoints, item.width, (index) => {
+      ctx.buildings[index] = 0;
+    });
+    return (index: number) => ctx.buildings[index] === 1;
+  }
+  clearWaypointMaskCells(ctx, waypoints, item.width, (index) => overrides.set(index, false));
+  return (index: number) => overrides.get(index) ?? ctx.buildings[index] === 1;
+};
+
+interface RoutingContext extends RoadCompileCtx {
+  readonly route: ReturnType<typeof createRoadRouter>;
+  readonly repulsion: ReturnType<typeof createRoadRepulsion>;
+}
+
+const resolveEntryPath = (
+  ctx: RoutingContext,
+  item: RoadItem,
+  kind: 'road' | 'route',
+  waypoints: readonly Xz[],
+  isModern: boolean,
+  isFerry: boolean,
+) => {
+  const repelled = ctx.repulsion(waypoints);
   const bridges = ctx.source.bridges
     .filter((b) => b.onRoad === item.name)
     .map((b) => ({ x: b.at[0], z: b.at[1], span: b.span, width: b.width ?? item.width }));
@@ -179,22 +195,22 @@ const resolveEntryPath = (
     waypoints,
     isModern,
     bridges,
-    routeBuildings,
-    repulsionMask,
+    routeBlocker(ctx, item, waypoints),
+    repelled,
   );
-  const pts2d = routePath2d(routeOpts);
+  const pts2d = ctx.route(routeOpts);
   const adjusted = !isFerry ? insertMissedBridgeWaypoints(pts2d, waypoints, bridges) : null;
-  if (!adjusted) return { waypoints, pts2d, repulsionMask };
+  if (!adjusted) return { waypoints, pts2d, repelled };
   assertWaypointsClearOfBuildings(item, adjusted, ctx.settlements, ctx.file);
   return {
     waypoints: adjusted,
-    pts2d: routePath2d({ ...routeOpts, waypoints: adjusted }),
-    repulsionMask,
+    pts2d: ctx.route({ ...routeOpts, waypoints: adjusted }),
+    repelled,
   };
 };
 
 const routeSingleEntry = (
-  ctx: RoadCompileCtx,
+  ctx: RoutingContext,
   item: RoadItem,
   kind: 'road' | 'route',
 ): RoutedEntry => {
@@ -210,7 +226,7 @@ const routeSingleEntry = (
   assertWaypointsClearOfBuildings(item, initWaypoints, ctx.settlements, ctx.file);
   const regime = inferRoadRegime(item, refs, ctx.settlements);
   const isModern = regime === 'modern_urban';
-  const { waypoints, pts2d, repulsionMask } = resolveEntryPath(
+  const { waypoints, pts2d, repelled } = resolveEntryPath(
     ctx,
     item,
     kind,
@@ -227,7 +243,7 @@ const routeSingleEntry = (
     pts2d,
     width: item.width,
     grade: !isFerry,
-    repulsionMask,
+    repelled,
   };
 };
 
@@ -243,7 +259,9 @@ const buildRoadCompileCtx = (
   cellSize: number,
   file: string,
   caves: readonly WorldCompiledCave[],
-): RoadCompileCtx => ({
+): RoutingContext => ({
+  route: createRoadRouter(gridSize),
+  repulsion: createRoadRepulsion(source, gridSize),
   source,
   regions: new Map<string, Xz>(source.regions.map((r) => [r.name, r.at])),
   settlements: new Map(settlements.map((s) => [s.name, s])),
