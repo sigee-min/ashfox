@@ -30,7 +30,7 @@
 		return record is Dictionary and set_camera(record, subject)
 
 	var _post_compositor: Compositor
-	var _created_compositor := false
+	var _original_compositor: Compositor
 	var _grade_effect: CompositorEffect
 
 	func _detach_post() -> void:
@@ -41,23 +41,25 @@
 			effects.erase(_camera_effect)
 		effects.erase(_grade_effect)
 		_post_compositor.compositor_effects = effects
-		if _created_compositor and effects.is_empty() and is_instance_valid(_world_env):
-			if _world_env.compositor == _post_compositor:
-				_world_env.compositor = null
+		if is_instance_valid(_world_env) and _world_env.compositor == _post_compositor:
+			var unchanged := effects == _original_compositor.compositor_effects if _original_compositor != null else effects.is_empty()
+			if unchanged:
+				_world_env.compositor = _original_compositor
 		_grade_effect = null
 		_post_compositor = null
-		_created_compositor = false
+		_original_compositor = null
 
 	func _attach_post() -> void:
 		if not is_instance_valid(_world_env):
 			return
-		var previous_grade := _grade_effect
-		if _post_compositor != _world_env.compositor:
+		if _post_compositor == null or _post_compositor != _world_env.compositor:
 			_detach_post()
-		if _world_env.compositor == null:
-			_world_env.compositor = Compositor.new()
-			_created_compositor = true
-		_post_compositor = _world_env.compositor
+			_original_compositor = _world_env.compositor
+			_post_compositor = Compositor.new()
+			if _original_compositor != null:
+				_post_compositor.compositor_effects = _original_compositor.compositor_effects.duplicate()
+			_world_env.compositor = _post_compositor
+		var previous_grade := _grade_effect
 		var effects := _post_compositor.compositor_effects
 		var index := effects.find(previous_grade) if previous_grade != null else -1
 		_grade_effect = WorldGrade.new(_grade_parameters())

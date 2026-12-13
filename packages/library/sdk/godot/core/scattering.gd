@@ -68,8 +68,8 @@
 				_volume.enabled = false
 			return
 		if _volume == null:
-			if _world_env.compositor == null:
-				_world_env.compositor = Compositor.new()
+			if _post_compositor != _world_env.compositor:
+				_attach_post()
 			_volume_stack = _world_env.compositor
 			var effects := _volume_stack.compositor_effects
 			_volume = AmbientVolume.new()

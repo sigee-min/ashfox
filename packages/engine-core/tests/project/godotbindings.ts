@@ -64,6 +64,11 @@ function cameraSource(runtime: string) {
     .replaceAll(' as ShaderMaterial', '')
     .replaceAll('effects.append(', 'effects.push(')
     .replaceAll('stage.get(', 'gd_get(stage, ')
+    .replace('compositor_effects.duplicate()', 'compositor_effects.slice()')
+    .replace(
+      'effects == _original_compositor.compositor_effects',
+      'sameEffects(effects, _original_compositor.compositor_effects)',
+    )
     .replace('effects.find(', 'effects.indexOf(')
     .replace('effects.insert(index, ', 'effects.splice(index, 0, ')
     .replaceAll('effects.erase(', 'erase(effects, ')
@@ -194,7 +199,9 @@ function cameraFields(
     _original_fov: 0,
     _ambience: null,
     _post_compositor: null,
-    _created_compositor: false,
+    _original_compositor: null,
+    sameEffects: (a: object[], b: object[]) =>
+      a.length === b.length && a.every((effect, i) => effect === b[i]),
     _grade_effect: null,
     _grade_parameters: () => [],
     erase: (effects: object[], effect: object) => {
@@ -255,8 +262,9 @@ function subjectChanges(source: string, count: number) {
   assert.ok(surfaces.every((mat) => mat.writes === 2));
   assert.ok(crowd.every((mat) => mat.writes === 1));
   view._detach_post();
-  assert.equal(environment.compositor, original);
-  assert.deepEqual(original.compositor_effects, [reflection, { host: true }, volume]);
+  assert.equal(environment.compositor, stack);
+  assert.deepEqual(original.compositor_effects, [{ host: true }]);
+  assert.deepEqual(stack.compositor_effects, [reflection, { host: true }, volume]);
 }
 
 function cameraOnly(source: string) {
@@ -293,7 +301,8 @@ function swapCompositor(source: string, refresh: 'environment' | 'view' | 'sette
   const camera = { fov: 77 };
   assert.ok(view.set_camera({ duplicate: () => testCamera().camera }, null));
   view._update_view(1 / 60, {}, camera);
-  assert.deepEqual(original.compositor_effects, [{ host: true }, post, { camera: post }]);
+  const active = environment.compositor;
+  assert.deepEqual(active.compositor_effects, [{ host: true }, post, { camera: post }]);
   const replacement = { compositor_effects: [{ other: true }] };
   environment.compositor = replacement;
   for (let i = 0; i < 2; i++) {
@@ -301,16 +310,63 @@ function swapCompositor(source: string, refresh: 'environment' | 'view' | 'sette
     else if (refresh === 'setter')
       assert.ok(view.set_camera({ duplicate: () => testCamera().camera }, null));
     else view._update_view(1 / 60, {}, camera);
-    assert.equal(environment.compositor, replacement);
+    assert.notEqual(environment.compositor, replacement);
+    assert.deepEqual(active.compositor_effects, [{ host: true }]);
     assert.deepEqual(original.compositor_effects, [{ host: true }]);
-    assert.deepEqual(replacement.compositor_effects, [{ other: true }, post, { camera: post }]);
+    assert.deepEqual(environment.compositor.compositor_effects, [
+      { other: true },
+      post,
+      { camera: post },
+    ]);
   }
+  const next = environment.compositor;
   if (refresh === 'view') environment.compositor = original;
   view._restore_lens();
   view._detach_camera();
   assert.equal(post.disposals, 1);
   assert.deepEqual(original.compositor_effects, [{ host: true }]);
+  assert.equal(environment.compositor, refresh === 'view' ? original : replacement);
+  assert.deepEqual(next.compositor_effects, [{ other: true }]);
   assert.deepEqual(replacement.compositor_effects, [{ other: true }]);
+}
+
+function sharedCompositor(source: string) {
+  const first = cameraFixture(source, 2, testCamera().camera);
+  const second = cameraFixture(source, 2, testCamera().camera);
+  const hosts = [{ before: true }, { after: true }];
+  const shared = { compositor_effects: [...hosts] };
+  first.environment.compositor = second.environment.compositor = shared;
+  function configure({ view, environment }: typeof first) {
+    view.supplyLook({ exposureEv: 0 });
+    view.configure_world_atmosphere(null, environment);
+    view._update_view(1 / 60, {}, { fov: 72 });
+    return environment.compositor;
+  }
+  const a = configure(first);
+  assert.equal(second.environment.compositor, shared);
+  assert.deepEqual(shared.compositor_effects, hosts);
+  const b = configure(second);
+  assert.notEqual(a, b);
+  assert.deepEqual(a.compositor_effects, [...hosts, first.post, { camera: first.post }]);
+  assert.deepEqual(b.compositor_effects, [...hosts, second.post, { camera: second.post }]);
+  const reversed = [...hosts].reverse();
+  const replacement = { compositor_effects: [...reversed] };
+  first.environment.compositor = replacement;
+  const next = configure(first);
+  assert.deepEqual(a.compositor_effects, hosts);
+  assert.deepEqual(replacement.compositor_effects, reversed);
+  assert.deepEqual(next.compositor_effects, [...reversed, first.post, { camera: first.post }]);
+  first.view._detach_camera();
+  assert.equal(first.environment.compositor, replacement);
+  assert.deepEqual(next.compositor_effects, reversed);
+  assert.equal(second.environment.compositor, b);
+  assert.deepEqual(b.compositor_effects, [...hosts, second.post, { camera: second.post }]);
+  second.view._detach_camera();
+  assert.equal(second.environment.compositor, shared);
+  assert.deepEqual(b.compositor_effects, hosts);
+  assert.deepEqual(shared.compositor_effects, hosts);
+  assert.equal(first.post.disposals, 1);
+  assert.equal(second.post.disposals, 1);
 }
 
 export function verifyGodotBindings(runtime: string) {
@@ -324,6 +380,7 @@ export function verifyGodotBindings(runtime: string) {
     /func _apply_atmosphere_stage\([\s\S]*?_bind_lighting\(sun, fill\)\s+_push_aerial_params\(\)/,
   );
   const source = cameraSource(runtime);
+  sharedCompositor(source);
   cameraOnly(source);
   for (const refresh of ['environment', 'view', 'setter'] as const) swapCompositor(source, refresh);
   for (const count of [32, 64]) subjectChanges(source, count);
