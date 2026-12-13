@@ -7,13 +7,13 @@ export surface hero_paint{
  texture atlas{
   density=2;background=ink;background_alpha=255;
   palette{
-   ink=ramp(#303546,cool);
-   coat=ramp(#52856b,organic);
-   light=ramp(#f3cc82,warm);
+   ink=ramp(#343434,cool);
+   coat=ramp(#438462,organic);
+   light=ramp(#e0d0b0,warm);
    amber=#c28b55;
-   trim=ramp(#c98142,metal);
-   signal=ramp(#e85331,vivid);
-   shade=ramp(#635147,stone);
+   trim=ramp(#b87a43,metal);
+   signal=ramp(#d45c42,vivid);
+   shade=ramp(#714831,stone);
   }
   stamp row = lids.lid_row(coat);
   stamp half = lids.lid_half(coat);

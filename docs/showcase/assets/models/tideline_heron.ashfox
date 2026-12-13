@@ -1,19 +1,19 @@
 ashfox 1
 model tideline_heron {
   import "std/model/face/expressions" as lids;
-  import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,enamel_trim};
+  import "std/core/material/natural"{natural_coat,natural_ink,natural_light,natural_shade,natural_signal,natural_trim};
   export surface hero_paint{
    material=opaque;
    texture atlas{
     density = 2;background=ink;background_alpha=255;
     palette{
-     ink=ramp(#273649,cool);
-     coat=ramp(#83aac1,organic);
-     light=ramp(#f7efdb,warm);
+     ink=ramp(#24364b,cool);
+     coat=ramp(#82adc5,organic);
+     light=ramp(#f1ede0,warm);
      amber=#c28b55;
-     trim=ramp(#e39838,metal);
-     signal=ramp(#ffc44d,vivid);
-     shade=ramp(#425877,stone);
+     trim=ramp(#c48e52,organic);
+     signal=ramp(#dcb660,vivid);
+     shade=ramp(#405d80,stone);
     }
     stamp row = lids.lid_row(light);
     stamp half = lids.lid_half(light);
@@ -24,27 +24,27 @@ model tideline_heron {
      rect pupil{x=1px;y=1px;width=3px;height=2px;fill=ink;}
      rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
     }
-    chart shank:enamel_trim{}
-    chart heel:enamel_shade{}
-    chart toe:enamel_trim{}
-    chart breast:enamel_light{}
-    chart mantle:enamel_coat{}
-    chart tailfan:enamel_ink{}
-    chart fold:enamel_shade{}
-    chart quill:enamel_coat{}
-    chart rise:enamel_light{}
-    chart bend:enamel_coat{}
-    chart throat:enamel_light{}
-    chart skull:enamel_light{}
-    chart crown:enamel_ink{}
-    chart crest:enamel_shade{}
+    chart shank:natural_trim{}
+    chart heel:natural_shade{}
+    chart toe:natural_trim{}
+    chart breast:natural_light{}
+    chart mantle:natural_coat{}
+    chart tailfan:natural_ink{}
+    chart fold:natural_shade{}
+    chart quill:natural_coat{}
+    chart rise:natural_light{}
+    chart bend:natural_coat{}
+    chart throat:natural_light{}
+    chart skull:natural_light{}
+    chart crown:natural_ink{}
+    chart crest:natural_shade{}
     chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
     chart lowered flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
     chart half flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
     chart slit flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
     chart shut flat { fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
-    chart beak:enamel_trim{}
-    chart point:enamel_signal{}
+    chart beak:natural_trim{}
+    chart point:natural_signal{}
     tone painterly;
     grain soft{seed=43;}
    }
