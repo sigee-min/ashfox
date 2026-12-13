@@ -1,3 +1,4 @@
+import { indexEyeOwners } from '../../src/audit/model/eyeOwners';
 import { indexBodyTones } from '../../src/audit/model/eyeTones';
 import { hexToOklch } from '../../src/textures/oklch';
 import assert from 'node:assert/strict';
@@ -220,7 +221,10 @@ export const overlappingRays = (model: CompiledModel, head: CubeNode, cube: Cube
     box,
     binding,
     { ...model, scene },
-    indexEyeScene({ ...geometry, obbs: [box, ...layers] }),
+    indexEyeScene(
+      { ...geometry, obbs: [box, ...layers] },
+      indexEyeOwners(geometry, model.faceRig?.heads ?? []),
+    ),
     lookup,
   )!;
   return (x: number, y: number) => {
@@ -295,7 +299,8 @@ export const buildWork = (model: CompiledModel, head: CubeNode, size: number) =>
       },
     };
   });
-  const index = indexEyeScene({ ...geometry, obbs });
+  const scene = { ...geometry, obbs };
+  const index = indexEyeScene(scene, indexEyeOwners(scene, [base.parentId!]));
   const headed = { ...model, faceRig: { ...model.faceRig!, heads: [base.parentId!] } };
   const views = obbs.map((box) => visibleTexel(box, north, headed, index, () => undefined)!);
   const work = { cornersRead, boxesRead };

@@ -231,15 +231,12 @@ const resolveCompiledHitzones = (
 };
 
 const surfaceDiagnostics = (
-  model: CompiledModel,
+  scene: CompiledModel['scene'],
   ir: InstantiatedAssetIr,
   location: RootLocation,
 ): WorkspaceDiagnostic[] => {
-  const issue = firstSurfaceIssue(model.scene);
-  if (!issue) {
-    const failure = eyeFailure(model);
-    return failure ? [rootDiagnostic(location, 'asset.missing-visible-eyes', failure)] : [];
-  }
+  const issue = firstSurfaceIssue(scene);
+  if (!issue) return [];
   const pending = ir.instances.flatMap((instance) => instance.geometry);
   while (pending.length) {
     const node = pending.pop()!;
@@ -266,13 +263,10 @@ const faceRigOf = (
   const eyes = plans.flatMap((plan) =>
     Object.values(plan.charts).flatMap((chart) => {
       if (!chart.eyePixels) return [];
-      const pixels = chart.eyePixels.map(
-        (i) =>
-          (chart.origin[1] + Math.floor(i / chart.width)) * plan.texture.width +
-          chart.origin[0] +
-          (i % chart.width),
-      );
       const [x, y] = chart.origin;
+      const pixels: number[] = [];
+      for (const i of chart.eyePixels())
+        pixels.push((y + Math.floor(i / chart.width)) * plan.texture.width + x + (i % chart.width));
       return [
         {
           textureId: plan.texture.id,
@@ -298,7 +292,6 @@ export const finalizeCompiledModel = (
   slots: ExpressionSlots,
   expressionSpecsByClipId: Readonly<Record<string, readonly ExpressionMotionSlotSpec[]>> = {},
 ): FinalizeModelResult => {
-  const faceRig = faceRigOf(ir, plans);
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
   const texResult = buildTextureRecord(
     plans.map((plan) => plan.texture),
@@ -316,6 +309,10 @@ export const finalizeCompiledModel = (
   );
   const hzResolved = resolveCompiledHitzones(ir, byId, location);
   const allDiagnostics = [...diagnostics, ...hzResolved.diagnostics];
+  const scene = { roots: Object.freeze([...roots].sort(compareText)), nodes: nodeRecord };
+  if (!allDiagnostics.length) allDiagnostics.push(...surfaceDiagnostics(scene, ir, location));
+  if (allDiagnostics.length) return deepFreeze({ ok: false as const, diagnostics: allDiagnostics });
+  const faceRig = faceRigOf(ir, plans);
   const hitzones = hzResolved.hitzones;
   const model: CompiledModel = {
     id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,
@@ -328,13 +325,16 @@ export const finalizeCompiledModel = (
     ...(ir.settings.crowd === true ? { crowd: true, crowdFps: ir.settings.crowdFps ?? 30 } : {}),
     textureDensity: 16,
     textureResolution: Object.freeze([resolution[0], resolution[1]]),
-    scene: { roots: Object.freeze([...roots].sort(compareText)), nodes: nodeRecord },
+    scene,
     textures: texResult.record,
     animations: animationRecord,
     ...(hitzones.length > 0 ? { hitzones: Object.freeze(hitzones) } : {}),
   };
-  if (!allDiagnostics.length) allDiagnostics.push(...surfaceDiagnostics(model, ir, location));
-  return allDiagnostics.length > 0
-    ? deepFreeze({ ok: false as const, diagnostics: allDiagnostics })
+  const failure = eyeFailure(model);
+  return failure
+    ? deepFreeze({
+        ok: false as const,
+        diagnostics: [rootDiagnostic(location, 'asset.missing-visible-eyes', failure)],
+      })
     : deepFreeze({ ok: true as const, model });
 };

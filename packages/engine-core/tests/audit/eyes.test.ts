@@ -1,3 +1,4 @@
+import { indexEyeOwners } from '../../src/audit/model/eyeOwners';
 import { checkScale, emptyCharts } from '../support/eyescale';
 import assert from 'node:assert/strict';
 import { analyzeSceneGeometry } from '../../src/audit/model/geometry';
@@ -29,7 +30,6 @@ import {
 } from '../support/eyeprobe';
 import { createEyeProfiles } from '../../src/audit/model/eyeAudit';
 import { eyeFailure } from '../../src/audit/model/eyeEvidence';
-
 const valid = compile(source);
 assert.ok(valid.ok, JSON.stringify(valid.ok ? null : valid.diagnostics));
 const product = valid.products[0]!;
@@ -67,7 +67,6 @@ for (const invalid of [
     JSON.stringify(result.diagnostics),
   );
 }
-
 assert.equal(gate({ ...model, faceRig: undefined }).passed, false);
 assert.equal(
   gate({
@@ -251,7 +250,8 @@ const probe = (
   const bytes = new Uint8Array(64).fill(hole === 'clear' ? 0 : 255);
   if (typeof hole === 'number') bytes[hole * 4 + 3] = 0;
   const raster = { width: 4, height: 4, rgba: sealCanonicalRgba(bytes) };
-  return visibleTexel(box, binding, { ...model, scene }, indexEyeScene(geometry), () => {
+  const index = indexEyeScene(geometry, indexEyeOwners(geometry, model.faceRig?.heads ?? []));
+  return visibleTexel(box, binding, { ...model, scene }, index, () => {
     onLookup();
     return raster;
   })!.visible;

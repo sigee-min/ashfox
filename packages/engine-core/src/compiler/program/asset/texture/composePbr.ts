@@ -48,6 +48,7 @@ const applyChartCoverage = (grid: PaintGrid, coverage: string): void => {
     if (coverage[index] === '0') {
       grid.fixed[index] = 1;
       grid.values[index] = 0;
+      if (grid.eyePixels.size) grid.eyePixels.delete(index);
       grid.tones[index] = 0;
     }
   }

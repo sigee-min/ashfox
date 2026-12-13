@@ -1,3 +1,4 @@
+import { addConsumer, verifyIndexed } from '../support/meshopt';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { align4 } from '@ashfox/internal-contracts';
@@ -266,9 +267,9 @@ const verifyContracts = () => {
   }
 };
 
-const verifyReorder = (imageSize: number, count: number) => {
+const verifyReorder = (imageSize: number, count: number, shared = false) => {
   const indexStart = count * 12;
-  const imageStart = align4(indexStart + count * 2);
+  const imageStart = align4(indexStart + count * (shared ? 4 : 2));
   const binary = new Uint8Array(imageStart + imageSize);
   const positions = new Float32Array(binary.buffer, 0, count * 3);
   const indices = new Uint16Array(binary.buffer, indexStart, count);
@@ -298,6 +299,7 @@ const verifyReorder = (imageSize: number, count: number) => {
       ],
     },
   };
+  if (shared) addConsumer(input, indexStart, count);
   const snapshot = binary.slice();
   const reference = Uint32Array.from(indices);
   const [remap] = MeshoptEncoder.reorderMesh(reference, true, false);
@@ -319,10 +321,16 @@ const verifyReorder = (imageSize: number, count: number) => {
   const vertices = new DataView(vertexBytes.buffer, vertexBytes.byteOffset);
   const data = read(1);
   const actual = new DataView(data.buffer, data.byteOffset);
-  for (let i = 0; i < count; i++) {
-    assert.equal(vertices.getFloat32(remap[i]! * 12, true), i);
-    assert.equal(actual.getUint16(i * 2, true), reference[i]);
-  }
+  if (shared) {
+    const bytes = read(3);
+    const other = new DataView(bytes.buffer, bytes.byteOffset);
+    verifyIndexed(vertices, actual, indices);
+    verifyIndexed(vertices, other, new Uint16Array(binary.buffer, indexStart + count * 2, count));
+  } else
+    for (let i = 0; i < count; i++) {
+      assert.equal(vertices.getFloat32(remap[i]! * 12, true), i);
+      assert.equal(actual.getUint16(i * 2, true), reference[i]);
+    }
   assert.deepEqual(read(2), snapshot.subarray(imageStart));
 };
 
@@ -464,6 +472,7 @@ const run = async (): Promise<void> => {
   for (const scale of [1, 2]) {
     verifyReorder(rawSize * scale, 3);
     verifyReorder(rawSize * scale, 300);
+    verifyReorder(rawSize * scale, 300 * scale, true);
     verifySharedMesh(12 * scale);
   }
   verifySelection();

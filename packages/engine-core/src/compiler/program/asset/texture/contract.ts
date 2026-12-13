@@ -47,7 +47,7 @@ export interface AssetTextureChartPlan {
   readonly height: number;
   readonly density: 1 | 2 | 4;
   readonly coverage: string | null;
-  readonly eyePixels?: readonly number[];
+  readonly eyePixels?: () => Iterable<number>;
   /** Source owner retained for canonical lowering diagnostics. */
   readonly span: SourceSpan;
 }
