@@ -36,6 +36,7 @@ import {
   sliceRowStart,
   writeSliceBounds,
   writeSpanColors,
+  type ShapeLookup,
   type SliceScratch,
   type TileTable,
 } from './greedyMask';
@@ -301,7 +302,7 @@ const emitSingleNonFullVoxel = (
   idx: number,
   v: number,
   desc: BlockDescriptor,
-  baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
+  boxesAt: ShapeLookup,
 ): number => {
   const { ctx, scratch } = g;
   const [w, _h, d] = ctx.grid.size;
@@ -325,15 +326,10 @@ const emitSingleNonFullVoxel = (
     );
   }
   if (g.windowCoverage?.[idx] === 1 && isGlazedPane(desc)) return 0;
-  const req = shapeRecipeRequirements(desc);
-  const glow = req.needsGlow && isNearEnclosedRoom(ctx.grid, x, y, z);
-  const trimTile = req.needsTrim
-    ? resolveTrimProfileAt(ctx.grid, x, y, z, baseProfile).mullionTile
-    : '';
   const targetBatches = interior ? g.intBatches : ctx.batches;
   let count = 0;
-  for (const spec of shapeBoxSpecs(desc, cached.parsed, cached.facing, glow, trimTile)) {
-    count += emitBoxSpecFaces(ctx, targetBatches, desc, cached, spec, x, y, z, scratch);
+  for (const spec of boxesAt(v, x, y, z)) {
+    count += emitBoxSpecFaces(ctx, boxesAt, targetBatches, desc, cached, spec, x, y, z, scratch);
   }
   return count;
 };
@@ -346,11 +342,37 @@ const makeEmitQuad =
     pushQuad(b, dir, from, to, uvs, cols, flip);
   };
 
+// A palette index fixes the descriptor, solved connections and facing for this mesh.
+// Keep the two glow states separate so trim tile strings need no composite key.
+export const createShapeLookup = (
+  { grid, descriptors, parsedStates }: Pick<MeshCtx, 'grid' | 'descriptors' | 'parsedStates'>,
+  baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
+): ShapeLookup => {
+  type Variants = Map<string, ReturnType<ShapeLookup>>;
+  const lit: Variants[] = [],
+    unlit: Variants[] = [];
+  return (v, x, y, z) => {
+    const desc = descriptors[v]!;
+    const req = shapeRecipeRequirements(desc);
+    const glow = req.needsGlow && isNearEnclosedRoom(grid, x, y, z);
+    const trim = req.needsTrim ? resolveTrimProfileAt(grid, x, y, z, baseProfile).mullionTile : '';
+    const palette = glow ? lit : unlit;
+    const variants = (palette[v] ??= new Map<string, ReturnType<ShapeLookup>>());
+    const hit = variants.get(trim);
+    if (hit) return hit;
+    const { parsed, facing } = parsedStates[v]!;
+    const boxes = shapeBoxSpecs(desc, parsed, facing, glow, trim);
+    variants.set(trim, boxes);
+    return boxes;
+  };
+};
+
 const emitNonFullBlocks = (
   g: GreedyState,
   baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
 ): number => {
   const [w, _h, d] = g.ctx.grid.size;
+  const boxesAt = createShapeLookup(g.ctx, baseProfile);
   const visited = new Uint8Array(g.ctx.maxY * d * w);
   const emitShellQuad = makeEmitQuad(g.fullBatches, g.ctx.batches, g.repeatingKeys);
   const emitIntQuad = makeEmitQuad(g.intFullBatches, g.intBatches, g.intRepeatingKeys);
@@ -369,7 +391,7 @@ const emitNonFullBlocks = (
       idx,
       v,
       g.ctx.descriptors[v]!,
-      baseProfile,
+      boxesAt,
     );
   }
   return count;

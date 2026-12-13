@@ -22,7 +22,7 @@ import {
   writeSpecBoxUv,
   type CachedBlockState,
 } from './faceTexture';
-import { setVec3, shapeBoxSpecs } from './shapes';
+import { setVec3 } from './shapes';
 import type { LocalBoxSpec } from './subvoxelBox';
 
 export interface TileTable {
@@ -301,14 +301,13 @@ const isRectCoveredByBoxes = (
 };
 
 const isFaceCoveredByNeighbor = (
-  ncached: CachedBlockState,
-  ndesc: BlockDescriptor,
+  boxes: readonly LocalBoxSpec[],
   spec: LocalBoxSpec,
   frame: CubeFaceFrame,
 ): boolean => {
   const [axis, uAxis, vAxis] = frame.axes;
   const [u0, u1, v0, v1] = [spec.from[uAxis], spec.to[uAxis], spec.from[vAxis], spec.to[vAxis]];
-  const opposing = shapeBoxSpecs(ndesc, ncached.parsed, ncached.facing).filter(
+  const opposing = boxes.filter(
     (b) =>
       (frame.normalSign > 0
         ? b.from[axis] <= 0 && b.to[axis] > 0
@@ -321,13 +320,15 @@ const isFaceCoveredByNeighbor = (
   return isRectCoveredByBoxes(opposing, uAxis, vAxis, u0, u1, v0, v1);
 };
 
+export type ShapeLookup = (v: number, x: number, y: number, z: number) => readonly LocalBoxSpec[];
+
 /** Shared box-face occlusion for detailed and simplified sub-block meshes. */
 export const isBoxBoundaryOccluded = (
   grid: StructureGrid,
   descriptors: readonly BlockDescriptor[],
-  parsedStates: readonly CachedBlockState[],
   maxY: number,
   shape: BlockDescriptor['shape'],
+  boxesAt: ShapeLookup | null,
   spec: LocalBoxSpec,
   x: number,
   y: number,
@@ -350,9 +351,10 @@ export const isBoxBoundaryOccluded = (
   const ndesc = descriptors[nv]!;
   if (ndesc.solidOpaque) return true;
   return (
+    boxesAt !== null &&
     (shape === 'pane' || shape === 'door') &&
     ndesc.shape === shape &&
-    isFaceCoveredByNeighbor(parsedStates[nv]!, ndesc, spec, frame)
+    isFaceCoveredByNeighbor(boxesAt(nv, nx, ny, nz), spec, frame)
   );
 };
 
@@ -383,6 +385,7 @@ export const samePerpNeighbors = (
 
 export const emitBoxSpecFaces = (
   ctx: MeshCtx,
+  boxesAt: ShapeLookup,
   targetBatches: BatchStore,
   desc: BlockDescriptor,
   cached: CachedBlockState,
@@ -392,25 +395,16 @@ export const emitBoxSpecFaces = (
   z: number,
   scratch: NonFullScratch,
 ): number => {
-  const [w, _h, d] = ctx.grid.size;
-  setVec3(
-    scratch.from,
-    x + spec.from[0] / 16 - w / 2,
-    y + spec.from[1] / 16,
-    z + spec.from[2] / 16 - d / 2,
-  );
-  setVec3(
-    scratch.to,
-    x + spec.to[0] / 16 - w / 2,
-    y + spec.to[1] / 16,
-    z + spec.to[2] / 16 - d / 2,
-  );
+  const [w, , d] = ctx.grid.size;
+  const { from, to } = spec;
+  setVec3(scratch.from, x + from[0] / 16 - w / 2, y + from[1] / 16, z + from[2] / 16 - d / 2);
+  setVec3(scratch.to, x + to[0] / 16 - w / 2, y + to[1] / 16, z + to[2] / 16 - d / 2);
   const layer: BlockRenderLayer = spec.layer ?? (spec.emissive ? 'emissive' : desc.layer);
-  const { grid, descriptors, parsedStates, lighting, maxY } = ctx;
+  const { grid, descriptors, lighting, maxY } = ctx;
   let count = 0;
   for (let i = 0; i < DIRS6.length; i += 1) {
     const dir = DIRS6[i]!;
-    if (isBoxBoundaryOccluded(grid, descriptors, parsedStates, maxY, desc.shape, spec, x, y, z, i))
+    if (isBoxBoundaryOccluded(grid, descriptors, maxY, desc.shape, boxesAt, spec, x, y, z, i))
       continue;
     const tileId = tileForBoxFace(desc, spec, dir, cached);
     const shade = computeFaceShade(

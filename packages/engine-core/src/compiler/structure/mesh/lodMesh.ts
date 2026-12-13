@@ -129,9 +129,9 @@ const emitQuads = (
         ? isBoxBoundaryOccluded(
             ctx.grid,
             ctx.descs,
-            ctx.states,
             h,
             own.shape,
+            null,
             spec,
             x,
             y,

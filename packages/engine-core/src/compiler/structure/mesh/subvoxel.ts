@@ -263,7 +263,7 @@ const appendPaneMullions = (
   const rx = ew && !ns ? 0.75 : 1.25;
   const rz = ns && !ew ? 0.75 : 1.25;
   boxes.push(bx(8 - rx, 0, 8 - rz, 8 + rx, 16, 8 + rz, trimTile));
-  if (ew || !ns) {
+  if (ew) {
     const [x0, x1] = mullionSpan(w, e);
     boxes.push(bx(x0, 7.25, 6.75, x1, 8.75, 9.25, trimTile));
   }
@@ -288,6 +288,8 @@ export const glassPaneBoxes = (
   const gTile = glow ? 'window_glow' : 'glass';
   const g = (x0: number, z0: number, x1: number, z1: number) =>
     paneCullBox(x0, 0, z0, x1, 16, z1, gTile, 'cutout', glow);
+  // An isolated pane is all glazing. A central mullion would enclose it entirely.
+  if (!n && !s && !e && !w) return [g(7, 7, 9, 9)];
   const [x0, x1] = [w ? 0 : 7, e ? 16 : 9];
   const [z0, z1] = [n ? 0 : 7, s ? 16 : 9];
   const boxes: LocalBoxSpec[] = [];
