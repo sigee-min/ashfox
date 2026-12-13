@@ -10,11 +10,118 @@ import {
   type AshfoxWorldChunkHandle,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { parseGlb, readAccessor } from '../program/blockglb';
+import { godotBake } from '../support/nativewire/godotbake';
 import { district } from '../support/district';
 import { evaluateKernel } from '../support/glslkernel';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const readRepo = (rel: string): string => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+
+function checkBakeBinding(runtime: string) {
+  const bake = godotBake(runtime);
+  const unlit = { attributes: { POSITION: 0 } };
+  const lit = { attributes: { _LIGHT_ST: 1 } };
+  assert.deepEqual(Object.keys(bake._mesh_streams([unlit, unlit, lit], 2)), []);
+  assert.deepEqual(Object.keys(bake._mesh_streams([unlit, lit], 2)), ['_LIGHT_ST']);
+  for (const key of ['_SKY_EDGE', '_WATER_MOTION', '_LIGHT_ST']) {
+    const prim = { attributes: { [key]: 0 } };
+    assert.deepEqual(Object.keys(bake._mesh_streams([prim, prim], 2)), [key]);
+  }
+  const bind = runtime.slice(
+    runtime.indexOf('static func _bind_sky_exposure_on_mesh_instance'),
+    runtime.indexOf('static func _child_slots'),
+  );
+  assert.match(
+    bind,
+    /if streams.is_empty\(\)[\s\S]*?return false[\s\S]*?SurfaceMesh.new\(\)[\s\S]*?_bind_surface\([\s\S]*?mi.mesh = rebuilt/,
+  );
+  assert.doesNotMatch(bind, /surface_get_arrays/);
+  assert.ok(runtime.includes('rebuilt.surface_set_material(s, mesh.surface_get_material(s))'));
+  checkBakeLayout(runtime, bake);
+  checkChildSlots(bake);
+}
+
+function checkBakeLayout(runtime: string, bake: ReturnType<typeof godotBake>) {
+  const acc = { count: 2, componentType: 5121, type: 'VEC4', normalized: true };
+  const view = { byteLength: 16, byteStride: 8 };
+  const bytes = Uint8Array.from({ length: 16 }, (_, i) => i);
+  for (const offset of [0, 4]) {
+    const layout = bake._attribute_layout({ ...acc, byteOffset: offset }, view, 4, 2);
+    assert.equal(layout.stride, 8);
+    const values = Array.from(
+      { length: 8 },
+      (_, i) => bytes[Number(layout.offset) + Math.floor(i / 4) * Number(layout.stride) + (i % 4)],
+    );
+    assert.deepEqual(
+      values,
+      [0, 1, 2, 3, 8, 9, 10, 11].map((v) => v + offset),
+    );
+  }
+  for (const patch of [
+    { count: 3 },
+    { count: 1.5 },
+    { type: 'VEC3' },
+    { componentType: 5125 },
+    { byteOffset: -1 },
+    { byteOffset: 5 },
+    { sparse: {} },
+  ])
+    assert.deepEqual(Object.keys(bake._attribute_layout({ ...acc, ...patch }, view, 4, 2)), []);
+  for (const patch of [
+    { byteLength: 11 },
+    { byteLength: 67108865 },
+    { byteStride: 2 },
+    { byteStride: 6 },
+    { byteStride: 260 },
+  ])
+    assert.deepEqual(Object.keys(bake._attribute_layout(acc, { ...view, ...patch }, 4, 2)), []);
+  assert.deepEqual(
+    Object.keys(
+      bake._attribute_layout({ ...acc, count: 4194305 }, { byteLength: 16777220 }, 4, 4194305),
+    ),
+    [],
+  );
+  assert.match(
+    runtime,
+    /layout := _attribute_layout[\s\S]*?if layout.is_empty\(\):\s+return PackedFloat32Array\(\)[\s\S]*?raw = _compressed_view[\s\S]*?out.resize/,
+  );
+  assert.match(
+    runtime,
+    /layout.length != stride \* count[\s\S]*?start \+ length > data.size\(\)[\s\S]*?if views.has\(index\):\s+return views\[index\][\s\S]*?decode_meshopt_attributes_v0\(data.slice/,
+  );
+  for (const key of ['_LIGHT_ST', '_SKY_EDGE'])
+    assert.ok(runtime.includes(`attrs["${key}"], 4, ${key === '_SKY_EDGE'}, n, views)`));
+}
+
+function checkChildSlots(bake: ReturnType<typeof godotBake>) {
+  function resolve(names: string[], requests: string[]) {
+    let probes = 0;
+    const slots = bake._child_slots({
+      get_child_count: () => names.length,
+      get_child: (i: number) => {
+        probes++;
+        return { name: names[i] };
+      },
+    });
+    const used = {};
+    const matches = requests.map((name, i) => bake._take_slot(slots, used, name, i, names.length));
+    return { matches, probes };
+  }
+  for (const count of [128, 256]) {
+    const names = Array.from({ length: count }, (_, i) => String(i));
+    const { matches, probes } = resolve(names, [...names].reverse());
+    assert.equal(probes, count);
+    assert.deepEqual(
+      matches,
+      names.map((_, i) => count - 1 - i),
+    );
+  }
+  assert.deepEqual(
+    resolve(['x', 'x', 'b', 'x', ''], ['', 'x', 'x', 'missing', '']).matches,
+    [0, 1, 3, -1, 4],
+  );
+  assert.deepEqual(resolve(['x', 'y', 'x'], ['x', 'missing', 'x']).matches, [0, 1, 2]);
+}
 
 // Pure reference copy of the meshopt ATTRIBUTES v0 decoder shipped in Godot & Unity SDKs.
 const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): Uint8Array => {
@@ -231,6 +338,7 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
 {
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const gdRuntime = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
+  checkBakeBinding(gdRuntime);
   const csTerrain = readRepo(
     'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
   );

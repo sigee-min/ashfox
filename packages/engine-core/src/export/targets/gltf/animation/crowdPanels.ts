@@ -1,3 +1,4 @@
+import { GAME_WIRE_LIMITS } from '../../../../../../library/sdk/spec/gameManifest';
 import { expressionSlotName, isSecondFrame } from '../../../../model/expression';
 import type { SceneNode } from '../../../../model';
 import { BYTES_PER_RGBA16F, TEXELS_PER_BONE, type CrowdBatLayout } from './crowdLayout';
@@ -43,7 +44,7 @@ export const writePanelLookup = (
       const offset = ((height - 1) * width + bone * TEXELS_PER_BONE) * BYTES_PER_RGBA16F;
       view.setUint16(offset, digit(base), true);
       view.setUint16(offset + 2, digit(base >> 8), true);
-      view.setUint16(offset + 4, float32ToFloat16(-1), true);
+      view.setUint16(offset + 4, float32ToFloat16(-GAME_WIRE_LIMITS.crowdBatVersion), true);
       view.setUint16(offset + 6, digit(base >> 16), true);
     }
     for (let frame = 0; frame < frames; frame++) {

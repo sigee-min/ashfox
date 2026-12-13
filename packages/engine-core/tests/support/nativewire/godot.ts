@@ -97,7 +97,7 @@ const argsOf = (parameters: string): string =>
     .filter(Boolean)
     .map((arg) => {
       const match =
-        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Callable|Vector3|MultiMesh|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
+        /^\s*(\w+)(?:: (?:Array|Dictionary|Variant|String|int|float|bool|Callable|Node|Vector3|MultiMesh|Rect2i|AABB|Image|RegEx))?\s*$/.exec(
           arg,
         );
       assert.ok(match, `Unsupported GDScript parameter: ${arg}`);

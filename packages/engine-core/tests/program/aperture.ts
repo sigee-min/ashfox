@@ -360,7 +360,7 @@ function checkMovingPanels(document: ProjectDocument) {
   // Full visible-tree reference, including static ancestors and the switch directory.
   assert.equal(
     sha256ByteDigest(bat.binary),
-    'sha256:a5a368fafb9951cc027a03f9ef8f9910afa3f247531733403896260962efe0d2',
+    'sha256:382fa28106ba9be67363136d5a361f4f9bf943890e3103e3aa15e7d93b08bfef',
   );
   verifyPanelFrames(bat, move.targetNodeId);
   for (const count of [128, 256]) {
@@ -416,7 +416,7 @@ function verifyPanelFrames(
     let b = row(bone, frame + 1);
     if (!b[0]) {
       const [x, y, marker, w] = row(bone, height - 1);
-      assert.equal(marker, -1);
+      assert.equal(marker, -2);
       const [lo, hi, active] = texel(x! * 256 + y! * 65536 + w! * 16777216 + frame + 1);
       assert.equal(active, 1);
       const next = lo! * 256 + hi! * 65536;

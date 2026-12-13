@@ -182,6 +182,7 @@ const runCrowdChecks = async () => {
           texture: 'models/walker.bat.bin',
           meta: 'models/walker.bat.json',
           boneCount: baked.metadata.boneCount,
+          schemaVersion: 2,
           texelsPerBone: 3,
           width: baked.metadata.width,
           height: baked.metadata.height,
@@ -348,12 +349,20 @@ const runCrowdChecks = async () => {
     );
     assert.doesNotMatch(lookup, /\b(for|while)\s*\(/);
     assert.equal(lookup.match(/(?:ashfoxBatTexel|SampleBat|_bat_texel)\(/g)?.length, 4);
+    assert.ok(lookup.includes('panel.z != -2.0'));
+    assert.ok(lookup.includes('panel.w * 16777216.0'));
     assert.match(lookup, /address % width, address \/ width/);
     assert.match(lookup, /link.x \* 256.0 \+ link.y \* 65536.0/);
     assert.ok(shader.includes('(candidate, 0, r1)'));
     assert.ok(shader.includes('(fromRow, toRow, blend)'));
     for (const row of [1, 2]) assert.ok(shader.includes(`(nextBone, ${row}, r1)`));
   }
+  assert.match(
+    gdRuntime,
+    /class AshfoxLifeModels:[\s\S]*?meta\.schemaVersion != AshfoxGameWire\.GAME_LIMITS\["crowdBatVersion"\]:\s+return false[\s\S]*?model\["bat"\] = bat/,
+  );
+  assert.ok(gdRuntime.includes('Unsupported crowd BAT panel schemaVersion 1'));
+  assert.ok(csRuntime.includes('!Equals(version, 2d)'));
   assert.match(gdRuntime, /func create_crowd\(/);
   assert.match(gdRuntime, /class CrowdHandle:/);
   assert.match(gdRuntime, /Image\.FORMAT_RGBAH/);

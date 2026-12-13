@@ -146,7 +146,7 @@ const main = (): void => {
       clips: Record<string, { startRow: number; frameCount: number }>;
     };
     const batBinA = fs.readFileSync(heronBatBinPath);
-    assert.equal(batMeta.schemaVersion, 1);
+    assert.equal(batMeta.schemaVersion, 2);
     assert.equal(batMeta.format, 'rgba16f');
     assert.equal(batMeta.fps, 60);
     assert.equal(batMeta.width, batMeta.boneCount * 3);
@@ -160,6 +160,7 @@ const main = (): void => {
       assets: Array<{
         id: string;
         crowd?: {
+          schemaVersion: number;
           texture: string;
           meta: string;
           width: number;
@@ -172,6 +173,7 @@ const main = (): void => {
     const heronEntry = manifest.assets.find((a) => a.id === 'creature.tideline_heron')!;
     const statueEntry = manifest.assets.find((a) => a.id === 'prop.statue')!;
     assert.ok(heronEntry.crowd, 'expected crowd metadata on creature.tideline_heron');
+    assert.equal(heronEntry.crowd.schemaVersion, batMeta.schemaVersion);
     assert.equal(statueEntry.crowd, undefined);
     assert.deepEqual(Buffer.from(unzipped[heronEntry.crowd.texture]!), batBinA);
     const texFileRecord = heronEntry.files.find((f) => f.path === heronEntry.crowd!.texture);

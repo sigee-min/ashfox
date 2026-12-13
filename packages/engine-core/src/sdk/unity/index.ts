@@ -1,5 +1,6 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { gradeShader } from '../grade';
+import { GAME_WIRE_LIMITS } from '../gameManifest';
 import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -121,10 +122,9 @@ const composeUnityRuntime = (
   const adapterFile = adapterFileName(major);
   const adapterSrc = readSdkAdapterFile('unity', major, adapterFile);
   let runtime = injectMarker(
-    readSdkCoreFile('unity', 'ManifestAndStream.cs').replace(
-      '// @ashfox:life-models',
-      unityLifeModels(),
-    ),
+    readSdkCoreFile('unity', 'ManifestAndStream.cs')
+      .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
+      .replace('// @ashfox:life-models', unityLifeModels()),
     '    // @ashfox:tuning-types',
     buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
   );

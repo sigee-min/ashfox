@@ -25,6 +25,8 @@ class AshfoxLifeModels:
 				var meta = JSON.parse_string(FileAccess.get_file_as_string(base_dir.path_join(paths[2])))
 				if not meta is Dictionary or not meta.get("clips") is Dictionary:
 					return false
+				if not AshfoxWorldWire._whole(meta.get("schemaVersion"), 1) or meta.schemaVersion != AshfoxGameWire.GAME_LIMITS["crowdBatVersion"]:
+					return false
 				if bat.is_empty() or bat.size() != int(meta.get("width", 0)) * int(meta.get("height", 0)) * 8:
 					return false
 				model["bat"] = bat

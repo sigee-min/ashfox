@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GAME_NESTED_WIRES } from '../../spec/gameManifest';
+import { GAME_NESTED_WIRES, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
 import { wireRecordError } from '../../spec/wire';
 import type { AshfoxCrowdMeta } from './types';
 import { threeAdapter } from './adapter';
@@ -96,6 +96,8 @@ export function createCrowdBinding(
   crowd: AshfoxCrowdMeta,
   batWords: Uint16Array,
 ): CrowdSkinBinding {
+  if (crowd.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
+    throw new Error(`Unsupported BAT schemaVersion for ${id}`);
   const expected = crowd.width * crowd.height * 4;
   if (batWords.length < expected) throw new Error(`Ashfox BAT texture truncated for ${id}`);
   const batTex = new THREE.DataTexture(

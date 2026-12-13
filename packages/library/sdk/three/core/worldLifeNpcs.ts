@@ -1,3 +1,4 @@
+import { GAME_WIRE_LIMITS } from '../../spec/gameManifest';
 import { WORLD_FAUNA_CLIPS, isWorldVehicleModel } from '../../spec/lifeModels';
 import * as THREE from 'three';
 import { worldNpcFile, type WorldNpcFileKind } from '../../spec/worldManifest';
@@ -57,6 +58,8 @@ async function loadNpcAsset(
     fetchNpcSidecar(loader, archetype, 'bat'),
   ]);
   const meta = (await metaRes.json()) as Omit<AshfoxCrowdMeta, 'texture' | 'meta'>;
+  if (meta.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
+    throw new Error(`Unsupported BAT schemaVersion for ${archetype}`);
   const clips = Object.hasOwn(WORLD_FAUNA_CLIPS, archetype)
     ? WORLD_FAUNA_CLIPS[archetype as keyof typeof WORLD_FAUNA_CLIPS]
     : NPC_CLIPS;

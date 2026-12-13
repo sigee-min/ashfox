@@ -1,72 +1,61 @@
 	static func _unzigzag_byte(v: int) -> int:
 		return (v >> 1) ^ (-(v & 1))
 
+	const MAX_VIEW_BYTES := @VIEW_BYTES@
+
+	# Decode one 16-byte group. The last stride bytes seed the predictors.
+	static func _decode_group(src: PackedByteArray, pos: int, bits: int, dst: PackedByteArray, start: int, stride: int, last: PackedByteArray, k: int) -> int:
+		var end := src.size() - maxi(32, stride)
+		var pack := pos
+		var width := 2 if bits == 1 else 4
+		var mask := (1 << width) - 1
+		if bits == 1 or bits == 2:
+			pos += width * 2
+			if pos > end:
+				return -1
+		var prev := last[k]
+		for j in range(16):
+			var d := 0
+			if bits == 1 or bits == 2:
+				var bit := j * width
+				d = (src[pack + (bit >> 3)] >> (8 - width - (bit & 7))) & mask
+			if bits == 3 or d == mask:
+				if pos >= end:
+					return -1
+				d = src[pos]
+				pos += 1
+			prev = (prev + _unzigzag_byte(d)) & 0xFF
+			var off := (start + j) * stride + k
+			if off < dst.size():
+				dst[off] = prev
+		last[k] = prev
+		return pos
+
 	static func decode_meshopt_attributes_v0(src: PackedByteArray, count: int, stride: int) -> PackedByteArray:
-		if count <= 0 or stride <= 0 or src.size() < 1 + stride:
+		if stride <= 0 or stride > 256 or stride % 4 != 0 or count <= 0 or count > MAX_VIEW_BYTES / stride:
 			return PackedByteArray()
-		if (src[0] & 0xF0) != 0xA0 or (src[0] & 0x0F) != 0:
+		if src.size() < 1 + stride or src[0] != 0xA0:
 			return PackedByteArray()
 		var block_size: int = mini(256, int(8192 / stride) & ~15)
-		if block_size <= 0:
-			return PackedByteArray()
 		var dst := PackedByteArray()
-		dst.resize(count * stride)
-		var last := PackedByteArray()
-		last.resize(stride)
-		var end_off: int = src.size() - stride
-		for i in range(stride):
-			last[i] = src[end_off + i]
-		var pos: int = 1
-		var base: int = 0
-		while base < count:
-			var n: int = mini(block_size, count - base)
-			var n_aligned: int = (n + 15) & ~15
-			var h_bytes: int = ((n_aligned >> 4) + 3) >> 2
+		if dst.resize(count * stride) != OK:
+			return PackedByteArray()
+		var last := src.slice(src.size() - stride)
+		var pos := 1
+		for base in range(0, count, block_size):
+			var n := mini(block_size, count - base)
+			var h_bytes := (n + 63) >> 6
 			for k in range(stride):
-				var h_start: int = pos
+				var h_start := pos
 				pos += h_bytes
-				var prev: int = last[k]
-				var g: int = 0
-				while g < n_aligned:
-					var g_idx: int = g >> 4
-					var bits: int = (src[h_start + (g_idx >> 2)] >> ((g_idx & 3) * 2)) & 3
-					var lim: int = mini(16, n - g)
-					if bits == 0:
-						for j in range(lim):
-							dst[(base + g + j) * stride + k] = prev
-					elif bits == 1:
-						var pack: int = pos
-						pos += 4
-						for j in range(16):
-							var d: int = (src[pack + (j >> 2)] >> (6 - (j & 3) * 2)) & 3
-							if d == 3:
-								d = src[pos]
-								pos += 1
-							prev = (prev + _unzigzag_byte(d)) & 0xFF
-							if j < lim:
-								dst[(base + g + j) * stride + k] = prev
-					elif bits == 2:
-						var pack2: int = pos
-						pos += 8
-						for j in range(16):
-							var d2: int = (src[pack2 + (j >> 1)] >> (4 - (j & 1) * 4)) & 15
-							if d2 == 15:
-								d2 = src[pos]
-								pos += 1
-							prev = (prev + _unzigzag_byte(d2)) & 0xFF
-							if j < lim:
-								dst[(base + g + j) * stride + k] = prev
-					else:
-						for j in range(16):
-							var d3: int = src[pos]
-							pos += 1
-							prev = (prev + _unzigzag_byte(d3)) & 0xFF
-							if j < lim:
-								dst[(base + g + j) * stride + k] = prev
-					g += 16
-				last[k] = prev
-			base += block_size
-		return dst
+				if pos > src.size() - maxi(32, stride):
+					return PackedByteArray()
+				for g in range(0, n, 16):
+					var bits := (src[h_start + (g >> 6)] >> (((g >> 4) & 3) * 2)) & 3
+					pos = _decode_group(src, pos, bits, dst, base + g, stride, last, k)
+					if pos < 0:
+						return PackedByteArray()
+		return dst if pos == src.size() - maxi(32, stride) else PackedByteArray()
 
 	static func _parse_glb_chunks(glb: PackedByteArray) -> Dictionary:
 		if glb.size() < 20 or glb.decode_u32(0) != 0x46546C67 or glb.decode_u32(16) != 0x4E4F534A:
@@ -85,51 +74,101 @@
 				bin_chunk = glb.slice(bin_off + 8, bin_off + 8 + bin_len)
 		return {"doc": parsed, "bin": bin_chunk}
 
-	static func _read_attribute_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: int, components: int, unit: bool) -> PackedFloat32Array:
-		var accessors: Array = doc.get("accessors", [])
-		var views: Array = doc.get("bufferViews", [])
-		if acc_idx < 0 or acc_idx >= accessors.size():
+	static func _index(value: Variant) -> int:
+		return int(value) if AshfoxWorldWire._whole(value, 0) else -1
+
+	static func _attribute_layout(acc: Dictionary, bv: Dictionary, components: int, expected: int) -> Dictionary:
+		var count := _index(acc.get("count"))
+		var length := _index(bv.get("byteLength"))
+		if count <= 0 or (expected >= 0 and count != expected) or count > MAX_VIEW_BYTES / (4 * components):
+			return {}
+		if length <= 0 or length > MAX_VIEW_BYTES or acc.has("sparse"):
+			return {}
+		if acc.get("type") != ["SCALAR", "VEC2", "VEC3", "VEC4"][components - 1]:
+			return {}
+		var kind := _index(acc.get("componentType"))
+		var sizes := {5121: 1, 5123: 2, 5126: 4}
+		var size: int = sizes.get(kind, 0)
+		if size == 0 or typeof(acc.get("normalized", false)) != TYPE_BOOL or (kind == 5126 and acc.get("normalized", false)):
+			return {}
+		var offset := _index(acc.get("byteOffset", 0))
+		var start := _index(bv.get("byteOffset", 0))
+		var width := size * components
+		var stride := _index(bv.get("byteStride", width))
+		if stride < width or stride > 256 or (bv.has("byteStride") and stride % 4 != 0):
+			return {}
+		if start < 0 or offset < 0 or start % size != 0 or offset % size != 0:
+			return {}
+		if offset + (count - 1) * stride + width > length:
+			return {}
+		return {"count": count, "size": size, "stride": stride, "offset": offset, "start": start, "length": length}
+
+	static func _compressed_view(mo: Dictionary, layout: Dictionary, data: PackedByteArray, views: Dictionary, index: int) -> PackedByteArray:
+		var start := _index(mo.get("byteOffset", 0))
+		var length := _index(mo.get("byteLength"))
+		var stride: int = layout.stride
+		var count: int = layout.count
+		if mo.get("mode") != "ATTRIBUTES" or mo.get("filter", "NONE") != "NONE" or _index(mo.get("buffer")) != 0:
+			return PackedByteArray()
+		if _index(mo.get("byteStride")) != stride or stride % 4 != 0 or _index(mo.get("count")) != count or layout.length != stride * count:
+			return PackedByteArray()
+		if start < 0 or length < 1 + maxi(32, stride) + ((count + 63) >> 6) * stride or length > MAX_VIEW_BYTES or start + length > data.size():
+			return PackedByteArray()
+		if data[start] != 0xA0:
+			return PackedByteArray()
+		if views.has(index):
+			return views[index]
+		if views.get("bytes", 0) + layout.length > MAX_VIEW_BYTES:
+			views.clear()
+		var decoded := decode_meshopt_attributes_v0(data.slice(start, start + length), count, stride)
+		if decoded.size() != layout.length:
+			return PackedByteArray()
+		views[index] = decoded
+		views["bytes"] = views.get("bytes", 0) + decoded.size()
+		return decoded
+
+	static func _read_attribute_accessor(doc: Dictionary, bin_chunk: PackedByteArray, acc_idx: Variant, components: int, unit: bool, expected: int = -1, views: Dictionary = {}) -> PackedFloat32Array:
+		if not doc.get("accessors") is Array or not doc.get("bufferViews") is Array:
 			return PackedFloat32Array()
-		var acc: Dictionary = accessors[acc_idx]
-		var bv_idx: int = int(acc.get("bufferView", -1))
-		var count: int = int(acc.get("count", 0))
-		if bv_idx < 0 or bv_idx >= views.size() or count <= 0:
+		var accessors: Array = doc.accessors
+		var buffers: Array = doc.bufferViews
+		var index := _index(acc_idx)
+		if index < 0 or index >= accessors.size() or not accessors[index] is Dictionary:
 			return PackedFloat32Array()
-		var bv: Dictionary = views[bv_idx]
-		var raw: PackedByteArray = PackedByteArray()
-		var stride: int = int(bv.get("byteStride", 0))
+		var acc: Dictionary = accessors[index]
+		var bv_idx := _index(acc.get("bufferView"))
+		if bv_idx < 0 or bv_idx >= buffers.size() or not buffers[bv_idx] is Dictionary:
+			return PackedFloat32Array()
+		var bv: Dictionary = buffers[bv_idx]
+		var layout := _attribute_layout(acc, bv, components, expected)
+		if layout.is_empty():
+			return PackedFloat32Array()
+		var raw := bin_chunk
+		var acc_off: int = layout.offset
+		if not bv.get("extensions", {}) is Dictionary:
+			return PackedFloat32Array()
 		var exts: Dictionary = bv.get("extensions", {})
 		if exts.has("EXT_meshopt_compression"):
-			var mo: Dictionary = exts["EXT_meshopt_compression"]
-			if str(mo.get("mode", "")) != "ATTRIBUTES":
+			if not exts["EXT_meshopt_compression"] is Dictionary:
 				return PackedFloat32Array()
-			var mo_off: int = int(mo.get("byteOffset", 0))
-			var mo_len: int = int(mo.get("byteLength", 0))
-			var mo_stride: int = int(mo.get("byteStride", 4))
-			var mo_cnt: int = int(mo.get("count", count))
-			if mo_off < 0 or mo_off + mo_len > bin_chunk.size():
+			raw = _compressed_view(exts["EXT_meshopt_compression"], layout, bin_chunk, views, bv_idx)
+			if raw.is_empty():
 				return PackedFloat32Array()
-			raw = decode_meshopt_attributes_v0(bin_chunk.slice(mo_off, mo_off + mo_len), mo_cnt, mo_stride)
-			stride = mo_stride
 		else:
-			var bv_off: int = int(bv.get("byteOffset", 0))
-			var bv_len: int = int(bv.get("byteLength", 0))
-			if bv_off < 0 or bv_off + bv_len > bin_chunk.size():
+			if _index(bv.get("buffer")) != 0 or layout.start + layout.length > bin_chunk.size():
 				return PackedFloat32Array()
-			raw = bin_chunk.slice(bv_off, bv_off + bv_len)
-		var comp_type: int = int(acc.get("componentType", 5126))
-		var normalized: bool = bool(acc.get("normalized", false))
-		var acc_off: int = int(acc.get("byteOffset", 0))
-		var elem_bytes: int = 1 if comp_type == 5121 else (2 if comp_type == 5123 else 4)
-		if stride <= 0:
-			stride = elem_bytes * components
+			acc_off += layout.start
+		var count: int = layout.count
+		var stride: int = layout.stride
+		var elem_bytes: int = layout["size"]
+		var comp_type: int = int(acc.componentType)
+		var normalized: bool = acc.get("normalized", false)
 		var out := PackedFloat32Array()
-		out.resize(count * components)
+		if out.resize(count * components) != OK:
+			return PackedFloat32Array()
 		for i in range(count):
 			for c in range(components):
 				var off: int = acc_off + i * stride + c * elem_bytes
-				if off + elem_bytes > raw.size():
-					return PackedFloat32Array()
 				var value: float
 				if comp_type == 5121:
 					value = float(raw[off]) / 255.0 if normalized else float(raw[off])

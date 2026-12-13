@@ -60,6 +60,7 @@ const MODEL = {
     texture: 'models/hero.bat.bin',
     meta: 'models/hero.bat.json',
     boneCount: 4,
+    schemaVersion: 2,
     texelsPerBone: 3,
     width: 12,
     height: 8,
@@ -312,6 +313,8 @@ const boundaryFailures = (): readonly (readonly [string, Doc, RegExp])[] => [
     withAsset(2, { size: [1.5, 6, 4] }),
     /size must be a 3-tuple of positive integers/,
   ],
+  ['legacy panel ring', crowdWith({ schemaVersion: 1 }), /schemaVersion/],
+  ['unknown panel layout', crowdWith({ schemaVersion: 3 }), /schemaVersion/],
   ['crowd unsafe count', crowdWith({ height: MAX + 1 }), /height is not a valid count/],
   [
     'crowd clip unsafe index',

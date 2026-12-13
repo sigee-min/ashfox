@@ -37,6 +37,7 @@ export const GAME_WIRE_LIMITS = {
   soundMinLoopFrames: MIN_BAKED_LOOP_FRAMES,
   soundMaxFrames: GAME_SOUND_MAX_FRAMES,
   soundStreamMinSeconds: GAME_SOUND_STREAM_MIN_SECONDS,
+  crowdBatVersion: 2,
   crowdMaxFps: GAME_CROWD_MAX_FPS,
 } as const;
 
@@ -205,6 +206,7 @@ export const GAME_NESTED_WIRES = {
     setId: wireOptional('text'),
   },
   GameCrowd: {
+    schemaVersion: wireRequired('const', GAME_WIRE_LIMITS.crowdBatVersion),
     texture: wireRequired('text'),
     meta: wireRequired('text'),
     boneCount: wireRequired('count'),
