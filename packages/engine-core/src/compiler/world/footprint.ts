@@ -1,4 +1,4 @@
-import type { PlacementGeometry } from './placementShape';
+import type { PlacementGeometry, PlacementPart } from './placementShape';
 import type { WorldXzBounds } from './spatialBins';
 import type { WorldCompiledPlacement, WorldPlacementFacing } from './contract';
 
@@ -207,5 +207,14 @@ export const contactBox = (
 ): PlacementBox => ({
   position: placementWorldPoint(pose, geometry.pivot),
   footprint: geometry.footprint,
+  facingDeg: pose.facingDeg,
+});
+
+export const placementPartBox = (
+  pose: Pick<PlacementBox, 'position' | 'facingDeg'>,
+  part: PlacementPart,
+): PlacementBox => ({
+  position: placementWorldPoint(pose, part.center),
+  footprint: part.footprint,
   facingDeg: pose.facingDeg,
 });

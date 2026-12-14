@@ -12,6 +12,7 @@ import {
 } from '../../src/compiler/world/contract';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 
+import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { packWorldBoxes } from '../../src/export/targets/gltf/world/worldBoxPacking';
 import { getLayerWorld } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
@@ -431,6 +432,7 @@ import { measureFixture, scaleGeometry } from '../../src/compiler/world/placemen
     for (let y = 1; y <= 3; y++) voxels[y * 15 + x] = 1;
   }
   voxels[46] = 1;
+  voxels[48] = 1;
   const geometry = measureFixture({
     ...template,
     size: [5, 4, 3],
@@ -447,6 +449,23 @@ import { measureFixture, scaleGeometry } from '../../src/compiler/world/placemen
   const gap = r.ground([0, 0], 0, tiny);
   assert.match(r.reserveGround('tall', gap, { ...tiny, height: 2.1 })!, /occupied by arch/);
   assert.equal(r.reserveGround('short', gap, tiny), null);
+  const fixtures = {
+    ...base.fixtures,
+    arch: { kind: 'structure', half: [1.5, 0.5], structure: { id: 'arch', heightM: 4 }, geometry },
+  } as const;
+  const boxes = buildChunkBoxColliders(
+    { ...base, fixtures },
+    -32,
+    -32,
+    [{ asset: 'arch', position: arch.position, rotationY: Math.PI / 2, scale: 1 }],
+    [],
+  );
+  const covered = (y: number, z: number) =>
+    boxes.some((box) => [0.5, y, z].every((v, i) => box.min[i]! < v && v < box.max[i]!));
+  assert.ok(covered(5.5, -0.5) && covered(5.5, 1.5));
+  assert.ok(!covered(5.5, 0.5));
+  assert.ok(covered(7.5, 0.5) && covered(7.5, -1.5));
+  assert.ok(!covered(5.5, -1.5));
   const scaled = scaleGeometry(geometry, 2);
   assert.deepEqual(scaled.pivot, [-2, 2, -2]);
   const rotated = r.ground([-4, -4], 270, scaled);

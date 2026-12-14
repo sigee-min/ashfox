@@ -12,6 +12,7 @@ import {
 } from './columnGrid';
 import { columnGridIndex, columnTopHeight, type ColumnTerrain } from './columnTop';
 import {
+  placementPartBox,
   placementWorldPoint,
   placementBounds,
   placementsOverlap,
@@ -221,11 +222,7 @@ export class PlacementResolver {
     const position: Point = [x + dx, 0, z + dz];
     const contact = geometry.parts?.find((p) => p.center[1] === dy);
     const base = contact
-      ? {
-          position: placementWorldPoint({ position: [x, 0, z], facingDeg }, contact.center),
-          footprint: contact.footprint,
-          facingDeg,
-        }
+      ? placementPartBox({ position: [x, 0, z], facingDeg }, contact)
       : { position, facingDeg, footprint };
     const first = cellsFor(this.terrain, base).next().value;
     const y = first ? this.level(first) : NaN;
@@ -414,9 +411,8 @@ export class PlacementResolver {
     let supported = false;
     const owner = { ...pose, footprint: [1, 1] as const };
     for (const part of parts) {
-      const position = placementWorldPoint(pose, part.center);
-      const box = { position, footprint: part.footprint, facingDeg: pose.facingDeg };
-      const bottom = position[1];
+      const box = placementPartBox(pose, part);
+      const bottom = box.position[1];
       const claim = { box, owner, bottom, top: bottom + part.height, anchors: [], source };
       const ground = part.center[1] === base;
       supported ||= ground;

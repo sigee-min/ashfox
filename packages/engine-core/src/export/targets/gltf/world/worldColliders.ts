@@ -14,7 +14,7 @@ import {
 } from '../../../../compiler/world/contract';
 import { groundGeometry } from '../../../../compiler/world/placementFacts';
 import {
-  contactBox,
+  placementPartBox,
   placementBounds,
   placementWorldPoint,
 } from '../../../../compiler/world/footprint';
@@ -172,13 +172,16 @@ const pushSolidProp = (
   const spec = fixtureSpecOf(fixtures, prop.asset);
   if (!spec?.solidM && !spec?.structure) return;
   const geometry = groundGeometry(fixtures, prop.asset, prop.scale);
-  const box = contactBox(
-    { position: prop.position, facingDeg: (prop.rotationY * 180) / Math.PI },
-    geometry,
-  );
-  const { minX, minZ, maxX, maxZ } = placementBounds(box);
-  const y = box.position[1];
-  out.push({ kind: 'structure', min: [minX, y, minZ], max: [maxX, y + geometry.height, maxZ] });
+  const pose = { position: prop.position, facingDeg: (prop.rotationY * 180) / Math.PI };
+  const parts = geometry.parts ?? [
+    { center: geometry.pivot, footprint: geometry.footprint, height: geometry.height },
+  ];
+  for (const part of parts) {
+    const box = placementPartBox(pose, part);
+    const { minX, minZ, maxX, maxZ } = placementBounds(box);
+    const y = box.position[1];
+    out.push({ kind: 'structure', min: [minX, y, minZ], max: [maxX, y + part.height, maxZ] });
+  }
 };
 
 /** One box per grounded variant column: tree trunks, or a boulder's solid footprint. */
