@@ -31,10 +31,14 @@ import { emitPlinthCourses } from '../../src/compiler/structure/trim/trimPlinth'
 import { emitArchitecturalTrims, emitTrimBoxes } from '../../src/compiler/structure/trim/trim';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
 import { compileOne, makeBuildingSource, validateGlb } from '../support/trimfixture';
-
 import { assertCrownCandidates, trimFixture, type Grid } from '../support/crown';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { emitGableTrussFraming } from '../../src/compiler/structure/trim/trimGableTruss';
+import type { GableTriangle } from '../../src/compiler/structure/trim/gableChains';
+import { GableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
+import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
+import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
+import { ALL_ARCHES, collectSlotTiles } from '../support/trimPalette';
 
 function wallFixture(base: Grid, height: number) {
   const grid: Grid = {
@@ -81,11 +85,6 @@ function assertStrutSpans(base: Grid) {
     );
   }
 }
-
-import type { GableTriangle } from '../../src/compiler/structure/trim/gableChains';
-import { GableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
-import { emitGableWindows } from '../../src/compiler/structure/trim/trimGable';
-import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 
 function assertSeparateGables(base: Grid) {
   const cells = new Int32Array(15 * 4);
@@ -145,58 +144,6 @@ function assertJambLimits(base: Grid) {
     }
   }
 }
-const ALL_ARCHES: readonly string[] = [
-  'medieval',
-  'fantasy',
-  'rustic',
-  'japanese',
-  'nordic',
-  'desert',
-  'scifi',
-  'modern',
-  'dungeon',
-  'gothic',
-  'industrial',
-  'postapoc',
-];
-
-const collectSlotTiles = (arch: string): readonly string[] => {
-  const s = resolveTrimProfile(testStructureCatalog.trim, arch).slots;
-  return [
-    s.plinth.tile,
-    s.plinth.capTile,
-    ...(s.plinth.revealTile ? [s.plinth.revealTile] : []),
-    s.frame.primaryTile,
-    s.frame.shoeTile,
-    s.frame.capitalTile,
-    s.frame.beltTile,
-    ...(s.frame.accentTile ? [s.frame.accentTile] : []),
-    s.opening.paneTile,
-    s.opening.jambTile,
-    s.opening.headerTile,
-    s.opening.keystoneTile,
-    s.opening.sillTile,
-    s.opening.mullionTile,
-    s.opening.archTile,
-    s.canopy.roofTile,
-    s.canopy.trimTile,
-    s.canopy.bracketTile,
-    ...(s.canopy.accentTile ? [s.canopy.accentTile] : []),
-    s.crown.ridgeBeamTile,
-    s.crown.finialTile,
-    s.crown.eaveTile,
-    s.crown.bracketTile,
-    s.crown.copingTile,
-    s.crown.copingAccentTile,
-    s.details.pipeTile,
-    s.details.pipeBracketTile,
-    s.details.sconceFrameTile,
-    s.details.sconceGlowTile,
-    s.details.ventFrameTile,
-    s.details.ventGrilleTile,
-  ];
-};
-
 const testAllTwelveCraftSlotProfiles = (): void => {
   for (const arch of ALL_ARCHES) {
     const prof = resolveTrimProfile(testStructureCatalog.trim, arch);

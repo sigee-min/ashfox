@@ -1,6 +1,6 @@
 import type { Vec3 } from '../../../model/identity';
 import { resolveGridState, type BlockDescriptor } from '../tiles/blocks';
-import type { BlockCatalog } from '../tiles/catalog';
+import type { StructureCatalog } from '../tiles/catalog';
 import { defaultBlock } from '../tiles/catalog';
 import { AIR_STATE, stateLiteral, type BlockState } from '../../../project/structure/block';
 import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
@@ -68,7 +68,7 @@ const applyMezzanineRailing = (
   yDeck: number,
 ): void => {
   if (vol.railing === 'none') return;
-  const rail = railStateFor(c, vol.railing, c.room.style_dna.arch);
+  const rail = railStateFor(c, vol.railing);
   const alongX = vol.on === 'north' || vol.on === 'south';
   const edgeMap: Record<CardinalFacing, number> = {
     north: z1,
@@ -196,7 +196,7 @@ const vanillaLiteral = (state: BlockState) => stateLiteral(state, VANILLA_NAMESP
 
 /** Lower a room to sparse vanilla NBT additions and compact palette/clearance evidence. */
 export const lowerInteriorToVanillaNbt = (
-  blocks: BlockCatalog,
+  { blocks, style }: StructureCatalog,
   room: InteriorRoomInput,
   subVoxelIR?: InteriorSubVoxelIR,
   hangingLights: readonly Vec3[] = [],
@@ -223,7 +223,7 @@ export const lowerInteriorToVanillaNbt = (
     off: room.bounds_from,
     cells: new Array<BlockState>(w * h * d).fill(AIR_STATE),
     protectedClear: new Uint8Array(w * h * d),
-    pal: interiorPalette(blocks, room.style_dna.arch),
+    pal: interiorPalette(blocks, style(room.style_dna.arch).block_palette ?? room.style_dna.arch),
     room,
   };
   fillBaseShell(ctx);

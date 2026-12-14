@@ -564,6 +564,7 @@ Architecture, materials and default interior treatment.
 | --- | --- | --- | --- | --- |
 | `architecture` | `{"kind":"tag"}` | false | — | Architecture key. |
 | `trim_profile` | `{"kind":"tag"}` | false | — | Facade section key. |
+| `block_palette` | `{"kind":"tag"}` | true | — | Vanilla block role prefix. Defaults to the architecture key. |
 | `proportions` | `{"kind":"vec3","unit":"none"}` | true | — | Relative facade dimensions. |
 | `roof_pitch` | `{"kind":"number","unit":"none","min":0,"max":96}` | true | — | Roof rise per span. |
 | `opening_rhythm` | `{"kind":"number","unit":"none","min":0,"max":96}` | true | — | Opening spacing. |
@@ -578,6 +579,7 @@ Architecture, materials and default interior treatment.
 | `molding` | `{"kind":"enum","values":["none","timber_cornice","stone_cornice","strip_light","neon_channel"]}` | false | — | Upper wall finish. |
 | `ceiling` | `{"kind":"enum","values":["flat","beamed","coffered","vault","slatted","open_truss"]}` | false | — | Ceiling layout. |
 | `truss` | `{"kind":"enum","values":["a_frame","king_post","steel_web"]}` | false | — | Roof support. |
+| `bellows_tile` | `{"kind":"tag"}` | true | — | Bellows cap material. |
 | `timber` | `{"kind":"tag"}` | false | — | Structural material. |
 | `sliding_doors` | `{"kind":"bool"}` | true | `false` | Slide door panels along the opening. |
 | `lit_coffers` | `{"kind":"bool"}` | true | `false` | Illuminate ceiling recesses. |

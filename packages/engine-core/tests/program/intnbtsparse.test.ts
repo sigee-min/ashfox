@@ -73,7 +73,7 @@ for (const size of [
 ] as const) {
   assert.equal(computeValidatedStructureVolume(size), size[0] * size[1] * size[2]);
   const room = largeRoom(size);
-  const empty = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room);
+  const empty = lowerInteriorToVanillaNbt(testStructureCatalog, room);
   assert.equal(empty.blocks.length, 0);
   assert.deepEqual(empty.size, size);
   assert.equal(empty.clearance.min_headroom_b, size[1] - 2);
@@ -85,7 +85,7 @@ for (const size of [
   assert.ok(empty.palette.includes('minecraft:white_terracotta'));
 
   const sparse = lowerInteriorToVanillaNbt(
-    testStructureCatalog.blocks,
+    testStructureCatalog,
     {
       ...room,
       volumes: [

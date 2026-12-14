@@ -1,6 +1,13 @@
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
-import { NO_JOINS, type JoinEdges } from './propsGeo';
+import type { JoinEdges } from './types';
+export const NO_JOINS: JoinEdges = {
+  left: false,
+  right: false,
+  front: false,
+  back: false,
+};
+
 import { orientedPropFootprint } from './propFootprint';
 
 interface PropJoinTarget {

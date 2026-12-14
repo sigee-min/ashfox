@@ -1,3 +1,4 @@
+import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -16,7 +17,7 @@ import {
   emitSculptedFireplaceAlcove,
   resolveProjectedAlcoveSpan,
   type ProjectedAlcoveSpan,
-} from './hearthOps';
+} from './alcoveProjection';
 import {
   axialBox,
   projectInwardSpan,
@@ -35,6 +36,7 @@ export interface AlcoveCarveSpec {
 export interface VolCtx {
   readonly room: InteriorRoomInput;
   readonly tile: string;
+  readonly bellowsTile?: string | undefined;
   readonly boxes: SubVoxelBoxIR[];
   readonly carveSpecs: AlcoveCarveSpec[];
   readonly doorways: IntVec3[];
@@ -45,7 +47,7 @@ export type B6 = BoxBounds6;
 export const U = SUBVOXEL_UNITS_PER_BLOCK;
 
 const ALCOVE_TILE: Partial<Record<AlcoveKind, readonly [string, SubVoxelBoxIR['layer']]>> = {
-  fireplace: ['deepslate_bricks', 'opaque'],
+  [alcoveForms.firebox]: ['deepslate_bricks', 'opaque'],
   cryo_pod: ['soul_lantern', 'emissive'],
 };
 
@@ -256,7 +258,7 @@ const emitProjectedAlcove = (
 ): void => {
   const projected = resolveProjectedAlcoveSpan(c.room, spec, frame.alongX, u0, u1, y0, y1);
   if (!projected) return;
-  if (projected.form === 'fireplace') {
+  if (projected.form === 'firebox') {
     emitSculptedFireplaceAlcove(c, spec, frame, projected);
     return;
   }

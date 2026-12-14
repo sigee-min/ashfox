@@ -2,14 +2,14 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../contract';
 import { type StructureTrimOptions, type TrimProfile, resolveTrimProfile } from './trimProfile';
 
-/** Resolve the primary structure-level TrimProfile from grid interiors or inferred states. */
+/** Resolve the primary structure-level TrimProfile from the selected or default style. */
 export const resolveStructureTrimProfile = (
   grid: StructureGrid,
   override?: StructureTrimOptions,
 ): TrimProfile => {
   const interior = override?.arch === undefined ? grid.interiors?.[0]?.input : undefined;
   const spec = interior?.architecture;
-  const arch = override?.arch ?? grid.style ?? interior?.style_dna.arch ?? grid.trim.defaultArch;
+  const arch = override?.arch ?? grid.trim.defaultArch;
   if (!arch) throw new Error('No default structure style');
   return resolveTrimProfile(grid.trim, arch, {
     trimProfiles: override?.trimProfiles,
@@ -31,7 +31,7 @@ interface RoomTrimIndex {
   readonly byRoomId: ReadonlyMap<string, TrimProfile>;
 }
 
-const ROOM_TRIM_CACHE = new WeakMap<GridInteriors, RoomTrimIndex>();
+const ROOM_TRIM_CACHE = new WeakMap<StructureGrid, RoomTrimIndex>();
 
 // Index coarse voxel blocks so large rooms need no per-cell entries.
 const block = (coordinate: number): number => Math.floor(coordinate / 8);
@@ -61,7 +61,7 @@ const buildRoomTrimIndex = (
   const byRoomId = new Map<string, TrimProfile>();
   for (const room of interiors) {
     const archSpec = room.input.architecture;
-    const profile = resolveTrimProfile(trim, room.input.style_dna.arch, {
+    const profile = resolveTrimProfile(trim, trim.roomProfiles[room.input.style_dna.arch]!, {
       trimTile: archSpec.trim_tile,
       accentHex: archSpec.strip_light_color ?? archSpec.accent_color,
     });
@@ -80,11 +80,11 @@ const buildRoomTrimIndex = (
   return { buckets, byRoomId };
 };
 
-const getRoomTrimIndex = (interiors: GridInteriors, trim: StructureGrid['trim']): RoomTrimIndex => {
-  let index = ROOM_TRIM_CACHE.get(interiors);
+const getRoomTrimIndex = (grid: StructureGrid, interiors: GridInteriors): RoomTrimIndex => {
+  let index = ROOM_TRIM_CACHE.get(grid);
   if (!index) {
-    index = buildRoomTrimIndex(interiors, trim);
-    ROOM_TRIM_CACHE.set(interiors, index);
+    index = buildRoomTrimIndex(interiors, grid.trim);
+    ROOM_TRIM_CACHE.set(grid, index);
   }
   return index;
 };
@@ -97,7 +97,7 @@ export const resolveRoomTrimProfile = (
 ): TrimProfile => {
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return fallback;
-  return getRoomTrimIndex(interiors, grid.trim).byRoomId.get(roomName) ?? fallback;
+  return getRoomTrimIndex(grid, interiors).byRoomId.get(roomName) ?? fallback;
 };
 
 const containsCell = (r: CachedRoomTrim, x: number, y: number, z: number, margin: 0 | 1): boolean =>
@@ -119,7 +119,7 @@ export const resolveTrimProfileAt = (
   const base = fallback ?? resolveStructureTrimProfile(grid);
   const interiors = grid.interiors;
   if (!interiors || interiors.length === 0) return base;
-  const rooms = getRoomTrimIndex(interiors, grid.trim).buckets.get(
+  const rooms = getRoomTrimIndex(grid, interiors).buckets.get(
     blockKey(block(x), block(y), block(z)),
   );
   if (!rooms) return base;

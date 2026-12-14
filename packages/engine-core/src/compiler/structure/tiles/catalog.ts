@@ -78,8 +78,22 @@ const interiorStyles = (records: RecordRegistry) => {
     if (value.default_interior) defaultInterior = key;
     styles.set(key, value);
   }
+  const roomProfiles = Object.fromEntries(
+    [...styles].map(([id, style]) => [id, style.trim_profile]),
+  );
+  const trim = readTrimProfiles(
+    records,
+    defaultInterior && roomProfiles[defaultInterior],
+    Object.freeze(roomProfiles),
+  );
+  for (const { value, file } of records.all('structure_style')) {
+    if (!trim.profiles[value.trim_profile])
+      throw new SourceFailureError([
+        { file, code: 'style.unknown-trim', message: 'Unknown trim profile ' + value.trim_profile },
+      ]);
+  }
   return {
-    trim: readTrimProfiles(records, defaultInterior && styles.get(defaultInterior)?.trim_profile),
+    trim,
     styles,
     defaultInterior,
     moods: records.all('interior_mood').map((r) => r.id),

@@ -14,9 +14,9 @@ import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseAshfoxProgram } from '../../src/project/program/syntax/blockParser';
 import { parseFailureError, SourceFailureError } from '../../src/project/source/failure';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
-
 import { compileDirectoryWorkspace } from '../support/camera';
 import type { DirectoryFile } from '../../src/project/directory/contract';
+import { baseSrc } from '../support/designSources';
 
 const ws = (
   entries: readonly { readonly name: string; readonly path: string }[],
@@ -38,18 +38,6 @@ const ws = (
     build: { directory: 'dist/build' },
     exports: [],
   });
-
-const baseSrc = `ashfox 1
-module base_mod {
-  export design Base {
-    tone: color = #dcf7fc;
-    width: unit = 4u;
-    px_inset: texel = 4px;
-    roof: string = "hip";
-    mat: string = "iron";
-    dur: second = 0.3s;
-  }
-}`;
 
 const midSrc = `ashfox 1
 module mid_mod {

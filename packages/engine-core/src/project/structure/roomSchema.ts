@@ -52,6 +52,11 @@ export const roomSchemas = {
     fields: {
       architecture: tile('Architecture key.'),
       trim_profile: tile('Facade section key.'),
+      block_palette: {
+        type: tag,
+        optional: true,
+        doc: 'Vanilla block role prefix. Defaults to the architecture key.',
+      },
       proportions: {
         type: { kind: 'vec3', unit: 'none' },
         optional: true,
@@ -74,6 +79,7 @@ export const roomSchemas = {
       molding: mechanism(MOLDING_STYLES, 'Upper wall finish.'),
       ceiling: mechanism(CEILING_STYLES, 'Ceiling layout.'),
       truss: mechanism(interiorKinds.truss, 'Roof support.'),
+      bellows_tile: { type: tag, optional: true, doc: 'Bellows cap material.' },
       timber: tile('Structural material.'),
       sliding_doors: enabled('Slide door panels along the opening.'),
       lit_coffers: enabled('Illuminate ceiling recesses.'),

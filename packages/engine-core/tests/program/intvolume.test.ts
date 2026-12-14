@@ -15,147 +15,12 @@ import {
   resolveStyleDna,
 } from '../../src/compiler/structure/interior/styleDna';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-
 import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/roomMask';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { shellOf, solveRoom, lampFlags } from '../support/interior';
-const edge_plan = { step: 'south', rail: 'south' } as const;
-const makeRyokanRoom = (): InteriorRoomInput => ({
-  room_id: 'main_tatami',
-  kind: 'living',
-  style_dna: resolveStyleDna(testStructureCatalog, {
-    arch: 'japanese',
-    furn: 'japanese',
-    mood: 'zen_daylight',
-    organic: 0.1,
-  }),
-  architecture: {
-    floor_pattern: 'tatami',
-    baseboard: 'trim',
-    wainscot: 'shoji_lattice',
-    molding: 'timber_cornice',
-    ceiling: 'slatted',
-  },
-  bounds_from: [1, 0, 1],
-  bounds_to: [11, 5, 9],
-  openings: [
-    {
-      id: 'entry_door',
-      kind: 'door',
-      wall: 'south',
-      from: [5, 1, 9],
-      to: [6, 2, 9],
-      hinge: 'left',
-    },
-    { id: 'garden_win', kind: 'window', wall: 'east', from: [11, 2, 4], to: [11, 3, 6] },
-  ],
-  volumes: [
-    {
-      kind: 'platform',
-      id: 'tokonoma',
-      on: 'north',
-      size: [4, 2],
-      height_16: 4,
-      edge_plan,
-    },
-    {
-      kind: 'alcove',
-      id: 'toko_niche',
-      alcove_kind: 'tokonoma',
-      wall: 'north',
-      at_u: 3,
-      width_b: 2,
-      height_b: 2,
-    },
-    {
-      kind: 'partition',
-      id: 'shoji_screen',
-      style: 'sliding_shoji',
-      axis: 'x',
-      at_pos: 5,
-      span_from: 2,
-      span_to: 10,
-      doorway_at: 5,
-      doorway_width: 2,
-      open_ratio: 0.5,
-    },
-  ],
-  seed: 101,
-});
-const makeTavernRoom = (): InteriorRoomInput => ({
-  room_id: 'taproom',
-  kind: 'tavern',
-  style_dna: resolveStyleDna(testStructureCatalog, {
-    arch: 'rustic',
-    furn: 'rustic',
-    mood: 'warm_hearth',
-    organic: 0.75,
-  }),
-  architecture: {
-    floor_pattern: 'plank',
-    baseboard: 'stone_plinth',
-    wainscot: 'paneled',
-    molding: 'timber_cornice',
-    ceiling: 'open_truss',
-  },
-  bounds_from: [1, 0, 1],
-  bounds_to: [15, 7, 11],
-  openings: [
-    {
-      id: 'main_door',
-      kind: 'door',
-      wall: 'south',
-      from: [3, 1, 11],
-      to: [4, 2, 11],
-      hinge: 'left',
-    },
-    { id: 'arch_way', kind: 'arch', wall: 'west', from: [1, 1, 5], to: [1, 3, 6] },
-    { id: 'west_win', kind: 'window', wall: 'east', from: [15, 2, 4], to: [15, 3, 7] },
-  ],
-  volumes: [
-    {
-      kind: 'mezzanine',
-      id: 'loft',
-      on: 'north',
-      depth: 3,
-      y_offset_b: 3,
-      railing: 'timber',
-      support_pillars: true,
-    },
-    { kind: 'open_truss', id: 'roof_truss', style: 'king_post', axis: 'x', bay_spacing_b: 2 },
-    {
-      kind: 'sunken',
-      id: 'hearth_pit',
-      on: 'sw',
-      size: [4, 3],
-      height_16: -4,
-      railing: 'none',
-      edge_plan,
-    },
-    {
-      kind: 'alcove',
-      id: 'hearth_niche',
-      alcove_kind: 'fireplace',
-      wall: 'north',
-      at_u: 1,
-      width_b: 2,
-      height_b: 2,
-    },
-    {
-      kind: 'partition',
-      id: 'booth_cols',
-      style: 'colonnade',
-      axis: 'z',
-      at_pos: 9,
-      span_from: 2,
-      span_to: 10,
-      doorway_at: 5,
-      doorway_width: 2,
-    },
-  ],
-  seed: 404,
-});
+import { edge_plan, makeRyokanRoom, makeTavernRoom } from '../support/volumeRooms';
+
 const testClosedStyleDnaContract = (): void => {
   for (const arch of testStructureCatalog.styles.keys()) {
     for (const furn of testStructureCatalog.styles.keys()) {
@@ -284,7 +149,7 @@ const testVanillaNbtLoweringInvariants = (): void => {
     [ryokan, undefined],
     [tavern, adversarialIR],
   ] as const) {
-    const lowered = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room, ir);
+    const lowered = lowerInteriorToVanillaNbt(testStructureCatalog, room, ir);
     assert.ok(
       lowered.data_version === VANILLA_NBT_DATA_VERSION &&
         lowered.clearance.passed &&
@@ -340,7 +205,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     !solved.circulation.clear_path_cells.some((c) => c[0] === 1 && c[2] === 3) &&
       solved.placed_props[0]!.nudged,
   );
-  const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, regRoom);
+  const nbt = lowerInteriorToVanillaNbt(testStructureCatalog, regRoom);
   assert.ok(
     nbt.blocks.some((b) => b.pos[2] >= 8 && b.state.includes('slab')) &&
       !nbt.blocks.some((b) => b.pos[2] <= 2 && b.pos[1] === 1 && b.state.includes('slab')),

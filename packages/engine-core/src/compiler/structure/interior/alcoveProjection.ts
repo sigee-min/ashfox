@@ -1,3 +1,4 @@
+import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveKind,
@@ -9,7 +10,7 @@ import { axialBox, projectInwardSpan, type WallFrame } from './shellTrim';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
-export type ProjectedAlcoveForm = 'fireplace' | 'altar' | 'niche';
+export type ProjectedAlcoveForm = 'firebox' | 'altar' | 'niche';
 
 export interface ProjectedAlcoveSpan {
   readonly form: ProjectedAlcoveForm;
@@ -24,14 +25,14 @@ export interface ProjectedAlcoveSpan {
 
 const PROJECTED_ALCOVE_MIN_SPAN: Readonly<Record<ProjectedAlcoveForm, readonly [number, number]>> =
   {
-    fireplace: [14, 16],
+    firebox: [14, 16],
     altar: [12, 27],
     niche: [4, 6],
   };
 
 const projectedAlcoveForm = (kind: AlcoveKind): ProjectedAlcoveForm => {
-  if (kind === 'fireplace') return 'fireplace';
-  if (kind === 'altar' || kind === 'shrine') return 'altar';
+  if (kind === alcoveForms.firebox) return 'firebox';
+  if (kind === 'altar' || kind === alcoveForms.votive) return 'altar';
   return 'niche';
 };
 
@@ -51,7 +52,7 @@ export const resolveProjectedAlcoveSpan = (
   const [minU, minY] = PROJECTED_ALCOVE_MIN_SPAN[form];
   if (u1 - u0 < minU || y1 - effY0 < minY) return null;
   const projDepth =
-    form === 'fireplace'
+    form === 'firebox'
       ? Math.min(10, Math.max(6, spec.depth_16 ?? 8))
       : form === 'altar'
         ? Math.min(10, Math.max(7, spec.depth_16 ?? 8))
@@ -64,6 +65,7 @@ export const resolveProjectedAlcoveSpan = (
 interface HearthVolCtx {
   readonly room: InteriorRoomInput;
   readonly tile: string;
+  readonly bellowsTile?: string | undefined;
   readonly boxes: SubVoxelBoxIR[];
 }
 
@@ -283,7 +285,7 @@ const emitSmithyForgeExtras = (
     [
       ['blw_b', u0 + 0.4, y0 + 2.4, bl0, u0 + 4.4, y0 + 4.2, bl1, 'dark_oak_planks'],
       ['blw_l', u0 + 0.8, y0 + 4.2, bl0 + 0.4, u0 + 4.0, y0 + 6.8, bl1 - 0.4, 'terracotta'],
-      ['blw_t', u0 + 0.4, y0 + 6.8, bl0, u0 + 4.4, y0 + 8.0, bl1, 'oak_planks'],
+      ['blw_t', u0 + 0.4, y0 + 6.8, bl0, u0 + 4.4, y0 + 8.0, bl1, c.bellowsTile ?? c.tile],
       ['coal_box', u1 - 4.4, y0 + 2.2, bl0, u1 - 0.4, y0 + 6.2, bl1, 'dark_oak_planks'],
       [
         'coal_heap',

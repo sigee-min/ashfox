@@ -144,7 +144,6 @@ export interface NbtSuspension {
 
 export interface StructureGrid {
   readonly trim: import('./trim/trimProfile').TrimLibrary;
-  readonly style?: string;
   readonly nbtSuspensions?: readonly NbtSuspension[];
   readonly id: string;
   readonly dataVersion: number;

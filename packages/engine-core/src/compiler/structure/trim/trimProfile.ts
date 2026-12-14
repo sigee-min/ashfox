@@ -171,11 +171,13 @@ export const resolveTrimProfile = (
 
 export interface TrimLibrary {
   readonly profiles: Readonly<Record<string, TrimProfile>>;
+  readonly roomProfiles: Readonly<Record<string, string>>;
   readonly defaultArch: string | undefined;
 }
 export function readTrimProfiles(
   records: import('../../../project/stdlib/records').RecordRegistry,
   defaultArch: string | undefined,
+  roomProfiles: Readonly<Record<string, string>>,
 ): TrimLibrary {
   const profiles: Record<string, TrimProfile> = Object.create(null);
   for (const { value } of records.all('trim_profile')) {
@@ -228,7 +230,7 @@ export function readTrimProfiles(
     validateHeader(profile);
     profiles[profile.arch] = profile;
   }
-  return { profiles: Object.freeze(profiles), defaultArch };
+  return { profiles: Object.freeze(profiles), roomProfiles, defaultArch };
 }
 
 function openingSlots(

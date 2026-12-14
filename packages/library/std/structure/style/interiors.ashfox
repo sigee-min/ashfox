@@ -36,6 +36,7 @@ ashfox 1 module interiors {
     wall_tile = spruce_planks;
     plinth_tile = stone_bricks;
     ceiling_tile = dark_oak_planks;
+    bellows_tile = oak_planks;
     timber = timber_trim;
     truss = a_frame;
     mood = warm_hearth;
@@ -56,6 +57,7 @@ ashfox 1 module interiors {
     wall_tile = plaster_cream;
     plinth_tile = spruce_planks;
     ceiling_tile = birch_planks;
+    bellows_tile = oak_planks;
     timber = birch_planks;
     truss = king_post;
     mood = zen_daylight;
@@ -77,6 +79,7 @@ ashfox 1 module interiors {
     wall_tile = plaster_white;
     plinth_tile = iron_flue;
     ceiling_tile = plaster_white;
+    bellows_tile = oak_planks;
     timber = dark_oak_planks;
     truss = steel_web;
     mood = minimal_bright;
@@ -98,6 +101,7 @@ ashfox 1 module interiors {
     wall_tile = deepslate_bricks;
     plinth_tile = soul_lantern;
     ceiling_tile = deepslate_tiles;
+    bellows_tile = oak_planks;
     timber = iron_flue;
     truss = steel_web;
     mood = cyber_neon;
@@ -119,6 +123,7 @@ ashfox 1 module interiors {
     wall_tile = stone_bricks;
     plinth_tile = stone_bricks;
     ceiling_tile = deepslate_bricks;
+    bellows_tile = oak_planks;
     timber = deepslate_bricks;
     truss = king_post;
     mood = arcane_dusk;
@@ -138,6 +143,7 @@ ashfox 1 module interiors {
     wall_tile = bricks;
     plinth_tile = gold_block;
     ceiling_tile = oak_planks;
+    bellows_tile = oak_planks;
     timber = oak_planks;
     truss = a_frame;
     mood = sunbaked_ochre;
@@ -157,6 +163,7 @@ ashfox 1 module interiors {
     wall_tile = cobblestone;
     plinth_tile = deepslate_bricks;
     ceiling_tile = spruce_planks;
+    bellows_tile = oak_planks;
     timber = iron_block;
     truss = steel_web;
     mood = warm_hearth;
@@ -176,6 +183,7 @@ ashfox 1 module interiors {
     wall_tile = birch_planks;
     plinth_tile = stone_bricks;
     ceiling_tile = birch_planks;
+    bellows_tile = oak_planks;
     timber = spruce_planks;
     truss = a_frame;
     mood = minimal_bright;

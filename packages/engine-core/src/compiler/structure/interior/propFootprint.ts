@@ -2,7 +2,7 @@ import { modelPivot, modelVolumes, modelExtents } from './modelPlacement';
 import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
 
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
-import { authoredPropSizeB, orientLocalBox16, resolvePropPose } from './propsGeo';
+import type { Vec3 } from '../../../model/identity';
 import {
   boxCellRange16,
   effectivePropYaw,
@@ -27,6 +27,49 @@ export const snapRotateFacing = (
   };
 };
 
+const rotatePt = ([x, y, z]: Vec3, w16: number, d16: number, facing: CardinalFacing): Vec3 => {
+  if (facing === 'east') return [d16 - z, y, x];
+  if (facing === 'south') return [w16 - x, y, d16 - z];
+  if (facing === 'west') return [z, y, w16 - x];
+  return [x, y, z];
+};
+
+const resolveBoxPivot16 = (
+  origin16: Vec3,
+  w16: number,
+  d16: number,
+  facing: CardinalFacing,
+): Vec3 => {
+  const rotW = facing === 'east' || facing === 'west' ? d16 : w16;
+  const rotD = facing === 'east' || facing === 'west' ? w16 : d16;
+  return [origin16[0] + rotW / 2, origin16[1], origin16[2] + rotD / 2];
+};
+
+/** Applies the same authored cardinal frame to geometry and footprint boxes. */
+export const orientLocalBox16 = (
+  from: Vec3,
+  to: Vec3,
+  origin16: Vec3,
+  w16: number,
+  d16: number,
+  facing: CardinalFacing,
+): { readonly from_16: Vec3; readonly to_16: Vec3 } => {
+  const a = rotatePt(from, w16, d16, facing);
+  const c = rotatePt(to, w16, d16, facing);
+  return {
+    from_16: [
+      origin16[0] + Math.min(a[0], c[0]),
+      origin16[1] + Math.min(a[1], c[1]),
+      origin16[2] + Math.min(a[2], c[2]),
+    ],
+    to_16: [
+      origin16[0] + Math.max(a[0], c[0]),
+      origin16[1] + Math.max(a[1], c[1]),
+      origin16[2] + Math.max(a[2], c[2]),
+    ],
+  };
+};
+
 const orientedPropBox16 = (
   spec: InteriorPropSpec,
   localSizeB: readonly [number, number],
@@ -34,19 +77,25 @@ const orientedPropBox16 = (
   x: number,
   z: number,
 ) => {
-  const [wB, dB] = authoredPropSizeB(spec);
+  const [wB, dB] = spec.size ?? [1, 1];
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   const [w16, d16] = [wB * u, dB * u];
-  const pose = resolvePropPose([x, spec.at[1], z], w16, d16, facing, 0, 0, spec.rotation_deg ?? 0);
+  const origin: Vec3 = [x * u, spec.at[1] * u, z * u];
   const box = orientLocalBox16(
     [0, 0, 0],
     [localSizeB[0] * u, u, localSizeB[1] * u],
-    pose.origin16,
+    origin,
     w16,
     d16,
     facing,
   );
-  return { ...box, ...propBoxRotation16(pose.pivot16, pose.rotationYDeg) };
+  return {
+    ...box,
+    ...propBoxRotation16(
+      resolveBoxPivot16(origin, w16, d16, facing),
+      effectivePropYaw(spec.rotation_deg ?? 0),
+    ),
+  };
 };
 
 /** Resolves a local rectangle in the authored prop pose, independent of its actual depth. */
@@ -81,7 +130,7 @@ export const propCellRect = (
   x: number = spec.at[0],
   z: number = spec.at[2],
 ): ZoneFootprint => {
-  const box = orientedPropBox16(spec, authoredPropSizeB(spec), facing, x, z);
+  const box = orientedPropBox16(spec, spec.size ?? [1, 1], facing, x, z);
   const [x0, z0, x1, z1] = boxCellRange16(box);
   return { x0, x1, z0, z1 };
 };

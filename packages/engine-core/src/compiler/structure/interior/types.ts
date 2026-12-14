@@ -23,7 +23,7 @@ export interface TranslucentWindowPane {
 }
 
 export interface CustomPropMount {
-  readonly joins?: import('./propsGeo').JoinEdges;
+  readonly joins?: JoinEdges;
   readonly colliders: readonly PlayableCollider[];
   readonly id: string;
   readonly asset_alias: string;
@@ -47,4 +47,11 @@ export interface CompiledInteriorRoom {
   readonly audit: InteriorAuditReport;
   readonly anchors?: readonly import('../../../hooks/contract').CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
+}
+
+export interface JoinEdges {
+  readonly left: boolean;
+  readonly right: boolean;
+  readonly front: boolean;
+  readonly back: boolean;
 }

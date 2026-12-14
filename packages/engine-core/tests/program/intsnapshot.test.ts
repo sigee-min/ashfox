@@ -2,7 +2,6 @@ import { diningSeats } from '../support/facing';
 import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
 import { cell } from '../support/./blocks';
-
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testStructureCatalog as std } from '../support/look';
 import assert from 'node:assert/strict';
@@ -35,6 +34,8 @@ import { createEvalState } from '../../src/compiler/structure/weather/weathering
 import { decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
+import { BASE_ROOM } from '../support/headroomRoom';
+
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
@@ -208,39 +209,6 @@ const testRotatedHouseAgreement = (): void => {
     );
   }
   assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
-};
-const BASE_ROOM: InteriorRoomInput = {
-  room_id: 'r',
-  kind: 'hall',
-  style_dna: { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 },
-  architecture: { floor_pattern: 'plank', baseboard: 'none', wainscot: 'none', ceiling: 'flat' },
-  bounds_from: [0, 0, 0],
-  bounds_to: [10, 5, 10],
-  openings: [
-    { id: 'south', kind: 'door', wall: 'south', from: [5, 1, 10], to: [5, 2, 10] },
-    { id: 'north', kind: 'door', wall: 'north', from: [8, 1, 0], to: [8, 2, 0] },
-  ],
-  volumes: [],
-  stairs: [
-    {
-      id: 'st',
-      style: 'straight',
-      y_from: 0,
-      y_to: 5,
-      facing: 'east',
-      exit_facing: 'east',
-      step_cells: [
-        [4, 1, 2],
-        [5, 2, 2],
-      ],
-      entry_cells: [
-        [3, 1, 2],
-        [2, 1, 2],
-      ],
-      exit_cells: [[6, 6, 2]],
-    },
-  ],
-  seed: 1,
 };
 const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   id: `beam_${x}_${z}`,

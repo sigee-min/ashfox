@@ -161,7 +161,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       boxes: finalBoxes,
       clear_path_cells: circulation.clear_path_cells,
     };
-    const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room.input, ir);
+    const nbt = lowerInteriorToVanillaNbt(testStructureCatalog, room.input, ir);
     const audit = evaluateInteriorAudit(testStructureCatalog, {
       room: room.input,
       ir,

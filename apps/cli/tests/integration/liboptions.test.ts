@@ -11,6 +11,7 @@ const runCli = (args: string[]) =>
     cwd: root,
     encoding: 'utf8',
     timeout: 60000,
+    maxBuffer: 16 * 1024 * 1024,
   });
 
 // Error handling: invalid arguments, unknown namespace, invalid limit, duplicate/misplaced flags.

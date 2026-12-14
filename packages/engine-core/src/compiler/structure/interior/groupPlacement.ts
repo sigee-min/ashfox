@@ -9,7 +9,7 @@ import {
   type PlacementSearch,
   type ReservationUndo,
 } from './solverReservations';
-import { hashSeed01 } from './propsGeo';
+import { hashSeed01 } from './seed';
 import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 import {
   anchorOptions,

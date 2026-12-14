@@ -1,5 +1,3 @@
-import { testStructure } from '../support/interior';
-import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { diningSeats } from '../support/facing';
 import { socketModel } from '../support/facing';
 import { testStructureCatalog } from '../support/look';
@@ -8,16 +6,11 @@ import type {
   InteriorRoomInput,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
-import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
-
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-
 import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
-import { shellOf, snapshotOf, solidsOf, solidBoxFlags } from '../support/interior';
+import { shellOf, snapshotOf, solidBoxFlags } from '../support/interior';
+import { auditGeometry } from '../support/clearanceAudit';
 
 const BASE_ROOM: InteriorRoomInput = {
   room_id: 'r',
@@ -47,30 +40,6 @@ const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   layer: 'opaque',
   semantic_tag: 'ceiling_beam',
 });
-
-const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
-  const mounts = compileInteriorProps(room.props ?? []).custom_mounts;
-  const circulation = buildCirculationSnapshot(room, testStructure(room, []), boxes, mounts);
-  const ir = {
-    room_id: room.room_id,
-    units_per_block: 16 as const,
-    boxes,
-    clear_path_cells: circulation.clear_path_cells,
-    corbel_blocked_cells: [],
-  };
-  const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room, ir);
-  const audit = evaluateInteriorAudit(testStructureCatalog, {
-    room,
-    ir,
-    mounts,
-    circulation,
-    solids: solidsOf(room),
-    sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(testStructureCatalog, room, ir, [], 'timber_room'),
-    nbt,
-  });
-  return { circulation, audit, nbt };
-};
 
 const testWindowApertureAndCeilingClearance = (): void => {
   for (const [wall, x, z] of [

@@ -220,6 +220,7 @@ export const buildSculptedVolumes = (
 ): InteriorVolumeResult => {
   const c: VolCtx = {
     room,
+    bellowsTile: catalog.style(room.style_dna.arch).bellows_tile,
     tile: catalog.style(room.style_dna.arch).timber,
     boxes: [],
     carveSpecs: [],

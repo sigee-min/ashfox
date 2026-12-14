@@ -6,7 +6,7 @@ import {
   type InteriorStairSpan,
   type SubVoxelBoxIR,
 } from '../contract';
-import { hashSeed01 } from '../propsGeo';
+import { hashSeed01 } from '../seed';
 import {
   collectUnreservedWallRuns,
   isWallCellReserved,

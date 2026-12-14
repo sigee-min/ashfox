@@ -21,7 +21,6 @@ import type {
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 import { solveRoom, solidBoxFlags } from '../support/interior';
-
 const routingRoom: StructureRoomMeta = {
   name: 'routing',
   kind: 'living',
@@ -30,7 +29,6 @@ const routingRoom: StructureRoomMeta = {
   to: [40, 20, 40],
   enclosed: true,
 };
-
 const placedDrapery = (
   spec: InteriorDraperyAst,
   frame: FrameTransform,

@@ -4,7 +4,8 @@ import type { CardinalFacing } from '../../src/project/structure/contract';
 import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
 import { resolveInteriorPropJoins } from '../../src/compiler/structure/interior/props';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-import { NO_JOINS, type JoinEdges } from '../../src/compiler/structure/interior/propsGeo';
+import { NO_JOINS } from '../../src/compiler/structure/interior/joins';
+import type { JoinEdges } from '../../src/compiler/structure/interior/types';
 
 const mkProp = (
   id: string,

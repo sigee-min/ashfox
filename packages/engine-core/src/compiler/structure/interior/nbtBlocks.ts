@@ -1,3 +1,4 @@
+import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import { defaultBlock, type BlockCatalog } from '../tiles/catalog';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { AIR_STATE, type BlockState } from '../../../project/structure/block';
@@ -12,6 +13,7 @@ import {
 } from './contract';
 
 interface ArchVanillaPalette {
+  readonly rail: BlockState;
   readonly floor: BlockState;
   readonly wall: BlockState;
   readonly trim: BlockState;
@@ -38,6 +40,7 @@ export const interiorPalette = (blocks: BlockCatalog, arch: StyleDnaArch): ArchV
   const trim = role('trim');
   const light = role('light');
   return {
+    rail: role('rail'),
     floor: role('floor'),
     wall: role('wall'),
     door: role('door'),
@@ -57,11 +60,11 @@ const INWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   east: [-1, 0],
 };
 
-export const railStateFor = (c: LowerCtx, style: RailingStyle, arch: StyleDnaArch): BlockState => {
+export const railStateFor = (c: LowerCtx, style: RailingStyle): BlockState => {
   if (style === 'iron' || style === 'cable') return defaultBlock(c.blocks, 'metal_rail');
   if (style === 'glass') return defaultBlock(c.blocks, 'glazing');
   if (style === 'shoji') return defaultBlock(c.blocks, 'screen_rail');
-  return defaultBlock(c.blocks, arch + '_rail');
+  return c.pal.rail;
 };
 
 export const alcoveBaseState = (
@@ -70,7 +73,7 @@ export const alcoveBaseState = (
   dy: number,
 ): BlockState => {
   if (dy !== 0) return AIR_STATE;
-  return kind === 'fireplace'
+  return kind === alcoveForms.firebox
     ? defaultBlock(c.blocks, 'alcove_fire')
     : kind === 'cryo_pod'
       ? defaultBlock(c.blocks, 'alcove_light')

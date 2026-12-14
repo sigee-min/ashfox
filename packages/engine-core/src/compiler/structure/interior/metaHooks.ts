@@ -1,3 +1,4 @@
+import { alcoveForms } from '../../../../../library/sdk/language/interior';
 import type { StructureCatalog } from '../tiles/catalog';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
@@ -126,9 +127,9 @@ const pushAudio = (
 };
 
 const AUDIO_SPEC: Readonly<Record<string, readonly [InteriorAudioCueKind, number, number]>> = {
-  fireplace: ['hearth_crackle', 8, -8],
+  [alcoveForms.firebox]: ['hearth_crackle', 8, -8],
   tokonoma: ['chime', 8, -12],
-  shrine: ['chime', 8, -12],
+  [alcoveForms.votive]: ['chime', 8, -12],
   cryo_pod: ['tech_hum', 6, -11],
 };
 

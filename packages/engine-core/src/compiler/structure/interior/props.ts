@@ -6,7 +6,8 @@ import type { CardinalFacing } from '../../../project/structure/contract';
 
 import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import { effectivePropFacing } from './facingEnv';
-import { NO_JOINS, type JoinEdges } from './propsGeo';
+import { NO_JOINS } from './joins';
+import type { JoinEdges } from './types';
 
 import { resolveJoinEdges } from './joins';
 import type { CustomPropMount } from './types';

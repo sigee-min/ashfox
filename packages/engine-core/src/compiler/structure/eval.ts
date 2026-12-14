@@ -116,7 +116,6 @@ const attachGridExtras = (
 ): EvaluatedStructureResult['grid'] => {
   return {
     ...baseGrid,
-    ...(root.style && catalog.trim.defaultArch ? { style: catalog.trim.defaultArch } : {}),
     ...(nbtSuspensions.length ? { nbtSuspensions } : {}),
     ...(originY < 0 ? { originY } : {}),
     ...(catalog.building(root.traits.tags).policy?.stamp === 'tree'

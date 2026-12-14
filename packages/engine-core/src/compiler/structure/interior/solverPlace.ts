@@ -12,7 +12,7 @@ import {
 } from './occupancyQuery';
 
 import { isFrontBlockedAt, type PlacementSearch } from './solverReservations';
-import { hashSeed01 } from './propsGeo';
+import { hashSeed01 } from './seed';
 import { packCellKey } from '../tiles/voxelKey';
 import { propCellRect, propFitsBounds, propFootprintCoords } from './propFootprint';
 import {
