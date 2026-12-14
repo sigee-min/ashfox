@@ -266,8 +266,6 @@ const collectFlankingCells = (
   return out;
 };
 
-const FOCAL_WALL_PROPS = new Set(['fireplace', 'cooking_stove']);
-
 const emitFlankingSconces = (
   wc: WallSpan,
   cu: number,
@@ -302,11 +300,11 @@ const placePropFocalDecor = (
   const finish = input.program?.finish;
   let sconces = 0;
   for (const prop of props) {
-    if (prop.against !== 'wall' && (!prop.kind || !FOCAL_WALL_PROPS.has(prop.kind))) continue;
+    if (prop.against !== 'wall') continue;
     const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
     if (cu === null) continue;
     if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
-      if (prop.kind === 'cooking_stove') emitKitchenRack(wc, cu, fy, p, out);
+      if (finish?.hanging_rail) emitKitchenRack(wc, cu, fy, p, out);
       else emitFocalTapestry(wc, cu, fy, p, input.style_dna, out);
       used.add(cu);
     }

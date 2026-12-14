@@ -25,6 +25,8 @@ const furniture = [
   ['beds.DoubleBed', 9, 14, 'sleep'],
   ['MetalTerminal', 8, 27, 'operate'],
   ['ConsoleTerminal', 8, 25, 'operate'],
+  ['fires.Fireplace', 9, 37, 'warm'],
+  ['fires.BasaltStove', 8, 16, 'cook'],
   ['Anvil', 8, 15, 'forge'],
 ] as const;
 const compile = (direction: 'north' | 'east', raised?: string) => {
@@ -50,6 +52,7 @@ const compile = (direction: 'north' | 'east', raised?: string) => {
   return compileFurnishedRoom(
     'shop',
     `ashfox 1 structure shop {
+ import "std/asset/furniture/hearths" as fires;
  import "std/asset/furniture/beds" as beds;
  import "std/asset/furniture/storage" as storage;
  import "std/asset/furniture/tables" as tables;
@@ -64,7 +67,14 @@ const compile = (direction: 'north' | 'east', raised?: string) => {
 }`,
   );
 };
-for (const name of ['Loom', 'QuenchTrough', 'tables.Nightstand', 'storage.DisplayCase']) {
+for (const name of [
+  'Loom',
+  'QuenchTrough',
+  'tables.Nightstand',
+  'storage.DisplayCase',
+  'fires.BasaltStove',
+  'fires.Fireplace',
+]) {
   assert.throws(() => compile('north', name), /conflicts with real grid/, name);
 }
 for (const direction of ['north', 'east'] as const) {
@@ -91,6 +101,26 @@ for (const direction of ['north', 'east'] as const) {
       name,
     );
     assert.equal(mount.colliders[0]!.to[1] - mount.colliders[0]!.from[1], height / 16, name);
+    if (name.startsWith('fires.')) {
+      for (const part of ['grate', 'back', 'coals', 'mantle'])
+        assert.ok(Object.values(model.scene.nodes).some((c) => c.name.endsWith('/' + part)));
+      assert.ok(
+        room.playable_meta.hooks.some(
+          (h) => h.id === 'r:' + item.id + ':glow' && h.kind === 'toggle_light' && h.default_on,
+        ),
+      );
+      if (name === 'fires.BasaltStove')
+        assert.ok(
+          room.playable_meta.hooks.some(
+            (h) =>
+              h.id === 'r:' + item.id + ':crackle' &&
+              h.kind === 'audio_emitter' &&
+              h.cue_kind === 'fire_loop' &&
+              h.radius === 7 &&
+              h.gain_db === -12,
+          ),
+        );
+    }
     if (name === 'MetalTerminal' || name === 'ConsoleTerminal') {
       const parts = Object.values(model.scene.nodes).filter((c) => c.kind === 'cube');
       for (const part of ['equipmentShelf', 'key_glow', 'status_strip_l', 'display'])

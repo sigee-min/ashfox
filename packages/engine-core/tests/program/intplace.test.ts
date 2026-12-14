@@ -8,7 +8,6 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { WALL_BACKED_KINDS } from '../../src/compiler/structure/interior/facingEnv';
 import { hashSeed01 } from '../../src/compiler/structure/interior/propsGeo';
 import { type PlacementSearch } from '../../src/compiler/structure/interior/solverPlace';
 import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
@@ -102,12 +101,7 @@ const referenceFallbackPlacement = (
         if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
         return !isCellBlockedAt(occupied, packCellKey(nx, nz), span);
       });
-      const hugsWall = x === bounds.x0 || x === bounds.x1 || z === bounds.z0 || z === bounds.z1;
-      const pen = spec.profile
-        ? hasOpen
-          ? 0
-          : 120
-        : (hasOpen ? 0 : 25) + (WALL_BACKED_KINDS.has(spec.kind) && !hugsWall ? 6 : 0);
+      const pen = spec.profile ? (hasOpen ? 0 : 120) : hasOpen ? 0 : 25;
       const dist =
         Math.abs(x - sx) +
         Math.abs(z - sz) +

@@ -88,8 +88,7 @@ export interface InteriorArchitectureSpec {
   readonly strip_light_color?: string;
 }
 
-export type InteriorPropKind =
-  'table' | 'sofa' | 'dining_set' | 'chair' | 'fireplace' | 'counter' | 'cooking_stove' | 'bench';
+export type InteriorPropKind = 'table' | 'sofa' | 'dining_set' | 'chair' | 'counter' | 'bench';
 
 export interface PlayableCollider {
   readonly from: Vec3;

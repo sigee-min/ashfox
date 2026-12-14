@@ -241,11 +241,11 @@ const testDesignModuleReads = (): void => {
 
 const testDesignCatalog = (): void => {
   const src = world(tower(20, 'storey.center'));
-  const unit = parseWorldSource(src, 'assets/worlds/tower_probe.ashfox');
+  const unit = parseWorldSource(src, 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
     testStructureCatalog,
     unit,
-    'assets/worlds/tower_probe.ashfox',
+    'worlds/tower_probe.ashfox',
     readAsset,
   );
   const { structure, variants } = compileBlock('storey');
@@ -259,7 +259,7 @@ const testDesignCatalog = (): void => {
   const product = compileWithStdLook(unit, {
     structures,
     trees,
-    file: 'assets/worlds/tower_probe.ashfox',
+    file: 'worlds/tower_probe.ashfox',
   });
   const podium = towerPlacement(product);
   assert.equal(podium.stack?.levels[0]?.structure, 'storey.center');

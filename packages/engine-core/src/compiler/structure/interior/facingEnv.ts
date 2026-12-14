@@ -21,11 +21,9 @@ type PropRole =
   | 'fixed_seat'
   | 'movable_seat'
   | 'focal'
-  | 'wall_backed'
   | 'front_access'
   | 'perimeter_access'
   | 'station_hook'
-  | 'hearth_hooks'
   | 'casual_floor_jitter';
 
 /** Exhaustive roles for lowered props, shared by placement, facing, audit and hook emission.
@@ -37,9 +35,7 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   sofa: ['fixed_seat'],
   dining_set: ['focal', 'perimeter_access', 'station_hook'],
   chair: ['movable_seat'],
-  fireplace: ['focal', 'wall_backed', 'front_access', 'hearth_hooks'],
   counter: ['focal', 'front_access', 'station_hook'],
-  cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
   bench: ['fixed_seat', 'casual_floor_jitter'],
 };
 
@@ -55,8 +51,11 @@ const kindsWithRole = (...roles: readonly PropRole[]): ReadonlySet<string | unde
   );
 
 export const SEAT_PROP_KINDS = kindsWithRole('fixed_seat', 'movable_seat');
-export const FOCAL_PROP_KINDS = kindsWithRole('focal');
-export const WALL_BACKED_KINDS = kindsWithRole('wall_backed');
+const FOCAL_PROP_KINDS = kindsWithRole('focal');
+export const isFocalProp = (spec: InteriorPropSpec) =>
+  spec.profile
+    ? spec.profile.sockets.some((s) => s.schema === 'std.station')
+    : FOCAL_PROP_KINDS.has(spec.kind);
 export const STATION_ACCESS_KINDS = kindsWithRole('front_access', 'perimeter_access');
 export const FRONT_ACCESS_KINDS = kindsWithRole('front_access');
 
@@ -319,7 +318,7 @@ export const findFocalAlongRay = (
       const [cx, cz] = [bx + dx * step, bz + dz * step];
       if (isWallOrPartitionCell(env, cx, cz, y)) continue;
       const hit = index.atCell(cx, cz, y, selfId);
-      if (hit && FOCAL_PROP_KINDS.has(hit.kind)) return { prop: hit, dist };
+      if (hit && isFocalProp(hit)) return { prop: hit, dist };
       // Only an empty cell lets this ray advance; wall and furniture hits end it.
       if (!hit) nextRays.push(ray);
     }

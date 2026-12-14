@@ -166,7 +166,10 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     },
     {
       id: 'bare_fp',
-      kind: 'fireplace',
+      asset_alias: 'fire',
+      material: 'stone',
+      profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+      against: 'wall',
       at: [9, 1, 1],
       size: [2, 1],
       facing: 'south',
@@ -222,28 +225,44 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
     const pal = moodEmissivePalette(mood);
     seenLampColors.add(pal.lamp);
     seenEmberColors.add(pal.ember);
-    const room = makeRoom(dna, [
-      {
-        id: 'fp',
-        kind: 'fireplace',
-        at: [2, 1, 1],
-        size: [2, 1],
-        facing: 'south',
-      },
-      {
-        id: 'ns',
-        asset_alias: 'side',
-        profile: boxProfile(1, 13 / 16),
-        at: [6, 1, 1],
-        size: [1, 1],
-        facing: 'south',
-      },
-    ]);
+    const room = makeRoom(
+      dna,
+      [
+        {
+          id: 'fp',
+          asset_alias: 'fire',
+          material: 'stone',
+          profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+          against: 'wall',
+          at: [2, 1, 1],
+          size: [2, 1],
+          facing: 'south',
+        },
+        {
+          id: 'ns',
+          kind: 'table',
+          at: [6, 1, 1],
+          size: [1, 1],
+          facing: 'south',
+        },
+      ],
+      [
+        {
+          id: 'meal',
+          kind: 'tavern_meal',
+          on_target: 'ns',
+          surface_y_16: 32,
+          center_xz_16: [104, 24],
+          facing: 'south',
+          facing_source: 'inherited',
+        },
+      ],
+    );
     const { shell, ir, audit } = auditSolvedRoom(room);
     assert.equal(
       audit.hard_gates.every((g) => g.passed),
       true,
-      `mood ${mood} failed hard gates`,
+      `mood ${mood} failed hard gates ${JSON.stringify(audit.hard_gates.filter((g) => !g.passed))}`,
     );
     assert.ok(
       ir.boxes.some((b) => b.semantic_tag === 'wall_sconce' && b.color_tint === pal.lamp),
@@ -256,8 +275,8 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       `expected coffered light cove with mood strip tint for ${mood}`,
     );
     assert.ok(
-      ir.boxes.some((b) => b.id.includes(':embers:') && b.color_tint === pal.ember),
-      `expected fireplace embers with mood ember tint for ${mood}`,
+      ir.boxes.some((b) => b.id.includes('flame_halo') && b.color_tint === pal.ember),
+      `expected candle flame with mood ember tint for ${mood}`,
     );
   }
   assert.equal(seenLampColors.size, STYLE_DNA_MOODS.length);
@@ -345,10 +364,13 @@ const testHeroFurnitureSilhouettes = (): void => {
   assert.ok(table.boxes.some((b) => b.id.includes(':leg_taper:')));
   assert.ok(table.boxes.some((b) => b.id.includes(':apron_n:')));
 
-  const fp = compileInteriorProp(
+  const hearth = compileInteriorProp(
     {
       id: 'f',
-      kind: 'fireplace',
+      asset_alias: 'fire',
+      material: 'stone',
+      profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+      against: 'wall',
       at: [2, 1, 2],
       size: [2, 1],
       facing: 'south',
@@ -356,8 +378,8 @@ const testHeroFurnitureSilhouettes = (): void => {
     dna,
     1,
   );
-  assert.ok(fp.boxes.some((b) => b.id.includes(':grate_rail:')));
-  assert.ok(fp.boxes.some((b) => b.id.includes(':fireback_rib:')));
+  assert.equal(hearth.custom_mounts[0]!.asset_alias, 'fire');
+  assert.equal(hearth.boxes.length, 0);
 };
 
 testClutterSeatingAndStoryNonOverlap();

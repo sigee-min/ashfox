@@ -10,7 +10,6 @@ import { packCellKey } from '../tiles/voxelKey';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
-  type InteriorPropKind,
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorVolumeSpec,
@@ -309,16 +308,10 @@ export const DIRS_4: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-export const TALL_WALL_PROPS = new Set<InteriorPropSpec['kind']>(
-  'fireplace,cooking_stove'.split(',') as InteriorPropKind[],
-);
-
 export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
   dining_set: DEFAULT_DINING_SET_SIZE,
   sofa: [2, 1],
   counter: [3, 1],
-  fireplace: [2, 1],
-  cooking_stove: [2, 1],
   bench: [2, 1],
 };
 
@@ -355,7 +348,7 @@ export const propSpanY = (spec: InteriorPropSpec): CellSpan =>
       }
     : {
         y0: spec.at[1],
-        y1: spec.at[1] + (TALL_WALL_PROPS.has(spec.kind) ? 1.95 : 1.5),
+        y1: spec.at[1] + 1.5,
       };
 
 /** XZ step from a wall toward the room interior. */

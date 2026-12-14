@@ -91,7 +91,15 @@ const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInpu
     },
   ],
   props: [
-    { id: 'hearth', kind: 'fireplace', at: [8, 1, 4], facing: 'west' },
+    {
+      id: 'hearth',
+      asset_alias: 'fire',
+      material: 'stone',
+      profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+      against: 'wall',
+      at: [8, 1, 4],
+      facing: 'west',
+    },
     { id: 'dining_1', kind: 'dining_set', at: [4.5, 1, 4.5], facing: 'north', seat_count: 4 },
     {
       id: 'bar_counter',

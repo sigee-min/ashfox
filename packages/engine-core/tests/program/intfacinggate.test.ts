@@ -130,12 +130,13 @@ const testStationSemanticGates = (): void => {
     assert.ok(gate && gate.passed, `${id}: ${gate?.message}`);
   }
 
-  // Partially wall-backed perimeter station (2x2 stove) with blocked north front and one open
-  // south-back cell preserves perimeter_open access while rotating away from north so
-  // backwards_wall_furniture and blocked_station_access both pass.
+  // A blocked declared front is inaccessible even with an open rear cell.
   const stove: InteriorPropSpec = {
     id: 'stove_wb',
-    kind: 'cooking_stove',
+    asset_alias: 'stove',
+    material: 'stone',
+    profile: { ...boxProfile(2, 1, 2), access: ['north'] },
+    against: 'wall',
     at: [4, 1, 4],
     size: [2, 2],
     facing: 'north',
@@ -155,7 +156,11 @@ const testStationSemanticGates = (): void => {
       doorway_width: 0,
     },
   ];
-  const stoveInitial = makeRoom(stoveProps, stoveVolumes);
+  // The west wall supports the entire two-cell edge, unlike the partial partition.
+  const stoveInitial: InteriorRoomInput = {
+    ...makeRoom(stoveProps, stoveVolumes),
+    bounds_from: [3, 0, 0],
+  };
   const { structure: stoveStruct, open: stoveOpen } = openGridOf(stoveInitial);
   assert.equal(stoveStruct.partitionCells.has(packCellKey(4, 6)), true);
   assert.equal(stoveStruct.partitionCells.has(packCellKey(5, 6)), false);
@@ -167,7 +172,7 @@ const testStationSemanticGates = (): void => {
       facingOccupancyFor(stoveProps),
       stoveOpen,
     ),
-    { accessible: true, mode: 'perimeter_open', pairedSeat: false },
+    { accessible: false, mode: 'blocked', pairedSeat: false },
   );
   assert.equal(
     isWallBackedFrontBlockedWithOpenBack(stove, propCellRect(stove), 'north', stoveOpen),
@@ -179,12 +184,13 @@ const testStationSemanticGates = (): void => {
     stoveFacing === 'east' || stoveFacing === 'west',
     `expected open-front east/west facing, got ${stoveFacing}`,
   );
-  const stoveRoom = makeRoom(stoveSolved, stoveVolumes);
+  const stoveRoom = { ...stoveInitial, props: stoveSolved };
   const stoveCompiled = compileInteriorProps(stoveSolved, stoveRoom.style_dna, stoveRoom.seed);
   const stoveSnapshot = buildCirculationSnapshot(
     stoveRoom,
     structureOf(stoveRoom),
     stoveCompiled.boxes,
+    stoveCompiled.custom_mounts,
   );
   const stoveGates = evaluateInteriorSemanticGates(stoveRoom, stoveSnapshot);
   for (const gateId of ['backwards_wall_furniture', 'blocked_station_access'] as const) {

@@ -11,7 +11,6 @@ import {
   propGridConflict,
 } from './occupancyQuery';
 import { hasDiningChairEntryAccess } from './facingAccess';
-import { WALL_BACKED_KINDS } from './facingEnv';
 import { isFrontBlockedAt, type PlacementSearch } from './solverReservations';
 import { hashSeed01 } from './propsGeo';
 import { packCellKey } from '../tiles/voxelKey';
@@ -23,7 +22,6 @@ import {
 } from './propFootprint';
 import {
   DIRS_4,
-  TALL_WALL_PROPS,
   isCellBlockedAt,
   propSpanY,
   resolveZoneRect,
@@ -78,11 +76,7 @@ const reservationPenalty = (
   for (const [cx, cz] of coords) {
     const cell = packCellKey(cx, cz);
     if (!isPassable(spec) && isCellBlockedAt(spine.lockedMap, cell, span)) penalty += 100000;
-    if (
-      (spec.profile || TALL_WALL_PROPS.has(spec.kind)) &&
-      isCellBlockedAt(structure.windowClear, cell, span)
-    )
-      penalty += 100000;
+    if (spec.profile && isCellBlockedAt(structure.windowClear, cell, span)) penalty += 100000;
   }
   return penalty;
 };
@@ -186,12 +180,6 @@ const criticalPenalty = (
   );
 };
 
-const wallPenalty = (spec: InteriorPropSpec, bounds: ZoneFootprint): number => {
-  const [x, , z] = spec.at;
-  const hugsWall = x === bounds.x0 || x === bounds.x1 || z === bounds.z0 || z === bounds.z1;
-  return WALL_BACKED_KINDS.has(spec.kind) && !hugsWall ? 6 : 0;
-};
-
 interface ScoredCandidate<T> {
   readonly score: number;
   readonly value: T;
@@ -233,8 +221,7 @@ export const scorePose = (
   if (!coords) return undefined;
   return (
     criticalPenalty(pose, x, z, bounds, search, coords, phase !== 'anchor') +
-    reservationPenalty(pose, coords, search) +
-    wallPenalty(pose, bounds)
+    reservationPenalty(pose, coords, search)
   );
 };
 
@@ -283,7 +270,7 @@ export const findCandidatePlacement = (
   const anchors = [];
   for (const pose of anchorOptions(spec)) {
     const score = scorePose(pose, bounds, search, 'anchor');
-    if (score === wallPenalty(pose, bounds)) return { kind: 'placed', value: pose };
+    if (score === 0) return { kind: 'placed', value: pose };
     anchors.push({ pose, score });
   }
   let best: ScoredCandidate<InteriorPropSpec> | undefined;

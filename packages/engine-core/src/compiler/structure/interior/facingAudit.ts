@@ -7,9 +7,8 @@ import {
 } from './facingAccess';
 import {
   FACING_DIR,
-  FOCAL_PROP_KINDS,
+  isFocalProp,
   SEAT_PROP_KINDS,
-  WALL_BACKED_KINDS,
   effectivePropFacing,
   findFocalAlongRay,
   facingOccupancyFor,
@@ -80,7 +79,7 @@ const checkBackwardsWallFurniture = (ctx: InteriorAccessContext): SemanticAuditG
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
-    if (p.against !== 'wall' && !WALL_BACKED_KINDS.has(p.kind)) continue;
+    if (p.against !== 'wall') continue;
     const f = effectivePropFacing(p);
     const rect = ctx.index.rectFor(p);
     const front = frontCellsOfRect(rect, f);
@@ -151,7 +150,7 @@ const findAdjacentFocal = (
   for (const side of ['north', 'south', 'east', 'west'] as const) {
     for (const [x, z] of frontCellsOfRect(rect, side)) {
       const hit = index.atCell(x, z, y, selfId);
-      if (hit && FOCAL_PROP_KINDS.has(hit.kind)) return hit;
+      if (hit && isFocalProp(hit)) return hit;
     }
   }
   return undefined;
@@ -172,7 +171,7 @@ interface GroupFocals {
 const indexGroupFocals = (props: readonly InteriorPropSpec[]): ReadonlyMap<string, GroupFocals> => {
   const groups = new Map<string, GroupFocals>();
   for (const p of props) {
-    if (!p.group_id || !FOCAL_PROP_KINDS.has(p.kind)) continue;
+    if (!p.group_id || !isFocalProp(p)) continue;
     const group = groups.get(p.group_id);
     if (!group) groups.set(p.group_id, { first: p });
     else if (!group.second && group.first.id !== p.id) group.second = p;

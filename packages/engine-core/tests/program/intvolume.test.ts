@@ -472,7 +472,17 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
         support_pillars: false,
       },
     ],
-    props: [{ id: 'fp', kind: 'fireplace', at: [4, 1, 2], size: [2, 1], facing: 'south' }],
+    props: [
+      {
+        id: 'fp',
+        asset_alias: 'fire',
+        material: 'stone',
+        profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+        at: [4, 1, 2],
+        size: [2, 1],
+        facing: 'south',
+      },
+    ],
   };
   const lowFp = solveRoom(lowMez).placed_props.find((p) => p.id === 'fp')!;
   assert.ok(lowFp.nudged && lowFp.resolved_at[2] >= 4);

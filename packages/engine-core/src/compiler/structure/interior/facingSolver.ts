@@ -13,7 +13,6 @@ import {
   FRONT_ACCESS_KINDS,
   SEAT_PROP_KINDS,
   STATION_ACCESS_KINDS,
-  WALL_BACKED_KINDS,
   backCellsOfRect,
   effectiveFacingFor,
   findFocalAlongRay,
@@ -205,7 +204,6 @@ const scoreCandidateFacing = (
     return (fp.facing === spec.facing ? 4 : 0) - 400 * blocked;
   }
   if (SEAT_PROP_KINDS.has(spec.kind)) return scoreSeatFacing(spec, fp, env, index);
-  if (WALL_BACKED_KINDS.has(spec.kind)) return scoreAnchoredFacing(spec, fp, env, index, 120);
   if (FRONT_ACCESS_KINDS.has(spec.kind)) return scoreAnchoredFacing(spec, fp, env, index, 60);
   if (spec.kind === 'dining_set') return scoreDiningSetFacing(spec, fp, env, index);
   if (STATION_ACCESS_KINDS.has(spec.kind)) {

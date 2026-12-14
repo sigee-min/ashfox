@@ -17,13 +17,10 @@ import { effectivePropFacing, hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
 import {
   computeOrganicTransform,
   NO_JOINS,
-  box16,
   finalizeLocalBoxes,
   materialsForStyle,
   resolvePropPose,
-  signedSeed,
   type JoinEdges,
-  type StyleMaterials,
 } from './propsGeo';
 import { buildChairGeometry } from './propsUnits';
 import { resolvePropGeometry } from './propsDefinition';
@@ -58,33 +55,6 @@ export const resolveInteriorPropJoins = (
     const { variant, localSizeB } = resolvePropGeometry(spec, defaultFurn);
     return variant.joinGroup ? { ...variant.joinGroup, localSizeB } : undefined;
   });
-
-const buildOrganicDetailBoxes = (
-  spec: InteriorPropSpec,
-  origin16: Vec3,
-  w16: number,
-  mat: StyleMaterials,
-  organic: number,
-  seed: number,
-): readonly SubVoxelBoxIR[] => {
-  if (organic < 0.35) return [];
-  if (spec.kind === 'fireplace') {
-    const yaw = 14 + Math.round(signedSeed(seed, `${spec.id}:sword`) * 4);
-    const lean = [box16('leaning_blade', w16 - 3, 0, 2, w16 - 1.5, 19, 3.5, mat.metal)];
-    return finalizeLocalBoxes(
-      `${spec.id}:organic`,
-      lean,
-      origin16,
-      w16,
-      16,
-      spec.facing,
-      yaw,
-      spec.zone_id,
-    );
-  }
-
-  return [];
-};
 
 const buildDiningChairs = (
   spec: InteriorPropSpec,
@@ -136,23 +106,6 @@ const buildDiningChairs = (
   return { boxes, hooks };
 };
 
-const emitPropAudioHook = (
-  spec: InteriorPropSpec,
-  centerPos: Vec3,
-  hooks: PlayableInteriorHook[],
-): void => {
-  if (!hasPropRole(spec.kind, 'hearth_hooks')) return;
-  hooks.push({
-    kind: 'audio_emitter',
-    id: `${spec.id}:audio`,
-    cue_kind: 'fire_loop',
-    sound_id: 'hearth_fire_loop',
-    position: centerPos,
-    radius: 7,
-    gain_db: -12,
-  });
-};
-
 const collectPropHooks = (
   spec: InteriorPropSpec,
   centerPos: Vec3,
@@ -179,7 +132,6 @@ const collectPropHooks = (
       station_kind: spec.kind,
     });
   }
-  emitPropAudioHook(spec, centerPos, hooks);
   return hooks;
 };
 
@@ -254,7 +206,7 @@ const buildPlacedProp = (
     facing: effectivePropFacing(spec),
     rotation_y_deg: resolved.rotationYDeg,
   };
-  return { mat, draft, organic, w16, d16, resolved, surface_pose };
+  return { draft, organic, w16, d16, resolved, surface_pose };
 };
 
 /** Resolves the canonical compiled surface pose (height, geometry pivot, effective facing, yaw). */
@@ -296,7 +248,7 @@ export const compileInteriorProp = (
       surface_y_16: surface_pose.surface_y_16,
     };
   }
-  const { mat, draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
+  const { draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
     spec,
     styleDna,
     seed,
@@ -313,7 +265,6 @@ export const compileInteriorProp = (
       resolved.rotationYDeg,
       spec.zone_id,
     ),
-    ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
   ];
   const hooks = [
     ...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, draft.surfaceY16),

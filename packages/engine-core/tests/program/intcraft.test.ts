@@ -240,7 +240,7 @@ const testStairRailOccupancy = (): void => {
 };
 
 const testCraftPropsVignettesAndActivities = (): void => {
-  const craftKinds: readonly InteriorPropKind[] = ['cooking_stove', 'bench'];
+  const craftKinds: readonly InteriorPropKind[] = ['bench'];
   for (const kind of craftKinds) {
     const res = compileInteriorProp(
       { id: `p_${kind}`, kind, at: [2, 1, 2], facing: 'south' },
@@ -277,7 +277,10 @@ const testCraftPropsVignettesAndActivities = (): void => {
     props: [
       {
         id: 'st',
-        kind: 'cooking_stove',
+        asset_alias: 'stove',
+        material: 'stone',
+        profile: { ...boxProfile(2), access: ['north'] },
+        against: 'wall',
         at: [2, 1, 1],
         size: [2, 1],
         facing: 'south',

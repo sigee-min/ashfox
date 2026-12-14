@@ -37,14 +37,22 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     facing: 'north',
   } as const;
   assert.equal(propFitsBounds(hugeP, 2, 2, { x0: 1, x1: 8, z0: 1, z1: 8 }), false);
-  const repTbl = (s: string) =>
-    compileOne(
-      makeAoSrc(0.4).replace('table tbl { at = (4, 1, 4); size = (2, 1); facing = north; }', s),
-    );
+  const stove = compileFurnishedRoom(
+    'ao_room',
+    makeAoSrc(0.4)
+      .replace(
+        'structure ao_room {',
+        'structure ao_room { import "std/asset/furniture/basalt_stove" as stove;',
+      )
+      .replace(
+        'table tbl { at = (4, 1, 4); size = (2, 1); facing = north; }',
+        'place hearth { asset = stove; at = (2,1,2); facing=south; }',
+      ),
+  );
   assert.equal(
-    repTbl(
-      'fireplace hearth { at = (2, 1, 2); facing = south; }',
-    ).grid.interiors![0]!.playable_meta.hooks.filter((h) => h.kind === 'audio_emitter').length,
+    stove.grid.interiors![0]!.playable_meta.hooks.filter(
+      (h) => h.kind === 'audio_emitter' && h.cue_kind === 'fire_loop',
+    ).length,
     1,
   );
   const [h0, h90] = [0, 90].map((d) =>

@@ -11,7 +11,6 @@ import {
   FRONT_ACCESS_KINDS,
   SEAT_PROP_KINDS,
   STATION_ACCESS_KINDS,
-  WALL_BACKED_KINDS,
   backCellsOfRect,
   effectivePropFacing,
   findFocalAlongRay,
@@ -181,7 +180,7 @@ export const isWallBackedFrontBlockedWithOpenBack = (
   facing: CardinalFacing,
   isCellOpen: CellOpenPredicate,
 ): boolean =>
-  (spec.against === 'wall' || WALL_BACKED_KINDS.has(spec.kind)) &&
+  spec.against === 'wall' &&
   spec.mount_on !== 'wall' &&
   frontCellsOfRect(rect, facing).every(([x, z]) => !isCellOpen(x, z)) &&
   backCellsOfRect(rect, facing).some(([x, z]) => isCellOpen(x, z));

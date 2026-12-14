@@ -193,15 +193,8 @@ const testNonQualifyingFrontAccessProps = (): void => {
     for (const facing of FACINGS) {
       const prop: InteriorPropSpec = {
         id: 'st',
-        ...(kind !== 'fireplace'
-          ? {
-              asset_alias: kind,
-              profile: {
-                ...boxProfile(1, kind === 'wardrobe' ? 2 : 1.5),
-                access: ['north'] as const,
-              },
-            }
-          : { kind }),
+        asset_alias: kind,
+        profile: { ...boxProfile(1, kind === 'wardrobe' ? 2 : 1.5), access: ['north'] },
         at: [4, 1, 4],
         size: [1, 1],
         facing,
@@ -274,7 +267,8 @@ const testNonQualifyingFrontAccessProps = (): void => {
 };
 
 const testPerimeterRotationDiningAndAuditParity = (): void => {
-  for (const kind of ['cooking_stove'] as const) {
+  {
+    const kind = 'table';
     const prop: InteriorPropSpec = {
       id: 'wb',
       kind,

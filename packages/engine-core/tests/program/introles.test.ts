@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import assert from 'node:assert/strict';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import { OPPOSITE } from '../../src/compiler/structure/gridQuery';
@@ -8,11 +9,8 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import {
-  FOCAL_PROP_KINDS,
-  FRONT_ACCESS_KINDS,
+  isFocalProp,
   SEAT_PROP_KINDS,
-  STATION_ACCESS_KINDS,
-  WALL_BACKED_KINDS,
   facingOccupancyFor,
   findFocalAlongRay,
   propCellRect,
@@ -81,10 +79,22 @@ const alignmentGate = (props: readonly InteriorPropSpec[]) => {
   return result;
 };
 
-const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'cooking_stove') => {
+const stoveRoom = compileFurnishedRoom(
+  'kitchen',
+  `ashfox 1 structure kitchen {
+ import "std/asset/furniture/basalt_stove" as appliance;
+ size=(11b,7b,11b);
+ palette { oak="minecraft:oak_planks"; }
+ floor f { y=0b; height=6b; room prep { from=(0b,0b);size=(11b,11b);floor=oak;wall=oak;ceiling=oak;
+ interior { place stove { asset = appliance; against = wall; } }
+ } }
+}`,
+).grid.interiors![0]!;
+const appliance = stoveRoom.input.props![0]!;
+const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'place') => {
   const props = (['nw', 'se'] as const).flatMap((on, index) => {
     const id = 'focal@' + on + '_' + index;
-    const anchor = convertPropAst(
+    const base = convertPropAst(
       { id, kind: focalKind, size: [2, 1], facing: 'north' },
       roomMeta,
       on,
@@ -93,6 +103,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'co
       undefined,
       id,
     );
+    const anchor = focalKind === 'place' ? { ...appliance, ...base } : base;
     const seat = convertPropAst(
       { id: 'seat@' + on + '_' + index, kind: seatKind, size: [1, 1] },
       roomMeta,
@@ -103,7 +114,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'co
     return [anchor, relative(anchor, seat, 'beside', index)];
   });
   const seats = props.filter((p) => SEAT_PROP_KINDS.has(p.kind));
-  const focals = props.filter((p) => FOCAL_PROP_KINDS.has(p.kind));
+  const focals = props.filter(isFocalProp);
   assert.equal(seats.length, 2);
   assert.equal(focals.length, 2);
   assert.deepEqual(
@@ -147,19 +158,22 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'co
 };
 
 for (const seat of ['chair', 'bench'] as const) {
-  for (const focal of ['table', 'cooking_stove'] as const) assertPairedRoles(seat, focal);
+  for (const focal of ['table', 'place'] as const) assertPairedRoles(seat, focal);
 }
 
 // A wide bench fits north of the stove but cannot fit on its east side.
-const stove = convertPropAst(
-  { id: 'stove', kind: 'cooking_stove', size: [2, 1], facing: 'north' },
-  roomMeta,
-  'se',
-  1,
-  undefined,
-  undefined,
-  'stove',
-);
+const stove = {
+  ...appliance,
+  ...convertPropAst(
+    { id: 'stove', kind: 'place', size: [2, 1], facing: 'north' },
+    roomMeta,
+    'se',
+    1,
+    undefined,
+    undefined,
+    'stove',
+  ),
+};
 const seat = convertPropAst({ id: 'bench', kind: 'bench' }, roomMeta, 'se', 1);
 assert.ok(!fits(relative(stove, seat, 'beside', 0)));
 const wide = [stove, relative(stove, seat, 'around', 0)];
@@ -246,20 +260,21 @@ assert.equal(accessOnly[1]?.facing, 'west');
 
 // Station access and hook emission are independent, and a dining set is a focal, not a seat.
 assert.deepEqual(accessOnly[0]!.profile?.access, ['north']);
-assert.ok(!FOCAL_PROP_KINDS.has(accessOnly[0]!.kind));
+assert.ok(!isFocalProp(accessOnly[0]!));
 assert.deepEqual(compileInteriorProp(accessOnly[0]!, style, 42).hooks, []);
-assert.ok(STATION_ACCESS_KINDS.has('cooking_stove') && !FRONT_ACCESS_KINDS.has('cooking_stove'));
-assert.ok(WALL_BACKED_KINDS.has('cooking_stove'));
-const stoveCompiled = compileInteriorProp(wide[0]!, style, 42);
+assert.deepEqual(appliance.profile!.access, ['north']);
+assert.equal(appliance.against, 'wall');
 assert.deepEqual(
-  stoveCompiled.hooks.map((h) => h.kind),
-  ['station', 'audio_emitter'],
+  stoveRoom.playable_meta.hooks
+    .filter((h) => h.id.startsWith('prep:stove:'))
+    .map((h) => h.kind)
+    .sort(),
+  ['audio_emitter', 'station', 'toggle_light'],
 );
 assert.ok(
-  stoveCompiled.boxes.some((b) => b.layer === 'emissive'),
-  'cooking_stove emits canonical emissive geometry for emitter-derived toggle_light hooks',
+  isFocalProp({ id: 'd', kind: 'dining_set', at: [1, 1, 1], facing: 'north' }) &&
+    !SEAT_PROP_KINDS.has('dining_set'),
 );
-assert.ok(FOCAL_PROP_KINDS.has('dining_set') && !SEAT_PROP_KINDS.has('dining_set'));
 const diningHooks = compileInteriorProp(
   { id: 'dining', kind: 'dining_set', at: [4, 1, 4], facing: 'north', seat_count: 2 },
   style,

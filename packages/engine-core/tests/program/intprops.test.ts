@@ -33,7 +33,7 @@ const SCIFI_DNA: StyleDna = {
 };
 
 const testParametricPropsAndAutoJoin = (): void => {
-  const kinds: readonly InteriorPropKind[] = ['table', 'sofa', 'dining_set', 'fireplace'];
+  const kinds: readonly InteriorPropKind[] = ['table', 'sofa', 'dining_set'];
   for (const kind of kinds) {
     const res = compileInteriorProp(
       { id: `p_${kind}`, kind, at: [2, 1, 2], size: [2, 1], facing: 'north' },
@@ -127,7 +127,10 @@ const testOrganicAndMounts = (): void => {
   const hearth = compileInteriorProp(
     {
       id: 'fp',
-      kind: 'fireplace',
+      asset_alias: 'fire',
+      material: 'stone',
+      profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
+      against: 'wall',
       at: [2, 1, 2],
       size: [2, 1],
       facing: 'south',
@@ -135,9 +138,8 @@ const testOrganicAndMounts = (): void => {
     TAVERN_DNA,
     404,
   );
-  assert.ok(hearth.boxes.some((b) => b.id.includes('leaning_blade')));
-  assert.ok(hearth.hooks.some((h) => h.kind === 'audio_emitter' && h.cue_kind === 'fire_loop'));
-
+  assert.equal(hearth.boxes.length, 0);
+  assert.equal(hearth.custom_mounts[0]!.colliders[0]!.to[1], 1 + 37 / 16);
   const mountRes = compileInteriorProp(
     {
       id: 'bonsai',

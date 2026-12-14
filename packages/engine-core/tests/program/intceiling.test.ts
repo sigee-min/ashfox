@@ -208,6 +208,35 @@ const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'tidal_observatory/gallery': [93, 3.875, 37, 1],
 };
 
+const verifyHangingLight = (
+  room: NonNullable<
+    ReturnType<typeof compileShowcaseStructure>['structure']['grid']['interiors']
+  >[number],
+) => {
+  const mounted = room.custom_mounts.filter((m) => m.mount_on === 'ceiling');
+  const lights =
+    room.anchors?.filter(
+      (a) =>
+        a.schema === 'std.toggle_light' &&
+        mounted.some((m) => a.id.startsWith(room.room_id + ':' + m.id + ':')),
+    ) ?? [];
+  assert.equal(lights.length, 1, room.room_id);
+  const [light] = lights;
+  const cell = light!.position.map((v, i) => Math.floor(v) - room.input.bounds_from[i]!);
+  assert.equal(cell[1], room.nbt_lowering.size[1] - 2);
+  const blocks = room.nbt_lowering.blocks;
+  assert.equal(new Set(blocks.map((b) => b.pos.join(','))).size, blocks.length);
+  const match = blocks.filter((b) => b.pos.join(',') === cell.join(','));
+  assert.equal(match.length, 1);
+  assert.match(match[0]!.state, /^minecraft:(soul_)?lantern\[hanging=true\]$/);
+  assert.ok(room.nbt_lowering.clearance.passed);
+  assert.equal(
+    room.playable_meta.hooks.filter((h) => h.kind === 'toggle_light' && h.light_id === light!.id)
+      .length,
+    1,
+  );
+};
+
 const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const root = path.resolve(__dirname, '../../../..');
   const structDir = path.join(root, 'docs/showcase/assets/structures');
@@ -227,6 +256,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     const prod = compileShowcaseStructure(relFile).structure;
     for (const room of prod.grid.interiors ?? []) {
       roomCount += 1;
+      verifyHangingLight(room);
       assert.ok(room.audit.passed);
       assert.equal(room.custom_mounts.length, room.input.props?.length);
       for (const prop of room.input.props ?? []) {

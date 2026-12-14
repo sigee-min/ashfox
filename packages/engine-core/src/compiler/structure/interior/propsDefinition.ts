@@ -8,7 +8,7 @@ import {
   type LocalPropGeometry,
   type StyleMaterials,
 } from './propsGeo';
-import { buildBenchBoxes, buildCookingStoveBoxes, buildFireplaceBoxes } from './propsCraft';
+import { buildBenchBoxes } from './propsCraft';
 import { buildChairGeometry } from './propsUnits';
 import { buildPewGeometry, buildSofaGeometry } from './propsSofa';
 interface JoinRule {
@@ -79,8 +79,6 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
     fixedDepthB: 1,
   },
   chair: geometryProp((c) => buildChairGeometry(c.mat)),
-  fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
-  cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 

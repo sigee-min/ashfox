@@ -9,7 +9,6 @@ import type {
   SubVoxelBoxIR,
 } from './contract';
 import { compileDrapery } from './drapery';
-import { WALL_BACKED_KINDS } from './facingEnv';
 import { type CompiledPropSurfacePose } from './props';
 import { interactionForAnchor, mountAnchors } from './instanceHooks';
 import { scatterOnSupports } from './scatter';
@@ -49,7 +48,7 @@ interface SolvedRoomLayout {
 
 const isWallPerimeterProp = (spec: InteriorPropSpec, room: InteriorRoomInput): boolean => {
   if (spec.mount_on === 'wall') return true;
-  if (!WALL_BACKED_KINDS.has(spec.kind) && !spec.profile) {
+  if (!spec.profile) {
     return false;
   }
   const b = resolveZoneRect(room, spec.zone_id);

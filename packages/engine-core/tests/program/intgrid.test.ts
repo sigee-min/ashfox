@@ -29,15 +29,17 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   );
 
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
-  const library = props.includes('asset = hanging;')
-    ? ' import "std/asset/furniture/pendant" as hanging;'
-    : props.includes('asset = ledge;')
-      ? 'import "std/asset/furniture/wall_shelf" as ledge;'
-      : props.includes('kit.ToolRack')
-        ? 'import "std/asset/furniture/workshop" as kit;'
-        : props.includes('asset = mat;')
-          ? 'import "std/asset/furniture/rug" as mat;'
-          : '';
+  const library = props.includes('fires.')
+    ? 'import "std/asset/furniture/hearths" as fires; import "std/asset/furniture/workshop" as kit;'
+    : props.includes('asset = hanging;')
+      ? ' import "std/asset/furniture/pendant" as hanging;'
+      : props.includes('asset = ledge;')
+        ? 'import "std/asset/furniture/wall_shelf" as ledge;'
+        : props.includes('kit.ToolRack')
+          ? 'import "std/asset/furniture/workshop" as kit;'
+          : props.includes('asset = mat;')
+            ? 'import "std/asset/furniture/rug" as mat;'
+            : '';
   const source = `ashfox 1 structure grid {
     ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
@@ -244,7 +246,7 @@ const testMountedBodyOccupancy = (): void => {
   `).grid.interiors![0]!;
   assert.deepEqual(mountCell(walls, 'lower'), mountCell(walls, 'upper'));
   assert.notDeepEqual(mountCell(walls, 'upper'), mountCell(walls, 'overlap'));
-  const stove = 'cooking_stove stove { at = (2, 1, 7); facing = east; }';
+  const stove = 'place stove { asset = fires.Fireplace; at = (2, 1, 7); facing = east; }';
   const rack = 'place rack { asset = kit.ToolRack; at = (2, 2.75, 7); facing = east; }';
   for (const props of [`${stove} ${rack}`, `${rack} ${stove}`]) {
     const tall = compile(props).grid.interiors![0]!;
