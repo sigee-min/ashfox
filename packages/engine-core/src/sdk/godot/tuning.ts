@@ -43,6 +43,11 @@ const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
 
 type DefinePair = readonly [string, string];
 
+const subterraneanLimits: readonly DefinePair[] = [
+  ['ASHFOX_SUB_MAX_OPENINGS', '32'],
+  ['ASHFOX_SUB_MAX_ZONES', '16'],
+];
+
 const waterSurfaceDefaults: readonly DefinePair[] = [
   ['ASHFOX_WATER_FLOW_SPEED', DEFAULT_ASHFOX_SETTINGS.water.flowSpeed.toFixed(2)],
   ['ASHFOX_WATER_WAVE_HEIGHT', DEFAULT_ASHFOX_SETTINGS.water.waveHeight.toFixed(2)],
@@ -65,6 +70,7 @@ const godotWaterOpticsDefines = (): readonly DefinePair[] => [
 export const buildGodotWaterDefines = (): string => {
   const w = DEFAULT_ASHFOX_SETTINGS.water;
   return gdDefineBlock([
+    ...subterraneanLimits,
     ...waterSurfaceDefaults,
     ['ASHFOX_WATER_CLARITY', w.clarity.toFixed(2)],
     ['ASHFOX_WATER_REFRACTION', w.refraction.toFixed(2)],
@@ -154,6 +160,7 @@ export const buildGodotWetnessDefines = (): string =>
 
 export const buildGodotTerrainArrDefines = (): string =>
   gdDefineBlock([
+    ...subterraneanLimits,
     ['ASHFOX_AERIAL_MID_M', f(A.aerialMidMeters)],
     ['ASHFOX_AERIAL_FAR_M', f(A.aerialFarMeters)],
     ['ASHFOX_POM_FADE_START_M', f(T.pomFadeStartM)],
@@ -171,7 +178,9 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const VFX_BLEND_MODES := { ${blendEntries} }`,
     `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
     `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
-    ...waterSurfaceDefaults.map(([key, value]) => `const ${key} := ${value}`),
+    ...[...subterraneanLimits, ...waterSurfaceDefaults].map(
+      ([key, value]) => `const ${key} := ${value}`,
+    ),
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}`,
     `const AMBIENCE_RAIN_REGION := ${JSON.stringify(AMBIENCE_RAIN_REGION)}`,
     `const WORLD_AMBIENCE_TUNING := ${JSON.stringify(WORLD_AMBIENCE_TUNING)}`,

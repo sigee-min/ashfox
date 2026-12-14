@@ -61,9 +61,9 @@ void main() {
   if (weight <= 0.0 || z >= 1.0) return;
   vec3 n = normalize(cross(dx, dy));
   if (max(abs(dx.z), abs(dy.z)) > 0.1 * abs(p.z)) n = viewNormal(vUv, p);
-  vec3 v = normalize(p);
+  vec3 v = ashfoxSsrViewRay(p, uProjection[3][3]);
   vec3 r = reflect(v, n);
-  vec4 hit = traceRay(p + n * max(0.015, -p.z * 0.0005), r,
+  vec4 hit = traceRay(ashfoxSsrOrigin(p, n), r,
     vec2(textureSize(tDepth, 0)), SSR_TOP, SSR_ITERATIONS, SSR_REFINE);
   vec3 sky = vec3(0.0);
   if (hit.a < 1.0 && uEnvironment > 0.0) sky = textureCubeUV(tSky, mat3(uWorld) * r, 0.12).rgb * uEnvironment;

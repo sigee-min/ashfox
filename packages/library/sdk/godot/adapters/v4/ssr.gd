@@ -12,6 +12,7 @@ class WaterSsr extends CompositorEffect:
 	var raster: RID
 	var frame: RID
 	var repeat_sampler: RID
+	var neutral_ripple: RID
 	var surfaces: Dictionary = {}
 	var clock: Vector3
 
@@ -33,6 +34,8 @@ class WaterSsr extends CompositorEffect:
 
 	func _prepare() -> void:
 		rd = RenderingServer.get_rendering_device()
+		if rd == null:
+			return
 		var source: RDShaderSource = RDShaderSource.new()
 		source.source_vertex = SSR_RECEIVER.replace("#version 450", "#version 450\n#define VERTEX_STAGE")
 		source.source_fragment = SSR_RECEIVER
@@ -69,26 +72,73 @@ class WaterSsr extends CompositorEffect:
 		for buffer in inverse_buffers:
 			rd.free_rid(buffer)
 		inverse_buffers.clear()
-		if hierarchy.is_valid():
+		if frame.is_valid():
 			rd.free_rid(frame)
+			frame = RID()
+		if hierarchy.is_valid():
 			rd.free_rid(hierarchy)
-			rd.free_rid(reflection)
 			hierarchy = RID()
+		if reflection.is_valid():
+			rd.free_rid(reflection)
 			reflection = RID()
+		plan = null
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			release()
 
 	func release() -> void:
+		if rd == null:
+			return
 		_release_targets()
-		if shader.is_valid():
-			sync([], Vector3.ZERO)
+		sync([], Vector3.ZERO)
+		# Free dependent pipelines before the shaders that own them.
+		if raster.is_valid():
+			rd.free_rid(raster)
+			raster = RID()
+		if pipeline.is_valid():
+			rd.free_rid(pipeline)
+			pipeline = RID()
+		if receiver.is_valid():
 			rd.free_rid(receiver)
+			receiver = RID()
+		if repeat_sampler.is_valid():
 			rd.free_rid(repeat_sampler)
+			repeat_sampler = RID()
+		if neutral_ripple.is_valid():
+			rd.free_rid(neutral_ripple)
+			neutral_ripple = RID()
+		if sampler.is_valid():
 			rd.free_rid(sampler)
+			sampler = RID()
+		if shader.is_valid():
 			rd.free_rid(shader)
 			shader = RID()
+		rd = null
+
+	# An enabled map can lose its RD backing between snapshot and draw.
+	# Exact half-float 0.5 in both channels decodes to a flat ripple normal.
+	func _neutral_ripple() -> RID:
+		if not neutral_ripple.is_valid():
+			var spec := RDTextureFormat.new()
+			spec.width = 1
+			spec.height = 1
+			spec.format = RenderingDevice.DATA_FORMAT_R16G16_SFLOAT
+			spec.usage_bits = RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT
+			var pixels := PackedByteArray()
+			pixels.resize(4)
+			pixels.encode_half(0, 0.5)
+			pixels.encode_half(2, 0.5)
+			neutral_ripple = rd.texture_create(spec, RDTextureView.new(), [pixels])
+		return neutral_ripple
 
 	func _bindings(program: RID, ids: Array[RID]) -> RID:
+		if not program.is_valid() or not sampler.is_valid():
+			return RID()
 		var uniforms: Array[RDUniform] = []
 		for i in range(ids.size()):
+			if not ids[i].is_valid():
+				return RID()
 			var u: RDUniform = RDUniform.new()
 			u.binding = i
 			u.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
@@ -96,6 +146,8 @@ class WaterSsr extends CompositorEffect:
 				u.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
 				# Missing ripples reuse binding 1's depth texture and nearest sampler.
 				var has_ripple: bool = program == receiver and i == 2 and ids[i] != ids[1]
+				if has_ripple and not repeat_sampler.is_valid():
+					return RID()
 				u.add_id(repeat_sampler if has_ripple else sampler)
 			elif i == 0 and program == receiver:
 				u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
@@ -113,7 +165,12 @@ class WaterSsr extends CompositorEffect:
 			if not surfaces[entry].is_valid():
 				surfaces[entry] = rd.storage_buffer_create(entry.geometry.size(), entry.geometry)
 			var ripple: RID = RenderingServer.texture_get_rd_texture(entry.ripple.get_rid()) if entry.ripple != null else depth
-			sets.append(_bindings(receiver, [surfaces[entry], depth, ripple, normals]))
+			if not ripple.is_valid():
+				ripple = _neutral_ripple()
+			var bindings := _bindings(receiver, [surfaces[entry], depth, ripple, normals])
+			if not bindings.is_valid():
+				return
+			sets.append(bindings)
 		var list: int = rd.draw_list_begin(frame)
 		rd.draw_list_bind_render_pipeline(list, raster)
 		rd.draw_list_set_push_constant(list, camera, camera.size())
@@ -166,13 +223,15 @@ class WaterSsr extends CompositorEffect:
 			var inverse_buffer := _inverse_buffer(view, projection)
 			_draw_water(depth, normals, plan.receiver_camera(projection, camera, clock))
 			var bindings: RID = _bindings(shader, [buffers.get_color_layer(view), depth, normals, hierarchy, reflection, inverse_buffer])
+			if not bindings.is_valid():
+				continue
 			var params: PackedByteArray = plan.parameters(projection, up)
 			var list: int = rd.compute_list_begin()
 			rd.compute_list_bind_compute_pipeline(list, pipeline)
 			rd.compute_list_bind_uniform_set(list, bindings, 0)
 			for stage in range(plan.sizes.size()):
 				var extent: Vector2i = plan.sizes[stage]
-				params.encode_s32(80, stage)
+				SsrPlan.set_stage(params, stage)
 				rd.compute_list_set_push_constant(list, params, params.size())
 				rd.compute_list_dispatch(list, (extent.x + 7) >> 3, (extent.y + 7) >> 3, 1)
 				rd.compute_list_add_barrier(list)

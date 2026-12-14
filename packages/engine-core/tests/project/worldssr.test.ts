@@ -15,7 +15,7 @@ import {
   buildUnityRuntimeTuningBlock,
 } from '../../src/sdk/unity/tuning';
 import { buildGodotWaterDefines, buildGodotRuntimeTuningConsts } from '../../src/sdk/godot/tuning';
-import { ambientBody, transpileClass } from '../support/nativewire/godot';
+import { checkSsrPacking, checkSsrResources } from '../support/ssr';
 import { evaluateKernel } from '../support/glslkernel';
 import { emitShaderCore } from '../../../../packages/library/sdk/shader-core/emit';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
@@ -100,7 +100,7 @@ const water = emitted('WATER_SHADER');
 assert.ok(water.includes('hint_depth_texture') && water.includes('depth_draw_always'));
 assert.ok(!water.includes('depth_prepass_alpha'));
 assert.ok(
-  receiver.includes('imageStore(receivers, pixel, waterReceiver(normal, eye, ggx_roughness))'),
+  receiver.includes('imageStore(receivers, pixel, waterReceiver(normal, viewRay, ggx_roughness))'),
 );
 assert.ok(
   receiver.includes(
@@ -108,19 +108,10 @@ assert.ok(
   ),
 );
 const ssr = runtime.split('class WaterSsr extends CompositorEffect:')[1]!;
+checkSsrResources(ssr);
 assert.match(
-  ssr,
-  /texture_get_rd_texture\(entry.ripple.get_rid\(\)\) if entry.ripple != null else depth/,
-);
-assert.ok(ssr.includes('_bindings(receiver, [surfaces[entry], depth, ripple, normals])'));
-assert.ok(ssr.includes('sampler = rd.sampler_create(RDSamplerState.new())'));
-assert.match(
-  ssr,
-  /state.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR\s+state.min_filter = RenderingDevice.SAMPLER_FILTER_LINEAR\s+repeat_sampler = rd.sampler_create\(state\)/,
-);
-assert.match(
-  ssr,
-  /var has_ripple: bool = program == receiver and i == 2 and ids\[i\] != ids\[1\]\s+u.add_id\(repeat_sampler if has_ripple else sampler\)/,
+  receiver,
+  /vec3 viewRay = camera\.projection\[3\]\[3\] == 1\.0 \? vec3\(0\.0, 0\.0, -1\.0\) : eye;/,
 );
 assert.match(
   runtime,
@@ -132,24 +123,15 @@ for (const tag of ['sky', 'displace', 'ripple', 'surface']) {
     .split('// @ashfox:' + tag + '-end')[0]!;
   assert.ok(receiver.includes(block.trim()), tag);
 }
-const surface = runtime.split('class WaterSurface:')[1]!.split('\nclass ')[0]!;
-const helper = transpileClass('Surface', ambientBody(surface, '_water_float').split('\n'));
-const readFloat = new Function('material', 'float', helper + '\nreturn Surface._water_float;');
-const packed = surface.match(/PackedFloat32Array\(\[([\s\S]*?)float\(ripple != null\)/)![1]!;
-const uniforms = [...packed.matchAll(/_water_float\("(\w+)", (ASHFOX_WATER_\w+)\)/g)];
-assert.deepEqual(
-  uniforms.map((m) => m[1]),
-  ['flow_speed', 'wave_height', 'uChoppiness', 'toksvig_m', 'ggx_roughness'],
-);
-for (const [, name, key] of uniforms) {
-  assert.match(water, new RegExp('uniform float ' + name + '[^;]*= ' + key + ';'));
-  const fallback = Number(emitted(key!));
-  assert.ok(fallback > 0);
-  assert.equal(Number(water.split('#define ' + key + ' ')[1]!.split('\n')[0]), fallback);
-  for (const value of [null, 0, 0.25]) {
-    const read = readFloat({ get_shader_parameter: () => value }, Number);
-    assert.equal(read(name, fallback), value ?? fallback);
+checkSsrPacking(runtime, emitted);
+assert.ok(water.includes('uHasRippleMap > 0.5'));
+for (const key of ['ASHFOX_SUB_MAX_OPENINGS', 'ASHFOX_SUB_MAX_ZONES']) {
+  for (const shader of [receiver, water, emitted('ASHFOX_TERRAIN_ARRAY_SHADER')]) {
+    const header = '#define ' + key + ' ' + emitted(key);
+    assert.ok(shader.includes(header) && shader.indexOf(header) < shader.indexOf('[' + key + ']'));
+    assert.ok(shader.includes('< ' + key + ';'));
   }
+  assert.ok(runtime.includes('.size() < ' + key + ' and'));
 }
 
 // Replay the shared fade and ripple normal at, inside and beyond the fade interval.
@@ -179,6 +161,22 @@ for (const distance of [-1, 0, 1]) {
   }
 }
 for (const source of [compute, shaders.ssrTrace]) {
+  const projection = source === compute ? 'params.projection' : 'uProjection';
+  assert.ok(source.includes('vec3 v = ashfoxSsrViewRay(p, ' + projection + '[3][3])'));
+  assert.ok(source.includes('reflect(v, n)') && source.includes('ashfoxSsrFresnel(dot(-v, n))'));
+  for (const y of [-4, 4]) {
+    const point = [0, y, -3];
+    assert.deepEqual(evaluateKernel(source, 'ashfoxSsrViewRay', [point, 0]), [0, y / 5, -0.6]);
+    const ray = evaluateKernel(source, 'ashfoxSsrViewRay', [point, 1]);
+    assert.deepEqual(ray, [0, 0, -1]);
+    for (const z of [0.6, -0.6]) {
+      const encoded = evaluateKernel(receiver, 'waterReceiver', [[0, 0.8, z], ray, 0.06], {
+        vec4: (...args) => args.flat(),
+      });
+      assert.ok(Array.isArray(encoded));
+      assert.equal(encoded[3], (z > 0 ? 0.06 : 1) * (127 / 255));
+    }
+  }
   for (const name of ['traceRay', 'refineHit']) {
     assert.equal(source.split('vec4 ' + name + '(').length, 2);
   }
@@ -229,15 +227,12 @@ assert.match(
   /mat4 projection;\s*vec4 viewUp;\s*int stage;\s*int top;\s*int iterations;\s*int refine;\s*\} params;/,
 );
 for (const token of [
-  'for col in [projection.x, projection.y, projection.z, projection.w]',
-  'PackedFloat32Array([col.x, col.y, col.z, col.w])',
-  'return _columns(projection.inverse()).to_byte_array()',
   'var bytes := plan.inverse_projection(projection)',
   'rd.uniform_buffer_create(bytes.size(), bytes)',
   'rd.buffer_update(inverse_buffers[view], 0, bytes.size(), bytes)',
   'hierarchy, reflection, inverse_buffer]',
   'rd.free_rid(buffer)',
-  'params.encode_s32(80, stage)',
+  'SsrPlan.set_stage(params, stage)',
 ])
   assert.ok(runtime.includes(token), token);
 

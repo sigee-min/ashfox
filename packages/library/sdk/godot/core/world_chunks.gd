@@ -98,10 +98,10 @@
 		for cave in manifest.get("caves", []):
 			for op in cave.get("openings", []):
 				var pos: Array = op.get("position", [])
-				if openings.size() < 32 and pos.size() >= 3:
+				if openings.size() < ASHFOX_SUB_MAX_OPENINGS and pos.size() >= 3:
 					openings.append(Vector4(float(pos[0]), float(pos[1]), float(pos[2]), float(op.get("radius", 3.0))))
 			var ent: Array = cave.get("entrance", [])
-			if zones_xz.size() < 16 and ent.size() >= 3:
+			if zones_xz.size() < ASHFOX_SUB_MAX_ZONES and ent.size() >= 3:
 				var ext: Array = cave.get("exit", ent)
 				if ext.size() < 3:
 					ext = ent
