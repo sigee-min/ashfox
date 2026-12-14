@@ -53,7 +53,7 @@ runtime.update(dt);
 - `actor.anchors`와 `actor.getAnchor(id)`는 GLB의 `anchor_<id>` 노드를 반환합니다([엔진 계약](#engine-contract) 참고).
 - `actor.colliders`는 `.hooks.json` 또는 `assets.json`의 `capsule` / `box` 콜라이더 세트를 노출합니다.
 - `actor.getHitZone(collider)`는 본에 바인딩된 치명타·헤드샷 판정용 `hitzone` 메타데이터(`id`, `bone`, `multiplier`, `tag`)를 반환합니다.
-- `actor.setDamageState(state)`(`"intact" | "damaged" | "destroyed"`)는 손상 상태 노드·변형을 전환하고 `"damage_state"` 이벤트 큐를 발생시킵니다.
+- `actor.setDamageState(state)`(`"intact" | "damaged" | "destroyed"`)는 손상 상태 노드·변형을 전환하고 `"damage_state"` 이벤트 큐를 발생시킵니다. 요청한 변형이 생성 당시의 모델이면 액터에 그 모델을 다시 연결합니다.
 - `runtime.update(dt, cameraOrPos?)`는 거리 기반 LOD 스로틀링(LOD0 매 프레임, LOD1 2프레임마다, LOD2 4프레임마다, 컬링 거리 이상은 스키닝 생략)으로 믹서를 갱신하면서 큐 타이머는 항상 실제 `dt`로 진행합니다.
 - `actor.equip(socket, assetId)`(`null` 지정 시 해제)는 선언된 모델 소켓 앵커에 Three.js, Unity(`Equip`), Godot(`equip`) 런타임에서 장비를 착탈합니다.
 - `actor.lod`는 표준 `ashfoxTier` 티어(`0`, `1`, `2`)가 존재할 때 `THREE.LOD` 그룹을 노출합니다.
