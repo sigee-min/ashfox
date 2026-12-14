@@ -1,17 +1,11 @@
-import { hash2d, type PlannedVillage } from './contract';
+import { hash2d, type Xz } from './contract';
 import type { WorldPropAsset } from './propCatalog';
 import { propSpecOf } from './propCatalog';
 import { signMounts } from './facade';
 import { plantYardCorners } from './greenery';
 import { tryMountProp, placeProp, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
-import {
-  anchorPoses,
-  buildingYard,
-  yardPoint,
-  type BuildingYard,
-  type YardAnchor,
-} from './yardAnchors';
+import { anchorPoses, yardPoint, type BuildingYard, type YardAnchor } from './yardAnchors';
 import { encloseYard } from './enclosure';
 import { hangEaveLamps } from './overhead';
 import { stampVillageTrees, type VillageTreeSite } from './villageTrees';
@@ -100,6 +94,10 @@ const TRADE_SIGNS: Partial<Readonly<Record<YardKit, WorldPropAsset>>> = {
   shopfront: 'sign_shop',
 };
 
+function* kitPoses(yard: BuildingYard, anchors: readonly YardAnchor[], half: Xz, flip: 1 | -1) {
+  for (const anchor of anchors) yield* anchorPoses(yard, anchor, half, flip);
+}
+
 /** Hangs the trade's sign from the front wall, or stands it on a post where no wall can carry it. */
 const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): boolean => {
   const asset = TRADE_SIGNS[kit];
@@ -112,7 +110,7 @@ const hangTradeSign = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit): bool
       return true;
   }
   const { half } = propSpecOf('village_sign');
-  const poses = (['door', 'front', 'side'] as const).flatMap((a) => anchorPoses(yard, a, half, 1));
+  const poses = kitPoses(yard, ['door', 'front', 'side'], half, 1);
   return placeProp(ctx, { id, asset: 'village_sign', levelY: p.padElevation }, poses) !== null;
 };
 
@@ -127,7 +125,7 @@ const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: bool
     if (lit && it === DOOR_LAMP) return;
     if (it.share !== undefined && hash2d(p.position[0], p.position[2], 607 + i) >= it.share) return;
     const { kind, half } = propSpecOf(it.asset);
-    const poses = it.anchors.flatMap((a) => anchorPoses(yard, a, half, flip));
+    const poses = kitPoses(yard, it.anchors, half, flip);
     const pose = placeProp(
       ctx,
       {
@@ -151,9 +149,6 @@ const dressYard = (ctx: DressingCtx, yard: BuildingYard, kit: YardKit, lit: bool
 };
 
 const ENCLOSED: ReadonlySet<YardKit> = new Set(['cottage', 'farm']);
-
-export const villageYards = (village: PlannedVillage): readonly BuildingYard[] =>
-  village.entries.map((e) => buildingYard(village, e));
 
 /** Gives every building the yard of its trade: props, then its enclosure, then shade. */
 export const dressYards = (

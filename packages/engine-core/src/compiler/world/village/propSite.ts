@@ -14,7 +14,7 @@ import {
   placementWorldPoint,
   type PlacementBox,
 } from '../footprint';
-import { landUseAt } from '../landUse';
+import { landUseAt, type LandUseWindow } from '../landUse';
 import { blockCentre } from '../columnGrid';
 import { columnLevel, type PlacementResolver } from '../placement';
 import { groundGeometry, mountOffset, reserveFixture } from '../placementFacts';
@@ -71,7 +71,7 @@ export interface DressingCtx {
   readonly env: VillageTerrainEnv;
   readonly lanes: readonly WorldCompiledLane[];
   readonly roads: readonly WorldCompiledRoad[];
-  readonly landUse: WorldLandUseMask;
+  readonly landUse: WorldLandUseMask | LandUseWindow;
   readonly clearance: ReturnType<typeof createDressingClearance>['clearance'];
   readonly props: readonly WorldVillageProp[];
   readonly masks: WorldVillageExclusionMask[];
@@ -293,7 +293,7 @@ const propOwnership = ({ ownerAlias, farmDressing }: PropRequest) => ({
 export const placeProp = (
   ctx: DressingCtx,
   req: PropRequest,
-  poses: readonly PropPose[],
+  poses: Iterable<PropPose>,
 ): PropPose | null => {
   const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
   if (ctx.clearance.fixtures[req.asset].hangs) return null;
@@ -384,7 +384,7 @@ interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset' | 
 export const placePlant = (
   ctx: DressingCtx,
   { alongDeg, ...plant }: PlantRequest,
-  spots: readonly Xz[],
+  spots: Iterable<Xz>,
 ): void => {
   const facingDeg = alongDeg ?? 0;
   const footprint: Xz = alongDeg === undefined ? [2.2, 2.2] : [2.8, 1];
@@ -403,7 +403,7 @@ const crowdsDressing = (ctx: DressingCtx, asset: WorldPropAsset, box: PlacementB
   (blocksStreetCrown(ctx.clearance.fixtures[asset], 1) &&
     lampCrowdsTree(ctx.clearance, box, PROP_GAP_M));
 
-export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz[]): Xz | null => {
+export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: Iterable<Xz>): Xz | null => {
   assertVillageTree(ctx.village, ctx.trees, req.asset);
   const ownership = req.farmDressing ? { farmDressing: req.farmDressing } : {};
   const street = TREE_SPECIES_META[req.asset].tier === 'street';
