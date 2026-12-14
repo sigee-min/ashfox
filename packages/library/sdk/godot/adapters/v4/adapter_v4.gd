@@ -295,6 +295,34 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("shore_bounds", _shore_bounds)
 		sm.set_shader_parameter("shore_range", _shore_range)
 
+	func _bind_water_receiver(sm: ShaderMaterial) -> void:
+		_bind_sub_shader_params(sm)
+		sm.set_shader_parameter("water_time", _motion_seconds())
+
+	func _apply_crowd_wetness(sm: ShaderMaterial) -> void:
+		_apply_wetness_params_to_mat(sm)
+		sm.set_shader_parameter("has_sky_exposure", 1.0)
+
+	# Compact in place while delivering a whole batch or a direct uniform write.
+	static func _deliver(items: Array, batch: Callable, param: String = "", value: Variant = null) -> void:
+		var grouped := not batch.is_null()
+		var kept := 0
+		for i in range(items.size()):
+			var item = items[i]
+			if not is_instance_valid(item) or (item is CrowdHandle and not is_instance_valid(item.node)):
+				continue
+			if kept != i:
+				items[kept] = item
+			kept += 1
+			if grouped:
+				batch.call(item)
+			elif item is BaseMaterial3D:
+				item.uv1_offset.y = value
+			else:
+				item.set_shader_parameter(param, value)
+		if kept != items.size():
+			items.resize(kept)
+
 	func _push_flora_param(param: String, val: Variant) -> void:
 		_deliver(_flora_mats, Callable(), param, val)
 

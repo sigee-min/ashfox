@@ -15,8 +15,7 @@
 		if _water_mat_refs[mat] > 1:
 			return
 		if mat is ShaderMaterial:
-			_bind_sub_shader_params(mat)
-			mat.set_shader_parameter("water_time", _motion_seconds())
+			_bind_water_receiver(mat)
 			_track_shader(mat, _water_shader_mats)
 		elif mat is BaseMaterial3D:
 			_water_base_mats.append(mat)
@@ -225,10 +224,6 @@
 	func _sync_crowd(crowd: CrowdHandle) -> void:
 		_deliver(crowd.materials, _apply_crowd_wetness)
 		crowd.sync_wet_exposure(query_wet_exposure_at)
-
-	func _apply_crowd_wetness(sm: ShaderMaterial) -> void:
-		_apply_wetness_params_to_mat(sm)
-		sm.set_shader_parameter("has_sky_exposure", 1.0)
 
 	func unbind_crowd(crowd: CrowdHandle) -> void:
 		_bound_crowds.erase(crowd)

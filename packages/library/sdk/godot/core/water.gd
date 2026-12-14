@@ -75,26 +75,6 @@
 		_water_shader_mats.clear()
 		_deliver(_water_meshes, _bind_water_surfaces)
 
-	# Compact in place while delivering a whole batch or a direct uniform write.
-	static func _deliver(items: Array, batch: Callable, param: String = "", value: Variant = null) -> void:
-		var grouped := not batch.is_null()
-		var kept := 0
-		for i in range(items.size()):
-			var item = items[i]
-			if not is_instance_valid(item) or (item is CrowdHandle and not is_instance_valid(item.node)):
-				continue
-			if kept != i:
-				items[kept] = item
-			kept += 1
-			if grouped:
-				batch.call(item)
-			elif item is BaseMaterial3D:
-				item.uv1_offset.y = value
-			else:
-				item.set_shader_parameter(param, value)
-		if kept != items.size():
-			items.resize(kept)
-
 	func _push_wetness_params() -> void:
 		for mats in [_terrain_arr_mats, _flora_mats, _water_shader_mats]:
 			_deliver(mats, _apply_wetness_params_to_mat)
