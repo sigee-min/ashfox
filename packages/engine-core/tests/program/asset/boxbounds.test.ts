@@ -1,11 +1,10 @@
-const ASSET_EXACT_INTEGER_BITS = 512;
 import assert from 'node:assert/strict';
 
 import { compileAssetWorkspaceEntry } from '../../../src';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 
 const selector = { packageName: 'wolf', entryName: 'wolf' };
-const maxExact = (1n << BigInt(ASSET_EXACT_INTEGER_BITS)) - 1n;
+const maxExact = BigInt('0x1' + '0'.repeat(128)) - 1n;
 
 for (const kind of ['cube', 'taper', 'wedge']) {
   const extra =

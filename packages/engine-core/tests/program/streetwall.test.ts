@@ -2,7 +2,7 @@ import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { boulevardProbe } from '../support/highrise';
 
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import type {
   WorldCompiledSettlement,
   WorldProduct,
@@ -152,8 +152,11 @@ const testChunkBudget = (product: WorldProduct): void => {
     const base = buildTestChunk(baseline, cx, cz, ox, oz, 0, 260, []);
     const bytes = chunk.glbBytes.byteLength;
     assert.ok(
-      bytes <= MAX_CHUNK_GLB_BYTES,
-      `chunk ${cx},${cz} GLB ${bytes} bytes <= ${MAX_CHUNK_GLB_BYTES}`,
+      checkWorldChunkByteBudget({
+        chunkSize: 64,
+        chunks: [{ ...chunk, glbPath: 'streetwall.glb' }],
+      }).gate.passed,
+      `chunk ${cx},${cz} GLB ${bytes} bytes exceeds byte budget`,
     );
     assert.ok(
       chunk.drawCallsLod0 <= base.drawCallsLod0,

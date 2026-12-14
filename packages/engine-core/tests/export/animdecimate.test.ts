@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Quat } from '../../src/animation/contract';
 import { slerpQuat } from '../../src/animation/quat';
-import { dotQuat } from '../../src/animation/quatProduct';
+import { Quaternion } from 'three';
 import {
   decimateLinearSamples,
   isRestStatic,
@@ -34,7 +34,7 @@ const at = (values: readonly number[], size: number, index: number): number[] =>
 const asQuat = (v: readonly number[]): Quat => [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
 
 const quatAngle = (left: readonly number[], right: readonly number[]): number =>
-  2 * Math.acos(Math.min(1, Math.abs(dotQuat(asQuat(left), asQuat(right)))));
+  new Quaternion(...asQuat(left)).angleTo(new Quaternion(...asQuat(right)));
 
 const sampleDistance = (
   property: TransformChannelProperty,

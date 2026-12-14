@@ -25,7 +25,6 @@ import {
   TrimProfileRegistry,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
-const MAX_HEADER_DEPTH = 8;
 import { DIR_BIT, emitStructureTrimBox } from '../../src/compiler/structure/trim/trimEaves';
 import type { StructureGrid, StructureLightingField } from '../../src/compiler/structure/contract';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -311,7 +310,7 @@ const customHeader = (headerDepth: number, arch = 'medieval') => {
 
 const testHeaderDepth = (): void => {
   const valid = { ...customHeader(3.75), arch: 'valid' };
-  for (const depth of [NaN, Infinity, -Infinity, 0, -1, MAX_HEADER_DEPTH + 0.001, 1e9]) {
+  for (const depth of [NaN, Infinity, -Infinity, 0, -1, 8.001, 1e9]) {
     assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [valid, customHeader(depth)]), {
       name: 'RangeError',
       message: /custom.*headerDepth/,
@@ -328,7 +327,7 @@ const testHeaderDepth = (): void => {
 
   const { grid, lighting } = compileHouse(TWO_STORY_RUSTIC_SRC.replace('hall.south', 'hall.north'));
   const door = grid.openings.find((op) => op.kind === 'door' && op.wall === 'north')!;
-  for (const depth of [3.75, MAX_HEADER_DEPTH]) {
+  for (const depth of [3.75, 8]) {
     const profile = new TrimProfileRegistry(testSurfaceCatalog, [customHeader(depth)]).get(
       'custom',
     );

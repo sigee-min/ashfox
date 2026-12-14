@@ -1,4 +1,3 @@
-const LEAF_TILE_PX = 16;
 import { leafPixels } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
 import { decodePngBytesRgba } from '../../src';
@@ -42,7 +41,7 @@ LEAF_SPECIES_IDS.forEach((species, slot) => {
       assert.ok(tile[i]! + tile[i + 1]! + tile[i + 2]! > 0, `${species} pore RGB is dilated`);
     }
   }
-  const ratio = pores / (LEAF_TILE_PX * LEAF_TILE_PX);
+  const ratio = pores / (tile.length / 4);
   assert.ok(ratio >= 0.22 && ratio <= 0.32, `${species} pore ratio ${ratio}`);
   digests.add(createHash('sha256').update(tile).digest('hex'));
 });
@@ -53,10 +52,11 @@ for (const species of LEAF_SPECIES_IDS) {
   const tile = leafPixels(species);
   for (const size of [16, 128] as const) {
     const surf = bakeStructureTile(testSurfaceCatalog, leafStructureTileId(species), size);
-    const scale = size / LEAF_TILE_PX;
+    const side = Math.sqrt(tile.length / 4);
+    const scale = size / side;
     for (let y = 0; y < size; y += 1) {
       for (let x = 0; x < size; x += 1) {
-        const src = (Math.floor(y / scale) * LEAF_TILE_PX + Math.floor(x / scale)) * 4;
+        const src = (Math.floor(y / scale) * side + Math.floor(x / scale)) * 4;
         const dst = (y * size + x) * 4;
         for (let c = 0; c < 4; c += 1) {
           assert.equal(surf.rgba[dst + c], tile[src + c], `${species}@${size} (${x},${y})[${c}]`);
@@ -99,7 +99,7 @@ for (const species of LEAF_SPECIES_IDS) {
         const actual = sample(png.rgba, png.width, x, y, span);
         assert.deepEqual(
           actual,
-          sample(source, LEAF_TILE_PX, x - originX, y - originY, span),
+          sample(source, Math.sqrt(source.length / 4), x - originX, y - originY, span),
           species,
         );
         if (level === FOLIAGE_MAX_LOD)

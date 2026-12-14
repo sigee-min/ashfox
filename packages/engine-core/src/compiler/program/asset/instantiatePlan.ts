@@ -14,8 +14,7 @@ import {
   type TypedWaveBinding,
 } from './contract';
 import { ASSET_BUDGET, AssetBudgetAbort } from './budgets';
-import { composeAssetFrames, type AssetExactFrame } from './frame';
-import { connectAssetFrames } from './frameConnection';
+import { composeAssetFrames, invertAssetFrame, type AssetExactFrame } from './frame';
 import {
   type AssetBudgetDimension,
   type AssetBudgetLedger,
@@ -161,8 +160,9 @@ const tryPlaceConnection = (
     placements,
   );
   if (provider === null || required === null) return false;
-  const parentPlacement = connectAssetFrames(provider.providerLocal, required.frame);
-  const placement = connectAssetFrames(provider.providerWorld, required.frame);
+  const inverse = invertAssetFrame(required.frame);
+  const parentPlacement = inverse && composeAssetFrames(provider.providerLocal, inverse);
+  const placement = inverse && composeAssetFrames(provider.providerWorld, inverse);
   if (parentPlacement === null || placement === null) {
     session.issue(
       session.hir.rootPath,

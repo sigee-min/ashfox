@@ -1,4 +1,4 @@
-const SCALE = 1 / 16;
+const fixtureDensity = 16;
 import assert from 'node:assert/strict';
 import {
   compileProjectBundleResolved,
@@ -86,7 +86,7 @@ model main {
       cube c_rot { origin = (1u, 4u, -1u); size = (3u, 2u, 2u); pivot = (1u, 4u, -1u); rotation = (0deg, 22.5deg, 0deg); surface = skin.part; }
     } }
   }
-  settings { density = 16; forward = north; profile = prop; }
+  settings { density = ${fixtureDensity}; forward = north; profile = prop; }
   skeleton = S;
   use Host as host { skeleton = R; skin = coat; }
   use Prop as prop { skin = coat; }
@@ -132,11 +132,11 @@ const texture = [
 ] as const;
 
 // #R2-1: LOD2 and bounds share the LOD0 transform, normal and winding authority.
-const expected = gltfWorldVertices(lod0Json, lod0.binary, SCALE);
+const expected = gltfWorldVertices(lod0Json, lod0.binary, 1 / fixtureDensity);
 const lod2 = buildModelLod2Mesh(doc);
 assert.equal(lod2.partCount, 2);
 const lod2Vecs = Array.from({ length: lod2.positions.length / 3 }, (_, i) => [
-  ...lod2.positions.slice(i * 3, i * 3 + 3).map((v) => v / SCALE),
+  ...lod2.positions.slice(i * 3, i * 3 + 3).map((v) => v * fixtureDensity),
   ...lod2.normals.slice(i * 3, i * 3 + 3),
 ]);
 const expVecs = expected.map((v) => [...v.position, ...v.normal]);
@@ -167,7 +167,7 @@ const analysis = computeModelBoundsAndPartSizes(doc);
 const bounds = analysis.bounds;
 // Accessors are INT16 quantized, so compare within quantization step precision.
 for (let axis = 0; axis < 3; axis += 1) {
-  const values = expected.map((v) => v.position[axis]! * SCALE);
+  const values = expected.map((v) => v.position[axis]! / fixtureDensity);
   assert.ok(Math.abs(bounds.min[axis]! - Math.min(...values)) < 1e-3, `bounds.min[${axis}]`);
   assert.ok(Math.abs(bounds.max[axis]! - Math.max(...values)) < 1e-3, `bounds.max[${axis}]`);
 }
@@ -190,7 +190,7 @@ for (const id of ['root', 'hand']) {
   assert.equal(bone.canonicalFrame?.determinant, 1, id);
   assert.equal(boneTransformMatchesCanonicalFrame(bone), true, id);
 }
-const canonicalFaces = gltfWorldFaces(lod0Json, lod0.binary, texture, SCALE);
+const canonicalFaces = gltfWorldFaces(lod0Json, lod0.binary, texture, 1 / fixtureDensity);
 assert.equal(canonicalFaces.length, 12);
 const restored = canonicalProjectFromExportAdapter(adapted);
 const frames = (document: ProjectDocument) =>
