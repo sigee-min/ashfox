@@ -102,7 +102,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
 };
 
 const testRoleAppropriateFinishesAndRugBudget = (): void => {
-  const barnArch = resolveInteriorArchitecture(RUSTIC, undefined, {
+  const barnArch = resolveInteriorArchitecture(testStructureCatalog, RUSTIC, undefined, {
     floor_pattern: 'packed_earth',
     wainscot: false,
   });

@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import type { IntVec3 } from '../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -15,7 +16,6 @@ import {
   type SubVoxelBoxIR,
   type WainscotStyle,
 } from './contract';
-import { moodEmissivePalette } from './propsGeo';
 import { emitCeiling } from './ceilingTrim';
 import type { StructuralOccupancy } from './occupancy';
 import { emitOpeningMillwork, emitStaircaseMillwork } from './arrange/opening';
@@ -124,6 +124,7 @@ const needsEmissiveStrip = (
   (ceiling === 'coffered' && (arch === 'modern' || arch === 'scifi'));
 
 const resolveStripLightColor = (
+  catalog: StructureCatalog,
   dna: StyleDna,
   baseboard: BaseboardStyle,
   molding: MoldingStyle,
@@ -133,7 +134,7 @@ const resolveStripLightColor = (
 ): string | undefined => {
   if (overrideColor !== undefined) return overrideColor;
   return needsEmissiveStrip(dna.arch, baseboard, molding, ceiling)
-    ? moodEmissivePalette(dna.mood).strip
+    ? catalog.mood(dna.mood, dna.arch).strip
     : baseColor;
 };
 
@@ -151,6 +152,7 @@ const optionalArchitectureOverrides = (
 });
 
 export const resolveInteriorArchitecture = (
+  catalog: StructureCatalog,
   dna: StyleDna,
   spec?: Partial<InteriorArchitectureSpec>,
   finish?: NonNullable<InteriorRoomInput['program']>['finish'],
@@ -160,6 +162,7 @@ export const resolveInteriorArchitecture = (
   const molding = spec?.molding ?? finish?.molding ?? base.molding ?? 'none';
   const ceiling = spec?.ceiling ?? finish?.ceiling ?? base.ceiling;
   const stripColor = resolveStripLightColor(
+    catalog,
     dna,
     baseboard,
     molding,
@@ -280,10 +283,11 @@ export const buildInteriorShell = (
 
 /** Composes furniture-aware wall decoration from final resolved furniture placements. */
 export const buildInteriorWallDecor = (
+  catalog: StructureCatalog,
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs'>,
   props: readonly InteriorPropSpec[],
 ): readonly SubVoxelBoxIR[] => {
   const { p, walls, wallSkipCells } = resolveShellContext(input, structure);
-  return emitWallDecor(walls, input, p, wallSkipCells, props);
+  return emitWallDecor(catalog, walls, input, p, wallSkipCells, props);
 };

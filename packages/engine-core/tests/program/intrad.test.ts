@@ -202,9 +202,9 @@ const makeTavernIr = (): InteriorSubVoxelIR => {
 const testSubVoxelContactAoOnly = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
-  const strength = resolveContactAoStrength(room.style_dna.mood);
+  const strength = resolveContactAoStrength(testStructureCatalog, room.style_dna.mood);
   assert.equal(strength, 0.45);
-  assert.equal(resolveContactAoStrength(room.style_dna.mood, 0.8), 0.8);
+  assert.equal(resolveContactAoStrength(testStructureCatalog, room.style_dna.mood, 0.8), 0.8);
   const ao = bakeSubVoxelContactAo(ir, strength);
   assert.ok(ao.size === ir.boxes.length && ao.get('floor_4_2')!.length === 24);
   assert.deepEqual(
@@ -271,7 +271,9 @@ const testRotatedCasterContactAoBounds = (): void => {
 const testSunShaftsPanesAndPlayableHooks = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
-  const shafts = generateInteriorSunShafts(room, { sun_dir: [0.1, -0.72, 0.68] });
+  const shafts = generateInteriorSunShafts(testStructureCatalog, room, {
+    sun_dir: [0.1, -0.72, 0.68],
+  });
   assert.deepEqual([shafts.length, shafts[0]!.opening_id], [2, 'north_win']);
   assert.ok(
     shafts[0]!.alpha_top > shafts[0]!.alpha_bottom &&
@@ -367,7 +369,7 @@ const withAuditBoxes = (
 const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
-  const sunShafts = generateInteriorSunShafts(room);
+  const sunShafts = generateInteriorSunShafts(testStructureCatalog, room);
   const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
   const circulation = snapshotOf(room, ir.boxes);
   const passInput: InteriorAuditInput = {

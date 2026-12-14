@@ -451,7 +451,7 @@ const finalizeInteriorRoom = (
   const sunShafts =
     ctx.sunShaftConfig.enabled === false
       ? []
-      : generateInteriorSunShafts(roomInput, ctx.sunShaftConfig);
+      : generateInteriorSunShafts(state.catalog, roomInput, ctx.sunShaftConfig);
   const nbtLowering = lowerInteriorToVanillaNbt(
     state.catalog.blocks,
     solved.resolved_room,
@@ -469,7 +469,11 @@ const finalizeInteriorRoom = (
       room_id,
       input: roomInput,
       ir,
-      contact_ao_strength: resolveContactAoStrength(style_dna.mood, ctx.contactAoStrength),
+      contact_ao_strength: resolveContactAoStrength(
+        state.catalog,
+        style_dna.mood,
+        ctx.contactAoStrength,
+      ),
       sun_shafts: sunShafts,
       window_panes: solved.window_panes,
       nbt_lowering: nbtLowering,
@@ -515,6 +519,7 @@ export const compileEvaluatedInteriors = (
     const framed = transformInteriorOpByFrame(op, frame, room, measure);
     const palette = sampleRoomPalette(state, room, ownerPath);
     const ctx = lowerInteriorAstToInput(
+      state.catalog,
       framed,
       room,
       roomOpenings,

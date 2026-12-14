@@ -181,7 +181,7 @@ export const solveInteriorLayout = (
 ): SolvedRoomLayout => {
   const structure = withShellSolids(baseStructure, shellBoxes);
   const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
-  const wallDecorBoxes = buildInteriorWallDecor(room, structure, resolvedSpecs);
+  const wallDecorBoxes = buildInteriorWallDecor(catalog, room, structure, resolvedSpecs);
   const compiledProps = compileInteriorProps(resolvedSpecs);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,

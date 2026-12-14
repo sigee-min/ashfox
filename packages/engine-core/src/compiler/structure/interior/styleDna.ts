@@ -31,7 +31,7 @@ export const DEFAULT_ORGANIC_BY_ARCH: Readonly<Record<StyleDnaArch, number>> = {
   nordic: 0.25,
 };
 
-export const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
+const DEFAULT_MOOD_BY_ARCH: Readonly<Record<StyleDnaArch, StyleDnaMood>> = {
   rustic: 'warm_hearth',
   japanese: 'zen_daylight',
   modern: 'minimal_bright',

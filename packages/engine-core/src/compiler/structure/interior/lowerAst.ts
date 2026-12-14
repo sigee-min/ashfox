@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import { StructureInputError } from '../../../project/structure/contract';
 import type { InteriorStoryAst } from '../../../project/structure/interiorDef';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
@@ -164,6 +165,7 @@ const maybePushDefaultTruss = (
 
 /** Lowers a framed interior op + evaluated room bounds/openings into InteriorRoomInput. */
 export const lowerInteriorAstToInput = (
+  catalog: StructureCatalog,
   op: FramedInteriorRoomOp,
   room: StructureRoomMeta,
   roomOpenings: readonly StructureOpeningMeta[],
@@ -172,7 +174,12 @@ export const lowerInteriorAstToInput = (
   roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
   const { dna } = op;
-  const architecture = resolveInteriorArchitecture(dna, op.architecture, room.program?.finish);
+  const architecture = resolveInteriorArchitecture(
+    catalog,
+    dna,
+    op.architecture,
+    room.program?.finish,
+  );
   const openings = roomOpenings.map(toOpeningSpan);
   const volumes: InteriorVolumeSpec[] = [];
   const loweredProps: LoweredInteriorProp[] = [];

@@ -34,7 +34,52 @@ export const MAX_WALL_GAP = 2;
 const distance = (doc: string, max = 96) =>
   ({ type: { kind: 'number', unit: 'none', min: 0, max }, optional: false, doc }) as const;
 const enabled = (doc: string) => ({ ...flag(doc), default: false }) as const;
+const color = (doc: string) => ({ type: { kind: 'color' }, optional: false, doc }) as const;
+const tile = (doc: string) => ({ type: tag, optional: false, doc }) as const;
 export const roomSchemas = {
+  interior_mood: {
+    ...base,
+    id: 'interior_mood',
+    doc: 'Indoor light palette, sunlight and contact shadows.',
+    example: example(
+      'interior_mood',
+      'lamp = #ffaa77; strip = #ffffff; ember = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6; contact_ao = 0.4;',
+    ),
+    fields: {
+      lamp: color('Lamp tint.'),
+      strip: color('Strip tint.'),
+      ember: color('Ember tint.'),
+      ember_core: color('Hot ember tint.'),
+      sun_dir: {
+        type: { kind: 'vec3', unit: 'none' },
+        optional: false,
+        doc: 'Default sunlight direction.',
+      },
+      intensity: { type: fraction, optional: false, doc: 'Shaft brightness.' },
+      shaft_length_b: distance('Shaft length in blocks.'),
+      contact_ao: { type: fraction, optional: false, doc: 'Contact shadow strength.' },
+    },
+  },
+  furniture_palette: {
+    ...base,
+    id: 'furniture_palette',
+    doc: 'Furniture and wall surfaces.',
+    example: example(
+      'furniture_palette',
+      'wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; accent = plaster_cream; art = carpet_red; shelf = terracotta;',
+    ),
+    fields: {
+      wood: tile('Primary wood.'),
+      dark_wood: tile('Dark wood.'),
+      trim: tile('Trim.'),
+      metal: tile('Hardware.'),
+      stone: tile('Stone.'),
+      fabric: tile('Fabric.'),
+      accent: tile('Highlights.'),
+      art: tile('Wall art.'),
+      shelf: tile('Shelf ornament.'),
+    },
+  },
   building_site: {
     ...base,
     id: 'building_site',
@@ -117,12 +162,12 @@ export const roomSchemas = {
       to: { type: { kind: 'vec3', unit: 'none' }, optional: false, doc: 'Upper corner.' },
       surface: { type: tag, optional: true, doc: 'Fixed surface.' },
       role: choice(
-        ['wood', 'darkWood', 'trim', 'metal', 'stone', 'fabric', 'accent'] as const,
+        ['wood', 'dark_wood', 'trim', 'metal', 'stone', 'fabric', 'accent'] as const,
         'Furniture palette role.',
       ),
       layer: choice(['opaque', 'emissive', 'translucent', 'cutout'] as const, 'Render pass.'),
       tint: { type: { kind: 'color' }, optional: true, doc: 'Fixed tint.' },
-      glow: choice(['emissiveColor', 'emberCoreColor', 'emberColor'] as const, 'Mood tint.'),
+      glow: choice(['lamp', 'ember_core', 'ember'] as const, 'Mood tint.'),
     },
   },
   vignette: {

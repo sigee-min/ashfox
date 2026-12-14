@@ -2,7 +2,7 @@ import type { StructureCatalog } from '../../tiles/catalog';
 import { STATION_HOOK } from '../contract';
 import type { Vec3 } from '../../../../model/identity';
 import type { InteriorStorySpec, PlayableInteriorHook, StyleDna, SubVoxelBoxIR } from '../contract';
-import { box16, finalizeLocalBoxes, materialsForStyle, signedSeed } from '../propsGeo';
+import { box16, finalizeLocalBoxes, signedSeed } from '../propsGeo';
 
 interface StoryCompileResult {
   readonly boxes: readonly SubVoxelBoxIR[];
@@ -16,13 +16,14 @@ export const compileStoryVignette = (
   roomSeed: number,
   file = spec.id,
 ): StoryCompileResult => {
-  const mat = materialsForStyle(styleDna.furn, styleDna.mood);
+  const palette = catalog.furniture(styleDna.furn, file);
+  const mood = catalog.mood(styleDna.mood, file);
   const seed = spec.seed ?? roomSeed;
   const rotDeg = signedSeed(seed, `story:${spec.id}`) * 10 * styleDna.organic;
   const origin16: Vec3 = [spec.center_xz_16[0] - 8, spec.surface_y_16, spec.center_xz_16[1] - 8];
   const vignette = catalog.vignette(spec.kind, file);
   const drafts = vignette.parts.map(({ name, from, to, role, surface, layer, glow, tint }) =>
-    box16(name, ...from, ...to, role ? mat[role] : surface!, layer, glow ? mat[glow] : tint),
+    box16(name, ...from, ...to, role ? palette[role] : surface!, layer, glow ? mood[glow] : tint),
   );
   const boxes = finalizeLocalBoxes(spec.id, drafts, origin16, 16, 16, spec.facing, rotDeg).map(
     (b): SubVoxelBoxIR => ({

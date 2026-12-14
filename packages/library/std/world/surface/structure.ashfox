@@ -1,5 +1,6 @@
 ashfox 1
 module structure {
+  import "std/structure/style/interiors" as interiors;
   import "std/structure/arrangement/stories" as stories;
   import "std/structure/sites" as sites;
   import "std/structure/block/bluebed" as bluebed;

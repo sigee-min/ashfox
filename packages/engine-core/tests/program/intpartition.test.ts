@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -217,7 +218,7 @@ const lowerPartitions = (frame: FrameTransform) => {
     frame,
     placed,
   );
-  return lowerInteriorAstToInput(op, placed, [], 42).roomInput;
+  return lowerInteriorAstToInput(testStructureCatalog, op, placed, [], 42).roomInput;
 };
 
 const localCell = (axis: 'x' | 'z', fixed: number, u: number): IntVec3 =>

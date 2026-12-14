@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
@@ -102,44 +103,47 @@ const testAcceptsAllCanonicalEnumValues = (): void => {
   for (const arch of SOURCE_ARCHES) {
     for (const mood of SOURCE_MOODS) {
       const op = extractInteriorOp(`dna { arch = ${arch}; furn = ${arch}; mood = ${mood}; }`);
-      const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+      const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
       assert.equal(lowered.roomInput.style_dna.arch, arch);
       assert.equal(lowered.roomInput.style_dna.mood, mood);
     }
   }
   for (const floor_pattern of FLOOR_PATTERN_STYLES) {
     const op = extractInteriorOp(`architecture { floor_pattern = ${floor_pattern}; }`);
-    const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+    const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
     assert.equal(lowered.roomInput.architecture.floor_pattern, floor_pattern);
   }
   for (const baseboard of BASEBOARD_STYLES) {
     const op = extractInteriorOp(`architecture { baseboard = ${baseboard}; }`);
-    const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+    const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
     assert.equal(lowered.roomInput.architecture.baseboard, baseboard);
   }
   for (const wainscot of WAINSCOT_STYLES) {
     const op = extractInteriorOp(`architecture { wainscot = ${wainscot}; }`);
-    const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+    const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
     assert.equal(lowered.roomInput.architecture.wainscot, wainscot);
   }
   for (const molding of MOLDING_STYLES) {
     const op = extractInteriorOp(`architecture { molding = ${molding}; }`);
-    const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+    const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
     assert.equal(lowered.roomInput.architecture.molding, molding);
   }
   for (const ceiling of CEILING_STYLES) {
     const op = extractInteriorOp(`architecture { ceiling = ${ceiling}; }`);
-    const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+    const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
     assert.equal(lowered.roomInput.architecture.ceiling, ceiling);
   }
 };
 
 const testDefaultsAndNoFloorPatternFallback = (): void => {
   const op = extractInteriorOp('dna { arch = japanese; }');
-  const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
+  const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
   assert.equal(lowered.roomInput.architecture.floor_pattern, 'plank');
   assert.equal(lowered.roomInput.architecture.ceiling, 'beamed');
-  const archDefault = resolveInteriorArchitecture(lowered.roomInput.style_dna);
+  const archDefault = resolveInteriorArchitecture(
+    testStructureCatalog,
+    lowered.roomInput.style_dna,
+  );
   assert.equal(archDefault.floor_pattern, 'tatami');
   assert.equal(archDefault.ceiling, 'slatted');
 
@@ -169,7 +173,8 @@ const testDefaultsAndNoFloorPatternFallback = (): void => {
 };
 
 const lowerRoom = (body: string) =>
-  lowerInteriorAstToInput(extractInteriorOp(body), ROOM_META, [], 7).roomInput;
+  lowerInteriorAstToInput(testStructureCatalog, extractInteriorOp(body), ROOM_META, [], 7)
+    .roomInput;
 
 const testExplicitStudyOrigin = (): void => {
   for (const facing of ['south', 'west', 'north', 'east']) {

@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { furnitureFixture } from '../support/camera';
 
 import { compileShowcaseStructure } from '../support/showworld';
@@ -250,7 +251,12 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
         const volIds = new Set(vols.boxes.map((b) => b.id));
         assert.equal(volIds.has('alc_forge_1_blw_l'), bellows, `${kind}/${name} bellows`);
         assert.equal(volIds.has('alc_forge_1_coal_heap'), bellows, `${kind}/${name} coal`);
-        const decor = buildInteriorWallDecor(room, testStructure(room, []), room.props ?? []);
+        const decor = buildInteriorWallDecor(
+          testStructureCatalog,
+          room,
+          testStructure(room, []),
+          room.props ?? [],
+        );
         assert.equal(
           decor.some((b) => b.id.startsWith('wtr_')),
           wall_hooks,

@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { addScaled3, normalize3 } from '../../../math/vec3';
 import type { Vec3 } from '../../../model/identity';
@@ -8,20 +9,9 @@ import {
   type InteriorSunShaftConfig,
   type InteriorSunShaftQuad,
   type OpeningGlazingBox,
-  type StyleDnaMood,
 } from './contract';
 import type { TranslucentWindowPane } from './types';
 import { flatGlazing } from './glazing';
-
-type ShaftTuple = readonly [Vec3, number, number];
-const SHAFT_MOODS: Readonly<Record<StyleDnaMood, ShaftTuple>> = {
-  warm_hearth: [[0.35, -0.72, 0.6], 0.42, 5.5],
-  zen_daylight: [[0.3, -0.75, 0.58], 0.48, 6.0],
-  minimal_bright: [[0.32, -0.76, 0.56], 0.38, 5.5],
-  cyber_neon: [[0.4, -0.68, 0.61], 0.28, 4.5],
-  arcane_dusk: [[0.38, -0.65, 0.65], 0.35, 5.0],
-  sunbaked_ochre: [[0.25, -0.78, 0.57], 0.55, 6.0],
-};
 
 const INWARD_VEC: Readonly<Record<CardinalFacing, Vec3>> = {
   north: [0, 0, 1],
@@ -46,15 +36,6 @@ const defaultSunForRoom = (room: InteriorRoomInput, cfg: InteriorSunShaftConfig)
   if (!win) return normalize(cfg.sun_dir);
   const inward = INWARD_VEC[win.wall];
   return normalize([inward[0] * 0.65 + 0.12, -0.72, inward[2] * 0.65 + 0.12]);
-};
-
-/** Builds a closed InteriorSunShaftConfig calibrated to style mood. */
-const defaultSunShaftConfig = (
-  mood: StyleDnaMood,
-  overrides?: Partial<InteriorSunShaftConfig>,
-): InteriorSunShaftConfig => {
-  const p = SHAFT_MOODS[mood];
-  return { sun_dir: p[0], mood, intensity: p[1], shaft_length_b: p[2], ...overrides };
 };
 
 const buildShaftSliceQuad = (
@@ -111,10 +92,13 @@ const buildShaftSliceQuad = (
  * engine renders daylight from its own sun through the compiled openings.
  */
 export const generateInteriorSunShafts = (
+  catalog: StructureCatalog,
   room: InteriorRoomInput,
   config?: Partial<InteriorSunShaftConfig>,
 ): readonly InteriorSunShaftQuad[] => {
-  const cfg = defaultSunShaftConfig(room.style_dna.mood, config);
+  const { mood } = room.style_dna;
+  const { sun_dir, intensity, shaft_length_b } = catalog.mood(mood, room.room_id);
+  const cfg = { sun_dir, intensity, shaft_length_b, mood, ...config };
   const effectiveSun = config?.sun_dir ? normalize(config.sun_dir) : defaultSunForRoom(room, cfg);
   const quads: InteriorSunShaftQuad[] = [];
   for (const opening of room.openings) {

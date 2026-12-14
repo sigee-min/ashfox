@@ -356,6 +356,37 @@ Resolved camera preset inputs.
 | `darken_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Darken ev per sec. |
 | `metering` | `{"kind":"enum","values":["center_weighted","average"]}` | false | — | Metering. |
 
+### `furniture_palette`
+
+Furniture and wall surfaces.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `wood` | `{"kind":"tag"}` | false | — | Primary wood. |
+| `dark_wood` | `{"kind":"tag"}` | false | — | Dark wood. |
+| `trim` | `{"kind":"tag"}` | false | — | Trim. |
+| `metal` | `{"kind":"tag"}` | false | — | Hardware. |
+| `stone` | `{"kind":"tag"}` | false | — | Stone. |
+| `fabric` | `{"kind":"tag"}` | false | — | Fabric. |
+| `accent` | `{"kind":"tag"}` | false | — | Highlights. |
+| `art` | `{"kind":"tag"}` | false | — | Wall art. |
+| `shelf` | `{"kind":"tag"}` | false | — | Shelf ornament. |
+
+### `interior_mood`
+
+Indoor light palette, sunlight and contact shadows.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `lamp` | `{"kind":"color"}` | false | — | Lamp tint. |
+| `strip` | `{"kind":"color"}` | false | — | Strip tint. |
+| `ember` | `{"kind":"color"}` | false | — | Ember tint. |
+| `ember_core` | `{"kind":"color"}` | false | — | Hot ember tint. |
+| `sun_dir` | `{"kind":"vec3","unit":"none"}` | false | — | Default sunlight direction. |
+| `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Shaft brightness. |
+| `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Shaft length in blocks. |
+| `contact_ao` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Contact shadow strength. |
+
 ### `leaf_texture`
 
 A stamped leaf mask and periodic cluster layout.
@@ -642,10 +673,10 @@ A local detail in sixteenths of a block. Choose one surface or palette role.
 | `from` | `{"kind":"vec3","unit":"none"}` | false | — | Lower corner. |
 | `to` | `{"kind":"vec3","unit":"none"}` | false | — | Upper corner. |
 | `surface` | `{"kind":"tag"}` | true | — | Fixed surface. |
-| `role` | `{"kind":"enum","values":["wood","darkWood","trim","metal","stone","fabric","accent"]}` | true | — | Furniture palette role. |
+| `role` | `{"kind":"enum","values":["wood","dark_wood","trim","metal","stone","fabric","accent"]}` | true | — | Furniture palette role. |
 | `layer` | `{"kind":"enum","values":["opaque","emissive","translucent","cutout"]}` | true | — | Render pass. |
 | `tint` | `{"kind":"color"}` | true | — | Fixed tint. |
-| `glow` | `{"kind":"enum","values":["emissiveColor","emberCoreColor","emberColor"]}` | true | — | Mood tint. |
+| `glow` | `{"kind":"enum","values":["lamp","ember_core","ember"]}` | true | — | Mood tint. |
 
 ### `wall_decor`
 

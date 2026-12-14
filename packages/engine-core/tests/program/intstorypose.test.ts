@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { socketModel } from '../support/facing';
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
@@ -238,7 +239,13 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
   };
 
   const framed = transformInteriorOpByFrame(op, IDENTITY_FRAME, roomMeta);
-  const lowered = lowerInteriorAstToInput(framed, roomMeta, openings, 7).roomInput;
+  const lowered = lowerInteriorAstToInput(
+    testStructureCatalog,
+    framed,
+    roomMeta,
+    openings,
+    7,
+  ).roomInput;
   const loweredImplicit = lowered.stories?.find((s) => s.id === 'implicit_story');
   const loweredExplicit = lowered.stories?.find((s) => s.id === 'explicit_story');
   assert.equal(loweredImplicit?.facing_source, 'inherited', 'omitted story facing must inherit');

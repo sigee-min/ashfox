@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type {
   StructureOpeningMeta,
@@ -261,8 +262,10 @@ const testOpeningMillAndWallDecorShareWallCellKey = (): void => {
   for (const wc of walls) {
     for (let u = wc.uMin; u <= wc.uMax; u += 1) allSkip.add(wallCellKey(wc, u));
   }
-  assert.ok(emitWallDecor(walls, input, TILE_TUPLE, new Set(), []).length > 0);
-  assert.deepEqual(emitWallDecor(walls, input, TILE_TUPLE, allSkip, []), []);
+  assert.ok(
+    emitWallDecor(testStructureCatalog, walls, input, TILE_TUPLE, new Set(), []).length > 0,
+  );
+  assert.deepEqual(emitWallDecor(testStructureCatalog, walls, input, TILE_TUPLE, allSkip, []), []);
 };
 
 const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
@@ -312,8 +315,20 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
   assert.equal(fTr.groups.length, 1);
   assert.equal(fId.props.length, 1);
   assert.equal(fTr.props.length, 1);
-  const inId = lowerInteriorAstToInput(fId, ROOM_META, localOpenings, 1).roomInput;
-  const inTr = lowerInteriorAstToInput(fTr, movedRoom, movedOpenings, 1).roomInput;
+  const inId = lowerInteriorAstToInput(
+    testStructureCatalog,
+    fId,
+    ROOM_META,
+    localOpenings,
+    1,
+  ).roomInput;
+  const inTr = lowerInteriorAstToInput(
+    testStructureCatalog,
+    fTr,
+    movedRoom,
+    movedOpenings,
+    1,
+  ).roomInput;
   assert.deepEqual(
     inTr.props?.map((p) => [p.id, p.group_id, p.facing]),
     inId.props?.map((p) => [p.id, p.group_id, p.facing]),
@@ -361,6 +376,7 @@ const assertWallLineCompositeFrameParity = (
 ): void => {
   const reflection = { rotate: 0 as const, mirrorX: true, offset: [10, 0, 0] as const };
   const reflected = lowerInteriorAstToInput(
+    testStructureCatalog,
     transformInteriorOpByFrame(op, reflection, ROOM_META),
     ROOM_META,
     [],
@@ -412,12 +428,14 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
   const rotRoom: StructureRoomMeta = { ...ROOM_META, from: [5, 0, 3], to: [15, 5, 13] };
   const idFrame = { rotate: 0 as const, mirrorX: false, offset: [0, 0, 0] as const };
   const inId = lowerInteriorAstToInput(
+    testStructureCatalog,
     transformInteriorOpByFrame(op, idFrame, ROOM_META),
     ROOM_META,
     [],
     1,
   ).roomInput;
   const inRot = lowerInteriorAstToInput(
+    testStructureCatalog,
     transformInteriorOpByFrame(op, rot90, rotRoom),
     rotRoom,
     [],

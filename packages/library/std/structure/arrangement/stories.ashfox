@@ -10,33 +10,33 @@ ashfox 1 module stories {
       { name = mug_handle; from = (13.5, 1, 5.8); to = (14.3, 3, 6.7); role = metal; },
       { name = candlestick; from = (3.6, 0, 11.6); to = (5.9, 0.7, 13.9); role = metal; },
       { name = candle; from = (4.1, 0.7, 12.1); to = (5.4, 3.6, 13.4); surface = plaster_cream; },
-      { name = flame_halo; from = (4.2, 3.6, 12.2); to = (5.3, 4.9, 13.3); surface = hearth_ember; layer = emissive; glow = emberColor; },
-      { name = flame_core; from = (4.5, 3.8, 12.5); to = (5.0, 5.3, 13.0); surface = hearth_ember; layer = emissive; glow = emberCoreColor; }
+      { name = flame_halo; from = (4.2, 3.6, 12.2); to = (5.3, 4.9, 13.3); surface = hearth_ember; layer = emissive; glow = ember; },
+      { name = flame_core; from = (4.5, 3.8, 12.5); to = (5.0, 5.3, 13.0); surface = hearth_ember; layer = emissive; glow = ember_core; }
     ];
   }
   export design scholar_study : vignette {
     parts = [
-      { name = book_spine; from = (6.6, 0, 4.8); to = (7.4, 0.9, 11.2); role = darkWood; },
+      { name = book_spine; from = (6.6, 0, 4.8); to = (7.4, 0.9, 11.2); role = dark_wood; },
       { name = book_l; from = (2.8, 0.2, 5); to = (6.8, 1.2, 11); surface = plaster_white; },
       { name = book_r; from = (7.2, 0.2, 5); to = (11.2, 1.2, 11); surface = plaster_white; },
       { name = stack_1; from = (11.5, 0, 4); to = (15, 1.3, 8.5); role = fabric; },
-      { name = stack_2; from = (11.8, 1.3, 4.3); to = (14.8, 2.6, 8.2); role = darkWood; },
+      { name = stack_2; from = (11.8, 1.3, 4.3); to = (14.8, 2.6, 8.2); role = dark_wood; },
       { name = stack_3; from = (12.1, 2.6, 4.6); to = (14.6, 3.6, 7.8); role = trim; },
       { name = inkwell; from = (3, 0, 12); to = (4.5, 1.8, 13.5); role = metal; },
       { name = quill; from = (3.5, 1.8, 12.5); to = (4.2, 4.2, 13.2); surface = plaster_cream; },
       { name = lamp_base; from = (11.4, 0, 10.8); to = (14.2, 0.8, 13.6); role = metal; },
       { name = lamp_stem; from = (12.4, 0.8, 11.8); to = (13.2, 3.6, 12.6); role = metal; },
-      { name = lamp_glow; from = (11.8, 3.6, 11.2); to = (13.8, 5.2, 13.2); surface = stained_glass; layer = emissive; glow = emissiveColor; },
+      { name = lamp_glow; from = (11.8, 3.6, 11.2); to = (13.8, 5.2, 13.2); surface = stained_glass; layer = emissive; glow = lamp; },
       { name = lamp_cap; from = (11.4, 5.0, 10.8); to = (14.2, 5.9, 13.6); role = metal; }
     ];
   }
   export design modern_workspace : vignette {
     parts = [
-      { name = desk_mat; from = (3.4, 0, 2.6); to = (12.8, 0.25, 11.8); role = darkWood; },
+      { name = desk_mat; from = (3.4, 0, 2.6); to = (12.8, 0.25, 11.8); role = dark_wood; },
       { name = laptop_base; from = (4, 0.25, 6); to = (11.8, 0.8, 11); role = metal; },
-      { name = laptop_keys; from = (4.6, 0.8, 6.5); to = (11.2, 0.95, 9.8); role = darkWood; },
+      { name = laptop_keys; from = (4.6, 0.8, 6.5); to = (11.2, 0.95, 9.8); role = dark_wood; },
       { name = laptop_bezel; from = (3.9, 0.8, 10.7); to = (11.9, 5.9, 11.3); role = metal; },
-      { name = laptop_screen; from = (4.2, 1.1, 10.5); to = (11.6, 5.6, 10.8); surface = stained_glass; layer = emissive; glow = emissiveColor; },
+      { name = laptop_screen; from = (4.2, 1.1, 10.5); to = (11.6, 5.6, 10.8); surface = stained_glass; layer = emissive; glow = lamp; },
       { name = mouse; from = (12.1, 0.25, 6.5); to = (13.2, 0.9, 8.2); role = metal; },
       { name = mug; from = (12.6, 0, 3.6); to = (14.6, 2.8, 5.6); surface = plaster_white; },
       { name = mug_handle; from = (14.6, 0.7, 4.3); to = (15.2, 2.2, 4.9); role = metal; },
@@ -47,15 +47,15 @@ ashfox 1 module stories {
   export design scifi_diagnostics : vignette {
     parts = [
       { name = pad; from = (2.8, 0, 4); to = (9.2, 0.8, 9); role = metal; },
-      { name = pad_rim; from = (2.8, 0.8, 4); to = (9.2, 1.1, 4.5); role = darkWood; },
-      { name = pad_glow; from = (3.4, 0.8, 4.6); to = (8.6, 1.15, 8.5); surface = stained_glass; layer = emissive; glow = emissiveColor; },
+      { name = pad_rim; from = (2.8, 0.8, 4); to = (9.2, 1.1, 4.5); role = dark_wood; },
+      { name = pad_glow; from = (3.4, 0.8, 4.6); to = (8.6, 1.15, 8.5); surface = stained_glass; layer = emissive; glow = lamp; },
       { name = holo_ring; from = (9.5, 0, 6); to = (13.5, 1.2, 10); role = metal; },
-      { name = holo_core; from = (10.5, 1.2, 7); to = (12.5, 2.0, 9); surface = stained_glass; layer = emissive; glow = emissiveColor; },
-      { name = holo_proj; from = (10, 2.0, 6.5); to = (13, 6.2, 9.5); surface = stained_glass; layer = translucent; glow = emissiveColor; },
-      { name = holo_band; from = (9.8, 4.2, 6.3); to = (13.2, 4.9, 9.7); surface = stained_glass; layer = emissive; glow = emberCoreColor; },
+      { name = holo_core; from = (10.5, 1.2, 7); to = (12.5, 2.0, 9); surface = stained_glass; layer = emissive; glow = lamp; },
+      { name = holo_proj; from = (10, 2.0, 6.5); to = (13, 6.2, 9.5); surface = stained_glass; layer = translucent; glow = lamp; },
+      { name = holo_band; from = (9.8, 4.2, 6.3); to = (13.2, 4.9, 9.7); surface = stained_glass; layer = emissive; glow = ember_core; },
       { name = vial_rack; from = (3.4, 0, 10.2); to = (7.6, 1.2, 12.8); role = metal; },
-      { name = vial_a; from = (3.8, 1.2, 10.7); to = (5.2, 4.2, 12.1); surface = stained_glass; layer = emissive; glow = emissiveColor; },
-      { name = vial_b; from = (5.8, 1.2, 10.7); to = (7.2, 3.8, 12.1); surface = hearth_ember; layer = emissive; glow = emberColor; }
+      { name = vial_a; from = (3.8, 1.2, 10.7); to = (5.2, 4.2, 12.1); surface = stained_glass; layer = emissive; glow = lamp; },
+      { name = vial_b; from = (5.8, 1.2, 10.7); to = (7.2, 3.8, 12.1); surface = hearth_ember; layer = emissive; glow = ember; }
     ];
   }
   export design hearth_prep : vignette {
@@ -64,10 +64,10 @@ ashfox 1 module stories {
       { name = board; from = (2, 0, 4); to = (9, 1.1, 11); role = wood; },
       { name = loaf; from = (3.6, 1.1, 5.8); to = (7.2, 2.9, 9.0); surface = oak_planks; },
       { name = knife_blade; from = (7.6, 1.1, 5.2); to = (8.4, 1.4, 8.4); role = metal; },
-      { name = knife_handle; from = (7.7, 1.1, 8.4); to = (8.3, 1.5, 10.2); role = darkWood; },
+      { name = knife_handle; from = (7.7, 1.1, 8.4); to = (8.3, 1.5, 10.2); role = dark_wood; },
       { name = cauldron; from = (10, 0, 6); to = (14.5, 4.2, 10.5); role = metal; },
       { name = cauldron_rim; from = (9.7, 4.0, 5.7); to = (14.8, 4.6, 10.8); role = metal; },
-      { name = cauldron_glow; from = (10.6, 4.1, 6.6); to = (13.9, 4.5, 9.9); surface = hearth_ember; layer = emissive; glow = emberColor; },
+      { name = cauldron_glow; from = (10.6, 4.1, 6.6); to = (13.9, 4.5, 9.9); surface = hearth_ember; layer = emissive; glow = ember; },
       { name = herbs; from = (3, 0, 12); to = (7, 2.2, 14); surface = leaves; }
     ];
   }
@@ -75,7 +75,7 @@ ashfox 1 module stories {
     parts = [
       { name = stand_base; from = (2.8, 0, 4.8); to = (7.2, 0.7, 9.2); role = metal; },
       { name = stand_post; from = (2.8, 0.7, 6.6); to = (3.6, 5.6, 7.4); role = metal; },
-      { name = burner; from = (4.3, 0.7, 6.3); to = (5.7, 1.3, 7.7); surface = hearth_ember; layer = emissive; glow = emberColor; },
+      { name = burner; from = (4.3, 0.7, 6.3); to = (5.7, 1.3, 7.7); surface = hearth_ember; layer = emissive; glow = ember; },
       { name = flask; from = (3.7, 1.5, 5.7); to = (6.3, 4.8, 8.3); surface = window_glow; layer = translucent; tint = #82ff6b; },
       { name = core; from = (4.2, 1.8, 6.2); to = (5.8, 3.5, 7.8); surface = window_glow; layer = emissive; tint = #82ff6b; },
       { name = mortar; from = (9, 0, 5); to = (12, 2.5, 8); role = stone; },

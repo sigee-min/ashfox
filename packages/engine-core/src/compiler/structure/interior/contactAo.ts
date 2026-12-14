@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { StructureLightingField } from '../contract';
@@ -19,17 +20,11 @@ const OCCLUSION_RADIUS_SQ = OCCLUSION_RADIUS_16 * OCCLUSION_RADIUS_16;
 const CONTACT_RADIUS_SQ = 20;
 
 /** Mood-calibrated contact AO strength, used when `lighting { contact_ao_strength }` is absent. */
-const CONTACT_AO_BY_MOOD: Readonly<Record<StyleDnaMood, number>> = {
-  warm_hearth: 0.45,
-  zen_daylight: 0.35,
-  minimal_bright: 0.32,
-  cyber_neon: 0.48,
-  arcane_dusk: 0.5,
-  sunbaked_ochre: 0.4,
-};
-
-export const resolveContactAoStrength = (mood: StyleDnaMood, override?: number): number =>
-  override ?? CONTACT_AO_BY_MOOD[mood];
+export const resolveContactAoStrength = (
+  catalog: StructureCatalog,
+  mood: StyleDnaMood,
+  override?: number,
+): number => override ?? catalog.mood(mood, mood).contact_ao;
 
 interface CasterEntry {
   readonly box: SubVoxelBoxIR;

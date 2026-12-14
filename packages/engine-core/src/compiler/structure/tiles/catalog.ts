@@ -12,6 +12,8 @@ export type BuildingTraits = {
   readonly policy?: RecordEntry<'structure_audit'>['value'];
 };
 export interface StructureCatalog {
+  readonly mood: (id: string, file: string) => RecordEntry<'interior_mood'>['value'];
+  readonly furniture: (id: string, file: string) => RecordEntry<'furniture_palette'>['value'];
   readonly vignette: (id: string, file: string) => RecordEntry<'vignette'>['value'];
   readonly building: (tags: readonly string[]) => BuildingTraits;
   readonly profiles?: ReadonlyMap<string, import('../../assets/contract').AssetProfile>;
@@ -90,6 +92,8 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
   return {
     surfaces,
     blocks,
+    mood: (id, file) => records.get('interior_mood', { id, file }).value,
+    furniture: (id, file) => records.get('furniture_palette', { id, file }).value,
     vignette: (id, file) => records.get('vignette', { id, file }).value,
     building(tags) {
       const policy = rules.find((rule) => rule.match(tags))?.value;

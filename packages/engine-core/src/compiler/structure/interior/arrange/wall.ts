@@ -5,10 +5,9 @@ import {
   type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorVolumeSpec,
-  type StyleDna,
   type SubVoxelBoxIR,
 } from '../contract';
-import { moodEmissivePalette } from '../propsGeo';
+import type { StructureCatalog } from '../../tiles/catalog';
 import {
   isOpeningAt,
   openingWallCellSpan,
@@ -56,10 +55,10 @@ const emitSconce = (
   u: number,
   fy: number,
   p: TileTuple,
-  dna: StyleDna,
+  lampColor: string,
   out: SubVoxelBoxIR[],
 ): void => {
-  const [u0, lampColor] = [u * U, moodEmissivePalette(dna.mood).lamp];
+  const u0 = u * U;
   const id = `ws_${wc.wall}_${u}`;
   const parts = [
     strip(`${id}_bp`, wc, [u0 + 6.5, u0 + 9.5, fy + 33, fy + 40, 0.9], p[4], 'wall_sconce'),
@@ -95,19 +94,11 @@ const emitFocalTapestry = (
   u: number,
   fy: number,
   p: TileTuple,
-  dna: StyleDna,
+  art: string,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
   const id = `wt_${wc.wall}_${u}`;
-  const art =
-    dna.arch === 'scifi'
-      ? 'anodized_metal'
-      : dna.arch === 'modern'
-        ? 'plaster_white'
-        : dna.arch === 'japanese'
-          ? 'plaster_cream'
-          : 'carpet_red';
   out.push(
     strip(
       `${id}_rod`,
@@ -216,13 +207,11 @@ const emitShelf = (
   u: number,
   sy: number,
   p: TileTuple,
-  dna: StyleDna,
+  itemTile: string,
   out: SubVoxelBoxIR[],
 ): void => {
   const u0 = u * U;
   const id = `wsh_${wc.wall}_${u}`;
-  const itemTile =
-    dna.arch === 'scifi' ? 'iron_block' : dna.arch === 'modern' ? 'smooth_stone' : 'terracotta';
   out.push(
     strip(`${id}_bl`, wc, [u0 + 2.6, u0 + 3.8, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
     strip(`${id}_br`, wc, [u0 + 12.2, u0 + 13.4, sy, sy + 1.8, 3.4], 'iron_flue', 'wall_shelf'),
@@ -267,11 +256,16 @@ const collectFlankingCells = (
   return out;
 };
 
+type WallInput = InteriorRoomInput & {
+  readonly lamp: string;
+  readonly art: string;
+  readonly shelf: string;
+};
 const emitFlankingSconces = (
   wc: WallSpan,
   cells: readonly number[],
   fy: number,
-  input: InteriorRoomInput,
+  input: WallInput,
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   used: Set<number>,
@@ -282,7 +276,7 @@ const emitFlankingSconces = (
   for (const flank of cells) {
     if (count >= 2) break;
     if (!isWallCellFree(wc, flank, input, wallSkipCells, used)) continue;
-    emitSconce(wc, flank, fy, p, input.style_dna, out);
+    emitSconce(wc, flank, fy, p, input.lamp, out);
     used.add(flank);
     count += 1;
   }
@@ -291,7 +285,7 @@ const emitFlankingSconces = (
 
 const placePropFocalDecor = (
   wc: WallSpan,
-  input: InteriorRoomInput,
+  input: WallInput,
   props: readonly InteriorPropSpec[],
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
@@ -307,7 +301,7 @@ const placePropFocalDecor = (
     if (cu === null) continue;
     if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
       if (finish?.hanging_rail) emitKitchenRack(wc, cu, fy, p, out);
-      else emitFocalTapestry(wc, cu, fy, p, input.style_dna, out);
+      else emitFocalTapestry(wc, cu, fy, p, input.art, out);
       used.add(cu);
     }
     sconces = emitFlankingSconces(
@@ -357,7 +351,7 @@ const emitWallFixtureAt = (
   wc: WallSpan,
   u: number,
   fy: number,
-  input: InteriorRoomInput,
+  input: WallInput,
   p: TileTuple,
   placedUtil: number,
   sconces: number,
@@ -377,25 +371,25 @@ const emitWallFixtureAt = (
     return 'other';
   }
   if (finish?.wall_lighting || (placedUtil > 0 && sconces === 0)) {
-    emitSconce(wc, u, fy, p, input.style_dna, out);
+    emitSconce(wc, u, fy, p, input.lamp, out);
     return 'sconce';
   }
   if (placedUtil === 0 && (wc.wall === 'north' || wc.wall === 'west')) {
-    emitFocalTapestry(wc, u, fy, p, input.style_dna, out);
+    emitFocalTapestry(wc, u, fy, p, input.art, out);
     return 'other';
   }
   if (sconces === 0) {
-    emitSconce(wc, u, fy, p, input.style_dna, out);
+    emitSconce(wc, u, fy, p, input.lamp, out);
     return 'sconce';
   }
   if (input.bounds_to[1] * U - fy < 56) return 'skip';
-  emitShelf(wc, u, fy + 38, p, input.style_dna, out);
+  emitShelf(wc, u, fy + 38, p, input.shelf, out);
   return 'other';
 };
 
 const placeWallFocalAndFlanks = (
   wc: WallSpan,
-  input: InteriorRoomInput,
+  input: WallInput,
   props: readonly InteriorPropSpec[],
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
@@ -431,6 +425,7 @@ const placeWallFocalAndFlanks = (
 
 /** Emits furniture-aware and program-driven wall composition (focal art, flanking sconces, utility racks). */
 export const emitWallDecor = (
+  catalog: StructureCatalog,
   walls: readonly WallSpan[],
   input: InteriorRoomInput,
   p: TileTuple,
@@ -440,8 +435,11 @@ export const emitWallDecor = (
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
   const out: SubVoxelBoxIR[] = [];
+  const { art, shelf } = catalog.furniture(input.style_dna.arch, input.room_id);
+  const { lamp } = catalog.mood(input.style_dna.mood, input.room_id);
+  const wallInput = { ...input, art, shelf, lamp };
   for (const wc of walls) {
-    placeWallFocalAndFlanks(wc, input, props, p, wallSkipCells, out);
+    placeWallFocalAndFlanks(wc, wallInput, props, p, wallSkipCells, out);
   }
   return out.map((box) => ({ ...box, fixture: 'mounted' }));
 };

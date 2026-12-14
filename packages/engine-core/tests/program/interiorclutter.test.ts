@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { furnitureFixture } from '../support/camera';
 import { socketModel } from '../support/facing';
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
@@ -13,8 +14,6 @@ import {
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 
-import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
-
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
 import { shellOf, snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
 
@@ -28,7 +27,7 @@ const makeRoom = (
   room_id: `room_${style_dna.arch}`,
   kind: 'tavern',
   style_dna,
-  architecture: resolveInteriorArchitecture(style_dna),
+  architecture: resolveInteriorArchitecture(testStructureCatalog, style_dna),
   bounds_from: [0, 0, 0],
   bounds_to: [12, 6, 12],
   openings: [
@@ -67,7 +66,7 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
     clear_path_cells: solved.circulation.clear_path_cells,
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
-  const sunShafts = generateInteriorSunShafts(solved.resolved_room);
+  const sunShafts = generateInteriorSunShafts(testStructureCatalog, solved.resolved_room);
   const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks, 'timber_room');
   const audit = evaluateInteriorAudit({
     room: solved.resolved_room,
@@ -225,7 +224,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       mood,
       organic: 0.2,
     };
-    const pal = moodEmissivePalette(mood);
+    const pal = testStructureCatalog.mood(mood, 'interiorclutter');
     seenLampColors.add(pal.lamp);
     seenEmberColors.add(pal.ember);
     const room = makeRoom(
