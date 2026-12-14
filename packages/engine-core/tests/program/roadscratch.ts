@@ -1,12 +1,15 @@
+type RoutedEntry = Parameters<typeof gradeSingleRoutedEntry>[1];
+type RoadRouteOptions = Parameters<
+  ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
+>[0];
 import {
   gradeSingleRoutedEntry,
   type RoadCompileCtx,
-  type RoutedEntry,
 } from '../../src/compiler/world/roadGradePass';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createRoadRepulsion } from '../../src/compiler/world/roadWaypoints';
-import { createRoadRouter, type RoadRouteOptions } from '../../src/compiler/world/astar';
+import { createRoadRouter } from '../../src/compiler/world/astar';
 import { compileRoadNetwork } from '../../src/compiler/world/layout';
 import { parseWorldSource } from '../../src/project/world';
 

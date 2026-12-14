@@ -8,7 +8,8 @@ import {
   renderSoundInspectSheet,
   type SoundProduct,
 } from '../../src';
-import { analyzeSoundProducts } from '../../src/auditMetrics';
+
+import { analyzeSoundProducts } from '../../src/soundVariants';
 
 // 1. Rich multi-layer audio impact passes >= 85.
 const craftedImpact = compileSoundSource(

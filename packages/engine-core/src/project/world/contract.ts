@@ -9,6 +9,7 @@ import type { SourceSpan } from '../source/contract';
 import type { WaterFoamStyle, WaterPresetId } from '../../../../../packages/library/sdk/spec/water';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { WorldZoneSpec } from './zone/contract';
+import { WORLD_FORT_KITS } from './fortKits';
 
 export const WORLD_LANDFORMS = [
   'continent',
@@ -77,9 +78,6 @@ export type TreeSpeciesId = (typeof TREE_SPECIES_IDS)[number];
  */
 export const NATURAL_PROP_FAMILIES = ['natural_boulder', 'deadfall', 'shrub_hedge'] as const;
 export type NaturalPropFamily = (typeof NATURAL_PROP_FAMILIES)[number];
-
-/** Fortification structures world forts stamp (bastion towers and road gatehouses). */
-export const WORLD_FORT_KITS = ['fort_bastion_tower', 'fort_gatehouse'] as const;
 
 /** Modular bridge kit structure alias of a bridge style (`bridge_<style>`). */
 export const bridgeKitAlias = (style: WorldBridgeStyle): `bridge_${WorldBridgeStyle}` =>

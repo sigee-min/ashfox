@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { bakeClip } from '../../src/animation/bake';
-import { computeVolumePreservingSquash } from '../../src/animation/combat';
+
+import { computeVolumePreservingSquash } from '../../src/animation/squash';
 import type { ClipSpec, Quat, RigSpec } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { compileGait } from '../../src/animation/gait';
-import { resolveFootLockTargets, solveTwoBoneIk } from '../../src/animation/ik';
+
+import { resolveFootLockTargets, solveTwoBoneIk } from '../../src/animation/footLock';
 import {
   IDENTITY_QUAT,
   mirrorQuatAcrossX,

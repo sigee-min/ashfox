@@ -1,4 +1,4 @@
-import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+import { horizonDrawBudget } from '../../src/audit/world/horizonBudget';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import assert from 'node:assert/strict';
 import { MeshoptDecoder } from 'meshoptimizer';

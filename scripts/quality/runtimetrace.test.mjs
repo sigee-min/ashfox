@@ -359,7 +359,8 @@ const traceFixture = (prHeadSha) => {
     cacheInputs: { 'node-nm': '^fixture$' },
     nightlyOnly: Object.keys(tiers.nightly).map(tierKey).sort(),
     selection: {
-      excluded: discoveredIds().filter(isStandard)
+      excluded: discoveredIds()
+        .filter(isStandard)
         .map(tierKey)
         .filter((key) => !key.startsWith('engine:'))
         .sort(),

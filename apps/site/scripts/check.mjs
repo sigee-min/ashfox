@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { siteMessages } from '../src/messages.mjs';
 import { defaultLocale, localeRegistry } from '../src/locales.mjs';
 import { walk } from './check/fs.mjs';
-import { checkRetiredTermsInSources } from './check/retiredTerms.mjs';
 import { checkHtmlPages, checkOutputArtifacts } from './check/htmlPages.mjs';
 import { checkCatalogAndStdlib, checkStudioRoutesAndSkills } from './check/catalog.mjs';
 import { checkHeroAndWorkspaces, checkReadmeShowcase } from './check/showcase.mjs';
@@ -23,7 +22,6 @@ const outputRoot = path.join(siteRoot, 'dist');
 const main = async () => {
   const failures = [];
   const htmlFiles = (await walk(outputRoot)).filter((file) => file.endsWith('.html'));
-  await checkRetiredTermsInSources(repositoryRoot, failures);
   const indexedCanonicalUrls = await checkHtmlPages(htmlFiles, outputRoot, failures);
   const outputFiles = await walk(outputRoot);
   await checkOutputArtifacts(outputRoot, outputFiles, indexedCanonicalUrls, failures);

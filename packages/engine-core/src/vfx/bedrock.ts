@@ -4,15 +4,14 @@ import { createCanonicalTextureRaster } from '../textures/textureRecipe/raster';
 import {
   VFX_UNIT_SCALE,
   type VfxBlendMode,
-  type VfxCurveEasing,
   type VfxEmitterSpec,
-  type VfxLifeStop,
   type VfxParticleShape,
   type VfxRecipe,
 } from './contract';
 import { resolveEmitterShape, type ResolvedEmitterShape } from './emitterShape';
 import { paletteRampStops } from './oklch';
-import { bakedParticleCount, emitterBirthWindow } from './particles';
+import { bakedParticleCount } from './particles';
+import { num, bedrockSpawnWindow, lifeCurveMolang } from './particleTiming';
 
 /**
  * Minecraft Bedrock `.particle.json` lowering. This module is the single authority for
@@ -59,15 +58,8 @@ export interface BedrockParticlePack {
 }
 
 const SPRITE_SIZE = 16;
-const MIN_SPAWN_WINDOW = 1 / 30;
 
 const safeToken = (value: string): string => value.toLowerCase().replace(/[^a-z0-9_]/g, '_');
-
-/** Stable Molang numeric literal (at most 6 decimals). */
-const num = (value: number): string => {
-  const rounded = Math.round(value * 1e6) / 1e6;
-  return Object.is(rounded, -0) ? '0' : String(rounded);
-};
 
 const bedrockMaterial = (
   blend: VfxBlendMode | undefined,
@@ -116,44 +108,6 @@ const synthesizeSprite = (shape: VfxParticleShape): Uint8Array => {
     }
   }
   return encodeCanonicalPng(createCanonicalTextureRaster(SPRITE_SIZE, SPRITE_SIZE, rgba));
-};
-
-/** Molang mirror of `applyEasing`; exhaustive so a new easing cannot silently lower as linear. */
-const easeExpr = (f: string, easing: VfxCurveEasing | undefined): string => {
-  const kind: VfxCurveEasing = easing ?? 'linear';
-  switch (kind) {
-    case 'linear':
-      return f;
-    case 'ease_out':
-      return `(1 - math.pow(1 - ${f}, 2))`;
-    case 'ease_in':
-      return `math.pow(${f}, 2)`;
-    case 'ease_in_out':
-      return `(${f} * ${f} * (3 - 2 * ${f}))`;
-    case 'snap':
-      return `math.pow(${f}, 0.38)`;
-    default: {
-      const unreachable: never = kind;
-      return unreachable;
-    }
-  }
-};
-
-/** Molang mirror of `evalScalarLifeCurve` over normalized particle age. */
-export const lifeCurveMolang = (stops: readonly VfxLifeStop<number>[]): string | number => {
-  if (stops.length === 0) return 1;
-  if (stops.length === 1) return stops[0]!.value;
-  const t = '(variable.particle_age / variable.particle_lifetime)';
-  let expr = num(stops[stops.length - 1]!.value);
-  for (let i = stops.length - 2; i >= 0; i -= 1) {
-    const a = stops[i]!;
-    const b = stops[i + 1]!;
-    const span = Math.max(1e-6, b.t - a.t);
-    const f = `math.clamp((${t} - ${num(a.t)}) / ${num(span)}, 0, 1)`;
-    const seg = `${num(a.value)} + ${num(b.value - a.value)} * ${easeExpr(f, b.easing ?? a.easing)}`;
-    expr = `${t} <= ${num(b.t)} ? (${seg}) : (${expr})`;
-  }
-  return `${t} <= ${num(stops[0]!.t)} ? ${num(stops[0]!.value)} : (${expr})`;
 };
 
 const scaleCurve = (curve: string | number, factor: number): string | number =>
@@ -260,13 +214,6 @@ const colorGradient = (emitter: VfxEmitterSpec, recipe: VfxRecipe): Record<strin
   }
   return gradient;
 };
-
-/**
- * Birth window of the baked simulation (`emitterBirthWindow`), widened to one frame so a
- * single-burst `start..start` window still spawns under a steady rate.
- */
-export const bedrockSpawnWindow = (emitter: VfxEmitterSpec): number =>
-  Math.max(MIN_SPAWN_WINDOW, emitterBirthWindow(emitter));
 
 /**
  * Activation over the emitter clock. A loop recipe evaluates its birth window in the loop phase

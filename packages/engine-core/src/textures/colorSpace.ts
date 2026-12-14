@@ -16,7 +16,7 @@ declare const srgbBrand: unique symbol;
 declare const linearBrand: unique symbol;
 
 /** sRGB-encoded 0..1 RGB, as authored by hand or read from a texture. */
-export type SrgbRgb = readonly [number, number, number] & { readonly [srgbBrand]: true };
+type SrgbRgb = readonly [number, number, number] & { readonly [srgbBrand]: true };
 /** Linear 0..1 RGB: an albedo or a dimensionless multiplier in linear light. */
 export type LinearRgb = readonly [number, number, number] & { readonly [linearBrand]: true };
 

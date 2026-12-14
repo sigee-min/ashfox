@@ -1,5 +1,6 @@
 import { literal } from '../support/blocks';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { testSurfaceCatalog } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import { compileTestModels } from '../support/propbundle';

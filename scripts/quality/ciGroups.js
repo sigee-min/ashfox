@@ -132,9 +132,7 @@ const BASE_GROUPS = Object.freeze({
   ],
 });
 
-const ARCH_FILES = q(
-  'architecture.js layout.js fitness.js repositoryPolicyGate.js moduleGraph.js',
-);
+const ARCH_FILES = q('architecture.js layout.js fitness.js repositoryPolicyGate.js moduleGraph.js');
 const CTX_FILES = q('workspaceContext.js astCache.js moduleGraph.js');
 const DC_BASE = [
   'scripts/config/tsconfig.deadcode.json',
@@ -209,9 +207,7 @@ const STATIC_INPUTS = Object.freeze({
     'README.md',
     ...M,
   ]),
-  'zeroLegacy:test': qf(
-    'zeroLegacy.js zeroLegacy.test.js retiredRegistry.js astCache.js',
-  ),
+  'zeroLegacy:test': qf('zeroLegacy.js zeroLegacy.test.js retiredRegistry.js astCache.js'),
   sdkParity: sdk(),
   'sdkParity:test': sdk('sdkParity.test.js'),
   'sdkParityEmitted:test': sdk('sdkParityEmitted.test.js'),

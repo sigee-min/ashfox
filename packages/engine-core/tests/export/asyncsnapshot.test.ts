@@ -7,7 +7,8 @@ import {
 import { verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { BlobResolutionError, type BinaryExportFile } from '../../src/export/contract';
-import { validateResolvedTexture } from '../../src/export/targets/gltf/material/textures';
+
+import { validateResolvedTexture } from '../../src/export/targets/gltf/material/textureValidation';
 import type { AssetProject } from '../../src/project/asset';
 import { snapshotAssetProject } from '../../src/export/pipeline/projectSnapshot';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';

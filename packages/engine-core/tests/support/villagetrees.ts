@@ -2,7 +2,8 @@ import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
 import { assertBeaconGeometry } from './beaconglb';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import {
   distSegmentToPlacementBox,

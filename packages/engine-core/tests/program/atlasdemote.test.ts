@@ -3,10 +3,8 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
-import {
-  packStructureBatches,
-  structureTileTextureId,
-} from '../../src/compiler/structure/mesh/atlas';
+import { packStructureBatches } from '../../src/compiler/structure/mesh/atlas';
+import { structureTileTextureId } from '../../src/compiler/structure/mesh/atlasLayers';
 import {
   appendDemotedFullBatch,
   countMultiQuadSavings,

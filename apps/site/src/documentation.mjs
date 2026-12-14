@@ -286,4 +286,3 @@ export const loadDocumentation = async (docsRoot, locale = defaultLocale) => {
     ),
   );
 };
-

@@ -1,4 +1,4 @@
-import { PAGE_SIZE,pageCount,pageWindow } from './pagination.js';
+import { PAGE_SIZE, pageCount, pageWindow } from './pagination.js';
 const fill = (template, values) =>
   Object.entries(values).reduce(
     (text, [key, value]) => text.replaceAll(`{${key}}`, String(value)),

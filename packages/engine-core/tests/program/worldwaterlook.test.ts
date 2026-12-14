@@ -3,8 +3,8 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {
   compileWaterBodyPrimitives,
   splitWaterBuffersByBody,
-  waterPlanarUvs,
 } from '../../src/export/targets/gltf/world/worldWaterLook';
+import { waterPlanarUvs } from '../../src/export/targets/gltf/world/waterUv';
 import { waterSpec } from '../support/defaults';
 import type { WorldProduct, WorldRiver, WorldLake } from '../../src/compiler/world/contract';
 import {

@@ -37,19 +37,7 @@ export interface SoundMetrics {
   readonly envelope: readonly number[];
 }
 
-type VariantMetrics = Omit<SoundMetrics, 'variantDistinctness'>;
-
-export interface AnalyzedVariant {
-  readonly product: SoundProduct;
-  readonly metrics: VariantMetrics;
-}
-
-export interface SoundAnalysis extends SoundMetrics {
-  readonly products: readonly SoundProduct[];
-  readonly mono: Float64Array;
-  readonly spectrogram: readonly Float64Array[];
-  readonly variants: readonly AnalyzedVariant[];
-}
+export type VariantMetrics = Omit<SoundMetrics, 'variantDistinctness'>;
 
 const readPcmSample = (view: DataView, index: number): number =>
   view.getInt16(44 + index * 2, true) / 32767;
@@ -70,7 +58,7 @@ const decodeInterleavedStereo = (wav: Uint8Array) => {
   return { left, right, mono };
 };
 
-export const decodeWavMono = (wav: Uint8Array, channels: 1 | 2): Float64Array => {
+const decodeWavMono = (wav: Uint8Array, channels: 1 | 2): Float64Array => {
   if (channels === 2) return decodeInterleavedStereo(wav).mono;
   const frames = Math.floor((wav.length - 44) / 2);
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
@@ -260,17 +248,6 @@ const computeEnvelopeStats = (
   };
 };
 
-const measureVariantDelta = (a: Float64Array, b: Float64Array): number => {
-  const len = Math.min(a.length, b.length);
-  let diffSq = 0,
-    energy = 0;
-  for (let i = 0; i < len; i += 1) {
-    diffSq += (a[i]! - b[i]!) ** 2;
-    energy += a[i]! * a[i]! + b[i]! * b[i]!;
-  }
-  return energy > 1e-12 ? Math.sqrt(diffSq / energy) : 0;
-};
-
 export const analyzeSingleProduct = (
   product: SoundProduct,
 ): VariantMetrics & {
@@ -301,29 +278,5 @@ export const analyzeSingleProduct = (
     loopSeamJump: product.rms > 1e-6 ? product.seamDelta / Math.max(0.15, product.peak) : 0,
     mono,
     spectrogram: frames,
-  };
-};
-
-export const analyzeSoundProducts = (products: readonly SoundProduct[]): SoundAnalysis => {
-  const primary = products[0]!;
-  const { mono, spectrogram, ...primaryMetrics } = analyzeSingleProduct(primary);
-  let sumDelta = 0;
-  const variants = products.map((product, index): AnalyzedVariant => {
-    if (index === 0) return { product, metrics: primaryMetrics };
-    const {
-      mono: variantMono,
-      spectrogram: _spectrogram,
-      ...metrics
-    } = analyzeSingleProduct(product);
-    sumDelta += measureVariantDelta(mono, variantMono);
-    return { product, metrics };
-  });
-  return {
-    ...primaryMetrics,
-    spectrogram,
-    variantDistinctness: variants.length < 2 ? 1 : sumDelta / (variants.length - 1),
-    products,
-    mono,
-    variants,
   };
 };

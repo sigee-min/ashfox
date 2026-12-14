@@ -1,12 +1,14 @@
 import { testSurfaceCatalog } from '../support/look';
 import { testAtlas } from '../support/atlas';
-import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+
+import { horizonDrawBudget } from '../../src/audit/world/horizonBudget';
 import assert from 'node:assert/strict';
 import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 import { DEFAULT_ASHFOX_SETTINGS, buildWorldGltfBundle, parseWorldSource } from '../../src';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { compileWithStdLook } from '../support/look';
 import { readGlbWaterVertices } from '../support/winding';
 

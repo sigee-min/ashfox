@@ -2,7 +2,8 @@ import { house, checkHouseTextures } from './placementhouse';
 import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src';
-import { checkWorldChunkByteBudget, MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
 import {
   type WorldBoxCollider,
   type WorldCompiledPlacement,
@@ -333,7 +334,7 @@ assert.throws(
   /pinned_y cell.*floating/,
 );
 
-import { worldFixtures } from '../../src/compiler/world/compileCatalogs';
+import { worldFixtures } from '../../src/compiler/world/fixtures';
 import { groundGeometry } from '../../src/compiler/world/placementFacts';
 {
   const file = 'custom.ashfox';

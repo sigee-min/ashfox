@@ -8,7 +8,8 @@ import type { LocalBoxSpec } from '../mesh/subvoxelBox';
 import { OUTWARD, isChimneyBrickTile } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { DIR_BIT, emitTrimBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
-import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
+import { type TrimProfile } from './trimProfile';
+import { resolveTrimProfileAt } from './roomTrim';
 
 const isEmissiveCrownTile = (tileId: string): boolean =>
   tileId === 'scifi_led_cyan' ||

@@ -22,11 +22,8 @@ import {
   type ChunkLeafVolume,
 } from '../../src/export/targets/gltf/world/worldLeafVolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import {
-  placeTreeOffset,
-  planTreeStamp,
-  type TreeStampPlan,
-} from '../../src/compiler/world/worldTreePlan';
+import { placeTreeOffset } from '../../src/compiler/world/worldTreePlan';
+import { planTreeStamp, type TreeStampPlan } from '../../src/compiler/world/treeStamp';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';

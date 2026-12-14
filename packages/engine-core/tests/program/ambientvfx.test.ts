@@ -18,6 +18,7 @@ import { compileBiomesAndSplatmap } from '../../src/compiler/world/biome';
 import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import { WORLD_CLIMATES } from '../../src/project/world/contract';
 import { testWorldAmbience, testWorldAmbient } from '../support/look';
+
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';

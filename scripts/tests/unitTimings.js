@@ -35,16 +35,17 @@ const median = (values) => {
 };
 
 // A cold suite has no median. Keep its estimate independent of discovery order.
-const seedFor = (suites,suite) => {
- const units=suites[suite]??{};
- const values=Object.values(units);
- if(values.some(ms=>!Number.isFinite(ms)||ms<=0))throw new Error('Invalid timing seed: '+suite);
- const fallback=values.length ? median(values) : 1000;
- return id=>units[id]??fallback;
+const seedFor = (suites, suite) => {
+  const units = suites[suite] ?? {};
+  const values = Object.values(units);
+  if (values.some((ms) => !Number.isFinite(ms) || ms <= 0))
+    throw new Error('Invalid timing seed: ' + suite);
+  const fallback = values.length ? median(values) : 1000;
+  return (id) => units[id] ?? fallback;
 };
 const timingWeight = (suite, manifest = readTimingManifest(process.env.ASHFOX_CI_TIMINGS)) => {
- const weight=seedFor(manifest.suites,suite);
- return file=>weight(repoRelative(file));
+  const weight = seedFor(manifest.suites, suite);
+  return (file) => weight(repoRelative(file));
 };
 
 /**
@@ -137,5 +138,6 @@ module.exports = Object.freeze({
   readTimingManifest,
   repoRelative,
   timingManifest,
-  timingWeight,seedFor,
+  timingWeight,
+  seedFor,
 });

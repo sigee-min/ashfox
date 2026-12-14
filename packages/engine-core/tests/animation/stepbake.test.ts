@@ -11,8 +11,8 @@ import { bakeClip } from '../../src/animation/bake';
 import {
   analyzeGltfClip,
   analyzeGltfClipAdaptations,
-  gltfMixedStepPreTime,
 } from '../../src/animation/capability/gltfExport';
+import { gltfMixedStepPreTime } from '../../src/animation/capability/stepTime';
 import type { ClipSpec } from '../../src/animation/contract';
 import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';

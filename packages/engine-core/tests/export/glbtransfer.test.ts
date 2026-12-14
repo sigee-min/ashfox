@@ -13,7 +13,8 @@ import type { ExportBundle } from '../../src/export/contract';
 import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { createGltfBundle, glbBundleContent } from '../../src/export/targets/gltf/bundle';
-import { buildGltf } from '../../src/export/targets/gltf/exporter';
+
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { buildGlb, parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { testStructureSource } from '../support/structuresource';

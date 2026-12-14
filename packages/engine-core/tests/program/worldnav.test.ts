@@ -1,3 +1,4 @@
+type RoutedEntry = Parameters<typeof gradeSingleRoutedEntry>[1];
 import { indexRoadBridges, indexBridgeReach } from '../../src/compiler/world/roadBridges';
 import { verifyRoadRouting } from './roadrouting';
 import { verifyRoadScratch, measureGrading } from './roadscratch';
@@ -15,7 +16,10 @@ import type {
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';
 import { compileNavGraph, encodeChunkNavBin } from '../../src/compiler/world/navGraph';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { type RoadCompileCtx, type RoutedEntry } from '../../src/compiler/world/roadGradePass';
+import {
+  type RoadCompileCtx,
+  type gradeSingleRoutedEntry,
+} from '../../src/compiler/world/roadGradePass';
 import {
   isPointInOpenWater,
   isWalkableLink,

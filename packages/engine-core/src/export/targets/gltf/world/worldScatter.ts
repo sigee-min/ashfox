@@ -4,15 +4,16 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { computeOrthogonalTangents } from '../mesh/tangent';
-import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './worldChunk';
+
+import { CHUNK_ATLAS_TEXTURE_INDICES, type ChunkAtlasTextureIndices } from './terrainMaterial';
 import type { PropGeometry } from './worldModelProp';
 import {
   collectStandingProps,
   isInstancedWorldProp,
   resolvePlacedPropBundle,
-  type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
+import { type CompiledPropModels } from './propBundle';
 
 export {
   collectStandingProps,

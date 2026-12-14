@@ -23,7 +23,8 @@ import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { placedBox } from '../../src/compiler/world/lightEnclosure';
-import { collectStructureLighting } from '../../src/compiler/world/worldState';
+
+import { collectStructureLighting } from '../../src/compiler/world/structureLights';
 import { assertLightingRuntime, assertDistrictLighting } from '../support/worldlighting';
 
 const placements = ([0, 90, 180, 270] as const).map((facingDeg, i) => ({

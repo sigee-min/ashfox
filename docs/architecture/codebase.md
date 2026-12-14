@@ -145,4 +145,3 @@ Composition and nominal contracts are the reuse model. Classes, inheritance,
 mixins, structural subtyping, general generics, runtime imports, mutable
 registries, implicit index resolution, wildcard imports, and target-specific
 source branches are not part of Ashfox.
-

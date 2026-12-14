@@ -9,7 +9,7 @@ import { worldGridIndex, isWaterCell } from './walkability';
 import { crossesSolid, smoothLegToSpline } from './roadSpline';
 import { sampleTunnelElevAt, tryPickTunnelShortcut, type TunnelShortcutEdge } from './tunnelRoute';
 
-export interface RoadRouteOptions {
+interface RoadRouteOptions {
   readonly name: string;
   readonly kind: 'road' | 'route';
   readonly routeKind?: WorldRouteKind;

@@ -5,11 +5,7 @@ const { readJson } = require('../shared');
 const { getSourceAst } = require('./astCache');
 const { readDevelopmentManifest } = require('./manifest');
 const { compareText } = require('../shared');
-const {
-  ownerCodeFiles,
-  ownerContractViolations,
-  testLayoutViolations,
-} = require('./layout');
+const { ownerCodeFiles, ownerContractViolations, testLayoutViolations } = require('./layout');
 const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./moduleGraph');
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
@@ -66,7 +62,6 @@ const ownerWorkspaces = architecturePolicy.workspaceSourceScopes.flatMap(workspa
 const maxFunctionLines = qualityPolicy.maxFunctionLines;
 
 const relativePath = (file) => path.relative(repoRoot, file).replace(/\\/g, '/');
-
 
 const functionName = (node, sourceFile) => {
   if (node.name) return node.name.getText(sourceFile);
@@ -294,7 +289,7 @@ const main = () => {
   const findings = collectArchitectureFindings();
   if (Object.values(findings).every((items) => items.length === 0)) {
     console.log(
-        `ashfox architecture gate ok: functions <= ${maxFunctionLines}, unsafe type escapes 0, cycles 0, ` +
+      `ashfox architecture gate ok: functions <= ${maxFunctionLines}, unsafe type escapes 0, cycles 0, ` +
         'layer direction and workspace ' +
         'manifests valid',
     );

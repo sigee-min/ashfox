@@ -1,9 +1,7 @@
+type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[0];
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import {
-  evaluateInteriorAudit,
-  type InteriorAuditInput,
-} from '../../src/compiler/structure/interior/audit';
+import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
   InteriorRoomInput,
   InteriorSubVoxelIR,
@@ -16,11 +14,12 @@ import {
 } from '../../src/compiler/structure/interior/contactAo';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
+
 import {
-  defaultSunShaftConfig,
   generateInteriorSunShafts,
   generateTranslucentWindowPanes,
-} from '../../src/compiler/structure/interior/sunShaft';
+} from '../../src/compiler/structure/interior/windowLight';
+import { defaultSunShaftConfig } from '../../src/compiler/structure/interior/sunShaft';
 import { northForwardInstanceYaw } from '../../src/compiler/structure/gridQuery';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom } from '../support/interior';

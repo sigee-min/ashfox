@@ -1,6 +1,7 @@
 import type { SpriteGrain, SpriteShade } from '../../project/sprite/contract';
 import { evaluatePattern, type PatternSample, type PreparedPattern } from './patterns';
-import { sampleRampLut, type RampLut } from './ramp';
+import { sampleRampLut } from './ramp';
+import { type RampLut } from './rampLut';
 import { evaluateMaterialShade, finalTone, grainDelta, type PreparedShadeLight } from './shade';
 
 export interface PixelPaintContext {

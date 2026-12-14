@@ -18,7 +18,7 @@ export interface RoadWater {
   readonly floodFloor?: Float32Array;
 }
 
-export interface RoutedEntry extends RoadPath {
+interface RoutedEntry extends RoadPath {
   readonly waypoints: readonly Xz[];
   readonly pts2d: readonly Xz[];
   readonly blocked: (index: number) => boolean;

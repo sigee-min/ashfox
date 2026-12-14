@@ -12,10 +12,8 @@ import {
 } from '../../../../apps/cli/tests/integration/support/worldparallel';
 import { prepareDirectoryWorld } from './directoryworld';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import {
-  buildChunkLods,
-  chunkTerrainSeal,
-} from '../../src/export/targets/gltf/world/worldChunkGlb';
+
+import { buildChunkLods, chunkTerrainSeal } from '../../src/export/targets/gltf/world/chunkLods';
 import { worldChunkFile } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';
 import {

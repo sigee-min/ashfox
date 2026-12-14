@@ -11,14 +11,13 @@ import { GltfBinaryWriter } from '../mesh/binary';
 import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { quantizeGltfDocument } from '../mesh/quantize';
-import { chunkLodBlockSizes, chunkLodSteps } from './worldBorder';
 import {
-  CHUNK_ATLAS_TEXTURE_INDICES,
   buildChunkGltfDoc,
   buildChunkMaterials,
   buildWorldWindowMaterial,
   chunkTextureSlotLayout,
 } from './worldChunk';
+import { CHUNK_ATLAS_TEXTURE_INDICES } from './terrainMaterial';
 import {
   hasValidUv1,
   pushChunkLodMesh,
@@ -28,16 +27,8 @@ import {
 import { MODERN_WINDOW_TONES, worldWindowNight } from './worldWindowLod';
 import { buildFloraMaterial } from './worldFlora';
 import { buildTreeLeafBlockMaterial } from './worldLeafBlocks';
-import { measureChunkBoundsFromLods, worldLodDistances } from './worldLodRing';
-import { preparedRegion } from './worldRegionCache';
-import { skirtNeighbours } from './worldSkirts';
-import {
-  buildVoxelRegionMesh,
-  finePipeline,
-  coarsePipeline,
-  type VoxelRegionMesh,
-} from './worldMesh';
-import type { ChunkTerrainSeal } from './worldSeal';
+import { measureChunkBoundsFromLods } from './worldLodRing';
+import { type VoxelRegionMesh } from './worldMesh';
 import {
   buildScatterEmissiveMaterial,
   buildScatterMaterial,
@@ -52,6 +43,7 @@ import {
   splitWaterBuffersByBody,
   type WaterBodySlice,
 } from './worldWaterLook';
+import { buildChunkLods, chunkTerrainSeal } from './chunkLods';
 
 const FLORA_CULL_DISTANCE_M = 132;
 
@@ -144,56 +136,6 @@ const attachChunkLodHierarchy = (
     children,
     tierNodes: [lod0Node, lod1Node, lod2Node],
   };
-};
-
-export const buildChunkLods = (
-  product: WorldProduct,
-  originX: number,
-  originZ: number,
-  settings: AshfoxSettingsOverride | undefined,
-  lightBake: boolean,
-) => {
-  const hf = product.heightfield;
-  const [blocks, steps] = [chunkLodBlockSizes(hf), chunkLodSteps(hf)];
-  const downsample = (k: 1 | 2) => ({
-    mode: 'ceilMax' as const,
-    layerM: blocks[k],
-    baseStepM: blocks[0],
-  });
-  const cells = (k: number) => Math.round(hf.chunkSize / steps[k]!);
-  const pipelines = [
-    finePipeline(product, cells(0), steps[0]!),
-    coarsePipeline(product, cells(1), steps[1]!, downsample(1)),
-    coarsePipeline(product, cells(2), steps[2]!, downsample(2)),
-  ];
-  const neighbours = skirtNeighbours(product, originX, originZ, (x, z) =>
-    pipelines.map((pipeline) => preparedRegion(product, pipeline, x, z).vol),
-  );
-  const lod0 = buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[0], {
-    settings,
-    lightBake,
-    skirtNeighbours: neighbours,
-  });
-  const coarse = (k: 1 | 2) =>
-    buildVoxelRegionMesh(product, originX, originZ, hf.chunkSize, steps[k], {
-      downsample: downsample(k),
-      settings,
-      lightBake,
-      skyExposureSampler: lod0.skyExposureSampler,
-      skirtNeighbours: neighbours,
-    });
-  return {
-    lod0,
-    lod1: coarse(1),
-    lod2: coarse(2),
-    distances: worldLodDistances(hf),
-  };
-};
-
-export const chunkTerrainSeal = (lods: ReturnType<typeof buildChunkLods>): ChunkTerrainSeal => {
-  const [fine, mid, coarse] = [lods.lod0.seal, lods.lod1.seal, lods.lod2.seal];
-  if (!fine || !mid || !coarse) throw new Error('Missing emitted chunk terrain seal evidence');
-  return [fine, mid, coarse];
 };
 
 const allocateToneMaterials = (

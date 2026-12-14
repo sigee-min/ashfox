@@ -1,14 +1,11 @@
+const DEFAULT_UV_INSET_TEXELS = 1 / 16;
 import assert from 'node:assert/strict';
 
 import { compiledModelToProjectDocument, type PlaneNode } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { packCharts } from '../../src/compiler/program/asset/texture/pack';
 import { AUTO_ATLAS_GUTTER_PX } from '../../src/textures/atlas/contract';
-import {
-  DEFAULT_UV_INSET_TEXELS,
-  insetChartUvs,
-  remapUvsByRect,
-} from '../../src/export/targets/gltf/material/atlasPack';
+import { insetChartUvs, remapUvsByRect } from '../../src/export/targets/gltf/material/atlasPack';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfCubePrimitiveData } from '../../src/export/targets/gltf/mesh/cube';
 import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';

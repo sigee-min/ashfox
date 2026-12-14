@@ -22,10 +22,10 @@ import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
 import { MAX_STRUCTURE_DIM } from '../../src/project/structure/contract';
 import {
-  MAX_HEADER_DEPTH,
   TrimProfileRegistry,
   resolveTrimProfile,
 } from '../../src/compiler/structure/trim/trimProfile';
+const MAX_HEADER_DEPTH = 8;
 import { DIR_BIT, emitStructureTrimBox } from '../../src/compiler/structure/trim/trimEaves';
 import type { StructureGrid, StructureLightingField } from '../../src/compiler/structure/contract';
 const REPO_ROOT = path.resolve(__dirname, '../../../..');

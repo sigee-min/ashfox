@@ -1,3 +1,4 @@
+import { computeOrganicTransform } from '../../src/compiler/structure/interior/propsGeo';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -19,10 +20,7 @@ import {
   type StyleDna,
   type SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import {
-  compileInteriorProp,
-  computeOrganicTransform,
-} from '../../src/compiler/structure/interior/props';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import {
   diningChairPoses,
   snapRotateFacing,

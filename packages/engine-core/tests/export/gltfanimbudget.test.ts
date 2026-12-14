@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 
 import type { Quat } from '../../src/animation/contract';
-import { dotQuat, slerpQuat } from '../../src/animation/quat';
+import { slerpQuat } from '../../src/animation/quat';
+import { dotQuat } from '../../src/animation/quatProduct';
 import { ProjectExportError } from '../../src/export/contract';
+import { decimateLinearSamples } from '../../src/export/targets/gltf/animation/animDecimate';
 import {
-  decimateLinearSamples,
   MAX_QUAT_CHORD_RADIANS,
   ROTATION_ERROR_RADIANS,
   SCALE_ERROR,
   TRANSLATION_ERROR,
-} from '../../src/export/targets/gltf/animation/animDecimate';
+} from '../../src/export/targets/gltf/animation/animationTolerance';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 import type { TransformChannel } from '../../src/model';
 import type { TransformChannelProperty } from '../../src/model/motion';

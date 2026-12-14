@@ -1,14 +1,17 @@
 import { stateKey } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import { fixture } from '../support/trimprobe';
-import { collectStructureLighting } from '../../src/compiler/world/worldState';
+
+import { collectStructureLighting } from '../../src/compiler/world/structureLights';
+
 import { compileWorldLife } from '../../src/compiler/world/village/life';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { roomFrameBox, placedBox } from '../../src/compiler/world/lightEnclosure';
 import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';

@@ -14,4 +14,3 @@ export const catalogFilePath = (entry) => {
   }
   return pathname.slice(prefix.length);
 };
-

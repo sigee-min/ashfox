@@ -1,7 +1,8 @@
 import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { boulevardProbe } from '../support/highrise';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
 import type {
   WorldCompiledSettlement,
   WorldProduct,

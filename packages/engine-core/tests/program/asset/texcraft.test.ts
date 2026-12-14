@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
 import { rasterizeCanonicalTexture } from '../../../src';
 import { compileDirectoryWorkspace } from '../../support/camera';
-import {
-  RAMP_PRESETS,
-  expandRampFive,
-  generateHueShiftedRamp,
-  hexToOklch,
-  relativeLuminance,
-} from '../../../src/textures/oklch';
+import { RAMP_PRESETS, hexToOklch, relativeLuminance } from '../../../src/textures/oklch';
+import { expandRampFive, generateHueShiftedRamp } from '../../../src/textures/paletteRamp';
 
 const workspaceConfig = (): string =>
   JSON.stringify({

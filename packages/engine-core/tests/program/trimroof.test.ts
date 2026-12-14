@@ -1,6 +1,7 @@
 import { literal } from '../support/blocks';
 import { cell } from '../support/blocks';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { testSurfaceCatalog } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -21,12 +22,12 @@ import {
 } from '../../src/index';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
-import {
-  inferArchFromGridStates,
-  resolveTrimProfile,
-} from '../../src/compiler/structure/trim/trimProfile';
+
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
+import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
+import { inferArchFromGridStates } from '../../src/compiler/structure/trim/trimProfile';
 import { assertPublicTrimProfile } from '../support/trimregistry';
 import { testStructureSource } from '../support/structuresource';
 

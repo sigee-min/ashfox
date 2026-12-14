@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import {
-  fifoCacheMissRatio,
   optimizeVertexCache,
   remapVertexAttribute,
-  tipsifyTriangles,
   vertexFetchRemap,
 } from '../../src/export/targets/gltf/mesh/vertexCache';
-import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/vertexLayout';
+import {
+  fifoCacheMissRatio,
+  tipsifyTriangles,
+} from '../../src/export/targets/gltf/mesh/triangleOrder';
+
+import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/weightBytes';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { compileSoundSource, evaluateSoundQuality, formatSoundGateFailure } from '../../src';
 import { PARTICLE_TEXTURES } from '../../src/contract';
-import { analyzeSoundProducts } from '../../src/auditMetrics';
+
+import { analyzeSoundProducts } from '../../src/soundVariants';
 import { createParticles } from '../../src/particles';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';

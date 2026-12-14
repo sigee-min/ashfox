@@ -1,9 +1,9 @@
+const ASSET_EXACT_INTEGER_BITS = 512;
 import assert from 'node:assert/strict';
 import { evaluateAssetCall } from '../../../src/compiler/program/asset/value/call';
 import { compileAssetExpression } from '../../../src/compiler/program/asset/value/compile';
 import {
   assetNumberValue,
-  ASSET_EXACT_INTEGER_BITS,
   AssetValueNumericLimitError,
   assetExactNumber,
   isAssetExactNumberWithinBudget,

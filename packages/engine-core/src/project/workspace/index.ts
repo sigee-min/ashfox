@@ -35,5 +35,5 @@ export {
 export { readWorkspaceLock } from './lockSchema';
 export { readWorkspaceManifest } from './schema';
 
-export { resolveWorkspaceEntry } from './graph';
+export { resolveWorkspaceEntry } from './entryProjection';
 export type { WorkspaceEntrySelector } from './graph/contract';

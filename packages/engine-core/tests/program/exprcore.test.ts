@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 
 import {
   ARITHMETIC_PRECEDENCE,
-  BINARY_PRECEDENCE,
   parseBinaryExpr,
   tryParseBinaryExpr,
 } from '../../src/project/program/syntax/exprCore';
@@ -33,7 +32,7 @@ const parseWith = (
   const spec = {
     current: () => tokens[index],
     take: () => tokens[index++]!,
-    precedence: options.precedence ?? BINARY_PRECEDENCE,
+    ...options,
     withDepth: <R>(_op: unknown, fn: () => R): R => {
       depthLog += 1;
       maxDepthBalance = Math.max(maxDepthBalance, depthLog);

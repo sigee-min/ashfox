@@ -1,3 +1,4 @@
+const LEAF_TILE_PX = 16;
 import { testTable } from '../support/atlas';
 import { leafPixels } from '../support/recipes';
 import assert from 'node:assert/strict';
@@ -9,7 +10,6 @@ import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldM
 import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { LEAF_SPECIES_IDS, type LeafBlockSpecies } from '../support/species';
-import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 import { testPropModels } from '../support/propbundle';

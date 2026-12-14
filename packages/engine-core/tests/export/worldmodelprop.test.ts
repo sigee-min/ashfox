@@ -21,11 +21,10 @@ import {
   STD_FILES,
 } from './worldproviders';
 import { compileDirectoryWorkspace } from '../support/camera';
-import {
-  WORLD_PROP_CATALOG,
-  type WorldPropAsset,
-} from '../../src/compiler/world/village/propCatalog';
-import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { type WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
+
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { isWorldPropAsset } from '../../src/project/world/propIds';
 import type { ProjectForwardDirection, Vec3 } from '../../src/model/identity';
 import { assertValidPropGeometry, compileTestModels } from '../support/propbundle';
@@ -304,7 +303,7 @@ const vertexCount = (bundle: ModelPropBundle): number =>
 const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void => {
   const [minX, minY, minZ] = bundle.bounds.min;
   const [maxX, , maxZ] = bundle.bounds.max;
-  const [halfAcross, halfDeep] = WORLD_PROP_CATALOG[name].half;
+  const [halfAcross, halfDeep] = STANDARD_FIXTURES[name].half;
   assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
   assert.ok(
     minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
@@ -314,7 +313,7 @@ const assertFootprintFit = (name: WorldPropAsset, bundle: ModelPropBundle): void
     minZ >= -halfDeep - EPS && maxZ <= halfDeep + EPS,
     `${name}: Z [${minZ}, ${maxZ}]m exceeds +-${halfDeep}m`,
   );
-  const solidM: number | undefined = (WORLD_PROP_CATALOG[name] as { readonly solidM?: number })
+  const solidM: number | undefined = (STANDARD_FIXTURES[name] as { readonly solidM?: number })
     .solidM;
   if (solidM !== undefined) {
     assert.ok(bundle.bounds.size[1] <= solidM + EPS, `${name}: taller than ${solidM}m`);
@@ -363,7 +362,7 @@ const fixtureWorldPropIds = (): ReadonlySet<WorldPropAsset> => {
 };
 
 // 6. Coverage: the native fixture catalog provides every prop, including all fixture references.
-const catalogAssets = Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[];
+const catalogAssets = Object.keys(STANDARD_FIXTURES) as WorldPropAsset[];
 const everyProp = compileFixtureModels(catalogAssets);
 const uncovered = [...fixtureWorldPropIds()].filter((id) => !everyProp.has(id)).sort();
 assert.deepEqual(uncovered, [], 'All fixture prop IDs must have compiled fixture models');
@@ -382,7 +381,7 @@ for (const name of catalogAssets) {
   assertValidPropGeometry(`${name}.scatter`, adapted.solid);
   assert.equal(resolvePropBundle(name, everyProp), adapted, `${name}: scatter WeakMap cache hit`);
   const mount = (
-    WORLD_PROP_CATALOG[name] as {
+    STANDARD_FIXTURES[name] as {
       readonly mountHeightM?: readonly [number, number];
     }
   ).mountHeightM;

@@ -119,9 +119,9 @@ assert.deepEqual(
     ['capture', 'tree', 1000, false],
   ],
 );
-const cold=buildTestUnits(lists,{suites:{}},groups,new Set());
-assert.ok(cold.every(u=>u.rank===1000));
-assert.deepEqual(cold,buildTestUnits(lists,{suites:{}},groups,new Set()));
+const cold = buildTestUnits(lists, { suites: {} }, groups, new Set());
+assert.ok(cold.every((u) => u.rank === 1000));
+assert.deepEqual(cold, buildTestUnits(lists, { suites: {} }, groups, new Set()));
 // LPT packs every unit into exactly one job; unaffected tracks contribute nothing.
 const noVolatile = new Set();
 const packed = packTestJobs(units, TESTS, noVolatile);

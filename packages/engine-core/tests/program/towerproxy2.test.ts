@@ -1,5 +1,6 @@
 import { assertTowerDraw } from '../support/towerdraw';
-import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+
+import { horizonDrawBudget } from '../../src/audit/world/horizonBudget';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import assert from 'node:assert/strict';

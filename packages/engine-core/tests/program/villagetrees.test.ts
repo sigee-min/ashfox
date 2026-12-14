@@ -13,14 +13,16 @@ import {
   type StreetOrCourtyardSpeciesId,
 } from '../../src/compiler/world/treeCatalog';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { WORLD_PROP_CATALOG, isWorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { isWorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import { streetTreeSiteViolation } from '../../src/compiler/world/village/streetTreeSite';
 import {
   VILLAGE_TREE_DENSITY,
   villageTreeSpaceOf,
 } from '../../src/compiler/world/village/villageTrees';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
+
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';
@@ -243,7 +245,7 @@ assert.ok(
 
 // 3. The micro-voxel street tree prop is gone; boulevards plant real `urban_street_tree`s.
 assert.equal(isWorldPropAsset('street_tree_grate'), false);
-assert.ok(!Object.keys(WORLD_PROP_CATALOG).some((k) => /(^|_)tree(_|$)/.test(k)), 'no prop tree');
+assert.ok(!Object.keys(STANDARD_FIXTURES).some((k) => /(^|_)tree(_|$)/.test(k)), 'no prop tree');
 const metro = transitGrid();
 const cbd = transitGrid(48);
 const street = TREE_SCALE_TIERS.street;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
-import { analyzeGltfClip, gltfMixedStepPreTime } from '../../src/animation/capability/gltfExport';
+import { analyzeGltfClip } from '../../src/animation/capability/gltfExport';
+import { gltfMixedStepPreTime } from '../../src/animation/capability/stepTime';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';

@@ -6,7 +6,8 @@ import { GAME_WIRE_LIMITS } from '../../src/sdk/gameManifest';
 import { readGameAssetManifest } from '../../../asset-build/src/packs/game/read';
 
 const STREAM_MIN_SECONDS = GAME_WIRE_LIMITS.soundStreamMinSeconds;
-import { verifyOggStream } from '../../../asset-build/src/node/verifyAssets';
+
+import { verifyOggStream } from '../../../asset-build/src/node/oggStream';
 
 // Game-pack audio delivery: short one-shots preload, loops and long tracks
 // stream, and streamed variants inside a wav pack are transcoded to OGG.

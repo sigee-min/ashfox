@@ -9,11 +9,8 @@ import {
 } from '../../src/compiler/world/naturalCatalog';
 import { TREE_SPECIES_IDS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  WORLD_BRIDGE_STYLES,
-  WORLD_FORT_KITS,
-  bridgeKitAlias,
-} from '../../src/project/world/contract';
+import { WORLD_BRIDGE_STYLES, bridgeKitAlias } from '../../src/project/world/contract';
+import { WORLD_FORT_KITS } from '../../src/project/world/fortKits';
 import { loadStdLibsCached } from './stdlibs';
 
 let cached: TestStampCatalog | undefined;

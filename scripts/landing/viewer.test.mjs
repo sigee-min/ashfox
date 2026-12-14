@@ -32,7 +32,6 @@ try {
     THREE,
     collectGltfExpressionVariants,
     resetGltfExpressionVariants,
-    resolveGltfExpressionVariant,
     loadModelGlbScene,
     createGroundContactShadow,
     createMotionController,
@@ -50,7 +49,6 @@ try {
       export {
         collectGltfExpressionVariants,
         resetGltfExpressionVariants,
-        resolveGltfExpressionVariant,
       } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/expressionPose.ts'))};
       export { loadModelGlbScene } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbModel.ts'))};
       export { createGroundContactShadow } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/viewportEnvironment.ts'))};
@@ -97,16 +95,14 @@ try {
 
     root.add(tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral, exprContainer, bone);
 
-    assert.deepEqual(resolveGltfExpressionVariant(tagNeutral), { isNeutral: true });
-    assert.deepEqual(resolveGltfExpressionVariant(tagBlink), { isNeutral: false });
-    assert.equal(resolveGltfExpressionVariant(vgNeutral), null);
-    assert.equal(resolveGltfExpressionVariant(vgBlink), null);
-    assert.equal(resolveGltfExpressionVariant(exprAlert), null);
-    assert.equal(resolveGltfExpressionVariant(exprNeutral), null);
-    assert.equal(resolveGltfExpressionVariant(exprContainer), null);
-    assert.equal(resolveGltfExpressionVariant(bone), null);
-
     const captured = collectGltfExpressionVariants(root);
+    assert.deepEqual(
+      captured.map(({ object, isNeutral }) => [object, isNeutral]),
+      [
+        [tagNeutral, true],
+        [tagBlink, false],
+      ],
+    );
     for (const node of [tagNeutral, tagBlink, vgNeutral, vgBlink, exprAlert, exprNeutral]) {
       node.scale.set(0.4, 0.4, 0.4);
     }

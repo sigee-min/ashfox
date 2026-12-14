@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 const { collectDirectoryFiles, compareText } = require('../shared');
-const { normalizePath,isTestPath } = require('./deadcodeAst');
+const { normalizePath, isTestPath } = require('./deadcodeAst');
 
 const RUNTIME_EXTS = Object.freeze(['.ts', '.tsx', '.js', '.mjs', '.cjs']);
 const CODE_FILE_RE = /\.(?:[cm]?js|tsx?)$/u;
@@ -159,7 +159,6 @@ const isTemplateOrTestScript = (rel) =>
   rel.startsWith('scripts/release/project/') ||
   rel.startsWith('scripts/docs/web-game/') ||
   rel.startsWith('scripts/tests/') ||
-
   rel === 'scripts/landing/leaseDom.mjs';
 
 const resolveRelativeJs = (fromRel, spec, knownSet) => {
@@ -270,14 +269,14 @@ const scriptAndSiteFindings = ({ repoRoot }) => {
       fs.readFileSync(path.join(repoRoot, rel), 'utf8').match(/[A-Za-z0-9_$]+/g) ?? [],
     ),
   }));
-  const production = tokens.filter(({rel})=>!isTestPath(rel));
+  const production = tokens.filter(({ rel }) => !isTestPath(rel));
   const unusedExports = [];
   for (const rel of jsFiles) {
     if (rel === 'packages/internal-contracts/src/index.js' || isTemplateOrTestScript(rel)) continue;
     for (const sym of collectJsExports(rel, sources.get(rel))) {
       // Tooling also supplies fixtures and runners to tests. Internal application
       // code needs a consumer outside the test tree.
-      const tokenIndex=rel.includes('/src/') ? production : tokens;
+      const tokenIndex = rel.includes('/src/') ? production : tokens;
       const used = tokenIndex.some((entry) => entry.rel !== rel && entry.tokens.has(sym));
       if (!used) unusedExports.push({ file: rel, symbol: sym });
     }

@@ -1,5 +1,6 @@
 import { literal } from '../support/blocks';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';

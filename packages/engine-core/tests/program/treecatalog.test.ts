@@ -1,5 +1,6 @@
 import { literal } from '../support/blocks';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { testTreePackage } from '../support/trees';

@@ -11,11 +11,8 @@ import {
   type ScatterMaterialSlots,
 } from './worldScatter';
 import type { PointExposureSampler } from './worldSkyExposure';
-import {
-  resolvePlacedPropBundle,
-  type CompiledPropModels,
-  type InstancedWorldProp,
-} from './worldScatterBatch';
+import { resolvePlacedPropBundle, type InstancedWorldProp } from './worldScatterBatch';
+import { type CompiledPropModels } from './propBundle';
 import { emitGpuInstancedGroup, partitionScatterByCost, type ModelGroup } from './worldScatterInst';
 
 interface MergedPartBuffers {

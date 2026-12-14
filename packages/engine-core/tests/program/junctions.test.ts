@@ -1,5 +1,7 @@
+type RoadRouteOptions = Parameters<
+  ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
+>[0];
 import { yardLandUse } from '../support/dressing';
-import type { RoadRouteOptions } from '../../src/compiler/world/astar';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';

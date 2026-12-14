@@ -45,22 +45,14 @@ import {
   writeQuadUvRotated,
   type CachedBlockState,
 } from './faceTexture';
-import {
-  emitCulledGridShape,
-  shapeBoxSpecs,
-  shapeRecipeRequirements,
-  type EmitCulledQuadFn,
-} from './shapes';
+import { emitCulledGridShape, type EmitCulledQuadFn } from './shapes';
 import { DIRS6 } from '../gridQuery';
 import { emitArchitecturalTrims } from '../trim/trim';
-import {
-  resolveStructureTrimProfile,
-  resolveTrimProfileAt,
-  type StructureTrimOptions,
-} from '../trim/trimProfile';
+import { type StructureTrimOptions } from '../trim/trimProfile';
+import { resolveStructureTrimProfile } from '../trim/roomTrim';
 import { emitInteriorBakedMeshes } from '../interior/mesh';
 import { buildWindowCoverage } from '../interior/windowCoverage';
-import { isNearEnclosedRoom } from '../weather/vertexWeather';
+import { createShapeLookup } from './shapeLookup';
 
 const isFaceCulled = (
   g: GreedyState,
@@ -340,31 +332,6 @@ const makeEmitQuad =
     if (stretch) repKeys.add(`${layer}:${b.textureId}`);
     pushQuad(b, dir, from, to, uvs, cols, flip);
   };
-
-// A palette index fixes the descriptor, solved connections and facing for this mesh.
-// Keep the two glow states separate so trim tile strings need no composite key.
-export const createShapeLookup = (
-  { grid, descriptors, parsedStates }: Pick<MeshCtx, 'grid' | 'descriptors' | 'parsedStates'>,
-  baseProfile: ReturnType<typeof resolveStructureTrimProfile>,
-): ShapeLookup => {
-  type Variants = Map<string, ReturnType<ShapeLookup>>;
-  const lit: Variants[] = [],
-    unlit: Variants[] = [];
-  return (v, x, y, z) => {
-    const desc = descriptors[v]!;
-    const req = shapeRecipeRequirements(desc);
-    const glow = req.needsGlow && isNearEnclosedRoom(grid, x, y, z);
-    const trim = req.needsTrim ? resolveTrimProfileAt(grid, x, y, z, baseProfile).mullionTile : '';
-    const palette = glow ? lit : unlit;
-    const variants = (palette[v] ??= new Map<string, ReturnType<ShapeLookup>>());
-    const hit = variants.get(trim);
-    if (hit) return hit;
-    const { parsed, facing } = parsedStates[v]!;
-    const boxes = shapeBoxSpecs(desc, parsed, facing, glow, trim);
-    variants.set(trim, boxes);
-    return boxes;
-  };
-};
 
 const emitNonFullBlocks = (
   g: GreedyState,

@@ -1,5 +1,6 @@
 import { CUBE_FACE_FRAMES, type CubeFaceDirection, type CubeFaceFrame } from '../../../model/scene';
-import { structureTileTextureId } from './atlas';
+
+import { structureTileTextureId } from './atlasLayers';
 import {
   pushQuad,
   type BatchDraft,

@@ -24,22 +24,12 @@ export interface WeldMeshInput {
   readonly indices: ArrayLike<number>;
 }
 
-interface WeldPrimitiveInput extends WeldMeshInput {
-  readonly material?: number;
-  readonly sourceNodeId?: string;
-}
-
-interface WeldedMeshResult extends WeldMeshInput {
+export interface WeldedMeshResult extends WeldMeshInput {
   readonly vertexCountBefore: number;
   readonly vertexCountAfter: number;
   readonly triangleCountBefore: number;
   readonly triangleCountAfter: number;
   readonly removedDegenerateTriangles: number;
-}
-
-interface WeldedPrimitiveResult extends WeldedMeshResult {
-  readonly material?: number;
-  readonly sourceNodeId?: string;
 }
 
 interface AttributeLayout {
@@ -476,15 +466,5 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
     triangleCountBefore: triBefore,
     triangleCountAfter: compactIndices.length / 3,
     removedDegenerateTriangles,
-  };
-};
-
-/** Welds a primitive geometry record while preserving material and sourceNodeId metadata. */
-export const weldPrimitiveGeometry = (primitive: WeldPrimitiveInput): WeldedPrimitiveResult => {
-  const welded = weldIndexedMesh(primitive);
-  return {
-    ...welded,
-    ...(primitive.material === undefined ? {} : { material: primitive.material }),
-    ...(primitive.sourceNodeId === undefined ? {} : { sourceNodeId: primitive.sourceNodeId }),
   };
 };

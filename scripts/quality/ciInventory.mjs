@@ -41,10 +41,17 @@ const CLI_RUNNER = path.join(ROOT, CLI_RUNNER_PATH);
 
 // Plan validation runs in jobs without build tooling. Use the runners' recursive
 // discovery and compare the result to their unsharded lists during preparation.
-export const discoveredIds = (root=ROOT,groups=readCaptureGroups(root)) => {
- const files = workspace=>discovery.discoverTests(path.join(root,workspace,'tests')).map(file=>path.relative(root,file).split(path.sep).join('/'));
- const captures=new Set(Object.values(groups));
- return [...files('packages/engine-core'),...files('apps/cli').filter(file=>!captures.has(path.basename(file))),...Object.keys(groups).map(group=>'#'+group)];
+export const discoveredIds = (root = ROOT, groups = readCaptureGroups(root)) => {
+  const files = (workspace) =>
+    discovery
+      .discoverTests(path.join(root, workspace, 'tests'))
+      .map((file) => path.relative(root, file).split(path.sep).join('/'));
+  const captures = new Set(Object.values(groups));
+  return [
+    ...files('packages/engine-core'),
+    ...files('apps/cli').filter((file) => !captures.has(path.basename(file))),
+    ...Object.keys(groups).map((group) => '#' + group),
+  ];
 };
 
 export const discoverUnits = (captureGroups) => {
@@ -78,7 +85,11 @@ export const discoverUnits = (captureGroups) => {
     engine: runList(ENGINE_RUNNER, []),
     cli: runList(CLI_RUNNER, ['default']),
   };
-  assertExactPartition('discovered tests', discoveredIds(ROOT,captureGroups),[lists.engine,lists.cli,groups.map(group=>'#'+group)]);
+  assertExactPartition('discovered tests', discoveredIds(ROOT, captureGroups), [
+    lists.engine,
+    lists.cli,
+    groups.map((group) => '#' + group),
+  ]);
   return lists;
 };
 

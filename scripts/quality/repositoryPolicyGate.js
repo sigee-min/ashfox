@@ -126,7 +126,7 @@ const importBoundaryViolations = ({ repoRoot, filePath, specifiers, boundary }) 
 };
 
 const repositoryPolicyViolations = (repoRoot, architecture) => {
-  const violations=[];
+  const violations = [];
   const rootPackage = readJson(path.join(repoRoot, 'package.json'));
   violations.push(
     ...workspacePolicyViolations(rootPackage.workspaces ?? [], architecture.workspacePolicy),

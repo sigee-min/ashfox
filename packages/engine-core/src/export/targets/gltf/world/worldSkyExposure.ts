@@ -16,7 +16,7 @@ import { caveMaskCeilingAt, collectCaveMaskSegments } from './worldSkyLight';
  */
 export const SKY_EXPOSURE_MAX = 7;
 /** One voxel inside an eave/portal: `2 / 7 ≈ 0.29`. */
-export const SKY_EXPOSURE_EAVE = 2;
+const SKY_EXPOSURE_EAVE = 2;
 
 /** Volume and field of a wider build whose core covers the columns beyond this chunk's halo. */
 export interface SkyExposureSeamRing {

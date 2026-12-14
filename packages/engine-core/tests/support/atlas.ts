@@ -39,6 +39,7 @@ export const testTiles = (size: BlockTilePx = DEFAULT_ASHFOX_SETTINGS.blocks.til
 export const testAtlas = (settings?: AshfoxSettingsOverride) => packSurfaceAtlas(records, settings);
 
 export const testTable = table;
+
 import type { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 export const terrainTiles = records
   .filter((r) => r.file.endsWith('/world/surface/terrain.ashfox'))

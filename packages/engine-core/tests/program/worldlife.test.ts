@@ -4,15 +4,11 @@ import { planAnimals } from '../../src/compiler/world/village/fauna';
 import type { VillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import {
-  WORLD_PROP_CATALOG,
-  type WorldPropAsset,
-} from '../../src/compiler/world/village/propCatalog';
+import { type WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  collectStandingProps,
-  resolvePropBundle,
-} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { collectStandingProps } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { testPropModels } from '../support/propbundle';
 import { FLAT_TEST_TERRAIN, assertTierPlanShapes } from '../support/villageplans';
@@ -20,11 +16,11 @@ import { compileTestWorld } from '../support/world';
 
 const testEveryCatalogPropIsDrawnInsideItsFootprint = (): void => {
   const propModels = testPropModels();
-  for (const asset of Object.keys(WORLD_PROP_CATALOG) as WorldPropAsset[]) {
+  for (const asset of Object.keys(STANDARD_FIXTURES) as WorldPropAsset[]) {
     const { solid, emissive } = resolvePropBundle(asset, propModels);
     assert.ok(solid.indices.length > 0, `${asset} has geometry`);
     const positions = [...solid.positions, ...(emissive?.positions ?? [])];
-    const [halfX, halfZ] = WORLD_PROP_CATALOG[asset].half;
+    const [halfX, halfZ] = STANDARD_FIXTURES[asset].half;
     for (let i = 0; i < positions.length; i += 3) {
       const [x, z] = [Math.abs(positions[i]!), Math.abs(positions[i + 2]!)];
       assert.ok(x <= halfX + 0.15, `${asset} is ${x.toFixed(2)}m wide, declared ${halfX}`);

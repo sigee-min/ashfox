@@ -13,4 +13,3 @@ export const pageWindow = (page, pages) => {
   }
   return out;
 };
-

@@ -1,7 +1,8 @@
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
-import { structureTileTextureId } from './atlas';
+
+import { structureTileTextureId } from './atlasLayers';
 import { createMeshBatchBuffers, finalizeMeshBatchBuffers } from './atlasDemote';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type {

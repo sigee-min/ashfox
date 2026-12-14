@@ -1,3 +1,4 @@
+const SCALE = 1 / 16;
 import assert from 'node:assert/strict';
 import {
   compileProjectBundleResolved,
@@ -16,12 +17,10 @@ import { adaptProjectForExport, canonicalProjectFromExportAdapter } from '../../
 import { bakeMirroredBoneFrames } from '../../src/export/adapter/mirrorBake';
 import { validateMinecraftActorProfile } from '../../src/export/targetCheck/actor';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { buildGltf } from '../../src/export/targets/gltf/exporter';
+
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { buildModelLod2Mesh } from '../../src/export/targets/gltf/lod/modelLod';
-import {
-  SCALE,
-  computeModelBoundsAndPartSizes,
-} from '../../src/export/targets/gltf/lod/modelLodShell';
+import { computeModelBoundsAndPartSizes } from '../../src/export/targets/gltf/lod/modelLodShell';
 import { gltfWorldFaces, gltfWorldVertices, minecraftWorldFaces } from '../support/bakeoracle';
 
 // Fixture: a left-handed rig mounts its root and hand through determinant -1

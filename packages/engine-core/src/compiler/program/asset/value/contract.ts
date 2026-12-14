@@ -39,7 +39,7 @@ export interface AssetExactNumber {
 }
 
 /** Exact arithmetic is bounded before any target-side number conversion. */
-export const ASSET_EXACT_INTEGER_BITS = 512;
+const ASSET_EXACT_INTEGER_BITS = 512;
 const ASSET_EXACT_INTEGER_LIMIT = 1n << BigInt(ASSET_EXACT_INTEGER_BITS);
 const ASSET_EXACT_INTEGER_MINIMUM = -ASSET_EXACT_INTEGER_LIMIT;
 

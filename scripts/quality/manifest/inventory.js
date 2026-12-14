@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const repoRoot = require('node:path').resolve(__dirname,'../../..');
+const repoRoot = require('node:path').resolve(__dirname, '../../..');
 const tracked = require('node:child_process')
   .execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
   .split('\0')

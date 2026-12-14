@@ -35,7 +35,7 @@ const pairs = tiers.nightly;
 const id = (unit) => (unit.kind === 'capture' ? '#' + unit.id : unit.id);
 const key = (unit) => unit.kind + ':' + unit.id;
 
-export const isStandard = (file) => !Object.hasOwn(pairs,file);
+export const isStandard = (file) => !Object.hasOwn(pairs, file);
 export const tierOf = (event) =>
   ['schedule', 'workflow_dispatch'].includes(event) ? 'nightly' : 'standard';
 

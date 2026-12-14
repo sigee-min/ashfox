@@ -12,7 +12,8 @@ import type { SpritePixelEvidence } from './contract';
 import { applySmoothOutline } from './outline';
 import { rasterizePartMaskSdf } from './partMask';
 import { preparePattern, type PreparedPattern } from './patterns';
-import type { RampLut } from './ramp';
+
+import type { RampLut } from './rampLut';
 import { evalShapeSdf } from '../../textures/shape/sdf';
 import { shadeNeedsSdfGradient } from './shade';
 import { shapeBounds } from './shapeBounds';

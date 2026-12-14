@@ -3,10 +3,10 @@ import { mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { mkdirSync,writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import timing from '../tests/unitTimings.js';
 import { discoveredIds } from './ciInventory.mjs';
-import { requirements,tierInventory, uniqueAssignments } from './ciTiers.mjs';
+import { requirements, tierInventory, uniqueAssignments } from './ciTiers.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { runPhase } from './ciTestJob.mjs';
@@ -76,18 +76,24 @@ for (const source of captures) {
   assert.deepEqual(project(false), contracts);
   assert.deepEqual(project(true), [oracle]);
 }
-const root=mkdtempSync(path.join(tmpdir(),'inventory-'));
+const root = mkdtempSync(path.join(tmpdir(), 'inventory-'));
 try {
- const file='packages/engine-core/tests/project/long-unregisteredTestName.test.ts';
- for(const dir of ['packages/engine-core/tests/project','apps/cli/tests'])mkdirSync(path.join(root,dir),{recursive:true});
- writeFileSync(path.join(root,file),'// discovery fixture\n'.repeat(601));
- assert.deepEqual(requirements({engine:[],cli:['apps/cli/tests/new/newTool.test.ts'],capture:[]}),{native:false,cli:true,chrome:false});
- const discovered=discoveredIds(root,{}).map(id=>({kind:'engine',id}));
- assert.deepEqual(tierInventory(discovered,false,{}).selected,[{kind:'engine',id:file}]);
- assert.equal(timing.seedFor({},'cold')(file),1000);
- assert.equal(timing.seedFor({warm:{a:100,b:200}},'warm')(file),150);
- assert.throws(()=>timing.seedFor({bad:{a:0}},'bad'),/Invalid timing/);
-}finally{rmSync(root,{recursive:true,force:true})}
+  const file = 'packages/engine-core/tests/project/long-unregisteredTestName.test.ts';
+  for (const dir of ['packages/engine-core/tests/project', 'apps/cli/tests'])
+    mkdirSync(path.join(root, dir), { recursive: true });
+  writeFileSync(path.join(root, file), '// discovery fixture\n'.repeat(601));
+  assert.deepEqual(
+    requirements({ engine: [], cli: ['apps/cli/tests/new/newTool.test.ts'], capture: [] }),
+    { native: false, cli: true, chrome: false },
+  );
+  const discovered = discoveredIds(root, {}).map((id) => ({ kind: 'engine', id }));
+  assert.deepEqual(tierInventory(discovered, false, {}).selected, [{ kind: 'engine', id: file }]);
+  assert.equal(timing.seedFor({}, 'cold')(file), 1000);
+  assert.equal(timing.seedFor({ warm: { a: 100, b: 200 } }, 'warm')(file), 150);
+  assert.throws(() => timing.seedFor({ bad: { a: 0 } }, 'bad'), /Invalid timing/);
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
 assert.throws(() => tierInventory(units, false, { soak: ['missing'] }), /Missing standard/);
 assert.throws(() => tierInventory(units, false, { removed: ['fast'] }), /Missing scale/);
 for (const nightly of [false, true]) {

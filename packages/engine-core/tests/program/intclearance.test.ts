@@ -8,8 +8,10 @@ import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/aud
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 import { diningChairPoses } from '../../src/compiler/structure/interior/propFootprint';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
-import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
+
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+
+import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/windowLight';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 import { shellOf, snapshotOf, solidsOf } from '../support/interior';

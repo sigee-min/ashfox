@@ -17,10 +17,8 @@ import {
   sampleWorldSurfaceAt,
   sha256,
 } from '../support/worldqa';
-import {
-  buildDeclaredCanopyGlb,
-  buildDeclaredCanopyMesh,
-} from '../../src/export/targets/gltf/world/worldCanopy';
+import { buildDeclaredCanopyGlb } from '../../src/export/targets/gltf/world/worldCanopy';
+import { buildDeclaredCanopyMesh } from '../../src/export/targets/gltf/world/canopyMesh';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {

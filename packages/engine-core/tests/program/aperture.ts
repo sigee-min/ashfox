@@ -10,7 +10,8 @@ import {
   type PlaneNode,
   type ProjectDocument,
 } from '../../src';
-import { expressionVariantName, isExpressionVariantNode } from '../../src/model/expression';
+import { isExpressionVariantNode } from '../../src/model/expression';
+import { expressionVariantName } from '../../src/model/expressionKey';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { parseGlb, readAccessor } from './blockglb';

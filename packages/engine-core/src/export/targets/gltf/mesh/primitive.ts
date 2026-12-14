@@ -9,7 +9,8 @@ import {
   type PositionBounds,
   type UvTransform,
 } from './vertexLayout';
-import { weldPrimitiveGeometry } from './weld';
+
+import { weldPrimitiveGeometry } from './weldPrimitive';
 import { quantizeUnitByte } from './unitByte';
 import {
   POM_BOUNDS_ATTRIBUTE,

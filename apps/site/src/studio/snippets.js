@@ -1,4 +1,4 @@
-import { buildCliSnippet,catalogFilePath } from './artifactPaths.js';
+import { buildCliSnippet, catalogFilePath } from './artifactPaths.js';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { readNineSliceInsets } from './stage2d.js';
 

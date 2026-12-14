@@ -1,3 +1,4 @@
+import { computeOrganicTransform } from '../../src/compiler/structure/interior/propsGeo';
 import assert from 'node:assert/strict';
 import type {
   InteriorDraperyKind,
@@ -6,16 +7,10 @@ import type {
   InteriorStoryKind,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import {
-  compileAllDraperies,
-  compileDrapery,
-  sampleCatenaryPoint,
-} from '../../src/compiler/structure/interior/drapery';
-import {
-  compileInteriorProp,
-  compileInteriorProps,
-  computeOrganicTransform,
-} from '../../src/compiler/structure/interior/props';
+import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
+import { sampleCatenaryPoint } from '../../src/compiler/structure/interior/catenary';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 import { snapshotOf, solveRoom } from '../support/interior';
 
@@ -242,7 +237,7 @@ const testUniversalDrapery = (): void => {
     tieback: kind === 'curtains',
     split_panels: kind === 'noren' ? 3 : 2,
   }));
-  const all = compileAllDraperies(specs);
+  const all = specs.flatMap(compileDrapery);
   for (const kind of kinds) {
     assert.ok(
       compileDrapery(specs.find((s) => s.kind === kind)!).length >= 3,

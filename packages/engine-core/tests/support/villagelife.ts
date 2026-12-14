@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { measureLotOccupancy } from '../../src/audit/world/villageLife';
+
+import { measureLotOccupancy } from '../../src/audit/world/lotOccupancy';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { district } from './district';

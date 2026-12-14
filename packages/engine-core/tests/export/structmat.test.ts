@@ -8,11 +8,11 @@ import { resolveStructureLayerMaterial } from '../../src/compiler/structure/laye
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
 import type { TextureAsset } from '../../src/model/texture';
 import { PBR_OCCLUSION_STRENGTH } from '../../src/model';
+import { packStructureBatches } from '../../src/compiler/structure/mesh/atlas';
 import {
   buildPackedStructureAtlases,
-  packStructureBatches,
   structureTileTextureId,
-} from '../../src/compiler/structure/mesh/atlas';
+} from '../../src/compiler/structure/mesh/atlasLayers';
 import { createBatchDraft } from '../../src/compiler/structure/mesh/batch';
 import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
@@ -22,7 +22,8 @@ import {
   resolvePackedAtlasFilter,
 } from '../../src/model/textureFilter';
 import type { GltfMaterial, GltfSampler } from '../../src/export/targets/gltf/contract';
-import { buildLod1BaseMatMap } from '../../src/export/targets/gltf/lod/lodEmit';
+
+import { buildLod1BaseMatMap } from '../../src/export/targets/gltf/lod/lodMaterial';
 import { resolveLodMaterial } from '../../src/export/targets/gltf/lod/lodMat';
 import { ensureGltfSampler } from '../../src/export/targets/gltf/material/atlasPack';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';

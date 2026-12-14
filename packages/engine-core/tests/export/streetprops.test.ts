@@ -7,10 +7,8 @@ import {
   type ModelPropBundle,
 } from '../../src';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
-import {
-  WORLD_PROP_CATALOG,
-  type WorldPropAsset,
-} from '../../src/compiler/world/village/propCatalog';
+import { type WorldPropAsset } from '../../src/compiler/world/village/propCatalog';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import {
   assertValidPropGeometry,
   compileTestModels,
@@ -74,7 +72,7 @@ const vertexCount = (bundle: ModelPropBundle): number =>
 /** Height ceiling from the scatter catalog: mount envelope for hung props, else the solid height. */
 const heightCeilingM = (name: WorldPropAsset): number | undefined => {
   const spec: { readonly solidM?: number; readonly mountHeightM?: readonly [number, number] } =
-    WORLD_PROP_CATALOG[name];
+    STANDARD_FIXTURES[name];
   if (spec.mountHeightM) return spec.mountHeightM[1] - spec.mountHeightM[0];
   return spec.solidM;
 };
@@ -83,7 +81,7 @@ const assertCatalogFit = (name: WorldPropAsset, bundle: ModelPropBundle): void =
   const [minX, minY, minZ] = bundle.bounds.min;
   const [maxX, , maxZ] = bundle.bounds.max;
   const [, sy] = bundle.bounds.size;
-  const [halfAcross, halfDeep] = WORLD_PROP_CATALOG[name].half;
+  const [halfAcross, halfDeep] = STANDARD_FIXTURES[name].half;
   assert.equal(minY, 0, `${name}: expected grounded minY === 0`);
   assert.ok(
     minX >= -halfAcross - EPS && maxX <= halfAcross + EPS,
@@ -125,7 +123,7 @@ const assertLampAnchorFit = (name: WorldPropAsset, bundle: ModelPropBundle): voi
   if (name !== 'village_lantern' && name !== 'modern_streetlight') return;
   const profile = resolveUrbanNightLightProfile(
     name,
-    WORLD_PROP_CATALOG[name].kind,
+    STANDARD_FIXTURES[name].kind,
     [0, 0, 0],
     name,
   );

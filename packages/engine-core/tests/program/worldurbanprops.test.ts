@@ -10,11 +10,11 @@ import {
 } from '../../src/compiler/world/footprint';
 import { distToPolyline2d } from '../../src/compiler/world/landUse';
 import {
-  WORLD_PROP_CATALOG,
   isWorldPropAsset,
   propSpecOf,
   type WorldPropAsset,
 } from '../../src/compiler/world/village/propCatalog';
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import { URBAN_ROAD_SURFACE_CODES, surfaceIndexOf } from '../../src/compiler/world/village/regime';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
@@ -23,10 +23,8 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { encodeGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
-import {
-  resolvePropBundle,
-  type InstancedWorldProp,
-} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { type InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { parseGlb, readAccessor } from './blockglb';
 import { parseWorldSource } from '../../src/project/world';
@@ -227,8 +225,8 @@ const run = async (): Promise<void> => {
   const propModels = testPropModels();
   assertSedanPaint(sedanModels());
   for (const asset of MODERN_PHASE2_PROPS) {
-    assert.ok(isWorldPropAsset(asset), `${asset} registered in WORLD_PROP_CATALOG`);
-    const spec = WORLD_PROP_CATALOG[asset];
+    assert.ok(isWorldPropAsset(asset), `${asset} registered in STANDARD_FIXTURES`);
+    const spec = STANDARD_FIXTURES[asset];
     const bundle = resolvePropBundle(asset, propModels);
     assert.ok(bundle.solid.indices.length > 0, `${asset} compiles to non-empty mesh`);
     assert.equal(

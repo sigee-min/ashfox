@@ -9,7 +9,8 @@ import {
   createAshfoxWorldAtmosphere,
   createWorldLighting,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
 import { isTreeAsset } from '../../src/compiler/world/treeCatalog';

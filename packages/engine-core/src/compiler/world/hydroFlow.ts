@@ -1,20 +1,9 @@
 import { MinHeap, sortOrderByHeightDesc } from './hydroSort';
+import { visitPerimeter } from './perimeter';
 
 const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
 const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
 const D8_DIST = new Float64Array([Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2]);
-
-export const visitPerimeter = (width: number, visit: (index: number) => void): void => {
-  for (let z = 0; z < width; z++) {
-    const row = z * width;
-    if (z === 0 || z === width - 1) {
-      for (let x = 0; x < width; x++) visit(row + x);
-    } else {
-      visit(row);
-      visit(row + width - 1);
-    }
-  }
-};
 
 /** Fills closed depressions via Priority-Flood so D8 drainage flows continuously without sinks. */
 export const priorityFloodFill = (heights: Float32Array, gridSize: number): Float32Array => {

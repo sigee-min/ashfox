@@ -23,7 +23,8 @@ import {
   faceEdgeClassifier,
   remapFaceEdgeToUv,
 } from '../../src/export/targets/gltf/world/worldFaceEdge';
-import { packFaceEdgeWord, unpackFaceEdgeKinds } from '../../src/math/faceEdge';
+import { packFaceEdgeWord } from '../../src/math/faceEdge';
+import { unpackFaceEdgeKinds } from '../../src/math/edgeCodec';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { buildWorldTerrainTextures } from '../../src/export/targets/gltf/world/worldChunk';

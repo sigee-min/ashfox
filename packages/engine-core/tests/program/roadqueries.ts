@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { straightenBridgeDeckPoints } from '../../src/compiler/world/bridgeAlign';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileRoadNetwork } from '../../src/compiler/world/layout';
-import { markPlacementCells } from '../../src/compiler/world/roadWaypoints';
+
+import { markPlacementCells } from '../../src/compiler/world/placementMask';
 import { indexRoute } from '../../src/compiler/world/roadSamples';
 import { ensureGentleSpans } from '../../src/compiler/world/roadSwitchback';
 import {

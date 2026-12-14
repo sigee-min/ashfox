@@ -1,4 +1,3 @@
-import {writeWorldPreview,applyCameraDesign} from './support/cameraSource';
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
 import { execFileSync } from 'node:child_process';
 import { assertWorldPng } from './support/worldframe';
@@ -285,7 +284,11 @@ async function run(): Promise<void> {
   try {
     const file = path.join(temp, 'assets/worlds/tidal_glass.ashfox');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    
+    const { writeWorldPreview, applyCameraDesign } =
+      require('../../../site/src/studio/camera.js') as {
+        applyCameraDesign: (source: string, name: string, design: string) => string;
+        writeWorldPreview: (source: string, name: string, key: string, value: string) => string;
+      };
     let edited = source;
     for (const [key, value] of Object.entries({
       preset: 'portrait_subject',

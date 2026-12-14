@@ -9,7 +9,8 @@ import {
   turnState,
 } from '../../src/project/structure/block';
 import { javaBlockState } from '../../src/export/minecraft/block';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { compileStructureUnits, parseStructureSource, buildStructureGlbBytes } from '../../src';
 
 const { blocks } = testStructureCatalog;

@@ -12,7 +12,8 @@ import {
   type TrimCtx,
   type V3,
 } from './trimEaves';
-import { resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
+import { type TrimProfile } from './trimProfile';
+import { resolveRoomTrimProfile } from './roomTrim';
 
 const hasCanopyClearance = (
   t: TrimCtx,

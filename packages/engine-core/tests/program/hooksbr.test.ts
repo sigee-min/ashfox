@@ -1,4 +1,4 @@
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import assert from 'node:assert/strict';
 import * as EngineCore from '../../src/index';
 import {
@@ -15,7 +15,8 @@ import { computeEntryBuildKey } from '../../src/project/workspace/hash';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { buildGltf } from '../../src/export/targets/gltf/exporter';
+
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { appendHooksToGltfDocument } from '../../src/export/targets/gltf/hooksEmit';
 import { workspaceFixture } from '../project/workspace/fixtures';
 import { testStructureSource } from '../support/structuresource';

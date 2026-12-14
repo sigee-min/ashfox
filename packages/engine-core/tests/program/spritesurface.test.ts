@@ -11,7 +11,8 @@ import {
 } from '../../src/index';
 import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
 import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
-import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
+import { sampleRampLut } from '../../src/compiler/sprite/ramp';
+import { buildRampLut } from '../../src/compiler/sprite/rampLut';
 import { grainDelta } from '../../src/compiler/sprite/shade';
 import { DISABLED_GRAIN } from '../../src/project/sprite/contract';
 import { readGrain } from '../../src/project/sprite/readLayer';

@@ -11,10 +11,7 @@ const {
   disableDirectiveViolations,
   topLevelLetViolations,
 } = require('./architecture');
-const {
-  ownerContractViolations,
-  testLayoutViolations,
-} = require('./layout');
+const { ownerContractViolations, testLayoutViolations } = require('./layout');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 const engineIndex = path.join(repoRoot, 'packages/engine-core/src/index.ts');

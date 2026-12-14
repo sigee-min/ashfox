@@ -1,7 +1,7 @@
+const ASSET_EXACT_INTEGER_BITS = 512;
 import assert from 'node:assert/strict';
 
 import { compileAssetWorkspaceEntry } from '../../../src';
-import { ASSET_EXACT_INTEGER_BITS } from '../../../src/compiler/program/asset/value/contract';
 import { VALID_ASSET_SOURCE, validAssetWorkspace } from './fixture';
 
 const selector = { packageName: 'wolf', entryName: 'wolf' };

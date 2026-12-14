@@ -5,7 +5,8 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import type { PropGeometry } from '../../src/export/targets/gltf/world/worldModelProp';
-import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { testPropModels } from '../support/propbundle';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';

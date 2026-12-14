@@ -8,6 +8,7 @@ import {
 } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
+
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 

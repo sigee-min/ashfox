@@ -8,7 +8,10 @@ const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '');
 const exportKey = ({ file, symbol }) => `${file}:${symbol}`;
 const isDeclarationFile = (file) => file.endsWith('.d.ts');
 const isTestPath = (file) =>
-  file.endsWith('Test.mjs') || file.startsWith('tests/') || file.includes('/tests/') || file.includes('.test.');
+  file.endsWith('Test.mjs') ||
+  file.startsWith('tests/') ||
+  file.includes('/tests/') ||
+  file.includes('.test.');
 const scriptModuleKey = (file) =>
   file.replace(/^(packages|apps)\//, '').replace(/\.(d\.)?tsx?$/, '');
 
@@ -349,7 +352,7 @@ const classifyExportFinding = (rec, symbolUsage, scriptIndex) => {
   let kind = null;
   if (!usedByProd && !usedByTest && !usedInOwn && !usedByScript) kind = 'unused';
   else if (!usedByProd && !usedByTest && usedInOwn && !usedByScript) kind = 'module-local';
-  else if (!usedByProd && usedByTest && !usedByScript) kind = "test-only";
+  else if (!usedByProd && usedByTest && !usedByScript) kind = 'test-only';
   if (!kind) return null;
   const suffix = usedInOwn ? ' (used in module)' : '';
   return {
@@ -402,7 +405,8 @@ const transitiveUnreachableFromProgram = (opts) =>
     },
   });
 
-module.exports = {isTestPath,
+module.exports = {
+  isTestPath,
   analyzeProgramUnusedExports,
   buildScriptIndex,
   exportKey,

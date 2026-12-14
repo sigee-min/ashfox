@@ -266,7 +266,8 @@ const run = async (): Promise<void> => {
 globalThis.__ashfoxEngineTestPromises?.push(run());
 
 import { faceAo4 } from '../../src/compiler/structure/weather/vertexWeather';
-import { FACE_BASIS, sampleSkyVisibility } from '../../src/compiler/structure/mesh/lighting';
+import { FACE_BASIS } from '../../src/compiler/structure/mesh/lighting';
+import { sampleSkyVisibility } from '../../src/compiler/structure/mesh/skyVisibility';
 import { VOXEL_AO_CURVE } from '../../src/math/voxelAo';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { readAccessor } from '../program/blockglb';

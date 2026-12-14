@@ -27,7 +27,8 @@ import {
 import type { StructuralOccupancy } from './occupancy';
 import { isGridAccessCell } from './occupancyQuery';
 import { packCellKey } from '../tiles/voxelKey';
-import { compileInteriorProps } from './props';
+
+import { compileInteriorProps } from './propBatch';
 import { buildCirculationSnapshot } from './solverPath';
 import { diningChairPoses, type DiningChairPose } from './propFootprint';
 import { isCellBlockedAt } from './zoneRect';

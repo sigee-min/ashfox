@@ -1,3 +1,4 @@
+type TowerProxyMesh = NonNullable<ReturnType<typeof buildTowerProxyMesh>>;
 import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { placementBounds } from '../../src/compiler/world/footprint';
@@ -9,10 +10,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
-import {
-  buildTowerProxyMesh,
-  type TowerProxyMesh,
-} from '../../src/export/targets/gltf/world/worldTowerProxy';
+import { buildTowerProxyMesh } from '../../src/export/targets/gltf/world/worldTowerProxy';
 import { assertTowerDraw } from '../support/towerdraw';
 import { waitForMeshoptEncoder } from '../../src/index';
 import { compileTowerProxyWorld } from '../support/towerproxy';

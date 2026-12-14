@@ -14,7 +14,7 @@ import type { GreedyMeshBuffers } from './worldBuffer';
  * bounding sphere (`max(0, |camera - centre| - radius)`). Each tier hands over to the next
  * at `40 m` times the block size of level `k - 1`.
  */
-export const RING_METRES_PER_BLOCK_M = 40;
+const RING_METRES_PER_BLOCK_M = 40;
 
 /** Ring start distance of each chunk LOD, finest first (`extras.ashfoxLod.distances`). */
 export const worldLodDistances = (

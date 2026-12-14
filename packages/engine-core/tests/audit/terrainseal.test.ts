@@ -1,6 +1,7 @@
 import { cell } from '../support/blocks';
 import { testLayer } from '../support/atlas';
-import { applySurfaceRegistry } from '../../src/export/targets/gltf/world/surfacePacking';
+
+import { applySurfaceRegistry } from '../../src/export/targets/gltf/world/registryPacking';
 import { buildSurfaceRegistry } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { TERRAIN_TILE_PX } from '../../src/export/targets/gltf/world/worldAtlasSpec';
 import { encodeChunkDraft } from '../../src/export/targets/gltf/world/worldChunkGlb';
@@ -22,7 +23,8 @@ import {
   setVoxelLocal,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { getLeafLocal } from '../../src/export/targets/gltf/world/worldLeafVolume';
-import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
+
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import {
   ensureChunkColumnScratch,

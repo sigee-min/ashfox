@@ -1,5 +1,6 @@
 import { testStructureCatalog } from '../support/look';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { seededCatalog } from '../support/recipes';
 import { tileIdentity } from '../../src/compiler/structure/mesh/tile';
 import assert from 'node:assert/strict';
@@ -16,7 +17,8 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { exportDirectoryWorkspace as compileDirectoryWithMode } from '../../src/export/directory';
-import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
+
+import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlasLayers';
 import type { EvaluatedStructureResult } from '../../src/compiler/structure/contract';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { collectLayerSources } from '../../src/export/targets/gltf/structure/atlasSlice';

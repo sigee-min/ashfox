@@ -1,3 +1,4 @@
+const LEAF_TILE_PX = 16;
 import { leafPixels } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
 import { decodePngBytesRgba } from '../../src';
@@ -8,8 +9,8 @@ import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/folia
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { LEAF_SPECIES_IDS, leafStructureTileId } from '../support/species';
-import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { testTile } from '../support/atlas';
 const atlasTile = (slot: number) => testTile(leafStructureTileId(LEAF_SPECIES_IDS[slot]!), 16).rgba;
 // Pin visible colours and coverage independently of transparent padding.

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CI_PLAN, DELIVERY_TRACKS } from './ciTestBudget.mjs';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
-import { isStandard,requirements, tierOf } from './ciTiers.mjs';
+import { isStandard, requirements, tierOf } from './ciTiers.mjs';
 import { executionBudgets } from './ciTimings.mjs';
 
 export const CHECK_RECORDS = [

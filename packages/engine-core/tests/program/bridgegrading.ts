@@ -1,9 +1,8 @@
 import {
-  indexPlanOverlaps,
-  indexCoverage,
   prepareRoadBridgesAndBanks,
   type ResolvedBridgePlan,
 } from '../../src/compiler/world/bridgeSynth';
+import { indexPlanOverlaps, indexCoverage } from '../../src/compiler/world/bridgeCoverage';
 import { densifyPts2d, type Pt2 } from '../../src/compiler/world/bridgeWiden';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -18,6 +17,7 @@ import {
 } from '../../src/compiler/world/roadGrade';
 import { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/roadSurface';
 import { WorldSpatialBins } from '../../src/compiler/world/spatialBins';
+
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 
 const terrain = (size: number) => {

@@ -31,7 +31,7 @@ interface TowerProxy {
   readonly band: number;
 }
 
-export interface TowerProxyMesh {
+interface TowerProxyMesh {
   readonly towers: number;
   readonly positions: readonly number[];
   readonly normals: readonly number[];

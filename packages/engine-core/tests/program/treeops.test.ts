@@ -1,5 +1,6 @@
 import { literal } from '../support/blocks';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { leafPixels } from '../support/recipes';
 import { testStructureCatalog as std } from '../support/look';
 import './treeops/growth';

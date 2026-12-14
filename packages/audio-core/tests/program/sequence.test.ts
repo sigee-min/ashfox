@@ -3,7 +3,8 @@ import { render } from '../../src';
 import type { SoundRecipe } from '../../src/contract';
 import { readRecipe } from '../../src/read';
 import { schedule } from '../../src/schedule';
-import { randomSeed, random, AUDIO_POLICY } from '../../src/random';
+import { random, AUDIO_POLICY } from '../../src/random';
+import { randomSeed } from '../../src/seed';
 import { fixture } from './fixture';
 const base = fixture();
 const s1 = randomSeed([

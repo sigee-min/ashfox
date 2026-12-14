@@ -16,8 +16,8 @@ import {
   collectAmbienceEnclosures,
   carveBedAgainstEnclosures,
   enclosureIndexAt,
-  indexEnclosures,
 } from '../../src/compiler/world/village/ambientEnclosures';
+import { indexEnclosures } from '../../src/compiler/world/village/enclosureIndex';
 import { collectBoulevardBeds } from '../../src/compiler/world/village/ambientBeds';
 import { sampleBoulevardGradeY } from '../../src/compiler/world/village/boulevard/frame';
 import { environment } from '../../src/compiler/world/weather';

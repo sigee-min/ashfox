@@ -12,6 +12,7 @@ import {
 } from './contract';
 import { effectivePropFacing, hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
 import {
+  computeOrganicTransform,
   NO_JOINS,
   box16,
   finalizeLocalBoxes,
@@ -41,14 +42,6 @@ interface PropCompileResult {
   readonly surface_pose: CompiledPropSurfacePose;
 }
 
-interface CompiledPropsBundle {
-  readonly boxes: readonly SubVoxelBoxIR[];
-  readonly custom_mounts: readonly CustomPropMount[];
-  readonly hooks: readonly PlayableInteriorHook[];
-  readonly surface_y_map: ReadonlyMap<string, number>;
-  readonly surface_poses: ReadonlyMap<string, CompiledPropSurfacePose>;
-}
-
 /** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
 export const resolveInteriorPropJoins = (
   specs: readonly InteriorPropSpec[],
@@ -58,36 +51,6 @@ export const resolveInteriorPropJoins = (
     const { variant, localSizeB } = resolvePropGeometry(spec, defaultFurn);
     return variant.joinGroup ? { group: variant.joinGroup, localSizeB } : undefined;
   });
-
-interface OrganicTransform {
-  readonly rotation_y_deg: number;
-  readonly offset_x_16: number;
-  readonly offset_z_16: number;
-}
-
-/** Deterministic organic micro-rotation and sub-voxel offset calibrated by organic in [0, 1]. */
-export const computeOrganicTransform = (
-  seed: number,
-  id: string,
-  organic: number,
-  explicitDeg?: number,
-  isMovableSeat = false,
-  isCasualFloorProp = false,
-): OrganicTransform => {
-  const level = clamp01(organic);
-  if (explicitDeg !== undefined) {
-    return { rotation_y_deg: explicitDeg, offset_x_16: 0, offset_z_16: 0 };
-  }
-  if (level <= 0 || (!isMovableSeat && !isCasualFloorProp)) {
-    return { rotation_y_deg: 0, offset_x_16: 0, offset_z_16: 0 };
-  }
-  const ampYaw = isMovableSeat ? 16 : 8;
-  const ampOff = isMovableSeat ? 2 : 1.1;
-  const yaw = Math.round(signedSeed(seed, `${id}:yaw`) * ampYaw * level * 10) / 10;
-  const ox = Math.round(signedSeed(seed, `${id}:ox`) * ampOff * level * 10) / 10;
-  const oz = Math.round(signedSeed(seed, `${id}:oz`) * ampOff * level * 10) / 10;
-  return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
-};
 
 const buildOrganicDetailBoxes = (
   spec: InteriorPropSpec,
@@ -354,28 +317,4 @@ export const compileInteriorProp = (
     surface_y_16: surface_pose.surface_y_16,
     surface_pose,
   };
-};
-
-/** Compiles an entire list of room props with automatic neighbor joining and surface lookup. */
-export const compileInteriorProps = (
-  specs: readonly InteriorPropSpec[],
-  styleDna: StyleDna,
-  seed: number,
-): CompiledPropsBundle => {
-  const boxes: SubVoxelBoxIR[] = [];
-  const custom_mounts: CustomPropMount[] = [];
-  const hooks: PlayableInteriorHook[] = [];
-  const surface_y_map = new Map<string, number>();
-  const surface_poses = new Map<string, CompiledPropSurfacePose>();
-  const joinList = resolveInteriorPropJoins(specs, styleDna.furn);
-  for (let i = 0; i < specs.length; i += 1) {
-    const spec = specs[i]!;
-    const res = compileInteriorProp(spec, styleDna, seed, joinList[i]);
-    boxes.push(...res.boxes);
-    custom_mounts.push(...res.custom_mounts);
-    hooks.push(...res.hooks);
-    surface_y_map.set(spec.id, res.surface_pose.surface_y_16);
-    surface_poses.set(spec.id, res.surface_pose);
-  }
-  return { boxes, custom_mounts, hooks, surface_y_map, surface_poses };
 };

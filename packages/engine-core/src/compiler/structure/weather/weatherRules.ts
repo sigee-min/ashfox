@@ -17,6 +17,7 @@ import {
   type IndexedWeatheringContext,
   type WeatheringContext,
 } from './weatherCtx';
+import { type Footprints, removalSchedules } from './weatherSchedule';
 
 type ExtraWeatheringRule = Extract<
   WeatheringRule,
@@ -29,14 +30,6 @@ type CanRemove = (cells: RemovalCells) => boolean;
 
 const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
   (y * d + z) * w + x;
-
-type Footprints = readonly (number | readonly number[])[];
-
-export const removalSchedules = {
-  glass: (): number[] => [],
-  track: (ctx: IndexedWeatheringContext, footprints: Footprints, first: number) =>
-    new SupportTracker(ctx, footprints, first),
-};
 
 /**
  * Visits removal steps in order, sharing one support tracker between their connectivity checks. The

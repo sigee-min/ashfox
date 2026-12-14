@@ -9,7 +9,8 @@ const {
   analyzeProgramUnusedExports,
   buildScriptIndex,
   exportKey,
-  isDeclarationFile,isTestPath,
+  isDeclarationFile,
+  isTestPath,
   normalizePath,
   publicExportGraphFromProgram,
   scriptConsumes,
@@ -161,7 +162,7 @@ const inspectUnusedExports = ({
   return [...findings, ...testOnly];
 };
 
-const repositoryScripts = (root=repoRoot) => {
+const repositoryScripts = (root = repoRoot) => {
   const run = spawnSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs', '*.cjs'], {
     cwd: root,
     encoding: 'utf8',
@@ -169,7 +170,7 @@ const repositoryScripts = (root=repoRoot) => {
   if (run.status !== 0) throw new Error('deadcode gate failed to list repository scripts');
   return run.stdout
     .split('\0')
-    .filter(file => !isTestPath(file))
+    .filter((file) => !isTestPath(file))
     .filter(Boolean)
     .map((file) => path.join(root, file))
     .filter((file) => fs.existsSync(file))
@@ -257,7 +258,8 @@ if (require.main === module) {
 module.exports = {
   analyzeProgramUnusedExports: (opts) =>
     analyzeProgramUnusedExports({ baseRoot: repoRoot, ...opts }),
-  inspectUnusedExports,repositoryScripts,
+  inspectUnusedExports,
+  repositoryScripts,
   orphanDeclarationFiles,
   packageExportEntries,
   publicExportGraph,

@@ -14,7 +14,8 @@ import {
   type TypedWaveBinding,
 } from './contract';
 import { ASSET_BUDGET, AssetBudgetAbort } from './budgets';
-import { composeAssetFrames, connectAssetFrames, type AssetExactFrame } from './frame';
+import { composeAssetFrames, type AssetExactFrame } from './frame';
+import { connectAssetFrames } from './frameConnection';
 import {
   type AssetBudgetDimension,
   type AssetBudgetLedger,

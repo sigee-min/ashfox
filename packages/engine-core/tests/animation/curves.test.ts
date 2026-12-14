@@ -23,7 +23,12 @@ import {
   prepareBakedQuatChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
-import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
+
+import {
+  evaluateBreath,
+  evaluateFlap,
+  evaluatePeriodicSimplex,
+} from '../../src/animation/waveforms';
 
 // 1. Fritsch-Carlson monotone cubic: zero hold-overshoot
 const holdKeys = [

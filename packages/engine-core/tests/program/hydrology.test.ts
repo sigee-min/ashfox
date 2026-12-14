@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { detectWaterfalls } from '../../src/compiler/world/carve';
 import { DRY_WATER_LEVEL } from '../../src/compiler/world/waterSurface';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
-import { buildOceanMask, visitPerimeter } from '../../src/compiler/world/hydroFlow';
+import { buildOceanMask } from '../../src/compiler/world/hydroFlow';
+import { visitPerimeter } from '../../src/compiler/world/perimeter';
 import { containLakes } from '../../src/compiler/world/hydrologyProfile';
 import {
   carveTerminusPond,

@@ -13,7 +13,8 @@ import {
   type TrimCtx,
   type V3,
 } from './trimEaves';
-import { resolveHeaderAccent, resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
+import { resolveHeaderAccent, type TrimProfile } from './trimProfile';
+import { resolveRoomTrimProfile } from './roomTrim';
 import { emitWindowExtras } from './trimWinSills';
 
 const emitOpeningJambs = (

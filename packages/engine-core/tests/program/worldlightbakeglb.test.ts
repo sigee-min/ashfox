@@ -2,7 +2,8 @@ import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { cornerPacking, createCornerPacking } from '../../src/lighting/cornerPacking';
+import { cornerPacking } from '../../src/lighting/cornerPacking';
+import { createCornerPacking } from '../../src/lighting/cornerIndex';
 import {
   WORLD_LIGHT_BAKE,
   WORLD_LIGHT_ST_ATTRIBUTE,

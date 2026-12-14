@@ -33,7 +33,6 @@ import {
 import type {
   NodeRef,
   PackageIndex,
-  WorkspaceEntryBuild,
   WorkspaceEntrySelector,
   WorkspaceGraphNode,
 } from './graph/contract';
@@ -224,17 +223,6 @@ export const resolveWorkspaceEntryCompilation = (
   const prepared = prepareCompilationSnapshot(input, options);
   if (!prepared.ok) return prepared;
   return resolveWorkspaceEntryCompilationFromSnapshot(prepared.value, selector);
-};
-
-/** Public projection that intentionally omits the semantic closure. */
-export const resolveWorkspaceEntry = (
-  input: AuthoredAssetWorkspace,
-  selector: WorkspaceEntrySelector,
-  options: ResolveWorkspaceEntryOptions = {},
-): WorkspaceReadResult<WorkspaceEntryBuild> => {
-  const resolved = resolveWorkspaceEntryCompilation(input, selector, options);
-  if (!resolved.ok) return resolved;
-  return { ok: true, value: resolved.value.build };
 };
 
 const checkPackageInterfaces = (

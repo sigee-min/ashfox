@@ -210,13 +210,13 @@ function compare(hits, baseline) {
   for (const [file, entries] of Object.entries(baseline)) {
     if (!entries || typeof entries !== 'object' || Array.isArray(entries))
       throw Error('Invalid baseline: ' + file);
-    if (!Object.keys(entries).length) throw Error('Invalid empty baseline: '+file);
+    if (!Object.keys(entries).length) throw Error('Invalid empty baseline: ' + file);
     for (const [key, count] of Object.entries(entries)) {
       if (!Number.isSafeInteger(count) || count < 1)
         throw Error('Invalid count: ' + file + ' ' + key);
     }
   }
-  return {growth,counts};
+  return { growth, counts };
 }
 
 function formatBaseline(counts) {

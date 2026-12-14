@@ -1,6 +1,7 @@
 import { literal } from '../support/blocks';
 import { cell } from '../support/blocks';
-import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+
+import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { mirrorBlockState, rotateBlockState } from '../support/blocks';
@@ -9,11 +10,11 @@ import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from 
 import type { IntVec3 } from '../../src/project/structure/contract';
 import type { StructureProduct } from '../../src/compiler/structure/contract';
 import {
-  blockCollisionBoxes,
   cellCollisionBoxes,
   gridOccupancyQuery,
   physicsStates,
 } from '../../src/compiler/structure/meta/blockPhysics';
+import { blockCollisionBoxes } from '../../src/compiler/structure/meta/collisionBoxes';
 import {
   cacheBlockState,
   isPillarSideRotated,

@@ -15,4 +15,3 @@ export const isCodePaneScrollKey = (event) =>
   CODE_PANE_SCROLL_KEYS.has(event.key) &&
   typeof event.target?.closest === 'function' &&
   event.target.closest('pre') !== null;
-

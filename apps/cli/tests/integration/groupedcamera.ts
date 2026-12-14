@@ -1,7 +1,8 @@
-import {writeWorldPreview} from './support/cameraSource';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '@ashfox/engine-core';
-const {createCameraPanel}=require('../../../site/src/studio/camera.js') as {  createCameraPanel: (panel: {
+const { writeWorldPreview, createCameraPanel } = require('../../../site/src/studio/camera.js') as {
+  writeWorldPreview: (source: string, name: string, key: string, value: string) => string;
+  createCameraPanel: (panel: {
     replaceChildren: (...children: unknown[]) => void;
   }) => (source: string, write: (source: string) => void) => void;
 };

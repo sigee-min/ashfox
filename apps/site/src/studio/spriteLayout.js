@@ -47,4 +47,3 @@ export const computeStage2dLayout = ({
     pixelSize,
   };
 };
-

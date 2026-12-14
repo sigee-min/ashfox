@@ -6,6 +6,7 @@ import type {
 import { placementCorners } from '../../compiler/world/footprint';
 import { buildingRoleProfile } from '../../compiler/world/village';
 import { listUndrawnAssets } from '../../export/targets/gltf/world/worldScatterBatch';
+import { measureLotOccupancy } from './lotOccupancy';
 
 export type VillageLifeGateId =
   | 'lot_occupancy'
@@ -30,16 +31,6 @@ type SettlementCheck = (
 
 const MIN_LOT_OCCUPANCY = 0.7;
 const RADIUS_TOLERANCE_M = 0.05;
-
-/** Building lots of a settlement and how many of them a building stands on. */
-export const measureLotOccupancy = (
-  s: WorldCompiledSettlement,
-): { readonly lots: number; readonly filled: number } => {
-  const housed = new Set(s.placements.flatMap((p) => (p.parcelId ? [p.parcelId] : [])));
-  const fields = new Set((s.village?.farmPlots ?? []).map((f) => f.id));
-  const lots = (s.village?.parcels ?? []).filter((p) => !fields.has(p.id));
-  return { lots: lots.length, filled: lots.filter((p) => housed.has(p.id)).length };
-};
 
 const checkOccupancy: SettlementCheck = (s, village) => {
   if (!village.placementReport?.infillCandidates) return [];

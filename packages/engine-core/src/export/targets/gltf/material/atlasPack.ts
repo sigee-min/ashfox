@@ -11,7 +11,7 @@ export interface MegaAtlasRect {
   readonly vSpan: number;
 }
 
-export const DEFAULT_UV_INSET_TEXELS = 1 / 16;
+const DEFAULT_UV_INSET_TEXELS = 1 / 16;
 const LINEAR_UV_INSET_TEXELS = 0.5;
 
 /** Return the sub-texel UV safety inset width for the given texture sampling mode. */

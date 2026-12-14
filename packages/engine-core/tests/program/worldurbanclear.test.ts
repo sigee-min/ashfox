@@ -8,10 +8,8 @@ import {
   gridCellIndex,
   type PlannedPlacementEntry,
 } from '../../src/compiler/world/village/contract';
-import {
-  dressModernUrban,
-  mountUtilityWireSpan,
-} from '../../src/compiler/world/village/modernDress';
+import { dressModernUrban } from '../../src/compiler/world/village/modernDress';
+import { mountUtilityWireSpan } from '../../src/compiler/world/village/wireSpan';
 import { propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { placeProp, tryMountProp } from '../../src/compiler/world/village/propSite';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
@@ -20,8 +18,8 @@ import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {
   collectStandingProps,
   isInstancedWorldProp,
-  resolvePropBundle,
 } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { testPropModels } from '../support/propbundle';
 import { makeCtx, SIZE, GRID_SIZE, GROUND_Y, CELL_SIZE } from '../support/dressing';

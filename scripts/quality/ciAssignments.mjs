@@ -44,8 +44,11 @@ export const assertExactPartition = (label, all, shards) => {
  * a capture group runs alone and fans its render out across every core, so it costs its ms.
  */
 export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, plan = CI_PLAN) => {
-  const weights = Object.fromEntries(['engine-core','cli'].map(s=>[s,unitTimings.seedFor(manifest.suites,s)]));
-  const measured = (suite,key,divisor=1)=>timingCost(weights[suite](key),manifest.history?.[suite]?.[key],divisor);
+  const weights = Object.fromEntries(
+    ['engine-core', 'cli'].map((s) => [s, unitTimings.seedFor(manifest.suites, s)]),
+  );
+  const measured = (suite, key, divisor = 1) =>
+    timingCost(weights[suite](key), manifest.history?.[suite]?.[key], divisor);
   const units = [
     ...lists.engine.map((file) => ({
       kind: 'engine',

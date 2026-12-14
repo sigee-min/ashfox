@@ -5,4 +5,3 @@ export const variantPeaks = (entry, variant) => {
   const peaks = variant === 'alternate' ? entry?.alternatePeaks : entry?.peaks;
   return Array.isArray(peaks) ? peaks : emptyPeaks;
 };
-

@@ -2,19 +2,12 @@ import type { TransformChannelProperty } from '../../../../model/motion';
 import type { InvariantFinding } from '../../../../validation/contract';
 import { ProjectExportError } from '../../../contract';
 import { decimateFallbackSegment, type FallbackDecimationFailure } from './animFallback';
-
-/**
- * Error budgets for adaptive keyframe decimation. The visual contract is a maximum
- * rotation error of 0.15 degrees per bone; the decimation budget keeps 0.01 degrees
- * in reserve for the normalized SHORT quantization of rotation outputs.
- */
-export const ROTATION_ERROR_RADIANS = (0.14 * Math.PI) / 180;
-/** Translation error in exported meters (after the unit scale is applied). */
-export const TRANSLATION_ERROR = 0.00049;
-/** Absolute scale-factor error. */
-export const SCALE_ERROR = 0.00049;
-/** Longest geodesic arc a single LINEAR rotation segment may span. */
-export const MAX_QUAT_CHORD_RADIANS = Math.PI / 3;
+import {
+  ROTATION_ERROR_RADIANS,
+  TRANSLATION_ERROR,
+  SCALE_ERROR,
+  MAX_QUAT_CHORD_RADIANS,
+} from './animationTolerance';
 
 const QUAT_EPS = 1e-8;
 const SLERP_LINEAR_THRESHOLD = 0.99995;

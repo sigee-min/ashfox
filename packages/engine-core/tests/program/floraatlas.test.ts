@@ -32,9 +32,9 @@ import {
   FLORA_CELL_PX,
   FLORA_CELL_STRIDE_PX,
   buildFloraAtlasPng,
-  createFloraAtlasBuilder,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
+import { createFloraAtlasBuilder } from '../../src/export/targets/gltf/world/floraAtlas';
 
 const atlasCols = 6;
 

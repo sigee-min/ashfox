@@ -167,7 +167,6 @@ const functionMetrics = (file, source) => {
 };
 
 const limitsOf = (policy) => ({
-
   nesting: policy.maxNestingDepth,
   cognitive: policy.maxCognitiveComplexity,
 });

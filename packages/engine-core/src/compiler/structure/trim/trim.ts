@@ -32,12 +32,12 @@ import {
   type TrimCtx,
   type V3,
 } from './trimEaves';
+import { type TrimProfile } from './trimProfile';
 import {
   resolveRoomTrimProfile,
   resolveStructureTrimProfile,
   resolveTrimProfileAt,
-  type TrimProfile,
-} from './trimProfile';
+} from './roomTrim';
 import { emitPlinthCourses } from './trimPlinth';
 import { emitWindowAndDoorTrims } from './trimOpenings';
 import { emitEntryCanopies } from './trimCanopy';

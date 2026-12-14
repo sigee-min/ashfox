@@ -7,7 +7,8 @@ import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
 import { parseWorldSource } from '../../src/project/world';
 import { assertBridgeAlignmentAndClearance } from '../support/bridgeclearance';
 import { worldGridIndex } from '../../src/compiler/world/walkability';

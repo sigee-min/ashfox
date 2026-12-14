@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 
 import {
   composeAssetFrames,
-  connectAssetFrames,
   invertAssetFrame,
   isAssetExactFrame,
   type AssetExactFrame,
   type AssetSignedAxis,
 } from '../../../src/compiler/program/asset/frame';
+import { connectAssetFrames } from '../../../src/compiler/program/asset/frameConnection';
 import { assetExactNumber } from '../../../src/compiler/program/asset/value/contract';
 
 const origin = (x: bigint, y: bigint, z: bigint, denominator = 1n) =>

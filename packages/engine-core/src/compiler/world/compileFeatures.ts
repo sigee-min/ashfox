@@ -1,16 +1,11 @@
 import { checkBridgeDimensions } from './bridgeKit';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { quantizeVoxelHeights } from './biome';
-import { indexBridgeDecks } from './bridgeDeck';
 import { gradeBridgeApproaches } from './bridgeApproach';
 import { type compileCaves, detectWaterfalls } from './carve';
-import type { WorldCompiledBridge, WorldCompiledCave, WorldCompiledSettlement } from './contract';
+import type { WorldCompiledCave, WorldCompiledSettlement } from './contract';
 import { attachRoadSurfacesToCaves, enforceCaveOverburden } from './subExtras';
-import {
-  buildCaveTunnelShortcuts,
-  isInsideTunnelOverburden,
-  sampleRoadTunnelFloorAt,
-} from './tunnelRoute';
+import { buildCaveTunnelShortcuts, isInsideTunnelOverburden } from './tunnelRoute';
 import { applyProtectedCragFracture } from './cragFracture';
 import { detectRoadCrossings } from './crossings';
 import { softenZonePatrolTerrains } from './encounters';
@@ -18,40 +13,9 @@ import { computeHorizonSkylight } from './erosion';
 import type { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
 import type { compileRoadNetwork } from './layout';
-import { measureRoadTerrainSlope } from './noise';
 import { compileExplicitBridges } from './poi';
-import { finalizeVillageColumns, sealSettlementLaneSteps } from './village';
-
-export const sealAndMeasureRoads = (
-  settlements: readonly WorldCompiledSettlement[],
-  env: Parameters<typeof sealSettlementLaneSteps>[1] & {
-    readonly caves: readonly WorldCompiledCave[];
-  },
-  roads: ReturnType<typeof compileRoadNetwork>['roads'],
-  bridges: readonly WorldCompiledBridge[],
-) => {
-  sealSettlementLaneSteps(settlements, env, roads, bridges);
-  const { heights, riverMask, gridSize, size, caves } = env;
-  const deckAt = indexBridgeDecks(bridges);
-  const skipDeck = (x: number, z: number) => Boolean(deckAt(x, z));
-  const sampleTunnel = (x: number, z: number) => sampleRoadTunnelFloorAt(caves, x, z);
-  return roads.map((road) => ({
-    ...road,
-    actualMaxSlope:
-      road.routeKind === 'ferry'
-        ? 0
-        : measureRoadTerrainSlope(
-            road.points,
-            road.maxSlopeLimit,
-            heights,
-            riverMask,
-            gridSize,
-            size,
-            skipDeck,
-            sampleTunnel,
-          ),
-  }));
-};
+import { finalizeVillageColumns } from './village';
+import { sealAndMeasureRoads } from './roadSealing';
 
 const compileRoadFeatures = (
   source: WorldSourceUnit,

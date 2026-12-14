@@ -1,4 +1,4 @@
-export { exportStructureNbt } from '../export/minecraft/nbt';
+export { exportStructureNbt } from '../export/minecraft/nbtExport';
 import { evaluateStructureQuality } from '../audit/structure/evaluate';
 import {
   exportNonWorldDirectoryWorkspace,

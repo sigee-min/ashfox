@@ -1,7 +1,8 @@
 import * as carve from '../../src/compiler/world/carve';
 import type { compileWorldFeatures } from '../../src/compiler/world/compileFeatures';
 import { compileTestWorld } from '../support/world';
-import { rasterBounds } from '../../src/compiler/world/subRaster';
+
+import { rasterBounds } from '../../src/compiler/world/rasterBounds';
 import { mock } from 'node:test';
 import {
   collectCaveSubterraneanLights,

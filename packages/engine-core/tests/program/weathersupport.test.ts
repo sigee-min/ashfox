@@ -4,7 +4,8 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
-import { removalSchedules } from '../../src/compiler/structure/weather/weatherRules';
+
+import { removalSchedules } from '../../src/compiler/structure/weather/weatherSchedule';
 import { SupportTracker } from '../../src/compiler/structure/weather/support';
 import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';

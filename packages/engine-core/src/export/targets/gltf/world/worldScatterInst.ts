@@ -11,9 +11,9 @@ import {
   instancedPropParts,
   placedPropModelId,
   resolvePlacedPropBundle,
-  type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
+import { type CompiledPropModels } from './propBundle';
 import type { ModelPropBundle, PropGeometry } from './worldModelProp';
 import { splitInstancedPropPaint } from './worldScatterPaint';
 

@@ -2,11 +2,8 @@ import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { optionalLinearVertexColors } from '../../src/textures/vertexColor';
-import {
-  weldIndexedMesh,
-  weldPrimitiveGeometry,
-  type WeldMeshInput,
-} from '../../src/export/targets/gltf/mesh/weld';
+import { weldIndexedMesh, type WeldMeshInput } from '../../src/export/targets/gltf/mesh/weld';
+import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weldPrimitive';
 
 const makeUnindexedCube = (): WeldMeshInput => {
   const faces: readonly {

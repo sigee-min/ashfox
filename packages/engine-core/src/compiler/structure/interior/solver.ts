@@ -8,16 +8,19 @@ import type {
   SubVoxelBoxIR,
 } from './contract';
 import { compileRoomSurfaceClutter } from './clutter';
-import { compileAllDraperies } from './drapery';
+import { compileDrapery } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
-import { compileInteriorProps, type CompiledPropSurfacePose } from './props';
+import { type CompiledPropSurfacePose } from './props';
+import { compileInteriorProps } from './propBatch';
 import { withShellSolids, type StructuralOccupancy } from './occupancy';
 import { isLowMount } from './occupancyQuery';
 import { deriveHouseholdProfile } from './roomProfile';
 import { buildInteriorWallDecor } from './shell';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
-import { planPropPlacements } from './solverPlace';
-import { generateTranslucentWindowPanes } from './sunShaft';
+
+import { planPropPlacements } from './groupPlacement';
+
+import { generateTranslucentWindowPanes } from './windowLight';
 import type { CustomPropMount, TranslucentWindowPane } from './types';
 import { compileStoryVignette } from './vignettes';
 import { resolveZoneRect } from './zoneRect';
@@ -211,7 +214,7 @@ export const solveInteriorLayout = (
     boxes,
     hooks,
   );
-  for (const box of compileAllDraperies(room.draperies ?? [])) {
+  for (const box of (room.draperies ?? []).flatMap(compileDrapery)) {
     boxes.push(box);
   }
   const window_panes = generateTranslucentWindowPanes(room);

@@ -8,7 +8,8 @@ import {
 } from '../mesh/primitive';
 import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
 import type { TerrainMeshBuffers } from './worldBuffer';
-import { TERRAIN_UV_UNIT_SCALE, type WorldWindowTone } from './worldChunk';
+import { type WorldWindowTone } from './worldChunk';
+import { TERRAIN_UV_UNIT_SCALE } from './terrainMaterial';
 import { compileFloraPrimitive } from './worldFlora';
 import { compileLeafBlocksPrimitive } from './worldLeafBlocks';
 import type { VoxelRegionMesh } from './worldMesh';

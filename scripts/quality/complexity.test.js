@@ -81,7 +81,7 @@ assert.deepEqual(complexityViolations(current, {}), [
   'b: new nesting 3 exceeds the limit',
   'b: new cognitive 4 exceeds the limit',
 ]);
-assert.deepEqual(complexityViolations(current, { b: {nesting:2,cognitive:4} }), [
+assert.deepEqual(complexityViolations(current, { b: { nesting: 2, cognitive: 4 } }), [
   'b: nesting grew from 2 to 3',
 ]);
 assert.deepEqual(complexityViolations({}, { a: { lines: 9 } }), [

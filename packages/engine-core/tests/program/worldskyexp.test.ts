@@ -1,9 +1,11 @@
+const SKY_EXPOSURE_EAVE = 2;
 import { testLayer, testGlassLayer } from '../support/atlas';
 import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkLimits';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { weldIndexedMesh } from '../../src/export/targets/gltf/mesh/weld';
 
@@ -29,7 +31,6 @@ import {
   bakeSkyExposureField,
   faceSkyExposureSampler,
   lazySeamRing,
-  SKY_EXPOSURE_EAVE,
   SKY_EXPOSURE_MAX,
   type SkyExposureField,
 } from '../../src/export/targets/gltf/world/worldSkyExposure';

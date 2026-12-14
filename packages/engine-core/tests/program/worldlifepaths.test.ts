@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 
 import type { WorldProduct } from '../../src/compiler/world';
 import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
-import { largestYardPatch, planAnimals } from '../../src/compiler/world/village/fauna';
+import { planAnimals } from '../../src/compiler/world/village/fauna';
+import { largestYardPatch } from '../../src/compiler/world/village/yardPatch';
 import type { WorldLifeLoop } from '../../src/compiler/world/village/lifeTypes';
 import {
   STANDARD_FIXTURES,

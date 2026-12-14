@@ -1,4 +1,4 @@
-import { selectCustomEntry } from '../../src/compiler/directory/structureCustom';
+import { selectCustomEntry } from '../../src/compiler/directory/customEntry';
 
 import { testStructureCatalog } from '../support/look';
 import { loadStdLibsCached } from '../support/showcasecache';

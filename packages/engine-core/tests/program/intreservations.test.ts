@@ -4,7 +4,8 @@ import type {
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
 import { propFootprintCoords } from '../../src/compiler/structure/interior/propFootprint';
-import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
+
+import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
 import { solveRoom, structureOf } from '../support/interior';
 
 const makeRoom = (x: number, z: number): InteriorRoomInput => ({

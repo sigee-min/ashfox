@@ -1,4 +1,4 @@
-import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
+import { clamp01, FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { DEFAULT_DINING_SET_SIZE } from '../../../project/structure/interiorProps';
@@ -448,4 +448,34 @@ export const buildCounterBoxes = (
     ]);
   }
   return toBoxes(rows);
+};
+
+interface OrganicTransform {
+  readonly rotation_y_deg: number;
+  readonly offset_x_16: number;
+  readonly offset_z_16: number;
+}
+
+/** Deterministic organic micro-rotation and sub-voxel offset calibrated by organic in [0, 1]. */
+export const computeOrganicTransform = (
+  seed: number,
+  id: string,
+  organic: number,
+  explicitDeg?: number,
+  isMovableSeat = false,
+  isCasualFloorProp = false,
+): OrganicTransform => {
+  const level = clamp01(organic);
+  if (explicitDeg !== undefined) {
+    return { rotation_y_deg: explicitDeg, offset_x_16: 0, offset_z_16: 0 };
+  }
+  if (level <= 0 || (!isMovableSeat && !isCasualFloorProp)) {
+    return { rotation_y_deg: 0, offset_x_16: 0, offset_z_16: 0 };
+  }
+  const ampYaw = isMovableSeat ? 16 : 8;
+  const ampOff = isMovableSeat ? 2 : 1.1;
+  const yaw = Math.round(signedSeed(seed, `${id}:yaw`) * ampYaw * level * 10) / 10;
+  const ox = Math.round(signedSeed(seed, `${id}:ox`) * ampOff * level * 10) / 10;
+  const oz = Math.round(signedSeed(seed, `${id}:oz`) * ampOff * level * 10) / 10;
+  return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
 };

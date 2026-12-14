@@ -32,8 +32,8 @@ import {
   collectAmbienceEnclosures,
   enclosureIndexAt,
   type CollectedEnclosures,
-  type EnclosureIndex,
 } from './ambientEnclosures';
+import { type EnclosureIndex } from './enclosureIndex';
 import { chunkKey, roundPoint, type LitBuilding } from './ambientShared';
 import type { BoulevardSection } from './boulevard/contract';
 import { collectWaterAmbienceEmitters } from './ambientWater';

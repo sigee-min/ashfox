@@ -194,7 +194,9 @@ try {
     'export const old = 1;\n',
   );
   assert.deepStrictEqual(
-    retiredFileViolations(fixture).map((v) => v.file).sort(),
+    retiredFileViolations(fixture)
+      .map((v) => v.file)
+      .sort(),
     [
       'packages/engine-core/src/export/targets/gltf/world/worldBridge.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts',

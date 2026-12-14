@@ -1,4 +1,8 @@
-import { clampNineSliceAxis,computeStage2dLayout,NINE_SLICE_PREVIEW_BOUNDS } from './spriteLayout.js';
+import {
+  clampNineSliceAxis,
+  computeStage2dLayout,
+  NINE_SLICE_PREVIEW_BOUNDS,
+} from './spriteLayout.js';
 export const readNineSliceInsets = (entry) => {
   if (entry.meta?.spriteProfile !== 'ui_9slice') return null;
   const ns = entry.meta.nineSlice;
