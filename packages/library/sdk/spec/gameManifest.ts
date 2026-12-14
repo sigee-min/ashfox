@@ -221,19 +221,28 @@ const gameRigError = (raw: unknown, label: string): string | null => {
   return null;
 };
 
-const gameCrowdError = (raw: unknown, label: string): string | null => {
-  const err = wireRecordError(raw, GAME_NESTED_WIRES.GameCrowd, label, true);
-  if (err !== null || !isWireRecord(raw)) return err;
-  const boneCount = Number(raw.boneCount);
-  if (Number(raw.width) !== boneCount * 3) return `${label}.width must equal boneCount * 3`;
-  if (Number(raw.fps) > GAME_WIRE_LIMITS.crowdMaxFps)
-    return `${label}.fps must be <= ${GAME_WIRE_LIMITS.crowdMaxFps}`;
-  if (Object.hasOwn(raw, 'normalScale')) {
-    const ns = raw.normalScale as readonly number[];
-    if (ns.some((v) => v < 0)) return `${label}.normalScale entries must be non-negative`;
-  }
-  return crowdClipError(raw.clips, raw.height, label);
-};
+const crowdValidator =
+  (wire: WireTable) =>
+  (raw: unknown, label: string): string | null => {
+    const err = wireRecordError(raw, wire, label, true);
+    if (err !== null || !isWireRecord(raw)) return err;
+    const boneCount = Number(raw.boneCount);
+    if (Number(raw.width) !== boneCount * 3) return `${label}.width must equal boneCount * 3`;
+    if (Number(raw.fps) > GAME_WIRE_LIMITS.crowdMaxFps)
+      return `${label}.fps must be <= ${GAME_WIRE_LIMITS.crowdMaxFps}`;
+    if (Object.hasOwn(raw, 'normalScale')) {
+      const ns = raw.normalScale as readonly number[];
+      if (ns.some((v) => v < 0)) return `${label}.normalScale entries must be non-negative`;
+    }
+    return crowdClipError(raw.clips, raw.height, label);
+  };
+
+const gameCrowdError = crowdValidator(GAME_NESTED_WIRES.GameCrowd);
+// Direct SDK bindings already have the metadata, so only manifests require its sidecar path.
+export const crowdBindingError = crowdValidator({
+  ...GAME_NESTED_WIRES.GameCrowd,
+  meta: { ...GAME_NESTED_WIRES.GameCrowd.meta, required: false },
+});
 
 export const crowdClipError = (clips: unknown, height: unknown, label: string): string | null => {
   if (!isWireRecord(clips)) return `${label}.clips must be an object`;

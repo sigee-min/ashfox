@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import type { AshfoxCrowdHandle, AshfoxCrowdOptions } from '../../../library/sdk/three/core/types';
 import ts from 'typescript';
 import * as THREE from 'three';
 import { generateRuntimeSdk, type GameSoundVariant } from '../../src';
@@ -30,6 +31,18 @@ const MANIFEST: RuntimeManifestFixture = {
       id: 'crowd.knight',
       kind: 'model',
       model: 'models/knight.glb',
+      crowd: {
+        texture: 'models/knight.bat.bin',
+        meta: 'models/knight.bat.json',
+        schemaVersion: 2,
+        boneCount: 1,
+        texelsPerBone: 3,
+        width: 3,
+        height: 1,
+        fps: 15,
+        format: 'rgba16f',
+        clips: { idle: { id: 0, startRow: 0, frameCount: 1, durationSeconds: 1, loop: 'loop' } },
+      },
       colliders: {
         profile: 'creature',
         aabb: { min: [-1, 0, -1], max: [1, 2, 1] },
@@ -147,6 +160,7 @@ interface Instanced {
   dispose(): void;
 }
 interface Runtime {
+  createCrowd(id: string, count: number, opts: AshfoxCrowdOptions): Promise<AshfoxCrowdHandle>;
   spawn(id: string, opts?: Record<string, unknown>): Promise<Actor>;
   spawnInstanced(id: string, count: number): Promise<Instanced>;
   update(dt: number): void;
@@ -222,6 +236,36 @@ const countAudio = (root: THREE.Object3D): number => {
     if (o.type === 'Audio') n += 1;
   });
   return n;
+};
+
+const checkCrowdDrawCalls = async (runtime: Runtime) => {
+  const crowd = await runtime.createCrowd('crowd.knight', 4, {
+    world: dryWorld,
+    batBuffer: new Uint16Array(12),
+  });
+  const calls = crowd.drawCalls;
+  assert.ok(calls > 0);
+  crowd.setCount(0);
+  assert.equal(crowd.count, 0);
+  assert.equal(crowd.drawCalls, 0);
+  crowd.setCount(2);
+  assert.equal(crowd.count, 2);
+  assert.equal(crowd.drawCalls, calls);
+  crowd.root.visible = false;
+  assert.equal(crowd.drawCalls, 0);
+  crowd.root.visible = true;
+  assert.equal(crowd.drawCalls, calls);
+  const mesh = crowd.meshes[0]!;
+  mesh.visible = false;
+  assert.equal(crowd.drawCalls, calls - 1);
+  mesh.visible = true;
+  mesh.geometry.setDrawRange(0, 0);
+  assert.equal(crowd.drawCalls, calls - 1);
+  mesh.geometry.setDrawRange(0, Infinity);
+  assert.equal(crowd.drawCalls, calls);
+  crowd.dispose();
+  assert.equal(crowd.drawCalls, 0);
+  assert.equal(crowd.root.parent, null);
 };
 
 const runRuntimeChecks = async (): Promise<void> => {
@@ -388,6 +432,8 @@ const runRuntimeChecks = async (): Promise<void> => {
   assert.equal(loads.get('models/knight.glb'), 2, 'instancing reuses the cached template');
   crowd.dispose();
   assert.equal(crowd.root.parent, null);
+
+  await checkCrowdDrawCalls(runtime);
 
   // 9. Runtime dispose releases every audio node, instanced crowd, and GPU resource.
   const crowd2 = await runtime.spawnInstanced('crowd.knight', 8);
