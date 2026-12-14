@@ -260,6 +260,9 @@ const buildRoadCompileCtx = (
   caveTunnels: buildCaveTunnelShortcuts(caves),
 });
 
+export const hasRoadNetwork = (source: WorldSourceUnit): boolean =>
+  source.roads.length > 0 || source.routes.length > 0;
+
 /** Routes paths to Gate Portals, locks junctions, synthesizes crossings, and 3-band grades roads. */
 export const compileRoadNetwork = (
   source: WorldSourceUnit,
@@ -279,8 +282,7 @@ export const compileRoadNetwork = (
   readonly approaches: ReadonlyMap<string, ApproachConstraints>;
 } => {
   const approaches = new Map<string, ApproachConstraints>();
-  if (!source.roads.length && !source.routes.length)
-    return { roads: [], bridgePlans: [], approaches };
+  if (!hasRoadNetwork(source)) return { roads: [], bridgePlans: [], approaches };
   const base = buildRoadCompileCtx(
     source,
     settlements,
