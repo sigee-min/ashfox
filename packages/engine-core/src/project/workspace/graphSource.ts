@@ -13,6 +13,7 @@ import type {
 import {
   type AuthoredAssetWorkspace,
   type WorkspaceAbiExport,
+  type WorkspaceFile,
   type WorkspaceModuleAbi,
   type WorkspaceParsedImport,
 } from './contract';
@@ -34,14 +35,17 @@ export interface WorkspaceSourceParseCache {
   readonly states: Map<string, ParsedState>;
 }
 
-interface ImportValidationState {
+export interface ImportTraversal {
   readonly indexes: ReadonlyMap<string, PackageIndex>;
   readonly cache: WorkspaceSourceParseCache;
   readonly diagnostics: WorkspaceDiagnostic[];
   readonly limits: WorkspaceLimits;
-  readonly visited: Set<string>;
-  readonly visiting: Set<string>;
+  readonly visiting: Map<string, string>;
   edgeCount: number;
+}
+
+interface ImportValidationState extends ImportTraversal {
+  readonly visited: Set<string>;
 }
 
 export const createWorkspaceSourceParseCache = (): WorkspaceSourceParseCache => ({
@@ -147,12 +151,12 @@ const buildParsedImports = (
  * workspaces without a virtual library still compile the geometry alone.
  * These dependencies have no lexical import alias.
  */
-export const implicitEntryImports = (
+const implicitEntryImports = (
   ref: NodeRef,
   unit: AssetSourceUnit,
   indexes: ReadonlyMap<string, PackageIndex>,
 ): readonly WorkspaceParsedImport[] => {
-  if (ref.kind !== 'entry' || unit.kind !== 'asset') return [];
+  if (unit.kind !== 'asset') return [];
   const std = indexes.get('std');
   const index = std?.filesByPath.get(INDEX_PATH);
   return [...implicitStdModules('model'), ...(index ? modelDefaults(index.source) : [])]
@@ -317,15 +321,74 @@ export const parseWorkspaceSources = (
   return cache.states;
 };
 
-const walkModuleEdge = (
-  state: ImportValidationState,
+// The active DFS path already has insertion order and contains exactly the ancestors.
+export const checkTraversalLimits = (
+  state: ImportTraversal,
+  ref: NodeRef,
+  key: string,
+  source?: SourceRef,
+): boolean => {
+  const { diagnostics, limits, visiting } = state;
+  const tooDeep = visiting.size > limits.maxImportDepth;
+  if (!tooDeep && !visiting.has(key)) return true;
+  const chain = [...visiting.values(), qualified(ref.packageName, ref.path)];
+  const diagnostic = tooDeep
+    ? errorDiagnostic(
+        'workspace.budget.import_depth',
+        `Import depth exceeds ${limits.maxImportDepth}.`,
+        source,
+        chain,
+      )
+    : errorDiagnostic(
+        'workspace.import.cycle',
+        `Import cycle detected: ${chain.join(' -> ')}.`,
+        source,
+        chain,
+      );
+  addDiagnostic(diagnostics, limits, diagnostic);
+  return false;
+};
+
+export const traversalSource = (
+  state: ImportTraversal,
+  ref: NodeRef,
+  pkg: PackageIndex | undefined,
+): WorkspaceFile | undefined => {
+  const file = pkg?.filesByPath.get(ref.path);
+  if (file) return file;
+  addDiagnostic(
+    state.diagnostics,
+    state.limits,
+    errorDiagnostic(
+      'workspace.import.source_missing',
+      `Imported source is unavailable: ${qualified(ref.packageName, ref.path)}.`,
+    ),
+  );
+  return undefined;
+};
+
+export const orderedImports = (
+  ref: NodeRef,
+  parsed: ParsedState,
+  indexes: ReadonlyMap<string, PackageIndex>,
+) => {
+  const records =
+    ref.kind === 'entry'
+      ? [...parsed.imports, ...implicitEntryImports(ref, parsed.unit, indexes)]
+      : [...parsed.imports];
+  return records.sort(
+    (a, b) =>
+      compareText(a.specifier, b.specifier) || a.source.start.offset - b.source.start.offset,
+  );
+};
+
+export const resolveTraversalEdge = (
+  state: ImportTraversal,
   ref: NodeRef,
   pkg: PackageIndex,
   record: WorkspaceParsedImport,
   aliases: Set<string>,
-  chain: readonly string[],
-  depth: number,
-): boolean => {
+): NodeRef | undefined => {
   const { diagnostics, limits, indexes } = state;
   if (state.edgeCount >= limits.maxImportEdges) {
     addDiagnostic(
@@ -337,10 +400,10 @@ const walkModuleEdge = (
         record.source,
       ),
     );
-    return false;
+    return undefined;
   }
   state.edgeCount += 1;
-  if (record.alias === null || aliases.has(record.alias)) {
+  if (record.alias === null ? ref.kind !== 'entry' : aliases.has(record.alias)) {
     addDiagnostic(
       diagnostics,
       limits,
@@ -350,101 +413,39 @@ const walkModuleEdge = (
         record.source,
       ),
     );
-    return false;
+    return undefined;
   }
-  aliases.add(record.alias);
+  if (record.alias !== null) aliases.add(record.alias);
   const target = resolveImport(ref, pkg, record, indexes);
   if ('severity' in target) {
     addDiagnostic(diagnostics, limits, target);
-    return false;
+    return undefined;
   }
-  return walkModuleImports(
-    state,
-    target,
-    [...chain, qualified(ref.packageName, ref.path)],
-    depth + 1,
-    record.source,
-  );
-};
-
-const checkModuleLimits = (
-  state: ImportValidationState,
-  ref: NodeRef,
-  key: string,
-  chain: readonly string[],
-  depth: number,
-  offendingSource?: SourceRef,
-): boolean => {
-  const { diagnostics, limits, visiting } = state;
-  if (depth > limits.maxImportDepth) {
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.budget.import_depth',
-        `Import depth exceeds ${limits.maxImportDepth}.`,
-        offendingSource,
-        [...chain, qualified(ref.packageName, ref.path)],
-      ),
-    );
-    return false;
-  }
-  if (visiting.has(key)) {
-    const cycle = [...chain, qualified(ref.packageName, ref.path)];
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.import.cycle',
-        `Import cycle detected: ${cycle.join(' -> ')}.`,
-        offendingSource,
-        cycle,
-      ),
-    );
-    return false;
-  }
-  return true;
+  return target;
 };
 
 const walkModuleImports = (
   state: ImportValidationState,
   ref: NodeRef,
-  chain: readonly string[],
-  depth: number,
   offendingSource?: SourceRef,
 ): boolean => {
+  const { visited, visiting, cache, indexes } = state;
   const key = sourceKey(ref);
-  if (state.visited.has(key)) return true;
-  if (!checkModuleLimits(state, ref, key, chain, depth, offendingSource)) return false;
-  const { diagnostics, limits, indexes, cache, visited, visiting } = state;
+  if (visited.has(key)) return true;
+  if (!checkTraversalLimits(state, ref, key, offendingSource)) return false;
   const pkg = indexes.get(ref.packageName);
-  const source = pkg?.filesByPath.get(ref.path);
+  const source = traversalSource(state, ref, pkg);
   const parsed = cache.states.get(key);
-  if (pkg === undefined || source === undefined) {
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.import.source_missing',
-        `Imported source is unavailable: ${qualified(ref.packageName, ref.path)}.`,
-      ),
-    );
+  if (!pkg || !source || !parsed) {
     visited.add(key);
     return false;
   }
-  if (parsed === undefined) {
-    visited.add(key);
-    return false;
-  }
-  visiting.add(key);
-  let valid = true;
+  visiting.set(key, qualified(ref.packageName, ref.path));
   const aliases = new Set<string>();
-  const records = [...parsed.imports].sort(
-    (a, b) =>
-      compareText(a.specifier, b.specifier) || a.source.start.offset - b.source.start.offset,
-  );
-  for (const record of records) {
-    if (!walkModuleEdge(state, ref, pkg, record, aliases, chain, depth)) {
+  let valid = true;
+  for (const record of orderedImports(ref, parsed, indexes)) {
+    const target = resolveTraversalEdge(state, ref, pkg, record, aliases);
+    if (!target || !walkModuleImports(state, target, record.source)) {
       valid = false;
       break;
     }
@@ -467,7 +468,7 @@ export const validateDeclaredModuleImports = (
     diagnostics,
     limits,
     visited: new Set<string>(),
-    visiting: new Set<string>(),
+    visiting: new Map(),
     edgeCount: 0,
   };
   const refs: NodeRef[] = [];
@@ -486,7 +487,7 @@ export const validateDeclaredModuleImports = (
       compareText(left.packageName, right.packageName) || compareText(left.path, right.path),
   );
   for (const ref of refs) {
-    walkModuleImports(state, ref, [], 0);
+    walkModuleImports(state, ref);
     if (diagnostics.length >= limits.maxDiagnostics) return;
   }
 };
