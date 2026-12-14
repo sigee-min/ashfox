@@ -5,6 +5,9 @@ const RETIRED_FILES = require('../config/development-manifest.json').architectur
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'buildAnvilBoxes',
+  'buildSwivelChair',
+  'buildStoolGeometry',
+  'buildCushionGeometry',
   'buildPotRackBoxes',
   'buildToolRackBoxes',
   'buildWashstandBoxes',

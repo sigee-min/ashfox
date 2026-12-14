@@ -137,10 +137,7 @@ const testOrganicDiningChairsAlignHooks = (): void => {
 
 const testOrganicStandaloneSeatsAlignHooks = (): void => {
   const specs: readonly InteriorPropSpec[] = [
-    { id: 'stool_n', kind: 'stool', at: [3, 1, 5], facing: 'north' },
     { id: 'chair_e', kind: 'chair', at: [6, 1, 3], facing: 'east' },
-    { id: 'swivel_s', kind: 'swivel_chair', at: [5, 1, 6], facing: 'south' },
-    { id: 'cushion_w', kind: 'cushion', at: [2, 1, 4], facing: 'west' },
     { id: 'bench_e', kind: 'bench', at: [7, 1, 2], size: [2, 1], facing: 'east' },
   ];
   let sawNonzeroOffset = false;
@@ -201,20 +198,20 @@ const testOrganicStandaloneSeatsAlignHooks = (): void => {
 };
 
 const testZeroJitterAndExplicitRotationControls = (): void => {
-  const zeroStool: InteriorPropSpec = {
-    id: 'stool_zero',
-    kind: 'stool',
+  const zeroChair: InteriorPropSpec = {
+    id: 'chair_zero',
+    kind: 'chair',
     at: [3, 1, 5],
     facing: 'north',
   };
-  const zeroStoolRes = compileInteriorProp(zeroStool, ZERO_DNA, 77);
-  const zeroStoolHook = sitHookFor(zeroStoolRes.hooks, zeroStool.id);
-  assert.deepEqual(zeroStoolHook.position, [3.5, 1, 5.5]);
-  assertAnchorMatchesGeometry(zeroStoolHook, zeroStoolRes.boxes, false);
+  const zeroChairRes = compileInteriorProp(zeroChair, ZERO_DNA, 77);
+  const zeroChairHook = sitHookFor(zeroChairRes.hooks, zeroChair.id);
+  assert.deepEqual(zeroChairHook.position, [3.5, 1, 5.5]);
+  assertAnchorMatchesGeometry(zeroChairHook, zeroChairRes.boxes, false);
 
   const overrideZero: InteriorPropSpec = {
-    id: 'stool_override',
-    kind: 'stool',
+    id: 'chair_override',
+    kind: 'chair',
     at: [3, 1, 5],
     facing: 'west',
     organic_jitter: 0,
@@ -241,15 +238,15 @@ const testZeroJitterAndExplicitRotationControls = (): void => {
   });
 
   for (const deg of [90, 30]) {
-    const rotStool: InteriorPropSpec = {
-      id: `stool_rot_${deg}`,
-      kind: 'stool',
+    const rotChair: InteriorPropSpec = {
+      id: `chair_rot_${deg}`,
+      kind: 'chair',
       at: [3, 1, 5],
       facing: 'north',
       rotation_deg: deg,
     };
-    const rotRes = compileInteriorProp(rotStool, ORGANIC_DNA, 77);
-    const rotHook = sitHookFor(rotRes.hooks, rotStool.id);
+    const rotRes = compileInteriorProp(rotChair, ORGANIC_DNA, 77);
+    const rotHook = sitHookFor(rotRes.hooks, rotChair.id);
     assert.deepEqual(rotHook.position, [3.5, 1, 5.5]);
     assert.equal(rotHook.facing, snapRotateFacing('north', deg).facing);
     assertAnchorMatchesGeometry(rotHook, rotRes.boxes, true);

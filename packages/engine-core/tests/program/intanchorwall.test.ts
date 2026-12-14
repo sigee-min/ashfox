@@ -263,7 +263,7 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
     room: 'hall',
     dna: { arch: 'rustic', organic: 0 },
     volumes: [],
-    props: [{ id: 'top_s', kind: 'stool', on: 'south' }],
+    props: [{ id: 'top_s', kind: 'chair', on: 'south' }],
     groups: [
       {
         id: 'wl_main',

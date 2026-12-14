@@ -269,8 +269,8 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
   const jitterRoom = makeRoom(
     [
       {
-        id: 'stool_a',
-        kind: 'stool',
+        id: 'chair_a',
+        kind: 'chair',
         at: [4, 1, 4],
         size: [1, 1],
         facing: 'north',
@@ -279,9 +279,9 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
     ],
     [
       {
-        id: 'stool_story',
+        id: 'chair_story',
         kind: 'tavern_meal',
-        on_target: 'stool_a',
+        on_target: 'chair_a',
         surface_y_16: 0,
         center_xz_16: [0, 0],
         facing: 'south',
@@ -291,29 +291,29 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
     0.85,
   );
   const solvedJitter = solveRoom(jitterRoom);
-  const resolvedStool = solvedJitter.resolved_room.props?.find((p) => p.id === 'stool_a');
-  assert.ok(resolvedStool);
+  const resolvedChair = solvedJitter.resolved_room.props?.find((p) => p.id === 'chair_a');
+  assert.ok(resolvedChair);
   const compiledJitter = compileInteriorProps(
-    [resolvedStool],
+    [resolvedChair],
     jitterRoom.style_dna,
     jitterRoom.seed,
   );
-  const compiledPose = compiledJitter.surface_poses.get('stool_a');
+  const compiledPose = compiledJitter.surface_poses.get('chair_a');
   assert.ok(compiledPose, 'prop compiler must expose canonical surface pose keyed by prop id');
   const gridCenter: readonly [number, number] = [
-    (resolvedStool.at[0] + 0.5) * U,
-    (resolvedStool.at[2] + 0.5) * U,
+    (resolvedChair.at[0] + 0.5) * U,
+    (resolvedChair.at[2] + 0.5) * U,
   ];
   assert.ok(
     compiledPose.pivot_16[0] !== gridCenter[0] && compiledPose.pivot_16[2] !== gridCenter[1],
     'organic jitter must shift compiled surface pose away from unjittered grid center',
   );
-  const jitterStory = solvedJitter.resolved_room.stories?.find((s) => s.id === 'stool_story');
+  const jitterStory = solvedJitter.resolved_room.stories?.find((s) => s.id === 'chair_story');
   assert.ok(jitterStory);
   assert.deepEqual(jitterStory.center_xz_16, [compiledPose.pivot_16[0], compiledPose.pivot_16[2]]);
   assert.equal(jitterStory.surface_y_16, compiledPose.surface_y_16);
   assert.equal(jitterStory.facing, compiledPose.facing);
-  assertStoryAlignedWithTarget(solvedJitter, 'stool_story', 'stool_a', compiledPose.facing);
+  assertStoryAlignedWithTarget(solvedJitter, 'chair_story', 'chair_a', compiledPose.facing);
 
   const rotRoom = makeRoom(
     [

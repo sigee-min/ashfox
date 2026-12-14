@@ -1,5 +1,6 @@
 type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[0];
 import { testStructureCatalog } from '../support/look';
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
@@ -276,7 +277,15 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
         height_b: 2,
       },
     ],
-    props: [{ id: 'cushions_1', kind: 'cushion', at: [4, 1, 4], facing: 'north', seat_count: 4 }],
+    props: [
+      {
+        id: 'cushions_1',
+        asset_alias: 'floor',
+        profile: boxProfile(1, 3 / 16),
+        at: [4, 1, 4],
+        facing: 'north',
+      },
+    ],
     stories: [
       {
         id: 'tea',

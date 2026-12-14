@@ -106,7 +106,7 @@ const buildDiningChairs = (
   organic: number,
 ): { boxes: SubVoxelBoxIR[]; hooks: PlayableInteriorHook[] } => {
   const mat = materialsForStyle(spec.style_override ?? styleDna.furn, styleDna.mood);
-  const chair = buildChairGeometry(mat, false);
+  const chair = buildChairGeometry(mat);
   const boxes: SubVoxelBoxIR[] = [];
   const hooks: PlayableInteriorHook[] = [];
   diningChairPoses(spec).forEach((pose, idx) => {

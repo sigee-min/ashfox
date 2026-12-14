@@ -273,14 +273,6 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
   assert.ok(chair.boxes.some((b) => b.id.includes(':crest:')));
   assert.ok(chair.boxes.some((b) => b.id.includes(':stretcher_f:')));
 
-  const swivel = compileInteriorProp(
-    { id: 'sw', kind: 'swivel_chair', at: [2, 1, 2], facing: 'north' },
-    scifi,
-    1,
-  );
-  assert.ok(swivel.boxes.some((b) => b.id.includes(':caster_w:')));
-  assert.ok(swivel.boxes.some((b) => b.id.includes(':spine:')));
-
   const term = compileInteriorProp(
     { id: 'tm', kind: 'terminal', at: [2, 1, 2], size: [2, 1], facing: 'north' },
     scifi,

@@ -21,31 +21,7 @@ const emRow = (
   t = 'stained_glass',
 ): BoxRow => [n, x0, y0, z0, x1, y1, z1, t, r, c];
 
-const buildSwivelChair = (mat: StyleMaterials): LocalPropGeometry => {
-  const surfaceY16 = 9;
-  const boxes = toBoxes([
-    ['caster_w', 2.8, 0, 7.2, 4.2, 1.0, 8.8, mat.darkWood],
-    ['caster_e', 11.8, 0, 7.2, 13.2, 1.0, 8.8, mat.darkWood],
-    ['caster_n', 7.2, 0, 2.8, 8.8, 1.0, 4.2, mat.darkWood],
-    ['caster_s', 7.2, 0, 11.8, 8.8, 1.0, 13.2, mat.darkWood],
-    ['base_x', 3, 0.9, 7.2, 13, 2.0, 8.8, mat.metal],
-    ['base_z', 7.2, 0.9, 3, 8.8, 2.0, 13, mat.metal],
-    ['stem', 7.2, 2.0, 7.2, 8.8, 6.8, 8.8, mat.metal],
-    ['seat_pan', 3.3, 6.8, 3.3, 12.7, 7.5, 12.7, mat.metal],
-    ['seat', 3, 7.5, 3, 13, surfaceY16, 13, mat.fabric],
-    ['spine', 7.2, surfaceY16, 12.2, 8.8, 14.5, 13.4, mat.metal],
-    ['lumbar', 4.2, 10.6, 11.2, 11.8, 12.4, 12.0, mat.accent],
-    ['back', 3.5, 11.0, 11.7, 12.5, 18.5, 12.9, mat.fabric],
-    ['headrest', 5.2, 18.5, 11.4, 10.8, 20.6, 12.7, mat.fabric],
-    ['arm_l_post', 2.7, 8.0, 7.2, 3.5, 11.0, 8.6, mat.metal],
-    ['arm_l_pad', 2.4, 11.0, 4.6, 3.6, 11.8, 11.6, mat.darkWood],
-    ['arm_r_post', 12.5, 8.0, 7.2, 13.3, 11.0, 8.6, mat.metal],
-    ['arm_r_pad', 12.4, 11.0, 4.6, 13.6, 11.8, 11.6, mat.darkWood],
-  ]);
-  return { boxes, surfaceY16 };
-};
-
-const buildDiningChair = (mat: StyleMaterials): LocalPropGeometry => {
+export const buildChairGeometry = (mat: StyleMaterials): LocalPropGeometry => {
   const surfaceY16 = 8.9;
   const boxes = toBoxes([
     ['foot_fl', 3.1, 0, 3.1, 4.4, 1.0, 4.4, mat.metal],
@@ -69,26 +45,6 @@ const buildDiningChair = (mat: StyleMaterials): LocalPropGeometry => {
     ['splat_c', 7.45, 12.0, 11.9, 8.55, 14.4, 12.7, mat.darkWood],
     ['splat_r', 9.5, 12.0, 11.9, 10.6, 14.4, 12.7, mat.darkWood],
     ['crest', 2.8, 16.6, 11.4, 13.2, 18.6, 13.2, mat.wood],
-  ]);
-  return { boxes, surfaceY16 };
-};
-
-export const buildChairGeometry = (mat: StyleMaterials, isSwivel: boolean): LocalPropGeometry =>
-  isSwivel ? buildSwivelChair(mat) : buildDiningChair(mat);
-
-export const buildStoolGeometry = (mat: StyleMaterials): LocalPropGeometry => {
-  const surfaceY16 = 11.4;
-  const boxes = toBoxes([
-    [['leg_fl', 'caster'], 4.4, 0, 4.4, 5.6, 9.8, 5.6, mat.darkWood],
-    [['leg_fr', 'caster'], 10.4, 0, 4.4, 11.6, 9.8, 5.6, mat.darkWood],
-    [['leg_bl', 'caster'], 4.4, 0, 10.4, 5.6, 9.8, 11.6, mat.darkWood],
-    [['leg_br', 'caster'], 10.4, 0, 10.4, 11.6, 9.8, 11.6, mat.darkWood],
-    ['ring_n', 5.2, 3.2, 4.6, 10.8, 4.0, 5.4, mat.metal],
-    ['ring_s', 5.2, 3.2, 10.6, 10.8, 4.0, 11.4, mat.metal],
-    ['ring_w', 4.6, 3.2, 5.4, 5.4, 4.0, 10.6, mat.metal],
-    ['ring_e', 10.6, 3.2, 5.4, 11.4, 4.0, 10.6, mat.metal],
-    ['seat_rim', 3.4, 9.6, 3.4, 12.6, 10.6, 12.6, mat.wood],
-    ['seat_pad', 4.0, 10.6, 4.0, 12.0, surfaceY16, 12.0, mat.fabric],
   ]);
   return { boxes, surfaceY16 };
 };
@@ -160,15 +116,6 @@ export const buildNightstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraf
     ['lamp_stem', 7.4, 13.2, 7.9, 8.6, 15.0, 9.1, mat.metal],
     ['lamp_glow', 6.4, 15.0, 6.9, 9.6, 17.0, 10.1, 'stained_glass', 'emissive', mat.emissiveColor],
   ]);
-
-export const buildCushionGeometry = (mat: StyleMaterials): LocalPropGeometry => {
-  const surfaceY16 = 2.8;
-  const boxes = toBoxes([
-    ['pad', 2, 0, 2, 14, 2, 14, mat.fabric],
-    ['tuft', 3, 2, 3, 13, surfaceY16, 13, mat.accent],
-  ]);
-  return { boxes, surfaceY16 };
-};
 
 const shelfRightItem = (
   sy: number,

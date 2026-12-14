@@ -238,6 +238,9 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
     'mount',
     'painting',
     'custom_prop',
+    'swivel_chair',
+    'stool',
+    'cushion',
     'pot_rack',
     'tool_rack',
     'loom',
@@ -358,12 +361,9 @@ const testSharedJoinGroup = (): void => {
 const testSeatSurfaces = (): void => {
   const cases = [
     ['chair', 'rustic', undefined, 'seat_pad', 8.9],
-    ['swivel_chair', 'scifi', undefined, 'seat', 9],
     ['sofa', 'gothic', undefined, 'seat_cushion', 9.2],
     ['sofa', 'rustic', 'gothic', 'seat_cushion', 9.2],
     ['sofa', 'gothic', 'modern', 'cushion_l', 8.5],
-    ['stool', 'rustic', undefined, 'seat_pad', 11.4],
-    ['cushion', 'japanese', undefined, 'tuft', 2.8],
     ['bench', 'rustic', undefined, 'seat', 8.6],
   ] as const;
   for (const [kind, furn, style_override, part, height] of cases) {

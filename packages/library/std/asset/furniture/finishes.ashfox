@@ -30,6 +30,13 @@ module finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart wheel : worn_steel {}
+      chart arm : brass {}
+      chart rest : hide {}
+      chart lumbar : hide {}
+      chart headrest : hide {}
+      chart pan : brass {}
+      chart collar : brass {}
       chart brass1 : brass {}
       chart hide1 : hide {}
       chart hide2 : hide {}

@@ -173,7 +173,7 @@ const testPairedSeatDeskCounterExceptions = (): void => {
   };
   const wideRoom = makeRoom([
     wideCounter,
-    propAt('stool', 4, 3, 'stool'),
+    propAt('seat', 4, 3, 'chair'),
     propAt('s0', 3, 4),
     propAt('s1', 6, 4),
   ]);
