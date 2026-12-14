@@ -87,7 +87,7 @@ const interiorStyles = (records: RecordRegistry) => {
     Object.freeze(roomProfiles),
   );
   for (const { value, file } of records.all('structure_style')) {
-    if (!trim.profiles[value.trim_profile])
+    if (!Object.hasOwn(trim.profiles, value.trim_profile))
       throw new SourceFailureError([
         { file, code: 'style.unknown-trim', message: 'Unknown trim profile ' + value.trim_profile },
       ]);

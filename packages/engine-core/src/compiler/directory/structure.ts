@@ -1,5 +1,5 @@
 import { createPropMeasure } from '../assets/assetProfile';
-import { structureDefaults, INDEX_PATH } from '../../project/stdlib/defaults';
+import { structureDefaults, INDEX_PATH, standardPath } from '../../project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
 import { createRecordScope } from '../../project/stdlib/records';
@@ -69,7 +69,13 @@ const parseStructureCached = (
 ): StructureSourceUnit => {
   const cached = state.parsedUnitCache.get(filePath);
   if (cached) return cached;
-  const unit = parseStructureSource(source, filePath);
+  const parsed = parseStructureSource(source, filePath);
+  // Structure defaults are record namespaces. Only the catalog follows their imports.
+  const index = state.filesByPath.get(INDEX_PATH);
+  const unit =
+    index && filePath === standardPath(() => index.source, 'structure_surfaces')
+      ? { ...parsed, imports: [] }
+      : parsed;
   state.parsedUnitCache.set(filePath, unit);
   return unit;
 };

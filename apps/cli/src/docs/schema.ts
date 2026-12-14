@@ -11,16 +11,12 @@ const unknown = (label: string, name: string, names: readonly string[]): never =
   );
 };
 
+// Cards show the shape. The declaration JSON carries bounds, enum members and defaults.
 const describeType = (type: FieldType): string => {
-  if ('of' in type) {
-    const limit = type.kind === 'list' ? ', max ' + type.maxItems : '';
-    return type.kind + '<' + describeType(type.of) + limit + '>';
-  }
-  if ('values' in type) return type.kind + '(' + type.values.join('|') + ')';
-  if (type.kind === 'ref') return 'ref<' + type.target + '>';
+  if ('of' in type) return type.kind + '<' + describeType(type.of) + '>';
   if (type.kind === 'record') return type.schema;
-  const { kind, ...constraints } = type;
-  return Object.keys(constraints).length ? kind + JSON.stringify(constraints) : kind;
+  if (type.kind === 'ref') return type.target;
+  return type.kind;
 };
 
 const card = (language: LanguageDescription, kind: string): string => {
@@ -44,8 +40,7 @@ const card = (language: LanguageDescription, kind: string): string => {
     if (!decl.kinds.includes(unit.id)) continue;
     lines.push('', `${decl.id} — ${decl.doc}`);
     for (const [name, field] of Object.entries(decl.fields)) {
-      const fallback = field.default === undefined ? '' : ' = ' + JSON.stringify(field.default);
-      lines.push(`  ${name}${field.optional ? '?' : ''} ${describeType(field.type)}${fallback}`);
+      lines.push(`  ${name}${field.optional ? '?' : ''} ${describeType(field.type)}`);
     }
   }
   lines.push(

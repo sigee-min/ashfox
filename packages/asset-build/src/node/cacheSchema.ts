@@ -50,11 +50,15 @@ const sourceMetadata = cacheShape.record({
   outputs: cacheShape.array(cacheShape.output),
   cameraImports: optional(array(text)),
   structureImports: optional(array(text)),
+  surfaceImports: optional(array(text)),
+  needsStructureDesigns: optional(cacheShape.boolean),
   variantIds: optional(array(text)),
 });
 const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
   if (!sourceMetadata(value)) return false;
   if (value.variantIds !== undefined && value.kind !== 'model') return false;
+  if ((value.kind === 'structure') !== (value.needsStructureDesigns !== undefined)) return false;
+  if (value.surfaceImports && value.kind !== 'module') return false;
   if (value.kind === 'module') return value.outputs.length === 0;
   validateAssetDeclarations(value.kind, value.outputs, [], value.id);
   return true;

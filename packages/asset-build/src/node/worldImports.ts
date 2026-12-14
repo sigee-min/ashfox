@@ -75,15 +75,6 @@ const collectWorldImportEntries = (
   return entries;
 };
 
-const includesStructure = (
-  entryPaths: readonly string[],
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
-) =>
-  entryPaths.some((path) => {
-    const file = filesByPath.get(path);
-    return file && inspectNativeSource(file.source, path).kind === 'structure';
-  });
-
 /** Effective workspace files reached through relative, package and virtual std imports. */
 const collectImportClosure = (
   entryPaths: readonly string[],
@@ -92,14 +83,19 @@ const collectImportClosure = (
 ): Set<string> => {
   const seen = new Set<string>();
   const queue = [...entryPaths];
-  const kind = includesStructure(entryPaths, filesByPath) ? 'structure' : 'model';
+  const entries = entryPaths.flatMap((path) => {
+    const file = filesByPath.get(path);
+    return file ? [inspectNativeSource(file.source, path)] : [];
+  });
+  const kind = entries.some((e) => e.kind === 'structure') ? 'structure' : 'model';
+  const designs = entries.some((e) => e.needsStructureDesigns);
   while (queue.length > 0) {
     const cur = queue.pop()!;
     const file = cur === sources.sourcePath || seen.has(cur) ? undefined : filesByPath.get(cur);
     if (!file) continue;
     seen.add(cur);
     const meta = inspectNativeSource(file.source, cur);
-    for (const spec of entrySourceImports(meta, kind)) {
+    for (const spec of entrySourceImports(meta, kind, designs)) {
       const target = resolveWorkspaceImport(sources.workspace.packages, cur, spec, true);
       if (target) queue.push(target);
     }

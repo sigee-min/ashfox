@@ -2,6 +2,63 @@ ashfox 1
 module materials {
   import "std/structure/surface/fixtures" as fixtures;
   import "std/structure/surface/blocks" as blocks;
+  import "std/structure/surface/textures" as textures;
+  export design ArchAnodizedMetalSurface : surface {
+    tiles = [arch_anodized_metal, anodized_metal];
+    finish = anodized_metal; relief_pattern = seam; contact = metal;
+    texture = textures.arch_anodized_metal_texture; material = metal; variation = none; connect = 4;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchBirchLogSurface : surface {
+    tiles = [arch_birch_log, birch_log_side];
+    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    texture = textures.arch_birch_log_texture; material = wood; variation = none; connect = 5;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchBrickUrbanSurface : surface {
+    tiles = [arch_brick_urban, urban_brick];
+    finish = stone; relief_pattern = brick; contact = stone;
+    texture = textures.arch_brick_urban_texture; material = brick; variation = mirror; connect = 1; border = arch_chiseled_stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchCherryBarkSurface : surface {
+    tiles = [arch_cherry_bark, cherry_bark_side];
+    finish = wood; relief_pattern = plank; contact = wood; bark = true;
+    texture = textures.arch_cherry_bark_texture; material = wood; variation = none; connect = 5;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchChimneyBrickSurface : surface {
+    tiles = [arch_chimney_brick];
+    texture = textures.arch_chimney_brick_texture; material = brick; variation = mirror; connect = 1;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchChiseledStoneSurface : surface {
+    tiles = [arch_chiseled_stone, chiseled_stone_bricks];
+    finish = polished_stone; relief_pattern = brick; contact = stone;
+    texture = textures.arch_chiseled_stone_texture; material = stone; variation = none; connect = 5;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchCobblestoneSurface : surface {
+    tiles = [arch_cobblestone];
+    texture = textures.arch_cobblestone_texture; material = cobble; variation = rot4; connect = 1; border = arch_chiseled_stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchConcretePanelSurface : surface {
+    tiles = [arch_concrete_panel];
+    texture = textures.arch_concrete_panel_texture; material = plaster; variation = none; connect = 1; border = arch_chiseled_stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchConcreteRawSurface : surface {
+    tiles = [arch_concrete_raw];
+    texture = textures.arch_concrete_raw_texture; material = stone; variation = offset; connect = 1; border = arch_chiseled_stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design ArchCorrugatedSteelSurface : surface {
+    tiles = [arch_corrugated_steel, corrugated_steel];
+    finish = corrugated_steel; relief_pattern = none; contact = metal;
+    texture = textures.arch_corrugated_steel_texture; material = metal; variation = none; connect = 1;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
   export design Block_stone : surface {
     tiles = [stone];
     finish = stone; relief_pattern = none; contact = stone; texture = blocks.block_stone; material = stone;

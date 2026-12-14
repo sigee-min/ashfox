@@ -58,6 +58,7 @@ interface InteriorDraft {
   readonly file: string;
   readonly seq: { count: number };
   dna?: InteriorDnaAst;
+  dnaSource?: InteriorRoomOp['dnaSource'];
   architecture?: InteriorArchAst;
   readonly volumes: InteriorVolumeAst[];
   readonly groups: InteriorGroupAst[];
@@ -103,7 +104,6 @@ const parseDnaRecord = (
         ? oRaw
         : failAst(file, span, 'dna.organic in 0..1', String(oRaw));
   return {
-    source: { file, span },
     arch: arch!,
     ...(furn ? { furn } : {}),
     ...(mood ? { mood } : {}),
@@ -199,6 +199,7 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
     dna: (s, d) => {
       if (d.dna !== undefined) failAst(d.file, s.span, 'single dna', s.blockKind);
       d.dna = parseDnaBlock(s, d.file);
+      d.dnaSource = { file: d.file, span: s.span };
     },
     architecture: (s, d) => {
       if (d.architecture !== undefined) failAst(d.file, s.span, 'single architecture', s.blockKind);
@@ -257,6 +258,7 @@ export const parseInteriorOp = (
     op: 'interior',
     room: roomName,
     ...(draft.dna ? { dna: draft.dna } : {}),
+    ...(draft.dnaSource ? { dnaSource: draft.dnaSource } : {}),
     ...(draft.architecture ? { architecture: draft.architecture } : {}),
     volumes: draft.volumes,
     groups: draft.groups,

@@ -1,10 +1,10 @@
 ashfox 1
 module structure {
-  import "std/structure/style/facades" as facades;
-  import "std/structure/style/trim" as sections;
-  import "std/structure/style/interiors" as interiors;
-  import "std/structure/arrangement/stories" as stories;
-  import "std/structure/sites" as sites;
+  import "std/structure/style/facades" as design_facades;
+  import "std/structure/style/trim" as design_sections;
+  import "std/structure/style/interiors" as design_interiors;
+  import "std/structure/arrangement/stories" as design_stories;
+  import "std/structure/sites" as design_sites;
   import "std/structure/block/bluebed" as bluebed;
   import "std/structure/block/redbed" as redbed;
   import "std/structure/block/tables" as tables;
@@ -16,62 +16,51 @@ module structure {
   import "std/structure/surface/textures" as textures;
   import "std/structure/surface/materials" as materials;
   import "std/world/leaf/canopy" as canopy;
-  export design ArchAnodizedMetalSurface : surface {
-    tiles = [arch_anodized_metal, anodized_metal];
-    finish = anodized_metal; relief_pattern = seam; contact = metal;
-    texture = textures.arch_anodized_metal_texture; material = metal; variation = none; connect = 4;
-    flags = { wet = true; snow = true; architecture = true; };
+  export design warm_hearth : interior_mood {
+    fixture_tint = #ff9d3b; strip = #ffbe6b; fire_tint = #ff5a14; ember_core = #ffe680;
+    sun_dir = (0.35, -0.72, 0.6); intensity = 0.42; shaft_length_b = 5.5; contact_ao = 0.45;
   }
-  export design ArchBirchLogSurface : surface {
-    tiles = [arch_birch_log, birch_log_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
-    texture = textures.arch_birch_log_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
+  export design RusticInterior : structure_style {
+    architecture = rustic; trim_profile = rustic;
+    floor_pattern = plank;
+    baseboard = stone_plinth;
+    wainscot = paneled;
+    molding = timber_cornice;
+    ceiling = beamed;
+    primary_floor = oak_planks;
+    alternate_floor = spruce_planks;
+    edge_tile = timber_trim;
+    wall_tile = spruce_planks;
+    plinth_tile = stone_bricks;
+    ceiling_tile = dark_oak_planks;
+    bellows_tile = oak_planks;
+    timber = timber_trim;
+    truss = a_frame;
+    mood = warm_hearth;
+    organic = 0.75;
+    default_interior = true;
+    furnishings = { wood = oak_planks; dark_wood = spruce_planks; trim = timber_trim; metal = iron_flue; stone = cobblestone; fabric = carpet_red; highlight_tile = gold_block; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta; };
   }
-  export design ArchBrickUrbanSurface : surface {
-    tiles = [arch_brick_urban, urban_brick];
-    finish = stone; relief_pattern = brick; contact = stone;
-    texture = textures.arch_brick_urban_texture; material = brick; variation = mirror; connect = 1; border = arch_chiseled_stone;
-    flags = { wet = true; snow = true; architecture = true; };
+  export design RusticSection : trim_profile {
+    arch = rustic; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
+      belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
+      timber_frame = true;
+    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; depth = 2; height = 8; cap_height = 2.5; };
+    frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
+      shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
+      belt_tile = timber_trim; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
+      keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
+      window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
+    canopy = { style = bracketed_eave; roof_tile = spruce_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = rafter_tails; ridge_beam_tile = timber_trim; finial_tile = timber_trim; eave_tile = dark_oak_planks;
+      bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = lantern;
+      vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue; };
   }
-  export design ArchCherryBarkSurface : surface {
-    tiles = [arch_cherry_bark, cherry_bark_side];
-    finish = wood; relief_pattern = plank; contact = wood; bark = true;
-    texture = textures.arch_cherry_bark_texture; material = wood; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
-  export design ArchChimneyBrickSurface : surface {
-    tiles = [arch_chimney_brick];
-    texture = textures.arch_chimney_brick_texture; material = brick; variation = mirror; connect = 1;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
-  export design ArchChiseledStoneSurface : surface {
-    tiles = [arch_chiseled_stone, chiseled_stone_bricks];
-    finish = polished_stone; relief_pattern = brick; contact = stone;
-    texture = textures.arch_chiseled_stone_texture; material = stone; variation = none; connect = 5;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
-  export design ArchCobblestoneSurface : surface {
-    tiles = [arch_cobblestone];
-    texture = textures.arch_cobblestone_texture; material = cobble; variation = rot4; connect = 1; border = arch_chiseled_stone;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
-  export design ArchConcretePanelSurface : surface {
-    tiles = [arch_concrete_panel];
-    texture = textures.arch_concrete_panel_texture; material = plaster; variation = none; connect = 1; border = arch_chiseled_stone;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
-  export design ArchConcreteRawSurface : surface {
-    tiles = [arch_concrete_raw];
-    texture = textures.arch_concrete_raw_texture; material = stone; variation = offset; connect = 1; border = arch_chiseled_stone;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
-  export design ArchCorrugatedSteelSurface : surface {
-    tiles = [arch_corrugated_steel, corrugated_steel];
-    finish = corrugated_steel; relief_pattern = none; contact = metal;
-    texture = textures.arch_corrugated_steel_texture; material = metal; variation = none; connect = 1;
-    flags = { wet = true; snow = true; architecture = true; };
-  }
+
   export design ArchDarkOakLogSurface : surface {
     tiles = [arch_dark_oak_log, dark_oak_log_side];
     finish = wood; relief_pattern = plank; contact = wood; bark = true;

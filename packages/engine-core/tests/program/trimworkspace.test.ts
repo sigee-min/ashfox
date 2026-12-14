@@ -16,18 +16,18 @@ const config = buildStandaloneWorkspace({
   filePaths: [path, modulePath],
 });
 const libs = loadStdLibsCached();
-function design(module: string, name: string) {
-  const source = libs.get('std/structure/style/' + module)!;
+function design(name: string) {
+  const source = libs.get('std/world/surface/structure')!;
   const start = source.indexOf('export design ' + name + ' :');
   assert.ok(start >= 0);
   return source.slice(start, source.indexOf('\n  }', start) + 4);
 }
-const style = design('interiors', 'RusticInterior')
+const style = design('RusticInterior')
   .replace('RusticInterior', 'Harbor')
   .replace('architecture = rustic;', 'architecture = harbor; block_palette = rustic;')
   .replace('trim_profile = rustic;', 'trim_profile = pier;')
   .replace('default_interior = true;', '');
-const section = design('trim', 'RusticSection')
+const section = design('RusticSection')
   .replace('RusticSection', 'Pier')
   .replace('arch = rustic;', 'arch = pier;');
 const source = makeBuildingSource(

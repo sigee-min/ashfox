@@ -43,6 +43,11 @@ const availableSources = (
   return available;
 };
 
+const indexImports = (source: string, full: boolean, structures: boolean) => {
+  if (full) return sourceEdges(source).imports;
+  return structures ? structureDefaults(source) : modelDefaults(source);
+};
+
 /** Injects transitively referenced virtual `std/*` files, letting local `library/std/` override. */
 export const mergeVirtualLibraryFiles = <T extends Source>(
   files: readonly T[],
@@ -60,29 +65,26 @@ export const mergeVirtualLibraryFiles = <T extends Source>(
   let index: T | undefined;
   let full = false;
   let structures = false;
+  let designs = false;
   while (queue.length) {
     const file = queue.pop()!;
     if (file.path === INDEX_PATH) {
       index = file;
       continue;
     }
-    const { kind, imports, needsStructureSurfaces } = sourceEdges(file.source);
+    const { kind, imports, needsStructureSurfaces, needsStructureDesigns } = sourceEdges(
+      file.source,
+    );
+    designs ||= needsStructureDesigns;
     structures ||= needsStructureSurfaces;
     full ||= kind === 'world' || (kind === 'module' && imports.includes(STD_INDEX));
     enqueue(file, imports);
   }
-  if (index)
-    enqueue(
-      index,
-      full
-        ? sourceEdges(index.source).imports
-        : structures
-          ? structureDefaults(index.source)
-          : modelDefaults(index.source),
-    );
+  if (index) enqueue(index, indexImports(index.source, full, structures));
   while (queue.length) {
     const file = queue.pop()!;
-    enqueue(file, sourceEdges(file.source).imports);
+    const { imports, surfaceImports } = sourceEdges(file.source);
+    enqueue(file, full || designs ? imports : (surfaceImports ?? imports));
   }
   return added.length > 0 ? [...files, ...added] : files;
 };

@@ -402,9 +402,8 @@ export const transformInteriorOpByFrame = (
   room: StructureRoomMeta,
   measure: Measure = (ast) => ast,
 ): FramedInteriorRoomOp => {
-  const { op: _kind, dna: authoredDna, ...roomOp } = op;
-  const { source, ...values } = authoredDna ?? { arch: catalog.defaultInterior, source: undefined };
-  const dna = resolveStyleDna(catalog, values, source);
+  const { op: _kind, dna: authoredDna, dnaSource, ...roomOp } = op;
+  const dna = resolveStyleDna(catalog, authoredDna ?? { arch: catalog.defaultInterior }, dnaSource);
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));

@@ -247,18 +247,25 @@ export const projectModuleDescription = (
   });
 };
 
+// The standard structure registry marks its optional room and site namespaces with design_.
+const isDesignImport = (tokens: readonly ProgramToken[], idx: number) =>
+  tokens[idx + 2]?.value === 'as' && tokens[idx + 3]?.value.startsWith('design_');
+
 export const projectSourceImports = (
   tokens: readonly ProgramToken[],
   implicitImports: (kind: string) => readonly string[],
 ) => {
   const header = parseModuleHeader(tokens);
   let hasDeclarations = false;
+  const designImports = new Set<string>();
   const imports: string[] = [];
   let idx = header.bodyStart;
   while (idx < header.bodyEnd) {
     const tok = tokens[idx]!;
     if (tok.value === 'import' && tokens[idx + 1]?.kind === 'string') {
-      imports.push(tokens[idx + 1]!.value);
+      const spec = tokens[idx + 1]!.value;
+      imports.push(spec);
+      if (isDesignImport(tokens, idx)) designImports.add(spec);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
     } else {
       hasDeclarations = true;
@@ -268,7 +275,15 @@ export const projectSourceImports = (
   imports.push(...implicitImports(header.unitKind));
   return {
     kind: header.unitKind,
-    // Header and import probes need camera defaults only. A buildable structure has operations.
+    surfaceImports: designImports.size
+      ? imports.filter((spec) => !designImports.has(spec))
+      : undefined,
+    needsStructureDesigns:
+      header.unitKind === 'structure' &&
+      tokens.some(
+        (t) => t.kind === 'identifier' && ['room', 'place', 'traits', 'style'].includes(t.value),
+      ),
+    // Header and import probes need camera defaults only.
     needsStructureSurfaces: header.unitKind === 'structure' && hasDeclarations,
     imports: Object.freeze(imports),
   };

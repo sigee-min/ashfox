@@ -1,8 +1,4 @@
 ashfox 1 module interiors {
-  export design warm_hearth : interior_mood {
-    fixture_tint = #ff9d3b; strip = #ffbe6b; fire_tint = #ff5a14; ember_core = #ffe680;
-    sun_dir = (0.35, -0.72, 0.6); intensity = 0.42; shaft_length_b = 5.5; contact_ao = 0.45;
-  }
   export design zen_daylight : interior_mood {
     fixture_tint = #ffe194; strip = #fff0c2; fire_tint = #ff6e24; ember_core = #ffeb99;
     sun_dir = (0.3, -0.75, 0.58); intensity = 0.48; shaft_length_b = 6.0; contact_ao = 0.35;
@@ -22,27 +18,6 @@ ashfox 1 module interiors {
   export design sunbaked_ochre : interior_mood {
     fixture_tint = #ffa834; strip = #ffd070; fire_tint = #ff6518; ember_core = #ffe07d;
     sun_dir = (0.25, -0.78, 0.57); intensity = 0.55; shaft_length_b = 6.0; contact_ao = 0.4;
-  }
-  export design RusticInterior : structure_style {
-    architecture = rustic; trim_profile = rustic;
-    floor_pattern = plank;
-    baseboard = stone_plinth;
-    wainscot = paneled;
-    molding = timber_cornice;
-    ceiling = beamed;
-    primary_floor = oak_planks;
-    alternate_floor = spruce_planks;
-    edge_tile = timber_trim;
-    wall_tile = spruce_planks;
-    plinth_tile = stone_bricks;
-    ceiling_tile = dark_oak_planks;
-    bellows_tile = oak_planks;
-    timber = timber_trim;
-    truss = a_frame;
-    mood = warm_hearth;
-    organic = 0.75;
-    default_interior = true;
-    furnishings = { wood = oak_planks; dark_wood = spruce_planks; trim = timber_trim; metal = iron_flue; stone = cobblestone; fabric = carpet_red; highlight_tile = gold_block; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta; };
   }
   export design JapaneseInterior : structure_style {
     architecture = japanese; trim_profile = japanese;

@@ -78,7 +78,7 @@ const readStandaloneSource = (state: StandaloneVisitState, relative: string): st
 };
 
 interface StandaloneImporter {
-  readonly entryKind: ReturnType<typeof inspectNativeSource>['kind'];
+  readonly entry: ReturnType<typeof inspectNativeSource>;
   readonly owner: string;
   readonly specifier: string;
 }
@@ -134,11 +134,11 @@ const visitStandaloneModule = (
     throw new BuildFailure('source.budget', relative);
   state.files.push({ path: relative, source });
   state.active.add(relative);
-  const entryKind = importer?.entryKind ?? unit.kind;
-  for (const specifier of entrySourceImports(unit, entryKind)) {
+  const entry = importer?.entry ?? unit;
+  for (const specifier of entrySourceImports(unit, entry.kind, entry.needsStructureDesigns)) {
     const target = resolveStandaloneImport(relative, specifier);
     const child = visitStandaloneModule(state, target, depth + 1, {
-      entryKind,
+      entry,
       owner: relative,
       specifier,
     });

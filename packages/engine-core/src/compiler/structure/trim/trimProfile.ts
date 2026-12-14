@@ -179,9 +179,9 @@ export function readTrimProfiles(
   defaultArch: string | undefined,
   roomProfiles: Readonly<Record<string, string>>,
 ): TrimLibrary {
-  const profiles: Record<string, TrimProfile> = Object.create(null);
+  const profiles = new Map<string, TrimProfile>();
   for (const { value } of records.all('trim_profile')) {
-    if (profiles[value.arch]) throw new Error('Duplicate trim profile: ' + value.arch);
+    if (profiles.has(value.arch)) throw new Error('Duplicate trim profile: ' + value.arch);
     const profile = snapshotProfile({
       arch: value.arch,
       family: value.family,
@@ -195,7 +195,7 @@ export function readTrimProfiles(
       mullionTile: value.mullion_tile,
       showFlowerBox: value.show_flower_box,
       timberFrame: value.timber_frame,
-      warmTile: value.warm_tile,
+      ...(value.warm_tile ? { warmTile: value.warm_tile } : {}),
       slots: {
         ...openingSlots(value),
         canopy: {
@@ -228,9 +228,9 @@ export function readTrimProfiles(
       },
     });
     validateHeader(profile);
-    profiles[profile.arch] = profile;
+    profiles.set(profile.arch, profile);
   }
-  return { profiles: Object.freeze(profiles), roomProfiles, defaultArch };
+  return { profiles: Object.freeze(Object.fromEntries(profiles)), roomProfiles, defaultArch };
 }
 
 function openingSlots(
@@ -244,7 +244,7 @@ function openingSlots(
       depth: value.plinth.depth,
       height: value.plinth.height,
       capHeight: value.plinth.cap_height,
-      revealTile: value.plinth.reveal_tile,
+      ...(value.plinth.reveal_tile ? { revealTile: value.plinth.reveal_tile } : {}),
     },
     frame: {
       alwaysCornerPilasters: value.frame.always_corner_pilasters,

@@ -57,7 +57,6 @@ export type MountSurface = (typeof MOUNT_SURFACES)[number];
 export type InteriorAnchor = CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center';
 
 export interface InteriorDnaAst {
-  readonly source?: { readonly file: string; readonly span: SourceSpan };
   readonly arch: string;
   readonly furn?: string;
   readonly mood?: string;
@@ -207,6 +206,7 @@ export interface InteriorRoomOp {
   readonly op: 'interior';
   readonly room: string;
   readonly dna?: InteriorDnaAst;
+  readonly dnaSource?: { readonly file: string; readonly span: SourceSpan };
   readonly architecture?: InteriorArchAst;
   readonly volumes: readonly InteriorVolumeAst[];
   readonly groups: readonly InteriorGroupAst[];

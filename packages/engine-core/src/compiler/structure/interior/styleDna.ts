@@ -1,7 +1,7 @@
 import type { StructureCatalog } from '../tiles/catalog';
 import { assertClosedKeys } from '@ashfox/internal-contracts';
 import type { StyleDna } from './contract';
-import type { InteriorDnaAst } from '../../../project/structure/interiorDef';
+import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { StructureInputError } from '../../../project/structure/contract';
 
 export class InteriorContractError extends Error {
@@ -20,7 +20,7 @@ export class InteriorContractError extends Error {
 export const resolveStyleDna = (
   catalog: StructureCatalog,
   input: unknown,
-  source?: InteriorDnaAst['source'],
+  source?: InteriorRoomOp['dnaSource'],
 ): StyleDna => {
   const fail = (pointer: string, expected: string, actual: unknown): never => {
     const detail = { pointer, expected, actual: String(actual) };
