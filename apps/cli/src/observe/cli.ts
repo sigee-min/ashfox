@@ -250,6 +250,15 @@ const multiViewDirectory = (parsed: ParsedCommon): string | undefined => {
   return parsed.output;
 };
 
+const viewOutputs = (parsed: ParsedCommon, directory: string | undefined) =>
+  parsed.views.map((view) => {
+    const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
+    if (directory && output && fs.lstatSync(output, { throwIfNoEntry: false })) {
+      throw new BuildFailure('observe.output', `Output already exists: ${output}`, 3);
+    }
+    return { view, output };
+  });
+
 const writeMedia = async (media: Media, output: string | undefined, signal: AbortSignal) => {
   void traceRender(`captured ${media.bytes.length} bytes`);
   if (media.bytes.length === 0) throw new BuildFailure('observe.output', 'Empty media', 3);
@@ -313,7 +322,7 @@ export const runMediaCommand = async (
     const asset = equipment ? { ...prepared, equipment } : prepared;
     assertObservationActive(signal);
     void traceRender('prepared');
-    for (const view of parsed.views) {
+    for (const { view, output } of viewOutputs(parsed, directory)) {
       void traceRender(`rendering ${view}`);
       const media = await renderMedia(
         asset,
@@ -323,7 +332,6 @@ export const runMediaCommand = async (
         asset.worldView ? undefined : parsed.controls,
       );
       if (directory) fs.mkdirSync(directory, { recursive: true });
-      const output = directory ? path.join(directory, `${view}.png`) : parsed.output;
       await writeMedia(media, output, signal);
     }
   } finally {
