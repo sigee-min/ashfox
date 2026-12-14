@@ -74,6 +74,14 @@ export const compilePropPrimitive = (
     geom.colors,
     tangents,
     uv1 ?? uniformSkyExposureUv1(geom.positions.length / 3, 1),
+    undefined,
+    undefined,
+    undefined,
+    geom.faces && uv1 ? uv1.filter((_, i) => i % 2 === 0) : undefined,
+    undefined,
+    undefined,
+    geom.faces?.edge,
+    geom.faces?.st,
   );
 };
 

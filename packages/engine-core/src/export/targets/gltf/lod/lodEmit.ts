@@ -1,3 +1,4 @@
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/surfaceFaces';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import {
   prepareStructureLightBake,
@@ -90,8 +91,11 @@ const buildStructLod1 = (
   const active = collapsed.batches;
   const mats = buildLod1BaseMatMap(st.materials);
   const bounds = computePositionsBounds(active.map((b) => b.positions));
-  const prims = active.map((b) =>
-    compileQuantizedGltfPrimitive(
+  const sampleFaces = structureFaceSampler(product);
+  const prims = active.map((b) => {
+    const tiles = collapsed.textures[b.textureId]?.surfaceTiles;
+    const faces = tiles?.length ? sampleFaces(b) : undefined;
+    return compileQuantizedGltfPrimitive(
       st.writer,
       b.positions,
       b.normals,
@@ -109,13 +113,15 @@ const buildStructLod1 = (
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
       undefined,
       undefined,
-      undefined,
+      faces?.exposure,
       sampleLight(b),
       collapsed.textures[b.textureId]?.pbr?.pomDepthM && b.pomBounds.length
         ? b.pomBounds
         : undefined,
-    ),
-  );
+      faces?.faceEdge,
+      faces?.faceSt,
+    );
+  });
   return {
     meshIdx:
       st.meshes.push({

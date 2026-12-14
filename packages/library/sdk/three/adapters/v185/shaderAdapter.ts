@@ -284,16 +284,24 @@ export function patchThreeTerrainArrayShaderSource(
   fragmentShader: string,
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
+  layers?: number,
 ): ThreeShaderSources {
-  const edges = terrainEdgeHeader(quality);
+  const edges =
+    terrainEdgeHeader(quality) + (layers ? '#define ASHFOX_ATLAS_COUNT ' + layers + '\n' : '');
+  const atlas = layers ? ATLAS_SECTIONS.atlas_surface! : '';
   const vertPars = edges + POM_SECTIONS.arr_vert_pars!;
-  const fragPars = `${edges}${buildPomTuningHeader(waterTuning, quality)}${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_frag_pars!}\n${POM_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
+  const header = edges + buildPomTuningHeader(waterTuning, quality);
+  const fragPars = `${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${atlas}\n${POM_SECTIONS.arr_frag_pars!}\n${ATLAS_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)
       .replace('#include <worldpos_vertex>', POM_SECTIONS.arr_vert_body!),
     fragmentShader: fragmentShader
-      .replace('#include <common>', `#include <common>\n${fragPars}`)
+      .replace(
+        layers ? '#include <roughnessmap_pars_fragment>' : '#include <common>',
+        (include) => include + '\n' + fragPars,
+      )
+      .replace('#include <common>', (include) => include + '\n' + header)
       .replace('#include <logdepthbuf_fragment>', POM_SECTIONS.arr_frag_setup!)
       .replace('#include <map_fragment>', POM_SECTIONS.arr_map_frag!)
       .replace('#include <roughnessmap_fragment>', POM_SECTIONS.arr_rough_frag!)
@@ -313,7 +321,10 @@ function patchAtlasPom(
   fragmentShader: string,
   water: WaterTuningSpec,
   quality: LookQualitySpec,
+  layers?: number,
 ): ThreeShaderSources {
+  if (layers)
+    return patchThreeTerrainArrayShaderSource(vertexShader, fragmentShader, water, quality, layers);
   const attribute = POM_BOUNDS_ATTRIBUTE.toLowerCase();
   const header = [
     buildPomTuningHeader(water, quality),
@@ -321,7 +332,7 @@ function patchAtlasPom(
     AERIAL_SECTIONS.surface_pars,
     '#define ASHFOX_ATLAS_POM',
     ATLAS_SECTIONS.atlas_pars,
-    POM_SECTIONS.pom_shared,
+    ATLAS_SECTIONS.pom_shared,
   ].join('\n');
   return {
     vertexShader: vertexShader

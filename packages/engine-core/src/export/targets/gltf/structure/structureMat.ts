@@ -44,6 +44,7 @@ const registerMaterial = (
     normal: reg.normalTexIndexById.get(tex.id),
   };
   const mat = buildGltfMaterial(policy, tex.name, textures, uvTransform);
+  attachSurfaceLayers(mat, tex);
   const key = JSON.stringify(mat);
   const hit = reg.cache.get(key);
   if (hit !== undefined) return hit;
@@ -98,3 +99,12 @@ export const collectUsedTextures = (product: StructureProduct) => {
   }
   return { textures, modelTexRemap };
 };
+
+export function attachSurfaceLayers(mat: GltfMaterial, tex: TextureAsset) {
+  const tiles = tex.surfaceTiles;
+  if (!tiles?.length) return;
+  mat.extras = {
+    ...mat.extras,
+    ashfoxTerrainArray: { layers: tiles.map((t) => t.layer), rects: tiles.map((t) => t.rect) },
+  };
+}

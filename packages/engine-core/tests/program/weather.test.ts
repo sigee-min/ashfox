@@ -1,6 +1,6 @@
 import { testSurfaces } from '../support/look';
 import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
-import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
+
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { runWeatherAndSocketOp } from '../../src/compiler/structure/ops/frameOps';
 import { visitRoomCorners } from '../../src/compiler/structure/ops/corners';
@@ -306,23 +306,17 @@ for (const [target, into, expected] of [
 }
 
 for (const depth of [0, 2]) {
-  const { grid, lighting } = compileInline(`ashfox 1
+  const { grid } = compileInline(`ashfox 1
 structure below {
 size=(3b,4b,3b); origin_y = ${-depth}b;
 palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
 box {from=(0b,${-depth}b,0b);to=(2b,0b,2b);block=base;}
 weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 }`);
-  const tint = (y: number) => {
-    const out = { r: 0, g: 0, b: 0, bucket: 0 };
-    sampleVertexWeather(grid, lighting, 0, y, 0, -1, y, 0, 'west', out);
-    return out.bucket;
-  };
   assert.equal(grid.states[grid.voxels[depth * 9]!], 'minecraft:cobblestone');
-  assert.equal(tint(depth), 8);
+
   if (depth) {
     assert.equal(grid.states[grid.voxels[0]!], 'minecraft:stone');
-    assert.equal(tint(0), 0);
   }
 }
 

@@ -30,7 +30,6 @@ import {
   copySpanColors,
   emitBoxSpecFaces,
   ensureSliceScratch,
-  maskTintKey,
   samePerpNeighbors,
   sliceRowStart,
   writeSliceBounds,
@@ -128,7 +127,7 @@ const fillSliceCell = (
     g.shadeScratch,
   );
   const flipBit = shade.flip ? 1 : 0;
-  slice.keys[cellIdx] = (shade.aoCode << 12) | maskTintKey(shade.quantizedTint);
+  slice.keys[cellIdx] = (shade.aoCode << 8) | shade.skyByte;
   slice.meta[cellIdx] = (tileIdx << 1) | flipBit;
   writeSpanColors(slice.colors, cellIdx, g.scratch.colors);
   return true;
@@ -422,7 +421,7 @@ const initGreedyState = (
     intRepeatingKeys: new Set(),
     intBatches: new BatchStore(),
     scratch: { from: [0, 0, 0], to: [0, 0, 0], uvs: new Array(8), colors },
-    shadeScratch: { aoCode: 0, flip: false, quantizedTint: 32767, colors },
+    shadeScratch: { aoCode: 0, flip: false, skyByte: 255, colors },
   };
 };
 

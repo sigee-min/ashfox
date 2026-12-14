@@ -15,6 +15,8 @@ import {
   type InstancedWorldProp,
 } from './worldScatterBatch';
 
+const samePlacement = (a: InstancedWorldProp, b: InstancedWorldProp) =>
+  !('bundle' in a) || !('bundle' in b) || a.bundle === b.bundle;
 const COALESCE_VERT_BUDGET = 1_200;
 const MIN_GPU_INSTANCE_COUNT = 3;
 
@@ -46,16 +48,7 @@ export const partitionScatterByCost = (
   readonly instancedGroups: readonly ModelGroup[];
   readonly coalesced: readonly InstancedWorldProp[];
 } => {
-  const byModel = new Map<string, InstancedWorldProp[]>();
-  for (const inst of instances) {
-    if (inst.riseY) continue;
-    const modelId = instancedPropParts(inst.asset, compiledModels)
-      ? inst.asset
-      : placedPropModelId(inst, compiledModels);
-    const group = byModel.get(modelId);
-    if (group) group.push(inst);
-    else byModel.set(modelId, [inst]);
-  }
+  const byModel = groupPlacements(instances, compiledModels);
   const ranked = [...byModel]
     .filter(
       (entry) =>
@@ -159,3 +152,21 @@ export const emitGpuInstancedGroup = (
   }
   return 1;
 };
+
+function groupPlacements(
+  instances: readonly InstancedWorldProp[],
+  compiledModels: CompiledPropModels | undefined,
+) {
+  const byModel = new Map<string, InstancedWorldProp[]>();
+  for (const inst of instances) {
+    if (inst.riseY) continue;
+    const modelId = instancedPropParts(inst.asset, compiledModels)
+      ? inst.asset
+      : placedPropModelId(inst, compiledModels);
+    const group = byModel.get(modelId);
+    if (group && !samePlacement(group[0]!, inst)) continue;
+    if (group) group.push(inst);
+    else byModel.set(modelId, [inst]);
+  }
+  return byModel;
+}

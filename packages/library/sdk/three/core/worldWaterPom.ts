@@ -1,5 +1,8 @@
 import {
+  atlasSurface,
+  bindAtlasLayers,
   bindWorldAtlas,
+  terrainPhysicalMaterial,
   hasAtlasBounds,
   installPomMaterialHook,
   pomUniforms,
@@ -349,25 +352,6 @@ function disposeDuplicateAtlasTextures(
   }
 }
 
-function terrainPhysicalMaterial(std: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial {
-  const physical = std as THREE.MeshPhysicalMaterial;
-  if (physical.isMeshPhysicalMaterial) {
-    physical.clearcoat = 0;
-    return physical;
-  }
-  const next = new THREE.MeshPhysicalMaterial();
-  const defines = next.defines;
-  // Atlas metadata can hold runtime textures. Copy the standard fields without
-  // serializing userData, then retain its runtime references.
-  const source = Object.create(std, { userData: { value: {} } }) as THREE.MeshStandardMaterial;
-  THREE.MeshStandardMaterial.prototype.copy.call(next, source);
-  next.userData = { ...std.userData };
-  next.defines = { ...std.defines, ...defines };
-  const hooks = threeAdapter().materialHooks;
-  hooks.install(next, hooks.read(std));
-  return next;
-}
-
 function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
@@ -382,6 +366,13 @@ function bindWorldMaterialPom(
   const bundle = resolveAshfoxTerrainArray(std, worldRoot);
   if (!bundle) return std;
   const physical = terrainPhysicalMaterial(std);
+  const meta = std.userData.ashfoxTerrainArray;
+  if (meta?.scatter)
+    physical.defines = {
+      ...physical.defines,
+      ASHFOX_SCATTER_COLS: meta.cols,
+      ASHFOX_SCATTER_ROWS: meta.rows,
+    };
   disposeDuplicateAtlasTextures(physical, worldRoot, protectedTexs);
   const ud = physical.userData as Record<string, unknown>;
   const program = bindPomTier(worldRoot, physical, Boolean(bundle.ormh), options);
@@ -437,7 +428,9 @@ function collectMaterialUse(
   mat: THREE.Material,
   excluded: boolean,
 ): void {
-  const isTerrain = Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
+  const surface = atlasSurface(mat);
+  const isTerrain =
+    !surface && Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
   if (excluded || !isTerrain) collectProtectedTextures(mat, uses.protectedTextures);
   if (excluded) {
     uses.excluded.add(mat);
@@ -449,6 +442,7 @@ function collectMaterialUse(
     uses.excluded.add(mat);
     return;
   }
+  if (surface) bindAtlasLayers(mesh, surface);
   const group = isTerrain ? uses.terrain : uses.atlas;
   group.add(mat);
   uses.meshes.add(mesh);
@@ -483,7 +477,10 @@ export function bindWorldRootPom(
   const uses = collectTerrainMaterialUses(root);
   const replacements = new Map<THREE.Material, THREE.Material>();
   for (const mat of uses.atlas) {
-    const target = uses.excluded.has(mat) ? mat.clone() : mat;
+    const source = uses.excluded.has(mat) ? mat.clone() : mat;
+    const target = atlasSurface(source)
+      ? terrainPhysicalMaterial(source as THREE.MeshStandardMaterial)
+      : source;
     if (target !== mat) replacements.set(mat, target);
     bindWorldAtlas(target, root, worldRoot, options);
   }

@@ -153,5 +153,19 @@ export const applySurfaceRegistry = (
   for (const chunk of chunks) {
     for (const material of chunk.draft.document.materials ?? [])
       bindSurfaceMaterial(material, registry);
+    bindVoxelScatter(chunk.draft, registry);
   }
 };
+function bindVoxelScatter({ document }: CompiledGltf, registry: SurfaceRegistry) {
+  const { materials, meshes } = document;
+  for (const mesh of meshes ?? [])
+    for (const prim of mesh.primitives) {
+      const mat = materials?.[prim.material!];
+      if (prim.attributes._SKY_EDGE === undefined || !mat?.extras?.ashfoxScatterGrid) continue;
+      const { ashfoxScatterGrid, ...extras } = mat.extras;
+      mat.extras = {
+        ...extras,
+        ashfoxTerrainArray: { ...registry.metadata, scatter: true, uvScale: 1 },
+      };
+    }
+}

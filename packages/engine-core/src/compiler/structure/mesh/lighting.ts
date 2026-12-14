@@ -7,13 +7,7 @@ import { DIR_OFFSETS6 } from '../gridQuery';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { collectInteriorLights } from '../meta/interiorLights';
 import { structureFrameOffset } from '../meta/frame';
-import {
-  faceAo4,
-  quantizeFaceTint,
-  sampleVertexWeather,
-  writeVertexShade,
-  type VertexWeatherSample,
-} from '../weather/vertexWeather';
+import { faceAo4, writeVertexShade } from '../weather/vertexWeather';
 
 /** Geometry-only view of the canonical frames for lighting and mesh consumers. */
 export const FACE_BASIS = CUBE_FACE_FRAMES;
@@ -248,7 +242,7 @@ export const computeStructureLighting = (
 const SKY_OCCLUSION_FLOOR = 0.4;
 
 /** Linear sky-visibility occlusion in [SKY_OCCLUSION_FLOOR, 1]: a scalar, never a colour. */
-const sampleSkyVisibility = (
+export const sampleSkyVisibility = (
   lighting: StructureLightingField,
   x: number,
   y: number,
@@ -293,44 +287,42 @@ export const sampleSkyVisibilitySmooth = (
 interface FaceShadeInfo {
   readonly aoCode: number;
   readonly flip: boolean;
-  readonly quantizedTint: number;
+  readonly skyByte: number;
   readonly colors: readonly number[];
 }
 
 export interface MutableFaceShadeInfo {
   aoCode: number;
   flip: boolean;
-  quantizedTint: number;
+  skyByte: number;
   colors: number[];
 }
 
 export const SHARED_FACE_SHADE: MutableFaceShadeInfo = {
   aoCode: 0,
   flip: false,
-  quantizedTint: 32767,
+  skyByte: 255,
   colors: [],
 };
 
 const EMISSIVE_FACE_SHADE: FaceShadeInfo = Object.freeze({
   aoCode: 0,
   flip: false,
-  quantizedTint: 32767,
+  skyByte: 255,
   colors: Object.freeze([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
 });
-
-const WEATHER_SCRATCH: VertexWeatherSample = { r: 1, g: 1, b: 1, bucket: 0 };
 
 const writeShadeOut = (
   aoCode: number,
   flip: boolean,
-  quantizedTint: number,
+  skyByte: number,
   colors: number[],
   outShade?: MutableFaceShadeInfo,
 ): FaceShadeInfo => {
-  if (!outShade) return { aoCode, flip, quantizedTint, colors };
+  if (!outShade) return { aoCode, flip, skyByte, colors };
   outShade.aoCode = aoCode;
   outShade.flip = flip;
-  outShade.quantizedTint = quantizedTint;
+  outShade.skyByte = skyByte;
   outShade.colors = colors;
   return outShade;
 };
@@ -352,7 +344,7 @@ export const computeFaceShade = (
   if (isEmissive) {
     if (!outColors) return EMISSIVE_FACE_SHADE;
     outColors.fill(1, 0, 12);
-    return writeShadeOut(0, false, 32767, outColors, outShade);
+    return writeShadeOut(0, false, 255, outColors, outShade);
   }
   const basis = FACE_BASIS[dir];
   const sx = x + basis.normal[0];
@@ -366,19 +358,15 @@ export const computeFaceShade = (
   const sky = useSampleCell
     ? sampleSkyVisibility(lighting, sx, sy, sz)
     : sampleSkyVisibility(lighting, x, y, z);
-  sampleVertexWeather(grid, lighting, x, y, z, sx, sy, sz, dir, WEATHER_SCRATCH);
-  const fr = sky * WEATHER_SCRATCH.r;
-  const fg = sky * WEATHER_SCRATCH.g;
-  const fb = sky * WEATHER_SCRATCH.b;
   const colors = outColors ?? new Array<number>(12);
-  writeVertexShade(colors, 0, fr, fg, fb, ao0);
-  writeVertexShade(colors, 3, fr, fg, fb, ao1);
-  writeVertexShade(colors, 6, fr, fg, fb, ao2);
-  writeVertexShade(colors, 9, fr, fg, fb, ao3);
+  writeVertexShade(colors, 0, sky, sky, sky, ao0);
+  writeVertexShade(colors, 3, sky, sky, sky, ao1);
+  writeVertexShade(colors, 6, sky, sky, sky, ao2);
+  writeVertexShade(colors, 9, sky, sky, sky, ao3);
   return writeShadeOut(
     (ao0 << 6) | (ao1 << 4) | (ao2 << 2) | ao3,
     aoQuadFlip(ao0, ao1, ao2, ao3),
-    quantizeFaceTint(fr, fg, fb, WEATHER_SCRATCH.bucket),
+    Math.round(sky * 255),
     colors,
     outShade,
   );

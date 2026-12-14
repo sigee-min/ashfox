@@ -1,10 +1,11 @@
+import { layerMetadata } from '../../surface/layer';
 import { compareText } from '@ashfox/internal-contracts';
 import { readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
 import { deepFreeze } from '../../../immutable';
 import type { TextureAsset } from '../../../model/texture';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
-import { packUniformGridAtlas } from '../../../textures/atlas/pack';
+import { packShelfAtlas } from '../../../textures/atlas/pack';
 import { cachedStructureTile, tileIdentity } from './tile';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { TrimProfileRegistry } from '../trim/trimProfile';
@@ -67,6 +68,38 @@ const packedCacheBoundary = readonlyByteCache<{
 
 const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
 
+// Tile aliases and border references share the same raster and layer record.
+const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
+  const visible = new Set(tileIds);
+  for (const id of visible) {
+    const border = surfaceOf(catalog, id).value.border;
+    if (border) visible.add(border);
+  }
+  const sorted: string[] = [];
+  const slots = new Map<string, number>();
+  const aliases = new Map<string, string>();
+  const bySurface = new Map<string, number>();
+  for (const id of [...visible].sort(compareText)) {
+    const surface = surfaceOf(catalog, id).id;
+    const slot = bySurface.get(surface) ?? sorted.length;
+    if (slot === sorted.length) {
+      bySurface.set(surface, slot);
+      sorted.push(id);
+    } else aliases.set(id, sorted[slot]!);
+    slots.set(id, slot);
+  }
+  return { sorted, slots, aliases };
+};
+
+const structureAtlasLayout = (sorted: readonly string[], tilePx: BlockTilePx) => {
+  const layout = packShelfAtlas(
+    sorted.map((id) => ({ id, width: tilePx, height: tilePx })),
+    { gutterPx: 2, borderMarginPx: 1, minDim: tilePx },
+  );
+  if (!layout) throw new RangeError('Structure surface atlas exceeds texture limits.');
+  return layout;
+};
+
 const buildPackedLayerAtlas = (
   layer: BlockRenderLayer,
   tileIds: readonly string[],
@@ -75,18 +108,15 @@ const buildPackedLayerAtlas = (
   atlasPrefix = 'struct_atlas',
 ): TextureAsset => {
   const tilePx = STRUCTURE_TILE_PX;
-  const sorted = [...new Set(tileIds)].sort(compareText);
+  const { sorted, slots, aliases } = atlasSlots(tileIds, catalog);
   const identity = sorted.map((id) => tileIdentity(catalog, id));
-  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${JSON.stringify([sorted, identity])}`;
+  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${JSON.stringify([sorted, identity, [...aliases]])}`;
   const cached = packedCacheBoundary.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
     return cloneTex(cached.asset);
   }
-  const layout = packUniformGridAtlas(
-    sorted.map((id) => ({ id, width: tilePx, height: tilePx })),
-    { gutterPx: 2, borderMarginPx: 1, minDim: tilePx },
-  );
+  const layout = structureAtlasLayout(sorted, tilePx);
   const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
   const sheet = createStructureTextureSheet(
@@ -110,7 +140,20 @@ const buildPackedLayerAtlas = (
     layerRects.push([rectKey, subRect]);
     sheet.blit(cachedStructureTile(catalog, tileId, tilePx), px0, py0, 1);
   }
-  const asset = sheet.encode(textureId, layer, true);
+  for (const [id, source] of aliases) {
+    const key = tileLayerKey(layer, id);
+    const rect = rects.get(tileLayerKey(layer, source))!;
+    rects.set(key, rect);
+    layerRects.push([key, rect]);
+  }
+  const surfaceTiles = sorted.map((id) => {
+    const { x, y } = layout.placements.get(id)!;
+    return {
+      rect: [x / width, y / height, tilePx / width, tilePx / height] as const,
+      layer: layerMetadata(surfaceOf(catalog, id), slots),
+    };
+  });
+  const asset = { ...sheet.encode(textureId, layer, true), surfaceTiles };
   packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
@@ -152,7 +195,18 @@ const buildSingleTileTexture = (
     surface.reliefDepthM,
   );
   sheet.blit(surface, 0, 0, 0);
-  const asset = sheet.encode(textureId, layer, false);
+  const asset = {
+    ...sheet.encode(textureId, layer, false),
+    surfaceTiles: [
+      {
+        rect: [0, 0, 1, 1] as const,
+        layer: layerMetadata(
+          surfaceOf(catalog, tileId),
+          new Map([[surfaceOf(catalog, tileId).value.border ?? '', -1]]),
+        ),
+      },
+    ],
+  };
   tileCacheBoundary.set(cacheKey, asset);
   return cloneTex(asset);
 };
@@ -334,7 +388,12 @@ export const packStructureBatches = (
   if (fullBatches.size === 0 && nonRepeatingBatches.size === 0) {
     return { batches: [], textures: {} };
   }
-  const promotedKeys = selectRepeatingBatchKeys(fullBatches, repeatingKeys);
+  const promotedKeys = new Set(selectRepeatingBatchKeys(fullBatches, repeatingKeys));
+  for (const key of promotedKeys) {
+    const tile = fullBatches.get(key)!.tileId;
+    if (surfaceOf(catalog, profiles?.tileSource(tile) ?? tile).value.border)
+      promotedKeys.delete(key);
+  }
   const plan = collectPackingPlan(fullBatches, promotedKeys, nonRepeatingBatches);
   const { atlasBatches, textures } = buildAtlasBatches(
     plan.atlasEntries,

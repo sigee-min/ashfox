@@ -458,10 +458,27 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
   const scattered = parseGlb(chunk.glbBytes);
   const node = scattered.doc.nodes.find((n) => n.name === 'c_1_1_LOD0_scatter')!;
   const prim = scattered.doc.meshes[node.mesh!]!.primitives[0]!;
+  assert.ok(prim.attributes._SKY_EDGE !== undefined && prim.attributes._LIGHT_ST !== undefined);
+  assert.ok(scattered.doc.materials![prim.material!]!.extras?.ashfoxTerrainArray);
   assert.deepEqual(
     packedIds(packedUvs(chunk, 'c_1_1_LOD0_scatter'), registry),
     new Set(['stone', 'smooth_stone'].map((id) => surfaceOf(world, id).id)),
   );
   assert.equal(standalone.length, 24);
   assert.deepEqual(samples(scattered, prim, atlas).sort(), standalone.sort());
+}
+
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+
+// The archive uses two aliases for one surface. The cached atlas must retain both lookups.
+for (let pass = 0; pass < 2; pass++) {
+  const names = ['arch_chiseled_stone', 'chiseled_stone_bricks'];
+  const packed = buildPackedStructureAtlases(
+    names.map((tileId) => ({ layer: 'opaque', tileId })),
+    testSurfaceCatalog,
+  );
+  const rect = packed.rects.get('opaque:arch_chiseled_stone');
+  assert.ok(rect);
+  assert.deepEqual(packed.rects.get('opaque:chiseled_stone_bricks'), rect);
+  assert.equal(packed.textures[rect.textureId]!.surfaceTiles!.length, 1);
 }

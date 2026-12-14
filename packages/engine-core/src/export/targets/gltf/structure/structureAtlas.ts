@@ -67,6 +67,23 @@ const blitLayerSlice = (
     blitAtlasAuxChannel(normRgba, w, s.normal, p, STRUCT_ATLAS_PAD, [128, 128, 255, 255]);
 };
 
+function remapTiles(slices: readonly SourceRgbaSlice[], rects: ReadonlyMap<string, UvRemapRect>) {
+  const tiles: import('../../../../model/texture').SurfaceTile[] = [];
+  for (const slice of slices) {
+    const r = rects.get(slice.id)!;
+    const offset = tiles.length;
+    for (const {
+      rect: [x, y, w, h],
+      layer,
+    } of slice.tiles ?? []) {
+      tiles.push({
+        rect: [r.u0 + x * r.uSpan, r.v0 + y * r.vSpan, w * r.uSpan, h * r.vSpan],
+        layer: { ...layer, borderLayer: layer.borderLayer < 0 ? -1 : layer.borderLayer + offset },
+      });
+    }
+  }
+  return tiles;
+}
 const packLayerSlices = (
   atlasId: string,
   layer: 'opaque' | 'cutout' | 'emissive',
@@ -101,18 +118,21 @@ const packLayerSlices = (
   return {
     rects,
     asset: {
-      texture: makeAtlasTextureAsset(
-        atlasId,
-        w,
-        h,
-        layer,
-        basePng,
-        mrPng,
-        repR,
-        repM,
-        depth,
-        doubleSided,
-      ),
+      texture: {
+        ...makeAtlasTextureAsset(
+          atlasId,
+          w,
+          h,
+          layer,
+          basePng,
+          mrPng,
+          repR,
+          repM,
+          depth,
+          doubleSided,
+        ),
+        surfaceTiles: remapTiles(slices, rects),
+      },
       basePng,
       ...(mrPng ? { mrPng } : {}),
       ...(normalPng ? { normalPng } : {}),

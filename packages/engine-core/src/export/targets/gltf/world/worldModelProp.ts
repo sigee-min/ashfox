@@ -1,4 +1,8 @@
 import { modelFrame } from '../../../../compiler/world/modelFrame';
+import {
+  structureFaceSampler,
+  type SurfaceContact,
+} from '../../../../compiler/structure/mesh/surfaceFaces';
 /**
  * Canonical `CompiledModel` -> world scatter `PropGeometry` compiler.
  *
@@ -52,6 +56,7 @@ import type { PropSurfaceRole } from './worldAtlasPbr';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 
 export interface PropGeometry {
+  readonly faces?: { readonly edge: readonly number[]; readonly st: readonly number[] };
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
@@ -75,6 +80,8 @@ export interface ModelPropBundle {
 }
 
 interface PropDraft {
+  readonly edge: number[];
+  readonly st: number[];
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
@@ -101,6 +108,8 @@ const ATLAS_TILE_INSET = 0.51 / TERRAIN_TILE_PX;
 const bundleCache = new WeakMap<CompiledModel, ModelPropBundle>();
 
 const createDraft = (): PropDraft => ({
+  edge: [],
+  st: [],
   positions: [],
   normals: [],
   uvs: [],
@@ -110,6 +119,7 @@ const createDraft = (): PropDraft => ({
 });
 
 const finishDraft = (draft: PropDraft): PropGeometry => ({
+  ...(draft.edge.length ? { faces: { edge: draft.edge, st: draft.st } } : {}),
   positions: draft.positions,
   normals: draft.normals,
   uvs: draft.uvs,
@@ -389,12 +399,16 @@ const flattenProp = (
   };
 };
 
-// Split repeated faces before packing. Structure vertex colors already carry tint and AO.
+// Split repeated faces before packing. Structure vertex colors already carry sky and AO.
 const appendFixture = (
   draft: PropDraft,
   prim: ReturnType<typeof finalizeMeshBatchBuffers>,
   id: string,
+  sample: ReturnType<typeof structureFaceSampler>,
 ) => {
+  const { faceEdge, faceSt } = sample(prim);
+  for (const x of faceEdge) draft.edge.push(x);
+  for (const x of faceSt) draft.st.push(x);
   const base = draft.positions.length / 3;
   for (let i = 0; i < prim.positions.length; i += 3) {
     draft.positions.push(prim.positions[i]!, prim.positions[i + 1]!, prim.positions[i + 2]!);
@@ -416,16 +430,18 @@ const bundlesByCatalog = new WeakMap<
 export const compileStructurePropBundle = (
   catalog: Catalog,
   ref: WorldStructureRef,
+  placement?: SurfaceContact,
 ): ModelPropBundle | undefined => {
   const structureBundles =
     bundlesByCatalog.get(catalog.surfaces) ?? new WeakMap<WorldStructureRef, ModelPropBundle>();
   bundlesByCatalog.set(catalog.surfaces, structureBundles);
-  const cached = structureBundles.get(ref);
+  const cached = placement ? undefined : structureBundles.get(ref);
   if (cached) return cached;
   const { grid } = ref;
   if (!grid) return undefined;
   const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
   const { lighting } = computeStructureLighting(grid, descriptors);
+  const sample = structureFaceSampler({ grid, lighting }, placement);
   const { g } = buildStructureDraft(grid, lighting, {}, { descriptors });
   const batches = [g.fullBatches, g.ctx.batches, g.intFullBatches, g.intBatches].flatMap(
     (store) => [...store.batches.values()],
@@ -441,7 +457,7 @@ export const compileStructurePropBundle = (
     appendDemotedFullBatch(split, readableMeshBatch(batch));
     const prim = finalizeMeshBatchBuffers(split, grid.originY);
     expandBoundsFromPositions(prim.positions, lo, hi);
-    appendFixture(batch.layer === 'emissive' ? glow : solid, prim, tile.id);
+    appendFixture(batch.layer === 'emissive' ? glow : solid, prim, tile.id, sample);
   }
   if (!Number.isFinite(lo[1])) return undefined;
   const bundle: ModelPropBundle = {
@@ -449,6 +465,6 @@ export const compileStructurePropBundle = (
     ...(glow.indices.length ? { emissive: finishDraft(glow) } : {}),
     bounds: { min: lo, max: hi, size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]] },
   };
-  structureBundles.set(ref, bundle);
+  if (!placement) structureBundles.set(ref, bundle);
   return bundle;
 };

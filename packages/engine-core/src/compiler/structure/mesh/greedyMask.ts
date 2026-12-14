@@ -136,9 +136,6 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   };
 };
 
-export const maskTintKey = (qt: number): number =>
-  ((qt >> 16) << 6) | (((qt >> 10) & 3) << 4) | (((qt >> 6) & 3) << 2) | ((qt >> 2) & 3);
-
 // Unsigned slice coordinates are shared by opposite faces; project once by normal axis.
 const SLICE_AXES = Object.freeze(
   DIRS6.map((dir) => CUBE_FACE_FRAMES[dir])

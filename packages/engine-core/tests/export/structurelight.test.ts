@@ -132,28 +132,36 @@ const assertBounceOcclusion = (): void => {
   assert.deepEqual(cellar, [0, 0, 0, 0], 'the sealed cellar receives no sky bounce');
 };
 
-// LOD2 bakes the linear mean of each surface recipe into COLOR_0. Against the
-// painter fixtures only these horizon colours changed. LOD0 and LOD1 retained
-// every colour byte, as did the non-colour streams at all three tiers.
+// Complete vertex and index order after the surface-aware weld.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '43a5ca2d2ed0e2bb6cf145947ce9f7c8def63dcc0734052cec1fa54a5f4093e7',
-    NORMAL: '085e4eda3113f3bf87bdb20e8d1c3b4f9bde088f31801ab03833953041ddf9d9',
-    POSITION: 'b91576ab3efb82cc9602bf35f107edff90247c7caa1934465939f1cddb590642',
-    TANGENT: '8acb8bd497d6f89cb13cdab495099d439a3bc7252cf3ba21ef16bfa40e38f0e4',
-    TEXCOORD_0: '3065c75eef882e721f8bfd888c2e21199bbd9b2acb2c7cc07e7c153a34081436',
-    _POM_BOUNDS: '871d79d47eb0eb842bb9a9f04a0f65c56cd1382872b15eccd6b1df8a800160e6',
-    indices: '672d58350c4396f071a11a6db4c9b401145afcb8be5ac6b618abc23f96d0026c',
+    COLOR_0: '9285b02adb1f0f1c94fd572117917c10ddebca8dfbb20f9c0abafe8466354e5d',
+    NORMAL: 'f5fe83ae01971dcb3eb79e3cc9d70d8952f36100ee9fea6acf76f7da71f12357',
+    POSITION: '7b0233baae13baa996e0c45ba87a887d7d578c2c648ee5ade75af87b23191d7b',
+    TANGENT: 'c9c042a240dc4047b8dc2e90bf2020d62336349f40e6f31fe54f954fd128fc9f',
+    TEXCOORD_0: '01f5438188424fee1c2636592562201088629131953c9eb386bd419d12fe8bd4',
+    _POM_BOUNDS: '3d4eebd2aac645ea22ac913bebd4011b129dbd0b51549d69057601c51392aaeb',
+    _SKY_EDGE: '76b2e4ea900df3a71f4668fc39e3f58662b69fba91e3e142cb96bc384da3f261',
+    indices: '20654e56fac5b1f0a5c9b7b841e143bf7ade9e55be87e70bc5b1dfa4c5d65c56',
   },
   kiln_hall: {
-    COLOR_0: 'ac55d08408465caadc4b4ac5d24a078af8c2fccf61d553d21b08597e470f75a1',
-    NORMAL: '8268ce359cb17b038ebc976a213d20f97cb5255ba71bf99a971e5164d01790bd',
-    POSITION: '1c35f1dc74a57f873a5ce3dcbb0b9fb7fa5de4cad6e94c079b81ab58840d80b8',
-    TANGENT: '9a2836a3a5b5618ac24365f3ca47f0a7c88d67d07381c2fc79900542987bb3ae',
-    TEXCOORD_0: 'bc38cf1201ed69c20f5123559cd539dcc911fc5586af8524d7e701983462087f',
-    _POM_BOUNDS: '335e991062901cc77add625dcb4be9feb954245bbca7174abfc8f660be0f0003',
-    indices: '3b911f89a6b9d4b09524c81319ae94fc31e1fedc76bf49a370903458fbc455a2',
+    COLOR_0: '61eb057d422e04c399ef1b9bb87cf1dedb3d0f9fbcdf4c83295b4bf2d97da4a0',
+    NORMAL: '8bd95bf1cce8ea6ee7979de9f648336c2ad6d66494edcbb47a48889ab628e195',
+    POSITION: 'a5765c940fc66173348fd790829da0e4ebe425b78af037892b1840180c71ddfa',
+    TANGENT: 'a1dd7a08af9076ad153ec8fa97ee2126b159e95f194f6a247ca3a88d42a96d21',
+    TEXCOORD_0: '7f22e785875af8d73acd65d81b223a546d5701c2226b5467d6d08253fb3dc837',
+    _POM_BOUNDS: 'fa2af14547e30ede1690e4214cb711c5fa98ff704e9138a4849ed1aa64dadadb',
+    _SKY_EDGE: 'd1345a0b4dfb39a5c7728ce011ca6e897ea681ee79eb613f667364eeaa430e53',
+    indices: 'ac105c4b55c709e0c0fc9969fe395259face70603804e9002066cce646a8f36c',
   },
+};
+// Node 24, Meshopt ready, origin/main 1d872f667 with all LODs.
+const baseBytes: Readonly<Record<string, number>> = {
+  carousel_pavilion: 4350788,
+  cliff_archive: 6217348,
+  hillside_greenhouse: 4702492,
+  kiln_hall: 5559044,
+  tidal_observatory: 5026268,
 };
 const streamDigests = (bytes: Uint8Array): Record<string, string> => {
   const { doc, bin } = parseGlb(bytes);
@@ -184,7 +192,12 @@ const assertBakedStreams = (bytes: Uint8Array, product: StructureProduct): void 
       assert.equal(acc.type, 'VEC4');
       assert.equal(acc.componentType, 5121);
       assert.equal(acc.normalized, undefined);
-      assert.ok(readAccessorBytes(doc, bin, index).every((x, i) => i % 4 < 2 || x === 0));
+      const sky = p.attributes._SKY_EDGE;
+      if (sky !== undefined) {
+        assert.ok(readAccessorBytes(doc, bin, index).some((x, i) => i % 4 >= 2 && x > 0));
+        assert.equal(doc.accessors[sky]!.normalized, true);
+        assert.ok(readAccessorBytes(doc, bin, sky).every((x, i) => i % 4 !== 3 || x < 16));
+      }
       return [readAccessorBytes(doc, bin, index)];
     });
     if (streams.length > 0) litMeshes += 1;
@@ -215,7 +228,8 @@ const run = async (): Promise<void> => {
   assertBounceOcclusion();
   // Pin the vertex and index ordering even when this is the first test in a worker.
   await waitForMeshoptEncoder();
-  const entries = Object.keys(baselines);
+  weatherColors();
+  const entries = Object.keys(baseBytes);
   const showcase = sliceShowcaseWorkspaceCached({ structures: entries });
   for (const name of entries) {
     const entry = showcase.products.find(
@@ -236,7 +250,8 @@ const run = async (): Promise<void> => {
     const bytes = buildStructureGlbBytes(structure);
     assert.equal(Buffer.compare(bytes, buildStructureGlbBytes(structure)), 0);
     assertBakedStreams(bytes, structure);
-    assert.deepEqual(streamDigests(bytes), baselines[name], name);
+    assert.ok(bytes.length <= baseBytes[name]! * 1.08, name + ' grew to ' + bytes.length);
+    if (baselines[name]) assert.deepEqual(streamDigests(bytes), baselines[name], name);
     const report = await validator.validateBytes(bytes);
     assert.equal(
       report.issues.numErrors + report.issues.numWarnings,
@@ -247,3 +262,85 @@ const run = async (): Promise<void> => {
 };
 
 globalThis.__ashfoxEngineTestPromises?.push(run());
+
+import { faceAo4 } from '../../src/compiler/structure/weather/vertexWeather';
+import { FACE_BASIS, sampleSkyVisibility } from '../../src/compiler/structure/mesh/lighting';
+import { VOXEL_AO_CURVE } from '../../src/math/voxelAo';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
+import { readAccessor } from '../program/blockglb';
+function weatherColors() {
+  const product = compile(`ashfox 1
+structure weathered {
+size=(3b,3b,3b);
+palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
+set {at=(1b,0b,1b);block=base;}
+set {at=(0b,0b,2b);block=base;}
+weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
+}`);
+  const { grid, lighting } = product;
+  assert.equal(grid.states[grid.voxels[4]!], 'minecraft:cobblestone');
+  const { uAxis, vAxis } = FACE_BASIS.south;
+  const ao = faceAo4(grid, grid.states.map(describeBlockState), 1, 0, 2, uAxis, vAxis, 3);
+  const sky = sampleSkyVisibility(lighting, 1, 0, 2);
+  const expected = [12, 8, 4, 0]
+    .map((shift) => Math.round(255 * sky * VOXEL_AO_CURVE[(ao >> shift) & 3]!))
+    .sort();
+  const { doc, bin } = parseGlb(buildStructureGlbBytes(product, { includeLods: false }));
+  const node = doc.nodes.find((n) => n.mesh !== undefined)!;
+  const attrs = doc.meshes[node.mesh!]!.primitives[0]!.attributes;
+  const pos = readAccessor(doc, bin, attrs.POSITION!),
+    norm = readAccessor(doc, bin, attrs.NORMAL!);
+  const colors = readAccessorBytes(doc, bin, attrs.COLOR_0!);
+  const stride = colors.length / (pos.length / 3);
+  const actual = [];
+  for (let i = 0; i < pos.length / 3; i++) {
+    const z = pos[i * 3 + 2]! * node.scale![2]! + node.translation![2]!;
+    if (norm[i * 3 + 2]! < 0.99 || Math.abs(z - 0.5) > 0.001) continue;
+    const c = colors[stride * i]!;
+    assert.equal(colors[stride * i + 1], c);
+    assert.equal(colors[stride * i + 2], c);
+    actual.push(c);
+  }
+  assert.deepEqual(actual.sort(), expected);
+}
+
+import * as THREE from 'three';
+import { bindWorldRootPom } from '../../../library/sdk/three/adapters/v185';
+import { POM_BOUNDS_ATTRIBUTE } from '../../../library/sdk/spec/surface';
+import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
+function checkAtlasShader() {
+  const product = compile(COURT);
+  const map = new THREE.DataTexture(new Uint8Array(64), 4, 4);
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(),
+    new THREE.MeshStandardMaterial({ map, roughnessMap: map }),
+  );
+  const geometry = mesh.geometry;
+  geometry.setAttribute(
+    POM_BOUNDS_ATTRIBUTE.toLowerCase(),
+    new THREE.Uint16BufferAttribute(
+      new Uint16Array(geometry.getAttribute('position').count * 4),
+      4,
+      true,
+    ),
+  );
+  const meta = buildStructureGltf(product, { includeLods: false }).compiled.document.materials![0]!
+    .extras!;
+  mesh.material.userData = { ...meta };
+  bindWorldRootPom(mesh, mesh, { quality: 'high' });
+  const shader = {
+    ...THREE.ShaderLib.standard,
+    uniforms: {},
+  } as THREE.WebGLProgramParametersWithUniforms;
+  mesh.material.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  assert.ok(shader.uniforms.uAshfoxSurfaceLayers);
+  assert.ok(shader.uniforms.uAshfoxRects);
+  assert.match(shader.fragmentShader, /ashfoxTerrainPomUv\(ashfoxStochUv/);
+  assert.match(shader.fragmentShader, /ashfoxWeatherResponse\(edgeDist/);
+  assert.ok(mesh.geometry.hasAttribute('ashfoxAtlasLayer'));
+  mesh.geometry.dispose();
+  mesh.material.map!.dispose();
+  mesh.material.dispose();
+}
+
+checkAtlasShader();

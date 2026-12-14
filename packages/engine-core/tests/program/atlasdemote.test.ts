@@ -262,15 +262,15 @@ structure demote_parity {
     {},
     (_o, s) => s,
   );
-  // Exposed 3x2 birch_log[axis=x] has true savings 5+5+2=12 >= 12 (y=0 bottom culled) -> promoted.
+  // Exposed 3x2 birch_log[axis=x] has true savings 5+5+2+2=14 >= 12 (both 3x1 caps merge) -> promoted.
   const birchBatch = product.bakedMesh.batches.find(
     (b) => b.layer === 'opaque' && b.textureId === 'struct_opaque_birch_log_side',
   );
   assert.ok(
     birchBatch,
-    'exposed 3x2 rotated pillar is promoted via true rotated savings (12 >= 12)',
+    'exposed 3x2 rotated pillar is promoted via true rotated savings (14 >= 12)',
   );
-  assert.equal(countMultiQuadSavings(birchBatch.uvs), 12, 'birch rotated batch reports 12 savings');
+  assert.equal(countMultiQuadSavings(birchBatch.uvs), 14, 'birch rotated batch reports 14 savings');
 
   // Capped 3x2 oak_log and 2x3 spruce_log have savings 5+5=10 < 12 -> demoted into packed atlas.
   const atlasBatch = product.bakedMesh.batches.find(

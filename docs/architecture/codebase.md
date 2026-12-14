@@ -316,6 +316,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   `ops/opsVoxel.ts`, `ops/opsArch.ts`, and `ops/opsTransform.ts` with modular
   `roof/`, `trim/`, `weather/`, `mesh/`, `meta/`, `tiles/`, and `interior/` passes
   (shell, trim, contact AO, sun shafts, path/enclosure solvers, NBT/item lowering).
+  Structure voxel faces store corner AO times sky visibility in vertex colour. The
+  shared face encoder writes edge kinds and UV extents into the last two channels
+  of `_SKY_EDGE` and `_LIGHT_ST` after atlas subdivision. The Three.js atlas path
+  uses the material's `ashfoxTerrainArray.layers` records and tile rectangles for
+  terrain shading and weather gradients. Authored weather rules still replace blocks.
 - **VFX**: parsed in `project/vfx/`, simulated and audited in pure `vfx/` (primitives,
   voxel burst particles, dissolve flipbooks, shared OKLCH math from `textures/oklch.ts`),
   emitted as unlit glTF/GLB via `export/targets/gltf/vfx/vfxGltf.ts` and `export/targets/gltf/vfx/vfxState.ts`,

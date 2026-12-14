@@ -116,3 +116,11 @@ export const POM_BOUNDS_LAYOUT = Object.freeze({
 export function validPomDepth(depth: unknown): depth is number {
   return typeof depth === 'number' && depth > 0 && depth <= 0.05;
 }
+
+export interface SurfaceLayer {
+  readonly variation: 'rot4' | 'mirror' | 'offset' | 'none';
+  readonly surfaceClass: keyof typeof SURFACE_CLASSES;
+  readonly borderLayer: number;
+  readonly connectClass: number;
+  readonly weatheringClass: WeatheringClass;
+}
