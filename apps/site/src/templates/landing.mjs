@@ -18,6 +18,8 @@ const readSource = (sourcePath) => readFileSync(new URL(sourcePath, repoRoot), '
 const assetHref = (locale, entry) =>
   `${locale.prefix}/assets/?asset=${encodeURIComponent(entry.id)}`;
 
+const assetName = (entry, locale) => entry.name?.[locale.code] || entry.name?.en || entry.id;
+
 const renderPromptBar = (t) => `
   <div class="prompt">
     <div class="prompt-bar">
@@ -46,12 +48,12 @@ const renderHero = (t, locale, assets, world) => `
     </div>
     ${
       world
-        ? `<a class="hero-caption" href="${assetHref(locale, world)}">${escapeHtml(world.name?.[locale.code] || world.name?.en || world.id)} ↗</a>`
+        ? `<a class="hero-caption" href="${assetHref(locale, world)}">${escapeHtml(assetName(world, locale))} ↗</a>`
         : ''
     }
   </section>`;
 
-const renderSpriteGallery = (t, item, byId) => {
+const renderSpriteGallery = (locale, item, byId) => {
   const sprites = [
     byId.get(item.id),
     ...[...byId.values()].filter((entry) => entry.domain === 'sprite' && entry.id !== item.id),
@@ -61,7 +63,7 @@ const renderSpriteGallery = (t, item, byId) => {
         ${sprites
           .map(
             (entry, index) =>
-              `<li${index === 0 ? ' class="is-source"' : ''}><img src="${escapeHtml(entry.outputHref)}" alt="${escapeHtml(entry.name?.en || entry.id)}" width="96" height="96" loading="lazy" decoding="async"></li>`,
+              `<li${index === 0 ? ' class="is-source"' : ''}><img src="${escapeHtml(entry.outputHref)}" alt="${escapeHtml(assetName(entry, locale))}" width="96" height="96" loading="lazy" decoding="async"></li>`,
           )
           .join('')}
       </ul>`;
@@ -72,8 +74,8 @@ const renderSpriteGallery = (t, item, byId) => {
 const posterThumbAttrs = (entry) => formatThumbAttrs(entry, escapeHtml);
 
 const renderOutput = (ctx, item, entry) => {
-  const { t, assets, byId } = ctx;
-  if (item.view === 'image') return renderSpriteGallery(t, item, byId);
+  const { t, locale, assets, byId } = ctx;
+  if (item.view === 'image') return renderSpriteGallery(locale, item, byId);
   if (item.view === 'audio') {
     return `<div class="stage-sound">
         <img class="stage-wave" src="${escapeHtml(entry.thumbHref)}" alt="${t(item.alt)}" loading="lazy" decoding="async">
@@ -96,7 +98,7 @@ const renderOutput = (ctx, item, entry) => {
     ? ` src="${escapeHtml(entry.thumbHref)}"`
     : ' data-thumb-pending="true"';
   return `<div class="stage-3d" ${attrs}${item.domain === 'world' ? structuresAttr(entry) : ''}>
-        <img class="stage-poster"${posterSrcAttr} alt="${escapeHtml(entry.name?.en || entry.id)}" decoding="async"${posterThumbAttrs(entry)}>
+        <img class="stage-poster"${posterSrcAttr} alt="${escapeHtml(assetName(entry, locale))}" decoding="async"${posterThumbAttrs(entry)}>
         <div class="scene-loading" aria-hidden="true">
           <span class="scene-spinner"></span>
           <span class="scene-progress" data-scene-progress></span>
@@ -108,7 +110,7 @@ const renderOutput = (ctx, item, entry) => {
 const renderScene = (ctx, item, entry) => {
   const { t, locale, messages } = ctx;
   const [domainKey, requestKey] = STAGE_LABEL_KEYS[item.domain];
-  const name = entry.name?.[locale.code] || entry.name?.en || entry.id;
+  const name = assetName(entry, locale);
   const specs = entry.specs?.[locale.code] || entry.specs?.en || '';
   const source = readSource(entry.sourcePath);
   const lines = messages.sceneLines.replace('{count}', String(source.split('\n').length));

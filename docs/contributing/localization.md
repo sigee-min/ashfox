@@ -104,6 +104,7 @@ semantic keys; the loader rejects missing, extra or empty messages. Registering 
 language requires this catalog as well as the UI strings in `docs/locales.json`.
 Page routes, header choices and the sitemap are generated from the registry.
 
+Landing scene posters and sprite images use the showcase catalog’s localized asset names for alternative text.
 The renderer escapes catalog values as text. Runtime messages travel with the
 rendered page, so model controls and error feedback use the same language as the
 article or landing. Media, code, download filenames and technical identifiers are

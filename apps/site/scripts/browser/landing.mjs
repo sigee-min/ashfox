@@ -60,6 +60,11 @@ const checkSceneModel = async (ctx, domain) => {
   const { until, check } = ctx;
   const scene = await revealScene(ctx, domain);
   const host = scene.querySelector('[data-stage-model]');
+  check(
+    host?.querySelector('.stage-poster')?.alt ===
+      scene.querySelector('figcaption strong').textContent,
+    `Scene ${domain} poster must use the localized asset name`,
+  );
   check(host?.querySelector('.scene-loading'), `Scene ${domain} has no loading indicator`);
   const isMissingCase =
     document.documentElement.dataset.fastLayout !== 'true' &&
@@ -85,7 +90,12 @@ const checkSpriteGallery = async (ctx) => {
   const sprites = await revealScene(ctx, 'sprite');
   const images = [...sprites.querySelectorAll('.stage-sprites img')];
   check(images.length === 6, 'Sprite gallery must show all six sprites');
+  const catalog = await (await w.fetch('/media/catalog/catalog.json')).json();
+  const names = new Map(
+    catalog.map((entry) => [entry.outputHref, entry.name[d.documentElement.lang]]),
+  );
   for (const img of images) {
+    check(img.alt === names.get(img.getAttribute('src')), 'Sprite alt must use its localized name');
     await ctx.until(() => img.complete && img.naturalWidth > 0, `Sprite ${img.alt} did not load`);
     const rect = img.getBoundingClientRect();
     const figure = img.closest('figure').getBoundingClientRect();
