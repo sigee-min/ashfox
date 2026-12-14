@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import '../../src/sdk/library';
 import { decodePngBytesRgba } from '../../src';
-import { compileDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
+import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
+import { createDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import { buildFloraAtlasPng } from '../../src/export/targets/gltf/world/worldFloraTex';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { padCutoutCell } from '../../src/textures/procedural/cutout';
 import { FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 
-const defaults = compileDefaultFloraSprites();
+const defaults = createDefaultFloraSprites(compileDirectorySprite);
 const library = globalThis.ASHFOX_SDK_LIBRARY!;
 for (const id of [
   'short_grass',
@@ -20,7 +21,7 @@ for (const id of [
   assert.doesNotMatch(src, /sel_out|inner_rim/);
   // Independently recompile a control with an explicit outline. Verify that
   // covered contours remain the native shape's colours before PNG padding.
-  const clean = defaults.get(id)!.raster.rgba.copy();
+  const clean = defaults.get(id)!().raster.rgba.copy();
   try {
     globalThis.ASHFOX_SDK_LIBRARY = {
       ...library,
@@ -28,7 +29,7 @@ for (const id of [
         src.trimEnd().slice(0, -1) +
         'outline edge { mode = sel_out; strength = 1; inner_rim = true; }}',
     };
-    const rim = compileDefaultFloraSprites().get(id)!.raster.rgba.copy();
+    const rim = createDefaultFloraSprites(compileDirectorySprite).get(id)!().raster.rgba.copy();
     let extra = 0,
       green = 0,
       outlined = 0,
@@ -58,7 +59,7 @@ const thin = (red: number, green: number) => {
         ((x - 32) ** 2 + (y - 32) ** 2 < 196 && (x - 32) ** 2 + (y - 32) ** 2 > 25);
       p.set(blade ? [red, green, 0, y === 1 ? 123 : 255] : [0, 0, 255, 0], 4 * (64 * y + x));
     }
-  return { ...defaults.get('short_grass')!, raster: createCanonicalTextureRaster(64, 64, p) };
+  return { ...defaults.get('short_grass')!(), raster: createCanonicalTextureRaster(64, 64, p) };
 };
 const sprites = new Map([
   ['short_grass', thin(255, 0)],
