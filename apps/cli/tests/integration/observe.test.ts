@@ -215,12 +215,49 @@ const testEmptyPaths = async (): Promise<void> => {
   }
 };
 
+const checkNewlineParity = (): void => {
+  const name = 'moss_brick.ashfox';
+  const fixture = fs.readFileSync(
+    path.join(__dirname, '../../../../docs/showcase/assets/sprites', name),
+    'utf8',
+  );
+  fs.writeFileSync(path.join(temp, name), fixture);
+  const checked = JSON.parse(String(success(run(['check', name])))).result;
+  const png = success(run(['render', name, '--view', 'inspect']));
+  for (const newline of ['\r\n', '\r']) {
+    const source = fixture.replaceAll('\n', newline);
+    for (const [flags, payload] of [
+      [['--stdin', '--name', name], source],
+      [['--input-json'], JSON.stringify({ source, name })],
+    ] as const) {
+      const result = JSON.parse(String(success(run(['check', ...flags], payload)))).result;
+      assert.equal(result.revision, checked.revision);
+      assert.deepEqual(success(run(['render', ...flags, '--view', 'inspect'], payload)), png);
+    }
+  }
+  assertCheckError(
+    ['--stdin', '--name', name, '--json'],
+    'observe.source',
+    'Missing or oversized memory source: ' + name,
+    fixture + '\r\n'.repeat(131072),
+  );
+};
+
 async function main() {
+  checkNewlineParity();
   await testEmptyPaths();
   testGifPreviewPreflight();
   const checkedSprite = JSON.parse(
     String(success(run(['check', '--input-json'], JSON.stringify(input)))),
   ).result;
+  for (const newline of ['\r\n', '\r']) {
+    const files = { 'module/shared.ashfox': shared.replaceAll('\n', newline) };
+    const graph = JSON.stringify({ ...input, files });
+    assert.deepEqual(
+      JSON.parse(String(success(run(['check', '--input-json'], graph)))).result,
+      checkedSprite,
+    );
+  }
   assert.equal(checkedSprite.kind, 'sprite');
   assert.equal(checkedSprite.receipt.width, 128);
   assert.equal(checkedSprite.evidence.length, 16384);

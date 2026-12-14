@@ -24,6 +24,8 @@ No implicit workspace or asset folder is created by single-asset `check` or `ren
 
 ## In-memory inputs (stdin and JSON)
 
+For raw stdin and JSON memory graphs, LF, CRLF and CR line endings produce the same source revision, including in imported modules.
+
 `check` and `render` can read from memory without touching disk when using `--stdin` or `--input-json`:
 
 ```sh
