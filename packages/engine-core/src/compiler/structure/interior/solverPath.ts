@@ -1,4 +1,4 @@
-import { scale3 } from '../../../math/vec3';
+import { mountBoxes } from './propBatch';
 import type { CustomPropMount } from './types';
 import type { IntVec3 } from '../../../project/structure/contract';
 import {
@@ -246,17 +246,7 @@ export const buildCirculationSnapshot = (
   boxes: readonly ClearanceBox[],
   mounts: readonly CustomPropMount[] = [],
 ): CirculationSnapshot => {
-  const finalBoxes = mounts.length
-    ? boxes.concat(
-        mounts.flatMap((m) =>
-          m.colliders.map((c) => ({
-            from_16: scale3(c.from, SUBVOXEL_UNITS_PER_BLOCK),
-            to_16: scale3(c.to, SUBVOXEL_UNITS_PER_BLOCK),
-            collides: true,
-          })),
-        ),
-      )
-    : boxes;
+  const finalBoxes = mounts.length ? boxes.concat(mountBoxes(mounts)) : boxes;
   const { bounds, partitionCells } = structure;
   const extraSupports = collectBoxFloorSupports(finalBoxes, bounds);
   const surface_y_b = resolveGroundSurfaces(room, structure, extraSupports);

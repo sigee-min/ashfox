@@ -1,4 +1,5 @@
-import { type InteriorPropSpec } from './contract';
+import { scale3 } from '../../../math/vec3';
+import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import type { CustomPropMount } from './types';
 import {
   type CompiledPropSurfacePose,
@@ -27,3 +28,12 @@ export const compileInteriorProps = (specs: readonly InteriorPropSpec[]): Compil
   }
   return { custom_mounts, surface_poses };
 };
+
+export const mountBoxes = (mounts: readonly CustomPropMount[]) =>
+  mounts.flatMap((m) =>
+    m.colliders.map((c) => ({
+      from_16: scale3(c.from, SUBVOXEL_UNITS_PER_BLOCK),
+      to_16: scale3(c.to, SUBVOXEL_UNITS_PER_BLOCK),
+      collides: true,
+    })),
+  );

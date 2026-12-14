@@ -328,7 +328,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     clear_path_ratio: computeClearPathRatio(room, circulation),
     min_headroom_b: circulation.min_headroom_b,
     comfortable_headroom_ratio: circulation.comfortable_headroom_ratio,
-    floating_block_count: countFloatingBoxes(room, ir, solids),
+    floating_block_count: countFloatingBoxes(room, ir, solids, input.mounts),
     blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,
     activity_completeness_ratio: activityCoverage(room),

@@ -1,3 +1,5 @@
+import { mountBoxes } from './propBatch';
+import type { CustomPropMount } from './types';
 import type { CellSolids } from '../meta/blockPhysics';
 import { packCellKey } from '../tiles/voxelKey';
 import {
@@ -135,14 +137,19 @@ export const countFloatingBoxes = (
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
   solids: CellSolids,
+  mounts: readonly CustomPropMount[] = [],
 ): number => {
   const supported: Prism16[] = [];
   const pending = new Set<Prism16>();
-  for (const box of ir.boxes) {
+  const register = (box: PrismSource, anchored: boolean) => {
     const prism = prismOf(box);
-    if (isSelfSupported(box) || touchesSolidShell(room, solids, prism)) supported.push(prism);
+    if (anchored || touchesSolidShell(room, solids, prism)) supported.push(prism);
     else pending.add(prism);
-  }
+  };
+  for (const box of ir.boxes) register(box, isSelfSupported(box));
+  // Model colliders transmit support but are not themselves room boxes.
+  const boxes = [...pending];
+  for (const collider of mountBoxes(mounts)) register(collider, false);
   const index = indexByColumn(pending);
   for (let i = 0; i < supported.length && pending.size > 0; i += 1) {
     const support = supported[i]!;
@@ -155,5 +162,5 @@ export const countFloatingBoxes = (
       supported.push(prism);
     }
   }
-  return pending.size;
+  return boxes.filter((box) => pending.has(box)).length;
 };
