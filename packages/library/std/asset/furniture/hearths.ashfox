@@ -1,0 +1,13 @@
+ashfox 1
+module hearths {
+  import "std/asset/furniture/forge" as forge;
+  import "std/asset/furniture/cooking_stove" as cooking_stove;
+  import "std/asset/furniture/oven" as oven;
+  import "std/asset/furniture/fireplace" as fireplace;
+  import "std/asset/furniture/brazier" as brazier;
+  export design Forge : asset_ref { source = forge; }
+  export design CookingStove : asset_ref { source = cooking_stove; }
+  export design Oven : asset_ref { source = oven; }
+  export design Fireplace : asset_ref { source = fireplace; }
+  export design Brazier : asset_ref { source = brazier; }
+}

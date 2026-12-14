@@ -1,0 +1,30 @@
+ashfox 1
+model corner_counter {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [counter, l_counter]; access = [north]; activities = [serve]; contact = wood; join = corner; }
+  anchor use_point : std.station { at = (0u, 14u, 0u); facing = north; station_kind = "serve"; }
+  export skeleton CornerCounterFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component CornerCounter {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.CornerCounterFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube top { origin = (-16u, 12u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
+        cube panel { origin = (-15u, 0u, 5u); size = (30u, 12u, 2u); surface = skin.spruce1; }
+        cube sill { origin = (-15u, 1u, 7u); size = (30u, 2u, 1u); surface = skin.birch1; }
+        cube left { origin = (-15u, 0u, -6u); size = (2u, 12u, 11u); surface = skin.oak2; }
+        cube right { origin = (13u, 0u, -6u); size = (2u, 12u, 11u); surface = skin.oak2; }
+        cube wing { origin = (-16u, 12u, -24u); size = (14u, 2u, 16u); surface = skin.oak3; }
+        cube support { origin = (-15u, 0u, -23u); size = (2u, 12u, 17u); surface = skin.spruce2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = CornerCounterFrame;
+  use CornerCounter as body { rigging = frame.FurnitureRig; skin = finishes.CornerCounterFinish; }
+}

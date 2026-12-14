@@ -1,0 +1,11 @@
+ashfox 1
+module beds {
+  import "std/asset/furniture/single_bed" as single_bed;
+  import "std/asset/furniture/double_bed" as double_bed;
+  import "std/asset/furniture/cot" as cot;
+  import "std/asset/furniture/bunk_bed" as bunk_bed;
+  export design SingleBed : asset_ref { source = single_bed; }
+  export design DoubleBed : asset_ref { source = double_bed; }
+  export design Cot : asset_ref { source = cot; }
+  export design BunkBed : asset_ref { source = bunk_bed; }
+}

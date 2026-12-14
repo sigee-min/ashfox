@@ -1,0 +1,34 @@
+ashfox 1
+model parlor_sofa {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [sofa, upholstered, seat]; access = [north]; activities = [sit]; contact = wood; }
+  anchor seat_0 : std.sit { at = (-7u, 8u, 0u); facing = north; pose = bench; }
+  anchor seat_1 : std.sit { at = (7u, 8u, 0u); facing = north; pose = bench; }
+  export skeleton ParlorSofaFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component ParlorSofa {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.ParlorSofaFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { origin = (-15u, 0u, -6u); size = (2u, 3u, 2u); surface = skin.spruce1; }
+        cube leftRear { origin = (-15u, 0u, 4u); size = (2u, 3u, 2u); surface = skin.spruce1; }
+        cube rightFront { origin = (13u, 0u, -6u); size = (2u, 3u, 2u); surface = skin.spruce1; }
+        cube rightRear { origin = (13u, 0u, 4u); size = (2u, 3u, 2u); surface = skin.spruce1; }
+        cube base { origin = (-16u, 3u, -8u); size = (32u, 2u, 16u); surface = skin.birch1; }
+        cube back { origin = (-16u, 5u, 4u); size = (32u, 11u, 4u); surface = skin.crimson1; }
+        cube left { origin = (-16u, 5u, -8u); size = (3u, 7u, 12u); surface = skin.hide1; }
+        cube right { origin = (13u, 5u, -8u); size = (3u, 7u, 12u); surface = skin.hide1; }
+        cube west { origin = (-13u, 5u, -8u); size = (13u, 3u, 12u); surface = skin.crimson2; }
+        cube east { origin = (0u, 5u, -8u); size = (13u, 3u, 12u); surface = skin.crimson2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ParlorSofaFrame;
+  use ParlorSofa as body { rigging = frame.FurnitureRig; skin = finishes.ParlorSofaFinish; }
+}

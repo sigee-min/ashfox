@@ -1,0 +1,28 @@
+ashfox 1
+model desk_chair {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [swivel_chair, chair, modern, seat]; access = [north]; activities = [sit]; contact = wood; }
+  anchor seat_0 : std.sit { at = (0u, 9u, 0u); facing = north; pose = chair; }
+  export skeleton DeskChairFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component DeskChair {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.DeskChairFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { origin = (-5u, 0u, -5u); size = (10u, 1u, 10u); surface = skin.worn_steel1; }
+        cube pivot { origin = (-1u, 1u, -1u); size = (2u, 5u, 2u); surface = skin.brass1; }
+        cube pad { origin = (-6u, 6u, -6u); size = (12u, 3u, 12u); surface = skin.hide1; }
+        cube spine { origin = (-2u, 9u, 4u); size = (4u, 3u, 2u); surface = skin.worn_steel2; }
+        cube back { origin = (-6u, 12u, 3u); size = (12u, 6u, 3u); surface = skin.hide2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = DeskChairFrame;
+  use DeskChair as body { rigging = frame.FurnitureRig; skin = finishes.DeskChairFinish; }
+}

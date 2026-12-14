@@ -134,7 +134,15 @@ const parseModule = (spec: string, logicalPath: string, source: string): StdModu
   let i = bodyOpen + 1;
   while (i < bodyClose) {
     const tok = tokens[i]!;
-    if (tok.value === 'import' && tokens[i + 1]?.kind === 'str' && tokens[i + 2]?.value === 'as') {
+    if (tok.value === 'import' && tokens[i + 1]?.kind === 'str' && tokens[i + 2]?.value === '{') {
+      const target = tokens[i + 1]!.value;
+      imports.set(target, target);
+      i = matchClose(tokens, i + 2) + 1;
+    } else if (
+      tok.value === 'import' &&
+      tokens[i + 1]?.kind === 'str' &&
+      tokens[i + 2]?.value === 'as'
+    ) {
       imports.set(tokens[i + 3]!.value, tokens[i + 1]!.value);
       i += 4;
     } else if (tok.value === 'export') {

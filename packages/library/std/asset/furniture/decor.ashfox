@@ -1,0 +1,5 @@
+ashfox 1
+module decor {
+  import "std/asset/furniture/stacked_tomes" as stacked_tomes;
+  export design StackedTomes : asset_ref { source = stacked_tomes; }
+}

@@ -1,0 +1,31 @@
+ashfox 1
+module workshop {
+  import "std/asset/furniture/anvil" as anvil;
+  import "std/asset/furniture/loom" as loom;
+  import "std/asset/furniture/quench_trough" as quench_trough;
+  import "std/asset/furniture/washstand" as washstand;
+  import "std/asset/furniture/tool_rack" as tool_rack;
+  import "std/asset/furniture/pot_rack" as pot_rack;
+  import "std/asset/furniture/spice_shelf" as spice_shelf;
+  import "std/asset/furniture/alchemy" as alchemy;
+  import "std/asset/furniture/terminal" as terminal;
+  import "std/asset/furniture/console_terminal" as console_terminal;
+  import "std/asset/furniture/holo_screen" as holo_screen;
+  import "std/asset/furniture/woodpile" as woodpile;
+  import "std/asset/furniture/grain_sacks" as grain_sacks;
+  import "std/asset/furniture/linen_basket" as linen_basket;
+  export design Anvil : asset_ref { source = anvil; }
+  export design Loom : asset_ref { source = loom; }
+  export design QuenchTrough : asset_ref { source = quench_trough; }
+  export design Washstand : asset_ref { source = washstand; }
+  export design ToolRack : asset_ref { source = tool_rack; }
+  export design PotRack : asset_ref { source = pot_rack; }
+  export design SpiceShelf : asset_ref { source = spice_shelf; }
+  export design Alchemy : asset_ref { source = alchemy; }
+  export design Terminal : asset_ref { source = terminal; }
+  export design ConsoleTerminal : asset_ref { source = console_terminal; }
+  export design HoloScreen : asset_ref { source = holo_screen; }
+  export design Woodpile : asset_ref { source = woodpile; }
+  export design GrainSacks : asset_ref { source = grain_sacks; }
+  export design LinenBasket : asset_ref { source = linen_basket; }
+}

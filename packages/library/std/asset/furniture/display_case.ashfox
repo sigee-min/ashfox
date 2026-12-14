@@ -1,0 +1,30 @@
+ashfox 1
+model display_case {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [display_case, storage]; access = [north]; activities = [store]; contact = wood; join = run; }
+  anchor use_point : std.station { at = (0u, 13u, 0u); facing = north; station_kind = "store"; }
+  export skeleton DisplayCaseFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component DisplayCase {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.ShelvingFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube plinth { origin = (-8u, 0u, -6u); size = (16u, 2u, 12u); surface = skin.spruce1; }
+        cube cap { origin = (-8u, 24u, -6u); size = (16u, 2u, 12u); surface = skin.birch1; }
+        cube back { origin = (-6u, 2u, 5u); size = (12u, 22u, 1u); surface = skin.spruce2; }
+        cube west { origin = (-8u, 2u, -6u); size = (2u, 22u, 12u); surface = skin.oak1; }
+        cube east { origin = (6u, 2u, -6u); size = (2u, 22u, 12u); surface = skin.oak1; }
+        cube shelf9 { origin = (-6u, 9u, -6u); size = (12u, 1u, 11u); surface = skin.oak2; }
+        cube shelf17 { origin = (-6u, 17u, -6u); size = (12u, 1u, 11u); surface = skin.oak2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = DisplayCaseFrame;
+  use DisplayCase as body { rigging = frame.FurnitureRig; skin = finishes.ShelvingFinish; }
+}

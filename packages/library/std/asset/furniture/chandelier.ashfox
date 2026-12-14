@@ -1,0 +1,28 @@
+ashfox 1
+model chandelier {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [chandelier, light]; access = [north]; activities = [illuminate]; contact = metal; mount = ceiling; }
+  anchor glow : std.toggle_light { at = (0u, 4u, 0u); default_on = true; }
+  export skeleton ChandelierFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component Chandelier {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.ChandelierFinish;
+    requires surface glow : frame.Lamplight;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube stem { origin = (-1u, 2u, -1u); size = (2u, 14u, 2u); surface = skin.worn_steel1; }
+        cube beam { origin = (-10u, 0u, -2u); size = (20u, 2u, 4u); surface = skin.brass1; }
+        cube left { origin = (-10u, 2u, -2u); size = (4u, 4u, 4u); surface = glow.core; }
+        cube right { origin = (6u, 2u, -2u); size = (4u, 4u, 4u); surface = glow.core; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ChandelierFrame;
+  use Chandelier as body { rigging = frame.FurnitureRig; skin = finishes.ChandelierFinish; glow = frame.Lamplight; }
+}

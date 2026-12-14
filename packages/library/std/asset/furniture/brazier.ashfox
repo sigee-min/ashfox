@@ -1,0 +1,31 @@
+ashfox 1
+model brazier {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [brazier, hearth]; access = [north]; activities = [warm]; contact = metal; }
+  anchor use_point : std.station { at = (0u, 10u, 0u); facing = north; station_kind = "warm"; }
+  anchor glow : std.toggle_light { at = (0u, 10u, 0u); default_on = true; }
+  export skeleton BrazierFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component Brazier {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.ChandelierFinish;
+    requires surface glow : frame.Lamplight;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { origin = (-5u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube leftRear { origin = (-5u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube rightFront { origin = (3u, 0u, -5u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube rightRear { origin = (3u, 0u, 3u); size = (2u, 6u, 2u); surface = skin.worn_steel1; }
+        cube pan { origin = (-6u, 6u, -6u); size = (12u, 2u, 12u); surface = skin.brass1; }
+        cube fire { origin = (-4u, 8u, -4u); size = (8u, 4u, 8u); surface = glow.core; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BrazierFrame;
+  use Brazier as body { rigging = frame.FurnitureRig; skin = finishes.ChandelierFinish; glow = frame.Lamplight; }
+}

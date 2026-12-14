@@ -1,5 +1,19 @@
 ashfox 1
 module seating {
-  import "std/asset/furniture/oak_bench" as bench;
-  export design OakBench : asset_ref { source = bench; }
+  import "std/asset/furniture/oak_bench" as oak_bench;
+  import "std/asset/furniture/oak_chair" as oak_chair;
+  import "std/asset/furniture/tap_stool" as tap_stool;
+  import "std/asset/furniture/desk_chair" as desk_chair;
+  import "std/asset/furniture/floor_cushion" as floor_cushion;
+  import "std/asset/furniture/chapel_pew" as chapel_pew;
+  import "std/asset/furniture/parlor_sofa" as parlor_sofa;
+  import "std/asset/furniture/high_throne" as high_throne;
+  export design OakBench : asset_ref { source = oak_bench; }
+  export design OakChair : asset_ref { source = oak_chair; }
+  export design TapStool : asset_ref { source = tap_stool; }
+  export design DeskChair : asset_ref { source = desk_chair; }
+  export design FloorCushion : asset_ref { source = floor_cushion; }
+  export design ChapelPew : asset_ref { source = chapel_pew; }
+  export design ParlorSofa : asset_ref { source = parlor_sofa; }
+  export design HighThrone : asset_ref { source = high_throne; }
 }

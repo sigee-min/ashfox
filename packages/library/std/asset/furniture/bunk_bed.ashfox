@@ -1,0 +1,42 @@
+ashfox 1
+model bunk_bed {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/finishes" as finishes;
+
+  traits { tags = [bed, bunk_bed]; access = [north]; activities = [sleep]; contact = wood; }
+  anchor use_point : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "sleep"; }
+  export skeleton BunkBedFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component BunkBed {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.BunkBedFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube leftFront { origin = (-8u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube leftRear { origin = (-8u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube rightFront { origin = (6u, 0u, -16u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube rightRear { origin = (6u, 0u, 14u); size = (2u, 4u, 2u); surface = skin.spruce1; }
+        cube frame0 { origin = (-8u, 4u, -16u); size = (16u, 2u, 32u); surface = skin.oak1; }
+        cube sheet0 { origin = (-6u, 6u, -14u); size = (12u, 2u, 28u); surface = skin.linen1; }
+        cube pillow0 { origin = (-6u, 8u, 9u); size = (12u, 2u, 5u); surface = skin.birch1; }
+        cube quilt0 { origin = (-6u, 8u, -14u); size = (12u, 1u, 19u); surface = skin.crimson1; }
+        cube frame1 { origin = (-8u, 22u, -16u); size = (16u, 2u, 32u); surface = skin.oak1; }
+        cube sheet1 { origin = (-6u, 24u, -14u); size = (12u, 2u, 28u); surface = skin.linen1; }
+        cube pillow1 { origin = (-6u, 26u, 9u); size = (12u, 2u, 5u); surface = skin.birch1; }
+        cube quilt1 { origin = (-6u, 26u, -14u); size = (12u, 1u, 19u); surface = skin.crimson1; }
+        cube upperleftFront { origin = (-8u, 6u, -16u); size = (2u, 16u, 2u); surface = skin.spruce2; }
+        cube upperleftRear { origin = (-8u, 6u, 14u); size = (2u, 16u, 2u); surface = skin.spruce2; }
+        cube upperrightFront { origin = (6u, 6u, -16u); size = (2u, 16u, 2u); surface = skin.spruce2; }
+        cube upperrightRear { origin = (6u, 6u, 14u); size = (2u, 16u, 2u); surface = skin.spruce2; }
+        cube step0 { origin = (-6u, 10u, -16u); size = (12u, 1u, 2u); surface = skin.birch2; }
+        cube step1 { origin = (-6u, 14u, -16u); size = (12u, 1u, 2u); surface = skin.birch2; }
+        cube step2 { origin = (-6u, 18u, -16u); size = (12u, 1u, 2u); surface = skin.birch2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BunkBedFrame;
+  use BunkBed as body { rigging = frame.FurnitureRig; skin = finishes.BunkBedFinish; }
+}

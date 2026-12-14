@@ -1,0 +1,21 @@
+ashfox 1
+module storage {
+  import "std/asset/furniture/shelving" as shelving;
+  import "std/asset/furniture/display_case" as display_case;
+  import "std/asset/furniture/cabinet" as cabinet;
+  import "std/asset/furniture/wardrobe" as wardrobe;
+  import "std/asset/furniture/wall_shelf" as wall_shelf;
+  import "std/asset/furniture/chest" as chest;
+  import "std/asset/furniture/crate" as crate;
+  import "std/asset/furniture/barrel" as barrel;
+  import "std/asset/furniture/barrel_rack" as barrel_rack;
+  export design Shelving : asset_ref { source = shelving; }
+  export design DisplayCase : asset_ref { source = display_case; }
+  export design Cabinet : asset_ref { source = cabinet; }
+  export design Wardrobe : asset_ref { source = wardrobe; }
+  export design WallShelf : asset_ref { source = wall_shelf; }
+  export design Chest : asset_ref { source = chest; }
+  export design Crate : asset_ref { source = crate; }
+  export design Barrel : asset_ref { source = barrel; }
+  export design BarrelRack : asset_ref { source = barrel_rack; }
+}

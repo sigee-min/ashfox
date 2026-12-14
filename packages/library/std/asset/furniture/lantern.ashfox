@@ -1,0 +1,29 @@
+ashfox 1
+model lantern {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [lantern, light]; access = [north]; activities = [illuminate]; contact = metal; }
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); default_on = true; }
+  export skeleton LanternFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component Lantern {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.LanternFinish;
+    requires surface glow : frame.Lamplight;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { origin = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.brass1; }
+        cube light { origin = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = glow.core; }
+        cube hood { origin = (-3u, 8u, -3u); size = (6u, 2u, 6u); surface = skin.basalt1; }
+        cube west { origin = (-3u, 2u, -1u); size = (1u, 6u, 2u); surface = skin.brass2; }
+        cube east { origin = (2u, 2u, -1u); size = (1u, 6u, 2u); surface = skin.brass2; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = LanternFrame;
+  use Lantern as body { rigging = frame.FurnitureRig; skin = finishes.LanternFinish; glow = frame.Lamplight; }
+}

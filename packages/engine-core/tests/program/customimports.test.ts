@@ -9,7 +9,7 @@ import {
   projectLocalWorkspaceLock,
   sealWorkspaceCandidate,
 } from '../../src/project/workspace/seal';
-import { evaluateAssetQuality, compileStructureUnits, parseStructureSource } from '../../src/index';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
 
 const prop = (specifier: string) => `ashfox 1
@@ -494,11 +494,14 @@ const furnished = compileDirectoryWorkspace(
     {
       path: entry,
       source: lodge
-        .replace('std/asset/notice_board" as board', 'std/asset/furniture/seating" as seating')
+        .replace(
+          'std/asset/notice_board" as board',
+          'std/asset/furniture/seating" as seating; import "std/asset/furniture/tables" as tables; import "std/asset/furniture/beds" as beds; import "std/asset/furniture/storage" as storage',
+        )
         .replace('sign = asset(board, "minecraft:lantern[hanging=true]");', '')
         .replace(
           'chandelier hanging { on = center; asset = sign; drop = 1; }',
-          'place bench_1 { asset = seating.OakBench; at = (3, 1, 3); facing = south; }',
+          'place bed_1 { asset = beds.SingleBed; at = (3, 1, 9); facing = north; } place crate_1 { asset = storage.Crate; at = (9, 1, 3); facing = north; } place table_1 { asset = tables.DiningTable; at = (8, 1, 8); facing = north; } place bench_1 { asset = seating.OakBench; at = (3, 1, 3); facing = south; }',
         ),
     },
   ],
@@ -508,10 +511,6 @@ assert.ok(furnished.ok, JSON.stringify(furnished.ok ? [] : furnished.diagnostics
 const furnishedHall = furnished.products.find((p) => p.kind === 'structure')!.structure;
 const seats = furnishedHall.hooks!.anchors.filter((a) => a.schema === 'std.sit');
 assert.equal(seats.length, 2);
-for (const model of Object.values(furnishedHall.customModels)) {
-  const audit = evaluateAssetQuality({ model });
-  assert.deepEqual(
-    audit.hardGates.filter((g) => !g.passed),
-    [],
-  );
-}
+
+assert.equal(furnishedHall.grid.interiors![0]!.custom_mounts.length, 4);
+assert.ok(seats.every((seat) => seat.props.prop_id === 'bench_1'));

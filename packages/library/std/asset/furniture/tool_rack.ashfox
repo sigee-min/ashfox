@@ -1,0 +1,31 @@
+ashfox 1
+model tool_rack {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/work_finishes" as finishes;
+
+  traits { tags = [tool_rack, smithy]; access = [north]; activities = [craft]; contact = wood; mount = wall; }
+  anchor use_point : std.station { at = (0u, 8u, 0u); facing = north; station_kind = "craft"; }
+  export skeleton ToolRackFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component ToolRack {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.ToolRackFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube board { origin = (-12u, 6u, 0u); size = (24u, 5u, 2u); surface = skin.oak1; }
+        cube rail { origin = (-12u, 7u, -1u); size = (24u, 1u, 1u); surface = skin.spruce1; }
+        cube birch0 { origin = (-8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel0 { origin = (-8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube birch8 { origin = (0u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel8 { origin = (0u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+        cube birch16 { origin = (8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }
+        cube worn_steel16 { origin = (8u, 10u, -2u); size = (4u, 2u, 1u); surface = skin.worn_steel1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = ToolRackFrame;
+  use ToolRack as body { rigging = frame.FurnitureRig; skin = finishes.ToolRackFinish; }
+}
