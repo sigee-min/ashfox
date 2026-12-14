@@ -1,13 +1,13 @@
 name: CI delivery
-description: Exercise the planned documentation and site contracts
+description: Exercise the documentation and site contracts
 runs:
   using: composite
   steps:
     - name: Check rendered routes, anchors and links
-      if: fromJSON(env.ROW).site
+      if: env.SHARD == '1'
       shell: bash
       run: node scripts/quality/ciUnit.mjs site
     - name: Check published documentation fences
-      if: fromJSON(env.ROW).docs
+      if: env.SHARD == '2'
       shell: bash
       run: node scripts/quality/ciUnit.mjs docs

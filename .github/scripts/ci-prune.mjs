@@ -4,7 +4,7 @@ const gh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 
 const live = gh(['api', 'repos/' + REPO + '/git/ref/heads/main', '--jq', '.object.sha']).trim();
 if (live !== RUN_HEAD) process.exit(0);
 const main = 'refs/heads/main';
-const retired = [/(^|-)showcase-test-/, /^ci-test-timings-(?!v2-)/, /(^|-)oracle-[0-9a-f]{64}$/];
+const retired = [/(^|-)showcase-test-/, /^ci-test-timings-/, /(^|-)oracle-[0-9a-f]{64}$/];
 const families = Object.entries(JSON.parse(FAMILIES)).map(([family, pattern]) => [
   family,
   new RegExp(pattern),
@@ -13,10 +13,8 @@ const oracleKeys = JSON.parse(ORACLE_KEYS || '[]');
 if (!Array.isArray(oracleKeys) || oracleKeys.length === 0)
   throw new Error('Missing per-domain ORACLE_KEYS');
 const currentKeys = [NM_KEY, ...oracleKeys];
-const telemetryFamily = 'ci-test-timings-v2';
 const current = new Map();
 for (const [family, pattern] of families) {
-  if (family === telemetryFamily) continue;
   const keys = currentKeys.filter((key) => key && pattern.test(key));
   if (keys.length !== 1) throw new Error('Missing or ambiguous current key for ' + family);
   current.set(family, keys[0]);
@@ -46,8 +44,7 @@ for (const entry of entries) {
 for (const [family] of families) {
   const group = groups.get(family) ?? [];
   const candidates = group.filter(
-    (entry) =>
-      entry.ref === main && (family === telemetryFamily || entry.key === current.get(family)),
+    (entry) => entry.ref === main && entry.key === current.get(family),
   );
   candidates.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
   if (!candidates.length) throw new Error('Current main cache missing: ' + family);

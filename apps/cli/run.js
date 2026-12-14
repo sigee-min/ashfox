@@ -8,15 +8,14 @@ const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
-const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
+const { poolSize } = require('../../scripts/tests/poolSize');
 
 // Tests run in one persistent forked worker pool sized to the CPUs; `npm run typecheck`
 // owns type checking.
 const TESTS_PREFIX = path.join(__dirname, 'tests') + path.sep;
 // Test workers build assets single-threaded (ASHFOX_JOBS=1) so the forked pool is the only
 // fan-out. Files whose subject is the parallel asset-build pool set ASHFOX_JOBS to
-// os.availableParallelism() themselves and each take their own LPT shard slot, so at most
-// one nested pool runs per shard.
+// os.availableParallelism() themselves and run one file at a time.
 const POOL_SUBJECT_TESTS = new Set([
   'build.test.ts',
   'perfcaching.test.ts',
@@ -179,14 +178,12 @@ const createPoolWorker = (state, compileCacheDir) => {
 const ensureCli = () => {
   const exists = fs.existsSync(path.join(__dirname, 'dist/ashfox.cjs'));
   if (process.env.ASHFOX_CLI_REQUIRED === '0') return;
-  if (process.env.ASHFOX_CLI_REQUIRED === '1' && !exists)
-    throw new Error('Missing planned CLI artifact');
+  if (process.env.ASHFOX_CLI_REQUIRED === '1' && !exists) throw new Error('Missing CLI artifact');
   if (process.env.ASHFOX_CLI_PREBUILT !== '1' || !exists) require('./build');
 };
 
 const main = async () => {
   const options = parseArgs(process.argv.slice(2));
-  const weight = timingWeight('cli');
   const group = process.env.ASHFOX_CAPTURE_GROUP;
   let discovered = discoverTests(path.join(__dirname, 'tests')).filter(profiles[options.profile]);
   if (options.profile === 'capture' && group) {
@@ -199,8 +196,7 @@ const main = async () => {
   }
   const tests = selectTests(discovered, {
     shard: options.shard,
-    weight,
-    exclusive: isPoolSubject,
+    tier: process.env.ASHFOX_TEST_TIER,
     label: `CLI ${options.profile} tests`,
     listFile: process.env.ASHFOX_TEST_FILES || undefined,
     repoRoot: path.resolve(__dirname, '..', '..'),
@@ -215,20 +211,18 @@ const main = async () => {
   ensureCli();
   const compileCacheDir =
     process.env.NODE_COMPILE_CACHE || path.join(os.tmpdir(), 'ashfox-v8-compile-cache');
-  // A capture group runs one capture file, so its unit is `<file>#<group>`.
-  const recorder = createTimingRecorder('cli', group ? `#${group}` : '');
   if (tests.length > 0) {
     prepareFixtureCompilerHash();
-    await runParallelPool({
-      tests,
-      workerCount: options.jobs,
-      weight,
-      recorder,
-      unitLabel: 'CLI tests',
-      createWorker: (state) => createPoolWorker(state, compileCacheDir),
-    });
+    const ordinary = tests.filter((file) => !isPoolSubject(file));
+    for (const batch of [ordinary, ...tests.filter(isPoolSubject).map((file) => [file])])
+      if (batch.length)
+        await runParallelPool({
+          tests: batch,
+          workerCount: options.jobs,
+          unitLabel: 'CLI tests',
+          createWorker: (state) => createPoolWorker(state, compileCacheDir),
+        });
   }
-  recorder.write();
   const workers = Math.min(options.jobs, tests.length);
   console.log(`CLI ${options.profile} tests ok (${tests.length} files, ${workers} workers)`);
 };

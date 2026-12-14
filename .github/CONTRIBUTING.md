@@ -90,33 +90,17 @@ commits in `git blame`.
 
 ## Replaying CI
 
-Run `node scripts/quality/ciPlan.test.mjs` for discovery, revision, cache,
-timeout and compiled product fixtures. To reproduce selection from the repository
-root, set `ASHFOX_CI_BASE_SHA` to the base commit and run
-`node scripts/quality/ciPlan.mjs`. Inspect `.cache/ci-plan/test-plan.json`
-for scope, fallback reasons, assigned units and exclusions. Setting
-`GITHUB_EVENT_NAME=schedule` plans the complete inventory. Compare the moved
-trees with `ASHFOX_COMMIT_BASE=$(git rev-parse origin/main) node scripts/quality/manifest/inventory.js`.
+Run `node scripts/quality/ciInventory.test.mjs` to compare runner discovery
+with the three disjoint shards. To replay a shard after building the CLI, use
+`node scripts/quality/ciTestJob.mjs --shard 1/3`. Set `GITHUB_EVENT_NAME=schedule`
+for nightly coverage. New tests run by default. Nightly cases and tool
+requirements live in `scripts/config/ci-tiers.json`.
 
-The revision and module graph feed `ciPlan.mjs`. Its discovery, tier and
-assignment modules replace the monolithic shard planner. Static checks,
-project caches, product validation and test execution read the same
-revision-bound plan. Only the current main push can publish cache entries
-and merged timing samples. Quality assembles trace slices on instrumented
-pull requests. Preview runs separately and retains its own trust boundary.
-
-New tests enter the standard tier automatically. List nightly and tool exceptions in `scripts/config/ci-tiers.json`. Each Nightly-only unit needs a standard
-test exercising the same assertion. Scheduled discovery runs both tiers plus
-the full product, site build and browser checks. The standard planner and timing reports use
-`standardDeadline` in `scripts/quality/ciTestBudget.mjs` at three times each
-tracked seed plus 60 seconds for startup. Standard file workers get 50% extra
-wall time for runner contention. Capture groups retain the planned limit.
-PR site and documentation contracts each have 9 seconds. The product oracle and both
-cold product passes have separate budgets. Shard estimates use pooled timings, exclusive captures,
-delivery work and an allowance for one cold outlier. Two minutes of each
-standard job timeout cover setup, transfers and teardown. Prepare publishes
-the plan and timing manifest together in the same artifact. Use observed workflow and artifact
-timings for end-to-end comparisons.
+Pull requests select changed workspaces and their transitive consumers.
+Engine and CLI tests import each other, so they run together. Shared and
+unknown paths select the full suite. Main runs the full standard suite.
+Static checks, product validation and delivery checks run independently.
+Only current main pushes publish caches.
 
 ## Pull request workflow
 

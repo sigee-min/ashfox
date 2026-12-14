@@ -6,10 +6,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const WORKFLOW_PATH = '.github/workflows/ci.yml';
 const ACTION_PATH = '.github/actions/setup-workspace/action.yml';
 
-/** No checkout. Only live main may fetch its two SHA-pinned control modules. */
+/** No checkout. Only live main may fetch its SHA-pinned cache controller. */
 const WRITE_JOBS = Object.freeze(['quality']);
-const CONTROL_ACTIONS =
-  /^actions\/(?:setup-node|download-artifact|upload-artifact\/merge|cache\/save)@/;
+const CONTROL_ACTIONS = /^actions\/setup-node@/;
 const MAIN_PUSH = /env\.CI_ON_MAIN_PUSH == 'true'/;
 
 /** `{ id, text }` per job of a workflow, in file order. */
@@ -36,7 +35,7 @@ const stepIf = (step) => {
 
 const keyOf = (step) => /^\s+key: (.+)$/m.exec(step)?.[1].trim() ?? '';
 
-/** A key template's family: its literal segments, e.g. `node-oracle` or `ci-test-timings-v2`. */
+/** A key template's family: its literal segments, e.g. `node-oracle`. */
 export const cacheFamily = (template) =>
   template
     .replace(/\$\{\{[^}]*\}\}/g, '-')
@@ -65,12 +64,9 @@ const saveTemplate = (step, steps) => {
 const hasWrite = (text) => /:\s*['\"]?write(?:-all)?['\"]?\s*(?:[,}#]|$)/m.test(text);
 
 const controllerCommands = new Set([
-  'node "$RUNNER_TEMP/ci-merge.mjs"',
   'node "$RUNNER_TEMP/ci-prune.mjs" >> "$GITHUB_STEP_SUMMARY"',
   `|
-          for controller in ci-merge.mjs ci-prune.mjs; do
-            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/scripts/$controller?ref=$GITHUB_SHA" > "$RUNNER_TEMP/$controller"
-          done`,
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/.github/scripts/ci-prune.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/ci-prune.mjs"`,
 ]);
 
 const isMainController = (step, run) => {
@@ -236,27 +232,24 @@ export const assertWorkflowGuards = (workflow, action = readAction()) => {
   return liveCacheFamilies(expandWorkSteps(workflow), action);
 };
 
-export const assertCheckRecords = (workflow, matrix) => {
+export const assertCheckRecords = (workflow) => {
   const jobs = jobBlocks(workflow);
   if (/^ {4}(uses|strategy):/m.test(workflow))
     throw new Error('Unexpected matrix or reusable workflow');
   const records = jobs.map(({ id, text }) => {
     const name = /^    name: (.+)$/m.exec(text)?.[1];
-    if (!id.startsWith('tests')) return name ?? id;
-    const index = Number(id.slice(5)) - 1;
-    const shard = matrix.include[index]?.shard;
-    if (!shard || index !== shard - 1) throw new Error('Unexpected check records');
-    const row = 'fromJSON(needs.prepare.outputs.matrix).include[' + index + ']';
+    if (!id.startsWith('tests')) return id;
+    const shard = Number(id.slice(5));
     if (
-      !text.includes('    if: ' + row + '.run\n') ||
-      !text.includes('toJSON(' + row + ')') ||
-      !text.includes('    SHARD: ' + shard + '\n')
+      !text.includes('      SHARD: ' + shard + '\n') ||
+      name !== 'tests (' + shard + ')' ||
+      /^    if:/m.test(text)
     )
-      throw new Error('Invalid test matrix');
+      throw new Error('Invalid test shard');
     return name;
   });
   const expected = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
-  if (records.join('|') !== expected.join('|') || matrix.include.length !== records.length - 3)
+  if (records.join('|') !== expected.join('|'))
     throw new Error('Unexpected check records ' + records);
   return records;
 };

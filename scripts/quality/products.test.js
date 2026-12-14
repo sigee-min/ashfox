@@ -426,9 +426,7 @@ const main = async () => {
   assert.deepEqual(scopeOf(['README.md']).domains, []);
   checkClosedWorkspace(fullSnap);
   checkJavaPack(root, fullSnap, engine);
-  const activeScope = process.env.ASHFOX_CI_PLAN
-    ? require('./ciProducts').readOraclePlan()
-    : scopeOf(null);
+  const activeScope = scopeOf(null);
   await checkPerDomainEntries(closures, fullSnap, root, activeScope.domains.includes('models'));
   await checkDeterminism(build, engine, snapshot, probes, chimeScope);
 

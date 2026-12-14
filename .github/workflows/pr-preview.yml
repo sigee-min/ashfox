@@ -49,7 +49,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
-      - name: Gate trusted feature previews
+      - name: Gate trusted feature previews by visual paths
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}

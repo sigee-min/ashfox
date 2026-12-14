@@ -54,23 +54,6 @@ const validatePairs = (mapping, byId) => {
     }
   }
 };
-const projectUnits = (selected, nightly, mapping, byId, selection) => {
-  const reasons = new Map();
-  for (const unit of selection.selectedUnits) {
-    const targets = nightly ? undefined : mapping[id(unit)];
-    if (!targets) reasons.set(key(unit), selection.reasons[key(unit)]);
-    else
-      for (const target of targets) {
-        const name = key(byId.get(target));
-        if (!reasons.has(name)) reasons.set(name, 'standard contract for ' + key(unit));
-      }
-  }
-  return {
-    ...selection,
-    selectedUnits: selected.filter((unit) => reasons.has(key(unit))),
-    reasons: Object.fromEntries(reasons),
-  };
-};
 export const tierInventory = (units, nightly, mapping = pairs) => {
   const byId = new Map(units.map((unit) => [id(unit), unit]));
   if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
@@ -82,10 +65,9 @@ export const tierInventory = (units, nightly, mapping = pairs) => {
     }
   const standard = units.filter((unit) => !Object.hasOwn(mapping, id(unit)));
   const selected = nightly ? units : standard;
-  const project = (selection) => projectUnits(selected, nightly, mapping, byId, selection);
   return {
     selected,
-    project,
+
     nightlyOnly: units
       .filter((unit) => Object.hasOwn(mapping, id(unit)))
       .map(key)

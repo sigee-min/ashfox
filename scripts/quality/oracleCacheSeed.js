@@ -10,7 +10,11 @@ const { execFileSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const { sha256 } = require('../shared');
-const { isProductInput } = require('./classifyCiChanges.mjs');
+const isProductInput = (file) =>
+  !/^packages\/(?:engine-core|audio-core|asset-build)\/src\/.+\.tsx?$/.test(file) &&
+  !/^(?:README\.md$|CHANGELOG\.md$|AGENTS\.md$|apps\/site\/|docs\/(?!showcase\/)|(?:apps\/cli|packages\/(?:engine-core|audio-core))\/tests\/)/.test(
+    file,
+  );
 
 const CACHE_ENTRY_RE = /\.(json|bin)$/u;
 const BINARY_MAGIC = Buffer.from('ASHFCAC1', 'ascii');
@@ -297,11 +301,8 @@ const GLOBAL_PRODUCT_EXACT = new Set([
   'scripts/quality/domainEntries.test.js',
   'scripts/quality/oracleCacheSeed.js',
   'scripts/quality/oracleCacheSeed.test.js',
-  'scripts/quality/classifyCiChanges.mjs',
   'scripts/quality/ciGroups.js',
   'scripts/quality/runParallelChecks.js',
-  'scripts/quality/taskTelemetry.js',
-  'scripts/tests/unitTimings.js',
   'scripts/tests/discovery.js',
   'scripts/tests/tsRegister.js',
 ]);
@@ -371,6 +372,7 @@ const formatDomainSummary = (scope, domains) => {
 };
 
 module.exports = Object.freeze({
+  isProductInput,
   additionalProductInputs,
   classifyCacheDomain,
   classifySeed,

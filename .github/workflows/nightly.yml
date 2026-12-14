@@ -10,30 +10,11 @@ env:
   ASHFOX_FULL_BENCH: '1'
 
 jobs:
-  inventory:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      digest: ${{ steps.plan.outputs.plan_digest }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: ./.github/actions/setup-workspace
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-      - id: plan
-        run: node scripts/quality/ciPlan.mjs
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: nightly-plan
-          path: ci-plan/test-plan.json
-          if-no-files-found: error
-          retention-days: 1
-
   full-tests:
-    needs: inventory
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -41,31 +22,23 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: nightly-plan
-          path: ci-plan
-      - if: matrix.cli
+      - id: tools
+        run: node scripts/quality/ciInventory.mjs --shard "${{ matrix.shard }}/3"
+      - if: steps.tools.outputs.cli == 'true'
         run: npm run build:cli
-      - if: matrix.native
+      - if: steps.tools.outputs.native == 'true'
         run: bash .github/scripts/native-wire.sh "${{ matrix.shard }}"
-      - if: matrix.chrome
+      - if: steps.tools.outputs.chrome == 'true'
         run: echo "ASHFOX_CHROME_PATH=$(command -v google-chrome || command -v chromium)" >> "$GITHUB_ENV"
-      - run: node scripts/quality/ciTestJob.mjs
+      - run: node scripts/quality/ciTestJob.mjs --shard "${{ matrix.shard }}/3"
         env:
           ASHFOX_CAPTURE_EVIDENCE: ${{ runner.temp }}/ashfox-frames
-          ASHFOX_CI_PLAN: ci-plan/test-plan.json
-          SHARD: ${{ matrix.shard }}
-          ASHFOX_CI_HEAD_SHA: ${{ github.sha }}
-          ASHFOX_CI_PLAN_DIGEST: ${{ needs.inventory.outputs.digest }}
-
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ !cancelled() }}
         with:
           name: nightly-results-${{ github.sha }}-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/ashfox-frames
-            ${{ runner.temp }}/ashfox-timings/*.json
           if-no-files-found: error
           retention-days: 14
 

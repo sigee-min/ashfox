@@ -44,7 +44,7 @@ export type FixtureCodec<T> = {
   readonly decode: (bytes: Buffer) => T;
 };
 
-/** Per-unit fixture cost; `scripts/tests/unitTimings.js` reports it beside the unit wall time. */
+/** Per-unit fixture cost. */
 export type FixtureStats = {
   compileMs: number;
   compileCpuMs: number;

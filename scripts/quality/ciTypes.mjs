@@ -3,7 +3,6 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { buildDir, root, typeProjects } from './ciProjects.mjs';
-import { readPlan } from './ciContract.mjs';
 
 import { seal, verify } from './ciTypeCache.mjs';
 const require = createRequire(import.meta.url);
@@ -40,8 +39,6 @@ export const buildTypes = (projects, base = root, stdio = 'inherit') => {
 };
 
 if (import.meta.main) {
-  const projects = process.env.ASHFOX_CI_PLAN
-    ? readPlan(process.env.ASHFOX_CI_PLAN).projects
-    : typeProjects();
+  const projects = typeProjects();
   process.exitCode = buildTypes(projects).status ?? 1;
 }

@@ -4,7 +4,7 @@ const path = require('node:path');
 const { compareText } = require('../shared');
 const { register } = require('../tests/tsRegister');
 const { loadModuleGraph, reachableFiles } = require('./moduleGraph');
-const { isProductInput } = require('./classifyCiChanges.mjs');
+const { isProductInput } = require('./oracleCacheSeed');
 const {
   isGlobalProductInput,
   repositoryFiles,

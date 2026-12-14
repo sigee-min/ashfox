@@ -7,7 +7,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Read planned per-domain oracle cache keys
+    - name: Read per-domain oracle cache keys
       id: oracle-keys
       shell: bash
       run: node scripts/quality/ciProducts.js

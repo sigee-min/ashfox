@@ -5,7 +5,7 @@ const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
-const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
+const { poolSize } = require('../../scripts/tests/poolSize');
 
 const parseRunnerArgs = (argv) => {
   let shard = process.env.ASHFOX_TEST_SHARD || '';
@@ -134,13 +134,12 @@ const printTestList = (files) => {
 const main = async () => {
   const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
-  const weight = timingWeight('engine-core');
   const options = {
     ...parseRunnerArgs(process.argv.slice(2)),
     label: 'engine-core tests',
     listFile: process.env.ASHFOX_TEST_FILES || undefined,
     repoRoot: path.resolve(__dirname, '..', '..'),
-    weight,
+    tier: process.env.ASHFOX_TEST_TIER,
   };
   const selected = selectTests(tests, options);
   if (options.list) {
@@ -151,19 +150,15 @@ const main = async () => {
   prepareFixtureCompilerHash();
   // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
   const jobs = Math.min(options.jobs, selected.length);
-  const recorder = createTimingRecorder('engine-core');
-  if (options.jobs === 1 && !process.env.ASHFOX_CASE_LIMITS) await runInProcess(selected);
+  if (options.jobs === 1 && !process.env.ASHFOX_TEST_TIER) await runInProcess(selected);
   else {
     await runParallelPool({
       tests: selected,
       workerCount: jobs,
-      weight,
-      recorder,
       unitLabel: 'test files',
       createWorker: createPoolWorker,
     });
   }
-  recorder.write();
   const shardTag = options.listFile
     ? ` (listed: ${selected.length} files, ${jobs} workers)`
     : options.shard
