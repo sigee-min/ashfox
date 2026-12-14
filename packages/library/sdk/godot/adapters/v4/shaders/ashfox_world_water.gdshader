@@ -202,12 +202,36 @@ float ashfoxGgxToksvigSpec(vec3 n, vec3 v, vec3 l, float roughness, float viewDi
   return a2 / (3.14159265 * d * d) * vis * nl;
 }
 
-float ashfoxSoftShoulderCap(float x, float shoulder, float cap) {
-  if (x <= shoulder) {
-    return x;
+vec3 softShoulderCap(vec3 col, float cap) {
+  float lum = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
+  float knee = 0.78;
+  if (lum <= knee) {
+    return col;
   }
-  float range = max(cap - shoulder, 0.0001);
-  return shoulder + range * (1.0 - exp(-(x - shoulder) / range));
+  float excess = lum - knee;
+  float span = cap - knee;
+  float compressed = knee + span * (excess / (excess + span));
+  return col * (compressed / lum);
+}
+
+vec2 waterOpticalDepths(vec3 surfaceWorld, vec3 bedWorld) {
+  vec3 waterPath = bedWorld - surfaceWorld;
+  return vec2(sqrt(dot(waterPath, waterPath)), max(-waterPath.y, 0.0));
+}
+
+vec3 waterBedCausticLight(vec3 caustics, vec3 sunIrrad, vec3 extinction, float viewPathM) {
+  return caustics * sunIrrad * ashfoxBeerLambert(extinction, viewPathM);
+}
+
+vec3 ashfoxWaterSkyFallback(vec3 dir, vec3 sunDir, vec3 horizonColor, vec3 skyColor, vec3 sunColor) {
+  float h = clamp(dir.y, 0.0, 1.0);
+  vec3 skyCol = mix(horizonColor, skyColor, pow(h, 0.55));
+  float sunDot = max(dot(normalize(dir), sunDir), 0.0);
+  return skyCol + sunColor * (pow(sunDot, 220.0) * 1.45 + pow(sunDot, 16.0) * 0.16);
+}
+
+float ashfoxWaterReflectionAccess(float skyAccess) {
+  return smoothstep(0.25, 0.35, skyAccess);
 }
 
 // Solar irradiance reaching the water: fades through civil twilight and is exactly zero at night.
@@ -385,6 +409,14 @@ float ashfoxWaterFoam(float depthDiffM, vec2 flowUv, float time, float crest, fl
   }
   float combined = max(max(contactFoam * (1.0 + isSurf * 0.30), trailFoam), crestFoam);
   return clamp(combined * strength, 0.0, 1.0);
+}
+
+float waterUnderwaterRays(vec2 surfaceXZ, float time, float sunY, float clearSkyGate, float strength) {
+  float daylight = smoothstep(0.0, 0.22, sunY);
+  if (strength <= 0.0 || daylight <= 0.0 || clearSkyGate <= 0.001) {
+    return 0.0;
+  }
+  return ashfoxWaterCausticPattern(surfaceXZ, time, 1.0) * daylight * clearSkyGate * strength;
 }
 // @ashfox:generated-end waterSurface
 

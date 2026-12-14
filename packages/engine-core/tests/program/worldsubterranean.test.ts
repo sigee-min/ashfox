@@ -430,13 +430,15 @@ const testThreeUnityGodotSdkQueries = async (): Promise<void> => {
     const unityWater = all.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
     assert.ok(unityCs.includes('SampleVerticalSpanAt') && unityCs.includes('HeightAt('));
     assert.ok(unityCs.includes('GetActiveSubterraneanLights'));
-    assert.ok(unityCs.includes('vSkyAccess') && unityWater.includes('step(0.25, vSkyAccess)'));
+    assert.ok(unityCs.includes('vSkyAccess'));
+    assert.ok(unityWater.includes('ashfoxWaterReflectionAccess(vSkyAccess)'));
 
     const godotGd = all.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
     const godotWater = all.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
     assert.ok(godotGd.includes('sample_vertical_span_at') && godotGd.includes('height_at'));
     assert.ok(godotGd.includes('get_active_subterranean_lights'));
-    assert.ok(godotGd.includes('v_sky_access') && godotWater.includes('step(0.25, v_sky_access)'));
+    assert.ok(godotGd.includes('v_sky_access'));
+    assert.ok(godotWater.includes('ashfoxWaterReflectionAccess(v_sky_access)'));
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

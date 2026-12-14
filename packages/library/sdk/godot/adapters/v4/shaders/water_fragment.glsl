@@ -17,23 +17,6 @@ uniform float uCloudCoverage;
 uniform float uDaylight = 1.0;
 uniform vec3 uSkyIrradiance;
 
-vec2 waterOpticalDepths(vec3 surfaceWorld, vec3 bedWorld) {
-  vec3 waterPath = bedWorld - surfaceWorld;
-  return vec2(sqrt(dot(waterPath, waterPath)), max(-waterPath.y, 0.0));
-}
-
-vec3 waterBedCausticLight(vec3 caustics, vec3 sunIrrad, vec3 extinction, float viewPathM) {
-  return caustics * sunIrrad * ashfoxBeerLambert(extinction, viewPathM);
-}
-
-float waterUnderwaterRays(vec2 surfaceXZ, float time, float sunY, float clearSkyGate, float strength) {
-  float daylight = smoothstep(0.0, 0.22, sunY);
-  if (strength <= 0.0 || daylight <= 0.0 || clearSkyGate <= 0.001) {
-    return 0.0;
-  }
-  return ashfoxWaterCausticPattern(surfaceXZ, time, 1.0) * daylight * clearSkyGate * strength;
-}
-
 // @ashfox:ripple-start
 vec3 sampleRipple(vec2 uv, float gain) {
   if (uHasRippleMap > 0.5) {
@@ -48,32 +31,15 @@ vec3 sampleRipple(vec2 uv, float gain) {
 }
 
 // @ashfox:ripple-end
-vec3 sampleSkyFallback(vec3 dir, vec3 sunDir) {
-  float h = clamp(dir.y, 0.0, 1.0);
-  vec3 skyCol = mix(horizon_color, sky_color, pow(h, 0.55));
-  float sunDot = max(dot(normalize(dir), sunDir), 0.0);
-  return skyCol + sun_color * (pow(sunDot, 220.0) * 1.45 + pow(sunDot, 16.0) * 0.16);
-}
-
-vec3 softShoulderCap(vec3 col) {
-  float lum = max(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
-  float knee = 0.78;
-  float cap = ASHFOX_WATER_BLOOM_SAFE_MAX_LUM;
-  if (lum <= knee) return col;
-  float excess = lum - knee;
-  float span = cap - knee;
-  float compressed = knee + span * (excess / (excess + span));
-  return col * (compressed / lum);
-}
-
-float sceneZ(vec2 uv, mat4 invProjection) {
+vec3 sceneViewPosition(vec2 uv, mat4 invProjection) {
   vec4 view = invProjection * vec4(uv * 2.0 - 1.0, texture(depth_texture, uv).r, 1.0);
-  return view.z / view.w;
+  return view.xyz / view.w;
 }
 
 void fragment() {
   float vViewZ = max(-VERTEX.z, 0.001);
-  float centerSceneZ = -sceneZ(SCREEN_UV, INV_PROJECTION_MATRIX);
+  vec3 centerView = sceneViewPosition(SCREEN_UV, INV_PROJECTION_MATRIX);
+  float centerSceneZ = -centerView.z;
   if (centerSceneZ + 0.025 < vViewZ) discard;
   vec3 toCam = CAMERA_POSITION_WORLD - v_world_pos;
   float dist = length(toCam);
@@ -139,10 +105,11 @@ void fragment() {
   float thickness = PROJECTION_MATRIX[3][3] == 1.0 ? contactDepthM : contactDepthM * dist / vViewZ;
   vec2 offset = ashfoxWaterRefractOffset(tangN, thickness, refraction * mix(1.0, 0.75, fallMask), 24.0);
   vec2 refrUv = clamp(SCREEN_UV + offset / VIEWPORT_SIZE, vec2(0.002), vec2(0.998));
-  vec2 safeRefrUv = -sceneZ(refrUv, INV_PROJECTION_MATRIX) >= vViewZ - 0.015 ? refrUv : SCREEN_UV;
-  float depth = texture(depth_texture, safeRefrUv).r;
-  vec4 bed = INV_PROJECTION_MATRIX * vec4(safeRefrUv * 2.0 - 1.0, depth, 1.0);
-  vec3 bedWorldPos = (INV_VIEW_MATRIX * vec4(bed.xyz / bed.w, 1.0)).xyz;
+  vec3 refrView = sceneViewPosition(refrUv, INV_PROJECTION_MATRIX);
+  bool validRefr = -refrView.z >= vViewZ - 0.015;
+  vec2 safeRefrUv = validRefr ? refrUv : SCREEN_UV;
+  vec3 bedView = validRefr ? refrView : centerView;
+  vec3 bedWorldPos = (INV_VIEW_MATRIX * vec4(bedView, 1.0)).xyz;
   vec2 opticalDepths = waterOpticalDepths(v_world_pos, bedWorldPos);
   float viewPathM = opticalDepths.x;
   float vertDepthM = opticalDepths.y;
@@ -176,10 +143,10 @@ void fragment() {
   float sssWeight = clamp(v_wave_crest * 0.75 + crestMask * 0.95 + fallMask * 0.45, 0.0, 1.2);
   body += ashfoxWaterSss(V, L, sunIrrad, vec3(ASHFOX_WATER_SSS_TINT), sssWeight * (0.35 + 0.65 * clarityValue));
 
-  float reflAccess = smoothstep(0.18, 0.35, v_sky_access) * step(0.25, v_sky_access);
+  float reflAccess = ashfoxWaterReflectionAccess(v_sky_access);
   vec3 R = reflect(-V, N);
   R.y = max(R.y, 0.03);
-  vec3 envRefl = sampleSkyFallback(R, L);
+  vec3 envRefl = ashfoxWaterSkyFallback(R, L, horizon_color, sky_color, sun_color);
   vec3 refl = envRefl * reflAccess;
 
   float fresnel = ashfoxSchlickFresnel(dot(N, V), fresnel_f0, fresnel_max);
@@ -203,22 +170,25 @@ void fragment() {
   float cascadeSheetAlpha = clamp(mix(ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX, foam), ASHFOX_WATER_CASCADE_ALPHA_MIN, ASHFOX_WATER_CASCADE_ALPHA_MAX);
   float alpha = ashfoxWaterCompositeAlpha(mix(max(surfaceAlpha, foam * 0.52), cascadeSheetAlpha, fallMask), ASHFOX_WATER_HAS_SCENE_COLOR);
 
-  if (underwater_factor > 0.001) {
+  col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
+  if (underwater_factor > 0.0) {
     float cosThetaI = max(0.0, dot(-V, N));
     float winMask = smoothstep(ASHFOX_WATER_SNELL_CRIT_LO, ASHFOX_WATER_SNELL_CRIT_HI, cosThetaI);
     vec3 refrAirDir = dot(-V, -N) < -ASHFOX_WATER_SNELL_CRIT_COS ? normalize(refract(-V, -N, 1.333)) : normalize(vec3(-V.x, 0.05, -V.z));
-    vec3 winSky = sampleSkyFallback(refrAirDir, L);
+    vec3 winSky = ashfoxWaterSkyFallback(refrAirDir, L, horizon_color, sky_color, sun_color);
     vec3 tirCol = vec3(ASHFOX_WATER_UW_TINT) * 0.62 + body * 0.45;
     float godRayGain = god_ray_strength / ASHFOX_WATER_DEFAULT_GOD_RAYS;
     float uwRays = waterUnderwaterRays(worldXZ, t, L.y, clearSkyGate * (1.0 - fallMask), godRayGain);
     vec3 uwSurfCol = mix(tirCol, winSky, winMask) + vec3(ASHFOX_WATER_UW_TINT) * sunIrrad * uwRays * (0.35 + 0.65 * winMask);
     vec3 uwAtten = exp(-dist * vec3(ASHFOX_WATER_UW_EXT) * mix(1.4, 0.6, clamp(underwater_clarity, 0.05, 0.99)));
-    col = mix(col, mix(vec3(ASHFOX_WATER_UW_TINT), uwSurfCol, uwAtten), underwater_factor);
+    vec3 uwFinal = mix(vec3(ASHFOX_WATER_UW_TINT), uwSurfCol, uwAtten);
+    col = mix(col, uwFinal, underwater_factor);
     alpha = mix(alpha, mix(0.94, 0.52, winMask), underwater_factor);
-  } else {
-    col = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
   }
 
-  col = softShoulderCap(col);
-  ALBEDO = ashfoxWaterSceneComposite(col, texture(screen_texture, SCREEN_UV).rgb, alpha);
+  col = softShoulderCap(col, ASHFOX_WATER_BLOOM_SAFE_MAX_LUM);
+  if (alpha < 0.999) {
+    col = ashfoxWaterSceneComposite(col, textureLod(screen_texture, SCREEN_UV, 0.0).rgb, alpha);
+  }
+  ALBEDO = col;
 }

@@ -41,6 +41,8 @@ const LEGACY_CYAN_LITERALS: readonly RegExp[] = [
 ];
 
 const KERNEL_CALLS = [
+  'softShoulderCap',
+  'ashfoxWaterReflectionAccess',
   'ashfoxSunIrradiance',
   'ashfoxWaterSss',
   'ashfoxSchlickFresnel',
@@ -50,6 +52,10 @@ const KERNEL_CALLS = [
 ];
 // Unity still consumes the staged caustics block until #1177.
 const RESOLVED_CALLS = [
+  'ashfoxWaterSkyFallback',
+  'waterOpticalDepths',
+  'waterBedCausticLight',
+  'waterUnderwaterRays',
   'ashfoxWaterSunCaustics',
   'ashfoxWaterTransmittance',
   'ashfoxWaterSingleScatter',
@@ -70,6 +76,53 @@ const ENGINE_KERNEL_CALLS: Record<(typeof WATER_SHADERS)[number][1], readonly st
   gdshader: RESOLVED_CALLS,
   hlsl: [...STAGED_LEGACY_CALLS, 'ashfoxWaterSceneComposite'],
 };
+
+// Evaluate the actual fade statements with fixed above- and below-water endpoints.
+const checkWaterFade = (source: string, rel: string): void => {
+  const glsl = source.replaceAll('lerp(', 'mix(').replaceAll('i.vAshfoxAerial', 'vAshfoxAerial');
+  assert.equal(
+    glsl.match(/\bmix\s*\(\s*col\s*,\s*vAshfoxAerial\.rgb\b/g)?.length,
+    1,
+    `${rel} must apply aerial haze exactly once`,
+  );
+  const fade =
+    /(col = mix\(col, vAshfoxAerial\.rgb, vAshfoxAerial\.a\);)\s+(if \((\w+) > 0\.0\) \{)[^{}]+?(col = mix\(col, uwFinal, \3\);)[^{}]*(\})(?!\s*else\b)/.exec(
+      glsl,
+    );
+  assert.ok(fade, 'aerial perspective precedes the underwater blend');
+  const kernel = `vec3 fade(vec3 col, vec4 vAshfoxAerial, vec3 uwFinal, float ${fade[3]}) {
+    ${fade[1]}
+    ${fade[2]} ${fade[4]} ${fade[5]}
+    return col;
+  }`;
+  for (const haze of [0.25, 0.96]) {
+    for (let i = 0; i <= 100; i++) {
+      const factor = i / 10000;
+      const color = evaluateKernel(kernel, 'fade', [[0, 0, 0], [1, 1, 1, haze], [0, 0, 0], factor]);
+      assert.deepEqual(color, Array(3).fill(haze * (1 - factor)));
+    }
+  }
+};
+
+{
+  const optics = coreSource('waterOptics');
+  const reflection = (sky: number) =>
+    evaluateKernel(optics, 'ashfoxWaterReflectionAccess', [sky]) as number;
+  assert.equal(reflection(0.25), 0);
+  assert.ok(reflection(0.2501) - reflection(0.2499) < 0.000004);
+  assert.ok(Math.abs(reflection(0.3) - 0.5) < 1e-10);
+  assert.equal(reflection(0.35), 1);
+  let previous = 0;
+  for (let i = 0; i <= 1000; i++) {
+    const current = reflection(i / 1000);
+    assert.ok(current >= previous && current <= 1);
+    previous = current;
+  }
+  const cap = (rgb: number[]) => evaluateKernel(optics, 'softShoulderCap', [rgb, 1.78]);
+  assert.deepEqual(cap([0.1, 0.2, 0.3]), [0.1, 0.2, 0.3]);
+  const bright = cap([1.78, 1.78, 1.78]);
+  assert.ok(Array.isArray(bright) && bright.every((v) => Math.abs(v - 1.28) < 1e-10));
+}
 
 // 1. Byte-for-byte generated noise + waterOptics + waterSurface blocks and kernel consumption in all three engines.
 for (const [rel, dialect] of WATER_SHADERS) {
@@ -94,6 +147,14 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
     '',
   );
+  checkWaterFade(authored, rel);
+  assert.doesNotMatch(src, /\bashfoxSoftShoulderCap\b/);
+  assert.doesNotMatch(
+    authored,
+    /\b(?:vec[23]|float[23]?) (?:softShoulderCap|waterOpticalDepths|waterBedCausticLight|waterUnderwaterRays|ashfoxWaterSkyFallback|ashfoxWaterReflectionAccess)\(/,
+  );
+  if (dialect !== 'hlsl') assert.doesNotMatch(authored, /\bsampleSkyFallback\b/);
+  assert.match(authored, /float reflAccess = ashfoxWaterReflectionAccess\(\w+\);/);
   for (const call of [...KERNEL_CALLS, ...ENGINE_KERNEL_CALLS[dialect]]) {
     assert.match(authored, new RegExp(`\\b${call}\\(`), `${rel} consumes ${call}`);
   }
@@ -256,6 +317,16 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /float alpha = ashfoxWaterCompositeAlpha\([^;]*fallMask\), ASHFOX_WATER_HAS_SCENE_COLOR\);/,
   );
   assert.match(gd, /ashfoxSchlickFresnel\(dot\(N, V\), fresnel_f0, fresnel_max\)/);
+  assert.equal(gd.match(/texture\(depth_texture,/g)?.length, 1);
+  assert.equal(gd.match(/sceneViewPosition\(\w+, INV_PROJECTION_MATRIX\)/g)?.length, 2);
+  assert.match(gd, /validRefr = -refrView\.z >= vViewZ - 0\.015;/);
+  assert.match(gd, /safeRefrUv = validRefr \? refrUv : SCREEN_UV;/);
+  assert.match(gd, /bedView = validRefr \? refrView : centerView;/);
+  assert.equal(gd.match(/texture(?:Lod)?\(screen_texture, SCREEN_UV/g)?.length, 1);
+  assert.match(
+    gd,
+    /if \(alpha < 0\.999\) \{\s+col = ashfoxWaterSceneComposite\(col, textureLod\(screen_texture, SCREEN_UV, 0\.0\)\.rgb, alpha\);/,
+  );
   assert.doesNotMatch(gd, /waterCausticsV1|rapids_foam/);
 
   const unity = authoredOf(

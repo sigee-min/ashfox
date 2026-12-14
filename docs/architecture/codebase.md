@@ -475,6 +475,10 @@ material split. Unity channels 3 and 4 and Godot CUSTOM1 and CUSTOM2 carry
 Three reads the original streams. The shared waterMotion kernel takes glTF
 world metres and elapsed seconds scaled by the manifest water speed.
 
+The water shaders apply aerial haze to the above-water color before blending
+toward the underwater view. Sky reflections fade in from 25% to 35% sky access.
+Shader-core owns the reflection curve, optical paths and luminance cap.
+
 ## Godot Forward+ camera and spatial ambience
 
 Load `assets.json` with `runtime.load_manifest` before loading the world. Call
