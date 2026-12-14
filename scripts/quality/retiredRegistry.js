@@ -15,6 +15,7 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'displayCaseBoxes',
   'holoScreenBoxes',
   'buildStorageBoxes',
+  'buildRugBoxes',
   'buildPotRackBoxes',
   'buildToolRackBoxes',
   'buildWashstandBoxes',

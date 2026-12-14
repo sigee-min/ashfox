@@ -2,7 +2,7 @@ import { compileFurnishedRoom } from '../support/camera';
 import assert from 'node:assert/strict';
 
 const seats = [
-  ['TapStool', 10, 7, 'seat'],
+  ['TapStool', 10, 6, 'seat'],
   ['DeskChair', 9, 17, 'pad'],
   ['FloorCushion', 3, 3, 'pad'],
 ] as const;

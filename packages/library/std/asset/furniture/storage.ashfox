@@ -9,6 +9,8 @@ module storage {
   import "std/asset/furniture/spruce_crate" as spruce_crate;
   import "std/asset/furniture/barrel" as barrel;
   import "std/asset/furniture/barrel_rack" as barrel_rack;
+  import "std/asset/furniture/bottle_shelf" as bottle_shelf;
+  export design BottleShelf : asset_ref { source = bottle_shelf; }
   export design Shelving : asset_ref { source = shelving; }
   export design DisplayCase : asset_ref { source = display_case; }
   export design Cabinet : asset_ref { source = cabinet; }

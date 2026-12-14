@@ -13,7 +13,6 @@ import {
   buildBedBoxes,
   buildCeilingLightBoxes,
   buildChairGeometry,
-  buildRugBoxes,
   buildShelvingBoxes,
   cabinetBoxes,
   wardrobeBoxes,
@@ -42,7 +41,7 @@ interface PropGeometryVariant {
 
 interface PropDefinition {
   readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
-  readonly fixture?: 'cover' | 'suspended';
+  readonly fixture?: 'suspended';
   readonly fixedDepthB?: number;
 }
 
@@ -89,7 +88,6 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
     fixedDepthB: 1,
   },
   chair: geometryProp((c) => buildChairGeometry(c.mat)),
-  rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { fixture: 'cover' }),
   bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
   shelving: geometryProp((c) => {
     const wall = c.spec.mount_on === 'wall';

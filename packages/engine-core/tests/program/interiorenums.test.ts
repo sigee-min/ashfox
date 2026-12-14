@@ -248,6 +248,7 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
     'barrel_rack',
     'display_case',
     'holo_screen',
+    'rug',
     'pot_rack',
     'tool_rack',
     'loom',

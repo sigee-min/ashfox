@@ -316,7 +316,6 @@ export const TALL_WALL_PROPS = new Set<InteriorPropSpec['kind']>(
 export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
   dining_set: DEFAULT_DINING_SET_SIZE,
   bed: [1, 2],
-  rug: [2, 2],
   sofa: [2, 1],
   counter: [3, 1],
   console_terminal: [3, 1],

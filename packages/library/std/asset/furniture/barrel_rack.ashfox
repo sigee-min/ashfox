@@ -18,16 +18,6 @@ model barrel_rack {
         cube leftRear { origin = (-14u, 0u, 4u); size = (2u, 8u, 2u); surface = skin.spruce1; }
         cube rightFront { origin = (12u, 0u, -6u); size = (2u, 8u, 2u); surface = skin.spruce1; }
         cube rightRear { origin = (12u, 0u, 4u); size = (2u, 8u, 2u); surface = skin.spruce1; }
-        cube lower_keg { origin = (-10u, 0u, -2u); size = (9u, 8u, 3u); surface = skin.small_keg; }
-        cube band_a { origin = (-10u, 0u, -3u); size = (1u, 8u, 1u); surface = skin.band; }
-        cube band_b { origin = (-2u, 0u, -3u); size = (1u, 8u, 1u); surface = skin.band; }
-        cube bottle_shelf { origin = (1u, 1u, -2u); size = (11u, 1u, 3u); surface = skin.ledge; }
-        cube bottle_0 { origin = (2u, 2u, -2u); size = (2u, 3u, 2u); surface = skin.bottle; }
-        cube neck_0 { origin = (2u, 5u, -2u); size = (1u, 1u, 1u); surface = skin.neck; }
-        cube bottle_1 { origin = (5u, 2u, -2u); size = (2u, 3u, 2u); surface = skin.bottle; }
-        cube neck_1 { origin = (5u, 5u, -2u); size = (1u, 1u, 1u); surface = skin.neck; }
-        cube bottle_2 { origin = (8u, 2u, -2u); size = (2u, 3u, 2u); surface = skin.bottle; }
-        cube neck_2 { origin = (8u, 5u, -2u); size = (1u, 1u, 1u); surface = skin.neck; }
         cube shelf { origin = (-15u, 8u, -7u); size = (30u, 2u, 14u); surface = skin.spruce2; }
         cube left { origin = (-11u, 10u, -5u); size = (10u, 10u, 10u); surface = skin.oak1; }
         cube right { origin = (1u, 10u, -5u); size = (10u, 10u, 10u); surface = skin.oak1; }

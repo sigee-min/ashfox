@@ -385,7 +385,14 @@ structure cp_test {
   // Verify the layout solver keeps rug walkable and allows furniture above it.
   const rugSolved = solveRoom(
     makeRoom([
-      { id: 'r', kind: 'rug', at: [3, 1, 3], size: [3, 3], facing: 'south' },
+      {
+        id: 'r',
+        asset_alias: 'cover',
+        profile: { ...boxProfile(3, 1 / 16, 3), collision: 'flat' },
+        at: [3, 1, 3],
+        size: [3, 3],
+        facing: 'south',
+      },
       {
         id: 'lt',
         asset_alias: 'meal',
@@ -433,7 +440,14 @@ const testIndexedCellParity = (): void => {
     },
   };
   const props: readonly InteriorPropSpec[] = [
-    { ...focalTable, id: 'rug', kind: 'rug' },
+    {
+      id: 'rug',
+      at: focalTable.at,
+      facing: focalTable.facing,
+      asset_alias: 'cover',
+      profile: { ...boxProfile(), collision: 'flat' },
+      size: [1, 1],
+    },
     { ...focalTable, id: 'shelf', kind: 'wall_shelf' },
     { ...focalTable, id: 'ceiling', mount_on: 'ceiling' },
     stack,
@@ -449,7 +463,8 @@ const testIndexedCellParity = (): void => {
       for (let z = 0; z <= 5; z += 1) {
         for (const selfId of ['', 'angled', 'stack']) {
           const expected = props.find((p) => {
-            if (p.id === selfId || p.kind === 'rug' || p.kind === 'wall_shelf') return false;
+            if (p.id === selfId || p.profile?.collision === 'flat' || p.kind === 'wall_shelf')
+              return false;
             if (p.mount_on === 'ceiling' || Math.abs(p.at[1] - y) > 0.85) return false;
             const r = rects.get(p)!;
             return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;

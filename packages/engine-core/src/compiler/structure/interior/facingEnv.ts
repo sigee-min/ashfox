@@ -18,7 +18,6 @@ export const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, numbe
 };
 
 type PropRole =
-  | 'passable'
   | 'fixed_seat'
   | 'movable_seat'
   | 'focal'
@@ -49,7 +48,6 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   cabinet: ['wall_backed', 'front_access', 'hinge_hook'],
   counter: ['focal', 'front_access', 'station_hook'],
   wall_shelf: ['wall_backed'],
-  rug: ['passable'],
   pendant: [],
   chandelier: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
@@ -196,9 +194,7 @@ const buildFootprint = (prop: InteriorPropSpec, rect: CellRect): FacingFootprint
 };
 
 export const isPassable = (p: InteriorPropSpec) =>
-  p.profile
-    ? p.profile.collision === 'none' || p.profile.collision === 'flat'
-    : hasPropRole(p.kind, 'passable');
+  p.profile?.collision === 'none' || p.profile?.collision === 'flat';
 const blocksFacingRay = (p: InteriorPropSpec): boolean =>
   !isPassable(p) && p.kind !== 'wall_shelf' && p.mount_on !== 'ceiling';
 

@@ -360,14 +360,6 @@ const testHeroFurnitureSilhouettes = (): void => {
   assert.ok(fp.boxes.some((b) => b.id.includes(':grate_rail:')));
   assert.ok(fp.boxes.some((b) => b.id.includes(':fireback_rib:')));
 
-  const rug = compileInteriorProp(
-    { id: 'r', kind: 'rug', at: [2, 1, 2], size: [2, 2], facing: 'south' },
-    dna,
-    1,
-  );
-  assert.ok(rug.boxes.some((b) => b.id.includes(':inlay_n:')));
-  assert.ok(rug.boxes.some((b) => b.id.includes(':medallion_core:')));
-
   const term = compileInteriorProp(
     {
       id: 'tm',

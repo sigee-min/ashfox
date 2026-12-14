@@ -347,7 +347,7 @@ export const compileInteriorProp = (
       ? {
           ...b,
           fixture: definition.fixture,
-          collides: definition.fixture !== 'cover',
+          collides: true,
           contactShade: b.contact_ao !== undefined,
           semantic_tag: spec.kind,
         }

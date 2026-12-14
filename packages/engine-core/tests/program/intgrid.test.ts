@@ -29,9 +29,13 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   );
 
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
-  const workshop = props.includes('kit.ToolRack');
+  const library = props.includes('kit.ToolRack')
+    ? 'import "std/asset/furniture/workshop" as kit;'
+    : props.includes('asset = mat;')
+      ? 'import "std/asset/furniture/rug" as mat;'
+      : '';
   const source = `ashfox 1 structure grid {
-    ${workshop ? 'import "std/asset/furniture/workshop" as kit;' : ''}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
+    ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
     palette { oak = "minecraft:oak_planks";  ${edits.includes('block = slab') ? 'slab = "minecraft:oak_slab[type=bottom]";' : ''} ${edits.includes('block = fence') ? 'fence = "minecraft:oak_fence";' : ''} }
     floor g { y = 0b; height = 6b;
@@ -45,7 +49,7 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
     }
     ${edits}
   }`;
-  if (workshop) return compileFurnishedRoom('grid', source);
+  if (library) return compileFurnishedRoom('grid', source);
   return compileUnit(parseStructureSource(source, FILE), customModel);
 };
 
@@ -57,7 +61,7 @@ const hasCell = (cells: readonly (readonly number[])[], x: number, z: number): b
 const testGridAndShape = (): void => {
   for (const shape of ['rect', 'octagon']) {
     const props = `partition a { style = screen; axis = x; at = 5; from = 4; to = 10; doorway_at = 6; doorway_width = 2; }
-      chair seat { on = center; } rug carpet { at = (9, 1, 9); size = (1, 1); }`;
+      chair seat { on = center; } place carpet { asset = mat; at = (9, 1, 9); }`;
     // The octagonal corner is physically standable, but is outside the room shape.
     const edits = `${PILLAR} ${HOLE} set { at = (2b, 0b, 2b); block = oak; }`;
     const product = compile(props, shape, edits);
@@ -106,7 +110,7 @@ const testExplicitCollision = (): void => {
     /Room hall prop void_seat conflicts with real grid/,
   );
   assert.throws(
-    () => compile(`rug carpet { at = (7, 1, 8); size = (1, 1); }`, 'rect', HOLE),
+    () => compile(`place carpet { asset = mat; at = (7, 1, 8); }`, 'rect', HOLE),
     /Room hall prop carpet conflicts with real grid/,
   );
   assert.throws(
@@ -148,7 +152,7 @@ const testMountsAndElevatedSupport = (): void => {
   );
   assert.ok(light && (Math.floor(light.position[0]) !== 7 || Math.floor(light.position[2]) !== 7));
   const raisedRug = compile(
-    'platform stage { from = (8, 8); size = (2, 2); height = 0.25b; rug carpet { size = (1, 1); } }',
+    'platform stage { from = (8, 8); size = (2, 2); height = 0.25b; place carpet { asset = mat; } }',
   );
   assert.ok(hasCell(raisedRug.grid.interiors![0]!.ir.clear_path_cells, 8, 8));
   const blocking = compile('place rack { asset = kit.ToolRack; at = (2, 1, 7); facing = east; }');

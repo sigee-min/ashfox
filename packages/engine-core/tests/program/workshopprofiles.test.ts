@@ -16,8 +16,9 @@ const furniture = [
   ['tables.Nightstand', 7, 13, 'store'],
   ['tables.CornerCounter', 7, 14, 'serve'],
   ['tables.LowTable', 6, 8, 'dine'],
-  ['storage.BarrelRack', 19, 20, 'store'],
-  ['storage.DisplayCase', 11, 26, 'store'],
+  ['storage.BottleShelf', 13, 9, 'store'],
+  ['storage.BarrelRack', 9, 20, 'store'],
+  ['storage.DisplayCase', 7, 26, 'store'],
   ['HoloScreen', 9, 16, 'operate'],
   ['Anvil', 8, 15, 'forge'],
 ] as const;
@@ -47,10 +48,10 @@ const compile = (direction: 'north' | 'east', raised?: string) => {
  import "std/asset/furniture/storage" as storage;
  import "std/asset/furniture/tables" as tables;
  import "std/asset/furniture/workshop" as kit;
- size=(24b,8b,24b);
+ size=(24b,8b,30b);
  palette { oak="minecraft:oak_planks"; }
  floor f { y=0b; height=6b;
- room r { from=(1b,1b); size=(22b,22b); floor=oak; wall=oak; ceiling=oak;
+ room r { from=(1b,1b); size=(22b,28b); floor=oak; wall=oak; ceiling=oak;
  interior { ${placements.join('\n')} }
  }
  }
@@ -84,22 +85,32 @@ for (const direction of ['north', 'east'] as const) {
       name,
     );
     assert.equal(mount.colliders[0]!.to[1] - mount.colliders[0]!.from[1], height / 16, name);
-    if (name === 'storage.BarrelRack') {
+    if (name.startsWith('storage.')) {
       const parts = Object.values(model.scene.nodes);
       const bounds = (part: string) => {
         const cube = parts.find((c) => c.name.split('/').at(-1) === part);
         assert.ok(cube?.kind === 'cube' && cube.bounds);
         return cube.bounds;
       };
-      assert.equal(bounds('lower_keg').to[1], bounds('shelf').from[1]);
-      assert.equal(bounds('left').from[1], bounds('shelf').to[1]);
-      assert.equal(bounds('bottle_0').from[1], bounds('bottle_shelf').to[1]);
-    }
-    if (name === 'storage.DisplayCase') {
-      assert.equal(
-        Object.values(model.scene.nodes).filter((c) => c.name.endsWith('_front')).length,
-        2,
-      );
+      if (name === 'storage.BottleShelf') {
+        assert.equal(bounds('lower_keg').to[1], bounds('shelf').from[1]);
+        for (let i = 0; i < 3; i++) {
+          assert.equal(bounds('bottle_' + i).from[1], bounds('bottle_shelf').to[1]);
+          assert.equal(bounds('neck_' + i).from[1], bounds('bottle_' + i).to[1]);
+        }
+      }
+      if (name === 'storage.BarrelRack') {
+        for (const side of ['left', 'right'])
+          assert.equal(bounds(side).from[1], bounds('shelf').to[1]);
+      }
+      if (name === 'storage.DisplayCase') {
+        for (const side of ['west', 'east']) {
+          assert.equal(bounds(side).from[2], bounds('plinth').from[2]);
+          assert.equal(bounds(side).to[2], bounds('cap').to[2]);
+          assert.equal(bounds(side).from[1], bounds('plinth').to[1]);
+          assert.equal(bounds(side).to[1], bounds('cap').from[1]);
+        }
+      }
     }
     if (name === 'PotRack') {
       assert.equal(mount.mount_on, 'ceiling');

@@ -49,35 +49,6 @@ export const buildChairGeometry = (mat: StyleMaterials): LocalPropGeometry => {
   return { boxes, surfaceY16 };
 };
 
-export const buildRugBoxes = (
-  w16: number,
-  d16: number,
-  mat: StyleMaterials,
-): readonly LocalBoxDraft[] => {
-  const [mw, md] = [Math.min(4, w16 * 0.2), Math.min(4, d16 * 0.2)];
-  return toBoxes([
-    ['border', 0.8, 0, 1.0, w16 - 0.8, 0.42, d16 - 1.0, mat.darkWood],
-    ['inlay_n', 1.6, 0.22, 1.7, w16 - 1.6, 0.48, 2.2, mat.accent],
-    ['inlay_s', 1.6, 0.22, d16 - 2.2, w16 - 1.6, 0.48, d16 - 1.7, mat.accent],
-    ['inlay_w', 1.6, 0.22, 1.7, 2.1, 0.48, d16 - 1.7, mat.accent],
-    ['inlay_e', w16 - 2.1, 0.22, 1.7, w16 - 1.6, 0.48, d16 - 1.7, mat.accent],
-    ['field', 2.2, 0.15, 2.2, w16 - 2.2, 0.54, d16 - 2.2, mat.fabric],
-    ['medallion', w16 / 2 - mw, 0.35, d16 / 2 - md, w16 / 2 + mw, 0.64, d16 / 2 + md, mat.accent],
-    [
-      'medallion_core',
-      w16 / 2 - mw * 0.5,
-      0.45,
-      d16 / 2 - md * 0.5,
-      w16 / 2 + mw * 0.5,
-      0.72,
-      d16 / 2 + md * 0.5,
-      mat.trim,
-    ],
-    ['fringe_n', 1.2, 0, 0.2, w16 - 1.2, 0.28, 1.0, mat.trim],
-    ['fringe_s', 1.2, 0, d16 - 1.0, w16 - 1.2, 0.28, d16 - 0.2, mat.trim],
-  ]);
-};
-
 export const buildBedBoxes = (
   w16: number,
   d16: number,

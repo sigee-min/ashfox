@@ -10,17 +10,23 @@ model rug {
   }
   component Rug {
     requires rig rigging : frame.FurnitureRig;
-    requires surface skin : finishes.SealedScrollFinish;
+    requires surface skin : finishes.RugFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube weave { origin = (-14u, 0u, -10u); size = (28u, 1u, 20u); surface = skin.crimson1; }
-        cube left { origin = (-16u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.linen1; }
-        cube right { origin = (14u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.linen1; }
+        cube left { origin = (-16u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.fringe; }
+        cube right { origin = (14u, 0u, -10u); size = (2u, 1u, 20u); surface = skin.fringe; }
+        cube inlay_n { origin = (-14u, 0u, -10u); size = (28u, 1u, 1u); surface = skin.trim; }
+        cube inlay_s { origin = (-14u, 0u, 9u); size = (28u, 1u, 1u); surface = skin.trim; }
+        cube north { origin = (-14u, 0u, -9u); size = (28u, 1u, 6u); surface = skin.warp; }
+        cube south { origin = (-14u, 0u, 3u); size = (28u, 1u, 6u); surface = skin.warp; }
+        cube west { origin = (-14u, 0u, -3u); size = (11u, 1u, 6u); surface = skin.weave; }
+        cube east { origin = (3u, 0u, -3u); size = (11u, 1u, 6u); surface = skin.weave; }
+        cube medallion_core { origin = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.core; }
       }
     }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = RugFrame;
-  use Rug as body { rigging = frame.FurnitureRig; skin = finishes.SealedScrollFinish; }
+  use Rug as body { rigging = frame.FurnitureRig; skin = finishes.RugFinish; }
 }

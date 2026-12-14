@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
@@ -106,18 +107,23 @@ const testRoleAppropriateFinishesAndRugBudget = (): void => {
   assert.equal(barnArch.wainscot, 'none');
   assert.equal(barnArch.floor_pattern, 'packed_earth');
 
-  const bigRug = compileInteriorProp(
-    {
-      id: 'big_rug',
-      kind: 'rug',
-      at: [2, 1, 2],
-      size: [4, 2],
-      facing: 'south',
-    },
-    RUSTIC,
-    42,
+  const room = compileFurnishedRoom(
+    'weave',
+    `ashfox 1 structure weave {
+ import "std/asset/furniture/rug" as carpet;
+ size=(12b,7b,12b); palette { oak="minecraft:oak_planks"; }
+ floor f {y=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
+ interior {place mat {asset=carpet;at=(4,1,4);} } } }
+}`,
   );
-  assert.ok(bigRug.boxes.length <= 12, `rug should not spam boxes, got ${bigRug.boxes.length}`);
+  const mount = room.grid.interiors![0]!.custom_mounts[0]!;
+  assert.deepEqual(mount.colliders, []);
+  const cubes = Object.values(room.customModels[mount.asset_alias]!.scene.nodes).filter(
+    (c) => c.kind === 'cube',
+  );
+  assert.ok(cubes.length <= 12);
+  assert.ok(cubes.some((c) => c.name.endsWith('inlay_n')));
+  assert.ok(cubes.some((c) => c.name.endsWith('medallion_core')));
 };
 
 const testUnifiedOcclusion = (): void => {
