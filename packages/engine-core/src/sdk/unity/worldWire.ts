@@ -95,12 +95,6 @@ const buildUnityGameWireRules = (): string => {
 /** The `AshfoxWorldWire` and `AshfoxGameWire` classes with rule tables projected from the spec. */
 const buildMainUnityWire = (): string =>
   injectRequiredMarker(
-    readSdkCoreFile('unity', 'Water.cs'),
-    '        // @ashfox:water-rules',
-    buildUnityWireRules(tableRows({ Water: WORLD_WATER_WIRE })),
-    'Water.cs',
-  ) +
-  injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
         readSdkCoreFile('unity', 'WorldWire.cs'),
@@ -161,5 +155,11 @@ export const buildUnityWire = (): string =>
           .join(' ') +
         ' }',
       'CameraWire.cs',
+    ),
+    injectRequiredMarker(
+      readSdkCoreFile('unity', 'Water.cs'),
+      '        // @ashfox:water-rules',
+      buildUnityWireRules(tableRows({ Water: WORLD_WATER_WIRE })),
+      'Water.cs',
     ),
   ].join('\n');
