@@ -21,34 +21,22 @@ export interface BridgeDeckFootprint {
   readonly width: number;
 }
 
-/**
- * Deck axis authority: the unit chord from the first to the last road point within `span / 2` of
- * the bridge centre (where the road enters and leaves the crossing), or the nearest road segment
- * heading when fewer than two points fall inside.
- */
+type RoadSample = readonly [number, number];
+
+/** Follow the contiguous chord around the nearest sample in road order. */
 export const bridgeAxisNear = (
-  points: readonly (readonly [number, number, number])[],
-  x: number,
-  z: number,
+  points: readonly RoadSample[],
+  bestIdx: number,
   span: number,
-): readonly [number, number] => {
+): RoadSample => {
   if (points.length < 2) return [1, 0];
-  let bestIdx = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < points.length; i += 1) {
-    const d = Math.hypot(points[i]![0] - x, points[i]![2] - z);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
-    }
-  }
   const halfReach = Math.max(2, span * 0.4);
   let iA = bestIdx;
   while (
     iA > 0 &&
     Math.hypot(
       points[iA - 1]![0] - points[bestIdx]![0],
-      points[iA - 1]![2] - points[bestIdx]![2],
+      points[iA - 1]![1] - points[bestIdx]![1],
     ) <= halfReach
   ) {
     iA -= 1;
@@ -58,7 +46,7 @@ export const bridgeAxisNear = (
     iB < points.length - 1 &&
     Math.hypot(
       points[iB + 1]![0] - points[bestIdx]![0],
-      points[iB + 1]![2] - points[bestIdx]![2],
+      points[iB + 1]![1] - points[bestIdx]![1],
     ) <= halfReach
   ) {
     iB += 1;
@@ -68,8 +56,8 @@ export const bridgeAxisNear = (
     points[
       Math.min(points.length - 1, iB === bestIdx && bestIdx < points.length - 1 ? bestIdx + 1 : iB)
     ]!;
-  const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
-  return snapBridgeDirection((b[0] - a[0]) / len, (b[2] - a[2]) / len).dir;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  return snapBridgeDirection((b[0] - a[0]) / len, (b[1] - a[1]) / len).dir;
 };
 
 const LIP_MARGIN = 0.5;

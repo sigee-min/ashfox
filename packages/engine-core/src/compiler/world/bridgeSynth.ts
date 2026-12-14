@@ -1,13 +1,14 @@
+import { WorldBoundsIndex, radiusBounds } from './spatialBins';
 import { compareText } from '@ashfox/internal-contracts';
 import type { WorldBridgeStyle } from '../../project/world/contract';
 import { deckWidth, type RoadBridge } from './roadBridges';
-import { crossesAuthoredDeck, fitBridgeBends } from './bridgeColumns';
+import { indexAuthoredCrossings, fitBridgeBends } from './bridgeColumns';
 import { gradeBridgeBankPairs } from './bridgeBanks';
 import {
   bridgeAxisNear,
+  deckCandidates,
   isPointOnBridgeDeck,
   snapBridgeDirection,
-  type BridgeDeckFootprint,
 } from './bridgeDeck';
 import { toDeckFootprints } from './bridgeAlign';
 import {
@@ -22,7 +23,7 @@ import {
   type ResolvedBridgePlan,
 } from './bridgeWiden';
 import type { CivilRegime, WorldLake } from './contract';
-import { indexNearestPoint } from './nearestPoint';
+import { indexNearestPoint2d } from './nearestPoint';
 import { sampleGridBilinear } from './noise';
 import { isWaterCell, worldGridIndex } from './walkability';
 
@@ -86,19 +87,25 @@ const resolveBridgeStyle = (
 const isNearAnyLake = (lakes: readonly WorldLake[], x: number, z: number, pad: number): boolean =>
   lakes.some((lk) => Math.hypot(lk.center[0] - x, lk.center[1] - z) <= lk.radius + pad);
 
+export const indexCoverage = (plans: readonly ResolvedBridgePlan[]) => {
+  if (!plans.length) return () => false;
+  const candidates = deckCandidates(toDeckFootprints(plans), 0);
+  return (x: number, z: number) =>
+    candidates(x, z).some(({ value }) => isPointOnBridgeDeck(value, x, z));
+};
+
 const scanWetRuns = (
   pts: readonly Pt2[],
   water: BridgeSynthWater,
-  authored: readonly BridgeDeckFootprint[],
+  covered: ReturnType<typeof indexCoverage>,
 ): WetCluster[] => {
   const runs: WetCluster[] = [];
   let open: WetCluster | null = null;
   for (let i = 0; i < pts.length; i += 1) {
     const [x, z] = pts[i]!;
     const idx = worldGridIndex(water, x, z);
-    const onAuthored = authored.some((fp) => isPointOnBridgeDeck(fp, x, z));
     const wet =
-      !onAuthored &&
+      !covered(x, z) &&
       !water.isUnderTunnel?.(x, z) &&
       (isWaterCell(water.heights, water.waterLevel, water.seaLevel, idx) ||
         water.riverMask[idx]! >= 0.22);
@@ -185,39 +192,41 @@ const extendOntoDryBank = (
 };
 
 const isCoveredByAuthored = (
-  authored: readonly ResolvedBridgePlan[],
+  covered: ReturnType<typeof indexCoverage>,
   pts: readonly Pt2[],
   cluster: WetCluster,
 ): boolean => {
-  if (authored.length === 0) return false;
-  const footprints: BridgeDeckFootprint[] = authored.map((b) => ({
-    position: [b.at[0], 0, b.at[1]],
-    direction: b.direction,
-    span: b.span,
-    width: b.width,
-  }));
   for (let i = cluster.startIdx; i <= cluster.endIdx; i += 1) {
     const [x, z] = pts[i]!;
-    if (!footprints.some((fp) => isPointOnBridgeDeck(fp, x, z))) return false;
+    if (!covered(x, z)) return false;
   }
   return true;
+};
+
+// Build once on demand, sharing sample ordinals between axes and both ordering passes.
+const roadSamples = (points: readonly (Pt2 | readonly [number, number, number])[]) => {
+  let nearest: ReturnType<typeof indexNearestPoint2d<number>> | undefined;
+  return (at: Pt2) => {
+    nearest ??= indexNearestPoint2d(
+      points.map((p, value) => ({
+        pos: p.length === 2 ? p : ([p[0], p[2]] as const),
+        value,
+      })),
+    );
+    return nearest(at)?.value ?? 0;
+  };
 };
 
 // Resolve ties on sparse roads by distance along the local deck axis.
 export const orderRoadBridges = (
   plans: ResolvedBridgePlan[],
   points: readonly (Pt2 | readonly [number, number, number])[],
+  nearest = roadSamples(points),
 ): ResolvedBridgePlan[] => {
   if (plans.length < 2) return plans;
-  const nearest = indexNearestPoint(
-    points.map((p, value) => ({
-      pos: [p[0], 0, p.length === 2 ? p[1] : p[2]] as const,
-      value,
-    })),
-  );
   const ranked = plans.map((plan) => {
     const [x, z] = plan.at;
-    const index = nearest([x, 0, z])?.value ?? 0;
+    const index = nearest(plan.at);
     const p = points[index];
     const [dx, dz] = plan.direction;
     const offset = (x - (p?.[0] ?? 0)) * dx + (z - (p?.at(-1) ?? 0)) * dz;
@@ -233,18 +242,17 @@ const buildAuthoredPlans = (
   bridges: readonly RoadBridge[],
   pts: readonly Pt2[],
   water: BridgeSynthWater,
+  nearest: ReturnType<typeof roadSamples>,
 ): ResolvedBridgePlan[] => {
-  const pts3 = pts.map(([x, z]): readonly [number, number, number] => [x, 0, z]);
   return bridges.map((b) => {
     const snappedAt = snapBridgeAt([b.x, b.z]);
-    const snappedSpan = snapEvenBridgeSpan(b.span);
     return widenPlanToDryBanks(
       {
         name: b.name,
         onRoad: b.onRoad,
         at: snappedAt,
-        direction: bridgeAxisNear(pts3, snappedAt[0], snappedAt[1], snappedSpan),
-        span: snappedSpan,
+        direction: bridgeAxisNear(pts, nearest(snappedAt), b.span),
+        span: b.span,
         width: b.width,
         style: b.style,
         auto: false,
@@ -360,8 +368,32 @@ const plansOverlap = (prev: ResolvedBridgePlan, plan: ResolvedBridgePlan): boole
   return false;
 };
 
+// Both axes are cardinal. Expand the query for the two strict separation tests.
+const planBounds = (plan: ResolvedBridgePlan, pad: number) => {
+  const [x, z] = plan.at;
+  const along = plan.span / 2 + pad,
+    across = plan.width / 2 + pad;
+  return plan.direction[0] ? radiusBounds(x, z, along, across) : radiusBounds(x, z, across, along);
+};
+
+export const indexPlanOverlaps = (plans: readonly ResolvedBridgePlan[]) => {
+  const bins = new WorldBoundsIndex<number>();
+  const record = (i: number) => bins.add(planBounds(plans[i]!, 0), i);
+  plans.forEach((_, i) => record(i));
+  const first = (plan: ResolvedBridgePlan) => {
+    let best = -1;
+    // A merged replacement retains its original ordinal, even when its bounds move.
+    for (const { value: i } of bins.query(planBounds(plan, 3))) {
+      if ((best < 0 || i < best) && plansOverlap(plans[i]!, plan)) best = i;
+    }
+    return best;
+  };
+  return { record, first };
+};
+
 const appendClusterBridgePlan = (
   authored: readonly ResolvedBridgePlan[],
+  covered: ReturnType<typeof indexCoverage>,
   clusters: ReturnType<typeof mergeAdjacentClusters>,
   roadName: string,
   roadWidth: number,
@@ -370,9 +402,11 @@ const appendClusterBridgePlan = (
   regime: CivilRegime | undefined,
   out: ResolvedBridgePlan[],
 ): void => {
+  const crossings = indexAuthoredCrossings(water, authored);
+  const overlaps = indexPlanOverlaps(out);
   let autoCount = 1;
   for (const cluster of clusters) {
-    if (isCoveredByAuthored(authored, pts2d, cluster)) continue;
+    if (isCoveredByAuthored(covered, pts2d, cluster)) continue;
     const rawPlan = buildClusterAutoPlan(
       roadName,
       roadWidth,
@@ -384,22 +418,23 @@ const appendClusterBridgePlan = (
     );
     if (!rawPlan) continue;
     const plan = widenPlanToDryBanks(rawPlan, water);
-    if (crossesAuthoredDeck(water, plan, authored)) continue;
-    const overlapIdx = out.findIndex((prev) => plansOverlap(prev, plan));
+    if (crossings(plan)) continue;
+    const overlapIdx = overlaps.first(plan);
     if (overlapIdx >= 0) {
       const prev = out[overlapIdx]!;
       const merged = mergeOverlappingPlans(prev, plan, water);
       if (merged) {
         out[overlapIdx] = merged;
+        overlaps.record(overlapIdx);
         continue;
       }
       const trimmed = trimPlanPastPrev(prev, plan);
       if (!trimmed) continue;
-      out.push(trimmed);
+      overlaps.record(out.push(trimmed) - 1);
       autoCount += 1;
       continue;
     }
-    out.push(plan);
+    overlaps.record(out.push(plan) - 1);
     autoCount += 1;
   }
 };
@@ -417,16 +452,24 @@ export const prepareRoadBridgesAndBanks = (
   water: BridgeSynthWater,
   regime: CivilRegime | undefined,
 ): readonly ResolvedBridgePlan[] => {
+  if (!gradeTerrain && !bridges.length) return [];
   const finePts = densifyPts2d(pts2d);
-  const authored = orderRoadBridges(buildAuthoredPlans(bridges, finePts, water), finePts);
+  const nearest = roadSamples(finePts);
+  const authored = orderRoadBridges(
+    buildAuthoredPlans(bridges, finePts, water, nearest),
+    finePts,
+    nearest,
+  );
   if (!gradeTerrain || finePts.length < 2) {
     gradeBridgeBankPairs(authored, water);
     return authored;
   }
-  const merged = mergeAdjacentClusters(
-    finePts,
-    scanWetRuns(finePts, water, toDeckFootprints(authored)),
-  );
+  const covered = indexCoverage(authored);
+  const merged = mergeAdjacentClusters(finePts, scanWetRuns(finePts, water, covered));
+  if (!merged.length) {
+    gradeBridgeBankPairs(authored, water);
+    return authored;
+  }
   const piers: number[] = [];
   const maxDev = Math.max(2.6, roadWidth * 0.42);
   const clusters = merged.flatMap((c) =>
@@ -435,11 +478,21 @@ export const prepareRoadBridgesAndBanks = (
       : [c],
   );
   const out: ResolvedBridgePlan[] = [...authored];
-  appendClusterBridgePlan(authored, clusters, roadName, roadWidth, finePts, water, regime, out);
+  appendClusterBridgePlan(
+    authored,
+    covered,
+    clusters,
+    roadName,
+    roadWidth,
+    finePts,
+    water,
+    regime,
+    out,
+  );
   fitBridgeBends(water, out);
   const ordered = out.every((plan, i) => plan === authored[i])
     ? out
-    : orderRoadBridges(out, finePts);
+    : orderRoadBridges(out, finePts, nearest);
   gradeBridgeBankPairs(ordered, water);
   return ordered;
 };

@@ -1,3 +1,4 @@
+import { WorldBoundsIndex } from './spatialBins';
 import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
 import { snapEvenBridgeSpan, type ResolvedBridgePlan } from './bridgeWiden';
 
@@ -16,7 +17,7 @@ export const axisOffsets = (grid: ColumnGrid, n: number, center: number, sign: n
   return [...columns.values()];
 };
 
-const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
+export const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
   const { step } = worldLod0ColumnGrid(grid);
   const [dx, dz] = plan.direction;
   const extent = (center: number, sign: number, count: number) => {
@@ -27,37 +28,47 @@ const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
   };
   const [x0, x1] = extent(plan.at[0], dx || -dz, dx ? plan.span : plan.width);
   const [z0, z1] = extent(plan.at[1], dz || dx, dz ? plan.span : plan.width);
-  return { x0, x1, z0, z1 };
+  return { minX: x0, maxX: x1, minZ: z0, maxZ: z1 };
 };
 
 // A generated span crossing both edges of an authored deck would split into
 // two disconnected approaches. Keep the authored crossing for road alignment.
-export const crossesAuthoredDeck = (
+export const indexAuthoredCrossings = (
   grid: ColumnGrid,
-  plan: ResolvedBridgePlan,
   authored: readonly ResolvedBridgePlan[],
 ) => {
-  if (!authored.length) return false;
-  const a = deckBounds(grid, plan);
-  return authored.some((deck) => {
-    if (Math.abs(plan.direction[0]) === Math.abs(deck.direction[0])) return false;
-    const b = deckBounds(grid, deck);
-    return plan.direction[0]
-      ? a.x0 < b.x0 && a.x1 > b.x1 && a.z0 >= b.z0 && a.z1 <= b.z1
-      : a.z0 < b.z0 && a.z1 > b.z1 && a.x0 >= b.x0 && a.x1 <= b.x1;
-  });
+  const bins = new WorldBoundsIndex<{
+    readonly horizontal: boolean;
+    readonly bounds: ReturnType<typeof deckBounds>;
+  }>();
+  for (const deck of authored) {
+    const bounds = deckBounds(grid, deck);
+    bins.add(bounds, { horizontal: Boolean(deck.direction[0]), bounds });
+  }
+  return (plan: ResolvedBridgePlan) => {
+    if (!authored.length) return false;
+    const a = deckBounds(grid, plan);
+    const alongX = Boolean(plan.direction[0]);
+    return bins.some(a, ({ horizontal, bounds: b }) => {
+      if (alongX === horizontal) return false;
+      return alongX
+        ? a.minX < b.minX && a.maxX > b.maxX && a.minZ >= b.minZ && a.maxZ <= b.maxZ
+        : a.minZ < b.minZ && a.maxZ > b.maxZ && a.minX >= b.minX && a.maxX <= b.maxX;
+    });
+  };
 };
 
 /** At a bend, shorten the generated approach in even increments. For an odd
  * overlap, trim one cell at the far bank to avoid a gap at the crossing. */
 export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) => {
-  const reserved = plans.filter((p) => !p.auto).map((p) => deckBounds(grid, p));
+  const reserved = new WorldBoundsIndex<ResolvedBridgePlan>();
+  for (const p of plans) if (!p.auto) reserved.add(deckBounds(grid, p), p);
   for (const [index, plan] of plans.entries()) {
     if (!plan.auto) continue;
     const [dx, dz] = plan.direction;
     const fits = (candidate: ResolvedBridgePlan) => {
       const a = deckBounds(grid, candidate);
-      return reserved.every((b) => a.x1 < b.x0 || b.x1 < a.x0 || a.z1 < b.z0 || b.z1 < a.z0);
+      return !reserved.some(a, () => true);
     };
     if (!fits(plan)) {
       for (let shift = 1; shift <= plan.span / 2; shift++) {
@@ -75,6 +86,6 @@ export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) =>
       }
     }
     // Leave an unresolved conflict visible to final placement validation.
-    reserved.push(deckBounds(grid, plans[index]!));
+    reserved.add(deckBounds(grid, plans[index]!), plans[index]!);
   }
 };

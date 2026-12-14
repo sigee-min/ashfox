@@ -27,6 +27,7 @@ export const WORLD_SETTLEMENT_RADIUS_MAX = WORLD_TERRAIN_SIZE_MAX;
 /** Cardinal kit dimensions cannot exceed a terrain side. Cap retained kit objects per world. */
 export const WORLD_BRIDGE_MAX_DIMENSION = WORLD_TERRAIN_SIZE_MAX;
 export const WORLD_BRIDGE_MAX_STAMPS = 65_536;
+export const bridgeStampLimit = `at most ${WORLD_BRIDGE_MAX_STAMPS} bridge kit stamps per world`;
 
 /**
  * Default settlement radius in metres per tier. Shared by source parsing (when `radius` is

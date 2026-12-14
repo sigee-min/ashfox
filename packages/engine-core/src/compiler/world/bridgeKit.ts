@@ -1,4 +1,8 @@
-import { WORLD_BRIDGE_MAX_DIMENSION, WORLD_BRIDGE_MAX_STAMPS } from '../../project/world/limits';
+import {
+  bridgeStampLimit,
+  WORLD_BRIDGE_MAX_DIMENSION,
+  WORLD_BRIDGE_MAX_STAMPS,
+} from '../../project/world/limits';
 import { bridgeKitAlias } from '../../project/world/contract';
 import { computeBridgePierIndices } from './bridgeSynth';
 import type { WorldCompiledBridge } from './contract';
@@ -48,7 +52,7 @@ export const checkBridgeDimensions = (bridge: WorldCompiledBridge, reject: Rejec
     !Number.isSafeInteger(Math.round(bridge.position[2]))
   )
     reject(bridge.name, `safe bridge coordinates and dimensions <= ${WORLD_BRIDGE_MAX_DIMENSION}`);
-  if (span * widthBlocks > WORLD_BRIDGE_MAX_STAMPS) reject(bridge.name, stampLimit);
+  if (span * widthBlocks > WORLD_BRIDGE_MAX_STAMPS) reject(bridge.name, bridgeStampLimit);
   return { span, widthBlocks };
 };
 
@@ -137,8 +141,6 @@ const expandBridgeKit = (
   }
 };
 
-const stampLimit = `at most ${WORLD_BRIDGE_MAX_STAMPS} bridge kit stamps per world`;
-
 /** Count the same vertical runs we emit, without allocating stamps or resolving kits. */
 const checkStampBudget = (
   bridges: readonly WorldCompiledBridge[],
@@ -154,7 +156,7 @@ const checkStampBudget = (
       groundAt,
       (_design, _x, y, _z, count = 1) => {
         if (!Number.isSafeInteger(y) || !Number.isSafeInteger(count) || count < 1 || count > left)
-          reject(bridge.name, stampLimit);
+          reject(bridge.name, bridgeStampLimit);
         left -= count;
       },
       reject,

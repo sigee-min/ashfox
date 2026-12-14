@@ -1,8 +1,15 @@
+import {
+  indexPlanOverlaps,
+  indexCoverage,
+  prepareRoadBridgesAndBanks,
+  type ResolvedBridgePlan,
+} from '../../src/compiler/world/bridgeSynth';
+import { densifyPts2d, type Pt2 } from '../../src/compiler/world/bridgeWiden';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { sampleAndClampPolyline } from '../../src/compiler/world/astar';
 import { gradeBridgeApproaches } from '../../src/compiler/world/bridgeApproach';
-import { isInnerBridgeDeck } from '../../src/compiler/world/bridgeDeck';
+import { bridgeAxisNear, isInnerBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import type { WorldCompiledBridge, WorldCompiledRoad } from '../../src/compiler/world/contract';
 import {
   indexGradeDecks,
@@ -233,7 +240,147 @@ const verifyQueries = () => {
   assert.equal(isInnerBridgeDeck(edge, 0.9, 16), false);
 };
 
+const environment = (size: number) => ({ ...terrain(size), chunkSize: 32, cellSize: 1, lakes: [] });
+const crossing = (x: number, z = 0) => ({
+  x,
+  z,
+  name: 'bridge_' + x + '_' + z,
+  onRoad: 'road',
+  width: 4,
+  span: 6,
+  style: 'arch' as const,
+});
+
+const verifyAxes = () => {
+  const points: Pt2[] = [
+    [-12, 0],
+    [0, 0],
+    [12, 0],
+    [12, -12],
+    [0, -12],
+    [0, 0],
+    [0, 12],
+  ];
+  const fine = densifyPts2d(points);
+  const bridges = [crossing(-12), crossing(0), crossing(1, 1), crossing(0, 12)];
+  const plans = prepareRoadBridgesAndBanks(
+    bridges,
+    'road',
+    4,
+    false,
+    points,
+    environment(64),
+    undefined,
+  );
+  for (const { x, z, span, name } of bridges) {
+    const distance = ([a, b]: Pt2) => Math.hypot(a - x, b - z);
+    const best = fine.reduce(
+      (prior, p, i) => (distance(p) < distance(fine[prior]!) ? i : prior),
+      0,
+    );
+    assert.deepEqual(
+      plans.find((p) => p.name === name)!.direction,
+      bridgeAxisNear(fine, best, span),
+    );
+  }
+};
+
+const axisProbes = (n: number) => {
+  const water = environment(n * 12);
+  const bridges = Array.from({ length: n }, (_, i) => crossing(i * 12 - n * 6 + 6));
+  const hypot = Math.hypot;
+  let probes = 0;
+  try {
+    Math.hypot = (...args) => {
+      probes++;
+      return hypot(...args);
+    };
+    const plans = prepareRoadBridgesAndBanks(
+      bridges,
+      'road',
+      4,
+      false,
+      [
+        [-6 * n, 0],
+        [6 * n, 0],
+      ],
+      water,
+      undefined,
+    );
+    assert.equal(plans.length, n);
+    for (const plan of plans) assert.deepEqual(plan.direction, [1, 0]);
+  } finally {
+    Math.hypot = hypot;
+  }
+  return probes;
+};
+
+const verifyOverlaps = (n: number) => {
+  let reads = 0;
+  const plan = (x: number, z: number): ResolvedBridgePlan => ({
+    ...crossing(x, z),
+    auto: true,
+    direction: [1, 0],
+    get at(): Pt2 {
+      reads++;
+      return [x, z];
+    },
+  });
+  const plans = Array.from({ length: n }, (_, i) => plan(i * 32, 0));
+  const footprints = plans.map((p) => ({
+    ...p,
+    direction: new Proxy(p.direction, {
+      get(target, key, receiver) {
+        reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    }),
+  }));
+  const covered = indexCoverage(footprints);
+  const overlaps = indexPlanOverlaps(plans);
+  reads = 0;
+  for (const x of [3, 3.01])
+    for (const z of [2, 2.01]) assert.equal(covered(x, z), x <= 3 && z <= 2);
+  for (const x of [0, 7, 8, 9])
+    for (const z of [0, 6, 7, 8]) {
+      const candidate = plan(x, z);
+      const expected = plans.findIndex((_, i) => Math.abs(i * 32 - x) < 8 && Math.abs(z) < 7);
+      assert.equal(overlaps.first(candidate), expected);
+    }
+  assert.equal(overlaps.first({ ...plan(0, 0), direction: [0, 1] }), -1);
+  plans[0] = plan(31, 0);
+  overlaps.record(0);
+  assert.equal(overlaps.first(plan(0, 0)), -1);
+  assert.equal(overlaps.first(plan(32, 0)), 0, 'replacement keeps priority');
+  return reads;
+};
+
+const verifyAutomatic = () => {
+  const water = environment(256);
+  const bridges = [crossing(-64), crossing(0), crossing(64)];
+  for (let x = -96; x <= 96; x += 32) water.riverMask[128 * 257 + 128 + x] = 1;
+  const plans = prepareRoadBridgesAndBanks(
+    bridges,
+    'road',
+    4,
+    true,
+    [
+      [-120, 0],
+      [120, 0],
+    ],
+    water,
+    undefined,
+  );
+  assert.deepEqual(
+    plans.map((p) => [p.at, p.auto, p.span]),
+    Array.from({ length: 7 }, (_, i) => [[-96 + i * 32, 0], i % 2 === 0, i % 2 ? 6 : 8]),
+  );
+};
 export const verifyBridgeGrading = () => {
+  verifyAxes();
+  assert.ok(axisProbes(64) < 3 * axisProbes(32));
+  assert.equal(verifyOverlaps(128), verifyOverlaps(16));
+  verifyAutomatic();
   verifyPaint();
   verifyAnchors(false, 6.123);
   verifyAnchors(true, 6.123);

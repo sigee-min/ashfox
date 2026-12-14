@@ -218,6 +218,9 @@ const routeNetwork = (base: PreparationContext) => {
   const resolved = createRoadBudget(grid, file);
   const entries = prepareNetwork(base, estimate);
   const ctx = { ...base, bridges: indexRoadBridges(source) };
+  const columns = { ...source.terrain, gridSize };
+  for (const { item } of entries)
+    ctx.bridges.reserve(item, columns, file, ctx.bridges.owned(item.name));
   const routed = entries.map((entry) => {
     const path = resolveEntryPath(ctx, entry, entry.waypoints, estimate);
     resolved(entry, path.pts2d, 'resolved');
