@@ -139,6 +139,7 @@ const alignEntryBridgesAndSwitchbacks = (
     waterEnv,
     regime,
   );
+  ctx.bridges.reserve(item, waterEnv, ctx.file, plans);
   const guard = {
     buildings: ctx.tightBuildings,
     gridSize: ctx.gridSize,
@@ -160,6 +161,7 @@ const alignEntryBridgesAndSwitchbacks = (
         waterEnv,
         regime,
       );
+  if (grade) ctx.bridges.reserve(item, waterEnv, ctx.file, finalPlans);
   const deckReady =
     finalPlans.length > 0
       ? straightenBridgeDeckPoints(alignedPts2d, finalPlans, guard)

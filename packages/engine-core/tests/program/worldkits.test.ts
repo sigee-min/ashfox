@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { crossesAuthoredDeck, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
+import { indexAuthoredCrossings, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
 import type { ResolvedBridgePlan } from '../../src/compiler/world/bridgeSynth';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
@@ -44,15 +44,16 @@ for (const sign of [-1, 1]) {
     direction: [0, sign],
     auto: true,
   };
-  assert.equal(crossesAuthoredDeck(grid, crossing, [deck]), true);
+  assert.equal(indexAuthoredCrossings(grid, [deck])(crossing), true);
   assert.equal(
-    crossesAuthoredDeck(grid, { ...crossing, direction: [sign, 0] }, [
-      { ...deck, direction: [0, sign] },
-    ]),
+    indexAuthoredCrossings(grid, [{ ...deck, direction: [0, sign] }])({
+      ...crossing,
+      direction: [sign, 0],
+    }),
     true,
   );
   const bend: ResolvedBridgePlan = { ...crossing, at: [0, 8 * sign] };
-  assert.equal(crossesAuthoredDeck(grid, bend, [deck]), false);
+  assert.equal(indexAuthoredCrossings(grid, [deck])(bend), false);
   const plans = [deck, bend];
   fitBridgeBends(grid, plans);
   assert.equal(plans[0], deck);

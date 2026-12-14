@@ -1,3 +1,6 @@
+import { prepareRoadBridgesAndBanks } from '../../src/compiler/world/bridgeSynth';
+import { WorldInputError } from '../../src/project/world/contract';
+import { WORLD_BRIDGE_MAX_STAMPS } from '../../src/project/world/limits';
 import assert from 'node:assert/strict';
 import { createRoadRouter, type RoadRouteOptions } from '../../src/compiler/world/astar';
 import { computeAStarEdgeCost } from '../../src/compiler/world/astarCost';
@@ -5,7 +8,10 @@ import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { toDeckFootprints } from '../../src/compiler/world/bridgeAlign';
 import { compileRoadNetwork, routeBlocker } from '../../src/compiler/world/layout';
 import { indexBridgeReach, indexRoadBridges } from '../../src/compiler/world/roadBridges';
-import type { RoadCompileCtx } from '../../src/compiler/world/roadGradePass';
+import {
+  gradeSingleRoutedEntry,
+  type RoadCompileCtx,
+} from '../../src/compiler/world/roadGradePass';
 import type { RoadBridgeZone } from '../../src/compiler/world/roadGrade';
 
 type Context = () => RoadCompileCtx;
@@ -189,7 +195,168 @@ const measureSparse = (n: number) => {
   assert.equal(reads, n, 'only index construction reads distant centres');
   return reads;
 };
+
+const waterFor = (ctx: RoadCompileCtx) => ({
+  ...ctx.source.terrain,
+  ...ctx.water,
+  lakes: [],
+  gridSize: ctx.gridSize,
+  cellSize: ctx.cellSize,
+  heights: ctx.heights,
+  lockedPads: ctx.lockedPads,
+});
+
+const verifySpans = (ctx: RoadCompileCtx) => {
+  const owner = ctx.source.roads[0]!;
+  for (const [span, effective] of [
+    [1, 6],
+    [7, 8],
+    [64, 64],
+    [65, 64],
+    [200, 64],
+  ] as const) {
+    for (const override of [{}, { width: 4 }]) {
+      const width = override.width ?? owner.width;
+      const index = indexRoadBridges({ ...ctx.source, bridges: [{ ...deck, span, ...override }] });
+      const owned = index.owned(deck.onRoad);
+      const reach = indexBridgeReach(owned);
+      const [plan] = prepareRoadBridgesAndBanks(
+        owned,
+        owner.name,
+        owner.width,
+        false,
+        [
+          [-24, 0],
+          [24, 0],
+        ],
+        waterFor(ctx),
+        undefined,
+      );
+      assert.equal(plan!.span, effective);
+      assert.equal(plan!.width, width);
+      for (const delta of [0, 1e-7]) {
+        const radius = (effective + width) / 2;
+        assert.equal(index.blocked('lane', radius + 3 + delta, 0), !delta);
+        assert.equal(index.detour('lane', radius + 4 + delta, 0), !delta);
+        assert.equal(reach.edge!(effective * 0.55 + delta, 0), !delta);
+        assert.equal(reach.corridor(effective + delta, 0), !delta);
+      }
+      assert.equal(index.blocked('lane', 90, 0), false);
+    }
+  }
+};
+
+const verifyFerrySamples = (ctx: RoadCompileCtx) => {
+  for (const legs of [8, 64]) {
+    const route = Array.from({ length: legs + 1 }, (_, i) => [i % 2 ? 24 : -24, 0] as const);
+    const before = route.slice();
+    let reads = 0;
+    const observed = new Proxy(route, {
+      get(target, key, receiver) {
+        reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    assert.deepEqual(
+      prepareRoadBridgesAndBanks([], 'boat', 4, false, observed, waterFor(ctx), undefined),
+      [],
+    );
+    assert.equal(reads, 0);
+    assert.deepEqual(route, before);
+  }
+};
+
+const verifyBudget = (ctx: RoadCompileCtx) => {
+  const item = ctx.source.roads[0]!;
+  const bridges = Array.from({ length: 100 }, (_, i) => ({
+    ...deck,
+    name: 'deck_' + i,
+    at: [(i % 10) * 16 - 72, Math.floor(i / 10) * 70 - 315] as const,
+    width: 12,
+    span: 64,
+  }));
+  const input = { ...ctx.source, terrain: { ...ctx.source.terrain, size: 768 }, bridges };
+  const rejected = (error: unknown) =>
+    error instanceof WorldInputError &&
+    error.detail.code === 'world.bounds' &&
+    error.detail.span === item.span &&
+    error.detail.expected.includes('bridge kit stamps');
+  let reads = 0;
+  const heights = new Proxy(ctx.heights, {
+    get(target, key) {
+      reads++;
+      return Reflect.get(target, key, target);
+    },
+  });
+  assert.throws(
+    () =>
+      compileRoadNetwork(
+        input,
+        [],
+        ctx.lockedPads,
+        heights,
+        ctx.roadMask,
+        ctx.roadSurface,
+        ctx.water,
+        65,
+        12,
+        ctx.file,
+      ),
+    rejected,
+  );
+  assert.equal(reads, 0, 'reject mandatory cells before route sampling');
+  const index = indexRoadBridges({
+    ...ctx.source,
+    bridges: Array.from({ length: WORLD_BRIDGE_MAX_STAMPS / (64 * 32) }, (_, i) => ({
+      ...deck,
+      span: 200,
+      width: 32,
+      name: 'edge_' + i,
+    })),
+  });
+  const grid = waterFor(ctx);
+  const owned = index.owned(item.name);
+  index.reserve(item, grid, ctx.file, owned);
+  const plans = owned.map((b) => ({ ...b, at: deck.at, direction: [1, 0] as const, auto: false }));
+  index.reserve(item, grid, ctx.file, plans);
+  index.reserve(item, grid, ctx.file, plans);
+  const extra = { ...plans[0]!, auto: true, name: 'extra' };
+  assert.throws(() => index.reserve(item, grid, ctx.file, [...plans, extra]), rejected);
+  const inherited = indexRoadBridges({ ...ctx.source, bridges: [deck] }).owned(item.name);
+  assert.throws(
+    () => index.reserve({ ...item, name: 'other' }, grid, ctx.file, inherited),
+    rejected,
+  );
+  // A second road's generated crossing cannot consume a fully reserved network.
+  ctx.water.riverMask[32 * 65 + 32] = 1;
+  const second = { ...item, name: 'other' };
+  const pts2d = [
+    [-24, 0],
+    [24, 0],
+  ] as const;
+  const entry = {
+    item: second,
+    regime: undefined,
+    waypoints: pts2d,
+    pts2d,
+    blocked: () => false,
+    repelled: () => false,
+  };
+  const grading = {
+    ...ctx,
+    bridges: index,
+    get tightBuildings(): Uint8Array {
+      throw new Error('alignment started');
+    },
+  };
+  assert.throws(() => gradeSingleRoutedEntry(grading, entry, [], new Map()), rejected);
+  const coarse = { ...grid, size: 2048, chunkSize: 128, gridSize: 1025 };
+  index.reserve(item, coarse, ctx.file, [...plans, extra]);
+};
 export const verifyRoadGuards = (context: Context) => {
+  verifySpans(context());
+  verifyFerrySamples(context());
+  verifyBudget(context());
   verifyFerries(context());
   verifyOwner(context);
   verifyReach(context());
