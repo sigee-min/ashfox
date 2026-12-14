@@ -19,6 +19,8 @@
 			_detach_ssr()
 			_detach_volume()
 			_detach_camera()
+			if _underwater_mix > 0 and _world_env != null and _world_env.environment != null:
+				_bind_fog(_world_env.environment, 0.0)
 		_world_env = world_env
 		_configure_sky(sky_shader)
 		_attach_post()

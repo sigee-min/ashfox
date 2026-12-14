@@ -123,6 +123,7 @@ function stageFields() {
     _aerial_horizon_color: null,
     _aerial_fog_color: null,
     _aerial_fog_density: 0,
+    _underwater_mix: 0,
     _flora_sun_dir: null,
     _has_aerial_params: false,
     WORLD_ATMO_TUNING: {},

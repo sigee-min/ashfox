@@ -103,7 +103,7 @@ func run() -> void:
         assert(is_equal_approx(streams[Mesh.ARRAY_CUSTOM1][2],3.0/255.0) and is_equal_approx(streams[Mesh.ARRAY_CUSTOM1][3],4.0/255.0))
         assert(streams[Mesh.ARRAY_CUSTOM2] == PackedFloat32Array([2,2,2]))
         assert(streams[Mesh.ARRAY_CUSTOM3][2] == 7 and streams[Mesh.ARRAY_CUSTOM3][3] == 8)
-        world._bind_lit_surface(node,0,role,base_mat)
+        world._bind_lit_surface(node,0,role,base_mat,world._static_materials)
         var sm := node.get_surface_override_material(0) as ShaderMaterial
         assert(not sm.shader.get_shader_uniform_list().is_empty())
         assert(sm.get_shader_parameter("surfaceLayers")[1].x == 1.0)
@@ -142,11 +142,43 @@ func run() -> void:
             for key in expected:
                 assert(active.get_shader_parameter(key) == expected[key], key)
     verify_receivers(world, data, template, meshes)
+    verify_streamed_writes(world)
     world.dispose()
     assert(world._bound_crowds.is_empty() and world._bound_actors.is_empty())
     runtime.queue_free()
     print("CAVE_WATER_OK")
     quit()
+
+func verify_streamed_writes(world):
+    var prior = world._flora_mats.size()
+    for cycle in range(4):
+        var source := StandardMaterial3D.new()
+        var receivers := []
+        for x in [0, 1]:
+            var chunk := Node3D.new()
+            for copy in range(2):
+                var mi := MeshInstance3D.new()
+                mi.set_meta("extras", {"ashfoxRole": "flora_ground"})
+                mi.mesh = BoxMesh.new()
+                mi.mesh.material = source
+                chunk.add_child(mi)
+            world.register_chunk(x, 1, chunk)
+            for child in range(2):
+                receivers.append(chunk.get_child(child).get_active_material(0))
+        var mat = receivers[0]
+        assert(mat is ShaderMaterial and receivers.count(mat) == 4)
+        assert(world._flora_mats.size() == prior + 1)
+        for remaining in [2, 1, 0]:
+            if remaining < 2:
+                world.unload_chunk(remaining, 1)
+            mat.set_meta("writes", [])
+            world._push_flora_param("sun_dir", Vector3.UP)
+            world.set_wetness({"surfaceWetness": 0.4})
+            if remaining > 0:
+                verify_writes(mat, ["sun_dir", "uAshfoxSurfaceWetness"])
+            else:
+                assert(mat.get_meta("writes").is_empty())
+        assert(world._flora_mats.size() == prior)
 
 func verify_receivers(world, data, template, meshes):
     var actor := AshfoxActor.new()

@@ -16,6 +16,13 @@ export function verifyPointDepth(runtime: string, body: (name: string) => string
 
   verifyCoverage(depth, scatter);
   verifyBindings(runtime, body, depth);
+  assert.match(body('unbind_actor'), /_release_actor_mesh\(mi\)/);
+  const release = body('_release_actor_mesh');
+  assert.ok(release.includes('_release_point_receiver(entry.get("material") as ShaderMaterial)'));
+  assert.match(
+    body('_release_point_receiver'),
+    /_receivers.erase\(mat\)[\s\S]+"point_faces", null/,
+  );
 }
 
 function verifyCoverage(depth: string, scatter: string) {

@@ -329,7 +329,8 @@ export const checkNativeWetBinding = (): void => {
         path.join(dir, 'project.godot'),
         'config_version=5\n[application]\nconfig/name="Ashfox wet binding"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n',
       );
-      fs.copyFileSync(path.join(fixtureDir, 'wet.gd'), path.join(dir, 'wet.gd'));
+      for (const script of ['wet.gd', 'lighting.gd'])
+        fs.copyFileSync(path.join(fixtureDir, script), path.join(dir, script));
       fs.writeFileSync(
         path.join(dir, 'wet.json'),
         JSON.stringify({

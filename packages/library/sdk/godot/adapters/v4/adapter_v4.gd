@@ -202,14 +202,14 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		var count: int = 1 if mi.material_override != null else mi.mesh.get_surface_count()
 		for surface in owned.keys():
 			if surface >= count:
-				_release_actor_variant(owned[surface])
+				_release_point_receiver(owned[surface].get("material") as ShaderMaterial)
 				owned.erase(surface)
 		for surface in range(count):
 			var mat := mi.get_active_material(surface)
 			var entry: Dictionary = owned.get(surface, {})
 			if not entry.has("material") or entry["material"] != mat:
 				_release_caster(mi.get_instance_id())
-				_release_actor_variant(entry)
+				_release_point_receiver(entry.get("material") as ShaderMaterial)
 				var binding := ""
 				if mat is BaseMaterial3D:
 					mat = _build_actor_shader_mat(mat)
@@ -345,32 +345,14 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("sub_zones_y", info["y"])
 
 	func _apply_underwater_fog(uw: float) -> void:
-		if _world_env == null or _world_env.environment == null:
+		var mix := uw if uw > 0.01 else 0.0
+		if mix == _underwater_mix:
 			return
-		var env := _world_env.environment
-		if uw > 0.01:
-			if not _uw_fog_saved:
-				_saved_fog_enabled = env.fog_enabled
-				_saved_fog_color = env.fog_light_color
-				_saved_fog_density = env.fog_density
-				_uw_fog_saved = true
-			env.fog_enabled = true
-			env.fog_light_color = _saved_fog_color.lerp(ASHFOX_UW_TINT_COLOR, uw)
-			env.fog_density = lerpf(_saved_fog_density, 0.055, uw)
-		elif _uw_fog_saved:
-			env.fog_enabled = _saved_fog_enabled
-			env.fog_light_color = _saved_fog_color
-			env.fog_density = _saved_fog_density
-			_uw_fog_saved = false
+		_underwater_mix = mix
+		if _world_env != null and _world_env.environment != null:
+			_bind_fog(_world_env.environment, mix)
 
 # @ashfox:terrain
-
-	func _restore_water_fog() -> void:
-		if _uw_fog_saved and _world_env != null and _world_env.environment != null:
-			_world_env.environment.fog_enabled = _saved_fog_enabled
-			_world_env.environment.fog_light_color = _saved_fog_color
-			_world_env.environment.fog_density = _saved_fog_density
-			_uw_fog_saved = false
 # @ashfox:adapter-world-end
 
 # @ashfox:adapter-actor-start

@@ -44,9 +44,37 @@
 			_apply_aerial_params_to_mat(sm)
 		_apply_wetness_params_to_mat(sm)
 
-	func _track_flora_mat(mat: Material) -> void:
-		if mat is ShaderMaterial and not _flora_mat_seen.has(mat.get_instance_id()):
-			_flora_mat_seen[mat.get_instance_id()] = true
+	# A scope owns each shared cache key, baked source and shader at most once.
+	func _retain_material(owned: Dictionary, key: Variant) -> void:
+		if not owned.has(key):
+			owned[key] = true
+			_material_refs[key] = _material_refs.get(key, 0) + 1
+
+	func _release_materials(owned: Dictionary) -> void:
+		for key in owned:
+			_material_refs[key] -= 1
+			if _material_refs[key] > 0:
+				continue
+			_material_refs.erase(key)
+			if key is ShaderMaterial:
+				_release_point_receiver(key)
+				var slot: int = _flora_slots[key]
+				_flora_slots.erase(key)
+				var last: ShaderMaterial = _flora_mats.pop_back()
+				if last != key:
+					_flora_mats[slot] = last
+					_flora_slots[last] = slot
+			elif key is BaseMaterial3D:
+				_baked_materials.erase(key)
+			else:
+				_shared_chunk_mats.erase(key)
+
+	func _track_flora_mat(mat: Material, owned: Dictionary) -> void:
+		if not mat is ShaderMaterial:
+			return
+		_retain_material(owned, mat)
+		if not _flora_slots.has(mat):
+			_flora_slots[mat] = _flora_mats.size()
 			_track_shader(mat, _flora_mats)
 
 	func _track_terrain_arr_mat(mat: ShaderMaterial) -> void:
@@ -68,19 +96,19 @@
 		var local := root.to_local(xf.origin) + Vector3(0.0, ASHFOX_SCATTER_WET_PROBE_Y, 0.0)
 		return query_wet_exposure_at(root.to_global(local))
 
-	func _bind_streamed_scatter(scope: Node) -> void:
+	func _bind_streamed_scatter(scope: Node, owned: Dictionary) -> void:
 		var stack: Array = [scope]
 		while not stack.is_empty():
 			var cur: Node = stack.pop_back()
 			if cur is MultiMeshInstance3D and _is_instanced_scatter(cur, scope):
-				_bind_scatter_multimesh(cur)
+				_bind_scatter_multimesh(cur, owned)
 			elif cur is MeshInstance3D and _is_instanced_scatter(cur, scope):
 				var mi := cur as MeshInstance3D
 				mi.set_instance_shader_parameter("entity_sky_exposure", _scatter_probe(mi.global_transform))
 			for child in cur.get_children():
 				stack.append(child)
 
-	func _bind_scatter_multimesh(node: MultiMeshInstance3D) -> void:
+	func _bind_scatter_multimesh(node: MultiMeshInstance3D, owned: Dictionary) -> void:
 		var src := node.multimesh
 		if src == null or src.mesh == null:
 			return
@@ -116,23 +144,24 @@
 		for i in range(mm.mesh.get_surface_count()):
 			var mat := mm.mesh.surface_get_material(i)
 			if mat is BaseMaterial3D:
-				var key := mat.resource_name + "|scatter_instance"
+				var key := _material_identity(mat) + "|scatter_instance"
+				_retain_material(owned, key)
 				if not _shared_chunk_mats.has(key):
 					_shared_chunk_mats[key] = _build_scatter_shader_mat(mat)
 				mat = _shared_chunk_mats[key]
 			if mat is ShaderMaterial:
 				node.material_override = mat
-				_track_scatter_material(mat)
+				_track_scatter_material(mat, owned)
 		node.set_instance_shader_parameter("scatter_instance_buffer", true)
 		if AshfoxWorldBatch.is_under_lod_tier(node, null, 2):
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	func _track_scatter_material(mat: Material) -> void:
+	func _track_scatter_material(mat: Material, owned: Dictionary) -> void:
 		if mat is ShaderMaterial:
 			_track_point_receiver(mat)
-			_track_flora_mat(mat)
+			_track_flora_mat(mat, owned)
 
-	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Array, caster_ids: Array = []) -> void:
+	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Dictionary, caster_ids: Array = []) -> void:
 		if scope == null:
 			return
 		var stack: Array = [scope]
@@ -161,11 +190,12 @@
 			for child in cur.get_children():
 				stack.append(child)
 
-	func _share_surface(mi: MeshInstance3D, s: int) -> Material:
+	func _share_surface(mi: MeshInstance3D, s: int, owned: Dictionary) -> Material:
 		var base_mat := _surface_mat(mi, s)
+		if base_mat == null:
+			return null
 		var key := _canonical_mat_key(mi, base_mat)
-		if key.is_empty():
-			return base_mat
+		_retain_material(owned, key)
 		if not _shared_chunk_mats.has(key):
 			_shared_chunk_mats[key] = base_mat
 		var shared: Material = _shared_chunk_mats[key]
@@ -174,42 +204,42 @@
 			return shared
 		return base_mat
 
-	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool) -> void:
-		var key := _canonical_mat_key(mi, mat) + ("|scatter_sh" if scatter else "|flora_sh")
+	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool) -> String:
+		var key := _canonical_mat_key(mi, mat) + ("|scatter_sh" if scatter else ("|leaf_sh" if leaf else "|flora_sh"))
 		var shader_mat := _shared_chunk_mats.get(key) as ShaderMaterial
 		if shader_mat == null:
 			shader_mat = _build_scatter_shader_mat(mat) if scatter else _build_flora_shader_mat(mat, ground, leaf, _flora_sun_dir)
-			if shader_mat != null and not key.begins_with("|"):
-				_shared_chunk_mats[key] = shader_mat
-		if shader_mat != null:
-			mi.set_surface_override_material(s, shader_mat)
-		if scatter:
-			_track_scatter_material(_surface_mat(mi, s))
-		else:
-			_track_flora_mat(_surface_mat(mi, s))
+			if shader_mat == null:
+				return ""
+			_shared_chunk_mats[key] = shader_mat
+		mi.set_surface_override_material(s, shader_mat)
+		return key
 
-	func _bind_chunk_mesh(mi: MeshInstance3D, scope: Node, flora_out: Array) -> void:
+	func _bind_chunk_mesh(mi: MeshInstance3D, scope: Node, owned: Dictionary) -> void:
 		var role := AshfoxWorldBatch.node_role(mi)
 		var has_shadow_surface := false
-		var any_flora := false
 		for s in range(maxi(1, _surface_count(mi))):
-			var mat := _share_surface(mi, s)
+			var mat := _share_surface(mi, s, owned)
 			var mat_name := mat.resource_name if mat != null else ""
 			var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"
 			var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"
 			var scatter := mat_name == "world_scatter"
 			has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)
 			if scatter or is_ground_flora or is_leaf_block:
-				any_flora = true
-				_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
+				if mat == null:
+					continue
+				var key := _bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
+				if not key.is_empty():
+					_retain_material(owned, key)
+				if scatter:
+					_track_scatter_material(_surface_mat(mi, s), owned)
+				else:
+					_track_flora_mat(_surface_mat(mi, s), owned)
 			else:
-				_bind_lit_surface(mi, s, role, mat)
+				_bind_lit_surface(mi, s, role, mat, owned)
 			_bind_sub_shader_params(mi.get_active_material(s))
-		if any_flora:
-			if not has_shadow_surface and not _is_under_interior_props(mi, scope):
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			flora_out.append(mi)
-			_flora_meshes.append(mi)
+		if not has_shadow_surface and not _is_under_interior_props(mi, scope):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 	func bind_crowd(crowd: CrowdHandle) -> void:
 		if _disposed or crowd == null or crowd.world == self:
@@ -269,7 +299,7 @@
 		_release_caster(mi.get_instance_id())
 		var owned: Dictionary = mi.get_meta("ashfox_actor_wet_variants", {})
 		for entry in owned.values():
-			_release_actor_variant(entry)
+			_release_point_receiver(entry.get("material") as ShaderMaterial)
 
 	# Only cache bound actors. A child list change at any depth invalidates
 	# discovery synchronously, including reparenting between paired updates.
@@ -318,7 +348,7 @@
 			return
 		if not glb.is_empty():
 			AshfoxWorldBatch.bind_sky_exposure_from_glb(scope, glb)
-		_index_and_share_scope(scope, [], [])
+		_index_and_share_scope(scope, [], _static_materials)
 		AshfoxWorldBatch.apply_lod_visibility_ranges(scope)
 
 	func register_structure(scope: Node3D, _structure_id: String = "", glb := PackedByteArray()) -> void:
@@ -360,7 +390,7 @@
 			var tpl: Node3D = (scene_or_node as PackedScene).instantiate() as Node3D if scene_or_node is PackedScene else (scene_or_node as Node3D).duplicate() as Node3D
 			if tpl == null:
 				continue
-			_index_and_share_scope(tpl, [], [])
+			_index_and_share_scope(tpl, [], _static_materials)
 			var interiors := AshfoxWorldBatch.extract_interior_parts(tpl)
 			for p in group:
 				var px := _placement_xform(p)
@@ -397,12 +427,13 @@
 	var _terrain_material: ShaderMaterial
 	var _baked_materials := {}
 
-	func _baked_surface_material(mat: BaseMaterial3D, atlas: Dictionary) -> ShaderMaterial:
+	func _baked_surface_material(mat: BaseMaterial3D, atlas: Dictionary, owned: Dictionary) -> ShaderMaterial:
+		_retain_material(owned, mat)
 		if not _baked_materials.has(mat):
 			var sm := _build_actor_shader_mat(mat)
 			_track_point_receiver(sm)
 			if not atlas.is_empty():
 				_bind_surface_layers(sm, atlas)
 			_baked_materials[mat] = sm
-			_track_flora_mat(sm)
+		_track_flora_mat(_baked_materials[mat], owned)
 		return _baked_materials[mat]

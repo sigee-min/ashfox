@@ -255,7 +255,7 @@
 			_ambience.dispose()
 			_ambience = null
 		life_models.clear()
-		_restore_water_fog()
+		_apply_underwater_fog(0.0)
 		_detach_ssr()
 		_release_world_materials()
 		for c in _bound_crowds.duplicate():
@@ -316,9 +316,10 @@
 		_water_shader_mats.clear()
 		_water_base_mats.clear()
 		_water_mat_refs.clear()
-		_flora_meshes.clear()
 		_flora_mats.clear()
-		_flora_mat_seen.clear()
+		_flora_slots.clear()
+		_static_materials.clear()
+		_material_refs.clear()
 		_baked_materials.clear()
 		_terrain_material = null
 		_terrain_arr_mats.clear()

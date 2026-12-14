@@ -338,7 +338,7 @@ const gdBody = (name: string) => bodyOf(gdRuntime, `func ${name}(`);
 verifyPointDepth(gdRuntime, gdBody);
 assert.match(
   gdBody('_bind_chunk_mesh'),
-  /var mat := _share_surface\(mi, s\)[\s\S]+_bind_lit_surface\(mi, s, role, mat\)/,
+  /var mat := _share_surface\(mi, s, owned\)[\s\S]+_bind_lit_surface\(mi, s, role, mat, owned\)/,
 );
 assert.match(
   gdBody('_bind_lit_surface'),
@@ -369,10 +369,6 @@ assert.match(
   gdBody('_bind_point_material'),
   /"point_sources", _last_sources[\s\S]+"point_faces", _last_faces/,
 );
-assert.match(gdBody('unbind_actor'), /_release_actor_mesh\(mi\)/);
-assert.match(gdBody('_release_actor_mesh'), /_release_actor_variant\(entry\)/);
-assert.match(gdBody('_release_actor_variant'), /_receivers.erase\(mat\)[\s\S]+"point_faces", null/);
-
 assert.match(
   gdBody('_actor_meshes'),
   /return _actor_discovery\[actor\].meshes[\s\S]+child_order_changed.connect\(invalidate\)/,
