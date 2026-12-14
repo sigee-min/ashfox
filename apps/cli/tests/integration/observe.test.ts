@@ -53,8 +53,13 @@ const success = (reply: ReturnType<typeof run>) => {
   return reply.stdout;
 };
 
-const assertCheckError = (args: string[], code: string, message: string): void => {
-  const reply = run(['check', ...args], '{invalid source}');
+const assertCheckError = (
+  args: string[],
+  code: string,
+  message: string,
+  stdin = '{invalid source}',
+): void => {
+  const reply = run(['check', ...args], stdin);
   const command = args.join(' ');
   assert.equal(reply.status, 2, command);
   assert.deepEqual(
@@ -221,6 +226,30 @@ async function main() {
   assert.equal(checkedSprite.evidence.length, 16384);
   assert.equal(checkedSprite.audit.passed, true);
   assert.deepEqual(checkedSprite.declarations.outputs, [{ format: 'png' }]);
+  const dottedEntry = { ...input, name: 'sprites/./apple.ashfox' };
+  const dottedReply = success(run(['check', '--input-json'], JSON.stringify(dottedEntry)));
+  assert.deepEqual(JSON.parse(String(dottedReply)).result, checkedSprite);
+  for (const key of [input.name, './sprites/apple.ashfox']) {
+    assertCheckError(
+      ['--input-json'],
+      'observe.source',
+      'Entry is duplicated in files',
+      JSON.stringify({ ...dottedEntry, files: { ...input.files, [key]: shared } }),
+    );
+  }
+  assertCheckError(
+    ['--input-json'],
+    'observe.contract',
+    'Expected nonempty string: name',
+    JSON.stringify({ ...input, name: '' }),
+  );
+  for (const name of ['models/../main.ashfox', '/main.ashfox', 'models\\main.ashfox']) {
+    assertCheckError(
+      ['--stdin', '--name', name],
+      'observe.name',
+      'name must be a relative path ending in .ashfox',
+    );
+  }
 
   const retiredExport = run(['export', '--input-json'], JSON.stringify(input));
   assert.equal(retiredExport.status, 2);
@@ -276,10 +305,13 @@ model isolated_block {
     String(success(run(['check', '--stdin', '--name', 'isolated_block.ashfox'], isolatedBlockSrc))),
   ).result;
   assert.equal(isolatedMarkerCheck.kind, 'model');
-  assert.deepEqual(
-    success(run(['check', '--stdin', '--name', ''], isolatedBlockSrc)),
-    success(run(['check', '--stdin', '--name', 'main.ashfox'], isolatedBlockSrc)),
-  );
+  const mainCheck = success(run(['check', '--stdin', '--name', 'main.ashfox'], isolatedBlockSrc));
+  for (const name of ['', './main.ashfox']) {
+    assert.deepEqual(
+      success(run(['check', '--stdin', '--name', name], isolatedBlockSrc)),
+      mainCheck,
+    );
+  }
 
   assert.deepEqual(
     success(run(['check'], isolatedBlockSrc)),
