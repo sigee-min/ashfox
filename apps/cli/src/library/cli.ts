@@ -19,6 +19,7 @@ import {
 import { formatCliResult } from '../onboarding/cli';
 import {
   formatModuleListText,
+  formatWorkspaceImports,
   formatNamespacesText,
   formatSearchResultsText,
   toModuleDetail,
@@ -382,6 +383,7 @@ const executeCatalog = (
     return;
   }
   process.stdout.write(formatModuleListText(namespace, modules));
+  if (workspaces.length) process.stdout.write(formatWorkspaceImports(modules));
 };
 
 export const runLibraryCommand = (args: readonly string[]): void => {

@@ -18,6 +18,17 @@ export interface LibraryModuleDetail extends LibraryModuleSummary {
   readonly source: string;
 }
 
+export interface LibraryCatalogUsedBy {
+  readonly workspace: string;
+  readonly packageName: string;
+  readonly entryName: string;
+  readonly sourcePath: string;
+}
+
+export interface LibraryCatalogEntry extends LibraryModuleDetail {
+  readonly usedBy: readonly LibraryCatalogUsedBy[];
+}
+
 interface LibrarySearchMatchSummary extends LibraryModuleSummary {
   readonly namespace: string;
   readonly score: number;
@@ -108,6 +119,21 @@ export const formatModuleListText = (
     '',
   ];
   return lines.join('\n');
+};
+
+/** Lists only the modules referenced by the requested workspaces. */
+export const formatWorkspaceImports = (modules: readonly LibraryCatalogEntry[]): string => {
+  const lines: string[] = [];
+  for (const entry of modules) {
+    if (!entry.usedBy.length) continue;
+    lines.push(entry.specifier);
+    for (const ref of entry.usedBy) {
+      lines.push(`  ${ref.packageName}/${ref.entryName}  ${ref.sourcePath}  (${ref.workspace})`);
+    }
+  }
+  return lines.length
+    ? `\nWorkspace imports:\n${lines.join('\n')}\n`
+    : '\nNo standard-library modules are used by the requested workspaces.\n';
 };
 
 export const formatSearchResultsText = (

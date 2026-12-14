@@ -21,6 +21,7 @@ Add the subject, dimensions, palette, motion/sound intent, and destination.
 1. Choose the [execution mode](choose-a-format.md): one asset, stdin/JSON memory graph,
    or configured workspace build. Run `ashfox docs <topic>` for offline syntax guides and
    `ashfox library std search <query>` or `ashfox library std list` to reuse built-in `"std/..."` modules (or `eject` one into `assets/module/`).
+   To see which entries use each module, run `ashfox library std catalog --workspace .ashfoxworkspace`. The workspace imports section includes each entry, source path and workspace file. Repeat `--workspace` to inspect several projects.
 2. Run `ashfox check` to inspect identifiers, declared `outputs`/`previews`, and quality audit metrics. Single-asset
    flags (`--stdin`, `--input-json`) ignore
    ancestor workspace files; workspace checks validate project rules and canonical layout.
