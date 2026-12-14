@@ -332,6 +332,10 @@ const testDevSelectedAuditScore = async (temp: string): Promise<void> => {
   fs.copyFileSync(modelPath, standalonePath);
   const expected = await readDevAuditScore(standalonePath);
   assert.equal(typeof expected, 'number');
+  const canonicalPath = path.join(standaloneDir, 'assets/models/birds/tideline_heron.ashfox');
+  fs.mkdirSync(path.dirname(canonicalPath), { recursive: true });
+  fs.copyFileSync(modelPath, canonicalPath);
+  assert.equal(await readDevAuditScore(canonicalPath), expected);
   const selected = await readDevAuditScore(modelPath);
   assert.notEqual(selected, Number(first.audit!.score.toFixed(2)));
   assert.equal(selected, expected);

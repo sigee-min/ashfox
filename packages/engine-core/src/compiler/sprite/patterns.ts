@@ -148,7 +148,8 @@ const evalBlotch = (
 ): PatternSample => {
   const freq = Math.max(3, Math.round(Math.max(w, h) / Math.max(2, p.scale)));
   const n = toroidalFbm(x, y, w, h, freq, p.seed, wrap);
-  if (n >= p.density) return { active: false, material: baseMaterial, toneDelta: 0 };
+  if (p.density < 1 && n >= p.density)
+    return { active: false, material: baseMaterial, toneDelta: 0 };
   const nShadow = toroidalFbm(x + 1, y + 1, w, h, freq, p.seed, wrap);
   const delta = nShadow - n > 0.06 ? 0.65 : n < p.density * 0.35 ? -0.65 : 0;
   return p.to_material

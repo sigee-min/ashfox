@@ -5,6 +5,8 @@ This reference describes the unified `ashfox 1` language. Save source as UTF-8
 `.ashfox` files. Generated GLB, PNG, WAV, NBT, and JSON files are outputs; edit
 and version the source to change the asset.
 
+On narrow screens, scroll wide reference tables horizontally to read the remaining columns. With a keyboard, focus the table’s scroll area and use the Left and Right arrows.
+
 ## Find a specification
 
 | Reference                               | Contents                                                                                       |

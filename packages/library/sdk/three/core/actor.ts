@@ -69,6 +69,7 @@ export function createActorInstance(
   let armorUnequipSeq = 0;
   let currentDamageState: AshfoxDamageStateKind =
     hooks?.damageState?.state ?? asset.damageState?.state ?? 'intact';
+  let activeAssetId = id;
   let activeTemplate = instance.template;
   let activeClips = activeTemplate.animations;
   let actorDisposed = false;
@@ -207,6 +208,7 @@ export function createActorInstance(
     for (const ch of [...root.children]) root.remove(ch);
     for (const ch of [...next.root.children]) root.add(ch);
     services.templates.release(activeTemplate);
+    activeAssetId = target.id;
     activeTemplate = next.template;
     hostRig = readAshfoxRigMeta(next.root, target.rig ?? hostRig);
     mixer.stopAllAction();
@@ -278,7 +280,7 @@ export function createActorInstance(
           a.id === `${baseId}_${nextState}`,
       );
       const targetMeta = target?.damageState ?? (meta?.state === nextState ? meta : undefined);
-      if (target?.model && target.id !== id) {
+      if (target?.model && target.id !== activeAssetId) {
         const next = await services.templates.instantiate(resolveRelUrl(target.model, baseUrl));
         if (actorDisposed || !damageGen.isCurrent('state', gen)) {
           services.templates.release(next.template);

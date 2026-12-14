@@ -35,7 +35,7 @@ const runWorker = async (nextCase) => {
   }
 };
 
-const isHeavyCase = (testCase) => !isFastLayoutCase(testCase) && testCase[0] !== 'docs';
+const isHeavyCase = (testCase) => !isFastLayoutCase(testCase) && !testCase[0].startsWith('docs');
 
 const createQueue = (items, isAborted) => {
   let cursor = 0;

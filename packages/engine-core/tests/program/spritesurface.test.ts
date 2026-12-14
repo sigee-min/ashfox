@@ -49,6 +49,37 @@ sprite orb {
   }
 }
 
+// Full blotch coverage applies the target ramp even where the noise saturates.
+for (const [profile, seed] of [
+  ['tile', 7],
+  ['item', 17],
+] as const) {
+  for (const density of [0, 50, 100]) {
+    const file = 'blotch.ashfox';
+    const source = `ashfox 1
+sprite blotched {
+  export material clay { ramp { mode = explicit; colors = [#500000, #a00000, #ff0000]; } }
+  export material moss { ramp { mode = explicit; colors = [#005000, #00a000, #00ff00]; } }
+  profile = ${profile};
+  canvas = (64px, 64px);
+  fill ground {
+    material = clay;
+    pattern blotch { density = ${density}%; scale = 8px; seed = ${seed}; to_material = moss; }
+  }
+}`;
+    const { masks, materials, item } = parseSpriteSource(source, file);
+    const built = compileSpriteDocument({ masks, materials, item: item! }, file);
+    assert.ok(built.ok);
+    const rgba = built.products[0]!.raster.rgba.copy();
+    let greenPixels = 0;
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (rgba[i + 1]! > rgba[i]!) greenPixels++;
+    }
+    if (density === 50) assert.ok(greenPixels > 0 && greenPixels < 4096);
+    else assert.equal(greenPixels, density === 0 ? 0 : 4096, `${profile} at ${density}%`);
+  }
+}
+
 // 3. Exported module tiles default to 64x64 and preserve roughness/metallic/normalStrength metadata.
 const tileModule = `ashfox 1
 module blocks {

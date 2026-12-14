@@ -2,7 +2,7 @@
 
 Use the CLI as a unified asset compiler and renderer: load any `.ashfox` source (model, sprite, sound, or structure); run `check` to inspect identifiers, declared outputs/previews, and quality audit scores; iterate live with `ashfox dev` (Three.js viewer + click-to-inspect `file:line:column` source refs); render declared `preview [name]` blocks with `render [--view <name>]`; build declared targets with `build`. Standalone `check`, `render`, and `build` also resolve built-in `"std/..."` imports automatically.
 
-For raw stdin and JSON memory graphs, LF, CRLF and CR line endings produce the same source revision, including in imported modules.
+To inspect a showcase example, open [Asset Studio](/assets/), select an asset and focus its Source, Specs or Use tab. Left and Right switch panels. Home and End jump to the first and last tabs.
 
 ## First render and check
 
@@ -23,6 +23,8 @@ with an ephemeral browser profile and removes that profile on normal cleanup.
 No implicit workspace or asset folder is created by single-asset `check` or `render`.
 
 ## In-memory inputs (stdin and JSON)
+
+For raw stdin and JSON memory graphs, LF, CRLF and CR line endings produce the same source revision, including in imported modules.
 
 `check` and `render` can read from memory without touching disk when using `--stdin` or `--input-json`:
 

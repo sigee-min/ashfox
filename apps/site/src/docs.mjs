@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { escapeHtml } from '@ashfox/internal-contracts';
-import { Marked } from 'marked';
+import { Marked, Renderer } from 'marked';
 import htmlEntities from './htmlEntities.json' with { type: 'json' };
 import { DOMAINS } from './studio/state.js';
 
@@ -25,6 +25,9 @@ const documentationMarkdown = (relativePath, routes) =>
     gfm: true,
     renderer: {
       ...inlineLiterals,
+      table(token) {
+        return `<div class="doc-table-scroll" tabindex="0">${Renderer.prototype.table.call(this, token)}</div>\n`;
+      },
       link(token) {
         if (!isSafeDestination(token.href)) return this.parser.parseInline(token.tokens);
         token.href = resolveDestination(token.href, relativePath, routes);
