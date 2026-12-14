@@ -1,3 +1,7 @@
+import { mock } from 'node:test';
+import { runHydrologyStage } from '../../src/compiler/world/compileWater';
+import { parseWorldSource } from '../../src/project/world';
+import { compileTestWorld } from '../support/world';
 import assert from 'node:assert/strict';
 import { gradeBridgeBankPairs } from '../../src/compiler/world/bridgeBanks';
 import { lockJunctionPlateaus } from '../../src/compiler/world/roadJunctions';
@@ -360,3 +364,88 @@ const testGradingFloodFloor = (): void => {
 };
 
 testGradingFloodFloor();
+
+const shore = (path: string, dense = false) =>
+  parseWorldSource(
+    `ashfox 1
+world shore {
+  terrain {
+    size = 64u; chunk_size = ${dense ? 8 : 32}u; chunk_quads = ${dense ? 128 : 32};
+    seed = 5; edge = ocean; sea_level = 0; hydrology { rivers = 0; lakes = false; }
+  }
+  region island { landform = continent; at = (0, 0); radius = 24; elevation = 8; climate = temperate; }
+  ${path}
+}`,
+    'shore.ashfox',
+  );
+
+const compileCountingFloors = (source: ReturnType<typeof shore>, expected: number) => {
+  const spy = mock.fn(computeFloodFloorGrid);
+  const getter = mock.getter(
+    require('../../src/compiler/world/hydroSite'),
+    'computeFloodFloorGrid',
+    () => spy,
+  );
+  try {
+    const product = compileTestWorld(source);
+    assert.equal(spy.mock.callCount(), expected);
+    return product;
+  } finally {
+    getter.mock.restore();
+  }
+};
+
+const compileWithReferenceFloor = (source: ReturnType<typeof shore>) => {
+  const stage = runHydrologyStage;
+  const eager: typeof stage = (unit, macro, relief) => {
+    const { hydro } = stage(unit, macro, relief);
+    const floodFloor = referenceFloodFloorGrid(
+      macro.heights,
+      hydro.waterLevel,
+      unit.terrain.seaLevel,
+      macro.gridSize,
+      macro.cellSize,
+    );
+    return { hydro, floodFloor };
+  };
+  const getter = mock.getter(
+    require('../../src/compiler/world/compileWater'),
+    'runHydrologyStage',
+    () => eager,
+  );
+  try {
+    return compileTestWorld(source);
+  } finally {
+    getter.mock.restore();
+  }
+};
+
+const testCivilFloodFloor = () => {
+  const endpoints = 'from = (-12, 0); to = (12, 0); width = 3; max_slope = 0.35; surface = dirt;';
+  for (const path of [
+    '',
+    `road lane { ${endpoints} }`,
+    `for i in 0..1 { road lane_\${i} { ${endpoints} } }`,
+    `route lane { kind = trail; ${endpoints} }`,
+  ]) {
+    const source = shore(path);
+    const expected = compileWithReferenceFloor(source);
+    const actual = compileCountingFloors(source, path ? 1 : 0);
+    assert.deepEqual(actual.heightfield, expected.heightfield);
+    assert.deepEqual(actual.water, expected.water);
+    assert.deepEqual(actual.roads, expected.roads);
+    assert.deepEqual(actual.bridges, expected.bridges);
+    const ocean = oceanSurface(source.terrain.seaLevel);
+    assert.ok(actual.heightfield.waterLevel.includes(Math.fround(ocean)));
+    if (path) {
+      assert.equal(actual.roads.length, 1);
+      assert.equal(actual.roads[0]!.points[0]![1], Math.fround(ocean + FLOOD_DATUM_CLEARANCE_M));
+    }
+  }
+};
+
+testCivilFloodFloor();
+
+const denseShore = compileCountingFloors(shore('', true), 0);
+assert.equal(denseShore.heightfield.gridSize, 1025);
+assert.ok(denseShore.heightfield.waterLevel.includes(Math.fround(oceanSurface(0))));

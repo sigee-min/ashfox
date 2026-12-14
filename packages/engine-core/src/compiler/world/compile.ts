@@ -182,7 +182,7 @@ const createVillageEnv = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: WorldHydrologyResult,
-  floodFloor: Float32Array,
+  protection: Pick<VillageTerrainEnv, 'floodFloor'>,
   lockedPads: Uint8Array,
   inputs: WorldCompileInputs,
 ) => {
@@ -200,7 +200,7 @@ const createVillageEnv = (
         : heights,
     riverMask: hydro.riverMask,
     waterLevel: hydro.waterLevel,
-    floodFloor,
+    ...protection,
     lockedPads,
     roadMask,
     roadSurface,
@@ -222,12 +222,12 @@ const compileSettlementAndRoadPass = (
   source: WorldSourceUnit,
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: WorldHydrologyResult,
-  floodFloor: Float32Array,
+  protection: Pick<VillageTerrainEnv, 'floodFloor'>,
   lockedPads: Uint8Array,
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights } = macro;
-  const terrain = createVillageEnv(source, macro, hydro, floodFloor, lockedPads, inputs);
+  const terrain = createVillageEnv(source, macro, hydro, protection, lockedPads, inputs);
   const { env, roadMask, roadSurface } = terrain;
   const defaultDressing = inputs.settings
     ? resolveSettings(inputs.settings).world.village.dressing
@@ -255,7 +255,7 @@ const compileSettlementAndRoadPass = (
     heights,
     roadMask,
     roadSurface,
-    { ...hydro, floodFloor },
+    { ...hydro, ...protection },
     gridSize,
     cellSize,
     inputs.file,
@@ -325,7 +325,7 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
 const compileLayoutFeatures = (
   source: WorldSourceUnit,
   hydro: WorldHydrologyResult,
-  floodFloor: Float32Array,
+  protection: Pick<VillageTerrainEnv, 'floodFloor'>,
   pass: ReturnType<typeof compileSettlementAndRoadPass>,
   inputs: WorldCompileInputs,
 ) => {
@@ -337,7 +337,7 @@ const compileLayoutFeatures = (
     lockedPads,
     roadSurface: pass.roadSurface,
     roadMask: pass.roadMask,
-    floodFloor,
+    ...protection,
     cavePass: pass.cavePass,
   });
   const { structures, catalogs } = serializeLayoutCatalogs(inputs);
@@ -388,10 +388,10 @@ const compileTerrainLayout = (
   inputs: WorldCompileInputs,
   highRelief: boolean,
 ) => {
-  const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
+  const { hydro, ...protection } = runHydrologyStage(source, macro, highRelief);
   const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
-  const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
-  const layout = compileLayoutFeatures(source, hydro, floodFloor, pass, inputs);
+  const pass = compileSettlementAndRoadPass(source, macro, hydro, protection, lockedPads, inputs);
+  const layout = compileLayoutFeatures(source, hydro, protection, pass, inputs);
   const { feat } = layout;
   const bioScatter = compileBiomesAndScatter(
     source,
