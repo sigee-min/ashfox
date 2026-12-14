@@ -253,7 +253,6 @@ const rotated3d = [makeObb('rot3d', [0, 10, 0], [6, 12, 4], 22.5, 35)];
 assertMatchesReference('rotated3d', rotated3d);
 
 // 5. Multi-part symmetric & angled fixture matches reference occupancy and breaks up boxiness
-// audit/calibration.test.ts and audit/profiles.test.ts cover the profile policy.
 const multiPart = [
   makeObb('torso', [0, 10, 0], [4, 6, 3]),
   makeObb('head', [0, 19, 0], [3, 3, 3]),
@@ -389,17 +388,17 @@ for (const fixture of [creature, asymmetricCreature, multiPart, rotated3d, flatP
 assert.equal(summarize(creature, 'north').frontSymmetryIoU, 1);
 assert.ok(summarize(asymmetricCreature, 'north').frontSymmetryIoU < 0.72);
 
-// Exercise the actual audit entry point so the declared compiled forward
-// direction cannot be lost between the model and form.balance.
+// Exercise the full path from compiled forward direction to form.balance.
 const texture = {
   ...createSceneProject().textures['texture-base']!,
   raster: { background: '#808080', backgroundAlpha: 255, canvasDetails: [] },
 };
 const face: CubeFace = { enabled: true, textureId: texture.id, uv: [0, 0, 16, 16] };
 const compiledCreature = (
-  obbs: readonly AuditObb[],
+  source: readonly AuditObb[],
   forward: ProjectForwardDirection,
 ): CompiledModel => {
+  const obbs = source.map((obb) => rotateObb(obb, forward));
   const nodes: CubeNode[] = obbs.map((obb) => ({
     id: obb.nodeId,
     name: obb.nodeId,
@@ -418,6 +417,7 @@ const compiledCreature = (
   const bones: BoneNode[] = [...parents].map((id) => ({
     id,
     name: id,
+    role: obbs.find((o) => o.parentId === id)?.jointRole ?? null,
     kind: 'bone',
     parentId: null,
     visible: true,
@@ -441,10 +441,7 @@ const compiledCreature = (
 };
 
 const formMetrics = (obbs: readonly AuditObb[], forward: ProjectForwardDirection) => {
-  const model = compiledCreature(
-    obbs.map((obb) => rotateObb(obb, forward)),
-    forward,
-  );
+  const model = compiledCreature(obbs, forward);
   const scene = analyzeSceneGeometry(model.scene, model.textures);
   const sil = analyzeSilhouettes(
     scene.obbs,
@@ -474,24 +471,26 @@ for (const direction of orientations) {
   );
 }
 
-// Craft proportions share this frame: the four segments span the lateral
-// axis, and the long haunch signals a quadruped with missing grounded feet.
+// A long haunch signals a quadruped with missing grounded feet.
+const plume = (id: string, center: Vec3, parentId: string): AuditObb => ({
+  ...makeObb(id, center, [2, 1, 1]),
+  parentId,
+  jointRole: 'wing',
+});
 const winged = [
-  { ...makeObb('haunch', [0, 10, 0], [3, 3, 6]), parentId: 'torso' },
-  { ...makeObb('plume_l1', [-7, 13, 0], [2, 1, 1]), parentId: 'wing_l' },
-  { ...makeObb('plume_l2', [-11, 16, 0], [2, 1, 1]), parentId: 'wing_l' },
-  { ...makeObb('plume_r1', [7, 13, 0], [2, 1, 1]), parentId: 'wing_r' },
-  { ...makeObb('plume_r2', [11, 16, 0], [2, 1, 1]), parentId: 'wing_r' },
+  { ...makeObb('haunch', [0, 10, 0], [3, 3, 6]), parentId: 'torso', jointRole: 'hips' as const },
+  plume('plume_l1', [-7, 13, 0], 'wing_l'),
+  plume('plume_l2', [-11, 16, 0], 'wing_l'),
+  plume('plume_r1', [7, 13, 0], 'wing_r'),
+  plume('plume_r2', [11, 16, 0], 'wing_r'),
 ];
 for (const direction of orientations) {
-  const model = compiledCreature(
-    winged.map((obb) => rotateObb(obb, direction)),
-    direction,
-  );
+  const model = compiledCreature(winged, direction);
   const scene = analyzeSceneGeometry(model.scene, model.textures);
   const report = evaluateCraftFloor('creature', model, scene);
   const span = report.checks.find((check) => check.id === 'craft.wingedProportions');
   const limbs = report.checks.find((check) => check.id === 'craft.limbCoherence');
+  assert.match(span?.summary ?? '', /Wingspan/);
   assert.equal(span?.passed, true, `${direction}: lateral wingspan`);
   assert.equal(limbs?.passed, false, `${direction}: forward depth expects four feet`);
 }

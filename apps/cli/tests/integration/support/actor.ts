@@ -7,7 +7,7 @@ export const BEDROCK_ACTOR_SOURCE = `ashfox 1
 model bedrock_actor {
   rig contract ActorRig {
     joint root { parent = none; role = root; channels = rotation; }
-    joint body { parent = root; role = torso; channels = rotation; }
+    joint body { parent = root; role = chest; channels = rotation; }
     joint head { parent = body; role = head; channels = rotation; }
     joint arm_l { parent = body; role=upper_limb;limb=arm;side=left; channels = rotation; }
     joint arm_r { parent = body; role=upper_limb;limb=arm;side=right; channels = rotation; }
@@ -29,7 +29,7 @@ model bedrock_actor {
   surface skin: ActorSkin {
     material = opaque;
     texture atlas {
-      density = 2;
+      density = 2; roughness = 0.72;
       background = bg; background_alpha = 255;
       palette { ${eyePalette}
         bg = #141820;
@@ -38,10 +38,10 @@ model bedrock_actor {
         gold = (#8c621c, #c9922c, #f0c254);
       }
       chart base box { fill = stone; roughness = 0.80; grain = soft; pattern border { paint = gold; width = 1px; edges = all; } pattern ao { strength = 0.35; radius = 0.6u; } }
-      chart torso box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
+      chart torso box { fill = body; grain = soft; pattern gradient { to = stone; axis = y; space = local; soft = 0.25; } pattern ao { strength = 0.35; radius = 0.6u; } }
       ${wideEyeStamp}
       chart head box { fill = gold; roughness = 0.32; metallic = 0.85; grain = none; ${eyeFace(2, 4)} }
-      chart arm box { fill = body; roughness = 0.72; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
+      chart arm box { fill = body; grain = soft; pattern gradient { to = gold; axis = y; space = local; soft = 0.25; } }
       grain soft { seed = 91; }
       tone painterly;
     }

@@ -223,7 +223,21 @@ const legColumnCount = (
   ).length;
 };
 
+const longWingedHaunch = (
+  bones: readonly BoneNode[],
+  scene: AuditSceneGeometry,
+  axes: ModelViewAxes,
+) => {
+  if (!bones.some((b) => b.role === 'wing')) return false;
+  const body = scene.obbs.filter(torso);
+  return (
+    body.some((o) => o.jointRole === 'hips') &&
+    axisSpan(body, axes.forward[0]) > 1.15 * axisSpan(body, axes.lateral[0])
+  );
+};
+
 const checkLimbCoherence = (
+  axes: ModelViewAxes,
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
   bones: readonly BoneNode[],
@@ -231,7 +245,10 @@ const checkLimbCoherence = (
   const ok = passCheck('craft.limbCoherence', 'Limb grounding and articulation coherent.');
   if (profile !== 'creature') return ok;
   const legBones = bones.filter((b) => b.role === 'upper_limb' && b.limb === 'leg');
-  const expectsQuad = legBones.length >= 4 || bones.some((b) => b.locomotion === 'quadruped');
+  const expectsQuad =
+    legBones.length >= 4 ||
+    bones.some((b) => b.locomotion === 'quadruped') ||
+    longWingedHaunch(bones, scene, axes);
   const groundedFeet = clusterGroundedFeet(scene.obbs);
   const shortLegs = legBones
     .filter((b) => legColumnCount(b.id, scene.obbs, groundedFeet, bones) < 2)
@@ -311,7 +328,7 @@ export const evaluateCraftFloor = (
     checkPrimitiveAppropriateness(profile, scene.obbs),
     checkEyePlacement(model, scene, profile, eyes),
     checkWingedProportions(profile, axes, scene, bones),
-    checkLimbCoherence(profile, scene, bones),
+    checkLimbCoherence(axes, profile, scene, bones),
     checkPbrHeadroom(raster.badPbrHeadroomTargets),
     checkSilhouetteLayers(profile, model, scene),
   ];

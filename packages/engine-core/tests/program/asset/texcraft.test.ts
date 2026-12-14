@@ -101,7 +101,7 @@ for (const mode of ['fur', 'wood', 'cloth', 'brushed']) {
   }
 }
 
-// A steel chart infers metallic texels only when all three scopes omit PBR properties.
+// A chart name cannot supply PBR. Every declaration scope can specify the finish.
 const steel = buildModel('none', false).replace(/\bbody\b/g, 'steel');
 const metallicPeak = (source: string): number => {
   const result = compileSingle(source);
@@ -116,7 +116,8 @@ const metallicPeak = (source: string): number => {
   return peak / 255;
 };
 
-assert.ok(metallicPeak(steel) > 0);
+assert.equal(metallicPeak(steel), 0);
+assert.equal(metallicPeak(buildModel('none', false)), 0);
 for (const [scope, diagnostic] of [
   ['material', 'asset.invalid-property'],
   ['header', 'asset.texture.unknown-property'],
@@ -131,6 +132,9 @@ for (const [scope, diagnostic] of [
     const start = scope === 'header' ? 'texture tex {' : 'fill = coat;';
     return steel.replace(start, `${start} ${setting}`);
   };
+  const finish = withProperty('metallic = 0.8;');
+  assert.ok(metallicPeak(finish) > 0, scope);
+  assert.equal(metallicPeak(finish.replace(/\bsteel\b/g, 'custom')), metallicPeak(finish), scope);
   for (const key of [
     'roughness',
     'metallic',

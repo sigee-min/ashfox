@@ -74,7 +74,7 @@ const verifyDiamondSnapshots = (directory: string): void => {
   try {
     const before = readSnapshot(entry);
     // Canonical configuration and source bytes including the standard index and camera and look presets.
-    assert.equal(before.hash, 'deddd662a7c48b9d1b84d5c08f1f2e459c393663fee40f1242faae93d867c35f');
+    assert.equal(before.hash, 'ee051d4a913e9b1941107c346675b5b0882a18117663fd06cafc7a98d680a711');
     assert.deepEqual(
       before.files,
       expectedInspected.map((file) => ({
