@@ -1,6 +1,6 @@
 import { entryKey } from './checks';
 import type { AssetProfile } from '../assets/contract';
-import { assetProfileId, buildAssetProfile } from '../assets/assetProfile';
+import { assetProfileId, buildAssetProfile, FootprintBudget } from '../assets/assetProfile';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { CameraResolver } from '../camera/resolve';
@@ -233,6 +233,7 @@ const pushModelProducts = (
   const { filesByPath, originPaths, damageStates } = expanded;
   const { workspace } = checkedProducts;
   const { modelSources, readLookDesign, readLook } = modelInputs(expanded, workspace);
+  const budget = new FootprintBudget();
   for (const result of checkedProducts.products) {
     const { entry, traits } = result;
     const key = entryKey(entry);
@@ -250,7 +251,7 @@ const pushModelProducts = (
     );
     if (placement.failure) return placement.failure;
     const { parts, hooks, telemetry } = placement;
-    const geometry = { kind: 'model', parts } as const;
+    const geometry = { kind: 'model', parts, file: sourcePath, budget } as const;
     const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
     const views = resolveCameraViews(cameraResolver, 'model', look, result.previews, sourcePath);
     const declarations = attachPreviewCameras(

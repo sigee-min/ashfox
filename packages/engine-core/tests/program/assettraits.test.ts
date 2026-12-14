@@ -4,7 +4,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ASHFOX_WORKSPACE_VERSION, pickAsset, type AssetCandidate } from '../../src';
-import { buildAssetProfile, createPropMeasure } from '../../src/compiler/assets/assetProfile';
+import {
+  buildAssetProfile,
+  createPropMeasure,
+  FootprintBudget,
+} from '../../src/compiler/assets/assetProfile';
 import { DEFAULT_TRAITS, LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure/parse';
@@ -15,7 +19,7 @@ const metal = 'std/core/material/metal';
 const std = new Map([
   [metal, readFileSync(resolve(__dirname, '../../../', virtualLibraryLogicalPath(metal)), 'utf8')],
 ]);
-const compile = (source: string, name: string, packageName = 'demo') => {
+const compileResult = (source: string, name: string, packageName = 'demo') => {
   const path = (name === 'sample' ? 'structures/' : 'models/') + name + '.ashfox';
   const config = JSON.stringify({
     format: 'ashfox-workspace',
@@ -39,7 +43,10 @@ const compile = (source: string, name: string, packageName = 'demo') => {
     build: { directory: 'dist/build' },
     exports: [],
   });
-  const result = compileDirectoryWorkspace(config, [{ path: 'assets/' + path, source }], std);
+  return compileDirectoryWorkspace(config, [{ path: 'assets/' + path, source }], std);
+};
+const compile = (source: string, name: string, packageName = 'demo') => {
+  const result = compileResult(source, name, packageName);
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
   const product = result.products[0]!;
   assert.ok(product.kind === 'model' || product.kind === 'structure');
@@ -407,3 +414,79 @@ try {
 } finally {
   budgetSpy.mock.restore();
 }
+
+// Exercise inflation after UV sizing and retain the authored source path.
+for (const inflate of [3000000, 9000000]) {
+  const inflated = source.replace(
+    'cube foot{',
+    `cube foot{rotation=(0,45deg,0);inflate=${inflate}u;`,
+  );
+  const result = compileResult(inflated, 'village_lantern');
+  assert.ok(!result.ok);
+  assert.deepEqual(
+    result.diagnostics.map(({ code, file }) => [code, file]),
+    [['source.budget', 'assets/models/village_lantern.ashfox']],
+  );
+}
+
+type Vertices = (typeof parts)[number]['vertices'];
+const footprint = (...sets: Vertices[]) =>
+  buildAssetProfile(
+    'test',
+    DEFAULT_TRAITS,
+    {
+      kind: 'model',
+      budget: new FootprintBudget(),
+      file: 'test.ashfox',
+      parts: sets.map((vertices) => ({ ...parts[0]!, vertices })),
+    },
+    undefined,
+  ).footprint;
+const kite = (rows: number, offset = 0): Vertices => [
+  [0, 0, offset],
+  [-1, 0, offset + rows / 2],
+  [0, 0, offset + rows],
+  [1, 0, offset + rows / 2],
+  [0, 1, offset],
+  [0, 1, offset + rows],
+];
+const far = 1_000_000_000;
+const cells = (positions: number[]) => topProfile(positions).footprint;
+assert.deepEqual(cells([0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0]), []);
+assert.deepEqual(cells([0, 0, 0, 2, 0, 0, 2, 0, far, 0, 0, far]), [[0, 0, 2, far]]);
+assert.deepEqual(cells([0, 0, 0, 0.5, 0, far, 1, 0, 0, 0, 0, 0]), [[0, 0, 1, far]]);
+const edge = 1 + 1e-9;
+assert.deepEqual(cells([0, 0, 0, 3, 0, 0, 1, 0, edge, 0, 0, 0]), [[0, 0, 3, 1]]);
+assert.deepEqual(wideDiamond.footprint, [
+  [-1, -3, 1, -2],
+  [-1, 2, 1, 3],
+  [-2, -2, 2, -1],
+  [-2, 1, 2, 2],
+  [-3, -1, 3, 1],
+]);
+
+// Six vertices plus one row and one possible run consume eight units per strip.
+const limit = 524288;
+assert.deepEqual(footprint(kite(limit)), [[-1, 0, 1, limit]]);
+const floor = Math.floor;
+let floors = 0;
+try {
+  Math.floor = (value) => {
+    floors++;
+    return floor(value);
+  };
+  assert.deepEqual(footprint(kite(6, -far)), [[-1, -far, 1, 6 - far]]);
+  assert.equal(floors, 2 + 6, 'two lower bounds and one left edge per affected row');
+  floors = 0;
+  assert.throws(() => footprint(kite(limit + 1)), /Asset footprint budget exceeded/);
+  assert.equal(floors, 2);
+  floors = 0;
+  assert.throws(
+    () => footprint(kite(limit / 2), kite(limit / 2 + 1)),
+    /Asset footprint budget exceeded/,
+  );
+  assert.equal(floors, 4, 'both parts reserved before any strip scan');
+} finally {
+  Math.floor = floor;
+}
+assert.throws(() => footprint(kite(8, 2 ** 54)), /safe grid coordinates/);
