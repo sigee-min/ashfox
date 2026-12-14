@@ -6,6 +6,28 @@
             public Mesh mesh;
             public MeshFilter filter;
             public bool dynamic;
+            private Transform[] bones;
+            private Matrix4x4[] pose;
+
+            // A fixed renderer AABB can contain many poses. Cache the rig per mesh
+            // so sampling animation does not allocate a new bones array each frame.
+            public bool RefreshPose(SkinnedMeshRenderer skin)
+            {
+                if (bones == null || mesh != skin.sharedMesh)
+                {
+                    bones = skin.bones;
+                    pose = new Matrix4x4[bones.Length];
+                }
+                bool changed = false;
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    var current = bones[i] == null ? default(Matrix4x4) : bones[i].localToWorldMatrix;
+                    if (pose[i].Equals(current)) continue;
+                    pose[i] = current;
+                    changed = true;
+                }
+                return changed;
+            }
         }
         private readonly Dictionary<Renderer, Caster> _casters = new Dictionary<Renderer, Caster>();
         private readonly List<Renderer> _removed = new List<Renderer>();
@@ -47,9 +69,11 @@
                     r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off;
                 Bounds? next = live ? GltfBounds(r.bounds) : (Bounds?)null;
                 var mesh = caster.filter != null ? caster.filter.sharedMesh : (r as SkinnedMeshRenderer)?.sharedMesh;
-                if (next.Equals(caster.previous) && (!live ||
+                bool poseChanged = live && r is SkinnedMeshRenderer skin && caster.RefreshPose(skin);
+                if (!poseChanged && next.Equals(caster.previous) && (!live ||
                     (caster.matrix.Equals(r.localToWorldMatrix) && mesh == caster.mesh))) continue;
-                if (caster.previous.HasValue) _schedule.Invalidate(caster.previous.Value, _shadowFrame, !caster.dynamic);
+                if (caster.previous.HasValue && !next.Equals(caster.previous))
+                    _schedule.Invalidate(caster.previous.Value, _shadowFrame, !caster.dynamic);
                 if (live)
                 {
                     caster.matrix = r.localToWorldMatrix;

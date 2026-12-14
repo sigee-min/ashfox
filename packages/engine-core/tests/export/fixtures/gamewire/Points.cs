@@ -37,6 +37,34 @@ internal static class Points
         for (int i = 0; i < 12; i++) world.UpdatePoints(Vector3.zero);
     }
 
+    static void StationaryPose()
+    {
+        using var world = World(-2, 2);
+        var actor = new GameObject("actor").AddComponent<SkinnedMeshRenderer>();
+        actor.shadowCastingMode = ShadowCastingMode.On;
+        actor.sharedMesh = new Mesh { subMeshCount = 1 };
+        actor.sharedMaterial = new Material(Shader.Find("Opaque"));
+        var bone = new GameObject("arm").transform;
+        bone.SetParent(actor.transform, false);
+        actor.bones = new[] { actor.transform, bone };
+        world.TrackCaster(actor, true);
+        Warm(world);
+
+        var bounds = actor.bounds;
+        var root = actor.localToWorldMatrix;
+        int before = Graphics.submissions;
+        world.UpdatePoints(Vector3.zero);
+        Check(Graphics.submissions == before, "resting skeleton reuses baked faces");
+        bone.localPosition = new Vector3(0, .25f, 0);
+        Check(actor.bounds.Equals(bounds) && actor.localToWorldMatrix.Equals(root), "only the bone moved");
+        CommandBuffer.draws.Clear();
+        world.UpdatePoints(Vector3.zero);
+        Check(Graphics.submissions == before + 2 && CommandBuffer.draws.Count == 2,
+            "pose change redraws one affected face per cube");
+        world.UpdatePoints(Vector3.zero);
+        Check(Graphics.submissions == before + 2, "unchanged pose reuses refreshed faces");
+    }
+
     static void RanksAndDespawn()
     {
         using var world = World(-2, 2);
@@ -121,6 +149,7 @@ internal static class Points
 
     internal static void Verify()
     {
+        StationaryPose();
         RanksAndDespawn();
         Unload();
         Isolation(false);
