@@ -121,6 +121,8 @@ export interface PlannedPlacementEntry {
 export type GameplayAnchor =
   StreetObstacleShape | { readonly kind: 'point'; readonly at: Xz; readonly radius: number };
 
+export type RoadCoreLock = ArrayLike<number>;
+
 export type BuildingMask = Readonly<Record<number, number | undefined>>;
 
 export interface PlannedVillage {

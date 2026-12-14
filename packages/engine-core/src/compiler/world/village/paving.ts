@@ -9,6 +9,7 @@ import type { WorldCompiledLane } from '../contract';
 import {
   gridCellIndex,
   type BuildingMask,
+  type RoadCoreLock,
   type PlannedVillage,
   type VillageTerrainEnv,
 } from './contract';
@@ -179,7 +180,7 @@ const captureRoadwayCells = (env: VillageTerrainEnv, bounds: PavingGridBounds): 
 const restoreRoadwayCells = (
   env: VillageTerrainEnv,
   snapshot: RoadwaySnapshot,
-  lock?: Uint8Array,
+  lock?: RoadCoreLock,
 ): void => {
   const { indices, masks, surfaces } = snapshot;
   for (let i = 0; i < indices.length; i += 1) {
@@ -198,7 +199,7 @@ export const keepRoadway = (
   env: VillageTerrainEnv,
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
-): { readonly restore: (lock?: Uint8Array) => void } => {
+): { readonly restore: (lock?: RoadCoreLock) => void } => {
   const bounds = settlementPavingBounds(env, village, lanes);
   if (!bounds) return { restore: () => undefined };
   const snapshot = captureRoadwayCells(env, bounds);

@@ -10,6 +10,7 @@ import {
   buildRoadCoreLock,
   prepareLaneGrade,
 } from '../../src/compiler/world/village/curbing';
+import { prepareVillageSurfaces } from '../../src/compiler/world/village/orchestrate';
 import { compileVillageLanes } from '../../src/compiler/world/village/lanes';
 import {
   ASPHALT_SURFACE,
@@ -279,7 +280,7 @@ const voxelBoxAvgAt = (env: VillageTerrainEnv, wx: number, wz: number): number =
 const assertMaskHeightsUnchanged = (
   before: Float32Array,
   after: Float32Array,
-  mask: Uint8Array,
+  mask: ArrayLike<number>,
   label: string,
 ): void => {
   let lockedCount = 0;
@@ -414,5 +415,58 @@ const gradeReads = (n: number, slope: boolean) => {
   return first;
 };
 for (const slope of [false, true]) assert.ok(gradeReads(128, slope) < 2.2 * gradeReads(64, slope));
+
+const verifyRoadLockPass = (count: number, withRoads: boolean): void => {
+  const env = makeEnv(257, 256);
+  const fixtures = Array.from({ length: count }, (_, i) => {
+    const x = (i - (count - 1) / 2) * 48;
+    const fixture = makeFixtureVillage(i % 2 ? 'modern_urban' : 'medieval_town', x, 0);
+    const village = { ...fixture.village, name: 'town_' + i };
+    return { ...fixture, village };
+  });
+  const planned = new Map(fixtures.map(({ village }) => [village.name, village]));
+  const settlements = fixtures.map(({ village, lanes }) => ({
+    ...village,
+    padElevation: village.plazaElevation,
+    placements: village.entries.map((entry) => entry.placement),
+    village: { ...village, lanes, plinths: [], props: [], exclusionMasks: [] },
+  }));
+
+  let visits = 0;
+  const roads = fixtures
+    .flatMap(({ roads }) => (withRoads ? roads : []))
+    .map((road) => ({
+      ...road,
+      points: new Proxy(road.points, {
+        get(points, key) {
+          if (typeof key === 'string' && /^\d+$/.test(key)) visits++;
+          return Reflect.get(points, key);
+        },
+      }),
+    }));
+  const samples = roads.reduce((total, road) => total + road.points.length, 0);
+
+  // Observe full-grid byte masks only during the synchronous surface pass.
+  const original = Uint8Array;
+  let grids = 0;
+  globalThis.Uint8Array = new Proxy(original, {
+    construct(target, args) {
+      if (args[0] === env.heights.length) grids++;
+      return Reflect.construct(target, args);
+    },
+  });
+  try {
+    prepareVillageSurfaces(settlements, planned, env, roads);
+  } finally {
+    globalThis.Uint8Array = original;
+  }
+  assert.equal(grids, withRoads ? 1 : 0, count + ' villages share a single nonempty grid');
+  assert.equal(visits, samples, 'each road point is read exactly once per pass');
+};
+
+for (const count of [2, 4]) {
+  verifyRoadLockPass(count, true);
+  verifyRoadLockPass(count, false);
+}
 
 console.log('worldpaving: ok');

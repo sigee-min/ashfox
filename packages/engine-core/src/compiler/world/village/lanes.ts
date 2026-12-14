@@ -1,4 +1,4 @@
-import type { WorldCompiledLane, WorldCompiledRoad, WorldVillageExclusionMask } from '../contract';
+import type { WorldCompiledLane, WorldVillageExclusionMask } from '../contract';
 import { indexStreetPoints, buildDoorWaypoints, doorObstructions } from './doorConnections';
 import { sampleGridBilinear } from '../noise';
 import {
@@ -8,6 +8,7 @@ import {
   type PlannedVillage,
   type StreetEdge,
   type BuildingMask,
+  type RoadCoreLock,
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
@@ -15,7 +16,6 @@ import {
   bakeEntryForecourt,
   bakeLaneCurbBorders,
   bakePlazaSurface,
-  buildRoadCoreLock,
   prepareLaneGrade,
 } from './curbing';
 import { buildVillageFootprintMask, sealPlacementPads } from './padSeal';
@@ -37,7 +37,7 @@ const resolveLockedStripElevs = (
   env: VillageTerrainEnv,
   endY: number | undefined,
   buildingsMask: BuildingMask | undefined,
-  roadCoreLock: Uint8Array | undefined,
+  roadCoreLock: RoadCoreLock | undefined,
 ): (number | null)[] =>
   Array.from({ length: pts.length }, (_, i) => {
     const p = pts[i]!;
@@ -63,7 +63,7 @@ const smoothAndClampStripElevations = (
   env: VillageTerrainEnv,
   endY?: number,
   buildingsMask?: BuildingMask,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): number[] => {
   const locked = resolveLockedStripElevs(pts, env, endY, buildingsMask, roadCoreLock);
   const rawH = Array.from(
@@ -89,7 +89,7 @@ const paintStripIdx = (
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
   bestDist: Map<number, number>,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): void => {
   if (isWetCell(env, idx) || buildingsMask[idx]) return;
   if (!roadCoreLock?.[idx] && dist < (bestDist.get(idx) ?? Infinity)) {
@@ -112,7 +112,7 @@ const paintStripSegment = (
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
   bestDist: Map<number, number>,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): void => {
   rasterizePavingSegment(env, prev[0], zOf(prev), cur[0], zOf(cur), halfW, (innerW) => ({
     minDistance: 0,
@@ -138,7 +138,7 @@ const paintStreetStrip = (
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
   endY?: number,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): number[] => {
   const halfW = width * 0.5;
 
@@ -343,7 +343,7 @@ const gradeAllLanesSimultaneously = (
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): void => {
   const grades = lanes.map((lane) =>
     prepareLaneGrade(lane.points, env, buildingsMask, roadCoreLock),
@@ -360,9 +360,8 @@ export const reassertVillagePlazaSurface = (
   village: PlannedVillage,
   lanes: readonly WorldCompiledLane[],
   env: VillageTerrainEnv,
-  roads: readonly WorldCompiledRoad[] = [],
+  roadCoreLock: RoadCoreLock,
 ): void => {
-  const roadCoreLock = buildRoadCoreLock(roads, env);
   const mask = buildVillageFootprintMask(village, env);
   const authoredRoadway =
     village.regime === 'modern_urban' ? undefined : keepRoadway(env, village, lanes);

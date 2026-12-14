@@ -181,12 +181,13 @@ const verifyPaint = (n: number) => {
     placement: { ...base.placement, alias: 'house0', role: 'inn' as const },
   };
   const reference = makeEnv(129, 128);
-  reassertVillagePlazaSurface({ ...village, entries }, [...paths, missing], reference);
+  reassertVillagePlazaSurface({ ...village, entries }, [...paths, missing], reference, []);
   aliases = 0;
   reassertVillagePlazaSurface(
     { ...village, entries: [...entries, duplicate] },
     [...paths, missing],
     env,
+    [],
   );
   assert.ok(aliases >= n && aliases <= 3 * n, 'linear alias reads including pad and mask passes');
   assert.equal(env.roadSurface[gridCellIndex(env, -28, 20)], GRAVEL_SURFACE);
