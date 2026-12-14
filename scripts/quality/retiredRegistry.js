@@ -4,7 +4,7 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
-  // #2150: declarations own presets, material response and solver roles.
+  'ARMOR_PIECE_RIG_NAME',
   ...['LOOK_PRESET_IDS', 'CAMERA_PRESET_IDS', 'WATER_PRESET_IDS', 'DEFAULT_LOOK_PRESET'],
   ...['AMBIENCE_PRESET_IDS', 'AMBIENT_PRESET_IDS', 'AMBIENT_PRESET_RULES', 'WORLD_WEATHER_PRESETS'],
   ...['resolveRolePbrDefaults', 'GAIT_DEFAULT_IDS', 'DEATH_COLLAPSE_RE', 'HAND_BONE_RE'],

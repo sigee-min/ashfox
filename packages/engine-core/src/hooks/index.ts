@@ -3,7 +3,6 @@ export { parseHooksSource, type HookParseOptions } from './parse';
 export {
   ARMOR_MIN_CLEARANCE_U,
   ARMOR_PIECE_META_SCHEMA_ID,
-  ARMOR_PIECE_RIG_NAME,
   isArmorPieceMetaSchema,
   validateArmorClearance,
   type ArmorValidationIssue,

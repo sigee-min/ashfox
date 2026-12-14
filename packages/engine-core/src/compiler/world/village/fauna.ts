@@ -27,7 +27,7 @@ interface AnimalYard {
   readonly accepts: (x: number, z: number) => boolean;
 }
 
-const DAYLIGHT: readonly WorldTimeStage[] = ['dawn', 'noon', 'golden_hour'];
+export const DAYLIGHT: readonly WorldTimeStage[] = ['dawn', 'noon', 'golden_hour'];
 const CHICKENS = 4;
 const HEN_RANGE_M = 5;
 /** Cottage gardens that keep hens too. */

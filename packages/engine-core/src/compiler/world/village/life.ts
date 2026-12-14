@@ -12,7 +12,7 @@ import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
 import type { WorldLightEnclosure, WorldLivingState } from '../contractWorldEnv';
 import { collectAmbientEmitters, type LitBuilding } from './ambient';
-import { planAnimals } from './fauna';
+import { DAYLIGHT, planAnimals } from './fauna';
 import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
 import { planResidents } from './residents';
 import { planVehicles } from './vehicles';
@@ -42,7 +42,7 @@ const birdsOver = (
       center: [round2(x), round2(tallest.roofY + FLOCK_CLEARANCE_M), round2(z)],
       radius: round2(Math.min(26, Math.max(10, s.radius * 0.4))),
       count: Math.min(14, 5 + Math.floor(buildings.length / 2)),
-      stages: ['dawn', 'noon', 'golden_hour'],
+      stages: DAYLIGHT,
     },
   ];
 };

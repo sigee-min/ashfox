@@ -7,7 +7,11 @@ import {
   type WorldAmbientPreset,
 } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import type { WetnessController, WorldPrecipKind } from '../../spec/wetness';
+import {
+  weatherSnowTarget,
+  type WetnessController,
+  type WorldPrecipKind,
+} from '../../spec/wetness';
 import { threeAdapter } from './adapter';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
@@ -274,13 +278,19 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
 
   setProfile(row: AshfoxWorldWeatherPreset): void {
     const { precipKind, precipPreset } = row;
+    const response = weatherResponse(row);
+    this.wetness.setTargetRain(
+      response?.wetness ?? 0,
+      precipKind === 'rain' ? (row.precipIntensity ?? 1) : 0,
+    );
+    this.wetness.setTargetSnow(weatherSnowTarget(row));
     if (precipKind === 'none') return;
     if (precipPreset === null) this.disabled.add(precipKind);
     else this.disabled.delete(precipKind);
     const effect = precipPreset ? this.presets?.[precipPreset] : undefined;
     if (this.effects[precipKind] !== effect) this.appliedKind = '';
     this.effects[precipKind] = effect;
-    const impact = weatherResponse(row)?.impact;
+    const impact = response?.impact;
     this.impacts[precipKind] = impact ? this.presets?.[impact] : null;
   }
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void {

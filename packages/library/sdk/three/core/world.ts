@@ -1,12 +1,6 @@
 import * as THREE from 'three';
 import { ASHFOX_WATER_COMPOSITE_LAYER, WORLD_WATER_DEFAULT_SETTINGS } from '../../spec/water';
-import {
-  DEFAULT_WETNESS_STATE,
-  WETNESS_DYNAMICS,
-  WetnessController,
-  weatherRainTarget,
-  weatherSnowTarget,
-} from '../../spec/wetness';
+import { DEFAULT_WETNESS_STATE, WETNESS_DYNAMICS, WetnessController } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { threeAdapter } from './adapter';
 import { applyWorldLens, setWorldCamera, readWorldQuality } from './worldIntent';
@@ -547,11 +541,6 @@ function createWorldHandle(
       activeProfile = hit;
       weatherVfx.setProfile(hit);
       floraEnvironment.windSpeed = hit.windSpeed;
-      wetness.setTargetRain(
-        weatherRainTarget(hit),
-        hit.precipKind === 'rain' ? (hit.precipIntensity ?? 1) : 0,
-      );
-      wetness.setTargetSnow(weatherSnowTarget(hit));
       windVec.x = floraEnvironment.windSpeed * 0.82;
       windVec.z = floraEnvironment.windSpeed * 0.57;
       atmosphere?.syncWetness();

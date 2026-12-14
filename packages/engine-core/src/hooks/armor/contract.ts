@@ -1,6 +1,5 @@
 export const ARMOR_MIN_CLEARANCE_U = 0.25;
 export const ARMOR_PIECE_META_SCHEMA_ID = 'std.ArmorPieceMeta';
-export const ARMOR_PIECE_RIG_NAME = 'ArmorPieceRig';
 
 export interface ArmorValidationIssue {
   readonly code: 'armor.unsupported-slot' | 'armor.rig-mismatch' | 'armor.clearance-violation';

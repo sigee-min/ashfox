@@ -1,8 +1,4 @@
-import {
-  ARMOR_PIECE_RIG_NAME,
-  isArmorPieceMetaSchema,
-  validateArmorClearance,
-} from '../../../hooks/armor/contract';
+import { isArmorPieceMetaSchema, validateArmorClearance } from '../../../hooks/armor/contract';
 import type { HookMetaDecl } from '../../../hooks/contract';
 import { parseHooksSource } from '../../../hooks/parse';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
@@ -237,7 +233,11 @@ const checkRootArmorMetas = (
   hostRig: TypedRigContract,
   checks: ArmorChecks,
 ): void => {
-  if (hostRig.symbol.name === ARMOR_PIECE_RIG_NAME) return;
+  if (
+    hostRig.anchors.mount &&
+    !Object.values(hostRig.sockets).some(({ contract }) => contract.socketRole === 'armor')
+  )
+    return;
   const hostRigName = hostRig.symbol.name;
   const { metas, pending, out } = checks;
   for (const meta of metas) {
