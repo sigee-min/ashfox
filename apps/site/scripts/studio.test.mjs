@@ -36,6 +36,10 @@ const { applyRenderedThumbnails } = require(
   path.join(repoRoot, 'scripts/landing/build/catalog.js'),
 );
 const { buildThumbItems } = require(path.join(repoRoot, 'scripts/landing/build/thumbs.js'));
+const snippetsFor = (entry) =>
+  Object.fromEntries(
+    buildUseSnippets(entry, 'en', {}, 'https://example.test/agent.md').map((s) => [s.id, s.code]),
+  );
 const builtCatalog = JSON.parse(
   readFileSync(path.join(repoRoot, 'dist/landing/catalog.json'), 'utf8'),
 );
@@ -103,30 +107,20 @@ const builtCatalog = JSON.parse(
 }
 
 {
-  for (const [file, name] of [
-    ['AssetInstances.cs', 'LoadWorldFromStreamingAssets'],
-    ['WorldQueries.cs', 'ChunksInRadius'],
-  ]) {
-    const unitySdk = readFileSync(
-      path.join(repoRoot, 'packages/library/sdk/unity/core', file),
-      'utf8',
-    );
-    assert.ok(unitySdk.includes(name), `Unity SDK exposes ${name}`);
-  }
-  for (const [file, name] of [
-    ['manifest_and_stream.gd', 'func load_world('],
-    ['world_chunks.gd', 'func chunks_in_radius('],
+  for (const [sdk, file, name] of [
+    ['unity', 'AssetInstances.cs', 'LoadWorldFromStreamingAssets'],
+    ['unity', 'WorldQueries.cs', 'ChunksInRadius'],
+    ['godot', 'manifest_and_stream.gd', 'func load_world('],
+    ['godot', 'world_chunks.gd', 'func chunks_in_radius('],
   ]) {
     const source = readFileSync(
-      path.join(repoRoot, 'packages/library/sdk/godot/core', file),
+      path.join(repoRoot, 'packages/library/sdk', sdk, 'core', file),
       'utf8',
     );
-    assert.ok(source.includes(name), `Godot SDK exposes ${name}`);
+    assert.ok(source.includes(name), `${sdk} SDK exposes ${name}`);
   }
-  const copy = {};
   for (const entry of builtCatalog) {
-    const all = buildUseSnippets(entry, 'en', copy, 'https://example.test/agent.md');
-    const snippets = Object.fromEntries(all.map((s) => [s.id, s.code]));
+    const snippets = snippetsFor(entry);
     const file = catalogFilePath(entry);
     const basename = file.slice(file.lastIndexOf('/') + 1);
     assert.equal(
@@ -136,6 +130,8 @@ const builtCatalog = JSON.parse(
     );
     if (entry.domain === 'world') {
       assert.ok(file.endsWith('.world.json'), entry.id);
+      assert.ok(snippets.three.includes(`runtime.loadWorld('${entry.outputHref}')`));
+      assert.doesNotMatch(snippets.three, /GLTFLoader/u);
       assert.ok(snippets.unity.includes(`LoadWorldFromStreamingAssets("${file}")`), entry.id);
       assert.ok(!snippets.unity.includes('GltfImport'), `${entry.id} manifest is not glTF`);
       assert.ok(snippets.godot.includes(`load_world("res://assets/${file}")`), entry.id);
@@ -155,30 +151,33 @@ const builtCatalog = JSON.parse(
 
 // Godot GLB playback belongs to the imported scene and requires both a player and its clip.
 {
-  const godot = (animation) =>
-    buildUseSnippets(
-      { domain: 'model', outputHref: '/media/catalog/model.glb', ...animation },
-      'en',
-      {},
-      'https://example.test/agent.md',
-    ).find((snippet) => snippet.id === 'godot').code;
-  const staticCode = godot({});
-  assert.ok(staticCode.endsWith('\tvar instance := scene.instantiate()\n\tadd_child(instance)'));
-  assert.doesNotMatch(staticCode, /AnimationPlayer|\.play\(/u);
-  for (const [animation, clip] of [
-    [{ motions: ['walk'], meta: { clips: ['idle'] } }, 'walk'],
-    [{ motions: [], meta: { clips: ['idle'] } }, 'idle'],
-  ]) {
+  const model = { domain: 'model', outputHref: '/media/catalog/model.glb' };
+  const { godot, three } = snippetsFor(model);
+  assert.ok(godot.endsWith('\tvar instance := scene.instantiate()\n\tadd_child(instance)'));
+  assert.doesNotMatch(godot + three, /AnimationPlayer|AnimationMixer|\.play\(/u);
+  for (const motions of [undefined, [], ['walk']]) {
+    for (const meta of [undefined, { clips: [] }]) {
+      const code = snippetsFor({ ...model, motions, meta });
+      assert.equal(code.godot, godot);
+      assert.equal(code.three, three);
+    }
+    const code = snippetsFor({ ...model, motions, meta: { clips: ['idle'] } });
+    assert.match(code.three, /c\.name === "idle"/u);
+    assert.match(code.three, /mixer\.clipAction\(clip\)\.play\(\)/u);
     assert.equal(
-      godot(animation),
+      code.godot,
       [
-        staticCode,
+        godot,
         '\tvar player := instance.find_child("AnimationPlayer", true, false) as AnimationPlayer',
-        `\tif player != null and player.has_animation("${clip}"):`,
-        `\t\tplayer.play("${clip}")`,
+        '\tif player != null and player.has_animation("idle"):',
+        '\t\tplayer.play("idle")',
       ].join('\n'),
     );
   }
+  assert.doesNotMatch(
+    readFileSync(path.join(siteRoot, 'src/studio/snippets.js'), 'utf8'),
+    /entry\.motions/u,
+  );
 }
 
 {
@@ -331,7 +330,7 @@ const builtCatalog = JSON.parse(
       `${record.id} must not emit duplicate previewHref`,
     );
     assert.equal(record.meta?.vista, undefined, `${record.id} must not emit legacy meta.vista`);
-    if (['model', 'structure', 'vfx', 'world'].includes(record.domain) && record.thumbHref) {
+    if (is3dDomain(record.domain) && record.thumbHref) {
       assert.doesNotMatch(
         record.thumbHref,
         /\.svg(?:\?|$)/iu,

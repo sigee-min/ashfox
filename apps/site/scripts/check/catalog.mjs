@@ -3,7 +3,7 @@ import path from 'node:path';
 import landingCatalog from '../../../../scripts/landing/catalog.js';
 import { exists, walk } from './fs.mjs';
 
-import { DOMAINS } from '../../src/studio/state.js';
+import { DOMAIN_IDS, is3dDomain } from '../../../../scripts/landing/domains.js';
 const { ASSET_CATALOG } = landingCatalog;
 
 const VALID_STD_DOMAINS = new Set([
@@ -28,6 +28,10 @@ const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersi
 };
 
 const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures) => {
+  if (!DOMAIN_IDS.includes(entry.domain)) {
+    failures.push(`Unknown gallery domain: ${entry.domain}`);
+    return;
+  }
   actualDomainCounts[entry.domain] = (actualDomainCounts[entry.domain] || 0) + 1;
   const checks = [
     verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output'),
@@ -42,10 +46,7 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
     failures.push(`Retired duplicate motions field present in catalog entry: ${entry.id}`);
   }
   if (entry.thumbHref) {
-    if (
-      ['model', 'structure', 'vfx', 'world'].includes(entry.domain) &&
-      /\.svg(?:\?|$)/iu.test(entry.thumbHref)
-    ) {
+    if (is3dDomain(entry.domain) && /\.svg(?:\?|$)/iu.test(entry.thumbHref)) {
       failures.push(`Retired SVG fallback thumbnail present for 3D entry: ${entry.id}`);
     }
     checks.push(verifyCatalogHref(outputRoot, failures, entry.thumbHref, 'thumbnail'));
@@ -57,11 +58,7 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
     checks.push(verifyCatalogHref(outputRoot, failures, entry.alternateWaveHref, 'alternateWave'));
   }
   await Promise.all(checks);
-  if (
-    process.env.ASHFOX_BUILD_THUMBS === '1' &&
-    ['model', 'structure', 'vfx', 'world'].includes(entry.domain) &&
-    !entry.thumbHref
-  ) {
+  if (process.env.ASHFOX_BUILD_THUMBS === '1' && is3dDomain(entry.domain) && !entry.thumbHref) {
     failures.push(`Missing rendered WebGL PNG thumbHref for 3D catalog entry: ${entry.id}`);
   }
 };
@@ -138,7 +135,7 @@ export const checkCatalogAndStdlib = async (outputRoot, repositoryRoot, failures
     ),
   );
   if (catalogEntries.length !== 35) failures.push('Expected 35 public entries');
-  for (const domain of DOMAINS.filter((domain) => domain !== 'all')) {
+  for (const domain of DOMAIN_IDS) {
     const expectedCount = 5;
     if ((actualDomainCounts[domain] || 0) !== expectedCount) {
       failures.push(

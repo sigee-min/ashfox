@@ -11,16 +11,8 @@ const {
 const { inspectGlbMeta } = require('./inspect');
 const { worldChunkFile } = require('../../../packages/library/sdk/spec/worldManifest.ts');
 
-const GLB_DOMAINS = new Set(['model', 'structure', 'vfx']);
+const { galleryDomain } = require('../domains');
 const catalogFileStem = (id) => id.replaceAll('_', '-');
-
-const deriveOutputFile = (domain, id) => {
-  const stem = catalogFileStem(id);
-  if (GLB_DOMAINS.has(domain)) return `${stem}.glb`;
-  if (domain === 'world') return `worlds/${stem}/${id}.world.json`;
-  if (domain === 'sound') return `${stem}.wav`;
-  return `${stem}.png`;
-};
 
 const collectWorldPackage = (dir, expId, outputRelDir) => {
   const manifestRel = `${expId}.world.json`;
@@ -98,9 +90,12 @@ const syncWorkspaceCaches = (root, temp, workspaces) => {
 const buildCompiledRecord = (entry, built) => {
   const { directory: dir, kind, metadata, sourcePath } = built;
   const domain = kind === 'sprite' && metadata?.profile === 'tile' ? 'tile' : kind;
-  const outputFile = deriveOutputFile(domain, entry.id);
+  const { format } = galleryDomain(domain);
+  const stem = catalogFileStem(entry.id);
+  const outputFile =
+    format === 'world' ? `worlds/${stem}/${entry.id}.world.json` : `${stem}.${format}`;
   const base = { domain, sourcePath, outputFile };
-  if (GLB_DOMAINS.has(domain)) {
+  if (format === 'glb') {
     const extraFiles = [];
     if (domain === 'structure') {
       const structJsonPath = path.join(dir, `${entry.id}.structure.json`);
@@ -113,10 +108,10 @@ const buildCompiledRecord = (entry, built) => {
     }
     return { ...base, bytes: fs.readFileSync(path.join(dir, `${entry.id}.glb`)), extraFiles };
   }
-  if (domain === 'world') {
+  if (format === 'world') {
     return { ...base, ...collectWorldPackage(dir, entry.id, path.posix.dirname(outputFile)) };
   }
-  if (domain === 'sprite' || domain === 'tile') {
+  if (format === 'png') {
     const spriteJsonPath = path.join(dir, `${entry.id}.sprite.json`);
     const spriteJson = fs.existsSync(spriteJsonPath)
       ? JSON.parse(fs.readFileSync(spriteJsonPath, 'utf8'))
@@ -128,7 +123,6 @@ const buildCompiledRecord = (entry, built) => {
       nineSlice: spriteJson?.nineSlice ?? null,
     };
   }
-  const stem = catalogFileStem(entry.id);
   const altPath = path.join(dir, entry.id, 'alternate.wav');
   const altBytes = fs.existsSync(altPath) ? fs.readFileSync(altPath) : null;
   const loop = Boolean(metadata?.variants?.some((v) => v.playback?.kind === 'loop'));
@@ -166,7 +160,6 @@ const compileAllAssets = async (root, temp) => {
 };
 
 module.exports = {
-  GLB_DOMAINS,
   catalogFileStem,
   collectWorldPackage,
   compileAllAssets,
