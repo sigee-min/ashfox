@@ -26,6 +26,7 @@ const source = `ashfox 1 structure lodge {
       interior {
         dna { arch = rustic; organic = 0; }
         architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
+        place writing { asset = tables.WritingDesk; at = (5, 1, 14); facing = north; }
         place bed_1 { asset = beds.SingleBed; at = (3, 1, 9); facing = north; }
         place crate_1 { asset = storage.SpruceCrate; at = (9, 1, 3); facing = north; }
         place table_1 { asset = tables.SpruceDiningTable; at = (8, 1, 8); facing = east; }
@@ -54,7 +55,14 @@ const seats = hall.hooks!.anchors.filter((a) => a.schema === 'std.sit');
 assert.equal(seats.length, 2);
 assert.ok(seats.every((seat) => seat.props.prop_id === 'bench_1'));
 const mounts = hall.grid.interiors![0]!.custom_mounts;
-assert.equal(mounts.length, 10);
+assert.equal(mounts.length, 11);
+const drawer = hall.grid.interiors![0]!.playable_meta.hooks.find(
+  (h) => h.id === 'hall:writing:drawer_pull',
+);
+assert.ok(drawer?.kind === 'slide');
+assert.equal(drawer.target_id, 'hall:writing:drawer');
+assert.equal(drawer.travel, 0.5);
+assert.deepEqual(drawer.position, [6.5, 1 + 9.5 / 16, 14 + 1 / 16]);
 const cups = mounts.filter((m) => m.id.startsWith('cups:'));
 assert.equal(cups.length, 3);
 assert.equal(new Set(cups.map((m) => m.at_16.join(','))).size, 3);

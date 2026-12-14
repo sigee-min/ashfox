@@ -14,7 +14,6 @@ import type {
 import { testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
-import { evaluateRoomActivities } from '../../src/compiler/structure/interior/roomActivities';
 import {
   buildInteriorShell,
   resolveInteriorArchitecture,
@@ -340,12 +339,6 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
       },
     ],
   });
-  const act = evaluateRoomActivities(kitchen);
-  assert.equal(
-    act.ratio,
-    1,
-    `kitchen should satisfy all activities, missing: ${act.missing.join(',')}`,
-  );
   const occ = testStructure(kitchen, []);
   const sh = buildInteriorShell(kitchen, occ, []);
   const solved = solveInteriorLayout(kitchen, occ, sh.boxes);
@@ -372,6 +365,23 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
       },
     });
   const audit = auditFor(solved.resolved_room);
+  const missing = auditFor({
+    ...solved.resolved_room,
+    program: {
+      tags: [],
+      slots: [
+        {
+          activity: 'refrigerate',
+          group: undefined,
+          count: undefined,
+          density: undefined,
+          query: { all: ['cold'], any: [], none: [] },
+          required: true,
+        },
+      ],
+    },
+  });
+  assert.equal(missing.metrics.activity_completeness_ratio, 0);
   const check = (finish?: NonNullable<InteriorRoomInput['program']>['finish']) =>
     auditFor({
       ...solved.resolved_room,

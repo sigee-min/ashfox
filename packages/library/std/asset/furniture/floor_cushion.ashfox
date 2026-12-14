@@ -3,7 +3,7 @@ model floor_cushion {
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/finishes" as finishes;
 
-  traits { tags = [cushion, woven, seat]; access = [north]; activities = [sit]; contact = wood; }
+  traits { tags = [cushion, woven, seat]; access = [south]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 3u, 0u); facing = north; pose = stool; }
   export skeleton FloorCushionFrame implements frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }

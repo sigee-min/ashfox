@@ -1,5 +1,13 @@
 ashfox 1
 structure tidal_observatory {
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/asset/furniture/display_case" as f_display_case;
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/writing_desk" as f_writing_desk;
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 382; density = 2; traits { tags = [watchtower]; }
@@ -39,11 +47,11 @@ structure tidal_observatory {
       interior {
         dna { arch = nordic; mood = arcane_dusk; }
         architecture { ceiling = vault; baseboard = trim; }
-        study_nook chart_table { on = nw; }
-        display_case sextants { on = east; }
-        cabinet logs { on = west; }
-        shelving charts { on = north; }
-        pendant light { on = center; drop = 0.8; }
+        place chart_table { asset = f_writing_desk; group = groups.StudyNook; at = (5, 1, 4); facing = south; }
+        place sextants { asset = f_display_case; at = (8, 1, 7); facing = west; }
+        place logs { asset = f_cabinet; at = (4, 1, 7); facing = east; }
+        place charts { asset = f_shelving; at = (8, 1, 4); facing = west; }
+        place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.41; }
       }
     }

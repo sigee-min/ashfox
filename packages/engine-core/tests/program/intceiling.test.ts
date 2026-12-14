@@ -17,11 +17,7 @@ import { parseClosedStyleDna } from '../../src/compiler/structure/interior/style
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitOpenTruss, type VolCtx } from '../../src/compiler/structure/interior/volumeOps';
 import { CEILING_STYLES } from '../../src/project/structure/interiorDef';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -29,26 +25,6 @@ const rel = (owner: string, spec: string): string => {
   if (spec.startsWith('std/')) return spec.endsWith('.ashfox') ? spec : `${spec}.ashfox`;
   const p = path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
   return p.endsWith('.ashfox') ? p : `${p}.ashfox`;
-};
-
-const loadAshfoxDir = (dir: string, prefix: string): Map<string, StructureSourceUnit> => {
-  const map = new Map<string, StructureSourceUnit>();
-  const walk = (d: string, p: string): void => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, ent.name);
-      const key = p ? `${p}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) walk(full, key);
-      else if (ent.name.endsWith('.ashfox')) {
-        try {
-          map.set(key, parseStructureSource(fs.readFileSync(full, 'utf8'), key));
-        } catch {
-          // Non-structure asset units are skipped.
-        }
-      }
-    }
-  };
-  walk(dir, prefix);
-  return map;
 };
 
 const roomSource = (archBody: string, extra = ''): string => `ashfox 1
@@ -214,30 +190,26 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
-// Derived from 72a8103da with explicit programs, the program finish diagnostic and
-// removal of inferred merchant coins and prosperity goblets only.
+// Model-backed rooms. Compare the full explicit finish below as well as the
+// fixture against these snapshots so an implicit finish change cannot pass.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'carousel_pavilion.ashfox': 'ea42c609c71f991578e25d3205509cd45373b041176b76eaf0944a7193240aff',
-  'cliff_archive.ashfox': 'c13ffc027480931eff6f8f047b500f1b2255fb7748787c6eadb0c4a46ce21d81',
-  'hillside_greenhouse.ashfox': '20e9d6156612800a5b65a7064c682acced987ce5bfc5735073c876c323a2dd78',
-  'kiln_hall.ashfox': 'd333172a973070ef12ca27d9ffdca24f2273740f80d3f2f8a743f29df7768365',
-  'tidal_observatory.ashfox': '4aeccef336740b6f9a94c041a35363997d38b89d42521cbdd592facc80596984',
+  'carousel_pavilion.ashfox': 'c5d9b63d8d4ed28dacf171579c97b81039dce880c8403d53df5b30ec3215406a',
+  'cliff_archive.ashfox': '25a12067cbbb84b111676460b12e630a7c864505c66c3cf18127b85200447d28',
+  'hillside_greenhouse.ashfox': 'eaa3c44eb02c10d29498796fdf93ab9c82f9f3e3af3a20694c97564abf06ee42',
+  'kiln_hall.ashfox': '0da7d85b8ff17b5484c09aec7a41069fed6c5600df4f87a4a2e8838f8f7d6780',
+  'tidal_observatory.ashfox': 'ecc2ee2a3d87ae28ca62962e3914bb82796b81e92141a46efb2ee48eba19b276',
 };
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
-  'carousel_pavilion/gallery': [88, 3.675, 57, 1],
-  'cliff_archive/gallery': [93, 2, 62, 0.9516129032258065],
-  'cliff_archive/scriptorium': [86, 2.4124999999999996, 65, 0],
-  'hillside_greenhouse/gallery': [93, 3.2125000000000004, 81, 1],
-  'kiln_hall/gallery': [94, 3.2125000000000004, 63, 1],
-  'tidal_observatory/gallery': [93, 4.2125, 38, 1],
+  'carousel_pavilion/gallery': [93, 2.875, 60, 0.9833333333333333],
+  'cliff_archive/gallery': [93, 2, 61, 0.9508196721311475],
+  'cliff_archive/scriptorium': [86, 2.4875000000000007, 64, 0],
+  'hillside_greenhouse/gallery': [93, 2.875, 80, 0.9875],
+  'kiln_hall/gallery': [93, 2.875, 63, 0.9841269841269841],
+  'tidal_observatory/gallery': [93, 3.875, 37, 1],
 };
 
 const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const root = path.resolve(__dirname, '../../../..');
-  const stdUnits = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
-  const assetUnits = loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets');
-  const baseUnits = new Map<string, StructureSourceUnit>([...stdUnits, ...assetUnits]);
-
   const structDir = path.join(root, 'docs/showcase/assets/structures');
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   const digest = (interiors: unknown): string =>
@@ -252,10 +224,16 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const seenRooms = new Set<string>();
 
   for (const relFile of files) {
-    const entryKey = `assets/structures/${relFile}`;
     const prod = compileShowcaseStructure(relFile).structure;
     for (const room of prod.grid.interiors ?? []) {
       roomCount += 1;
+      assert.ok(room.audit.passed);
+      assert.equal(room.custom_mounts.length, room.input.props?.length);
+      for (const prop of room.input.props ?? []) {
+        assert.ok(
+          room.custom_mounts.some((m) => m.id === prop.id && m.asset_alias === prop.asset_alias),
+        );
+      }
       const roomKey = `${relFile.replace(/\.ashfox$/, '')}/${room.room_id}`;
       assert.ok(!seenRooms.has(roomKey), roomKey);
       seenRooms.add(roomKey);
@@ -294,9 +272,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     );
     if (withExplicitFull === raw) continue;
     checkedExplicitFull += 1;
-    const altUnits = new Map(baseUnits);
-    altUnits.set(entryKey, parseStructureSource(withExplicitFull, entryKey));
-    const altProd = compileStructureUnits(testStructureCatalog, entryKey, altUnits, {}, rel);
+    const altProd = compileShowcaseStructure(relFile, withExplicitFull).structure;
     assert.equal(
       JSON.stringify(altProd.grid.interiors),
       JSON.stringify(prod.grid.interiors),

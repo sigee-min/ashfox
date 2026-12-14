@@ -45,11 +45,13 @@ export const compileShowcaseWorld = (id: string): WorldProduct => {
 /** Compiles a showcase structure (relative to `docs/showcase/assets/structures/`) with its module imports. */
 export const compileShowcaseStructure = (
   relPath: string,
+  source?: string,
 ): ReturnType<typeof compileDirectoryStructure> => {
   sources ??= loadSources();
+  const path = `assets/structures/${relPath}`;
   return compileDirectoryStructure(
-    sources,
-    `assets/structures/${relPath}`,
+    source === undefined ? sources : new Map(sources).set(path, { path, source }),
+    path,
     evaluateStructureQuality,
     showcasePackages(),
   );

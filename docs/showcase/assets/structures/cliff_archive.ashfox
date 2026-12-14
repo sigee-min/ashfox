@@ -1,5 +1,12 @@
 ashfox 1
 structure cliff_archive {
+  import "std/asset/furniture/cabinet" as f_cabinet;
+  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/shelving" as f_shelving;
+  import "std/asset/furniture/writing_desk" as f_writing_desk;
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 992; density = 2; traits { tags = [hall]; }
@@ -40,11 +47,11 @@ structure cliff_archive {
       interior {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { ceiling = vault; baseboard = trim; }
-        study_nook reading { on = se; }
-        shelving folios { on = west; }
-        shelving maps { on = east; }
-        cabinet scrolls { on = nw; }
-        pendant light { on = center; drop = 0.8; }
+        place reading { asset = f_writing_desk; group = groups.StudyNook; at = (8, 1, 13); facing = north; }
+        place folios { asset = f_shelving; at = (3, 1, 10); facing = east; }
+        place maps { asset = f_shelving; at = (9, 1, 4); facing = west; }
+        place scrolls { asset = f_cabinet; at = (3, 1, 3); facing = south; }
+        place light { asset = f_pendant; }
         lighting { contact_ao_strength = 0.41; }
       }
     }
@@ -69,9 +76,9 @@ structure cliff_archive {
       program = rooms.ReadingRoom;
       interior {
         dna { arch = gothic; mood = warm_hearth; }
-        study_nook copying { on = se; }
-        shelving ledgers { on = west; }
-        pendant lamp { on = center; drop = 0.6; }
+        place copying { asset = f_writing_desk; group = groups.StudyNook; at = (8, 7, 13); facing = north; }
+        place ledgers { asset = f_shelving; at = (3, 7, 3); facing = east; }
+        place lamp { asset = f_pendant; }
       }
     }
     facade clerestory {

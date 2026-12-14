@@ -25,7 +25,7 @@ import { DEFAULT_ORGANIC_BY_ARCH } from './styleDna';
 import { evaluateInteriorCirculationGates } from './circulation';
 import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
 import { evaluateInteriorSemanticGates } from './facingAudit';
-import { evaluateRoomActivities } from './roomActivities';
+import { matchingPlacements } from './placementAssets';
 import type { CirculationSnapshot } from './solverPath';
 import { countFloatingBoxes } from './support';
 
@@ -277,6 +277,15 @@ const buildSubmetrics = (
   ),
 ];
 
+const activityCoverage = (room: InteriorRoomInput) => {
+  const required = room.program?.slots.filter((slot) => slot.required) ?? [];
+  if (!required.length) return 1;
+  const covered = required.filter(
+    ({ query, count }) => matchingPlacements(room.props ?? [], query) >= (count?.[0] ?? 1),
+  );
+  return round4(covered.length / required.length);
+};
+
 const checkFinishAppropriateness = (
   arch: InteriorRoomInput['architecture'],
   finish: NonNullable<InteriorRoomInput['program']>['finish'],
@@ -301,7 +310,6 @@ const checkFinishAppropriateness = (
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
   const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
-  const activity = evaluateRoomActivities(room);
   const finishCheck = checkFinishAppropriateness(room.architecture, room.program?.finish);
   const windowOpenings = room.openings.filter(
     (o) => o.kind === 'window' || o.kind === 'bay_window' || o.kind === 'arcade',
@@ -318,7 +326,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     floating_block_count: countFloatingBoxes(room, ir, solids),
     blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,
-    activity_completeness_ratio: activity.ratio,
+    activity_completeness_ratio: activityCoverage(room),
     clutter_match_ratio: computeClutterMatchRatio(ir),
     finish_appropriate: finishCheck.passed,
   };

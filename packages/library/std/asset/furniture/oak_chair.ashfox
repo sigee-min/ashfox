@@ -3,7 +3,7 @@ model oak_chair {
   import "std/asset/furniture/frame" as frame;
   import "std/asset/furniture/finishes" as finishes;
 
-  traits { tags = [chair, seat, rustic]; access = [north]; activities = [sit]; contact = wood; }
+  traits { tags = [chair, seat, rustic]; access = [east]; activities = [sit]; contact = wood; }
   anchor seat_0 : std.sit { at = (0u, 8u, 0u); facing = north; pose = chair; }
   export skeleton OakChairFrame implements frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }

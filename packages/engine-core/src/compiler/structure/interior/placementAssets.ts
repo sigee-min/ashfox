@@ -4,14 +4,17 @@ import type { AssetProfile } from '../../assets/contract';
 import { MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
 import { relativePlacement, resolveArrangement } from './arrange/group';
 import type { InteriorOpeningSpan } from './contract';
-import { matchingPlacements } from './roomActivities';
-import { pickAsset, type TagQuery } from '../../assets/tagQuery';
+import { pickAsset, tagMatcher, type TagQuery } from '../../assets/tagQuery';
 import { qualifyCustomAssetKey, type StructureRoomMeta } from '../contract';
 import { resolvePaletteEntry } from '../ops/jigsaw';
 import { resolveGridState } from '../tiles/blocks';
 import { failEval, type EvalState } from '../weather/weathering';
 import type { InteriorPropSpec } from './contract';
 
+export const matchingPlacements = (props: readonly InteriorPropSpec[], query: TagQuery) => {
+  const match = tagMatcher(query);
+  return props.filter((prop) => prop.profile && match(prop.profile.tags)).length;
+};
 // Only the declaring unit's imports and their public asset_ref exports are visible.
 const assetScope = (state: EvalState, owner: string) => {
   const keys = new Map<string, string>();
