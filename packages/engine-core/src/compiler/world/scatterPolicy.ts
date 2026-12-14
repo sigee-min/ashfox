@@ -1,3 +1,4 @@
+import { createLazyValue } from '../../lazy';
 import { STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
 import type { WorldScatterAvoid, WorldScatterSpec } from '../../project/world/contract';
 import type { WorldCompiledPoi, WorldHeightfield, WorldProduct } from './contract';
@@ -101,12 +102,14 @@ export interface ScatterPolicy {
 /** Placement and audit share the first failed clearance check and fixed obstacle index. */
 export const createScatterPolicies = (env: ScatterEnvironment) => {
   const geometry = createScatterGeometry(env.settlements, env.roads, env.caves);
-  const streetExclusion = createStreetScatterExclusion(
-    env.settlements,
-    env.roads,
-    env.pois ?? [],
-    env.fixtures ?? STANDARD_FIXTURES,
-    env.heightfield,
+  const streetExclusion = createLazyValue(() =>
+    createStreetScatterExclusion(
+      env.settlements,
+      env.roads,
+      env.pois ?? [],
+      env.fixtures ?? STANDARD_FIXTURES,
+      env.heightfield,
+    ),
   );
   return (rule: WorldScatterSpec): ScatterPolicy => {
     const blockStamped = isBlockStampedScatterAsset(rule.asset);
@@ -119,7 +122,7 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
       exclusionAt: (wx, wz, asset) => {
         if (forestCrownIntersectsSettlement(asset, wx, wz, env.settlements))
           return 'forest crown intersects settlement';
-        const streetHit = streetExclusion(asset, wx, wz, maxScale);
+        const streetHit = streetExclusion()(asset, wx, wz, maxScale);
         if (streetHit) return streetHit;
         const hIdx = worldGridIndex(env.heightfield, wx, wz);
         return (
