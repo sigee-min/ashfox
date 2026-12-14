@@ -439,14 +439,8 @@ const readWorldEntry = (
   const { water } = resolveWorldWaterModule(entryPath, readSource);
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
   for (const path of lookPaths) paths.add(path);
-  return {
-    unit,
-    readSource,
-    previews,
-    resolved,
-    paths,
-    inputs: { surfaces, ...viewContext, ambient, water, ambience },
-  };
+  const inputs = { surfaces, ...viewContext, ambient, water, ambience };
+  return { unit, readSource, previews, resolved, paths, inputs };
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
