@@ -285,8 +285,7 @@ function createWorldHandle(
   let activeTime = manifest.worldState?.defaultStage ?? '';
   let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
   let activePrecipKind: WorldPrecipKind =
-    manifest.worldState?.weatherPresets[0]?.precipKind ??
-    (activeWeather === 'rain' ? 'rain' : activeWeather === 'snowstorm' ? 'snow' : 'none');
+    manifest.worldState?.weatherPresets[0]?.precipKind ?? 'none';
   const maxWind = Math.max(
     1,
     ...(manifest.worldState?.weatherPresets.map((w) => w.windSpeed) ?? []),
@@ -548,8 +547,7 @@ function createWorldHandle(
       const hit = manifest.worldState?.weatherPresets.find((w) => w.preset === preset);
       if (!hit) return undefined;
       activeWeather = preset;
-      activePrecipKind =
-        hit.precipKind ?? (preset === 'rain' ? 'rain' : preset === 'snowstorm' ? 'snow' : 'none');
+      activePrecipKind = hit.precipKind;
       floraEnvironment.windSpeed = hit.windSpeed;
       wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity, hit.precipKind));
       wetness.setTargetSnow(weatherSnowTarget(hit.preset, hit.precipIntensity, hit.precipKind));

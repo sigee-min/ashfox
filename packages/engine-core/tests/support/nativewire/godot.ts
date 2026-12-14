@@ -128,6 +128,7 @@ const isCall = (line: string): boolean =>
   /^(?:_segment|_nearest|_index_sources|_visit|_score|AmbienceMath\.offer|choices\.insert)\(/.test(
     line,
   ) ||
+  /^(?:groups|old|group\.rows)\.clear\(\)$/.test(line) ||
   line === 'views.clear()' ||
   line.startsWith('push_error(') ||
   /^(?:_lock\.(?:lock|unlock)|_render_view)\(/.test(line) ||
@@ -143,7 +144,7 @@ const isCall = (line: string): boolean =>
 
 const gdStatement = (line: string): Statement => {
   const method =
-    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|PackedByteArray|int|void|float|Array|Dictionary|Vector2|Vector2i|Vector3|Color):$/.exec(
+    /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|PackedByteArray|int|void|float|Array|Dictionary|Vector2|Vector2i|Vector3|Vector4i|Color):$/.exec(
       line,
     );
   if (method)
@@ -285,6 +286,8 @@ export function godotParticleBudget(runtime: string) {
   const source = transpileClass('ParticleBudget', block[1]!.split('\n'));
   const primitives = {
     ...bindings,
+    AMBIENT_TUNING: JSON.parse(/^const AMBIENT_TUNING := (.+)$/m.exec(runtime)![1]!),
+    Vector4i: Array,
     clampi: (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n)),
   };
   return new Function(...Object.keys(primitives), source + '\nreturn ParticleBudget;')(

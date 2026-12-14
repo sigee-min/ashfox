@@ -1,4 +1,7 @@
-import { WORLD_LIFE_WIRE } from '../../../../packages/library/sdk/spec/worldManifest';
+import {
+  WORLD_LIFE_WIRE,
+  WORLD_WEATHER_PRESET_WIRE,
+} from '../../../../packages/library/sdk/spec/worldManifest';
 import { WORLD_AMBIENCE_WIRES } from '../../../../packages/library/sdk/spec/ambienceWire';
 import {
   WORLD_CHUNK_WIRE,
@@ -47,6 +50,7 @@ export const worldWireTables = (): WireTableRows =>
     HeightBin: WORLD_HEIGHT_BIN_WIRE,
     Chunk: WORLD_CHUNK_WIRE,
     Life: WORLD_LIFE_WIRE,
+    WeatherPreset: WORLD_WEATHER_PRESET_WIRE,
   });
 
 export const worldAmbienceWireTables = (): WireTableRows => tableRows(WORLD_AMBIENCE_WIRES);

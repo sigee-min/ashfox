@@ -387,7 +387,7 @@ function writeProbe(dir: string) {
     worldState: {
       defaultStage: 'noon',
       timeStages: [NOON],
-      weatherPresets: [{ preset: 'clear', windSpeed: 0.5, fogMultiplier: 1 }],
+      weatherPresets: [{ preset: 'clear', precipKind: 'none', windSpeed: 0.5, fogMultiplier: 1 }],
     },
   };
   const levels = [0.72, 0.72, 0.72, 0.045, 0.72];

@@ -327,6 +327,7 @@ const testWorldRainCycle = async (): Promise<void> => {
     precipIntensity: number,
   ) => ({
     preset,
+    precipKind: preset === 'rain' ? 'rain' : 'none',
     climates: ['temperate'],
     fogMultiplier,
     windSpeed,

@@ -69,6 +69,7 @@ function rainSource(runtime: string) {
     .map((name) => ambientBody(runtime, name))
     .join('\n')
     .replace(/^\t*#.*$/gm, '')
+    .replace('regions.clear()', 'regions.length = 0')
     .replaceAll('regions.append(', 'gd_append(regions, ')
     .replace('for slot in _column_extremes:', 'for slot in _column_extremes.keys():')
     .replace('_column_extremes.erase(slot)', 'erase(_column_extremes,slot)')
@@ -131,6 +132,7 @@ export function rainGrid(runtime: string, sample: (x: number, z: number) => numb
     _column_pixels: null,
     _column_heights: null,
     _column_changes: {},
+    _column_regions: [],
     _column_extremes: {},
     _column_window: new Rect(vec(0, 0), vec(0, 0)),
     _column_range: vec(0, 0),

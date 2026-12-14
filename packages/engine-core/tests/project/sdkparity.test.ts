@@ -1,4 +1,5 @@
 import './unityambient';
+import './ambientpacking';
 import { checkLayerDecoder } from '../support/layerdecoder';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

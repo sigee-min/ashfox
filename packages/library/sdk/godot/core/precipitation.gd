@@ -5,6 +5,7 @@
 	var _column_heights := PackedFloat32Array()
 	var _column_window := Rect2i()
 	var _column_changes := {}
+	var _column_regions := []
 	var _column_extremes := {}
 	var _column_origin := Vector2.ZERO
 	var _column_range := Vector2.ZERO
@@ -83,10 +84,12 @@
 			for x in range(region.position.x, region.end.x):
 				_column_pixels.set_pixel(x - _column_window.position.x, z - _column_window.position.y, _column_pixel(x, z))
 
-	static func _exposed_columns(window: Rect2i, overlap: Rect2i) -> Array:
+	func _exposed_columns(window: Rect2i, overlap: Rect2i) -> Array:
+		var regions := _column_regions
+		regions.clear()
 		if not overlap.has_area():
-			return [window]
-		var regions := []
+			regions.append(window)
+			return regions
 		var x := window.position.x
 		var z := window.position.y
 		if overlap.size.x < COLUMN_RES:
@@ -144,6 +147,9 @@
 		else:
 			_columns.update(_column_pixels)
 
+	const WEATHER_SKY := {"night":Color(0.22,0.26,0.36), "dawn":Color(0.95,0.82,0.74), "golden_hour":Color(1,0.8,0.58)}
+	const WEATHER_LAYERS := ["rain", "snow", "splash"]
+
 	func _weather_layer(kind: String, count: int, intensity: float, eye: Vector3) -> void:
 		var p: Dictionary = _weather_effects[kind]
 		var node := _vfx_bucket(kind, p, true)
@@ -156,12 +162,12 @@
 		elif kind == "splash":
 			size = Vector2(1, 0.72) * maxf(0.08, p.sizeStart * 1.4)
 		var color := Color(p.colorStart).srgb_to_linear()
-		var sky: Color = {"night":Color(0.22,0.26,0.36), "dawn":Color(0.95,0.82,0.74), "golden_hour":Color(1,0.8,0.58)}.get(active_time_stage, Color.WHITE)
+		var sky: Color = WEATHER_SKY.get(active_time_stage, Color.WHITE)
 		if _has_aerial_params:
 			sky = sky.lerp(_aerial_sky_color.srgb_to_linear() * maxf(0.3, sky.get_luminance()), 0.45)
 		color *= sky
 		color.a = p.alphaStart * intensity
-		_set_particle_param(mat, "mode", ["rain", "snow", "splash"].find(kind))
+		_set_particle_param(mat, "mode", WEATHER_LAYERS.find(kind))
 		_set_particle_param(mat, "tint", color)
 		_set_particle_param(mat, "half_size", size)
 		var volume_size := Vector3(WEATHER_WIDTH, WEATHER_HEIGHT, WEATHER_WIDTH)
@@ -173,11 +179,11 @@
 		_set_particle_param(mat, "map_bounds", Vector4(_column_origin.x, _column_origin.y, _column_range.x, _column_range.y))
 		_set_particle_param(mat, "span", COLUMN_SPAN)
 
-	func _draw_weather(eye: Vector3) -> Array:
+	func _draw_weather(eye: Vector3) -> Vector4i:
 		var rain := _wet_rain_intensity >= _snow
-		if _precip_kind == "snow" and _snow > 0.0001:
+		if _precip_kind == "snow" and _snow > AMBIENT_TUNING.intensityEpsilon:
 			rain = false
-		elif _precip_kind == "rain" and _wet_rain_intensity > 0.0001:
+		elif _precip_kind == "rain" and _wet_rain_intensity > AMBIENT_TUNING.intensityEpsilon:
 			rain = true
 		var intensity := _wet_rain_intensity if rain else _snow
 		var kind := "rain" if rain else "snow"

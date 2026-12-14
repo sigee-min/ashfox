@@ -65,7 +65,8 @@ const toUnit = (value: unknown, fallback: number): number => {
 };
 
 /** Canonical precipitation kind shared between compiled weather presets and runtime weather VFX. */
-export type WorldPrecipKind = 'none' | 'rain' | 'snow';
+export const WORLD_PRECIP_KINDS = Object.freeze(['none', 'rain', 'snow'] as const);
+export type WorldPrecipKind = (typeof WORLD_PRECIP_KINDS)[number];
 
 /** Maps a world weather preset name and precipitation intensity to target liquid-rain intensity. */
 export const weatherRainTarget = (

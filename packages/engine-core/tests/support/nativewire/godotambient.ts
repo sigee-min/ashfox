@@ -9,6 +9,7 @@ function ambientSource(runtime: string) {
   );
   const body = [
     helpers,
+    ambientBody(runtime, '_weather_error'),
     ambientBody(runtime, '_ambient_error'),
     ambientBody(runtime, '_ambient_rows'),
     ambientBody(runtime, '_index_ambient'),
@@ -30,15 +31,17 @@ function ambientSource(runtime: string) {
     .join('\n')
     .replace('for key in presets:', 'for key in presets.keys():')
     .replace('manifest.get("worldState", {}).get("life", {})', 'manifest.worldState.life')
-    .replace(/(item.position|Vector3.ZERO|256) if point else ([\w.]+)/g, '(point ? $1 : $2)')
+    .replace(/(item.position|Vector3.ZERO) if point else ([\w.]+)/g, '(point ? $1 : $2)')
     .replace(
-      'Vector3.ONE * float(item.get("radius", 0.22))',
-      'uniformSpan(item.get("radius", 0.22))',
+      'Vector3.ONE * float(item.get("radius", AMBIENT_TUNING.pointRadiusM))',
+      'uniformSpan(item.get("radius", AMBIENT_TUNING.pointRadiusM))',
     )
     .replace('_vfx_position(item.max) - pos', 'subtract(_vfx_position(item.max),pos)')
     .replace(/var values := \[[\s\S]*?\n\t\t\]/, (value) => value.replace(/\n\s*/g, ' '))
     .replace('PARTICLE_SHAPES.find(', 'PARTICLE_SHAPES.indexOf(')
     .replaceAll('_vfx_streams.clear()', '_vfx_streams.length = 0')
+    .replace('group.rows.clear()', 'group.rows.length = 0')
+    .replace('old.clear()', 'old.length = 0')
     .replace('group.rows.append(', 'gd_append(group.rows, ');
   const masked = maskLiterals(body.replace(/^\t*#.*$/gm, ''));
   return masked.restore(transpileClass('Ambient', masked.code.split('\n')));
@@ -89,17 +92,25 @@ function meshInputs() {
     multimesh: { instance_count: 0, set_instance_custom_data: (slot: number) => writes.push(slot) },
   });
   const nodes: Record<string, ReturnType<typeof bucket>> = {};
-  const layouts: Record<string, unknown> = {};
+  const groups: Record<string, { previous: unknown[] }> = {};
   return {
     writes,
     reset: () => {
       for (const key of Object.keys(nodes)) {
         delete nodes[key];
-        delete layouts[key];
+        groups[key]!.previous.length = 0;
       }
     },
     primitives: {
-      _vfx_layouts: layouts,
+      _vfx_groups: groups,
+      _vfx_active: Object.create({
+        clear(this: Record<string, unknown>) {
+          for (const key of Object.keys(this)) delete this[key];
+        },
+      }),
+      _vfx_budget: {},
+      NO_EMITTER: {},
+      NO_ROWS: [],
       _vfx_bucket: (key: string) => (nodes[key] ??= bucket()),
       _prepare_bucket: (node: ReturnType<typeof bucket>, count: number) => {
         if (node.multimesh.instance_count < count)
@@ -119,7 +130,7 @@ function ambientInputs(
   const constants = Object.fromEntries(
     [
       ...runtime.matchAll(
-        /^\s*const (AMBIENT_MAX_BYTES|AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
+        /^\s*const (WEATHER_PRESET|AMBIENT_TUNING|AMBIENT_MAX_BYTES|AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
       ),
     ].map(([, key, value]) => [key, JSON.parse(value!)]),
   );
@@ -181,10 +192,13 @@ export function godotAmbient(
     ambientSource(runtime) + '\nreturn Ambient;',
   )(...Object.values(inputs));
   const rows: object[] = [];
-  const error: string = instance._ambient_error(life) || instance._ambient_rows(life, rows, limit);
+  const error: string =
+    instance._weather_error(inputs.manifest.worldState) ||
+    instance._ambient_error(life) ||
+    instance._ambient_rows(life, rows, limit);
   if (!error) instance._index_ambient(life, rows);
   type Row = Vec & { w: number };
-  type Groups = Record<string, { rows: Row[] }>;
+  type Groups = Record<string, { previous: Row[] }>;
   function frame(x: number, z: number, remaining = 65536, draws = 8, stage = 15) {
     const eye = {
       x,
@@ -204,7 +218,7 @@ export function godotAmbient(
     return {
       writes: mesh.writes.slice(),
       visits: streams.reduce((n, s) => n + s.cursor, 0),
-      rows: Object.values(groups).flatMap((g) => g.rows),
+      rows: Object.values(groups).flatMap((g) => g.previous),
     };
   }
   const visible = frame(0, 0).rows.map((r) => r.x);

@@ -146,7 +146,7 @@ export interface AshfoxWorldWeatherPreset extends WorldWeatherEffect {
   readonly fogMultiplier: number;
   readonly windSpeed: number;
   readonly precipIntensity: number;
-  readonly precipKind?: WorldPrecipKind;
+  readonly precipKind: WorldPrecipKind;
 }
 
 export type AshfoxWorldLightFixture = WorldLightFixture;

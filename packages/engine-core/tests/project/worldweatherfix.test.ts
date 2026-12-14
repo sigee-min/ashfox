@@ -286,14 +286,7 @@ const testExplicitZeroAndLegacyOmitted = async (): Promise<void> => {
       defaultStage: 'noon',
       timeStages: [NOON_STAGE],
       weatherPresets: [
-        {
-          preset: 'clear',
-          climates: ['temperate'],
-          fogMultiplier: 1,
-          windSpeed: 1,
-          precipIntensity: 0,
-          precipKind: 'none',
-        },
+        WORLD_WEATHER_PRESETS.clear,
         {
           preset: 'dry_rain',
           climates: ['temperate'],
@@ -310,8 +303,20 @@ const testExplicitZeroAndLegacyOmitted = async (): Promise<void> => {
           precipIntensity: 0,
           precipKind: 'snow',
         },
-        { preset: 'rain', climates: ['temperate'], fogMultiplier: 1.6, windSpeed: 4 },
-        { preset: 'snowstorm', climates: ['tundra'], fogMultiplier: 1.8, windSpeed: 5 },
+        {
+          preset: 'rain',
+          precipKind: 'rain',
+          climates: ['temperate'],
+          fogMultiplier: 1.6,
+          windSpeed: 4,
+        },
+        {
+          preset: 'snowstorm',
+          precipKind: 'snow',
+          climates: ['tundra'],
+          fogMultiplier: 1.8,
+          windSpeed: 5,
+        },
       ],
       nightLights: [],
     },

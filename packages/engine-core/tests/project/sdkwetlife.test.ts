@@ -29,6 +29,7 @@ const mkWeather = (
   precipIntensity: number,
 ) => ({
   preset,
+  precipKind: preset === 'rain' ? 'rain' : 'none',
   climates: ['temperate'],
   fogMultiplier,
   windSpeed,
