@@ -36,7 +36,7 @@ import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec'
 import { attachBridgeKits, cutBridgeBanks } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
 import {
-  serializeWorldCatalogs,
+  serializeLayoutCatalogs,
   placementFixtures,
   type WorldCompileInputs,
 } from './compileCatalogs';
@@ -340,7 +340,7 @@ const compileLayoutFeatures = (
     floodFloor,
     cavePass: pass.cavePass,
   });
-  const { structures, catalogs } = serializeWorldCatalogs(inputs);
+  const { structures, catalogs } = serializeLayoutCatalogs(inputs);
   const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
   const kit = worldKitLookup(inputs);
   cutBridgeBanks(raw.bridges, pass.env, rejectWorldBounds(inputs.file));
@@ -470,6 +470,8 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
       inputs.water,
     ),
     ...catalogs,
+    // Dressing can populate an initially empty model map during placement.
+    ...(inputs.models?.size ? { models: inputs.models } : {}),
     ...flora,
     heightfield: play.heightfield,
     landUse: compiled.landUse,

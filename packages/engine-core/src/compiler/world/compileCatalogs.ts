@@ -28,15 +28,14 @@ const serializeWorldStructures = (
   return out;
 };
 
-/** Imported structure, tree, and model catalogs as product fields (each omitted when empty). */
-export const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
+/** Serialize layout catalogs once for placement and the final world product. */
+export const serializeLayoutCatalogs = (inputs: WorldCompileInputs) => {
   const structures = serializeWorldStructures(inputs.structures);
   const trees = inputs.trees && Object.keys(inputs.trees).length > 0 ? inputs.trees : undefined;
   const naturalProps =
     inputs.naturalProps && Object.keys(inputs.naturalProps).length > 0
       ? inputs.naturalProps
       : undefined;
-  const models = inputs.models && inputs.models.size > 0 ? inputs.models : undefined;
   return {
     structures: structures ?? {},
     catalogs: {
@@ -44,7 +43,6 @@ export const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
       ...(structures ? { structures } : {}),
       ...(trees ? { trees } : {}),
       ...(naturalProps ? { naturalProps } : {}),
-      ...(models ? { models } : {}),
     },
   };
 };
