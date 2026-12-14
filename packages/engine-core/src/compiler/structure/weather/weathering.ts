@@ -3,6 +3,7 @@ import type { BlockState } from '../../../project/structure/block';
 import { emptyCell, type GridState } from '../tiles/blocks';
 import type { StructureCatalog } from '../tiles/catalog';
 import { visitRoomCorners } from '../ops/corners';
+import { createOpeningPlan } from '../ops/openingPlan';
 import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
 import {
   STRUCTURE_BOUNDS_EXPECTED,
@@ -21,7 +22,6 @@ import { reflectState, turnState } from '../../../project/structure/block';
 import type {
   EvaluatedStructureResult,
   StructureFloorMeta,
-  StructureOpeningMeta,
   StructureSocketMeta,
 } from '../contract';
 import { buildWeatheringExclusions } from './exclusions';
@@ -55,7 +55,7 @@ export interface EvalState extends RoomIndex {
   readonly usedPrefabs: Map<string, Set<string>>;
   readonly floors: StructureFloorMeta[];
   readonly floorNames: Set<string>;
-  readonly openings: StructureOpeningMeta[];
+  readonly openingPlan: ReturnType<typeof createOpeningPlan>;
   readonly sockets: StructureSocketMeta[];
   readonly socketIds: Set<string>;
   readonly chimneyTops: IntVec3[];
@@ -151,7 +151,7 @@ export const createEvalState = (
     floors: [],
     floorNames: new Set(),
     ...createRoomIndex(size),
-    openings: [],
+    openingPlan: createOpeningPlan(size),
     sockets: [],
     socketIds: new Set(),
     chimneyTops: [],

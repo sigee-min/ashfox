@@ -144,7 +144,7 @@ export const runWeatherAndSocketOp = (
         blocks: state.catalog.blocks,
         rooms: state.rooms,
         chimneyTops: state.chimneyTops,
-        openings: state.openings,
+        openings: state.openingPlan.committed,
         protectedAir: state.protectedAir,
         customTags: state.customTags,
         ownerPath,

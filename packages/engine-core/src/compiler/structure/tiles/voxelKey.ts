@@ -1,3 +1,10 @@
+import type { IntVec3 } from '../../../project/structure/contract';
+
+export const voxelBoundsError = ([w, h, d]: IntVec3, [x, y, z]: IntVec3) =>
+  x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d
+    ? `(${x}, ${y}, ${z}) outside (${w}, ${h}, ${d})`
+    : undefined;
+
 const VOXEL_XZ_BIAS = 131_072; // 2^17 -> [-131072, 131071] (18 bits)
 const VOXEL_Y_BIAS = 65_536; // 2^16 -> [-65536, 65535] (17 bits)
 const VOXEL_Y_SPAN = 131_072; // 2^17

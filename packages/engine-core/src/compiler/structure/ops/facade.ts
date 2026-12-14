@@ -15,27 +15,14 @@ import {
   type MassingOpeningCtx,
 } from './massing';
 import { classifyFootprintCell, isFootprintCorner } from './octagon';
-import type { createOpeningPlan } from './openingPlan';
+import type { OpeningDelta } from './openingPlan';
 import { buildWallFrame, doorHinge, type WallFrame, type WallOrientation } from './wallFrame';
 
-interface FacadeEvalContext extends WallOrientation {
-  readonly blocks: import('../tiles/catalog').BlockCatalog;
-  readonly ownerPath: string;
+interface FacadeEvalContext
+  extends
+    WallOrientation,
+    Pick<MassingOpeningCtx, 'blocks' | 'ownerPath' | 'put' | 'carve' | 'resolve'> {
   readonly room: StructureRoomMeta;
-
-  readonly put: (
-    x: number,
-    y: number,
-    z: number,
-    state: BlockState,
-    assetAlias: string | null,
-  ) => void;
-  readonly carve: (x: number, y: number, z: number) => void;
-  readonly resolve: (
-    keyOrState: string,
-    ownerPath: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null };
   readonly fail: (code: string, message: string) => never;
 }
 
@@ -97,7 +84,7 @@ const openingMeta = (
   const y1 = y0 + spec.height - 1;
   const [sx0, sz0] = frame.cellAt(u0);
   const [sx1, sz1] = frame.cellAt(u1);
-  const meta: StructureOpeningMeta = {
+  return {
     kind: spec.kind,
     room: ctx.room.name,
     wall: ctx.wall,
@@ -106,7 +93,6 @@ const openingMeta = (
     ...(spec.hinge ? { hinge: ctx.mirrored ? mirrorHinge(spec.hinge) : spec.hinge } : {}),
     ...(spec.stainedGlassColor ? { stainedGlassColor: spec.stainedGlassColor } : {}),
   };
-  return meta;
 };
 
 const emitSillAndLintel = (
@@ -222,16 +208,11 @@ const emitMassingOpening = (
   spec: FacadeOpeningSpec,
 ): readonly BayGlazingFootprint[] => {
   const mCtx: MassingOpeningCtx = {
-    blocks: ctx.blocks,
-    ownerPath: ctx.ownerPath,
-    wall: ctx.wall,
+    ...ctx,
     roomFromY: ctx.room.from[1],
     roomToY: ctx.room.to[1],
     spanLen: frame.spanLen,
     cellAt: frame.cellAt,
-    put: ctx.put,
-    carve: ctx.carve,
-    resolve: ctx.resolve,
   };
   const glazing = spec.kind === 'bay_window' ? emitBayWindow(mCtx, u0, y0, y1, spec) : [];
   if (spec.kind === 'arcade') emitArcadeOpening(mCtx, u0, y0, y1, spec);
@@ -266,14 +247,11 @@ const emitSingleOpening = (
   if (spec.kind === 'door' && spec.porch) {
     emitPorchStructure(
       {
-        ownerPath: ctx.ownerPath,
-        wall: ctx.wall,
+        ...ctx,
         roomFromY: ctx.room.from[1],
         shape: ctx.room.shape,
         spanLen: frame.spanLen,
         cellAt: frame.cellAt,
-        put: ctx.put,
-        resolve: ctx.resolve,
       },
       u0,
       y0,
@@ -288,8 +266,8 @@ const emitSingleOpening = (
 export const stageFacadeTarget = (
   ctx: FacadeTarget,
   openings: readonly FacadeOpeningSpec[],
-  plan: Pick<ReturnType<typeof createOpeningPlan>, 'reserve' | 'stage'>,
-): readonly StructureOpeningMeta[] => {
+  plan: OpeningDelta,
+): void => {
   const frame = buildWallFrame(ctx.room, ctx.wall);
   // Merge ordered runs by wall position. Only the next offset of each run is pending.
   type Run = { spec: FacadeOpeningSpec; y0: number; step: number; count: number; order: number };
@@ -318,12 +296,11 @@ export const stageFacadeTarget = (
       if (--run.count > 0) (pending[u0 + step] ??= []).push(run);
     }
   }
-  return expanded.map(({ meta, spec, u0, y0 }) => {
+  for (const { meta, spec, u0, y0 } of expanded) {
     const { put, carve, finish } = plan.stage(meta);
     const bayGlazingFootprint = emitSingleOpening({ ...ctx, put, carve }, frame, u0, y0, spec);
-    finish();
-    return bayGlazingFootprint.length > 0 ? { ...meta, bayGlazingFootprint } : meta;
-  });
+    finish(bayGlazingFootprint);
+  }
 };
 
 interface RoomShellSpec {
