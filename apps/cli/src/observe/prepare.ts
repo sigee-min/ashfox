@@ -12,6 +12,7 @@ import {
   type Snapshot,
 } from '@ashfox/asset-build';
 import {
+  canonicalSourceNewlines,
   openAssetProject,
   selectVisibleWorldChunks,
   SourceFailureError,
@@ -60,7 +61,7 @@ const traceMemoryStandalone = (
       );
     }
     visited.add(relative);
-    return source;
+    return canonicalSourceNewlines(source);
   });
   return { snapshot, visited };
 };
