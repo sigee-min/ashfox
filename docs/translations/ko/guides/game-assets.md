@@ -11,6 +11,7 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 - Three.js는 월드 후처리 패스와 65³ 반정밀도 부동소수점 LUT를 사용합니다. 캔버스 패스에서 sRGB로 인코딩합니다.
 - Unity 6에서는 선형 색 공간과 HDR을 사용하고 카메라 후처리를 켠 뒤 전역 URP Volume을 설정합니다. 추가 광원은 픽셀 단위로 계산하도록 설정하고 렌더러에 Screen Space Ambient Occlusion을 추가합니다. `world.SetQuality("high")`와 `world.ConfigureWorldAtmosphere(sun, skyMaterial, volume)`을 호출합니다. SDK는 전용 프로파일에 ACES, Bloom, Color Adjustments, Split Toning, Vignette를 적용합니다. 색 보정이 두 번 적용되지 않도록 기존 WorldGrade 전체 화면 패스를 제거합니다.
   플레이어 빌드에 `Hidden/Ashfox/PointDepth`를 비롯한 생성된 셰이더를 포함합니다. 청크와 구조물을 등록할 때 GLB 바이트를 전달합니다. 임포터는 정점 순서를 유지하고 Unity UV 채널 5(`TEXCOORD5`)를 `_LIGHT_ST` 원본 바이트 전용으로 남겨 두어야 합니다. SDK는 보간 전에 색조와 블록 조명을 디코딩합니다. `world.ApplyGlbLook(bytes)`로 GLB의 룩을 선택합니다. 매 프레임 `runtime.Update(delta, camera)`를 호출해 표면의 젖은 정도와 그림자를 갱신합니다.
+  각 월드는 자체 지형과 액터의 머티리얼에 해당 월드의 점광원 그림자를 바인딩합니다. 카메라 이동으로 선택된 조명 기구의 우선순위가 바뀌어도 캐시된 그림자 큐브맵의 각 면은 유지됩니다. 컷아웃 액터는 태양광과 점광원의 그림자를 계산할 때 동일한 알파 테스트를 사용합니다.
 - Godot 4.3 이상에서는 Forward+를 사용하고 `configure_world_atmosphere`에 WorldEnvironment를 전달합니다. 컴포지터가 투명도 처리 후 리졸브된 HDR 색상을 보정합니다. Unity와 Godot은 화면에 표시할 때 디스플레이 전송 함수를 적용합니다.
 
 Unity와 Godot용 어댑터는 모두 색 보정 전에 선형 HDR 공간에서 블룸을 추출하고 합성합니다. Godot Glow와 추가 톤 매퍼는 꺼 둡니다. 모델과 SDK를 함께 다시 빌드합니다.
