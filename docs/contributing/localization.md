@@ -68,6 +68,9 @@ Markdown links stay in that locale. The header language dropdown targets the sam
 anchor. Home links and landing-to-Docs links retain the selected locale. Controls, code-copy labels, accessibility labels and section names
 come from the locale registry. No locale-specific client bundle is necessary.
 
+In Asset Studio, Escape closes the open language dropdown and returns focus to
+its trigger. The selected asset stays open until a second Escape returns to the gallery.
+
 Actual translations have self-canonical URLs and reciprocal `hreflang` links,
 plus English `x-default`. Fallback pages keep localized navigation but label the
 article `lang="en"`, use the English canonical and `noindex,follow`, and are

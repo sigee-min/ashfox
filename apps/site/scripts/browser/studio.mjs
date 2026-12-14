@@ -107,6 +107,33 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
       !q('[data-stage-3d]').hidden,
     'Deep-link must hide gallery and show 3D stage',
   );
+  const menu = q('[data-language-menu]');
+  const summary = menu.querySelector('summary');
+  const escape = () =>
+    d.activeElement.dispatchEvent(
+      new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+  const detailUrl = w.location.href;
+  const historyLength = w.history.length;
+  for (const target of [summary, menu.querySelector('[data-language-link]')]) {
+    summary.click();
+    target.focus();
+    check(menu.open && d.activeElement === target, 'Language menu must open and accept focus');
+    check(!escape(), 'Open language menu must consume Escape');
+    check(!menu.open && d.activeElement === summary, 'Escape must return focus to the summary');
+    check(
+      q('[data-studio-app]').dataset.studioMode === 'stage' &&
+        w.location.href === detailUrl &&
+        w.history.length === historyLength,
+      'Dismissing the language menu must preserve the selected detail, URL and history',
+    );
+  }
+  check(escape(), 'Closed language menu must release Escape');
+  check(
+    q('[data-studio-app]').dataset.studioMode === 'gallery' &&
+      !new w.URL(w.location.href).searchParams.has('asset'),
+    'Escape with the menu closed must return to the gallery',
+  );
   check(pageErrors.length === 0, `Uncaught deeplink page errors: ${pageErrors.join('; ')}`);
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Deep-link horizontal overflow');
   document.documentElement.dataset.result = 'passed';

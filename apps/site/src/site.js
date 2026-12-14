@@ -158,7 +158,8 @@ for (const menu of document.querySelectorAll('[data-language-menu]')) {
     if (!menu.contains(event.target)) menu.open = false;
   });
   menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && menu.open) {
+      event.preventDefault();
       menu.open = false;
       menu.querySelector('summary').focus();
     }
