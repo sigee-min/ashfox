@@ -248,7 +248,9 @@
             {
                 if (r == null) continue;
                 TrackCaster(r, false);
-                if (r.GetComponent<AshfoxNodeMeta>()?.hasLightBake == true) BindBakedSlots(r);
+                string role = AshfoxWorldBatch.ReadAshfoxRole(r.transform);
+                var meta = r.GetComponent<AshfoxNodeMeta>();
+                if (role != "terrain" && meta?.hasLightBake == true) BindBakedSlots(r);
                 if (IsWaterRenderer(r))
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -274,7 +276,14 @@
                     }
                     else
                     {
-                        Material target = AshfoxWetBinding.BindChunkMaterial(m, hasSkyExp, m.HasProperty("_AshfoxHasSkyExposure"),
+                        Material target;
+                        if (role == "terrain" && !m.HasProperty("_BaseArr"))
+                        {
+                            target = _ownedChunkMaterials.Track(new Material(Shader.Find("Ashfox/WorldTerrainArray")) { name = m.name, enableInstancing = true });
+                            target.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
+                            if (m.HasProperty("_OcclusionMap")) target.SetTexture("_AoLut", m.GetTexture("_OcclusionMap"));
+                        }
+                        else target = AshfoxWetBinding.BindChunkMaterial(m, hasSkyExp, m.HasProperty("_AshfoxHasSkyExposure"),
                             () => {
                                 var variant = new Material(m) { name = m.name + "_skyexp", enableInstancing = true };
                                 variant.SetFloat("_AshfoxHasSkyExposure", 1f);
@@ -285,6 +294,11 @@
                             if (target == m && !_ownedChunkMaterials.Contains(m))
                                 target = _ownedChunkMaterials.Track(new Material(m) { name = m.name, enableInstancing = true });
                             TrackReceiver(target);
+                        }
+                        if ((role == "terrain" || target.HasProperty("_BaseArr")) && _terrainArrayMatSet.Add(target))
+                        {
+                            var atlases = meta?.surfaces;
+                            BindSurface(target, (atlases != null && i < atlases.Length ? atlases[i] : null) ?? _terrainAtlas);
                         }
                         if (target != m) { mats[i] = target; matsChanged = true; }
                         else if (!target.enableInstancing) target.enableInstancing = true;
@@ -301,13 +315,8 @@
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
-                string role = AshfoxWorldBatch.ReadAshfoxRole(r.transform);
                 string matName = r.sharedMaterial != null ? AshfoxWorldBatch.NormalizeMaterialName(r.sharedMaterial.name) : "";
                 bool isGround = role == "flora_ground" || matName == "world_flora_mask";
-                foreach (var m in r.sharedMaterials)
-                {
-                    if (m != null && m.HasProperty("_BaseArr")) _terrainArrayMatSet.Add(m);
-                }
                 if (_sharedBaseArr != null) ApplyTerrainArraysToRenderer(r, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, AshfoxSdkTuning.PomHeightScale, AshfoxSdkTuning.PomFadeEndM);
                 if (!IsFloraRenderer(r)) continue;
                 bool isLeafBlock = role == "leaf_shell" || matName == "world_leaf_block";

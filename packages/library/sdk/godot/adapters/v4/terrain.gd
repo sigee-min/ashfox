@@ -20,6 +20,7 @@
 		return arr
 
 	func _apply_terrain_arr_to_mat(sm: ShaderMaterial) -> void:
+		_bind_surface_layers(sm, _terrain_atlas)
 		sm.set_shader_parameter("base_arr", _shared_base_arr)
 		sm.set_shader_parameter("ormh_arr", _shared_ormh_arr)
 		sm.set_shader_parameter("norm_arr", _shared_norm_arr)
@@ -27,3 +28,14 @@
 		sm.set_shader_parameter("pom_depth_m", terrain_relief_depths_m)
 		sm.set_shader_parameter("pom_steps", _tier.pomSteps)
 		sm.set_shader_parameter("pom_shadow_steps", _tier.pomShadowSteps)
+
+	func _surface_quality(sm: ShaderMaterial) -> void:
+		sm.set_shader_parameter("surfaceGates", Vector4(float(_tier.surfaceBevel),float(_tier.surfaceBorders),float(_tier.surfaceWeathering),float(_tier.surfaceVariation)))
+		sm.set_shader_parameter("surfaceQuality", Vector2(_tier.surfaceDetailFadeM, float(_tier.surfaceClearcoat)))
+
+	func _upload_surface_layers(sm: ShaderMaterial, data: PackedVector4Array, bounds: PackedVector4Array, count: int) -> void:
+		sm.set_shader_parameter("surfaceLayers", data)
+		if not bounds.is_empty():
+			sm.set_shader_parameter("surfaceRects", bounds)
+		sm.set_shader_parameter("surfaceCount", float(count))
+		_surface_quality(sm)

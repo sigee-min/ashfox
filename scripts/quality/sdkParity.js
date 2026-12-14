@@ -259,6 +259,7 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
       const { kind, symbols } = entry;
       const staged = pendingSet(adoption, engine, group);
       const keys = kind === 'key' ? boundTuningKeys(sources, entry, root) : null;
+      for (const key of output.surface?.[engine]?.[group] ?? []) keys.add(key);
       // Whole-table projections must match every row of the spec in executable output.
       if (engine === 'unity' && entry.unityProjection) {
         const prefix = ' ' + entry.source + ' = JsonUtility.FromJson<';

@@ -98,11 +98,11 @@
             if (stride <= 0) stride = elemBytes * width;
             if (packed && (acc.componentType != 5121 || acc.normalized || acc.type != "VEC4")) return null;
             if (!packed && !exposure && acc.componentType != 5126) return null;
-            int channels = exposure ? 1 : width;
+            int channels = width;
             var vals = new float[acc.count * channels];
             for (int i = 0; i < vals.Length; i++)
             {
-                int rel = acc.byteOffset + (i / channels) * stride + (exposure ? 1 : i % channels) * elemBytes;
+                int rel = acc.byteOffset + (i / channels) * stride + (i % channels) * elemBytes;
                 if (rel < 0 || rel + elemBytes > dataLen) return null;
                 int o = dataBase + rel;
                 if (acc.componentType == 5121) vals[i] = packed ? data[o] : acc.normalized ? data[o] / 255f : Mathf.Clamp01(data[o]);
@@ -140,6 +140,17 @@
             mesh.SetUVs(6, impacts);
         }
 
+        // One-based slots leave zero for vertices outside the atlas, including other primitives.
+        private static int AtlasSlot(float[] rects, float[] bounds, int i)
+        {
+            float u = (bounds[i] + bounds[i+2]) * .5f;
+            float v = (bounds[i+1] + bounds[i+3]) * .5f;
+            for (int j = 0; j < rects.Length; j += 4)
+                if (u >= rects[j] && v >= rects[j+1] && u <= rects[j]+rects[j+2] && v <= rects[j+1]+rects[j+3])
+                    return j / 4 + 1;
+            return 0;
+        }
+
         private static bool BindSkyExposureOnTransform(Transform tr, AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int meshIdx)
         {
             if (tr == null || doc?.meshes == null || meshIdx < 0 || meshIdx >= doc.meshes.Length) return false;
@@ -159,8 +170,12 @@
                         ? doc.materials[prim.material]?.extras?.ashfoxWater?.bodyIndex ?? 0 : 0);
             }
             int vertexOffset = 0;
+            var slots = new List<Vector4>();
             var bake = new List<Vector4>();
-            var parts = new List<(int vertexCount, float[] exposure)>();
+            var sky = new List<Vector4>(totalVerts);
+            var metadata = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+            metadata.surfaces = Array.ConvertAll(gltfMesh.primitives, prim =>
+                prim.material >= 0 && prim.material < doc.materials.Length ? doc.materials[prim.material]?.extras?.ashfoxTerrainArray : null);
             for (int p = 0; p < gltfMesh.primitives.Length; p++)
             {
                 var prim = gltfMesh.primitives[p];
@@ -169,7 +184,23 @@
                 if (posIdx < 0 || posIdx >= doc.accessors.Length) return false;
                 int count = doc.accessors[posIdx].count;
                 var part = accIdx < 0 ? null : ReadVertexStream(doc, glb, binOffset, binLength, accIdx, 4, true);
-                if (accIdx >= 0 && part == null) return false;
+                if (accIdx >= 0 && (part == null || part.Length != count * 4)) return false;
+                if (part != null)
+                {
+                    while (sky.Count < vertexOffset) sky.Add(new Vector4(1,-1,0,0));
+                    for (int j = 0; j < part.Length; j += 4)
+                        sky.Add(new Vector4(part[j],part[j+1],part[j+2],part[j+3]));
+                }
+                var rects = metadata.surfaces[p]?.surfaceRects;
+                if (rects != null && prim.attributes._POM_BOUNDS >= 0)
+                {
+                    var bounds = ReadVertexStream(doc, glb, binOffset, binLength, prim.attributes._POM_BOUNDS, 4, true);
+                    if (bounds?.Length != count * 4 || rects.Length % 4 != 0 || rects.Length > 1024)
+                        throw new FormatException("Invalid surface atlas bounds");
+                    while (slots.Count < vertexOffset) slots.Add(default);
+                    for (int j = 0; j < bounds.Length; j += 4)
+                        slots.Add(new Vector4(AtlasSlot(rects, bounds, j), 0, 0, 0));
+                }
                 int light = prim.attributes._LIGHT_ST;
                 if (light >= 0)
                 {
@@ -180,24 +211,30 @@
                         bake.Add(new Vector4(values4[j], values4[j+1], values4[j+2], values4[j+3]));
                 }
                 vertexOffset += count;
-                parts.Add((count, part));
+            }
+            if (slots.Count > 0)
+            {
+                if (vertexOffset != totalVerts) throw new FormatException("_POM_BOUNDS mesh vertex count mismatch");
+                while (slots.Count < totalVerts) slots.Add(default);
+                mesh.SetUVs(3, slots);
             }
             if (bake.Count > 0)
             {
                 if (vertexOffset != totalVerts) throw new FormatException("_LIGHT_ST mesh vertex count mismatch");
                 while (bake.Count < totalVerts) bake.Add(default);
                 mesh.SetUVs(5, bake);
-                (tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>()).hasLightBake = true;
+                metadata.hasLightBake = true;
             }
-            var values = AshfoxWetBinding.MergeExposureParts(parts, totalVerts);
-            if (values == null) return false;
+            if (sky.Count == 0 || vertexOffset != totalVerts) return false;
+            while (sky.Count < totalVerts) sky.Add(new Vector4(1,-1,0,0));
+            mesh.SetUVs(7, sky);
             var existingUv2 = new List<Vector2>();
             mesh.GetUVs(2, existingUv2);
             var outUv2 = new List<Vector2>(totalVerts);
             for (int i = 0; i < totalVerts; i++)
             {
                 float keepY = i < existingUv2.Count ? existingUv2[i].y : 0f;
-                outUv2.Add(new Vector2(values[i], keepY));
+                outUv2.Add(new Vector2(sky[i].y, keepY));
             }
             mesh.SetUVs(2, outUv2);
             var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
@@ -218,7 +255,12 @@
                 binOffset = binHeader + 8;
                 if (binOffset + binLength > glb.Length) binLength = Math.Max(0, glb.Length - binOffset);
             }
-            var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(Encoding.UTF8.GetString(glb, 20, jsonLength));
+            var json = Encoding.UTF8.GetString(glb, 20, jsonLength);
+            // JsonUtility cannot deserialize nested numeric arrays. Flatten only atlas rectangles.
+            if (json.Contains("\"rects\""))
+                json = System.Text.RegularExpressions.Regex.Replace(json, @"""rects""\s*:\s*\[((?:\s*\[[0-9eE.,+\s-]+\]\s*,?)+)\]",
+                    m => "\"surfaceRects\":[" + m.Groups[1].Value.Replace("[","").Replace("]","") + "]");
+            var doc = JsonUtility.FromJson<AshfoxGltfNodeDocument>(json);
             if (doc?.nodes == null || doc.nodes.Length == 0 || doc.meshes == null || doc.meshes.Length == 0) return 0;
             var rootIndices = ResolveSceneRootIndices(doc);
             if (rootIndices.Length == 0) return 0;

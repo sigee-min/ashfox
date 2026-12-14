@@ -381,10 +381,37 @@
 		_apply_underwater_fog(uw)
 		return uw
 
+	func _bind_surface_layers(sm: ShaderMaterial, atlas: Dictionary) -> void:
+		var layers: Array = atlas.get("layers", [])
+		var rects: Array = atlas.get("rects", [])
+		if layers.is_empty() or layers.size() > 256 or (not rects.is_empty() and rects.size() != layers.size()):
+			push_error("Invalid surface atlas")
+			return
+		var data := PackedVector4Array()
+		var bounds := PackedVector4Array()
+		data.resize(256)
+		if not rects.is_empty():
+			bounds.resize(256)
+		for i in layers.size():
+			var row: Dictionary = layers[i]
+			var id := SURFACE_IDS.find(row.surfaceClass)
+			if id < 0 or not SURFACE_VARIATION.has(row.variation):
+				push_error("Invalid surface layer")
+				return
+			data[i] = Vector4(SURFACE_VARIATION[row.variation], id, row.borderLayer, SURFACE_CLIMATES.find(row.get("weatheringClass")))
+			if not rects.is_empty():
+				var r: Array = rects[i]
+				bounds[i] = Vector4(r[0], r[1], r[2], r[3])
+		_upload_surface_layers(sm, data, bounds, layers.size())
+
 	var terrain_relief_depths_m := PackedFloat32Array()
 	var _terrain_uv_scale: float
+	var _terrain_atlas := {}
 
 	func bind_terrain_atlases(terrain_array: Dictionary, base_tex: Texture2D, ormh_tex: Texture2D, norm_tex: Texture2D) -> void:
+		if terrain_array.get("layers", []).size() != int(terrain_array.get("layerCount", 0)):
+			push_error("Invalid terrain surface layers")
+			return
 		var depths = terrain_array.get("pomDepthM")
 		var count := int(terrain_array.get("layerCount", 0))
 		if not depths is Array or count <= 0 or count > 255 or depths.size() != count:
@@ -405,6 +432,7 @@
 			return
 		terrain_relief_depths_m = PackedFloat32Array(depths)
 		terrain_relief_depths_m.resize(256)
+		_terrain_atlas = terrain_array
 		_terrain_uv_scale = float(terrain_array.uvScale)
 		_shared_base_arr = base
 		_shared_ormh_arr = ormh

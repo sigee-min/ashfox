@@ -88,6 +88,8 @@
         public void SetQuality(string quality)
         {
             _tier = AshfoxSdkTuning.Quality(quality);
+            foreach (var m in _terrainArrayMatSet) if (m != null) BindSurfaceQuality(m);
+            foreach (var m in _bakedSlots.Values) if (m != null) BindSurfaceQuality(m);
             _nextRank = 0;
             foreach (var view in _views.Values) view.ResetLens();
             ApplyAtmosphereStage();

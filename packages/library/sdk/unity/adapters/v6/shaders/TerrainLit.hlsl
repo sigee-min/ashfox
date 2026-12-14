@@ -6,6 +6,7 @@
                 float2 uv1 : TEXCOORD1;
                 float2 uv2 : TEXCOORD2;
                 float4 lightSt : TEXCOORD5;
+                float4 skyEdge : TEXCOORD7;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -24,6 +25,9 @@
                 float vSkyExposure : TEXCOORD9;
                 float4 bake : TEXCOORD10;
                 float3 tSun : TEXCOORD11;
+                float4 face : TEXCOORD12;
+                float3 tangentWS : TEXCOORD13;
+                float3 bitangentWS : TEXCOORD14;
             };
 
             v2f vert(appdata v)
@@ -60,9 +64,12 @@
                 float3 wv = camVec / max(dist, 0.0001);
                 o.tView = float3(dot(camVec, wt), dot(camVec, wb), dot(camVec, wn));
                 o.tSun = float3(dot(_AshfoxSunDir.xyz, wt), dot(_AshfoxSunDir.xyz, wb), dot(_AshfoxSunDir.xyz, wn));
-                o.vAshfoxMacroVal = ashfoxMacroValue(worldPos, _MacroScales.xy);
+                o.vAshfoxMacroVal = surfaceMacro(worldPos);
+                o.face = surfaceFace(v.lightSt.zw, v.skyEdge);
+                o.tangentWS = wt;
+                o.bitangentWS = wb;
                 float skyAccess = ashfoxComputeSubSkyAccess(worldPos);
-                o.vSkyAccess = skyAccess;
+                o.vSkyAccess = _AshfoxHasSkyExposure > 0.5 && v.skyEdge.y >= 0.0 ? v.skyEdge.x : skyAccess;
                 o.worldPos = worldPos;
                 o.worldNorm = wn;
                 o.vSkyExposure = _AshfoxHasSkyExposure > 0.5 && v.uv2.x >= 0.0 ? saturate(v.uv2.x) : 1.0;
@@ -146,22 +153,33 @@
                 return hit.xy;
             }
 
-            float3 Irradiance(v2f i, float ao, float transmission)
+            float3 Irradiance(v2f i, float ao, float transmission, float3 albedo, float rough, float4 optics)
             {
                 float3 n = normalize(i.worldNorm);
                 float4 coord = TransformWorldToShadowCoord(i.worldPos);
                 Light sun = GetMainLight(coord);
                 float visibility = min(sun.shadowAttenuation, transmission);
-                float3 direct = sun.color * visibility * sun.distanceAttenuation * saturate(dot(n, sun.direction));
+                SurfaceData surface = (SurfaceData)0;
+                surface.albedo = optics.x < 0 ? 0 : albedo;
+                surface.specular = optics.x < 0 ? albedo : optics.xxx;
+                surface.smoothness = 1.0 - rough;
+                surface.alpha = 1;
+                surface.clearCoatMask = optics.z;
+                surface.clearCoatSmoothness = 1.0 - optics.w;
+                BRDFData brdf;
+                InitializeBRDFData(surface, brdf);
+                BRDFData coat = CreateClearCoatBRDFData(surface, brdf);
+                float3 view = GetWorldSpaceNormalizeViewDir(i.worldPos);
+                sun.shadowAttenuation = visibility;
+                float3 direct = LightingPhysicallyBased(brdf, coat, sun, n, view, surface.clearCoatMask, false);
                 for (uint index = 0; index < GetAdditionalLightsCount(); ++index)
                 {
                     Light pointLight = AshfoxAdditional(index, i.worldPos, half4(1,1,1,1));
-                    direct += LightingLambert(pointLight.color, pointLight.direction, n) *
-                        pointLight.distanceAttenuation * pointLight.shadowAttenuation;
+                    direct += LightingPhysicallyBased(brdf, coat, pointLight, n, view, surface.clearCoatMask, false);
                 }
                 AmbientOcclusionFactor ssao = GetScreenSpaceAmbientOcclusion(GetNormalizedScreenSpaceUV(i.pos));
                 float3 indirect = SampleSH(n) * i.bake.rgb * i.vSkyAccess * min(ao, ssao.indirectAmbientOcclusion);
-                return direct + indirect;
+                return direct + indirect * brdf.diffuse;
             }
 
             half4 shade(v2f i, bool receiver)
@@ -169,20 +187,29 @@
                 float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 255.0);
                 float dist = sqrt(dot(i.tView,i.tView));
                 bool farTier = dist > ASHFOX_POM_MID_TIER_MAX_M;
+                uint4 kinds;
+                float4 d = surfaceDistances(i.uv, i.face, kinds);
+                layer = surfaceLayer(layer, d, kinds);
+                float2 faceUv = i.uv;
+                float2 dx = ddx(i.uv), dy = ddy(i.uv);
+                uint seed, mode;
+                i.uv = surfaceUv(i.uv, i.worldPos, normalize(i.worldNorm), layer, dx, dy, seed, mode);
+                i.tView.xy = ashfoxUvLinear(i.tView.xy, seed, mode, 0.0);
+                i.tSun.xy = ashfoxUvLinear(i.tSun.xy, seed, mode, 0.0);
                 float transmission;
                 float2 sampleUv = Relief(i, layer, dist, transmission);
-                half4 col = _BaseArr.Sample(sampler_BaseArr, float3(sampleUv, layer));
-                float4 ormh = _OrmhArr.Sample(sampler_OrmhArr, float3(sampleUv, layer));
-                if (!farTier)
-                {
-                    float3 mapN = _NormArr.Sample(sampler_NormArr, float3(sampleUv, layer)).xyz * 2.0 - 1.0;
-                    col.rgb *= saturate(0.85 + 0.15 * mapN.z);
-                }
-                float macro = i.vAshfoxMacroVal;
-                float3 macroTint = lerp(float3(0.97, 0.99, 1.02), float3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
+                float3 coord = float3(sampleUv, layer);
+                float4 col = _BaseArr.SampleGrad(sampler_BaseArr, coord, dx, dy);
+                float4 ormh = _OrmhArr.SampleGrad(sampler_OrmhArr, coord, dx, dy);
+                float rough = ormh.g;
+                float4 tilt;
+                float4 optics = surfaceFinish(i.worldPos, i.worldNorm, dist, layer, d, kinds, i.face, i.vAshfoxMacroVal, col.rgb, rough, tilt);
+                float3 mapN = farTier ? float3(0,0,1) : _NormArr.SampleGrad(sampler_NormArr, coord, dx, dy).xyz * 2.0 - 1.0;
+                mapN.xy = surfaceNormal(mapN.xy, seed, mode) + tilt.zw;
+                i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
+                    + surfaceTilt(tilt.xy, faceUv, i.worldPos));
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r);
-                col.rgb *= (1.0 + 0.07 * macro) * macroTint;
-                col.rgb *= Irradiance(i, skyAo, transmission);
+                if (!receiver) col.rgb = Irradiance(i, skyAo, transmission, col.rgb, rough, optics);
                 col.rgb += _AshfoxBlockLight.rgb * i.bake.a;
                 if (uAshfoxSurfaceWetness > 0.0 || _AshfoxShoreRange.z > 0.5)
                 {
@@ -205,7 +232,7 @@
                     float puddleMask = ashfoxWetPuddleMask(rainWet, uAshfoxPuddleCoverage, cavity, upFacing);
                     if (wetMask > 0.0 || puddleMask > 0.0)
                     {
-                        float wetRough = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
+                        float wetRough = rough;
                         float porosity = (1.0 - ormh.b) * clamp(wetRough, 0.15, 1.0);
                         ashfoxApplyWetnessPbr(
                             col.rgb,
@@ -245,7 +272,7 @@
                 if (receiver)
                 {
                     float3 n = normalize(i.worldNorm);
-                    return float4(n, ashfoxSsrReceiverWeight(clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98), n.y));
+                    return float4(n, ashfoxSsrReceiverWeight(rough, n.y));
                 }
                 col.rgb = lerp(col.rgb, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return col;

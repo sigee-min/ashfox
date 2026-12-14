@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { emitShaderCore } from '../../../library/sdk/shader-core/emit';
 import assert from 'node:assert/strict';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 export function verifyUnityLook(
@@ -40,6 +43,51 @@ export function verifyUnityLook(
   const leaf = unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
   assert.match(leaf, /UniversalForwardOnly[\s\S]*UniversalFragmentPBR[\s\S]*ShadowCaster/);
   assert.match(leaf, /UnpackNormalScale/);
+  assert.match(csRuntime, /extras\?\.ashfoxTerrainArray/);
+  assert.match(csRuntime, /mesh.SetUVs\(7, sky\)/);
+  assert.match(csRuntime, /BindSurface\(material, tables\[i\]\)/);
+  assert.match(unityTerrain, /LightingPhysicallyBased\(brdf, coat, sun/);
+  assert.match(
+    csRuntime,
+    /prim.attributes._POM_BOUNDS[\s\S]*AtlasSlot\(rects, bounds, j\)[\s\S]*mesh.SetUVs\(3, slots\)/,
+  );
+  assert.match(leaf, /o.atlasSlot = v.atlasSlot;[\s\S]*surfaceAtlas\(i.atlasSlot,/);
+  assert.match(leaf, /surfaceRects\[int\(source\)\]/);
+  assert.doesNotMatch(leaf, /for\s*\([^)]*surfaceCount/);
+  assert.match(
+    leaf,
+    /bool atlas = layer >= 0.0;[\s\S]*half4 c = Base\(i, atlas \? tex2Dgrad\(_MainTex, uv,/,
+  );
+  for (const map of [
+    '_MainTex',
+    '_MetallicGlossMap',
+    '_OcclusionMap',
+    '_EmissionMap',
+    '_BumpMap',
+  ]) {
+    assert.ok(leaf.includes('tex2Dgrad(' + map + ','));
+    assert.ok(leaf.includes('dx * ' + map + '_ST.xy, dy * ' + map + '_ST.xy'));
+  }
+  assert.match(
+    unityTerrain,
+    /ddx\(uv\)[\s\S]*ddy\(wp\)[\s\S]*normalize\(v\) \* tilt.y\) \* sign\(det\)/,
+  );
+  assert.match(
+    unityTerrain,
+    /faceUv = i.uv;[\s\S]*i.uv = surfaceUv[\s\S]*surfaceTilt\(tilt.xy, faceUv, i.worldPos\)/,
+  );
+  const core = readFileSync(
+    resolve(__dirname, '../../../library/sdk/shader-core/surface.core.glsl'),
+    'utf8',
+  );
+  const flat = (text: string) => text.replace(/^ +/gm, '');
+  for (const shader of [leaf, unityTerrain]) {
+    assert.ok(flat(shader).includes(flat(emitShaderCore('surface', core, 'hlsl'))));
+    assert.equal(shader.match(/"LightMode"="UniversalForwardOnly"/g)?.length, 1);
+    assert.match(shader, /surfaceFace\(v.lightSt.zw, v.skyEdge\)/);
+    assert.match(shader, /surface.clearCoatMask = optics.z/);
+    assert.match(shader, /surfaceFinish\(i.worldPos/);
+  }
   assert.match(
     unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content,
     /AlphaToMask On/,

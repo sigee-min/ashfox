@@ -32,6 +32,11 @@
 		_detach_ssr()
 		_tier = LOOK_QUALITY_TIERS[quality]
 		_push_water_param("uWaterCausticOctaves", float(_tier.waterCausticOctaves))
+		for sm in _terrain_arr_mats:
+			if is_instance_valid(sm):
+				_surface_quality(sm)
+		for sm in _baked_materials.values():
+			_surface_quality(sm)
 		if _tier.volumetricScale <= 0:
 			_detach_volume()
 		if _ambience != null:

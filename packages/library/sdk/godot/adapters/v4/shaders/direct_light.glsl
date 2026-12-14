@@ -13,5 +13,8 @@ void light() {
 	highlight *= highlight;
 	highlight *= highlight;
 	highlight *= highlight;
-	SPECULAR_LIGHT += LIGHT_COLOR * (highlight * gloss * diffuse * visibility * specular / PI);
+	vec3 f0 = voxel_optics.x < 0.0 ? ALBEDO : vec3(voxel_optics.x);
+	float coat = voxel_optics.z * (1.0 - voxel_optics.w) * highlight * highlight;
+	vec3 response = f0 * (gloss / 0.04) + vec3(coat);
+	SPECULAR_LIGHT += LIGHT_COLOR * response * (highlight * diffuse * visibility * specular / PI);
 }

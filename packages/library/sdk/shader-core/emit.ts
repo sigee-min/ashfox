@@ -121,7 +121,7 @@ const translateGlsl = (source: string): string =>
     (args) => `clamp(${args}, 0.0, 1.0)`,
   );
 
-const translateHlsl = (source: string): string =>
+export const translateHlsl = (source: string): string =>
   HLSL_TOKENS.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
     replaceCalls(source, 'ashfoxVec3', (args) => `((vec3)(${args}))`),
