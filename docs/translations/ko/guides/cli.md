@@ -78,7 +78,7 @@ SIGINT·SIGTERM은 진행 작업을 취소하고 이전 선택 빌드를 보존�
 
 Three.js 월드 지형에서 `balanced`, `high`, `ultra` 등급은 모서리 하이라이트, 연결된 테두리, 접촉면의 풍화 효과를 표시합니다. `mobile` 등급에서는 이 효과를 생략합니다.
 
-`render`는 단일 `.ashfox` 소스(파일, `--stdin`, `--input-json`)를 받아 소스에 선언된 `preview <name> { ... }` 뷰를 `--view <name>`으로 선택합니다. 생략하면 `preview default`를 사용하고, 해당 선언이 없으면 내장 기본값을 사용합니다. 렌더링 결과는 원시 바이트로 stdout이나 새 `--output <file>`에 쓰고, 오류는 JSON으로 stderr에 씁니다. 월드 소스에서는 중복되지 않은 `--view <name>`을 여러 번 지정해 한 번에 여러 뷰를 렌더링할 수 있으며, 이 경우 `--output <dir>`가 필수이고 디렉터리에 뷰별 `<view>.png` 파일을 씁니다(기존 파일은 덮어쓰지 않음).
+`render`는 단일 `.ashfox` 소스(파일, `--stdin`, `--input-json`)를 받아 소스에 선언된 `preview <name> { ... }` 뷰를 `--view <name>`으로 선택합니다. 생략하면 `preview default`를 사용하고, 해당 선언이 없으면 내장 기본값을 사용합니다. 렌더링 결과는 원시 바이트로 stdout이나 새 `--output <file>`에 쓰고, 오류는 JSON으로 stderr에 씁니다. 월드 소스에서는 중복되지 않은 `--view <name>`을 여러 번 지정해 한 번에 여러 뷰를 렌더링할 수 있으며, 이 경우 `--output <dir>`가 필수이고 디렉터리에 뷰별 `<view>.png` 파일을 씁니다(기존 파일은 덮어쓰지 않음). 선택한 PNG 파일이 이미 있으면 첫 번째 뷰를 렌더링하기 전에 해당 경로를 오류로 표시합니다.
 알 수 없는 `--view` 이름을 지정하면 선언된 뷰 목록을 표시하고 비슷한 이름을 제안합니다.
 선언 필드와 메모리 입력 예제, 헤드리스 Chrome 옵션은 [렌더링과 확인](observe.md)을 참고하세요.
 

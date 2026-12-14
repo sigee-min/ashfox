@@ -215,17 +215,56 @@ const checkSigint = async (
   return diagnostic;
 };
 
+const checkDestinationCollisions = async (world: string, root: string): Promise<void> => {
+  const directory = path.join(root, 'existing-views');
+  fs.mkdirSync(directory);
+  const occupied = path.join(directory, 'second_map.png');
+  const args = [
+    'render',
+    world,
+    '--view',
+    'top_map',
+    '--view',
+    'second_map',
+    '--output',
+    directory,
+  ];
+  for (const kind of ['file', 'dangling link'] as const) {
+    if (kind === 'file') fs.writeFileSync(occupied, 'keep');
+    else fs.symlinkSync('absent.png', occupied);
+    const reply = await runCliEnv(args, { ASHFOX_RENDER_TRACE: '1' });
+    assert.equal(reply.status, 3, reply.stderr);
+    assert.equal(parseLastErrorJson(reply.stderr).error.code, 'observe.output');
+    assert.ok(parseLastErrorJson(reply.stderr).error.message.includes(occupied));
+    assert.doesNotMatch(reply.stderr, /rendering (top_map|second_map)/);
+    assert.deepEqual(fs.readdirSync(directory), ['second_map.png']);
+    if (kind === 'file') assert.equal(fs.readFileSync(occupied, 'utf8'), 'keep');
+    else assert.equal(fs.readlinkSync(occupied), 'absent.png');
+    fs.unlinkSync(occupied);
+  }
+  const retry = await runCliEnv(args, {});
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.deepEqual(fs.readdirSync(directory).sort(), ['second_map.png', 'top_map.png']);
+};
+
 const runTests = async (): Promise<void> => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-multiview-'));
   try {
     const world = path.join(root, 'multiview_probe.ashfox');
-    fs.writeFileSync(world, WORLD);
+    fs.writeFileSync(
+      world,
+      WORLD.replace(
+        'preview top_map {',
+        'preview second_map { camera = top; }\n  preview top_map {',
+      ),
+    );
     const fakeChrome = writeStallingChromeScript(root);
     const warmupCancellation = await checkSigint(world, fakeChrome, 'warmup');
     const captureCancellation = await checkSigint(world, fakeChrome, 'capture');
     assert.deepEqual(warmupCancellation, captureCancellation);
     if (process.argv.includes('--sigint-only')) return;
     await checkChromeUnavailableAndPrecedence(world, root);
+    await checkDestinationCollisions(world, root);
     await checkCpuBeforeBrowserFailure(world, root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
