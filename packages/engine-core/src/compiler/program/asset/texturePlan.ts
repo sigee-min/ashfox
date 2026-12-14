@@ -192,6 +192,7 @@ const composeSurfacePlan = (
   context: NonNullable<ReturnType<typeof expressionContextFor>>,
   report: TextureReporter,
   scene: TextureSceneContext | undefined,
+  paintUses: ReadonlyMap<string, number>,
   operations: typeof textureOperations,
 ): AssetTexturePlan | null => {
   const textureId = textureIdFor(surface.symbol.key, surface.symbol.name);
@@ -202,6 +203,7 @@ const composeSurfacePlan = (
     report,
     surface.symbol.key,
     scene,
+    paintUses,
   );
   if (composed === null) return null;
   const width = prepared.width;
@@ -223,6 +225,7 @@ const composeSurfacePlan = (
 };
 
 const createSurfaceLayout = (
+  paintUses: Map<string, number>,
   prepare: (target?: Atlas) => PreparedTexture | null,
   report: TextureReporter,
   compose: (
@@ -232,6 +235,9 @@ const createSurfaceLayout = (
 ): SurfaceLayout | null => {
   const initial = prepare();
   if (initial === null) return null;
+  // Count each declaration once, even when materialization repacks a larger atlas.
+  for (const { paintKey } of initial.charts)
+    paintUses.set(paintKey, (paintUses.get(paintKey) ?? 0) + 1);
   const { width, height, declaredAtlas, autoPacked } = initial;
   return {
     width,
@@ -256,6 +262,7 @@ export const layoutAssetTexture = (
   path: string,
   issue: AssetTextureIssue,
   scene?: TextureSceneContext,
+  paintUses = new Map<string, number>(),
 ): SurfaceLayout | null => {
   const owner = surface?.span ?? contract?.span;
   const report = createTextureReporter(
@@ -280,8 +287,8 @@ export const layoutAssetTexture = (
         surface.materialProperties,
         target,
       );
-    return createSurfaceLayout(prepare, report, (prepared, operations) =>
-      composeSurfacePlan(surface, prepared, context, report, scene, operations),
+    return createSurfaceLayout(paintUses, prepare, report, (prepared, operations) =>
+      composeSurfacePlan(surface, prepared, context, report, scene, paintUses, operations),
     );
   });
 };

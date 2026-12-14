@@ -241,7 +241,10 @@ assert.deepEqual(observeAtlas(pairedSource(2)), {
     ],
   ],
 });
-
+for (const key of ['', 'paint_key=shared;']) {
+  const source = pairedSource(2).replace(/paint_key=(coat_\w+__body|trim_\w+__panel);/g, key);
+  assert.ok(compileSingle(source).ok);
+}
 const incompatible = compileSingle(
   pairedSource(2).replace('texture trim_tex {', 'texture trim_tex { atlas = (16px, 16px);'),
 );
@@ -481,7 +484,6 @@ for (const [key, error] of [
   const code = 'asset.texture.' + error + '-paint-key';
   assert.ok(result.diagnostics.some((d) => d.code === code));
 }
-
 for (const key of ['', 'paint_key=independent;']) {
   const custom = normalSource.replace('fill = coat;', key + 'fill = coat;');
   const renamed = custom.replaceAll('body', 'aardvark').replaceAll('badge', 'zigzag');

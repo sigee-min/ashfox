@@ -60,7 +60,6 @@ const applyToneAndGrain = (
   chart: PreparedChart,
   modeFor: (region: TextureRegion) => GrainMode,
   compose: ComposeContext,
-  paintKey: string,
 ): number | null => {
   // Directional tone and contact AO are baked into base colour only for unlit (emissive)
   // targets. Lit textures leave face shading to the engine and keep AO in the ORM map.
@@ -76,7 +75,7 @@ const applyToneAndGrain = (
     chart.regions,
     modeFor,
     seed,
-    paintKey,
+    chart.paintKey,
     compose.report.path,
     compose.prepared.grain.span,
     propertyIssue(compose.report),
@@ -246,7 +245,7 @@ export const finalizeChartResult = (
   faceGrain: ReadonlyMap<TextureRegion, GrainMode>,
   chartGrain: GrainMode | undefined,
   compose: ComposeContext,
-  paintKey: string,
+  detailKey: string,
 ): Readonly<{
   readonly telemetry: ChartAuthoringTelemetry;
   readonly pbrGrid: ChartPbrGridEntry;
@@ -263,13 +262,13 @@ export const finalizeChartResult = (
     modeFor,
   );
   const hasRelief = hasChartReliefSignal(chart, grid);
-  const seed = applyToneAndGrain(grid, chart, modeFor, compose, paintKey);
+  const seed = applyToneAndGrain(grid, chart, modeFor, compose);
   if (seed === null) return null;
   const albedo =
     compose.prepared.renderMode === 'default' && compose.prepared.tone === 'painterly'
       ? painterlyAlbedo(grid, chart.regions, seed)
       : grid;
-  const curvature = composeChartDetailsAndMask(chart, albedo, compose, paintKey);
+  const curvature = composeChartDetailsAndMask(chart, albedo, compose, detailKey);
   if (curvature === null) {
     compose.report.report(
       chart.chart.span,

@@ -87,7 +87,7 @@ const LOOK_NUMERIC_UNITS: Readonly<Record<NumericLookKind, ReadonlySet<AshfoxUni
   coverage: RATIO_UNITS,
 };
 
-export const readLookNumber = (
+const readLookNumber = (
   expr: AshfoxExpr,
   kind: NumericLookKind,
   label: string,
@@ -172,7 +172,7 @@ const splitLookSubBlocks = (
   return { exprs, subs };
 };
 
-export const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
+const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
   const expected = 'opaque #RRGGBB or #RRGGBBFF color';
   if (expr.kind !== 'color' && expr.kind !== 'string')
     return fail(file, expr.span, expected, expr.kind);

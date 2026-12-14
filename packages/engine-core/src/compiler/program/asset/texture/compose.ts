@@ -341,6 +341,7 @@ export const composeTextureCharts = (
   report: TextureReporter,
   surfaceKey = owner,
   scene?: TextureSceneContext,
+  paintUses?: ReadonlyMap<string, number>,
 ): Readonly<{
   readonly details: readonly TextureCanvasDetail[];
   readonly masks: readonly TextureAlphaMask[];
@@ -364,7 +365,9 @@ export const composeTextureCharts = (
     grainSeed: createLazyValue(() => readGrainSeed(prepared, context, report)),
   };
   for (const chart of prepared.charts) {
-    const result = applyChart(chart, compose, chart.paintKey);
+    const key = chart.paintKey;
+    const detailKey = (paintUses?.get(key) ?? 1) > 1 ? owner + ':@:' + key : key;
+    const result = applyChart(chart, compose, detailKey);
     if (result === null) return null;
     chartTelemetry.push(result.telemetry);
     pbrGrids.push(result.pbrGrid);
