@@ -212,12 +212,13 @@ const buildFacingEnv = (
   props: readonly InteriorPropSpec[],
   structure: StructuralOccupancy,
 ): FacingSolveEnv => {
-  const boxes = compileInteriorProps(props, room.style_dna, room.seed).boxes;
-  const initial = buildCirculationSnapshot({ ...room, props: [], stories: [] }, structure, [
-    ...structure.shellBoxes,
-    ...structure.volumeBoxes,
-    ...boxes,
-  ]);
+  const { boxes, custom_mounts } = compileInteriorProps(props, room.style_dna, room.seed);
+  const initial = buildCirculationSnapshot(
+    { ...room, props: [], stories: [] },
+    structure,
+    [...structure.shellBoxes, ...structure.volumeBoxes, ...boxes],
+    custom_mounts,
+  );
   const env: FacingSolveEnv = {
     room,
     ...structure,

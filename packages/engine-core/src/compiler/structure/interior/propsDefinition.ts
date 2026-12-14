@@ -42,7 +42,10 @@ import {
   buildTerminalBoxes,
 } from './propsUnits';
 import { buildPewGeometry, buildSofaGeometry } from './propsSofa';
-import type { PropJoinGroup } from './propsJoin';
+interface JoinRule {
+  readonly group: string;
+  readonly mode: 'run' | 'corner';
+}
 
 interface DraftCtx {
   readonly spec: InteriorPropSpec;
@@ -56,7 +59,7 @@ interface DraftCtx {
 
 interface PropGeometryVariant {
   readonly build: (c: DraftCtx) => LocalPropGeometry;
-  readonly joinGroup?: PropJoinGroup;
+  readonly joinGroup?: JoinRule;
 }
 
 interface PropDefinition {
@@ -65,7 +68,7 @@ interface PropDefinition {
   readonly fixedDepthB?: number;
 }
 
-type PropMetadata = Omit<PropDefinition, 'variant'> & { readonly joinGroup?: PropJoinGroup };
+type PropMetadata = Omit<PropDefinition, 'variant'> & { readonly joinGroup?: JoinRule };
 
 const geometryProp = (
   build: PropGeometryVariant['build'],
@@ -93,13 +96,13 @@ const SOFA_PEW_VARIANT: PropGeometryVariant = {
 
 const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
   build: (c) => buildSofaGeometry(c.w16, c.mat, c.joins),
-  joinGroup: 'sofa',
+  joinGroup: { group: 'sofa', mode: 'run' },
 };
 
 /** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
 const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
-    joinGroup: 'table',
+    joinGroup: { group: 'table', mode: 'corner' },
   }),
   dining_set: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16),
   low_table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style), 8),
@@ -122,11 +125,11 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   }),
   wall_shelf: prop((c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed), 1.5),
   terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
-    joinGroup: 'terminal',
+    joinGroup: { group: 'terminal', mode: 'run' },
     fixedDepthB: 1,
   }),
   console_terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
-    joinGroup: 'terminal',
+    joinGroup: { group: 'terminal', mode: 'run' },
     fixedDepthB: 1,
   }),
   fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),

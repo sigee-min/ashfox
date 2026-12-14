@@ -1,10 +1,12 @@
+import { scale3 } from '../../../math/vec3';
+import type { CustomPropMount } from './types';
 import type { IntVec3 } from '../../../project/structure/contract';
 import {
   MIN_VANILLA_HEADROOM_BLOCKS,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
-  type SubVoxelBoxIR,
+  type ClearanceBox,
 } from './contract';
 import {
   MAX_STEP_OVER_16,
@@ -108,13 +110,13 @@ const collectRegionCells = (
 // Opening fixtures and architectural trim are permitted to line an aperture. Do
 // not use the walkability exemption here: a wall-mounted niche or rack can leave
 // the floor walkable while blocking the opening itself.
-const isPermittedOpeningFixture = ({ fixture, layer }: SubVoxelBoxIR, window: boolean): boolean =>
+const isPermittedOpeningFixture = ({ fixture, layer }: ClearanceBox, window: boolean): boolean =>
   fixture === 'trim' ||
   fixture === 'grate' ||
   fixture === 'curtain' ||
   (window ? layer === 'translucent' || fixture === 'pane' : fixture === 'door');
 
-const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[]): boolean => {
+const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly ClearanceBox[]): boolean => {
   const window = isWindow(op);
   const [ix, , iz] = openingInwardCell(op);
   const bottomY16 = op.from[1] * SUBVOXEL_UNITS_PER_BLOCK + (window ? 6 : MAX_STEP_OVER_16);
@@ -137,7 +139,7 @@ const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[]
 const countBlockedOpenings = (
   room: InteriorRoomInput,
   grid: CirculationGrid,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
 ): { readonly doors: readonly string[]; readonly windows: number } => {
   const doors: string[] = [];
   let windows = 0;
@@ -201,7 +203,7 @@ const countInteriorCells = (b: InteriorBounds): number => {
 const validateClearPath = (
   room: InteriorRoomInput,
   grid: CirculationGrid,
-  finalBoxes: readonly SubVoxelBoxIR[],
+  finalBoxes: readonly ClearanceBox[],
 ): ClearPathReport => {
   const { clear_path_cells, elevated_reachable, reachable } = grid;
   const blocked = countBlockedOpenings(room, grid, finalBoxes);
@@ -241,8 +243,20 @@ const validateClearPath = (
 export const buildCirculationSnapshot = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
-  finalBoxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
+  mounts: readonly CustomPropMount[] = [],
 ): CirculationSnapshot => {
+  const finalBoxes = mounts.length
+    ? boxes.concat(
+        mounts.flatMap((m) =>
+          m.colliders.map((c) => ({
+            from_16: scale3(c.from, SUBVOXEL_UNITS_PER_BLOCK),
+            to_16: scale3(c.to, SUBVOXEL_UNITS_PER_BLOCK),
+            collides: true,
+          })),
+        ),
+      )
+    : boxes;
   const { bounds, partitionCells } = structure;
   const extraSupports = collectBoxFloorSupports(finalBoxes, bounds);
   const surface_y_b = resolveGroundSurfaces(room, structure, extraSupports);

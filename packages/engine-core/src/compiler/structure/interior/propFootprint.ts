@@ -1,3 +1,4 @@
+import { modelPivot, modelVolumes, modelExtents } from './modelPlacement';
 import { MAX_STRUCTURE_DIM, type CardinalFacing } from '../../../project/structure/contract';
 import {
   DEFAULT_DINING_SET_SIZE,
@@ -137,6 +138,14 @@ export const orientedPropFootprint = (
   z: number = spec.at[2],
 ) => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
+  if (spec.profile) {
+    const bounds = modelExtents(spec.profile, { ...spec, facing, at: [x, spec.at[1], z] });
+    return {
+      bounds,
+      facing: snapRotateFacing(facing, spec.rotation_deg ?? 0).facing,
+      cardinal: true,
+    };
+  }
   const box = orientedPropBox16(spec, localSizeB, facing, x, z);
   const rot = snapRotateFacing(facing, box.rotation_y_deg ?? 0);
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
@@ -173,6 +182,29 @@ export const propFitsBounds = (
   });
 };
 
+const occupiedCells = (spec: InteriorPropSpec, x: number, z: number, rect: ZoneFootprint) => {
+  const { profile } = spec;
+  if (!profile) return;
+  const placement = { ...spec, at: [x, spec.at[1], z] as const };
+  const volumes = modelVolumes(profile, placement, modelPivot(profile, placement));
+  const width = rect.x1 - rect.x0 + 1;
+  const mask = new Uint8Array(width * (rect.z1 - rect.z0 + 1));
+  for (const { from, to } of volumes) {
+    const left = Math.max(rect.x0, Math.floor(from[0] + 1e-8)),
+      right = Math.min(rect.x1 + 1, Math.ceil(to[0] - 1e-8));
+    if (left >= right) continue;
+    for (
+      let row = Math.max(rect.z0, Math.floor(from[2] + 1e-8));
+      row < Math.min(rect.z1 + 1, Math.ceil(to[2] - 1e-8));
+      row++
+    ) {
+      const offset = (row - rect.z0) * width - rect.x0;
+      mask.fill(1, offset + left, offset + right);
+    }
+  }
+  return mask;
+};
+
 /** Returns occupied block coordinates for a prop at [x, z], clipped to bounds and compilation caps. */
 export const propFootprintCoords = (
   spec: InteriorPropSpec,
@@ -183,15 +215,18 @@ export const propFootprintCoords = (
   chairs?: readonly DiningChairPose[],
 ): readonly (readonly [number, number])[] => {
   const { x0: bx0, z0: bz0, x1: bx1, z1: bz1 } = rect;
-  const cx0 = bounds ? Math.max(bx0, bounds.x0) : bx0;
-  const cz0 = bounds ? Math.max(bz0, bounds.z0) : bz0;
-  const cx1 = bounds ? Math.min(bx1, bounds.x1) : bx1;
-  const cz1 = bounds ? Math.min(bz1, bounds.z1) : bz1;
+  const { x0, x1, z0, z1 } = bounds ?? rect;
+  const cx0 = Math.max(bx0, x0),
+    cz0 = Math.max(bz0, z0),
+    cx1 = Math.min(bx1, x1),
+    cz1 = Math.min(bz1, z1);
   const spanArea = cx1 >= cx0 && cz1 >= cz0 ? (cx1 - cx0 + 1) * (cz1 - cz0 + 1) : 0;
   if (spanArea === 0 || spanArea > MAX_STRUCTURE_DIM * MAX_STRUCTURE_DIM) return [];
+  const mask = occupiedCells(spec, x, z, { x0: cx0, x1: cx1, z0: cz0, z1: cz1 });
+  let index = 0;
   const out: [number, number][] = [];
   for (let cz = cz0; cz <= cz1; cz += 1) {
-    for (let cx = cx0; cx <= cx1; cx += 1) out.push([cx, cz]);
+    for (let cx = cx0; cx <= cx1; cx += 1) if (!mask || mask[index++]) out.push([cx, cz]);
   }
   for (const pose of chairs ?? diningChairPoses(spec, x, z)) {
     out.push([Math.floor(pose.cx), Math.floor(pose.cz)]);

@@ -1,3 +1,4 @@
+import { isPassable } from './facingEnv';
 import type { InteriorPropSpec } from './contract';
 import { type StructuralOccupancy } from './occupancy';
 import {
@@ -54,12 +55,12 @@ const legalFootprint = (
   const span = propClearanceSpan(structure, spec);
   if (overlapsDoorway(structure, spec, coords, span)) return undefined;
   const highMount = isMounted(spec) && !isLowMount(structure, spec);
-  const isRug = spec.kind === 'rug';
+  const passable = isPassable(spec);
   const body = structure.propBodySpan(spec);
   const clear = coords.every(([cx, cz]) => {
     const c = packCellKey(cx, cz);
     if (isCellBlockedAt(structure.stairClear, c, span)) return false;
-    if (isRug) return true;
+    if (passable) return true;
     if (!highMount && isCellBlockedAt(occupied.clearance, c, span)) return false;
     return !isCellBlockedAt(occupied.bodies, c, body);
   });
@@ -76,7 +77,7 @@ const reservationPenalty = (
   let penalty = 0;
   for (const [cx, cz] of coords) {
     const cell = packCellKey(cx, cz);
-    if (spec.kind !== 'rug' && isCellBlockedAt(spine.lockedMap, cell, span)) penalty += 100000;
+    if (!isPassable(spec) && isCellBlockedAt(spine.lockedMap, cell, span)) penalty += 100000;
     if (TALL_WALL_PROPS.has(spec.kind) && isCellBlockedAt(structure.windowClear, cell, span))
       penalty += 100000;
   }
@@ -185,7 +186,7 @@ export const selectMinGridCandidate = <T>(
 };
 
 export const poseOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] => {
-  if (spec.facing_explicit !== false || spec.kind === 'rug' || spec.mount_on === 'ceiling')
+  if (spec.facing_explicit !== false || isPassable(spec) || spec.mount_on === 'ceiling')
     return [spec];
   return (['north', 'south', 'east', 'west'] as const).map((facing) =>
     facing === spec.facing ? spec : { ...spec, facing },

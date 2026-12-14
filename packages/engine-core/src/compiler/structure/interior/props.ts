@@ -1,7 +1,6 @@
 import { STATION_HOOK } from './contract';
 import { clamp01 } from '@ashfox/internal-contracts';
-import { canonicalRotatePoint } from '../../../model/transform';
-import { northForwardInstanceYaw } from '../gridQuery';
+import { modelPivot, modelVolumes } from './modelPlacement';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { diningChairPoses } from './propFootprint';
@@ -27,7 +26,7 @@ import {
 } from './propsGeo';
 import { buildChairGeometry } from './propsUnits';
 import { resolvePropGeometry } from './propsDefinition';
-import { resolveJoinEdges } from './propsJoin';
+import { resolveJoinEdges } from './joins';
 import type { CustomPropMount } from './types';
 
 export interface CompiledPropSurfacePose {
@@ -51,8 +50,12 @@ export const resolveInteriorPropJoins = (
   defaultFurn: StyleDnaArch,
 ): readonly JoinEdges[] =>
   resolveJoinEdges(specs, (spec) => {
+    if (spec.profile) {
+      const { join, id } = spec.profile;
+      return join === 'none' ? undefined : { group: id, mode: join, localSizeB: spec.size! };
+    }
     const { variant, localSizeB } = resolvePropGeometry(spec, defaultFurn);
-    return variant.joinGroup ? { group: variant.joinGroup, localSizeB } : undefined;
+    return variant.joinGroup ? { ...variant.joinGroup, localSizeB } : undefined;
   });
 
 const buildOrganicDetailBoxes = (
@@ -204,55 +207,26 @@ const collectPropHooks = (
   return hooks;
 };
 
-// Mount the back of a north-forward model flush with the supporting face.
-const mountPivot = (spec: InteriorPropSpec, pivot: Vec3): Vec3 => {
-  if (!spec.profile || spec.mount_on !== 'wall') return pivot;
-  const { min, max } = spec.profile.bounds;
-  const depth = spec.size![1];
-  const offset = (depth / 2 - max[2]) * SUBVOXEL_UNITS_PER_BLOCK;
-  const center = ((min[0] + max[0]) * SUBVOXEL_UNITS_PER_BLOCK) / 2;
-  const [x, y, z] = pivot;
-  switch (effectivePropFacing(spec)) {
-    case 'north':
-      return [x - center, y, z + offset];
-    case 'east':
-      return [x - offset, y, z - center];
-    case 'south':
-      return [x + center, y, z - offset];
-    case 'west':
-      return [x + offset, y, z + center];
-  }
-};
-
-// Instance rotations are quarter turns, so opposite corners still bound the whole model.
-const mountCollider = (spec: InteriorPropSpec, pivot: Vec3, rotation: number) => {
-  const { profile, material } = spec;
-  if (!profile || !material || profile.collision === 'none' || profile.collision === 'flat') return;
-  const yaw = northForwardInstanceYaw(spec.facing, rotation);
-  const a = canonicalRotatePoint(profile.bounds.min, [0, yaw, 0]);
-  const b = canonicalRotatePoint(profile.bounds.max, [0, yaw, 0]);
-  const corner = (select: typeof Math.min): Vec3 => [
-    pivot[0] / SUBVOXEL_UNITS_PER_BLOCK + select(a[0], b[0]),
-    pivot[1] / SUBVOXEL_UNITS_PER_BLOCK + select(a[1], b[1]),
-    pivot[2] / SUBVOXEL_UNITS_PER_BLOCK + select(a[2], b[2]),
-  ];
-  return { from: corner(Math.min), to: corner(Math.max), material };
-};
-
 export const buildCustomMounts = (
   spec: InteriorPropSpec,
   pivot16: Vec3,
   rotDeg: number,
+  joins: JoinEdges = NO_JOINS,
 ): readonly CustomPropMount[] => {
   if (!spec.asset_alias) return [];
-  const at_16 = mountPivot(spec, pivot16);
-  const collider = mountCollider(spec, at_16, rotDeg);
+  const at_16 = pivot16;
+  const { profile, material } = spec;
+  const colliders =
+    profile && material && profile.collision !== 'none' && profile.collision !== 'flat'
+      ? modelVolumes(profile, spec, at_16).map((box) => ({ ...box, material }))
+      : undefined;
   return [
     {
       id: spec.id,
       asset_alias: spec.asset_alias,
       at_16,
-      ...(collider ? { collider } : {}),
+      ...(Object.values(joins).some(Boolean) ? { joins } : {}),
+      colliders: colliders ?? [],
       mount_on: spec.mount_on ?? 'floor',
       facing: spec.facing,
       rotation_y_deg: rotDeg,
@@ -315,7 +289,16 @@ export const resolvePropSurfacePose = (
   spec: InteriorPropSpec,
   styleDna: StyleDna,
   seed: number,
-): CompiledPropSurfacePose => buildPlacedProp(spec, styleDna, seed, NO_JOINS).surface_pose;
+): CompiledPropSurfacePose => {
+  if (!spec.profile) return buildPlacedProp(spec, styleDna, seed, NO_JOINS).surface_pose;
+  const pivot_16 = modelPivot(spec.profile, spec);
+  return {
+    pivot_16,
+    surface_y_16: pivot_16[1] + spec.profile.bounds.max[1] * SUBVOXEL_UNITS_PER_BLOCK,
+    facing: effectivePropFacing(spec),
+    rotation_y_deg: spec.rotation_deg ?? 0,
+  };
+};
 
 /** Compiles a single parametric 1/16 interior prop with organic micro-jitter and mounts. */
 export const compileInteriorProp = (
@@ -324,6 +307,22 @@ export const compileInteriorProp = (
   seed: number,
   joins: JoinEdges = NO_JOINS,
 ): PropCompileResult => {
+  if (spec.profile) {
+    const surface_pose = resolvePropSurfacePose(spec, styleDna, seed);
+    const custom_mounts = buildCustomMounts(
+      spec,
+      surface_pose.pivot_16,
+      surface_pose.rotation_y_deg,
+      joins,
+    );
+    return {
+      boxes: [],
+      hooks: [],
+      custom_mounts,
+      surface_pose,
+      surface_y_16: surface_pose.surface_y_16,
+    };
+  }
   const { definition, mat, draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
     spec,
     styleDna,

@@ -11,6 +11,7 @@ import {
   type InteriorStairSpan,
   type PartitionVolumeSpec,
   type SubVoxelBoxIR,
+  type ClearanceBox,
 } from './contract';
 import {
   addOccupied,
@@ -77,12 +78,12 @@ export interface StructuralOccupancy {
 /** Boxes whose top is at most this far above their base can be stepped over. */
 export const MAX_STEP_OVER_16 = 3.5;
 
-export const isClearanceObstacle = ({ collides, fixture }: SubVoxelBoxIR): boolean =>
+export const isClearanceObstacle = ({ collides, fixture }: ClearanceBox): boolean =>
   fixture === 'overhead' ||
   fixture === 'story' ||
   (collides && fixture !== 'platform' && fixture !== 'edge' && fixture !== 'rail');
 
-export const isRaisedFloor = ({ fixture }: SubVoxelBoxIR): boolean =>
+export const isRaisedFloor = ({ fixture }: ClearanceBox): boolean =>
   fixture === 'deck' || fixture === 'platform';
 
 const resolveInteriorBounds = (

@@ -1,3 +1,4 @@
+import { isPassable } from './facingEnv';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { packCellKey } from '../tiles/voxelKey';
 import {
@@ -135,8 +136,7 @@ const hasPropSupport = (
     const body = structure.propBodySpan(spec);
     // A fixture's drop specifies its attachment point and
     // is independent of the measured body.
-    const attachmentY =
-      spec.asset_alias && spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
+    const attachmentY = spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
     if (Math.abs(attachmentY - structure.bounds.ceilY) > 1e-8) return false;
     return (
       structure.solidAt(cx, structure.bounds.ceilY, cz).some((box) => box.from[1] === 0) ||
@@ -162,7 +162,7 @@ export const propGridConflict = (
   const { bounds, gridSolids } = structure;
   const span = structure.propBodySpan(spec);
   const body =
-    isMounted(spec) || spec.kind === 'rug'
+    isMounted(spec) || isPassable(spec)
       ? {
           y0: span.y0,
           y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1,

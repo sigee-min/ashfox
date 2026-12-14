@@ -23,7 +23,8 @@ export interface TranslucentWindowPane {
 }
 
 export interface CustomPropMount {
-  readonly collider?: PlayableCollider;
+  readonly joins?: import('./propsGeo').JoinEdges;
+  readonly colliders: readonly PlayableCollider[];
   readonly id: string;
   readonly asset_alias: string;
   readonly at_16: Vec3;

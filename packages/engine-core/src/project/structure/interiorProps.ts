@@ -47,13 +47,15 @@ const propFields = blockSchema(
 );
 
 export const readPropFields = (stmt: AshfoxNamedBlock, file: string) =>
-  attributes(stmt.block, file, stmt.blockKind === 'place' ? placeFields : propFields);
+  attributes(stmt.block, file, propFields);
 
-const parsePlace = (
-  attrs: Record<string, AttrEntry>,
+export const parsePlace = (
+  stmt: AshfoxNamedBlock,
   file: string,
-  span: SourceSpan,
-): Partial<InteriorPropAst> => {
+  seq: { count: number },
+): InteriorPropAst => {
+  const attrs = attributes(stmt.block, file, placeFields);
+  const { span } = stmt;
   if (Boolean(attrs.asset) === Boolean(attrs.query))
     return failAst(file, span, 'exactly one of asset or query', Object.keys(attrs).join(', '));
   if (attrs.against)
@@ -66,7 +68,13 @@ const parsePlace = (
       failAst,
     );
   const query = attrs.query?.source;
-  const placement = attrs.against ? { against: 'wall' as const } : {};
+  const placement: InteriorPropAst = {
+    kind: 'place',
+    id: nextId(seq, 'place', stmt.name),
+    source: { file, span },
+    ...readPropGeometryAttrs('place', attrs, file, span),
+    ...(attrs.against ? { against: 'wall' } : {}),
+  };
   if (!query) return { ...placement, model: asStr(file, span, attrs.asset, 'asset') };
   return { query: readQuery(query, file), ...placement };
 };
@@ -119,7 +127,6 @@ const ANCHORS = new Set<string>([
 ]);
 
 export const PROP_KINDS = new Set<string>([
-  'place',
   'table',
   'l_counter',
   'sofa',
@@ -336,6 +343,6 @@ export const parsePropFromParts = (
     kind,
     source: { file, span },
     ...readPropGeometryAttrs(kind, attrs, file, span),
-    ...(kind === 'place' ? parsePlace(attrs, file, span) : readPropMetaAttrs(attrs, file, span)),
+    ...readPropMetaAttrs(attrs, file, span),
   };
 };

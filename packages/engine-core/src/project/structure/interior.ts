@@ -35,6 +35,7 @@ import {
   parseStory,
 } from './interiorItems';
 import {
+  parsePlace,
   parseScatter,
   readPropFields,
   PROP_KINDS,
@@ -203,6 +204,9 @@ const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAs
 
 const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: InteriorDraft) => void>> =
   {
+    place: (s, d) => {
+      d.props.push(parsePlace(s, d.file, d.seq));
+    },
     scatter: (s, d) => {
       d.props.push(parseScatter(s, d.file, d.seq));
     },

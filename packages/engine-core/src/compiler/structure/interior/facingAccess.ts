@@ -17,6 +17,7 @@ import {
   findFocalAlongRay,
   facingOccupancyFor,
   frontCellsOfRect,
+  profileAccessCells,
   isWallOrPartitionCell,
   sideCellsOfRect,
   type CellRect,
@@ -197,6 +198,11 @@ export const evaluateStationAccess = (
   index: FacingOccupancy,
   isCellOpen: CellOpenPredicate,
 ): StationAccessResult => {
+  if (spec.profile) {
+    const cells = profileAccessCells(spec, rect, spec.facing);
+    const accessible = cells.every(([x, z]) => isCellOpen(x, z));
+    return { accessible, mode: accessible ? 'front_open' : 'blocked', pairedSeat: false };
+  }
   const front = frontCellsOfRect(rect, facing);
   const openFront = front.some(([x, z]) => isCellOpen(x, z));
   if (FRONT_ACCESS_KINDS.has(spec.kind)) {
@@ -284,7 +290,7 @@ export const evaluateInteriorAccess = (
   const blocked_station_ids: string[] = [];
   const storySupports = new Set((room.stories ?? []).map((s) => s.on_target));
   for (const p of ctx.props) {
-    const station = STATION_ACCESS_KINDS.has(p.kind);
+    const station = p.profile ? p.profile.access.length > 0 : STATION_ACCESS_KINDS.has(p.kind);
     if (!station && !storySupports.has(p.id)) continue;
     const accessible = stationHasAccess(ctx, p);
     stationAccess.set(p.id, accessible);

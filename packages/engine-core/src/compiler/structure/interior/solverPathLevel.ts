@@ -4,7 +4,7 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
-  type SubVoxelBoxIR,
+  type ClearanceBox,
 } from './contract';
 import {
   MAX_STEP_OVER_16,
@@ -50,7 +50,7 @@ const hasSpanSupport = (s: ReadonlyOccupiedMap, key: number, y: number): boolean
   s.get(key)?.some(({ y0, y1 }) => y >= y0 && y <= y1) ?? false;
 
 export const collectBoxFloorSupports = (
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
   b: InteriorBounds,
 ): OccupiedMap => {
   const out: OccupiedMap = new Map();
@@ -98,7 +98,7 @@ export const resolveGroundSurfaces = (
 
 /** Retains actual free height, including sub-threshold clearance of impassable cells. */
 const rasterizeBox = (
-  box: SubVoxelBoxIR,
+  box: ClearanceBox,
   b: InteriorBounds,
   headroom: Float64Array,
   surfaceAt: (idx: number) => number,
@@ -130,7 +130,7 @@ const rasterizeCellSolids = (
 export const rasterizeHeadroom = (
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
   surfaces: Float64Array,
 ): Float64Array => {
   const b = s.bounds;
@@ -200,7 +200,7 @@ const inZoneRect = (zr: ZoneFootprint, x: number, z: number): boolean =>
 const rasterizeElevatedHeadroom = (
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
   y: number,
   zr: ZoneFootprint,
 ): Float64Array => {
@@ -325,7 +325,7 @@ export const buildElevatedReachable = (
   room: InteriorRoomInput,
   s: StructuralOccupancy,
   extra: ReadonlyOccupiedMap,
-  boxes: readonly SubVoxelBoxIR[],
+  boxes: readonly ClearanceBox[],
 ): ReadonlyMap<string, ReadonlySet<number>> => {
   const b = s.bounds;
   const out = new Map<string, ReadonlySet<number>>();

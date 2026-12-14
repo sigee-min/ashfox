@@ -1,3 +1,4 @@
+import { isPassable } from './facingEnv';
 import { failEval } from '../weather/weathering';
 import type { Vec3 } from '../../../model/identity';
 import type {
@@ -72,7 +73,7 @@ const propOrderTier = (
   room: InteriorRoomInput,
   structure: StructuralOccupancy,
 ): number => {
-  if (spec.kind === 'rug') return 4;
+  if (isPassable(spec)) return 4;
   if (isLowMount(structure, spec)) return 3;
   if (isWallPerimeterProp(spec, room)) return 0;
   if (spec.group_id || spec.kind === 'dining_set') return 1;
@@ -237,7 +238,7 @@ export const solveInteriorLayout = (
     props: resolvedSpecs,
     stories: resolvedStories,
   };
-  const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes);
+  const circulation = buildCirculationSnapshot(resolved_room, structure, finalBoxes, custom_mounts);
   return {
     boxes: finalBoxes,
     window_panes,

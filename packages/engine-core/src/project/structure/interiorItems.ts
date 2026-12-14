@@ -32,6 +32,7 @@ import {
 import {
   PROP_KINDS,
   readPropFields,
+  parsePlace,
   asAnchor,
   asAnchorList,
   asNumVec3,
@@ -151,6 +152,8 @@ const parseSubItem = (
   const kind = stmt.kind === 'named-block' ? stmt.blockKind : stmt.stmtKind;
   if (kind === 'alcove') return { item: 'alcove', spec: parseAlcove(stmt, file, seq) };
   if (kind === 'story') return { item: 'story', spec: parseStory(stmt, file, seq) };
+  if (kind === 'place' && stmt.kind === 'named-block')
+    return { item: 'prop', spec: parsePlace(stmt, file, seq) };
   if (PROP_KINDS.has(kind)) {
     const attrs = stmt.kind === 'named-block' ? readPropFields(stmt, file) : {};
     if (stmt.kind === 'bare' && stmt.items.length > 0)
@@ -161,6 +164,7 @@ const parseSubItem = (
   return failAst(file, stmt.span, 'interior prop, alcove, or story', kind, [
     'alcove',
     'story',
+    'place',
     ...PROP_KINDS,
   ]);
 };

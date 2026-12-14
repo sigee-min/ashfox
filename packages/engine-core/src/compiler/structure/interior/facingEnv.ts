@@ -4,7 +4,7 @@ import { OPPOSITE } from '../gridQuery';
 import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type StructuralOccupancy } from './occupancy';
-import { propCellRect, snapRotateFacing } from './propFootprint';
+import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
 import { resolveZoneRect, type ZoneFootprint } from './zoneRect';
 
 export { propCellRect };
@@ -18,6 +18,7 @@ export const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, numbe
 };
 
 type PropRole =
+  | 'passable'
   | 'fixed_seat'
   | 'movable_seat'
   | 'focal'
@@ -61,7 +62,7 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   holo_screen: ['focal', 'front_access', 'tech_hooks'],
   counter: ['focal', 'front_access', 'station_hook'],
   wall_shelf: ['wall_backed'],
-  rug: [],
+  rug: ['passable'],
   pendant: [],
   chandelier: [],
   custom_prop: [],
@@ -191,7 +192,16 @@ interface FacingEntry {
 const containsCell = (r: CellRect, x: number, z: number): boolean =>
   x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
 
-const buildFootprint = (rect: CellRect): FacingFootprint => {
+const buildFootprint = (prop: InteriorPropSpec, rect: CellRect): FacingFootprint => {
+  if (prop.profile)
+    return {
+      rect,
+      cells: new Set(
+        propFootprintCoords(prop, prop.at[0], prop.at[2], undefined, rect).map(([x, z]) =>
+          packCellKey(x, z),
+        ),
+      ),
+    };
   const cells = new Set<number>();
   for (let z = rect.z0; z <= rect.z1; z += 1) {
     for (let x = rect.x0; x <= rect.x1; x += 1) cells.add(packCellKey(x, z));
@@ -199,8 +209,12 @@ const buildFootprint = (rect: CellRect): FacingFootprint => {
   return { rect, cells };
 };
 
+export const isPassable = (p: InteriorPropSpec) =>
+  p.profile
+    ? p.profile.collision === 'none' || p.profile.collision === 'flat'
+    : hasPropRole(p.kind, 'passable');
 const blocksFacingRay = (p: InteriorPropSpec): boolean =>
-  p.kind !== 'rug' && p.kind !== 'wall_shelf' && p.mount_on !== 'ceiling';
+  !isPassable(p) && p.kind !== 'wall_shelf' && p.mount_on !== 'ceiling';
 
 export interface FacingOccupancy {
   readonly rectFor: (prop: InteriorPropSpec, facing?: CardinalFacing) => CellRect;
@@ -225,7 +239,7 @@ export class FacingIndex implements FacingOccupancy {
         y: prop.at[1],
         blocksRay: blocksFacingRay(prop),
         prop,
-        footprint: buildFootprint(this.rectFor(prop)),
+        footprint: buildFootprint(prop, this.rectFor(prop)),
       };
       for (const key of entry.footprint.cells) this.addCell(key, entry);
       return entry;
@@ -287,7 +301,7 @@ export class FacingIndex implements FacingOccupancy {
     const entry = this.entries[order]!;
     if (entry.prop === prop) return;
     const rect = this.rectFor(prop);
-    const next = buildFootprint(rect);
+    const next = buildFootprint(prop, rect);
     const oldCells = entry.footprint.cells;
     for (const key of oldCells) {
       if (next.cells.has(key)) continue;

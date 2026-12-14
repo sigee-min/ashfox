@@ -384,8 +384,8 @@ const plaque = mountedRoom.custom_mounts[0]!;
 assert.equal(plaque.mount_on, 'wall');
 assert.equal(plaque.facing, 'south');
 assert.equal(plaque.at_16[2], 18, 'back of four-unit plaque touches the north wall at z = 16');
-assert.deepEqual(plaque.collider?.from, [4.375, 1, 1]);
-assert.deepEqual(plaque.collider?.to, [4.625, 1.625, 1.25]);
+assert.deepEqual(plaque.colliders?.[0]?.from, [4.375, 1, 1]);
+assert.deepEqual(plaque.colliders?.[0]?.to, [4.625, 1.625, 1.25]);
 assert.ok(
   host.playableMeta.colliders.some(
     ({ from, to }) => from[2] === -3.5 && to[2] === -3.25 && to[1] === 1.625,
@@ -431,7 +431,7 @@ const noMatch = place('query = { all = [plaqe]; };');
 assert.ok(!noMatch.ok);
 assert.match(noMatch.diagnostics[0]!.message, /Closest tags: plaque/);
 
-assert.equal(plaque.collider?.material, 'metal');
+assert.equal(plaque.colliders?.[0]?.material, 'metal');
 const decor = `ashfox 1 module decor {
  import "../models/prop.ashfox" as inner;
  export design Sign : asset_ref { source = inner; }
@@ -477,8 +477,8 @@ assert.deepEqual(station.normal, [0, 0, 1]);
 const cup = tower.grid.interiors![0]!.custom_mounts[1]!;
 assert.deepEqual(cup.at_16, [72, 26, 18]);
 assert.equal(cup.facing, plaque.facing);
-assert.equal(cup.collider?.material, 'glass');
-assert.equal(cup.collider?.from[1], plaque.collider?.to[1]);
+assert.equal(cup.colliders?.[0]?.material, 'glass');
+assert.equal(cup.colliders?.[0]?.from[1], plaque.colliders?.[0]?.to[1]);
 for (const fields of [
   'on = plaque; count = 0;',
   'on = plaque; count = 97;',

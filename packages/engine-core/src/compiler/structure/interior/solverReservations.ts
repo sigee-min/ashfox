@@ -1,3 +1,4 @@
+import { isPassable } from './facingEnv';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import type { StructuralOccupancy } from './occupancy';
 import { isLowMount, isMounted, propClearanceSpan } from './occupancyQuery';
@@ -87,12 +88,7 @@ export const propReservations = (
   search: PlacementSearch,
   bounds: ZoneFootprint = resolveZoneRect(search.room, spec.zone_id),
 ): PropReservations | undefined => {
-  if (
-    spec.kind === 'rug' ||
-    spec.profile?.collision === 'none' ||
-    spec.profile?.collision === 'flat'
-  )
-    return undefined;
+  if (isPassable(spec)) return undefined;
   const { structure } = search;
   const cells = cellKeys(propFootprintCoords(spec, spec.at[0], spec.at[2], bounds));
   const body = structure.propBodySpan(spec);

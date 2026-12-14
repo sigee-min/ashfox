@@ -1,3 +1,5 @@
+import { modelMask } from './modelPlacement';
+import type { AssetProfile } from '../../assets/contract';
 import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
 import { pickAsset, type TagQuery } from '../../assets/tagQuery';
 import { qualifyCustomAssetKey, type StructureRoomMeta } from '../contract';
@@ -52,6 +54,7 @@ export const bindPlacements = (
   specs: readonly InteriorPropSpec[],
 ) => {
   const keys = assetScope(state, owner);
+  const profiles = new Map<string, AssetProfile>();
   if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_STRUCTURE_OPS)
     return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
   return specs.flatMap((input) =>
@@ -68,7 +71,7 @@ export const bindPlacements = (
             keys,
           )
         : keys.get(spec.model ?? '');
-      return bindPlacement(state, owner, spec, key);
+      return bindPlacement(state, owner, spec, key, profiles, room.to[1]);
     }),
   );
 };
@@ -78,6 +81,8 @@ const bindPlacement = (
   ownerPath: string,
   spec: InteriorPropSpec,
   key: string | undefined,
+  profiles: Map<string, AssetProfile>,
+  ceiling: number,
 ): InteriorPropSpec => {
   if (!spec.model && !spec.query && !spec.asset_alias) return spec;
   const entry = spec.asset_alias
@@ -85,14 +90,38 @@ const bindPlacement = (
     : undefined;
   const asset_alias =
     key ?? entry?.assetAlias ?? qualifyCustomAssetKey(ownerPath, spec.asset_alias ?? spec.model!);
-  const profile = state.catalog.profiles?.get(asset_alias);
-  if (!profile && entry) return { ...spec, asset_alias };
-  if (!profile)
+  const model = state.catalog.profiles?.get(asset_alias);
+  if (!model && entry) return { ...spec, asset_alias };
+  if (!model)
     return failEval(
       ownerPath,
       'structure.missing-model',
       'Missing model ' + asset_alias + ' for ' + spec.id,
     );
+  let profile = profiles.get(asset_alias);
+  if (!profile) {
+    const footprint = modelMask(model);
+    if (!footprint.length)
+      return failEval(
+        ownerPath,
+        'structure.invalid-footprint',
+        'Empty or oversized model footprint for ' + spec.id,
+      );
+    profile = { ...model, footprint };
+    profiles.set(asset_alias, profile);
+  }
+  const material =
+    profile.contact ??
+    (entry ? resolveGridState(state.catalog.blocks, entry.state).descriptor.material : 'stone');
+  return placeModel({ ...spec, asset_alias, material }, profile, ownerPath, ceiling);
+};
+
+const placeModel = (
+  spec: InteriorPropSpec,
+  profile: AssetProfile,
+  ownerPath: string,
+  ceiling: number,
+): InteriorPropSpec => {
   if (profile.mount === 'surface' && !spec.scatter)
     return failEval(
       ownerPath,
@@ -106,8 +135,9 @@ const bindPlacement = (
   ] as const;
   const mount_on =
     profile.mount === 'wall' || profile.mount === 'ceiling' ? profile.mount : spec.mount_on;
-  const material =
-    profile.contact ??
-    (entry ? resolveGridState(state.catalog.blocks, entry.state).descriptor.material : 'stone');
-  return { ...spec, asset_alias, profile, material, size, ...(mount_on ? { mount_on } : {}) };
+  const at =
+    mount_on === 'ceiling' && spec.drop_b === undefined && !spec.at_explicit
+      ? ([spec.at[0], ceiling - (max[1] - min[1]), spec.at[2]] as const)
+      : spec.at;
+  return { ...spec, at, profile, size, ...(mount_on ? { mount_on } : {}) };
 };

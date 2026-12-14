@@ -270,6 +270,11 @@ export interface InteriorRoomInput {
 
 export type InteriorRenderLayer = 'opaque' | 'cutout' | 'emissive' | 'translucent';
 
+export type ClearanceBox = Pick<
+  SubVoxelBoxIR,
+  'collides' | 'fixture' | 'from_16' | 'to_16' | 'rotation_y_deg' | 'pivot_16'
+> &
+  Partial<Pick<SubVoxelBoxIR, 'layer'>>;
 export interface SubVoxelBoxIR {
   readonly collides: boolean;
   readonly contactShade: boolean;

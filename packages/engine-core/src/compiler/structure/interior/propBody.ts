@@ -47,7 +47,7 @@ export const bindPropBodySpans = (
         spec.at[1] +
         Math.max(
           Math.max(0, ...boxes.map((box) => box.to[1])) / u,
-          spec.asset_alias && spec.mount_on === 'ceiling' ? (spec.drop_b ?? 0) : 0,
+          boxes.length === 0 && spec.mount_on === 'ceiling' ? (spec.drop_b ?? 0) : 0,
         ),
     };
     cache.set(spec, span);

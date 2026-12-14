@@ -373,8 +373,8 @@ export const isCellBlockedAt = (map: ReadonlyOccupiedMap, k: number, span: CellS
 export const propSpanY = (spec: InteriorPropSpec): CellSpan =>
   spec.profile
     ? {
-        y0: spec.at[1] + spec.profile.bounds.min[1],
-        y1: spec.at[1] + spec.profile.bounds.max[1],
+        y0: spec.at[1],
+        y1: spec.at[1] + (spec.profile.bounds.max[1] - spec.profile.bounds.min[1]),
       }
     : {
         y0: spec.at[1],

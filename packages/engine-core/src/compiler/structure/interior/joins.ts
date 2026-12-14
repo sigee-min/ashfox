@@ -3,10 +3,9 @@ import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
 import { NO_JOINS, type JoinEdges } from './propsGeo';
 import { orientedPropFootprint } from './propFootprint';
 
-export type PropJoinGroup = 'table' | 'sofa' | 'terminal';
-
 interface PropJoinTarget {
-  readonly group: PropJoinGroup;
+  readonly group: string;
+  readonly mode: 'run' | 'corner';
   readonly localSizeB: readonly [number, number];
 }
 
@@ -22,8 +21,8 @@ interface MutableJoinEdges {
 interface IndexedJoinEdge {
   readonly propIndex: number;
   readonly propId: string;
-  readonly group: PropJoinGroup;
-  readonly facing: CardinalFacing;
+  readonly group: string;
+  readonly facing: CardinalFacing | undefined;
   readonly y: number;
   readonly dir: CardinalFacing;
   readonly side: LocalJoinEdge;
@@ -43,11 +42,7 @@ const EDGE_DIR_OFFSET: Readonly<Record<LocalJoinEdge, number>> = {
   back: 2,
   left: 3,
 };
-const GROUP_JOIN_EDGES: Readonly<Record<PropJoinGroup, readonly LocalJoinEdge[]>> = {
-  table: ['left', 'right', 'front', 'back'],
-  sofa: ['left', 'right'],
-  terminal: ['left', 'right'],
-};
+const joinEdges = { run: ['left', 'right'], corner: ['left', 'right', 'front', 'back'] } as const;
 
 const subvoxelBucket = (value: number): number => Math.round(value * SUBVOXEL_UNITS_PER_BLOCK) || 0;
 
@@ -60,8 +55,8 @@ const nearbyBuckets = (value: number): readonly number[] => {
 };
 
 const edgeBucketKey = (
-  group: PropJoinGroup,
-  facing: CardinalFacing,
+  group: string,
+  facing: CardinalFacing | undefined,
   dir: CardinalFacing,
   levelB: number,
   planeB: number,
@@ -98,14 +93,15 @@ const indexPropEdges = (
   const fp = orientedPropFootprint(spec, target.localSizeB);
   if (!fp.cardinal || fp.bounds[2] <= fp.bounds[0] || fp.bounds[3] <= fp.bounds[1]) return;
   const facingIdx = CW_DIRS.indexOf(fp.facing);
-  for (const side of GROUP_JOIN_EDGES[target.group]) {
+  const orientation = spec.profile?.join === 'corner' ? undefined : fp.facing;
+  for (const side of joinEdges[target.mode]) {
     const dir = CW_DIRS[(facingIdx + EDGE_DIR_OFFSET[side]) % 4]!;
     const [plane, span0, span1] = edgePlaneSpan(fp.bounds, dir);
     const entry: IndexedJoinEdge = {
       propIndex,
       propId: spec.id,
       group: target.group,
-      facing: fp.facing,
+      facing: orientation,
       y: spec.at[1],
       dir,
       side,
@@ -119,7 +115,7 @@ const indexPropEdges = (
     }
     const key = edgeBucketKey(
       target.group,
-      fp.facing,
+      orientation,
       dir,
       subvoxelBucket(spec.at[1]),
       subvoxelBucket(plane),
