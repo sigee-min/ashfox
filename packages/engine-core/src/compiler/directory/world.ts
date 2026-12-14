@@ -440,7 +440,11 @@ const readWorldEntry = (
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
   for (const path of lookPaths) paths.add(path);
   return {
-    unit, readSource, previews, resolved, paths,
+    unit,
+    readSource,
+    previews,
+    resolved,
+    paths,
     inputs: { surfaces, ...viewContext, ambient, water, ambience },
   };
 };

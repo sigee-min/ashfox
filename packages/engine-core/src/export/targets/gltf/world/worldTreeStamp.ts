@@ -30,7 +30,6 @@ import { placeTreeOffset, type BlockStampPlan } from '../../../../compiler/world
 
 export type { ChunkLeafVolume };
 
-
 /** Palette entry of a variant: a solid terrain/architecture layer, or a leaf species. */
 type TreeBlockCode = { readonly solid: string } | { readonly leaf: number };
 

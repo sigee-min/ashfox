@@ -1,3 +1,4 @@
+import { testTable } from '../support/atlas';
 import type { GltfNode, GltfMesh } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
@@ -361,7 +362,7 @@ testClosedCameraFields();
       meshes,
       nodes,
       [0, 1, 2],
-      { solid: 0, emissive: 1 },
+      { surface: testTable, solid: 0, emissive: 1 },
       world.models,
       instanced,
     );

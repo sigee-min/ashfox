@@ -1,10 +1,6 @@
 import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
 import { sourceTable } from './surfaceRegistry';
-import {
-  WATER_FLUSH_OFFSET,
-  hasStandingWater,
-  waterSurface,
-} from '../../../../compiler/world/waterSurface';
+import { WATER_FLUSH_OFFSET, waterSurface } from '../../../../compiler/world/waterSurface';
 import { columnTopHeight, columnGridIndex } from '../../../../compiler/world/columnTop';
 import { lodColumnCentre } from '../../../../compiler/world/columnGrid';
 export { columnGridIndex } from '../../../../compiler/world/columnTop';

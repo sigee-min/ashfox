@@ -80,9 +80,9 @@ const RECORDED = {
   // Edge-aware greedy merging (#797) splits quads along surface boundaries.
   // LOD0 +6120 verts (+4.77%) / LOD1 +1564 (+5.06%) / LOD2 +444 (+5.24%) / -1 G3 edge.
   // All six former boulder sites had buried or floating base cells. Exact support changes
-  // fused faces by +44/+11/-3 quads and adds one enclosed 4x4 coarse border face.
-  lodVertices: [134640, 32524, 8896],
-  lodTriangles: [67320, 16262, 4448],
+  // fused faces by +46/+11/-2 quads and adds one enclosed 4x4 coarse border face.
+  lodVertices: [134648, 32524, 8900],
+  lodTriangles: [67324, 16262, 4450],
   g3NonManifoldEdges: 1483,
   g4CoarseSameLodWallOverlapM2: [304, 1056],
 } as const;

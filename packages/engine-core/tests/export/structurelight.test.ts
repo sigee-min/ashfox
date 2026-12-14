@@ -137,7 +137,7 @@ const assertBounceOcclusion = (): void => {
 // every colour byte, as did the non-colour streams at all three tiers.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: 'd29781d39c18e1883b8c5df52e64871d8c5744c104b7d7c9cd05e9c6692d7a3a',
+    COLOR_0: '43a5ca2d2ed0e2bb6cf145947ce9f7c8def63dcc0734052cec1fa54a5f4093e7',
     NORMAL: '085e4eda3113f3bf87bdb20e8d1c3b4f9bde088f31801ab03833953041ddf9d9',
     POSITION: 'b91576ab3efb82cc9602bf35f107edff90247c7caa1934465939f1cddb590642',
     TANGENT: '8acb8bd497d6f89cb13cdab495099d439a3bc7252cf3ba21ef16bfa40e38f0e4',

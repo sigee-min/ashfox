@@ -314,6 +314,7 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
       assert.deepEqual(getChunkBlockProps(product, ox, 0)[0]!.stamp, expected);
       const scratch = ensureChunkColumnScratch(null, n * n);
       scratch.heights.fill(5);
+      scratch.tiles.fill(testLayer('moss'));
       const vol = buildChunkVoxelVolume(
         product,
         scratch,
@@ -327,7 +328,9 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
       );
       const before = getLayerWorld(vol, position[0], 3, position[2]);
       stampWorldTrees(vol, product, scratch);
-      assert.notEqual(getLayerWorld(vol, position[0], 3, position[2]), before);
+      const bark = TREE_BARK_BLOCKS.find((block) => block.name === expected.variant.palette[0])!;
+      assert.notEqual(before, testLayer(bark.side));
+      assert.equal(getLayerWorld(vol, position[0], 3, position[2]), testLayer(bark.side));
       assert.equal(scratch.flags[2 * n + (ox === 0 ? 0 : n - 1)]! & 8, 8);
       assert.equal(scratch.flags[2 * n + (ox === 0 ? 1 : n - 3)]! & 8, 0);
       return vol;

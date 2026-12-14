@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { testTable } from '../support/atlas';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import assert from 'node:assert/strict';
@@ -70,7 +71,13 @@ const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
  }`,
     file,
   );
-  const { grid } = compileStructureUnits(file, new Map([[file, src]]), {}, (_owner, spec) => spec);
+  const { grid } = compileStructureUnits(
+    testSurfaces,
+    file,
+    new Map([[file, src]]),
+    {},
+    (_owner, spec) => spec,
+  );
   ctx.resolver.solids.add(b.placement, { id: 'support', size: grid.size, grid });
 };
 const run = (): void => {
