@@ -299,7 +299,8 @@ export interface WorldCompiledParcel {
   readonly occupiedBy?: string;
 }
 
-export type CivilRegime = 'rural' | 'medieval_town' | 'castle_citadel' | 'modern_urban';
+export const CIVIL_REGIMES = ['rural', 'medieval_town', 'castle_citadel', 'modern_urban'] as const;
+export type CivilRegime = (typeof CIVIL_REGIMES)[number];
 
 /** Axis-aligned physics box in world metres, emitted with each intersecting chunk. */
 export interface WorldBoxCollider {

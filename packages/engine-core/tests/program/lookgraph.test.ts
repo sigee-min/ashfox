@@ -1,4 +1,4 @@
-import { lookSpec } from '../support/defaults';
+import { cameraSpec, lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { readCompiledModelAuthority } from '../../src/compiler/directory/models';
 import { prepareDirectoryWorld } from '../support/directoryworld';
@@ -8,12 +8,14 @@ import { compileFailure } from '../../src/compiler/directory/registry';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { STD_LOOK_LIBRARY } from '../support/look';
+import { expressionFields, STD_LOOK_LIBRARY } from '../support/look';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 
-const preset = STD_LOOK_LIBRARY.get(lookSpec)!
-  .split('  export design SunlitVoxel {')[1]!
-  .split('\n  }')[0]!;
+const preset = expressionFields(
+  STD_LOOK_LIBRARY.get(lookSpec)!
+    .split('  export design SunlitVoxel : look_preset {')[1]!
+    .split('\n  }')[0]!,
+);
 const root = (check: string) => `ashfox 1
 module sky {
   import "./left.ashfox" as left;
@@ -110,6 +112,10 @@ const fixture = loadSlicedShowcaseWorkspace({
   models: ['tideline_heron'],
   structures: ['kiln_hall'],
 });
+const lens = STD_LOOK_LIBRARY.get(cameraSpec)!
+  .match(/export design \w+ : camera_preset \{[^}]+\}/u)![0]
+  .replace('NaturalEye', 'CustomLens')
+  .replace('fov = 46', 'fov = 58');
 const compile = (value: string, modelValue = value) => {
   const config = JSON.parse(fixture.cfg);
   const sources = fixture.files.map((f) => {
@@ -118,14 +124,21 @@ const compile = (value: string, modelValue = value) => {
       ? {
           ...f,
           source: f.source
-            .replace(match[0], match[0] + '\n  ' + importLine)
-            .replace(/\}\s*$/u, lookBlock + '\n}'),
+            .replace(
+              match[0],
+              match[0] + '\n  ' + importLine + '\n  import "./lens.ashfox" as optics;',
+            )
+            .replace(
+              /\}\s*$/u,
+              lookBlock + '\npreview focus { camera { preset = optics.CustomLens; } }\n}',
+            ),
         }
       : f;
   });
   for (const pkg of config.packages) {
     if (!pkg.manifest.entries.length) continue;
     const modules = graph(pkg.name === 'models' ? modelValue : value);
+    modules.set('lens.ashfox', 'ashfox 1\nmodule lens { ' + lens + ' }');
     for (const [path, source] of modules) {
       pkg.manifest.modules.push({ subpath: './' + path.split('.')[0], path });
       sources.push({ path: pkg.root + '/' + path, source });
@@ -136,6 +149,11 @@ const compile = (value: string, modelValue = value) => {
   const model = result.products.find((p) => p.kind === 'model');
   const structure = result.products.find((p) => p.kind === 'structure');
   assert.ok(model?.kind === 'model' && structure?.kind === 'structure');
+  for (const asset of [model, structure])
+    assert.equal(
+      asset.declarations.previews.find((p) => p.name === 'focus')?.resolvedCamera?.fov,
+      58,
+    );
   const expected = prepare(value);
   assert.deepEqual(model.look, modelValue === value ? expected : resolve(graph(modelValue)).look);
   assert.deepEqual(structure.look, expected);

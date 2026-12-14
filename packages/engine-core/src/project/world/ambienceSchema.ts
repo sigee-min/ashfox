@@ -72,3 +72,78 @@ export const ambiencePreset = {
     },
   },
 } as const satisfies RegisteredSchema;
+
+const tags = (doc: string) =>
+  ({
+    type: { kind: 'list', of: { kind: 'tag' }, maxItems: 128 },
+    optional: true,
+    default: [],
+    doc,
+  }) as const;
+const query = (doc: string) =>
+  ({ type: { kind: 'record', schema: 'ambience_query' }, optional: true, doc }) as const;
+const sample = (id: string, body: string) =>
+  'ashfox 1 module example { export design Example : ' + id + ' { ' + body + ' } }';
+const filter = 'any = [cold];';
+const condition = 'biome = { ' + filter + ' };';
+const rule = 'when = { ' + condition + ' }; preset = Wind; stages = [day];';
+export const ambienceSelectionSchemas = {
+  ambience_query: {
+    id: 'ambience_query',
+    kinds: ['module'],
+    since: 1,
+    doc: 'Match a set of environment tags.',
+    example: sample('ambience_query', filter),
+    fields: {
+      all: tags('Require every tag.'),
+      any: tags('Require at least one listed tag.'),
+      none: tags('Exclude these tags.'),
+    },
+  },
+  ambience_when: {
+    id: 'ambience_when',
+    kinds: ['module'],
+    since: 1,
+    doc: 'Select one kind of sound bed.',
+    example: sample('ambience_when', condition),
+    fields: {
+      biome: query('Biome tags.'),
+      settlement: query('Settlement regime tags.'),
+      weather: query('Weather profile tags.'),
+    },
+  },
+  ambience_rule: {
+    id: 'ambience_rule',
+    kinds: ['module'],
+    since: 1,
+    doc: 'Attach one preset under a condition.',
+    example: sample('ambience_rule', rule),
+    fields: {
+      when: {
+        type: { kind: 'record', schema: 'ambience_when' },
+        optional: false,
+        doc: 'Bed selection.',
+      },
+      preset: {
+        type: { kind: 'asset' },
+        optional: false,
+        doc: 'Local or qualified ambience preset.',
+      },
+      stages: { ...ambienceLayer.fields.stages, optional: true },
+    },
+  },
+  ambience_rules: {
+    id: 'ambience_rules',
+    kinds: ['module'],
+    since: 1,
+    doc: 'Ordered environment rules.',
+    example: sample('ambience_rules', 'rules = [MountainWind];'),
+    fields: {
+      rules: {
+        type: { kind: 'list', of: { kind: 'asset' }, maxItems: 256 },
+        optional: false,
+        doc: 'Rules applied in declaration order.',
+      },
+    },
+  },
+} as const satisfies Record<string, RegisteredSchema>;

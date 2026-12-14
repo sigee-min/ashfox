@@ -1,10 +1,6 @@
+import { stdVfxPalette } from '../../../../packages/engine-core/tests/support/vfxpalette';
 import assert from 'node:assert/strict';
-import {
-  compileVfxRecipe,
-  emitVfxGlb,
-  evalScalarLifeCurve,
-  VFX_PALETTES,
-} from '@ashfox/engine-core';
+import { compileVfxRecipe, emitVfxGlb, evalScalarLifeCurve } from '@ashfox/engine-core';
 import { loadVfxGlbScene } from '@ashfox/render-core';
 
 // The canonical GLB observation preview must ease element life curves like the engine evaluator.
@@ -15,7 +11,7 @@ const vfx = compileVfxRecipe({
   durationSeconds: 0.65,
   fps: 30,
   loop: 'once',
-  palette: VFX_PALETTES.EmberSolar,
+  palette: stdVfxPalette('EmberSolar'),
   elements: [
     {
       id: 'main_slash',

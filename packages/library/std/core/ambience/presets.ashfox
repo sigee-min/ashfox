@@ -349,12 +349,23 @@ module ambience {
     ];
   }
 
-  export design PropRules {
+  export design SoundAttachments : sound_layout {
+    props = SoundObjects;
+    structures = SoundBuildings;
+    areas = SoundRegions;
+    water = SoundWaters;
+    plazas = [market_stall, well, fountain];
+    broad = [modern_urban];
+    exclusive = [forge];
+  }
+
+  export design SoundObjects {
     village_hearth: string = "hearth_fire:0,0.6,0";
     village_fountain: string = "fountain_splash:0,1.0,0";
   }
 
-  export design StructureRules {
+  export design SoundBuildings {
+    light_hearth: string = "hearth_fire";
     space_stone_hall: string = "room_tone_stone_hall";
     space_timber_room: string = "room_tone_timber_room";
     space_small_chamber: string = "room_tone_small_chamber";
@@ -363,26 +374,13 @@ module ambience {
     role_chapel: string = "chapel_hush";
   }
 
-  export design AreaRules {
-    biome_temperate_forest: string = "forest_birds:day,dusk|night_wind:night";
-    biome_boreal_forest: string = "forest_birds:day,dusk|wind_open:day,dusk,night";
-    biome_temperate_grass: string = "meadow_insects:dusk,night|forest_birds:day";
-    biome_alpine_rock: string = "wind_open:day,dusk,night";
-    biome_snow_peak: string = "wind_open:day,dusk,night";
-    biome_tundra: string = "wind_open:day,dusk,night";
-    biome_arid_sand: string = "wind_open:day,dusk,night";
-    biome_savanna: string = "meadow_insects:dusk,night|wind_open:day";
-    biome_beach_sand: string = "ocean_surf:day,dusk,night";
+  export design SoundRegions {
     area_plaza: string = "plaza_crowd:day,dusk";
     area_farmyard: string = "farmyard:day,dusk";
     area_boulevard: string = "street_traffic:day,dusk,night";
-    settlement_rural: string = "meadow_insects:dusk,night|night_wind:night";
-    settlement_medieval_town: string = "plaza_crowd:day,dusk|night_wind:night";
-    settlement_castle_citadel: string = "plaza_crowd:day,dusk|wind_open:day,dusk,night";
-    settlement_modern_urban: string = "street_traffic:day,dusk,night|cbd_hum:day,dusk,night";
   }
 
-  export design WaterRules {
+  export design SoundWaters {
     river_high_flow: string = "river_flow:polyline:6";
     river_low_flow: string = "stream_babble:polyline:0";
     waterfall: string = "waterfall_roar:point:0";
@@ -390,8 +388,55 @@ module ambience {
     ocean_shore: string = "ocean_surf:polyline:0";
   }
 
-  export design WeatherRules {
-    rain: string = "rain_bed";
-    wind: string = "wind_open";
+  export design BiomeTemperateForestForestBirds : ambience_rule { when = { biome = { any = [temperate_forest]; }; }; preset = ForestBirds; stages = [day,dusk]; }
+  export design BiomeTemperateForestNightWind : ambience_rule { when = { biome = { any = [temperate_forest]; }; }; preset = NightWind; stages = [night]; }
+  export design BiomeTropicalRainforestForestBirds : ambience_rule { when = { biome = { any = [tropical_rainforest]; }; }; preset = ForestBirds; stages = [day,dusk]; }
+  export design BiomeTropicalRainforestWindOpen : ambience_rule { when = { biome = { any = [tropical_rainforest]; }; }; preset = WindOpen; stages = [day,dusk,night]; }
+  export design BiomeTemperateGrassMeadowInsects : ambience_rule { when = { biome = { any = [temperate_grass]; }; }; preset = MeadowInsects; stages = [dusk,night]; }
+  export design BiomeTemperateGrassForestBirds : ambience_rule { when = { biome = { any = [temperate_grass]; }; }; preset = ForestBirds; stages = [day]; }
+  export design BiomeAlpineRockWindOpen : ambience_rule { when = { biome = { any = [alpine_rock]; }; }; preset = WindOpen; stages = [day,dusk,night]; }
+  export design BiomeSnowPeakWindOpen : ambience_rule { when = { biome = { any = [snow_peak]; }; }; preset = WindOpen; stages = [day,dusk,night]; }
+  export design BiomeTundraWindOpen : ambience_rule { when = { biome = { any = [tundra]; }; }; preset = WindOpen; stages = [day,dusk,night]; }
+  export design BiomeDesertSandWindOpen : ambience_rule { when = { biome = { any = [desert_sand]; }; }; preset = WindOpen; stages = [day,dusk,night]; }
+  export design BiomeSavannaMeadowInsects : ambience_rule { when = { biome = { any = [savanna]; }; }; preset = MeadowInsects; stages = [dusk,night]; }
+  export design BiomeSavannaWindOpen : ambience_rule { when = { biome = { any = [savanna]; }; }; preset = WindOpen; stages = [day]; }
+  export design BiomeBeachSandOceanSurf : ambience_rule { when = { biome = { any = [beach_sand]; }; }; preset = OceanSurf; stages = [day,dusk,night]; }
+  export design SettlementRuralMeadowInsects : ambience_rule { when = { settlement = { any = [rural]; }; }; preset = MeadowInsects; stages = [dusk,night]; }
+  export design SettlementRuralNightWind : ambience_rule { when = { settlement = { any = [rural]; }; }; preset = NightWind; stages = [night]; }
+  export design SettlementMedievalTownPlazaCrowd : ambience_rule { when = { settlement = { any = [medieval_town]; }; }; preset = PlazaCrowd; stages = [day,dusk]; }
+  export design SettlementMedievalTownNightWind : ambience_rule { when = { settlement = { any = [medieval_town]; }; }; preset = NightWind; stages = [night]; }
+  export design SettlementCastleCitadelPlazaCrowd : ambience_rule { when = { settlement = { any = [castle_citadel]; }; }; preset = PlazaCrowd; stages = [day,dusk]; }
+  export design SettlementCastleCitadelWindOpen : ambience_rule { when = { settlement = { any = [castle_citadel]; }; }; preset = WindOpen; stages = [day,dusk,night]; }
+  export design SettlementModernUrbanStreetTraffic : ambience_rule { when = { settlement = { any = [modern_urban]; }; }; preset = StreetTraffic; stages = [day,dusk,night]; }
+  export design SettlementModernUrbanCbdHum : ambience_rule { when = { settlement = { any = [modern_urban]; }; }; preset = CbdHum; stages = [day,dusk,night]; }
+  export design WeatherRainRainBed : ambience_rule { when = { weather = { any = [rain]; }; }; preset = RainBed; }
+  export design WeatherWindWindOpen : ambience_rule { when = { weather = { any = [wind]; }; }; preset = WindOpen; }
+
+  export design SoundscapeBeds : ambience_rules {
+    rules = [
+      BiomeTemperateForestForestBirds,
+      BiomeTemperateForestNightWind,
+      BiomeTropicalRainforestForestBirds,
+      BiomeTropicalRainforestWindOpen,
+      BiomeTemperateGrassMeadowInsects,
+      BiomeTemperateGrassForestBirds,
+      BiomeAlpineRockWindOpen,
+      BiomeSnowPeakWindOpen,
+      BiomeTundraWindOpen,
+      BiomeDesertSandWindOpen,
+      BiomeSavannaMeadowInsects,
+      BiomeSavannaWindOpen,
+      BiomeBeachSandOceanSurf,
+      SettlementRuralMeadowInsects,
+      SettlementRuralNightWind,
+      SettlementMedievalTownPlazaCrowd,
+      SettlementMedievalTownNightWind,
+      SettlementCastleCitadelPlazaCrowd,
+      SettlementCastleCitadelWindOpen,
+      SettlementModernUrbanStreetTraffic,
+      SettlementModernUrbanCbdHum,
+      WeatherRainRainBed,
+      WeatherWindWindOpen
+    ];
   }
 }

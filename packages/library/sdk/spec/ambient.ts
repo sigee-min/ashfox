@@ -1,10 +1,10 @@
+import { environment } from '../content/environment.ts';
 /**
  * Canonical engine-agnostic ambient emitter contract (Layer 1 spec SSOT).
  *
  * Two authorities, never duplicated:
  * - Declarative ambient effect presets and auto-attach rules are authored once
- *   in `packages/library/std/core/vfx/ambient.ashfox`; `AMBIENT_PRESET_IDS` names the
- *   shipped presets.
+ *   in `packages/library/std/core/vfx/ambient.ashfox`.
  * - Tier-invariant simulation and culling constants live only in
  *   `WORLD_AMBIENT_TUNING`; every engine SDK binds them or stages them in
  *   `packages/library/sdk/spec/adoption.json`.
@@ -18,37 +18,10 @@ export interface AmbientPresetRule {
   readonly requiresRadius: boolean;
 }
 
-const ambientMotion = (initSpeedY: number, spreadSpeed: number, weather = '') =>
-  Object.freeze({
-    motion: Object.freeze({ initSpeedY, spreadSpeed }),
-    weather,
-    requiresRadius: false,
-  });
-
-export const AMBIENT_RAIN_CONDITION = 'rain';
-export const AMBIENT_PRESET_RULES = Object.freeze({
-  hearth_flame: ambientMotion(0.35, 0.14),
-  ember: ambientMotion(0.55, 0.32),
-  chimney_smoke: Object.freeze({ ...ambientMotion(0.35, 0.12), requiresRadius: true }),
-  firefly: ambientMotion(0.05, 0.18),
-  sun_dust: ambientMotion(0, 0.06),
-  leaf_fall: ambientMotion(-0.1, 0.22),
-  petal_fall: ambientMotion(-0.08, 0.24),
-  fountain_mist: ambientMotion(0.25, 0.36),
-  shore_mist: ambientMotion(0.08, 0.22),
-  splash: ambientMotion(1.85, 0.85),
-  [AMBIENT_RAIN_CONDITION]: ambientMotion(-2.5, 0.15, AMBIENT_RAIN_CONDITION),
-  snow: ambientMotion(-0.2, 0.25, 'snowstorm'),
-});
-export type AmbientPresetId = keyof typeof AMBIENT_PRESET_RULES;
-export const AMBIENT_PRESET_IDS = Object.freeze(
-  Object.keys(AMBIENT_PRESET_RULES) as AmbientPresetId[],
-);
-export type AmbientRadiusPreset = {
-  [Id in AmbientPresetId]: (typeof AMBIENT_PRESET_RULES)[Id]['requiresRadius'] extends true
-    ? Id
-    : never;
-}[AmbientPresetId];
+export const effectRules: Readonly<Record<string, AmbientPresetRule>> = environment.effects;
+export const AMBIENT_RAIN_CONDITION =
+  Object.values(environment.profiles).find((p) => p.wetness > 0)?.preset ?? '';
+export type AmbientPresetId = string;
 
 /** Compiler weather boxes require a nonempty condition between prefix and preset suffix. */
 export function ambientRetirement(preset: string) {
@@ -80,6 +53,11 @@ export type AmbientSpriteShape = (typeof AMBIENT_SPRITE_SHAPES)[number];
  * kept distinct from this shared authored contract.
  */
 export interface WorldAmbientPreset {
+  /** Present together for effects outside the shipped simulation defaults. */
+  readonly initSpeedY?: number;
+  readonly spreadSpeed?: number;
+  readonly requiresRadius?: boolean;
+  readonly condition?: string;
   readonly spawnRate: number;
   readonly lifetime: number;
   readonly sizeStart: number;
@@ -99,10 +77,26 @@ export interface WorldAmbientPreset {
   readonly sprite: AmbientSpriteShape;
 }
 
-export type AmbientVolumePreset = Exclude<AmbientPresetId, AmbientRadiusPreset>;
+export type AmbientVolumePreset = AmbientPresetId;
 
 /** The weather row owns the binding. Non-precipitating rows have no effect. */
+export interface WeatherResponse {
+  readonly wetness: number;
+  readonly impact: AmbientVolumePreset | null;
+  readonly cloud: number;
+}
+
+export const weatherResponse = (row: {
+  readonly preset: string;
+  readonly response?: WeatherResponse;
+}): WeatherResponse | undefined =>
+  row.response ??
+  (Object.hasOwn(environment.profiles, row.preset)
+    ? environment.profiles[row.preset as keyof typeof environment.profiles]
+    : undefined);
+
 export interface WorldWeatherEffect {
+  readonly response?: WeatherResponse;
   readonly precipPreset: AmbientVolumePreset | null;
 }
 

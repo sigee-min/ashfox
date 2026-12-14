@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateRuntimeSdk } from '../../src';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
-import { AMBIENT_PRESET_RULES } from '../../../library/sdk/spec/ambient';
+import { effectRules } from '../../../library/sdk/spec/ambient';
 
 const files = generateRuntimeSdk('unity@v6');
 const source = (name: string) => files.find((file) => file.fileName === name)!.content;
@@ -14,7 +14,7 @@ assert.match(runtime, /TrackReceiver\(material\)/);
 assert.match(runtime, /view.grid.Sync\(this, view.eye\)/);
 assert.match(runtime, /grid.maxTopY\[row \* grid.cols \+ col\]/);
 assert.equal(runtime.match(/Graphics.RenderPrimitives\(/g)?.length, 1);
-for (const [name, rule] of Object.entries(AMBIENT_PRESET_RULES)) {
+for (const [name, rule] of Object.entries(effectRules)) {
   assert.ok(
     runtime.includes(
       'case "' +

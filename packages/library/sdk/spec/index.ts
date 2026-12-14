@@ -1,7 +1,6 @@
 export {
   AMBIENCE_ACOUSTIC_SPACES,
   AMBIENCE_EMITTER_SHAPES,
-  AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
   WORLD_AMBIENCE_TUNING,
   ambienceBedContains,
@@ -31,7 +30,6 @@ export {
 export {
   AMBIENT_BLEND_MODES,
   AMBIENT_EMITTER_SHAPES,
-  AMBIENT_PRESET_IDS,
   AMBIENT_STAGE_BITS,
   WORLD_AMBIENT_TUNING,
   type AmbientBlendMode,
@@ -42,7 +40,6 @@ export {
 export { WORLD_ATMO_TUNING, type AtmoTuningSpec } from './atmo.ts';
 export {
   DEFAULT_LOOK_PRESET,
-  LOOK_PRESET_IDS,
   LOOK_QUALITY_TIERS,
   type LookAnchorStage,
   type LookPresetId,
@@ -69,7 +66,6 @@ export {
   ASHFOX_WATER_COMPOSITE_LAYER,
   WATER_BODY_KINDS,
   WATER_FOAM_STYLES,
-  WATER_PRESET_IDS,
   WORLD_WATER_DEFAULT_SETTINGS,
   WORLD_WATER_TUNING,
   type WaterBodyKind,

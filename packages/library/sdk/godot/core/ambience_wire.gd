@@ -60,7 +60,7 @@ class AshfoxAmbienceWire:
 					return label + ".points must contain at least 2 finite vec3 points"
 		return ""
 
-	static func _emitters_error(emitters: Array, enclosures: Array, presets: Dictionary) -> String:
+	static func _emitters_error(emitters: Array, enclosures: Array, presets: Dictionary, used: Dictionary) -> String:
 		for i in range(emitters.size()):
 			var emitter = emitters[i]
 			var label := "ambience.emitters[%d]" % i
@@ -74,8 +74,10 @@ class AshfoxAmbienceWire:
 			err = _shape_error(emitter, label)
 			if err != "":
 				return err
-			if not presets.has(emitter["preset"]):
-				return "ambience.presets is missing used preset " + str(emitter["preset"])
+			var preset: String = emitter["preset"]
+			used[preset] = true
+			if not presets.has(preset):
+				return "ambience.presets is missing used preset " + str(preset)
 		return ""
 
 	static func _bed_clip_planes_ok(planes: Array) -> bool:
@@ -131,7 +133,7 @@ class AshfoxAmbienceWire:
 			return true
 		return _hits_enclosure(bed, node["left"]) or _hits_enclosure(bed, node["right"])
 
-	static func _bed_error(bed, label: String, presets: Dictionary) -> String:
+	static func _bed_error(bed, label: String, presets: Dictionary, used: Dictionary) -> String:
 		var err := AshfoxWorldWire._record_error(bed, BED, label, true)
 		if err != "":
 			return err
@@ -141,16 +143,18 @@ class AshfoxAmbienceWire:
 			return label + " min must not exceed max"
 		if not _bed_clip_planes_ok(bed["clipPlanes"]):
 			return label + ".clipPlanes must contain at most 6 finite planes with nonzero normals"
-		if not presets.has(bed["preset"]):
-			return "ambience.presets is missing used preset " + str(bed["preset"])
+		var preset: String = bed["preset"]
+		used[preset] = true
+		if not presets.has(preset):
+			return "ambience.presets is missing used preset " + str(preset)
 		return ""
 
-	static func _beds_error(beds: Array, enclosures: Array, presets: Dictionary) -> String:
+	static func _beds_error(beds: Array, enclosures: Array, presets: Dictionary, used: Dictionary) -> String:
 		var tree := {}
 		for i in range(beds.size()):
 			var bed = beds[i]
 			var label := "ambience.beds[%d]" % i
-			var err := _bed_error(bed, label, presets)
+			var err := _bed_error(bed, label, presets, used)
 			if err != "":
 				return err
 			if enclosures.is_empty():
@@ -177,13 +181,12 @@ class AshfoxAmbienceWire:
 				return label + ".intervalS must be [minS, maxS] with 0 < minS < maxS"
 		return ""
 
-	static func _presets_error(presets: Dictionary) -> String:
-		var err := AshfoxWorldWire._record_error(presets, PRESETS, "ambience.presets", true)
-		if err != "":
-			return err
-		for key in presets:
+	static func _presets_error(presets: Dictionary, used: Dictionary) -> String:
+		for key in presets.keys():
+			if not used.has(key):
+				return "ambience.presets unknown field " + str(key)
 			var label := "ambience.presets." + str(key)
-			err = AshfoxWorldWire._record_error(presets[key], PRESET, label, true)
+			var err := AshfoxWorldWire._record_error(presets[key], PRESET, label, true)
 			if err != "":
 				return err
 			var layers: Array = presets[key]["layers"]
@@ -202,13 +205,14 @@ class AshfoxAmbienceWire:
 		err = _enclosures_error(raw["enclosures"])
 		if err != "":
 			return err
-		err = _emitters_error(raw["emitters"], raw["enclosures"], raw["presets"])
+		var used := {}
+		err = _emitters_error(raw["emitters"], raw["enclosures"], raw["presets"], used)
 		if err != "":
 			return err
-		err = _beds_error(raw["beds"], raw["enclosures"], raw["presets"])
+		err = _beds_error(raw["beds"], raw["enclosures"], raw["presets"], used)
 		if err != "":
 			return err
-		err = _presets_error(raw["presets"])
+		err = _presets_error(raw["presets"], used)
 		if err != "":
 			return err
 		return AshfoxWorldWire._record_error(raw["reverb"], REVERB, "ambience.reverb", true) if raw.has("reverb") else ""

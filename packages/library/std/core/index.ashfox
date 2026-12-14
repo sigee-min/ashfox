@@ -10,36 +10,38 @@ module index {
   import "std/world/surface/terrain" as terrain_surfaces;
   import "std/world/surface/structure" as structure_surfaces;
 
-  export design SearchTerms {
-    audio: string = "sound sfx voice";
-    sfx: string = "sound voice";
-    sound: string = "sfx audio voice";
-    fx: string = "vfx";
-    vfx: string = "fx particle emitter";
-    particle: string = "vfx emitter";
-    hud: string = "ui";
-    ui: string = "hud panel marker bar";
-    sword: string = "blade weapon slash melee";
-    axe: string = "blade weapon melee";
-    bow: string = "archery arrow crossbow";
-    archery: string = "bow arrow crossbow";
-    arrow: string = "bow archery bolt";
-    crossbow: string = "bow archery bolt";
-    magic: string = "arcane spell caster";
-    spell: string = "magic arcane caster";
-    heal: string = "medical medkit potion vital";
-    health: string = "medical medkit potion vital";
-    cozy: string = "storybook pastel chibi cute hearth tavern";
-    rpg: string = "quest npc potion loot medieval";
-    scary: string = "horror stinger";
-    futuristic: string = "scifi plasma energy mech drone";
-    cyber: string = "scifi plasma mech drone";
-    forest: string = "foliage woodland nature tree";
-    woods: string = "foliage woodland nature tree";
-    hedge: string = "foliage bush shrub";
-    shrub: string = "foliage bush hedge";
-    treasure: string = "loot chest currency gold";
-    shop: string = "vendor merchant town";
-    hook: string = "schema anchor volume";
+  export design SearchTerms : search_terms {
+    groups = [
+      [audio, sound, sfx, voice],
+      [sfx, sound, voice],
+      [sound, sfx, audio, voice],
+      [fx, vfx],
+      [vfx, fx, particle, emitter],
+      [particle, vfx, emitter],
+      [hud, ui],
+      [ui, hud, panel, marker, bar],
+      [sword, blade, weapon, slash, melee],
+      [axe, blade, weapon, melee],
+      [bow, archery, arrow, crossbow],
+      [archery, bow, arrow, crossbow],
+      [arrow, bow, archery, bolt],
+      [crossbow, bow, archery, bolt],
+      [magic, arcane, spell, caster],
+      [spell, magic, arcane, caster],
+      [heal, medical, medkit, potion, vital],
+      [health, medical, medkit, potion, vital],
+      [cozy, storybook, pastel, chibi, cute, hearth, tavern],
+      [rpg, quest, npc, potion, loot, medieval],
+      [scary, horror, stinger],
+      [futuristic, scifi, plasma, energy, mech, drone],
+      [cyber, scifi, plasma, mech, drone],
+      [forest, foliage, woodland, nature, tree],
+      [woods, foliage, woodland, nature, tree],
+      [hedge, foliage, bush, shrub],
+      [shrub, foliage, bush, hedge],
+      [treasure, loot, chest, currency, gold],
+      [shop, vendor, merchant, town],
+      [hook, schema, anchor, volume]
+    ];
   }
 }

@@ -60,7 +60,7 @@ rejects('core -> edge;', 'core -> mid ease_out -> edge;', 'ease_out');
 
 const lib = `ashfox 1
 module lib {
-  export design Hot { core: color = #ff2200cc; mid: color = #ff8a24; edge: color = #b8250e; }
+  export design Hot : vfx_palette { core = #ff2200cc; mid = #ff8a24; edge = #b8250e; smoke = #22242c; }
   export element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
   export element halo : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
   export recipe burst {

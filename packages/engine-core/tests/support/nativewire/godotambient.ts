@@ -171,7 +171,7 @@ function ambientInputs(
   const constants = Object.fromEntries(
     [
       ...runtime.matchAll(
-        /^\s*const (WEATHER_PRESET|AMBIENT_TUNING|AMBIENT_MAX_BYTES|AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
+        /^\s*const (WEATHER_RESPONSE_FIELDS|WEATHER_PRESET|AMBIENT_TUNING|AMBIENT_MAX_BYTES|AMBIENT_RULES|AMBIENT_PRESET|AMBIENT_EMITTER|PARTICLE_SHAPES|PARTICLE_FADE|PARTICLE_WIND) := (.+)$/gm,
       ),
     ].map(([, key, value]) => [key, JSON.parse(value!)]),
   );

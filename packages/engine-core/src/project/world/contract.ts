@@ -441,6 +441,8 @@ export interface WorldSourceUnit {
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];
   readonly entryImports: readonly WorldEntryImport[];
+  readonly ambienceRules?: string;
+  readonly presetImports?: readonly WorldEntryImport[];
   readonly terrain: WorldTerrainSpec;
   readonly look: LookBlockSpec;
   readonly camera?: CameraOverrides;

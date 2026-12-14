@@ -10,7 +10,6 @@ import { auditVfx } from '../../vfx/audit';
 import { preflightVfxTextureBudget } from '../../vfx/texBudget';
 import { compileVfxRecipe, findVfxEmitterTimingIssue } from '../../vfx/compile';
 import type { CompiledVfx, VfxPalette, VfxRecipe } from '../../vfx/contract';
-import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerBedrockParticles, type BedrockParticlePack } from '../../vfx/bedrock';
 import { emitVfxRuntimeSpec, type VfxRuntimeSpec } from '../../vfx/specEmit';
 import { buildDesignPalette, type VfxScope, resolveExport, type VfxModuleIndex } from './vfxIndex';
@@ -137,7 +136,6 @@ const createModuleIndex = (
   return scopes;
 };
 
-const presets = new Map(Object.entries(VFX_PALETTES));
 const paletteForOwner = (
   idx: VfxModuleIndex,
   owner: string,
@@ -149,8 +147,7 @@ const paletteForOwner = (
   const palette = scope.palettes.get(name);
   if (palette) return palette;
   const fields = scope.unit.designs?.[name];
-  const design = fields && buildDesignPalette(fields, ref);
-  return design || (!ref.includes('.') ? presets.get(ref) : undefined);
+  return fields ? (buildDesignPalette(fields, ref) ?? undefined) : undefined;
 };
 
 const lookupPalette = (

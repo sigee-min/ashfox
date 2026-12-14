@@ -1,3 +1,4 @@
+import { waterPresets } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
 import fs from 'node:fs';
@@ -9,7 +10,7 @@ import {
   spliceGeneratedBlocks,
   type ShaderCoreModule,
 } from '../../../../packages/library/sdk/shader-core/emit';
-import { WATER_PRESET_IDS, WORLD_WATER_TUNING } from '../../../../packages/library/sdk/spec';
+import { WORLD_WATER_TUNING } from '../../../../packages/library/sdk/spec';
 import { testWorldWater } from '../support/look';
 import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 
@@ -191,7 +192,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
 // 3. Std water presets SSOT: presets, Fresnel/alpha bounds, tuning parity, restrained grade.
 {
   const waterLib = testWorldWater('sdkwateroptics.ashfox');
-  assert.deepEqual(Object.keys(waterLib.presets).sort(), [...WATER_PRESET_IDS].sort());
+  assert.deepEqual(Object.keys(waterLib.presets).sort(), [...waterPresets].sort());
   for (const id of ['alpine_stream', 'coastal_shallow', 'deep_ocean', 'temperate_river'] as const) {
     const preset = waterLib.presets[id];
     assert.equal(preset.fresnelMax, WORLD_WATER_TUNING.fresnelMax);

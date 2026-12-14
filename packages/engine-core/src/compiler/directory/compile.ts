@@ -1,3 +1,4 @@
+import { unmatchedAmbienceRules } from '../world/ambienceRules';
 import type { WorldPreviewRequest } from '../camera/observation';
 import { attachPreviewCameras } from '../camera/views';
 import { validateAssetDeclarations } from '../../project/directory/declarations';
@@ -149,19 +150,18 @@ export const compileDirectoryWorkspace = (
       WORLD_EXTENSION,
     );
     if (!result.ok) return result;
+    const warnings = [...(result.warnings ?? [])];
+    const products = result.products.map((p): DirectoryProduct => {
+      if (p.kind !== 'world') return p;
+      const { plan, bindings, ...entry } = p;
+      const world = plan.build(bindings);
+      warnings.push(...unmatchedAmbienceRules(plan.ambience, world));
+      return { ...entry, world, propModelSources: plan.propModelSources };
+    });
     return {
       ...result,
-      products: Object.freeze(
-        result.products.map((p): DirectoryProduct => {
-          if (p.kind !== 'world') return p;
-          const { plan, bindings, ...entry } = p;
-          return {
-            ...entry,
-            world: plan.build(bindings),
-            propModelSources: plan.propModelSources,
-          };
-        }),
-      ),
+      products: Object.freeze(products),
+      ...(warnings.length ? { warnings: Object.freeze(warnings) } : {}),
     };
   } catch (error) {
     return compileFailure(error);

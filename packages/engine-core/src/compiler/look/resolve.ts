@@ -1,13 +1,12 @@
 import { standardSpecifier } from '../../project/stdlib/defaults';
 import {
-  LOOK_PRESET_IDS,
   type LookPresetId,
   type ResolvedLook,
 } from '../../../../../packages/library/sdk/spec/look';
 import { readResolvedLook } from '../../../../../packages/library/sdk/spec/lookWire';
 import { deepFreeze } from '../../immutable';
 import type { LookBlockSpec } from '../../project/directory/lookDecl';
-import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
+import { presetLabel } from '../presetDesignName';
 import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 
@@ -93,14 +92,7 @@ export const resolveLook = (
       ? {
           preset: {
             kind: 'std',
-            id: assertClosedChoice(
-              specOrPreset,
-              LOOK_PRESET_IDS,
-              entryPath,
-              ZERO_SPAN,
-              'look preset',
-              failWorld,
-            ),
+            id: specOrPreset,
           },
           span: ZERO_SPAN,
         }
@@ -112,9 +104,10 @@ export const resolveLook = (
   if (modulePath === null || source === undefined) {
     return failWorldImport(entryPath, spec.span, 'workspace look module', specifier);
   }
-  const fail = (expected: string, actual: string): never =>
-    failWorld(entryPath, spec.span, expected, actual);
+  const fail = (expected: string, actual: string, candidates?: readonly string[]): never =>
+    failWorld(entryPath, spec.span, expected, actual, candidates);
   const designName = ref.kind === 'std' ? presetDesignName(ref.id) : ref.design;
+  if (ref.kind === 'std' && presetLabel(designName) !== ref.id) fail('look preset', ref.id);
   const design = readLookDesign(source, modulePath, designName, fail, readSource);
   const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
   return {

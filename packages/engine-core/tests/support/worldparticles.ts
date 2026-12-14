@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import {
-  AMBIENT_PRESET_IDS,
+  effectRules,
   type WorldAmbientPresetMap,
 } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
@@ -23,7 +23,7 @@ const STD_AMBIENT = resolveWorldAmbient('worldparticles.ashfox', (p) =>
 
 export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(
   STD_AMBIENT,
-  AMBIENT_PRESET_IDS.map((preset): WorldAmbientEmitter =>
+  (Object.keys(effectRules) as (keyof typeof effectRules)[]).map((preset): WorldAmbientEmitter =>
     preset === 'chimney_smoke'
       ? {
           preset,

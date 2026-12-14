@@ -42,8 +42,20 @@ export const parseCameraTokens = (
     if (key?.kind !== 'identifier') failDecl(file, 'Expected camera field', key?.span);
     i = expectTok(tokens, i + 1, '=', file);
     const scalar = readScalarToken(tokens, i, file);
-    addCameraField(fields, key.value, scalar.value, file, key.span);
-    i = expectTok(tokens, scalar.nextIndex, ';', file);
+    let value = scalar.value;
+    i = scalar.nextIndex;
+    if (
+      key.value === 'preset' &&
+      tokens[i - 1]?.kind === 'identifier' &&
+      isDeclSymbol(tokens[i], '.')
+    ) {
+      const name = tokens[i + 1];
+      if (name?.kind !== 'identifier') failDecl(file, 'Expected camera preset name', name?.span);
+      value = String(value) + '.' + name.value;
+      i += 2;
+    }
+    addCameraField(fields, key.value, value, file, key.span);
+    i = expectTok(tokens, i, ';', file);
   }
   return { camera: readCameraOverrides(fields), nextIndex: expectTok(tokens, i, '}', file) };
 };

@@ -1,3 +1,4 @@
+import { previewCameraAliases } from '../../../project/directory/previewDecl';
 import { isFillToneProperty } from './texture/inline';
 import { directNames } from './imports';
 import type { AssetDeclaration, AssetQualifiedName } from '../../../project/program/asset/contract';
@@ -409,8 +410,9 @@ export const collectFileRefs = (
       dependencies.set(declarationKey(localKey, decl.kind, decl.id), refs.dependencies);
     }
   }
-  if (file.unit.kind === 'asset' && file.unit.look.preset.kind === 'design') {
-    aliases.add(file.unit.look.preset.alias);
+  if (file.unit.kind === 'asset') {
+    for (const alias of previewCameraAliases(file.unit.previews)) aliases.add(alias);
+    if (file.unit.look.preset.kind === 'design') aliases.add(file.unit.look.preset.alias);
   }
   const hookAliases = collectUsedHookAliases(
     parseHooksSource(file.source, file.identity.path, {

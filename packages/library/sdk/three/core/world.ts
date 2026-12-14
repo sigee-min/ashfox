@@ -6,7 +6,6 @@ import {
   WetnessController,
   weatherRainTarget,
   weatherSnowTarget,
-  type WorldPrecipKind,
 } from '../../spec/wetness';
 import { cloneAshfoxScene, type AshfoxTemplate, type AshfoxTemplateCache } from './assets';
 import { threeAdapter } from './adapter';
@@ -283,15 +282,14 @@ function createWorldHandle(
   };
 
   let activeTime = manifest.worldState?.defaultStage ?? '';
-  let activeWeather = manifest.worldState?.weatherPresets[0]?.preset ?? 'clear';
-  let activePrecipKind: WorldPrecipKind =
-    manifest.worldState?.weatherPresets[0]?.precipKind ?? 'none';
+  const profiles = new Map(manifest.worldState?.weatherPresets.map((w) => [w.preset, w]));
+  let activeProfile = manifest.worldState?.weatherPresets[0];
   const maxWind = Math.max(
     1,
     ...(manifest.worldState?.weatherPresets.map((w) => w.windSpeed) ?? []),
   );
   const floraEnvironment = {
-    windSpeed: manifest.worldState?.weatherPresets[0]?.windSpeed ?? 0,
+    windSpeed: activeProfile?.windSpeed ?? 0,
     sunColor: { value: new THREE.Color(1, 1, 1) },
     alphaToCoverage: false,
   };
@@ -371,7 +369,7 @@ function createWorldHandle(
         atmosphere.prepareRoot(entity);
       }
       const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
-      const weather = manifest.worldState?.weatherPresets.find((w) => w.preset === activeWeather);
+      const weather = activeProfile;
       if (
         st &&
         (activeTime !== manifest.worldState?.defaultStage || (weather?.fogMultiplier ?? 1) !== 1)
@@ -402,7 +400,7 @@ function createWorldHandle(
 
   const applyAtmo = (bake = false): void => {
     const st = manifest.worldState?.timeStages.find((s) => s.stage === activeTime);
-    const wt = manifest.worldState?.weatherPresets.find((w) => w.preset === activeWeather);
+    const wt = activeProfile;
     if (!st) return;
     const mult = wt?.fogMultiplier ?? 1;
     const density = st.fogDensity * mult;
@@ -489,7 +487,7 @@ function createWorldHandle(
       return activeTime;
     },
     get activeWeather() {
-      return activeWeather;
+      return activeProfile?.preset ?? '';
     },
     get atmosphere() {
       return atmosphere;
@@ -544,13 +542,16 @@ function createWorldHandle(
       return hit;
     },
     setWeather(preset) {
-      const hit = manifest.worldState?.weatherPresets.find((w) => w.preset === preset);
+      const hit = profiles.get(preset);
       if (!hit) return undefined;
-      activeWeather = preset;
-      activePrecipKind = hit.precipKind;
+      activeProfile = hit;
+      weatherVfx.setProfile(hit);
       floraEnvironment.windSpeed = hit.windSpeed;
-      wetness.setTargetRain(weatherRainTarget(hit.preset, hit.precipIntensity, hit.precipKind));
-      wetness.setTargetSnow(weatherSnowTarget(hit.preset, hit.precipIntensity, hit.precipKind));
+      wetness.setTargetRain(
+        weatherRainTarget(hit),
+        hit.precipKind === 'rain' ? (hit.precipIntensity ?? 1) : 0,
+      );
+      wetness.setTargetSnow(weatherSnowTarget(hit));
       windVec.x = floraEnvironment.windSpeed * 0.82;
       windVec.z = floraEnvironment.windSpeed * 0.57;
       atmosphere?.syncWetness();
@@ -659,7 +660,7 @@ function createWorldHandle(
         windVec,
         camera,
         atmosphere?.getSkyColor(),
-        activePrecipKind,
+        activeProfile?.precipKind,
       );
       life.update(
         dt,
@@ -668,7 +669,7 @@ function createWorldHandle(
         camera?.position,
         camera,
         atmosphere?.getSkyColor(),
-        activeWeather,
+        activeProfile?.preset ?? '',
       );
       syncWaterWetness();
       const wetState = wetness.getState();

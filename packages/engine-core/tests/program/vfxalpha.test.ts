@@ -12,7 +12,7 @@ import type {
 import { evalScalarLifeCurve } from '../../src/vfx/particleGeo';
 import { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../../src/vfx/particleLife';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
-import { VFX_PALETTES } from '../../src/vfx/presets';
+import { stdVfxPalette } from '../support/vfxpalette';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
 import { synthesizeVfxTexture } from '../../src/vfx/textures';
@@ -21,7 +21,7 @@ import { synthesizeVfxTexture } from '../../src/vfx/textures';
 const texture = (blendMode: VfxBlendMode) =>
   synthesizeVfxTexture(
     { kind: 'radial_flare', width: 32, height: 32, blendMode, seed: 7 },
-    VFX_PALETTES.EmberSolar,
+    stdVfxPalette('EmberSolar'),
   );
 const straight = texture('blend');
 const premul = texture('premul');
@@ -158,7 +158,7 @@ const emitter: VfxEmitterSpec = {
   colorOverLife: ['core'],
 };
 const onceClip: VfxParticleClip = { durationSeconds: 3, loop: 'once' };
-const burst = simulateVoxelBurst(emitter, VFX_PALETTES.EmberSolar, onceClip);
+const burst = simulateVoxelBurst(emitter, stdVfxPalette('EmberSolar'), onceClip);
 assertAuthoredLife(burst, emitter, onceClip);
 for (const tr of burst.tracks) {
   assert.equal(sampleLinear(tr.scale, Math.max(0, tr.birthTime - 0.01)), 0, 'hidden before birth');
@@ -189,7 +189,7 @@ const growShrink: VfxEmitterSpec = {
   ],
 };
 const cutClip: VfxParticleClip = { durationSeconds: 2.4, loop: 'once' };
-const cutBurst = simulateVoxelBurst(growShrink, VFX_PALETTES.EmberSolar, cutClip);
+const cutBurst = simulateVoxelBurst(growShrink, stdVfxPalette('EmberSolar'), cutClip);
 assertAuthoredLife(cutBurst, growShrink, cutClip);
 assert.ok(cutBurst.tracks.some((tr) => tr.deathTime > cutClip.durationSeconds));
 const loopProbe = {

@@ -39,6 +39,31 @@ for (const { id, example, fields, kinds } of language.declarations) {
     [...typedDesigns.values()].map((d) => d.schema),
     [id],
   );
+  if (
+    [
+      'ambience_query',
+      'ambience_when',
+      'ambience_rule',
+      'ambience_rules',
+      'weather_preset',
+      'ambient_effect',
+      'sound_layout',
+      'particle_layout',
+      'look_preset',
+      'water_preset',
+      'camera_preset',
+      'vfx_palette',
+    ].includes(id)
+  ) {
+    assert.ok(parseAshfoxProgram(example.replace(/\w+ = /, 'unexpected = ')).diagnostics.length);
+    continue;
+  }
+  if (id === 'search_terms') {
+    assert.ok(
+      parseAshfoxProgram(example.replace('[music, melody, tune]', '42')).diagnostics.length,
+    );
+    continue;
+  }
   if (id === 'leaf_texture') {
     assert.ok(parseAshfoxProgram(example.replace('rect', 'unknown')).diagnostics.length);
     continue;

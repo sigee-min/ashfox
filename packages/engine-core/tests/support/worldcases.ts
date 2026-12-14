@@ -1,3 +1,4 @@
+import { ALL_STD_PRESETS } from './worldparticles';
 import type { ManifestCase } from './gamecases';
 
 type Doc = Record<string, unknown>;
@@ -79,12 +80,45 @@ const asCase = (label: string, doc: Doc, diagnostic?: RegExp): ManifestCase => (
 });
 const withAmbience = (patch: Doc): Doc => withField('ambience', { ...base, ...patch });
 const legacyField = ['sound', 'Zones'].join('');
+const mist = { ...ALL_STD_PRESETS.snow, initSpeedY: -2, spreadSpeed: 0.1, requiresRadius: false };
+const mistWorld = (response: Doc, effect: Doc = mist) =>
+  withState({
+    weatherPresets: [
+      {
+        preset: 'drizzle',
+        precipKind: 'rain',
+        precipPreset: 'mist',
+        precipIntensity: 0.5,
+        response,
+      },
+    ],
+    life: { ambientEmitters: [], archetypes: [], ambientPresets: { mist: effect } },
+  });
+const response = { wetness: 0.8, cloud: 0.7, impact: 'mist' };
 export const ambienceManifestCases: readonly ManifestCase[] = [
+  asCase('workspace weather effect', mistWorld(response)),
+  asCase('no impact', mistWorld({ ...response, impact: null })),
+  asCase(
+    'missing custom velocity',
+    mistWorld(response, { ...mist, initSpeedY: undefined }),
+    /ambientPresets/,
+  ),
+  asCase('bad cloud', mistWorld({ ...response, cloud: -1 }), /response/),
+  asCase('bad wetness', mistWorld({ ...response, wetness: 1.1 }), /response/),
+  asCase('missing impact binding', mistWorld({ ...response, impact: 'absent' }), /response/),
+  asCase('bad impact', mistWorld({ ...response, impact: 1 }), /response/),
   asCase('wrong world version', withField('schemaVersion', 2), /schemaVersion/),
   asCase('valid world without ambience', baseWorld),
   asCase(
     'valid shoreline and enclosure',
     withAmbience({ beds: [bed], reverb: { stone_hall: 'ambience/reverb/stone_hall' } }),
+  ),
+  asCase(
+    'declared workspace preset',
+    withAmbience({
+      emitters: [{ ...emitter, preset: 'inlet' }],
+      presets: { inlet: { layers: [layer] } },
+    }),
   ),
   asCase('empty ambience', withField('ambience', {}), /ambience.*missing required field/),
   asCase('dangling preset', withAmbience({ presets: {} }), /missing used preset/),

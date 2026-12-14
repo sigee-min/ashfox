@@ -1,7 +1,9 @@
+import { sdkEnvironment } from '../support/environment';
+import { environment } from '../../../library/sdk/content/environment';
 import assert from 'node:assert/strict';
 import { evaluateKernel } from '../support/glslkernel';
 import { buildGodotWire } from '../../src/sdk/godot/worldWire';
-import { AMBIENT_PRESET_RULES } from '../../../../packages/library/sdk/spec/ambient';
+import { effectRules } from '../../../../packages/library/sdk/spec/ambient';
 import * as THREE from 'three';
 import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
 import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
@@ -142,26 +144,19 @@ assert.deepEqual(renderVolume(0, 1), lit);
 assert.deepEqual(renderVolume(1, 2), lit);
 
 const file = 'weather.ashfox';
-const resolveWeather = (rule: string) =>
-  testWorldAmbient(
-    file,
-    new Map([
-      [
-        STD_AMBIENT_PATH,
-        STD_AMBIENT_SOURCE.replace('rain: string = "rain";', rule).replace('#e8ff7a', '#cc1188'),
-      ],
-    ]),
-  );
-for (const rule of [
-  'clear: string = "firefly";',
-  'rain: string = "chimney_smoke";',
-  'rain: string = "unknown";',
-]) {
+const resolveWeather = (rule: string, disabled = false) => {
+  const source = STD_AMBIENT_SOURCE.replace('effect = rain;', rule).replace('#e8ff7a', '#cc1188');
+  const weather = disabled
+    ? source.replace('precipitation = rain;', 'precipitation = none;')
+    : source;
+  return testWorldAmbient(file, new Map([[STD_AMBIENT_PATH, weather]]));
+};
+for (const rule of ['effect = firefly;', 'effect = chimney_smoke;', 'effect = unknown;']) {
   assert.throws(
-    () => resolveWeather(rule),
+    () => resolveWeather(rule, rule === 'effect = firefly;'),
     (error) => {
       assert.ok(error instanceof WorldInputError);
-      const start = STD_AMBIENT_SOURCE.indexOf('rain: string = "rain";') + rule.indexOf('"');
+      const start = STD_AMBIENT_SOURCE.indexOf('effect = rain;') + rule.indexOf('= ') + 2;
       assert.equal(error.diagnostics[0]?.location?.span?.start.offset, start);
       return true;
     },
@@ -177,7 +172,7 @@ world weather_test {
   file,
 );
 for (const effect of ['rain', 'firefly'] as const) {
-  const ambient = resolveWeather(`rain: string = "${effect}";`);
+  const ambient = resolveWeather(`effect = ${effect};`);
   const world = compileWithStdLook(terrain, { file, structures: new Map() }, ambient);
   const manifest = JSON.parse(buildWorldManifestJson(world, [], false, []));
   readWorldManifest(manifest);
@@ -243,7 +238,7 @@ const wire = buildGodotWire({
     weather: 'snowstorm',
     requiresRadius: true,
   },
-  ...AMBIENT_PRESET_RULES,
+  ...effectRules,
 });
 const customRuntime = gdRuntime.replace(buildGodotWire(), () => wire);
 assert.notEqual(customRuntime, gdRuntime);
@@ -497,3 +492,5 @@ assert.ok(gdRuntime.includes('"ambient_range", Vector2(radius * PARTICLE_FADE, r
   const args = [eye, [1, 0, 0], [2, 2, 1], [48, 96]];
   assert.equal(evaluateKernel(shader, 'ambientFade', args), expected);
 });
+
+assert.deepEqual(environment, sdkEnvironment());

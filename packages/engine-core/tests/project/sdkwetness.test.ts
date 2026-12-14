@@ -1,3 +1,4 @@
+import { environment } from '../../src/compiler/world/weather';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -53,25 +54,32 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
 
 // 1. Canonical WetnessController physics & weather mapping (#362).
 {
-  assert.equal(weatherRainTarget('rain', 0.72), 0.72);
-  assert.equal(weatherRainTarget('rain'), 1);
-  assert.equal(weatherRainTarget('rain', 0), 0);
-  assert.equal(weatherSnowTarget('snowstorm', 0.85), 0.85);
-  assert.equal(weatherSnowTarget('snowstorm'), 1);
-  assert.equal(weatherSnowTarget('snowstorm', 0), 0);
-  const nonRain = ['clear', 'snowstorm', 'ashfall'].map((p) => weatherRainTarget(p, 0.7));
+  assert.equal(weatherRainTarget({ ...environment.profiles.rain, precipIntensity: 0.72 }), 0.72);
+  assert.equal(weatherRainTarget({ precipKind: environment.profiles.rain.precipKind }), 1);
+  assert.equal(weatherRainTarget({ ...environment.profiles.rain, precipIntensity: 0 }), 0);
+  assert.equal(
+    weatherSnowTarget({ ...environment.profiles.snowstorm, precipIntensity: 0.85 }),
+    0.85,
+  );
+  assert.equal(weatherSnowTarget({ precipKind: environment.profiles.snowstorm.precipKind }), 1);
+  assert.equal(weatherSnowTarget({ ...environment.profiles.snowstorm, precipIntensity: 0 }), 0);
+  const nonRain = [
+    environment.profiles.clear,
+    environment.profiles.snowstorm,
+    environment.profiles.ashfall,
+  ].map((p) => weatherRainTarget({ ...p, precipIntensity: 0.7 }));
   assert.deepEqual(nonRain, [0, 0, 0]);
 
   const ctrl = new WetnessController();
   assert.deepEqual(ctrl.getState(), DEFAULT_WETNESS_STATE);
   assert.equal(ctrl.getRippleTime(), 0);
-  ctrl.setTargetRain(weatherRainTarget('rain', 0.72));
+  ctrl.setTargetRain(weatherRainTarget({ ...environment.profiles.rain, precipIntensity: 0.72 }));
   const early = ctrl.update(12);
   assert.ok(early.rainIntensity > 0.65 && early.surfaceWetness > 0.25);
   assert.ok(ctrl.getRippleTime() > 0, 'ripple time advances in rain');
   const soaked = ctrl.update(240);
   assert.ok(soaked.surfaceWetness > 0.95 && soaked.puddleCoverage > 0.5);
-  ctrl.setTargetRain(weatherRainTarget('clear', 0));
+  ctrl.setTargetRain(weatherRainTarget({ ...environment.profiles.clear, precipIntensity: 0 }));
   const drying = ctrl.update(45);
   assert.ok(drying.rainIntensity < 0.01);
   assert.ok(drying.surfaceWetness < soaked.surfaceWetness && drying.surfaceWetness > 0.4);

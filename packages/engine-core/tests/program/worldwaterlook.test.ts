@@ -1,3 +1,4 @@
+import { waterPresets } from '../support/defaults';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {
   compileWaterBodyPrimitives,
@@ -17,7 +18,6 @@ import path from 'node:path';
 import {
   WATER_BODY_KINDS,
   WATER_FOAM_STYLES,
-  WATER_PRESET_IDS,
   WORLD_WATER_DEFAULT_SETTINGS,
 } from '../../../../packages/library/sdk/spec/water';
 import type { ResolvedWater } from '../../../../packages/library/sdk/spec/worldManifest';
@@ -36,7 +36,7 @@ const REPO_ROOT = path.resolve(__dirname, '../../../..');
 const STD_WATER_PATH = virtualLibraryLogicalPath(waterSpec);
 const STD_WATER_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'packages', STD_WATER_PATH), 'utf8');
 
-const PRESET_SET = new Set<string>(WATER_PRESET_IDS);
+const PRESET_SET = new Set<string>(waterPresets);
 const KIND_SET = new Set<string>(WATER_BODY_KINDS);
 const FOAM_SET = new Set<string>(WATER_FOAM_STYLES);
 
@@ -56,7 +56,7 @@ const testStdWaterPresets = (): void => {
     null,
   );
   const lib = testWorldWater('water_probe.ashfox');
-  for (const id of WATER_PRESET_IDS) {
+  for (const id of waterPresets) {
     assert.ok(lib.presets[id], `preset ${id} resolved from std/core/water/presets`);
   }
   assert.ok(lib.rules.size > 0, 'derivation rules resolved');
@@ -153,6 +153,13 @@ const testOverridesAndErrors = (): void => {
   const targetId = base.water[0]!.id;
   const untouchedId = base.water[1]!.id;
 
+  assert.throws(
+    () =>
+      compileWithStdLook(
+        parseWorldSource(WORLD_BASE('  water { preset = lava_pool; }'), 'water_probe.ashfox'),
+      ),
+    /water preset/,
+  );
   const worldMurky = compileWithStdLook(
     parseWorldSource(WORLD_BASE('  water { preset = murky_pond; }'), 'water_probe.ashfox'),
   );
@@ -180,7 +187,6 @@ const testOverridesAndErrors = (): void => {
 
   const badInputs: readonly [string, RegExp][] = [
     ['  water { unknown_key = 1; }', /unknown_key/],
-    ['  water { preset = lava_pool; }', /water preset/],
     ['  water { foam_style = bubbles; }', /water foam_style/],
     ['  water { clarity = 1.5; }', /clarity in \[0, 1\]/],
     [`  water ${targetId} { clarity = 0.3; }\n  water ${targetId} { clarity = 0.4; }`, /water/],
@@ -232,7 +238,7 @@ const testThreeBindingAndClosedWire = (): void => {
     /duplicates id/,
   );
   assert.throws(
-    () => readWorldManifest({ ...raw, water: [{ ...raw.water[0]!, preset: 'bogus' }] }),
+    () => readWorldManifest({ ...raw, water: [{ ...raw.water[0]!, preset: '' }] }),
     /preset/,
   );
   assert.throws(

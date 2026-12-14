@@ -62,8 +62,6 @@
 			var id = w.get("precipPreset")
 			if id != null and _vfx_presets.has(id):
 				_weather_effects[w.precipKind] = _vfx_presets[id]
-		if _vfx_presets.has("splash"):
-			_weather_effects["splash"] = _vfx_presets["splash"]
 		_vfx_quad.size = Vector2(2, 2)
 		if rows.is_empty():
 			return
@@ -74,6 +72,8 @@
 		_vfx_texture = ImageTexture.create_from_image(image)
 
 	static func _retired_ambient(item: Dictionary, filters: Dictionary) -> bool:
+		if not AshfoxWorldWire.AMBIENT_RULES.has(item.preset):
+			return false
 		var rule: Dictionary = AshfoxWorldWire.AMBIENT_RULES[item.preset].retirement
 		if item.shape != rule.shape:
 			return false
@@ -91,7 +91,9 @@
 		var p: Dictionary = _vfx_presets[item.preset]
 		var pos := _vfx_position(item.position if point else item.min)
 		var span := Vector3.ONE * float(item.get("radius", AMBIENT_TUNING.pointRadiusM)) if point else _vfx_position(item.max) - pos
-		var speed: Dictionary = AshfoxWorldWire.AMBIENT_RULES[item.preset].motion
+		var speed: Dictionary = p
+		if not p.has("initSpeedY"):
+			speed = AshfoxWorldWire.AMBIENT_RULES[item.preset].motion
 		var start := Color(p.colorStart).srgb_to_linear()
 		var end := Color(p.colorEnd).srgb_to_linear()
 		start.a = p.alphaStart
@@ -287,7 +289,10 @@
 	func _ambient_fade(entry: Dictionary, stage: int, eye: Vector3) -> float:
 		if (entry.mask & stage) == 0:
 			return 0.0
-		var weather: String = AshfoxWorldWire.AMBIENT_RULES[entry.preset].weather
+		var effect: Dictionary = _vfx_presets[entry.preset]
+		var weather: String = effect.get("condition", "")
+		if not effect.has("initSpeedY"):
+			weather = AshfoxWorldWire.AMBIENT_RULES[entry.preset].weather
 		if weather != "" and active_weather != weather:
 			return 0.0
 		var box: AABB = entry.bounds

@@ -1,3 +1,6 @@
+import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
+import { environmentSchemas } from '../../world/environmentSchema';
+import { presetSchemas } from '../../world/presetSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
 import { surface, surfaceFlags } from '../../world/surfaceSchema';
@@ -6,11 +9,14 @@ import { spriteSchemas } from '../../sprite/schema';
 import { modelSchemas, geometrySchemas } from './modelSchema';
 import type { DeclSchema, FieldType, RegisteredSchema } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../../immutable';
-import { ambienceLayer, ambiencePreset } from '../../world/ambienceSchema';
+import {
+  ambienceLayer,
+  ambiencePreset,
+  ambienceSelectionSchemas,
+} from '../../world/ambienceSchema';
 import { traitsExample } from '../../../../../library/sdk/language/traits';
 import { CARDINAL_FACINGS } from '../../structure/facings';
 
-const openTags = { kind: 'list', of: { kind: 'tag' }, maxItems: 128 } as const;
 const assetTraits = {
   id: 'asset_traits',
   kinds: ['model', 'structure'],
@@ -76,7 +82,25 @@ const assetRef = {
 } as const satisfies RegisteredSchema;
 
 export const LANGUAGE_SCHEMAS = deepFreeze({
+  vfx_palette: {
+    id: 'vfx_palette',
+    kinds: ['module', 'vfx'],
+    since: 1,
+    example:
+      'ashfox 1 module colors { export design Spark : vfx_palette { core = #fff7d6; mid = #ff6b1a; edge = #59120c; smoke = #2b2326; } }',
+    doc: 'An effect palette with four opaque colour stops.',
+    fields: {
+      core: { type: { kind: 'color' }, optional: false, doc: 'Core colour.' },
+      mid: { type: { kind: 'color' }, optional: false, doc: 'Middle colour.' },
+      edge: { type: { kind: 'color' }, optional: false, doc: 'Outer colour.' },
+      smoke: { type: { kind: 'color' }, optional: false, doc: 'Smoke colour.' },
+    },
+  },
+  [searchTerms.id]: searchTerms,
   [assetTraits.id]: assetTraits,
+  ...presetSchemas,
+  ...environmentSchemas,
+  ...ambienceSelectionSchemas,
   ...textureSchemas,
   ...blockSchemas,
   [surface.id]: surface,

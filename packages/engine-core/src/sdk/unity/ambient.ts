@@ -3,30 +3,43 @@ import {
   WORLD_AMBIENCE_TUNING,
 } from '../../../../library/sdk/spec/ambience';
 import { AMBIENCE_RAIN_REGION } from '../../../../library/sdk/spec/ambienceWire';
-import {
-  AMBIENT_PRESET_IDS,
-  AMBIENT_PRESET_RULES,
-  ambientRetirement,
-} from '../../../../library/sdk/spec/ambient';
+import { effectRules, ambientRetirement } from '../../../../library/sdk/spec/ambient';
+import { WORLD_AMBIENT_PRESET_WIRE } from '../../../../library/sdk/spec/ambientWire';
 import { readSdkCoreFile } from '../library';
 
+const ids = Object.keys(effectRules) as (keyof typeof effectRules)[];
 const list = (ids: readonly string[]) => ids.map((id) => JSON.stringify(id)).join(', ');
 
 export const ambientWire = () =>
   [
-    `private static readonly string[] AmbientIds = { ${list(AMBIENT_PRESET_IDS)} };`,
-    `private static readonly string[] RadiusPresets = { ${list(AMBIENT_PRESET_IDS.filter((id) => AMBIENT_PRESET_RULES[id].requiresRadius))} };`,
+    `private static readonly string[] AmbientIds = { ${list(ids)} };`,
+    `private static readonly string[] RadiusPresets = { ${list(ids.filter((id) => effectRules[id].requiresRadius))} };`,
     readSdkCoreFile('unity', 'AmbientWire.cs'),
   ].join('\n        ');
 
 export const ambientModels = () => {
-  const cases = AMBIENT_PRESET_IDS.map((id) => {
-    const { motion, weather } = AMBIENT_PRESET_RULES[id];
+  const cases = ids.map((id) => {
+    const { motion, weather } = effectRules[id];
     const { shape, pattern } = ambientRetirement(id);
     return `case "${id}": return new AmbientRule(${id}, ${motion.initSpeedY}f, ${motion.spreadSpeed}f, "${weather}", "${shape}", ${JSON.stringify(pattern)});`;
   });
   return readSdkCoreFile('unity', 'AmbientModels.cs')
-    .replace('// @ashfox:presets', `public WorldAmbientPreset ${AMBIENT_PRESET_IDS.join(', ')};`)
+    .replace('// @ashfox:presets', `public WorldAmbientPreset ${ids.join(', ')};`)
+    .replace(
+      '// @ashfox:binding',
+      Object.entries(WORLD_AMBIENT_PRESET_WIRE)
+        .filter(([, rule]) => rule.required)
+        .map(([field, { kind }]) => {
+          const cast =
+            kind === 'flag'
+              ? '(bool)'
+              : kind === 'text' || kind === 'enum'
+                ? '(string)'
+                : '(float)(double)';
+          return field + ' = ' + cast + 'row["' + field + '"],';
+        })
+        .join('\n                    '),
+    )
     .replace('// @ashfox:rules', cases.join('\n                '));
 };
 

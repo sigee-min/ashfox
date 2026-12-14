@@ -1,7 +1,6 @@
 import {
   WATER_BODY_KINDS,
   WATER_FOAM_STYLES,
-  WATER_PRESET_IDS,
   type WaterBodyKind,
   type WaterFoamStyle,
   type WaterPresetId,
@@ -13,7 +12,7 @@ import { checkWireRecord, failWorldWire } from './worldWire.ts';
 export const WORLD_WATER_WIRE = {
   id: wireRequired('text'),
   kind: wireRequired('enum', WATER_BODY_KINDS),
-  preset: wireRequired('enum', WATER_PRESET_IDS),
+  preset: wireRequired('text'),
   extinctionPerMeter: wireRequired('vec3'),
   shoreExtinctionPerMeter: wireRequired('vec3'),
   scatterAlbedo: wireRequired('vec3'),

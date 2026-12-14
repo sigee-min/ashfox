@@ -115,6 +115,76 @@ Layers mixed for one world ambience preset.
 | --- | --- | --- | --- | --- |
 | `layers` | `{"kind":"list","of":{"kind":"record","schema":"ambience_layer"},"maxItems":64}` | false | — | Ordered sound layers. |
 
+### `ambience_query`
+
+Match a set of environment tags.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `all` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Require every tag. |
+| `any` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Require at least one listed tag. |
+| `none` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Exclude these tags. |
+
+### `ambience_rule`
+
+Attach one preset under a condition.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `when` | `{"kind":"record","schema":"ambience_when"}` | false | — | Bed selection. |
+| `preset` | `{"kind":"asset"}` | false | — | Local or qualified ambience preset. |
+| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":6}` | true | — | Active time stages. |
+
+### `ambience_rules`
+
+Ordered environment rules.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `rules` | `{"kind":"list","of":{"kind":"asset"},"maxItems":256}` | false | — | Rules applied in declaration order. |
+
+### `ambience_when`
+
+Select one kind of sound bed.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `biome` | `{"kind":"record","schema":"ambience_query"}` | true | — | Biome tags. |
+| `settlement` | `{"kind":"record","schema":"ambience_query"}` | true | — | Settlement regime tags. |
+| `weather` | `{"kind":"record","schema":"ambience_query"}` | true | — | Weather profile tags. |
+
+### `ambient_effect`
+
+Ambient particle effect and its active time stages.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `initial_speed` | `{"kind":"number","unit":"none"}` | true | `0` | Initial vertical velocity in metres per second. |
+| `spread` | `{"kind":"number","unit":"none","min":0}` | true | `0` | Horizontal spread speed. |
+| `condition` | `{"kind":"tag"}` | true | — | Weather condition for local emitters. |
+| `height` | `{"kind":"number","unit":"none","min":0}` | false | — | Height of the emission band in metres. |
+| `surface` | `{"kind":"bool"}` | true | `false` | Emit at the terrain surface. |
+| `spawn_rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Particles per second. |
+| `lifetime` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Particle lifetime in seconds. |
+| `size_start` | `{"kind":"number","unit":"none","min":0}` | false | — | Initial size. |
+| `size_end` | `{"kind":"number","unit":"none","min":0}` | false | — | Final size. |
+| `color_start` | `{"kind":"color"}` | false | — | Initial colour. |
+| `color_end` | `{"kind":"color"}` | false | — | Final colour. |
+| `alpha_start` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Initial opacity. |
+| `alpha_end` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Final opacity. |
+| `blend` | `{"kind":"enum","values":["additive","alpha"]}` | false | — | Blend mode. |
+| `buoyancy` | `{"kind":"number","unit":"none"}` | false | — | Vertical acceleration. |
+| `drag` | `{"kind":"number","unit":"none","min":0}` | false | — | Drag. |
+| `wind_coupling` | `{"kind":"number","unit":"none","min":0}` | false | — | Wind response. |
+| `curl_strength` | `{"kind":"number","unit":"none","min":0}` | false | — | Turbulence. |
+| `lit` | `{"kind":"bool"}` | false | — | Receive scene lighting. |
+| `emissive_gain` | `{"kind":"number","unit":"none","min":0}` | false | — | Emissive gain. |
+| `soft_fade` | `{"kind":"number","unit":"none","min":0}` | false | — | Soft depth range. |
+| `stages` | `{"kind":"list","of":{"kind":"enum","values":["dawn","noon","golden_hour","night","day","dusk"]},"maxItems":4}` | false | — | Active time stages. |
+| `sprite` | `{"kind":"enum","values":["puff","voxel_cube","cross_card","shard"]}` | false | — | Particle shape. |
+| `requires_radius` | `{"kind":"bool"}` | true | `false` | Use a point source with a radius. |
+| `attach_light` | `{"kind":"bool"}` | true | `false` | Use the light at the attachment. |
+
 ### `asset_ref`
 
 A named model or structure imported by a standard asset module.
@@ -185,6 +255,25 @@ A prism in sixteenths of a block.
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | — | Render pass. |
 | `skip_mask` | `{"kind":"number","unit":"none","integer":true,"min":0,"max":63}` | true | `0` | Hidden faces. |
 
+### `camera_preset`
+
+Resolved camera preset inputs.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `fov` | `{"kind":"number","unit":"ratio"}` | false | — | Fov. |
+| `aperture` | `{"kind":"number","unit":"ratio"}` | false | — | Aperture. |
+| `focus` | `{"kind":"enum","values":["auto_center","subject","distance"]}` | false | — | Focus. |
+| `distance` | `{"kind":"number","unit":"ratio"}` | false | — | Distance. |
+| `max_coc_px` | `{"kind":"number","unit":"ratio"}` | false | — | Max coc px. |
+| `exposure_mode` | `{"kind":"enum","values":["auto","manual"]}` | false | — | Exposure mode. |
+| `ev_compensation` | `{"kind":"number","unit":"ratio"}` | false | — | Ev compensation. |
+| `min_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Min ev. |
+| `max_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Max ev. |
+| `brighten_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Brighten ev per sec. |
+| `darken_ev_per_sec` | `{"kind":"number","unit":"ratio"}` | false | — | Darken ev per sec. |
+| `metering` | `{"kind":"enum","values":["center_weighted","average"]}` | false | — | Metering. |
+
 ### `leaf_texture`
 
 A stamped leaf mask and periodic cluster layout.
@@ -199,6 +288,85 @@ A stamped leaf mask and periodic cluster layout.
 | `transform` | `{"kind":"enum","values":["none","mirror","flip","transpose"]}` | true | `"none"` | Lattice orientation. |
 | `cluster_layout` | `{"kind":"list","of":{"kind":"string"},"maxItems":16}` | false | — | Square grid with 1, 2, 4, 8 or 16 rows of d, m, l, h, g, b or a dot for air. |
 | `translucency` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Transmitted light fraction. |
+
+### `look_preset`
+
+Resolved look preset inputs.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `zenith` | `{"kind":"color"}` | false | — | Zenith. |
+| `horizon` | `{"kind":"color"}` | false | — | Horizon. |
+| `sun_halo` | `{"kind":"color"}` | false | — | Sun halo. |
+| `horizon_glow` | `{"kind":"number","unit":"ratio"}` | false | — | Horizon glow. |
+| `alpenglow` | `{"kind":"number","unit":"ratio"}` | false | — | Alpenglow. |
+| `mie_halo` | `{"kind":"number","unit":"ratio"}` | false | — | Mie halo. |
+| `sun_key_r` | `{"kind":"number","unit":"ratio"}` | false | — | Sun key r. |
+| `sun_key_g` | `{"kind":"number","unit":"ratio"}` | false | — | Sun key g. |
+| `sun_key_b` | `{"kind":"number","unit":"ratio"}` | false | — | Sun key b. |
+| `sun_elevation` | `{"kind":"number","unit":"degree"}` | false | — | Sun elevation. |
+| `sun_azimuth` | `{"kind":"number","unit":"degree"}` | false | — | Sun azimuth. |
+| `sky_bounce_r` | `{"kind":"number","unit":"ratio"}` | false | — | Sky bounce r. |
+| `sky_bounce_g` | `{"kind":"number","unit":"ratio"}` | false | — | Sky bounce g. |
+| `sky_bounce_b` | `{"kind":"number","unit":"ratio"}` | false | — | Sky bounce b. |
+| `ground_bounce` | `{"kind":"color"}` | false | — | Ground bounce. |
+| `ambient_r` | `{"kind":"number","unit":"ratio"}` | false | — | Ambient r. |
+| `ambient_g` | `{"kind":"number","unit":"ratio"}` | false | — | Ambient g. |
+| `ambient_b` | `{"kind":"number","unit":"ratio"}` | false | — | Ambient b. |
+| `fog_color` | `{"kind":"color"}` | false | — | Fog color. |
+| `fog_density` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog density. |
+| `fog_warm_mix` | `{"kind":"number","unit":"ratio"}` | false | — | Fog warm mix. |
+| `fog_height_falloff` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Fog height falloff. |
+| `cloud_altitude` | `{"kind":"number","unit":"none","integer":true,"min":0}` | false | — | Cloud altitude. |
+| `cloud_coverage` | `{"kind":"number","unit":"ratio","min":0,"max":1}` | false | — | Cloud coverage. |
+| `exposure_ev` | `{"kind":"number","unit":"ratio"}` | false | — | Exposure ev. |
+| `grade_warm` | `{"kind":"color"}` | false | — | Grade warm. |
+| `grade_cool` | `{"kind":"color"}` | false | — | Grade cool. |
+| `grade_contrast` | `{"kind":"number","unit":"ratio"}` | false | — | Grade contrast. |
+| `grade_saturation` | `{"kind":"number","unit":"ratio"}` | false | — | Grade saturation. |
+| `bloom_threshold` | `{"kind":"number","unit":"ratio"}` | false | — | Bloom threshold. |
+| `bloom_intensity` | `{"kind":"number","unit":"ratio"}` | false | — | Bloom intensity. |
+| `block_light` | `{"kind":"color"}` | false | — | Block light. |
+| `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
+| `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
+
+### `particle_layout`
+
+Emitter attachment sources, terrain regions and structures.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `props` | `{"kind":"asset"}` | false | — | Local design with point attachments. |
+| `structures` | `{"kind":"asset"}` | false | — | Local design with building attachments. |
+| `areas` | `{"kind":"asset"}` | false | — | Local design with regional attachments. |
+| `terrain` | `{"kind":"list","of":{"kind":"list","of":{"kind":"tag"},"maxItems":2},"maxItems":128}` | false | — | Pairs of biome and area tags. |
+| `dry` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Area tags restricted to dry ground. |
+| `flowers` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Assets that emit petals. |
+| `light` | `{"kind":"tag"}` | false | — | Light type that produces smoke. |
+| `boosted` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Building roles with increased smoke. |
+| `rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Multiplier for increased smoke. |
+
+### `search_terms`
+
+Related search words for the exported term.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `groups` | `{"kind":"list","of":{"kind":"list","of":{"kind":"tag"},"maxItems":128},"maxItems":1024}` | false | — | Each group starts with the query followed by its related terms. |
+
+### `sound_layout`
+
+Sound attachment sources and settlement geometry.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `props` | `{"kind":"asset"}` | false | — | Local design with point attachments. |
+| `structures` | `{"kind":"asset"}` | false | — | Local design with building attachments. |
+| `areas` | `{"kind":"asset"}` | false | — | Local design with regional attachments. |
+| `water` | `{"kind":"asset"}` | false | — | Local design with water attachments. |
+| `plazas` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Props marking a plaza. |
+| `broad` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Settlement regimes covering the full district. |
+| `exclusive` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Roles with their own sound instead of light sounds. |
 
 ### `surface`
 
@@ -287,5 +455,66 @@ Linear roughness response to normalized height.
 | --- | --- | --- | --- | --- |
 | `base` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Roughness at zero elevation. |
 | `from_height` | `{"kind":"number","unit":"none","min":-1,"max":1,"integer":false}` | true | `0` | Change across the height interval. |
+
+### `vfx_palette`
+
+An effect palette with four opaque colour stops.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `core` | `{"kind":"color"}` | false | — | Core colour. |
+| `mid` | `{"kind":"color"}` | false | — | Middle colour. |
+| `edge` | `{"kind":"color"}` | false | — | Outer colour. |
+| `smoke` | `{"kind":"color"}` | false | — | Smoke colour. |
+
+### `water_preset`
+
+Resolved water preset inputs.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `extinction_r` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction r. |
+| `extinction_g` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction g. |
+| `extinction_b` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction b. |
+| `scatter_r` | `{"kind":"number","unit":"ratio"}` | false | — | Scatter r. |
+| `scatter_g` | `{"kind":"number","unit":"ratio"}` | false | — | Scatter g. |
+| `scatter_b` | `{"kind":"number","unit":"ratio"}` | false | — | Scatter b. |
+| `fresnel_f0` | `{"kind":"number","unit":"ratio"}` | false | — | Fresnel f0. |
+| `fresnel_max` | `{"kind":"number","unit":"ratio"}` | false | — | Fresnel max. |
+| `min_surface_alpha` | `{"kind":"number","unit":"ratio"}` | false | — | Min surface alpha. |
+| `ggx_roughness` | `{"kind":"number","unit":"ratio"}` | false | — | Ggx roughness. |
+| `toksvig_dist_m` | `{"kind":"number","unit":"ratio"}` | false | — | Toksvig dist m. |
+| `toksvig_roughness_gain` | `{"kind":"number","unit":"ratio"}` | false | — | Toksvig roughness gain. |
+| `refraction_strength` | `{"kind":"number","unit":"ratio"}` | false | — | Refraction strength. |
+| `caustic_strength` | `{"kind":"number","unit":"ratio"}` | false | — | Caustic strength. |
+| `foam_style` | `{"kind":"enum","values":["none","contact","surf","rapids"]}` | false | — | Foam style. |
+| `foam_strength` | `{"kind":"number","unit":"ratio"}` | false | — | Foam strength. |
+| `foam_band_width_m` | `{"kind":"number","unit":"ratio"}` | false | — | Foam band width m. |
+| `foam_persistence_s` | `{"kind":"number","unit":"ratio"}` | false | — | Foam persistence s. |
+| `wave_scale` | `{"kind":"number","unit":"ratio"}` | false | — | Wave scale. |
+| `choppiness` | `{"kind":"number","unit":"ratio"}` | false | — | Choppiness. |
+| `flow_speed_scale` | `{"kind":"number","unit":"ratio"}` | false | — | Flow speed scale. |
+| `clarity` | `{"kind":"number","unit":"ratio"}` | false | — | Clarity. |
+| `shore_extinction_r` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction r. |
+| `shore_extinction_g` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction g. |
+| `shore_extinction_b` | `{"kind":"number","unit":"ratio"}` | true | — | Shore extinction b. |
+
+### `weather_preset`
+
+Weather and precipitation response for matching climates.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Weather selection tags. |
+| `label` | `{"kind":"tag"}` | false | — | Profile label. |
+| `climates` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Applicable climates. |
+| `fog` | `{"kind":"number","unit":"none","min":0}` | false | — | Fog multiplier. |
+| `wind` | `{"kind":"number","unit":"none","min":0}` | false | — | Wind speed. |
+| `cloud` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Cloud cover. |
+| `precipitation` | `{"kind":"enum","values":["none","rain","snow"]}` | false | — | Particle simulation mode. |
+| `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Precipitation intensity. |
+| `wetness` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Liquid wetting target. |
+| `effect` | `{"kind":"tag"}` | true | — | Precipitation effect. |
+| `impact` | `{"kind":"tag"}` | true | — | Impact effect. |
 
 <!-- ashfox:schema:end -->

@@ -468,6 +468,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
       source,
       { heightfield: play.heightfield, ...hydro, ...feat, settlements },
       inputs.water,
+      inputs.file,
     ),
     ...catalogs,
     // Dressing can populate an initially empty model map during placement.

@@ -1,6 +1,22 @@
+import { searchTerms } from '../../../../library/sdk/language/search';
 import type { ProgramToken } from '../program/syntax/lex';
 import type { VirtualModuleDescription, VirtualModuleExport } from './contract';
-import { listVirtualModuleAnalyses } from './resolve';
+import { createRecordScope } from './records';
+import { STD_INDEX, listVirtualModuleAnalyses } from './resolve';
+
+export type Synonyms = ReadonlyMap<string, readonly string[]>;
+const readSynonyms = (source: string): Synonyms => {
+  const { records } = createRecordScope([STD_INDEX], () => source);
+  const terms = new Map<string, readonly string[]>();
+  for (const { value } of records.all(searchTerms.id)) {
+    for (const [id, ...related] of value.groups) {
+      if (!id || !related.length || terms.has(id))
+        throw new Error('Expected unique search term with synonyms');
+      terms.set(id, related);
+    }
+  }
+  return terms;
+};
 
 const DSL_STOP_WORDS: ReadonlySet<string> = new Set(
   'ashfox module import as export params true false none from to at key track field check use bind for implements if else in out let var palette enum string int float bool second unit pixel'.split(
@@ -22,6 +38,7 @@ interface IndexedExport {
 
 /** Pre-tokenized search index entry for a single virtual standard-library module. */
 export interface IndexedModule {
+  readonly synonyms: Synonyms | undefined;
   readonly desc: VirtualModuleDescription;
   readonly namespace: string;
   readonly moduleTokens: ReadonlySet<string>;
@@ -194,10 +211,35 @@ const indexExport = (exp: VirtualModuleExport): IndexedExport => {
   };
 };
 
+const searchDescription = (
+  desc: VirtualModuleDescription,
+  synonyms: Synonyms | undefined,
+): VirtualModuleDescription => {
+  // Search exposes the dictionary keys as ranked parameters, in authored order.
+  if (synonyms?.size) {
+    const params = Array.from(synonyms, ([name, words]) =>
+      Object.freeze({ name, type: 'string', defaultValue: JSON.stringify(words.join(' ')) }),
+    );
+    const exports = desc.exports.map((entry) =>
+      entry.target === searchTerms.id
+        ? Object.freeze({ kind: entry.kind, name: entry.name })
+        : entry,
+    );
+    return {
+      ...desc,
+      exports: Object.freeze(exports),
+      params: Object.freeze([...desc.params, ...params]),
+    };
+  }
+  return desc;
+};
+
 const indexModule = (
   desc: VirtualModuleDescription,
   tokens: readonly ProgramToken[],
 ): IndexedModule => {
+  const synonyms = desc.specifier === STD_INDEX ? readSynonyms(desc.source) : undefined;
+  desc = searchDescription(desc, synonyms);
   const namespace = desc.specifier.split('/')[0] ?? 'std';
   const moduleTokens = new Set([...tokenizeText(desc.module), ...tokenizeText(desc.unitId)]);
   const domainTokens = new Set(tokenizeText(desc.domain));
@@ -208,7 +250,15 @@ const indexModule = (
   const leadingCommentTokens = new Set(tokenizeText(comments.leading));
   const inlineCommentTokens = new Set(tokenizeText(comments.inline));
   const bodyTokens = collectBodyTokens(tokens, desc.imports);
-  const indexedExports = desc.exports.map(indexExport);
+  // Selection rules describe parameters of a sound bed. Rank their terms
+  // once, even when multiple effects share the same environment.
+  const indexedExports: IndexedExport[] = [];
+  for (const entry of desc.exports) {
+    const indexed = indexExport(entry);
+    if (entry.target === 'ambience_rule') {
+      for (const token of indexed.tokens) paramTokens.add(token);
+    } else indexedExports.push(indexed);
+  }
   const allDirectTokens = new Set<string>([
     ...moduleTokens,
     ...domainTokens,
@@ -222,6 +272,7 @@ const indexModule = (
   ]);
   return {
     desc,
+    synonyms,
     namespace,
     moduleTokens,
     domainTokens,

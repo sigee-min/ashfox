@@ -33,7 +33,7 @@ export interface WorldTimeStageSpec {
 }
 
 export interface WorldWeatherPresetSpec {
-  readonly preset: 'clear' | 'rain' | 'snowstorm' | 'ashfall';
+  readonly preset: string;
   readonly climates: readonly WorldClimate[];
   readonly fogMultiplier: number;
   readonly windSpeed: number;

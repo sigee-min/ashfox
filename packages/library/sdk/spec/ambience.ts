@@ -3,8 +3,7 @@
  *
  * Two authorities, never duplicated:
  * - Declarative ambience presets and auto-attach rules are authored once in
- *   `packages/library/std/core/ambience/presets.ashfox`; `AMBIENCE_PRESET_IDS` names the
- *   shipped presets.
+ *   packages/library/std/core/ambience/presets.ashfox.
  * - Tier-invariant mixer curves, occlusion rules, crossfade and voice priority
  *   functions live only here (`WORLD_AMBIENCE_TUNING` and pure functions below);
  *   every engine SDK implements them identically against `ambience.vectors.json`.
@@ -12,32 +11,7 @@
  * Module has zero imports so Node and every SDK generator load it as-is.
  */
 
-/** Shipped `std/core/ambience/presets` preset ids. */
-export const AMBIENCE_PRESET_IDS = [
-  'river_flow',
-  'stream_babble',
-  'waterfall_roar',
-  'lake_lap',
-  'ocean_surf',
-  'fountain_splash',
-  'hearth_fire',
-  'forge',
-  'tavern_murmur',
-  'chapel_hush',
-  'plaza_crowd',
-  'street_traffic',
-  'cbd_hum',
-  'farmyard',
-  'forest_birds',
-  'meadow_insects',
-  'night_wind',
-  'wind_open',
-  'rain_bed',
-  'room_tone_stone_hall',
-  'room_tone_timber_room',
-  'room_tone_small_chamber',
-] as const;
-export type AmbiencePresetId = (typeof AMBIENCE_PRESET_IDS)[number];
+export type AmbiencePresetId = string;
 
 /** Geometric emitter volume shapes supported by `WorldAmbienceEmitter`. */
 export const AMBIENCE_EMITTER_SHAPES = ['point', 'box', 'polyline'] as const;
@@ -161,7 +135,7 @@ export interface WorldAmbienceWire {
   readonly emitters: readonly WorldAmbienceEmitter[];
   readonly enclosures: readonly WorldAmbienceEnclosure[];
   readonly beds: readonly WorldAmbienceBed[];
-  readonly presets: Readonly<Partial<Record<AmbiencePresetId, WorldAmbiencePresetWire>>>;
+  readonly presets: Readonly<Record<AmbiencePresetId, WorldAmbiencePresetWire>>;
   readonly reverb?: Readonly<Partial<Record<AmbienceReverbSpace, string>>>;
 }
 

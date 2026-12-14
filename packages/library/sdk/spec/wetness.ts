@@ -68,27 +68,22 @@ const toUnit = (value: unknown, fallback: number): number => {
 export const WORLD_PRECIP_KINDS = Object.freeze(['none', 'rain', 'snow'] as const);
 export type WorldPrecipKind = (typeof WORLD_PRECIP_KINDS)[number];
 
-/** Maps a world weather preset name and precipitation intensity to target liquid-rain intensity. */
-export const weatherRainTarget = (
-  preset: string,
-  precipIntensity?: number,
-  precipKind?: WorldPrecipKind,
-): number => {
-  const isRain = precipKind !== undefined ? precipKind === 'rain' : preset === 'rain';
-  if (!isRain) return 0;
-  return toUnit(precipIntensity, 1);
-};
+interface WeatherTarget {
+  readonly response?: { readonly wetness: number };
+  readonly precipKind: WorldPrecipKind;
+  readonly precipIntensity?: number;
+}
 
-/** Maps a world weather preset name and precipitation intensity to target snowfall intensity. */
-export const weatherSnowTarget = (
-  preset: string,
-  precipIntensity?: number,
-  precipKind?: WorldPrecipKind,
-): number => {
-  const isSnow = precipKind !== undefined ? precipKind === 'snow' : preset === 'snowstorm';
-  if (!isSnow) return 0;
-  return toUnit(precipIntensity, 1);
-};
+/** Precipitation physics is independent of the display label. */
+export const weatherRainTarget = ({
+  response,
+  precipKind,
+  precipIntensity,
+}: WeatherTarget): number =>
+  response ? toUnit(response.wetness, 0) : precipKind === 'rain' ? toUnit(precipIntensity, 1) : 0;
+
+export const weatherSnowTarget = ({ precipKind, precipIntensity }: WeatherTarget): number =>
+  precipKind === 'snow' ? toUnit(precipIntensity, 1) : 0;
 
 /** Largest internal sub-step; caps partition error far below perceptible levels. */
 const WETNESS_SUBSTEP_SEC = 0.25;
@@ -225,6 +220,8 @@ const WETNESS_RIPPLE_WRAP_SEC = 3600;
 export class WetnessController {
   private state: AshfoxWetnessState;
   private targetRain: number;
+  private drops = 0;
+  private targetDrops = 0;
   private snowIntensity = 0;
   private targetSnow = 0;
   private rippleTime = 0;
@@ -236,6 +233,7 @@ export class WetnessController {
   ) {
     this.state = normalizeWetnessState(initial);
     this.targetRain = this.state.rainIntensity;
+    this.drops = this.targetDrops = this.targetRain;
     this.dynamics = dynamics;
   }
 
@@ -259,8 +257,13 @@ export class WetnessController {
     return this.rippleTime;
   }
 
-  setTargetRain(intensity: number): void {
+  getDropIntensity(): number {
+    return this.drops;
+  }
+
+  setTargetRain(intensity: number, drops = intensity): void {
     this.targetRain = toUnit(intensity, 0);
+    this.targetDrops = toUnit(drops, 0);
   }
 
   setTargetSnow(intensity: number): void {
@@ -277,7 +280,7 @@ export class WetnessController {
   setWetness(partial: Partial<AshfoxWetnessState>): AshfoxWetnessState {
     this.state = normalizeWetnessState(partial, this.state);
     if (partial.rainIntensity !== undefined) {
-      this.targetRain = this.state.rainIntensity;
+      this.drops = this.targetDrops = this.targetRain = this.state.rainIntensity;
     }
     return this.state;
   }
@@ -285,6 +288,9 @@ export class WetnessController {
   update(dt: number): AshfoxWetnessState {
     if (!Number.isFinite(dt) || dt <= 0) return this.state;
     this.state = stepWetnessState(this.state, this.targetRain, dt, this.dynamics);
+    this.drops =
+      this.targetDrops +
+      (this.drops - this.targetDrops) * Math.exp(-dt / this.dynamics.rainRampSec);
     if (this.snowIntensity !== this.targetSnow) {
       const decay = Math.exp(-dt / this.dynamics.rainRampSec);
       this.snowIntensity = this.targetSnow + (this.snowIntensity - this.targetSnow) * decay;

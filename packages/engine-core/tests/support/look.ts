@@ -124,3 +124,17 @@ export const compileWithStdLook = (
     water: testWorldWater(inputs.file),
     ambience: testWorldAmbience(inputs.file),
   });
+
+export const expressionFields = (fields: string) =>
+  fields.replace(/(\w+) = ([^;]+);/gu, (_, key: string, value: string) => {
+    if (key === 'anchor_stage') return key + ': string = "' + value + '";';
+    const type =
+      key === 'cloud_altitude'
+        ? 'integer'
+        : value.startsWith('#')
+          ? 'color'
+          : value.endsWith('deg')
+            ? 'degree'
+            : 'ratio';
+    return key + ': ' + type + ' = ' + value + ';';
+  });

@@ -2,7 +2,7 @@ import { declFailure } from '@ashfox/internal-contracts';
 import { schemas, choice } from '../syntax/modelReader';
 import { parseNamedBlock } from '../syntax/blockParser';
 import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
-import { extractExportedDesignData } from '../syntax/designExtract';
+import { extractExportedDesignData, hasDesignChecks } from '../syntax/designExtract';
 import { freeze } from '../../../immutable';
 import type {
   AssetDesignCheck,
@@ -78,7 +78,7 @@ export const readSchemaDesign = (
   const declaration = parseNamedBlock(state);
   declaration.block.statements.forEach(count);
   const { span, name, typedDesign } = declaration;
-  if (typedDesign) {
+  if (typedDesign && hasDesignChecks(declaration)) {
     extractExportedDesignData(
       [{ kind: 'export', declaration, span }],
       (design, check, checkSpan) => {

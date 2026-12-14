@@ -20,7 +20,7 @@ import {
 } from '../../src/compiler/world/village/ambientEnclosures';
 import { collectBoulevardBeds } from '../../src/compiler/world/village/ambientBeds';
 import { sampleBoulevardGradeY } from '../../src/compiler/world/village/boulevard/frame';
-import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
+import { environment } from '../../src/compiler/world/weather';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { ambienceBedContains } from '../../src/exports/worldSdk';
@@ -130,7 +130,7 @@ const manifest = (edit: (source: string) => string) => {
         loops: [{ stages: ['noon'], points: [[3, 2, 1]], stops: [] }],
       },
     ],
-    weatherPresets: [WORLD_WEATHER_PRESETS.snowstorm],
+    weatherPresets: [environment.profiles.snowstorm],
   };
   const ambience = collectAudioAmbience(input);
   return readWorldManifest(
@@ -141,7 +141,7 @@ const manifest = (edit: (source: string) => string) => {
 const baseline = manifest((s) => s);
 const changed = manifest((s) =>
   s
-    .replace('wind: string = "wind_open"', 'wind: string = "night_wind"')
+    .replace('[wind]; }; }; preset = WindOpen;', '[wind]; }; }; preset = NightWind;')
     .replace(
       'area_farmyard: string = "farmyard:day,dusk"',
       'area_farmyard: string = "forest_birds:night"',

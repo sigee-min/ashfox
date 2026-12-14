@@ -43,6 +43,28 @@ const compile = (imports: string[], body: string, modules: Record<string, string
   return result.recipe;
 };
 
+const palettes = readFileSync(
+  resolve(__dirname, '../../../../packages/library/std/vfx/palettes.ashfox'),
+  'utf8',
+);
+const smoke = readFileSync(
+  resolve(__dirname, '../../../../packages/library/std/vfx/hazard/smoke_plume.ashfox'),
+  'utf8',
+);
+const warm = compile(
+  ['import "./palettes.ashfox" as colors;', 'import "./smoke.ashfox" as smoke;'],
+  'palette = colors.HearthGold; use smoke.SmokePlume();',
+  { palettes, smoke },
+);
+assert.deepEqual(warm.palette, {
+  name: 'HearthGold',
+  core: '#fffbeb',
+  mid: '#f59e0b',
+  edge: '#7c2d12',
+  smoke: '#2e2420',
+});
+assert.ok(warm.emitters.some((e) => e.id === 'rising_column'));
+
 const expected = compile([direct], blocks('shared'));
 const recipe = compile([direct], 'use shared.DustBillow();');
 for (const reverse of [false, true]) {

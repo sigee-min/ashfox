@@ -1,5 +1,4 @@
 import {
-  LOOK_PRESET_IDS,
   type LookPresetId,
   type ResolvedLook,
   LOOK_QUALITY_TIERS,
@@ -76,12 +75,20 @@ export interface RawDeclaredPreview {
   readonly camera?: CameraOverrides;
 }
 
+export const previewCameraAliases = (previews: readonly RawDeclaredPreview[]) => {
+  const aliases = new Set<string>();
+  for (const { camera } of previews) {
+    const preset = camera?.preset;
+    if (preset?.includes('.')) aliases.add(preset.slice(0, preset.indexOf('.')));
+  }
+  return aliases;
+};
+
 const SPRITE_PREVIEW_STAGES = ['final', 'silhouette', 'shade', 'grain'] as const;
 
 const PREVIEW_ENUMS = {
   kind: ['still', 'gif'],
   camera: ['perspective', 'native', 'front', 'back', 'left', 'right', 'top', 'bottom'],
-  look: LOOK_PRESET_IDS,
   background: ['environment', 'transparent', 'checker', 'light', 'dark'],
   sheet: ['turnaround', 'inspect', 'exterior', 'cutaway', 'interior', 'flipbook'],
   mode: ['motion', 'turntable', 'build'],
@@ -133,7 +140,7 @@ const previewFields = Object.fromEntries([
   ...['wireframe', 'skeleton', 'textures'].map(
     (key) => [key, previewField({ kind: 'bool' })] as const,
   ),
-  ...['clip', 'texture', 'variant', 'stage'].map(
+  ...['look', 'clip', 'texture', 'variant', 'stage'].map(
     (key) => [key, previewField({ kind: 'string' })] as const,
   ),
 ]);

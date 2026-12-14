@@ -1,9 +1,6 @@
 import contracts from '@ashfox/internal-contracts';
-import {
-  CAMERA_FOCUS_MODES,
-  CAMERA_PRESET_IDS,
-} from '../../../../packages/library/sdk/spec/camera.ts';
-import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look.ts';
+import { CAMERA_FOCUS_MODES } from '../../../../packages/library/sdk/spec/camera.ts';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look.ts';
 
 const { readAshfoxIdent, readAshfoxString, readAshfoxUnitSuffix } = contracts;
 
@@ -130,10 +127,10 @@ function indexSource(source) {
 }
 
 const choices = {
-  preset: CAMERA_PRESET_IDS,
+  preset: null,
   focus: CAMERA_FOCUS_MODES,
   quality: Object.keys(LOOK_QUALITY_TIERS),
-  look: LOOK_PRESET_IDS,
+  look: null,
 };
 
 // Each inspector owns just its current revision. Direct source edits share the
@@ -156,7 +153,10 @@ const isLensField = (key) => key === 'preset' || key === 'focus';
 const fieldBlock = (view, key) => (isLensField(key) ? view?.lens : view);
 
 function editField({ source, world }, name, key, value) {
-  if (!Object.hasOwn(choices, key) || !choices[key].includes(value))
+  if (
+    !Object.hasOwn(choices, key) ||
+    !(choices[key]?.includes(value) ?? /^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)?$/u.test(value))
+  )
     throw new Error('Invalid preview selection');
   const view = world.previews.get(name);
   if (!view && name !== 'default') throw new Error('Unknown preview');
@@ -245,6 +245,16 @@ function renderControls(panel, revision, name, select, change) {
   for (const [key, values] of Object.entries(choices)) {
     const block = fieldBlock(view, key);
     const value = block?.fields.get(key)?.text ?? '';
+    if (!values) {
+      const input = document.createElement('input');
+      input.value = value;
+      input.setAttribute('aria-label', key);
+      input.addEventListener('change', () =>
+        change(() => editField(revision, name, key, input.value)),
+      );
+      controls.push(input);
+      continue;
+    }
     controls.push(
       selector(key, ['', ...values], value, (next) =>
         change(() => editField(revision, name, key, next)),

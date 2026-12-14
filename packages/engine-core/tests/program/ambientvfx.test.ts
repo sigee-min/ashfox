@@ -11,10 +11,7 @@ import {
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  AMBIENT_PRESET_IDS,
-  WORLD_AMBIENT_TUNING,
-} from '../../../../packages/library/sdk/spec/ambient';
+import { effectRules, WORLD_AMBIENT_TUNING } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { compileBiomesAndSplatmap } from '../../src/compiler/world/biome';
@@ -96,7 +93,7 @@ const testAmbientModuleResolution = (): void => {
     p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
   );
   assert.equal(modulePath, STD_AMBIENT_PATH);
-  for (const id of AMBIENT_PRESET_IDS) {
+  for (const id of Object.keys(effectRules) as (keyof typeof effectRules)[]) {
     const spec = ambient.presets[id];
     assert.ok(spec && spec.spawnRate > 0 && spec.lifetime > 0, `preset ${id} resolved`);
   }
@@ -128,10 +125,7 @@ const testAmbientModuleResolution = (): void => {
       resolveWorldAmbient('probe.ashfox', (lookup) =>
         lookup === INDEX_PATH
           ? INDEX_SOURCE
-          : STD_AMBIENT_SOURCE.replace(
-              'stage_mask: string = "night";',
-              'stage_mask: string = "midnight";',
-            ),
+          : STD_AMBIENT_SOURCE.replace('stages = [night];', 'stages = [midnight];'),
       ),
     WorldInputError,
   );

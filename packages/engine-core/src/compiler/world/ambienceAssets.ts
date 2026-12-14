@@ -65,7 +65,7 @@ const collectLayerTargets = (
 
 const synthAmbienceSoundSource = (target: LayerSoundTarget): string => {
   const hash = (fnv1a32(target.id) >>> 0).toString(36).slice(0, 6);
-  const stem = target.voice.replace(/[^a-z0-9_]/gu, '_').slice(0, 20);
+  const stem = target.voice.toLowerCase().slice(0, 20);
   const unitId = `amb_${stem}_${hash}`;
   const seed = (fnv1a32(target.id) % 899_999) + 1001;
   const duration = target.loop ? '3.2s' : '1.5s';
@@ -119,7 +119,7 @@ const compileLayerSound = (
   target: LayerSoundTarget,
   files: Map<string, DirectoryFile>,
 ): AmbienceCompiledSound => {
-  const entryPath = `assets/sounds/${target.id.replace(/\//gu, '_')}.ashfox`;
+  const entryPath = `assets/sounds/${target.id.split('/').join('_')}.ashfox`;
   const source = synthAmbienceSoundSource(target);
   const previous = files.get(entryPath);
   files.set(entryPath, { path: entryPath, source });

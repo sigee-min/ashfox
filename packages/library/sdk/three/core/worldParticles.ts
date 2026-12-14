@@ -4,10 +4,9 @@ import * as THREE from 'three';
 import {
   WORLD_AMBIENT_TUNING,
   type AmbientBlendMode,
-  AMBIENT_PRESET_RULES,
+  effectRules,
   AMBIENT_EMITTER_SHAPES,
   AMBIENT_SPRITE_SHAPES,
-  AMBIENT_PRESET_IDS,
   type AmbientPresetId,
   ambientRetirement,
   type AmbientPresetRule,
@@ -25,7 +24,10 @@ import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 export type AmbientEngineKinematics = AmbientPresetRule['motion'];
 export const AMBIENT_ENGINE_KINEMATICS = Object.freeze(
   Object.fromEntries(
-    AMBIENT_PRESET_IDS.map((id) => [id, AMBIENT_PRESET_RULES[id].motion]),
+    (Object.keys(effectRules) as (keyof typeof effectRules)[]).map((id) => [
+      id,
+      effectRules[id].motion,
+    ]),
   ) as Record<AmbientPresetId, AmbientEngineKinematics>,
 );
 
@@ -109,7 +111,7 @@ export function createWorldParticleBudget(
 }
 
 const retirementRules = new Map(
-  AMBIENT_PRESET_IDS.map((id) => {
+  (Object.keys(effectRules) as (keyof typeof effectRules)[]).map((id) => {
     const { shape, pattern } = ambientRetirement(id);
     return [id, { shape, seed: new RegExp(pattern) }] as const;
   }),
@@ -117,8 +119,8 @@ const retirementRules = new Map(
 
 /** Legacy compiler boxes are superseded by camera-local weather VFX. */
 export function isRetiredWeatherEmitter(emitter: WorldAmbientEmitter): boolean {
-  const rule = retirementRules.get(emitter.preset)!;
-  return emitter.shape === rule.shape && rule.seed.test(emitter.seed);
+  const rule = retirementRules.get(emitter.preset);
+  return emitter.shape === rule?.shape && rule.seed.test(emitter.seed);
 }
 
 export interface AshfoxWorldParticlesOptions {
@@ -343,7 +345,10 @@ function buildPackedAmbientEmitter(
       bucketIndex,
       priority: 0,
       shapeCode: 0,
-      weatherGate: AMBIENT_PRESET_RULES[emitter.preset].weather,
+      weatherGate:
+        preset.initSpeedY === undefined
+          ? effectRules[emitter.preset].weather
+          : (preset.condition ?? ''),
       stageMask: emitter.stageMask,
       baseCount: particleBaseCount(emitter, preset, tuning),
       distMinX: x,
@@ -370,7 +375,10 @@ function buildPackedAmbientEmitter(
     bucketIndex,
     priority: 1,
     shapeCode: emitter.shape === 'box' ? 1 : 2,
-    weatherGate: AMBIENT_PRESET_RULES[emitter.preset].weather,
+    weatherGate:
+      preset.initSpeedY === undefined
+        ? effectRules[emitter.preset].weather
+        : (preset.condition ?? ''),
     stageMask: emitter.stageMask,
     baseCount: particleBaseCount(emitter, preset, tuning),
     distMinX: minX,
@@ -918,7 +926,10 @@ export function createWorldParticlesController(
       emitterTex.dispose();
       throw new Error(`Ashfox world particles: missing resolved ambient preset "${em.preset}"`);
     }
-    const kinematics = AMBIENT_ENGINE_KINEMATICS[em.preset];
+    const kinematics =
+      preset.initSpeedY === undefined
+        ? AMBIENT_ENGINE_KINEMATICS[em.preset]
+        : { initSpeedY: preset.initSpeedY, spreadSpeed: preset.spreadSpeed! };
     const key = `${preset.sprite}:${preset.blend}`;
     let bIdx = bucketLookup.get(key);
     if (bIdx === undefined) {

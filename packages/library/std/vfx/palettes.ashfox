@@ -1,0 +1,27 @@
+ashfox 1
+module palettes {
+  export design EmberSolar : vfx_palette {
+    core = #fff7d6;
+    mid = #ff6b1a;
+    edge = #59120c;
+    smoke = #2b2326;
+  }
+  export design ArcaneViolet : vfx_palette {
+    core = #f8f2ff;
+    mid = #a855f7;
+    edge = #3b0764;
+    smoke = #1f162e;
+  }
+  export design StormCyan : vfx_palette {
+    core = #ecfeff;
+    mid = #06b6d4;
+    edge = #0e4166;
+    smoke = #182430;
+  }
+  export design HearthGold : vfx_palette {
+    core = #fffbeb;
+    mid = #f59e0b;
+    edge = #7c2d12;
+    smoke = #2e2420;
+  }
+}

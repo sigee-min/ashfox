@@ -34,7 +34,7 @@ const EMPTY_BYTES = new Uint8Array(0);
 
 const mergeWorldAmbience = (
   ambience: WorldAmbienceWire,
-  presets: Partial<Record<AmbiencePresetId, WorldAmbiencePresetWire>>,
+  presets: Record<AmbiencePresetId, WorldAmbiencePresetWire>,
   reverb: Partial<Record<AmbienceReverbSpace, string>>,
 ): boolean => {
   let merged = false;
@@ -64,7 +64,7 @@ const collectMergedWorldAmbience = (
   builder: PackBuilder,
   adapter: WorldAmbienceAdapter,
 ): WorldAmbienceWire | null => {
-  const presets: Partial<Record<AmbiencePresetId, WorldAmbiencePresetWire>> = {};
+  const presets: Record<AmbiencePresetId, WorldAmbiencePresetWire> = {};
   const reverb: Partial<Record<AmbienceReverbSpace, string>> = {};
   let hasAny = false;
   for (const binding of bindings) {
@@ -199,6 +199,7 @@ export const planWorldAmbienceSounds = (
   const { ambience: resolved } = worldAmbience.resolveWorldAmbience(
     'pack.world',
     (path) => ambienceSources.get(path)?.source,
+    ambienceSources.keys(),
   );
   return worldAmbience
     .compileAmbienceSoundAssets(merged, resolved, ambienceSources)

@@ -11,12 +11,11 @@ export {
   type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 export { buildingLightEffects } from '../compiler/world/fixtureLights';
-export { WORLD_WEATHER_PRESETS } from '../compiler/world/weather';
+export { environment } from '../compiler/world/weather';
 
 export {
   AMBIENCE_ACOUSTIC_SPACES,
   AMBIENCE_EMITTER_SHAPES,
-  AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
   WORLD_AMBIENCE_TUNING,
   ambienceBedContains,

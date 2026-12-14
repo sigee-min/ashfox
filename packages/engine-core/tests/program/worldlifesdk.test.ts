@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { createWorldLifeController } from '../../../../packages/library/sdk/three/adapters/v185';
 import { ObservationStage } from '../../../render-core/src/worldLook';
 import { resolveWorldObservationLook } from '../../../render-core/src/observation/contract';
-import { WORLD_WEATHER_PRESETS } from '../../src/exports/worldSdk';
+import { environment } from '../../src/exports/worldSdk';
 import { syntheticNpcKit } from '../support/npckit';
 import { LIFE, meshOf, uniformsOf, crowdOf, clipOf, lifeOf, run } from '../support/worldlife';
 
@@ -25,7 +25,7 @@ const testObservationLife = (): void => {
     rain: 0,
     wetness: 0,
   });
-  const weather = WORLD_WEATHER_PRESETS[look.weather];
+  const weather = environment.profiles[look.weather];
   const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
   camera.position.set(0, 12, 25);
   camera.lookAt(0, 12, 0);

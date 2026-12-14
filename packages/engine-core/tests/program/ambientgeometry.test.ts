@@ -337,6 +337,7 @@ const testSmokeRenderValues = (heightfield: WorldHeightfield): void => {
       ],
       expected.position,
     );
+    assert.ok(expected.radius !== undefined);
     assert.ok(Math.abs(data[base + 4]! - expected.radius) < 1e-5);
   }
   life.dispose();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -36,7 +36,7 @@ try {
         export { createMotionController } from ${src('scripts/landing/viewer/controls.js')};
         export { loadGlbFromCache } from ${src('packages/render-core/src/glbCache.ts')};
         export { loadVfxGlbScene } from ${src('packages/render-core/src/glbVfx.ts')};
-        export { compileVfxRecipe, emitVfxGlb, VFX_PALETTES } from ${src('packages/engine-core/src/index.ts')};
+        export { compileVfxRecipe, emitVfxGlb, parseVfxSource } from ${src('packages/engine-core/src/index.ts')};
       `,
       resolveDir: repoRoot,
       loader: 'js',
@@ -208,6 +208,8 @@ try {
   }
 
   // 5. The observe VFX renderer (sheets, replay GIFs) blends exactly like the shipped SDK.
+  const paletteFile = path.join(repoRoot, 'packages/library/std/vfx/palettes.ashfox');
+  const { palettes } = P.parseVfxSource(await readFile(paletteFile, 'utf8'), paletteFile);
   const vfxRecipes = [
     {
       schema: 'ashfox 1',
@@ -216,7 +218,7 @@ try {
       durationSeconds: 0.5,
       fps: 30,
       loop: 'once',
-      palette: P.VFX_PALETTES.EmberSolar,
+      palette: palettes.EmberSolar,
       elements: [
         {
           id: 'slash',

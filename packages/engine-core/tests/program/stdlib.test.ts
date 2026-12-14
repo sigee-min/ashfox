@@ -87,7 +87,7 @@ assert.deepEqual(
   listVirtualLibraries(virtualLibs).map((d) => d.specifier),
   [...virtualLibs.keys()].sort(),
 );
-assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 26);
+assert.equal(filterVirtualLibraries(virtualLibs, 'vfx').length, 27);
 assert.equal(filterVirtualLibraries(virtualLibs, 'sound/combat').length, 4);
 assert.ok(
   describeVirtualModule('std/sound/foley/footstep', virtualLibs.get('std/sound/foley/footstep')!)

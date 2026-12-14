@@ -1,3 +1,4 @@
+import { lookPresets } from '../support/defaults';
 import { lookSpec, STD_INDEX } from '../support/defaults';
 import { propSource } from '../support/propmodel';
 import { treeSource } from '../support/stamps';
@@ -8,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { createAshfoxWorldAtmosphere as createAtmo } from '../../../../packages/library/sdk/three/adapters/v185';
-import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
+import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/worldManifest';
 import { prepareDirectoryWorld } from '../support/directoryworld';
 import type { WorldProduct } from '../../src/compiler/world';
@@ -20,7 +21,12 @@ import { inspectNativeSource } from '../../src/project/directory/source';
 import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { WorldInputError, parseWorldSource, worldSourceImports } from '../../src/project/world';
 import { WORLD_ATMO_TUNING } from '../../src/settings';
-import { STD_LOOK_LIBRARY, compileWithStdLook, testWorldLook } from '../support/look';
+import {
+  expressionFields,
+  STD_LOOK_LIBRARY,
+  compileWithStdLook,
+  testWorldLook,
+} from '../support/look';
 
 // #687: std look presets are the single world lighting authority; LOOK_QUALITY_TIERS the tier one.
 
@@ -91,7 +97,7 @@ const verifyFogBinding = (
 // AC 3: every std preset compiles a minimal world whose manifest `atmosphere` record validates
 // against the closed schema, and whose time stages cover all 4 canonical stages.
 const falloffs = new Set<number>();
-for (const id of LOOK_PRESET_IDS) {
+for (const id of lookPresets) {
   const unit = parseWorldSource(world(`  look { preset = ${id}; }`, `look_${id}`), `${id}.ashfox`);
   const product = compileWithStdLook(unit);
   assert.equal(product.look.preset, id);
@@ -111,7 +117,7 @@ for (const id of LOOK_PRESET_IDS) {
   assert.equal(product.worldState.defaultStage, product.look.anchorStage);
 }
 
-assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff is distinct');
+assert.equal(falloffs.size, lookPresets.length, 'each authored std falloff is distinct');
 
 // The `atmosphere` record is closed: an unknown or missing field fails the manifest read.
 {
@@ -241,9 +247,11 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
 
 // AC 4: an imported user design overrides the preset, end to end through the directory compile.
 {
-  const dusk = STD_LOOK_SOURCE.slice(STD_LOOK_SOURCE.indexOf('  export design GoldenHour'))
-    .split('\n  }\n')[0]!
-    .replace('GoldenHour', 'Dusk')
+  const dusk = expressionFields(
+    STD_LOOK_SOURCE.slice(STD_LOOK_SOURCE.indexOf('  export design GoldenHour'))
+      .split('\n  }\n')[0]!
+      .replace('GoldenHour : look_preset', 'Dusk'),
+  )
     .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;')
     .replace('cloud_coverage: ratio = 0.4;', 'cloud_coverage: ratio = 40%;')
     .replace('fog_height_falloff: ratio = 0.012;', 'fog_height_falloff: ratio = 0.023;')
@@ -416,10 +424,13 @@ structure hall {
   }
 }
 
+assert.throws(
+  () => compileWithStdLook(parseWorldSource(world('  look { preset = clear_noon; }'), 'p.ashfox')),
+  /look preset/,
+);
 // AC 4: an unknown preset, an unknown field, a removed `atmosphere` block, or an unknown design
 // alias fails closed with a diagnostic on the right line.
 for (const [body, file, line, expected] of [
-  ['\n  look { preset = clear_noon; }', 'p.ashfox', 4, /look preset/],
   [
     '  look {\n    preset = golden_hour;\n    exposure = 2;\n  }',
     'f.ashfox',

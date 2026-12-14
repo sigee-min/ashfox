@@ -1,6 +1,7 @@
 import { round2 } from '@ashfox/internal-contracts';
 import {
-  AMBIENT_PRESET_IDS,
+  effectRules,
+  weatherResponse,
   type AmbientPresetId,
   type WorldAmbientPreset,
   type WorldAmbientPresetMap,
@@ -56,13 +57,28 @@ export const pickWorldAmbientPresets = (
   for (const w of weatherPresets) {
     if (w.precipIntensity <= 0 || !w.precipPreset) continue;
     used.add(w.precipPreset);
-    if (w.precipKind === 'rain') used.add('splash');
+    const impact = weatherResponse(w)?.impact;
+    if (impact) used.add(impact);
   }
-  const out: Partial<Record<AmbientPresetId, WorldAmbientPreset>> = {};
-  for (const id of AMBIENT_PRESET_IDS) {
+  const out: Partial<Record<AmbientPresetId, WorldAmbientPreset>> = Object.create(null);
+  for (const p of Object.values(ambient.presets)) {
+    const { id } = p;
     if (!used.has(id)) continue;
-    const p = ambient.presets[id];
+
+    const rule = effectRules[id];
+    const standard =
+      rule?.motion?.initSpeedY === p.motion.initSpeedY &&
+      rule.motion.spreadSpeed === p.motion.spreadSpeed &&
+      rule.requiresRadius === p.requiresRadius &&
+      rule.weather === p.weather;
     out[id] = {
+      ...(standard
+        ? {}
+        : {
+            ...p.motion,
+            requiresRadius: p.requiresRadius,
+            ...(p.weather && { condition: p.weather }),
+          }),
       spawnRate: p.spawnRate,
       lifetime: p.lifetime,
       sizeStart: p.sizeStart,

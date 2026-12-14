@@ -2,8 +2,6 @@ import { standardSpecifier } from '../../project/stdlib/defaults';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   WATER_BODY_KINDS,
-  WATER_FOAM_STYLES,
-  WATER_PRESET_IDS,
   WORLD_WATER_DEFAULT_SETTINGS,
   type WaterBodyKind,
   type WaterFoamStyle,
@@ -11,10 +9,12 @@ import {
 } from '../../../../../packages/library/sdk/spec/water';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
-import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
-import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
-import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-import { lexProgramSource } from '../../project/program/syntax/lex';
+import {
+  createRecordScope,
+  type RecordEntry,
+  type RecordScope,
+} from '../../project/stdlib/records';
+import { presetLabel } from '../presetDesignName';
 import type { SourceSpan } from '../../project/source/contract';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import {
@@ -61,6 +61,7 @@ interface WaterPresetFields {
 }
 
 export interface ResolvedWorldWaterLibrary {
+  readonly select: (id: string, file: string) => WaterPresetFields;
   readonly presets: Readonly<Record<WaterPresetId, WaterPresetFields>>;
   readonly rules: ReadonlyMap<string, WaterPresetId>;
 }
@@ -78,42 +79,8 @@ const ZERO_SPAN: SourceSpan = { start: ZERO_POS, end: ZERO_POS };
 const VALID_SETTINGS = new Set<string>(['settlement', 'wild', 'any']);
 const VALID_BIOME_MATCHES = new Set<string>(['any', ...WORLD_BIOME_IDS, ...WORLD_CLIMATES]);
 
-const presetDesignName = (id: WaterPresetId): string =>
-  id
-    .split('_')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-
-const isPresetId = (v: string): v is WaterPresetId =>
-  (WATER_PRESET_IDS as readonly string[]).includes(v);
-
-const isFoamStyle = (v: string): v is WaterFoamStyle =>
-  (WATER_FOAM_STYLES as readonly string[]).includes(v);
-
 const isBodyKind = (v: string): v is WaterBodyKind =>
   (WATER_BODY_KINDS as readonly string[]).includes(v);
-
-const readNum = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-  design: string,
-): number => {
-  const expr = fields.get(key);
-  if (!expr || expr.kind !== 'number') {
-    return failWorld(
-      file,
-      expr?.span ?? ZERO_SPAN,
-      `${design}.${key} number`,
-      expr?.kind ?? 'missing',
-    );
-  }
-  const decoded = decodeUnitNumber(expr, 'any');
-  if (!decoded.ok || !Number.isFinite(decoded.value)) {
-    return failWorld(file, expr.span, `${design}.${key} finite number`, expr.unit);
-  }
-  return decoded.value;
-};
 
 const readStr = (
   fields: ReadonlyMap<string, AshfoxExpr>,
@@ -133,55 +100,46 @@ const readStr = (
   return expr.value;
 };
 
-const parsePresetDesign = (
-  id: WaterPresetId,
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  file: string,
-): WaterPresetFields => {
-  const d = presetDesignName(id);
-  const n = (k: string) => readNum(fields, k, file, d);
-  const foamStyle = readStr(fields, 'foam_style', file, d);
-  if (!isFoamStyle(foamStyle)) {
-    failWorld(file, ZERO_SPAN, `${d}.foam_style in ${WATER_FOAM_STYLES.join('|')}`, foamStyle);
-  }
+const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): WaterPresetFields => {
+  const id = presetLabel(design);
   const extinctionPerMeter = Object.freeze([
-    n('extinction_r'),
-    n('extinction_g'),
-    n('extinction_b'),
+    v.extinction_r,
+    v.extinction_g,
+    v.extinction_b,
   ] as const);
-  const shoreExtinctionKeys = ['shore_extinction_r', 'shore_extinction_g', 'shore_extinction_b'];
-  const shoreExtinctionPerMeter = shoreExtinctionKeys.some((key) => fields.has(key))
-    ? Object.freeze([
-        n('shore_extinction_r'),
-        n('shore_extinction_g'),
-        n('shore_extinction_b'),
-      ] as const)
-    : extinctionPerMeter;
+  const { shore_extinction_r: r, shore_extinction_g: g, shore_extinction_b: b } = v;
+  let shoreExtinctionPerMeter = extinctionPerMeter;
+  if (r !== undefined || g !== undefined || b !== undefined) {
+    if (r === undefined || g === undefined || b === undefined)
+      throw new Error('Incomplete shore extinction for ' + design);
+    shoreExtinctionPerMeter = Object.freeze([r, g, b] as const);
+  }
   return Object.freeze({
     preset: id,
     extinctionPerMeter,
     shoreExtinctionPerMeter,
-    scatterAlbedo: Object.freeze([n('scatter_r'), n('scatter_g'), n('scatter_b')] as const),
-    fresnelF0: n('fresnel_f0'),
-    fresnelMax: n('fresnel_max'),
-    minSurfaceAlpha: n('min_surface_alpha'),
-    ggxRoughness: n('ggx_roughness'),
-    toksvigDistMeters: n('toksvig_dist_m'),
-    toksvigRoughnessGain: n('toksvig_roughness_gain'),
-    refractionStrength: n('refraction_strength'),
-    causticStrength: n('caustic_strength'),
-    foamStyle: foamStyle as WaterFoamStyle,
-    foamStrength: n('foam_strength'),
-    foamBandWidthM: n('foam_band_width_m'),
-    foamPersistenceS: n('foam_persistence_s'),
-    waveScale: n('wave_scale'),
-    choppiness: n('choppiness'),
-    flowSpeedScale: n('flow_speed_scale'),
-    clarity: n('clarity'),
+    scatterAlbedo: Object.freeze([v.scatter_r, v.scatter_g, v.scatter_b] as const),
+    fresnelF0: v.fresnel_f0,
+    fresnelMax: v.fresnel_max,
+    minSurfaceAlpha: v.min_surface_alpha,
+    ggxRoughness: v.ggx_roughness,
+    toksvigDistMeters: v.toksvig_dist_m,
+    toksvigRoughnessGain: v.toksvig_roughness_gain,
+    refractionStrength: v.refraction_strength,
+    causticStrength: v.caustic_strength,
+    foamStyle: v.foam_style,
+    foamStrength: v.foam_strength,
+    foamBandWidthM: v.foam_band_width_m,
+    foamPersistenceS: v.foam_persistence_s,
+    waveScale: v.wave_scale,
+    choppiness: v.choppiness,
+    flowSpeedScale: v.flow_speed_scale,
+    clarity: v.clarity,
   });
 };
 
 const parseDerivationRules = (
+  presets: ResolvedWorldWaterLibrary['presets'],
   fields: ReadonlyMap<string, AshfoxExpr>,
   file: string,
 ): ReadonlyMap<string, WaterPresetId> => {
@@ -201,7 +159,7 @@ const parseDerivationRules = (
       failWorld(file, expr.span, 'DerivationRules key <kind>__<biome|climate|any>__<setting>', key);
     }
     const preset = readStr(fields, key, file, 'DerivationRules');
-    if (!isPresetId(preset)) {
+    if (!Object.hasOwn(presets, preset)) {
       failWorld(file, expr.span, `DerivationRules.${key} water preset`, preset);
     }
     rules.set(key, preset as WaterPresetId);
@@ -209,29 +167,25 @@ const parseDerivationRules = (
   return rules;
 };
 
-const parseWaterModule = (source: string, modulePath: string): ResolvedWorldWaterLibrary => {
-  const parsed = parseAshfoxTokens(lexProgramSource(source).tokens, source, modulePath);
-  const diagnostic = parsed.diagnostics[0];
-  if (diagnostic) {
-    failWorld(modulePath, diagnostic.span, 'valid water module source', diagnostic.message);
+const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
+  const entries = scope.records;
+  const presets = Object.create(null) as Record<string, WaterPresetFields>;
+  for (const entry of entries.all('water_preset')) {
+    const row = projectWater(entry);
+    presets[row.preset] = row;
   }
-  const top = parsed.file?.top;
-  if (!top || top.kind !== 'module') {
-    failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
-  }
-  const { designs } = extractExportedDesignData(top!.block.statements);
-  const presets = {} as Record<WaterPresetId, WaterPresetFields>;
-  for (const id of WATER_PRESET_IDS) {
-    const fields = designs.get(presetDesignName(id));
-    if (!fields)
-      failWorld(modulePath, ZERO_SPAN, `exported design ${presetDesignName(id)}`, 'missing');
-    presets[id] = parsePresetDesign(id, fields!, modulePath);
-  }
-  const ruleFields = designs.get('DerivationRules');
-  if (!ruleFields) failWorld(modulePath, ZERO_SPAN, 'exported design DerivationRules', 'missing');
+  const rules = scope.module(modulePath)?.designs.get('DerivationRules');
+  if (!rules) return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');
   return Object.freeze({
+    select(id: string, file: string) {
+      if (Object.hasOwn(presets, id)) return presets[id]!;
+      if (id.indexOf('.') < 0)
+        return failWorld(file, ZERO_SPAN, 'water preset', id, Object.keys(presets));
+      const record = entries.get('water_preset', { file, id });
+      return presets[presetLabel(record.id)]!;
+    },
     presets: Object.freeze(presets),
-    rules: parseDerivationRules(ruleFields!, modulePath),
+    rules: parseDerivationRules(presets, rules, modulePath),
   });
 };
 
@@ -242,6 +196,7 @@ const MAX_WATER_CACHE_ENTRIES = 4;
 export const resolveWorldWaterModule = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
+  workspace?: RecordScope,
 ): { readonly water: ResolvedWorldWaterLibrary; readonly modulePath: string } => {
   const specifier = standardSpecifier(readSource, 'water');
   const modulePath = virtualLibraryLogicalPath(specifier);
@@ -249,10 +204,15 @@ export const resolveWorldWaterModule = (
   if (source === undefined) {
     return failWorldImport(entryPath, ZERO_SPAN, 'workspace water module', specifier);
   }
+  if (workspace?.module(modulePath))
+    return { water: parseWaterModule(workspace, modulePath), modulePath };
   const key = `${modulePath}\0${source}`;
   const cached = WATER_LIB_CACHE.get(key);
   if (cached) return { water: cached, modulePath };
-  const water = parseWaterModule(source, modulePath);
+  const water = parseWaterModule(
+    createRecordScope([modulePath], () => source),
+    modulePath,
+  );
   if (WATER_LIB_CACHE.size >= MAX_WATER_CACHE_ENTRIES) WATER_LIB_CACHE.clear();
   WATER_LIB_CACHE.set(key, water);
   return { water, modulePath };
@@ -312,7 +272,7 @@ const lookupRulePreset = (
     const hit = rules.get(`${kind}__${b}__${s}`);
     if (hit) return hit;
   }
-  return 'temperate_river';
+  throw new Error('Missing water derivation rule for ' + kind);
 };
 
 const scaleExtinction = (
@@ -357,14 +317,13 @@ const overrideSurface = (
   flowSpeedScale: ov.flowSpeedScale ?? src.flowSpeedScale,
 });
 
-const applyWaterOverride = (
-  base: WaterPresetFields,
+const bindWaterOverride = (
   lib: ResolvedWorldWaterLibrary,
-  ov?: WorldWaterOverrideSpec,
-): WaterPresetFields => {
-  if (!ov) return base;
-  const src = ov.preset ? lib.presets[ov.preset] : base;
-  return overrideSurface(overrideOptical(src, ov), ov);
+  file: string,
+  ov: WorldWaterOverrideSpec,
+) => {
+  const preset = ov.preset ? lib.select(ov.preset, file) : undefined;
+  return (base: WaterPresetFields) => overrideSurface(overrideOptical(preset ?? base, ov), ov);
 };
 
 interface WaterBodyCandidate {
@@ -457,14 +416,18 @@ export const resolveWorldWaterBodies = (
   source: WorldSourceUnit,
   env: WaterResolveEnv,
   lib: ResolvedWorldWaterLibrary,
+  file = source.id,
 ): readonly ResolvedWater[] => {
   const candidates = collectHydroCandidates(source, env);
-  const bodyOverrides = new Map<string, WorldWaterOverrideSpec>();
-  for (const ov of source.waterBodies ?? []) bodyOverrides.set(ov.bodyId, ov);
+  const world = source.water && bindWaterOverride(lib, file, source.water);
+  const bodyOverrides = new Map(
+    source.waterBodies?.map((ov) => [ov.bodyId, bindWaterOverride(lib, file, ov)]),
+  );
   const resolved: ResolvedWater[] = candidates.map((c) => {
     const rulePreset = lookupRulePreset(lib.rules, c.kind, c.biome, c.climate, c.setting);
-    const afterWorld = applyWaterOverride(lib.presets[rulePreset], lib, source.water);
-    const finalFields = applyWaterOverride(afterWorld, lib, bodyOverrides.get(c.id));
+    const base = lib.presets[rulePreset];
+    const afterWorld = world ? world(base) : base;
+    const finalFields = bodyOverrides.get(c.id)?.(afterWorld) ?? afterWorld;
     return Object.freeze({
       id: c.id,
       kind: c.kind,
