@@ -8,6 +8,7 @@ import {
 } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import {
+  weatherRainTarget,
   weatherSnowTarget,
   type WetnessController,
   type WorldPrecipKind,
@@ -197,8 +198,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private readonly budget: WorldParticleBudget;
   private readonly unsubscribeBudget: () => void;
   private readonly presets: NonNullable<AshfoxWorldStateMeta['life']>['ambientPresets'];
-  private readonly disabled = new Set<WorldPrecipKind>();
-  private readonly effects: Partial<Record<WorldPrecipKind, WorldAmbientPreset>> = {};
+  private readonly effects: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
   private readonly impacts: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
   private appliedImpact: WorldAmbientPreset | null | undefined = null;
   private readonly shared: WeatherUniforms;
@@ -224,8 +224,10 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.wetness = options.wetness;
     const state = options.worldState;
     this.presets = state?.life?.ambientPresets;
+    const active = state?.weatherPresets[0];
     for (const profile of state?.weatherPresets ?? Object.values(environment.profiles))
-      this.setProfile(profile);
+      if (profile !== active) this.registerProfile(profile);
+    if (active) this.setProfile(active);
     this.group = new THREE.Group();
     this.group.name = 'ashfoxWorldWeather';
     parent.add(this.group);
@@ -268,29 +270,25 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     if (!this.tierSpec.weatherSplashes) this.hideLayer(this.splashLayer);
-    if (
-      this.activeKind !== 'none' &&
-      this.activeIntensity > WORLD_AMBIENT_TUNING.intensityEpsilon
-    ) {
+    if (this.activeKind !== 'none' && this.effects[this.activeKind] !== null) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }
   }
 
   setProfile(row: AshfoxWorldWeatherPreset): void {
-    const { precipKind, precipPreset } = row;
-    const response = weatherResponse(row);
-    this.wetness.setTargetRain(
-      response?.wetness ?? 0,
-      precipKind === 'rain' ? (row.precipIntensity ?? 1) : 0,
-    );
+    this.registerProfile(row);
+    const drops = row.precipKind === 'rain' ? (row.precipIntensity ?? 1) : 0;
+    this.wetness.setTargetRain(weatherRainTarget(row), drops);
     this.wetness.setTargetSnow(weatherSnowTarget(row));
+  }
+
+  private registerProfile(row: AshfoxWorldWeatherPreset): void {
+    const { precipKind, precipPreset } = row;
     if (precipKind === 'none') return;
-    if (precipPreset === null) this.disabled.add(precipKind);
-    else this.disabled.delete(precipKind);
-    const effect = precipPreset ? this.presets?.[precipPreset] : undefined;
+    const effect = precipPreset === null ? null : this.presets?.[precipPreset];
     if (this.effects[precipKind] !== effect) this.appliedKind = '';
     this.effects[precipKind] = effect;
-    const impact = response?.impact;
+    const impact = weatherResponse(row)?.impact;
     this.impacts[precipKind] = impact ? this.presets?.[impact] : null;
   }
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void {
@@ -316,11 +314,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   ): void {
     if (this.disposed) return;
     this.resolvePrecipState(precipKindHint);
-    if (
-      this.activeKind === 'none' ||
-      this.disabled.has(this.activeKind) ||
-      this.activeIntensity <= WORLD_AMBIENT_TUNING.intensityEpsilon
-    ) {
+    if (this.activeKind === 'none' || this.effects[this.activeKind] === null) {
       this.hideLayers();
       return;
     }
@@ -476,7 +470,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       this.appliedImpact = impact;
     }
     if (this.appliedKind !== kind) {
-      applyPrecipPreset(this.precipLayer!.material, kind, this.effects[kind]);
+      applyPrecipPreset(this.precipLayer!.material, kind, this.effects[kind] ?? undefined);
       this.appliedKind = kind;
     }
     this.precipLayer!.material.uniforms.uIntensity!.value = intensity;

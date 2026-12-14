@@ -223,6 +223,38 @@ const runWorldIntegration = async (): Promise<void> => {
     ],
   } as unknown as AshfoxWorldManifest;
 
+  const { clear, rain, snowstorm } = environment.profiles;
+  const custom = { ...rain, preset: 'drizzle', precipIntensity: 0.31 };
+  for (const next of [rain, snowstorm, custom]) {
+    const isolated = await runtime.loadWorld('initial_' + next.preset, {
+      manifest: {
+        ...manifest,
+        worldState: { ...manifest.worldState!, weatherPresets: [clear, next] },
+      },
+      streamSidecars: false,
+    });
+    try {
+      isolated.update(30);
+      assert.equal(isolated.activeWeather, 'clear');
+      assert.deepEqual(isolated.getWetness(), {
+        rainIntensity: 0,
+        surfaceWetness: 0,
+        puddleCoverage: 0,
+      });
+      const weather = isolated.weather!;
+      weather.update(1, 'noon');
+      assert.equal(weather.getStats().kind, 'none');
+      assert.equal(weather.getStats().intensity, 0);
+      assert.equal(weather.getStats().drawCalls, 0);
+      assert.equal(isolated.setWeather(next.preset)?.preset, next.preset);
+      isolated.update(30);
+      assert.equal(weather.getStats().kind, next.precipKind);
+      assert.ok(weather.getStats().intensity > 0);
+      assert.ok(Math.abs(isolated.getWetness().rainIntensity - weatherRainTarget(next)) < 0.001);
+    } finally {
+      isolated.dispose();
+    }
+  }
   const world = await runtime.loadWorld('weather_vfx_test', { manifest, streamSidecars: false });
   world.attachAtmosphere();
   await world.loadChunk(1, 1);
