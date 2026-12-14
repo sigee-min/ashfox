@@ -1,5 +1,10 @@
 import { leafPixels } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
+import { decodePngBytesRgba } from '../../src';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
+import { testRecord } from '../support/atlas';
+import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -10,17 +15,19 @@ import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import { testTile } from '../support/atlas';
 const atlasTile = (slot: number) => testTile(leafStructureTileId(LEAF_SPECIES_IDS[slot]!), 16).rgba;
-// 2. Slots 0..5 are byte-identical to the pre-expansion 64x32 sheet (backward compatible UVs).
+// Pin visible colours and coverage independently of transparent padding.
 const LEGACY_TILE_SHA = [
-  '645967051144c845',
-  'b650580eeb37d71d',
-  'e530a7099f95d9da',
-  '3e5a1db19949f115',
-  'ea257d875bb4ce16',
-  '6443329ac6caa2f9',
+  '91c7d883f4e5a913',
+  '045a6c2e7753a898',
+  'dc6938f75b2777c4',
+  '2f1a51da1479ac2b',
+  '18c74f79f2735bcc',
+  'ca77e7b9a0fd3c2e',
 ];
 LEGACY_TILE_SHA.forEach((sha, slot) => {
-  const digest = createHash('sha256').update(atlasTile(slot)).digest('hex');
+  const visible = atlasTile(slot).slice();
+  for (let i = 0; i < visible.length; i += 4) if (!visible[i + 3]) visible.fill(0, i, i + 3);
+  const digest = createHash('sha256').update(visible).digest('hex');
   assert.equal(digest.slice(0, 16), sha, `${LEAF_SPECIES_IDS[slot]} legacy tile unchanged`);
 });
 
@@ -61,4 +68,46 @@ for (const species of LEAF_SPECIES_IDS) {
   }
 }
 
-console.log('Leaf recipe and structure tile parity verified');
+// Seasonal palettes share the same aligned mip footprint. Compare the actual
+// encoded sheet against each isolated source, including every transparent pore.
+const png = decodePngBytesRgba(
+  packSurfaceAtlas(
+    LEAF_SPECIES_IDS.map((id) => testRecord(leafStructureTileId(id))),
+    { blocks: { tilePx: 16 } },
+  ).baseColorPng.bytes,
+)!;
+const sample = (data: Uint8Array, width: number, x: number, y: number, span: number) => {
+  const sums = [0, 0, 0, 0];
+  for (let j = 0; j < span; j++)
+    for (let i = 0; i < span; i++)
+      for (let c = 0; c < 4; c++) sums[c] = sums[c]! + data[4 * ((y + j) * width + x + i) + c]!;
+  return sums;
+};
+for (const species of LEAF_SPECIES_IDS) {
+  const source = leafPixels(species);
+  const slot = LEAF_SPECIES_IDS.indexOf(species);
+  const u0 = ((slot % 4) * 16 + 0.5) / png.width,
+    v0 = (Math.floor(slot / 4) * 16 + 0.5) / png.height;
+  const u1 = u0 + 15 / png.width,
+    v1 = v0 + 15 / png.height;
+  const originX = Math.floor(u0 * png.width),
+    originY = Math.floor(v0 * png.height);
+  for (let level = 0; level <= FOLIAGE_MAX_LOD; level++) {
+    const span = 2 ** level;
+    for (const u of [u0, u0 * 0.25 + u1 * 0.75, u1])
+      for (const v of [v0, (v0 + v1) / 2, v1]) {
+        const x = Math.floor((u * png.width) / span) * span,
+          y = Math.floor((v * png.height) / span) * span;
+        const actual = sample(png.rgba, png.width, x, y, span);
+        assert.deepEqual(
+          actual,
+          sample(source, LEAF_TILE_PX, x - originX, y - originY, span),
+          species,
+        );
+        if (level === FOLIAGE_MAX_LOD)
+          assert.ok(actual[3]! >= FOLIAGE_CUTOFF * 255 * span * span, species);
+      }
+  }
+}
+
+console.log('leafatlas: 64x64 16-species cutout leaf atlas and structure tile parity verified');

@@ -1,3 +1,4 @@
+import { padCutoutCell } from '../../../../textures/procedural/cutout';
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import {
   assertFloraCanvas,
@@ -19,8 +20,6 @@ import type { WorldAtlasPng } from './atlasPng';
 
 export { FLORA_CELL_PX, FLORA_ATLAS_PX, FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX };
 
-type FloraRgb = readonly [number, number, number];
-
 interface FloraSlotSpec {
   readonly id: FloraCellId;
   readonly x: number;
@@ -34,59 +33,6 @@ const floraSlots = (ids: readonly FloraCellId[]): readonly FloraSlotSpec[] => {
     x: (i % FLORA_ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
     y: Math.floor(i / FLORA_ATLAS_COLS) * FLORA_CELL_STRIDE_PX,
   }));
-};
-
-const NEIGHBORS: readonly (readonly [number, number])[] = [
-  [-1, 0],
-  [1, 0],
-  [0, -1],
-  [0, 1],
-  [-1, -1],
-  [1, -1],
-  [-1, 1],
-  [1, 1],
-];
-
-const hasColorSample = (snap: Uint8Array, off: number): boolean =>
-  snap[off + 3]! > 0 || snap[off]! > 0 || snap[off + 1]! > 0 || snap[off + 2]! > 0;
-
-const averageNeighborRgb = (snap: Uint8Array, x: number, y: number, w: number): FloraRgb | null => {
-  let [sr, sg, sb, count] = [0, 0, 0, 0];
-  for (const [dx, dy] of NEIGHBORS) {
-    const [nx, ny] = [x + dx, y + dy];
-    if (nx < 0 || nx >= w || ny < 0 || ny >= w) continue;
-    const nOff = (ny * w + nx) * 4;
-    if (!hasColorSample(snap, nOff)) continue;
-    sr += snap[nOff]!;
-    sg += snap[nOff + 1]!;
-    sb += snap[nOff + 2]!;
-    count += 1;
-  }
-  return count > 0
-    ? [Math.round(sr / count), Math.round(sg / count), Math.round(sb / count)]
-    : null;
-};
-
-const bleedCellRgb = (cell: Uint8Array, scratch: Uint8Array): Uint8Array => {
-  const size = FLORA_CELL_STRIDE_PX;
-  let src = cell;
-  let dst = scratch;
-  for (let pass = 0; pass < FLORA_CELL_GUTTER_PX; pass += 1) {
-    // Fully overwrite the destination so no sample sees its own pass or a previous slot.
-    for (let y = 0; y < size; y += 1) {
-      for (let x = 0; x < size; x += 1) {
-        const off = (y * size + x) * 4;
-        const alpha = src[off + 3]!;
-        const rgb = alpha === 0 ? averageNeighborRgb(src, x, y, size) : null;
-        dst[off] = rgb?.[0] ?? src[off]!;
-        dst[off + 1] = rgb?.[1] ?? src[off + 1]!;
-        dst[off + 2] = rgb?.[2] ?? src[off + 2]!;
-        dst[off + 3] = alpha;
-      }
-    }
-    [src, dst] = [dst, src];
-  }
-  return src;
 };
 
 const blitSpriteProductToCell = (
@@ -112,16 +58,15 @@ const getDefaultFloraSprites = createLazyValue<ReadonlyMap<FloraCellId, SpritePr
 const packFloraAtlasPng = (sprites: ReadonlyMap<FloraCellId, SpriteProduct>): Uint8Array => {
   const rgba = new Uint8Array(FLORA_ATLAS_PX * FLORA_ATLAS_PX * 4);
   const cell = new Uint8Array(FLORA_CELL_STRIDE_PX ** 2 * 4);
-  const scratch = new Uint8Array(cell.length);
   const catalog = floraCatalog(getDefaultFloraSprites(), sprites);
   for (const slot of floraSlots([...catalog.keys()])) {
     const sprite = catalog.get(slot.id)!;
     blitSpriteProductToCell(slot.id, sprite, cell);
-    const cellRgba = bleedCellRgb(cell, scratch);
+    padCutoutCell(cell, FLORA_CELL_STRIDE_PX);
     for (let y = 0; y < FLORA_CELL_STRIDE_PX; y += 1) {
       const srcOff = y * FLORA_CELL_STRIDE_PX * 4;
       const dstOff = ((slot.y + y) * FLORA_ATLAS_PX + slot.x) * 4;
-      rgba.set(cellRgba.subarray(srcOff, srcOff + FLORA_CELL_STRIDE_PX * 4), dstOff);
+      rgba.set(cell.subarray(srcOff, srcOff + FLORA_CELL_STRIDE_PX * 4), dstOff);
     }
   }
   return encodeCanonicalPng(

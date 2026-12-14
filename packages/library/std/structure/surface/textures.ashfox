@@ -123,7 +123,7 @@ module textures {
   export design arch_oak_log_texture : surface_texture {
     size = 128px; seed = 76; relief = 0.015; metallic = 0;
     ramp = [#4c3418, #5e462a, #70583c];
-    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_birch_log_texture : surface_texture {
@@ -147,19 +147,19 @@ module textures {
   export design arch_dark_oak_log_texture : surface_texture {
     size = 128px; seed = 80; relief = 0.015; metallic = 0;
     ramp = [#241106, #362318, #48352a];
-    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_pine_bark_texture : surface_texture {
     size = 128px; seed = 81; relief = 0.015; metallic = 0;
     ramp = [#6f3312, #814524, #935736];
-    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_willow_bark_texture : surface_texture {
     size = 128px; seed = 82; relief = 0.015; metallic = 0;
     ramp = [#403728, #52493a, #645b4c];
-    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_cherry_bark_texture : surface_texture {
@@ -171,7 +171,7 @@ module textures {
   export design arch_deadwood_bark_texture : surface_texture {
     size = 128px; seed = 84; relief = 0.015; metallic = 0;
     ramp = [#7f7a70, #918c82, #a39e94];
-    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    layers = [{ kernel = bark; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
     roughness = { base = 0.88; from_height = -0.12; };
   }
   export design arch_timber_trim_texture : surface_texture {

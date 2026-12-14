@@ -128,6 +128,7 @@ const recordSubVote = (vol0: ChunkVoxelVolume, subKey: number, stats: Int32Array
   if (sv.kind === 'carpet' || sv.kind === 'vine') return;
   stats[0] = stats[0]! + 1;
   stats[1] = sv.layer;
+  stats[4] = -1;
 };
 
 const accumulateMacroCol = (
@@ -153,6 +154,7 @@ const accumulateMacroCol = (
       ) {
         stats[0] = stats[0]! + 1;
         stats[1] = l;
+        stats[4] = vol0.barkAxes.get(idx) ?? -1;
       } else if (!architectureOnly) {
         stats[2] = stats[2]! + 1;
         stats[3] = l;
@@ -186,6 +188,7 @@ const pickMacroLayer = (
     }
   }
   if (stats[0]! >= Math.max(1, Math.floor(f * 0.5))) return stats[1]!;
+  stats[4] = -1;
   return stats[2]! >= 1 ? stats[3]! : -1;
 };
 
@@ -215,6 +218,7 @@ const poolMacroColumn = (
     );
     if (l >= 0) {
       setVoxelLocal(out, cx, ly, cz, l);
+      if (stats[4]! >= 0) out.barkAxes.set(voxelIndex(out, cx + 1, ly, cz + 1), stats[4]!);
     } else if (!isBorder && !architectureOnly) {
       clearVoxelLocal(out, cx, ly, cz);
     }
@@ -268,7 +272,7 @@ export const downsampleChunkVolume = (
     terrainFloorY: vol0.terrainFloorY,
   });
   const hasSub = vol0.subMap.size > 0;
-  const stats = new Int32Array(4);
+  const stats = new Int32Array(5);
   for (let cz = 0; cz < n; cz += 1) {
     for (let cx = 0; cx < n; cx += 1) {
       const i = cz * n + cx;

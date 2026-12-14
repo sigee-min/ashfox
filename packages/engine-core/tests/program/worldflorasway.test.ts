@@ -361,6 +361,14 @@ const verifySdkShaderParity = (): void => {
   const unityCs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
   const godotGd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.doesNotMatch(threeTs, /position\.x \* 0\.7 \+ position\.z \* 0\.5/);
+  for (const shader of [threeTs, unitySh, unityLeafSh, godotGd]) {
+    assert.match(shader, /ashfoxFoliageSample/);
+    assert.match(shader, /ashfoxFoliageLevel/);
+    assert.doesNotMatch(shader, /@ashfox:foliage/);
+  }
+  assert.match(threeTs, /FOLIAGE_MAX_LOD = 4/);
+  for (const shader of [unitySh, unityLeafSh, godotGd])
+    assert.match(shader, /log2\(max\(footprint, 1\.0\)\), 4\.0/);
   assert.match(threeTs, /floor\(uv1\.x\)/);
   assert.match(threeTs, /ashfoxBackDot/);
   assert.match(threeTs, /uSunDir/);
@@ -373,6 +381,11 @@ const verifySdkShaderParity = (): void => {
   assert.match(unitySh, /0\.34 \* yArm/);
   assert.match(unitySh, /_AshfoxSunDir/);
   assert.match(unitySh, /backDot/);
+  assert.match(unitySh, /"LightMode"="ForwardBase"/);
+  assert.match(unitySh, /#pragma multi_compile_fwdbase/);
+  assert.match(unitySh, /TRANSFER_SHADOW\(o\)/);
+  assert.match(unitySh, /ambient \+ direct \* SHADOW_ATTENUATION\(i\)/);
+  assert.doesNotMatch(unitySh, /ShadowCaster/);
   assert.match(unityLeafSh, /Shader "Ashfox\/WorldLeafBlock"/);
   assert.match(
     unityLeafSh,

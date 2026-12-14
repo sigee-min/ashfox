@@ -1,3 +1,4 @@
+import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
 import type {
   WorldBiomeId,
   WorldLandUse,
@@ -303,7 +304,7 @@ export const buildFloraMaterial = (floraBaseTexIdx: number): GltfMaterial => ({
     roughnessFactor: 0.88,
   },
   alphaMode: 'MASK',
-  alphaCutoff: 0.5,
+  alphaCutoff: FOLIAGE_CUTOFF,
   doubleSided: true,
   extras: {
     ashfoxFlora: { windSway: true, swayAmplitude: 0.09, swayFrequency: 1.45 },

@@ -39,5 +39,4 @@ sprite arid_scrub {
     material = flora.arid_twig;
     shade { form = cylinder; light = top_left; contrast = 2; }
   }
-  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

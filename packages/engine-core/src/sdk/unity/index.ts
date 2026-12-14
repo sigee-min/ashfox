@@ -3,6 +3,7 @@ import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { ambienceModels, ambientModels } from './ambient';
 import { gradeShader } from '../grade';
 import { GAME_WIRE_LIMITS } from '../gameManifest';
+import { foliageSampler } from '../../../../library/sdk/spec/foliage';
 import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -44,7 +45,10 @@ const adapterFileName = (major: SdkMajor<'unity'>): string =>
   `Adapter${major[0]!.toUpperCase()}${major.slice(1)}.cs`;
 
 const actorShader = (major: SdkMajor<'unity'>, defines: string, lighting: string): string => {
-  const source = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader');
+  const source = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader').replace(
+    '// @ashfox:foliage',
+    foliageSampler('unity'),
+  );
   const shared = unitySection(
     source,
     'actor-input',
@@ -101,7 +105,10 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     buildUnityWaterHlslDefines(),
   );
   const foliageMaskShader = injectMarker(
-    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader'),
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader').replace(
+      '// @ashfox:foliage',
+      foliageSampler('unity'),
+    ),
     '            // @ashfox:tuning',
     wetDefines,
   );

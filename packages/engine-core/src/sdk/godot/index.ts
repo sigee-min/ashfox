@@ -5,6 +5,7 @@ import {
 import { MAX_DECODED_VIEW_BYTES } from '../../export/targets/gltf/mesh/meshoptSpec';
 import { ambientClasses, ambientTypes, ambientRuntime } from './ambient';
 import { gradeShader } from '../grade';
+import { foliageSampler } from '../../../../library/sdk/spec/foliage';
 import { godotLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
@@ -57,11 +58,9 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
       buildGodotTerrainArrDefines() + '\n' + bake,
     ) + direct;
   const wetDefines = buildGodotWetnessDefines();
-  const floraShader = readSdkAdapterFile(
-    'godot',
-    major,
-    'shaders/ashfox_world_foliage.gdshader',
-  ).replace('// @ashfox:tuning', wetDefines);
+  const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader')
+    .replace('// @ashfox:foliage', foliageSampler('godot'))
+    .replace('// @ashfox:tuning', wetDefines);
   const scatterShader =
     readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader').replace(
       '// @ashfox:tuning',

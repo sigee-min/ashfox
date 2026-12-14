@@ -30,5 +30,4 @@ sprite lilac_upper {
     material = flora.lilac_bloom;
     shade { form = round; light = top_left; contrast = 2; }
   }
-  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

@@ -428,6 +428,10 @@ const borderTreeWorld = {
     english_oak: [
       {
         design: 'border_oak',
+        grain: [1, -1],
+        bounds: [-1, 0, -1, 1, 3, 1] as const,
+        rootFootprint: [0, 0],
+        canopyClearanceM: 3,
         palette: ['minecraft:oak_log', 'minecraft:oak_leaves'],
         cells: [
           0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, -1, 2, 0, 0, 1, 2, 0, 0, 0, 2, -1, 0, 0, 2, 1, 0, -1,

@@ -1,5 +1,6 @@
 import { leafPixels } from '../support/recipes';
 import { testSurfaces as std } from '../support/look';
+import './treeops/growth';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {

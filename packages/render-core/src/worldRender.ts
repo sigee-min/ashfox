@@ -89,7 +89,10 @@ const createWorldGlbLoader = (): GLTFLoader => {
   loader.setCrossOrigin('anonymous');
   if (typeof location !== 'undefined' && location.protocol === 'about:') {
     loader.register((parser) => {
-      parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+      parser.textureLoader = new THREE.ImageBitmapLoader(parser.options.manager).setOptions({
+        premultiplyAlpha: 'none',
+        colorSpaceConversion: 'none',
+      });
       return { name: 'ashfox_about_blank_textures' };
     });
   }

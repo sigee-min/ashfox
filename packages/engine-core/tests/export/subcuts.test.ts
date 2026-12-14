@@ -247,9 +247,10 @@ assert.deepEqual(
   chunks.map((chunk) => chunk.surfaceIds.length),
   [8, 10],
 );
+// Both GLBs serialize the aligned cutout mip sampler even without trees.
 assert.deepEqual(chunks.map(digestChunk), [
-  'a7d393b50a5a422c8f7798e722a3c3dc807c5b16e52018adf5eee0dea7120d76',
-  '6304b180eddf7dd1b5949cf56db3a1a4d564c0d85f848a1a3982a0db9b5ffb5b',
+  'e5fa9b6e0a443fa3d781073b43c76598eefe70e20cbce9f043d1c8c0c6df970e',
+  '341cc3792cdfb97a52ba7f9310229615eb3060d7645fafe7743352d0acd9bf9f',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

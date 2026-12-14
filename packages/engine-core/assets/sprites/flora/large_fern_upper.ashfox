@@ -39,5 +39,4 @@ sprite large_fern_upper {
     material = flora.biome_leaf_tip;
     shade { form = round; light = top_left; contrast = 2; }
   }
-  outline edge { mode = sel_out; strength = 1; inner_rim = true; }
 }

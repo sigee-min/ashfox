@@ -1,3 +1,4 @@
+import { placementWorldDirection } from './footprint';
 /**
  * Deterministic block-structure placement SSOT for catalog trees and natural props. One hash of
  * `(worldSeed, bx, bz, speciesId)` picks a tree's design variant, quarter turn, X mirror and
@@ -111,11 +112,12 @@ export const placeTreeOffset = (
   lx: number,
   lz: number,
 ): readonly [number, number] => {
-  const mx = plan.mirrorX ? -lx : lx;
-  if (plan.rotSteps === 1) return [lz, -mx];
-  if (plan.rotSteps === 2) return [-mx, -lz];
-  if (plan.rotSteps === 3) return [-lz, mx];
-  return [mx, lz];
+  const [x, , z] = placementWorldDirection({ facingDeg: plan.rotSteps * 90 }, [
+    plan.mirrorX ? -lx : lx,
+    0,
+    lz,
+  ]);
+  return [x, z];
 };
 
 /**

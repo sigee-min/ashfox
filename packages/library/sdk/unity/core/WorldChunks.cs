@@ -292,8 +292,15 @@
                     {
                         dst = src.shader == targetSh ? new Material(src) : new Material(targetSh);
                         dst.name = src.name; dst.enableInstancing = true;
-                        if (src.HasProperty("_BaseMap")) dst.SetTexture("_MainTex", src.GetTexture("_BaseMap")); else if (src.HasProperty("_MainTex")) dst.SetTexture("_MainTex", src.GetTexture("_MainTex"));
-                        if (src.HasProperty("_BaseColor")) dst.SetColor("_Color", src.GetColor("_BaseColor")); else if (src.HasProperty("_Color")) dst.SetColor("_Color", src.GetColor("_Color"));
+                        string albedo = src.HasProperty("baseColorTexture") ? "baseColorTexture" : src.HasProperty("_BaseMap") ? "_BaseMap" : "_MainTex";
+                        if (src.HasProperty(albedo))
+                        {
+                            dst.SetTexture("_MainTex", src.GetTexture(albedo));
+                            dst.SetTextureScale("_MainTex", src.GetTextureScale(albedo));
+                            dst.SetTextureOffset("_MainTex", src.GetTextureOffset(albedo));
+                        }
+                        string tint = src.HasProperty("baseColorFactor") ? "baseColorFactor" : src.HasProperty("_BaseColor") ? "_BaseColor" : "_Color";
+                        if (src.HasProperty(tint)) dst.SetColor("_Color", src.GetColor(tint));
                         if (isLeafBlock || isScatter)
                         {
                             if (src.HasProperty("_BumpMap")) dst.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
@@ -302,9 +309,9 @@
                             if (src.HasProperty("_Glossiness")) dst.SetFloat("_Glossiness", src.GetFloat("_Glossiness")); else if (src.HasProperty("_Smoothness")) dst.SetFloat("_Glossiness", src.GetFloat("_Smoothness"));
                             if (src.HasProperty("_Metallic")) dst.SetFloat("_Metallic", src.GetFloat("_Metallic"));
                             if (isScatter) { dst.SetFloat("_IsOpaque", 1f); dst.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Geometry; dst.SetOverrideTag("RenderType", "Opaque"); _scatterMaterials.Add(dst); ApplyScatterReflection(dst); }
-                            else { dst.SetFloat("_IsOpaque", 0f); if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff")); else dst.SetFloat("_Cutoff", 0.5f); }
+                            else dst.SetFloat("_IsOpaque", 0f);
                         }
-                        else if (src.HasProperty("_Cutoff")) dst.SetFloat("_Cutoff", src.GetFloat("_Cutoff"));
+                        if (!isScatter) dst.SetFloat("_Cutoff", 0.5f);
                         dst.SetFloat("_FloraAmp", isGround ? 0.09f : 0.10f);
                         dst.SetFloat("_FloraFreq", isGround ? 1.45f : 1.15f);
                         if (dst.HasProperty("_AshfoxHasSkyExposure")) dst.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);

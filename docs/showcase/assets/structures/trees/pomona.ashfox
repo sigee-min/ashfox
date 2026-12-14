@@ -1,24 +1,30 @@
 ashfox 1
 structure orchard_tree {
+  import "std/structure/tree/anatomy" as parts;
+  import "std/structure/tree/palette" as wood;
   traits { tags = [tree, orchard, foliage]; }
   role = tree;
   size = (6b, 10b, 6b);
   origin_y = -2;
   outputs = [glb, java_structure];
-  params { shoulder = 4; crest = 6; end = 5; }
-  export design apple_full { shoulder: int = 4; crest: int = 6; end: int = 5; }
-  export design pear_pyramidal { shoulder: int = 4; crest: int = 7; end: int = 4; }
-  export design plum_compact { shoulder: int = 3; crest: int = 5; end: int = 4; }
+  params { shoulder = 5; crest = 6; end = 2; }
+  export design apple_full { shoulder: int = 5; crest: int = 6; end: int = 2; }
+  export design pear_pyramidal { shoulder: int = 6; crest: int = 7; end: int = 1; }
+  export design plum_compact { shoulder: int = 5; crest: int = 5; end: int = 1; }
   palette {
-    stock = "minecraft:oak_log[axis=y]";
-    limb = "minecraft:oak_log[axis=x]";
-    crown = "minecraft:oak_leaves";
-    fruit = "minecraft:berry_leaves";
+    stock = wood.Orchard.bark;
+    crown = wood.Orchard.leaves;
+    fruit = wood.Orchard.fruit;
   }
-  box { from = (3b, -2b, 3b); to = (3b, shoulder, 3b); block = stock; }
-  box { from = (2b, 3b, 3b); to = (4b, 3b, 3b); block = limb; }
-  box { from = (1b, shoulder, 2b); to = (end, shoulder, 4b); block = fruit; }
-  box { from = (2b, shoulder, 1b); to = (4b, shoulder, end); block = fruit; }
-  box { from = (2b, shoulder, 2b); to = (4b, crest - 1, 4b); block = crown; }
-  box { from = (3b, crest, 2b); to = (3b, crest, 3b); block = fruit; }
+  place parts.RootFlare { at = (3b, -2b, 3b); rotate = 0; }
+  limb { from = (3b, -2b, 3b); to = (3b, shoulder - 1, 3b); radius = 0; block = stock; }
+  limb { from = (3b, 4b, 3b); to = (2b, 4b, 3b); radius = 0; block = stock; }
+  place parts.OrchardFork { at = (3b, shoulder - 1, 3b); rotate = 0; }
+  limb { from = (2b, 4b, 3b); to = (1b, shoulder, 4b); radius = 0; block = stock; }
+  limb { from = (2b, 4b, 3b); to = (2b, crest - 1, 1b); radius = 0; block = stock; }
+  canopy { center = (4b, shoulder, 3b); radii = (1, end, 2); block = fruit; density = 86; hollow = 32; }
+  canopy { center = (4b, shoulder + 1, 2b); radii = (1, 1, 1); block = crown; density = 82; hollow = 34; }
+  canopy { center = (2b, shoulder, 4b); radii = (2, 1, 1); block = crown; density = 82; hollow = 36; }
+  canopy { center = (2b, crest - 1, 2b); radii = (2, 1, 1); block = fruit; density = 89; hollow = 30; }
+  canopy { center = (3b, crest - 1, 3b); radii = (end, 1, 2); block = crown; density = 85; hollow = 28; }
 }

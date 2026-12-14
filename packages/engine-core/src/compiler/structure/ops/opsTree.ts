@@ -73,7 +73,12 @@ const dominantAxis = (from: IntVec3, to: IntVec3): Axis => {
  * Adds the integer disc `u^2 + v^2 <= r^2 + r` (r = 0 is one voxel) around `c`, spanning the
  * two axes perpendicular to the limb's dominant `axis`, so segment ends never overshoot.
  */
-const stampDisc = (cells: Map<string, IntVec3>, c: IntVec3, r: number, axis: Axis): void => {
+interface LimbCell {
+  readonly at: IntVec3;
+  readonly axis: Axis;
+}
+type LimbCells = Map<string, LimbCell>;
+const stampDisc = (cells: LimbCells, c: IntVec3, r: number, axis: Axis): void => {
   const limit = r * r + r;
   const [ua, va] = axis === 1 ? [0, 2] : axis === 0 ? [1, 2] : [0, 1];
   for (let dv = -r; dv <= r; dv += 1) {
@@ -82,7 +87,7 @@ const stampDisc = (cells: Map<string, IntVec3>, c: IntVec3, r: number, axis: Axi
       const p: [number, number, number] = [c[0], c[1], c[2]];
       p[ua] += du;
       p[va] += dv;
-      cells.set(p.join(','), p);
+      cells.set(p.join(','), { at: p, axis });
     }
   }
 };
@@ -90,10 +95,10 @@ const stampDisc = (cells: Map<string, IntVec3>, c: IntVec3, r: number, axis: Axi
 const compareCells = (a: IntVec3, b: IntVec3): number => a[1] - b[1] || a[2] - b[2] || a[0] - b[0];
 
 /** Bark logs without an explicit `axis` follow the limb's dominant direction. */
-const limbBlockState = (state: string, from: IntVec3, to: IntVec3): string => {
+const limbBlockState = (state: string, direction: Axis): string => {
   const parsed = parseBlockState(state);
   if (!isTreeBarkBlockName(parsed.name) || parsed.properties.axis !== undefined) return state;
-  const axis = (['x', 'y', 'z'] as const)[dominantAxis(from, to)];
+  const axis = (['x', 'y', 'z'] as const)[direction];
   return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, axis } });
 };
 
@@ -114,6 +119,19 @@ const assertLimbPointsInBounds = (ctx: StructureOpContext, points: readonly IntV
   }
 };
 
+// Bridge diagonal samples by face steps so a single-voxel twig remains attached.
+// Rise before reaching out, and settle descending roots onto the lower row first.
+const bridgeSamples = (cells: LimbCells, a: IntVec3, b: IntVec3, axis: Axis): void => {
+  const p: [number, number, number] = [...a];
+  for (const k of [1, 0, 2] as const) {
+    while (p[k] !== b[k]) {
+      p[k] += Math.sign(b[k] - p[k]);
+      const key = p.join(',');
+      if (!cells.has(key)) cells.set(key, { at: [...p], axis });
+    }
+  }
+};
+
 const handleLimbOp = (ctx: StructureOpContext, op: StructureLimbOp): void => {
   const from = ctx.evalVec3(op.from);
   const to = ctx.evalVec3(op.to);
@@ -126,17 +144,21 @@ const handleLimbOp = (ctx: StructureOpContext, op: StructureLimbOp): void => {
       : r0;
   const span = mid ? chebyshev(from, mid) + chebyshev(mid, to) : chebyshev(from, to);
   const steps = Math.max(1, span * (mid ? 2 : 1));
-  const cells = new Map<string, IntVec3>();
-  for (let i = 0; i <= steps; i += 1) {
+  const cells: LimbCells = new Map();
+  let prev = from;
+  for (let i = 0; i <= steps; i++) {
     const at = pathPoint(from, to, mid, i, steps);
-    const next = pathPoint(from, to, mid, Math.min(steps, i + 1), steps);
-    const axis = i < steps ? dominantAxis(at, next) : dominantAxis(from, to);
+    const before = pathPoint(from, to, mid, Math.max(0, i - 2), steps);
+    const after = pathPoint(from, to, mid, Math.min(steps, i + 2), steps);
+    const axis = dominantAxis(before, after);
+    bridgeSamples(cells, prev, at, axis);
     stampDisc(cells, at, r0 + idivRound(i * (r1 - r0), steps), axis);
+    prev = at;
   }
-  for (const local of [...cells.values()].sort(compareCells)) {
+  for (const { at: local, axis } of [...cells.values()].sort((a, b) => compareCells(a.at, b.at))) {
     const pos = applyFrame(local, ctx.frame);
     const res = ctx.resolvePalette(op.block, pos);
-    const state = res.assetAlias ? res.state : limbBlockState(res.state, from, to);
+    const state = res.assetAlias ? res.state : limbBlockState(res.state, axis);
     ctx.putVoxel(pos, transformBlockState(state, ctx.frame), res.assetAlias);
   }
 };
@@ -197,6 +219,13 @@ const keepCanopyCell = (shape: CanopyShape, q: number, hash: number, pocket: num
   return !(h > 0 && scaled < shape.bound * h * h && pocket % 100 < 65);
 };
 
+// The same sky column remains open across overlapping layers. Keep attachment
+// cells and the authored dense core intact even for very small crowns.
+const canopyGap = (shape: CanopyShape, seed: number, p: IntVec3, q: number): boolean => {
+  if (shape.hollow === 0 || q * 4 < shape.bound) return false;
+  return cellHash(seed, p[0], 0, p[2], 73) % 1000 < shape.hollow * 2;
+};
+
 const canopyCells = (shape: CanopyShape, center: IntVec3, seed: number): Map<string, IntVec3> => {
   const ext = shape.radii.map((r) => r + Math.max(1, Math.floor(r / 6)));
   const cells = new Map<string, IntVec3>();
@@ -206,7 +235,8 @@ const canopyCells = (shape: CanopyShape, center: IntVec3, seed: number): Map<str
         const p: IntVec3 = [center[0] + dx, center[1] + dy, center[2] + dz];
         const hash = cellHash(seed, p[0], p[1], p[2], 17);
         const pocket = cellHash(seed, p[0] >> 1, p[1] >> 1, p[2] >> 1, 29);
-        if (keepCanopyCell(shape, ellipsoidQ(shape.radii, dx, dy, dz), hash, pocket)) {
+        const q = ellipsoidQ(shape.radii, dx, dy, dz);
+        if (!canopyGap(shape, seed, p, q) && keepCanopyCell(shape, q, hash, pocket)) {
           cells.set(p.join(','), p);
         }
       }

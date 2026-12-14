@@ -95,6 +95,7 @@ const createEmptyVolume = (
     haloSubKinds: new Map<number, SubVoxelKind>(),
     overhangColliders: [],
     sharedArchitectureVoxels: null,
+    barkAxes: new Map(),
     lightEmitters: new Set<number>(),
   };
 };

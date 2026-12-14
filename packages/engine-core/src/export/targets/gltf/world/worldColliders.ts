@@ -197,10 +197,15 @@ const pushStampColumns = (
   const y0 = by + plan.yEmbed;
   for (let i = 0; i < trunk.length; i += 3) {
     const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
+    const { minX, minZ, maxX, maxZ } = placementBounds({
+      position: [bx + dx, y0, bz + dz],
+      footprint: [1, 1],
+      facingDeg: 0,
+    });
     out.push({
       kind,
-      min: [bx + dx - 0.5, y0, bz + dz - 0.5],
-      max: [bx + dx + 0.5, y0 + trunk[i + 2]! + 1, bz + dz + 0.5],
+      min: [minX, y0, minZ],
+      max: [maxX, y0 + trunk[i + 2]! + 1, maxZ],
     });
   }
 };
