@@ -98,7 +98,7 @@ const invalidLayers: readonly [unknown, string][] = [
   [{ blocks: { noiseStrength: Number.NaN } }, '/blocks/noiseStrength'],
   [{ blocks: { groundContrastMax: 0.01 } }, '/blocks/groundContrastMax'],
   [{ blocks: { normalStrength: 4.1 } }, '/blocks/normalStrength'],
-  [{ blocks: { seamNormalStrength: -1 } }, '/blocks/seamNormalStrength'],
+  [{ blocks: { seamNormalStrength: 0.6 } }, '/blocks/seamNormalStrength'],
   [{ water: [] }, '/water'],
   [{ water: { unknown: 1 } }, '/water/unknown'],
   [{ water: { style: 'realistic_stylized' } }, '/water/style'],

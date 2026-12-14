@@ -10,7 +10,6 @@ export interface AshfoxBlockSettings {
   readonly noiseStrength: number;
   readonly groundContrastMax: number;
   readonly normalStrength: number;
-  readonly seamNormalStrength: number;
 }
 
 export interface AshfoxWaterSettings {
@@ -78,7 +77,6 @@ export const DEFAULT_ASHFOX_SETTINGS: AshfoxSettings = deepFreeze({
     noiseStrength: 0.25,
     groundContrastMax: 0.14,
     normalStrength: 0.35,
-    seamNormalStrength: 0.6,
   },
   water: { ...WORLD_WATER_DEFAULT_SETTINGS },
   audit: {

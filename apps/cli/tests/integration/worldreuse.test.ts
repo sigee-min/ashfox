@@ -137,6 +137,10 @@ describe('world render reuse', () => {
     }
   });
 
+  it('masks terrain weather, window borders and convex highlights on the GPU', async () => {
+    assert.equal(await capture!.browser.evaluate('WorldTextureTest.verifyTerrainPixels()'), true);
+  });
+
   it('renders opaque sky pixels directly and on all four post tiers', async () => {
     assert.equal(await capture!.browser.evaluate('WorldTextureTest.verifySkyPixels()'), 5);
   });

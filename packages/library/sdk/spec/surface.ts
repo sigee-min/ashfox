@@ -1,5 +1,14 @@
 /** Tier-invariant world surface optics; model authoring palettes remain separate. */
-type WeatheringClass = 'moss' | 'grime' | 'damp' | 'dust' | 'none';
+const mossWeathering = 'moss';
+/** First four entries follow ashfoxWeatherMask channel order. */
+export const WEATHERING_CLASSES = Object.freeze([
+  mossWeathering,
+  'grime',
+  'damp',
+  'dust',
+  'none',
+] as const);
+type WeatheringClass = (typeof WEATHERING_CLASSES)[number];
 export type SurfaceClassSpec<F0 extends number | 'albedo'> = Readonly<{
   /** Linear dielectric F0, or the albedo itself for a conductor. */
   f0: F0;
@@ -24,9 +33,9 @@ const surfaceClass = <F0 extends number | 'albedo'>(
   Object.freeze({ f0, clearcoat, clearcoatRoughness, microRoughnessAmp, weatheringClass });
 
 export const SURFACE_CLASSES = Object.freeze({
-  stone: surfaceClass(0.04, 0, 0.8, 0.1, 'moss'),
+  stone: surfaceClass(0.04, 0, 0.8, 0.1, mossWeathering),
   brick: surfaceClass(0.04, 0, 0.8, 0.1, 'grime'),
-  cobble: surfaceClass(0.04, 0, 0.7, 0.12, 'moss'),
+  cobble: surfaceClass(0.04, 0, 0.7, 0.12, mossWeathering),
   plaster: surfaceClass(0.03, 0, 0.9, 0.06, 'damp'),
   wood: surfaceClass(0.04, 0.05, 0.6, 0.08, 'damp'),
   metal: surfaceClass('albedo', 0.2, 0.3, 0.04, 'grime'),
@@ -42,6 +51,10 @@ type SurfaceTuningSpec = Readonly<{
   macroAlbedoAmp: number;
   macroHueAmp: number;
   macroRoughnessAmp: number;
+  bevelStrength: number;
+  cavityShade: number;
+  grimeSkyLimit: number;
+  weatherResponse: Readonly<Record<WeatheringClass, readonly [number, number, number, number]>>;
   bevelWidthM: number;
   bevelHighlightGain: number;
   borderWidthM: number;
@@ -63,6 +76,17 @@ export const SURFACE_TUNING = Object.freeze({
   macroAlbedoAmp: 0.07,
   macroHueAmp: 0.03,
   macroRoughnessAmp: 0.06,
+  bevelStrength: 0.6,
+  cavityShade: 0.12,
+  grimeSkyLimit: 0.45,
+  // Relative RGB and additive roughness at full coverage.
+  weatherResponse: Object.freeze({
+    [mossWeathering]: [-0.33, 0.12, -0.4, 0.13],
+    grime: [-0.32, -0.34, -0.35, 0.1],
+    damp: [-0.27, -0.24, -0.2, -0.22],
+    dust: [0.24, 0.18, 0.09, 0.12],
+    none: [0, 0, 0, 0],
+  } as const),
   bevelWidthM: 0.035,
   bevelHighlightGain: 0.2,
   borderWidthM: 0.08,

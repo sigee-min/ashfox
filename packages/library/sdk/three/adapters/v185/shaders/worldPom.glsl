@@ -1,7 +1,19 @@
 // @section arr_vert_pars
+#if ASHFOX_FACE_DATA
+#if !defined(ASHFOX_HAS_SKY_ACCESS) && !defined(ASHFOX_HAS_SKY_EXPOSURE)
+attribute vec4 _sky_edge;
+#endif
+#ifndef ASHFOX_HAS_LIGHT_BAKE
+attribute vec4 _light_st;
+#endif
+#endif
 uniform float uAshfoxTerrainUvScale;
 varying vec3 vAshfoxWorldPos;
 varying vec3 vAshfoxWorldNormal;
+#if ASHFOX_FACE_DATA
+flat varying uvec4 vAshfoxKinds;
+varying vec4 vAshfoxFace;
+#endif
 varying vec2 vAshfoxTerrainUv;
 varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
@@ -26,6 +38,16 @@ vec3 ashfoxArrWn = objectNormal;
 vec3 ashfoxWorldN = normalize( mat3( modelMatrix ) * ashfoxArrWn );
 vAshfoxWorldNormal = ashfoxWorldN;
 vAshfoxTerrainUv = uv * uAshfoxTerrainUvScale;
+#if ASHFOX_FACE_DATA
+vec2 bytes = round(_sky_edge.zw * 255.0);
+uint word = uint(dot(bytes, vec2(1.0, 256.0)));
+uvec4 shifts = uvec4(0u, 1u, 2u, 3u) * ASHFOX_EDGE_BITS;
+vAshfoxKinds = (uvec4(word) >> shifts) & ((1u << ASHFOX_EDGE_BITS) - 1u);
+bool contact = any(equal(vAshfoxKinds, uvec4(ASHFOX_GROUND))) || any(equal(vAshfoxKinds, uvec4(ASHFOX_WATER)));
+// 0 = unclassified geometry, 1 = dry face, 2 = contact gradient candidate.
+float faceState = min(_light_st.z, _light_st.w) > 0.0 ? (contact ? 2.0 : 1.0) : 0.0;
+vAshfoxFace = vec4(_light_st.zw, faceState, _sky_edge.y);
+#endif
 #ifdef USE_UV1
   vAshfoxTerrainUv1 = uv1;
 #else
@@ -67,6 +89,10 @@ uniform vec4 uAshfoxSurfaceLayers[ASHFOX_SURFACE_LAYER_CAPACITY];
 uniform vec4 uAshfoxSurfaceClasses[ASHFOX_SURFACE_CLASS_COUNT];
 varying vec3 vAshfoxWorldPos;
 varying vec3 vAshfoxWorldNormal;
+#if ASHFOX_FACE_DATA
+flat varying uvec4 vAshfoxKinds;
+varying vec4 vAshfoxFace;
+#endif
 varying vec2 vAshfoxTerrainUv;
 varying vec2 vAshfoxTerrainUv1;
 varying vec3 vAshfoxTView;
@@ -196,6 +222,32 @@ bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
 float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, float(textureSize(uAshfoxTerrainBaseArr, 0).z - 1));
 int ashfoxLayerIdx = min(int(ashfoxArrLayer), ASHFOX_SURFACE_LAYER_CAPACITY - 1);
 vec4 ashfoxLayerMeta = uAshfoxSurfaceLayers[ashfoxLayerIdx];
+#if ASHFOX_FACE_DATA
+vec4 edgeDist = max(vec4(0.0), vec4(vAshfoxTerrainUv, vAshfoxFace.xy - vAshfoxTerrainUv).xzyw);
+bool hasFace = vAshfoxFace.z >= 0.5;
+uvec4 edgeKinds = hasFace ? vAshfoxKinds : uvec4(ASHFOX_CONTINUE);
+bool nearEdge = any(lessThan(edgeDist, vec4(ASHFOX_EDGE_WIDTH)));
+float ashfoxCavity = nearEdge ? ashfoxEdgeBand(ashfoxNearest(edgeDist, edgeKinds, ASHFOX_CONCAVE), ASHFOX_BORDER_WIDTH) : 0.0;
+#if ASHFOX_BORDERS
+float frame = 1e4;
+if (nearEdge && ashfoxLayerMeta.z >= 0.0) {
+  frame = min(ashfoxNearest(edgeDist, edgeKinds, ASHFOX_OPEN),
+    min(ashfoxNearest(edgeDist, edgeKinds, ASHFOX_MATERIAL), ashfoxNearest(edgeDist, edgeKinds, ASHFOX_CONVEX)));
+}
+if (ashfoxLayerMeta.z >= 0.0 && frame < ASHFOX_BORDER_WIDTH) {
+  ashfoxArrLayer = ashfoxLayerMeta.z;
+  ashfoxLayerIdx = int(ashfoxArrLayer);
+  ashfoxLayerMeta = uAshfoxSurfaceLayers[ashfoxLayerIdx];
+}
+#endif
+#if ASHFOX_BEVEL
+vec3 ashfoxBevel = nearEdge ? ashfoxEdgeBevel(edgeDist, uvec4(equal(edgeKinds, uvec4(ASHFOX_CONVEX)))) : vec3(0.0);
+vec3 ashfoxEdgeTilt = ashfoxTilt(ashfoxBevel.xy);
+#endif
+#if ASHFOX_WEATHERING
+vec4 ashfoxWeather = hasFace ? ashfoxWeatherResponse(edgeDist, edgeKinds, ashfoxCavity, int(ashfoxLayerMeta.y)) : vec4(0.0);
+#endif
+#endif
 vec4 ashfoxClassOptics = uAshfoxSurfaceClasses[int(ashfoxLayerMeta.y)];
 uint ashfoxSurfaceFlags = uint(ashfoxLayerMeta.x);
 // On axial voxel faces the three planar weights are one-hot. Use the
@@ -291,11 +343,20 @@ float ashfoxMicroRough = ashfoxSurfaceDetail.z;
   }
   sampledDiffuseColor.rgb *= (1.0 + ashfoxMacro.x) * vec3(1.0 + ashfoxMacro.y, 1.0, 1.0 - ashfoxMacro.y);
   diffuseColor *= sampledDiffuseColor;
+#if ASHFOX_BEVEL
+  diffuseColor.rgb *= 1.0 + ashfoxBevel.z - ASHFOX_CAVITY_SHADE * ashfoxCavity;
+#endif
+#if ASHFOX_WEATHERING
+  diffuseColor.rgb *= 1.0 + ashfoxWeather.rgb;
+#endif
 #endif
 
 // @section arr_rough_frag
 float roughnessFactor = roughness * ashfoxOrmh.g;
 roughnessFactor += ashfoxMacro.z;
+#if ASHFOX_WEATHERING
+roughnessFactor += ashfoxWeather.a;
+#endif
 #if ASHFOX_SURFACE_DETAIL
   roughnessFactor += ashfoxMicroRough;
 #endif
@@ -350,6 +411,10 @@ if (!ashfoxVaries) {
   }
 #endif
 }
+
+#if ASHFOX_BEVEL
+if (ashfoxBevel.z > 0.0) normal = normalize(normal + ASHFOX_BEVEL_STRENGTH * ashfoxEdgeTilt);
+#endif
 
 // @section arr_direct_pars
 #include <lights_physical_pars_fragment>

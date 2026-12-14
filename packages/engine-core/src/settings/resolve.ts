@@ -63,7 +63,6 @@ export const SETTINGS_DESCRIPTORS: readonly SettingsDescriptor[] = Object.freeze
     numberField(0.02, 0.5),
   ),
   descriptor('blocks.normalStrength', 'ASHFOX_BLOCKS_NORMAL_STRENGTH', numberField(0, 4)),
-  descriptor('blocks.seamNormalStrength', 'ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH', numberField(0, 4)),
   descriptor('water.flowSpeed', 'ASHFOX_WATER_FLOW_SPEED', numberField(0, 10)),
   descriptor('water.clarity', 'ASHFOX_WATER_CLARITY', numberField(0, 1)),
   descriptor('water.waveHeight', 'ASHFOX_WATER_WAVE_HEIGHT', numberField(0, 3)),

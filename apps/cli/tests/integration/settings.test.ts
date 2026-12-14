@@ -204,7 +204,6 @@ const verifyIntegration = (): Snapshot => {
     ASHFOX_BLOCKS_NOISE_STRENGTH: '0.1',
     ASHFOX_BLOCKS_GROUND_CONTRAST_MAX: '0.2',
     ASHFOX_BLOCKS_NORMAL_STRENGTH: '0.5',
-    ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH: '0.8',
     ASHFOX_WATER_FLOW_SPEED: '1.5',
     ASHFOX_WATER_CLARITY: '0.4',
     ASHFOX_WATER_WAVE_HEIGHT: '1.6',
@@ -230,7 +229,6 @@ const verifyIntegration = (): Snapshot => {
       noiseStrength: 0.1,
       groundContrastMax: 0.2,
       normalStrength: 0.5,
-      seamNormalStrength: 0.8,
     },
     water: {
       flowSpeed: 1.5,
