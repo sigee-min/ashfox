@@ -181,6 +181,7 @@
         {
             if (_disposed) return; _disposed = true;
             _lifeModels.Clear();
+            DisposeAmbience();
             DisposeAmbient();
             DisposePlanarWater();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();

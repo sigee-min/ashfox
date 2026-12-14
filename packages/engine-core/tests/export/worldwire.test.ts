@@ -215,7 +215,7 @@ const testSdkProjections = (): void => {
   assert.match(godot.content, /const MANIFEST := \{"schemaVersion":\["const",true,1\]/);
   assert.match(godot.content, /const HEIGHT_BIN := \{"layout":\["const",true,"column_top_u16"\]/);
   assert.match(unity.content, /public static class AshfoxWorldWire/);
-  assert.match(unity.content, /AshfoxWorldWire\.ManifestError\(worldJson\)/);
+  assert.match(unity.content, /AshfoxWorldWire\.ManifestError\(worldJson, out var document\)/);
   assert.match(unity.content, /\("schemaVersion", "const", true, 1d\)/);
   assert.ok(
     unity.content.includes(

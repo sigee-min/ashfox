@@ -1,3 +1,5 @@
+import { encodeGlbContainer } from '../../../src/export/targets/gltf/mesh/glb';
+import { testCamera } from '../worldatmo';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -240,6 +242,77 @@ const checkThreeWaterCompile = (dir: string): void => {
   assert.match(result.stdout, /ASHFOX_WATER_SHADER_OK/, result.stdout + result.stderr);
 };
 
+function audioFixture() {
+  const emitter = {
+    preset: 'river_flow',
+    gainScale: 1,
+    stageMask: 15,
+    enclosure: -1,
+    seed: 'flow',
+  };
+  const layer = {
+    sound: 'sound',
+    gain: 1,
+    innerRadius: 1,
+    outerRadius: 20,
+    stageMask: 15,
+    rainCoupling: 0,
+    windCoupling: 0,
+  };
+  return {
+    emitters: [
+      { ...emitter, shape: 'box', min: [2, -1, -1], max: [3, 1, 1] },
+      {
+        ...emitter,
+        shape: 'polyline',
+        points: [
+          [4, 0, -4],
+          [4, 0, 4],
+        ],
+      },
+    ],
+    enclosures: [
+      {
+        id: 'room',
+        min: [-1, -1, -1],
+        max: [1, 1, 1],
+        space: 'stone_hall',
+        openness: 0,
+        adjacent: [],
+      },
+    ],
+    presets: { river_flow: { layers: [layer] } },
+    beds: [],
+  };
+}
+
+function writeView(dir: string) {
+  const spawn = testCamera(0, { preset: 'street_level' });
+  const { camera } = testCamera(0, { preset: 'portrait_subject', fov: 32, exposure_mode: 'auto' });
+  const ambience = audioFixture();
+  fs.writeFileSync(
+    path.join(dir, 'view.json'),
+    JSON.stringify({ spawn, ambience, fov: camera.fov }),
+  );
+  const doc = {
+    asset: { version: '2.0' },
+    extras: { ashfox: { camera } },
+    scene: 0,
+    scenes: [{ nodes: [] }],
+    nodes: [],
+    meshes: [],
+    materials: [],
+    buffers: [],
+    bufferViews: [],
+    accessors: [],
+  };
+  fs.writeFileSync(path.join(dir, 'camera.glb'), encodeGlbContainer(doc, new Uint8Array()));
+  fs.copyFileSync(
+    path.join(__dirname, '../../../../library/sdk/spec/ambience.vectors.json'),
+    path.join(dir, 'ambience.json'),
+  );
+}
+
 /** Executed adapter path in the existing gamewire CI unit. */
 export const checkNativeWetBinding = (): void => {
   const fixture = wetFixture();
@@ -280,11 +353,18 @@ export const checkNativeWetBinding = (): void => {
       );
     }
     if (framework) {
+      writeView(dir);
       // Compile the complete generated SDK (actual core + v6 adapter), not extracted snippets.
       for (const file of generateRuntimeSdk('unity'))
         if (file.fileName.endsWith('.cs') || file.fileName.endsWith('.shader'))
           fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      for (const name of ['UnityStubs.cs', 'Points.cs', 'RenderGraph.cs', 'Ambient.cs'])
+      for (const name of [
+        'UnityStubs.cs',
+        'Points.cs',
+        'RenderGraph.cs',
+        'Ambient.cs',
+        'CameraAudio.cs',
+      ])
         fs.copyFileSync(path.join(fixtureDir, name), path.join(dir, name));
       fs.writeFileSync(
         path.join(dir, 'Wet.csproj'),

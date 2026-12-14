@@ -93,8 +93,6 @@ const SAMPLE_MANIFEST: RuntimeManifestFixture = {
 };
 
 const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
-
-// 1. Strategy map, deterministic generation, and manifest IDs.
 {
   assert.deepEqual(SDK_TARGETS, ['three', 'unity', 'godot']);
   assert.deepEqual(Object.keys(SDK_GENERATORS), ['three', 'unity', 'godot']);
@@ -114,6 +112,7 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
       'AshfoxVolumeFeature.cs',
       'AshfoxParticles.shader',
       'AshfoxVolume.shader',
+      'AshfoxCamera.shader',
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
       'AshfoxWorldTerrainArray.shader',

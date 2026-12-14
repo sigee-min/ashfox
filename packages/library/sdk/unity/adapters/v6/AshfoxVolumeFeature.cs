@@ -7,17 +7,24 @@ namespace Ashfox.Runtime
 {
     public sealed class AshfoxVolumeFeature : ScriptableRendererFeature
     {
+        // @ashfox:camera-pass
         private VolumePass _pass;
+        private CameraPass _dof, _exposure;
         public override void Create()
         {
             _pass?.Dispose();
+            _dof = new CameraPass(true);
+            _exposure = new CameraPass(false);
             _pass = new VolumePass { renderPassEvent = RenderPassEvent.BeforeRenderingTransparents };
             _pass.ConfigureInput(ScriptableRenderPassInput.Depth);
         }
 
         public override void AddRenderPasses(ScriptableRenderer renderer, ref RenderingData data)
         {
-            if (AshfoxWorldHandle.VolumeWorlds.ContainsKey(data.cameraData.camera)) renderer.EnqueuePass(_pass);
+            if (!AshfoxWorldHandle.VolumeWorlds.TryGetValue(data.cameraData.camera, out var world)) return;
+            if (world.HasVolume) renderer.EnqueuePass(_pass);
+            if (world.HasDof) renderer.EnqueuePass(_dof);
+            if (world.HasLens) renderer.EnqueuePass(_exposure);
         }
         protected override void Dispose(bool disposing) => _pass?.Dispose();
 

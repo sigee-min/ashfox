@@ -229,12 +229,15 @@
         public AshfoxWorldHandle LoadWorldFromJson(string worldJson, string baseDir = "")
         {
             if (_disposed) return null;
-            string wireError = AshfoxWorldWire.ManifestError(worldJson);
+            string wireError = AshfoxWorldWire.ManifestError(worldJson, out var document);
             if (wireError != null) throw new FormatException("World manifest: " + wireError);
             var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(worldJson);
+            if (document.TryGetValue("cameraSpawn", out var spawn))
+                manifest.cameraSpawn.camera = ResolvedCamera.FromSpawn(spawn);
             IndexWorldSpawnPoints(worldJson, manifest);
             AshfoxWorldHandle handle = null;
             handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle));
+            if (document.TryGetValue("ambience", out var ambience)) handle.BindAmbience(this, ambience);
             _worlds.Add(handle);
             return handle;
         }

@@ -201,6 +201,7 @@ const unityAtmoConstLines = (): readonly string[] => {
       (id) => `            case "${id}": return ${cFloat(computeStageEmissiveGain(id))};`,
     ),
     '            default: throw new ArgumentOutOfRangeException(nameof(stage)); } }',
+    `        internal const int MaxDofTaps = ${Math.max(...Object.values(tiers).map((t) => t.dofTaps))};`,
     `        public const int MaxHalos = ${Math.max(...Object.values(tiers).map((t) => t.haloLightsMax))};\n        public const int MaxCubes = ${Math.max(...Object.values(tiers).map((tier) => tier.shadowedPointLights))}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
     `        public const float ShadowNear = ${cFloat(POINT_SHADOW_NEAR_M)}, PomFadeStartM = ${cFloat(T.pomFadeStartM)};`,
   ];
