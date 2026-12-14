@@ -70,10 +70,10 @@ class AshfoxWorldWire:
 		if typeof(v) != TYPE_DICTIONARY:
 			return "%s must be an object" % label
 		if closed:
-			for key in v.keys():
+			for key in v:
 				if not wire.has(key):
 					return "%s has unknown field '%s'" % [label, key]
-		for key in wire.keys():
+		for key in wire:
 			var rule: Array = wire[key]
 			if not v.has(key):
 				if rule[1]:

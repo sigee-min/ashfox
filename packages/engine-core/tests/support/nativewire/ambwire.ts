@@ -1,20 +1,25 @@
 import { bindings, transpileClass } from './godot';
 import { executeWire, maskLiterals } from './source';
 
+const translate = (name: string, body: string) => {
+  const masked = maskLiterals(body.replace(/^\t*#.*$/gm, ''));
+  return masked.restore(transpileClass(name, masked.code.split('\n')));
+};
+
+export const worldRecords = (source: string) =>
+  translate(
+    'AshfoxWorldWire',
+    source.split('class AshfoxWorldWire:')[1]!.split('\tstatic func _chunks_error')[0]!,
+  );
+
 // Exercise the emitted section reader and its real record primitives in the audited dialect.
 export function ambienceValidator(source: string) {
-  const world = source.split('class AshfoxWorldWire:')[1]!.split('\tstatic func _chunks_error')[0]!;
   const ambience = source
     .split('class AshfoxAmbienceWire:')[1]!
-    .replace('for key in presets:', 'for key in presets.keys():')
     .replace('plane is Array', 'isArray(plane)')
     .replace(/(\w+)\.sort_custom\(func\(a, b\): return (.+)\)/, 'order($1, (a, b) => $2)');
-  const translate = (name: string, body: string) => {
-    const masked = maskLiterals(body.replace(/^\t*#.*$/gm, ''));
-    return masked.restore(transpileClass(name, masked.code.split('\n')));
-  };
   const code = [
-    translate('AshfoxWorldWire', world),
+    worldRecords(source),
     translate('AshfoxAmbienceWire', ambience).replace(
       'function _boxes_overlap(a, b) {',
       'function _boxes_overlap(a, b) { countBox();',
