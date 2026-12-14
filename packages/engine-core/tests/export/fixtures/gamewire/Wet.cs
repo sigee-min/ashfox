@@ -193,8 +193,13 @@ var chunkA=Register(worldA);var chunkB=Register(worldB);
 worldA.SetTimeStage("noon");
 worldB.SetTimeStage("golden_hour");
 Check(sharedWater.GetFloat("_AshfoxHasSkyExposure")==0 && sharedCascade.GetFloat("_AshfoxHasSkyExposure")==0,"imported water remains unmodified");
-worldA.SetWetness(rainIntensity:.8f,surfaceWetness:.9f,puddleCoverage:.6f,reflectionTier:"ssr");
-worldB.SetWetness(rainIntensity:.2f,surfaceWetness:.3f,puddleCoverage:.1f,reflectionTier:"off");
+worldA.SetWetness(rainIntensity:.8f,surfaceWetness:.9f,puddleCoverage:.6f);
+worldA.SetQuality("high");
+worldB.SetWetness(rainIntensity:.2f,surfaceWetness:.3f,puddleCoverage:.1f);
+worldB.SetQuality("mobile");
+Check(worldA.SsrTier.ssrScale == 0.5f, "high uses half-resolution SSR");
+Check(worldB.SsrTier.ssrScale == 0f, "mobile disables SSR");
+Check(worldA.SsrTier.ssrScale != worldB.SsrTier.ssrScale, "independent world SSR scales");
 worldA.UpdateWetness(.5f);
 worldB.UpdateWetness(.1f);
 var near=new GameObject("near").AddComponent<Camera>();
@@ -225,7 +230,7 @@ float[] Draw(AshfoxWorldHandle worldAOrB,bool both,Camera supplied=null)
             ((Vector4)zenith).Equals(draw.Properties["_AshfoxPuddleZenithColor"]), "owning-world puddle zenith on actual draw");
         Check(ColorUtility.TryParseHtmlString(sky.horizonColor, out var horizon) &&
             ((Vector4)horizon).Equals(draw.Properties["_AshfoxPuddleHorizonColor"]), "owning-world puddle horizon on actual draw");
-        Check((float)draw.Properties["uAshfoxReflectionTier"]==(owner==worldA?2f:0f),"owning-world reflection tier");
+        Check(owner.SsrTier.ssrScale == (owner == worldA ? 0.5f : 0f), "owning-world SSR scale");
         Check((float)draw.Properties["uAshfoxRippleTime"]==(owner==worldA?.5f:.1f),"owning-world ripple phase");
         var exposures=(float[])draw.Properties["_AshfoxScatterSkyExposure"];
         for(int i=0;i<draw.Matrices.Length;i++)

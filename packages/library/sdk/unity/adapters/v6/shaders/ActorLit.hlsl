@@ -60,11 +60,11 @@
                 half4 packed = tex2D(_BumpMap, uv);
                 half3 tangentNormal = _ActorGltfPbr > 0.5 ? UnpackNormalRGB(packed, _BumpScale) : UnpackNormalScale(packed, _BumpScale);
                 if (dot(i.tangent.xyz, i.tangent.xyz) < 1e-6) return n;
-            float3 t = normalize(i.tangent.xyz);
+                float3 t = normalize(i.tangent.xyz);
                 return normalize(TransformTangentToWorld(tangentNormal, half3x3(t, cross(n,t)*i.tangent.w, n)));
             }
 
-            half4 shade(Pixel i, bool receiver)
+            void PrepareLit(Pixel i, out InputData data, out SurfaceData surface)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 half4 c = Base(i);
@@ -82,8 +82,7 @@
                 float puddle = actor ? 0 : ashfoxWetPuddleMask(wet,uAshfoxPuddleCoverage,ashfoxValueNoise(i.worldPos.xz * 0.35),n.y);
                 ashfoxApplyWetnessPbr(albedo,rough,n,wet,puddle,(1-metallic)*0.75,
                     float4(ASHFOX_WET_POROSITY_DARKEN,ASHFOX_WET_ROUGHNESS_DROP,ASHFOX_WET_MIN_ROUGHNESS,ASHFOX_WET_NORMAL_FLATTEN));
-                if (receiver) return float4(n, ashfoxSsrReceiverWeight(rough, n.y));
-                InputData data = (InputData)0;
+                data = (InputData)0;
                 data.positionWS = i.worldPos;
                 data.positionCS = i.pos;
                 data.normalWS = n;
@@ -93,7 +92,7 @@
                 data.vertexLighting = i.vertexLights;
                 data.bakedGI = SampleSH(n) * (actor && _BakedStructure < 0.5 ? 1 : i.bake.rgb);
                 data.shadowMask = 1;
-                SurfaceData surface = (SurfaceData)0;
+                surface = (SurfaceData)0;
                 surface.albedo = albedo;
                 surface.alpha = c.a;
                 surface.metallic = metallic;
@@ -102,9 +101,6 @@
                 surface.occlusion = lerp(1, gltf ? ao.r : ao.g, _OcclusionStrength);
                 surface.emission = tex2D(_EmissionMap, ActorTextureUv(i.uv, _EmissionMap_ST, _EmissionMap_ActorUv)).rgb * _EmissionColor.rgb;
                 if (!actor || _BakedStructure > 0.5) surface.emission += i.bake.a * _AshfoxBlockLight.rgb;
-                half4 lit = UniversalFragmentPBR(data, surface);
-                if (_ActorPremultiply > 0.5) lit.rgb *= lit.a;
-                return lit;
             }
         ENDHLSL
         Pass
@@ -125,7 +121,15 @@
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _FORWARD_PLUS
 
-            half4 LitFragment(Pixel i) : SV_Target { return shade(i, false); }
+            half4 LitFragment(Pixel i) : SV_Target
+            {
+                InputData data;
+                SurfaceData surface;
+                PrepareLit(i, data, surface);
+                half4 lit = UniversalFragmentPBR(data, surface);
+                if (_ActorPremultiply > 0.5) lit.rgb *= lit.a;
+                return lit;
+            }
             ENDHLSL
         }
         Pass
@@ -141,7 +145,10 @@
             #pragma multi_compile_instancing
             float4 Receiver(Pixel i) : SV_Target
             {
-                return shade(i, true);
+                InputData data;
+                SurfaceData surface;
+                PrepareLit(i, data, surface);
+                return float4(data.normalWS, ashfoxSsrReceiverWeight(1 - surface.smoothness, data.normalWS.y));
             }
             ENDHLSL
         }

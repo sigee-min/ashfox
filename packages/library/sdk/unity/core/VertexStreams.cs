@@ -153,8 +153,8 @@
             if (gltfMesh.primitives[0]?.attributes?._WATER_MOTION >= 0)
             {
                 BindWaterMotion(mesh, gltfMesh, doc, glb, binOffset, binLength);
-                var meta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
-                meta.waterBodies = Array.ConvertAll(gltfMesh.primitives, prim =>
+                var waterMeta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+                waterMeta.waterBodies = Array.ConvertAll(gltfMesh.primitives, prim =>
                     prim.material >= 0 && prim.material < doc.materials.Length
                         ? doc.materials[prim.material]?.extras?.ashfoxWater?.bodyIndex ?? 0 : 0);
             }
