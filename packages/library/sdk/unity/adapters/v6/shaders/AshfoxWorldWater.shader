@@ -851,8 +851,6 @@ Shader "Ashfox/WorldWater"
                     float3 uwFinal = lerp(float3(ASHFOX_UW_TINT_RGB), uwSurfCol, uwAtten);
                     col = lerp(col, uwFinal, _UnderwaterFactor);
                     alpha = lerp(alpha, lerp(0.94, 0.52, winMask), _UnderwaterFactor);
-                } else {
-                    col = lerp(col, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 }
 
                 col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);

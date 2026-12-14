@@ -78,16 +78,21 @@ const ENGINE_KERNEL_CALLS: Record<(typeof WATER_SHADERS)[number][1], readonly st
 };
 
 // Evaluate the actual fade statements with fixed above- and below-water endpoints.
-const checkWaterFade = (source: string): void => {
+const checkWaterFade = (source: string, rel: string): void => {
   const glsl = source.replaceAll('lerp(', 'mix(').replaceAll('i.vAshfoxAerial', 'vAshfoxAerial');
+  assert.equal(
+    glsl.match(/\bmix\s*\(\s*col\s*,\s*vAshfoxAerial\.rgb\b/g)?.length,
+    1,
+    `${rel} must apply aerial haze exactly once`,
+  );
   const fade =
-    /(col = mix\(col, vAshfoxAerial\.rgb, vAshfoxAerial\.a\);)\s+(if \((\w+) > 0\.0\) \{)[^{}]+?(col = mix\(col, uwFinal, \3\);)/.exec(
+    /(col = mix\(col, vAshfoxAerial\.rgb, vAshfoxAerial\.a\);)\s+(if \((\w+) > 0\.0\) \{)[^{}]+?(col = mix\(col, uwFinal, \3\);)[^{}]*(\})(?!\s*else\b)/.exec(
       glsl,
     );
   assert.ok(fade, 'aerial perspective precedes the underwater blend');
   const kernel = `vec3 fade(vec3 col, vec4 vAshfoxAerial, vec3 uwFinal, float ${fade[3]}) {
     ${fade[1]}
-    ${fade[2]} ${fade[4]} }
+    ${fade[2]} ${fade[4]} ${fade[5]}
     return col;
   }`;
   for (const haze of [0.25, 0.96]) {
@@ -142,7 +147,7 @@ for (const [rel, dialect] of WATER_SHADERS) {
     /\/\/ @ashfox:generated-start (\w+)[\s\S]*?\/\/ @ashfox:generated-end \1/g,
     '',
   );
-  checkWaterFade(authored);
+  checkWaterFade(authored, rel);
   assert.doesNotMatch(src, /\bashfoxSoftShoulderCap\b/);
   assert.doesNotMatch(
     authored,
