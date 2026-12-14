@@ -28,6 +28,20 @@ export interface DeclarationDiagnostic extends DiagnosticDetails {
   readonly message: string;
   readonly span: LineTableSpan;
 }
+export interface DeclFailure {
+  (
+    code: string,
+    summary: undefined,
+    span: LineTableSpan,
+    details: DiagnosticDetails & Required<Pick<DiagnosticDetails, 'expected' | 'actual'>>,
+  ): DeclarationDiagnostic;
+  (
+    code: string,
+    summary: string,
+    span: LineTableSpan,
+    details?: DiagnosticDetails,
+  ): DeclarationDiagnostic;
+}
 export type ChoiceVocabulary = (
   names: readonly string[],
   type: string,

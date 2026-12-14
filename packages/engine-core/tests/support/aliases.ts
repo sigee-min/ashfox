@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   createDeclarationImports,
+  declFailure,
   literalExpression,
   readDeclaration,
 } from '@ashfox/internal-contracts';
@@ -92,6 +93,24 @@ export const checkAliasSuggestions = (parse: Parse) => {
 const scope = createDeclarationImports();
 for (let i = 0; i < 2000; i++) scope.add('unrelated_alias_' + i);
 const { span } = literalExpression('');
+{
+  const code = 'design.invalid-declaration';
+  const expected = { type: 'schema', allowed: [] };
+  const actual = 'missing';
+  const generated = declFailure(code, undefined, span, { expected, actual });
+  const parsed = readDeclaration(actual, { span, entries: [] }, { schemas: {}, imports: scope });
+  assert.deepEqual(parsed.diagnostics, [generated]);
+  assert.equal(generated.message, 'Expected schema, got missing.');
+  assert.equal(declFailure(code, 'Unknown schema.', span).message, 'Unknown schema.');
+  void (() => {
+    // @ts-expect-error Generated summaries require details.
+    declFailure(code, undefined, span);
+    // @ts-expect-error Missing expectation.
+    declFailure(code, undefined, span, { actual });
+    // @ts-expect-error Missing actual value.
+    declFailure(code, undefined, span, { expected });
+  });
+}
 const type = { kind: 'list', of: { kind: 'ref', target: 'export' }, maxItems: 64 } as const;
 const schema = {
   id: 'preset',
