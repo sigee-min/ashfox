@@ -121,3 +121,22 @@ const initDocsSearch = () => {
 };
 
 initDocsSearch();
+
+// Keep fitting tables out of the tab sequence as layout and font metrics change.
+const initTableScroll = () => {
+  if (typeof ResizeObserver === 'undefined') return;
+  const tableFrames = document.querySelectorAll('.doc-table-scroll');
+  if (!tableFrames.length) return;
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const frame = target.closest('.doc-table-scroll');
+      frame.tabIndex = frame.scrollWidth > frame.clientWidth ? 0 : -1;
+    }
+  });
+  for (const frame of tableFrames) {
+    observer.observe(frame);
+    observer.observe(frame.firstElementChild);
+  }
+};
+
+initTableScroll();

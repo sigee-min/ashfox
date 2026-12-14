@@ -27,6 +27,11 @@ export const BROWSER_CASES = [
     false,
     `${route}?asset=tideline_heron`,
   ]),
+  ...['/docs/language/reference/', '/docs/guides/game-assets/'].flatMap((route) => [
+    ['docs-tables', 320, false, false, route],
+    ['docs-tables', 320, false, false, `/ko${route}`],
+    ['docs-tables', 1440, false, false, route],
+  ]),
   ...['/docs/guides/install/', '/ko/docs/guides/install/'].flatMap((route) =>
     [320, 390, 780, 781, 1440].map((width) => ['docs', width, false, false, route]),
   ),

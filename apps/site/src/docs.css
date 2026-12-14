@@ -261,10 +261,14 @@
   background: var(--bg-l3);
 }
 
+.doc-table-scroll {
+  margin: 24px 0;
+  overflow-x: auto;
+}
+
 .doc-article table {
   width: 100%;
   border-collapse: collapse;
-  margin: 24px 0;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
