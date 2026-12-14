@@ -7,7 +7,7 @@ const sdks = generateAllRuntimeSdks(ASSET_IDS);
 const cs = sdks.unity.find((f) => f.fileName === 'AshfoxRuntime.cs')!.content;
 const gd = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
 
-// 1. Unity v6: 100% SRP Batcher & GPU Instancing + tiered URP CSM + 512px frustum-gated reflection
+// 1. Unity v6: 100% SRP Batcher & GPU Instancing + tiered URP CSM + tiered SSR
 assert.equal(cs.includes('SetPropertyBlock'), false, 'Unity must have 0 SetPropertyBlock calls');
 assert.equal(cs.includes('GetPropertyBlock'), false, 'Unity must have 0 GetPropertyBlock calls');
 assert.equal(cs.includes('_floraPropBlock'), false, 'Unity must delete _floraPropBlock');
@@ -25,11 +25,9 @@ assert.deepEqual(
     'WriteMember(asset, "shadowDistance", (float)_tier.csmMaxFar);',
   ],
 );
-assert.match(cs, /reflMaxResolutionPx\s*=\s*AshfoxWorldBatch\.ReflMaxResolutionPx/);
-assert.match(cs, /ReflMaxResolutionPx\s*=\s*512;/);
-assert.match(cs, /GeometryUtility\.TestPlanesAABB\(/);
-assert.match(cs, /QualitySettings\.lodBias\s*=/);
-assert.match(cs, /QualitySettings\.maximumLODLevel\s*=/);
+
+assert.doesNotMatch(cs, /ReflMaxResolutionPx|QualitySettings\.(?:lodBias|maximumLODLevel)\s*=/);
+assert.match(cs, /_tier\.ssrScale > 0/);
 
 // 2. Unity v6: Universal LOD0/1/2 LODGroup + ShadowCastingMode.Off + 24m interior cull + Cloud LUT
 assert.match(cs, /RingMetresPerBlockM\s*=\s*40f/);

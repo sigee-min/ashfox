@@ -287,6 +287,10 @@ assert.equal(
   false,
   'Godot multi-surface scatter deduplicates per surface without overwriting mi.material_override',
 );
+assert.match(
+  sdkFile('unity', 'AshfoxWorldWater.shader'),
+  /waterScenePosition\([^)]*\)\s*\{\s*float2 ndc = uv \* 2\.0 - 1\.0;\s*#if defined\(UNITY_REVERSED_Z\)\s*rawDepth = 1\.0 - rawDepth;\s*#endif\s*rawDepth = rawDepth \* 2\.0 - 1\.0;\s*float4 view = mul\(unity_CameraInvProjection, float4\(ndc, rawDepth, 1\.0\)\)/,
+);
 assert.match(csRuntime, /StampWaterMeshToGrid[\s\S]*mesh\.vertices/);
 assert.equal(csRuntime.includes('StampWaterBoundsToGrid'), false);
 assert.match(gdRuntime, /_stamp_water_mesh[\s\S]*Mesh\.ARRAY_VERTEX/);

@@ -115,6 +115,7 @@
         // Bind unmodified glTF flow, bypassing texture-coordinate V inversion.
         private static void BindWaterMotion(Mesh mesh, AshfoxGltfMesh source, AshfoxGltfNodeDocument doc, byte[] glb, int offset, int length)
         {
+            var impacts = new List<Vector2>(mesh.vertexCount);
             var waves = new List<Vector4>(mesh.vertexCount);
             var motion = new List<Vector4>(mesh.vertexCount);
             foreach (var prim in source.primitives)
@@ -128,6 +129,7 @@
                     throw new FormatException("Invalid world water streams.");
                 for (int i = 0; i < depth.Length; i++)
                 {
+                    impacts.Add(new Vector2(mask[i*3+2], 0));
                     waves.Add(new Vector4(flow[i*2], flow[i*2+1], depth[i], look[i*3+2]));
                     motion.Add(new Vector4(look[i*3], look[i*3+1], mask[i*3], mask[i*3+1]));
                 }
@@ -135,6 +137,7 @@
             if (waves.Count != mesh.vertexCount) throw new FormatException("Water mesh vertex count mismatch.");
             mesh.SetUVs(3, waves);
             mesh.SetUVs(4, motion);
+            mesh.SetUVs(6, impacts);
         }
 
         private static bool BindSkyExposureOnTransform(Transform tr, AshfoxGltfNodeDocument doc, byte[] glb, int binOffset, int binLength, int meshIdx)
@@ -148,7 +151,13 @@
             int totalVerts = mesh.vertexCount;
             if (totalVerts <= 0) return false;
             if (gltfMesh.primitives[0]?.attributes?._WATER_MOTION >= 0)
+            {
                 BindWaterMotion(mesh, gltfMesh, doc, glb, binOffset, binLength);
+                var waterMeta = tr.GetComponent<AshfoxNodeMeta>() ?? tr.gameObject.AddComponent<AshfoxNodeMeta>();
+                waterMeta.waterBodies = Array.ConvertAll(gltfMesh.primitives, prim =>
+                    prim.material >= 0 && prim.material < doc.materials.Length
+                        ? doc.materials[prim.material]?.extras?.ashfoxWater?.bodyIndex ?? 0 : 0);
+            }
             int vertexOffset = 0;
             var bake = new List<Vector4>();
             var parts = new List<(int vertexCount, float[] exposure)>();

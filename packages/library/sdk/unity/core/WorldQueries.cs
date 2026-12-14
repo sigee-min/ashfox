@@ -22,7 +22,6 @@
             if (entry.colliderHost != null) UnityEngine.Object.Destroy(entry.colliderHost);
             if (entry.td != null) UnityEngine.Object.Destroy(entry.td);
             if (entry.go != null) UnityEngine.Object.Destroy(entry.go);
-            _hasCachedRefl = false;
             return true;
         }
         public List<AshfoxWorldChunkMeta> ChunksInRadius(Vector3 pos, float viewRadius = 160f)
@@ -183,7 +182,7 @@
             _lifeModels.Clear();
             DisposeAmbience();
             DisposeAmbient();
-            DisposePlanarWater();
+            RestoreWaterFog();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });
             _sharedChunkMaterials.Clear();

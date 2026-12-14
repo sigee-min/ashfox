@@ -100,6 +100,8 @@ v1의 `limb`에 `mid`와 `end_radius`를 지정하면 휘면서 가늘어지는 
 
 ## Unity C# 연동
 
+생성된 `AshfoxVolumeFeature`를 Unity 6 URP 렌더러에 추가하고 `AshfoxSsr.shader`를 빌드에 포함합니다. 카메라의 깊이 텍스처와 불투명 텍스처를 활성화합니다. SDK는 GLB의 각 수면을 매니페스트의 해당 물 레코드에 연결합니다. `SetQuality`로 반사 품질을 선택합니다. `Mobile` 품질 단계에서는 화면 공간 반사가 비활성화됩니다.
+
 ```csharp
 using Ashfox.Runtime;
 using UnityEngine;

@@ -113,6 +113,7 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
       'AshfoxParticles.shader',
       'AshfoxVolume.shader',
       'AshfoxCamera.shader',
+      'AshfoxSsr.shader',
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
       'AshfoxWorldTerrainArray.shader',

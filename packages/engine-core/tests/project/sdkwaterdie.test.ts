@@ -222,11 +222,11 @@ const run = async (): Promise<void> => {
   assert.match(csWaterShader, /_GodRayStrength/);
   assert.match(csWaterShader, /_UnderwaterClarity/);
   assert.match(csWaterShader, /TEXCOORD1/);
-  assert.match(csWaterShader, /ashfoxGgxToksvigSpec\(NSparkle, V, L, ASHFOX_WATER_ROUGHNESS/);
-  assert.match(csWaterShader, /sampleFlowNormals/);
-  assert.match(csWaterShader, /rapidsFoam/);
-  assert.match(csWaterShader, /_ShallowColor\.rgb/);
-  assert.match(csWaterShader, /_DeepColor\.rgb/);
+  assert.match(csWaterShader, /ashfoxGgxToksvigSpec\(N, V, L, _Roughness/);
+  assert.match(csWaterShader, /waterNormal/);
+  assert.match(csWaterShader, /ashfoxWaterFoam/);
+  assert.match(csWaterShader, /_ScatterAlbedo\.rgb/);
+  assert.match(csWaterShader, /_ShoreExtinction\.rgb/);
   assert.match(csWaterShader, /ashfoxWaterSunCaustics\(/);
 
   const godotFiles = generateRuntimeSdk(

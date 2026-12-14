@@ -3,7 +3,11 @@ import {
   CAMERA_EXPOSURE_WIRE,
   CAMERA_LENS_LIMITS,
 } from '../../../../library/sdk/spec/camera';
-import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/spec/worldManifest';
+import {
+  WORLD_WATER_WIRE,
+  WORLD_SPAWN_WIRE,
+  WORLD_PREVIEW_WIRE,
+} from '../../../../library/sdk/spec/worldManifest';
 import { wireRequired } from '../../../../library/sdk/spec/wire';
 import {
   WORLD_AMBIENT_EMITTER_WIRE,
@@ -151,5 +155,11 @@ export const buildUnityWire = (): string =>
           .join(' ') +
         ' }',
       'CameraWire.cs',
+    ),
+    injectRequiredMarker(
+      readSdkCoreFile('unity', 'Water.cs'),
+      '        // @ashfox:water-rules',
+      buildUnityWireRules(tableRows({ Water: WORLD_WATER_WIRE })),
+      'Water.cs',
     ),
   ].join('\n');

@@ -264,8 +264,8 @@ const ASSET_IDS = ['world.demo'];
       `${rel} missing multi_compile_instancing`,
     );
     if (rel === 'AshfoxWorldTerrainArray.shader') {
-      assert.equal((src.match(/CBUFFER_START\(UnityPerMaterial\)/g) ?? []).length, 2);
-      assert.equal((src.match(/#pragma multi_compile_instancing/g) ?? []).length, 2);
+      assert.equal((src.match(/CBUFFER_START\(UnityPerMaterial\)/g) ?? []).length, 1);
+      assert.equal((src.match(/#pragma multi_compile_instancing/g) ?? []).length, 3);
     }
   }
   const csFoliage = sdks.unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content;

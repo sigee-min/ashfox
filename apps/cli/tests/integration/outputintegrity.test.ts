@@ -317,7 +317,6 @@ const exerciseOutputCleanup = async (base: Snapshot): Promise<void> => {
   assertReleased();
   await withOutputLocks(snapshot, async () => assertHeld());
   assertReleased();
-
   // Fail cleanup in two directories, including the first release in reverse lock order.
   const failures = [new Error('release c failed'), new Error('release b failed')];
   const injected: Error[] = [];
@@ -388,6 +387,7 @@ const main = async (): Promise<void> => {
     'AshfoxParticles.shader',
     'AshfoxPointDepth.shader',
     'AshfoxRuntime.cs',
+    'AshfoxSsr.shader',
     'AshfoxVolume.shader',
     'AshfoxVolumeFeature.cs',
     ...['FoliageMask', 'Grade', 'LeafBlock', 'Sky', 'TerrainArray', 'Water'].map(

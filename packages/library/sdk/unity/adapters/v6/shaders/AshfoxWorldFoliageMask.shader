@@ -14,15 +14,8 @@ Shader "Ashfox/WorldFoliageMask"
         Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
         Cull Off
         AlphaToMask On
-        Pass
-        {
-            Tags { "LightMode"="ForwardBase" }
-            HLSLPROGRAM
-            #pragma target 3.0
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma multi_compile_instancing
-            #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
+        HLSLINCLUDE
+            // @ashfox:ssr-receiver
             #include "UnityCG.cginc"
             #include "AutoLight.cginc"
             // @ashfox:tuning
@@ -56,7 +49,6 @@ Shader "Ashfox/WorldFoliageMask"
             float uAshfoxSurfaceWetness;
             float uAshfoxPuddleCoverage;
             float uAshfoxRippleTime;
-            float uAshfoxReflectionTier;
 
             // @ashfox:generated-start noise
             // Generated from packages/library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
@@ -278,7 +270,7 @@ Shader "Ashfox/WorldFoliageMask"
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            float4 shade(v2f i, bool receiver)
             {
                 if (i.vFloraFade <= 0.002) discard;
                 fixed4 col = ashfoxFoliageSample(i.uv) * i.color;
@@ -287,9 +279,9 @@ Shader "Ashfox/WorldFoliageMask"
                 float3 viewDirW = normalize(i.vViewDir);
                 float3 n = normalize(i.worldNorm);
                 float wetMask = ashfoxWetSkyMask(i.vSkyExposure, uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+                float wetRough = 0.92;
                 if (wetMask > 0.0)
                 {
-                    float wetRough = 0.92;
                     ashfoxApplyWetnessPbr(
                         col.rgb,
                         wetRough,
@@ -300,6 +292,7 @@ Shader "Ashfox/WorldFoliageMask"
                         float4(ASHFOX_WET_POROSITY_DARKEN, ASHFOX_WET_ROUGHNESS_DROP, ASHFOX_WET_MIN_ROUGHNESS, ASHFOX_WET_NORMAL_FLATTEN)
                     );
                 }
+                if (receiver) return float4(n, ashfoxSsrReceiverWeight(wetRough, n.y));
                 float ndl = saturate(dot(n, sunDir) * 0.5 + 0.5);
                 float hemiUp = 0.5 + 0.5 * n.y;
                 float3 sssHalf = normalize(sunDir + n * 0.45);
@@ -313,6 +306,34 @@ Shader "Ashfox/WorldFoliageMask"
                 float3 lit = col.rgb * (ambient + direct * SHADOW_ATTENUATION(i));
                 lit = lerp(lit, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return fixed4(lit, col.a);
+            }
+            fixed4 frag(v2f i) : SV_Target { return shade(i, false); }
+        ENDHLSL
+        Pass
+        {
+            Tags { "LightMode"="ForwardBase" }
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fwdbase nolightmap nodirlightmap nodynlightmap novertexlight
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode"="DepthNormals" }
+            ZWrite On
+            AlphaToMask Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment Receiver
+            #pragma multi_compile_instancing
+            float4 Receiver(v2f i) : SV_Target
+            {
+                return shade(i, true);
             }
             ENDHLSL
         }

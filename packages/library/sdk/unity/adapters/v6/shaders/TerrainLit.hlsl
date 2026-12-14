@@ -164,7 +164,7 @@
                 return direct + indirect;
             }
 
-            half4 frag(v2f i) : SV_Target
+            half4 shade(v2f i, bool receiver)
             {
                 float layer = clamp(floor(i.uv1.y * 255.0 + 0.5), 0.0, 255.0);
                 float dist = sqrt(dot(i.tView,i.tView));
@@ -226,6 +226,7 @@
                         float f2 = f1 * f1;
                         float sheen = ashfoxWetVerticalSheen(rainWet, upFacing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
                         wetRough = clamp(wetRough - sheen * 0.25, ASHFOX_WET_MIN_ROUGHNESS, 1.0);
+                        if (receiver) return float4(wetN, ashfoxSsrReceiverWeight(wetRough, wetN.y));
                         float wetSmooth = 1.0 - wetRough;
                         float a2 = max(wetRough * wetRough, 0.0064);
                         float3 sunDirW = _AshfoxSunDir.xyz;
@@ -233,7 +234,6 @@
                         float dDenom = ndh * ndh * (a2 - 1.0) + 1.0;
                         float wetSpec = min(2.0, (a2 / max(3.14159265 * dDenom * dDenom, 0.0005)) * 0.14) * max(wetMask, puddleMask);
                         col.rgb += _AshfoxSunColor.rgb * wetSpec;
-                        if (uAshfoxReflectionTier > 0.5)
                         {
                             float3 reflDir = reflect(-wetV, wetN);
                             float3 envTint = lerp(_AshfoxHorizonColor.rgb, _AshfoxZenithColor.rgb, sqrt(saturate(reflDir.y)));
@@ -242,6 +242,13 @@
                         }
                     }
                 }
+                if (receiver)
+                {
+                    float3 n = normalize(i.worldNorm);
+                    return float4(n, ashfoxSsrReceiverWeight(clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98), n.y));
+                }
                 col.rgb = lerp(col.rgb, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 return col;
             }
+
+            half4 frag(v2f i) : SV_Target { return shade(i, false); }

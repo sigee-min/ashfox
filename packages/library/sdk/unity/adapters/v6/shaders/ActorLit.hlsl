@@ -51,6 +51,57 @@
             if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
             return c;
         }
+            // @ashfox:ssr-receiver
+            float3 LitNormal(Pixel i)
+            {
+                float3 n = normalize(i.normal);
+                if (_ActorMaterial > 0.5 && _ActorHasNormalMap < 0.5) return n;
+                float2 uv = ActorTextureUv(i.uv, _BumpMap_ST, _BumpMap_ActorUv);
+                half4 packed = tex2D(_BumpMap, uv);
+                half3 tangentNormal = _ActorGltfPbr > 0.5 ? UnpackNormalRGB(packed, _BumpScale) : UnpackNormalScale(packed, _BumpScale);
+                if (dot(i.tangent.xyz, i.tangent.xyz) < 1e-6) return n;
+                float3 t = normalize(i.tangent.xyz);
+                return normalize(TransformTangentToWorld(tangentNormal, half3x3(t, cross(n,t)*i.tangent.w, n)));
+            }
+
+            void PrepareLit(Pixel i, out InputData data, out SurfaceData surface)
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                half4 c = Base(i);
+                bool actor = _ActorMaterial > 0.5;
+                bool gltf = _ActorGltfPbr > 0.5;
+                float2 mr = ActorTextureUv(i.uv, _MetallicGlossMap_ST, _MetallicGlossMap_ActorUv);
+                half4 mg = !actor || _ActorHasMetallicMap > 0.5 ? tex2D(_MetallicGlossMap, mr) : 1;
+                if (actor && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
+                float metallic = (gltf ? mg.b : mg.r) * _Metallic;
+                float rough = gltf ? mg.g * _ActorRoughness : 1 - mg.a * _Glossiness;
+                float3 albedo = c.rgb;
+                float3 n = LitNormal(i);
+                float exposure = actor ? _AshfoxEntitySkyExposure : UNITY_ACCESS_INSTANCED_PROP(AshfoxScatter, _AshfoxScatterSkyExposure);
+                float wet = ashfoxWetSkyMask(exposure < 0 ? 1 : exposure, actor ? _AshfoxEntitySurfaceWetness : uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
+                float puddle = actor ? 0 : ashfoxWetPuddleMask(wet,uAshfoxPuddleCoverage,ashfoxValueNoise(i.worldPos.xz * 0.35),n.y);
+                ashfoxApplyWetnessPbr(albedo,rough,n,wet,puddle,(1-metallic)*0.75,
+                    float4(ASHFOX_WET_POROSITY_DARKEN,ASHFOX_WET_ROUGHNESS_DROP,ASHFOX_WET_MIN_ROUGHNESS,ASHFOX_WET_NORMAL_FLATTEN));
+                data = (InputData)0;
+                data.positionWS = i.worldPos;
+                data.positionCS = i.pos;
+                data.normalWS = n;
+                data.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.worldPos);
+                data.shadowCoord = TransformWorldToShadowCoord(i.worldPos);
+                data.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.pos);
+                data.vertexLighting = i.vertexLights;
+                data.bakedGI = SampleSH(n) * (actor && _BakedStructure < 0.5 ? 1 : i.bake.rgb);
+                data.shadowMask = 1;
+                surface = (SurfaceData)0;
+                surface.albedo = albedo;
+                surface.alpha = c.a;
+                surface.metallic = metallic;
+                surface.smoothness = saturate(1-rough);
+                half4 ao = tex2D(_OcclusionMap, ActorTextureUv(i.uv, _OcclusionMap_ST, _OcclusionMap_ActorUv));
+                surface.occlusion = lerp(1, gltf ? ao.r : ao.g, _OcclusionStrength);
+                surface.emission = tex2D(_EmissionMap, ActorTextureUv(i.uv, _EmissionMap_ST, _EmissionMap_ActorUv)).rgb * _EmissionColor.rgb;
+                if (!actor || _BakedStructure > 0.5) surface.emission += i.bake.a * _AshfoxBlockLight.rgb;
+            }
         ENDHLSL
         Pass
         {
@@ -70,58 +121,34 @@
             #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
             #pragma multi_compile _ _FORWARD_PLUS
 
-            float3 LitNormal(Pixel i)
-            {
-                float3 n = normalize(i.normal);
-                if (_ActorMaterial > 0.5 && _ActorHasNormalMap < 0.5) return n;
-                float2 uv = ActorTextureUv(i.uv, _BumpMap_ST, _BumpMap_ActorUv);
-                half4 packed = tex2D(_BumpMap, uv);
-                half3 tangentNormal = _ActorGltfPbr > 0.5 ? UnpackNormalRGB(packed, _BumpScale) : UnpackNormalScale(packed, _BumpScale);
-                if (dot(i.tangent.xyz, i.tangent.xyz) < 1e-6) return n;
-            float3 t = normalize(i.tangent.xyz);
-                return normalize(TransformTangentToWorld(tangentNormal, half3x3(t, cross(n,t)*i.tangent.w, n)));
-            }
-
             half4 LitFragment(Pixel i) : SV_Target
             {
-                UNITY_SETUP_INSTANCE_ID(i);
-                half4 c = Base(i);
-                bool actor = _ActorMaterial > 0.5;
-                bool gltf = _ActorGltfPbr > 0.5;
-                float2 mr = ActorTextureUv(i.uv, _MetallicGlossMap_ST, _MetallicGlossMap_ActorUv);
-                half4 mg = !actor || _ActorHasMetallicMap > 0.5 ? tex2D(_MetallicGlossMap, mr) : 1;
-                if (actor && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
-                float metallic = (gltf ? mg.b : mg.r) * _Metallic;
-                float rough = gltf ? mg.g * _ActorRoughness : 1 - mg.a * _Glossiness;
-                float3 albedo = c.rgb;
-                float3 n = LitNormal(i);
-                float exposure = actor ? _AshfoxEntitySkyExposure : UNITY_ACCESS_INSTANCED_PROP(AshfoxScatter, _AshfoxScatterSkyExposure);
-                float wet = ashfoxWetSkyMask(exposure < 0 ? 1 : exposure, actor ? _AshfoxEntitySurfaceWetness : uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
-                float puddle = actor ? 0 : ashfoxWetPuddleMask(wet,uAshfoxPuddleCoverage,ashfoxValueNoise(i.worldPos.xz * 0.35),n.y);
-                ashfoxApplyWetnessPbr(albedo,rough,n,wet,puddle,(1-metallic)*0.75,
-                    float4(ASHFOX_WET_POROSITY_DARKEN,ASHFOX_WET_ROUGHNESS_DROP,ASHFOX_WET_MIN_ROUGHNESS,ASHFOX_WET_NORMAL_FLATTEN));
-                InputData data = (InputData)0;
-                data.positionWS = i.worldPos;
-                data.positionCS = i.pos;
-                data.normalWS = n;
-                data.viewDirectionWS = GetWorldSpaceNormalizeViewDir(i.worldPos);
-                data.shadowCoord = TransformWorldToShadowCoord(i.worldPos);
-                data.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.pos);
-                data.vertexLighting = i.vertexLights;
-                data.bakedGI = SampleSH(n) * (actor && _BakedStructure < 0.5 ? 1 : i.bake.rgb);
-                data.shadowMask = 1;
-                SurfaceData surface = (SurfaceData)0;
-                surface.albedo = albedo;
-                surface.alpha = c.a;
-                surface.metallic = metallic;
-                surface.smoothness = saturate(1-rough);
-                half4 ao = tex2D(_OcclusionMap, ActorTextureUv(i.uv, _OcclusionMap_ST, _OcclusionMap_ActorUv));
-                surface.occlusion = lerp(1, gltf ? ao.r : ao.g, _OcclusionStrength);
-                surface.emission = tex2D(_EmissionMap, ActorTextureUv(i.uv, _EmissionMap_ST, _EmissionMap_ActorUv)).rgb * _EmissionColor.rgb;
-                if (!actor || _BakedStructure > 0.5) surface.emission += i.bake.a * _AshfoxBlockLight.rgb;
+                InputData data;
+                SurfaceData surface;
+                PrepareLit(i, data, surface);
                 half4 lit = UniversalFragmentPBR(data, surface);
                 if (_ActorPremultiply > 0.5) lit.rgb *= lit.a;
                 return lit;
+            }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode"="DepthNormals" }
+            ZWrite On
+            AlphaToMask Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex LitVertex
+            #pragma fragment Receiver
+            #pragma multi_compile_instancing
+            float4 Receiver(Pixel i) : SV_Target
+            {
+                InputData data;
+                SurfaceData surface;
+                PrepareLit(i, data, surface);
+                return float4(data.normalWS, ashfoxSsrReceiverWeight(1 - surface.smoothness, data.normalWS.y));
             }
             ENDHLSL
         }

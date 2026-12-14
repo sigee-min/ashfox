@@ -205,7 +205,7 @@
 // @ashfox:water-grid-end
 
 // @ashfox:water-and-atmo-start
-        private static bool IsWaterRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "water") || (r.sharedMaterial != null && AshfoxWorldBatch.IsWaterMaterialName(r.sharedMaterial.name)));
+        private static bool IsWaterRenderer(Renderer r) => r != null && (r.GetComponent<AshfoxNodeMeta>()?.waterBodies != null || AshfoxWorldBatch.IsUnderRole(r.transform, null, "water") || (r.sharedMaterial != null && AshfoxWorldBatch.IsWaterMaterialName(r.sharedMaterial.name)));
         private void ApplyWaterMaterialCached(Material mat)
         {
             if (mat == null) return;
@@ -253,7 +253,6 @@
             }
             return null;
         }
-        private static float WetReflectionTierIndex(string tier) => tier == "off" ? 0f : (tier == "ssr" ? 2f : 1f);
         private static float WetApproachMoving(float y0, float g0, float g1, float dt, float timeSec)
         {
             float decay = Mathf.Exp(-dt / timeSec);
@@ -277,9 +276,8 @@
             rainIntensity = _wetRainIntensity,
             surfaceWetness = _wetSurface,
             puddleCoverage = _wetPuddle,
-            reflectionTier = _wetReflectionTier,
         };
-        public AshfoxWetnessState SetWetness(float? rainIntensity = null, float? surfaceWetness = null, float? puddleCoverage = null, string reflectionTier = null)
+        public AshfoxWetnessState SetWetness(float? rainIntensity = null, float? surfaceWetness = null, float? puddleCoverage = null)
         {
             if (rainIntensity.HasValue && !float.IsNaN(rainIntensity.Value) && !float.IsInfinity(rainIntensity.Value))
             {
@@ -288,7 +286,6 @@
             }
             if (surfaceWetness.HasValue && !float.IsNaN(surfaceWetness.Value) && !float.IsInfinity(surfaceWetness.Value)) _wetSurface = Mathf.Clamp01(surfaceWetness.Value);
             if (puddleCoverage.HasValue && !float.IsNaN(puddleCoverage.Value) && !float.IsInfinity(puddleCoverage.Value)) _wetPuddle = Mathf.Clamp01(puddleCoverage.Value);
-            if (reflectionTier == "off" || reflectionTier == "puddle_env" || reflectionTier == "ssr") _wetReflectionTier = reflectionTier;
             PushWetnessGlobals();
             return GetWetness();
         }
@@ -344,8 +341,7 @@
             if (mainCam == null) return 0f;
             float t = Mathf.Clamp01((_waterPlaneY + 0.08f - mainCam.transform.position.y) / 0.20f);
             float uw = t * t * (3f - 2f * t);
-            PushWaterFloat("_WaterPlaneY", _waterPlaneY);
-            PushWaterFloat("_UnderwaterFactor", uw);
+            PushWaterFloat("_UnderwaterFactor", uw, mainCam);
             ApplyUnderwaterOptics(uw);
             return uw;
         }

@@ -1,11 +1,13 @@
         internal static readonly Dictionary<Camera, AshfoxWorldHandle> VolumeWorlds =
             new Dictionary<Camera, AshfoxWorldHandle>();
+        internal AshfoxSdkTuning.Tier SsrTier => _tier;
         internal float VolumeScale => _tier.volumetricScale;
         private Vector4[] _haloPositions, _haloColors;
 
         private void BindVolume(Camera camera)
         {
-            if (HasVolume || HasLens)
+            if (_waterRenderers.Count > 0) UpdateUnderwaterOptics(camera, ResolveWaterYAt(camera.transform.position));
+            if (HasVolume || HasLens || _tier.ssrScale > 0)
                 VolumeWorlds[camera] = this;
             else ForgetVolume(camera);
         }

@@ -45,7 +45,6 @@ const EPIC_WATER_MODULE_TARGETS = Object.freeze([
   'packages/library/sdk/three/adapters/v185/shaders/worldWater.vert.glsl',
   'packages/library/sdk/shader-core/waterOptics.core.glsl',
   'packages/library/sdk/shader-core/waterSurface.core.glsl',
-  'packages/library/sdk/shader-core/waterCausticsV1.core.glsl',
 ]);
 
 const walkFilesByPattern = (root, repoRoot, pattern) => {

@@ -69,7 +69,43 @@ const actorShader = (major: SdkMajor<'unity'>, defines: string, lighting: string
   return source.replace('// @ashfox:urp-actor', urp).replace('        // @ashfox:tuning', defines);
 };
 
+const ssrLevels = Array.from(
+  { length: Math.max(...Object.values(LOOK_QUALITY_TIERS).map((tier) => tier.ssrHizLevels)) },
+  (_, i) => '_AshfoxHiZ' + i,
+);
+
+const ssrShader = (major: SdkMajor<'unity'>): string => {
+  const fetch = [
+    ...ssrLevels.map((name) => 'TEXTURE2D_X_FLOAT(' + name + ');'),
+    'float fetchCell(int level, int2 cell) {',
+    ...ssrLevels.map(
+      (name, i) => '    if (level == ' + i + ') return LOAD_TEXTURE2D_X(' + name + ', cell).r;',
+    ),
+    '    return 1.0;',
+    '}',
+  ].join('\n        ');
+  return injectRequiredMarker(
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxSsr.shader'),
+    '// @ashfox:hiz-fetch',
+    fetch,
+    'AshfoxSsr.shader',
+  );
+};
+
+const receiverBinder = (ssr: string) => {
+  const receiver = extractMarkedSection(
+    ssr,
+    '// @section receiver',
+    '// @section math',
+    'SSR receiver',
+  );
+  return (shader: string) =>
+    injectRequiredMarker(shader, '// @ashfox:ssr-receiver', receiver, 'DepthNormals');
+};
+
 const emitUnityShaders = (major: SdkMajor<'unity'>) => {
+  const ssr = ssrShader(major);
+  const withReceiver = receiverBinder(ssr);
   const wetDefines = buildUnityWetnessHlslDefines();
   const lighting = [
     buildUnityPomHlslDefines(),
@@ -100,7 +136,10 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     buildUnitySkyHlslDefines(),
   );
   const waterShader = injectMarker(
-    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldWater.shader'),
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldWater.shader').replace(
+      '            // @ashfox:water-kernels',
+      readSdkAdapterFile('unity', major, 'shaders/WaterKernels.hlsl'),
+    ),
     '            // @ashfox:tuning',
     buildUnityWaterHlslDefines(),
   );
@@ -115,11 +154,12 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   const leafBlockShader = actorShader(major, wetDefines, lighting);
   return {
     crowdShader,
-    terrainArrayShader,
+    ssr,
+    terrainArrayShader: withReceiver(terrainArrayShader),
     skyShader,
-    waterShader,
-    foliageMaskShader,
-    leafBlockShader,
+    waterShader: withReceiver(waterShader),
+    foliageMaskShader: withReceiver(foliageMaskShader),
+    leafBlockShader: withReceiver(leafBlockShader),
   };
 };
 
@@ -245,10 +285,18 @@ const ambientFiles = (major: SdkMajor<'unity'>, ns: string) => [
   unityFile(
     'AshfoxVolumeFeature.cs',
     applyNamespaceAndBanner(
-      readSdkAdapterFile('unity', major, 'AshfoxVolumeFeature.cs').replace(
-        '        // @ashfox:camera-pass',
-        readSdkAdapterFile('unity', major, 'CameraPass.cs'),
-      ),
+      readSdkAdapterFile('unity', major, 'AshfoxVolumeFeature.cs')
+        .replace(
+          '        // @ashfox:ssr-pass',
+          readSdkAdapterFile('unity', major, 'SsrPass.cs').replace(
+            '@LEVEL_IDS@',
+            ssrLevels.map((name) => 'Shader.PropertyToID("' + name + '")').join(', '),
+          ),
+        )
+        .replace(
+          '        // @ashfox:camera-pass',
+          readSdkAdapterFile('unity', major, 'CameraPass.cs'),
+        ),
       ns,
       '',
     ),
@@ -311,6 +359,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     unityFile('AshfoxRuntime.cs', runtimeCs),
     unityFile('AshfoxAssetActor.cs', actorCs),
     ...ambientFiles(major, ns),
+    unityFile('AshfoxSsr.shader', shaders.ssr),
     unityFile('AshfoxWorldWater.shader', shaders.waterShader),
     unityFile('AshfoxWorldSky.shader', shaders.skyShader),
     unityFile('AshfoxWorldTerrainArray.shader', shaders.terrainArrayShader),

@@ -26,7 +26,6 @@ export type ShaderCoreModule =
   | 'waterMotion'
   | 'waterOptics'
   | 'waterSurface'
-  | 'waterCausticsV1'
   | 'wetness'
   | 'surface'
   | 'terrainPom'
@@ -47,7 +46,6 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   waterMotion: [],
   waterOptics: [],
   waterSurface: ['noise', 'waterOptics'],
-  waterCausticsV1: [],
   wetness: ['noise'],
   surface: ['noise'],
   terrainPom: ['surface'],
@@ -185,7 +183,15 @@ export const emitShaderCore = (
   const header = `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
   const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
   const tile = declarations(module, dialect);
-  return [header, ...tile, ...normalizeLines(translate(projected))].join('\n');
+  const translated = translate(projected);
+  const body =
+    module === 'ssr' && dialect === 'hlsl'
+      ? translated
+          .replace(/\bfloat([24])\(([\d.]+)\)/g, '((float$1)($2))')
+          .replace('lessThan(first, ((float3)(0.0)))', 'first < ((float3)(0.0))')
+          .replace('greaterThan(first, float3(size, 1.0))', 'first > float3(size, 1.0)')
+      : translated;
+  return [header, ...tile, ...normalizeLines(body)].join('\n');
 };
 
 /**

@@ -68,7 +68,6 @@
             if (chunkGo != null) BindStreamedScatter(cx,cz,chunkGo);
             if (waterOut.Count > 0) RebuildShoreMapTexture();
             PushSubShaderGlobals();
-            _hasCachedRefl = false;
         }
         private readonly Dictionary<(int,int), List<AshfoxScatterDrawBatch>> _scatterBatches = new Dictionary<(int,int), List<AshfoxScatterDrawBatch>>();
 
@@ -108,7 +107,7 @@
             RenderAmbient(camera);
             var wetness = GetWetness();
             foreach (var batches in _scatterBatches.Values)
-                foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, WetReflectionTierIndex(wetness.reflectionTier), _waterHorizonColor, _waterSkyColor);
+                foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, _waterHorizonColor, _waterSkyColor);
         }
 
         public void UpdateColliderRing(Vector3 focus)
@@ -172,26 +171,62 @@
             bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
             return (r.GetComponent<AshfoxNodeMeta>()?.hasLightBake == true ? "baked|" : "") + (lod12 ? baseName + "|lod12" : baseName + "|lod0") + (hasSkyExp ? "|skyexp:1" : "|skyexp:0");
         }
-        private Material ResolveWaterMaterialForRenderer(Renderer r, Material imported)
+        private static void BindWaterMaterial(ResolvedWater resolved, Material m)
         {
-            bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
+            static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);
+            m.name = resolved.id + " (" + resolved.kind + ", " + resolved.preset + ")";
+            m.SetVector("_Extinction", Rgb(resolved.extinctionPerMeter));
+            m.SetVector("_ShoreExtinction", Rgb(resolved.shoreExtinctionPerMeter));
+            m.SetVector("_ScatterAlbedo", Rgb(resolved.scatterAlbedo));
+            m.SetFloat("_FresnelF0", resolved.fresnelF0);
+            m.SetFloat("_FresnelMax", resolved.fresnelMax);
+            m.SetFloat("_MinAlpha", resolved.minSurfaceAlpha);
+            m.SetFloat("_Roughness", resolved.ggxRoughness);
+            m.SetFloat("_ToksvigDistance", resolved.toksvigDistMeters);
+            m.SetFloat("_ToksvigGain", resolved.toksvigRoughnessGain);
+            m.SetFloat("_Refraction", resolved.refractionStrength);
+            m.SetFloat("_CausticsStrength", resolved.causticStrength);
+            m.SetFloat("_FoamStyle", ResolvedWater.FoamStyleIndex(resolved.foamStyle));
+            m.SetFloat("_FoamStrength", resolved.foamStrength);
+            m.SetFloat("_FoamBand", resolved.foamBandWidthM);
+            m.SetFloat("_FoamPersistence", resolved.foamPersistenceS);
+            m.SetFloat("_WaveHeight", resolved.waveScale);
+            m.SetFloat("_Choppiness", resolved.choppiness);
+            m.SetFloat("_FlowSpeed", resolved.flowSpeedScale);
+            m.SetFloat("_Clarity", resolved.clarity);
+            m.SetFloat("_GodRayStrength", resolved.godRayStrength);
+            m.SetFloat("_UnderwaterClarity", resolved.underwaterClarity);
+        }
+        private Material ResolveWaterMaterialForRenderer(Renderer r, Material imported, int body)
+        {
+            var records = Manifest.water;
             var src = _waterMaterial != null ? _waterMaterial : imported;
-            if (src == null || !src.HasProperty("_AshfoxHasSkyExposure")) return src;
-            string key = CanonicalMaterialKey(r, src) + "|water:" + src.GetInstanceID();
+            if (records == null || records.Length == 0) return src;
+            if (body < 0 || body >= records.Length) throw new FormatException("Invalid water bodyIndex");
+            bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
+            var ripple = imported != null && imported.HasProperty("_BumpMap") ? imported.GetTexture("_BumpMap") : null;
+            bool custom = _waterMaterial != null;
+            string key = "water:" + body + "|" + hasSkyExp + "|" + ripple?.GetInstanceID() + "|" + _waterMaterial?.GetInstanceID();
             if (!_sharedChunkMaterials.TryGetValue(key, out var variant) || variant == null)
             {
-                variant = _ownedChunkMaterials.Track(new Material(src) { name = src.name, enableInstancing = true });
+                var water = custom ? new Material(src) : new Material(Shader.Find("Ashfox/WorldWater"));
+                variant = _ownedChunkMaterials.Track(water);
+                variant.enableInstancing = true;
+                if (!custom && ripple != null) variant.SetTexture("_RippleMap", ripple);
+                variant.SetFloat("_HasRippleMap", variant.GetTexture("_RippleMap") != null ? 1f : 0f);
                 variant.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
+                BindWaterMaterial(records[body], variant);
                 _sharedChunkMaterials[key] = variant;
             }
             return variant;
         }
         private void BindWaterRendererMaterials(Renderer r)
         {
+            var bodies = r.GetComponent<AshfoxNodeMeta>()?.waterBodies;
             var mats = r.sharedMaterials;
             for (int i = 0; i < mats.Length; i++)
             {
-                var mat = ResolveWaterMaterialForRenderer(r, mats[i]);
+                var mat = ResolveWaterMaterialForRenderer(r, mats[i], bodies == null || i >= bodies.Length ? 0 : bodies[i]);
                 mats[i] = mat;
                 if (mat != null && _waterMatSet.Add(mat)) { _waterMaterials.Add(mat); ApplyWaterAtmosphere(mat); }
             }
@@ -214,6 +249,16 @@
                 if (r == null) continue;
                 TrackCaster(r, false);
                 if (r.GetComponent<AshfoxNodeMeta>()?.hasLightBake == true) BindBakedSlots(r);
+                if (IsWaterRenderer(r))
+                {
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    BindWaterRendererMaterials(r);
+                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
+                    waterOut?.Add(r);
+                    _waterRenderers.Add(r);
+                    StampWaterMeshToGrid(r);
+                    continue;
+                }
                 var mats = r.sharedMaterials;
                 bool matsChanged = false;
                 bool hasSkyExp = AshfoxWorldBatch.ReadAshfoxHasSkyExposure(r.transform);
@@ -256,22 +301,9 @@
                 {
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
-                if (IsWaterRenderer(r))
-                {
-                    BindWaterRendererMaterials(r);
-                    if (r.sharedMaterial != null && _waterMatSet.Add(r.sharedMaterial)) { _waterMaterials.Add(r.sharedMaterial); ApplyWaterAtmosphere(r.sharedMaterial); }
-                    waterOut?.Add(r);
-                    _waterRenderers.Add(r);
-                    StampWaterMeshToGrid(r);
-                    continue;
-                }
                 string role = AshfoxWorldBatch.ReadAshfoxRole(r.transform);
                 string matName = r.sharedMaterial != null ? AshfoxWorldBatch.NormalizeMaterialName(r.sharedMaterial.name) : "";
                 bool isGround = role == "flora_ground" || matName == "world_flora_mask";
-                bool isProp = role == "scatter_solid" || role == "leaf_shell" || role == "structure_shell" || matName == "world_scatter";
-                var mf = r.GetComponent<MeshFilter>();
-                bool isMicro = isProp && ((mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds.extents.magnitude : r.bounds.extents.magnitude) < AshfoxReflMicroPropRadiusM);
-                if (isGround || isMicro) r.gameObject.layer = AshfoxReflDetailLayer;
                 foreach (var m in r.sharedMaterials)
                 {
                     if (m != null && m.HasProperty("_BaseArr")) _terrainArrayMatSet.Add(m);

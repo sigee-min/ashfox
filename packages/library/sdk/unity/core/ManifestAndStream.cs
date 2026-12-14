@@ -113,7 +113,7 @@ namespace Ashfox.Runtime
     // @ashfox:crowd-core
 
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
-    [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; public string reflectionTier; }
+    [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; }
     [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public string precipKind, precipPreset; public float precipIntensity; }
     [Serializable] public sealed class AshfoxWorldNightLight
     {
@@ -143,6 +143,7 @@ namespace Ashfox.Runtime
         public bool ashfoxCastShadow = true;
         public bool ashfoxHasSkyExposure, hasLightBake;
         public bool ashfoxInstancedScatter;
+        internal int[] waterBodies;
     }
 
     [Serializable]
@@ -168,6 +169,7 @@ namespace Ashfox.Runtime
     [Serializable]
     internal sealed class AshfoxGltfPrimitive
     {
+        public int material = -1;
         public AshfoxGltfPrimitiveAttributes attributes;
     }
 
@@ -241,6 +243,7 @@ namespace Ashfox.Runtime
         public int scene;
         public AshfoxGltfScene[] scenes = Array.Empty<AshfoxGltfScene>();
         public AshfoxGltfNode[] nodes = Array.Empty<AshfoxGltfNode>();
+        public WaterMaterial[] materials = Array.Empty<WaterMaterial>();
         public AshfoxGltfMesh[] meshes = Array.Empty<AshfoxGltfMesh>();
         public AshfoxGltfAccessor[] accessors = Array.Empty<AshfoxGltfAccessor>();
         public AshfoxGltfBufferView[] bufferViews = Array.Empty<AshfoxGltfBufferView>();
@@ -254,7 +257,6 @@ namespace Ashfox.Runtime
         public const float InteriorCullDistanceM = 64f;
         public const float FloraCullDistanceM = 132f;
         public const int CloudLutSize = 256;
-        public const int ReflMaxResolutionPx = 512;
         public static readonly float[] DefaultLodTransitionHeights = { 0.42f, 0.16f, 0.0f };
 
         private static uint HashGrid(int ix, int iy, int seed)

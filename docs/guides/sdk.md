@@ -101,6 +101,8 @@ them. Use the native blade and petal shading without an outline for clean edges.
 
 ## Unity C# integration
 
+Add the generated `AshfoxVolumeFeature` to the Unity 6 URP renderer and include `AshfoxSsr.shader` in the build. Enable camera depth and opaque textures. The SDK binds each GLB water surface to its manifest record. Use `SetQuality` to select reflection quality. Mobile disables screen-space reflections.
+
 ```csharp
 using Ashfox.Runtime;
 using UnityEngine;

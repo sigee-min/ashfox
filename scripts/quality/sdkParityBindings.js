@@ -10,6 +10,7 @@ const path = require('node:path');
 const {
   IDENT,
   addAliasKeyAccesses,
+  addCSharpParameterKeys,
   addDerivedSpecKeys,
   escapeRegExp,
   sourceAliases,
@@ -72,7 +73,7 @@ const engineSources = (root, engine, read) => {
     return {
       text: views.map((view) => view.text).join('\n'),
       code: views.map((view) => view.code).join('\n'),
-      codes: views.map((view) => view.code),
+      files: views.map(({ code }, i) => ({ code, ext: path.extname(files[i]) })),
       shader: shaderText.map((view) => view.text).join('\n'),
     };
   };
@@ -120,8 +121,9 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
   const library = sources.library.code;
   const bound = new Set();
   addAliasKeyAccesses(generators, sourceAliases(generators, source), bound);
-  for (const code of sources.library.codes) {
+  for (const { code, ext } of sources.library.files) {
     addAliasKeyAccesses(code, sourceAliases(code, source, specType), bound);
+    if (ext === '.cs' && specType) addCSharpParameterKeys(code, specType, bound);
   }
   addDerivedSpecKeys(root, library, specFile, source, bound);
   const projection = new RegExp(
