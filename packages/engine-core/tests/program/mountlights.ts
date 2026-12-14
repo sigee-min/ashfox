@@ -61,7 +61,7 @@ const sparse = (size: number) => {
   const holder = new THREE.Group();
   try {
     const mount = (alias: string) =>
-      mountLights(holder, { settlement: 'town', alias }, fixtures, root);
+      mountLights(holder, { settlement: 'town', alias, regime: 'rural' }, fixtures, root);
     mount('a');
     assert.equal(transform.mock.callCount(), size - 1);
     mount('b');

@@ -7,6 +7,7 @@ export interface ScheduledLight {
   readonly outdoor: boolean;
   readonly phase: number;
   readonly weight: number;
+  readonly halo: boolean;
 }
 
 interface RankedLight {
@@ -62,11 +63,11 @@ type LightField = 'nightLights' | 'interiorLights' | 'subterraneanLights';
  * older compiler can lack `fixture` (or name one this runtime does not know) and would otherwise
  * rank on a NaN score. Recompile the world to regenerate its lights.
  */
-function worldLightWeight(light: AshfoxWorldNightLight, field: LightField): number {
+function resolveLightFixture(light: AshfoxWorldNightLight, field: LightField) {
   const name = `World light "${String(light.id)}" in worldState.${field}`;
   if (light.fixture === undefined)
     throw new Error(`${name} is missing "fixture"; recompile the world manifest`);
-  const { weight } = worldLightFixtures.require(light.fixture, name);
+  const fixture = worldLightFixtures.require(light.fixture, name);
   const enclosure = light.enclosure;
   if (
     enclosure !== undefined &&
@@ -74,7 +75,7 @@ function worldLightWeight(light: AshfoxWorldNightLight, field: LightField): numb
   ) {
     throw new Error(`${name} has an invalid "enclosure"; expected { min, max } of three numbers`);
   }
-  return weight;
+  return fixture;
 }
 
 export function hasLightPower(data: Pick<AshfoxWorldNightLight, 'radius' | 'intensity'>): boolean {
@@ -96,7 +97,7 @@ function encloses(source: ScheduledLight, { x, y, z }: THREE.Vector3): boolean {
 
 interface PreparedFixture {
   readonly data: AshfoxWorldNightLight;
-  readonly weight: number;
+  readonly fixture: ReturnType<typeof resolveLightFixture>;
   readonly key: string | undefined;
 }
 
@@ -107,7 +108,7 @@ function prepareFixtures(
 ): PreparedFixture[] {
   const batch: PreparedFixture[] = [];
   for (const data of lights) {
-    const weight = worldLightWeight(data, field);
+    const fixture = resolveLightFixture(data, field);
     if (
       !isLightPosition(data.position) ||
       !hasLightPower(data) ||
@@ -115,7 +116,7 @@ function prepareFixtures(
     )
       continue;
     const key = data.sourceKind === 'building' ? mountedFixtureKey(data) : undefined;
-    batch.push({ data, weight, key });
+    batch.push({ data, fixture, key });
   }
   return batch;
 }
@@ -125,7 +126,7 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
   let binCount = 0;
   const buildingFixtures = new Set<string>();
   const buildingIds = new Set<string>();
-  const insert = ({ data, weight, key }: PreparedFixture, outdoor: boolean) => {
+  const insert = ({ data, fixture, key }: PreparedFixture, outdoor: boolean) => {
     if (key !== undefined) {
       if (buildingFixtures.has(key)) return;
       buildingFixtures.add(key);
@@ -135,7 +136,13 @@ export function binWorldLights(state: AshfoxWorldStateMeta | undefined) {
     const bx = Math.floor(x / LIGHT_BIN_METRES);
     const bz = Math.floor(z / LIGHT_BIN_METRES);
     const candidate: RankedLight = {
-      source: { data, outdoor, weight, phase: binCount * 1.61 + data.position[1] },
+      source: {
+        data,
+        outdoor,
+        weight: fixture.weight,
+        halo: fixture.halo,
+        phase: binCount * 1.61 + data.position[1],
+      },
       distance: 0,
       score: 0,
       order: 0,

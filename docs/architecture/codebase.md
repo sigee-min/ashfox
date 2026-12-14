@@ -351,6 +351,9 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   `packages/library/sdk/spec/wetness.ts` and `packages/library/sdk/spec/lightFixtures.ts`.
   Call `worldLightFixtures.register('harbor_signal', 8)` through engine-core before compiling
   a profile with `buildUrbanNightLight` and generating SDKs. Each ID has one positive finite weight.
+  Pass `true` as the third registration argument to enable a Three.js halo independently
+  of ranking weight. Custom fixtures default to no halo. Building hearths cast shadows
+  in every settlement. Hearths, torches and emissive props flicker outside modern urban settlements.
   All SDKs receive the registered weights. Three.js also accepts registrations before loading lights.
   Three.js and Godot rank nearby fixtures by distance divided by fixture and view weights.
   Ties use distance, then X/Z bin traversal and insertion order. A position-only Godot update

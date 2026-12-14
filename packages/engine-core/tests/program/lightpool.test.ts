@@ -442,6 +442,7 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
       structure: 'shop',
       settlement: 'town',
       alias: 'shop_a',
+      regime: 'medieval_town',
       position: [10, 0, 0],
       facingDeg: 90,
     };
@@ -469,8 +470,7 @@ const testRuntimeMountedEnclosure = async (): Promise<void> => {
     // Turned 90 degrees, the 8x4 shop spans x 8..12, z -4..4: z = 3 is inside only once rotated.
     // The fixture is behind this camera and the lamp is 4 m ahead, so only the enclosure keeps it.
     assert.deepEqual(await mount([11, 1.7, 3]), ['10,2.5,0'], 'indoor camera keeps the fixture');
-    // On the pavement 2 m out from the back wall, the fixture 6 m ahead still reaches the camera,
-    // but the street lamp keeps the only slot.
+    // On the pavement both lights reach the camera, but the street lamp keeps the only slot.
     assert.deepEqual(await mount([11, 1.7, -6]), ['11,3.1,7'], 'outdoor camera keeps the lamp');
     // An explicit open zone wins over the shell around it: on the porch the street lamp ahead
     // keeps the slot, ranked as usual, though the fixture behind reaches the camera.

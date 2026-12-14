@@ -6,17 +6,19 @@ export type WorldLightFixture = string;
 function createWorldLightRegistry() {
   const fixtures = new Map<
     WorldLightFixture,
-    Readonly<{ id: WorldLightFixture; weight: number }>
+    Readonly<{ id: WorldLightFixture; weight: number; halo: boolean }>
   >();
-  function register(id: WorldLightFixture, weight: number): void {
+  function register(id: WorldLightFixture, weight: number, halo = false): void {
     if (typeof id !== 'string' || !id.trim() || id !== id.trim())
       throw new Error('Expected a nonempty fixture ID without surrounding whitespace');
     if (!Number.isFinite(weight) || weight <= 0)
       throw new Error(`Expected a positive finite ranking weight for fixture "${id}"`);
+    if (typeof halo !== 'boolean')
+      throw new Error(`Expected boolean halo eligibility for fixture "${id}"`);
     if (fixtures.has(id)) throw new Error(`Fixture "${id}" is already registered`);
-    fixtures.set(id, Object.freeze({ id, weight }));
+    fixtures.set(id, Object.freeze({ id, weight, halo }));
   }
-  for (const [id, weight] of WORLD_LIGHT_SEED) register(id, weight);
+  for (const [id, weight, halo] of WORLD_LIGHT_SEED) register(id, weight, halo);
   return Object.freeze({
     register,
     require(id: WorldLightFixture, owner = 'World light') {

@@ -1,3 +1,5 @@
+import { buildingLightEffects } from '@ashfox/engine-core/exports/worldSdk';
+import type { WorldProduct } from '@ashfox/engine-core';
 import * as THREE from 'three';
 import {
   getWorldLighting,
@@ -5,6 +7,11 @@ import {
   isLightPosition,
   type AshfoxWorldNightLight,
 } from '../../../packages/library/sdk/three/adapters/v185';
+
+type Settlement = WorldProduct['settlements'][number];
+export type LightPlacement = Pick<Settlement['placements'][number], 'settlement' | 'alias'> & {
+  readonly regime: Settlement['regime'];
+};
 
 type Fixture = Pick<AshfoxWorldNightLight, 'id' | 'position' | 'color' | 'intensity' | 'radius'> & {
   readonly kind: string;
@@ -127,6 +134,7 @@ function* worldFixtures(
   fixtures: readonly LocalFixture[],
   matrix: THREE.Matrix4,
   prefix: string,
+  regime: LightPlacement['regime'],
   has: (id: string) => boolean,
 ): Generator<AshfoxWorldNightLight> {
   for (const { fixture, enclosure } of fixtures) {
@@ -142,7 +150,7 @@ function* worldFixtures(
       color: fixture.color,
       intensity: fixture.intensity,
       radius: fixture.radius,
-      ...(fixture.kind === 'hearth' ? { shadow: true, flicker: 0.1 } : {}),
+      ...buildingLightEffects(fixture.kind, regime),
       ...(box ? { enclosure: { min: box.min.toArray(), max: box.max.toArray() } } : {}),
     };
   }
@@ -150,7 +158,7 @@ function* worldFixtures(
 
 export const mountLights = (
   holder: THREE.Group,
-  placement: { readonly settlement: string; readonly alias: string },
+  placement: LightPlacement,
   fixtures: readonly LocalFixture[],
   root: THREE.Group,
 ) => {
@@ -162,6 +170,7 @@ export const mountLights = (
       fixtures,
       holder.matrix,
       `${placement.settlement}/${placement.alias}/`,
+      placement.regime,
       lighting.hasBuildingLight,
     ),
   );
