@@ -20,7 +20,7 @@ var _vfx_scenes: Dictionary = {}
 var _audio_streams: Dictionary = {}
 var _actors: Array = []
 var _crowds: Array = []
-var _worlds: Array = []
+var _worlds: Dictionary = {}
 var _manifest_dir: String = ""
 var _vfx_blend_applied: Dictionary = {}
 var _clip_meta: Dictionary = {}
@@ -452,5 +452,5 @@ func load_world_from_dict(data: Dictionary, base_dir: String = "", quality: Stri
 	handle._index_ambient(life, rows)
 	if data.has("ambience"):
 		handle._ambience = AmbiencePlayer.new(self, handle, handle._tier)
-	_worlds.append(handle)
+	_worlds[handle] = true
 	return handle

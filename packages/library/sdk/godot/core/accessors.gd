@@ -69,19 +69,37 @@
 	static func _parse_glb_chunks(glb: PackedByteArray) -> Dictionary:
 		if glb.size() < 20 or glb.decode_u32(0) != 0x46546C67 or glb.decode_u32(16) != 0x4E4F534A:
 			return {}
-		var json_len: int = glb.decode_u32(12)
-		if json_len <= 0 or 20 + json_len > glb.size():
+		if glb.decode_u32(4) != 2 or glb.decode_u32(8) != glb.size():
 			return {}
-		var parsed = JSON.parse_string(glb.slice(20, 20 + json_len).get_string_from_utf8())
+		var json_end := 20 + glb.decode_u32(12)
+		if json_end <= 20 or json_end > glb.size() or json_end % 4 != 0:
+			return {}
+		var offset := json_end
+		var bin_start := 0
+		var bin_end := 0
+		while offset < glb.size():
+			if offset + 8 > glb.size():
+				return {}
+			var end := offset + 8 + glb.decode_u32(offset)
+			if end > glb.size() or end % 4 != 0:
+				return {}
+			if offset == json_end and glb.decode_u32(offset + 4) == 0x004E4942:
+				bin_start = offset + 8
+				bin_end = end
+			offset = end
+		var parsed = JSON.parse_string(glb.slice(20, json_end).get_string_from_utf8())
 		if not (parsed is Dictionary):
 			return {}
-		var bin_off: int = 20 + json_len
-		var bin_chunk := PackedByteArray()
-		if bin_off + 8 <= glb.size() and glb.decode_u32(bin_off + 4) == 0x004E4942:
-			var bin_len: int = glb.decode_u32(bin_off)
-			if bin_off + 8 + bin_len <= glb.size():
-				bin_chunk = glb.slice(bin_off + 8, bin_off + 8 + bin_len)
-		return {"doc": parsed, "bin": bin_chunk}
+		return {"doc": parsed, "bin_start": bin_start, "bin_end": bin_end}
+
+	static func _glb_ashfox(glb: PackedByteArray) -> Variant:
+		var parsed := _parse_glb_chunks(glb)
+		if parsed.is_empty():
+			return null
+		var extras: Variant = parsed.doc.get("extras")
+		if not extras is Dictionary:
+			return null
+		return extras.get("ashfox")
 
 	static func _index(value: Variant) -> int:
 		return int(value) if AshfoxWorldWire._whole(value, 0) else -1

@@ -171,7 +171,7 @@ assert.equal(root.children.length, 0);
 const load = runtime.slice(runtime.indexOf('func load_world_from_dict'));
 assert.match(
   load,
-  /AshfoxWorldWire\.lights_error[\s\S]*?return null[\s\S]*?_index_point_sources[\s\S]*?AshfoxWorldHandle\.new[\s\S]*?_worlds\.append/,
+  /AshfoxWorldWire\.lights_error[\s\S]*?return null[\s\S]*?_index_point_sources[\s\S]*?AshfoxWorldHandle\.new[\s\S]*?_worlds\[handle\] = true/,
 );
 const prefix = Array.from({ length: 256 }, (_, i) => light(String(i), 1));
 for (const field of ['nightLights', 'interiorLights', 'subterraneanLights']) {

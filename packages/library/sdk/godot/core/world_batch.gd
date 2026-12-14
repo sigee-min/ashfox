@@ -413,10 +413,10 @@ class AshfoxWorldBatch:
 		if parsed.is_empty():
 			return 0
 		var doc: Dictionary = parsed["doc"]
-		var bin_chunk: PackedByteArray = parsed["bin"]
 		var gltf_nodes: Array = doc.get("nodes", [])
 		if gltf_nodes.is_empty():
 			return 0
+		var bin_chunk := glb.slice(parsed.bin_start, parsed.bin_end)
 		var scenes: Array = doc.get("scenes", [])
 		var root_indices: Array = []
 		if not scenes.is_empty():

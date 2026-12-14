@@ -22,11 +22,12 @@
 		return true
 
 	func apply_glb_camera(glb: PackedByteArray, subject: Node3D = null) -> bool:
-		var parsed: Dictionary = AshfoxWorldBatch._parse_glb_chunks(glb)
-		var extras: Variant = parsed.get("doc", {}).get("extras")
-		if not extras is Dictionary or not extras.get("ashfox") is Dictionary:
+		if _disposed:
 			return false
-		var record: Variant = extras.ashfox.get("camera")
+		var ashfox: Variant = AshfoxWorldBatch._glb_ashfox(glb)
+		if not ashfox is Dictionary:
+			return false
+		var record: Variant = ashfox.get("camera")
 		return record is Dictionary and set_camera(record, subject)
 
 	var _post_compositor: Compositor
