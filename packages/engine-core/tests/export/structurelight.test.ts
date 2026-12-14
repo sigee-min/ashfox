@@ -133,10 +133,11 @@ const assertBounceOcclusion = (): void => {
 };
 
 // Complete vertex and index order after the surface-aware weld.
+// LOD2 bakes mean bark albedo into COLOR_0 for spruce and dark oak.
 // Both fixtures use full-width shelves on balanced 1024x1024 sheets, up from 512x1024.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '0639c132a6195b74391d739ce3f98a9b86f8534a6fc63e23be165595345b103f',
+    COLOR_0: '524fddaf83a22d9ffe243fd2f1da9213a0f1d6e172ade55cb332284c1dd34413',
     NORMAL: 'abb22292c357d8bd36dfa9a7996b3c7dbb6297e7260f7c6c7a786920096fb6a7',
     POSITION: 'a5927f0dd8fa48c286651ad8ec1bfe08a18337f225f50a4d978314081d5c659a',
     TANGENT: '6ed73bde5db991d3d9289d36a75932249b08927d9f1f8f926db28704301bba33',
@@ -146,7 +147,7 @@ const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     indices: '20654e56fac5b1f0a5c9b7b841e143bf7ade9e55be87e70bc5b1dfa4c5d65c56',
   },
   kiln_hall: {
-    COLOR_0: '41b561d7155f62d13515c8a13e372360d5eb10c9f161239c52af880240bd72e3',
+    COLOR_0: '73fb1de9a7552100f6f426a422bbb32217964885cfe82303325ae3834126378a',
     NORMAL: 'ccbf749b5b117e6de8dfb0b9aa33c2e2fd8c7baea84fc32211b3607e9ccc6d22',
     POSITION: '90d936582938be4d7b29b73108c4d4c08fb5ced89dff93a66da31ccde7e155ad',
     TANGENT: '2168ae09943e840ba2dd7124bebf9bf73e2fedb824d7ee5de86e2883b3ea5af4',
