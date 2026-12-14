@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { compileSoundSource } from '../../src';
 import type { EnvelopeControl } from '../../src/contract';
 import { evaluateGain, gainBounds } from '../../src/envelope';
 
@@ -71,6 +72,33 @@ assert.deepEqual(
   }),
   [0, 1.5],
 );
+
+// Exact stage sums fit the shortest possible note, including duration variation.
+for (const [attack, decay, release, duration] of [
+  [100, 100, 100, '300ms;'],
+  [50, 100, 150, '600ms; vary_duration = 50%..100%;'],
+] as const) {
+  const source = (releaseMs: number) => `ashfox 1
+sound exact_fit {
+  profile = ui;
+  duration = 600ms;
+  seed = 1;
+  voice tone : osc {
+    waveform = sine;
+    pitch = 440hz;
+    gain { env = adsr; attack = ${attack}ms; decay = ${decay}ms; sustain = 0.5; release = ${releaseMs}ms; }
+  }
+  seq notes { step note { voice = tone; at = 0s; duration = ${duration} } }
+  master { gain = -6db; peak = -3db; }
+}`;
+  const products = compileSoundSource(source(release), 'exact_fit.ashfox');
+  assert.ok(products.length > 0);
+  for (const product of products) assert.equal(product.frames, 28800);
+  assert.throws(
+    () => compileSoundSource(source(release + 1), 'exact_fit.ashfox'),
+    /envelope segment sum/,
+  );
+}
 
 process.stdout.write(
   'envelope: exact endpoints/peak, true exp steepness vs linear and c*c, and ADSR bounds passed\n',
