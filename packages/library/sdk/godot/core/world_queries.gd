@@ -247,6 +247,9 @@
 		if _disposed:
 			return
 		_disposed = true
+		if is_instance_valid(_runtime):
+			_runtime._worlds.erase(self)
+		_runtime = null
 		_restore_lens()
 		if _ambience != null:
 			_ambience.dispose()
@@ -254,26 +257,14 @@
 		life_models.clear()
 		_restore_water_fog()
 		_detach_ssr()
-		_water_shader = null
-		_water_by_body.clear()
-		_water_material = null
-		_water_meshes.clear()
-		_water_shader_mats.clear()
-		_water_base_mats.clear()
-		_water_mat_seen.clear()
-		_flora_meshes.clear()
-		_flora_mats.clear()
-		_flora_mat_seen.clear()
-		_baked_materials.clear()
-		_terrain_material = null
-		_terrain_arr_mats.clear()
-		_terrain_mat_seen.clear()
+		_release_world_materials()
 		for c in _bound_crowds.duplicate():
 			c.dispose()
 		for a in _bound_actors.duplicate():
 			if is_instance_valid(a):
 				unbind_actor(a)
-				a.queue_free()
+				if not a.is_queued_for_deletion():
+					a.queue_free()
 		_bound_actors.clear()
 		_dispose_ambient()
 		_dispose_points()
@@ -286,6 +277,20 @@
 		_shared_norm_arr = null
 		_cloud_lut = null
 		_detach_camera()
+		_camera_subject = null
+		_camera_intent = {}
+		_world_env = null
+		_sun_light = null
+		_sky_mat = null
+		_look = {}
+		_anchor = {}
+		_has_water_grid = false
+		_water_grid_y.clear()
+		_chunk_meta_by_key.clear()
+		manifest = {}
+		_release_world_nodes()
+
+	func _release_world_nodes() -> void:
 		for sn in _settlement_nodes:
 			if sn != null and is_instance_valid(sn):
 				sn.queue_free()
@@ -301,3 +306,20 @@
 		_chunks.clear()
 		if root != null and is_instance_valid(root):
 			root.queue_free()
+		root = null
+
+	func _release_world_materials() -> void:
+		_water_shader = null
+		_water_by_body.clear()
+		_water_material = null
+		_water_meshes.clear()
+		_water_shader_mats.clear()
+		_water_base_mats.clear()
+		_water_mat_seen.clear()
+		_flora_meshes.clear()
+		_flora_mats.clear()
+		_flora_mat_seen.clear()
+		_baked_materials.clear()
+		_terrain_material = null
+		_terrain_arr_mats.clear()
+		_terrain_mat_seen.clear()

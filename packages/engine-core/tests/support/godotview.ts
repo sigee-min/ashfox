@@ -297,7 +297,7 @@ function cameraVectors() {
     '_ambience.dispose()',
     'set_quality(',
     'set_camera(',
-    'extras.ashfox.get("camera")',
+    'ashfox.get("camera")',
   ])
     assert.ok(runtime.includes(token), token);
 }

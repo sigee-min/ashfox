@@ -47,12 +47,11 @@
 	func apply_glb_look(glb: PackedByteArray) -> bool:
 		if _disposed:
 			return false
-		var parsed := AshfoxWorldBatch._parse_glb_chunks(glb)
-		var extras = parsed.get("doc", {}).get("extras")
-		if not extras is Dictionary or not extras.get("ashfox") is Dictionary:
+		var ashfox: Variant = AshfoxWorldBatch._glb_ashfox(glb)
+		if not ashfox is Dictionary:
 			push_error("GLB requires extras.ashfox.look")
 			return false
-		var value = extras.ashfox.get("look")
+		var value = ashfox.get("look")
 		var err := AshfoxWorldWire.look_error(value, true)
 		if err != "":
 			push_error(err)

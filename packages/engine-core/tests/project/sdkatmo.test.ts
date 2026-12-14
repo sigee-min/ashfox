@@ -1,3 +1,4 @@
+import { verifyGodotWorld } from './godotworld';
 import { verifyGodotBindings } from './godotbindings';
 import { verifyGrade } from './grade';
 import assert from 'node:assert/strict';
@@ -67,6 +68,7 @@ const run = async (): Promise<void> => {
   assert.match(csRuntime, /Tonemapping.*"None"/s);
 
   assert.match(gdRuntime, /func configure_world_atmosphere\(/);
+  verifyGodotWorld(gdRuntime);
   verifyGodotBindings(gdRuntime);
   assert.match(gdRuntime, /TONE_MAPPER_LINEAR/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
@@ -91,7 +93,7 @@ const run = async (): Promise<void> => {
     /if add_camera:\s+effects\.append\(_camera_effect\)\s+effects\.append\(_grade_effect\)/,
     /camera\.fov = _camera_intent\.fov\s+if not is_instance_valid\(_world_env\):\s+return/,
     /if create_post:\s+_camera_effect = CameraPost\.new\(\)\s+if create_post or _post_compositor != _world_env\.compositor:\s+_attach_post\(\)/,
-    /func dispose\(\) -> void:\s+if _disposed:\s+return\s+_disposed = true\s+_restore_lens\(\)[\s\S]*?_detach_camera\(\)/,
+    /func dispose\(\) -> void:\s+if _disposed:\s+return\s+_disposed = true\s+if is_instance_valid\(_runtime\):\s+_runtime\._worlds\.erase\(self\)\s+_runtime = null\s+_restore_lens\(\)[\s\S]*?_detach_camera\(\)/,
     /var ev: float = 0\.0\s+if _camera_effect == null:\s+ev = float\(_look\.exposureEv\)\s+if _anchor\.is_empty\(\) and not _camera_intent\.is_empty\(\):\s+ev = float\(_camera_intent\.exposure\.targetEv\)/,
   ]) {
     assert.match(gdRuntime, binding);
@@ -112,7 +114,7 @@ const run = async (): Promise<void> => {
     /ashfoxEvalCloudLayers\(cloud_layers, .*cloud_cover, cloud_altitude, sky_time\)/,
   );
   assert.match(gdRuntime, /look_error\(doc.atmosphere, false\)/);
-  assert.match(gdRuntime, /extras.ashfox.get\("look"\)[\s\S]*look_error\(value, true\)/);
+  assert.match(gdRuntime, /ashfox\.get\("look"\)[\s\S]*look_error\(value, true\)/);
 
   // 1b. 4-way tuning SSOT parity across engine-core, Three SDK, Unity SDK, and Godot SDK (#091)
   assert.match(

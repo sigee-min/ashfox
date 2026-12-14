@@ -1,4 +1,5 @@
 class AshfoxWorldHandle:
+	var _runtime: AshfoxRuntime
 	var life_models: Dictionary = {}
 	var manifest: Dictionary = {}
 	var base_dir: String = ""
@@ -61,7 +62,8 @@ class AshfoxWorldHandle:
 	var _saved_fog_color: Color = Color.WHITE
 	var _saved_fog_density: float = 0.0012
 
-	func _init(data: Dictionary, dir_path: String, parent_node: Node) -> void:
+	func _init(data: Dictionary, dir_path: String, parent_node: AshfoxRuntime) -> void:
+		_runtime = parent_node
 		manifest = data
 		for cm in manifest.get("chunks", []):
 			_chunk_meta_by_key["%d_%d" % [int(cm["cx"]), int(cm["cz"])]] = cm

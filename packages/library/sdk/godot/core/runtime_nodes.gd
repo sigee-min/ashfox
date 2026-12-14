@@ -30,16 +30,15 @@ func dispose() -> void:
 	_disposed = true
 	disable_hot_reload()
 	for actor in _actors:
-		if is_instance_valid(actor):
+		if is_instance_valid(actor) and not actor.is_queued_for_deletion():
 			actor.queue_free()
 	_actors.clear()
 	for crowd in _crowds:
 		crowd.dispose()
 	_crowds.clear()
 	_bat_cache.clear()
-	for world in _worlds:
+	for world in _worlds.keys():
 		world.dispose()
-	_worlds.clear()
 	for entry in _active_vfx:
 		if is_instance_valid(entry["node"]):
 			entry["node"].queue_free()
