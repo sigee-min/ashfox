@@ -11,7 +11,7 @@
             if (_disposed) throw new ObjectDisposedException(nameof(AshfoxWorldHandle));
             _camera = camera ?? throw new ArgumentNullException(nameof(camera));
             _subject = subject;
-            foreach (var view in _views.Values) view.lens?.Reset();
+            foreach (var view in _views.Values) view.ResetLens();
             BindGrade();
         }
 
@@ -32,7 +32,7 @@
 
         internal CameraFrame PrepareLens(Camera camera, int width, int height)
         {
-            var frame = _views[camera].lens;
+            var frame = _views[camera].Lens;
             frame.Configure(_camera, _tier, width, height, Focus(camera));
             return frame;
         }
@@ -101,6 +101,7 @@
                 originalFov = camera.fieldOfView;
             }
 
+            internal void ApplyFov(float fov) => camera.fieldOfView = fov;
             internal void Reset() => exposure.valid = focus.valid = false;
 
             internal void Configure(ResolvedCamera lens, AshfoxSdkTuning.Tier tier, int w, int h, Vector4 uv)

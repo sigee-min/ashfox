@@ -63,7 +63,36 @@ internal static class CameraAudio
                 input.GetProperty("sameEnclosure").GetBoolean(), input.GetProperty("weatherCoupled").GetBoolean(),
                 input.GetProperty("isBed").GetBoolean()), v.Number("expected"));
         }
-        Exercise(JsonNode.Parse(manifest));
+        var doc = JsonNode.Parse(manifest);
+        doc.AsObject().Remove("cameraSpawn");
+        LateLens(doc.ToJsonString(), false);
+        LateLens(doc.ToJsonString(), true);
+        Exercise(doc);
+    }
+
+    private static void LateLens(string manifest, bool applyGlb)
+    {
+        var runtime = new GameObject("late lens").AddComponent<AshfoxRuntime>();
+        var camera = new GameObject("eye").AddComponent<Camera>();
+        Camera.allCameras = new[] { camera };
+        float original = camera.fieldOfView;
+        using (var world = runtime.LoadWorldFromJson(manifest))
+        {
+            world.SetQuality("high");
+            runtime.Update(1, camera);
+            if (!world.HasVolume || world.HasLens || AshfoxWorldHandle.VolumeWorlds[camera] != world)
+                throw new Exception("expected a registered volume-only view");
+            var subject = new GameObject("subject").transform;
+            subject.position = new Vector3(-1, 0, 2);
+            var glb = File.ReadAllBytes("camera.glb");
+            if (applyGlb) world.ApplyGlbCamera(glb, subject);
+            else world.SetCamera(ResolvedCamera.FromGlb(glb), subject);
+            // URP can record both lens passes before the next runtime update.
+            Graph(world, camera, subject);
+        }
+        Near(RTHandles.live, 0);
+        Near(camera.fieldOfView, original);
+        runtime.Dispose();
     }
 
     private static void Graph(AshfoxWorldHandle world, Camera camera, Transform subject)

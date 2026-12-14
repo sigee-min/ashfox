@@ -89,7 +89,7 @@
         {
             _tier = AshfoxSdkTuning.Quality(quality);
             _nextRank = 0;
-            foreach (var view in _views.Values) view.lens?.Reset();
+            foreach (var view in _views.Values) view.ResetLens();
             ApplyAtmosphereStage();
         }
 
