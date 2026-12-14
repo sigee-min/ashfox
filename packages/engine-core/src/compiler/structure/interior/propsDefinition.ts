@@ -9,18 +9,11 @@ import {
   type StyleMaterials,
 } from './propsGeo';
 import {
-  buildAnvilBoxes,
   buildBenchBoxes,
   buildCookingStoveBoxes,
   buildFireplaceBoxes,
-  buildGrainSacksBoxes,
-  buildLinenBasketBoxes,
-  buildLoomBoxes,
   buildPotRackBoxes,
-  buildQuenchTroughBoxes,
-  buildSpiceShelfBoxes,
   buildToolRackBoxes,
-  buildWashstandBoxes,
   buildWoodpileBoxes,
 } from './propsCraft';
 import {
@@ -58,7 +51,7 @@ interface PropGeometryVariant {
 
 interface PropDefinition {
   readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
-  readonly fixture?: 'cover' | 'suspended' | 'rack' | 'ledge';
+  readonly fixture?: 'cover' | 'suspended' | 'rack';
   readonly fixedDepthB?: number;
 }
 
@@ -142,15 +135,8 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
   pot_rack: geometryProp((c) => topSurface(buildPotRackBoxes(c.w16, c.mat, c.spec.drop_b)), {
     fixture: 'rack',
   }),
-  washstand: prop((c) => buildWashstandBoxes(c.mat), 12.6),
-  loom: prop((c) => buildLoomBoxes(c.w16, c.mat), 26.6),
   woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
-  grain_sacks: prop((c) => buildGrainSacksBoxes(c.mat), 10.2),
-  linen_basket: prop((c) => buildLinenBasketBoxes(c.mat), 10.2),
-  spice_shelf: prop((c) => buildSpiceShelfBoxes(c.w16, c.mat), 6.6, { fixture: 'ledge' }),
   tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { fixture: 'rack' }),
-  quench_trough: prop((c) => buildQuenchTroughBoxes(c.w16, c.mat), 11.2),
-  anvil: prop((c) => buildAnvilBoxes(c.mat), 15),
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 

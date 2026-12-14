@@ -237,15 +237,8 @@ const testCraftPropsVignettesAndActivities = (): void => {
   const craftKinds: readonly InteriorPropKind[] = [
     'cooking_stove',
     'pot_rack',
-    'washstand',
-    'loom',
     'woodpile',
-    'grain_sacks',
-    'linen_basket',
-    'spice_shelf',
     'tool_rack',
-    'quench_trough',
-    'anvil',
     'bench',
   ];
   for (const kind of craftKinds) {

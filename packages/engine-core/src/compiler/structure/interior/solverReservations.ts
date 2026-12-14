@@ -101,7 +101,7 @@ export const propReservations = (
   const front = {
     cells: cellKeys(
       spec.profile
-        ? profileAccessCells(spec, rect, spec.facing)
+        ? profileAccessCells(spec, rect)
         : frontCellsOfRect(rect, effectivePropFacing(spec)),
     ),
     span: { ...clearance, owner: spec.group_id, inferred: spec.facing_explicit === false },

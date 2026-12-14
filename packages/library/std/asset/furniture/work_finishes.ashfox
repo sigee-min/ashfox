@@ -14,6 +14,8 @@ module work_finishes {
       chart oak1 : oak {}
       chart worn_steel1 : worn_steel {}
       chart worn_steel2 : worn_steel {}
+      chart brass2 : brass {}
+      chart worn_steel3 : worn_steel {}
     }
   }
   export surface LoomFinish {
@@ -39,6 +41,7 @@ module work_finishes {
       chart glaze1 : glaze {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
+      chart worn_steel1 : worn_steel {}
     }
   }
   export surface WashstandFinish {
@@ -52,6 +55,8 @@ module work_finishes {
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart worn_steel1 : worn_steel {}
+      chart birch2 : birch {}
+      chart brass2 : brass {}
     }
   }
   export surface ToolRackFinish {
@@ -127,6 +132,8 @@ module work_finishes {
       chart hide1 : hide {}
       chart linen1 : linen {}
       chart oak1 : oak {}
+      chart hide2 : hide {}
+      chart linen2 : linen {}
     }
   }
   export surface LinenBasketFinish {
@@ -137,6 +144,9 @@ module work_finishes {
       chart linen1 : linen {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
+      chart birch1 : birch {}
+      chart hide1 : hide {}
+      chart linen2 : linen {}
     }
   }
   export surface CandleFinish {

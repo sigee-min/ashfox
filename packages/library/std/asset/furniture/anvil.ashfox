@@ -19,6 +19,9 @@ model anvil {
         cube waist { origin = (-3u, 9u, -3u); size = (6u, 4u, 6u); surface = skin.basalt1; }
         cube plate { origin = (-7u, 13u, -3u); size = (14u, 2u, 6u); surface = skin.worn_steel2; }
         cube horn { origin = (7u, 13u, -2u); size = (4u, 2u, 4u); surface = skin.brass1; }
+        cube strap { origin = (-5u, 4u, -6u); size = (10u, 2u, 1u); surface = skin.worn_steel3; }
+        cube studLeft { origin = (-4u, 4u, -7u); size = (2u, 2u, 1u); surface = skin.brass2; }
+        cube studRight { origin = (2u, 4u, -7u); size = (2u, 2u, 1u); surface = skin.brass2; }
       }
     }
   }

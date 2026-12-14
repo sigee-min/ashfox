@@ -194,7 +194,11 @@ const scoreCandidateFacing = (
 ): number => {
   if (spec.profile) {
     const open = openPredicate(env, spec, index);
-    const cells = profileAccessCells(spec, fp.rect, fp.facing);
+    const cells = profileAccessCells(
+      spec,
+      fp.rect,
+      effectiveFacingFor(fp.facing, spec.rotation_deg),
+    );
     return (fp.facing === spec.facing ? 4 : 0) - 400 * cells.filter(([x, z]) => !open(x, z)).length;
   }
   if (SEAT_PROP_KINDS.has(spec.kind)) return scoreSeatFacing(spec, fp, env, index);

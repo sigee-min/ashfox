@@ -234,7 +234,18 @@ const PROP_DNA: StyleDna = {
 };
 
 const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
-  for (const kind of ['mount', 'painting', 'custom_prop'])
+  for (const kind of [
+    'mount',
+    'painting',
+    'custom_prop',
+    'loom',
+    'washstand',
+    'anvil',
+    'quench_trough',
+    'linen_basket',
+    'grain_sacks',
+    'spice_shelf',
+  ])
     assertSourceRejection(kind + ' retired { asset = plaque; }', kind);
   for (const kind of PROP_KINDS) {
     const op = extractInteriorOp(`${kind} test_prop { facing = east; }`);
@@ -254,15 +265,8 @@ type CraftCase = readonly [InteriorPropKind, string, number, number, boolean?];
 const CRAFT_CASES: readonly CraftCase[] = [
   ['cooking_stove', 'hearth_base', 15, 15.2],
   ['pot_rack', 'chain_l', 9, 12, true],
-  ['washstand', 'leg_fl', 12, 12.6],
-  ['loom', 'foot_l', 11, 26.6],
   ['woodpile', 'cradle_l', 9, 9.4],
-  ['grain_sacks', 'sack_a_base', 7, 10.2],
-  ['linen_basket', 'basket_base', 9, 10.2],
-  ['spice_shelf', 'back_board', 8, 6.6, true],
   ['tool_rack', 'rail_hi', 9, 18.4, true],
-  ['quench_trough', 'base', 8, 11.2],
-  ['anvil', 'stump', 8, 15],
   ['bench', 'leg_l', 5, 8.6],
 ];
 

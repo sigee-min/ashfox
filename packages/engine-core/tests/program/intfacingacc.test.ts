@@ -265,7 +265,7 @@ const testNonQualifyingFrontAccessProps = (): void => {
 };
 
 const testPerimeterRotationDiningAndAuditParity = (): void => {
-  for (const kind of ['bed', 'cooking_stove', 'washstand'] as const) {
+  for (const kind of ['bed', 'cooking_stove'] as const) {
     const prop: InteriorPropSpec = {
       id: 'wb',
       kind,
@@ -307,7 +307,7 @@ const testPerimeterRotationDiningAndAuditParity = (): void => {
     assert.deepEqual(evaluateInteriorAccess(boxed, bGrid).blocked_station_ids, ['wb']);
   }
 
-  for (const kind of ['table', 'low_table', 'loom', 'quench_trough', 'anvil'] as const) {
+  for (const kind of ['table', 'low_table'] as const) {
     const mid: InteriorPropSpec = {
       id: 'perim',
       kind,

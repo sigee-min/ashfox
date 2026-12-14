@@ -63,15 +63,8 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   chandelier: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
   pot_rack: [],
-  washstand: ['wall_backed', 'perimeter_access', 'station_hook'],
-  loom: ['perimeter_access', 'station_hook'],
   woodpile: ['casual_floor_jitter'],
-  grain_sacks: ['casual_floor_jitter'],
-  linen_basket: ['casual_floor_jitter'],
-  spice_shelf: ['wall_backed'],
   tool_rack: ['wall_backed'],
-  quench_trough: ['perimeter_access', 'station_hook'],
-  anvil: ['perimeter_access', 'station_hook'],
   bench: ['fixed_seat', 'casual_floor_jitter'],
 };
 
@@ -116,9 +109,9 @@ export const frontCellsOfRect = (
 export const profileAccessCells = (
   spec: InteriorPropSpec,
   rect: CellRect,
-  facing: CardinalFacing,
+  facing = effectivePropFacing(spec),
 ) => {
-  const turns = CLOCKWISE_FACING.indexOf(effectiveFacingFor(facing, spec.rotation_deg));
+  const turns = CLOCKWISE_FACING.indexOf(facing);
   return (spec.profile?.access ?? []).flatMap((side) =>
     frontCellsOfRect(rect, CLOCKWISE_FACING[(CLOCKWISE_FACING.indexOf(side) + turns) % 4]!),
   );

@@ -4,6 +4,13 @@
 const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  'buildAnvilBoxes',
+  'buildWashstandBoxes',
+  'buildLoomBoxes',
+  'buildQuenchTroughBoxes',
+  'buildGrainSacksBoxes',
+  'buildLinenBasketBoxes',
+  'buildSpiceShelfBoxes',
   'compileRoomSurfaceClutter',
   'CLUTTER_ITEMS',
   'CLUTTER_PALETTES',

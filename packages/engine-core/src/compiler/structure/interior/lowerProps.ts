@@ -61,7 +61,7 @@ const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
   if (ast.kind === 'chandelier' || ast.kind === 'pendant' || ast.kind === 'pot_rack') {
     return 'ceiling';
   }
-  if (ast.kind === 'wall_shelf' || ast.kind === 'spice_shelf' || ast.kind === 'tool_rack') {
+  if (ast.kind === 'wall_shelf' || ast.kind === 'tool_rack') {
     return 'wall';
   }
   return 'floor';

@@ -150,7 +150,7 @@ const profilePenalty = (
   structure: StructuralOccupancy,
 ) => {
   const span = propSpanY(spec);
-  const blocked = profileAccessCells(spec, propCellRect(spec), spec.facing).some(
+  const blocked = profileAccessCells(spec, propCellRect(spec)).some(
     ([x, z]) =>
       !isGridAccessCell(structure, x, z, span.y0) ||
       isCellBlockedAt(occupied.clearance, packCellKey(x, z), span),

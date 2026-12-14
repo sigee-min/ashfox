@@ -17,6 +17,12 @@ model linen_basket {
         cube body { origin = (-6u, 0u, -5u); size = (12u, 7u, 10u); surface = skin.oak1; }
         cube lip { origin = (-7u, 7u, -6u); size = (14u, 2u, 12u); surface = skin.spruce1; }
         cube cloth { origin = (-5u, 9u, -4u); size = (10u, 2u, 8u); surface = skin.linen1; }
+        cube weaveLow { origin = (-6u, 1u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube weaveMid { origin = (-6u, 3u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube weaveHigh { origin = (-6u, 5u, -6u); size = (12u, 1u, 1u); surface = skin.birch1; }
+        cube earLeft { origin = (-8u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
+        cube earRight { origin = (7u, 6u, -2u); size = (1u, 4u, 4u); surface = skin.hide1; }
+        cube fold { origin = (0u, 11u, -4u); size = (5u, 1u, 8u); surface = skin.linen2; }
       }
     }
   }

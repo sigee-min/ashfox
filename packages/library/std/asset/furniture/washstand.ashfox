@@ -22,6 +22,10 @@ model washstand {
         cube back { origin = (-5u, 2u, 5u); size = (10u, 11u, 1u); surface = skin.birch1; }
         cube pipe { origin = (-1u, 13u, 5u); size = (2u, 5u, 1u); surface = skin.brass1; }
         cube spout { origin = (-1u, 17u, 2u); size = (2u, 1u, 3u); surface = skin.worn_steel1; }
+        cube rimLeft { origin = (-7u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
+        cube rimRight { origin = (5u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
+        cube faucetLeft { origin = (-4u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
+        cube faucetRight { origin = (2u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
       }
     }
   }

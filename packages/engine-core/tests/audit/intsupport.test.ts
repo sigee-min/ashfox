@@ -182,13 +182,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
 
 const testPartNamesAndGlassDoNotExemptFurniture = (): void => {
   const product = compileRooms('');
-  for (const kind of [
-    'shelving',
-    'quench_trough',
-    'display_case',
-    'cooking_stove',
-    'loom',
-  ] as const) {
+  for (const kind of ['shelving', 'display_case', 'cooking_stove'] as const) {
     assert.throws(
       () => compileRooms(`${kind} p { at = (5, 3, 5); facing = north; }`),
       /Room left prop p conflicts with real grid/,

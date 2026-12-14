@@ -150,15 +150,8 @@ export const PROP_KINDS = new Set<string>([
   'pendant',
   'cooking_stove',
   'pot_rack',
-  'washstand',
-  'loom',
   'woodpile',
-  'grain_sacks',
-  'linen_basket',
-  'spice_shelf',
   'tool_rack',
-  'quench_trough',
-  'anvil',
   'bench',
 ]);
 
