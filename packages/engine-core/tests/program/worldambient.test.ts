@@ -87,7 +87,7 @@ const testSmokeLeavesRealChimneys = (w: WorldProduct): void => {
       return Math.abs(lx) <= q.footprint[0] * 0.5 + 1 && Math.abs(lz) <= q.footprint[1] * 0.5 + 1;
     });
     if (!owner) continue;
-    assert.equal(e.rateScale > 1.05, owner.role === 'forge');
+    assert.equal(e.rateScale > 1.05, owner.building?.tags.includes('forge') ?? false);
     const { grid } = w.structures![owner.structure]!;
     const [ox, oy, oz] = structureFrameOffset(grid!);
     const [lx, lz] = placementLocalOffset(owner, e.position![0], e.position![2]);

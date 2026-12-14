@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 
@@ -277,7 +278,7 @@ const residentFixture = (s: WorldCompiledSettlement) => {
   const placements = ['house_east', 'house', 'other', 'last'].map((alias, i) => ({
     ...s.placements[0]!,
     alias,
-    role: 'dwelling' as const,
+    building: testStructureCatalog.building(['dwelling']),
     doorThreshold: [i, 0] as const,
   }));
   const prop = (asset: string, x: number): WorldVillageProp => ({

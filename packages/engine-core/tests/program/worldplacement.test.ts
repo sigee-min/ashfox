@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { house, checkHouseTextures } from './placementhouse';
 import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
@@ -348,7 +349,9 @@ import { groundGeometry } from '../../src/compiler/world/placementFacts';
     file,
   );
   const { fixtures: catalog } = placementFixtures(source, {
-    structures: new Map([['reed', { id: 'reed', size: [2, 4, 3], role: 'prop' }]]),
+    structures: new Map([
+      ['reed', { id: 'reed', size: [2, 4, 3], building: testStructureCatalog.building(['prop']) }],
+    ]),
     file,
   });
   const facts = groundGeometry(catalog, 'reed', source.pois[0]!.scale);

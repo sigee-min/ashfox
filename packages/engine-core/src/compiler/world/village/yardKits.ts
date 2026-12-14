@@ -4,7 +4,7 @@ import { propSpecOf } from './propCatalog';
 import { signMounts } from './facade';
 import { plantYardCorners } from './greenery';
 import { tryMountProp, placeProp, type DressingCtx } from './propSite';
-import { buildingRoleProfile, type YardKit } from './roles';
+import { siteProfile, type YardKit } from './roles';
 import { anchorPoses, yardPoint, type BuildingYard, type YardAnchor } from './yardAnchors';
 import { encloseYard } from './enclosure';
 import { hangEaveLamps } from './overhead';
@@ -157,7 +157,7 @@ export const dressYards = (
   treeSites: readonly VillageTreeSite[],
 ): void => {
   if (ctx.village.dressing === 'low') return;
-  const kitOf = (y: BuildingYard) => buildingRoleProfile(y.entry.placement.role).yard;
+  const kitOf = (y: BuildingYard) => siteProfile(y.entry.placement.building).yard;
   const signed = new Set(yards.filter((y) => hangTradeSign(ctx, y, kitOf(y))));
   for (const y of yards) dressYard(ctx, y, kitOf(y), hangEaveLamps(ctx, y, signed.has(y)));
   for (const y of yards) if (ENCLOSED.has(kitOf(y))) encloseYard(ctx, y);

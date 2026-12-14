@@ -174,6 +174,7 @@ const extractInteriorProps = (grid: StructureGrid): readonly WorldStructureInter
 };
 
 const worldStructureRef = (
+  catalog: StructureCatalog,
   path: string,
   { unit, grid }: EvaluatedStructureResult,
   emissiveAliases: StructureDependencies['emissiveAliases'],
@@ -183,7 +184,7 @@ const worldStructureRef = (
   return {
     id: design === undefined ? unit.id : `${unit.id}.${design}`,
     size: unit.size!,
-    ...(unit.role ? { role: unit.role } : {}),
+    building: catalog.building(unit.traits.tags),
     ...extractStructureSubterraneanMeta(unit, path),
     grid,
     emissiveAliases,
@@ -210,14 +211,17 @@ const addWorldStructureRefs = (
     resolveStructureImportPath,
     evaluatedGridCache,
   );
-  structures.set(alias, worldStructureRef(path, base, emissiveAliases));
+  structures.set(alias, worldStructureRef(catalog, path, base, emissiveAliases));
   for (const [design, variant] of evaluateStructureDesigns(
     catalog,
     path,
     units,
     resolveStructureImportPath,
   )) {
-    structures.set(`${alias}.${design}`, worldStructureRef(path, variant, emissiveAliases, design));
+    structures.set(
+      `${alias}.${design}`,
+      worldStructureRef(catalog, path, variant, emissiveAliases, design),
+    );
   }
 };
 
@@ -236,7 +240,7 @@ export interface DirectoryWorldPlan {
 type WorldStructureImport = WorldSourceUnit['entryImports'][number];
 
 interface StampCatalog<Id extends string> {
-  readonly role: 'tree' | 'prop';
+  readonly stamp: 'tree' | 'prop';
   readonly name: string;
   readonly entries: Readonly<Record<Id, { readonly variants: readonly string[] }>>;
   readonly compile: (
@@ -247,14 +251,14 @@ interface StampCatalog<Id extends string> {
 }
 
 const TREES: StampCatalog<TreeSpeciesId> = {
-  role: 'tree',
+  stamp: 'tree',
   name: 'catalog species',
   entries: TREE_SPECIES_META,
   compile: compileWorldTreeVariant,
 };
 
 const NATURALS: StampCatalog<NaturalPropFamily> = {
-  role: 'prop',
+  stamp: 'prop',
   name: 'natural family',
   entries: NATURAL_PROP_META,
   compile: compileWorldPropVariant,
@@ -275,12 +279,16 @@ const readStamp = <Id extends string>(
   leafBlocks: ReadonlyMap<string, string>,
 ): readonly [Id, readonly WorldTreeVariant[]] => {
   const id = imp.alias;
-  if (!hasStampAlias(catalog, id) || structure.role !== catalog.role || structure.id !== id) {
+  if (
+    !hasStampAlias(catalog, id) ||
+    records.building(structure.traits.tags).policy?.stamp !== catalog.stamp ||
+    structure.id !== id
+  ) {
     return failWorldImport(
       entryPath,
       imp.span,
-      `role = ${catalog.role} structure whose id and import alias name the same ${catalog.name}`,
-      `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
+      `stamp ${catalog.stamp} structure whose id and import alias name the same ${catalog.name}`,
+      `${imp.alias} -> ${structure.id} (tags ${structure.traits.tags.join(',')})`,
     );
   }
   const { units, profiles } = collectStructureDependencies(path, structure, sources);
@@ -306,19 +314,24 @@ const readStamp = <Id extends string>(
   ];
 };
 
-/** A fort or bridge kit alias must import the `role = prop` kit structure of that same id. */
+/** A fort or bridge kit alias must import the `stamp prop` kit structure of that same id. */
 const assertKitImport = (
+  catalog: StructureCatalog,
   entryPath: string,
   imp: WorldStructureImport,
   structure: StructureSourceUnit,
 ): void => {
   if (!isWorldStampKitAlias(imp.alias)) return;
-  if (structure.role === 'prop' && structure.id === imp.alias) return;
+  if (
+    catalog.building(structure.traits.tags).policy?.stamp === 'prop' &&
+    structure.id === imp.alias
+  )
+    return;
   failWorldImport(
     entryPath,
     imp.span,
-    'role = prop kit structure whose id matches its import alias',
-    `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
+    'stamp prop kit structure whose id matches its import alias',
+    `${imp.alias} -> ${structure.id} (tags ${structure.traits.tags.join(',')})`,
   );
 };
 
@@ -379,7 +392,10 @@ export const resolveWorldStructures = (
     const { path, structure } = readWorldStructure(entryPath, imp, sources);
     paths.add(path);
     const args = [entryPath, imp, path, structure, sources, leafBlocks] as const;
-    if (structure.role === 'tree' || hasStampAlias(TREES, imp.alias)) {
+    if (
+      catalog.building(structure.traits.tags).policy?.stamp === 'tree' ||
+      hasStampAlias(TREES, imp.alias)
+    ) {
       const [id, variants] = readStamp(catalog, TREES, ...args);
       trees[id] = variants;
       continue;
@@ -389,7 +405,7 @@ export const resolveWorldStructures = (
       naturalProps[id] = variants;
       continue;
     }
-    assertKitImport(entryPath, imp, structure);
+    assertKitImport(catalog, entryPath, imp, structure);
     const closure = collectStructureDependencies(path, structure, sources);
     addWorldStructureRefs(catalog, structures, imp.alias, path, closure, evaluatedGridCache);
   }

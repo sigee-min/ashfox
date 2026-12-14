@@ -6,7 +6,6 @@ structure sample {
     clearance = 0.5m;
     activities = [rest];
   }
-  role = prop;
   size = (1b, 1b, 1b);
   palette { material = "minecraft:stone"; }
   set { at = (0b, 0b, 0b); block = material; }

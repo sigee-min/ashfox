@@ -2,7 +2,7 @@ ashfox 1
 structure kiln_hall {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 607; density = 2; role = forge;
+  seed = 607; density = 2; traits { tags = [forge]; }
   size = (17b, 24b, 14b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

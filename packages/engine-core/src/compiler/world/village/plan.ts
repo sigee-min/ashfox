@@ -1,3 +1,4 @@
+import { tagMatcher } from '../../assets/tagQuery';
 import type { CivilRegime, WorldCompiledParcel, WorldStructureCatalog } from '../contract';
 import type {
   WorldSettlementPalette,
@@ -376,6 +377,32 @@ const nudgePlazaClearOfAuthored = (
   return [Math.round(plazaCenter[0]), Math.round(plazaCenter[1])];
 };
 
+const selectPlots = (
+  spec: WorldSettlementSpec,
+  structures: WorldStructureCatalog,
+  file: string,
+): WorldSettlementSpec => ({
+  ...spec,
+  buildings: spec.buildings.map((building) => {
+    if (!building.selection) return building;
+    const { selection, ...fixed } = building;
+    const matches = tagMatcher(selection.query);
+    const candidates = [building.structure, ...selection.alternatives];
+    const structure = candidates.find((alias) => {
+      const ref = structures.get(alias);
+      return ref && matches(ref.building?.tags ?? []);
+    });
+    if (!structure)
+      return failWorldLayout(
+        file,
+        building.span,
+        'structure matching plot ' + building.alias,
+        candidates.join(', '),
+      );
+    return { ...fixed, structure };
+  }),
+});
+
 /** Unified CivilSettlementSolver planning every settlement through StreetGraph -> Districts -> Parcels -> Infill -> Infra. */
 export const planVillageLayout = (
   source: WorldSourceUnit,
@@ -386,6 +413,7 @@ export const planVillageLayout = (
   file: string,
   priorPlacements: SitePlanCtx['prior'],
 ): PlannedVillage => {
+  spec = selectPlots(spec, structures, file);
   const { v, tier, regime, plazaRadius } = villageProfile(spec);
   const regProf = CIVIL_REGIME_PROFILES[regime];
   const fortified =

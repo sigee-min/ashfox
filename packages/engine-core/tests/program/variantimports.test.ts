@@ -27,7 +27,7 @@ const unitsFor = (height: string) =>
         `ashfox 1
 structure oak {
   import "./rules" as rules;
-  role = tree;
+  traits { tags = [tree]; }
   seed = 7;
   density = 1;
   size = (5b, 10b, 5b);
@@ -80,7 +80,7 @@ world probe {
 const catalog = (level: number, designs: string) => {
   const source = `ashfox 1
 structure moonvault {
-  role = hall;
+  traits { tags = [hall]; }
   size = (9b, 12b, 9b);
   params { level = ${level}; elevation = level - 5; }
   ${designs}

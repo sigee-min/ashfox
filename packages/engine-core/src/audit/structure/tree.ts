@@ -16,7 +16,7 @@ import type {
 import { computeMeshAndSemanticRatios } from './craftScore';
 
 /**
- * `role = tree` audit profile: building-only checks (blank walls/gables, enclosure, interior,
+ * tree-tagged audit profile: building-only checks (blank walls/gables, enclosure, interior,
  * watertightness, facade) never run. Hard gates enforce grounded roots, trunk mass, a canopy
  * (or an all-deadwood snag), the closed species bark/leaf catalog and one connected organism.
  */

@@ -312,6 +312,31 @@ A prism in sixteenths of a block.
 | `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | — | Render pass. |
 | `skip_mask` | `{"kind":"number","unit":"none","integer":true,"min":0,"max":63}` | true | `0` | Hidden faces. |
 
+### `building_site`
+
+Placement and lot preferences.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `districts` | `{"kind":"list","of":{"kind":"enum","values":["citadel_acropolis","civic_plaza","market_ward","artisan_residential","shoreline","rural_homestead","outskirts_farmland"]},"maxItems":32}` | false | — | Districts in preference order. |
+| `infill` | `{"kind":"bool"}` | true | `false` | Repeat on vacant lots. |
+| `party_wall` | `{"kind":"bool"}` | true | `false` | Allow shared side walls. |
+| `side_yard_m` | `{"kind":"number","unit":"none","min":0,"max":2}` | false | — | Side clearance in metres. |
+| `back_yard_m` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Rear clearance in metres. |
+| `setback_m` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Front clearance in metres. |
+| `plaza_rank` | `{"kind":"number","unit":"none","min":0,"integer":true}` | true | — | Lower ranks get plaza frontage first. |
+| `yard` | `{"kind":"enum","values":["cottage","shopfront","forge","inn","farm","civic","none"]}` | false | — | Yard dressing kit. |
+
+### `building_sound`
+
+Attach a sound to matching buildings.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Building tag query. |
+| `preset` | `{"kind":"tag"}` | false | — | Sound preset label. |
+| `exclusive` | `{"kind":"bool"}` | true | `false` | Suppress light sounds. |
+
 ### `camera_preset`
 
 Resolved camera preset inputs.
@@ -401,7 +426,7 @@ Emitter attachment sources, terrain regions and structures.
 | `dry` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Area tags restricted to dry ground. |
 | `flowers` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Assets that emit petals. |
 | `light` | `{"kind":"tag"}` | false | — | Light type that produces smoke. |
-| `boosted` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Building roles with increased smoke. |
+| `boosted` | `{"kind":"record","schema":"asset_query"}` | false | — | Building tag query. |
 | `rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Multiplier for increased smoke. |
 
 ### `room_finish`
@@ -479,7 +504,22 @@ Sound attachment sources and settlement geometry.
 | `water` | `{"kind":"asset"}` | false | — | Local design with water attachments. |
 | `plazas` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Props marking a plaza. |
 | `broad` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Settlement regimes covering the full district. |
-| `exclusive` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Roles with their own sound instead of light sounds. |
+| `buildings` | `{"kind":"list","of":{"kind":"record","schema":"building_sound"},"maxItems":128}` | false | — | First matching building sound. |
+
+### `structure_audit`
+
+Select audit and village behavior by building traits.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Matching structure tags. |
+| `site` | `{"kind":"record","schema":"building_site"}` | false | — | Base lot. |
+| `urban` | `{"kind":"record","schema":"building_site"}` | true | — | Urban lot override. |
+| `stamp` | `{"kind":"enum","values":["tree","prop"]}` | true | — | Stamp and audit mechanism. |
+| `guard_post` | `{"kind":"bool"}` | true | `false` | Guard station. |
+| `gather` | `{"kind":"bool"}` | true | `false` | Social destination. |
+| `nonresident` | `{"kind":"bool"}` | true | `false` | Exclude from resident homes. |
+| `residential` | `{"kind":"bool"}` | true | `false` | Household without a trade. |
 
 ### `surface`
 

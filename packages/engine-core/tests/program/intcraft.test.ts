@@ -1,10 +1,7 @@
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
-import {
-  checkFinishAppropriateness,
-  evaluateInteriorAudit,
-} from '../../src/compiler/structure/interior/audit';
+import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import type {
@@ -112,14 +109,6 @@ const testRoleAppropriateFinishesAndRugBudget = (): void => {
   });
   assert.equal(barnArch.wainscot, 'none');
   assert.equal(barnArch.floor_pattern, 'packed_earth');
-
-  const conflict = { ...barnArch, wainscot: 'paneled' as const };
-  assert.equal(checkFinishAppropriateness(conflict, { wainscot: false }).passed, false);
-  assert.equal(
-    checkFinishAppropriateness(conflict, { baseboard: 'none', floor_pattern: 'tile' }).passed,
-    false,
-  );
-  assert.equal(checkFinishAppropriateness(conflict, undefined).passed, true);
 
   const bigRug = compileInteriorProp(
     {
@@ -360,27 +349,38 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
   const occ = testStructure(kitchen, []);
   const sh = buildInteriorShell(kitchen, occ, []);
   const solved = solveInteriorLayout(kitchen, occ, sh.boxes);
-  const audit = evaluateInteriorAudit({
-    room: solved.resolved_room,
-    ir: {
-      room_id: kitchen.room_id,
-      units_per_block: 16,
-      boxes: solved.boxes,
-      clear_path_cells: solved.circulation.clear_path_cells,
-      corbel_blocked_cells: [],
-    },
-    circulation: solved.circulation,
-    solids: solidsOf(kitchen),
-    sunShafts: [],
-    playableMeta: {
-      schema_version: 1,
-      room_id: kitchen.room_id,
-      acoustic_space: 'timber_room',
-      hooks: solved.hooks,
-      clear_path_cells: solved.circulation.clear_path_cells,
-      walkable_ratio: 0.7,
-    },
-  });
+  const auditFor = (room: InteriorRoomInput) =>
+    evaluateInteriorAudit({
+      room,
+      ir: {
+        room_id: kitchen.room_id,
+        units_per_block: 16,
+        boxes: solved.boxes,
+        clear_path_cells: solved.circulation.clear_path_cells,
+        corbel_blocked_cells: [],
+      },
+      circulation: solved.circulation,
+      solids: solidsOf(kitchen),
+      sunShafts: [],
+      playableMeta: {
+        schema_version: 1,
+        room_id: kitchen.room_id,
+        acoustic_space: 'timber_room',
+        hooks: solved.hooks,
+        clear_path_cells: solved.circulation.clear_path_cells,
+        walkable_ratio: 0.7,
+      },
+    });
+  const audit = auditFor(solved.resolved_room);
+  const check = (finish?: NonNullable<InteriorRoomInput['program']>['finish']) =>
+    auditFor({
+      ...solved.resolved_room,
+      architecture: { ...solved.resolved_room.architecture, wainscot: 'paneled' },
+      program: finish ? { tags: [], slots: [], finish } : undefined,
+    }).metrics.finish_appropriate;
+  assert.equal(check({ wainscot: false }), false);
+  assert.equal(check({ baseboard: 'none', floor_pattern: 'tile' }), false);
+  assert.equal(check(), true);
   assert.equal(audit.metrics.finish_appropriate, true);
   assert.equal(audit.metrics.activity_completeness_ratio, 1);
 };

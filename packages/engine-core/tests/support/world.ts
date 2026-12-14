@@ -8,7 +8,7 @@ import {
   type WorldSourceUnit,
 } from '../../src/project/world/contract';
 
-import type { StructureRole } from '../../src/project/structure/contract';
+import { testStructureCatalog } from './look';
 import { VILLAGE_TREE_SPECIES, loadTestStampCatalog } from './trees';
 import { compileWithStdLook } from './look';
 
@@ -42,17 +42,31 @@ export const testWorldKits = (): WorldStructureCatalog => loadTestStampCatalog()
 export const testWorldStructures = (
   unit: WorldSourceUnit,
   sizes: Readonly<Record<string, Size3>> = {},
-  roles: Readonly<Record<string, StructureRole>> = {},
+  roles: Readonly<Record<string, string>> = {},
 ): WorldStructureCatalog =>
   new Map([
     ...testWorldKits(),
     ...unit.entryImports
       .filter((i) => i.kind === 'structure' && !isWorldStampKitAlias(i.alias))
-      .map((i): [string, { id: string; size: Size3; role?: StructureRole }] => {
-        const role = roles[i.alias];
-        const size = sizes[i.alias] ?? TEST_STRUCTURE_SIZE;
-        return [i.alias, { id: i.alias, size, ...(role ? { role } : {}) }];
-      }),
+      .map(
+        (
+          i,
+        ): [
+          string,
+          { id: string; size: Size3; building?: ReturnType<typeof testStructureCatalog.building> },
+        ] => {
+          const role = roles[i.alias];
+          const size = sizes[i.alias] ?? TEST_STRUCTURE_SIZE;
+          return [
+            i.alias,
+            {
+              id: i.alias,
+              size,
+              building: testStructureCatalog.building(role ? [role] : []),
+            },
+          ];
+        },
+      ),
   ]);
 
 /** The fixture tree catalog restricted to the species the test world imports by species id. */
@@ -81,7 +95,7 @@ export const testWorldNaturalProps = (unit: WorldSourceUnit): WorldNaturalCatalo
 export const compileTestWorld = (
   unit: WorldSourceUnit,
   sizes: Readonly<Record<string, Size3>> = {},
-  roles: Readonly<Record<string, StructureRole>> = {},
+  roles: Readonly<Record<string, string>> = {},
 ): WorldProduct =>
   compileWithStdLook(unit, {
     structures: testWorldStructures(unit, sizes, roles),

@@ -2,7 +2,7 @@ ashfox 1
 structure cliff_archive {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 992; density = 2; role = hall;
+  seed = 992; density = 2; traits { tags = [hall]; }
   size = (13b, 24b, 18b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

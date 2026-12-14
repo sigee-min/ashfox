@@ -2,7 +2,7 @@ ashfox 1
 structure carousel_pavilion {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 993; density = 2; role = hall;
+  seed = 993; density = 2; traits { tags = [hall]; }
   size = (15b, 24b, 16b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

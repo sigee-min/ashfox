@@ -6,7 +6,7 @@ import { distToSegment2d, hash2d, type PlannedPlacementEntry, type Xz } from './
 import { signMounts } from './facade';
 import { type WorldPropAsset } from './propCatalog';
 import { groundY, tryMountProp, type DressingCtx } from './propSite';
-import { buildingRoleProfile, type YardKit } from './roles';
+import { siteProfile, type YardKit } from './roles';
 import { buildingAt } from './shell';
 import { yardPoint, type BuildingYard } from './yardAnchors';
 
@@ -89,7 +89,7 @@ const lineAcross = (ctx: DressingCtx, at: Xz, dir: Xz): Line | null => {
 const HOMES: ReadonlySet<YardKit> = new Set(['cottage', 'farm']);
 
 const lineAsset = (line: Line, spanM: number, isAlley: boolean): WorldPropAsset => {
-  const homes = line.owners.filter((e) => HOMES.has(buildingRoleProfile(e.placement.role).yard));
+  const homes = line.owners.filter((e) => HOMES.has(siteProfile(e.placement.building).yard));
   const drying = isAlley && homes.length > 0 && hash2d(line.a[0], line.a[1], 761) < 0.7;
   if (drying && spanM <= 8) return 'laundry_span';
   return spanM <= 6.6 ? 'bunting_short' : 'bunting_long';
@@ -173,7 +173,7 @@ const LAMP_SPACING_M = 1.8;
 /** Hangs lanterns from the front wall; returns whether the door is lit without a lamp post. */
 export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard, signed: boolean): boolean => {
   const { placement: p, structureRef } = yard.entry;
-  const kit = buildingRoleProfile(p.role).yard;
+  const kit = siteProfile(p.building).yard;
   const mounts = structureRef ? signMounts(structureRef) : [];
   const used: Xz[] = signed ? mounts.slice(0, 1) : [];
   const hung = used.length;

@@ -19,7 +19,7 @@ import {
 } from './parcels';
 import { seedSettlementAliasAllocator, settledPadY, settleOnLot } from './planRequests';
 import { SETTLEMENT_TIER_PROFILES } from './profiles';
-import { buildingRoleProfile, districtPenalty } from './roles';
+import { siteProfile, districtPenalty } from './roles';
 import { placementHeight } from './towerStack';
 import { standingSkyline, keepsSkyline, type SkylineBuilding } from './skyline';
 import {
@@ -35,11 +35,11 @@ const NO_SPAN: SourceSpan = {
   end: { offset: 0, line: 1, column: 1 },
 };
 
-/** Buildings whose declared role lets them repeat; landmarks and undeclared ones never do. */
+/** Buildings whose site policy lets them repeat; landmarks and undeclared ones never do. */
 const collectInfillPool = (structures: WorldStructureCatalog): readonly WorldStructureRef[] => {
   const byId = new Map<string, WorldStructureRef>();
   for (const ref of structures.values()) {
-    if (ref.role && buildingRoleProfile(ref.role).infill) byId.set(ref.id, ref);
+    if (siteProfile(ref.building).infill) byId.set(ref.id, ref);
   }
   return [...byId.values()].sort((a, b) => compareText(a.id, b.id));
 };
@@ -73,7 +73,7 @@ const rankMix = (run: InfillRun, st: FrontageStation): readonly WorldStructureRe
   const at: Xz = [st.at[0] + st.inward[0] * 8, st.at[1] + st.inward[1] * 8];
   const district = districtAt(run.ctx.zoning, at, st.edge.rank);
   const score = (ref: WorldStructureRef, i: number): number =>
-    districtPenalty(ref.role, district, run.ctx.zoning.regime) * 2 +
+    districtPenalty(ref.building, district, run.ctx.zoning.regime) * 2 +
     (run.used.get(ref.id) ?? 0) * 0.7 +
     hash2d(at[0], at[1], 103 + i * 17) * 1.4;
   return run.pool
@@ -129,7 +129,7 @@ const tryCandidate = (
   const { ctx } = run;
   const probeReq: BuildingRequest = {
     structure: ref.id,
-    ...(ref.role ? { role: ref.role } : {}),
+    ...(ref.building ? { building: ref.building } : {}),
     alias: '',
     footprint: [ref.size[0], ref.size[2]],
     span: run.span,

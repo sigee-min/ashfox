@@ -1,7 +1,6 @@
 ashfox 1
 structure bridge_arch {
-  traits { tags = [bridge, arch]; mount = span; collision = walkable; }
-  role = prop;
+  traits { tags = [prop, bridge, arch]; mount = span; collision = walkable; }
   size = (1b, 1b, 1b);
   params { use_0 = 1; use_1 = 0; use_2 = 0; use_3 = 0; use_4 = 0; use_5 = 0; use_6 = 0; }
   export design abutment { use_0: int = 1; use_1: int = 0; use_2: int = 0; use_3: int = 0; use_4: int = 0; use_5: int = 0; use_6: int = 0; }

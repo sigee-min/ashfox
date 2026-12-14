@@ -356,7 +356,11 @@ module ambience {
     water = SoundWaters;
     plazas = [market_stall, well, fountain];
     broad = [modern_urban];
-    exclusive = [forge];
+    buildings = [
+      { query = { any = [inn]; }; preset = tavern_murmur; },
+      { query = { any = [forge]; }; preset = forge; exclusive = true; },
+      { query = { any = [chapel]; }; preset = chapel_hush; },
+    ];
   }
 
   export design SoundObjects {
@@ -369,9 +373,6 @@ module ambience {
     space_stone_hall: string = "room_tone_stone_hall";
     space_timber_room: string = "room_tone_timber_room";
     space_small_chamber: string = "room_tone_small_chamber";
-    role_inn: string = "tavern_murmur";
-    role_forge: string = "forge";
-    role_chapel: string = "chapel_hush";
   }
 
   export design SoundRegions {

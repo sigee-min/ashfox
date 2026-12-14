@@ -16,7 +16,7 @@ const refOf = (structure: string) => world.structures![structure]!;
 const testTradeSignsHangFromRealWalls = (): void => {
   const trades = { inn: 'sign_tavern', forge: 'sign_forge', shop: 'sign_shop' } as const;
   for (const [role, asset] of Object.entries(trades)) {
-    const building = millbank.placements.find((p) => p.role === role)!;
+    const building = millbank.placements.find((p) => p.building?.tags.includes(role))!;
     const sign = village.props.find((p) => p.id === `shop_sign_${building.alias}`);
     assert.equal(sign?.asset, asset, `${role} shows its trade`);
     assert.equal(sign!.facingDeg, building.facingDeg, `${role} sign faces the street`);

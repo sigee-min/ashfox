@@ -291,7 +291,7 @@ module ambient {
     dry = [meadow];
     flowers = [village_garden, flower_trough, stone_planter, orchard_tree, blossom_maple];
     light = hearth;
-    boosted = [forge];
+    boosted = { any = [forge]; };
     rate = 1.35;
   }
 

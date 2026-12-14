@@ -1,10 +1,11 @@
+import { assetQuery, type TagQuery } from './tagQuery';
 import {
   blockSchema,
   readDeclaration,
   readLiteral,
   type DeclSchema,
 } from '@ashfox/internal-contracts';
-import type { AshfoxAssignStmt, AshfoxBlock, AshfoxStatement } from './blockAst';
+import type { AshfoxExpr, AshfoxAssignStmt, AshfoxBlock, AshfoxStatement } from './blockAst';
 import { assertSimpleAssign, type createDomainFail } from './blockLowering';
 import type { SourceSpan } from '../../source/contract';
 
@@ -58,4 +59,14 @@ export const bindFields = (
     return fail(file, issue.span, label, actual, issue.expected?.fields);
   }
   return entries;
+};
+export const readQuery = (query: AshfoxExpr, file: string, fail: Fail): TagQuery => {
+  if (query.kind !== 'map') return fail(file, query.span, 'tag query', query.kind);
+  const result = readDeclaration(assetQuery, query, {
+    schemas: {},
+    imports: new Set(),
+  });
+  const error = result.diagnostics[0];
+  if (error) return fail(file, error.span, 'tag query', error.actual ?? '', error.expected?.fields);
+  return result.value as TagQuery;
 };

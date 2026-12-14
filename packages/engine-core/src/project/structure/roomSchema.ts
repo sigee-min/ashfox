@@ -1,5 +1,6 @@
+import { WORLD_DISTRICTS, YARD_KITS } from '../../../../library/sdk/language/world';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
-import { tagQueryFields } from '../program/syntax/tagQuery';
+import { assetQuery, tagQueryFields } from '../program/syntax/tagQuery';
 
 import {
   BASEBOARD_STYLES,
@@ -29,14 +30,82 @@ const selection = {
   },
   density: { type: fraction, optional: true, doc: 'Placements per interior square block.' },
 } as const;
+export const MAX_WALL_GAP = 2;
+const distance = (doc: string, max = 96) =>
+  ({ type: { kind: 'number', unit: 'none', min: 0, max }, optional: false, doc }) as const;
+const enabled = (doc: string) => ({ ...flag(doc), default: false }) as const;
 export const roomSchemas = {
-  asset_query: {
+  building_site: {
     ...base,
-    id: 'asset_query',
-    doc: 'Match imported assets.',
-    example: example('asset_query', 'all = [seat];'),
-    fields: tagQueryFields,
+    id: 'building_site',
+    doc: 'Placement and lot preferences.',
+    example: example(
+      'building_site',
+      'districts = []; side_yard_m = 1; back_yard_m = 1; setback_m = 1; yard = none;',
+    ),
+    fields: {
+      districts: {
+        type: {
+          kind: 'list',
+          of: { kind: 'enum', values: WORLD_DISTRICTS.map((d) => d.role) },
+          maxItems: 32,
+        },
+        optional: false,
+        doc: 'Districts in preference order.',
+      },
+      infill: enabled('Repeat on vacant lots.'),
+      party_wall: enabled('Allow shared side walls.'),
+      side_yard_m: distance('Side clearance in metres.', MAX_WALL_GAP),
+      back_yard_m: distance('Rear clearance in metres.'),
+      setback_m: distance('Front clearance in metres.'),
+      plaza_rank: {
+        type: { kind: 'number', unit: 'none', min: 0, integer: true },
+        optional: true,
+        doc: 'Lower ranks get plaza frontage first.',
+      },
+      yard: {
+        type: {
+          kind: 'enum',
+          values: YARD_KITS,
+        },
+        optional: false,
+        doc: 'Yard dressing kit.',
+      },
+    },
   },
+  structure_audit: {
+    ...base,
+    id: 'structure_audit',
+    doc: 'Select audit and village behavior by building traits.',
+    example: example(
+      'structure_audit',
+      'query = { all = [spire]; }; site = { districts = []; side_yard_m = 1; back_yard_m = 1; setback_m = 1; yard = none; };',
+    ),
+    fields: {
+      query: {
+        type: { kind: 'record', schema: 'asset_query' },
+        optional: false,
+        doc: 'Matching structure tags.',
+      },
+      site: {
+        type: { kind: 'record', schema: 'building_site' },
+        optional: false,
+        doc: 'Base lot.',
+      },
+      urban: {
+        type: { kind: 'record', schema: 'building_site' },
+        optional: true,
+        doc: 'Urban lot override.',
+      },
+      stamp: choice(['tree', 'prop'] as const, 'Stamp and audit mechanism.'),
+      guard_post: enabled('Guard station.'),
+      gather: enabled('Social destination.'),
+      nonresident: enabled('Exclude from resident homes.'),
+      residential: enabled('Household without a trade.'),
+    },
+  },
+
+  asset_query: assetQuery,
   arrangement_anchor: {
     ...base,
     id: 'arrangement_anchor',

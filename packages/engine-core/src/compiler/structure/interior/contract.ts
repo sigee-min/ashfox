@@ -1,3 +1,4 @@
+import type { RoomProgram } from '../../../project/program/syntax/schemas';
 import type { interiorKinds } from '../../../../../library/sdk/language/interior';
 import type { Vec2, Vec3 } from '../../../model/identity';
 import type {
@@ -253,7 +254,7 @@ export interface InteriorStairSpan {
 }
 
 export interface InteriorRoomInput {
-  readonly program?: import('../../../project/program/syntax/schemas').RoomProgram;
+  readonly program?: RoomProgram;
   readonly room_id: string;
   readonly kind: string;
   readonly style_dna: StyleDna;

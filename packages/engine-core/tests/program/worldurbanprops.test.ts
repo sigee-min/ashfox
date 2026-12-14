@@ -292,7 +292,7 @@ const run = async (): Promise<void> => {
     testStructureCatalog,
     { ...src, entryImports: src.entryImports.filter((i) => i.alias === 'timber_house') },
     'worlds/urban_phase2_probe.ashfox',
-    () => storefront,
+    storefront,
   );
   const compileCity = () =>
     compileWithStdLook(src, {

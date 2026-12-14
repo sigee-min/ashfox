@@ -1,5 +1,6 @@
 ashfox 1
 module structure {
+  import "std/structure/sites" as sites;
   import "std/structure/block/bluebed" as bluebed;
   import "std/structure/block/redbed" as redbed;
   import "std/structure/block/tables" as tables;

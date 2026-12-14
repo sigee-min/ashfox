@@ -1,7 +1,5 @@
-import { roomSchemas } from './roomSchema';
-import type { TagQuery } from '../program/syntax/tagQuery';
-import { readDeclaration, blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
-import { enumField } from '../program/syntax/domainFields';
+import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
+import { enumField, readQuery } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
 
 import type { SourceSpan } from '../source/contract';
@@ -82,19 +80,7 @@ export const parsePlace = (
     ...(attrs.against ? { against: 'wall' } : {}),
   };
   if (!query) return { ...placement, model: asStr(file, span, attrs.asset, 'asset') };
-  return { query: readQuery(query, file), ...placement };
-};
-
-const readQuery = (query: NonNullable<AttrEntry['source']>, file: string): TagQuery => {
-  if (query.kind !== 'map') return failAst(file, query.span, 'tag query', query.kind);
-  const result = readDeclaration(roomSchemas.asset_query, query, {
-    schemas: {},
-    imports: new Set(),
-  });
-  const error = result.diagnostics[0];
-  if (error)
-    return failAst(file, error.span, 'tag query', error.actual ?? '', error.expected?.fields);
-  return result.value as TagQuery;
+  return { query: readQuery(query, file, failAst), ...placement };
 };
 
 const scatterFields = blockSchema('scatter', [], ['query', 'on', 'count']);
@@ -111,7 +97,7 @@ export const parseScatter = (
     kind: 'place',
     id: nextId(seq, 'scatter', stmt.name),
     source: { file, span },
-    query: readQuery(query.source, file),
+    query: readQuery(query.source, file, failAst),
     scatter: {
       on: asStr(file, span, on, 'on'),
       count: readBoundedInt(file, span, count, 'count', MAX_STRUCTURE_DIM),

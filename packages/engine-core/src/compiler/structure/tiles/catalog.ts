@@ -1,3 +1,4 @@
+import { tagMatcher } from '../../assets/tagQuery';
 import type { RecordEntry, RecordRegistry } from '../../../project/stdlib/records';
 import { SourceFailureError } from '../../../project/source/failure';
 import { resolveSurfaces, type WorldSurface } from '../../surface/surfaces';
@@ -6,7 +7,12 @@ import type { BlockId } from '../../../project/structure/block';
 
 export type BlockRecord = RecordEntry<'block'>;
 export type BlockCatalog = ReadonlyMap<BlockId, BlockRecord>;
+export type BuildingTraits = {
+  readonly tags: readonly string[];
+  readonly policy?: RecordEntry<'structure_audit'>['value'];
+};
 export interface StructureCatalog {
+  readonly building: (tags: readonly string[]) => BuildingTraits;
   readonly profiles?: ReadonlyMap<string, import('../../assets/contract').AssetProfile>;
   readonly surfaces: readonly WorldSurface[];
   readonly blocks: BlockCatalog;
@@ -50,7 +56,23 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     blocks.set(id, { ...record, id, value: { ...value, surface: tile(value.surface) } });
   }
   indexDefaults(blocks);
-  return { surfaces, blocks };
+  const rules = records
+    .all('structure_audit')
+    .map(({ value }) => ({
+      value,
+      match: tagMatcher(value.query),
+      specificity:
+        value.query.all.length + value.query.none.length + Number(value.query.any.length > 0),
+    }))
+    .sort((a, b) => b.specificity - a.specificity);
+  return {
+    surfaces,
+    blocks,
+    building(tags) {
+      const policy = rules.find((rule) => rule.match(tags))?.value;
+      return { tags, ...(policy ? { policy } : {}) };
+    },
+  };
 };
 
 const roleIndex = new WeakMap<BlockCatalog, ReadonlyMap<string, BlockRecord>>();

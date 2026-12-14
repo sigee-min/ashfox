@@ -8,7 +8,7 @@ import {
 } from '../footprint';
 import type { PlannedPlacementEntry, PlannedVillage, Xz } from './contract';
 import type { PropPose } from './propSite';
-import { buildingRoleProfile } from './roles';
+import { siteProfile } from './roles';
 
 /** Ground a yard prop can be asked to stand on, in the building's own frame. */
 export type YardAnchor = 'door' | 'front' | 'side' | 'back' | 'yard';
@@ -47,7 +47,7 @@ export const villageYards = (village: PlannedVillage): readonly BuildingYard[] =
   );
 };
 
-/** A building without a cut lot keeps the yard its role asks for. */
+/** A building without a cut lot keeps the yard its site specifies. */
 const buildingYard = (
   entry: PlannedPlacementEntry,
   parcel: WorldCompiledParcel | undefined,
@@ -55,7 +55,7 @@ const buildingYard = (
   const p = entry.placement;
   const [hw, hd] = [p.footprint[0] * 0.5, p.footprint[1] * 0.5];
   const [doorX] = placementLocalOffset(p, entry.doorThreshold[0], entry.doorThreshold[1]);
-  const prof = buildingRoleProfile(p.role);
+  const prof = siteProfile(p.building);
   if (!parcel) {
     return {
       entry,
@@ -63,9 +63,9 @@ const buildingYard = (
       wall: { x: hw, z: hd },
       doorX,
       lot: {
-        minX: -hw - prof.sideYardM,
-        maxX: hw + prof.sideYardM,
-        backZ: -hd - prof.backYardM,
+        minX: -hw - prof.side_yard_m,
+        maxX: hw + prof.side_yard_m,
+        backZ: -hd - prof.back_yard_m,
       },
     };
   }

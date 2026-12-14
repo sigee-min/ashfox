@@ -401,7 +401,7 @@ const buildAuditReport = (
 };
 
 /**
- * Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total); `role = tree`
+ * Evaluates 6 hard gates and 4 architectural quality pillars (100 pts total); tree-tagged
  * grids dispatch to the tree profile, which skips every building-only check.
  */
 export const evaluateStructureQuality: StructureAuditEvaluator = (

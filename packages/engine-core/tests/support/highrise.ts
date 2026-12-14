@@ -54,7 +54,7 @@ export const skylineSource = (name: keyof typeof skyline) => {
   const [count, role] = skyline[name];
   return `ashfox 1
  structure ${name} {
- role = ${role}; size = (12b, ${count * 5}b, 12b);
+ traits { tags = [${role}]; } size = (12b, ${count * 5}b, 12b);
  ${palette}
  set { at = (3b, 1b, 10b); block = lamp; }
  ${Array.from({ length: count }, (_, i) => floor(i, 12, 12)).join('\n')}

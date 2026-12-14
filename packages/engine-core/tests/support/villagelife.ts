@@ -45,7 +45,7 @@ const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): 
     `${name} has one centerpiece`,
   );
   for (const role of ['inn', 'chapel', 'forge', 'keep'] as const) {
-    const twins = s.placements.filter((p) => p.role === role).length;
+    const twins = s.placements.filter((p) => p.building?.tags.includes(role)).length;
     assert.ok(twins <= 1, `${name} never clones its ${role}`);
   }
 };

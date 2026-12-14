@@ -174,7 +174,10 @@ export const writeGreenvaleWorkspace = (temp: string): string => {
     const source =
       name === 'scots_pine'
         ? treeSource(name)
-            .replace('role = tree;', 'import "std/structure/tree/palette" as wood; role = tree;')
+            .replace(
+              'traits { tags = [tree]; }',
+              'import "std/structure/tree/palette" as wood; traits { tags = [tree]; }',
+            )
             .replace('"minecraft:conifer_leaves"', 'wood.Spruce.leaves')
         : kitSource(name);
     fs.writeFileSync(target, source);

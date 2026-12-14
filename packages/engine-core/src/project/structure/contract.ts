@@ -26,27 +26,6 @@ export const computeValidatedStructureVolume = (size: IntVec3): number | null =>
   return Number.isSafeInteger(volume) && volume <= MAX_STRUCTURE_VOLUME ? volume : null;
 };
 
-/** Declared civic role of a building, the one authority settlements plan placement from. */
-export const STRUCTURE_ROLES = [
-  'dwelling',
-  'row_house',
-  'farmhouse',
-  'shop',
-  'inn',
-  'chapel',
-  'hall',
-  'keep',
-  'forge',
-  'barn',
-  'mill',
-  'watchtower',
-  'gate',
-  'camp',
-  'tree',
-  'prop',
-] as const;
-export type StructureRole = (typeof STRUCTURE_ROLES)[number];
-
 const SOCKET_SCHEMAS = ['std.entry', 'std.road', 'std.wall_join', 'std.courtyard'] as const;
 type SocketSchema = (typeof SOCKET_SCHEMAS)[number];
 const socketSchemas: ReadonlySet<string> = new Set(SOCKET_SCHEMAS);
@@ -340,7 +319,6 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly density: StructureDensity;
   readonly seed: number;
   readonly size: IntVec3 | null;
-  readonly role?: StructureRole;
   /** Authored grid floor `origin_y <= 0`: author `y = origin_y` maps to grid `y = 0` (buried roots). */
   readonly originY?: number;
   readonly dataVersion: number;

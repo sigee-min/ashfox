@@ -60,7 +60,7 @@ world probe {
     const source = `ashfox 1
 structure hall {
   import "./${model.path.slice('assets/'.length)}" as quill_47;
-  role = hall;
+  traits { tags = [hall]; }
   size = (5b, 4b, 7b);
   export design alternate {}
   palette { post = asset(quill_47, "minecraft:stone"); }

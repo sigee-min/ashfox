@@ -1,3 +1,4 @@
+import { WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
 import type { DeclSchema } from '@ashfox/internal-contracts';
 import { enumField, bindFields } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxExpr, AshfoxUnit } from '../program/syntax/blockAst';
@@ -9,7 +10,6 @@ import {
   WORLD_CAVE_PROFILES,
   WORLD_CHAMBER_PILLARS,
   WORLD_CLIMATES,
-  WORLD_DISTRICTS,
   WORLD_LANDFORMS,
   WORLD_ROAD_SURFACES,
   WORLD_ROUTE_KINDS,

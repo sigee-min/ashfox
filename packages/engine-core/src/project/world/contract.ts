@@ -1,3 +1,4 @@
+import type { WORLD_DISTRICTS } from '../../../../library/sdk/language/world';
 import type { VillageDressingLevel as WorldVillageDressing } from '../../settings/contract';
 import type { WorldRoadSurface } from '../../../../library/sdk/spec/roadSurfaces';
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
@@ -73,7 +74,7 @@ export type TreeSpeciesId = (typeof TREE_SPECIES_IDS)[number];
 
 /**
  * Closed natural block-prop family ids (`NaturalPropMeta` rows in `compiler/world/naturalCatalog`).
- * A world structure import aliased with one of these imports that `role = prop` family.
+ * A world structure import aliased with one of these imports that prop-tagged family.
  */
 export const NATURAL_PROP_FAMILIES = ['natural_boulder', 'deadfall', 'shrub_hedge'] as const;
 export type NaturalPropFamily = (typeof NATURAL_PROP_FAMILIES)[number];
@@ -157,17 +158,6 @@ export const WORLD_SETTLEMENT_TIERS = [
 ] as const;
 export type WorldSettlementTier = (typeof WORLD_SETTLEMENT_TIERS)[number];
 
-const district = <T extends string>(name: T) => ({ name, role: name }) as const;
-
-export const WORLD_DISTRICTS = [
-  district('citadel_acropolis'),
-  district('civic_plaza'),
-  district('market_ward'),
-  district('artisan_residential'),
-  { name: 'harbor_quay', role: 'shoreline' },
-  district('rural_homestead'),
-  district('outskirts_farmland'),
-] as const;
 export type WorldDistrictRole = (typeof WORLD_DISTRICTS)[number]['role'];
 export type WorldDistrictNames = Readonly<Partial<Record<WorldDistrictRole, string>>>;
 
@@ -258,6 +248,10 @@ export interface WorldTowerStackSpec {
 }
 
 export interface WorldVillageBuildingSpec {
+  readonly selection?: {
+    readonly query: import('../program/syntax/tagQuery').TagQuery;
+    readonly alternatives: readonly string[];
+  };
   readonly structure: string;
   readonly alias: string;
   readonly tower?: WorldTowerStackSpec;

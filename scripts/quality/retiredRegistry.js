@@ -4,6 +4,14 @@
 const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  'STRUCTURE_ROLES',
+  'readStructureRole',
+  'buildingRoleProfile',
+  'BUILDING_ROLE_PROFILES',
+  'MODERN_URBAN_ROLE_OVERRIDES',
+  'structureRoleRules',
+  'exclusiveRoles',
+  'boostedRoles',
   'ARMOR_PIECE_RIG_NAME',
   ...['LOOK_PRESET_IDS', 'CAMERA_PRESET_IDS', 'WATER_PRESET_IDS', 'DEFAULT_LOOK_PRESET'],
   ...['AMBIENCE_PRESET_IDS', 'AMBIENT_PRESET_IDS', 'AMBIENT_PRESET_RULES', 'WORLD_WEATHER_PRESETS'],
@@ -497,6 +505,11 @@ const scanRetiredContractViolations = (file, source) => {
   const check = (terms, kind, message) => {
     for (const term of terms) if (term.test(source)) findings.push({ kind, file, message });
   };
+  if (
+    file.endsWith('.ashfox') &&
+    /^ashfox 1(?:\s|\/\/[^\n]*(?:\n|$))+structure\b/u.test(source.trim())
+  )
+    check([/\brole\s*=(?!=)/u], 'retired-contract', 'Use structure traits for building selection');
   check(RETIRED_AUTHORED_CONTRACT_TERMS, 'retired-contract', 'retired authored contract term');
   check(RETIRED_CAPTURE_MODE_TERMS, 'retired-capture', 'retired capture mode term');
   if (!/\.(?:ashfox|md|json)$/u.test(file)) return findings;

@@ -146,7 +146,9 @@ const assertRelativeImportPaths = (imports: readonly WorldEntryImport[], file: s
 
 /** Import aliases a building consumes: its structure plus any tower modules (`<alias>.<design>`). */
 const buildingImportAliases = (b: WorldVillageBuildingSpec): readonly string[] => {
-  const modules = b.tower ? [b.structure, b.tower.shaft, b.tower.crown] : [b.structure];
+  const modules = b.tower
+    ? [b.structure, b.tower.shaft, b.tower.crown]
+    : [b.structure, ...(b.selection?.alternatives ?? [])];
   return modules.map((name) => name.split('.')[0]!);
 };
 

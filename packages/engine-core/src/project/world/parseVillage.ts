@@ -1,3 +1,4 @@
+import { readQuery } from '../program/syntax/domainFields';
 import { worldFields, towerModules } from '../../../../library/sdk/language/world';
 import type {
   AshfoxBareStmt,
@@ -179,6 +180,22 @@ const parseTowerBuilding = (
   };
 };
 
+const buildingSelection = (props: ReadonlyMap<string, AshfoxExpr> | null, file: string) => {
+  const query = props?.get('query'),
+    choices = props?.get('alternatives');
+  if (!query && !choices) return {};
+  if (!query) return failWorld(file, choices!.span, 'query for building alternatives', 'absent');
+  if (choices && (choices.kind !== 'list' || choices.elements.length > 127))
+    return failWorld(file, choices.span, 'up to 127 alternative structures', choices.kind);
+  return {
+    selection: {
+      query: readQuery(query, file, failWorld),
+      alternatives:
+        choices?.elements.map((item) => readIdent(item, file, 'alternative structure')) ?? [],
+    },
+  };
+};
+
 const parseSingleBuilding = (
   stmt: AshfoxStatement,
   aliases: SettlementAliasAllocator,
@@ -197,7 +214,13 @@ const parseSingleBuilding = (
     stmt.span,
     file,
   );
-  return { structure: header.structure, alias, ...placement, span: stmt.span };
+  return {
+    structure: header.structure,
+    alias,
+    ...buildingSelection(props, file),
+    ...placement,
+    span: stmt.span,
+  };
 };
 
 /** Parses a `buildings { ... }` sub-block inside a `settlement`. */

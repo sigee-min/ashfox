@@ -1,7 +1,7 @@
 import { hash2d, type Xz } from './contract';
 import { propSpecOf, type WorldPropAsset } from './propCatalog';
 import { placeProp, type DressingCtx, type PropPose } from './propSite';
-import { buildingRoleProfile, type YardKit } from './roles';
+import { siteProfile, type YardKit } from './roles';
 import { wallOutward, wallRuns, type WallRun, type WallSide } from './shell';
 import { yardPoint, type BuildingYard } from './yardAnchors';
 import { firstWallWidth } from './propSite';
@@ -130,7 +130,7 @@ export const groundWalls = (ctx: DressingCtx, yards: readonly BuildingYard[]): v
   if (ctx.village.dressing !== 'high') return;
   const sites = yards.flatMap((yard) => {
     const { placement, structureRef } = yard.entry;
-    const kit = CLUTTER[buildingRoleProfile(placement.role).yard];
+    const kit = CLUTTER[siteProfile(placement.building).yard];
     return wallRuns(structureRef, placement.footprint).map((run) => ({
       yard,
       run,

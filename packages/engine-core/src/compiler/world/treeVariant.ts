@@ -19,7 +19,7 @@ export interface WorldTreeVariant extends VariantCells {
 }
 
 /**
- * Catalog trees a world stamps (`WorldProduct.trees`, one entry per imported `role = tree`
+ * Catalog trees a world stamps (`WorldProduct.trees`, one entry per imported tree-tagged
  * species), keyed by species; variants in design declaration order.
  */
 export type WorldTreeCatalog = Readonly<
@@ -91,7 +91,7 @@ const collectTrunk = (
 };
 
 /**
- * Compacts one evaluated `role = tree` design grid into the sparse block list world stamping
+ * Compacts one evaluated tree-tagged design grid into the sparse block list world stamping
  * places: offsets from the trunk anchor (the grid's centre column, `ly = 0` the authored
  * ground plane), bark logs and cutout leaves only, in deterministic `(y, z, x)` order.
  */
@@ -184,7 +184,7 @@ const compileBlockVariant = (
 };
 
 /**
- * Compacts one evaluated `role = tree` design grid into the sparse block list world stamping
+ * Compacts one evaluated tree-tagged design grid into the sparse block list world stamping
  * places: offsets from the trunk anchor (the grid's centre column, `ly = 0` the authored
  * ground plane), bark logs and cutout leaves only, in deterministic `(y, z, x)` order.
  */
@@ -202,7 +202,7 @@ export const compileWorldTreeVariant = (
   );
 
 /**
- * Compacts one evaluated `role = prop` natural design grid (boulder, fallen log, shrub/hedge)
+ * Compacts one evaluated prop-tagged natural design grid (boulder, fallen log, shrub/hedge)
  * the same way: every solid block from the centre column anchor; its footprint is every
  * column holding a block on the authored ground plane.
  */

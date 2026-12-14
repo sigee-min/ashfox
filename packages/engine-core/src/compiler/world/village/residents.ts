@@ -13,7 +13,7 @@ import type {
 } from './lifeTypes';
 import { cellsBeside, headingDeg, traceLoop, type LifeSpot } from './lifeLoop';
 import { BENCH_SEAT, fixtureSpecOf, type FixtureCatalog } from './propCatalog';
-import { buildingRoleProfile, type YardKit } from './roles';
+import { siteProfile, type YardKit } from './roles';
 import type { VillageWalk } from './walkGrid';
 import {
   WORLD_TIME_STAGES,
@@ -252,16 +252,13 @@ const watchRound = (
     .filter(isNotNull);
 };
 
-const GUARD_POSTS: ReadonlySet<string> = new Set(['watchtower', 'keep', 'gate']);
-
 const homesOf = (s: WorldCompiledSettlement): readonly WorldCompiledPlacement[] => {
   const homes = s.placements.filter(
-    (p) => p.role !== 'barn' && p.role !== 'mill' && TRADES[buildingRoleProfile(p.role).yard],
+    (p) => !p.building?.policy?.nonresident && TRADES[siteProfile(p.building).yard],
   );
   // Trades first; beyond the limit, chance picks which cottages stay quiet.
   const rank = (p: WorldCompiledPlacement): number =>
-    (p.role === 'dwelling' || p.role === 'row_house' ? 1 : 0) +
-    hash2d(p.position[0], p.position[2], 701) * 0.9;
+    (p.building?.policy?.residential ? 1 : 0) + hash2d(p.position[0], p.position[2], 701) * 0.9;
   return [...homes].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_RESIDENTS);
 };
 
@@ -361,7 +358,7 @@ const planVillageResidents = (
   walk: VillageWalk,
   life: SettlementLife,
 ): readonly WorldResident[] => {
-  const inn = s.placements.find((p) => p.role === 'inn');
+  const inn = s.placements.find((p) => p.building?.policy?.gather);
   const tavern = inn ? doorSpot(life, walk, inn) : null;
   const person = (
     p: WorldCompiledPlacement,
@@ -383,14 +380,14 @@ const planVillageResidents = (
   const folk = homesOf(s).flatMap((p, turn) => {
     const home = doorSpot(life, walk, p);
     if (!home) return [];
-    const trade = TRADES[buildingRoleProfile(p.role).yard]!;
+    const trade = TRADES[siteProfile(p.building).yard]!;
     return person(
       p,
       trade,
       dailyLoops(s, walk, life, tavern, { home, alias: p.alias, trade, turn }),
     );
   });
-  const posts = s.placements.filter((p) => p.role && GUARD_POSTS.has(p.role));
+  const posts = s.placements.filter((p) => p.building?.policy?.guard_post);
   const guards = posts.slice(0, 2).flatMap((p, i) => {
     const home = doorSpot(life, walk, p);
     if (!home) return [];

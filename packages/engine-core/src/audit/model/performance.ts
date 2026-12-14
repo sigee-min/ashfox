@@ -327,7 +327,7 @@ const BUDGET_SPECS: Readonly<Record<GlbPerformanceKind, Omit<GlbPerformanceBudge
     maxLod1Ratio: 0.25,
     requiredLod2DrawCalls: 1,
   },
-  // `role = tree` structures: cutout crowns cannot greedy-merge like walls, so LOD1 is foliage-aware.
+  // tree-tagged structures: cutout crowns cannot greedy-merge like walls, so LOD1 is foliage-aware.
   tree: {
     maxDrawCalls: 18,
     maxTriangles: 55000,

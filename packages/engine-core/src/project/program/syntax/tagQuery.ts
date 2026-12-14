@@ -15,3 +15,12 @@ export const tagQueryFields = {
   any: tags('Require at least one listed tag.'),
   none: tags('Exclude these tags.'),
 };
+
+export const assetQuery = {
+  kinds: ['module'],
+  since: 1,
+  id: 'asset_query',
+  doc: 'Match imported assets.',
+  example: 'ashfox 1 module example { export design Example : asset_query { all = [seat]; } }',
+  fields: tagQueryFields,
+} as const;

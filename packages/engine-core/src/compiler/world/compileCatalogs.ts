@@ -49,9 +49,9 @@ export const serializeLayoutCatalogs = (inputs: WorldCompileInputs) => {
 
 export interface WorldCompileInputs extends WorldViewContext {
   readonly structures: WorldStructureCatalog;
-  /** Compiled `role = tree` species imports; world tree stamping places nothing else. */
+  /** Compiled tree-tagged species imports; world tree stamping places nothing else. */
   readonly trees?: WorldTreeCatalog;
-  /** Compiled `role = prop` natural family imports (boulders, fallen logs, shrubs/hedges). */
+  /** Compiled prop-tagged natural family imports (boulders, fallen logs, shrubs/hedges). */
   readonly naturalProps?: WorldNaturalCatalog;
   /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
@@ -106,8 +106,8 @@ const worldFixtures = (
     if (project.has(asset) || fixtureSpecOf(STANDARD_FIXTURES, asset)) continue;
     const ref = structures.get(asset);
     if (!ref) continue;
-    if (ref.role !== 'prop')
-      failWorldImport(file, span, 'role = prop structure for a fixture', asset);
+    if (ref.building?.policy?.stamp !== 'prop')
+      failWorldImport(file, span, 'stamp prop structure for a fixture', asset);
     const [w, h, d] = ref.size;
     project.set(asset, {
       kind: 'structure',

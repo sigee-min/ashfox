@@ -175,13 +175,13 @@ for (const [id, role, name, rel, meta] of [
       },
     );
   };
-  const identity = `role = ${role} structure whose id and import alias name the same ${name}`;
+  const identity = `stamp ${role} structure whose id and import alias name the same ${name}`;
   const header = `structure ${id} {`;
-  rejects(source.replace(header, 'structure other {'), identity, `${id} -> other (role ${role})`);
+  rejects(source.replace(header, 'structure other {'), identity, `${id} -> other (tags ${role})`);
   rejects(
-    source.replace(`role = ${role};`, 'role = chapel;'),
+    source.replace(`traits { tags = [${role}]; }`, 'traits { tags = [chapel]; }'),
     identity,
-    `${id} -> ${id} (role chapel)`,
+    `${id} -> ${id} (tags chapel)`,
   );
   rejects(
     source.replace(header, `${header} import "./missing.ashfox" as missing;`),

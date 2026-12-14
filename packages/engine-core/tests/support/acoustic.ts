@@ -8,7 +8,7 @@ import { parseWorldSource } from '../../src/project/world';
 
 const annex = (id: string, role: string, wall: string) => `ashfox 1
 structure ${id} {
- role = ${role}; size = (14b,8b,10b);
+ traits { tags = [${role}]; } size = (14b,8b,10b);
  palette {
  timber = "minecraft:spruce_planks";
  stone = "minecraft:stone_bricks";

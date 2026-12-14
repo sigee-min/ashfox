@@ -2,7 +2,7 @@ ashfox 1
 structure tidal_observatory {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 382; density = 2; role = watchtower;
+  seed = 382; density = 2; traits { tags = [watchtower]; }
   size = (13b, 24b, 14b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

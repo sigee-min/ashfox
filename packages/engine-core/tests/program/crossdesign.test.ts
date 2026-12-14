@@ -256,9 +256,12 @@ const source = loadStdLibsCached().get(ambienceSpec)!;
 const readPreset = (source: string) => (lookup: string) =>
   lookup === INDEX_PATH ? INDEX_SOURCE : source;
 const { ambience } = resolveWorldAmbience('test', readPreset(source));
-assert.deepEqual([...ambience.exclusiveRoles], ['forge']);
+assert.deepEqual(
+  ambience.layout.buildings.filter((r) => r.exclusive).flatMap((r) => r.query.any),
+  ['forge'],
+);
 const digest = createHash('sha256').update(JSON.stringify(ambience)).digest('hex');
-assert.equal(digest, 'c45bb55427859d6c32b4b433d41152ed977b78960a218f8b541dda263a5246b3');
+assert.equal(digest, 'dd6e99ba8a9974785117fd1982d110a25a987b7d245a4870891a64f5357d0125');
 
 const withCheck = (check: string) =>
   source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);

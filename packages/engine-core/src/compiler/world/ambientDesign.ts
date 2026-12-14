@@ -56,7 +56,6 @@ export interface ResolvedWorldAmbient {
   readonly propRules: Readonly<Record<string, readonly AmbientPropRule[]>>;
   readonly structureChimneyPreset: AmbientPresetId;
   readonly areaRules: readonly AmbientAreaRule[];
-  readonly boostedRoles: ReadonlySet<string>;
   readonly layout: RecordEntry<'particle_layout'>['value'];
   readonly weather: ReturnType<typeof resolveWeather>;
 }
@@ -227,7 +226,6 @@ const parseAmbientModule = (scope: RecordScope, modulePath: string): ResolvedWor
       requireDesign(designs, layout.props, modulePath),
       modulePath,
     ),
-    boostedRoles: new Set(layout.boosted),
     layout,
     structureChimneyPreset: chimneyPreset as AmbientPresetId,
     areaRules: parseAreaRules(

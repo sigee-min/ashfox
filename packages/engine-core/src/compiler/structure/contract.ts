@@ -1,3 +1,4 @@
+import type { RoomProgram } from '../../project/program/syntax/schemas';
 import type { AssetProfile } from '../assets/contract';
 import type { ReadonlyInt32Array } from '../../readonlyBuffer';
 import type { AuditQualityGrade, AuditSubmetricShape } from '@ashfox/internal-contracts';
@@ -75,7 +76,7 @@ export interface StructureFloorMeta {
 }
 
 export interface StructureRoomMeta {
-  readonly program?: import('../../project/program/syntax/schemas').RoomProgram;
+  readonly program?: RoomProgram;
   readonly name: string;
   readonly kind: string;
   readonly acousticSpace: AcousticSpace;
@@ -143,7 +144,7 @@ export interface StructureGrid {
   readonly size: IntVec3;
   /** Signed ground-relative Y origin (`< 0` when structure includes subterranean basement floors). */
   readonly originY?: number;
-  /** Audit profile selected by the structure role (`tree` skips building-only checks). */
+  /** Audit profile selected by the structure audit record (`tree` skips building-only checks). */
   readonly auditProfile?: StructureAuditProfile;
   /** Distinct canonical block states; index 0 is always air. */
   readonly states: readonly import('./tiles/blocks').GridState[];

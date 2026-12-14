@@ -12,7 +12,7 @@ import {
 import { districtAt, districtName } from './districts';
 import { DISTRICT_PARCEL_KIND } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
-import { buildingRoleProfile } from './roles';
+import { siteProfile } from './roles';
 import { siteBoxAt, type BuildingRequest, type SiteBox, type SitePlanCtx } from './siteCheck';
 
 /** A building site on one side of a street, squared to the nearest cardinal direction. */
@@ -61,7 +61,7 @@ export const facingOf = (inward: Xz): number =>
 /** Front walls step back this far at most to clear a bend before the site is refused. */
 export const FRONT_JOGS = [0, 1, 2, 3] as const;
 
-/** Squares a building up to a street station at its role's setback. */
+/** Squares a building up to a street station at its declared setback. */
 export const siteOnFrontage = (
   ctx: SitePlanCtx,
   st: FrontageStation,
@@ -71,7 +71,7 @@ export const siteOnFrontage = (
   const off =
     st.edge.width * 0.5 +
     1 +
-    buildingRoleProfile(req.role, ctx.zoning.regime).setbackM +
+    siteProfile(req.building, ctx.zoning.regime).setback_m +
     jog +
     req.footprint[1] * 0.5;
   return siteBoxAt(
@@ -101,14 +101,14 @@ type LotShape = ReturnType<typeof lotShape>;
 
 /** Largest yard the neighbours and streets leave room for; the footprint alone always fits. */
 const fitLotShape = (ctx: SitePlanCtx, site: SiteBox): LotShape => {
-  const prof = buildingRoleProfile(site.role, ctx.zoning.regime);
+  const prof = siteProfile(site.building, ctx.zoning.regime);
   const isFree = (shape: LotShape): boolean => {
     const box = parcelBox(shape);
     return !ctx.local.hitsParcel(box) && !boxHitsStreet(box, ctx.edges, 0);
   };
-  for (const sideM of [prof.sideYardM, Math.min(1, prof.sideYardM), 0]) {
-    for (const backM of [prof.backYardM, 3, 2, 1, 0]) {
-      if (backM > prof.backYardM) continue;
+  for (const sideM of [prof.side_yard_m, Math.min(1, prof.side_yard_m), 0]) {
+    for (const backM of [prof.back_yard_m, 3, 2, 1, 0]) {
+      if (backM > prof.back_yard_m) continue;
       const shape = lotShape(site, sideM, backM);
       if (isFree(shape)) return shape;
     }
@@ -164,7 +164,7 @@ const lotElevation = (
   return clampAboveNeighborWater(ctx.env, idx, Math.max(ctx.env.seaLevel + 2, bounded));
 };
 
-/** Cuts the lot for one chosen building: its footprint plus the yards its role keeps. */
+/** Cuts the lot for one chosen building: its footprint plus the yards its site reserves. */
 export const cutLot = (
   ctx: SitePlanCtx,
   site: SiteBox,

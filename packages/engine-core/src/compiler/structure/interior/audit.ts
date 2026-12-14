@@ -277,7 +277,7 @@ const buildSubmetrics = (
   ),
 ];
 
-export const checkFinishAppropriateness = (
+const checkFinishAppropriateness = (
   arch: InteriorRoomInput['architecture'],
   finish: NonNullable<InteriorRoomInput['program']>['finish'],
 ) => {

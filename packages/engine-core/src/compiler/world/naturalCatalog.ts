@@ -5,7 +5,7 @@ export { NATURAL_PROP_FAMILIES, type NaturalPropFamily };
 
 /**
  * Canonical non-tree natural block-structure registry: boulders, fallen logs and shrubs/hedges.
- * Each family is one imported `role = prop` structure (`nature/<family>.ashfox`) whose own
+ * Each family is one imported prop-tagged structure (`nature/<family>.ashfox`) whose own
  * `export design` names are the placeable asset ids (`sandstone_rock`, `field_hedge`, ...);
  * world stamping places the compiled design through the shared tree/prop block stamper.
  */

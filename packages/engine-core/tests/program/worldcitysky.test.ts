@@ -15,7 +15,7 @@ import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } f
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
 import {
-  buildingRoleProfile,
+  siteProfile,
   districtPenalty,
   requiredWallGap,
 } from '../../src/compiler/world/village/roles';
@@ -112,7 +112,7 @@ const run = async (): Promise<void> => {
     string,
     {
       readonly product: ReturnType<typeof compileStructureUnits>;
-      readonly role: ReturnType<typeof parseStructureSource>['role'];
+      readonly role: string | undefined;
     }
   >();
   for (const name of MODERN_STRUCTS) {
@@ -142,7 +142,7 @@ const run = async (): Promise<void> => {
     assert.ok(a.grid.openings.length >= 2, `${name} must declare facade openings`);
     const report = await gltfValidator.validateBytes(glbA);
     assert.equal(report.issues.numErrors, 0, `${name} GLB failed Khronos validation`);
-    compiledByName.set(name, { product: a, role: ast.role });
+    compiledByName.set(name, { product: a, role: ast.traits.tags[0] });
   }
 
   // Verify stepped height progression across the 5 modular structures.
@@ -183,20 +183,33 @@ const run = async (): Promise<void> => {
     'shoreline',
   );
 
-  assert.equal(districtPenalty('hall', 'citadel_acropolis', 'modern_urban'), 0);
-  assert.equal(districtPenalty('row_house', 'artisan_residential', 'modern_urban'), 0);
-  assert.equal(districtPenalty('shop', 'market_ward', 'modern_urban'), 0);
-  assert.equal(buildingRoleProfile('hall', 'modern_urban').plazaRank, 0);
+  assert.equal(
+    districtPenalty(testStructureCatalog.building(['hall']), 'citadel_acropolis', 'modern_urban'),
+    0,
+  );
+  assert.equal(
+    districtPenalty(
+      testStructureCatalog.building(['row_house']),
+      'artisan_residential',
+      'modern_urban',
+    ),
+    0,
+  );
+  assert.equal(
+    districtPenalty(testStructureCatalog.building(['shop']), 'market_ward', 'modern_urban'),
+    0,
+  );
+  assert.equal(siteProfile(testStructureCatalog.building(['hall']), 'modern_urban').plaza_rank, 0);
   assert.equal(
     requiredWallGap(
-      { role: 'row_house', facingDeg: 0 },
-      { role: 'row_house', facingDeg: 0 },
+      { building: testStructureCatalog.building(['row_house']), facingDeg: 0 },
+      { building: testStructureCatalog.building(['row_house']), facingDeg: 0 },
       'modern_urban',
     ),
     0,
   );
   // Medieval baseline remains unchanged.
-  assert.equal(buildingRoleProfile('hall', 'medieval_town').plazaRank, 2);
+  assert.equal(siteProfile(testStructureCatalog.building(['hall']), 'medieval_town').plaza_rank, 2);
 
   // 3. Deterministic mixed night window occupancy (~35% unlit + cool/warm/cyan).
   const counts: Record<string, number> = { unlit: 0, cool: 0, warm: 0, cyan: 0 };
@@ -262,7 +275,7 @@ ${VILLAGE_TREE_IMPORTS}
         {
           id: n,
           size: compiledByName.get(n)!.product.grid.size,
-          role: compiledByName.get(n)!.role,
+          building: testStructureCatalog.building([compiledByName.get(n)!.role!]),
           emissiveAliases: {},
           grid: compiledByName.get(n)!.product.grid,
         },

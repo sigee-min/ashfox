@@ -99,7 +99,7 @@ function* designVariants(
 
 /**
  * Compiles every own `designs` variant of one structure entry (for example all growth stages
- * of a `role = tree` species) into its own deterministic product, keyed by design name.
+ * of a tree-tagged species) into its own deterministic product, keyed by design name.
  * Entries without designs yield an empty map; callers compile the base entry as usual.
  */
 export const compileStructureDesignVariants = (

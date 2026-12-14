@@ -1,3 +1,4 @@
+import { tagMatcher } from '../../assets/tagQuery';
 import { compareText, round2 } from '@ashfox/internal-contracts';
 import { WORLD_AMBIENT_TUNING } from '../../../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk/spec/worldManifest';
@@ -111,8 +112,10 @@ const collectChimneyEmitters = (
   const preset = ambient.structureChimneyPreset;
   const stageMask = ambient.presets[preset].stageMask;
   for (const b of buildings) {
-    const { alias, role } = b.placement;
-    const rateScale = role && ambient.boostedRoles.has(role) ? ambient.layout.rate : 1;
+    const { alias, building } = b.placement;
+    const rateScale = tagMatcher(ambient.layout.boosted)(building?.tags ?? [])
+      ? ambient.layout.rate
+      : 1;
     const fires = b.lights.filter((l) => l.kind === ambient.layout.light);
     const hearthLight = fires[0];
     const lightRef = hearthLight ? `${settlement.name}/${alias}/${hearthLight.id}` : undefined;

@@ -2,7 +2,7 @@ ashfox 1
 structure hillside_greenhouse {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
-  seed = 651; density = 2; role = farmhouse;
+  seed = 651; density = 2; traits { tags = [farmhouse]; }
   size = (13b, 24b, 20b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

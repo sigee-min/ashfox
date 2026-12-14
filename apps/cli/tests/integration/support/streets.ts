@@ -32,7 +32,7 @@ const structures = (name: Street) => {
       : new Map([
           [
             'structures/offices.ashfox',
-            skylineSource('offices').replace('role = hall', 'role = dwelling'),
+            skylineSource('offices').replace('tags = [hall]', 'tags = [dwelling]'),
           ],
         ]);
   const boards = ['spruce', 'oak'];
