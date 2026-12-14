@@ -1,6 +1,6 @@
 ashfox 1
 structure hillside_greenhouse {
-  import "std/world/surface/structure" as styles;
+  import "std/structure/surface/materials" as styles;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/desk_lamp" as f_desk_lamp;
