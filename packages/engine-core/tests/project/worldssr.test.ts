@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import { generateRuntimeSdk } from '../../src';
 import * as THREE from 'three';
 import {
+  WorldSsr,
   bindReceiverMask,
   setReceiverPass,
 } from '../../../../packages/library/sdk/three/core/worldSsr';
+import { THREE_V185_ADAPTER } from '../../../library/sdk/three/adapters/v185/adapter';
 import { mockRenderer } from '../support/csmrenderer';
 import path from 'node:path';
 import {
@@ -23,10 +25,7 @@ const core = fs.readFileSync(
   path.join(repo, 'packages/library/sdk/shader-core/ssr.core.glsl'),
   'utf8',
 );
-const adapter = fs.readFileSync(
-  path.join(repo, 'packages/library/sdk/three/adapters/v185/shaders/worldSsrCore.glsl'),
-  'utf8',
-);
+const shaders = THREE_V185_ADAPTER.shaders;
 const runtime = generateRuntimeSdk('godot')[0]!.content;
 const emitted = (name: string): string =>
   JSON.parse(
@@ -90,8 +89,9 @@ for (const token of [
   'decodeReceiver(textureLod(normalRoughness, uv, 0.0), params.viewUp.xyz)',
   'vec4 surface = receiver(uv)',
   'float weight = receiver(uv).w',
-  'i < params.iterations',
-  'i < params.refine',
+  'params.top, params.iterations, params.refine',
+  'i < iterations && t < end',
+  'i < refine',
 ])
   assert.ok(compute.includes(token), token);
 // Replay the generated depth test, RGBA8 attachment write, and Forward+ decode.
@@ -178,6 +178,105 @@ for (const distance of [-1, 0, 1]) {
     if (dist === 1) assert.equal(amplitude, distance > 0 ? 1 : 0.36);
   }
 }
+for (const source of [compute, shaders.ssrTrace]) {
+  for (const name of ['traceRay', 'refineHit']) {
+    assert.equal(source.split('vec4 ' + name + '(').length, 2);
+  }
+  assert.ok(source.includes('nextT = min(end, t + ashfoxSsrStep('));
+  for (const depth of [0.999, 1, 1.001]) {
+    let reconstructions = 0;
+    const hit = evaluateKernel(
+      source,
+      'refineHit',
+      [[0.5, 0.5, 0.99], [0, 0, 0.01], [0, 1], [0, 0, -1], 3],
+      {
+        vec4: (...args) => (args.length === 1 ? Array(4).fill(args[0]) : args.flat()),
+        sceneDepth: () => depth,
+        viewPoint: () => {
+          reconstructions++;
+          return [0, 0, -10];
+        },
+        viewNormal: () => [0, 0, 1],
+        sceneColor: () => [1, 0, 0],
+      },
+    );
+    assert.equal(reconstructions, depth >= 1 ? 0 : 2);
+    assert.deepEqual(hit, depth >= 1 ? [0, 0, 0, 0] : [1, 0, 0, 1]);
+  }
+}
+for (const source of [shaders.worldWaterFrag, shaders.aerial.fragPars]) {
+  assert.match(source, /float ashfoxSsrReceiverWeight/);
+  assert.doesNotMatch(source, /traceRay|refineHit/);
+}
+for (const source of [
+  compute,
+  shaders.ssrTrace,
+  shaders.worldGradeFrag,
+  shaders.worldWaterFrag,
+  fs.readFileSync(
+    path.join(repo, 'packages/library/sdk/godot/adapters/v4/shaders/water_fragment.glsl'),
+    'utf8',
+  ),
+  water.slice(water.indexOf('void fragment()')),
+]) {
+  assert.doesNotMatch(source, /\binverse\s*\(/);
+}
+assert.match(ssr, /elif i == 5:\s*u.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER/);
+assert.match(water, /sceneZ\(SCREEN_UV, INV_PROJECTION_MATRIX\)/);
+assert.match(compute, /binding = 5, std140\) uniform View \{\s*mat4 inverseProjection;\s*\} eye;/);
+assert.match(
+  compute,
+  /mat4 projection;\s*vec4 viewUp;\s*int stage;\s*int top;\s*int iterations;\s*int refine;\s*\} params;/,
+);
+for (const token of [
+  'for col in [projection.x, projection.y, projection.z, projection.w]',
+  'PackedFloat32Array([col.x, col.y, col.z, col.w])',
+  'return _columns(projection.inverse()).to_byte_array()',
+  'var bytes := plan.inverse_projection(projection)',
+  'rd.uniform_buffer_create(bytes.size(), bytes)',
+  'rd.buffer_update(inverse_buffers[view], 0, bytes.size(), bytes)',
+  'hierarchy, reflection, inverse_buffer]',
+  'rd.free_rid(buffer)',
+  'params.encode_s32(80, stage)',
+])
+  assert.ok(runtime.includes(token), token);
+
+// Substitute only the matrix operation unsupported by the kernel interpreter.
+const reconstruction = compute.replace('eye.inverseProjection * vec4(', 'unproject(');
+for (const projection of [
+  new THREE.Matrix4().makePerspective(
+    -0.1,
+    0.15,
+    0.1,
+    -0.1,
+    0.1,
+    200,
+    THREE.WebGPUCoordinateSystem,
+    true,
+  ),
+  new THREE.Matrix4().makeOrthographic(-4, 6, 5, -5, 0.1, 200, THREE.WebGPUCoordinateSystem, true),
+]) {
+  const bytes = Float32Array.from(projection.clone().invert().elements);
+  assert.equal(bytes.byteLength, 64);
+  const inverse = new THREE.Matrix4().fromArray(bytes);
+  for (const point of [new THREE.Vector3(0, 0, -0.1), new THREE.Vector3(1, -2, -30)]) {
+    const ndc = point.clone().applyMatrix4(projection);
+    const result = evaluateKernel(
+      reconstruction,
+      'viewPoint',
+      [[ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5, 1 - ndc.z]],
+      {
+        unproject: (...args) =>
+          new THREE.Vector4().fromArray(args.flat()).applyMatrix4(inverse).toArray(),
+      },
+      Math.fround,
+    );
+    assert.ok(
+      Array.isArray(result) && new THREE.Vector3().fromArray(result).distanceTo(point) < 1e-4,
+    );
+  }
+}
+
 const builtins = { vec4: (...args: (number | readonly number[])[]) => args.flat() };
 const selectReceiver = (sceneZ: number, roughness: number, eye = [0, -1, -1]) => {
   // Upward bed, roughness 1, packed as in Forward+.
@@ -218,13 +317,13 @@ for (const [uv, dz, depth, facing, golden] of [
   [[0.2, 0.3], -0.04, 1, 1, 0.5],
   [[0.5, 0.5], 0, 1, -1, 0],
 ] as const) {
-  for (const source of [adapter, compute]) {
+  for (const source of [shaders.ssrTrace, compute]) {
     const actual =
       smooth[3] * Number(evaluateKernel(source, 'ashfoxSsrConfidence', [uv, dz, depth, facing]));
     assert.ok(Math.abs(actual - golden) <= 1e-4);
   }
 }
-assert.ok(adapter.includes(emitShaderCore('ssr', core, 'glsl')));
+assert.ok(shaders.ssrTrace.includes(emitShaderCore('ssr', core, 'glsl')));
 for (const [tier, scale, iterations, refine, levels] of [
   ['ultra', 0.5, 48, 4, 5],
   ['high', 0.5, 28, 3, 5],
@@ -291,6 +390,26 @@ for (const width of [1048, 1576]) {
   }
 }
 const scene = new THREE.Scene();
+const pass = new WorldSsr(LOOK_QUALITY_TIERS.high);
+const source = new THREE.WebGLRenderTarget(64, 64);
+pass.setSize(64, 64);
+for (const camera of [new THREE.PerspectiveCamera(), new THREE.OrthographicCamera()]) {
+  let traces = 0;
+  pass.render(
+    (material) => {
+      if (material.name !== 'AshfoxSsr') return;
+      traces++;
+      assert.equal(material.uniforms.uInverse!.value, camera.projectionMatrixInverse);
+      assert.match(material.fragmentShader, /vec4 h = uInverse \* vec4/);
+    },
+    scene,
+    camera,
+    source,
+  );
+  assert.equal(traces, 1);
+}
+source.dispose();
+pass.dispose();
 const { renderer } = mockRenderer(scene, 64, 64);
 for (const transparent of [false, true]) {
   const mat = new THREE.MeshBasicMaterial({ transparent });

@@ -6,6 +6,7 @@ class WaterSsr extends CompositorEffect:
 	var sampler: RID
 	var hierarchy: RID
 	var reflection: RID
+	var inverse_buffers: Array[RID] = []
 	var plan: SsrPlan
 	var receiver: RID
 	var raster: RID
@@ -65,6 +66,9 @@ class WaterSsr extends CompositorEffect:
 		return rd.texture_create(spec, RDTextureView.new())
 
 	func _release_targets() -> void:
+		for buffer in inverse_buffers:
+			rd.free_rid(buffer)
+		inverse_buffers.clear()
 		if hierarchy.is_valid():
 			rd.free_rid(frame)
 			rd.free_rid(hierarchy)
@@ -95,6 +99,8 @@ class WaterSsr extends CompositorEffect:
 				u.add_id(repeat_sampler if has_ripple else sampler)
 			elif i == 0 and program == receiver:
 				u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
+			elif i == 5:
+				u.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
 			u.add_id(ids[i])
 			uniforms.append(u)
 		return UniformSetCacheRD.get_cache(program, 0, uniforms)
@@ -117,6 +123,15 @@ class WaterSsr extends CompositorEffect:
 			rd.draw_list_draw(list, false, 1, entry.count)
 			index += 1
 		rd.draw_list_end()
+
+	# Separate buffers keep queued views independent when RD batches uploads.
+	func _inverse_buffer(view: int, projection: Projection) -> RID:
+		var bytes := plan.inverse_projection(projection)
+		if view == inverse_buffers.size():
+			inverse_buffers.append(rd.uniform_buffer_create(bytes.size(), bytes))
+		else:
+			rd.buffer_update(inverse_buffers[view], 0, bytes.size(), bytes)
+		return inverse_buffers[view]
 
 	func _render_callback(_type: int, data: RenderData) -> void:
 		var buffers: RenderSceneBuffersRD = data.get_render_scene_buffers() as RenderSceneBuffersRD
@@ -147,9 +162,11 @@ class WaterSsr extends CompositorEffect:
 			var normals: RID = buffers.get_texture_slice("forward_clustered", "normal_roughness", view, 0, 1, 1)
 			var depth: RID = buffers.get_depth_layer(view)
 			var camera: Transform3D = scene.get_cam_transform().translated_local(scene.get_view_eye_offset(view))
-			_draw_water(depth, normals, plan.receiver_camera(scene.get_view_projection(view), camera, clock))
-			var bindings: RID = _bindings(shader, [buffers.get_color_layer(view), depth, normals, hierarchy, reflection])
-			var params: PackedByteArray = plan.parameters(scene.get_view_projection(view), up)
+			var projection := scene.get_view_projection(view)
+			var inverse_buffer := _inverse_buffer(view, projection)
+			_draw_water(depth, normals, plan.receiver_camera(projection, camera, clock))
+			var bindings: RID = _bindings(shader, [buffers.get_color_layer(view), depth, normals, hierarchy, reflection, inverse_buffer])
+			var params: PackedByteArray = plan.parameters(projection, up)
 			var list: int = rd.compute_list_begin()
 			rd.compute_list_bind_compute_pipeline(list, pipeline)
 			rd.compute_list_bind_uniform_set(list, bindings, 0)

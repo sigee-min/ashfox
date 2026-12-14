@@ -23,10 +23,17 @@ class SsrPlan:
 		sizes.append(trace)
 		sizes.append(size)
 
-	func parameters(projection: Projection, up: Vector3) -> PackedByteArray:
+	func _columns(projection: Projection) -> PackedFloat32Array:
 		var values: PackedFloat32Array = PackedFloat32Array()
 		for col in [projection.x, projection.y, projection.z, projection.w]:
 			values.append_array(PackedFloat32Array([col.x, col.y, col.z, col.w]))
+		return values
+
+	func inverse_projection(projection: Projection) -> PackedByteArray:
+		return _columns(projection.inverse()).to_byte_array()
+
+	func parameters(projection: Projection, up: Vector3) -> PackedByteArray:
+		var values := _columns(projection)
 		values.append_array(PackedFloat32Array([up.x, up.y, up.z, 0]))
 		var bytes: PackedByteArray = values.to_byte_array()
 		bytes.append_array(PackedInt32Array([0, top, iterations, refine]).to_byte_array())
@@ -36,9 +43,7 @@ class SsrPlan:
 	func receiver_camera(projection: Projection, camera: Transform3D, clock: Vector3) -> PackedByteArray:
 		var view: Transform3D = camera.affine_inverse()
 		var rows: Basis = view.basis.transposed()
-		var values: PackedFloat32Array = PackedFloat32Array()
-		for col in [projection.x, projection.y, projection.z, projection.w]:
-			values.append_array(PackedFloat32Array([col.x, col.y, col.z, col.w]))
+		var values := _columns(projection)
 		for axis in range(3):
 			var row: Vector3 = rows[axis]
 			values.append_array(PackedFloat32Array([row.x, row.y, row.z, view.origin[axis]]))
