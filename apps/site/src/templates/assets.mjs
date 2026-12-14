@@ -276,7 +276,7 @@ const renderInspector = (t, initial, locale) => `
       <aside class="studio-panel" data-studio-inspector>
         <p class="studio-announce" role="status" aria-live="polite" data-inspector-announce></p>
         <div class="panel-head">
-          <h2 data-inspector-title>${escapeHtml(initial.name?.[locale.code] || initial.name?.en || '')}</h2>
+          <h2 id="inspector-title" data-inspector-title>${escapeHtml(initial.name?.[locale.code] || initial.name?.en || '')}</h2>
           <p class="panel-specs" data-inspector-specs>${escapeHtml(initial.specs?.[locale.code] || initial.specs?.en || '')}</p>
           <p class="panel-summary" data-inspector-summary>${escapeHtml(initial.summary?.[locale.code] || initial.summary?.en || '')}</p>
           <div class="inspector-actions">
@@ -284,13 +284,13 @@ const renderInspector = (t, initial, locale) => `
             <button type="button" class="button button-ghost" data-copy-asset-prompt>${t('studioCopyPrompt')}</button>
           </div>
         </div>
-        <div class="inspector-tabs" role="tablist">
-          <button type="button" role="tab" data-inspector-tab="source" aria-selected="true">${t('tabSource')}</button>
-          <button type="button" role="tab" data-inspector-tab="specs" aria-selected="false">${t('tabSpecs')}</button>
-          <button type="button" role="tab" data-inspector-tab="use" aria-selected="false">${t('tabUse')}</button>
+        <div class="inspector-tabs" role="tablist" aria-labelledby="inspector-title">
+          <button type="button" role="tab" id="tab-source" aria-controls="panel-source" tabindex="0" data-inspector-tab="source" aria-selected="true">${t('tabSource')}</button>
+          <button type="button" role="tab" id="tab-specs" aria-controls="panel-specs" tabindex="-1" data-inspector-tab="specs" aria-selected="false">${t('tabSpecs')}</button>
+          <button type="button" role="tab" id="tab-use" aria-controls="panel-use" tabindex="-1" data-inspector-tab="use" aria-selected="false">${t('tabUse')}</button>
         </div>
         <div class="panel-body">
-          <div class="panel-pane" data-panel-source>
+          <div class="panel-pane" role="tabpanel" id="panel-source" aria-labelledby="tab-source" data-panel-source>
             <div data-camera-panel hidden></div>
             <div class="panel-source-bar">
               <code data-inspector-source-path>${escapeHtml(initial.sourcePath)}</code>
@@ -303,14 +303,14 @@ const renderInspector = (t, initial, locale) => `
             </div>
             <pre class="panel-code" tabindex="0"><code data-inspector-code>${t('loadingSource')}</code></pre>
           </div>
-          <div class="panel-pane" data-panel-specs hidden>
+          <div class="panel-pane" role="tabpanel" id="panel-specs" aria-labelledby="tab-specs" data-panel-specs hidden>
             <dl class="specs-table" data-specs-table></dl>
             <div class="specs-tags-wrap">
               <h4>${t('specTags')}</h4>
               <div class="specs-tags" data-specs-tags></div>
             </div>
           </div>
-          <div class="panel-pane" data-panel-use hidden>
+          <div class="panel-pane" role="tabpanel" id="panel-use" aria-labelledby="tab-use" data-panel-use hidden>
             <div class="use-snippets" data-use-snippets></div>
           </div>
         </div>

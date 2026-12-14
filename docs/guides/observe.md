@@ -2,6 +2,8 @@
 
 Use the CLI as a unified asset compiler and renderer: load any `.ashfox` source (model, sprite, sound, or structure); run `check` to inspect identifiers, declared outputs/previews, and quality audit scores; iterate live with `ashfox dev` (Three.js viewer + click-to-inspect `file:line:column` source refs); render declared `preview [name]` blocks with `render [--view <name>]`; build declared targets with `build`. Standalone `check`, `render`, and `build` also resolve built-in `"std/..."` imports automatically.
 
+To inspect a showcase example, open [Asset Studio](/assets/), select an asset and focus its Source, Specs or Use tab. Left and Right switch panels. Home and End jump to the first and last tabs.
+
 ## First render and check
 
 After [installing the CLI](install.md), run these commands on a starter asset:
