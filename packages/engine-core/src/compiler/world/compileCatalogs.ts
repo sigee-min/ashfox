@@ -38,7 +38,7 @@ export const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
       : undefined;
   const models = inputs.models && inputs.models.size > 0 ? inputs.models : undefined;
   return {
-    structures,
+    structures: structures ?? {},
     catalogs: {
       surfaces: inputs.surfaces,
       ...(structures ? { structures } : {}),

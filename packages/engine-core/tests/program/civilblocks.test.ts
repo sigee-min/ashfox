@@ -1,3 +1,7 @@
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { parseWorldSource } from '../../src/project/world';
+import { storefront } from '../support/district';
+import { compileWithStdLook, testSurfaces } from '../support/look';
 import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileWorldCivilBlocks } from '../../src/compiler/world/civilBlocks';
@@ -166,6 +170,7 @@ const buildFixture = (includeRoadBlockingPiers: boolean) => {
         throw new RangeError(`${expected}: ${actual}`);
       },
       settlements: [...settlements, ...ramparts],
+      structures: {},
       bridges: [],
       roads,
       heights,
@@ -243,7 +248,6 @@ const testRepeatedYColumnDeduplicationAndDeterminism = (): void => {
 };
 
 testRepeatedYColumnDeduplicationAndDeterminism();
-console.log('civilblocks tests ok');
 
 const testOccupancyConsumers = (): void => {
   const { input } = buildFixture(false);
@@ -332,3 +336,50 @@ for (const fixture of [
   }
   assert.equal(emitted, 0);
 }
+
+const compileStorefronts = (alias: string) => {
+  const file = 'worlds/shops.ashfox';
+  const settlement = (name: string, x: number, facing: string, offset: string) => `
+    settlement ${name} {
+      at = (${x}, 0); radius = 36; center = none; infill = false; dressing = low;
+      flatten { elevation = 46; }
+      buildings { ${alias} as shop { offset = (${offset}); facing = ${facing}; } }
+    }`;
+  const unit = parseWorldSource(
+    `ashfox 1
+    world shops {
+      import "../structures/store.ashfox" as ${alias};
+      terrain { size = 192u; chunk_size = 64u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } }
+      region plain { landform = continent; at = (0, 0); radius = 100; elevation = 46; climate = temperate; }
+      ${settlement('west', -48, 'south', '0.5, 0, 16')}
+      ${settlement('east', 48, 'east', '16, 0, 0.5')}
+    }`,
+    file,
+  );
+  const { structures } = resolveWorldStructures(testSurfaces, unit, file, () => storefront);
+  const imports = new Map(structures);
+  // Serialization enumerates keys once. Rebuilding a door-step map would scan values per settlement.
+  const keys = mock.method(imports, 'keys');
+  const values = mock.method(imports, 'values');
+  const world = compileWithStdLook(unit, { file, structures: imports });
+  assert.equal(world.structures?.store, imports.get(alias));
+  for (const owner of ['west.shop', 'east.shop']) {
+    const blocks = world.civilBlocks!.filter((b) => b.ownerId === owner);
+    assert.ok(
+      blocks.some((b) => b.kind === 'foundation' && b.tile !== 'stone_brick'),
+      alias + '/' + owner,
+    );
+    assert.equal(
+      blocks.filter((b) => b.kind === 'staircase' && b.shape === 'stair').length,
+      1,
+      owner,
+    );
+  }
+  return { blocks: world.civilBlocks, scans: keys.mock.callCount() + values.mock.callCount() };
+};
+const original = compileStorefronts('store');
+const renamed = compileStorefronts('market');
+assert.deepEqual(renamed.blocks, original.blocks);
+assert.equal(original.scans, 1);
+assert.equal(renamed.scans, 1);
+console.log('civilblocks tests ok');
