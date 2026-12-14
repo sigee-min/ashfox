@@ -1,3 +1,4 @@
+import { testStructureCatalog } from './look';
 import { DEFAULT_TRAITS } from '../../src/project/program/syntax/schemas';
 import type { AssetProfile } from '../../src/compiler/assets/contract';
 export const boxProfile = (width = 1, height = 1, depth = 1): AssetProfile => ({
@@ -72,7 +73,7 @@ export const solveRoom = (
   room: InteriorRoomInput,
   shellBoxes: readonly SubVoxelBoxIR[] = [],
 ): ReturnType<typeof solveInteriorLayout> =>
-  solveInteriorLayout(room, structureOf(room), shellBoxes);
+  solveInteriorLayout(testStructureCatalog, room, structureOf(room), shellBoxes);
 
 /** Circulation snapshot of exactly `boxes`, without running the layout solver. */
 export const snapshotOf = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) =>

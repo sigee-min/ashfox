@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import { isPassable } from './facingEnv';
 import { failEval } from '../weather/weathering';
 import type { Vec3 } from '../../../model/identity';
@@ -149,6 +150,8 @@ const resolveStoryForPlacement = (
 };
 
 const compileStories = (
+  catalog: StructureCatalog,
+  file: string,
   room: InteriorRoomInput,
   surfacePoses: ReadonlyMap<string, CompiledPropSurfacePose>,
   boxes: SubVoxelBoxIR[],
@@ -158,7 +161,7 @@ const compileStories = (
   for (const story of room.stories ?? []) {
     const resolvedStory = resolveStoryForPlacement(story, surfacePoses);
     resolvedStories.push(resolvedStory);
-    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed);
+    const res = compileStoryVignette(catalog, resolvedStory, room.style_dna, room.seed, file);
     boxes.push(...res.boxes);
     hooks.push(...res.hooks);
   }
@@ -170,6 +173,7 @@ const compileStories = (
  * compiles drapery and glazing, then takes the one circulation snapshot of the finished room.
  */
 export const solveInteriorLayout = (
+  catalog: StructureCatalog,
   room: InteriorRoomInput,
   baseStructure: StructuralOccupancy,
   shellBoxes: readonly SubVoxelBoxIR[],
@@ -187,7 +191,14 @@ export const solveInteriorLayout = (
   const custom_mounts = scatterOnSupports(room, resolvedSpecs, compiledProps.custom_mounts, source);
   const { anchors, hangingLights } = mountAnchors(room, custom_mounts);
   const hooks: PlayableInteriorHook[] = [...anchors.flatMap(interactionForAnchor)];
-  const resolvedStories = compileStories(room, compiledProps.surface_poses, boxes, hooks);
+  const resolvedStories = compileStories(
+    catalog,
+    source,
+    room,
+    compiledProps.surface_poses,
+    boxes,
+    hooks,
+  );
   for (const box of (room.draperies ?? []).flatMap(compileDrapery)) {
     boxes.push(box);
   }

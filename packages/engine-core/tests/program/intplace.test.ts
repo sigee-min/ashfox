@@ -358,7 +358,7 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
   assert.deepEqual([...structure.solids], solids);
   assert.deepEqual(planPropPlacements([first], room, structure), original);
   assert.throws(
-    () => solveInteriorLayout({ ...room, props }, structure, []),
+    () => solveInteriorLayout(testStructureCatalog, { ...room, props }, structure, []),
     (error: unknown) =>
       error instanceof StructureInputError &&
       error.detail.code === 'structure.interior-prop-unplaced' &&

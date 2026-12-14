@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { furnitureFixture } from '../support/camera';
 import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
@@ -259,9 +260,9 @@ const testCraftPropsVignettesAndActivities = (): void => {
     facing: 'south' as const,
     facing_source: 'authored' as const,
   };
-  const vignette = compileStoryVignette(story, RUSTIC, 7);
+  const vignette = compileStoryVignette(testStructureCatalog, story, RUSTIC, 7);
   assert.ok(vignette.boxes.length > 0);
-  assert.deepEqual(vignette, compileStoryVignette(story, RUSTIC, 7));
+  assert.deepEqual(vignette, compileStoryVignette(testStructureCatalog, story, RUSTIC, 7));
   assert.ok(vignette.boxes.every((b) => b.from_16[1] >= story.surface_y_16));
 
   const kitchen = makeRoom({
@@ -305,7 +306,7 @@ const testCraftPropsVignettesAndActivities = (): void => {
   });
   const occ = testStructure(kitchen, []);
   const sh = buildInteriorShell(kitchen, occ, []);
-  const solved = solveInteriorLayout(kitchen, occ, sh.boxes);
+  const solved = solveInteriorLayout(testStructureCatalog, kitchen, occ, sh.boxes);
   const auditFor = (room: InteriorRoomInput) =>
     evaluateInteriorAudit({
       room,

@@ -39,7 +39,7 @@ const MOOD_PALETTES = Object.fromEntries(
 /** Resolves calibrated emissive accent colors for sconces, lamps, strip lights, and hearth embers. */
 export const moodEmissivePalette = (mood: StyleDnaMood): MoodEmissivePalette => MOOD_PALETTES[mood];
 
-export interface StyleMaterials {
+interface StyleMaterials {
   readonly wood: string;
   readonly darkWood: string;
   readonly trim: string;
@@ -124,7 +124,7 @@ export const hashSeed01 = (seed: number, salt: string): number =>
 
 export const signedSeed = (seed: number, salt: string): number => hashSeed01(seed, salt) * 2 - 1;
 
-export interface LocalBoxDraft {
+interface LocalBoxDraft {
   readonly tag: string;
   readonly part?: 'detail' | 'caster' | 'relief';
   readonly from: Vec3;

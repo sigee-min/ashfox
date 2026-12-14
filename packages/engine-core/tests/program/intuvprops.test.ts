@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { compileFurnishedRoom } from '../support/camera';
 import { furnitureFixture } from '../support/camera';
 
@@ -276,6 +277,7 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
   ];
   for (const kind of stories) {
     const res = compileStoryVignette(
+      testStructureCatalog,
       {
         id: `v_${kind}`,
         kind,

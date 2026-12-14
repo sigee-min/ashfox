@@ -131,6 +131,7 @@ const testRotatedHouseAgreement = (): void => {
         { physics: gridOccupancyQuery(product.grid), shape },
       );
       const solved = solveInteriorLayout(
+        std,
         room.input,
         structure,
         buildInteriorShell(room.input, structure, []).boxes,

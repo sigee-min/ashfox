@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { makeRoom } from '../support/facing';
 import { socketModel } from '../support/facing';
 
@@ -44,6 +45,7 @@ const testStoryVignettes = (): void => {
   const lowTableSurf = 24;
   for (const kind of stories) {
     const res = compileStoryVignette(
+      testStructureCatalog,
       {
         id: `st_${kind}`,
         kind,

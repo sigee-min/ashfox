@@ -607,6 +607,30 @@ An effect palette with four opaque colour stops.
 | `edge` | `{"kind":"color"}` | false | — | Outer colour. |
 | `smoke` | `{"kind":"color"}` | false | — | Smoke colour. |
 
+### `vignette`
+
+Surface arrangement with a station anchor at its center.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `contact_shade` | `{"kind":"bool"}` | true | `false` | Shade every part at its support. |
+| `parts` | `{"kind":"list","of":{"kind":"record","schema":"vignette_part"},"maxItems":64}` | false | — | Local geometry in draw order. |
+
+### `vignette_part`
+
+A local detail in sixteenths of a block. Choose one surface or palette role.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `name` | `{"kind":"tag"}` | false | — | Detail name. |
+| `from` | `{"kind":"vec3","unit":"none"}` | false | — | Lower corner. |
+| `to` | `{"kind":"vec3","unit":"none"}` | false | — | Upper corner. |
+| `surface` | `{"kind":"tag"}` | true | — | Fixed surface. |
+| `role` | `{"kind":"enum","values":["wood","darkWood","trim","metal","stone","fabric","accent"]}` | true | — | Furniture palette role. |
+| `layer` | `{"kind":"enum","values":["opaque","emissive","translucent","cutout"]}` | true | — | Render pass. |
+| `tint` | `{"kind":"color"}` | true | — | Fixed tint. |
+| `glow` | `{"kind":"enum","values":["emissiveColor","emberCoreColor","emberColor"]}` | true | — | Mood tint. |
+
 ### `wall_decor`
 
 Wall fixtures and focal ornaments.

@@ -106,6 +106,42 @@ export const roomSchemas = {
   },
 
   asset_query: assetQuery,
+  vignette_part: {
+    ...base,
+    id: 'vignette_part',
+    doc: 'A local detail in sixteenths of a block. Choose one surface or palette role.',
+    example: example('vignette_part', 'name = page; from = (1,0,2); to = (4,1,6); role = fabric;'),
+    fields: {
+      name: { type: tag, optional: false, doc: 'Detail name.' },
+      from: { type: { kind: 'vec3', unit: 'none' }, optional: false, doc: 'Lower corner.' },
+      to: { type: { kind: 'vec3', unit: 'none' }, optional: false, doc: 'Upper corner.' },
+      surface: { type: tag, optional: true, doc: 'Fixed surface.' },
+      role: choice(
+        ['wood', 'darkWood', 'trim', 'metal', 'stone', 'fabric', 'accent'] as const,
+        'Furniture palette role.',
+      ),
+      layer: choice(['opaque', 'emissive', 'translucent', 'cutout'] as const, 'Render pass.'),
+      tint: { type: { kind: 'color' }, optional: true, doc: 'Fixed tint.' },
+      glow: choice(['emissiveColor', 'emberCoreColor', 'emberColor'] as const, 'Mood tint.'),
+    },
+  },
+  vignette: {
+    ...base,
+    id: 'vignette',
+    doc: 'Surface arrangement with a station anchor at its center.',
+    example: example(
+      'vignette',
+      'parts = [{name = board; from = (2,0,3); to = (12,1,10); role = wood;}];',
+    ),
+    fields: {
+      contact_shade: enabled('Shade every part at its support.'),
+      parts: {
+        type: { kind: 'list', of: { kind: 'record', schema: 'vignette_part' }, maxItems: 64 },
+        optional: false,
+        doc: 'Local geometry in draw order.',
+      },
+    },
+  },
   arrangement_anchor: {
     ...base,
     id: 'arrangement_anchor',

@@ -12,6 +12,7 @@ export type BuildingTraits = {
   readonly policy?: RecordEntry<'structure_audit'>['value'];
 };
 export interface StructureCatalog {
+  readonly vignette: (id: string, file: string) => RecordEntry<'vignette'>['value'];
   readonly building: (tags: readonly string[]) => BuildingTraits;
   readonly profiles?: ReadonlyMap<string, import('../../assets/contract').AssetProfile>;
   readonly surfaces: readonly WorldSurface[];
@@ -37,6 +38,26 @@ const validate = ({ file, id, value }: BlockRecord) => {
   }
 };
 
+const validateVignette = ({ file, id, value }: RecordEntry<'vignette'>) => {
+  const names = new Set<string>();
+  if (!value.parts.length)
+    throw new SourceFailureError([
+      { file, code: 'vignette.invalid', message: id + ' needs parts.' },
+    ]);
+  for (const part of value.parts) {
+    if (
+      names.has(part.name) ||
+      Boolean(part.role) === Boolean(part.surface) ||
+      (part.tint && part.glow) ||
+      part.from.some((n, i) => n >= part.to[i]!)
+    )
+      throw new SourceFailureError([
+        { file, code: 'vignette.invalid', message: id + ' invalid part ' + part.name },
+      ]);
+    names.add(part.name);
+  }
+};
+
 export const resolveStructureCatalog = (records: RecordRegistry): StructureCatalog => {
   const surfaces = resolveSurfaces(records);
   const blocks = new Map<BlockId, BlockRecord>();
@@ -56,6 +77,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
     blocks.set(id, { ...record, id, value: { ...value, surface: tile(value.surface) } });
   }
   indexDefaults(blocks);
+  for (const entry of records.all('vignette')) validateVignette(entry);
   const rules = records
     .all('structure_audit')
     .map(({ value }) => ({
@@ -68,6 +90,7 @@ export const resolveStructureCatalog = (records: RecordRegistry): StructureCatal
   return {
     surfaces,
     blocks,
+    vignette: (id, file) => records.get('vignette', { id, file }).value,
     building(tags) {
       const policy = rules.find((rule) => rule.match(tags))?.value;
       return { tags, ...(policy ? { policy } : {}) };

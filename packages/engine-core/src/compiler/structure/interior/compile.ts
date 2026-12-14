@@ -438,7 +438,7 @@ const finalizeInteriorRoom = (
     shape: room.shape,
   });
   const shell = buildInteriorShell(roomInput, structure, collectCorbelCandidates(room));
-  const solved = solveInteriorLayout(roomInput, structure, shell.boxes, ownerPath);
+  const solved = solveInteriorLayout(state.catalog, roomInput, structure, shell.boxes, ownerPath);
   recordSuspensions(state, prepared, structure, solved.hangingLights);
   const ir: InteriorSubVoxelIR = {
     room_id,
