@@ -7,7 +7,7 @@ import {
 } from '../columnGrid';
 import type { PlacementBox } from '../footprint';
 import { isPointInPlacement, placementsOverlap } from '../footprint';
-import { distToPolyline2d, landUseAt } from '../landUse';
+import { distToPolyline2d } from '../landUse';
 import { gridCellIndex, isWetCell, type Xz } from './contract';
 import { propSpecOf } from './propCatalog';
 import { pointBounds } from './clearance';
@@ -107,7 +107,7 @@ const framedColumns = (ctx: DressingCtx, groundOf: (col: Xz) => Ground): readonl
 const isKerbClear = (ctx: DressingCtx, box: PlacementBox): boolean => {
   const at: Xz = [box.position[0], box.position[2]];
   return (
-    landUseAt(ctx.landUse, at[0], at[1]) !== 'wild' &&
+    ctx.landUse.sample(at[0], at[1]) !== 'wild' &&
     !isWetCell(ctx.env, gridCellIndex(ctx.env, at[0], at[1])) &&
     !ctx.clearance
       .buildings(pointBounds(at, 0.25))

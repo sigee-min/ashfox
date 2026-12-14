@@ -1,3 +1,4 @@
+import { yardLandUse } from '../support/dressing';
 import type { RoadRouteOptions } from '../../src/compiler/world/astar';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import assert from 'node:assert/strict';
@@ -82,12 +83,7 @@ for (const limit of [1, 2]) {
       lanes: [],
       roads: [],
       ...clearance,
-      landUse: {
-        size: env.size,
-        cellSize: env.cellSize,
-        gridSize: env.gridSize,
-        cells: new Uint8Array(env.roadMask.length).fill(1),
-      },
+      landUse: yardLandUse(env),
       resolver: new PlacementResolver(env),
       masks: [],
       tally: new Map(),

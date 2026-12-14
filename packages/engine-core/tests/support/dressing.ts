@@ -1,5 +1,6 @@
+import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { PlacementResolver } from '../../src/compiler/world/placement';
-import type { WorldCompiledLane, WorldLandUseMask } from '../../src/compiler/world/contract';
+import type { WorldCompiledLane } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
 import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
 import {
@@ -34,13 +35,18 @@ const makeEnv = (): VillageTerrainEnv => {
   };
 };
 
-const makeLandUse = (): WorldLandUseMask => ({
-  gridSize: GRID_SIZE,
-  size: SIZE,
-  cellSize: CELL_SIZE,
-  // Code 1 = village_yard
-  cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
-});
+export const yardLandUse = ({
+  gridSize,
+  size,
+  cellSize,
+}: Pick<VillageTerrainEnv, 'gridSize' | 'size' | 'cellSize'>) =>
+  fullLandUse({
+    gridSize,
+    size,
+    cellSize,
+    // Code 1 = village_yard
+    cells: new Uint8Array(gridSize * gridSize).fill(1),
+  });
 
 const makeVillage = (overrides?: Partial<PlannedVillage>): PlannedVillage => ({
   name: 'test_urban',
@@ -98,7 +104,7 @@ export const makeCtx = (opts?: {
     env,
     lanes,
     roads: [],
-    landUse: makeLandUse(),
+    landUse: yardLandUse(env),
     ...createDressingClearance(village, lanes, dressingRoads(env, []), opts?.keepClear ?? []),
     masks: [],
     tally: new Map(),

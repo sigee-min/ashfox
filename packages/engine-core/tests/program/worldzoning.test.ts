@@ -1,3 +1,4 @@
+import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -5,7 +6,6 @@ import { distToPlacementBox } from '../../src/compiler/world/footprint';
 import {
   isFloraHardExcludedLandUse,
   isVillageOrBuildingLandUse,
-  landUseAt,
   scatterPropRadius,
 } from '../../src/compiler/world/landUse';
 import {
@@ -21,10 +21,11 @@ import { decodePrimitive, parseGlb } from './blockglb';
 
 const assertZoningClean = (prod: WorldProduct, label: string): void => {
   assert.ok(prod.landUse, `${label} emits WorldLandUseMask`);
+  const landUse = fullLandUse(prod.landUse);
   for (const inst of prod.scatters) {
     const [wx, , wz] = inst.position;
     const rad = scatterPropRadius(inst.asset);
-    const lu = landUseAt(prod.landUse, wx, wz);
+    const lu = landUse.sample(wx, wz);
     assert.equal(isVillageOrBuildingLandUse(lu), false, `${label} ${inst.asset} in ${lu}`);
     for (const s of prod.settlements) {
       for (const p of s.placements) {
@@ -66,6 +67,7 @@ const assertHorizonContained = (glb: Uint8Array, prod: WorldProduct, label: stri
 
 for (const file of ['plaza_ring', 'crossroads', 'main_street']) {
   const prod = district(file);
+  const landUse = fullLandUse(prod.landUse);
   assertZoningClean(prod, file);
   const { step, n } = worldLod0ColumnGrid(prod.heightfield);
   const scratch = ensureChunkColumnScratch(null, n * n);
@@ -89,7 +91,7 @@ for (const file of ['plaza_ring', 'crossroads', 'main_street']) {
       for (let i = 0; i < flora.positions.length; i += 3) {
         const fx = flora.positions[i]!;
         const fz = flora.positions[i + 2]!;
-        const lu = landUseAt(prod.landUse!, fx, fz);
+        const lu = landUse.sample(fx, fz);
         assert.equal(isFloraHardExcludedLandUse(lu), false, `${file} flora in hard-excluded ${lu}`);
         if (lu === 'village_yard') yardFloraCount += 1;
         for (const s of prod.settlements) {

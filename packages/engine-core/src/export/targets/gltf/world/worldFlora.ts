@@ -1,10 +1,6 @@
 import { FOLIAGE_CUTOFF } from '../../../../../../library/sdk/spec/foliage';
-import type {
-  WorldBiomeId,
-  WorldLandUse,
-  WorldLandUseMask,
-  WorldProduct,
-} from '../../../../compiler/world/contract';
+import { fullLandUse, type LandUseView } from '../../../../compiler/world/landUseView';
+import type { WorldBiomeId, WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
 import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
 import { srgb, toLinear } from '../../../../textures/colorSpace';
 import { createVertexColorWriter } from '../../../../textures/vertexColor';
@@ -163,7 +159,7 @@ interface ChunkFloraCtx {
   readonly stepM: number;
   readonly floraDensity: number;
   readonly features: ReturnType<typeof chunkFloraFeatures>;
-  readonly landUse: WorldLandUseMask;
+  readonly landUse: LandUseView;
   readonly treeCenters: readonly (readonly [number, number])[];
 }
 
@@ -278,7 +274,7 @@ export const buildChunkFloraMesh = (
     stepM,
     floraDensity,
     features: chunkFloraFeatures(product, originX, originZ, n * stepM),
-    landUse: product.landUse,
+    landUse: fullLandUse(product.landUse),
     treeCenters: collectChunkTreeCenters(product, originX, originZ, n * stepM),
   };
   for (let lz = 0; lz < n; lz += 1) {

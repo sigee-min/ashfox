@@ -7,7 +7,7 @@ import type {
   WorldProduct,
 } from '../contract';
 import { placementCorners, placementsOverlap } from '../footprint';
-import { landUseAt } from '../landUse';
+import { fullLandUse, type LandUseView } from '../landUseView';
 import { sampleVoxelColumnElevation } from '../noise';
 import { isPointWalkable, isWaterCell, worldGridIndex } from '../walkability';
 import { distToSegment2d, doorThresholdOf } from './contract';
@@ -84,6 +84,7 @@ const isBuiltOver = (
 };
 
 const checkVillagePropsClear = (
+  landUse: LandUseView,
   product: WorldProduct,
   s: WorldCompiledSettlement,
   bad: Set<string>,
@@ -95,11 +96,9 @@ const checkVillagePropsClear = (
     if (s.placements.some((p) => isBuiltOver(product, p, [px, pz]))) {
       bad.add(`${s.name}.${prop.id}:building_overlap`);
     }
-    if (product.landUse) {
-      const lu = landUseAt(product.landUse, px, pz);
-      if (lu === 'water' || lu === 'wild') {
-        bad.add(`${s.name}.${prop.id}:landuse_${lu}`);
-      }
+    const lu = landUse.sample(px, pz);
+    if (lu === 'water' || lu === 'wild') {
+      bad.add(`${s.name}.${prop.id}:landuse_${lu}`);
     }
   }
 };
@@ -160,9 +159,10 @@ export const auditVillageSettlements = (product: WorldProduct): SettlementGateAu
   if (villages.length === 0) return { passed: true, issues: [] };
   const adj = buildAdjacency(product.navGraph);
   const bad = new Set<string>();
+  const landUse = fullLandUse(product.landUse);
   for (const s of villages) {
     checkBuildingPlinthAndWater(product, s, bad);
-    checkVillagePropsClear(product, s, bad);
+    checkVillagePropsClear(landUse, product, s, bad);
     checkLaneSteps(product, s, bad);
     checkEntranceReachability(product, s, adj, bad);
   }

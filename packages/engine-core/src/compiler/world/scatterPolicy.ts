@@ -2,11 +2,11 @@ import { createLazyValue } from '../../lazy';
 import { STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
 import type { WorldScatterAvoid, WorldScatterSpec } from '../../project/world/contract';
 import type { WorldCompiledPoi, WorldHeightfield, WorldProduct } from './contract';
+import { fullLandUse, type LandUseView } from './landUseView';
 import { createScatterGeometry } from './scatterGeometry';
 import {
   forestCrownIntersectsSettlement,
   isVillageOrBuildingLandUse,
-  landUseAt,
   scatterPropRadius,
 } from './landUse';
 import { resolveNaturalPropAsset } from './naturalCatalog';
@@ -51,6 +51,7 @@ type ScatterExclusion =
   | 'street crown clearance';
 
 const mandatoryExclusion = (
+  landUse: LandUseView,
   env: ScatterEnvironment,
   geometry: ReturnType<typeof createScatterGeometry>,
   wx: number,
@@ -65,7 +66,7 @@ const mandatoryExclusion = (
     return 'cave clearance';
   }
   if (geometry.hitsBuilding(wx, wz, crownRadius)) return 'building clearance';
-  if (isVillageOrBuildingLandUse(landUseAt(env.landUse, wx, wz))) return 'land use';
+  if (isVillageOrBuildingLandUse(landUse.sample(wx, wz))) return 'land use';
   return null;
 };
 
@@ -101,6 +102,7 @@ export interface ScatterPolicy {
 
 /** Placement and audit share the first failed clearance check and fixed obstacle index. */
 export const createScatterPolicies = (env: ScatterEnvironment) => {
+  const landUse = fullLandUse(env.landUse);
   const geometry = createScatterGeometry(env.settlements, env.roads, env.caves);
   const streetExclusion = createLazyValue(() =>
     createStreetScatterExclusion(
@@ -126,7 +128,7 @@ export const createScatterPolicies = (env: ScatterEnvironment) => {
         if (streetHit) return streetHit;
         const hIdx = worldGridIndex(env.heightfield, wx, wz);
         return (
-          mandatoryExclusion(env, geometry, wx, wz, hIdx, crownRadius) ??
+          mandatoryExclusion(landUse, env, geometry, wx, wz, hIdx, crownRadius) ??
           authoredExclusion(env, geometry, rule.avoid, wx, wz, hIdx)
         );
       },
