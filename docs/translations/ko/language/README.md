@@ -213,7 +213,7 @@ One periodic height operation.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
-| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","ripples","stripes","blotch"]}` | false | — | Periodic pattern. |
+| `kernel` | `{"kind":"enum","values":["fbm","voronoi","cracks","planks","bricks","tiles","strata","speckle","fibers","bark","ripples","stripes","blotch"]}` | false | — | Periodic pattern. |
 | `scale` | `{"kind":"number","unit":"none","min":1,"max":256,"integer":true}` | true | `6` | Periods per tile. |
 | `octaves` | `{"kind":"number","unit":"none","min":1,"max":8,"integer":true}` | true | `3` | Noise frequency bands. |
 | `amount` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `1` | Height weight. |
