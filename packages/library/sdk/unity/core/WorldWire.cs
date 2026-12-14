@@ -162,6 +162,54 @@ namespace Ashfox.Runtime
             return null;
         }
 
+        internal static string GlbLookError(string json)
+        {
+            object value = new JsonCursor(json).ReadDocument();
+            foreach (var key in new[] { "extras", "ashfox", "look" })
+                if (!(value is Dictionary<string, object> record) || !record.TryGetValue(key, out value))
+                    return "Missing extras.ashfox.look";
+            return LookError(value, true);
+        }
+
+        private static string LookError(object value, bool glb)
+        {
+            string root = glb ? "look" : "atmosphere";
+            string error = RecordError(value, glb ? Look : Atmosphere, root, true);
+            if (error != null) return error;
+            var record = (Dictionary<string, object>)value;
+            string Nested(string key, (string Key, string Kind, bool Required, object Value)[] rules) =>
+                record.TryGetValue(key, out object child) ? RecordError(child, rules, root + "." + key, true) : null;
+            error = Nested("grade", Grade) ?? Nested("bloom", Bloom) ?? Nested("clouds", Clouds) ?? Nested("valleyMist", Valley);
+            if (glb) error = error ?? Nested("sky", Sky) ?? Nested("sun", Sun) ?? Nested("bounce", Bounce) ?? Nested("fog", Fog);
+            if (error != null) return error;
+            string fog = glb ? (string)((Dictionary<string, object>)record["fog"])["color"] : (string)record["fogColor"];
+            if (fog.Length != 7 || fog[0] != '#' || !Array.TrueForAll(fog.Substring(1).ToCharArray(), Uri.IsHexDigit))
+                return root + " invalid fog color";
+            double coverage = (double)((Dictionary<string, object>)record["clouds"])["coverage"];
+            if (coverage < 0 || coverage > 1) return root + ".clouds.coverage outside [0,1]";
+            if (record.TryGetValue("valleyMist", out var mist)) {
+                double density = (double)((Dictionary<string, object>)mist)["density"];
+                if (density < 0 || density > 1) return root + ".valleyMist.density outside [0,1]";
+            }
+            return ColorError(record, root);
+        }
+
+        private static string ColorError(Dictionary<string, object> record, string root)
+        {
+            foreach (var pair in record)
+            {
+                if (pair.Value is Dictionary<string, object> child) {
+                    var nested = ColorError(child, root + "." + pair.Key);
+                    if (nested != null) return nested;
+                }
+                if (!(pair.Value is List<object> rgb)) continue;
+                if (pair.Key == "ambientRgb" || pair.Key == "sunKeyRgb" || pair.Key == "keyRgb" ||
+                    pair.Key == "skyBounceRgb" || (pair.Key == "skyRgb" && root == "look.bounce")) continue;
+                if (!rgb.TrueForAll(x => Whole(x, 0) && (double)x <= byte.MaxValue)) return root + "." + pair.Key + " invalid RGB";
+            }
+            return null;
+        }
+
         private static bool IsTimeStage(object v) => v is string s && Array.IndexOf(TimeStages, s) >= 0;
 
         private static string StagesError(object v)
@@ -186,6 +234,10 @@ namespace Ashfox.Runtime
             double size = (double)m["size"], span = (double)m["chunkSize"] * (double)m["chunksPerAxis"];
             if (Math.Abs(span - size) > 1e-6 * size) return "chunkSize * chunksPerAxis (" + span.ToString(CultureInfo.InvariantCulture) + ") does not equal size (" + size.ToString(CultureInfo.InvariantCulture) + ")";
             if ((double)m["heightMax"] < (double)m["heightMin"]) return "heightMax is below heightMin";
+            if (m.TryGetValue("atmosphere", out object atmosphere)) {
+                err = LookError(atmosphere, false);
+                if (err != null) return err;
+            }
             m.TryGetValue("worldState", out object worldState);
             err = StagesError(worldState); if (err != null) return err;
             if (worldState is Dictionary<string, object> state && state.TryGetValue("life", out object life))

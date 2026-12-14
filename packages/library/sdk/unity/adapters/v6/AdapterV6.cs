@@ -196,48 +196,8 @@
             else if (_skyboxMat == null) { var sh = Shader.Find("Ashfox/WorldSky"); if (sh != null) _skyboxMat = new Material(sh); }
             if (_skyboxMat != null) RenderSettings.skybox = _skyboxMat;
             EnsureCloudLut();
-            BindGrade();
-            QualitySettings.shadowCascades = 2;
-            QualitySettings.shadowDistance = 145f;
-            QualitySettings.shadowCascade2Split = 0.22f;
+            _volume = postVolume;
             ApplyAtmosphereStage();
-            if (postVolume != null) ConfigureWorldPostVolume(postVolume);
-        }
-        private static (Color zenith, Color horizon) ReadAtmosphereSkyColors(AshfoxWorldTimeStage stage) =>
-            (ParseHexColor(stage.skyColor, new Color(0.28f, 0.50f, 0.79f)) * 0.94f,
-             ParseHexColor(stage.horizonColor, new Color(0.81f, 0.89f, 0.97f)));
-
-        public void ApplyAtmosphereStage()
-        {
-            var st = ResolveActiveTimeStage();
-            float elDeg = st.sunElevationDeg; float azDeg = st.sunAzimuthDeg;
-            float daylight = Mathf.Clamp01((elDeg + 6f) / 24f);
-            float lightEl = elDeg >= 0f ? elDeg : Mathf.Max(18f, -elDeg + 10f);
-            float az = azDeg * Mathf.Deg2Rad; float el = lightEl * Mathf.Deg2Rad; float trueEl = elDeg * Mathf.Deg2Rad;
-            var lightDirGltf = new Vector3(Mathf.Sin(az) * Mathf.Cos(el), Mathf.Sin(el), Mathf.Cos(az) * Mathf.Cos(el)).normalized;
-            var sunDirGltf = new Vector3(Mathf.Sin(az) * Mathf.Cos(trueEl), Mathf.Sin(trueEl), Mathf.Cos(az) * Mathf.Cos(trueEl)).normalized;
-            var lightDir = new Vector3(AshfoxGltfSpace.ToUnityX(lightDirGltf.x), lightDirGltf.y, lightDirGltf.z).normalized;
-            var sunDir = new Vector3(AshfoxGltfSpace.ToUnityX(sunDirGltf.x), sunDirGltf.y, sunDirGltf.z).normalized;
-            float warmth = 1f - Mathf.Clamp01((lightEl - 12f) / 42f);
-            var sunCol = Color.Lerp(new Color(1f, 0.961f, 0.894f), new Color(1f, 0.729f, 0.451f), warmth * 0.72f);
-            if (daylight < 1f) sunCol = Color.Lerp(new Color(0.604f, 0.690f, 0.902f), sunCol, daylight);
-            float sunInt = Mathf.Lerp(AshfoxSdkTuning.SunNightIntensity, AshfoxSdkTuning.SunDayIntensity + (1f - warmth) * 0.45f, daylight);
-            var (zenith, horizon) = ReadAtmosphereSkyColors(st);
-            var haze = Color.Lerp(ParseHexColor(st.fogColor, horizon), horizon, 0.32f);
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = Color.Lerp(zenith, Color.white, AshfoxSdkTuning.HemiSkyMixWhite);
-            RenderSettings.ambientEquatorColor = haze;
-            RenderSettings.ambientGroundColor = Color.Lerp(ParseHexColor(AshfoxSdkTuning.HemiGroundCoolHex, Color.gray), haze * 0.55f, 0.45f);
-            RenderSettings.fog = true; RenderSettings.fogMode = FogMode.ExponentialSquared; RenderSettings.fogColor = haze;
-            RenderSettings.fogDensity = Mathf.Max(0f, st.fogDensity) * ActiveWeatherFogMultiplier();
-            if (_sunLight != null) { _sunLight.type = LightType.Directional; _sunLight.shadows = LightShadows.Soft; _sunLight.color = sunCol; _sunLight.intensity = sunInt; _sunLight.shadowBias = 0.02f; _sunLight.shadowNormalBias = 0.45f; _sunLight.transform.rotation = Quaternion.LookRotation(-lightDir, Vector3.up); }
-            if (_skyboxMat != null) { EnsureCloudLut(); _skyboxMat.SetColor("_ZenithColor", zenith); _skyboxMat.SetColor("_HorizonColor", horizon); _skyboxMat.SetColor("_HazeColor", haze); _skyboxMat.SetColor("_GroundColor", haze * 0.55f); _skyboxMat.SetVector("_SunDir", sunDir); _skyboxMat.SetColor("_SunColor", sunCol * (0.2f + 0.8f * daylight)); _skyboxMat.SetFloat("_CloudCover", AshfoxSdkTuning.CloudCoverage); }
-            Shader.SetGlobalVector("_AshfoxSunDir", sunDir); Shader.SetGlobalColor("_AshfoxZenithColor", zenith); Shader.SetGlobalColor("_AshfoxHorizonColor", horizon);
-            _hasWaterAtmosphere = true; _waterSunDir = sunDir; _waterSunColor = sunCol * (0.2f + 0.8f * daylight); _waterSkyColor = zenith; _waterHorizonColor = horizon;
-            PushWaterAtmosphere();
-            PushWetnessGlobals();
-            Shader.SetGlobalFloat("_AshfoxAerialNear", AshfoxSdkTuning.AerialNearM); Shader.SetGlobalFloat("_AshfoxAerialMid", AshfoxSdkTuning.AerialMidM); Shader.SetGlobalFloat("_AshfoxAerialFar", AshfoxSdkTuning.AerialFarM);
-            DynamicGI.UpdateEnvironment();
         }
         public void ConfigurePlanarReflection(Camera mainCam, float waterY = 0f, int downsample = 2, int reflectMask = ~0)
         {
@@ -430,13 +390,23 @@
             }
             arr.Apply(true, false); return arr;
         }
+        private static void BindDepths(IReadOnlyList<float> depths)
+        {
+            if (depths.Count > 256) throw new InvalidDataException("Terrain layer index exceeds byte range");
+            var packed = new Vector4[256];
+            for (int i = 0; i < depths.Count; i++) packed[i] = new Vector4(depths[i],0,0,0);
+            Shader.SetGlobalVectorArray("_AshfoxDepths", packed);
+        }
+
         private static void ApplyTerrainArraysToMaterial(Material m, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float scale, float fadeEnd)
         {
             if (m == null) return;
             if (m.HasProperty("_BaseArr")) m.SetTexture("_BaseArr", baseArr);
             if (m.HasProperty("_OrmhArr") && ormhArr != null) m.SetTexture("_OrmhArr", ormhArr);
             if (m.HasProperty("_NormArr") && normArr != null) m.SetTexture("_NormArr", normArr);
-            if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale);
+            if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", Mathf.Clamp(scale, 0f, 0.05f));
+            if (m.HasProperty("_PomFadeStart")) m.SetFloat("_PomFadeStart", AshfoxSdkTuning.PomFadeStartM);
+            if (m.HasProperty("_TileSize")) m.SetFloat("_TileSize", baseArr.width);
             if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd);
         }
         private static void ApplyTerrainArraysToRenderer(Renderer r, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float scale, float fadeEnd)

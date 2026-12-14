@@ -237,6 +237,17 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
       const staged = pendingSet(adoption, engine, group);
       const keys = kind === 'key' ? boundTuningKeys(sources, entry, root) : null;
       // Whole-table projections must match every row of the spec in executable output.
+      if (engine === 'unity' && entry.unityProjection) {
+        const prefix = ' ' + entry.source + ' = JsonUtility.FromJson<';
+        const rows = output.files.unity.flatMap(({ content, code }) => {
+          const lines = content.split('\n');
+          return code.split('\n').flatMap((line, i) => (line.includes(prefix) ? [lines[i]] : []));
+        });
+        const expected = '(' + JSON.stringify(JSON.stringify(entry.unityProjection)) + ');';
+        if (rows.length !== 1 || !rows[0].endsWith(expected))
+          errors.push('unity: expected one exact ' + entry.source + ' projection');
+        else for (const key of symbols) keys.add(key);
+      }
       if (engine === 'godot' && entry.godotProjection) {
         const prefix = `const ${entry.source} := `;
         const rows = output.files.godot.flatMap(({ content, code }) => {

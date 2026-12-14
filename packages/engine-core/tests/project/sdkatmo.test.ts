@@ -1,5 +1,6 @@
 import { verifyGodotWorld } from './godotworld';
 import { verifyGodotBindings } from './godotbindings';
+import { verifyUnityLook } from './unitylook';
 import { verifyGrade } from './grade';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -60,19 +61,14 @@ const run = async (): Promise<void> => {
   assert.match(threeTs, /new CSM\(/);
   assert.match(threeTs, /vAshfoxAerial/);
 
-  assert.match(csRuntime, /ConfigureWorldAtmosphere/);
-  assert.match(csRuntime, /ConfigureWorldPostVolume/);
-  assert.match(csRuntime, /GetField\("components"\)/);
-  assert.match(csRuntime, /QualitySettings\.shadowCascades/);
-  assert.match(csRuntime, /AmbientMode\.Trilight/);
-  assert.match(csRuntime, /Tonemapping.*"None"/s);
-
+  verifyUnityLook(sdks.unity, csRuntime, csSkyShader);
   assert.match(gdRuntime, /func configure_world_atmosphere\(/);
   verifyGodotWorld(gdRuntime);
   verifyGodotBindings(gdRuntime);
   assert.match(gdRuntime, /TONE_MAPPER_LINEAR/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
-  for (const [name, spec] of Object.entries({ LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING })) {
+  const atmosphereSpecs = { LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING };
+  for (const [name, spec] of Object.entries(atmosphereSpecs)) {
     const rows = gdRuntime.split('\n').filter((line) => line.startsWith(`const ${name} := `));
     assert.equal(rows.length, 1);
     assert.deepEqual(JSON.parse(rows[0]!.split(' := ')[1]!), spec);
@@ -130,7 +126,6 @@ const run = async (): Promise<void> => {
   const gdAtmo = sdks.godot.find((f) => f.fileName === 'ashfox_runtime.gd')!.content;
   assert.ok(gdAtmo.includes(String(LOOK_QUALITY_TIERS.balanced.csmMaxFar)));
   assert.ok(gdAtmo.includes('env.ssr_enabled = false'));
-  assert.ok(csRuntime.includes(`${LOOK_QUALITY_TIERS.balanced.csmMaxFar}f`));
   assert.ok(csRuntime.includes(String(WORLD_WATER_TUNING.pomMidTierMaxM)));
 
   // 2. Zero viewer privilege & thin SDK imports in render-core
@@ -473,7 +468,12 @@ const verifyPhase5QualityAndAtmo = (exportsObj: Record<string, unknown>): void =
     assert.equal(bakeCount, 2, 'PMREM rebakes once on stage change');
     atmo.setStage(NIGHT, { bake: true });
     assert.equal(bakeCount, 2, 'PMREM skips rebake when stage is unchanged');
-    const palette = { ...NIGHT, skyColor: '#223344', horizonColor: '#445566', fogColor: '#667788' };
+    const palette = {
+      ...NIGHT,
+      skyColor: '#223344',
+      horizonColor: '#445566',
+      fogColor: '#667788',
+    };
     atmo.setStage(palette, { bake: true });
     assert.equal(bakeCount, 3, 'changed palette with the same stage name rebakes');
     atmo.setStage(palette, { bake: true, weatherMultiplier: 2 });

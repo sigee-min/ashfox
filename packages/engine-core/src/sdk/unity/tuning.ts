@@ -1,3 +1,17 @@
+import { LOOK_QUALITY_TIERS, urpQuality } from '../../../../library/sdk/spec/look';
+import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
+import {
+  computeCsmSplits,
+  computeStageEmissiveGain,
+} from '../../../../library/sdk/three/core/worldAtmoMath';
+import { WORLD_TIME_STAGES } from '../../../../library/sdk/spec/timeStages';
+import {
+  POINT_SHADOW_NEAR_M,
+  POINT_SHADOW_FACE_COUNT,
+  POINT_SHADOW_FADE_FRAMES,
+  POINT_SHADOW_MAX_AGE,
+  POINT_SHADOW_MAP_SIZE,
+} from '../../../../library/sdk/spec/pointShadows';
 import {
   DEFAULT_ASHFOX_SETTINGS,
   WORLD_ATMO_TUNING,
@@ -25,12 +39,6 @@ const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 const f = formatShaderFloat;
-
-// #696: preserve emitted post settings until this SDK adopts the resolved look.
-const STAGED_UNITY_POST_BLOOM_STRENGTH = 0.14;
-const STAGED_UNITY_POST_BLOOM_RADIUS = 0.38;
-const STAGED_UNITY_POST_BLOOM_THRESHOLD = 1.25;
-const STAGED_UNITY_POST_VIGNETTE = 0.18;
 
 const hlslDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
   pairs.map(([k, v]) => `            #define ${k} ${v}`).join('\n');
@@ -107,7 +115,23 @@ export const buildUnityWetnessHlslDefines = (): string =>
   ]);
 
 export const buildUnityPomHlslDefines = (): string =>
-  `${hlslDefineBlock([['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)]])}\n${buildUnityWetnessHlslDefines()}`;
+  `${hlslDefineBlock([
+    ['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)],
+    [
+      'ASHFOX_MAX_CUBES',
+      String(
+        Math.max(...Object.values(LOOK_QUALITY_TIERS).map((tier) => tier.shadowedPointLights)),
+      ),
+    ],
+    ['ASHFOX_FACE_SIZE', f(POINT_SHADOW_MAP_SIZE)],
+    ['ASHFOX_TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
+    ['ASHFOX_TINT_MAX', String(WORLD_LIGHT_BAKE.tintLevels - 1)],
+    ['ASHFOX_TINT_STEP', f(WORLD_LIGHT_BAKE.tintStep)],
+    [
+      'ASHFOX_BLOCK_RANGE',
+      f(WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions),
+    ],
+  ])}\n${buildUnityWetnessHlslDefines()}`;
 
 const buildVfxSwitchArms = (): string =>
   Object.entries(VFX_RUNTIME_BLEND)
@@ -131,28 +155,51 @@ const unityWaterConstLines = (): readonly string[] => [
   `        public static readonly Color UnderwaterTintColor = new Color(${T.underwaterTint.map(cFloat).join(', ')}, 1f);`,
 ];
 
-const unityAtmoConstLines = (): readonly string[] => [
-  `        public const float FallbackSunElevationDeg = ${cFloat(A.fallbackSunElevationDeg)};`,
-  `        public const float FallbackSunAzimuthDeg = ${cFloat(A.fallbackSunAzimuthDeg)};`,
-  `        public const string FallbackSkyColor = ${JSON.stringify(A.fallbackSkyColor)};`,
-  `        public const string FallbackHorizonColor = ${JSON.stringify(A.fallbackHorizonColor)};`,
-  `        public const string FallbackFogColor = ${JSON.stringify(A.fallbackFogColor)};`,
-  `        public const float FallbackFogDensity = ${cFloat(A.fallbackFogDensity)};`,
-  `        public const float SunNightIntensity = 0.48f;`,
-  `        public const float SunDayIntensity = 2.85f;`,
-  `        public const float HemiSkyMixWhite = ${cFloat(A.hemiSkyMixWhite)};`,
-  `        public const string HemiGroundCoolHex = ${JSON.stringify(A.hemiGroundCoolHex)};`,
-  `        public const float CloudCoverage = 0.32f;`,
-  `        public const float CsmMaxFar = 145f;`,
-  `        public const int ShadowCascades = 2;`,
-  `        public const float AerialNearM = ${cFloat(A.aerialNearMeters)};`,
-  `        public const float AerialMidM = ${cFloat(A.aerialMidMeters)};`,
-  `        public const float AerialFarM = ${cFloat(A.aerialFarMeters)};`,
-  `        public const float BloomStrength = ${cFloat(STAGED_UNITY_POST_BLOOM_STRENGTH)};`,
-  `        public const float BloomRadius = ${cFloat(STAGED_UNITY_POST_BLOOM_RADIUS)};`,
-  `        public const float BloomThreshold = ${cFloat(STAGED_UNITY_POST_BLOOM_THRESHOLD)};`,
-  `        public const float GradeVignette = ${cFloat(STAGED_UNITY_POST_VIGNETTE)};`,
-];
+const fields = (values: readonly object[]): string =>
+  Object.keys(values[0]!)
+    .map((key) => {
+      const column = values.map((row) => Object.getOwnPropertyDescriptor(row, key)?.value);
+      const value = column[0];
+      const type = Array.isArray(value)
+        ? 'float[]'
+        : typeof value === 'string'
+          ? 'string'
+          : typeof value === 'boolean'
+            ? 'bool'
+            : column.every(Number.isInteger)
+              ? 'int'
+              : 'float';
+      return `public ${type} ${key};`;
+    })
+    .join(' ');
+
+const unityAtmoConstLines = (): readonly string[] => {
+  const tiers = Object.fromEntries(
+    Object.entries(LOOK_QUALITY_TIERS).map(([id, tier]) => {
+      const splits: number[] = [];
+      computeCsmSplits(tier.csmCascades, 0, tier.csmMaxFar, splits);
+      return [id, urpQuality(tier, splits)] as const;
+    }),
+  );
+  const ids = Object.keys(tiers);
+  return [
+    `        [Serializable] internal sealed class Tier { ${fields(Object.values(tiers))} }`,
+    `        [Serializable] private sealed class Tiers { ${ids.map((id) => `public Tier ${id};`).join(' ')} }`,
+    `        [Serializable] internal sealed class Atmosphere { ${fields([A])} }`,
+    `        private static readonly Tiers LOOK_QUALITY_TIERS = JsonUtility.FromJson<Tiers>(${JSON.stringify(JSON.stringify(tiers))});`,
+    `        internal static readonly Atmosphere WORLD_ATMO_TUNING = JsonUtility.FromJson<Atmosphere>(${JSON.stringify(JSON.stringify(A))});`,
+    '        internal static Tier Quality(string id) { switch(id) {',
+    ...ids.map((id) => `            case "${id}": return LOOK_QUALITY_TIERS.${id};`),
+    '            default: throw new ArgumentOutOfRangeException(nameof(id)); } }',
+    '        internal static float EmissiveGain(string stage) { switch(stage) {',
+    ...WORLD_TIME_STAGES.map(
+      (id) => `            case "${id}": return ${cFloat(computeStageEmissiveGain(id))};`,
+    ),
+    '            default: throw new ArgumentOutOfRangeException(nameof(stage)); } }',
+    `        public const int MaxCubes = ${Math.max(...Object.values(tiers).map((tier) => tier.shadowedPointLights))}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
+    `        public const float ShadowNear = ${cFloat(POINT_SHADOW_NEAR_M)}, PomFadeStartM = ${cFloat(T.pomFadeStartM)};`,
+  ];
+};
 
 /** `AshfoxSdkTuning` offhand IK grip anchor and chain tuples projected from the spec. */
 const unityOffhandIkLines = (): readonly string[] => [

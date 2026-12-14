@@ -12,7 +12,8 @@ const coreSource = (module: ShaderCoreModule): string =>
 // 7. Unity binds live stage sun and sky to water materials, including ones already bound.
 {
   const cs = [
-    readRepo('packages/library/sdk/unity/core/ManifestAndStream.cs'),
+    readRepo('packages/library/sdk/unity/adapters/v6/WorldSky.cs'),
+    readRepo('packages/library/sdk/unity/core/WorldChunks.cs'),
     readRepo('packages/library/sdk/unity/core/WaterAndAtmoMath.cs'),
     readRepo('packages/library/sdk/unity/adapters/v6/AdapterV6.cs'),
   ].join('\n');
@@ -27,7 +28,7 @@ const coreSource = (module: ShaderCoreModule): string =>
   const stage = method('ApplyAtmosphereStage');
   assert.match(
     stage,
-    /_waterSunDir = sunDir; _waterSunColor = sunCol \* \(0\.2f \+ 0\.8f \* daylight\); _waterSkyColor = zenith; _waterHorizonColor = horizon;\s*PushWaterAtmosphere\(\);/,
+    /_waterSunDir = sunDir; _waterSunColor = key;\s*_waterSkyColor = zenith; _waterHorizonColor = horizon;\s*PushWaterAtmosphere\(\);/,
     'stage changes push sun/sky to water',
   );
   const push = method('PushWaterAtmosphere');

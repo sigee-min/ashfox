@@ -11,7 +11,22 @@ namespace UnityEngine
     public class Object
     {
         public string name; public HideFlags hideFlags;
-        public static void Destroy(Object value) { if (value is GameObject go) go.transform.SetParent(null, false); }
+        internal bool destroyed;
+        public static void Destroy(Object value)
+        {
+            if (value == null) return;
+            value.destroyed = true;
+            if (value is GameObject go)
+            {
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.destroyed = true;
+                go.transform.SetParent(null, false);
+            }
+        }
+        public static bool operator ==(Object a, Object b) =>
+            ReferenceEquals(a,b) || (a is null && b.destroyed) || (b is null && a.destroyed);
+        public static bool operator !=(Object a, Object b) => !(a == b);
+        public override bool Equals(object other) => ReferenceEquals(this, other);
+        public override int GetHashCode() => GetInstanceID();
         public static T Instantiate<T>(T source) where T : Object => source switch {
             Mesh mesh => (T)(Object)mesh.Copy(),
             Material material => (T)(Object)new Material(material),
@@ -232,8 +247,9 @@ namespace UnityEngine
         public void Apply(bool updateMipmaps=true,bool makeNoLongerReadable=false){} public void LoadRawTextureData(byte[] bytes){}
     }
     public class Texture2DArray : Texture {public Texture2DArray(int w,int h,int d,TextureFormat f,bool mip,bool linear=false){width=w;height=h;} public void SetPixels(Color[] data,int layer,int mip=0){} public void Apply(bool m=true,bool r=false){}}
-    public enum RenderTextureFormat {ARGBHalf,ARGB32,DefaultHDR}
-    public class RenderTexture : Texture {public RenderTexture(int w,int h,int depth,RenderTextureFormat format){width=w;height=h;} public bool useMipMap,autoGenerateMips;public void Create(){} public void Release(){}}
+    public enum CubemapFace { Unknown }
+    public enum RenderTextureFormat {RFloat,ARGBHalf,ARGB32,DefaultHDR}
+    public class RenderTexture : Texture {public RenderTexture(int w,int h,int depth,RenderTextureFormat format){width=w;height=h;} public TextureDimension dimension; public int volumeDepth; public bool useMipMap,autoGenerateMips;public void Create(){} public void Release(){}}
     public class Shader : Object {
         static readonly Dictionary<string,Shader> shaders=new();
         readonly List<(string Name,ShaderPropertyFlags Flags)> props=new();
@@ -282,6 +298,9 @@ namespace UnityEngine
         public Shader shader;public bool enableInstancing; public int renderQueue=2000;
         readonly Dictionary<string,object> values=new(); readonly Dictionary<string,string> tags=new();readonly HashSet<string> keywords=new();
         public static int CreatedCount { get; private set; }
+        public void SetVectorArray(string k,Vector4[] v)=>values[k]=v.ToArray();
+        public Vector4[] GetVectorArray(string k)=>(Vector4[])values[k];
+        public int FindPass(string pass)=>shader.name=="Ashfox/WorldLeafBlock" && pass=="AshfoxPointDepth" ? 2 : -1;
         public Material(Shader shader){this.shader=shader;CreatedCount++;}
         public Material(Material other) : this(other.shader){name=other.name;CopyPropertiesFromMaterial(other);}
         public void CopyPropertiesFromMaterial(Material other){foreach(var kv in other.values)values[kv.Key]=kv.Value;foreach(var kv in other.tags)tags[kv.Key]=kv.Value;foreach(var k in other.keywords)keywords.Add(k);renderQueue=other.renderQueue;enableInstancing=other.enableInstancing;}
@@ -318,6 +337,7 @@ namespace UnityEngine
     public class MeshFilter : Component {public Mesh sharedMesh;}
     public class Renderer : Component
     {
+        public void GetSharedMaterials(List<Material> result){result.Clear();result.AddRange(mats);}
         Material[] mats=Array.Empty<Material>();
         public Material[] sharedMaterials {get=>mats.ToArray();set=>mats=value.ToArray();}
         public Material sharedMaterial {get=>mats.FirstOrDefault();set {if(mats.Length==0)mats=new[]{value};else mats[0]=value;}}
@@ -335,7 +355,11 @@ namespace UnityEngine
         public Matrix4x4 localToWorldMatrix=>transform.localToWorldMatrix;
     }
     public class MeshRenderer : Renderer {}
-    public class SkinnedMeshRenderer : Renderer {public Mesh sharedMesh;public Transform[] bones=Array.Empty<Transform>();}
+    public class SkinnedMeshRenderer : Renderer {
+        Mesh mesh;
+        public Mesh sharedMesh {get=>destroyed ? throw new InvalidOperationException("destroyed renderer") : mesh;set=>mesh=value;}
+        public Transform[] bones=Array.Empty<Transform>();
+    }
     public struct LOD {public float screenRelativeTransitionHeight;public Renderer[] renderers;public LOD(float height,Renderer[] r){screenRelativeTransitionHeight=height;renderers=r;}}
     public class LODGroup : Behaviour {public float size=1;public Vector3 localReferencePoint;LOD[] lods=Array.Empty<LOD>();public LOD[] GetLODs()=>lods;public void SetLODs(LOD[] values)=>lods=values;public void RecalculateBounds(){
             var bounds=lods.SelectMany(l=>l.renderers).Select(r=>r.bounds).ToArray();if(bounds.Length==0)return;
@@ -353,6 +377,7 @@ namespace UnityEngine
     }
     public static class QualitySettings {public static float lodBias=1;public static int maximumLODLevel=0,shadowCascades;public static float shadowDistance,shadowCascade2Split;public static ColorSpace activeColorSpace=ColorSpace.Linear;}
     public static class Graphics {
+        public static int submissions; public static void ExecuteCommandBuffer(CommandBuffer c)=>submissions++;
         public record Draw(Mesh Mesh,int SubMesh,Material Material,Matrix4x4[] Matrices,Dictionary<string,object> Properties,Camera Camera);
         public static List<Draw> Draws=new();
         public static void DrawMeshInstanced(Mesh mesh,int subMesh,Material material,Matrix4x4[] matrices,int count,MaterialPropertyBlock block=null,ShadowCastingMode shadow=ShadowCastingMode.On,bool receive=true,int layer=0,Camera camera=null)
@@ -375,9 +400,10 @@ namespace UnityEngine
     public class AudioSource : Behaviour {public AudioClip clip;public bool loop,playOnAwake,isPlaying;public float spatialBlend,volume,pitch,minDistance,maxDistance;public int timeSamples;public void Play(){} public void Stop(){} public void PlayOneShot(AudioClip c){}}
     public enum AudioType {OGGVORBIS,WAV}
     public enum AudioClipLoadType {Streaming,DecompressOnLoad}
+    public class UniversalRenderPipelineAsset : Object {}
     public class Light : Behaviour {public Color color;public float intensity,shadowBias,shadowNormalBias,range;public LightType type;public LightShadows shadows;}
     public enum LightType {Directional,Point}
-    public enum LightShadows {Soft,None}
+    public enum LightShadows {Soft,None,Hard}
     public enum FogMode {Exponential,ExponentialSquared,Linear}
     public static class RenderSettings {public static bool fog;public static FogMode fogMode;public static Color fogColor,ambientLight,ambientSkyColor,ambientEquatorColor,ambientGroundColor;public static float fogDensity,ambientIntensity;public static Material skybox;public static Light sun;public static AmbientMode ambientMode;}
     public static class GL {public static bool invertCulling;public static Matrix4x4 GetGPUProjectionMatrix(Matrix4x4 m,bool flip)=>m;}
@@ -396,6 +422,16 @@ namespace UnityEngine
 }
 namespace UnityEngine.Rendering
 {
+    public enum TextureDimension { Tex2DArray }
+    public class CommandBuffer : IDisposable {
+        public void SetRenderTarget(RenderTexture t,int m,CubemapFace f,int slice){}
+        public void ClearRenderTarget(bool d,bool c,Color v){}
+        public void SetGlobalVector(string n,Vector4 v){}
+        public void SetGlobalFloat(string n,float v){}
+        public static readonly List<(Material material,int sub,int pass)> draws=new();
+        public void DrawRenderer(Renderer r,Material m,int sub,int pass)=>draws.Add((m,sub,pass));
+        public void Dispose(){}
+    }
     public static class GraphicsSettings {public static Object currentRenderPipeline;public static bool useScriptableRenderPipelineBatching;}
     [Flags] public enum ShaderPropertyFlags {None=0,HideInInspector=1,PerRendererData=2,NoScaleOffset=4,Normal=8,HDR=16,Gamma=32,NonModifiableTextureData=64,MainTexture=128,MainColor=256}
     public enum ShadowCastingMode {Off,On,TwoSided,ShadowsOnly}

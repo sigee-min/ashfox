@@ -72,14 +72,17 @@ const ASSET_IDS = ['world.demo'];
 
   const csTerrain = readRepo(
     'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+  ).replace(
+    '// @ashfox:terrain-lit',
+    readRepo('packages/library/sdk/unity/adapters/v6/shaders/TerrainLit.hlsl'),
   );
-  const csFrag = csTerrain.slice(csTerrain.indexOf('fixed4 frag('));
-  assert.match(csTerrain.slice(0, csTerrain.indexOf('fixed4 frag(')), /vAshfoxMacroVal\s*=/);
-  assert.match(csTerrain.slice(0, csTerrain.indexOf('fixed4 frag(')), /vAshfoxAerial\s*=/);
+  const csFrag = csTerrain.slice(csTerrain.indexOf('half4 frag('));
+  assert.match(csTerrain.slice(0, csTerrain.indexOf('half4 frag(')), /vAshfoxMacroVal\s*=/);
+  assert.match(csTerrain.slice(0, csTerrain.indexOf('half4 frag(')), /vAshfoxAerial\s*=/);
   assert.equal(/ashfoxSmoothNoise|ddx|ddy|cross|rsqrt|length\(|exp\(|pow\(/.test(csFrag), false);
   assert.match(csTerrain, /_PomFadeStart.*=\s*5\.0/);
   assert.match(csTerrain, /_PomFadeEnd.*=\s*10\.0/);
-  assert.match(csTerrain, /for \(int k = 0; k < 3; k\+\+\)/);
+  assert.match(csTerrain, /for \(int k = 1; k <= _AshfoxPomSteps; \+\+k\)/);
   assert.match(csTerrain, /Pass[\s\S]*"LightMode"="ShadowCaster"/);
 
   const gdTerrain = readRepo(

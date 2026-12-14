@@ -36,7 +36,7 @@ assert.deepEqual(parseSdkTargetSpec('godot@v4'), {
   major: 'v4',
 });
 assert.equal(generateRuntimeSdk('three@v185')[0]!.fileName, 'ashfox-three.ts');
-assert.equal(generateRuntimeSdk('unity@v6').length, 7);
+assert.equal(generateRuntimeSdk('unity@v6').length, 9);
 assert.equal(generateRuntimeSdk('godot@v4').length, 4);
 
 for (const bad of ['unity@v5', 'godot@v3', 'three@v150', 'three@', 'unknown@v1']) {
@@ -178,12 +178,12 @@ assert.ok(
   `Godot v4 adapter bridge must stay <= 15% of Godot SDK LOC (${godotAdapterLoc}/${godotCoreLoc + godotAdapterLoc})`,
 );
 
-const unityCoreFiles = [
-  'packages/library/sdk/unity/core/ManifestAndStream.cs',
-  'packages/library/sdk/unity/core/WaterAndAtmoMath.cs',
-  'packages/library/sdk/unity/core/ActorCore.cs',
-  'packages/library/sdk/unity/core/WorldWire.cs',
-];
+const unityCoreDir = 'packages/library/sdk/unity/core';
+const unityCoreFiles = fs
+  .readdirSync(path.join(REPO_ROOT, unityCoreDir))
+  .filter((name) => name.endsWith('.cs'))
+  .map((name) => unityCoreDir + '/' + name);
+for (const file of unityCoreFiles) assert.ok(countLines(file) <= 500, file);
 const unityCoreLoc = unityCoreFiles.reduce((sum, rel) => sum + countLines(rel), 0);
 const unityAdapterDir = 'packages/library/sdk/unity/adapters/v6';
 const unityAdapterLoc = fs
@@ -248,7 +248,7 @@ for (const sym of ['func set_time_stage(', 'func set_weather(', 'func _bind_ssr(
 for (const sym of [
   'public AshfoxWorldTimeStage SetTimeStage(',
   'public AshfoxWorldWeatherPreset SetWeather(',
-  'public static void ConfigureWorldPostVolume(',
+  'public void ConfigureWorldPostVolume(',
 ]) {
   assert.ok(csRuntime.includes(sym), `composed AshfoxRuntime.cs includes ${sym}`);
 }

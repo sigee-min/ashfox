@@ -359,6 +359,9 @@ const decodeMeshoptAttrsV0 = (src: Uint8Array, count: number, stride: number): U
   checkBakeBinding(gdRuntime);
   const csTerrain = readRepo(
     'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldTerrainArray.shader',
+  ).replace(
+    '// @ashfox:terrain-lit',
+    readRepo('packages/library/sdk/unity/adapters/v6/shaders/TerrainLit.hlsl'),
   );
   const csLeaf = sdks.unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
   const csCrowd = readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxCrowdSkin.shader');
