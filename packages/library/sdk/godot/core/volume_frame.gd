@@ -23,15 +23,19 @@
 		_dispatches += 1
 		_lock.unlock()
 
-	func _apply_view(data: PackedFloat32Array, camera: Transform3D) -> void:
+	func _next_jitter() -> float:
+		var jitter := (_frame + 0.5) / VOLUME_JITTER
+		_frame = (_frame + 1) % VOLUME_JITTER
+		return jitter
+
+	static func _apply_view(data: PackedFloat32Array, camera: Transform3D, jitter: float) -> void:
 		var view := camera.affine_inverse()
 		data[32] = camera.basis.x.y
 		data[33] = camera.basis.y.y
 		data[34] = camera.basis.z.y
 		data[35] = camera.origin.y - data[35]
 		_transform(data, 36, Transform3D(view.basis, Vector3.ZERO))
-		data[47] = (_frame + 0.5) / VOLUME_JITTER
-		_frame = (_frame + 1) % VOLUME_JITTER
+		data[47] = jitter
 		for i in range(int(data[50])):
 			_transform(data, 52 + i * 8, view)
 

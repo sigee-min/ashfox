@@ -16,6 +16,63 @@ import { generateRuntimeSdk } from '../../src';
 const gdRuntime = generateRuntimeSdk('godot', []).find(
   (f) => f.fileName === 'ashfox_runtime.gd',
 )!.content;
+
+const volumeClass = gdRuntime
+  .split('class AmbientVolume extends CompositorEffect:')[1]!
+  .split('\nclass ')[0]!;
+function volumeMethod(name: string) {
+  const body = volumeClass.split('func ' + name + '(')[1]?.split(/\n\t(?:static )?func /)[0];
+  assert.ok(body, name);
+  return body;
+}
+
+assert.match(
+  volumeMethod('_notification'),
+  /if what == NOTIFICATION_PREDELETE:\s+_free_resources\(\)/,
+);
+assert.match(volumeMethod('release'), /RenderingServer.call_on_render_thread\(_free_resources\)/);
+const cleanup = volumeMethod('_free_resources');
+assert.match(
+  cleanup,
+  /for rid in \[_target, _input, _sampler, _pipeline, _program\]:\s+if rid.is_valid\(\):\s+_device.free_rid\(rid\)/,
+);
+for (const rid of ['_target', '_input', '_sampler', '_pipeline', '_program']) {
+  assert.ok(cleanup.includes(rid + ' = RID()'), rid);
+}
+assert.match(cleanup, /_size = Vector2i.ZERO\s+_device = null/);
+assert.match(
+  volumeMethod('_prepare'),
+  /if _device == null:\s+_device = RenderingServer.get_rendering_device\(\)\s+if _device == null:\s+return false\s+if not _program.is_valid\(\):/,
+);
+
+const callback = volumeMethod('_render_callback');
+const beforePrepare = callback.split('_prepare(')[0]!;
+assert.match(
+  beforePrepare,
+  /var internal := buffers.get_internal_size\(\)\s+if internal.x < 1 or internal.y < 1:\s+return/,
+);
+assert.match(
+  beforePrepare,
+  /var scene := render_data.get_render_scene_data\(\)\s+if scene == null:\s+return/,
+);
+assert.ok(beforePrepare.includes('Vector2i(Vector2(internal) * scale).max(Vector2i.ONE)'));
+assert.match(volumeMethod('_dispatch'), /var extent := _size if index == 0 else internal/);
+
+// Each eye starts from the same world coordinates and shares the frame's jitter.
+assert.equal(volumeClass.match(/_frame = /g)?.length, 1);
+assert.match(volumeMethod('_next_jitter'), /_frame = \(_frame \+ 1\) % VOLUME_JITTER/);
+assert.match(volumeMethod('_apply_view'), /data\[47\] = jitter/);
+assert.ok(callback.includes('var world := _snapshot'));
+assert.deepEqual(callback.trimEnd().split('\n').slice(-7), [
+  '\t\tvar jitter := _next_jitter()',
+  '\t\tfor eye in range(buffers.get_view_count()):',
+  '\t\t\tvar data := world.duplicate()',
+  '\t\t\tvar camera := scene.get_cam_transform().translated_local(scene.get_view_eye_offset(eye))',
+  '\t\t\t_apply_view(data, camera, jitter)',
+  '\t\t\t_apply_projection(data, scene.get_view_projection(eye))',
+  '\t\t\t_dispatch(buffers, eye, data, internal)',
+]);
+
 const file = 'weather.ashfox';
 const resolveWeather = (rule: string) =>
   testWorldAmbient(
