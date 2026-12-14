@@ -89,7 +89,7 @@ export interface InteriorArchitectureSpec {
   readonly strip_light_color?: string;
 }
 
-export type ConcretePropKind =
+export type InteriorPropKind =
   | 'table'
   | 'l_counter'
   | 'sofa'
@@ -128,9 +128,6 @@ export type ConcretePropKind =
   | 'quench_trough'
   | 'anvil'
   | 'bench';
-
-export type InteriorPropKind =
-  ConcretePropKind | 'hearth_lounge' | 'study_nook' | 'tavern_bar' | 'bedroom_suite';
 
 export interface PlayableCollider {
   readonly from: Vec3;

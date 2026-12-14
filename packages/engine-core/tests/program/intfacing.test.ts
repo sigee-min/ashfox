@@ -1,3 +1,5 @@
+import { compileEntries } from '../support/camera';
+import { loadStdLibsCached } from '../support/showcasecache';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -15,11 +17,7 @@ import {
 import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
 import { placedProps } from '../support/facing';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
+import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { solveRoom, structureOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
@@ -237,6 +235,18 @@ const testNearestFocalRay = (): void => {
 const testCompositeGroupingsAndCenterpieceRelative = (): void => {
   const src = `ashfox 1
 structure suite_hall {
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/fireplace" as f_fireplace;
+  import "std/asset/furniture/parlor_sofa" as f_parlor_sofa;
+  import "std/asset/furniture/oak_chair" as f_oak_chair;
+  import "std/asset/furniture/counter" as f_counter;
+  import "std/asset/furniture/tap_stool" as f_tap_stool;
+  import "std/asset/furniture/writing_desk" as f_writing_desk;
+  import "std/asset/furniture/desk_lamp" as f_desk_lamp;
+  import "std/asset/furniture/wardrobe" as f_wardrobe;
+  import "std/asset/furniture/single_bed" as f_single_bed;
+  import "std/asset/furniture/nightstand" as f_nightstand;
+  import "std/asset/furniture/chandelier" as f_chandelier;
   density = 2;
   seed = 101;
   size = (18b, 10b, 18b);
@@ -262,14 +272,17 @@ structure suite_hall {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
         alcove hearth_niche { kind = display; wall = north; width = 2; height = 2; }
-        hearth_lounge lounge_nw { on = nw; }
+        place lounge_nw { asset = f_fireplace; group = groups.HearthLounge; at = (4, 1, 3); facing = south; }
+        place sofa { asset = f_parlor_sofa; at = (4,1,6); facing = north; }
         platform bar_dais {
           on = east; size = (4, 5); height = 0.25b; step_facing = west;
-          tavern_bar main_bar { length = 3; seats = 2; }
+          place main_bar { asset = f_counter; group = groups.BarSeating; facing = west; }
         }
-        study_nook desk_sw { on = sw; }
-        bedroom_suite guest_bed { on = ne; }
-        chandelier room_lamp { on = center; drop = 0.75; }
+        place desk_sw { asset = f_writing_desk; group = groups.StudyNook; at = (4, 1, 11); facing = north; }
+        place guest_bed { asset = f_single_bed; group = groups.BedroomSuite; at = (11, 1, 3); facing = south; }
+        place wardrobe { asset = f_wardrobe; at = (13,1,3); facing = south; }
+        scatter bedside { query = { all = [desk_lamp]; }; on = "guest_bed:0:0"; count = 1; }
+        place room_lamp { asset = f_chandelier; }
         sun_shaft { enabled = true; sun_dir = (0.35, -0.72, 0.58); intensity = 0.45; shaft_length = 4.5; }
       }
     }
@@ -287,14 +300,14 @@ structure suite_hall {
   }
   roof { on = great_room; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = plaster; under_eave = true; }
 }`;
-  const compile = () =>
-    compileStructureUnits(
-      testStructureCatalog,
-      's.ashfox',
-      new Map<string, StructureSourceUnit>([['s.ashfox', parseStructureSource(src, 's.ashfox')]]),
-      {},
-      rel,
+  const compile = () => {
+    const result = compileEntries(
+      [{ name: 'suite_hall', folder: 'structures', source: src }],
+      loadStdLibsCached(),
     );
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    return result.products.find((p) => p.kind === 'structure')!.structure;
+  };
   const prodA = compile();
   const prodB = compile();
   assert.deepEqual(
@@ -314,18 +327,27 @@ structure suite_hall {
   );
   assert.ok(prodA.interiorAudits![0]!.score >= 85);
 
+  const room = prodA.grid.interiors![0]!;
+  assert.deepEqual(room.custom_mounts, prodB.grid.interiors![0]!.custom_mounts);
+  const bar = room.input.props!.filter((p) => p.id.startsWith('main_bar'));
+  assert.equal(bar.length, 3);
+  assert.ok(bar.every((p) => p.zone_id === 'bar_dais' && p.at[1] === 1.25));
+  for (const p of bar) {
+    const mount = room.custom_mounts.find((m) => m.id === p.id);
+    assert.equal(mount?.colliders?.[0]?.from[1], 1.25);
+  }
   const hooks = prodA.playableMeta.interiors![0]!.hooks;
-  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'lounge_nw:sofa'));
-  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'main_bar:stool_0'));
-  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'desk_sw:chair'));
-  assert.ok(hooks.some((h) => h.kind === 'station' && h.station_kind === 'bed'));
-  assert.ok(hooks.some((h) => h.kind === 'hinge' && h.target_id === 'guest_bed:wardrobe'));
+  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'sofa'));
+  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'main_bar:0:0'));
+  assert.ok(hooks.some((h) => h.kind === 'sit' && h.prop_id === 'desk_sw:0:0'));
+  assert.ok(hooks.some((h) => h.kind === 'station' && h.station_kind === 'sleep'));
   assert.ok(
-    hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('lounge_nw:fireplace')),
+    hooks.some(
+      (h) => h.kind === 'hinge' && h.target_id === 'great_room:wardrobe:left' && h.travel === 90,
+    ),
   );
-  assert.ok(
-    hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('guest_bed:nightstand')),
-  );
+  assert.ok(hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('lounge_nw:glow')));
+  assert.ok(hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('bedside:0:glow')));
 
   // Verify centerpiece relative seat placement (chair { on = east; } sits next to table, not far east wall).
   const cpSrc = `ashfox 1

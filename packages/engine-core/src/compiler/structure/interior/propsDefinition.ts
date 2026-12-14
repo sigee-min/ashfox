@@ -1,10 +1,4 @@
-import type {
-  ConcretePropKind,
-  InteriorPropKind,
-  InteriorPropSpec,
-  StyleDna,
-  StyleDnaArch,
-} from './contract';
+import type { InteriorPropKind, InteriorPropSpec, StyleDna, StyleDnaArch } from './contract';
 import {
   authoredPropSizeB,
   buildCounterBoxes,
@@ -100,7 +94,7 @@ const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
 };
 
 /** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
-const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
+const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
   table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
     joinGroup: { group: 'table', mode: 'corner' },
   }),
@@ -161,11 +155,9 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 
-const isConcretePropKind = (kind: InteriorPropKind): kind is ConcretePropKind =>
-  Object.hasOwn(PROP_DEFINITIONS, kind);
-
 const propDefinition = (kind: InteriorPropKind): PropDefinition => {
-  if (!isConcretePropKind(kind)) throw new Error(`Unknown concrete interior prop: ${kind}`);
+  if (!Object.hasOwn(PROP_DEFINITIONS, kind))
+    throw new Error(`Unknown concrete interior prop: ${kind}`);
   return PROP_DEFINITIONS[kind];
 };
 

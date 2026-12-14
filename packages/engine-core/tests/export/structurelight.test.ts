@@ -134,27 +134,29 @@ const assertBounceOcclusion = (): void => {
 
 // Complete vertex and index order after the surface-aware weld.
 // LOD2 bakes mean bark albedo into COLOR_0 for spruce and dark oak.
-// Both fixtures use full-width shelves on balanced 1024x1024 sheets, up from 512x1024.
+// Against 72a8103da the shell combines opaque and emitting vertices
+// (44844 + 144 and 19680 + 124). Separate furniture adds 1148 and 772
+// vertices plus 112 shared shelf vertices in the archive, before the LODs.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '524fddaf83a22d9ffe243fd2f1da9213a0f1d6e172ade55cb332284c1dd34413',
-    NORMAL: 'abb22292c357d8bd36dfa9a7996b3c7dbb6297e7260f7c6c7a786920096fb6a7',
-    POSITION: 'a5927f0dd8fa48c286651ad8ec1bfe08a18337f225f50a4d978314081d5c659a',
-    TANGENT: '6ed73bde5db991d3d9289d36a75932249b08927d9f1f8f926db28704301bba33',
-    TEXCOORD_0: '53981cb43bc796044090c922b8b6a3a975035ad8220e3bcc54da5c4c28469e2b',
-    _POM_BOUNDS: '3eb2c01cefd4875778f821eb3811758cdc9ffb57f9cc7c0c09862692d4f24ef4',
-    _SKY_EDGE: '6038fb5a3757dd8be315de08c22f55fcf522d3c9f21e63513933f1145b68553d',
-    indices: '20654e56fac5b1f0a5c9b7b841e143bf7ade9e55be87e70bc5b1dfa4c5d65c56',
+    COLOR_0: '0ca0783b05823ef7467c4685082ba8019c3de0f925d808c9d3c8598ed7aec2f1',
+    NORMAL: 'caa9803f93f2e8f61fb4e48334b06de4cbb40917bd237d832c3c5abfe4005316',
+    POSITION: '24c954bc70a55f0aece7319203390b3fcfdb915f2ead0764d83bd6f1c6090bcd',
+    TANGENT: '092f3a8023d489e033d516717a90741d8b859a69bb81bdda33f8c9180f010a11',
+    TEXCOORD_0: 'e3a145e2ab32f29ce967e190c0d86b1912304a626818fb442254ed2c1f8603f0',
+    _POM_BOUNDS: '35c1d853235c26105d6762801d4c5f7eb542251034c968ace92734f3d67e309b',
+    _SKY_EDGE: '1a68d1c4cb11fc5f9380d073ebdd9cd583ed5d0162f46f62a9f0a5594ede1b8f',
+    indices: '749c21786bca0721f91eff5427f5f7f7edb24f57795bb5b1cb705a87e2fb218d',
   },
   kiln_hall: {
-    COLOR_0: '73fb1de9a7552100f6f426a422bbb32217964885cfe82303325ae3834126378a',
-    NORMAL: 'ccbf749b5b117e6de8dfb0b9aa33c2e2fd8c7baea84fc32211b3607e9ccc6d22',
-    POSITION: '90d936582938be4d7b29b73108c4d4c08fb5ced89dff93a66da31ccde7e155ad',
-    TANGENT: '2168ae09943e840ba2dd7124bebf9bf73e2fedb824d7ee5de86e2883b3ea5af4',
-    TEXCOORD_0: '6916112f6561b4272da13e774caa01eb8801e53a9976aabe60e9728b8a734744',
-    _POM_BOUNDS: '20f284e9755136c240db564e2f0b3c925ca314bcc78224b288e95e750261108c',
-    _SKY_EDGE: '1c52ba362eb0ac47cd168286539dbdc73f30cfee0a16aa9a0855bae67684516f',
-    indices: 'ac105c4b55c709e0c0fc9969fe395259face70603804e9002066cce646a8f36c',
+    COLOR_0: 'f44cddbaa2f916994a47331f6ad2350eb31f3bfd175d3982a63dde9b3c1ba58d',
+    NORMAL: 'e5bb63005f5acf75d8c11429a8fe65cbab8219239ffda171268408954dbe43bf',
+    POSITION: 'bbe09e7d071905d43d5fcd9a6820aa09fd145266645f44be5d01fe86ec41d139',
+    TANGENT: '438976c5887675a864da82e10aba2fd508708fd5be1b5fe059b4f150face2e70',
+    TEXCOORD_0: '4802a43c988f75ea0523a4e3466e6ef648c1753092d12f583bdce4d4b01c3eff',
+    _POM_BOUNDS: 'eb17598bafc9ff2ab992efd111d9f91e6ea815fdbe9a8e406fddbf3fdc455ee8',
+    _SKY_EDGE: 'c9b3a9b05231584543c5b7a43cd2817b83bfc06072d7987a3d8bcf5ebec098fa',
+    indices: '68c4e1d909bc390fcc8c1fa47b568ea19addb3def7ac679fa3f785ed679234f6',
   },
 };
 // Node 24, Meshopt ready, origin/main 1d872f667 with all LODs.
@@ -208,13 +210,39 @@ const assertBakedStreams = (bytes: Uint8Array, product: StructureProduct): void 
 };
 
 const assertInteriorSeeds = (product: StructureProduct): void => {
-  const hearth = product.grid.interiors
-    ?.flatMap((room) => room.ir.boxes)
-    .find((box) => box.tile_id === 'hearth_ember' && box.layer === 'emissive');
-  assert.ok(hearth, 'kiln hall includes an emissive hearth box');
+  const room = product.grid.interiors![0]!;
+  const glow = room.anchors?.find((a) => a.id === 'gallery:kiln:glow');
+  assert.ok(glow && glow.schema === 'std.toggle_light');
+  assert.deepEqual(glow.position, [3.5, 1 + 7 / 16, 8]);
+  const light = product.playableMeta.lights.find((l) => l.id === glow.id);
+  assert.ok(light && light.kind === 'hearth');
+  const face = facingAt(product, glow.position, [0, 1, 0]);
+  const grid = { ...product.grid, interiors: [] };
+  const sampleWith = (lights: typeof product.playableMeta.lights) =>
+    prepareStructureLightBake({
+      ...product,
+      grid,
+      playableMeta: { ...product.playableMeta, lights },
+    })(face)[3]!;
+  assert.ok(sampleWith([light]) > sampleWith([]), 'fireplace anchor seeds the block light');
+  // Preserve the geometry-only case independently of the model. These are
+  // the bounds of kiln:embers:14 from kiln_hall at 72a8103da.
+  const hearth = {
+    id: 'kiln:embers:14',
+    from_16: [52.4, 19.2, 117.2],
+    to_16: [58, 21, 138.8],
+    tile_id: 'hearth_ember',
+    layer: 'emissive',
+    color_tint: '#ff5a14',
+    semantic_tag: 'prop:embers',
+    collides: false,
+    contactShade: false,
+    lightSource: true,
+  } as const;
   const [x, y, z] = hearth.from_16.map((lo, i) => (lo + hearth.to_16[i]!) / 32);
   const bake = prepareStructureLightBake({
     ...product,
+    grid: { ...grid, interiors: [{ ...room, ir: { ...room.ir, boxes: [hearth] } }] },
     playableMeta: { ...product.playableMeta, lights: [] },
   });
   const sample = bake(facingAt(product, [x!, y!, z!], [0, 1, 0]));
@@ -243,9 +271,15 @@ const run = async (): Promise<void> => {
     if (name === 'cliff_archive') {
       const rooms = structure.grid.interiors!;
       assert.equal(rooms.length, 2);
-      for (const { input, ir } of rooms) {
-        const canopy = ir.boxes.find((box) => box.id.includes(':canopy:'));
-        assert.equal(canopy?.to_16[1], input.bounds_to[1] * 16);
+      assert.deepEqual(
+        rooms.map((r) => r.input.bounds_to[1]),
+        [6, 10],
+      );
+      for (const { input, custom_mounts } of rooms) {
+        const mounts = custom_mounts.filter((m) => m.mount_on === 'ceiling');
+        assert.equal(mounts.length, 1);
+        const tops = mounts[0]!.colliders!.map((c) => c.to[1]);
+        assert.equal(Math.max(...tops), input.bounds_to[1]);
       }
     }
     if (name === 'kiln_hall') assertInteriorSeeds(structure);

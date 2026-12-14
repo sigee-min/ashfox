@@ -31,10 +31,8 @@ import {
   type FramedPlatformVolume,
   type FramedWallLineAnchor,
   type FramedWallLineGroup,
-  type StyleDnaArch,
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
-import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import {
   ANCHOR_FACING,
   convertPropAst,
@@ -340,33 +338,6 @@ const unframeRoomBounds = (
   };
 };
 
-const frameWallLineComposite = (
-  ast: InteriorPropAst,
-  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-  anchor: InteriorAnchor,
-  furn: StyleDnaArch,
-  f: FrameTransform,
-): FramedWallLineAnchor['items'] => {
-  const { props, stories } = expandCompositeGrouping(
-    ast,
-    localRoom,
-    anchor,
-    localRoom.from[1] + 1,
-    furn,
-  );
-  return [
-    ...props.map((p) => ({
-      item: 'prop' as const,
-      spec: {
-        ...p,
-        at: xformPropAt(p.at, p.size, p.facing, f),
-        facing: transformFacing(p.facing, f),
-      },
-    })),
-    ...stories.map((s) => ({ item: 'story' as const, spec: xformStory(s, f) })),
-  ];
-};
-
 const planWallLineProp = (
   ast: InteriorPropAst,
   room: Pick<StructureRoomMeta, 'from' | 'to'>,
@@ -395,7 +366,6 @@ const frameWallLineAnchor = (
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
   propIds: ReadonlySet<string>,
-  furn: StyleDnaArch,
 ): FramedWallLineAnchor => {
   const suffix = g.on.length > 1 ? `@${anchor}_${aIdx}` : '';
   const groupId = `${g.id}${suffix}`;
@@ -406,10 +376,6 @@ const frameWallLineAnchor = (
     const sub = suffix ? scopeGroupSubItem(rawSub, suffix, propIds) : rawSub;
     if (sub.item !== 'prop') {
       items.push(xformFixture(sub, f, room, anchor));
-      continue;
-    }
-    if (isCompositeGroupingKind(sub.spec.kind)) {
-      items.push(...frameWallLineComposite(sub.spec, localRoom, anchor, furn, f));
       continue;
     }
     const { ast, advance } = planWallLineProp(sub.spec, localRoom, anchor, cursor);
@@ -423,7 +389,7 @@ const frameWallLineAnchor = (
       undefined,
       groupId,
     );
-    if (spec) items.push({ item: 'prop', spec });
+    items.push({ item: 'prop', spec });
   }
   return { anchor: worldAnchor, items };
 };
@@ -433,14 +399,13 @@ const frameWallLineGroup = (
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-  furn: StyleDnaArch,
 ): FramedWallLineGroup => {
   const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
   return {
     id: g.id,
     kind: 'wall_line',
     anchors: g.on.map((anchor, aIdx) =>
-      frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, furn),
+      frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds),
     ),
   };
 };
@@ -450,9 +415,8 @@ const xformGroup = (
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-  furn: StyleDnaArch,
 ): FramedInteriorGroup => {
-  if (g.kind === 'wall_line') return frameWallLineGroup(g, f, room, localRoom, furn);
+  if (g.kind === 'wall_line') return frameWallLineGroup(g, f, room, localRoom);
   const focal: FramedFocalGroup = { ...g, kind: g.kind };
   return isIdentityFrame(f) ? focal : xformGroupAst(focal, f, room);
 };
@@ -468,7 +432,7 @@ export const transformInteriorOpByFrame = (
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));
-  const groups = op.groups.map((g) => xformGroup(g, f, room, localRoom, dna.furn));
+  const groups = op.groups.map((g) => xformGroup(g, f, room, localRoom));
   if (identity) return { ...roomOp, dna, volumes, groups };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir

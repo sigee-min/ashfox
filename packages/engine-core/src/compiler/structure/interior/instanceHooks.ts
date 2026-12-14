@@ -16,7 +16,7 @@ const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: strin
   const { schema, props, position, normal, rotation, space } = socket;
   const light = schema === 'std.toggle_light';
   const seat = schema === 'std.sit';
-  const slide = schema === 'std.door_slide';
+  const door = schema === 'std.door_slide' || schema === 'std.door_hinge';
   const anchor: CompiledAnchor = {
     id,
     schema,
@@ -30,7 +30,7 @@ const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: strin
       ? { ...props, light_id: id }
       : seat
         ? { ...props, prop_id: mount.id }
-        : slide
+        : door
           ? { ...props, target_id: [room, mount.id, props.target_id ?? socket.id].join(':') }
           : props,
   };
@@ -64,15 +64,16 @@ export const interactionForAnchor = ({
   const facing =
     CARDINAL_FACINGS.find((dir) => facingToNormal(dir).every((v, i) => v === normal[i])) ?? 'south';
   switch (schema) {
+    case 'std.door_hinge':
     case 'std.door_slide':
       return [
         {
-          kind: 'slide',
+          kind: schema === 'std.door_hinge' ? 'hinge' : 'slide',
           id,
           position,
           facing,
           pivot: position,
-          travel: Number(props.travel),
+          travel: Number(schema === 'std.door_hinge' ? props.swing_deg : props.travel),
           target_id: String(props.target_id),
         },
       ];

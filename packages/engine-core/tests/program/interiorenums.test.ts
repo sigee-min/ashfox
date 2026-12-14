@@ -15,7 +15,6 @@ import {
 import {
   STYLE_DNA_ARCHES as COMPILER_ARCHES,
   STYLE_DNA_MOODS as COMPILER_MOODS,
-  SUBVOXEL_UNITS_PER_BLOCK,
   type FramedInteriorRoomOp,
   type InteriorPropKind,
   type InteriorPropSpec,
@@ -29,7 +28,6 @@ import { compileInteriorProps } from '../../src/compiler/structure/interior/prop
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
-import { solveRoom } from '../support/interior';
 
 const wrapInterior = (body: string): string =>
   [
@@ -183,118 +181,48 @@ const lowerRoom = (body: string) =>
 const testExplicitStudyOrigin = (): void => {
   for (const facing of ['south', 'west', 'north', 'east']) {
     const studyAt = (y: number) =>
-      lowerRoom(`study_nook study { at = (3, ${y}, 3); facing = ${facing}; }`);
-    const base = studyAt(1);
-    assert.deepEqual(
-      base.props?.map((p) => p.id),
-      ['study:desk', 'study:chair'],
-    );
-    assert.equal(base.stories?.length, 1);
-    assert.equal(base.stories?.[0]?.on_target, 'study:desk');
-    for (const y of [0, 2.25]) {
-      const room = studyAt(y);
-      assert.deepEqual(
-        room.props,
-        base.props?.map((p) => ({
-          ...p,
-          at: [p.at[0], y, p.at[2]],
-        })),
-      );
-      assert.deepEqual(
-        room.stories,
-        base.stories?.map((story) => ({
-          ...story,
-          surface_y_16: story.surface_y_16 + (y - 1) * SUBVOXEL_UNITS_PER_BLOCK,
-        })),
-      );
-      assert.deepEqual(room, studyAt(y), 'Expansion must be deterministic');
-    }
-
-    assert.throws(() => solveRoom(studyAt(2.25)), /prop study:desk conflicts with real grid/);
-    const supportedY = 1.25;
-    const elevated = solveRoom(
       lowerRoom(
-        `platform stage { from = (2, 2); size = (5, 5); height = 0.25b; }
-      study_nook study { at = (3, ${supportedY}, 3); facing = ${facing}; }`,
-      ),
-    );
-    assert.equal(elevated.placed_props.length, 2);
-    for (const prop of elevated.placed_props) {
-      assert.equal(prop.original_at[1], supportedY);
-      assert.equal(prop.resolved_at[1], supportedY);
-      const memberBoxes = elevated.boxes.filter((b) => b.id.startsWith(`${prop.id}:`));
-      assert.ok(memberBoxes.length > 0);
-      assert.equal(
-        Math.min(...memberBoxes.map((b) => b.from_16[1])),
-        supportedY * SUBVOXEL_UNITS_PER_BLOCK,
+        `place study { asset = desk; group = groups.StudyNook; at = (3, ${y}, 3); facing = ${facing}; }`,
       );
+    for (const y of [0, 1, 2.25]) {
+      const room = studyAt(y);
+      assert.deepEqual(room, studyAt(y));
+      const anchor = room.props![0]!;
+      assert.equal(anchor.arrangement, 'groups.StudyNook');
+      assert.equal(anchor.model, 'desk');
+      assert.equal(anchor.facing, facing);
+      assert.deepEqual(anchor.at, [3, y, 3]);
+      assert.equal(anchor.at_explicit, true);
     }
-    const desk = elevated.placed_props.find((p) => p.id === 'study:desk');
-    assert.ok(desk);
-    const storySurface = supportedY * SUBVOXEL_UNITS_PER_BLOCK + 16;
-    assert.equal(desk.surface_y_16, storySurface);
-    assert.equal(elevated.resolved_room.stories?.[0]?.surface_y_16, storySurface);
-    const storyBoxes = elevated.boxes.filter((b) => b.semantic_tag === 'story:scholar_study');
-    assert.ok(storyBoxes.length > 0);
-    assert.equal(Math.min(...storyBoxes.map((b) => b.from_16[1])), storySurface);
   }
 };
-
-const testNestedCompositeOrigins = (): void => {
-  // Explicit placement is absolute, not an offset from the containing surface.
-  for (const [volume, surfaceY, anchorX] of [
-    ['platform zone { from = (2, 2); size = (3, 2); height = 0.25b;', 1.25, 2],
-    ['sunken zone { from = (2, 2); size = (3, 2); height = 0.25b;', 0.75, 2],
-    ['mezzanine zone { on = north; depth = 2; y_offset = 2;', 3, 3],
+const testNestedCompositeOrigins = () => {
+  for (const [volume, surfaceY] of [
+    ['platform zone { from = (2, 2); size = (3, 2); height = 0.25b;', 1.25],
+    ['sunken zone { from = (2, 2); size = (3, 2); height = 0.25b;', 0.75],
+    ['mezzanine zone { on = north; depth = 2; y_offset = 2;', 3],
   ] as const) {
     const bar = (at: string) =>
-      lowerRoom(`${volume} tavern_bar bar { length = 3; facing = south; ${at} } }`);
-    const fallback = bar('');
+      lowerRoom(
+        `${volume} place bar { asset = counter; group = groups.BarSeating; facing = south; ${at} } }`,
+      ).props![0]!;
+    assert.equal(bar('').at[1], surfaceY);
+    assert.equal(bar('').zone_id, 'zone');
     const explicit = bar('at = (2, 2.25, 2);');
-    for (const [room, y, x] of [
-      [fallback, surfaceY, anchorX],
-      [explicit, 2.25, 2],
-    ] as const) {
-      assert.deepEqual(
-        room.props?.map((p) => p.id),
-        ['bar:rear_shelf', 'bar:bar_counter', 'bar:stool_0', 'bar:stool_1'],
-      );
-      for (const prop of room.props ?? []) {
-        assert.equal(prop.zone_id, 'zone');
-        assert.equal(prop.at[1], prop.id === 'bar:rear_shelf' ? y + 1.3 : y);
-      }
-      assert.deepEqual(
-        room.props?.map((p) => [p.at[0], p.at[2]]),
-        [
-          [x, 2],
-          [x, 2],
-          [x, 3],
-          [x + 2, 3],
-        ],
-      );
-      assert.equal(room.props?.[0]?.mount_on, 'wall');
-      assert.equal(room.stories?.[0]?.on_target, 'bar:bar_counter');
-      assert.equal(room.stories?.[0]?.surface_y_16, y * SUBVOXEL_UNITS_PER_BLOCK + 14);
-    }
+    assert.deepEqual(explicit.at, [2, 2.25, 2]);
+    assert.equal(explicit.zone_id, 'zone');
+    assert.equal(explicit.arrangement, 'groups.BarSeating');
   }
 };
-
-const testAnchoredCompositeOrigins = (): void => {
+const testAnchoredCompositeOrigins = () => {
   for (const kind of ['wall_line', 'centerpiece', 'corner']) {
-    const group = (at: string) => lowerRoom(`${kind} { on = north; study_nook study { ${at} } }`);
-    assert.deepEqual(
-      group('').props?.map((p) => p.at[1]),
-      [1, 1],
-    );
-    const explicit = group('at = (3, 2.25, 3);');
-    assert.deepEqual(
-      explicit.props?.map((p) => p.at),
-      [
-        [3, 2.25, 3],
-        [3, 2.25, 4],
-      ],
-    );
-    assert.equal(explicit.stories?.[0]?.surface_y_16, 52);
+    const group = (at: string) =>
+      lowerRoom(
+        `${kind} { on = north; place study { asset = desk; group = groups.StudyNook; ${at} } }`,
+      ).props![0]!;
+    assert.equal(group('').at[1], 1);
+    assert.equal(group('').arrangement, 'groups.StudyNook');
+    assert.deepEqual(group('at = (3, 2.25, 3);').at, [3, 2.25, 3]);
   }
 };
 
@@ -305,22 +233,14 @@ const PROP_DNA: StyleDna = {
   organic: 0,
 };
 
-const COMPOSITE_CASES = ['hearth_lounge', 'study_nook', 'tavern_bar', 'bedroom_suite'] as const;
-
 const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
   for (const kind of PROP_KINDS) {
     const op = extractInteriorOp(`${kind} test_prop { facing = east; }`);
     const { roomInput } = lowerInteriorAstToInput(op, ROOM_META, [], 7);
     const props = roomInput.props ?? [];
-    const composite = COMPOSITE_CASES.some((candidate) => candidate === kind);
-    if (composite) {
-      assert.ok(props.length >= 2, kind);
-      assert.ok(props.every((prop) => prop.group_id === 'test_prop' && prop.kind !== kind));
-    } else {
-      assert.equal(props.length, 1, kind);
-      const expectedKind = kind === 'mount' || kind === 'painting' ? 'custom_prop' : kind;
-      assert.equal(props[0]?.kind, expectedKind);
-    }
+    assert.equal(props.length, 1, kind);
+    const expectedKind = kind === 'mount' || kind === 'painting' ? 'custom_prop' : kind;
+    assert.equal(props[0]?.kind, expectedKind);
     const compiled = compileInteriorProps(props, roomInput.style_dna, 7);
     if (props[0]?.kind === 'custom_prop') {
       assert.equal(compiled.boxes.length, 0);
@@ -389,7 +309,16 @@ const testConcreteGeometryBoundaries = (): void => {
   assert.equal(wall.boxes[0]?.id, 'shelf:plank:0');
   const wallShelf = compileInteriorProp({ ...shelf, kind: 'wall_shelf' }, PROP_DNA, 7);
   assert.equal(wallShelf.surface_y_16, 17.5);
-  for (const kind of [...COMPOSITE_CASES, 'unknown_prop', '__proto__', 'constructor', 'toString']) {
+  for (const kind of [
+    'study_nook',
+    'hearth_lounge',
+    'tavern_bar',
+    'bedroom_suite',
+    'unknown_prop',
+    '__proto__',
+    'constructor',
+    'toString',
+  ]) {
     const invalid = { ...shelf, kind };
     const expected = { message: `Unknown concrete interior prop: ${kind}` };
     assert.throws(() => Reflect.apply(compileInteriorProp, null, [invalid, PROP_DNA, 7]), expected);

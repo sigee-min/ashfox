@@ -134,7 +134,7 @@ interior {
 
 - `dna { arch = …; [furn = …;] [mood = …;] [organic = 0..1;] }`: select closed architectural style DNA (`rustic`, `japanese`, `modern`, `scifi`, `gothic`, `desert`, `industrial`, `nordic`) and lighting mood (`warm_hearth`, `zen_daylight`, `minimal_bright`, `cyber_neon`, `arcane_dusk`, `sunbaked_ochre`).
 - `architecture`: override the 5-layer shell (`floor_pattern`, `baseboard`, `wainscot`, `molding`, `ceiling`), including `open_truss`, `slatted`, `coffered`, `vault`, `led_strip`, and `neon_channel`. Optional `ceiling_finish = full | exposed` (default `full`) controls whether ceiling finish geometry projects below the structural ceiling elevation: `exposed` omits ceiling trim (skin, slats, perimeter plates, coffer ribs, and cove) and starts `open_truss` members at the ceiling elevation without dropping below it.
-- Volumes, groupings & anchors: `platform` / `sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`, `centerpiece`, and `corner` support furniture (`table`, `low_table`, `counter`, `l_counter`, `chair`, `swivel_chair`, `stool`, `sofa`, `cushion`, `bed`, `nightstand`, `wardrobe`, `shelving`, `cabinet`, `display_case`, `fireplace`, `wall_shelf`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `rug`) and coherent multi-piece groupings (`dining_set`, `hearth_lounge`, `study_nook`, `tavern_bar`, `bedroom_suite`), hanging `drapery` (`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), and tabletop `story` vignettes (`tavern_meal`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`).
+- Volumes, groupings & anchors: `platform` / `sunken`, `mezzanine`, `open_truss`, `alcove`, `partition`, `wall_line`, `centerpiece`, and `corner` support furniture (`table`, `low_table`, `counter`, `l_counter`, `chair`, `swivel_chair`, `stool`, `sofa`, `cushion`, `bed`, `nightstand`, `wardrobe`, `shelving`, `cabinet`, `display_case`, `fireplace`, `wall_shelf`, `terminal`, `console_terminal`, `holo_screen`, `barrel_rack`, `rug`) and multi-piece arrangements via the `group` field of `place`, hanging `drapery` (`curtains`, `noren`, `banner`, `chains`, `cables`, `pipes`), and tabletop `story` vignettes (`tavern_meal`, `scholar_study`, `modern_workspace`, `scifi_diagnostics`, `hearth_prep`, `alchemy_brew`).
 - Canonical clearance: the final sub-voxel geometry determines walkability, headroom, doorway and window obstructions, and seat/station access. A ceiling beam adjacent to a window is evaluated as overhead by the headroom check; a beam entering the window aperture still obstructs the opening. Wide seats and stations use the resolved furniture footprint to find a reachable access cell, tabletop stories use their supporting station's access, and stories with `on = floor` use the room floor. A mezzanine with `stair_at` requires a reachable stair foot and a usable upper landing or another entrance to the deck. The clearance receipt states the blocked opening, seat/station, and stair counts, measured headroom, and reachable cell count; vanilla NBT clearance remains separate evidence. The 2-block minimum remains a hard gate, while circulation quality scores the share of reachable cells with at least 3 blocks of headroom (`comfortable_headroom_ratio`).
 - Real-grid occupancy: Circulation and prop placement use the final evaluated room shape, authored block solids, and floor support, including `set`, `box`, and `carve` edits. An explicitly positioned (`at`) prop that intersects a real solid or lacks its required support is a compile error naming the room, prop, and conflict cell. Anchor-based props search supported, free cells and report an unplaced-prop diagnostic when none fits. Rugs require floor support but leave walkable cells clear; wall and ceiling mounts require a mounting surface instead and obstruct circulation only at their body height.
 - Semantic facing & interior gates: When `facing` is omitted or auto-resolved, the post-layout solver orients seats toward adjacent focal stations (`table`, `counter`, `terminal`, `fireplace`) and aligns wall-backed storage/hearths away from solid walls while preserving `>= 1b` entry/station clearance. Interior audit hard gates fail closed on `chair_facing_wall`, `backwards_wall_furniture`, `blocked_seat_entry`, `blocked_station_access`, and `unpaired_seat_misaligned`. `no_floating_blocks` checks the same sub-voxel geometry that the GLB exports: every prop, clutter, and story box needs a contact chain to a solid block of the floor or a wall, or to a hung or mounted fixture. Contact uses the real surfaces and the rotated footprint (`rotation_deg`), so furniture authored above the floor, at floor height over a `sunken` pit, or against an open arch with nothing beneath it fails.
@@ -145,6 +145,13 @@ interior {
 ```ashfox
 ashfox 1
 structure shrine_hut {
+  import "std/structure/arrangement/groups" as groups;
+  import "std/asset/furniture/single_bed" as bed;
+  import "std/asset/furniture/nightstand" as bedside;
+  import "std/asset/furniture/writing_desk" as writing;
+  import "std/asset/furniture/oak_chair" as seat;
+  import "std/asset/furniture/desk_lamp" as lamp;
+  import "std/asset/furniture/pendant" as pendant;
   density = 2;
   seed = 77;
   size = (9b, 13b, 9b);
@@ -185,9 +192,9 @@ structure shrine_hut {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; ceiling = beamed; }
-        bedroom_suite bunk { on = nw; }
-        study_nook desk { on = se; }
-        pendant cell_lamp { on = center; drop = 0.75; }
+        place bunk { asset = bed; group = groups.BedroomSuite; }
+        place desk { asset = writing; group = groups.StudyNook; facing = west; }
+        place cell_lamp { asset = pendant; }
       }
     }
     facade cell.south {

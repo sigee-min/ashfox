@@ -81,9 +81,6 @@ export const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
 const facingSize = (size: IntVec2, facing: CardinalFacing): IntVec2 =>
   facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
 
-export const hasAuthoredPosition = (ast: InteriorPropAst): boolean =>
-  ast.at_explicit ?? ast.at !== undefined;
-
 export const convertPropAst = (
   ast: InteriorPropAst,
   room: StructureRoomMeta,
@@ -92,7 +89,7 @@ export const convertPropAst = (
   zoneId?: string,
   zone?: ZoneFootprint,
   groupId?: string,
-): LoweredInteriorProp | null => {
+): LoweredInteriorProp => {
   const isCeilingLight = ['chandelier', 'pendant'].includes(ast.kind);
   const kind: InteriorPropKind =
     ast.kind === 'place' ||
@@ -103,7 +100,7 @@ export const convertPropAst = (
   const size = resolvePropSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
-  const facingExplicit = ast.facing_explicit ?? ast.facing !== undefined;
+  const { facing_explicit = ast.facing !== undefined, at_explicit = ast.at !== undefined } = ast;
   const mountOn = inferMountSurface(ast);
   const defaultDrop = ast.kind === 'chandelier' ? 1.0 : 0.75;
   const dropB = ast.drop ?? defaultDrop;
@@ -115,8 +112,8 @@ export const convertPropAst = (
     at: ast.at ?? anchorPos(room, on, facingSize(size, facing), floorY, zone),
     size,
     facing,
-    facing_explicit: facingExplicit,
-    at_explicit: hasAuthoredPosition(ast),
+    facing_explicit,
+    at_explicit,
     mount_on: mountOn,
     ...optFields<InteriorPropSpec>([
       ['zone_id', zoneId],

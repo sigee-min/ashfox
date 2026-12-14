@@ -93,6 +93,8 @@ export const bindPlacements = (
   return expandGroups(placements, openings, state, owner, bind);
 };
 
+const arrangementZone = (spec: InteriorPropSpec) => (spec.zone_id ? { zone_id: spec.zone_id } : {});
+
 const expandGroups = (
   placements: InteriorPropSpec[],
   openings: readonly InteriorOpeningSpan[],
@@ -110,6 +112,7 @@ const expandGroups = (
     const group = resolveArrangement(state, owner, spec, spec.arrangement);
     const anchor = { ...spec, group_id: spec.id, facing_explicit: true };
     result.push(anchor);
+    const zone = arrangementZone(spec);
     const limit = Math.min(total + MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS);
     for (const [row, item] of group.items.entries()) {
       const id = spec.id + ':' + row;
@@ -122,18 +125,15 @@ const expandGroups = (
       total += count;
       if (total > limit)
         return failEval(owner, 'source.budget', 'Too many arrangement members for ' + spec.id);
+      const member = {
+        ...zone,
+        at: spec.at,
+        facing: spec.facing,
+        query: item.query,
+        ...(item.at === 'on_top' ? { scatter: { on: spec.id, count: 1 } } : {}),
+      };
       for (let n = 0; n < count; n++) {
-        const part = id + ':' + n;
-
-        const input: InteriorPropSpec = {
-          id: part,
-          kind: 'custom_prop',
-          at: spec.at,
-          facing: spec.facing,
-          query: item.query,
-          ...(item.at === 'on_top' ? { scatter: { on: spec.id, count: 1 } } : {}),
-        };
-        const child = bind(input);
+        const child = bind({ ...member, id: id + ':' + n, kind: 'custom_prop' });
         result.push(relativePlacement(anchor, child, item, n, openings, owner));
       }
     }

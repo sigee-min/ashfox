@@ -73,7 +73,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
     }
     floor u { y = 5b; height = 5b;
       room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bedroom_suite bed { on = se; } chandelier lamp { on = center; rotation_deg = 90; } }
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bed bed { on = se; } nightstand lamp_table { on = east; } wardrobe wardrobe { on = ne; } rug rug { on = center; } chandelier lamp { on = center; rotation_deg = 90; } }
       }
     }
     staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }

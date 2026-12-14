@@ -97,6 +97,14 @@ function emissionAtlas(slices: readonly SourceRgbaSlice[], layout: PackedAtlasLa
   return encodeAtlasPng(layout.width, layout.height, rgba);
 }
 
+// Unoccupied pixels should not force mixed opaque pages to store alpha.
+// Blitting the authored channels afterwards preserves every normal alpha.
+const atlasPage = (w: number, h: number, opaque: boolean) => {
+  const rgba = new Uint8Array(w * h * 4);
+  if (opaque) for (let a = 3; a < rgba.length; a += 4) rgba[a] = 255;
+  return rgba;
+};
+
 const packLayerSlices = (
   atlasId: string,
   layer: 'opaque' | 'cutout' | 'emissive',
@@ -113,20 +121,13 @@ const packLayerSlices = (
   const hasDiffScalar = slices.some(
     (s) => Math.abs(s.roughness - repR) > 1e-4 || Math.abs(s.metallic - repM) > 1e-4,
   );
-  const baseRgba = new Uint8Array(w * h * 4);
+  const emissionPng = layer === 'opaque' ? emissionAtlas(slices, layout) : undefined;
+  const baseRgba = atlasPage(w, h, !!emissionPng);
   const mrRgba =
     slices.some((s) => s.mr !== undefined) || hasDiffScalar ? new Uint8Array(w * h * 4) : undefined;
   const normRgba = slices.some((s) => s.normal !== undefined)
-    ? new Uint8Array(w * h * 4)
+    ? atlasPage(w, h, !!emissionPng)
     : undefined;
-  // Unoccupied pixels must not force opaque pages to store an alpha
-  // channel. Blitting below still preserves every authored normal alpha.
-  if (layer === 'opaque' && slices.some((s) => s.emits)) {
-    for (let a = 3; a < baseRgba.length; a += 4) {
-      baseRgba[a] = 255;
-      if (normRgba) normRgba[a] = 255;
-    }
-  }
   const rects = new Map<string, UvRemapRect>();
   for (const s of slices) {
     const p = layout.placements.get(s.id)!;
@@ -155,7 +156,7 @@ const packLayerSlices = (
         surfaceTiles: remapTiles(slices, rects),
       },
       basePng,
-      emissionPng: layer === 'opaque' ? emissionAtlas(slices, layout) : undefined,
+      emissionPng,
       ...(mrPng ? { mrPng } : {}),
       ...(normalPng ? { normalPng } : {}),
     },

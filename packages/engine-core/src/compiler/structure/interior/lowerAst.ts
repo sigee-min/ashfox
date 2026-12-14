@@ -17,7 +17,6 @@ import {
   type StyleDna,
   type TrussStyle,
 } from './contract';
-import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
 import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { resolvePropSurfacePose } from './props';
@@ -146,14 +145,9 @@ const indexRoomProps = (
   roomId: string,
 ): ReadonlyMap<string, InteriorPropSpec> => {
   const owners = new Map<string, PropOrigin>();
-  const expandedDirectives = new Set<PropOrigin>();
+
   const props = new Map<string, InteriorPropSpec>();
   for (const { origin, ...prop } of lowered) {
-    // A composite directive owns its own ID and each generated member ID.
-    if (origin.id !== prop.id && !expandedDirectives.has(origin)) {
-      claimPropId(owners, origin.id, origin, roomId);
-      expandedDirectives.add(origin);
-    }
     claimPropId(owners, prop.id, origin, roomId);
     props.set(prop.id, prop);
   }
@@ -190,17 +184,10 @@ export const lowerInteriorAstToInput = (
   const volumes: InteriorVolumeSpec[] = [];
   const loweredProps: LoweredInteriorProp[] = [];
   const storyAsts: InteriorStoryAst[] = [...op.stories];
-  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, loweredProps, storyAsts, dna.furn);
-  for (const g of op.groups) lowerGroupProps(g, room, volumes, loweredProps, storyAsts, dna.furn);
+  for (const v of op.volumes) lowerVolumeAst(v, room, volumes, loweredProps, storyAsts);
+  for (const g of op.groups) lowerGroupProps(g, room, volumes, loweredProps, storyAsts);
   for (const p of op.props) {
-    if (isCompositeGroupingKind(p.kind)) {
-      const exp = expandCompositeGrouping(p, room, p.on ?? 'center', room.from[1] + 1, dna.furn);
-      loweredProps.push(...exp.props);
-      storyAsts.push(...exp.stories);
-    } else {
-      const conv = convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1);
-      if (conv) loweredProps.push(conv);
-    }
+    loweredProps.push(convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1));
   }
   const propsById = indexRoomProps(loweredProps, room.name);
   const props = [...propsById.values()];

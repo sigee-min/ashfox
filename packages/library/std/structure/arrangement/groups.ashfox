@@ -19,7 +19,7 @@ ashfox 1 module groups {
   }
   export design BarSeating : arrangement {
     anchor = { query = { all = [counter]; }; };
-    items = [{ query = { all = [stool]; }; at = around; count = (2, 2); facing = anchor; }];
+    items = [{ query = { all = [stool]; }; at = beside; count = (2, 2); facing = anchor; }];
   }
   export design HearthLounge : arrangement {
     anchor = { query = { all = [hearth]; }; };

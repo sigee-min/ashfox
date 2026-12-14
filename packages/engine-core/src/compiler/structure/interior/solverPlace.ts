@@ -1,4 +1,4 @@
-import { isPassable } from './facingEnv';
+import { isPassable, profileAccessCells } from './facingEnv';
 import type { InteriorPropSpec } from './contract';
 import { type StructuralOccupancy } from './occupancy';
 import {
@@ -78,7 +78,10 @@ const reservationPenalty = (
   for (const [cx, cz] of coords) {
     const cell = packCellKey(cx, cz);
     if (!isPassable(spec) && isCellBlockedAt(spine.lockedMap, cell, span)) penalty += 100000;
-    if (TALL_WALL_PROPS.has(spec.kind) && isCellBlockedAt(structure.windowClear, cell, span))
+    if (
+      (spec.profile || TALL_WALL_PROPS.has(spec.kind)) &&
+      isCellBlockedAt(structure.windowClear, cell, span)
+    )
       penalty += 100000;
   }
   return penalty;
@@ -137,6 +140,27 @@ const diningAccessPenalty = (
   return pen;
 };
 
+// Access is declared in model space. Score its rotated cells before
+// committing a pose, including clearance reserved by earlier group members.
+const profilePenalty = (
+  spec: InteriorPropSpec,
+  coords: Coords,
+  occupied: PlacementSearch['occupied'],
+  reservedFront: PlacementSearch['reservedFront'],
+  structure: StructuralOccupancy,
+) => {
+  const span = propSpanY(spec);
+  const blocked = profileAccessCells(spec, propCellRect(spec), spec.facing).some(
+    ([x, z]) =>
+      !isGridAccessCell(structure, x, z, span.y0) ||
+      isCellBlockedAt(occupied.clearance, packCellKey(x, z), span),
+  );
+  const obstructs = coords.some(([x, z]) =>
+    isFrontBlockedAt(reservedFront, packCellKey(x, z), span, undefined, true),
+  );
+  return (blocked ? 120 : 0) + (obstructs ? 120 : 0);
+};
+
 const criticalPenalty = (
   spec: InteriorPropSpec,
   x: number,
@@ -147,6 +171,8 @@ const criticalPenalty = (
   includeInferred: boolean,
 ): number => {
   const span = propSpanY(spec);
+  if (spec.profile && spec.mount_on !== 'ceiling')
+    return profilePenalty(spec, coords, occupied, reservedFront, structure);
   let pen = hasAdjacentOpenCell(x, z, bounds, occupied, structure, span) ? 0 : 25;
   for (const [cx, cz] of coords) {
     if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id, includeInferred))
@@ -212,7 +238,7 @@ export const scorePose = (
 // Generated floor groups keep their layout orientation while searching offsets.
 // At authored positions and wall mounts, try the hinted pose before other turns.
 export const anchorOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] => {
-  if (!spec.at_explicit && spec.mount_on !== 'wall') return [spec];
+  if (!spec.profile && !spec.at_explicit && spec.mount_on !== 'wall') return [spec];
   const options = poseOptions(spec);
   return options[0] === spec ? options : [spec, ...options.filter((pose) => pose !== spec)];
 };
@@ -225,10 +251,10 @@ const findPosition = (
   search: PlacementSearch,
   bounds: ZoneFootprint,
   anchored: number | undefined,
-): InteriorPropSpec | undefined => {
+): ScoredCandidate<InteriorPropSpec> | undefined => {
   const [ax, , az] = spec.at;
   const [sx, sz] = [Math.round(ax), Math.round(az)];
-  const best = selectMinGridCandidate(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
+  return selectMinGridCandidate(bounds.x0, bounds.x1, bounds.z0, bounds.z1, (x, z) => {
     const pose = moveProp(spec, x, z);
     const cost = pose === spec ? anchored : scorePose(pose, bounds, search);
     if (cost === undefined) return undefined;
@@ -241,7 +267,6 @@ const findPosition = (
         hashSeed01(search.room.seed, `${spec.id}:${x},${z}`) * 0.1,
     };
   });
-  return best?.value;
 };
 
 /** Selects a supported, unblocked placement in the prop's zone. */
@@ -258,11 +283,13 @@ export const findCandidatePlacement = (
     if (score === wallPenalty(pose, bounds)) return { kind: 'placed', value: pose };
     anchors.push({ pose, score });
   }
+  let best: ScoredCandidate<InteriorPropSpec> | undefined;
   for (const { pose, score } of anchors) {
     const placed = findPosition(pose, search, bounds, score);
-    if (placed) return { kind: 'placed', value: placed };
+    if (placed && (!best || placed.score < best.score)) best = placed;
+    if (best && !spec.profile) break;
   }
-  return UNPLACEABLE;
+  return best ? { kind: 'placed', value: best.value } : UNPLACEABLE;
 };
 
 export type GroupPlacement =

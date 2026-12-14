@@ -184,15 +184,15 @@ const testFramedPositionProvenance = (): void => {
     );
     assert.ok(hook);
     assert.notDeepEqual(hook.position.map(Math.floor), seat.at);
-    const composite = framed('study_nook nook {}');
+    const composite = framed('table desk {} chair chair_a {}');
     assert.ok(composite.input.props!.every((p) => p.at_explicit === false));
     assert.throws(
       () => framed('chair seat { at = (2, 1, 2); }'),
       /Room .*hall prop seat conflicts with real grid/,
     );
     assert.throws(
-      () => framed('study_nook nook { at = (2, 1, 2); }'),
-      /prop nook:desk conflicts with real grid/,
+      () => framed('table desk { at = (2, 1, 2); } chair chair_a {}'),
+      /prop desk conflicts with real grid/,
     );
   }
 };
@@ -320,7 +320,7 @@ const testDuplicatePropIds = (): void => {
       'seat@north_0',
     ],
     ['table shared {}', 'platform stage { chair shared {} }', 'shared'],
-    ['hearth_lounge shared {}', 'study_nook shared {}', 'shared'],
+    ['place shared { asset = a; group = g; }', 'place shared { asset = b; group = h; }', 'shared'],
   ] as const) {
     assertDuplicateId(() => compile(`${first}\n          ${second}`), id, 11);
   }
@@ -342,18 +342,20 @@ const twoRoomSource = (hall: string) => `ashfox 1 structure identities {
 }`;
 
 const testGeneratedMemberCollision = (): void => {
-  const source = twoRoomSource('hearth_lounge group {}\n        table member {}');
+  const source = twoRoomSource(
+    'wall_line { on = [north, south]; table group {} }\n        table member {}',
+  );
   const unit = parseStructureSource(source, FILE);
   const [floor] = unit.ops;
   assert.ok(floor?.op === 'floor');
   const [hall, study] = floor.ops;
   assert.ok(hall?.op === 'room' && hall.interior && study?.op === 'room');
-  const [group, member] = hall.interior.props;
-  assert.ok(group && member);
-  // A structured compiler caller can supply the colon-qualified ID produced by a group.
-  const interior = { ...hall.interior, props: [group, { ...member, id: 'group:low_table' }] };
+  const [member] = hall.interior.props;
+  assert.ok(member);
+  // A structured compiler caller can supply the anchor-qualified ID produced by a group.
+  const interior = { ...hall.interior, props: [{ ...member, id: 'group@north_0' }] };
   const duplicate = { ...unit, ops: [{ ...floor, ops: [{ ...hall, interior }, study] }] };
-  assertDuplicateId(() => compileUnit(duplicate), 'group:low_table', 8);
+  assertDuplicateId(() => compileUnit(duplicate), 'group@north_0', 8);
 };
 
 const testRoomScopedPropIds = (): void => {

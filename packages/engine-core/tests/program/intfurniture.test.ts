@@ -259,3 +259,43 @@ const hanging = pendant.products
 assert.equal(hanging?.intensity, 34);
 assert.equal(hanging.radius, 11);
 assert.equal(hanging.kind, 'lantern');
+
+// Small prefabs exercise wall mounting, grouped access and measured profiles
+// in the narrowest standard rooms, with a nonzero placement frame.
+for (const [prefab, counts] of Object.entries({
+  NarrowCottage: [6],
+  LoftCottage: [6, 4],
+  BrickRowHouse: [6, 4],
+  SlateRowHouse: [5, 4],
+  ArtisanShop: [7, 4],
+  Homestead: [6],
+})) {
+  const result = compileDirectoryWorkspace(
+    config.configJson,
+    [
+      {
+        path,
+        source: `ashfox 1 structure lodge {
+    import "std/structure/arch/village" as kit;
+    size=(20b,24b,20b); seed=13; density=1;
+    place kit.${prefab} { at=(3b,0b,3b); rotate=0; }
+  }`,
+      },
+    ],
+    loadStdLibsCached(),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const rooms = result.products.find((p) => p.kind === 'structure')!.structure.grid.interiors!;
+  assert.deepEqual(
+    rooms.map((r) => r.custom_mounts.length),
+    counts,
+    prefab,
+  );
+  for (const room of rooms) {
+    assert.deepEqual(
+      room.audit.hard_gates.filter((g) => !g.passed),
+      [],
+      prefab,
+    );
+  }
+}

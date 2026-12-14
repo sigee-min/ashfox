@@ -4,6 +4,9 @@
 const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  'expandCompositeGrouping',
+  'isCompositeGroupingKind',
+  'COMPOSITE_GROUPING_KINDS',
   'buildTeaCeremony',
   'tea_ceremony',
   'STRUCTURE_ROLES',
