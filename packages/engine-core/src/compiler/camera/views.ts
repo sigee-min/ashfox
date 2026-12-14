@@ -46,14 +46,14 @@ const cameraViews = (camera: ResolvedCamera, previews: readonly PreviewCamera[])
 export const resolveCameraViews = (
   resolver: CameraResolver,
   kind: 'model' | 'structure',
-  lookEv: number,
+  { exposureEv }: Pick<ResolvedLook, 'exposureEv'>,
   previews: readonly RawDeclaredPreview[],
   source: string,
 ): CameraViews =>
   cameraViews(
-    resolver.resolve(kind, lookEv, undefined, source),
+    resolver.resolve(kind, exposureEv, undefined, source),
     previews.map(({ name, camera }) =>
-      Object.freeze({ name, camera: resolver.resolve(kind, lookEv, camera, source) }),
+      Object.freeze({ name, camera: resolver.resolve(kind, exposureEv, camera, source) }),
     ),
   );
 

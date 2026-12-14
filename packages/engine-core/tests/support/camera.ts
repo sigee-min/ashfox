@@ -1,3 +1,6 @@
+import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { ASHFOX_WORKSPACE_FORMAT, ASHFOX_WORKSPACE_VERSION } from '../../src/project/workspace';
 import { loadStdLibsCached } from './stdlibs';
 import { cameraSpec, lookSpec, INDEX_SOURCE, STD_INDEX } from './defaults';
 import fs from 'node:fs';
@@ -44,3 +47,58 @@ export const compileDirectoryWorkspace = (
     ]),
     settings,
   );
+
+export const compileEntries = (
+  entries: readonly { name: string; folder: string; source: string }[],
+  libraries: ReadonlyMap<string, string>,
+) => {
+  const files = entries.map(({ name, folder, source }) => ({
+    path: `assets/${folder}/${name}.ashfox`,
+    source,
+  }));
+  const cfg = JSON.stringify({
+    format: ASHFOX_WORKSPACE_FORMAT,
+    version: ASHFOX_WORKSPACE_VERSION,
+    name: 'camera_test',
+    packages: [
+      {
+        name: 'assets',
+        root: 'assets',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          modules: [],
+          entries: entries.map(({ name, folder }) => ({ name, path: `${folder}/${name}.ashfox` })),
+        },
+      },
+    ],
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+  });
+  return compile(cfg, files, libraries);
+};
+
+const cameraModule: typeof import('../../src/compiler/camera/resolve') = require('../../src/compiler/camera/resolve');
+
+export const countResolvers = <T>(run: () => T, expected: number): T => {
+  const create = cameraModule.createCameraResolver;
+  let calls = 0;
+  const spy = mock.getter(
+    cameraModule,
+    'createCameraResolver',
+    () => (source: string | undefined) => {
+      calls++;
+      return create(source, virtualLibraryLogicalPath(cameraSpec));
+    },
+  );
+  try {
+    const result = run();
+    assert.equal(calls, expected, 'camera resolver constructions');
+    return result;
+  } finally {
+    spy.mock.restore();
+  }
+};

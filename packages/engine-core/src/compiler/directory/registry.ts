@@ -249,18 +249,18 @@ const compileStructureDomain = (
     ctx.cache,
     assetProfileId(entry.entry),
   );
-  const cameraResolver = ctx.cameraFor(ctx.filesByPath);
-  const cameraViews = resolveCameraViews(
-    cameraResolver,
-    'structure',
-    0,
-    result.rootUnit.previews,
-    entry.path,
-  );
   const { look, paths: lookPaths } = resolveLook(
     result.rootUnit.look!,
     entry.path,
     (path) => ctx.filesByPath.get(path)?.source,
+  );
+  const cameraResolver = ctx.cameraFor(ctx.filesByPath);
+  const cameraViews = resolveCameraViews(
+    cameraResolver,
+    'structure',
+    look,
+    result.rootUnit.previews,
+    entry.path,
   );
   const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
     cameraPath(ctx.filesByPath),
