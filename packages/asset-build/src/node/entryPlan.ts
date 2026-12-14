@@ -7,7 +7,6 @@ import {
   resolveSettings,
   type AshfoxSettings,
   supportsDeliveryFormat,
-  validateWorkspaceLayout,
   workspaceEntryDeclarations,
   type DirectoryFile,
   type DirectoryWorkspace,
@@ -26,6 +25,7 @@ import { readCacheJson, writeCacheJson, type DiskCacheContext } from './diskCach
 import { createHookSourceCache, type HookSourceCache } from './hookCache';
 import { checkModularityIncremental } from './modCache';
 import {
+  assertWorkspaceLayout,
   buildSubConfigJson,
   entrySelectorKey,
   loadSourceMetadata,
@@ -379,14 +379,11 @@ export const planWorkspaceExecution = (
     ]);
   }
   const metaByPath = loadSourceMetadata(files, cache);
-  const layoutDiagnostic = validateWorkspaceLayout(
+  assertWorkspaceLayout(
     config,
     metaByPath,
     rawEntries.map((e) => e.path),
   );
-  if (layoutDiagnostic) {
-    throw failureFromDiagnostics([{ file: snapshot.input, ...layoutDiagnostic }]);
-  }
   const hooks = createHookSourceCache(files, fileHashByPath, cache);
   const resolved = resolveAllPlannedEntries(
     config,

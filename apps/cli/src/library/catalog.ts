@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  assertWorkspaceLayout,
   BuildFailure,
   readSnapshot,
   requireEntryClosure,
@@ -15,7 +16,6 @@ import {
   isStdLibraryLogicalPath,
   joinPackagePath,
   listVirtualLibraries,
-  validateWorkspaceLayout,
   virtualLibrarySpecifierFromPath,
   type NativeSourceMetadata,
 } from '@ashfox/engine-core';
@@ -96,21 +96,11 @@ const resolveValidatedEntryClosures = (snapshot: Snapshot): readonly ValidatedEn
   for (const file of snapshot.files) {
     metaByPath.set(file.path, inspectNativeSource(file.source, file.path));
   }
-  const layoutViolation = validateWorkspaceLayout(
+  assertWorkspaceLayout(
     snapshot.config,
     metaByPath,
     entries.map((item) => item.entryLogical),
   );
-  if (layoutViolation) {
-    throw new BuildFailure(layoutViolation.code, layoutViolation.message, 1, [
-      {
-        severity: 'error',
-        code: layoutViolation.code,
-        file: layoutViolation.path,
-        message: layoutViolation.message,
-      },
-    ]);
-  }
   const resolved = entries.map((item) => ({
     ...item,
     closure: requireEntryClosure(item.entryLogical, snapshot.config.packages, metaByPath).paths,
