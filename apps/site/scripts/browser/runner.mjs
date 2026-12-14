@@ -20,7 +20,13 @@ export const BROWSER_CASES = [
   ['landing', 1440, false, false, '/ko/'],
   ['landing', 390, false, false, '/ko/'],
   ['landing', 320, true, true, '/ko/'],
-  ['studio-deeplink', 1440, false, false, '/assets/?asset=tideline_heron'],
+  ...['/assets/', '/ko/assets/'].map((route) => [
+    'studio-deeplink',
+    1440,
+    false,
+    false,
+    `${route}?asset=tideline_heron`,
+  ]),
   ...['/docs/guides/install/', '/ko/docs/guides/install/'].flatMap((route) =>
     [320, 390, 780, 781, 1440].map((width) => ['docs', width, false, false, route]),
   ),
