@@ -490,6 +490,7 @@ assert.deepEqual(grow(0, 0, 514).writes, [513]);
 
 const shader = JSON.parse(gdRuntime.split('const PARTICLE_SOURCE := ')[1]!.split('\n')[0]!);
 assert.ok(shader.includes('tint.a *= ambientFade(ambient_eye, origin.xyz, bounds, ambient_range)'));
+assert.match(gdRuntime, /var weather: bool = mat\.shader == _vfx_shaders\.get\("weather"\)/);
 assert.ok(gdRuntime.includes('"ambient_range", Vector2(radius * PARTICLE_FADE, radius)'));
 [1, 0.84375, 0.5, 0.15625, 0].forEach((expected, i) => {
   const eye = [51 + 12 * i, 1, 0];

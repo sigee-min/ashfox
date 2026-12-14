@@ -210,7 +210,7 @@
 	func _prepare_bucket(node: MultiMeshInstance3D, count: int, eye: Vector3) -> void:
 		var mesh := node.multimesh
 		var mat := node.material_override as ShaderMaterial
-		var weather := mat.shader == _vfx_shaders.get("weather")
+		var weather: bool = mat.shader == _vfx_shaders.get("weather")
 		if mesh.instance_count < count:
 			mesh.instance_count = mini(_tier.ambientParticlesMax, nearest_po2(count))
 			if weather:
