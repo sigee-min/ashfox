@@ -142,18 +142,34 @@
 		entry.bounds = bounds
 		_schedule.invalidate(bounds, frame)
 
+	func _surface_depth(mat: Material) -> ShaderMaterial:
+		if mat is ScissorMaterial:
+			return mat.depth
+		if mat is BaseMaterial3D and _is_scissor(mat):
+			return _build_scissor_depth(mat)
+		return _depth_material
+
+	func _bind_depth_surfaces(source: MeshInstance3D, proxy: MeshInstance3D) -> void:
+		if source.material_override != null:
+			proxy.material_override = _surface_depth(source.material_override)
+			return
+		proxy.material_override = null
+		for surface in range(source.mesh.get_surface_count()):
+			var mat := source.get_active_material(surface)
+			proxy.set_surface_override_material(surface, _surface_depth(mat))
+
 	func _sync_caster(entry: Dictionary, local_bounds: AABB, bounds: AABB, frame: int) -> void:
 		var source: MeshInstance3D = entry.source
 		var proxy: MeshInstance3D = entry.proxy
 		var created := proxy == null
 		if created:
 			proxy = MeshInstance3D.new()
-			proxy.material_override = _depth_material
 			_depth_root.add_child(proxy)
 			entry.proxy = proxy
 		var changed := created or proxy.global_transform != source.global_transform or proxy.mesh != source.mesh
 		if proxy.mesh != source.mesh:
 			proxy.mesh = source.mesh
+			_bind_depth_surfaces(source, proxy)
 		if not _sync_deformation(entry, source, proxy) and not changed:
 			return
 		if not created:

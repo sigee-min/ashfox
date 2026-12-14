@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
+import { verifyPointDepth } from '../support/nativewire/pointdepth';
 import vectors from '../../../../packages/library/sdk/spec/pointShadowVectors.json';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { godotSchedule, godotParticleBudget } from '../support/nativewire/godot';
 import { generateRuntimeSdk } from '../../src';
-
 const ASSET_IDS = ['creature.goblin', 'sfx.fire_loop'];
 
 const fileOf = (target: 'unity' | 'godot', name: string): string => {
@@ -335,6 +335,7 @@ assert.match(gdRuntime, /ashfoxPomAo\(ormh.r\)/);
 
 // Streamed terrain must carry the imported UV2 ramp through the array override.
 const gdBody = (name: string) => bodyOf(gdRuntime, `func ${name}(`);
+verifyPointDepth(gdRuntime, gdBody);
 assert.match(
   gdBody('_bind_chunk_mesh'),
   /var mat := _share_surface\(mi, s\)[\s\S]+_bind_lit_surface\(mi, s, role, mat\)/,
