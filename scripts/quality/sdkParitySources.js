@@ -192,12 +192,6 @@ const sourceAliases = (code, source, specType) => {
       'g',
     );
     for (const match of code.matchAll(typed)) aliases.add(match[1]);
-    // C# method parameters place the type before the identifier.
-    const parameter = new RegExp(
-      '[(,]\\s*' + escapeRegExp(specType) + '\\s+(' + IDENT + ')\\s*[,)]',
-      'g',
-    );
-    for (const match of code.matchAll(parameter)) aliases.add(match[1]);
   }
   return aliases;
 };
@@ -209,6 +203,31 @@ const addAliasKeyAccesses = (code, aliases, bound) => {
       'g',
     );
     for (const match of code.matchAll(access)) bound.add(match[1]);
+  }
+};
+
+// The code view blanks strings and comments, so only structural braces remain.
+const methodBody = (code, start) => {
+  let depth = 1;
+  for (let i = start; i < code.length; i += 1) {
+    if (code[i] === '{') depth += 1;
+    if (code[i] === '}') depth -= 1;
+    if (depth === 0) return code.slice(start, i);
+  }
+  return '';
+};
+
+const addCSharpParameterKeys = (code, specType, bound) => {
+  const method = /\b\w+\s+\w+\s*\(([^(){};]*)\)\s*\{/g;
+  const parameter = new RegExp(
+    '(?:^|,)\\s*' + escapeRegExp(specType) + '\\s+(' + IDENT + ')\\s*(?=,|$)',
+    'g',
+  );
+  for (const signature of code.matchAll(method)) {
+    const aliases = Array.from(signature[1].matchAll(parameter), (match) => match[1]);
+    if (aliases.length === 0) continue;
+    const body = methodBody(code, signature.index + signature[0].length);
+    addAliasKeyAccesses(body, aliases, bound);
   }
 };
 
@@ -227,6 +246,7 @@ const addDerivedSpecKeys = (root, libraryCode, specFile, source, bound) => {
 module.exports = Object.freeze({
   IDENT,
   addAliasKeyAccesses,
+  addCSharpParameterKeys,
   addDerivedSpecKeys,
   createSourceReader,
   escapeRegExp,

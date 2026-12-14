@@ -189,6 +189,34 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   ]);
 }
 
+// A typed C# parameter binds keys only inside the declaring method.
+{
+  const root = makeFixture();
+  const options = { contract: { ...contract, atmo: { ...contract.atmo, specType: 'Atmo' } } };
+  writeFile(root, 'packages/engine-core/src/sdk/unity/tuning.ts', '');
+  const check = (read) => {
+    writeFile(
+      root,
+      'packages/library/sdk/unity/v1/Atmo.cs',
+      `
+      class Adapter {
+        void Bind(bool active, Atmo settings) {
+          if (active) { Apply(settings.cloudCoverage); }
+          Log("}");
+          ${read}
+        }
+        void Other(Unrelated settings) { Apply(settings.skyRadius); }
+      }
+    `,
+    );
+    return run(root, options).errors;
+  };
+  assert.deepEqual(check('Apply(settings.skyRadius);'), []);
+  assert.deepEqual(check(''), [
+    "unity: spec atmo key 'skyRadius' is not bound by the SDK and not staged",
+  ]);
+}
+
 // 6. Comments, unrelated identifiers, library-only names and uniform prefixes never
 //    count as adoption; only generator bindings and exact uniform bindings do.
 {
