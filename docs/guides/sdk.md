@@ -53,7 +53,7 @@ runtime.update(dt);
 - `actor.anchors` and `actor.getAnchor(id)` resolve the GLB `anchor_<id>` nodes (see [Engine contract](#engine-contract)).
 - `actor.colliders` exposes the fitted `capsule` or `box` collider set from `.hooks.json` or `assets.json`.
 - `actor.getHitZone(collider)` resolves the matching `hitzone` metadata (`id`, `bone`, `multiplier`, `tag`) for bone-bound critical/headshot hit detection.
-- `actor.setDamageState(state)` (`"intact" | "damaged" | "destroyed"`) swaps damage-state nodes/variants and emits the `"damage_state"` event cue.
+- `actor.setDamageState(state)` (`"intact" | "damaged" | "destroyed"`) swaps damage-state nodes/variants and emits the `"damage_state"` event cue. If the requested variant is the original model, the actor mounts it again.
 - `runtime.update(dt, cameraOrPos?)` advances actor animation mixers with distance-based LOD throttling (LOD0 every frame, LOD1 every 2nd frame, LOD2 every 4th frame, culled skips skinning) while always advancing cue timers on true `dt`.
 - `actor.equip(socket, assetId)` (`null` to unequip) attaches or replaces gear on a declared model socket anchor across Three.js, Unity (`Equip`), and Godot (`equip`).
 - `actor.lod` exposes the `THREE.LOD` group when canonical `ashfoxTier` tiers (`0`, `1`, `2`) are present.

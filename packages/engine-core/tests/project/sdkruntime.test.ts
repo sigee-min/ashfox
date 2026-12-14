@@ -393,6 +393,25 @@ const runRuntimeChecks = async (): Promise<void> => {
   const swappedBody = actors[4]!.root.getObjectByName('body') as THREE.SkinnedMesh;
   assert.equal(swappedBody.geometry, damaged.skinned.geometry);
   assert.notEqual(swappedBody, damaged.skinned);
+  const roundTripDamage = async (
+    actor: Actor,
+    away: string,
+    home: string,
+    expectedGeometry: THREE.BufferGeometry,
+  ) => {
+    await actor.setDamageState(away);
+    await actor.setDamageState(home);
+    const restoredBody = actor.root.getObjectByName('body') as THREE.SkinnedMesh;
+    assert.ok(restoredBody.geometry === expectedGeometry, 'restore the spawning variant');
+    await actor.setDamageState(away);
+    const awayBody = actor.root.getObjectByName('body');
+    await actor.setDamageState(away);
+    assert.ok(actor.root.getObjectByName('body') === awayBody, 'retain the mounted variant');
+  };
+  await roundTripDamage(actors[4]!, 'damaged', 'intact', knight.skinned.geometry);
+  const damagedActor = await runtime.spawn('knight_damaged', { world: dryWorld });
+  await roundTripDamage(damagedActor, 'intact', 'damaged', damaged.skinned.geometry);
+  damagedActor.dispose();
   const vfxCue = new THREE.AnimationClip('vfx', 1, []);
   vfxCue.userData = { ashfoxCues: [{ kind: 'vfx', time: 0.05, name: 'vfx.burst' }] };
   knight.animations.push(vfxCue);
