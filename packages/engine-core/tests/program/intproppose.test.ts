@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import { testStructure } from '../support/interior';
 import type {
@@ -38,9 +39,11 @@ const room: InteriorRoomInput = {
   seed: 17,
 };
 
-const specFor = (kind: 'sofa' | 'terminal' | 'console_terminal'): InteriorPropSpec => ({
+const specFor = (kind: 'sofa' | 'panel'): InteriorPropSpec => ({
   id: 'wide',
-  kind,
+  ...(kind === 'panel'
+    ? { asset_alias: kind, material: 'metal', profile: { ...boxProfile(2, 1, 2), join: 'run' } }
+    : { kind }),
   at: [2, 1, 2],
   size: [2, 2],
   facing: 'north',
@@ -68,6 +71,12 @@ const withBlocker = (
 const assertGeometryWithinFootprint = (spec: InteriorPropSpec): void => {
   const footprint = new Set(authoredFootprint.map(([x, z]) => packCellKey(x, z)));
   const compiled = compileInteriorProps([spec], room.style_dna, room.seed);
+  if (spec.profile) {
+    const mount = compiled.custom_mounts[0]!;
+    assert.deepEqual(mount.at_16, [64, 16, 32]);
+    assert.deepEqual(mount.colliders, [{ from: [2, 1, 2], to: [4, 2, 4], material: 'metal' }]);
+    return;
+  }
   assert.ok(compiled.boxes.length > 0);
   assert.ok(compiled.hooks.length > 0);
   for (const hook of compiled.hooks) assert.deepEqual(hook.position, [3, 1, 3]);
@@ -110,7 +119,7 @@ const testRotatedGeometryWithinSolverReservation = (): void => {
   const structure = testStructure(room, []);
   const adjacentBlocked = withBlocker(structure, adjacentCell);
   const footprintBlocked = withBlocker(adjacentBlocked, [3, 2]);
-  for (const kind of ['sofa', 'terminal', 'console_terminal'] as const) {
+  for (const kind of ['sofa', 'panel'] as const) {
     const spec = specFor(kind);
     const placement = planPropPlacements([spec], room, adjacentBlocked);
     assert.equal(placement.kind, 'placed');
@@ -138,21 +147,47 @@ const testRotatedGeometryWithinSolverReservation = (): void => {
 };
 
 const testRotatedJoinsFollowGeometryInAuthoredPose = (): void => {
-  for (const kind of ['sofa', 'terminal', 'console_terminal'] as const) {
+  for (const kind of ['sofa', 'panel'] as const) {
     const a = specFor(kind);
     const b: InteriorPropSpec = {
       id: 'narrow',
-      kind,
-      at: [3, 1, 4],
-      size: [1, 1],
+      ...(kind === 'panel'
+        ? {
+            asset_alias: kind,
+            material: 'metal',
+            profile: { ...boxProfile(1, 1, 2), join: 'run' } as const,
+            at: [2, 1, 4] as const,
+            size: [1, 2] as const,
+          }
+        : { kind, at: [3, 1, 4] as const, size: [1, 1] as const }),
       facing: 'east',
     };
     assert.deepEqual(resolveInteriorPropJoins([a, b], 'rustic'), [
       { ...NO_JOINS, right: true },
       { ...NO_JOINS, left: true },
     ]);
-    const { boxes } = compileInteriorProps([a, b], room.style_dna, room.seed);
-    const tag = kind === 'sofa' ? 'base' : 'desk';
+    const { boxes, custom_mounts } = compileInteriorProps([a, b], room.style_dna, room.seed);
+    if (kind === 'panel') {
+      assert.deepEqual(
+        custom_mounts.map((m) => [m.colliders[0]!.from, m.colliders[0]!.to]),
+        [
+          [
+            [2, 1, 2],
+            [4, 2, 4],
+          ],
+          [
+            [2, 1, 4],
+            [4, 2, 5],
+          ],
+        ],
+      );
+      assert.deepEqual(resolveInteriorPropJoins([a, { ...b, at: [2.5, 1, 4] }], 'rustic'), [
+        NO_JOINS,
+        NO_JOINS,
+      ]);
+      continue;
+    }
+    const tag = 'base';
     const boxA = boxes.find((box) => box.id.startsWith(`wide:${tag}:`));
     const boxB = boxes.find((box) => box.id.startsWith(`narrow:${tag}:`));
     assert.ok(boxA && boxB);

@@ -148,6 +148,7 @@ const profilePenalty = (
   occupied: PlacementSearch['occupied'],
   reservedFront: PlacementSearch['reservedFront'],
   structure: StructuralOccupancy,
+  includeInferred: boolean,
 ) => {
   const span = propSpanY(spec);
   const blocked = blockedAccessSides(
@@ -158,7 +159,7 @@ const profilePenalty = (
       !isCellBlockedAt(occupied.clearance, packCellKey(x, z), span),
   );
   const obstructs = coords.some(([x, z]) =>
-    isFrontBlockedAt(reservedFront, packCellKey(x, z), span, undefined, true),
+    isFrontBlockedAt(reservedFront, packCellKey(x, z), span, spec.group_id, includeInferred),
   );
   return (blocked ? 120 : 0) + (obstructs ? 120 : 0);
 };
@@ -174,7 +175,7 @@ const criticalPenalty = (
 ): number => {
   const span = propSpanY(spec);
   if (spec.profile && spec.mount_on !== 'ceiling')
-    return profilePenalty(spec, coords, occupied, reservedFront, structure);
+    return profilePenalty(spec, coords, occupied, reservedFront, structure, includeInferred);
   let pen = hasAdjacentOpenCell(x, z, bounds, occupied, structure, span) ? 0 : 25;
   for (const [cx, cz] of coords) {
     if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id, includeInferred))

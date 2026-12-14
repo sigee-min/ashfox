@@ -20,7 +20,7 @@ import {
 import { relativePlacement } from '../../src/compiler/structure/interior/arrange/group';
 import { convertPropAst } from '../../src/compiler/structure/interior/lowerProps';
 import { propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
-import { testStructure } from '../support/interior';
+import { boxProfile, testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 
@@ -232,7 +232,12 @@ assert.deepEqual(explicit[0]?.at, [5, 1, 5]);
 assert.equal(explicit[0]?.facing, 'north');
 
 const accessOnly = [
-  convertPropAst({ id: 'shelf', kind: 'shelving' }, roomMeta, 'nw', 1),
+  {
+    ...convertPropAst({ id: 'shelf', kind: 'place', size: [2, 1] }, roomMeta, 'nw', 1),
+    asset_alias: 'shelf',
+    material: 'wood',
+    profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
+  } as const,
   convertPropAst({ id: 'bench', kind: 'bench', on: 'east' }, roomMeta, 'nw', 1),
 ];
 assert.equal(accessOnly[1]?.id, 'bench');
@@ -240,8 +245,8 @@ assert.deepEqual(accessOnly[1]?.at, [9, 1, 4]);
 assert.equal(accessOnly[1]?.facing, 'west');
 
 // Station access and hook emission are independent, and a dining set is a focal, not a seat.
-assert.ok(STATION_ACCESS_KINDS.has('shelving') && FRONT_ACCESS_KINDS.has('shelving'));
-assert.ok(WALL_BACKED_KINDS.has('shelving') && !FOCAL_PROP_KINDS.has('shelving'));
+assert.deepEqual(accessOnly[0]!.profile?.access, ['north']);
+assert.ok(!FOCAL_PROP_KINDS.has(accessOnly[0]!.kind));
 assert.deepEqual(compileInteriorProp(accessOnly[0]!, style, 42).hooks, []);
 assert.ok(STATION_ACCESS_KINDS.has('cooking_stove') && !FRONT_ACCESS_KINDS.has('cooking_stove'));
 assert.ok(WALL_BACKED_KINDS.has('cooking_stove'));

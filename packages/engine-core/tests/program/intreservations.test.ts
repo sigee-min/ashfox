@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type {
   InteriorPropSpec,
@@ -23,7 +24,9 @@ const makeRoom = (x: number, z: number): InteriorRoomInput => ({
 const testFinalMountClearsDoorway = (): void => {
   const mount: InteriorPropSpec = {
     id: 'corner_cabinet',
-    kind: 'cabinet',
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(2, 1.5), access: [] as const },
     at: [1, 1, 1],
     size: [2, 1],
     mount_on: 'wall',
@@ -52,16 +55,18 @@ const testFinalMountClearsDoorway = (): void => {
   const resolved = layout.resolved_room.props?.[0];
   assert.deepEqual(resolved?.at, mount.at);
   assert.equal(resolved?.facing, 'east');
-  const cabinet = layout.boxes.filter((box) => box.id.startsWith('corner_cabinet:'));
+  const cabinet = layout.custom_mounts.find((m) => m.id === mount.id)!.colliders;
   assert.ok(cabinet.length > 0);
-  assert.ok(cabinet.every((box) => box.to_16[0] <= 32));
+  assert.ok(cabinet.every((box) => box.to[0] <= 2));
 };
 
 const testGroupKeepsDistinctReservations = (): void => {
   const room = makeRoom(3, 3);
   const mount: InteriorPropSpec = {
     id: 'corner_cabinet',
-    kind: 'cabinet',
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(2, 1.5), access: [] as const },
     at: [1, 1, 1],
     size: [2, 1],
     mount_on: 'wall',
@@ -86,7 +91,9 @@ const testGroupPrunesEquivalentReservations = (): void => {
   const room = makeRoom(2, 62);
   const shelves = Array.from({ length: 30 }, (_, i): InteriorPropSpec => ({
     id: `shelf_${i}`,
-    kind: 'wall_shelf',
+    asset_alias: 'ledge',
+    material: 'wood',
+    profile: { ...boxProfile(1, 0.5), mount: 'wall' },
     at: [1, 2, 2 * i + 1],
     size: [1, 1],
     mount_on: 'wall',
@@ -126,7 +133,9 @@ testGroupPrunesEquivalentReservations();
 
 const wardrobe: InteriorPropSpec = {
   id: 'wardrobe',
-  kind: 'wardrobe',
+  asset_alias: 'unit',
+  material: 'wood' as const,
+  profile: { ...boxProfile(2, 2), access: ['north'] as const },
   at: [1, 1, 2],
   size: [2, 1],
   facing: 'south',
@@ -186,7 +195,9 @@ assertTurn(
 // A cabinet reserves (1,3) for its own group. A different group must keep that front clear.
 const cabinet: InteriorPropSpec = {
   id: 'cabinet',
-  kind: 'cabinet',
+  asset_alias: 'unit',
+  material: 'wood' as const,
+  profile: { ...boxProfile(1, 1.5), access: ['north'] as const },
   at: [1, 1, 4],
   size: [1, 1],
   facing: 'north',

@@ -29,11 +29,13 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   );
 
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
-  const library = props.includes('kit.ToolRack')
-    ? 'import "std/asset/furniture/workshop" as kit;'
-    : props.includes('asset = mat;')
-      ? 'import "std/asset/furniture/rug" as mat;'
-      : '';
+  const library = props.includes('asset = ledge;')
+    ? 'import "std/asset/furniture/wall_shelf" as ledge;'
+    : props.includes('kit.ToolRack')
+      ? 'import "std/asset/furniture/workshop" as kit;'
+      : props.includes('asset = mat;')
+        ? 'import "std/asset/furniture/rug" as mat;'
+        : '';
   const source = `ashfox 1 structure grid {
     ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
@@ -126,11 +128,17 @@ const testExplicitCollision = (): void => {
 
 const testMountsAndElevatedSupport = (): void => {
   const hole = 'carve { from = (2b, 0b, 7b); to = (2b, 0b, 7b); }';
-  const mounted = compile('wall_shelf shelf { at = (2, 3, 7); facing = east; }', 'rect', hole);
-  const shelfBoxes = mounted.grid.interiors![0]!.ir.boxes.filter((b) => b.id.includes('shelf'));
+  const mounted = compile(
+    'place shelf { asset = ledge; at = (2, 3, 7); facing = east; }',
+    'rect',
+    hole,
+  );
+  const shelfBoxes = mounted.grid.interiors![0]!.custom_mounts.filter(
+    (b) => b.id === 'shelf' && b.mount_on === 'wall' && b.colliders.length,
+  );
   assert.ok(shelfBoxes.length > 0, 'wall mount remains supported above floor hole');
   assert.throws(
-    () => compile('wall_shelf shelf { at = (7, 3, 7); facing = east; }'),
+    () => compile('place shelf { asset = ledge; at = (7, 3, 7); facing = east; }'),
     /Room hall prop shelf conflicts with real grid/,
   );
   assert.throws(

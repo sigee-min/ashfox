@@ -82,20 +82,7 @@ const buildOrganicDetailBoxes = (
       spec.zone_id,
     );
   }
-  if (spec.kind === 'shelving' && spec.mount_on !== 'wall') {
-    const yaw = Math.round(7 * organic * 10) / 10;
-    const stack = [box16('skew_books', 4, 28, 10, 8, 30.5, 14, mat.fabric)];
-    return finalizeLocalBoxes(
-      `${spec.id}:organic`,
-      stack,
-      origin16,
-      w16,
-      16,
-      spec.facing,
-      yaw,
-      spec.zone_id,
-    );
-  }
+
   return [];
 };
 
@@ -154,16 +141,15 @@ const emitPropAudioHook = (
   centerPos: Vec3,
   hooks: PlayableInteriorHook[],
 ): void => {
-  const isFire = hasPropRole(spec.kind, 'hearth_hooks');
-  if (!isFire && !hasPropRole(spec.kind, 'tech_hooks')) return;
+  if (!hasPropRole(spec.kind, 'hearth_hooks')) return;
   hooks.push({
     kind: 'audio_emitter',
     id: `${spec.id}:audio`,
-    cue_kind: isFire ? 'fire_loop' : 'tech_hum',
-    sound_id: isFire ? 'hearth_fire_loop' : 'console_tech_hum',
+    cue_kind: 'fire_loop',
+    sound_id: 'hearth_fire_loop',
     position: centerPos,
-    radius: isFire ? 7 : 5,
-    gain_db: isFire ? -12 : -18,
+    radius: 7,
+    gain_db: -12,
   });
 };
 
@@ -191,17 +177,6 @@ const collectPropHooks = (
       position: centerPos,
       facing: hookFacing,
       station_kind: spec.kind,
-    });
-  }
-  if (hasPropRole(spec.kind, 'hinge_hook')) {
-    hooks.push({
-      kind: 'hinge',
-      id: `hinge_${spec.id}`,
-      position: centerPos,
-      facing: hookFacing,
-      pivot: centerPos,
-      travel: 90,
-      target_id: spec.id,
     });
   }
   emitPropAudioHook(spec, centerPos, hooks);

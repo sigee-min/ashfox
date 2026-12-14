@@ -25,9 +25,7 @@ type PropRole =
   | 'front_access'
   | 'perimeter_access'
   | 'station_hook'
-  | 'hinge_hook'
   | 'hearth_hooks'
-  | 'tech_hooks'
   | 'casual_floor_jitter';
 
 /** Exhaustive roles for lowered props, shared by placement, facing, audit and hook emission.
@@ -37,17 +35,10 @@ type PropRole =
 const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>> = {
   table: ['focal', 'perimeter_access', 'station_hook'],
   sofa: ['fixed_seat'],
-  shelving: ['wall_backed', 'front_access'],
-  terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
-  console_terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
   dining_set: ['focal', 'perimeter_access', 'station_hook'],
   chair: ['movable_seat'],
-  bed: ['wall_backed', 'perimeter_access', 'station_hook'],
-  wardrobe: ['wall_backed', 'front_access', 'hinge_hook'],
   fireplace: ['focal', 'wall_backed', 'front_access', 'hearth_hooks'],
-  cabinet: ['wall_backed', 'front_access', 'hinge_hook'],
   counter: ['focal', 'front_access', 'station_hook'],
-  wall_shelf: ['wall_backed'],
   pendant: [],
   chandelier: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
@@ -196,7 +187,7 @@ const buildFootprint = (prop: InteriorPropSpec, rect: CellRect): FacingFootprint
 export const isPassable = (p: InteriorPropSpec) =>
   p.profile?.collision === 'none' || p.profile?.collision === 'flat';
 const blocksFacingRay = (p: InteriorPropSpec): boolean =>
-  !isPassable(p) && p.kind !== 'wall_shelf' && p.mount_on !== 'ceiling';
+  !isPassable(p) && p.mount_on !== 'ceiling';
 
 export interface FacingOccupancy {
   readonly rectFor: (prop: InteriorPropSpec, facing?: CardinalFacing) => CellRect;

@@ -163,7 +163,7 @@ const testDungeonAndGenreStdKitsHooks = (): void => {
   assert.ok(!STD_LIBS.has('std/structure/furnish/lighting'));
   assert.ok(!STD_LIBS.has('std/structure/furnish/storage'));
   const medievalSrc = `ashfox 1
-structure citadel_gate {
+structure citadel_gate { import "std/asset/furniture/cabinet" as storage;
   import "std/structure/arch/medieval" as arch;
   import "std/core/hook/world" as world_hook;
   density = 2; seed = 55; size = (11b, 7b, 11b);
@@ -180,10 +180,7 @@ structure citadel_gate {
       interior {
         dna { arch = rustic; mood = warm_hearth; }
         architecture { floor_pattern = plank; baseboard = trim; wainscot = paneled; ceiling = beamed; }
-        wall_line {
-          on = north;
-          cabinet { size = (2, 1); }
-        }
+        place cupboard {asset=storage; against=wall; facing=south;}
         chandelier room_lamp { on = center; drop = 0.75; }
       }
     }

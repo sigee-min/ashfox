@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import { records } from '../support/atlas';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ const gltfValidator = require('gltf-validator') as {
 };
 import { resolveAerialPerspectiveProfile } from '../../../../packages/library/sdk/three/adapters/v185';
 import { WORLD_ATMO_TUNING } from '../../../../packages/library/sdk/spec';
-import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
+import { buildStructureGlbBytes, parseStructureSource } from '../../src';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { districtAt, type DistrictZoning } from '../../src/compiler/world/village/districts';
 import {
@@ -111,7 +112,7 @@ const run = async (): Promise<void> => {
   const compiledByName = new Map<
     string,
     {
-      readonly product: ReturnType<typeof compileStructureUnits>;
+      readonly product: ReturnType<typeof compileFurnishedRoom>;
       readonly role: string | undefined;
     }
   >();
@@ -119,21 +120,8 @@ const run = async (): Promise<void> => {
     const file = `${name}.ashfox`;
     const src = skylineSource(name);
     const ast = parseStructureSource(src, file);
-    const resolve = (_owner: string, specifier: string) => specifier;
-    const a = compileStructureUnits(
-      testStructureCatalog,
-      file,
-      new Map([[file, ast]]),
-      {},
-      resolve,
-    );
-    const b = compileStructureUnits(
-      testStructureCatalog,
-      file,
-      new Map([[file, ast]]),
-      {},
-      resolve,
-    );
+    const a = compileFurnishedRoom(name, src);
+    const b = compileFurnishedRoom(name, src);
     const glbA = buildStructureGlbBytes(a);
     const glbB = buildStructureGlbBytes(b);
     assert.deepEqual(glbA, glbB, `${name} GLB must be byte-deterministic`);

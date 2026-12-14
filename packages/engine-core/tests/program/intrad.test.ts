@@ -106,7 +106,14 @@ const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInpu
       at: [7, 1, 7],
       facing: 'west',
     },
-    { id: 'display_1', kind: 'cabinet', at: [1.5, 1, 2], facing: 'east' },
+    {
+      id: 'display_1',
+      asset_alias: 'unit',
+      material: 'wood' as const,
+      profile: { ...boxProfile(1, 1.5), access: ['north'] as const },
+      at: [1.5, 1, 2],
+      facing: 'east',
+    },
   ],
   stories: [
     {

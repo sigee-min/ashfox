@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
@@ -94,13 +95,19 @@ const referenceFallbackPlacement = (
         return isCellBlockedAt(stairCells, k, span) || isCellBlockedAt(occupied, k, span);
       });
       if (blocked) continue;
-      const hasOpen = DIRS_4.some(([dx, dz]) => {
+      // The profile fixture faces south and has one front approach.
+      if (spec.profile) assert.deepEqual([spec.facing, spec.profile.access], ['south', ['north']]);
+      const hasOpen = (spec.profile ? [[0, 1] as const] : DIRS_4).some(([dx, dz]) => {
         const [nx, nz] = [x + dx, z + dz];
         if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
         return !isCellBlockedAt(occupied, packCellKey(nx, nz), span);
       });
       const hugsWall = x === bounds.x0 || x === bounds.x1 || z === bounds.z0 || z === bounds.z1;
-      const pen = (hasOpen ? 0 : 25) + (WALL_BACKED_KINDS.has(spec.kind) && !hugsWall ? 6 : 0);
+      const pen = spec.profile
+        ? hasOpen
+          ? 0
+          : 120
+        : (hasOpen ? 0 : 25) + (WALL_BACKED_KINDS.has(spec.kind) && !hugsWall ? 6 : 0);
       const dist =
         Math.abs(x - sx) +
         Math.abs(z - sz) +
@@ -155,7 +162,15 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
   const empty: ReadonlyOccupiedMap = new Map();
   const specs: readonly InteriorPropSpec[] = [
     { id: 'chair_a', kind: 'chair', at: [6, 1, 6], facing: 'north' },
-    { id: 'shelf_b', kind: 'cabinet', at: [6, 1, 6], facing: 'south' },
+    {
+      id: 'shelf_b',
+      asset_alias: 'unit',
+      material: 'wood' as const,
+      profile: { ...boxProfile(1, 1.5), access: ['north'] as const },
+      size: [1, 1],
+      at: [6, 1, 6],
+      facing: 'south',
+    },
     { id: 'table_c', kind: 'table', at: [4, 1, 5], size: [2, 1], facing: 'east' },
   ];
 
@@ -380,7 +395,15 @@ const testDoorwayAndStairClearance = (): void => {
   assert.ok(isCellBlockedAt(search.structure.doorClear, cell, propSpanY(spec)));
   assert.deepEqual(findCandidatePlacement(spec, search), { kind: 'unplaceable' });
 
-  const lowMount: InteriorPropSpec = { ...spec, kind: 'cabinet', facing: 'east', mount_on: 'wall' };
+  const lowMount: InteriorPropSpec = {
+    ...spec,
+    kind: undefined,
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(1, 0.125), access: [] as const },
+    facing: 'east',
+    mount_on: 'wall',
+  };
   const lowBody = { y0: 1, y1: 1.125 };
   const lowStructure = { ...search.structure, propBodySpan: () => lowBody };
   assert.ok(isCellBlockedAt(lowStructure.doorClear, cell, lowBody));
@@ -406,7 +429,9 @@ const testGroupedImplicitWallFacing = (): void => {
   const room: InteriorRoomInput = { ...makeRoom(4, 2), bounds_to: [2, 5, 4] };
   const mount: InteriorPropSpec = {
     id: 'mount',
-    kind: 'cabinet',
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(2, 1.5), access: [] as const },
     mount_on: 'wall',
     group_id: 'wall_pair',
     at: [1, 2, 1],

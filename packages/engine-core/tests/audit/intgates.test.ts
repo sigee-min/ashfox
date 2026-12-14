@@ -14,7 +14,8 @@ import {
   parseStructureSource,
   type StructureSourceUnit,
 } from '../../src/index';
-import { snapshotOf, solidsOf } from '../support/interior';
+import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
+import { boxProfile, testStructure, solidsOf } from '../support/interior';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
@@ -43,7 +44,12 @@ const makeRoomAndAudit = (
     seed: 1,
   };
   const compiled = compileInteriorProps(props, room.style_dna, room.seed);
-  const circulation = snapshotOf(room, compiled.boxes);
+  const circulation = buildCirculationSnapshot(
+    room,
+    testStructure(room, []),
+    compiled.boxes,
+    compiled.custom_mounts,
+  );
   const ir: InteriorSubVoxelIR = {
     room_id: room.room_id,
     units_per_block: 16,
@@ -86,7 +92,10 @@ const testSemanticHardGates = (): void => {
   const backShelfRep = makeRoomAndAudit([
     {
       id: 'bad_shelf',
-      kind: 'shelving',
+      asset_alias: 'shelf',
+      material: 'wood',
+      profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
+      against: 'wall',
       at: [1, 1, 1],
       size: [2, 1],
       facing: 'north',
@@ -110,7 +119,9 @@ const testSemanticHardGates = (): void => {
     },
     {
       id: 'blocker_cab',
-      kind: 'cabinet',
+      asset_alias: 'block',
+      profile: boxProfile(1, 1.5),
+      material: 'wood',
       at: [1, 1, 2],
       size: [1, 1],
       facing: 'east',
@@ -133,7 +144,9 @@ const testSemanticHardGates = (): void => {
     },
     {
       id: 'wall_blk',
-      kind: 'cabinet',
+      asset_alias: 'block',
+      profile: boxProfile(2, 1.5),
+      material: 'wood',
       at: [1, 1, 2],
       size: [2, 1],
       facing: 'south',

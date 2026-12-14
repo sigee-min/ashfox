@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
 import { PROP_KINDS } from '../../src/project/structure/interiorProps';
@@ -249,6 +250,13 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
     'display_case',
     'holo_screen',
     'rug',
+    'cabinet',
+    'wardrobe',
+    'bed',
+    'wall_shelf',
+    'terminal',
+    'console_terminal',
+    'shelving',
     'pot_rack',
     'tool_rack',
     'loom',
@@ -314,13 +322,22 @@ const testCraftGeometryAndMetadata = (): void => {
 };
 
 const testConcreteGeometryBoundaries = (): void => {
-  const shelf: InteriorPropSpec = { id: 'shelf', kind: 'shelving', at: [2, 1, 3], facing: 'north' };
+  const shelf: InteriorPropSpec = {
+    id: 'shelf',
+    asset_alias: 'shelf',
+    profile: boxProfile(2, 28 / 16),
+    size: [2, 1],
+    at: [2, 1, 3],
+    facing: 'north',
+  };
   assert.equal(compileInteriorProp(shelf, PROP_DNA, 7).surface_y_16, 44);
-  const wall = compileInteriorProp({ ...shelf, mount_on: 'wall' }, PROP_DNA, 7);
-  assert.equal(wall.surface_y_16, 17.5);
-  assert.equal(wall.boxes[0]?.id, 'shelf:plank:0');
-  const wallShelf = compileInteriorProp({ ...shelf, kind: 'wall_shelf' }, PROP_DNA, 7);
-  assert.equal(wallShelf.surface_y_16, 17.5);
+  const wall = compileInteriorProp(
+    { ...shelf, profile: { ...boxProfile(2, 7 / 16), mount: 'wall' }, mount_on: 'wall' },
+    PROP_DNA,
+    7,
+  );
+  assert.equal(wall.surface_y_16, 23);
+  assert.equal(wall.custom_mounts[0]!.mount_on, 'wall');
   for (const kind of [
     'study_nook',
     'hearth_lounge',
@@ -331,7 +348,7 @@ const testConcreteGeometryBoundaries = (): void => {
     'constructor',
     'toString',
   ]) {
-    const invalid = { ...shelf, kind };
+    const invalid = { id: 'invalid', at: shelf.at, facing: shelf.facing, kind };
     const expected = { message: `Unknown concrete interior prop: ${kind}` };
     assert.throws(() => Reflect.apply(compileInteriorProp, null, [invalid, PROP_DNA, 7]), expected);
     assert.throws(
@@ -342,28 +359,28 @@ const testConcreteGeometryBoundaries = (): void => {
 };
 
 const testSharedJoinGroup = (): void => {
-  const terminal: InteriorPropSpec = {
+  const base: InteriorPropSpec = {
     id: 't1',
-    kind: 'terminal',
+    asset_alias: 'work',
+    material: 'metal',
+    profile: { ...boxProfile(), join: 'run' },
     at: [2, 1, 2],
     size: [1, 1],
     facing: 'north',
   };
-  const console: InteriorPropSpec = {
-    ...terminal,
-    id: 't2',
-    kind: 'console_terminal',
-    at: [3, 1, 2],
-  };
-  const joined = compileInteriorProps([terminal, console], PROP_DNA, 7);
-  const unjoined = compileInteriorProps([terminal, { ...console, auto_join: false }], PROP_DNA, 7);
-  const byId = (id: string) => (box: { readonly id: string }) => box.id === id;
-  const right = byId('t1:pedestal_r:1');
-  const left = byId('t2:pedestal_l:0');
-  assert.equal(joined.boxes.find(right)?.to_16[0], 47.4);
-  assert.equal(unjoined.boxes.find(right)?.to_16[0], 46.4);
-  assert.equal(joined.boxes.find(left)?.from_16[0], 48.6);
-  assert.equal(unjoined.boxes.find(left)?.from_16[0], 49.6);
+  const next: InteriorPropSpec = { ...base, id: 't2', at: [3, 1, 2] };
+  const joined = compileInteriorProps([base, next], PROP_DNA, 7).custom_mounts;
+  const unjoined = compileInteriorProps(
+    [base, { ...next, auto_join: false }],
+    PROP_DNA,
+    7,
+  ).custom_mounts;
+  assert.equal(joined[0]!.joins?.right, true);
+  assert.equal(joined[1]!.joins?.left, true);
+  assert.deepEqual(
+    unjoined,
+    joined.map(({ joins, ...mount }) => mount),
+  );
 };
 const testSeatSurfaces = (): void => {
   const cases = [

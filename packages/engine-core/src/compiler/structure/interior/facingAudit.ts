@@ -80,7 +80,7 @@ const checkBackwardsWallFurniture = (ctx: InteriorAccessContext): SemanticAuditG
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
-    if (!WALL_BACKED_KINDS.has(p.kind)) continue;
+    if (p.against !== 'wall' && !WALL_BACKED_KINDS.has(p.kind)) continue;
     const f = effectivePropFacing(p);
     const rect = ctx.index.rectFor(p);
     const front = frontCellsOfRect(rect, f);

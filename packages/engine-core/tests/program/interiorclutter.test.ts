@@ -139,21 +139,26 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     },
     {
       id: 'bare_cab',
-      kind: 'cabinet',
+      asset_alias: 'unit',
+      material: 'wood' as const,
+      profile: { ...boxProfile(1, 1.5), access: ['north'] as const },
       at: [10, 1, 1],
       size: [1, 1],
       facing: 'south',
     },
     {
       id: 'bare_shf',
-      kind: 'shelving',
+      asset_alias: 'shelf',
+      material: 'wood',
+      profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
       at: [5, 1, 1],
       size: [2, 1],
       facing: 'south',
     },
     {
       id: 'ws_wall',
-      kind: 'shelving',
+      asset_alias: 'ledge',
+      profile: { ...boxProfile(2, 1.5 / 16), mount: 'wall' },
       mount_on: 'wall',
       at: [7, 2, 1],
       size: [2, 1],
@@ -168,7 +173,9 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     },
     {
       id: 'bare_term',
-      kind: 'terminal',
+      asset_alias: 'monitor',
+      profile: { ...boxProfile(2), access: ['north'] },
+      material: 'metal',
       at: [1, 1, 4],
       size: [2, 1],
       facing: 'east',
@@ -316,14 +323,6 @@ const testHeroFurnitureSilhouettes = (): void => {
     mood: 'warm_hearth',
     organic: 0.2,
   };
-  const bed = compileInteriorProp(
-    { id: 'b', kind: 'bed', at: [2, 1, 2], size: [2, 2], facing: 'south' },
-    dna,
-    1,
-  );
-  assert.ok(bed.boxes.some((b) => b.id.includes(':duvet_fold:')));
-  assert.ok(bed.boxes.some((b) => b.id.includes(':pillow_l:')));
-
   const sofa = compileInteriorProp(
     { id: 's', kind: 'sofa', at: [2, 1, 2], size: [2, 1], facing: 'south' },
     dna,
@@ -359,20 +358,6 @@ const testHeroFurnitureSilhouettes = (): void => {
   );
   assert.ok(fp.boxes.some((b) => b.id.includes(':grate_rail:')));
   assert.ok(fp.boxes.some((b) => b.id.includes(':fireback_rib:')));
-
-  const term = compileInteriorProp(
-    {
-      id: 'tm',
-      kind: 'terminal',
-      at: [2, 1, 2],
-      size: [2, 1],
-      facing: 'south',
-    },
-    dna,
-    1,
-  );
-  assert.ok(term.boxes.some((b) => b.id.includes(':hood_top:')));
-  assert.ok(term.boxes.some((b) => b.id.includes(':status_strip_l:')));
 };
 
 testClutterSeatingAndStoryNonOverlap();

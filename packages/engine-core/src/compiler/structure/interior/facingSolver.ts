@@ -192,6 +192,8 @@ const scoreCandidateFacing = (
   env: FacingSolveEnv,
   index: FacingOccupancy,
 ): number => {
+  if (spec.profile?.access.length === 1 && spec.profile.access[0] === 'north')
+    return scoreAnchoredFacing(spec, fp, env, index, 120);
   if (spec.profile) {
     const open = openPredicate(env, spec, index);
     const blocked = blockedAccessSides(

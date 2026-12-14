@@ -91,17 +91,10 @@ export interface InteriorArchitectureSpec {
 export type InteriorPropKind =
   | 'table'
   | 'sofa'
-  | 'shelving'
-  | 'terminal'
-  | 'console_terminal'
   | 'dining_set'
   | 'chair'
-  | 'bed'
-  | 'wardrobe'
   | 'fireplace'
-  | 'cabinet'
   | 'counter'
-  | 'wall_shelf'
   | 'pendant'
   | 'chandelier'
   | 'cooking_stove'
@@ -371,7 +364,7 @@ export type PlayableInteriorHook =
   | Readonly<{
       kind: 'audio_emitter';
       id: string;
-      cue_kind: InteriorAudioCueKind;
+      cue_kind: string;
       sound_id: string;
       position: Vec3;
       radius: number;

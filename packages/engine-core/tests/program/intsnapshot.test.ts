@@ -51,7 +51,7 @@ const PLACE_AT: Readonly<Record<number, string>> = {
 };
 /** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
 const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
-  import "std/asset/furniture/nightstand" as side; import "std/asset/furniture/rug" as carpet;
+  import "std/asset/furniture/nightstand" as side; import "std/asset/furniture/storage" as cupboards; import "std/asset/furniture/beds" as beds; import "std/asset/furniture/rug" as carpet;
   seed = 9; size = (19b, 14b, 19b);
   palette {
     oak = "minecraft:oak_planks"; stair = "minecraft:oak_stairs"; glass = "minecraft:glass_pane";
@@ -74,7 +74,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
     }
     floor u { y = 5b; height = 5b;
       room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bed bed { on = se; } place lamp_table { asset = side; against = wall; facing = west; } wardrobe wardrobe { on = ne; } place rug { asset = carpet; } chandelier lamp { on = center; rotation_deg = 90; } }
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } place bed { asset = beds.SingleBed; facing = north; against = wall; } place lamp_table { asset = side; against = wall; facing = west; } place wardrobe { asset = cupboards.Wardrobe; facing = south; against = wall; } place rug { asset = carpet; } chandelier lamp { on = center; rotation_deg = 90; } }
       }
     }
     staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }

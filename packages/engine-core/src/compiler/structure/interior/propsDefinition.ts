@@ -9,15 +9,7 @@ import {
   type StyleMaterials,
 } from './propsGeo';
 import { buildBenchBoxes, buildCookingStoveBoxes, buildFireplaceBoxes } from './propsCraft';
-import {
-  buildBedBoxes,
-  buildCeilingLightBoxes,
-  buildChairGeometry,
-  buildShelvingBoxes,
-  cabinetBoxes,
-  wardrobeBoxes,
-  buildTerminalBoxes,
-} from './propsUnits';
+import { buildCeilingLightBoxes, buildChairGeometry } from './propsUnits';
 import { buildPewGeometry, buildSofaGeometry } from './propsSofa';
 interface JoinRule {
   readonly group: string;
@@ -88,23 +80,7 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
     fixedDepthB: 1,
   },
   chair: geometryProp((c) => buildChairGeometry(c.mat)),
-  bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
-  shelving: geometryProp((c) => {
-    const wall = c.spec.mount_on === 'wall';
-    return { boxes: buildShelvingBoxes(c.w16, c.mat, wall, c.seed), surfaceY16: wall ? 1.5 : 28 };
-  }),
-  wall_shelf: prop((c) => buildShelvingBoxes(c.w16, c.mat, true, c.seed), 1.5),
-  terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
-    joinGroup: { group: 'terminal', mode: 'run' },
-    fixedDepthB: 1,
-  }),
-  console_terminal: prop((c) => buildTerminalBoxes(c.w16, c.mat, c.joins), 12, {
-    joinGroup: { group: 'terminal', mode: 'run' },
-    fixedDepthB: 1,
-  }),
   fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
-  cabinet: prop((c) => cabinetBoxes(c.w16, c.mat), 24),
-  wardrobe: prop((c) => wardrobeBoxes(c.w16, c.mat), 30.5),
   pendant: prop((c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b), 12, {
     fixture: 'suspended',
   }),

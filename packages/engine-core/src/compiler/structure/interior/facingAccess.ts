@@ -39,11 +39,7 @@ interface StationAccessResult {
   readonly pairedSeat: boolean;
 }
 
-const PAIRED_SEAT_STATION_KINDS: ReadonlySet<string> = new Set([
-  'counter',
-  'terminal',
-  'console_terminal',
-]);
+const PAIRED_SEAT_STATION_KINDS: ReadonlySet<string> = new Set(['counter']);
 
 const STEP_TOLERANCE_B = MAX_STEP_HEIGHT + 1 / SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -185,7 +181,7 @@ export const isWallBackedFrontBlockedWithOpenBack = (
   facing: CardinalFacing,
   isCellOpen: CellOpenPredicate,
 ): boolean =>
-  WALL_BACKED_KINDS.has(spec.kind) &&
+  (spec.against === 'wall' || WALL_BACKED_KINDS.has(spec.kind)) &&
   spec.mount_on !== 'wall' &&
   frontCellsOfRect(rect, facing).every(([x, z]) => !isCellOpen(x, z)) &&
   backCellsOfRect(rect, facing).some(([x, z]) => isCellOpen(x, z));

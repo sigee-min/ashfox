@@ -310,19 +310,16 @@ export const DIRS_4: readonly (readonly [number, number])[] = [
 ];
 
 export const TALL_WALL_PROPS = new Set<InteriorPropSpec['kind']>(
-  'shelving,cabinet,wardrobe,fireplace,cooking_stove'.split(',') as InteriorPropKind[],
+  'fireplace,cooking_stove'.split(',') as InteriorPropKind[],
 );
 
 export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
   dining_set: DEFAULT_DINING_SET_SIZE,
-  bed: [1, 2],
   sofa: [2, 1],
   counter: [3, 1],
-  console_terminal: [3, 1],
   fireplace: [2, 1],
   cooking_stove: [2, 1],
   bench: [2, 1],
-  shelving: [2, 1],
 };
 
 export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {

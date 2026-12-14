@@ -113,6 +113,8 @@ export const interactionForAnchor = ({
           prop_id: String(props.prop_id),
         },
       ];
+    case 'std.sfx':
+      return loopEmitter(id, position, props);
     case 'std.station':
       return [
         { kind: STATION_HOOK, id, position, facing, station_kind: String(props.station_kind) },
@@ -120,4 +122,24 @@ export const interactionForAnchor = ({
     default:
       return [];
   }
+};
+
+const loopEmitter = (
+  id: string,
+  position: Vec3,
+  props: CompiledAnchor['props'],
+): PlayableInteriorHook[] => {
+  return props.loop && typeof props.cue_kind === 'string'
+    ? [
+        {
+          kind: 'audio_emitter',
+          id,
+          position,
+          cue_kind: props.cue_kind,
+          sound_id: String(props.sound),
+          radius: Number(props.radius),
+          gain_db: Number(props.gain_db ?? 0),
+        },
+      ]
+    : [];
 };

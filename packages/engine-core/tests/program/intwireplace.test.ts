@@ -56,7 +56,7 @@ structure yaw_col {
       interior {
         dna { arch = rustic; organic = 0; }
         dining_set t_rot { at = (4, 1, 4); facing = north; rotation_deg = 90; seats = 2; }
-        cabinet cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
+        table cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
         chair c_rot { at = (2, 1, 2); facing = north; rotation_deg = 90; }
         place m_east { asset = lamp; at = (1, 1, 7); facing = east; }
         wall_line { on = [north, south]; chair wl_c {} }
@@ -143,7 +143,7 @@ const testYawCollisionAndDrapery = (): void => {
   const yawRoom = yaw.grid.interiors![0]!;
   assert.equal(new Set(yawRoom.ir.boxes.map((b) => b.id)).size, yawRoom.ir.boxes.length);
   const hk = (id: string) => yawRoom.playable_meta.hooks.find((h) => h.id === id)!;
-  const cabPos = hk('hinge_cab_hit').position;
+  const cabPos = hk('cab_hit:station').position;
   assert.equal(Math.floor(cabPos[0]) === 5 && Math.floor(cabPos[2]) === 3, false);
   const [c0, cRot] = [hk('t_rot:chair_0:sit'), hk('c_rot:sit')];
   assert.deepEqual(

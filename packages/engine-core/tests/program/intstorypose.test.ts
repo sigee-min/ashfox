@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 import type { InteriorRoomOp } from '../../src/project/structure/interiorDef';
@@ -179,7 +180,9 @@ const testTranslationAndRotationCompose = (): void => {
     [
       {
         id: 'blocker',
-        kind: 'cabinet',
+        asset_alias: 'unit',
+        material: 'wood' as const,
+        profile: { ...boxProfile(2, 1.5), access: ['north'] as const },
         at: [1, 1, 3],
         size: [2, 1],
         facing: 'east',

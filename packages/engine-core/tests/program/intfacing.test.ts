@@ -54,7 +54,9 @@ const testFacingSolverAndExplicitPreservation = (): void => {
     { id: 'wall_chair', kind: 'chair', at: [1, 1, 5], facing: 'west', facing_explicit: false },
     {
       id: 'wall_shelf',
-      kind: 'shelving',
+      asset_alias: 'shelf',
+      material: 'wood',
+      profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
       at: [1, 1, 2],
       size: [2, 1],
       facing: 'west',
@@ -121,7 +123,10 @@ const focalTable: InteriorPropSpec = {
 };
 const focalBlocker: InteriorPropSpec = {
   id: 'cabinet',
-  kind: 'cabinet',
+  asset_alias: 'unit',
+  material: 'wood' as const,
+  profile: { ...boxProfile(1, 1.5), access: [] as const },
+  size: [1, 1],
   at: [4, 1, 3],
   facing: 'north',
 };
@@ -448,7 +453,15 @@ const testIndexedCellParity = (): void => {
       profile: { ...boxProfile(), collision: 'flat' },
       size: [1, 1],
     },
-    { ...focalTable, id: 'shelf', kind: 'wall_shelf' },
+    {
+      id: 'shelf',
+      at: focalTable.at,
+      facing: focalTable.facing,
+      size: [1, 1],
+      mount_on: 'wall',
+      asset_alias: 'ledge',
+      profile: { ...boxProfile(), mount: 'wall', collision: 'none' },
+    },
     { ...focalTable, id: 'ceiling', mount_on: 'ceiling' },
     stack,
     turned,
@@ -463,7 +476,11 @@ const testIndexedCellParity = (): void => {
       for (let z = 0; z <= 5; z += 1) {
         for (const selfId of ['', 'angled', 'stack']) {
           const expected = props.find((p) => {
-            if (p.id === selfId || p.profile?.collision === 'flat' || p.kind === 'wall_shelf')
+            if (
+              p.id === selfId ||
+              p.profile?.collision === 'flat' ||
+              p.profile?.collision === 'none'
+            )
               return false;
             if (p.mount_on === 'ceiling' || Math.abs(p.at[1] - y) > 0.85) return false;
             const r = rects.get(p)!;

@@ -10,7 +10,6 @@ import {
   decodeStructureNbt,
   exportStructureGltfResolved,
   parseStructureSource,
-  type StructureSourceUnit,
 } from '../../src/index';
 import { testStructureSource } from '../support/structuresource';
 
@@ -21,7 +20,7 @@ const rel = (owner: string, spec: string): string =>
 // Leave the dining station center accessible between chair pairs, and keep the north
 // window beside (rather than behind) the hearth niche.
 const INTERIOR_TEST_SRC = `ashfox 1
-structure test_hall {
+structure test_hall { import "std/asset/furniture/storage" as storage;
   density = 2;
   seed = 777;
   size = (15b, 14b, 15b);
@@ -68,15 +67,12 @@ structure test_hall {
           depth = 3;
           y_offset = 4;
           railing = timber;
-          shelving { size = (2, 1); }
+          place loft_goods { asset = storage.Shelving; }
         }
         alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
         partition divider { style = colonnade; axis = x; at = 8; from = 2; to = 12; doorway_at = 7; doorway_width = 2; }
-        wall_line {
-          on = east;
-          shelving { size = (2, 1); }
-          cabinet { size = (2, 1); }
-        }
+        place goods { asset = storage.Shelving; against = wall; facing = west; }
+        place cupboard { asset = storage.Wardrobe; against = wall; facing = west; }
         dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }
         story tavern_meal { on = hero_table; }
 
@@ -109,15 +105,8 @@ structure test_hall {
 `;
 
 const assertCanonicalObstructionsFail = (): void => {
-  const file = 'test_hall.ashfox';
   const compileRoom = (source: string) =>
-    compileStructureUnits(
-      testStructureCatalog,
-      file,
-      new Map([[file, parseStructureSource(source, file)]]),
-      {},
-      rel,
-    ).grid.interiors![0]!;
+    compileFurnishedRoom('test_hall', source).grid.interiors![0]!;
   const windowBlocked = compileRoom(
     INTERIOR_TEST_SRC.replace('at = 8b; width = 2b;', 'at = center; width = 2b;'),
   );
@@ -149,9 +138,7 @@ const run = async (): Promise<void> => {
   assert.equal(nestedRoom.interior.lighting?.contact_ao_strength, 0.5);
   assert.equal(nestedRoom.interior.sunShaft?.enabled, true);
 
-  const units = new Map<string, StructureSourceUnit>([['test_hall.ashfox', unit]]);
-  const product = compileStructureUnits(testStructureCatalog, 'test_hall.ashfox', units, {}, rel);
-
+  const product = compileFurnishedRoom('test_hall', INTERIOR_TEST_SRC);
   assert.ok(product.grid.interiors && product.grid.interiors.length === 1);
   const compiled = product.grid.interiors[0]!;
   assert.equal(compiled.nbt_lowering.data_version, 3955);
@@ -352,7 +339,7 @@ structure dedup_sunken {
   );
   const [tw, , td] = product.grid.size;
   assert.equal(product.grid.states[product.grid.voxels[(7 * td + 6) * tw + 7]!]?.block, 'air');
-  const eastLineSrc = `ashfox 1 structure east_wall_line_test { size = (11b, 9b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; shelving s1 { size = (2, 1); } shelving s2 { size = (2, 1); } } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const eastLineSrc = `ashfox 1 structure east_wall_line_test { size = (11b, 9b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } wall_line { on = east; table s1 { size = (2, 1); } table s2 { size = (2, 1); } } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const compileOne = (f: string, s: string) =>
     compileStructureUnits(
       testStructureCatalog,

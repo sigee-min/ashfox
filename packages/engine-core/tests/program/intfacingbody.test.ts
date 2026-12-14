@@ -56,7 +56,9 @@ const testMountedBodyCollisionDuringFacing = (): void => {
   // Wardrobe at (1, 1, 2) backed by west wall x=0 strongly prefers 'east', occupying (1, 2) and (1, 3).
   const wardrobe: InteriorPropSpec = {
     id: 'w1',
-    kind: 'wardrobe',
+    asset_alias: 'unit',
+    material: 'wood' as const,
+    profile: { ...boxProfile(2, 2), access: ['north'] as const },
     at: [1, 1, 2],
     size: [2, 1],
     facing: 'south',
@@ -107,7 +109,9 @@ const testDiningChairBodyBlockerDuringFacing = (): void => {
   };
   const shelfAt = (y: number): InteriorPropSpec => ({
     id: 'sh',
-    kind: 'wall_shelf',
+    asset_alias: 'ledge',
+    material: 'wood',
+    profile: { ...boxProfile(2, 0.5), mount: 'wall' },
     mount_on: 'wall',
     at: [1, y, 1],
     size: [2, 1],

@@ -103,6 +103,17 @@ module work_finishes {
       chart spruce1 : spruce {}
     }
   }
+  export surface PanelLight {
+    material = opaque;
+    texture panel {
+      render_mode = emissive;
+      density = 2; background = base; background_alpha = 255;
+      palette { base = (wood.WoodParams.oak_shadow, wood.WoodParams.oak_light, wood.WoodParams.birch_light); }
+      chart screen box { fill = base; }
+      chart key_glow box { fill = base; }
+      chart status_strip_l box { fill = base; }
+    }
+  }
   export surface MetalTerminalFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {

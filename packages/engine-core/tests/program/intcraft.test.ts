@@ -284,7 +284,9 @@ const testCraftPropsVignettesAndActivities = (): void => {
       },
       {
         id: 'cb',
-        kind: 'cabinet',
+        asset_alias: 'unit',
+        material: 'wood' as const,
+        profile: { ...boxProfile(2, 1.5), access: ['north'] as const },
         at: [5, 1, 1],
         size: [2, 1],
         facing: 'south',

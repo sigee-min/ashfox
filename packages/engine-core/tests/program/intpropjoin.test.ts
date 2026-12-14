@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 import type {
@@ -185,14 +186,27 @@ const testSofaAndTerminalOrientedJoins = (): void => {
   assert.equal(sideArmsOf(fbCompiled.boxes, 'sb1').length, 2);
   assert.equal(sideArmsOf(fbCompiled.boxes, 'sb2').length, 2);
 
-  const terms = [
-    mkProp('t1', 'terminal', [2, 1, 2], [1, 1], 'south'),
-    mkProp('t2', 'console_terminal', [3, 1, 2], [3, 1], 'south'),
-  ];
+  const desk: InteriorPropSpec = {
+    id: 't1',
+    asset_alias: 'panel',
+    material: 'metal',
+    profile: { ...boxProfile(), join: 'run' },
+    size: [1, 1],
+    at: [2, 1, 2],
+    facing: 'south',
+  };
+  const wide: InteriorPropSpec = {
+    ...desk,
+    id: 't2',
+    at: [3, 1, 2],
+    size: [3, 1],
+    profile: { ...boxProfile(3), join: 'run' },
+  };
+  const terms = [desk, wide];
   assert.deepEqual(resolveInteriorPropJoins(terms, 'scifi'), [withEdge('left'), withEdge('right')]);
-  const termCompiled = compileInteriorProps(terms, SCIFI_DNA, 3);
-  assert.equal(boxByTag(termCompiled.boxes, 't1', 'pedestal_l').to_16[0], 47.4);
-  assert.equal(boxByTag(termCompiled.boxes, 't2', 'pedestal_r').from_16[0], 48.6);
+  const mounts = compileInteriorProps(terms, SCIFI_DNA, 3).custom_mounts;
+  assert.equal(mounts[0]!.colliders[0]!.to[0], 3);
+  assert.equal(mounts[1]!.colliders[0]!.from[0], 3);
 };
 
 const testUnequalAuthoredDepthSofasAndTerminals = (): void => {
@@ -245,36 +259,33 @@ const testUnequalAuthoredDepthSofasAndTerminals = (): void => {
     assert.equal(baseA.to_16[depthAxis], baseB.to_16[depthAxis]);
   }
   for (const facing of ['north', 'south'] as const) {
-    const t1 = mkProp('td1', 'terminal', [2, 1, 2], [1, 2], facing);
-    const t2 = mkProp(
-      'td2',
-      'console_terminal',
-      [3, 1, facing === 'south' ? 3 : 2],
-      [1, 1],
+    const t1: InteriorPropSpec = {
+      id: 'td1',
+      asset_alias: 'panel',
+      material: 'metal',
+      profile: { ...boxProfile(1, 1, 2), join: 'run' },
+      size: [1, 2],
+      at: [2, 1, 2],
       facing,
-    );
-    if (facing === 'south') {
-      const unaligned = { ...t2, at: [3, 1, 2] } as const;
-      assert.deepEqual(resolveInteriorPropJoins([t1, unaligned], 'scifi'), [NO_JOINS, NO_JOINS]);
-    }
+    };
+    const t2: InteriorPropSpec = { ...t1, id: 'td2', at: [3, 1, 2] };
+    for (const z of [1, 3]) assertNoJoinPair('offset ' + facing, [t1, { ...t2, at: [3, 1, z] }]);
+    assertNoJoinPair('different depth ' + facing, [
+      t1,
+      { ...t2, size: [1, 1], profile: { ...boxProfile(), join: 'run' } },
+    ]);
     const exp =
       facing === 'north'
         ? [withEdge('right'), withEdge('left')]
         : [withEdge('left'), withEdge('right')];
-    assert.deepEqual(resolveInteriorPropJoins([t1, t2], 'scifi'), exp, `terminal ${facing}`);
-    const compiled = compileInteriorProps([t1, t2], SCIFI_DNA, 3);
-    const [deskA, deskB] = [
-      boxByTag(compiled.boxes, 'td1', 'desk'),
-      boxByTag(compiled.boxes, 'td2', 'desk'),
-    ];
-    assert.equal(deskA.to_16[0], 48);
-    assert.equal(deskB.from_16[0], 48);
-    assert.equal(deskA.from_16[2], deskB.from_16[2]);
-    assert.equal(deskA.to_16[2], deskB.to_16[2]);
-    const pedA = boxByTag(compiled.boxes, 'td1', facing === 'north' ? 'pedestal_r' : 'pedestal_l');
-    const pedB = boxByTag(compiled.boxes, 'td2', facing === 'north' ? 'pedestal_l' : 'pedestal_r');
-    assert.equal(pedA.to_16[0], 47.4);
-    assert.equal(pedB.from_16[0], 48.6);
+    assert.deepEqual(resolveInteriorPropJoins([t1, t2], 'scifi'), exp);
+    const [a, b] = compileInteriorProps([t1, t2], SCIFI_DNA, 3).custom_mounts.map(
+      (m) => m.colliders[0]!,
+    );
+    assert.equal(a!.to[0], 3);
+    assert.equal(b!.from[0], 3);
+    assert.equal(a!.from[2], b!.from[2]);
+    assert.equal(a!.to[2], b!.to[2]);
   }
 };
 

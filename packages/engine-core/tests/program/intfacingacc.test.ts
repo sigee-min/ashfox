@@ -31,7 +31,7 @@ const testWideSeatPartialFrontParity = (): void => {
     ['focal-dist1-blocked', 'table', false, false, false],
     ['focal-dist1-side-open', 'table', false, true, true],
     ['focal-dist1-back-open', 'table', true, false, true],
-    ['nonfocal-partial-front', 'cabinet', false, false, true],
+    ['nonfocal-partial-front', undefined, false, false, true],
     ['focal-dist2-partial-front', null, false, false, true],
   ] as const;
 
@@ -101,11 +101,11 @@ const testWideSeatPartialFrontParity = (): void => {
 };
 
 const testPairedSeatDeskCounterExceptions = (): void => {
-  const deskKinds: readonly InteriorPropKind[] = ['counter', 'terminal', 'console_terminal'];
+  const deskKinds: readonly InteriorPropKind[] = ['counter'];
   const cases = [
     ['seat-blocked-sides', 'chair', true, 'blocked', false],
     ['seat-open-side', 'chair', false, 'paired_seat_side_open', true],
-    ['nonseat-open-side', 'cabinet', false, 'blocked', false],
+    ['nonseat-open-side', undefined, false, 'blocked', false],
   ] as const;
 
   for (const kind of deskKinds) {
@@ -187,18 +187,21 @@ const testPairedSeatDeskCounterExceptions = (): void => {
 };
 
 const testNonQualifyingFrontAccessProps = (): void => {
-  const nonQualifying: readonly InteriorPropKind[] = [
-    'shelving',
-    'cabinet',
-    'fireplace',
-    'wardrobe',
-  ];
+  const nonQualifying = ['shelving', 'cabinet', 'fireplace', 'wardrobe'] as const;
 
   for (const kind of nonQualifying) {
     for (const facing of FACINGS) {
       const prop: InteriorPropSpec = {
         id: 'st',
-        kind,
+        ...(kind !== 'fireplace'
+          ? {
+              asset_alias: kind,
+              profile: {
+                ...boxProfile(1, kind === 'wardrobe' ? 2 : 1.5),
+                access: ['north'] as const,
+              },
+            }
+          : { kind }),
         at: [4, 1, 4],
         size: [1, 1],
         facing,
@@ -271,7 +274,7 @@ const testNonQualifyingFrontAccessProps = (): void => {
 };
 
 const testPerimeterRotationDiningAndAuditParity = (): void => {
-  for (const kind of ['bed', 'cooking_stove'] as const) {
+  for (const kind of ['cooking_stove'] as const) {
     const prop: InteriorPropSpec = {
       id: 'wb',
       kind,

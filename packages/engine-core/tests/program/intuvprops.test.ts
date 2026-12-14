@@ -238,7 +238,6 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
 
 const testFurnitureSilhouettesAndVignettes = (): void => {
   const rustic: StyleDna = { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 };
-  const scifi: StyleDna = { arch: 'scifi', furn: 'scifi', mood: 'cyber_neon', organic: 0 };
 
   const tbl = compileInteriorProp(
     { id: 't', kind: 'table', at: [2, 1, 2], size: [2, 1], facing: 'north' },
@@ -272,21 +271,6 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
   );
   assert.ok(chair.boxes.some((b) => b.id.includes(':crest:')));
   assert.ok(chair.boxes.some((b) => b.id.includes(':stretcher_f:')));
-
-  const term = compileInteriorProp(
-    { id: 'tm', kind: 'terminal', at: [2, 1, 2], size: [2, 1], facing: 'north' },
-    scifi,
-    1,
-  );
-  assert.ok(term.boxes.some((b) => b.id.includes(':key_glow:') && b.layer === 'emissive'));
-  assert.ok(term.boxes.some((b) => b.id.includes(':screen:') && b.layer === 'emissive'));
-
-  const cab = compileInteriorProp(
-    { id: 'cb', kind: 'cabinet', at: [2, 1, 2], facing: 'north' },
-    rustic,
-    1,
-  );
-  assert.ok(cab.boxes.some((b) => b.id.includes(':handle_l:')));
 
   const stories: readonly InteriorStoryKind[] = [
     'tavern_meal',

@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
@@ -41,6 +42,14 @@ structure hall {
   }
   floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
 }`;
+  if (left.includes('asset = ledge;'))
+    return compileFurnishedRoom(
+      'hall',
+      src.replace(
+        'structure hall {',
+        'structure hall { import "std/asset/furniture/wall_shelf" as ledge;',
+      ),
+    );
   const unit = parseStructureSource(src, 'hall.ashfox');
   return compileStructureUnits(
     testStructureCatalog,
@@ -182,7 +191,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
 
 const testPartNamesAndGlassDoNotExemptFurniture = (): void => {
   const product = compileRooms('');
-  for (const kind of ['shelving', 'cooking_stove'] as const) {
+  for (const kind of ['table', 'cooking_stove'] as const) {
     assert.throws(
       () => compileRooms(`${kind} p { at = (5, 3, 5); facing = north; }`),
       /Room left prop p conflicts with real grid/,
@@ -196,7 +205,7 @@ const testSupportedAndExemptFixturesPass = (): void => {
     'table t { on = center; size = (3, 2); } story tavern_meal { on = t; }',
     'pendant p { on = center; }',
     'chandelier c { on = center; }',
-    'wall_shelf s { at = (5, 3, 2); facing = south; }',
+    'place s { asset = ledge; at = (5, 3, 2); facing = south; }',
     'alcove a { kind = cryo_pod; wall = east; width = 3; height = 3; y_offset = 1b; }',
     'mezzanine m { on = north; depth = 3; railing = timber; support_pillars = false; table t { } }',
     'platform m { on = center; size = (4, 3); height = 0.5b; railing = iron; }',
@@ -228,13 +237,14 @@ const testRecessedFloorDoesNotCarryNominalHeight = (): void => {
 
 const testWallOpeningDoesNotCarryAShelf = (): void => {
   const arch = 'facade left.north { arch { at = center; width = 5b; height = 4b; } }';
-  const shelf = (x: number): string => `wall_shelf s { at = (${x}, 4, 2); facing = south; }`;
+  const shelf = (x: number): string =>
+    `place s { asset = ledge; at = (${x}, 4, 2); facing = south; }`;
   assert.throws(
     () => compileRooms(shelf(6), '', arch),
     /Room left prop s conflicts with real grid/,
   );
   assert.equal(floatingOf(compileRooms(shelf(6)), 'shelf on the solid wall'), 0);
-  assert.equal(floatingOf(compileRooms(shelf(3), '', arch), 'shelf beside the arch'), 0);
+  assert.equal(floatingOf(compileRooms(shelf(2), '', arch), 'shelf beside the arch'), 0);
 };
 
 const testYawMovesTheContactFootprint = (): void => {

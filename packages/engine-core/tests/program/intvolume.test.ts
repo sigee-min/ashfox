@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
@@ -416,7 +417,15 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     volumes: [],
     props: [
       { id: 'd_tbl', kind: 'dining_set', at: [4, 1, 4], size: [3, 1], facing: 'north' },
-      { id: 'adj_cab', kind: 'cabinet', at: [4, 1, 3], size: [1, 1], facing: 'south' },
+      {
+        id: 'adj_cab',
+        asset_alias: 'unit',
+        material: 'wood' as const,
+        profile: { ...boxProfile(1, 1.5), access: ['north'] as const },
+        at: [4, 1, 3],
+        size: [1, 1],
+        facing: 'south',
+      },
     ],
   });
   assert.equal(chairSolve.placed_props.find((p) => p.id === 'adj_cab')?.nudged, true);

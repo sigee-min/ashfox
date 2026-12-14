@@ -33,15 +33,7 @@ const SCIFI_DNA: StyleDna = {
 };
 
 const testParametricPropsAndAutoJoin = (): void => {
-  const kinds: readonly InteriorPropKind[] = [
-    'table',
-    'sofa',
-    'shelving',
-    'terminal',
-    'dining_set',
-    'fireplace',
-    'cabinet',
-  ];
+  const kinds: readonly InteriorPropKind[] = ['table', 'sofa', 'dining_set', 'fireplace'];
   for (const kind of kinds) {
     const res = compileInteriorProp(
       { id: `p_${kind}`, kind, at: [2, 1, 2], size: [2, 1], facing: 'north' },
@@ -296,7 +288,9 @@ const testBfsSolverAndClearPath = (): void => {
       },
       {
         id: 'bad_win_shelf',
-        kind: 'shelving',
+        asset_alias: 'shelf',
+        material: 'wood',
+        profile: { ...boxProfile(1, 28 / 16), access: ['north'] },
         at: [1, 1, 5],
         size: [1, 1],
         facing: 'east',
@@ -481,12 +475,6 @@ const testPropRotationAndHookRegressions = (): void => {
     .hooks.filter((h) => h.kind === 'sit')
     .map((h) => h.position[0]);
   assert.ok(sitXs.every((x) => x >= 4 && x <= 7));
-  const cbP = { id: 'cab1', kind: 'cabinet', at: [2, 1, 2], size: [1, 1], facing: 'east' } as const;
-  assert.ok(
-    compileInteriorProp(cbP, TAVERN_DNA, 1).hooks.some(
-      (h) => h.kind === 'hinge' && h.target_id === 'cab1',
-    ),
-  );
 };
 
 testParametricPropsAndAutoJoin();

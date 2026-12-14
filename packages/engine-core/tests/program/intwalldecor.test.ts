@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type {
   InteriorPropSpec,
@@ -191,7 +192,17 @@ const testDoorStairAndVolumeExclusionsRemainConsistent = (): void => {
         railing: 'timber',
       },
     ],
-    props: [{ id: 'bed', kind: 'bed', at: [4, 1, 1], size: [2, 2], facing: 'south' }],
+    props: [
+      {
+        id: 'bed',
+        asset_alias: 'sleep',
+        against: 'wall',
+        profile: boxProfile(2, 1, 2),
+        at: [4, 1, 1],
+        size: [2, 2],
+        facing: 'south',
+      },
+    ],
   });
 
   const first = solveRoom(room, shellOf(room).boxes);
