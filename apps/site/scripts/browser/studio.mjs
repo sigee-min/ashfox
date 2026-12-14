@@ -107,6 +107,52 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
       !q('[data-stage-3d]').hidden,
     'Deep-link must hide gallery and show 3D stage',
   );
+  const initialUrl = w.location.href;
+  const tabs = [...d.querySelectorAll('[data-inspector-tab]')];
+  tabs[0].focus();
+  for (const [key, index] of [
+    ['ArrowRight', 1],
+    ['End', 2],
+    ['ArrowRight', 0],
+    ['ArrowLeft', 2],
+    ['Home', 0],
+  ]) {
+    const event = new w.KeyboardEvent('keydown', {
+      key,
+      code: key,
+      bubbles: true,
+      cancelable: true,
+    });
+    d.activeElement.dispatchEvent(event);
+    check(event.defaultPrevented && d.activeElement === tabs[index], `Tab did not handle ${key}`);
+    for (const tab of tabs) {
+      const selected = tab === tabs[index];
+      const panel = d.getElementById(tab.getAttribute('aria-controls'));
+      check(
+        tab.tabIndex === (selected ? 0 : -1) &&
+          tab.getAttribute('aria-selected') === String(selected) &&
+          panel?.getAttribute('aria-labelledby') === tab.id &&
+          panel.hidden === !selected,
+        'Tab order, selection and associated panel disagree',
+      );
+    }
+    check(w.location.href === initialUrl, 'Tab keyboard navigation changed the selected asset');
+  }
+  tabs[1].click();
+  check(
+    d.activeElement === tabs[1] && tabs[1].tabIndex === 0 && !q('[data-panel-specs]').hidden,
+    'Clicking Specs must activate and focus the associated tab',
+  );
+  const back = q('[data-studio-back]');
+  back.focus();
+  const assetArrow = (key) =>
+    back.dispatchEvent(
+      new w.KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }),
+    );
+  assetArrow('ArrowRight');
+  check(w.location.href !== initialUrl, 'Studio must still navigate assets outside the tablist');
+  assetArrow('ArrowLeft');
+  check(w.location.href === initialUrl, 'Studio must return to the original asset');
   const menu = q('[data-language-menu]');
   const summary = menu.querySelector('summary');
   const escape = () =>

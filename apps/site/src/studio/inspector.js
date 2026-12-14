@@ -230,8 +230,42 @@ const renderAssetInspector = async (els, state, entry, ctx) => {
 };
 
 const bindInspectorEvents = (els, state, { lang, copy, agentGuideUrl }, setTab) => {
-  for (const btn of els.tabBtns) {
-    btn.addEventListener('click', () => setTab(btn.dataset.inspectorTab));
+  const activateTab = (button) => {
+    setTab(button.dataset.inspectorTab);
+    button.focus();
+  };
+  for (const [index, btn] of els.tabBtns.entries()) {
+    btn.addEventListener('click', () => activateTab(btn));
+    btn.addEventListener('keydown', (event) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      )
+        return;
+      const tabs = els.tabBtns;
+      let next;
+      switch (event.key) {
+        case 'ArrowRight':
+          next = tabs[(index + 1) % tabs.length];
+          break;
+        case 'ArrowLeft':
+          next = tabs.at(index - 1);
+          break;
+        case 'Home':
+          next = tabs[0];
+          break;
+        case 'End':
+          next = tabs.at(-1);
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      activateTab(next);
+    });
   }
   els.rawToggleBtn?.addEventListener('click', () => {
     state.rawMode = !state.rawMode;
@@ -277,7 +311,9 @@ export const initInspector = (root, { lang, copy, onFilterTag }) => {
   };
   const setTab = (tabName) => {
     for (const btn of els.tabBtns) {
-      btn.setAttribute('aria-selected', String(btn.dataset.inspectorTab === tabName));
+      const selected = btn.dataset.inspectorTab === tabName;
+      btn.setAttribute('aria-selected', String(selected));
+      btn.tabIndex = selected ? 0 : -1;
     }
     for (const [key, panel] of Object.entries(els.panels)) {
       if (panel) panel.hidden = key !== tabName;
