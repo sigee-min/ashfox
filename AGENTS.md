@@ -1,5 +1,11 @@
 # Repository agent bootstrap
 
+- Delete or simplify existing code before adding more.
+- Give each concept one authoritative source of truth.
+- Avoid temporary guards, duplicate branches and unnecessary wrappers.
+- Verify claims by running the relevant checks and showing their output.
+- Finish and verify one small unit of work at a time.
+
 Before changing this repository:
 
 1. Read [scripts/config/development-manifest.json](scripts/config/development-manifest.json), the versioned
