@@ -1,3 +1,4 @@
+import type { SpriteBuild } from '../sprite/contract';
 import { createPropMeasure } from '../assets/assetProfile';
 import type { RecordModuleCache } from '../../project/stdlib/records';
 import type { CompiledModel } from '../../model/compiled';
@@ -16,15 +17,33 @@ export interface SpriteModuleLookup {
   readonly exported: Readonly<Record<'masks' | 'materials', readonly Record<string, unknown>[]>>;
 }
 
-export interface DirectoryWorkspaceCache extends NativeSourceCache {
+interface CachedSprite {
+  readonly result: Extract<SpriteBuild, { ok: true }>;
+  readonly paths: readonly string[];
+  readonly canvas: unknown;
+}
+
+export interface SpriteWorkspaceCache {
+  readonly spriteUnits: NativeSourceCache['spriteUnits'];
+  readonly spriteLookups: Map<string, SpriteModuleLookup>;
+  readonly spriteSymbols: Map<string, string>;
+  readonly spriteProducts: Map<string, CachedSprite>;
+}
+
+export const createSpriteWorkspaceCache = (): SpriteWorkspaceCache => ({
+  spriteUnits: new Map(),
+  spriteLookups: new Map(),
+  spriteSymbols: new Map(),
+  spriteProducts: new Map(),
+});
+
+export interface DirectoryWorkspaceCache extends NativeSourceCache, SpriteWorkspaceCache {
   readonly recordModules: RecordModuleCache;
   readonly inspected: Map<string, NativeSourceMetadata>;
   readonly measureProp: ReturnType<typeof createPropMeasure>;
   readonly customModels: Map<string, CachedCustomModel>;
   readonly evaluatedGrids: Map<string, EvaluatedStructureResult>;
   readonly tileTextures: Map<string, TextureAsset>;
-  readonly spriteLookups: Map<string, SpriteModuleLookup>;
-  readonly spriteSymbols: Map<string, string>;
 }
 
 /** Creates per-workspace caches shared across directory compilation stages. */
@@ -37,17 +56,15 @@ export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   vfxUnits: new Map(),
   worldUnits: new Map(),
   structureUnits: new Map(),
-  spriteUnits: new Map(),
+  ...createSpriteWorkspaceCache(),
   assetUnits: new Map(),
   measureProp: createPropMeasure(),
   customModels: new Map(),
   evaluatedGrids: new Map(),
   tileTextures: new Map(),
-  spriteLookups: new Map(),
-  spriteSymbols: new Map(),
 });
 
-/** Only successful parses belong to the workspace. Resolution stays local to each entry. */
+/** Only successful parses belong to the workspace. */
 export const readUnit = <T extends object>(
   units: Map<string, T> | undefined,
   parse: (source: string, path: string) => T,

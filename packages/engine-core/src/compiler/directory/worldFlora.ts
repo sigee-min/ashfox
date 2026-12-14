@@ -1,5 +1,5 @@
 import type { DirectoryFile } from '../../project/directory/contract';
-import { parseSpriteSource, type SpriteSourceUnit } from '../../project/sprite/source';
+import { parseSpriteSource } from '../../project/sprite/source';
 import type { SpriteProduct } from '../sprite/contract';
 import {
   assertFloraCanvas,
@@ -11,7 +11,8 @@ import {
 } from '../../project/directory/worldFlora';
 import { resolveImportPath } from '../../project/stdlib/resolve';
 import { readCanvasDims } from '../../project/sprite/readLayer';
-import { prepareDirectorySprite, createSpriteLookupCache } from './sprite';
+import { resolveWorkspaceSprite } from './spriteProducts';
+import { createSpriteWorkspaceCache, type SpriteWorkspaceCache } from './cache';
 
 const projectCells = (files: ReadonlyMap<string, DirectoryFile>) => {
   const cells = new Map<FloraCellId, string>();
@@ -44,7 +45,7 @@ const projectCells = (files: ReadonlyMap<string, DirectoryFile>) => {
 
 export const resolveWorldFloraSprites = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
-  parsed = new Map<string, SpriteSourceUnit>(),
+  cache: SpriteWorkspaceCache = createSpriteWorkspaceCache(),
 ): {
   readonly floraSprites: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly paths: readonly string[];
@@ -53,14 +54,13 @@ export const resolveWorldFloraSprites = (
   assertFloraCapacity(sources.size);
   const pending = new Map<
     string,
-    Extract<ReturnType<typeof prepareDirectorySprite>, { ok: true }>
+    Extract<ReturnType<typeof resolveWorkspaceSprite>, { ok: true }>
   >();
   const floraSprites = new Map<FloraCellId, SpriteProduct>();
   const paths: string[] = filesByPath.has(FLORA_CATALOG_PATH) ? [FLORA_CATALOG_PATH] : [];
-  const cache = createSpriteLookupCache();
   for (const spritePath of sources.values()) {
     if (pending.has(spritePath) || !filesByPath.has(spritePath)) continue;
-    const prepared = prepareDirectorySprite(filesByPath, spritePath, parsed, cache);
+    const prepared = resolveWorkspaceSprite(filesByPath, spritePath, cache);
     if (!prepared.ok)
       throw new Error(
         `Failed to compile flora sprite ${spritePath}: ${prepared.result.diagnostics[0]?.actual}`,
@@ -69,18 +69,15 @@ export const resolveWorldFloraSprites = (
     pending.set(spritePath, prepared);
     paths.push(...prepared.paths);
   }
-  const products = new Map<string, SpriteProduct>();
-  for (const [spritePath, { compile }] of pending) {
-    const result = compile();
+  for (const [id, spritePath] of sources) {
+    const prepared = pending.get(spritePath);
+    if (!prepared) continue;
+    const result = prepared.compile();
     if (!result.ok)
       throw new Error(
         `Failed to compile flora sprite ${spritePath}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,
       );
-    products.set(spritePath, result.products[0]!);
-  }
-  for (const [id, path] of sources) {
-    const product = products.get(path);
-    if (product) floraSprites.set(id, product);
+    floraSprites.set(id, result.products[0]!);
   }
   return { floraSprites, paths };
 };

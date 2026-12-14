@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import { resolveWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
 import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
+import { compileDirectoryWorkspace } from '../../src/compiler/directory/compile';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { prepareDirectoryWorld } from '../support/directoryworld';
 import { FLORA_CATALOG_PATH, WORLD_FLORA_SOURCES } from '../../src/project/directory/worldFlora';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
@@ -71,11 +75,107 @@ sprite quartz_frond_${index} {
 }
 check(WORLD_FLORA_SOURCES.length);
 
-// A bad final override must fail before even the first valid cell is painted.
 const last = WORLD_FLORA_SOURCES.at(-1)!;
 const valid = files.get(last.path)!;
 const { unit } = prepareDirectoryWorld(files, entry, []);
 const paint: typeof import('../../src/compiler/sprite/paint') = require('../../src/compiler/sprite/paint');
+const grassPath = 'assets/sprites/flora/short_grass.ashfox';
+const grassModule = 'assets/sprites/flora/colors.ashfox';
+const worldNames = ['quartz_fen', 'jade_fen'];
+const worlds = worldNames.map((name) => ({
+  path: `assets/worlds/${name}.ashfox`,
+  source: files.get(entry)!.source.replace('quartz_fen', name),
+}));
+const grassWorkspace = (standaloneFirst: boolean) => {
+  const grass = { name: 'short_grass', path: 'sprites/flora/short_grass.ashfox' };
+  const entries = worldNames.map((name) => ({
+    name,
+    path: `worlds/${name}.ashfox`,
+  }));
+  return JSON.stringify({
+    format: 'ashfox-workspace',
+    version: 1,
+    name: 'flora_reuse',
+    include: ['assets/**/*.ashfox'],
+    ignore: [],
+    build: { directory: 'dist/build' },
+    exports: [],
+    packages: [
+      {
+        name: 'assets',
+        root: 'assets',
+        manifest: {
+          format: 'ashfox-package',
+          version: 1,
+          dependencies: [],
+          modules: [{ subpath: './colors', path: 'sprites/flora/colors.ashfox' }],
+          entries: standaloneFirst ? [grass, ...entries] : [...entries, grass],
+        },
+      },
+    ],
+  });
+};
+const sharedGrass = (color: string, standaloneFirst: boolean) => {
+  const inputs = [
+    ...worlds,
+    {
+      path: grassModule,
+      source: `ashfox 1
+module colors {
+  export material grass { ramp { mode = auto; base = ${color}; preset = organic; } }
+}`,
+    },
+    {
+      path: grassPath,
+      source: `ashfox 1
+sprite short_grass {
+  import "./colors.ashfox" as colors;
+  profile = tile;
+  canvas = (64px, 64px);
+  export material lime { ramp { mode = auto; base = #62a347; preset = organic; } }
+  fill base { material = colors.grass; pattern dither { mode = bayer; density = 0.5; to_material = lime; } }
+}`,
+    },
+  ];
+  const expected = compileDirectorySprite(
+    new Map(inputs.map((file) => [file.path, file])),
+    grassPath,
+    new Map(),
+  );
+  assert.ok(expected.result.ok);
+  assert.deepEqual(expected.paths, [grassModule, grassPath]);
+  const spy = mock.fn(paint.paintSpriteStages);
+  const hook = mock.getter(paint, 'paintSpriteStages', () => spy);
+  const resolve = mock.fn(directory.resolveWorldFloraSprites);
+  const resolver = mock.getter(directory, 'resolveWorldFloraSprites', () => resolve);
+  try {
+    const compiled = compileDirectoryWorkspace(
+      grassWorkspace(standaloneFirst),
+      inputs,
+      evaluateStructureQuality,
+      true,
+      STD_LOOK_LIBRARY,
+    );
+    assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+    assert.equal(spy.mock.calls.filter((c) => c.arguments[0].item.id === 'short_grass').length, 1);
+    assert.equal(resolve.mock.callCount(), 2);
+    for (const call of resolve.mock.calls) assert.deepEqual(call.result!.paths, expected.paths);
+    const sprite = compiled.products.find((p) => p.kind === 'sprite');
+    assert.ok(sprite);
+    assert.deepEqual(sprite.sprite.png, expected.result.products[0]!.png);
+    const compiledWorlds = compiled.products.filter((p) => p.kind === 'world');
+    assert.equal(compiledWorlds.length, 2);
+    for (const { world } of compiledWorlds)
+      assert.equal(world.floraSprites?.get('short_grass'), sprite.sprite);
+    return sprite.sprite.png;
+  } finally {
+    resolver.mock.restore();
+    hook.mock.restore();
+  }
+};
+assert.notDeepEqual(sharedGrass('#509a44', false), sharedGrass('#be4264', true));
+
+// A bad final override must fail before even the first valid cell is painted.
 for (const size of [128, 256]) {
   files.set(last.path, { path: last.path, source: valid.source.replaceAll('64px', size + 'px') });
   const spy = mock.fn(paint.paintSpriteStages);
@@ -87,9 +187,13 @@ for (const size of [128, 256]) {
         e instanceof Error && e.message.includes(last.path) && e.message.includes('64x64'),
     );
     assert.equal(spy.mock.callCount(), 0);
-    const generic = compileDirectorySprite(files, last.path, new Map()).result;
+    const cache = createSpriteWorkspaceCache();
+    const prepared = resolveWorkspaceSprite(files, last.path, cache);
+    assert.ok(prepared.ok);
+    const generic = prepared.compile();
     assert.ok(generic.ok);
     assert.equal(generic.products[0]!.raster.width, size);
+    assert.throws(() => directory.resolveWorldFloraSprites(files, cache), /must be 64x64/);
     assert.equal(spy.mock.callCount(), 1);
     assert.throws(
       () =>

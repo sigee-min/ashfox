@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { withSha256Hashers } from '../export/hashguard';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
 import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
 import {
   compileSpriteDocument,
@@ -199,8 +200,10 @@ sprite ${id} {
     masks: shared.masks.map(trackCopies),
     materials: shared.materials.map(trackCopies),
   };
+  const workspace = createSpriteWorkspaceCache();
+  workspace.spriteUnits.set(path, tracked);
   const { result, hashes } = countSymbolHashes(path, () =>
-    resolveWorldFloraSprites(files, new Map([[path, tracked]])),
+    resolveWorldFloraSprites(files, workspace),
   );
   assert.deepEqual(copies.sort(), ['blade', 'leaf']);
   assert.deepEqual(hashes, ['blade', 'leaf']);
