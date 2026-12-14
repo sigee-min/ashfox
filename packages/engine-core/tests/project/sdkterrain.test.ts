@@ -446,3 +446,28 @@ for (const reverse of [false, true]) {
   unbounded.geometry.dispose();
   roughnessMap.dispose();
 }
+
+// Different glTF samplers can share one image. Only the last user can close it.
+for (const shared of [true, false]) {
+  const world = new THREE.Group();
+  const geometry = new THREE.PlaneGeometry();
+  const terrain = (map: THREE.Texture) => {
+    const material = new THREE.MeshPhysicalMaterial({ name: 'world_terrain', map });
+    material.userData.ashfoxTerrainArray = terrainArray;
+    return new THREE.Mesh(geometry, material);
+  };
+  bindWorldRootPom(terrain(makeTerrainAtlas()), world);
+  const duplicate = makeTerrainAtlas();
+  let closes = 0;
+  let releases = 0;
+  Object.assign(duplicate.image, { close: () => closes++ });
+  duplicate.addEventListener('dispose', () => releases++);
+  const leaf = new THREE.MeshStandardMaterial({
+    name: 'world_leaf_block',
+    map: shared ? duplicate.clone() : makeTerrainAtlas(),
+  });
+  const chunk = new THREE.Group().add(terrain(duplicate), new THREE.Mesh(geometry, leaf));
+  bindWorldRootPom(chunk, world);
+  assert.equal(releases, 1);
+  assert.equal(closes, shared ? 0 : 1);
+}

@@ -78,7 +78,7 @@ const room = view('lodge', 'night', '5.5,33.2,11', '5.5,33.2,18', 60).replace(
 const views = (name: Street) =>
   name === 'district'
     ? 'look { preset = sunlit_voxel; fog_density = 0.009; }\n' +
-      view('npc_closeup', 'noon', '10.9,33.5,7.1', '8.5,31.86,4.5', 28) +
+      view('npc_closeup', 'noon', '13.95,32.3,-34.5', '10.5,31.86,-34.5', 26) +
       view('plaza_day', 'noon', '0,35,6', '-9,45,-18') +
       view('plaza_night', 'night', '0,35,6', '-9,45,-18') +
       view('paving', 'night', '-9,32.6,0', '-2,32,1') +
@@ -86,7 +86,7 @@ const views = (name: Street) =>
       room +
       rainView(room, 'weather = rain; wetness = 1; rain = 0.8; quality = high;')
     : `preview overview { camera = perspective; azimuth = 40; elevation = 30; zoom = 1; width = 512; height = 512; }` +
-      view('npc_closeup', 'noon', '-24.9,19,-15.7', '-28.5,18.86,-15.5', 28) +
+      view('npc_closeup', 'noon', '-5.45,19.1,3.25', '-6.5,18.86,6.5', 26) +
       view('day_avenue', 'noon', '0,28,21', '0,48,-12') +
       view('night_neon', 'night', '-3,23,3', '-4,34,-24') +
       rainView(
