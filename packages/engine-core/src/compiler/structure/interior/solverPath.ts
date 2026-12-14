@@ -108,16 +108,11 @@ const collectRegionCells = (
 // Opening fixtures and architectural trim are permitted to line an aperture. Do
 // not use the walkability exemption here: a wall-mounted niche or rack can leave
 // the floor walkable while blocking the opening itself.
-const OPENING_TRIM_PREFIXES = ['floor_', 'baseboard_', 'wainscot_', 'molding_', 'corner_post'];
-
-const isPermittedOpeningFixture = (box: SubVoxelBoxIR, window: boolean): boolean => {
-  const tag = box.semantic_tag ?? '';
-  if (OPENING_TRIM_PREFIXES.some((prefix) => tag.startsWith(prefix))) return true;
-  if (tag === 'drapery:curtains' || tag === 'drapery:noren') return true;
-  return window
-    ? box.layer === 'translucent' || tag.startsWith('window_pane_')
-    : tag.startsWith('partition_door');
-};
+const isPermittedOpeningFixture = ({ fixture, layer }: SubVoxelBoxIR, window: boolean): boolean =>
+  fixture === 'trim' ||
+  fixture === 'grate' ||
+  fixture === 'curtain' ||
+  (window ? layer === 'translucent' || fixture === 'pane' : fixture === 'door');
 
 const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[]): boolean => {
   const window = isWindow(op);
@@ -134,8 +129,7 @@ const openingBlocked = (op: InteriorOpeningSpan, boxes: readonly SubVoxelBoxIR[]
     // Non-window threshold clearance is evaluated by the headroom raster.
     // Likewise, architectural overhead obstructs a window only when it
     // actually enters the aperture, not when it lines the adjacent ceiling.
-    const tag = box.semantic_tag ?? '';
-    if (!window || tag.startsWith('ceiling_') || tag.startsWith('truss_')) return false;
+    if (!window || box.fixture === 'overhead' || box.fixture === 'truss') return false;
     return ix >= bx0 && ix <= bx1 && iz >= bz0 && iz <= bz1;
   });
 };

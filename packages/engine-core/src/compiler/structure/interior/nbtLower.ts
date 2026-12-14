@@ -153,19 +153,6 @@ const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
   }
 };
 
-const SHELL_PREFIXES = [
-  'floor_',
-  'baseboard_',
-  'wainscot_',
-  'molding_',
-  'ceiling_',
-  'volume_',
-  'mezzanine_',
-  'partition_',
-  'alcove_',
-  'truss_',
-];
-
 const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): void => {
   const lightState: BlockState = isHangingState(c, c.pal.light)
     ? c.pal.light
@@ -180,15 +167,19 @@ const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): v
 
 const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void => {
   for (const box of subVoxelIR.boxes) {
-    if (box.semantic_tag && SHELL_PREFIXES.some((p) => box.semantic_tag!.startsWith(p))) continue;
-    if (box.layer !== 'emissive') continue;
+    if (
+      !box.lightSource ||
+      (box.fixture &&
+        !['suspended', 'mounted', 'detail', 'story', 'rack', 'ledge'].includes(box.fixture))
+    )
+      continue;
     const lx =
       Math.floor((box.from_16[0] + box.to_16[0]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[0];
     const ly = Math.floor(box.from_16[1] / SUBVOXEL_UNITS_PER_BLOCK) - c.off[1];
     const lz =
       Math.floor((box.from_16[2] + box.to_16[2]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[2];
     if (ly < 1 || ly >= c.h - 1) continue;
-    if (box.semantic_tag === 'pendant' || box.semantic_tag === 'chandelier') {
+    if (box.fixture === 'suspended') {
       lowerCeilingFixture(c, lx, ly, lz);
     } else {
       setCell(c, lx, ly, lz, c.pal.light);

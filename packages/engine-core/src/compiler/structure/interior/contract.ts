@@ -258,6 +258,34 @@ export interface InteriorRoomInput {
 export type InteriorRenderLayer = 'opaque' | 'cutout' | 'emissive' | 'translucent';
 
 export interface SubVoxelBoxIR {
+  readonly collides: boolean;
+  readonly contactShade: boolean;
+  readonly lightSource: boolean;
+  readonly fixture?:
+    | 'deck'
+    | 'platform'
+    | 'edge'
+    | 'grate'
+    | 'rail'
+    | 'truss'
+    | 'pillar'
+    | 'divider'
+    | 'door'
+    | 'recess'
+    | 'inset'
+    | 'trim'
+    | 'overhead'
+    | 'mounted'
+    | 'rack'
+    | 'ledge'
+    | 'suspended'
+    | 'cover'
+    | 'curtain'
+    | 'fabric'
+    | 'pane'
+    | 'detail'
+    | 'story';
+  readonly clutter?: { readonly surface: string; readonly item: string };
   readonly id: string;
   readonly from_16: Vec3;
   readonly to_16: Vec3;

@@ -3,15 +3,26 @@ import { toBoxes, type BoxRow, type LocalBoxDraft, type StyleMaterials } from '.
 const fireplaceMantelRows = (w16: number, mat: StyleMaterials): BoxRow[] => [
   ['corbel_l', 0.4, 19.5, 2.2, 3.8, 22.0, 4.2, mat.trim],
   ['corbel_r', w16 - 3.8, 19.5, 2.2, w16 - 0.4, 22.0, 4.2, mat.trim],
-  ['kettle_arm', 4.0, 17.5, 6.8, w16 * 0.5 + 0.8, 18.3, 7.6, mat.metal],
-  ['kettle_body', w16 * 0.5 - 2.0, 12.2, 5.4, w16 * 0.5 + 2.0, 15.8, 9.4, mat.metal],
+  [['kettle_arm', 'detail'], 4.0, 17.5, 6.8, w16 * 0.5 + 0.8, 18.3, 7.6, mat.metal],
+  [['kettle_body', 'detail'], w16 * 0.5 - 2.0, 12.2, 5.4, w16 * 0.5 + 2.0, 15.8, 9.4, mat.metal],
   ['mantle', 0, 22, 1.6, w16, 25, 16, mat.wood],
-  ['mantle_trim', 0.5, 21.4, 2.2, w16 - 0.5, 22, 3.2, mat.metal],
-  ['mantle_cand_l', 1.4, 25.0, 2.6, 2.8, 27.4, 4.0, 'gold_block'],
-  ['mantle_fl_l', 1.7, 27.4, 2.9, 2.5, 28.5, 3.7, 'hearth_ember', 'emissive', mat.emberCoreColor],
-  ['mantle_cand_r', w16 - 2.8, 25.0, 2.6, w16 - 1.4, 27.4, 4.0, 'gold_block'],
+  [['mantle_trim', 'detail'], 0.5, 21.4, 2.2, w16 - 0.5, 22, 3.2, mat.metal],
+  [['mantle_cand_l', 'detail'], 1.4, 25.0, 2.6, 2.8, 27.4, 4.0, 'gold_block'],
   [
-    'mantle_fl_r',
+    ['mantle_fl_l', 'detail'],
+    1.7,
+    27.4,
+    2.9,
+    2.5,
+    28.5,
+    3.7,
+    'hearth_ember',
+    'emissive',
+    mat.emberCoreColor,
+  ],
+  [['mantle_cand_r', 'detail'], w16 - 2.8, 25.0, 2.6, w16 - 1.4, 27.4, 4.0, 'gold_block'],
+  [
+    ['mantle_fl_r', 'detail'],
     w16 - 2.5,
     27.4,
     2.9,
@@ -30,12 +41,12 @@ const fireplaceMantelRows = (w16: number, mat: StyleMaterials): BoxRow[] => [
 export const buildFireplaceBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] => {
   const [st, mt, dw] = [mat.stone, mat.metal, mat.darkWood];
   return toBoxes([
-    ['hearth', 0, 0, 0, w16, 2.2, 16, st],
-    ['hearth_lip', 1.2, 2.2, 1.0, w16 - 1.2, 3.2, 15.0, st],
+    [['hearth', 'caster'], 0, 0, 0, w16, 2.2, 16, st],
+    [['hearth_lip', 'caster'], 1.2, 2.2, 1.0, w16 - 1.2, 3.2, 15.0, st],
     ['kerb_l', 0.4, 2.2, 0.8, 2.0, 3.6, 4.2, st],
     ['kerb_r', w16 - 2.0, 2.2, 0.8, w16 - 0.4, 3.6, 4.2, st],
-    ['jamb_l', 0, 3.2, 4, 4, 22, 16, st],
-    ['jamb_r', w16 - 4, 3.2, 4, w16, 22, 16, st],
+    [['jamb_l', 'caster'], 0, 3.2, 4, 4, 22, 16, st],
+    [['jamb_r', 'caster'], w16 - 4, 3.2, 4, w16, 22, 16, st],
     ['fireback', 4, 3.2, 12.2, w16 - 4, 22, 16, dw],
     ['fireback_rib', 5, 6.0, 11.5, w16 - 5, 19.0, 12.2, st],
     ['andiron_l', 4.6, 3.2, 5.0, 5.6, 5.4, 10.8, mt],
@@ -68,7 +79,7 @@ export const buildCookingStoveBoxes = (
 ): readonly LocalBoxDraft[] => {
   const [st, mt, dw] = [mat.stone, mat.metal, mat.darkWood];
   return toBoxes([
-    ['hearth_base', 0.4, 0, 1.0, w16 - 0.4, 3.0, 15.6, st],
+    [['hearth_base', 'caster'], 0.4, 0, 1.0, w16 - 0.4, 3.0, 15.6, st],
     ['side_l', 0.6, 3.0, 1.4, 3.8, 14.5, 15.4, st],
     ['side_r', w16 - 3.8, 3.0, 1.4, w16 - 0.6, 14.5, 15.4, st],
     ['back_wall', 3.8, 3.0, 11.8, w16 - 3.8, 14.5, 15.4, st],
@@ -88,8 +99,8 @@ export const buildCookingStoveBoxes = (
     ],
     ['iron_grate', 3.4, 12.6, 2.2, w16 - 3.4, 13.6, 12.2, mt],
     ['cook_top', 0.2, 13.6, 1.0, w16 - 0.2, 15.2, 15.6, mt],
-    ['kettle_body', 4.2, 15.2, 4.6, 9.2, 19.4, 9.6, mt],
-    ['kettle_lid', 4.8, 19.4, 5.2, 8.6, 20.4, 9.0, 'copper_block'],
+    [['kettle_body', 'detail'], 4.2, 15.2, 4.6, 9.2, 19.4, 9.6, mt],
+    [['kettle_lid', 'detail'], 4.8, 19.4, 5.2, 8.6, 20.4, 9.0, 'copper_block'],
     ['pan_base', w16 - 8.2, 15.2, 5.2, w16 - 4.0, 16.8, 9.4, 'copper_block'],
     ['herb_hang', 1.4, 18.2, 9.2, 3.4, 22.6, 11.2, 'leaves'],
     ['flue_hood', 2.0, 23.0, 6.0, w16 - 2.0, 29.0, 15.6, st],
@@ -118,11 +129,11 @@ export const buildPotRackBoxes = (
 
 export const buildWashstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
-    ['leg_fl', 1.6, 0, 2.2, 3.0, 11.4, 3.6, mat.darkWood],
-    ['leg_fr', 13.0, 0, 2.2, 14.4, 11.4, 3.6, mat.darkWood],
-    ['leg_bl', 1.6, 0, 13.2, 3.0, 11.4, 14.6, mat.darkWood],
-    ['leg_br', 13.0, 0, 13.2, 14.4, 11.4, 14.6, mat.darkWood],
-    ['lower_shelf', 2.4, 3.2, 2.8, 13.6, 4.2, 14.0, mat.wood],
+    [['leg_fl', 'caster'], 1.6, 0, 2.2, 3.0, 11.4, 3.6, mat.darkWood],
+    [['leg_fr', 'caster'], 13.0, 0, 2.2, 14.4, 11.4, 3.6, mat.darkWood],
+    [['leg_bl', 'caster'], 1.6, 0, 13.2, 3.0, 11.4, 14.6, mat.darkWood],
+    [['leg_br', 'caster'], 13.0, 0, 13.2, 14.4, 11.4, 14.6, mat.darkWood],
+    [['lower_shelf', 'caster'], 2.4, 3.2, 2.8, 13.6, 4.2, 14.0, mat.wood],
     ['towel_fold', 3.6, 4.2, 4.2, 9.2, 5.8, 9.8, 'plaster_cream'],
     ['top', 1.0, 11.4, 1.6, 15.0, 12.6, 15.2, mat.trim],
     ['splash_back', 1.2, 12.6, 14.0, 14.8, 17.8, 15.2, mat.wood],
@@ -138,8 +149,8 @@ export const buildLoomBoxes = (w16: number, mat: StyleMaterials): readonly Local
     ['foot_r', w16 - 3.0, 0, 2.0, w16 - 1.0, 2.0, 14.0, mat.darkWood],
     ['post_l', 1.2, 2.0, 6.8, 2.8, 25.5, 8.8, mat.trim],
     ['post_r', w16 - 2.8, 2.0, 6.8, w16 - 1.2, 25.5, 8.8, mat.trim],
-    ['top_beam', 0.8, 24.5, 6.4, w16 - 0.8, 26.6, 9.2, mat.darkWood],
-    ['mid_beam', 2.8, 10.0, 6.6, w16 - 2.8, 11.6, 9.0, mat.wood],
+    [['top_beam', 'caster'], 0.8, 24.5, 6.4, w16 - 0.8, 26.6, 9.2, mat.darkWood],
+    [['mid_beam', 'caster'], 2.8, 10.0, 6.6, w16 - 2.8, 11.6, 9.0, mat.wood],
     ['cloth_woven', 3.2, 11.6, 7.2, w16 - 3.2, 18.4, 8.4, mat.fabric],
     ['warp_threads', 3.4, 18.4, 7.5, w16 - 3.4, 24.5, 8.1, 'plaster_cream'],
     ['shuttle', 4.4, 18.2, 6.2, 9.6, 19.2, 7.2, mat.accent],
@@ -149,8 +160,8 @@ export const buildLoomBoxes = (w16: number, mat: StyleMaterials): readonly Local
 
 export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
-    ['cradle_l', 1.2, 0, 2.2, 2.4, 9.6, 13.8, mat.metal],
-    ['cradle_r', 13.6, 0, 2.2, 14.8, 9.6, 13.8, mat.metal],
+    [['cradle_l', 'caster'], 1.2, 0, 2.2, 2.4, 9.6, 13.8, mat.metal],
+    [['cradle_r', 'caster'], 13.6, 0, 2.2, 14.8, 9.6, 13.8, mat.metal],
     ['log_r1a', 2.4, 0.6, 2.6, 6.4, 3.6, 13.2, mat.darkWood],
     ['log_r1b', 6.4, 0.6, 3.0, 10.2, 3.6, 13.6, mat.wood],
     ['log_r1c', 10.2, 0.6, 2.4, 13.6, 3.6, 13.0, mat.darkWood],
@@ -162,23 +173,23 @@ export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[
 
 export const buildGrainSacksBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
-    ['sack_a_base', 1.4, 0, 2.2, 8.4, 8.2, 9.2, 'plaster_cream'],
-    ['sack_a_neck', 3.4, 8.2, 4.2, 6.4, 10.2, 7.2, 'oak_planks'],
-    ['sack_a_tie', 3.2, 8.0, 4.0, 6.6, 8.8, 7.4, mat.darkWood],
-    ['sack_b_base', 7.8, 0, 5.4, 14.4, 7.4, 12.6, 'oak_planks'],
-    ['sack_b_neck', 9.8, 7.4, 7.4, 12.4, 9.2, 10.2, 'plaster_cream'],
-    ['sack_c_lean', 2.2, 0, 8.8, 8.8, 5.6, 14.4, 'plaster_cream'],
+    [['sack_a_base', 'caster'], 1.4, 0, 2.2, 8.4, 8.2, 9.2, 'plaster_cream'],
+    [['sack_a_neck', 'caster'], 3.4, 8.2, 4.2, 6.4, 10.2, 7.2, 'oak_planks'],
+    [['sack_a_tie', 'caster'], 3.2, 8.0, 4.0, 6.6, 8.8, 7.4, mat.darkWood],
+    [['sack_b_base', 'caster'], 7.8, 0, 5.4, 14.4, 7.4, 12.6, 'oak_planks'],
+    [['sack_b_neck', 'caster'], 9.8, 7.4, 7.4, 12.4, 9.2, 10.2, 'plaster_cream'],
+    [['sack_c_lean', 'caster'], 2.2, 0, 8.8, 8.8, 5.6, 14.4, 'plaster_cream'],
     ['scoop', 9.4, 0, 2.2, 12.6, 1.8, 4.4, mat.wood],
   ]);
 
 export const buildLinenBasketBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
-    ['basket_base', 3.2, 0, 3.2, 12.8, 1.4, 12.8, mat.darkWood],
-    ['basket_w', 2.8, 1.4, 2.8, 4.0, 9.4, 13.2, mat.wood],
-    ['basket_e', 12.0, 1.4, 2.8, 13.2, 9.4, 13.2, mat.wood],
-    ['basket_n', 4.0, 1.4, 2.8, 12.0, 9.4, 4.0, mat.wood],
-    ['basket_s', 4.0, 1.4, 12.0, 12.0, 9.4, 13.2, mat.wood],
-    ['basket_rim', 2.5, 9.2, 2.5, 13.5, 10.2, 13.5, mat.trim],
+    [['basket_base', 'caster'], 3.2, 0, 3.2, 12.8, 1.4, 12.8, mat.darkWood],
+    [['basket_w', 'caster'], 2.8, 1.4, 2.8, 4.0, 9.4, 13.2, mat.wood],
+    [['basket_e', 'caster'], 12.0, 1.4, 2.8, 13.2, 9.4, 13.2, mat.wood],
+    [['basket_n', 'caster'], 4.0, 1.4, 2.8, 12.0, 9.4, 4.0, mat.wood],
+    [['basket_s', 'caster'], 4.0, 1.4, 12.0, 12.0, 9.4, 13.2, mat.wood],
+    [['basket_rim', 'caster'], 2.5, 9.2, 2.5, 13.5, 10.2, 13.5, mat.trim],
     ['cloth_lo', 4.0, 1.4, 4.0, 12.0, 8.8, 12.0, 'plaster_cream'],
     ['cloth_top', 4.6, 8.8, 4.8, 11.2, 11.4, 10.8, mat.fabric],
     ['cloth_drape', 5.4, 7.2, 12.6, 9.8, 10.6, 14.0, 'plaster_white'],
@@ -228,18 +239,29 @@ export const buildAnvilBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =
   toBoxes([
     ['stump', 3.2, 0, 3.2, 12.8, 7.6, 12.8, mat.darkWood],
     ['stump_hoop', 3.0, 5.2, 3.0, 13.0, 6.4, 13.0, mat.metal],
-    ['anvil_foot', 3.6, 7.6, 4.4, 12.4, 9.6, 11.6, mat.metal],
-    ['anvil_waist', 5.2, 9.6, 5.4, 10.8, 12.2, 10.6, mat.metal],
-    ['anvil_face', 2.2, 12.2, 4.2, 12.8, 15.0, 11.8, mat.metal],
-    ['anvil_horn', 12.8, 12.8, 6.2, 15.6, 14.8, 9.8, mat.metal],
+    [['anvil_foot', 'caster'], 3.6, 7.6, 4.4, 12.4, 9.6, 11.6, mat.metal],
+    [['anvil_waist', 'caster'], 5.2, 9.6, 5.4, 10.8, 12.2, 10.6, mat.metal],
+    [['anvil_face', 'caster'], 2.2, 12.2, 4.2, 12.8, 15.0, 11.8, mat.metal],
+    [['anvil_horn', 'caster'], 12.8, 12.8, 6.2, 15.6, 14.8, 9.8, mat.metal],
     ['hammer', 4.6, 15.0, 5.8, 9.2, 16.2, 7.2, mat.wood],
-    ['hot_ingot', 8.8, 15.0, 8.2, 12.0, 16.0, 10.0, 'hearth_ember', 'emissive', mat.emberColor],
+    [
+      ['hot_ingot', 'detail'],
+      8.8,
+      15.0,
+      8.2,
+      12.0,
+      16.0,
+      10.0,
+      'hearth_ember',
+      'emissive',
+      mat.emberColor,
+    ],
   ]);
 
 export const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
-    ['leg_l', 2.0, 0, 4.2, 3.8, 7.0, 11.8, mat.darkWood],
-    ['leg_r', w16 - 3.8, 0, 4.2, w16 - 2.0, 7.0, 11.8, mat.darkWood],
+    [['leg_l', 'caster'], 2.0, 0, 4.2, 3.8, 7.0, 11.8, mat.darkWood],
+    [['leg_r', 'caster'], w16 - 3.8, 0, 4.2, w16 - 2.0, 7.0, 11.8, mat.darkWood],
     ['stretcher', 3.8, 2.4, 7.2, w16 - 3.8, 3.8, 8.8, mat.darkWood],
     ['seat', 0.8, 7.0, 3.2, w16 - 0.8, 8.6, 12.8, mat.wood],
     ['seat_trim', 0.6, 7.2, 3.0, w16 - 0.6, 8.2, 3.4, mat.trim],

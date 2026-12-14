@@ -31,7 +31,17 @@ const box = (
   tile_id: string,
   layer: SubVoxelBoxIR['layer'] = 'opaque',
   extra?: Partial<SubVoxelBoxIR>,
-): SubVoxelBoxIR => ({ id, from_16, to_16, tile_id, layer, ...extra });
+): SubVoxelBoxIR => ({
+  id,
+  from_16,
+  to_16,
+  tile_id,
+  layer,
+  collides: true,
+  lightSource: layer === 'emissive',
+  contactShade: false,
+  ...extra,
+});
 
 const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInput => ({
   room_id: 'taproom',
@@ -101,7 +111,11 @@ const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInpu
 
 const makeTavernIr = (): InteriorSubVoxelIR => {
   const ob = (id: string, f: IntVec3, t: IntVec3, tl: string, tag: string, contact_ao?: number) =>
-    box(id, f, t, tl, 'opaque', { semantic_tag: tag, ...(contact_ao ? { contact_ao } : {}) });
+    box(id, f, t, tl, 'opaque', {
+      semantic_tag: tag,
+      contactShade: contact_ao !== undefined,
+      ...(contact_ao ? { contact_ao } : {}),
+    });
   const boxes: SubVoxelBoxIR[] = [];
   for (let z = 0; z <= 9; z += 1) {
     for (let x = 0; x <= 9; x += 1) {
@@ -164,6 +178,7 @@ const testSubVoxelContactAoOnly = (): void => {
   const mkCst = (deg: number) =>
     box('tb', [32, 16, 48], [80, 32, 64], 'oak_planks', 'opaque', {
       semantic_tag: 'furniture_table',
+      contactShade: true,
       rotation_y_deg: deg,
       pivot_16: [56, 16, 56],
     });
@@ -183,6 +198,7 @@ const testRotatedCasterContactAoBounds = (): void => {
   const tb = (x0: number, z0: number, x1: number, z1: number, piv?: IntVec3, deg?: number) =>
     box('tb', [x0, 16, z0], [x1, 32, z1], 'oak_planks', 'opaque', {
       semantic_tag: 'furniture_table',
+      contactShade: true,
       ...(piv ? { pivot_16: piv, rotation_y_deg: deg } : {}),
     });
   const check90 = (r: SubVoxelBoxIR, rot: SubVoxelBoxIR, aabb: SubVoxelBoxIR, maxTop: number) => {
@@ -388,6 +404,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const lowSoffit = withAuditBoxes(passInput, [
     ...ir.boxes,
     box('low_mez', [64, 44, 128], [96, 48, 144], 'oak_planks', 'opaque', {
+      fixture: 'deck',
       semantic_tag: 'volume_mezzanine',
     }),
   ]);

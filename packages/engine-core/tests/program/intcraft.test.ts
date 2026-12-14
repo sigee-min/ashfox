@@ -28,7 +28,7 @@ import { solveInteriorLayout } from '../../src/compiler/structure/interior/solve
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
-import { solidsOf } from '../support/interior';
+import { solidsOf, solidBoxFlags } from '../support/interior';
 
 const RUSTIC: StyleDna = {
   arch: 'rustic',
@@ -156,6 +156,7 @@ const testUnifiedOcclusion = (): void => {
         id: 'floor_near',
         from_16: [16, 16, 16],
         to_16: [32, 16.5, 32],
+        ...solidBoxFlags,
         tile_id: 'oak_planks',
         layer: 'opaque',
         semantic_tag: 'floor_plank',
@@ -164,6 +165,7 @@ const testUnifiedOcclusion = (): void => {
         id: 'floor_far',
         from_16: [80, 16, 80],
         to_16: [96, 16.5, 96],
+        ...solidBoxFlags,
         tile_id: 'oak_planks',
         layer: 'opaque',
         semantic_tag: 'floor_plank',
@@ -172,8 +174,10 @@ const testUnifiedOcclusion = (): void => {
         id: 'cabinet_caster',
         from_16: [16, 16, 16],
         to_16: [32, 40, 26],
+        ...solidBoxFlags,
         tile_id: 'dark_oak_planks',
         layer: 'opaque',
+        contactShade: true,
         semantic_tag: 'cabinet',
       },
     ],
@@ -182,6 +186,11 @@ const testUnifiedOcclusion = (): void => {
   // Make far cell sunlit (sky = 255), near cell enclosed (sky = 0).
   for (let y = 0; y < 4; y += 1) sky[(y * 8 + 5) * 8 + 5] = 255;
   const aoMap = bakeSubVoxelContactAo(ir, 0.45, { size: [8, 4, 8], sky });
+  const renamed = ir.boxes.map((b) => ({ ...b, semantic_tag: 'neon' }));
+  assert.deepEqual(
+    bakeSubVoxelContactAo({ ...ir, boxes: renamed }, 0.45, { size: [8, 4, 8], sky }),
+    aoMap,
+  );
   const nearMin = Math.min(...aoMap.get('floor_near')!);
   const farMax = Math.max(...aoMap.get('floor_far')!);
   assert.ok(

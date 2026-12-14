@@ -61,7 +61,7 @@ const emitSconce = (
 ): void => {
   const [u0, lampColor] = [u * U, moodEmissivePalette(dna.mood).lamp];
   const id = `ws_${wc.wall}_${u}`;
-  out.push(
+  const parts = [
     strip(`${id}_bp`, wc, [u0 + 6.5, u0 + 9.5, fy + 33, fy + 40, 0.9], p[4], 'wall_sconce'),
     strip(
       `${id}_arm`,
@@ -86,7 +86,8 @@ const emitSconce = (
       'iron_flue',
       'wall_sconce',
     ),
-  );
+  ];
+  for (const part of parts) out.push({ ...part, contactShade: false });
 };
 
 const emitFocalTapestry = (
@@ -433,5 +434,5 @@ export const emitWallDecor = (
   for (const wc of walls) {
     placeWallFocalAndFlanks(wc, input, props, profile, p, wallSkipCells, out);
   }
-  return out;
+  return out.map((box) => ({ ...box, fixture: 'mounted' }));
 };

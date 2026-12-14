@@ -31,7 +31,7 @@ import { resolveStructureUnitDesigns } from '../../src/compiler/structure/design
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
-import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
+import { snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
@@ -228,6 +228,7 @@ const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   id: `beam_${x}_${z}`,
   from_16: [x * 16, 16 + bottom16, z * 16],
   to_16: [(x + 1) * 16, 80, (z + 1) * 16],
+  ...solidBoxFlags,
   tile_id: 'oak_planks',
   layer: 'opaque',
   semantic_tag: 'ceiling_beam',

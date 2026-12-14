@@ -126,6 +126,7 @@ export const signedSeed = (seed: number, salt: string): number => hashSeed01(see
 
 export interface LocalBoxDraft {
   readonly tag: string;
+  readonly part?: 'detail' | 'caster' | 'relief';
   readonly from: Vec3;
   readonly to: Vec3;
   readonly tile: string;
@@ -140,7 +141,7 @@ export interface LocalPropGeometry {
 }
 
 export const box16 = (
-  tag: string,
+  name: string | readonly [string, NonNullable<LocalBoxDraft['part']>],
   x0: number,
   y0: number,
   z0: number,
@@ -151,7 +152,7 @@ export const box16 = (
   layer: InteriorRenderLayer = 'opaque',
   colorTint?: string,
 ): LocalBoxDraft => ({
-  tag,
+  ...(typeof name === 'string' ? { tag: name } : { tag: name[0], part: name[1] }),
   from: [x0, y0, z0],
   to: [x1, y1, z1],
   tile,
@@ -169,19 +170,6 @@ const rotatePt = ([x, y, z]: Vec3, w16: number, d16: number, facing: CardinalFac
   if (facing === 'west') return [z, y, w16 - x];
   return [x, y, z];
 };
-
-const MICRO_DETAIL_PREFIXES = [
-  'bottle_',
-  'hoop_',
-  'mantle_',
-  'kettle_',
-  'hot_',
-  'spigot',
-  'mid_rail',
-  'handle_',
-] as const;
-const isMicroDetailTag = (tag: string): boolean =>
-  MICRO_DETAIL_PREFIXES.some((p) => tag.startsWith(p));
 
 const resolveBoxPivot16 = (
   origin16: Vec3,
@@ -266,16 +254,21 @@ export const finalizeLocalBoxes = (
 ): readonly SubVoxelBoxIR[] => {
   const rotation = propBoxRotation16(resolveBoxPivot16(origin16, w16, d16, facing), rotationYDeg);
   return drafts.map((b, idx) => {
+    const detail = b.part === 'detail' || b.part === 'relief';
     const bounds = orientLocalBox16(b.from, b.to, origin16, w16, d16, facing);
     return {
       id: `${id}:${b.tag}:${idx}`,
       ...bounds,
+      collides: !detail,
+      contactShade: b.part === 'caster' || b.part === 'relief' || bounds.from_16[1] === origin16[1],
+      lightSource: b.layer === 'emissive',
+      ...(detail ? { fixture: 'detail' as const } : {}),
       tile_id: b.tile,
       layer: b.layer ?? 'opaque',
       ...(b.colorTint ? { color_tint: b.colorTint } : {}),
       ...rotation,
       ...(bounds.from_16[1] === origin16[1] ? { contact_ao: 0.7 } : {}),
-      semantic_tag: isMicroDetailTag(b.tag) ? `clutter:${b.tag}` : `prop:${b.tag}`,
+      semantic_tag: detail ? `clutter:${b.tag}` : `prop:${b.tag}`,
       ...(zoneId ? { zone_id: zoneId } : {}),
     };
   });
@@ -317,9 +310,18 @@ const tableCornerRows = (
     if (!place) continue;
     rows.push(
       ['foot', lx + 0.15, 0, lz + 0.15, lx + legW - 0.15, 1.1, lz + legW - 0.15, metal],
-      ['leg', lx + 0.1, 1.1, lz + 0.1, lx + legW - 0.1, taperY, lz + legW - 0.1, legTile],
       [
-        'leg_taper',
+        ['leg', 'caster'],
+        lx + 0.1,
+        1.1,
+        lz + 0.1,
+        lx + legW - 0.1,
+        taperY,
+        lz + legW - 0.1,
+        legTile,
+      ],
+      [
+        ['leg_taper', 'caster'],
         lx - 0.15,
         taperY,
         lz - 0.15,
@@ -420,8 +422,8 @@ export const buildCounterBoxes = (
     ['body', 0.8, 2, 1.8, w16 - 0.8, 12.2, 15.2, mat.darkWood],
     ['panel_l', 1.0, 2.2, 1.1, 2.6, 12.0, 1.8, mat.trim],
     ['panel_r', w16 - 2.6, 2.2, 1.1, w16 - 1.0, 12.0, 1.8, mat.trim],
-    ['handle_l', 4.0, 9.2, 0.9, 6.8, 10.0, 1.8, mat.metal],
-    ['handle_r', w16 - 6.8, 9.2, 0.9, w16 - 4.0, 10.0, 1.8, mat.metal],
+    [['handle_l', 'detail'], 4.0, 9.2, 0.9, 6.8, 10.0, 1.8, mat.metal],
+    [['handle_r', 'detail'], w16 - 6.8, 9.2, 0.9, w16 - 4.0, 10.0, 1.8, mat.metal],
     ['top', 0, 12.2, 0, w16, 14, 16, mat.wood],
   ];
   if (isL && d16 > 16) {

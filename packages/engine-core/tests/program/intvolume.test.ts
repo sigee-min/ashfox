@@ -19,7 +19,7 @@ import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior
 import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/roomMask';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
-import { shellOf, solveRoom } from '../support/interior';
+import { shellOf, solveRoom, lampFlags } from '../support/interior';
 const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRyokanRoom = (): InteriorRoomInput => ({
   room_id: 'main_tatami',
@@ -255,6 +255,7 @@ const testVanillaNbtLoweringInvariants = (): void => {
         id: 'float_lamp',
         from_16: [96, 48, 96],
         to_16: [104, 56, 104],
+        ...lampFlags,
         tile_id: 'lantern',
         layer: 'emissive',
       },
@@ -262,6 +263,7 @@ const testVanillaNbtLoweringInvariants = (): void => {
         id: 'door_blocker',
         from_16: [48, 16, 160],
         to_16: [64, 32, 176],
+        ...lampFlags,
         tile_id: 'lantern',
         layer: 'emissive',
       },

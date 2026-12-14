@@ -301,7 +301,17 @@ export const compileInteriorProp = (
       spec.zone_id,
     ),
     ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
-  ].map((b) => (definition.tagAll ? { ...b, semantic_tag: spec.kind } : b));
+  ].map((b) =>
+    definition.fixture
+      ? {
+          ...b,
+          fixture: definition.fixture,
+          collides: definition.fixture !== 'cover',
+          contactShade: b.contact_ao !== undefined || definition.fixture === 'ledge',
+          semantic_tag: spec.kind,
+        }
+      : b,
+  );
   const hooks = [
     ...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, draft.surfaceY16),
   ];

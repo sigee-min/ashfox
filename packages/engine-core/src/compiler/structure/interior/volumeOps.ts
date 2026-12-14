@@ -11,6 +11,7 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import {
+  alcoveFixture,
   emitSculptedAltarAlcove,
   emitSculptedFireplaceAlcove,
   resolveProjectedAlcoveSpan,
@@ -50,6 +51,7 @@ const ALCOVE_TILE: Partial<Record<AlcoveKind, readonly [string, SubVoxelBoxIR['l
 
 export const pushBox = (
   c: VolCtx,
+  fixture: NonNullable<SubVoxelBoxIR['fixture']>,
   id: string,
   b: B6,
   tag: string,
@@ -61,6 +63,10 @@ export const pushBox = (
     id,
     from_16: [b[0], b[1], b[2]],
     to_16: [b[3], b[4], b[5]],
+    fixture,
+    collides: fixture !== 'door' && fixture !== 'recess',
+    contactShade: ['truss', 'pillar', 'divider', 'inset', 'recess'].includes(fixture),
+    lightSource: layer === 'emissive',
     tile_id: tile,
     layer,
     semantic_tag: tag,
@@ -80,9 +86,10 @@ export const emitRailing = (
     style === 'iron' || style === 'cable' ? 'iron_flue' : style === 'glass' ? 'glass' : c.tile;
   const layer: SubVoxelBoxIR['layer'] = style === 'glass' ? 'translucent' : 'opaque';
   const top = yBase + 14;
-  pushBox(c, `${id}_t`, [r[0], top - 2, r[1], r[2], top, r[3]], `railing_${style}`);
+  pushBox(c, 'rail', `${id}_t`, [r[0], top - 2, r[1], r[2], top, r[3]], `railing_${style}`);
   pushBox(
     c,
+    'rail',
     `${id}_f`,
     [r[0], yBase + 2, r[1], r[2], top - 2, r[3]],
     `railing_${style}`,
@@ -106,7 +113,7 @@ const emitOpenTrussBay = (
   const half = (s1 - s0) / 2;
   const steps = Math.max(4, Math.round(half / 8));
   const span = (id: string, a: number, b: number, y0: number, y1: number) =>
-    pushBox(c, id, axialBox(!ax, a, y0, u16, b, y1, u16 + thick), `truss_${spec.style}`);
+    pushBox(c, 'truss', id, axialBox(!ax, a, y0, u16, b, y1, u16 + thick), `truss_${spec.style}`);
   span(`tr_${spec.id}_${bayIdx}_t`, s0, s1, baseY, baseY + thick);
   for (let i = 0; i < steps; i += 1) {
     const [t0, t1] = [i / steps, (i + 1) / steps];
@@ -145,7 +152,7 @@ export const emitOpenTruss = (c: VolCtx, spec: OpenTrussVolumeSpec): void => {
     spec.axis === 'x'
       ? [ix0, baseY + ridgeH - thick, mid - 2, ix1, baseY + ridgeH, mid + 2]
       : [mid - 2, baseY + ridgeH - thick, iz0, mid + 2, baseY + ridgeH, iz1];
-  pushBox(c, `tr_${spec.id}_rg`, rg, 'truss_ridge');
+  pushBox(c, 'truss', `tr_${spec.id}_rg`, rg, 'truss_ridge');
 };
 
 interface AlcoveGeometry {
@@ -204,6 +211,7 @@ const emitProjectedNiche = (
 ): void => {
   const ax = frame.alongX;
   const { u0, u1, y0, y1, uMin, uMax, projDepth } = projected;
+  const fixture = alcoveFixture(spec.alcove_kind);
   const tag = `alcove_${spec.alcove_kind}`;
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
   const span = (p0: number, p1: number) => projectInwardSpan(frame, p0, p1);
@@ -212,12 +220,13 @@ const emitProjectedNiche = (
   const [p0, p1] = span(0, 2);
   const [trimU0, trimU1] = [Math.max(uMin, u0 - 1), Math.min(uMax, u1 + 1)];
   const bodyTop = Math.max(y0 + 3, y1 - 3);
-  pushBox(c, `alc_${spec.id}_sl`, axialBox(ax, trimU0, y0, s0, trimU1, y0 + 2, s1), tag, c.tile);
-  pushBox(c, `alc_${spec.id}_jl`, axialBox(ax, u0, y0 + 2, j0, u0 + 2, bodyTop, j1), tag, c.tile);
-  pushBox(c, `alc_${spec.id}_jr`, axialBox(ax, u1 - 2, y0 + 2, j0, u1, bodyTop, j1), tag, c.tile);
+  pushBox(c, fixture, `alc_${spec.id}_sl`, axialBox(ax, trimU0, y0, s0, trimU1, y0 + 2, s1), tag);
+  pushBox(c, fixture, `alc_${spec.id}_jl`, axialBox(ax, u0, y0 + 2, j0, u0 + 2, bodyTop, j1), tag);
+  pushBox(c, fixture, `alc_${spec.id}_jr`, axialBox(ax, u1 - 2, y0 + 2, j0, u1, bodyTop, j1), tag);
   if (u1 - u0 > 4 && bodyTop > y0 + 2) {
     pushBox(
       c,
+      fixture,
       `alc_${spec.id}_bk`,
       axialBox(ax, u0 + 2, y0 + 2, p0, u1 - 2, bodyTop, p1),
       tag,
@@ -226,7 +235,13 @@ const emitProjectedNiche = (
     );
   }
   if (y1 > bodyTop) {
-    pushBox(c, `alc_${spec.id}_lt`, axialBox(ax, trimU0, bodyTop, s0, trimU1, y1, s1), tag, c.tile);
+    pushBox(
+      c,
+      fixture,
+      `alc_${spec.id}_lt`,
+      axialBox(ax, trimU0, bodyTop, s0, trimU1, y1, s1),
+      tag,
+    );
   }
 };
 
@@ -269,10 +284,20 @@ export const emitAlcove = (
   const [d0, d1] = projectInwardSpan(frame, -depth, 0);
   const [bk0, bk1] = projectInwardSpan(frame, -depth, -depth + 2);
   const [bTile, bLayer] = ALCOVE_TILE[spec.alcove_kind] ?? [c.tile, 'opaque'];
+  const fixture = alcoveFixture(spec.alcove_kind);
   const tag = `alcove_${spec.alcove_kind}`;
-  pushBox(c, `alc_${spec.id}_bk`, axialBox(ax, u0, y0, bk0, u1, y1, bk1), tag, bTile, bLayer);
   pushBox(
     c,
+    fixture,
+    `alc_${spec.id}_bk`,
+    axialBox(ax, u0, y0, bk0, u1, y1, bk1),
+    tag,
+    bTile,
+    bLayer,
+  );
+  pushBox(
+    c,
+    fixture,
     `alc_${spec.id}_lt`,
     axialBox(ax, u0 - 2, Math.max(y0, y1 - 3), d0, u1 + 2, y1, d1),
     tag,
@@ -342,6 +367,7 @@ const emitPartitionDoor = (
   if (!doorway.slide) return;
   pushBox(
     c,
+    'door',
     `pt_${spec.id}_s${u}`,
     doorway.slide.leafAt(u),
     `partition_door_${spec.style}`,
@@ -364,6 +390,7 @@ const emitPartitionSolid = (
     if ((u - spec.span_from) % 2 === 0)
       pushBox(
         c,
+        'divider',
         `pt_${spec.id}_c${u}`,
         axialBox(ax, u0 + 5, fy, fx - 2, u0 + 11, cy, fx + 4),
         'partition_colonnade',
@@ -374,6 +401,7 @@ const emitPartitionSolid = (
   const [pTile, pLayer] = PARTITION_STYLE_PROPS[spec.style];
   pushBox(
     c,
+    'divider',
     `pt_${spec.id}_${u}`,
     axialBox(ax, u0, fy, fx, u1, top, fx + 2),
     `partition_${spec.style}`,

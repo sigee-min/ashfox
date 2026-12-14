@@ -91,15 +91,13 @@ const computeClutterMatchRatio = (ir: InteriorSubVoxelIR): number => {
   let total = 0;
   let matched = 0;
   for (const box of ir.boxes) {
-    const tag = box.semantic_tag ?? '';
-    if (!tag.startsWith('clutter:')) continue;
-    total += 1;
-    const parts = tag.split(':');
-    if (parts.length === 3) {
-      const pool = SURFACE_FUNCTION_POOLS[parts[1] as SurfaceFunction];
-      if (pool && (pool as readonly string[]).includes(parts[2]!)) matched += 1;
-    } else {
-      matched += 1;
+    if (box.fixture !== 'detail') continue;
+    total++;
+    if (!box.clutter) matched++;
+    else {
+      const pool: readonly string[] =
+        SURFACE_FUNCTION_POOLS[box.clutter.surface as SurfaceFunction];
+      if (pool.includes(box.clutter.item)) matched++;
     }
   }
   return total === 0 ? 1 : round4(matched / total);

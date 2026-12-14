@@ -9,7 +9,8 @@ import {
 import {
   MAX_STEP_OVER_16,
   isInsideBounds,
-  isNonWalkObstacle,
+  isClearanceObstacle,
+  isRaisedFloor,
   type InteriorBounds,
   type StructuralOccupancy,
 } from './occupancy';
@@ -40,21 +41,10 @@ export const cellIndex = (b: InteriorBounds, x: number, z: number): number =>
   (z - b.z0) * boundsWidth(b) + (x - b.x0);
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
-const FLOOR_SURFACE_TAGS: ReadonlySet<string> = new Set([
-  'volume_platform',
-  'volume_sunken',
-  'volume_mezzanine',
-]);
 const STEP_TOLERANCE_B = MAX_STEP_HEIGHT + 1 / U;
 
 const isWindow = (op: InteriorOpeningSpan): boolean =>
   op.kind === 'window' || op.kind === 'bay_window';
-
-/** Decorative trim is not a clearance obstacle; a raised deck's actual soffit is. */
-const isClearanceObstacle = (box: SubVoxelBoxIR): boolean => {
-  const tag = box.semantic_tag ?? '';
-  return tag === 'volume_mezzanine' || !isNonWalkObstacle(tag);
-};
 
 const hasSpanSupport = (s: ReadonlyOccupiedMap, key: number, y: number): boolean =>
   s.get(key)?.some(({ y0, y1 }) => y >= y0 && y <= y1) ?? false;
@@ -65,7 +55,7 @@ export const collectBoxFloorSupports = (
 ): OccupiedMap => {
   const out: OccupiedMap = new Map();
   for (const box of boxes) {
-    if (!FLOOR_SURFACE_TAGS.has(box.semantic_tag ?? '')) continue;
+    if (!isRaisedFloor(box)) continue;
     const [bx0, bz0, bx1, bz1] = boxCellRange16(box);
     const top = box.to_16[1] / U;
     for (let z = Math.max(b.z0, bz0); z <= Math.min(b.z1, bz1); z += 1)

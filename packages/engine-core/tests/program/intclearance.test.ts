@@ -14,7 +14,7 @@ import { compileInteriorProps } from '../../src/compiler/structure/interior/prop
 import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
-import { shellOf, snapshotOf, solidsOf } from '../support/interior';
+import { shellOf, snapshotOf, solidsOf, solidBoxFlags } from '../support/interior';
 
 const BASE_ROOM: InteriorRoomInput = {
   room_id: 'r',
@@ -39,6 +39,7 @@ const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   id: `beam_${x}_${z}`,
   from_16: [x * 16, 16 + bottom16, z * 16],
   to_16: [(x + 1) * 16, 64, (z + 1) * 16],
+  ...solidBoxFlags,
   tile_id: 'oak_planks',
   layer: 'opaque',
   semantic_tag: 'ceiling_beam',
@@ -81,11 +82,11 @@ const testWindowApertureAndCeilingClearance = (): void => {
     };
     const [dx, dz] = STEP[wall];
     const aboveWindow = beam(x - dx, z - dz, 40);
-    const ceiling: SubVoxelBoxIR = { ...aboveWindow, semantic_tag: 'ceiling_beamed' };
+    const ceiling: SubVoxelBoxIR = { ...aboveWindow, fixture: 'overhead' };
     assert.ok(auditGeometry(room, [ceiling]).circulation.passed, wall);
     const throughAperture = auditGeometry(room, [beam(x, z, 40)]);
     assert.equal(throughAperture.circulation.blocked_opening_count, 1, wall);
-    const furniture = auditGeometry(room, [{ ...aboveWindow, semantic_tag: 'prop' }]);
+    const furniture = auditGeometry(room, [{ ...aboveWindow, semantic_tag: 'ceiling_beam' }]);
     assert.equal(furniture.circulation.blocked_opening_count, 1, wall);
     assert.equal(
       furniture.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed,
@@ -283,6 +284,7 @@ const solidBox = (
   id,
   from_16: [x * 16, fromY16, z * 16],
   to_16: [(x + 1) * 16, toY16, (z + 1) * 16],
+  ...solidBoxFlags,
   tile_id: 'oak_planks',
   layer: 'opaque',
   semantic_tag,

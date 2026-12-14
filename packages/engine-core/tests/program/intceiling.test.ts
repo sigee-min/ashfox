@@ -1,3 +1,4 @@
+import { frozenGeometry } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
@@ -240,7 +241,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const digest = (interiors: unknown): string =>
     crypto
       .createHash('sha256')
-      .update(JSON.stringify(interiors ?? []))
+      .update(JSON.stringify(interiors ?? [], frozenGeometry))
       .digest('hex');
 
   let roomCount = 0;
@@ -295,8 +296,8 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     altUnits.set(entryKey, parseStructureSource(withExplicitFull, entryKey));
     const altProd = compileStructureUnits(testStructureCatalog, entryKey, altUnits, {}, rel);
     assert.equal(
-      digest(altProd.grid.interiors),
-      digest(prod.grid.interiors),
+      JSON.stringify(altProd.grid.interiors),
+      JSON.stringify(prod.grid.interiors),
       `${relFile} must compile identically with omitted vs explicit ceiling_finish = full`,
     );
   }

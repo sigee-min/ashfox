@@ -19,7 +19,7 @@ import type {
   InteriorRoomInput,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import { solveRoom } from '../support/interior';
+import { solveRoom, solidBoxFlags } from '../support/interior';
 
 const routingRoom: StructureRoomMeta = {
   name: 'routing',
@@ -462,9 +462,9 @@ const testRoomPleatedCurtainAccumulation = (): void => {
     id: 'shell_marker',
     from_16: [0, 0, 0],
     to_16: [16, 16, 16],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
-    semantic_tag: 'shell:marker',
   };
   const solved = solveRoom(room, [shellMarker]);
   const boxesPerCurtain = 3 + splitPanels * (2 + 4 * pleats);

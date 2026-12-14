@@ -4,6 +4,7 @@ import type { BoxRow, StyleMaterials } from './propsGeo';
 interface ClutterItemDescriptor {
   readonly size: readonly [number, number];
   readonly emissive: boolean;
+  readonly contactShade?: true;
   readonly rows: (mat: StyleMaterials) => readonly BoxRow[];
 }
 
@@ -181,12 +182,15 @@ export const CLUTTER_ITEMS: Readonly<Record<ClutterKind, ClutterItemDescriptor>>
     ['pot', 0.2, 0, 0.2, 2.4, 1.7, 2.4, 'smooth_stone'],
     ['plant', 0.5, 1.7, 0.5, 2.1, 3.2, 2.1, 'leaves'],
   ]),
-  table_lamp: item(2.8, 2.8, true, (m) => [
-    ['base', 0.4, 0, 0.4, 2.4, 0.6, 2.4, m.metal],
-    ['stem', 1.1, 0.6, 1.1, 1.7, 2.4, 1.7, m.metal],
-    ['shade', 0.3, 2.4, 0.3, 2.5, 4.1, 2.5, 'stained_glass', 'emissive', m.emissiveColor],
-    ['cap', 0.5, 4.1, 0.5, 2.3, 4.5, 2.3, m.metal],
-  ]),
+  table_lamp: {
+    contactShade: true,
+    ...item(2.8, 2.8, true, (m) => [
+      ['base', 0.4, 0, 0.4, 2.4, 0.6, 2.4, m.metal],
+      ['stem', 1.1, 0.6, 1.1, 1.7, 2.4, 1.7, m.metal],
+      ['shade', 0.3, 2.4, 0.3, 2.5, 4.1, 2.5, 'stained_glass', 'emissive', m.emissiveColor],
+      ['cap', 0.5, 4.1, 0.5, 2.3, 4.5, 2.3, m.metal],
+    ]),
+  },
   photo_stand: item(2.8, 1.8, false, (m) => [
     ['easel', 0.4, 0, 0.2, 2.4, 0.5, 1.6, m.darkWood],
     ['frame', 0.3, 0.5, 0.6, 2.5, 3.1, 1.2, m.metal],

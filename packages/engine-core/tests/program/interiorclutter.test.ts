@@ -15,7 +15,7 @@ import { compileInteriorProps } from '../../src/compiler/structure/interior/prop
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
 
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
-import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
+import { shellOf, snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
 
 const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRoom = (
@@ -398,6 +398,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       id: 'floating_cup',
       from_16: [80, 40, 80],
       to_16: [83, 43, 83],
+      ...solidBoxFlags,
       tile_id: 'terracotta',
       layer: 'opaque',
       semantic_tag: 'clutter:ceramic_pitcher',

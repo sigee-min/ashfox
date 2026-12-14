@@ -31,9 +31,10 @@ const pushMaskedBox = (
   tile: string,
   tag: string,
   stairHeadroomCells: ReadonlySet<number>,
+  pilaster = false,
 ): void => {
   if (!boundsOverlapHeadroom(bounds, stairHeadroomCells)) {
-    out.push(subvoxelBox(id, bounds, tile, tag));
+    out.push({ ...subvoxelBox(id, bounds, tile, tag), fixture: pilaster ? 'trim' : 'overhead' });
   }
 };
 
@@ -51,7 +52,7 @@ const pushClippedSpan = (
   const [spanLo, spanHi] = alongX ? [bounds[0], bounds[3]] : [bounds[2], bounds[5]];
   if (spanHi <= spanLo) return;
   if (stairHeadroomCells.size === 0) {
-    out.push(subvoxelBox(id, bounds, tile, tag, layer, tint));
+    out.push({ ...subvoxelBox(id, bounds, tile, tag, layer, tint), fixture: 'overhead' });
     return;
   }
   const u0 = Math.floor(spanLo / U);
@@ -71,7 +72,10 @@ const pushClippedSpan = (
       const b: BoxBounds6 = alongX
         ? [lo, bounds[1], bounds[2], hi, bounds[4], bounds[5]]
         : [bounds[0], bounds[1], lo, bounds[3], bounds[4], hi];
-      out.push(subvoxelBox(`${id}_${runStart}`, b, tile, tag, layer, tint));
+      out.push({
+        ...subvoxelBox(`${id}_${runStart}`, b, tile, tag, layer, tint),
+        fixture: 'overhead',
+      });
       runStart = null;
     }
   }
@@ -99,7 +103,7 @@ const emitBeamCorbels = (
     o1: number,
   ): BoxBounds6 => (ax ? [u0, y0, o0, u1, y1, o1] : [o0, y0, u0, o1, y1, u1]);
   const [a0, b1] = ax ? [ix0, ix1] : [iz0, iz1];
-  const specs: readonly (readonly [string, BoxBounds6, string])[] = [
+  const specs: readonly (readonly [string, BoxBounds6, string, boolean?])[] = [
     [`cl_cb_a_${u}`, box(a0, a0 + 3.2, kneeY - 2.6, kneeY, b0 + 0.6, b0 + 3.4), 'ceiling_beamed'],
     [
       `cl_kb_a_${u}`,
@@ -110,6 +114,7 @@ const emitBeamCorbels = (
       `cl_pl_a_${u}`,
       box(a0, a0 + 1.1, fy + 4.0, kneeY - 5.4, b0 + 1.0, b0 + 3.0),
       'corner_post_pilaster',
+      true,
     ],
     [`cl_cb_b_${u}`, box(b1 - 3.2, b1, kneeY - 2.6, kneeY, b0 + 0.6, b0 + 3.4), 'ceiling_beamed'],
     [
@@ -121,10 +126,11 @@ const emitBeamCorbels = (
       `cl_pl_b_${u}`,
       box(b1 - 1.1, b1, fy + 4.0, kneeY - 5.4, b0 + 1.0, b0 + 3.0),
       'corner_post_pilaster',
+      true,
     ],
   ];
-  for (const [id, bounds, tag] of specs) {
-    pushMaskedBox(out, id, bounds, p[2], tag, stairHeadroomCells);
+  for (const [id, bounds, tag, pilaster] of specs) {
+    pushMaskedBox(out, id, bounds, p[2], tag, stairHeadroomCells, pilaster);
   }
 };
 
@@ -353,7 +359,12 @@ const emitCeilingSkin = (
   stairHeadroomCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   if (stairHeadroomCells.size === 0) {
-    return [subvoxelBox('cl_skin', [ix0, cy - 0.5, iz0, ix1, cy, iz1], p[5], `ceiling_${style}`)];
+    return [
+      {
+        ...subvoxelBox('cl_skin', [ix0, cy - 0.5, iz0, ix1, cy, iz1], p[5], `ceiling_${style}`),
+        fixture: 'overhead',
+      },
+    ];
   }
   const skin: SubVoxelBoxIR[] = [];
   for (let z = from[2] + 1; z <= to[2] - 1; z += 1) {
@@ -385,5 +396,5 @@ export const emitCeiling = (
   return [
     ...emitCeilingSkin(from, to, rect, style, p, stairHeadroomCells),
     ...emitCeilingRibs(from, to, rect, style, p, stairHeadroomCells, stripColor),
-  ];
+  ].map((box) => ({ ...box, contactShade: style === 'beamed' }));
 };

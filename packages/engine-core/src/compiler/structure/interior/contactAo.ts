@@ -18,12 +18,6 @@ const OCCLUSION_RADIUS_16 = 14;
 const OCCLUSION_RADIUS_SQ = OCCLUSION_RADIUS_16 * OCCLUSION_RADIUS_16;
 const CONTACT_RADIUS_SQ = 20;
 
-const CASTER_TAGS = new Set(
-  'leg,baseboard,plinth,beam,truss,pillar,pilaster,furniture,chair,table,bed,cabinet,wardrobe,counter,barrel,fireplace,bench,stove,anvil,loom,woodpile,trough,partition,wainscot,corner_post,carcass,frame,jamb,hearth,shelf,cradle,sack,basket,molding_window,molding_door,molding_stair,stair_storage,alcove'.split(
-    ',',
-  ),
-);
-
 /** Mood-calibrated contact AO strength, used when `lighting { contact_ao_strength }` is absent. */
 const CONTACT_AO_BY_MOOD: Readonly<Record<StyleDnaMood, number>> = {
   warm_hearth: 0.45,
@@ -36,22 +30,6 @@ const CONTACT_AO_BY_MOOD: Readonly<Record<StyleDnaMood, number>> = {
 
 export const resolveContactAoStrength = (mood: StyleDnaMood, override?: number): number =>
   override ?? CONTACT_AO_BY_MOOD[mood];
-
-export const isEmissiveBox = (b: SubVoxelBoxIR): boolean =>
-  b.layer === 'emissive' ||
-  'neon,led_strip,strip_light,emissive'
-    .split(',')
-    .some((k) => (b.semantic_tag ?? '').toLowerCase().includes(k));
-
-const isContactCaster = (box: SubVoxelBoxIR): boolean => {
-  if (box.layer === 'translucent' || isEmissiveBox(box)) return false;
-  if (box.contact_ao !== undefined) return true;
-  const tag = (box.semantic_tag ?? '').toLowerCase();
-  if (tag.length === 0) return false;
-  if (tag.startsWith('floor_') || tag.startsWith('rug') || tag.startsWith('drapery')) return false;
-  for (const t of CASTER_TAGS) if (tag.includes(t)) return true;
-  return false;
-};
 
 interface CasterEntry {
   readonly box: SubVoxelBoxIR;
@@ -231,7 +209,7 @@ const bakeBoxContactAo = (
   lighting?: StructureLightingField,
 ): Float32Array => {
   const ao = new Float32Array(24);
-  if (isEmissiveBox(box)) return ao.fill(1);
+  if (box.lightSource) return ao.fill(1);
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   for (let f = 0; f < 6; f += 1) {
     const dir = DIRS6[f]!;
@@ -259,7 +237,11 @@ export const bakeSubVoxelContactAo = (
   aoStrength: number,
   lighting?: StructureLightingField,
 ): ReadonlyMap<string, Float32Array> => {
-  const grid = buildCasterGrid(ir.boxes.filter(isContactCaster).map(buildCasterEntry));
+  const grid = buildCasterGrid(
+    ir.boxes
+      .filter((box) => box.contactShade && !box.lightSource && box.layer !== 'translucent')
+      .map(buildCasterEntry),
+  );
   const result = new Map<string, Float32Array>();
   for (const box of ir.boxes) {
     result.set(box.id, bakeBoxContactAo(box, grid, aoStrength, lighting));
@@ -279,7 +261,7 @@ const LIGHT_RADIUS_SQ = 84 * 84;
 const collectEmissiveLights = (ir: InteriorSubVoxelIR): readonly EmissiveLightSource[] => {
   const out: EmissiveLightSource[] = [];
   for (const box of ir.boxes) {
-    if (!isEmissiveBox(box)) continue;
+    if (!box.lightSource) continue;
     const isHearth = box.tile_id === 'hearth_ember';
     out.push({
       cx: (box.from_16[0] + box.to_16[0]) * 0.5,
@@ -313,7 +295,7 @@ const bakeBoxWarmLight = (
   lights: readonly EmissiveLightSource[],
 ): Float32Array => {
   const glow = new Float32Array(24);
-  if (isEmissiveBox(box)) return glow;
+  if (box.lightSource) return glow;
   const [cos, sin] = boxYawCosSin(box.rotation_y_deg);
   for (let f = 0; f < 6; f += 1) {
     const dir = DIRS6[f]!;

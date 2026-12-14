@@ -151,6 +151,13 @@ const poolForSurface = (
   return base;
 };
 
+const shadedSurface = new Set<SurfaceFunction>([
+  'dining_table',
+  'bar_counter',
+  'shop_counter',
+  'smithy_bench',
+  'shelf_cabinet',
+]);
 const applyClutterTransform = (
   boxes: readonly SubVoxelBoxIR[],
   propRotDeg: number,
@@ -176,6 +183,14 @@ const applyClutterTransform = (
   const pivot: Vec3 = [(minX + maxX) * 0.5, minY, (minZ + maxZ) * 0.5];
   return boxes.map((b) => ({
     ...b,
+    fixture: 'detail',
+    collides: false,
+    clutter: { surface: surfaceFn, item: itemKind },
+    contactShade:
+      b.from_16[1] <= minY + 0.01 ||
+      b.contact_ao !== undefined ||
+      CLUTTER_ITEMS[itemKind].contactShade === true ||
+      shadedSurface.has(surfaceFn),
     semantic_tag: `clutter:${surfaceFn}:${itemKind}`,
     ...(b.from_16[1] <= minY + 0.01 ? { contact_ao: 0.45 } : {}),
     ...(!hasYaw && Math.abs(microYaw) > 0.05 ? { rotation_y_deg: microYaw, pivot_16: pivot } : {}),

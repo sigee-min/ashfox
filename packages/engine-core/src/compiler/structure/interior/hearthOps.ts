@@ -81,20 +81,35 @@ type Row = readonly [
   string?,
 ];
 
+export const alcoveFixture = (kind: AlcoveKind) =>
+  projectedAlcoveForm(kind) === 'altar' || kind === 'display' || kind === 'tokonoma'
+    ? 'recess'
+    : 'inset';
+
 const emitRows = (
   c: HearthVolCtx,
   spec: AlcoveVolumeSpec,
   frame: WallFrame,
   rows: readonly Row[],
-  tagOverride?: string,
+  finish?: 'trim' | 'detail',
 ): void => {
-  const tag = tagOverride ?? `alcove_${spec.alcove_kind}`;
+  const fixture = finish ?? alcoveFixture(spec.alcove_kind);
+  const tag =
+    finish === 'trim'
+      ? 'molding_hearth'
+      : finish === 'detail'
+        ? 'clutter:hearth'
+        : `alcove_${spec.alcove_kind}`;
   for (const [suf, u0, y0, z0, u1, y1, z1, tile, layer = 'opaque', tint] of rows) {
     const b = axialBox(frame.alongX, u0, y0, z0, u1, y1, z1);
     c.boxes.push({
       id: `alc_${spec.id}_${suf}`,
       from_16: [b[0], b[1], b[2]],
       to_16: [b[3], b[4], b[5]],
+      fixture,
+      collides: fixture === 'inset',
+      contactShade: true,
+      lightSource: layer === 'emissive',
       tile_id: tile,
       layer,
       semantic_tag: tag,
@@ -150,8 +165,8 @@ const emitFireboxCore = (
       ['ktl', mid - 2.2, jambTop - 10.6, k0 - 0.6, mid + 2.2, jambTop - 6.8, k1, 'iron_flue'],
     );
   }
-  emitRows(c, spec, frame, solidCore, spec.width_b >= 2 ? undefined : 'molding_hearth');
-  emitRows(c, spec, frame, rows, 'clutter:hearth');
+  emitRows(c, spec, frame, solidCore, spec.width_b >= 2 ? undefined : 'trim');
+  emitRows(c, spec, frame, rows, 'detail');
 };
 
 const hoodTierRows = (
@@ -237,23 +252,17 @@ const emitMantelClutterAndHood = (
   const mantelTop = Math.min(y1, jambTop + 3.2);
   const [m0, m1] = sp(0, projDepth + 1.5);
   const solidRows: Row[] = [['lt', u0, jambTop, m0, u1, mantelTop, m1, c.tile]];
-  emitRows(c, spec, frame, solidRows, spec.width_b >= 2 ? undefined : 'molding_hearth');
+  emitRows(c, spec, frame, solidRows, spec.width_b >= 2 ? undefined : 'trim');
   const hoodTop = Math.max(y1, c.room.bounds_to[1] * U - 0.5);
   if (hoodTop > mantelTop + 2 && u1 - u0 > 8) {
-    emitRows(
-      c,
-      spec,
-      frame,
-      hoodTierRows(u0, u1, mantelTop, hoodTop, projDepth, sp),
-      'molding_hearth',
-    );
+    emitRows(c, spec, frame, hoodTierRows(u0, u1, mantelTop, hoodTop, projDepth, sp), 'trim');
   }
   emitRows(
     c,
     spec,
     frame,
     mantelDecorRows(u0, u1, jambTop, mantelTop, y1, projDepth, c.tile, sp),
-    'clutter:hearth',
+    'detail',
   );
 };
 
@@ -288,7 +297,7 @@ const emitSmithyForgeExtras = (
         'deepslate_tiles',
       ],
     ],
-    'clutter:hearth',
+    'detail',
   );
 };
 
@@ -313,7 +322,7 @@ export const emitSculptedFireplaceAlcove = (
       ['jl', u0, y0 + 3.2, j0, u0 + 4.8, jambTop, j1, 'stone_bricks'],
       ['jr', u1 - 4.8, y0 + 3.2, j0, u1, jambTop, j1, 'stone_bricks'],
     ],
-    spec.width_b >= 2 ? undefined : 'molding_hearth',
+    spec.width_b >= 2 ? undefined : 'trim',
   );
   emitRows(
     c,
@@ -325,7 +334,7 @@ export const emitSculptedFireplaceAlcove = (
       ['pl', u0 + 0.8, y0 + 3.2, p0, u0 + 3.6, jambTop, p1, 'deepslate_bricks'],
       ['pr', u1 - 3.6, y0 + 3.2, p0, u1 - 0.8, jambTop, p1, 'deepslate_bricks'],
     ],
-    'molding_hearth',
+    'trim',
   );
   if (u1 - u0 >= 14) emitFireboxCore(c, spec, frame, u0, u1, y0, jambTop, projDepth);
   emitMantelClutterAndHood(c, spec, frame, u0, u1, jambTop, y1, projDepth);

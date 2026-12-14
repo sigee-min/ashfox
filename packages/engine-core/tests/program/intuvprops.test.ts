@@ -1,3 +1,4 @@
+import { solidBoxFlags } from '../support/interior';
 import { cell } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -170,6 +171,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
     id: 'tabletop',
     from_16: [16, 29.5, 16],
     to_16: [64, 32, 32],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
@@ -177,6 +179,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
     id: 'leg',
     from_16: [3, 0, 3],
     to_16: [4.5, 7, 4.5],
+    ...solidBoxFlags,
     tile_id: 'timber_trim',
     layer: 'opaque',
   };
@@ -184,6 +187,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
     id: 'mullion',
     from_16: [21, 10, 21],
     to_16: [22.2, 24, 22.2],
+    ...solidBoxFlags,
     tile_id: 'iron_flue',
     layer: 'opaque',
   };

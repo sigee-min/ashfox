@@ -264,17 +264,7 @@ export const collectStaticBlockColliders = (
   descriptors: readonly BlockDescriptor[],
 ): readonly Pick<PlayableCollider, 'from' | 'to'>[] => mergeGridColliders(grid, descriptors, true);
 
-const NON_COLLIDING_INTERIOR_TAGS =
-  'drapery:,floor_,baseboard_,wainscot_,molding_,ceiling_,window_pane_,partition_door,story_,story:,clutter:,wall_sconce,wall_frame,wall_shelf,corner_post,rug,alcove_display,alcove_shrine,alcove_altar,alcove_tokonoma'.split(
-    ',',
-  );
-
-const isCollidingInteriorBox = (tag: string): boolean =>
-  !NON_COLLIDING_INTERIOR_TAGS.some((p) => tag.startsWith(p));
-
-const isStaticInteriorBox = (tag: string): boolean =>
-  isCollidingInteriorBox(tag) && /^(?:volume_|partition_|railing_|mezzanine_pillar)/u.test(tag);
-
+const fixed = new Set(['deck', 'platform', 'edge', 'rail', 'pillar', 'divider']);
 const interiorBoxBounds = (
   grid: StructureGrid,
   box: NonNullable<StructureGrid['interiors']>[number]['ir']['boxes'][number],
@@ -294,7 +284,7 @@ export const collectStaticInteriorColliders = (
 ): readonly Pick<PlayableCollider, 'from' | 'to'>[] =>
   (grid.interiors ?? []).flatMap((room) =>
     room.ir.boxes
-      .filter((box) => isStaticInteriorBox(box.semantic_tag ?? ''))
+      .filter((box) => box.collides && box.fixture && fixed.has(box.fixture))
       .map((box) => interiorBoxBounds(grid, box)),
   );
 
@@ -314,7 +304,7 @@ export const collectInteriorColliders = (
       ),
     );
     for (const box of room.ir.boxes) {
-      if (!isCollidingInteriorBox(box.semantic_tag ?? '')) continue;
+      if (!box.collides) continue;
       const material: ColliderMaterial =
         box.layer === 'translucent' ? 'glass' : tileSemantics(catalog, box.tile_id).material;
       raw.push({

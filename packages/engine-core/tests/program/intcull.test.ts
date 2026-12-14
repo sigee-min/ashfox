@@ -1,3 +1,4 @@
+import { solidBoxFlags } from '../support/interior';
 import { cell } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -203,6 +204,7 @@ const testFloorWallAndOpeningCulling = (): void => {
     id: 'solid_leg',
     from_16: [32, 16, 16],
     to_16: [40, 32, 24],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
@@ -219,6 +221,7 @@ const testFloorWallAndOpeningCulling = (): void => {
     id: 'rot_leg',
     from_16: [48, 16, 48],
     to_16: [52, 28, 52],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
     rotation_y_deg: 25,
@@ -241,6 +244,7 @@ const testFloorWallAndOpeningCulling = (): void => {
     id: 'trim_against_openings',
     from_16: [32, 16, 16],
     to_16: [48, 32, 20],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
@@ -272,6 +276,7 @@ const testFloorWallAndOpeningCulling = (): void => {
     id: 'ceil_skin',
     from_16: [16, 79.5, 16],
     to_16: [48, 80, 48],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
   };
@@ -342,6 +347,7 @@ const testPartitionCulling = (): void => {
     id: 'pt_booth_2',
     from_16: [32, 16, 55],
     to_16: [48, 34, 57],
+    ...solidBoxFlags,
     tile_id: 'oak_planks',
     layer: 'opaque',
     semantic_tag: 'partition_booth',
@@ -356,6 +362,7 @@ const testPartitionCulling = (): void => {
     id: 'bench_back',
     from_16: [34, 17, 50],
     to_16: [46, 30, 55],
+    ...solidBoxFlags,
     tile_id: 'spruce_planks',
     layer: 'opaque',
   };

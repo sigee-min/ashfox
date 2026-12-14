@@ -218,7 +218,13 @@ export const compileStoryVignette = (
   const origin16: Vec3 = [spec.center_xz_16[0] - 8, spec.surface_y_16, spec.center_xz_16[1] - 8];
   const drafts = [...STORY_BUILDERS[spec.kind](mat), ...buildHouseholdOverlays(household, mat)];
   const boxes = finalizeLocalBoxes(spec.id, drafts, origin16, 16, 16, spec.facing, rotDeg).map(
-    (b) => ({ ...b, semantic_tag: `story:${spec.kind}` }),
+    (b): SubVoxelBoxIR => ({
+      ...b,
+      collides: false,
+      fixture: 'story',
+      contactShade: b.contact_ao !== undefined || STORY_BUILDERS[spec.kind] === buildHearthPrep,
+      semantic_tag: `story:${spec.kind}`,
+    }),
   );
   const worldPos: Vec3 = [
     spec.center_xz_16[0] / 16,

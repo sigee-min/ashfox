@@ -8,7 +8,6 @@ import {
 import { propagateBlockLight } from '../../../lighting/voxelLight';
 import { srgbChannelToLinear } from '../../../textures/colorSpace';
 import type { StructureBakedBatch, StructureProduct } from '../contract';
-import { isEmissiveBox } from '../interior/contactAo';
 import { SUBVOXEL_UNITS_PER_BLOCK } from '../interior/contract';
 import { structureFrameOffset } from '../meta/frame';
 import { describeBlockState } from '../tiles/blocks';
@@ -65,7 +64,7 @@ const collectSeeds = (
   }
   for (const room of product.grid.interiors ?? []) {
     for (const box of room.ir.boxes) {
-      if (!isEmissiveBox(box)) continue;
+      if (!box.lightSource) continue;
       const [x, y, z] = box.from_16.map(
         (lo, axis) => Math.floor((lo + box.to_16[axis]!) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) + HALO,
       );

@@ -70,21 +70,31 @@ const emitPlatformBoxes = (
 ): void => {
   const [px0, pz0, px1, pz1] = r;
   const isGrate = spec.floor_pattern === 'grate';
-  const emit = (suffix: string, b: B6, tag: string, tl = dk) =>
-    pushBox(c, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
+  const emit = (suffix: string, b: B6, tag: string, fixture: 'platform' | 'edge', tl = dk) =>
+    pushBox(c, fixture, `vol_${spec.id}_${suffix}`, b, tag, tl, 'opaque', spec.id);
   if (spec.kind === 'platform') {
     const [sx0, sz0, sx1, sz1] = edgeBoundsFor(spec.edge_plan.step, r, 4, 0, 6);
-    emit('dk', [px0, fy, pz0, px1, isGrate ? surfY - 1 : surfY, pz1], 'volume_platform');
-    emit('st', [sx0, fy, sz0, sx1, fy + Math.floor(spec.height_16 / 2), sz1], 'volume_step');
+    emit(
+      'dk',
+      [px0, fy, pz0, px1, isGrate ? surfY - 1 : surfY, pz1],
+      'volume_platform',
+      'platform',
+    );
+    emit(
+      'st',
+      [sx0, fy, sz0, sx1, fy + Math.floor(spec.height_16 / 2), sz1],
+      'volume_step',
+      'edge',
+    );
     return;
   }
   const [pitBot, pitTop] = isGrate ? [surfY - 1.5, surfY - 1] : [surfY - 1, surfY];
   const rimBot = isGrate ? surfY - 1 : surfY;
-  emit('pt', [px0 + 2, pitBot, pz0 + 2, px1 - 2, pitTop, pz1 - 2], 'volume_sunken');
-  emit('rn', [px0, rimBot, pz0, px1, fy, pz0 + 2], 'volume_sunken_rim', c.tile);
-  emit('rs', [px0, rimBot, pz1 - 2, px1, fy, pz1], 'volume_sunken_rim', c.tile);
-  emit('rw', [px0, rimBot, pz0 + 2, px0 + 2, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
-  emit('re', [px1 - 2, rimBot, pz0 + 2, px1, fy, pz1 - 2], 'volume_sunken_rim', c.tile);
+  emit('pt', [px0 + 2, pitBot, pz0 + 2, px1 - 2, pitTop, pz1 - 2], 'volume_sunken', 'platform');
+  emit('rn', [px0, rimBot, pz0, px1, fy, pz0 + 2], 'volume_sunken_rim', 'edge', c.tile);
+  emit('rs', [px0, rimBot, pz1 - 2, px1, fy, pz1], 'volume_sunken_rim', 'edge', c.tile);
+  emit('rw', [px0, rimBot, pz0 + 2, px0 + 2, fy, pz1 - 2], 'volume_sunken_rim', 'edge', c.tile);
+  emit('re', [px1 - 2, rimBot, pz0 + 2, px1, fy, pz1 - 2], 'volume_sunken_rim', 'edge', c.tile);
 };
 
 const emitVolumeFloorPattern = (
@@ -166,8 +176,20 @@ const emitMezzanineSupports = (
   const [p0x, p0z, p1x, p1z] = alongX
     ? [r[0], rPos - 2, r[2] - 4, rPos - 2]
     : [rPos - 2, r[1], rPos - 2, r[3] - 4];
-  pushBox(c, `mez_${spec.id}_p1`, [p0x, fy, p0z, p0x + 4, deckBot, p0z + 4], 'mezzanine_pillar');
-  pushBox(c, `mez_${spec.id}_p2`, [p1x, fy, p1z, p1x + 4, deckBot, p1z + 4], 'mezzanine_pillar');
+  pushBox(
+    c,
+    'pillar',
+    `mez_${spec.id}_p1`,
+    [p0x, fy, p0z, p0x + 4, deckBot, p0z + 4],
+    'mezzanine_pillar',
+  );
+  pushBox(
+    c,
+    'pillar',
+    `mez_${spec.id}_p2`,
+    [p1x, fy, p1z, p1x + 4, deckBot, p1z + 4],
+    'mezzanine_pillar',
+  );
 };
 
 const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
@@ -178,6 +200,7 @@ const emitMezzanine = (c: VolCtx, spec: MezzanineVolumeSpec): void => {
   const r = [ox * U, oz * U, (ox + w) * U, (oz + d) * U] as const;
   pushBox(
     c,
+    'deck',
     `mez_${spec.id}_dk`,
     [r[0], deckBot, r[1], r[2], deckTop, r[3]],
     'volume_mezzanine',

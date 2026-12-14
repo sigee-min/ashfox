@@ -367,6 +367,9 @@ const interiorBox = (id: string, from: Vec3, to: Vec3): SubVoxelBoxIR => ({
   id,
   from_16: from,
   to_16: to,
+  collides: true,
+  contactShade: false,
+  lightSource: false,
   tile_id: 'stone',
   layer: 'opaque',
 });

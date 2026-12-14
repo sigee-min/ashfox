@@ -119,6 +119,9 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
     id: 'stray_lamp',
     from_16: [100, 52, 100],
     to_16: [106, 58, 106],
+    collides: true,
+    contactShade: false,
+    lightSource: true,
     tile_id: 'lantern',
     layer: 'emissive',
     semantic_tag: 'prop:lamp',
@@ -156,6 +159,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
     from_16: [102, 16, 102],
     to_16: [104, 52, 104],
     layer: 'opaque',
+    lightSource: false,
     semantic_tag: 'prop:post',
   };
   assert.equal(floatingGate(auditWith([lamp, post]).audit), true, 'a floor post carries the lamp');

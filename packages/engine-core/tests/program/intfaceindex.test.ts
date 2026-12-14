@@ -120,7 +120,16 @@ const orientedBox = (
   [from[axis], to[axis]] = normal;
   [from[uAxis], to[uAxis]] = u;
   [from[vAxis], to[vAxis]] = v;
-  return { id, from_16: from, to_16: to, tile_id: 'oak_planks', layer: 'opaque' };
+  return {
+    id,
+    from_16: from,
+    to_16: to,
+    collides: true,
+    contactShade: false,
+    lightSource: false,
+    tile_id: 'oak_planks',
+    layer: 'opaque',
+  };
 };
 
 const testFaceBoundaries = (): void => {

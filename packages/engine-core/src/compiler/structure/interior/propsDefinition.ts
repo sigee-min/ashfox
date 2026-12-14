@@ -61,7 +61,7 @@ interface PropGeometryVariant {
 
 interface PropDefinition {
   readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
-  readonly tagAll?: true;
+  readonly fixture?: 'cover' | 'suspended' | 'rack' | 'ledge';
   readonly fixedDepthB?: number;
 }
 
@@ -113,7 +113,7 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   swivel_chair: geometryProp((c) => buildChairGeometry(c.mat, true)),
   stool: geometryProp((c) => buildStoolGeometry(c.mat)),
   cushion: geometryProp((c) => buildCushionGeometry(c.mat)),
-  rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { tagAll: true }),
+  rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { fixture: 'cover' }),
   bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
   nightstand: prop((c) => buildNightstandBoxes(c.mat), 12.4),
   shelving: geometryProp((c) => {
@@ -136,23 +136,23 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   wardrobe: prop((c) => buildStorageBoxes('wardrobe', c.w16, c.mat), 30.5),
   holo_screen: prop((c) => buildStorageBoxes('holo_screen', c.w16, c.mat), 3),
   pendant: prop((c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b), 12, {
-    tagAll: true,
+    fixture: 'suspended',
   }),
   chandelier: prop((c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b), 16, {
-    tagAll: true,
+    fixture: 'suspended',
   }),
   custom_prop: prop(() => [], 0),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
   pot_rack: geometryProp((c) => topSurface(buildPotRackBoxes(c.w16, c.mat, c.spec.drop_b)), {
-    tagAll: true,
+    fixture: 'rack',
   }),
   washstand: prop((c) => buildWashstandBoxes(c.mat), 12.6),
   loom: prop((c) => buildLoomBoxes(c.w16, c.mat), 26.6),
   woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
   grain_sacks: prop((c) => buildGrainSacksBoxes(c.mat), 10.2),
   linen_basket: prop((c) => buildLinenBasketBoxes(c.mat), 10.2),
-  spice_shelf: prop((c) => buildSpiceShelfBoxes(c.w16, c.mat), 6.6, { tagAll: true }),
-  tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { tagAll: true }),
+  spice_shelf: prop((c) => buildSpiceShelfBoxes(c.w16, c.mat), 6.6, { fixture: 'ledge' }),
+  tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { fixture: 'rack' }),
   quench_trough: prop((c) => buildQuenchTroughBoxes(c.w16, c.mat), 11.2),
   anvil: prop((c) => buildAnvilBoxes(c.mat), 15),
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
