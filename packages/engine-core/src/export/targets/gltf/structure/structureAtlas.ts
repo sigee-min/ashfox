@@ -341,6 +341,27 @@ const packSingleLayer = (
   ];
 };
 
+// A bordered repeat shares its sheet with the surrounding packed fragments.
+// Resolve it before the single-sheet fast path or any further atlas remapping.
+function resolveAtlasRepeats(
+  batch: StructureBakedBatch,
+  textures: Readonly<Record<string, TextureAsset>>,
+): StructureBakedBatch {
+  const { repeats, layer, role, textureId } = batch;
+  if (!repeats) return batch;
+  const dst = createMeshBatchBuffers();
+  let cursor = 0;
+  for (const { start, end, rect } of repeats) {
+    appendDemotedFullBatch(dst, batch, undefined, cursor, start);
+    appendDemotedFullBatch(dst, batch, rect, start, end);
+    cursor = end;
+  }
+  appendDemotedFullBatch(dst, batch, undefined, cursor);
+  const pomBounds: number[] = [];
+  if (textures[textureId]?.pbr?.pomDepthM) appendQuadBounds(pomBounds, dst.uvs.subarray());
+  return { layer, role, textureId, pomBounds, ...finalizeMeshBatchBuffers(dst) };
+}
+
 /** Collapse per-layer structure batches and unique static props into single packed layer atlases. */
 export const collapseStructureBatches = (
   batches: readonly StructureBakedBatch[],
@@ -353,9 +374,9 @@ export const collapseStructureBatches = (
   const preEncoded = new Map<string, PackedStructureLayerAsset>();
   const outBatches: StructureBakedBatch[] = [];
   for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
-    const lb = batches.filter(
-      (b) => b.layer === layer && b.indices.length > 0 && b.positions.length > 0,
-    );
+    const lb = batches
+      .filter((b) => b.layer === layer && b.indices.length > 0 && b.positions.length > 0)
+      .map((b) => resolveAtlasRepeats(b, textures));
     const lp = uniqueProps.filter((p) => p.layer === layer);
     if (!layers.has(layer) && lp.length === 0) {
       outBatches.push(...lb.map(standaloneBatch));
