@@ -1,4 +1,6 @@
 import './volumeshader';
+import { checkAmbientShaders } from './ambientshaders';
+import { THREE_V185_SHADERS as three } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
 import { generateRuntimeSdk } from '../../src';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +24,7 @@ const DIALECTS: readonly ShaderCoreDialect[] = ['glsl', 'gdshader', 'hlsl'];
 
 // 1. All kernels exist and emit deterministically in every dialect.
 const EXPECTED_MODULES =
-  'ssr noise sky aerial waterMotion waterOptics waterSurface waterCausticsV1 wetness surface terrainPom volume particles camera'.split(
+  'ssr noise sky aerial waterMotion waterOptics waterSurface waterCausticsV1 wetness surface terrainPom volume particles particleIds particleQuad particleMask weather weatherMask camera'.split(
     ' ',
   );
 assert.deepEqual([...SHADER_CORE_MODULES], EXPECTED_MODULES);
@@ -432,8 +434,19 @@ for (const order of [
   }
 }
 assert.match(particles, /float visibility = ATTENUATION/);
-assert.match(weather, /vec3 box = vec3\(30.0,20.0,30.0\)/);
-assert.match(weather, /center.y < height_at\(occ\) \+ 0.05/);
+checkAmbientShaders(runtime, embedded);
+for (const [module, godot, glsl] of [
+  ['noise', weather, three.worldWeatherVert],
+  ['weather', weather, three.worldWeatherVert],
+  ['weatherMask', weather, three.worldWeatherFrag],
+  ['particleIds', particles, three.worldParticlesVert],
+  ['particleIds', particles, three.worldParticlesFrag],
+  ['particleQuad', particles, three.worldParticlesVert],
+  ['particleMask', particles, three.worldParticlesFrag],
+] as const) {
+  assert.ok(godot.includes(emitShaderCore(module, source(module), 'gdshader')));
+  assert.ok(glsl.includes(emitShaderCore(module, source(module), 'glsl')));
+}
 for (const [time, expected] of [
   [0, [0.25, 0.5, 0]],
   [1.5, [0, 0, 1]],
@@ -468,12 +481,6 @@ for (const packed of [
   [0, 0, 0, 1],
   [0.5, 0.5, 1, 1],
 ]) {
-  const height = scalar(
-    evaluateKernel(
-      weather.replaceAll('map_bounds.z', '-32.0').replaceAll('map_bounds.w', '192.0'),
-      'height_at',
-      [packed],
-    ),
-  );
+  const height = scalar(evaluateKernel(weather, 'ashfoxWeatherHeight', [packed, [-32, 192]]));
   assert.ok(Math.abs(height - (-32 + 192 * packed[0]!)) < 1e-6);
 }

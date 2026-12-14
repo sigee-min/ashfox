@@ -26,33 +26,50 @@ float particleFade() {
 
 #include <fog_pars_fragment>
 
-void main() {
-  float mask = 0.0;
-  if (uSpriteShape == 0) {
-    vec2 p = vCorner * 3.0 + vSeed * 31.0;
-    float lumps = sin(p.x * 1.7 + sin(p.y * 1.3)) * sin(p.y * 1.9 + sin(p.x * 1.1));
-    mask = smoothstep(1.0, 0.14, length(vCorner) + lumps * 0.15);
-  } else if (uSpriteShape == 1) {
-    float boxD = max(abs(vCorner.x), abs(vCorner.y));
-    mask = smoothstep(0.95, 0.58, boxD);
-  } else if (uSpriteShape == 2) {
-    float wave = sin(vCorner.y * 4.5 + vSeed * 12.0) * 0.08;
-    float leafD = length(vec2((vCorner.x + wave) * 1.45, vCorner.y));
-    mask = smoothstep(0.95, 0.42, leafD);
-  } else {
-    float shardD = abs(vCorner.x) * 2.1 + abs(vCorner.y) * 0.85;
-    mask = smoothstep(0.98, 0.28, shardD);
-  }
+// @ashfox:generated-start particleIds
+// Generated from packages/library/sdk/shader-core/particleIds.core.glsl (glsl); do not edit.
+const int ASHFOX_EMITTER_POINT = 0;
+const int ASHFOX_EMITTER_BOX = 1;
+const int ASHFOX_EMITTER_SURFACE = 2;
+const int ASHFOX_SPRITE_PUFF = 0;
+const int ASHFOX_SPRITE_VOXEL_CUBE = 1;
+const int ASHFOX_SPRITE_CROSS_CARD = 2;
+const int ASHFOX_SPRITE_SHARD = 3;
 
+// Emitter shapes are packed as exact integer values in the origin texel.
+bool ashfoxParticlePoint(float shape) {
+  return int(shape) == ASHFOX_EMITTER_POINT;
+}
+// @ashfox:generated-end particleIds
+// @ashfox:generated-start particleMask
+// Generated from packages/library/sdk/shader-core/particleMask.core.glsl (glsl); do not edit.
+float ashfoxParticleMask(int spriteId, vec2 p, float h) {
+  if (spriteId == ASHFOX_SPRITE_VOXEL_CUBE) return 1.0 - smoothstep(0.58, 0.95, max(abs(p.x), abs(p.y)));
+  if (spriteId == ASHFOX_SPRITE_CROSS_CARD) {
+    float wave = sin(p.y * 4.5 + h * 12.0) * 0.08;
+    return 1.0 - smoothstep(0.42, 0.95, length(vec2((p.x + wave) * 1.45, p.y)));
+  }
+  if (spriteId == ASHFOX_SPRITE_SHARD) return 1.0 - smoothstep(0.28, 0.98, abs(p.x) * 2.1 + abs(p.y) * 0.85);
+  vec2 q = p * 3.0 + h * 31.0;
+  float lumps = sin(q.x * 1.7 + sin(q.y * 1.3)) * sin(q.y * 1.9 + sin(q.x * 1.1));
+  return 1.0 - smoothstep(0.14, 1.0, length(p) + lumps * 0.15);
+}
+
+float ashfoxParticleGain(bool isAdditive, float emissive, float y) {
+  return isAdditive ? max(emissive, 0.25) : 0.88 + 0.12 * y;
+}
+// @ashfox:generated-end particleMask
+
+void main() {
+  float mask = ashfoxParticleMask(uSpriteShape, vCorner, vSeed);
   float alpha = mask * vAlpha;
   #ifdef ASHFOX_PARTICLE_LIGHTS
     if (uParticlePost) alpha *= particleFade();
   #endif
   if (alpha < 0.004) discard;
 
-  vec3 color;
+  vec3 color = vColor * ashfoxParticleGain(uIsAdditive > 0.5, vEmissive, vCorner.y);
   if (uIsAdditive > 0.5) {
-    color = vColor * max(vEmissive, 0.25);
     gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -65,7 +82,6 @@ void main() {
       gl_FragColor.rgb *= 1.0 - clamp(fogFactor, 0.0, 1.0);
     #endif
   } else {
-    color = vColor * (0.88 + 0.12 * vCorner.y);
     gl_FragColor = vec4(color, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

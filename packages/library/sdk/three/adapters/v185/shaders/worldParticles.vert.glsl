@@ -203,6 +203,57 @@ vec4 ashfoxParticleColor(
 }
 // @ashfox:generated-end particles
 
+// @ashfox:generated-start particleIds
+// Generated from packages/library/sdk/shader-core/particleIds.core.glsl (glsl); do not edit.
+const int ASHFOX_EMITTER_POINT = 0;
+const int ASHFOX_EMITTER_BOX = 1;
+const int ASHFOX_EMITTER_SURFACE = 2;
+const int ASHFOX_SPRITE_PUFF = 0;
+const int ASHFOX_SPRITE_VOXEL_CUBE = 1;
+const int ASHFOX_SPRITE_CROSS_CARD = 2;
+const int ASHFOX_SPRITE_SHARD = 3;
+
+// Emitter shapes are packed as exact integer values in the origin texel.
+bool ashfoxParticlePoint(float shape) {
+  return int(shape) == ASHFOX_EMITTER_POINT;
+}
+// @ashfox:generated-end particleIds
+// @ashfox:generated-start particleQuad
+// Generated from packages/library/sdk/shader-core/particleQuad.core.glsl (glsl); do not edit.
+vec3 ashfoxParticleSpawn(vec4 emitter, vec3 extent, vec4 h) {
+  if (ashfoxParticlePoint(emitter.w)) {
+    float angle = h.x * 6.28318530718;
+    float radius = sqrt(h.y) * extent.x * 0.5;
+    return emitter.xyz + vec3(cos(angle) * radius, (h.z - 0.5) * extent.y * 0.2, sin(angle) * radius);
+  }
+  float height = int(emitter.w) == ASHFOX_EMITTER_SURFACE ? min(extent.y, 0.35) : extent.y;
+  return emitter.xyz + h.xyz * vec3(extent.x, height, extent.z);
+}
+
+vec3 ashfoxParticleVelocity(vec2 speeds, vec4 h) {
+  float spread = speeds.y * (0.35 + 0.65 * h.x);
+  float angle = h.w * 6.28318530718;
+  return vec3(cos(angle) * spread, speeds.x * (0.75 + 0.5 * h.y), sin(angle) * spread);
+}
+
+float ashfoxParticleExtent(float size, float shape, float radius, float seed) {
+  float jittered = size * (0.8 + 0.4 * seed);
+  return ashfoxParticlePoint(shape) ? jittered * clamp(radius / 0.5, 1.0, 1.8) : jittered;
+}
+
+vec2 ashfoxParticleCorner(vec2 quad, int spriteId, vec4 h, float phase) {
+  float turn = h.w * 6.28318530718 + phase * (h.z - 0.5) * 3.5;
+  vec2 localQuad = quad;
+  if (spriteId == ASHFOX_SPRITE_SHARD) {
+    turn = (h.z - 0.5) * 0.25;
+    localQuad *= vec2(0.45, 1.35);
+  }
+  float c = cos(turn);
+  float s = sin(turn);
+  return vec2(c * localQuad.x - s * localQuad.y, s * localQuad.x + c * localQuad.y);
+}
+// @ashfox:generated-end particleQuad
+
 vec4 ashfoxReadEmitterTexel(float col, float row) {
   return texture2D(uEmitterTex, (vec2(col, row) + 0.5) / uEmitterTexSize);
 }
@@ -234,24 +285,8 @@ void main() {
 
   vec4 h = ashfoxParticleHash4(t1.w, instId, cycle);
 
-  vec3 spawnPos = t0.xyz;
-  if (t0.w < 0.5) {
-    float ang = h.x * 6.2831853;
-    float rad = sqrt(h.y) * t1.x * 0.5;
-    spawnPos += vec3(cos(ang) * rad, (h.z - 0.5) * t1.y * 0.2, sin(ang) * rad);
-  } else if (t0.w < 1.5) {
-    spawnPos += h.xyz * t1.xyz;
-  } else {
-    spawnPos += vec3(h.x * t1.x, h.y * min(t1.y, 0.35), h.z * t1.z);
-  }
-
-  float spreadAng = h.w * 6.2831853;
-  float spreadMag = t7.y * (0.35 + 0.65 * h.x);
-  vec3 initVel = vec3(
-    cos(spreadAng) * spreadMag,
-    t7.x * (0.75 + 0.5 * h.y),
-    sin(spreadAng) * spreadMag
-  );
+  vec3 spawnPos = ashfoxParticleSpawn(t0, t1.xyz, h);
+  vec3 initVel = ashfoxParticleVelocity(t7.xy, h);
   vec3 windVel = vec3(uWind.x, 0.0, uWind.y) * (t3.y * ASHFOX_PARTICLE_WIND_SCALE);
 
   vec3 disp = ashfoxParticleIntegrate(initVel, windVel, t2.w, t3.x, age);
@@ -265,8 +300,7 @@ void main() {
   );
   vec3 center = basePos + curlOffset;
 
-  float radiusBoost = t0.w < 0.5 ? clamp(t1.x / 0.5, 1.0, 1.8) : 1.0;
-  float size = ashfoxParticleSize(t2.y, t2.z, phase) * radiusBoost * (0.8 + 0.4 * h.w);
+  float size = ashfoxParticleExtent(ashfoxParticleSize(t2.y, t2.z, phase), t0.w, t1.x, h.w);
   vec4 col = ashfoxParticleColor(t4.rgb, t5.rgb, t4.a, t5.a, phase);
 
   vec4 mvPosition = modelViewMatrix * vec4(center, 1.0);
@@ -290,15 +324,7 @@ void main() {
     if (lit && uParticlePost) vColor *= particleLight(mvPosition.xyz);
   #endif
 
-  float turn = h.w * 6.2831853 + phase * (h.z - 0.5) * 3.5;
-  vec2 localQuad = position.xy;
-  if (uSpriteShape == 3) {
-    turn = (h.z - 0.5) * 0.25;
-    localQuad *= vec2(0.45, 1.35);
-  }
-  float c = cos(turn);
-  float s = sin(turn);
-  vec2 corner = mat2(c, s, -s, c) * localQuad;
+  vec2 corner = ashfoxParticleCorner(position.xy, uSpriteShape, h, phase);
   mvPosition.xy += corner * size * step(0.003, finalAlpha);
 
   gl_Position = projectionMatrix * mvPosition;

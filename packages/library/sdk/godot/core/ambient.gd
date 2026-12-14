@@ -1,6 +1,9 @@
 	var _vfx_presets: Dictionary
 	var _weather_effects := {}
 	var _vfx_bins := {}
+	var _vfx_entries := []
+	var _vfx_bucket_presets := {}
+	var _vfx_camera := Vector3.ZERO
 	var _vfx_streams := []
 	var _vfx_layouts := {}
 	var _vfx_nodes := {}
@@ -77,6 +80,9 @@
 		var filter_regex: RegEx = filters[item.preset]
 		return filter_regex.search(item.seed) != null
 
+	static func _ambient_lit(preset: Dictionary) -> bool:
+		return preset.lit and preset.blend != "additive"
+
 	func _pack_ambient(image: Image, row: int, item: Dictionary, point: bool) -> void:
 		var p: Dictionary = _vfx_presets[item.preset]
 		var pos := _vfx_position(item.position if point else item.min)
@@ -91,14 +97,16 @@
 			Color(span.x, span.y, span.z, _vfx_hash(item.seed, row)),
 			Color(p.lifetime, p.sizeStart, p.sizeEnd, p.buoyancy),
 			Color(p.drag, p.windCoupling * PARTICLE_WIND, p.curlStrength, p.emissiveGain),
-			start, end, Color(speed.initSpeedY, speed.spreadSpeed, p.softFade, float(p.lit and _tier.ambientLit))
+			start, end, Color(speed.initSpeedY, speed.spreadSpeed, p.softFade, 0.0)
 		]
 		for i in range(values.size()):
 			image.set_pixel((row % 128) * 8 + i, row >> 7, values[i])
 		var scale := 1.0 if point else clampf(sqrt(maxf(1, span.x) * maxf(1, span.z) / 64.0), 1, 6)
 		var count := clampi(roundi(p.spawnRate * p.lifetime * item.rateScale * scale), 1, 256 if point else 512)
 		var bounds := AABB(pos, Vector3.ZERO if point else span)
-		var entry := {"row":row, "bounds":bounds, "count":count, "mask":int(item.stageMask), "preset":item.preset, "key":p.sprite + ":" + p.blend}
+		var lighting := ":lit" if _ambient_lit(p) else ":unlit"
+		var entry := {"row":row, "bounds":bounds, "count":count, "mask":int(item.stageMask), "preset":item.preset, "key":p.sprite + ":" + p.blend + lighting}
+		_vfx_entries.append(entry)
 		_index_bounds(entry, bounds)
 
 	# Pad by the visibility radius once. Each emitter occupies at most four
@@ -134,26 +142,62 @@
 		mesh.mesh = _vfx_quad
 		node.multimesh = mesh
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mat := ShaderMaterial.new()
-		var variant: String = "weather" if weather else preset.blend
-		if not _vfx_shaders.has(variant):
-			var shader := Shader.new()
-			shader.code = WEATHER_SOURCE if weather else PARTICLE_SOURCE.replace("blend_mix", "blend_add" if variant == "additive" else "blend_mix")
-			_vfx_shaders[variant] = shader
-		mat.shader = _vfx_shaders[variant]
-		if not weather:
-			_set_particle_param(mat, "emitters", _vfx_texture)
-			_set_particle_param(mat, "sprite", PARTICLE_SPRITES.find(preset.sprite))
-			_set_particle_param(mat, "additive", variant == "additive")
-			_set_particle_param(mat, "soft", _tier.ambientSoft)
-			_set_particle_param(mat, "near_fade", Vector2(PARTICLE_NEAR[0], PARTICLE_NEAR[1]))
-			_set_particle_param(mat, "curl_frequency", PARTICLE_CURL)
-			if _tier.ambientLit:
-				_track_point_receiver(mat)
-		node.material_override = mat
+		if weather:
+			var mat := ShaderMaterial.new()
+			mat.shader = _vfx_shader("weather", WEATHER_SOURCE)
+			node.material_override = mat
+		else:
+			_vfx_bucket_presets[key] = preset
+			_bind_ambient(node, preset)
 		root.add_child(node)
 		_vfx_nodes[key] = node
 		return node
+
+	func _vfx_shader(variant: String, source: String) -> Shader:
+		if not _vfx_shaders.has(variant):
+			var shader := Shader.new()
+			shader.code = source
+			_vfx_shaders[variant] = shader
+		return _vfx_shaders[variant]
+
+	func _bind_ambient(node: MultiMeshInstance3D, preset: Dictionary) -> void:
+		var additive: bool = preset.blend == "additive"
+		var lit: bool = _tier.ambientLit and _ambient_lit(preset)
+		var soft: bool = lit and _tier.ambientSoft
+		var variant := "%s:%s:%s" % [preset.blend, soft, lit]
+		var shader: Shader = _vfx_shaders.get(variant)
+		if shader == null:
+			var source := PARTICLE_UNLIT_SOURCE
+			if lit:
+				source = PARTICLE_SOURCE if soft else PARTICLE_LIT_SOURCE
+			if additive:
+				source = source.replace("blend_mix", "blend_add")
+			shader = _vfx_shader(variant, source)
+		var previous := node.material_override as ShaderMaterial
+		if previous != null:
+			if previous.shader == shader:
+				return
+			_receivers.erase(previous)
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		_set_particle_param(mat, "emitters", _vfx_texture)
+		_set_particle_param(mat, "sprite", PARTICLE_SPRITES.find(preset.sprite))
+		_set_particle_param(mat, "additive", additive)
+		_set_particle_param(mat, "near_fade", Vector2(PARTICLE_NEAR[0], PARTICLE_NEAR[1]))
+		_set_particle_param(mat, "curl_frequency", PARTICLE_CURL)
+		if lit:
+			_track_point_receiver(mat)
+		node.material_override = mat
+
+	func _sync_ambient_quality() -> void:
+		_vfx_bins = {}
+		_vfx_streams.clear()
+		for entry in _vfx_entries:
+			_index_bounds(entry, entry.bounds)
+		for key in _vfx_bucket_presets:
+			_bind_ambient(_vfx_nodes[key], _vfx_bucket_presets[key])
+		if not _vfx_stats.is_empty():
+			update_ambient(0.0, _vfx_camera)
 
 	func _prepare_bucket(node: MultiMeshInstance3D, count: int, eye: Vector3) -> void:
 		var mesh := node.multimesh
@@ -262,6 +306,7 @@
 	func update_ambient(dt: float, camera_pos: Vector3) -> void:
 		if _disposed or not root.is_inside_tree() or not is_finite(dt):
 			return
+		_vfx_camera = camera_pos
 		var eye := root.to_local(camera_pos)
 		_vfx_time = fmod(_vfx_time + clampf(dt, 0, 1), 6300.0)
 		_weather_time = fmod(_weather_time + clampf(dt, 0, 1), 3600.0)
@@ -289,6 +334,8 @@
 		_vfx_bins.clear()
 		_vfx_layouts.clear()
 		_vfx_streams.clear()
+		_vfx_entries.clear()
+		_vfx_bucket_presets.clear()
 		_vfx_nodes.clear()
 		_vfx_shaders.clear()
 		_vfx_texture = null

@@ -38,6 +38,7 @@
 			_ambience.set_budget(_tier)
 		if not _look.is_empty():
 			configure_world_atmosphere(_sun_light, _world_env)
+		_sync_ambient_quality()
 		return true
 
 	func quality_budget() -> Dictionary:

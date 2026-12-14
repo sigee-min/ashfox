@@ -119,7 +119,7 @@ interface Statement {
 }
 
 const isCall = (line: string): boolean =>
-  /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_index_bounds|_ambient_streams|_prepare_bucket|_upload_ambient|mesh\.set_instance_custom_data)\(/.test(
+  /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_bind_ambient|_track_point_receiver|_set_particle_param|update_ambient|_index_bounds|_ambient_streams|_prepare_bucket|_upload_ambient|mesh\.set_instance_custom_data)\(/.test(
     line,
   ) ||
   /^(?:_column_pixels\.(?:set_pixel|blit_rect)|_column_changes\.clear|_columns\.update|_(?:read|pack|refresh)_columns)\(/.test(
