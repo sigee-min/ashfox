@@ -355,6 +355,7 @@ const testModuleProjection = (
   assert.equal(match.specifier, specifier);
   const search = searchJson(['std', 'search', id, '--limit', '1']).result!.matches;
   assert.equal(search.length, 1);
+  assert.deepEqual(libraryJson<object>(['std', 'show', search[0]!.specifier]).result, show);
   assertProjection(search[0]!, {
     module: summary.module,
     specifier,
@@ -396,12 +397,14 @@ assert.deepEqual(
   [],
 );
 assert.deepEqual(searchJson(['std', 'search', missingModule]).result!.matches, []);
-const missingShow = runCli(['library', 'std', 'show', missingModule, '--json']);
-assert.equal(missingShow.status, 2);
-const missingReport = JSON.parse(missingShow.stdout) as LibraryEnvelope<object>;
-assert.equal(missingReport.ok, false);
-assert.equal(missingReport.result, null);
-assert.equal(missingReport.diagnostics[0]?.code, 'library.unknown-module');
+for (const target of [missingModule, 'other/model/rig/biped', 'std/std/model/rig/biped']) {
+  const missingShow = runCli(['library', 'std', 'show', target, '--json']);
+  assert.equal(missingShow.status, 2);
+  const missingReport = JSON.parse(missingShow.stdout) as LibraryEnvelope<object>;
+  assert.equal(missingReport.ok, false);
+  assert.equal(missingReport.result, null);
+  assert.equal(missingReport.diagnostics[0]?.code, 'library.unknown-module');
+}
 
 // 3. Assert >= 24 multi-genre IP-neutral agent discovery prompts achieve top-3 recall. The CLI
 // contract is covered above; recall runs in-process through the same search the CLI calls.

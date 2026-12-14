@@ -21,6 +21,9 @@ After [installation](install.md), use `ashfox` in the consuming project. All exa
 `render` writes binary media to stdout (or `--output <file>`, or `--output <dir>` for multiple world views) and JSON diagnostics to stderr.
 There is no `export`, `clean`, or automatic game-install command.
 
+`ashfox library std show` and `ashfox library std eject` accept either the short module name
+(`model/rig/biped`) or the import specifier (`std/model/rig/biped`) returned by `list`, `search`, and `catalog`.
+
 ## First-run commands
 
 <!-- ashfox:availability -->
