@@ -101,12 +101,7 @@ const testWideSeatPartialFrontParity = (): void => {
 };
 
 const testPairedSeatDeskCounterExceptions = (): void => {
-  const deskKinds: readonly InteriorPropKind[] = [
-    'counter',
-    'l_counter',
-    'terminal',
-    'console_terminal',
-  ];
+  const deskKinds: readonly InteriorPropKind[] = ['counter', 'terminal', 'console_terminal'];
   const cases = [
     ['seat-blocked-sides', 'chair', true, 'blocked', false],
     ['seat-open-side', 'chair', false, 'paired_seat_side_open', true],
@@ -199,7 +194,6 @@ const testNonQualifyingFrontAccessProps = (): void => {
     'cabinet',
     'fireplace',
     'wardrobe',
-    'nightstand',
     'display_case',
   ];
 
@@ -307,7 +301,8 @@ const testPerimeterRotationDiningAndAuditParity = (): void => {
     assert.deepEqual(evaluateInteriorAccess(boxed, bGrid).blocked_station_ids, ['wb']);
   }
 
-  for (const kind of ['table', 'low_table'] as const) {
+  {
+    const kind = 'table';
     const mid: InteriorPropSpec = {
       id: 'perim',
       kind,

@@ -1,6 +1,5 @@
+import { compileFurnishedRoom } from '../support/camera';
 import assert from 'node:assert/strict';
-import { compileEntries } from '../support/camera';
-import { loadStdLibsCached } from '../support/showcasecache';
 
 const seats = [
   ['TapStool', 10, 7, 'seat'],
@@ -12,12 +11,9 @@ for (const direction of ['north', 'east', 'south', 'west']) {
     ([name], n) =>
       `place chair_${n} { asset = seats.${name}; at = (${4 + 5 * n},1,5); facing = ${direction}; }`,
   );
-  const result = compileEntries(
-    [
-      {
-        name: 'seats',
-        folder: 'structures',
-        source: `ashfox 1 structure seats {
+  const product = compileFurnishedRoom(
+    'seats',
+    `ashfox 1 structure seats {
  import "std/asset/furniture/seating" as seats;
  size=(19b,8b,12b); palette { oak="minecraft:oak_planks"; }
  floor f { y=0b; height=6b;
@@ -26,12 +22,7 @@ for (const direction of ['north', 'east', 'south', 'west']) {
  }
  }
 }`,
-      },
-    ],
-    loadStdLibsCached(),
   );
-  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  const product = result.products.find((p) => p.kind === 'structure')!.structure;
   const room = product.grid.interiors![0]!;
   for (const [index, [name, height, count, part]] of seats.entries()) {
     const id = 'chair_' + index;

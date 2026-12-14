@@ -15,7 +15,7 @@ import {
 import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
 import { placedProps } from '../support/facing';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
-import { solveRoom, structureOf } from '../support/interior';
+import { boxProfile, solveRoom, structureOf } from '../support/interior';
 
 const makeRoom = (
   props: InteriorRoomInput['props'],
@@ -386,7 +386,14 @@ structure cp_test {
   const rugSolved = solveRoom(
     makeRoom([
       { id: 'r', kind: 'rug', at: [3, 1, 3], size: [3, 3], facing: 'south' },
-      { id: 'lt', kind: 'low_table', at: [4, 1, 4], size: [2, 1], facing: 'south' },
+      {
+        id: 'lt',
+        asset_alias: 'meal',
+        profile: boxProfile(2, 0.5),
+        at: [4, 1, 4],
+        size: [2, 1],
+        facing: 'south',
+      },
     ]),
   );
   assert.equal(rugSolved.placed_props.find((p) => p.id === 'lt')?.nudged, false);

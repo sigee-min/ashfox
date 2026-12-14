@@ -1,4 +1,5 @@
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import {
   STYLE_DNA_MOODS,
@@ -101,7 +102,8 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     },
     {
       id: 'bare_low',
-      kind: 'low_table',
+      asset_alias: 'meal',
+      profile: boxProfile(2, 0.5),
       at: [3, 1, 6],
       size: [2, 1],
       facing: 'south',
@@ -115,14 +117,22 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     },
     {
       id: 'bare_lctr',
-      kind: 'l_counter',
+      asset_alias: 'bar',
+      profile: {
+        ...boxProfile(2, 14 / 16, 2),
+        footprint: [
+          [0, 0, 2, 1],
+          [0, 1, 1, 2],
+        ],
+      },
       at: [8, 1, 6],
       size: [2, 2],
       facing: 'west',
     },
     {
       id: 'bare_ns',
-      kind: 'nightstand',
+      asset_alias: 'side',
+      profile: boxProfile(1, 13 / 16),
       at: [1, 1, 1],
       size: [1, 1],
       facing: 'south',
@@ -215,7 +225,8 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       },
       {
         id: 'ns',
-        kind: 'nightstand',
+        asset_alias: 'side',
+        profile: boxProfile(1, 13 / 16),
         at: [6, 1, 1],
         size: [1, 1],
         facing: 'south',

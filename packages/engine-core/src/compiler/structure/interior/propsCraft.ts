@@ -108,19 +108,6 @@ export const buildCookingStoveBoxes = (
   ]);
 };
 
-export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
-  toBoxes([
-    [['cradle_l', 'caster'], 1.2, 0, 2.2, 2.4, 9.6, 13.8, mat.metal],
-    [['cradle_r', 'caster'], 13.6, 0, 2.2, 14.8, 9.6, 13.8, mat.metal],
-    ['log_r1a', 2.4, 0.6, 2.6, 6.4, 3.6, 13.2, mat.darkWood],
-    ['log_r1b', 6.4, 0.6, 3.0, 10.2, 3.6, 13.6, mat.wood],
-    ['log_r1c', 10.2, 0.6, 2.4, 13.6, 3.6, 13.0, mat.darkWood],
-    ['log_r2a', 3.0, 3.6, 2.8, 7.0, 6.6, 13.4, mat.wood],
-    ['log_r2b', 7.2, 3.6, 2.6, 11.2, 6.6, 13.2, mat.darkWood],
-    ['log_r3a', 4.8, 6.6, 3.2, 9.2, 9.4, 13.0, mat.wood],
-    ['kindling', 10.0, 6.6, 4.2, 13.0, 8.2, 11.8, mat.trim],
-  ]);
-
 export const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     [['leg_l', 'caster'], 2.0, 0, 4.2, 3.8, 7.0, 11.8, mat.darkWood],

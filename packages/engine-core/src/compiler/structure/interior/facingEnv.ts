@@ -37,16 +37,13 @@ type PropRole =
  */
 const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>> = {
   table: ['focal', 'perimeter_access', 'station_hook'],
-  l_counter: ['focal', 'front_access', 'station_hook'],
   sofa: ['fixed_seat'],
   shelving: ['wall_backed', 'front_access'],
   terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
   console_terminal: ['focal', 'front_access', 'station_hook', 'tech_hooks'],
   dining_set: ['focal', 'perimeter_access', 'station_hook'],
-  low_table: ['focal', 'perimeter_access', 'station_hook'],
   chair: ['movable_seat'],
   bed: ['wall_backed', 'perimeter_access', 'station_hook'],
-  nightstand: ['wall_backed', 'front_access', 'station_hook'],
   wardrobe: ['wall_backed', 'front_access', 'hinge_hook'],
   fireplace: ['focal', 'wall_backed', 'front_access', 'hearth_hooks'],
   barrel_rack: ['front_access'],
@@ -59,7 +56,6 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   pendant: [],
   chandelier: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
-  woodpile: ['casual_floor_jitter'],
   bench: ['fixed_seat', 'casual_floor_jitter'],
 };
 

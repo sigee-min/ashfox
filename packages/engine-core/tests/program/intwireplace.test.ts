@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { fixtureProfile, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -27,6 +28,7 @@ const compileOne = (
 
 const HOST_SRC = `ashfox 1
 structure placed_host {
+  import "std/asset/furniture/low_table" as low;
   size = (28b, 10b, 20b);
   palette { grass = "minecraft:grass_block"; stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   box { from = (0b, 0b, 0b); to = (27b, 0b, 19b); block = grass; }
@@ -35,7 +37,7 @@ structure placed_host {
       dna { arch = rustic; organic = 0; }
       platform dais { from = (2, 2); size = (3, 2); height = 0.25b; } platform dais_def { height = 4u; }
       alcove alc_def { kind = display; } partition p_mid { style = screen; axis = x; } mezzanine loft { on = north; depth = 2; y_offset = 4; railing = timber; }
-      low_table lt_def { at = (2, 1, 2); facing = east; } chair c_ctr { on = center; }
+      place lt_def { asset = low; at = (2, 1, 2); facing = east; } chair c_ctr { on = center; }
       wall_line { on = south; table wl_t {} chair wl_c {} } wall_line { on = [north, east]; table desk {} story tavern_meal { on = desk; } }
       drapery chains { from = (32, 64, 32); to = (96, 80, 96); }
     } }
@@ -65,7 +67,7 @@ structure yaw_col {
 }`;
 
 const testPlacedPrefabWing = (): void => {
-  const placedRoom = compileOne('host.ashfox', HOST_SRC).grid.interiors![0]!;
+  const placedRoom = compileFurnishedRoom('placed_host', HOST_SRC).grid.interiors![0]!;
   const placedDais = placedRoom.ir.boxes.find((b) => b.semantic_tag === 'volume_platform')!;
   const [rb0, rb1] = [placedRoom.input.bounds_from, placedRoom.input.bounds_to];
   assert.ok(placedDais.from_16[0] >= rb0[0] * 16 && placedDais.to_16[0] <= rb1[0] * 16);

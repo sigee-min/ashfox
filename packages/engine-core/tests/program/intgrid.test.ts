@@ -1,5 +1,4 @@
-import { compileEntries } from '../support/camera';
-import { loadStdLibsCached } from '../support/showcasecache';
+import { compileFurnishedRoom } from '../support/camera';
 import { fixtureProfile, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
@@ -46,14 +45,7 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
     }
     ${edits}
   }`;
-  if (workshop) {
-    const result = compileEntries(
-      [{ name: 'grid', folder: 'structures', source }],
-      loadStdLibsCached(),
-    );
-    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-    return result.products.find((p) => p.kind === 'structure')!.structure;
-  }
+  if (workshop) return compileFurnishedRoom('grid', source);
   return compileUnit(parseStructureSource(source, FILE), customModel);
 };
 
@@ -389,7 +381,7 @@ const testGeneratedMemberCollision = (): void => {
 
 const testRoomScopedPropIds = (): void => {
   const source = twoRoomSource(
-    `table decoy { at = (2, 1, 2); } low_table table { at = (6, 1, 6); }
+    `table decoy { at = (2, 1, 2); } table table { size = (2,1); at = (6, 1, 6); }
     story tavern_meal { on = table; }`,
   );
   const { grid } = compileUnit(parseStructureSource(source, FILE));

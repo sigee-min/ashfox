@@ -8,7 +8,7 @@ import { facingOccupancyFor } from '../../src/compiler/structure/interior/facing
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 
 import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
-import { structureOf } from './interior';
+import { boxProfile, structureOf } from './interior';
 
 export const makeRoom = (
   props: readonly InteriorPropSpec[],
@@ -32,10 +32,12 @@ export const propAt = (
   id: string,
   x: number,
   z: number,
-  kind: InteriorPropKind = 'woodpile',
+  kind?: InteriorPropKind,
 ): InteriorPropSpec => ({
   id,
-  kind,
+  ...(kind
+    ? { kind }
+    : { asset_alias: 'blocker', profile: boxProfile(1, 0.75), material: 'wood' as const }),
   at: [x, 1, z],
   size: [1, 1],
   facing: 'north',

@@ -90,16 +90,13 @@ export interface InteriorArchitectureSpec {
 
 export type InteriorPropKind =
   | 'table'
-  | 'l_counter'
   | 'sofa'
   | 'shelving'
   | 'terminal'
   | 'console_terminal'
   | 'dining_set'
-  | 'low_table'
   | 'chair'
   | 'bed'
-  | 'nightstand'
   | 'wardrobe'
   | 'fireplace'
   | 'barrel_rack'
@@ -112,7 +109,6 @@ export type InteriorPropKind =
   | 'pendant'
   | 'chandelier'
   | 'cooking_stove'
-  | 'woodpile'
   | 'bench';
 
 export interface PlayableCollider {

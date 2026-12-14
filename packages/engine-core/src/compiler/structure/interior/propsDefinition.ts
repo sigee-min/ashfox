@@ -8,17 +8,11 @@ import {
   type LocalPropGeometry,
   type StyleMaterials,
 } from './propsGeo';
-import {
-  buildBenchBoxes,
-  buildCookingStoveBoxes,
-  buildFireplaceBoxes,
-  buildWoodpileBoxes,
-} from './propsCraft';
+import { buildBenchBoxes, buildCookingStoveBoxes, buildFireplaceBoxes } from './propsCraft';
 import {
   buildBedBoxes,
   buildCeilingLightBoxes,
   buildChairGeometry,
-  buildNightstandBoxes,
   buildRugBoxes,
   buildShelvingBoxes,
   buildStorageBoxes,
@@ -84,13 +78,11 @@ const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
 
 /** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
 const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
-  table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
+  table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, c.style), 16, {
     joinGroup: { group: 'table', mode: 'corner' },
   }),
-  dining_set: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16),
-  low_table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, true, c.style), 8),
-  counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, false, c.style), 14),
-  l_counter: prop((c) => buildCounterBoxes(c.w16, c.d16, c.mat, true, c.style), 14),
+  dining_set: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, c.style), 16),
+  counter: prop((c) => buildCounterBoxes(c.w16, c.mat, c.style), 14),
   sofa: {
     variant: (style) => (style === 'gothic' ? SOFA_PEW_VARIANT : SOFA_UPHOLSTERED_VARIANT),
     fixedDepthB: 1,
@@ -98,7 +90,6 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
   chair: geometryProp((c) => buildChairGeometry(c.mat)),
   rug: prop((c) => buildRugBoxes(c.w16, c.d16, c.mat), 0.75, { fixture: 'cover' }),
   bed: prop((c) => buildBedBoxes(c.w16, c.d16, c.mat), 9.4),
-  nightstand: prop((c) => buildNightstandBoxes(c.mat), 12.4),
   shelving: geometryProp((c) => {
     const wall = c.spec.mount_on === 'wall';
     return { boxes: buildShelvingBoxes(c.w16, c.mat, wall, c.seed), surfaceY16: wall ? 1.5 : 28 };
@@ -125,7 +116,6 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
     fixture: 'suspended',
   }),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
-  woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 

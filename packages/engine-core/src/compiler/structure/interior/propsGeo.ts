@@ -277,17 +277,6 @@ export const finalizeLocalBoxes = (
 export type BoxRow = Parameters<typeof box16>;
 export const toBoxes = (rows: readonly BoxRow[]): LocalBoxDraft[] => rows.map((r) => box16(...r));
 
-const tableStyleDims = (isLow: boolean, style: StyleDnaArch, mat: StyleMaterials) => {
-  const metalLeg = style === 'modern' || style === 'scifi';
-  return {
-    h: isLow ? 8 : 16,
-    topThick: isLow ? 1.5 : 2.5,
-    legTile: metalLeg ? mat.metal : mat.trim,
-    legW: isLow ? 2 : style === 'modern' ? 1.5 : 2.5,
-    inset: isLow ? 2 : 1.5,
-  };
-};
-
 const tableCornerRows = (
   w16: number,
   d16: number,
@@ -376,10 +365,13 @@ export const buildTableBoxes = (
   d16: number,
   mat: StyleMaterials,
   joins: JoinEdges,
-  isLow: boolean,
   style: StyleDnaArch,
 ): readonly LocalBoxDraft[] => {
-  const { h, topThick, legTile, legW, inset } = tableStyleDims(isLow, style, mat);
+  const h = 16,
+    topThick = 2.5,
+    inset = 1.5;
+  const legTile = style === 'modern' || style === 'scifi' ? mat.metal : mat.trim;
+  const legW = style === 'modern' ? 1.5 : 2.5;
   const [lx0, lx1] = [joins.left ? 0 : 0.6, joins.right ? w16 : w16 - 0.6];
   const [lz0, lz1] = [joins.front ? 0 : 0.6, joins.back ? d16 : d16 - 0.6];
   const apronY0 = h - topThick - 1.9;
@@ -390,10 +382,10 @@ export const buildTableBoxes = (
     ...tableApronRows(w16, d16, joins, apronY0, apronY1, mat.darkWood),
     ...tableCornerRows(w16, d16, joins, inset, legW, apronY0, legTile, mat.metal),
   ];
-  if (!isLow && !joins.left && !joins.right && !joins.front && !joins.back) {
+  if (!joins.left && !joins.right && !joins.front && !joins.back) {
     rows.push(...tableStretcherRows(w16, d16, inset, legW, mat.darkWood));
   }
-  if (!isLow && style === 'scifi' && !joins.front) {
+  if (style === 'scifi' && !joins.front) {
     rows.push([
       'trim_glow',
       1,
@@ -412,9 +404,7 @@ export const buildTableBoxes = (
 
 export const buildCounterBoxes = (
   w16: number,
-  d16: number,
   mat: StyleMaterials,
-  isL: boolean,
   style: StyleDnaArch,
 ): readonly LocalBoxDraft[] => {
   const rows: BoxRow[] = [
@@ -426,13 +416,6 @@ export const buildCounterBoxes = (
     [['handle_r', 'detail'], w16 - 6.8, 9.2, 0.9, w16 - 4.0, 10.0, 1.8, mat.metal],
     ['top', 0, 12.2, 0, w16, 14, 16, mat.wood],
   ];
-  if (isL && d16 > 16) {
-    rows.push(
-      ['l_toe', 1.4, 0, 15, 15, 2, d16 - 1.4, mat.darkWood],
-      ['l_body', 0.8, 2, 15.2, 15.2, 12.2, d16 - 0.8, mat.darkWood],
-      ['l_top', 0, 12.2, 16, 16, 14, d16, mat.wood],
-    );
-  }
   if (style === 'rustic' || style === 'industrial') {
     rows.push(['footrail', 0, 2.5, 0.2, w16, 3.5, 1.1, mat.metal]);
   } else if (style === 'scifi' || style === 'modern' || style === 'nordic') {

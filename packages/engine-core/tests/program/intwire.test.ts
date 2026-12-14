@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { literal } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -268,6 +269,7 @@ const run = async (): Promise<void> => {
   // Verify nudged props emit one resolved station hook (no stale duplicate) and sunken cuts voxel floor.
   const dedupSrc = `ashfox 1
 structure dedup_sunken {
+  import "std/asset/furniture/low_table" as low;
   size = (11b, 10b, 11b);
   palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f { y = 0b; height = 5b;
@@ -275,17 +277,14 @@ structure dedup_sunken {
       interior {
         dna { arch = rustic; }
         sunken pit { from = (4, 4); size = (2, 2); height = -0.25b; }
-        low_table tbl_a { size = (1, 1); }
-        low_table tbl_b { size = (1, 1); }
+        place tbl_a { asset = low; }
+        place tbl_b { asset = low; }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
 }`;
-  const dedupUnits = new Map<string, StructureSourceUnit>([
-    ['d.ashfox', parseStructureSource(dedupSrc, 'd.ashfox')],
-  ]);
-  const dedupProd = compileStructureUnits(testStructureCatalog, 'd.ashfox', dedupUnits, {}, rel);
+  const dedupProd = compileFurnishedRoom('dedup_sunken', dedupSrc);
   const stationHooks = dedupProd.playableMeta.interiors![0]!.hooks.filter(
     (h) => h.kind === 'station',
   );

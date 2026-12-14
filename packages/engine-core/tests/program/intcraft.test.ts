@@ -234,7 +234,7 @@ const testStairRailOccupancy = (): void => {
 };
 
 const testCraftPropsVignettesAndActivities = (): void => {
-  const craftKinds: readonly InteriorPropKind[] = ['cooking_stove', 'woodpile', 'bench'];
+  const craftKinds: readonly InteriorPropKind[] = ['cooking_stove', 'bench'];
   for (const kind of craftKinds) {
     const res = compileInteriorProp(
       { id: `p_${kind}`, kind, at: [2, 1, 2], facing: 'south' },
@@ -243,13 +243,13 @@ const testCraftPropsVignettesAndActivities = (): void => {
     );
     assert.ok(res.boxes.length >= 5, `craft prop ${kind} should have detailed geometry`);
   }
-  const wood = compileInteriorProp(
-    { id: 'wp', kind: 'woodpile', at: [2, 1, 2], facing: 'south' },
+  const bench = compileInteriorProp(
+    { id: 'wp', kind: 'bench', at: [2, 1, 2], facing: 'south' },
     RUSTIC,
     99,
   );
   assert.ok(
-    wood.boxes.some((b) => Math.abs(b.rotation_y_deg ?? 0) > 0.1),
+    bench.boxes.some((b) => Math.abs(b.rotation_y_deg ?? 0) > 0.1),
     'casual floor prop receives organic micro-jitter',
   );
 

@@ -41,7 +41,6 @@ interface StationAccessResult {
 
 const PAIRED_SEAT_STATION_KINDS: ReadonlySet<string> = new Set([
   'counter',
-  'l_counter',
   'terminal',
   'console_terminal',
 ]);

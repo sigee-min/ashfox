@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { cell } from '../support/./blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
@@ -29,14 +30,13 @@ import type {
 } from '../../src/compiler/structure/contract';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { createEvalState } from '../../src/compiler/structure/weather/weathering';
-import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
+import { decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { CardinalFacing, IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom, solidBoxFlags } from '../support/interior';
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
-const compileInline = (src: string) =>
-  compileStructureUnits(std, FILE, new Map([[FILE, parseStructureSource(src, FILE)]]), {}, rel);
+const compileInline = (source: string) => compileFurnishedRoom('house', source);
 const STEP: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
   south: [0, 1],
@@ -51,6 +51,7 @@ const PLACE_AT: Readonly<Record<number, string>> = {
 };
 /** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
 const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
+  import "std/asset/furniture/nightstand" as side;
   seed = 9; size = (19b, 14b, 19b);
   palette {
     oak = "minecraft:oak_planks"; stair = "minecraft:oak_stairs"; glass = "minecraft:glass_pane";
@@ -73,7 +74,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
     }
     floor u { y = 5b; height = 5b;
       room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bed bed { on = se; } nightstand lamp_table { on = east; } wardrobe wardrobe { on = ne; } rug rug { on = center; } chandelier lamp { on = center; rotation_deg = 90; } }
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } bed bed { on = se; } place lamp_table { asset = side; against = wall; facing = west; } wardrobe wardrobe { on = ne; } rug rug { on = center; } chandelier lamp { on = center; rotation_deg = 90; } }
       }
     }
     staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }
@@ -133,7 +134,12 @@ const testRotatedHouseAgreement = (): void => {
         room.playable_meta.hooks.filter(isAccessHook),
         label,
       );
-      const snapshot = buildCirculationSnapshot(solved.resolved_room, structure, room.ir.boxes);
+      const snapshot = buildCirculationSnapshot(
+        solved.resolved_room,
+        structure,
+        room.ir.boxes,
+        room.custom_mounts,
+      );
       assert.deepEqual(room.ir.clear_path_cells, snapshot.clear_path_cells, label);
       assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
       assert.equal(room.audit.metrics.min_headroom_b, snapshot.min_headroom_b, label);

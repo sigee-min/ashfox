@@ -105,18 +105,6 @@ export const buildBedBoxes = (
   ]);
 };
 
-export const buildNightstandBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
-  toBoxes([
-    ...cornerRows('foot', 1.4, 14.6, 2.0, 15.0, 1.4, 0, 2.0, mat.metal),
-    [['carcass', 'caster'], 1.0, 2.0, 2.0, 15.0, 11.2, 15.5, mat.darkWood],
-    ['drawer', 1.8, 5.6, 1.3, 14.2, 10.2, 2.0, mat.wood],
-    ['knob', 6.8, 7.4, 0.7, 9.2, 8.4, 1.3, mat.metal],
-    ['top', 0.4, 11.2, 1.2, 15.6, 12.4, 16.0, mat.trim],
-    ['lamp_base', 6.0, 12.4, 6.5, 10.0, 13.2, 10.5, mat.metal],
-    ['lamp_stem', 7.4, 13.2, 7.9, 8.6, 15.0, 9.1, mat.metal],
-    ['lamp_glow', 6.4, 15.0, 6.9, 9.6, 17.0, 10.1, 'stained_glass', 'emissive', mat.emissiveColor],
-  ]);
-
 const shelfRightItem = (
   sy: number,
   rx: number,

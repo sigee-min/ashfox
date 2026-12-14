@@ -35,12 +35,10 @@ const SCIFI_DNA: StyleDna = {
 const testParametricPropsAndAutoJoin = (): void => {
   const kinds: readonly InteriorPropKind[] = [
     'table',
-    'l_counter',
     'sofa',
     'shelving',
     'terminal',
     'dining_set',
-    'low_table',
     'fireplace',
     'barrel_rack',
     'display_case',
@@ -423,7 +421,16 @@ const testBfsSolverAndClearPath = (): void => {
   const nudgeStoryRoom: InteriorRoomInput = {
     ...baseRoom,
     volumes: [],
-    props: [{ id: 'meal_tbl', kind: 'low_table', at: [5, 1, 8], size: [1, 1], facing: 'north' }],
+    props: [
+      {
+        id: 'meal_tbl',
+        asset_alias: 'meal',
+        profile: { ...boxProfile(1, 0.5), bounds: { min: [-0.5, 0, -0.5], max: [0.5, 0.5, 0.5] } },
+        at: [5, 1, 8],
+        size: [1, 1],
+        facing: 'north',
+      },
+    ],
     stories: [
       {
         id: 'meal_story',

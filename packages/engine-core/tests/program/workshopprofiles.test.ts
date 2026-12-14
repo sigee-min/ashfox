@@ -1,6 +1,5 @@
+import { compileFurnishedRoom } from '../support/camera';
 import assert from 'node:assert/strict';
-import { compileEntries } from '../support/camera';
-import { loadStdLibsCached } from '../support/showcasecache';
 import { evaluateStationAccess } from '../../src/compiler/structure/interior/facingAccess';
 import { facingOccupancyFor, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
 
@@ -13,6 +12,10 @@ const furniture = [
   ['QuenchTrough', 8, 11, 'quench'],
   ['PotRack', 9, 16, 'cook'],
   ['ToolRack', 9, 12, 'craft'],
+  ['Woodpile', 9, 12, 'gather'],
+  ['tables.Nightstand', 7, 13, 'store'],
+  ['tables.CornerCounter', 7, 14, 'serve'],
+  ['tables.LowTable', 6, 8, 'dine'],
   ['Anvil', 8, 15, 'forge'],
 ] as const;
 const compile = (direction: 'north' | 'east', raised?: string) => {
@@ -25,31 +28,32 @@ const compile = (direction: 'north' | 'east', raised?: string) => {
         : name === 'SpiceShelf' || name === 'ToolRack'
           ? 'against = wall;'
           : `at = (${x},${name === raised ? 3 : 1},${z}); facing = ${direction};`;
-    return 'place item_' + index + ' { asset = kit.' + name + '; ' + anchor + ' }';
+    return (
+      'place item_' +
+      index +
+      ' { asset = ' +
+      (name.includes('.') ? name : 'kit.' + name) +
+      '; ' +
+      anchor +
+      ' }'
+    );
   });
-  const result = compileEntries(
-    [
-      {
-        name: 'shop',
-        folder: 'structures',
-        source: `ashfox 1 structure shop {
+  return compileFurnishedRoom(
+    'shop',
+    `ashfox 1 structure shop {
+ import "std/asset/furniture/tables" as tables;
  import "std/asset/furniture/workshop" as kit;
- size=(24b,8b,18b);
+ size=(24b,8b,24b);
  palette { oak="minecraft:oak_planks"; }
  floor f { y=0b; height=6b;
- room r { from=(1b,1b); size=(22b,16b); floor=oak; wall=oak; ceiling=oak;
+ room r { from=(1b,1b); size=(22b,22b); floor=oak; wall=oak; ceiling=oak;
  interior { ${placements.join('\n')} }
  }
  }
 }`,
-      },
-    ],
-    loadStdLibsCached(),
   );
-  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  return result.products.find((p) => p.kind === 'structure')!.structure;
 };
-for (const name of ['Loom', 'QuenchTrough']) {
+for (const name of ['Loom', 'QuenchTrough', 'tables.Nightstand']) {
   assert.throws(() => compile('north', name), /conflicts with real grid/, name);
 }
 for (const direction of ['north', 'east'] as const) {

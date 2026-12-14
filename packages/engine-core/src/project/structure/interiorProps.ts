@@ -124,16 +124,13 @@ const ANCHORS = new Set<string>([
 
 export const PROP_KINDS = new Set<string>([
   'table',
-  'l_counter',
   'sofa',
   'shelving',
   'terminal',
   'console_terminal',
   'dining_set',
-  'low_table',
   'chair',
   'bed',
-  'nightstand',
   'wardrobe',
   'fireplace',
   'barrel_rack',
@@ -146,7 +143,6 @@ export const PROP_KINDS = new Set<string>([
   'chandelier',
   'pendant',
   'cooking_stove',
-  'woodpile',
   'bench',
 ]);
 

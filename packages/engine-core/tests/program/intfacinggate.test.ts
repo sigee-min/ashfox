@@ -99,9 +99,7 @@ const testStationSemanticGates = (): void => {
     const props: InteriorPropSpec[] = [
       { id, kind, at: [4, 1, 4], size: [1, 1], facing: 'north', facing_explicit: false },
       propAt('seat_n', 4, 3, 'chair'),
-      ...(blockSides
-        ? [propAt('side_w', 3, 4, 'woodpile'), propAt('side_e', 5, 4, 'woodpile')]
-        : []),
+      ...(blockSides ? [propAt('side_w', 3, 4), propAt('side_e', 5, 4)] : []),
     ];
     const initial = makeRoom(props);
     const solved = placedProps(initial, props, structureOf(initial));
@@ -125,11 +123,7 @@ const testStationSemanticGates = (): void => {
     facing: 'north',
     facing_explicit: false,
   };
-  const stoveProps: InteriorPropSpec[] = [
-    stove,
-    propAt('front_w', 4, 3, 'woodpile'),
-    propAt('front_e', 5, 3, 'woodpile'),
-  ];
+  const stoveProps: InteriorPropSpec[] = [stove, propAt('front_w', 4, 3), propAt('front_e', 5, 3)];
   const stoveVolumes: InteriorVolumeSpec[] = [
     {
       kind: 'partition',
