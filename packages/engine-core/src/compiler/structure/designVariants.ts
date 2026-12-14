@@ -1,3 +1,4 @@
+import { createPropMeasure } from '../assets/assetProfile';
 import type { CompiledModel } from '../../model/compiled';
 import type {
   ResolvedStructureUnit,
@@ -110,6 +111,7 @@ export const compileStructureDesignVariants = (
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
+  measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
 ): ReadonlyMap<string, StructureProduct> => {
   const out = new Map<string, StructureProduct>();
   for (const [designName, variant] of designVariants(rootPath, units, relative)) {
@@ -126,6 +128,7 @@ export const compileStructureDesignVariants = (
         resolveHooks,
         tileTextureCache,
         `${profileId}#${designName}`,
+        measureProp,
       ),
     );
   }

@@ -6,7 +6,7 @@ import { VALID_ASSET_SOURCE } from './asset/fixture';
 import { STD_LOOK_LIBRARY } from '../support/look';
 
 import { createLookDesignReader } from '../../src/compiler/look/design';
-import { resolveLook } from '../../src/compiler/look/resolve';
+import { resolveLook, createPresetLookResolver } from '../../src/compiler/look/resolve';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { resolveWorldPreviews } from '../../src/compiler/camera/observation';
 
@@ -156,7 +156,13 @@ const snapshot = (moduleSource: string, override?: 'golden_hour') => {
         previewViews: previews.map(({ name }) => name),
         controls: override ? { look: override } : {},
       },
-      { unit: { ...unit, previews: raw }, resolver, look: worldLook, file, readSource },
+      {
+        unit: { ...unit, previews: raw },
+        cameraResolver: resolver,
+        look: worldLook,
+        file,
+        resolvePreset: createPresetLookResolver(file, readSource),
+      },
     );
     assert.equal(readers.mock.callCount(), 1);
     assert.equal(evaluations.mock.callCount(), 1);

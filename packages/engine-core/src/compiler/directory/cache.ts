@@ -1,3 +1,4 @@
+import { createPropMeasure } from '../assets/assetProfile';
 import type { RecordModuleCache } from '../../project/stdlib/records';
 import type { CompiledModel } from '../../model/compiled';
 import type { TextureAsset } from '../../model/texture';
@@ -18,6 +19,7 @@ export interface SpriteModuleLookup {
 export interface DirectoryWorkspaceCache extends NativeSourceCache {
   readonly recordModules: RecordModuleCache;
   readonly inspected: Map<string, NativeSourceMetadata>;
+  readonly measureProp: ReturnType<typeof createPropMeasure>;
   readonly customModels: Map<string, CachedCustomModel>;
   readonly evaluatedGrids: Map<string, EvaluatedStructureResult>;
   readonly tileTextures: Map<string, TextureAsset>;
@@ -37,6 +39,7 @@ export const createDirectoryWorkspaceCache = (): DirectoryWorkspaceCache => ({
   structureUnits: new Map(),
   spriteUnits: new Map(),
   assetUnits: new Map(),
+  measureProp: createPropMeasure(),
   customModels: new Map(),
   evaluatedGrids: new Map(),
   tileTextures: new Map(),

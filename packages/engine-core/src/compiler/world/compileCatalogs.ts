@@ -1,7 +1,7 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import { fixtureSpecOf, STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
-import type { CameraResolver } from '../camera/resolve';
+import type { WorldViewContext } from '../camera/views';
 import type { CompiledModel } from '../../model/compiled';
 import type { SpriteProduct } from '../sprite/contract';
 import type { FloraCellId } from '../../project/directory/worldFlora';
@@ -9,7 +9,6 @@ import type { WorldNaturalCatalog } from './naturalCatalog';
 import type { AshfoxSettingsOverride } from '../../settings';
 import type { WorldStructureCatalog, WorldStructureRef } from './contract';
 import type { WorldTreeCatalog } from './treeVariant';
-import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
 import type { ResolvedWorldWaterLibrary } from './waterLook';
@@ -47,7 +46,7 @@ export const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
   };
 };
 
-export interface WorldCompileInputs {
+export interface WorldCompileInputs extends WorldViewContext {
   readonly structures: WorldStructureCatalog;
   /** Compiled `role = tree` species imports; world tree stamping places nothing else. */
   readonly trees?: WorldTreeCatalog;
@@ -56,11 +55,7 @@ export interface WorldCompileInputs {
   /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
   readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
-  readonly file: string;
   readonly settings?: AshfoxSettingsOverride;
-  /** The world's resolved look (`resolveLook`), the one authority every look reader reads. */
-  readonly look: ResolvedLook;
-  readonly cameraResolver: CameraResolver;
   /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
   readonly ambient: ResolvedWorldAmbient;
   /** Resolved `std/core/water/presets` presets and derivation rules (`resolveWorldWaterModule`). */

@@ -1,8 +1,10 @@
+import { mock } from 'node:test';
+import type { StructurePropInstance } from '../../src/compiler/structure/contract';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ASHFOX_WORKSPACE_VERSION, pickAsset, type AssetCandidate } from '../../src';
-import { buildAssetProfile } from '../../src/compiler/assets/assetProfile';
+import { buildAssetProfile, createPropMeasure } from '../../src/compiler/assets/assetProfile';
 import { DEFAULT_TRAITS, LANGUAGE_SCHEMAS } from '../../src/project/program/syntax/schemas';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure/parse';
@@ -152,6 +154,8 @@ const topProfile = (positions: readonly number[]) =>
     {
       kind: 'structure',
       models: {},
+      measure: createPropMeasure(),
+      file: 'panel.ashfox',
       mesh: {
         ...mesh,
         batches: [
@@ -331,3 +335,75 @@ const repeatedMiss = (size: number) => {
   assert.ok(probes <= 3 * size);
 };
 for (const n of [10000, 20000]) repeatedMiss(n);
+
+// Two aliases and two designs share the same compiled multipart geometry.
+const transforms: typeof import('../../src/model/transform') = require('../../src/model/transform');
+const collider: typeof import('../../src/model/collider') = require('../../src/model/collider');
+const measure = createPropMeasure();
+const prop = defaults.model;
+const placement = (instances: readonly StructurePropInstance[], file: string, lookup = measure) =>
+  buildAssetProfile(
+    'placed',
+    DEFAULT_TRAITS,
+    {
+      kind: 'structure',
+      file,
+      models: { a: prop, b: prop },
+      measure: lookup,
+      mesh: { ...mesh, batches: [], instances },
+    },
+    undefined,
+  );
+const parts = collider.measureModelParts(prop.scene);
+assert.ok(parts.length > 1);
+const count = parts.reduce((n, p) => n + p.vertices.length, 0);
+const read = mock.fn(() => parts);
+const rotate = mock.fn(transforms.canonicalRotatePoint);
+const partSpy = mock.getter(collider, 'measureModelParts', () => read);
+const turnSpy = mock.getter(transforms, 'canonicalRotatePoint', () => rotate);
+const placements: StructurePropInstance[] = [];
+try {
+  for (const rotation of [0, 90, 180, 270] as const) {
+    for (const x of [0, 0.5]) {
+      const pair: StructurePropInstance[] = [
+        { assetKey: 'a', translation: [x, 0, 0], rotation },
+        { assetKey: 'b', translation: [x - 5, 2, 3], rotation },
+      ];
+      const first = placement(pair, 'house.ashfox');
+      const before = rotate.mock.callCount();
+      assert.deepEqual(placement([...pair].reverse(), 'tower.ashfox'), first);
+      assert.equal(rotate.mock.callCount(), before);
+      placements.push(...pair);
+    }
+  }
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(rotate.mock.callCount(), 8 * count);
+} finally {
+  partSpy.mock.restore();
+  turnSpy.mock.restore();
+}
+for (const instance of placements)
+  assert.deepEqual(
+    placement([instance], 'warm'),
+    placement([instance], 'cold', createPropMeasure()),
+  );
+const origin = placement([placements[0]!], 'origin');
+assert.deepEqual(origin.bounds, profile.bounds);
+assert.deepEqual(origin.supportSurfaces, profile.supportSurfaces);
+assert.deepEqual(origin.footprint, profile.footprint);
+
+// A sparse oversize case must fail before mapping any of its vertices.
+const huge = new Proxy(parts[0]!.vertices, {
+  get: (target, key) => (key === 'length' ? 4_194_304 : Reflect.get(target, key)),
+});
+const budgetSpy = mock.getter(collider, 'measureModelParts', () => () => [
+  { ...parts[0]!, vertices: huge },
+]);
+try {
+  assert.throws(
+    () => placement([placements[0]!], 'oversize.ashfox', createPropMeasure()),
+    /Structure prop measurement budget exceeded/,
+  );
+} finally {
+  budgetSpy.mock.restore();
+}

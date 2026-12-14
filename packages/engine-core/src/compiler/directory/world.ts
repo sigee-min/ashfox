@@ -23,7 +23,7 @@ import type { CardinalFacing, StructureSourceUnit } from '../../project/structur
 import { parseWorldSource, worldSourceImports, type WorldSourceUnit } from '../../project/world';
 import { resolveWorldAmbience } from '../world/ambienceDesign';
 import { resolveWorldAmbient } from '../world/ambientDesign';
-import { resolveLook } from '../look/resolve';
+import { resolveLook, createPresetLookResolver } from '../look/resolve';
 import { resolveWorldWaterModule } from '../world/waterLook';
 import { isWorldStampKitAlias } from '../../project/world/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
@@ -409,13 +409,18 @@ const readWorldEntry = (
   const scope = createRecordScope(paths, readSource, failWorld, cache?.recordModules);
   const unit = classifyWorldAssets(parsed, entryPath, readSource, scope);
   const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
-  const cameraResolver = cameraFor(filesByPath);
+  const viewContext = {
+    look,
+    file: entryPath,
+    cameraResolver: cameraFor(filesByPath),
+    resolvePreset: createPresetLookResolver(entryPath, readSource),
+  };
   const previews =
     request &&
     resolveWorldPreviews(
       validateAssetDeclarations('world', unit.outputs, unit.previews, entryPath),
       request,
-      { unit, look, file: entryPath, resolver: cameraResolver, readSource },
+      { unit, ...viewContext },
     );
   const surfaces = resolveSurfaces(scope.records);
   const resolved = resolveWorldStructures(
@@ -429,9 +434,8 @@ const readWorldEntry = (
   return {
     unit,
     readSource,
-    look,
     lookPaths,
-    cameraResolver,
+    viewContext,
     previews,
     resolved,
     scope,
@@ -451,18 +455,8 @@ export const prepareDirectoryWorld = (
   cameraFor = createCameraLookup(),
   request?: WorldPreviewRequest,
 ): DirectoryWorldPrepared => {
-  const {
-    unit,
-    readSource,
-    look,
-    lookPaths,
-    cameraResolver,
-    previews,
-    resolved,
-    scope,
-    surfaces,
-    paths,
-  } = readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
+  const { unit, readSource, lookPaths, viewContext, previews, resolved, scope, surfaces, paths } =
+    readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
@@ -473,8 +467,7 @@ export const prepareDirectoryWorld = (
   const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
   const world = compileWorld(unit, {
     surfaces,
-    look,
-    cameraResolver,
+    ...viewContext,
     ambient,
     water,
     ambience,
@@ -483,7 +476,6 @@ export const prepareDirectoryWorld = (
     naturalProps: resolved.naturalProps,
     ...(models && models.size > 0 ? { models } : {}),
     floraSprites: flora.floraSprites,
-    file: entryPath,
     ...(settings ? { settings } : {}),
   });
   assertWorldResidentModels(unit, world, entryPath, modelImports);

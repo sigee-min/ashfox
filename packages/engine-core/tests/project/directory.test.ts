@@ -464,3 +464,36 @@ if (variantCompiled.ok) {
     'planter_probe_short',
   ]);
 }
+
+const twins = ['east', 'west'];
+const probe = variantSliceConfig.packages.find((pkg) => pkg.name === 'probes')!;
+const packages = twins.map((name) => ({
+  ...probe,
+  name,
+  root: 'assets/models/' + name,
+}));
+const twinFiles = packages.map(({ root }, i) => ({
+  path: root + '/probe.ashfox',
+  source: probeSource.replace('#111111', '#11111' + i),
+}));
+const ids = twins.flatMap((pkg) => variantExportNames.map((name) => pkg + ':' + name));
+const twinExports = ids.map((id) => {
+  const [packageName, entryName] = id.split(':');
+  const name = id.replace(':', '_');
+  return { name, format: 'glb', entry: { packageName, entryName }, directory: 'dist/' + name };
+});
+const twinResult = compileDirectoryWorkspace(
+  JSON.stringify({ ...JSON.parse(variantSliceCfg), packages, exports: twinExports }),
+  twinFiles,
+  stdLibs,
+);
+assert.ok(twinResult.ok, twinResult.ok ? '' : JSON.stringify(twinResult.diagnostics));
+assert.deepEqual(
+  twinResult.products.map((p) => {
+    assert.equal(p.kind, 'model');
+    const { packageName } = p.entry;
+    assert.equal(p.sourcePath, `assets/models/${packageName}/probe.ashfox`);
+    return p.assetProfile.id;
+  }),
+  ids,
+);

@@ -8,11 +8,13 @@ import type { Vec3 } from '../../model/identity';
 import { canonicalRotatePoint } from '../../model/transform';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 import type { AssetTraits } from '../../project/program/syntax/schemas';
-import type { StructureBakedMesh } from '../structure/contract';
+import { SourceFailureError } from '../../project/source/failure';
+import type { StructurePropInstance, StructureBakedMesh } from '../structure/contract';
 
 import type { Aabb, AssetProfile, CellMask, SupportRect } from './contract';
 type Triple = [number, number, number];
 interface Measurements {
+  readonly charge: (work: number) => void;
   readonly min: Triple;
   readonly max: Triple;
   readonly ranges: Map<string, CellMask[number]>;
@@ -97,6 +99,7 @@ const recordRange = (out: Measurements, points: readonly Vec3[], min: Vec3, max:
     out.ranges.set(range.join(','), range);
     return;
   }
+  out.charge((end - start) * points.length);
   recordStrips(out, points, start, end);
 };
 
@@ -133,7 +136,11 @@ const recordTop = (out: Measurements, points: readonly Vec3[], y: number) => {
   d *= scale;
   if (2 * Math.min(w, d) + epsilon < minimumWidth) return;
   const rect = { minX: x - w, maxX: x + w, minZ: z - d, maxZ: z + d, y };
-  out.surfaces.set([y, rect.minX, rect.minZ, rect.maxX, rect.maxZ].join(','), rect);
+  recordSurface(out, rect);
+};
+
+const recordSurface = (out: Measurements, rect: SupportRect) => {
+  out.surfaces.set([rect.y, rect.minX, rect.minZ, rect.maxX, rect.maxZ].join(','), rect);
 };
 
 const recordGeometry = (out: Measurements, points: readonly Vec3[], up: boolean) => {
@@ -158,13 +165,115 @@ type Geometry =
   | { readonly kind: 'model'; readonly parts: readonly MeasuredPart[] }
   | {
       readonly kind: 'structure';
+      readonly measure: PropMeasure;
+      readonly file: string;
       readonly mesh: StructureBakedMesh;
       readonly models: Readonly<Record<string, CompiledModel>>;
     };
 
+const measurements = (charge: Measurements['charge']): Measurements => ({
+  charge,
+  min: [Infinity, Infinity, Infinity],
+  max: [-Infinity, -Infinity, -Infinity],
+  ranges: new Map(),
+  surfaces: new Map(),
+});
+
+interface PropGeometry extends Aabb {
+  readonly ranges: CellMask;
+  readonly surfaces: readonly SupportRect[];
+}
+
+type PropMeasure = (
+  model: CompiledModel,
+  instance: StructurePropInstance,
+  file: string,
+) => PropGeometry;
+
+const measurePhase = (
+  parts: readonly MeasuredPart[],
+  rotation: number,
+  x: number,
+  z: number,
+  charge: Measurements['charge'],
+): PropGeometry => {
+  const out = measurements(charge);
+  for (const part of parts) {
+    const points = part.vertices.map((p) =>
+      add3(canonicalRotatePoint(p, [0, rotation, 0]), [x, 0, z]),
+    );
+    recordGeometry(out, points, true);
+  }
+  return deepFreeze({
+    min: out.min,
+    max: out.max,
+    ranges: [...out.ranges.values()],
+    surfaces: [...out.surfaces.values()],
+  });
+};
+
+// A workspace owns the budget. Model identity includes the baked scale and
+// geometry, even when several source aliases refer to the same prop.
+export const createPropMeasure = (): PropMeasure => {
+  const models = new WeakMap<
+    CompiledModel,
+    { parts: readonly MeasuredPart[]; vertices: number; phases: Map<string, PropGeometry> }
+  >();
+  let remaining = 4_194_304;
+  return (model, { rotation, translation: [x, , z] }, file) => {
+    let cached = models.get(model);
+    if (!cached) {
+      const parts = measureModelParts(model.scene);
+      const vertices = parts.reduce((sum, p) => sum + p.vertices.length, 0);
+      cached = { parts, vertices, phases: new Map() };
+      models.set(model, cached);
+    }
+    const dx = x - Math.floor(x),
+      dz = z - Math.floor(z);
+    const key = [rotation, dx, dz].join(',');
+    const hit = cached.phases.get(key);
+    if (hit) return hit;
+    const charge = (work: number) => {
+      remaining -= work;
+      if (remaining < 0)
+        throw new SourceFailureError([
+          { code: 'source.budget', file, message: 'Structure prop measurement budget exceeded.' },
+        ]);
+    };
+    // Reserve transformed vertices before allocation, including empty cases.
+    // Non-rectangular projections also reserve their strip work before clipping.
+    charge(1 + cached.vertices);
+    const phase = measurePhase(cached.parts, rotation, dx, dz, charge);
+    cached.phases.set(key, phase);
+    return phase;
+  };
+};
+
+const placeProp = (out: Measurements, phase: PropGeometry, [x, y, z]: Vec3) => {
+  const offset: Vec3 = [Math.floor(x), y, Math.floor(z)];
+  for (let i = 0; i < 3; i++) {
+    out.min[i] = Math.min(out.min[i]!, phase.min[i]! + offset[i]!);
+    out.max[i] = Math.max(out.max[i]!, phase.max[i]! + offset[i]!);
+  }
+  const [dx, , dz] = offset;
+  for (const [a, b, c, d] of phase.ranges) {
+    const range = [a + dx, b + dz, c + dx, d + dz] as const;
+    out.ranges.set(range.join(','), range);
+  }
+  for (const r of phase.surfaces) {
+    recordSurface(out, {
+      minX: r.minX + dx,
+      maxX: r.maxX + dx,
+      minZ: r.minZ + dz,
+      maxZ: r.maxZ + dz,
+      y: r.y + y,
+    });
+  }
+};
+
 const recordStructure = (
   out: Measurements,
-  { mesh, models }: Extract<Geometry, { kind: 'structure' }>,
+  { mesh, models, measure, file }: Extract<Geometry, { kind: 'structure' }>,
 ) => {
   for (const { positions: p, normals } of mesh.batches) {
     for (let i = 0; i < p.length; i += 12) {
@@ -173,16 +282,9 @@ const recordStructure = (
       recordGeometry(out, points, normals[i + 1]! > 0);
     }
   }
-  const cache = new Map<string, readonly MeasuredPart[]>();
-  for (const { assetKey, rotation, translation } of mesh.instances) {
-    const parts = cache.get(assetKey) ?? measureModelParts(models[assetKey]!.scene);
-    cache.set(assetKey, parts);
-    for (const part of parts) {
-      const points = part.vertices.map((p) =>
-        add3(canonicalRotatePoint(p, [0, rotation, 0]), translation),
-      );
-      recordGeometry(out, points, true);
-    }
+  for (const instance of mesh.instances) {
+    const phase = measure(models[instance.assetKey]!, instance, file);
+    placeProp(out, phase, instance.translation);
   }
 };
 
@@ -195,12 +297,7 @@ export const buildAssetProfile = (
   geometry: Geometry,
   hooks: HooksDocument | undefined,
 ): AssetProfile => {
-  const out: Measurements = {
-    min: [Infinity, Infinity, Infinity],
-    max: [-Infinity, -Infinity, -Infinity],
-    ranges: new Map(),
-    surfaces: new Map(),
-  };
+  const out = measurements(() => {});
   if (geometry.kind === 'model') {
     for (const part of geometry.parts) recordGeometry(out, part.vertices, true);
   } else recordStructure(out, geometry);

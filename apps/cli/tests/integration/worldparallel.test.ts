@@ -12,7 +12,10 @@ import {
   unpackWorldFromBuffer,
 } from '../../../../packages/asset-build/src/node/worldShared';
 import { resolveWorldStructures } from '../../../../packages/engine-core/src/compiler/directory/world';
-import { resolveLook } from '../../../../packages/engine-core/src/compiler/look/resolve';
+import {
+  resolveLook,
+  createPresetLookResolver,
+} from '../../../../packages/engine-core/src/compiler/look/resolve';
 import {
   assertBundlesBitIdentical,
   MULTI_CHUNK_WORLD,
@@ -41,6 +44,7 @@ const runTests = async (): Promise<void> => {
     structures: resolved.structures,
     trees: resolved.trees,
     models: testPropModels(),
+    resolvePreset: createPresetLookResolver(WORLD_ENTRY, readWorldSource),
     file: WORLD_ENTRY,
   });
   assert.ok(product.trees?.english_oak, 'imported oak species reaches the product');
@@ -133,6 +137,7 @@ const runTests = async (): Promise<void> => {
     water: resolveWorldWaterModule('tiny_isle.ashfox', readWorldSource).water,
     ambience: resolveWorldAmbience('tiny_isle.ashfox', readWorldSource).ambience,
     structures: new Map(),
+    resolvePreset: createPresetLookResolver('tiny_isle.ashfox', readWorldSource),
     file: 'tiny_isle.ashfox',
   });
   const smallSingle = await compileWorldBundleParallel(smallProduct, {

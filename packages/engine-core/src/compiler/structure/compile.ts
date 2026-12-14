@@ -1,4 +1,4 @@
-import { buildAssetProfile } from '../assets/assetProfile';
+import { createPropMeasure, buildAssetProfile } from '../assets/assetProfile';
 import { hasHooksContent } from '../../hooks/resolve';
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
@@ -113,6 +113,7 @@ export const compileStructureUnits = (
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
+  measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
   return compileEvaluatedStructure(
@@ -125,6 +126,7 @@ export const compileStructureUnits = (
     resolveHooks,
     tileTextureCache,
     profileId,
+    measureProp,
   );
 };
 
@@ -138,6 +140,7 @@ export const compileEvaluatedStructure = (
   resolveHooks?: (grid: StructureGrid) => HooksDocument | undefined,
   tileTextureCache?: Map<string, TextureAsset>,
   profileId = rootPath,
+  measureProp: ReturnType<typeof createPropMeasure> = createPropMeasure(),
 ): StructureProduct => {
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
@@ -157,7 +160,13 @@ export const compileEvaluatedStructure = (
     assetProfile: buildAssetProfile(
       profileId,
       root.traits,
-      { kind: 'structure', mesh: bakedMesh, models: customModels },
+      {
+        kind: 'structure',
+        mesh: bakedMesh,
+        models: customModels,
+        measure: measureProp,
+        file: rootPath,
+      },
       hooks,
     ),
     surfaces,

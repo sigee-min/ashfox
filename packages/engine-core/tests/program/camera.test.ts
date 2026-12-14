@@ -28,7 +28,7 @@ import { createCameraLookup } from '../../src/compiler/directory/resources';
 import { compileDirectoryWorkspace as compileRaw } from '../../src/exports/workspace';
 import { ASHFOX_WORKSPACE_FORMAT, ASHFOX_WORKSPACE_VERSION } from '../../src/project/workspace';
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
-import { resolveCameraViews } from '../../src/compiler/camera/views';
+import { resolveCameraViews, resolveWorldCameraViews } from '../../src/compiler/camera/views';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { parseWorldSource } from '../../src/project/world';
 import { inspectNativeSource } from '../../src/project/directory/source';
@@ -38,7 +38,7 @@ import { parseStructureSource } from '../../src/project/structure';
 import { SourceFailureError } from '../../src/project/source/failure';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
-import { compileWithStdLook } from '../support/look';
+import { compileWithStdLook, testWorldContext } from '../support/look';
 import {
   getCameraStdSource,
   testCameraResolver,
@@ -229,6 +229,7 @@ const testShowcaseViews = (): void => {
   const { cfg: config, files } = loadShowcaseWorkspaceCached();
   const cfg = readDirectoryWorkspace(config);
   const sources = new Map(files.map(({ path, source }) => [path, source]));
+  const presets = { world: 'natural_eye', model: 'product_studio', structure: 'street_level' };
   const counts = new Map<string, number>();
   for (const pkg of cfg.packages) {
     for (const entry of pkg.manifest.entries) {
@@ -245,12 +246,12 @@ const testShowcaseViews = (): void => {
             ? parseStructureSource(source, file)
             : parseAssetSource(source, file).unit;
       assert.ok(unit && 'previews' in unit, file);
-      const overrides = unit.kind === 'world' ? unit.camera : undefined;
-      const views = resolveCameraViews(resolver, meta.kind, 0, unit.previews, file, overrides);
-      const expected = { world: 'natural_eye', model: 'product_studio', structure: 'street_level' }[
-        meta.kind
-      ];
-      assert.equal(views.camera.preset, expected, file);
+      const kind = unit.kind === 'structure' ? 'structure' : 'model';
+      const views =
+        unit.kind === 'world'
+          ? resolveWorldCameraViews(unit, testWorldContext(unit, file))
+          : resolveCameraViews(resolver, kind, 0, unit.previews, file);
+      assert.equal(views.camera.preset, presets[meta.kind], file);
       assert.equal(views.previews.length, unit.previews.length, file);
       for (const preview of views.previews) readResolvedCamera(preview.camera);
       counts.set(meta.kind, (counts.get(meta.kind) ?? 0) + 1);
