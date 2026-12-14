@@ -108,19 +108,6 @@ class VolumeHaloRanking {
   }
 }
 
-function createVolumeBlueNoise(): THREE.DataTexture {
-  // Void-and-cluster ranks on a periodic 8×8 tile, seed 806.
-  const ranks = [
-    2, 38, 20, 9, 41, 5, 48, 19, 32, 11, 57, 50, 18, 55, 15, 62, 53, 43, 26, 1, 34, 27, 39, 8, 21,
-    13, 37, 63, 45, 6, 51, 30, 47, 58, 7, 22, 12, 23, 60, 0, 35, 25, 42, 54, 49, 31, 40, 17, 52, 14,
-    4, 33, 16, 3, 56, 10, 29, 59, 46, 28, 61, 36, 24, 44,
-  ];
-  const data = Uint8Array.from(ranks, (rank) => rank * 4 + 2);
-  const texture = new THREE.DataTexture(data, 8, 8, THREE.RedFormat);
-  texture.needsUpdate = true;
-  return texture;
-}
-
 /** View-space CSM inputs shared by particle vertices and volumetric integration. */
 export class WorldSunCascades {
   private readonly shadowMatrices: THREE.Matrix4[];
@@ -171,7 +158,6 @@ export class WorldSunCascades {
 
 export class WorldVolumetrics {
   private readonly integrate: THREE.ShaderMaterial;
-  private readonly blueNoise = createVolumeBlueNoise();
   private readonly halos: VolumeHaloRanking;
   private readonly cascades: WorldSunCascades;
   private readonly sunDir = new THREE.Vector3();
@@ -190,7 +176,6 @@ export class WorldVolumetrics {
       shaders.worldVolumeFrag,
       {
         tVolumeDepth: { value: null },
-        tBlueNoise: { value: this.blueNoise },
         ...this.cascades.uniforms,
         uVolumeProjectionInverse: { value: null },
         uVolumeReversedDepth: { value: false },
@@ -264,7 +249,6 @@ export class WorldVolumetrics {
 
   dispose(): void {
     this.volume?.dispose();
-    this.blueNoise.dispose();
     this.integrate.dispose();
   }
 }

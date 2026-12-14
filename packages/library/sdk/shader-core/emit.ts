@@ -9,6 +9,7 @@
  * `// @ashfox:generated-end <module>` markers inside engine shader files.
  */
 
+import { VOLUME_NOISE_RANKS } from '../spec/ambient.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
@@ -138,6 +139,15 @@ const projectSurfaceTuning = (source: string): string =>
     return Number.isInteger(value) ? `${value}.0` : String(value);
   });
 
+const volumeRanks = (dialect: ShaderCoreDialect): string[] => {
+  const values = VOLUME_NOISE_RANKS.join(',');
+  const declaration =
+    dialect === 'hlsl'
+      ? `static const int ranks[64] = { ${values} };`
+      : `const int ranks[64] = int[64](${values});`;
+  return [declaration, ''];
+};
+
 /** Emits one kernel module in `dialect`; identical inputs always produce identical bytes. */
 export const emitShaderCore = (
   module: ShaderCoreModule,
@@ -151,7 +161,8 @@ export const emitShaderCore = (
     throw new Error(`shader-core: ${module} kernel violates the pure subset (${impure.source})`);
   const header = `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
   const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
-  return [header, ...normalizeLines(translate(projected))].join('\n');
+  const tile = module === 'volume' ? volumeRanks(dialect) : [];
+  return [header, ...tile, ...normalizeLines(translate(projected))].join('\n');
 };
 
 /**

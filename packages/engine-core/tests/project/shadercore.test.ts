@@ -1,3 +1,4 @@
+import './volumeshader';
 import { generateRuntimeSdk } from '../../src';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

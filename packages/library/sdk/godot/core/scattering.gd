@@ -36,7 +36,11 @@
 		var count := mini(_tier.haloLightsMax, ranked.size())
 		data[50] = count
 		for i in range(count):
-			data.append_array(PackedFloat32Array(ranked[i].sphere))
+			# Pack density in radiance.a before the render thread transforms xyz to view space.
+			var sphere: Array = ranked[i].sphere
+			var height := maxf(sphere[1] - data[35], 0.0)
+			sphere[7] = data[44] * exp(-height * data[45])
+			data.append_array(PackedFloat32Array(sphere))
 		data.resize(52 + HALO_CAP * 8)
 
 	static func _halo_visible(planes: Array, pos: Vector3, radius: float) -> bool:

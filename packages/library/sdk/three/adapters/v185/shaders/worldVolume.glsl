@@ -24,8 +24,75 @@ uniform vec3 uSunRadiance;
 uniform vec4 uVolumeCameraHeight;
 uniform float uExtinction;
 uniform float uHeightFalloff;
-uniform sampler2D tBlueNoise;
 uniform float uJitterPhase;
+
+// @ashfox:generated-start volume
+// Generated from packages/library/sdk/shader-core/volume.core.glsl (glsl); do not edit.
+const int ranks[64] = int[64](2,38,20,9,41,5,48,19,32,11,57,50,18,55,15,62,53,43,26,1,34,27,39,8,21,13,37,63,45,6,51,30,47,58,7,22,12,23,60,0,35,25,42,54,49,31,40,17,52,14,4,33,16,3,56,10,29,59,46,28,61,36,24,44);
+
+float ashfoxVolumeHaloIntegral(vec3 toLight, vec3 ray, float len, float radius) {
+  float abscissa = dot(ray, toLight);
+  float b2 = max(0.0, dot(toLight, toLight) - abscissa * abscissa);
+  float r2 = radius * radius;
+  if (b2 >= r2) { return 0.0; }
+  float extent = sqrt(r2 - b2);
+  float start = max(0.0, abscissa - extent);
+  float end = min(len, abscissa + extent);
+  if (start >= end) { return 0.0; }
+  // Integrate the softened inverse-square field, subtracting its value at range.
+  float core2 = max(0.04, r2 * 0.0025);
+  float invB = inversesqrt(b2 + core2);
+  float integral = (atan((end - abscissa) * invB) - atan((start - abscissa) * invB)) * invB;
+  return max(0.0, integral - (end - start) / (r2 + core2));
+}
+
+// One height-fog march step. Return scattered energy and remaining transmission.
+vec2 ashfoxVolumeStep(float maxTau, float logDensity, float transmission, float visibility) {
+  float tau = maxTau * exp2(min(0.0, logDensity));
+  float opacity = tau / (1.0 + 0.5 * tau);
+  return vec2(transmission * opacity * visibility, transmission * (1.0 - opacity));
+}
+
+float ashfoxVolumeSolidAngle() {
+  return 12.566371;
+}
+
+float ashfoxVolumePhase(float g, float alignment) {
+  float phaseBase = 1.0 + g * g - 2.0 * g * alignment;
+  return (1.0 - g * g) * inversesqrt(phaseBase) / (ashfoxVolumeSolidAngle() * phaseBase);
+}
+
+float ashfoxVolumeJitter(ivec2 pixel, float phase) {
+  int rank = ranks[(pixel.y % 8) * 8 + pixel.x % 8];
+  float noise = float(rank * 4 + 2) / 255.0;
+  return 0.08 + 0.84 * noise + 0.12 * (fract(noise + phase) - 0.5);
+}
+
+float ashfoxVolumeHaloWeight(float integral, float density, vec3 offset) {
+  return integral * density * exp(-density * length(offset));
+}
+
+// Above ten density halvings less than 1/1024 of the ground density remains.
+float ashfoxVolumeClipFog(inout vec3 p, vec3 ray, float len, vec4 height, float falloff) {
+  float cutoff = 6.931472;
+  float h = dot(height, vec4(p, 1.0)) * falloff;
+  float slope = dot(height.xyz, ray) * falloff;
+  float endHeight = h + slope * len;
+  if (min(h, endHeight) >= cutoff) { return 0.0; }
+  if (max(h, endHeight) <= cutoff) { return len; }
+  float crossing = (cutoff - h) / slope;
+  if (slope > 0.0) { return crossing; }
+  p += ray * crossing;
+  return len - crossing;
+}
+
+// Initial log2 density and step, plus the capped optical depth per step.
+vec3 ashfoxVolumeProfile(vec3 p, vec3 delta, vec4 height, float falloff, float opticalDepth) {
+  float scale = -1.442695 * falloff;
+  vec2 profile = vec2(dot(height, vec4(p, 1.0)), dot(height.xyz, delta)) * scale;
+  return vec3(profile, min(opticalDepth, 2.0));
+}
+// @ashfox:generated-end volume
 
 vec3 ashfoxVolumeViewPoint(vec2 uv, float depth) {
   vec4 p = uVolumeProjectionInverse * vec4(uv * 2.0 - 1.0, ashfoxVolumeClipZ(depth), 1.0);
@@ -56,31 +123,17 @@ float ashfoxMarchCascade(
 ) {
   float integral = 0.0;
   for (int i = 0; i < steps; i++) {
-    // The exponential height profile recurs with constant log-density step.
-    float tau = maxTau * exp2(min(0.0, logDensity));
-    float opacity = tau / (1.0 + 0.5 * tau);
+    float visible = 0.0;
     if (all(greaterThanEqual(p, vec3(0.0))) && all(lessThanEqual(p, vec3(1.0)))) {
-      integral += transmittance * opacity * ashfoxSampleVolumeShadow(map, p);
+      visible = ashfoxSampleVolumeShadow(map, p);
     }
-    transmittance *= 1.0 - opacity;
+    vec2 value = ashfoxVolumeStep(maxTau, logDensity, transmittance, visible);
+    integral += value.x;
+    transmittance = value.y;
     p += stepP;
     logDensity += logStep;
   }
   return integral;
-}
-
-// Above ten density halvings less than 1/1024 of the ground density remains.
-float ashfoxClipFog(inout vec3 p, vec3 ray, float len) {
-  const float cutoff = 6.931472;
-  float h = dot(uVolumeCameraHeight, vec4(p, 1.0)) * uHeightFalloff;
-  float slope = dot(uVolumeCameraHeight.xyz, ray) * uHeightFalloff;
-  float endHeight = h + slope * len;
-  if (min(h, endHeight) >= cutoff) return 0.0;
-  if (max(h, endHeight) <= cutoff) return len;
-  float crossing = (cutoff - h) / slope;
-  if (slope > 0.0) return crossing;
-  p += ray * crossing;
-  return len - crossing;
 }
 
 vec3 ashfoxVolumeSun(vec3 p, vec3 ray, float rayLength, float jitter) {
@@ -88,15 +141,12 @@ vec3 ashfoxVolumeSun(vec3 p, vec3 ray, float rayLength, float jitter) {
   float viewSlope = max(-ray.z, 0.0001);
   float farZ = uShadowEnd[uShadowCount - 1];
   float len = min(rayLength, max(0.0, (farZ + p.z) / viewSlope));
-  len = ashfoxClipFog(p, ray, len);
+  len = ashfoxVolumeClipFog(p, ray, len, uVolumeCameraHeight, uHeightFalloff);
   if (len <= 0.0) return vec3(0.0);
   float ds = len / float(ASHFOX_VOLUME_STEPS);
   vec3 stepRay = ray * ds;
   vec3 start = p + stepRay * jitter;
-  float heightScale = -1.442695 * uHeightFalloff;
-  float logDensity = dot(uVolumeCameraHeight, vec4(start, 1.0)) * heightScale;
-  float logStep = dot(uVolumeCameraHeight.xyz, stepRay) * heightScale;
-  float maxTau = min(uExtinction * ds, 2.0);
+  vec3 profile = ashfoxVolumeProfile(start, stepRay, uVolumeCameraHeight, uHeightFalloff, uExtinction * ds);
   float transmittance = 1.0;
   float integral = 0.0;
   int first = 0;
@@ -111,33 +161,15 @@ vec3 ashfoxVolumeSun(vec3 p, vec3 ray, float rayLength, float jitter) {
       vec3 stepShadow = (m * vec4(stepRay, 0.0)).xyz;
       vec3 pos = (m * vec4(start, 1.0)).xyz + float(first) * stepShadow;
       pos.z += uShadowBias[ i ];
-      integral += ashfoxMarchCascade(tSunDepth[ i ], pos, stepShadow, logDensity + float(first) * logStep,
-        logStep, maxTau, end - first, transmittance);
+      integral += ashfoxMarchCascade(tSunDepth[ i ], pos, stepShadow, profile.x + float(first) * profile.y,
+        profile.y, profile.z, end - first, transmittance);
       first = end;
     }
 #endif
   }
 #pragma unroll_loop_end
-  float g = ASHFOX_VOLUME_ANISOTROPY;
-  float phaseBase = 1.0 + g * g - 2.0 * g * dot(ray, uSunDirection);
-  float phase = (1.0 - g * g) * inversesqrt(phaseBase) / (12.566371 * phaseBase);
+  float phase = ashfoxVolumePhase(ASHFOX_VOLUME_ANISOTROPY, dot(ray, uSunDirection));
   return uSunRadiance * (integral * phase);
-}
-
-float ashfoxVolumeHaloIntegral(vec3 toLight, vec3 ray, float len, float radius) {
-  float abscissa = dot(ray, toLight);
-  float b2 = max(0.0, dot(toLight, toLight) - abscissa * abscissa);
-  float r2 = radius * radius;
-  if (b2 >= r2) return 0.0;
-  float extent = sqrt(r2 - b2);
-  float start = max(0.0, abscissa - extent);
-  float end = min(len, abscissa + extent);
-  if (start >= end) return 0.0;
-  // Integrate the softened inverse-square field, subtracting its value at range.
-  float core2 = max(0.04, r2 * 0.0025);
-  float invB = inversesqrt(b2 + core2);
-  float integral = (atan((end - abscissa) * invB) - atan((start - abscissa) * invB)) * invB;
-  return max(0.0, integral - (end - start) / (r2 + core2));
 }
 
 vec3 ashfoxVolumeHalos(vec3 p, vec3 ray, float len) {
@@ -148,9 +180,9 @@ vec3 ashfoxVolumeHalos(vec3 p, vec3 ray, float len) {
     float integral = ashfoxVolumeHaloIntegral(toLight, ray, len, sphere.w);
     if (integral <= 0.0) continue;
     float density = ashfoxVolumeDensity(sphere.xyz);
-    sum += uHaloRadiance[i] * (integral * density * exp(-density * length(toLight)));
+    sum += uHaloRadiance[i] * ashfoxVolumeHaloWeight(integral, density, toLight);
   }
-  return sum / 12.566371;
+  return sum / ashfoxVolumeSolidAngle();
 }
 
 void main() {
@@ -160,10 +192,8 @@ void main() {
   vec3 direction = endpoint - p;
   float len = length(direction);
   vec3 ray = direction / max(len, 0.0001);
-  ivec2 noiseCell = ivec2(gl_FragCoord.xy) % textureSize(tBlueNoise, 0);
-  float noise = texelFetch(tBlueNoise, noiseCell, 0).r;
-  // Keep the spatial sample stable and cycle a short decorrelated substep.
-  float jitter = 0.08 + 0.84 * noise + 0.12 * (fract(noise + uJitterPhase) - 0.5);
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  float jitter = ashfoxVolumeJitter(pixel, uJitterPhase);
   // The sky already includes solar scattering. Only march rays that hit scene geometry.
   float clearDepth = uVolumeReversedDepth ? 0.0 : 1.0;
   vec3 radiance = ashfoxVolumeHalos(p, ray, len);
