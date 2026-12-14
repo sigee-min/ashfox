@@ -6,6 +6,7 @@ import type {
   WorldProduct,
   WorldVillageProp,
 } from '../../src/compiler/world/contract';
+import { buildRoadCoreLock } from '../../src/compiler/world/village/curbing';
 import { createDressingClearance } from '../../src/compiler/world/village/clearance';
 import { crowdsFixture } from '../../src/compiler/world/village/fixtureSpacing';
 import { urbanJunctions } from '../../src/compiler/world/village/junctions';
@@ -293,7 +294,7 @@ const verifyMarkingPasses = (): void => {
   };
   checkPass();
   terrain.roadSurface.fill(0);
-  reassertVillagePlazaSurface(plaza, lanes, env, roads);
+  reassertVillagePlazaSurface(plaza, lanes, env, buildRoadCoreLock(roads, env));
   checkPass();
 };
 verifyMarkingPasses();

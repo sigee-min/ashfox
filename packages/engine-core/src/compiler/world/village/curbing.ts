@@ -18,6 +18,7 @@ import {
   isWetCell,
   type PlannedVillage,
   type BuildingMask,
+  type RoadCoreLock,
   type VillageTerrainEnv,
 } from './contract';
 
@@ -157,28 +158,32 @@ const lockRoadSample = (lock: Uint8Array, env: VillageTerrainEnv, px: number, pz
   lock[z1 * env.gridSize + x1] = 1;
 };
 
+// A present, empty lock skips every cell during locked roadway restoration.
+const EMPTY_ROAD_LOCK: RoadCoreLock = Object.freeze([]);
+
 /** Marks 2x2 grid vertices surrounding external world road segments so village grading preserves road slopes. */
 export const buildRoadCoreLock = (
   roads: readonly WorldCompiledRoad[],
   env: VillageTerrainEnv,
-): Uint8Array => {
-  const lock = new Uint8Array(env.gridSize * env.gridSize);
+): RoadCoreLock => {
+  let lock: Uint8Array | undefined;
   for (const road of roads) {
-    for (let i = 0; i < road.points.length; i += 1) {
+    const [first] = road.points;
+    if (!first) continue;
+    lock ??= new Uint8Array(env.gridSize * env.gridSize);
+    lockRoadSample(lock, env, first[0], first[2]);
+    let a = first;
+    for (let i = 1; i < road.points.length; i += 1) {
       const b = road.points[i]!;
-      if (i === 0) {
-        lockRoadSample(lock, env, b[0], b[2]);
-        continue;
-      }
-      const a = road.points[i - 1]!;
       const segs = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.6));
       for (let s = 1; s <= segs; s += 1) {
         const t = s / segs;
         lockRoadSample(lock, env, a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t);
       }
+      a = b;
     }
   }
-  return lock;
+  return lock ?? EMPTY_ROAD_LOCK;
 };
 
 /** Flattens plaza core and stamps stone/cobble plaza surface rings. */
@@ -186,7 +191,7 @@ export const bakePlazaSurface = (
   village: PlannedVillage,
   env: VillageTerrainEnv,
   buildingsMask: BuildingMask,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): void => {
   const rad = village.plazaRadius + 2.0;
   const flatCore = Math.min(4.2, village.plazaRadius * 0.65);
@@ -225,7 +230,7 @@ const sampleNeighborHeightBand = (
   env: VillageTerrainEnv,
   gx: number,
   gz: number,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): readonly [number, number] => {
   let [lo, hi] = [Infinity, -Infinity];
   for (const [dx, dz] of [
@@ -253,7 +258,7 @@ const isLaneCellLocked = (
   env: VillageTerrainEnv,
   idx: number,
   buildingsMask?: BuildingMask,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): boolean => {
   if (isWetCell(env, idx) || roadCoreLock?.[idx] || buildingsMask?.[idx]) return true;
   return Boolean(env.lockedPads[idx]) && env.roadMask[idx]! < 0.9;
@@ -263,7 +268,7 @@ const clampLaneNeighbors = (
   env: VillageTerrainEnv,
   idx: number,
   isLocked: (idx: number) => boolean,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): boolean => {
   if (isLocked(idx)) return false;
   const gx = idx % env.gridSize;
@@ -357,7 +362,7 @@ const sweepLane = (
   forward: boolean,
   env: VillageTerrainEnv,
   isLocked: (idx: number) => boolean,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ): boolean => {
   let moved = false;
   for (let k = 0; k < ordered.length; k++) {
@@ -372,7 +377,7 @@ export const prepareLaneGrade = (
   points: readonly (readonly [number, number, number])[],
   env: VillageTerrainEnv,
   buildingsMask?: BuildingMask,
-  roadCoreLock?: Uint8Array,
+  roadCoreLock?: RoadCoreLock,
 ) => {
   const isLocked = (idx: number) => isLaneCellLocked(env, idx, buildingsMask, roadCoreLock);
   const ordered = collectLaneCells(points, env);

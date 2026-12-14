@@ -19,6 +19,7 @@ import type { PlacementResolver } from '../placement';
 import { compileVillageDressing, dressingSettlements } from './dressing';
 import type { VillageTreeScope } from './treeUse';
 import { fitRetainingWalls, traceStaircases } from './groundworks';
+import { buildRoadCoreLock } from './curbing';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
 import { buildLotColliders } from './lotColliders';
 import { PriorPlacements } from './siteCheck';
@@ -145,9 +146,11 @@ export const prepareVillageSurfaces = (
   env: VillageTerrainEnv,
   roads: readonly WorldCompiledRoad[],
 ) => {
+  if (!planned.size) return;
+  const roadCoreLock = buildRoadCoreLock(roads, env);
   for (const s of settlements) {
     const plan = planned.get(s.name);
-    if (plan && s.village) reassertVillagePlazaSurface(plan, s.village.lanes, env, roads);
+    if (plan && s.village) reassertVillagePlazaSurface(plan, s.village.lanes, env, roadCoreLock);
   }
 };
 

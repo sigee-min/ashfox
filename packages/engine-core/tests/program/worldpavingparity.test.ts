@@ -99,7 +99,8 @@ for (const [label, regime, cx, cz] of [
 
   const direct = cloneEnv(baseEnv);
   forbidSlice(direct);
-  reassertVillagePlazaSurface(village, lanes, direct, roads);
+  const lock = buildRoadCoreLock(roads, baseEnv);
+  reassertVillagePlazaSurface(village, lanes, direct, lock);
   assertGoldenBuffers(
     direct.roadMask,
     direct.roadSurface,
@@ -110,7 +111,6 @@ for (const [label, regime, cx, cz] of [
   // Verify the diagonal-lane / locked-road intersection near the capture boundary (original mask
   // 0.89 in [0.85, 0.94), where paintStripIdx raises mask to 0.94 before restoration).
   if (cx === 0 && cz === 0) {
-    const lock = buildRoadCoreLock(roads, baseEnv);
     const diagIdx = gridCellIndex(direct, cx + 17, cz - 15);
     assert.equal(lock[diagIdx], 1, `${label}: diagonal boundary cell must be road-core locked`);
     assert.equal(
@@ -163,6 +163,25 @@ ${VILLAGE_TREE_IMPORTS}
   const unit = parseWorldSource(src, 'paving_parity.ashfox');
   const sizes = { tavern: [12, 14, 10] as const, timber_house: [10, 12, 10] as const };
   const first = compileTestWorld(unit, sizes);
+  // Seed 31, captured before sharing the road lock across settlements.
+  assert.equal(
+    sha256Of(first.heightfield.heights),
+    '5bcfa75853a83291861a3af4937aad2bf4d81657dbb35d0b4bd454da3a6f5a46',
+  );
+  const empty = compileTestWorld({ ...unit, roads: [] }, sizes);
+  assert.equal(
+    sha256Of(empty.heightfield.heights),
+    '8c951ab4ad3ad07f8ad07670c24f71e0ae4123358182eb3dc2a2773df1135914',
+  );
+  assertGoldenBuffers(
+    empty.heightfield.roadMask,
+    empty.heightfield.roadSurface,
+    {
+      roadMaskSha256: '4fa0557fd9200a0af98f5bfd60194978b11b96e643ff56491fe4e3fc7ff83d53',
+      roadSurfaceSha256: 'fc66d611e40f84fbe65b1b4df9f782becb47d581cb6cd7ffa852c621f4d99254',
+    },
+    'multi-village without roads',
+  );
   const second = compileTestWorld(unit, sizes);
   assertGoldenBuffers(
     first.heightfield.roadMask,
