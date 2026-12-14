@@ -1,8 +1,8 @@
 ashfox 1
 structure orchard_tree {
-  traits { tags = [tree, orchard, foliage]; }
   import "std/structure/tree/anatomy" as parts;
   import "std/structure/tree/palette" as wood;
+  traits { tags = [tree, orchard, foliage]; }
   role = tree;
   size = (6b, 10b, 6b);
   origin_y = -2;
