@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import { literal } from '../support/blocks';
 import { terrainTiles } from '../support/atlas';
 import { testArchTiles, testLayer, testGlassLayer } from '../support/atlas';

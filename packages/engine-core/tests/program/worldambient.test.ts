@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 

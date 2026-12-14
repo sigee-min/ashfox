@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
 
 import assert from 'node:assert/strict';
