@@ -1,6 +1,5 @@
 import './cutout';
 import { readEmbeddedSource } from '../../src/sdk/library';
-import { compileDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +19,8 @@ import type { SpriteProduct } from '../../src/compiler/sprite/contract';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
 import {
+  standardFloraFiles,
+  WORLD_FLORA_SOURCES,
   FLORA_CATALOG_PATH,
   FLORA_CELL_IDS,
   type FloraCellId,
@@ -31,6 +32,7 @@ import {
   FLORA_CELL_PX,
   FLORA_CELL_STRIDE_PX,
   buildFloraAtlasPng,
+  createFloraAtlasBuilder,
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 
@@ -84,7 +86,7 @@ const verifyNativeEdit = (defaultAtlas: Uint8Array): void => {
   const original = readEmbeddedSource(key);
   assert.equal(original, library[key]);
   const editedLibrary = { ...library };
-  const compile = () => buildFloraAtlasPng(compileDefaultFloraSprites()).bytes;
+  const compile = () => createFloraAtlasBuilder(compileDirectorySprite)().bytes;
   try {
     globalThis.ASHFOX_SDK_LIBRARY = editedLibrary;
     editedLibrary[key] = original.replace(/flora\.biome_leaf\b/g, 'flora.flower_stem');
@@ -435,7 +437,7 @@ verifyEmbeddedFlora();
 const defaultAtlas = buildFloraAtlasPng().bytes;
 const floraImg = decodePngRgba(defaultAtlas);
 verifyAtlasCoverage(floraImg);
-const defaults = compileDefaultFloraSprites();
+const defaults = resolveWorldFloraSprites(standardFloraFiles(readEmbeddedSource)).floraSprites;
 assert.deepEqual([...defaults.keys()], FLORA_CELL_IDS);
 assertBytesEqual(buildFloraAtlasPng(defaults).bytes, defaultAtlas, 'default atlas roundtrip');
 const nativeFiles = FLORA_CELL_IDS.map((id) => {
@@ -454,4 +456,40 @@ verifyCellPacking(floraImg);
 verifyRegistration();
 verifyProjectSlots(compiledFlora.get(FLORA_CELL_IDS[0]!)!, compiledFlora.get(FLORA_CELL_IDS[1]!)!);
 verifyCustomPacking(compiledFlora.get(FLORA_CELL_IDS[0]!)!, floraImg);
+
+const first = FLORA_CELL_IDS[0]!;
+const second = FLORA_CELL_IDS[1]!;
+const partial = new Map([...compiledFlora].reverse());
+partial.delete(second);
+// Replacing a key and appending a project cell leaves a standard slot missing at size 22.
+const duplicate = new Map([
+  ...partial,
+  [first, compiledFlora.get(second)!] as const,
+  ['extra', compiledFlora.get(first)!] as const,
+]);
+for (const [overrides, missing] of [
+  [new Map<FloraCellId, SpriteProduct>(), WORLD_FLORA_SOURCES],
+  [partial, [WORLD_FLORA_SOURCES[1]!]],
+  [compiledFlora, []],
+  [duplicate, [WORLD_FLORA_SOURCES[1]!]],
+] as const) {
+  const compile = mock.fn(compileDirectorySprite);
+  const build = createFloraAtlasBuilder(compile);
+  const expected = buildFloraAtlasPng(new Map([...defaults, ...overrides])).bytes;
+  for (const pass of ['cold', 'warm']) {
+    const atlas = build(overrides);
+    assert.equal(atlas.ownership, overrides.size ? 'disposable' : 'retained');
+    assertBytesEqual(atlas.bytes, expected, pass + ' default merge parity');
+    const calls = compile.mock.calls;
+    assert.deepEqual(
+      calls.map((call) => call.arguments[1]),
+      missing.map((cell) => cell.path),
+    );
+    for (const call of calls) {
+      assert.equal(call.arguments[2], calls[0]!.arguments[2]);
+      assert.ok(call.arguments[3]);
+      assert.equal(call.arguments[3], calls[0]!.arguments[3]);
+    }
+  }
+}
 console.log('floraatlas: deterministic native 64x64 flora atlas packing and gutters verified');
