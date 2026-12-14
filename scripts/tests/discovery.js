@@ -50,10 +50,19 @@ const resolveShard = (shard) => {
     : parseShardSpec(`${shard.index}/${shard.total}`);
 };
 
-const inShard = (id, { index, total }) =>
-  require('node:crypto').createHash('sha256').update(canonicalPath(id)).digest().readUInt32BE(0) %
-    total ===
-  index - 1;
+// Independent halves keep shard membership stable while separating adjacent suites
+// that build large worlds concurrently when dispatched in filename order.
+const shardQueue = (files, { index, total }, id = (file) => file) => {
+  const queue = [];
+  for (const file of files) {
+    const key = canonicalPath(id(file));
+    const hash = require('node:crypto').createHash('sha256').update(key).digest();
+    if (hash.readUInt32BE(0) % total === index - 1)
+      queue.push({ file, key, rank: hash.readUInt32BE(16) });
+  }
+  queue.sort((a, b) => a.rank - b.rank || compareText(a.key, b.key));
+  return queue.map(({ file }) => file);
+};
 
 /**
  * `ASHFOX_TEST_FILES` names a JSON list of repository-relative test files: for local selection. Every listed file must be among the discovered tests.
@@ -84,7 +93,7 @@ const selectTests = (tests, options = {}) => {
     if (shard) throw new Error('ASHFOX_TEST_FILES and --shard are exclusive.');
     selected = selectListedFiles(filtered, options.listFile, options.repoRoot, options.label);
   } else if (shard) {
-    selected = filtered.filter((file) => inShard(id(file), shard));
+    selected = shardQueue(filtered, shard, id);
   }
   if (selected.length === 0) {
     const label = options.label || 'test files';
@@ -99,7 +108,7 @@ const requireTests = (tests) => tests.map((test) => require(test));
 
 module.exports = {
   discoverTests,
-  inShard,
+  shardQueue,
   parseShardSpec,
   requireTests,
   selectTests,

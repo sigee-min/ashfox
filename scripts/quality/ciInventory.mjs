@@ -90,8 +90,11 @@ export function shardUnits(spec, tier, enabled = true) {
   );
   const { selected } = tierInventory(all, tier === 'nightly');
   const job = { engine: [], cli: [], capture: [] };
-  for (const { kind, id } of selected)
-    if (enabled && discovery.inShard(kind === 'capture' ? '#' + id : id, shard)) job[kind].push(id);
+  if (!enabled) return job;
+  const queue = discovery.shardQueue(selected, shard, ({ kind, id }) =>
+    kind === 'capture' ? '#' + id : id,
+  );
+  for (const { kind, id } of queue) job[kind].push(id);
   return job;
 }
 

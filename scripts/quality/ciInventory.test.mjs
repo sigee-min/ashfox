@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { affected, discoveredIds, shardUnits, readCaptureGroups } from './ciInventory.mjs';
@@ -54,10 +55,19 @@ for (const tier of ['standard', 'nightly']) {
     assert.deepEqual(list(cli, ['default', ...args], tier), job.cli);
     const members = [...job.engine, ...job.cli, ...job.capture.map((id) => '#' + id)];
     const shard = discovery.parseShardSpec(spec);
+    const queue = discovery.shardQueue([...expected].reverse(), shard);
+    assert.deepEqual(
+      queue.filter((id) => id.startsWith(engine + '/')),
+      job.engine,
+    );
+    assert.deepEqual(
+      queue.filter((id) => id.startsWith(cli + '/')),
+      job.cli,
+    );
     assert.deepEqual(
       [...expected]
         .reverse()
-        .filter((id) => discovery.inShard(id, shard))
+        .filter((id) => createHash('sha256').update(id).digest().readUInt32BE(0) % 3 === i - 1)
         .sort(),
       members.sort(),
     );

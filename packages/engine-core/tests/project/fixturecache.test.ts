@@ -42,12 +42,21 @@ const CHILD = `
 require(${JSON.stringify(REGISTER)}).register();
 const fs = require('node:fs');
 const { sharedFixture } = require(${JSON.stringify(MODULE)});
-const [key, mode, log] = process.argv.slice(1);
+const [key, mode, log, participants] = process.argv.slice(1);
 const codec = { encode: (v) => Buffer.from(JSON.stringify(v)), decode: (b) => JSON.parse(String(b)) };
 globalThis.__ashfoxFixtureStats = { compileMs: 0, compileCpuMs: 0, waitMs: 0, loadMs: 0 };
+// Complete module loading in every contender before measuring lock contention.
+const ready = log + '.ready';
+fs.appendFileSync(ready, '.');
+const deadline = performance.now() + 30000;
+const sleep = new Int32Array(new SharedArrayBuffer(4));
+while (fs.statSync(ready).size < Number(participants)) {
+  if (performance.now() >= deadline) throw new Error('Fixture contenders did not start');
+  Atomics.wait(sleep, 0, 0, 10);
+}
 const value = sharedFixture(key, () => {
   fs.appendFileSync(log, process.pid + '\\n');
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+  Atomics.wait(sleep, 0, 0, 600);
   if (mode === 'fail') throw new Error('fixture exploded');
   return { n: 42 };
 }, codec);
@@ -56,9 +65,15 @@ process.stdout.write(JSON.stringify({ value, stats: globalThis.__ashfoxFixtureSt
 
 type ChildResult = { readonly code: number | null; readonly out: string; readonly err: string };
 
-const runChild = (dir: string, unitKey: string, mode: string, log: string): Promise<ChildResult> =>
+const runChild = (
+  dir: string,
+  unitKey: string,
+  mode: string,
+  log: string,
+  participants = 1,
+): Promise<ChildResult> =>
   new Promise((resolve) => {
-    const child = spawn(process.execPath, ['-e', CHILD, unitKey, mode, log], {
+    const child = spawn(process.execPath, ['-e', CHILD, unitKey, mode, log, String(participants)], {
       cwd: REPO_ROOT,
       env: { ...process.env, [FIXTURE_CACHE_DIR_ENV]: dir },
     });
@@ -68,6 +83,9 @@ const runChild = (dir: string, unitKey: string, mode: string, log: string): Prom
     child.stderr.on('data', (chunk) => (err += String(chunk)));
     child.on('close', (code) => resolve({ code, out, err }));
   });
+
+const contenders = (count: number, dir: string, key: string, mode: string, log: string) =>
+  Promise.all(Array.from({ length: count }, () => runChild(dir, key, mode, log, count)));
 
 const compileLog = (log: string): string[] =>
   fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [];
@@ -79,7 +97,7 @@ const run = async (): Promise<void> => {
     // Concurrency: four units, one compile; the rest wait and load the published copy.
     const okKey = fixtureKey({ ...base, content: 'ok' });
     const okLog = path.join(dir, 'ok.log');
-    const ok = await Promise.all([1, 2, 3, 4].map(() => runChild(dir, okKey, 'ok', okLog)));
+    const ok = await contenders(4, dir, okKey, 'ok', okLog);
     for (const result of ok) assert.equal(result.code, 0, result.err);
     assert.equal(compileLog(okLog).length, 1, 'exactly one unit compiles the shared fixture');
     const reports = ok.map(
@@ -101,7 +119,7 @@ const run = async (): Promise<void> => {
     // Failure: one unit compiles and fails; every waiter fails with it and none recompiles.
     const failKey = fixtureKey({ ...base, content: 'fail' });
     const failLog = path.join(dir, 'fail.log');
-    const failed = await Promise.all([1, 2, 3].map(() => runChild(dir, failKey, 'fail', failLog)));
+    const failed = await contenders(3, dir, failKey, 'fail', failLog);
     for (const result of failed) {
       assert.notEqual(result.code, 0);
       assert.match(result.err, /fixture exploded/);

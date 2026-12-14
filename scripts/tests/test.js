@@ -59,7 +59,7 @@ try {
   for (const index of [1, 2, 3, 4]) {
     const shard = { index, total: 4 };
     assert.deepEqual(
-      selectTests([...shardFixtures].reverse(), { shard }).sort(),
+      selectTests([...shardFixtures].reverse(), { shard }),
       selectTests(shardFixtures, { shard }),
     );
   }

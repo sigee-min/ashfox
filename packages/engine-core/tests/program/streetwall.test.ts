@@ -15,6 +15,7 @@ import type {
 } from '../../src/compiler/world/village/boulevard/contract';
 import { planStreetwall, type StreetwallLot } from '../../src/compiler/world/village/streetwall';
 import { resolveTowerStack } from '../../src/compiler/world/village/towerStack';
+import { prepareSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { buildTestChunk } from '../support/chunk';
 import { waitForMeshoptEncoder } from '../../src/index';
 import type { WorldTowerStackSpec } from '../../src/project/world/contract';
@@ -149,7 +150,8 @@ const testChunkBudget = (product: WorldProduct): void => {
   for (const [cx, cz] of towerChunks(product)) {
     const [ox, oz] = [origin + cx * hf.chunkSize, origin + cz * hf.chunkSize];
     const chunk = buildTestChunk(product, cx, cz, ox, oz, 0, 260, []);
-    const base = buildTestChunk(baseline, cx, cz, ox, oz, 0, 260, []);
+    // Draw counts are final before surface packing. Only the tower GLB has a byte budget.
+    const base = prepareSingleChunkGlb(baseline, cx, cz, ox, oz, 0, 260, []);
     const bytes = chunk.glbBytes.byteLength;
     assert.ok(
       checkWorldChunkByteBudget({
