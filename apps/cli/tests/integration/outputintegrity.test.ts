@@ -385,14 +385,14 @@ const main = async (): Promise<void> => {
   assert.equal(full.status, 0, full.stdout + full.stderr);
   assert.deepEqual(listing(path.join(build, 'sdk')), [
     'AshfoxAssetActor.cs',
+    'AshfoxParticles.shader',
     'AshfoxPointDepth.shader',
     'AshfoxRuntime.cs',
-    'AshfoxWorldFoliageMask.shader',
-    'AshfoxWorldGrade.shader',
-    'AshfoxWorldLeafBlock.shader',
-    'AshfoxWorldSky.shader',
-    'AshfoxWorldTerrainArray.shader',
-    'AshfoxWorldWater.shader',
+    'AshfoxVolume.shader',
+    'AshfoxVolumeFeature.cs',
+    ...['FoliageMask', 'Grade', 'LeafBlock', 'Sky', 'TerrainArray', 'Water'].map(
+      (name) => 'AshfoxWorld' + name + '.shader',
+    ),
     'ashfox-three.ts',
   ]);
   const narrowed = runCli(['build', cfg, '--json', '--sdk', 'three']);

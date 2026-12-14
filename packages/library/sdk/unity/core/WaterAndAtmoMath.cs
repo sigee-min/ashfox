@@ -246,7 +246,7 @@
             foreach (var w in Manifest.worldState.weatherPresets) if (w.preset == preset)
             {
                 ActiveWeather = preset;
-                _wetTargetRain = preset == "rain" ? Mathf.Clamp01(w.precipIntensity > 0f ? w.precipIntensity : 1f) : 0f;
+                SelectPrecipitation(w);
                 ApplyAtmosphereStage();
                 PushWetnessGlobals();
                 return w;
@@ -333,7 +333,7 @@
         }
         public void UpdateAtmosphere(float dt)
         {
-            if (_disposed || dt <= 0f) return;
+            if (_disposed || dt <= 0f || !float.IsFinite(dt)) return;
             _skyTime += dt;
             PushSkyTime(_skyTime);
             UpdateWetness(dt);

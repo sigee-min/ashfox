@@ -1,0 +1,278 @@
+Shader "Ashfox/Particles"
+{
+    Properties { _DstBlend("Destination blend", Float) = 10 }
+    SubShader
+    {
+        Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Transparent" "RenderType"="Transparent" }
+        Pass
+        {
+            Tags { "LightMode"="UniversalForward" }
+            ZWrite Off
+            Cull Off
+            Blend SrcAlpha [_DstBlend]
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile _ _FORWARD_PLUS _CLUSTER_LIGHT_LOOP
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            // @ashfox:point-light
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            // @ashfox:generated-start noise
+            // Generated from packages/library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
+            // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
+            float ashfoxHash21(float2 p) {
+              float3 p3 = frac(p.xyx * 0.1031);
+              p3 += dot(p3, p3.yzx + 33.33);
+              return frac((p3.x + p3.y) * p3.z);
+            }
+
+            float ashfoxValueNoise(float2 p) {
+              float2 i = floor(p);
+              float2 f = frac(p);
+              float2 u = f * f * (3.0 - 2.0 * f);
+              float a = ashfoxHash21(i);
+              float b = ashfoxHash21(i + float2(1.0, 0.0));
+              float c = ashfoxHash21(i + float2(0.0, 1.0));
+              float d = ashfoxHash21(i + float2(1.0, 1.0));
+              return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+            }
+
+            float ashfoxFbm2(float2 p, float gain) {
+              float2 q = p;
+              float sum = 0.0;
+              float amp = 0.5;
+              for (int i = 0; i < 5; i++) {
+                sum += amp * ashfoxValueNoise(q);
+                q = q * 2.02 + float2(17.0, 9.2);
+                amp *= gain;
+              }
+              return sum;
+            }
+            // @ashfox:generated-end noise
+            // @ashfox:generated-start particles
+            // Generated from packages/library/sdk/shader-core/particles.core.glsl (hlsl); do not edit.
+            // Pure stateless ambient particle simulation kernels; requires noise.
+            float4 ashfoxParticleHash4(float emitterSeed, float instanceId, float cycle) {
+              float2 base = float2(
+                emitterSeed * 13.71 + cycle * 3.17,
+                instanceId * 0.61803399 + emitterSeed * 5.23
+              );
+              float h0 = ashfoxHash21(base);
+              float h1 = ashfoxHash21(base + float2(19.31, 7.13));
+              float h2 = ashfoxHash21(base + float2(37.73, 23.41));
+              float h3 = ashfoxHash21(base + float2(61.19, 43.87));
+              return float4(h0, h1, h2, h3);
+            }
+
+            // Stateless lifetime phase: returns (phase01, ageSeconds, cycleIndex).
+            float3 ashfoxParticlePhase(float time, float lifetime, float phaseSeed) {
+              float safeLife = max(lifetime, 0.05);
+              float raw = time / safeLife + phaseSeed;
+              float cycle = floor(raw);
+              float phase = frac(raw);
+              return float3(phase, phase * safeLife, cycle);
+            }
+
+            // Closed-form displacement under buoyancy, linear drag, initial velocity, and wind advection.
+            float3 ashfoxParticleIntegrate(float3 initVel, float3 windVel, float buoyancy, float drag, float age) {
+              float t = max(age, 0.0);
+              float k = max(drag, 0.0);
+              float x = k * t;
+              float d1 = t * (1.0 - 0.5 * x + x * x * 0.1666667);
+              float d2 = t * t * (0.5 - x * 0.1666667 + x * x * 0.0416667);
+              if (x > 0.001) {
+                float decay = 1.0 - exp(-x);
+                d1 = decay / k;
+                d2 = (x - decay) / (k * k);
+              }
+              float3 velDisp = initVel * d1 + windVel * max(t - d1, 0.0);
+              return velDisp + float3(0.0, buoyancy * d2, 0.0);
+            }
+
+            // Divergence-free curl turbulence offset sampled from pure value noise.
+            float3 ashfoxParticleCurl(float3 pos, float time, float curlFreq, float curlStrength, float age) {
+              if (curlStrength <= 0.0 || age <= 0.0) {
+                return ((float3)(0.0));
+              }
+              float eps = 0.25;
+              float3 p = pos * curlFreq + float3(time * 0.31, time * 0.19, time * 0.27);
+              float nXyP = ashfoxValueNoise(p.xy + float2(0.0, eps));
+              float nXyM = ashfoxValueNoise(p.xy - float2(0.0, eps));
+              float nXzP = ashfoxValueNoise(p.xz + float2(eps, 0.0));
+              float nXzM = ashfoxValueNoise(p.xz - float2(eps, 0.0));
+              float nYzP = ashfoxValueNoise(p.yz + float2(0.0, eps));
+              float nYzM = ashfoxValueNoise(p.yz - float2(0.0, eps));
+              float inv2e = 0.5 / eps;
+              float3 curl = float3(
+                (nYzP - nYzM) - (nXzP - nXzM),
+                (nXzP - nXzM) - (nXyP - nXyM),
+                (nXyP - nXyM) - (nYzP - nYzM)
+              ) * inv2e;
+              float env = saturate(age * 0.85);
+              return curl * (curlStrength * env);
+            }
+
+            // Linear size interpolation over normalized particle life.
+            float ashfoxParticleSize(float sizeStart, float sizeEnd, float phase) {
+              float p = saturate(phase);
+              return max(lerp(sizeStart, sizeEnd, p), 0.0);
+            }
+
+            // Linear colour and smooth birth/death alpha envelope over normalized particle life.
+            float4 ashfoxParticleColor(
+              float3 colorStart,
+              float3 colorEnd,
+              float alphaStart,
+              float alphaEnd,
+              float phase
+            ) {
+              float p = saturate(phase);
+              float fadeIn = smoothstep(0.0, 0.1, p);
+              float fadeOut = 1.0 - smoothstep(0.85, 1.0, p);
+              float3 rgb = lerp(colorStart, colorEnd, p);
+              float alpha = saturate(lerp(alphaStart, alphaEnd, p) * fadeIn * fadeOut);
+              return float4(rgb, alpha);
+            }
+            // @ashfox:generated-end particles
+
+            struct ParticleSource
+            {
+                float4 origin, extent, start, end, physics, motion, appearance;
+            };
+            StructuredBuffer<ParticleSource> _Sources;
+            StructuredBuffer<uint2> _Slots;
+            TEXTURE2D(_OcclusionMap);
+            SAMPLER(sampler_OcclusionMap);
+            float4x4 _Root;
+            float4 _Eye, _Motion, _Fade, _Flags, _Grid;
+            uint _Shape, _Offset;
+
+            struct Varyings
+            {
+                float4 pos : SV_POSITION;
+                float3 world : TEXCOORD0;
+                float4 tint : TEXCOORD1;
+                float2 uv : TEXCOORD2;
+                float3 shading : TEXCOORD3;
+            };
+
+            float Roof(float2 uv)
+            {
+                return SAMPLE_TEXTURE2D_LOD(_OcclusionMap, sampler_OcclusionMap, uv, 0).r;
+            }
+
+            float3 Weather(float mode, float3 hash, float3 delta, inout float alpha)
+            {
+                // Wrap in world space so camera motion only recycles boundary particles.
+                float3 box = float3(30, 20, 30);
+                float3 center = _Eye.xyz + box * (frac(hash + (delta - _Eye.xyz) / box) - 0.5);
+                float2 uv = (center.xz - _Grid.xy) / _Grid.z;
+                float top = Roof(uv);
+                float height = center.y;
+                if (mode == 3)
+                {
+                    float2 d = float2(_Grid.w / _Grid.z, 0);
+                    float4 edges = float4(Roof(uv + d), Roof(uv - d), Roof(uv + d.yx), Roof(uv - d.yx));
+                    if (!isfinite(top) || any(abs(edges - top) > _Grid.w)) alpha = 0;
+                    height = (isfinite(top) ? top : 0) + delta.y;
+                }
+                if (height < top + 0.05) alpha = 0;
+                return float3(_Grid.x + uv.x * _Grid.z, height, _Grid.y + uv.y * _Grid.z);
+            }
+
+            float3 Sprite(uint vertex, float2 uv, float mode)
+            {
+                float3 right = UNITY_MATRIX_V[0].xyz, up = UNITY_MATRIX_V[1].xyz;
+                uint face = vertex / 6;
+                if (_Shape == 1)
+                {
+                    float3 side = float3(uv, (face & 1) ? 1.0 : -1.0);
+                    return face < 2 ? side : face < 4 ? side.yzx : side.zxy;
+                }
+                if (_Shape == 2) return face == 0 ? float3(uv, 0) : float3(0, uv.y, uv.x);
+                if (mode == 1)
+                {
+                    up = normalize(float3(-_Motion.y, 14, 0));
+                    right = normalize(cross(UNITY_MATRIX_V[2].xyz, up) + right * 0.0001);
+                    uv.y *= 12;
+                }
+                else if (_Shape == 3) uv.x *= 0.5;
+                return right * uv.x + up * uv.y;
+            }
+
+            Varyings Vert(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+            {
+                uint2 slot = _Slots[_Offset + instance];
+                ParticleSource p = _Sources[slot.x];
+                float seed = p.origin.w;
+                float phaseSeed = ashfoxParticleHash4(seed, slot.y, 0).w;
+                float3 life = ashfoxParticlePhase(_Motion.x, p.extent.w, phaseSeed);
+                float4 rnd = ashfoxParticleHash4(seed, slot.y, life.z);
+                float3 spawn = p.origin.xyz + (rnd.xyz * 2 - 1) * p.extent.xyz;
+                float3 velocity = float3((rnd.x - 0.5) * 2 * p.motion.y, p.motion.x, (rnd.z - 0.5) * 2 * p.motion.y);
+                float3 wind = float3(_Motion.y * p.physics.z, 0, 0);
+                float3 delta = ashfoxParticleIntegrate(velocity, wind, p.physics.x, p.physics.y, life.y);
+                delta += ashfoxParticleCurl(spawn + rnd.xyz, _Motion.x, _Motion.z, p.physics.w, life.y);
+                float size = ashfoxParticleSize(p.motion.z, p.motion.w, life.x);
+                Varyings o;
+                o.tint = ashfoxParticleColor(p.start.rgb, p.end.rgb, p.start.a, p.end.a, life.x);
+                float mode = p.appearance.w;
+                float3 center = spawn + delta;
+                if (mode == 1 || mode == 2)
+                {
+                    float3 fall = float3(wind.x, mode == 1 ? -14 : -2, 0);
+                    o.tint.a = p.start.a;
+                    center = Weather(mode, ashfoxParticleHash4(seed, slot.y, 0).xyz, fall * _Motion.x, o.tint.a);
+                }
+                else if (mode == 3) center = Weather(mode, rnd.xyz, delta, o.tint.a);
+                float farM = min(_Motion.w, _Fade.w);
+                o.tint.a *= 1 - smoothstep(min(_Fade.z, farM * 0.9), farM, distance(center, _Eye.xyz));
+                static const float2 corners[6] = {float2(-1,-1),float2(1,-1),float2(1,1),
+                    float2(-1,-1),float2(1,1),float2(-1,1)};
+                o.uv = corners[vertex % 6];
+                o.world = mul(_Root, float4(center, 1)).xyz + Sprite(vertex, o.uv, mode) * size * 0.5;
+                o.pos = TransformWorldToHClip(o.world);
+                o.shading = p.appearance.xyz;
+                return o;
+            }
+
+            half3 Illumination(float3 world, float2 uv)
+            {
+                Light sun = GetMainLight(TransformWorldToShadowCoord(world));
+                half3 energy = SampleSH(half3(0,1,0)) + sun.color * sun.shadowAttenuation * sun.distanceAttenuation;
+                #if defined(_ADDITIONAL_LIGHTS)
+                    InputData inputData = (InputData)0;
+                    inputData.positionWS = world;
+                    inputData.normalizedScreenSpaceUV = uv;
+                    uint count = GetAdditionalLightsCount();
+                    LIGHT_LOOP_BEGIN(count)
+                        Light lamp = AshfoxAdditional(lightIndex, world, half4(1,1,1,1));
+                        energy += lamp.color * lamp.distanceAttenuation * lamp.shadowAttenuation;
+                    LIGHT_LOOP_END
+                #endif
+                return energy;
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                float2 uv = GetNormalizedScreenSpaceUV(input.pos);
+                if (_Shape == 0) input.tint.a *= 1 - smoothstep(0.1, 1, dot(input.uv, input.uv));
+                if (_Flags.x > 0 && input.shading.z > 0)
+                {
+                    float scene = LinearEyeDepth(SampleSceneDepth(uv), _ZBufferParams);
+                    float depth = -TransformWorldToView(input.world).z;
+                    input.tint.a *= saturate((scene - depth) / input.shading.z) * smoothstep(_Fade.x, _Fade.y, depth);
+                }
+                half3 light = 1;
+                if (_Flags.y * input.shading.x > 0) light = Illumination(input.world, uv);
+                return half4(input.tint.rgb * (light + input.shading.y), input.tint.a);
+            }
+            ENDHLSL
+        }
+    }
+}

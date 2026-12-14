@@ -11,6 +11,9 @@ Minecraft 팩은 여러 전달 대상 중 하나입니다. 일반 복셀·로우
 - Three.js는 월드 후처리 패스와 65³ 반정밀도 부동소수점 LUT를 사용합니다. 캔버스 패스에서 sRGB로 인코딩합니다.
 - Unity 6에서는 선형 색 공간과 HDR을 사용하고 카메라 후처리를 켠 뒤 전역 URP Volume을 설정합니다. 추가 광원은 픽셀 단위로 계산하도록 설정하고 렌더러에 Screen Space Ambient Occlusion을 추가합니다. `world.SetQuality("high")`와 `world.ConfigureWorldAtmosphere(sun, skyMaterial, volume)`을 호출합니다. SDK는 전용 프로파일에 ACES, Bloom, Color Adjustments, Split Toning, Vignette를 적용합니다. 색 보정이 두 번 적용되지 않도록 기존 WorldGrade 전체 화면 패스를 제거합니다.
   플레이어 빌드에 `Hidden/Ashfox/PointDepth`를 비롯한 생성된 셰이더를 포함합니다. 청크와 구조물을 등록할 때 GLB 바이트를 전달합니다. 임포터는 정점 순서를 유지하고 Unity UV 채널 5(`TEXCOORD5`)를 `_LIGHT_ST` 원본 바이트 전용으로 남겨 두어야 합니다. SDK는 보간 전에 색조와 블록 조명을 디코딩합니다. `world.ApplyGlbLook(bytes)`로 GLB의 룩을 선택합니다. 매 프레임 `runtime.Update(delta, camera)`를 호출해 표면의 젖은 정도와 그림자를 갱신합니다.
+  이 호출로 대기와 표면의 젖은 정도가 한 번씩 갱신되므로 별도로 다시 갱신하지 마세요.
+  주변 시각 효과(VFX)를 사용하려면 Depth Texture와 Render Graph를 켜고 URP 렌더러에 `AshfoxVolumeFeature`를 하나만 추가합니다. 플레이어 빌드에는 `Ashfox/Particles`와 `Hidden/Ashfox/Volume`을 포함합니다. 임포터는 `worldState.life`에서 이미터와 프리셋을 읽습니다. `world.SetWeather("rain")`을 호출하거나 매니페스트에 정의된 다른 날씨 프리셋을 선택합니다. 로드된 높이 및 차폐 열 데이터에 따라 비나 눈이 차단됩니다.
+  갱신할 때마다 `world.GetAmbientStats(camera)`로 렌더링에 제출한 파티클 수와 드로 콜 수, 날씨 파티클 수와 물보라 수를 확인합니다. 날씨 효과도 파티클 수와 드로 콜 수 제한에 포함됩니다. 모바일에서는 산란, 광륜, 부드러운 교차 처리와 파티클 조명을 생략합니다.
   각 월드는 자체 지형과 액터의 머티리얼에 해당 월드의 점광원 그림자를 바인딩합니다. 카메라 이동으로 선택된 조명 기구의 우선순위가 바뀌어도 캐시된 그림자 큐브맵의 각 면은 유지됩니다. 컷아웃 액터는 태양광과 점광원의 그림자를 계산할 때 동일한 알파 테스트를 사용합니다.
 - Godot 4.3 이상에서는 Forward+를 사용하고 `configure_world_atmosphere`에 WorldEnvironment를 전달합니다. 컴포지터가 투명도 처리 후 리졸브된 HDR 색상을 보정합니다. Unity와 Godot은 화면에 표시할 때 디스플레이 전송 함수를 적용합니다.
 

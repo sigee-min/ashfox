@@ -210,6 +210,12 @@ namespace Ashfox.Runtime
             return null;
         }
 
+        internal static int StageMask(string stage)
+        {
+            int index = Array.IndexOf(TimeStages, stage);
+            return index < 0 ? (1 << TimeStages.Length) - 1 : 1 << index;
+        }
+
         private static bool IsTimeStage(object v) => v is string s && Array.IndexOf(TimeStages, s) >= 0;
 
         private static string StagesError(object v)
@@ -243,6 +249,7 @@ namespace Ashfox.Runtime
             if (worldState is Dictionary<string, object> state && state.TryGetValue("life", out object life))
             {
                 err = RecordError(life, Life, "worldState.life", true);
+                if (err == null) err = AmbientError((Dictionary<string, object>)life);
                 if (err != null) return err;
             }
             if (m.TryGetValue("ambience", out object ambience))

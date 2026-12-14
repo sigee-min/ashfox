@@ -1,3 +1,4 @@
+import { VOLUMETRIC, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS, urpQuality } from '../../../../library/sdk/spec/look';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
 import {
@@ -183,6 +184,10 @@ const unityAtmoConstLines = (): readonly string[] => {
   );
   const ids = Object.keys(tiers);
   return [
+    ...Object.entries({ WORLD_AMBIENT_TUNING, VOLUMETRIC }).flatMap(([key, value]) => [
+      `        [Serializable] internal sealed class ${key}Spec { ${fields([value])} }`,
+      `        internal static readonly ${key}Spec ${key} = JsonUtility.FromJson<${key}Spec>(${JSON.stringify(JSON.stringify(value))});`,
+    ]),
     `        [Serializable] internal sealed class Tier { ${fields(Object.values(tiers))} }`,
     `        [Serializable] private sealed class Tiers { ${ids.map((id) => `public Tier ${id};`).join(' ')} }`,
     `        [Serializable] internal sealed class Atmosphere { ${fields([A])} }`,
@@ -196,7 +201,7 @@ const unityAtmoConstLines = (): readonly string[] => {
       (id) => `            case "${id}": return ${cFloat(computeStageEmissiveGain(id))};`,
     ),
     '            default: throw new ArgumentOutOfRangeException(nameof(stage)); } }',
-    `        public const int MaxCubes = ${Math.max(...Object.values(tiers).map((tier) => tier.shadowedPointLights))}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
+    `        public const int MaxHalos = ${Math.max(...Object.values(tiers).map((t) => t.haloLightsMax))};\n        public const int MaxCubes = ${Math.max(...Object.values(tiers).map((tier) => tier.shadowedPointLights))}, Faces = ${POINT_SHADOW_FACE_COUNT}, FadeFrames = ${POINT_SHADOW_FADE_FRAMES}, MaxAge = ${POINT_SHADOW_MAX_AGE}, FaceSize = ${POINT_SHADOW_MAP_SIZE};`,
     `        public const float ShadowNear = ${cFloat(POINT_SHADOW_NEAR_M)}, PomFadeStartM = ${cFloat(T.pomFadeStartM)};`,
   ];
 };

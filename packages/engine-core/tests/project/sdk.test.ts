@@ -111,6 +111,9 @@ const RUNTIME_MANIFEST = gameWireFixture(SAMPLE_MANIFEST.assets);
     [
       'AshfoxRuntime.cs',
       'AshfoxAssetActor.cs',
+      'AshfoxVolumeFeature.cs',
+      'AshfoxParticles.shader',
+      'AshfoxVolume.shader',
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
       'AshfoxWorldTerrainArray.shader',

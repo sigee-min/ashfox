@@ -425,4 +425,5 @@ QualitySettings.activeColorSpace = ColorSpace.Linear;
 
 Check(!gltfBuiltinLinearMat.HasProperty("_AshfoxEntitySkyExposure") && !gltfBuiltinGammaMat.HasProperty("_AshfoxEntitySkyExposure"),
     "glTFast prefab materials untouched");
+Ambient.Run(manifest.GetRawText());
 Console.WriteLine("ASHFOX_NATIVE_WET_OK");

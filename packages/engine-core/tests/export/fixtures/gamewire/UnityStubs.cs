@@ -55,7 +55,7 @@ namespace UnityEngine
         public T[] GetComponentsInChildren<T>(bool inactive=false) where T : Component => gameObject.GetComponentsInChildren<T>(inactive);
         public T[] GetComponents<T>() where T : Component => gameObject.GetComponents<T>();
     }
-    public class Behaviour : Component { public bool enabled=true; }
+    public class Behaviour : Component { public bool isActiveAndEnabled=>enabled && gameObject.activeInHierarchy; public bool enabled=true; }
     public class MonoBehaviour : Behaviour { }
     public class GameObject : Object
     {
@@ -121,6 +121,7 @@ namespace UnityEngine
         public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
         public static Vector3 zero=>new(0,0,0); public static Vector3 one=>new(1,1,1);
         public static Vector3 up=>new(0,1,0); public static Vector3 right=>new(1,0,0); public static Vector3 forward=>new(0,0,1);
+        public float this[int i] => i==0 ? x : i==1 ? y : z;
         public static Vector3 down=>-up;
         public float sqrMagnitude=>x*x+y*y+z*z; public float magnitude=>MathF.Sqrt(sqrMagnitude);
         public Vector3 normalized=>magnitude>0?this/magnitude:zero;
@@ -193,6 +194,7 @@ namespace UnityEngine
         public Vector3 extents=>size/2;
         public Vector3 min=>center-extents; public Vector3 max=>center+extents;
         public void Expand(float amount)=>size+=Vector3.one*amount;
+        public float SqrDistance(Vector3 p)=>(p-Vector3.Max(min,Vector3.Min(max,p))).sqrMagnitude;
         public void Encapsulate(Bounds b){var lo=Vector3.Min(min,b.min);var hi=Vector3.Max(max,b.max);center=(lo+hi)/2;size=hi-lo;}
     }
     public static class Mathf
@@ -239,6 +241,8 @@ namespace UnityEngine
     public enum FilterMode {Point,Bilinear,Trilinear}
     public enum TextureWrapMode {Repeat,Clamp}
     public class Texture2D : Texture {
+        public float[] heights;
+        public void SetPixelData(float[] data,int mip)=>heights=data.ToArray();
         public TextureFormat format;
         public Texture2D(int w,int h,TextureFormat f=TextureFormat.RGBA32,bool mip=false,bool linear=false){width=w;height=h;format=f;}
         public static Texture2D blackTexture=new(1,1),whiteTexture=new(1,1);
@@ -319,6 +323,9 @@ namespace UnityEngine
         public void EnableKeyword(string k)=>keywords.Add(k);public void DisableKeyword(string k)=>keywords.Remove(k);public bool IsKeywordEnabled(string k)=>keywords.Contains(k);
     }
     public class MaterialPropertyBlock {
+        public void SetBuffer(string k,GraphicsBuffer v)=>Values[k]=v;
+        public void SetInt(string k,int v)=>Values[k]=v;
+        public void SetMatrix(string k,Matrix4x4 v)=>Values[k]=v;
         public readonly Dictionary<string,object> Values=new();
         public void Clear()=>Values.Clear();
         public void SetFloat(string k,float v)=>Values[k]=v;public void SetFloatArray(string k,float[] v)=>Values[k]=v.ToArray();
@@ -367,6 +374,7 @@ namespace UnityEngine
             localReferencePoint=transform.InverseTransformPoint(b.center);size=Mathf.Max(b.size.x,b.size.y,b.size.z);
         } public void ForceLOD(int n){}}
     public class Camera : Behaviour {
+        public DepthTextureMode depthTextureMode;
         public static Camera main;public static Camera[] allCameras=Array.Empty<Camera>();
         public static int allCamerasCount=>allCameras.Length; public static int GetAllCameras(Camera[] cameras){allCameras.CopyTo(cameras,0);return allCameras.Length;}
         public float[] layerCullDistances=new float[32];public bool layerCullSpherical,useOcclusionCulling;
@@ -377,6 +385,11 @@ namespace UnityEngine
     }
     public static class QualitySettings {public static float lodBias=1;public static int maximumLODLevel=0,shadowCascades;public static float shadowDistance,shadowCascade2Split;public static ColorSpace activeColorSpace=ColorSpace.Linear;}
     public static class Graphics {
+        public static List<(Camera camera,int count,int shape,int blend)> particles=new();
+        public static void RenderPrimitives(RenderParams draw,MeshTopology topology,int vertices,int count)
+        {
+            particles.Add((draw.camera,count,(int)draw.matProps.Values["_Shape"],(int)draw.material.GetFloat("_DstBlend")));
+        }
         public static int submissions; public static void ExecuteCommandBuffer(CommandBuffer c)=>submissions++;
         public record Draw(Mesh Mesh,int SubMesh,Material Material,Matrix4x4[] Matrices,Dictionary<string,object> Properties,Camera Camera);
         public static List<Draw> Draws=new();
@@ -408,7 +421,7 @@ namespace UnityEngine
     public static class RenderSettings {public static bool fog;public static FogMode fogMode;public static Color fogColor,ambientLight,ambientSkyColor,ambientEquatorColor,ambientGroundColor;public static float fogDensity,ambientIntensity;public static Material skybox;public static Light sun;public static AmbientMode ambientMode;}
     public static class GL {public static bool invertCulling;public static Matrix4x4 GetGPUProjectionMatrix(Matrix4x4 m,bool flip)=>m;}
     public static class Debug {public static void LogWarning(object m){} public static void LogError(object m,Object context=null){}}
-    public static class Time {public static float deltaTime,unscaledDeltaTime,time;}
+    public static class Time {public static int frameCount;public static float deltaTime,unscaledDeltaTime,time;}
     public static class Random {public static float value=>0.5f;public static int Range(int min,int max)=>min;public static float Range(float min,float max)=>min;}
     public static class Resources {public static T Load<T>(string s) where T:Object=>null;}
     public struct Rect {public Rect(float x,float y,float w,float h){}}

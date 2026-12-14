@@ -70,6 +70,7 @@ const HLSL_TOKENS: readonly (readonly [RegExp, string])[] = [
   [/\bmat([234])\b/g, 'float$1x$1'],
   [/\bmix\s*\(/g, 'lerp('],
   [/\bfract\s*\(/g, 'frac('],
+  [/\binversesqrt\s*\(/g, 'rsqrt('],
   [/\bmod\s*\(/g, 'fmod('],
 ];
 

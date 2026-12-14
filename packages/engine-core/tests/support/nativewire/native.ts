@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildSync } from 'esbuild';
 import { generateRuntimeSdk } from '../../../src';
+import { ALL_STD_PRESETS } from '../worldparticles';
 import { unityPointProbe } from './unitypoints';
 import { wetFixture } from './wetfixture';
 import type { ManifestCase } from '../gamecases';
@@ -283,7 +284,7 @@ export const checkNativeWetBinding = (): void => {
       for (const file of generateRuntimeSdk('unity'))
         if (file.fileName.endsWith('.cs') || file.fileName.endsWith('.shader'))
           fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      for (const name of ['UnityStubs.cs', 'Points.cs'])
+      for (const name of ['UnityStubs.cs', 'Points.cs', 'RenderGraph.cs', 'Ambient.cs'])
         fs.copyFileSync(path.join(fixtureDir, name), path.join(dir, name));
       fs.writeFileSync(
         path.join(dir, 'Wet.csproj'),
@@ -296,6 +297,21 @@ export const checkNativeWetBinding = (): void => {
       fs.copyFileSync(
         path.join(__dirname, '../../../../library/sdk/spec/pointShadowVectors.json'),
         path.join(dir, 'points.json'),
+      );
+      fs.writeFileSync(
+        path.join(dir, 'ambient.json'),
+        JSON.stringify({
+          archetypes: [],
+          ambientPresets: ALL_STD_PRESETS,
+          ambientEmitters: Array.from({ length: 320 }, (_, i) => ({
+            shape: 'point',
+            preset: i % 2 ? 'firefly' : 'ember',
+            position: [i % 2 ? 1 : -1, 0, 0],
+            stageMask: 15,
+            rateScale: 10000,
+            seed: String(i),
+          })),
+        }),
       );
       fs.copyFileSync(path.join(fixtureDir, 'Wet.cs'), path.join(dir, 'Program.cs'));
       fs.writeFileSync(path.join(dir, 'mixed.bin'), fixture.glb);

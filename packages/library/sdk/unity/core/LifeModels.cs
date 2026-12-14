@@ -3,6 +3,8 @@
         [Serializable] public sealed class Animal { public string species; }
         [Serializable] public sealed class Vehicle { public string kind; }
         [Serializable] public sealed class Flock { public int count; }
+        public WorldAmbientEmitter[] ambientEmitters;
+        public WorldAmbientPresets ambientPresets;
         public string[] archetypes;
         public Animal[] animals;
         public Vehicle[] vehicles;

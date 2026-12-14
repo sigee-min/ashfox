@@ -218,7 +218,6 @@
         "cascadeThicknessM",
         "boilApronMeters"
       ],
-      "volumetric": ["anisotropy", "extinctionScale", "jitterSequenceLength", "haloRadiusMaxM"],
       "resolvedWater": [
         "id",
         "kind",
@@ -258,15 +257,6 @@
         "audibleGainFloor",
         "enclosurePriorityBonus",
         "weatherPriorityBonus"
-      ],
-      "ambient": [
-        "windCouplingScale",
-        "curlFrequency",
-        "softFadeStartM",
-        "softFadeEndM",
-        "distanceFadeStartM",
-        "distanceFadeEndM",
-        "maxEmittersPerChunk"
       ],
       "faceEdge": [
         "bitsPerEdge",

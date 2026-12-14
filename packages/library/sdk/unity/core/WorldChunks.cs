@@ -64,6 +64,7 @@
             _chunkCachedRenderers[(cx, cz)] = (waterOut, floraOut);
             _chunks[(cx, cz)] = new AshfoxChunkRecord { cx = cx, cz = cz, go = chunkGo, nav = navBin, height = heightBin, td = td, colliderHost = colliderHost, sub = DecodeSubSpans(subBin) };
             _shelterGrids.Remove((cx, cz));
+            _weatherRevision++;
             if (chunkGo != null) BindStreamedScatter(cx,cz,chunkGo);
             if (waterOut.Count > 0) RebuildShoreMapTexture();
             PushSubShaderGlobals();
@@ -104,6 +105,7 @@
         internal void RenderScatter(Camera camera)
         {
             if (_disposed || camera == null || !Root.activeInHierarchy) return;
+            RenderAmbient(camera);
             var wetness = GetWetness();
             foreach (var batches in _scatterBatches.Values)
                 foreach (var batch in batches) batch.Render(camera, wetness, _wetRippleTime, WetReflectionTierIndex(wetness.reflectionTier), _waterHorizonColor, _waterSkyColor);

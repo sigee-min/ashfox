@@ -377,6 +377,8 @@
             foreach (var world in _worlds)
             {
                 if (focusPos.HasValue) world.UpdateColliderRing(focusPos.Value);
+                world.UpdateAtmosphere(dt);
+                world.ReleaseExpiredViews();
                 world.UpdatePoints(focusPos);
             }
             int cameraCount = Camera.allCamerasCount;
