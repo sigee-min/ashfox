@@ -133,9 +133,10 @@ const appendSunlitRooms = (
   }
 };
 
-const localStructureLights = (grid: StructureGrid, ref: WorldStructureRef) => {
+const localStructureLights = (ref: WorldStructureRef & { readonly grid: StructureGrid }) => {
+  const { grid, emissiveAliases } = ref;
   const blocks = ref.blockDescriptors ?? grid.states.map(describeBlockState);
-  const lights = collectStructureLights(grid, blocks);
+  const lights = collectStructureLights(grid, blocks, emissiveAliases);
   if (!lights.length) return [];
   const enclosure = indexLightEnclosures(grid);
   return lights.map((light) => ({ ...light, box: enclosure(light.position) }));
@@ -169,7 +170,7 @@ export const collectStructureLighting = (
   settlements: readonly Pick<WorldCompiledSettlement, 'name' | 'regime' | 'placements'>[],
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
 ) => {
-  const cache = new Map<StructureGrid, ReturnType<typeof localStructureLights>>();
+  const cache = new Map<WorldStructureRef, ReturnType<typeof localStructureLights>>();
   const buildingsBySettlement = new Map<string, RoofedBuilding[]>();
   const interiorLights: WorldNightLight[] = [];
   const sunlitRooms: WorldLightEnclosure[] = [];
@@ -182,10 +183,10 @@ export const collectStructureLighting = (
       const ref = structures[placement.structure];
       if (!ref?.grid) continue;
       const grid = ref.grid;
-      let lights = cache.get(grid);
+      let lights = cache.get(ref);
       if (!lights) {
-        lights = localStructureLights(grid, ref);
-        cache.set(grid, lights);
+        lights = localStructureLights(ref);
+        cache.set(ref, lights);
       }
       if (bases.has(placement))
         buildings.push({ placement, grid, lights, roofY: placementRoofY(placement, structures) });

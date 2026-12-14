@@ -116,7 +116,7 @@ const testStackLights = () => {
   const hook = room.playable_meta.hooks.find((h) => h.kind === 'toggle_light')!;
   const playable_meta = { ...room.playable_meta, hooks: [hook] };
   const grid = { ...fixture, interiors: [{ ...room, playable_meta }] };
-  const ref = { grid, id: 'storey', size: grid.size };
+  const ref = { emissiveAliases: {}, grid, id: 'storey', size: grid.size };
   const result = collectStructureLighting(product.settlements, {
     foyer: { ...ref, id: 'foyer', grid: { ...grid, interiors: [] } },
     storey: ref,
@@ -291,6 +291,7 @@ const testSubterraneanOriginY = (): void => {
   const basePodium = structures.get('foyer')!;
   const baseShaft = structures.get('storey')!;
   const baseCrown = structures.get('attic')!;
+  assert.ok(baseShaft.grid && baseCrown.grid);
   const withBasementPodium: WorldStructureCatalog = new Map([
     ...structures,
     ['foyer', withBasement(basePodium, 4)],
@@ -307,7 +308,7 @@ const testSubterraneanOriginY = (): void => {
   );
   const badShaft: WorldStructureCatalog = new Map([
     ...structures,
-    ['storey', { ...baseShaft, grid: { ...baseShaft.grid!, originY: -2 } }],
+    ['storey', { ...baseShaft, grid: { ...baseShaft.grid, originY: -2 } }],
   ]);
   assert.throws(
     () => compileWithStdLook(unit, { structures: badShaft, trees, file: 'w.ashfox' }),
@@ -316,7 +317,7 @@ const testSubterraneanOriginY = (): void => {
   );
   const badCrown: WorldStructureCatalog = new Map([
     ...structures,
-    ['attic', { ...baseCrown, grid: { ...baseCrown.grid!, originY: -2 } }],
+    ['attic', { ...baseCrown, grid: { ...baseCrown.grid, originY: -2 } }],
   ]);
   assert.throws(
     () => compileWithStdLook(unit, { structures: badCrown, trees, file: 'w.ashfox' }),

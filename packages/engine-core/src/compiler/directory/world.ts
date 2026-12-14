@@ -14,7 +14,6 @@ import type { WorldCompileInputs } from '../world/compileCatalogs';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
 import { collectImportDependencyPaths, inspectCachedSource } from './layout';
-import { parseStructureSource } from '../../project/structure';
 import {
   evaluateExprVec2,
   evaluateExprVec3,
@@ -55,9 +54,11 @@ import { compileWorldPropVariant, compileWorldTreeVariant } from '../world/treeV
 import { resolveStructureImportPath } from './structureCustom';
 import type { EntryProductBase } from './registry';
 import {
-  collectStructureUnits,
+  readWorldStructure,
+  collectStructureDependencies,
   type StructureSources,
-  type StructureUnits,
+  type StructureDependencies,
+  worldModelResolver,
 } from './worldDependencies';
 import { resolveWorldFloraSprites } from './worldFlora';
 import {
@@ -177,6 +178,7 @@ const extractInteriorProps = (grid: StructureGrid): readonly WorldStructureInter
 const worldStructureRef = (
   path: string,
   { unit, grid }: EvaluatedStructureResult,
+  emissiveAliases: StructureDependencies['emissiveAliases'],
   design?: string,
 ): WorldStructureRef => {
   const doorThresholds = extractDoorThresholds(grid);
@@ -186,6 +188,7 @@ const worldStructureRef = (
     ...(unit.role ? { role: unit.role } : {}),
     ...extractStructureSubterraneanMeta(unit, path),
     grid,
+    emissiveAliases,
     blockDescriptors: grid.states.map(describeBlockState),
     ...(doorThresholds.length > 0 ? { doorThresholds } : {}),
     customPlacements: grid.customPlacements,
@@ -197,17 +200,17 @@ const addWorldStructureRefs = (
   structures: Map<string, WorldStructureRef>,
   alias: string,
   path: string,
-  units: StructureUnits,
+  { units, emissiveAliases }: StructureDependencies,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): void => {
   const base = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
-  structures.set(alias, worldStructureRef(path, base));
+  structures.set(alias, worldStructureRef(path, base, emissiveAliases));
   for (const [design, variant] of evaluateStructureDesigns(
     path,
     units,
     resolveStructureImportPath,
   )) {
-    structures.set(`${alias}.${design}`, worldStructureRef(path, variant, design));
+    structures.set(`${alias}.${design}`, worldStructureRef(path, variant, emissiveAliases, design));
   }
 };
 
@@ -271,7 +274,7 @@ const readStamp = <Id extends string>(
       `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
     );
   }
-  const units = collectStructureUnits(path, structure, sources);
+  const { units } = collectStructureDependencies(path, structure, sources);
   const variants = evaluateStructureDesigns(path, units, resolveStructureImportPath);
   const designs = [...variants.keys()];
   const expected = catalog.entries[id].variants;
@@ -340,6 +343,8 @@ export const resolveWorldStructures = (
   readSource: (path: string) => string | undefined,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
   units?: Map<string, StructureSourceUnit>,
+  packages: DirectoryWorkspace['packages'] = [],
+  cache?: Pick<DirectoryWorkspaceCache, 'customModels' | 'assetUnits'>,
 ): {
   readonly structures: WorldStructureCatalog;
   readonly trees: WorldTreeCatalog;
@@ -347,27 +352,18 @@ export const resolveWorldStructures = (
   readonly paths: readonly string[];
 } => {
   const leafBlocks = validateSurfaceBindings(surfaces);
-  const sources = { readSource, units };
+  const paths = new Set<string>();
+  const sources = {
+    readSource,
+    units,
+    resolveModel: worldModelResolver(readSource, packages, paths, cache),
+  };
   const structures = new Map<string, WorldStructureRef>();
   const trees: Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>> = {};
   const naturalProps: Partial<Record<NaturalPropFamily, readonly WorldTreeVariant[]>> = {};
-  const paths: string[] = [];
   for (const imp of unit.entryImports.filter((entry) => entry.kind === 'structure')) {
-    let path: string;
-    try {
-      path = resolveStructureImportPath(entryPath, imp.path);
-    } catch {
-      return failWorldImport(entryPath, imp.span, 'relative .ashfox structure path', imp.path);
-    }
-    const source = readSource(path);
-    if (source === undefined) {
-      return failWorldImport(entryPath, imp.span, 'workspace structure source', imp.path);
-    }
-    const structure = readUnit(units, parseStructureSource, source, path);
-    if (structure.kind !== 'structure' || structure.size === null) {
-      return failWorldImport(entryPath, imp.span, 'structure with a declared size', imp.path);
-    }
-    paths.push(path);
+    const { path, structure } = readWorldStructure(entryPath, imp, sources);
+    paths.add(path);
     if (structure.role === 'tree' || hasStampAlias(TREES, imp.alias)) {
       const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, sources, leafBlocks);
       trees[id] = variants;
@@ -387,10 +383,10 @@ export const resolveWorldStructures = (
       continue;
     }
     assertKitImport(entryPath, imp, structure);
-    const closure = collectStructureUnits(path, structure, sources);
+    const closure = collectStructureDependencies(path, structure, sources);
     addWorldStructureRefs(structures, imp.alias, path, closure, evaluatedGridCache);
   }
-  return { structures, trees, naturalProps, paths };
+  return { structures, trees, naturalProps, paths: [...paths] };
 };
 
 const readWorldEntry = (
@@ -434,6 +430,8 @@ const readWorldEntry = (
     readSource,
     new Map(),
     cache?.structureUnits,
+    packages,
+    cache,
   );
   const { ambient } = resolveWorldAmbient(entryPath, readSource);
   const { water } = resolveWorldWaterModule(entryPath, readSource);

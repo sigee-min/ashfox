@@ -56,6 +56,9 @@ export interface StructureCustomPlacement {
   readonly facing: CardinalFacing;
 }
 
+/** JSON-safe membership index keyed by the qualified custom asset alias. */
+export type EmissiveAliases = Readonly<Record<string, true>>;
+
 /** Qualifies a structure custom-model alias by its declaring unit path to prevent collisions. */
 export const qualifyCustomAssetKey = (ownerPath: string, alias: string): string =>
   `${ownerPath}#${alias}`;

@@ -13,7 +13,10 @@ import {
   finalizeMeshBatchBuffers,
 } from '../../src/compiler/structure/mesh/atlasDemote';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
-import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
+import {
+  collectEmissiveAliases,
+  computeStructureLighting,
+} from '../../src/compiler/structure/mesh/lighting';
 import { buildStructureLodLevels } from '../../src/compiler/structure/mesh/lod';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { GrowableFloat64 } from '../../src/math/typedBuffer';
@@ -66,7 +69,11 @@ const fixture = () => {
     path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec)),
   );
   assert.equal(grid.originY, -3);
-  const { lighting } = computeStructureLighting(grid, grid.states.map(describeBlockState), models);
+  const { lighting } = computeStructureLighting(
+    grid,
+    grid.states.map(describeBlockState),
+    collectEmissiveAliases(models),
+  );
   return { grid, lighting, models };
 };
 

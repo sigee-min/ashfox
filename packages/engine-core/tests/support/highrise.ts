@@ -90,7 +90,8 @@ const blockFiles = new Map(
   })).map((file) => [file.path, file]),
 );
 export const withBasement = (podium: WorldStructureRef, depth: number): WorldStructureRef => {
-  const grid = podium.grid!;
+  if (!podium.grid) throw new Error('Missing structure grid');
+  const grid = podium.grid;
   const [w, h, d] = grid.size;
   const size = [w, h + depth, d] as const;
   const voxels = new Int32Array(w * size[1] * d);

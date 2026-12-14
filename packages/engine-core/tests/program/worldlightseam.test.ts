@@ -54,7 +54,7 @@ const compileHut = (name: string, core: string) => {
     {},
     (_o, spec) => spec,
   );
-  return { id: s.id, size: s.grid.size, grid: s.grid };
+  return { id: s.id, size: s.grid.size, emissiveAliases: {}, grid: s.grid };
 };
 
 const settlement = (name: string, hut: string, x: number, z: number): string =>

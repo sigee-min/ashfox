@@ -92,7 +92,11 @@ const runCirc = (grid: StructureGrid) => {
 };
 
 const runAudit = (grid: StructureGrid) => {
-  const { lighting, lights } = computeStructureLighting(grid, grid.states.map(describeBlockState));
+  const { lighting, lights } = computeStructureLighting(
+    grid,
+    grid.states.map(describeBlockState),
+    {},
+  );
   return evaluateStructureQuality(
     grid,
     0,

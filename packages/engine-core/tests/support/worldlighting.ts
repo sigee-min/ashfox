@@ -113,7 +113,7 @@ const testPlacementAlignment = (product: WorldProduct): void => {
     const placement = { ...template, position: [0, 0, 0] as const, facingDeg: 90 as const };
     const world = {
       ...product,
-      structures: { lodge: { id: 'lodge', grid, size: grid.size } },
+      structures: { lodge: { id: 'lodge', emissiveAliases: {}, grid, size: grid.size } },
       settlements: [{ ...settlement, placements: [placement] }],
     };
     const mesh = createTerrainMeshBuffers();

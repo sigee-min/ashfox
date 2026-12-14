@@ -188,7 +188,8 @@ world facade {
 };
 
 const checkWall = (base: WorldCompiledPlacement, ref: WorldStructureRef) => {
-  const grid = ref.grid!;
+  if (!ref.grid) throw new Error('Missing structure grid');
+  const grid = ref.grid;
   const [w, h, d] = grid.size;
   const voxels = new Int32Array(w * h * d);
   const cell = (layer: number) => (layer * d + d - 1) * w + 1;
@@ -204,7 +205,10 @@ const checkWall = (base: WorldCompiledPlacement, ref: WorldStructureRef) => {
     assert.equal(buildingAt(entry, x, y + 0.99, z), 'open');
     assert.equal(buildingAt(entry, x, y + 1, z), 'fragile');
     assert.equal(isUnbuiltGround(entry, [x, z]), offset === -3);
-    const box = { placement, structureRef: { id: ref.id, size: ref.size } };
+    const box: Parameters<typeof buildingAt>[0] = {
+      placement,
+      structureRef: { id: ref.id, size: ref.size },
+    };
     assert.equal(buildingAt(box, x, y - 0.1, z), 'open');
     assert.equal(buildingAt(box, x, y, z), 'solid');
   }
@@ -222,7 +226,7 @@ const checkContact = (template: NonNullable<WorldStructureRef['grid']>) => {
   const cells = new Int32Array(9 * 8 * 7);
   cells[9 * 7] = 1;
   const grid = { ...template, size, originY: 0, voxels: publishReadonly(cells) };
-  const raised = { id: 'quillery', size, grid };
+  const raised = { id: 'quillery', size, emissiveAliases: {}, grid };
   const catalog = new Map(structures);
   catalog.set('quillery', raised);
   const compile = () =>

@@ -78,7 +78,12 @@ const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
     {},
     (_owner, spec) => spec,
   );
-  ctx.resolver.solids.add(b.placement, { id: 'support', size: grid.size, grid });
+  ctx.resolver.solids.add(b.placement, {
+    id: 'support',
+    size: grid.size,
+    emissiveAliases: {},
+    grid,
+  });
 };
 const run = (): void => {
   // 1. Between-sample narrow crosswalk cell inside a wide ground prop footprint is rejected.

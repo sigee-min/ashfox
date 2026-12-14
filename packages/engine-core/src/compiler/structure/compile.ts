@@ -18,7 +18,7 @@ import type {
 } from './contract';
 import { evaluateStructure } from './eval';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
-import { computeStructureLighting } from './mesh/lighting';
+import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
 import { buildStructureLodLevels } from './mesh/lod';
 import { encodeStructureNbt } from './meta/nbt';
 import { resolveSocketAnchors, toStructureFrame } from './meta/frame';
@@ -146,7 +146,11 @@ export const compileEvaluatedStructure = (
   const hooks = toStructureFrame(grid, gridHooks);
   for (const state of grid.states) assertCatalogBlock(rootPath, state);
   const descriptors = grid.states.map(describeBlockState);
-  const { lighting, lights } = computeStructureLighting(grid, descriptors, customModels);
+  const { lighting, lights } = computeStructureLighting(
+    grid,
+    descriptors,
+    collectEmissiveAliases(customModels),
+  );
   const catalog = { id: rootPath, surfaces };
   const options = { descriptors, tileTextureCache };
   const bakedMesh = buildStructureBakedMesh(catalog, grid, lighting, customModels, options);

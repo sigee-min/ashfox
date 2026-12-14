@@ -100,7 +100,11 @@ const circulation = (grid: StructureGrid) => {
 };
 
 const circulationGate = (grid: StructureGrid, expectedLightSources: number) => {
-  const { lighting, lights } = computeStructureLighting(grid, grid.states.map(describeBlockState));
+  const { lighting, lights } = computeStructureLighting(
+    grid,
+    grid.states.map(describeBlockState),
+    {},
+  );
   const report = evaluateStructureQuality(
     grid,
     0,

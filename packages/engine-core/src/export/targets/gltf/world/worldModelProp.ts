@@ -440,7 +440,7 @@ export const compileStructurePropBundle = (
   const { grid } = ref;
   if (!grid) return undefined;
   const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
-  const { lighting } = computeStructureLighting(grid, descriptors);
+  const { lighting } = computeStructureLighting(grid, descriptors, ref.emissiveAliases);
   const sample = structureFaceSampler({ grid, lighting }, placement);
   const { g } = buildStructureDraft(grid, lighting, {}, { descriptors });
   const batches = [g.fullBatches, g.ctx.batches, g.intFullBatches, g.intBatches].flatMap(

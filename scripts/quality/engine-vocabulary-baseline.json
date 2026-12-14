@@ -79,7 +79,7 @@
   "packages/engine-core/src/compiler/structure/interior/volumeOps.ts": {"rule 1 fireplace":2},
   "packages/engine-core/src/compiler/structure/interior/volumeTypes.ts": {"rule 1 fireplace":1,"rule 1 shrine":1,"rule 1 railing":2},
   "packages/engine-core/src/compiler/structure/interior/zoneRect.ts": {"rule 1 dining_set":1,"rule 1 hearth_lounge":1,"rule 1 study_nook":1,"rule 1 tavern_bar":1,"rule 1 bedroom_suite":1,"rule 1 bed":1,"rule 1 rug":1,"rule 1 low_table":1,"rule 1 sofa":1,"rule 1 counter":1,"rule 1 console_terminal":1,"rule 1 fireplace":1,"rule 1 pot_rack":1,"rule 1 washstand":1,"rule 1 loom":1,"rule 1 woodpile":1,"rule 1 linen_basket":1,"rule 1 spice_shelf":1,"rule 1 tool_rack":1,"rule 1 quench_trough":1,"rule 1 anvil":1,"rule 1 bench":1,"rule 1 shelving":1,"rule 1 barrel_rack":1},
-  "packages/engine-core/src/compiler/structure/mesh/lighting.ts": {"rule 1 lantern":3,"rule 1 hearth":3,"rule 3 includes":4,"rule 1 lamp":1},
+  "packages/engine-core/src/compiler/structure/mesh/lighting.ts": {"rule 1 lantern":2,"rule 1 hearth":3},
   "packages/engine-core/src/compiler/structure/mesh/shapes.ts": {"rule 1 lantern":1,"rule 1 bed":1,"rule 1 anvil":1,"rule 1 table":1},
   "packages/engine-core/src/compiler/structure/mesh/subvoxel.ts": {"rule 1 oak_planks":2,"rule 3 includes":1},
   "packages/engine-core/src/compiler/structure/meta/blockPhysics.ts": {"rule 1 bed":1,"rule 1 anvil":1,"rule 1 table":1},

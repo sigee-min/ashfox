@@ -251,6 +251,7 @@ ${VILLAGE_TREE_IMPORTS}
           id: n,
           size: compiledByName.get(n)!.product.grid.size,
           role: compiledByName.get(n)!.role,
+          emissiveAliases: {},
           grid: compiledByName.get(n)!.product.grid,
         },
       ]),

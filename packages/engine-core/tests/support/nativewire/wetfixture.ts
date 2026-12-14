@@ -72,7 +72,9 @@ world wet_fixture {
       heights: new Float32Array(h.heights.length).fill(0),
       waterLevel: new Float32Array(h.waterLevel.length).fill(1.5),
     },
-    structures: { roof: { id: 'roof', size: roof.grid.size, grid: roof.grid } },
+    structures: {
+      roof: { id: 'roof', size: roof.grid.size, emissiveAliases: {}, grid: roof.grid },
+    },
     settlements: [
       {
         name: 'roof',

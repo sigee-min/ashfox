@@ -133,7 +133,7 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
       t: { ctx },
     } = makeHeader(wall, 3, -1, arch);
     const { grid, descriptors } = ctx;
-    const { lighting } = computeStructureLighting(grid, descriptors);
+    const { lighting } = computeStructureLighting(grid, descriptors, {});
     const batches = new BatchStore();
     emitArchitecturalTrims(
       { ...ctx, lighting, batches },
@@ -163,7 +163,7 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
     } as const;
     const product = {
       ...world,
-      structures: { test: { id: 'test', grid, size: grid.size } },
+      structures: { test: { id: 'test', emissiveAliases: {}, grid, size: grid.size } },
       settlements: [
         {
           name: 'town',

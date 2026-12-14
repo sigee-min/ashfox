@@ -139,13 +139,12 @@ const testFixtureSources = async (): Promise<void> => {
     [0, 23],
     [-3, 24],
   ] as const) {
-    const dark = compileRoom('plain', plain, origin, width);
+    const dark = compileRoom('desk_lamp', plain, origin, width);
     assert.equal(dark.audit.metrics.lightSources, 0);
     assert.equal(dark.audit.metrics.litInteriorRatio, 0);
     assert.deepEqual(dark.playableMeta.lights, []);
     for (const [alias, model, kind, radius, fallback] of [
-      ['desk_lamp', plain, 'lantern', 8, 'minecraft:stone_bricks'],
-      ['soul_fixture', plain, 'soul_lantern', 7, 'minecraft:stone_bricks'],
+      ['fixture', plain, 'soul_lantern', 7, 'minecraft:soul_lantern'],
       ['signal', glow, 'emissive_prop', 6, 'minecraft:stone_bricks'],
       ['wall_lantern', plain, 'lantern', 8, 'minecraft:lantern[hanging=false]'],
     ] as const) {
@@ -177,7 +176,7 @@ const testFixtureSources = async (): Promise<void> => {
 };
 
 const testReachBoundaries = (): void => {
-  const product = compileRoom('desk_lamp', plain, -3, 24);
+  const product = compileRoom('desk_lamp', plain, -3, 24, 'minecraft:lantern');
   const { grid, lighting } = product;
   const source = product.playableMeta.lights[0]!;
   const palette = buildPaletteMeta(grid.states);

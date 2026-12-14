@@ -193,7 +193,9 @@ ${VILLAGE_TREE_IMPORTS}
   );
   const world = compileWithStdLook(source, {
     trees: testWorldTrees(source),
-    structures: new Map([['cozy_hall', { id: base.id, size: base.grid.size, grid: base.grid }]]),
+    structures: new Map([
+      ['cozy_hall', { id: base.id, size: base.grid.size, emissiveAliases: {}, grid: base.grid }],
+    ]),
     file,
   });
   const placement = world.settlements[0]!.placements[0]!;
