@@ -2,6 +2,7 @@ class AshfoxWorldHandle:
 	var _runtime: AshfoxRuntime
 	var life_models: Dictionary = {}
 	var manifest: Dictionary = {}
+	var _sub_shader_uniforms: Dictionary
 	var base_dir: String = ""
 	var root: Node3D = null
 	var active_time_stage: String = ""
@@ -65,6 +66,7 @@ class AshfoxWorldHandle:
 	func _init(data: Dictionary, dir_path: String, parent_node: AshfoxRuntime) -> void:
 		_runtime = parent_node
 		manifest = data
+		_sub_shader_uniforms = _build_sub_shader_uniforms()
 		for cm in manifest.get("chunks", []):
 			_chunk_meta_by_key["%d_%d" % [int(cm["cx"]), int(cm["cz"])]] = cm
 		base_dir = dir_path

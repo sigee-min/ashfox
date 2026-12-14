@@ -25,7 +25,6 @@
 					_has_collider_focus = true
 			if not _has_collider_focus or AshfoxWorldBatch.chunk_dist_sq(meta, cx, cz, float(manifest["size"]), float(manifest["chunkSize"]), _collider_focus) <= collider_radius * collider_radius:
 				body = _attach_chunk_colliders(cx, cz, node, height_bin)
-			_push_sub_shader_params(node)
 		_chunk_cached_nodes[key] = {"water": water_out, "flora": flora_out, "casters": caster_ids}
 		_invalidate_columns(cx, cz)
 		_chunks[key] = {"cx": cx, "cz": cz, "node": node, "nav": nav_bin, "height": height_bin, "sub": _decode_sub_spans(sub_bin), "collider_body": body}
@@ -125,22 +124,6 @@
 				zones_xz.append(Vector4(min_x, min_z, max_x, max_z))
 				zones_y.append(Vector4(min_y, max_y, 0.0, 0.0))
 		return {"oc": float(openings.size()), "openings": openings, "zc": float(zones_xz.size()), "xz": zones_xz, "y": zones_y}
-
-	func _push_sub_shader_params(scope: Node) -> void:
-		if scope == null:
-			return
-		var info: Dictionary = _build_sub_shader_uniforms()
-		var stack: Array = [scope]
-		while not stack.is_empty():
-			var cur: Node = stack.pop_back()
-			if cur is MeshInstance3D:
-				var mi := cur as MeshInstance3D
-				for surface in range(_surface_count(mi)):
-					var mat: Material = mi.get_active_material(surface)
-					if mat is ShaderMaterial:
-						_apply_subterranean_params_to_mat(mat as ShaderMaterial, info)
-			for ch in cur.get_children():
-				stack.append(ch)
 
 	# @ashfox:water-and-atmo
 
