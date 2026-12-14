@@ -127,8 +127,8 @@ const fillSliceCell = (
     g.shadeScratch,
   );
   const flipBit = shade.flip ? 1 : 0;
-  // Merged quads reuse the first cell’s colours. Match corner AO and the full sky byte.
-  slice.keys[cellIdx] = (shade.aoCode << 8) | shade.skyByte;
+  // Match AO exactly and limit sky variation to 31/255 across the interpolated span.
+  slice.keys[cellIdx] = (shade.aoCode << 3) | (shade.skyByte >>> 5);
   slice.meta[cellIdx] = (tileIdx << 1) | flipBit;
   writeSpanColors(slice.colors, cellIdx, g.scratch.colors);
   return true;
@@ -226,7 +226,7 @@ const emitMergedSliceQuads = (
       const packedSpan = consumeGreedyRectangle(meta, uLen, cellIdx, uLen - u, vLen - v, keys);
       const mw = packedSpan >>> 16;
       const mh = packedSpan & 0xffff;
-      copySpanColors(slice.colors, cellIdx, g.scratch.colors);
+      copySpanColors(slice.colors, cellIdx, FACE_BASIS[dir], mw, mh, uLen, g.scratch.colors);
       writeSliceBounds(dims.axis, s, u, v, mw, mh, hw, hd, g.scratch.from, g.scratch.to);
       const writeUv = g.tiles.rotated[tileIdx] === 1 ? writeQuadUvRotated : writeQuadUv;
       writeUv(g.scratch.uvs, 0, 0, mw, mh);
