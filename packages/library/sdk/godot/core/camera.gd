@@ -94,9 +94,9 @@
 	func _focus_uv(camera: Camera3D) -> Vector2:
 		if _camera_intent.focus == "auto_center":
 			return Vector2(0.5, 0.5)
-		if _camera_intent.focus == "subject" and is_instance_valid(_camera_subject):
+		if _camera_intent.focus == "subject" and is_instance_valid(_camera_subject) and _camera_subject.is_inside_tree():
 			var target: Vector3 = _camera_subject.global_position
-			if not camera.is_position_behind(target):
+			if camera.is_position_in_frustum(target):
 				var uv: Vector2 = camera.unproject_position(target) / camera.get_viewport().get_visible_rect().size
 				if uv == uv.clamp(Vector2.ZERO, Vector2.ONE):
 					return uv

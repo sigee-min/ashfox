@@ -269,6 +269,8 @@ function cameraVectors() {
   assert.ok(shader.includes(kernel.trim()));
   cameraPrecision(shader);
   cameraHistory(shader);
+  assert.match(shader, /bool track = c\.focusUv\.x >= 0\.0 && c\.lensScale > 0\.0;/);
+  assert.match(shader, /float measured = track \? viewDepth\(c\.focusUv\) : c\.distanceM;/);
   for (const [name, args, result] of [
     ['ashfoxAdaptExposure', [1, -1, 3, 2, 0.25], 0.5],
     ['ashfoxAdaptExposure', [-1, 1, 3, 2, 0.25], -0.25],
