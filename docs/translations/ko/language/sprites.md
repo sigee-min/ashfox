@@ -31,6 +31,8 @@
 
 도형과 패턴 레이어에서는 `clip`을 명시했든 기본값을 사용하든 `clip_to`가 우선합니다. `clip_to`가 없으면 `clip = canvas;`는 투명한 픽셀에도 칠할 수 있고, `clip = occupied;`는 현재 캔버스의 알파에 비례해 적용 범위를 조절합니다. 도형의 기본값은 `canvas`, 패턴의 기본값은 `occupied`입니다.
 
+`blotch` 패턴에서 `density = 0%;`이면 기본 재질이 그대로 보입니다. `density = 100%;`이면 노이즈 값이 가장 높은 지점을 포함해 레이어가 칠하는 모든 픽셀에 패턴이 적용됩니다.
+
 ### 표면 채널 및 합성 마스크
 
 `export mask name { width = 128px; height = 128px; capsule base { ... } }`로 SDF 도형들을 묶어 재사용 실루엣을 만듭니다. 모든 도형/패턴/파트 레이어는 `clip_to = layer_id;`와 선택적 `inset`으로 이전 레이어 내부에 100% 밀착 클리핑됩니다.
