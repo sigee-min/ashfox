@@ -1,3 +1,6 @@
+import { LocalSites } from '../../src/compiler/world/village/localSites';
+import { SettlementKeepouts } from '../../src/compiler/world/village/planningContext';
+import { ClearanceIndex } from '../../src/compiler/world/village/siteClearance';
 import assert from 'node:assert/strict';
 import {
   ALIAS_COLLISION_SRC,
@@ -12,11 +15,7 @@ import type { VillageTerrainEnv } from '../../src/compiler/world/village/contrac
 import { infillStreetFronts } from '../../src/compiler/world/village/lots';
 import { placeRequestedBuildings } from '../../src/compiler/world/village/planRequests';
 import { createStreetProbe } from '../../src/compiler/world/village/plazaGrade';
-import {
-  planCorridors,
-  PriorPlacements,
-  type SitePlanCtx,
-} from '../../src/compiler/world/village/siteCheck';
+import { PriorPlacements, type SitePlanCtx } from '../../src/compiler/world/village/siteCheck';
 import { makeStreetEdge } from '../../src/compiler/world/village/streetContext';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
@@ -123,7 +122,7 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
   );
 }
 
-// 3. Auto-positioned authored building colliding with ctx.parcels.length + 1 (lot_3 with 2 authored lots).
+// 3. Auto-positioned authored building colliding with ctx.local.parcels.length + 1 (lot_3 with 2 authored lots).
 {
   const src = wrapInfillWorld(
     `
@@ -214,6 +213,8 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
     ],
     0,
   );
+  const corridors = new ClearanceIndex();
+  corridors.add({ a: [-22, 8], b: [-12, 8], halfClear: 5, owners: [] });
   const ctx: SitePlanCtx = {
     spec,
     env,
@@ -245,11 +246,9 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
       24,
     ),
     edges: [edge],
-    entries: [],
-    parcels: [],
+    local: new LocalSites(),
     prior: new PriorPlacements(),
-    keepouts: [],
-    corridors: planCorridors([{ a: [-22, 8], b: [-12, 8], halfClear: 5, isOwn: false }]),
+    world: { keepouts: new SettlementKeepouts(), corridors },
     anchors: [],
   };
   const structures = testWorldStructures(unit, ALIAS_SIZES, ALIAS_ROLES);
@@ -260,14 +259,14 @@ const snapshotIdentity = (prod: WorldProduct, settlementName: string) => {
   const report = infillStreetFronts(ctx, structures);
   assert.ok(report.vacantLots.length >= 1, 'corridor creates at least one vacant lot');
   assert.equal(report.vacantLots[0]!.id, 'vacant_2', 'vacant lots skip authored vacant_1');
-  const entryAliases = ctx.entries.map((e) => e.placement.alias);
+  const entryAliases = ctx.local.entries.map((e) => e.placement.alias);
   assert.equal(new Set(entryAliases).size, entryAliases.length, 'entry aliases stay unique');
   assert.ok(entryAliases.includes('lot_2'), 'infill skips authored lot_1');
   assert.ok(
     report.vacantLots.every((v) => !entryAliases.includes(v.id)),
     'vacant lot IDs never collide with placement aliases',
   );
-  const parcelIds = ctx.parcels.map((p) => p.id);
+  const parcelIds = ctx.local.parcels.map((p) => p.id);
   assert.equal(
     new Set(parcelIds).size,
     parcelIds.length,

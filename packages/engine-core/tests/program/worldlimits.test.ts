@@ -1,4 +1,6 @@
-import { verifyRoadQueries } from './roadqueries';
+import { sealAndMeasureRoads } from '../../src/compiler/world/compileFeatures';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import { slopedTunnel, verifyRoadQueries } from './roadqueries';
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';
 import {
   isTerrainWalkable,
@@ -451,3 +453,39 @@ settlement town { at = (0,0); radius = 14; flatten { elevation = 30; } buildings
 };
 snapshotProbe(false);
 snapshotProbe(true);
+
+// A dry endpoint changes during sealing. A ferry stays ungraded and a tunnel uses its floor.
+{
+  const env = flatEnv(64);
+  const xs = Array.from({ length: 13 }, (_, i) => i - 6);
+  const line = (z: number) => xs.map((x) => [x, 20, z] as const);
+  for (const z of [0, 10, -10]) for (const dz of [0, 1]) env.heights[(32 + z + dz) * 65 + 26] = 36;
+  const road = { ...wetRoad, surface: 'cobble', points: line(0) } as const;
+  const ferry = {
+    ...road,
+    kind: 'route',
+    routeKind: 'ferry',
+    name: 'boat',
+    points: line(10),
+  } as const;
+  const tunnel = { ...road, name: 'tunnel', points: line(-10) };
+  const slopeAtEnds = () => Math.abs(env.heights[32 * 65 + 26]! - env.heights[32 * 65 + 38]!) / 12;
+  const before = slopeAtEnds();
+  const roads = sealAndMeasureRoads(
+    [],
+    { ...env, caves: [slopedTunnel(xs)] },
+    [road, ferry, tunnel],
+    [],
+  );
+  assert.ok(slopeAtEnds() < before);
+  const expected = [slopeAtEnds(), 0, 0.5];
+  assert.deepEqual(
+    roads.map((r) => r.actualMaxSlope),
+    expected,
+  );
+  const manifest = JSON.parse(buildWorldManifestJson({ ...tall, roads }, [], false, []));
+  assert.deepEqual(
+    manifest.roads.map((r: { actualMaxSlope: number }) => r.actualMaxSlope),
+    expected,
+  );
+}

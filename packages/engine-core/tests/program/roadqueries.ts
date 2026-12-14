@@ -11,7 +11,7 @@ import {
   type TunnelShortcutEdge,
 } from '../../src/compiler/world/tunnelRoute';
 import type { WorldSourceUnit } from '../../src/project/world/contract';
-import type { WorldCompiledSettlement } from '../../src/compiler/world/contract';
+import type { WorldCompiledCave, WorldCompiledSettlement } from '../../src/compiler/world/contract';
 
 const verifyExclusion = (source: WorldSourceUnit) => {
   const settlements = new Proxy<WorldCompiledSettlement[]>([], {
@@ -446,3 +446,27 @@ export const verifyRoadQueries = (source: WorldSourceUnit) => {
   verifyTunnels();
   verifySwitchbacks();
 };
+
+export const slopedTunnel = (xs: readonly number[]): WorldCompiledCave => ({
+  name: 'cut',
+  profile: 'bored_tunnel',
+  lighting: 'none',
+  connectRoads: true,
+  entrance: [-8, 10, -10],
+  exit: [8, 10, -10],
+  direction: [1, 0],
+  radius: 3,
+  height: 4,
+  portals: [],
+  chambers: [],
+  openings: [],
+  walkableCells: 0,
+  segments: [-8, ...xs, 8].map((x) => ({
+    center: [x, 10, -10],
+    radius: 3,
+    height: 4,
+    floorY: 10 + x / 2,
+    ceilingY: 14 + x / 2,
+    profile: 'bored_tunnel',
+  })),
+});

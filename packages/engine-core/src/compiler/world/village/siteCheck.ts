@@ -6,16 +6,13 @@ import type { WorldSettlementSpec } from '../../../project/world/contract';
 import { failWorldImport } from '../../../project/world/parseSpec';
 import type {
   CivilRegime,
-  WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldSiteRejection,
   WorldStructureCatalog,
   WorldStructureRef,
 } from '../contract';
 import {
-  distSegmentToPlacementBox,
   distToPlacementBox,
-  isPointInPlacement,
   placementBounds,
   placementCorners,
   placementsOverlap,
@@ -26,7 +23,6 @@ import {
   measureSiteTerrain,
   snapCardinalDeg,
   type GameplayAnchor,
-  type PlannedPlacementEntry,
   type StreetEdge,
   type VillageTerrainEnv,
   type Xz,
@@ -37,20 +33,9 @@ import { WorldSpatialBins } from '../spatialBins';
 import { growPlacementBox } from '../siteGeometry';
 import { MAX_WALL_GAP, requiredWallGap } from './roles';
 import { resolveTowerStack, type ResolvedTowerStack } from './towerStack';
-
-/** Authored road/bridge clearance segment to keep auto-placed buildings off roadways. */
-export interface RoadCorridorSeg {
-  readonly a: Xz;
-  readonly b: Xz;
-  readonly halfClear: number;
-  /** The settlement's own road: houses meet it at the gate avenue, fields keep clear of it. */
-  readonly isOwn: boolean;
-}
-
-export const planCorridors = (all: readonly RoadCorridorSeg[]) => ({
-  all,
-  foreign: all.filter((c) => !c.isOwn),
-});
+import type { LocalSites } from './localSites';
+import type { PlanningContext } from './planningContext';
+import { boxHitsStreet } from './siteClearance';
 
 export class PriorPlacements {
   private readonly bins = new WorldSpatialBins<WorldCompiledPlacement>(16);
@@ -62,14 +47,6 @@ export class PriorPlacements {
   some(box: PlacementBox, accept: (p: WorldCompiledPlacement) => boolean): boolean {
     return this.bins.someInOrder(placementBounds(box), accept);
   }
-}
-
-export const hitsKeepout = (box: PlacementBox, keepouts: readonly SettlementKeepout[]) =>
-  keepouts.some((k) => distToPlacementBox(box, ...k.at) < k.radius);
-
-interface SettlementKeepout {
-  readonly at: Xz;
-  readonly radius: number;
 }
 
 /** Everything a site decision reads, shared by authored, infill and farm placement. */
@@ -85,66 +62,17 @@ export interface SitePlanCtx {
   readonly gradeAt: (at: Xz) => number;
   readonly nearestStreet: StreetProbe;
   readonly edges: readonly StreetEdge[];
-  readonly entries: PlannedPlacementEntry[];
-  readonly parcels: WorldCompiledParcel[];
+  readonly local: LocalSites;
   readonly prior: Pick<PriorPlacements, 'some'>;
-  readonly keepouts: readonly SettlementKeepout[];
-  readonly corridors: ReturnType<typeof planCorridors>;
+  readonly world: Pick<PlanningContext, 'keepouts' | 'corridors'>;
   readonly anchors: readonly GameplayAnchor[];
 }
 
 export interface SiteBox extends PlacementBox {
+  readonly doorThreshold: Xz;
   readonly facingDeg: 0 | 90 | 180 | 270;
   readonly role?: StructureRole;
 }
-
-const segmentHitsBox = (box: PlacementBox, a: Xz, b: Xz, gap: number): boolean => {
-  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.5));
-  for (let s = 0; s <= steps; s += 1) {
-    const t = s / steps;
-    const [x, z] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    if (isPointInPlacement(box, x, z, gap)) return true;
-  }
-  return false;
-};
-
-export const boxHitsStreet = (
-  box: PlacementBox,
-  edges: readonly StreetEdge[],
-  extra = 0.15,
-): boolean => {
-  return edges.some((edge) => {
-    const gap = edge.width * 0.5 + extra;
-    const clearanceBox: PlacementBox = {
-      ...box,
-      footprint: [box.footprint[0] + 2 * gap, box.footprint[1] + 2 * gap],
-    };
-    const { minX, maxX, minZ, maxZ } = placementBounds(clearanceBox);
-    return edge.points.some((b, i) => {
-      const a = edge.points[i - 1] ?? b;
-      return (
-        Math.max(a[0], b[0]) >= minX &&
-        Math.min(a[0], b[0]) <= maxX &&
-        Math.max(a[1], b[1]) >= minZ &&
-        Math.min(a[1], b[1]) <= maxZ &&
-        distSegmentToPlacementBox(clearanceBox, a, b) === 0
-      );
-    });
-  });
-};
-
-export const boxHitsCorridor = (
-  box: PlacementBox,
-  corridors: readonly RoadCorridorSeg[],
-): boolean => corridors.some((c) => segmentHitsBox(box, c.a, c.b, c.halfClear));
-
-export const parcelBox = (
-  p: Pick<WorldCompiledParcel, 'center' | 'streetFacingDeg' | 'width' | 'depth'>,
-): PlacementBox => ({
-  position: [p.center[0], 0, p.center[1]],
-  facingDeg: p.streetFacingDeg,
-  footprint: [p.width, p.depth],
-});
 
 /** Aligned footprint box a building would occupy at `(cx, cz)`. */
 export const siteBoxAt = (
@@ -152,15 +80,13 @@ export const siteBoxAt = (
   cx: number,
   cz: number,
   facing: number,
-  req: {
-    readonly footprint: readonly [number, number];
-    readonly role?: StructureRole;
-  },
+  req: Pick<BuildingRequest, 'footprint' | 'role' | 'structureRef'>,
 ): SiteBox => {
   const facingDeg = snapCardinalDeg(facing);
   const [x, z] = placementCenter(env, [cx, cz], req.footprint, facingDeg);
   return {
     position: [x, 0, z],
+    doorThreshold: doorThresholdOf([x, z], facingDeg, req.footprint, 1.5, req.structureRef),
     facingDeg,
     footprint: req.footprint,
     ...(req.role ? { role: req.role } : {}),
@@ -190,16 +116,18 @@ export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejecti
   const [cx, cz] = ctx.plazaCenter;
   if (distToPlacementBox(site, cx, cz) < ctx.plazaRadius + 1.5) return 'plaza';
   if (
-    ctx.entries.some((e) => crowdsNeighbor(site, e.placement, ctx.zoning.regime)) ||
+    ctx.local.some(growPlacementBox(site, MAX_WALL_GAP), (p) =>
+      crowdsNeighbor(site, p, ctx.zoning.regime),
+    ) ||
     ctx.prior.some(site, (p) => crowdsNeighbor(site, p, ctx.zoning.regime))
   ) {
     return 'building';
   }
-  if (ctx.parcels.some((p) => placementsOverlap(site, parcelBox(p)))) return 'lot';
+  if (ctx.local.hitsParcel(site)) return 'lot';
   if (hitsGameplayAnchor(ctx.anchors, site)) return 'anchor';
   if (boxHitsStreet(site, ctx.edges)) return 'street';
-  if (boxHitsCorridor(site, ctx.corridors.foreign)) return 'road_corridor';
-  if (hitsKeepout(site, ctx.keepouts)) {
+  if (ctx.world.corridors.hits(site, 0, ctx.spec.name)) return 'road_corridor';
+  if (ctx.world.keepouts.hits(site, ctx.spec.name)) {
     return 'settlement_keepout';
   }
   const [x, , z] = site.position;
@@ -208,31 +136,21 @@ export const siteRejection = (ctx: SitePlanCtx, site: SiteBox): WorldSiteRejecti
   return ground.outOfBounds || ground.wet || ground.relief > maxRelief ? 'terrain' : null;
 };
 
-const footprintExtents = (
-  facingDeg: number,
-  fp: readonly [number, number],
-): readonly [number, number] => {
-  const rot = ((Math.round(facingDeg / 90) % 2) + 2) % 2 === 1;
-  return rot ? [fp[1], fp[0]] : fp;
-};
+const PAD_RANGE = 10;
 
-const clampYToNeighbor = (
-  y: number,
-  cx: number,
-  cz: number,
-  rw: number,
-  rd: number,
-  p: WorldCompiledPlacement,
-  cellSize: number,
-): number => {
-  const [ew, ed] = footprintExtents(p.facingDeg, p.footprint);
-  const gap =
-    Math.max(0, Math.abs(cx - p.position[0]) - (rw + ew) * 0.5) +
-    Math.max(0, Math.abs(cz - p.position[2]) - (rd + ed) * 0.5);
-  if (gap >= 10) return y;
-  // Party walls share one pad; a step would cut the neighbour's floor.
-  const maxDh = Math.floor(gap / cellSize);
-  return Math.max(p.padElevation - maxDh, Math.min(p.padElevation + maxDh, y));
+/** Cardinal sites have axis-aligned bounds. Only gaps strictly below ten metres constrain a pad. */
+const visitPadNeighbors = (
+  ctx: SitePlanCtx,
+  site: SiteBox,
+  accept: (pad: number, maxDh: number) => boolean,
+): boolean => {
+  const bounds = placementBounds(site);
+  return ctx.local.some(growPlacementBox(site, PAD_RANGE), (p, other) => {
+    const gap =
+      Math.max(0, bounds.minX - other.maxX, other.minX - bounds.maxX) +
+      Math.max(0, bounds.minZ - other.maxZ, other.minZ - bounds.maxZ);
+    return gap < PAD_RANGE && accept(p.padElevation, Math.floor(gap / ctx.env.cellSize));
+  });
 };
 
 export const clampPadYToStreetAndNeighbors = (
@@ -240,27 +158,20 @@ export const clampPadYToStreetAndNeighbors = (
   site: SiteBox,
   rawY: number,
 ): number => {
-  const { env, entries } = ctx;
-  const { facingDeg: facing, footprint: fp } = site;
-  const [cx, , cz] = site.position;
-  const door = doorThresholdOf([cx, cz], facing, fp, 1.5);
-  const st = ctx.nearestStreet(door);
+  const { env } = ctx;
+  const st = ctx.nearestStreet(site.doorThreshold);
   const stDh = Math.max(2, Math.floor(st.dist / env.cellSize) - 2);
   let y = Math.max(st.elev - stDh, Math.min(st.elev + stDh, rawY));
-  const [rw, rd] = footprintExtents(facing, fp);
-  for (const e of entries) {
-    y = clampYToNeighbor(y, cx, cz, rw, rd, e.placement, env.cellSize);
-  }
+  visitPadNeighbors(ctx, site, (pad, maxDh) => {
+    y = Math.max(pad - maxDh, Math.min(pad + maxDh, y));
+    return false;
+  });
   return Math.max(env.seaLevel + 2, y);
 };
 
 /** False between neighbours that allow no common level: one of them would lose its floor edge. */
 export const isPadLevelWithNeighbors = (ctx: SitePlanCtx, site: SiteBox, padY: number): boolean => {
-  const [rw, rd] = footprintExtents(site.facingDeg, site.footprint);
-  const [cx, , cz] = site.position;
-  return ctx.entries.every(
-    (e) => clampYToNeighbor(padY, cx, cz, rw, rd, e.placement, ctx.env.cellSize) === padY,
-  );
+  return !visitPadNeighbors(ctx, site, (pad, maxDh) => Math.abs(padY - pad) > maxDh);
 };
 
 export interface BuildingRequest {

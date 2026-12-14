@@ -1,3 +1,4 @@
+import type { IncomingRoadRef } from './planningContext';
 import type {
   WorldSettlementSpec,
   WorldSettlementTier,
@@ -20,7 +21,6 @@ import {
   resolveVistaAxisRad,
   resolveVistaTarget,
   type ExplicitBuildingDisc,
-  type IncomingRoadRef,
 } from './streetContext';
 import {
   addBranchLanes,

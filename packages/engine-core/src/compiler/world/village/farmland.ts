@@ -1,3 +1,5 @@
+import { boxHitsStreet } from './siteClearance';
+import { parcelBox } from './localSites';
 import { growPlacementBox } from '../siteGeometry';
 import { allowsDistrict, districtName, type DistrictZoning } from './districts';
 import { hitsGameplayAnchor } from './reservations';
@@ -14,13 +16,7 @@ import {
 } from './contract';
 import { SETTLEMENT_TIER_PROFILES } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
-import {
-  boxHitsCorridor,
-  boxHitsStreet,
-  hitsKeepout,
-  parcelBox,
-  type SitePlanCtx,
-} from './siteCheck';
+import type { SitePlanCtx } from './siteCheck';
 
 const FIELD_DISTRICT = 'outskirts_farmland';
 const MAX_FIELD_RELIEF = 3.5;
@@ -30,13 +26,13 @@ const isFieldFree = (ctx: SitePlanCtx, box: PlacementBox, outfield: readonly Pla
   const wide = growPlacementBox(box, 1.5);
   return !(
     outfield.some((o) => placementsOverlap(wide, o)) ||
-    ctx.parcels.some((p) => placementsOverlap(box, parcelBox(p))) ||
-    ctx.entries.some((e) => placementsOverlap(wide, e.placement)) ||
+    ctx.local.hitsParcel(box) ||
+    ctx.local.some(wide, (p) => placementsOverlap(wide, p)) ||
     ctx.prior.some(wide, (p) => placementsOverlap(wide, p)) ||
     hitsGameplayAnchor(ctx.anchors, box) ||
     boxHitsStreet(box, ctx.edges, 1) ||
-    boxHitsCorridor(box, ctx.corridors.all) ||
-    hitsKeepout(box, ctx.keepouts)
+    ctx.world.corridors.hits(box) ||
+    ctx.world.keepouts.hits(box, ctx.spec.name)
   );
 };
 

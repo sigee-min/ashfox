@@ -8,7 +8,7 @@ import type {
   WorldVillagePlacementReport,
 } from '../contract';
 import { placementsOverlap } from '../footprint';
-import { doorThresholdOf, hash2d, measureSiteTerrain, type StreetEdge, type Xz } from './contract';
+import { hash2d, measureSiteTerrain, type StreetEdge, type Xz } from './contract';
 import { districtAt } from './districts';
 import {
   FRONT_JOGS,
@@ -53,9 +53,7 @@ const repeatsNeighbor = (ctx: SitePlanCtx, site: SiteBox, id: string): boolean =
     ...site,
     footprint: [site.footprint[0] + NEIGHBOR_M * 2, site.footprint[1] + NEIGHBOR_M * 2] as const,
   };
-  return ctx.entries.some(
-    (e) => e.placement.structure === id && placementsOverlap(zone, e.placement),
-  );
+  return ctx.local.some(zone, (p) => p.structure === id && placementsOverlap(zone, p));
 };
 
 interface InfillRun {
@@ -99,8 +97,7 @@ const isPadReachable = (ctx: SitePlanCtx, site: SiteBox): boolean => {
   if (!isPadLevelWithNeighbors(ctx, site, padY)) return false;
   const climb = 2 + Math.hypot(x - ctx.plazaCenter[0], z - ctx.plazaCenter[1]) * MAX_CLIMB;
   if (Math.abs(padY - ctx.plazaElevation) > climb) return false;
-  const door = doorThresholdOf([x, z], site.facingDeg, site.footprint, 1.5);
-  const street = ctx.nearestStreet(door);
+  const street = ctx.nearestStreet(site.doorThreshold);
   return Math.abs(padY - street.elev) <= Math.max(1, Math.floor(street.dist) - 1);
 };
 
@@ -155,7 +152,7 @@ const tryCandidate = (
     }
     if (!LEAVES_VACANT.has(why)) return 'none';
     const vacantId = run.aliases.allocateIndexed('vacant');
-    ctx.parcels.push(cutLot(ctx, site, vacantId, st.edge));
+    ctx.local.addParcel(cutLot(ctx, site, vacantId, st.edge));
     run.vacant.push({ id: vacantId, reason: why });
     return 'vacant';
   }
@@ -195,15 +192,15 @@ export const infillStreetFronts = (
     used: new Map(),
     structures: byId,
     skyline: standingSkyline(
-      ctx.entries.map((e) => e.placement),
-      ctx.parcels,
+      ctx.local.entries.map((e) => e.placement),
+      ctx.local.parcels,
       byId,
     ),
     span: ctx.spec.buildings[0]?.span ?? NO_SPAN,
     vacant: [],
     placed: 0,
   };
-  for (const e of ctx.entries) {
+  for (const e of ctx.local.entries) {
     run.used.set(e.placement.structure, (run.used.get(e.placement.structure) ?? 0) + 1);
   }
   const order = (e: StreetEdge) => (RANK_ORDER.indexOf(e.rank) + 4) % 4;
