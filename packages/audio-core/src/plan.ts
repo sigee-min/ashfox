@@ -105,7 +105,8 @@ const validateEnvelopeSupport = (info: VoiceEntry, shortest: number, context: st
   const g = info.voice.gain;
   if (!isEnvelopeControl(g)) return;
   const sum = g.env === 'ad' ? g.attack : g.attack + g.decay + g.release;
-  if (sum > shortest) {
+  // Stage addition and duration variation can round an exact fit in opposite directions.
+  if (sum - shortest > 4 * Number.EPSILON * Math.max(sum, shortest)) {
     fail(
       `${info.path}.gain`,
       `envelope segment sum ${sum}s exceeds shortest duration ${shortest}s; ${context}`,
