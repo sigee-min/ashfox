@@ -16,7 +16,7 @@ const shared = 'packages/plugin/src/index.ts';
 const leaf = 'apps/example/src/index.ts';
 const check = 'apps/example/tests/new.test.ts';
 const isolated = 'packages/unrelated/src/index.ts';
-const projects = (changed) => typeProjects(changed, undefined, dir);
+const projects = (changed) => typeProjects(changed, dir);
 const keys = (rows) => Object.fromEntries(rows.map((p) => [p.id, p.key]));
 const changedKeys = (a, b) =>
   Object.keys(a)

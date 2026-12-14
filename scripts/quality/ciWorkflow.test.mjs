@@ -1,38 +1,33 @@
 import { commands } from './ciUnit.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assertCheckRecords } from './ciWorkflow.mjs';
-import { matrixFor } from './ciContract.mjs';
-import { packTestJobs } from './ciAssignments.mjs';
 import { assertWorkflowGuards, expandWorkSteps, cacheFamily, jobBlocks } from './ciWorkflow.mjs';
-import { classifyStaticTasks, ALL_CI_FLAGS } from './classifyCiChanges.mjs';
-import { assertStaticChecks } from './static.test.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const workflow = expandWorkSteps(readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
 const action = readFileSync(path.join(ROOT, '.github/actions/setup-workspace/action.yml'), 'utf8');
 
-const matrix = matrixFor(packTestJobs([], ALL_CI_FLAGS, new Set()), ALL_CI_FLAGS);
-const expanded = assertCheckRecords(workflow, matrix);
+const expanded = assertCheckRecords(workflow);
 const required = ['prepare', 'products', 'tests (1)', 'tests (2)', 'tests (3)', 'quality'];
 assert.deepEqual(expanded, required);
 assert.throws(
-  () => assertCheckRecords(workflow, { include: matrix.include.slice(1) }),
-  /Unexpected check records/,
+  () => assertCheckRecords(workflow.replace('  tests2:', '  unexpected:')),
+  /Unexpected check/,
 );
 assert.throws(
-  () => assertCheckRecords(workflow.replace('fromJSON', 'broken'), matrix),
-  /Invalid test matrix/,
+  () => assertCheckRecords(workflow.replace('SHARD: 1', 'SHARD: 2')),
+  /Invalid test shard/,
 );
 assert.equal(workflow.match(/ref: \$\{\{ env\.ASHFOX_CI_HEAD_SHA \}\}/g)?.length, 3);
 const jobsById = new Map(jobBlocks(workflow).map((job) => [job.id, job.text]));
 assert.equal(expanded.length, 6);
 assert.doesNotMatch(jobsById.get('prepare'), /runParallelChecks\.js static/);
 assert.doesNotMatch(jobsById.get('products'), /^    if:/m);
-assert.equal(workflow.match(/node scripts\/quality\/ciPlan\.mjs/g).length, 1);
+assert.equal(workflow.match(/node scripts\/quality\/ciInventory\.mjs/g).length, 2);
 for (const id of ['tests1', 'tests2', 'tests3', 'products'])
   assert.match(jobsById.get(id), /^    needs: prepare$/m);
 assert.match(jobsById.get('products'), /runParallelChecks\.js static/);
@@ -53,7 +48,6 @@ const ORACLE_DOMAINS = Object.freeze([
 ]);
 const families = assertWorkflowGuards(workflow, action);
 assert.deepEqual(Object.keys(families).sort(), [
-  'ci-test-timings-v2',
   'node-nm',
   ...ORACLE_DOMAINS.map((domain) => `node-oracle-${domain}`),
 ]);
@@ -87,7 +81,7 @@ for (const job of ['quality']) {
   );
 }
 rejects(
-  swap(workflow, '$controller?ref=$GITHUB_SHA', '$controller?ref=main'),
+  swap(workflow, 'ci-prune.mjs?ref=$GITHUB_SHA', 'ci-prune.mjs?ref=main'),
   /Invalid main controller/,
 );
 const productAnchor = '  products:\n    needs: prepare\n';
@@ -178,43 +172,14 @@ assert.doesNotMatch(
 assert.match(workflow, /ciUnit\.mjs site/);
 assert.equal(commands.site, 'apps/site/scripts/docsRender.test.mjs');
 assert.match(workflow, /ciUnit\.mjs docs/);
-const units = ['engine', 'cli', 'capture'].map((kind) => ({
-  kind,
-  id: kind + '-fixture',
-  cost: 1,
-  exclusive: false,
-}));
-for (const [file, docs] of [
-  ['docs/guides/workspace.md', true],
-  ['apps/site/src/landing.js', false],
-]) {
-  const { flags } = classifyStaticTasks([file]);
-  assert.deepEqual([flags.site, flags.docs, flags.engine, flags.cli], [true, docs, false, false]);
-  const jobs = packTestJobs(units, flags, new Set());
-  const rows = matrixFor(jobs, flags).include;
-  assert.ok(rows.every((row) => !row.tests));
-  assert.deepEqual(
-    rows.map((row) => row.run),
-    [true, docs, false],
-  );
-}
-
-const bundle = 'ci-plan/test-plan.json\n            ci-plan/ci-test-timings.json';
-assert.ok(jobsById.get('prepare').includes(bundle));
-
 const testsJob = jobsById.get('tests1');
-const testSteps = testsJob.split(/^ {6}- /m).slice(1);
-const cliDownload = testSteps.findIndex(
-  (step) => /^uses: actions\/download-artifact@/.test(step) && /^ {10}name: cli-dist$/m.test(step),
-);
-assert.ok(cliDownload >= 0);
-assert.match(
-  testsJob,
-  /if: fromJSON\(env\.ROW\)\.native\s+run: bash \.github\/scripts\/native-wire/,
-);
-assert.match(testsJob, /if: fromJSON\(env\.ROW\)\.chrome\s+run: echo "ASHFOX_CHROME_PATH/);
-assert.match(jobsById.get('products'), /if: needs.prepare.outputs.static_cli == 'true'/);
-assert.match(testSteps[cliDownload], /^ {8}if: fromJSON\(env\.ROW\)\.cli$/m);
+for (const job of [testsJob, nightly]) {
+  assert.match(job, /ciTestJob\.mjs --shard/);
+  for (const tool of ['native', 'chrome', 'cli'])
+    assert.ok(job.includes('steps.tools.outputs.' + tool + " == 'true'"));
+}
+assert.match(nightly, /shard: \[1, 2, 3\]/);
+assert.match(testsJob, /name: cli-dist/);
 assert.doesNotMatch(testsJob, /actions\/cache\/restore/);
 for (const domain of ORACLE_DOMAINS) {
   assert.ok(
@@ -231,7 +196,7 @@ const workflowStep = (name) => {
 
 const runStep = (name, env) => {
   const step = workflowStep(name);
-  const adapter = /^ {8}run: (node "\$RUNNER_TEMP\/(ci-(?:prune|merge)\.mjs)".*)$/m.exec(step);
+  const adapter = /^ {8}run: (node "\$RUNNER_TEMP\/(ci-prune\.mjs)".*)$/m.exec(step);
   if (adapter) {
     writeFileSync(
       path.join(env.RUNNER_TEMP, adapter[2]),
@@ -311,105 +276,19 @@ assert.match(
   workflow,
   /group: ci-\$\{\{ github.event.pull_request.number \|\| github.ref \}\}\n  cancel-in-progress: true/,
 );
-const AGGREGATE = 'Aggregate quality jobs and every test shard';
-assert.match(
-  workflowStep(AGGREGATE),
-  /^ {8}env:\n(?: {10}.+\n)* {10}TRACE_ARCHIVE: \$\{\{ steps\.trace-archive\.outcome \}\}$/m,
-);
-const successfulNeeds = Object.fromEntries(
-  ['prepare', 'products', 'tests1', 'tests2', 'tests3'].map((job) => [job, { result: 'success' }]),
-);
-successfulNeeds.prepare.outputs = { plan_digest: 'a'.repeat(64) };
-const gate = (execute, needs, skippable = [], expected = 0, traceArchive = 'skipped') =>
-  execute(
-    AGGREGATE,
-    {
-      CANCELLED: 'false',
-      NEEDS: JSON.stringify(needs),
-      SKIPPABLE: JSON.stringify(skippable),
-      TRACE_ARCHIVE: traceArchive,
-      TRACE_REQUIRED: String(Boolean(needs.prepare?.outputs?.runtime_trace)),
-    },
-    expected,
-  );
-
 withController(({ execute }) => {
-  gate(execute, successfulNeeds);
-  execute(
-    AGGREGATE,
-    { CANCELLED: 'true', NEEDS: JSON.stringify(successfulNeeds), SKIPPABLE: '[]' },
-    5,
+  const gate = 'Require products and all three shards';
+  const pass = Object.fromEntries(
+    ['prepare', 'products', 'tests1', 'tests2', 'tests3'].map((id) => [id, { result: 'success' }]),
   );
-  for (const plan_digest of [undefined, 'invalid']) {
-    gate(
-      execute,
-      {
-        ...successfulNeeds,
-        prepare: { result: 'success', outputs: { plan_digest } },
-      },
-      [],
-      5,
-    );
-  }
-  const partial = {
-    ...successfulNeeds,
-    prepare: {
-      result: 'success',
-      outputs: { ...successfulNeeds.prepare.outputs, runtime_trace: true },
-    },
-    tests3: { result: 'skipped' },
-  };
-  gate(execute, partial, ['tests3'], 5);
-  gate(execute, partial, ['tests3'], 0, 'success');
-  gate(execute, partial, ['tests3', 'tests3'], 5, 'success');
-  const skipped = ['tests1', 'tests2', 'tests3'];
-  const empty = Object.fromEntries(
-    Object.keys(successfulNeeds).map((key) => [
-      key,
-      { result: skipped.includes(key) ? 'skipped' : 'success' },
-    ]),
-  );
-  empty.prepare = successfulNeeds.prepare;
-  gate(execute, empty, skipped);
-  gate(execute, empty, skipped.slice(0, 2), 5);
-  gate(execute, { ...successfulNeeds, tests1: undefined }, [], 5);
-  gate(execute, { ...successfulNeeds, products: { result: 'skipped' } }, ['products'], 5);
-  for (const result of ['skipped', 'cancelled', 'failure']) {
-    for (const job of Object.keys(successfulNeeds))
-      gate(execute, { ...successfulNeeds, [job]: { result } }, [], 5);
-  }
-  gate(execute, successfulNeeds, ['tests'], 5);
-  gate(execute, successfulNeeds, [], 5, 'failure');
-});
-
-withController(({ setState, temp }) => {
-  const actionText = readFileSync(path.join(ROOT, '.github/actions/live-main/action.yml'), 'utf8');
-  const script = actionText.split('      run: |\n')[1];
-  for (const [event, sha, expected] of [
-    ['push', 'current', true],
-    ['push', 'stale', false],
-    ['pull_request', 'current', false],
-  ]) {
-    setState({ live: 'current' });
-    const output = path.join(temp, 'output');
-    writeFileSync(output, '');
-    const check = spawnSync('bash', ['-e', '-c', script], {
-      env: {
-        ...process.env,
-        PATH: temp + path.delimiter + process.env.PATH,
-        FAKE_GITHUB: path.join(temp, 'state.json'),
-        GITHUB_EVENT_NAME: event,
-        GITHUB_REF: 'refs/heads/main',
-        GITHUB_SHA: sha,
-        GITHUB_REPOSITORY: 'owner/repo',
-        GITHUB_OUTPUT: output,
-      },
-    });
-    assert.equal(check.status, 0, check.stderr.toString());
-    assert.equal(readFileSync(output, 'utf8').trim(), expected ? 'current=true' : '');
+  const check = (needs, status) => execute(gate, { NEEDS: JSON.stringify(needs) }, status);
+  check(pass, 0);
+  for (const job of Object.keys(pass)) {
+    for (const result of ['skipped', 'failure', 'cancelled'])
+      check({ ...pass, [job]: { result } }, 1);
+    check({ ...pass, [job]: undefined }, 1);
   }
 });
-
 const main = 'refs/heads/main';
 const branch = 'refs/heads/other';
 const old = '2026-12-01T00:00:00Z';
@@ -455,7 +334,7 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env);
   assert.deepEqual(
     getState().caches.map((cache) => cache.id),
-    [1, 2, 3, 4, 5, 6, 7, 8, 27, 29],
+    [1, 2, 3, 4, 5, 6, 7, 8, 29],
   );
   setState({ live: 'newer', caches: cacheEntries, mutations: [] });
   execute(prune, env);
@@ -468,30 +347,3 @@ withController(({ setState, getState, execute }) => {
   execute(prune, env, 1);
   assert.deepEqual(getState().mutations, [], 'missing current main key aborts before deleting');
 });
-
-withController(({ execute, temp }) => {
-  const out = path.join(temp, 'ashfox-ci-timings');
-  const dir = path.join(temp, 'telemetry');
-  mkdirSync(out);
-  const manifest = (a, b) => ({ version: 1, suites: { engine: { a, b } } });
-  writeFileSync(path.join(out, 'ci-test-timings.json'), JSON.stringify(manifest(10, 20)));
-  const artifact = (shard, attempt, data) => {
-    const folder = path.join(dir, 'telemetry-tests-' + shard + '-a' + attempt);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(path.join(folder, 'telemetry.json'), JSON.stringify(data));
-  };
-  artifact(1, 1, manifest(15, 20));
-  artifact(1, 2, manifest(17, 20));
-  artifact(2, 1, manifest(10, 23));
-  const merge = 'Merge unit timings into telemetry';
-  execute(merge, { SHARD_COUNT: '2' });
-  assert.deepEqual(
-    JSON.parse(readFileSync(path.join(out, 'telemetry.json'), 'utf8')),
-    manifest(17, 23),
-  );
-  artifact(2, 2, manifest(18, 23));
-  execute(merge, { SHARD_COUNT: '2' }, 1);
-});
-
-await assertStaticChecks(ROOT);
-console.log('ciWorkflow tests ok');

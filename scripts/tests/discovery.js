@@ -37,7 +37,7 @@ const parseShardSpec = (raw) => {
   }
   const index = Number(match[1]);
   const total = Number(match[2]);
-  if (index > total) {
+  if (!Number.isSafeInteger(total) || index > total) {
     throw new Error(`Invalid shard index ${index} for total ${total}.`);
   }
   return { index, total };
@@ -50,44 +50,22 @@ const resolveShard = (shard) => {
     : parseShardSpec(`${shard.index}/${shard.total}`);
 };
 
-/**
- * LPT over measured weights into `total` buckets. An item matching `exclusive` takes the
- * least-loaded bucket that holds no other exclusive item, so each exclusive item owns its own
- * bucket. Returns every bucket as `{ load, items }`; `ciPlan.mjs` packs CI jobs with it.
- */
-const packByWeight = (items, total, weight, exclusive = () => false, key = (item) => item) => {
-  const buckets = Array.from({ length: total }, () => ({ load: 0, items: [], exclusive: false }));
-  const sorted = [...items]
-    .map((item) => ({ item, weight: Math.max(1, Number(weight(item)) || 1) }))
-    .sort(
-      (left, right) =>
-        right.weight - left.weight || compareCodeUnits(key(left.item), key(right.item)),
-    );
-  for (const entry of sorted) {
-    const isExclusive = exclusive(entry.item);
-    const candidates = isExclusive ? buckets.filter((bucket) => !bucket.exclusive) : buckets;
-    if (candidates.length === 0) {
-      throw new Error(`More exclusive test files than ${total} shards (${key(entry.item)}).`);
-    }
-    let target = candidates[0];
-    for (const bucket of candidates) {
-      if (bucket.load < target.load) target = bucket;
-    }
-    target.load += entry.weight;
-    target.items.push(entry.item);
-    if (isExclusive) target.exclusive = true;
+// Independent halves keep shard membership stable while separating adjacent suites
+// that build large worlds concurrently when dispatched in filename order.
+const shardQueue = (files, { index, total }, id = (file) => file) => {
+  const queue = [];
+  for (const file of files) {
+    const key = canonicalPath(id(file));
+    const hash = require('node:crypto').createHash('sha256').update(key).digest();
+    if (hash.readUInt32BE(0) % total === index - 1)
+      queue.push({ file, key, rank: hash.readUInt32BE(16) });
   }
-  return buckets.map(({ load, items: packed }) => ({ load, items: packed }));
+  queue.sort((a, b) => a.rank - b.rank || compareText(a.key, b.key));
+  return queue.map(({ file }) => file);
 };
 
-const shardByWeight = (filtered, shard, weight, exclusive = () => false) =>
-  packByWeight(filtered, shard.total, weight, exclusive)[shard.index - 1].items.sort(
-    compareCodeUnits,
-  );
-
 /**
- * `ASHFOX_TEST_FILES` names a JSON list of repository-relative test files: the exact unit set
- * a CI `tests (k)` job owns. Every listed file must be among the discovered tests.
+ * `ASHFOX_TEST_FILES` names a JSON list of repository-relative test files: for local selection. Every listed file must be among the discovered tests.
  */
 const selectListedFiles = (filtered, listFile, repoRoot, label) => {
   const wanted = JSON.parse(fs.readFileSync(listFile, 'utf8'));
@@ -102,6 +80,12 @@ const selectListedFiles = (filtered, listFile, repoRoot, label) => {
 
 const selectTests = (tests, options = {}) => {
   const filter = options.filter;
+  const id = (file) =>
+    options.repoRoot ? canonicalPath(path.relative(options.repoRoot, file)) : canonicalPath(file);
+  if (options.tier === 'standard')
+    tests = tests.filter(
+      (file) => !Object.hasOwn(require('../config/ci-tiers.json').nightly, id(file)),
+    );
   const filtered = filter ? tests.filter((test) => test.includes(filter)) : tests;
   const shard = resolveShard(options.shard);
   let selected = filtered;
@@ -109,10 +93,7 @@ const selectTests = (tests, options = {}) => {
     if (shard) throw new Error('ASHFOX_TEST_FILES and --shard are exclusive.');
     selected = selectListedFiles(filtered, options.listFile, options.repoRoot, options.label);
   } else if (shard) {
-    selected =
-      typeof options.weight === 'function'
-        ? shardByWeight(filtered, shard, options.weight, options.exclusive)
-        : filtered.filter((_, idx) => idx % shard.total === shard.index - 1);
+    selected = shardQueue(filtered, shard, id);
   }
   if (selected.length === 0) {
     const label = options.label || 'test files';
@@ -127,7 +108,7 @@ const requireTests = (tests) => tests.map((test) => require(test));
 
 module.exports = {
   discoverTests,
-  packByWeight,
+  shardQueue,
   parseShardSpec,
   requireTests,
   selectTests,

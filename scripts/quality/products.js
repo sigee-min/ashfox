@@ -4,7 +4,7 @@
 // through gltf-validator, with no committed hash seals.
 const fs = require('node:fs');
 const path = require('node:path');
-const { TOOLCHAIN, productInputs, readProductSnapshot, readOraclePlan } = require('./ciProducts');
+const { TOOLCHAIN, productInputs, readProductSnapshot } = require('./ciProducts');
 const { compareText, sha256 } = require('../shared');
 const {
   DOMAINS,
@@ -378,9 +378,7 @@ const runOraclePasses = async (build, engine, rawSnapshot, scope, options) => {
 const main = async () => {
   if (process.argv.length > 2) throw new Error('Unexpected product oracle arguments');
   const rawSnapshot = readProductSnapshot();
-  const scope = process.env.ASHFOX_CI_PLAN
-    ? readOraclePlan()
-    : productInputs(undefined, rawSnapshot)(null);
+  const scope = productInputs(rawSnapshot);
   writeScopeSummary(scope);
   if (scope.domains.length === 0) return;
   if (scope.domains.some((domain) => domain !== 'std')) {

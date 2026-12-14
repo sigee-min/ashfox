@@ -1,8 +1,6 @@
 'use strict';
 const { supervise, terminate, detached } = require('./deadline');
-const { workQueue } = require('./packing');
-const { repoRelative } = require('./unitTimings');
-const { readFileSync } = require('node:fs');
+const { repoRelative } = require('./poolSize');
 
 const serve = (execute) => {
   let last = 0;
@@ -14,7 +12,6 @@ const serve = (execute) => {
     busy = true;
     const { file, seq } = msg;
     last = seq;
-    const cpu = process.cpuUsage();
     const start = performance.now();
     process.send({ type: 'start', seq, file });
     let result;
@@ -26,7 +23,6 @@ const serve = (execute) => {
       result = { ok: false, error: error?.stack || String(error) };
     }
     const elapsed = performance.now() - start;
-    const { user, system } = process.cpuUsage(cpu);
     busy = false;
     process.send({
       type: 'done',
@@ -34,8 +30,6 @@ const serve = (execute) => {
       file,
       ...result,
       elapsed,
-      cpuMs: Math.round((user + system) / 1000),
-      peakKiB: process.resourceUsage().maxRSS,
     });
   });
   process.send({ type: 'ready' });
@@ -45,23 +39,9 @@ const caseLimit = (file, budgets) => {
   const id = process.env.ASHFOX_CAPTURE_GROUP
     ? '#' + process.env.ASHFOX_CAPTURE_GROUP
     : repoRelative(file);
-  const ms = budgets ? budgets[id] : 900000;
-  if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error('Missing planned deadline for ' + id);
+  const ms = budgets ? budgets[id] : process.env.ASHFOX_TEST_TIER === 'standard' ? 120000 : 900000;
+  if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error('Missing deadline for ' + id);
   return { id, ms };
-};
-
-const trace = (child, event, file, detail = {}) => {
-  if (!process.env.ASHFOX_CASE_LIMITS && !process.env.ASHFOX_TEST_TRACE) return;
-  console.error(
-    '[pool]',
-    JSON.stringify({
-      at: Date.now(),
-      pid: child.pid,
-      event,
-      file: file && repoRelative(file),
-      ...detail,
-    }),
-  );
 };
 
 const lifecycle = (child, state) => {
@@ -76,18 +56,15 @@ const lifecycle = (child, state) => {
   };
   const dispatch = (file, seq, previous) => {
     if (!file) {
-      trace(child, 'drain', previous);
       arm('drain', previous, state.drainMs);
       child.send({ type: 'exit' });
       return;
     }
     budget = caseLimit(file, state.budgets);
     arm('await-start', file, state.startupMs);
-    trace(child, 'dispatch', file, { seq });
     child.send({ type: 'run', seq, file });
   };
 
-  trace(child, 'fork');
   arm('startup', undefined, state.startupMs);
   return {
     dispatch,
@@ -98,15 +75,13 @@ const lifecycle = (child, state) => {
     get phase() {
       return phase;
     },
-    start(file, seq) {
+    start(file) {
       const { id, ms } = budget;
       arm('execution', file, ms, id);
-      trace(child, 'start', file, { seq, ms });
     },
     done(msg) {
       cancel();
-      const { seq, elapsed, cpuMs, peakKiB, fixture, ok } = msg;
-      trace(child, 'done', msg.file, { seq, elapsed, cpuMs, peakKiB, fixture, ok });
+      const { elapsed } = msg;
       if (!Number.isFinite(elapsed) || elapsed < 0) throw new Error('Invalid worker timing');
       if (elapsed > budget.ms)
         throw new Error(`execution pid=${child.pid} ${msg.file} exceeded ${budget.ms} ms`);
@@ -117,7 +92,7 @@ const lifecycle = (child, state) => {
 const complete = (state, msg, flush) => {
   flush();
   if (msg.ok !== true) throw new Error(`Test failed (${msg.file}):\n${msg.error}`);
-  state.recorder.unit(msg.file, msg.elapsed, msg.fixture);
+  state.recorder?.unit(msg.file, msg.elapsed, msg.fixture);
   state.completed += 1;
 };
 
@@ -126,27 +101,26 @@ const monitor = (child, state, flush) => {
   const ran = [];
   let current;
   const dispatchNext = () => {
-    current = state.queue.take();
+    current = state.queue.shift();
     if (current) ran.push(current);
     watch.dispatch(current, ran.length, ran.at(-1));
   };
   const receive = (msg) => {
     if (watch.phase === 'startup' && msg?.type === 'ready') {
-      trace(child, 'ready', state.queue.peek());
       watch.idle();
-      return state.ready(dispatchNext);
+      return dispatchNext();
     }
     if (!current || msg?.seq !== ran.length || msg.file !== current) return;
     if (watch.phase === 'await-start' && msg.type === 'start') {
-      return watch.start(current, ran.length);
+      return watch.start(current);
     }
     if (watch.phase !== 'execution' || msg.type !== 'done') return;
     watch.done(msg);
     complete(state, msg, flush);
     watch.idle();
-    state.queue.release(current);
+
     current = undefined;
-    state.ready(dispatchNext);
+    dispatchNext();
   };
   child.on('error', state.fail);
   child.on('message', (msg) => {
@@ -158,7 +132,6 @@ const monitor = (child, state, flush) => {
     }
   });
   child.on('close', (code, signal) => {
-    trace(child, 'close', ran.at(-1), { code, signal, phase: watch.phase });
     flush();
     if (state.failed) return;
     if (watch.phase !== 'drain' || code !== 0) {
@@ -184,7 +157,7 @@ const monitor = (child, state, flush) => {
 const runParallelPool = ({
   tests,
   workerCount,
-  weight,
+
   recorder,
   unitLabel,
   createWorker,
@@ -192,21 +165,14 @@ const runParallelPool = ({
   drainMs = 10000,
 }) =>
   new Promise((resolve, reject) => {
-    const queue = workQueue(tests, workerCount, weight, repoRelative);
+    const queue = [...tests];
     const workers = [];
-    const idle = [];
+
     let closed = 0;
     const state = {
       startupMs,
       drainMs,
-      budgets:
-        process.env.ASHFOX_CASE_LIMITS &&
-        JSON.parse(readFileSync(process.env.ASHFOX_CASE_LIMITS, 'utf8')),
       queue,
-      ready(dispatch) {
-        idle.push(dispatch);
-        while (idle.length && (!queue.pending || queue.peek())) idle.shift()();
-      },
       recorder,
       total: tests.length,
       completed: 0,

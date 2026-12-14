@@ -1,7 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { readPlan } from './ciContract.mjs';
 import deadline from '../tests/deadline.js';
 const { supervise, detached } = deadline;
 
@@ -9,7 +6,7 @@ export const runUnit = (id, args, ms) =>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
       detached,
-      env: { ...process.env, ...deadline.groupEnv },
+      env: deadline.nestedEnv(process.env),
       stdio: 'inherit',
     });
     supervise(child, id, ms, reject);
@@ -26,28 +23,11 @@ export const commands = Object.freeze({
   products: 'scripts/quality/products.js',
 });
 if (import.meta.main) {
-  const plan = readPlan(process.env.ASHFOX_CI_PLAN);
   const id = process.argv[2];
-  if (!Object.hasOwn(commands, id) || !plan.scope.flags[id === 'oracle' ? 'products' : id])
-    throw new Error('Unplanned command ' + id);
-  const { delivery, block, products } = plan.budgets;
-  const ms = { site: delivery, docs: delivery, oracle: block, products }[id];
-  const started = Date.now();
-  await runUnit(id, [commands[id]], ms);
-  const wallMs = Date.now() - started;
-  console.log(JSON.stringify({ id, wallMs, budgetMs: ms }));
-  if (process.env.RUNNER_TEMP && ['site', 'docs'].includes(id)) {
-    const dir = path.join(process.env.RUNNER_TEMP, 'ashfox-timings');
-    mkdirSync(dir, { recursive: true });
-    const key = '.github/actions/ci-delivery/action.yml#' + id;
-    writeFileSync(
-      path.join(dir, id + '.json'),
-      JSON.stringify({
-        suite: 'delivery',
-        slot: 'tests-' + process.env.SHARD + '-' + id,
-        wallMs,
-        units: { [key]: wallMs },
-      }),
-    );
-  }
+  if (!Object.hasOwn(commands, id)) throw new Error('Unknown command ' + id);
+  await runUnit(
+    id,
+    [commands[id]],
+    { site: 9000, docs: 9000, oracle: 120000, products: 153825 }[id],
+  );
 }

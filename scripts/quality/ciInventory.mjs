@@ -1,46 +1,16 @@
 import discovery from '../tests/discovery.js';
-import { isStandard } from './ciTiers.mjs';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tierInventory, requirements, tierOf } from './ciTiers.mjs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { assertExactPartition } from './ciAssignments.mjs';
+import { assertWorkflowGuards, assertCheckRecords } from './ciWorkflow.mjs';
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const CAPTURE_GROUPS_PATH = 'apps/cli/tests/integration/captureGroups.json';
-const CLI_RUNNER_PATH = 'apps/cli/run.js';
+
 /** `{ group: file }` from the capture group map; each group runs one capture file. */
 export const readCaptureGroups = (root = ROOT) =>
   JSON.parse(readFileSync(path.join(root, CAPTURE_GROUPS_PATH), 'utf8'));
 
-/** CLI files whose subject is the parallel asset-build pool; one full-CPU phase per file. */
-export const readPoolSubjects = (root = ROOT) => {
-  const source = readFileSync(path.join(root, CLI_RUNNER_PATH), 'utf8');
-  const match = /POOL_SUBJECT_TESTS = new Set\(\[([^\]]+)\]\)/.exec(source);
-  if (!match) throw new Error(`${CLI_RUNNER_PATH} must declare POOL_SUBJECT_TESTS`);
-  return new Set([...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]));
-};
-
-const runList = (runner, args, env = {}) => {
-  const { ASHFOX_TEST_FILES: _files, ASHFOX_TEST_SHARD: _shard, ...base } = process.env;
-  const result = spawnSync(process.execPath, [runner, ...args, '--list'], {
-    cwd: ROOT,
-    env: { ...base, ...env },
-    encoding: 'utf8',
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  if (result.status !== 0) {
-    throw new Error(
-      `${path.basename(path.dirname(runner))} --list ${args.join(' ')} failed:\n${result.stderr}`,
-    );
-  }
-  return JSON.parse(result.stdout);
-};
-
-const ENGINE_RUNNER = path.join(ROOT, 'packages/engine-core/run.js');
-const CLI_RUNNER = path.join(ROOT, CLI_RUNNER_PATH);
-
-// Plan validation runs in jobs without build tooling. Use the runners' recursive
-// discovery and compare the result to their unsharded lists during preparation.
 export const discoveredIds = (root = ROOT, groups = readCaptureGroups(root)) => {
   const files = (workspace) =>
     discovery
@@ -54,97 +24,102 @@ export const discoveredIds = (root = ROOT, groups = readCaptureGroups(root)) => 
   ];
 };
 
-export const discoverUnits = (captureGroups) => {
-  const capture = runList(CLI_RUNNER, ['capture'], {
-    ASHFOX_CAPTURE_GROUP: '',
-  });
-  const groups = Object.keys(captureGroups);
-  if (capture.length === 0 || groups.length === 0) {
-    throw new Error(`capture: expected capture files and groups, got ${capture.length} files`);
-  }
-  const covered = new Set();
-  for (const group of groups) {
-    const selected = runList(CLI_RUNNER, ['capture'], {
-      ASHFOX_CAPTURE_GROUP: group,
-    });
-    if (
-      selected.length !== 1 ||
-      selected[0] !== 'apps/cli/tests/integration/' + captureGroups[group] ||
-      !capture.includes(selected[0])
-    ) {
-      throw new Error(
-        `capture: group "${group}" selected [${selected.join(', ')}]; expected 1 discovered capture file`,
-      );
-    }
-    covered.add(selected[0]);
-  }
-  const uncovered = capture.filter((file) => !covered.has(file));
-  if (uncovered.length)
-    throw new Error(`capture: uncovered capture files [${uncovered.join(', ')}]`);
-  const lists = {
-    engine: runList(ENGINE_RUNNER, []),
-    cli: runList(CLI_RUNNER, ['default']),
+const manifest = (dir) => JSON.parse(readFileSync(path.join(ROOT, dir, 'package.json'), 'utf8'));
+const roots = manifest('').workspaces;
+const engine = 'packages/engine-core';
+const cli = 'apps/cli';
+const dependencies = new Map(
+  roots.map((root) => {
+    const pkg = manifest(root);
+    return [root, pkg];
+  }),
+);
+const dependents = new Map(roots.map((dir) => [dir, new Set()]));
+for (const [dir, pkg] of dependencies) {
+  const deps = {
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+    ...pkg.peerDependencies,
+    ...pkg.optionalDependencies,
   };
-  assertExactPartition('discovered tests', discoveredIds(ROOT, captureGroups), [
-    lists.engine,
-    lists.cli,
-    groups.map((group) => '#' + group),
-  ]);
-  return lists;
-};
+  for (const [other, { name }] of dependencies)
+    if (Object.hasOwn(deps, name)) dependents.get(other).add(dir);
+}
+// The two test trees also import each other across the production workspace boundary.
+dependents.get(engine).add(cli);
+dependents.get(cli).add(engine);
 
-/**
- * Union-equals-unsharded proof: the packed jobs cover every unit exactly once, and each
- * runner selects exactly its job's listed files when handed them through ASHFOX_TEST_FILES.
- */
-export const verifyJobCoverage = (lists, captureGroups, jobs, tier, selected = jobs) => {
-  const include = (id) => tier === 'nightly' || isStandard(id);
-
-  assertExactPartition(
-    'engine-core',
-    lists.engine.filter(include),
-    jobs.map((job) => job.engine),
-  );
-  assertExactPartition(
-    'CLI core',
-    lists.cli.filter(include),
-    jobs.map((job) => job.cli),
-  );
-  assertExactPartition(
-    'capture',
-    Object.keys(captureGroups).filter((group) => include('#' + group)),
-    jobs.map((job) => job.capture),
-  );
-  const scratch = mkdtempSync(path.join(tmpdir(), 'ashfox-ci-plan-'));
+export function affected(paths) {
+  const selected = new Set();
+  if (!paths) return new Set(roots);
+  for (const file of paths) {
+    const owner = roots.find((dir) => file.startsWith(dir + '/'));
+    if (
+      !owner ||
+      file.endsWith('/package.json') ||
+      file.endsWith('/package-lock.json') ||
+      file.split('/').includes('..')
+    )
+      return new Set(roots);
+    selected.add(owner);
+  }
+  for (const dir of selected) for (const next of dependents.get(dir)) selected.add(next);
+  return selected;
+}
+function changes({ GITHUB_EVENT_NAME: event, ASHFOX_CI_BASE_SHA: base, ASHFOX_CI_HEAD_SHA: head }) {
+  if (event !== 'pull_request' || ![base, head].every((x) => /^[0-9a-f]{40}$/.test(x))) return null;
   try {
-    selected.forEach((job, index) => {
-      for (const { kind, runner, args } of [
-        { kind: 'engine', runner: ENGINE_RUNNER, args: [] },
-        { kind: 'cli', runner: CLI_RUNNER, args: ['default'] },
-      ]) {
-        if (job[kind].length === 0) continue;
-        const listFile = path.join(scratch, `${index + 1}-${kind}.json`);
-        writeFileSync(listFile, JSON.stringify(job[kind]));
-        const selected = runList(runner, args, { ASHFOX_TEST_FILES: listFile });
-        assertExactPartition(`tests (${index + 1}) ${kind}`, job[kind], [selected]);
-      }
-    });
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    return execFileSync(
+      'git',
+      ['diff', '--no-renames', '--name-only', '-z', base + '...' + head, '--'],
+      { cwd: ROOT, encoding: 'utf8' },
+    )
+      .split('\0')
+      .filter(Boolean);
+  } catch {
+    return null;
   }
-};
+}
 
-const VOLATILE_UNITS_PATH = 'scripts/config/ci-test-volatile.json';
+export function shardUnits(spec, tier, enabled = true) {
+  const shard = discovery.parseShardSpec(spec);
+  const all = discoveredIds().map((id) =>
+    id.startsWith('#')
+      ? { kind: 'capture', id: id.slice(1) }
+      : { kind: id.startsWith(engine + '/') ? 'engine' : 'cli', id },
+  );
+  const { selected } = tierInventory(all, tier === 'nightly');
+  const job = { engine: [], cli: [], capture: [] };
+  if (!enabled) return job;
+  const queue = discovery.shardQueue(selected, shard, ({ kind, id }) =>
+    kind === 'capture' ? '#' + id : id,
+  );
+  for (const { kind, id } of queue) job[kind].push(id);
+  return job;
+}
 
-/** Planner unit keys flagged for variance isolation by measured CI runs. */
-export const readVolatileUnits = (root = ROOT) => {
-  const keys = JSON.parse(readFileSync(path.join(root, VOLATILE_UNITS_PATH), 'utf8'));
-  if (
-    !Array.isArray(keys) ||
-    keys.some((key) => typeof key !== 'string' || !/^(engine|cli|capture):.+$/.test(key)) ||
-    new Set(keys).size !== keys.length
-  ) {
-    throw new Error(`${VOLATILE_UNITS_PATH}: expected unique kind:id unit keys`);
+export function currentShard() {
+  if (process.argv[2] !== '--shard') throw new Error('Expected --shard');
+  const tier = tierOf(process.env.GITHUB_EVENT_NAME);
+  const enabled = tier === 'nightly' || process.env.SUITES !== 'false';
+  const spec = process.argv[3];
+  return { spec, tier, job: shardUnits(spec, tier, enabled) };
+}
+if (import.meta.main) {
+  let outputs;
+  if (process.argv[2]) outputs = requirements(currentShard().job);
+  else {
+    const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
+    assertCheckRecords(workflow);
+    const selected = affected(changes(process.env));
+    console.log('Affected workspaces', ...selected);
+    outputs = {
+      suites: selected.has(engine),
+      cache_families: JSON.stringify(assertWorkflowGuards(workflow), (_, value) =>
+        value instanceof RegExp ? value.source : value,
+      ),
+    };
   }
-  return new Set(keys);
-};
+  for (const [name, value] of Object.entries(outputs))
+    appendFileSync(process.env.GITHUB_OUTPUT, name + '=' + value + '\n');
+}

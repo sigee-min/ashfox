@@ -1,18 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The test planner is the single shard owner. Install only where gamewire runs, including
-# partial plans and telemetry-driven repacking. Other shards do not pay the download cost.
-required=$(jq -er --argjson shard "$1" \
-  '.jobs[$shard - 1].engine | if type == "array" then
-    (index("packages/engine-core/tests/export/gamewire.test.ts") != null) | tostring
-  else error("Missing planned engine units") end' ci-plan/test-plan.json)
-if [[ "$required" == false ]]; then
-  echo "Native wire toolchain setup: 0 s (unit not assigned)" >> "$GITHUB_STEP_SUMMARY"
-  exit 0
-fi
-[[ "$required" == true ]]
-
 # Godot SHA-256 is from the official release asset digest. The .NET SHA-256 is of the
 # Microsoft archive verified against its release metadata SHA-512.
 godot_version=4.5.1

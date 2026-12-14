@@ -5,7 +5,7 @@ const { register } = require('../../scripts/tests/tsRegister');
 const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
-const { createTimingRecorder, poolSize, timingWeight } = require('../../scripts/tests/unitTimings');
+const { poolSize } = require('../../scripts/tests/poolSize');
 
 const parseRunnerArgs = (argv) => {
   let shard = process.env.ASHFOX_TEST_SHARD || '';
@@ -134,13 +134,12 @@ const printTestList = (files) => {
 const main = async () => {
   const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
-  const weight = timingWeight('engine-core');
   const options = {
     ...parseRunnerArgs(process.argv.slice(2)),
     label: 'engine-core tests',
     listFile: process.env.ASHFOX_TEST_FILES || undefined,
     repoRoot: path.resolve(__dirname, '..', '..'),
-    weight,
+    tier: process.env.ASHFOX_TEST_TIER,
   };
   const selected = selectTests(tests, options);
   if (options.list) {
@@ -149,21 +148,30 @@ const main = async () => {
   }
   assertRegisteredAsync(selected);
   prepareFixtureCompilerHash();
-  // One pool per runner sized to the CPUs; `--jobs 1` is the in-process debugging mode.
+  // Local single-worker debugging runs in-process. CI always supervises file deadlines.
   const jobs = Math.min(options.jobs, selected.length);
-  const recorder = createTimingRecorder('engine-core');
-  if (options.jobs === 1 && !process.env.ASHFOX_CASE_LIMITS) await runInProcess(selected);
+  if (options.jobs === 1 && !process.env.ASHFOX_TEST_TIER) await runInProcess(selected);
   else {
-    await runParallelPool({
-      tests: selected,
-      workerCount: jobs,
-      weight,
-      recorder,
-      unitLabel: 'test files',
-      createWorker: createPoolWorker,
-    });
+    const run = (tests) =>
+      runParallelPool({
+        tests,
+        workerCount: Math.min(jobs, tests.length),
+        unitLabel: 'test files',
+        createWorker: createPoolWorker,
+      });
+    // The streetwall build used 89.5 CPU seconds on hosted main. Keep its hash
+    // assignment but give it a fresh worker without concurrent world builds.
+    const heavy = path.join(testsDir, 'program', 'streetwall.test.ts');
+    if (options.tier === 'standard' && selected.includes(heavy)) {
+      console.log('Isolating streetwall before the shared pool', {
+        jobs,
+        cpus: require('node:os').availableParallelism(),
+      });
+      await run([heavy]);
+      const rest = selected.filter((file) => file !== heavy);
+      if (rest.length) await run(rest);
+    } else await run(selected);
   }
-  recorder.write();
   const shardTag = options.listFile
     ? ` (listed: ${selected.length} files, ${jobs} workers)`
     : options.shard

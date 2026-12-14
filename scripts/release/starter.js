@@ -14,4 +14,4 @@ const starterFiles = (root) =>
       fs.readFileSync(path.join(root, 'docs/showcase', name), 'utf8'),
     ]),
   );
-module.exports = { starterFiles, starterPaths };
+module.exports = { starterFiles };

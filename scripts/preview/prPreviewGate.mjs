@@ -2,7 +2,71 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classifyPreviewScope } from '../quality/classifyCiChanges.mjs';
+const GLOBAL_INPUTS = new Set(['package.json', 'package-lock.json', 'tsconfig.json']);
+
+const GLOBAL_PREFIXES = Object.freeze([
+  'packages/asset-build/src/entries/',
+  'packages/asset-build/src/node/domainEntries.ts',
+  'packages/engine-core/src/shared/',
+  'packages/engine-core/src/core/',
+  'packages/engine-core/tests/support/',
+  'packages/internal-contracts/',
+]);
+
+const SOUND_EXACT = new Set(['packages/engine-core/src/compiler/directory/sound.ts']);
+
+const SOUND_PREFIXES = Object.freeze([
+  'packages/audio-core/',
+  'packages/library/std/sound/',
+  'packages/engine-core/src/project/sound/',
+]);
+
+const VISUAL_PREFIXES = Object.freeze([
+  'packages/render-core/',
+  'packages/engine-core/',
+  'packages/library/',
+  'docs/showcase/',
+  'packages/asset-build/',
+  'apps/cli/src/observe/',
+]);
+const ENGINE_LEAF_TEST_RE = /^packages\/engine-core\/tests\/.+\.test\.ts$/u;
+
+const isEngineLeafTest = (file) => ENGINE_LEAF_TEST_RE.test(file);
+
+const matchesPrefix = (file, prefixes) => prefixes.some((prefix) => file.startsWith(prefix));
+
+const isNonVisualGlobalInput = (file) =>
+  GLOBAL_INPUTS.has(file) ||
+  file === 'packages/engine-core/src/index.ts' ||
+  /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|captureGroups\.json)$/.test(
+    file,
+  ) ||
+  /^(?:apps|packages)\/[^/]+\/(?:package\.json|run\.js|tsconfig.*\.json)$/.test(file) ||
+  /^tsconfig\.[^/]+\.json$/u.test(file) ||
+  matchesPrefix(file, GLOBAL_PREFIXES);
+
+const normalizeFiles = (files) =>
+  files
+    .map((entry) =>
+      String(entry ?? '')
+        .replace(/\\/g, '/')
+        .trim(),
+    )
+    .filter(Boolean);
+
+const classifyPreviewScope = (files) => ({
+  visual:
+    Array.isArray(files) &&
+    normalizeFiles(files).some(
+      (file) =>
+        !isNonVisualGlobalInput(file) &&
+        !isEngineLeafTest(file) &&
+        !SOUND_EXACT.has(file) &&
+        !matchesPrefix(file, SOUND_PREFIXES) &&
+        !file.startsWith('docs/showcase/assets/sounds/') &&
+        matchesPrefix(file, VISUAL_PREFIXES),
+    ),
+});
 
 const TRUSTED_PR_AUTHORS = Object.freeze(['sigee-min', 'nAhYUN22']);
 

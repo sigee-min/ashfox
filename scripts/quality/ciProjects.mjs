@@ -25,27 +25,13 @@ const repositoryFiles = (dir) => {
   return parsed;
 };
 
-const inputs = (dir, graph) => {
+const inputs = (dir) => {
   const { fileNames, options } = repositoryFiles(dir);
-  const sources = new Map(
-    fileNames
-      .sort()
-      .map((file) => [file, graph?.sources.get(file) ?? fs.readFileSync(file, 'utf8')]),
-  );
-  if (!graph)
-    return {
-      sources,
-      edges: modules.dependencyGraph(fileNames, sources, options, [], { includeTypes: true }),
-    };
-  const edges = new Map();
-  for (const [file, source] of sources) {
-    const refs = modules.importSpecifiers(source, file, true);
-    edges.set(
-      file,
-      refs.map((spec) => graph.resolveSource(file, spec)).filter((target) => sources.has(target)),
-    );
-  }
-  return { sources, edges };
+  const sources = new Map(fileNames.sort().map((file) => [file, fs.readFileSync(file, 'utf8')]));
+  return {
+    sources,
+    edges: modules.dependencyGraph(fileNames, sources, options, [], { includeTypes: true }),
+  };
 };
 
 const addData = (project, file, source, relative) => {
@@ -58,8 +44,8 @@ const addData = (project, file, source, relative) => {
   }
 };
 
-const collectProjects = (dir, graph) => {
-  const { sources, edges } = inputs(dir, graph);
+const collectProjects = (dir) => {
+  const { sources, edges } = inputs(dir);
   const projects = new Map();
   const relative = (file) => path.relative(dir, file).replaceAll(path.sep, '/');
   for (const [file, source] of sources) {
@@ -150,8 +136,8 @@ const reverseClosure = (projects, changed) => {
   return selected;
 };
 
-export const typeProjects = (changed = null, graph, dir = root) => {
-  const projects = collectProjects(dir, graph);
+export const typeProjects = (changed = null, dir = root) => {
+  const projects = collectProjects(dir);
   const selected = reverseClosure(projects, changed);
   const common = commonInputs(dir);
   const planned = new Map();

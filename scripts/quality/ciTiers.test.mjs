@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import timing from '../tests/unitTimings.js';
 import { discoveredIds } from './ciInventory.mjs';
 import { requirements, tierInventory, uniqueAssignments } from './ciTiers.mjs';
 import { spawn } from 'node:child_process';
@@ -69,12 +68,9 @@ for (const source of captures) {
   const project = (nightly) =>
     tierInventory([oracle, ...contracts], nightly, {
       [source]: tiers.nightly[source],
-    }).project({
-      selectedUnits: [oracle],
-      reasons: { ['capture:' + oracle.id]: 'fixture' },
-    }).selectedUnits;
+    }).selected;
   assert.deepEqual(project(false), contracts);
-  assert.deepEqual(project(true), [oracle]);
+  assert.deepEqual(project(true), [oracle, ...contracts]);
 }
 const root = mkdtempSync(path.join(tmpdir(), 'inventory-'));
 try {
@@ -88,9 +84,6 @@ try {
   );
   const discovered = discoveredIds(root, {}).map((id) => ({ kind: 'engine', id }));
   assert.deepEqual(tierInventory(discovered, false, {}).selected, [{ kind: 'engine', id: file }]);
-  assert.equal(timing.seedFor({}, 'cold')(file), 1000);
-  assert.equal(timing.seedFor({ warm: { a: 100, b: 200 } }, 'warm')(file), 150);
-  assert.throws(() => timing.seedFor({ bad: { a: 0 } }, 'bad'), /Invalid timing/);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }
@@ -98,11 +91,7 @@ assert.throws(() => tierInventory(units, false, { soak: ['missing'] }), /Missing
 assert.throws(() => tierInventory(units, false, { removed: ['fast'] }), /Missing scale/);
 for (const nightly of [false, true]) {
   const inventory = tierInventory(units, nightly, mapping);
-  const selected = inventory.project({
-    selectedUnits: [units[1]],
-    reasons: { 'engine:soak': 'edit' },
-  });
-  assert.deepEqual(selected.selectedUnits, [units[Number(nightly)]]);
+  assert.deepEqual(inventory.selected, nightly ? units : [units[0]]);
 }
 
 const dir = mkdtempSync(path.join(tmpdir(), 'deadline-'));
@@ -127,19 +116,47 @@ try {
   assert.equal(capture.ok, false);
   assert.match(capture.detail, /stalled timed out/);
   const runner = new URL('./ciUnit.mjs', import.meta.url).href;
-  const signalTest = spawn(
-    process.execPath,
-    [
+  // The outer static gate supervises a runner which has a shorter deadline of its own.
+  const nested = await runPhase({
+    slot: 'static',
+    args: [
       '--input-type=module',
       '-e',
-      'import {runUnit} from ' +
-        JSON.stringify(runner) +
-        "; await runUnit('nested',['-e'," +
-        JSON.stringify(stuck.replace('const stop=', "console.log('ready');const stop=")) +
-        '],10000);',
+      `import assert from 'node:assert/strict';
+       import {runUnit} from ${JSON.stringify(runner)};
+       await assert.rejects(runUnit('inner', ['-e', ${JSON.stringify(stuck)}], 300), /inner timed out/);`,
     ],
-    { env: { ...process.env, ASHFOX_PHASE_GROUP: '' } },
-  );
+    env: {},
+    limit: 10000,
+  });
+  assert.ok(nested.ok, nested.detail);
+  if (process.platform !== 'win32') {
+    const worker = "process.on('SIGTERM',()=>{});console.log(process.pid);setTimeout(()=>{},5000)";
+    const layer = (source) => `import {runUnit} from ${JSON.stringify(runner)};
+      await runUnit('nested',['--input-type=module','-e',${JSON.stringify(source)}],10000);`;
+    for (const [signal, status] of [
+      ['SIGTERM', 143],
+      ['SIGINT', 130],
+    ]) {
+      const outer = spawn(process.execPath, ['--input-type=module', '-e', layer(layer(worker))]);
+      const [data] = await once(outer.stdout, 'data');
+      const pid = Number(data);
+      assert.ok(Number.isSafeInteger(pid) && pid > 1);
+      const stopped = once(outer, 'exit');
+      outer.kill(signal);
+      assert.equal((await stopped)[0], status);
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    }
+  }
+  const signalTest = spawn(process.execPath, [
+    '--input-type=module',
+    '-e',
+    'import {runUnit} from ' +
+      JSON.stringify(runner) +
+      "; await runUnit('nested',['-e'," +
+      JSON.stringify(stuck.replace('const stop=', "console.log('ready');const stop=")) +
+      '],10000);',
+  ]);
   await once(signalTest.stdout, 'data');
   const exited = once(signalTest, 'exit');
   signalTest.kill('SIGTERM');
