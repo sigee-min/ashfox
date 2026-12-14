@@ -4,7 +4,7 @@ model pendant {
   import "std/asset/furniture/work_finishes" as finishes;
 
   traits { tags = [pendant, light]; access = [north]; activities = [illuminate]; contact = metal; mount = ceiling; }
-  anchor glow : std.toggle_light { at = (0u, 5u, 0u); default_on = true; }
+  anchor glow : std.toggle_light { at = (0u, 5u, 0u); emission = lantern; intensity = 34; radius = 11; default_on = true; }
   export skeleton PendantFrame implements frame.FurnitureRig {
     bind root { parent_origin = (0u, 0u, 0u); }
   }

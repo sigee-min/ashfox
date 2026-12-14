@@ -251,7 +251,7 @@ export interface PlayableLight {
   readonly color: string;
   readonly intensity: number;
   readonly radius: number;
-  readonly kind: 'lantern' | 'torch' | 'hearth' | 'soul_lantern' | 'emissive_prop';
+  readonly kind: import('../../../../library/sdk/language/interior').LightEmission;
 }
 
 export interface PlayableInteractable {

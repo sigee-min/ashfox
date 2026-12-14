@@ -1,3 +1,4 @@
+import { interiorKinds } from '../../../library/sdk/language/interior';
 import type { SourcePosition } from '../project/source/contract';
 import { MAX_STRUCTURE_DIM } from '../project/structure/contract';
 import type {
@@ -181,6 +182,9 @@ export const STD_TOGGLE_LIGHT_SCHEMA = stdSchema(
   [
     field('color', { kind: 'string' }, true, strVal('#ffd080')),
     field('default_on', { kind: 'bool' }, true, boolVal(true)),
+    field('intensity', { kind: 'float', min: 0 }, true),
+    field('radius', { kind: 'float', min: 0 }, true),
+    field('emission', { kind: 'union', values: interiorKinds.emission }, true),
     field('light_id', { kind: 'string' }, true),
     field('mc_block', { kind: 'string' }, true),
   ],

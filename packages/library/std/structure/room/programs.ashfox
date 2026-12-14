@@ -81,4 +81,23 @@ ashfox 1 module programs {
       { activity = light; query = { all = [light]; }; required = true; }
     ];
   }
+  export design Pavilion : room_program {
+    tags = [public, gathering];
+    finish = { baseboard = trim; ceiling = coffered; };
+  }
+  export design ReadingRoom : room_program {
+    tags = [study, manuscripts];
+  }
+  export design Glasshouse : room_program {
+    tags = [cultivation];
+    finish = { baseboard = trim; ceiling = slatted; };
+  }
+  export design Kiln : room_program {
+    tags = [workshop, ceramics];
+    finish = { baseboard = trim; sill_detail = false; plinth_trim = true; wall_hooks = true; bellows = true; ceiling = open_truss; };
+  }
+  export design Observatory : room_program {
+    tags = [study, observation];
+    finish = { baseboard = trim; ceiling = vault; };
+  }
 }

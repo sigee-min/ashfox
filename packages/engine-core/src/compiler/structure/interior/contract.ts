@@ -160,6 +160,7 @@ export interface InteriorPropSpec {
   readonly model?: string;
   readonly scatter?: InteriorPropAst['scatter'];
   readonly query?: InteriorPropAst['query'];
+  readonly arrangement?: string;
   readonly against?: 'wall';
 }
 
@@ -390,6 +391,11 @@ export type PlayableInteriorHook =
       color: string;
       default_on: boolean;
       light_id: string;
+      emission?: {
+        readonly kind?: (typeof interiorKinds.emission)[number];
+        readonly intensity?: number;
+        readonly radius?: number;
+      };
     }>
   | Readonly<{
       kind: typeof STATION_HOOK;

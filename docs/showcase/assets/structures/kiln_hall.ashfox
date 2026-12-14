@@ -1,5 +1,6 @@
 ashfox 1
 structure kiln_hall {
+  import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 607; density = 2; role = forge;
   size = (17b, 24b, 14b);
@@ -34,6 +35,7 @@ structure kiln_hall {
     room gallery {
       from = (2b, 2b); size = (13b, 9b); kind = forge;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Kiln;
       interior {
         dna { arch = industrial; mood = warm_hearth; }
         architecture { ceiling = open_truss; baseboard = trim; }

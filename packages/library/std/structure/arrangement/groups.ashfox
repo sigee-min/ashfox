@@ -1,0 +1,28 @@
+ashfox 1 module groups {
+  export design DiningSet : arrangement {
+    anchor = { query = { all = [table]; }; };
+    items = [
+      { query = { all = [chair, rustic]; }; at = around; count = (2, 4); facing = anchor; },
+      { query = { any = [cup, plate]; }; at = on_top; density = 0.3; }
+    ];
+  }
+  export design BedroomSuite : arrangement {
+    anchor = { query = { all = [bed]; }; };
+    items = [{ query = { all = [nightstand]; }; at = beside; facing = parallel; }];
+  }
+  export design StudyNook : arrangement {
+    anchor = { query = { all = [desk]; }; };
+    items = [
+      { query = { all = [seat]; }; at = around; facing = anchor; },
+      { query = { all = [desk_lamp]; }; at = on_top; }
+    ];
+  }
+  export design BarSeating : arrangement {
+    anchor = { query = { all = [counter]; }; };
+    items = [{ query = { all = [stool]; }; at = around; count = (2, 2); facing = anchor; }];
+  }
+  export design HearthLounge : arrangement {
+    anchor = { query = { all = [hearth]; }; };
+    items = [{ query = { all = [chair]; }; at = beside; count = (2, 2); facing = anchor; }];
+  }
+}

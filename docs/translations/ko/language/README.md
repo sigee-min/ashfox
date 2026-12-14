@@ -185,6 +185,35 @@ Ambient particle effect and its active time stages.
 | `requires_radius` | `{"kind":"bool"}` | true | `false` | Use a point source with a radius. |
 | `attach_light` | `{"kind":"bool"}` | true | `false` | Use the light at the attachment. |
 
+### `arrangement`
+
+A group of assets placed together.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `anchor` | `{"kind":"record","schema":"arrangement_anchor"}` | false | — | Central asset. |
+| `items` | `{"kind":"list","of":{"kind":"record","schema":"arrangement_item"},"maxItems":64}` | false | — | Relative placements. |
+
+### `arrangement_anchor`
+
+Select the central furniture instance.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Furniture selector. |
+
+### `arrangement_item`
+
+Place furniture relative to the anchor.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Furniture selector. |
+| `count` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive count range. |
+| `density` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Placements per interior square block. |
+| `at` | `{"kind":"enum","values":["around","on_top","beside","under","along_wall","above","in_opening"]}` | false | — | Relative placement. |
+| `facing` | `{"kind":"enum","values":["anchor","outward","parallel"]}` | true | — | Orientation relative to the anchor. |
+
 ### `asset_query`
 
 Match imported assets.

@@ -66,6 +66,15 @@ export const interactionForAnchor = ({
           color: String(props.color),
           default_on: Boolean(props.default_on),
           light_id: id,
+          emission: {
+            ...(typeof props.radius === 'number' ? { radius: props.radius } : {}),
+            ...(typeof props.intensity === 'number' ? { intensity: props.intensity } : {}),
+            ...(props.emission
+              ? {
+                  kind: props.emission as import('../../../../../library/sdk/language/interior').LightEmission,
+                }
+              : {}),
+          },
         },
       ];
     case 'std.sit':

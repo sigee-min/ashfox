@@ -301,5 +301,10 @@ function resolveProgram(ctx: StructureOpContext, owner: string, ref: string) {
   if (design?.schema !== 'room_program')
     return ctx.fail('structure.unknown-program', 'Unknown room program ' + ref);
   state.usedImports.get(owner)?.add(imp!.alias);
-  return design.value;
+  const { slots } = design.value;
+  if (!slots.some((slot) => slot.group)) return design.value;
+  return {
+    ...design.value,
+    slots: slots.map((slot) => (slot.group ? { ...slot, group: alias + '.' + slot.group } : slot)),
+  };
 }

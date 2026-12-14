@@ -214,12 +214,14 @@ const testExposedCompiledHeadroom = (): void => {
   }
 };
 
+// Derived from 72a8103da with explicit programs, the program finish diagnostic and
+// removal of inferred merchant coins and prosperity goblets only.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'carousel_pavilion.ashfox': '020335d8417fe9a6576d8eae4988b7d196e9e85fd7814c64d9cf75d1b225cfc3',
-  'cliff_archive.ashfox': '5e8d8041d31a48fa6f7f0c87e868a8f17dbbce04abd13375e2091721cbdec536',
-  'hillside_greenhouse.ashfox': '604f4b3bda4a1f8dbc0c0c5d4ac7eb1672a7011567ca681dc8e35c5a636b4ec6',
-  'kiln_hall.ashfox': '86ee8360ab5f394b3a71754789372311b60afce0404b425da11a6087a1f893a0',
-  'tidal_observatory.ashfox': '8418a662ada596fdc0d086003c6b82c9df9c547b184274ebe4e8097c262b8a20',
+  'carousel_pavilion.ashfox': 'ea42c609c71f991578e25d3205509cd45373b041176b76eaf0944a7193240aff',
+  'cliff_archive.ashfox': 'c13ffc027480931eff6f8f047b500f1b2255fb7748787c6eadb0c4a46ce21d81',
+  'hillside_greenhouse.ashfox': '20e9d6156612800a5b65a7064c682acced987ce5bfc5735073c876c323a2dd78',
+  'kiln_hall.ashfox': 'd333172a973070ef12ca27d9ffdca24f2273740f80d3f2f8a743f29df7768365',
+  'tidal_observatory.ashfox': '4aeccef336740b6f9a94c041a35363997d38b89d42521cbdd592facc80596984',
 };
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'carousel_pavilion/gallery': [88, 3.675, 57, 1],

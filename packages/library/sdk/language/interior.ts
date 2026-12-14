@@ -1,4 +1,5 @@
 export const interiorKinds = {
+  emission: ['lantern', 'torch', 'hearth', 'soul_lantern', 'emissive_prop'],
   alcove: ['fireplace', 'altar', 'display', 'bunk', 'cryo_pod', 'shrine', 'tokonoma'],
   railing: ['none', 'timber', 'iron', 'glass', 'shoji', 'cable'],
   truss: ['a_frame', 'king_post', 'steel_web'],
@@ -23,3 +24,5 @@ export const interiorKinds = {
     'alchemy_brew',
   ],
 } as const;
+
+export type LightEmission = (typeof interiorKinds.emission)[number];

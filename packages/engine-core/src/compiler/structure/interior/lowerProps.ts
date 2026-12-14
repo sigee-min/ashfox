@@ -131,6 +131,7 @@ export const convertPropAst = (
       ['scatter', ast.scatter],
       ['model', ast.model],
       ['against', ast.against],
+      ['arrangement', ast.arrangement],
       [
         'asset_alias',
         ast.asset_alias ?? (CUSTOM_PROP_AST_KINDS.has(ast.kind) ? ast.id : undefined),

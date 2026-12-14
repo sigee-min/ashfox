@@ -26,7 +26,11 @@ import {
   type InteriorPropAst,
   type MountSurface,
 } from './interiorDef';
-const placeFields = blockSchema('place', [], ['asset', 'query', 'at', 'facing', 'against']);
+const placeFields = blockSchema(
+  'place',
+  [],
+  ['asset', 'query', 'at', 'facing', 'against', 'group'],
+);
 const propFields = blockSchema(
   'prop',
   [],
@@ -74,6 +78,7 @@ export const parsePlace = (
     id: nextId(seq, 'place', stmt.name),
     source: { file, span },
     ...readPropGeometryAttrs('place', attrs, file, span),
+    ...(attrs.group ? { arrangement: asStr(file, span, attrs.group, 'group') } : {}),
     ...(attrs.against ? { against: 'wall' } : {}),
   };
   if (!query) return { ...placement, model: asStr(file, span, attrs.asset, 'asset') };

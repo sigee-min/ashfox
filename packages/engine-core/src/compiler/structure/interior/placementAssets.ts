@@ -1,7 +1,9 @@
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import { modelMask } from './modelPlacement';
 import type { AssetProfile } from '../../assets/contract';
-import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
+import { MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
+import { relativePlacement, resolveArrangement } from './arrange/group';
+import type { InteriorOpeningSpan } from './contract';
 import { matchingPlacements } from './roomActivities';
 import { pickAsset, type TagQuery } from '../../assets/tagQuery';
 import { qualifyCustomAssetKey, type StructureRoomMeta } from '../contract';
@@ -57,29 +59,83 @@ export const bindPlacements = (
   owner: string,
   room: StructureRoomMeta,
   specs: readonly InteriorPropSpec[],
+  openings: readonly InteriorOpeningSpan[],
 ) => {
   const keys = assetScope(state, owner);
   const profiles = new Map<string, AssetProfile>();
   if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_STRUCTURE_OPS)
     return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
+  const bind = (spec: InteriorPropSpec) => {
+    if (spec.model) state.usedImports.get(owner)?.add(spec.model.split('.')[0]!);
+    const key = spec.query
+      ? chooseModel(
+          state,
+          owner,
+          spec.query,
+          room.name + '.' + spec.id,
+          Boolean(spec.scatter),
+          keys,
+        )
+      : keys.get(spec.model ?? '');
+    return bindPlacement(state, owner, spec, key, profiles, room.to[1]);
+  };
   const placements = specs.flatMap((input) =>
-    Array.from({ length: input.scatter?.count ?? 1 }, (_, index) => {
-      const spec = input.scatter ? { ...input, id: input.id + ':' + index } : input;
-      if (spec.model) state.usedImports.get(owner)?.add(spec.model.split('.')[0]!);
-      const key = spec.query
-        ? chooseModel(
-            state,
-            owner,
-            spec.query,
-            room.name + '.' + spec.id,
-            Boolean(spec.scatter),
-            keys,
-          )
-        : keys.get(spec.model ?? '');
-      return bindPlacement(state, owner, spec, key, profiles, room.to[1]);
-    }),
+    input.scatter
+      ? Array.from({ length: input.scatter.count }, (_, index) =>
+          bind({ ...input, id: input.id + ':' + index }),
+        )
+      : bind(input),
   );
-  return fillSlots(state, owner, room, placements, keys, profiles);
+  fillSlots(state, owner, room, placements, keys, profiles);
+  return expandGroups(placements, openings, state, owner, bind);
+};
+
+const expandGroups = (
+  placements: InteriorPropSpec[],
+  openings: readonly InteriorOpeningSpan[],
+  state: EvalState,
+  owner: string,
+  bind: (input: InteriorPropSpec) => InteriorPropSpec,
+) => {
+  let total = placements.length;
+  const result: InteriorPropSpec[] = [];
+  for (const spec of placements) {
+    if (!spec.arrangement) {
+      result.push(spec);
+      continue;
+    }
+    const group = resolveArrangement(state, owner, spec, spec.arrangement);
+    const anchor = { ...spec, group_id: spec.id, facing_explicit: true };
+    result.push(anchor);
+    const limit = Math.min(total + MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS);
+    for (const [row, item] of group.items.entries()) {
+      const id = spec.id + ':' + row;
+      const count = slotCount(
+        item,
+        owner,
+        fnv1a32(state.seed + id) >>> 0,
+        anchor.size![0] * anchor.size![1],
+      );
+      total += count;
+      if (total > limit)
+        return failEval(owner, 'source.budget', 'Too many arrangement members for ' + spec.id);
+      for (let n = 0; n < count; n++) {
+        const part = id + ':' + n;
+
+        const input: InteriorPropSpec = {
+          id: part,
+          kind: 'custom_prop',
+          at: spec.at,
+          facing: spec.facing,
+          query: item.query,
+          ...(item.at === 'on_top' ? { scatter: { on: spec.id, count: 1 } } : {}),
+        };
+        const child = bind(input);
+        result.push(relativePlacement(anchor, child, item, n, openings, owner));
+      }
+    }
+  }
+  return result;
 };
 
 const fillSlots = (
@@ -93,7 +149,12 @@ const fillSlots = (
   for (const [index, slot] of (room.program?.slots ?? []).entries()) {
     const existing = matchingPlacements(placements, slot.query);
     const site = room.name + '.' + index;
-    const count = slotCount(room, slot, owner, fnv1a32(state.seed + site) >>> 0);
+    const count = slotCount(
+      slot,
+      owner,
+      fnv1a32(state.seed + site) >>> 0,
+      (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1),
+    );
     if (placements.length + Math.max(0, count - existing) > MAX_STRUCTURE_OPS)
       return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
     for (let n = existing; n < count; n++) {
@@ -108,6 +169,7 @@ const fillSlots = (
             id,
             kind: 'custom_prop',
             query: slot.query,
+            ...(slot.group ? { arrangement: slot.group } : {}),
             at: [room.from[0] + 1, room.from[1] + 1, room.from[2] + 1],
             facing: 'north',
           },
@@ -118,16 +180,19 @@ const fillSlots = (
       );
     }
   }
-  return placements;
 };
 
 const slotCount = (
-  room: StructureRoomMeta,
-  slot: NonNullable<StructureRoomMeta['program']>['slots'][number],
+  slot: {
+    count: readonly [number, number] | undefined;
+    density: number | undefined;
+    required?: boolean;
+    activity?: string;
+  },
   owner: string,
   hash: number,
+  area: number,
 ) => {
-  const area = (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1);
   const [min, max] = slot.count ?? [slot.required ? 1 : 0, area];
   if (
     !Number.isInteger(min) ||
@@ -137,7 +202,11 @@ const slotCount = (
     max > MAX_STRUCTURE_OPS ||
     (slot.required && min === 0)
   )
-    return failEval(owner, 'structure.slot-count', 'Invalid count for ' + slot.activity);
+    return failEval(
+      owner,
+      'structure.slot-count',
+      'Invalid count for ' + (slot.activity ?? 'arrangement item'),
+    );
   if (slot.density !== undefined)
     return Math.max(min, Math.min(max, Math.round(area * slot.density)));
   return slot.count ? min + (hash % (max - min + 1)) : 1;

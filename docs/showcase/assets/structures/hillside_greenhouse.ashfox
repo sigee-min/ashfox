@@ -1,5 +1,6 @@
 ashfox 1
 structure hillside_greenhouse {
+  import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 651; density = 2; role = farmhouse;
   size = (13b, 24b, 20b);
@@ -34,6 +35,7 @@ structure hillside_greenhouse {
     room gallery {
       from = (2b, 2b); size = (9b, 15b); kind = farmhouse;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.Glasshouse;
       interior {
         dna { arch = rustic; mood = zen_daylight; }
         architecture { ceiling = slatted; baseboard = trim; }

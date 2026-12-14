@@ -174,6 +174,7 @@ export interface InteriorPropAst {
   readonly mount_on?: MountSurface;
   readonly asset_alias?: string;
   readonly model?: string;
+  readonly arrangement?: string;
   readonly against?: 'wall';
   readonly scatter?: { readonly on: string; readonly count: number };
   readonly query?: import('../program/syntax/tagQuery').TagQuery;

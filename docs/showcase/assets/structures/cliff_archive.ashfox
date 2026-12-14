@@ -1,5 +1,6 @@
 ashfox 1
 structure cliff_archive {
+  import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 992; density = 2; role = hall;
   size = (13b, 24b, 18b);
@@ -35,6 +36,7 @@ structure cliff_archive {
     room gallery {
       from = (2b, 2b); size = (9b, 13b); kind = hall;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
+      program = rooms.ReadingRoom;
       interior {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { ceiling = vault; baseboard = trim; }
@@ -64,6 +66,7 @@ structure cliff_archive {
     room scriptorium {
       from = (2b, 2b); size = (9b, 13b); kind = hall;
       floor = boards; wall = wall; frame = post; ceiling = boards;
+      program = rooms.ReadingRoom;
       interior {
         dna { arch = gothic; mood = warm_hearth; }
         study_nook copying { on = se; }

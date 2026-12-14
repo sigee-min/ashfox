@@ -311,7 +311,7 @@ const finishTile = (
   for (const { value } of state.catalog.surfaces) {
     if (
       !value.finish ||
-      (value.finish !== tag && value.relief_pattern !== tag && value.material !== tag)
+      ![value.finish, value.relief_pattern, value.material].some((value) => value === tag)
     )
       continue;
     for (const tile of value.tiles) {
@@ -416,7 +416,10 @@ const finalizeInteriorRoom = (
   const glazed = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
   const roomInput =
     glazed.props?.length || room.program
-      ? { ...glazed, props: bindPlacements(state, ownerPath, room, glazed.props ?? []) }
+      ? {
+          ...glazed,
+          props: bindPlacements(state, ownerPath, room, glazed.props ?? [], glazed.openings),
+        }
       : glazed;
   const { room_id, style_dna } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, {

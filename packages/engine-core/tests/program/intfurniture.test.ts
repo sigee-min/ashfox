@@ -45,6 +45,11 @@ const result = compileDirectoryWorkspace(
 );
 assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
 const hall = result.products.find((p) => p.kind === 'structure')!.structure;
+const lamp = hall.playableMeta.lights.find((light) => light.id === 'hall:lamp:glow');
+assert.ok(lamp);
+assert.equal(lamp.kind, 'lantern');
+assert.equal(lamp.intensity, 34);
+assert.equal(lamp.radius, 11);
 const seats = hall.hooks!.anchors.filter((a) => a.schema === 'std.sit');
 assert.equal(seats.length, 2);
 assert.ok(seats.every((seat) => seat.props.prop_id === 'bench_1'));
@@ -73,7 +78,7 @@ const programs = buildStandaloneWorkspace({
 });
 const cryo = `ashfox 1 module programs {
  export design cryo_bay : room_program {
-   tags = [laboratory];
+   tags = [laboratory]; light = {level = 120; warmth = 0.7;};
    finish = { floor = plank; wall = plaster; wainscot = false; };
    slots = [
     {activity = hibernate; query = {all = [single_bed];}; required = true; count = (2,2);},
@@ -103,6 +108,11 @@ const programmed = (record: string, ref = 'cryo_bay') =>
   );
 const bay = programmed(cryo);
 assert.ok(bay.ok, bay.ok ? '' : JSON.stringify(bay.diagnostics));
+const bayLights = bay.products
+  .find((p) => p.kind === 'structure')!
+  .structure.playableMeta.lights.filter((l) => l.id.startsWith('hall:'));
+assert.ok(bayLights.length > 0);
+assert.ok(Math.abs(bayLights.reduce((total, l) => total + l.intensity, 0) - 120) < 1e-8);
 const interior = bay.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
 assert.equal(interior.custom_mounts.length, 2);
 assert.equal(interior.input.room_palette?.wall, 'arch_plaster_clean');
@@ -122,3 +132,81 @@ for (const [record, ref, code] of [
     invalid.ok ? 'unexpected success' : JSON.stringify(invalid.diagnostics),
   );
 }
+
+const paired = cryo
+  .replace(
+    ' export design cryo_bay',
+    `
+ export design companions : arrangement {
+   anchor = {query = {all = [bed];};};
+   items = [{query = {all = [single_bed];}; at = beside; count = (1,1); facing = parallel;}];
+ }
+ export design cryo_bay`,
+  )
+  .replace('count = (2,2);', 'count = (1,1); group = companions;');
+const pairedRoom = () => {
+  const output = programmed(paired);
+  assert.ok(output.ok, output.ok ? '' : JSON.stringify(output.diagnostics));
+  return output.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+};
+const pair = pairedRoom();
+assert.deepEqual(pair.custom_mounts, pairedRoom().custom_mounts);
+assert.equal(pair.custom_mounts.length, 2);
+const [first, second] = pair.custom_mounts;
+assert.equal(first!.facing, second!.facing);
+assert.equal(first!.at_16[2], second!.at_16[2]);
+assert.ok(second!.at_16[0] > first!.at_16[0]);
+for (const [bad, code] of [
+  [paired.replace('group = companions', 'group = absent'), 'structure.unknown-arrangement'],
+  [paired.replace('all = [bed]', 'all = [stool]'), 'structure.invalid-anchor'],
+  [paired.replace('count = (1,1)', 'count = (97,97)'), 'source.budget'],
+] as const) {
+  const output = programmed(bad);
+  assert.ok(
+    !output.ok && output.diagnostics.some((d) => d.code === code),
+    output.ok ? 'unexpected success' : JSON.stringify(output.diagnostics),
+  );
+}
+
+const dining = compileDirectoryWorkspace(
+  config.configJson,
+  [
+    {
+      path,
+      source: source
+        .replace(
+          '  size = (20b',
+          '  import "std/structure/arrangement/groups" as groups;\n  size = (20b',
+        )
+        .replace(
+          'asset = tables.SpruceDiningTable;',
+          'asset = tables.SpruceDiningTable; group = groups.DiningSet;',
+        )
+        .replace(/scatter cups [^}]+};[^}]+}/, ''),
+    },
+  ],
+  loadStdLibsCached(),
+);
+assert.ok(dining.ok, dining.ok ? '' : JSON.stringify(dining.diagnostics));
+const diningHall = dining.products.find((p) => p.kind === 'structure')!.structure.grid
+  .interiors![0]!;
+const chairs = diningHall.custom_mounts.filter((m) => m.id.startsWith('table_1:0:'));
+assert.ok(chairs.length >= 2 && chairs.length <= 4);
+assert.deepEqual(
+  chairs.slice(0, 2).map((m) => m.facing),
+  ['west', 'east'],
+);
+assert.ok(diningHall.custom_mounts.some((m) => m.id.startsWith('table_1:1:')));
+
+const pendant = compileDirectoryWorkspace(
+  config.configJson,
+  [{ path, source: source.replace('lighting.FloorLamp; at = (12, 1, 8);', 'lighting.Pendant;') }],
+  loadStdLibsCached(),
+);
+assert.ok(pendant.ok, pendant.ok ? '' : JSON.stringify(pendant.diagnostics));
+const hanging = pendant.products
+  .find((p) => p.kind === 'structure')!
+  .structure.playableMeta.lights.find((l) => l.id === 'hall:lamp:glow');
+assert.equal(hanging?.intensity, 34);
+assert.equal(hanging.radius, 11);
+assert.equal(hanging.kind, 'lantern');

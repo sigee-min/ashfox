@@ -16,6 +16,19 @@ const tag = { kind: 'tag' } as const;
 const fraction = { kind: 'number', unit: 'none', min: 0, max: 1 } as const;
 const example = (schema: string, fields: string) =>
   'ashfox 1 module example { export design Example : ' + schema + ' { ' + fields + ' } }';
+const selection = {
+  query: {
+    type: { kind: 'record', schema: 'asset_query' },
+    optional: false,
+    doc: 'Furniture selector.',
+  },
+  count: {
+    type: { kind: 'vec2', unit: 'none' },
+    optional: true,
+    doc: 'Inclusive count range.',
+  },
+  density: { type: fraction, optional: true, doc: 'Placements per interior square block.' },
+} as const;
 export const roomSchemas = {
   asset_query: {
     ...base,
@@ -24,6 +37,52 @@ export const roomSchemas = {
     example: example('asset_query', 'all = [seat];'),
     fields: tagQueryFields,
   },
+  arrangement_anchor: {
+    ...base,
+    id: 'arrangement_anchor',
+    doc: 'Select the central furniture instance.',
+    example: example('arrangement_anchor', 'query = { all = [table]; };'),
+    fields: { query: selection.query },
+  },
+  arrangement_item: {
+    ...base,
+    id: 'arrangement_item',
+    doc: 'Place furniture relative to the anchor.',
+    example: example('arrangement_item', 'query = { all = [cup]; }; at = on_top;'),
+    fields: {
+      ...selection,
+      at: {
+        type: {
+          kind: 'enum',
+          values: ['around', 'on_top', 'beside', 'under', 'along_wall', 'above', 'in_opening'],
+        },
+        optional: false,
+        doc: 'Relative placement.',
+      },
+      facing: choice(
+        ['anchor', 'outward', 'parallel'] as const,
+        'Orientation relative to the anchor.',
+      ),
+    },
+  },
+  arrangement: {
+    ...base,
+    id: 'arrangement',
+    doc: 'A group of assets placed together.',
+    example: example('arrangement', 'anchor = { query = { all = [table]; }; }; items = [];'),
+    fields: {
+      anchor: {
+        type: { kind: 'record', schema: 'arrangement_anchor' },
+        optional: false,
+        doc: 'Central asset.',
+      },
+      items: {
+        type: { kind: 'list', of: { kind: 'record', schema: 'arrangement_item' }, maxItems: 64 },
+        optional: false,
+        doc: 'Relative placements.',
+      },
+    },
+  },
   room_slot: {
     ...base,
     id: 'room_slot',
@@ -31,17 +90,7 @@ export const roomSchemas = {
     example: example('room_slot', 'activity = sit; query = { all = [seat]; };'),
     fields: {
       activity: { type: tag, optional: false, doc: 'Activity tag.' },
-      query: {
-        type: { kind: 'record', schema: 'asset_query' },
-        optional: false,
-        doc: 'Furniture selector.',
-      },
-      count: {
-        type: { kind: 'vec2', unit: 'none' },
-        optional: true,
-        doc: 'Inclusive count range.',
-      },
-      density: { type: fraction, optional: true, doc: 'Placements per interior square block.' },
+      ...selection,
       group: { type: tag, optional: true, doc: 'Arrangement reference.' },
       required: {
         type: { kind: 'bool' },
