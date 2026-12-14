@@ -146,7 +146,7 @@
 			_columns.update(_column_pixels)
 
 	func _weather_layer(kind: String, count: int, intensity: float, eye: Vector3) -> void:
-		var p: Dictionary = _vfx_presets[kind]
+		var p: Dictionary = _weather_effects[kind]
 		var node := _vfx_bucket(kind, p, true)
 		_prepare_bucket(node, count, eye)
 		var mat := node.material_override as ShaderMaterial
@@ -180,9 +180,9 @@
 			rain = true
 		var intensity := _wet_rain_intensity if rain else _snow
 		var kind := "rain" if rain else "snow"
-		if not _vfx_presets.has(kind):
+		if not _weather_effects.has(kind):
 			intensity = 0.0
-		var plan := ParticleBudget.reserve(_tier, intensity, rain and _vfx_presets.has("splash"))
+		var plan := ParticleBudget.reserve(_tier, intensity, rain and _weather_effects.has("splash"))
 		if plan[0] > 0:
 			_sync_columns(eye)
 			_weather_layer(kind, plan[0], intensity, eye)

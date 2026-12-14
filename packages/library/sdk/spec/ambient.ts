@@ -95,6 +95,13 @@ export interface WorldAmbientPreset {
   readonly sprite: AmbientSpriteShape;
 }
 
+export type AmbientVolumePreset = Exclude<AmbientPresetId, AmbientRadiusPreset>;
+
+/** The weather row owns the binding. Non-precipitating rows have no effect. */
+export interface WorldWeatherEffect {
+  readonly precipPreset: AmbientVolumePreset | null;
+}
+
 /** Map of resolved ambient presets keyed by `AmbientPresetId`. */
 export type WorldAmbientPresetMap = Readonly<Partial<Record<AmbientPresetId, WorldAmbientPreset>>>;
 

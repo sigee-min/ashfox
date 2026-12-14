@@ -167,7 +167,7 @@ function createWorldHandle(
     quality,
     wetness,
     particleBudget,
-    presets: manifest.worldState?.life?.ambientPresets,
+    worldState: manifest.worldState,
     heightRange: computeWeatherHeightRange(manifest),
   });
   rollback.push(() => weatherVfx.dispose());

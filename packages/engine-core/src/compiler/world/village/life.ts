@@ -9,7 +9,7 @@ import type { WorldAmbientEmitter } from '../../../../../../packages/library/sdk
 import { createLazyValue } from '../../../lazy';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
 import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
-import type { WorldLightEnclosure, WorldWeatherPresetSpec } from '../contractWorldEnv';
+import type { WorldLightEnclosure, WorldLivingState } from '../contractWorldEnv';
 import { collectAmbientEmitters, type LitBuilding } from './ambient';
 import { planAnimals } from './fauna';
 import type { WorldBirdFlock, WorldLifeState } from './lifeTypes';
@@ -50,19 +50,13 @@ const birdsOver = (
 export const pickWorldAmbientPresets = (
   ambient: ResolvedWorldAmbient,
   emitters: readonly WorldAmbientEmitter[],
-  weatherPresets: readonly WorldWeatherPresetSpec[] = [],
+  weatherPresets: WorldLivingState['weatherPresets'] = [],
 ): WorldAmbientPresetMap => {
   const used = new Set<AmbientPresetId>(emitters.map((e) => e.preset));
   for (const w of weatherPresets) {
-    if (w.precipIntensity <= 0) continue;
-    const mapped = ambient.weatherRules[w.preset];
-    if (mapped) used.add(mapped);
-    if (w.precipKind === 'rain') {
-      used.add('rain');
-      used.add('splash');
-    } else if (w.precipKind === 'snow') {
-      used.add('snow');
-    }
+    if (w.precipIntensity <= 0 || !w.precipPreset) continue;
+    used.add(w.precipPreset);
+    if (w.precipKind === 'rain') used.add('splash');
   }
   const out: Partial<Record<AmbientPresetId, WorldAmbientPreset>> = {};
   for (const id of AMBIENT_PRESET_IDS) {
@@ -102,7 +96,7 @@ export const compileWorldLife = (
   pois: readonly WorldCompiledPoi[],
   scatters: readonly WorldScatterInstance[],
   sunlitRooms: readonly WorldLightEnclosure[] = [],
-  weatherPresets: readonly WorldWeatherPresetSpec[] = [],
+  weatherPresets: WorldLivingState['weatherPresets'] = [],
 ): WorldLifeState | undefined => {
   const parts = walkCtx.settlements.map((s) => {
     const buildings = buildingsBySettlement.get(s.name) ?? [];

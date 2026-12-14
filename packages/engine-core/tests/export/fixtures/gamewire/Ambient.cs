@@ -14,8 +14,8 @@ internal static class Ambient
         var state = doc["worldState"];
         var life = JsonNode.Parse(File.ReadAllText("ambient.json"));
         state["life"] = life;
-        state["weatherPresets"] = JsonNode.Parse("[{\"preset\":\"rain\",\"precipKind\":\"rain\",\"precipIntensity\":1}," +
-            "{\"preset\":\"snowstorm\",\"precipKind\":\"snow\",\"precipIntensity\":1}]");
+        state["weatherPresets"] = JsonNode.Parse("[{\"preset\":\"rain\",\"precipKind\":\"rain\",\"precipPreset\":\"rain\",\"precipIntensity\":1}," +
+            "{\"preset\":\"snowstorm\",\"precipKind\":\"snow\",\"precipPreset\":\"snow\",\"precipIntensity\":1}]");
         var row = life["ambientEmitters"][0].AsObject();
         row["invalid"] = 1;
         if (AshfoxWorldWire.ManifestError(doc.ToJsonString()) == null) throw new Exception("open emitter");

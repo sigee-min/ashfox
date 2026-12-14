@@ -107,7 +107,13 @@ function meshInputs() {
   };
 }
 
-function ambientInputs(runtime: string, life: object, weather: string, distance: number) {
+function ambientInputs(
+  runtime: string,
+  life: object,
+  weather: string,
+  distance: number,
+  weatherPresets: readonly object[],
+) {
   const constants = Object.fromEntries(
     [
       ...runtime.matchAll(
@@ -125,7 +131,8 @@ function ambientInputs(runtime: string, life: object, weather: string, distance:
     ...ambientPrimitives,
     ...constants,
     AshfoxWorldWire: constants,
-    manifest: { worldState: { life } },
+    manifest: { worldState: { life, weatherPresets } },
+    _weather_effects: {} as Record<string, { colorStart: string }>,
     active_weather: weather,
     _vfx_presets: {},
     _vfx_quad: {},
@@ -155,12 +162,14 @@ export function godotAmbient(
   weather: string,
   limit = 16384,
   distance = 96,
+  weatherPresets: readonly object[] = [],
 ) {
   const { mesh, inputs, pixels, images, streams, uploads } = ambientInputs(
     runtime,
     life,
     weather,
     distance,
+    weatherPresets,
   );
   const instance = new Function(
     ...Object.keys(inputs),
@@ -195,5 +204,13 @@ export function godotAmbient(
   }
   const visible = frame(0, 0).rows.map((r) => r.x);
   mesh.reset();
-  return { error, pixels, images, uploads: uploads(), visible, frame };
+  return {
+    weatherEffects: inputs._weather_effects,
+    error,
+    pixels,
+    images,
+    uploads: uploads(),
+    visible,
+    frame,
+  };
 }
