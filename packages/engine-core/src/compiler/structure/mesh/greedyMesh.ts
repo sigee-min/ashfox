@@ -127,7 +127,8 @@ const fillSliceCell = (
     g.shadeScratch,
   );
   const flipBit = shade.flip ? 1 : 0;
-  slice.keys[cellIdx] = (shade.aoCode << 8) | shade.skyByte;
+  // Bucket sky visibility only for merging. Preserve corner AO and full-precision vertex colours.
+  slice.keys[cellIdx] = (shade.aoCode << 2) | (shade.skyByte >>> 6);
   slice.meta[cellIdx] = (tileIdx << 1) | flipBit;
   writeSpanColors(slice.colors, cellIdx, g.scratch.colors);
   return true;
