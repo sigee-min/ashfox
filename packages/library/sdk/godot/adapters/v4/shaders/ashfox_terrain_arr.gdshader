@@ -1,84 +1,7 @@
 shader_type spatial;
 render_mode fog_disabled;
 // @ashfox:tuning
-uniform sampler2DArray base_arr : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2DArray ormh_arr : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2DArray norm_arr : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D ao_lut : hint_default_white, filter_linear, repeat_disable;
-uniform int pom_steps;
-uniform int pom_shadow_steps;
-uniform float pom_depth_m[256];
-uniform float fog_height_falloff;
-uniform float fog_ref_y;
-uniform vec2 valley_mist;
-varying vec3 tangent_sun;
-uniform float pom_fade_start = ASHFOX_POM_FADE_START_M;
-uniform float pom_fade_end = ASHFOX_POM_FADE_END_M;
-uniform float uv_scale = 0.00390625;
-uniform float pom_mid_max = ASHFOX_POM_MID_TIER_MAX_M;
-uniform vec2 macro_scales = vec2(24.0, 96.0);
-uniform vec3 sun_dir = vec3(0.45, 0.78, -0.42);
-uniform vec3 sun_color : source_color = vec3(1.0, 0.96, 0.88);
-uniform vec3 sky_color : source_color = vec3(0.28, 0.50, 0.79);
-uniform vec3 horizon_color : source_color = vec3(0.81, 0.89, 0.97);
-uniform vec3 fog_color : source_color = vec3(0.81, 0.89, 0.97);
-uniform float fog_density = 0.0012;
-uniform float camera_subterranean_factor = 0.0;
-instance uniform float has_sky_exposure = 0.0;
-uniform sampler2D shore_map : filter_nearest, repeat_disable;
-uniform vec4 shore_bounds = vec4(0.0, 0.0, 0.0, 0.0);
-uniform vec4 shore_range = vec4(0.0, 1.0, 0.0, 0.0);
-uniform float uAshfoxRainIntensity = 0.0;
-uniform float uAshfoxSurfaceWetness = 0.0;
-uniform float uAshfoxPuddleCoverage = 0.0;
-uniform float uAshfoxRippleTime = 0.0;
-uniform float sub_opening_count = 0.0;
-uniform vec4 sub_openings[ASHFOX_SUB_MAX_OPENINGS];
-uniform float sub_zone_count = 0.0;
-uniform vec4 sub_zones_xz[ASHFOX_SUB_MAX_ZONES];
-uniform vec4 sub_zones_y[ASHFOX_SUB_MAX_ZONES];
-
-varying float v_sky_access;
-varying float v_sky_exposure;
-varying vec3 v_wet_world_pos;
-varying vec3 v_wet_world_norm;
-varying float vAshfoxMacroVal;
-varying vec3 vAshfoxTView;
-varying vec3 v_view_t;
-varying vec3 v_view_b;
-varying float v_cam_dist;
-varying vec4 vAshfoxAerial;
-
-float ashfox_compute_sub_sky_access(vec3 wp) {
-	if (sub_opening_count < 0.5 || sub_zone_count < 0.5) {
-		return 1.0;
-	}
-	bool inside = false;
-	for (int zi = 0; zi < ASHFOX_SUB_MAX_ZONES; zi++) {
-		if (float(zi) >= sub_zone_count) {
-			break;
-		}
-		vec4 xz = sub_zones_xz[zi];
-		vec4 yy = sub_zones_y[zi];
-		if (wp.x >= xz.x && wp.x <= xz.z && wp.z >= xz.y && wp.z <= xz.w && wp.y >= yy.x && wp.y <= yy.y) {
-			inside = true;
-			break;
-		}
-	}
-	if (!inside) {
-		return 1.0;
-	}
-	float min_d = 1e6;
-	for (int oi = 0; oi < ASHFOX_SUB_MAX_OPENINGS; oi++) {
-		if (float(oi) >= sub_opening_count) {
-			break;
-		}
-		vec4 op = sub_openings[oi];
-		min_d = min(min_d, max(length(wp - op.xyz) - op.w, 0.0));
-	}
-	return clamp(exp(-min_d / 11.0), 0.03, 1.0);
-}
-
+// @ashfox:terrain-inputs
 // @ashfox:generated-start noise
 // Generated from packages/library/sdk/shader-core/noise.core.glsl (gdshader); do not edit.
 // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -409,35 +332,16 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 }
 // @ashfox:generated-end wetness
 
+// @ashfox:surface-host
+varying vec4 voxel_face;
+varying vec4 voxel_optics;
+
 void vertex() {
 	baked_light = ashfoxBake(CUSTOM3);
-	UV *= uv_scale;
-	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	vec3 abs_n = abs(wn);
-	vec3 voxel_t;
-	vec3 voxel_b;
-	if (abs_n.y >= abs_n.x && abs_n.y >= abs_n.z) {
-		voxel_t = vec3(1.0, 0.0, 0.0);
-		voxel_b = vec3(0.0, 0.0, 1.0);
-	} else if (abs_n.x >= abs_n.z) {
-		voxel_t = vec3(0.0, 0.0, wn.x >= 0.0 ? -1.0 : 1.0);
-		voxel_b = vec3(0.0, -1.0, 0.0);
-	} else {
-		voxel_t = vec3(wn.z >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
-		voxel_b = vec3(0.0, -1.0, 0.0);
-	}
-	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
-	vec3 cam_vec = cam_pos - world_pos;
-	float dist = length(cam_vec);
-	v_cam_dist = dist;
-	vec3 wv = cam_vec / max(dist, 0.0001);
+	voxel_face = surfaceFace(CUSTOM3.zw, CUSTOM1);
+	// @ashfox:terrain-frame
 	vAshfoxTView = vec3(dot(wv, voxel_t), dot(wv, voxel_b), dot(wv, wn));
-	tangent_sun = vec3(dot(sun_dir, voxel_t), dot(sun_dir, voxel_b), dot(sun_dir, wn));
-	v_view_t = normalize((VIEW_MATRIX * vec4(voxel_t, 0.0)).xyz);
-	v_view_b = normalize((VIEW_MATRIX * vec4(voxel_b, 0.0)).xyz);
-
-	vAshfoxMacroVal = ashfoxMacroValue(world_pos, macro_scales);
+	vAshfoxMacroVal = surfaceMacro(world_pos);
 
 	float sky_access = has_sky_exposure > 0.5 && CUSTOM0.r >= 0.0 ? CUSTOM1.x : ashfox_compute_sub_sky_access(world_pos);
 	v_sky_access = sky_access;
@@ -502,25 +406,39 @@ void fragment() {
 	float layer = clamp(floor(UV2.y * 255.0 + 0.5), 0.0, float(textureSize(base_arr, 0).z - 1));
 	float dist = v_cam_dist;
 	bool far_tier = dist > pom_mid_max;
-	vec2 sample_uv = UV;
+	uvec4 kinds;
+	vec4 d = surfaceDistances(UV,voxel_face,kinds);
+	layer = surfaceLayer(layer,d,kinds);
+	float pixel_scale = PROJECTION_MATRIX[3].w == 0.0 ? -VERTEX.z : 1.0;
+	vec2 dx = v_uv_footprint.xy * pixel_scale;
+	vec2 dy = v_uv_footprint.zw * pixel_scale;
+	uint seed;
+	uint mode;
+	vec2 origin = surfaceUv(UV,v_wet_world_pos,normalize(v_wet_world_norm),layer,dx,dy,seed,mode);
+	vec2 sample_uv = origin;
 	sun_transmission = 1.0;
 	if (pom_steps > 0 && dist < pom_fade_end) {
 		float fade = 1.0 - smoothstep(pom_fade_start, pom_fade_end, dist);
 		fade *= ashfoxPomEdgeFade(v_wet_world_pos, normalize(v_wet_world_norm), float(textureSize(base_arr, 0).x));
 		float depth = ashfoxPomDepth(pom_depth_m[int(layer)], vAshfoxTView.z) * fade;
 		if (depth > 0.0) {
-			vec4 bounds = vec4(floor(UV), floor(UV) + 1.0 - 0.0001);
-			vec3 hit = ashfoxTerrainPomUv(UV, vAshfoxTView, layer, depth, bounds);
+			vec4 bounds = vec4(floor(origin), floor(origin) + 1.0 - 0.0001);
+			vec3 hit = ashfoxTerrainPomUv(origin, vec3(ashfoxUvLinear(vAshfoxTView.xy,seed,mode,0.0),vAshfoxTView.z), layer, depth, bounds);
 			sample_uv = hit.xy;
-			sun_transmission = ashfoxPomSun(hit, UV, tangent_sun, layer, depth, fade, bounds);
+			sun_transmission = ashfoxPomSun(hit, origin, vec3(ashfoxUvLinear(tangent_sun.xy,seed,mode,0.0),tangent_sun.z), layer, depth, fade, bounds);
 		}
 	}
-	vec4 ormh = texture(ormh_arr, vec3(sample_uv, layer));
-	float macro = vAshfoxMacroVal;
-	vec3 macro_tint = mix(vec3(0.97, 0.99, 1.02), vec3(1.03, 1.00, 0.96), macro * 0.5 + 0.5);
-	vec3 col = texture(base_arr, vec3(sample_uv, layer)).rgb * (1.0 + 0.07 * macro) * macro_tint * v_sky_access;
-	float rough = clamp(ormh.g * (1.0 - 0.06 * macro), 0.08, 0.98);
+	vec4 ormh = textureGrad(ormh_arr, vec3(sample_uv,layer), dx,dy);
+	vec3 col = textureGrad(base_arr, vec3(sample_uv,layer),dx,dy).rgb * v_sky_access;
+	float rough = ormh.g;
 	vec3 wet_n = normalize(v_wet_world_norm);
+	vec2 tilt;
+	vec4 optics = surfaceFinish(v_wet_world_pos,wet_n,dist,layer,d,kinds,voxel_face,vAshfoxMacroVal,col,rough,tilt);
+	float f0 = optics.x < 0.0 ? 0.5 : sqrt(optics.x / 0.16);
+	SPECULAR = f0;
+	voxel_optics = optics;
+	CLEARCOAT = optics.z;
+	CLEARCOAT_ROUGHNESS = optics.w;
 	float puddle_mask = 0.0;
 	if (uAshfoxSurfaceWetness > 0.0 || shore_range.z > 0.5) {
 		float up_facing = clamp(wet_n.y, -1.0, 1.0);
@@ -556,14 +474,13 @@ void fragment() {
 			float f2 = f1 * f1;
 			float sheen = ashfoxWetVerticalSheen(rain_wet, up_facing, f2 * f2, ASHFOX_WET_VERTICAL_SHEEN);
 			rough = clamp(rough - sheen * 0.25, ASHFOX_WET_MIN_ROUGHNESS, 1.0);
-			SPECULAR = mix(0.5, 0.85, clamp(max(puddle_mask, sheen), 0.0, 1.0));
+			SPECULAR = mix(f0, 0.85, clamp(max(puddle_mask, sheen), 0.0, 1.0));
 		}
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
-	if (!far_tier) {
-		vec3 map_n = texture(norm_arr, vec3(sample_uv, layer)).rgb * 2.0 - 1.0;
-		NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n);
-	}
+	vec3 map_n = far_tier ? vec3(0.0,0.0,1.0) : textureGrad(norm_arr,vec3(sample_uv,layer),dx,dy).rgb*2.0-1.0;
+	map_n.xy = surfaceNormal(map_n.xy,seed,mode)+tilt;
+	NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n);
 	if (puddle_mask > 0.001) {
 		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wet_n, 0.0)).xyz);
 		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));
@@ -571,7 +488,7 @@ void fragment() {
 	EMISSION += ALBEDO * baked_light.a * block_light_rgb * block_light_gain;
 	ALBEDO *= vec3(1.0) + baked_light.rgb * stage_light_scale;
 	ROUGHNESS = rough;
-	METALLIC = ormh.b;
+	METALLIC = optics.x < 0.0 ? 1.0 : ormh.b;
 	// Forward+ combines material AO and screen-space occlusion on indirect light.
 	AO = min(texture(ao_lut, vec2(UV2.x, 0.5)).r * v_sky_access, ashfoxPomAo(ormh.r));
 	AO_LIGHT_AFFECT = 0.0;

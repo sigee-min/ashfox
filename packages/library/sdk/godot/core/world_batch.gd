@@ -209,6 +209,7 @@ class AshfoxWorldBatch:
 
 	class SurfaceMesh extends ArrayMesh:
 		var water_bodies: Dictionary = {}
+		var surface_tables: Dictionary = {}
 
 	static func _water_streams(arrays: Array, attrs: Dictionary, doc: Dictionary, data: PackedByteArray, n: int) -> bool:
 		var flow := _read_attribute_accessor(doc, data, attrs["TEXCOORD_1"], 2, false, n)
@@ -266,6 +267,12 @@ class AshfoxWorldBatch:
 			if sky.size() != n * 4:
 				push_error("Invalid _SKY_EDGE accessor layout or vertex count")
 				return false
+		var index := int(prim.get("material", -1))
+		var materials: Array = doc.get("materials", [])
+		if index >= 0 and index < materials.size():
+			var atlas: Dictionary = materials[index].get("extras", {}).get("ashfoxTerrainArray", {})
+			if not atlas.is_empty():
+				rebuilt.surface_tables[s] = atlas
 		var arrays := mesh.surface_get_arrays(s)
 		var flags := mesh.surface_get_format(s)
 		if not bake.is_empty():

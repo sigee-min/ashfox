@@ -1,3 +1,5 @@
+import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
+import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import {
   MAX_CROWD_BAT_AXIS_TEXELS,
   MAX_CROWD_BAT_BYTES,
@@ -52,20 +54,27 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
       buildFaceSamples(),
     );
   const direct = '\n' + readSdkAdapterFile('godot', major, 'shaders/direct_light.glsl');
+  const host = nativeSurface('gdshader');
   const terrainArrShader =
-    readSdkAdapterFile('godot', major, 'shaders/ashfox_terrain_arr.gdshader').replace(
-      '// @ashfox:tuning',
-      buildGodotTerrainArrDefines() + '\n' + bake,
-    ) + direct;
+    readSdkAdapterFile('godot', major, 'shaders/ashfox_terrain_arr.gdshader')
+      .replace('// @ashfox:tuning', buildGodotTerrainArrDefines() + '\n' + bake)
+      .replace(
+        '// @ashfox:terrain-inputs',
+        readSdkAdapterFile('godot', major, 'shaders/terrain_inputs.glsl'),
+      )
+      .replace(
+        '\t// @ashfox:terrain-frame',
+        readSdkAdapterFile('godot', major, 'shaders/terrain_frame.glsl'),
+      )
+      .replace('// @ashfox:surface-host', host) + direct;
   const wetDefines = buildGodotWetnessDefines();
   const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader')
     .replace('// @ashfox:foliage', foliageSampler('godot'))
     .replace('// @ashfox:tuning', wetDefines);
   const scatterShader =
-    readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader').replace(
-      '// @ashfox:tuning',
-      wetDefines + '\n' + bake,
-    ) + direct;
+    readSdkAdapterFile('godot', major, 'shaders/ashfox_world_scatter.gdshader')
+      .replace('// @ashfox:tuning', wetDefines + '\n' + bake)
+      .replace('// @ashfox:surface-host', surfaceKernel(terrainArrShader) + '\n' + host) + direct;
   const crowdBase = extractCrowdBase(
     readSdkAdapterFile('godot', major, 'shaders/ashfox_crowd_skin.gdshader'),
   ).replace('// @ashfox:tuning', wetDefines);
@@ -188,6 +197,14 @@ const composeWorldRuntime = (major: SdkMajor<'godot'>): string =>
     .replace('# @ashfox:bat-limits', godotBatLimits)
     .replace('# @ashfox:life-models', godotLifeModels())
     .replace('# @ashfox:tuning-consts', buildGodotRuntimeTuningConsts)
+    .replace(
+      '# @ashfox:surface-tables',
+      [
+        'const SURFACE_IDS := ' + JSON.stringify(surfaceIds),
+        'const SURFACE_VARIATION := ' + JSON.stringify(surfaceVariation),
+        'const SURFACE_CLIMATES := ' + JSON.stringify(WEATHERING_CLASSES),
+      ].join('\n'),
+    )
     .replace('# @ashfox:shaders', buildGodotShaderConsts(major))
     .replace('# @ashfox:world-batch', composeWorldBatch());
 

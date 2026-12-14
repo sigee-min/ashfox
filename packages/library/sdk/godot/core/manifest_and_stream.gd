@@ -8,6 +8,7 @@ const LOD1_DISTANCE := 18.0
 const LOD2_DISTANCE := 45.0
 const ANIM_CULL_DISTANCE := 80.0
 # @ashfox:tuning-consts
+# @ashfox:surface-tables
 # @ashfox:water-source
 # @ashfox:shaders
 # @ashfox:resolved-water

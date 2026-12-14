@@ -66,6 +66,40 @@ func run() -> void:
     root.add_child(runtime)
     var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world.json"))
     var world := runtime.load_world_from_dict(data)
+    var layer := {"surfaceClass":"glass", "variation":"rot4", "borderLayer":-1}
+    var atlas := {"layers":[layer,layer], "rects":[[0,0,0.5,1],[0.5,0,0.5,1]]}
+    var doc := {
+        "meshes":[{"primitives":[{"material":0, "attributes":{"_SKY_EDGE":0,"_LIGHT_ST":1}}]}],
+        "materials":[{"extras":{"ashfoxTerrainArray":atlas}}],
+        "accessors":[{"bufferView":0,"componentType":5121,"count":3,"type":"VEC4","normalized":true},
+                     {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":12},{"buffer":0,"byteOffset":12,"byteLength":12}]
+    }
+    var raw := PackedByteArray([255,128,3,4,255,128,3,4,255,128,3,4,5,6,7,8,5,6,7,8,5,6,7,8])
+    for role in ["terrain","structure"]:
+        var node := MeshInstance3D.new()
+        var arrays := []
+        arrays.resize(Mesh.ARRAY_MAX)
+        arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO,Vector3.RIGHT,Vector3.UP])
+        var mesh := ArrayMesh.new()
+        mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+        var base_mat := StandardMaterial3D.new()
+        mesh.surface_set_material(0,base_mat)
+        node.mesh = mesh
+        assert(AshfoxRuntime.AshfoxWorldBatch._bind_sky_exposure_on_mesh_instance(node,doc,raw,0))
+        assert(node.mesh.get_surface_count() == 1)
+        var streams := node.mesh.surface_get_arrays(0)
+        assert(is_equal_approx(streams[Mesh.ARRAY_CUSTOM1][2],3.0/255.0) and is_equal_approx(streams[Mesh.ARRAY_CUSTOM1][3],4.0/255.0))
+        assert(streams[Mesh.ARRAY_CUSTOM3][2] == 7 and streams[Mesh.ARRAY_CUSTOM3][3] == 8)
+        world._bind_lit_surface(node,0,role,base_mat)
+        var sm := node.get_surface_override_material(0) as ShaderMaterial
+        assert(not sm.shader.get_shader_uniform_list().is_empty())
+        assert(sm.get_shader_parameter("surfaceLayers")[1].x == 1.0)
+        assert(sm.get_shader_parameter("surfaceRects")[1].x == 0.5)
+        for tier in ["mobile","high"]:
+            assert(world.set_quality(tier))
+            assert(sm.get_shader_parameter("surfaceQuality") == Vector2(16,1) if tier == "high" else sm.get_shader_parameter("surfaceQuality") == Vector2.ZERO)
+        node.free()
     var meshes: Array[MeshInstance3D] = []
     for cx in range(2):
         var base := StandardMaterial3D.new()

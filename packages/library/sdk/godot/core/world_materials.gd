@@ -405,10 +405,12 @@
 	var _terrain_material: ShaderMaterial
 	var _baked_materials := {}
 
-	func _baked_surface_material(mat: BaseMaterial3D) -> ShaderMaterial:
+	func _baked_surface_material(mat: BaseMaterial3D, atlas: Dictionary) -> ShaderMaterial:
 		if not _baked_materials.has(mat):
 			var sm := _build_actor_shader_mat(mat)
 			_track_point_receiver(sm)
+			if not atlas.is_empty():
+				_bind_surface_layers(sm, atlas)
 			_baked_materials[mat] = sm
 			_track_flora_mat(sm)
 		return _baked_materials[mat]
