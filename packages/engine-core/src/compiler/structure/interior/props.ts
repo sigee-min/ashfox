@@ -184,7 +184,7 @@ const collectPropHooks = (
       prop_id: spec.id,
     });
   }
-  if (hasPropRole(spec.kind, 'station_hook')) {
+  if (spec.kind && hasPropRole(spec.kind, 'station_hook')) {
     hooks.push({
       kind: STATION_HOOK,
       id: `${spec.id}:station`,

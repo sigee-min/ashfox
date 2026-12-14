@@ -156,7 +156,7 @@ const testOrganicAndMounts = (): void => {
   const mountRes = compileInteriorProp(
     {
       id: 'bonsai',
-      kind: 'custom_prop',
+
       at: [3, 1.25, 2],
       facing: 'south',
       mount_on: 'alcove',

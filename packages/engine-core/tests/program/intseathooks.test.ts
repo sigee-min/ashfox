@@ -172,7 +172,7 @@ const testOrganicStandaloneSeatsAlignHooks = (): void => {
 
   const mountChair: InteriorPropSpec = {
     id: 'mounted_stool',
-    kind: 'custom_prop',
+
     at: [3, 1, 5],
     size: [1, 1],
     facing: 'north',

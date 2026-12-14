@@ -193,11 +193,11 @@ const testExposedCompiledHeadroom = (): void => {
 // Model-backed rooms. Compare the full explicit finish below as well as the
 // fixture against these snapshots so an implicit finish change cannot pass.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'carousel_pavilion.ashfox': '47003b399fe4cad52c79b6d64002cf7761c9c5e185618d8e45960fab776def3b',
-  'cliff_archive.ashfox': 'aa6a6066718bd9d00b608fae161c51c1db9fe18560099dcfc82553527193ac02',
-  'hillside_greenhouse.ashfox': '89a9006f92ee0ada7bea8270e09e18db1c832f882236c791a87a197c44beddc3',
-  'kiln_hall.ashfox': '0da7d85b8ff17b5484c09aec7a41069fed6c5600df4f87a4a2e8838f8f7d6780',
-  'tidal_observatory.ashfox': 'a5a06311ece4f31e011f33b2fbbc9db5e1d76a6b9437e0f5a74d86a8eaac67cf',
+  'carousel_pavilion.ashfox': 'ce30f7b2911e113e1a152b5a425631eba1e11a00d374502d62e3b7ba792a0c3b',
+  'cliff_archive.ashfox': '879380c509dabfdd9b42dada8454ed111b12f1baa471945518cd29363b0528e8',
+  'hillside_greenhouse.ashfox': 'dd4cb6aa0a873b26e3d17d0fb4f35b91e910c008915c1928e38a0f375d763c50',
+  'kiln_hall.ashfox': 'a1087cd8ab618798048e3119081e43f3fcff974f234c293c16091d8c4da21f10',
+  'tidal_observatory.ashfox': '266af678437110106cead0ebe9944070c86977059055b9322c28852d24680ee8',
 };
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'carousel_pavilion/gallery': [93, 2.875, 60, 0.9833333333333333],
@@ -230,6 +230,8 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
       assert.ok(room.audit.passed);
       assert.equal(room.custom_mounts.length, room.input.props?.length);
       for (const prop of room.input.props ?? []) {
+        assert.ok(!('kind' in prop), prop.id);
+        assert.ok(prop.profile, prop.id);
         assert.ok(
           room.custom_mounts.some((m) => m.id === prop.id && m.asset_alias === prop.asset_alias),
         );

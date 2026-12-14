@@ -92,7 +92,9 @@ const surfaceRegionsForProp = (
 ): readonly SurfaceRect[] =>
   spec.kind === 'shelving'
     ? shelvingRegions(w16, organic, spec.mount_on === 'wall')
-    : (SURFACE_REGION_MAP[spec.kind]?.(w16, d16, organic) ?? []);
+    : spec.kind
+      ? (SURFACE_REGION_MAP[spec.kind]?.(w16, d16, organic) ?? [])
+      : [];
 
 const overlapsAny = (r: PlacedRect, placed: readonly PlacedRect[]): boolean =>
   placed.some(
@@ -120,7 +122,7 @@ const counterSurfaceFunction = (rk: string): SurfaceFunction => {
 
 /** Classifies a prop surface by its functional role in the room for semantic clutter selection. */
 const classifySurfaceFunction = (spec: InteriorPropSpec, roomKind: string): SurfaceFunction => {
-  const direct = DIRECT_SURFACE_KIND[spec.kind];
+  const direct = spec.kind && DIRECT_SURFACE_KIND[spec.kind];
   if (direct) return direct;
   const rk = roomKind.toLowerCase();
   if (spec.kind === 'counter' || spec.kind === 'l_counter') return counterSurfaceFunction(rk);

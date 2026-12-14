@@ -262,7 +262,7 @@ const testYawGeometryParity = (): void => {
     const label = `effective yaw ${yaw}`;
     const compiled = compileInteriorProp(spec, ZERO_DNA, 7);
     const mount = compileInteriorProp(
-      { ...spec, kind: 'custom_prop', asset_alias: 'test_mount', profile: boxProfile(2) },
+      { ...spec, asset_alias: 'test_mount', profile: boxProfile(2) },
       ZERO_DNA,
       7,
     ).custom_mounts[0];

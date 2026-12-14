@@ -61,7 +61,6 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   rug: ['passable'],
   pendant: [],
   chandelier: [],
-  custom_prop: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
   pot_rack: [],
   washstand: ['wall_backed', 'perimeter_access', 'station_hook'],
@@ -76,11 +75,11 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   bench: ['fixed_seat', 'casual_floor_jitter'],
 };
 
-export const hasPropRole = (kind: InteriorPropKind, role: PropRole): boolean =>
-  PROP_ROLE_PROFILE[kind].includes(role);
+export const hasPropRole = (kind: InteriorPropSpec['kind'], role: PropRole): boolean =>
+  kind !== undefined && PROP_ROLE_PROFILE[kind].includes(role);
 
 // The string membership keys also accept source AST kinds before aliases are lowered.
-const kindsWithRole = (...roles: readonly PropRole[]): ReadonlySet<string> =>
+const kindsWithRole = (...roles: readonly PropRole[]): ReadonlySet<string | undefined> =>
   new Set(
     Object.entries(PROP_ROLE_PROFILE)
       .filter(([, profile]) => roles.some((role) => profile.includes(role)))

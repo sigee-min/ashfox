@@ -302,7 +302,7 @@ const placePropFocalDecor = (
   const finish = input.program?.finish;
   let sconces = 0;
   for (const prop of props) {
-    if (!FOCAL_WALL_PROPS.has(prop.kind)) continue;
+    if (!prop.kind || !FOCAL_WALL_PROPS.has(prop.kind)) continue;
     const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
     if (cu === null) continue;
     if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {

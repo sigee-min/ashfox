@@ -94,7 +94,7 @@ const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
 };
 
 /** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
-const PROP_DEFINITIONS: Readonly<Partial<Record<InteriorPropKind, PropDefinition>>> = {
+const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
   table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
     joinGroup: { group: 'table', mode: 'corner' },
   }),
@@ -154,10 +154,10 @@ const PROP_DEFINITIONS: Readonly<Partial<Record<InteriorPropKind, PropDefinition
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 
-const propDefinition = (kind: InteriorPropKind): PropDefinition => {
-  if (!Object.hasOwn(PROP_DEFINITIONS, kind))
+const propDefinition = (kind: InteriorPropSpec['kind']): PropDefinition => {
+  if (!kind || !Object.hasOwn(PROP_DEFINITIONS, kind))
     throw new Error(`Unknown concrete interior prop: ${kind}`);
-  return PROP_DEFINITIONS[kind]!;
+  return PROP_DEFINITIONS[kind];
 };
 
 export const resolvePropGeometry = (spec: InteriorPropSpec, defaultFurn: StyleDnaArch) => {

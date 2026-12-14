@@ -115,7 +115,6 @@ export type InteriorPropKind =
   | 'rug'
   | 'pendant'
   | 'chandelier'
-  | 'custom_prop'
   | 'cooking_stove'
   | 'pot_rack'
   | 'washstand'
@@ -139,7 +138,7 @@ export interface InteriorPropSpec {
   readonly profile?: import('../../assets/contract').AssetProfile;
   readonly material?: PlayableCollider['material'];
   readonly id: string;
-  readonly kind: InteriorPropKind;
+  readonly kind?: InteriorPropKind;
   readonly zone_id?: string;
   readonly group_id?: string;
   readonly at: Vec3;

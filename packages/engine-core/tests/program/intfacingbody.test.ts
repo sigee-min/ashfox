@@ -64,7 +64,7 @@ const testMountedBodyCollisionDuringFacing = (): void => {
   };
   const ceilingDrop = (y: number, dropB: number): InteriorPropSpec => ({
     id: 'lamp',
-    kind: 'custom_prop',
+
     asset_alias: 'drop',
     profile: { ...boxProfile(1, dropB), mount: 'ceiling' },
     mount_on: 'ceiling',

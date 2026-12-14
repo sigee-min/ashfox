@@ -83,7 +83,6 @@ export const convertPropAst = (
   zone?: ZoneFootprint,
   groupId?: string,
 ): LoweredInteriorProp => {
-  const kind = ast.kind === 'place' ? 'custom_prop' : (ast.kind as InteriorPropKind);
   const size = resolvePropSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
@@ -95,7 +94,7 @@ export const convertPropAst = (
   return {
     id: ast.id,
     origin: ast,
-    kind,
+    ...(ast.kind === 'place' ? {} : { kind: ast.kind as InteriorPropKind }),
     at: ast.at ?? anchorPos(room, on, facingSize(size, facing), floorY, zone),
     size,
     facing,

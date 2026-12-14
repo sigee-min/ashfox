@@ -309,7 +309,7 @@ export const DIRS_4: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-export const TALL_WALL_PROPS = new Set<InteriorPropKind>(
+export const TALL_WALL_PROPS = new Set<InteriorPropSpec['kind']>(
   'shelving,cabinet,wardrobe,fireplace,cooking_stove,barrel_rack,display_case,loom'.split(
     ',',
   ) as InteriorPropKind[],

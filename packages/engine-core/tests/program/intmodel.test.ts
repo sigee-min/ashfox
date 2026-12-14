@@ -27,7 +27,6 @@ assert.deepEqual(modelMask(elbow), [
 ]);
 assert.deepEqual(modelMask({ ...elbow, bounds: { ...elbow.bounds, max: [1e8, 1, 2] } }), []);
 const model: InteriorPropSpec = {
-  kind: 'custom_prop',
   asset_alias: 'test#model',
   profile: { ...elbow, footprint: modelMask(elbow) },
   id: 'work',

@@ -146,7 +146,7 @@ const expandGroups = (
         ...(item.at === 'on_top' ? { scatter: { on: spec.id, count: 1 } } : {}),
       };
       for (let n = 0; n < count; n++) {
-        const child = bind({ id: id + ':' + n, kind: 'custom_prop', ...member });
+        const child = bind({ id: id + ':' + n, ...member });
         result.push(relativePlacement(anchor, child, item, n, openings, owner, mirrored));
       }
     }
@@ -183,7 +183,6 @@ const fillSlots = (
           owner,
           {
             id,
-            kind: 'custom_prop',
             query: slot.query,
             ...(slot.group ? { arrangement: slot.group } : {}),
             at: [room.from[0] + 1, room.from[1] + 1, room.from[2] + 1],

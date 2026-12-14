@@ -172,6 +172,7 @@ const hasPairedSeatInFront = (
   front: readonly (readonly [number, number])[],
   index: FacingOccupancy,
 ): boolean =>
+  spec.kind !== undefined &&
   PAIRED_SEAT_STATION_KINDS.has(spec.kind) &&
   front.some(([x, z]) => {
     const hit = index.atCell(x, z, spec.at[1], spec.id);
