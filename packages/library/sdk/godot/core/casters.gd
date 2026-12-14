@@ -142,6 +142,20 @@
 		entry.bounds = bounds
 		_schedule.invalidate(bounds, frame)
 
+	class ScissorMaterial extends ShaderMaterial:
+		# Keep the paired depth variant when actor isolation duplicates the material.
+		@export_storage var depth: ShaderMaterial
+
+	static func _is_scissor(bm: BaseMaterial3D) -> bool:
+		return bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+
+	static func _build_scissor_depth(bm: BaseMaterial3D) -> ShaderMaterial:
+		var depth := ShaderMaterial.new()
+		depth.shader = Shader.new()
+		depth.shader.code = _actor_sampler("#define ACTOR_SCISSOR\n" + POINT_DEPTH, bm)
+		_bind_actor_coverage(depth, bm)
+		return depth
+
 	func _surface_depth(mat: Material) -> ShaderMaterial:
 		if mat is ScissorMaterial:
 			return mat.depth

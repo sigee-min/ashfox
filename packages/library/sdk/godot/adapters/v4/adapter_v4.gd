@@ -80,13 +80,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
 		return sm
 
-	class ScissorMaterial extends ShaderMaterial:
-		# Keep the paired depth variant when actor isolation duplicates the material.
-		@export_storage var depth: ShaderMaterial
-
-	static func _is_scissor(bm: BaseMaterial3D) -> bool:
-		return bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-
 	static func _actor_sampler(code: String, bm: BaseMaterial3D) -> String:
 		var filters := ["filter_nearest", "filter_linear", "filter_nearest_mipmap", "filter_linear_mipmap", "filter_nearest_mipmap_anisotropic", "filter_linear_mipmap_anisotropic"]
 		code = code.replace("filter_nearest_mipmap", filters[bm.texture_filter])
@@ -102,13 +95,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("actor_uv_scale", Vector2(bm.uv1_scale.x, bm.uv1_scale.y))
 		sm.set_shader_parameter("actor_uv_offset", Vector2(bm.uv1_offset.x, bm.uv1_offset.y))
 		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
-
-	static func _build_scissor_depth(bm: BaseMaterial3D) -> ShaderMaterial:
-		var depth := ShaderMaterial.new()
-		depth.shader = Shader.new()
-		depth.shader.code = _actor_sampler("#define ACTOR_SCISSOR\n" + POINT_DEPTH, bm)
-		_bind_actor_coverage(depth, bm)
-		return depth
 
 	# Imported glTF PBR materials use one isolated actor variant per mesh/surface.
 	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
