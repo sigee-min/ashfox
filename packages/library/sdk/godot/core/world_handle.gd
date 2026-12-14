@@ -44,12 +44,11 @@ class AshfoxWorldHandle:
 	var _water_meshes: Array[MeshInstance3D] = []
 	var _water_shader_mats: Array[ShaderMaterial] = []
 	var _water_base_mats: Array[BaseMaterial3D] = []
-	var _water_mat_seen: Dictionary = {}
+	var _water_mat_refs: Dictionary = {}
 	var _flora_meshes: Array[MeshInstance3D] = []
 	var _flora_mats: Array[ShaderMaterial] = []
 	var _flora_mat_seen: Dictionary = {}
 	var _terrain_arr_mats: Array[ShaderMaterial] = []
-	var _terrain_mat_seen: Dictionary = {}
 	var _shared_chunk_mats: Dictionary = {}
 	var _chunk_cached_nodes: Dictionary = {}
 	var _shared_base_arr: Texture2DArray = null

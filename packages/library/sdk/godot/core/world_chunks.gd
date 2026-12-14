@@ -135,7 +135,7 @@
 			for id in cached.casters:
 				_release_caster(id)
 			for w in cached.get("water", []):
-				_water_meshes.erase(w)
+				_unregister_water_mesh(w)
 			for f in cached.get("flora", []):
 				_flora_meshes.erase(f)
 		if not _chunks.has(key):

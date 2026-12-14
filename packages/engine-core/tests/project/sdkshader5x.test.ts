@@ -312,22 +312,17 @@ const ASSET_IDS = ['world.demo'];
       `godot runtime must sync ${param} to spatial shaders`,
     );
   }
-  const pushMethods = gdRuntime.match(/^\tfunc _push_(?:aerial|wetness)_(?:params|to_list)\b/gm);
-  assert.deepEqual(pushMethods?.sort(), [
-    '\tfunc _push_aerial_params',
-    '\tfunc _push_aerial_to_list',
-    '\tfunc _push_wetness_params',
-    '\tfunc _push_wetness_to_list',
-  ]);
-  assert.equal(gdRuntime.match(/var sm: ShaderMaterial = mats\[i\]/g)?.length, 2);
-  assert.match(gdRuntime, /_push_aerial_params\(\)/);
-  assert.match(gdRuntime, /_push_aerial_to_list\(_terrain_arr_mats\)/);
-  assert.match(gdRuntime, /_push_aerial_to_list\(_flora_mats\)/);
-  assert.match(gdRuntime, /_push_aerial_to_list\(_water_shader_mats\)/);
-  assert.equal(
-    (gdRuntime.match(/_apply_aerial_params_to_mat\(/g) ?? []).length >= 5,
-    true,
-    'godot runtime applies cached aerial uniforms in stage update and material tracking',
+  for (const kind of ['aerial', 'wetness']) {
+    const body = gdRuntime.split('func _push_' + kind + '_params(')[1]!.split('\n\tfunc')[0]!;
+    assert.match(
+      body,
+      /for mats in \[_terrain_arr_mats, _flora_mats, _water_shader_mats\]:\s+_deliver\(mats,/,
+    );
+    assert.ok(body.includes('_apply_' + kind + '_params_to_mat)'));
+  }
+  assert.doesNotMatch(
+    gdRuntime,
+    /_push_(aerial|wetness)_to_list|_water_material as ShaderMaterial/,
   );
 }
 

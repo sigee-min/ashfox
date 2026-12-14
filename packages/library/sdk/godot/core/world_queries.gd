@@ -315,11 +315,10 @@
 		_water_meshes.clear()
 		_water_shader_mats.clear()
 		_water_base_mats.clear()
-		_water_mat_seen.clear()
+		_water_mat_refs.clear()
 		_flora_meshes.clear()
 		_flora_mats.clear()
 		_flora_mat_seen.clear()
 		_baked_materials.clear()
 		_terrain_material = null
 		_terrain_arr_mats.clear()
-		_terrain_mat_seen.clear()

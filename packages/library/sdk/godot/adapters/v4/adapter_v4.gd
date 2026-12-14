@@ -269,8 +269,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			_sky_mat.set_shader_parameter("cloud_lut", _cloud_lut)
 
 	func _apply_aerial_params_to_mat(sm: ShaderMaterial) -> void:
-		if sm == null or not is_instance_valid(sm):
-			return
 		sm.set_shader_parameter("uCloudCoverage", _look.clouds.coverage)
 		sm.set_shader_parameter("uSkyIrradiance", Vector3(_look.skyBounceRgb[0], _look.skyBounceRgb[1], _look.skyBounceRgb[2]))
 		sm.set_shader_parameter("uDaylight", clampf((rad_to_deg(asin(_aerial_sun_dir.y)) + 6.0) / 24.0, 0, 1))
@@ -289,51 +287,27 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("valley_mist", Vector2(mist.get("altitude", 0), mist.get("density", 0) * 0.004))
 
 	func _apply_wetness_params_to_mat(sm: ShaderMaterial) -> void:
-		if sm == null or not is_instance_valid(sm):
-			return
 		sm.set_shader_parameter("uAshfoxRainIntensity", _wet_rain_intensity)
 		sm.set_shader_parameter("uAshfoxSurfaceWetness", _wet_surface)
 		sm.set_shader_parameter("uAshfoxPuddleCoverage", _wet_puddle)
 		sm.set_shader_parameter("uAshfoxRippleTime", _wet_ripple_time)
-		if _shore_tex != null:
-			sm.set_shader_parameter("shore_map", _shore_tex)
+		sm.set_shader_parameter("shore_map", _shore_tex)
 		sm.set_shader_parameter("shore_bounds", _shore_bounds)
 		sm.set_shader_parameter("shore_range", _shore_range)
 
-	func _apply_crowd_wetness_params_to_mat(sm: ShaderMaterial) -> void:
-		if sm == null or not is_instance_valid(sm):
-			return
-		_apply_wetness_params_to_mat(sm)
-		sm.set_shader_parameter("has_sky_exposure", 1.0)
-
 	func _push_flora_param(param: String, val: Variant) -> void:
-		for i in range(_flora_mats.size() - 1, -1, -1):
-			var sm := _flora_mats[i]
-			if sm == null or not is_instance_valid(sm):
-				_flora_mats.remove_at(i)
-				continue
-			sm.set_shader_parameter(param, val)
+		_deliver(_flora_mats, Callable(), param, val)
 
 	static func _set_water_uniforms(sm: ShaderMaterial, params: Dictionary) -> void:
 		for key in params:
 			sm.set_shader_parameter(key, params[key])
 
 	func _push_water_param(param: String, val: Variant) -> void:
-		if _water_material is ShaderMaterial:
-			(_water_material as ShaderMaterial).set_shader_parameter(param, val)
-		for i in range(_water_shader_mats.size() - 1, -1, -1):
-			var sm := _water_shader_mats[i]
-			if sm == null or not is_instance_valid(sm):
-				_water_shader_mats.remove_at(i)
-				continue
-			sm.set_shader_parameter(param, val)
+		_deliver(_water_shader_mats, Callable(), param, val)
 
 	func _push_sky_param(param: String, val: Variant) -> void:
 		if _sky_mat != null:
 			_sky_mat.set_shader_parameter(param, val)
-
-	static func _bind_water_clock(sm: ShaderMaterial, water_time: float) -> void:
-		sm.set_shader_parameter("water_time", water_time)
 
 	static func _apply_subterranean_params_to_mat(sm: ShaderMaterial, info: Dictionary) -> void:
 		sm.set_shader_parameter("sub_opening_count", info["oc"])

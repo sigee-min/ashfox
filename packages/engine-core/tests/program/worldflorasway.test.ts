@@ -336,19 +336,13 @@ const verifyGodotFloraSun = (runtime: string): void => {
   const body = (name: string) => functions.find((part) => part.startsWith(name + '(')) ?? '';
   const stage = body('_apply_atmosphere_stage');
   assert.match(stage, /_flora_sun_dir = _aerial_sun_dir[\s\S]*_push_aerial_params\(\)/);
-  assert.match(body('_push_aerial_params'), /_push_aerial_to_list\(_flora_mats\)/);
-  assert.match(
-    body('_push_aerial_to_list'),
-    /var sm: ShaderMaterial = mats\[i\][\s\S]*_apply_aerial_params_to_mat\(sm\)/,
-  );
+  assert.match(body('_push_aerial_params'), /_flora_mats[\s\S]*_apply_aerial_params_to_mat\)/);
   assert.match(
     body('_apply_aerial_params_to_mat'),
     /sm\.set_shader_parameter\("sun_dir", _aerial_sun_dir\)/,
   );
-  assert.match(
-    body('_track_flora_mat'),
-    /_flora_mats\.append\(sm\)[\s\S]*_apply_aerial_params_to_mat\(sm\)/,
-  );
+  assert.match(body('_track_flora_mat'), /_track_shader\(mat, _flora_mats\)/);
+  assert.match(body('_track_shader'), /mats\.append\(sm\)[\s\S]*_apply_aerial_params_to_mat\(sm\)/);
 };
 
 const verifySdkShaderParity = (): void => {

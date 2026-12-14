@@ -70,63 +70,40 @@
 			return
 		_water_material = mat
 		_water_by_body.clear()
-		_water_mat_seen.clear()
+		_water_mat_refs.clear()
 		_water_base_mats.clear()
 		_water_shader_mats.clear()
-		for mi in _water_meshes:
-			if is_instance_valid(mi):
-				_bind_water_surfaces(mi)
+		_deliver(_water_meshes, _bind_water_surfaces)
 
-	func _push_aerial_to_list(mats: Array[ShaderMaterial]) -> void:
-		for i in range(mats.size() - 1, -1, -1):
-			var sm: ShaderMaterial = mats[i]
-			if sm == null or not is_instance_valid(sm):
-				mats.remove_at(i)
+	# Compact in place while delivering a whole batch or a direct uniform write.
+	static func _deliver(items: Array, batch: Callable, param: String = "", value: Variant = null) -> void:
+		var grouped := not batch.is_null()
+		var kept := 0
+		for i in range(items.size()):
+			var item = items[i]
+			if not is_instance_valid(item) or (item is CrowdHandle and not is_instance_valid(item.node)):
 				continue
-			_apply_aerial_params_to_mat(sm)
-
-	func _push_wetness_to_list(mats: Array[ShaderMaterial]) -> void:
-		for i in range(mats.size() - 1, -1, -1):
-			var sm: ShaderMaterial = mats[i]
-			if sm == null or not is_instance_valid(sm):
-				mats.remove_at(i)
-				continue
-			_apply_wetness_params_to_mat(sm)
+			if kept != i:
+				items[kept] = item
+			kept += 1
+			if grouped:
+				batch.call(item)
+			elif item is BaseMaterial3D:
+				item.uv1_offset.y = value
+			else:
+				item.set_shader_parameter(param, value)
+		if kept != items.size():
+			items.resize(kept)
 
 	func _push_wetness_params() -> void:
-		_push_wetness_to_list(_terrain_arr_mats)
-		_push_wetness_to_list(_flora_mats)
-		for crowd in _bound_crowds:
-			if crowd != null and is_instance_valid(crowd.node):
-				for mat in crowd.materials:
-					_apply_crowd_wetness_params_to_mat(mat)
-		if _water_material is ShaderMaterial:
-			_apply_wetness_params_to_mat(_water_material as ShaderMaterial)
-		_push_wetness_to_list(_water_shader_mats)
+		for mats in [_terrain_arr_mats, _flora_mats, _water_shader_mats]:
+			_deliver(mats, _apply_wetness_params_to_mat)
+		sync_dynamic_wet_exposure()
 
 	func _push_aerial_params() -> void:
-		_push_aerial_to_list(_terrain_arr_mats)
-		_push_aerial_to_list(_flora_mats)
-		if _water_material is ShaderMaterial:
-			_apply_aerial_params_to_mat(_water_material as ShaderMaterial)
-		_push_aerial_to_list(_water_shader_mats)
-		_push_wetness_params()
+		for mats in [_terrain_arr_mats, _flora_mats, _water_shader_mats]:
+			_deliver(mats, _apply_aerial_params_to_mat)
 
 	func _apply_water_time_binding(water_time: float, off_y: float) -> void:
-		if _water_material is ShaderMaterial:
-			_bind_water_clock(_water_material as ShaderMaterial, water_time)
-		if _water_material is BaseMaterial3D:
-			(_water_material as BaseMaterial3D).uv1_offset.y = off_y
-			return
-		for i in range(_water_shader_mats.size() - 1, -1, -1):
-			var sm: ShaderMaterial = _water_shader_mats[i]
-			if sm == null or not is_instance_valid(sm):
-				_water_shader_mats.remove_at(i)
-				continue
-			_bind_water_clock(sm, water_time)
-		for i in range(_water_base_mats.size() - 1, -1, -1):
-			var bm: BaseMaterial3D = _water_base_mats[i]
-			if bm == null or not is_instance_valid(bm):
-				_water_base_mats.remove_at(i)
-				continue
-			bm.uv1_offset.y = off_y
+		_push_water_param("water_time", water_time)
+		_deliver(_water_base_mats, Callable(), "", off_y)
