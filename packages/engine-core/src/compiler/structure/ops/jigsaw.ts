@@ -19,9 +19,7 @@ import type {
   StructureRoomMeta,
   StructureSocketMeta,
 } from '../contract';
-import { createOpeningPlan, reserveCore, type OpeningCells } from './openingPlan';
-import { wallOrientation } from './wallFrame';
-import { stageFacadeTarget } from './facade';
+import { voxelBoundsError } from '../tiles/voxelKey';
 import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase, type StaircaseGeometry } from './staircase';
@@ -85,51 +83,6 @@ export const buildSocketMeta = (
     ...(pool ? { pool } : {}),
     ...(target ? { target } : {}),
   };
-};
-
-// Physical trim and opening cells can be shared by intersecting walls.
-const openingIndexes = new WeakMap<StructureOpeningMeta[], OpeningCells>();
-
-const openingIndex = (
-  openings: StructureOpeningMeta[],
-  fail: (code: string, message: string) => never,
-): OpeningCells => {
-  const existing = openingIndexes.get(openings);
-  if (existing) return existing;
-  const index: OpeningCells = new Map();
-  for (const opening of openings) reserveCore(index, index, opening, fail);
-  openingIndexes.set(openings, index);
-  return index;
-};
-
-export const runFacadeOp = (
-  blocks: import('../tiles/catalog').BlockCatalog,
-  ownerPath: string,
-  op: Extract<StructureOp, { op: 'facade' }>,
-  frame: FrameTransform,
-  rooms: ReadonlyMap<string, StructureRoomMeta>,
-  openings: StructureOpeningMeta[],
-  put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void,
-  carve: (x: number, y: number, z: number) => void,
-  resolve: (
-    key: string,
-    owner: string,
-    pos: IntVec3,
-  ) => { readonly state: BlockState; readonly assetAlias: string | null },
-  fail: (code: string, msg: string) => never,
-): void => {
-  const plan = createOpeningPlan({ cells: openingIndex(openings, fail), put, carve, fail });
-  const added = op.targets.flatMap((target) => {
-    const room = rooms.get(target.room);
-    if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
-    return stageFacadeTarget(
-      { blocks, ownerPath, room, ...wallOrientation(target.wall, frame), resolve, fail },
-      op.openings,
-      plan,
-    );
-  });
-  plan.commit();
-  for (const opening of added) openings.push(opening);
 };
 
 export const runStaircaseOp = (
@@ -363,11 +316,10 @@ export const putVoxel = (
   assetAlias: string | null,
   protectAir = false,
 ): void => {
-  const [w, h, d] = state.size;
+  const [w, , d] = state.size;
   const [x, y, z] = pos;
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) {
-    failEval(ownerPath, 'structure.out-of-bounds', `(${x}, ${y}, ${z}) outside (${w}, ${h}, ${d})`);
-  }
+  const error = voxelBoundsError(state.size, pos);
+  if (error) failEval(ownerPath, 'structure.out-of-bounds', error);
   const index = (y * d + z) * w + x;
   // A carve only reserves space against foliage until the next write.
   state.carvedAir[index] = blockState === CARVED_AIR ? 1 : 0;

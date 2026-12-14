@@ -1,6 +1,6 @@
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
-import { testStructureCatalog } from '../support/look';
+import { facadeFixture } from '../support/facade';
 import {
   applyFrame,
   composeFrames,
@@ -9,11 +9,7 @@ import {
   IDENTITY_FRAME,
 } from '../../src/compiler/structure/weather/weathering';
 import assert from 'node:assert/strict';
-import type {
-  StructureOpeningMeta,
-  StructureRoomMeta,
-} from '../../src/compiler/structure/contract';
-import { runFacadeOp } from '../../src/compiler/structure/ops/jigsaw';
+import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import type { CardinalFacing, FacadeOpeningSpec } from '../../src/project/structure/contract';
 
 const pane = (at: number, frame?: string): FacadeOpeningSpec => ({
@@ -33,27 +29,15 @@ const fixture = (span = 5, wall: 'north' | 'east' = 'north', frame = IDENTITY_FR
     from: [0, 0, 0],
     to: [span + 1, 6, span + 1],
   };
-  const metadata: StructureOpeningMeta[] = [];
-  const writes: unknown[][] = [];
-  const place = (openings: FacadeOpeningSpec[], walls: readonly CardinalFacing[] = [wall]) =>
-    runFacadeOp(
-      testStructureCatalog.blocks,
-      'house',
-      { op: 'facade', targets: walls.map((wall) => ({ room: room.name, wall })), openings },
-      frame,
-      new Map([[room.name, room]]),
-      metadata,
-      (x, y, z, s, a) => writes.push([x, y, z, s.block === 'rock' ? 'rock' : toLiteral(s), a]),
-      (...cell) => writes.push(cell),
-      (key) => ({
-        state: asState(key === 'stone' ? 'rock' : key.split('/')[0]!),
-        assetAlias: key.split('/')[1] ?? null,
-      }),
-      (code, message) => {
-        throw new Error(code + ' ' + message);
-      },
-    );
-  return { place, result: { metadata, writes } };
+  const { place, result } = facadeFixture([room], frame);
+  return {
+    place: (openings: FacadeOpeningSpec[], walls: readonly CardinalFacing[] = [wall]) =>
+      place(
+        walls.map((wall) => ({ room: room.name, wall })),
+        openings,
+      ),
+    result,
+  };
 };
 
 const reject = (openings: FacadeOpeningSpec[], span = 5) => {
@@ -205,4 +189,29 @@ for (const wall of ['north', 'east'] as const) {
   for (const rotate of [0, 90, 180, 270] as const) {
     for (const axis of [undefined, 'x', 'z'] as const) checkFrame(wall, rotate, axis);
   }
+}
+
+{
+  const { place, result } = fixture();
+  const bay: FacadeOpeningSpec = { ...pane(1), kind: 'bay_window', width: 3, yOffset: 1 };
+  assert.throws(() => place([bay], ['south', 'north']), /structure\.out-of-bounds/);
+  assert.deepEqual({ ...result }, { metadata: [], writes: [] });
+  place([bay], ['south']);
+  assert.deepEqual(
+    result.metadata[0]?.bayGlazingFootprint?.map((g) => [g.role, g.from, g.to]),
+    [
+      ['front', [2, 2, 7], [4, 3, 7]],
+      ['side', [2, 2, 6], [2, 3, 6]],
+      ['side', [4, 2, 6], [4, 3, 6]],
+    ],
+  );
+}
+{
+  const { place, result } = fixture();
+  const porch = { depth: 2, floor: 'rock/base', steps: 'oak_stairs/step' };
+  place([{ ...pane(1), kind: 'door', porch }], ['south']);
+  assert.deepEqual(
+    result.writes.slice(-4).map((w) => w[4]),
+    ['base', 'step', 'step', 'base'],
+  );
 }

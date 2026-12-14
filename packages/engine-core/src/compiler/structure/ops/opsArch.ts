@@ -2,7 +2,8 @@ import { AIR_STATE } from '../../../project/structure/block';
 import { transformFacing } from '../../../project/structure/facings';
 import type { IntVec3, StructureOp } from '../../../project/structure/contract';
 import type { StructureFloorMeta, StructureRoomMeta, StructureStairMeta } from '../contract';
-import { emitRoomShell } from './facade';
+import { wallOrientation } from './wallFrame';
+import { stageFacadeTarget, emitRoomShell } from './facade';
 import {
   buildFrameRoofOp,
   emitRoomJetty,
@@ -13,7 +14,7 @@ import {
 } from './frameOps';
 import { expandRoomForJetty, extendFloorEnvelope, type FloorRoomEnvelope } from './massing';
 import { getTransformGroupHandler } from './opsTransform';
-import { runFacadeOp, runRoofOp, runStaircaseOp } from './jigsaw';
+import { runRoofOp, runStaircaseOp } from './jigsaw';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 import { applyFrame, transformBlockState, type EvalState } from '../weather/weathering';
 
@@ -177,7 +178,7 @@ const handleStairOp = (
     yFrom,
     yTo,
     room,
-    state.openings,
+    state.openingPlan.committed,
     (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),
     (x, y, z) => ctx.putVoxel([x, y, z], AIR_STATE, null, true),
     (k, o, p) => {
@@ -235,20 +236,27 @@ const handleFacadeOp = (
   ctx: StructureOpContext,
   op: Extract<StructureOp, { op: 'facade' }>,
 ): void => {
-  const { state, ownerPath, frame } = ctx;
+  const { state, ownerPath, frame, fail } = ctx;
+  const resolve = (key: string, owner: string, pos: IntVec3) => ctx.resolvePalette(key, pos, owner);
+  state.openingPlan.apply(ctx, (delta) => {
+    for (const target of op.targets) {
+      const room = state.rooms.get(target.room);
+      if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
+      stageFacadeTarget(
+        {
+          blocks: state.catalog.blocks,
+          ownerPath,
+          room,
+          ...wallOrientation(target.wall, frame),
+          resolve,
+          fail,
+        },
+        op.openings,
+        delta,
+      );
+    }
+  });
   state.stats.facadeCount += 1;
-  runFacadeOp(
-    state.catalog.blocks,
-    ownerPath,
-    op,
-    frame,
-    state.rooms,
-    state.openings,
-    (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),
-    (x, y, z) => ctx.putVoxel([x, y, z], AIR_STATE, null),
-    (k, o, p) => ctx.resolvePalette(k, p, o),
-    (c, m) => ctx.fail(c, m),
-  );
 };
 
 const handleWeatheringOp = (

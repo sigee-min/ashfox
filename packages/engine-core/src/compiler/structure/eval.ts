@@ -135,7 +135,7 @@ const finalizeEvalResult = (
   const { catalog, voxels, states, stateToIdx, size } = state;
   solveBlockConnections(catalog.blocks, voxels, states, stateToIdx, size);
   const rooms = resolveRoomEnclosure([...state.rooms.values()], state.voxels, state.size);
-  const openings = resolveOpeningConnections(state.openings, rooms);
+  const openings = resolveOpeningConnections(state.openingPlan.committed, rooms);
   const stairs = getStairMetas(state);
   validateUpperStairExits(rootPath, state, rooms, stairs);
   const interiors =

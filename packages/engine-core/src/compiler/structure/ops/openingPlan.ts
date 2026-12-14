@@ -1,15 +1,12 @@
-import type { BlockState } from '../../../project/structure/block';
-import { stateKey } from '../../../project/structure/block';
+import { AIR_STATE, type BlockState, stateKey } from '../../../project/structure/block';
 import type { IntVec3 } from '../../../project/structure/contract';
-import type { StructureOpeningMeta } from '../contract';
-import { packVoxelKey } from '../tiles/voxelKey';
+import type { MassingOpeningCtx } from './massing';
+import type { BayGlazingFootprint, StructureOpeningMeta } from '../contract';
+import { packVoxelKey, voxelBoundsError } from '../tiles/voxelKey';
 
-interface BlockWrite {
-  readonly state: BlockState;
-  readonly assetAlias: string | null;
-}
+type BlockWrite = ReturnType<MassingOpeningCtx['resolve']>;
 
-export type OpeningCells = Map<number, StructureOpeningMeta | BlockWrite>;
+type OpeningCells = Map<number, StructureOpeningMeta | BlockWrite>;
 
 type Fail = (code: string, message: string) => never;
 
@@ -26,7 +23,7 @@ const coreConflict = (
   );
 };
 
-export const reserveCore = (
+const reserveCore = (
   cells: OpeningCells,
   existing: ReadonlyMap<number, StructureOpeningMeta | BlockWrite>,
   meta: StructureOpeningMeta,
@@ -45,27 +42,21 @@ export const reserveCore = (
   }
 };
 
-interface Target {
-  readonly cells: OpeningCells;
-  readonly fail: Fail;
-  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
-  readonly carve: (x: number, y: number, z: number) => void;
-}
-
 interface TrimWrite {
   readonly pos: IntVec3;
   readonly block: BlockWrite;
 }
 
 const mergeTrim = (
-  target: Target,
+  existing: OpeningCells,
+  fail: Fail,
   cells: OpeningCells,
   meta: StructureOpeningMeta,
   trim: ReadonlyMap<number, TrimWrite>,
   writes: { pos: IntVec3; block: BlockWrite | null }[],
 ) => {
   for (const [key, write] of trim) {
-    const prev = cells.get(key) ?? target.cells.get(key);
+    const prev = cells.get(key) ?? existing.get(key);
     if (!prev) {
       cells.set(key, write.block);
       writes.push(write);
@@ -74,7 +65,7 @@ const mergeTrim = (
       stateKey(prev.state) !== stateKey(write.block.state) ||
       prev.assetAlias !== write.block.assetAlias
     ) {
-      target.fail(
+      fail(
         'structure.opening-overlap',
         `Trim conflict on ${meta.room}.${meta.wall} at ${write.pos}`,
       );
@@ -82,33 +73,63 @@ const mergeTrim = (
   }
 };
 
-export const createOpeningPlan = (target: Target) => {
+export type OpeningDelta = ReturnType<typeof stageWrites>['delta'];
+const stageWrites = (existing: OpeningCells, fail: Fail) => {
+  const added: StructureOpeningMeta[] = [];
   const cells: OpeningCells = new Map();
   const writes: { pos: IntVec3; block: BlockWrite | null }[] = [];
   const stage = (meta: StructureOpeningMeta) => {
     // A single porch can layer steps over its own floor. Compare the final
     // resolved trim at each position across distinct openings.
     const trim = new Map<number, TrimWrite>();
-    const carve: Target['carve'] = (x, y, z) => writes.push({ pos: [x, y, z], block: null });
-    const put: Target['put'] = (x, y, z, state, assetAlias) => {
+    const carve = (x: number, y: number, z: number) => writes.push({ pos: [x, y, z], block: null });
+    const put = (x: number, y: number, z: number, state: BlockState, assetAlias: string | null) => {
       const key = packVoxelKey(x, y, z);
       const write: TrimWrite = { pos: [x, y, z], block: { state, assetAlias } };
       if (cells.get(key) === meta) writes.push(write);
       else trim.set(key, write);
     };
-    const finish = () => mergeTrim(target, cells, meta, trim, writes);
+    const finish = (bayGlazingFootprint: readonly BayGlazingFootprint[]) => {
+      mergeTrim(existing, fail, cells, meta, trim, writes);
+      added.push(bayGlazingFootprint.length ? { ...meta, bayGlazingFootprint } : meta);
+    };
     return { carve, put, finish };
   };
-  const commit = () => {
-    for (const { pos, block } of writes) {
-      if (block) target.put(...pos, block.state, block.assetAlias);
-      else target.carve(...pos);
+  return {
+    cells,
+    writes,
+    added,
+    delta: {
+      reserve: (meta: StructureOpeningMeta) => reserveCore(cells, existing, meta, fail),
+      stage,
+    },
+  };
+};
+
+interface OpeningContext {
+  readonly fail: Fail;
+  readonly putVoxel: (pos: IntVec3, state: BlockState, alias: string | null) => void;
+}
+
+export const createOpeningPlan = (size: IntVec3) => {
+  const occupied: OpeningCells = new Map();
+  const committed: StructureOpeningMeta[] = [];
+  const apply = (ctx: OpeningContext, prepare: (delta: OpeningDelta) => void) => {
+    const { cells, writes, added, delta } = stageWrites(occupied, ctx.fail);
+    prepare(delta);
+    for (const { pos } of writes) {
+      const error = voxelBoundsError(size, pos);
+      if (error) ctx.fail('structure.out-of-bounds', error);
     }
-    for (const [key, value] of cells) target.cells.set(key, value);
+    for (const { pos, block } of writes)
+      ctx.putVoxel(pos, block?.state ?? AIR_STATE, block?.assetAlias ?? null);
+    for (const [key, value] of cells) occupied.set(key, value);
+    for (const meta of added) committed.push(meta);
   };
   return {
-    reserve: (meta: StructureOpeningMeta) => reserveCore(cells, target.cells, meta, target.fail),
-    stage,
-    commit,
+    get committed(): readonly StructureOpeningMeta[] {
+      return committed;
+    },
+    apply,
   };
 };

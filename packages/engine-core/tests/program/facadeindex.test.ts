@@ -1,57 +1,36 @@
-import { readPaletteState as asState } from '../../src/project/structure/block';
-import { testStructureCatalog } from '../support/look';
-import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 import assert from 'node:assert/strict';
-import type {
-  StructureOpeningMeta,
-  StructureRoomMeta,
-} from '../../src/compiler/structure/contract';
-import { stageFacadeTarget } from '../../src/compiler/structure/ops/facade';
-import { createOpeningPlan } from '../../src/compiler/structure/ops/openingPlan';
+import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
-import { runFacadeOp } from '../../src/compiler/structure/ops/jigsaw';
+import { facadeFixture } from '../support/facade';
 
-type Target = Parameters<typeof runFacadeOp>[2]['targets'][number];
-
+type Target = Parameters<ReturnType<typeof facadeFixture>['place']>[0][number];
+const hall: StructureRoomMeta = {
+  name: 'hall',
+  kind: 'hall',
+  acousticSpace: 'timber_room',
+  enclosed: true,
+  from: [0, 0, 0],
+  to: [95, 4, 6],
+};
+const at = (at: number, width = 1) =>
+  ({ kind: 'window', width, height: 1, placement: { mode: 'at', at } }) as const;
 const fixture = (count: number) => {
-  const rooms = new Map<string, StructureRoomMeta>();
-  for (let i = 0; i < count; i++) {
-    const name = String(i);
-    rooms.set(name, {
-      name,
-      kind: 'hall',
-      acousticSpace: 'timber_room',
-      enclosed: true,
-      from: [i * 8, 0, 0],
-      to: [i * 8 + 6, 4, 6],
-    });
-  }
-  const output: StructureOpeningMeta[] = [];
-  const place = (targets: Target[], ...positions: number[]) =>
-    runFacadeOp(
-      testStructureCatalog.blocks,
-      'fixture',
-      {
-        op: 'facade',
+  const { place, result } = facadeFixture(
+    Array.from({ length: count }, (_, i) => ({
+      ...hall,
+      name: String(i),
+      from: [(i % 8) * 8, 0, Math.floor(i / 8) * 8],
+      to: [(i % 8) * 8 + 6, 4, Math.floor(i / 8) * 8 + 6],
+    })),
+  );
+  return {
+    output: result.metadata,
+    place: (targets: Target[], ...positions: number[]) =>
+      place(
         targets,
-        openings: positions.map((at) => ({
-          kind: 'window',
-          width: 1,
-          height: 1,
-          placement: { mode: 'at', at },
-        })),
-      },
-      IDENTITY_FRAME,
-      rooms,
-      output,
-      () => {},
-      () => {},
-      (state) => ({ state: asState(state), assetAlias: null }),
-      (code) => {
-        throw new Error(code);
-      },
-    );
-  return { output, place };
+        positions.map((n) => at(n)),
+      ),
+  };
 };
 
 const north: Target = { room: '0', wall: 'north' };
@@ -111,49 +90,40 @@ for (const count of [32, 64]) {
 }
 
 {
-  const { output, place } = fixture(2);
-  output.push({
-    kind: 'window',
-    room: '0',
-    wall: 'north',
-    from: [1, 2, 0],
-    to: [1, 2, 0],
-  });
-  assert.throws(() => place([north], 0), /structure\.opening-overlap/);
-  place([east, other], 0);
-  assert.equal(output.length, 3);
+  const first = { ...north, room: hall.name };
+  const start = () =>
+    facadeFixture([
+      { ...hall, from: [0, 0, 1] },
+      { ...hall, name: 'short', from: [2, 0, 0], to: [4, 4, 6] },
+    ]);
+  const clean = start(),
+    retry = start();
+  const crossing = { ...east, room: 'short', wall: 'west' } as const;
+  const short = { ...crossing, wall: 'north' } as const;
+  assert.throws(
+    () => retry.place([first, { ...first, room: 'missing' }], [at(1)]),
+    /structure\.unknown-room/,
+  );
+  assert.throws(() => retry.place([first, short], [at(1)]), /structure\.facade-out-of-bounds/);
+  assert.throws(() => retry.place([first, first], [at(1)]), /structure\.opening-overlap/);
+  assert.deepEqual(retry.result, clean.result);
+  for (const run of [clean, retry]) {
+    run.place([first], [at(1)]);
+    assert.throws(() => run.place([crossing], [at(0)]), /structure\.opening-overlap/);
+    run.place([short, first], [at(0)]);
+    assert.equal(run.result.metadata.length, 3);
+  }
+  assert.deepEqual(retry.result, clean.result);
 }
 
-const hall: StructureRoomMeta = {
-  name: 'hall',
-  kind: 'hall',
-  acousticSpace: 'timber_room',
-  enclosed: true,
-  from: [0, 0, 0],
-  to: [95, 4, 6],
+const stage = (...specs: ReturnType<typeof at>[]) => {
+  const { place, result } = facadeFixture([hall]);
+  place([{ ...north, room: hall.name }], specs);
+  return result.metadata;
 };
-const fail = (code: string, message: string): never => {
-  throw new Error(code + ' ' + message);
-};
-const target = {
-  room: hall,
-  wall: 'north',
-  localWall: 'north',
-  mirrored: false,
-  reverse: false,
-  ownerPath: 'fixture',
-  blocks: testStructureCatalog.blocks,
-  fail,
-  resolve: (state: string) => ({ state: asState(state), assetAlias: null }),
-} as const;
 {
-  let writes = 0;
   let generated = 0;
-  const cells = new Map();
-  const write = () => {
-    writes++;
-  };
-  const plan = createOpeningPlan({ cells, fail, put: write, carve: write });
+  const { place, result } = facadeFixture([hall]);
   const repeat = {
     kind: 'window',
     width: 1,
@@ -166,26 +136,18 @@ const target = {
   } as const;
   assert.throws(
     () =>
-      stageFacadeTarget(
-        target,
+      place(
+        [{ ...north, room: hall.name }],
         Array.from({ length: 1000 }, () => repeat),
-        plan,
       ),
     /opening-overlap .* at 1,2,0/,
   );
   assert.equal(generated, 2);
-  assert.equal(writes, 0);
-  assert.equal(cells.size, 0);
+  assert.deepEqual(result, { metadata: [], writes: [] });
+  place([{ ...north, room: hall.name }], [at(0)]);
+  assert.equal(result.metadata.length, 1);
 }
 {
-  const at = (at: number, width: number) =>
-    ({ kind: 'window', width, height: 1, placement: { mode: 'at', at } }) as const;
-  const stage = (...specs: ReturnType<typeof at>[]) =>
-    stageFacadeTarget(
-      target,
-      specs,
-      createOpeningPlan({ cells: new Map(), fail, put: () => {}, carve: () => {} }),
-    );
   assert.throws(() => stage(at(0, 3), at(2, 2)), /opening-overlap .* at 3,2,0/);
   assert.throws(() => stage(at(8, 1), at(8, 1), at(1, 1), at(1, 1)), /opening-overlap .* at 2,2,0/);
   assert.deepEqual(
