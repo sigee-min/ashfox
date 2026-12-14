@@ -357,8 +357,18 @@ function appendAtlasEntry(dst: AtlasBatchDraft, entry: AtlasTileEntry, rect: Atl
   if (!entry.repeat) return;
   // Preserve tile order and the merged run until export needs non-repeating atlas UVs.
   const start = dst.indices.length / 6;
-  appendPackedBatch(dst, readableMeshBatch(entry.repeat), { u0: 0, v0: 0, uSpan: 1, vSpan: 1 });
-  (dst.repeats ??= []).push({ start, end: dst.indices.length / 6, rect });
+  const src = readableMeshBatch(entry.repeat);
+  const localUvs = Array.from(src.uvs);
+  // Opposite corners span both axes even on rotated faces. Fit the covered
+  // tiles into one slot while retaining partial bands on the other axis.
+  const uvs = localUvs.map((value, i) => {
+    const opposite = localUvs[i ^ 4]!;
+    const first = Math.floor(Math.min(value, opposite));
+    const last = Math.ceil(Math.max(value, opposite));
+    return (value - first) / Math.max(1, last - first);
+  });
+  appendPackedBatch(dst, { ...src, uvs }, rect);
+  (dst.repeats ??= []).push({ start, end: dst.indices.length / 6, rect, localUvs });
 }
 
 const buildAtlasBatches = (

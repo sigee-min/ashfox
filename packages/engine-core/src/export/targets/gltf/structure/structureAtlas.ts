@@ -351,9 +351,11 @@ function resolveAtlasRepeats(
   if (!repeats) return batch;
   const dst = createMeshBatchBuffers();
   let cursor = 0;
-  for (const { start, end, rect } of repeats) {
+  const uvs = Float64Array.from(batch.uvs);
+  for (const { start, end, rect, localUvs } of repeats) {
+    uvs.set(localUvs, start * 8);
     appendDemotedFullBatch(dst, batch, undefined, cursor, start);
-    appendDemotedFullBatch(dst, batch, rect, start, end);
+    appendDemotedFullBatch(dst, { ...batch, uvs }, rect, start, end);
     cursor = end;
   }
   appendDemotedFullBatch(dst, batch, undefined, cursor);
