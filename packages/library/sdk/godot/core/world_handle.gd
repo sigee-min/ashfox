@@ -57,10 +57,7 @@ class AshfoxWorldHandle:
 	var _water_grid_y: PackedFloat32Array = PackedFloat32Array()
 	var _water_grid_w: int = 0
 	var _has_water_grid: bool = false
-	var _uw_fog_saved: bool = false
-	var _saved_fog_enabled: bool = false
-	var _saved_fog_color: Color = Color.WHITE
-	var _saved_fog_density: float = 0.0012
+	var _underwater_mix := 0.0
 
 	func _init(data: Dictionary, dir_path: String, parent_node: AshfoxRuntime) -> void:
 		_runtime = parent_node

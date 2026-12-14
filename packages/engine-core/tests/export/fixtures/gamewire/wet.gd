@@ -347,6 +347,7 @@ func _run() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://wet.json"))
 	var runtime := AshfoxRuntime.new()
 	root.add_child(runtime)
+	preload("res://lighting.gd").run(runtime, data, check)
 	verify_grades(runtime, data)
 	verify_integer_bins(runtime, data)
 	verify_points(runtime, data)

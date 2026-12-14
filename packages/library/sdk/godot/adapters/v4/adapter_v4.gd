@@ -345,32 +345,14 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("sub_zones_y", info["y"])
 
 	func _apply_underwater_fog(uw: float) -> void:
-		if _world_env == null or _world_env.environment == null:
+		var mix := uw if uw > 0.01 else 0.0
+		if mix == _underwater_mix:
 			return
-		var env := _world_env.environment
-		if uw > 0.01:
-			if not _uw_fog_saved:
-				_saved_fog_enabled = env.fog_enabled
-				_saved_fog_color = env.fog_light_color
-				_saved_fog_density = env.fog_density
-				_uw_fog_saved = true
-			env.fog_enabled = true
-			env.fog_light_color = _saved_fog_color.lerp(ASHFOX_UW_TINT_COLOR, uw)
-			env.fog_density = lerpf(_saved_fog_density, 0.055, uw)
-		elif _uw_fog_saved:
-			env.fog_enabled = _saved_fog_enabled
-			env.fog_light_color = _saved_fog_color
-			env.fog_density = _saved_fog_density
-			_uw_fog_saved = false
+		_underwater_mix = mix
+		if _world_env != null and _world_env.environment != null:
+			_bind_fog(_world_env.environment, mix)
 
 # @ashfox:terrain
-
-	func _restore_water_fog() -> void:
-		if _uw_fog_saved and _world_env != null and _world_env.environment != null:
-			_world_env.environment.fog_enabled = _saved_fog_enabled
-			_world_env.environment.fog_light_color = _saved_fog_color
-			_world_env.environment.fog_density = _saved_fog_density
-			_uw_fog_saved = false
 # @ashfox:adapter-world-end
 
 # @ashfox:adapter-actor-start

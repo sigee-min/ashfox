@@ -255,7 +255,7 @@
 			_ambience.dispose()
 			_ambience = null
 		life_models.clear()
-		_restore_water_fog()
+		_apply_underwater_fog(0.0)
 		_detach_ssr()
 		_release_world_materials()
 		for c in _bound_crowds.duplicate():
