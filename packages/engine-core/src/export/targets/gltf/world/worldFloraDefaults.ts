@@ -4,22 +4,18 @@ import {
   WORLD_FLORA_SOURCES,
   type FloraCellId,
 } from '../../../../project/directory/worldFlora';
-import {
-  createSpriteLookupCache,
-  type compileDirectorySprite,
-} from '../../../../compiler/directory/sprite';
-import type { SpriteSourceUnit } from '../../../../project/sprite/source';
+import { createSpriteWorkspaceCache } from '../../../../compiler/directory/cache';
+import type { compileWorkspaceSprite } from '../../../../compiler/directory/spriteProducts';
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import { createLazyValue } from '../../../../lazy';
 
 export const createDefaultFloraSprites = (
-  compile: typeof compileDirectorySprite,
+  compile: typeof compileWorkspaceSprite,
 ): ReadonlyMap<FloraCellId, () => SpriteProduct> => {
   const files = createLazyValue(() => standardFloraFiles(readEmbeddedSource));
-  const parsed = new Map<string, SpriteSourceUnit>();
-  const cache = createSpriteLookupCache();
+  const cache = createSpriteWorkspaceCache();
   const compileDefault = (path: string): SpriteProduct => {
-    const { result } = compile(files(), path, parsed, cache);
+    const { result } = compile(files(), path, cache);
     if (!result.ok) {
       throw new Error(
         `Failed to compile flora sprite ${path}: ${result.diagnostics[0]?.actual ?? 'invalid sprite'}`,

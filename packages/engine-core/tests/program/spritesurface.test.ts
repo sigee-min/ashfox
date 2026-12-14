@@ -9,12 +9,8 @@ import {
   readSpriteDocument,
   SpriteInputError,
 } from '../../src/index';
-import type { SpriteSourceUnit } from '../../src/project/sprite/source';
-import {
-  compileDirectorySprite,
-  compileExportedModuleTile,
-  createSpriteLookupCache,
-} from '../../src/compiler/directory/sprite';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
+import { compileExportedModuleTile } from '../../src/compiler/directory/sprite';
 import { buildRampLut, sampleRampLut } from '../../src/compiler/sprite/ramp';
 import { grainDelta } from '../../src/compiler/sprite/shade';
 import { DISABLED_GRAIN } from '../../src/project/sprite/contract';
@@ -105,24 +101,24 @@ sprite broken {
       },
     ],
   ]);
-  const parsed = new Map<string, SpriteSourceUnit>();
-  const cache = createSpriteLookupCache();
+  const cache = createSpriteWorkspaceCache();
   const buildTile = (id: string) =>
-    compileExportedModuleTile(files, 'blocks.ashfox', id, parsed, cache);
-  const first = compileDirectorySprite(files, 'orb.ashfox', parsed, cache);
+    compileExportedModuleTile(files, 'blocks.ashfox', id, cache.spriteUnits, cache);
+  const first = compileWorkspaceSprite(files, 'orb.ashfox', cache);
   assert.ok(first.result.ok);
   assert.deepEqual(first.paths, ['blocks.ashfox', 'orb.ashfox']);
-  const blocks = parsed.get('blocks.ashfox');
+  const blocks = cache.spriteUnits.get('blocks.ashfox');
   assert.ok(blocks);
   assert.deepEqual(buildTile('slab').product.png, tile.product.png);
-  assert.equal(parsed.get('blocks.ashfox'), blocks);
+  assert.equal(cache.spriteUnits.get('blocks.ashfox'), blocks);
   assert.throws(() => buildTile('absent'), /Missing exported tile "absent" in blocks\.ashfox/);
 
-  const failed = compileDirectorySprite(files, 'broken.ashfox', parsed, cache);
+  const failed = compileWorkspaceSprite(files, 'broken.ashfox', cache);
   assert.ok(!failed.result.ok);
   assert.equal(failed.result.diagnostics[0]!.actual, 'Missing or ignored source: missing.ashfox');
   assert.deepEqual(failed.paths, ['blocks.ashfox']);
-  const again = compileDirectorySprite(files, 'orb.ashfox', parsed, cache);
+  cache.spriteProducts.clear();
+  const again = compileWorkspaceSprite(files, 'orb.ashfox', cache);
   assert.ok(again.result.ok);
   assert.deepEqual(again.paths, first.paths);
   assert.deepEqual(again.result.products[0]!.png, first.result.products[0]!.png);
@@ -207,17 +203,20 @@ sprite ${id} {
   );
   assert.deepEqual(copies.sort(), ['blade', 'leaf']);
   assert.deepEqual(hashes, ['blade', 'leaf']);
-  const cache = createSpriteLookupCache();
-  const parsed = new Map<string, SpriteSourceUnit>();
+  const cache = createSpriteWorkspaceCache();
   for (const id of ids) {
     const entry = `${folder}/${id}.ashfox`;
-    const cached = compileDirectorySprite(files, entry, parsed, cache).result;
+    const cached = compileWorkspaceSprite(files, entry, cache).result;
     assert.ok(cached.ok);
     const pixels = cached.products[0]!.raster.rgba.copy();
     assert.deepEqual(result.floraSprites.get(id)!.raster.rgba.copy(), pixels);
     const uncached = countSymbolHashes(
       path,
-      () => compileDirectorySprite(files, entry, parsed).result,
+      () =>
+        compileWorkspaceSprite(files, entry, {
+          ...createSpriteWorkspaceCache(),
+          spriteUnits: cache.spriteUnits,
+        }).result,
     );
     assert.deepEqual(uncached.hashes, ['blade', 'leaf']);
     assert.ok(uncached.result.ok);

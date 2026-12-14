@@ -32,3 +32,8 @@ export const resolveWorkspaceSprite = (
     },
   };
 };
+
+export const compileWorkspaceSprite = (...args: Parameters<typeof resolveWorkspaceSprite>) => {
+  const prepared = resolveWorkspaceSprite(...args);
+  return { result: prepared.ok ? prepared.compile() : prepared.result, paths: prepared.paths };
+};

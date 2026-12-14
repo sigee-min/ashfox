@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
-import { resolveWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
+import {
+  compileWorkspaceSprite,
+  resolveWorkspaceSprite,
+} from '../../src/compiler/directory/spriteProducts';
 import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
-import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
 import { compileDirectoryWorkspace } from '../../src/compiler/directory/compile';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { prepareDirectoryWorld } from '../support/directoryworld';
@@ -137,10 +139,10 @@ sprite short_grass {
 }`,
     },
   ];
-  const expected = compileDirectorySprite(
+  const expected = compileWorkspaceSprite(
     new Map(inputs.map((file) => [file.path, file])),
     grassPath,
-    new Map(),
+    createSpriteWorkspaceCache(),
   );
   assert.ok(expected.result.ok);
   assert.deepEqual(expected.paths, [grassModule, grassPath]);

@@ -23,7 +23,7 @@ import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import type { AshfoxSettingsOverride } from '../../settings';
-import { resolveWorkspaceSprite } from './spriteProducts';
+import { compileWorkspaceSprite } from './spriteProducts';
 import { createSpriteWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
 import type { ModelCompileProduct } from './models';
@@ -171,8 +171,7 @@ const compileSpriteDomain = (
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome => {
   const cache = ctx.cache ?? createSpriteWorkspaceCache();
-  const prepared = resolveWorkspaceSprite(ctx.filesByPath, entry.path, cache);
-  const result = prepared.ok ? prepared.compile() : prepared.result;
+  const { result, paths } = compileWorkspaceSprite(ctx.filesByPath, entry.path, cache);
   if (!result.ok) {
     return {
       ok: false,
@@ -187,7 +186,7 @@ const compileSpriteDomain = (
     outputs: unit.outputs,
     previews: unit.previews,
     resolveHooks: true,
-    nonModelPaths: prepared.paths,
+    nonModelPaths: paths,
     toProduct: (selector, sourcePath, declarations, hooks) => ({
       kind: 'sprite',
       entry: selector,

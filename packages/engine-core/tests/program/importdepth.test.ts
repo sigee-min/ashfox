@@ -1,7 +1,8 @@
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
 import assert from 'node:assert/strict';
 import { SourceInputError } from '../../src/project/source/failure';
 import { prepareDirectorySound } from '../../src/compiler/directory/sound';
-import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { compileDirectoryVfx } from '../../src/compiler/directory/vfx';
 import type { DirectoryFile } from '../../src/project/directory/contract';
@@ -32,7 +33,7 @@ const diamond = (length: number, sharedFirst: boolean, tail: number): Files => {
 const walkers = {
   sound: (files: Files) => prepareDirectorySound(files, entry),
   sprite: (files: Files) => {
-    const { result } = compileDirectorySprite(files, entry, new Map());
+    const { result } = compileWorkspaceSprite(files, entry, createSpriteWorkspaceCache());
     if (!result.ok) throw new SourceInputError(result.diagnostics[0]!);
   },
   structure: (files: Files) => compileDirectoryStructure(files, entry, () => assert.fail(), []),

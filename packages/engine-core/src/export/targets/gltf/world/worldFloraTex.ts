@@ -15,7 +15,7 @@ import {
 import { createLazyValue } from '../../../../lazy';
 import { encodeCanonicalPng } from '../../../../textures/textureRecipe/png';
 import { sealCanonicalRgba } from '../../../../textures/textureRecipe/raster';
-import { compileDirectorySprite } from '../../../../compiler/directory/sprite';
+import { compileWorkspaceSprite } from '../../../../compiler/directory/spriteProducts';
 import { createDefaultFloraSprites } from './worldFloraDefaults';
 import type { WorldAtlasPng } from './atlasPng';
 
@@ -66,7 +66,7 @@ const packFloraAtlasPng = (catalog: ReadonlyMap<FloraCellId, FloraEntry>): Uint8
   );
 };
 
-export const createFloraAtlasBuilder = (compile: typeof compileDirectorySprite) => {
+export const createFloraAtlasBuilder = (compile: typeof compileWorkspaceSprite) => {
   const defaults = createDefaultFloraSprites(compile);
   const getDefaultAtlas = createLazyValue<WorldAtlasPng>(() => ({
     bytes: packFloraAtlasPng(defaults),
@@ -81,7 +81,7 @@ export const createFloraAtlasBuilder = (compile: typeof compileDirectorySprite) 
 };
 
 /** Deterministic 512x512 RGBA native 64x64 SDF ground flora atlas (`chunks/textures/flora_base.png`). */
-export const buildFloraAtlasPng = createFloraAtlasBuilder(compileDirectorySprite);
+export const buildFloraAtlasPng = createFloraAtlasBuilder(compileWorkspaceSprite);
 
 const UV_EPS = 0.125 / FLORA_ATLAS_PX;
 
