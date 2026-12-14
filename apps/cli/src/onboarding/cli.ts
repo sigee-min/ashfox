@@ -53,6 +53,15 @@ export const formatCliResult = (
 const emit = (command: string, value: unknown, json: boolean, human: string): void => {
   process.stdout.write(json ? formatCliResult(command, true, value) : human);
 };
+const commandPath = (file: string): string => {
+  if (/^[a-zA-Z0-9_./:-]+$/u.test(file)) return file;
+  // PowerShell doubles an apostrophe in a literal. POSIX shells close and reopen the literal.
+  const literal =
+    process.platform === 'win32'
+      ? file.replace(/['\u2018-\u201b]/gu, '$&$&')
+      : file.replaceAll("'", "'\\''");
+  return `'${literal}'`;
+};
 const init = (folder: string, json: boolean): void => {
   const target = path.resolve(folder);
   const parent = path.dirname(target);
@@ -82,7 +91,7 @@ const init = (folder: string, json: boolean): void => {
     'init',
     { directory: target, files: Object.keys(ASHFOX_STARTER), version: cliVersion },
     json,
-    `Created asset project in ${folder}\nSources: assets/ · Generated output: build/\nBuild: ashfox build ${folder}/.ashfoxworkspace.mjs --json\nIntegration: node ${folder}/assets.mjs\n`,
+    `Created asset project in ${folder}\nSources: assets/ · Generated output: build/\nBuild: ashfox build ${commandPath(`${folder}/.ashfoxworkspace.mjs`)} --json\nIntegration: node ${commandPath(`${folder}/assets.mjs`)}\n`,
   );
 };
 const SOUND_CAPABILITIES = {

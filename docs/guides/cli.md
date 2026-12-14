@@ -45,6 +45,8 @@ Its parent must exist. Existing folders (even empty ones), files, and symlinks a
 refused; no existing project is merged or rewritten. It does not install npm
 packages or contact the network. A write failure
 removes the new partial folder. `init --json` reports the directory and files.
+For a folder such as `My Game`, copy the printed Build and Integration commands
+with the quotes around each path.
 First-run commands print readable errors to stderr; `doctor` and `init` with
 `--json` use the project response envelope on stdout, including failures.
 

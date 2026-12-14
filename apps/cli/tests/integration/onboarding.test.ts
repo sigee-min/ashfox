@@ -263,6 +263,10 @@ const main = async (): Promise<void> => {
   for (const target of ['empty', 'file', 'link']) assert.equal(run('init', target).status, 2);
   assert.equal(fs.readFileSync(path.join(temp, 'file'), 'utf8'), 'preserve');
   assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
+  const plain = run('init', 'my-game');
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /^Build: ashfox build my-game\/\.ashfoxworkspace\.mjs --json$/m);
+  assert.match(plain.stdout, /^Integration: node my-game\/assets\.mjs$/m);
   assert.equal(run('init', 'my assets').status, 0);
   assert.equal(run('build', 'my assets/assets/sprites/wayfinder_dial.ashfox', '--json').status, 0);
   for (const args of [

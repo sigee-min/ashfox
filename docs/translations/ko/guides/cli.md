@@ -24,7 +24,7 @@
 
 {{source-code:0}}
 
-CLI를 설치한 저장소에서 실행합니다. `init`은 새 폴더에 표준 `assets/{models,sprites,sounds,structures,module}/` 원본, `.ashfoxworkspace.mjs`, 게임 어댑터 `assets.mjs`, 루트 `build/`를 제외하는 `.gitignore`, 원본을 LF로 유지하는 `.gitattributes`를 만듭니다. 컴파일러는 해시와 파싱 전에 CRLF·CR 줄 끝을 LF로 읽으므로 Windows와 Unix 체크아웃이 같은 해시를 만듭니다. 상대 import는 모든 OS에서 디스크 파일 이름의 대소문자와 정확히 같아야 합니다. 부모 폴더는 있어야 합니다. 빈 폴더를 포함한 기존 폴더·파일·심볼릭 링크를 거부하며 기존 프로젝트를 병합·수정하지 않습니다. npm 패키지를 설치하거나 네트워크에 접속하지 않습니다. 쓰기 실패 시 새 불완전 폴더를 제거합니다. `init --json`은 디렉터리와 파일 목록을 보고합니다. 기본 오류는 stderr의 읽기 쉬운 문장이고 `doctor`·`init --json`의 성공·실패는 stdout의 프로젝트 응답 형식입니다.
+CLI를 설치한 저장소에서 실행합니다. `init`은 새 폴더에 표준 `assets/{models,sprites,sounds,structures,module}/` 원본, `.ashfoxworkspace.mjs`, 게임 어댑터 `assets.mjs`, 루트 `build/`를 제외하는 `.gitignore`, 원본을 LF로 유지하는 `.gitattributes`를 만듭니다. 컴파일러는 해시와 파싱 전에 CRLF·CR 줄 끝을 LF로 읽으므로 Windows와 Unix 체크아웃이 같은 해시를 만듭니다. 상대 import는 모든 OS에서 디스크 파일 이름의 대소문자와 정확히 같아야 합니다. 부모 폴더는 있어야 합니다. 빈 폴더를 포함한 기존 폴더·파일·심볼릭 링크를 거부하며 기존 프로젝트를 병합·수정하지 않습니다. npm 패키지를 설치하거나 네트워크에 접속하지 않습니다. 쓰기 실패 시 새 불완전 폴더를 제거합니다. `init --json`은 디렉터리와 파일 목록을 보고합니다. `My Game`처럼 폴더 이름에 공백이 있으면 출력된 Build·Integration 명령의 경로를 따옴표와 함께 복사하세요. 기본 오류는 stderr의 읽기 쉬운 문장이고 `doctor`·`init --json`의 성공·실패는 stdout의 프로젝트 응답 형식입니다.
 
 `doctor`는 CLI·Node 버전, 내장 OGG 지원 상태, Chrome 실행 가능 여부를 보고합니다. 선택 도구 누락은 실패 종료가 아닙니다. `doctor --json`도 프로젝트 파일을 만들지 않습니다. 환경 검사이므로 실제 파이프라인은 캡처·OGG 빌드로 검증하세요. 명시한 실행 경로가 자동 탐색보다 우선합니다.
 

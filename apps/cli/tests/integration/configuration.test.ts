@@ -6,7 +6,8 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 const cli = path.join(__dirname, '../../dist/ashfox.cjs');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-config-'));
-const root = path.join(temp, 'game');
+const folder = "Mira's Game – Jo’s Edition";
+const root = path.join(temp, folder);
 const run = (...args: string[]) => {
   const result = spawnSync(process.execPath, [cli, ...args, '--json'], {
     encoding: 'utf8',
@@ -16,26 +17,51 @@ const run = (...args: string[]) => {
   return { status: result.status, report: JSON.parse(String(result.stdout)) };
 };
 try {
-  assert.equal(run('init', root).status, 0);
+  const created = spawnSync(process.execPath, [cli, 'init', folder], {
+    cwd: temp,
+    encoding: 'utf8',
+  });
+  assert.equal(created.status, 0, created.stderr);
+  // Supply the same project-local CLI that the installed starter adapter looks up.
+  const scope = path.join(root, 'node_modules/@ashfox');
+  fs.mkdirSync(scope, { recursive: true });
+  fs.symlinkSync(path.resolve(__dirname, '../..'), path.join(scope, 'cli'), 'junction');
+  const runHint = (label: string) => {
+    const line = created.stdout.split('\n').find((entry) => entry.startsWith(label));
+    assert.ok(line, created.stdout);
+    const command = line.slice(label.length);
+    const windows = process.platform === 'win32';
+    const args = windows
+      ? [
+          '-NoProfile',
+          '-Command',
+          '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ' +
+            `function ashfox { node $env:ASHFOX_TEST_CLI @args }; ${command}; exit $LASTEXITCODE`,
+        ]
+      : ['-c', `ashfox() { node "$ASHFOX_TEST_CLI" "$@"; }; ${command}`];
+    const result = spawnSync(windows ? 'powershell.exe' : '/bin/sh', args, {
+      cwd: temp,
+      encoding: 'utf8',
+      timeout: 60000,
+      env: { ...process.env, ASHFOX_TEST_CLI: cli },
+    });
+    assert.equal(result.status, 0, result.error?.message ?? result.stderr + result.stdout);
+    return JSON.parse(result.stdout);
+  };
   const file = path.join(root, '.ashfoxworkspace.mjs');
   const initial = fs.readFileSync(file, 'utf8');
-  const first = run('build', file);
-  assert.equal(first.status, 0, JSON.stringify(first.report));
-  assert.equal(first.report.result.exports.length, 5);
+  const first = runHint('Build: ');
+  assert.equal(first.result.exports.length, 5);
   assert.ok(
-    first.report.result.exports.every((item: { directory: string }) =>
+    first.result.exports.every((item: { directory: string }) =>
       item.directory.startsWith(path.join(fs.realpathSync(root), 'build')),
     ),
   );
   const second = run('build', file);
-  assert.equal(second.report.result.bundleHash, first.report.result.bundleHash);
+  assert.equal(second.report.result.bundleHash, first.result.bundleHash);
   assert.equal(run('check', path.join(root, 'assets/sprites/wayfinder_dial.ashfox')).status, 0);
-  const adapted = spawnSync(process.execPath, [path.join(root, 'assets.mjs'), cli], {
-    encoding: 'utf8',
-    timeout: 60000,
-  });
-  assert.equal(adapted.status, 0, adapted.stderr);
-  assert.equal(JSON.parse(String(adapted.stdout)).bundleHash, first.report.result.bundleHash);
+  const adapted = runHint('Integration: ');
+  assert.equal(adapted.bundleHash, first.result.bundleHash);
   const consumer = spawnSync(
     process.execPath,
     [
@@ -110,7 +136,7 @@ try {
   fs.unlinkSync(file);
   fs.writeFileSync(file, initial);
   fs.rmSync(path.join(root, 'build'), { recursive: true });
-  assert.equal(run('build', file).report.result.bundleHash, first.report.result.bundleHash);
+  assert.equal(run('build', file).report.result.bundleHash, first.result.bundleHash);
   console.log(
     'Executable workspace: grouped starter, adapter, clean rebuild, invalid config and ambiguity pass',
   );
