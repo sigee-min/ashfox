@@ -1,5 +1,6 @@
 ashfox 1
 module potion {
+  import "std/sprite/ui/badges" as badges;
   export material bottle_glass {
     ramp { mode = auto; base = #689dc2; preset = gem; }
   }
@@ -33,6 +34,6 @@ module potion {
   export mask droplet_core {
     width = 32px;
     height = 32px;
-    badge drop_shape { variant = drop; cx = 16px; cy = 16px; rx = 12px; ry = 14px; }
+    badge drop_shape { variant = badges.drop_shape.variant; cx = badges.drop_shape.cx; cy = badges.drop_shape.cy; rx = badges.drop_shape.rx; ry = badges.drop_shape.ry; }
   }
 }

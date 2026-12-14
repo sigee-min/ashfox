@@ -237,7 +237,7 @@ const resolveDesignReference = (
   expression: ProgramExpr,
 ): ProgramExpr | null => {
   const name = referenceName(expression);
-  if (name === null || !name.includes('.')) return null;
+  if (name === null || name.indexOf('.') < 0) return null;
   const target = lookupDesignField(state, file, name, expression.span);
   if (target === null) return null;
   const value = evaluateDesignField(state, target.owner, target.field);

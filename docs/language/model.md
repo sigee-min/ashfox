@@ -135,6 +135,8 @@ Declare motion purpose with `purpose = collapse;` for held falls that require gr
 
 Set `role = seat;` on a rig anchor to request a cabin clearance check. A `SeatMount` socket declares its own clearance target.
 
+A model can document a gate exception with `waive ground_contact = "Suspended display";` in the model body. Use a known model gate once and give a nonempty reason. The audit retains the measured result and reason. Only the named gate stops blocking delivery. The score and required threshold still apply.
+
 ## 3. Geometry and surfaces
 
 ### Components and geometry

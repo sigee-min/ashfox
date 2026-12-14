@@ -1,6 +1,7 @@
 ashfox 1
 module orchard_automaton_finish{
 import "std/model/face/expressions" as lids;
+import "std/core/material/finish" as finish;
 import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_trim};
 export surface hero_paint{
  material=opaque;
@@ -23,17 +24,17 @@ export surface hero_paint{
    rect ring{x=1px;y=1px;width=4px;height=4px;mirror=x;fill=amber;}
    rect lens{x=2px;y=2px;width=2px;height=2px;mirror=x;fill=light;}
   }
-  chart boot:enamel_shade{paint_key=hero_paint_4a7637d4885d__boot; roughness = 0.56; metallic = 0.04; roughness_variation = 0.1; normal_strength = 0.24; }
+  chart boot:finish.shaded_leather{paint_key=hero_paint_4a7637d4885d__boot;fill=shade;}
   chart shin:polished_trim{paint_key=hero_paint_4a7637d4885d__shin;}
-  chart belt:enamel_ink{paint_key=hero_paint_4a7637d4885d__belt; roughness = 0.56; metallic = 0.04; roughness_variation = 0.1; normal_strength = 0.24; }
-  chart tunic:enamel_coat{paint_key=hero_paint_4a7637d4885d__tunic; roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
+  chart belt:finish.shaded_leather{paint_key=hero_paint_4a7637d4885d__belt;fill=ink;}
+  chart tunic:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__tunic;fill=coat;grain=clustered;}
   chart collar:polished_trim{paint_key=hero_paint_4a7637d4885d__collar;}
   chart bib:enamel_light{paint_key=hero_paint_4a7637d4885d__bib;}
   chart heart:enamel_signal{paint_key=hero_paint_4a7637d4885d__heart;}
   chart hamper:enamel_shade{paint_key=hero_paint_4a7637d4885d__hamper;}
   chart band:polished_trim{paint_key=hero_paint_4a7637d4885d__band;}
   chart apple:enamel_signal{paint_key=hero_paint_4a7637d4885d__apple;}
-  chart hood:enamel_coat{paint_key=hero_paint_4a7637d4885d__hood; roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
+  chart hood:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__hood;fill=coat;grain=clustered;}
   chart gaze flat{paint_key=hero_paint_4a7637d4885d__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
   chart lowered flat {paint_key=hero_paint_4a7637d4885d__lowered;
     fill = ink;
@@ -69,7 +70,7 @@ export surface hero_paint{
   chart fang:polished_trim{paint_key=hero_paint_4a7637d4885d__fang;}
   chart thumb:polished_trim{paint_key=hero_paint_4a7637d4885d__thumb;}
   chart cuff:polished_trim{paint_key=hero_paint_4a7637d4885d__cuff;}
-  chart arm:enamel_shade{paint_key=hero_paint_4a7637d4885d__arm; roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
+  chart arm:finish.shaded_cloth{paint_key=hero_paint_4a7637d4885d__arm;fill=shade;}
   chart mitt:enamel_coat{paint_key=hero_paint_4a7637d4885d__mitt;}
   tone painterly;
   grain soft{seed=43;}

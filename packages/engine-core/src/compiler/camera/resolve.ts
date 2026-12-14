@@ -108,8 +108,8 @@ export const createCameraResolver = (
     resolveRecord('world_spawn', label, value, 0, file);
     presets.set(label, id);
   }
-  const rules = unit.designs.get('ViewKinds');
-  if (!rules) failDecl(file, 'Missing camera ViewKinds design');
+  const [rules] = unit.designs.values();
+  if (!rules || unit.designs.size !== 1) failDecl(file, 'Expected one camera view-kind design');
   const defaults = readRules(rules, file, new Set(presets.keys()));
   return {
     resolve: (kind, lookEv, overrides = {}, owner = file) => {

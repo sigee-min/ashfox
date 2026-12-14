@@ -101,6 +101,8 @@ const lowerGeometryStage = (
 const collectAuthoringTelemetry = (
   plans: Parameters<typeof lowerIndexedAssetGeometry>[1],
   ir: InstantiatedAssetIr,
+  unit: WorkspaceEntryCompilation['closure']['root']['unit'],
+  motionPurposes: AssetAuthoringTelemetry['motionPurposes'],
 ): AssetAuthoringTelemetry => {
   const textureTelemetry: Record<string, TextureAuthoringTelemetry> = Object.create(null);
   for (const plan of plans) {
@@ -130,6 +132,8 @@ const collectAuthoringTelemetry = (
     ...jointBinding(b),
   }));
   return {
+    ...(unit.kind === 'asset' && unit.waivers && { waivers: unit.waivers }),
+    motionPurposes,
     textures: textureTelemetry,
     rigContract: ir.rig.name,
     sockets: ir.connections.map((c) => ({
@@ -196,14 +200,13 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     closure.root.unit.kind === 'asset' && closure.root.unit.traits.face === true,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
-  return {
-    ok: true,
-    model: finalized.model,
-    telemetry: {
-      ...collectAuthoringTelemetry(textures.plans, instantiated.ir),
-      motionPurposes: rig.motionPurposes,
-    },
-  };
+  const telemetry = collectAuthoringTelemetry(
+    textures.plans,
+    instantiated.ir,
+    closure.root.unit,
+    rig.motionPurposes,
+  );
+  return { ok: true, model: finalized.model, telemetry };
 };
 
 const buildIdentity = (

@@ -359,6 +359,7 @@ interface AssetModuleUnit {
 }
 
 interface AssetRootUnit {
+  readonly waivers?: import('../../../../../library/sdk/language/audit').AuditWaivers;
   readonly kind: 'asset';
   readonly id: string;
   readonly imports: readonly AssetImportDecl[];

@@ -89,9 +89,7 @@ export const lowerCurveSpec = (
   curve: AssetCurveDecl,
 ): CurveSpec => {
   if (curve.name === 'catmullrom') return freeze({ kind: 'smooth' as CurveKind });
-  const kind = (CURVE_KINDS as readonly string[]).includes(curve.name)
-    ? (curve.name as CurveKind)
-    : 'linear';
+  const kind = CURVE_KINDS.find((candidate) => candidate === curve.name) ?? 'linear';
   const params: number[] = [];
   for (const arg of curve.args) {
     const val = evalScalar(context, state, arg, 'ratio');

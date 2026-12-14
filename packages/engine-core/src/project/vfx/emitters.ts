@@ -1,3 +1,4 @@
+import { SLASH_ARC, VFX_PRIMITIVES } from '../../../../library/sdk/language/vfx';
 import type { Vec3 } from '../../model/identity';
 import type {
   VfxBlendMode,
@@ -39,7 +40,7 @@ const readSlashArc = (
     failVfx(file, crossed.span, 'true | false', crossed.kind);
   }
   return {
-    kind: 'slash_arc',
+    kind: SLASH_ARC,
     innerRadius,
     outerRadius,
     thetaStartDeg,
@@ -149,7 +150,7 @@ const readDomePrim = (
   };
 };
 
-export const VFX_PRIMITIVES = ['slash_arc', 'ribbon', 'ring', 'beam', 'dome'] as const;
+export { VFX_PRIMITIVES };
 
 export const readVfxPrimitive = (
   kindName: (typeof VFX_PRIMITIVES)[number],
@@ -157,7 +158,7 @@ export const readVfxPrimitive = (
   file: string,
   env?: VfxParamEnv,
 ): VfxPrimitiveSpec => {
-  if (kindName === 'slash_arc') return readSlashArc(props, file, env);
+  if (kindName === SLASH_ARC) return readSlashArc(props, file, env);
   if (kindName === 'ring') return readRingPrim(props, file, env);
   if (kindName === 'beam') return readBeamPrim(props, file, env);
   if (kindName === 'ribbon') return readRibbonPrim(props, file, env);

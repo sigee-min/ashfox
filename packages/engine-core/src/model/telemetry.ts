@@ -57,6 +57,7 @@ export interface GripFrameTelemetry {
 }
 
 export interface AssetAuthoringTelemetry {
+  readonly waivers?: import('../../../library/sdk/language/audit').AuditWaivers;
   readonly motionPurposes?: Readonly<Record<string, import('./motion').MotionPurpose>>;
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
   readonly armor?: boolean;

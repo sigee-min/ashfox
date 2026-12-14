@@ -258,7 +258,6 @@ const solidBoxBoundsFromProps = (
 
 interface ParentSolid {
   readonly node: InstantiatedGeometryNode;
-  readonly preferred: boolean;
   bounds: ParentSolidBounds | null;
 }
 
@@ -274,10 +273,8 @@ const indexParentSolids = (
     if (node.kind !== 'cube' && node.kind !== 'taper' && node.kind !== 'wedge') continue;
     const parentId = state.parentFor(record);
     if (parentId === null) continue;
-    const current = solids.get(parentId);
-    if (current?.preferred) continue;
-    const preferred = /(?:^|\/)(?:skull|head)$/i.test(node.id);
-    if (!current || preferred) solids.set(parentId, { node, preferred, bounds: null });
+    // Face patches use the first authored solid on the parent.
+    if (!solids.has(parentId)) solids.set(parentId, { node, bounds: null });
   }
   return solids;
 };

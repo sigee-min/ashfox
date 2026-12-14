@@ -1,3 +1,4 @@
+import { SLASH_ARC, VFX_PRIMITIVES } from '../../../library/sdk/language/vfx';
 import type { Vec3 } from '../model/identity';
 
 export const VFX_SCHEMA_VERSION = 'ashfox 1' as const;
@@ -74,11 +75,11 @@ export interface VfxDissolveAtlas {
   readonly blendMode: VfxBlendMode;
 }
 
-export const SLASH_ARC = 'slash_arc' as const;
-export type VfxPrimitiveKind = typeof SLASH_ARC | 'ribbon' | 'ring' | 'beam' | 'dome';
+export { SLASH_ARC };
+export type VfxPrimitiveKind = (typeof VFX_PRIMITIVES)[number];
 
 export interface VfxSlashArcSpec {
-  readonly kind: 'slash_arc';
+  readonly kind: typeof SLASH_ARC;
   readonly innerRadius: number;
   readonly outerRadius: number;
   readonly thetaStartDeg: number;

@@ -57,7 +57,7 @@ export interface PatternSettings {
 }
 
 export const toneColor = (role: PaletteRole, tone: PaintTone): string => {
-  if (role.kind === 'accent') return role.color;
+  if (role.kind === 'color') return role.color;
   return role.tones[tone];
 };
 
@@ -67,7 +67,7 @@ export const createPaintGridFactory = (
   palette: ReadonlyMap<string, PaletteRole>,
 ): PaintGridFactory => {
   const names = [...palette.keys()].sort();
-  const roles: PaletteRole[] = [Object.freeze({ kind: 'accent', color: '#000000' })];
+  const roles: PaletteRole[] = [Object.freeze({ kind: 'color', color: '#000000' })];
   const roleIds = new Map<string, number>();
   for (const name of names) {
     roleIds.set(name, roles.length);

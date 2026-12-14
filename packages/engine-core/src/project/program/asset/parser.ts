@@ -1,3 +1,4 @@
+import { MODEL_AUDIT_GATES, type AuditGateId } from '../../../../../library/sdk/language/audit';
 import { createDeclarationImports, diagnosticDetails } from '@ashfox/internal-contracts';
 import { readAssetTraits } from '../syntax/designReader';
 import { parseNamedBlock } from '../syntax/blockParser';
@@ -47,6 +48,7 @@ interface UnitDeclarations {
   previews: RawDeclaredPreview[];
   look: ParsedLookBlock | null;
   traits: AssetTraits | null;
+  waivers: Partial<Record<AuditGateId, string>>;
 }
 
 export class Parser extends ParserCursor {
@@ -235,7 +237,32 @@ export class Parser extends ParserCursor {
     return true;
   }
 
+  private waiver(kind: AssetSourceUnit['kind'], { waivers }: UnitDeclarations): boolean {
+    const token = this.id('Expected a model audit gate.');
+    const gate = MODEL_AUDIT_GATES.find((id) => id === token.value);
+    this.expect('=', 'Expected = before the waiver reason.');
+    const reason = this.take();
+    if (
+      kind !== 'asset' ||
+      !gate ||
+      waivers[gate] !== undefined ||
+      reason.kind !== 'string' ||
+      !reason.value.trim()
+    ) {
+      this.fail(
+        'asset.invalid-waiver',
+        'Expected a unique model audit gate and a nonempty quoted reason.',
+        token,
+      );
+      throw new ParserAbort();
+    }
+    waivers[gate] = reason.value.trim();
+    this.expect(';', 'Expected ; after the waiver.');
+    return true;
+  }
+
   private unitDeclarationBlock(kind: AssetSourceUnit['kind'], decls: UnitDeclarations): boolean {
+    if (this.matchWord('waive')) return this.waiver(kind, decls);
     if (this.checkWord('traits')) {
       this.traits(kind, decls);
       return true;
@@ -341,7 +368,13 @@ export class Parser extends ParserCursor {
     this.enter();
     const imports: AssetImportDecl[] = [];
     const declarations: AssetDeclaration[] = [];
-    const decls: UnitDeclarations = { outputs: [], previews: [], look: null, traits: null };
+    const decls: UnitDeclarations = {
+      outputs: [],
+      previews: [],
+      look: null,
+      traits: null,
+      waivers: {},
+    };
     const assembly = kind === 'asset' ? createAssemblyState() : null;
     try {
       this.unitBody(kind, decls, imports, declarations, assembly);
@@ -359,6 +392,7 @@ export class Parser extends ParserCursor {
         declarations,
         decls.outputs,
         decls.previews,
+        decls.waivers,
         decls.traits ?? DEFAULT_TRAITS,
         look,
         span,

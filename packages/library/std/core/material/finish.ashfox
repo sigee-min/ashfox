@@ -7,4 +7,14 @@ module finish {
   export style fur_finish { roughness = 0.88; metallic = 0; roughness_variation = 0.08; normal_strength = 0.24; }
   export style cloth_finish { roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
   export style wood_finish { roughness = 0.82; metallic = 0; roughness_variation = 0.08; normal_strength = 0.26; }
+  export style shaded_cloth : cloth_finish {
+    grain = soft;
+    pattern edge { mode = both; strength = 0.8; }
+    pattern ao { strength = 0.36; radius = 0.7u; }
+  }
+  export style shaded_leather : leather_finish {
+    grain = soft;
+    pattern edge { mode = both; strength = 0.8; }
+    pattern ao { strength = 0.36; radius = 0.7u; }
+  }
 }

@@ -39,8 +39,8 @@ const dottedName = (expr: ProgramExpr): string | null => {
 };
 
 const recordDottedRef = (name: string, refs: FileRefSet): void => {
-  if (!name.includes('.')) return;
   const [head = '', member] = name.split('.', 2);
+  if (member === undefined) return;
   const target = refs.fileImports.get(head);
   if (target !== undefined) refs.aliases.add(head);
   const id = target === undefined || refs.direct.has(head) ? head : member;

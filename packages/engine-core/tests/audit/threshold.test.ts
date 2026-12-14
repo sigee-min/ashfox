@@ -86,7 +86,7 @@ model threshold_block {
   use Body as body { skel = R; skin = stone; }
 }`;
 
-const compileModel = (y: number, detailed = false) => {
+const compileModel = (y: number, detailed = false, waiver = '') => {
   const config = JSON.stringify({
     format: 'ashfox-workspace',
     version: 1,
@@ -110,7 +110,13 @@ const compileModel = (y: number, detailed = false) => {
     exports: [],
   });
   const compiled = compileDirectoryWorkspace(config, [
-    { path: 'assets/models/main.ashfox', source: modelSource(y, detailed) },
+    {
+      path: 'assets/models/main.ashfox',
+      source: modelSource(y, detailed).replace(
+        'model threshold_block {',
+        'model threshold_block {' + waiver,
+      ),
+    },
   ]);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const product = compiled.products[0];
@@ -194,4 +200,22 @@ assertFailedHardGate(
   (threshold) => evaluateAssetQuality(ungroundedModel, { threshold }),
   'ground_contact',
 );
+const reason = 'Suspended display';
+const declaration = 'waive ground_contact = "Suspended display";';
+const waived = compileModel(2, false, declaration);
+const measured = evaluateAssetQuality(ungroundedModel);
+const withReason = evaluateAssetQuality(waived, { threshold: 0 });
+assert.equal(withReason.score, measured.score);
+assert.deepEqual(
+  withReason.hardGates,
+  measured.hardGates.map((g) => (g.id === 'ground_contact' ? { ...g, waivedReason: reason } : g)),
+);
+assert.ok(withReason.passed);
+for (const bad of [
+  declaration.repeat(2),
+  declaration.replace(reason, '  '),
+  declaration.replace('ground_contact', 'unknown'),
+]) {
+  assert.throws(() => compileModel(2, false, bad), /asset.invalid-waiver/);
+}
 console.log('sprite and model audit threshold boundaries ok');

@@ -1,5 +1,6 @@
 ashfox 1
 module clockwork_tram_finish{
+import "std/core/material/finish" as finish;
 import "std/core/material/metal"{enamel_coat,enamel_ink,enamel_light,enamel_shade,enamel_signal,polished_band,polished_trim};
 export surface hero_paint{
  material=opaque;
@@ -21,7 +22,7 @@ export surface hero_paint{
   chart mid:enamel_coat{paint_key=hero_paint_c57416ed87bc__mid;}
   chart seat:enamel_shade{paint_key=hero_paint_c57416ed87bc__seat;}
   chart roof:enamel_coat{paint_key=hero_paint_c57416ed87bc__roof;}
-  chart cap:enamel_light{paint_key=hero_paint_c57416ed87bc__cap; roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
+  chart cap:finish.shaded_cloth{paint_key=hero_paint_c57416ed87bc__cap;fill=light;}
   chart lamp:enamel_signal{paint_key=hero_paint_c57416ed87bc__lamp;}
   chart buffer:polished_trim{paint_key=hero_paint_c57416ed87bc__buffer;}
   chart sign:enamel_ink{paint_key=hero_paint_c57416ed87bc__sign;}

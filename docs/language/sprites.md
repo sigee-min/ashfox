@@ -6,13 +6,13 @@ A native sprite source produces a deterministic square PNG (`64×64`, `128×128`
 
 Write `ashfox 1` followed by `sprite name { … }`. Required root properties are `profile` and `canvas`; layers are named declarations in source order. Do not write generated `id`, `op`, `format`, or `layers` properties by hand. `ui_9slice` requires `slice = (left, right, top, bottom);` (in `px`; other profiles reject it), which emits a companion `<target>.sprite.json` with `{ nineSlice: { left, right, top, bottom } }`. Layer opacity `alpha` (`0..1`), shape edge `feather` (in `px`), and `clip_to` + `inset` enable interior clipping and soft compositing.
 
-| Form          | Example                                                    |
-| ------------- | ---------------------------------------------------------- |
-| Assignment    | `canvas = (128px, 128px);`                                 |
-| Nested record | `shade { form = round; light = top_left; contrast = 2; }`  |
-| List          | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`    |
-| Empty list    | `axis = [];`                                               |
-| Reference     | `material = shared.steel;`                                 |
+| Form          | Example                                                   |
+| ------------- | --------------------------------------------------------- |
+| Assignment    | `canvas = (128px, 128px);`                                |
+| Nested record | `shade { form = round; light = top_left; contrast = 2; }` |
+| List          | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`   |
+| Empty list    | `axis = [];`                                              |
+| Reference     | `material = shared.steel;`                                |
 
 Coordinates and dimensions (`canvas`, `at`, `axis`, shape positions/radii/thickness) support subpixel floating-point `px` values. Unitless controls (`contrast`, `specular`, `amount`, `density`, `jitter`, `seed`) forbid `px` (percent `%` is supported for fractional ratios). Unquoted `snake_case` enum names and identifiers are standard.
 
@@ -20,14 +20,14 @@ Coordinates and dimensions (`canvas`, `at`, `axis`, shape positions/radii/thickn
 
 Layer IDs are unique (`[a-z][a-z0-9_]{0,47}`) and render in source order:
 
-| Layer                                                                                                | Fields                                                                                                    | Semantics                                                                                                            |
-| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `fill name`                                                                                          | `material`, `pattern`, optional `grain`, `alpha`                                                          | Fill entire canvas with wrapping seamless pattern (`tile` workflows)                                                 |
-| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | geometry fields (`radius` for `rect`/`polygon`/`capsule`/`circle`/`arc`/`ring`, `from`/`to` for `capsule`/`line`/`blade`, `rx`/`ry` for `badge`), `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | Rasterize 4×4 supersampled analytical SDF primitive directly |
-| `part name`                                                                                          | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`     | Shade a reusable analytical compound `export mask`                                                                   |
-| `pattern name`                                                                                       | `material`, `pattern`, optional `clip`, `clip_to`, `inset`, `alpha`                                       | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
-| `outline name`                                                                                       | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                              | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
-| `erase name`                                                                                         | nested `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`) | Carve out smooth analytical interiors, notches, or holes                                                             |
+| Layer                                                                                                  | Fields                                                                                                                                                                                                                                                       | Semantics                                                                                                            |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `fill name`                                                                                            | `material`, `pattern`, optional `grain`, `alpha`                                                                                                                                                                                                             | Fill entire canvas with wrapping seamless pattern (`tile` workflows)                                                 |
+| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | geometry fields (`radius` for `rect`/`polygon`/`capsule`/`circle`/`arc`/`ring`, `from`/`to` for `capsule`/`line`/`blade`, `rx`/`ry` for `badge`), `material`, `shade`, optional `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | Rasterize 4×4 supersampled analytical SDF primitive directly                                                         |
+| `part name`                                                                                            | `mask`, `material`, `at`, `shade`, optional `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                                                                                                                        | Shade a reusable analytical compound `export mask`                                                                   |
+| `pattern name`                                                                                         | `material`, `pattern`, optional `clip`, `clip_to`, `inset`, `alpha`                                                                                                                                                                                          | Overlay 2D surface pattern (`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
+| `outline name`                                                                                         | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                                                                                                                                                                                 | Smooth distance-field silhouette outline and top-left interior rim highlight                                         |
+| `erase name`                                                                                           | nested `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`)                                                                                                                                          | Carve out smooth analytical interiors, notches, or holes                                                             |
 
 On shape and pattern layers, `clip_to` takes precedence over `clip`, whether `clip` is written explicitly or uses its default. Without `clip_to`, `clip = canvas;` allows painting on transparent pixels and `clip = occupied;` scales coverage by the current canvas alpha. Shapes default to `canvas` and patterns default to `occupied`.
 
@@ -66,6 +66,8 @@ Inside a sprite or imported sprite `module`, declare `export mask` or `export ma
 - `grain`: `mode` (`none`, `clustered`, `soft`, `directional` with `axis = horizontal | vertical | diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
 
 ## Complete reusable sprite
+
+Import `"std/sprite/ui/badges" as badges` for shared shape parameters. For example, a mask can use `badge mark { variant = badges.pin.variant; cx = badges.pin.cx; cy = badges.pin.cy; rx = badges.pin.rx; ry = badges.pin.ry; }`. Set any dimension locally to resize it. The `damage_digit` design supplies the frame, and the mask supplies the glyph text.
 
 Save as `badge.ashfox`:
 
