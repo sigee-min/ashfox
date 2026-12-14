@@ -41,20 +41,6 @@ const buildTavernMeal = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   ),
 ];
 
-const buildTeaCeremony = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
-  box16('tray', 2, 0, 3, 14, 0.6, 13, mat.darkWood),
-  box16('tray_rim_n', 2, 0.6, 3, 14, 1.1, 3.6, mat.trim),
-  box16('tray_rim_s', 2, 0.6, 12.4, 14, 1.1, 13, mat.trim),
-  box16('teapot', 6, 0.6, 6, 10, 4.2, 10, mat.metal),
-  box16('teapot_lid', 6.8, 4.2, 6.8, 9.2, 4.9, 9.2, mat.accent),
-  box16('teapot_handle', 4.8, 1.5, 7.5, 6, 3.6, 8.5, mat.metal),
-  box16('spout', 10, 2, 7.5, 11.8, 3.5, 8.5, mat.metal),
-  box16('cup_a', 3.2, 0.6, 4.5, 5.1, 2.3, 6.4, 'plaster_cream'),
-  box16('cup_b', 3.2, 0.6, 9.5, 5.1, 2.3, 11.4, 'plaster_cream'),
-  box16('caddy', 11.2, 0.6, 4.6, 13.2, 3.2, 6.6, mat.wood),
-  box16('whisk', 11.2, 0.6, 10, 13, 3.6, 11.8, 'birch_planks'),
-];
-
 const buildScholarStudy = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('book_spine', 6.6, 0, 4.8, 7.4, 0.9, 11.2, mat.darkWood),
   box16('book_l', 2.8, 0.2, 5, 6.8, 1.2, 11, 'plaster_white'),
@@ -167,7 +153,6 @@ const STORY_BUILDERS: Readonly<
   Record<InteriorStoryKind, (mat: StyleMaterials) => readonly LocalBoxDraft[]>
 > = {
   tavern_meal: buildTavernMeal,
-  tea_ceremony: buildTeaCeremony,
   scholar_study: buildScholarStudy,
   modern_workspace: buildModernWorkspace,
   scifi_diagnostics: buildScifiDiagnostics,

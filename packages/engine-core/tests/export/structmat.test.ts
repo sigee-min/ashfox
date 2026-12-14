@@ -65,20 +65,24 @@ const TEXTURES = [
 /** Material payload with texture indices erased, so tiers can be compared by policy alone. */
 const policyView = (mat: GltfMaterial): unknown =>
   JSON.parse(JSON.stringify(mat), (key, value) => (key === 'index' ? 0 : value));
+const lodState = (
+  textures: { sampler: number; source: number; name: string }[],
+  materials: GltfMaterial[],
+) => ({
+  textures,
+  images: [],
+  samplers: [],
+  materials,
+  bvOff: 0,
+  writer: new GltfBinaryWriter(),
+  usesTextureTransform: false,
+});
 // 1. LOD0 (structure registry) and LOD1 (lodMat) serialize the same descriptor per layer.
 for (const tex of TEXTURES) {
   for (const layer of LAYERS) {
     const reg = createMaterialRegistry(new Map([[tex.id, 0]]), new Map());
     const lod0 = reg.materials[getLayerMaterialIndex(reg, tex, layer)]!;
-    const st = {
-      textures: [],
-      images: [],
-      samplers: [],
-      materials: [] as GltfMaterial[],
-      bvOff: 0,
-      writer: new GltfBinaryWriter(),
-      usesTextureTransform: false,
-    };
+    const st = lodState([], []);
     const lod1 = st.materials[resolveLodMaterial(st, tex, layer, new Map())!]!;
     assert.deepEqual(policyView(lod1), policyView(lod0), `${tex.id}/${layer} LOD0 vs LOD1`);
     // 2. The descriptor is what both tiers serialize.
@@ -166,15 +170,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
   const blendIdx = getLayerMaterialIndex(reg, tex, 'translucent');
   const opaqueIdx = getLayerMaterialIndex(reg, tex, 'opaque');
   assert.equal(reg.materials[blendIdx]!.alphaMode, 'BLEND');
-  const st = {
-    textures: [{ sampler: 0, source: 0, name: tex.name }],
-    images: [],
-    samplers: [],
-    materials: [...reg.materials],
-    bvOff: 0,
-    writer: new GltfBinaryWriter(),
-    usesTextureTransform: false,
-  };
+  const st = lodState([{ sampler: 0, source: 0, name: tex.name }], [...reg.materials]);
   const mats = buildLod1BaseMatMap(st.materials);
   const lod1 = resolveLodMaterial(st, tex, 'opaque', mats)!;
   assert.equal(lod1, opaqueIdx, 'opaque LOD1 reuses the opaque LOD0 material');
@@ -203,15 +199,7 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
       new Map([[tex.id, 2]]),
     );
     const lod0 = reg.materials[getLayerMaterialIndex(reg, tex, layer)]!;
-    const st = {
-      textures: [],
-      images: [],
-      samplers: [],
-      materials: [] as GltfMaterial[],
-      bvOff: 0,
-      writer: new GltfBinaryWriter(),
-      usesTextureTransform: false,
-    };
+    const st = lodState([], []);
     const lod1 = st.materials[resolveLodMaterial(st, tex, layer, new Map())!]!;
     for (const [tier, mat] of [
       ['LOD0', lod0],
@@ -264,18 +252,13 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
     ]),
   );
   const deepIdx = getLayerMaterialIndex(reg, deepTex, 'opaque');
-  const st = {
-    textures: [
+  const st = lodState(
+    [
       { sampler: 0, source: 0, name: deepTex.name },
       { sampler: 0, source: 1, name: `${deepTex.name}_mr` },
     ],
-    images: [],
-    samplers: [],
-    materials: [...reg.materials],
-    bvOff: 0,
-    writer: new GltfBinaryWriter(),
-    usesTextureTransform: false,
-  };
+    [...reg.materials],
+  );
   const mats = buildLod1BaseMatMap(st.materials);
   const reused = resolveLodMaterial(st, deepTex, 'opaque', mats)!;
   assert.equal(reused, deepIdx, 'LOD1 deduplicates against LOD0 when pomDepthM matches');
@@ -312,6 +295,28 @@ structure pom_lod_box {
     colors: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     indices: [0, 1, 2, 0, 2, 3],
   });
+  // The two faces deliberately share an image. Their emission must still differ.
+  const sharedLayer = collapseStructureBatches(
+    [quad('plain', 0), { ...quad('plain', 1), layer: 'emissive' }],
+    { plain: TEXTURES[0]! },
+    [],
+    'shared',
+    undefined,
+    true,
+  );
+  assert.equal(sharedLayer.batches.length, 1);
+  const combined = sharedLayer.batches[0]!;
+  const atlas = sharedLayer.preEncoded.get(combined.textureId)!;
+  const emission = decodePngBytesRgba(atlas.emissionPng!)!;
+  const base = decodePngBytesRgba(atlas.basePng)!;
+  for (const start of [0, 8]) {
+    const uv = combined.uvs;
+    const x = Math.floor(((uv[start]! + uv[start + 4]!) * base.width) / 2);
+    const y = Math.floor(((uv[start + 1]! + uv[start + 5]!) * base.height) / 2);
+    const index = 4 * (x + y * base.width);
+    assert.equal(base.rgba[index], 128);
+    assert.equal(emission.rgba[index], start === 0 ? 0 : 128);
+  }
   const mixedTextures = { [deepTex.id]: deepTex, [shallowTex.id]: shallowTex };
   const mixedBatches = [quad(deepTex.id, 0), quad(shallowTex.id, 2)];
   const product = {

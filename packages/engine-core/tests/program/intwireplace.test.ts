@@ -31,7 +31,7 @@ structure placed_host {
       platform dais { from = (2, 2); size = (3, 2); height = 0.25b; } platform dais_def { height = 4u; }
       alcove alc_def { kind = display; } partition p_mid { style = screen; axis = x; } mezzanine loft { on = north; depth = 2; y_offset = 4; railing = timber; }
       low_table lt_def { at = (2, 1, 2); facing = east; } chair c_ctr { on = center; }
-      wall_line { on = south; table wl_t {} chair wl_c {} } wall_line { on = [north, east]; table desk {} story tea_ceremony { on = desk; } }
+      wall_line { on = south; table wl_t {} chair wl_c {} } wall_line { on = [north, east]; table desk {} story tavern_meal { on = desk; } }
       drapery chains { from = (32, 64, 32); to = (96, 80, 96); }
     } }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -77,7 +77,7 @@ const testPlacedPrefabWing = (): void => {
   const diagD = placedRoom.input.draperies?.[0];
   const [wlT, wlC, d0, d1] = [gp('wl_t'), gp('wl_c'), gp('desk@north_0'), gp('desk@east_1')];
   const [st0, st1] = placedRoom.playable_meta.hooks.filter(
-    (h) => h.kind === 'station' && h.station_kind === 'tea_ceremony',
+    (h) => h.kind === 'station' && h.station_kind === 'tavern_meal',
   );
   assert.deepEqual(
     placedRoom.input.stories?.map((s) => s.on_target),

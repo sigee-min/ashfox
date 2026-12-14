@@ -12,6 +12,7 @@ export interface MaterialRegistry {
   readonly texIndexById: ReadonlyMap<string, number>;
   readonly mrTexIndexById: ReadonlyMap<string, number>;
   readonly normalTexIndexById: ReadonlyMap<string, number>;
+  readonly emissionTexIndexById: ReadonlyMap<string, number>;
   readonly cache: Map<string, number>;
   usesTextureTransform: boolean;
 }
@@ -21,11 +22,13 @@ export const createMaterialRegistry = (
   texIndexById: ReadonlyMap<string, number>,
   mrTexIndexById: ReadonlyMap<string, number>,
   normalTexIndexById: ReadonlyMap<string, number> = new Map(),
+  emissionTexIndexById: ReadonlyMap<string, number> = new Map(),
 ): MaterialRegistry => ({
   materials: [],
   texIndexById,
   mrTexIndexById,
   normalTexIndexById,
+  emissionTexIndexById,
   cache: new Map(),
   usesTextureTransform: false,
 });
@@ -44,6 +47,11 @@ const registerMaterial = (
     normal: reg.normalTexIndexById.get(tex.id),
   };
   const mat = buildGltfMaterial(policy, tex.name, textures, uvTransform);
+  const emission = reg.emissionTexIndexById.get(tex.id);
+  if (emission !== undefined) {
+    mat.emissiveTexture = { ...mat.pbrMetallicRoughness.baseColorTexture, index: emission };
+    mat.emissiveFactor = [1, 1, 1];
+  }
   attachSurfaceLayers(mat, tex);
   const key = JSON.stringify(mat);
   const hit = reg.cache.get(key);

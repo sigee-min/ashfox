@@ -122,7 +122,6 @@ const pushAudio = (
 };
 
 const AUDIO_SPEC: Readonly<Record<string, readonly [InteriorAudioCueKind, number, number]>> = {
-  tea_ceremony: ['chime', 7, -13],
   scholar_study: ['clock_tick', 6, -15],
   modern_workspace: ['clock_tick', 6, -15],
   alchemy_brew: ['water_drip', 6, -14],

@@ -305,7 +305,6 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
 
   const stories: readonly InteriorStoryKind[] = [
     'tavern_meal',
-    'tea_ceremony',
     'scholar_study',
     'modern_workspace',
     'scifi_diagnostics',

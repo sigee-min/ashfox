@@ -280,7 +280,7 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     stories: [
       {
         id: 'tea',
-        kind: 'tea_ceremony',
+        kind: 'tavern_meal',
         on_target: 'low_table',
         surface_y_16: 22,
         center_xz_16: [64, 64],

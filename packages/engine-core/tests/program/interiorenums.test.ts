@@ -474,7 +474,7 @@ const testDiningSeatSurfaces = (): void => {
 
 const testLoweredStorySeatSurface = (): void => {
   const room = lowerRoom(
-    'sofa pew { at = (3, 2, 3); style = gothic; } story tea_ceremony { on = pew; }',
+    'sofa pew { at = (3, 2, 3); style = gothic; } story tavern_meal { on = pew; }',
   );
   assert.equal(room.stories?.[0]?.surface_y_16, 32 + 9.2);
 };

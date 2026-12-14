@@ -13,7 +13,7 @@ ashfox 1 module groups {
   export design StudyNook : arrangement {
     anchor = { query = { all = [desk]; }; };
     items = [
-      { query = { all = [seat]; }; at = around; facing = anchor; },
+      { query = { all = [chair]; }; at = around; facing = anchor; },
       { query = { all = [desk_lamp]; }; at = on_top; }
     ];
   }
@@ -25,11 +25,19 @@ ashfox 1 module groups {
     anchor = { query = { all = [hearth]; }; };
     items = [{ query = { all = [chair]; }; at = beside; count = (2, 2); facing = anchor; }];
   }
+  export design ReadingTable : arrangement {
+    anchor = { query = { all = [table]; }; };
+    items = [
+      { query = { all = [stool]; }; at = around; facing = anchor; },
+      { query = { all = [ledger]; }; at = on_top; }
+    ];
+  }
   export design TeaCeremony : arrangement {
     anchor = { query = { all = [low_table]; }; };
     items = [
       { query = { all = [cushion]; }; at = beside; count = (2, 2); facing = anchor; },
-      { query = { all = [cup]; }; at = on_top; count = (2, 2); }
+      { query = { all = [cup]; }; at = on_top; },
+      { query = { all = [pitcher]; }; at = on_top; }
     ];
   }
 }

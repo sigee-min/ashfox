@@ -7,6 +7,7 @@ structure carousel_pavilion {
   import "std/structure/arrangement/groups" as groups;
   import "std/asset/furniture/low_table" as f_low_table;
   import "std/asset/furniture/pendant" as f_pendant;
+  import "std/asset/furniture/handled_pitcher" as f_handled_pitcher;
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 993; density = 2; traits { tags = [hall]; }

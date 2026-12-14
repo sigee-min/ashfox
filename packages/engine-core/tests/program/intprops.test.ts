@@ -174,7 +174,6 @@ const testOrganicAndMounts = (): void => {
 const testStoryVignettes = (): void => {
   const stories: readonly InteriorStoryKind[] = [
     'tavern_meal',
-    'tea_ceremony',
     'scholar_study',
     'modern_workspace',
     'scifi_diagnostics',
@@ -425,12 +424,12 @@ const testBfsSolverAndClearPath = (): void => {
   const nudgeStoryRoom: InteriorRoomInput = {
     ...baseRoom,
     volumes: [],
-    props: [{ id: 'tea_tbl', kind: 'low_table', at: [5, 1, 8], size: [1, 1], facing: 'north' }],
+    props: [{ id: 'meal_tbl', kind: 'low_table', at: [5, 1, 8], size: [1, 1], facing: 'north' }],
     stories: [
       {
-        id: 'tea_story',
-        kind: 'tea_ceremony',
-        on_target: 'tea_tbl',
+        id: 'meal_story',
+        kind: 'tavern_meal',
+        on_target: 'meal_tbl',
         surface_y_16: 24,
         center_xz_16: [5.5 * 16, 8.5 * 16],
         facing: 'north',
@@ -440,9 +439,9 @@ const testBfsSolverAndClearPath = (): void => {
     draperies: [],
   };
   const nudgedSolved = solveRoom(nudgeStoryRoom);
-  const movedTbl = nudgedSolved.placed_props.find((p) => p.id === 'tea_tbl')!;
+  const movedTbl = nudgedSolved.placed_props.find((p) => p.id === 'meal_tbl')!;
   const storyHook = nudgedSolved.hooks.find(
-    (h) => h.kind === 'station' && h.station_kind === 'tea_ceremony',
+    (h) => h.kind === 'station' && h.station_kind === 'tavern_meal',
   )!;
   assert.ok(
     movedTbl.nudged &&

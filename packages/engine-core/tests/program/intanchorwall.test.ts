@@ -386,7 +386,7 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
           { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
           { item: 'prop', spec: { id: 'sn', kind: 'study_nook' } },
           { item: 'prop', spec: { id: 'c1', kind: 'chair' } },
-          { item: 'story', spec: { id: 'tea', kind: 'tea_ceremony', on_target: 't1' } },
+          { item: 'story', spec: { id: 'tea', kind: 'tavern_meal', on_target: 't1' } },
         ],
       },
     ],
@@ -420,7 +420,7 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
   assert.equal(c0.at[0], t0.at[0]);
   assert.equal(c0.at[2] - t0.at[2], 2);
   assert.deepEqual(
-    inRot.stories?.filter((s) => s.kind === 'tea_ceremony').map((s) => s.on_target),
+    inRot.stories?.filter((s) => s.kind === 'tavern_meal').map((s) => s.on_target),
     ['t1@north_0', 't1@east_1', 't1@nw_2'],
   );
   assertWallLineCompositeFrameParity(op, inId, inRot);

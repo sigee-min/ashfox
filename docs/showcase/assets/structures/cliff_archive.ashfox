@@ -7,6 +7,11 @@ structure cliff_archive {
   import "std/asset/furniture/pendant" as f_pendant;
   import "std/asset/furniture/shelving" as f_shelving;
   import "std/asset/furniture/writing_desk" as f_writing_desk;
+  import "std/asset/furniture/tap_stool" as f_tap_stool;
+  import "std/asset/furniture/spruce_dining_table" as f_spruce_dining_table;
+  import "std/asset/furniture/open_ledger" as f_open_ledger;
+  import "std/asset/furniture/chandelier" as f_chandelier;
+  import "std/asset/furniture/display_case" as f_display_case;
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 992; density = 2; traits { tags = [hall]; }
@@ -47,11 +52,11 @@ structure cliff_archive {
       interior {
         dna { arch = gothic; mood = arcane_dusk; }
         architecture { ceiling = vault; baseboard = trim; }
-        place reading { asset = f_writing_desk; group = groups.StudyNook; at = (8, 1, 13); facing = north; }
+        place reading { asset = f_spruce_dining_table; group = groups.ReadingTable; at = (8, 1, 13); facing = north; }
         place folios { asset = f_shelving; at = (3, 1, 10); facing = east; }
-        place maps { asset = f_shelving; at = (9, 1, 4); facing = west; }
+        place maps { asset = f_display_case; at = (9, 1, 4); facing = west; }
         place scrolls { asset = f_cabinet; at = (3, 1, 3); facing = south; }
-        place light { asset = f_pendant; }
+        place light { asset = f_chandelier; }
         lighting { contact_ao_strength = 0.41; }
       }
     }

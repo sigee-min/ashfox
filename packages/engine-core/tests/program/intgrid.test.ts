@@ -336,7 +336,7 @@ const twoRoomSource = (hall: string) => `ashfox 1 structure identities {
       }
     }
     room study { from = (12b, 1b); size = (9b, 9b); floor = oak; wall = oak; ceiling = oak;
-      interior { table table { at = (15, 1, 4); } story tea_ceremony { on = table; } }
+      interior { table table { at = (15, 1, 4); } story tavern_meal { on = table; } }
     }
   }
 }`;
@@ -359,7 +359,7 @@ const testGeneratedMemberCollision = (): void => {
 const testRoomScopedPropIds = (): void => {
   const source = twoRoomSource(
     `table decoy { at = (2, 1, 2); } low_table table { at = (6, 1, 6); }
-    story tea_ceremony { on = table; }`,
+    story tavern_meal { on = table; }`,
   );
   const { grid } = compileUnit(parseStructureSource(source, FILE));
   const [hall, study] = grid.interiors ?? [];
@@ -399,6 +399,6 @@ testCustomCeilingFixture();
 console.log('ashfox real grid interior occupancy tests ok');
 
 assert.throws(
-  () => compile('story tea_ceremony { on = missing_table; }'),
+  () => compile('story tavern_meal { on = missing_table; }'),
   /existing supporting surface/,
 );

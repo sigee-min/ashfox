@@ -240,7 +240,7 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
     stories: [
       { id: 'implicit_story', kind: 'tavern_meal', on_target: 'bar_a' },
       { id: 'explicit_story', kind: 'tavern_meal', on_target: 'bar_b', facing: 'north' },
-      { id: 'floor_story', kind: 'tea_ceremony', on_target: 'floor', facing: 'west' },
+      { id: 'floor_story', kind: 'tavern_meal', on_target: 'floor', facing: 'west' },
     ],
   };
 
@@ -280,7 +280,7 @@ const testCompiledSurfacePoseSingleAuthority = (): void => {
     [
       {
         id: 'stool_story',
-        kind: 'tea_ceremony',
+        kind: 'tavern_meal',
         on_target: 'stool_a',
         surface_y_16: 0,
         center_xz_16: [0, 0],

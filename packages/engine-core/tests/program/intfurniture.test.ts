@@ -3,7 +3,7 @@ import { buildStructureGlbBytes } from '../../src';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { loadStdLibsCached } from '../support/showcasecache';
-import { parseGlb } from '../support/interiorglb';
+import { parseGlb, meshVertCount } from '../support/interiorglb';
 
 const path = 'assets/structures/lodge.ashfox';
 const config = buildStandaloneWorkspace({
@@ -73,11 +73,37 @@ const key = cups[0]!.asset_alias;
 const group = doc.nodes.find((node) => node.name === 'props_' + key);
 assert.ok(group?.extensions?.EXT_mesh_gpu_instancing);
 assert.equal(doc.meshes.filter((mesh) => mesh.name === key).length, 1);
-for (const m of mounts)
-  assert.ok(
-    doc.meshes.some((mesh) => mesh.name === m.asset_alias),
-    m.id,
+// A mixed workspace must retain each compiled placement. Only the GLB batches
+// static singletons. Removing any one must shrink the prop mesh alone.
+const vertexCount = (glb: typeof doc, name: string) => {
+  const node = glb.nodes.find((n) => n.name === name);
+  assert.ok(node && node.mesh !== undefined, name);
+  return meshVertCount(glb, node.mesh);
+};
+const furniture = 'lodge_furniture_mesh';
+const total = vertexCount(doc, furniture);
+assert.equal(doc.meshes.find((m) => m.name === 'lodge_furniture_voxels')?.primitives.length, 1);
+for (const m of mounts) {
+  const instances = hall.bakedMesh.instances.filter((i) => i.assetKey === m.asset_alias);
+  assert.equal(instances.length, m.asset_alias === key ? cups.length : 1);
+  if (m.asset_alias === key) continue;
+  assert.ok(!doc.meshes.some((mesh) => mesh.name === m.asset_alias));
+  const without = parseGlb(
+    buildStructureGlbBytes(
+      {
+        ...hall,
+        bakedMesh: {
+          ...hall.bakedMesh,
+          instances: hall.bakedMesh.instances.filter((i) => i.assetKey !== m.asset_alias),
+        },
+      },
+      { includeLods: false },
+    ),
   );
+  assert.ok(vertexCount(without, furniture) < total, m.id);
+  for (const id of ['lodge_mesh', 'lodge_interior_mesh'])
+    assert.equal(vertexCount(without, id), vertexCount(doc, id));
+}
 
 const programsPath = 'assets/module/programs.ashfox';
 const programs = buildStandaloneWorkspace({
@@ -176,28 +202,43 @@ for (const [bad, code] of [
   );
 }
 
-const dining = compileDirectoryWorkspace(
-  config.configJson,
-  [
-    {
-      path,
-      source: source
-        .replace(
-          '  size = (20b',
-          '  import "std/structure/arrangement/groups" as groups;\n  size = (20b',
-        )
-        .replace(
-          'asset = tables.SpruceDiningTable;',
-          'asset = tables.SpruceDiningTable; group = groups.DiningSet;',
-        )
-        .replace(/scatter cups [^}]+};[^}]+}/, ''),
-    },
-  ],
-  loadStdLibsCached(),
-);
-assert.ok(dining.ok, dining.ok ? '' : JSON.stringify(dining.diagnostics));
-const diningHall = dining.products.find((p) => p.kind === 'structure')!.structure.grid
-  .interiors![0]!;
+function arranged(tableName: string, groupName: string) {
+  const dining = compileDirectoryWorkspace(
+    config.configJson,
+    [
+      {
+        path,
+        source: source
+          .replace(
+            '  size = (20b',
+            '  import "std/structure/arrangement/groups" as groups;\n  size = (20b',
+          )
+          .replace(
+            'asset = tables.SpruceDiningTable;',
+            `asset = tables.${tableName}; group = groups.${groupName};`,
+          )
+          .replace(/scatter cups [^}]+};[^}]+}/, ''),
+      },
+    ],
+    loadStdLibsCached(),
+  );
+  assert.ok(dining.ok, dining.ok ? '' : JSON.stringify(dining.diagnostics));
+  return dining.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+}
+const tea = arranged('LowTable', 'TeaCeremony').custom_mounts;
+const cushions = tea.filter((m) => m.id.startsWith('table_1:0:'));
+assert.equal(cushions.length, 2);
+const center = tea.find((m) => m.id === 'table_1')!.at_16;
+const [north, south] = cushions.slice().sort((a, b) => a.at_16[2] - b.at_16[2]);
+assert.ok(north!.at_16[2] < center[2] && south!.at_16[2] > center[2]);
+assert.equal(north!.facing, 'south');
+assert.equal(south!.facing, 'north');
+const top = tea.find((m) => m.id === 'table_1')!.colliders![0]!.to[1];
+const vessels = tea.filter((m) => /^table_1:[12]:/.test(m.id));
+assert.equal(vessels.length, 2);
+assert.notDeepEqual(vessels[0]!.at_16, vessels[1]!.at_16);
+assert.ok(vessels.every((m) => m.colliders![0]!.from[1] === top));
+const diningHall = arranged('SpruceDiningTable', 'DiningSet');
 const chairs = diningHall.custom_mounts.filter((m) => m.id.startsWith('table_1:0:'));
 assert.ok(chairs.length >= 2 && chairs.length <= 4);
 assert.deepEqual(

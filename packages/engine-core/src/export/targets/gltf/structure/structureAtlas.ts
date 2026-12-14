@@ -84,6 +84,19 @@ function remapTiles(slices: readonly SourceRgbaSlice[], rects: ReadonlyMap<strin
   }
   return tiles;
 }
+// Emission is independent of albedo. Unlit atlas regions stay black even
+// where their base color is bright. Pad both images at the same coordinates.
+function emissionAtlas(slices: readonly SourceRgbaSlice[], layout: PackedAtlasLayout) {
+  if (!slices.some((s) => s.emits)) return undefined;
+  const rgba = new Uint8Array(layout.width * layout.height * 4);
+  for (const slice of slices) {
+    if (!slice.emits) continue;
+    const { x, y, width, height } = layout.placements.get(slice.id)!;
+    blitPaddedRgba(rgba, layout.width, slice.base, width, height, x, y, STRUCT_ATLAS_PAD, true);
+  }
+  return encodeAtlasPng(layout.width, layout.height, rgba);
+}
+
 const packLayerSlices = (
   atlasId: string,
   layer: 'opaque' | 'cutout' | 'emissive',
@@ -106,6 +119,14 @@ const packLayerSlices = (
   const normRgba = slices.some((s) => s.normal !== undefined)
     ? new Uint8Array(w * h * 4)
     : undefined;
+  // Unoccupied pixels must not force opaque pages to store an alpha
+  // channel. Blitting below still preserves every authored normal alpha.
+  if (layer === 'opaque' && slices.some((s) => s.emits)) {
+    for (let a = 3; a < baseRgba.length; a += 4) {
+      baseRgba[a] = 255;
+      if (normRgba) normRgba[a] = 255;
+    }
+  }
   const rects = new Map<string, UvRemapRect>();
   for (const s of slices) {
     const p = layout.placements.get(s.id)!;
@@ -134,6 +155,7 @@ const packLayerSlices = (
         surfaceTiles: remapTiles(slices, rects),
       },
       basePng,
+      emissionPng: layer === 'opaque' ? emissionAtlas(slices, layout) : undefined,
       ...(mrPng ? { mrPng } : {}),
       ...(normalPng ? { normalPng } : {}),
     },
@@ -197,7 +219,7 @@ const unpackedSourceBatches = (
           : texture;
     }
     out.push({
-      layer,
+      layer: src.prop?.layer ?? layer,
       textureId: src.texId,
       pomBounds: src.pomBounds,
       positions: Array.from(src.positions),
@@ -212,12 +234,24 @@ const unpackedSourceBatches = (
 
 type PackableSource = LayerDrawSource & { readonly slice: SourceRgbaSlice };
 
-const collectUniqueSlices = (sources: readonly PackableSource[]): SourceRgbaSlice[] => {
-  const unique = new Map<string, SourceRgbaSlice>();
-  for (const src of sources) {
-    if (!unique.has(src.slice.id)) unique.set(src.slice.id, src.slice);
+// The same image can occur in both layers. Give those UV islands separate
+// rectangles so only the emitting copy contributes to the emission map.
+const emissionSource = (src: PackableSource): PackableSource => {
+  const emits = (src.rawBatch ?? src.prop)?.layer === 'emissive';
+  const texId = (emits ? '1:' : '0:') + src.texId;
+  return { ...src, texId, slice: { ...src.slice, id: texId, emits } };
+};
+
+// Combining already packed sheets can double both dimensions for a single
+// gutter. Keep every source texel and its padding but omit the unused tail.
+const occupiedLayout = ({ placements }: PackedAtlasLayout): PackedAtlasLayout => {
+  let width = 0,
+    height = 0;
+  for (const p of placements.values()) {
+    width = Math.max(width, p.x + p.width + STRUCT_ATLAS_PAD);
+    height = Math.max(height, p.y + p.height + STRUCT_ATLAS_PAD);
   }
-  return [...unique.values()];
+  return { width, height, placements };
 };
 
 const packSourcesWithFallback = (
@@ -229,7 +263,7 @@ const packSourcesWithFallback = (
   nextTextures: Record<string, TextureAsset>,
   preEncoded: Map<string, PackedStructureLayerAsset>,
 ): StructureBakedBatch[] => {
-  const sliceList = collectUniqueSlices(sources);
+  const sliceList = [...new Map(sources.map((s) => [s.slice.id, s.slice])).values()];
   if (sliceList.length === 0) return [];
   const layout = packShelfAtlas(
     sliceList.map((s) => ({ id: s.id, width: s.width, height: s.height })),
@@ -238,7 +272,13 @@ const packSourcesWithFallback = (
   if (layout) {
     const seq = seqRef.count++;
     const atlasId = seq === 0 ? baseAtlasId : `${baseAtlasId}_${seq}`;
-    const packed = packLayerSlices(atlasId, layer, sliceList, layout, doubleSided);
+    const packed = packLayerSlices(
+      atlasId,
+      layer,
+      sliceList,
+      sliceList.some((s) => s.emits) ? occupiedLayout(layout) : layout,
+      doubleSided,
+    );
     nextTextures[atlasId] = packed.asset.texture;
     preEncoded.set(atlasId, packed.asset);
     return [
@@ -315,7 +355,12 @@ const packSingleLayer = (
   preEncoded: Map<string, PackedStructureLayerAsset>,
 ): readonly StructureBakedBatch[] => {
   if (layerBatches.length === 0 && layerProps.length === 0) return [];
-  if (layerBatches.length === 1 && layerProps.length === 0 && !batchNeedsDemote(layerBatches[0]!)) {
+  if (
+    layerBatches.length === 1 &&
+    layerBatches[0]!.layer === layer &&
+    layerProps.length === 0 &&
+    !batchNeedsDemote(layerBatches[0]!)
+  ) {
     // Border surfaces already occupy a padded sheet. Give opaque atlases the same
     // export identity as a collapsed layer without padding or resampling them again.
     const batch = layerBatches[0]!;
@@ -330,7 +375,9 @@ const packSingleLayer = (
   return [
     ...packSourcesWithFallback(
       layer,
-      packable,
+      layer === 'opaque' && packable.some((s) => (s.rawBatch ?? s.prop)?.layer === 'emissive')
+        ? packable.map(emissionSource)
+        : packable,
       atlasId,
       doubleSided,
       { count: 0 },
@@ -364,6 +411,9 @@ function resolveAtlasRepeats(
   return { layer, role, textureId, pomBounds, ...finalizeMeshBatchBuffers(dst) };
 }
 
+const combinedLayer = (combine: boolean, layer: StructureBakedBatch['layer'], masked: boolean) =>
+  combine && layer === 'emissive' && !masked ? 'opaque' : layer;
+
 /** Collapse per-layer structure batches and unique static props into single packed layer atlases. */
 export const collapseStructureBatches = (
   batches: readonly StructureBakedBatch[],
@@ -371,15 +421,28 @@ export const collapseStructureBatches = (
   uniqueProps: readonly BakedStaticPropPrimitive[],
   atlasPrefix: string,
   layers: ReadonlySet<'opaque' | 'cutout' | 'emissive'> = new Set(['opaque', 'cutout', 'emissive']),
+  combineEmission = false,
 ): CollapsedStructureLayerResult => {
   const nextTextures: Record<string, TextureAsset> = { ...textures };
   const preEncoded = new Map<string, PackedStructureLayerAsset>();
   const outBatches: StructureBakedBatch[] = [];
+
   for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
     const lb = batches
-      .filter((b) => b.layer === layer && b.indices.length > 0 && b.positions.length > 0)
+      .filter(
+        (b) =>
+          combinedLayer(
+            combineEmission,
+            b.layer,
+            textures[b.textureId]?.renderSides === 'double',
+          ) === layer &&
+          b.indices.length > 0 &&
+          b.positions.length > 0,
+      )
       .map((b) => resolveAtlasRepeats(b, textures));
-    const lp = uniqueProps.filter((p) => p.layer === layer);
+    const lp = uniqueProps.filter(
+      (p) => combinedLayer(combineEmission, p.layer, !!p.masked) === layer,
+    );
     if (!layers.has(layer) && lp.length === 0) {
       outBatches.push(...lb.map(standaloneBatch));
       continue;

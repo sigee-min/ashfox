@@ -193,15 +193,15 @@ const testExposedCompiledHeadroom = (): void => {
 // Model-backed rooms. Compare the full explicit finish below as well as the
 // fixture against these snapshots so an implicit finish change cannot pass.
 const BASELINE_ASSET_HASHES: Readonly<Record<string, string>> = {
-  'carousel_pavilion.ashfox': 'c5d9b63d8d4ed28dacf171579c97b81039dce880c8403d53df5b30ec3215406a',
-  'cliff_archive.ashfox': '25a12067cbbb84b111676460b12e630a7c864505c66c3cf18127b85200447d28',
-  'hillside_greenhouse.ashfox': 'eaa3c44eb02c10d29498796fdf93ab9c82f9f3e3af3a20694c97564abf06ee42',
+  'carousel_pavilion.ashfox': '47003b399fe4cad52c79b6d64002cf7761c9c5e185618d8e45960fab776def3b',
+  'cliff_archive.ashfox': 'aa6a6066718bd9d00b608fae161c51c1db9fe18560099dcfc82553527193ac02',
+  'hillside_greenhouse.ashfox': '89a9006f92ee0ada7bea8270e09e18db1c832f882236c791a87a197c44beddc3',
   'kiln_hall.ashfox': '0da7d85b8ff17b5484c09aec7a41069fed6c5600df4f87a4a2e8838f8f7d6780',
-  'tidal_observatory.ashfox': 'ecc2ee2a3d87ae28ca62962e3914bb82796b81e92141a46efb2ee48eba19b276',
+  'tidal_observatory.ashfox': 'a5a06311ece4f31e011f33b2fbbc9db5e1d76a6b9437e0f5a74d86a8eaac67cf',
 };
 const BASELINE_ROOM_METRICS: Readonly<Record<string, readonly number[]>> = {
   'carousel_pavilion/gallery': [93, 2.875, 60, 0.9833333333333333],
-  'cliff_archive/gallery': [93, 2, 61, 0.9508196721311475],
+  'cliff_archive/gallery': [93, 2, 62, 0.9516129032258065],
   'cliff_archive/scriptorium': [86, 2.4875000000000007, 64, 0],
   'hillside_greenhouse/gallery': [93, 2.875, 80, 0.9875],
   'kiln_hall/gallery': [93, 2.875, 63, 0.9841269841269841],
