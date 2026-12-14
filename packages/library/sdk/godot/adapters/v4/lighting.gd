@@ -70,7 +70,7 @@
 			env.ssil_radius = env.ssao_radius
 			env.ssil_intensity = bounce * (1.0 + ao)
 
-	func _bind_lit_surface(mi: MeshInstance3D, surface: int, role: String, mat: Material) -> void:
+	func _bind_lit_surface(mi: MeshInstance3D, surface: int, role: String, mat: Material, owned: Dictionary) -> void:
 		var atlas: Dictionary = mi.mesh.surface_tables.get(surface, {}) if mi.mesh is AshfoxWorldBatch.SurfaceMesh else {}
 		if role == "terrain":
 			if _terrain_material == null:
@@ -87,4 +87,4 @@
 				_terrain_material.set_shader_parameter("ao_lut", mat.ao_texture)
 			mi.set_surface_override_material(surface, _terrain_material)
 		elif mat is BaseMaterial3D and mi.mesh is ArrayMesh and mi.mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_CUSTOM3:
-			mi.set_surface_override_material(surface, _baked_surface_material(mat, atlas))
+			mi.set_surface_override_material(surface, _baked_surface_material(mat, atlas, owned))

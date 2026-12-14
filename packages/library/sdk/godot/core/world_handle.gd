@@ -45,9 +45,10 @@ class AshfoxWorldHandle:
 	var _water_shader_mats: Array[ShaderMaterial] = []
 	var _water_base_mats: Array[BaseMaterial3D] = []
 	var _water_mat_refs: Dictionary = {}
-	var _flora_meshes: Array[MeshInstance3D] = []
 	var _flora_mats: Array[ShaderMaterial] = []
-	var _flora_mat_seen: Dictionary = {}
+	var _flora_slots := {}
+	var _material_refs := {}
+	var _static_materials := {}
 	var _terrain_arr_mats: Array[ShaderMaterial] = []
 	var _shared_chunk_mats: Dictionary = {}
 	var _chunk_cached_nodes: Dictionary = {}
@@ -127,12 +128,12 @@ class AshfoxWorldHandle:
 	static func _is_horizon_or_lod2(mi: MeshInstance3D) -> bool:
 		return AshfoxWorldBatch.is_under_lod_tier(mi, null, 2) or AshfoxWorldBatch.is_under_role(mi, null, "horizon") or AshfoxWorldBatch.has_no_shadow_extra(mi)
 
+	static func _material_identity(mat: Material) -> String:
+		return "id:" + str(mat.get_instance_id()) if mat.resource_name.is_empty() else "name:" + mat.resource_name
+
 	static func _canonical_mat_key(mi: MeshInstance3D, mat: Material) -> String:
-		var mname: String = mat.resource_name if mat != null and not mat.resource_name.is_empty() else ""
-		if mname.is_empty():
-			return ""
-		var lod12: bool = AshfoxWorldBatch.is_under_lod_tier(mi, null, 1) or AshfoxWorldBatch.is_under_lod_tier(mi, null, 2)
-		return mname + ("|lod12" if lod12 else "|lod0")
+		var lod12 := AshfoxWorldBatch.is_under_lod_tier(mi, null, 1) or AshfoxWorldBatch.is_under_lod_tier(mi, null, 2)
+		return _material_identity(mat) + ("|lod12" if lod12 else "|lod0")
 
 	# @ashfox:water-grid
 

@@ -61,8 +61,7 @@
 	func _face_texture(id: int, face: int) -> Texture2D:
 		return _faces[id][face].get_texture()
 
-	func _release_actor_variant(entry: Dictionary) -> void:
-		var mat := entry.get("material") as ShaderMaterial
+	func _release_point_receiver(mat: ShaderMaterial) -> void:
 		if mat != null and _receivers.erase(mat):
 			mat.set_shader_parameter("point_sources", null)
 			mat.set_shader_parameter("point_faces", null)

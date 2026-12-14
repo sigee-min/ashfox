@@ -202,14 +202,14 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		var count: int = 1 if mi.material_override != null else mi.mesh.get_surface_count()
 		for surface in owned.keys():
 			if surface >= count:
-				_release_actor_variant(owned[surface])
+				_release_point_receiver(owned[surface].get("material") as ShaderMaterial)
 				owned.erase(surface)
 		for surface in range(count):
 			var mat := mi.get_active_material(surface)
 			var entry: Dictionary = owned.get(surface, {})
 			if not entry.has("material") or entry["material"] != mat:
 				_release_caster(mi.get_instance_id())
-				_release_actor_variant(entry)
+				_release_point_receiver(entry.get("material") as ShaderMaterial)
 				var binding := ""
 				if mat is BaseMaterial3D:
 					mat = _build_actor_shader_mat(mat)
