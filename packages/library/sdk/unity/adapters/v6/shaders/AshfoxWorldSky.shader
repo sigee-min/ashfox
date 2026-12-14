@@ -17,7 +17,7 @@ Shader "Ashfox/WorldSky"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
-            // @ashfox:tuning
+
 
             sampler2D _CloudLut;
 

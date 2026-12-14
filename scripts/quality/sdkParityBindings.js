@@ -65,7 +65,32 @@ const walkFiles = (dir) => {
   return files;
 };
 
-const engineSources = (root, engine, read) => {
+// Shared native bindings count only for targets emitting both blocks.
+const emittedBindings = (root, engine, output, read) => {
+  const file = path.join(root, 'packages/engine-core/src/sdk/shaderDefines.ts');
+  if (engine === 'three' || !fs.existsSync(file)) return '';
+  const { waterDefines, wetnessDefines } = requireViaTsRegister(file);
+  const water = waterDefines(engine),
+    wet = wetnessDefines(engine);
+  const shaders = output.shaders[engine];
+  if (!water || !wet || !shaders.includes(water)) return '';
+  if (engine === 'unity') return shaders.includes(wet) ? read(file).code : '';
+  const files = output.files.godot;
+  return embeddedShader(files, 'SSR_RECEIVER').includes(water) &&
+    embeddedShader(files, 'ASHFOX_TERRAIN_ARRAY_SHADER').includes(wet)
+    ? read(file).code
+    : '';
+};
+
+const embeddedShader = (files, name) => {
+  const line = files
+    .find((f) => f.fileName === 'ashfox_runtime.gd')
+    ?.content.split('\n')
+    .find((l) => l.startsWith('const ' + name + ' := '));
+  return line ? JSON.parse(line.slice(line.indexOf(':= ') + 3)) : '';
+};
+
+const engineSources = (root, engine, read, output) => {
   const corpus = (dir) => {
     const files = walkFiles(path.join(root, dir));
     const views = files.map(read);
@@ -79,6 +104,7 @@ const engineSources = (root, engine, read) => {
   };
   return {
     generators: corpus(ENGINES[engine].generators),
+    shared: emittedBindings(root, engine, output, read),
     library: corpus(`packages/library/sdk/${engine}`),
   };
 };
@@ -121,6 +147,7 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
   const library = sources.library.code;
   const bound = new Set();
   addAliasKeyAccesses(generators, sourceAliases(generators, source), bound);
+  addAliasKeyAccesses(sources.shared, sourceAliases(sources.shared, source), bound);
   for (const { code, ext } of sources.library.files) {
     addAliasKeyAccesses(code, sourceAliases(code, source, specType), bound);
     if (ext === '.cs' && specType) addCSharpParameterKeys(code, specType, bound);
@@ -180,13 +207,9 @@ const nativeSurfaceKeys = (root, engine, files) => {
       ? ['AshfoxWorldTerrainArray.shader', 'AshfoxWorldLeafBlock.shader'].map(
           (name) => files.find((f) => f.fileName === name)?.content ?? '',
         )
-      : ['ASHFOX_TERRAIN_ARRAY_SHADER', 'ASHFOX_WORLD_SCATTER_SHADER'].map((name) => {
-          const line = files
-            .find((f) => f.fileName === 'ashfox_runtime.gd')
-            ?.content.split('\n')
-            .find((l) => l.startsWith('const ' + name + ' := '));
-          return line ? JSON.parse(line.slice(line.indexOf(':= ') + 3)) : '';
-        });
+      : ['ASHFOX_TERRAIN_ARRAY_SHADER', 'ASHFOX_WORLD_SCATTER_SHADER'].map((name) =>
+          embeddedShader(files, name),
+        );
   const flat = (text) => text.replace(/^ +/gm, '');
   if (!outputs.every((text) => text.includes(host) && flat(text).includes(flat(kernel)))) return {};
   for (const [, key] of source.matchAll(/ashfoxSurfaceTuning\((\w+)\)/g))

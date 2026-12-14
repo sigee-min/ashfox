@@ -1,3 +1,4 @@
+import { waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { environment } from '../../../../library/sdk/content/environment';
@@ -17,13 +18,7 @@ import {
 } from '../contract';
 import { readSdkAdapterFile, readSdkCoreFile } from '../library';
 import { emitUnityHookSchemas } from './hookSchemas';
-import {
-  buildUnityPomHlslDefines,
-  buildUnityRuntimeTuningBlock,
-  buildUnitySkyHlslDefines,
-  buildUnityWaterHlslDefines,
-  buildUnityWetnessHlslDefines,
-} from './tuning';
+import { buildUnityPomHlslDefines, buildUnityRuntimeTuningBlock } from './tuning';
 import { buildUnityWire } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
 
@@ -123,7 +118,7 @@ const unityLighting = (major: SdkMajor<'unity'>) =>
 const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   const ssr = ssrShader(major);
   const withReceiver = receiverBinder(ssr);
-  const wetDefines = buildUnityWetnessHlslDefines();
+  const wetDefines = wetnessDefines('unity');
   const lighting = unityLighting(major);
   const crowdShader = injectMarker(
     readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader'),
@@ -143,18 +138,14 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     '            // @ashfox:tuning',
     lighting,
   );
-  const skyShader = injectMarker(
-    readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldSky.shader'),
-    '            // @ashfox:tuning',
-    buildUnitySkyHlslDefines(),
-  );
+  const skyShader = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldSky.shader');
   const waterShader = injectMarker(
     readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldWater.shader').replace(
       '            // @ashfox:water-kernels',
       readSdkAdapterFile('unity', major, 'shaders/WaterKernels.hlsl'),
     ),
     '            // @ashfox:tuning',
-    buildUnityWaterHlslDefines(),
+    waterDefines('unity'),
   );
   const foliageMaskShader = injectMarker(
     readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldFoliageMask.shader').replace(

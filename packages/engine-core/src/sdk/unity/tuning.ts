@@ -1,3 +1,4 @@
+import { shaderDefines, wetnessBindings } from '../shaderDefines';
 import { VOLUMETRIC, WORLD_AMBIENT_TUNING } from '../../../../library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS, urpQuality } from '../../../../library/sdk/spec/look';
 import { WORLD_FACE_EDGE, WORLD_LIGHT_BAKE } from '../../../../library/sdk/spec/worldManifest';
@@ -38,96 +39,22 @@ const A = WORLD_ATMO_TUNING;
 const W = WETNESS_TUNING;
 const f = formatShaderFloat;
 
-const hlslDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
-  pairs.map(([k, v]) => `            #define ${k} ${v}`).join('\n');
-
-export const buildUnitySkyHlslDefines = (): string => '';
-
-export const buildUnityWaterHlslDefines = (): string =>
-  hlslDefineBlock([
-    ['ASHFOX_WATER_UV_METRES', f(T.uvMetres)],
-    ['ASHFOX_FLOW_PHASE_RATE', f(T.flowPhaseRate)],
-    ['ASHFOX_FLOW_ALONG_FREQ', f(T.flowAlongFreq)],
-    ['ASHFOX_FLOW_ACROSS_FREQ', f(T.flowAcrossFreq)],
-    ['ASHFOX_FLOW_STRIDE_M', f(T.flowStrideMeters)],
-    ['ASHFOX_TOKSVIG_DIST_M', f(T.toksvigDistMeters)],
-    ['ASHFOX_FALL_VERT_MIN', f(T.fallVertMin)],
-    ['ASHFOX_FALL_VERT_MAX', f(T.fallVertMax)],
-    ['ASHFOX_DEFAULT_CAUSTICS_STRENGTH', f(T.defaultCausticsStrength)],
-    ['ASHFOX_DEFAULT_GOD_RAY_STRENGTH', f(T.defaultGodRayStrength)],
-    ['ASHFOX_FRESNEL_F0', f(T.fresnelF0)],
-    ['ASHFOX_FRESNEL_MAX', f(T.fresnelMax)],
-    ['ASHFOX_WATER_MIN_ALPHA', f(T.minSurfaceAlpha)],
-    ['ASHFOX_WATER_ROUGHNESS', f(T.roughness)],
-    ['ASHFOX_WATER_EXTINCTION_RGB', T.extinctionPerMeter.map(f).join(', ')],
-    ['ASHFOX_WATER_MARINE_EXTINCTION_RGB', T.marineExtinctionPerMeter.map(f).join(', ')],
-    ['ASHFOX_WATER_SHALLOW_SCATTER_RGB', T.shallowScatter.map(f).join(', ')],
-    ['ASHFOX_WATER_DEEP_SCATTER_RGB', T.deepScatter.map(f).join(', ')],
-    ['ASHFOX_WATER_SSS_TINT_RGB', T.sssTint.map(f).join(', ')],
-    ['ASHFOX_DEFAULT_CLARITY', f(T.defaultClarity)],
-    ['ASHFOX_TOKSVIG_ROUGHNESS_GAIN', f(T.toksvigRoughnessGain)],
-    ['ASHFOX_STREAK_ALONG_FREQ', f(T.streakAlongFreq)],
-    ['ASHFOX_STREAK_ACROSS_FREQ', f(T.streakAcrossFreq)],
-    ['ASHFOX_STREAK_HIGHLIGHT_GAIN', f(T.streakHighlightGain)],
-    ['ASHFOX_RAPIDS_SLOPE_MIN', f(T.rapidsSlopeMin)],
-    ['ASHFOX_RAPIDS_SLOPE_MAX', f(T.rapidsSlopeMax)],
-    ['ASHFOX_RAPIDS_FLOW_MIN', f(T.rapidsFlowMin)],
-    ['ASHFOX_RAPIDS_FLOW_MAX', f(T.rapidsFlowMax)],
-    ['ASHFOX_RAPIDS_MACRO_FREQ', f(T.rapidsMacroFreq)],
-    ['ASHFOX_RAPIDS_DETAIL_FREQ', f(T.rapidsDetailFreq)],
-    ['ASHFOX_RAPIDS_THRESHOLD_MIN', f(T.rapidsThresholdMin)],
-    ['ASHFOX_RAPIDS_THRESHOLD_MAX', f(T.rapidsThresholdMax)],
-    ['ASHFOX_CONTACT_FOAM_DEPTH_M', f(T.contactFoamDepthM)],
-    ['ASHFOX_DEFAULT_FOAM_STRENGTH', f(T.defaultFoamStrength)],
-    ['ASHFOX_FOAM_RGB', T.foamColor.map(f).join(', ')],
-    ['ASHFOX_CASCADE_CORE_ALPHA_MIN', f(T.cascadeCoreAlphaMin)],
-    ['ASHFOX_CASCADE_CORE_ALPHA_MAX', f(T.cascadeCoreAlphaMax)],
-    ['ASHFOX_SNELL_CRIT_MIN', f(T.snellCritCos - 0.05)],
-    ['ASHFOX_SNELL_CRIT_MAX', f(T.snellCritCos + 0.05)],
-    ['ASHFOX_SNELL_CRIT_COS', f(T.snellCritCos)],
-    ['ASHFOX_UW_TINT_RGB', T.underwaterTint.map(f).join(', ')],
-    ['ASHFOX_UW_EXT_RGB', T.underwaterExtinction.map(f).join(', ')],
-    ['ASHFOX_AERIAL_NEAR_M', f(A.aerialNearMeters)],
-    ['ASHFOX_AERIAL_MID_M', f(A.aerialMidMeters)],
-    ['ASHFOX_AERIAL_FAR_M', f(A.aerialFarMeters)],
-    ['ASHFOX_AERIAL_RAYLEIGH_GAIN', f(A.aerialRayleighGain)],
-    ['ASHFOX_AERIAL_MIE_GAIN', f(A.aerialMieGain)],
-    ['ASHFOX_BLOOM_SAFE_MAX_LUM', f(T.bloomSafeMaxLum)],
-    ['ASHFOX_WET_DRY_CUTOFF', f(W.skyExposureDryCutoff)],
-    ['ASHFOX_WET_RIPPLE_FREQ', f(W.rippleFrequency)],
-    ['ASHFOX_WET_RIPPLE_SPEED', f(W.rippleSpeed)],
-  ]);
-
-export const buildUnityWetnessHlslDefines = (): string =>
-  hlslDefineBlock([
-    ['ASHFOX_WET_POROSITY_DARKEN', f(W.porosityDarkening)],
-    ['ASHFOX_WET_ROUGHNESS_DROP', f(W.roughnessDrop)],
-    ['ASHFOX_WET_MIN_ROUGHNESS', f(W.minWetRoughness)],
-    ['ASHFOX_WET_NORMAL_FLATTEN', f(W.normalFlatten)],
-    ['ASHFOX_WET_RIPPLE_FREQ', f(W.rippleFrequency)],
-    ['ASHFOX_WET_RIPPLE_SPEED', f(W.rippleSpeed)],
-    ['ASHFOX_WET_VERTICAL_SHEEN', f(W.verticalSheenGain)],
-    ['ASHFOX_WET_DRY_CUTOFF', f(W.skyExposureDryCutoff)],
-  ]);
-
 export const buildUnityPomHlslDefines = (): string =>
-  `${hlslDefineBlock([
-    ['ASHFOX_POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)],
+  shaderDefines('unity', [
+    ['POM_MID_TIER_MAX_M', f(T.pomMidTierMaxM)],
     [
-      'ASHFOX_MAX_CUBES',
+      'MAX_CUBES',
       String(
         Math.max(...Object.values(LOOK_QUALITY_TIERS).map((tier) => tier.shadowedPointLights)),
       ),
     ],
-    ['ASHFOX_FACE_SIZE', f(POINT_SHADOW_MAP_SIZE)],
-    ['ASHFOX_TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
-    ['ASHFOX_TINT_MAX', String(WORLD_LIGHT_BAKE.tintLevels - 1)],
-    ['ASHFOX_TINT_STEP', f(WORLD_LIGHT_BAKE.tintStep)],
-    [
-      'ASHFOX_BLOCK_RANGE',
-      f(WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions),
-    ],
-  ])}\n${buildUnityWetnessHlslDefines()}`;
+    ['FACE_SIZE', f(POINT_SHADOW_MAP_SIZE)],
+    ['TINT_BITS', String(WORLD_FACE_EDGE.tintBits)],
+    ['TINT_MAX', String(WORLD_LIGHT_BAKE.tintLevels - 1)],
+    ['TINT_STEP', f(WORLD_LIGHT_BAKE.tintStep)],
+    ['BLOCK_RANGE', f(WORLD_LIGHT_BAKE.blockLightLevels * WORLD_LIGHT_BAKE.blockLightSubdivisions)],
+    ...wetnessBindings,
+  ]);
 
 const buildVfxSwitchArms = (): string =>
   Object.entries(VFX_RUNTIME_BLEND)

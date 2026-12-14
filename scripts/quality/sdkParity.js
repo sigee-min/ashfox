@@ -252,7 +252,7 @@ const checkSpecContract = ({ root, contract, adoption, read, output, requiredInt
   let pending = 0;
   for (const engine of Object.keys(ENGINES)) {
     const sources = {
-      ...engineSources(root, engine, read),
+      ...engineSources(root, engine, read, output),
       emitted: output.shaders[engine],
     };
     for (const [group, entry] of Object.entries(contract)) {
