@@ -1,5 +1,7 @@
+import { boxHitsStreet } from './siteClearance';
+import { parcelBox } from './localSites';
 import type { WorldCompiledParcel } from '../contract';
-import { placementCorners, placementsOverlap } from '../footprint';
+import { placementCorners } from '../footprint';
 import {
   clampAboveNeighborWater,
   gridCellIndex,
@@ -11,14 +13,7 @@ import { districtAt, districtName } from './districts';
 import { DISTRICT_PARCEL_KIND } from './profiles';
 import { CIVIL_REGIME_PROFILES } from './regime';
 import { buildingRoleProfile } from './roles';
-import {
-  boxHitsStreet,
-  parcelBox,
-  siteBoxAt,
-  type BuildingRequest,
-  type SiteBox,
-  type SitePlanCtx,
-} from './siteCheck';
+import { siteBoxAt, type BuildingRequest, type SiteBox, type SitePlanCtx } from './siteCheck';
 
 /** A building site on one side of a street, squared to the nearest cardinal direction. */
 export interface FrontageStation {
@@ -109,10 +104,7 @@ const fitLotShape = (ctx: SitePlanCtx, site: SiteBox): LotShape => {
   const prof = buildingRoleProfile(site.role, ctx.zoning.regime);
   const isFree = (shape: LotShape): boolean => {
     const box = parcelBox(shape);
-    return (
-      !ctx.parcels.some((p) => placementsOverlap(box, parcelBox(p))) &&
-      !boxHitsStreet(box, ctx.edges, 0)
-    );
+    return !ctx.local.hitsParcel(box) && !boxHitsStreet(box, ctx.edges, 0);
   };
   for (const sideM of [prof.sideYardM, Math.min(1, prof.sideYardM), 0]) {
     for (const backM of [prof.backYardM, 3, 2, 1, 0]) {

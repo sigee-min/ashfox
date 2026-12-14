@@ -22,15 +22,16 @@ import { measureRoadTerrainSlope } from './noise';
 import { compileExplicitBridges } from './poi';
 import { finalizeVillageColumns, sealSettlementLaneSteps } from './village';
 
-const refreshRoadSlopes = (
+export const sealAndMeasureRoads = (
+  settlements: readonly WorldCompiledSettlement[],
+  env: Parameters<typeof sealSettlementLaneSteps>[1] & {
+    readonly caves: readonly WorldCompiledCave[];
+  },
   roads: ReturnType<typeof compileRoadNetwork>['roads'],
   bridges: readonly WorldCompiledBridge[],
-  caves: readonly WorldCompiledCave[],
-  heights: Float32Array,
-  riverMask: Float32Array,
-  gridSize: number,
-  size: number,
 ) => {
+  sealSettlementLaneSteps(settlements, env, roads, bridges);
+  const { heights, riverMask, gridSize, size, caves } = env;
   const deckAt = indexBridgeDecks(bridges);
   const skipDeck = (x: number, z: number) => Boolean(deckAt(x, z));
   const sampleTunnel = (x: number, z: number) => sampleRoadTunnelFloorAt(caves, x, z);
@@ -76,7 +77,7 @@ const compileRoadFeatures = (
     hydro.riverMask,
   );
   for (const bridge of bridges) checkBridgeDimensions(bridge, rejectBridge);
-  const aligned = gradeBridgeApproaches(roadNet.roads, bridges, roadNet.approaches, {
+  const roads = gradeBridgeApproaches(roadNet.roads, bridges, roadNet.approaches, {
     heights,
     waterLevel: hydro.waterLevel,
     seaLevel: source.terrain.seaLevel,
@@ -89,15 +90,6 @@ const compileRoadFeatures = (
     floodFloor,
     tunnelSkip: (x, z) => isInsideTunnelOverburden(tunnels, x, z),
   });
-  const roads = refreshRoadSlopes(
-    aligned,
-    bridges,
-    caves,
-    heights,
-    hydro.riverMask,
-    gridSize,
-    size,
-  );
   const crossings = detectRoadCrossings(roads, bridges, {
     heights,
     waterLevel: hydro.waterLevel,
@@ -165,8 +157,8 @@ const finalizeCompiledSettlements = (
     readonly bridges: ReturnType<typeof compileRoadFeatures>['bridges'];
   },
   caves: readonly WorldCompiledCave[],
-): readonly WorldCompiledSettlement[] => {
-  sealSettlementLaneSteps(
+) => {
+  const roads = sealAndMeasureRoads(
     layout.settlements,
     {
       heights,
@@ -183,13 +175,14 @@ const finalizeCompiledSettlements = (
     roadFeat.roads,
     roadFeat.bridges,
   );
-  return finalizeVillageColumns(
+  const settlements = finalizeVillageColumns(
     layout.settlements,
     heights,
     gridSize,
     size,
     source.terrain.chunkSize,
   );
+  return { settlements, roads };
 };
 
 /** Finalizes caves, voxel terrain quantization, roads/bridges/crossings, POIs, and landmarks. */
@@ -236,7 +229,7 @@ export const compileWorldFeatures = (
     caves,
   );
   const dressedCaves = attachRoadSurfacesToCaves(caves, roadFeat.roads);
-  const settlements = finalizeCompiledSettlements(
+  const finished = finalizeCompiledSettlements(
     layout,
     heights,
     hydro,
@@ -248,11 +241,13 @@ export const compileWorldFeatures = (
     dressedCaves,
   );
   return {
-    settlements,
     caves: dressedCaves,
     cavePortalMask,
     skylight: computeHorizonSkylight(heights, gridSize, cellSize),
-    ...roadFeat,
+    bridges: roadFeat.bridges,
+    waterfalls: roadFeat.waterfalls,
+    crossings: roadFeat.crossings,
+    ...finished,
 
     landmarks: compileLandmarks(source, heights, gridSize, size),
   };

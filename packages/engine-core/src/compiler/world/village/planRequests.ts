@@ -6,7 +6,6 @@ import {
   type SettlementAliasAllocator,
 } from '../../../project/world/parseVillage';
 import {
-  doorThresholdOf,
   facingToward,
   measureSiteTerrain,
   snapCardinalDeg,
@@ -51,7 +50,7 @@ const makePlacementEntry = (
   };
   const subVols = buildPlacementBasements(req.alias, req.footprint, req.structureRef, frame, padY);
   const subSocks = buildPlacementSubSockets(req.alias, req.structureRef, frame);
-  const door = doorThresholdOf([x, z], facingDeg, req.footprint, 1.5, req.structureRef);
+  const door = site.doorThreshold;
   return {
     placement: {
       settlement: settlementName,
@@ -97,8 +96,8 @@ export const settleOnLot = (
 ): PlannedPlacementEntry => {
   const lot = cutLot(ctx, site, req.alias, street, req.alias);
   const entry = makePlacementEntry(ctx.spec.name, req, site, settledPadY(ctx, site, lot), lot.id);
-  ctx.parcels.push(lot);
-  ctx.entries.push(entry);
+  ctx.local.addParcel(lot);
+  ctx.local.addEntry(entry);
   return entry;
 };
 
@@ -293,7 +292,7 @@ const placeAuthoredRequest = (ctx: SitePlanCtx, req: BuildingRequest, file: stri
   const meanH = ground.wet
     ? measureSiteTerrain(env, x, z, site.facingDeg, req.footprint).meanH
     : ground.meanH;
-  ctx.entries.push(
+  ctx.local.addEntry(
     makePlacementEntry(
       spec.name,
       req,
@@ -328,8 +327,8 @@ const assertUniqueAuthoredAliases = (requests: readonly BuildingRequest[], file:
 export const seedSettlementAliasAllocator = (ctx: SitePlanCtx): SettlementAliasAllocator =>
   createSettlementAliasAllocator([
     ...ctx.spec.buildings.map((b) => b.alias),
-    ...ctx.entries.map((e) => e.placement.alias),
-    ...ctx.parcels.map((p) => p.id),
+    ...ctx.local.entries.map((e) => e.placement.alias),
+    ...ctx.local.parcels.map((p) => p.id),
   ]);
 
 /**
@@ -363,8 +362,6 @@ export const placeRequestedBuildings = (
   const late = placeAll(sorted.filter((r) => waitsForLanes(r, stage)));
   if (late) return late;
   const order = new Map([...explicit, ...auto].map((r, i) => [r.alias, i]));
-  ctx.entries.sort(
-    (a, b) => (order.get(a.placement.alias) ?? 0) - (order.get(b.placement.alias) ?? 0),
-  );
+  ctx.local.sortEntries(order);
   return null;
 };

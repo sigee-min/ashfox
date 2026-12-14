@@ -1,8 +1,4 @@
-import type {
-  WorldSettlementSpec,
-  WorldSourceUnit,
-  WorldWaypointRef,
-} from '../../../project/world/contract';
+import type { WorldSettlementSpec, WorldSourceUnit } from '../../../project/world/contract';
 import { failWorldLayout } from '../../../project/world/parseSpec';
 import { isInsideWorldSquare } from '../../../project/world/validate';
 import {
@@ -22,62 +18,8 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { planningContext, type IncomingRoadRef } from './planningContext';
 import { isSegmentDry } from './streetTrace';
-
-export interface IncomingRoadRef {
-  readonly roadName: string;
-  readonly dir: Xz;
-  readonly width: number;
-}
-
-const waypointPos = (ref: WorldWaypointRef, source: WorldSourceUnit): Xz | null => {
-  if (ref.kind === 'point') return ref.at;
-  return (
-    source.settlements.find((it) => it.name === ref.name)?.at ??
-    source.regions.find((it) => it.name === ref.name)?.at ??
-    null
-  );
-};
-
-const pushAdjacentRoadDirs = (
-  refs: readonly WorldWaypointRef[],
-  idx: number,
-  roadName: string,
-  width: number,
-  center: Xz,
-  source: WorldSourceUnit,
-  out: IncomingRoadRef[],
-): void => {
-  for (const adj of [refs[idx - 1], refs[idx + 1]]) {
-    const pt = adj ? waypointPos(adj, source) : null;
-    const len = pt ? Math.hypot(pt[0] - center[0], pt[1] - center[1]) : 0;
-    if (!pt || len <= 1e-3) continue;
-    out.push({
-      roadName,
-      dir: [(pt[0] - center[0]) / len, (pt[1] - center[1]) / len],
-      width,
-    });
-  }
-};
-
-/** Collects world roads & trails arriving at a settlement to orient gates and avenues. */
-export const collectIncomingRoads = (
-  source: WorldSourceUnit,
-  name: string,
-  center: Xz,
-): IncomingRoadRef[] => {
-  const out: IncomingRoadRef[] = [];
-  for (const path of [...source.roads, ...source.routes]) {
-    if ('kind' in path && path.kind === 'ferry') continue;
-    const refs = [path.from, ...path.through, path.to];
-    refs.forEach((cur, i) => {
-      if (cur.kind === 'anchor' && cur.name === name) {
-        pushAdjacentRoadDirs(refs, i, path.name, path.width, center, source, out);
-      }
-    });
-  }
-  return out;
-};
 
 const isPlazaRiverSafe = (env: VillageTerrainEnv, wx: number, wz: number): boolean => {
   if (!isPointDryAndInBounds(env, wx, wz, 4)) return false;
@@ -130,7 +72,7 @@ export const resolveVistaTarget = (
     if (vt.kind === 'point') return vt.at;
     const lm = source.landmarks.find((l) => l.name === vt.name);
     if (lm) return [lm.at[0], lm.at[2]];
-    return source.settlements.find((it) => it.name === vt.name)?.at;
+    return planningContext(source).settlements.get(vt.name);
   }
   let best: Xz | undefined;
   let bestDist = Infinity;

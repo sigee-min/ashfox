@@ -40,14 +40,12 @@ import {
   isExpandedVillage,
 } from './profiles';
 import { CIVIL_REGIME_PROFILES, resolveEffectivePalette } from './regime';
-import {
-  collectIncomingRoads,
-  resolvePlazaCenter,
-  type ExplicitBuildingDisc,
-} from './streetContext';
+import { resolvePlazaCenter, type ExplicitBuildingDisc } from './streetContext';
 import { solveStreetGraph } from './streetGraph';
 import { detourGraphEdgesAroundEntries } from './streetDetour';
-import { planCorridors, type RoadCorridorSeg, type SitePlanCtx } from './siteCheck';
+import type { SitePlanCtx } from './siteCheck';
+import { LocalSites } from './localSites';
+import { planningContext, type IncomingRoadRef } from './planningContext';
 
 const resolveDistrictPalette = (
   spec: WorldSettlementSpec,
@@ -166,34 +164,6 @@ const collectAuthoredDiscs = (
     return [{ x, z, r: Math.hypot(ref.size[0], ref.size[2]) * 0.5 + 1.5 }];
   });
 
-/** Corridors of authored roads, marked when the road is this settlement's own. */
-const collectSourceRoadCorridors = (
-  source: WorldSourceUnit,
-  own: WorldSettlementSpec,
-): readonly RoadCorridorSeg[] => {
-  const anchors = new Map<string, Xz>([
-    ...source.settlements.map((s): [string, Xz] => [s.name, s.at]),
-    ...source.regions.map((r): [string, Xz] => [r.name, r.at]),
-  ]);
-  const out: RoadCorridorSeg[] = [];
-  for (const r of [...source.roads, ...source.routes]) {
-    if ('kind' in r && r.kind === 'ferry') continue;
-    const isOwn = [r.from, r.to].some((ref) => ref.kind !== 'point' && ref.name === own.name);
-    const pts = [r.from, ...r.through, r.to]
-      .map((ref) => (ref.kind === 'point' ? ref.at : anchors.get(ref.name)))
-      .filter((p): p is Xz => p !== undefined);
-    for (let i = 1; i < pts.length; i += 1) {
-      out.push({ a: pts[i - 1]!, b: pts[i]!, halfClear: r.width * 0.5 + 4.5, isOwn });
-    }
-  }
-  for (const br of source.bridges) {
-    // The deck turns with its road, so keep a disc that holds it at any heading.
-    const halfClear = br.span * 0.5 + (br.width ?? 6) * 0.5 + 3;
-    out.push({ a: br.at, b: br.at, halfClear, isOwn: false });
-  }
-  return out;
-};
-
 interface PlanStageInput {
   readonly source: WorldSourceUnit;
   readonly spec: WorldSettlementSpec;
@@ -208,7 +178,8 @@ interface PlanStageInput {
   readonly plazaRadius: number;
   readonly file: string;
   readonly priorPlacements: SitePlanCtx['prior'];
-  readonly corridors: SitePlanCtx['corridors'];
+  readonly world: SitePlanCtx['world'];
+  readonly incoming: readonly IncomingRoadRef[];
 }
 
 const computePlazaElevation = (p: PlanStageInput): number => {
@@ -237,7 +208,7 @@ const gradePlan = (
 const siteContext = (
   p: PlanStageInput,
   graph: StreetGraphPlan,
-  entries: PlannedPlacementEntry[],
+  local: LocalSites,
   plazaElevation: number,
   gradeAt: SitePlanCtx['gradeAt'],
 ): SitePlanCtx => ({
@@ -262,13 +233,9 @@ const siteContext = (
   gradeAt,
   nearestStreet: createStreetProbe(graph, p.plazaCenter, plazaElevation),
   edges: graph.edges,
-  entries,
-  parcels: [],
+  local,
   prior: p.priorPlacements,
-  keepouts: p.source.settlements
-    .filter((s) => s.name !== p.spec.name)
-    .map((s) => ({ at: s.at, radius: s.radius })),
-  corridors: p.corridors,
+  world: p.world,
   anchors: collectGameplayAnchors(p.source, p.env.fixtures),
 });
 
@@ -285,7 +252,7 @@ const planSites = (
   gradeArea: PlazaGradeArea,
   stage: LaneStage,
 ): SitePlan | UnplacedRequest => {
-  const entries: PlannedPlacementEntry[] = [];
+  const local = new LocalSites();
   const gradeAt = gradePlan(p, plazaElevation, gradeArea);
   const { graph, addSideStreets } = solveStreetGraph(
     p.source,
@@ -295,13 +262,13 @@ const planSites = (
     p.regime,
     p.plazaCenter,
     p.plazaRadius,
-    collectIncomingRoads(p.source, p.spec.name, p.plazaCenter),
+    p.incoming,
     collectAuthoredDiscs(p.spec, p.structures),
     plazaElevation,
     gradeAt,
-    entries,
+    local.entries,
   );
-  const ctx = siteContext(p, graph, entries, plazaElevation, gradeAt);
+  const ctx = siteContext(p, graph, local, plazaElevation, gradeAt);
   const canBuild = fallbackBuildingDistrict(ctx.zoning) !== undefined;
   const required = p.spec.buildings[0];
   if (!canBuild && required) {
@@ -332,7 +299,7 @@ const planDensestSites = (
   for (const stage of isExpandedVillage(p.spec) ? LANE_STAGES : (['last'] as const)) {
     const plan = planSites(p, plazaElevation, gradeArea, stage);
     if ('req' in plan) refused ??= plan;
-    else if (!best || plan.ctx.entries.length > best.ctx.entries.length) best = plan;
+    else if (!best || plan.ctx.local.entries.length > best.ctx.local.entries.length) best = plan;
   }
   return best ?? failUnplaced(p.spec, refused!, p.file);
 };
@@ -342,9 +309,9 @@ const buildVillagePlacementsAndInfra = (p: PlanStageInput): PlannedVillage => {
   const gradeArea = buildPlazaGradeArea(p);
   const sites = planDensestSites(p, plazaElevation, gradeArea);
   const { ctx, placement } = sites;
-  const { entries, parcels } = ctx;
+  const { entries, parcels } = ctx.local;
   const farmPlots = isExpandedVillage(p.spec) ? planFarmPlots(ctx, p.fortified) : [];
-  ctx.parcels.push(...farmPlots.map((plot) => farmPlotParcel(plot, ctx.zoning)));
+  for (const plot of farmPlots) ctx.local.addParcel(farmPlotParcel(plot, ctx.zoning));
   const edges = detourGraphEdgesAroundEntries(
     p.env,
     sites.graph.edges,
@@ -430,6 +397,7 @@ export const planVillageLayout = (
         : SETTLEMENT_TIER_PROFILES[tier].defaultFortified || regProf.defaultFortified);
   const rawPlaza = resolvePlazaCenter(spec, env, file);
   const plazaCenter = nudgePlazaClearOfAuthored(rawPlaza, spec, structures, env);
+  const world = planningContext(source);
   return buildVillagePlacementsAndInfra({
     source,
     spec,
@@ -444,6 +412,7 @@ export const planVillageLayout = (
     plazaRadius,
     file,
     priorPlacements,
-    corridors: planCorridors(collectSourceRoadCorridors(source, spec)),
+    world,
+    incoming: world.incoming(spec.name, plazaCenter),
   });
 };
