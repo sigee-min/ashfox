@@ -5,7 +5,7 @@ import { deepFreeze } from '../../../immutable';
 import type { TextureAsset } from '../../../model/texture';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
-import { packShelfAtlas } from '../../../textures/atlas/pack';
+import { packTileGrid } from '../../../textures/atlas/pack';
 import { cachedStructureTile, tileIdentity } from './tile';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { TrimProfileRegistry } from '../trim/trimProfile';
@@ -92,10 +92,7 @@ const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
 };
 
 const structureAtlasLayout = (sorted: readonly string[], tilePx: BlockTilePx) => {
-  const layout = packShelfAtlas(
-    sorted.map((id) => ({ id, width: tilePx, height: tilePx })),
-    { gutterPx: 2, borderMarginPx: 1, minDim: tilePx },
-  );
+  const layout = packTileGrid(sorted, tilePx, { gutterPx: 2, borderMarginPx: 1, minDim: tilePx });
   if (!layout) throw new RangeError('Structure surface atlas exceeds texture limits.');
   return layout;
 };

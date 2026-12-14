@@ -44,20 +44,22 @@ export const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<str
 
 const resolveLod1Texture = (
   product: StructureProduct,
-  st: LodEmitState,
+  st: StructureLodState,
   collapsedTex: Readonly<Record<string, TextureAsset>>,
   texId: string,
 ): TextureAsset | undefined => {
   const t = collapsedTex[texId];
   if (!t) return undefined;
   if (!st.textures.some((existing) => existing.name === t.name)) return t;
-  const sameHash = product.bakedMesh.textures[texId]?.source.contentHash === t.source.contentHash;
-  if (sameHash) return t;
+  const base = st.baseTextures.get(t.name);
+  if (base?.source.contentHash === t.source.contentHash) return t;
+  if (t.id !== t.name) return { ...t, name: t.id };
   const prefix = `${product.id}_lod1_`;
   return { ...t, id: prefix + t.id, name: prefix + t.name };
 };
 
 interface StructureLodState extends LodEmitState {
+  readonly baseTextures: ReadonlyMap<string, TextureAsset>;
   readonly additionalTextures: Map<number, TextureAsset>;
 }
 
@@ -221,7 +223,10 @@ export const attachStructureLods = (
       additionalTextures,
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
     };
-  const st = Object.assign(initLodState(compiled, options), { additionalTextures });
+  const baseTextures = new Map(
+    Object.values(product.bakedMesh.textures).map((texture) => [texture.name, texture] as const),
+  );
+  const st = Object.assign(initLodState(compiled, options), { additionalTextures, baseTextures });
   const sampleLight = options.sampleLight ?? prepareStructureLightBake(product);
   const l1Kids = collectStructLod1Kids(product, st, sampleLight, options.customBounds);
   const b2 = lods.lod2.batches.find((b) => b.indices.length > 0 && b.positions.length > 0);

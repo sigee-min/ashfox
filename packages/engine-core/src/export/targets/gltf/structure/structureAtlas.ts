@@ -316,7 +316,14 @@ const packSingleLayer = (
 ): readonly StructureBakedBatch[] => {
   if (layerBatches.length === 0 && layerProps.length === 0) return [];
   if (layerBatches.length === 1 && layerProps.length === 0 && !batchNeedsDemote(layerBatches[0]!)) {
-    return layerBatches;
+    // Border surfaces already occupy a padded sheet. Give opaque atlases the same
+    // export identity as a collapsed layer without padding or resampling them again.
+    const batch = layerBatches[0]!;
+    const texture = textures[batch.textureId];
+    if (layer !== 'opaque' || !texture?.packedAtlas) return layerBatches;
+    // Keep the image name stable for content-based reuse across LODs.
+    nextTextures[atlasId] = { ...texture, id: atlasId };
+    return [{ ...batch, textureId: atlasId }];
   }
   const sources = collectLayerSources(layerBatches, layerProps, textures);
   const { packable, standalone } = partitionSources(sources);

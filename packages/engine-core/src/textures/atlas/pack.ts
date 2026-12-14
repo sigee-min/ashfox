@@ -93,3 +93,23 @@ export const packShelfAtlas = (
   }
   return best;
 };
+
+/** Reserve a balanced grid, then use the full rounded shelf width for placement. */
+export const packTileGrid = (
+  ids: readonly string[],
+  tilePx: number,
+  policy: AtlasPaddingPolicy,
+): PackedAtlasLayout | null => {
+  const resolved = resolveAtlasPadding(policy);
+  const { gutterPx, borderMarginPx, minDim, maxDim } = resolved;
+  const extent = (count: number) => count * (tilePx + gutterPx) - gutterPx + 2 * borderMarginPx;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(ids.length)));
+  const rows = Math.ceil(ids.length / columns);
+  const width = nextPow2(extent(columns), minDim, maxDim);
+  if (width < extent(columns) || width > maxDim) return null;
+  const tiles = ids.map((id) => ({ id, width: tilePx, height: tilePx }));
+  return tryShelfPack(tiles, width, {
+    ...resolved,
+    minDim: nextPow2(extent(rows), minDim, maxDim),
+  });
+};

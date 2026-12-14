@@ -179,6 +179,16 @@ const run = async () => {
     assert.ok(verifyExportBundleLineage(bundle));
   }
   const base = compileKeep('stone_bricks');
+  const shared = await exportStructureGltfResolved(
+    { ...base, lodLevels: { ...base.lodLevels!, lod1: base.bakedMesh } },
+    'keep',
+    testStructureSource('keep'),
+  );
+  assert.deepEqual(
+    shared.lineage.textures.map((entry) => entry.id),
+    ['keep_atlas_opaque'],
+  );
+  assert.ok(verifyExportBundleLineage(shared));
   const structure = { ...base, lodLevels: compileKeep('oak_planks').lodLevels };
   for (const includeLods of [true, false]) {
     const bytes = buildStructureGlbBytes(structure, { includeLods });
