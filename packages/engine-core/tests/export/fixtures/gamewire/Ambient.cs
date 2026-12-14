@@ -1,0 +1,54 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Nodes;
+using Ashfox.Runtime;
+using UnityEngine;
+
+internal static class Ambient
+{
+    internal static void Run(string manifest)
+    {
+        int baseline = GraphicsBuffer.live;
+        var doc = JsonNode.Parse(manifest);
+        var state = doc["worldState"];
+        var life = JsonNode.Parse(File.ReadAllText("ambient.json"));
+        state["life"] = life;
+        state["weatherPresets"] = JsonNode.Parse("[{\"preset\":\"rain\",\"precipKind\":\"rain\",\"precipIntensity\":1}," +
+            "{\"preset\":\"snowstorm\",\"precipKind\":\"snow\",\"precipIntensity\":1}]");
+        var row = life["ambientEmitters"][0].AsObject();
+        row["invalid"] = 1;
+        if (AshfoxWorldWire.ManifestError(doc.ToJsonString()) == null) throw new Exception("open emitter");
+        row.Remove("invalid");
+        var runtime = new GameObject("ambient").AddComponent<AshfoxRuntime>();
+        var camera = new GameObject("probe").AddComponent<Camera>();
+        var far = new GameObject("remote").AddComponent<Camera>();
+        far.transform.position = Vector3.right * 500;
+        Camera.allCameras = new[] { camera, far };
+        using (var world = runtime.LoadWorldFromJson(doc.ToJsonString()))
+        {
+            foreach (var name in new[] { "mobile", "balanced", "high", "ultra", "mobile" })
+            {
+                world.SetQuality(name);
+                var tier = AshfoxSdkTuning.Quality(name);
+                foreach (var weather in new[] { "rain", "snowstorm" })
+                {
+                    world.SetWeather(weather);
+                    Graphics.particles.Clear();
+                    runtime.Update(120f, camera);
+                    if (GraphicsBuffer.live != baseline + 3) throw new Exception("expected one source and two view buffers");
+                    var stats = world.GetAmbientStats(camera);
+                    var draws = Graphics.particles.Where(d => d.camera == camera).ToArray();
+                    if (stats.particles != tier.ambientParticlesMax || draws.Sum(d => d.count) != stats.particles ||
+                        stats.draws != draws.Length || stats.draws > tier.ambientDrawCallsMax ||
+                        draws.Select(d => (d.shape,d.blend)).Distinct().Count() != stats.draws ||
+                        stats.weather != tier.weatherParticlesMax || world.GetAmbientStats(far).particles != stats.weather ||
+                        (stats.splashes > 0) != (tier.weatherSplashes && weather == "rain"))
+                        throw new Exception("ambient cap or submission mismatch " + name + " " + weather);
+                }
+            }
+        }
+        if (GraphicsBuffer.live != baseline || AshfoxWorldHandle.VolumeWorlds.ContainsKey(camera))
+            throw new Exception("ambient resource leak");
+    }
+}

@@ -1,4 +1,6 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
+import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
+import { ambientModels } from './ambient';
 import { gradeShader } from '../grade';
 import { GAME_WIRE_LIMITS } from '../gameManifest';
 import { unityLifeModels } from '../lifeModels';
@@ -141,6 +143,10 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
     readSdkCoreFile('unity', 'PointSchedule.cs'),
     readSdkCoreFile('unity', 'PointLights.cs'),
     readSdkCoreFile('unity', 'WorldLook.cs'),
+    readSdkCoreFile('unity', 'AmbientFrame.cs'),
+    readSdkCoreFile('unity', 'WeatherGrid.cs'),
+    readSdkCoreFile('unity', 'VolumeFrame.cs'),
+    readSdkAdapterFile('unity', major, 'AmbientDraw.cs'),
   ].join('\n');
 
 const composeManifest = (
@@ -160,7 +166,7 @@ const composeManifest = (
     ]
       .join('\n')
       .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
-      .replace('// @ashfox:life-models', unityLifeModels()),
+      .replace('// @ashfox:life-models', () => ambientModels() + '\n' + unityLifeModels()),
     '    // @ashfox:tuning-types',
     buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
     'ManifestAndStream.cs',
@@ -223,6 +229,29 @@ const composeUnityRuntime = (
   );
 };
 
+const ambientFiles = (major: SdkMajor<'unity'>, ns: string) => [
+  unityFile(
+    'AshfoxVolumeFeature.cs',
+    applyNamespaceAndBanner(readSdkAdapterFile('unity', major, 'AshfoxVolumeFeature.cs'), ns, ''),
+  ),
+  unityFile(
+    'AshfoxParticles.shader',
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxParticles.shader').replace(
+      '// @ashfox:point-light',
+      buildUnityPomHlslDefines() +
+        '\n' +
+        readSdkAdapterFile('unity', major, 'shaders/PointLight.hlsl'),
+    ),
+  ),
+  unityFile(
+    'AshfoxVolume.shader',
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxVolume.shader').replace(
+      '@HALOS@',
+      String(Math.max(...Object.values(LOOK_QUALITY_TIERS).map((t) => t.haloLightsMax))),
+    ),
+  ),
+];
+
 const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile[] => {
   const major: SdkMajor<'unity'> = resolveSdkMajor('unity', options?.major);
   const ns = options?.namespace ?? 'Ashfox.Runtime';
@@ -253,6 +282,7 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   return Object.freeze([
     unityFile('AshfoxRuntime.cs', runtimeCs),
     unityFile('AshfoxAssetActor.cs', actorCs),
+    ...ambientFiles(major, ns),
     unityFile('AshfoxWorldWater.shader', shaders.waterShader),
     unityFile('AshfoxWorldSky.shader', shaders.skyShader),
     unityFile('AshfoxWorldTerrainArray.shader', shaders.terrainArrayShader),

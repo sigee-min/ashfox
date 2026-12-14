@@ -14,7 +14,8 @@
         internal void ForgetReceiver(Material material) => _receivers.Remove(material);
 
         private static bool ReceivesPoints(Material material) =>
-            material.shader.name == "Ashfox/WorldLeafBlock" || material.shader.name == "Ashfox/WorldTerrainArray";
+            material.shader.name == "Ashfox/WorldLeafBlock" || material.shader.name == "Ashfox/WorldTerrainArray" ||
+            material.shader.name == "Ashfox/Particles";
 
         private void BindPoints(Material material)
         {

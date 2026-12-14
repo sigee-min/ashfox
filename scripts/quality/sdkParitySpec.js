@@ -47,18 +47,24 @@ const loadSpecContract = () => {
       'packages/library/sdk/spec/ambience.ts',
       WORLD_AMBIENCE_TUNING,
     ),
-    ambient: keySpec(
-      'WORLD_AMBIENT_TUNING',
-      'AmbientTuningSpec',
-      'packages/library/sdk/spec/ambient.ts',
-      WORLD_AMBIENT_TUNING,
-    ),
-    volumetric: keySpec(
-      'VOLUMETRIC',
-      'VolumetricSpec',
-      'packages/library/sdk/spec/ambient.ts',
-      VOLUMETRIC,
-    ),
+    ambient: {
+      unityProjection: WORLD_AMBIENT_TUNING,
+      ...keySpec(
+        'WORLD_AMBIENT_TUNING',
+        'AmbientTuningSpec',
+        'packages/library/sdk/spec/ambient.ts',
+        WORLD_AMBIENT_TUNING,
+      ),
+    },
+    volumetric: {
+      unityProjection: VOLUMETRIC,
+      ...keySpec(
+        'VOLUMETRIC',
+        'VolumetricSpec',
+        'packages/library/sdk/spec/ambient.ts',
+        VOLUMETRIC,
+      ),
+    },
     atmo: {
       godotProjection: WORLD_ATMO_TUNING,
       unityProjection: WORLD_ATMO_TUNING,

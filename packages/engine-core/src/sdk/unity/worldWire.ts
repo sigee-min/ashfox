@@ -1,4 +1,9 @@
 import {
+  WORLD_AMBIENT_EMITTER_WIRE,
+  WORLD_AMBIENT_PRESET_WIRE,
+} from '../../../../library/sdk/spec/ambientWire';
+import { ambientWire } from './ambient';
+import {
   WORLD_ATMOSPHERE_WIRE,
   RESOLVED_LOOK_WIRE,
   LOOK_SKY_WIRE,
@@ -90,6 +95,8 @@ const buildMainUnityWire = (): string =>
       `${buildUnityWireRules([
         ...worldWireTables(),
         ...tableRows({
+          AmbientEmitter: WORLD_AMBIENT_EMITTER_WIRE,
+          AmbientPreset: WORLD_AMBIENT_PRESET_WIRE,
           Atmosphere: WORLD_ATMOSPHERE_WIRE,
           Look: RESOLVED_LOOK_WIRE,
           Sky: LOOK_SKY_WIRE,
@@ -101,7 +108,7 @@ const buildMainUnityWire = (): string =>
           Grade: LOOK_GRADE_WIRE,
           Bloom: LOOK_BLOOM_WIRE,
         }),
-      ])}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
+      ])}\n        ${ambientWire()}\n        private static readonly string[] TimeStages = { ${worldWireTimeStages()
         .map((s) => JSON.stringify(s))
         .join(', ')} };`,
       'WorldWire.cs',

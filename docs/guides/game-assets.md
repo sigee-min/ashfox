@@ -30,6 +30,15 @@ before presentation. Keep a single display transfer.
   for raw `_LIGHT_ST` bytes. The SDK decodes tint and block light before
   interpolation. Use `world.ApplyGlbLook(bytes)` to select a GLB look.
   Call `runtime.Update(delta, camera)` each frame for wetness and shadow updates.
+  The update advances atmosphere and wetness once. Avoid calling those updates again.
+  For ambient VFX, enable Depth Texture and Render Graph, add one
+  `AshfoxVolumeFeature` to the URP renderer and include `Ashfox/Particles` and
+  `Hidden/Ashfox/Volume` in the player build. The importer reads emitters and
+  presets from `worldState.life`. Use `world.SetWeather("rain")` or another
+  manifest weather preset. Loaded height and shelter columns block precipitation.
+  Inspect `world.GetAmbientStats(camera)` after each update for submitted particles,
+  draws, weather particles and splashes. Weather counts toward the particle and
+  draw limits. Mobile skips scattering, halos, soft intersections and particle lighting.
   Each world binds its point shadows to its own terrain and actor materials.
   Selected fixtures keep their cached faces when camera movement changes their
   rank. Cutout actors use the same alpha test for sun and point shadows.

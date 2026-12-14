@@ -55,6 +55,8 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureAdapt.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldDofLens.glsl': ['camera'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxParticles.shader': ['noise', 'particles'],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxVolume.shader': ['volume'],
   'packages/library/sdk/unity/adapters/v6/shaders/AshfoxCamera.hlsl': ['camera'],
   'packages/library/sdk/godot/adapters/v4/shaders/ssr.glsl': ['ssr'],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_camera.gdshaderinc': ['camera'],

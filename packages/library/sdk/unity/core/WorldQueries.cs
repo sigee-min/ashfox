@@ -18,6 +18,7 @@
             if (!_chunks.TryGetValue((cx, cz), out var entry)) return false;
             _chunks.Remove((cx, cz));
             _shelterGrids.Remove((cx, cz));
+            _weatherRevision++;
             if (entry.colliderHost != null) UnityEngine.Object.Destroy(entry.colliderHost);
             if (entry.td != null) UnityEngine.Object.Destroy(entry.td);
             if (entry.go != null) UnityEngine.Object.Destroy(entry.go);
@@ -180,6 +181,7 @@
         {
             if (_disposed) return; _disposed = true;
             _lifeModels.Clear();
+            DisposeAmbient();
             DisposePlanarWater();
             _waterRenderers.Clear(); _waterMaterials.Clear(); _waterMatSet.Clear(); _floraRenderers.Clear(); _floraMaterials.Clear(); _floraMatSet.Clear(); _scatterMaterials.Clear(); _terrainArrayMatSet.Clear(); _chunkCachedRenderers.Clear();
             _ownedChunkMaterials.Release(mat => { if (mat != null) UnityEngine.Object.Destroy(mat); });

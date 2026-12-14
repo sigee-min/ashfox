@@ -297,6 +297,7 @@
             ActiveTimeStage = manifest.worldState?.defaultStage ?? "";
             ActiveWeather = manifest.worldState?.weatherPresets != null && manifest.worldState.weatherPresets.Length > 0 ? manifest.worldState.weatherPresets[0].preset : "clear";
             (_waterSkyColor, _waterHorizonColor) = ReadAtmosphereSkyColors(ResolveActiveTimeStage());
+            BuildAmbient(manifest.worldState?.life);
             Root = new GameObject("world_" + manifest.id); Root.transform.SetParent(parent, false);
         }
         private static float SampleHeight01(byte[] heightBin, int n, float fx, float fz)
