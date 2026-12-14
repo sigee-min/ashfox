@@ -20,7 +20,7 @@ type DeclarationKind = 'masks' | 'materials';
 export type SpriteLookupCache = Pick<DirectoryWorkspaceCache, 'spriteLookups' | 'spriteSymbols'>;
 
 /** Keep lookup lifetime local to a compile or batch when there is no workspace cache. */
-export const createSpriteLookupCache = (): SpriteLookupCache => ({
+const createSpriteLookupCache = (): SpriteLookupCache => ({
   spriteLookups: new Map(),
   spriteSymbols: new Map(),
 });
@@ -352,11 +352,6 @@ export const prepareDirectorySprite = (
       paths: [...graph.units.keys()],
     };
   }
-};
-
-export const compileDirectorySprite = (...args: Parameters<typeof prepareDirectorySprite>) => {
-  const prepared = prepareDirectorySprite(...args);
-  return { result: prepared.ok ? prepared.compile() : prepared.result, paths: prepared.paths };
 };
 
 interface CompiledModuleTile {

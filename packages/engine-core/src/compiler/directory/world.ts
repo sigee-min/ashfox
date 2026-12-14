@@ -456,7 +456,7 @@ export const planDirectoryWorld = (
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
-  const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
+  const flora = resolveWorldFloraSprites(filesByPath, cache);
   for (const path of flora.paths) paths.add(path);
   const inputs = {
     ...entry.inputs,

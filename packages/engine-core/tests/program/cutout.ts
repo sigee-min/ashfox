@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import '../../src/sdk/library';
 import { decodePngBytesRgba } from '../../src';
-import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
 import { createDefaultFloraSprites } from '../../src/export/targets/gltf/world/worldFloraDefaults';
 import { buildFloraAtlasPng } from '../../src/export/targets/gltf/world/worldFloraTex';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { padCutoutCell } from '../../src/textures/procedural/cutout';
 import { FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 
-const defaults = createDefaultFloraSprites(compileDirectorySprite);
+const defaults = createDefaultFloraSprites(compileWorkspaceSprite);
 const library = globalThis.ASHFOX_SDK_LIBRARY!;
 for (const id of [
   'short_grass',
@@ -29,7 +29,7 @@ for (const id of [
         src.trimEnd().slice(0, -1) +
         'outline edge { mode = sel_out; strength = 1; inner_rim = true; }}',
     };
-    const rim = createDefaultFloraSprites(compileDirectorySprite).get(id)!().raster.rgba.copy();
+    const rim = createDefaultFloraSprites(compileWorkspaceSprite).get(id)!().raster.rgba.copy();
     let extra = 0,
       green = 0,
       outlined = 0,

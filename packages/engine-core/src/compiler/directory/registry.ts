@@ -15,7 +15,6 @@ import {
 } from '../../project/directory/declarations';
 import type { RawDeclaredPreview } from '../../project/directory/previewDecl';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
-import type { SpriteSourceUnit } from '../../project/sprite/source';
 import { inputFailures, sourceFailures, type SourceFailure } from '../../project/source/failure';
 import type { Sha256Digest, WorkspaceEntrySelector } from '../../project/workspace';
 import type { CompiledVfx, VfxRecipe } from '../../vfx/contract';
@@ -24,12 +23,12 @@ import type { VfxRuntimeSpec } from '../../vfx/specEmit';
 import type { SpriteProduct } from '../sprite/contract';
 import type { StructureAuditEvaluator, StructureProduct } from '../structure/contract';
 import type { AshfoxSettingsOverride } from '../../settings';
-import type { DirectoryWorkspaceCache } from './cache';
+import { compileWorkspaceSprite } from './spriteProducts';
+import { createSpriteWorkspaceCache, type DirectoryWorkspaceCache } from './cache';
 import type { DirectoryEntry } from './checks';
 import type { ModelCompileProduct } from './models';
 import { assertSoundWorkspaceBudget, resolveDirectoryHooks, type DirectoryFailure } from './hooks';
 import { compilePreparedSound, prepareSoundGraph } from './sound';
-import { compileDirectorySprite } from './sprite';
 import { assetProfileId } from '../assets/assetProfile';
 import { compileDirectoryStructure } from './structure';
 import { compileDirectoryVfx } from './vfx';
@@ -171,23 +170,23 @@ const compileSpriteDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
 ): DomainCompiledOutcome => {
-  const spriteUnits = ctx.cache?.spriteUnits ?? new Map<string, SpriteSourceUnit>();
-  const compiled = compileDirectorySprite(ctx.filesByPath, entry.path, spriteUnits, ctx.cache);
-  if (!compiled.result.ok) {
+  const cache = ctx.cache ?? createSpriteWorkspaceCache();
+  const { result, paths } = compileWorkspaceSprite(ctx.filesByPath, entry.path, cache);
+  if (!result.ok) {
     return {
       ok: false,
-      diagnostics: compiled.result.diagnostics.flatMap(inputFailures),
+      diagnostics: result.diagnostics.flatMap(inputFailures),
     };
   }
-  const sprite = compiled.result.products[0]!;
-  const unit = spriteUnits.get(entry.path)!;
+  const sprite = result.products[0]!;
+  const unit = cache.spriteUnits.get(entry.path)!;
   return {
     ok: true,
     id: sprite.id,
     outputs: unit.outputs,
     previews: unit.previews,
     resolveHooks: true,
-    nonModelPaths: compiled.paths,
+    nonModelPaths: paths,
     toProduct: (selector, sourcePath, declarations, hooks) => ({
       kind: 'sprite',
       entry: selector,

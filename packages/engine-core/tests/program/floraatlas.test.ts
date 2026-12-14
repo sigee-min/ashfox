@@ -14,7 +14,7 @@ import {
   type DirectoryFile,
 } from '../../src';
 import { resolveWorldFloraSprites } from '../../src/compiler/directory/worldFlora';
-import { compileDirectorySprite } from '../../src/compiler/directory/sprite';
+import { compileWorkspaceSprite } from '../../src/compiler/directory/spriteProducts';
 import type { SpriteProduct } from '../../src/compiler/sprite/contract';
 import { createCanonicalTextureRaster } from '../../src/textures/textureRecipe/raster';
 import { encodeCanonicalPng } from '../../src/textures/textureRecipe/png';
@@ -25,7 +25,7 @@ import {
   FLORA_CELL_IDS,
   type FloraCellId,
 } from '../../src/project/directory/worldFlora';
-import type { SpriteSourceUnit } from '../../src/project/sprite/source';
+import { createSpriteWorkspaceCache } from '../../src/compiler/directory/cache';
 import {
   FLORA_ATLAS_PX,
   FLORA_CELL_GUTTER_PX,
@@ -86,7 +86,7 @@ const verifyNativeEdit = (defaultAtlas: Uint8Array): void => {
   const original = readEmbeddedSource(key);
   assert.equal(original, library[key]);
   const editedLibrary = { ...library };
-  const compile = () => createFloraAtlasBuilder(compileDirectorySprite)().bytes;
+  const compile = () => createFloraAtlasBuilder(compileWorkspaceSprite)().bytes;
   try {
     globalThis.ASHFOX_SDK_LIBRARY = editedLibrary;
     editedLibrary[key] = original.replace(/flora\.biome_leaf\b/g, 'flora.flower_stem');
@@ -133,13 +133,13 @@ const compileSprites = (
     ],
   ]);
   for (const file of files) spriteFiles.set(file.path, file);
-  const parsedFlora = new Map<string, SpriteSourceUnit>();
+  const cache = createSpriteWorkspaceCache();
   const compiledFlora = new Map<FloraCellId, SpriteProduct>();
   for (const id of FLORA_CELL_IDS) {
-    const { result } = compileDirectorySprite(
+    const { result } = compileWorkspaceSprite(
       spriteFiles,
       `assets/sprites/flora/${id}.ashfox`,
-      parsedFlora,
+      cache,
     );
     assert.equal(result.ok, true, `native flora sprite ${id} must compile cleanly`);
     const product = result.products[0]!;
@@ -473,7 +473,7 @@ for (const [overrides, missing] of [
   [compiledFlora, []],
   [duplicate, [WORLD_FLORA_SOURCES[1]!]],
 ] as const) {
-  const compile = mock.fn(compileDirectorySprite);
+  const compile = mock.fn(compileWorkspaceSprite);
   const build = createFloraAtlasBuilder(compile);
   const expected = buildFloraAtlasPng(new Map([...defaults, ...overrides])).bytes;
   for (const pass of ['cold', 'warm']) {
@@ -487,8 +487,8 @@ for (const [overrides, missing] of [
     );
     for (const call of calls) {
       assert.equal(call.arguments[2], calls[0]!.arguments[2]);
-      assert.ok(call.arguments[3]);
-      assert.equal(call.arguments[3], calls[0]!.arguments[3]);
+      assert.ok(call.arguments[2].spriteUnits);
+      assert.equal(call.arguments[2].spriteUnits, calls[0]!.arguments[2].spriteUnits);
     }
   }
 }
