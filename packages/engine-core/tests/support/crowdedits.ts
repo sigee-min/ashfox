@@ -153,6 +153,15 @@ export function checkCrowdEdits(source: THREE.Mesh, meta: AshfoxCrowdMeta) {
     (v) => THREE.DataUtils.toHalfFloat(v),
   );
   const scene = new THREE.Scene();
+  const bind = (crowd: AshfoxCrowdMeta) =>
+    createCrowdGroup('invalid', template, crowd, words, 1, scene);
+  for (const width of [0, -3, NaN, 1.5, 4, 6]) {
+    assert.throws(() => bind({ ...meta, width }), /invalid\.width/);
+  }
+  for (const scale of [-1, NaN, Infinity]) {
+    assert.throws(() => bind({ ...meta, normalScale: [1, scale, 1] }), /invalid\.normalScale/);
+  }
+  assert.throws(() => bind({ ...meta, height: 5 }), /texture truncated/);
   const create = (n: number, entries: AshfoxCrowdMeta['clips']) =>
     createCrowdGroup('mixed', template, { ...meta, height: 4, clips: entries }, words, n, scene, {
       defaultClip: 'constructor',

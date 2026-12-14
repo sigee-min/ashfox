@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { crowdClipError, GAME_WIRE_LIMITS } from '../../spec/gameManifest';
+import { crowdBindingError } from '../../spec/gameManifest';
 import type { AshfoxCrowdMeta } from './types';
 import { threeAdapter } from './adapter';
 
@@ -85,9 +85,7 @@ export function createCrowdBinding(
   crowd: AshfoxCrowdMeta,
   batWords: Uint16Array,
 ): CrowdSkinBinding {
-  if (crowd.schemaVersion !== GAME_WIRE_LIMITS.crowdBatVersion)
-    throw new Error(`Unsupported BAT schemaVersion for ${id}`);
-  const error = crowdClipError(crowd.clips, crowd.height, id);
+  const error = crowdBindingError(crowd, id);
   if (error !== null) throw new Error(error);
   const expected = crowd.width * crowd.height * 4;
   if (batWords.length < expected) throw new Error(`Ashfox BAT texture truncated for ${id}`);

@@ -255,7 +255,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         throw new Error('Missing fetchFn or batBuffer to load crowd BAT');
       }
       if (disposed) throw new Error('Ashfox runtime disposed');
-      const raw = createCrowdGroup(
+      const handle = createCrowdGroup(
         id,
         template,
         asset.crowd,
@@ -264,30 +264,26 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         crowdOpts?.parent ?? opts.scene,
         crowdOpts,
       );
-      const exposure = trackWetCrowd(raw);
+      const exposure = trackWetCrowd(handle);
+      // Decorate only the bound methods so the group's live getters stay intact.
+      const { setMatrix, setTransform, dispose } = handle;
+      handle.setMatrix = (...args) => {
+        setMatrix(...args);
+        exposure.invalidate();
+      };
+      handle.setTransform = (...args) => {
+        setTransform(...args);
+        exposure.invalidate();
+      };
       let crowdDisposed = false;
-      const handle: AshfoxCrowdHandle = {
-        ...raw,
-        setMatrix(...args) {
-          raw.setMatrix(...args);
-          exposure.invalidate();
-        },
-        setTransform(...args) {
-          raw.setTransform(...args);
-          exposure.invalidate();
-        },
-        get count() {
-          return raw.count;
-        },
-        dispose() {
-          if (crowdDisposed) return;
-          crowdDisposed = true;
-          crowds.delete(handle);
-          exposure.dispose();
-          unbindEntity(handle.root);
-          raw.dispose();
-          templates.release(template);
-        },
+      handle.dispose = () => {
+        if (crowdDisposed) return;
+        crowdDisposed = true;
+        crowds.delete(handle);
+        exposure.dispose();
+        unbindEntity(handle.root);
+        dispose();
+        templates.release(template);
       };
       created = handle;
       bindEntity(handle.root, crowdOpts.world);
