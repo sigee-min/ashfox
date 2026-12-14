@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';

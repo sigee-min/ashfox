@@ -159,18 +159,19 @@ const main = async () => {
         unitLabel: 'test files',
         createWorker: createPoolWorker,
       });
-    // The streetwall build used 89.5 CPU seconds on hosted main. Keep its hash
-    // assignment but give it a fresh worker without concurrent world builds.
-    const heavy = path.join(testsDir, 'program', 'streetwall.test.ts');
-    if (options.tier === 'standard' && selected.includes(heavy)) {
-      console.log('Isolating streetwall before the shared pool', {
-        jobs,
-        cpus: require('node:os').availableParallelism(),
-      });
-      await run([heavy]);
-      const rest = selected.filter((file) => file !== heavy);
-      if (rest.length) await run(rest);
-    } else await run(selected);
+    // Sharding owns membership. CPU-heavy builds get the runner to themselves
+    // before the ordinary pool, without changing concurrency for other files.
+    const shared = [];
+    for (const file of selected) {
+      if (
+        options.tier === 'standard' &&
+        /^\/\/ @exclusive-cpu\r?\n/.test(fs.readFileSync(file, 'utf8'))
+      ) {
+        console.log('Exclusive CPU:', path.relative(testsDir, file));
+        await run([file]);
+      } else shared.push(file);
+    }
+    if (shared.length) await run(shared);
   }
   const shardTag = options.listFile
     ? ` (listed: ${selected.length} files, ${jobs} workers)`

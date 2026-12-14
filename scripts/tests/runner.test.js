@@ -137,7 +137,8 @@ console.log('engine-core runner async contract ok');
 
 const isolatedBuild = runSuite(
   {
-    'program/streetwall.test.ts': "console.log('build', process.pid);",
+    'program/first.test.ts': "// @exclusive-cpu\nconsole.log('build', process.pid);",
+    'program/other.test.ts': "// @exclusive-cpu\nconsole.log('other', process.pid);",
     'a.test.ts': "console.log('first', process.pid);",
     'b.test.ts': "console.log('second', process.pid);",
   },
@@ -145,13 +146,17 @@ const isolatedBuild = runSuite(
   { ASHFOX_TEST_TIER: 'standard' },
 );
 assert.equal(isolatedBuild.status, 0, isolatedBuild.stderr);
-const results = [...isolatedBuild.stdout.matchAll(/^(build|first|second) (\d+)$/gm)];
-assert.deepEqual(results.map((match) => match[1]).sort(), ['build', 'first', 'second']);
+const results = [...isolatedBuild.stdout.matchAll(/^(build|other|first|second) (\d+)$/gm)];
+assert.deepEqual(results.map((match) => match[1]).sort(), ['build', 'first', 'other', 'second']);
 assert.equal(results[0][1], 'build');
-assert.ok(results.slice(1).every((match) => match[2] !== results[0][2]));
+assert.equal(results[1][1], 'other');
+assert.notEqual(results[0][2], results[1][2]);
+assert.ok(
+  results.slice(2).every((match) => match[2] !== results[0][2] && match[2] !== results[1][2]),
+);
 const failedBuild = runSuite(
   {
-    'program/streetwall.test.ts': "throw new Error('build failed');",
+    'program/first.test.ts': "// @exclusive-cpu\nthrow new Error('build failed');",
     'a.test.ts': "console.log('unexpected dispatch');",
   },
   2,

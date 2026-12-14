@@ -93,7 +93,7 @@ const configFor = ({ id, files, deps }) => ({
   references: [...deps].sort().map((dep) => ({ path: './' + dep + '.json' })),
 });
 
-const commonInputs = (dir) => {
+const commonInputs = (dir, compilerVersion) => {
   const inputs = [
     'scripts/quality/ciTypeCache.mjs',
     'package.json',
@@ -110,7 +110,7 @@ const commonInputs = (dir) => {
     JSON.stringify([
       hashes,
       ts.version,
-      process.version,
+      compilerVersion,
       process.platform,
       process.arch,
       process.env.NODE_OPTIONS ?? '',
@@ -136,10 +136,10 @@ const reverseClosure = (projects, changed) => {
   return selected;
 };
 
-export const typeProjects = (changed = null, dir = root) => {
+export const typeProjects = (changed = null, dir = root, compilerVersion = process.version) => {
   const projects = collectProjects(dir);
   const selected = reverseClosure(projects, changed);
-  const common = commonInputs(dir);
+  const common = commonInputs(dir, compilerVersion);
   const planned = new Map();
   const visiting = new Set();
   const visit = (id) => {

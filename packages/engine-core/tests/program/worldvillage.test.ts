@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import assert from 'node:assert/strict';
 import {
   SINGLE_IMPORT,

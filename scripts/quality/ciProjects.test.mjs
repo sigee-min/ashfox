@@ -95,7 +95,12 @@ const archives = async () => {
   const rows = projects([isolated]);
   const [project] = rows;
   const [receipt] = build(rows);
-  const plan = { event: 'push', head: 'abc', projects: rows };
+  // The action host cannot substitute its own patch level for the build Node.
+  const actionRows = typeProjects([isolated], dir, process.version);
+  const other = typeProjects([isolated], dir, process.version + '-other');
+  assert.notEqual(other[0].key, project.key);
+  assert.deepEqual(actionRows, rows);
+  const plan = { event: 'push', head: 'abc', projects: actionRows };
   const env = {
     CI_ON_MAIN_PUSH: 'true',
     GITHUB_SHA: 'abc',
