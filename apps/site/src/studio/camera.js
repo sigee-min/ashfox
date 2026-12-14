@@ -133,20 +133,12 @@ const choices = {
   look: null,
 };
 
-// Each inspector owns just its current revision. Direct source edits share the
-// same lookup policy without displacing an inspector's active source.
 function createRevisionReader() {
   let revision;
   return (source) => {
     if (revision?.source !== source) revision = indexSource(source);
     return revision;
   };
-}
-
-const readRevision = createRevisionReader();
-
-export function writeWorldPreview(source, name, key, value) {
-  return editField(readRevision(source), name, key, value);
 }
 
 const isLensField = (key) => key === 'preset' || key === 'focus';
@@ -189,10 +181,6 @@ function selector(title, options, current, change) {
 
 // Named previews with an authored lens are reusable user camera designs.
 // Copy the complete source block, including advanced fields the panel never interprets.
-export function applyCameraDesign(source, name, design) {
-  return copyDesign(readRevision(source), name, design);
-}
-
 function copyDesign({ source, world }, name, design) {
   const view = world.previews.get(name);
   const from = world.previews.get(design)?.lens;

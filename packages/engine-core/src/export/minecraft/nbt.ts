@@ -1,3 +1,4 @@
+import type { StructureProduct } from '../../compiler/structure/contract';
 import { compareText, crc32, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { HooksDocument } from '../../hooks/contract';
 import { type IntVec2 } from '../../project/structure/contract';
@@ -256,11 +257,11 @@ const writeBlocks = (
   return count;
 };
 
-export const encodeStructureNbt = (
-  blocks: BlockCatalog,
-  grid: StructureGrid,
-  hooks?: HooksDocument,
-): Uint8Array => {
+export const exportStructureNbt = ({
+  blocks,
+  grid,
+  gridHooks: hooks,
+}: Pick<StructureProduct, 'blocks' | 'grid' | 'gridHooks'>): Uint8Array => {
   const [wDim, hDim, dDim] = grid.size;
   const overrides = collectOverrides(grid, hooks);
   const states = grid.states.map((state) => javaBlockState(blocks, state));

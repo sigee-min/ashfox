@@ -1,5 +1,6 @@
 import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/worldManifest';
-import { cornerPacking } from './cornerPacking';
+import { createCornerPacking } from './cornerPacking';
+export const cornerPacking = createCornerPacking(WORLD_LIGHT_BAKE);
 
 type Vec3 = readonly [number, number, number];
 

@@ -14,7 +14,7 @@ import { compileInteriorProp } from '../../src/compiler/structure/interior/props
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
 
-import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/windowLight';
+import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
 import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
 
 const edge_plan = { step: 'south', rail: 'south' } as const;

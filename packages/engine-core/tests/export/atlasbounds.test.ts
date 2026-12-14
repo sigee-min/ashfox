@@ -19,7 +19,7 @@ import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/m
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
 
-import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weldPrimitive';
+import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 import {
   decodeMeshoptGltfView,
   waitForMeshoptEncoder,

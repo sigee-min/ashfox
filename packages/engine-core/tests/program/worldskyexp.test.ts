@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 
 import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { weldIndexedMesh } from '../../src/export/targets/gltf/mesh/weld';
+import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 
 import {
   createTerrainMeshBuffers,
@@ -341,14 +341,19 @@ const testWeldUsesEncodedBytes = (): void => {
   const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0];
   const normals = Array.from({ length: 6 }, () => [0, 0, 1]).flat();
   const indices = [0, 1, 2, 3, 4, 5];
-  const near = weldIndexedMesh({
+  const near = weldPrimitiveGeometry({
     positions,
     normals,
     skyExposure: [0.5, 0.5, 0.5, 0.5 + 1e-6, 0.5, 0.5],
     indices,
   });
   assert.equal(near.vertexCountAfter, 3, 'equal encoded bytes weld');
-  const apart = weldIndexedMesh({ positions, normals, skyExposure: [0, 0, 0, 1, 1, 1], indices });
+  const apart = weldPrimitiveGeometry({
+    positions,
+    normals,
+    skyExposure: [0, 0, 0, 1, 1, 1],
+    indices,
+  });
   assert.equal(apart.vertexCountAfter, 6, 'dry and wet vertices never weld');
 };
 

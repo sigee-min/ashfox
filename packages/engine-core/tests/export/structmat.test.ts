@@ -23,8 +23,7 @@ import {
 } from '../../src/model/textureFilter';
 import type { GltfMaterial, GltfSampler } from '../../src/export/targets/gltf/contract';
 
-import { buildLod1BaseMatMap } from '../../src/export/targets/gltf/lod/lodMaterial';
-import { resolveLodMaterial } from '../../src/export/targets/gltf/lod/lodMat';
+import { buildLod1BaseMatMap, resolveLodMaterial } from '../../src/export/targets/gltf/lod/lodMat';
 import { ensureGltfSampler } from '../../src/export/targets/gltf/material/atlasPack';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import {

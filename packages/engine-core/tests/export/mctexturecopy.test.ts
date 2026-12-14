@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import type { ExportAdaptedDocument } from '../../src/export/adapter';
 import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { type BinaryExportFile, type ExportBundle } from '../../src/export/contract';
 import type { TextureAsset } from '../../src/model';

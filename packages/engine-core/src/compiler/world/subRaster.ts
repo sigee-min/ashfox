@@ -5,11 +5,30 @@ import type { WorldSubterraneanSocket } from './contract';
 import { WorldSpatialBins } from './spatialBins';
 import { conservativeAround } from './subCoverage';
 import { branchRadius } from './subPortals';
-import { type Point, rasterBounds } from './rasterBounds';
+
+type Point = readonly [number, number, number];
 
 export const APRON_INSET = 0.6;
 export const APRON_BLEND = 1.6;
 const DOCK_RADIUS = 6;
+
+const rasterBounds = (
+  point: Point,
+  radius: number,
+  gridSize: number,
+  size: number,
+  cellSize: number,
+) => {
+  const x = Math.round((point[0] + size * 0.5) / cellSize);
+  const z = Math.round((point[2] + size * 0.5) / cellSize);
+  const reach = Math.min(gridSize, Math.max(1, Math.ceil(radius / cellSize)));
+  return {
+    minX: Math.max(0, x - reach),
+    maxX: Math.min(gridSize - 1, x + reach),
+    minZ: Math.max(0, z - reach),
+    maxZ: Math.min(gridSize - 1, z + reach),
+  };
+};
 
 const createReservation = (gridSize: number, size: number, cellSize: number) => {
   let remaining = WORLD_CAVE_MAX_RASTER_CELLS;

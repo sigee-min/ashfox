@@ -4,7 +4,6 @@ import { cleanVec3, cleanZero, cross3, dot3, normalize3 } from '../math/vec3';
 import type { UvRect, Vec2, Vec3 } from './identity';
 import type { TransformChannel, TransformKeyframe } from './motion';
 import type { PlaneNode, SceneNode } from './scene';
-import { EXPRESSION_KEY_TAG_PREFIX, expressionVariantName } from './expressionKey';
 
 export type ExpressionPlacement = 'front' | 'lateral_pair' | 'corner_wrap';
 
@@ -12,6 +11,7 @@ const EXPRESSION_PLANE_OFFSET = 0.02;
 const SECOND_FRAME_TAG = 'expression-second-frame';
 const EXPRESSION_VARIANT_TAG = 'expression-variant';
 const EXPRESSION_SLOT_TAG_PREFIX = 'expression-slot:';
+const EXPRESSION_KEY_TAG_PREFIX = 'expression:';
 const EXPRESSION_PLACEMENT_TAG_PREFIX = 'expression-placement:';
 
 export interface ExpressionVariantInput {
@@ -56,6 +56,12 @@ export const isExpressionVariantNode = (node: SceneNode): boolean =>
 export const expressionSlotName = (node: SceneNode): string | null => {
   const tag = node.tags?.find((entry) => entry.startsWith(EXPRESSION_SLOT_TAG_PREFIX));
   return tag === undefined ? null : tag.slice(EXPRESSION_SLOT_TAG_PREFIX.length);
+};
+
+/** Extract the expression variant identifier tag from an expression variant plane node. */
+const expressionVariantName = (node: SceneNode): string | null => {
+  const tag = node.tags?.find((entry) => entry.startsWith(EXPRESSION_KEY_TAG_PREFIX));
+  return tag === undefined ? null : tag.slice(EXPRESSION_KEY_TAG_PREFIX.length);
 };
 
 /** Extract the placement mode tag (`front | lateral_pair | corner_wrap`) from an expression node. */

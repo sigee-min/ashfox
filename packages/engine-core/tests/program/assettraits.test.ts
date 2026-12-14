@@ -1,4 +1,4 @@
-import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { mock } from 'node:test';
 import type { StructurePropInstance } from '../../src/compiler/structure/contract';
 import assert from 'node:assert/strict';

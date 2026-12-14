@@ -1,3 +1,4 @@
+import { WORLD_FORT_KITS } from '../../project/world/contract';
 import { buildLotColliders } from './village/lotColliders';
 import { columnCoordinate, worldLod0ColumnGrid } from './columnGrid';
 import {
@@ -67,8 +68,8 @@ function* nearby(step: number, radius: number) {
 /** Claim gates before their flanking towers. Publish only accepted centres to navigation and collision. */
 export const fortKit = (part: FortPart, kit: KitLookup) =>
   'facingDeg' in part
-    ? { ref: kit('fort_gatehouse'), facingDeg: snapCardinalDeg(part.facingDeg) }
-    : { ref: kit('fort_bastion_tower'), facingDeg: 0 as const };
+    ? { ref: kit(WORLD_FORT_KITS.gate), facingDeg: snapCardinalDeg(part.facingDeg) }
+    : { ref: kit(WORLD_FORT_KITS.tower), facingDeg: 0 as const };
 export function* kitColumns(grid: PlacementTerrain, stamp: WorldKitStamp) {
   const { step } = worldLod0ColumnGrid(grid);
   const coord = (i: number) => columnCoordinate(grid, i, step);

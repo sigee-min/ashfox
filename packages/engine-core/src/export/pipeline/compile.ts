@@ -5,7 +5,7 @@ import { exportMinecraftBedrock } from '../targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../targets/geckolib5/exporter';
 import { exportGltfResolved } from '../targets/gltf/exporter';
 import type { GltfResolvedExportOptions } from '../targets/gltf/material/textures';
-import { exportMinecraftJavaBlock } from '../targets/javaBlock/exporter';
+import { exportMinecraftJavaBlock } from '../targets/javaBlock/pack';
 import type { ExportBundle } from '../contract';
 import { verifyExportBundleLineage } from './bundle';
 import { assertExportBundleMatchesPreset, exportPresetForProfile } from '../compatibility/target';

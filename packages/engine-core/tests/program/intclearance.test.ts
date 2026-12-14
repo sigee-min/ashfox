@@ -11,7 +11,7 @@ import { diningChairPoses } from '../../src/compiler/structure/interior/propFoot
 
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 
-import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/windowLight';
+import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { CardinalFacing } from '../../src/project/structure/contract';
 import { shellOf, snapshotOf, solidsOf } from '../support/interior';

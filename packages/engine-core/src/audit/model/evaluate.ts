@@ -1,4 +1,3 @@
-import { jointBinding } from '../../model/joint';
 import {
   gradeForAudit,
   rankTopAuditDeductions,
@@ -18,7 +17,7 @@ import { analyzeAnatomy } from './anatomy';
 import { evaluateCraftFloor } from './craftFloor';
 import { analyzeSceneGeometry, type AuditSceneGeometry } from './geometry';
 import { evaluateHardGates } from './hardGates';
-import { summarizeTelemetry } from './telemetrySum';
+import { auditModel, summarizeTelemetry } from './telemetrySum';
 import { evaluateFormPillar } from './pillarForm';
 import { evaluateRigPillar } from './pillarRig';
 import { evaluateTexturePillar } from './pillarTexture';
@@ -52,22 +51,6 @@ const buildTopDeductions = (
       ...(g.suggestedFix ? { suggestedFix: g.suggestedFix } : {}),
     }));
   return rankTopAuditDeductions(gateDeductions, pillarDeductions);
-};
-
-// Solver declarations belong to the audit input, not the exported scene.
-export const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
-  if (!telemetry) return model;
-  const animations = { ...model.animations };
-  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
-    const clip = animations[id];
-    if (clip) animations[id] = { ...clip, purpose };
-  }
-  const nodes = { ...model.scene.nodes };
-  for (const binding of telemetry.boneRoles ?? []) {
-    const node = nodes[binding.boneId];
-    if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
-  }
-  return { ...model, animations, scene: { ...model.scene, nodes } };
 };
 
 const applyWaivers = (

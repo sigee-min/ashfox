@@ -233,14 +233,11 @@ export const compileLivingWorldState = (
   scatters: readonly WorldScatterInstance[],
   features: WorldAmbienceFeatures,
   caves: readonly WorldCompiledCave[] = [],
-  structures?: Readonly<Record<string, WorldStructureRef>>,
+  lighting = collectStructureLighting(walk.settlements, undefined),
 ): LivingWorldResult => {
   const { settlements, heightfield } = walk;
   const weatherPresets = weatherPresetsForClimates(features.presentClimates, ambient);
-  const { buildingsBySettlement, interiorLights, sunlitRooms } = collectStructureLighting(
-    settlements,
-    structures,
-  );
+  const { buildingsBySettlement, interiorLights, sunlitRooms } = lighting;
   const life = compileWorldLife(
     walk,
     buildingsBySettlement,

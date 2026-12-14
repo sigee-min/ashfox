@@ -10,8 +10,13 @@ import {
   type PlaneNode,
   type ProjectDocument,
 } from '../../src';
-import { isExpressionVariantNode } from '../../src/model/expression';
-import { expressionVariantName } from '../../src/model/expressionKey';
+import {
+  isExpressionVariantNode,
+  indexExpressionSlots,
+  expressionSlotName,
+} from '../../src/model/expression';
+const expressionVariantName = (node: Parameters<typeof expressionSlotName>[0]) =>
+  indexExpressionSlots([node]).get(expressionSlotName(node) ?? '')?.[0]?.nodes[0]?.variant ?? null;
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { parseGlb, readAccessor } from './blockglb';

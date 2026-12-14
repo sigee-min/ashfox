@@ -1,9 +1,7 @@
 import { cell } from '../support/blocks';
 import { testLayer } from '../support/atlas';
 
-import { applySurfaceRegistry } from '../../src/export/targets/gltf/world/registryPacking';
-import { buildSurfaceRegistry } from '../../src/export/targets/gltf/world/surfaceRegistry';
-import { TERRAIN_TILE_PX } from '../../src/export/targets/gltf/world/worldAtlasSpec';
+import { packWorldSurfaces } from '../../src/export/targets/gltf/world/surfacePacking';
 import { encodeChunkDraft } from '../../src/export/targets/gltf/world/worldChunkGlb';
 import { terrainMetrics } from '../support/chunkperffixtures';
 import { ARCHIPELAGO_WORLD } from '../support/sealworlds';
@@ -297,12 +295,13 @@ for (let i = 0; i < caveBundle.chunks.length; i += 1) {
 }
 const isolatedWorld = compileFixture(true);
 const isolated = prepareWorldChunk(isolatedWorld, 1, 1);
-const isolatedRegistry = buildSurfaceRegistry(
-  isolatedWorld,
-  caveBundle.surfaceIds,
-  TERRAIN_TILE_PX,
-);
-applySurfaceRegistry([isolated], isolatedRegistry);
+const isolatedRegistry = packWorldSurfaces(isolatedWorld, [
+  isolated,
+  prepareWorldChunk(isolatedWorld, 0, 0),
+  prepareWorldChunk(isolatedWorld, 1, 0),
+  prepareWorldChunk(isolatedWorld, 0, 1),
+]);
+assert.deepEqual(isolatedRegistry.ids, caveBundle.surfaceIds);
 assert.equal(sha256(encodeChunkDraft(isolated.draft)), sha256(caveBundle.chunks[3]!.glbBytes));
 
 assert.ok(gate(caveReport, 'terrain_watertightness').passed);

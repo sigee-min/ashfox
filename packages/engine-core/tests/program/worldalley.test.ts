@@ -14,7 +14,7 @@ import { bakeLaneCurbBorders } from '../../src/compiler/world/village/curbing';
 
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
 
-import { firstWallWidth } from '../../src/compiler/world/village/wallWidth';
+import { firstWallWidth } from '../../src/compiler/world/village/propSite';
 import { wearStreets } from '../../src/compiler/world/village/streetWear';
 import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';

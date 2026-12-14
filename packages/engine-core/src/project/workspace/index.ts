@@ -35,5 +35,20 @@ export {
 export { readWorkspaceLock } from './lockSchema';
 export { readWorkspaceManifest } from './schema';
 
-export { resolveWorkspaceEntry } from './entryProjection';
+import { type AuthoredAssetWorkspace } from './contract';
+import { type WorkspaceReadResult } from './diagnostic';
+import type { WorkspaceEntryBuild, WorkspaceEntrySelector } from './graph/contract';
+import { type ResolveWorkspaceEntryOptions, resolveWorkspaceEntryCompilation } from './graph';
+
+/** Public projection that intentionally omits the semantic closure. */
+export const resolveWorkspaceEntry = (
+  input: AuthoredAssetWorkspace,
+  selector: WorkspaceEntrySelector,
+  options: ResolveWorkspaceEntryOptions = {},
+): WorkspaceReadResult<WorkspaceEntryBuild> => {
+  const resolved = resolveWorkspaceEntryCompilation(input, selector, options);
+  if (!resolved.ok) return resolved;
+  return { ok: true, value: resolved.value.build };
+};
+
 export type { WorkspaceEntrySelector } from './graph/contract';

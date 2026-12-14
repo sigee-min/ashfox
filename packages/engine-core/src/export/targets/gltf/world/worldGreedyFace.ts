@@ -10,7 +10,7 @@ import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import { voxelIndex, getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import { computePointSkyAccess } from './worldSkyLight';
 import { airCellSkyExposure, SKY_EXPOSURE_MAX, type SkyExposureField } from './worldSkyExposure';
-import { cornerPacking } from '../../../../lighting/cornerPacking';
+import { cornerPacking } from '../../../../lighting/voxelBounce';
 import { sampleLatticeLightRgba, type LightBakeField } from './worldLightBake';
 import { aoQuadUv1 } from './worldTerrainAo';
 import { FACE_SPECS, remapFaceEdgeToUv, type FaceAxisSpec } from './worldFaceEdge';

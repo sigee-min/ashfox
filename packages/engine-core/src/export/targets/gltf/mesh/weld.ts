@@ -1,7 +1,7 @@
 import { FNV1A_OFFSET, FNV1A_PRIME, nextPow2 } from '@ashfox/internal-contracts';
 import { quantizeUnitByte } from './unitByte';
 
-export interface WeldMeshInput {
+interface WeldMeshInput {
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
   readonly uvs?: ArrayLike<number>;
@@ -24,12 +24,22 @@ export interface WeldMeshInput {
   readonly indices: ArrayLike<number>;
 }
 
-export interface WeldedMeshResult extends WeldMeshInput {
+interface WeldPrimitiveInput extends WeldMeshInput {
+  readonly material?: number;
+  readonly sourceNodeId?: string;
+}
+
+interface WeldedMeshResult extends WeldMeshInput {
   readonly vertexCountBefore: number;
   readonly vertexCountAfter: number;
   readonly triangleCountBefore: number;
   readonly triangleCountAfter: number;
   readonly removedDegenerateTriangles: number;
+}
+
+interface WeldedPrimitiveResult extends WeldedMeshResult {
+  readonly material?: number;
+  readonly sourceNodeId?: string;
 }
 
 interface AttributeLayout {
@@ -436,7 +446,7 @@ const copyWorldAuxStreams = (
 });
 
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
-export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
+const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
   const layout = resolveAttributeLayout(input);
   const triBefore = input.indices.length / 3;
   const canon = deduplicateVertices(input, layout);
@@ -466,5 +476,15 @@ export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
     triangleCountBefore: triBefore,
     triangleCountAfter: compactIndices.length / 3,
     removedDegenerateTriangles,
+  };
+};
+
+/** Welds a primitive geometry record while preserving material and sourceNodeId metadata. */
+export const weldPrimitiveGeometry = (primitive: WeldPrimitiveInput): WeldedPrimitiveResult => {
+  const welded = weldIndexedMesh(primitive);
+  return {
+    ...welded,
+    ...(primitive.material === undefined ? {} : { material: primitive.material }),
+    ...(primitive.sourceNodeId === undefined ? {} : { sourceNodeId: primitive.sourceNodeId }),
   };
 };

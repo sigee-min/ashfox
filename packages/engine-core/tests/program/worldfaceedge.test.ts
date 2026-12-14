@@ -24,7 +24,12 @@ import {
   remapFaceEdgeToUv,
 } from '../../src/export/targets/gltf/world/worldFaceEdge';
 import { packFaceEdgeWord } from '../../src/math/faceEdge';
-import { unpackFaceEdgeKinds } from '../../src/math/edgeCodec';
+// Decode the wire word independently from the engine's UV remap.
+const unpackFaceEdgeKinds = (word: number) =>
+  [0, 1, 2, 3].map(
+    (i) =>
+      Math.floor(word / 2 ** (i * WORLD_FACE_EDGE.bitsPerEdge)) % 2 ** WORLD_FACE_EDGE.bitsPerEdge,
+  );
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { buildWorldTerrainTextures } from '../../src/export/targets/gltf/world/worldChunk';

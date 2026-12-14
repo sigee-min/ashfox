@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { bakeClip } from '../../src/animation/bake';
 
-import { computeVolumePreservingSquash } from '../../src/animation/squash';
+import { evaluateCombatForJoint } from '../../src/animation/combat';
 import type { ClipSpec, Quat, RigSpec } from '../../src/animation/contract';
 import type { Vec3 } from '../../src/model/identity';
 import { compileGait } from '../../src/animation/gait';
@@ -168,9 +168,18 @@ assert.ok(
 );
 
 // 4. Volume-preserving squash V = 1
-const sq = computeVolumePreservingSquash('y', -0.18, 10);
-assert.ok(Math.abs(sq.volume - 1) < 1e-9, `volume not preserved: ${sq.volume}`);
-assert.ok(sq.yCompensation < 0, 'Y squash must lower pivot to preserve ground contact');
+const sq = evaluateCombatForJoint(
+  {
+    squashes: [
+      { kind: 'squash', jointId: 'pelvis', at: 0, axis: 'y', amount: -0.18, pivotHeight: 10 },
+    ],
+  },
+  'pelvis',
+  0,
+);
+const volume = sq.scaleMultiplier.reduce((product, v) => product * v, 1);
+assert.ok(Math.abs(volume - 1) < 1e-9, `volume not preserved: ${volume}`);
+assert.ok(sq.positionOffset[1] < 0, 'Y squash must lower pivot to preserve ground contact');
 
 // 5. Full bakeClip: Gait + Mirror + Hitstop STEP + RDP accuracy + Byte Determinism
 const testRig: RigSpec = {

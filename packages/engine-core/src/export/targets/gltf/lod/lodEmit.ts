@@ -31,7 +31,7 @@ import {
   type QMesh,
 } from './lodState';
 import { buildModelLod1Document, buildModelLod2Mesh } from './modelLod';
-import { buildLod1BaseMatMap } from './lodMaterial';
+import { buildLod1BaseMatMap } from './lodMat';
 
 const resolveLod1Texture = (
   product: StructureProduct,

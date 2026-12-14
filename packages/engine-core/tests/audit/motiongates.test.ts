@@ -1,4 +1,4 @@
-import { auditModel } from '../../src/audit/model/evaluate';
+import { auditModel } from '../../src/audit/model/telemetrySum';
 import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import { bakeClip, evaluateMotionQuality, type BakedClip, type ClipSpec } from '../../src';

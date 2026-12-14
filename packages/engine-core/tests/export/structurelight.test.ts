@@ -266,8 +266,8 @@ const run = async (): Promise<void> => {
 globalThis.__ashfoxEngineTestPromises?.push(run());
 
 import { faceAo4 } from '../../src/compiler/structure/weather/vertexWeather';
-import { FACE_BASIS } from '../../src/compiler/structure/mesh/lighting';
-import { sampleSkyVisibility } from '../../src/compiler/structure/mesh/skyVisibility';
+import { FACE_BASIS, sampleSkyVisibilitySmooth } from '../../src/compiler/structure/mesh/lighting';
+
 import { VOXEL_AO_CURVE } from '../../src/math/voxelAo';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { readAccessor } from '../program/blockglb';
@@ -284,7 +284,7 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
   assert.equal(grid.states[grid.voxels[4]!]?.block, 'cobblestone');
   const { uAxis, vAxis } = FACE_BASIS.south;
   const ao = faceAo4(grid, grid.states.map(describeBlockState), 1, 0, 2, uAxis, vAxis, 3);
-  const sky = sampleSkyVisibility(lighting, 1, 0, 2);
+  const sky = sampleSkyVisibilitySmooth(lighting, 1.5, 0.5, 2.5);
   const expected = [12, 8, 4, 0]
     .map((shift) => Math.round(255 * sky * VOXEL_AO_CURVE[(ao >> shift) & 3]!))
     .sort();

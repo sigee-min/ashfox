@@ -1,4 +1,4 @@
-import { exportStructureNbt } from '../../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../../src/export/minecraft/nbt';
 import { testStructureCatalog } from '../../support/look';
 import assert from 'node:assert/strict';
 import {

@@ -13,7 +13,7 @@ import type {
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { ShoreMasks } from './village/shorePaths';
 import type { WorldWalkContext } from './walkability';
-import { compileLivingWorldState } from './worldState';
+import { collectStructureLighting, compileLivingWorldState } from './worldState';
 
 interface WorldLivingLayout extends Pick<WorldProduct, 'fixtures'> {
   readonly settlements: WorldWalkContext['settlements'];
@@ -68,5 +68,5 @@ export const compileWorldLivingState = (
       boulevards,
     },
     feat.caves,
-    structures,
+    collectStructureLighting(settlements, structures),
   );

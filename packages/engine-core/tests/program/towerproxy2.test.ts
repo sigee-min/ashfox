@@ -1,8 +1,8 @@
 import { assertTowerDraw } from '../support/towerdraw';
 
-import { horizonDrawBudget } from '../../src/audit/world/horizonBudget';
+import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -25,12 +25,12 @@ const testZeroTowers = (): { product: WorldProduct; horizonGlbBytes: Uint8Array 
 };
 
 /** The horizon budget is terrain plus water looks, with one extra draw when the world has tower proxies. */
-const horizonGatePassed = (
+const horizonBundle = (
   product: WorldProduct,
   horizonGlbBytes: Uint8Array,
   horizonDrawCalls: number,
-): boolean => {
-  const bundle: WorldGltfBundle = {
+): WorldGltfBundle => {
+  return {
     chunkSize: product.heightfield.chunkSize,
     surfaceIds: [],
     chunks: [],
@@ -41,7 +41,9 @@ const horizonGatePassed = (
     manifestPath: '',
     manifestJson: buildWorldManifestJson(product, [], false, []),
   };
-  const gate = evaluateWorldAudit(product, bundle).hardGates.find(
+};
+const horizonGatePassed = (product: WorldProduct, bytes: Uint8Array, draws: number) => {
+  const gate = evaluateWorldAudit(product, horizonBundle(product, bytes, draws)).hardGates.find(
     (g) => g.id === 'chunk_draw_budget',
   );
   return gate!.passed;
@@ -54,14 +56,11 @@ const testHorizonDrawBudget = (
 ): void => {
   const towersGlb = buildWorldHorizonGlb(towers);
   assertTowerDraw(towers, towersGlb);
-  const towerBudget = horizonDrawBudget(
+  const towerBudget = checkChunkDrawBudget(
     towers,
-    readWorldManifest(JSON.parse(buildWorldManifestJson(towers, [], false, []))),
-  );
-  const bareBudget = horizonDrawBudget(
-    bare,
-    readWorldManifest(JSON.parse(buildWorldManifestJson(bare, [], false, []))),
-  );
+    horizonBundle(towers, towersGlb, 1),
+  ).horizonBudget!;
+  const bareBudget = checkChunkDrawBudget(bare, horizonBundle(bare, bareGlb, 1)).horizonBudget!;
   assert.equal(towerBudget, bareBudget + 1, 'only tower proxies add an extra draw');
   assert.equal(
     horizonGatePassed(towers, towersGlb, towerBudget),

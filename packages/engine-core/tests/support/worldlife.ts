@@ -12,7 +12,7 @@ import {
 import { NPC_CLIP_ORDER, NPC_CLIP_ROWS, syntheticNpcKit } from './npckit';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 
-import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');

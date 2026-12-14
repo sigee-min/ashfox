@@ -7,7 +7,7 @@ import { verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
 import { snapshotSealedDocument } from '../../src/export/pipeline/dataSnapshot';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../../src/export/targets/geckolib5/exporter';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { deepFreeze } from '../../src/immutable';
 import { encodeCanonicalPngSummary } from '../../src/textures/textureRecipe/png';
 import { rasterizeTextureSpec } from '../../src/textures/textureRecipe/raster';

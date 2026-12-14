@@ -10,7 +10,7 @@ import type {
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
 
-import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/windowLight';
+import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import type { TranslucentWindowPane } from '../../src/compiler/structure/interior/types';
 import { buildWindowCoverage } from '../../src/compiler/structure/interior/windowCoverage';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';

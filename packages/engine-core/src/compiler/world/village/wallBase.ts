@@ -4,7 +4,7 @@ import { placeProp, type DressingCtx, type PropPose } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import { wallOutward, wallRuns, type WallRun, type WallSide } from './shell';
 import { yardPoint, type BuildingYard } from './yardAnchors';
-import { firstWallWidth } from './wallWidth';
+import { firstWallWidth } from './propSite';
 
 type WallFace = 'street' | 'side' | 'back';
 

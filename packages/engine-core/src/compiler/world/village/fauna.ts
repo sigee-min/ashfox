@@ -17,7 +17,7 @@ import {
 import { traceLoop, type LifeSpot } from './lifeLoop';
 import { buildingRoleProfile } from './roles';
 import type { VillageWalk } from './walkGrid';
-import { largestYardPatch } from './yardPatch';
+import { largestYardPatch } from './walkGrid';
 
 /** Ground one herd or brood keeps to. */
 interface AnimalYard {

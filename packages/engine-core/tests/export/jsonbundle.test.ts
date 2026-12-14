@@ -9,7 +9,7 @@ import { adaptProjectForExport } from '../../src/export/adapter';
 import { createTextureCopy } from '../../src/export/minecraft';
 import { createCompactJsonExportFile } from '../../src/export/json';
 import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import type { AxisCubeNode, ProjectDocument } from '../../src/model';
 import { readExportAdapterInput } from '../../src/project/exportInput';
 import { sha256ByteDigest, sha256Digest, sha256Utf8Summary } from '../../src/provenance/digest';

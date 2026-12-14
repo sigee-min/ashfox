@@ -18,8 +18,8 @@ import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior
 import {
   generateInteriorSunShafts,
   generateTranslucentWindowPanes,
-} from '../../src/compiler/structure/interior/windowLight';
-import { defaultSunShaftConfig } from '../../src/compiler/structure/interior/sunShaft';
+} from '../../src/compiler/structure/interior/sunShaft';
+
 import { northForwardInstanceYaw } from '../../src/compiler/structure/gridQuery';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom } from '../support/interior';
@@ -209,10 +209,7 @@ const testRotatedCasterContactAoBounds = (): void => {
 const testSunShaftsPanesAndPlayableHooks = (): void => {
   const room = makeTavernRoom();
   const ir = makeTavernIr();
-  const shafts = generateInteriorSunShafts(
-    room,
-    defaultSunShaftConfig('warm_hearth', { sun_dir: [0.1, -0.72, 0.68] }),
-  );
+  const shafts = generateInteriorSunShafts(room, { sun_dir: [0.1, -0.72, 0.68] });
   assert.deepEqual([shafts.length, shafts[0]!.opening_id], [2, 'north_win']);
   assert.ok(
     shafts[0]!.alpha_top > shafts[0]!.alpha_bottom &&

@@ -35,7 +35,7 @@ import { buildInteriorShell } from './shell';
 import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
 
-import { generateInteriorSunShafts } from './windowLight';
+import { generateInteriorSunShafts } from './sunShaft';
 import { resolveRoomGlazing } from './glazing';
 import { buildSculptedVolumes } from './volume';
 import { alcoveCarveCells, resolveAlcoveGeometry, type AlcoveCarveSpec } from './volumeOps';

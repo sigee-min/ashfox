@@ -1,4 +1,4 @@
-import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import assert from 'node:assert/strict';
 import * as EngineCore from '../../src/index';
 import {

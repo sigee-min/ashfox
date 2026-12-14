@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 
-import { measureLotOccupancy } from '../../src/audit/world/lotOccupancy';
+import { collectVillageLifeGates } from '../../src/audit/world/villageLife';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { district } from './district';
@@ -23,8 +23,15 @@ const YARD_KINDS = [
 /** A fixture village is densely housed, dressed by kind, and inside the bounds its author drew. */
 const assertLivedIn = (prod: WorldProduct, name: string, minBuildings: number): void => {
   const s = prod.settlements.find((x) => x.name === name)!;
-  const { lots, filled } = measureLotOccupancy(s);
-  assert.ok(filled >= lots * 0.7, `${name} houses ${filled}/${lots} lots`);
+  const occupancy = collectVillageLifeGates(prod).find((g) => g.id === 'lot_occupancy')!;
+  assert.ok(occupancy.passed, occupancy.message);
+  const plots = (s.village!.parcels ?? []).filter(
+    (parcel) => !s.village!.farmPlots?.some((field) => field.id === parcel.id),
+  );
+  const occupied = plots.filter((parcel) =>
+    s.placements.some((home) => home.parcelId === parcel.id),
+  );
+  assert.ok(occupied.length >= plots.length * 0.7, name);
   assert.ok(s.placements.length >= minBuildings, `${name} has ${s.placements.length} buildings`);
   for (const kind of YARD_KINDS) {
     assert.ok(propCount(prod, name, kind) > 0, `${name} places ${kind}`);

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { optionalLinearVertexColors } from '../../src/textures/vertexColor';
-import { weldIndexedMesh, type WeldMeshInput } from '../../src/export/targets/gltf/mesh/weld';
-import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weldPrimitive';
+type WeldMeshInput = Parameters<typeof weldPrimitiveGeometry>[0];
+import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 
 const makeUnindexedCube = (): WeldMeshInput => {
   const faces: readonly {
@@ -121,7 +121,7 @@ const makeVoxelSlabGrid = (nx: number, nz: number): WeldMeshInput => {
 
 const assertTrianglesBitIdentical = (
   before: WeldMeshInput,
-  after: ReturnType<typeof weldIndexedMesh>,
+  after: ReturnType<typeof weldPrimitiveGeometry>,
 ): void => {
   assert.equal(after.indices.length, before.indices.length - after.removedDegenerateTriangles * 3);
   const colorStride = before.colors ? before.colors.length / (before.positions.length / 3) : 0;
@@ -173,7 +173,7 @@ const assertTrianglesBitIdentical = (
 const testBoxAndVoxelReductionAndBitParity = (): void => {
   // 1. Unindexed box: 36 vertices -> 24 vertices (33.3% reduction)
   const cube = makeUnindexedCube();
-  const weldedCube = weldIndexedMesh(cube);
+  const weldedCube = weldPrimitiveGeometry(cube);
   const cubeReduction =
     ((weldedCube.vertexCountBefore - weldedCube.vertexCountAfter) / weldedCube.vertexCountBefore) *
     100;
@@ -185,7 +185,7 @@ const testBoxAndVoxelReductionAndBitParity = (): void => {
 
   // 2. 2-tile coplanar voxel strip: 8 vertices -> 6 vertices (25% reduction)
   const strip = makeVoxelSlabGrid(2, 1);
-  const weldedStrip = weldIndexedMesh(strip);
+  const weldedStrip = weldPrimitiveGeometry(strip);
   const stripReduction =
     ((weldedStrip.vertexCountBefore - weldedStrip.vertexCountAfter) /
       weldedStrip.vertexCountBefore) *
@@ -208,33 +208,33 @@ const testAttributeDiscriminationAndTangentParity = (): void => {
     weights: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
     indices: [0, 1, 2, 3, 4, 5],
   };
-  assert.equal(weldIndexedMesh(base).vertexCountAfter, 3, 'Identical vertices weld 6 -> 3');
+  assert.equal(weldPrimitiveGeometry(base).vertexCountAfter, 3, 'Identical vertices weld 6 -> 3');
 
   // Opposite tangent parity (w = -1 vs +1) must NOT merge!
   const tangentsDiff = Array.from(base.tangents!);
   tangentsDiff[3 * 4 + 3] = -1;
-  const resParity = weldIndexedMesh({ ...base, tangents: tangentsDiff });
+  const resParity = weldPrimitiveGeometry({ ...base, tangents: tangentsDiff });
   assert.equal(resParity.vertexCountAfter, 4, 'Opposite tangent parity w=-1 must stay unmerged');
   assertTrianglesBitIdentical({ ...base, tangents: tangentsDiff }, resParity);
 
   // Different joint or weight must NOT merge!
   const jointsDiff = Array.from(base.joints!);
   jointsDiff[3 * 4] = 5;
-  assert.equal(weldIndexedMesh({ ...base, joints: jointsDiff }).vertexCountAfter, 4);
+  assert.equal(weldPrimitiveGeometry({ ...base, joints: jointsDiff }).vertexCountAfter, 4);
 
   const weightsDiff = Array.from(base.weights!);
   weightsDiff[3 * 4] = 0.5;
   weightsDiff[3 * 4 + 1] = 0.5;
-  assert.equal(weldIndexedMesh({ ...base, weights: weightsDiff }).vertexCountAfter, 4);
+  assert.equal(weldPrimitiveGeometry({ ...base, weights: weightsDiff }).vertexCountAfter, 4);
 
   // Different normal / UV / color must NOT merge!
   const uvsDiff = Array.from(base.uvs!);
   uvsDiff[3 * 2] = 0.25;
-  assert.equal(weldIndexedMesh({ ...base, uvs: uvsDiff }).vertexCountAfter, 4);
+  assert.equal(weldPrimitiveGeometry({ ...base, uvs: uvsDiff }).vertexCountAfter, 4);
 
   const colorsDiff = Array.from(base.colors!);
   colorsDiff[3 * 3] = 0.5;
-  assert.equal(weldIndexedMesh({ ...base, colors: colorsDiff }).vertexCountAfter, 4);
+  assert.equal(weldPrimitiveGeometry({ ...base, colors: colorsDiff }).vertexCountAfter, 4);
 };
 
 const testDegenerateTrianglesAndUint32IndexCompat = (): void => {
@@ -260,7 +260,7 @@ const testDegenerateTrianglesAndUint32IndexCompat = (): void => {
     normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
     indices: [0, 0, 1, 0, 3, 1, 0, 1, 2, 4, 4, 1],
   };
-  const res = weldIndexedMesh(mesh);
+  const res = weldPrimitiveGeometry(mesh);
   assert.equal(res.removedDegenerateTriangles, 3);
   assert.equal(res.triangleCountBefore, 4);
   assert.equal(res.triangleCountAfter, 1);
@@ -279,7 +279,7 @@ const testDegenerateTrianglesAndUint32IndexCompat = (): void => {
     indices[i * 3 + 1] = (i + 1) % largeVertCount;
     indices[i * 3 + 2] = (i + 2) % largeVertCount;
   }
-  const largeRes = weldIndexedMesh({ positions, normals, indices });
+  const largeRes = weldPrimitiveGeometry({ positions, normals, indices });
   assert.equal(largeRes.vertexCountAfter, largeVertCount);
   assert.strictEqual(largeRes.positions, positions);
   assert.strictEqual(largeRes.normals, normals);
@@ -302,7 +302,7 @@ const testUnchangedMeshReusesInputStreams = (): void => {
     weights: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
     indices: new Uint16Array([0, 2, 1, 1, 2, 3]),
   };
-  const res = weldIndexedMesh(input);
+  const res = weldPrimitiveGeometry(input);
   assert.equal(res.vertexCountBefore, 4);
   assert.equal(res.vertexCountAfter, 4);
   assert.equal(res.triangleCountBefore, 2);
@@ -342,7 +342,7 @@ const testUnchangedFastPathBoundaries = (): void => {
   const unusedPos = new Float64Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 5, 5]);
   const unusedNrm = new Float64Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
   const unusedIdx = new Uint16Array([0, 1, 2]);
-  const unusedRes = weldIndexedMesh({
+  const unusedRes = weldPrimitiveGeometry({
     positions: unusedPos,
     normals: unusedNrm,
     indices: unusedIdx,
@@ -353,7 +353,7 @@ const testUnchangedFastPathBoundaries = (): void => {
 
   // Degenerate triangle on unique vertices must still strip rather than reuse.
   const degenIdx = new Uint16Array([0, 1, 2, 1, 2, 3, 0, 0, 1]);
-  const degenRes = weldIndexedMesh({
+  const degenRes = weldPrimitiveGeometry({
     positions: quadPos,
     normals: quadNrm,
     indices: degenIdx,
@@ -365,7 +365,7 @@ const testUnchangedFastPathBoundaries = (): void => {
   // Out-of-bounds and fractional indices on unique meshes must still throw.
   assert.throws(
     () =>
-      weldIndexedMesh({
+      weldPrimitiveGeometry({
         positions: quadPos,
         normals: quadNrm,
         indices: [0, 1, 4],
@@ -374,7 +374,7 @@ const testUnchangedFastPathBoundaries = (): void => {
   );
   assert.throws(
     () =>
-      weldIndexedMesh({
+      weldPrimitiveGeometry({
         positions: unusedPos.subarray(0, 9),
         normals: unusedNrm.subarray(0, 9),
         indices: [0, 1, 2, 0.25, 1.25, 2],
@@ -443,7 +443,7 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
     }
   }
   const t0 = performance.now();
-  const bench = weldIndexedMesh({
+  const bench = weldPrimitiveGeometry({
     positions: pos,
     normals: nrm,
     uvs,
@@ -476,7 +476,7 @@ const testPrimitiveMetadataDeterminismAndPerformance = (): void => {
     }
   }
   const latT0 = performance.now();
-  const latRes = weldIndexedMesh({
+  const latRes = weldPrimitiveGeometry({
     positions: latPos,
     normals: latNrm,
     indices: latIdx,

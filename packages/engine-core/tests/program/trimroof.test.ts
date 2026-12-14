@@ -1,7 +1,7 @@
 import { literal } from '../support/blocks';
 import { cell } from '../support/blocks';
 
-import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testSurfaceCatalog } from '../support/look';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';

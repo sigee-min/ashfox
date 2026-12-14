@@ -1,3 +1,5 @@
+import { jointBinding } from '../../model/joint';
+import type { AuditModelInput } from '../contract';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { AssetAuthoringTelemetry, ChartAuthoringTelemetry } from '../../model/telemetry';
@@ -119,4 +121,20 @@ export const summarizeTelemetry = (
     hasProtectedFocalTexels: acc.hasProtected,
     avgForwardSymmetry: acc.symCount > 0 ? acc.symSum / acc.symCount : 0,
   };
+};
+
+// Solver declarations belong to the audit input, not the exported scene.
+export const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
+  if (!telemetry) return model;
+  const animations = { ...model.animations };
+  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
+    const clip = animations[id];
+    if (clip) animations[id] = { ...clip, purpose };
+  }
+  const nodes = { ...model.scene.nodes };
+  for (const binding of telemetry.boneRoles ?? []) {
+    const node = nodes[binding.boneId];
+    if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
+  }
+  return { ...model, animations, scene: { ...model.scene, nodes } };
 };

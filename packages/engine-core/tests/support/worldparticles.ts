@@ -9,7 +9,7 @@ import {
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 
-import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 export const REPO_ROOT = path.resolve(__dirname, '../../../..');

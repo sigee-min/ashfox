@@ -1,6 +1,6 @@
 import { testWorldAmbient } from '../support/look';
 import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
-import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { WorldInputError } from '../../src/project/world';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';

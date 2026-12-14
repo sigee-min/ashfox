@@ -1,5 +1,8 @@
 import { WORLD_FACE_EDGE } from '../../../library/sdk/spec/worldManifest';
-import { EDGE_MASK, POS_U_SHIFT, NEG_V_SHIFT, POS_V_SHIFT, unpackFaceEdgeKinds } from './edgeCodec';
+const EDGE_MASK = 7;
+const POS_U_SHIFT = WORLD_FACE_EDGE.bitsPerEdge;
+const NEG_V_SHIFT = WORLD_FACE_EDGE.bitsPerEdge * 2;
+const POS_V_SHIFT = WORLD_FACE_EDGE.bitsPerEdge * 3;
 
 /** Packs four 3-bit edge kinds (`-U, +U, -V, +V`) into one 12-bit word (bits 12..15 zero). */
 export const packFaceEdgeWord = (negU: number, posU: number, negV: number, posV: number): number =>
@@ -7,6 +10,14 @@ export const packFaceEdgeWord = (negU: number, posU: number, negV: number, posV:
   ((posU & EDGE_MASK) << POS_U_SHIFT) |
   ((negV & EDGE_MASK) << NEG_V_SHIFT) |
   ((posV & EDGE_MASK) << POS_V_SHIFT);
+
+/** Unpacks a 12-bit edge word into `[negU, posU, negV, posV]`. */
+const unpackFaceEdgeKinds = (word: number): readonly [number, number, number, number] => [
+  word & EDGE_MASK,
+  (word >>> POS_U_SHIFT) & EDGE_MASK,
+  (word >>> NEG_V_SHIFT) & EDGE_MASK,
+  (word >>> POS_V_SHIFT) & EDGE_MASK,
+];
 
 /** Splits a 12-bit edge word into its little-endian `VEC2 UNSIGNED_BYTE` attribute pair. */
 const packFaceEdgeBytes = (word: number): readonly [number, number] => [

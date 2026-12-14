@@ -1,4 +1,4 @@
-import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { createHash } from 'node:crypto';
 import { checkPackedLayers } from '../support/layerdecoder';
 import { parseGlbJson } from '../support/worldgltf';

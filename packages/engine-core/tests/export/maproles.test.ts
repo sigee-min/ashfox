@@ -8,7 +8,7 @@ import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
 
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { parseGlbContainer } from '../../src/export/targets/gltf/mesh/glb';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { binaryFiles, exportProject } from './fixture';
 

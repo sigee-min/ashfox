@@ -1,6 +1,6 @@
 import type { BakedChannel, BakedClip, RigJoint, SkinBonePoints } from '../../animation/contract';
 import { deathPartition, isDeathCollapseClip } from '../../animation/deathPin';
-import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
+import type { PreparedBakedChannels } from '../../animation/numericChannel';
 import {
   IDENTITY_WORLD,
   composeWorldPose,
@@ -32,14 +32,14 @@ export interface MotionGateContext {
 }
 
 /** Resolve posed world transform for one baked joint at a given time. */
-export const resolveBakedJointWorld = (
+const resolveBakedJointWorld = (
   id: string,
   jointMap: ReadonlyMap<string, RigJoint>,
   chMap: ReadonlyMap<string, BakedChannel>,
   time: number,
   world: Map<string, WorldPose>,
   visiting: Set<string>,
-  samplers = prepareBakedChannels([...chMap.values()]),
+  samplers: PreparedBakedChannels,
 ): WorldPose => {
   const cached = world.get(id);
   if (cached) return cached;

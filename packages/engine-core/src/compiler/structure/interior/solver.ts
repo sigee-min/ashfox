@@ -20,7 +20,7 @@ import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath
 
 import { planPropPlacements } from './groupPlacement';
 
-import { generateTranslucentWindowPanes } from './windowLight';
+import { generateTranslucentWindowPanes } from './sunShaft';
 import type { CustomPropMount, TranslucentWindowPane } from './types';
 import { compileStoryVignette } from './vignettes';
 import { resolveZoneRect } from './zoneRect';

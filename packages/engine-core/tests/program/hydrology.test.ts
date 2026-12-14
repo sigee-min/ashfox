@@ -3,7 +3,7 @@ import { detectWaterfalls } from '../../src/compiler/world/carve';
 import { DRY_WATER_LEVEL } from '../../src/compiler/world/waterSurface';
 import { compileHydrology } from '../../src/compiler/world/hydrology';
 import { buildOceanMask } from '../../src/compiler/world/hydroFlow';
-import { visitPerimeter } from '../../src/compiler/world/perimeter';
+
 import { containLakes } from '../../src/compiler/world/hydrologyProfile';
 import {
   carveTerminusPond,
@@ -14,7 +14,14 @@ import {
 
 for (const n of [1, 2, 7, 1025]) {
   const border: number[] = [];
-  visitPerimeter(n, (i) => border.push(i));
+  // A dry map reads just the perimeter while seeding the flood.
+  const dry = new Proxy(new Float32Array(n * n).fill(1), {
+    get(target, key) {
+      if (typeof key === 'string' && Number.isInteger(Number(key))) border.push(Number(key));
+      return Reflect.get(target, key, target);
+    },
+  });
+  buildOceanMask(dry, n, 0);
   assert.equal(border.length, n === 1 ? 1 : 4 * n - 4);
   let cursor = 0;
   for (let i = 0; i < n * n; i++) {

@@ -1,4 +1,4 @@
-import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { socketFramePoint } from '../../src/compiler/structure/meta/frame';
 import assert from 'node:assert/strict';
 import { decodeStructureNbt } from '../../src';

@@ -1,3 +1,4 @@
+import { writeWorldPreview } from './support/cameraPanel';
 import { readWorldManifest } from '@ashfox/engine-core';
 import { buildWorldManifestJson } from '../../../../packages/engine-core/src/export/targets/gltf/world/worldChunk';
 import './groupedcamera';
@@ -183,9 +184,6 @@ run().catch((error) => {
 });
 
 {
-  const { writeWorldPreview } = require('../../../site/src/studio/camera.js') as {
-    writeWorldPreview: (text: string, name: string, key: string, value: string) => string;
-  };
   const source = `ashfox 1 world tidal_glass {
  terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
  region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }

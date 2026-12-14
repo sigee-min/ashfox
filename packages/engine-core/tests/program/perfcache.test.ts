@@ -1,6 +1,6 @@
 import { testStructureCatalog } from '../support/look';
 
-import { exportStructureNbt } from '../../src/export/minecraft/nbtExport';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { seededCatalog } from '../support/recipes';
 import { tileIdentity } from '../../src/compiler/structure/mesh/tile';
 import assert from 'node:assert/strict';

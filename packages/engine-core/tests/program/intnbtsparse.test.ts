@@ -9,8 +9,8 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { decodeStructureNbt, encodeStructureNbt as encode } from '../../src/export/minecraft/nbt';
-const encodeStructureNbt = encode.bind(null, testStructureCatalog.blocks);
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
+
 import {
   computeValidatedStructureVolume,
   type IntVec3,
@@ -22,7 +22,8 @@ import { parseStructureSource } from '../../src/index';
 const checkedEncode = (
   maxEntries: number,
   digest: string,
-  ...args: Parameters<typeof encodeStructureNbt>
+  grid: Parameters<typeof exportStructureNbt>[0]['grid'],
+  gridHooks?: Parameters<typeof exportStructureNbt>[0]['gridHooks'],
 ): Uint8Array => {
   const push = Array.prototype.push;
   let peak = 0;
@@ -32,7 +33,11 @@ const checkedEncode = (
       peak = Math.max(peak, length);
       return length;
     };
-    const bytes = encodeStructureNbt(...args);
+    const bytes = exportStructureNbt({
+      blocks: testStructureCatalog.blocks,
+      grid,
+      gridHooks,
+    });
     assert.ok(peak <= maxEntries, `encoder grew an array to ${peak} entries`);
     assert.equal(createHash('sha256').update(bytes).digest('hex'), digest);
     return bytes;
@@ -294,7 +299,13 @@ const { grid: customGrid } = evaluateStructure(
   new Map([[customPath, customUnit]]),
   (_from, spec) => spec,
 );
-const customNbt = decodeStructureNbt(encodeStructureNbt(customGrid));
+const customNbt = decodeStructureNbt(
+  exportStructureNbt({
+    blocks: testStructureCatalog.blocks,
+    grid: customGrid,
+    gridHooks: undefined,
+  }),
+);
 assert.deepEqual(customNbt.palette[customNbt.blocks[0]!.state], {
   Name: blockName,
   Properties: { weave: 'braided' },
@@ -305,9 +316,13 @@ const customBlocks = new Map(testStructureCatalog.blocks);
 const stone = customBlocks.get('stone')!;
 customBlocks.set('stone', { ...stone, value: { ...stone.value, minecraft: 'marsh:reed_tile' } });
 const encodeProperty = (key: string, value: string) =>
-  encode(customBlocks, {
-    ...customGrid,
-    states: ['minecraft:air', `minecraft:stone[${key}=${value}]`].map(cell),
+  exportStructureNbt({
+    blocks: customBlocks,
+    gridHooks: undefined,
+    grid: {
+      ...customGrid,
+      states: ['minecraft:air', `minecraft:stone[${key}=${value}]`].map(cell),
+    },
   });
 for (const limit of [asciiLimit, '界'.repeat(21845)]) {
   assert.equal(Buffer.byteLength(limit), 65535);
