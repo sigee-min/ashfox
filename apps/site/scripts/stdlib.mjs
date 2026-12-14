@@ -48,7 +48,7 @@ const runCliJson = async (cliPath, repoRoot, args) => {
 const toCatalogEntry = (detail, catalogIdsBySource) => {
   const segments = detail.specifier.split('/');
   const id = segments.slice(1).join('/');
-  const moduleName = segments.slice(3).join('/');
+  const moduleName = segments.length === 3 ? segments[2] : segments.slice(3).join('/');
   const usedByIds = new Set();
   for (const ref of detail.usedBy || []) {
     for (const entryId of catalogIdsBySource.get(ref.sourcePath) || []) {
