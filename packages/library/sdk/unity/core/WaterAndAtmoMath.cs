@@ -227,7 +227,7 @@
             var off = new Vector2(0f, shift);
             PushWaterTime(_waterTime * Manifest.waterFlowSpeed, off);
         }
-        private static bool IsFloraRenderer(Renderer r) => r != null && (r.GetComponent<AshfoxNodeMeta>()?.waterBodies != null || AshfoxWorldBatch.IsUnderRole(r.transform, null, "flora_ground") || AshfoxWorldBatch.IsUnderRole(r.transform, null, "leaf_shell") || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name)));
+        private static bool IsFloraRenderer(Renderer r) => r != null && (AshfoxWorldBatch.IsUnderRole(r.transform, null, "flora_ground") || AshfoxWorldBatch.IsUnderRole(r.transform, null, "leaf_shell") || (r.sharedMaterial != null && AshfoxWorldBatch.IsFloraMaterialName(r.sharedMaterial.name)));
         public void UpdateFlora(float dt)
         {
             if (_disposed || dt <= 0f) return;

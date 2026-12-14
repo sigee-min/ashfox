@@ -173,7 +173,8 @@
         }
         private static void BindWaterMaterial(ResolvedWater resolved, Material m)
         {
-            static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);            m.name = resolved.id + " (" + resolved.kind + ", " + resolved.preset + ")";
+            static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);
+            m.name = resolved.id + " (" + resolved.kind + ", " + resolved.preset + ")";
             m.SetVector("_Extinction", Rgb(resolved.extinctionPerMeter));
             m.SetVector("_ShoreExtinction", Rgb(resolved.shoreExtinctionPerMeter));
             m.SetVector("_ScatterAlbedo", Rgb(resolved.scatterAlbedo));
@@ -225,7 +226,7 @@
             var mats = r.sharedMaterials;
             for (int i = 0; i < mats.Length; i++)
             {
-                var mat = ResolveWaterMaterialForRenderer(r, mats[i], bodies == null ? 0 : bodies[i]);
+                var mat = ResolveWaterMaterialForRenderer(r, mats[i], bodies == null || i >= bodies.Length ? 0 : bodies[i]);
                 mats[i] = mat;
                 if (mat != null && _waterMatSet.Add(mat)) { _waterMaterials.Add(mat); ApplyWaterAtmosphere(mat); }
             }

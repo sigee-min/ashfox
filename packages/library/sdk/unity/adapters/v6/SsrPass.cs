@@ -38,6 +38,7 @@
 
             public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
             {
+                if (material == null) return;
                 var camera = frame.Get<UniversalCameraData>();
                 var resources = frame.Get<UniversalResourceData>();
                 if (!AshfoxWorldHandle.VolumeWorlds.TryGetValue(camera.camera, out var world)) return;

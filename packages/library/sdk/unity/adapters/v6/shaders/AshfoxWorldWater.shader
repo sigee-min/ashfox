@@ -232,10 +232,10 @@ Shader "Ashfox/WorldWater"
             float3 waterScenePosition(float2 uv, float rawDepth)
             {
                 float2 ndc = uv * 2.0 - 1.0;
-                ndc.y *= _ProjectionParams.x;
-                #if !defined(UNITY_REVERSED_Z)
-                    rawDepth = lerp(UNITY_NEAR_CLIP_VALUE, 1.0, rawDepth);
+                #if defined(UNITY_REVERSED_Z)
+                    rawDepth = 1.0 - rawDepth;
                 #endif
+                rawDepth = rawDepth * 2.0 - 1.0;
                 float4 view = mul(unity_CameraInvProjection, float4(ndc, rawDepth, 1.0));
                 return mul(unity_CameraToWorld, float4(view.xyz / view.w, 1.0)).xyz;
             }

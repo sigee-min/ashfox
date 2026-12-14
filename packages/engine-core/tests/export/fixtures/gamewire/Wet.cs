@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.Json;
 using Ashfox.Runtime;
 using UnityEngine;
@@ -169,6 +170,16 @@ GameObject ImportChunk()
     foreach(var n in document.GetProperty("scenes")[0].GetProperty("nodes").EnumerateArray())ImportNode(n.GetInt32(),chunk.transform);
     return chunk;
 }
+var bodyNode=new GameObject("body");
+bodyNode.AddComponent<AshfoxNodeMeta>().waterBodies=new[]{0};
+var bodyRenderer=bodyNode.AddComponent<MeshRenderer>();
+bool ClassifiesAs(string method)
+{
+    var predicate=typeof(AshfoxWorldHandle).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static);
+    return (bool)predicate.Invoke(null, new object[]{bodyRenderer});
+}
+Check(ClassifiesAs("IsWaterRenderer"), "body metadata identifies water");
+Check(!ClassifiesAs("IsFloraRenderer"), "body metadata does not identify flora");
 var runtime=new GameObject("runtime").AddComponent<AshfoxRuntime>();
 var worldA=runtime.LoadWorldFromJson(manifest.GetRawText());
 var worldB=runtime.LoadWorldFromJson(manifest.GetRawText());
