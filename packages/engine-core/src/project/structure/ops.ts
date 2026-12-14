@@ -35,7 +35,7 @@ const fields = {
   carve: blockSchema('carve', [], ['from', 'to']),
   box: blockSchema('box', [], ['from', 'to', 'block']),
   place: blockSchema('place', [], ['at', 'rotate']),
-  room: blockSchema('room', [], ['from', 'size', 'kind', 'shape', ...ROOM_MATERIALS]),
+  room: blockSchema('room', [], ['from', 'size', 'kind', 'shape', 'program', ...ROOM_MATERIALS]),
   floor: blockSchema(
     'floor',
     [],
@@ -145,6 +145,7 @@ const parseRoomOp = (stmt: AshfoxNamedBlock, file: string, depth: number): Struc
   }
   return {
     op: 'room',
+    ...pickOptStrs(file, stmt.span, attrs, [['program', 'program']]),
     name: stmt.name,
     from: asVec2(file, stmt.span, attrs.from, 'from'),
     size: asVec2(file, stmt.span, attrs.size, 'size'),

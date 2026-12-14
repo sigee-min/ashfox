@@ -223,6 +223,7 @@ export const lowerInteriorAstToInput = (
   return {
     roomInput: {
       room_id: room.name,
+      ...(room.program ? { program: room.program } : {}),
       kind: room.kind,
       style_dna: dna,
       architecture,

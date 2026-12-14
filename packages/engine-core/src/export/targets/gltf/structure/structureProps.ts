@@ -329,11 +329,16 @@ export const partitionStructureProps = (
     entry.group.push(inst);
   }
   const bakedStaticPrims: BakedStaticPropPrimitive[] = [];
+  const furniture = new Set(
+    product.grid.interiors?.flatMap((room) => room.custom_mounts.map((m) => m.asset_alias)),
+  );
   const bakedUniqueModels = new Set<CompiledModel>();
   const propGroups: PropInstanceGroup[] = [];
   for (const entry of byModel.values()) {
     const isStaticUnique =
-      entry.group.length === 1 && Object.keys(entry.model.animations).length === 0;
+      entry.group.length === 1 &&
+      !furniture.has(entry.assetKey) &&
+      Object.keys(entry.model.animations).length === 0;
     if (isStaticUnique) {
       bakedUniqueModels.add(entry.model);
       bakedStaticPrims.push(

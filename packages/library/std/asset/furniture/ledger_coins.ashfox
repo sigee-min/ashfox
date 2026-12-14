@@ -1,0 +1,26 @@
+ashfox 1
+model ledger_coins {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [ledger_coins, ledger]; access = [north]; activities = [trade]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "trade"; }
+  export skeleton LedgerCoinsFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component LedgerCoins {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.LedgerCoinsFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube ledger { origin = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.hide1; }
+        cube pages { origin = (-3u, 1u, -2u); size = (6u, 1u, 4u); surface = skin.birch1; }
+        cube coins { origin = (0u, 2u, 0u); size = (2u, 1u, 2u); surface = skin.brass1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = LedgerCoinsFrame;
+  use LedgerCoins as body { rigging = frame.FurnitureRig; skin = finishes.LedgerCoinsFinish; }
+}

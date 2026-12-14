@@ -1,0 +1,26 @@
+ashfox 1
+model cutting_board {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [cutting_board, board]; access = [north]; activities = [cut]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 1u, 0u); action = "cut"; }
+  export skeleton CuttingBoardFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component CuttingBoard {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.CuttingBoardFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube board { origin = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.birch1; }
+        cube blade { origin = (-2u, 1u, 0u); size = (3u, 1u, 1u); surface = skin.worn_steel1; }
+        cube grip { origin = (1u, 1u, 0u); size = (2u, 1u, 1u); surface = skin.oak1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = CuttingBoardFrame;
+  use CuttingBoard as body { rigging = frame.FurnitureRig; skin = finishes.CuttingBoardFinish; }
+}

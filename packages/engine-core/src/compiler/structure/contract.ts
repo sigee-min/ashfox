@@ -75,6 +75,10 @@ export interface StructureFloorMeta {
 }
 
 export interface StructureRoomMeta {
+  readonly program?: Extract<
+    import('../../project/program/syntax/schemas').TypedDesign,
+    { schema: 'room_program' }
+  >['value'];
   readonly name: string;
   readonly kind: string;
   readonly acousticSpace: AcousticSpace;

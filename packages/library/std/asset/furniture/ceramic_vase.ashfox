@@ -1,0 +1,26 @@
+ashfox 1
+model ceramic_vase {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [ceramic_vase, vase]; access = [north]; activities = [pour]; contact = stone; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 5u, 0u); action = "pour"; }
+  export skeleton CeramicVaseFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component CeramicVase {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.StackedTomesFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube foot { origin = (-1u, 0u, -1u); size = (2u, 1u, 2u); surface = skin.spruce1; }
+        cube body { origin = (-2u, 1u, -2u); size = (4u, 4u, 4u); surface = skin.birch1; }
+        cube lip { origin = (-1u, 5u, -1u); size = (2u, 1u, 2u); surface = skin.crimson1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = CeramicVaseFrame;
+  use CeramicVase as body { rigging = frame.FurnitureRig; skin = finishes.StackedTomesFinish; }
+}

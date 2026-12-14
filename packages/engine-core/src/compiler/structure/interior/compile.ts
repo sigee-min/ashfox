@@ -375,9 +375,10 @@ const finalizeInteriorRoom = (
 ): CompiledInteriorRoom => {
   const { ownerPath, room, ctx, roomOpenings, volumes } = prepared;
   const glazed = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
-  const roomInput = glazed.props?.length
-    ? { ...glazed, props: bindPlacements(state, ownerPath, room, glazed.props) }
-    : glazed;
+  const roomInput =
+    glazed.props?.length || room.program
+      ? { ...glazed, props: bindPlacements(state, ownerPath, room, glazed.props ?? []) }
+      : glazed;
   const { room_id, style_dna } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, {
     physics,

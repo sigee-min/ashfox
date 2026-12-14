@@ -88,9 +88,10 @@ const collectSimpleOpRefs = (
     else prefabs.add(head!);
   } else if (op.op === 'roof') {
     collectRoofRefs(op, keys);
-  } else if (op.op === 'room')
+  } else if (op.op === 'room') {
+    if (op.program) imports.add(op.program.split('.')[0]!);
     addDefined(keys, [op.plinth, op.floor, op.wall, op.frame, op.ceiling]);
-  else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
+  } else if (op.op === 'staircase') addDefined(keys, [op.stair, op.landing, op.rail]);
   else if ('block' in op && typeof op.block === 'string') keys.add(op.block);
 };
 
@@ -157,7 +158,8 @@ const checkStructureUnitHygiene = (
 ): void => {
   const imports = new Set(usedImports.get(filePath));
   for (const alias of previewCameraAliases(unit.previews)) imports.add(alias);
-  for (const alias of Object.values(unit.assetExports ?? {})) imports.add(alias);
+  for (const record of Object.values(unit.records ?? {}))
+    if (record.schema === 'asset_ref') imports.add(record.value.source);
   for (const alias of unit.hookAliases ?? []) imports.add(alias);
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
   const paletteKeys = usedPaletteKeys.get(filePath)!;

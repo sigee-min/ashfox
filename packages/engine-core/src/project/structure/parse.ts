@@ -53,7 +53,7 @@ interface StructureDraft {
   look: ParsedLookBlock | null;
   readonly params: Record<string, StructureParamValue | StructureDesignRef>;
   readonly paramSources: Record<string, StructureScalarExpr>;
-  readonly assetExports: Record<string, string>;
+  readonly records: Record<string, import('../program/syntax/schemas').TypedDesign>;
   readonly rawDesigns: Record<string, Record<string, AshfoxExpr>>;
   readonly designChecks: Record<string, readonly DesignCheck[]>;
   readonly palette: Record<string, StructurePaletteEntry | StructureDesignRef>;
@@ -348,8 +348,7 @@ const collectStructureDesigns = (
   } = extractExportedDesignData(statements, (design, check, span) =>
     failAst(draft.file, span, `passing design check "${design}.${check}"`, 'failed'),
   );
-  for (const [id, design] of typedDesigns)
-    if (design.schema === 'asset_ref') draft.assetExports[id] = design.value.source;
+  Object.assign(draft.records, Object.fromEntries(typedDesigns));
   Object.assign(draft.designChecks, checks);
   for (const [designName, fields] of extracted) {
     draft.rawDesigns[designName] = Object.fromEntries(fields.entries());
@@ -367,7 +366,7 @@ const createStructureDraft = (file: string, kind: 'structure' | 'module'): Struc
   look: null,
   params: {},
   paramSources: {},
-  assetExports: Object.create(null),
+  records: Object.create(null),
   rawDesigns: {},
   designChecks: {},
   palette: {},
@@ -398,7 +397,7 @@ const buildStructureUnit = (
     kind: draft.kind,
     id,
     imports: draft.imports,
-    ...(nonEmptyRecord(draft.assetExports) ? { assetExports: draft.assetExports } : {}),
+    ...(nonEmptyRecord(draft.records) ? { records: draft.records } : {}),
     ...(hookAliases.length > 0 ? { hookAliases } : {}),
     outputs: draft.outputs,
     previews: draft.previews,

@@ -140,10 +140,25 @@ const emitRoom = (
     (k, o, p) => ctx.resolvePalette(k, p, o),
   );
   if (Object.keys(edges).length > 0) emitRoomJetty(state, ownerPath, op, bounds, edges);
-  state.registerRoom(meta);
+  const program = op.program ? resolveProgram(ctx, ownerPath, op.program) : undefined;
+  state.registerRoom(program ? { ...meta, program } : meta);
   state.stats.roomCount += 1;
-  if (op.interior)
-    state.interiorSpecs.push({ ownerPath, op: { ...op.interior, room: op.name }, frame });
+  if (op.interior || program)
+    state.interiorSpecs.push({
+      ownerPath,
+      op: {
+        ...(op.interior ?? {
+          op: 'interior',
+          volumes: [],
+          props: [],
+          groups: [],
+          stories: [],
+          draperies: [],
+        }),
+        room: op.name,
+      },
+      frame,
+    });
 };
 
 const STAIR_METAS = new WeakMap<EvalState, StructureStairMeta[]>();
@@ -274,3 +289,17 @@ export const ARCH_OP_HANDLERS: Readonly<Record<ArchOpKind, StructureOpHandler>> 
   facade: defineOpHandler<'facade'>(handleFacadeOp),
   weathering: defineOpHandler<'weathering'>(handleWeatheringOp),
 };
+
+function resolveProgram(ctx: StructureOpContext, owner: string, ref: string) {
+  const { state } = ctx;
+  const [alias, id, ...rest] = ref.split('.');
+  const imp = state.units.get(owner)!.imports.find((i) => i.alias === alias);
+  const design =
+    imp && id && !rest.length
+      ? state.units.get(state.relative(owner, imp.path))?.records?.[id]
+      : undefined;
+  if (design?.schema !== 'room_program')
+    return ctx.fail('structure.unknown-program', 'Unknown room program ' + ref);
+  state.usedImports.get(owner)?.add(imp!.alias);
+  return design.value;
+}

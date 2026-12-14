@@ -1,0 +1,27 @@
+ashfox 1
+model astrolabe {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [astrolabe, instrument]; access = [north]; activities = [inspect]; contact = metal; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 4u, 0u); action = "inspect"; }
+  export skeleton AstrolabeFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component Astrolabe {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.AstrolabeFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube base { origin = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.spruce1; }
+        cube dial { origin = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.brass1; }
+        cube axis { origin = (0u, 1u, -1u); size = (1u, 4u, 1u); surface = skin.basalt1; }
+        cube pointer { origin = (-2u, 3u, -2u); size = (4u, 1u, 1u); surface = skin.birch1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = AstrolabeFrame;
+  use Astrolabe as body { rigging = frame.FurnitureRig; skin = finishes.AstrolabeFinish; }
+}

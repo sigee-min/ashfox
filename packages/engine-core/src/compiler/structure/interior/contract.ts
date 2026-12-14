@@ -252,6 +252,7 @@ export interface InteriorStairSpan {
 }
 
 export interface InteriorRoomInput {
+  readonly program?: import('../contract').StructureRoomMeta['program'];
   readonly room_id: string;
   readonly kind: string;
   readonly style_dna: StyleDna;

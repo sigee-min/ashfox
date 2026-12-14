@@ -1,6 +1,7 @@
 import { openTags, searchTerms } from '../../../../../library/sdk/language/search';
 import { environmentSchemas } from '../../world/environmentSchema';
 import { presetSchemas } from '../../world/presetSchema';
+import { roomSchemas } from '../../structure/roomSchema';
 import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
 import { surface, surfaceFlags } from '../../world/surfaceSchema';
@@ -109,6 +110,7 @@ export const LANGUAGE_SCHEMAS = deepFreeze({
   ...ambienceSelectionSchemas,
   ...textureSchemas,
   ...blockSchemas,
+  ...roomSchemas,
   [surface.id]: surface,
   [surfaceFlags.id]: surfaceFlags,
   [assetRef.id]: assetRef,

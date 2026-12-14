@@ -268,6 +268,7 @@ export type StructureOp<Ref extends StructureDesignRef = never> =
   | Readonly<
       {
         op: 'room';
+        readonly program?: string;
         name: string;
         from: ExprVec2;
         size: ExprVec2;
@@ -325,7 +326,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly kind: 'structure' | 'module';
   readonly id: string;
   readonly imports: readonly StructureImport[];
-  readonly assetExports?: Readonly<Record<string, string>>;
+  readonly records?: Readonly<Record<string, import('../program/syntax/schemas').TypedDesign>>;
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];

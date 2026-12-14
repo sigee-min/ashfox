@@ -1,5 +1,83 @@
 ashfox 1
 module decor {
   import "std/asset/furniture/stacked_tomes" as stacked_tomes;
+  import "std/asset/furniture/ceramic_pitcher" as ceramic_pitcher;
+  import "std/asset/furniture/herb_jar" as herb_jar;
+  import "std/asset/furniture/ceramic_vase" as ceramic_vase;
+  import "std/asset/furniture/coffee_carafe" as coffee_carafe;
+  import "std/asset/furniture/sample_canister" as sample_canister;
+  import "std/asset/furniture/terracotta_amphora" as terracotta_amphora;
+  import "std/asset/furniture/water_jug" as water_jug;
+  import "std/asset/furniture/tankard" as tankard;
+  import "std/asset/furniture/wooden_bowl" as wooden_bowl;
+  import "std/asset/furniture/bread_loaf" as bread_loaf;
+  import "std/asset/furniture/trencher_plate" as trencher_plate;
+  import "std/asset/furniture/lacquer_tray" as lacquer_tray;
+  import "std/asset/furniture/cutting_board" as cutting_board;
+  import "std/asset/furniture/folded_linen" as folded_linen;
+  import "std/asset/furniture/minimal_books" as minimal_books;
+  import "std/asset/furniture/rolled_scroll" as rolled_scroll;
+  import "std/asset/furniture/parchment_ink" as parchment_ink;
+  import "std/asset/furniture/ledger_coins" as ledger_coins;
+  import "std/asset/furniture/photo_stand" as photo_stand;
+  import "std/asset/furniture/iron_ingots" as iron_ingots;
+  import "std/asset/furniture/tool_tray" as tool_tray;
+  import "std/asset/furniture/smithy_tools" as smithy_tools;
+  import "std/asset/furniture/spice_jars" as spice_jars;
+  import "std/asset/furniture/apothecary_vials" as apothecary_vials;
+  import "std/asset/furniture/craft_wares" as craft_wares;
+  import "std/asset/furniture/bonsai_dish" as bonsai_dish;
+  import "std/asset/furniture/desk_planter" as desk_planter;
+  import "std/asset/furniture/paper_lantern" as paper_lantern;
+  import "std/asset/furniture/brass_candlestick" as brass_candlestick;
+  import "std/asset/furniture/incense_brazier" as incense_brazier;
+  import "std/asset/furniture/datapad" as datapad;
+  import "std/asset/furniture/holo_puck" as holo_puck;
+  import "std/asset/furniture/diag_beacon" as diag_beacon;
+  import "std/asset/furniture/astrolabe" as astrolabe;
+  import "std/asset/furniture/coiled_gauges" as coiled_gauges;
+  import "std/asset/furniture/brass_scales" as brass_scales;
+  import "std/asset/furniture/rug" as rug;
+  import "std/asset/furniture/curtain" as curtain;
+  import "std/asset/furniture/painting" as painting;
   export design StackedTomes : asset_ref { source = stacked_tomes; }
+  export design CeramicPitcher : asset_ref { source = ceramic_pitcher; }
+  export design HerbJar : asset_ref { source = herb_jar; }
+  export design CeramicVase : asset_ref { source = ceramic_vase; }
+  export design CoffeeCarafe : asset_ref { source = coffee_carafe; }
+  export design SampleCanister : asset_ref { source = sample_canister; }
+  export design TerracottaAmphora : asset_ref { source = terracotta_amphora; }
+  export design WaterJug : asset_ref { source = water_jug; }
+  export design Tankard : asset_ref { source = tankard; }
+  export design WoodenBowl : asset_ref { source = wooden_bowl; }
+  export design BreadLoaf : asset_ref { source = bread_loaf; }
+  export design TrencherPlate : asset_ref { source = trencher_plate; }
+  export design LacquerTray : asset_ref { source = lacquer_tray; }
+  export design CuttingBoard : asset_ref { source = cutting_board; }
+  export design FoldedLinen : asset_ref { source = folded_linen; }
+  export design MinimalBooks : asset_ref { source = minimal_books; }
+  export design RolledScroll : asset_ref { source = rolled_scroll; }
+  export design ParchmentInk : asset_ref { source = parchment_ink; }
+  export design LedgerCoins : asset_ref { source = ledger_coins; }
+  export design PhotoStand : asset_ref { source = photo_stand; }
+  export design IronIngots : asset_ref { source = iron_ingots; }
+  export design ToolTray : asset_ref { source = tool_tray; }
+  export design SmithyTools : asset_ref { source = smithy_tools; }
+  export design SpiceJars : asset_ref { source = spice_jars; }
+  export design ApothecaryVials : asset_ref { source = apothecary_vials; }
+  export design CraftWares : asset_ref { source = craft_wares; }
+  export design BonsaiDish : asset_ref { source = bonsai_dish; }
+  export design DeskPlanter : asset_ref { source = desk_planter; }
+  export design PaperLantern : asset_ref { source = paper_lantern; }
+  export design BrassCandlestick : asset_ref { source = brass_candlestick; }
+  export design IncenseBrazier : asset_ref { source = incense_brazier; }
+  export design Datapad : asset_ref { source = datapad; }
+  export design HoloPuck : asset_ref { source = holo_puck; }
+  export design DiagBeacon : asset_ref { source = diag_beacon; }
+  export design Astrolabe : asset_ref { source = astrolabe; }
+  export design CoiledGauges : asset_ref { source = coiled_gauges; }
+  export design BrassScales : asset_ref { source = brass_scales; }
+  export design Rug : asset_ref { source = rug; }
+  export design Curtain : asset_ref { source = curtain; }
+  export design Painting : asset_ref { source = painting; }
 }

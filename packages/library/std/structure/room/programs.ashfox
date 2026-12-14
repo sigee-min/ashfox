@@ -1,0 +1,84 @@
+ashfox 1 module programs {
+  export design Kitchen : room_program {
+    tags = [kitchen];
+    slots = [
+      { activity = cook; query = { all = [stove]; }; required = true; },
+      { activity = prepare; query = { all = [table]; }; required = true; },
+      { activity = store; query = { all = [storage]; }; required = true; },
+      { activity = eat; query = { all = [table]; }; required = true; }
+    ];
+  }
+  export design Tavern : room_program {
+    tags = [tavern];
+    slots = [
+      { activity = bar_service; query = { all = [counter]; }; required = true; },
+      { activity = hearth; query = { all = [fireplace]; }; required = true; },
+      { activity = dining; query = { all = [dining]; }; required = true; }
+    ];
+  }
+  export design Smithy : room_program {
+    tags = [smithy];
+    slots = [
+      { activity = forge; query = { all = [forge]; }; required = true; },
+      { activity = anvil_work; query = { all = [anvil]; }; required = true; },
+      { activity = quench; query = { all = [quench_trough]; }; required = true; },
+      { activity = tool_storage; query = { all = [tool_rack]; }; required = true; }
+    ];
+  }
+  export design Workshop : room_program {
+    tags = [workshop];
+    slots = [
+      { activity = forge; query = { all = [forge]; }; required = true; },
+      { activity = anvil_work; query = { all = [anvil]; }; required = true; },
+      { activity = tool_storage; query = { all = [tool_rack]; }; required = true; }
+    ];
+  }
+  export design Bedroom : room_program {
+    tags = [bedroom];
+    slots = [
+      { activity = sleep; query = { all = [bed]; }; required = true; },
+      { activity = clothing_storage; query = { all = [wardrobe]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Study : room_program {
+    tags = [study];
+    slots = [
+      { activity = work_desk; query = { all = [desk]; }; required = true; },
+      { activity = seating; query = { all = [seat]; }; required = true; },
+      { activity = bookshelf; query = { all = [shelves]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Living : room_program {
+    tags = [living];
+    slots = [
+      { activity = seating; query = { all = [seat]; }; required = true; },
+      { activity = hearth; query = { all = [fireplace]; }; required = true; },
+      { activity = store; query = { all = [storage]; }; required = true; }
+    ];
+  }
+  export design Barracks : room_program {
+    tags = [barracks];
+    slots = [
+      { activity = sleep; query = { all = [bed]; }; required = true; },
+      { activity = store; query = { all = [storage]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Command : room_program {
+    tags = [command];
+    slots = [
+      { activity = work_desk; query = { all = [desk]; }; required = true; },
+      { activity = seating; query = { all = [seat]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+  export design Storage : room_program {
+    tags = [storage];
+    slots = [
+      { activity = store; query = { all = [storage]; }; required = true; },
+      { activity = light; query = { all = [light]; }; required = true; }
+    ];
+  }
+}

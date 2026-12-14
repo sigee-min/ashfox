@@ -1,4 +1,5 @@
-import { tagQueryFields, type TagQuery } from '../program/syntax/tagQuery';
+import { roomSchemas } from './roomSchema';
+import type { TagQuery } from '../program/syntax/tagQuery';
 import { readDeclaration, blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
@@ -81,11 +82,10 @@ export const parsePlace = (
 
 const readQuery = (query: NonNullable<AttrEntry['source']>, file: string): TagQuery => {
   if (query.kind !== 'map') return failAst(file, query.span, 'tag query', query.kind);
-  const result = readDeclaration(
-    { id: 'asset_query', since: 1, doc: 'Match imported assets.', fields: tagQueryFields },
-    query,
-    { schemas: {}, imports: new Set() },
-  );
+  const result = readDeclaration(roomSchemas.asset_query, query, {
+    schemas: {},
+    imports: new Set(),
+  });
   const error = result.diagnostics[0];
   if (error)
     return failAst(file, error.span, 'tag query', error.actual ?? '', error.expected?.fields);
