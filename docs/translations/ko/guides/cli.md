@@ -18,6 +18,9 @@
 
 `init`, `doctor`, `check`, `build`, `library`, `docs`는 `--json`으로 `ashfox-cli-result` JSON을 반환합니다(`check`·`build`는 항상 JSON, `library`·`docs`는 기본 텍스트 출력). 사람은 `help`, 에이전트는 `doctor --json`을 사용합니다. 출력·시점 정책은 `.ashfox` 선언(`outputs`, `preview`)이나 `.ashfoxworkspace`에 둡니다. `export`, `clean`, 자동 게임 설치 명령은 없습니다.
 
+`ashfox library std show`와 `ashfox library std eject`에는 짧은 모듈 이름(`model/rig/biped`)이나
+`list`, `search`, `catalog` 결과에 표시된 import 경로(`std/model/rig/biped`)를 그대로 사용할 수 있습니다.
+
 ## 첫 실행 명령
 
 안정 CLI에는 도움말·버전·환경 확인·오프라인 스타터 생성이 포함됩니다.

@@ -214,7 +214,8 @@ const resolveModuleDescription = (
   entries: ReadonlyMap<string, string>,
 ): VirtualModuleDescription => {
   const normalized = rawModule.replace(/\.ashfox$/u, '').replace(/^\/+|\/+$/gu, '');
-  const specifier = `${namespace}/${normalized}`;
+  const prefix = `${namespace}/`;
+  const specifier = normalized.startsWith(prefix) ? normalized : prefix + normalized;
   const source = entries.get(specifier);
   if (typeof source !== 'string') {
     const moduleIds = listVirtualLibraries(entries).map((d) => d.id);

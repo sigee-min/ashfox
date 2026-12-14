@@ -167,13 +167,16 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
 
   // Eject with fail-closed default and --force override.
   const ejectDir = path.join(temp, 'ejected');
+  const specifier = 'std/vfx/melee/slash';
   const firstEject = runCli(
-    ['library', 'std', 'eject', 'vfx/melee/slash', '--to', ejectDir, '--json'],
+    ['library', 'std', 'eject', specifier, '--to', ejectDir, '--json'],
     temp,
   );
   assert.equal(firstEject.status, 0, firstEject.stderr);
   const ejectedPath = path.join(ejectDir, 'slash.ashfox');
-  const ejectedSource = fs.readFileSync(ejectedPath);
+  const source = fs.readFileSync(path.join(root, 'packages/library', `${specifier}.ashfox`));
+  assert.deepEqual(fs.readFileSync(ejectedPath), source);
+  fs.writeFileSync(ejectedPath, 'user content');
 
   const secondEject = runCli(
     ['library', 'std', 'eject', 'vfx/melee/slash', '--to', ejectDir],
@@ -181,15 +184,15 @@ const testLibraryAndStandaloneStd = (temp: string): void => {
   );
   assert.equal(secondEject.status, 2);
   assert.match(secondEject.stderr, /already exists/);
-  fs.writeFileSync(ejectedPath, 'user content');
+  assert.equal(fs.readFileSync(ejectedPath, 'utf8'), 'user content');
   const forcedEject = runCli(
-    ['library', 'std', 'eject', 'vfx/melee/slash', '--to', ejectDir, '--force', '--json'],
+    ['library', 'std', 'eject', `${specifier}.ashfox`, '--to', ejectDir, '--force', '--json'],
     temp,
   );
   assert.equal(forcedEject.status, 0, forcedEject.stderr);
   const forcedParsed = JSON.parse(forcedEject.stdout) as { result: { overwritten: boolean } };
   assert.equal(forcedParsed.result.overwritten, true);
-  assert.deepEqual(fs.readFileSync(ejectedPath), ejectedSource);
+  assert.deepEqual(fs.readFileSync(ejectedPath), source);
 
   // Standalone file importing "std/..." must check cleanly via CLI.
   const standaloneDir = path.join(temp, 'standalone-std');
