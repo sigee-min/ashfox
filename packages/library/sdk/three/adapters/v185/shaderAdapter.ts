@@ -1,7 +1,13 @@
 import type { AmbientTuningSpec } from '../../../spec/ambient';
 import type { AtmoTuningSpec } from '../../../spec/atmo';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec } from '../../../spec/look';
-import { POM_BOUNDS_ATTRIBUTE, SURFACE_TUNING } from '../../../spec/surface';
+import {
+  POM_BOUNDS_ATTRIBUTE,
+  SURFACE_CLASSES,
+  SURFACE_TUNING,
+  WEATHERING_CLASSES,
+  type SurfaceClassSpec,
+} from '../../../spec/surface';
 import { WORLD_WATER_TUNING, type WaterTuningSpec } from '../../../spec/water';
 import { WETNESS_TUNING } from '../../../spec/wetness';
 import {
@@ -16,7 +22,11 @@ import {
   type ThreeShaderSources,
 } from '../../core/adapter';
 import { parseGlslSections } from '../../core/glslSections';
-import { terrainVariationToMask } from '../../core/worldSurface';
+import {
+  terrainSurfaceClassIndex,
+  terrainVariationToMask,
+  type AshfoxTerrainSurfaceClassId,
+} from '../../core/worldSurface';
 import crowdSkinGlsl from './shaders/crowdSkin.glsl';
 import scatterGlsl from './shaders/worldScatter.glsl';
 import worldAerialGlsl from './shaders/worldAerial.glsl';
@@ -42,6 +52,7 @@ import worldParticlesVertGlsl from './shaders/worldParticles.vert.glsl';
 import worldWeatherFragGlsl from './shaders/worldWeather.frag.glsl';
 import worldWeatherVertGlsl from './shaders/worldWeather.vert.glsl';
 import atlasPomGlsl from './shaders/atlasPom.glsl';
+import worldEdgesGlsl from './shaders/worldEdges.glsl';
 import worldPomGlsl from './shaders/worldPom.glsl';
 import worldShadowBakeGlsl from './shaders/worldShadowBake.glsl';
 import worldSkyFragGlsl from './shaders/worldSky.frag.glsl';
@@ -112,6 +123,54 @@ function buildWaterTuningHeader(water: WaterTuningSpec, atmo: AtmoTuningSpec): s
 
 function buildGradeTuningHeader(water: WaterTuningSpec): string {
   return defineBlock([['ASHFOX_UW_TINT_RGB', fmtVec3(water.underwaterTint)]]);
+}
+
+function terrainEdgeHeader(quality: LookQualitySpec): string {
+  const t = SURFACE_TUNING;
+  const e = WORLD_FACE_EDGE;
+  const kinds = WEATHERING_CLASSES;
+  const classes = Object.keys(SURFACE_CLASSES) as AshfoxTerrainSurfaceClassId[];
+  const weatherIndex = (spec: SurfaceClassSpec<number | 'albedo'>) =>
+    kinds.indexOf(spec.weatheringClass);
+  const indices = classes
+    .sort((a, b) => terrainSurfaceClassIndex(a) - terrainSurfaceClassIndex(b))
+    .map((id) => weatherIndex(SURFACE_CLASSES[id]));
+  const response = kinds.map(
+    (kind) => 'vec4(' + t.weatherResponse[kind].map(fmtFloat).join(',') + ')',
+  );
+  return defineBlock([
+    ['ASHFOX_BEVEL', String(Number(quality.surfaceBevel))],
+    ['ASHFOX_BORDERS', String(Number(quality.surfaceBorders))],
+    ['ASHFOX_WEATHERING', String(Number(quality.surfaceWeathering))],
+    [
+      'ASHFOX_FACE_DATA',
+      String(Number(quality.surfaceBevel || quality.surfaceBorders || quality.surfaceWeathering)),
+    ],
+    ['ASHFOX_EDGE_BITS', e.bitsPerEdge + 'u'],
+    ['ASHFOX_CONTINUE', e.kindContinue + 'u'],
+    ['ASHFOX_CONVEX', e.kindConvex + 'u'],
+    ['ASHFOX_CONCAVE', e.kindConcave + 'u'],
+    ['ASHFOX_MATERIAL', e.kindMaterialChange + 'u'],
+    ['ASHFOX_OPEN', e.kindOpen + 'u'],
+    ['ASHFOX_GROUND', e.kindGroundContact + 'u'],
+    ['ASHFOX_WATER', e.kindWaterContact + 'u'],
+    ['ASHFOX_EDGE_WIDTH', fmtFloat(Math.max(t.bevelWidthM, t.borderWidthM))],
+    ['ASHFOX_GRIME_ID', String(kinds.indexOf('grime'))],
+    ['ASHFOX_DUST_ID', String(kinds.indexOf('dust'))],
+    ['ASHFOX_UNWEATHERED_ID', String(kinds.indexOf('none'))],
+    ['ASHFOX_BEVEL_STRENGTH', fmtFloat(t.bevelStrength)],
+    ['ASHFOX_CAVITY_SHADE', fmtFloat(t.cavityShade)],
+    ['ASHFOX_BORDER_WIDTH', fmtFloat(t.borderWidthM)],
+    ['ASHFOX_GRIME_SKY', fmtFloat(t.grimeSkyLimit)],
+    [
+      'ASHFOX_HEIGHTS',
+      'vec4(' +
+        [t.mossHeightM, t.grimeHeightM, t.dampHeightM, t.dustHeightM].map(fmtFloat).join(',') +
+        ')',
+    ],
+    ['ASHFOX_WEATHER_IDS', 'int[](' + indices.join(',') + ')'],
+    ['ASHFOX_WEATHER_RESPONSE', 'vec4[](' + response.join(',') + ')'],
+  ]);
 }
 
 function buildPomTuningHeader(
@@ -225,8 +284,9 @@ export function patchThreeTerrainArrayShaderSource(
   waterTuning: WaterTuningSpec = WORLD_WATER_TUNING,
   quality: LookQualitySpec = LOOK_QUALITY_TIERS.balanced,
 ): ThreeShaderSources {
-  const vertPars = POM_SECTIONS.arr_vert_pars!;
-  const fragPars = `${buildPomTuningHeader(waterTuning, quality)}${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_frag_pars!}\n${POM_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}`;
+  const edges = terrainEdgeHeader(quality);
+  const vertPars = edges + POM_SECTIONS.arr_vert_pars!;
+  const fragPars = `${edges}${buildPomTuningHeader(waterTuning, quality)}${SHARED_NOISE}\n${AERIAL_SECTIONS.surface_pars!}\n${POM_SECTIONS.arr_frag_pars!}\n${POM_SECTIONS.pom_shared!}\n${POM_SECTIONS.terrain_surface!}\n${worldEdgesGlsl}`;
   return {
     vertexShader: vertexShader
       .replace('#include <common>', `#include <common>\n${vertPars}`)

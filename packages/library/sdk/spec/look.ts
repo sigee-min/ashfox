@@ -65,6 +65,9 @@ export interface LookQualitySpec {
   readonly dofTaps: 0 | 16 | 32 | 48;
   readonly exposureMeterScale: number;
   readonly ambientVoicesMax: number;
+  readonly surfaceBevel: boolean;
+  readonly surfaceBorders: boolean;
+  readonly surfaceWeathering: boolean;
   readonly surfaceVariation: boolean;
   /** Apply class clearcoat to direct lighting using the shaded terrain normal. */
   readonly surfaceClearcoat: boolean;
@@ -112,6 +115,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.5,
       dofTaps: 48,
       exposureMeterScale: 1 / 16,
+      surfaceBevel: true,
+      surfaceBorders: true,
+      surfaceWeathering: true,
       surfaceVariation: true,
       surfaceDetailFadeM: 24,
       surfaceClearcoat: true,
@@ -152,6 +158,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.5,
       dofTaps: 32,
       exposureMeterScale: 1 / 16,
+      surfaceBevel: true,
+      surfaceBorders: true,
+      surfaceWeathering: true,
       surfaceVariation: true,
       surfaceDetailFadeM: 16,
       surfaceClearcoat: true,
@@ -192,6 +201,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0.25,
       dofTaps: 16,
       exposureMeterScale: 1 / 32,
+      surfaceBevel: true,
+      surfaceBorders: true,
+      surfaceWeathering: true,
       surfaceVariation: true,
       surfaceDetailFadeM: 8,
       surfaceClearcoat: false,
@@ -232,6 +244,9 @@ export const LOOK_QUALITY_TIERS: Readonly<Record<LookQualityTier, LookQualitySpe
       dofScale: 0,
       dofTaps: 0,
       exposureMeterScale: 1 / 32,
+      surfaceBevel: false,
+      surfaceBorders: false,
+      surfaceWeathering: false,
       surfaceVariation: true,
       surfaceDetailFadeM: 0,
       surfaceClearcoat: false,

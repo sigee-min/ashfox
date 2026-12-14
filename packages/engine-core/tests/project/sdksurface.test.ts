@@ -118,6 +118,9 @@ for (const [tier, variation, fade] of [
 ] as const) {
   const spec = LOOK_QUALITY_TIERS[tier as LookQualityTier];
   assert.equal(spec.surfaceClearcoat, tier === 'high' || tier === 'ultra');
+  assert.equal(spec.surfaceBevel, tier !== 'mobile');
+  assert.equal(spec.surfaceBorders, tier !== 'mobile');
+  assert.equal(spec.surfaceWeathering, tier !== 'mobile');
   assert.equal(spec.surfaceVariation, variation, `${tier} surfaceVariation`);
   assert.equal(spec.surfaceDetailFadeM, fade, `${tier} surfaceDetailFadeM`);
 }
@@ -250,6 +253,10 @@ for (const [tier, variation, fade] of [
       spec,
     );
     const frag = patched.fragmentShader;
+    for (const flag of ['FACE_DATA', 'BEVEL', 'BORDERS', 'WEATHERING']) {
+      const define = '#define ASHFOX_' + flag + ' ' + Number(tier !== 'mobile');
+      assert.ok(frag.includes(define) && patched.vertexShader.includes(define));
+    }
     const mainBody = frag.slice(frag.indexOf('void main()'));
     assert.ok(frag.includes(`#define ASHFOX_SURFACE_VARIATION ${Number(spec.surfaceVariation)}`));
     assert.ok(

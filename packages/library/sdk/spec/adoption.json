@@ -15,18 +15,11 @@
   },
   "pending": {
     "three": {
-      "surfaceClassProperties": ["weatheringClass"],
       "surfaceTuning": [
-        "bevelWidthM",
         "bevelHighlightGain",
-        "borderWidthM",
-        "mossHeightM",
         "mossFalloff",
-        "grimeHeightM",
         "grimeFalloff",
-        "dampHeightM",
         "dampFalloff",
-        "dustHeightM",
         "dustFalloff"
       ],
       "water": [
@@ -73,17 +66,7 @@
       ],
       "resolvedWater": ["id", "kind", "preset"],
       "ambient": ["maxEmittersPerChunk"],
-      "faceEdge": [
-        "bitsPerEdge",
-        "viewByteStride",
-        "kindContinue",
-        "kindConvex",
-        "kindConcave",
-        "kindMaterialChange",
-        "kindGroundContact",
-        "kindWaterContact",
-        "kindOpen"
-      ]
+      "faceEdge": ["viewByteStride"]
     },
     "godot": {
       "surfaceClassProperties": [
@@ -122,7 +105,11 @@
         "dampFalloff",
         "dustHeightM",
         "dustFalloff",
-        "detailScaleM"
+        "detailScaleM",
+        "bevelStrength",
+        "cavityShade",
+        "grimeSkyLimit",
+        "weatherResponse"
       ],
       "water": [
         "pomHeightScale",
@@ -200,7 +187,11 @@
         "dampFalloff",
         "dustHeightM",
         "dustFalloff",
-        "detailScaleM"
+        "detailScaleM",
+        "bevelStrength",
+        "cavityShade",
+        "grimeSkyLimit",
+        "weatherResponse"
       ],
       "water": [
         "defaultFlowSpeed",

@@ -134,6 +134,8 @@ For 3D worlds, choose a camera with `--camera portrait_subject`. Repeat `--camer
 
 For 3D views, use `--look <preset>` to override the lighting preset and `--quality <tier>` to override the rendering quality (`ultra`, `high`, `balanced`, or `mobile`). Each flag overrides the corresponding `preview` field for this render. Quality defaults to `high`. For example, run `ashfox render fox.ashfox --look golden_hour --quality balanced --output fox.png`.
 
+Three.js world terrain shows edge highlights, connected borders and contact weathering on `balanced`, `high` and `ultra`. The `mobile` tier skips these effects.
+
 `render` operates on single `.ashfox` sources (file, `--stdin`, or `--input-json`), selecting a named `preview <name> { ... }` declared in the source via `--view <name>` (defaulting to `preview default` or built-in defaults), and writing raw bytes to stdout or a new `--output <file>` with JSON errors to stderr (`{ok:false, error:{code, message, file, location, hint, diagnostics}}`). For world sources, `--view <name>` may be repeated with distinct names to render multiple views in one invocation; this requires `--output <dir>` and writes one `<view>.png` file per view (never overwriting existing files). An unknown `--view` lists the declared views with a did-you-mean suggestion.
 See [Render and check one asset](observe.md) for preview block declarations, memory inputs (`--stdin`, `--input-json`), and headless Chrome options.
 
@@ -165,7 +167,6 @@ output identities, and migration from existing JSON workspaces.
 | `ASHFOX_BLOCKS_NOISE_STRENGTH` | `blocks.noiseStrength` | `number in [0, 1]` |
 | `ASHFOX_BLOCKS_GROUND_CONTRAST_MAX` | `blocks.groundContrastMax` | `number in [0.02, 0.5]` |
 | `ASHFOX_BLOCKS_NORMAL_STRENGTH` | `blocks.normalStrength` | `number in [0, 4]` |
-| `ASHFOX_BLOCKS_SEAM_NORMAL_STRENGTH` | `blocks.seamNormalStrength` | `number in [0, 4]` |
 | `ASHFOX_WATER_FLOW_SPEED` | `water.flowSpeed` | `number in [0, 10]` |
 | `ASHFOX_WATER_CLARITY` | `water.clarity` | `number in [0, 1]` |
 | `ASHFOX_WATER_WAVE_HEIGHT` | `water.waveHeight` | `number in [0, 3]` |

@@ -12,6 +12,7 @@ import { renderSky, skyModes } from '../../../../../packages/engine-core/tests/s
 import { auditWorldAtlas } from './worldatlasaudit';
 
 export { ObservationStage } from '../../../../../packages/render-core/src/worldLook';
+export { verifyTerrainPixels } from './terrainpixels';
 export { auditLifeShadow } from './worldlifeshadow';
 
 let renderer: WorldObservationRenderer | undefined;

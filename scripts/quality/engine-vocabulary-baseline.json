@@ -239,7 +239,7 @@
   "packages/library/sdk/spec/camera.ts": {"rule 1 natural_eye":1,"rule 1 cinematic_vista":1,"rule 1 street_level":1,"rule 1 portrait_subject":1,"rule 1 product_studio":1,"rule 1 fixed_exposure":1},
   "packages/library/sdk/spec/look.ts": {"rule 1 sunlit_voxel":2,"rule 1 golden_hour":1,"rule 1 modern_daylight":1,"rule 1 moonlit_lantern":1,"rule 1 overcast_moody":1},
   "packages/library/sdk/spec/runtime.ts": {"rule 1 weaponSocket":3},
-  "packages/library/sdk/spec/surface.ts": {"rule 1 moss":3},
+  "packages/library/sdk/spec/surface.ts": {"rule 1 moss":1},
   "packages/library/sdk/spec/water.ts": {"rule 1 alpine_stream":1,"rule 1 temperate_river":1,"rule 1 clear_lake":1,"rule 1 murky_pond":1,"rule 1 tropical_lagoon":1,"rule 1 coastal_shallow":1,"rule 1 deep_ocean":1,"rule 1 open_ocean":1,"rule 1 swamp":1,"rule 1 urban_fountain":1,"rule 1 fountain":1},
   "packages/library/sdk/spec/wetness.ts": {"rule 1 rain":3,"rule 1 snow":2},
   "packages/library/sdk/spec/worldManifest.ts": {"rule 1 oceanFloor":2}

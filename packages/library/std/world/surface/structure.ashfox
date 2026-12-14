@@ -15,7 +15,7 @@ module structure {
   }
   export design ArchBrickUrbanSurface : surface {
     tiles = [arch_brick_urban, urban_brick];
-    texture = textures.arch_brick_urban_texture; material = brick; variation = mirror; connect = 1;
+    texture = textures.arch_brick_urban_texture; material = brick; variation = mirror; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchCherryBarkSurface : surface {
@@ -35,17 +35,17 @@ module structure {
   }
   export design ArchCobblestoneSurface : surface {
     tiles = [arch_cobblestone];
-    texture = textures.arch_cobblestone_texture; material = cobble; variation = rot4; connect = 1;
+    texture = textures.arch_cobblestone_texture; material = cobble; variation = rot4; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchConcretePanelSurface : surface {
     tiles = [arch_concrete_panel];
-    texture = textures.arch_concrete_panel_texture; material = plaster; variation = none; connect = 1;
+    texture = textures.arch_concrete_panel_texture; material = plaster; variation = none; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchConcreteRawSurface : surface {
     tiles = [arch_concrete_raw];
-    texture = textures.arch_concrete_raw_texture; material = stone; variation = offset; connect = 1;
+    texture = textures.arch_concrete_raw_texture; material = stone; variation = offset; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchCorrugatedSteelSurface : surface {
@@ -70,7 +70,7 @@ module structure {
   }
   export design ArchDeepslateBrickSurface : surface {
     tiles = [arch_deepslate_brick, deepslate_bricks];
-    texture = textures.arch_deepslate_brick_texture; material = brick; variation = mirror; connect = 1;
+    texture = textures.arch_deepslate_brick_texture; material = brick; variation = mirror; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchDeepslateTileSurface : surface {
@@ -153,12 +153,12 @@ module structure {
   }
   export design ArchPlasterCleanSurface : surface {
     tiles = [arch_plaster_clean, plaster_white];
-    texture = textures.arch_plaster_clean_texture; material = plaster; variation = offset; connect = 1;
+    texture = textures.arch_plaster_clean_texture; material = plaster; variation = offset; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchPlasterWarmSurface : surface {
     tiles = [arch_plaster_warm];
-    texture = textures.arch_plaster_warm_texture; material = plaster; variation = offset; connect = 1;
+    texture = textures.arch_plaster_warm_texture; material = plaster; variation = offset; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchRoofClaySurface : surface {
@@ -193,7 +193,7 @@ module structure {
   }
   export design ArchStoneBrickSurface : surface {
     tiles = [arch_stone_brick, stone_brick, stone_bricks];
-    texture = textures.arch_stone_brick_texture; material = brick; variation = mirror; connect = 1;
+    texture = textures.arch_stone_brick_texture; material = brick; variation = mirror; connect = 1; border = arch_chiseled_stone;
     flags = { wet = true; snow = true; architecture = true; };
   }
   export design ArchTerracottaSurface : surface {
