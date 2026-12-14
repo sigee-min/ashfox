@@ -16,6 +16,7 @@ import {
   isSubQuadOccluded,
   type RoomMeshCtx,
 } from './meshOcclusion';
+import { failEval } from '../weather/weathering';
 import type { CompiledInteriorRoom } from './types';
 import { linearTintFromHex } from '../../../textures/colorSpace';
 import { bakeSubVoxelContactAo, bakeSubVoxelWarmLight } from './contactAo';
@@ -274,7 +275,13 @@ const emitRoomMounts = (
   out: StructurePropInstance[],
 ): void => {
   for (const m of room.custom_mounts) {
-    if (!customModels[m.asset_alias] || m.at_16[1] / U >= maxY) continue;
+    if (!Object.hasOwn(customModels, m.asset_alias) || !customModels[m.asset_alias])
+      failEval(
+        m.asset_alias.split('#')[0]!,
+        'structure.missing-model',
+        `Room ${room.room_id} mount ${m.id} requires model ${m.asset_alias}`,
+      );
+    if (m.at_16[1] / U >= maxY) continue;
     out.push({
       assetKey: m.asset_alias,
       translation: [m.at_16[0] / U - hw, m.at_16[1] / U, m.at_16[2] / U - hd],

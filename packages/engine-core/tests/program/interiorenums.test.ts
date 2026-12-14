@@ -321,7 +321,10 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
       assert.equal(props[0]?.kind, expectedKind);
     }
     const compiled = compileInteriorProps(props, roomInput.style_dna, 7);
-    assert.ok(compiled.boxes.length > 0, kind);
+    if (props[0]?.kind === 'custom_prop') {
+      assert.equal(compiled.boxes.length, 0);
+      assert.equal(compiled.custom_mounts.length, 1);
+    } else assert.ok(compiled.boxes.length > 0, kind);
     assert.equal(compiled.surface_y_map.size, props.length);
     assert.deepEqual(compiled, compileInteriorProps(props, roomInput.style_dna, 7));
   }

@@ -1,17 +1,22 @@
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { compileTestModels } from '../support/propbundle';
+import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
 
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 
-const compileOne = (f: string, s: string) =>
+const compileOne = (
+  f: string,
+  s: string,
+  models: Parameters<typeof compileStructureUnits>[3] = {},
+) =>
   compileStructureUnits(
     testStructureCatalog,
     f,
     new Map([[f, parseStructureSource(s, f)]]),
-    {},
+    models,
     rel,
   );
 
@@ -36,8 +41,9 @@ structure placed_host {
 
 const YAW_COLLISION_SRC = `ashfox 1
 structure yaw_col {
+  import "./wall_lantern.ashfox" as lamp;
   size = (11b, 8b, 11b);
-  palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette { lantern = asset(lamp, "minecraft:lantern[hanging=false]"); oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f { y = 0b; height = 6b;
     room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
@@ -45,7 +51,7 @@ structure yaw_col {
         dining_set t_rot { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = 90; seats = 2; }
         cabinet cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
         chair c_rot { at = (2, 1, 2); facing = north; rotation_deg = 90; }
-        mount m_east { asset = oak; at = (1, 1, 6); size = (3, 1); facing = east; }
+        mount m_east { asset = lantern; at = (1, 1, 6); size = (3, 1); facing = east; }
         wall_line { on = [north, south]; chair wl_c {} }
       }
     }
@@ -117,7 +123,17 @@ const testPlacedPrefabWing = (): void => {
 };
 
 const testYawCollisionAndDrapery = (): void => {
-  const yawRoom = compileOne('yaw.ashfox', YAW_COLLISION_SRC).grid.interiors![0]!;
+  assert.throws(
+    () => compileOne('yaw.ashfox', YAW_COLLISION_SRC),
+    (e: unknown) =>
+      e instanceof StructureInputError &&
+      e.detail.code === 'structure.missing-model' &&
+      e.message.includes('yaw.ashfox#lamp'),
+  );
+  const model = compileTestModels(['wall_lantern']).get('wall_lantern')!.model;
+  const yaw = compileOne('yaw.ashfox', YAW_COLLISION_SRC, { 'yaw.ashfox#lamp': model });
+  assert.equal(yaw.bakedMesh.instances.length, 1);
+  const yawRoom = yaw.grid.interiors![0]!;
   assert.equal(new Set(yawRoom.ir.boxes.map((b) => b.id)).size, yawRoom.ir.boxes.length);
   const hk = (id: string) => yawRoom.playable_meta.hooks.find((h) => h.id === id)!;
   const cabPos = hk('hinge_cab_hit').position;

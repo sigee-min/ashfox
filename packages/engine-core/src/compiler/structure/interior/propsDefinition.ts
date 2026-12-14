@@ -7,7 +7,6 @@ import type {
 } from './contract';
 import {
   authoredPropSizeB,
-  box16,
   buildCounterBoxes,
   buildTableBoxes,
   type JoinEdges,
@@ -142,7 +141,7 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   chandelier: prop((c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b), 16, {
     tagAll: true,
   }),
-  custom_prop: prop((c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)], 8),
+  custom_prop: prop(() => [], 0),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
   pot_rack: geometryProp((c) => topSurface(buildPotRackBoxes(c.w16, c.mat, c.spec.drop_b)), {
     tagAll: true,
