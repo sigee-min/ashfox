@@ -1,4 +1,4 @@
-import type { GltfAccessor, GltfDocument, GltfPrimitive } from '../contract';
+import type { GltfAccessor, GltfBufferView, GltfDocument, GltfPrimitive } from '../contract';
 
 const increment = (counts: Map<number, number>, key: number): void => {
   counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -43,10 +43,34 @@ const recordExternalUses = (
     if ('bufferView' in image) increment(uses, image.bufferView);
 };
 
+// Raw fallback writes reordered bytes at their original offsets. Distinct view
+// IDs that overlap in the BIN chunk must therefore both stay in source order.
+const markAliases = (views: readonly GltfBufferView[], uses: Map<number, number>) => {
+  const ids = views
+    .map((_, id) => id)
+    .filter((id) => views[id]!.buffer === 0 && views[id]!.byteLength > 0);
+  const start = (id: number) => views[id]!.byteOffset ?? 0;
+  ids.sort((a, b) => start(a) - start(b));
+  let farthest = -1;
+  let end = 0;
+  for (const id of ids) {
+    const offset = start(id);
+    if (farthest >= 0 && offset < end) {
+      increment(uses, farthest);
+      increment(uses, id);
+    }
+    if (offset + views[id]!.byteLength > end) {
+      farthest = id;
+      end = offset + views[id]!.byteLength;
+    }
+  }
+};
+
 export const viewUses = (document: GltfDocument, accessors: readonly GltfAccessor[]) => {
   const uses = new Map<number, number>();
   recordExternalUses(document, accessors, uses);
   for (const mesh of document.meshes ?? [])
     for (const primitive of mesh.primitives) recordUses(primitive, accessors, uses);
+  markAliases(document.bufferViews ?? [], uses);
   return uses;
 };

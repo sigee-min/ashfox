@@ -1,3 +1,4 @@
+import { indexBonePath } from './bonePath';
 import { indexSolids, type SolidIndex } from './eyeSolids';
 import { createLazyValue } from '../../lazy';
 import type { AuditSceneGeometry } from './geometry';
@@ -41,21 +42,10 @@ const indexHeads = (heads: readonly string[], parents: AuditSceneGeometry['boneP
   heads.forEach((id, i) => {
     priority.set(id, priority.get(id) ?? i);
   });
-  const cache = new Map<string, number>();
-  return (parent: string | null) => {
-    const path = new Set<string>();
-    let id: string | null = parent;
-    while (id !== null && !cache.has(id) && !path.has(id)) {
-      path.add(id);
-      id = parents?.get(id) ?? null;
-    }
-    let best = id === null ? Infinity : (cache.get(id) ?? Infinity);
-    for (const ancestor of [...path].reverse()) {
-      best = Math.min(best, priority.get(ancestor) ?? Infinity);
-      cache.set(ancestor, best);
-    }
-    return heads[best];
-  };
+  const head = indexBonePath(parents, Infinity, (best, id) =>
+    Math.min(best, priority.get(id) ?? Infinity),
+  );
+  return (parent: string | null) => heads[head(parent)];
 };
 
 export const indexEyeOwners = (scene: AuditSceneGeometry, heads: readonly string[]) => {

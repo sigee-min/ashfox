@@ -45,7 +45,9 @@ The footprint is the union of half-open XZ cell ranges. Sockets come from
 
 When selecting a profile, `pickAsset(query, pool, seed, siteId)` requires every
 tag in `all`, at least one in a nonempty `any`, and no tag in `none`. Each pool
-entry pairs a profile with a positive finite weight. With a fixed seed and site,
+entry pairs a profile with a positive finite weight. Profile IDs must be unique
+across the pool. A duplicate ID raises a `RangeError` even if a profile does
+not match the query. With a fixed seed and site,
 adding a candidate changes the selection only if that candidate wins. An empty
 match returns a warning with the nearest tags. Pass `true` as the fifth argument
 for a required slot to receive an error instead.

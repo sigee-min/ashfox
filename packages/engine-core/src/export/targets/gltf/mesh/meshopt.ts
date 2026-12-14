@@ -179,19 +179,17 @@ const reorderCandidates = (document: GltfDocument): ReorderCandidate[] => {
 
 const readIndices = (
   source: Uint8Array,
-  count: number,
-  componentType: 5123 | 5125,
-): Uint32Array => {
+  { indexCount, indexComponentType, vertexCount }: ReorderCandidate,
+): Uint32Array | null => {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
-  const indices = new Uint32Array(count);
-  if (componentType === 5125) {
-    for (let index = 0; index < count; index += 1) {
-      indices[index] = view.getUint32(index * 4, true);
-    }
-  } else {
-    for (let index = 0; index < count; index += 1) {
-      indices[index] = view.getUint16(index * 2, true);
-    }
+  const indices = new Uint32Array(indexCount);
+  for (let index = 0; index < indexCount; index++) {
+    const vertex =
+      indexComponentType === 5125
+        ? view.getUint32(index * 4, true)
+        : view.getUint16(index * 2, true);
+    if (vertex >= vertexCount) return null;
+    indices[index] = vertex;
   }
   return indices;
 };
@@ -285,7 +283,28 @@ const reorderCandidateVertices = (
   for (const id of candidate.auxiliary.values()) reorder(id, views[id]!.byteStride!);
 };
 
-const reorderMeshData = (compiled: CompiledGltf): ReadonlyMap<number, Uint8Array> => {
+const groupIndices = (
+  compiled: CompiledGltf,
+  candidate: ReorderCandidate,
+  original: Uint32Array,
+): Uint32Array => {
+  const views = compiled.document.bufferViews!;
+  const data = (id: number) => {
+    const view = views[id]!;
+    return new DataView(
+      compiled.binary.buffer,
+      compiled.binary.byteOffset + (view.byteOffset ?? 0),
+      view.byteLength,
+    );
+  };
+  const faceView = candidate.auxiliary.get(WORLD_SKY_EDGE_ATTRIBUTE);
+  const lightView = candidate.auxiliary.get(WORLD_LIGHT_ST_ATTRIBUTE);
+  return faceView !== undefined && lightView !== undefined
+    ? groupFaceTriangles(original, data(faceView), data(lightView))
+    : original;
+};
+
+const optimizeMeshData = (compiled: CompiledGltf): CompiledGltf => {
   const views = compiled.document.bufferViews!;
   const overrides = new Map<number, Uint8Array>();
   for (const candidate of reorderCandidates(compiled.document)) {
@@ -305,21 +324,9 @@ const reorderMeshData = (compiled: CompiledGltf): ReadonlyMap<number, Uint8Array
       indexView.byteOffset ?? 0,
       (indexView.byteOffset ?? 0) + indexView.byteLength,
     );
-    const original = readIndices(indexSource, candidate.indexCount, candidate.indexComponentType);
-    const data = (id: number) => {
-      const view = views[id]!;
-      return new DataView(
-        compiled.binary.buffer,
-        compiled.binary.byteOffset + (view.byteOffset ?? 0),
-        view.byteLength,
-      );
-    };
-    const faceView = candidate.auxiliary.get(WORLD_SKY_EDGE_ATTRIBUTE);
-    const lightView = candidate.auxiliary.get(WORLD_LIGHT_ST_ATTRIBUTE);
-    const indices =
-      faceView !== undefined && lightView !== undefined
-        ? groupFaceTriangles(original, data(faceView), data(lightView))
-        : original;
+    const original = readIndices(indexSource, candidate);
+    if (!original) return compiled;
+    const indices = groupIndices(compiled, candidate, original);
     const [remap, unique] = MeshoptEncoder.reorderMesh(indices, true, false);
     if (unique !== candidate.vertexCount || remap.length !== candidate.vertexCount) {
       continue;
@@ -329,7 +336,7 @@ const reorderMeshData = (compiled: CompiledGltf): ReadonlyMap<number, Uint8Array
     writeIndices(target, indices, candidate.indexComponentType);
     overrides.set(candidate.indexView, target);
   }
-  return overrides;
+  return encodeMeshoptBufferViews(compiled, overrides);
 };
 
 const meshoptInit: {
@@ -441,7 +448,7 @@ export const compressGltfWithMeshoptSync = (compiled: CompiledGltf): CompiledGlt
   ) {
     return compiled;
   }
-  return encodeMeshoptBufferViews(compiled, reorderMeshData(compiled));
+  return optimizeMeshData(compiled);
 };
 
 /** Reorders triangle vertex/index streams and compresses eligible glTF buffer views with meshopt. */
@@ -455,7 +462,5 @@ export const compressGltfWithMeshopt = async (compiled: CompiledGltf): Promise<C
     return compiled;
   }
   await waitForMeshoptEncoder();
-  return meshoptInit.encoderReady
-    ? encodeMeshoptBufferViews(compiled, reorderMeshData(compiled))
-    : compiled;
+  return meshoptInit.encoderReady ? optimizeMeshData(compiled) : compiled;
 };

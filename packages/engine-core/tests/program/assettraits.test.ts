@@ -275,3 +275,59 @@ const hit = {
 };
 assert.ok(pickAsset({ all: ['seat'] }, [{ profile: hit, weight: 1 }], 1, 'slot').ok);
 assert.equal(reads, 1, 'a successful match never revisits tags for suggestions');
+
+const equal = pool.map(({ profile }) => ({ profile, weight: 1 }));
+assert.equal(winner(equal, 'bench'), winner([...equal].reverse(), 'bench'));
+assert.deepEqual(
+  pickAsset({}, equal, 73, 'bench'),
+  pickAsset({ all: [], any: [], none: [] }, equal, 73, 'bench'),
+);
+const duplicate: AssetCandidate = {
+  weight: 1,
+  profile: { ...equal[0]!.profile, bounds: { min: [0, 0, 0], max: [5, 5, 5] } },
+};
+for (const items of [
+  [duplicate, ...equal],
+  [...equal, duplicate],
+]) {
+  for (const filter of [query, { all: ['absent'] }])
+    assert.throws(() => pickAsset(filter, items, 73, 'bench'), {
+      name: 'RangeError',
+      message: 'Duplicate asset profile ID: item_0.',
+    });
+}
+for (const weight of [NaN, Infinity, 0, -1])
+  assert.throws(() => pickAsset({ all: ['absent'] }, [{ profile, weight }], 1, 'slot'), RangeError);
+
+const repeatedMiss = (size: number) => {
+  const items = Array.from({ length: size }, (_, i) => candidate(i));
+  const absent = 'missing'.repeat(150000);
+  let reads = 0,
+    probes = 0;
+  const all = new Proxy([...Array<string>(size).fill('wood'), absent], {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const has = Set.prototype.has;
+  Set.prototype.has = function (this: Set<string>, tag: string) {
+    if (tag === 'wood' || tag === absent) probes++;
+    return has.call(this, tag);
+  };
+  try {
+    const result = pickAsset(
+      { all, any: ['seat', 'seat'], none: ['steel', 'steel'] },
+      items,
+      73,
+      'bench',
+    );
+    assert.ok(!result.ok);
+    assert.deepEqual(result.diagnostic.suggestions, []);
+  } finally {
+    Set.prototype.has = has;
+  }
+  assert.equal(reads, size + 1);
+  assert.ok(probes <= 3 * size);
+};
+for (const n of [10000, 20000]) repeatedMiss(n);

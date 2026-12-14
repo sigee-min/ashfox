@@ -1,3 +1,4 @@
+import { checkHierarchy } from '../support/eyehierarchy';
 import { indexEyeOwners } from '../../src/audit/model/eyeOwners';
 import { checkScale, emptyCharts } from '../support/eyescale';
 import assert from 'node:assert/strict';
@@ -352,6 +353,7 @@ for (const [x, mirror, offset] of [
     [1, 1, 1, 1],
   );
   const slot = Object.values(face.scene.nodes).find((n) => n.kind === 'plane')!;
+  if (x === 0 && !mirror) checkHierarchy(face, slot);
   const shifted = {
     ...slot,
     transform: { ...slot.transform, position: [slot.transform.position[0] + 1, 0, -3] as const },
