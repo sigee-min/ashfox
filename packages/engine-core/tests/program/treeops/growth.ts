@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { parseStructureSource, compileStructureUnits } from '../../../src';
 import { compileWorldTreeVariant } from '../../../src/compiler/world/treeVariant';
-import { isTreeLeafBlockName } from '../../../src/compiler/structure/tiles/treeBlocks';
+import { leafBindings } from '../../../src/compiler/surface/surfaceLookup';
+import { testSurfaces } from '../../support/look';
+const leafBlocks = leafBindings(testSurfaces);
 
 const grow = (seed: number, height: number) => {
   const file = 'terrace.ashfox';
@@ -18,13 +20,14 @@ const grow = (seed: number, height: number) => {
  canopy { center = (14b, ${height + 3}b, 12b); radii = (3, 2, 3); density = 84; hollow = 35; block = foliage; }
  }`;
   const p = compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, parseStructureSource(src, file)]]),
     {},
     (_, s) => s,
   );
   assert.ok(p.audit.passed, JSON.stringify(p.audit.hardGates));
-  return compileWorldTreeVariant('terrace', p.grid);
+  return compileWorldTreeVariant('terrace', p.grid, leafBlocks);
 };
 
 for (const height of [8, 13]) {
@@ -38,7 +41,7 @@ for (const height of [8, 13]) {
     leaves = new Set<string>();
   for (let i = 0; i < tree.cells.length; i += 4) {
     const p = tree.cells.slice(i, i + 3);
-    (isTreeLeafBlockName(tree.palette[tree.cells[i + 3]!]!) ? leaves : bark).add(p.join(','));
+    (leafBlocks.has(tree.palette[tree.cells[i + 3]!]!) ? leaves : bark).add(p.join(','));
   }
   assert.ok(tree.grain.includes(0) && tree.grain.includes(1) && tree.grain.includes(2));
   const section = (y: number) => [...bark].filter((key) => Number(key.split(',')[1]) === y).length;

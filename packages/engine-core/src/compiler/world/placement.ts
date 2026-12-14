@@ -83,6 +83,21 @@ export const cellsFor = function* (grid: ColumnGrid, box: PlacementBox): Generat
   }
 };
 
+export const visitPlacementColumns = (
+  grid: ColumnGrid,
+  box: PlacementBox,
+  visit: (x: number, y: number, z: number) => void,
+) => {
+  const { step } = worldLod0ColumnGrid(grid);
+  for (const cell of cellsFor(grid, box)) {
+    visit(
+      columnCoordinate(grid, cell.x, step),
+      box.position[1],
+      columnCoordinate(grid, cell.z, step),
+    );
+  }
+};
+
 const placementError = (source: string, { x, z }: Cell, reason: string): string =>
   source + ' cell (' + x + ', ' + z + '): ' + reason;
 

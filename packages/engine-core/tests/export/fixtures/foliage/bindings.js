@@ -97,24 +97,28 @@ function godotBindings(gd) {
   expect(
     section(gd, 'func register_chunk(', 'func update_collider_ring('),
     'bind_sky_exposure_from_glb(node, glb)',
-    '_index_and_share_scope(node, water_out, flora_out)',
+    '_index_and_share_scope(node, water_out, flora_out, caster_ids)',
   );
   const bind = section(gd, 'func _index_and_share_scope(', 'func bind_crowd(');
   expect(
-    bind.slice(bind.indexOf('var is_ground_s')),
-    'var is_ground_s := role == "flora_ground" or mat_name == "world_flora_mask"',
-    'var is_leaf_s := role == "leaf_shell" or mat_name == "world_leaf_block"',
-    'if not is_ground_s and not is_leaf_s:',
-    'elif is_ground_s or is_leaf_s:',
-    'var fm := _build_flora_shader_mat(base_mat, is_ground_s, is_leaf_s, _flora_sun_dir)',
-    'mi.set_surface_override_material(s, fm)',
-    'if (is_ground_flora or is_leaf_block) and not has_shadow_surf and not _is_under_interior_props(cur, scope):',
-    '(cur as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF',
+    bind,
+    '_bind_chunk_mesh(mi, scope, flora_out)',
+    'var is_ground_flora := role == "flora_ground" or mat_name == "world_flora_mask"',
+    'var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"',
+    'has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)',
+    'if scatter or is_ground_flora or is_leaf_block:',
+    '_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)',
+    'shader_mat = _build_scatter_shader_mat(mat) if scatter else _build_flora_shader_mat(mat, ground, leaf, _flora_sun_dir)',
+    'mi.set_surface_override_material(s, shader_mat)',
+    'if not has_shadow_surface and not _is_under_interior_props(mi, scope):',
+    'mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF',
   );
-  const builder = section(gd, 'static func _build_flora_shader_mat(', 'return sm');
+  const builder = section(gd, 'func _build_flora_shader_mat(', 'return sm');
   expect(
     builder,
-    'sh.code = ASHFOX_WORLD_FLORA_SHADER.replace("cull_disabled", "cull_back") if is_leaf_block else ASHFOX_WORLD_FLORA_SHADER',
+    'var code := ASHFOX_WORLD_FLORA_SHADER',
+    'if _tier.msaaSamples >= 2 and _tier.alphaToCoverage:',
+    'sh.code = code.replace("cull_disabled", "cull_back") if is_leaf_block else code',
     'sm.shader = sh',
     'sm.set_shader_parameter("albedo_tex", bm.albedo_texture)',
     'sm.set_shader_parameter("alpha_cut", 0.5)',

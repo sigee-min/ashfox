@@ -279,6 +279,10 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
   assert.ok(!Number.isInteger(step));
   const variants = [0, 1].map((i) => ({
     design: 'probe' + i,
+    grain: [1],
+    bounds: [-2, -1, 0, 2, 1, 0] as const,
+    canopyClearanceM: null,
+    rootFootprint: [0, 0],
     palette: [TREE_BARK_BLOCKS[i]!.name],
     heightM: 2,
     maxRadius: 2,
@@ -342,4 +346,71 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
     }
   }
   assert.equal(observed.size, 2);
+}
+
+// A three-wide off-centre root and a raised leaf must reserve exactly the columns stamped.
+import { cellsFor } from '../../src/compiler/world/placement';
+import { placementWorldPoint } from '../../src/compiler/world/footprint';
+{
+  const heightfield = {
+    ...base.heightfield,
+    heights: base.heightfield.heights.slice().fill(5),
+    waterLevel: base.heightfield.waterLevel.slice().fill(-20),
+  };
+  const variant = {
+    design: 'offset',
+    palette: [TREE_BARK_BLOCKS[0]!.name, TREE_LEAF_BLOCKS[0]!.name],
+    grain: [1, -1],
+    heightM: 3,
+    maxRadius: 2,
+    bounds: [0, 0, 0, 2, 2, 1] as const,
+    rootFootprint: [0, 0, 1, 0, 2, 0],
+    canopyClearanceM: 2,
+    cells: [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 2, 2, 1, 1],
+    trunk: [0, 0, 0, 1, 0, 0, 2, 0, 0],
+  };
+  const position = [8.5, 5, 8.5] as const;
+  const scatter = { ...treeAt('english_oak', 8, 8), position };
+  const turns = new Set<number>();
+  for (let seed = 0; seed < 512 && turns.size < 3; seed++) {
+    const product = {
+      ...base,
+      heightfield,
+      trees: { english_oak: [variant] },
+      source: { ...base.source, terrain: { ...base.source.terrain, seed } },
+      scatters: [scatter],
+    };
+    const plan = planTreeStamp(product, scatter.asset, 8, 8)!;
+    if (plan.yEmbed || plan.mirrorX || !plan.rotSteps || turns.has(plan.rotSteps)) continue;
+    turns.add(plan.rotSteps);
+    const pose = { position, facingDeg: plan.rotSteps * 90 };
+    const resolver = new PlacementResolver(heightfield, product);
+    const post = { footprint: [1, 1], pivot: [0, 0, 0], height: 1 } as const;
+    assert.equal(resolver.reserveAsset('tree', scatter.asset, pose, post, 1), null);
+    const stamped = stampChunk(product, 0, 0);
+    const roots = [
+      ...cellsFor(heightfield, {
+        ...pose,
+        position: placementWorldPoint(pose, [1, 0, 0]),
+        footprint: [3, 1],
+      }),
+    ];
+    assert.equal(roots.length, 3);
+    const leaf = placementWorldPoint(pose, [2, 2, 1]);
+    for (let z = 6; z <= 10; z++)
+      for (let x = 6; x <= 10; x++) {
+        const root = roots.some((c) => c.x === x + 64 && c.z === z + 64);
+        const canopy = x + 0.5 === leaf[0] && z + 0.5 === leaf[2];
+        assert.equal(
+          getLayerWorld(stamped.vol, x + 0.5, 5, z + 0.5) === testLayer(TREE_BARK_BLOCKS[0]!.side),
+          root,
+        );
+        assert.equal(leafAt(stamped, x, 7, z) > 0, canopy);
+        const obstacle = resolver.ground([x + 0.5, z + 0.5], 0, post);
+        const error = resolver.reserveGround('post', obstacle, { ...post, height: 3 });
+        if (root || canopy) assert.match(error!, /occupied by tree/);
+        else assert.equal(error, null);
+      }
+  }
+  assert.deepEqual([...turns].sort(), [1, 2, 3]);
 }

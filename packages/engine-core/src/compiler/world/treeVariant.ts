@@ -116,13 +116,14 @@ const collectCells = (
   palette: VariantPalette,
   ax: number,
   az: number,
+  leafBlocks: ReadonlyMap<string, string>,
 ): VariantCells => {
   const [w, , d] = grid.size;
   const oy = grid.originY ?? 0;
   const cells: number[] = [];
   const roots = new Set<number>();
   const rootFootprint: number[] = [];
-  const leaves = palette.names.map(isTreeLeafBlockName);
+  const leaves = palette.names.map((name) => leafBlocks.has(name));
   let low = Infinity,
     x0 = Infinity,
     x1 = -Infinity,
@@ -162,6 +163,7 @@ const collectCells = (
 const compileBlockVariant = (
   design: string,
   grid: StructureGrid,
+  leafBlocks: ReadonlyMap<string, string>,
   keep: KeepBlock,
   isGrounded: (name: string) => boolean,
 ): WorldTreeVariant => {
@@ -180,7 +182,7 @@ const compileBlockVariant = (
     design,
     palette: palette.names,
     grain: palette.grain,
-    ...collectCells(grid, palette, ax, az),
+    ...collectCells(grid, palette, ax, az, leafBlocks),
     trunk: collectTrunk(grid, stateAt, grounded, ax, az),
   };
 };
@@ -198,6 +200,7 @@ export const compileWorldTreeVariant = (
   compileBlockVariant(
     design,
     grid,
+    leafBlocks,
     (name) => isTreeBarkBlockName(name) || leafBlocks.has(name),
     isTreeBarkBlockName,
   );
@@ -207,5 +210,8 @@ export const compileWorldTreeVariant = (
  * the same way: every solid block from the centre column anchor; its footprint is every
  * column holding a block on the authored ground plane.
  */
-export const compileWorldPropVariant = (design: string, grid: StructureGrid): WorldTreeVariant =>
-  compileBlockVariant(design, grid, keepPropBlock, keepPropBlock);
+export const compileWorldPropVariant = (
+  design: string,
+  grid: StructureGrid,
+  leafBlocks: ReadonlyMap<string, string>,
+): WorldTreeVariant => compileBlockVariant(design, grid, leafBlocks, keepPropBlock, keepPropBlock);

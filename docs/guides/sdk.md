@@ -87,6 +87,7 @@ on a parent limb. Logs follow the local growth direction unless you specify an
 axis. The `std/structure/tree/anatomy` module provides root flares and fork prefabs.
 For other palettes use the same limb operations with your own bark and leaf blocks.
 Overlap several offset `canopy` layers and vary `density` and `hollow` for gaps.
+Use the seeded `bark` texture layer for grooves and branch scars.
 Keep an unobstructed stem above grade when placing a tree near a path.
 
 Import world foliage PNGs as uncompressed sRGB with straight alpha, linear alpha

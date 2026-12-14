@@ -1,10 +1,8 @@
 import { leafPixels } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
 import { decodePngBytesRgba } from '../../src';
-import {
-  buildLeafAtlasPng,
-  leafSpeciesUvRect,
-} from '../../src/export/targets/gltf/world/worldLeafTex';
+import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
+import { testRecord } from '../support/atlas';
 import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/foliage';
 
 import assert from 'node:assert/strict';
@@ -17,7 +15,7 @@ import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import { testTile } from '../support/atlas';
 const atlasTile = (slot: number) => testTile(leafStructureTileId(LEAF_SPECIES_IDS[slot]!), 16).rgba;
-// 2. Slots 0..5 are byte-identical to the pre-expansion 64x32 sheet (backward compatible UVs).
+// Pin visible colours and coverage independently of transparent padding.
 const LEGACY_TILE_SHA = [
   '91c7d883f4e5a913',
   '045a6c2e7753a898',
@@ -27,7 +25,7 @@ const LEGACY_TILE_SHA = [
   'ca77e7b9a0fd3c2e',
 ];
 LEGACY_TILE_SHA.forEach((sha, slot) => {
-  const visible = atlasTile(slot);
+  const visible = atlasTile(slot).slice();
   for (let i = 0; i < visible.length; i += 4) if (!visible[i + 3]) visible.fill(0, i, i + 3);
   const digest = createHash('sha256').update(visible).digest('hex');
   assert.equal(digest.slice(0, 16), sha, `${LEAF_SPECIES_IDS[slot]} legacy tile unchanged`);
@@ -72,7 +70,12 @@ for (const species of LEAF_SPECIES_IDS) {
 
 // Seasonal palettes share the same aligned mip footprint. Compare the actual
 // encoded sheet against each isolated source, including every transparent pore.
-const png = decodePngBytesRgba(buildLeafAtlasPng().bytes)!;
+const png = decodePngBytesRgba(
+  packSurfaceAtlas(
+    LEAF_SPECIES_IDS.map((id) => testRecord(leafStructureTileId(id))),
+    { blocks: { tilePx: 16 } },
+  ).baseColorPng.bytes,
+)!;
 const sample = (data: Uint8Array, width: number, x: number, y: number, span: number) => {
   const sums = [0, 0, 0, 0];
   for (let j = 0; j < span; j++)
@@ -81,8 +84,12 @@ const sample = (data: Uint8Array, width: number, x: number, y: number, span: num
   return sums;
 };
 for (const species of LEAF_SPECIES_IDS) {
-  const source = rasterizeLeafSpeciesTile(species);
-  const [u0, v0, u1, v1] = leafSpeciesUvRect(species);
+  const source = leafPixels(species);
+  const slot = LEAF_SPECIES_IDS.indexOf(species);
+  const u0 = ((slot % 4) * 16 + 0.5) / png.width,
+    v0 = (Math.floor(slot / 4) * 16 + 0.5) / png.height;
+  const u1 = u0 + 15 / png.width,
+    v1 = v0 + 15 / png.height;
   const originX = Math.floor(u0 * png.width),
     originY = Math.floor(v0 * png.height);
   for (let level = 0; level <= FOLIAGE_MAX_LOD; level++) {

@@ -45,7 +45,10 @@ const adapterFileName = (major: SdkMajor<'unity'>): string =>
   `Adapter${major[0]!.toUpperCase()}${major.slice(1)}.cs`;
 
 const actorShader = (major: SdkMajor<'unity'>, defines: string, lighting: string): string => {
-  const source = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader').replace('// @ashfox:foliage', foliageSampler('unity'));
+  const source = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader').replace(
+    '// @ashfox:foliage',
+    foliageSampler('unity'),
+  );
   const shared = unitySection(
     source,
     'actor-input',

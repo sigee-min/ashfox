@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { decodePngBytesRgba } = require('../../../../src');
 const { parseGlb } = require('../../../program/blockglb');
-const { LEAF_TILE_PX } = require('../../../../src/textures/procedural/leafBlockAtlas');
+const { TERRAIN_TILE_PX } = require('../../../../src/export/targets/gltf/world/worldAtlasSpec');
 const { FLORA_CELL_STRIDE_PX } = require('../../../../src/project/directory/worldFlora');
 const { buildWorldGltfBundle } = require('../../../../src/export/targets/gltf/world/worldGltf');
 const { parseWorldSource } = require('../../../../src/project/world');
@@ -68,6 +68,6 @@ module.exports = function fixture() {
   files.set(chunk.heightBinPath, chunk.heightBinBytes);
   files.set(chunk.navBinPath, chunk.navBinBytes);
   files.set('flora.rgba', atlas(bundle, 'world_flora_mask', 'flora', FLORA_CELL_STRIDE_PX));
-  files.set('leaf.rgba', atlas(bundle, 'world_leaf_block', 'leaf', LEAF_TILE_PX));
+  files.set('leaf.rgba', atlas(bundle, 'world_leaf_block', 'terrain', TERRAIN_TILE_PX));
   return { bundle, files };
 };

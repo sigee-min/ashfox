@@ -9,6 +9,7 @@ const kernels = [
   'strata',
   'speckle',
   'fibers',
+  'bark',
   'ripples',
   'stripes',
   'blotch',

@@ -1,3 +1,5 @@
+import { visitPlacementColumns } from '../../../../compiler/world/placement';
+import type { ColumnGrid } from '../../../../compiler/world/columnGrid';
 /**
  * Deterministic world block-structure stamping SSOT for catalog trees and natural props. Every
  * placed tree (`WorldProduct.trees`, one `role = tree` species import per family) and natural
@@ -17,7 +19,12 @@ import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlock
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { descriptorTile } from './worldArchBlocks';
 
-import { voxelIndex, getLayerWorld, setVoxelLocal, type ChunkVoxelVolume } from './worldChunkVolume';
+import {
+  voxelIndex,
+  getLayerWorld,
+  setVoxelLocal,
+  type ChunkVoxelVolume,
+} from './worldChunkVolume';
 import type { ChunkColumnScratch } from './worldColumns';
 import {
   createEmptyLeafVolume,
@@ -26,7 +33,8 @@ import {
   type ChunkLeafVolume,
 } from './worldLeafVolume';
 import { getChunkBlockProps, type BlockPropEntry } from './worldTreeIndex';
-import { placeTreeOffset, type BlockStampPlan } from '../../../../compiler/world/worldTreePlan';
+import { placementPartBox } from '../../../../compiler/world/footprint';
+import { stampCell } from '../../../../compiler/world/stampShape';
 
 export type { ChunkLeafVolume };
 
@@ -116,47 +124,31 @@ const placeLeaf = (
   setLeafWorld(vol, lv, wx, wy, wz, species, groundY);
 };
 
-// Rasterize every column intersecting the authored one-metre cube with positive area.
-const coverVoxel = (
-  vol: ChunkVoxelVolume,
-  x: number,
-  z: number,
-  visit: (wx: number, wz: number) => void,
-) => {
-  const step = vol.stepM;
-  if (step === 1) {
-    visit(x, z);
-    return;
-  }
-  const first = (v: number, o: number) => Math.floor((v - o - 0.5) / step + 1e-9);
-  const end = (v: number, o: number) => Math.ceil((v - o + 0.5) / step - 1e-9);
-  for (let j = first(z, vol.originZ); j < end(z, vol.originZ); j++) {
-    for (let i = first(x, vol.originX); i < end(x, vol.originX); i++) {
-      visit(vol.originX + (i + 0.5) * step, vol.originZ + (j + 0.5) * step);
-    }
-  }
-};
+const stampBox = (entry: BlockPropEntry, i: number) =>
+  placementPartBox(
+    { position: [entry.x, entry.groundY, entry.z], facingDeg: 0 },
+    stampCell(entry.stamp, i),
+  );
 
 const stampBlockSolid = (
   vol: ChunkVoxelVolume,
   e: BlockPropEntry,
-  plan: BlockStampPlan,
-  half: number,
+  grid: ColumnGrid,
   scratch?: ChunkColumnScratch,
 ): void => {
+  const plan = e.stamp;
   const codes = variantCodes(vol.surface, plan.variant);
   const { cells } = plan.variant;
-  const baseY = e.groundY + plan.yEmbed;
+
   for (let i = 0; i < cells.length; i += 4) {
     const code = codes[cells[i + 3]!]!;
     if (!('solid' in code)) continue;
-    const ly = cells[i + 1]!;
-    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
+
     const grain = plan.variant.grain[cells[i + 3]!]!;
     const axis = grain >= 0 && plan.rotSteps % 2 ? 2 - grain : grain;
-    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) => {
-      const placed = placeBark(vol, wx, baseY + ly, wz, vol.surface.index(code.solid), half, axis);
-      if (placed && baseY + ly === e.groundY) markGroundOccupied(vol, scratch, wx, wz);
+    visitPlacementColumns(grid, stampBox(e, i), (wx, wy, wz) => {
+      const placed = placeBark(vol, wx, wy, wz, vol.surface.index(code.solid), grid.size / 2, axis);
+      if (placed && wy === e.groundY) markGroundOccupied(vol, scratch, wx, wz);
     });
   }
 };
@@ -165,18 +157,18 @@ const stampBlockLeaves = (
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   e: BlockPropEntry,
-  plan: BlockStampPlan,
-  half: number,
+  grid: ColumnGrid,
 ): void => {
+  const plan = e.stamp;
   const codes = variantCodes(vol.surface, plan.variant);
   const { cells } = plan.variant;
-  const baseY = e.groundY + plan.yEmbed;
+
   for (let i = 0; i < cells.length; i += 4) {
     const code = codes[cells[i + 3]!]!;
     if (!('leaf' in code)) continue;
-    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
-    coverVoxel(vol, e.x + dx, e.z + dz, (wx, wz) =>
-      placeLeaf(vol, lv, wx, baseY + cells[i + 1]!, wz, code.leaf, e.groundY, half),
+
+    visitPlacementColumns(grid, stampBox(e, i), (wx, wy, wz) =>
+      placeLeaf(vol, lv, wx, wy, wz, code.leaf, e.groundY, grid.size / 2),
     );
   }
 };
@@ -193,9 +185,9 @@ export const stampWorldTrees = (
   const lv = createEmptyLeafVolume(vol);
   const entries = getChunkBlockProps(product, vol.originX, vol.originZ);
   if (entries.length === 0) return lv;
-  const half = product.heightfield.size * 0.5;
-  for (const e of entries) stampBlockSolid(vol, e, e.stamp, half, scratch);
-  for (const e of entries) stampBlockLeaves(vol, lv, e, e.stamp, half);
+
+  for (const e of entries) stampBlockSolid(vol, e, product.heightfield, scratch);
+  for (const e of entries) stampBlockLeaves(vol, lv, e, product.heightfield);
   return lv;
 };
 

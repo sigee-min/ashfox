@@ -55,6 +55,16 @@ const kernels: Record<Layer['kernel'], Kernel> = {
     ({ scale: s }, seed) =>
     (u, v) =>
       periodicFbm2(u, v, s, s, 1, seed),
+  bark:
+    ({ scale: s }, seed) =>
+    (u, v) => {
+      const plates = periodicVoronoi2(u, v, s * 2, s, 0.78, seed);
+      const groove = smoothstep(0.018, 0.09 + plates.cellHash * 0.08, plates.edge);
+      const knot = Math.hypot(edge(u + (seed % 17) / 17) * 10, edge(v + (seed % 13) / 13) * 5);
+      const collar = 1 - smoothstep(0.1, 0.34, Math.abs(knot - 0.84));
+      const fibers = periodicFbm2(u, v, s * 6, s, 3, seed);
+      return fibers * (0.7 + 0.3 * groove) * (1 - 0.58 * collar) * smoothstep(0.18, 0.56, knot);
+    },
   fibers:
     ({ scale: s }, seed) =>
     (u, v) =>

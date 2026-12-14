@@ -159,7 +159,7 @@ function verifyCard(renderer, mesh, ground) {
   const { material } = mesh;
   check(mesh.receiveShadow && !mesh.castShadow, 'receive without casting');
   check(material.alphaTest === 0.5 && !material.transparent, 'mask cutoff');
-  check(material.map.image.width === (ground ? 512 : 64), 'wrong atlas');
+  check(material.map.image.width === 512 && material.map.image.height === 512, 'wrong atlas');
   check(
     material.map.generateMipmaps && material.map.minFilter === THREE.NearestMipmapLinearFilter,
     'missing mips',
