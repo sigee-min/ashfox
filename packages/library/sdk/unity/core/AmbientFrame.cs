@@ -84,6 +84,13 @@
         {
             internal readonly Dictionary<int, ParticleBucket> buckets =
                 new Dictionary<int, ParticleBucket>();
+            private readonly Camera camera;
+            private CameraFrame lens;
+
+            internal AmbientView(Camera camera) => this.camera = camera;
+            internal CameraFrame Lens => lens ??= new CameraFrame(camera);
+            internal void ResetLens() => lens?.Reset();
+
             internal readonly WeatherGrid grid = new WeatherGrid();
             internal GraphicsBuffer instances;
             internal AmbientStats stats;
@@ -142,6 +149,7 @@
             public void Dispose()
             {
                 instances?.Dispose();
+                lens?.Dispose();
                 grid.Dispose();
             }
         }
@@ -180,7 +188,8 @@
         private void RenderAmbient(Camera camera)
         {
             BindVolume(camera);
-            if (!_views.TryGetValue(camera, out var view)) _views.Add(camera, view = new AmbientView());
+            if (!_views.TryGetValue(camera, out var view)) _views.Add(camera, view = new AmbientView(camera));
+            if (HasLens) view.Lens.ApplyFov(_camera.fov);
             view.Begin(Root.transform.InverseTransformPoint(camera.transform.position),
                 AshfoxWorldWire.StageMask(ActiveTimeStage));
             if (_particleSources == null || _particleSources.Length == 0) return;

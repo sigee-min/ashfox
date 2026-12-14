@@ -218,9 +218,7 @@
         public AshfoxBloom bloom;
         public AshfoxClouds clouds;
     }
-    [Serializable] public sealed class AshfoxExposure { public float targetEv; }
-    [Serializable] public sealed class AshfoxCamera { public AshfoxExposure exposure; }
-    [Serializable] public sealed class AshfoxWorldCameraSpawn { public AshfoxCamera camera; public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
+    [Serializable] public sealed class AshfoxWorldCameraSpawn { public ResolvedCamera camera { get; internal set; } public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
     {
         public float waterFlowSpeed = 1f;
@@ -291,6 +289,7 @@
         public GameObject Root { get; }
         internal AshfoxWorldHandle(AshfoxWorldManifest manifest, string baseDir, Transform parent, Action onDispose)
         {
+            _camera = manifest.cameraSpawn?.camera;
             Manifest = manifest; BaseDir = baseDir ?? ""; _onDispose = onDispose;
             _lifeModels = AshfoxLifeModel.Load(manifest.worldState?.life, BaseDir);
             if (manifest.chunks != null) foreach (var cm in manifest.chunks) _chunkMetaByKey[(cm.cx, cm.cz)] = cm;

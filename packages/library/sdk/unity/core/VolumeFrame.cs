@@ -5,7 +5,7 @@
 
         private void BindVolume(Camera camera)
         {
-            if (_tier.volumetricScale > 0 && Look != null)
+            if (HasVolume || HasLens)
                 VolumeWorlds[camera] = this;
             else ForgetVolume(camera);
         }

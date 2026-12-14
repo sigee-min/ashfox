@@ -1,4 +1,11 @@
 import {
+  CAMERA_LENS_WIRE,
+  CAMERA_EXPOSURE_WIRE,
+  CAMERA_LENS_LIMITS,
+} from '../../../../library/sdk/spec/camera';
+import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/spec/worldManifest';
+import { wireRequired } from '../../../../library/sdk/spec/wire';
+import {
   WORLD_AMBIENT_EMITTER_WIRE,
   WORLD_AMBIENT_PRESET_WIRE,
 } from '../../../../library/sdk/spec/ambientWire';
@@ -126,5 +133,23 @@ export const buildUnityWire = (): string =>
       '        // @ashfox:ambience-wire-rules',
       buildUnityWireRules(worldAmbienceWireTables()),
       'AmbienceWire.cs',
+    ),
+    injectRequiredMarker(
+      readSdkCoreFile('unity', 'CameraWire.cs'),
+      '        // @ashfox:camera-rules',
+      buildUnityWireRules(
+        tableRows({
+          Spawn: WORLD_SPAWN_WIRE,
+          Preview: WORLD_PREVIEW_WIRE,
+          Lens: { ...CAMERA_LENS_WIRE, exposure: wireRequired('record') },
+          Meter: CAMERA_EXPOSURE_WIRE,
+        }),
+      ) +
+        '\n        private static class Limits { ' +
+        Object.entries(CAMERA_LENS_LIMITS)
+          .map(([key, value]) => `internal const double ${key} = ${value}d;`)
+          .join(' ') +
+        ' }',
+      'CameraWire.cs',
     ),
   ].join('\n');

@@ -230,13 +230,18 @@ namespace Ashfox.Runtime
         }
 
         /// <summary>Returns null for a valid world manifest, else the first wire violation.</summary>
-        public static string ManifestError(string json)
+        public static string ManifestError(string json) => ManifestError(json, out _);
+
+        internal static string ManifestError(string json, out Dictionary<string, object> document)
         {
+            document = null;
             object doc;
             try { doc = new JsonCursor(json ?? "").ReadDocument(); }
             catch (FormatException e) { return e.Message; }
             string err = RecordError(doc, Manifest, "manifest", true); if (err != null) return err;
-            var m = (Dictionary<string, object>)doc;
+            var m = document = (Dictionary<string, object>)doc;
+            err = ResolvedCamera.ManifestError(m);
+            if (err != null) return err;
             double size = (double)m["size"], span = (double)m["chunkSize"] * (double)m["chunksPerAxis"];
             if (Math.Abs(span - size) > 1e-6 * size) return "chunkSize * chunksPerAxis (" + span.ToString(CultureInfo.InvariantCulture) + ") does not equal size (" + size.ToString(CultureInfo.InvariantCulture) + ")";
             if ((double)m["heightMax"] < (double)m["heightMin"]) return "heightMax is below heightMin";

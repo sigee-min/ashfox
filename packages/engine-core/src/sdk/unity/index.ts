@@ -1,6 +1,6 @@
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
-import { ambientModels } from './ambient';
+import { ambienceModels, ambientModels } from './ambient';
 import { gradeShader } from '../grade';
 import { GAME_WIRE_LIMITS } from '../gameManifest';
 import { unityLifeModels } from '../lifeModels';
@@ -143,6 +143,8 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
     readSdkCoreFile('unity', 'PointSchedule.cs'),
     readSdkCoreFile('unity', 'PointLights.cs'),
     readSdkCoreFile('unity', 'WorldLook.cs'),
+    readSdkCoreFile('unity', 'CameraFrame.cs'),
+    readSdkCoreFile('unity', 'Ambience.cs'),
     readSdkCoreFile('unity', 'AmbientFrame.cs'),
     readSdkCoreFile('unity', 'WeatherGrid.cs'),
     readSdkCoreFile('unity', 'VolumeFrame.cs'),
@@ -166,7 +168,10 @@ const composeManifest = (
     ]
       .join('\n')
       .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
-      .replace('// @ashfox:life-models', () => ambientModels() + '\n' + unityLifeModels()),
+      .replace(
+        '// @ashfox:life-models',
+        () => ambienceModels() + '\n' + ambientModels() + '\n' + unityLifeModels(),
+      ),
     '    // @ashfox:tuning-types',
     buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),
     'ManifestAndStream.cs',
@@ -232,7 +237,14 @@ const composeUnityRuntime = (
 const ambientFiles = (major: SdkMajor<'unity'>, ns: string) => [
   unityFile(
     'AshfoxVolumeFeature.cs',
-    applyNamespaceAndBanner(readSdkAdapterFile('unity', major, 'AshfoxVolumeFeature.cs'), ns, ''),
+    applyNamespaceAndBanner(
+      readSdkAdapterFile('unity', major, 'AshfoxVolumeFeature.cs').replace(
+        '        // @ashfox:camera-pass',
+        readSdkAdapterFile('unity', major, 'CameraPass.cs'),
+      ),
+      ns,
+      '',
+    ),
   ),
   unityFile(
     'AshfoxParticles.shader',
@@ -249,6 +261,15 @@ const ambientFiles = (major: SdkMajor<'unity'>, ns: string) => [
       '@HALOS@',
       String(Math.max(...Object.values(LOOK_QUALITY_TIERS).map((t) => t.haloLightsMax))),
     ),
+  ),
+  unityFile(
+    'AshfoxCamera.shader',
+    readSdkAdapterFile('unity', major, 'shaders/AshfoxCamera.shader')
+      .replace('// @ashfox:camera', readSdkAdapterFile('unity', major, 'shaders/AshfoxCamera.hlsl'))
+      .replace(
+        '@TAPS@',
+        String(Math.max(...Object.values(LOOK_QUALITY_TIERS).map((t) => t.dofTaps))),
+      ),
   ),
 ];
 

@@ -410,6 +410,7 @@ const main = async (): Promise<void> => {
       'AshfoxVolumeFeature.cs',
       'AshfoxParticles.shader',
       'AshfoxVolume.shader',
+      'AshfoxCamera.shader',
       'AshfoxWorldWater.shader',
       'AshfoxWorldSky.shader',
       'AshfoxWorldTerrainArray.shader',
