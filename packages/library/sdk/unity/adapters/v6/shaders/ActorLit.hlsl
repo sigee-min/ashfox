@@ -14,6 +14,7 @@
             float2 uv : TEXCOORD0;
             float2 uv1 : TEXCOORD1;
             float4 lightSt : TEXCOORD5;
+            float4 skyEdge : TEXCOORD7;
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         struct Pixel
@@ -26,6 +27,7 @@
             half4 color : COLOR;
             float4 bake : TEXCOORD4;
             half3 vertexLights : TEXCOORD5;
+            float4 face : TEXCOORD6;
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         Pixel LitVertex(Vertex v)
@@ -41,6 +43,7 @@
             o.uv = float4(v.uv, v.uv1);
             o.color = v.color;
             o.bake = DecodeLight(v.lightSt);
+            o.face = surfaceFace(v.lightSt.zw, v.skyEdge);
             o.vertexLights = VertexLighting(o.worldPos, o.normal);
             return o;
         }
@@ -52,12 +55,12 @@
             return c;
         }
             // @ashfox:ssr-receiver
-            float3 LitNormal(Pixel i)
+            float3 LitNormal(Pixel i, float2 dx, float2 dy)
             {
                 float3 n = normalize(i.normal);
                 if (_ActorMaterial > 0.5 && _ActorHasNormalMap < 0.5) return n;
                 float2 uv = ActorTextureUv(i.uv, _BumpMap_ST, _BumpMap_ActorUv);
-                half4 packed = tex2D(_BumpMap, uv);
+                half4 packed = _BakedStructure > 0.5 ? tex2Dgrad(_BumpMap, uv, dx * _BumpMap_ST.xy, dy * _BumpMap_ST.xy) : tex2D(_BumpMap, uv);
                 half3 tangentNormal = _ActorGltfPbr > 0.5 ? UnpackNormalRGB(packed, _BumpScale) : UnpackNormalScale(packed, _BumpScale);
                 if (dot(i.tangent.xyz, i.tangent.xyz) < 1e-6) return n;
                 float3 t = normalize(i.tangent.xyz);
@@ -67,6 +70,13 @@
             void PrepareLit(Pixel i, out InputData data, out SurfaceData surface)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
+                float layer = -1.0;
+                uint4 kinds = 0;
+                float4 d = 0;
+                uint seed = 0u, mode = 0u;
+                float2 dx = ddx(i.uv.xy), dy = ddy(i.uv.xy);
+                if (_BakedStructure > 0.5 && surfaceCount > 0.0)
+                    layer = surfaceAtlas(i.uv.xy,i.worldPos,normalize(i.normal),i.face,dx,dy,d,kinds,seed,mode);
                 half4 c = Base(i);
                 bool actor = _ActorMaterial > 0.5;
                 bool gltf = _ActorGltfPbr > 0.5;
@@ -76,7 +86,18 @@
                 float metallic = (gltf ? mg.b : mg.r) * _Metallic;
                 float rough = gltf ? mg.g * _ActorRoughness : 1 - mg.a * _Glossiness;
                 float3 albedo = c.rgb;
-                float3 n = LitNormal(i);
+                float3 n = LitNormal(i, dx, dy);
+                float4 optics = float4(0.04,0,0,1);
+                if (layer >= 0.0)
+                {
+                    float2 tilt;
+                    optics = surfaceFinish(i.worldPos,normalize(i.normal),distance(i.worldPos,_WorldSpaceCameraPos),layer,d,kinds,i.face,surfaceMacro(i.worldPos),albedo,rough,tilt);
+                    float3 b = cross(normalize(i.normal),i.tangent.xyz)*i.tangent.w;
+                    float2 old = float2(dot(n,i.tangent.xyz),dot(n,b));
+                    tilt += surfaceNormal(old,seed,mode)-old;
+                    n = normalize(n+i.tangent.xyz*tilt.x+b*tilt.y);
+                    metallic = optics.x < 0.0 ? 1.0 : 0.0;
+                }
                 float exposure = actor ? _AshfoxEntitySkyExposure : UNITY_ACCESS_INSTANCED_PROP(AshfoxScatter, _AshfoxScatterSkyExposure);
                 float wet = ashfoxWetSkyMask(exposure < 0 ? 1 : exposure, actor ? _AshfoxEntitySurfaceWetness : uAshfoxSurfaceWetness, ASHFOX_WET_DRY_CUTOFF);
                 float puddle = actor ? 0 : ashfoxWetPuddleMask(wet,uAshfoxPuddleCoverage,ashfoxValueNoise(i.worldPos.xz * 0.35),n.y);
@@ -93,7 +114,10 @@
                 data.bakedGI = SampleSH(n) * (actor && _BakedStructure < 0.5 ? 1 : i.bake.rgb);
                 data.shadowMask = 1;
                 surface = (SurfaceData)0;
-                surface.albedo = albedo;
+                surface.albedo = albedo * (1.0-metallic);
+                surface.specular = lerp(optics.xxx,albedo,metallic);
+                surface.clearCoatMask = optics.z;
+                surface.clearCoatSmoothness = 1.0-optics.w;
                 surface.alpha = c.a;
                 surface.metallic = metallic;
                 surface.smoothness = saturate(1-rough);

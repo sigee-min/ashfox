@@ -144,6 +144,7 @@ namespace Ashfox.Runtime
         public bool ashfoxHasSkyExposure, hasLightBake;
         public bool ashfoxInstancedScatter;
         internal int[] waterBodies;
+        internal SurfaceAtlas[] surfaces;
     }
 
     [Serializable]

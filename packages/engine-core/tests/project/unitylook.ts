@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { emitShaderCore } from '../../../library/sdk/shader-core/emit';
 import assert from 'node:assert/strict';
 import { LOOK_QUALITY_TIERS } from '../../../library/sdk/spec/look';
 export function verifyUnityLook(
@@ -40,6 +43,23 @@ export function verifyUnityLook(
   const leaf = unity.find((f) => f.fileName === 'AshfoxWorldLeafBlock.shader')!.content;
   assert.match(leaf, /UniversalForwardOnly[\s\S]*UniversalFragmentPBR[\s\S]*ShadowCaster/);
   assert.match(leaf, /UnpackNormalScale/);
+  assert.match(csRuntime, /extras\?\.ashfoxTerrainArray/);
+  assert.match(csRuntime, /mesh.SetUVs\(7, sky\)/);
+  assert.match(csRuntime, /BindSurface\(material, tables\[i\]\)/);
+  assert.match(unityTerrain, /LightingPhysicallyBased\(brdf, coat, sun/);
+  assert.match(leaf, /surfaceRects\[j\]/);
+  const core = readFileSync(
+    resolve(__dirname, '../../../library/sdk/shader-core/surface.core.glsl'),
+    'utf8',
+  );
+  const flat = (text: string) => text.replace(/^ +/gm, '');
+  for (const shader of [leaf, unityTerrain]) {
+    assert.ok(flat(shader).includes(flat(emitShaderCore('surface', core, 'hlsl'))));
+    assert.equal(shader.match(/"LightMode"="UniversalForwardOnly"/g)?.length, 1);
+    assert.match(shader, /surfaceFace\(v.lightSt.zw, v.skyEdge\)/);
+    assert.match(shader, /surface.clearCoatMask = optics.z/);
+    assert.match(shader, /surfaceFinish\(i.worldPos/);
+  }
   assert.match(
     unity.find((f) => f.fileName === 'AshfoxWorldFoliageMask.shader')!.content,
     /AlphaToMask On/,

@@ -205,9 +205,47 @@ worldA.SetTimeStage("noon");
 worldB.SetTimeStage("golden_hour");
 Check(sharedWater.GetFloat("_AshfoxHasSkyExposure")==0 && sharedCascade.GetFloat("_AshfoxHasSkyExposure")==0,"imported water remains unmodified");
 worldA.SetWetness(rainIntensity:.8f,surfaceWetness:.9f,puddleCoverage:.6f);
+Material RegisterVoxel(AshfoxWorldHandle world, string role)
+{
+    var root = new GameObject(role);
+    var mesh = root.AddComponent<MeshFilter>().sharedMesh = new Mesh { vertices = new Vector3[3] };
+    var renderer = root.AddComponent<MeshRenderer>();
+    renderer.sharedMaterials = new[] { new Material(Shader.Find("Standard")) { name = role } };
+    var layer = new { variation = "rot4", surfaceClass = "glass", borderLayer = -1 };
+    var atlas = new { layers = new[] { layer, layer }, rects = new[] { new[] { 0f,0,.5f,1 }, new[] { .5f,0,.5f,1 } } };
+    var doc = JsonSerializer.Serialize(new {
+        scenes = new[] { new { nodes = new[] { 0 } } }, scene = 0,
+        nodes = new[] { new { name = role, mesh = 0, extras = new { ashfoxRole = role } } },
+        meshes = new[] { new { primitives = new[] { new { material = 0, attributes = new { POSITION = 0, _SKY_EDGE = 1, _LIGHT_ST = 2 } } } } },
+        materials = new[] { new { extras = new { ashfoxTerrainArray = atlas } } },
+        accessors = new object[] { new { count = 3, type = "VEC3", componentType = 5126, bufferView = 0 },
+            new { count = 3, type = "VEC4", componentType = 5121, bufferView = 1, normalized = true },
+            new { count = 3, type = "VEC4", componentType = 5121, bufferView = 2 } },
+        bufferViews = new[] { new { byteOffset = 0, byteLength = 36 }, new { byteOffset = 36, byteLength = 12 }, new { byteOffset = 48, byteLength = 12 } }
+    });
+    var json = System.Text.Encoding.UTF8.GetBytes(doc.PadRight((doc.Length+3)/4*4));
+    using var stream = new MemoryStream();
+    using var writer = new BinaryWriter(stream);
+    writer.Write(0x46546C67); writer.Write(2); writer.Write(88+json.Length);
+    writer.Write(json.Length); writer.Write(0x4E4F534A); writer.Write(json);
+    writer.Write(60); writer.Write(0x004E4942); writer.Write(new byte[36]);
+    for (int i=0;i<3;i++) writer.Write(new byte[] {255,128,3,4});
+    for (int i=0;i<3;i++) writer.Write(new byte[] {5,6,7,8});
+    world.RegisterStructure(root, glb:stream.ToArray());
+    Check(mesh.waterStreams[7].All(v=>v.z==3/255f && v.w==4/255f),"normalized face edge bytes");
+    Check(mesh.waterStreams[5].All(v=>v.z==7 && v.w==8),"raw face extents");
+    var bound = renderer.sharedMaterials.Single();
+    Check(bound.GetVectorArray("surfaceLayers")[1].x==1 && bound.GetVectorArray("surfaceRects")[1].x==.5f,"two surface layers");
+    Check(role=="terrain" ? bound.shader.name=="Ashfox/WorldTerrainArray" : bound.GetFloat("_BakedStructure")==1,"voxel shader");
+    return bound;
+}
+var terrainSlot = RegisterVoxel(worldA,"terrain");
+var structureSlot = RegisterVoxel(worldB,"structure");
 worldA.SetQuality("high");
 worldB.SetWetness(rainIntensity:.2f,surfaceWetness:.3f,puddleCoverage:.1f);
 worldB.SetQuality("mobile");
+Check(terrainSlot.GetVector("surfaceQuality").x==16 && terrainSlot.GetVector("surfaceQuality").y==1,"high surface detail and coat");
+Check(structureSlot.GetVector("surfaceQuality").x==0 && structureSlot.GetVector("surfaceGates").w==1,"mobile variation only");
 Check(worldA.SsrTier.ssrScale == 0.5f, "high uses half-resolution SSR");
 Check(worldB.SsrTier.ssrScale == 0f, "mobile disables SSR");
 Check(worldA.SsrTier.ssrScale != worldB.SsrTier.ssrScale, "independent world SSR scales");

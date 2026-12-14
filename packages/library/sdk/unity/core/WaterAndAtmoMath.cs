@@ -357,20 +357,51 @@
             }
             return false;
         }
-        [Serializable] private sealed class TerrainArrayMetadata
+        private SurfaceAtlas _terrainAtlas;
+        private static readonly string[] SurfaceIds = { /* @ashfox:surface-ids */ };
+        private static readonly string[] Climates = { /* @ashfox:climates */ };
+        private void BindSurfaceQuality(Material m)
         {
-            public int layerCount;
-            public float[] pomDepthM;
+            m.SetVector("surfaceGates", new Vector4(_tier.surfaceBevel ? 1 : 0, _tier.surfaceBorders ? 1 : 0,
+                _tier.surfaceWeathering ? 1 : 0, _tier.surfaceVariation ? 1 : 0));
+            m.SetVector("surfaceQuality", new Vector4(_tier.surfaceDetailFadeM, _tier.surfaceClearcoat ? 1 : 0, 0, 0));
+        }
+        private void BindSurface(Material m, SurfaceAtlas atlas)
+        {
+            if (atlas?.layers == null || atlas.layers.Length == 0) return;
+            int count = atlas.layers.Length;
+            if (count > 256 || (atlas.surfaceRects != null && atlas.surfaceRects.Length != 4 * count))
+                throw new InvalidDataException("Invalid surface atlas");
+            var layers = new Vector4[256];
+            var rects = new Vector4[256];
+            for (int i = 0; i < count; ++i)
+            {
+                var l = atlas.layers[i];
+                int variation;
+                switch (l.variation) { /* @ashfox:variations */ default: throw new InvalidDataException("Invalid surface variation"); }
+                int id = Array.IndexOf(SurfaceIds, l.surfaceClass);
+                if (id < 0) throw new InvalidDataException("Invalid surface class");
+                layers[i] = new Vector4(variation, id, l.borderLayer, Array.IndexOf(Climates, l.weatheringClass));
+                var r = atlas.surfaceRects;
+                if (r != null) rects[i] = new Vector4(r[4*i], r[4*i+1], r[4*i+2], r[4*i+3]);
+            }
+            m.SetVectorArray("surfaceLayers", layers);
+            if (atlas.surfaceRects != null) m.SetVectorArray("surfaceRects", rects);
+            if (atlas.uvScale > 0) m.SetFloat("_UvScale", atlas.uvScale);
+            m.SetFloat("surfaceCount", count);
+            BindSurfaceQuality(m);
         }
 
         public IReadOnlyList<float> TerrainReliefDepthsM { get; private set; } = Array.Empty<float>();
 
-        private static IReadOnlyList<float> ReadTerrainDepths(string terrainArrayJson, int layerCount)
+        private IReadOnlyList<float> ReadTerrainDepths(string terrainArrayJson, int layerCount)
         {
-            var meta = JsonUtility.FromJson<TerrainArrayMetadata>(terrainArrayJson);
+            var meta = JsonUtility.FromJson<SurfaceAtlas>(terrainArrayJson);
             if (meta?.pomDepthM == null || layerCount <= 0 || layerCount > 255 || meta.layerCount != layerCount || meta.pomDepthM.Length != layerCount ||
                 Array.Exists(meta.pomDepthM, d => !(d > 0f && d <= 0.05f)))
                 throw new InvalidDataException("Invalid terrain layer relief depths");
+            if (meta.layers?.Length != layerCount) throw new InvalidDataException("Invalid terrain surface layers");
+            _terrainAtlas = meta;
             return Array.AsReadOnly(meta.pomDepthM);
         }
 
@@ -383,6 +414,11 @@
             if (_sharedNormArr == null && normAtlas != null) _sharedNormArr = BuildTerrainTexture2DArray(normAtlas, cols, rows, tilePx, layerCount, true);
             if (_sharedBaseArr == null) return;
             PushGlobalFloat("_AshfoxPomEnable", 1f);
-            foreach (var m in _terrainArrayMatSet) ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, scale, fadeEnd);
+            foreach (var m in _terrainArrayMatSet)
+            {
+                if (m == null) continue;
+                BindSurface(m, _terrainAtlas);
+                ApplyTerrainArraysToMaterial(m, _sharedBaseArr, _sharedOrmhArr, _sharedNormArr, scale, fadeEnd);
+            }
         }
 // @ashfox:water-and-atmo-end

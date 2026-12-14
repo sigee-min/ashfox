@@ -136,6 +136,64 @@ const boundTuningKeys = (sources, { source, specType, specFile }, root) => {
   return bound;
 };
 
+const nativeSurfaceKeys = (root, engine, files) => {
+  const entry = path.join(root, 'packages/engine-core/src/sdk/nativeSurface.ts');
+  if (engine === 'three' || !fs.existsSync(entry)) return {};
+  const { nativeSurface } = requireViaTsRegister(entry);
+  const spec = path.join(root, 'packages/library/sdk/spec');
+  const { SURFACE_CLASSES, SURFACE_TUNING } = requireViaTsRegister(path.join(spec, 'surface.ts'));
+  const { WORLD_FACE_EDGE } = requireViaTsRegister(path.join(spec, 'worldManifest.ts'));
+  const reads = {};
+  const track = (group, value) =>
+    new Proxy(
+      { ...value },
+      {
+        get(row, key) {
+          (reads[group] ??= new Set()).add(key);
+          return row[key];
+        },
+      },
+    );
+  const classes = Object.fromEntries(
+    Object.entries(SURFACE_CLASSES).map(([name, row]) => [
+      name,
+      track('surfaceClassProperties', row),
+    ]),
+  );
+  const dialect = ENGINES[engine].dialect;
+  const host = nativeSurface(
+    dialect,
+    track('surfaceTuning', SURFACE_TUNING),
+    track('faceEdge', WORLD_FACE_EDGE),
+    track('surfaceClasses', classes),
+  );
+  const source = fs.readFileSync(
+    path.join(root, 'packages/library/sdk/shader-core/surface.core.glsl'),
+    'utf8',
+  );
+  const { emitShaderCore } = requireViaTsRegister(
+    path.join(root, 'packages/library/sdk/shader-core/emit.ts'),
+  );
+  const kernel = emitShaderCore('surface', source, dialect);
+  const outputs =
+    engine === 'unity'
+      ? ['AshfoxWorldTerrainArray.shader', 'AshfoxWorldLeafBlock.shader'].map(
+          (name) => files.find((f) => f.fileName === name)?.content ?? '',
+        )
+      : ['ASHFOX_TERRAIN_ARRAY_SHADER', 'ASHFOX_WORLD_SCATTER_SHADER'].map((name) => {
+          const line = files
+            .find((f) => f.fileName === 'ashfox_runtime.gd')
+            ?.content.split('\n')
+            .find((l) => l.startsWith('const ' + name + ' := '));
+          return line ? JSON.parse(line.slice(line.indexOf(':= ') + 3)) : '';
+        });
+  const flat = (text) => text.replace(/^ +/gm, '');
+  if (!outputs.every((text) => text.includes(host) && flat(text).includes(flat(kernel)))) return {};
+  for (const [, key] of source.matchAll(/ashfoxSurfaceTuning\((\w+)\)/g))
+    reads.surfaceTuning.add(key);
+  return reads;
+};
+
 const UNIFORM_SETTERS = [
   // Godot: ShaderMaterial / RenderingServer.
   'set_shader_parameter',
@@ -187,6 +245,7 @@ const emittedSdkOutputs = (root) => {
     };
   }
   const errors = [];
+  const surface = {};
   let generateRuntimeSdk;
   try {
     ({ generateRuntimeSdk } = requireViaTsRegister(entry));
@@ -202,6 +261,7 @@ const emittedSdkOutputs = (root) => {
   for (const engine of Object.keys(ENGINES)) {
     try {
       const emitted = generateRuntimeSdk(engine);
+      surface[engine] = nativeSurfaceKeys(root, engine, emitted);
       shaders[engine] = emitted
         .filter((file) => SHADER_FILE_EXTENSIONS.has(path.extname(file.fileName)))
         .map((file) => stripComments(file.content, path.extname(file.fileName)).text)
@@ -217,7 +277,7 @@ const emittedSdkOutputs = (root) => {
       errors.push(`${engine}: SDK generator failed: ${error.message}`);
     }
   }
-  return { shaders, files, errors };
+  return { shaders, files, errors, surface };
 };
 
 /**

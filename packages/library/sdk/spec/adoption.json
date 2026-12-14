@@ -142,48 +142,6 @@
       ]
     },
     "unity": {
-      "surfaceClassProperties": [
-        "f0",
-        "clearcoat",
-        "clearcoatRoughness",
-        "microRoughnessAmp",
-        "weatheringClass"
-      ],
-      "surfaceClasses": [
-        "stone",
-        "brick",
-        "cobble",
-        "plaster",
-        "wood",
-        "metal",
-        "glass",
-        "ceramic_tile",
-        "soil",
-        "foliage"
-      ],
-      "surfaceTuning": [
-        "macroNearM",
-        "macroFarM",
-        "macroAlbedoAmp",
-        "macroHueAmp",
-        "macroRoughnessAmp",
-        "bevelWidthM",
-        "bevelHighlightGain",
-        "borderWidthM",
-        "mossHeightM",
-        "mossFalloff",
-        "grimeHeightM",
-        "grimeFalloff",
-        "dampHeightM",
-        "dampFalloff",
-        "dustHeightM",
-        "dustFalloff",
-        "detailScaleM",
-        "bevelStrength",
-        "cavityShade",
-        "grimeSkyLimit",
-        "weatherResponse"
-      ],
       "water": [
         "defaultFlowSpeed",
         "defaultWaveHeight",
@@ -208,17 +166,7 @@
         "cascadeThicknessM",
         "boilApronMeters"
       ],
-      "faceEdge": [
-        "bitsPerEdge",
-        "viewByteStride",
-        "kindContinue",
-        "kindConvex",
-        "kindConcave",
-        "kindMaterialChange",
-        "kindGroundContact",
-        "kindWaterContact",
-        "kindOpen"
-      ]
+      "faceEdge": ["viewByteStride"]
     }
   }
 }

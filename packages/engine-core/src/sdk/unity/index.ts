@@ -1,3 +1,5 @@
+import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
+import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { ambienceModels, ambientModels } from './ambient';
@@ -44,7 +46,12 @@ const applyNamespaceAndBanner = (source: string, ns: string, banner: string): st
 const adapterFileName = (major: SdkMajor<'unity'>): string =>
   `Adapter${major[0]!.toUpperCase()}${major.slice(1)}.cs`;
 
-const actorShader = (major: SdkMajor<'unity'>, defines: string, lighting: string): string => {
+const actorShader = (
+  major: SdkMajor<'unity'>,
+  defines: string,
+  lighting: string,
+  kernel: string,
+): string => {
   const source = readSdkAdapterFile('unity', major, 'shaders/AshfoxWorldLeafBlock.shader').replace(
     '// @ashfox:foliage',
     foliageSampler('unity'),
@@ -62,7 +69,7 @@ const actorShader = (major: SdkMajor<'unity'>, defines: string, lighting: string
     'point shadow projection',
   );
   const urp = readSdkAdapterFile('unity', major, 'shaders/ActorLit.hlsl')
-    .replace('// @ashfox:actor-input', shared + '\n' + uv)
+    .replace('// @ashfox:actor-input', [shared, uv, kernel, nativeSurface('hlsl')].join('\n'))
     .replace('// @ashfox:sway', sway)
     .replace('// @ashfox:point-projection', projection)
     .replace('// @ashfox:lighting', lighting);
@@ -103,15 +110,20 @@ const receiverBinder = (ssr: string) => {
     injectRequiredMarker(shader, '// @ashfox:ssr-receiver', receiver, 'DepthNormals');
 };
 
-const emitUnityShaders = (major: SdkMajor<'unity'>) => {
-  const ssr = ssrShader(major);
-  const withReceiver = receiverBinder(ssr);
-  const wetDefines = buildUnityWetnessHlslDefines();
-  const lighting = [
+const unityLighting = (major: SdkMajor<'unity'>) =>
+  [
+    '#define _CLEARCOAT 1',
+    '#define _SPECULAR_SETUP 1',
     buildUnityPomHlslDefines(),
     readSdkAdapterFile('unity', major, 'shaders/LightBake.hlsl'),
     readSdkAdapterFile('unity', major, 'shaders/PointLight.hlsl'),
   ].join('\n');
+
+const emitUnityShaders = (major: SdkMajor<'unity'>) => {
+  const ssr = ssrShader(major);
+  const withReceiver = receiverBinder(ssr);
+  const wetDefines = buildUnityWetnessHlslDefines();
+  const lighting = unityLighting(major);
   const crowdShader = injectMarker(
     readSdkAdapterFile('unity', major, 'shaders/AshfoxCrowdSkin.shader'),
     '      // @ashfox:tuning',
@@ -125,7 +137,7 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
   const terrainArrayShader = injectMarker(
     terrainArrayRaw.replace(
       '// @ashfox:terrain-lit',
-      readSdkAdapterFile('unity', major, 'shaders/TerrainLit.hlsl'),
+      nativeSurface('hlsl') + '\n' + readSdkAdapterFile('unity', major, 'shaders/TerrainLit.hlsl'),
     ),
     '            // @ashfox:tuning',
     lighting,
@@ -151,7 +163,7 @@ const emitUnityShaders = (major: SdkMajor<'unity'>) => {
     '            // @ashfox:tuning',
     wetDefines,
   );
-  const leafBlockShader = actorShader(major, wetDefines, lighting);
+  const leafBlockShader = actorShader(major, wetDefines, lighting, surfaceKernel(terrainArrayRaw));
   return {
     crowdShader,
     ssr,
@@ -351,8 +363,15 @@ const emitUnitySdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     actorCoreSrc,
   );
   const runtimeCs =
-    applyNamespaceAndBanner(runtimeRaw, ns, manifestNote) +
-    (hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '');
+    applyNamespaceAndBanner(runtimeRaw, ns, manifestNote)
+      .replace('/* @ashfox:surface-ids */', JSON.stringify(surfaceIds).slice(1, -1))
+      .replace('/* @ashfox:climates */', JSON.stringify(WEATHERING_CLASSES).slice(1, -1))
+      .replace(
+        '/* @ashfox:variations */',
+        Object.entries(surfaceVariation)
+          .map(([name, mode]) => 'case "' + name + '": variation = ' + mode + '; break;')
+          .join(' '),
+      ) + (hookSchemaLines.length > 0 ? `${hookSchemaLines.join('\n')}\n` : '');
   const actorRaw = `${unitySection(actorCoreSrc, 'actor', 'actor in ActorCore.cs')}\n`;
   const actorCs = applyNamespaceAndBanner(actorRaw, ns, '');
   return Object.freeze([

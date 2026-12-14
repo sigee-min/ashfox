@@ -70,6 +70,8 @@
                 {
                     material = AshfoxAssetActor.CreateActorWetMaterial(src);
                     material.SetFloat("_BakedStructure", 1f);
+                    var tables = r.GetComponent<AshfoxNodeMeta>()?.surfaces;
+                    if (tables != null && i < tables.Length) BindSurface(material, tables[i]);
                     material.SetFloat("_AshfoxEntitySkyExposure", 0f);
                     _bakedSlots.Add(src, _ownedChunkMaterials.Track(material));
                 }
