@@ -60,6 +60,7 @@ folder with the same profile should reproduce the bundle hash. Equality across
 different Node/V8/OS/architecture/encoder profiles is not promised.
 
 For interactive editing, `ashfox dev` watches sources and refreshes a live Three.js viewer.
+To preview a standalone source, pass its path directly, for example `ashfox dev assets/models/birds/heron.ashfox`. The viewer opens that asset even in a project without a workspace file.
 In CI and release pipelines, run `check`/`build` without overlapping writers to the same output directories.
 Concurrent builds targeting one destination fail with exit code 4.
 
