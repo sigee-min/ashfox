@@ -140,6 +140,7 @@ export motion climb for HeroRig {
  }
 }
 export motion idle for HeroRig {
+ purpose=rest;
  duration=3s;fps=24;loop=loop;
  expression gaze {
    at 0.84s..0.887s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.014s;

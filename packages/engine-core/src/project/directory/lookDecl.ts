@@ -1,8 +1,5 @@
 import { isLookHex } from '../../../../../packages/library/sdk/spec/lookWire';
-import {
-  DEFAULT_LOOK_PRESET,
-  type LookPresetId,
-} from '../../../../../packages/library/sdk/spec/look';
+import { type LookPresetId } from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,
   AshfoxExpr,
@@ -32,7 +29,7 @@ export interface LookValleyMistSpec {
 
 /** `look { preset = ... }` target: a std `presets` design id or an imported user design. */
 export type LookPresetRef =
-  | { readonly kind: 'std'; readonly id: LookPresetId }
+  | { readonly kind: 'std'; readonly id?: LookPresetId }
   | {
       readonly kind: 'design';
       readonly alias: string;
@@ -56,7 +53,7 @@ export interface LookBlockSpec {
 
 /** Look preset reference before a unit's imports bind a design alias to its module. */
 export type ParsedLookPresetRef =
-  | { readonly kind: 'std'; readonly id: LookPresetId }
+  | { readonly kind: 'std'; readonly id?: LookPresetId }
   | { readonly kind: 'design'; readonly alias: string; readonly design: string };
 
 /** Parsed `look` block before import alias binding. */
@@ -233,7 +230,7 @@ const readLookPreset = (
 
 /** The look of a source without a `look` block: the default std preset, no overrides. */
 export const defaultLookBlock = (span: SourceSpan): LookBlockSpec => ({
-  preset: { kind: 'std', id: DEFAULT_LOOK_PRESET },
+  preset: { kind: 'std' },
   span,
 });
 
@@ -332,7 +329,7 @@ export const parseLookTokens = (
 };
 
 /**
- * Binds a parsed `look` block (or omitted block -> `DEFAULT_LOOK_PRESET`) to its source
+ * Binds a parsed `look` block (or omitted block selecting the std default) to its source
  * imports so design presets carry their import specifier.
  */
 export const bindLookBlock = (

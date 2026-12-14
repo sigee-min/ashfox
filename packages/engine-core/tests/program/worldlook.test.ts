@@ -197,7 +197,12 @@ assert.equal(falloffs.size, lookPresets.length, 'each authored std falloff is di
 // AC 4: an omitted `look` block resolves to sunlit_voxel; overrides keep atmosphere semantics.
 {
   const implicit = parseWorldSource(world(''), 'implicit.ashfox');
-  assert.deepEqual(implicit.look.preset, { kind: 'std', id: 'sunlit_voxel' });
+  assert.deepEqual(implicit.look.preset, { kind: 'std' });
+  const renamed = STD_LOOK_SOURCE.replace('SunlitVoxel', 'CustomDefault');
+  assert.equal(
+    testWorldLook(implicit, 'implicit.ashfox', new Map([[STD_LOOK_PATH, renamed]])).preset,
+    'custom_default',
+  );
   const look = testWorldLook(implicit);
   const source = STD_LOOK_SOURCE;
   const reject = (input: string, message: string, start: number, end: number) => {

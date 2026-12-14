@@ -12,9 +12,6 @@ import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
 export type LookPresetId = string;
 
-/** Preset a source gets when it declares no `look` block. */
-export const DEFAULT_LOOK_PRESET: LookPresetId = 'sunlit_voxel';
-
 export type LookQualityTier = 'ultra' | 'high' | 'balanced' | 'mobile';
 
 /** Per-tier runtime budget every engine SDK picks from. */

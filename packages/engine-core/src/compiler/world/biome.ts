@@ -19,9 +19,9 @@ interface BiomeSplatResult {
   readonly heightMax: number;
 }
 
-const BIOME_OCEAN_FLOOR = WORLD_BIOME_IDS.indexOf('ocean_floor');
-const BIOME_BEACH_SAND = WORLD_BIOME_IDS.indexOf('beach_sand');
-const BIOME_TEMPERATE_GRASS = WORLD_BIOME_IDS.indexOf('temperate_grass');
+export const BIOME_OCEAN_FLOOR = WORLD_BIOME_IDS.indexOf('ocean_floor');
+export const BIOME_BEACH_SAND = WORLD_BIOME_IDS.indexOf('beach_sand');
+export const BIOME_TEMPERATE_GRASS = WORLD_BIOME_IDS.indexOf('temperate_grass');
 const BIOME_TEMPERATE_FOREST = WORLD_BIOME_IDS.indexOf('temperate_forest');
 const BIOME_ALPINE_ROCK = WORLD_BIOME_IDS.indexOf('alpine_rock');
 const BIOME_SNOW_PEAK = WORLD_BIOME_IDS.indexOf('snow_peak');
@@ -30,7 +30,7 @@ const BIOME_DESERT_SAND = WORLD_BIOME_IDS.indexOf('desert_sand');
 const BIOME_SAVANNA = WORLD_BIOME_IDS.indexOf('savanna');
 const BIOME_TROPICAL_RAINFOREST = WORLD_BIOME_IDS.indexOf('tropical_rainforest');
 const BIOME_VOLCANIC_BASALT = WORLD_BIOME_IDS.indexOf('volcanic_basalt');
-const BIOME_RIVERBED = WORLD_BIOME_IDS.indexOf('riverbed');
+export const BIOME_RIVERBED = WORLD_BIOME_IDS.indexOf('riverbed');
 
 /** Quantizes heightfield columns to 1m integer elevation steps for seamless voxel placement. */
 export const quantizeVoxelHeights = (heights: Float32Array): void => {

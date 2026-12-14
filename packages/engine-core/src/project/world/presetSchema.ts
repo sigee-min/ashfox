@@ -86,6 +86,12 @@ export const presetSchemas = {
     anchor_stage = noon;
   } }`,
     fields: {
+      implicit: {
+        type: { kind: 'bool' },
+        optional: true,
+        default: false,
+        doc: 'Select this standard record when look is omitted.',
+      },
       zenith: field({ kind: 'color' }, 'Zenith.'),
       horizon: field({ kind: 'color' }, 'Horizon.'),
       sun_halo: field({ kind: 'color' }, 'Sun halo.'),
@@ -155,6 +161,12 @@ export const presetSchemas = {
     clarity = 0.88;
   } }`,
     fields: {
+      derive: {
+        type: { kind: 'list', of: { kind: 'tag' }, maxItems: 128 },
+        optional: true,
+        default: [],
+        doc: 'Standard selection keys in kind__biome_or_climate__setting form. Use any for wildcards.',
+      },
       extinction_r: numberField('Extinction r.'),
       extinction_g: numberField('Extinction g.'),
       extinction_b: numberField('Extinction b.'),

@@ -127,6 +127,7 @@ export const compileWithStdLook = (
 
 export const expressionFields = (fields: string) =>
   fields.replace(/(\w+) = ([^;]+);/gu, (_, key: string, value: string) => {
+    if (key === 'implicit') return key + ': bool = ' + value + ';';
     if (key === 'anchor_stage') return key + ': string = "' + value + '";';
     const type =
       key === 'cloud_altitude'

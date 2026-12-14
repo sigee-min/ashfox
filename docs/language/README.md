@@ -312,6 +312,7 @@ Resolved look preset inputs.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `implicit` | `{"kind":"bool"}` | true | `false` | Select this standard record when look is omitted. |
 | `zenith` | `{"kind":"color"}` | false | — | Zenith. |
 | `horizon` | `{"kind":"color"}` | false | — | Horizon. |
 | `sun_halo` | `{"kind":"color"}` | false | — | Sun halo. |
@@ -490,6 +491,7 @@ Resolved water preset inputs.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `derive` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Standard selection keys in kind__biome_or_climate__setting form. Use any for wildcards. |
 | `extinction_r` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction r. |
 | `extinction_g` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction g. |
 | `extinction_b` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction b. |

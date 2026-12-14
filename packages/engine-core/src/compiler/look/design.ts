@@ -37,7 +37,7 @@ export const createLookDesignReader = (resolve = resolveImportPath, cache?: Reco
   const readDesign = (
     source: string,
     modulePath: string,
-    designName: string,
+    designName: string | undefined,
     fail: LookDesignFail,
     read: ReadSource = () => undefined,
   ) => {
@@ -46,7 +46,17 @@ export const createLookDesignReader = (resolve = resolveImportPath, cache?: Reco
       entry = evaluateLookGraph(modulePath, source, read, resolve, fail, cache);
       modules.set(modulePath, entry);
     }
-    return { ...selectLookDesign(entry, modulePath, designName, fail), paths: entry.paths };
+    if (designName === undefined) {
+      const defaults = entry.records.all('look_preset').filter((row) => row.value.implicit);
+      if (defaults.length !== 1)
+        return fail('one implicit standard look preset', String(defaults.length));
+      designName = defaults[0]!.id;
+    }
+    return {
+      ...selectLookDesign(entry, modulePath, designName, fail),
+      designName,
+      paths: entry.paths,
+    };
   };
   return Object.freeze(Object.assign(readDesign, { resolve }));
 };
@@ -64,7 +74,7 @@ const selectLookDesign = (
   const value = graph.designs.has(id)
     ? evaluatedLook(graph, file, id, fail)
     : graph.records.get('look_preset', { file, id }).value;
-  const fields: Readonly<Record<string, number | string>> = value;
+  const fields: Readonly<Record<string, number | string | boolean>> = value;
   const hex = (name: string) => String(fields[name]).toLowerCase();
   return {
     hex,

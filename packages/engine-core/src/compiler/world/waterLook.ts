@@ -8,7 +8,12 @@ import {
   type WaterPresetId,
 } from '../../../../../packages/library/sdk/spec/water';
 import type { ResolvedWater } from '../../../../../packages/library/sdk/spec/worldManifest';
-import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
+import {
+  BIOME_RIVERBED,
+  BIOME_TEMPERATE_GRASS,
+  BIOME_BEACH_SAND,
+  BIOME_OCEAN_FLOOR,
+} from './biome';
 import {
   createRecordScope,
   type RecordEntry,
@@ -82,24 +87,6 @@ const VALID_BIOME_MATCHES = new Set<string>(['any', ...WORLD_BIOME_IDS, ...WORLD
 const isBodyKind = (v: string): v is WaterBodyKind =>
   (WATER_BODY_KINDS as readonly string[]).includes(v);
 
-const readStr = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-  design: string,
-): string => {
-  const expr = fields.get(key);
-  if (!expr || expr.kind !== 'string') {
-    return failWorld(
-      file,
-      expr?.span ?? ZERO_SPAN,
-      `${design}.${key} string`,
-      expr?.kind ?? 'missing',
-    );
-  }
-  return expr.value;
-};
-
 const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): WaterPresetFields => {
   const id = presetLabel(design);
   const extinctionPerMeter = Object.freeze([
@@ -138,44 +125,40 @@ const projectWater = ({ id: design, value: v }: RecordEntry<'water_preset'>): Wa
   });
 };
 
-const parseDerivationRules = (
-  presets: ResolvedWorldWaterLibrary['presets'],
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  file: string,
-): ReadonlyMap<string, WaterPresetId> => {
-  const rules = new Map<string, WaterPresetId>();
-  for (const [key, expr] of fields) {
-    const parts = key.split('__');
-    const [kind, bio, setting] = parts;
+const bindWaterRules = (
+  rules: Map<string, WaterPresetId>,
+  entry: RecordEntry<'water_preset'>,
+  preset: WaterPresetId,
+) => {
+  for (const key of entry.value.derive) {
+    const [kind, biome, setting, extra] = key.split('__');
     if (
-      parts.length !== 3 ||
       !kind ||
       !isBodyKind(kind) ||
-      !bio ||
-      !VALID_BIOME_MATCHES.has(bio) ||
+      !biome ||
+      !VALID_BIOME_MATCHES.has(biome) ||
       !setting ||
-      !VALID_SETTINGS.has(setting)
+      !VALID_SETTINGS.has(setting) ||
+      extra !== undefined
     ) {
-      failWorld(file, expr.span, 'DerivationRules key <kind>__<biome|climate|any>__<setting>', key);
+      failWorld(entry.file, ZERO_SPAN, 'water rule <kind>__<biome|climate|any>__<setting>', key);
     }
-    const preset = readStr(fields, key, file, 'DerivationRules');
-    if (!Object.hasOwn(presets, preset)) {
-      failWorld(file, expr.span, `DerivationRules.${key} water preset`, preset);
-    }
-    rules.set(key, preset as WaterPresetId);
+    if (rules.has(key)) failWorld(entry.file, ZERO_SPAN, 'unique water rule', key);
+    rules.set(key, preset);
   }
-  return rules;
 };
 
 const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorldWaterLibrary => {
   const entries = scope.records;
+  const rules = new Map<string, WaterPresetId>();
   const presets = Object.create(null) as Record<string, WaterPresetFields>;
   for (const entry of entries.all('water_preset')) {
     const row = projectWater(entry);
     presets[row.preset] = row;
+    if (entry.file === modulePath) bindWaterRules(rules, entry, row.preset);
   }
-  const rules = scope.module(modulePath)?.designs.get('DerivationRules');
-  if (!rules) return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');
+  if (!rules.size)
+    return failWorld(modulePath, ZERO_SPAN, 'exported water derivation rules', 'missing');
   return Object.freeze({
     select(id: string, file: string) {
       if (Object.hasOwn(presets, id)) return presets[id]!;
@@ -185,7 +168,7 @@ const parseWaterModule = (scope: RecordScope, modulePath: string): ResolvedWorld
       return presets[presetLabel(record.id)]!;
     },
     presets: Object.freeze(presets),
-    rules: parseDerivationRules(presets, rules, modulePath),
+    rules,
   });
 };
 
@@ -229,8 +212,8 @@ const sampleGridEnv = (
   const gx = Math.max(0, Math.min(hf.gridSize - 1, Math.round((x + half) / hf.cellSize)));
   const gz = Math.max(0, Math.min(hf.gridSize - 1, Math.round((z + half) / hf.cellSize)));
   const idx = gz * hf.gridSize + gx;
-  let biome: WorldBiomeId = WORLD_BIOME_IDS[hf.biomes[idx] ?? 2] ?? 'temperate_grass';
-  if (biome === 'riverbed') {
+  let index = hf.biomes[idx] ?? BIOME_TEMPERATE_GRASS;
+  if (index === BIOME_RIVERBED) {
     for (const [dx, dz] of [
       [2, 0],
       [-2, 0],
@@ -239,15 +222,15 @@ const sampleGridEnv = (
     ] as const) {
       const nx = Math.max(0, Math.min(hf.gridSize - 1, gx + dx));
       const nz = Math.max(0, Math.min(hf.gridSize - 1, gz + dz));
-      const candidate = WORLD_BIOME_IDS[hf.biomes[nz * hf.gridSize + nx] ?? 2];
-      if (candidate && candidate !== 'riverbed') {
-        biome = candidate;
+      const candidate = hf.biomes[nz * hf.gridSize + nx] ?? BIOME_TEMPERATE_GRASS;
+      if (candidate !== BIOME_RIVERBED && WORLD_BIOME_IDS[candidate]) {
+        index = candidate;
         break;
       }
     }
   }
   const climate = WORLD_CLIMATES[hf.climates[idx] ?? 1] ?? 'temperate';
-  return { biome, climate };
+  return { biome: WORLD_BIOME_IDS[index] ?? WORLD_BIOME_IDS[BIOME_TEMPERATE_GRASS]!, climate };
 };
 
 const nearSettlement = (settlements: readonly WorldCompiledSettlement[], x: number, z: number) =>
@@ -354,7 +337,7 @@ const collectOceanCandidate = (
   return {
     id: 'sea',
     kind: 'ocean',
-    biome: coastalSettle ? 'beach_sand' : 'ocean_floor',
+    biome: WORLD_BIOME_IDS[coastalSettle ? BIOME_BEACH_SAND : BIOME_OCEAN_FLOOR]!,
     climate,
     setting: coastalSettle ? 'settlement' : 'wild',
   };
@@ -394,20 +377,23 @@ const collectHydroCandidates = (
     ...sampleGridEnv(env.heightfield, wf.top[0], wf.top[2]),
     setting: settingAt(env, wf.top[0], wf.top[2]),
   }));
-  const fountains: WaterBodyCandidate[] = source.settlements
-    .filter((s) => s.village?.center === 'fountain')
-    .map((s) => ({
-      id: `fountain_${s.name}`,
-      kind: 'fountain',
+  const centers: WaterBodyCandidate[] = [];
+  for (const s of source.settlements) {
+    const kind = s.village?.center;
+    if (!kind || !isBodyKind(kind)) continue;
+    centers.push({
+      id: kind + '_' + s.name,
+      kind,
       ...sampleGridEnv(env.heightfield, s.at[0], s.at[1]),
       setting: 'settlement',
-    }));
+    });
+  }
   return [
     ...(ocean ? [ocean] : []),
     ...collectRiverCandidates(env),
     ...collectLakeCandidates(env),
     ...falls,
-    ...fountains,
+    ...centers,
   ];
 };
 

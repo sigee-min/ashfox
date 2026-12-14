@@ -106,10 +106,21 @@ export const resolveLook = (
   }
   const fail = (expected: string, actual: string, candidates?: readonly string[]): never =>
     failWorld(entryPath, spec.span, expected, actual, candidates);
-  const designName = ref.kind === 'std' ? presetDesignName(ref.id) : ref.design;
-  if (ref.kind === 'std' && presetLabel(designName) !== ref.id) fail('look preset', ref.id);
+  const designName =
+    ref.kind === 'design'
+      ? ref.design
+      : ref.id === undefined
+        ? undefined
+        : presetDesignName(ref.id);
+  if (
+    ref.kind === 'std' &&
+    ref.id !== undefined &&
+    designName !== undefined &&
+    presetLabel(designName) !== ref.id
+  )
+    fail('look preset', ref.id);
   const design = readLookDesign(source, modulePath, designName, fail, readSource);
-  const preset = ref.kind === 'std' ? ref.id : `${ref.alias}.${ref.design}`;
+  const preset = ref.kind === 'std' ? presetLabel(design.designName) : `${ref.alias}.${ref.design}`;
   return {
     look: readResolvedLook(buildResolvedLook(preset, design, spec)),
     paths: design.paths,

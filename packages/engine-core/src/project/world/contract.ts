@@ -1,3 +1,4 @@
+import type { VillageDressingLevel as WorldVillageDressing } from '../../settings/contract';
 import type { WorldRoadSurface } from '../../../../library/sdk/spec/roadSurfaces';
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
@@ -144,8 +145,8 @@ export const WORLD_VILLAGE_CENTERS = [
 ] as const;
 export type WorldVillageCenter = (typeof WORLD_VILLAGE_CENTERS)[number];
 
-export const WORLD_VILLAGE_DRESSINGS = ['low', 'medium', 'high'] as const;
-export type WorldVillageDressing = (typeof WORLD_VILLAGE_DRESSINGS)[number];
+export { WORLD_VILLAGE_DRESSINGS } from '../../settings/contract';
+export type { WorldVillageDressing };
 
 export const WORLD_SETTLEMENT_TIERS = [
   'hamlet',

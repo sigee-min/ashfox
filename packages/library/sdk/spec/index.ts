@@ -39,7 +39,6 @@ export {
 } from './ambient.ts';
 export { WORLD_ATMO_TUNING, type AtmoTuningSpec } from './atmo.ts';
 export {
-  DEFAULT_LOOK_PRESET,
   LOOK_QUALITY_TIERS,
   type LookAnchorStage,
   type LookPresetId,

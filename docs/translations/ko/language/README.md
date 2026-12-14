@@ -296,6 +296,7 @@ Resolved look preset inputs.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `implicit` | `{"kind":"bool"}` | true | `false` | Select this standard record when look is omitted. |
 | `zenith` | `{"kind":"color"}` | false | — | Zenith. |
 | `horizon` | `{"kind":"color"}` | false | — | Horizon. |
 | `sun_halo` | `{"kind":"color"}` | false | — | Sun halo. |
@@ -474,6 +475,7 @@ Resolved water preset inputs.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `derive` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Standard selection keys in kind__biome_or_climate__setting form. Use any for wildcards. |
 | `extinction_r` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction r. |
 | `extinction_g` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction g. |
 | `extinction_b` | `{"kind":"number","unit":"ratio"}` | false | — | Extinction b. |

@@ -4,7 +4,7 @@ import { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
 import { resolveWorldCameraViews } from '../camera/views';
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
-import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../settings';
+import { resolveSettings } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
 import { furnishBoulevards, compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
@@ -229,9 +229,7 @@ const compileSettlementAndRoadPass = (
   const { gridSize, cellSize, heights } = macro;
   const terrain = createVillageEnv(source, macro, hydro, protection, lockedPads, inputs);
   const { env, roadMask, roadSurface } = terrain;
-  const defaultDressing = inputs.settings
-    ? resolveSettings(inputs.settings).world.village.dressing
-    : DEFAULT_ASHFOX_SETTINGS.world.village.dressing;
+  const defaultDressing = resolveSettings(inputs.settings).world.village.dressing;
   const villages = compileCivilSettlements(
     source,
     env,

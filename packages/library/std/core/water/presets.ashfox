@@ -5,6 +5,7 @@ ashfox 1
 module presets {
   // Cold mountain stream: clear high-gradient flow with rapids foam and crisp caustics.
   export design AlpineStream : water_preset {
+    derive = [river__alpine_rock__any, river__snow_peak__any, river__tundra__any, stream__alpine_rock__any, stream__snow_peak__any, stream__tundra__any, stream__any__any, waterfall__alpine_rock__any, waterfall__snow_peak__any, waterfall__tundra__any, waterfall__any__any];
     extinction_r = 0.46;
     extinction_g = 0.085;
     extinction_b = 0.045;
@@ -31,6 +32,7 @@ module presets {
 
   // Temperate lowland river: balanced silt attenuation with contact shore foam.
   export design TemperateRiver : water_preset {
+    derive = [river__any__any, canal__any__any];
     extinction_r = 0.62;
     extinction_g = 0.28;
     extinction_b = 0.24;
@@ -57,6 +59,7 @@ module presets {
 
   // Calm clear freshwater lake: low roughness, subtle contact foam and clear shallows.
   export design ClearLake : water_preset {
+    derive = [lake__alpine_rock__any, lake__snow_peak__any, lake__tundra__any, lake__temperate_forest__wild, lake__any__any];
     extinction_r = 0.48;
     extinction_g = 0.14;
     extinction_b = 0.09;
@@ -83,6 +86,7 @@ module presets {
 
   // Still silt-rich pond: strong attenuation, warm-olive scatter and minimal waves.
   export design MurkyPond : water_preset {
+    derive = [pond__any__any];
     extinction_r = 1.15;
     extinction_g = 0.72;
     extinction_b = 0.95;
@@ -109,6 +113,7 @@ module presets {
 
   // Sunlit tropical lagoon: bright turquoise scatter, strong caustics and sandy surf.
   export design TropicalLagoon : water_preset {
+    derive = [river__tropical__any, lake__tropical__wild, ocean__tropical__any];
     extinction_r = 0.52;
     extinction_g = 0.11;
     extinction_b = 0.08;
@@ -135,6 +140,7 @@ module presets {
 
   // Coastal shallows: littoral sea-green scatter, breaking shore surf and clear bed caustics.
   export design CoastalShallow : water_preset {
+    derive = [ocean__beach_sand__any, ocean__any__settlement];
     extinction_r = 0.7;
     extinction_g = 0.3;
     extinction_b = 0.34;
@@ -187,6 +193,7 @@ module presets {
 
   // Default open sea. The extinction coefficients include the reference clarity of 0.7.
   export design OpenOcean : water_preset {
+    derive = [ocean__any__any];
     extinction_r = 0.3624;
     extinction_g = 0.05436;
     extinction_b = 0.02416;
@@ -216,6 +223,7 @@ module presets {
 
   // Tannin-stained wetland: heavy extinction, dark olive scatter and calm glassy surface.
   export design Swamp : water_preset {
+    derive = [pond__tropical__wild];
     extinction_r = 1.45;
     extinction_g = 0.88;
     extinction_b = 1.35;
@@ -242,6 +250,7 @@ module presets {
 
   // Civic fountain and lined basin: bright clear water with aerated splash foam.
   export design UrbanFountain : water_preset {
+    derive = [pond__any__settlement, fountain__any__any, canal__any__settlement];
     extinction_r = 0.42;
     extinction_g = 0.14;
     extinction_b = 0.11;
@@ -264,39 +273,5 @@ module presets {
     choppiness = 0.35;
     flow_speed_scale = 1.1;
     clarity = 0.86;
-  }
-
-  // Declarative derivation rules: <kind>__<biome_or_climate_or_any>__<settlement_or_wild_or_any>.
-  // Resolved from most specific to least specific; no world id ever appears here.
-  export design DerivationRules {
-    river__alpine_rock__any: string = "alpine_stream";
-    river__snow_peak__any: string = "alpine_stream";
-    river__tundra__any: string = "alpine_stream";
-    river__tropical__any: string = "tropical_lagoon";
-    river__any__any: string = "temperate_river";
-    stream__alpine_rock__any: string = "alpine_stream";
-    stream__snow_peak__any: string = "alpine_stream";
-    stream__tundra__any: string = "alpine_stream";
-    stream__any__any: string = "alpine_stream";
-    lake__alpine_rock__any: string = "clear_lake";
-    lake__snow_peak__any: string = "clear_lake";
-    lake__tundra__any: string = "clear_lake";
-    lake__tropical__wild: string = "tropical_lagoon";
-    lake__temperate_forest__wild: string = "clear_lake";
-    lake__any__any: string = "clear_lake";
-    pond__tropical__wild: string = "swamp";
-    pond__any__settlement: string = "urban_fountain";
-    pond__any__any: string = "murky_pond";
-    ocean__tropical__any: string = "tropical_lagoon";
-    ocean__beach_sand__any: string = "coastal_shallow";
-    ocean__any__settlement: string = "coastal_shallow";
-    ocean__any__any: string = "open_ocean";
-    waterfall__alpine_rock__any: string = "alpine_stream";
-    waterfall__snow_peak__any: string = "alpine_stream";
-    waterfall__tundra__any: string = "alpine_stream";
-    waterfall__any__any: string = "alpine_stream";
-    fountain__any__any: string = "urban_fountain";
-    canal__any__settlement: string = "urban_fountain";
-    canal__any__any: string = "temperate_river";
   }
 }

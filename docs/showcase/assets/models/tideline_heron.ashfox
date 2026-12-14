@@ -152,6 +152,7 @@ model tideline_heron {
   }
 
   export motion idle for HeroRig {
+    purpose = rest;
     duration = 3s; fps = 24; loop = loop;
     expression gaze {
       at 1.28s..1.315s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;

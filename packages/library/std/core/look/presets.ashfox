@@ -5,6 +5,7 @@ ashfox 1
 module presets {
   // Default look: warm noon sun over neutral sky bounce.
   export design SunlitVoxel : look_preset {
+    implicit = true;
     zenith = #3f78c8;
     horizon = #cfe4f7;
     sun_halo = #fff0c8;

@@ -4,6 +4,10 @@
 const RETIRED_FILES = require('./retiredFiles');
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  // #2150: declarations own presets, material response and solver roles.
+  ...['LOOK_PRESET_IDS', 'CAMERA_PRESET_IDS', 'WATER_PRESET_IDS', 'DEFAULT_LOOK_PRESET'],
+  ...['AMBIENCE_PRESET_IDS', 'AMBIENT_PRESET_IDS', 'AMBIENT_PRESET_RULES', 'WORLD_WEATHER_PRESETS'],
+  ...['resolveRolePbrDefaults', 'GAIT_DEFAULT_IDS', 'DEATH_COLLAPSE_RE', 'HAND_BONE_RE'],
   // #1406: the surface record supplies a periodic recipe for each selected layer.
   'synthesizeProceduralTerrainTile',
   'synthesizeProceduralPropTile',
@@ -362,6 +366,7 @@ const RETIRED_CAPTURE_MODE_TERMS = Object.freeze([
 
 /** Enforced across ALL domains (model, sprite, sound, structure, vfx, world) and ALL docs. */
 const RETIRED_UNIVERSAL_STATEMENT_SYNTAX = Object.freeze([
+  /\bexport\s+design\s+(?:SearchTerms|WeatherRules|DerivationRules|AreaRules|PropRules|StructureRules)\s*\{/u,
   /\bpixels\s*=\s*"/u,
   /\blayers\s*:\s*string\s*=\s*"[^"]*:/u,
   /(^|\n)[ \t]*use\s*\{/u,
