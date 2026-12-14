@@ -30,31 +30,6 @@
             return null;
         }
 
-        private static Vector4 Rgb(float[] v) => new Vector4(v[0], v[1], v[2], 0);
-
-        internal static void Bind(ResolvedWater resolved, Material m)
-        {
-            m.name = resolved.id + " (" + resolved.kind + ", " + resolved.preset + ")";
-            m.SetVector("_Extinction", Rgb(resolved.extinctionPerMeter));
-            m.SetVector("_ShoreExtinction", Rgb(resolved.shoreExtinctionPerMeter));
-            m.SetVector("_ScatterAlbedo", Rgb(resolved.scatterAlbedo));
-            m.SetFloat("_FresnelF0", resolved.fresnelF0);
-            m.SetFloat("_FresnelMax", resolved.fresnelMax);
-            m.SetFloat("_MinAlpha", resolved.minSurfaceAlpha);
-            m.SetFloat("_Roughness", resolved.ggxRoughness);
-            m.SetFloat("_ToksvigDistance", resolved.toksvigDistMeters);
-            m.SetFloat("_ToksvigGain", resolved.toksvigRoughnessGain);
-            m.SetFloat("_Refraction", resolved.refractionStrength);
-            m.SetFloat("_CausticsStrength", resolved.causticStrength);
-            m.SetFloat("_FoamStyle", Array.IndexOf((object[])Array.Find(Water, row => row.Key == "foamStyle").Value, resolved.foamStyle));
-            m.SetFloat("_FoamStrength", resolved.foamStrength);
-            m.SetFloat("_FoamBand", resolved.foamBandWidthM);
-            m.SetFloat("_FoamPersistence", resolved.foamPersistenceS);
-            m.SetFloat("_WaveHeight", resolved.waveScale);
-            m.SetFloat("_Choppiness", resolved.choppiness);
-            m.SetFloat("_FlowSpeed", resolved.flowSpeedScale);
-            m.SetFloat("_Clarity", resolved.clarity);
-            m.SetFloat("_GodRayStrength", resolved.godRayStrength);
-            m.SetFloat("_UnderwaterClarity", resolved.underwaterClarity);
-        }
+        internal static int FoamStyleIndex(string style) =>
+            Array.IndexOf((object[])Array.Find(Water, row => row.Key == "foamStyle").Value, style);
     }
