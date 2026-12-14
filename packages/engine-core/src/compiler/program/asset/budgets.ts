@@ -6,6 +6,7 @@ export const ASSET_BUDGET = Object.freeze({
   files: 128,
   declarations: 4096,
   diagnostics: 256,
+  footprintWork: 4_194_304,
   treeNodes: 16384,
   motionFps: 240,
   motionFrames: 300,

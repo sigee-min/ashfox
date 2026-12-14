@@ -9,12 +9,32 @@ import { canonicalRotatePoint } from '../../model/transform';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 import type { AssetTraits } from '../../project/program/syntax/schemas';
 import { SourceFailureError } from '../../project/source/failure';
+import { ASSET_BUDGET } from '../program/asset/budgets';
 import type { StructurePropInstance, StructureBakedMesh } from '../structure/contract';
 
 import type { Aabb, AssetProfile, CellMask, SupportRect } from './contract';
 type Triple = [number, number, number];
+interface StripPlan {
+  readonly points: readonly Vec3[];
+  readonly bounds: CellMask[number];
+}
+
+export class FootprintBudget {
+  constructor(private readonly message = 'Asset footprint budget exceeded.') {}
+
+  private remaining: number = ASSET_BUDGET.footprintWork;
+
+  charge(file: string, work: number): void {
+    if (!Number.isSafeInteger(work) || work < 0 || work > this.remaining)
+      throw new SourceFailureError([{ code: 'source.budget', file, message: this.message }]);
+    this.remaining -= work;
+  }
+}
+
 interface Measurements {
-  readonly charge: (work: number) => void;
+  readonly strips: StripPlan[];
+  readonly budget: FootprintBudget;
+  readonly file: string;
   readonly min: Triple;
   readonly max: Triple;
   readonly ranges: Map<string, CellMask[number]>;
@@ -71,15 +91,18 @@ const fillsBounds = (points: readonly Vec3[], min: Vec3, max: Vec3) =>
     [min[2], max[2]].every((z) => points.some((p) => p[0] === x && p[2] === z)),
   );
 
-const recordStrips = (out: Measurements, points: readonly Vec3[], start: number, end: number) => {
+const recordStrips = (out: Measurements, { points, bounds }: StripPlan) => {
+  const [first, start, last, end] = bounds;
   const sorted = [...points].sort((a, b) => a[0] - b[0] || a[2] - b[2]);
   const hull = halfHull(sorted).concat(halfHull(sorted.reverse()));
-  let run: CellMask[number] | undefined;
+  let run: [number, number, number, number] | undefined;
   for (let z = start; z < end; z++) {
-    const [x, right] = stripSpan(hull, z);
+    const [left, limit] = stripSpan(hull, z);
+    const x = Math.max(first, left),
+      right = Math.min(last, limit);
     if (x >= right) continue;
     if (run && run[0] === x && run[2] === right && run[3] === z) {
-      run = [x, run[1], right, z + 1];
+      run[3] = z + 1;
     } else {
       if (run) out.ranges.set(run.join(','), run);
       run = [x, z, right, z + 1];
@@ -88,19 +111,30 @@ const recordStrips = (out: Measurements, points: readonly Vec3[], start: number,
   if (run) out.ranges.set(run.join(','), run);
 };
 
-const recordRange = (out: Measurements, points: readonly Vec3[], min: Vec3, max: Vec3) => {
+const planRange = (out: Measurements, points: readonly Vec3[], min: Vec3, max: Vec3) => {
   const start = Math.floor(min[2] + epsilon),
     end = Math.ceil(max[2] - epsilon);
   const first = Math.floor(min[0] + epsilon),
     last = Math.ceil(max[0] - epsilon) || 0;
+  const range = [first, start, last, end || 0] as const;
+  if (!range.every(Number.isSafeInteger))
+    throw new SourceFailureError([
+      {
+        code: 'source.budget',
+        file: out.file,
+        message: 'Asset footprint exceeds safe grid coordinates.',
+      },
+    ]);
   if (start >= end || first >= last) return;
   if (end - start === 1 || last - first === 1 || fillsBounds(points, min, max)) {
-    const range = [first, start, last, end || 0] as const;
+    out.budget.charge(out.file, 1);
     out.ranges.set(range.join(','), range);
     return;
   }
-  out.charge((end - start) * points.length);
-  recordStrips(out, points, start, end);
+  // Each row visits at most one edge per input vertex and emits at most one run.
+  // Reserve the full profile before clipping even its first non-rectangular part.
+  out.budget.charge(out.file, (end - start) * (points.length + 2));
+  out.strips.push({ points, bounds: range });
 };
 
 // Inscribe an axis-aligned rectangle in the convex horizontal face. A rotated
@@ -156,13 +190,18 @@ const recordGeometry = (out: Measurements, points: readonly Vec3[], up: boolean)
     out.min[i] = Math.min(out.min[i]!, min[i]!);
     out.max[i] = Math.max(out.max[i]!, max[i]!);
   }
-  recordRange(out, points, min, max);
+  planRange(out, points, min, max);
   if (up && Math.min(max[0] - min[0], max[2] - min[2]) + epsilon >= minimumWidth)
     recordTop(out, points, max[1]);
 };
 
 type Geometry =
-  | { readonly kind: 'model'; readonly parts: readonly MeasuredPart[] }
+  | {
+      readonly kind: 'model';
+      readonly file: string;
+      readonly budget: FootprintBudget;
+      readonly parts: readonly MeasuredPart[];
+    }
   | {
       readonly kind: 'structure';
       readonly measure: PropMeasure;
@@ -171,8 +210,10 @@ type Geometry =
       readonly models: Readonly<Record<string, CompiledModel>>;
     };
 
-const measurements = (charge: Measurements['charge']): Measurements => ({
-  charge,
+const measurements = (budget: FootprintBudget, file: string): Measurements => ({
+  budget,
+  file,
+  strips: [],
   min: [Infinity, Infinity, Infinity],
   max: [-Infinity, -Infinity, -Infinity],
   ranges: new Map(),
@@ -195,15 +236,17 @@ const measurePhase = (
   rotation: number,
   x: number,
   z: number,
-  charge: Measurements['charge'],
+  budget: FootprintBudget,
+  file: string,
 ): PropGeometry => {
-  const out = measurements(charge);
+  const out = measurements(budget, file);
   for (const part of parts) {
     const points = part.vertices.map((p) =>
       add3(canonicalRotatePoint(p, [0, rotation, 0]), [x, 0, z]),
     );
     recordGeometry(out, points, true);
   }
+  for (const plan of out.strips) recordStrips(out, plan);
   return deepFreeze({
     min: out.min,
     max: out.max,
@@ -219,7 +262,7 @@ export const createPropMeasure = (): PropMeasure => {
     CompiledModel,
     { parts: readonly MeasuredPart[]; vertices: number; phases: Map<string, PropGeometry> }
   >();
-  let remaining = 4_194_304;
+  const budget = new FootprintBudget('Structure prop measurement budget exceeded.');
   return (model, { rotation, translation: [x, , z] }, file) => {
     let cached = models.get(model);
     if (!cached) {
@@ -233,17 +276,10 @@ export const createPropMeasure = (): PropMeasure => {
     const key = [rotation, dx, dz].join(',');
     const hit = cached.phases.get(key);
     if (hit) return hit;
-    const charge = (work: number) => {
-      remaining -= work;
-      if (remaining < 0)
-        throw new SourceFailureError([
-          { code: 'source.budget', file, message: 'Structure prop measurement budget exceeded.' },
-        ]);
-    };
     // Reserve transformed vertices before allocation, including empty cases.
     // Non-rectangular projections also reserve their strip work before clipping.
-    charge(1 + cached.vertices);
-    const phase = measurePhase(cached.parts, rotation, dx, dz, charge);
+    budget.charge(file, 1 + cached.vertices);
+    const phase = measurePhase(cached.parts, rotation, dx, dz, budget, file);
     cached.phases.set(key, phase);
     return phase;
   };
@@ -297,10 +333,12 @@ export const buildAssetProfile = (
   geometry: Geometry,
   hooks: HooksDocument | undefined,
 ): AssetProfile => {
-  const out = measurements(() => {});
+  const budget = geometry.kind === 'model' ? geometry.budget : new FootprintBudget();
+  const out = measurements(budget, geometry.file);
   if (geometry.kind === 'model') {
     for (const part of geometry.parts) recordGeometry(out, part.vertices, true);
   } else recordStructure(out, geometry);
+  for (const plan of out.strips) recordStrips(out, plan);
   const bounds: Aabb =
     out.min[0] === Infinity ? { min: [0, 0, 0], max: [0, 0, 0] } : { min: out.min, max: out.max };
   return deepFreeze({
