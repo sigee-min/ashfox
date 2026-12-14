@@ -108,25 +108,6 @@ export const buildCookingStoveBoxes = (
   ]);
 };
 
-export const buildPotRackBoxes = (
-  w16: number,
-  mat: StyleMaterials,
-  drop = 0.75,
-): readonly LocalBoxDraft[] => {
-  const top = Math.max(6.6, drop * 16);
-  return toBoxes([
-    ['chain_l', 2.4, 6.5, 7.4, 3.4, top, 8.6, mat.metal],
-    ['chain_r', w16 - 3.4, 6.5, 7.4, w16 - 2.4, top, 8.6, mat.metal],
-    ['bar_f', 1.4, 5.4, 5.4, w16 - 1.4, 6.5, 6.4, mat.metal],
-    ['bar_b', 1.4, 5.4, 9.6, w16 - 1.4, 6.5, 10.6, mat.metal],
-    ['cross_l', 1.8, 5.4, 5.4, 2.8, 6.5, 10.6, mat.metal],
-    ['cross_r', w16 - 2.8, 5.4, 5.4, w16 - 1.8, 6.5, 10.6, mat.metal],
-    ['pot_a', 3.4, 1.4, 6.0, 6.8, 5.4, 9.4, 'copper_block'],
-    ['pot_b', w16 * 0.5 - 2.0, 0.6, 5.8, w16 * 0.5 + 2.0, 5.4, 9.8, mat.metal],
-    ['ladle', w16 - 5.4, 1.8, 7.2, w16 - 4.0, 5.4, 8.6, 'copper_block'],
-  ]);
-};
-
 export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     [['cradle_l', 'caster'], 1.2, 0, 2.2, 2.4, 9.6, 13.8, mat.metal],
@@ -138,19 +119,6 @@ export const buildWoodpileBoxes = (mat: StyleMaterials): readonly LocalBoxDraft[
     ['log_r2b', 7.2, 3.6, 2.6, 11.2, 6.6, 13.2, mat.darkWood],
     ['log_r3a', 4.8, 6.6, 3.2, 9.2, 9.4, 13.0, mat.wood],
     ['kindling', 10.0, 6.6, 4.2, 13.0, 8.2, 11.8, mat.trim],
-  ]);
-
-export const buildToolRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
-  toBoxes([
-    ['rail_hi', 0.8, 16.0, 14.4, w16 - 0.8, 18.4, 16.0, mat.darkWood],
-    ['rail_lo', 0.8, 8.0, 14.4, w16 - 0.8, 10.2, 16.0, mat.darkWood],
-    ['tongs_a', 2.4, 5.5, 13.2, 3.8, 17.5, 14.4, mat.metal],
-    ['hammer_h', 6.4, 6.5, 13.4, 7.6, 16.5, 14.4, mat.wood],
-    ['hammer_hd', 5.4, 15.2, 12.8, 8.6, 17.4, 14.6, mat.metal],
-    ['poker', 10.6, 4.8, 13.4, 11.8, 17.6, 14.4, mat.metal],
-    ['sword_blade', 12.4, 6.0, 13.2, 13.4, 16.6, 14.2, 'iron_block'],
-    ['sword_guard', 11.4, 15.6, 13.0, 14.4, 16.4, 14.4, 'gold_block'],
-    ['horseshoe', w16 - 4.0, 10.6, 13.2, w16 - 1.6, 13.2, 14.4, mat.metal],
   ]);
 
 export const buildBenchBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>

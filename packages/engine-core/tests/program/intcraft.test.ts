@@ -9,7 +9,7 @@ import type {
   InteriorSubVoxelIR,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import { testStructure } from '../support/interior';
+import { boxProfile, testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import {
   buildInteriorShell,
@@ -234,13 +234,7 @@ const testStairRailOccupancy = (): void => {
 };
 
 const testCraftPropsVignettesAndActivities = (): void => {
-  const craftKinds: readonly InteriorPropKind[] = [
-    'cooking_stove',
-    'pot_rack',
-    'woodpile',
-    'tool_rack',
-    'bench',
-  ];
+  const craftKinds: readonly InteriorPropKind[] = ['cooking_stove', 'woodpile', 'bench'];
   for (const kind of craftKinds) {
     const res = compileInteriorProp(
       { id: `p_${kind}`, kind, at: [2, 1, 2], facing: 'south' },
@@ -298,7 +292,8 @@ const testCraftPropsVignettesAndActivities = (): void => {
       },
       {
         id: 'pr',
-        kind: 'pot_rack',
+        asset_alias: 'rack',
+        profile: { ...boxProfile(2), mount: 'ceiling' },
         at: [2, 4, 1],
         size: [2, 1],
         facing: 'south',

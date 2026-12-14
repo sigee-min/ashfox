@@ -12,8 +12,6 @@ import {
   buildBenchBoxes,
   buildCookingStoveBoxes,
   buildFireplaceBoxes,
-  buildPotRackBoxes,
-  buildToolRackBoxes,
   buildWoodpileBoxes,
 } from './propsCraft';
 import {
@@ -51,7 +49,7 @@ interface PropGeometryVariant {
 
 interface PropDefinition {
   readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
-  readonly fixture?: 'cover' | 'suspended' | 'rack';
+  readonly fixture?: 'cover' | 'suspended';
   readonly fixedDepthB?: number;
 }
 
@@ -132,11 +130,7 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
     fixture: 'suspended',
   }),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
-  pot_rack: geometryProp((c) => topSurface(buildPotRackBoxes(c.w16, c.mat, c.spec.drop_b)), {
-    fixture: 'rack',
-  }),
   woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
-  tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { fixture: 'rack' }),
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 

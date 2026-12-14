@@ -14,6 +14,8 @@ model pot_rack {
     bind bone root to rigging.root;
     geometry {
       bone root {
+        cube chain_l { origin = (-11u, 11u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
+        cube chain_r { origin = (9u, 11u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
         cube beam { origin = (-12u, 9u, -1u); size = (24u, 2u, 2u); surface = skin.oak1; }
         cube worn_steel0 { origin = (-9u, 4u, -1u); size = (2u, 5u, 2u); surface = skin.worn_steel1; }
         cube brass0 { origin = (-11u, 0u, -3u); size = (6u, 4u, 6u); surface = skin.brass1; }

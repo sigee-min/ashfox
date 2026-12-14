@@ -62,9 +62,7 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   pendant: [],
   chandelier: [],
   cooking_stove: ['focal', 'wall_backed', 'perimeter_access', 'station_hook', 'hearth_hooks'],
-  pot_rack: [],
   woodpile: ['casual_floor_jitter'],
-  tool_rack: ['wall_backed'],
   bench: ['fixed_seat', 'casual_floor_jitter'],
 };
 

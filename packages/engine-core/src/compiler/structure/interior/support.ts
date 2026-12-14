@@ -59,7 +59,6 @@ const anchored = new Set([
   'rail',
   'truss',
   'mounted',
-  'rack',
   'recess',
   'suspended',
   'curtain',

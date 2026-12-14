@@ -115,9 +115,7 @@ export type InteriorPropKind =
   | 'pendant'
   | 'chandelier'
   | 'cooking_stove'
-  | 'pot_rack'
   | 'woodpile'
-  | 'tool_rack'
   | 'bench';
 
 export interface PlayableCollider {
@@ -276,7 +274,6 @@ export interface SubVoxelBoxIR {
     | 'trim'
     | 'overhead'
     | 'mounted'
-    | 'rack'
     | 'suspended'
     | 'cover'
     | 'curtain'

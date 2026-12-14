@@ -1,3 +1,5 @@
+import { compileEntries } from '../support/camera';
+import { loadStdLibsCached } from '../support/showcasecache';
 import { fixtureProfile, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
@@ -28,8 +30,9 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   );
 
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
+  const workshop = props.includes('kit.ToolRack');
   const source = `ashfox 1 structure grid {
-    ${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
+    ${workshop ? 'import "std/asset/furniture/workshop" as kit;' : ''}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
     palette { oak = "minecraft:oak_planks";  ${edits.includes('block = slab') ? 'slab = "minecraft:oak_slab[type=bottom]";' : ''} ${edits.includes('block = fence') ? 'fence = "minecraft:oak_fence";' : ''} }
     floor g { y = 0b; height = 6b;
@@ -43,6 +46,14 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
     }
     ${edits}
   }`;
+  if (workshop) {
+    const result = compileEntries(
+      [{ name: 'grid', folder: 'structures', source }],
+      loadStdLibsCached(),
+    );
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    return result.products.find((p) => p.kind === 'structure')!.structure;
+  }
   return compileUnit(parseStructureSource(source, FILE), customModel);
 };
 
@@ -148,7 +159,7 @@ const testMountsAndElevatedSupport = (): void => {
     'platform stage { from = (8, 8); size = (2, 2); height = 0.25b; rug carpet { size = (1, 1); } }',
   );
   assert.ok(hasCell(raisedRug.grid.interiors![0]!.ir.clear_path_cells, 8, 8));
-  const blocking = compile('tool_rack rack { at = (2, 1, 7); facing = east; }');
+  const blocking = compile('place rack { asset = kit.ToolRack; at = (2, 1, 7); facing = east; }');
   assert.ok(!hasCell(blocking.grid.interiors![0]!.ir.clear_path_cells, 2, 7));
 };
 
@@ -206,6 +217,11 @@ const mountCell = (
   room: NonNullable<ReturnType<typeof compile>['grid']['interiors']>[number],
   id: string,
 ) => {
+  const mount = room.custom_mounts.find((m) => m.id === id);
+  if (mount) {
+    const collider = mount.colliders[0]!;
+    return [Math.floor(collider.from[0]), Math.floor(collider.from[2])];
+  }
   const box = room.ir.boxes.find((b) => b.id.startsWith(id + ':'));
   assert.ok(box, id);
   return [Math.floor(box.from_16[0] / 16), Math.floor(box.from_16[2] / 16)];
@@ -216,14 +232,14 @@ const testMountedBodyOccupancy = (): void => {
     .interiors![0]!;
   assert.notDeepEqual(mountCell(pendants, 'first'), mountCell(pendants, 'second'));
   const walls = compile(`
-    tool_rack lower { at = (2, 2, 7); facing = east; }
-    tool_rack upper { at = (2, 4, 7); facing = east; }
-    tool_rack overlap { at = (2, 4, 7); facing = east; }
+    place lower { asset = kit.ToolRack; at = (2, 2, 7); facing = east; }
+    place upper { asset = kit.ToolRack; at = (2, 4, 7); facing = east; }
+    place overlap { asset = kit.ToolRack; at = (2, 4, 7); facing = east; }
   `).grid.interiors![0]!;
   assert.deepEqual(mountCell(walls, 'lower'), mountCell(walls, 'upper'));
   assert.notDeepEqual(mountCell(walls, 'upper'), mountCell(walls, 'overlap'));
   const stove = 'cooking_stove stove { at = (2, 1, 7); facing = east; }';
-  const rack = 'tool_rack rack { at = (2, 2.75, 7); facing = east; }';
+  const rack = 'place rack { asset = kit.ToolRack; at = (2, 2.75, 7); facing = east; }';
   for (const props of [`${stove} ${rack}`, `${rack} ${stove}`]) {
     const tall = compile(props).grid.interiors![0]!;
     assert.notDeepEqual(mountCell(tall, 'stove'), mountCell(tall, 'rack'));
@@ -231,12 +247,20 @@ const testMountedBodyOccupancy = (): void => {
 };
 
 const testWallContact = (): void => {
-  const rack = (y: number) => `tool_rack rack { at = (2, ${y}, 7); facing = east; }`;
+  const rack = (y: number) =>
+    `place rack { asset = kit.ToolRack; at = (2, ${y}, 7); facing = east; }`;
   const cut = 'carve { from = (1b, 2b, 7b); to = (1b, 5b, 7b); }';
   const slab = cut + ' set { at = (1b, 2b, 7b); block = slab; }';
   assert.ok(compile(rack(2.75)).grid.interiors![0]!.ir.boxes.length);
   assert.throws(() => compile(rack(2.75), 'rect', slab), /prop rack conflicts with real grid/);
-  assert.throws(() => compile(rack(2.25), 'rect', slab), /prop rack conflicts with real grid/);
+  // Placement now anchors the measured bottom. The old rack's lowest part
+  // started 4.8/16 above its origin, so its 2.25 case cleared the slab.
+  for (const y of [2.25 + 4.8 / 16, 2.5])
+    assert.throws(() => compile(rack(y), 'rect', slab), /prop rack conflicts with real grid/);
+  assert.equal(
+    compile(rack(2.25), 'rect', slab).grid.interiors![0]!.custom_mounts[0]!.colliders[0]!.from[1],
+    2.25,
+  );
   assert.ok(compile(rack(2), 'rect', slab).grid.interiors![0]!.ir.boxes.length);
   assert.throws(() => compile(rack(2.75), 'rect', cut), /prop rack conflicts with real grid/);
   const fence = cut + ' set { at = (1b, 3b, 7b); block = fence; }';

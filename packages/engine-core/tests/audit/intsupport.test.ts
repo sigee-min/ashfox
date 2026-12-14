@@ -196,7 +196,6 @@ const testSupportedAndExemptFixturesPass = (): void => {
     'table t { on = center; size = (3, 2); } story tavern_meal { on = t; }',
     'pendant p { on = center; }',
     'chandelier c { on = center; }',
-    'pot_rack r { on = center; }',
     'wall_shelf s { at = (5, 3, 2); facing = south; }',
     'display_case d { on = center; }',
     'alcove a { kind = cryo_pod; wall = east; width = 3; height = 3; y_offset = 1b; }',

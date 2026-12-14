@@ -238,6 +238,8 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
     'mount',
     'painting',
     'custom_prop',
+    'pot_rack',
+    'tool_rack',
     'loom',
     'washstand',
     'anvil',
@@ -264,9 +266,7 @@ type CraftCase = readonly [InteriorPropKind, string, number, number, boolean?];
 
 const CRAFT_CASES: readonly CraftCase[] = [
   ['cooking_stove', 'hearth_base', 15, 15.2],
-  ['pot_rack', 'chain_l', 9, 12, true],
   ['woodpile', 'cradle_l', 9, 9.4],
-  ['tool_rack', 'rail_hi', 9, 18.4, true],
   ['bench', 'leg_l', 5, 8.6],
 ];
 

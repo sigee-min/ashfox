@@ -169,7 +169,7 @@ const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void =
   for (const box of subVoxelIR.boxes) {
     if (
       !box.lightSource ||
-      (box.fixture && !['suspended', 'mounted', 'detail', 'story', 'rack'].includes(box.fixture))
+      (box.fixture && !['suspended', 'mounted', 'detail', 'story'].includes(box.fixture))
     )
       continue;
     const lx =

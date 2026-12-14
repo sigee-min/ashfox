@@ -14,6 +14,7 @@ model tool_rack {
     bind bone root to rigging.root;
     geometry {
       bone root {
+        cube brace { origin = (-12u, 5u, 0u); size = (24u, 1u, 1u); surface = skin.spruce1; }
         cube board { origin = (-12u, 6u, 0u); size = (24u, 5u, 2u); surface = skin.oak1; }
         cube rail { origin = (-12u, 7u, -1u); size = (24u, 1u, 1u); surface = skin.spruce1; }
         cube birch0 { origin = (-8u, 0u, -2u); size = (1u, 10u, 1u); surface = skin.birch1; }

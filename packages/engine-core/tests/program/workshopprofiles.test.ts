@@ -11,24 +11,20 @@ const furniture = [
   ['LinenBasket', 9, 12, 'wash'],
   ['SpiceShelf', 8, 7, 'cook'],
   ['QuenchTrough', 8, 11, 'quench'],
+  ['PotRack', 9, 16, 'cook'],
+  ['ToolRack', 9, 12, 'craft'],
   ['Anvil', 8, 15, 'forge'],
 ] as const;
 const compile = (direction: 'north' | 'east', raised?: string) => {
   const placements = furniture.map(([name], index) => {
     const x = 4 + 5 * (index % 4),
-      z = 5 + 6 * Math.floor(index / 4);
+      z = 4 + 5 * Math.floor(index / 4);
     const anchor =
-      name === 'SpiceShelf'
-        ? 'against = wall;'
-        : 'at = (' +
-          x +
-          ',' +
-          (name === raised ? 3 : 1) +
-          ',' +
-          z +
-          '); facing = ' +
-          direction +
-          ';';
+      name === 'PotRack'
+        ? ''
+        : name === 'SpiceShelf' || name === 'ToolRack'
+          ? 'against = wall;'
+          : `at = (${x},${name === raised ? 3 : 1},${z}); facing = ${direction};`;
     return 'place item_' + index + ' { asset = kit.' + name + '; ' + anchor + ' }';
   });
   const result = compileEntries(
@@ -80,7 +76,16 @@ for (const direction of ['north', 'east'] as const) {
       name,
     );
     assert.equal(mount.colliders[0]!.to[1] - mount.colliders[0]!.from[1], height / 16, name);
-    if (name === 'SpiceShelf') {
+    if (name === 'PotRack') {
+      assert.equal(mount.mount_on, 'ceiling');
+      const tops = Object.values(model.scene.nodes).flatMap((node) =>
+        node.kind === 'cube' && node.bounds ? [node.bounds.to[1] + mount.at_16[1]] : [],
+      );
+      assert.equal(tops.filter((y) => y === room.input.bounds_to[1] * 16).length, 2);
+      assert.equal(room.audit.metrics.floating_block_count, 0);
+      continue;
+    }
+    if (name === 'SpiceShelf' || name === 'ToolRack') {
       assert.equal(mount.mount_on, 'wall');
       continue;
     }
