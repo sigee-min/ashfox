@@ -1,12 +1,16 @@
 import * as THREE from 'three';
-import type { WorldAmbientPreset, WorldAmbientPresetMap } from '../../spec/ambient';
+import type { WorldAmbientPreset } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WetnessController, WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
 import { createWorldParticleBudget, type WorldParticleBudget } from './worldParticles';
-import type { AshfoxWorldWeatherController, AshfoxWorldWeatherStats } from './worldTypes';
+import type {
+  AshfoxWorldStateMeta,
+  AshfoxWorldWeatherController,
+  AshfoxWorldWeatherStats,
+} from './worldTypes';
 import {
   WEATHER_OCCLUSION_RES,
   WEATHER_OCCLUSION_SPAN_M,
@@ -18,7 +22,7 @@ export interface AshfoxWorldWeatherOptions {
   readonly quality?: LookQualityTier;
   readonly wetness: WetnessController;
   readonly particleBudget?: WorldParticleBudget;
-  readonly presets?: WorldAmbientPresetMap;
+  readonly worldState?: AshfoxWorldStateMeta;
   readonly heightRange?: readonly [number, number];
   readonly queryColumnHeight?: WeatherOcclusionHeightQuery;
   readonly occlusionResolution?: number;
@@ -108,7 +112,6 @@ function createWeatherLayer(
   capacity: number,
   shared: WeatherUniforms,
   mode: number,
-  renderOrder: number,
 ): WeatherLayer {
   const { shaders } = threeAdapter();
   const geometry = createWeatherGeometry(capacity);
@@ -143,7 +146,7 @@ function createWeatherLayer(
   mesh.name = name;
   mesh.frustumCulled = false;
   mesh.visible = false;
-  mesh.renderOrder = renderOrder;
+  mesh.renderOrder = 6;
   mesh.userData.ashfoxCastShadow = false;
   mesh.raycast = () => {};
   return { geometry, material, mesh, capacity: Math.max(1, capacity) };
@@ -220,7 +223,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private readonly wetness: WetnessController;
   private readonly budget: WorldParticleBudget;
   private readonly unsubscribeBudget: () => void;
-  private readonly presets: WorldAmbientPresetMap | undefined;
+  private readonly effects: Partial<Record<'rain' | 'snow' | 'splash', WorldAmbientPreset>> = {};
   private readonly shared: WeatherUniforms;
   private readonly localScratch = new THREE.Vector3();
   private readonly invGroupScratch = new THREE.Matrix4();
@@ -242,7 +245,15 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     this.wetness = options.wetness;
-    this.presets = options.presets;
+    const state = options.worldState;
+    if (state?.life?.ambientPresets) {
+      const presets = state.life.ambientPresets;
+      for (const { precipKind, precipPreset } of state.weatherPresets) {
+        if (precipKind && precipKind !== 'none' && precipPreset)
+          this.effects[precipKind] = presets[precipPreset];
+      }
+      this.effects.splash = presets.splash;
+    }
     this.group = new THREE.Group();
     this.group.name = 'ashfoxWorldWeather';
     parent.add(this.group);
@@ -278,10 +289,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     if (this.disposed || this.budget.tier === this.tier) return;
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
-    if (!this.tierSpec.weatherSplashes && this.splashLayer) {
-      this.splashLayer.geometry.instanceCount = 0;
-      this.splashLayer.mesh.visible = false;
-    }
+    if (!this.tierSpec.weatherSplashes) this.hideLayer(this.splashLayer);
     if (this.activeKind !== 'none' && this.activeIntensity > INTENSITY_EPS) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }
@@ -432,7 +440,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private ensureLayers(needSplash: boolean): void {
     const maxP = this.budget.weatherMax;
     if (!this.precipLayer) {
-      this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', maxP, this.shared, 0, 6);
+      this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', maxP, this.shared, 0);
       this.group.add(this.precipLayer.mesh);
     } else {
       ensureLayerCapacity(this.precipLayer, maxP);
@@ -440,14 +448,8 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     if (!needSplash) return;
     const splashCap = Math.min(SPLASH_MAX_COUNT, Math.max(1, Math.floor(maxP * SPLASH_SHARE)));
     if (!this.splashLayer) {
-      this.splashLayer = createWeatherLayer(
-        'ashfoxWorldWeather_splash',
-        splashCap,
-        this.shared,
-        2,
-        6,
-      );
-      applySplashPreset(this.splashLayer.material, this.presets?.splash);
+      this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splash', splashCap, this.shared, 2);
+      applySplashPreset(this.splashLayer.material, this.effects.splash);
       this.group.add(this.splashLayer.mesh);
     } else {
       ensureLayerCapacity(this.splashLayer, splashCap);
@@ -469,15 +471,13 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     const precipCount = Math.max(1, total - splashCount);
     this.ensureLayers(splashCount > 0);
     if (this.appliedKind !== kind) {
-      const preset = kind === 'rain' ? this.presets?.rain : this.presets?.snow;
-      applyPrecipPreset(this.precipLayer!.material, kind, preset);
+      applyPrecipPreset(this.precipLayer!.material, kind, this.effects[kind]);
       this.appliedKind = kind;
     }
     this.precipLayer!.material.uniforms.uIntensity!.value = intensity;
     this.precipLayer!.geometry.instanceCount = precipCount;
     this.precipLayer!.mesh.visible = precipCount > 0;
     this.visibleParticles = precipCount;
-    let draws = precipCount > 0 ? 1 : 0;
     const showSplash = splashCount > 0 && Boolean(this.splashLayer);
     if (this.splashLayer) {
       this.splashLayer.material.uniforms.uIntensity!.value = showSplash ? intensity : 0;
@@ -485,7 +485,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       this.splashLayer.mesh.visible = showSplash;
     }
     this.visibleSplashes = showSplash ? splashCount : 0;
-    this.drawCalls = draws + (showSplash ? 1 : 0);
+    this.drawCalls = showSplash ? 2 : 1;
   }
 }
 

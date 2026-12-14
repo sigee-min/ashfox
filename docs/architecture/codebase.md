@@ -349,6 +349,11 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   Settlement entry links require a walkable anchor. Explicit ferry segments can cross open water.
   The compiler and Three.js share precipitation kinds and light fixture and enclosure types through
   `packages/library/sdk/spec/wetness.ts` and `packages/library/sdk/spec/lightFixtures.ts`.
+  In `std/core/vfx/ambient`, `WeatherRules` binds `rain` and `snowstorm` to volume presets.
+  Each compiled `worldState.weatherPresets` row uses `precipKind` for motion and `precipPreset`
+  to select an entry in `worldState.life.ambientPresets` for appearance. Dry rows carry
+  `null`. Binding rain to `firefly` uses its tint while retaining rain streaks and splashes.
+  Rebuild the world and SDK together when changing these bindings.
   Call `worldLightFixtures.register('harbor_signal', 8)` through engine-core before compiling
   a profile with `buildUrbanNightLight` and generating SDKs. Each ID has one positive finite weight.
   Pass `true` as the third registration argument to enable a Three.js halo independently

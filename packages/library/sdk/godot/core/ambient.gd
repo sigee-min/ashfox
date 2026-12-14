@@ -1,4 +1,5 @@
 	var _vfx_presets: Dictionary
+	var _weather_effects := {}
 	var _vfx_bins := {}
 	var _vfx_streams := []
 	var _vfx_layouts := {}
@@ -49,6 +50,13 @@
 
 	func _index_ambient(life: Dictionary, rows: Array) -> void:
 		_vfx_presets = life.get("ambientPresets", {})
+		var state: Dictionary = manifest.get("worldState", {})
+		for w in state.get("weatherPresets", []):
+			var id = w.get("precipPreset")
+			if id != null and _vfx_presets.has(id):
+				_weather_effects[w.precipKind] = _vfx_presets[id]
+		if _vfx_presets.has("splash"):
+			_weather_effects["splash"] = _vfx_presets["splash"]
 		_vfx_quad.size = Vector2(2, 2)
 		if rows.is_empty():
 			return

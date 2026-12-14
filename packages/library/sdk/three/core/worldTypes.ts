@@ -1,3 +1,4 @@
+import type { WorldWeatherEffect } from '../../spec/ambient';
 import type { ResolvedCamera } from '../../spec/camera';
 import type { WorldLightFixture, WorldLightEnclosure } from '../../spec/lightFixtures';
 import type { WorldStagePolicy } from '../../spec/timeStages';
@@ -139,7 +140,7 @@ export interface AshfoxWorldWeatherController {
   dispose(): void;
 }
 
-export interface AshfoxWorldWeatherPreset {
+export interface AshfoxWorldWeatherPreset extends WorldWeatherEffect {
   readonly preset: string;
   readonly climates: readonly string[];
   readonly fogMultiplier: number;

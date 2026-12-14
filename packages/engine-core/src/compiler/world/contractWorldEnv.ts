@@ -2,6 +2,7 @@ import type {
   WorldLightFixture,
   WorldLightEnclosure,
 } from '../../../../library/sdk/spec/lightFixtures';
+import type { WorldWeatherEffect } from '../../../../library/sdk/spec/ambient';
 import type { WorldPrecipKind } from '../../../../library/sdk/spec/wetness';
 import { ROAD_TILE_ROLES } from '../../../../library/sdk/spec/roadSurfaces';
 import type { WorldStagePolicy } from '../../../../../packages/library/sdk/spec/timeStages';
@@ -58,7 +59,7 @@ export interface WorldLivingState extends WorldStagePolicy {
   /** Time stage the authored atmosphere anchors; runtimes start here. */
   readonly defaultStage: WorldTimeStage;
   readonly timeStages: readonly WorldTimeStageSpec[];
-  readonly weatherPresets: readonly WorldWeatherPresetSpec[];
+  readonly weatherPresets: readonly (WorldWeatherPresetSpec & WorldWeatherEffect)[];
   readonly interiorLights?: readonly WorldNightLight[];
   readonly nightLights: readonly WorldNightLight[];
   readonly subterraneanLights?: readonly WorldNightLight[];

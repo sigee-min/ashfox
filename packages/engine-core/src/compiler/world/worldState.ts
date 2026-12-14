@@ -202,10 +202,13 @@ const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
   return seen;
 };
 
-const weatherPresetsForClimates = (present: ReadonlySet<string>) =>
-  Object.values(WORLD_WEATHER_PRESETS).filter((preset) =>
-    preset.climates.some((climate) => present.has(climate)),
-  );
+const weatherPresetsForClimates = (present: ReadonlySet<string>, ambient: ResolvedWorldAmbient) =>
+  Object.values(WORLD_WEATHER_PRESETS)
+    .filter((preset) => preset.climates.some((climate) => present.has(climate)))
+    .map((w) => ({
+      ...w,
+      precipPreset: w.precipKind === 'none' ? null : ambient.weatherRules[w.preset],
+    }));
 
 interface WorldAmbienceFeatures {
   readonly rivers: readonly WorldRiver[];
@@ -238,7 +241,7 @@ export const compileLivingWorldState = (
 ): LivingWorldResult => {
   const { settlements, heightfield } = walk;
   const present = presentClimates(heightfield.climates);
-  const weatherPresets = weatherPresetsForClimates(present);
+  const weatherPresets = weatherPresetsForClimates(present, ambient);
   const { buildingsBySettlement, interiorLights, sunlitRooms } = collectStructureLighting(
     settlements,
     structures,

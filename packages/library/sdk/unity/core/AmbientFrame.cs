@@ -48,16 +48,18 @@
             }
             if (points.Count > 0) _points = new AmbientTree(points, 0, points.Count);
             if (volumes.Count > 0) _volumes = new AmbientTree(volumes, 0, volumes.Count);
-            void Weather(string id, int mode)
+            void Weather(string kind, string id, int mode)
             {
                 var rule = life.ambientPresets.Resolve(id);
                 if (rule.preset == null || rule.preset.lifetime <= 0) return;
-                _precipitation.Add(id, (sources.Count, AmbientRow.Bucket(rule.preset)));
-                sources.Add(new ParticleSource(rule, default, id, mode));
+                _precipitation.Add(kind, (sources.Count, AmbientRow.Bucket(rule.preset)));
+                sources.Add(new ParticleSource(rule, default, kind, mode));
             }
-            Weather("rain", 1);
-            Weather("snow", 2);
-            Weather("splash", 3);
+            if (weather != null)
+                foreach (var w in weather)
+                    if (!string.IsNullOrEmpty(w.precipPreset))
+                        Weather(w.precipKind, w.precipPreset, w.precipKind == "rain" ? 1 : 2);
+            Weather("splash", "splash", 3);
             _particleSources = sources.ToArray();
         }
 

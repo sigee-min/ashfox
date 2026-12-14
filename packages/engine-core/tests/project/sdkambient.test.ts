@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { buildGodotWire } from '../../src/sdk/godot/worldWire';
 import { AMBIENT_PRESET_RULES } from '../../../../packages/library/sdk/spec/ambient';
-import { ALL_STD_PRESETS } from '../support/worldparticles';
+import * as THREE from 'three';
+import { WetnessController } from '../../../../packages/library/sdk/spec/wetness';
+import { createWorldWeatherController } from '../../../../packages/library/sdk/three/adapters/v185';
+import { parseWorldSource, WorldInputError } from '../../src/project/world';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { compileWithStdLook, testWorldAmbient } from '../support/look';
+import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
 import { rainGrid } from '../support/nativewire/godotrain';
 import { godotAmbient } from '../support/nativewire/godotambient';
 import { generateRuntimeSdk } from '../../src';
@@ -9,6 +16,76 @@ import { generateRuntimeSdk } from '../../src';
 const gdRuntime = generateRuntimeSdk('godot', []).find(
   (f) => f.fileName === 'ashfox_runtime.gd',
 )!.content;
+const file = 'weather.ashfox';
+const resolveWeather = (rule: string) =>
+  testWorldAmbient(
+    file,
+    new Map([
+      [
+        STD_AMBIENT_PATH,
+        STD_AMBIENT_SOURCE.replace('rain: string = "rain";', rule).replace('#e8ff7a', '#cc1188'),
+      ],
+    ]),
+  );
+for (const rule of [
+  'clear: string = "firefly";',
+  'rain: string = "chimney_smoke";',
+  'rain: string = "unknown";',
+]) {
+  assert.throws(
+    () => resolveWeather(rule),
+    (error) => {
+      assert.ok(error instanceof WorldInputError);
+      const start = STD_AMBIENT_SOURCE.indexOf('rain: string = "rain";') + rule.indexOf('"');
+      assert.equal(error.diagnostics[0]?.location?.span?.start.offset, start);
+      return true;
+    },
+  );
+}
+
+const terrain = parseWorldSource(
+  `ashfox 1
+world weather_test {
+  terrain { size = 128u; chunk_size = 64u; seed = 43; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
+  region mainland { landform = continent; at = (0, 0); radius = 58; elevation = 32; climate = temperate; blend = 12; }
+}`,
+  file,
+);
+for (const effect of ['rain', 'firefly'] as const) {
+  const ambient = resolveWeather(`rain: string = "${effect}";`);
+  const world = compileWithStdLook(terrain, { file, structures: new Map() }, ambient);
+  const manifest = JSON.parse(buildWorldManifestJson(world, [], false, []));
+  readWorldManifest(manifest);
+  const state: typeof world.worldState = manifest.worldState;
+  const { life, weatherPresets } = state;
+  assert.equal(weatherPresets.find((w) => w.preset === 'rain')?.precipPreset, effect);
+  assert.equal(weatherPresets.find((w) => w.preset === 'clear')?.precipPreset, null);
+  assert.ok(life?.ambientPresets?.splash);
+  const expected = effect === 'rain' ? ALL_STD_PRESETS.rain!.colorStart : '#cc1188';
+  assert.equal(life.ambientPresets[effect]?.colorStart, expected);
+  assert.equal(Boolean(life.ambientPresets.rain), effect === 'rain');
+  const gd = godotAmbient(gdRuntime, life, 'rain', 16384, 96, weatherPresets);
+  assert.equal(gd.error, '');
+  assert.equal(gd.weatherEffects.rain?.colorStart, expected);
+  const wetness = new WetnessController();
+  wetness.setWetness({ rainIntensity: 1 });
+  const controller = createWorldWeatherController(new THREE.Group(), {
+    wetness,
+    worldState: state,
+  });
+  controller.update(0.016, 'noon');
+  const mesh = controller.group.children[0];
+  assert.ok(mesh instanceof THREE.Mesh && mesh.material instanceof THREE.ShaderMaterial);
+  assert.equal(mesh.material.uniforms.uMode.value, 0);
+  assert.equal(mesh.material.uniforms.uColor.value.getHexString(), expected.slice(1));
+  controller.dispose();
+  assert.equal(controller.group.children.length, 0);
+}
+assert.match(
+  gdRuntime,
+  /var p: Dictionary = _weather_effects\[kind\][\s\S]*?Color\(p.colorStart\).srgb_to_linear\(\)[\s\S]*?_set_particle_param\(mat, "tint", color\)/,
+);
+
 const box = {
   preset: 'firefly',
   shape: 'box',

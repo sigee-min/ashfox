@@ -112,13 +112,14 @@ export const compileWithStdLook = (
     structures: new Map(),
     file: `${unit.id}.ashfox`,
   },
+  ambient = testWorldAmbient(inputs.file),
 ): WorldProduct =>
   compileWorld(unit, {
     ...inputs,
     surfaces: testSurfaces,
     models: inputs.models ?? testPropModels(),
     ...testWorldContext(unit, inputs.file),
-    ambient: testWorldAmbient(inputs.file),
+    ambient,
     water: testWorldWater(inputs.file),
     ambience: testWorldAmbience(inputs.file),
   });
