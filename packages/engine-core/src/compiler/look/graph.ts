@@ -32,6 +32,13 @@ const parseModule = (
   } catch (error) {
     if (error instanceof SourceFailureError && !(error instanceof WorldInputError)) {
       const d = error.diagnostics[0]!;
+      if (
+        d.location?.span &&
+        d.code === 'design.invalid-declaration' &&
+        d.expected &&
+        d.actual !== undefined
+      )
+        return failWorld(file, d.location.span, d.expected.type, d.actual);
       if (d.location?.span)
         return failWorld(file, d.location.span, 'valid look module source', d.message);
     }

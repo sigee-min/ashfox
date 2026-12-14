@@ -273,8 +273,10 @@ const indexParentSolids = (
     if (node.kind !== 'cube' && node.kind !== 'taper' && node.kind !== 'wedge') continue;
     const parentId = state.parentFor(record);
     if (parentId === null) continue;
-    // Face patches use the first authored solid on the parent.
-    if (!solids.has(parentId)) solids.set(parentId, { node, bounds: null });
+    // Prefer a sculpted profile over box details, retaining authored order within each group.
+    const current = solids.get(parentId);
+    if (!current || (current.node.kind === 'cube' && node.kind !== 'cube'))
+      solids.set(parentId, { node, bounds: null });
   }
   return solids;
 };

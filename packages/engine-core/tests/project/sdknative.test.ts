@@ -5,7 +5,6 @@ import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { godotSchedule, godotParticleBudget } from '../support/nativewire/godot';
 import { generateRuntimeSdk } from '../../src';
 const ASSET_IDS = ['creature.goblin', 'sfx.fire_loop'];
-
 const fileOf = (target: 'unity' | 'godot', name: string): string => {
   const file = generateRuntimeSdk(target, ASSET_IDS).find((f) => f.fileName === name);
   assert.ok(file, `missing ${name}`);
@@ -19,9 +18,7 @@ const bodyOf = (src: string, signature: string): string => {
   const end = src.indexOf('\n\n', start);
   return src.slice(start, end < 0 ? undefined : end);
 };
-
 const count = (src: string, needle: string): number => src.split(needle).length - 1;
-
 const csRuntime = fileOf('unity', 'AshfoxRuntime.cs');
 const csActor = fileOf('unity', 'AshfoxAssetActor.cs');
 const gdRuntime = fileOf('godot', 'ashfox_runtime.gd');
@@ -492,4 +489,7 @@ assert.match(gdRuntime, /RenderingServer.call_on_render_thread\(_free_resources\
 assert.match(gdRuntime, /_invalidate_columns\(cx, cz\)\s+_chunks.erase/);
 assert.match(gdRuntime, /_invalidate_columns\(cx, cz\)\s+_chunks\[key\] =/);
 assert.match(gdRuntime, /_snow_target \+ \(_snow - _snow_target\) \* exp/);
-assert.match(gdRuntime, /_wet_target_rain = precip if kind == "rain" else 0.0/);
+const weather = gdBody('set_weather');
+assert.match(weather, /_wet_target_rain = float\(response\.get\("wetness", 0\.0\)\)/);
+assert.match(weather, /_drops_target = precip if kind == "rain" else 0\.0/);
+assert.doesNotMatch(weather, /_wet_target_rain = precip/);

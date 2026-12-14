@@ -1,5 +1,5 @@
 import { createDeclarationImports, declFailure } from '@ashfox/internal-contracts';
-import { readTypedDesign } from './designReader';
+import { readTypedDesign as readDesign } from './designReader';
 import { freeze } from '../../../immutable';
 import { choices, rootDiagnostics, compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
 import { sourceSpan } from '../../source/lexer';
@@ -205,7 +205,7 @@ export const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
     qualifier,
     name,
     typeRef: typeRef?.value ?? null,
-    typedDesign: kindTok.value === 'design' && typeRef ? readTypedDesign(s, typeRef, block) : null,
+    typedDesign: kindTok.value === 'design' && typeRef ? readDesign(s, typeRef, block, name) : null,
     implementsRef,
     forRef,
     block,

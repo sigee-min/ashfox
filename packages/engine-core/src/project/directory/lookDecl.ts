@@ -1,4 +1,4 @@
-import { isLookHex } from '../../../../../packages/library/sdk/spec/lookWire';
+import { normalizeLookColor, opaqueLookColor } from '../world/lookColor';
 import { type LookPresetId } from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,
@@ -173,12 +173,10 @@ const splitLookSubBlocks = (
 };
 
 const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
-  const expected = 'opaque #RRGGBB or #RRGGBBFF color';
+  const expected = opaqueLookColor;
   if (expr.kind !== 'color' && expr.kind !== 'string')
     return fail(file, expr.span, expected, expr.kind);
-  const hex = expr.value.toLowerCase();
-  const rgb = hex.length === 9 && hex.endsWith('ff') ? hex.slice(0, 7) : hex;
-  return isLookHex(rgb) ? rgb : fail(file, expr.span, expected, expr.value);
+  return normalizeLookColor(expr.value) ?? fail(file, expr.span, expected, expr.value);
 };
 
 const readLookIdent = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {

@@ -159,7 +159,7 @@ export const modelPreviewSchema: DeclSchema = Object.freeze({
 });
 const assertNonempty = (key: string, value: unknown, file: string, span?: SourceSpan): void => {
   if (typeof value !== 'string' || !value.length)
-    failDecl(file, `Preview field ${key} must be nonempty string`, span);
+    failDecl(file, `Invalid ${key} preview field, expected a nonempty string`, span);
 };
 
 /** Model tokens retain exact decimal inputs until the schema accepts them. */
@@ -423,6 +423,7 @@ export const validateSinglePreview = (
   raw: RawDeclaredPreview,
   seen: Set<string>,
   file: string,
+  resolveLook?: (id: string) => unknown,
 ): DeclaredPreviewSpec => {
   if (!/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(raw.name)) {
     failDecl(file, `Invalid preview name "${raw.name}"`);
@@ -439,6 +440,7 @@ export const validateSinglePreview = (
       Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
     }
   }
+  if (out.look) resolveLook?.(out.look);
   const captureFailure = validateCapturePreview(kind, out.kind === 'gif', out);
   if (captureFailure) {
     failDecl(file, captureFailure.message, previewSpan(raw, captureFailure.field));

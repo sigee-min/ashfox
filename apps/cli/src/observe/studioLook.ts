@@ -1,19 +1,28 @@
 import { loadBundledStdLibrary } from '@ashfox/asset-build';
 import { virtualLibrarySpecifierFromPath } from '@ashfox/engine-core/exports/std';
-import { resolveLook } from '../../../../packages/engine-core/src/compiler/look/resolve';
-import type { LookPresetId, ResolvedLook } from '../../../../packages/library/sdk/spec/look';
+import { standardPath } from '../../../../packages/engine-core/src/project/stdlib/defaults';
+import { createCameraResolver } from '../../../../packages/engine-core/src/compiler/camera/resolve';
+import { createPresetLookResolver } from '../../../../packages/engine-core/src/compiler/look/resolve';
+import type { ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import {
   RENDER_QUALITY,
   type StudioView,
   type ViewOptions,
 } from '@ashfox/render-core/observation/contract';
 
-export const presetLook = (id: LookPresetId): ResolvedLook => {
-  const library = loadBundledStdLibrary();
-  return resolveLook(id, 'preview.ashfox', (path) => {
-    const spec = virtualLibrarySpecifierFromPath(path);
-    return spec ? library.get(spec) : undefined;
-  }).look;
+const readStandard = (path: string) => {
+  const spec = virtualLibrarySpecifierFromPath(path);
+  return spec ? loadBundledStdLibrary().get(spec) : undefined;
+};
+
+export const presetLook = createPresetLookResolver('preview.ashfox', readStandard);
+
+export const validateStudioPresets = (look?: string, camera?: string) => {
+  if (look) presetLook(look);
+  if (camera) {
+    const file = standardPath(readStandard, 'camera');
+    createCameraResolver(readStandard(file), file).resolve('model', 0, { preset: camera });
+  }
 };
 
 export const captureStudio = (v: ViewOptions, asset: ResolvedLook): StudioView['studio'] => {

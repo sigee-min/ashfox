@@ -1,3 +1,6 @@
+import { createPresetLookResolver } from '../../src/compiler/look/resolve';
+import { STD_LOOK_LIBRARY } from '../support/look';
+import { virtualLibrarySpecifierFromPath } from '../../src/project/stdlib/resolve';
 import assert from 'node:assert/strict';
 import {
   MODEL_BUILD_PREVIEW_CONTRACT,
@@ -7,8 +10,17 @@ import {
 } from '../../src';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 
+const resolveLook = createPresetLookResolver('hero.ashfox', (path) =>
+  STD_LOOK_LIBRARY.get(virtualLibrarySpecifierFromPath(path) ?? ''),
+);
 const modelPreview = (properties: Record<string, unknown>) =>
-  validateSinglePreview('model', { name: 'build_replay', properties }, new Set(), 'hero.ashfox');
+  validateSinglePreview(
+    'model',
+    { name: 'build_replay', properties },
+    new Set(),
+    'hero.ashfox',
+    resolveLook,
+  );
 
 // 1. Model mode = "build" SSOT positive cases: declaration and validator agree.
 const defaultBuild = modelPreview({ kind: 'gif', mode: 'build' });

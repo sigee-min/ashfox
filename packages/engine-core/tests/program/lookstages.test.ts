@@ -18,7 +18,7 @@ import {
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
-import { testWorldLook } from '../support/look';
+import { expressionFields, testWorldLook } from '../support/look';
 
 const world = parseWorldSource(
   `ashfox 1
@@ -30,12 +30,15 @@ world prism {
 }`,
   'entry.ashfox',
 );
-const source = fs
-  .readFileSync(
-    path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(lookSpec)),
-    'utf8',
-  )
-  .replace('export design SunlitVoxel', 'export design PrismVeil');
+const source = expressionFields(
+  fs
+    .readFileSync(
+      path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(lookSpec)),
+      'utf8',
+    )
+    .replaceAll(' : look_preset', '')
+    .replace('export design SunlitVoxel', 'export design PrismVeil'),
+);
 const resolveAnchor = (name: string) =>
   testWorldLook(
     world,

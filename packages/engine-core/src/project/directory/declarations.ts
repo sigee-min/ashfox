@@ -219,12 +219,13 @@ export const validateAssetDeclarations = (
   rawOutputs: readonly RawDeclaredOutput[],
   rawPreviews: readonly RawDeclaredPreview[],
   file: string,
+  resolveLook?: (id: string) => unknown,
 ): AssetDeclarations => {
   const seenOutputs = new Set<string>();
   const outputs = rawOutputs.map((entry) => validateSingleOutput(kind, entry, seenOutputs, file));
   const seenPreviews = new Set<string>();
   const previews = rawPreviews.map((entry) =>
-    validateSinglePreview(kind, entry, seenPreviews, file),
+    validateSinglePreview(kind, entry, seenPreviews, file, resolveLook),
   );
   return Object.freeze({
     outputs: Object.freeze(outputs.length > 0 ? outputs : defaultOutputsForKind(kind)),

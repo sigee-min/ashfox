@@ -1,3 +1,5 @@
+import { failDecl } from '../../project/directory/declTokens';
+import { SourceFailureError } from '../../project/source/failure';
 import { standardSpecifier } from '../../project/stdlib/defaults';
 import {
   type LookPresetId,
@@ -137,8 +139,14 @@ export const createPresetLookResolver = (
   return (id: LookPresetId): ResolvedLook => {
     const cached = presets.get(id);
     if (cached) return cached;
-    const look = deepFreeze(resolveLook(id, entryPath, readSource, reader).look);
-    presets.set(id, look);
-    return look;
+    try {
+      const look = deepFreeze(resolveLook(id, entryPath, readSource, reader).look);
+      presets.set(id, look);
+      return look;
+    } catch (error) {
+      if (error instanceof SourceFailureError && error.diagnostics[0]?.file === entryPath)
+        failDecl(entryPath, `Invalid look "${id}": ${error.message}`);
+      throw error;
+    }
   };
 };

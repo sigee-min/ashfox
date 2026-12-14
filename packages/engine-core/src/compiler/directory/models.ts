@@ -8,7 +8,7 @@ import { previewCamera, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createLookDesignReader } from '../look/design';
-import { resolveLook } from '../look/resolve';
+import { resolveLook, createPresetLookResolver } from '../look/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
   validateAssetDeclarations,
@@ -258,8 +258,9 @@ const pushModelProducts = (
     const { look } = resolveLook(result.look, sourcePath, inputs.readLook, inputs.readLookDesign);
     const resolver = previewCamera(resources, sources, sourcePath, result);
     const views = resolveCameraViews(resolver, 'model', look, result.previews, sourcePath);
+    const preset = createPresetLookResolver(sourcePath, inputs.readLook);
     const declarations = attachPreviewCameras(
-      validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
+      validateAssetDeclarations('model', result.outputs, result.previews, sourcePath, preset),
       views,
     );
     output.products.push(

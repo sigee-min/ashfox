@@ -1,9 +1,7 @@
 import type { RecordModuleCache } from '../../project/stdlib/records';
-import type { FieldType } from '@ashfox/internal-contracts';
+import { readLookFields } from '../../project/program/syntax/lookFields';
 import type { LookRgb8, LookAnchorStage } from '../../../../../packages/library/sdk/spec/look';
 import type { RecordEntry } from '../../project/stdlib/records';
-import { readDeclaration } from '@ashfox/internal-contracts';
-import { presetSchemas } from '../../project/world/presetSchema';
 import { resolveImportPath } from '../../project/stdlib/resolve';
 import { evaluateLookGraph, type LookDesignFail, type ReadSource } from './graph';
 import { failWorld } from '../../project/world/parseSpec';
@@ -84,46 +82,29 @@ const selectLookDesign = (
   };
 };
 
-function expectedField(name: string, type: FieldType, unit?: string) {
-  if (type.kind !== 'number') return name + ' ' + type.kind;
-  if (unit && unit !== 'plain' && unit !== type.unit) return name + ' unit ' + type.unit;
-  if (type.min !== undefined)
-    return (
-      name +
-      (type.max === undefined ? ' >= ' + type.min : ' in [' + type.min + ', ' + type.max + ']')
-    );
-  return name + ' finite number';
-}
-
 function evaluatedLook(graph: Graph, file: string, id: string, fail: LookDesignFail) {
   const fields = graph.designs.get(id)!;
   const entries = Array.from(fields, ([key, expr]) => ({
     key,
     span: expr.span,
     value:
-      key === 'anchor_stage' && expr.kind === 'string' ? { ...expr, kind: 'path' as const } : expr,
+      key === 'anchor_stage' && expr.kind === 'string'
+        ? { ...expr, kind: 'path' as const, segments: [expr.value] }
+        : expr,
   }));
   const span = entries[0]?.span ?? {
     start: { offset: 0, line: 1, column: 1 },
     end: { offset: 0, line: 1, column: 1 },
   };
-  const result = readDeclaration(
-    'look_preset',
-    { entries, span },
-    { schemas: presetSchemas, imports: new Set<string>() },
-  );
+  const result = readLookFields(id, entries, span);
   const diagnostic = result.diagnostics[0];
   if (diagnostic) {
     const key = diagnostic.actual?.replace(/^missing /, '');
     if (key && diagnostic.actual === 'missing ' + key) return fail(id + '.' + key, 'missing');
-    const entry = entries.find((e) => e.span.start.offset === diagnostic.span.start.offset);
-    const schema: Record<string, { type: FieldType }> = presetSchemas.look_preset.fields;
-    const field = entry && schema[entry.key];
-    const unit = entry?.value.kind === 'number' ? entry.value.unit : undefined;
     return failWorld(
       file,
       diagnostic.span,
-      field && entry ? expectedField(id + '.' + entry.key, field.type, unit) : diagnostic.message,
+      diagnostic.expected?.type ?? diagnostic.message,
       diagnostic.actual ?? 'invalid look',
     );
   }
