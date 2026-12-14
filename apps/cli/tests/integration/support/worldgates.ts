@@ -212,7 +212,7 @@ const DISTRICT_GATE: CaptureGate = {
   world: 'district',
   day: 'plaza_day',
   night: 'plaza_night',
-  resident: 'resident_millbank_lot_workshop',
+  resident: 'resident_millbank_lot_2',
   sameFraming: true,
 };
 

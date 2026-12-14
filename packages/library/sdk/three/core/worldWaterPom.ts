@@ -326,7 +326,7 @@ const TERRAIN_ATLAS_SLOTS = ['map', 'roughnessMap', 'metalnessMap', 'normalMap']
 function disposeDuplicateAtlasTextures(
   std: THREE.MeshStandardMaterial,
   worldRoot: THREE.Object3D | null,
-  protectedTexs: ReadonlySet<THREE.Texture>,
+  protectedResources: ReadonlySet<unknown>,
 ): void {
   if (!worldRoot) return;
   const owners = (worldRoot.userData as { __ashfoxArrOwners?: Map<string, THREE.Texture> })
@@ -336,7 +336,7 @@ function disposeDuplicateAtlasTextures(
   const ownerBase = findOwnerBaseTex(owners);
   for (const slot of TERRAIN_ATLAS_SLOTS) {
     const tex = std[slot];
-    if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedTexs.has(tex)) continue;
+    if (!tex || !tex.isTexture || ownerSet.has(tex) || protectedResources.has(tex)) continue;
     if (slot === 'map') {
       const nextMap = retainMapWithUvTransform(tex, ownerBase);
       if (nextMap) std.map = nextMap;
@@ -345,7 +345,7 @@ function disposeDuplicateAtlasTextures(
     }
     const img = tex.image as { close?: () => void } | undefined;
     if (!ownerBase || tex.source !== ownerBase.source) {
-      if (typeof img?.close === 'function') img.close();
+      if (!protectedResources.has(img)) img?.close?.();
       tex.dispose();
     }
     if (slot === 'map' && !ownerBase) std.map = null;
@@ -356,7 +356,7 @@ function bindWorldMaterialPom(
   mat: THREE.Material,
   worldRoot: THREE.Object3D | null,
   options: BindWorldPomOptions | undefined,
-  protectedTexs: ReadonlySet<THREE.Texture>,
+  protectedResources: ReadonlySet<unknown>,
 ): THREE.Material {
   const std = mat as THREE.MeshStandardMaterial;
   if (!std.isMeshStandardMaterial || std.name === 'world_water' || std.name === 'world_horizon') {
@@ -373,7 +373,7 @@ function bindWorldMaterialPom(
       ASHFOX_SCATTER_COLS: meta.cols,
       ASHFOX_SCATTER_ROWS: meta.rows,
     };
-  disposeDuplicateAtlasTextures(physical, worldRoot, protectedTexs);
+  disposeDuplicateAtlasTextures(physical, worldRoot, protectedResources);
   const ud = physical.userData as Record<string, unknown>;
   const program = bindPomTier(worldRoot, physical, Boolean(bundle.ormh), options);
   ud.__ashfoxTerrainArr = bundle.base;
@@ -389,7 +389,7 @@ interface TerrainMaterialUses {
   readonly terrain: Set<THREE.Material>;
   readonly meshes: Set<THREE.Mesh>;
   readonly excluded: Set<THREE.Material>;
-  readonly protectedTextures: Set<THREE.Texture>;
+  readonly protectedResources: Set<unknown>;
 }
 
 function applyReplacements(
@@ -412,14 +412,14 @@ function applyReplacements(
   for (const mat of replacements.keys()) if (!uses.excluded.has(mat)) mat.dispose();
 }
 
-function collectProtectedTextures(mat: THREE.Material, textures: Set<THREE.Texture>): void {
+function collectProtectedTextures(mat: THREE.Material, textures: Set<unknown>): void {
   const std = mat as THREE.MeshStandardMaterial;
   for (const slot of TERRAIN_ATLAS_SLOTS) {
     const texture = std[slot];
-    if (texture?.isTexture) textures.add(texture);
+    if (texture?.isTexture) textures.add(texture).add(texture.image);
   }
   const extraNormal = (mat.userData as { __ashfoxNormalTex?: THREE.Texture }).__ashfoxNormalTex;
-  if (extraNormal?.isTexture) textures.add(extraNormal);
+  if (extraNormal?.isTexture) textures.add(extraNormal).add(extraNormal.image);
 }
 
 function collectMaterialUse(
@@ -431,7 +431,7 @@ function collectMaterialUse(
   const surface = atlasSurface(mat);
   const isTerrain =
     !surface && Boolean((mat.userData as { ashfoxTerrainArray?: unknown }).ashfoxTerrainArray);
-  if (excluded || !isTerrain) collectProtectedTextures(mat, uses.protectedTextures);
+  if (excluded || !isTerrain) collectProtectedTextures(mat, uses.protectedResources);
   if (excluded) {
     uses.excluded.add(mat);
     return;
@@ -454,7 +454,7 @@ function collectTerrainMaterialUses(root: THREE.Object3D): TerrainMaterialUses {
     terrain: new Set(),
     meshes: new Set(),
     excluded: new Set(),
-    protectedTextures: new Set(),
+    protectedResources: new Set(),
   };
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
@@ -485,7 +485,7 @@ export function bindWorldRootPom(
     bindWorldAtlas(target, root, worldRoot, options);
   }
   for (const mat of uses.terrain) {
-    const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedTextures);
+    const physical = bindWorldMaterialPom(mat, worldRoot, options, uses.protectedResources);
     if (physical !== mat) replacements.set(mat, physical);
   }
   applyReplacements(uses, replacements);
