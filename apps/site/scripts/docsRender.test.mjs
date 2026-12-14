@@ -143,7 +143,9 @@ try {
   }
 
   const entityEnglish = [
-    '# Guide & reference',
+    '```sh\n# Example comment\n```',
+    '*Guide* &amp; `` reference `<id>` ``\n============================',
+    '# Later',
     '## Authoring conventions & hygiene',
     '### *"Quotes"* and **\'apostrophes\'** with `element <id>`',
     '## Models&nbsp;and textures',
@@ -155,13 +157,13 @@ try {
     '#### &',
   ].join('\n\n');
   const linkMarkdown = [
-    '# Links',
+    '## Links',
     '[Jump](README.md#Authoring%20conventions%20%26%20hygiene)',
     '[Code](README.md#%22Quotes%22%20and%20%27apostrophes%27%20with%20element%20%3Cid%3E)',
     '[Models](README.md#Models%20and%20textures)',
   ].join('\n\n');
   const entityKorean = entityEnglish
-    .replace('# Guide & reference', '# 안내 & 참조')
+    .replace('*Guide* &amp; `` reference `<id>` ``', '*안내* &amp; `` 참조 `<id>` ``')
     .replace('Authoring conventions & hygiene', '작성 규칙 & 위생')
     .replace('*"Quotes"* and **\'apostrophes\'** with', '*"인용"* 및 **\'따옴표\'**')
     .replace('Models&nbsp;and textures', '모델&nbsp;및 텍스처');
@@ -184,7 +186,7 @@ try {
     writeFile(path.join(fixture, 'README.md'), entityEnglish),
     writeFile(path.join(translationRoot, 'README.md'), entityKorean),
     writeFile(path.join(fixture, 'links.md'), linkMarkdown),
-    writeFile(path.join(translationRoot, 'links.md'), linkMarkdown.replace('# Links', '# 링크')),
+    writeFile(path.join(translationRoot, 'links.md'), linkMarkdown.replace('## Links', '## 링크')),
     writeFile(
       path.join(translationRoot, 'revisions.json'),
       JSON.stringify({
@@ -238,7 +240,10 @@ try {
     assets,
   });
   for (const document of entityDocuments) {
-    const expectedAnchors = ['guide-reference', ...entityToc.map((item) => item.id)];
+    const english = document.contentLanguage === 'en';
+    const title = english ? 'Guide & reference `<id>`' : '안내 & 참조 `<id>`';
+    assert.equal(document.title, title);
+    const expectedAnchors = ['guide-reference-id', 'later', ...entityToc.map((item) => item.id)];
     assert.deepEqual(
       [...document.html.matchAll(/<h[1-4] id="([^"]+)"/g)].map((match) => match[1]),
       expectedAnchors,
@@ -248,11 +253,11 @@ try {
         candidate.relativePath === 'links.md' &&
         candidate.contentLanguage === document.contentLanguage,
     );
+    assert.equal(linkDocument.title, 'links');
     for (const { id } of entityToc.slice(0, 3)) {
       assert.ok(linkDocument.html.includes(`href="${document.route}#${id}"`));
     }
-    const modelsHeading =
-      document.contentLanguage === 'en' ? 'Models&nbsp;and textures' : '모델&nbsp;및 텍스처';
+    const modelsHeading = english ? 'Models&nbsp;and textures' : '모델&nbsp;및 텍스처';
     assert.ok(document.html.includes(`<h2 id="models-and-textures">${modelsHeading}</h2>`));
     const rendered = renderDocumentationPage({
       assets,
@@ -263,17 +268,16 @@ try {
     const tocLinks = [
       ...rendered.matchAll(/<a class="toc-level-\d" href="#([^"]+)">([^<]+)<\/a>/g),
     ];
-    const [first, second] =
-      document.contentLanguage === 'en'
-        ? [
-            'Authoring conventions &amp; hygiene',
-            '&quot;Quotes&quot; and &#39;apostrophes&#39; with element &lt;id&gt;',
-          ]
-        : ['작성 규칙 &amp; 위생', '&quot;인용&quot; 및 &#39;따옴표&#39; element &lt;id&gt;'];
+    const [first, second] = english
+      ? [
+          'Authoring conventions &amp; hygiene',
+          '&quot;Quotes&quot; and &#39;apostrophes&#39; with element &lt;id&gt;',
+        ]
+      : ['작성 규칙 &amp; 위생', '&quot;인용&quot; 및 &#39;따옴표&#39; element &lt;id&gt;'];
     const expectedLinks = [
       first,
       second,
-      document.contentLanguage === 'en' ? 'Models\u00a0and textures' : '모델\u00a0및 텍스처',
+      english ? 'Models\u00a0and textures' : '모델\u00a0및 텍스처',
       'Named &amp; decimal &amp; hex &amp; &quot;text&quot; &#39;word&#39;',
       'More ≂̸ and &amp;foo; &#39; &#39; &amp;nbsp',
       'Numeric A 가 😀 � � � € €',
@@ -287,8 +291,10 @@ try {
     );
     const searchPath = assets.docsSearch[document.locale.code].slice(1);
     const search = JSON.parse(await readFile(path.join(fixture, searchPath), 'utf8'));
+    const searchPage = search.find((page) => page.route === document.route);
+    assert.equal(searchPage.title, title);
     assert.deepEqual(
-      search.find((page) => page.route === document.route).headings,
+      searchPage.headings,
       document.toc.map((item) => item.text),
     );
   }
