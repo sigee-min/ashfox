@@ -1,14 +1,13 @@
+import type { interiorKinds } from '../../../../../library/sdk/language/interior';
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
 import type { FloorPatternStyle, InteriorVolumeAst } from '../../../project/structure/interiorDef';
 
 export type VolumeAnchor =
   'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
-export type RailingStyle = 'none' | 'timber' | 'iron' | 'glass' | 'shoji' | 'cable';
-export type TrussStyle = 'a_frame' | 'king_post' | 'steel_web';
-export type AlcoveKind =
-  'fireplace' | 'altar' | 'display' | 'bunk' | 'cryo_pod' | 'shrine' | 'tokonoma';
-export type PartitionStyle =
-  'colonnade' | 'sliding_shoji' | 'fusuma' | 'glass_wall' | 'booth' | 'screen';
+export type RailingStyle = (typeof interiorKinds.railing)[number];
+export type TrussStyle = (typeof interiorKinds.truss)[number];
+export type AlcoveKind = (typeof interiorKinds.alcove)[number];
+export type PartitionStyle = (typeof interiorKinds.partition)[number];
 
 type PlatformEdgePlan = Readonly<{ step: CardinalFacing; rail: CardinalFacing }>;
 export const PARTITION_FRAME = Symbol('partition-frame');

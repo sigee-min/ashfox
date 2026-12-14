@@ -1,11 +1,7 @@
+import type { DeclSchema } from '@ashfox/internal-contracts';
+import { enumField, bindFields } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxExpr, AshfoxUnit } from '../program/syntax/blockAst';
-import {
-  assertClosedChoice,
-  assertClosedProps,
-  assertSimpleAssign,
-  createDomainFail,
-  decodeSignedNumber,
-} from '../program/syntax/blockLowering';
+import { createDomainFail, decodeSignedNumber } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 import {
   WORLD_BRIDGE_STYLES,
@@ -76,39 +72,18 @@ const FACING_DEG: Readonly<Record<string, number>> = {
   west: 270,
 };
 
-interface BlockPropMap {
-  readonly exprs: Map<string, AshfoxExpr>;
-  readonly spans: Map<string, SourceSpan>;
-}
-
-export const recordWorldProp = (
-  exprs: Map<string, AshfoxExpr>,
-  spans: Map<string, SourceSpan>,
-  stmt: Extract<AshfoxBlock['statements'][number], { kind: 'assign' }>,
-  file: string,
-): void => {
-  assertSimpleAssign(stmt, file, failWorld, 'key = value;');
-  if (exprs.has(stmt.path)) {
-    failWorld(file, stmt.span, `unique property "${stmt.path}"`, stmt.path);
-  }
-  exprs.set(stmt.path, stmt.value);
-  spans.set(stmt.path, stmt.span);
-};
-
-export const collectWorldProps = (
+export const readWorldBlock = (
   block: AshfoxBlock,
   file: string,
-  allowed: ReadonlySet<string>,
-): BlockPropMap => {
+  schema: DeclSchema,
+  child?: Parameters<typeof bindFields>[4],
+) => {
   const exprs = new Map<string, AshfoxExpr>();
   const spans = new Map<string, SourceSpan>();
-  for (const stmt of block.statements) {
-    if (stmt.kind !== 'assign') {
-      return failWorld(file, stmt.span, 'property assignment', stmt.kind);
-    }
-    recordWorldProp(exprs, spans, stmt, file);
+  for (const stmt of bindFields(schema, block, file, failWorld, child)) {
+    exprs.set(stmt.path, stmt.value);
+    spans.set(stmt.path, stmt.span);
   }
-  assertClosedProps(exprs.keys(), allowed, block.span, (k) => spans.get(k)!, file, failWorld);
   return { exprs, spans };
 };
 
@@ -195,7 +170,7 @@ export const readOffsetVec3 = (
 
 export const readFacingDeg = (expr: AshfoxExpr, file: string): number => {
   if (expr.kind === 'path' || expr.kind === 'string') {
-    const key = assertClosedChoice(
+    const key = enumField(
       expr.value,
       ['north', 'south', 'east', 'west'] as const,
       file,
@@ -222,7 +197,7 @@ export const readSlopeLimit = (expr: AshfoxExpr, file: string): number => {
 };
 
 export const readLandform = (expr: AshfoxExpr, file: string): WorldLandform =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'landform kind'),
     WORLD_LANDFORMS,
     file,
@@ -232,7 +207,7 @@ export const readLandform = (expr: AshfoxExpr, file: string): WorldLandform =>
   );
 
 export const readTerrainEdge = (expr: AshfoxExpr, file: string): WorldTerrainEdge =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'terrain edge'),
     WORLD_TERRAIN_EDGES,
     file,
@@ -242,7 +217,7 @@ export const readTerrainEdge = (expr: AshfoxExpr, file: string): WorldTerrainEdg
   );
 
 export const readClimate = (expr: AshfoxExpr, file: string): WorldClimate =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'climate kind'),
     WORLD_CLIMATES,
     file,
@@ -252,7 +227,7 @@ export const readClimate = (expr: AshfoxExpr, file: string): WorldClimate =>
   );
 
 export const readSurface = (expr: AshfoxExpr, file: string): WorldRoadSurface =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'road surface'),
     WORLD_ROAD_SURFACES,
     file,
@@ -262,7 +237,7 @@ export const readSurface = (expr: AshfoxExpr, file: string): WorldRoadSurface =>
   );
 
 export const readRouteKind = (expr: AshfoxExpr, file: string): WorldRouteKind =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'route kind'),
     WORLD_ROUTE_KINDS,
     file,
@@ -287,7 +262,7 @@ export const readWaypointList = (expr: AshfoxExpr, file: string): readonly World
 export const readBiomeList = (expr: AshfoxExpr, file: string): readonly WorldScatterBiome[] => {
   const items = expr.kind === 'list' ? expr.elements : [expr];
   return items.map((el) =>
-    assertClosedChoice(
+    enumField(
       readIdent(el, file, 'scatter biome'),
       WORLD_SCATTER_BIOMES,
       file,
@@ -306,7 +281,7 @@ export const readClimateList = (expr: AshfoxExpr, file: string): readonly WorldC
 export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldScatterAvoid[] => {
   const items = expr.kind === 'list' ? expr.elements : [expr];
   return items.map((el) =>
-    assertClosedChoice(
+    enumField(
       readIdent(el, file, 'avoid target'),
       WORLD_SCATTER_AVOIDS,
       file,
@@ -318,7 +293,7 @@ export const readAvoidList = (expr: AshfoxExpr, file: string): readonly WorldSca
 };
 
 export const readCaveProfile = (expr: AshfoxExpr, file: string): WorldCaveProfile =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'cave profile'),
     WORLD_CAVE_PROFILES,
     file,
@@ -328,7 +303,7 @@ export const readCaveProfile = (expr: AshfoxExpr, file: string): WorldCaveProfil
   );
 
 export const readCaveLighting = (expr: AshfoxExpr, file: string): WorldCaveLighting =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'cave lighting'),
     WORLD_CAVE_LIGHTINGS,
     file,
@@ -338,7 +313,7 @@ export const readCaveLighting = (expr: AshfoxExpr, file: string): WorldCaveLight
   );
 
 export const readChamberPillars = (expr: AshfoxExpr, file: string): WorldChamberPillars =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'chamber pillars'),
     WORLD_CHAMBER_PILLARS,
     file,
@@ -363,7 +338,7 @@ export const readPositiveVec3 = (
 };
 
 export const readBridgeStyle = (expr: AshfoxExpr, file: string): WorldBridgeStyle =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'bridge style'),
     WORLD_BRIDGE_STYLES,
     file,
@@ -373,7 +348,7 @@ export const readBridgeStyle = (expr: AshfoxExpr, file: string): WorldBridgeStyl
   );
 
 export const readVillagePlan = (expr: AshfoxExpr, file: string): WorldVillagePlan =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'village plan'),
     WORLD_VILLAGE_PLANS,
     file,
@@ -383,7 +358,7 @@ export const readVillagePlan = (expr: AshfoxExpr, file: string): WorldVillagePla
   );
 
 export const readVillageCenter = (expr: AshfoxExpr, file: string): WorldVillageCenter =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'village center'),
     WORLD_VILLAGE_CENTERS,
     file,
@@ -393,7 +368,7 @@ export const readVillageCenter = (expr: AshfoxExpr, file: string): WorldVillageC
   );
 
 export const readVillageDressing = (expr: AshfoxExpr, file: string): WorldVillageDressing =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'village dressing'),
     WORLD_VILLAGE_DRESSINGS,
     file,
@@ -403,7 +378,7 @@ export const readVillageDressing = (expr: AshfoxExpr, file: string): WorldVillag
   );
 
 export const readSettlementTier = (expr: AshfoxExpr, file: string): WorldSettlementTier =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'settlement tier'),
     WORLD_SETTLEMENT_TIERS,
     file,
@@ -413,7 +388,7 @@ export const readSettlementTier = (expr: AshfoxExpr, file: string): WorldSettlem
   );
 
 export const readSettlementPalette = (expr: AshfoxExpr, file: string): WorldSettlementPalette =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'settlement palette'),
     WORLD_SETTLEMENT_PALETTES,
     file,
@@ -442,7 +417,7 @@ const readDistrict = (el: AshfoxExpr, file: string): readonly [string, WorldDist
   const behavior = el.elements[1]!;
   return [
     name,
-    assertClosedChoice(
+    enumField(
       readIdent(behavior, file),
       behaviors,
       file,

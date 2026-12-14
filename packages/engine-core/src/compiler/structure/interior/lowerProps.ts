@@ -10,7 +10,6 @@ import { PLEATED_DRAPERY_KINDS } from '../../../project/structure/interiorItems'
 import type { StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorDraperyKind,
   type InteriorDraperySpec,
   type InteriorDraperyTarget,
   type InteriorOpeningSpan,
@@ -203,7 +202,7 @@ const expandOpeningDrapery = (
     const [offX, offZ] = [dx * 9.5, dz * 9.5];
     return {
       id: `${d.id}_${i}`,
-      kind: d.kind as InteriorDraperyKind,
+      kind: d.kind,
       on_target: d.on_target as InteriorDraperyTarget,
       from_16: [op.from[0] * u + offX, (op.to[1] + 1) * u, op.from[2] * u + offZ],
       to_16: [(op.to[0] + 1) * u + offX, op.from[1] * u, (op.to[2] + 1) * u + offZ],
@@ -255,7 +254,7 @@ export const expandDraperyForRoom = (
     return [
       {
         id: d.id,
-        kind: d.kind as InteriorDraperyKind,
+        kind: d.kind,
         on_target: d.on_target as InteriorDraperyTarget,
         from_16: d.from_16,
         to_16: d.to_16,
@@ -270,7 +269,7 @@ export const expandDraperyForRoom = (
   return [
     {
       id: d.id,
-      kind: d.kind as InteriorDraperyKind,
+      kind: d.kind,
       on_target: d.on_target as InteriorDraperyTarget,
       from_16: span.from_16,
       to_16: span.to_16,

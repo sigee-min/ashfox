@@ -1,5 +1,7 @@
+import { enumField } from '../program/syntax/domainFields';
+import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
+
 import type { SourceSpan } from '../source/contract';
 import { WORLD_LANDMARK_KINDS, type WorldLandmarkKind, type WorldLandmarkSpec } from './contract';
 import {
@@ -12,7 +14,7 @@ import {
 } from './zone/contract';
 import { splitBlockSubBlocks } from './parseExtra';
 import {
-  collectWorldProps,
+  readWorldBlock,
   failWorld,
   readCoord2Or3,
   readIdent,
@@ -20,13 +22,7 @@ import {
   readPositiveNum,
   readWorldHeight,
   readVec2,
-  recordWorldProp,
 } from './parseSpec';
-
-const LANDMARK_KEYS = new Set(['kind', 'at', 'elevation', 'visibility_from']);
-const ZONE_KEYS = new Set(['kind', 'bounds', 'danger', 'patrol_routes']);
-const ENCOUNTER_KEYS = new Set(['cooldown', 'max_active']);
-const ENTRY_KEYS = new Set(['weight', 'count', 'time', 'crowd']);
 
 const LANDMARK_HEIGHTS: Readonly<Record<WorldLandmarkKind, number>> = {
   spire_ruin: 24,
@@ -38,9 +34,9 @@ const LANDMARK_HEIGHTS: Readonly<Record<WorldLandmarkKind, number>> = {
 
 export const parseLandmarkBlock = (stmt: AshfoxNamedBlock, file: string): WorldLandmarkSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'landmark <name>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, LANDMARK_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.landmark);
   const kind: WorldLandmarkKind = exprs.has('kind')
-    ? assertClosedChoice(
+    ? enumField(
         readIdent(exprs.get('kind')!, file, 'landmark kind'),
         WORLD_LANDMARK_KINDS,
         file,
@@ -87,12 +83,12 @@ const readEncounterCount = (
 
 const parseEncounterEntry = (stmt: AshfoxNamedBlock, file: string): WorldEncounterEntrySpec => {
   const model = stmt.name ?? failWorld(file, stmt.span, 'entry <model>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, ENTRY_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.entry);
   const weight = exprs.has('weight') ? readPositiveNum(exprs.get('weight')!, file, 'weight') : 1;
   const [countMin, countMax] = readEncounterCount(exprs.get('count'), file);
   const timeExpr = exprs.get('time');
   const time: WorldEncounterTime = timeExpr
-    ? assertClosedChoice(
+    ? enumField(
         readIdent(timeExpr, file, 'encounter time'),
         WORLD_ENCOUNTER_TIMES,
         file,
@@ -108,26 +104,14 @@ const parseEncounterEntry = (stmt: AshfoxNamedBlock, file: string): WorldEncount
 };
 
 const parseEncounterBlock = (block: AshfoxBlock, file: string): WorldEncounterSpec => {
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
   const entries: WorldEncounterEntrySpec[] = [];
-  for (const child of block.statements) {
-    if (child.kind === 'assign') {
-      recordWorldProp(exprs, spans, child, file);
-    } else if (child.kind === 'named-block' && child.blockKind === 'entry') {
+  const { exprs } = readWorldBlock(block, file, worldFields.encounter, (child) => {
+    if (child.kind === 'named-block' && child.blockKind === 'entry') {
       entries.push(parseEncounterEntry(child, file));
     } else {
       failWorld(file, child.span, 'encounter property or entry <model>', child.kind);
     }
-  }
-  assertClosedProps(
-    exprs.keys(),
-    ENCOUNTER_KEYS,
-    block.span,
-    (k) => spans.get(k)!,
-    file,
-    failWorld,
-  );
+  });
   const cooldown = exprs.has('cooldown')
     ? readPositiveNum(exprs.get('cooldown')!, file, 'encounter cooldown')
     : 30;
@@ -186,7 +170,7 @@ const readPatrolRoutes = (
 
 export const parseZoneBlock = (stmt: AshfoxNamedBlock, file: string): WorldZoneSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'zone <name>', 'anonymous');
-  const { exprs, subs } = splitBlockSubBlocks(stmt.block, ZONE_KEYS, ['encounter'], file);
+  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.zone, file);
   const kind = exprs.has('kind') ? readIdent(exprs.get('kind')!, file, 'zone kind') : 'wild';
   const danger = exprs.has('danger')
     ? readNum(exprs.get('danger')!, file)

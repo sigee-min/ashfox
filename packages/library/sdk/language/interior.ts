@@ -1,0 +1,25 @@
+export const interiorKinds = {
+  alcove: ['fireplace', 'altar', 'display', 'bunk', 'cryo_pod', 'shrine', 'tokonoma'],
+  railing: ['none', 'timber', 'iron', 'glass', 'shoji', 'cable'],
+  truss: ['a_frame', 'king_post', 'steel_web'],
+  partition: ['colonnade', 'sliding_shoji', 'fusuma', 'glass_wall', 'booth', 'screen'],
+  drapery: [
+    'curtains',
+    'noren',
+    'trailing_vine',
+    'tapestry',
+    'banner',
+    'chains',
+    'cables',
+    'pipes',
+  ],
+  story: [
+    'tavern_meal',
+    'tea_ceremony',
+    'scholar_study',
+    'modern_workspace',
+    'scifi_diagnostics',
+    'hearth_prep',
+    'alchemy_brew',
+  ],
+} as const;

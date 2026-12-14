@@ -1,5 +1,7 @@
+import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
+import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
-import { assertClosedChoice } from '../program/syntax/blockLowering';
+
 import type { SourceSpan } from '../source/contract';
 import {
   asBool,
@@ -9,9 +11,8 @@ import {
   asNum,
   asOptStr,
   asStr,
-  assertAllowedAttrs,
   failAst,
-  readAssignEntry,
+  attributes,
   type AttrEntry,
 } from './grammar';
 import { MAX_STRUCTURE_DIM, type IntVec2 } from './contract';
@@ -23,6 +24,25 @@ import {
   type InteriorPropAst,
   type MountSurface,
 } from './interiorDef';
+export const propFields = blockSchema(
+  'prop',
+  [],
+  [
+    'at',
+    'size',
+    'length',
+    'facing',
+    'style',
+    'seats',
+    'auto_join',
+    'rotation_deg',
+    'organic_jitter',
+    'mount_on',
+    'asset',
+    'drop',
+    'on',
+  ],
+);
 
 const ANCHORS = new Set<string>([
   'north',
@@ -83,22 +103,6 @@ export const PROP_KINDS = new Set<string>([
   'painting',
 ]);
 
-const PROP_ALLOWED_KEYS = new Set([
-  'at',
-  'size',
-  'length',
-  'facing',
-  'style',
-  'seats',
-  'auto_join',
-  'rotation_deg',
-  'organic_jitter',
-  'mount_on',
-  'asset',
-  'drop',
-  'on',
-]);
-
 export const nextId = (seq: { count: number }, prefix: string, name: string | null): string => {
   seq.count += 1;
   return name ?? `${prefix}_${seq.count}`;
@@ -140,20 +144,14 @@ export const asAnchorList = (
   );
 };
 
-export const splitInteriorBlock = (block: AshfoxBlock, file: string) => {
-  const attrs: Record<string, AttrEntry> = {};
+export const splitInteriorBlock = (block: AshfoxBlock, file: string, schema: DeclSchema) => {
   const nested: (AshfoxNamedBlock | AshfoxBareStmt)[] = [];
-  for (const stmt of block.statements) {
-    if (stmt.kind === 'assign') {
-      if (Object.hasOwn(attrs, stmt.path))
-        failAst(file, stmt.span, `unique attribute ${stmt.path}`, stmt.path);
-      attrs[stmt.path] = readAssignEntry(stmt, file);
-    } else if (stmt.kind === 'named-block' || stmt.kind === 'bare') nested.push(stmt);
+  const attrs = attributes(block, file, schema, (stmt) => {
+    if (stmt.kind === 'named-block' || stmt.kind === 'bare') nested.push(stmt);
     else failAst(file, stmt.span, 'property or nested block', stmt.kind);
-  }
+  });
   return { attrs, nested };
 };
-
 const readBoundedInt = (
   file: string,
   span: SourceSpan,
@@ -234,7 +232,7 @@ const readPropMetaAttrs = (
   } = {};
   if (attrs.style) {
     const styleRaw = asStr(file, span, attrs.style, 'style');
-    out.style_override = assertClosedChoice(
+    out.style_override = enumField(
       styleRaw,
       STYLE_DNA_ARCHES,
       file,
@@ -247,7 +245,7 @@ const readPropMetaAttrs = (
   if (assetAlias) out.asset_alias = assetAlias;
   if (attrs.mount_on) {
     const mountRaw = asStr(file, span, attrs.mount_on, 'mount_on');
-    out.mount_on = assertClosedChoice(
+    out.mount_on = enumField(
       mountRaw,
       MOUNT_SURFACES,
       file,
@@ -270,7 +268,6 @@ export const parsePropFromParts = (
   span: SourceSpan,
   seq: { count: number },
 ): InteriorPropAst => {
-  assertAllowedAttrs(file, span, attrs, PROP_ALLOWED_KEYS);
   return {
     id: nextId(seq, kind, name),
     kind,

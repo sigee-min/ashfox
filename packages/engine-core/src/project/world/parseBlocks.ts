@@ -1,6 +1,7 @@
+import { worldFields } from '../../../../library/sdk/language/world';
+import { splitBlockSubBlocks } from './parseExtra';
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedProps } from '../program/syntax/blockLowering';
-import type { SourceSpan } from '../source/contract';
+
 import type {
   WorldErosionSpec,
   WorldHydrologySpec,
@@ -9,35 +10,20 @@ import type {
 } from './contract';
 import { WORLD_MAX_TERRAIN_COLUMNS } from './limits';
 import {
-  collectWorldProps,
+  readWorldBlock,
   failWorld,
   readBool,
   readNum,
   readPositiveNum,
   readTerrainEdge,
   readWorldHeight,
-  recordWorldProp,
 } from './parseSpec';
 import { assertTerrainMeshBudget, assertTerrainSize } from './terrainBudget';
-
-const TERRAIN_KEYS = new Set([
-  'size',
-  'chunk_size',
-  'streaming',
-  'sea_level',
-  'ocean_floor',
-  'seed',
-  'chunk_quads',
-  'edge',
-]);
 
 /** Parsed terrain block before world-level edge fallback resolution. */
 export interface ParsedTerrainBlock extends Omit<WorldTerrainSpec, 'edge'> {
   readonly edge?: WorldTerrainEdge;
 }
-
-const EROSION_KEYS = new Set(['hydraulic', 'thermal']);
-const HYDROLOGY_KEYS = new Set(['rivers', 'lakes']);
 
 const readNonNegFactor = (
   exprs: Map<string, AshfoxExpr>,
@@ -55,7 +41,7 @@ const readNonNegFactor = (
 
 const parseErosionBlock = (block: AshfoxBlock | null, file: string): WorldErosionSpec => {
   if (!block) return { hydraulic: 0.5, thermal: 0.35 };
-  const { exprs } = collectWorldProps(block, file, EROSION_KEYS);
+  const { exprs } = readWorldBlock(block, file, worldFields.erosion);
   return {
     hydraulic: readNonNegFactor(exprs, 'hydraulic', 0.5, file),
     thermal: readNonNegFactor(exprs, 'thermal', 0.35, file),
@@ -64,7 +50,7 @@ const parseErosionBlock = (block: AshfoxBlock | null, file: string): WorldErosio
 
 const parseHydrologyBlock = (block: AshfoxBlock | null, file: string): WorldHydrologySpec => {
   if (!block) return { rivers: 4, lakes: 1 };
-  const { exprs } = collectWorldProps(block, file, HYDROLOGY_KEYS);
+  const { exprs } = readWorldBlock(block, file, worldFields.hydrology);
   return {
     rivers: readNonNegFactor(exprs, 'rivers', 4, file),
     lakes: readNonNegFactor(exprs, 'lakes', 1, file),
@@ -72,34 +58,13 @@ const parseHydrologyBlock = (block: AshfoxBlock | null, file: string): WorldHydr
 };
 
 const splitTerrainSubBlocks = (stmt: AshfoxNamedBlock, file: string) => {
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
-  let erosionBlock: AshfoxBlock | null = null;
-  let hydrologyBlock: AshfoxBlock | null = null;
-  for (const child of stmt.block.statements) {
-    if (child.kind === 'assign') {
-      recordWorldProp(exprs, spans, child, file);
-    } else if (child.kind === 'named-block' && child.blockKind === 'erosion') {
-      if (erosionBlock) failWorld(file, child.span, 'single erosion block', 'duplicate');
-      erosionBlock = child.block;
-    } else if (child.kind === 'named-block' && child.blockKind === 'hydrology') {
-      if (hydrologyBlock) failWorld(file, child.span, 'single hydrology block', 'duplicate');
-      hydrologyBlock = child.block;
-    } else {
-      failWorld(file, child.span, 'terrain property, erosion, or hydrology', child.kind);
-    }
-  }
-  assertClosedProps(
-    exprs.keys(),
-    TERRAIN_KEYS,
-    stmt.block.span,
-    (k) => spans.get(k)!,
-    file,
-    failWorld,
-  );
-  return { exprs, erosionBlock, hydrologyBlock };
+  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.terrain, file);
+  return {
+    exprs,
+    erosionBlock: subs.get('erosion') ?? null,
+    hydrologyBlock: subs.get('hydrology') ?? null,
+  };
 };
-
 const readTerrainChunkQuads = (
   exprs: Map<string, AshfoxExpr>,
   size: number,

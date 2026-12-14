@@ -15,7 +15,6 @@ import {
   type InteriorRoomInput,
   type InteriorVolumeSpec,
   type MezzanineVolumeSpec,
-  type PartitionStyle,
   type PartitionVolumeSpec,
   type PlatformVolumeSpec,
   type VolumeAnchor,
@@ -149,7 +148,7 @@ export const resolveLocalPartition = (
   const [u, f] = ast.axis === 'x' ? ([0, 2] as const) : ([2, 0] as const);
   const resolved = {
     ...ast,
-    style: ast.style as PartitionStyle,
+    style: ast.style,
     at_pos: ast.at_pos > 0 ? ast.at_pos : Math.floor((room.bounds_from[f] + room.bounds_to[f]) / 2),
     span_from: ast.span_from ?? room.bounds_from[u] + 1,
     span_to: ast.span_to ?? room.bounds_to[u] - 1,

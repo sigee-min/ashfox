@@ -1,28 +1,15 @@
+import { blockSchema } from '@ashfox/internal-contracts';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import type { StructureCanopyOp, StructureLimbOp } from './contract';
-import { asScalar, asStr, asVec3, assertAllowedAttrs, readBlockAssigns } from './grammar';
-
-const LIMB_ATTRS: ReadonlySet<string> = new Set([
-  'from',
-  'to',
-  'mid',
-  'radius',
-  'end_radius',
-  'block',
-]);
-const CANOPY_ATTRS: ReadonlySet<string> = new Set([
-  'center',
-  'radii',
-  'block',
-  'density',
-  'hollow',
-  'droop',
-]);
+import { asScalar, asStr, asVec3, attributes } from './grammar';
+const fields = {
+  limb: blockSchema('limb', [], ['from', 'to', 'mid', 'radius', 'end_radius', 'block']),
+  canopy: blockSchema('canopy', [], ['center', 'radii', 'block', 'density', 'hollow', 'droop']),
+};
 
 /** `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }` */
 export const parseLimbOp = (stmt: AshfoxNamedBlock, file: string): StructureLimbOp => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, LIMB_ATTRS);
+  const attrs = attributes(stmt.block, file, fields.limb);
   return {
     op: 'limb',
     from: asVec3(file, stmt.span, attrs.from, 'from'),
@@ -38,8 +25,7 @@ export const parseLimbOp = (stmt: AshfoxNamedBlock, file: string): StructureLimb
 
 /** `canopy { center = …; radii = …; block = k; [density = p;] [hollow = p;] [droop = n;] }` */
 export const parseCanopyOp = (stmt: AshfoxNamedBlock, file: string): StructureCanopyOp => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, CANOPY_ATTRS);
+  const attrs = attributes(stmt.block, file, fields.canopy);
   return {
     op: 'canopy',
     center: asVec3(file, stmt.span, attrs.center, 'center'),

@@ -1,7 +1,8 @@
+import { worldFields } from '../../../../library/sdk/language/world';
+import type { DeclSchema } from '@ashfox/internal-contracts';
 import { WORLD_BRIDGE_MAX_DIMENSION } from './limits';
 import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedProps } from '../program/syntax/blockLowering';
-import type { SourceSpan } from '../source/contract';
+
 import type {
   WorldBridgeSpec,
   WorldCaveBranchSpec,
@@ -13,7 +14,7 @@ import type {
   WorldScatterClusterSpec,
 } from './contract';
 import {
-  collectWorldProps,
+  readWorldBlock,
   failWorld,
   readBool,
   readBridgeStyle,
@@ -28,7 +29,6 @@ import {
   readPositiveVec3,
   readVec2,
   readWorldHeight,
-  recordWorldProp,
 } from './parseSpec';
 
 const readBridgeDimension = (expr: AshfoxExpr, file: string, label: string): number => {
@@ -38,29 +38,12 @@ const readBridgeDimension = (expr: AshfoxExpr, file: string, label: string): num
   return value;
 };
 
-const CLUSTER_KEYS = new Set(['radius', 'count', 'spacing']);
-const CAVE_KEYS = new Set([
-  'profile',
-  'entrance',
-  'exit',
-  'path',
-  'radius',
-  'height',
-  'connect_roads',
-  'water_level',
-  'lighting',
-]);
-const CHAMBER_KEYS = new Set(['at', 'size', 'skylight', 'pillars']);
-const BRANCH_KEYS = new Set(['from', 'exit', 'path', 'radius', 'height']);
-const BRIDGE_KEYS = new Set(['on', 'at', 'span', 'width', 'style']);
-const POI_KEYS = new Set(['asset', 'at', 'facing', 'scale']);
-
 export const parseClusterBlock = (
   block: AshfoxBlock | null,
   file: string,
 ): WorldScatterClusterSpec | undefined => {
   if (!block) return undefined;
-  const { exprs, spans } = collectWorldProps(block, file, CLUSTER_KEYS);
+  const { exprs, spans } = readWorldBlock(block, file, worldFields.cluster);
   const radius = exprs.has('radius')
     ? readPositiveNum(exprs.get('radius')!, file, 'cluster.radius')
     : 16;
@@ -83,17 +66,12 @@ export const parseClusterBlock = (
 
 export const splitBlockSubBlocks = (
   block: AshfoxBlock,
-  allowedKeys: ReadonlySet<string>,
-  allowedSubKinds: readonly string[],
+  { schema, children: allowedSubKinds }: { schema: DeclSchema; children: readonly string[] },
   file: string,
 ) => {
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
   const subs = new Map<string, AshfoxBlock>();
-  for (const child of block.statements) {
-    if (child.kind === 'assign') {
-      recordWorldProp(exprs, spans, child, file);
-    } else if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
+  const { exprs } = readWorldBlock(block, file, schema, (child) => {
+    if (child.kind === 'named-block' && allowedSubKinds.includes(child.blockKind)) {
       if (subs.has(child.blockKind)) {
         failWorld(file, child.span, `single ${child.blockKind} block`, 'duplicate');
       }
@@ -101,8 +79,7 @@ export const splitBlockSubBlocks = (
     } else {
       failWorld(file, child.span, `property or ${allowedSubKinds.join('/')}`, child.kind);
     }
-  }
-  assertClosedProps(exprs.keys(), allowedKeys, block.span, (k) => spans.get(k)!, file, failWorld);
+  });
   return { exprs, subs };
 };
 
@@ -123,7 +100,7 @@ const readOptCaveCoord = (expr: AshfoxExpr | undefined, file: string) =>
 
 const parseCaveChamber = (stmt: AshfoxNamedBlock, file: string): WorldCaveChamberSpec => {
   const id = stmt.name ?? failWorld(file, stmt.span, 'chamber <id>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, CHAMBER_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.chamber);
   const at = readCaveCoord(
     exprs.get('at') ?? failWorld(file, stmt.span, 'chamber at', 'missing'),
     file,
@@ -149,7 +126,7 @@ const parseCaveChamber = (stmt: AshfoxNamedBlock, file: string): WorldCaveChambe
 
 const parseCaveBranch = (stmt: AshfoxNamedBlock, file: string): WorldCaveBranchSpec => {
   const id = stmt.name ?? failWorld(file, stmt.span, 'branch <id>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, BRANCH_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.branch);
   const from = readCaveCoord(
     exprs.get('from') ?? failWorld(file, stmt.span, 'branch from', 'missing'),
     file,
@@ -178,22 +155,17 @@ const parseCaveBranch = (stmt: AshfoxNamedBlock, file: string): WorldCaveBranchS
 };
 
 const splitCaveBody = (block: AshfoxBlock, file: string) => {
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
   const chambers: WorldCaveChamberSpec[] = [];
   const branches: WorldCaveBranchSpec[] = [];
-  for (const child of block.statements) {
-    if (child.kind === 'assign') {
-      recordWorldProp(exprs, spans, child, file);
-    } else if (child.kind === 'named-block' && child.blockKind === 'chamber') {
+  const { exprs } = readWorldBlock(block, file, worldFields.cave, (child) => {
+    if (child.kind === 'named-block' && child.blockKind === 'chamber') {
       chambers.push(parseCaveChamber(child, file));
     } else if (child.kind === 'named-block' && child.blockKind === 'branch') {
       branches.push(parseCaveBranch(child, file));
     } else {
       failWorld(file, child.span, 'cave property, chamber, or branch block', child.kind);
     }
-  }
-  assertClosedProps(exprs.keys(), CAVE_KEYS, block.span, (k) => spans.get(k)!, file, failWorld);
+  });
   return { exprs, chambers, branches };
 };
 
@@ -248,7 +220,7 @@ export const parseCaveBlock = (stmt: AshfoxNamedBlock, file: string): WorldCaveS
 
 export const parseBridgeBlock = (stmt: AshfoxNamedBlock, file: string): WorldBridgeSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'bridge <name>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, BRIDGE_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.bridge);
   const width = exprs.has('width')
     ? readBridgeDimension(exprs.get('width')!, file, 'bridge width')
     : undefined;
@@ -268,7 +240,7 @@ export const parseBridgeBlock = (stmt: AshfoxNamedBlock, file: string): WorldBri
 
 export const parsePoiBlock = (stmt: AshfoxNamedBlock, file: string): WorldPoiSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'poi <name>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, POI_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.poi);
   const at = readCoord2Or3(
     exprs.get('at') ?? failWorld(file, stmt.span, 'poi at', 'missing'),
     file,

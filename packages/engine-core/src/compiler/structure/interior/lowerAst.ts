@@ -10,7 +10,6 @@ import {
   type InteriorRoomInput,
   type InteriorRoomPalette,
   type InteriorStairSpan,
-  type InteriorStoryKind,
   type InteriorStorySpec,
   type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
@@ -106,7 +105,7 @@ const lowerSingleStory = (
   const surface_y_16 = targetPose ? targetPose.surface_y_16 : (room.from[1] + 1) * u;
   return {
     id: s.id,
-    kind: s.kind as InteriorStoryKind,
+    kind: s.kind,
     on_target: target?.id ?? s.on_target ?? 'floor',
     surface_y_16,
     center_xz_16,

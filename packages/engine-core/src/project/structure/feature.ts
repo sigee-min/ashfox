@@ -1,6 +1,8 @@
+import { blockSchema } from '@ashfox/internal-contracts';
+import { enumField } from '../program/syntax/domainFields';
 import { CARDINAL_FACINGS, CARDINAL_LABEL } from './facings';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedChoice } from '../program/syntax/blockLowering';
+
 import type { SourceSpan } from '../source/contract';
 import { OPENING_MATERIALS } from './contract';
 import type {
@@ -18,40 +20,47 @@ import {
   asNum,
   asOptStr,
   asStr,
-  assertAllowedAttrs,
   failAst,
   pickOptStrs,
   pickMaterials,
-  readBlockAssigns,
+  attributes,
   splitBlockParts,
   type AttrEntry,
 } from './grammar';
+const fields = {
+  porch: blockSchema('porch', [], ['depth', 'floor', 'pillars', 'lamps', 'steps']),
+  opening: blockSchema(
+    'opening',
+    [],
+    [
+      'at',
+      'offset',
+      'repeat',
+      'margin',
+      'symmetric',
+      'width',
+      'height',
+      'y_offset',
+      ...OPENING_MATERIALS,
+      'recess',
+      'stained_glass_color',
+      'hinge',
+    ],
+  ),
+  facade: blockSchema('facade', [], ['on']),
+  ground_moss: blockSchema('ground_moss', [], ['height', 'target', 'into', 'rate']),
+  rust_streak: blockSchema('rust_streak', [], ['target', 'into', 'rate', 'length']),
+  vine_overgrowth: blockSchema('vine_overgrowth', [], ['target', 'into', 'rate', 'height']),
+  wall_breach: blockSchema('wall_breach', [], ['target', 'rubble', 'rate', 'max_width', 'height']),
+  shattered_glass: blockSchema('shattered_glass', [], ['target', 'shard', 'rate']),
+  corner_quoin: blockSchema('corner_quoin', [], ['target', 'corners']),
+  chimney_soot: blockSchema('chimney_soot', [], ['radius', 'rate']),
+};
 
 const OPENING_KINDS = new Set<string>(['door', 'window', 'arch', 'bay_window', 'arcade']);
 
-const OPENING_KEYS = new Set([
-  'at',
-  'offset',
-  'repeat',
-  'margin',
-  'symmetric',
-  'width',
-  'height',
-  'y_offset',
-  ...OPENING_MATERIALS,
-  'recess',
-  'stained_glass_color',
-  'hinge',
-]);
-
 const parsePorchBlock = (stmt: AshfoxNamedBlock, file: string): PorchSpec => {
-  const props = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    props,
-    new Set(['depth', 'floor', 'pillars', 'lamps', 'steps']),
-  );
+  const props = attributes(stmt.block, file, fields.porch);
   const depth = props.depth ? asInt(file, stmt.span, props.depth, 'depth') : 2;
   if (depth < 1 || depth > 6) failAst(file, stmt.span, 'porch depth 1..6', String(depth));
   return {
@@ -129,8 +138,7 @@ const parseOpening = (
   file: string,
 ): FacadeOpeningSpec<StructureDesignRef> => {
   const kind = stmt.blockKind as FacadeOpeningSpec['kind'];
-  const { attrs, blocks } = splitBlockParts(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, OPENING_KEYS);
+  const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.opening);
   const porch = readSinglePorch(blocks, file);
   const [defW, defH] = defaultOpeningSize(kind);
   const width = attrs.width ? asInt(file, stmt.span, attrs.width, 'width') : defW;
@@ -140,7 +148,7 @@ const parseOpening = (
   const hinge =
     hingeRaw === undefined
       ? undefined
-      : assertClosedChoice(
+      : enumField(
           hingeRaw,
           ['left', 'right'] as const,
           file,
@@ -172,13 +180,12 @@ const parseWallRef = (
   const [room, wall] = parts as [string, string];
   return {
     room,
-    wall: assertClosedChoice(wall, CARDINAL_FACINGS, file, span, CARDINAL_LABEL, failAst),
+    wall: enumField(wall, CARDINAL_FACINGS, file, span, CARDINAL_LABEL, failAst),
   };
 };
 
 export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
-  const { attrs, blocks } = splitBlockParts(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(['on']));
+  const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.facade);
   const targets: { readonly room: string; readonly wall: CardinalFacing }[] = [];
   if (stmt.name && stmt.name.includes('.')) {
     targets.push(parseWallRef(stmt.name, file, stmt.span));
@@ -192,7 +199,7 @@ export const parseFacadeOp = (stmt: AshfoxNamedBlock, file: string): StructureSo
   }
   if (targets.length === 0) failAst(file, stmt.span, 'facade room.wall or on = [...]', 'missing');
   const openings = blocks.map((sub) => {
-    assertClosedChoice(
+    enumField(
       sub.blockKind,
       OPENING_KINDS,
       file,
@@ -211,7 +218,6 @@ const parseGroundMossRule = (
   file: string,
   span: SourceSpan,
 ): WeatheringRule => {
-  assertAllowedAttrs(file, span, attrs, new Set(['height', 'target', 'into', 'rate']));
   const rate = asNum(file, span, attrs.rate, 'rate');
   if (rate < 0 || rate > 1) failAst(file, span, 'rate 0..1', String(rate));
   const target = asStr(file, span, attrs.target, 'target');
@@ -252,8 +258,6 @@ const parseTargetIntoRule = (
   file: string,
   span: SourceSpan,
 ): WeatheringRule => {
-  const lenKey = kind === 'rust_streak' ? 'length' : 'height';
-  assertAllowedAttrs(file, span, attrs, new Set(['target', 'into', 'rate', lenKey]));
   const rate = parseBoundedRate(attrs, file, span, kind === 'rust_streak' ? 0.35 : 0.3);
   const opt = pickOptStrs(file, span, attrs, [
     ['target', 'target'],
@@ -285,12 +289,6 @@ const parseGenreWeatherRule = (
     return parseTargetIntoRule(kind, attrs, file, span);
   }
   if (kind === 'wall_breach') {
-    assertAllowedAttrs(
-      file,
-      span,
-      attrs,
-      new Set(['target', 'rubble', 'rate', 'max_width', 'height']),
-    );
     return {
       kind,
       rate: parseBoundedRate(attrs, file, span, 0.25),
@@ -303,7 +301,6 @@ const parseGenreWeatherRule = (
     };
   }
   if (kind === 'shattered_glass') {
-    assertAllowedAttrs(file, span, attrs, new Set(['target', 'shard', 'rate']));
     return {
       kind,
       rate: parseBoundedRate(attrs, file, span, 0.4),
@@ -317,13 +314,14 @@ const parseGenreWeatherRule = (
 };
 
 const parseWeatheringRule = (sub: AshfoxNamedBlock, file: string): WeatheringRule => {
-  const attrs = readBlockAssigns(sub.block, file);
   const kind = sub.blockKind;
+  const schema = Object.hasOwn(fields, kind) ? fields[kind as keyof typeof fields] : undefined;
+  if (!schema) return failAst(file, sub.span, 'weather rule', kind);
+  const attrs = attributes(sub.block, file, schema);
   if (kind === 'ground_moss') {
     return parseGroundMossRule(kind, attrs, file, sub.span);
   }
   if (kind === 'corner_quoin') {
-    assertAllowedAttrs(file, sub.span, attrs, new Set(['target', 'corners']));
     return {
       kind,
       target: asStr(file, sub.span, attrs.target, 'target'),
@@ -331,7 +329,6 @@ const parseWeatheringRule = (sub: AshfoxNamedBlock, file: string): WeatheringRul
     };
   }
   if (kind === 'chimney_soot') {
-    assertAllowedAttrs(file, sub.span, attrs, new Set(['radius', 'rate']));
     const radius = attrs.radius ? asInt(file, sub.span, attrs.radius, 'radius') : 2;
     const rate = asNum(file, sub.span, attrs.rate, 'rate');
     if (radius < 1 || radius > 8 || rate < 0 || rate > 1) {

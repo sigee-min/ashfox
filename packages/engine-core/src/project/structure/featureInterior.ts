@@ -1,5 +1,7 @@
+import { blockSchema } from '@ashfox/internal-contracts';
+import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedChoice } from '../program/syntax/blockLowering';
+
 import type { SourceSpan } from '../source/contract';
 import { DECK_ROOF_STYLES, OPTIONAL_ROOF_MATERIALS } from './contract';
 import type {
@@ -23,16 +25,58 @@ import {
   asStr,
   asVec2,
   asVec3,
-  assertAllowedAttrs,
   designReference,
   failAst,
   pickMaterials,
   pickOptStrs,
   readMaterial,
-  readBlockAssigns,
+  attributes,
   splitBlockParts,
   type AttrEntry,
 } from './grammar';
+const fields = {
+  stair: blockSchema(
+    'stair',
+    [],
+    [
+      'in_room',
+      'style',
+      'at',
+      'y_from',
+      'y_to',
+      'facing',
+      'width',
+      'stair',
+      'landing',
+      'rail',
+      'headroom',
+    ],
+  ),
+  dormer: blockSchema('dormer', [], ['wall', 'offset', 'width', 'height', 'window']),
+  chimney: blockSchema(
+    'chimney',
+    [],
+    ['room', 'corner', 'offset', 'width', 'rise', 'block', 'cap'],
+  ),
+  roof: blockSchema(
+    'roof',
+    [],
+    [
+      'on',
+      'style',
+      'axis',
+      'from',
+      'to',
+      'overhang',
+      'pitch',
+      'stair',
+      'ridge',
+      ...OPTIONAL_ROOF_MATERIALS,
+      'under_eave',
+      'battlement',
+    ],
+  ),
+};
 
 const STAIR_STYLES = new Set(['straight', 'l_turn', 'u_turn', 'spiral']);
 export const ROOF_STYLES = new Set<RoofStyle>([
@@ -43,39 +87,9 @@ export const ROOF_STYLES = new Set<RoofStyle>([
   ...DECK_ROOF_STYLES,
 ]);
 
-const STAIR_KEYS = new Set([
-  'in_room',
-  'style',
-  'at',
-  'y_from',
-  'y_to',
-  'facing',
-  'width',
-  'stair',
-  'landing',
-  'rail',
-  'headroom',
-]);
-
-const ROOF_KEYS = new Set([
-  'on',
-  'style',
-  'axis',
-  'from',
-  'to',
-  'overhang',
-  'pitch',
-  'stair',
-  'ridge',
-  ...OPTIONAL_ROOF_MATERIALS,
-  'under_eave',
-  'battlement',
-]);
-
 export const parseStaircaseOp = (stmt: AshfoxNamedBlock, file: string): StructureOp => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, STAIR_KEYS);
-  const style = assertClosedChoice(
+  const attrs = attributes(stmt.block, file, fields.stair);
+  const style = enumField(
     asStr(file, stmt.span, attrs.style, 'style'),
     STAIR_STYLES,
     file,
@@ -111,13 +125,7 @@ const parseRoofDormer = (
   stmt: AshfoxNamedBlock,
   file: string,
 ): RoofDormerSpec<StructureDesignRef> => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['wall', 'offset', 'width', 'height', 'window']),
-  );
+  const attrs = attributes(stmt.block, file, fields.dormer);
   const width = asInt(file, stmt.span, attrs.width, 'width');
   const height = asInt(file, stmt.span, attrs.height, 'height');
   if (width < 1 || height < 2) failAst(file, stmt.span, 'dormer width >= 1, height >= 2', 'bad');
@@ -134,13 +142,7 @@ const parseRoofChimney = (
   stmt: AshfoxNamedBlock,
   file: string,
 ): RoofChimneySpec<StructureDesignRef> => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['room', 'corner', 'offset', 'width', 'rise', 'block', 'cap']),
-  );
+  const attrs = attributes(stmt.block, file, fields.chimney);
   const corner = attrs.corner ? asStr(file, stmt.span, attrs.corner, 'corner') : 'nw';
   if (!['nw', 'ne', 'sw', 'se', 'center'].includes(corner)) {
     failAst(file, stmt.span, 'corner = nw|ne|sw|se|center', corner);
@@ -192,15 +194,8 @@ const parseRoofHeader = (
   const rawStyle = asStr(file, span, attrs.style, 'style');
   const style =
     (attrs.style && designReference(attrs.style.source)) ??
-    assertClosedChoice(
-      rawStyle,
-      ROOF_STYLES,
-      file,
-      attrs.style?.span ?? span,
-      'roof style',
-      failAst,
-    );
-  const axis = assertClosedChoice(
+    enumField(rawStyle, ROOF_STYLES, file, attrs.style?.span ?? span, 'roof style', failAst);
+  const axis = enumField(
     String(attrs.axis?.value ?? 'z'),
     ['x', 'z'] as const,
     file,
@@ -208,7 +203,7 @@ const parseRoofHeader = (
     'roof axis = x|z',
     failAst,
   ) as MirrorAxis;
-  const pitch = assertClosedChoice(
+  const pitch = enumField(
     String(attrs.pitch?.value ?? 'standard'),
     ['shallow', 'standard', 'steep'] as const,
     file,
@@ -225,8 +220,7 @@ const parseRoofHeader = (
 };
 
 export const parseRoofOp = (stmt: AshfoxNamedBlock, file: string): StructureSourceOp => {
-  const { attrs, blocks } = splitBlockParts(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, ROOF_KEYS);
+  const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.roof);
   const { style, axis, pitch, overhang } = parseRoofHeader(attrs, file, stmt.span);
   const { dormers, chimneys } = readRoofBlocks(blocks, file);
   const ridge = readMaterial(file, stmt.span, attrs, 'ridge');

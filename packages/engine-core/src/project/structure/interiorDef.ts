@@ -1,3 +1,4 @@
+import type { interiorKinds } from '../../../../library/sdk/language/interior';
 import type { SourceSpan } from '../source/contract';
 
 import type { CardinalFacing } from './facings';
@@ -107,7 +108,7 @@ export type InteriorVolumeAst =
       step_facing?: CardinalFacing;
       floor_pattern?: FloorPatternStyle;
       trim_tile?: string;
-      railing?: string;
+      railing?: (typeof interiorKinds.railing)[number];
       nested: readonly InteriorSubItemAst[];
     }>
   | Readonly<{
@@ -116,7 +117,7 @@ export type InteriorVolumeAst =
       on: CardinalFacing;
       depth: number;
       y_offset_b?: number;
-      railing: string;
+      railing: (typeof interiorKinds.railing)[number];
       stair_at?: IntVec2;
       support_pillars?: boolean;
       nested: readonly InteriorSubItemAst[];
@@ -124,7 +125,7 @@ export type InteriorVolumeAst =
   | Readonly<{
       kind: 'open_truss';
       id: string;
-      style: string;
+      style: (typeof interiorKinds.truss)[number];
       axis: 'x' | 'z';
       bay_spacing_b?: number;
       ridge_height_16?: number;
@@ -133,7 +134,7 @@ export type InteriorVolumeAst =
   | Readonly<{
       kind: 'alcove';
       id: string;
-      alcove_kind: string;
+      alcove_kind: (typeof interiorKinds.alcove)[number];
       wall?: CardinalFacing;
       at_u?: number;
       width_b?: number;
@@ -144,7 +145,7 @@ export type InteriorVolumeAst =
   | Readonly<{
       kind: 'partition';
       id: string;
-      style: string;
+      style: (typeof interiorKinds.partition)[number];
       axis: 'x' | 'z';
       at_pos: number;
       span_from?: number;
@@ -178,7 +179,7 @@ export interface InteriorPropAst {
 
 export interface InteriorDraperyAst {
   readonly id: string;
-  readonly kind: string;
+  readonly kind: (typeof interiorKinds.drapery)[number];
   readonly on_target: string;
   readonly from_16?: readonly [number, number, number];
   readonly to_16?: readonly [number, number, number];
@@ -193,7 +194,7 @@ export interface InteriorDraperyAst {
 
 export interface InteriorStoryAst {
   readonly id: string;
-  readonly kind: string;
+  readonly kind: (typeof interiorKinds.story)[number];
   readonly on_target?: string;
   readonly facing?: CardinalFacing;
   readonly seed?: number;

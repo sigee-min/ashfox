@@ -1,6 +1,6 @@
-import type { AshfoxBlock, AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedProps } from '../program/syntax/blockLowering';
-import type { SourceSpan } from '../source/contract';
+import { worldFields } from '../../../../library/sdk/language/world';
+import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
+
 import type {
   WorldRegionSpec,
   WorldRoadSpec,
@@ -17,7 +17,7 @@ import {
 } from './limits';
 import { parseBuildingsBlock } from './parseVillage';
 import {
-  collectWorldProps,
+  readWorldBlock,
   failWorld,
   readAvoidList,
   readBiomeList,
@@ -42,52 +42,12 @@ import {
   readWaypoint,
   readWaypointList,
   readWorldHeight,
-  recordWorldProp,
 } from './parseSpec';
-
-const REGION_KEYS = new Set([
-  'landform',
-  'at',
-  'radius',
-  'elevation',
-  'climate',
-  'blend',
-  'coastal_plain',
-  'coast_warp',
-  'ruggedness',
-]);
-const SETTLEMENT_KEYS = new Set([
-  'at',
-  'radius',
-  'safe_zone',
-  'plan',
-  'center',
-  'dressing',
-  'tier',
-  'fortified',
-  'palette',
-  'districts',
-  'infill',
-  'vista_target',
-]);
-const FLATTEN_KEYS = new Set(['blend', 'elevation']);
-const ROAD_KEYS = new Set(['from', 'through', 'to', 'width', 'max_slope', 'surface']);
-const ROUTE_KEYS = new Set(['kind', 'from', 'through', 'to', 'width', 'max_slope', 'surface']);
-const SCATTER_KEYS = new Set([
-  'asset',
-  'biome',
-  'climate',
-  'density',
-  'min_spacing',
-  'avoid',
-  'scale',
-  'seed',
-]);
 
 /** Parses a named `region` block controlling landform, elevation, and climate blending. */
 export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldRegionSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'region <name>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, REGION_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.region);
   const landform = exprs.has('landform')
     ? readLandform(exprs.get('landform')!, file)
     : failWorld(file, stmt.span, 'region landform', 'missing');
@@ -119,52 +79,6 @@ export const parseRegionBlock = (stmt: AshfoxNamedBlock, file: string): WorldReg
     coastWarp,
     ruggedness,
   };
-};
-
-const applySettlementStmt = (
-  child: AshfoxNamedBlock['block']['statements'][number],
-  state: {
-    exprs: Map<string, AshfoxExpr>;
-    spans: Map<string, SourceSpan>;
-    flattenBlock: AshfoxBlock | null;
-    buildingsBlock: AshfoxBlock | null;
-  },
-  file: string,
-): void => {
-  if (child.kind === 'assign') {
-    recordWorldProp(state.exprs, state.spans, child, file);
-    return;
-  }
-  if (child.kind === 'named-block' && child.blockKind === 'flatten') {
-    if (state.flattenBlock) failWorld(file, child.span, 'single flatten block', 'duplicate');
-    state.flattenBlock = child.block;
-    return;
-  }
-  if (child.kind === 'named-block' && child.blockKind === 'buildings') {
-    if (state.buildingsBlock) failWorld(file, child.span, 'single buildings block', 'duplicate');
-    state.buildingsBlock = child.block;
-    return;
-  }
-  failWorld(file, child.span, 'settlement property, flatten, or buildings', child.kind);
-};
-
-const collectSettlementParts = (stmt: AshfoxNamedBlock, file: string) => {
-  const state = {
-    exprs: new Map<string, AshfoxExpr>(),
-    spans: new Map<string, SourceSpan>(),
-    flattenBlock: null as AshfoxBlock | null,
-    buildingsBlock: null as AshfoxBlock | null,
-  };
-  for (const child of stmt.block.statements) applySettlementStmt(child, state, file);
-  assertClosedProps(
-    state.exprs.keys(),
-    SETTLEMENT_KEYS,
-    stmt.block.span,
-    (k) => state.spans.get(k)!,
-    file,
-    failWorld,
-  );
-  return state;
 };
 
 const readLayoutLength = (expr: AshfoxExpr, file: string, label: string, limit: number): number => {
@@ -213,7 +127,9 @@ const parseSettlementVillage = (
 /** Parses a named `settlement` block with grading pad or declarative village configuration. */
 export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): WorldSettlementSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'settlement <name>', 'anonymous');
-  const { exprs, flattenBlock, buildingsBlock } = collectSettlementParts(stmt, file);
+  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.settlement, file);
+  const flattenBlock = subs.get('flatten'),
+    buildingsBlock = subs.get('buildings') ?? null;
   const at = exprs.has('at')
     ? readVec2(exprs.get('at')!, file)
     : failWorld(file, stmt.span, 'settlement at = (x, z);', 'missing');
@@ -225,7 +141,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
     ? readLayoutLength(exprs.get('radius')!, file, 'settlement radius', WORLD_SETTLEMENT_RADIUS_MAX)
     : Math.min(defaultRadius, WORLD_SETTLEMENT_RADIUS_MAX);
   const flatProps = flattenBlock
-    ? collectWorldProps(flattenBlock, file, FLATTEN_KEYS).exprs
+    ? readWorldBlock(flattenBlock, file, worldFields.flatten).exprs
     : new Map<string, AshfoxExpr>();
   const elevExpr = flatProps.get('elevation');
   return {
@@ -250,7 +166,7 @@ export const parseSettlementBlock = (stmt: AshfoxNamedBlock, file: string): Worl
 /** Parses a named `road` block connecting world waypoints. */
 export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'road <name>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, ROAD_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.road);
   return {
     name,
     from: exprs.has('from')
@@ -272,7 +188,7 @@ export const parseRoadBlock = (stmt: AshfoxNamedBlock, file: string): WorldRoadS
 /** Parses a named `route` block (trade route or trail) connecting world waypoints. */
 export const parseRouteBlock = (stmt: AshfoxNamedBlock, file: string): WorldRouteSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'route <name>', 'anonymous');
-  const { exprs } = collectWorldProps(stmt.block, file, ROUTE_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.route);
   const kind = exprs.has('kind') ? readRouteKind(exprs.get('kind')!, file) : 'trade';
   return {
     name,
@@ -324,7 +240,7 @@ export const parseScatterBlock = (
   index: number,
 ): WorldScatterSpec => {
   const name = stmt.name ?? failWorld(file, stmt.span, 'scatter <name>', 'anonymous');
-  const { exprs, subs } = splitBlockSubBlocks(stmt.block, SCATTER_KEYS, ['cluster'], file);
+  const { exprs, subs } = splitBlockSubBlocks(stmt.block, worldFields.scatter, file);
   const cluster = parseClusterBlock(subs.get('cluster') ?? null, file);
   const density = exprs.has('density') ? readNum(exprs.get('density')!, file) : 0.04;
   if (!Number.isFinite(density) || density < 0 || density > 1) {

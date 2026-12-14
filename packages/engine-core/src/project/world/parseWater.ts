@@ -1,5 +1,7 @@
+import { enumField } from '../program/syntax/domainFields';
+import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedChoice } from '../program/syntax/blockLowering';
+
 import {
   WATER_FOAM_STYLES,
   WATER_PRESET_IDS,
@@ -7,23 +9,7 @@ import {
   type WaterPresetId,
 } from '../../../../../packages/library/sdk/spec/water';
 import type { WorldWaterBodyOverrideSpec, WorldWaterOverrideSpec } from './contract';
-import { collectWorldProps, failWorld, readIdent, readNum } from './parseSpec';
-
-const WATER_KEYS = new Set([
-  'preset',
-  'clarity',
-  'refraction_strength',
-  'caustic_strength',
-  'foam_style',
-  'foam_strength',
-  'foam_band_width_m',
-  'foam_persistence_s',
-  'wave_scale',
-  'choppiness',
-  'flow_speed_scale',
-  'ggx_roughness',
-  'min_surface_alpha',
-]);
+import { readWorldBlock, failWorld, readIdent, readNum } from './parseSpec';
 
 const readUnit01 = (expr: AshfoxExpr, key: string, file: string): number => {
   const val = readNum(expr, file);
@@ -42,7 +28,7 @@ const readNonNeg = (expr: AshfoxExpr, key: string, file: string): number => {
 };
 
 const readPreset = (expr: AshfoxExpr, file: string): WaterPresetId =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'water preset'),
     WATER_PRESET_IDS,
     file,
@@ -52,7 +38,7 @@ const readPreset = (expr: AshfoxExpr, file: string): WaterPresetId =>
   );
 
 const readFoamStyle = (expr: AshfoxExpr, file: string): WaterFoamStyle =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'water foam_style'),
     WATER_FOAM_STYLES,
     file,
@@ -104,7 +90,7 @@ export const applyWaterBlock = (
   draft.world = parseWaterBlock(stmt, file);
 };
 const parseWaterBlock = (stmt: AshfoxNamedBlock, file: string): WorldWaterOverrideSpec => {
-  const { exprs } = collectWorldProps(stmt.block, file, WATER_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.water);
   const preset = exprs.get('preset');
   const clarity = exprs.get('clarity');
   const refraction = exprs.get('refraction_strength');

@@ -1,7 +1,11 @@
+import { interiorKinds } from '../../../../library/sdk/language/interior';
+import { blockSchema } from '@ashfox/internal-contracts';
+import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBareStmt, AshfoxNamedBlock } from '../program/syntax/blockAst';
-import { assertClosedChoice } from '../program/syntax/blockLowering';
+
 import type { SourceSpan } from '../source/contract';
-import { MAX_STRUCTURE_DIM } from './contract';
+import { createDomainFail } from '../program/syntax/blockLowering';
+import { MAX_STRUCTURE_DIM, StructureInputError } from './contract';
 import {
   asBool,
   asFacing,
@@ -12,10 +16,9 @@ import {
   asOptStr,
   asStr,
   asSubvoxel16,
-  assertAllowedAttrs,
   failAst,
   pickOptStrs,
-  readBlockAssigns,
+  attributes,
   type AttrEntry,
 } from './grammar';
 import {
@@ -28,6 +31,7 @@ import {
 } from './interiorDef';
 import {
   PROP_KINDS,
+  propFields,
   asAnchor,
   asAnchorList,
   asNumVec3,
@@ -35,7 +39,56 @@ import {
   parsePropFromParts,
   splitInteriorBlock,
 } from './interiorProps';
+const fields = {
+  alcove: blockSchema('alcove', [], ['kind', 'wall', 'at', 'width', 'height', 'depth', 'y_offset']),
+  story: blockSchema('story', [], ['on', 'facing', 'seed']),
+  platform: blockSchema(
+    'platform',
+    [],
+    ['on', 'from', 'size', 'height', 'step_facing', 'floor_pattern', 'trim_tile', 'railing'],
+  ),
+  mezzanine: blockSchema(
+    'mezzanine',
+    [],
+    ['on', 'depth', 'y_offset', 'railing', 'stair_at', 'support_pillars'],
+  ),
+  truss: blockSchema(
+    'truss',
+    [],
+    ['style', 'axis', 'bay_spacing', 'ridge_height', 'chord_thickness_16'],
+  ),
+  partition: blockSchema(
+    'partition',
+    [],
+    ['style', 'on', 'axis', 'at', 'from', 'to', 'doorway_at', 'doorway_width', 'open_ratio'],
+  ),
+  group: blockSchema('group', [], ['on']),
+  drapery: blockSchema(
+    'drapery',
+    [],
+    ['on', 'from', 'to', 'facing', 'sag', 'pleats', 'tieback', 'split_panels', 'color', 'tile'],
+  ),
+};
 
+// When no spelling is close, show the valid kinds in declaration order.
+const failKind = createDomainFail('structure.syntax', 'structure', (detail) => {
+  const fields = detail.details?.expected?.fields;
+  const details = detail.details;
+  throw new StructureInputError({
+    ...detail,
+    ...(fields && !details?.suggestions && { details: { ...details, suggestions: fields } }),
+  });
+});
+
+const choice = <K extends keyof typeof interiorKinds>(entry: AttrEntry, file: string, key: K) =>
+  enumField<(typeof interiorKinds)[K][number]>(
+    asStr(file, entry.span, entry, key),
+    interiorKinds[key],
+    file,
+    entry.span,
+    key,
+    failKind,
+  );
 const readScaled16 = (
   blocks: AttrEntry | undefined,
   file: string,
@@ -50,19 +103,13 @@ export const parseAlcove = (
 ): Extract<InteriorVolumeAst, { kind: 'alcove' }> => {
   if (stmt.kind === 'bare')
     return { kind: 'alcove', id: nextId(seq, 'alcove', null), alcove_kind: 'tokonoma' };
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['kind', 'wall', 'at', 'width', 'height', 'depth', 'y_offset']),
-  );
+  const attrs = attributes(stmt.block, file, fields.alcove);
   const d16 = readScaled16(attrs.depth, file, stmt.span, 'depth');
   const y16 = readScaled16(attrs.y_offset, file, stmt.span, 'y_offset');
   return {
     kind: 'alcove',
     id: nextId(seq, 'alcove', stmt.name),
-    alcove_kind: asOptStr(file, stmt.span, attrs.kind, 'kind') ?? 'fireplace',
+    alcove_kind: attrs.kind ? choice(attrs.kind, file, 'alcove') : 'fireplace',
     ...(attrs.wall ? { wall: asFacing(file, stmt.span, attrs.wall) } : {}),
     ...(attrs.at ? { at_u: asInt(file, stmt.span, attrs.at, 'at') } : {}),
     ...(attrs.width ? { width_b: asInt(file, stmt.span, attrs.width, 'width') } : {}),
@@ -85,9 +132,8 @@ export const parseStory = (
       stmt.kind === 'bare' ? stmt.stmtKind : 'story',
     );
   }
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(['on', 'facing', 'seed']));
-  const kind = stmt.name;
+  const attrs = attributes(stmt.block, file, fields.story);
+  const kind = enumField(stmt.name, interiorKinds.story, file, stmt.span, 'story kind', failKind);
   return {
     id: nextId(seq, kind, null),
     kind,
@@ -106,7 +152,7 @@ const parseSubItem = (
   if (kind === 'alcove') return { item: 'alcove', spec: parseAlcove(stmt, file, seq) };
   if (kind === 'story') return { item: 'story', spec: parseStory(stmt, file, seq) };
   if (PROP_KINDS.has(kind)) {
-    const attrs = stmt.kind === 'named-block' ? readBlockAssigns(stmt.block, file) : {};
+    const attrs = stmt.kind === 'named-block' ? attributes(stmt.block, file, propFields) : {};
     if (stmt.kind === 'bare' && stmt.items.length > 0)
       failAst(file, stmt.span, `${kind} { ... } or ${kind};`, kind);
     const name = stmt.kind === 'named-block' ? stmt.name : null;
@@ -135,24 +181,9 @@ export const parsePlatformOrSunken = (
   seq: { count: number },
 ): InteriorVolumeAst => {
   const kind = stmt.blockKind as 'platform' | 'sunken';
-  const { attrs, nested } = splitInteriorBlock(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set([
-      'on',
-      'from',
-      'size',
-      'height',
-      'step_facing',
-      'floor_pattern',
-      'trim_tile',
-      'railing',
-    ]),
-  );
+  const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.platform);
   const floorPattern = attrs.floor_pattern
-    ? assertClosedChoice(
+    ? enumField(
         asStr(file, stmt.span, attrs.floor_pattern, 'floor_pattern'),
         FLOOR_PATTERN_STYLES,
         file,
@@ -170,10 +201,8 @@ export const parsePlatformOrSunken = (
     height_16: parseHeight16(kind, attrs, file, stmt.span),
     ...(attrs.step_facing ? { step_facing: asFacing(file, stmt.span, attrs.step_facing) } : {}),
     ...(floorPattern ? { floor_pattern: floorPattern } : {}),
-    ...pickOptStrs(file, stmt.span, attrs, [
-      ['trim_tile', 'trim_tile'],
-      ['railing', 'railing'],
-    ]),
+    ...pickOptStrs(file, stmt.span, attrs, [['trim_tile', 'trim_tile']]),
+    ...(attrs.railing ? { railing: choice(attrs.railing, file, 'railing') } : {}),
     nested: nested.map((n) => parseSubItem(n, file, seq)),
   };
 };
@@ -183,20 +212,14 @@ export const parseMezzanine = (
   file: string,
   seq: { count: number },
 ): InteriorVolumeAst => {
-  const { attrs, nested } = splitInteriorBlock(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['on', 'depth', 'y_offset', 'railing', 'stair_at', 'support_pillars']),
-  );
+  const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.mezzanine);
   return {
     kind: 'mezzanine',
     id: nextId(seq, 'mezzanine', stmt.name),
     on: asFacing(file, stmt.span, attrs.on),
     depth: attrs.depth ? asInt(file, stmt.span, attrs.depth, 'depth') : 3,
     ...(attrs.y_offset ? { y_offset_b: asInt(file, stmt.span, attrs.y_offset, 'y_offset') } : {}),
-    railing: asOptStr(file, stmt.span, attrs.railing, 'railing') ?? 'timber',
+    railing: attrs.railing ? choice(attrs.railing, file, 'railing') : 'timber',
     ...(attrs.stair_at ? { stair_at: asIntVec2(file, stmt.span, attrs.stair_at, 'stair_at') } : {}),
     ...(attrs.support_pillars
       ? { support_pillars: asBool(file, stmt.span, attrs.support_pillars, 'support_pillars') }
@@ -210,13 +233,7 @@ export const parseOpenTruss = (
   file: string,
   seq: { count: number },
 ): InteriorVolumeAst => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['style', 'axis', 'bay_spacing', 'ridge_height', 'chord_thickness_16']),
-  );
+  const attrs = attributes(stmt.block, file, fields.truss);
   const axis = (attrs.axis?.value ?? 'x') as 'x' | 'z';
   if (axis !== 'x' && axis !== 'z')
     failAst(file, stmt.span, 'axis = x|z', String(axis), ['x', 'z']);
@@ -224,7 +241,7 @@ export const parseOpenTruss = (
   return {
     kind: 'open_truss',
     id: nextId(seq, 'truss', stmt.name),
-    style: asOptStr(file, stmt.span, attrs.style, 'style') ?? 'a_frame',
+    style: attrs.style ? choice(attrs.style, file, 'truss') : 'a_frame',
     axis,
     ...(attrs.bay_spacing
       ? { bay_spacing_b: asInt(file, stmt.span, attrs.bay_spacing, 'bay_spacing') }
@@ -279,23 +296,7 @@ export const parsePartition = (
   file: string,
   seq: { count: number },
 ): InteriorVolumeAst => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set([
-      'style',
-      'on',
-      'axis',
-      'at',
-      'from',
-      'to',
-      'doorway_at',
-      'doorway_width',
-      'open_ratio',
-    ]),
-  );
+  const attrs = attributes(stmt.block, file, fields.partition);
   const axis = (attrs.axis?.value ??
     (attrs.on?.value === 'east' || attrs.on?.value === 'west' ? 'z' : 'x')) as 'x' | 'z';
   if (axis !== 'x' && axis !== 'z')
@@ -303,7 +304,7 @@ export const parsePartition = (
   return {
     kind: 'partition',
     id: nextId(seq, 'partition', stmt.name),
-    style: asOptStr(file, stmt.span, attrs.style, 'style') ?? 'colonnade',
+    style: attrs.style ? choice(attrs.style, file, 'partition') : 'colonnade',
     axis,
     ...readPartitionBounds(attrs, file, stmt.span),
     ...(attrs.doorway_at
@@ -324,8 +325,7 @@ export const parseGroupBlock = (
   seq: { count: number },
 ): InteriorGroupAst => {
   const kind = stmt.blockKind as InteriorGroupAst['kind'];
-  const { attrs, nested } = splitInteriorBlock(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(['on']));
+  const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.group);
   return {
     kind,
     id: nextId(seq, kind, stmt.name),
@@ -398,25 +398,15 @@ export const parseDrapery = (
   seq: { count: number },
 ): InteriorDraperyAst => {
   if (!stmt.name) return failAst(file, stmt.span, 'drapery <kind> { ... }', 'drapery');
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
+  const attrs = attributes(stmt.block, file, fields.drapery);
+  const kind = enumField(
+    stmt.name,
+    interiorKinds.drapery,
     file,
     stmt.span,
-    attrs,
-    new Set([
-      'on',
-      'from',
-      'to',
-      'facing',
-      'sag',
-      'pleats',
-      'tieback',
-      'split_panels',
-      'color',
-      'tile',
-    ]),
+    'drapery kind',
+    failKind,
   );
-  const kind = stmt.name;
   const sagVal = readDraperySag(attrs.sag, file, stmt.span);
   const from16 = readDraperyVec(attrs.from, file, stmt.span, 'from');
   const to16 = readDraperyVec(attrs.to, file, stmt.span, 'to');

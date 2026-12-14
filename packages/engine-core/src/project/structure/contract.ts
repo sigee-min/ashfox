@@ -3,7 +3,7 @@ import type { AssetTraits } from '../program/syntax/schemas';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { AshfoxExpr, SourceImport } from '../program/syntax/blockAst';
 import type { DesignCheck } from '../program/syntax/designExtract';
-import type { ProgramToken } from '../program/syntax/lex';
+
 import type { RawDeclaredOutput } from '../directory/declarations';
 import type { LookBlockSpec } from '../directory/lookDecl';
 import type { RawDeclaredPreview } from '../directory/previewDecl';
@@ -66,7 +66,7 @@ export const DEFAULT_STRUCTURE_DENSITY: StructureDensity = 2;
 
 export type IntVec3 = readonly [number, number, number];
 export type IntVec2 = readonly [number, number];
-export type StructureScalarExpr = number | string;
+export type StructureScalarExpr = number | string | AshfoxExpr;
 export type ExprVec2 = readonly [StructureScalarExpr, StructureScalarExpr];
 export type ExprVec3 = readonly [StructureScalarExpr, StructureScalarExpr, StructureScalarExpr];
 export type StructureParamValue = number | boolean | string;
@@ -352,10 +352,4 @@ export class StructureInputError extends SourceInputError {
     super(detail);
     this.name = 'StructureInputError';
   }
-}
-
-export interface Cursor {
-  readonly tokens: readonly ProgramToken[];
-  readonly file: string;
-  offset: number;
 }
