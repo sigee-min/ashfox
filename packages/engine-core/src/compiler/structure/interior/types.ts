@@ -7,6 +7,7 @@ import type {
   InteriorSunShaftQuad,
   MountSurface,
   PlayableInteriorMeta,
+  PlayableCollider,
   SubVoxelBoxIR,
   VanillaNbtLoweringIR,
 } from './contract';
@@ -22,6 +23,7 @@ export interface TranslucentWindowPane {
 }
 
 export interface CustomPropMount {
+  readonly collider?: PlayableCollider;
   readonly id: string;
   readonly asset_alias: string;
   readonly at_16: Vec3;

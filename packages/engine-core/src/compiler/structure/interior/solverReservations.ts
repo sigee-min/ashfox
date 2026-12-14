@@ -7,6 +7,7 @@ import {
   FRONT_ACCESS_KINDS,
   effectivePropFacing,
   frontCellsOfRect,
+  profileAccessCells,
   propCellRect,
 } from './facingEnv';
 import { packCellKey } from '../tiles/voxelKey';
@@ -86,16 +87,27 @@ export const propReservations = (
   search: PlacementSearch,
   bounds: ZoneFootprint = resolveZoneRect(search.room, spec.zone_id),
 ): PropReservations | undefined => {
-  if (spec.kind === 'rug') return undefined;
+  if (
+    spec.kind === 'rug' ||
+    spec.profile?.collision === 'none' ||
+    spec.profile?.collision === 'flat'
+  )
+    return undefined;
   const { structure } = search;
   const cells = cellKeys(propFootprintCoords(spec, spec.at[0], spec.at[2], bounds));
   const body = structure.propBodySpan(spec);
   if (isMounted(spec) && !isLowMount(structure, spec)) return { cells, body };
 
   const clearance = propClearanceSpan(structure, spec);
-  if (!FRONT_ACCESS_KINDS.has(spec.kind)) return { cells, body, clearance };
+  if (!spec.profile?.access.length && !FRONT_ACCESS_KINDS.has(spec.kind))
+    return { cells, body, clearance };
+  const rect = propCellRect(spec);
   const front = {
-    cells: cellKeys(frontCellsOfRect(propCellRect(spec), effectivePropFacing(spec))),
+    cells: cellKeys(
+      spec.profile
+        ? profileAccessCells(spec, rect, spec.facing)
+        : frontCellsOfRect(rect, effectivePropFacing(spec)),
+    ),
     span: { ...clearance, owner: spec.group_id, inferred: spec.facing_explicit === false },
   };
   return { cells, body, clearance, front };

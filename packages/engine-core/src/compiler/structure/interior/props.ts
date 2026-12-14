@@ -1,4 +1,6 @@
 import { clamp01 } from '@ashfox/internal-contracts';
+import { canonicalRotatePoint } from '../../../model/transform';
+import { northForwardInstanceYaw } from '../gridQuery';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { diningChairPoses } from './propFootprint';
@@ -201,17 +203,55 @@ const collectPropHooks = (
   return hooks;
 };
 
+// Mount the back of a north-forward model flush with the supporting face.
+const mountPivot = (spec: InteriorPropSpec, pivot: Vec3): Vec3 => {
+  if (!spec.profile || spec.mount_on !== 'wall') return pivot;
+  const { min, max } = spec.profile.bounds;
+  const depth = spec.size![1];
+  const offset = (depth / 2 - max[2]) * SUBVOXEL_UNITS_PER_BLOCK;
+  const center = ((min[0] + max[0]) * SUBVOXEL_UNITS_PER_BLOCK) / 2;
+  const [x, y, z] = pivot;
+  switch (effectivePropFacing(spec)) {
+    case 'north':
+      return [x - center, y, z + offset];
+    case 'east':
+      return [x - offset, y, z - center];
+    case 'south':
+      return [x + center, y, z - offset];
+    case 'west':
+      return [x + offset, y, z + center];
+  }
+};
+
+// Instance rotations are quarter turns, so opposite corners still bound the whole model.
+const mountCollider = (spec: InteriorPropSpec, pivot: Vec3, rotation: number) => {
+  const { profile, material } = spec;
+  if (!profile || !material || profile.collision === 'none' || profile.collision === 'flat') return;
+  const yaw = northForwardInstanceYaw(spec.facing, rotation);
+  const a = canonicalRotatePoint(profile.bounds.min, [0, yaw, 0]);
+  const b = canonicalRotatePoint(profile.bounds.max, [0, yaw, 0]);
+  const corner = (select: typeof Math.min): Vec3 => [
+    pivot[0] / SUBVOXEL_UNITS_PER_BLOCK + select(a[0], b[0]),
+    pivot[1] / SUBVOXEL_UNITS_PER_BLOCK + select(a[1], b[1]),
+    pivot[2] / SUBVOXEL_UNITS_PER_BLOCK + select(a[2], b[2]),
+  ];
+  return { from: corner(Math.min), to: corner(Math.max), material };
+};
+
 const buildCustomMounts = (
   spec: InteriorPropSpec,
   pivot16: Vec3,
   rotDeg: number,
 ): readonly CustomPropMount[] => {
-  if (!spec.asset_alias && spec.kind !== 'custom_prop') return [];
+  if (!spec.asset_alias) return [];
+  const at_16 = mountPivot(spec, pivot16);
+  const collider = mountCollider(spec, at_16, rotDeg);
   return [
     {
       id: spec.id,
-      asset_alias: spec.asset_alias ?? spec.id,
-      at_16: pivot16,
+      asset_alias: spec.asset_alias,
+      at_16,
+      ...(collider ? { collider } : {}),
       mount_on: spec.mount_on ?? 'floor',
       facing: spec.facing,
       rotation_y_deg: rotDeg,

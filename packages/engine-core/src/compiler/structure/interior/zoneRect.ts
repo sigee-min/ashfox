@@ -370,10 +370,16 @@ export const addOccupied = (map: OccupiedMap, k: number, y0: number, y1: number)
 export const isCellBlockedAt = (map: ReadonlyOccupiedMap, k: number, span: CellSpan): boolean =>
   map.get(k)?.some((s) => s.y0 < span.y1 - 1e-3 && span.y0 < s.y1 - 1e-3) ?? false;
 
-export const propSpanY = (spec: InteriorPropSpec): CellSpan => ({
-  y0: spec.at[1],
-  y1: spec.at[1] + (TALL_WALL_PROPS.has(spec.kind) ? 1.95 : 1.5),
-});
+export const propSpanY = (spec: InteriorPropSpec): CellSpan =>
+  spec.profile
+    ? {
+        y0: spec.at[1] + spec.profile.bounds.min[1],
+        y1: spec.at[1] + spec.profile.bounds.max[1],
+      }
+    : {
+        y0: spec.at[1],
+        y1: spec.at[1] + (TALL_WALL_PROPS.has(spec.kind) ? 1.95 : 1.5),
+      };
 
 /** XZ step from a wall toward the room interior. */
 export const WALL_INWARD: Readonly<Record<CardinalFacing, IntVec2>> = {

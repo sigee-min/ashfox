@@ -130,7 +130,15 @@ export type ConcretePropKind =
 export type InteriorPropKind =
   ConcretePropKind | 'hearth_lounge' | 'study_nook' | 'tavern_bar' | 'bedroom_suite';
 
+export interface PlayableCollider {
+  readonly from: Vec3;
+  readonly to: Vec3;
+  readonly material: 'stone' | 'wood' | 'metal' | 'glass' | 'foliage';
+}
+
 export interface InteriorPropSpec {
+  readonly profile?: import('../../assets/contract').AssetProfile;
+  readonly material?: PlayableCollider['material'];
   readonly id: string;
   readonly kind: InteriorPropKind;
   readonly zone_id?: string;

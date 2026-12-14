@@ -12,19 +12,20 @@ import { voxelAt } from '../gridQuery';
 import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/blockPhysics';
 import { putVoxel, resolvePaletteEntry } from '../ops/jigsaw';
 import { assertCatalogTile } from '../tiles/blockCheck';
-import { describeBlockState } from '../tiles/blocks';
+import { describeBlockState, resolveGridState } from '../tiles/blocks';
 import { IDENTITY_FRAME, type EvalState, type FrameTransform } from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
   type FramedInteriorRoomOp,
+  type InteriorPropSpec,
   type InteriorRoomInput,
   type InteriorRoomPalette,
   type InteriorStairSpan,
   type InteriorSubVoxelIR,
 } from './contract';
-import type { CompiledInteriorRoom, CustomPropMount } from './types';
+import type { CompiledInteriorRoom } from './types';
 import { transformInteriorOpByFrame } from './frameOp';
 import { lowerInteriorAstToInput } from './lowerAst';
 import { lowerInteriorToVanillaNbt } from './nbtLower';
@@ -152,18 +153,26 @@ const applyVolumeCarvesToGrid = (
   }
 };
 
-const resolveMountAliases = (
+const bindPlacement = (
   state: EvalState,
   ownerPath: string,
-  mounts: readonly CustomPropMount[],
-): readonly CustomPropMount[] =>
-  mounts.map((m) => {
-    const res = resolvePaletteEntry(state, m.asset_alias, ownerPath, [0, 0, 0]);
-    const qualified = res.assetAlias
-      ? res.assetAlias
-      : qualifyCustomAssetKey(ownerPath, m.asset_alias);
-    return { ...m, asset_alias: qualified };
-  });
+  spec: InteriorPropSpec,
+): InteriorPropSpec => {
+  if (!spec.asset_alias) return spec;
+  const entry = resolvePaletteEntry(state, spec.asset_alias, ownerPath);
+  const asset_alias = entry.assetAlias ?? qualifyCustomAssetKey(ownerPath, spec.asset_alias);
+  const profile = state.catalog.profiles?.get(asset_alias);
+  if (!profile) return { ...spec, asset_alias };
+  const { min, max } = profile.bounds;
+  const size = [
+    Math.max(1, Math.ceil(max[0] - min[0])),
+    Math.max(1, Math.ceil(max[2] - min[2])),
+  ] as const;
+  const mount_on =
+    profile.mount === 'wall' || profile.mount === 'ceiling' ? profile.mount : spec.mount_on;
+  const material = resolveGridState(state.catalog.blocks, entry.state).descriptor.material;
+  return { ...spec, asset_alias, profile, material, size, ...(mount_on ? { mount_on } : {}) };
+};
 
 const hasUpperRoomFloorAt = (
   rooms: readonly StructureRoomMeta[],
@@ -387,7 +396,10 @@ const finalizeInteriorRoom = (
   occ: number,
 ): CompiledInteriorRoom => {
   const { ownerPath, room, ctx, roomOpenings, volumes } = prepared;
-  const roomInput = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
+  const glazed = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
+  const roomInput = glazed.props?.some((prop) => prop.asset_alias)
+    ? { ...glazed, props: glazed.props.map((prop) => bindPlacement(state, ownerPath, prop)) }
+    : glazed;
   const { room_id, style_dna } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, {
     physics,
@@ -424,7 +436,7 @@ const finalizeInteriorRoom = (
       window_panes: solved.window_panes,
       nbt_lowering: nbtLowering,
       playable_meta: playableMeta,
-      custom_mounts: resolveMountAliases(state, ownerPath, solved.custom_mounts),
+      custom_mounts: solved.custom_mounts,
     },
     occ,
   );

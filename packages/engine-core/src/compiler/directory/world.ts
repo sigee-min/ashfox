@@ -195,13 +195,14 @@ const worldStructureRef = (
 };
 
 const addWorldStructureRefs = (
-  catalog: StructureCatalog,
+  records: StructureCatalog,
   structures: Map<string, WorldStructureRef>,
   alias: string,
   path: string,
-  { units, emissiveAliases }: StructureDependencies,
+  { units, profiles, emissiveAliases }: StructureDependencies,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): void => {
+  const catalog = { ...records, profiles };
   const base = evaluateStructure(
     catalog,
     path,
@@ -282,8 +283,13 @@ const readStamp = <Id extends string>(
       `${imp.alias} -> ${structure.id} (role ${structure.role ?? 'none'})`,
     );
   }
-  const { units } = collectStructureDependencies(path, structure, sources);
-  const variants = evaluateStructureDesigns(records, path, units, resolveStructureImportPath);
+  const { units, profiles } = collectStructureDependencies(path, structure, sources);
+  const variants = evaluateStructureDesigns(
+    { ...records, profiles },
+    path,
+    units,
+    resolveStructureImportPath,
+  );
   const designs = [...variants.keys()];
   const expected = catalog.entries[id].variants;
   if (designs.length !== expected.length || designs.some((name, i) => name !== expected[i])) {

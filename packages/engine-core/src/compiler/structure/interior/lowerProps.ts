@@ -33,7 +33,7 @@ export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   center: 'south',
 };
 
-const CUSTOM_PROP_AST_KINDS = new Set(['mount', 'painting']);
+const CUSTOM_PROP_AST_KINDS = new Set(['mount', 'painting', 'custom_prop']);
 
 const optFields = <T extends object>(entries: readonly [string, unknown][]): Partial<T> => {
   const out: Record<string, unknown> = {};
@@ -93,7 +93,7 @@ export const convertPropAst = (
   zone?: ZoneFootprint,
   groupId?: string,
 ): LoweredInteriorProp | null => {
-  const isCeilingLight = ast.kind === 'chandelier' || ast.kind === 'pendant';
+  const isCeilingLight = ['chandelier', 'pendant'].includes(ast.kind);
   const kind: InteriorPropKind =
     CUSTOM_PROP_AST_KINDS.has(ast.kind) || (isCeilingLight && Boolean(ast.asset_alias))
       ? 'custom_prop'
@@ -125,7 +125,7 @@ export const convertPropAst = (
       ['rotation_deg', ast.rotation_deg],
       ['organic_jitter', ast.organic_jitter],
       ['drop_b', mountOn === 'ceiling' ? (ast.at ? ast.drop : dropB) : undefined],
-      ['asset_alias', ast.asset_alias],
+      ['asset_alias', kind === 'custom_prop' ? (ast.asset_alias ?? ast.id) : ast.asset_alias],
     ]),
   };
 };

@@ -1,3 +1,4 @@
+import { propSpanY } from './zoneRect';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
@@ -25,6 +26,7 @@ export const bindPropBodySpans = (
   return (spec) => {
     const hit = cache.get(spec);
     if (hit) return hit;
+    if (spec.profile) return propSpanY(spec);
     const { style, variant, poseSizeB, localSizeB } = resolvePropGeometry(
       spec,
       room.style_dna.furn,
@@ -45,7 +47,7 @@ export const bindPropBodySpans = (
         spec.at[1] +
         Math.max(
           Math.max(0, ...boxes.map((box) => box.to[1])) / u,
-          spec.kind === 'custom_prop' && spec.mount_on === 'ceiling' ? (spec.drop_b ?? 0) : 0,
+          spec.asset_alias && spec.mount_on === 'ceiling' ? (spec.drop_b ?? 0) : 0,
         ),
     };
     cache.set(spec, span);

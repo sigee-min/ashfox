@@ -7,6 +7,7 @@ import type { BlockId } from '../../../project/structure/block';
 export type BlockRecord = RecordEntry<'block'>;
 export type BlockCatalog = ReadonlyMap<BlockId, BlockRecord>;
 export interface StructureCatalog {
+  readonly profiles?: ReadonlyMap<string, import('../../assets/contract').AssetProfile>;
   readonly surfaces: readonly WorldSurface[];
   readonly blocks: BlockCatalog;
 }

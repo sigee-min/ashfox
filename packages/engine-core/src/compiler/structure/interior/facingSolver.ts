@@ -18,6 +18,7 @@ import {
   effectiveFacingFor,
   findFocalAlongRay,
   frontCellsOfRect,
+  profileAccessCells,
   isWallOrPartitionCell,
   FacingIndex,
   type CellRect,
@@ -191,6 +192,11 @@ const scoreCandidateFacing = (
   env: FacingSolveEnv,
   index: FacingOccupancy,
 ): number => {
+  if (spec.profile) {
+    const open = openPredicate(env, spec, index);
+    const cells = profileAccessCells(spec, fp.rect, fp.facing);
+    return (fp.facing === spec.facing ? 4 : 0) - 400 * cells.filter(([x, z]) => !open(x, z)).length;
+  }
   if (SEAT_PROP_KINDS.has(spec.kind)) return scoreSeatFacing(spec, fp, env, index);
   if (WALL_BACKED_KINDS.has(spec.kind)) return scoreAnchoredFacing(spec, fp, env, index, 120);
   if (FRONT_ACCESS_KINDS.has(spec.kind)) return scoreAnchoredFacing(spec, fp, env, index, 60);

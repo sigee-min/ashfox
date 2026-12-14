@@ -12,6 +12,7 @@ import { compileImportedModel, resolveStructureImportPath } from './structureCus
 
 export interface StructureDependencies {
   readonly units: ReadonlyMap<string, StructureSourceUnit>;
+  readonly profiles: ReadonlyMap<string, ReturnType<typeof compileImportedModel>['profile']>;
   readonly emissiveAliases: EmissiveAliases;
 }
 
@@ -28,7 +29,7 @@ export const worldModelResolver = (
 
 export interface StructureSources {
   readonly readSource: (path: string) => string | undefined;
-  readonly resolveModel: (path: string) => CompiledModel;
+  readonly resolveModel: (path: string) => ReturnType<typeof compileImportedModel>;
   readonly units: Map<string, StructureSourceUnit> | undefined;
 }
 
@@ -37,6 +38,7 @@ export const collectStructureDependencies = (
   rootUnit: StructureSourceUnit,
   sources: StructureSources,
 ): StructureDependencies => {
+  const profiles = new Map<string, ReturnType<typeof compileImportedModel>['profile']>();
   const customModels: Record<string, CompiledModel> = {};
   const units = new Map<string, StructureSourceUnit>([[entryPath, rootUnit]]);
   const queue: {
@@ -53,7 +55,10 @@ export const collectStructureDependencies = (
         return failWorldImport(owner, imp.pathSpan, 'structure dependency', imp.path);
       }
       if (lexProgramSource(depSource).tokens[2]?.value === 'model') {
-        customModels[qualifyCustomAssetKey(owner, imp.alias)] = sources.resolveModel(depPath);
+        const key = qualifyCustomAssetKey(owner, imp.alias);
+        const { model, profile } = sources.resolveModel(depPath);
+        customModels[key] = model;
+        profiles.set(key, profile);
         continue;
       }
       const parsed = readUnit(sources.units, parseStructureSource, depSource, depPath);
@@ -61,7 +66,7 @@ export const collectStructureDependencies = (
       queue.push({ owner: depPath, unit: parsed });
     }
   }
-  return { units, emissiveAliases: collectEmissiveAliases(customModels) };
+  return { units, profiles, emissiveAliases: collectEmissiveAliases(customModels) };
 };
 
 export const readWorldStructure = (

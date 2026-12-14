@@ -297,12 +297,22 @@ export const collectInteriorColliders = (
   const originY = grid.originY ?? 0;
   const raw: InteriorColliderInput[] = [];
   const clearCells: Vec3[] = [];
+  const mounted: PlayableCollider[] = [];
+  const world = ([x, y, z]: Vec3): Vec3 => [x - hw, y + originY, z - hd];
   (grid.interiors ?? []).forEach((room, roomIndex) => {
     clearCells.push(
       ...clearCellsToWorld(room.ir.clear_path_cells, hw, hd).map(
         (c) => [c[0], c[1] + originY, c[2]] as const,
       ),
     );
+    room.custom_mounts.forEach(({ collider }) => {
+      if (collider)
+        mounted.push({
+          from: world(collider.from),
+          to: world(collider.to),
+          material: collider.material,
+        });
+    });
     for (const box of room.ir.boxes) {
       if (!box.collides) continue;
       const material: ColliderMaterial =
@@ -316,5 +326,6 @@ export const collectInteriorColliders = (
       });
     }
   });
-  return mergeInteriorColliders(raw, clearCells);
+  const merged = mergeInteriorColliders(raw, clearCells);
+  return mounted.length ? [...merged, ...mounted] : merged;
 };

@@ -15,7 +15,11 @@ import type {
   StructureDensity,
   StructureSourceUnit,
 } from '../../project/structure/contract';
-import type { InteriorAuditReport, PlayableInteriorMeta } from './interior/contract';
+import type {
+  InteriorAuditReport,
+  PlayableInteriorMeta,
+  PlayableCollider,
+} from './interior/contract';
 import type { CompiledInteriorRoom } from './interior/types';
 
 type StructureAuditPillarId = 'architecture' | 'facade' | 'interior' | 'craft';
@@ -229,11 +233,7 @@ export interface StructureLodLevels {
   readonly lod2: StructureBakedMesh;
 }
 
-export interface PlayableCollider {
-  readonly from: Vec3;
-  readonly to: Vec3;
-  readonly material: 'stone' | 'wood' | 'metal' | 'glass' | 'foliage';
-}
+export type { PlayableCollider } from './interior/contract';
 
 export interface PlayableZone {
   readonly id: string;

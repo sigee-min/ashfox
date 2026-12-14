@@ -1,3 +1,4 @@
+import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
 import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
@@ -114,6 +115,17 @@ export const frontCellsOfRect = (
     for (let z = rect.z0; z <= rect.z1; z += 1) out.push([x, z]);
   }
   return out;
+};
+
+export const profileAccessCells = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  facing: CardinalFacing,
+) => {
+  const turns = CLOCKWISE_FACING.indexOf(effectiveFacingFor(facing, spec.rotation_deg));
+  return (spec.profile?.access ?? []).flatMap((side) =>
+    frontCellsOfRect(rect, CLOCKWISE_FACING[(CLOCKWISE_FACING.indexOf(side) + turns) % 4]!),
+  );
 };
 
 export const backCellsOfRect = (

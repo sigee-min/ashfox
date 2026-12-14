@@ -46,6 +46,7 @@ interface StructureGraphState {
   readonly assetUnits: Map<string, AssetSourceParseResult>;
   readonly depth: ImportDepth;
   readonly customModels: Record<string, CompiledModel>;
+  readonly profiles: Map<string, CachedCustomModel['profile']>;
   readonly modelCache: Map<string, CachedCustomModel>;
   readonly customModelPaths: Set<string>;
 }
@@ -84,7 +85,8 @@ const visitStructureUnit = (
   if (topKindOf(state, filePath, file.source) === 'model') {
     if (!alias || !ownerPath || filePath === state.entryPath)
       throw new Error(`Unexpected model entry: ${filePath}`);
-    state.customModels[qualifyCustomAssetKey(ownerPath, alias)] = compileImportedModel(
+    const key = qualifyCustomAssetKey(ownerPath, alias);
+    const { model, profile } = compileImportedModel(
       filePath,
       state.packages,
       (path) => state.filesByPath.get(path)?.source,
@@ -92,6 +94,8 @@ const visitStructureUnit = (
       state.customModelPaths,
       state.assetUnits,
     );
+    state.customModels[key] = model;
+    state.profiles.set(key, profile);
     return;
   }
   state.depth.visit(filePath, () => {
@@ -179,6 +183,7 @@ const createStructureGraphState = (
     (_path, limit) => new Error(`Structure import depth exceeds ${limit}`),
   ),
   customModels: {},
+  profiles: new Map(),
   modelCache: cache?.customModels ?? new Map(),
   customModelPaths: new Set(),
 });
@@ -220,7 +225,7 @@ export const compileDirectoryStructure = (
       hookPaths = paths;
     });
   const { units, customModels } = state;
-  const catalog = structureCatalog(state, cache);
+  const catalog = { ...structureCatalog(state, cache), profiles: state.profiles };
   const measureProp = cache?.measureProp ?? createPropMeasure();
   const structure = compileStructureUnits(
     catalog,

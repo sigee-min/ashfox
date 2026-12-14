@@ -7,6 +7,7 @@ import type { NativeSourceCache, NativeSourceMetadata } from '../../project/dire
 import type { EvaluatedStructureResult } from '../structure/contract';
 
 export interface CachedCustomModel {
+  readonly profile: import('../assets/contract').AssetProfile;
   readonly model: CompiledModel;
   readonly closurePaths: readonly string[];
 }

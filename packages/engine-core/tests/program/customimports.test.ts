@@ -118,7 +118,13 @@ const fixturePackages = (mode: Mode, local: boolean, missing: Missing) => {
   return packages;
 };
 
-const compile = (mode: Mode, target: string, missing: Missing = 'none', height = 10) => {
+const compile = (
+  mode: Mode,
+  target: string,
+  missing: Missing = 'none',
+  height = 10,
+  mounted?: string,
+) => {
   const embedded = mode !== 'direct';
   const local = target.startsWith('./');
   const packages = fixturePackages(mode, local, missing);
@@ -133,13 +139,18 @@ const compile = (mode: Mode, target: string, missing: Missing = 'none', height =
     exports: [],
   };
   return compileDirectoryWorkspace(JSON.stringify(config), [
-    { path: 'assets/models/prop.ashfox', source: prop(target) },
+    {
+      path: 'assets/models/prop.ashfox',
+      source: mounted
+        ? prop(target).replace('settings {', 'traits { mount = wall; } settings {')
+        : prop(target),
+    },
     { path: 'assets/module/rigs/kit.ashfox', source: rig },
     {
       path: local ? 'assets/models/kit.ashfox' : 'assets/module/shared/kit.ashfox',
       source: kit(height),
     },
-    ...(embedded ? [{ path: 'assets/structures/house.ashfox', source: house }] : []),
+    ...(embedded ? [{ path: 'assets/structures/house.ashfox', source: mounted ?? house }] : []),
   ]);
 };
 
@@ -328,3 +339,39 @@ assert.equal(duplicate.diagnostics[0]?.code, 'record.duplicate');
 assert.match(duplicate.diagnostics[0]!.message, /one\.ashfox.*two\.ashfox/);
 const isolated = checkRecords(['one']);
 assert.ok(isolated.ok, isolated.ok ? '' : JSON.stringify(isolated.diagnostics));
+
+const wallHost = house
+  .replace('size = (5b, 5b, 5b);', 'size = (9b, 7b, 9b);')
+  .replace('palette {', 'palette { oak = "minecraft:oak_planks";')
+  .replace(
+    'set { at = (2b, 1b, 2b); block = post; facing = north; }',
+    `floor f { y = 0b; height = 6b;
+  room r { from = (0b, 0b); size = (9b, 9b); kind = living; floor = oak; wall = oak; ceiling = oak;
+    interior { mount plaque { asset = post; } }
+  }
+}`,
+  );
+const placedWall = compile('embedded', 'shared/fur', 'none', 10, wallHost);
+assert.ok(placedWall.ok, JSON.stringify(placedWall.ok ? [] : placedWall.diagnostics));
+const host = placedWall.products.find((p) => p.kind === 'structure')!.structure;
+const mountedRoom = host.grid.interiors![0]!;
+const plaque = mountedRoom.custom_mounts[0]!;
+assert.equal(plaque.mount_on, 'wall');
+assert.equal(plaque.facing, 'south');
+assert.equal(plaque.at_16[2], 18, 'back of four-unit plaque touches the north wall at z = 16');
+assert.deepEqual(plaque.collider?.from, [4.375, 1, 1]);
+assert.deepEqual(plaque.collider?.to, [4.625, 1.625, 1.25]);
+assert.ok(
+  host.playableMeta.colliders.some(
+    ({ from, to }) => from[2] === -3.5 && to[2] === -3.25 && to[1] === 1.625,
+  ),
+);
+const floating = compile(
+  'embedded',
+  'shared/fur',
+  'none',
+  10,
+  wallHost.replace('asset = post;', 'asset = post; at = (4, 2, 4);'),
+);
+assert.ok(!floating.ok);
+assert.match(floating.diagnostics[0]!.message, /plaque/);
