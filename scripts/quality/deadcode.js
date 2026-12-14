@@ -169,6 +169,7 @@ const repositoryScripts = () => {
   if (run.status !== 0) throw new Error('deadcode gate failed to list repository scripts');
   return run.stdout
     .split('\0')
+    .filter(file => !file.includes('/tests/') && !file.includes('.test.'))
     .filter(Boolean)
     .map((file) => path.join(repoRoot, file))
     .filter((file) => fs.existsSync(file))

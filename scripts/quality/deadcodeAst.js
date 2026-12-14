@@ -349,7 +349,7 @@ const classifyExportFinding = (rec, symbolUsage, scriptIndex) => {
   let kind = null;
   if (!usedByProd && !usedByTest && !usedInOwn && !usedByScript) kind = 'unused';
   else if (!usedByProd && !usedByTest && usedInOwn && !usedByScript) kind = 'module-local';
-  else if (!usedByProd && usedByTest && !usedInOwn && !usedByScript) kind = 'test-only';
+  else if (!usedByProd && usedByTest && !usedByScript) kind = "test-only";
   if (!kind) return null;
   const suffix = usedInOwn ? ' (used in module)' : '';
   return {
