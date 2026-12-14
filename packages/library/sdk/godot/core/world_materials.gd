@@ -161,7 +161,7 @@
 			_track_point_receiver(mat)
 			_track_flora_mat(mat, owned)
 
-	func _index_and_share_scope(scope: Node, water_out: Array, owned: Dictionary, caster_ids: Array = []) -> void:
+	func _index_and_share_scope(scope: Node, water_out: Array, flora_out: Dictionary, caster_ids: Array = []) -> void:
 		if scope == null:
 			return
 		var stack: Array = [scope]
@@ -186,7 +186,7 @@
 					water_out.append(mi)
 					_stamp_water_mesh(mi)
 				else:
-					_bind_chunk_mesh(mi, scope, owned)
+					_bind_chunk_mesh(mi, scope, flora_out)
 			for child in cur.get_children():
 				stack.append(child)
 
@@ -204,20 +204,16 @@
 			return shared
 		return base_mat
 
-	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool, owned: Dictionary) -> void:
+	func _bind_flora_surface(mi: MeshInstance3D, s: int, mat: Material, scatter: bool, ground: bool, leaf: bool) -> String:
 		var key := _canonical_mat_key(mi, mat) + ("|scatter_sh" if scatter else ("|leaf_sh" if leaf else "|flora_sh"))
 		var shader_mat := _shared_chunk_mats.get(key) as ShaderMaterial
 		if shader_mat == null:
 			shader_mat = _build_scatter_shader_mat(mat) if scatter else _build_flora_shader_mat(mat, ground, leaf, _flora_sun_dir)
-			if shader_mat != null:
-				_shared_chunk_mats[key] = shader_mat
-		if shader_mat != null:
-			_retain_material(owned, key)
-			mi.set_surface_override_material(s, shader_mat)
-		if scatter:
-			_track_scatter_material(_surface_mat(mi, s), owned)
-		else:
-			_track_flora_mat(_surface_mat(mi, s), owned)
+			if shader_mat == null:
+				return ""
+			_shared_chunk_mats[key] = shader_mat
+		mi.set_surface_override_material(s, shader_mat)
+		return key
 
 	func _bind_chunk_mesh(mi: MeshInstance3D, scope: Node, owned: Dictionary) -> void:
 		var role := AshfoxWorldBatch.node_role(mi)
@@ -229,8 +225,16 @@
 			var is_leaf_block := role == "leaf_shell" or mat_name == "world_leaf_block"
 			var scatter := mat_name == "world_scatter"
 			has_shadow_surface = has_shadow_surface or not (is_ground_flora or is_leaf_block)
-			if mat != null and (scatter or is_ground_flora or is_leaf_block):
-				_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block, owned)
+			if scatter or is_ground_flora or is_leaf_block:
+				if mat == null:
+					continue
+				var key := _bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
+				if not key.is_empty():
+					_retain_material(owned, key)
+				if scatter:
+					_track_scatter_material(_surface_mat(mi, s), owned)
+				else:
+					_track_flora_mat(_surface_mat(mi, s), owned)
 			else:
 				_bind_lit_surface(mi, s, role, mat, owned)
 			_bind_sub_shader_params(mi.get_active_material(s))
