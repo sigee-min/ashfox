@@ -227,9 +227,14 @@ function subjectChanges(source: string, count: number) {
   const volume = { volume: true };
   stack.compositor_effects.unshift(reflection);
   stack.compositor_effects.push(volume);
-  const camera = { fov: 0, is_position_behind: () => false, unproject_position: (p: object) => p };
+  const camera = {
+    fov: 0,
+    is_position_in_frustum: () => true,
+    unproject_position: (p: object) => p,
+  };
   const record = testCamera(0, { preset: 'portrait_subject' }).camera;
   const subjects = [0.25, 0.75].map((x) => ({
+    is_inside_tree: () => true,
     global_position: {
       x,
       clamp() {
@@ -265,6 +270,50 @@ function subjectChanges(source: string, count: number) {
   assert.equal(environment.compositor, stack);
   assert.deepEqual(original.compositor_effects, [{ host: true }]);
   assert.deepEqual(stack.compositor_effects, [reflection, { host: true }, volume]);
+}
+
+function subjectClipping(source: string) {
+  const { view, focus } = cameraFixture(source, 2);
+  const record = testCamera(0, { preset: 'portrait_subject' }).camera;
+  const center = {
+    x: 0.5,
+    y: 0.5,
+    clamp() {
+      return this;
+    },
+  };
+  const fallback = { x: -1, y: -1 };
+  const far = 100;
+  let depth = far - 1;
+  let attached = true;
+  let projections = 0;
+  const camera = {
+    is_position_in_frustum: (point: { z: number }) => -point.z <= far,
+    unproject_position() {
+      projections++;
+      return center;
+    },
+  };
+  const subject = {
+    is_inside_tree: () => attached,
+    get global_position() {
+      assert.ok(attached, 'detached subjects have no global transform');
+      return { x: 0, y: 0, z: -depth };
+    },
+  };
+  assert.ok(view.set_camera({ duplicate: () => record }, subject));
+  function frame(expected: object) {
+    view._update_view(1 / 60, {}, camera);
+    assert.deepEqual(focus.at(-1), expected);
+  }
+  frame(center);
+  depth = far + 1;
+  frame(fallback);
+  depth = far - 1;
+  frame(center);
+  attached = false;
+  frame(fallback);
+  assert.equal(projections, 2);
 }
 
 function cameraOnly(source: string) {
@@ -382,6 +431,7 @@ export function verifyGodotBindings(runtime: string) {
   const source = cameraSource(runtime);
   sharedCompositor(source);
   cameraOnly(source);
+  subjectClipping(source);
   for (const refresh of ['environment', 'view', 'setter'] as const) swapCompositor(source, refresh);
   for (const count of [32, 64]) subjectChanges(source, count);
 }
