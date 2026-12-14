@@ -370,7 +370,6 @@ const exerciseOutputCleanup = async (base: Snapshot): Promise<void> => {
   assertReleased();
   await exercisePendingRetirement(snapshot, outputs);
 };
-
 const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ashfox-output-integrity-'));
 const main = async (): Promise<void> => {
   const ws = path.join(temp, 'ws');
@@ -385,6 +384,7 @@ const main = async (): Promise<void> => {
   assert.equal(full.status, 0, full.stdout + full.stderr);
   assert.deepEqual(listing(path.join(build, 'sdk')), [
     'AshfoxAssetActor.cs',
+    'AshfoxCamera.shader',
     'AshfoxParticles.shader',
     'AshfoxPointDepth.shader',
     'AshfoxRuntime.cs',
