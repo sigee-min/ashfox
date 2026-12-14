@@ -1,0 +1,7 @@
+ashfox 1
+module frame {
+  export rig contract FurnitureRig {
+    handedness = right;
+    joint root { parent = none; role = root; channels = rotation; }
+  }
+}

@@ -9,7 +9,7 @@ import {
   projectLocalWorkspaceLock,
   sealWorkspaceCandidate,
 } from '../../src/project/workspace/seal';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
+import { evaluateAssetQuality, compileStructureUnits, parseStructureSource } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
 
 const prop = (specifier: string) => `ashfox 1
@@ -487,3 +487,31 @@ for (const fields of [
   'count = 1;',
 ])
   assert.equal(scatter(fields).ok, false, fields);
+
+const furnished = compileDirectoryWorkspace(
+  config.configJson,
+  [
+    {
+      path: entry,
+      source: lodge
+        .replace('std/asset/notice_board" as board', 'std/asset/furniture/seating" as seating')
+        .replace('sign = asset(board, "minecraft:lantern[hanging=true]");', '')
+        .replace(
+          'chandelier hanging { on = center; asset = sign; drop = 1; }',
+          'place bench_1 { asset = seating.OakBench; at = (3, 1, 3); facing = south; }',
+        ),
+    },
+  ],
+  loadStdLibsCached(),
+);
+assert.ok(furnished.ok, JSON.stringify(furnished.ok ? [] : furnished.diagnostics));
+const furnishedHall = furnished.products.find((p) => p.kind === 'structure')!.structure;
+const seats = furnishedHall.hooks!.anchors.filter((a) => a.schema === 'std.sit');
+assert.equal(seats.length, 2);
+for (const model of Object.values(furnishedHall.customModels)) {
+  const audit = evaluateAssetQuality({ model });
+  assert.deepEqual(
+    audit.hardGates.filter((g) => !g.passed),
+    [],
+  );
+}

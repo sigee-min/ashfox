@@ -27,7 +27,7 @@ for (const spec of modules.keys()) {
     assert.ok(mod, `Unresolved import ${current} from ${spec}`);
     for (const dependency of mod.imports.values()) expected.add(dependency);
   }
-  if (spec.startsWith('std/asset/')) {
+  if ([...expected].some((dep) => /^model /mu.test(modules.get(dep)!.source))) {
     expected.add(STD_INDEX);
     expected.add(cameraSpec);
     expected.add(lookSpec);

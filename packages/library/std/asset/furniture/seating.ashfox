@@ -1,0 +1,5 @@
+ashfox 1
+module seating {
+  import "std/asset/furniture/oak_bench" as bench;
+  export design OakBench : asset_ref { source = bench; }
+}
