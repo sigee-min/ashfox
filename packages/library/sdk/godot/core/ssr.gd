@@ -68,15 +68,20 @@ class WaterSurface:
 		if sm.get_shader_parameter("uHasRippleMap") == 1.0:
 			ripple = sm.get_shader_parameter("ripple_map") as Texture2D
 		var values: PackedFloat32Array = PackedFloat32Array([
-			sm.get_shader_parameter("flow_speed"), sm.get_shader_parameter("wave_height"),
-			sm.get_shader_parameter("uChoppiness"), sm.get_shader_parameter("toksvig_m"),
-			sm.get_shader_parameter("ggx_roughness"), float(ripple != null), count, count + 16 * vertices.size()
+			_water_float("flow_speed", ASHFOX_WATER_FLOW_SPEED), _water_float("wave_height", ASHFOX_WATER_WAVE_HEIGHT),
+			_water_float("uChoppiness", ASHFOX_WATER_CHOPPINESS), _water_float("toksvig_m", ASHFOX_WATER_TOKSVIG_DIST_M),
+			_water_float("ggx_roughness", ASHFOX_WATER_ROUGHNESS),
+			float(ripple != null), count, count + 16 * vertices.size()
 		])
 		_append_sky(values)
 		for i in range(count):
 			values.append(indices[i] if not indices.is_empty() else i)
 		_append_vertices(values, arrays, vertices)
 		geometry = values.to_byte_array()
+
+	func _water_float(uniform_name: String, fallback: float) -> float:
+		var value: Variant = material.get_shader_parameter(uniform_name)
+		return float(value) if value != null else fallback
 
 	func _append_sky(values: PackedFloat32Array) -> void:
 		var openings: Variant = material.get_shader_parameter("sub_opening_count")

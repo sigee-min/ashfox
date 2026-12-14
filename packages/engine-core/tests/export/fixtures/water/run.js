@@ -113,7 +113,9 @@ function godotProbe(source, runtime) {
       vec3 up = vec3(0.0, 1.0, 0.0);
       p = p && decodeReceiver(sampleNR, up).w == 0.0 && !visibleWater(0.6, 0.7, 0.0);
       if (visibleWater(0.6, 0.6, 0.0)) {
-        sampleNR = waterReceiver(vec3(0.6, 0.8, 0.0), 0.06);
+        vec3 wave = vec3(0.6, 0.8, 0.0);
+        sampleNR = waterReceiver(wave, -up, 0.06);
+        p = p && decodeReceiver(waterReceiver(wave, up, 0.06), up).w == 0.0;
       }
       float weight = decodeReceiver(sampleNR, up).w;
       float hit = weight * ashfoxSsrConfidence(vec2(0.08, 0.5), 0.06, 10.0, 0.125);

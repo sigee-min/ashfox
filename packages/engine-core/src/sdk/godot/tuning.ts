@@ -43,11 +43,18 @@ const gdDefineBlock = (pairs: readonly (readonly [string, string])[]): string =>
 
 type DefinePair = readonly [string, string];
 
+const waterSurfaceDefaults: readonly DefinePair[] = [
+  ['ASHFOX_WATER_FLOW_SPEED', DEFAULT_ASHFOX_SETTINGS.water.flowSpeed.toFixed(2)],
+  ['ASHFOX_WATER_WAVE_HEIGHT', DEFAULT_ASHFOX_SETTINGS.water.waveHeight.toFixed(2)],
+  ['ASHFOX_WATER_CHOPPINESS', f(0.35)],
+  ['ASHFOX_WATER_TOKSVIG_DIST_M', f(T.toksvigDistMeters)],
+  ['ASHFOX_WATER_ROUGHNESS', f(T.roughness)],
+];
+
 /** #361 spec water optics (Beer-Lambert, scatter, Fresnel, alpha floor, GGX roughness). */
 const godotWaterOpticsDefines = (): readonly DefinePair[] => [
   ['ASHFOX_WATER_FRESNEL_MAX', f(T.fresnelMax)],
   ['ASHFOX_WATER_MIN_ALPHA', f(T.minSurfaceAlpha)],
-  ['ASHFOX_WATER_ROUGHNESS', f(T.roughness)],
   ['ASHFOX_WATER_EXTINCTION', T.extinctionPerMeter.map(f).join(', ')],
   ['ASHFOX_WATER_MARINE_EXTINCTION', T.marineExtinctionPerMeter.map(f).join(', ')],
   ['ASHFOX_WATER_SHALLOW_SCATTER', T.shallowScatter.map(f).join(', ')],
@@ -58,9 +65,8 @@ const godotWaterOpticsDefines = (): readonly DefinePair[] => [
 export const buildGodotWaterDefines = (): string => {
   const w = DEFAULT_ASHFOX_SETTINGS.water;
   return gdDefineBlock([
-    ['ASHFOX_WATER_FLOW_SPEED', w.flowSpeed.toFixed(2)],
+    ...waterSurfaceDefaults,
     ['ASHFOX_WATER_CLARITY', w.clarity.toFixed(2)],
-    ['ASHFOX_WATER_WAVE_HEIGHT', w.waveHeight.toFixed(2)],
     ['ASHFOX_WATER_REFRACTION', w.refraction.toFixed(2)],
     ['ASHFOX_WATER_FOAM_STRENGTH', w.foamStrength.toFixed(2)],
     ['ASHFOX_WATER_CAUSTICS_STRENGTH', w.causticsStrength.toFixed(2)],
@@ -71,7 +77,6 @@ export const buildGodotWaterDefines = (): string => {
     ['ASHFOX_WATER_FLOW_ALONG_FREQ', f(T.flowAlongFreq)],
     ['ASHFOX_WATER_FLOW_ACROSS_FREQ', f(T.flowAcrossFreq)],
     ['ASHFOX_WATER_FLOW_STRIDE_M', f(T.flowStrideMeters)],
-    ['ASHFOX_WATER_TOKSVIG_DIST_M', f(T.toksvigDistMeters)],
     ['ASHFOX_WATER_FALL_VERT_MIN', f(T.fallVertMin)],
     ['ASHFOX_WATER_FALL_VERT_MAX', f(T.fallVertMax)],
     ['ASHFOX_WATER_DEFAULT_CAUSTICS', f(T.defaultCausticsStrength)],
@@ -166,6 +171,7 @@ export const buildGodotRuntimeTuningConsts = (): string => {
     `const VFX_BLEND_MODES := { ${blendEntries} }`,
     `const ASHFOX_VFX_ELEMENT_PREFIX := ${JSON.stringify(VFX_ELEMENT_MATERIAL_PREFIX)}`,
     `const ASHFOX_VFX_BURST_PREFIX := ${JSON.stringify(VFX_BURST_MATERIAL_PREFIX)}`,
+    ...waterSurfaceDefaults.map(([key, value]) => `const ${key} := ${value}`),
     `const ASHFOX_WATER_DEFAULT_FLOW_UPDATE_SPEED := ${0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed}`,
     `const AMBIENCE_RAIN_REGION := ${JSON.stringify(AMBIENCE_RAIN_REGION)}`,
     `const WORLD_AMBIENCE_TUNING := ${JSON.stringify(WORLD_AMBIENCE_TUNING)}`,
