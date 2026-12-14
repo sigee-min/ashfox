@@ -10,17 +10,18 @@ const path = require('node:path');
 
 const runner = path.resolve(__dirname, '../../packages/engine-core/run.js');
 
-const runSuite = (files, jobs) => {
+const runSuite = (files, jobs, extra = {}) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-runner-'));
   try {
     for (const [name, source] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
       fs.writeFileSync(path.join(dir, name), source);
     }
     const { ASHFOX_TEST_SHARD: _shard, ...env } = process.env;
     return spawnSync(process.execPath, [runner], {
       cwd: path.dirname(runner),
       encoding: 'utf8',
-      env: { ...env, ASHFOX_ENGINE_TEST_DIR: dir, ASHFOX_TEST_JOBS: String(jobs) },
+      env: { ...env, ASHFOX_ENGINE_TEST_DIR: dir, ASHFOX_TEST_JOBS: String(jobs), ...extra },
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -133,3 +134,29 @@ for (const [source, detail] of [
 }
 
 console.log('engine-core runner async contract ok');
+
+const isolatedBuild = runSuite(
+  {
+    'program/streetwall.test.ts': "console.log('build', process.pid);",
+    'a.test.ts': "console.log('first', process.pid);",
+    'b.test.ts': "console.log('second', process.pid);",
+  },
+  2,
+  { ASHFOX_TEST_TIER: 'standard' },
+);
+assert.equal(isolatedBuild.status, 0, isolatedBuild.stderr);
+const results = [...isolatedBuild.stdout.matchAll(/^(build|first|second) (\d+)$/gm)];
+assert.deepEqual(results.map((match) => match[1]).sort(), ['build', 'first', 'second']);
+assert.equal(results[0][1], 'build');
+assert.ok(results.slice(1).every((match) => match[2] !== results[0][2]));
+const failedBuild = runSuite(
+  {
+    'program/streetwall.test.ts': "throw new Error('build failed');",
+    'a.test.ts': "console.log('unexpected dispatch');",
+  },
+  2,
+  { ASHFOX_TEST_TIER: 'standard' },
+);
+assert.notEqual(failedBuild.status, 0);
+assert.match(failedBuild.stderr, /build failed/);
+assert.doesNotMatch(failedBuild.stdout, /unexpected dispatch/);
