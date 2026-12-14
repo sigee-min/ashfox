@@ -474,7 +474,6 @@ const assertBundleCoverage = (snapshot, bundle) => {
 };
 
 module.exports = Object.freeze({
-  snapshotPathToRepo,
   DOMAINS,
   DOMAIN_ENGINE_ENTRIES,
   NON_WORLD_DOMAINS,
@@ -483,9 +482,6 @@ module.exports = Object.freeze({
   assertBundleCoverage,
   assertDomainClosures,
   buildDomainClosures,
-  allEntries,
-  buildEntryLookup,
-  traceEntryPaths,
   sourceMetadata,
   narrowSnapshotToDomains,
   resolveDomainEngineEntries,

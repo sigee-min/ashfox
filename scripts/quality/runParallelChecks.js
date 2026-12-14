@@ -61,7 +61,14 @@ const executeTask = async (task, env, execTask) => {
 const runTasks = async (tasks, env = process.env, execTask = runTask) => {
   const state = new Map();
   const results = [];
-  const pending = [...tasks];
+  const known = new Set(tasks.map((task) => task.name));
+  const pending = tasks.filter((task) => {
+    for (const need of task.needs ?? [])
+      if (!known.has(need)) throw new Error(task.name + ' needs unknown task ' + need);
+    if (!task.when || task.when(env)) return true;
+    state.set(task.name, 'passed');
+    return false;
+  });
   const cpus = poolSize('');
   let running = 0;
   await new Promise((resolve) => {
@@ -121,3 +128,5 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
+
+module.exports = { runTasks };
