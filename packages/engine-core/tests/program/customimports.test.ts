@@ -142,7 +142,7 @@ const compile = (
     {
       path: 'assets/models/prop.ashfox',
       source: mounted
-        ? prop(target).replace('settings {', 'traits { mount = wall; } settings {')
+        ? prop(target).replace('settings {', 'traits { mount = wall; tags = [plaque]; } settings {')
         : prop(target),
     },
     { path: 'assets/module/rigs/kit.ashfox', source: rig },
@@ -375,3 +375,31 @@ const floating = compile(
 );
 assert.ok(!floating.ok);
 assert.match(floating.diagnostics[0]!.message, /plaque/);
+
+const place = (fields: string) =>
+  compile(
+    'embedded',
+    'shared/fur',
+    'none',
+    10,
+    wallHost
+      .replace('post = asset(prop, "minecraft:oak_planks");', '')
+      .replace('mount plaque { asset = post; }', 'place plaque { ' + fields + ' }'),
+  );
+for (const fields of ['asset = prop;', 'query = { all = [plaque]; }; against = wall;']) {
+  const result = place(fields);
+  assert.ok(result.ok, JSON.stringify(result.ok ? [] : result.diagnostics));
+  const product = result.products.find((p) => p.kind === 'structure')!.structure;
+  assert.deepEqual(product.grid.interiors![0]!.custom_mounts, [plaque]);
+}
+for (const fields of [
+  '',
+  'asset = prop; query = { any = [plaque]; };',
+  'query = { allt = [plaque]; };',
+  'asset = prop; against = north;',
+]) {
+  assert.equal(place(fields).ok, false, fields);
+}
+const noMatch = place('query = { all = [plaqe]; };');
+assert.ok(!noMatch.ok);
+assert.match(noMatch.diagnostics[0]!.message, /Closest tags: plaque/);

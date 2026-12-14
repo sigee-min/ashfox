@@ -173,6 +173,9 @@ export interface InteriorPropAst {
   readonly organic_jitter?: number;
   readonly mount_on?: MountSurface;
   readonly asset_alias?: string;
+  readonly model?: string;
+  readonly against?: 'wall';
+  readonly query?: import('../program/syntax/tagQuery').TagQuery;
   readonly drop?: number;
   readonly on?: InteriorAnchor;
 }

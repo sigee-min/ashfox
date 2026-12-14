@@ -1,11 +1,8 @@
 import { compareText, damerauLevenshtein, fnv1a32 } from '@ashfox/internal-contracts';
 import type { AssetProfile } from './contract';
 
-export interface TagQuery {
-  readonly all?: readonly string[];
-  readonly any?: readonly string[];
-  readonly none?: readonly string[];
-}
+import type { TagQuery } from '../../project/program/syntax/tagQuery';
+export type { TagQuery } from '../../project/program/syntax/tagQuery';
 export interface AssetCandidate {
   readonly profile: AssetProfile;
   readonly weight: number;

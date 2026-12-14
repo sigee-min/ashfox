@@ -31,7 +31,7 @@ import {
 } from './interiorDef';
 import {
   PROP_KINDS,
-  propFields,
+  readPropFields,
   asAnchor,
   asAnchorList,
   asNumVec3,
@@ -152,7 +152,7 @@ const parseSubItem = (
   if (kind === 'alcove') return { item: 'alcove', spec: parseAlcove(stmt, file, seq) };
   if (kind === 'story') return { item: 'story', spec: parseStory(stmt, file, seq) };
   if (PROP_KINDS.has(kind)) {
-    const attrs = stmt.kind === 'named-block' ? attributes(stmt.block, file, propFields) : {};
+    const attrs = stmt.kind === 'named-block' ? readPropFields(stmt, file) : {};
     if (stmt.kind === 'bare' && stmt.items.length > 0)
       failAst(file, stmt.span, `${kind} { ... } or ${kind};`, kind);
     const name = stmt.kind === 'named-block' ? stmt.name : null;

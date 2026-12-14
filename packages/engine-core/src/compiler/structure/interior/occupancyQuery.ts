@@ -172,7 +172,10 @@ export const propGridConflict = (
           y1: Math.max(span.y1, span.y0 + MIN_VANILLA_HEADROOM_BLOCKS),
         };
   const rect = footprint?.rect ?? propCellRect(spec, spec.facing, x, z);
-  if (spec.mount_on === 'wall' && !wallBackedAt(structure, spec, body, rect))
+  if (
+    (spec.against === 'wall' || spec.mount_on === 'wall') &&
+    !wallBackedAt(structure, spec, body, rect)
+  )
     return [x, spec.at[1], z];
   const coords = footprint?.coords ?? propFootprintCoords(spec, x, z, undefined, rect);
   for (const [cx, cz] of coords) {

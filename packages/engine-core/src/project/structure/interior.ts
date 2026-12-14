@@ -34,7 +34,7 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { propFields, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
+import { readPropFields, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
 const fields = {
   arch: blockSchema(
     'arch',
@@ -234,7 +234,7 @@ const consumeInteriorBlock = (stmt: AshfoxNamedBlock, d: InteriorDraft): void =>
       parsePropFromParts(
         stmt.blockKind,
         stmt.name,
-        attributes(stmt.block, d.file, propFields),
+        readPropFields(stmt, d.file),
         d.file,
         stmt.span,
         d.seq,

@@ -1,4 +1,5 @@
-import { blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
+import { tagQueryFields, type TagQuery } from '../program/syntax/tagQuery';
+import { readDeclaration, blockSchema, type DeclSchema } from '@ashfox/internal-contracts';
 import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
 
@@ -24,7 +25,8 @@ import {
   type InteriorPropAst,
   type MountSurface,
 } from './interiorDef';
-export const propFields = blockSchema(
+const placeFields = blockSchema('place', [], ['asset', 'query', 'at', 'facing', 'against']);
+const propFields = blockSchema(
   'prop',
   [],
   [
@@ -44,6 +46,40 @@ export const propFields = blockSchema(
   ],
 );
 
+export const readPropFields = (stmt: AshfoxNamedBlock, file: string) =>
+  attributes(stmt.block, file, stmt.blockKind === 'place' ? placeFields : propFields);
+
+const parsePlace = (
+  attrs: Record<string, AttrEntry>,
+  file: string,
+  span: SourceSpan,
+): Partial<InteriorPropAst> => {
+  if (Boolean(attrs.asset) === Boolean(attrs.query))
+    return failAst(file, span, 'exactly one of asset or query', Object.keys(attrs).join(', '));
+  if (attrs.against)
+    enumField(
+      asStr(file, span, attrs.against, 'against'),
+      ['wall'],
+      file,
+      attrs.against.span,
+      'against',
+      failAst,
+    );
+  const query = attrs.query?.source;
+  const placement = attrs.against ? { against: 'wall' as const } : {};
+  if (!query) return { ...placement, model: asStr(file, span, attrs.asset, 'asset') };
+  if (query.kind !== 'map') return failAst(file, query.span, 'tag query', query.kind);
+  const result = readDeclaration(
+    { id: 'asset_query', since: 1, doc: 'Match imported assets.', fields: tagQueryFields },
+    query,
+    { schemas: {}, imports: new Set() },
+  );
+  const error = result.diagnostics[0];
+  if (error)
+    return failAst(file, error.span, 'tag query', error.actual ?? '', error.expected?.fields);
+  return { query: result.value as TagQuery, ...placement };
+};
+
 const ANCHORS = new Set<string>([
   'north',
   'south',
@@ -57,6 +93,7 @@ const ANCHORS = new Set<string>([
 ]);
 
 export const PROP_KINDS = new Set<string>([
+  'place',
   'table',
   'l_counter',
   'sofa',
@@ -273,6 +310,6 @@ export const parsePropFromParts = (
     kind,
     source: { file, span },
     ...readPropGeometryAttrs(kind, attrs, file, span),
-    ...readPropMetaAttrs(attrs, file, span),
+    ...(kind === 'place' ? parsePlace(attrs, file, span) : readPropMetaAttrs(attrs, file, span)),
   };
 };

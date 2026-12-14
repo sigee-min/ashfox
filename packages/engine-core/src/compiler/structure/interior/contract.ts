@@ -156,6 +156,9 @@ export interface InteriorPropSpec {
   readonly mount_on?: MountSurface;
   readonly drop_b?: number;
   readonly asset_alias?: string;
+  readonly model?: string;
+  readonly query?: InteriorPropAst['query'];
+  readonly against?: 'wall';
 }
 
 /** A prop awaiting room-wide identity validation, with its originating directive. */
