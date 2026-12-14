@@ -10,7 +10,7 @@ import { placementWorldDirection } from '../footprint';
 const moduleHeight = (ref: WorldStructureRef): number => ref.grid?.size[1] ?? ref.size[1];
 
 /** Top Y of a podium relative to its frame (`y = 0`), accounting for subterranean `originY < 0`. */
-const structureTop = (ref: WorldStructureRef): number =>
+export const structureTop = (ref: WorldStructureRef): number =>
   moduleHeight(ref) + (ref.grid?.originY ?? 0);
 
 const resolveModule = (

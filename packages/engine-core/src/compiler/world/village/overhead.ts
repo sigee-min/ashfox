@@ -1,10 +1,11 @@
+import { placementBounds } from '../footprint';
 import type { WorldCompiledLane } from '../contract';
 import { WorldSpatialBins } from '../spatialBins';
 import { expandBounds, pointBounds, segmentBounds } from './clearance';
 import { distToSegment2d, hash2d, type PlannedPlacementEntry, type Xz } from './contract';
 import { signMounts } from './facade';
-import { propSpecOf, type WorldPropAsset } from './propCatalog';
-import { groundY, mountProp, type DressingCtx } from './propSite';
+import { type WorldPropAsset } from './propCatalog';
+import { groundY, tryMountProp, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import { buildingAt } from './shell';
 import { yardPoint, type BuildingYard } from './yardAnchors';
@@ -17,8 +18,7 @@ const MAX_REACH_M = 8.5;
 const MIN_SPAN_M = 3.6;
 const MAX_SPAN_M = 13;
 const CAST_STEP_M = 0.1;
-/** Rope ends run this far into the wall, so no gap shows at the knot. */
-const KNOT_M = 0.12;
+
 const LINE_SPACING_M = 4.5;
 const CROWN_CLEAR_M = 4;
 
@@ -28,6 +28,16 @@ interface Tie {
 }
 
 /** First wall a level line meets, or nothing if it runs into a window, a roof edge or the open. */
+const faceDistance = (entry: PlannedPlacementEntry, from: Xz, dir: Xz, d: number) => {
+  const b = placementBounds(entry.placement);
+  const distance = (origin: number, delta: number, min: number) => {
+    if (Math.abs(delta) < 1e-8) return -Infinity;
+    const u = origin + delta * d - min;
+    const boundary = delta > 0 ? Math.floor(u) : Math.ceil(u);
+    return (boundary + min - origin) / delta;
+  };
+  return Math.max(distance(from[0], dir[0], b.minX), distance(from[1], dir[1], b.minZ));
+};
 const castToWall = (
   near: readonly PlannedPlacementEntry[],
   from: Xz,
@@ -38,7 +48,7 @@ const castToWall = (
     const [x, z] = [from[0] + dir[0] * d, from[1] + dir[1] * d];
     for (const entry of near) {
       const tie = buildingAt(entry, x, groundLevel + ROPE_M, z);
-      if (tie === 'solid') return { distM: d, entry };
+      if (tie === 'solid') return { distM: faceDistance(entry, from, dir, d), entry };
       if (tie === 'fragile' || buildingAt(entry, x, groundLevel + CLOTH_M, z) !== 'open') {
         return null;
       }
@@ -70,8 +80,8 @@ const lineAcross = (ctx: DressingCtx, at: Xz, dir: Xz): Line | null => {
   if (!left || !right || left.entry === right.entry) return null;
   const span = left.distM + right.distM;
   if (span < MIN_SPAN_M || span > MAX_SPAN_M) return null;
-  const a: Xz = [at[0] - dir[0] * (left.distM + KNOT_M), at[1] - dir[1] * (left.distM + KNOT_M)];
-  const b: Xz = [at[0] + dir[0] * (right.distM + KNOT_M), at[1] + dir[1] * (right.distM + KNOT_M)];
+  const a: Xz = [at[0] - dir[0] * left.distM, at[1] - dir[1] * left.distM];
+  const b: Xz = [at[0] + dir[0] * right.distM, at[1] + dir[1] * right.distM];
   const mid: Xz = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
   return groundY(ctx.env, mid) === level ? { a, b, owners: [left.entry, right.entry] } : null;
 };
@@ -99,22 +109,23 @@ const isAirClear = (ctx: DressingCtx, { a, b }: Line, hung: WorldSpatialBins<Xz>
   );
 };
 
-const hangLine = (ctx: DressingCtx, line: Line, isAlley: boolean): Xz => {
+const hangLine = (ctx: DressingCtx, line: Line, isAlley: boolean): Xz | null => {
   const [dx, dz] = [line.b[0] - line.a[0], line.b[1] - line.a[1]];
   const span = Math.hypot(dx, dz);
   const asset = lineAsset(line, span, isAlley);
-  const { half, kind } = propSpecOf(asset);
+  const { half, kind } = ctx.clearance.fixtures[asset];
   const at: Xz = [(line.a[0] + line.b[0]) * 0.5, (line.a[1] + line.b[1]) * 0.5];
-  mountProp(
+  const accepted = tryMountProp(
     ctx,
     {
       id: `${kind}_${ctx.props.length}`,
       asset,
-      stretchX: Math.round((span / (half[0] * 2)) * 1000) / 1000,
+      stretchX: span / (half[0] * 2),
+      overheadSpan: true,
     },
     { at, facingDeg: (Math.atan2(-dz, dx) * 180) / Math.PI },
   );
-  return at;
+  return accepted ? at : null;
 };
 
 /** Headings a line may cross at: square to the street first, then slanting either way. */
@@ -139,7 +150,7 @@ export const hangStreetLines = (ctx: DressingCtx): void => {
         const line = lineAcross(ctx, [x, z], crossings(lane, i)[slant]!);
         if (line && isAirClear(ctx, line, hung)) {
           const mid = hangLine(ctx, line, lane.rank !== 'avenue');
-          hung.addPoint(...mid, mid);
+          mid && hung.addPoint(...mid, mid);
         }
       });
     }
@@ -156,7 +167,7 @@ const EAVE_LAMPS: Readonly<Record<YardKit, number>> = {
   farm: 1,
   none: 0,
 };
-const EAVE_LAMP_OFFSET_M = 0.4;
+
 const LAMP_SPACING_M = 1.8;
 
 /** Hangs lanterns from the front wall; returns whether the door is lit without a lamp post. */
@@ -169,19 +180,21 @@ export const hangEaveLamps = (ctx: DressingCtx, yard: BuildingYard, signed: bool
   for (const m of mounts) {
     if (used.length - hung >= EAVE_LAMPS[kit]) break;
     if (used.some((u) => Math.abs(u[0] - m[0]) < LAMP_SPACING_M)) continue;
-    used.push(m);
-    mountProp(
-      ctx,
-      {
-        id: `lantern_eave_${p.alias}_${used.length - hung}`,
-        asset: 'eave_lantern',
-        levelY: p.position[1],
-      },
-      {
-        at: yardPoint(yard, m[0], m[1] + EAVE_LAMP_OFFSET_M),
-        facingDeg: p.facingDeg,
-      },
-    );
+    if (
+      tryMountProp(
+        ctx,
+        {
+          id: `lantern_eave_${p.alias}_${used.length - hung + 1}`,
+          asset: 'eave_lantern',
+          levelY: p.position[1],
+        },
+        {
+          at: yardPoint(yard, m[0], m[1] + ctx.clearance.fixtures.eave_lantern.half[1]),
+          facingDeg: p.facingDeg,
+        },
+      )
+    )
+      used.push(m);
   }
   return used.length > hung;
 };

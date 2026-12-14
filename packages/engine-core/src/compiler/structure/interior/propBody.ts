@@ -11,6 +11,12 @@ export interface BodySpan {
   readonly y1: number;
 }
 
+/** Resolve the suspension length before measuring and emitting the same geometry. */
+export const resolveCeilingDrop = (spec: InteriorPropSpec, ceilY: number): InteriorPropSpec =>
+  spec.mount_on === 'ceiling' && spec.drop_b === undefined && spec.at[1] < ceilY
+    ? { ...spec, drop_b: ceilY - spec.at[1] }
+    : spec;
+
 /** Read the same draft geometry used by prop emission, once per immutable placement spec. */
 export const bindPropBodySpans = (
   room: InteriorRoomInput,

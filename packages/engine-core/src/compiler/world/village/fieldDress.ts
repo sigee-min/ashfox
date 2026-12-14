@@ -40,6 +40,7 @@ const sowCrop = (
       placeProp(
         ctx,
         {
+          joins: true,
           id: `crop_${plot.id}_${x}_${z}`,
           asset,
           levelY: plot.elevation,

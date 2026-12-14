@@ -100,18 +100,18 @@ const planLife = (world: WorldProduct, s: WorldCompiledSettlement) => {
   return { residents, animals: planAnimals(s, () => log.walk), paths, steps, patches };
 };
 
-// Full resident schedules from fb79a7874 before indexing, including side rotation and yard ownership.
+// Full resident schedules after resolving every obstacle to supported cells, including side rotation and yard ownership.
 const residentDigests = new Map([
   [
     'high_citadel castle_citadel',
-    'cc95c221fb6c5f5b68e399191c07aee69b722613ef097bd9ef91d5be2f540b4a',
+    '0e776054a7150089f0e24989a03d7ea0edc26bf6349c210df558ca135741330c',
   ],
-  ['high_citadel modern_urban', 'a1e9e728d17d3d2a6eb9de00680ad38cb85539e5bde8e670d10c4160a2fe53f3'],
+  ['high_citadel modern_urban', 'a9351a0560b13f80d32f0c0f223f3e6c4f92302214a104af32d6a49d0ed3f273'],
   [
     'river_hamlet medieval_town',
-    '9886524c8a646699588aa1b04df36248f6c27dc4fb7e073c08936ce40d91d52a',
+    '9e39e2d14373bd43279a7c37129c45b227f5dedc6c312cc8370374087af43d1d',
   ],
-  ['river_hamlet modern_urban', 'b1ee444bb09ae0c819c69f4b498b7bc8f95671a5dfb5b9a5dbde2548cf1bce27'],
+  ['river_hamlet modern_urban', 'fde06d8e2d4705e4aa086421e783e76939bc3602b296c2c7030a372ea01b20ee'],
 ]);
 
 const testOnlyChosenWalksAreSearched = (world: WorldProduct, s: WorldCompiledSettlement): void => {
@@ -341,6 +341,21 @@ const city = compileTestWorld(
   {},
   { tavern: 'inn', thatch_cottage: 'dwelling' },
 );
+const dressing = city.settlements.flatMap((s) => s.village?.props ?? []);
+for (const [kind, minimum] of Object.entries({
+  kerb: 178,
+  fence: 128,
+  gate: 8,
+  crop: 25,
+  lantern: 45,
+  bench: 22,
+  bunting: 2,
+})) {
+  assert.ok(
+    dressing.filter((p) => p.kind === kind).length >= minimum,
+    kind + ' retains supported sites',
+  );
+}
 const crowded = city.settlements.filter((s) => s.village).map((s) => crowd(city, s));
 assert.ok(crowded.length >= 2);
 testResidentProps(crowded[0]!);
@@ -357,12 +372,19 @@ for (const s of crowded) {
   testInvalidSeedsAndEndpoints(city, s);
 }
 
-// Captured with the exhaustive village compiler after locked-pad river routing at 46fcd034ab.
+// Exact cell obstacles change routes while retaining all homes, animals and market stalls.
+assert.equal(city.worldState.life?.residents.length, 13);
+assert.equal(city.worldState.life?.animals.length, 20);
+assert.equal(
+  city.settlements.flatMap((s) => s.village?.props ?? []).filter((p) => p.kind === 'market_stall')
+    .length,
+  3,
+);
 assert.equal(
   createHash('sha256')
     .update(JSON.stringify([city.worldState.life?.animals, city.worldState.life?.residents]))
     .digest('hex'),
-  '0453240e42056752df4f98290d294cbe887678008f3f3b1023ff0f98ff433f7d',
+  'ff8dc5f9b227772ac1f0362e8bddb04d70c426aacb60dfaab3fdecb9efb447ff',
 );
 
 // Inactive streetwalls have no village, but can still have tower placements.

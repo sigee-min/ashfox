@@ -1,3 +1,4 @@
+import { resolveCeilingDrop } from './propBody';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import { cloneOccupied, type StructuralOccupancy } from './occupancy';
 import {
@@ -386,8 +387,7 @@ const deferThinWallMounts = (
   ordered: readonly InteriorPropSpec[],
   structure: StructuralOccupancy,
 ): readonly InteriorPropSpec[] => {
-  // Thin wall attachments can share walking clearance, but may not intersect floor
-  // furniture. Resolve them after the main furnishings without changing emission order.
+  // Thin wall mounts can share walking clearance, so fit them around floor furniture.
   const thinMounts = ordered.filter(
     (spec) =>
       spec.mount_on === 'wall' &&
@@ -481,7 +481,8 @@ export const planPropPlacements = (
   for (const prop of placementOrder) {
     if (specs.has(prop)) continue;
     const group = prop.group_id ? groups.get(prop.group_id) : undefined;
-    const batch = group ?? [prop];
+    const sources = group ?? [prop];
+    const batch = sources.map((spec) => resolveCeilingDrop(spec, structure.bounds.ceilY));
     const conflict = findAuthoredCollision(batch, structure);
     if (conflict) return conflict;
     const outcome = findPlacements(batch, search);
@@ -489,8 +490,8 @@ export const planPropPlacements = (
     outcome.poses.forEach((pose, index) => {
       const undo: ReservationUndo = [];
       reserveProp(propReservations(pose, search), search, undo);
-      withdrawals.set(batch[index]!, undo);
-      specs.set(batch[index]!, pose);
+      withdrawals.set(sources[index]!, undo);
+      specs.set(sources[index]!, pose);
     });
   }
   commitFacings(specs, withdrawals, search);

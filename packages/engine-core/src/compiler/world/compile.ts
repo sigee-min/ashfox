@@ -1,9 +1,12 @@
+import { compileExplicitPois, reserveExplicitPois } from './poi';
+import { addStructures, placementViolations } from './placementFacts';
+import { PlacementResolver } from './placement';
 import type { FixtureCatalog } from './village/propCatalog';
 import { resolveWorldCameraViews } from '../camera/views';
 import { WORLD_CLIMATES, type WorldSourceUnit } from '../../project/world/contract';
 import { DEFAULT_ASHFOX_SETTINGS, resolveSettings } from '../../settings';
 import { compileBiomesAndSplatmap } from './biome';
-import { compileBoulevards } from './boulevardStage';
+import { furnishBoulevards, compileBoulevards } from './boulevardStage';
 import { compileCaves } from './carve';
 import { compileWorldCivilBlocks } from './civilBlocks';
 import { compileWorldFeatures } from './compileFeatures';
@@ -21,6 +24,7 @@ import { hasHighReliefRegion } from './relief';
 import {
   compileCivilSettlements,
   finalizeCivilSettlements,
+  prepareVillageSurfaces,
   type VillageTerrainEnv,
 } from './village';
 import { compileWorldLivingState } from './compileLivingState';
@@ -29,9 +33,13 @@ import { assertTreePoiClearance, assertWorldTreeImports, importedTreeSpecies } f
 import type { WorldTreeCatalog } from './treeVariant';
 import { assertWorldNaturalImports } from './naturalImports';
 import { failWorldBounds, failWorldImport } from '../../project/world/parseSpec';
-import { attachBridgeKits } from './bridgeKit';
+import { attachBridgeKits, cutBridgeBanks } from './bridgeKit';
 import { attachFortKits, kitLookup } from './kitStamp';
-import { serializeWorldCatalogs, worldFixtures, type WorldCompileInputs } from './compileCatalogs';
+import {
+  serializeWorldCatalogs,
+  placementFixtures,
+  type WorldCompileInputs,
+} from './compileCatalogs';
 
 const buildHeightfield = (
   source: WorldSourceUnit,
@@ -73,10 +81,11 @@ const compileBiomesAndScatter = (
   macro: ReturnType<typeof generateMacroTerrain>,
   hydro: WorldHydrologyResult,
   sediment: Float32Array,
-  feat: Pick<
+  feat: { readonly pois: WorldProduct['pois'] } & Pick<
     ReturnType<typeof compileWorldFeatures>,
-    'settlements' | 'roads' | 'caves' | 'cavePortalMask' | 'pois'
+    'settlements' | 'roads' | 'caves' | 'cavePortalMask'
   >,
+  resolver: PlacementResolver,
   roadMask: Float32Array,
   trees: WorldTreeCatalog,
   fixtures: FixtureCatalog,
@@ -122,6 +131,7 @@ const compileBiomesAndScatter = (
     TREE_SPECIES_IDS.filter((id) => trees[id] !== undefined),
     pois,
     fixtures,
+    resolver,
   );
   return { bio, landUse, scatters };
 };
@@ -175,16 +185,14 @@ const createVillageEnv = (
   floodFloor: Float32Array,
   lockedPads: Uint8Array,
   inputs: WorldCompileInputs,
-): {
-  env: VillageTerrainEnv & { readonly fixtures: FixtureCatalog };
-  roadMask: Float32Array;
-  roadSurface: Uint8Array;
-} => {
+) => {
   const { gridSize, cellSize, heights } = macro;
   const roadMask = new Float32Array(gridSize * gridSize);
   const roadSurface = new Uint8Array(gridSize * gridSize);
+  const { fixtures, resolved } = placementFixtures(source, inputs);
   const env = {
-    fixtures: worldFixtures(source, inputs.structures, inputs.file),
+    chunkSize: source.terrain.chunkSize,
+    fixtures,
     heights,
     baseHeights:
       source.settlements.length || source.roads.length || source.boulevards.length
@@ -200,8 +208,8 @@ const createVillageEnv = (
     size: source.terrain.size,
     cellSize,
     seaLevel: source.terrain.seaLevel,
-  };
-  return { env, roadMask, roadSurface };
+  } satisfies VillageTerrainEnv;
+  return { env, resolved, roadMask, roadSurface };
 };
 
 const villageAssetOptions = (inputs: WorldCompileInputs) => ({
@@ -253,17 +261,12 @@ const compileSettlementAndRoadPass = (
     inputs.file,
     cavePass.caves,
   );
-  const settlements = finalizeCivilSettlements(
-    villages.settlements,
-    villages.planned,
-    { ...env, cavePortalMask: cavePass.cavePortalMask },
-    roadNet.roads,
-    villageAssetOptions(inputs),
-  );
+  prepareVillageSurfaces(villages.settlements, villages.planned, env, roadNet.roads);
   const { boulevards, streetwalls } = compileBoulevards(source, env, villages.planned, inputs);
   return {
     ...terrain,
-    settlements: [...settlements, ...streetwalls],
+    planned: villages.planned,
+    settlements: [...villages.settlements, ...streetwalls],
     roadNet,
     cavePass,
     boulevards,
@@ -321,6 +324,7 @@ const worldKitLookup = (inputs: WorldCompileInputs) =>
   );
 
 const compileLayoutFeatures = (
+  macro: ReturnType<typeof generateMacroTerrain>,
   source: WorldSourceUnit,
   hydro: WorldHydrologyResult,
   floodFloor: Float32Array,
@@ -328,7 +332,7 @@ const compileLayoutFeatures = (
   inputs: WorldCompileInputs,
 ) => {
   const { gridSize, cellSize, heights, size, lockedPads } = pass.env;
-  const features = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
+  const raw = compileWorldFeatures(source, heights, gridSize, size, cellSize, hydro, {
     rejectBridge: rejectWorldBounds(inputs.file),
     settlements: pass.settlements,
     roadNet: pass.roadNet,
@@ -338,9 +342,35 @@ const compileLayoutFeatures = (
     floodFloor,
     cavePass: pass.cavePass,
   });
+  const { structures, catalogs } = serializeWorldCatalogs(inputs);
+  const resolver = new PlacementResolver(pass.env, { source, ...catalogs });
+  const kit = worldKitLookup(inputs);
+  cutBridgeBanks(raw.bridges, pass.env, rejectWorldBounds(inputs.file));
+  const bridges = attachBridgeKits(raw.bridges, pass.env, kit, rejectWorldBounds(inputs.file));
+  const issues = addStructures(resolver, raw.settlements, structures ?? {}, bridges);
+  if (issues.length) throw new Error(inputs.file + ' ' + issues[0]);
+  const settlements = attachFortKits(raw.settlements, kit, pass.env, resolver);
+  const layout = { ...raw, settlements, bridges };
+  const planned = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, layout);
+  const civil = { ...planned, civilBlocks: resolver.addCivil(planned.civilBlocks).civilBlocks };
+  const pois = compileExplicitPois(source, resolver, pass.env.fixtures);
+  assertTreePoiClearance(source, pois, settlements, raw.roads, pass.env, inputs.file);
+  reserveExplicitPois(source, pois, resolver, pass.env.fixtures, inputs.file);
+  const features = { ...layout, pois };
+  const boulevards = furnishBoulevards(pass.boulevards, source, pass.env, resolver, inputs.file);
+  const dressed = finalizeCivilSettlements(
+    features.settlements,
+    pass.planned,
+    { ...pass.env, cavePortalMask: features.cavePortalMask },
+    features.roads,
+    villageAssetOptions(inputs),
+    resolver,
+  );
   const feat = {
     ...features,
-    settlements: attachFortKits(features.settlements, worldKitLookup(inputs)),
+    boulevards,
+    resolver,
+    settlements: dressed,
   };
   assertTreePoiClearance(
     source,
@@ -350,7 +380,7 @@ const compileLayoutFeatures = (
     { ...pass.env, chunkSize: source.terrain.chunkSize },
     inputs.file,
   );
-  return feat;
+  return { feat, civil };
 };
 
 const compileTerrainLayout = (
@@ -363,22 +393,22 @@ const compileTerrainLayout = (
   const { hydro, floodFloor } = runHydrologyStage(source, macro, highRelief);
   const lockedPads = new Uint8Array(macro.gridSize * macro.gridSize);
   const pass = compileSettlementAndRoadPass(source, macro, hydro, floodFloor, lockedPads, inputs);
-  const feat = compileLayoutFeatures(source, hydro, floodFloor, pass, inputs);
+  const { feat, civil } = compileLayoutFeatures(macro, source, hydro, floodFloor, pass, inputs);
   const bioScatter = compileBiomesAndScatter(
     source,
     macro,
     hydro,
     sediment,
     feat,
+    feat.resolver,
     pass.roadMask,
     inputs.trees ?? {},
     pass.env.fixtures,
   );
-  const civil = compileLayoutCivilBlocks(source, inputs, macro, hydro, pass, feat);
   return {
     settlements: feat.settlements,
-    boulevards: pass.boulevards,
-    fixtures: pass.env.fixtures,
+    boulevards: feat.boulevards,
+    fixtures: pass.resolved,
     hydro,
     roadMask: pass.roadMask,
     roadSurface: pass.roadSurface,
@@ -406,6 +436,11 @@ const compileGroundLayer = (source: WorldSourceUnit, inputs: WorldCompileInputs)
 };
 
 /** Compiles a parsed `WorldSourceUnit` into a deterministic 1m-quantized voxel `WorldProduct`. */
+const checkedWorld = (file: string, product: WorldProduct): WorldProduct => {
+  const problem = placementViolations(product)[0];
+  if (problem) throw new Error(file + ' ' + problem);
+  return product;
+};
 export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs): WorldProduct => {
   const flora = compileWorldFloraFields(inputs.floraSprites);
   const cameraViews = resolveWorldCameraViews(source, inputs);
@@ -424,7 +459,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
   const { structures, catalogs } = serializeWorldCatalogs(inputs);
   const { hydro, feat, settlements } = compiled;
   const { worldState, ambience } = compileWorldLivingState(inputs, compiled, play, structures);
-  return {
+  return checkedWorld(inputs.file, {
     kind: 'world',
     fixtures: compiled.fixtures,
     id: source.id,
@@ -444,12 +479,7 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     rivers: compiled.hydro.rivers,
     waterfalls: compiled.feat.waterfalls,
     crossings: compiled.feat.crossings,
-    bridges: attachBridgeKits(
-      compiled.feat.bridges,
-      play.heightfield,
-      worldKitLookup(inputs),
-      rejectWorldBounds(inputs.file),
-    ),
+    bridges: feat.bridges,
     caves: compiled.feat.caves,
     pois: compiled.feat.pois,
     landmarks: compiled.feat.landmarks,
@@ -464,5 +494,5 @@ export const compileWorld = (source: WorldSourceUnit, inputs: WorldCompileInputs
     ambience,
     navGraph: play.navGraph,
     climateOrder: WORLD_CLIMATES,
-  };
+  });
 };

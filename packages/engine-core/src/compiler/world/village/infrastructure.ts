@@ -133,14 +133,20 @@ const splitEdgeAtGates = (
   return segs;
 };
 
+const appendCut = (perimeter: Xz[], point: Xz, corner: Xz) => {
+  if (Math.hypot(point[0] - corner[0], point[1] - corner[1]) > 1e-6) perimeter.push(point);
+};
+
 const buildCurtainAndTowers = (
   env: VillageTerrainEnv,
   ring: readonly Xz[],
   gates: readonly GateAnchor[],
-): Pick<WorldCompiledFortification, 'wallSegments' | 'towers'> => {
+): Pick<WorldCompiledFortification, 'wallSegments' | 'towers' | 'perimeter'> => {
+  const perimeter: Xz[] = [];
   const wallSegments: WorldCompiledFortification['wallSegments'][number][] = [];
   const towers: WorldCompiledFortification['towers'][number][] = [];
   ring.forEach((pt, i) => {
+    perimeter.push(pt);
     const baseY = sampleWallElev(env, pt);
     if (!gates.some((g) => Math.hypot(g.pos[0] - pt[0], g.pos[1] - pt[1]) < 6)) {
       towers.push({
@@ -157,6 +163,8 @@ const buildCurtainAndTowers = (
     spans.forEach(([sa, sb], si) => {
       const len = Math.hypot(sb[0] - sa[0], sb[1] - sa[1]);
       if (len < 3) return;
+      appendCut(perimeter, sa, pt);
+      appendCut(perimeter, sb, next);
       const subs = Math.max(1, Math.ceil(len / 6.0));
       for (let k = 0; k < subs; k += 1) {
         const [t0, t1] = [k / subs, (k + 1) / subs];
@@ -187,7 +195,7 @@ const buildCurtainAndTowers = (
       }
     });
   });
-  return { wallSegments, towers };
+  return { perimeter, wallSegments, towers };
 };
 
 const intersectPerimeterRay = (center: Xz, dir: Xz, ring: readonly Xz[]): Xz | null => {
@@ -297,11 +305,11 @@ const buildFortification = (
       pos: clampWallPt(env, intersectPerimeterRay(center, dir, ring) ?? g.pos),
     };
   });
-  const { wallSegments, towers: baseTowers } = buildCurtainAndTowers(env, ring, gates);
+  const { perimeter, wallSegments, towers: baseTowers } = buildCurtainAndTowers(env, ring, gates);
   const towers = [...baseTowers];
   const gatehouses: WorldCompiledFortification['gatehouses'][number][] = [];
   for (const g of gates) appendGatehouseEntry(env, center, g, regime, gatehouses, towers);
-  return { perimeter: ring, wallSegments, towers, gatehouses };
+  return { perimeter, wallSegments, towers, gatehouses };
 };
 
 const buildQuays = (

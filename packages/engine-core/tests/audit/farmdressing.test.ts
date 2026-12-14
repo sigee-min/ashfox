@@ -1,3 +1,4 @@
+import { PlacementResolver } from '../../src/compiler/world/placement';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { WORLD_CROPS } from '../../../library/sdk/content/worldCrops';
@@ -35,6 +36,7 @@ const PLOTS = (
 const makeEnv = (): VillageTerrainEnv => {
   const n = GRID_SIZE * GRID_SIZE;
   return {
+    chunkSize: 32,
     heights: new Float32Array(n).fill(GROUND_Y),
     baseHeights: new Float32Array(n).fill(GROUND_Y),
     riverMask: new Float32Array(n),
@@ -109,6 +111,7 @@ const makeContext = (village: PlannedVillage, refuseContents: boolean): Dressing
       cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
     },
     ...createDressingClearance(village, [], dressingRoads(env, []), protectedBoxes),
+    resolver: new PlacementResolver(env),
     masks: [],
     tally: new Map(),
     trees: { available: ['orchard_tree'], shrubs: true, file: 'farm.ashfox' },
@@ -264,12 +267,12 @@ dressFields(invalid);
 assert.deepEqual(invalid.props, [], 'An unknown crop cannot leave a fence or hedge');
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-// Ordered placements from 5f6b58b for each rotation of the same translated, asymmetric plots.
+// Ordered cell placements for each rotation of the same translated, asymmetric plots.
 for (const [facingDeg, expected] of [
-  [0, '4ff7c6e1e800c817cfc319d333d021db0baf665ca179cca4971a15f12d4ea093'],
-  [90, '0fb23a78fc63bde11820811de4297032dbbed4cc9b006e5693c0c9f7a23fa784'],
-  [180, '6c8b6d103b7b63dcc1478d23fef09dc2619511a6160b1394ce55dafb4741f283'],
-  [270, '1349471e378e27079480d1daec81796ab4d346135225f55a6837b86ac3a97aea'],
+  [0, '3b5e8eaa53f42893d2b43726d645ba074df5ed3552b13c5f43c1f2e63bd4d677'],
+  [90, '8e9e836cf29c81f675bcbe2af78089d848ab43a60206b585ad6ea729f26b7bd8'],
+  [180, 'b1e2f50645c202a0fef4388240f2e38d25c81152eb5ec189737f760f124c1811'],
+  [270, '201b2abc7ec1689d310872090bf311a1728573482fd5469350d98fe32c950d47'],
 ] as const) {
   let reads = 0;
   const farmPlots = PLOTS.map<WorldCompiledFarmPlot>((plot) => ({
@@ -318,17 +321,17 @@ for (const [plazaRadius, expectedSites, expectedProps] of [
   [
     0,
     '0f561ce1c292e9d253f70badbb62cfe88a48fbe65b234aaa812f729125128cdc',
-    '269fcd49c4d95fcefb024d66302723bb5cfc41790cecf8d3aec368573c91fb48',
+    '96ecba8a4a8d4c31cff27a3915f4e02a25bbb1d6e4b5090e98b25f3248e734c7',
   ],
   [
     1,
     'fc6a67c5cd55c6d2e2cb992ed2b8917b1e8912bfcf4d3a53856b2202c997125c',
-    '0543be829c5ee9dd880bfb78e3227eeff4cb83c96b16048cc4a8ff35eaa0252b',
+    '34ecc2969ab6006c5236eb0c012385a35d9ecbf94cfbe8a055b6c58f731cf9fd',
   ],
   [
     7,
     '065bfe499062ed90b10118d3e96d52d727a4667eae974c36a7b8f7007ff78089',
-    '2742857264bf282c1cfc7ba208904aff017e602d626cc76e5b3cfcbff572454c',
+    'a3ec67446e76f816966c459d3129ed6a943a851b4669f53b4ad244a8548e8a86',
   ],
 ] as const) {
   const village = { ...makeVillage(), plazaRadius, plazaCenter: [3, -4] as const, mainAxisDeg: 27 };

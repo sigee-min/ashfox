@@ -12,16 +12,20 @@ import {
   type WorldScatterInstance,
   type WorldStructureRef,
 } from '../../../../compiler/world/contract';
-import { placementWorldPoint } from '../../../../compiler/world/footprint';
-import { isWorldPropAsset, propSpecOf } from '../../../../compiler/world/village';
+import { groundGeometry } from '../../../../compiler/world/placementFacts';
+import {
+  placementPartBox,
+  placementBounds,
+  placementWorldPoint,
+} from '../../../../compiler/world/footprint';
+import { fixtureSpecOf, type FixtureCatalog } from '../../../../compiler/world/village/propCatalog';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import {
   placeTreeOffset,
-  planNaturalStamp,
-  planTreeStamp,
+  planBlockStamp,
   type BlockStampPlan,
-} from './worldTreePlan';
+} from '../../../../compiler/world/worldTreePlan';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
@@ -161,22 +165,25 @@ const collectBridgeBoxes = (
 };
 
 const pushSolidProp = (
-  { position: [x, y, z], rotationY, scale }: ColliderPropInstance,
-  { half, solidM }: ReturnType<typeof propSpecOf>,
+  prop: ColliderPropInstance,
+  fixtures: FixtureCatalog,
   out: WorldBoxCollider[],
-): void => {
-  if (solidM === undefined) return;
-  const [c, s] = [Math.abs(Math.cos(rotationY)), Math.abs(Math.sin(rotationY))];
-  const ex = (half[0] * c + half[1] * s) * scale;
-  const ez = (half[0] * s + half[1] * c) * scale;
-  out.push({
-    kind: 'structure',
-    min: [round2(x - ex), y, round2(z - ez)],
-    max: [round2(x + ex), round2(y + solidM * scale), round2(z + ez)],
-  });
+) => {
+  const spec = fixtureSpecOf(fixtures, prop.asset);
+  if (!spec?.solidM && !spec?.structure) return;
+  const geometry = groundGeometry(fixtures, prop.asset, prop.scale);
+  const pose = { position: prop.position, facingDeg: (prop.rotationY * 180) / Math.PI };
+  const parts = geometry.parts ?? [
+    { center: geometry.pivot, footprint: geometry.footprint, height: geometry.height },
+  ];
+  for (const part of parts) {
+    const box = placementPartBox(pose, part);
+    const { minX, minZ, maxX, maxZ } = placementBounds(box);
+    const y = box.position[1];
+    out.push({ kind: 'structure', min: [minX, y, minZ], max: [maxX, y + part.height, maxZ] });
+  }
 };
 
-/** Upright stem columns of a stamped catalog tree as unit boxes (merged by box packing). */
 /** One box per grounded variant column: tree trunks, or a boulder's solid footprint. */
 const pushStampColumns = (
   plan: BlockStampPlan,
@@ -192,8 +199,8 @@ const pushStampColumns = (
     const [dx, dz] = placeTreeOffset(plan, trunk[i]!, trunk[i + 1]!);
     out.push({
       kind,
-      min: [bx + dx, y0, bz + dz],
-      max: [bx + dx + 1, y0 + trunk[i + 2]! + 1, bz + dz + 1],
+      min: [bx + dx - 0.5, y0, bz + dz - 0.5],
+      max: [bx + dx + 0.5, y0 + trunk[i + 2]! + 1, bz + dz + 0.5],
     });
   }
 };
@@ -204,22 +211,21 @@ const collectPropBoxes = (
   out: WorldBoxCollider[],
 ): void => {
   for (const prop of props) {
-    if (isWorldPropAsset(prop.asset)) {
-      pushSolidProp(prop, propSpecOf(prop.asset), out);
+    if (fixtureSpecOf(product.fixtures, prop.asset)) {
+      pushSolidProp(prop, product.fixtures, out);
       continue;
     }
-    const [bx, by, bz] = [
-      Math.floor(prop.position[0]),
-      Math.round(prop.position[1]),
-      Math.floor(prop.position[2]),
-    ];
-    const tree = planTreeStamp(product, prop.asset, bx, bz);
-    if (tree) {
-      pushStampColumns(tree, 'trunk', bx, by, bz, out);
-      continue;
-    }
-    const natural = planNaturalStamp(product, prop.asset, bx, bz, prop.rotationY);
-    if (natural?.species === 'rock') pushStampColumns(natural, 'boulder', bx, by, bz, out);
+    const entry = planBlockStamp(
+      product,
+      prop.asset,
+      prop.position,
+      prop.rotationY,
+      product.heightfield,
+    );
+    if (!entry) continue;
+    const { x: bx, z: bz, groundY, stamp } = entry;
+    if ('speciesId' in stamp) pushStampColumns(stamp, 'trunk', bx, groundY, bz, out);
+    else if (stamp.species === 'rock') pushStampColumns(stamp, 'boulder', bx, groundY, bz, out);
   }
 };
 

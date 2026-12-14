@@ -1,8 +1,10 @@
+import type { PlacementGeometry } from '../placementShape';
 import { METALWORK_ACTIVITY, type ResidentPursuit } from './lifeTypes';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
 import { isWorldPropAsset, type WorldPropAsset } from '../../../project/world/propIds';
 
 interface PropSpec {
+  readonly geometry?: PlacementGeometry;
   readonly pursuit?: ResidentPursuit;
   readonly kind: string;
   /** Ground half extents `[across, deep]` in the prop's own frame, front on +Z. */

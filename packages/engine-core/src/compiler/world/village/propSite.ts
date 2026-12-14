@@ -6,6 +6,7 @@ import type {
   WorldVillageProp,
 } from '../contract';
 import {
+  contactBox,
   distSegmentToPlacementBox,
   distToPlacementBox,
   placementBounds,
@@ -14,14 +15,10 @@ import {
   type PlacementBox,
 } from '../footprint';
 import { landUseAt } from '../landUse';
-import { sampleGridBilinear } from '../noise';
-import {
-  blockCentre,
-  growPlacementBox,
-  intersectingCells,
-  PROP_GAP_M,
-  type GridCellHit,
-} from '../siteGeometry';
+import { blockCentre } from '../columnGrid';
+import { columnLevel, type PlacementResolver } from '../placement';
+import { groundGeometry, mountOffset, reserveFixture } from '../placementFacts';
+import { growPlacementBox, intersectingCells, PROP_GAP_M, type GridCellHit } from '../siteGeometry';
 import {
   TREE_SCALE_TIERS,
   TREE_SPECIES_META,
@@ -38,8 +35,8 @@ import {
 import { isUrbanRoadwayCell, markStreetTreeGrateCell } from './streetTreeSite';
 import { distToSegment2d, type PlannedVillage, type VillageTerrainEnv, type Xz } from './contract';
 import { crowdsFixture } from './fixtureSpacing';
-import { blocksStreetCrown, type propSpecOf, type WorldPropAsset } from './propCatalog';
-import { buildingAt, isUnbuiltGround } from './shell';
+import { blocksStreetCrown, type WorldPropAsset } from './propCatalog';
+import { isUnbuiltGround } from './shell';
 import { assertVillageTree, type VillageTreeScope } from './treeUse';
 
 /** Where a prop may stand: `ground` keeps off paving, `paved` may use the plaza, `center` owns it. */
@@ -57,8 +54,9 @@ interface PropRequest extends Pick<WorldVillageProp, 'id' | 'farmDressing' | 'ow
   readonly levelY?: number;
   /** A flourish for roomy yards: a lot too tight for it is not a failed request. */
   readonly optional?: true;
-  /** Boundary panels butt against each other instead of keeping the usual gap. */
+  /** Boundary panels and tiled beds butt against each other instead of keeping the usual gap. */
   readonly joins?: true;
+  readonly scale?: number;
   /** Stands right against a wall, on any ground the building's own blocks leave open. */
   readonly flush?: true;
 }
@@ -68,6 +66,7 @@ interface TreeRequest extends Pick<PropRequest, 'id' | 'zone' | 'optional' | 'fa
 }
 
 export interface DressingCtx {
+  readonly resolver: PlacementResolver;
   readonly village: PlannedVillage;
   readonly env: VillageTerrainEnv;
   readonly lanes: readonly WorldCompiledLane[];
@@ -80,7 +79,7 @@ export interface DressingCtx {
   readonly trees: VillageTreeScope;
 }
 
-const JOINT_GAP_M = -0.09;
+const JOINT_GAP_M = 0;
 const WALL_GAP_M = 0.22;
 const MAX_PROP_STEP_M = 1;
 const DOORWAY_CLEAR_M = 2.4;
@@ -97,7 +96,7 @@ const isCellWet = (env: VillageTerrainEnv, idx: number): boolean => {
 };
 
 export const groundY = (env: VillageTerrainEnv, [x, z]: Xz): number =>
-  Math.round(sampleGridBilinear(env.heights, env.gridSize, env.size, x, z));
+  columnLevel(env, ...blockCentre(env, [x, z]));
 
 const isBoxInBounds = (env: VillageTerrainEnv, box: PlacementBox, edgeMargin = 2): boolean => {
   const b = placementBounds(box);
@@ -211,36 +210,7 @@ const isSiteClear = (
   );
 };
 
-const insetSamples = (box: PlacementBox): readonly Xz[] =>
-  groundSamples({
-    ...box,
-    footprint: [Math.max(0.02, box.footprint[0] - 0.06), Math.max(0.02, box.footprint[1] - 0.06)],
-  });
-
-const hitsBuildingAtHeight = (
-  ctx: DressingCtx,
-  box: PlacementBox,
-  minY: number,
-  maxY: number,
-): boolean => {
-  const near = overlappingBuildings(ctx, box);
-  if (near.length === 0) return false;
-  const pts = insetSamples(box);
-  const steps = Math.max(1, Math.ceil((maxY - minY) / 0.5));
-  for (let s = 0; s <= steps; s += 1) {
-    const y = minY + ((maxY - minY) * s) / steps;
-    if (pts.some(([x, z]) => near.some((e) => buildingAt(e, x, y, z) !== 'open'))) return true;
-  }
-  return false;
-};
-
-const hitsMountedMasonry = (
-  ctx: DressingCtx,
-  box: PlacementBox,
-  minY: number,
-  maxY: number,
-): boolean => {
-  if (hitsBuildingAtHeight(ctx, box, minY, maxY)) return true;
+const hitsMountedMasonry = (ctx: DressingCtx, box: PlacementBox, minY: number): boolean => {
   const gap = 0.1;
   const bounds = expandBounds(placementBounds(box), gap);
   return (
@@ -266,32 +236,10 @@ const hitsKeepClearAtHeight = (ctx: DressingCtx, box: PlacementBox, minY: number
     return minY < floorY + DOORWAY_CLEAR_M;
   });
 
-const propHeightSpan = (p: WorldVillageProp, spec: ReturnType<typeof propSpecOf>): Xz => {
-  if (!spec.hangs) return [p.position[1], p.position[1] + (spec.solidM ?? 1.8)];
-  const halfRise = Math.abs(p.riseY ?? 0) * 0.5;
-  const [lo, hi] = spec.mountHeightM ?? [DOORWAY_CLEAR_M, 4.5];
-  return [p.position[1] - halfRise + lo, p.position[1] + halfRise + hi];
-};
-
-const hitsExistingPropAtHeight = (
-  ctx: DressingCtx,
-  box: PlacementBox,
-  [minY, maxY]: Xz,
-  overheadSpan: boolean,
-): boolean => {
-  const expanded = growPlacementBox(box, PROP_GAP_M);
-  return ctx.clearance.blockers(expanded).some(({ prop, box: blocker, spec }) => {
-    if (overheadSpan && (prop.asset === 'utility_pole' || prop.asset === 'utility_wire'))
-      return false;
-    const [pMinY, pMaxY] = propHeightSpan(prop, spec);
-    return pMaxY > minY && maxY > pMinY && placementsOverlap(expanded, blocker);
-  });
-};
-
 const isMountSiteClear = (
   ctx: DressingCtx,
   box: PlacementBox,
-  [minY, maxY]: Xz,
+  minY: number,
   overheadSpan: boolean,
 ): boolean => {
   if (!isBoxInBounds(ctx.env, box, 2)) return false;
@@ -307,10 +255,10 @@ const isMountSiteClear = (
       return false;
     }
   }
-  if (hitsKeepClearAtHeight(ctx, box, minY) || hitsMountedMasonry(ctx, box, minY, maxY)) {
+  if (hitsKeepClearAtHeight(ctx, box, minY) || hitsMountedMasonry(ctx, box, minY)) {
     return false;
   }
-  return !hitsExistingPropAtHeight(ctx, box, [minY, maxY], overheadSpan);
+  return true;
 };
 
 const count = (ctx: DressingCtx, kind: string, placed: boolean): void => {
@@ -320,19 +268,20 @@ const count = (ctx: DressingCtx, kind: string, placed: boolean): void => {
   ctx.tally.set(kind, row);
 };
 
-const round = (v: number): number => Math.round(v * 100) / 100;
-
 const pushProp = (
   ctx: DressingCtx,
   prop: Omit<WorldVillageProp, 'position' | 'scale'>,
   box: PlacementBox,
-): void => {
-  const at: Xz = [box.position[0], box.position[2]];
-  ctx.clearance.recordGround(box, {
+  scale = 1,
+): boolean => {
+  const geometry = groundGeometry(ctx.clearance.fixtures, prop.asset, scale);
+  if (ctx.resolver.reserveAsset(prop.id, prop.asset, box, geometry, scale)) return false;
+  ctx.clearance.recordGround(contactBox(box, geometry), {
     ...prop,
-    position: [at[0], groundY(ctx.env, at), at[1]],
-    scale: 1,
+    position: box.position,
+    scale,
   });
+  return true;
 };
 
 const propOwnership = ({ ownerAlias, farmDressing }: PropRequest) => ({
@@ -346,31 +295,38 @@ export const placeProp = (
   req: PropRequest,
   poses: readonly PropPose[],
 ): PropPose | null => {
-  const { kind, half, emitsLight } = ctx.clearance.fixtures[req.asset];
+  const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
+  if (ctx.clearance.fixtures[req.asset].hangs) return null;
+  const geometry = groundGeometry(ctx.clearance.fixtures, req.asset, req.scale ?? 1);
+  const extras = {
+    ...propOwnership(req),
+    ...(emitsLight ? { emitsLight } : {}),
+  };
   for (const pose of poses) {
-    const box: PlacementBox = {
-      position: [round(pose.at[0]), 0, round(pose.at[1])],
-      facingDeg: ((pose.facingDeg % 360) + 360) % 360,
-      footprint: [half[0] * 2, half[1] * 2],
-    };
-    const levelY = req.levelY ?? groundY(ctx.env, pose.at);
+    const facingDeg = ((pose.facingDeg % 360) + 360) % 360;
+    const box = ctx.resolver.ground(pose.at, facingDeg, geometry);
+    const contact = contactBox(box, geometry);
+    const levelY = req.levelY ?? contact.position[1];
     const gapM = req.joins ? JOINT_GAP_M : PROP_GAP_M;
-    if (!isSiteClear(ctx, box, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
-    if (crowdsDressing(ctx, req.asset, box)) continue;
-    pushProp(
-      ctx,
-      {
-        id: req.id,
-        kind,
-        asset: req.asset,
-        facingDeg: box.facingDeg,
-        ...propOwnership(req),
-        ...(emitsLight ? { emitsLight } : {}),
-      },
-      box,
-    );
+    if (!isSiteClear(ctx, contact, req.zone ?? 'ground', levelY, gapM, req.flush)) continue;
+    if (crowdsDressing(ctx, req.asset, contact)) continue;
+    if (
+      !pushProp(
+        ctx,
+        {
+          id: req.id,
+          kind,
+          asset: req.asset,
+          facingDeg: box.facingDeg,
+          ...extras,
+        },
+        box,
+        req.scale,
+      )
+    )
+      continue;
     count(ctx, kind, true);
-    return pose;
+    return { at: [contact.position[0], contact.position[2]], facingDeg };
   }
   if (!req.optional) count(ctx, kind, false);
   return null;
@@ -388,37 +344,35 @@ export const tryMountProp = (
   const spec = ctx.clearance.fixtures[req.asset];
   const levelY = req.levelY ?? groundY(ctx.env, pose.at);
   const box: PlacementBox = {
-    position: [round(pose.at[0]), 0, round(pose.at[1])],
+    position: [pose.at[0], 0, pose.at[1]],
     facingDeg: ((pose.facingDeg % 360) + 360) % 360,
     footprint: [spec.half[0] * 2 * (req.stretchX ?? 1), spec.half[1] * 2],
   };
-  const [lo, hi] = spec.mountHeightM ?? [0, 0];
+  const [lo] = spec.mountHeightM ?? [0, 0];
   const halfRise = Math.abs(req.riseY ?? 0) * 0.5;
-  const spanY: Xz = [levelY - halfRise + lo, levelY + halfRise + hi];
-  if (!isMountSiteClear(ctx, box, spanY, req.overheadSpan === true)) return false;
-  mountProp(ctx, { ...req, levelY }, pose);
-  return true;
-};
-
-/** Fixes a prop to a wall point; it hangs clear of the ground, so nothing has to make way. */
-export const mountProp = (
-  ctx: DressingCtx,
-  req: MountRequest,
-  { at, facingDeg }: PropPose,
-): void => {
+  if (!isMountSiteClear(ctx, box, levelY - halfRise + lo, req.overheadSpan === true)) return false;
+  const { at, facingDeg } = pose;
+  const [dx, , dz] = mountOffset(
+    groundGeometry(ctx.clearance.fixtures, req.asset, 1),
+    box.facingDeg,
+    req.stretchX,
+  );
   const { kind, emitsLight } = ctx.clearance.fixtures[req.asset];
-  ctx.clearance.recordMount({
+  const prop: WorldVillageProp = {
     id: req.id,
     kind,
     asset: req.asset,
-    position: [round(at[0]), req.levelY ?? groundY(ctx.env, at), round(at[1])],
+    position: [at[0] - dx, levelY, at[1] - dz],
     facingDeg: ((facingDeg % 360) + 360) % 360,
     scale: 1,
     ...(req.stretchX ? { stretchX: req.stretchX } : {}),
     ...(req.riseY ? { riseY: req.riseY } : {}),
     ...(emitsLight ? { emitsLight } : {}),
-  });
+  };
+  if (reserveFixture(ctx.resolver, ctx.clearance.fixtures, prop, prop.id)) return false;
+  ctx.clearance.recordMount(prop);
   count(ctx, kind, true);
+  return true;
 };
 
 interface PlantRequest extends Pick<WorldVillageProp, 'id' | 'kind' | 'asset' | 'farmDressing'> {
@@ -435,10 +389,10 @@ export const placePlant = (
   const facingDeg = alongDeg ?? 0;
   const footprint: Xz = alongDeg === undefined ? [2.2, 2.2] : [2.8, 1];
   for (const spot of spots) {
-    const [x, z] = blockCentre(spot);
-    const box: PlacementBox = { position: [x, 0, z], facingDeg, footprint };
+    const [x, z] = blockCentre(ctx.env, spot);
+    const box: PlacementBox = { position: [x, groundY(ctx.env, [x, z]), z], facingDeg, footprint };
     if (!isSiteClear(ctx, box, 'ground', groundY(ctx.env, [x, z]))) continue;
-    pushProp(ctx, { ...plant, facingDeg }, box);
+    if (!pushProp(ctx, { ...plant, facingDeg }, box)) continue;
     count(ctx, plant.kind, true);
     return;
   }
@@ -454,12 +408,23 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: readonly Xz
   const ownership = req.farmDressing ? { farmDressing: req.farmDressing } : {};
   const street = TREE_SPECIES_META[req.asset].tier === 'street';
   for (const spot of spots) {
-    const [x, z] = blockCentre(spot);
+    const [x, z] = blockCentre(ctx.env, spot);
     const width = street ? TREE_SCALE_TIERS.street.pitWidthM : 1;
-    const box: PlacementBox = { position: [x, 0, z], facingDeg: 0, footprint: [width, width] };
+    const box: PlacementBox = {
+      position: [x, groundY(ctx.env, [x, z]), z],
+      facingDeg: 0,
+      footprint: [width, width],
+    };
     const crowded = treeCrownBlocked(ctx.clearance, [x, z], req.asset, PROP_GAP_M);
     if (crowded || !isSiteClear(ctx, box, req.zone ?? 'ground', groundY(ctx.env, [x, z]))) continue;
-    pushProp(ctx, { id: req.id, kind: 'tree', asset: req.asset, facingDeg: 0, ...ownership }, box);
+    if (
+      !pushProp(
+        ctx,
+        { id: req.id, kind: 'tree', asset: req.asset, facingDeg: 0, ...ownership },
+        box,
+      )
+    )
+      continue;
     if (street) markStreetTreeGrateCell(ctx.env, [x, z]);
     count(ctx, 'tree', true);
     return [x, z];

@@ -40,6 +40,7 @@ const failsCode = (code: string) => (err: unknown) =>
   const gridSize = 9;
   const cells = gridSize ** 2;
   const env: VillageTerrainEnv = {
+    chunkSize: 32,
     gridSize,
     size: 128,
     cellSize: 16,

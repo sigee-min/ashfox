@@ -13,13 +13,16 @@ import {
   type WorldScatterInstance,
 } from './contract';
 import { hitsSettlementFootprint } from './landUse';
-import { hash2d, sampleVoxelColumnElevation } from './noise';
+import { hash2d } from './noise';
 import {
   createScatterPolicies,
   type ScatterEnvironment,
   type ScatterPolicy,
 } from './scatterPolicy';
-import { blockCentre } from './siteGeometry';
+
+import { worldLod0ColumnGrid } from './columnGrid';
+import { PlacementResolver } from './placement';
+import { groundGeometry, reserveScatter } from './placementFacts';
 import { classifyTreeAsset, pickTreePaletteSpecies, type TreeSpeciesId } from './treeCatalog';
 import {
   createStreetTreeObstacleIndex,
@@ -78,8 +81,11 @@ const hasTooCloseNeighbor = (
 };
 
 interface ScatterCtx extends ScatterEnvironment {
+  readonly resolver: PlacementResolver;
+  readonly fixtures: FixtureCatalog;
   readonly rule: WorldScatterSpec;
   readonly policy: ScatterPolicy;
+  readonly retries: { remaining: number };
   /** Imported catalog species a `wild_tree` rule draws from; absent for every other asset. */
   readonly palette?: readonly TreeSpeciesId[];
   readonly streetObstacles: StreetTreeObstacleIndex;
@@ -113,21 +119,25 @@ const expandClusterGrove = (
   ) {
     return { members: [], attemptsUsed: 0 };
   }
+  const ring =
+    cluster.spacing === cluster.radius ? ctx.resolver.ringOffsets(cluster.radius) : undefined;
+  const start = ring ? Math.floor(rng() * ring.length) : 0;
   const half = ctx.source.terrain.size * 0.5 - 4;
   const members: WorldScatterInstance[] = [];
-  const limit = Math.min(cluster.count - 1, remainingAttempts);
+  const target = Math.min(cluster.count - 1, remainingItems);
+  const limit = Math.min(ring?.length ?? target * 4, remainingAttempts);
   let attemptsUsed = 0;
-  for (let i = 0; i < limit && members.length < remainingItems; i += 1) {
+  for (let i = 0; i < limit && members.length < target; i += 1) {
     attemptsUsed += 1;
     const angle = rng() * Math.PI * 2;
     const dist = sampleClusterDistance(cluster.spacing, cluster.radius, rng);
-    const wx = Math.max(-half, Math.min(half, seedInst.position[0] + Math.cos(angle) * dist));
-    const wz = Math.max(-half, Math.min(half, seedInst.position[2] + Math.sin(angle) * dist));
-    const [sx, sz] = blockCentre([wx, wz]);
-    if (Math.hypot(sx - seedInst.position[0], sz - seedInst.position[2]) > cluster.radius) {
-      continue;
-    }
-    const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, cluster.spacing);
+    const [dx, dz] = ring?.[(i + start) % ring.length] ?? [
+      Math.cos(angle) * dist,
+      Math.sin(angle) * dist,
+    ];
+    const wx = Math.max(-half, Math.min(half, seedInst.position[0] + dx));
+    const wz = Math.max(-half, Math.min(half, seedInst.position[2] + dz));
+    const m = tryPlaceCandidate(ctx, wx, wz, buckets, placed, cell, rng, seedInst);
     if (m) members.push(m);
   }
   return { members, attemptsUsed };
@@ -140,6 +150,33 @@ const resolveScatterScale = (ctx: ScatterCtx, rng: () => number): number => {
   return ctx.policy.blockStamped ? 1 : scale;
 };
 
+function* nearbyCells(step: number, spacing: number) {
+  const limit = Math.max(1, Math.min(4, Math.ceil(spacing / step)));
+  for (let radius = 1; radius <= limit; radius++) {
+    for (let i = -radius; i < radius; i++) {
+      yield [i * step, -radius * step] as const;
+      yield [radius * step, i * step] as const;
+      yield [-i * step, radius * step] as const;
+      yield [-radius * step, -i * step] as const;
+    }
+  }
+}
+
+const retryNearby = (
+  ctx: ScatterCtx,
+  x: number,
+  z: number,
+  tryAt: (x: number, z: number) => WorldScatterInstance | null,
+) => {
+  const { step } = worldLod0ColumnGrid(ctx.heightfield);
+  for (const [dx, dz] of nearbyCells(step, ctx.rule.minSpacing)) {
+    if (ctx.retries.remaining-- <= 0) break;
+    const next = tryAt(x + dx, z + dz);
+    if (next) return next;
+  }
+  return null;
+};
+
 const tryPlaceCandidate = (
   ctx: ScatterCtx,
   wx: number,
@@ -148,14 +185,24 @@ const tryPlaceCandidate = (
   placed: [number, number][],
   cell: number,
   rng: () => number,
-  spacingOverride?: number,
+  parent?: WorldScatterInstance,
+  retry = true,
 ): WorldScatterInstance | null => {
   const { size } = ctx.source.terrain;
   const half = size * 0.5;
-  const [sx, sz] = blockCentre([wx, wz]);
+  const scale = resolveScatterScale(ctx, rng);
+  const rotationY = (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5);
+  const geometry = groundGeometry(ctx.fixtures, ctx.rule.asset, scale);
+  const box = ctx.resolver.ground([wx, wz], (rotationY * 180) / Math.PI, geometry);
+  const [sx, , sz] = box.position;
   const gc = Math.floor((sx + half) / cell);
   const gr = Math.floor((sz + half) / cell);
-  const spacing = Math.max(1e-3, spacingOverride ?? ctx.rule.minSpacing);
+  if (
+    parent &&
+    Math.hypot(sx - parent.position[0], sz - parent.position[2]) > ctx.rule.cluster!.radius
+  )
+    return null;
+  const spacing = Math.max(1e-3, parent ? ctx.rule.cluster!.spacing : ctx.rule.minSpacing);
   if (hasTooCloseNeighbor(buckets, placed, gr, gc, sx, sz, spacing, cell)) return null;
   const hIdx = worldGridIndex(ctx.heightfield, sx, sz);
   const biome = WORLD_BIOME_IDS[ctx.biomes[hIdx]!]!;
@@ -165,31 +212,25 @@ const tryPlaceCandidate = (
   if (ctx.streetObstacles.hits({ asset, position: [sx, 0, sz], scale: ctx.policy.maxScale })) {
     return null;
   }
+  const inst: WorldScatterInstance = {
+    scatterName: ctx.rule.name,
+    asset,
+    position: box.position,
+    rotationY,
+    scale,
+    biome,
+  };
+  if (reserveScatter(ctx.resolver, ctx.fixtures, inst)) {
+    if (!retry || parent || !ctx.policy.blockStamped) return null;
+    return retryNearby(ctx, sx, sz, (x, z) =>
+      tryPlaceCandidate(ctx, x, z, buckets, placed, cell, rng, undefined, false),
+    );
+  }
   const key = `${gr}:${gc}`;
   const bucket = buckets.get(key) ?? [];
   bucket.push(placed.length);
   buckets.set(key, bucket);
   placed.push([sx, sz]);
-  const scale = resolveScatterScale(ctx, rng);
-  const elevation =
-    Math.round(
-      sampleVoxelColumnElevation(
-        ctx.heightfield.heights,
-        ctx.heightfield.gridSize,
-        size,
-        ctx.source.terrain.chunkSize,
-        sx,
-        sz,
-      ),
-    ) || 0;
-  const inst: WorldScatterInstance = {
-    scatterName: ctx.rule.name,
-    asset,
-    position: [sx, elevation, sz],
-    rotationY: (Math.floor(rng() * 4) & 3) * (Math.PI * 0.5),
-    scale,
-    biome,
-  };
   ctx.streetObstacles.add(scatterStreetObstacle(inst));
   return inst;
 };
@@ -206,7 +247,7 @@ const scatterSingleRule = (ctx: ScatterCtx): WorldScatterInstance[] => {
   const placed: [number, number][] = [];
   const results: WorldScatterInstance[] = [];
   const targetCount = Math.max(1, Math.round((size * size * ctx.rule.density) / 140));
-  const maxAttempts = Math.min(8000, Math.max(12, targetCount * 6));
+  const maxAttempts = Math.min(8000, Math.max(12, targetCount * 24));
   for (let attempt = 0; attempt < maxAttempts && results.length < targetCount; attempt += 1) {
     const inst = tryPlaceCandidate(
       ctx,
@@ -255,6 +296,7 @@ export const generateWorldScatter = (
   treeSpecies: readonly TreeSpeciesId[] = [],
   pois: readonly Pick<WorldCompiledPoi, 'asset' | 'position' | 'facingDeg' | 'scale'>[] = [],
   fixtures: FixtureCatalog = STANDARD_FIXTURES,
+  shared?: PlacementResolver,
 ): readonly WorldScatterInstance[] => {
   const env: ScatterEnvironment = {
     settlements,
@@ -265,6 +307,7 @@ export const generateWorldScatter = (
     fixtures,
     heightfield: {
       size: source.terrain.size,
+      chunkSize: source.terrain.chunkSize,
       gridSize,
       cellSize: source.terrain.size / (gridSize - 1),
       seaLevel: source.terrain.seaLevel,
@@ -275,13 +318,17 @@ export const generateWorldScatter = (
       cavePortalMask,
     },
   };
+  const resolver = shared ?? new PlacementResolver(env.heightfield);
   const policyFor = createScatterPolicies(env);
   const streetObstacles = createStreetTreeObstacleIndex(fixtures);
   return source.scatters.flatMap((rule) =>
     scatterSingleRule({
       ...env,
+      resolver,
+      fixtures,
       rule,
       policy: policyFor(rule),
+      retries: { remaining: 8000 },
       ...(classifyTreeAsset(rule.asset).kind === 'palette' ? { palette: treeSpecies } : {}),
       streetObstacles,
       source,

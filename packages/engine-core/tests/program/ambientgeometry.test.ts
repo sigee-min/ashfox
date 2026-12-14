@@ -75,8 +75,8 @@ const testTerrainOnly = () => {
 world ambient_only {
   terrain { size = 256u; chunk_size = 64u; seed = 43; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
   region mainland { landform = continent; at = (0, 0); radius = 116; elevation = 52; climate = temperate; blend = 24; }
-  poi fountain { asset = village_fountain; at = (-40, -40); scale = 2; facing = 90deg; }
-  poi hearth { asset = village_hearth; at = (40, 40); scale = 2; facing = 180deg; }
+  poi fountain { asset = village_fountain; at = (-49.5, -49.5); scale = 2; facing = 90deg; }
+  poi hearth { asset = village_hearth; at = (49, 44); scale = 2; facing = 180deg; }
 }`;
   const bare = compileWithStdLook(
     parseWorldSource(source.replace(/^  poi .*$/gm, ''), 'ambient_only.ashfox'),

@@ -125,7 +125,7 @@ export const convertPropAst = (
       ['auto_join', ast.auto_join],
       ['rotation_deg', ast.rotation_deg],
       ['organic_jitter', ast.organic_jitter],
-      ['drop_b', mountOn === 'ceiling' ? dropB : undefined],
+      ['drop_b', mountOn === 'ceiling' ? (ast.at ? ast.drop : dropB) : undefined],
       ['asset_alias', ast.asset_alias],
     ]),
   };

@@ -9,7 +9,8 @@ import { resolveSurfaces } from '../surface/surfaces';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
 import { createCameraLookup } from './resources';
-import type { CompiledModel } from '../../model/compiled';
+import { resolveWorldCameraViews } from '../camera/views';
+import type { WorldCompileInputs } from '../world/compileCatalogs';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import { readUnit, type DirectoryWorkspaceCache } from './cache';
 import { collectImportDependencyPaths, inspectCachedSource } from './layout';
@@ -210,10 +211,13 @@ const addWorldStructureRefs = (
   }
 };
 
-interface DirectoryWorldPrepared {
+type WorldModels = Pick<WorldCompileInputs, 'models' | 'implicitModels'>;
+
+export interface DirectoryWorldPlan {
   readonly previews?: AssetDeclarations;
   readonly unit: WorldSourceUnit;
-  readonly world: WorldProduct;
+  readonly build: (models?: WorldModels) => WorldProduct;
+  readonly cameraViews: WorldProduct['cameraViews'];
   readonly paths: ReadonlySet<string>;
   readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
 }
@@ -431,59 +435,62 @@ const readWorldEntry = (
     new Map(),
     cache?.structureUnits,
   );
-  return {
-    unit,
-    readSource,
-    lookPaths,
-    viewContext,
-    previews,
-    resolved,
-    scope,
-    surfaces,
-    paths,
-  };
+  const { ambient } = resolveWorldAmbient(entryPath, readSource);
+  const { water } = resolveWorldWaterModule(entryPath, readSource);
+  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
+  for (const path of lookPaths) paths.add(path);
+  const inputs = { surfaces, ...viewContext, ambient, water, ambience };
+  return { unit, readSource, previews, resolved, paths, inputs };
 };
 
 /** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
-export const prepareDirectoryWorld = (
+export const planDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
   packages: DirectoryWorkspace['packages'],
   settings?: AshfoxSettingsOverride,
   cache?: DirectoryWorkspaceCache,
-  models?: ReadonlyMap<string, CompiledModel>,
   cameraFor = createCameraLookup(),
   request?: WorldPreviewRequest,
-): DirectoryWorldPrepared => {
-  const { unit, readSource, lookPaths, viewContext, previews, resolved, scope, surfaces, paths } =
-    readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
+): DirectoryWorldPlan => {
+  const entry = readWorldEntry(filesByPath, entryPath, packages, cache, cameraFor, request);
+  const { unit, readSource, previews, resolved, paths } = entry;
   const modelImports = resolveWorldModelImports(unit, entryPath, readSource, (source, path) =>
     inspectCachedSource(source, path, cache),
   );
   const flora = resolveWorldFloraSprites(filesByPath, cache?.spriteUnits);
-  const { ambient } = resolveWorldAmbient(entryPath, readSource);
-  const { water } = resolveWorldWaterModule(entryPath, readSource);
-  for (const path of [...lookPaths, ...flora.paths]) paths.add(path);
-  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
-  const world = compileWorld(unit, {
-    surfaces,
-    ...viewContext,
-    ambient,
-    water,
-    ambience,
+  for (const path of flora.paths) paths.add(path);
+  const inputs = {
+    ...entry.inputs,
     structures: resolved.structures,
     trees: resolved.trees,
     naturalProps: resolved.naturalProps,
-    ...(models && models.size > 0 ? { models } : {}),
     floraSprites: flora.floraSprites,
     ...(settings ? { settings } : {}),
-  });
-  assertWorldResidentModels(unit, world, entryPath, modelImports);
-  return { previews, unit, world, paths, propModelSources: modelImports.byProp };
+  };
+  const build: DirectoryWorldPlan['build'] = (models) => {
+    const world = compileWorld(unit, { ...inputs, ...models });
+    assertWorldResidentModels(unit, world, entryPath, modelImports);
+    return world;
+  };
+  return {
+    unit,
+    build,
+    previews,
+    paths,
+    cameraViews: resolveWorldCameraViews(unit, inputs),
+    propModelSources: modelImports.byProp,
+  };
 };
 
 export type WorldDirectoryProduct = EntryProductBase & {
   readonly kind: 'world';
   readonly world: WorldProduct;
   readonly propModelSources: ReadonlyMap<WorldPropAsset, string>;
+};
+
+export type PendingWorld = EntryProductBase & {
+  readonly bindings?: WorldModels;
+  readonly kind: 'world';
+  readonly plan: DirectoryWorldPlan;
 };

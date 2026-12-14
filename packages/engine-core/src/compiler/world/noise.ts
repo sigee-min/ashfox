@@ -1,5 +1,5 @@
 import { clamp01 } from '@ashfox/internal-contracts';
-import { computeWorldBaseStep } from '../../project/world/limits';
+import { lodColumnCentre, worldLod0ColumnGrid } from './columnGrid';
 
 const smin = (a: number, b: number, k: number): number => {
   if (k <= 1e-5) return Math.min(a, b);
@@ -148,19 +148,10 @@ export const sampleVoxelColumnElevation = (
   wx: number,
   wz: number,
 ): number => {
-  const half = size * 0.5;
-  const baseStep = computeWorldBaseStep(size, chunkSize, gridSize);
-  const n = Math.max(1, Math.round(chunkSize / baseStep));
-  const actualStep = chunkSize / n;
-  const maxChunk = Math.max(0, Math.round(size / chunkSize) - 1);
-  const cx = Math.max(0, Math.min(maxChunk, Math.floor((wx + half) / chunkSize)));
-  const cz = Math.max(0, Math.min(maxChunk, Math.floor((wz + half) / chunkSize)));
-  const originX = -half + cx * chunkSize;
-  const originZ = -half + cz * chunkSize;
-  const lx = Math.max(0, Math.min(n - 1, Math.floor((wx - originX) / actualStep)));
-  const lz = Math.max(0, Math.min(n - 1, Math.floor((wz - originZ) / actualStep)));
-  const colX = originX + (lx + 0.5) * actualStep;
-  const colZ = originZ + (lz + 0.5) * actualStep;
+  const grid = { size, chunkSize, gridSize };
+  const { step } = worldLod0ColumnGrid(grid);
+  const colX = lodColumnCentre(grid, wx, step);
+  const colZ = lodColumnCentre(grid, wz, step);
   return Math.round(sampleGridBilinear(heights, gridSize, size, colX, colZ)) || 0;
 };
 

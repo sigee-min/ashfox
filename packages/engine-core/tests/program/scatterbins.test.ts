@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 import { mock } from 'node:test';
 import { createScatterGeometry } from '../../src/compiler/world/scatterGeometry';
 import { createScatterPolicies } from '../../src/compiler/world/scatterPolicy';
@@ -26,9 +27,9 @@ world sparse_street_trees {
 const { size, chunkSize, chunkQuads, seaLevel } = source.terrain;
 const cellSize = chunkSize / chunkQuads;
 const gridSize = size / cellSize + 1;
-const grid = { size, cellSize, gridSize };
+const grid = { size, chunkSize, cellSize, gridSize };
 const area = gridSize ** 2;
-const edge = size / 2 - 3.5;
+const edge = size / 2 - cellSize / 2;
 const rule = source.scatters[0]!;
 const policyFor = createScatterPolicies({
   settlements: [],
@@ -63,12 +64,24 @@ const localBins = measureBinWork(() => {
 assert.equal(localBins, 1, 'a narrow query uses the nearby bin');
 
 let centreChecks = 0;
-const floor = Math.floor;
-// The exact clearance predicate re-snaps each tree centre. Count only the two tree X coordinates.
-const snap = mock.method(Math, 'floor', (value: number) => {
-  if (value === edge || value === -edge) centreChecks += 1;
-  return floor(value);
-});
+// Count exact checks directly, since the shared index resolves centres once on insertion.
+const binsProto = WorldSpatialBins.prototype;
+const some = binsProto.some;
+const visits = mock.method(
+  binsProto,
+  'some',
+  function (
+    this: WorldSpatialBins<unknown>,
+    bounds: WorldXzBounds,
+    values: readonly unknown[],
+    accept: (value: unknown) => boolean,
+  ) {
+    return some.call(this, bounds, values, (value) => {
+      centreChecks++;
+      return accept(value);
+    });
+  },
+);
 try {
   const checks: number[] = [];
   const bins = measureBinWork(() => {
@@ -86,7 +99,7 @@ try {
   assert.equal(bins, 0, 'wide queries visit no bins, including when neither tree overlaps');
   assert.deepEqual(checks, [1, 2, 2], 'stop checking the centres at the first overlap');
 } finally {
-  snap.mock.restore();
+  visits.mock.restore();
 }
 
 const base = compileTestWorld(

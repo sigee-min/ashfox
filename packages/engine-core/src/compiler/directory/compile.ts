@@ -21,7 +21,7 @@ import {
   type DomainCompiledOutcome,
   type NonWorldDirectoryProduct,
 } from './registry';
-import { prepareDirectoryWorld, type WorldDirectoryProduct } from './world';
+import { planDirectoryWorld, type PendingWorld, type WorldDirectoryProduct } from './world';
 import { attachSingleWorldPropModels, compileDirectoryModels } from './worldProps';
 
 export { computeDirectoryBuildIdentity };
@@ -37,35 +37,33 @@ type DirectoryFailure = {
 const compileWorldDomain = (
   entry: DirectoryEntry,
   ctx: DomainCompileContext,
-): DomainCompiledOutcome<DirectoryProduct> => {
-  const compiled = prepareDirectoryWorld(
+): DomainCompiledOutcome<NonWorldDirectoryProduct | PendingWorld> => {
+  const compiled = planDirectoryWorld(
     ctx.filesByPath,
     entry.path,
     ctx.packages,
     ctx.settings,
     ctx.cache,
-    undefined,
     ctx.cameraFor,
   );
   return {
     ok: true,
-    id: compiled.world.id,
+    id: compiled.unit.id,
     outputs: compiled.unit.outputs,
     previews: compiled.unit.previews,
-    cameraViews: compiled.world.cameraViews,
+    cameraViews: compiled.cameraViews,
     nonModelPaths: compiled.paths,
     toProduct: (selector, sourcePath, declarations) => ({
       kind: 'world',
       entry: selector,
       sourcePath,
-      world: compiled.world,
-      propModelSources: compiled.propModelSources,
+      plan: compiled,
       declarations,
     }),
   };
 };
 
-const WORLD_EXTENSION: DirectoryWorldExtension<WorldDirectoryProduct> = {
+const WORLD_EXTENSION: DirectoryWorldExtension<PendingWorld> = {
   compiler: { kind: 'world', compile: compileWorldDomain },
   compileModels: compileDirectoryModels,
 };
@@ -93,13 +91,12 @@ export const prepareWorldWorkspaceEntry = (
     if (entries.length !== 1 || entryTopKind(target.path, filesByPath) !== 'world') {
       throw new Error('Expected single world workspace entry');
     }
-    const prepared = prepareDirectoryWorld(
+    const prepared = planDirectoryWorld(
       filesByPath,
       target.path,
       config.packages,
       effectiveSettings,
       prep.cache,
-      undefined,
       prep.cameraFor,
       request,
     );
@@ -142,7 +139,7 @@ export const compileDirectoryWorkspace = (
   settings?: AshfoxSettingsOverride,
 ): DirectoryCompilation => {
   try {
-    return compileDirectoryCore(
+    const result = compileDirectoryCore(
       configuration,
       files,
       evaluateStructureAudit,
@@ -151,6 +148,21 @@ export const compileDirectoryWorkspace = (
       settings,
       WORLD_EXTENSION,
     );
+    if (!result.ok) return result;
+    return {
+      ...result,
+      products: Object.freeze(
+        result.products.map((p): DirectoryProduct => {
+          if (p.kind !== 'world') return p;
+          const { plan, bindings, ...entry } = p;
+          return {
+            ...entry,
+            world: plan.build(bindings),
+            propModelSources: plan.propModelSources,
+          };
+        }),
+      ),
+    };
   } catch (error) {
     return compileFailure(error);
   }

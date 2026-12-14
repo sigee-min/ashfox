@@ -91,11 +91,19 @@ const lowerSingleStory = (
   const target = s.on_target
     ? (propsById.get(s.on_target) ?? props.find((p) => p.kind === s.on_target))
     : props[0];
+  if (!target && s.on_target && s.on_target !== 'floor')
+    throw new StructureInputError({
+      code: 'structure.interior-prop-unplaced',
+      file: room.name,
+      pointer: 'story ' + s.id,
+      expected: 'existing supporting surface',
+      actual: s.on_target,
+    });
   const targetPose = target ? resolvePropSurfacePose(target, dna, seed) : undefined;
   const center_xz_16: readonly [number, number] = targetPose
     ? [targetPose.pivot_16[0], targetPose.pivot_16[2]]
     : [((room.from[0] + room.to[0] + 1) * u) / 2, ((room.from[2] + room.to[2] + 1) * u) / 2];
-  const surface_y_16 = targetPose ? targetPose.surface_y_16 : (room.from[1] + 1) * u + 16;
+  const surface_y_16 = targetPose ? targetPose.surface_y_16 : (room.from[1] + 1) * u;
   return {
     id: s.id,
     kind: s.kind as InteriorStoryKind,

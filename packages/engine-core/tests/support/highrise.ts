@@ -1,5 +1,7 @@
 import { testSurfaces } from './look';
 import { mergeVirtualLibraryFiles } from '../../src/project/stdlib/imports';
+import { publishReadonly } from '../../src/readonlyBuffer';
+import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -18,9 +20,9 @@ const palette = `palette {
  entry = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]";
 }`;
 
-const floor = (i: number, width: number, depth: number) => `
+const floor = (i: number, width: number, depth: number, height = 4) => `
  floor deck_${i} {
-   y = ${i * 5}b; height = 4b;
+   y = ${i * 5}b; height = ${height}b;
    room unit_${i} {
      from = (1b, 1b); size = (${width - 3}b, ${depth - 3}b); kind = common;
      plinth = stone; wall = stone; floor = beam; ceiling = beam; frame = post;
@@ -74,7 +76,7 @@ const blocks = new Map(
      : ''
  }
  ${palette}
- ${floor(0, width - 2, depth - 2)}
+ ${floor(0, width - 2, depth - 2, height - 1)}
  set { at = (offset, 1b, ${depth - 4}b); block = lamp; }
  }`;
     return [path, { path, source }];
@@ -87,6 +89,18 @@ const blockFiles = new Map(
     source,
   })).map((file) => [file.path, file]),
 );
+export const withBasement = (podium: WorldStructureRef, depth: number): WorldStructureRef => {
+  const grid = podium.grid!;
+  const [w, h, d] = grid.size;
+  const size = [w, h + depth, d] as const;
+  const voxels = new Int32Array(w * size[1] * d);
+  voxels.set(grid.voxels, w * depth * d);
+  return {
+    ...podium,
+    size,
+    grid: { ...grid, size, originY: -depth, voxels: publishReadonly(voxels) },
+  };
+};
 
 export const compileBlock = (name: string): ReturnType<typeof compileDirectoryStructure> =>
   compileDirectoryStructure(

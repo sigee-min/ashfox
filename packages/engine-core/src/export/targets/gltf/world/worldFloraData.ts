@@ -5,7 +5,7 @@ import type {
   WorldProduct,
 } from '../../../../compiler/world/contract';
 import { isFloraHardExcludedLandUse, landUseAt } from '../../../../compiler/world/landUse';
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
 

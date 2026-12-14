@@ -53,6 +53,7 @@ export type StreetObstacleShape =
     };
 
 export interface VillageTerrainEnv {
+  readonly chunkSize: number;
   readonly fixtures?: FixtureCatalog;
   readonly heights: Float32Array;
   readonly baseHeights: Float32Array;

@@ -21,7 +21,7 @@ import {
   setVoxelLocal,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { getLeafLocal } from '../../src/export/targets/gltf/world/worldLeafVolume';
-import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import {
   ensureChunkColumnScratch,
@@ -476,15 +476,13 @@ const borderAudit = gate(
 );
 assert.equal(borderAudit.passed, true, borderAudit.message);
 
-const arch = terrainMetrics(
-  compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox')),
-);
+const archWorld = compileTestWorld(parseWorldSource(ARCHIPELAGO_WORLD, 'archipelago.ashfox'));
+const slope = evaluateWorldAudit(archWorld).hardGates.find((gate) => gate.id === 'road_slope')!;
+assert.ok(slope.passed, slope.message);
+const arch = terrainMetrics(archWorld);
 assert.ok(arch.gate.passed, arch.gate.message);
-// The archipelago uses the fixture tree catalog for its oak and cypress stamps.
-// Regrading the temporary banks raises the connected west_tradeway decks to y=11.
-// At x=-128, chunks (0,2) and (1,2) need 17 and 21 LOD1 skirts. The other
-// chunks contribute 56. Pin each tier separately so changes cannot cancel out.
-assert.deepEqual(arch.unlitSkirtsByLod, [0, 56 + 17 + 21, 133]);
+// Pin each tier independently for the integer west_tradeway approach ramps.
+assert.deepEqual(arch.unlitSkirtsByLod, [0, 81, 140]);
 assert.ok(arch.indices.after > arch.indices.before);
 assert.ok(arch.positions.after > arch.positions.before);
 assert.ok((arch.indices.after - arch.indices.before) * 200 <= arch.indices.before);

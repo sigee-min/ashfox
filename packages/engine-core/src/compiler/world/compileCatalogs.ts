@@ -1,3 +1,6 @@
+import { modelFrame } from './modelFrame';
+import { worldPropAssetOfModel, type WorldPropAsset } from '../../project/world/propIds';
+import { measureFixture } from './placementShape';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { failWorldImport } from '../../project/world/parseSpec';
 import { fixtureSpecOf, STANDARD_FIXTURES, type FixtureCatalog } from './village/propCatalog';
@@ -54,6 +57,8 @@ export interface WorldCompileInputs extends WorldViewContext {
   readonly naturalProps?: WorldNaturalCatalog;
   /** Pre-compiled directory `.ashfox` prop models available to the world without reparsing. */
   readonly models?: ReadonlyMap<string, CompiledModel>;
+  /** Generated dressing requests geometry before trying its first placement. */
+  readonly implicitModels?: ReadonlyMap<WorldPropAsset, () => CompiledModel | undefined>;
   readonly floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>;
   readonly settings?: AshfoxSettingsOverride;
   /** Resolved `std/core/vfx/ambient` presets and attachment rules (`resolveWorldAmbient`). */
@@ -65,13 +70,40 @@ export interface WorldCompileInputs extends WorldViewContext {
   readonly ambience: ResolvedWorldAmbience;
 }
 
+const modelFixture = (asset: WorldPropAsset, model: CompiledModel): FixtureCatalog[string] => {
+  const spec = STANDARD_FIXTURES[asset];
+  const { geometry, bounds } = modelFrame(model, spec.mountHeightM?.[1]);
+  if (!spec.hangs) return { ...spec, geometry };
+  const {
+    footprint: [w, d],
+    center: pivot,
+    height,
+  } = bounds;
+  return {
+    ...spec,
+    geometry: { footprint: [w, d], pivot, height },
+    half: [w / 2, d / 2],
+    mountHeightM: [pivot[1], pivot[1] + height],
+  };
+};
+
+const modelFixtures = (models?: ReadonlyMap<string, CompiledModel>) => {
+  const project = new Map<string, FixtureCatalog[string]>();
+  for (const [name, model] of models ?? []) {
+    const asset = worldPropAssetOfModel(name);
+    if (asset && !project.has(asset)) project.set(asset, modelFixture(asset, model));
+  }
+  return project;
+};
+
 /** Imported prop structures use their local block envelope (one block per metre). */
 export const worldFixtures = (
   source: WorldSourceUnit,
   structures: WorldStructureCatalog,
   file: string,
+  models?: ReadonlyMap<string, CompiledModel>,
 ): FixtureCatalog => {
-  const project = new Map<string, FixtureCatalog[string]>();
+  const project = modelFixtures(models);
   for (const { asset, span } of [...source.pois, ...source.scatters]) {
     if (project.has(asset) || fixtureSpecOf(STANDARD_FIXTURES, asset)) continue;
     const ref = structures.get(asset);
@@ -81,6 +113,7 @@ export const worldFixtures = (
     const [w, h, d] = ref.size;
     project.set(asset, {
       kind: 'structure',
+      ...(ref.grid ? { geometry: measureFixture(ref.grid) } : {}),
       half: [w / 2, d / 2],
       structure: { id: ref.id, heightM: h },
     });
@@ -88,4 +121,27 @@ export const worldFixtures = (
   return project.size
     ? { ...STANDARD_FIXTURES, ...Object.fromEntries(project) }
     : STANDARD_FIXTURES;
+};
+
+// Placement can request any candidate, but the published catalog must be plain data
+// and must not retain the workspace or compile unused providers during serialization.
+export const placementFixtures = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
+  const base = worldFixtures(source, inputs.structures, inputs.file, inputs.models);
+  if (!inputs.implicitModels?.size) return { fixtures: base, resolved: base };
+  const fixtures = { ...base };
+  const resolved = { ...base };
+  for (const [asset, load] of inputs.implicitModels) {
+    let spec: FixtureCatalog[string] | undefined;
+    Object.defineProperty(fixtures, asset, {
+      enumerable: true,
+      get() {
+        if (spec) return spec;
+        const model = load();
+        spec = model ? modelFixture(asset, model) : base[asset];
+        resolved[asset] = spec;
+        return spec;
+      },
+    });
+  }
+  return { fixtures, resolved };
 };

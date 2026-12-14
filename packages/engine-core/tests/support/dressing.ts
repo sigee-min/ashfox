@@ -1,3 +1,4 @@
+import { PlacementResolver } from '../../src/compiler/world/placement';
 import type { WorldCompiledLane, WorldLandUseMask } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
 import { createDressingClearance, dressingRoads } from '../../src/compiler/world/village/clearance';
@@ -18,6 +19,7 @@ const makeEnv = (): VillageTerrainEnv => {
   const heights = new Float32Array(n).fill(GROUND_Y);
   const baseHeights = new Float32Array(n).fill(GROUND_Y);
   return {
+    chunkSize: 32,
     heights,
     baseHeights,
     riverMask: new Float32Array(n),
@@ -92,6 +94,7 @@ export const makeCtx = (opts?: {
   const env = makeEnv();
   return {
     village,
+    resolver: new PlacementResolver(env),
     env,
     lanes,
     roads: [],

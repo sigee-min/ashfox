@@ -16,7 +16,7 @@ import {
 } from '../../../asset-build/src/node/stdlib';
 import { bakeModelCrowdBat, openAssetProject, sliceWorkspace } from '../../src';
 import { resolveWorldModelImports } from '../../src/compiler/directory/worldResidents';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from '../support/directoryworld';
 import { collectEntryClosure } from '../../src/project/directory/closure';
 import type { DirectoryFile } from '../../src/project/directory/contract';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';

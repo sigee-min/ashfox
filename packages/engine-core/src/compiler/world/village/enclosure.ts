@@ -1,3 +1,4 @@
+import { worldLod0ColumnGrid } from '../columnGrid';
 import type { PlotPoint } from './plotTransform';
 import { placementsOverlap, type PlacementBox } from '../footprint';
 import type { WorldCompiledFarmPlot } from '../contractCivil';
@@ -14,15 +15,15 @@ const MIN_YARD_M = 2;
 const boundaryAsset = (ctx: DressingCtx): WorldPropAsset =>
   ctx.village.palette === 'timber_stone' ? 'village_fence' : 'village_wall';
 
-const panelBox = (at: Xz, facingDeg: number): PlacementBox => ({
+const panelBox = (at: Xz, facingDeg: number, stride: number): PlacementBox => ({
   position: [at[0], 0, at[1]],
   facingDeg,
-  footprint: [PANEL_M, 0.8],
+  footprint: [stride, 0.8],
 });
 
 /** Neighbours share one boundary, and a retaining wall already is one. */
-const isBoundaryShared = (ctx: DressingCtx, at: Xz, facingDeg: number): boolean => {
-  const box = panelBox(at, facingDeg);
+const isBoundaryShared = (ctx: DressingCtx, at: Xz, facingDeg: number, stride: number): boolean => {
+  const box = panelBox(at, facingDeg, stride);
   const reach = PANEL_M * 0.5 + 0.3;
   if (
     ctx.clearance
@@ -35,20 +36,20 @@ const isBoundaryShared = (ctx: DressingCtx, at: Xz, facingDeg: number): boolean 
     .ground(box)
     .some(
       (b) =>
-        b.footprint[0] === PANEL_M &&
+        b.footprint[0] === stride &&
         Math.abs(b.facingDeg - facingDeg) % 180 < 1 &&
         placementsOverlap(box, b),
     );
 };
 
-/** Panels from `a` to `b`, stretched by nothing: the odd remainder is split between both ends. */
-const panelRun = (a: Xz, b: Xz): readonly Xz[] => {
+/** Fit whole-cell panels between endpoints and split the remainder evenly. */
+const panelRun = (a: Xz, b: Xz, stride: number): readonly Xz[] => {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  const n = Math.floor(len / PANEL_M + 1e-6);
+  const n = Math.floor(len / stride + 1e-6);
   if (n < 1) return [];
-  const pad = (len - n * PANEL_M) * 0.5;
+  const pad = (len - n * stride) * 0.5;
   return Array.from({ length: n }, (_, i): Xz => {
-    const t = (pad + (i + 0.5) * PANEL_M) / len;
+    const t = (pad + (i + 0.5) * stride) / len;
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   });
 };
@@ -56,30 +57,65 @@ const panelRun = (a: Xz, b: Xz): readonly Xz[] => {
 const boundaryFacing = (a: Xz, b: Xz): number =>
   ((((Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180) / Math.PI) % 360) + 360) % 360;
 
+const boundaryPoses = (
+  ctx: DressingCtx,
+  at: Xz,
+  facingDeg: number,
+  stride: number,
+  row: number | undefined,
+) => {
+  const { step } = worldLod0ColumnGrid(ctx.env);
+  const theta = (facingDeg * Math.PI) / 180;
+  return (row === undefined ? [0, 1, -1, 2] : [row]).flatMap((offset) => {
+    const point: Xz = [
+      at[0] + offset * step * Math.sin(theta),
+      at[1] + offset * step * Math.cos(theta),
+    ];
+    return isBoundaryShared(ctx, point, facingDeg, stride) ? [] : [{ at: point, facingDeg }];
+  });
+};
 const placeBoundary = (
   ctx: DressingCtx,
   prefix: string,
   a: Xz,
   b: Xz,
-  gateAt: number | null,
+  gateAt: 0 | 'middle' | null,
   plotId?: string,
 ): void => {
   const facingDeg = boundaryFacing(a, b);
-  panelRun(a, b).forEach((at, i) => {
-    if (isBoundaryShared(ctx, at, facingDeg)) return;
-    const asset = i === gateAt ? 'village_gate' : boundaryAsset(ctx);
+  const { step } = worldLod0ColumnGrid(ctx.env);
+  const stride = Math.max(1, Math.floor(PANEL_M / step)) * step;
+  let row: number | undefined;
+  const run = panelRun(a, b, stride);
+  let needsGate = gateAt !== null;
+  const order = Array.from(run.keys());
+  if (gateAt === 'middle')
+    order.sort(
+      (i, j) => Math.abs(i - Math.floor(run.length / 2)) - Math.abs(j - Math.floor(run.length / 2)),
+    );
+  const theta = (facingDeg * Math.PI) / 180;
+  for (const i of order) {
+    const at = run[i]!;
+    const poses = boundaryPoses(ctx, at, facingDeg, stride, row);
+    const asset = needsGate ? 'village_gate' : boundaryAsset(ctx);
     const { kind } = propSpecOf(asset);
-    placeProp(
+    const placed = placeProp(
       ctx,
       {
         id: `${kind}_${prefix}_${i + 1}`,
         asset,
         joins: true,
+        scale: stride / PANEL_M,
         ...(plotId === undefined ? {} : { farmDressing: { plotId, role: 'boundary' } }),
       },
-      [{ at, facingDeg }],
+      poses,
     );
-  });
+    if (placed && row === undefined) {
+      needsGate = false;
+      const [x, z] = placed.at;
+      row = ((x - at[0]) * Math.sin(theta) + (z - at[1]) * Math.cos(theta)) / step;
+    }
+  }
 };
 
 /** Fences a back yard in from the rear wall line, with a gate in the side that has an alley. */
@@ -113,13 +149,12 @@ export const encloseField = (
     );
   const gateSide = sides.reduce((best, side) => (toPlaza(side) < toPlaza(best) ? side : best));
   sides.forEach((side, i) => {
-    const middle = Math.floor(panelRun(side.a, side.b).length / 2);
     placeBoundary(
       ctx,
       `${plot.id}_${i + 1}`,
       side.a,
       side.b,
-      side === gateSide ? middle : null,
+      side === gateSide ? 'middle' : null,
       plot.id,
     );
   });

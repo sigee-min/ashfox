@@ -1,3 +1,5 @@
+import { PlacementResolver, columnLevel } from '../../src/compiler/world/placement';
+import { planBlockStamp, placeTreeOffset } from '../../src/compiler/world/worldTreePlan';
 import assert from 'node:assert/strict';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -85,10 +87,68 @@ assert.ok(validStats.seeds >= 2, `expected >= 2 cluster seeds, got ${validStats.
 assert.ok(validStats.members >= 4, `expected >= 4 cluster members, got ${validStats.members}`);
 
 // Boundary case: spacing == radius must be accepted and stay on the exact ring.
-const exactRingSource = makeClusterSource('radius = 5; count = 6; spacing = 5;', 30, 23);
+// Five metres is inside the mature oak canopy. Keep that collision case and exercise
+// the very same lattice and density with compact street crowns that actually fit.
+const oakRing = makeClusterSource('radius = 5; count = 6; spacing = 5;', 30, 23);
+const crowded = compileTestWorld(parseWorldSource(oakRing, 'oak_ring.ashfox'));
+const tight = assertClusterBounds(crowded.scatters, 30, 5, 5);
+assert.ok(tight.seeds >= 2);
+assert.equal(tight.members, 0, 'overlapping mature crowns cannot share a voxel');
+// Independently intersect emitted voxel addresses, without the reservation index.
+const ringGrid = new PlacementResolver(crowded.heightfield);
+const oakVoxels = (position: readonly [number, number, number]) => {
+  const plan = planBlockStamp(crowded, 'english_oak', position, 0, crowded.heightfield)!.stamp;
+  const cells = plan.variant.cells;
+  const occupied = new Set<string>();
+  for (let i = 0; i < cells.length; i += 4) {
+    const y = cells[i + 1]! + plan.yEmbed;
+    if (y < 0) continue;
+    const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
+    occupied.add([position[0] + dx, position[1] + y, position[2] + dz].join(','));
+  }
+  return occupied;
+};
+for (const seed of crowded.scatters) {
+  const trunk = oakVoxels(seed.position);
+  for (const [dx, dz] of ringGrid.ringOffsets(5)) {
+    const x = seed.position[0] + dx,
+      z = seed.position[2] + dz;
+    const candidate = oakVoxels([x, columnLevel(crowded.heightfield, x, z), z]);
+    assert.ok(
+      [...candidate].some((key) => trunk.has(key)),
+      'every five-metre candidate must physically intersect its seed',
+    );
+  }
+}
+const roomy = makeClusterSource('radius = 10; count = 6; spacing = 10;', 30, 23);
+const oakFirst = compileTestWorld(parseWorldSource(roomy, 'roomy.ashfox'));
+const oakSecond = compileTestWorld(parseWorldSource(roomy, 'roomy.ashfox'));
+assert.deepEqual(oakFirst.scatters, oakSecond.scatters);
+const oakStats = assertClusterBounds(oakFirst.scatters, 30, 10, 10);
+assert.ok(oakStats.seeds >= 2 && oakStats.members >= 1);
+const exactRingSource = oakRing.replaceAll('english_oak', 'urban_street_tree');
 const ringFirst = compileTestWorld(parseWorldSource(exactRingSource, 'ring_cluster.ashfox'));
 const ringSecond = compileTestWorld(parseWorldSource(exactRingSource, 'ring_cluster.ashfox'));
 assert.deepEqual(ringFirst.scatters, ringSecond.scatters);
 const ringStats = assertClusterBounds(ringFirst.scatters, 30, 5, 5);
 assert.ok(ringStats.seeds >= 2, `expected >= 2 ring seeds, got ${ringStats.seeds}`);
 assert.ok(ringStats.members >= 1, `expected >= 1 ring member, got ${ringStats.members}`);
+
+import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
+{
+  const product = (asset: string) =>
+    compileTestWorld(
+      parseWorldSource(
+        validSource.replace('asset = english_oak;', 'asset = ' + asset + ';'),
+        'fixture_cluster.ashfox',
+      ),
+    );
+  const ground = product('modern_bollard');
+  assert.ok(ground.scatters.length);
+  assert.equal(product('eave_lantern').scatters.length, 0);
+  const detached = { ...ground.scatters[0]!, asset: 'eave_lantern' };
+  const audit = evaluateWorldAudit({ ...ground, scatters: [detached] });
+  const gate = audit.hardGates.find((g) => g.id === 'block_placement')!;
+  assert.equal(gate.passed, false);
+  assert.match(gate.message, /grove cell .*freestanding asset/);
+}

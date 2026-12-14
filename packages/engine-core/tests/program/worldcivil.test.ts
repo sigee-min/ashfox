@@ -1,3 +1,6 @@
+import { PlacementResolver } from '../../src/compiler/world/placement';
+import { contactBox } from '../../src/compiler/world/footprint';
+import { scaleGeometry } from '../../src/compiler/world/placementShape';
 import { compileExplicitBridges } from '../../src/compiler/world/poi';
 import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
 
@@ -94,7 +97,7 @@ ${VILLAGE_TREE_IMPORTS}
   settlement east_hamlet { at = (64, 4); tier = hamlet; radius = 22; }
   road main_way { from = west_hamlet; to = east_hamlet; width = 5; max_slope = 0.25; surface = cobble; }
   bridge off_axis_arch { on = main_way; at = (0, 16); span = 14; width = 5; style = arch; }
-  poi stone_post { asset = town_signpost; at = (-22, 2); facing = north; }
+  poi stone_post { asset = town_signpost; at = (-23, 3.5); facing = north; }
 }`;
   const prod = compileAndAudit(src, 'flood_bridge_probe.ashfox');
   const br = prod.bridges.find((b) => b.name === 'off_axis_arch')!;
@@ -200,10 +203,10 @@ const testRiverPreservationAndRelocation = (): void => {
     'auto-synthesized bridge covers crossing',
   );
   const liftedSrc = RIVER_RELOC_SRC.replace('offset = (33, 0, -16)', 'offset = (33, 2, -16)');
-  const lifted = compileTestWorld(parseWorldSource(liftedSrc, 'river_reloc_lifted.ashfox'));
-  const baseInn = reloc.settlements[0]!.placements[0]!;
-  const liftedInn = lifted.settlements[0]!.placements[0]!;
-  assert.equal(liftedInn.position[1], baseInn.position[1] + 2, 'preserves vertical offset[1]');
+  assert.throws(
+    () => compileTestWorld(parseWorldSource(liftedSrc, 'river_reloc_lifted.ashfox')),
+    /cell .*detached building pad/,
+  );
 };
 
 const testBridgeArrayUvsAndGeometry = (): void => {
@@ -384,3 +387,50 @@ testRiverPreservationAndRelocation();
 testBridgeArrayUvsAndGeometry();
 testDiagonalCrossSectionAndSlopeStepping();
 console.log('worldcivil tests ok');
+
+{
+  const terrain = {
+    size: 16,
+    chunkSize: 8,
+    gridSize: 17,
+    cellSize: 1,
+    seaLevel: 0,
+    heights: new Float32Array(17 ** 2).fill(5),
+    waterLevel: new Float32Array(17 ** 2).fill(-10),
+  };
+
+  {
+    const resolver = new PlacementResolver(terrain);
+    resolver.addCivil([
+      {
+        x: 1,
+        y: 5,
+        z: 0,
+        shape: 'full',
+        tile: 'stone_brick',
+        facing: 0,
+        kind: 'retaining_wall',
+        ownerId: 'quay',
+      },
+    ]);
+    const wide = { footprint: [2, 1], pivot: [0, 0, 0], height: 1 } as const;
+    const pose = resolver.ground([1, 0], 0, wide);
+    assert.match(
+      resolver.reserveGround('crossing', pose, wide)!,
+      /occupied by retaining_wall\/quay/,
+    );
+    const narrow = { ...wide, footprint: [1, 1] } as const;
+    assert.equal(resolver.reserveGround('free', resolver.ground([0, 0], 0, narrow), narrow), null);
+  }
+
+  {
+    const geometry = scaleGeometry({ footprint: [1, 2], pivot: [1, 0.25, -0.5], height: 1 }, 2);
+    const pose = new PlacementResolver(terrain).ground([-2, 0], 90, geometry);
+    assert.deepEqual(pose.position, [-1, 4.5, 2]);
+    assert.deepEqual(contactBox(pose, geometry), {
+      position: [-2, 5, 0],
+      footprint: [2, 4],
+      facingDeg: 90,
+    });
+  }
+}

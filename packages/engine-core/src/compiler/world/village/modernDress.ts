@@ -1,6 +1,6 @@
-import type { WorldCompiledLane, WorldVillageProp } from '../contract';
+import type { WorldCompiledLane } from '../contract';
 import { hash2d, type Xz } from './contract';
-import { signMounts } from './facade';
+import { frontFaces } from './facade';
 import {
   urbanJunctions,
   JUNCTION_PAD,
@@ -32,48 +32,13 @@ interface AcceptedPole {
   readonly y: number;
 }
 
-// Keep the accepted sites through terrain finalization without serializing compiler metadata.
-// Rounded span transforms cannot reliably recover the voxel column of either pole.
-const wireSites = new WeakMap<WorldVillageProp, readonly [Xz, Xz]>();
-
-export const registerWireSites = (
-  wire: WorldVillageProp,
-  sites: readonly [Xz, Xz],
-): WorldVillageProp => {
-  wireSites.set(wire, sites);
-  return wire;
-};
-
 const wireElevation = (start: number, end: number) => {
   const dy = end - start;
   if (Math.abs(dy) > MAX_WIRE_STEP_Y_M) return null;
   return {
     levelY: (start + end) * 0.5,
-    ...(Math.abs(dy) > 1e-4 ? { riseY: Math.round(dy * 1000) / 1000 } : {}),
+    ...(Math.abs(dy) > 1e-4 ? { riseY: dy } : {}),
   };
-};
-
-/** Undefined means ordinary seating applies. Null rejects a registered span. */
-export const reseatUtilityWire = (
-  wire: WorldVillageProp,
-  levelAt: (x: number, z: number) => number,
-): WorldVillageProp | null | undefined => {
-  const sites = wireSites.get(wire);
-  if (!sites) return undefined;
-  const elevation = wireElevation(levelAt(...sites[0]), levelAt(...sites[1]));
-  if (!elevation) return null;
-  const {
-    riseY,
-    position: [x, y, z],
-    ...rest
-  } = wire;
-  if (y === elevation.levelY && riseY === elevation.riseY) return wire;
-  const seated: WorldVillageProp = {
-    ...rest,
-    position: [x, elevation.levelY, z],
-    ...(elevation.riseY ? { riseY: elevation.riseY } : {}),
-  };
-  return registerWireSites(seated, sites);
 };
 
 /** Spans an overhead `utility_wire` between two actual accepted neighboring utility poles. */
@@ -88,14 +53,14 @@ export const mountUtilityWireSpan = (
   const [dx, dz] = [b.at[0] - a.at[0], b.at[1] - a.at[1]];
   const span = Math.hypot(dx, dz);
   if (span < MIN_WIRE_SPAN_M || span > MAX_WIRE_SPAN_M) return false;
-  const baseSpan = propSpecOf('utility_wire').half[0] * 2;
+  const baseSpan = ctx.clearance.fixtures.utility_wire.half[0] * 2;
   const mounted = tryMountProp(
     ctx,
     {
       id,
       asset: 'utility_wire',
       ...elevation,
-      stretchX: Math.round((span / baseSpan) * 1000) / 1000,
+      stretchX: span / baseSpan,
       overheadSpan: true,
     },
     {
@@ -103,7 +68,7 @@ export const mountUtilityWireSpan = (
       facingDeg: (Math.atan2(-dz, dx) * 180) / Math.PI,
     },
   );
-  if (mounted) registerWireSites(ctx.props[ctx.props.length - 1]!, [a.at, b.at]);
+
   return mounted;
 };
 
@@ -293,47 +258,33 @@ const dressSecondaryAndAlleys = (ctx: DressingCtx, intersections: UrbanJunctions
 const mountUrbanStorefrontSigns = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1): void => {
   const { placement: p, structureRef } = yard.entry;
   const alias = p.alias;
-  const awningHalfD = propSpecOf('shop_awning').half[1];
-  tryMountProp(
-    ctx,
-    { id: `shop_awning_${alias}`, asset: 'shop_awning', levelY: p.position[1] },
-    { at: yardPoint(yard, yard.doorX, yard.wall.z + awningHalfD), facingDeg: p.facingDeg },
-  );
-  const vertHalfD = propSpecOf('neon_sign_vertical').half[1];
-  const mount = structureRef && signMounts(structureRef)[0];
-  const neonVertAt = mount
-    ? yardPoint(yard, mount[0], mount[1] + vertHalfD)
-    : yardPoint(yard, flip * Math.max(0.8, yard.wall.x - 0.6), yard.wall.z + vertHalfD);
-  tryMountProp(
-    ctx,
-    {
-      id: `neon_vert_${alias}`,
-      asset: 'neon_sign_vertical',
-      levelY: p.position[1],
-    },
-    { at: neonVertAt, facingDeg: p.facingDeg },
-  );
-  const horizHalf = propSpecOf('neon_sign_horizontal').half;
-  const horizCandidates: readonly { readonly x: number; readonly dy: number }[] = [
-    { x: -flip * Math.max(0.5, yard.wall.x * 0.35), dy: 0.7 },
-    { x: yard.doorX, dy: 0.7 },
-    { x: -flip * Math.max(yard.wall.x - horizHalf[0], 0), dy: 0 },
-  ];
-  for (const cand of horizCandidates) {
-    if (
-      tryMountProp(
+  if (!structureRef) return;
+  const mount = (
+    asset: WorldPropAsset,
+    prefix: string,
+    target: number,
+    dy: number,
+    overDoor = false,
+  ) => {
+    const spec = ctx.clearance.fixtures[asset];
+    const height = spec.mountHeightM![1] + dy;
+    const faces = frontFaces(structureRef, height, target);
+    return faces.some(([x, z]) => {
+      if (overDoor && Math.abs(x - yard.doorX) > spec.half[0]) return false;
+      return tryMountProp(
         ctx,
-        {
-          id: `neon_horiz_${alias}`,
-          asset: 'neon_sign_horizontal',
-          levelY: p.position[1] + cand.dy,
-        },
-        { at: yardPoint(yard, cand.x, yard.wall.z + horizHalf[1]), facingDeg: p.facingDeg },
-      )
-    ) {
-      break;
-    }
-  }
+        { id: prefix + alias, asset, levelY: p.position[1] + dy },
+        { at: yardPoint(yard, x, z + spec.half[1]), facingDeg: p.facingDeg },
+      );
+    });
+  };
+  const awning = mount('shop_awning', 'shop_awning_', yard.doorX, 0, true);
+  mount('neon_sign_vertical', 'neon_vert_', flip * yard.wall.x, 0);
+  const target = -flip * yard.wall.x;
+  const [bottom] = ctx.clearance.fixtures.neon_sign_horizontal.mountHeightM!;
+  const lintel = Math.ceil(ctx.clearance.fixtures.shop_awning.mountHeightM![1]);
+  if (!awning || !mount('neon_sign_horizontal', 'neon_horiz_', target, lintel - bottom))
+    mount('neon_sign_horizontal', 'neon_horiz_', target, 0);
 };
 
 const dressUrbanFrontage = (ctx: DressingCtx, yard: BuildingYard, flip: 1 | -1): void => {
@@ -441,8 +392,11 @@ const dressCurbsideVehicles = (ctx: DressingCtx, intersections: UrbanJunctions):
 export const dressModernUrban = (ctx: DressingCtx, yards: readonly BuildingYard[]): void => {
   const intersections = urbanJunctions(ctx.village.streetGraph);
   dressUrbanIntersections(ctx, intersections);
+  // Sparse boulevards have no bus stops. Reserve their few grate pits before lamp fallbacks.
+  const sparse = ctx.village.dressing === 'low';
+  if (sparse) dressArterialBoulevards(ctx, intersections);
   dressStreetLamps(ctx, intersections);
-  dressArterialBoulevards(ctx, intersections);
+  if (!sparse) dressArterialBoulevards(ctx, intersections);
   dressSecondaryAndAlleys(ctx, intersections);
   dressCurbsideVehicles(ctx, intersections);
   for (const yard of yards) {

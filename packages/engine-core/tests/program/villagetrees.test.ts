@@ -20,7 +20,7 @@ import {
   villageTreeSpaceOf,
 } from '../../src/compiler/world/village/villageTrees';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { transitGrid } from '../support/district';
@@ -300,12 +300,12 @@ const expectStreetPoiFail = (label: string, pois: string, match: RegExp, base = 
   );
 expectStreetPoiFail(
   'carriageway',
-  `  poi bad_tree { asset = urban_street_tree; at = (${badLanePt[0]}, ${badLanePt[2]}); }`,
+  `  poi bad_tree { asset = urban_street_tree; at = (${Math.floor(badLanePt[0]) + 0.5}, ${Math.floor(badLanePt[2]) + 0.5}); }`,
   /poi bad_tree street tree crown and grate pit/,
 );
 expectStreetPoiFail(
   'facade',
-  `  poi bad_tree { asset = urban_street_tree; at = (${badFacade.position[0] + badFacade.footprint[0] * 0.5 + 1}, ${badFacade.position[2]}); }`,
+  `  poi bad_tree { asset = urban_street_tree; at = (${badFacade.position[0] + badFacade.footprint[0] * 0.5 + 1.5}, ${badFacade.position[2] + 0.5}); }`,
   /poi bad_tree street tree crown and grate pit/,
   withPinnedFacade,
 );
@@ -367,12 +367,12 @@ expectStreetPoiFail(
 );
 expectStreetPoiFail(
   'authored lamp then street POI',
-  `  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1.5}, ${clearSite[1]}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
+  `  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }\n  poi b { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }`,
   /lamp head/,
 );
 expectStreetPoiFail(
   'street POI then authored lamp (reversed order)',
-  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1.5}, ${clearSite[1]}); }`,
+  `  poi a { asset = urban_street_tree; at = (${clearSite[0]}, ${clearSite[1]}); }\n  poi lamp { asset = modern_streetlight; at = (${clearSite[0] + 1}, ${clearSite[1] + 0.5}); }`,
   /lamp head/,
 );
 assertCrownCorners(URBAN_POI_BASE, civic);
@@ -391,10 +391,7 @@ const withExplicitGroundY = compileStreet(
 auditStreetCrowns(withExplicitGroundY);
 const [clearOx, clearOz] = chunkOriginFor(withExplicitGroundY, clearSite[0], clearSite[1]);
 const stampedGroundPoi = getChunkBlockProps(withExplicitGroundY, clearOx, clearOz).find(
-  (e) =>
-    e.asset === 'urban_street_tree' &&
-    e.bx === Math.floor(clearSite[0]) &&
-    e.bz === Math.floor(clearSite[1]),
+  (e) => e.asset === 'urban_street_tree' && e.x === clearSite[0] && e.z === clearSite[1],
 );
 assert.equal(stampedGroundPoi?.groundY, clearGroundY, 'explicit ground-Y street POI stamps on pit');
 expectStreetPoiFail(

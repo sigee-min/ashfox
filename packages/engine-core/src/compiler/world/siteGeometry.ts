@@ -17,9 +17,6 @@ export interface GridCellHit {
 const PATH_GAP_M = 0.1;
 export const PROP_GAP_M = 0.1;
 
-/** Snap a site's world XZ to its stamped voxel column centre. */
-export const blockCentre = ([x, z]: Xz): Xz => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
-
 export const growPlacementBox = (box: PlacementBox, gap: number): PlacementBox => ({
   ...box,
   footprint: [box.footprint[0] + gap * 2, box.footprint[1] + gap * 2],

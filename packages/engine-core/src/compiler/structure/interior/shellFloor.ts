@@ -223,9 +223,11 @@ const emitFloorCell = (
     return;
   }
   if (pat === 'grate') {
+    // Sculpted zones recess the grate into the deck. Room trim sits above the voxel floor.
+    const railTop = opts.zoneId ? fy : fy + 0.5;
     push('s', [x0, fy - 1, z0, x0 + 16, fy - 0.2, z0 + 16], 'deepslate_tiles', 'floor_grate_base');
-    push('a', [x0 + 2, fy - 0.2, z0, x0 + 4, fy + 0.5, z0 + 16], 'iron_flue', 'floor_grate');
-    push('b', [x0 + 10, fy - 0.2, z0, x0 + 12, fy + 0.5, z0 + 16], 'iron_flue', 'floor_grate');
+    push('a', [x0 + 2, fy - 0.2, z0, x0 + 4, railTop, z0 + 16], 'iron_flue', 'floor_grate');
+    push('b', [x0 + 10, fy - 0.2, z0, x0 + 12, railTop, z0 + 16], 'iron_flue', 'floor_grate');
     return;
   }
   if (pat === 'herringbone') return emitHerringboneCell(x0, z0, fy, x, z, p, push);

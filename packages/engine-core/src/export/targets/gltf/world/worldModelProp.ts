@@ -1,3 +1,4 @@
+import { modelFrame } from '../../../../compiler/world/modelFrame';
 /**
  * Canonical `CompiledModel` -> world scatter `PropGeometry` compiler.
  *
@@ -204,7 +205,7 @@ const expandBoundsFromPositions = (
 
 const computePropBounds = (
   prims: readonly FlattenedPrim[],
-  ground: boolean,
+  yOffset: number,
 ): { readonly yOffset: number; readonly bounds: PropBounds } => {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
   const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -212,7 +213,7 @@ const computePropBounds = (
   if (!Number.isFinite(lo[1])) {
     return { yOffset: 0, bounds: { min: [0, 0, 0], max: [0, 0, 0], size: [0, 0, 0] } };
   }
-  const yOffset = ground ? -lo[1] : 0;
+
   const maxGroundedY = hi[1] + yOffset;
   return {
     yOffset,
@@ -363,7 +364,7 @@ export const compileModelToPropBundle = (model: CompiledModel): ModelPropBundle 
   if (cached) return cached;
   const doc = compiledModelToProjectDocument(model);
   const prims = collectFlattenedPrimitives(doc, model);
-  const { yOffset, bounds } = computePropBounds(prims, true);
+  const { yOffset, bounds } = computePropBounds(prims, modelFrame(model).localOffsetY);
   const bundle = flattenProp(prims, bounds, yOffset, (tex) => rasterizeTexture(doc, tex));
   bundleCache.set(model, bundle);
   return bundle;

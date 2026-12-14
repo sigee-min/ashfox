@@ -16,10 +16,18 @@ import {
 } from '../../src/compiler/world/treeCatalog';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { scatterPropRadius } from '../../src/compiler/world/landUse';
-import { compileExplicitPois } from '../../src/compiler/world/poi';
+import type { WorldSourceUnit } from '../../src/project/world/contract';
+const clearanceInputs = (source: WorldSourceUnit) =>
+  source.pois.map((p) => ({
+    name: p.name,
+    asset: p.asset,
+    scale: p.scale,
+    position: p.at,
+    facingDeg: p.facingDeg,
+  }));
 import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { planTreeStamp, treeChunkMarginM } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { planTreeStamp, treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
@@ -223,10 +231,14 @@ for (const [name, scale] of [
   ['reed_bundle', 3],
 ] as const) {
   assert.equal(scatterPropRadius(name), 1.5);
+  const probes = scaleProbe(name, scale);
+  assert.ok(probes.length > 1 && probes.every((s) => s.scale === scale && s.asset === name));
   assert.deepEqual(
+    probes,
     scaleProbe(name, scale),
-    oak.map((s) => ({ ...s, asset: name, scale })),
+    'reselection depends on scaled coverage and stays deterministic',
   );
+  if (scale < 1) assert.deepEqual(probes[0], { ...oak[0], asset: name, scale });
 }
 const paletteProd = compileTestWorld(parseWorldSource(PALETTE_SRC, 'palette_probe.ashfox'));
 assert.ok(paletteProd.scatters.length >= 10, 'palette places trees');
@@ -294,7 +306,7 @@ const forestSite = PALETTE_SRC.replace('asset = wild_tree', 'asset = english_oak
 const fixedForest = (x: number): string =>
   forestSite.replace(
     '  scatter wild',
-    `  poi old_oak { asset = english_oak; at = (${x}, 0); }\n  scatter wild`,
+    `  poi old_oak { asset = english_oak; at = (${x + 0.5}, 2.5); }\n  scatter wild`,
   );
 // The snapped POI stem is outside the 12m settlement on both sites; its 8.5m crown
 // crosses the boundary only on the near one. The same check gates generated scatter.
@@ -305,7 +317,7 @@ assert.throws(
     err.detail.code === 'world.layout' &&
     /poi old_oak forest tree crown outside settlements/.test(err.message),
 );
-const clearForest = compileTestWorld(parseWorldSource(fixedForest(21), 'clear.ashfox'));
+const clearForest = compileTestWorld(parseWorldSource(fixedForest(24), 'clear.ashfox'));
 assert.equal(clearForest.pois.find((p) => p.name === 'old_oak')?.asset, 'english_oak');
 assert.ok(clearForest.scatters.length > 0, 'forest scatter outside settlements');
 for (const s of clearForest.scatters) {
@@ -378,11 +390,7 @@ for (const [label, at] of [
     ),
     'edge_poi.ashfox',
   );
-  const pois = compileExplicitPois(
-    poiSrc,
-    clearForest.heightfield.heights,
-    clearForest.heightfield.gridSize,
-  );
+  const pois = clearanceInputs(poiSrc);
   assert.throws(
     () =>
       assertTreePoiClearance(
@@ -420,7 +428,7 @@ for (const count of [8, 16]) {
       hasExplicitY: false,
     })),
   };
-  const pois = compileExplicitPois(source, terrain.heights, terrain.gridSize);
+  const pois = clearanceInputs(source);
   let reads = 0;
   const measured = new Proxy(pois, {
     get(target, key, receiver) {
@@ -432,15 +440,7 @@ for (const count of [8, 16]) {
   assert.equal(reads, count);
   const colliding = { ...source, pois: source.pois.map((p) => ({ ...p, at: source.pois[0]!.at })) };
   assert.throws(
-    () =>
-      assertTreePoiClearance(
-        colliding,
-        compileExplicitPois(colliding, terrain.heights, terrain.gridSize),
-        [],
-        [],
-        terrain,
-        ENTRY,
-      ),
+    () => assertTreePoiClearance(colliding, clearanceInputs(colliding), [], [], terrain, ENTRY),
     /poi tree_0.*neighbouring tree crown/,
   );
 }

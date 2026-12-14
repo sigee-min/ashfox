@@ -22,7 +22,7 @@ const trades = {
 } as const;
 
 // Compact lots with a raised threshold, glazing and a working chimney exercise street dressing.
-const building = (id: string, role: string) => `ashfox 1
+const building = (id: string, role: string, height = 5) => `ashfox 1
 structure ${id} {
   role = ${role}; size = (9b, 16b, 10b);
   palette {
@@ -34,7 +34,7 @@ structure ${id} {
     cap = "minecraft:spruce_slab[type=bottom]";
   }
   floor ground {
-    y = 0b; height = 5b;
+    y = 0b; height = ${height}b;
     room parlor {
       from = (1b, 1b); size = (7b, 8b); kind = ${role === 'forge' ? 'forge' : 'common'};
       plinth = stone; wall = stone; floor = timber; ceiling = timber; frame = stone;
@@ -57,6 +57,9 @@ structure ${id} {
     chimney { room = parlor; corner = nw; offset = (0b, 0b); width = 1b; rise = 2b; block = stone; cap = true; }
   }
 }`;
+
+// Leave a full masonry storey above the door for tall shop signs below the eaves.
+export const storefront = building('store', 'shop', 7);
 
 const buildings = Object.entries(trades);
 export const districtFiles = new Map(

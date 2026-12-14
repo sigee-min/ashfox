@@ -26,7 +26,7 @@ import {
   placeTreeOffset,
   planTreeStamp,
   type TreeStampPlan,
-} from '../../src/export/targets/gltf/world/worldTreePlan';
+} from '../../src/compiler/world/worldTreePlan';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
@@ -176,8 +176,7 @@ const farWillow = (() => {
 })();
 assertSeamless('weeping_willow', 8, farWillow, 2);
 
-// 2. Slope grounding: a 3m drop under half the root flare is filled by grounded root columns,
-//    so no bark voxel at or below the ground plane hangs over air.
+// A post-compile hole cannot cause export to invent extra support voxels.
 const SLOPE_X = 20;
 const SLOPE_Z = -20;
 const slopeTree = treeAt('english_oak', SLOPE_X, SLOPE_Z);
@@ -197,14 +196,13 @@ const slope = stampChunk(slopeProd, 0, -64, (vol) => {
   }
 });
 const slopeBark = plannedCells(slopePlan, slopeTree).bark;
-let grounded = 0;
+let gaps = 0;
 for (const [wx, wy, wz] of slopeBark.values()) {
-  if (wy > gy + slopePlan.yEmbed || getLayerWorld(slope.vol, wx, wy, wz) < 0) continue;
-  assert.ok(getLayerWorld(slope.vol, wx, wy - 1, wz) >= 0, `root ${wx},${wy},${wz} never floats`);
-  if (wx >= SLOPE_X) grounded += 1;
+  if (wx < SLOPE_X || wy > gy || wy < gy - 2 || slopeBark.has([wx, wy - 1, wz].join(','))) continue;
+  assert.ok(getLayerWorld(slope.vol, wx, wy - 1, wz) < 0, 'export must preserve the cleared cell');
+  gaps++;
 }
-assert.ok(grounded > 0, 'the root flare crosses the 3m drop');
-
+assert.ok(gaps > 0);
 // 3. No clip: bark never overwrites architecture blocks, leaves never fill architecture or
 //    sub-voxel cells (walls, roofs, curbs, lamps).
 const clipTree = treeAt('english_oak', -20, 20);
@@ -254,3 +252,94 @@ assert.equal(digest(stampChunk(forest, -32, -32)), digest(stampChunk(warm, -32, 
 console.log(
   `worldtreeseam: corner seams x8 transforms, slope roots, no-clip, LOD1 ${(t1 / t0).toFixed(3)} verified`,
 );
+
+import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
+import { PlacementResolver } from '../../src/compiler/world/placement';
+import { stampGeometry } from '../../src/compiler/world/stampShape';
+import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
+import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+
+// The embedded variant has a wider second row. Its mask must follow the actual
+// contact, while the authored negative root stays below the ground plane.
+{
+  const size = 1560,
+    chunkSize = 130,
+    gridSize = 513;
+  const heightfield = {
+    ...base.heightfield,
+    size,
+    chunkSize,
+    gridSize,
+    chunksPerAxis: 12,
+    cellSize: size / 512,
+    heights: new Float32Array(gridSize ** 2).fill(5),
+    waterLevel: new Float32Array(gridSize ** 2).fill(-20),
+  };
+  const { step, n } = worldLod0ColumnGrid(heightfield);
+  assert.ok(!Number.isInteger(step));
+  const variants = [0, 1].map((i) => ({
+    design: 'probe' + i,
+    palette: [TREE_BARK_BLOCKS[i]!.name],
+    heightM: 2,
+    maxRadius: 2,
+    cells: [0, -1, 0, 0, 0, 0, 0, 0, -2, 1, 0, 0, 0, 1, 0, 0, 2, 1, 0, 0],
+    trunk: [0, 0, 1],
+  }));
+  const position = [-step / 2, 5, step * 2.5] as const;
+  const scatter = { ...treeAt('english_oak', -1, 2), position };
+  const observed = new Set<string>();
+  for (let seed = 0; seed < 512 && observed.size < 2; seed++) {
+    const product = {
+      ...base,
+      heightfield,
+      trees: { english_oak: variants },
+      source: { ...base.source, terrain: { ...base.source.terrain, seed } },
+      scatters: [scatter],
+    };
+    const expected = planTreeStamp(product, scatter.asset, -1, 2)!;
+    if (expected.yEmbed !== -1 || expected.rotSteps % 2) continue;
+    observed.add(expected.variant.design);
+    const resolver = new PlacementResolver(heightfield, product);
+    const shape = stampGeometry(expected);
+    assert.equal(shape.parts!.length, 3);
+    assert.ok(shape.parts!.every((p) => p.center[1] === 0));
+    assert.equal(
+      resolver.reserveAsset('tree', scatter.asset, { position, facingDeg: 0 }, shape, 1),
+      null,
+    );
+    const post = { footprint: [1, 1], pivot: [0, 0, 0], height: 1 } as const;
+    const across = resolver.ground([step / 2, position[2]], 0, post);
+    assert.match(resolver.reserveGround('across', across, post)!, /occupied by tree/);
+    const chunks = [-chunkSize, 0].map((ox) => {
+      assert.deepEqual(getChunkBlockProps(product, ox, 0)[0]!.stamp, expected);
+      const scratch = ensureChunkColumnScratch(null, n * n);
+      scratch.heights.fill(5);
+      scratch.tiles.fill(testLayer('moss'));
+      const vol = buildChunkVoxelVolume(
+        product,
+        scratch,
+        ox,
+        0,
+        n,
+        step,
+        1,
+        { minY: 0, maxY: 9 },
+        1,
+      );
+      const before = getLayerWorld(vol, position[0], 3, position[2]);
+      stampWorldTrees(vol, product, scratch);
+      const bark = TREE_BARK_BLOCKS.find((block) => block.name === expected.variant.palette[0])!;
+      assert.notEqual(before, testLayer(bark.side));
+      assert.equal(getLayerWorld(vol, position[0], 3, position[2]), testLayer(bark.side));
+      assert.equal(scratch.flags[2 * n + (ox === 0 ? 0 : n - 1)]! & 8, 8);
+      assert.equal(scratch.flags[2 * n + (ox === 0 ? 1 : n - 3)]! & 8, 0);
+      return vol;
+    });
+    for (const x of [-step / 2, step / 2]) {
+      const layers = chunks.map((vol) => getLayerWorld(vol, x, 5, position[2]));
+      assert.equal(layers[0], layers[1]);
+      assert.ok(layers[0]! >= 0);
+    }
+  }
+  assert.equal(observed.size, 2);
+}

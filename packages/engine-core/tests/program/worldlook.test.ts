@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { createAshfoxWorldAtmosphere as createAtmo } from '../../../../packages/library/sdk/three/adapters/v185';
 import { LOOK_PRESET_IDS, LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { WORLD_TIME_STAGES } from '../../../../packages/library/sdk/spec/worldManifest';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from '../support/directoryworld';
 import type { WorldProduct } from '../../src/compiler/world';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';

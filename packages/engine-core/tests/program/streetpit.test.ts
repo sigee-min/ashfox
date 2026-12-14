@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
 import type { WorldCompiledRoad } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
-import {
-  blockCentre,
-  growPlacementBox,
-  intersectingCells,
-} from '../../src/compiler/world/siteGeometry';
+import { growPlacementBox, intersectingCells } from '../../src/compiler/world/siteGeometry';
 import { gridCellIndex, type Xz } from '../../src/compiler/world/village/contract';
 import {
   URBAN_ROAD_SURFACE_CODES as SURFACES,
@@ -92,8 +88,10 @@ checkSurface('dry dirt', DIRT, 0, false);
 checkSurface('asphalt below the roadway mask threshold', ASPHALT, 0.87, false);
 checkSurface('asphalt above the roadway mask threshold', ASPHALT, 0.89, true);
 
-assert.deepEqual(blockCentre([-0.01, 2.99]), [-0.5, 2.5]);
-assert.deepEqual(blockCentre([-2, 0]), [-1.5, 0.5]);
+import { blockCentre } from '../../src/compiler/world/columnGrid';
+const columns = { size: 128, chunkSize: 64, gridSize: 129 };
+assert.deepEqual(blockCentre(columns, [-0.01, 2.99]), [-0.5, 2.5]);
+assert.deepEqual(blockCentre(columns, [-2, 0]), [-1.5, 0.5]);
 
 const rotated: PlacementBox = { position: [-2, 3, -2], facingDeg: 45, footprint: [3.5, 0.75] };
 assert.deepEqual(growPlacementBox(rotated, 0.25), {
@@ -129,7 +127,7 @@ terrain.riverMask[wetCell] = 0;
 assert.equal(streetTreeSiteViolation(at, site), 'urban roadway');
 terrain.roadSurface[roadCell] = DIRT;
 assert.equal(streetTreeSiteViolation(at, site), null);
-assert.equal(streetTreeSiteViolation([-3.01, -2.9], site), 'pit out of bounds');
+assert.equal(streetTreeSiteViolation([-3.5, -2.5], site), 'pit out of bounds');
 
 const roadAt = (x: number): WorldCompiledRoad => ({
   name: 'test_road',
@@ -144,7 +142,7 @@ const roadAt = (x: number): WorldCompiledRoad => ({
   ],
 });
 assert.equal(
-  streetTreeSiteViolation([0, 0], { roads: [roadAt(3.59)], settlements: [] }),
+  streetTreeSiteViolation([0.5, 0.5], { roads: [roadAt(3.59)], settlements: [] }),
   'road carriageway',
 );
-assert.equal(streetTreeSiteViolation([0, 0], { roads: [roadAt(3.61)], settlements: [] }), null);
+assert.equal(streetTreeSiteViolation([0.5, 0.5], { roads: [roadAt(3.61)], settlements: [] }), null);

@@ -5,21 +5,22 @@
  * placement and mirrored by hash. LOD0/LOD1/LOD2 stamping, colliders, horizon silhouettes and
  * volume Y ranges all read this one plan.
  */
-import type { WorldProduct } from '../../../../compiler/world/contract';
-import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
+import { columnAddress, worldLod0ColumnGrid, type ColumnGrid } from './columnGrid';
+import type { WorldProduct } from './contract';
+import type { WorldTreeVariant } from './treeVariant';
 import {
   NATURAL_PROP_FAMILIES,
   NATURAL_PROP_META,
   resolveNaturalPropAsset,
   type NaturalPropSpecies,
-} from '../../../../compiler/world/naturalCatalog';
+} from './naturalCatalog';
 import {
   TREE_SPECIES_IDS,
   TREE_SPECIES_META,
   TREE_SCALE_TIERS,
   resolveTreeAsset,
   type TreeSpeciesId,
-} from '../../../../compiler/world/treeCatalog';
+} from './treeCatalog';
 import { worldBlockHash } from './worldBlockHash';
 
 /** One placement of a compiled block variant: design, quarter turn, X mirror, ground embed. */
@@ -83,7 +84,7 @@ const toRotSteps = (rotationY: number): 0 | 1 | 2 | 3 =>
  * imported family, turned by the placement's quarter turn; `null` when the asset is not natural
  * or its family is not imported.
  */
-export const planNaturalStamp = (
+const planNaturalStamp = (
   product: Pick<WorldProduct, 'naturalProps' | 'source'>,
   asset: string,
   bx: number,
@@ -134,4 +135,23 @@ export const treeChunkMarginM = (product: WorldProduct): number => {
   const margin = Math.max(MIN_CHUNK_MARGIN_M, reach + 2);
   MARGIN_CACHE.set(product, margin);
   return margin;
+};
+
+export type StampCatalog = Pick<WorldProduct, 'source' | 'trees' | 'naturalProps'>;
+
+/** The local origin denotes the centre of the anchor voxel, even on fractional world origins. */
+export const planBlockStamp = (
+  catalog: StampCatalog,
+  asset: string,
+  [x, groundY, z]: readonly [number, number, number],
+  rotationY: number,
+  grid: ColumnGrid,
+) => {
+  const { step } = worldLod0ColumnGrid(grid);
+  const index = (v: number) => columnAddress(grid, v, step) - columnAddress(grid, 0, step);
+  const bx = index(x),
+    bz = index(z);
+  const tree = planTreeStamp(catalog, asset, bx, bz);
+  const stamp = tree ?? planNaturalStamp(catalog, asset, bx, bz, rotationY);
+  return stamp ? { asset, stamp, tree, x, z, groundY } : null;
 };

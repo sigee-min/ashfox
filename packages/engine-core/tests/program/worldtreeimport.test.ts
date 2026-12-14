@@ -52,7 +52,7 @@ expectImportFailure(
 );
 expectImportFailure(
   'poi species without import',
-  treeWorld([], '  poi old_oak { asset = english_oak; at = (4, 4); }'),
+  treeWorld([], '  poi old_oak { asset = english_oak; at = (2.5, 3.5); }'),
   ['poi old_oak asset english_oak', 'english_oak not imported'],
 );
 // The retired #344 village aliases are hard-cut: even with every species imported they fail.
@@ -90,7 +90,7 @@ expectImportFailure(
 );
 expectImportFailure(
   'palette poi',
-  treeWorld(['english_oak'], '  poi grove { asset = wild_tree; at = (4, 4); }'),
+  treeWorld(['english_oak'], '  poi grove { asset = wild_tree; at = (2.5, 3.5); }'),
   ['poi grove asset wild_tree'],
 );
 // Direct compiles without a tree catalog fail the same way.
@@ -110,12 +110,14 @@ assert.throws(
 const unit = parseWorldSource(
   treeWorld(
     ['scots_pine', 'english_oak'],
-    `${SCATTER('scots_pine')}\n  poi old_oak { asset = english_oak; at = (4, 4); }`,
+    `${SCATTER('scots_pine')}\n  poi old_oak { asset = english_oak; at = (2.5, 3.5); }`,
   ),
   'tree_gate.ashfox',
 );
 assert.deepEqual(Object.keys(testWorldTrees(unit)).sort(), ['english_oak', 'scots_pine']);
 const product = compileTestWorld(unit);
+const oak = product.pois.find((poi) => poi.name === 'old_oak');
+assert.deepEqual(oak?.position, [2.5, 0, 3.5]);
 assert.deepEqual(Object.keys(product.trees ?? {}).sort(), ['english_oak', 'scots_pine']);
 assert.ok(
   product.scatters.some((s) => s.asset === 'scots_pine'),

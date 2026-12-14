@@ -10,7 +10,7 @@ import { prepare, sealObservation } from '../../../src/observe/prepare';
 import { startWorldAssetServer } from '../../../src/observe/worldServer';
 import { runCli, runCliAsync } from './clispawn';
 
-const props = testPropWorkspace(['flock_bird']);
+const props = testPropWorkspace(['chicken', 'flock_bird']);
 // Standalone model imports must use normalized ./ paths without parent segments.
 const standalonePropPaths = new Map(
   props.files.map(({ path: sourcePath }) => [
@@ -103,7 +103,7 @@ ${propImports.join('\n')}
     dressing = low;
     infill = false;
     buildings {
-      tavern as north_inn { offset = (0, 0, 0); facing = south; }
+      tavern as north_inn { offset = (0.5, 0, 0.5); facing = south; }
     }
   }
   road king_road {

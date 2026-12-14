@@ -17,7 +17,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
-import { planTreeStamp } from '../../src/export/targets/gltf/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';
@@ -295,8 +295,8 @@ world z3_nature_poi {
 ${NATURAL_PROP_IMPORTS}
   terrain { size = 64u; chunk_size = 64u; seed = 11; sea_level = -20; hydrology { rivers = 0; lakes = false; } }
   region meadow { landform = continent; at = (0, 0); radius = 64; elevation = 14; climate = temperate; blend = 0; }
-  poi sacred_oak { asset = english_oak; at = (8, 8); facing = east; scale = 1; }
-  poi moss_rock { asset = granite_boulder; at = (-10, 10); facing = north; scale = 1; }
+  poi sacred_oak { asset = english_oak; at = (7.5, 11.5); facing = east; scale = 1; }
+  poi moss_rock { asset = granite_boulder; at = (-9.5, 11.5); facing = north; scale = 1; }
 }`;
 const poiProdBase = compileTestWorld(parseWorldSource(poiWorldSrc, 'z3_nature_poi.ashfox'));
 const hedgeGroundY = sampleVoxelColumnElevation(

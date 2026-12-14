@@ -87,7 +87,7 @@ const appendLandmarkAndPoiLights = (
       id: `light_poi_${poi.name}`,
       sourceKind: 'poi',
       fixture: worldLightFixtures.require('accent').id,
-      position: [round2(poi.position[0]), round2(poi.position[1] + 2.2), round2(poi.position[2])],
+      position: [poi.position[0], poi.position[1] + 2.2 * poi.scale, poi.position[2]],
       color: '#ffd28a',
       radius: 10,
       intensity: 1.1,

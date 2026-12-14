@@ -186,6 +186,7 @@ const flatEnv = (size: number): VillageTerrainEnv => {
   const cells = gridSize * gridSize;
   const heights = new Float32Array(cells).fill(20);
   return {
+    chunkSize: 32,
     heights,
     baseHeights: new Float32Array(heights),
     riverMask: new Float32Array(cells),
@@ -311,7 +312,7 @@ for (const oversized of [
   [{ ...deck, widthBlocks: 1_000_000 }],
   [{ ...deck, span: WORLD_BRIDGE_MAX_DIMENSION + 2 }],
   [{ ...boundary, width: boundary.width + 1 }],
-  [{ ...boundary, deckY: 2 }],
+  [{ ...boundary, deckY: 3 }],
   [deck, boundary],
   [{ ...deck, deckY: Infinity }],
 ])

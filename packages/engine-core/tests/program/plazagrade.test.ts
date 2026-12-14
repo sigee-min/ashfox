@@ -45,6 +45,7 @@ const buildSlopedEnv = (): VillageTerrainEnv => {
     }
   }
   return {
+    chunkSize: 32,
     gridSize,
     size,
     cellSize,

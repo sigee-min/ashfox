@@ -137,13 +137,13 @@ const assertBounceOcclusion = (): void => {
 // every colour byte, as did the non-colour streams at all three tiers.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: 'eccd20a4668f9f3d84d8d0eaee61bd5e36e1ab3b024676462167dcd2e4496f01',
-    NORMAL: 'd4f9f6e5e6a9ee2f7eacee62ae85f5499dd684145641d502d4d22ac64b1cfc30',
-    POSITION: 'db0ded78533ede05bd623223d6c9912909eeb840aa7dc92c57ebd4d72f6e1e8d',
-    TANGENT: 'd978b604153c324191b11863d7382f8efb052cb53ab6afc5d4e6240052a14ad5',
-    TEXCOORD_0: '72c79a96fd7aff6a3cb22608fedfbb00f840e36c26da43bd27ba814909b5d5ca',
-    _POM_BOUNDS: '7ede924433a9005c1df4e9ef060d79f7a0a46e1fcff5fd1595a2c89fa60ddd66',
-    indices: '7513a6a2aa6b8742fe4adfcac8e3306bee4b660c7b93b342d3a50099f0803b99',
+    COLOR_0: '43a5ca2d2ed0e2bb6cf145947ce9f7c8def63dcc0734052cec1fa54a5f4093e7',
+    NORMAL: '085e4eda3113f3bf87bdb20e8d1c3b4f9bde088f31801ab03833953041ddf9d9',
+    POSITION: 'b91576ab3efb82cc9602bf35f107edff90247c7caa1934465939f1cddb590642',
+    TANGENT: '8acb8bd497d6f89cb13cdab495099d439a3bc7252cf3ba21ef16bfa40e38f0e4',
+    TEXCOORD_0: '3065c75eef882e721f8bfd888c2e21199bbd9b2acb2c7cc07e7c153a34081436',
+    _POM_BOUNDS: '871d79d47eb0eb842bb9a9f04a0f65c56cd1382872b15eccd6b1df8a800160e6',
+    indices: '672d58350c4396f071a11a6db4c9b401145afcb8be5ac6b618abc23f96d0026c',
   },
   kiln_hall: {
     COLOR_0: 'ac55d08408465caadc4b4ac5d24a078af8c2fccf61d553d21b08597e470f75a1',
@@ -223,6 +223,15 @@ const run = async (): Promise<void> => {
     );
     assert.ok(entry?.kind === 'structure');
     const { structure } = entry;
+    // The short pendant in the archive used to extend through the ceiling.
+    if (name === 'cliff_archive') {
+      const rooms = structure.grid.interiors!;
+      assert.equal(rooms.length, 2);
+      for (const { input, ir } of rooms) {
+        const canopy = ir.boxes.find((box) => box.id.includes(':canopy:'));
+        assert.equal(canopy?.to_16[1], input.bounds_to[1] * 16);
+      }
+    }
     if (name === 'kiln_hall') assertInteriorSeeds(structure);
     const bytes = buildStructureGlbBytes(structure);
     assert.equal(Buffer.compare(bytes, buildStructureGlbBytes(structure)), 0);

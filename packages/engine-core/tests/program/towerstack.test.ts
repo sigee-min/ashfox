@@ -17,7 +17,7 @@ import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { testSurfaces, compileWithStdLook, testWorldAmbient } from '../support/look';
-import { compileBlock, readBlock as readAsset } from '../support/highrise';
+import { compileBlock, readBlock as readAsset, withBasement } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
   WorldProduct,
@@ -293,14 +293,7 @@ const testSubterraneanOriginY = (): void => {
   const baseCrown = structures.get('attic')!;
   const withBasementPodium: WorldStructureCatalog = new Map([
     ...structures,
-    [
-      'foyer',
-      {
-        ...basePodium,
-        size: [16, 13, 16],
-        grid: { ...basePodium.grid!, size: [16, 13, 16], originY: -4 },
-      },
-    ],
+    ['foyer', withBasement(basePodium, 4)],
   ]);
   const compiled = compileWithStdLook(unit, {
     structures: withBasementPodium,

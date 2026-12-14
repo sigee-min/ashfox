@@ -94,7 +94,15 @@ const testPlannerDeterminismAndSlopes = (): void => {
       heights[gz * gridSize + gx] = 10 + Math.sin(gx * 0.08) * 18;
     }
   }
-  const terrain: BoulevardTerrainInput = { heights, gridSize, size: 256, cellSize: 1, seaLevel: 0 };
+  const terrain: BoulevardTerrainInput = {
+    chunkSize: 64,
+    waterLevel: new Float32Array(257 ** 2).fill(-10),
+    heights,
+    gridSize,
+    size: 256,
+    cellSize: 1,
+    seaLevel: 0,
+  };
   const a = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox');
   const b = planBoulevard(unit.boulevards[0]!, terrain, 42, 'det.ashfox');
   assert.equal(JSON.stringify(a), JSON.stringify(b), 'planBoulevard must be byte-deterministic');
@@ -111,7 +119,13 @@ const testPlannerDeterminismAndSlopes = (): void => {
       `grade slope ${slope} exceeded modern_urban maxRoadSlope`,
     );
   }
-  assertNoSlotOverlaps(a, 8.5);
+  // Verify the same pitch on level support. Steep raw columns cannot carry a two-cell pit.
+  const level = { ...terrain, heights: new Float32Array(heights.length).fill(10) };
+  assertNoSlotOverlaps(planBoulevard(unit.boulevards[0]!, level, 42, 'det.ashfox'), 8.5);
+  for (const pit of a.treePits) {
+    const [x, y, z] = pit.position;
+    assert.equal(y, Math.round(heights[(z + 128) * gridSize + x + 128]!));
+  }
 };
 
 const sampleSurfaceAt = (
@@ -293,6 +307,8 @@ const testCrossing58BothSidesAndAnchorMatch = (): void => {
 
 const testSignalClearance = (): void => {
   const terrain: BoulevardTerrainInput = {
+    chunkSize: 64,
+    waterLevel: new Float32Array(257 ** 2).fill(-10),
     heights: new Float32Array(257 * 257),
     gridSize: 257,
     size: 256,
@@ -318,7 +334,7 @@ const testSignalClearance = (): void => {
     [[8.34], 8.34, 'right'],
     [[111.66], 111.66, 'left'],
     [[45, 58], 45, 'left'],
-    [[45, 59], 59, 'right'],
+    [[45, 59], 45, 'left'],
   ] as const) {
     assert.throws(
       () => plan(stations),
@@ -336,7 +352,7 @@ const testSignalClearance = (): void => {
     );
   }
 
-  const section = plan([8.36, 45, 60, 111.64]);
+  const section = plan([9.5, 45, 61, 110.5]);
   const signals = section.furnitureSlots.filter((slot) => slot.kind === 'signal');
   assert.equal(section.crossings.length, 4);
   assert.equal(signals.length, 8);
@@ -356,6 +372,7 @@ const testBoulevardGradingExclusionsAndEndCapBlend = (): void => {
   const total = gridSize * gridSize;
   const heights = new Float32Array(total).fill(24);
   const env: VillageTerrainEnv = {
+    chunkSize: 32,
     heights,
     baseHeights: Float32Array.from(heights),
     riverMask: new Float32Array(total),

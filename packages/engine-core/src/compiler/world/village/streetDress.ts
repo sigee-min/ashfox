@@ -1,6 +1,7 @@
+import { groundGeometry } from '../placementFacts';
 import type { WorldVillageDressing } from '../../../project/world/contract';
 import { TREE_SCALE_TIERS } from '../treeCatalog';
-import { hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
+import { snapCardinalDeg, hash2d, type PlannedVillage, type StreetEdge, type Xz } from './contract';
 import { isLampCovered } from './fixtureSpacing';
 import { dressModernUrban } from './modernDress';
 import { plazaRing } from './plazaRing';
@@ -73,7 +74,14 @@ const PLAZA_LAMPS: Readonly<Record<WorldVillageDressing, number>> = { low: 4, me
  * Plaza lamp radii: the rim first, then further out, so a slot on a street mouth steps outward
  * instead of crowding its neighbour inside the fixture-spacing table.
  */
-const PLAZA_LAMP_RING_M = (r: number): readonly number[] => [r + 0.6, r - 0.4, r + 1.6];
+const PLAZA_LAMP_RING_M = (r: number): readonly number[] => [
+  r + 0.6,
+  r - 0.4,
+  r + 1.6,
+  r + 2.6,
+  r - 1.4,
+  r + 3.6,
+];
 
 /** Every trader on the square sells something else. */
 const STALLS = ['market_stall', 'stall_bakery', 'stall_cloth'] as const;
@@ -86,7 +94,9 @@ const pitchStalls = (ctx: DressingCtx): void => {
       ctx,
       { id: `market_stall_${i + 1}`, asset: STALLS[i % STALLS.length]!, zone: 'paved' },
       [0, 1, 2, 3].flatMap((k) =>
-        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]),
+        ringPoses(ctx, i * 2 + k + 0.5, 4, [r - 1.6, r - 0.8, r, r + 1, r + 2, r + 3]).flatMap(
+          (p) => [p, { ...p, facingDeg: snapCardinalDeg(p.facingDeg) }],
+        ),
       ),
     );
   }
@@ -112,7 +122,7 @@ const dressPlazaLamps = (ctx: DressingCtx): void => {
     placeProp(
       ctx,
       { id: `lantern_plaza_${i + 1}`, asset: lamp, zone: 'paved' },
-      ringPoses(ctx, i, lamps, PLAZA_LAMP_RING_M(r)),
+      [0, 0.5, -0.5].flatMap((turn) => ringPoses(ctx, i + turn, lamps, PLAZA_LAMP_RING_M(r))),
     );
   }
 };
@@ -128,7 +138,16 @@ const dressPlazaSeats = (ctx: DressingCtx): void => {
         asset: isModern(ctx) ? 'modern_bench' : 'village_bench',
         zone: 'paved',
       },
-      ringPoses(ctx, i + 0.25, seats, [r - 0.9, r - 1.6]),
+      [0.25, 0.75].flatMap((turn) =>
+        ringPoses(ctx, i + turn, seats, [
+          r - 0.9,
+          r - 1.6,
+          r - 2.6,
+          r + 0.5,
+          r + 1.5,
+          r + 2.5,
+        ]).flatMap((p) => [p, { ...p, facingDeg: snapCardinalDeg(p.facingDeg) }]),
+      ),
     );
   }
 };
@@ -158,9 +177,11 @@ const dressModernPlaza = (
 /** Lamps, seats, stalls, a notice board and shade trees around the green. */
 export const dressPlaza = (ctx: DressingCtx, treeSites: readonly VillageTreeSite[]): void => {
   const { dressing, plazaRadius: r, parcels } = ctx.village;
-  // Below two crown widths of radius, reserve the compact plaza rim for trees before lamps.
+  // Below two crown widths and a pit of radius, reserve the compact plaza rim for trees before lamps.
   const reserveCrowns =
-    isModern(ctx) && dressing !== 'low' && r < 2 * TREE_SCALE_TIERS.street.maxSpreadM;
+    isModern(ctx) &&
+    dressing !== 'low' &&
+    r <= 2 * TREE_SCALE_TIERS.street.maxSpreadM + TREE_SCALE_TIERS.street.pitWidthM;
   if (!reserveCrowns) dressPlazaLamps(ctx);
   if (dressing === 'low') return;
   dressPlazaSeats(ctx);
@@ -219,12 +240,13 @@ const streetEnds = (edge: StreetEdge): readonly Xz[] => [
 /** Ring poses around a street end, each looking back at the corner it lights. */
 const junctionLampPoses = (edge: StreetEdge, at: Xz): readonly PropPose[] => {
   const turn = hash2d(at[0], at[1], 571) * Math.PI;
-  return [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2].flatMap((r) =>
-    Array.from({ length: 12 }, (_, i): PropPose => {
-      const ang = turn + (i / 12) * Math.PI * 2;
-      const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
-      return { at: spot, facingDeg: towardDeg(spot, at) };
-    }),
+  return [edge.width * 0.5 + 0.8, edge.width * 0.5 + 1.8, edge.width + 2, edge.width + 3].flatMap(
+    (r) =>
+      Array.from({ length: 12 }, (_, i): PropPose => {
+        const ang = turn + (i / 12) * Math.PI * 2;
+        const spot: Xz = [at[0] + Math.sin(ang) * r, at[1] + Math.cos(ang) * r];
+        return { at: spot, facingDeg: towardDeg(spot, at) };
+      }),
   );
 };
 
@@ -239,9 +261,11 @@ export const lightJunctions = (ctx: DressingCtx): void => {
   let seq = 0;
   for (const edge of streetGraph.edges) {
     for (const at of streetEnds(edge)) {
-      const poses = junctionLampPoses(edge, at).filter(
-        (pose) => !isLampCovered(ctx.clearance, pose.at),
-      );
+      const geometry = groundGeometry(ctx.clearance.fixtures, asset, 1);
+      const poses = junctionLampPoses(edge, at).filter((pose) => {
+        const [x, , z] = ctx.resolver.ground(pose.at, pose.facingDeg, geometry).position;
+        return !isLampCovered(ctx.clearance, [x, z]);
+      });
       if (poses.length === 0) continue;
       seq += 1;
       placeProp(ctx, { id: `lantern_street_${seq}`, asset }, poses);
@@ -279,11 +303,16 @@ const spanPoints = (points: readonly Xz[], pitch: number): readonly SpanPoint[] 
 
 /** Kerbside poses either side of a span point, the lamp head reaching out over the street. */
 const kerbLampPoses = (edge: StreetEdge, p: SpanPoint, side: 1 | -1): readonly PropPose[] =>
-  [0.8, 1.4, 2.2].map((clear) => {
-    const off = (edge.width * 0.5 + clear) * side;
-    const at: Xz = [p.at[0] - p.dir[1] * off, p.at[1] + p.dir[0] * off];
-    return { at, facingDeg: towardDeg(at, p.at) };
-  });
+  [0, 1, -1, 2, -2].flatMap((along) =>
+    [0.8, 1.4, 2.2, 3.2].map((clear) => {
+      const off = (edge.width * 0.5 + clear) * side;
+      const at: Xz = [
+        p.at[0] - p.dir[1] * off + along * p.dir[0],
+        p.at[1] + p.dir[0] * off + along * p.dir[1],
+      ];
+      return { at, facingDeg: towardDeg(at, p.at) };
+    }),
+  );
 
 /**
  * Lamps every 10-12 m along each settlement street, alternating kerbs, so a lit village reads

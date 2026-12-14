@@ -1,8 +1,9 @@
 import { round2 } from '@ashfox/internal-contracts';
+import { scaleGeometry } from '../placementShape';
 import { MinHeap } from '../../../math/minHeap';
 import type { Vec3 } from '../../../model/identity';
 import type { WorldCompiledSettlement, WorldVillageProp, WorldZ3VoxelBlock } from '../contract';
-import { placementBounds, isPointInPlacement, type PlacementBox } from '../footprint';
+import { contactBox, placementBounds, isPointInPlacement, type PlacementBox } from '../footprint';
 import {
   isPointWalkable,
   navSurfaceY,
@@ -93,10 +94,11 @@ const obstacleOf = (p: WorldVillageProp, fixtures: FixtureCatalog): PlacementBox
   const spec = fixtureSpecOf(fixtures, p.asset);
   const half = spec?.half ?? PLANT_HALF[p.kind];
   if (!half || spec?.hangs || spec?.underfoot || PASSABLE.has(p.kind)) return null;
+  if (spec?.geometry) return contactBox(p, scaleGeometry(spec.geometry, p.scale));
   return {
     position: p.position,
     facingDeg: p.facingDeg,
-    footprint: [half[0] * 2, half[1] * 2],
+    footprint: [half[0] * 2 * p.scale, half[1] * 2 * p.scale],
   };
 };
 

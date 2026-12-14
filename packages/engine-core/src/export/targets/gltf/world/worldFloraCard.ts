@@ -1,6 +1,6 @@
 import { linearFactor, type LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import { pickSpecies, type BiomeFloraProfile, type FloraSpecies } from './worldFloraData';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { floraCellUvRect } from './worldFloraTex';

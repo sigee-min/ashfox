@@ -1,3 +1,4 @@
+import { PlacementResolver } from '../../src/compiler/world/placement';
 import assert from 'node:assert/strict';
 import type {
   WorldCompiledSettlement,
@@ -49,6 +50,7 @@ const GROUND_Y = 20;
 const makeEnv = (): VillageTerrainEnv => {
   const n = GRID_SIZE * GRID_SIZE;
   return {
+    chunkSize: 32,
     heights: new Float32Array(n).fill(GROUND_Y),
     baseHeights: new Float32Array(n).fill(GROUND_Y),
     riverMask: new Float32Array(n),
@@ -131,6 +133,7 @@ const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): Dres
       cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
     },
     ...createDressingClearance(village, [], dressingRoads(env, []), []),
+    resolver: new PlacementResolver(env),
     masks: [],
     tally: new Map(),
     trees: { available: ['urban_street_tree'], shrubs: false, file: 'spacing_probe.ashfox' },
@@ -160,7 +163,7 @@ const testIndexedCrowns = (): void => {
         kind: 'tree',
         id: 'prior',
         asset: a,
-        position: [13.9, 0, -0.2] as const,
+        position: [at[0], 0, at[1]] as const,
         facingDeg: 0,
         scale: 1,
       };
@@ -322,8 +325,8 @@ const testPlacementGateTable = (): void => {
   assert.ok(!stand(ctx, 'lamp_near_signal', 'modern_streetlight', [2.4, 0]), 'lamp 2.4 m off');
   assert.ok(stand(ctx, 'lamp_a', 'modern_streetlight', [3.2, 0]), 'lamp 3.2 m off a signal');
   assert.ok(!stand(ctx, 'lamp_doubled', 'village_lantern', [7.2, 0]), 'lantern 4.0 m off a lamp');
-  assert.ok(stand(ctx, 'lamp_b', 'village_lantern', [7.8, 0]), 'lantern 4.6 m off a lamp');
-  assert.ok(!stand(ctx, 'signal_near', 'traffic_signal', [0, -1.8]), 'signal 1.8 m off');
+  assert.ok(stand(ctx, 'lamp_b', 'village_lantern', [8.1, 0]), 'lantern five cells off a lamp');
+  assert.ok(!stand(ctx, 'signal_near', 'traffic_signal', [0, -1.4]), 'signal one cell off');
   assert.ok(stand(ctx, 'signal_b', 'traffic_signal', [0, -2.2]), 'signal 2.2 m off a signal');
   assert.ok(stand(ctx, 'bench', 'modern_bench', [-1.6, 0]), 'other props ignore the table');
 };

@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareWorldWorkspaceEntry } from '../../src/compiler/directory/compile';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
-import { testPropModels } from './propbundle';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from './showcasecache';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -36,13 +36,10 @@ const showcasePackages = () =>
 
 /** Compiles a showcase world with its real buildings and compiled prop models. */
 export const compileShowcaseWorld = (id: string): WorldProduct => {
-  sources ??= loadSources();
-  const world = prepareDirectoryWorld(
-    sources,
-    `assets/worlds/${id}.ashfox`,
-    showcasePackages(),
-  ).world;
-  return { ...world, models: testPropModels() };
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ worlds: [id] });
+  const result = prepareWorldWorkspaceEntry(cfg, files, loadStdLibsCached());
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  return result.world;
 };
 
 /** Compiles a showcase structure (relative to `docs/showcase/assets/structures/`) with its module imports. */

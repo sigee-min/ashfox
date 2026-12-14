@@ -104,6 +104,7 @@
     "apps/cli/tests/integration/worldrewrite.test.ts",
     "apps/cli/tests/integration/worldseal.test.ts",
     "apps/cli/tests/integration/worldsedanparity.test.ts",
+    "apps/cli/tests/integration/worldsettings.test.ts",
     "apps/cli/tests/integration/worldshot.test.ts",
     "apps/cli/tests/integration/worldvariants.test.ts",
     "apps/cli/tests/integration/worldweather.test.ts",

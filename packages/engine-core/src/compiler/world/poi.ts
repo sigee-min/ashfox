@@ -1,3 +1,7 @@
+import { failWorldLayout } from '../../project/world/parseSpec';
+import { groundGeometry, reservePoi } from './placementFacts';
+import type { PlacementResolver } from './placement';
+import type { FixtureCatalog } from './village/propCatalog';
 import type { WorldSourceUnit } from '../../project/world/contract';
 import { snapBridgeDirection } from './bridgeDeck';
 import { buildBridgePierCoords, orderRoadBridges, type ResolvedBridgePlan } from './bridgeSynth';
@@ -263,28 +267,38 @@ export const compileExplicitBridges = (
   return compiled;
 };
 
-/** Compiles ONLY explicitly authored `place` / `poi` declarations. */
 export const compileExplicitPois = (
   source: WorldSourceUnit,
-  heights: Float32Array,
-  gridSize: number,
+  resolver: PlacementResolver,
+  fixtures: FixtureCatalog,
 ): readonly WorldCompiledPoi[] =>
   source.pois.map((p) => {
-    const y = p.hasExplicitY
-      ? p.at[1]
-      : sampleVoxelColumnElevation(
-          heights,
-          gridSize,
-          source.terrain.size,
-          source.terrain.chunkSize,
-          p.at[0],
-          p.at[2],
-        );
-    return {
-      name: p.name,
-      asset: p.asset,
-      position: [p.at[0], y, p.at[2]],
-      facingDeg: p.facingDeg,
-      scale: p.scale,
-    };
+    const { name, asset, facingDeg, scale } = p;
+    const geometry = groundGeometry(fixtures, asset, scale);
+    const position = resolver.atContact(
+      [p.at[0], p.at[2]],
+      facingDeg,
+      geometry,
+      p.hasExplicitY ? p.at[1] : undefined,
+    ).position;
+    return { name, asset, facingDeg, scale, position };
   });
+
+export const reserveExplicitPois = (
+  source: WorldSourceUnit,
+  pois: readonly WorldCompiledPoi[],
+  resolver: PlacementResolver,
+  fixtures: FixtureCatalog,
+  file: string,
+): void => {
+  for (const [i, poi] of pois.entries()) {
+    const violation = reservePoi(resolver, fixtures, poi);
+    if (violation)
+      failWorldLayout(
+        file,
+        source.pois[i]!.span,
+        'a supported, unoccupied block placement',
+        violation,
+      );
+  }
+};

@@ -83,9 +83,7 @@ const prop = (
   metadata?: PropMetadata,
 ): PropDefinition => geometryProp((c) => ({ boxes: build(c), surfaceY16 }), metadata);
 
-const buildBenchGeometry = (c: DraftCtx): LocalPropGeometry => {
-  const boxes = buildBenchBoxes(c.w16, c.mat);
-  // The bench has no backrest. Its seat is the highest face of the draft.
+const topSurface = (boxes: readonly LocalBoxDraft[]): LocalPropGeometry => {
   const surfaceY16 = boxes.reduce((top, box) => Math.max(top, box.to[1]), -Infinity);
   return { boxes, surfaceY16 };
 };
@@ -146,7 +144,9 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   }),
   custom_prop: prop((c) => [box16('mount_base', 4, 0, 4, 12, 8, 12, c.mat.accent)], 8),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
-  pot_rack: prop((c) => buildPotRackBoxes(c.w16, c.mat), 14, { tagAll: true }),
+  pot_rack: geometryProp((c) => topSurface(buildPotRackBoxes(c.w16, c.mat, c.spec.drop_b)), {
+    tagAll: true,
+  }),
   washstand: prop((c) => buildWashstandBoxes(c.mat), 12.6),
   loom: prop((c) => buildLoomBoxes(c.w16, c.mat), 26.6),
   woodpile: prop((c) => buildWoodpileBoxes(c.mat), 9.4),
@@ -156,7 +156,7 @@ const PROP_DEFINITIONS: Readonly<Record<ConcretePropKind, PropDefinition>> = {
   tool_rack: prop((c) => buildToolRackBoxes(c.w16, c.mat), 18.4, { tagAll: true }),
   quench_trough: prop((c) => buildQuenchTroughBoxes(c.w16, c.mat), 11.2),
   anvil: prop((c) => buildAnvilBoxes(c.mat), 15),
-  bench: geometryProp(buildBenchGeometry),
+  bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };
 
 const isConcretePropKind = (kind: InteriorPropKind): kind is ConcretePropKind =>

@@ -10,7 +10,7 @@ import {
   makeWorldSnapshot,
   MULTI_CHUNK_WORLD,
 } from '../../../../apps/cli/tests/integration/support/worldparallel';
-import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
+import { prepareDirectoryWorld } from './directoryworld';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import {
   buildChunkLods,

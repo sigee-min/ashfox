@@ -8,10 +8,11 @@ export {
   type SettlementGateAuditResult,
 } from './audit';
 export type { VillageTerrainEnv } from './contract';
-export { reseatVillageProps } from './dressing';
+
 export {
   compileCivilSettlements,
   finalizeCivilSettlements,
+  prepareVillageSurfaces,
   finalizeVillageColumns,
 } from './orchestrate';
 export { isWorldPropAsset, propSpecOf, type WorldPropAsset } from './propCatalog';

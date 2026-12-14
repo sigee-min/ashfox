@@ -34,6 +34,7 @@ const makeShoreTerrain = (axis: 0 | 1, sign: number, waterFrom = 24): VillageTer
     return sign * (gridCoord - size / 2) >= waterFrom ? -4 : elevation;
   });
   return {
+    chunkSize: 32,
     size,
     gridSize,
     cellSize: 1,

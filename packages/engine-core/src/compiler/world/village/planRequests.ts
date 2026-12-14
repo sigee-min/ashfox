@@ -41,7 +41,7 @@ const makePlacementEntry = (
     facingDeg,
   } = site;
   const padY = Math.round(padElevation);
-  const placementY = padY + Math.round(req.offset?.[1] ?? 0);
+  const placementY = padY + (req.offset?.[1] ?? 0);
   if (req.towerStack) {
     assertTowerHeight(placementY, req.towerStack.totalHeight, req.span, req.towerStack.file);
   }
@@ -256,10 +256,23 @@ const relocateFromWater = (
 
 const placeAuthoredRequest = (ctx: SitePlanCtx, req: BuildingRequest, file: string): void => {
   const { spec, env } = ctx;
-  const cx = Math.round(req.at ? req.at[0] : spec.at[0] + (req.offset?.[0] ?? 0));
-  const cz = Math.round(req.at ? req.at[1] : spec.at[1] + (req.offset?.[2] ?? 0));
+  const cx = req.at?.[0] ?? spec.at[0] + (req.offset?.[0] ?? 0);
+  const cz = req.at?.[1] ?? spec.at[1] + (req.offset?.[2] ?? 0);
   const facing = req.facingDeg ?? facingToward([cx, cz], ctx.plazaCenter);
   const authoredSite = siteBoxAt(env, cx, cz, facing, req);
+  if (
+    Math.abs(authoredSite.position[0] - cx) > 1e-8 ||
+    Math.abs(authoredSite.position[2] - cz) > 1e-8 ||
+    !Number.isInteger(req.offset?.[1] ?? 0) ||
+    (req.facingDeg !== undefined && req.facingDeg % 90 !== 0)
+  ) {
+    failWorldLayout(
+      file,
+      req.span,
+      'an aligned building frame',
+      req.alias + ' off-grid cell at (' + cx + ', ' + cz + ')',
+    );
+  }
   const ground = measureSiteTerrain(
     env,
     authoredSite.position[0],

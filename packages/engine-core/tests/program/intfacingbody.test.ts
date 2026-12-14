@@ -10,7 +10,7 @@ import {
 } from '../../src/compiler/structure/interior/propFootprint';
 import { resolveZoneRect } from '../../src/compiler/structure/interior/zoneRect';
 import { makeRoom } from '../support/facing';
-import { structureOf } from '../support/interior';
+import { solveRoom, structureOf } from '../support/interior';
 
 const testCandidateFootprintReuse = (): void => {
   let rotationReads = 0;
@@ -132,6 +132,28 @@ const testDiningChairBodyBlockerDuringFacing = (): void => {
   );
 };
 
+const testCeilingAttachment = (): void => {
+  const rack: InteriorPropSpec = {
+    id: 'rack',
+    kind: 'pot_rack',
+    mount_on: 'ceiling',
+    at: [2, 4, 1],
+    size: [2, 1],
+    facing: 'south',
+  };
+  const room = makeRoom([rack]);
+  const solved = solveRoom(room);
+  assert.deepEqual(solved.resolved_room.props?.[0]?.at, rack.at);
+  const chains = solved.boxes.filter((box) => box.id.includes('chain_'));
+  assert.equal(chains.length, 2);
+  for (const chain of chains) assert.equal(chain.to_16[1], room.bounds_to[1] * 16);
+  assert.throws(
+    () => solveRoom(makeRoom([{ ...rack, drop_b: 0.75 }])),
+    /no free supported placement/,
+  );
+};
+
+testCeilingAttachment();
 testCandidateFootprintReuse();
 testMountedBodyCollisionDuringFacing();
 testDiningChairBodyBlockerDuringFacing();

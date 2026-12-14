@@ -1,6 +1,7 @@
 import { compareText } from '@ashfox/internal-contracts';
 import type { WorldBridgeStyle } from '../../project/world/contract';
 import { deckWidth, type RoadBridge } from './roadBridges';
+import { crossesAuthoredDeck, fitBridgeBends } from './bridgeColumns';
 import { gradeBridgeBankPairs } from './bridgeBanks';
 import {
   bridgeAxisNear,
@@ -355,7 +356,8 @@ const plansOverlap = (prev: ResolvedBridgePlan, plan: ResolvedBridgePlan): boole
       along < (prev.span + plan.span) * 0.5 + 2 && across < (prev.width + plan.width) * 0.5 + 3
     );
   }
-  return Math.hypot(dx, dz) < Math.min(prev.span, plan.span) * 0.5;
+  // Perpendicular spans need their stamped column bounds, not a centre-distance test.
+  return false;
 };
 
 const appendClusterBridgePlan = (
@@ -382,6 +384,7 @@ const appendClusterBridgePlan = (
     );
     if (!rawPlan) continue;
     const plan = widenPlanToDryBanks(rawPlan, water);
+    if (crossesAuthoredDeck(water, plan, authored)) continue;
     const overlapIdx = out.findIndex((prev) => plansOverlap(prev, plan));
     if (overlapIdx >= 0) {
       const prev = out[overlapIdx]!;
@@ -433,6 +436,7 @@ export const prepareRoadBridgesAndBanks = (
   );
   const out: ResolvedBridgePlan[] = [...authored];
   appendClusterBridgePlan(authored, clusters, roadName, roadWidth, finePts, water, regime, out);
+  fitBridgeBends(water, out);
   const ordered = out.every((plan, i) => plan === authored[i])
     ? out
     : orderRoadBridges(out, finePts);

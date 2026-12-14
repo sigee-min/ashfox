@@ -3,12 +3,11 @@ import { isWorldPropAsset } from '../../../../compiler/world/village';
 import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
 import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
 import {
-  planNaturalStamp,
-  planTreeStamp,
+  planBlockStamp,
   treeChunkMarginM,
   type BlockStampPlan,
   type TreeStampPlan,
-} from './worldTreePlan';
+} from '../../../../compiler/world/worldTreePlan';
 
 export interface BlockPropEntry {
   readonly asset: string;
@@ -16,9 +15,9 @@ export interface BlockPropEntry {
   readonly stamp: BlockStampPlan;
   /** The same plan when the entry is a catalog tree; `null` for every natural prop. */
   readonly tree: TreeStampPlan | null;
-  readonly bx: number;
+  readonly x: number;
   readonly groundY: number;
-  readonly bz: number;
+  readonly z: number;
 }
 
 interface WorldScatterChunkIndex {
@@ -30,20 +29,6 @@ interface WorldScatterChunkIndex {
 }
 
 const INDEX_CACHE = new WeakMap<WorldProduct, WorldScatterChunkIndex>();
-
-const toBlockPropEntry = (
-  product: WorldProduct,
-  asset: string,
-  pos: readonly [number, number, number],
-  rotationY: number,
-): BlockPropEntry | null => {
-  if (isWorldPropAsset(asset)) return null;
-  const [bx, bz] = [Math.floor(pos[0]), Math.floor(pos[2])];
-  const tree = isTreeAsset(asset) ? planTreeStamp(product, asset, bx, bz) : null;
-  const stamp = tree ?? planNaturalStamp(product, asset, bx, bz, rotationY);
-  if (!stamp) return null;
-  return { asset, stamp, tree, bx, groundY: Math.round(pos[1]), bz };
-};
 
 /** Returns true when `asset` is fused directly into `ChunkVoxelVolume` / `ChunkLeafVolume`. */
 export const isBlockStampedAsset = (asset: string): boolean =>
@@ -91,17 +76,17 @@ const indexBlockPlacement = (
   pos: readonly [number, number, number],
   rotationY: number,
 ): void => {
-  const entry = toBlockPropEntry(b.product, asset, pos, rotationY);
+  const entry = planBlockStamp(b.product, asset, pos, rotationY, b.product.heightfield);
   if (!entry) return;
   const m = b.margin;
   insertAcrossChunks(
     b,
     b.byChunkWithMargin,
     entry,
-    entry.bx - m,
-    entry.bx + 1 + m,
-    entry.bz - m,
-    entry.bz + 1 + m,
+    entry.x - m,
+    entry.x + m,
+    entry.z - m,
+    entry.z + m,
   );
   const [wx, wz] = [pos[0], pos[2]];
   const pad = TREE_CENTER_PAD_M;

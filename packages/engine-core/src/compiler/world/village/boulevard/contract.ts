@@ -16,6 +16,8 @@ export type BoulevardFurnitureKind = (typeof BOULEVARD_FURNITURE_KINDS)[number];
 
 export interface BoulevardTerrainInput {
   readonly heights: Float32Array;
+  readonly waterLevel: Float32Array;
+  readonly chunkSize: number;
   readonly gridSize: number;
   readonly size: number;
   readonly cellSize: number;

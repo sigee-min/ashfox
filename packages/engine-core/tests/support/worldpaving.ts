@@ -22,6 +22,7 @@ export const makeEnv = (gridSize: number, size: number): VillageTerrainEnv => {
   const cells = gridSize * gridSize;
   const heights = new Float32Array(cells).fill(12);
   return {
+    chunkSize: 32,
     heights,
     baseHeights: Float32Array.from(heights),
     riverMask: new Float32Array(cells),

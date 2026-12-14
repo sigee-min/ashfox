@@ -4,18 +4,20 @@ import type { GltfDocument } from '../../../../packages/engine-core/src/export/t
 import { assertBundleParity } from './support/bundleparity';
 
 const SEDAN_COUNT = 48;
+// Keep every 2 × 4 support footprint on the level plain in one chunk.
 const SEDAN_POIS = Array.from(
   { length: SEDAN_COUNT },
   (_, i) =>
-    `  poi sedan_${i} { asset = parked_sedan; at = (${4 + (i % 8) * 5}, ${4 + Math.floor(i / 8) * 5}); }`,
+    `  poi sedan_${i} { asset = parked_sedan; at = (${14 + (i % 8) * 3}, ${9 + Math.floor(i / 8) * 4}); }`,
 ).join('\n');
 
 const WORLD_WITH_SEDAN = `ashfox 1
 world sedan_vale {
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
   import "../structures/civil/bridge_timber.ashfox" as bridge_timber;
-  terrain { size = 128u; chunk_size = 64u; seed = 9; }
-  region isle { landform = island; at = (0, 0); radius = 50; elevation = 32; climate = temperate; }
+  terrain { size = 128u; chunk_size = 64u; seed = 9; sea_level = 0; hydrology { rivers = 0; lakes = false; } }
+  region plain { landform = continent; at = (24, 20); radius = 100; blend = 4; elevation = 1; climate = temperate; }
+  region isle { landform = island; at = (-36, -36); radius = 26; elevation = 64; climate = temperate; blend = 4; }
 ${SEDAN_POIS}
 }`;
 

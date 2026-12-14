@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { crossesAuthoredDeck, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
+import type { ResolvedBridgePlan } from '../../src/compiler/world/bridgeSynth';
 import type { WorldCompiledBridge, WorldProduct } from '../../src/compiler/world/contract';
 import type { WorldKitStamp } from '../../src/compiler/world/contractCivil';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
@@ -22,6 +24,41 @@ import { compileWithStdLook } from '../support/look';
  * variable spans, ground their abutments and piers on the terrain, stamp identically in every
  * chunk that sees them (K >= 2), and fail closed when the kit is not imported.
  */
+
+// Crossings through a deck and bends meeting one side have different ownership.
+for (const sign of [-1, 1]) {
+  const grid = { size: 64, chunkSize: 32, gridSize: 65 };
+  const deck: ResolvedBridgePlan = {
+    name: 'arch',
+    onRoad: 'road',
+    at: [0, 0],
+    direction: [sign, 0],
+    span: 16,
+    width: 5,
+    style: 'arch',
+    auto: false,
+  };
+  const crossing: ResolvedBridgePlan = {
+    ...deck,
+    name: 'approach',
+    direction: [0, sign],
+    auto: true,
+  };
+  assert.equal(crossesAuthoredDeck(grid, crossing, [deck]), true);
+  assert.equal(
+    crossesAuthoredDeck(grid, { ...crossing, direction: [sign, 0] }, [
+      { ...deck, direction: [0, sign] },
+    ]),
+    true,
+  );
+  const bend: ResolvedBridgePlan = { ...crossing, at: [0, 8 * sign] };
+  assert.equal(crossesAuthoredDeck(grid, bend, [deck]), false);
+  const plans = [deck, bend];
+  fitBridgeBends(grid, plans);
+  assert.equal(plans[0], deck);
+  assert.equal(plans[1]!.span, 12);
+  assert.deepEqual(plans[1]!.at, [0, 9 * sign]);
+}
 
 const straitSource = (style: WorldBridgeStyle, span: number): string => `ashfox 1
 world strait_kits {
@@ -171,4 +208,249 @@ for (const fort of forts) {
   assert.equal(kit.length, towers.length + gates.length, 'fort kit stamps only fort structures');
 }
 
+import { placementViolations } from '../../src/compiler/world/placementFacts';
+const bridgeIssues = (b: WorldCompiledBridge) =>
+  placementViolations({ ...arch, bridges: [b] }).join(' ');
+assert.match(
+  bridgeIssues({ ...archBridge, deckEnds: [0, 999] }),
+  /cell .*detached bridge endpoint/,
+);
+assert.match(bridgeIssues({ ...archBridge, kit: archBridge.kit!.slice(1) }), /detached kit stamp/);
+const [first, ...rest] = archBridge.kit!;
+const [sx, sy, sz] = first!.position;
+assert.match(
+  bridgeIssues({ ...archBridge, kit: [{ ...first!, position: [sx, sy + 1, sz] }, ...rest] }),
+  /detached kit stamp/,
+);
+const missing = walled.civilBlocks!.find(
+  (b) => b.kind === 'foundation' && b.ownerId?.includes('/fort/'),
+);
+assert.ok(missing);
+assert.ok(
+  placementViolations({
+    ...walled,
+    civilBlocks: walled.civilBlocks!.filter((b) => b !== missing),
+  }).some((v) => v.includes('missing foundation')),
+);
 console.log('worldkits: fort and bridge kits stamp from .ashfox structures');
+
+import { PlacementResolver } from '../../src/compiler/world/placement';
+const flatColumns = (size = 16, chunkSize = 8, gridSize = 33) => ({
+  size,
+  chunkSize,
+  gridSize,
+  cellSize: size / (gridSize - 1),
+  seaLevel: 0,
+  heights: new Float32Array(gridSize ** 2).fill(5),
+  waterLevel: new Float32Array(gridSize ** 2).fill(-10),
+});
+
+{
+  // A high tower clears the gate, but its supports would pierce the lintel.
+  const ref = { id: 'piece', size: [1, 2, 1] } as const;
+  const piece = (alias: string, y: number) =>
+    ({
+      settlement: 'fort',
+      structure: ref.id,
+      alias,
+      position: [0.5, y, 0.5],
+      footprint: [1, 1],
+      facingDeg: 0,
+      padElevation: y,
+      maxClearanceDelta: 0,
+    }) as const;
+  const gate = piece('gate', 5);
+  const tower = piece('tower', 9);
+  const columns = [{ x: 0, z: 0, height: 5 }];
+  const first = new PlacementResolver(flatColumns());
+  assert.equal(first.reserveStructure(gate, ref), null);
+  assert.match(first.reserveStructure(tower, ref, undefined, columns)!, /intrudes into gate/);
+  assert.equal(first.reserveStructure(tower, ref), null, 'rejection leaves no tower behind');
+  const second = new PlacementResolver(flatColumns());
+  assert.equal(second.reserveStructure(tower, ref, undefined, columns), null);
+  assert.match(second.reserveStructure(gate, ref)!, /intrudes into tower/);
+}
+
+{
+  // Both cells beside the seam belong to each post, but only at the joint.
+  const resolver = new PlacementResolver(flatColumns());
+  const post = { footprint: [1, 2], pivot: [0, 0, 0], height: 4 } as const;
+  for (const x of [-3.5, 4.5]) {
+    const pose = resolver.ground([x, 0], 0, post);
+    assert.equal(resolver.reserveGround('post', pose, post), null);
+  }
+  const wire = { position: [0.5, 5, 0], footprint: [8, 1.32], facingDeg: 0 } as const;
+  assert.equal(resolver.reserveMount('wire', wire, [3, 4], 0, true), null);
+  assert.match(resolver.reserveMount('duplicate', wire, [3, 4], 0, true)!, /occupied by wire/);
+}
+
+{
+  const terrain = flatColumns();
+  terrain.heights[17 * 33 + 25] = 6;
+  const resolver = new PlacementResolver(terrain);
+  const post = { footprint: [1, 1], pivot: [0, 0, 0], height: 4 } as const;
+  for (const x of [-3.5, 4.5]) {
+    const pose = resolver.ground([x, 0.5], 0, post);
+    assert.equal(resolver.reserveGround('post', pose, post), null);
+  }
+  const wire = { position: [0.5, 5.5, 0.5], footprint: [8, 0.1], facingDeg: 0 } as const;
+  const load = { ...post, height: 3.5 };
+  const obstacle = resolver.ground([3.5, 0.5], 0, load);
+  assert.equal(resolver.reserveGround('load', obstacle, load), null);
+  assert.match(resolver.reserveMount('wrong', wire, [3, 4], -1, true)!, /unanchored/);
+  assert.equal(resolver.reserveMount('rising', wire, [3, 4], 1, true), null);
+  assert.match(resolver.reserveMount('duplicate', wire, [3, 4], 1, true)!, /occupied/);
+  assert.match(
+    resolver.reserveGround('low', resolver.ground([-2.5, 0.5], 0, load), load)!,
+    /occupied by rising/,
+  );
+}
+
+for (const x of [3.5, -2.5]) {
+  const terrain = flatColumns();
+  terrain.heights[17 * 33 + 25] = 7;
+  const resolver = new PlacementResolver(terrain);
+  const post = { footprint: [1, 1], pivot: [0, 0, 0], height: 4 } as const;
+  for (const end of [-3.5, 4.5])
+    assert.equal(resolver.reserveGround('post', resolver.ground([end, 0.5], 0, post), post), null);
+  const size = [1, 4, 1] as const;
+  const grid = {
+    ...arch.structures![first!.structure]!.grid!,
+    size,
+    originY: 0,
+    states: ['minecraft:air', 'minecraft:stone'],
+    voxels: publishReadonly(new Int32Array(4).fill(1)),
+  };
+  const obstacle: WorldCompiledPlacement = {
+    alias: 'obstacle',
+    settlement: 'probe',
+    structure: 'stone',
+    position: [x, 5, 0.5],
+    facingDeg: 0,
+    footprint: [1, 1],
+    padElevation: 5,
+    maxClearanceDelta: 0,
+  };
+  assert.equal(resolver.reserveStructure(obstacle, { id: 'stone', size, grid }, 5), null);
+  const wire = { position: [0.5, 6, 0.5], footprint: [8, 0.1], facingDeg: 0 } as const;
+  const result = resolver.reserveMount('rising', wire, [3, 4], 2, true);
+  if (x > 0) assert.equal(result, null);
+  else assert.match(result!, /intrudes into obstacle/);
+}
+
+import { attachBridgeKits, cutBridgeBanks } from '../../src/compiler/world/bridgeKit';
+import { columnLevel } from '../../src/compiler/world/placement';
+import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
+{
+  const terrain = flatColumns(1560, 130, 513);
+  const { step } = worldLod0ColumnGrid(terrain);
+  assert.ok(!Number.isInteger(step));
+  terrain.heights.fill(archBridge.deckY! + 5);
+  const reject = (name: string, reason: string): never => {
+    throw new Error(name + reason);
+  };
+  const plan = () =>
+    attachBridgeKits([archBridge], terrain, (id) => arch.structures![id]!, reject)[0]!;
+  assert.throws(plan, /high bank/);
+  cutBridgeBanks([archBridge], terrain, reject);
+  const bridge = plan();
+  const deck = bridge.kit!.filter((s) => designOf(s) === 'deck_slice');
+  assert.ok(deck.length > 1 && deck.length < bridge.span * bridge.width);
+  assert.equal(new Set(deck.map((s) => s.position.join(','))).size, deck.length);
+  for (const {
+    position: [x, y, z],
+  } of deck)
+    assert.equal(columnLevel(terrain, x, z), y + 1);
+  assert.deepEqual(plan(), bridge);
+  assert.deepEqual(
+    placementViolations({
+      ...arch,
+      heightfield: { ...arch.heightfield, ...terrain },
+      bridges: [bridge],
+      scatters: [],
+    }),
+    [],
+  );
+}
+
+import { publishReadonly } from '../../src/readonlyBuffer';
+import type { WorldStructureRef, WorldCompiledPlacement } from '../../src/compiler/world/contract';
+import { addStructures } from '../../src/compiler/world/placementFacts';
+import { placementCenter } from '../../src/compiler/world/placement';
+{
+  const terrain = flatColumns(1560, 130, 513);
+  const size = [5, 1, 1] as const;
+  const grid = arch.structures![first!.structure]!.grid!;
+  const moduleRef = (id: string, cells: number[]): WorldStructureRef => ({
+    id,
+    size,
+    grid: {
+      ...grid,
+      id,
+      size,
+      originY: 0,
+      states: ['minecraft:air', 'minecraft:stone'],
+      voxels: publishReadonly(new Int32Array(cells)),
+    },
+  });
+  const podium = moduleRef('podium', [1, 0, 0, 0, 1]);
+  const footprint = [5, 1] as const;
+  const [x, z] = placementCenter(terrain, [0, 0], footprint, 0);
+  const placement: WorldCompiledPlacement = {
+    alias: 'stack',
+    structure: 'podium',
+    settlement: 'probe',
+    position: [x, 5, z],
+    facingDeg: 0,
+    footprint,
+    padElevation: 5,
+    maxClearanceDelta: 0,
+    stack: { frame: { footprint, offsetX: 0 }, levels: [{ structure: 'shaft', yOffset: 1 }] },
+  };
+  const check = (cells: number[], resolver = new PlacementResolver(terrain)) =>
+    addStructures(
+      resolver,
+      [
+        {
+          name: 'probe',
+          at: [0, 0],
+          radius: 8,
+          safeZone: 0,
+          padElevation: 5,
+          placements: [placement],
+        },
+      ],
+      { podium, shaft: moduleRef('shaft', cells) },
+      [],
+    );
+  const resolver = new PlacementResolver(terrain);
+  const aligned = [1, 0, 0, 0, 1];
+  assert.deepEqual(check(aligned, resolver), []);
+  assert.match(check([1, 0, 1, 0, 1]).join(), /unsupported stack contact/);
+  assert.match(check([0, 0, 0, 0, 0]).join(), /unsupported stack contact/);
+  const wall = {
+    x: -2,
+    y: 6,
+    z: Math.floor(z),
+    kind: 'retaining_wall',
+    tile: 'stone_brick',
+    shape: 'full',
+    facing: 0,
+  } as const;
+  assert.match(resolver.addCivil([wall]).issues.join(), /intrudes into stack\/1/);
+  assert.deepEqual(resolver.addCivil([{ ...wall, x: 0 }]).issues, []);
+  terrain.heights[256 * 513 + 255] = 12;
+  assert.match(check(aligned).join(), /unsupported building pad/);
+}
+
+for (const settlement of walled.settlements) {
+  const rows = new Map<string, number>();
+  for (const panel of settlement.village?.props ?? []) {
+    if (panel.kind !== 'fence' && panel.kind !== 'gate') continue;
+    const row = panel.id.split('_').slice(1, -1).join('_');
+    const [x, , z] = panel.position;
+    const across = panel.facingDeg % 180 ? x : z;
+    assert.equal(rows.get(row) ?? across, across, row);
+    rows.set(row, across);
+  }
+}

@@ -56,6 +56,7 @@ const flatContext = (radius: number, x: number) => {
   const count = gridSize ** 2;
   const heights = new Float32Array(count).fill(20);
   const env: VillageTerrainEnv = {
+    chunkSize: 32,
     size,
     gridSize,
     cellSize: 1,

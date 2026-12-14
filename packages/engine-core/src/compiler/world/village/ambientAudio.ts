@@ -74,13 +74,11 @@ const pushPropAudio = (
 ): void => {
   for (const rule of ambience.propRules[prop.asset] ?? []) {
     const [x, y, z] = rule.offset;
-    const pos = roundPoint(
-      placementWorldPoint(prop, [
-        x * prop.scale * (prop.stretchX ?? 1),
-        y * prop.scale,
-        z * prop.scale,
-      ]),
-    );
+    const pos = placementWorldPoint(prop, [
+      x * prop.scale * (prop.stretchX ?? 1),
+      y * prop.scale,
+      z * prop.scale,
+    ]);
     out.push({
       preset: rule.preset,
       shape: 'point',
@@ -133,17 +131,15 @@ const emitBuildingRoleAndHearth = (
   const fire = b.lights.find((l) => l.kind === 'hearth');
   const emitHearth = fire && b.placement.role !== 'forge';
   if (!rolePreset && !emitHearth) return;
-  const anchor = roundPoint(
-    fire
-      ? placementWorldPoint(b.placement, fire.position)
-      : room
-        ? [
-            (room.min[0] + room.max[0]) * 0.5,
-            (room.min[1] + room.max[1]) * 0.5,
-            (room.min[2] + room.max[2]) * 0.5,
-          ]
-        : placementWorldPoint(b.placement, [0, 1.6, 0]),
-  );
+  const anchor: Vec3 = fire
+    ? placementWorldPoint(b.placement, fire.position)
+    : room
+      ? [
+          (room.min[0] + room.max[0]) * 0.5,
+          (room.min[1] + room.max[1]) * 0.5,
+          (room.min[2] + room.max[2]) * 0.5,
+        ]
+      : placementWorldPoint(b.placement, [0, 1.6, 0]);
   const enc = enclosureIndexAt(spatial, anchor);
   const enclosure = enc >= 0 ? enc : first;
   if (rolePreset) {

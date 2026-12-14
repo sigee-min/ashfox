@@ -1,6 +1,5 @@
 import type { WorldProduct } from '../../../../compiler/world/contract';
-
-import { worldBlockHash } from './worldBlockHash';
+import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import {
   addSubVoxelLocal,
   addSubVoxelWorld,

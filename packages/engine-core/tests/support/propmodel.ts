@@ -18,8 +18,8 @@ const luminous = new Set([
   'alley_pipes',
 ]);
 const units = (metres: number) => Number((metres * 16).toFixed(4));
-const finish = (name: string, lit: boolean) => `texture ${name} {
- density = 2; background = base; background_alpha = 255;
+const finish = (name: string, lit: boolean, density: number) => `texture ${name} {
+ density = ${density}; background = base; background_alpha = 255;
  ${lit ? 'render_mode = emissive;' : 'tone painterly;'}
  palette { rim = ramp(#faf1cc, warm); base = ramp(#40283b, warm); coat = ramp(${lit ? '#ffe37a' : '#84cfc8'}, metal); }
  ${name === 'body' ? 'chart brace box { fill = coat; grain = soft; pattern border { paint = base; width = 1px; edges = bottom; } pattern ao { strength = 0.4; radius = 1u; } } chart post box { fill = base; grain = clustered; pattern border { paint = coat; width = 1px; edges = bottom; } pattern ao { strength = 0.35; radius = 0.6u; } }' : ''}
@@ -67,10 +67,10 @@ module marker {
 }`,
   };
 };
-export const finishFile = (models: readonly string[]) => {
+export const finishFile = (models: readonly string[], density = 2) => {
   const tips = [...new Set(models.map(isLit))].map(
     (lit) =>
-      `export surface ${lit ? 'glow' : 'plain'}: shape.Tip { material = opaque; ${finish('cap', lit)} }`,
+      `export surface ${lit ? 'glow' : 'plain'}: shape.Tip { material = opaque; ${finish('cap', lit, density)} }`,
   );
   return {
     path: 'assets/module/markers/finish.ashfox',
@@ -79,7 +79,7 @@ module finish {
  import "./marker.ashfox" as shape;
   export surface paint: shape.Skin {
     material = opaque;
-    ${finish('body', false)}
+    ${finish('body', false, density)}
   }
   ${tips.join('\n')}
 }`,

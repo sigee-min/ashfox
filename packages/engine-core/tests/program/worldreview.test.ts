@@ -68,10 +68,11 @@ const settlement = world.settlements[0]!;
 const placement = settlement.placements[0]!;
 const lot = settlement.village?.parcels?.find((parcel) => parcel.occupiedBy === placement.alias);
 assert.ok(lot);
+const columnWidth = 64.25 / 64;
 assert.deepEqual(
   [placement.position[0], placement.position[2]],
-  [-11.75, -0.75],
-  'the lot-approved site is on the fractional world lattice',
+  [-11.5 * columnWidth, 0.5 * columnWidth],
+  'the lot-approved site is on the LOD0 column lattice',
 );
 
 const strip = structure.playableMeta.lights.find((light) => light.color === '#0077ff');
