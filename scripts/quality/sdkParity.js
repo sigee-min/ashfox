@@ -52,6 +52,7 @@ const ADOPTION_PATH = 'packages/library/sdk/spec/adoption.json';
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/godot/adapters/v4/shaders/particles.gdshader': ['noise', 'particles'],
   'packages/library/sdk/godot/adapters/v4/shaders/volume.glsl': ['volume'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldVolume.glsl': ['volume'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureAdapt.frag.glsl': ['camera'],
   'packages/library/sdk/three/adapters/v185/shaders/worldDofLens.glsl': ['camera'],

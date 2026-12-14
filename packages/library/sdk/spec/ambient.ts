@@ -162,3 +162,10 @@ export const VOLUMETRIC: VolumetricSpec = Object.freeze({
   jitterSequenceLength: 16,
   haloRadiusMaxM: 5,
 });
+
+// Void-and-cluster ranks on a periodic 8×8 tile, seed 806.
+export const VOLUME_NOISE_RANKS = Object.freeze([
+  2, 38, 20, 9, 41, 5, 48, 19, 32, 11, 57, 50, 18, 55, 15, 62, 53, 43, 26, 1, 34, 27, 39, 8, 21, 13,
+  37, 63, 45, 6, 51, 30, 47, 58, 7, 22, 12, 23, 60, 0, 35, 25, 42, 54, 49, 31, 40, 17, 52, 14, 4,
+  33, 16, 3, 56, 10, 29, 59, 46, 28, 61, 36, 24, 44,
+]);
