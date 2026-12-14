@@ -1,3 +1,4 @@
+import { isArmorPieceMetaSchema } from '../../hooks/armor/contract';
 import { entryKey } from './checks';
 import type { AssetProfile } from '../assets/contract';
 import { assetProfileId, buildAssetProfile, FootprintBudget } from '../assets/assetProfile';
@@ -163,14 +164,17 @@ const mergeModelHooks = (
   };
 };
 
-const attachGrip = (
+const attachEquipment = (
   telemetry: AssetAuthoringTelemetry | undefined,
   hooks: HooksDocument | undefined,
 ): AssetAuthoringTelemetry | undefined => {
   const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
-  return telemetry && grip
-    ? { ...telemetry, grip: { origin: grip.position, normal: grip.normal } }
-    : telemetry;
+  if (!telemetry || !hooks) return telemetry;
+  return {
+    ...telemetry,
+    armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
+    ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
+  };
 };
 
 const duplicateRigFrameFailure = (duplicate: string, file: string): ModelCompileFailure => ({
@@ -217,7 +221,7 @@ const resolvePlacement = (
   }
   const { parts, colliders } = measureModelPhysics(model, authored);
   const hooks = mergeModelHooks(model, framed.hooks, colliders);
-  const telemetry = attachGrip(authored, hooks);
+  const telemetry = attachEquipment(authored, hooks);
   return { parts, hooks, telemetry };
 };
 

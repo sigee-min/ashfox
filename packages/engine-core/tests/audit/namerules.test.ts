@@ -1,4 +1,7 @@
-import { auditModel } from '../../src/audit/model/evaluate';
+import { createHash } from 'node:crypto';
+import { auditModel, evaluateAssetQuality } from '../../src/audit/model/evaluate';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { probes } from './nameprobes';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -119,3 +122,27 @@ for (const area of ['death', 'retarget', 'grip', 'materials'] as const) {
   );
 }
 verify('nameprobes', Object.entries(boundary));
+
+function tramSnapshot(rename: (source: string) => string) {
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: ['clockwork_tram'] });
+  const result = compileDirectoryWorkspace(
+    rename(cfg),
+    files.map(({ path, source }) => ({ path: rename(path), source: rename(source) })),
+    loadStdLibsCached(),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.ok(product.kind === 'model');
+  return {
+    audit: evaluateAssetQuality(product),
+    textures: Object.values(product.model.textures).map(({ pbr, raster }) =>
+      createHash('sha256')
+        .update(JSON.stringify([pbr, raster]))
+        .digest('hex'),
+    ),
+  };
+}
+assert.deepEqual(
+  tramSnapshot((s) => s.replaceAll('clockwork_tram', 'wooden_train').replace(/\bdeck\b/g, 'dock')),
+  tramSnapshot((s) => s),
+);

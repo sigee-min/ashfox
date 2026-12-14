@@ -186,7 +186,6 @@ export const prepareCharts = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
-  hasExplicitHeaderPbr = false,
 ): PreparedChartLayout | null => {
   const sources = payload.statements.filter(
     (entry): entry is ProgramTextureChart => entry.kind === 'chart',
@@ -214,7 +213,6 @@ export const prepareCharts = (
       palette,
       defaultPbr,
       report,
-      hasExplicitHeaderPbr,
     );
     if (draft !== null) drafts.push(draft);
   }

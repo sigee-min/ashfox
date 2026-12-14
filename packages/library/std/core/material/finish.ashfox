@@ -1,0 +1,10 @@
+ashfox 1
+module finish {
+  export style metal_finish { roughness = 0.26; luma_metallic = 0.88; roughness_variation = 0.1; normal_strength = 0.26; }
+  export style gem_finish { roughness = 0.18; metallic = 0.08; roughness_variation = 0.02; }
+  export style leather_finish { roughness = 0.56; metallic = 0.04; roughness_variation = 0.1; normal_strength = 0.24; }
+  export style skin_finish { roughness = 0.72; metallic = 0; roughness_variation = 0.04; normal_strength = 0.05; }
+  export style fur_finish { roughness = 0.88; metallic = 0; roughness_variation = 0.08; normal_strength = 0.24; }
+  export style cloth_finish { roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
+  export style wood_finish { roughness = 0.82; metallic = 0; roughness_variation = 0.08; normal_strength = 0.26; }
+}

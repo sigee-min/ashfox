@@ -21,7 +21,7 @@ export surface hero_paint{
   chart mid:enamel_coat{}
   chart seat:enamel_shade{}
   chart roof:enamel_coat{}
-  chart cap:enamel_light{}
+  chart cap:enamel_light{ roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
   chart lamp:enamel_signal{}
   chart buffer:polished_trim{}
   chart sign:enamel_ink{}

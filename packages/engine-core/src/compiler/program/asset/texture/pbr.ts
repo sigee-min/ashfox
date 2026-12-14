@@ -65,8 +65,21 @@ const GRAIN_NORMAL_DEFAULT: Readonly<Record<GrainMode, number>> = {
   none: 0,
 };
 
-export const hasExplicitPbrKey = (entries: ReadonlyMap<string, ProgramProperty>): boolean =>
-  PBR_KEYS.some((key) => entries.has(key));
+const metalMode = (
+  entries: ReadonlyMap<string, ProgramProperty>,
+  defaults: ChartPbrSettings,
+  report: TextureReporter,
+) => {
+  const adaptive = entries.get(PBR_PROPERTY.lumaMetallic);
+  if (!entries.has(PBR_PROPERTY.metallic)) return adaptive !== undefined || defaults.autoMetallic;
+  if (!adaptive) return false;
+  report.report(
+    adaptive.span,
+    'asset.texture.invalid-pbr',
+    'Choose either metallic or luma_metallic.',
+  );
+  return null;
+};
 
 /** Read optional PBR properties from a property map, inheriting defaults when omitted. */
 export const readPbrProperties = (
@@ -78,7 +91,12 @@ export const readPbrProperties = (
   const scalar = <T extends number | undefined>(key: (typeof PBR_KEYS)[number], defaultValue: T) =>
     readBoundedRatio(entries.get(key), defaultValue, 'PBR', context, report);
   const roughness = scalar(PBR_PROPERTY.roughness, defaults.roughness);
-  const metallic = scalar(PBR_PROPERTY.metallic, defaults.metallic);
+  const adaptive = metalMode(entries, defaults, report);
+  if (adaptive === null) return null;
+  const metallic = scalar(
+    adaptive ? PBR_PROPERTY.lumaMetallic : PBR_PROPERTY.metallic,
+    defaults.metallic,
+  );
   const roughnessVariation = scalar(PBR_PROPERTY.roughnessVariation, defaults.roughnessVariation);
   const edgeWear = scalar(PBR_PROPERTY.edgeWear, defaults.edgeWear);
   const normalStrength = scalar(PBR_PROPERTY.normalStrength, defaults.normalStrength);
@@ -96,8 +114,8 @@ export const readPbrProperties = (
     metallic,
     roughnessVariation,
     edgeWear,
+    ...(adaptive ? { autoMetallic: true } : {}),
     ...(normalStrength !== undefined ? { normalStrength } : {}),
-    ...(defaults.autoMetallic && !entries.has(PBR_PROPERTY.metallic) ? { autoMetallic: true } : {}),
   });
 };
 

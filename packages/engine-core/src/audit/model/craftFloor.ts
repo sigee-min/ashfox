@@ -12,12 +12,6 @@ import type { BoneNode } from '../../model/scene';
 import type { AuditDeduction } from '../contract';
 import { analyzeRasterStats, type AuditRasterStats } from '../raster/rasterStats';
 import type { AuditSceneGeometry } from './geometry';
-import {
-  isAppropriateWedgeName,
-  isCylinderSafeName,
-  isForbiddenWedgeName,
-  isFurryTailBodyName,
-} from './partRoles';
 import type { AuditObb } from './primObb';
 
 type CraftCheckId =
@@ -49,16 +43,9 @@ export interface CraftFloorReport {
   readonly deductions: readonly AuditDeduction[];
 }
 
-const leafName = (id: string): string => {
-  const idx = id.lastIndexOf('/');
-  return idx >= 0 ? id.slice(idx + 1) : id;
-};
-
-/** True when a wedge belongs on an edged/armored silhouette part rather than soft anatomy. */
-const isAppropriateWedge = (obb: AuditObb): boolean => {
-  const leaf = leafName(obb.nodeId);
-  return isAppropriateWedgeName(leaf);
-};
+const isAppropriateWedge = (o: AuditObb) => o.jointRole === 'prop' || o.jointRole === 'wing';
+const torso = (o: AuditObb) =>
+  !o.isPlane && (o.jointRole === 'hips' || o.jointRole === 'spine' || o.jointRole === 'chest');
 
 /** True when an OBB contributes valid angled sculpting (filtering inappropriate wedges). */
 export const isRewardedAngledPart = (obb: AuditObb): boolean =>
@@ -92,20 +79,10 @@ const failCheck = (
 
 const isBadPrimitive = (o: AuditObb, totalVol: number): boolean => {
   const share = totalVol > 0 ? o.volume / totalVol : 0;
-  const leaf = leafName(o.nodeId);
-  const parent = leafName(o.parentId ?? '');
-  if (o.primKind === 'wedge' && !isAppropriateWedge(o)) {
-    return (
-      (isForbiddenWedgeName(leaf) && share > 0.005) ||
-      (isForbiddenWedgeName(parent) && share > 0.03)
-    );
-  }
-  return (
-    o.primKind === 'cylinder' &&
-    !isCylinderSafeName(leaf) &&
-    (isFurryTailBodyName(leaf) || isFurryTailBodyName(parent)) &&
-    share > 0.015
-  );
+  if (o.primKind === 'cylinder') return (torso(o) || o.jointRole === 'tail') && share > 0.015;
+  if (o.primKind !== 'wedge' || isAppropriateWedge(o)) return false;
+  if (torso(o) || o.jointRole === 'head' || o.jointRole === 'end_limb') return share > 0.005;
+  return (o.jointRole === 'lower_limb' || o.jointRole === 'upper_limb') && share > 0.03;
 };
 
 const checkPrimitiveAppropriateness = (
@@ -155,28 +132,6 @@ const axisSpan = (obbs: readonly AuditObb[], axis: 0 | 2): number =>
       Math.min(...obbs.map((o) => o.aabbMin[axis]!))
     : 0;
 
-const resolveTorsoWidth = (
-  bones: readonly BoneNode[],
-  scene: AuditSceneGeometry,
-  lat: 0 | 2,
-): number => {
-  const torsoIds = new Set(
-    bones
-      .filter((b) => /(?:torso|body|chest)/i.test(b.id) || /(?:torso|body)/i.test(b.name))
-      .map((b) => b.id),
-  );
-  return axisSpan(
-    scene.obbs.filter(
-      (o) =>
-        !o.isPlane &&
-        o.parentId !== null &&
-        torsoIds.has(o.parentId) &&
-        !/wing/i.test(leafName(o.nodeId)),
-    ),
-    lat,
-  );
-};
-
 const measureWingSweep = (wingBones: readonly BoneNode[], wingObbs: readonly AuditObb[]) => {
   const hasAngledSweep =
     wingBones.some((b) => b.transform.rotation.some((r) => Math.abs(r) >= 4)) ||
@@ -192,7 +147,7 @@ const checkWingedProportions = (
   scene: AuditSceneGeometry,
   bones: readonly BoneNode[],
 ): CraftFloorCheck => {
-  const wingBones = bones.filter((b) => /wing/i.test(b.id) || /wing/i.test(b.name));
+  const wingBones = bones.filter((b) => b.role === 'wing');
   if (profile !== 'creature' || wingBones.length === 0) {
     return passCheck('craft.wingedProportions', 'No winged rig proportions required.');
   }
@@ -200,7 +155,7 @@ const checkWingedProportions = (
     lateral: [lat],
   } = axes;
   const wingIds = new Set(wingBones.map((b) => b.id));
-  const torsoWidth = resolveTorsoWidth(bones, scene, lat);
+  const torsoWidth = axisSpan(scene.obbs.filter(torso), lat);
   const wingObbs = scene.obbs.filter((o) => o.parentId !== null && wingIds.has(o.parentId));
   const wingspan = axisSpan(wingObbs, lat);
   const sweep = measureWingSweep(wingBones, wingObbs);
@@ -270,38 +225,13 @@ const legColumnCount = (
 
 const checkLimbCoherence = (
   profile: AssetQualityProfile,
-  axes: ModelViewAxes,
   scene: AuditSceneGeometry,
   bones: readonly BoneNode[],
 ): CraftFloorCheck => {
   const ok = passCheck('craft.limbCoherence', 'Limb grounding and articulation coherent.');
   if (profile !== 'creature') return ok;
-  const legBones = bones.filter(
-    (b) => /(?:leg|foreleg|hindleg)/i.test(b.id) || /leg/i.test(b.name),
-  );
-  const hasWings = bones.some((b) => /wing/i.test(b.id) || /wing/i.test(b.name));
-  const {
-    lateral: [lat],
-    forward: [fwd],
-  } = axes;
-  const torsoObbs = scene.obbs.filter(
-    (o) => !o.isPlane && /(?:torso|body|chest|haunch|pelvis)/i.test(leafName(o.nodeId)),
-  );
-  const torsoW =
-    torsoObbs.length > 0
-      ? Math.max(...torsoObbs.map((o) => o.aabbMax[lat]!)) -
-        Math.min(...torsoObbs.map((o) => o.aabbMin[lat]!))
-      : 0;
-  const torsoD =
-    torsoObbs.length > 0
-      ? Math.max(...torsoObbs.map((o) => o.aabbMax[fwd]!)) -
-        Math.min(...torsoObbs.map((o) => o.aabbMin[fwd]!))
-      : 0;
-  const expectsQuad =
-    legBones.length >= 4 ||
-    (hasWings &&
-      torsoObbs.some((o) => /haunch/i.test(leafName(o.nodeId))) &&
-      torsoD > torsoW * 1.15);
+  const legBones = bones.filter((b) => b.role === 'upper_limb' && b.limb === 'leg');
+  const expectsQuad = legBones.length >= 4 || bones.some((b) => b.locomotion === 'quadruped');
   const groundedFeet = clusterGroundedFeet(scene.obbs);
   const shortLegs = legBones
     .filter((b) => legColumnCount(b.id, scene.obbs, groundedFeet, bones) < 2)
@@ -381,7 +311,7 @@ export const evaluateCraftFloor = (
     checkPrimitiveAppropriateness(profile, scene.obbs),
     checkEyePlacement(model, scene, profile, eyes),
     checkWingedProportions(profile, axes, scene, bones),
-    checkLimbCoherence(profile, axes, scene, bones),
+    checkLimbCoherence(profile, scene, bones),
     checkPbrHeadroom(raster.badPbrHeadroomTargets),
     checkSilhouetteLayers(profile, model, scene),
   ];

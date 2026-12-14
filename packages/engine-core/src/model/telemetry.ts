@@ -57,6 +57,7 @@ export interface GripFrameTelemetry {
 
 export interface AssetAuthoringTelemetry {
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
+  readonly armor?: boolean;
   readonly rigContract?: string;
   readonly sockets?: readonly SocketAuthoringTelemetry[];
   readonly anchors?: readonly AnchorAuthoringTelemetry[];

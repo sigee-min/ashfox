@@ -172,7 +172,10 @@ const collectGeometryPairs = (
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const node of collectVisibleGeomNodes(nodes, visible)) {
-    const obb = buildNodeObb(node, boneChain(sceneNodes, node), coverage);
+    const chain = boneChain(sceneNodes, node);
+    const owner = chain[1];
+    const box = buildNodeObb(node, chain, coverage);
+    const obb = owner?.kind === 'bone' && owner.role ? { ...box, jointRole: owner.role } : box;
     obbs.push(obb);
     pairs.push({ node, obb });
     for (let k = 0; k < 3; k += 1) {

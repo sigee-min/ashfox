@@ -179,8 +179,6 @@ const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): Au
       }),
 });
 
-const BASE_PLATE_NAME_RE = /(?:^|\/)(?:base_?plate|pedestal|plinth|stand_?plate)$/i;
-
 const findCreatureBasePlate = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
@@ -198,7 +196,7 @@ const findCreatureBasePlate = (
     const w = obb.aabbMax[0] - obb.aabbMin[0];
     const d = obb.aabbMax[2] - obb.aabbMin[2];
     const wideSlab = w >= totalSpanX * 0.72 && d >= totalSpanZ * 0.72 && w >= 4 && d >= 4;
-    if (wideSlab || BASE_PLATE_NAME_RE.test(obb.nodeId)) return obb;
+    if (wideSlab) return obb;
   }
   return null;
 };
@@ -208,9 +206,7 @@ const isSocketMountedProp = (
   rawTelemetry?: AssetAuthoringTelemetry,
 ): boolean => {
   if (profile !== 'prop') return false;
-  return Boolean(
-    rawTelemetry?.rigContract === 'ArmorPieceRig' || rawTelemetry?.grip || gripSocket(rawTelemetry),
-  );
+  return Boolean(rawTelemetry?.armor || rawTelemetry?.grip || gripSocket(rawTelemetry));
 };
 
 const groundContactGate = (

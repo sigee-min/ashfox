@@ -13,7 +13,7 @@ export surface verdigris{
  texture metalwork{
   density=2;background=dark;background_alpha=255;
   palette{dark=ramp(#24223c,cool);patina=ramp(#297775,metal);brass=ramp(#e39841,metal);}
-  chart copper:buoy_patina{}
+  chart copper:buoy_patina{roughness=0.26;luma_metallic=0.88;roughness_variation=0.1;normal_strength=0.26;}
   chart ring:buoy_patina{}
   chart foot:buoy_patina{}
   chart shaft:buoy_dark{}
@@ -26,7 +26,7 @@ export surface amber_glow{
  texture fresnel{
   density=2;background=flame;background_alpha=255;render_mode=emissive;
   palette{flame=ramp(#ffe09b,warm);gold=ramp(#ffa337,warm);}
-  chart lens:buoy_flame{}
+  chart lens:buoy_flame{roughness=0.18;metallic=0.08;roughness_variation=0.02;}
  }
 }
 export component Buoy{

@@ -74,9 +74,10 @@ const sampleChartCenterMr = (
   return { rough: orm.rgba[o + 1]! / 255, metal: orm.rgba[o + 2]! / 255 };
 };
 
-// 1. Role-aware default PBR synthesis separates bright metal, dark metal, leather, fur, and skin.
+// 1. Style-based PBR synthesis separates bright metal, dark metal, leather, fur, and skin.
 const roleSource = `ashfox 1
 model main {
+  import "std/core/material/finish" as finish;
   rig contract R { joint root { parent = none; role = root; channels = rotation; } }
   skeleton S implements R { bind root { parent_origin = (0u, 0u, 0u); } }
   surface contract Kit {
@@ -102,11 +103,11 @@ model main {
         warm_skin = (#d4a185, #e3b398, #f0c5ad);
         trim = (#6b4831, #7d543a, #8f6245);
       }
-      chart coat box { fill = fur_orange; pattern gradient { to = fur_deep; axis = y; space = local; soft = 0.15; } pattern ao { strength = 0.25; radius = 0.6u; } }
-      chart leather_belt box { fill = leather; pattern border { paint = trim; width = 1px; edges = all; } }
-      chart steel_blade box { fill = steel; pattern gradient { to = dark_iron; axis = y; space = local; soft = 0.1; } }
-      chart iron_dark_trim box { fill = dark_iron; pattern gradient { to = steel; axis = y; space = local; soft = 0.15; } }
-      chart skin_face box { fill = warm_skin; pattern gradient { to = trim; axis = y; space = local; soft = 0.1; } }
+      chart coat box:finish.fur_finish { fill = fur_orange; pattern gradient { to = fur_deep; axis = y; space = local; soft = 0.15; } pattern ao { strength = 0.25; radius = 0.6u; } }
+      chart leather_belt box:finish.leather_finish { fill = leather; pattern border { paint = trim; width = 1px; edges = all; } }
+      chart steel_blade box:finish.metal_finish { fill = steel; pattern gradient { to = dark_iron; axis = y; space = local; soft = 0.1; } }
+      chart iron_dark_trim box:finish.metal_finish { fill = dark_iron; pattern gradient { to = steel; axis = y; space = local; soft = 0.15; } }
+      chart skin_face box:finish.skin_finish { fill = warm_skin; pattern gradient { to = trim; axis = y; space = local; soft = 0.1; } }
       tone painterly;
     }
   }
@@ -128,20 +129,20 @@ model main {
   skeleton = S;
   use KitComp as k { skeleton = R; skin = s; }
 }`;
-const rolePbrModel = compileModel(roleSource);
+const finishedModel = compileModel(roleSource);
 const controlModel = compileModel(roleSource.replace('tone painterly;', ''));
 const controlTex = Object.values(controlModel.model.textures)[0]!;
 
-const roleTex = Object.values(rolePbrModel.model.textures)[0]!;
+const roleTex = Object.values(finishedModel.model.textures)[0]!;
 assert.notDeepEqual(roleTex.raster?.canvasDetails, controlTex.raster?.canvasDetails);
 assert.deepEqual(roleTex.pbr?.metallicRoughness, controlTex.pbr?.metallicRoughness);
 assert.deepEqual(roleTex.pbr?.normal, controlTex.pbr?.normal);
-assert.ok(roleTex.pbr?.normal, 'role-aware defaults must synthesize shared normal map');
-const coatMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/coat_b');
-const leatherMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/belt_b');
-const bladeMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/blade_b');
-const darkIronMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/iron_b');
-const skinMr = sampleChartCenterMr(rolePbrModel.model, 'k/root/skin_b');
+assert.ok(roleTex.pbr?.normal, 'Declared finishes must synthesize shared normal map');
+const coatMr = sampleChartCenterMr(finishedModel.model, 'k/root/coat_b');
+const leatherMr = sampleChartCenterMr(finishedModel.model, 'k/root/belt_b');
+const bladeMr = sampleChartCenterMr(finishedModel.model, 'k/root/blade_b');
+const darkIronMr = sampleChartCenterMr(finishedModel.model, 'k/root/iron_b');
+const skinMr = sampleChartCenterMr(finishedModel.model, 'k/root/skin_b');
 assert.ok(
   coatMr.rough > leatherMr.rough && leatherMr.rough > bladeMr.rough,
   'fur > leather > metal roughness separation',
@@ -152,8 +153,8 @@ assert.ok(
 );
 assert.ok(darkIronMr.metal < 0.6, 'dark iron auto-calibrates metallic below headroom crush');
 const roleAudit = evaluateAssetQuality({
-  model: rolePbrModel.model,
-  telemetry: rolePbrModel.telemetry,
+  model: finishedModel.model,
+  telemetry: finishedModel.telemetry,
 });
 assert.equal(roleAudit.hardGates.find((g) => g.id === 'pre_grain_authored_floor')?.passed, true);
 

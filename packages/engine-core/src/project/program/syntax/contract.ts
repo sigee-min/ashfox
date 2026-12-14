@@ -22,6 +22,7 @@ export type {
 export const PBR_PROPERTY = Object.freeze({
   roughness: 'roughness',
   metallic: 'metallic',
+  lumaMetallic: 'luma_metallic',
   roughnessVariation: 'roughness_variation',
   normalStrength: 'normal_strength',
   edgeWear: 'edge_wear',

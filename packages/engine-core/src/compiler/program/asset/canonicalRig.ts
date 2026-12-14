@@ -220,6 +220,9 @@ const lowerMotion = (
 };
 
 /** Lower the canonical skeleton and its already-retargeted rest-space relative motions. */
+const failedRig = (diagnostics: AssetDiagnostic[]): CanonicalRigLoweringResult =>
+  deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
+
 export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLoweringResult => {
   const diagnostics: AssetDiagnostic[] = [];
   try {
@@ -248,10 +251,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       if (clip !== null) clips.push(clip);
     }
     if (diagnostics.length > 0) {
-      return deepFreeze({
-        ok: false,
-        diagnostics: [...diagnostics].sort(compareDiagnostics),
-      });
+      return failedRig(diagnostics);
     }
     const entries = clips
       .sort((left, right) => compareText(left.id, right.id))
@@ -275,9 +275,6 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
         'Canonical rig lowering failed closed.',
       );
     }
-    return deepFreeze({
-      ok: false,
-      diagnostics: [...diagnostics].sort(compareDiagnostics),
-    });
+    return failedRig(diagnostics);
   }
 };

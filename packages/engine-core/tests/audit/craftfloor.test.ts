@@ -98,7 +98,7 @@ const anatomySource = (o: GriffinOptions): string => {
   return `ashfox 1
 module anatomy {
   export rig contract R {
-    joint root { parent = none; role = root; channels = (rotation, scale); }
+    joint root { parent = none; role = root; locomotion=quadruped; channels = (rotation, scale); }
     joint torso { parent = root; role=chest; channels = (position, rotation); }
     joint head { parent = torso; role = head; channels = rotation; }
     joint left_wing { parent = torso; role=wing;limb=wing;side=left; channels = rotation; }

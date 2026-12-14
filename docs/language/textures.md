@@ -47,6 +47,8 @@ coverage; `optional` relaxes required coverage. Choose material and coverage
 together. `cutout` and `double` are explicit material choices, not aliases for
 arbitrary fractional-alpha blending.
 
+A chart inherits its finish from its style or texture. Its name has no effect. Replace `metallic` with `luma_metallic` to limit dark metal highlights. For values of at least 0.6 and mean opaque luminance below 0.44, the compiler sets metallic to 0.52 and raises roughness to at least 0.34.
+
 ## Faces, patterns and coverage
 
 Box chart faces use `north`, `south`, `east`, `west`, `up`, `down`.

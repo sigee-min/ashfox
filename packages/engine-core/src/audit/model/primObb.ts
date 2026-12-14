@@ -1,3 +1,4 @@
+import type { JointBinding } from '../../model/joint';
 import { add3, cross3, dot3, length3, mul3, normalize3, scale3, sub3 } from '../../math/vec3';
 import type { Vec3 } from '../../model/identity';
 import {
@@ -27,6 +28,7 @@ export interface AuditFaceBinding {
 }
 
 export interface AuditObb {
+  readonly jointRole?: JointBinding['role'];
   readonly nodeId: string;
   readonly parentId: string | null;
   readonly primKind?: 'cube' | 'plane' | 'taper' | 'wedge' | 'cylinder';

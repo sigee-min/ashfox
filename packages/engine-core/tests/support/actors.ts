@@ -2,8 +2,23 @@ import assert from 'node:assert/strict';
 import { compileDirectoryWorkspace } from './camera';
 import { loadStdLibsCached } from './stdlibs';
 
+const finishes: Record<string, string> = {
+  belt: 'leather',
+  boot: 'leather',
+  boot_cuff: 'leather',
+  brow: 'skin',
+  jaw: 'skin',
+  upper_arm: 'cloth',
+  chest: 'fur',
+  chest_detail: 'fur',
+  ear: 'fur',
+  pelvis: 'fur',
+  shin: 'fur',
+  thigh: 'fur',
+};
 export const bipedSource = (skelName: string) => `ashfox 1
 model ${skelName.toLowerCase()} {
+  import "std/core/material/finish" as finish;
   import "std/model/rig/biped" as biped; import "std/model/anatomy/human_body" as body_kit;
   import "std/model/motion/humanoid/lifecycle" as life; import "std/model/motion/humanoid/locomotion" as move;
   import "std/model/motion/humanoid/onehand_melee" as m1; import "std/model/motion/humanoid/twohand_melee" as m2;
@@ -13,7 +28,7 @@ model ${skelName.toLowerCase()} {
   motions = [life.biped_death_front, life.biped_death_back,move.biped_sprint,move.biped_walk,m1.onehand_idle, m2.twohand_idle, mb.biped_bow_aim_hold, mx.biped_crossbow_aim, ms.staff_idle, msh.shield_block_hold];
   surface skin: body_kit.HumanBodySurface {
     material = double;
-    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box { fill = tone; }`).join(' ')} }
+    texture atlas { density = 2; atlas = (128px, 128px); background = void; background_alpha = 255; palette { void = #22262e; tone = (#444c5c, #748096, #adb8cf); } ${['pelvis', 'belt', 'waist', 'chest', 'chest_detail', 'shoulder', 'neck', 'head', 'jaw', 'brow', 'ear', 'upper_arm', 'forearm', 'hand', 'thumb', 'thigh', 'shin', 'boot_cuff', 'boot', 'sole'].map((c) => `chart ${c} box${finishes[c] ? ':finish.' + finishes[c] + '_finish' : ''} { fill = tone; }`).join(' ')} }
   }
   surface face_s: body_kit.HumanFaceSurface {
     material = cutout;

@@ -3,8 +3,7 @@ import { solveFloorSprawl, type SprawlFrameState } from '../../src/animation/dea
 import { retargetHumanoidClip } from '../../src/animation/retarget';
 import { IDENTITY_QUAT, quatFromEulerXyzDeg } from '../../src/animation/quat';
 import { IDENTITY_WORLD } from '../../src/animation/worldPose';
-import { resolveRolePbrDefaults } from '../../src/compiler/program/asset/texture/rolePbr';
-import { DEFAULT_CHART_PBR } from '../../src/compiler/program/asset/texture/pbr';
+import { probeFinishes } from './namecapture';
 import type { BoneNode } from '../../src/model/scene';
 import type { Vec3 } from '../../src/model/identity';
 import type { AnimationClip } from '../../src/model/motion';
@@ -318,9 +317,16 @@ function axes(model: CompiledModel) {
 }
 
 export function probes(model: CompiledModel) {
-  const materials = 'steel eye strap cheek mane cloth plank other'
-    .split(' ')
-    .map((id) => [id, resolveRolePbrDefaults(id, 'box', DEFAULT_CHART_PBR, false)]);
+  const ids = 'steel eye strap cheek mane cloth plank other'.split(' ');
+  const materials = probeFinishes(ids, [
+    'metal',
+    'gem',
+    'leather',
+    'skin',
+    'fur',
+    'cloth',
+    'wood',
+  ]).map((pbr, i) => [ids[i], pbr]);
   const collapse = 'death die dying collapse fall_dead topple slump undying'
     .split(' ')
     .map((name) => [name, isDeathCollapseClip(name, 'hold_on_last_frame')]);

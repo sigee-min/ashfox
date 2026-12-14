@@ -1,5 +1,6 @@
 ashfox 1
 module quadruped_body{
+import "std/core/material/finish" as finish;
 import "std/model/rig/quadruped" as q;
 export surface contract QuadrupedCoatSurface{
 chart pelvis box{}
@@ -93,12 +94,12 @@ stamp wt{
 size=(4px,2px);
 rect ink_n{x=0px;y=0px;width=1px;height=2px;mirror=x;fill=n;}
 }
-chart pelvis box{
+chart pelvis box:finish.fur_finish{
 fill=c;
 pattern gradient{to=m;axis=y;soft=0.18;}
 }
-chart spine box{fill=c;}
-chart chest box{
+chart spine box:finish.fur_finish{fill=c;}
+chart chest box:finish.fur_finish{
 fill=c;
 pattern gradient{to=m;axis=y;soft=0.18;}
 pattern ao{strength=0.3;radius=0.8u;}
@@ -116,24 +117,24 @@ fill=c;
 pattern gradient{to=m;axis=y;soft=0.18;}
 pattern ao{strength=0.22;radius=0.7u;}
 }
-chart muzzle box{fill=b;}
+chart muzzle box:finish.skin_finish{fill=b;}
 chart nose box{fill=n;roughness=0.22;metallic=0.05;}
-chart ear box{
+chart ear box:finish.fur_finish{
 fill=m;
 pattern border{paint=b;width=1px;edges=bottom;}
 }
 chart limb_upper box{fill=c;}
-chart thigh box{fill=c;}
+chart thigh box:finish.fur_finish{fill=c;}
 chart limb_lower box{fill=b;}
-chart paw box{
+chart paw box:finish.leather_finish{
 fill=b;
 face north{
 stamp wt{at=(0px,1px);protect=true;}
 }
 }
-chart tail_base box{fill=c;}
-chart tail_mid box{fill=m;}
-chart tail_tip box{fill=b;}
+chart tail_base box:finish.fur_finish{fill=c;}
+chart tail_mid box:finish.fur_finish{fill=m;}
+chart tail_tip box:finish.fur_finish{fill=b;}
 chart tuft flat{mask{
 rect panel1{mirror=y;x=0.5px;y=0.5px;width=2px;height=1px;}
 rect panel2{x=0px;y=0px;width=0.5px;height=2px;}

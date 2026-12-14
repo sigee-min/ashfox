@@ -4,7 +4,7 @@ import {
   type TextureRegion,
 } from '../../src/compiler/program/asset/texture/raster';
 import { rampRole } from '../../src/compiler/program/asset/texture/palette';
-import { resolveRolePbrDefaults } from '../../src/compiler/program/asset/texture/rolePbr';
+import { probeFinishes } from '../audit/namecapture';
 import { DEFAULT_CHART_PBR } from '../../src/compiler/program/asset/texture/pbr';
 import { applyGrainModes } from '../../src/compiler/program/asset/texture/grain';
 import { tonalArea } from '../../src/compiler/program/asset/texture/roleDepth';
@@ -38,27 +38,16 @@ function histogram(seed: number) {
 }
 
 export function verifyToneStructure() {
-  for (const id of [
-    'heart',
-    'rear',
-    'port_blade',
-    'steelhead',
-    'eyeshadow',
-    'forearm',
-    'xeno7',
-    'metallic',
-    'δmetal',
-  ]) {
-    assert.equal(
-      resolveRolePbrDefaults(id, 'box', DEFAULT_CHART_PBR, false),
-      DEFAULT_CHART_PBR,
-      id,
+  const ids =
+    'heart rear port_blade steelhead eyeshadow forearm xeno7 metallic metal steel dark_IRON_trim'.split(
+      ' ',
     );
-  }
-  for (const id of ['Steel-blade', 'user.metal', 'dark_IRON_trim']) {
-    assert.equal(resolveRolePbrDefaults(id, 'box', DEFAULT_CHART_PBR, false).metallic, 0.88);
-    assert.equal(resolveRolePbrDefaults(id, 'box', DEFAULT_CHART_PBR, true), DEFAULT_CHART_PBR);
-  }
+  for (const settings of probeFinishes(ids)) assert.deepEqual(settings, DEFAULT_CHART_PBR);
+  for (const settings of probeFinishes(
+    ids,
+    ids.map(() => 'metal'),
+  ))
+    assert.equal(settings.metallic, 0.88);
   assert.deepEqual(histogram(71), [0, 1128, 1973, 995, 0]);
   assert.deepEqual(histogram(72), [0, 1082, 1935, 1079, 0]);
   const grid = make(64, 64);

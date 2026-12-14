@@ -21,7 +21,7 @@ const MAX_DISTAL_TORSO_CLIP = 0.7;
 const MAX_PROXIMAL_PARENT_CLIP = 2.2;
 const MAX_PROXIMAL_OTHER_CLIP = 1.2;
 const MIN_FLOOR_Y = -0.5;
-const BENT_MOTION_RE = /(?:walk|run|trot|gallop|sit|rest|death|bite|flinch|hit|pounce|sniff)/i;
+
 interface SeamPair {
   readonly parentId: string;
   readonly childId: string;
@@ -80,7 +80,9 @@ const collectSeamPairs = (
 
 const collectTargetClips = (model: CompiledModel): readonly AnimationClip[] =>
   Object.values(model.animations)
-    .filter((c) => BENT_MOTION_RE.test(c.name) || BENT_MOTION_RE.test(c.id))
+    .filter((c) =>
+      Object.values(c.channels).some((ch) => ch.property === 'rotation' && ch.keys.length > 1),
+    )
     .sort((a, b) => compareText(a.name, b.name));
 
 const pairTouches = (

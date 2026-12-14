@@ -257,10 +257,8 @@ const runAsync = async (): Promise<void> => {
     { path: 'assets/models/main.ashfox', source: HITZONE_MODEL },
   ]);
   assert.equal(res.ok, true, res.ok ? '' : JSON.stringify(res.diagnostics));
-  if (!res.ok) return;
   const prod = res.products[0]!;
   assert.equal(prod.kind, 'model');
-  if (prod.kind !== 'model') return;
 
   const col = computeModelColliders(prod.model);
   assert.equal(col.hitzones?.length, 3);
@@ -484,24 +482,15 @@ const runAsync = async (): Promise<void> => {
 }
 
 // 4. Negative cases: missing bone, bad shape, negative multiplier.
-{
-  const badBone = HITZONE_MODEL.replace('bone = head;', 'bone = nonexistent;');
-  const r1 = compileDirectoryWorkspace(wsConfig, [
-    { path: 'assets/models/main.ashfox', source: badBone },
+for (const source of [
+  HITZONE_MODEL.replace('bone = head;', 'bone = nonexistent;'),
+  HITZONE_MODEL.replace('shape = sphere;', 'shape = pyramid;'),
+  HITZONE_MODEL.replace('multiplier = 2.5;', 'multiplier = 0;'),
+]) {
+  const result = compileDirectoryWorkspace(wsConfig, [
+    { path: 'assets/models/main.ashfox', source },
   ]);
-  assert.equal(r1.ok, false);
-
-  const badShape = HITZONE_MODEL.replace('shape = sphere;', 'shape = pyramid;');
-  const r2 = compileDirectoryWorkspace(wsConfig, [
-    { path: 'assets/models/main.ashfox', source: badShape },
-  ]);
-  assert.equal(r2.ok, false);
-
-  const badMult = HITZONE_MODEL.replace('multiplier = 2.5;', 'multiplier = 0;');
-  const r3 = compileDirectoryWorkspace(wsConfig, [
-    { path: 'assets/models/main.ashfox', source: badMult },
-  ]);
-  assert.equal(r3.ok, false);
+  assert.equal(result.ok, false);
 }
 
 const p = runAsync().then(() => console.log('hitzone and damage state tests ok'));

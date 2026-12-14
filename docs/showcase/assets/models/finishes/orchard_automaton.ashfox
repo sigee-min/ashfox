@@ -23,17 +23,17 @@ export surface hero_paint{
    rect ring{x=1px;y=1px;width=4px;height=4px;mirror=x;fill=amber;}
    rect lens{x=2px;y=2px;width=2px;height=2px;mirror=x;fill=light;}
   }
-  chart boot:enamel_shade{}
+  chart boot:enamel_shade{ roughness = 0.56; metallic = 0.04; roughness_variation = 0.1; normal_strength = 0.24; }
   chart shin:polished_trim{}
-  chart belt:enamel_ink{}
-  chart tunic:enamel_coat{}
+  chart belt:enamel_ink{ roughness = 0.56; metallic = 0.04; roughness_variation = 0.1; normal_strength = 0.24; }
+  chart tunic:enamel_coat{ roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
   chart collar:polished_trim{}
   chart bib:enamel_light{}
   chart heart:enamel_signal{}
   chart hamper:enamel_shade{}
   chart band:polished_trim{}
   chart apple:enamel_signal{}
-  chart hood:enamel_coat{}
+  chart hood:enamel_coat{ roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
   chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
   chart lowered flat {
     fill = ink;
@@ -69,7 +69,7 @@ export surface hero_paint{
   chart fang:polished_trim{}
   chart thumb:polished_trim{}
   chart cuff:polished_trim{}
-  chart arm:enamel_shade{}
+  chart arm:enamel_shade{ roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
   chart mitt:enamel_coat{}
   tone painterly;
   grain soft{seed=43;}
