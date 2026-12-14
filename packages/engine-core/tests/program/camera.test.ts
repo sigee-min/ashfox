@@ -1,4 +1,4 @@
-import { cameraSpec, STD_INDEX, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
+import { lookSpec, cameraSpec, STD_INDEX, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import { parsePreviewTokens } from '../../src/project/program/asset/preview';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { mock } from 'node:test';
@@ -25,8 +25,7 @@ import {
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import { readWorldManifest } from '../../../../packages/library/sdk/spec/worldManifest';
 import { createCameraLookup } from '../../src/compiler/directory/resources';
-import { compileDirectoryWorkspace as compileRaw } from '../../src/exports/workspace';
-import { ASHFOX_WORKSPACE_FORMAT, ASHFOX_WORKSPACE_VERSION } from '../../src/project/workspace';
+import { resolveLook } from '../../src/compiler/look/resolve';
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
 import { resolveCameraViews, resolveWorldCameraViews } from '../../src/compiler/camera/views';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
@@ -36,10 +35,15 @@ import { readDirectoryWorkspace } from '../../src/project/directory/read';
 import { parseAssetSource } from '../../src/project/program/asset/parse';
 import { parseStructureSource } from '../../src/project/structure';
 import { SourceFailureError } from '../../src/project/source/failure';
-import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import {
+  virtualLibraryLogicalPath,
+  virtualLibrarySpecifierFromPath,
+} from '../../src/project/stdlib/resolve';
 import { validateSinglePreview } from '../../src/project/directory/previewDecl';
 import { compileWithStdLook, testWorldContext } from '../support/look';
 import {
+  compileEntries,
+  countResolvers,
   getCameraStdSource,
   testCameraResolver,
   compileDirectoryWorkspace,
@@ -229,6 +233,11 @@ const testShowcaseViews = (): void => {
   const { cfg: config, files } = loadShowcaseWorkspaceCached();
   const cfg = readDirectoryWorkspace(config);
   const sources = new Map(files.map(({ path, source }) => [path, source]));
+  const libraries = loadStdLibsCached();
+  const readSource = (path: string) => {
+    const spec = virtualLibrarySpecifierFromPath(path);
+    return spec ? libraries.get(spec) : sources.get(path);
+  };
   const presets = { world: 'natural_eye', model: 'product_studio', structure: 'street_level' };
   const counts = new Map<string, number>();
   for (const pkg of cfg.packages) {
@@ -250,7 +259,13 @@ const testShowcaseViews = (): void => {
       const views =
         unit.kind === 'world'
           ? resolveWorldCameraViews(unit, testWorldContext(unit, file))
-          : resolveCameraViews(resolver, kind, 0, unit.previews, file);
+          : resolveCameraViews(
+              resolver,
+              kind,
+              resolveLook(unit.look!, file, readSource).look,
+              unit.previews,
+              file,
+            );
       assert.equal(views.camera.preset, presets[meta.kind], file);
       assert.equal(views.previews.length, unit.previews.length, file);
       for (const preview of views.previews) readResolvedCamera(preview.camera);
@@ -260,61 +275,6 @@ const testShowcaseViews = (): void => {
   for (const kind of ['world', 'model', 'structure']) assert.ok((counts.get(kind) ?? 0) >= 2, kind);
 };
 testShowcaseViews();
-
-const cameraModule: typeof import('../../src/compiler/camera/resolve') = require('../../src/compiler/camera/resolve');
-
-const countResolvers = <T>(run: () => T, expected: number): T => {
-  const create = cameraModule.createCameraResolver;
-  let calls = 0;
-  const spy = mock.getter(
-    cameraModule,
-    'createCameraResolver',
-    () => (source: string | undefined) => {
-      calls++;
-      return create(source, virtualLibraryLogicalPath(cameraSpec));
-    },
-  );
-  try {
-    const result = run();
-    assert.equal(calls, expected, 'camera resolver constructions');
-    return result;
-  } finally {
-    spy.mock.restore();
-  }
-};
-
-const compileEntries = (
-  entries: readonly { name: string; folder: string; source: string }[],
-  libraries: ReadonlyMap<string, string>,
-) => {
-  const files = entries.map(({ name, folder, source }) => ({
-    path: `assets/${folder}/${name}.ashfox`,
-    source,
-  }));
-  const cfg = JSON.stringify({
-    format: ASHFOX_WORKSPACE_FORMAT,
-    version: ASHFOX_WORKSPACE_VERSION,
-    name: 'camera_test',
-    packages: [
-      {
-        name: 'assets',
-        root: 'assets',
-        manifest: {
-          format: 'ashfox-package',
-          version: 1,
-          dependencies: [],
-          modules: [],
-          entries: entries.map(({ name, folder }) => ({ name, path: `${folder}/${name}.ashfox` })),
-        },
-      },
-    ],
-    include: ['assets/**/*.ashfox'],
-    ignore: [],
-    build: { directory: 'dist/build' },
-    exports: [],
-  });
-  return compileRaw(cfg, files, libraries);
-};
 
 const testDirectoryCameras = () => {
   const structures = ['hall', 'shed'].map((name) => ({
@@ -387,23 +347,81 @@ countResolvers(() => {
   assert.notEqual(createCameraLookup()(files(original)), first);
 }, 3);
 
-const testAssetGlbs = async (): Promise<void> => {
-  const { cfg, files } = loadSlicedShowcaseWorkspace({
-    models: ['tideline_heron'],
-    structures: ['tidal_observatory'],
-  });
-  const libraries = loadStdLibsCached();
+const testWorldExposure = (body: string, libraries: ReadonlyMap<string, string>, ev: number) => {
+  const worlds = compileEntries(
+    [{ name: 'camera_probe', folder: 'worlds', source: world(body) }],
+    libraries,
+  );
+  assert.ok(worlds.ok, worlds.ok ? '' : JSON.stringify(worlds.diagnostics));
+  const product = worlds.products[0];
+  assert.ok(product?.kind === 'world');
+  const { cameraViews } = product.world;
+  assert.equal(product.world.look.exposureEv, ev);
+  assert.equal(cameraViews.camera.exposure.targetEv, ev);
+  assert.equal(cameraViews.previews[0]?.camera.exposure.targetEv, ev + 0.25);
+};
+
+const cameraWorkspace = loadSlicedShowcaseWorkspace({
+  models: ['tideline_heron'],
+  structures: ['tidal_observatory'],
+});
+const testAssetGlbs = async (preset: string, ev: number): Promise<void> => {
+  const look = `look { preset = ${preset}; }`;
+  const probe = 'preview camera_probe { camera { fov = 60; ev_compensation = 0.25; } }';
+  const libraries = new Map(loadStdLibsCached());
+  if (ev < 0)
+    libraries.set(
+      lookSpec,
+      libraries.get(lookSpec)!.replace('exposure_ev: ratio = 0.6;', 'exposure_ev: ratio = -0.6;'),
+    );
+  testWorldExposure(look + probe, libraries, ev);
+  const { cfg, files } = cameraWorkspace;
   const withPreview = files.map((file) => ({
     ...file,
     source: /(?:model tideline_heron|structure tidal_observatory)\s*\{/.test(file.source)
-      ? file.source.replace(
-          /\}\s*$/,
-          'preview camera_probe { camera = perspective; camera { fov = 60; } }\n}',
-        )
+      ? file.source.replace(/\}\s*$/, `${look}\n${probe}\n}`)
       : file.source,
   }));
   const compiled = countResolvers(() => compileDirectoryWorkspace(cfg, withPreview, libraries), 1);
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
+  const model = compiled.products.find((product) => product.kind === 'model');
+  const structure = compiled.products.find((product) => product.kind === 'structure');
+  assert.ok(model?.kind === 'model' && structure?.kind === 'structure');
+  assert.equal(model.camera.viewKind, 'model');
+  assert.equal(structure.camera.viewKind, 'structure');
+  for (const asset of [model, structure]) {
+    assert.equal(asset.look.exposureEv, ev);
+    assert.equal(asset.camera.exposure.exposureEv, ev);
+    assert.equal(asset.camera.exposure.targetEv, ev);
+    const previews = asset.declarations.previews;
+    assert.ok(previews.some((p) => p.name === 'camera_probe'));
+    for (const { name, resolvedCamera } of previews) {
+      assert.equal(resolvedCamera?.exposure.exposureEv, ev);
+      assert.equal(resolvedCamera?.exposure.targetEv, name === 'camera_probe' ? ev + 0.25 : ev);
+      if (name === 'camera_probe') assert.equal(resolvedCamera?.fov, 60);
+    }
+  }
+  const modelGlb = await compileModelGlbBytes(compiledModelToProjectDocument(model.model), {
+    camera: model.camera,
+    look: model.look,
+  });
+  const structureGlb = buildStructureGlbBytes(structure.structure, {
+    camera: structure.camera,
+    look: structure.look,
+  });
+  for (const [bytes, expected] of [
+    [modelGlb, model],
+    [structureGlb, structure],
+  ] as const) {
+    const parsed = parseGlbContainer<GltfDocument>(bytes);
+    assert.ok(parsed);
+    assert.deepEqual(readResolvedCamera(parsed.gltf.extras?.ashfox?.camera), expected.camera);
+    assert.deepEqual(parsed.gltf.extras?.ashfox?.look, expected.look);
+  }
+};
+const testCameraExposure = async () => {
+  const { cfg, files } = cameraWorkspace;
+  const libraries = loadStdLibsCached();
   const invalid = compileDirectoryWorkspace(
     cfg,
     files,
@@ -417,33 +435,11 @@ const testAssetGlbs = async (): Promise<void> => {
   );
   assert.equal(invalid.ok, false);
   assert.match(JSON.stringify(invalid), /maxCocPx/);
-  const model = compiled.products.find((product) => product.kind === 'model');
-  const structure = compiled.products.find((product) => product.kind === 'structure');
-  assert.ok(model?.kind === 'model' && structure?.kind === 'structure');
-  assert.equal(model.camera.viewKind, 'model');
-  assert.equal(structure.camera.viewKind, 'structure');
-  assert.equal(
-    model.declarations.previews.find((p) => p.name === 'camera_probe')?.resolvedCamera?.fov,
-    60,
-  );
-  assert.equal(
-    structure.declarations.previews.find((p) => p.name === 'camera_probe')?.resolvedCamera?.fov,
-    60,
-  );
-  const modelGlb = await compileModelGlbBytes(compiledModelToProjectDocument(model.model), {
-    camera: model.camera,
-  });
-  const structureGlb = buildStructureGlbBytes(structure.structure, { camera: structure.camera });
-  for (const [bytes, expected] of [
-    [modelGlb, model.camera],
-    [structureGlb, structure.camera],
-  ] as const) {
-    const parsed = parseGlbContainer<GltfDocument>(bytes);
-    assert.ok(parsed);
-    assert.deepEqual(readResolvedCamera(parsed.gltf.extras?.ashfox?.camera), expected);
-  }
+  await testAssetGlbs('moonlit_lantern', 0.6);
+  await testAssetGlbs('sunlit_voxel', 0);
+  await testAssetGlbs('moonlit_lantern', -0.6);
 };
-globalThis.__ashfoxEngineTestPromises?.push(testAssetGlbs());
+globalThis.__ashfoxEngineTestPromises?.push(testCameraExposure());
 
 {
   const parse = (source: string) =>

@@ -251,11 +251,11 @@ const pushModelProducts = (
     if (placement.failure) return placement.failure;
     const { parts, hooks, telemetry } = placement;
     const geometry = { kind: 'model', parts } as const;
-    const cameraViews = resolveCameraViews(cameraResolver, 'model', 0, result.previews, sourcePath);
     const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
+    const views = resolveCameraViews(cameraResolver, 'model', look, result.previews, sourcePath);
     const declarations = attachPreviewCameras(
       validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
-      cameraViews,
+      views,
     );
     output.products.push(
       sealModelProduct(
@@ -266,7 +266,7 @@ const pushModelProducts = (
           sourcePath,
           model,
           workspace,
-          camera: cameraViews.camera,
+          camera: views.camera,
           look,
           declarations,
           ...(hooks ? { hooks } : {}),

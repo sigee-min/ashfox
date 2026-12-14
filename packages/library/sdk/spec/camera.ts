@@ -39,10 +39,10 @@ export interface ResolvedCamera {
   readonly maxCocPx: number;
   readonly exposure: {
     readonly mode: CameraPresetFields['exposure_mode'];
-    /** Scene brightness bias in auto mode; intended EV in manual mode. */
+    /** Base EV from the selected look, before camera compensation. */
     readonly exposureEv: number;
     readonly evCompensation: number;
-    /** Auto: additive metering bias. Manual: fixed exposure EV. */
+    /** The compiler adds evCompensation once for auto metering bias or fixed manual EV. */
     readonly targetEv: number;
     readonly minEv: number;
     readonly maxEv: number;
