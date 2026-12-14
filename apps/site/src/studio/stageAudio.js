@@ -1,3 +1,4 @@
+import { variantPeaks } from './waveform.js';
 import { computeWaveformBars } from '@ashfox/internal-contracts';
 
 const formatClock = (seconds) => {
@@ -5,14 +6,6 @@ const formatClock = (seconds) => {
   const mins = Math.floor(safe / 60);
   const secs = Math.floor(safe % 60);
   return `${mins}:${String(secs).padStart(2, '0')}`;
-};
-
-const emptyPeaks = Object.freeze([]);
-
-/** Peaks for the variant actually playing; the build emits both arrays for alternate sounds. */
-export const variantPeaks = (entry, variant) => {
-  const peaks = variant === 'alternate' ? entry?.alternatePeaks : entry?.peaks;
-  return Array.isArray(peaks) ? peaks : emptyPeaks;
 };
 
 const queryAudioElements = (root) => {

@@ -1,7 +1,7 @@
 'use strict';
 
 // Shared registry of retired files, tokens and syntax for zeroLegacy.js and retiredTerms.mjs.
-const RETIRED_FILES = require('./retiredFiles');
+const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'ARMOR_PIECE_RIG_NAME',

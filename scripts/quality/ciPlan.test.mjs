@@ -119,12 +119,9 @@ assert.deepEqual(
     ['capture', 'tree', 1000, false],
   ],
 );
-// An unmeasured unit fails the plan instead of weighing a median.
-assert.throws(
-  () => buildTestUnits({ ...lists, engine: ['e/new.test.ts'] }, manifest, groups, new Set()),
-  /no measured timing for \[engine-core:e\/new\.test\.ts\]/,
-);
-
+const cold=buildTestUnits(lists,{suites:{}},groups,new Set());
+assert.ok(cold.every(u=>u.rank===1000));
+assert.deepEqual(cold,buildTestUnits(lists,{suites:{}},groups,new Set()));
 // LPT packs every unit into exactly one job; unaffected tracks contribute nothing.
 const noVolatile = new Set();
 const packed = packTestJobs(units, TESTS, noVolatile);

@@ -1,3 +1,4 @@
+import { discoveredIds } from './ciInventory.mjs';
 import { classifyStaticTasks } from './classifyCiChanges.mjs';
 import { CHECK_RECORDS, matrixFor, planDigest } from './ciContract.mjs';
 import { isStandard } from './ciTiers.mjs';
@@ -358,7 +359,7 @@ const traceFixture = (prHeadSha) => {
     cacheInputs: { 'node-nm': '^fixture$' },
     nightlyOnly: Object.keys(tiers.nightly).map(tierKey).sort(),
     selection: {
-      excluded: tiers.standard
+      excluded: discoveredIds().filter(isStandard)
         .map(tierKey)
         .filter((key) => !key.startsWith('engine:'))
         .sort(),

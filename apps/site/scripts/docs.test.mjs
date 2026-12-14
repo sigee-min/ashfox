@@ -7,7 +7,7 @@ import { setImmediate as afterEvents } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { escapeHtml } from '@ashfox/internal-contracts';
-import { loadDocumentation } from '../src/docs.mjs';
+import { loadDocumentation } from '../src/documentation.mjs';
 import { localeRegistry } from '../src/locales.mjs';
 
 const fixture = await mkdtemp(path.join(tmpdir(), 'ashfox-docs-'));

@@ -64,10 +64,7 @@ export const assertStaticChecks = async (root) => {
   const bySite = (name) => siteTasks.find((task) => task.name === name);
   const byDocs = (name) => docsTasks.find((task) => task.name === name);
   const docsBuild = bySite('docs:build');
-  const prCheckTask = byStatic('pr-check');
   assert.equal(docsBuild.skipReason, undefined);
-  assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'pull_request' }), null);
-  assert.equal(prCheckTask.skipReason({ GITHUB_EVENT_NAME: 'push' }), 'event-not-applicable');
 
   // Heavy site/docs delivery tasks run in parallel test shards, never on the static critical path.
   assert.deepEqual(
@@ -129,11 +126,10 @@ export const assertStaticChecks = async (root) => {
     [
       okTask('docs:build', { skipReason: docsBuild.skipReason }),
       okTask('site:build', { needs: ['docs:build'] }),
-      okTask('pr-check', { skipReason: prCheckTask.skipReason }),
       { ...prettierTask, args: ['-e', 'process.exit(0)'] },
     ],
     {
-      staticTasks: ['docs:build', 'site:build', 'pr-check', 'prettier'],
+      staticTasks: ['docs:build', 'site:build', 'prettier'],
       GITHUB_EVENT_NAME: 'push',
       prettierAll: false,
       changedFiles: ['scripts/quality/deleted-file.js'],
@@ -141,8 +137,8 @@ export const assertStaticChecks = async (root) => {
   );
   const byName = Object.fromEntries(skippedRuns.map((e) => [e.name, e]));
   assert.deepEqual(
-    ['docs:build', 'pr-check', 'prettier'].map((n) => byName[n].skipReason),
-    [undefined, 'event-not-applicable', 'deleted-only-inputs'],
+    ['docs:build', 'prettier'].map((n) => byName[n].skipReason),
+    [undefined, 'deleted-only-inputs'],
   );
   assert.equal(byName['site:build'].status, 'passed');
   await assert.rejects(

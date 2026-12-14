@@ -1,4 +1,4 @@
-import { PAGE_SIZE, pageCount } from '../gallery.js';
+import { PAGE_SIZE, pageCount } from '../pagination.js';
 import { collectGenres, filterCatalog, syncUrl } from '../state.js';
 import { renderGenreSelect, syncHeaderControls } from './header.js';
 

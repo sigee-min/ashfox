@@ -17,13 +17,16 @@ const require = createRequire(import.meta.url);
 const importRepo = (rel) => import(pathToFileURL(path.join(repoRoot, rel)).href);
 
 const { createViewerMounts } = await importRepo('scripts/landing/viewer/mounts.js');
-const { buildCliSnippet, buildUseSnippets, catalogFilePath } = await importRepo(
+const { buildUseSnippets } = await importRepo(
   'apps/site/src/studio/snippets.js',
 );
-const { variantPeaks } = await importRepo('apps/site/src/studio/stageAudio.js');
-const { computeStage2dLayout, initStage2d } = await importRepo('apps/site/src/studio/stage2d.js');
-const { isCodePaneScrollKey, is3dDomain } = await importRepo('apps/site/src/studio/state.js');
-const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/gallery.js');
+const {buildCliSnippet,catalogFilePath}=await importRepo('apps/site/src/studio/artifactPaths.js');
+const { variantPeaks } = await importRepo('apps/site/src/studio/waveform.js');
+const {computeStage2dLayout}=await importRepo('apps/site/src/studio/spriteLayout.js');
+const { initStage2d } = await importRepo('apps/site/src/studio/stage2d.js');
+const {isCodePaneScrollKey}=await importRepo('apps/site/src/studio/scrollKeys.js');
+const { is3dDomain } = await importRepo('apps/site/src/studio/state.js');
+const { PAGE_SIZE, pageCount, pageWindow } = await importRepo('apps/site/src/studio/pagination.js');
 const { highlightAshfox } = await importRepo('apps/site/src/studio/highlight.js');
 const {
   ASHFOX_LANGUAGE_KEYWORDS,

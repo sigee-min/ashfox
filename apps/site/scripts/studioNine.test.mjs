@@ -5,9 +5,10 @@ import { buildUseSnippets } from '../src/studio/snippets.js';
 import { initStage } from '../src/studio/stage.js';
 import {
   clampNineSliceAxis,
-  initStage2d,
+
   NINE_SLICE_PREVIEW_BOUNDS,
-} from '../src/studio/stage2d.js';
+} from '../src/studio/spriteLayout.js';
+import {initStage2d} from '../src/studio/stage2d.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
 
 const stage = { dataset: {} };

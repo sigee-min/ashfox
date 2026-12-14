@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localeRegistry } from '../src/locales.mjs';
-import { PAGE_SIZE } from '../src/studio/gallery.js';
+import { PAGE_SIZE } from '../src/studio/pagination.js';
 import { renderAssetsPage } from '../src/templates/assets.mjs';
 import { renderLandingPage } from '../src/templates/landing.mjs';
 

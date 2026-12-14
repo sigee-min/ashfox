@@ -9,7 +9,7 @@ const {
   analyzeProgramUnusedExports,
   buildScriptIndex,
   exportKey,
-  isDeclarationFile,
+  isDeclarationFile,isTestPath,
   normalizePath,
   publicExportGraphFromProgram,
   scriptConsumes,
@@ -155,23 +155,23 @@ const inspectUnusedExports = ({
   if (productionOutput === undefined) return findings;
   const reported = new Set(entries.map(exportKey));
   const testOnly = parseTsPrune(productionOutput)
-    .filter((entry) => !entry.usedInModule && !reported.has(exportKey(entry)) && isOwned(entry))
+    .filter((entry) => !reported.has(exportKey(entry)) && isOwned(entry))
     .filter((entry) => !isDeclarationFile(entry.file) && !scriptConsumes(scriptIndex, entry))
     .map((entry) => ({ ...entry, kind: 'test-only' }));
   return [...findings, ...testOnly];
 };
 
-const repositoryScripts = () => {
+const repositoryScripts = (root=repoRoot) => {
   const run = spawnSync('git', ['ls-files', '-z', '--', '*.js', '*.mjs', '*.cjs'], {
-    cwd: repoRoot,
+    cwd: root,
     encoding: 'utf8',
   });
   if (run.status !== 0) throw new Error('deadcode gate failed to list repository scripts');
   return run.stdout
     .split('\0')
-    .filter(file => !file.includes('/tests/') && !file.includes('.test.'))
+    .filter(file => !isTestPath(file))
     .filter(Boolean)
-    .map((file) => path.join(repoRoot, file))
+    .map((file) => path.join(root, file))
     .filter((file) => fs.existsSync(file))
     .map((file) => fs.readFileSync(file, 'utf8'));
 };
@@ -257,7 +257,7 @@ if (require.main === module) {
 module.exports = {
   analyzeProgramUnusedExports: (opts) =>
     analyzeProgramUnusedExports({ baseRoot: repoRoot, ...opts }),
-  inspectUnusedExports,
+  inspectUnusedExports,repositoryScripts,
   orphanDeclarationFiles,
   packageExportEntries,
   publicExportGraph,

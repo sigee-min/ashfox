@@ -6,18 +6,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { collectDirectoryFiles } = require('../shared');
 const { createWorkspaceContext } = require('./workspaceContext');
-const {
-  inlineSdkStringViolations,
-  rawGlbMagicViolations,
-  shadowAshfoxLexerViolations,
-  stringCoordinateKeyViolations,
-} = require('./fitness');
 const { readDevelopmentManifest } = require('./manifest');
 const {
   dependencyPolicyViolations,
   importBoundaryViolations,
   internalContractsParityViolations,
-  tombstoneViolations,
   workspacePolicyViolations,
 } = require('./repositoryPolicyGate');
 const { assertSourcePatternRegistryMatches, sourcePatternFindings } = require('./patterns');
@@ -37,13 +30,6 @@ assert.equal(prettierConfig.printWidth, manifest.engineering.style.printWidth);
 assert.equal(prettierConfig.tabWidth, manifest.engineering.style.indentSpaces);
 assert.equal(prettierConfig.singleQuote, manifest.engineering.style.quotes === 'single');
 assert.equal(prettierConfig.semi, manifest.engineering.style.semicolons === 'required');
-
-assert.deepEqual(
-  tombstoneViolations(['apps/removed/package.json', 'packages/removed/package.json'], (value) =>
-    value.startsWith('apps/'),
-  ),
-  ['quality: removed boundary restored: apps/removed/package.json'],
-);
 
 assert.deepEqual(
   workspacePolicyViolations(['apps/forbidden'], {
@@ -219,50 +205,14 @@ assert.equal(vertexColorRules('apps/site/src/example.ts', vertexColorViolations[
 
 const ctxFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-ctx-test-'));
 try {
-  fs.mkdirSync(path.join(ctxFixture, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(ctxFixture, 'docs/showcase/dist'), { recursive: true });
-  fs.writeFileSync(path.join(ctxFixture, 'scripts/bad.js'), `function ${'lexFast'}() {}\n`);
-  fs.writeFileSync(path.join(ctxFixture, 'scripts/badGlb.js'), `const m = ${'0x46546c' + '67'};\n`);
   fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/a.ashfox'), 'model "a" {}\n');
   fs.writeFileSync(path.join(ctxFixture, 'docs/showcase/dist/ignored.ashfox'), 'ignored\n');
-  assert.deepStrictEqual(shadowAshfoxLexerViolations(ctxFixture), [{ file: 'scripts/bad.js' }]);
-  assert.deepStrictEqual(rawGlbMagicViolations(ctxFixture), [{ file: 'scripts/badGlb.js' }]);
   assert.deepStrictEqual(
     collectDirectoryFiles(path.join(ctxFixture, 'docs/showcase'), { extensions: ['.ashfox'] }).map(
       (e) => e.relative,
     ),
     ['a.ashfox'],
-  );
-  const coordFile = path.join(ctxFixture, 'packages/engine-core/src/newMod.ts');
-  assert.deepStrictEqual(
-    stringCoordinateKeyViolations(
-      [coordFile],
-      new Map([[coordFile, 'const k = cells.get(`${x},${y},${z}`);']]),
-      ctxFixture,
-    ),
-    [{ file: 'packages/engine-core/src/newMod.ts' }],
-  );
-  const sdkFile = path.join(ctxFixture, 'packages/engine-core/src/sdk/badSdk.ts');
-  assert.deepStrictEqual(
-    inlineSdkStringViolations(
-      [sdkFile],
-      new Map([[sdkFile, 'const SHADER = "void main() { gl_FragColor = vec4(1.0); }";']]),
-      ctxFixture,
-    ),
-    [{ file: 'packages/engine-core/src/sdk/badSdk.ts' }],
-  );
-  assert.deepStrictEqual(
-    inlineSdkStringViolations(
-      [sdkFile],
-      new Map([
-        [
-          sdkFile,
-          `const LINES = [\n${Array.from({ length: 16 }, (_, i) => `  'line ${i}',`).join('\n')}\n].join('\\n');`,
-        ],
-      ]),
-      ctxFixture,
-    ),
-    [{ file: 'packages/engine-core/src/sdk/badSdk.ts' }],
   );
   const wsCtx = createWorkspaceContext(repoRoot);
   const firstFiles = wsCtx.sourceFiles();

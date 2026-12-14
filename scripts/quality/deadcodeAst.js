@@ -8,7 +8,7 @@ const normalizePath = (value) => value.replace(/\\/g, '/').replace(/^\.\//, '');
 const exportKey = ({ file, symbol }) => `${file}:${symbol}`;
 const isDeclarationFile = (file) => file.endsWith('.d.ts');
 const isTestPath = (file) =>
-  file.startsWith('tests/') || file.includes('/tests/') || file.includes('.test.');
+  file.endsWith('Test.mjs') || file.startsWith('tests/') || file.includes('/tests/') || file.includes('.test.');
 const scriptModuleKey = (file) =>
   file.replace(/^(packages|apps)\//, '').replace(/\.(d\.)?tsx?$/, '');
 
@@ -402,7 +402,7 @@ const transitiveUnreachableFromProgram = (opts) =>
     },
   });
 
-module.exports = {
+module.exports = {isTestPath,
   analyzeProgramUnusedExports,
   buildScriptIndex,
   exportKey,

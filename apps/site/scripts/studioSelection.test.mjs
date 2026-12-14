@@ -9,7 +9,8 @@ import {
 } from '../src/studio/app/controller.js';
 import { queryStudioElements } from '../src/studio/app/header.js';
 import { bindStudioEvents } from '../src/studio/app/shortcuts.js';
-import { initGallery, PAGE_SIZE } from '../src/studio/gallery.js';
+import {PAGE_SIZE} from '../src/studio/pagination.js';
+import { initGallery } from '../src/studio/gallery.js';
 import { initStage } from '../src/studio/stage.js';
 import { buildCatalogIndex, readInitialState } from '../src/studio/state.js';
 

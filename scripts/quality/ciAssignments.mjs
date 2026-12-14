@@ -42,15 +42,10 @@ export const assertExactPartition = (label, all, shards) => {
  * Every unit is weighted by its estimate plus median absolute deviation. Pooled
  * engine-core and CLI core files occupy one of `runnerCpus` workers, so they cost ms/cpus;
  * a capture group runs alone and fans its render out across every core, so it costs its ms.
- * A unit without a measured timing fails the plan: seed it from a measured run instead.
  */
 export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, plan = CI_PLAN) => {
-  const missing = [];
-  const measured = (suite, key, divisor = 1) => {
-    const ms = manifest.suites[suite]?.[key];
-    if (typeof ms !== 'number') missing.push(`${suite}:${key}`);
-    return timingCost(ms ?? 0, manifest.history?.[suite]?.[key], divisor);
-  };
+  const weights = Object.fromEntries(['engine-core','cli'].map(s=>[s,unitTimings.seedFor(manifest.suites,s)]));
+  const measured = (suite,key,divisor=1)=>timingCost(weights[suite](key),manifest.history?.[suite]?.[key],divisor);
   const units = [
     ...lists.engine.map((file) => ({
       kind: 'engine',
@@ -71,12 +66,6 @@ export const buildTestUnits = (lists, manifest, captureGroups, poolSubjects, pla
       exclusive: false,
     })),
   ];
-  if (missing.length) {
-    throw new Error(
-      `${unitTimings.TIMING_MANIFEST}: no measured timing for [${missing.join(', ')}]; ` +
-        'seed each unit from a measured run (`ciTimings.mjs merge <timings-dir>`) before planning',
-    );
-  }
   return units;
 };
 

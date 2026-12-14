@@ -1,3 +1,4 @@
+import { buildCliSnippet,catalogFilePath } from './artifactPaths.js';
 import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { readNineSliceInsets } from './stage2d.js';
 
@@ -8,23 +9,6 @@ export const buildAgentPrompt = (entry, lang, agentGuideUrl) => {
   return lang === 'ko'
     ? `${agentGuideUrl} 를 읽고 ${sourceUrl} 예제를 참고해 비슷한 에셋을 만들어 줘.`
     : `Read ${agentGuideUrl} and use ${sourceUrl} as reference to build a matching ${entry.domain} asset.`;
-};
-
-/** CLI lines mirror the CLI argument contract: one source positional plus --json. */
-export const buildCliSnippet = (entry) =>
-  `npx --no-install ashfox check ${entry.sourcePath} --json\nnpx --no-install ashfox build ${entry.sourcePath} --json`;
-
-/**
- * Path of the downloaded artifact relative to the catalog root. The Download button serves
- * `outputHref`, so engine snippets name exactly that file (worlds keep their chunk folder).
- */
-export const catalogFilePath = (entry) => {
-  const pathname = String(entry.outputHref || '').split(/[?#]/u)[0];
-  const prefix = '/media/catalog/';
-  if (!pathname.startsWith(prefix)) {
-    throw new Error(`Catalog entry ${entry.id} has no /media/catalog/ output: ${pathname}`);
-  }
-  return pathname.slice(prefix.length);
 };
 
 const fileStem = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/u, '');

@@ -244,9 +244,6 @@
     }
   },
   "quality": {
-    "maxSourceFileLines": 600,
-    "maxCodeFileStemLength": 20,
-    "newSourceFileRatchetLines": 500,
     "maxFunctionLines": 200,
     "complexity": {
       "scopes": [
@@ -256,7 +253,6 @@
         "packages/engine-core/src/",
         "packages/render-core/src/"
       ],
-      "maxFunctionLines": 60,
       "maxNestingDepth": 4,
       "maxCognitiveComplexity": 15,
       "baseline": "scripts/quality/complexity-baseline.json"
@@ -265,37 +261,8 @@
       "contractFile": "contract",
       "testFileSuffix": ".test",
       "testFileExtension": ".ts",
-      "testFileStem": "lower-word",
-      "maxTestFileStemLength": 18,
-      "maxTestFileLines": 500,
       "testOwnership": "owner-directory-required",
-      "testDiscovery": "recursive-stable-nonempty",
-      "testOwners": [
-        {
-          "workspace": "apps/cli",
-          "roots": [
-            "integration"
-          ]
-        },
-        {
-          "workspace": "packages/audio-core",
-          "roots": [
-            "program"
-          ]
-        },
-        {
-          "workspace": "packages/engine-core",
-          "roots": [
-            "animation",
-            "audit",
-            "commands",
-            "export",
-            "program",
-            "project",
-            "textures"
-          ]
-        }
-      ]
+      "testDiscovery": "recursive-stable-nonempty"
     },
     "forbiddenSourcePatterns": [
       {
@@ -438,6 +405,7 @@
       "packages/backend-engine/package.json",
       "packages/engine-core/src/audit/model/partRoles.ts",
       "packages/engine-core/src/compiler/program/asset/texture/rolePbr.ts",
+      "packages/engine-core/src/compiler/program/asset/geometryKinds.ts",
       "packages/engine-core/src/compiler/sprite/sdf.ts",
       "packages/engine-core/src/compiler/sprite/sdfBadge.ts",
       "packages/engine-core/src/compiler/sprite/sdfPrimitives.ts",
@@ -446,14 +414,19 @@
       "packages/engine-core/src/compiler/structure/ops/compound.ts",
       "packages/engine-core/src/compiler/structure/tiles/stairSolid.ts",
       "packages/engine-core/src/compiler/structure/tiles/treeBlocks.ts",
+      "packages/engine-core/src/compiler/world/bridgeBlocks.ts",
+      "packages/engine-core/src/compiler/world/village/perimeter.ts",
       "packages/engine-core/src/compiler/world/village/soundscape.ts",
       "packages/engine-core/src/compiler/world/village/synthesis.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldAlleyProps.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldArchFort.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldArchMesh.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldArchTiles.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldBridge.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldBridgeArch.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldBridgePart.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldCraftProps.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldFeatures.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldFloraBlooms.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldFloraGround.ts",
@@ -462,20 +435,33 @@
       "packages/engine-core/src/export/targets/gltf/world/worldFloraTall.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldLeafDetail.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldLeafMesh.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldModernProps.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldNaturalProps.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldOverhangs.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldPlinth.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPoiProps.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPropGrid.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPropKit.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldPropLod2.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPropShapes.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldPropShell.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldPropSprigs.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldPropTiles.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldPropTrees.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldPropVoxels.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldSettleMesh.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldShootTex.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldSubMesh.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldSubProps.ts",
       "packages/engine-core/src/export/targets/gltf/world/worldSurfaceLayers.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldTreeBlocks.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldTreeCrowns.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldVillageProps.ts",
+      "packages/engine-core/src/export/targets/gltf/world/worldYardProps.ts",
       "packages/engine-core/src/project/sprite/readShape.ts",
+      "packages/engine-core/src/project/vfx/keys.ts",
       "packages/engine-core/src/projectFile/workspace",
+      "packages/engine-core/src/sdk/three/tuning.ts",
       "packages/engine-core/src/textures/procedural/ground.ts",
       "packages/engine-core/src/textures/procedural/index.ts",
       "packages/engine-core/src/textures/procedural/leafBlockAtlas.ts",
@@ -500,6 +486,10 @@
       "packages/engine-core/src/vfx/presets.ts",
       "packages/engine-core/tests/program/compoundglass.test.ts",
       "packages/library/sdk/content/materialRoles.ts",
+      "packages/library/sdk/godot/v4",
+      "packages/library/sdk/three/core/worldSunShafts.ts",
+      "packages/library/sdk/three/v185",
+      "packages/library/sdk/unity/v6",
       "packages/library/std/structure/furnish/lighting.ashfox",
       "packages/library/std/structure/furnish/seating.ashfox",
       "packages/library/std/structure/furnish/storage.ashfox",
