@@ -485,6 +485,8 @@ const published = await loadAllDocumentation(
   fileURLToPath(new URL('../../../docs/', import.meta.url)),
 );
 for (const document of published) {
+  if (document.originalRoute === '/docs/guides/vfx/')
+    assert.ok(document.description.includes('KHR_materials_unlit'), document.route);
   assertStudioCallout(document, expectedPublishedDomains.get(document.originalRoute));
 }
 for (const route of expectedPublishedDomains.keys()) {
