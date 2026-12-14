@@ -46,7 +46,7 @@ for (const n of [1, 2, 4, 6]) {
   const seats = Array.from(
     { length: n },
     (_, i) =>
-      `place seat_${i} {asset=seats.OakChair;at=(${6 + (i % 3)},1,${i < 3 ? 6 : 8});facing=${i < 3 ? 'south' : 'north'};}`,
+      `place seat_${i} {asset=seats.OakChair;at=(${4 + 2 * (i % 3)},1,${i < 3 ? 6 : 8});facing=${i < 3 ? 'south' : 'north'};}`,
   );
   const build = () =>
     compileFurnishedRoom(
@@ -63,6 +63,6 @@ for (const n of [1, 2, 4, 6]) {
   for (const h of hooks) {
     const i = Number(h.prop_id.slice(5));
     assert.equal(h.facing, i < 3 ? 'south' : 'north');
-    assert.deepEqual(h.position, [6.5 + (i % 3), 1.5, i < 3 ? 6.5 : 8.5]);
+    assert.deepEqual(h.position, [4.5 + 2 * (i % 3), 1.5, i < 3 ? 6.5 : 8.5]);
   }
 }

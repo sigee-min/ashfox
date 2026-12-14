@@ -242,8 +242,9 @@ const testStairRailOccupancy = (): void => {
 
 const testCraftPropsVignettesAndActivities = (): void => {
   const { mount, cubes } = furnitureFixture('oak_bench', 'south', 90);
-  assert.equal(mount.rotation_y_deg, 90);
-  assert.deepEqual(cubes.map((c) => c.name.split('.').at(-1)).sort(), [
+  // The prefab resolver folds a quarter turn into the cardinal facing.
+  assert.deepEqual([mount.facing, mount.rotation_y_deg, mount.at_16], ['west', 0, [72, 16, 80]]);
+  assert.deepEqual(cubes.map((c) => c.name.split('/').at(-1)).sort(), [
     'east',
     'front',
     'rear',

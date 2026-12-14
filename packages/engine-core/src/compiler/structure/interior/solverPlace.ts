@@ -130,7 +130,7 @@ const criticalPenalty = (
   includeInferred: boolean,
 ): number => {
   const span = propSpanY(spec);
-  if (spec.profile && spec.mount_on !== 'ceiling')
+  if (spec.profile?.access.length && spec.mount_on !== 'ceiling')
     return profilePenalty(spec, coords, occupied, reservedFront, structure, includeInferred);
   let pen = hasAdjacentOpenCell(x, z, bounds, occupied, structure, span) ? 0 : 25;
   for (const [cx, cz] of coords) {

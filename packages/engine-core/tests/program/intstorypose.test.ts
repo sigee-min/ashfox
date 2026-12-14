@@ -108,7 +108,8 @@ const testAllFourCardinalPosesAndFixedAnchorDelta = (): void => {
     },
     {
       name: 'south_wall_north',
-      at: [4, 1, 9],
+      // Keep the full bar clear of the door approach at x=5.
+      at: [2, 1, 9],
       initialFacing: 'south',
       expectedFacing: 'north',
       expectShift: [0, 0],

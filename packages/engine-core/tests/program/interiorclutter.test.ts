@@ -71,6 +71,7 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
   const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks, 'timber_room');
   const audit = evaluateInteriorAudit({
     room: solved.resolved_room,
+    mounts: solved.custom_mounts,
     ir,
     circulation: solved.circulation,
     solids: solidsOf(solved.resolved_room),

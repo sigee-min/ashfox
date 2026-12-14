@@ -141,8 +141,7 @@ const scoreAnchoredFacing = (
     score -= 400;
   }
   const access = evaluateStationAccess(spec, fp.rect, effFacing, open);
-  if (access.pairedSeat) score += 60;
-  return score + (access.mode === 'front_open' ? 80 : access.accessible ? 30 : -400);
+  return score + (access.accessible ? 80 : -400);
 };
 
 const scoreCandidateFacing = (
@@ -154,17 +153,14 @@ const scoreCandidateFacing = (
   if (isSeat(spec)) return scoreSeatFacing(spec, fp, env, index);
   if (spec.profile?.access.length === 1 && spec.profile.access[0] === 'north')
     return scoreAnchoredFacing(spec, fp, env, index, 120);
-  if (spec.profile) {
-    const open = openPredicate(env, spec, index);
-    const blocked = blockedAccessSides(
-      spec,
-      fp.rect,
-      open,
-      effectiveFacingFor(fp.facing, spec.rotation_deg),
-    );
-    return (fp.facing === spec.facing ? 4 : 0) - 400 * blocked;
-  }
-  return fp.facing === spec.facing ? 4 : 0;
+  const open = openPredicate(env, spec, index);
+  const blocked = blockedAccessSides(
+    spec,
+    fp.rect,
+    open,
+    effectiveFacingFor(fp.facing, spec.rotation_deg),
+  );
+  return (fp.facing === spec.facing ? 4 : 0) - 400 * blocked;
 };
 
 const buildFacingEnv = (
@@ -200,6 +196,7 @@ export const createFacingScorer = (
   let env: FacingSolveEnv | undefined;
   return {
     score(spec: InteriorPropSpec, pose: InteriorPropSpec): number {
+      if (!isSeat(spec) && !spec.profile?.access.length) return pose.facing === spec.facing ? 4 : 0;
       env ??= buildFacingEnv(room, props, structure);
       const fp = {
         facing: pose.facing,

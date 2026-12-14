@@ -1,3 +1,4 @@
+import type { InteriorPropAst } from '../../../project/structure/interiorDef';
 import { fnv1a32 } from '@ashfox/internal-contracts';
 import { modelMask } from './modelPlacement';
 import type { AssetProfile } from '../../assets/contract';
@@ -14,19 +15,36 @@ export const matchingPlacements = (props: readonly InteriorPropSpec[], query: Ta
   return props.filter((prop) => prop.profile && match(prop.profile.tags)).length;
 };
 // Only the declaring unit's imports and their public asset_ref exports are visible.
-const assetScope = (state: EvalState, owner: string) => {
+const assetScope = (state: EvalState, owner: string, room: StructureRoomMeta) => {
   const keys = new Map<string, string>();
   for (const { alias, path } of state.units.get(owner)!.imports) {
     const direct = qualifyCustomAssetKey(owner, alias);
-    if (state.catalog.profiles?.has(direct)) keys.set(alias, direct);
-    else {
-      const target = state.relative(owner, path);
-      for (const [name, record] of Object.entries(state.units.get(target)?.records ?? {}))
-        if (record.schema === 'asset_ref')
-          keys.set(alias + '.' + name, qualifyCustomAssetKey(target, record.value.source));
+    if (state.catalog.profiles?.has(direct)) {
+      keys.set(alias, direct);
+      continue;
     }
+    const target = state.relative(owner, path);
+    for (const [name, record] of Object.entries(state.units.get(target)?.records ?? {}))
+      if (record.schema === 'asset_ref')
+        keys.set(alias + '.' + name, qualifyCustomAssetKey(target, record.value.source));
   }
-  return keys;
+  const selected = new Map<string, string>();
+  const keyFor = (spec: Pick<InteriorPropSpec, 'id' | 'query' | 'scatter' | 'model'>) => {
+    if (!spec.query) return keys.get(spec.model ?? '');
+    const key =
+      selected.get(spec.id) ??
+      chooseModel(
+        state,
+        owner,
+        spec.query,
+        room.name + '.' + spec.id,
+        Boolean(spec.scatter),
+        keys,
+      )!;
+    selected.set(spec.id, key);
+    return key;
+  };
+  return { keys, keyFor };
 };
 
 const chooseModel = (
@@ -55,40 +73,40 @@ const chooseModel = (
   return selected.get(picked.asset.id)!;
 };
 
-export const bindPlacements = (
+const placementSize = ({ bounds: { min, max } }: AssetProfile) =>
+  [Math.max(1, Math.ceil(max[0] - min[0])), Math.max(1, Math.ceil(max[2] - min[2]))] as const;
+
+export const placementResolver = (
   state: EvalState,
   owner: string,
   room: StructureRoomMeta,
-  { props: specs = [], openings }: InteriorRoomInput,
   frame: FrameTransform,
 ) => {
-  const keys = assetScope(state, owner);
+  const { keys, keyFor } = assetScope(state, owner, room);
   const profiles = new Map<string, AssetProfile>();
-  if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_STRUCTURE_OPS)
-    return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
+  const measure = (ast: InteriorPropAst) => {
+    const key = keyFor(ast);
+    const profile = key && state.catalog.profiles?.get(key);
+    return profile ? { ...ast, size: placementSize(profile) } : ast;
+  };
   const bind = (spec: InteriorPropSpec) => {
     if (spec.model) state.usedImports.get(owner)?.add(spec.model.split('.')[0]!);
-    const key = spec.query
-      ? chooseModel(
-          state,
-          owner,
-          spec.query,
-          room.name + '.' + spec.id,
-          Boolean(spec.scatter),
-          keys,
-        )
-      : keys.get(spec.model ?? '');
-    return frameModel(bindPlacement(state, owner, spec, key, profiles, room.to[1]), frame);
+    return frameModel(bindPlacement(state, owner, spec, keyFor(spec), profiles, room.to[1]), frame);
   };
-  const placements = specs.flatMap((input) =>
-    input.scatter
-      ? Array.from({ length: input.scatter.count }, (_, index) =>
-          bind({ ...input, id: input.id + ':' + index }),
-        )
-      : bind(input),
-  );
-  fillSlots(state, owner, room, placements, keys, profiles);
-  return expandGroups(placements, openings, state, owner, bind, frame.mirrorX);
+  const resolve = ({ props: specs = [], openings }: InteriorRoomInput) => {
+    if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_STRUCTURE_OPS)
+      return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
+    const placements = specs.flatMap((input) =>
+      input.scatter
+        ? Array.from({ length: input.scatter.count }, (_, index) =>
+            bind({ ...input, id: input.id + ':' + index }),
+          )
+        : bind(input),
+    );
+    fillSlots(state, owner, room, placements, keys, profiles);
+    return expandGroups(placements, openings, state, owner, bind, frame.mirrorX);
+  };
+  return { measure, resolve };
 };
 
 // The prefab frame transforms the authored cell before asset resolution. Once
@@ -98,7 +116,7 @@ const frameModel = (spec: InteriorPropSpec, frame: FrameTransform): InteriorProp
   const { rotation_deg, ...rest } = spec;
   const facing = effectivePropFacing(spec);
   const placement = rotation_deg === undefined ? spec : { ...rest, facing };
-  if (!spec.at_explicit || (!frame.rotate && !frame.mirrorX)) return placement;
+  if (spec.group_id || !spec.at_explicit || (!frame.rotate && !frame.mirrorX)) return placement;
   const [dx, , dz] = applyLinear([1, 0, 1], frame);
   const [w, d] = projectedSize(spec, facing);
   const [x, y, z] = spec.at;
@@ -273,10 +291,7 @@ const placeModel = (
       spec.id + ' requires a support surface',
     );
   const { min, max } = profile.bounds;
-  const size = [
-    Math.max(1, Math.ceil(max[0] - min[0])),
-    Math.max(1, Math.ceil(max[2] - min[2])),
-  ] as const;
+  const size = placementSize(profile);
   const mount_on =
     profile.mount === 'wall' || profile.mount === 'ceiling' ? profile.mount : spec.mount_on;
   const at =

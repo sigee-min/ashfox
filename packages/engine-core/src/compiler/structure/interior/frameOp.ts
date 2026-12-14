@@ -342,6 +342,7 @@ const planWallLineProp = (
   };
 };
 
+type Measure = (ast: InteriorPropAst) => InteriorPropAst;
 const frameWallLineAnchor = (
   g: InteriorGroupAst,
   anchor: InteriorAnchor,
@@ -350,6 +351,7 @@ const frameWallLineAnchor = (
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
   propIds: ReadonlySet<string>,
+  measure: Measure,
 ): FramedWallLineAnchor => {
   const suffix = g.on.length > 1 ? `@${anchor}_${aIdx}` : '';
   const groupId = `${g.id}${suffix}`;
@@ -362,7 +364,7 @@ const frameWallLineAnchor = (
       items.push(xformFixture(sub, f, room, anchor));
       continue;
     }
-    const { ast, advance } = planWallLineProp(sub.spec, localRoom, anchor, cursor);
+    const { ast, advance } = planWallLineProp(measure(sub.spec), localRoom, anchor, cursor);
     cursor += advance;
     const spec = convertPropAst(
       xformPropAst(ast, f, anchor),
@@ -383,10 +385,11 @@ const frameWallLineGroup = (
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
+  measure: Measure,
 ): FramedWallLineAnchor[] => {
   const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
   return g.on.map((anchor, aIdx) =>
-    frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds),
+    frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds, measure),
   );
 };
 
@@ -395,13 +398,14 @@ export const transformInteriorOpByFrame = (
   op: InteriorRoomOp,
   f: FrameTransform,
   room: StructureRoomMeta,
+  measure: Measure = (ast) => ast,
 ): FramedInteriorRoomOp => {
   const { op: _kind, dna: authoredDna, ...roomOp } = op;
   const dna = parseClosedStyleDna(authoredDna ?? { arch: 'rustic' });
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));
-  const groups = op.groups.flatMap((g) => frameWallLineGroup(g, f, room, localRoom));
+  const groups = op.groups.flatMap((g) => frameWallLineGroup(g, f, room, localRoom, measure));
   if (identity) return { ...roomOp, dna, volumes, groups };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir

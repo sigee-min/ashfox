@@ -55,11 +55,7 @@ structure yaw_col {
     room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        dining_set t_rot { at = (4, 1, 4); facing = north; rotation_deg = 90; seats = 2; }
-        table cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
-        chair c_rot { at = (2, 1, 2); facing = north; rotation_deg = 90; }
         place m_east { asset = lamp; at = (1, 1, 7); facing = east; }
-        wall_line { on = [north, south]; chair wl_c {} }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -138,29 +134,59 @@ const testYawCollisionAndDrapery = (): void => {
       e.message.includes('yaw.ashfox#lamp'),
   );
   const model = compileTestModels(['wall_lantern']).get('wall_lantern')!.model;
-  const yaw = compileOne('yaw.ashfox', YAW_COLLISION_SRC, { 'yaw.ashfox#lamp': model });
-  assert.equal(yaw.bakedMesh.instances.length, 1);
+  const mounted = compileOne('yaw.ashfox', YAW_COLLISION_SRC, { 'yaw.ashfox#lamp': model });
+  assert.equal(mounted.bakedMesh.instances.length, 1);
+  // The lantern spans -2.5..3.5 units on local Z, half a unit off its pivot.
+  assert.deepEqual(mounted.grid.interiors![0]!.custom_mounts[0]?.at_16, [24.5, 16, 120]);
+  const source = YAW_COLLISION_SRC.replace(
+    'import "./wall_lantern.ashfox" as lamp;',
+    'import "std/asset/furniture/oak_chair" as chair; import "std/asset/furniture/side_table" as desk;',
+  ).replace(
+    'place m_east { asset = lamp; at = (1, 1, 7); facing = east; }',
+    `
+      place subject { asset=chair; at=(4,1,4); facing=north; rotation_deg=90; }
+      place second { asset=chair; at=(6,1,3); facing=south; rotation_deg=90; }
+      place cab_hit { asset=desk; at=(6,1,3); facing=south; }
+      wall_line { on = [north, south]; place wl_c {asset=chair;} }
+  `,
+  );
+  const yaw = compileFurnishedRoom('yaw_col', source);
   const yawRoom = yaw.grid.interiors![0]!;
   assert.equal(new Set(yawRoom.ir.boxes.map((b) => b.id)).size, yawRoom.ir.boxes.length);
-  const hk = (id: string) => yawRoom.playable_meta.hooks.find((h) => h.id === id)!;
-  const cabPos = hk('cab_hit:station').position;
-  assert.equal(Math.floor(cabPos[0]) === 5 && Math.floor(cabPos[2]) === 3, false);
-  const [c0, cRot] = [hk('t_rot:chair_0:sit'), hk('c_rot:sit')];
-  assert.deepEqual(
-    [c0.position, c0.kind === 'sit' ? c0.facing : '', cRot.kind === 'sit' ? cRot.facing : ''],
-    [[6.5, 1, 3.5], 'west', 'east'],
-  );
-  const clrHit = yawRoom.ir.clear_path_cells.some((c) => (c[0] === 5 || c[0] === 6) && c[2] === 3);
-  // The lantern spans -2.5..3.5 units on local Z. Facing east places
-  // its center half a unit west of the pivot, at the cell center.
-  assert.deepEqual([yawRoom.custom_mounts[0]?.at_16, clrHit], [[24.5, 16, 120], false]);
+  const instances = yaw.bakedMesh.instances;
+  assert.equal(instances.length, 5);
+  const key = yawRoom.custom_mounts.find((m) => m.id === 'subject')!.asset_alias;
+  assert.equal(instances.filter((m) => m.assetKey === key).length, 4);
+  assert.equal(new Set(instances.map((m) => m.assetKey)).size, 2);
+  const seats = yawRoom.playable_meta.hooks.filter((h) => h.kind === 'sit');
+  assert.equal(seats.length, 4);
+  assert.equal(new Set(seats.map((h) => h.id)).size, 4);
+  for (const [id, position, facing] of [
+    ['subject', [4.5, 1.5, 4.5], 'east'],
+    ['second', [6.5, 1.5, 3.5], 'west'],
+  ] as const) {
+    const hook = seats.find((h) => h.id === 'r:' + id + ':seat_0')!;
+    assert.deepEqual([hook.position, hook.facing], [position, facing]);
+    assert.deepEqual(yawRoom.custom_mounts.find((m) => m.id === id)!.at_16, [
+      position[0] * 16,
+      16,
+      position[2] * 16,
+    ]);
+    assert.ok(
+      !yawRoom.ir.clear_path_cells.some(
+        ([x, , z]) => x === Math.floor(position[0]) && z === Math.floor(position[2]),
+      ),
+    );
+  }
+  const cab = yawRoom.playable_meta.hooks.find((h) => h.id === 'r:cab_hit:use_point')!;
+  assert.notDeepEqual([Math.floor(cab.position[0]), Math.floor(cab.position[2])], [6, 3]);
   const badDrap =
     'ashfox 1 structure d { size = (9b, 6b, 9b); floor f { y = 0b; height = 5b; room r { from = (0b, 0b); size = (9b, 9b); kind = living; interior { drapery noren { split_panels = 1000000000; } } } } }';
   assert.throws(() => parseStructureSource(badDrap, 'd.ashfox'));
 };
 
 const testMultiRoomAndPrefabRotate = (): void => {
-  const twoRoomSrc = `ashfox 1 structure mr { import "std/asset/furniture/holo_screen" as screen; size = (17b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r1 { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (4, 1, 4); facing = north; } } } room r2 { from = (9b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (12, 1, 4); facing = north; } table t1 { at = (10, 1, 2); } table t2 { at = (14, 1, 2); } story tavern_meal { on = t1; } story tavern_meal { on = t2; } drapery chains { from = (160, 64, 32); to = (192, 64, 32); } drapery chains { from = (208, 64, 32); to = (240, 64, 32); } } } facade r1.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r2.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const twoRoomSrc = `ashfox 1 structure mr { import "std/asset/furniture/side_table" as desk; import "std/asset/furniture/holo_screen" as screen; size = (17b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r1 { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (4, 1, 4); facing = north; } } } room r2 { from = (9b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (12, 1, 4); facing = north; } place t1 { asset=desk; at = (10, 1, 2); } place t2 { asset=desk; at = (14, 1, 2); } story tavern_meal { on = t1; } story tavern_meal { on = t2; } drapery chains { from = (160, 64, 32); to = (192, 64, 32); } drapery chains { from = (208, 64, 32); to = (240, 64, 32); } } } facade r1.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r2.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const mr = compileFurnishedRoom('mr', twoRoomSrc);
   const mrLightIds = new Set(mr.playableMeta.lights.map((l) => l.id));
   const r2Boxes = mr.grid.interiors![1]!.ir.boxes;
@@ -175,14 +201,15 @@ const testMultiRoomAndPrefabRotate = (): void => {
       mrToggles.every((id) => mrLightIds.has(id)) &&
       new Set(mrToggles).size === mrToggles.length,
   );
-  const stIntSrc = `ashfox 1 structure st_int { size = (29b, 7b, 19b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair c1 { at = (3, 1, 3); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { chair fc { at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
-  const stRes = compileOne('stint.ashfox', stIntSrc);
-  const stSit = stRes.playableMeta.interiors![0]!.hooks.find((h) => h.id === 'c1:sit')!;
-  const c1Pivot = stRes.grid.interiors![0]!.ir.boxes.find((b) => b.id.startsWith('c1:'))!.pivot_16!;
+  const stIntSrc = `ashfox 1 structure st_int { import "std/asset/furniture/oak_chair" as chair; size = (29b, 7b, 19b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } prefab wing { floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place c1 { asset=chair; at = (3, 1, 3); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } prefab tr { floor f2 { y = 0b; height = 5b; room tr_r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place fc { asset=chair; at = (3.25, 1, 3.25); facing = north; } } } facade tr_r.south { door { at = center; width = 1b; height = 2b; block = door; } } } } place wing { at = (15b, 0b, 15b); rotate = 180; } place tr { at = (20b, 0b, 0b); } }`;
+  const stRes = compileFurnishedRoom('st_int', stIntSrc);
+  const stSit = stRes.playableMeta.interiors![0]!.hooks.find((h) => h.id === 'r:c1:seat_0')!;
+  const c1Pivot = stRes.grid.interiors![0]!.custom_mounts.find((m) => m.id === 'c1')!.at_16;
   const fcAt = stRes.grid.interiors![1]!.input.props!.find((p) => p.id === 'fc')!.at;
   assert.deepEqual(
     [stSit.position, c1Pivot, stSit.kind === 'sit' ? stSit.facing : '', fcAt],
-    [[12.55625, 1, 12.55625], [200.9, 16, 200.9], 'south', [23.25, 1, 3.25]],
+    // Cell (3,3) turns 180 degrees about (15,15). The chair anchor is 8u above its pivot.
+    [[12.5, 1.5, 12.5], [200, 16, 200], 'south', [23.25, 1, 3.25]],
   );
 };
 

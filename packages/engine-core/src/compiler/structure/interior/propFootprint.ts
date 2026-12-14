@@ -58,19 +58,20 @@ export const orientedPropFootprint = (
   z: number = spec.at[2],
 ) => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
-  if (spec.profile) {
+  const rotation = snapRotateFacing(facing, spec.rotation_deg ?? 0);
+  if (spec.profile && !rotation.remDeg) {
     const bounds = modelExtents(spec.profile, { ...spec, facing, at: [x, spec.at[1], z] });
     return {
       bounds,
-      facing: snapRotateFacing(facing, spec.rotation_deg ?? 0).facing,
+      facing: rotation.facing,
       cardinal: true,
     };
   }
   const box = orientedPropBox16(spec, localSizeB, facing, x, z);
-  const rot = snapRotateFacing(facing, box.rotation_y_deg ?? 0);
+
   const [rx0, rz0, rx1, rz1] = rotatedBoxBounds16(box);
   const bounds = [rx0 / u, rz0 / u, rx1 / u, rz1 / u] as const;
-  return { bounds, facing: rot.facing, cardinal: rot.remDeg === 0 };
+  return { bounds, facing: rotation.facing, cardinal: rotation.remDeg === 0 };
 };
 
 /** Inclusive XZ footprint at the authored pose or an explicit candidate facing and position. */
@@ -101,6 +102,18 @@ export const propFitsBounds = (
 const occupiedCells = (spec: InteriorPropSpec, x: number, z: number, rect: ZoneFootprint) => {
   const { profile } = spec;
   if (!profile) return;
+  // A solid rectangular footprint already occupies every cell in its rotated bounds.
+  const [span] = profile.footprint;
+  const { min, max } = profile.bounds;
+  if (
+    profile.footprint.length === 1 &&
+    span &&
+    span[0] <= min[0] &&
+    span[1] <= min[2] &&
+    span[2] >= max[0] &&
+    span[3] >= max[2]
+  )
+    return;
   const placement = { ...spec, at: [x, spec.at[1], z] as const };
   const volumes = modelVolumes(profile, placement, modelPivot(profile, placement));
   const width = rect.x1 - rect.x0 + 1;

@@ -121,6 +121,7 @@ export const diningSeats = (table: InteriorPropSpec, count: number): InteriorPro
       id: table.id + ':chair_' + seats.length,
       size: [1, 1],
       zone_id: table.zone_id,
+      group_id: table.group_id,
       at: [cx, y, cz],
       facing,
       facing_explicit: true,

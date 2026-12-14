@@ -412,7 +412,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
   const daisSolved = solveRoom({
     ...screenRoom,
     volumes: nestedVols,
-    props: nestedProps,
+    props: nestedProps.map((p) => ({ ...p, ...socketModel('std.sit') })),
   });
   const [p1, p2] = daisSolved.placed_props;
   assert.ok(

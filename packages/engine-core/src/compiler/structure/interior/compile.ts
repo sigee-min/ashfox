@@ -35,7 +35,7 @@ import { resolveContactAoStrength } from './contactAo';
 import { resolveStructuralOccupancy } from './occupancy';
 import { indexRoomFixtures } from './roomFixtures';
 import { buildInteriorShell } from './shell';
-import { bindPlacements } from './placementAssets';
+import { placementResolver } from './placementAssets';
 import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
 
@@ -368,7 +368,7 @@ const sampleRoomPalette = (
 /** Room lowered and reconciled into the shared voxel grid, ready for occupancy and layout. */
 interface PreparedInteriorRoom {
   readonly removed: ReadonlyMap<number, number>;
-  readonly frame: FrameTransform;
+  readonly resolve: ReturnType<typeof placementResolver>['resolve'];
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly ctx: ReturnType<typeof lowerInteriorAstToInput>;
@@ -429,7 +429,7 @@ const finalizeInteriorRoom = (
     glazed.props?.length || room.program
       ? {
           ...glazed,
-          props: bindPlacements(state, ownerPath, room, glazed, prepared.frame),
+          props: prepared.resolve(glazed),
         }
       : glazed;
   const { room_id, style_dna } = roomInput;
@@ -511,7 +511,8 @@ export const compileEvaluatedInteriors = (
     const fixtures = fixturesByRoom.get(op.room);
     if (!fixtures) throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     const { room, openings: roomOpenings, stairs: roomStairs } = fixtures;
-    const framed = transformInteriorOpByFrame(op, frame, room);
+    const { measure, resolve } = placementResolver(state, ownerPath, room, frame);
+    const framed = transformInteriorOpByFrame(op, frame, room, measure);
     const palette = sampleRoomPalette(state, room, ownerPath);
     const ctx = lowerInteriorAstToInput(
       framed,
@@ -533,7 +534,7 @@ export const compileEvaluatedInteriors = (
       rooms,
       ctx.roomInput,
     );
-    return { ownerPath, room, ctx, roomOpenings, volumes, frame, removed };
+    return { ownerPath, room, ctx, roomOpenings, volumes, resolve, removed };
   });
   const physics = gridOccupancyQuery(state);
   const roomCounts = new Map<string, number>();

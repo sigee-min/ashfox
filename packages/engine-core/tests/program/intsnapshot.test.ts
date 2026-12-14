@@ -365,6 +365,7 @@ const testDiningSeatsSurroundTable = (): void => {
       const label = `${facing} ${size.join('x')}/${seat_count}`;
       const table: InteriorPropSpec = {
         id: 't',
+        group_id: 'dining',
         ...socketModel('std.station', ...size),
         at: [6, 1, 6],
         size,

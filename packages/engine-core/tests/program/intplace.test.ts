@@ -1,3 +1,4 @@
+import { compileTestModels } from '../support/propbundle';
 import { socketModel } from '../support/facing';
 import { boxProfile } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
@@ -96,13 +97,16 @@ const referenceFallbackPlacement = (
       });
       if (blocked) continue;
       // The profile fixture faces south and has one front approach.
-      if (spec.profile) assert.deepEqual([spec.facing, spec.profile.access], ['south', ['north']]);
-      const hasOpen = (spec.profile ? [[0, 1] as const] : DIRS_4).some(([dx, dz]) => {
-        const [nx, nz] = [x + dx, z + dz];
-        if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
-        return !isCellBlockedAt(occupied, packCellKey(nx, nz), span);
-      });
-      const pen = spec.profile ? (hasOpen ? 0 : 120) : hasOpen ? 0 : 25;
+      if (spec.profile?.access.length)
+        assert.deepEqual([spec.facing, spec.profile.access], ['south', ['north']]);
+      const hasOpen = (spec.profile?.access.length ? [[0, 1] as const] : DIRS_4).some(
+        ([dx, dz]) => {
+          const [nx, nz] = [x + dx, z + dz];
+          if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
+          return !isCellBlockedAt(occupied, packCellKey(nx, nz), span);
+        },
+      );
+      const pen = spec.profile?.access.length ? (hasOpen ? 0 : 120) : hasOpen ? 0 : 25;
       const dist =
         Math.abs(x - sx) +
         Math.abs(z - sz) +
@@ -470,8 +474,11 @@ const testSourcePlacementDiagnostics = (): void => {
     }`,
     rootFile,
   );
-  const compile = (props: string) => {
+  const model = compileTestModels(['wall_lantern']).get('wall_lantern')!.model;
+  const compile = (props: string, depth = 2) => {
     const source = `ashfox 1 module furnished {
+      import "./fixture.ashfox" as fixture;
+      ${props.includes('asset=seat') ? 'import "./seat.ashfox" as seat;' : ''}
       palette { oak = "minecraft:oak_planks"; }
       export prefab wing {
         floor g {
@@ -484,25 +491,31 @@ const testSourcePlacementDiagnostics = (): void => {
       }
     }`;
     return compileStructureUnits(
-      testStructureCatalog,
+      {
+        ...testStructureCatalog,
+        profiles: new Map([
+          [file + '#fixture', boxProfile(2, 1, depth)],
+          [file + '#seat', boxProfile()],
+        ]),
+      },
       rootFile,
       new Map([
         [rootFile, root],
         [file, parseStructureSource(source, file)],
       ]),
-      {},
+      { [file + '#fixture']: model, [file + '#seat']: model },
       (_, spec) => spec.replace(/^\.\//, ''),
     );
   };
-  const exactFit = 'table fill { on = center; facing = east; size = (2, 2); }';
+  const exactFit = 'place fill { asset=fixture; facing=east; }';
   const built = compile(exactFit);
-  assert.ok(built.grid.interiors?.[0]?.ir.boxes.some((box) => box.id.startsWith('fill:')));
-  for (const [props, rejected] of [
-    ['table oversized { on = center; facing = east; size = (2, 3); }', 'oversized'],
-    [`${exactFit} chair crowded { on = center; }`, 'crowded'],
+  assert.ok(built.grid.interiors?.[0]?.custom_mounts.some((m) => m.id === 'fill'));
+  for (const [props, depth, rejected] of [
+    ['place oversized { asset=fixture; facing=east; }', 3, 'oversized'],
+    [`${exactFit} place crowded { asset=seat; }`, 2, 'crowded'],
   ] as const) {
     assert.throws(
-      () => compile(props),
+      () => compile(props, depth),
       (error: unknown) =>
         error instanceof StructureInputError &&
         error.detail.file === file &&
