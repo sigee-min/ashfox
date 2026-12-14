@@ -12,7 +12,12 @@ import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/blockPhysic
 import { putVoxel } from '../ops/jigsaw';
 import { assertCatalogTile } from '../tiles/blockCheck';
 import { describeBlockState } from '../tiles/blocks';
-import { IDENTITY_FRAME, type EvalState, type FrameTransform } from '../weather/weathering';
+import {
+  failEval,
+  IDENTITY_FRAME,
+  type EvalState,
+  type FrameTransform,
+} from '../weather/weathering';
 import { evaluateInteriorAudit } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -295,16 +300,50 @@ const sampleTileAt = (
   return desc[face];
 };
 
-const sampleRoomPalette = (state: EvalState, room: StructureRoomMeta): InteriorRoomPalette => {
+const finishTile = (
+  state: EvalState,
+  owner: string,
+  tag: string | undefined,
+  sampled: string | undefined,
+) => {
+  if (!tag) return sampled;
+  let best: string | undefined;
+  for (const { value } of state.catalog.surfaces) {
+    if (
+      !value.finish ||
+      (value.finish !== tag && value.relief_pattern !== tag && value.material !== tag)
+    )
+      continue;
+    for (const tile of value.tiles) {
+      if (tile === sampled) return tile;
+      if (!best || tile < best) best = tile;
+    }
+  }
+  return best ?? failEval(owner, 'structure.unknown-finish', 'No surface matches ' + tag);
+};
+
+const sampleRoomPalette = (
+  state: EvalState,
+  room: StructureRoomMeta,
+  owner: string,
+): InteriorRoomPalette => {
   const midX = Math.floor((room.from[0] + room.to[0]) * 0.5);
   const midZ = Math.floor((room.from[2] + room.to[2]) * 0.5);
   const wallY = Math.min(room.to[1] - 1, room.from[1] + 2);
-  const floor =
+  const floor = finishTile(
+    state,
+    owner,
+    room.program?.finish?.floor,
     sampleTileAt(state, midX, room.from[1], midZ, 'top') ??
-    sampleTileAt(state, room.from[0] + 1, room.from[1], room.from[2] + 1, 'top');
-  const wall =
+      sampleTileAt(state, room.from[0] + 1, room.from[1], room.from[2] + 1, 'top'),
+  );
+  const wall = finishTile(
+    state,
+    owner,
+    room.program?.finish?.wall,
     sampleTileAt(state, midX, wallY, room.from[2], 'side') ??
-    sampleTileAt(state, room.from[0], wallY, midZ, 'side');
+      sampleTileAt(state, room.from[0], wallY, midZ, 'side'),
+  );
   const trim = sampleTileAt(state, room.from[0], wallY, room.from[2], 'side');
   const plinth = sampleTileAt(state, room.from[0], room.from[1] + 1, room.from[2], 'side');
   const ceiling = sampleTileAt(state, midX, room.to[1], midZ, 'bottom');
@@ -335,7 +374,7 @@ const prepareInteriorRoom = (
   rooms: readonly StructureRoomMeta[],
   roomStairs: readonly InteriorStairSpan[],
 ): PreparedInteriorRoom => {
-  const roomPalette = sampleRoomPalette(state, room);
+  const roomPalette = sampleRoomPalette(state, room, ownerPath);
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs, roomPalette);
   assertAuthoredTiles(state, ownerPath, ctx.roomInput);
   const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);

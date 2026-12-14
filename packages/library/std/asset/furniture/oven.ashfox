@@ -11,7 +11,7 @@ model oven {
   }
   component Oven {
     requires rig rigging : frame.FurnitureRig;
-    requires surface skin : finishes.CookingStoveFinish;
+    requires surface skin : finishes.BasaltStoveFinish;
     requires surface glow : frame.Lamplight;
     bind bone root to rigging.root;
     geometry {
@@ -29,5 +29,5 @@ model oven {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = OvenFrame;
-  use Oven as body { rigging = frame.FurnitureRig; skin = finishes.CookingStoveFinish; glow = frame.Lamplight; }
+  use Oven as body { rigging = frame.FurnitureRig; skin = finishes.BasaltStoveFinish; glow = frame.Lamplight; }
 }

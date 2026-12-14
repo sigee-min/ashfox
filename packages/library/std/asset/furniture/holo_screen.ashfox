@@ -10,7 +10,7 @@ model holo_screen {
   }
   component HoloScreen {
     requires rig rigging : frame.FurnitureRig;
-    requires surface skin : finishes.TerminalFinish;
+    requires surface skin : finishes.MetalTerminalFinish;
     bind bone root to rigging.root;
     geometry {
       bone root {
@@ -23,5 +23,5 @@ model holo_screen {
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = HoloScreenFrame;
-  use HoloScreen as body { rigging = frame.FurnitureRig; skin = finishes.TerminalFinish; }
+  use HoloScreen as body { rigging = frame.FurnitureRig; skin = finishes.MetalTerminalFinish; }
 }

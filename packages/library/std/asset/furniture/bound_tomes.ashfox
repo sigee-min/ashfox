@@ -1,0 +1,26 @@
+ashfox 1
+model bound_tomes {
+  import "std/asset/furniture/frame" as frame;
+  import "std/asset/furniture/decor_finishes" as finishes;
+
+  traits { tags = [stacked_tomes, book, books]; access = [north]; activities = [read]; contact = wood; mount = surface; }
+  anchor inspect : frame.Examine { at = (0u, 2u, 0u); action = "read"; }
+  export skeleton BoundTomesFrame implements frame.FurnitureRig {
+    bind root { parent_origin = (0u, 0u, 0u); }
+  }
+  component BoundTomes {
+    requires rig rigging : frame.FurnitureRig;
+    requires surface skin : finishes.BoundTomesFinish;
+    bind bone root to rigging.root;
+    geometry {
+      bone root {
+        cube cover { origin = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.crimson1; }
+        cube pages { origin = (-3u, 1u, -2u); size = (6u, 1u, 4u); surface = skin.birch1; }
+        cube binding { origin = (-2u, 2u, -2u); size = (5u, 1u, 4u); surface = skin.spruce1; }
+      }
+    }
+  }
+  settings { density = 16; forward = north; profile = prop; }
+  skeleton = BoundTomesFrame;
+  use BoundTomes as body { rigging = frame.FurnitureRig; skin = finishes.BoundTomesFinish; }
+}

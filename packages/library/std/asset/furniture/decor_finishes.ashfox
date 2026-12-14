@@ -4,7 +4,7 @@ module decor_finishes {
   import "std/core/material/metal" { brass, worn_steel };
   import "std/core/material/fabric" { linen };
   import "std/asset/furniture/frame" { basalt, birch, crimson, glaze, hide, oak, spruce };
-  export surface StackedTomesFinish {
+  export surface BoundTomesFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -14,7 +14,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface CeramicPitcherFinish {
+  export surface HandledPitcherFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -25,7 +25,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface HerbJarFinish {
+  export surface FootedHerbJarFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -35,7 +35,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface CoffeeCarafeFinish {
+  export surface HandledCarafeFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -46,7 +46,7 @@ module decor_finishes {
       chart worn_steel1 : worn_steel {}
     }
   }
-  export surface SampleCanisterFinish {
+  export surface MetalCanisterFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -56,7 +56,7 @@ module decor_finishes {
       chart worn_steel1 : worn_steel {}
     }
   }
-  export surface TerracottaAmphoraFinish {
+  export surface HandledAmphoraFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -67,7 +67,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface WaterJugFinish {
+  export surface HandledJugFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -77,7 +77,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface TankardFinish {
+  export surface BrassTankardFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -88,7 +88,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface WoodenBowlFinish {
+  export surface FruitBowlFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -98,7 +98,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface BreadLoafFinish {
+  export surface ScoredLoafFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -108,7 +108,7 @@ module decor_finishes {
       chart oak1 : oak {}
     }
   }
-  export surface TrencherPlateFinish {
+  export surface OakTrencherFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -117,7 +117,7 @@ module decor_finishes {
       chart oak1 : oak {}
     }
   }
-  export surface LacquerTrayFinish {
+  export surface RimmedTrayFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -126,7 +126,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface CuttingBoardFinish {
+  export surface BoardAndKnifeFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -136,7 +136,7 @@ module decor_finishes {
       chart worn_steel1 : worn_steel {}
     }
   }
-  export surface FoldedLinenFinish {
+  export surface LinenStackFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -146,7 +146,7 @@ module decor_finishes {
       chart linen1 : linen {}
     }
   }
-  export surface MinimalBooksFinish {
+  export surface BookStackFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -156,7 +156,7 @@ module decor_finishes {
       chart hide1 : hide {}
     }
   }
-  export surface RolledScrollFinish {
+  export surface SealedScrollFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -165,7 +165,7 @@ module decor_finishes {
       chart linen1 : linen {}
     }
   }
-  export surface ParchmentInkFinish {
+  export surface QuillAndInkFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -175,7 +175,7 @@ module decor_finishes {
       chart oak1 : oak {}
     }
   }
-  export surface LedgerCoinsFinish {
+  export surface OpenLedgerFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -185,7 +185,7 @@ module decor_finishes {
       chart hide1 : hide {}
     }
   }
-  export surface PhotoStandFinish {
+  export surface FramedPhotoFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -195,7 +195,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface IronIngotsFinish {
+  export surface IngotStackFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -205,7 +205,7 @@ module decor_finishes {
       chart worn_steel1 : worn_steel {}
     }
   }
-  export surface ToolTrayFinish {
+  export surface HammerTrayFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -215,7 +215,7 @@ module decor_finishes {
       chart worn_steel1 : worn_steel {}
     }
   }
-  export surface SmithyToolsFinish {
+  export surface SmithsHammerFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -225,7 +225,7 @@ module decor_finishes {
       chart brass1 : brass {}
     }
   }
-  export surface SpiceJarsFinish {
+  export surface SpiceSetFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -236,7 +236,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface ApothecaryVialsFinish {
+  export surface GlowingVialsFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -246,7 +246,7 @@ module decor_finishes {
       chart oak1 : oak {}
     }
   }
-  export surface CraftWaresFinish {
+  export surface CraftsShelfFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -257,7 +257,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface BonsaiDishFinish {
+  export surface PottedBonsaiFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -268,7 +268,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface DeskPlanterFinish {
+  export surface BirchPlanterFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -279,7 +279,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface BrassCandlestickFinish {
+  export surface LitCandlestickFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -289,7 +289,7 @@ module decor_finishes {
       chart brass2 : brass {}
     }
   }
-  export surface IncenseBrazierFinish {
+  export surface CoalBrazierFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -298,7 +298,7 @@ module decor_finishes {
       chart brass1 : brass {}
     }
   }
-  export surface HoloPuckFinish {
+  export surface BeamProjectorFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -307,7 +307,7 @@ module decor_finishes {
       chart glaze1 : glaze {}
     }
   }
-  export surface DiagBeaconFinish {
+  export surface PoleBeaconFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -316,7 +316,7 @@ module decor_finishes {
       chart worn_steel1 : worn_steel {}
     }
   }
-  export surface AstrolabeFinish {
+  export surface MountedAstrolabeFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -327,7 +327,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface CoiledGaugesFinish {
+  export surface CoilMeterFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -337,7 +337,7 @@ module decor_finishes {
       chart glaze1 : glaze {}
     }
   }
-  export surface BrassScalesFinish {
+  export surface BalanceScalesFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;
@@ -349,7 +349,7 @@ module decor_finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface CurtainFinish {
+  export surface HideCurtainFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;

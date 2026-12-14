@@ -27,8 +27,8 @@ const source = `ashfox 1 structure lodge {
         dna { arch = rustic; organic = 0; }
         architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
         place bed_1 { asset = beds.SingleBed; at = (3, 1, 9); facing = north; }
-        place crate_1 { asset = storage.Crate; at = (9, 1, 3); facing = north; }
-        place table_1 { asset = tables.DiningTable; at = (8, 1, 8); facing = east; }
+        place crate_1 { asset = storage.SpruceCrate; at = (9, 1, 3); facing = north; }
+        place table_1 { asset = tables.SpruceDiningTable; at = (8, 1, 8); facing = east; }
         place bench_1 { asset = seating.OakBench; at = (3, 1, 3); facing = south; }
         place lamp { asset = lighting.FloorLamp; at = (12, 1, 8); }
         place anvil { asset = workshop.Anvil; at = (13, 1, 5); }
@@ -74,6 +74,7 @@ const programs = buildStandaloneWorkspace({
 const cryo = `ashfox 1 module programs {
  export design cryo_bay : room_program {
    tags = [laboratory];
+   finish = { floor = plank; wall = plaster; wainscot = false; };
    slots = [
     {activity = hibernate; query = {all = [single_bed];}; required = true; count = (2,2);},
     {activity = monitor; query = {all = [instrument];};}
@@ -104,10 +105,13 @@ const bay = programmed(cryo);
 assert.ok(bay.ok, bay.ok ? '' : JSON.stringify(bay.diagnostics));
 const interior = bay.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
 assert.equal(interior.custom_mounts.length, 2);
+assert.equal(interior.input.room_palette?.wall, 'arch_plaster_clean');
+assert.equal(interior.input.architecture.wainscot, 'none');
 assert.equal(interior.audit.metrics.activity_completeness_ratio, 1);
 assert.equal(interior.input.program?.slots[0]?.activity, 'hibernate');
 assert.equal(hall.grid.interiors![0]!.input.program, undefined);
 for (const [record, ref, code] of [
+  [cryo.replace('plaster', 'unobtainium'), 'cryo_bay', 'structure.unknown-finish'],
   [cryo, 'Unknown', 'structure.unknown-program'],
   [cryo.replace('single_bed', 'cryopod'), 'cryo_bay', 'asset.no-match'],
   [cryo.replace('(2,2)', '(3,1)'), 'cryo_bay', 'structure.slot-count'],

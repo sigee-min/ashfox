@@ -157,6 +157,11 @@ export type TypedDesign = {
   };
 }[keyof Registry];
 
+type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
+export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
+  readonly finish?: Partial<NonNullable<ProgramFields['finish']>> | undefined;
+  readonly light?: ProgramFields['light'];
+};
 type TraitFields = Fields<typeof assetTraits.fields>;
 export type AssetTraits = Omit<TraitFields, 'face' | 'contact'> &
   Partial<Pick<TraitFields, 'face' | 'contact'>>;

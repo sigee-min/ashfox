@@ -9,7 +9,6 @@ import {
 } from '../../src/compiler/structure/interior/contactAo';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { resolveRoomProfile } from '../../src/compiler/structure/interior/roomProfile';
 import {
   buildInteriorShell,
   buildInteriorWallDecor,
@@ -133,7 +132,10 @@ const testSculptedHearthsAndAltars = (): void => {
       height_b: 3,
     },
   ]);
-  const smithyVols = buildSculptedVolumes(smithyRoom, new Map([['forge_1', false]]));
+  const smithyVols = buildSculptedVolumes(
+    { ...smithyRoom, program: { slots: [], tags: [], finish: { bellows: true } } },
+    new Map([['forge_1', false]]),
+  );
   const sIds = new Set(smithyVols.boxes.map((b) => b.id));
   assert.ok(sIds.has('alc_forge_1_blw_l'), 'smithy forge should emit leather bellows');
   assert.ok(sIds.has('alc_forge_1_coal_heap'), 'smithy forge should emit coal bunker');
@@ -280,86 +282,19 @@ const testShowcaseMastercraftFloor = (): void => {
   assert.ok(mean >= 24.2, `showcase mean interior score ${mean.toFixed(2)} < 24.2`);
 };
 
-const FORGE_PROFILE_CASES: readonly {
-  readonly kind: string;
-  readonly room_id: string;
-  readonly room_palette?: InteriorRoomInput['room_palette'];
-  readonly expectedRole: ReturnType<typeof resolveRoomProfile>['finishRole'];
-  readonly expectedForge: boolean;
-  readonly expectToolRack: boolean;
-}[] = [
-  {
-    kind: 'hall',
-    room_id: 'bronze_foundry',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'living',
-    room_id: 'pottery_kiln',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'forge',
-    room_id: 'main_hall',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'workshop',
-    room_id: 'smithy',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'workshop',
-    room_id: 'craft_workshop',
-    expectedRole: 'hall',
-    expectedForge: false,
-    expectToolRack: false,
-  },
-  {
-    kind: 'workshop',
-    room_id: 'threshing_floor',
-    expectedRole: 'barn',
-    expectedForge: false,
-    expectToolRack: true,
-  },
-  {
-    kind: 'forge',
-    room_id: 'camp_forge',
-    expectedRole: 'tent',
-    expectedForge: false,
-    expectToolRack: false,
-  },
-  {
-    kind: 'forge',
-    room_id: 'barn_forge',
-    expectedRole: 'barn',
-    expectedForge: false,
-    expectToolRack: true,
-  },
-  {
-    kind: 'kitchen',
-    room_id: 'smithy_kitchen',
-    expectedRole: 'smithy',
-    expectedForge: true,
-    expectToolRack: true,
-  },
-  {
-    kind: 'barracks',
-    room_id: 'barracks_smithy',
-    room_palette: { wall: 'white_wool' },
-    expectedRole: 'tent',
-    expectedForge: false,
-    expectToolRack: false,
-  },
-];
+// Deliberately misleading names must not override the authored fixtures.
+const FORGE_PROFILE_CASES = [
+  ['hall', 'bronze_foundry'],
+  ['living', 'pottery_kiln'],
+  ['forge', 'main_hall'],
+  ['workshop', 'smithy'],
+  ['workshop', 'craft_workshop'],
+  ['workshop', 'threshing_floor'],
+  ['forge', 'camp_forge'],
+  ['forge', 'barn_forge'],
+  ['kitchen', 'smithy_kitchen'],
+  ['barracks', 'barracks_smithy'],
+] as const;
 
 const testResolvedForgeProfileAndPrecedence = (): void => {
   const fireplaceAlcove: InteriorRoomInput['volumes'] = [
@@ -373,34 +308,29 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
       height_b: 3,
     },
   ];
-  for (const tc of FORGE_PROFILE_CASES) {
-    const room: InteriorRoomInput = {
-      ...makeMastercraftRoom(tc.kind, 'rustic', fireplaceAlcove),
-      room_id: tc.room_id,
-      ...(tc.room_palette ? { room_palette: tc.room_palette } : {}),
-    };
-    const profile = resolveRoomProfile(room);
-    assert.equal(profile.finishRole, tc.expectedRole, `${tc.kind}/${tc.room_id} finishRole`);
-    assert.equal(profile.forgeDetail, tc.expectedForge, `${tc.kind}/${tc.room_id} forgeDetail`);
-    const vols = buildSculptedVolumes(room, new Map([['forge_1', false]]));
-    const volIds = new Set(vols.boxes.map((b) => b.id));
-    assert.equal(
-      volIds.has('alc_forge_1_blw_l'),
-      tc.expectedForge,
-      `${tc.kind}/${tc.room_id} bellows`,
-    );
-    assert.equal(
-      volIds.has('alc_forge_1_coal_heap'),
-      tc.expectedForge,
-      `${tc.kind}/${tc.room_id} coal`,
-    );
-    const decor = buildInteriorWallDecor(room, testStructure(room, []), room.props ?? []);
-    assert.equal(
-      decor.some((b) => b.id.startsWith('wtr_')),
-      tc.expectToolRack,
-      `${tc.kind}/${tc.room_id} tool rack`,
-    );
-  }
+  for (const [kind, name] of FORGE_PROFILE_CASES)
+    for (const bellows of [true, false])
+      for (const wall_hooks of [true, false]) {
+        const base = {
+          ...makeMastercraftRoom(kind, 'rustic', fireplaceAlcove),
+          room_id: name,
+          room_palette: { wall: 'white_wool' },
+        };
+        const room: InteriorRoomInput =
+          bellows || wall_hooks
+            ? { ...base, program: { slots: [], tags: [], finish: { bellows, wall_hooks } } }
+            : base;
+        const vols = buildSculptedVolumes(room, new Map([['forge_1', false]]));
+        const volIds = new Set(vols.boxes.map((b) => b.id));
+        assert.equal(volIds.has('alc_forge_1_blw_l'), bellows, `${kind}/${name} bellows`);
+        assert.equal(volIds.has('alc_forge_1_coal_heap'), bellows, `${kind}/${name} coal`);
+        const decor = buildInteriorWallDecor(room, testStructure(room, []), room.props ?? []);
+        assert.equal(
+          decor.some((b) => b.id.startsWith('wtr_')),
+          wall_hooks,
+          `${kind}/${name} tool rack`,
+        );
+      }
 };
 
 testSculptedHearthsAndAltars();

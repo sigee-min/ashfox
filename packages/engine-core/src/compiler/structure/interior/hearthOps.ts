@@ -5,7 +5,6 @@ import {
   type InteriorRoomInput,
   type SubVoxelBoxIR,
 } from './contract';
-import { resolveRoomProfile } from './roomProfile';
 import { axialBox, projectInwardSpan, type WallFrame } from './shellTrim';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -275,7 +274,7 @@ const emitSmithyForgeExtras = (
   y0: number,
   projDepth: number,
 ): void => {
-  if (!resolveRoomProfile(c.room).forgeDetail || u1 - u0 < 32) return;
+  if (!c.room.program?.finish?.bellows || u1 - u0 < 32) return;
   const [bl0, bl1] = projectInwardSpan(frame, projDepth - 2.2, projDepth + 1.8);
   emitRows(
     c,

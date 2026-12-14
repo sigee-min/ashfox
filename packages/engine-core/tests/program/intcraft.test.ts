@@ -1,7 +1,10 @@
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
-import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
+import {
+  checkFinishAppropriateness,
+  evaluateInteriorAudit,
+} from '../../src/compiler/structure/interior/audit';
 import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import type {
@@ -15,10 +18,6 @@ import { testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { evaluateRoomActivities } from '../../src/compiler/structure/interior/roomActivities';
-import {
-  checkFinishAppropriateness,
-  deriveHouseholdProfile,
-} from '../../src/compiler/structure/interior/roomProfile';
 import {
   buildInteriorShell,
   resolveInteriorArchitecture,
@@ -108,28 +107,19 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
 
 const testRoleAppropriateFinishesAndRugBudget = (): void => {
   const barnArch = resolveInteriorArchitecture(RUSTIC, undefined, {
-    roomKind: 'workshop',
-    roomName: 'hay_barn_stall',
-    area: 50,
+    floor_pattern: 'packed_earth',
+    wainscot: false,
   });
   assert.equal(barnArch.wainscot, 'none');
   assert.equal(barnArch.floor_pattern, 'packed_earth');
 
-  const badBarn = checkFinishAppropriateness('workshop', 'threshing_floor', {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'open_truss',
-  });
-  assert.equal(badBarn.passed, false);
-
-  const badTent = checkFinishAppropriateness('barracks', 'barracks_tent', {
-    floor_pattern: 'plank',
-    baseboard: 'trim',
-    wainscot: 'paneled',
-    ceiling: 'open_truss',
-  });
-  assert.equal(badTent.passed, false);
+  const conflict = { ...barnArch, wainscot: 'paneled' as const };
+  assert.equal(checkFinishAppropriateness(conflict, { wainscot: false }).passed, false);
+  assert.equal(
+    checkFinishAppropriateness(conflict, { baseboard: 'none', floor_pattern: 'tile' }).passed,
+    false,
+  );
+  assert.equal(checkFinishAppropriateness(conflict, undefined).passed, true);
 
   const bigRug = compileInteriorProp(
     {
@@ -323,22 +313,10 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
     facing: 'south' as const,
     facing_source: 'authored' as const,
   };
-  const humble = compileStoryVignette(
-    story,
-    RUSTIC,
-    7,
-    deriveHouseholdProfile('living', 'cottage', RUSTIC, 40, 7),
-  );
-  const wealthy = compileStoryVignette(
-    story,
-    RUSTIC,
-    7,
-    deriveHouseholdProfile('tavern', 'taproom', RUSTIC, 120, 7),
-  );
-  assert.ok(
-    wealthy.boxes.length > humble.boxes.length,
-    'prosperous household vignette adds rich detail',
-  );
+  const vignette = compileStoryVignette(story, RUSTIC, 7);
+  assert.ok(vignette.boxes.length > 0);
+  assert.deepEqual(vignette, compileStoryVignette(story, RUSTIC, 7));
+  assert.ok(vignette.boxes.every((b) => b.from_16[1] >= story.surface_y_16));
 
   const kitchen = makeRoom({
     props: [

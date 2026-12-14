@@ -185,6 +185,16 @@ Ambient particle effect and its active time stages.
 | `requires_radius` | `{"kind":"bool"}` | true | `false` | Use a point source with a radius. |
 | `attach_light` | `{"kind":"bool"}` | true | `false` | Use the light at the attachment. |
 
+### `asset_query`
+
+Match imported assets.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `all` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Require every tag. |
+| `any` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Require at least one listed tag. |
+| `none` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Exclude these tags. |
+
 ### `asset_ref`
 
 A named model or structure imported by a standard asset module.
@@ -348,6 +358,61 @@ Emitter attachment sources, terrain regions and structures.
 | `light` | `{"kind":"tag"}` | false | — | Light type that produces smoke. |
 | `boosted` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | false | — | Building roles with increased smoke. |
 | `rate` | `{"kind":"number","unit":"none","min":5e-324}` | false | — | Multiplier for increased smoke. |
+
+### `room_finish`
+
+Surface selectors.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `floor` | `{"kind":"tag"}` | true | — | Floor surface tag. |
+| `wall` | `{"kind":"tag"}` | true | — | Wall surface tag. |
+| `wainscot` | `{"kind":"bool"}` | true | — | Enable wall panels. |
+| `floor_pattern` | `{"kind":"enum","values":["plank","tatami","grate","tile","stone_slab","herringbone","flagstone","packed_earth"]}` | true | — | Floor layout. |
+| `ceiling` | `{"kind":"enum","values":["flat","beamed","coffered","vault","slatted","open_truss"]}` | true | — | Ceiling construction. |
+| `baseboard` | `{"kind":"enum","values":["none","trim","stone_plinth","led_strip"]}` | true | — | Base molding. |
+| `molding` | `{"kind":"enum","values":["none","timber_cornice","stone_cornice","strip_light","neon_channel"]}` | true | — | Crown molding. |
+| `plinth_trim` | `{"kind":"bool"}` | true | — | Use the plinth surface for opening trim. |
+| `sill_detail` | `{"kind":"bool"}` | true | — | Dress the window ledge. |
+| `bellows` | `{"kind":"bool"}` | true | — | Fit bellows and a fuel bunker in the hearth recess. |
+| `loft_access` | `{"kind":"bool"}` | true | — | Provide a ladder on the north wall. |
+| `wall_hooks` | `{"kind":"bool"}` | true | — | Fit utility hooks on free walls. |
+| `hanging_rail` | `{"kind":"bool"}` | true | — | Mount a rail on free walls. |
+| `focal_art` | `{"kind":"bool"}` | true | — | Allow framed wall art. |
+| `wall_lighting` | `{"kind":"bool"}` | true | — | Prioritize wall lights over ornaments. |
+
+### `room_light`
+
+Room lighting targets.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `level` | `{"kind":"number","unit":"none","min":0}` | false | — | Target light level. |
+| `warmth` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Warm light fraction. |
+
+### `room_program`
+
+Room activities and finishes.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Room tags. |
+| `slots` | `{"kind":"list","of":{"kind":"record","schema":"room_slot"},"maxItems":64}` | true | `[]` | Activity slots. |
+| `finish` | `{"kind":"record","schema":"room_finish"}` | true | — | Surface finish. |
+| `light` | `{"kind":"record","schema":"room_light"}` | true | — | Lighting targets. |
+
+### `room_slot`
+
+Activity provided by matching furniture.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `activity` | `{"kind":"tag"}` | false | — | Activity tag. |
+| `query` | `{"kind":"record","schema":"asset_query"}` | false | — | Furniture selector. |
+| `count` | `{"kind":"vec2","unit":"none"}` | true | — | Inclusive count range. |
+| `density` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Placements per interior square block. |
+| `group` | `{"kind":"tag"}` | true | — | Arrangement reference. |
+| `required` | `{"kind":"bool"}` | true | `false` | Require coverage. |
 
 ### `search_terms`
 

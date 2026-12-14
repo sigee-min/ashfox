@@ -18,7 +18,6 @@ import {
 import { moodEmissivePalette } from './propsGeo';
 import { emitCeiling } from './ceilingTrim';
 import type { StructuralOccupancy } from './occupancy';
-import { classifyRoomFinishRole, roleDefaultArchitecture } from './roomProfile';
 import { emitOpeningMillwork, emitStaircaseMillwork } from './openingMill';
 import { emitWallDecor } from './shellDecor';
 import { collectSunkenMask, emitFloorPattern } from './shellFloor';
@@ -113,28 +112,6 @@ export const resolveShellTiles = (
   return [floorA, floorB, trim, wall, plinth, ceiling];
 };
 
-interface RoomArchitectureContext {
-  readonly roomKind?: string;
-  readonly roomName?: string;
-  readonly roomPalette?: InteriorRoomPalette;
-  readonly area?: number;
-}
-
-const resolveBaseArchitecture = (
-  arch: StyleDnaArch,
-  roomCtx?: RoomArchitectureContext,
-): InteriorArchitectureSpec => {
-  const archBase = DEFAULT_ARCHITECTURE_BY_ARCH[arch];
-  if (roomCtx?.roomKind === undefined) return archBase;
-  const role = classifyRoomFinishRole(
-    roomCtx.roomKind,
-    roomCtx.roomName ?? '',
-    roomCtx.roomPalette,
-    roomCtx.area,
-  );
-  return roleDefaultArchitecture(role, archBase);
-};
-
 const needsEmissiveStrip = (
   arch: StyleDnaArch,
   baseboard: BaseboardStyle,
@@ -176,12 +153,12 @@ const optionalArchitectureOverrides = (
 export const resolveInteriorArchitecture = (
   dna: StyleDna,
   spec?: Partial<InteriorArchitectureSpec>,
-  roomCtx?: RoomArchitectureContext,
+  finish?: NonNullable<InteriorRoomInput['program']>['finish'],
 ): InteriorArchitectureSpec => {
-  const base = resolveBaseArchitecture(dna.arch, roomCtx);
-  const baseboard = spec?.baseboard ?? base.baseboard;
-  const molding = spec?.molding ?? base.molding ?? 'none';
-  const ceiling = spec?.ceiling ?? base.ceiling;
+  const base = DEFAULT_ARCHITECTURE_BY_ARCH[dna.arch];
+  const baseboard = spec?.baseboard ?? finish?.baseboard ?? base.baseboard;
+  const molding = spec?.molding ?? finish?.molding ?? base.molding ?? 'none';
+  const ceiling = spec?.ceiling ?? finish?.ceiling ?? base.ceiling;
   const stripColor = resolveStripLightColor(
     dna,
     baseboard,
@@ -191,9 +168,11 @@ export const resolveInteriorArchitecture = (
     spec?.strip_light_color,
   );
   return {
-    floor_pattern: spec?.floor_pattern ?? base.floor_pattern,
+    floor_pattern: spec?.floor_pattern ?? finish?.floor_pattern ?? base.floor_pattern,
     baseboard,
-    wainscot: spec?.wainscot ?? base.wainscot,
+    wainscot:
+      spec?.wainscot ??
+      (finish?.wainscot === undefined ? base.wainscot : finish.wainscot ? 'paneled' : 'none'),
     molding,
     ceiling,
     ...optionalArchitectureOverrides(spec, stripColor),
@@ -242,13 +221,7 @@ const resolveShellContext = (
   structure: Pick<StructuralOccupancy, 'stairs'>,
 ) => {
   const [from, to] = [input.bounds_from, input.bounds_to];
-  const area = Math.max(1, (to[0] - from[0] - 1) * (to[2] - from[2] - 1));
-  const arch = resolveInteriorArchitecture(input.style_dna, input.architecture, {
-    roomKind: input.kind,
-    roomName: input.room_id,
-    roomPalette: input.room_palette,
-    area,
-  });
+  const arch = input.architecture;
   const p = resolveShellTiles(input.style_dna.arch, input.room_palette, arch.trim_tile);
   const walls = roomWallCoords(from, to);
   const { shaftCells, headroomCells, landingCells } = structure.stairs;

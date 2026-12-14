@@ -66,7 +66,7 @@ ashfox 1 module programs {
       { activity = light; query = { all = [light]; }; required = true; }
     ];
   }
-  export design Command : room_program {
+  export design CommandPost : room_program {
     tags = [command];
     slots = [
       { activity = work_desk; query = { all = [desk]; }; required = true; },

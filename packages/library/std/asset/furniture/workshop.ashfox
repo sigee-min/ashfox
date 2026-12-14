@@ -8,11 +8,11 @@ module workshop {
   import "std/asset/furniture/pot_rack" as pot_rack;
   import "std/asset/furniture/spice_shelf" as spice_shelf;
   import "std/asset/furniture/alchemy" as alchemy;
-  import "std/asset/furniture/terminal" as terminal;
+  import "std/asset/furniture/metal_terminal" as metal_terminal;
   import "std/asset/furniture/console_terminal" as console_terminal;
   import "std/asset/furniture/holo_screen" as holo_screen;
   import "std/asset/furniture/woodpile" as woodpile;
-  import "std/asset/furniture/grain_sacks" as grain_sacks;
+  import "std/asset/furniture/linen_grain_sacks" as linen_grain_sacks;
   import "std/asset/furniture/linen_basket" as linen_basket;
   export design Anvil : asset_ref { source = anvil; }
   export design Loom : asset_ref { source = loom; }
@@ -22,10 +22,10 @@ module workshop {
   export design PotRack : asset_ref { source = pot_rack; }
   export design SpiceShelf : asset_ref { source = spice_shelf; }
   export design Alchemy : asset_ref { source = alchemy; }
-  export design Terminal : asset_ref { source = terminal; }
+  export design MetalTerminal : asset_ref { source = metal_terminal; }
   export design ConsoleTerminal : asset_ref { source = console_terminal; }
   export design HoloScreen : asset_ref { source = holo_screen; }
   export design Woodpile : asset_ref { source = woodpile; }
-  export design GrainSacks : asset_ref { source = grain_sacks; }
+  export design LinenGrainSacks : asset_ref { source = linen_grain_sacks; }
   export design LinenBasket : asset_ref { source = linen_basket; }
 }

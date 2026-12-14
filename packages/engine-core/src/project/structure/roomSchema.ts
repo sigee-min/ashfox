@@ -1,6 +1,16 @@
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { tagQueryFields } from '../program/syntax/tagQuery';
 
+import {
+  BASEBOARD_STYLES,
+  CEILING_STYLES,
+  FLOOR_PATTERN_STYLES,
+  MOLDING_STYLES,
+} from './interiorDef';
+
+const flag = (doc: string) => ({ type: { kind: 'bool' }, optional: true, doc }) as const;
+const choice = <T extends readonly string[]>(values: T, doc: string) =>
+  ({ type: { kind: 'enum', values }, optional: true, doc }) as const;
 const base = { kinds: ['module'], since: 1 } as const;
 const tag = { kind: 'tag' } as const;
 const fraction = { kind: 'number', unit: 'none', min: 0, max: 1 } as const;
@@ -49,7 +59,19 @@ export const roomSchemas = {
     fields: {
       floor: { type: tag, optional: true, doc: 'Floor surface tag.' },
       wall: { type: tag, optional: true, doc: 'Wall surface tag.' },
-      wainscot: { type: { kind: 'bool' }, optional: true, doc: 'Enable wall panels.' },
+      wainscot: flag('Enable wall panels.'),
+      floor_pattern: choice(FLOOR_PATTERN_STYLES, 'Floor layout.'),
+      ceiling: choice(CEILING_STYLES, 'Ceiling construction.'),
+      baseboard: choice(BASEBOARD_STYLES, 'Base molding.'),
+      molding: choice(MOLDING_STYLES, 'Crown molding.'),
+      plinth_trim: flag('Use the plinth surface for opening trim.'),
+      sill_detail: flag('Dress the window ledge.'),
+      bellows: flag('Fit bellows and a fuel bunker in the hearth recess.'),
+      loft_access: flag('Provide a ladder on the north wall.'),
+      wall_hooks: flag('Fit utility hooks on free walls.'),
+      hanging_rail: flag('Mount a rail on free walls.'),
+      focal_art: flag('Allow framed wall art.'),
+      wall_lighting: flag('Prioritize wall lights over ornaments.'),
     },
   },
   room_light: {

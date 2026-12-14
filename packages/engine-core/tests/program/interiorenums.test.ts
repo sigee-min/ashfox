@@ -53,6 +53,7 @@ const wrapInterior = (body: string): string =>
 const ROOM_META: StructureRoomMeta = {
   name: 'r',
   kind: 'living',
+  program: { tags: [], slots: [], finish: { floor_pattern: 'plank', ceiling: 'beamed' } },
   from: [1, 0, 1],
   to: [7, 5, 7],
   enclosed: true,

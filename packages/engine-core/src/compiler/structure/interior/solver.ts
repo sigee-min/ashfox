@@ -17,7 +17,6 @@ import { scatterOnSupports } from './scatter';
 import { compileInteriorProps } from './propBatch';
 import { withShellSolids, type StructuralOccupancy } from './occupancy';
 import { isLowMount } from './occupancyQuery';
-import { deriveHouseholdProfile } from './roomProfile';
 import { buildInteriorWallDecor } from './shell';
 import { buildCirculationSnapshot, type CirculationSnapshot } from './solverPath';
 
@@ -163,17 +162,6 @@ const compileStoriesAndClutter = (
   hooks: PlayableInteriorHook[],
 ): readonly InteriorStorySpec[] => {
   const resolvedStories: InteriorStorySpec[] = [];
-  const area = Math.max(
-    1,
-    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
-  );
-  const household = deriveHouseholdProfile(
-    room.kind,
-    room.room_id,
-    room.style_dna,
-    area,
-    room.seed,
-  );
   boxes.push(
     ...compileRoomSurfaceClutter(
       resolvedSpecs,
@@ -187,7 +175,7 @@ const compileStoriesAndClutter = (
   for (const story of room.stories ?? []) {
     const resolvedStory = resolveStoryForPlacement(story, surfacePoses);
     resolvedStories.push(resolvedStory);
-    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed, household);
+    const res = compileStoryVignette(resolvedStory, room.style_dna, room.seed);
     boxes.push(...res.boxes);
     hooks.push(...res.hooks);
   }

@@ -9,7 +9,6 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { moodEmissivePalette } from './propsGeo';
-import { resolveRoomProfile, type ResolvedRoomProfile } from './roomProfile';
 import {
   isOpeningAt,
   wallCellKey,
@@ -294,20 +293,19 @@ const placePropFocalDecor = (
   wc: WallSpan,
   input: InteriorRoomInput,
   props: readonly InteriorPropSpec[],
-  profile: ResolvedRoomProfile,
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   used: Set<number>,
   out: SubVoxelBoxIR[],
 ): number => {
   const fy = (input.bounds_from[1] + 1) * U;
-  const role = profile.finishRole;
+  const finish = input.program?.finish;
   let sconces = 0;
   for (const prop of props) {
     if (!FOCAL_WALL_PROPS.has(prop.kind)) continue;
     const cu = propCenterUOnWall(prop, wc, input.bounds_from, input.bounds_to);
     if (cu === null) continue;
-    if (role !== 'barn' && role !== 'tent' && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
+    if (finish?.focal_art !== false && isWallCellFree(wc, cu, input, wallSkipCells, used)) {
       if (prop.kind === 'cooking_stove') emitKitchenRack(wc, cu, fy, p, out);
       else emitFocalTapestry(wc, cu, fy, p, input.style_dna, out);
       used.add(cu);
@@ -345,31 +343,30 @@ const emitBarnLoftLadder = (
   }
 };
 
-const emitRoleFixtureAt = (
+const emitWallFixtureAt = (
   wc: WallSpan,
   u: number,
   fy: number,
   input: InteriorRoomInput,
-  profile: ResolvedRoomProfile,
   p: TileTuple,
   placedUtil: number,
   sconces: number,
   out: SubVoxelBoxIR[],
 ): 'sconce' | 'other' | 'skip' => {
-  const role = profile.finishRole;
-  if (role === 'kitchen') {
+  const finish = input.program?.finish;
+  if (finish?.hanging_rail) {
     emitKitchenRack(wc, u, fy, p, out);
     return 'other';
   }
-  if (role === 'barn' && placedUtil === 0 && wc.wall === 'north') {
+  if (finish?.loft_access && placedUtil === 0 && wc.wall === 'north') {
     emitBarnLoftLadder(wc, u, fy, input.bounds_to[1] * U, p, out);
     return 'other';
   }
-  if (profile.forgeDetail || role === 'barn') {
+  if (finish?.wall_hooks) {
     emitToolHookRack(wc, u, fy, p, out);
     return 'other';
   }
-  if (role === 'tent' || (placedUtil > 0 && sconces === 0)) {
+  if (finish?.wall_lighting || (placedUtil > 0 && sconces === 0)) {
     emitSconce(wc, u, fy, p, input.style_dna, out);
     return 'sconce';
   }
@@ -390,14 +387,13 @@ const placeWallFocalAndFlanks = (
   wc: WallSpan,
   input: InteriorRoomInput,
   props: readonly InteriorPropSpec[],
-  profile: ResolvedRoomProfile,
   p: TileTuple,
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const fy = (input.bounds_from[1] + 1) * U;
   const used = new Set<number>();
-  let sconces = placePropFocalDecor(wc, input, props, profile, p, wallSkipCells, used, out);
+  let sconces = placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
   for (const u of collectFlankingCells(wc, input.openings)) {
     if (sconces >= 2) break;
     if (!isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
@@ -406,12 +402,12 @@ const placeWallFocalAndFlanks = (
     sconces += 1;
   }
   const midU = Math.floor((wc.uMin + wc.uMax) * 0.5);
-  const role = profile.finishRole;
-  const utilCap = role === 'hall' || role === 'cottage' ? 2 : 1;
+  const finish = input.program?.finish;
+  const utilCap = finish?.wall_hooks || finish?.hanging_rail || finish?.wall_lighting ? 1 : 2;
   let placedUtil = 0;
   for (const u of [midU, wc.uMin + 2, wc.uMax - 2]) {
     if (placedUtil >= utilCap || !isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
-    const res = emitRoleFixtureAt(wc, u, fy, input, profile, p, placedUtil, sconces, out);
+    const res = emitWallFixtureAt(wc, u, fy, input, p, placedUtil, sconces, out);
     if (res === 'skip') continue;
     if (res === 'sconce') sconces += 1;
     used.add(u);
@@ -419,7 +415,7 @@ const placeWallFocalAndFlanks = (
   }
 };
 
-/** Emits furniture-aware and room-role-aware wall composition (focal art, flanking sconces, utility racks). */
+/** Emits furniture-aware and program-driven wall composition (focal art, flanking sconces, utility racks). */
 export const emitWallDecor = (
   walls: readonly WallSpan[],
   input: InteriorRoomInput,
@@ -429,10 +425,9 @@ export const emitWallDecor = (
 ): readonly SubVoxelBoxIR[] => {
   const [from, to] = [input.bounds_from, input.bounds_to];
   if (to[1] * U - (from[1] + 1) * U < 48) return [];
-  const profile = resolveRoomProfile(input);
   const out: SubVoxelBoxIR[] = [];
   for (const wc of walls) {
-    placeWallFocalAndFlanks(wc, input, props, profile, p, wallSkipCells, out);
+    placeWallFocalAndFlanks(wc, input, props, p, wallSkipCells, out);
   }
   return out.map((box) => ({ ...box, fixture: 'mounted' }));
 };

@@ -26,7 +26,6 @@ import { evaluateInteriorCirculationGates } from './circulation';
 import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
 import { evaluateInteriorSemanticGates } from './facingAudit';
 import { evaluateRoomActivities } from './roomActivities';
-import { checkFinishAppropriateness } from './roomProfile';
 import type { CirculationSnapshot } from './solverPath';
 import { countFloatingBoxes } from './support';
 
@@ -186,7 +185,7 @@ const buildGates = (
       'finish_appropriateness',
       finishCheck.passed,
       finishCheck.reason,
-      'Match wainscot, baseboard, and floor finishes to the room role (no paneled wainscot in barns, tents, or smithies).',
+      'Match the interior finishes to the declared room program.',
     ),
     ...buildCanonicalGates(circulation),
     ...buildVanillaGates(input.nbt),
@@ -278,21 +277,32 @@ const buildSubmetrics = (
   ),
 ];
 
+export const checkFinishAppropriateness = (
+  arch: InteriorRoomInput['architecture'],
+  finish: NonNullable<InteriorRoomInput['program']>['finish'],
+) => {
+  const mismatch = ['floor_pattern', 'baseboard', 'ceiling', 'molding'].filter((key) => {
+    const field = key as keyof Pick<
+      typeof arch,
+      'floor_pattern' | 'baseboard' | 'ceiling' | 'molding'
+    >;
+    return finish?.[field] !== undefined && finish[field] !== arch[field];
+  });
+  if (finish?.wainscot !== undefined && finish.wainscot !== (arch.wainscot !== 'none'))
+    mismatch.push('wainscot');
+  return {
+    passed: !mismatch.length,
+    reason: mismatch.length
+      ? 'Conflicting program finishes: ' + mismatch.join(', ')
+      : 'No conflicting program finishes.',
+  };
+};
+
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
 export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
   const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
-  const area = Math.max(
-    1,
-    (room.bounds_to[0] - room.bounds_from[0] - 1) * (room.bounds_to[2] - room.bounds_from[2] - 1),
-  );
   const activity = evaluateRoomActivities(room);
-  const finishCheck = checkFinishAppropriateness(
-    room.kind,
-    room.room_id,
-    room.architecture,
-    room.room_palette,
-    area,
-  );
+  const finishCheck = checkFinishAppropriateness(room.architecture, room.program?.finish);
   const windowOpenings = room.openings.filter(
     (o) => o.kind === 'window' || o.kind === 'bay_window' || o.kind === 'arcade',
   ).length;

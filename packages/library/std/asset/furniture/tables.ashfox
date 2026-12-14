@@ -1,6 +1,6 @@
 ashfox 1
 module tables {
-  import "std/asset/furniture/dining_table" as dining_table;
+  import "std/asset/furniture/spruce_dining_table" as spruce_dining_table;
   import "std/asset/furniture/side_table" as side_table;
   import "std/asset/furniture/low_table" as low_table;
   import "std/asset/furniture/writing_desk" as writing_desk;
@@ -8,7 +8,7 @@ module tables {
   import "std/asset/furniture/counter" as counter;
   import "std/asset/furniture/bar" as bar;
   import "std/asset/furniture/corner_counter" as corner_counter;
-  export design DiningTable : asset_ref { source = dining_table; }
+  export design SpruceDiningTable : asset_ref { source = spruce_dining_table; }
   export design SideTable : asset_ref { source = side_table; }
   export design LowTable : asset_ref { source = low_table; }
   export design WritingDesk : asset_ref { source = writing_desk; }

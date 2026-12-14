@@ -7,7 +7,6 @@ import {
   type SubVoxelBoxIR,
 } from './contract';
 import { hashSeed01 } from './propsGeo';
-import { classifyRoomFinishRole, type RoomFinishRole } from './roomProfile';
 import {
   collectUnreservedWallRuns,
   isWallCellReserved,
@@ -141,13 +140,13 @@ const emitWindowMillwork = (
   wc: WallSpan,
   clipped: ClippedOpening,
   p: TileTuple,
-  role: RoomFinishRole,
+  finish: NonNullable<InteriorRoomInput['program']>['finish'],
   seed: number,
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const [y0, y1] = openingVerticalSpan(op);
-  const trimTile = role === 'smithy' ? p[4] : p[2];
+  const trimTile = finish?.plinth_trim ? p[4] : p[2];
   // Deep projecting window sill ledge & apron
   emitRunStrips(
     `op_${op.id}_sill`,
@@ -187,7 +186,7 @@ const emitWindowMillwork = (
     'molding_window',
     out,
   );
-  if (role !== 'barn' && role !== 'smithy' && role !== 'tent') {
+  if (finish?.sill_detail !== false) {
     emitWindowSillProps(op, wc, clipped.runs, y0 + 0.6, seed, wallSkipCells, out);
   }
 };
@@ -198,12 +197,12 @@ const emitDoorMillwork = (
   clipped: ClippedOpening,
   fy: number,
   p: TileTuple,
-  role: RoomFinishRole,
+  finish: NonNullable<InteriorRoomInput['program']>['finish'],
   wallSkipCells: ReadonlySet<number>,
   out: SubVoxelBoxIR[],
 ): void => {
   const [y0, y1] = openingVerticalSpan(op, fy);
-  const trimTile = role === 'smithy' ? p[4] : p[2];
+  const trimTile = finish?.plinth_trim ? p[4] : p[2];
   emitOpeningJambs(op, wc, clipped, 1.8, 0.4, y0, y1, 1.9, trimTile, 'molding_door', out);
   emitRunStrips(
     `op_${op.id}_hd`,
@@ -247,10 +246,8 @@ export const emitOpeningMillwork = (
   wallSkipCells: ReadonlySet<number>,
 ): readonly SubVoxelBoxIR[] => {
   const wallMap = new Map(walls.map((w) => [w.wall, w]));
-  const [from, to] = [input.bounds_from, input.bounds_to];
-  const area = Math.max(1, (to[0] - from[0] - 1) * (to[2] - from[2] - 1));
-  const role = classifyRoomFinishRole(input.kind, input.room_id, input.room_palette, area);
-  const fy = (from[1] + 1) * U;
+  const finish = input.program?.finish;
+  const fy = (input.bounds_from[1] + 1) * U;
   const out: SubVoxelBoxIR[] = [];
   for (const op of input.openings) {
     const wc = wallMap.get(op.wall);
@@ -258,9 +255,9 @@ export const emitOpeningMillwork = (
     const clipped = resolveClippedOpening(op, wc, wallSkipCells);
     if (!clipped) continue;
     if (op.kind === 'window' || op.kind === 'bay_window') {
-      emitWindowMillwork(op, wc, clipped, p, role, input.seed, wallSkipCells, out);
+      emitWindowMillwork(op, wc, clipped, p, finish, input.seed, wallSkipCells, out);
     } else if (op.kind === 'door' || op.kind === 'arch') {
-      emitDoorMillwork(op, wc, clipped, fy, p, role, wallSkipCells, out);
+      emitDoorMillwork(op, wc, clipped, fy, p, finish, wallSkipCells, out);
     }
   }
   return out;

@@ -192,7 +192,7 @@ module finishes {
       chart spruce1 : spruce {}
     }
   }
-  export surface ChestFinish {
+  export surface SpruceChestFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
       density = 2; background = base; background_alpha = 255;

@@ -52,21 +52,6 @@ const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSp
   ...(op.stainedGlassColor ? { stained_glass_color: op.stainedGlassColor } : {}),
 });
 
-const lowerArchitecture = (
-  dna: StyleDna,
-  op: FramedInteriorRoomOp,
-  room: StructureRoomMeta,
-  roomPalette?: InteriorRoomPalette,
-): InteriorArchitectureSpec => {
-  const area = Math.max(1, (room.to[0] - room.from[0] - 1) * (room.to[2] - room.from[2] - 1));
-  return resolveInteriorArchitecture(dna, op.architecture, {
-    roomKind: room.kind,
-    roomName: room.name,
-    roomPalette,
-    area,
-  });
-};
-
 const extractShaftConfig = (op: FramedInteriorRoomOp) => {
   const s = op.sunShaft;
   if (!s) return {};
@@ -200,7 +185,7 @@ export const lowerInteriorAstToInput = (
   roomPalette?: InteriorRoomPalette,
 ): LoweredInteriorContext => {
   const { dna } = op;
-  const architecture = lowerArchitecture(dna, op, room, roomPalette);
+  const architecture = resolveInteriorArchitecture(dna, op.architecture, room.program?.finish);
   const openings = roomOpenings.map(toOpeningSpan);
   const volumes: InteriorVolumeSpec[] = [];
   const loweredProps: LoweredInteriorProp[] = [];
