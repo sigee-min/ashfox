@@ -85,6 +85,51 @@ const verifyAlignment = () => {
   }
 };
 
+const verifyReturnCrossings = () => {
+  const plan = { at: [0, 0], direction: [1, 0], span: 8, width: 2 } as const;
+  // A road approaching from the side within the span has not reached
+  // another bank. Guiding it across twice would introduce a water crossing.
+  const approach = [
+    [-15, 0],
+    [0, 0],
+    [15, 0],
+    [1, 10],
+    [3, 0],
+    [15, 0],
+  ] as const;
+  assert.deepEqual(
+    straightenBridgeDeckPoints(approach, [plan]),
+    straightenBridgeDeckPoints(approach.slice(0, 3), [plan]),
+  );
+  for (const sign of [1, -1]) {
+    const first = [
+      [-15, 0],
+      [0, 1],
+      [15, 0],
+    ] as const;
+    const second = [
+      [-15 * sign, 0],
+      [0, -1],
+      [15 * sign, 0],
+    ] as const;
+    const through = [
+      [15, 20],
+      [3, 21],
+      [-15 * sign, 20],
+    ] as const;
+    const result = straightenBridgeDeckPoints([...first, ...through, ...second], [plan]);
+    const outbound = straightenBridgeDeckPoints(first, [plan]);
+    const inbound = straightenBridgeDeckPoints(second, [plan]);
+    assert.deepEqual(result.slice(0, outbound.length), outbound);
+    assert.deepEqual(result.slice(-inbound.length), inbound);
+    assert.deepEqual(
+      result.filter(([x, z]) => z >= 20 && (Math.abs(x) === 15 || z === 21)),
+      through,
+    );
+    assert.equal(result.filter(([x, z]) => x === 0 && z === 0).length, 2);
+  }
+};
+
 const verifyDeckSequences = () => {
   const pts = Array.from({ length: 29 }, (_, i) => [i - 14, 0] as const);
   const left = { at: [-6, 1], direction: [1, 0], span: 4, width: 2 } as const;
@@ -380,6 +425,7 @@ export const verifyRoadQueries = (source: WorldSourceUnit) => {
   verifyExclusion(source);
   verifyAlignment();
   verifyDeckSequences();
+  verifyReturnCrossings();
   verifyDeckScaling();
   verifyTunnels();
   verifySwitchbacks();

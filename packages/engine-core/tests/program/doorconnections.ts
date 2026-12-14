@@ -13,6 +13,10 @@ import {
   type PlannedVillage,
   type Xz,
 } from '../../src/compiler/world/village/contract';
+import {
+  detourDoorPath,
+  detourGraphEdgesAroundEntries,
+} from '../../src/compiler/world/village/streetDetour';
 import { GRAVEL_SURFACE } from '../../src/compiler/world/village/paving';
 import { makeFixtureVillage, makeEnv } from '../support/worldpaving';
 
@@ -264,8 +268,67 @@ const verifyDetours = () => {
   ]);
 };
 
+const streetEntry = (x: number, z: number, doorThreshold: Xz = [x + 4, z]): Entry => ({
+  ...base,
+  doorThreshold,
+  placement: { ...base.placement, position: [x, 12, z], footprint: [2, 4], facingDeg: 90 },
+});
+
+const verifyStreetQueries = () => {
+  const env = makeEnv(65, 64);
+  const edge = (z: number) => ({
+    ...village.streetGraph.edges[0]!,
+    points: [
+      [-12, z],
+      [12, z],
+    ] as const,
+  });
+  const route = (entries: readonly Entry[], z = 0) =>
+    detourGraphEdgesAroundEntries(env, [edge(z)], entries, true)[0]!.points;
+  const center = streetEntry(0, 0);
+  // A rotated footprint reaches z=-1. Exactly 1.85 farther still triggers the setback.
+  assert.deepEqual(route([center], -2.85)[4], [-8, -2]);
+  assert.ok(route([center], -2.851).every(([, z]) => z === -3));
+  const pushed = [streetEntry(-12, 0, [-6, 4]), streetEntry(-6, 4, [0, 4])];
+  assert.deepEqual(route(pushed)[0], [0, 4]);
+  // Exhaustive routing chooses different bypasses in the two insertion orders.
+  const pair = [streetEntry(3, 0), streetEntry(-3, 0)];
+  const expected = route(pair);
+  assert.deepEqual(expected[2], [-10, 0]);
+  assert.deepEqual(route([...pair].reverse())[2], [-10, 1]);
+  for (const n of [32, 64]) {
+    let reads = 0;
+    const remote = Array.from({ length: n }, (_, i) => ({
+      ...base,
+      get placement() {
+        reads++;
+        return streetEntry(i * 8, 100).placement;
+      },
+    }));
+    const entries = [...remote, ...pair];
+    const blocked = doorObstructions(entries);
+    assert.equal(blocked([-12, 8], [12, 8]), false);
+    assert.ok(reads > 0);
+    reads = 0;
+    const edges = detourGraphEdgesAroundEntries(
+      env,
+      Array.from({ length: n }, () => edge(8)),
+      entries,
+      true,
+    );
+    assert.equal(edges.length, n);
+    assert.deepEqual(route(entries), expected);
+    assert.deepEqual(
+      detourDoorPath(edge(8).points, entries, env, {}, 2.4),
+      detourDoorPath(edge(8).points, pair, env, {}, 2.4),
+    );
+    assert.equal(reads, 0, 'remote placements are never tested after indexing');
+  }
+};
+
 export const verifyDoors = () => {
   verifyDetours();
+  verifyStreetQueries();
   verifyDestinations();
   for (const points of [
     [],

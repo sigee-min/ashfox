@@ -10,6 +10,7 @@ import {
   type VillageTerrainEnv,
   type Xz,
 } from './contract';
+import { nearbyStreetPlacements } from './clearance';
 import type { ExplicitBuildingDisc } from './streetContext';
 import { rasterizePavingSegment } from './urbanCurb';
 import { isSegmentDry } from './streetTrace';
@@ -31,6 +32,11 @@ const segHitsPlacement = (a: Xz, b: Xz, entry: PlannedPlacementEntry, margin: nu
   }
   return false;
 };
+
+const firstBlocker = (entries: readonly PlannedPlacementEntry[], a: Xz, b: Xz, margin: number) =>
+  nearbyStreetPlacements(entries, a, b, margin).find(({ value }) =>
+    segHitsPlacement(a, b, value, margin),
+  )?.value;
 
 /** Walks a path onto the integer grid the voxel steps are graded on, dropping repeated cells. */
 const samplePoly = (pts: readonly Xz[], stepM: number): readonly Xz[] => {
@@ -68,7 +74,7 @@ const pathCost = (pts: readonly Xz[], entries: readonly PlannedPlacementEntry[])
     const [ax, az] = pts[i - 1]!;
     const [bx, bz] = pts[i]!;
     len += Math.hypot(bx - ax, bz - az);
-    if (entries.some((e) => segHitsPlacement([ax, az], [bx, bz], e, 0.25))) len += 500;
+    if (firstBlocker(entries, pts[i - 1]!, pts[i]!, 0.25)) len += 500;
   }
   return len;
 };
@@ -158,7 +164,7 @@ const findBlockedSpan = (
   for (let i = 0; i < pts.length - 1; i += 1) {
     const a = pts[i]!;
     const b = pts[i + 1]!;
-    const hit = entries.find((e) => segHitsPlacement(a, b, e, margin));
+    const hit = firstBlocker(entries, a, b, margin);
     if (!hit) continue;
     let exit = i + 1;
     while (
@@ -179,10 +185,19 @@ const resolveDetourEndpoints = (
 ): readonly [Xz, Xz] => {
   let [start, end] = [edge.points[0]!, edge.points[edge.points.length - 1]!];
 
-  for (const e of entries) {
-    if (isPointInPlacement(e.placement, start[0], start[1], 0.5))
-      start = pushOutsideEntry(end, e, env);
-    if (isPointInPlacement(e.placement, end[0], end[1], 0.5)) end = pushOutsideEntry(start, e, env);
+  // Resume in source order after a push, even if the new point lies in another bin.
+  let after = -1;
+  const next = (point: Xz) =>
+    nearbyStreetPlacements(entries, point, point, 0.5).find(
+      ({ order, value }) => order > after && isPointInPlacement(value.placement, ...point, 0.5),
+    );
+  for (;;) {
+    const left = next(start);
+    const right = next(end);
+    if (!left && !right) break;
+    after = Math.min(left?.order ?? Infinity, right?.order ?? Infinity);
+    if (left?.order === after) start = pushOutsideEntry(end, left.value, env);
+    if (right?.order === after) end = pushOutsideEntry(start, right.value, env);
   }
   return [start, end];
 };

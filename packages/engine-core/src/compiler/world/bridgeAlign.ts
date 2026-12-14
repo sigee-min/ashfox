@@ -110,7 +110,7 @@ const inspectCandidates = (
   order: number,
   inspect: (pt: Pt2, slot: number, offset: number) => void,
 ) => {
-  for (const slot of route.candidates[order]!) {
+  for (const slot of [...route.candidates[order]!].sort((a, b) => a - b)) {
     if (route.removed[slot]) continue;
     const edit = route.edits.get(slot);
     if (edit) edit.points.forEach((pt, offset) => inspect(pt, slot, offset));
@@ -118,10 +118,53 @@ const inspectCandidates = (
   }
 };
 
-const findDeckHitSpan = (route: Route, order: number, b: BridgeDeckSpec, blocked: Blocked) => {
+interface Crossing {
+  readonly first: Hit;
+  readonly last: Hit;
+}
+
+// Candidate slots omit distant points. An earlier edit can also span many
+// original slots, so adjacency must follow the current route.
+const follows = (route: Route, last: Hit, slot: number, offset: number): boolean => {
+  if (slot === last.slot) return offset === last.offset + 1;
+  const edit = route.edits.get(last.slot);
+  return (
+    offset === 0 &&
+    slot === (edit?.last ?? last.slot) + 1 &&
+    last.offset === (edit?.points.length ?? 1) - 1
+  );
+};
+
+const beforeHit = (route: Route, hit: Hit) => {
+  const before = route.starts.get(hit.slot - 1) ?? hit.slot - 1;
+  return hit.offset > 0
+    ? route.edits.get(hit.slot)!.points[hit.offset - 1]
+    : (route.edits.get(before)?.points.at(-1) ?? route.points[before]);
+};
+
+const afterHit = (route: Route, hit: Hit) => {
+  const edit = route.edits.get(hit.slot);
+  const next = (edit?.last ?? hit.slot) + 1;
+  return edit?.points[hit.offset + 1] ?? route.edits.get(next)?.points[0] ?? route.points[next];
+};
+
+// A side approach inside the span is part of the same crossing. Starting
+// another full traversal there would route the road back across open water.
+const reachesBank = (b: BridgeDeckSpec, pt: Pt2 | undefined) =>
+  pt !== undefined &&
+  Math.abs((pt[0] - b.at[0]) * b.direction[0] + (pt[1] - b.at[1]) * b.direction[1]) >= b.span / 2;
+
+const deckCrossings = (route: Route, order: number, b: BridgeDeckSpec, blocked: Blocked) => {
+  const crossings: Crossing[] = [];
   let first: Hit | undefined;
   let last: Hit | undefined;
+  let previous: Hit | undefined;
   let hitsDeck = false;
+  const finish = () => {
+    if (hitsDeck && first && last) crossings.push({ first, last });
+    first = last = undefined;
+    hitsDeck = false;
+  };
   const { at, direction } = b;
   const halfSpan = b.span * 0.5;
   const halfW = b.width * 0.5 + crossingMargin;
@@ -130,13 +173,25 @@ const findDeckHitSpan = (route: Route, order: number, b: BridgeDeckSpec, blocked
     const dz = pt[1] - at[1];
     const along = Math.abs(dx * direction[0] + dz * direction[1]);
     const across = Math.abs(-dx * direction[1] + dz * direction[0]);
-    if (along > halfSpan + 2.5 || across > halfW + edgeMargin || blocked(pt)) return;
-    if (!first || slot < first.slot) first = { slot, offset };
-    if (!last || slot >= last.slot) last = { slot, offset };
+    if (along > halfSpan + 2.5 || across > halfW + edgeMargin) return;
+    const hit = { slot, offset };
+    if (
+      previous &&
+      !follows(route, previous, slot, offset) &&
+      reachesBank(b, afterHit(route, previous)) &&
+      reachesBank(b, beforeHit(route, hit))
+    )
+      finish();
+    // A neighbouring deck can own interior points of one continuous visit.
+    previous = hit;
+    if (blocked(pt)) return;
+    first ??= previous;
+    last = previous;
     if (along <= halfSpan + 1.5 && across <= halfW) hitsDeck = true;
   };
   inspectCandidates(route, order, inspect);
-  return hitsDeck && first && last ? { first, last } : null;
+  finish();
+  return crossings;
 };
 
 const guideThroughDeckEnds = (
@@ -177,19 +232,20 @@ const clearInterval = (route: Route, start: number, end: number) => {
   route.removed.fill(1, start + 1, end + 1);
 };
 
-const applyDeck = (route: Route, b: BridgeDeckSpec, order: number, guard?: AlignBuildingGuard) => {
-  const blocked: Blocked = ([x, z]) =>
-    route.near(x, z).some(({ value }) => value.plan !== b && isPointOnBridgeDeck(value, x, z));
-  const span = findDeckHitSpan(route, order, b, blocked);
-  if (!span) return;
-  const { first, last } = span;
+const applyCrossing = (
+  route: Route,
+  b: BridgeDeckSpec,
+  order: number,
+  blocked: Blocked,
+  { first, last }: Crossing,
+  guard?: AlignBuildingGuard,
+) => {
   const start = first.slot;
   const end = route.edits.get(last.slot)?.last ?? last.slot;
   const prefix = route.edits.get(start)?.points.slice(0, first.offset) ?? [];
   const suffix = route.edits.get(last.slot)?.points.slice(last.offset + 1) ?? [];
-  const before = route.starts.get(start - 1) ?? start - 1;
-  const prev = prefix.at(-1) ?? route.edits.get(before)?.points.at(-1) ?? route.points[before];
-  const next = suffix[0] ?? route.edits.get(end + 1)?.points[0] ?? route.points[end + 1];
+  const prev = beforeHit(route, first);
+  const next = afterHit(route, last);
   if (!prev || !next) return;
   const deck = guideThroughDeckEnds(prev, next, b, blocked, guard);
   if (!deck) return;
@@ -199,6 +255,15 @@ const applyDeck = (route: Route, b: BridgeDeckSpec, order: number, guard?: Align
   route.edits.set(start, { last: end, points });
   route.starts.set(end, start);
   for (const pt of points) indexPoint(route, pt, start, order);
+};
+
+const applyDeck = (route: Route, b: BridgeDeckSpec, order: number, guard?: AlignBuildingGuard) => {
+  const blocked: Blocked = ([x, z]) =>
+    route.near(x, z).some(({ value }) => value.plan !== b && isPointOnBridgeDeck(value, x, z));
+  // Work backwards so replacing a suffix preserves earlier offsets in the same edit.
+  const crossings = deckCrossings(route, order, b, blocked);
+  for (const crossing of crossings.reverse())
+    applyCrossing(route, b, order, blocked, crossing, guard);
 };
 
 const guideRoute = (
