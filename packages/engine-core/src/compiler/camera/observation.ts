@@ -1,5 +1,4 @@
 import type { CameraOverrides } from '../../../../../packages/library/sdk/spec/camera';
-import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import { SourceFailureError } from '../../project/source/failure';
 import {
   previewRequestFailure,
@@ -7,9 +6,7 @@ import {
 } from '../../project/directory/declarations';
 import type { DeclaredPreviewSpec } from '../../project/directory/previewDecl';
 import type { WorldSourceUnit } from '../../project/world';
-import type { CameraResolver } from './resolve';
-import { resolvePreviewCamera } from './views';
-import { createPresetLookResolver } from '../look/resolve';
+import { resolveWorldView, type WorldViewContext } from './views';
 
 export interface WorldPreviewRequest {
   readonly onPerspectiveView?: () => void;
@@ -24,16 +21,9 @@ export interface WorldPreviewRequest {
 export function resolveWorldPreviews(
   declarations: AssetDeclarations,
   request: WorldPreviewRequest,
-  context: {
-    readonly unit: WorldSourceUnit;
-    readonly look: ResolvedLook;
-    readonly file: string;
-    readonly resolver: CameraResolver;
-    readonly readSource: (path: string) => string | undefined;
-  },
+  context: WorldViewContext & { readonly unit: WorldSourceUnit },
 ): AssetDeclarations {
-  const { unit, file, resolver, readSource } = context;
-  const resolvePreset = createPresetLookResolver(file, readSource);
+  const { unit, file } = context;
   const selected = new Set(request.previewViews);
   const { cameraOverrides, ...controls } = request.controls ?? {};
   const byName = new Map(declarations.previews.map((spec) => [spec.name, spec]));
@@ -50,17 +40,10 @@ export function resolveWorldPreviews(
     if (!selected.has(spec.name)) return spec;
     const view = { ...spec, ...controls };
     if (view.camera === 'top') return view;
-    const resolvedLook = view.look ? resolvePreset(view.look) : context.look;
-    const resolvedCamera = resolvePreviewCamera(
-      resolver,
-      'world',
-      resolvedLook.exposureEv,
-      file,
-      unit.camera,
-      raw.get(view.name),
-      cameraOverrides,
-    );
-    return Object.freeze({ ...view, resolvedCamera, resolvedLook });
+    return Object.freeze({
+      ...view,
+      ...resolveWorldView(context, unit.camera, view, raw.get(view.name), cameraOverrides),
+    });
   });
   return Object.freeze({ ...declarations, previews: Object.freeze(previews) });
 }

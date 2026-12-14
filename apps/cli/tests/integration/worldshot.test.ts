@@ -1,3 +1,5 @@
+import { readWorldManifest } from '@ashfox/engine-core';
+import { buildWorldManifestJson } from '../../../../packages/engine-core/src/export/targets/gltf/world/worldChunk';
 import './groupedcamera';
 import { renderWorldTopMedia } from '../../src/observe/operations';
 import { prepareWorldSnapshot } from '@ashfox/asset-build';
@@ -188,6 +190,39 @@ run().catch((error) => {
  terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
  region island { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
 }`;
+  const authored = source.replace(
+    /}$/,
+    `
+look {preset = sunlit_voxel;}
+camera { preset = fixed_exposure; ev_compensation = 0; }
+preview moon { look = moonlit_lantern; }
+preview lifted { look = moonlit_lantern; camera { ev_compensation = 0.25; } }
+}`,
+  );
+  const snapshot = sealObservation({ source: authored, name: 'tidal_glass.ashfox' });
+  const capture = (controls?: ReturnType<typeof readRenderControls>) =>
+    prepareWorldSnapshot(snapshot, undefined, { previewViews: ['moon', 'lifted'], controls });
+  const plain = capture();
+  const manifest = (asset: typeof plain) => buildWorldManifestJson(asset.world, [], false, []);
+  const json = manifest(plain);
+  const wire = readWorldManifest(JSON.parse(json));
+  assert.ok(wire.cameraSpawn && wire.previews);
+  assert.equal(wire.cameraSpawn.camera.exposure.targetEv, 0);
+  assert.deepEqual(
+    wire.previews.map((p) => p.camera.exposure.targetEv),
+    [0.6, 0.85],
+  );
+  for (const p of wire.previews) {
+    const view = buildPreviewView(plain.declarations.previews.find((v) => v.name === p.name));
+    assert.equal(view.resolvedCamera?.exposure.mode, 'manual');
+    assert.deepEqual(view.resolvedCamera, p.camera);
+  }
+  const flagged = capture(readRenderControls({ look: 'sunlit_voxel', cameraSet: ['ev=-0.5'] }));
+  assert.deepEqual(
+    flagged.declarations.previews.map((p) => p.resolvedCamera?.exposure.targetEv),
+    [-0.5, -0.5],
+  );
+  assert.equal(manifest(flagged), json);
   const defaultView = (text: string, controls?: ReturnType<typeof readRenderControls>) => {
     const snapshot = sealObservation({ source: text, name: 'tidal_glass.ashfox' });
     return prepareWorldSnapshot(snapshot, undefined, {

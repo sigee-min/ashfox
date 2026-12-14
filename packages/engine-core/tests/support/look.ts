@@ -15,7 +15,7 @@ import {
   resolveWorldAmbient,
   type ResolvedWorldAmbient,
 } from '../../src/compiler/world/ambientDesign';
-import { resolveLook } from '../../src/compiler/look/resolve';
+import { resolveLook, createPresetLookResolver } from '../../src/compiler/look/resolve';
 import {
   resolveWorldWaterModule,
   type ResolvedWorldWaterLibrary,
@@ -87,6 +87,13 @@ export const testWorldAmbience = (
   extra: ReadonlyMap<string, string> = new Map(),
 ): ResolvedWorldAmbience => resolveWorldAmbience(entryPath, repoSource(extra)).ambience;
 
+export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
+  file,
+  look: testWorldLook(unit, file),
+  cameraResolver: testCameraResolver(),
+  resolvePreset: createPresetLookResolver(file, repoSource(new Map())),
+});
+
 export const testSurfaces = resolveSurfaces(
   createRecordScope(
     [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
@@ -100,7 +107,7 @@ export const compileWithStdLook = (
   unit: WorldSourceUnit,
   inputs: Omit<
     WorldCompileInputs,
-    'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water' | 'surfaces'
+    'resolvePreset' | 'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water' | 'surfaces'
   > = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
@@ -110,8 +117,7 @@ export const compileWithStdLook = (
     ...inputs,
     surfaces: testSurfaces,
     models: inputs.models ?? testPropModels(),
-    look: testWorldLook(unit, inputs.file),
-    cameraResolver: testCameraResolver(),
+    ...testWorldContext(unit, inputs.file),
     ambient: testWorldAmbient(inputs.file),
     water: testWorldWater(inputs.file),
     ambience: testWorldAmbience(inputs.file),

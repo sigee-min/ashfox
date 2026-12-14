@@ -1,5 +1,6 @@
 import type { WorldSourceUnit } from '../../project/world/contract';
-import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
+import { validateSinglePreview } from '../../project/directory/previewDecl';
+import type { LookPresetId, ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type {
   CameraOverrides,
   ResolvedCamera,
@@ -15,49 +16,46 @@ export interface CameraViews {
   readonly previews: readonly PreviewCamera[];
 }
 
-export const resolvePreviewCamera = (
-  resolver: CameraResolver,
-  kind: 'world' | 'model' | 'structure',
-  lookEv: number,
-  source: string,
-  world?: CameraOverrides,
-  preview?: CameraOverrides,
+export interface WorldViewContext {
+  readonly cameraResolver: CameraResolver;
+  readonly file: string;
+  readonly look: ResolvedLook;
+  readonly resolvePreset: (preset: LookPresetId) => ResolvedLook;
+}
+
+export const resolveWorldView = (
+  { cameraResolver, look, resolvePreset, file }: WorldViewContext,
+  world: CameraOverrides | undefined,
+  view: DeclaredPreviewSpec,
+  preview: CameraOverrides | undefined,
   controls?: CameraOverrides,
-): ResolvedCamera =>
-  resolver.resolve(
-    kind === 'world' ? 'world_preview' : kind,
-    lookEv,
+) => {
+  const resolvedLook = view.look ? resolvePreset(view.look) : look;
+  const resolvedCamera = cameraResolver.resolve(
+    'world_preview',
+    resolvedLook.exposureEv,
     { ...world, ...preview, ...controls },
-    source,
+    file,
   );
+  return { resolvedCamera, resolvedLook };
+};
+
+const cameraViews = (camera: ResolvedCamera, previews: readonly PreviewCamera[]): CameraViews =>
+  Object.freeze({ camera, previews: Object.freeze(previews) });
 
 export const resolveCameraViews = (
   resolver: CameraResolver,
-  kind: 'world' | 'model' | 'structure',
+  kind: 'model' | 'structure',
   lookEv: number,
   previews: readonly RawDeclaredPreview[],
   source: string,
-  overrides?: CameraOverrides,
-): CameraViews => {
-  const camera = resolver.resolve(
-    kind === 'world' ? 'world_spawn' : kind,
-    lookEv,
-    overrides,
-    source,
-  );
-
-  return Object.freeze({
-    camera,
-    previews: Object.freeze(
-      previews.map((preview) =>
-        Object.freeze({
-          name: preview.name,
-          camera: resolvePreviewCamera(resolver, kind, lookEv, source, overrides, preview.camera),
-        }),
-      ),
+): CameraViews =>
+  cameraViews(
+    resolver.resolve(kind, lookEv, undefined, source),
+    previews.map(({ name, camera }) =>
+      Object.freeze({ name, camera: resolver.resolve(kind, lookEv, camera, source) }),
     ),
-  });
-};
+  );
 
 export const attachPreviewCameras = (
   declarations: AssetDeclarations,
@@ -74,17 +72,17 @@ export const attachPreviewCameras = (
 
 export const resolveWorldCameraViews = (
   source: WorldSourceUnit,
-  inputs: {
-    readonly cameraResolver: CameraResolver;
-    readonly look: Pick<ResolvedLook, 'exposureEv'>;
-    readonly file: string;
-  },
-): CameraViews =>
-  resolveCameraViews(
-    inputs.cameraResolver,
-    'world',
-    inputs.look.exposureEv,
-    source.previews,
-    inputs.file,
-    source.camera,
+  inputs: WorldViewContext,
+): CameraViews => {
+  const { cameraResolver, look, file } = inputs;
+  const camera = cameraResolver.resolve('world_spawn', look.exposureEv, source.camera, file);
+  const seen = new Set<string>();
+  return cameraViews(
+    camera,
+    source.previews.map((raw) => {
+      const view = validateSinglePreview('world', raw, seen, file);
+      const { resolvedCamera } = resolveWorldView(inputs, source.camera, view, raw.camera);
+      return Object.freeze({ name: raw.name, camera: resolvedCamera });
+    }),
   );
+};

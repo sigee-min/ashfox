@@ -1,3 +1,4 @@
+import { createPropMeasure } from '../assets/assetProfile';
 import { structureDefaults, INDEX_PATH } from '../../project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
@@ -220,6 +221,7 @@ export const compileDirectoryStructure = (
     });
   const { units, customModels } = state;
   const surfaces = structureSurfaces(state, cache);
+  const measureProp = cache?.measureProp ?? createPropMeasure();
   const structure = compileStructureUnits(
     surfaces,
     entryPath,
@@ -231,6 +233,7 @@ export const compileDirectoryStructure = (
     resolveHooks,
     cache?.tileTextures,
     profileId,
+    measureProp,
   );
   const variants = Object.fromEntries(
     compileStructureDesignVariants(
@@ -243,6 +246,7 @@ export const compileDirectoryStructure = (
       resolveHooks,
       cache?.tileTextures,
       profileId,
+      measureProp,
     ),
   );
   const hookSet = hookPaths.filter((p) => !state.customModelPaths.has(p));

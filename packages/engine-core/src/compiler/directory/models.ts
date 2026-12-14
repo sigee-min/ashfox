@@ -1,3 +1,4 @@
+import { entryKey } from './checks';
 import type { AssetProfile } from '../assets/contract';
 import { assetProfileId, buildAssetProfile } from '../assets/assetProfile';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
@@ -147,9 +148,6 @@ interface ModelCompileOutput extends ModelWorkspaceSelection {
 type Files = ReadonlyMap<string, DirectoryFile>;
 
 const joinPath = (root: string, path: string): string => [root, path].filter(Boolean).join('/');
-const entryKey = (entry: WorkspaceEntrySelector): string =>
-  JSON.stringify([entry.packageName, entry.entryName]);
-
 const mergeModelHooks = (
   model: CompiledModel,
   resolved: HooksDocument | undefined,
