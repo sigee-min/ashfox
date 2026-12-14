@@ -1,3 +1,4 @@
+import { waterDefines, wetnessDefines } from '../shaderDefines';
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
 import {
@@ -24,8 +25,6 @@ import {
   buildBakeDefines,
   buildFaceSamples,
   buildGodotTerrainArrDefines,
-  buildGodotWaterDefines,
-  buildGodotWetnessDefines,
 } from './tuning';
 import { buildGodotWire, resolvedWaterClass } from './worldWire';
 import { extractMarkedSection, injectRequiredMarker } from '../worldWire';
@@ -67,7 +66,7 @@ const buildGodotShaderConsts = (major: SdkMajor<'godot'>): string => {
         readSdkAdapterFile('godot', major, 'shaders/terrain_frame.glsl'),
       )
       .replace('// @ashfox:surface-host', host) + direct;
-  const wetDefines = buildGodotWetnessDefines();
+  const wetDefines = wetnessDefines('godot');
   const floraShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_foliage.gdshader')
     .replace('// @ashfox:foliage', foliageSampler('godot'))
     .replace('// @ashfox:tuning', wetDefines);
@@ -124,7 +123,7 @@ const waterReceiver = (major: SdkMajor<'godot'>): string => {
       tag,
     );
   return read('receiver.glsl')
-    .replace('// @ashfox:tuning', buildGodotWaterDefines())
+    .replace('// @ashfox:tuning', waterDefines('godot'))
     .replace('// @ashfox:sky', section(water, 'sky'))
     .replace('// @ashfox:motion', kernel('waterMotion'))
     .replace('// @ashfox:displace', section(water, 'displace'))
@@ -266,7 +265,7 @@ const emitGodotSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
   });
   const skyShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_sky.gdshader');
   const waterShader = readSdkAdapterFile('godot', major, 'shaders/ashfox_world_water.gdshader')
-    .replace('// @ashfox:tuning', buildGodotWaterDefines())
+    .replace('// @ashfox:tuning', waterDefines('godot'))
     .replace(
       '// @ashfox:fragment',
       readSdkAdapterFile('godot', major, 'shaders/water_fragment.glsl'),

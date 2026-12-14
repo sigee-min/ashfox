@@ -1,3 +1,4 @@
+import { waterDefines } from '../../src/sdk/shaderDefines';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { generateRuntimeSdk } from '../../src';
@@ -10,11 +11,8 @@ import {
 import { THREE_V185_ADAPTER } from '../../../library/sdk/three/adapters/v185/adapter';
 import { mockRenderer } from '../support/csmrenderer';
 import path from 'node:path';
-import {
-  buildUnityWaterHlslDefines,
-  buildUnityRuntimeTuningBlock,
-} from '../../src/sdk/unity/tuning';
-import { buildGodotWaterDefines, buildGodotRuntimeTuningConsts } from '../../src/sdk/godot/tuning';
+import { buildUnityRuntimeTuningBlock } from '../../src/sdk/unity/tuning';
+import { buildGodotRuntimeTuningConsts } from '../../src/sdk/godot/tuning';
 import { checkSsrPacking, checkSsrResources } from '../support/ssr';
 import { evaluateKernel } from '../support/glslkernel';
 import { emitShaderCore } from '../../../../packages/library/sdk/shader-core/emit';
@@ -112,6 +110,8 @@ for (const token of [
 // Replay the generated depth test, RGBA8 attachment write, and Forward+ decode.
 const receiver = emitted('SSR_RECEIVER');
 const water = emitted('WATER_SHADER');
+for (const shader of [receiver, water]) assert.ok(shader.includes(waterDefines('godot')));
+assert.ok(unityShader('AshfoxWorldWater.shader').includes(waterDefines('unity')));
 assert.ok(water.includes('hint_depth_texture') && water.includes('depth_draw_always'));
 assert.ok(!water.includes('depth_prepass_alpha'));
 assert.ok(
@@ -489,5 +489,5 @@ const constants = (...parts: string[]) =>
     .join('\n')
     .split('\n')
     .filter((line) => /planar|refl/i.test(line));
-assert.deepEqual(constants(buildUnityWaterHlslDefines(), buildUnityRuntimeTuningBlock('', '')), []);
-assert.deepEqual(constants(buildGodotWaterDefines(), buildGodotRuntimeTuningConsts()), []);
+assert.deepEqual(constants(waterDefines('unity'), buildUnityRuntimeTuningBlock('', '')), []);
+assert.deepEqual(constants(waterDefines('godot'), buildGodotRuntimeTuningConsts()), []);

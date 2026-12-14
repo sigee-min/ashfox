@@ -1,3 +1,5 @@
+import { DEFAULT_ASHFOX_SETTINGS, formatShaderFloat } from '../../src/settings';
+import { WETNESS_TUNING } from '../../../library/sdk/spec/wetness';
 import { waterPresets } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { evaluateKernel, type GlslValue } from '../support/glslkernel';
@@ -251,6 +253,33 @@ for (const [rel, dialect] of WATER_SHADERS) {
   const sdks = generateAllRuntimeSdks(['world.demo']);
   const gd = sdks.godot.find((f) => f.fileName === 'ashfox_world_water.gdshader')!.content;
   const cs = sdks.unity.find((f) => f.fileName === 'AshfoxWorldWater.shader')!.content;
+  for (const [shader, count, prefix, lo, hi] of [
+    [gd, 62, 'WATER_', 'LO', 'HI'],
+    [cs, 51, '', 'MIN', 'MAX'],
+  ] as const) {
+    const defines = new Map<string, string>();
+    for (const [, key, value] of shader.matchAll(/#define ASHFOX_(\w+) ([^\n]+)/g)) {
+      assert.ok(!defines.has(key!), key);
+      defines.set(key!, value!);
+    }
+    assert.equal(defines.size, count);
+    assert.doesNotMatch(shader, /@ashfox:tuning/);
+    const symbols = new Set(defines.keys());
+    for (const [, key] of shader.matchAll(/const float ASHFOX_(\w+) =/g)) {
+      assert.ok(!symbols.has(key!), key);
+      symbols.add(key!);
+    }
+    for (const [, key] of shader.matchAll(/\bASHFOX_(\w+)\b/g)) assert.ok(symbols.has(key!), key);
+    const cos = WORLD_WATER_TUNING.snellCritCos;
+    assert.equal(defines.get(prefix + 'SNELL_CRIT_' + lo), formatShaderFloat(cos - 0.05));
+    assert.equal(defines.get(prefix + 'SNELL_CRIT_' + hi), formatShaderFloat(cos + 0.05));
+    assert.equal(defines.get('WET_RIPPLE_SPEED'), formatShaderFloat(WETNESS_TUNING.rippleSpeed));
+    if (shader === gd)
+      assert.equal(
+        defines.get('WATER_FLOW_SPEED'),
+        DEFAULT_ASHFOX_SETTINGS.water.flowSpeed.toFixed(2),
+      );
+  }
   const triple = (rgb: readonly number[]) =>
     rgb.map((v) => String(v).replace(/\./g, '\\.')).join(', ');
   assert.match(gd, /#define ASHFOX_WATER_MIN_ALPHA 0\.06\n/);

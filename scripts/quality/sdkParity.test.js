@@ -417,12 +417,13 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
           .readdirSync(dir, { recursive: true, withFileTypes: true })
           .filter((entry) => entry.isFile() && SCANNED.test(entry.name)).length
       : 0;
+  const shared = path.join(REPO_ROOT, 'packages/engine-core/src/sdk/shaderDefines.ts');
   const expectedReads = ['three', 'godot', 'unity'].reduce(
     (sum, engine) =>
       sum +
       countFiles(path.join(REPO_ROOT, 'packages/engine-core/src/sdk', engine)) +
       countFiles(path.join(REPO_ROOT, 'packages/library/sdk', engine)),
-    0,
+    Number(fs.statSync(shared).isFile()), // both native targets share this single read
   );
   const result = runSdkParity();
   assert.deepEqual(result.errors, []);
@@ -443,6 +444,38 @@ const run = (root, extra = {}) => runSdkParity({ root, contract, ...extra });
   for (const rel of Object.keys(requiredBlocks)) writeFile(root, rel, stale);
   assert.deepEqual(run(root, { requiredBlocks, write: true }).errors, []);
   assert.deepEqual(run(root, { requiredBlocks }).errors, []);
+}
+
+// A sibling generator cannot satisfy a target by itself. Both blocks must be emitted.
+for (const wet of [false, true]) {
+  const root = makeFixture();
+  writeFile(root, 'packages/engine-core/src/sdk/unity/tuning.ts', '');
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/shaderDefines.ts',
+    `
+    const WORLD_ATMO_TUNING = {skyRadius:1,cloudCoverage:2};
+    const A = WORLD_ATMO_TUNING;
+    export const waterDefines = () => '#define WATER ' + A.skyRadius;
+    export const wetnessDefines = () => '#define WET ' + A.cloudCoverage;
+  `,
+  );
+  writeFile(
+    root,
+    'packages/engine-core/src/sdk/index.ts',
+    `
+    export const generateRuntimeSdk = target => target === 'unity' ?
+      [{fileName:'Water.shader',content:'#define WATER 1\\n${wet ? '#define WET 2' : ''}'}] : [];
+  `,
+  );
+  assert.deepEqual(
+    run(root).errors,
+    wet
+      ? []
+      : contract.atmo.symbols.map(
+          (key) => "unity: spec atmo key '" + key + "' is not bound by the SDK and not staged",
+        ),
+  );
 }
 
 process.stdout.write('sdkParity tests passed\n');
