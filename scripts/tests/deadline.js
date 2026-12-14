@@ -1,14 +1,11 @@
 'use strict';
 const { spawnSync } = require('node:child_process');
 
-// A supervised phase already owns a process group. Keep its pooled workers
-// and nested commands in that group so outer cancellation reaches them all.
-const nested = process.env.ASHFOX_PHASE_GROUP === '1';
-const detached = process.platform !== 'win32' && !nested;
-const groupEnv = { ASHFOX_PHASE_GROUP: '1' };
+// Each deadline owns its process group, including deadlines inside another runner.
+const detached = process.platform !== 'win32';
 const running = new Set();
 const abort = (signal) => {
-  for (const child of running) terminate(child);
+  for (const child of running) killGroup(child);
   process.exit(signal === 'SIGINT' ? 130 : 143);
 };
 const track = (child) => {
@@ -25,14 +22,8 @@ const track = (child) => {
     }
   });
 };
-const terminate = (child) => {
+const killGroup = (child) => {
   if (!child.pid) return;
-  if (nested && process.platform !== 'win32') {
-    child.kill('SIGKILL');
-    child.stdout?.destroy();
-    child.stderr?.destroy();
-    return;
-  }
   if (!detached) {
     spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f']);
     return;
@@ -51,13 +42,23 @@ const terminate = (child) => {
   }
 };
 
+// Let nested supervisors cancel their own workers before forcing a blocked leader out.
+const terminate = (child) => {
+  if (!detached) return killGroup(child);
+  // Signal the leader directly. Its exit listener reaps the group even if it was
+  // already exiting when another worker failed.
+  if (!child.kill('SIGTERM')) return;
+  const force = setTimeout(() => child.kill('SIGKILL'), 250);
+  child.once('exit', () => clearTimeout(force));
+};
+
 // The supervising process stays responsive even if the worker blocks synchronously.
 const supervise = (child, id, ms, fail) => {
   if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error('Invalid deadline for ' + id);
   if (!running.has(child)) {
     track(child);
     // Reap inherited descendants even if the leader exits first.
-    if (detached) child.once('exit', () => terminate(child));
+    if (detached) child.once('exit', () => killGroup(child));
   }
   const start = performance.now();
   const timer = setTimeout(() => {
@@ -80,4 +81,4 @@ const supervise = (child, id, ms, fail) => {
   child.once('close', cancel);
   return cancel;
 };
-module.exports = { detached, terminate, supervise, groupEnv };
+module.exports = { detached, terminate, supervise };

@@ -116,19 +116,29 @@ try {
   assert.equal(capture.ok, false);
   assert.match(capture.detail, /stalled timed out/);
   const runner = new URL('./ciUnit.mjs', import.meta.url).href;
-  const signalTest = spawn(
-    process.execPath,
-    [
+  // The outer static gate supervises a runner which has a shorter deadline of its own.
+  const nested = await runPhase({
+    slot: 'static',
+    args: [
       '--input-type=module',
       '-e',
-      'import {runUnit} from ' +
-        JSON.stringify(runner) +
-        "; await runUnit('nested',['-e'," +
-        JSON.stringify(stuck.replace('const stop=', "console.log('ready');const stop=")) +
-        '],10000);',
+      `import assert from 'node:assert/strict';
+       import {runUnit} from ${JSON.stringify(runner)};
+       await assert.rejects(runUnit('inner', ['-e', ${JSON.stringify(stuck)}], 300), /inner timed out/);`,
     ],
-    { env: { ...process.env, ASHFOX_PHASE_GROUP: '' } },
-  );
+    env: {},
+    limit: 10000,
+  });
+  assert.ok(nested.ok, nested.detail);
+  const signalTest = spawn(process.execPath, [
+    '--input-type=module',
+    '-e',
+    'import {runUnit} from ' +
+      JSON.stringify(runner) +
+      "; await runUnit('nested',['-e'," +
+      JSON.stringify(stuck.replace('const stop=', "console.log('ready');const stop=")) +
+      '],10000);',
+  ]);
   await once(signalTest.stdout, 'data');
   const exited = once(signalTest, 'exit');
   signalTest.kill('SIGTERM');

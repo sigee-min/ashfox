@@ -2,6 +2,7 @@ import { requirements } from './ciTiers.mjs';
 import deadline from '../tests/deadline.js';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { poolSize } from '../tests/poolSize.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { currentShard } from './ciInventory.mjs';
@@ -14,7 +15,7 @@ export const runPhase = ({ slot, args, env, limit }) =>
     const child = spawn(process.execPath, args, {
       cwd: ROOT,
       detached: deadline.detached,
-      env: { ...base, ...deadline.groupEnv, ASHFOX_CLI_PREBUILT: '1', ...env },
+      env: { ...base, ASHFOX_CLI_PREBUILT: '1', ...env },
       stdio: 'inherit',
     });
     deadline.supervise(child, env.ASHFOX_CAPTURE_GROUP || slot, limit, (error) =>
@@ -53,7 +54,17 @@ if (import.meta.main) {
   };
   try {
     console.log('Shard', spec, tier, job.engine.length, job.cli.length, job.capture);
-    if (job.engine.length) await run('engine', ['packages/engine-core/run.js', '--shard', spec]);
+    // Any two adjacent engine files can both build full worlds from a cold cache.
+    // Reserve the old 1.5-slot peak for every worker without a per-file timing registry.
+    const workers = Math.max(1, Math.floor(poolSize() / 1.5));
+    if (job.engine.length)
+      await run('engine', [
+        'packages/engine-core/run.js',
+        '--shard',
+        spec,
+        '--jobs',
+        String(workers),
+      ]);
     if (job.cli.length) await run('cli', ['apps/cli/run.js', 'default', '--shard', spec]);
     for (const group of job.capture) await run(group, ['apps/cli/run.js', 'capture'], group);
   } finally {

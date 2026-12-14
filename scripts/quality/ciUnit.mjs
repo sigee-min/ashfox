@@ -6,7 +6,6 @@ export const runUnit = (id, args, ms) =>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
       detached,
-      env: { ...process.env, ...deadline.groupEnv },
       stdio: 'inherit',
     });
     supervise(child, id, ms, reject);
