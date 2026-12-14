@@ -133,14 +133,15 @@ const assertBounceOcclusion = (): void => {
 };
 
 // Complete vertex and index order after the surface-aware weld.
+// Both fixtures use full-width shelves on balanced 1024x1024 sheets, up from 512x1024.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
     COLOR_0: '0639c132a6195b74391d739ce3f98a9b86f8534a6fc63e23be165595345b103f',
     NORMAL: 'abb22292c357d8bd36dfa9a7996b3c7dbb6297e7260f7c6c7a786920096fb6a7',
     POSITION: 'a5927f0dd8fa48c286651ad8ec1bfe08a18337f225f50a4d978314081d5c659a',
     TANGENT: '6ed73bde5db991d3d9289d36a75932249b08927d9f1f8f926db28704301bba33',
-    TEXCOORD_0: 'b75bf66a7f7d4b442f4b68d45fc94c72919b25f3360f43b177d6290eb63cd40f',
-    _POM_BOUNDS: '2a1cc6d42fcf3ea723cd3d5c808bf4609335bfb5209373a484f7edba479a60a4',
+    TEXCOORD_0: '53981cb43bc796044090c922b8b6a3a975035ad8220e3bcc54da5c4c28469e2b',
+    _POM_BOUNDS: '3eb2c01cefd4875778f821eb3811758cdc9ffb57f9cc7c0c09862692d4f24ef4',
     _SKY_EDGE: '6038fb5a3757dd8be315de08c22f55fcf522d3c9f21e63513933f1145b68553d',
     indices: '20654e56fac5b1f0a5c9b7b841e143bf7ade9e55be87e70bc5b1dfa4c5d65c56',
   },
@@ -149,8 +150,8 @@ const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     NORMAL: 'ccbf749b5b117e6de8dfb0b9aa33c2e2fd8c7baea84fc32211b3607e9ccc6d22',
     POSITION: '90d936582938be4d7b29b73108c4d4c08fb5ced89dff93a66da31ccde7e155ad',
     TANGENT: '2168ae09943e840ba2dd7124bebf9bf73e2fedb824d7ee5de86e2883b3ea5af4',
-    TEXCOORD_0: '1108b4d0e37e1895c2f947fc1333ad11db85816258c5f352368d2832f9527ddf',
-    _POM_BOUNDS: 'e074db342346254b25629163386edd88fe24ba90015d957ea8dc8d723edf33ac',
+    TEXCOORD_0: '6916112f6561b4272da13e774caa01eb8801e53a9976aabe60e9728b8a734744',
+    _POM_BOUNDS: '20f284e9755136c240db564e2f0b3c925ca314bcc78224b288e95e750261108c',
     _SKY_EDGE: '1c52ba362eb0ac47cd168286539dbdc73f30cfee0a16aa9a0855bae67684516f',
     indices: 'ac105c4b55c709e0c0fc9969fe395259face70603804e9002066cce646a8f36c',
   },
