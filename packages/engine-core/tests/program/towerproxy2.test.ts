@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import { assertTowerDraw } from '../support/towerdraw';
 
 import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';

@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import { cell, literal } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';

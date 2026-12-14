@@ -1,3 +1,4 @@
+// @exclusive-cpu
 import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { boulevardProbe } from '../support/highrise';
