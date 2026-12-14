@@ -9,11 +9,9 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { WALL_BACKED_KINDS } from '../../src/compiler/structure/interior/facingEnv';
 import { hashSeed01 } from '../../src/compiler/structure/interior/propsGeo';
-import {
-  findCandidatePlacement,
-  planPropPlacements,
-  type PlacementSearch,
-} from '../../src/compiler/structure/interior/solverPlace';
+import { type PlacementSearch } from '../../src/compiler/structure/interior/solverPlace';
+import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
+import { findCandidatePlacement } from '../../src/compiler/structure/interior/solverPlace';
 import {
   propFitsBounds,
   propFootprintCoords,

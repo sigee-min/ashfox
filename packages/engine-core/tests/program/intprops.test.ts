@@ -1,3 +1,4 @@
+import { computeOrganicTransform } from '../../src/compiler/structure/interior/propsGeo';
 import assert from 'node:assert/strict';
 import type {
   InteriorDraperyKind,
@@ -6,16 +7,9 @@ import type {
   InteriorStoryKind,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
-import {
-  compileAllDraperies,
-  compileDrapery,
-  sampleCatenaryPoint,
-} from '../../src/compiler/structure/interior/drapery';
-import {
-  compileInteriorProp,
-  compileInteriorProps,
-  computeOrganicTransform,
-} from '../../src/compiler/structure/interior/props';
+import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
 import { snapshotOf, solveRoom } from '../support/interior';
 
@@ -214,13 +208,6 @@ const testStoryVignettes = (): void => {
 };
 
 const testUniversalDrapery = (): void => {
-  const mid = sampleCatenaryPoint([16, 64, 16], [80, 64, 16], 12, 0.5);
-  const start = sampleCatenaryPoint([16, 64, 16], [80, 64, 16], 12, 0);
-  const end = sampleCatenaryPoint([16, 64, 16], [80, 64, 16], 12, 1);
-  assert.equal(start[1], 64);
-  assert.equal(end[1], 64);
-  assert.ok(Math.abs(mid[1] - 52) < 0.01, `catenary midpoint sag expected 52, got ${mid[1]}`);
-
   const kinds: readonly InteriorDraperyKind[] = [
     'curtains',
     'noren',
@@ -242,7 +229,22 @@ const testUniversalDrapery = (): void => {
     tieback: kind === 'curtains',
     split_panels: kind === 'noren' ? 3 : 2,
   }));
-  const all = compileAllDraperies(specs);
+  // Strip each segment's radial padding using the constant-Z cross section.
+  const strand = compileDrapery({
+    ...specs.find((s) => s.kind === 'cables')!,
+    from_16: [16, 64, 16],
+    to_16: [80, 64, 16],
+    sag_16: 12,
+  }).filter((b) => b.id.startsWith('d_cables:main_'));
+  const radius = (strand[0]!.to_16[2] - strand[0]!.from_16[2]) / 2;
+  assert.equal(strand[0]!.to_16[1] - radius, 64);
+  assert.equal(strand.at(-1)!.to_16[1] - radius, 64);
+  const mid = strand[Math.floor(strand.length / 2)]!;
+  assert.ok(
+    Math.abs(mid.from_16[1] + radius - 52) < 0.01,
+    'catenary midpoint is 12 units below the anchors',
+  );
+  const all = specs.flatMap(compileDrapery);
   for (const kind of kinds) {
     assert.ok(
       compileDrapery(specs.find((s) => s.kind === kind)!).length >= 3,

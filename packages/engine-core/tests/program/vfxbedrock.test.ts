@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { bedrockSpawnWindow, lifeCurveMolang, lowerBedrockParticles } from '../../src/vfx/bedrock';
+import { lowerBedrockParticles } from '../../src/vfx/bedrock';
+import { bedrockSpawnWindow, lifeCurveMolang } from '../../src/vfx/particleTiming';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import {
   VFX_UNIT_SCALE,

@@ -17,14 +17,13 @@ const EPS = 1e-6;
 interface SquashResult {
   readonly scale: Vec3;
   readonly yCompensation: number;
-  readonly volume: number;
 }
 
 /**
  * Compute volume-preserving squash/stretch `(1/sqrt(s), s, 1/sqrt(s))`
  * plus ground-contact Y compensation when compressing along Y.
  */
-export const computeVolumePreservingSquash = (
+const computeVolumePreservingSquash = (
   axis: 'x' | 'y' | 'z',
   amount: number,
   pivotHeight = 0,
@@ -41,7 +40,6 @@ export const computeVolumePreservingSquash = (
   return {
     scale,
     yCompensation,
-    volume: scale[0] * scale[1] * scale[2],
   };
 };
 

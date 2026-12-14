@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
 import { cachedStructureTile } from '../../src/compiler/structure/mesh/tile';
 
-import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
+import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlasLayers';
 
 // One catalog of means fits. Touching the oldest entry protects it on overflow.
 {

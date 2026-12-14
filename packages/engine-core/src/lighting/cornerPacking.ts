@@ -1,7 +1,4 @@
-import {
-  WORLD_LIGHT_BAKE,
-  type WorldLightBakeSpec,
-} from '../../../../packages/library/sdk/spec/worldManifest';
+import { type WorldLightBakeSpec } from '../../../../packages/library/sdk/spec/worldManifest';
 
 // The cached sample reserves five bits each for the tint triple and block light.
 const FIELD_BITS = 5;
@@ -78,5 +75,3 @@ export const createCornerPacking = (spec: WorldLightBakeSpec) => {
     mergeKey,
   } as const;
 };
-
-export const cornerPacking = createCornerPacking(WORLD_LIGHT_BAKE);

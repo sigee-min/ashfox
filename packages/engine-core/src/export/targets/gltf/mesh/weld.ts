@@ -1,7 +1,7 @@
 import { FNV1A_OFFSET, FNV1A_PRIME, nextPow2 } from '@ashfox/internal-contracts';
 import { quantizeUnitByte } from './unitByte';
 
-export interface WeldMeshInput {
+interface WeldMeshInput {
   readonly positions: ArrayLike<number>;
   readonly normals: ArrayLike<number>;
   readonly uvs?: ArrayLike<number>;
@@ -446,7 +446,7 @@ const copyWorldAuxStreams = (
 });
 
 /** Welds identical vertices by spatial + attribute hash and strips degenerate triangles. */
-export const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
+const weldIndexedMesh = (input: WeldMeshInput): WeldedMeshResult => {
   const layout = resolveAttributeLayout(input);
   const triBefore = input.indices.length / 3;
   const canon = deduplicateVertices(input, layout);

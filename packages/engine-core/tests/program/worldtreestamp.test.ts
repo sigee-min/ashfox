@@ -28,7 +28,8 @@ const clearanceInputs = (source: WorldSourceUnit) =>
   }));
 import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { planTreeStamp, treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
+import { treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';

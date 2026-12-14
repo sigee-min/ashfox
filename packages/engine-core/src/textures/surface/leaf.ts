@@ -5,7 +5,7 @@ import { sampleMask } from '../shape/mask';
 import { parseHexRgbBytes } from '../color';
 import { computeHeightCavityAo, wornRoughness } from '../procedural/noise';
 type Leaf = RecordEntry<'leaf_texture'>['value'];
-export const LEAF_TILE_PX = 16;
+const LEAF_TILE_PX = 16;
 const levels = [0, 0.38, 0.72, 1, 0.5, 0.9];
 const cell = (leaf: Leaf, x: number, y: number) => {
   const n = leaf.cluster_layout.length;

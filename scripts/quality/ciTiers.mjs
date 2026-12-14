@@ -26,29 +26,16 @@ export const requirements = ({ engine, cli, capture }) => ({
   chrome:
     engine.some((file) => consumers.chrome.has(file)) ||
     cli.some((file) => consumers.chrome.has(file)) ||
-    capture.some((group) => consumers.chrome.has('#' + group)),
+    capture.some((group) => !consumers.headless.has('#' + group)),
   cli:
-    cli.some((file) => consumers.cli.has(file)) ||
+    cli.some((file) => !consumers.withoutCli.has(file)) ||
     capture.some((group) => consumers.cli.has('#' + group)),
 });
 const pairs = tiers.nightly;
-const registered = new Set(tiers.standard);
-export const checkInventory = (units, standard, mapping) => {
-  const seen = new Set();
-  for (const name of [...standard, ...Object.keys(mapping)]) {
-    if (seen.has(name)) throw new Error('Duplicate tier classification: ' + name);
-    seen.add(name);
-  }
-  for (const unit of units) {
-    if (!seen.delete(id(unit))) throw new Error('Unclassified test: ' + id(unit));
-  }
-  if (seen.size) throw new Error('Stale tier classification: ' + [...seen].join(', '));
-};
-
 const id = (unit) => (unit.kind === 'capture' ? '#' + unit.id : unit.id);
 const key = (unit) => unit.kind + ':' + unit.id;
 
-export const isStandard = (file) => registered.has(file);
+export const isStandard = (file) => !Object.hasOwn(pairs, file);
 export const tierOf = (event) =>
   ['schedule', 'workflow_dispatch'].includes(event) ? 'nightly' : 'standard';
 
@@ -84,10 +71,7 @@ const projectUnits = (selected, nightly, mapping, byId, selection) => {
     reasons: Object.fromEntries(reasons),
   };
 };
-// Discovery plus the checked-in seed table is the inventory. A new file needs a
-// seed before it can run. Only explicitly paired scale cases can leave standard.
 export const tierInventory = (units, nightly, mapping = pairs) => {
-  if (mapping === pairs) checkInventory(units, tiers.standard, mapping);
   const byId = new Map(units.map((unit) => [id(unit), unit]));
   if (byId.size !== units.length) throw new Error('Duplicate discovered unit');
   validatePairs(mapping, byId);

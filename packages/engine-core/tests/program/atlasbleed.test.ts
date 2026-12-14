@@ -4,11 +4,7 @@ import { compiledModelToProjectDocument, type PlaneNode } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { packCharts } from '../../src/compiler/program/asset/texture/pack';
 import { AUTO_ATLAS_GUTTER_PX } from '../../src/textures/atlas/contract';
-import {
-  DEFAULT_UV_INSET_TEXELS,
-  insetChartUvs,
-  remapUvsByRect,
-} from '../../src/export/targets/gltf/material/atlasPack';
+import { insetChartUvs, remapUvsByRect } from '../../src/export/targets/gltf/material/atlasPack';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { compileGltfCubePrimitiveData } from '../../src/export/targets/gltf/mesh/cube';
 import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
@@ -240,7 +236,7 @@ model main {
 // 5. insetChartUvs preserves tiled out-of-range UVs, handles 1x1 rects, and composes with remapUvsByRect.
 {
   const inset = insetChartUvs([0, 0, 1, 0, 1, 1, 0, 1], 16, 16)!;
-  const eps = DEFAULT_UV_INSET_TEXELS / 16;
+  const eps = 1 / 256; // A sixteenth of one texel on this 16px chart.
   assert.ok(Math.abs(inset[0]! - eps) < 1e-9);
   assert.ok(Math.abs(inset[2]! - (1 - eps)) < 1e-9);
 

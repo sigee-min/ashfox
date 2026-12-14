@@ -1,5 +1,5 @@
-import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
+
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -64,10 +64,7 @@ const runTests = async (): Promise<void> => {
   const frostBundleB = buildWorldGltfBundle(frostProd);
 
   assert.equal(frostBundleA.chunks.length, 16);
-  const horizonBudget = horizonDrawBudget(
-    frostProd,
-    readWorldManifest(JSON.parse(frostBundleA.manifestJson)),
-  );
+  const horizonBudget = checkChunkDrawBudget(frostProd, frostBundleA).horizonBudget!;
   assert.equal(horizonBudget, 11, 'terrain plus two draws for each of five manifest water looks');
   assert.equal(
     frostBundleA.horizonDrawCalls,

@@ -1,4 +1,5 @@
-import { placeTreeOffset, type BlockStampPlan } from './worldTreePlan';
+import { placeTreeOffset } from './worldTreePlan';
+import { type BlockStampPlan } from './treeStamp';
 import type { PlacementPart, PlacementGeometry } from './placementShape';
 import type { WorldTreeVariant } from './treeVariant';
 

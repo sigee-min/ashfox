@@ -40,7 +40,7 @@ const weight = timingWeight('s', fixture);
 const repo = path.resolve(import.meta.dirname, '..', '..');
 assert.equal(weight(path.join(repo, 'b.test.ts')), 30);
 assert.equal(weight(path.join(repo, 'new.test.ts')), 20);
-assert.throws(() => timingWeight('missing', fixture), /missing suite/);
+assert.equal(timingWeight('missing', fixture)(path.join(repo, 'new.test.ts')), 1000);
 assert.equal(poolSize('', 64 * 1024 ** 3), os.availableParallelism());
 assert.equal(poolSize('3'), 3);
 assert.throws(() => poolSize('0'), /Invalid --jobs/);

@@ -16,7 +16,8 @@ import { adaptProjectForExport } from '../../src/export/adapter';
 import { sealCanonicalBoneFrame } from '../../src/model';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { canonicalTextureBytes } from '../../src/export/texture';
-import { buildGltf, exportGltfResolved } from '../../src/export/targets/gltf/exporter';
+import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { attachModelLods } from '../../src/export/targets/gltf/lod/lodEmit';
 import {
   DEFAULT_MODEL_LOD_DISTANCES,

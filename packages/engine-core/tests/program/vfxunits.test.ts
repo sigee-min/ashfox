@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { bedrockSpawnWindow, lowerBedrockParticles } from '../../src/vfx/bedrock';
+import { lowerBedrockParticles } from '../../src/vfx/bedrock';
+import { bedrockSpawnWindow } from '../../src/vfx/particleTiming';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';

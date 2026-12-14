@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import {
-  fifoCacheMissRatio,
   optimizeVertexCache,
   remapVertexAttribute,
-  tipsifyTriangles,
   vertexFetchRemap,
 } from '../../src/export/targets/gltf/mesh/vertexCache';
-import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/vertexLayout';
+import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/unitByte';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 
@@ -34,11 +32,23 @@ const triangleKeys = (indices: ArrayLike<number>, labels: (v: number) => string)
 };
 
 const grid = scatteredGrid(24);
-const before16 = fifoCacheMissRatio(grid.indices, grid.vertexCount, 16);
-const before32 = fifoCacheMissRatio(grid.indices, grid.vertexCount, 32);
+// Independent FIFO simulation using the actual resident vertices.
+function fifoCacheMissRatio(indices: ArrayLike<number>, capacity: number) {
+  const cache: number[] = [];
+  let misses = 0;
+  for (const v of Array.from(indices)) {
+    if (cache.includes(v)) continue;
+    misses++;
+    if (cache.length === capacity) cache.shift();
+    cache.push(v);
+  }
+  return misses / (indices.length / 3);
+}
+const before16 = fifoCacheMissRatio(grid.indices, 16);
+const before32 = fifoCacheMissRatio(grid.indices, 32);
 const order = optimizeVertexCache(grid.indices, grid.vertexCount);
-const after16 = fifoCacheMissRatio(order.indices, grid.vertexCount, 16);
-const after32 = fifoCacheMissRatio(order.indices, grid.vertexCount, 32);
+const after16 = fifoCacheMissRatio(order.indices, 16);
+const after32 = fifoCacheMissRatio(order.indices, 32);
 assert.ok(after16 < before16 * 0.5, `ACMR16 ${before16} -> ${after16}`);
 assert.ok(after32 < before32 * 0.5, `ACMR32 ${before32} -> ${after32}`);
 assert.ok(after16 < 1, `shared grid ACMR16 should drop below 1 (got ${after16})`);
@@ -64,10 +74,7 @@ for (const v of order.indices) {
 
 // Determinism.
 assert.deepEqual(optimizeVertexCache(grid.indices, grid.vertexCount), order);
-assert.deepEqual(
-  tipsifyTriangles(grid.indices, grid.vertexCount),
-  tipsifyTriangles(grid.indices, grid.vertexCount),
-);
+assert.deepEqual(optimizeVertexCache([...grid.indices], grid.vertexCount).indices, order.indices);
 
 // Already-optimal disjoint quads are left untouched (no remap, same order).
 const quads = Array.from({ length: 8 }, (_, q) => [
@@ -115,7 +122,7 @@ const view = (accessor: number) => {
 const idx = view(primitive.indices!);
 assert.equal(idx.a.componentType, 5123, 'UNSIGNED_SHORT indices when vertexCount <= 65535');
 const emitted = Array.from({ length: idx.a.count }, (_, i) => idx.dv.getUint16(i * 2, true));
-assert.ok(fifoCacheMissRatio(emitted, grid.vertexCount, 16) === after16);
+assert.ok(fifoCacheMissRatio(emitted, 16) === after16);
 const pos = view(primitive.attributes.POSITION!);
 const jnt = view(primitive.attributes.JOINTS_0!);
 const wgt = view(primitive.attributes.WEIGHTS_0!);

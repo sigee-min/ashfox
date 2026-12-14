@@ -167,13 +167,15 @@ for (let bits = 0; bits < 8; bits++) {
   assert.equal(packTerrainSurfaceLayerUniforms([entry])[0]!.x, 4 | (bits << 3));
 }
 import { testStructureCatalog, testSurfaces } from '../support/look';
-import { heightSampler, bakeSurfaceTexture } from '../../src/textures/surface/kernel';
+import { bakeSurfaceTexture } from '../../src/textures/surface/kernel';
+import { surfaceSampler } from '../../src/textures/surface/surfaceField';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
 import { textureSchemas } from '../../src/project/world/textureSchema';
 const kernels = new Set<string>();
 for (const { recipe } of testSurfaces) {
-  const field = heightSampler(recipe.value);
+  const sample = surfaceSampler(recipe.value);
+  const field = (u: number, v: number) => sample(u, v).height;
   if (recipe.schema === 'surface_texture')
     for (const layer of recipe.value.layers) kernels.add(layer.kernel);
   for (let i = 0; i < 128; i++) {
@@ -481,7 +483,7 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
   assert.deepEqual(samples(scattered, prim, atlas).sort(), standalone.sort());
 }
 
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
 
 // The archive uses two aliases for one surface. The cached atlas must retain both lookups.
 for (let pass = 0; pass < 2; pass++) {

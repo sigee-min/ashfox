@@ -32,7 +32,7 @@ const MIN_LOT_OCCUPANCY = 0.7;
 const RADIUS_TOLERANCE_M = 0.05;
 
 /** Building lots of a settlement and how many of them a building stands on. */
-export const measureLotOccupancy = (
+const measureLotOccupancy = (
   s: WorldCompiledSettlement,
 ): { readonly lots: number; readonly filled: number } => {
   const housed = new Set(s.placements.flatMap((p) => (p.parcelId ? [p.parcelId] : [])));

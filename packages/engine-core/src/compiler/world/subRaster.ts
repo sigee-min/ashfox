@@ -12,7 +12,7 @@ export const APRON_INSET = 0.6;
 export const APRON_BLEND = 1.6;
 const DOCK_RADIUS = 6;
 
-export const rasterBounds = (
+const rasterBounds = (
   point: Point,
   radius: number,
   gridSize: number,

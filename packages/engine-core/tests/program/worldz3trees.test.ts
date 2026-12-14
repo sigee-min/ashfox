@@ -17,7 +17,8 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
-import { planTreeStamp } from '../../src/compiler/world/worldTreePlan';
+
+import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { stampWorldTrees } from '../../src/export/targets/gltf/world/worldTreeStamp';
 import { propagateVolumeSkyLight } from '../../src/export/targets/gltf/world/worldVolPyramid';
 import { parseWorldSource } from '../../src/project/world';

@@ -2,12 +2,8 @@ import type { WorldProduct, WorldScatterInstance } from '../../../../compiler/wo
 import { isWorldPropAsset } from '../../../../compiler/world/village';
 import { resolveNaturalPropAsset } from '../../../../compiler/world/naturalCatalog';
 import { isTreeAsset } from '../../../../compiler/world/treeCatalog';
-import {
-  planBlockStamp,
-  treeChunkMarginM,
-  type BlockStampPlan,
-  type TreeStampPlan,
-} from '../../../../compiler/world/worldTreePlan';
+import { planBlockStamp, treeChunkMarginM } from '../../../../compiler/world/worldTreePlan';
+import { type BlockStampPlan, type TreeStampPlan } from '../../../../compiler/world/treeStamp';
 
 export interface BlockPropEntry {
   readonly asset: string;

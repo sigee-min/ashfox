@@ -2,7 +2,8 @@ import { house, checkHouseTextures } from './placementhouse';
 import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { parseWorldSource } from '../../src';
-import { checkWorldChunkByteBudget, MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
+
 import {
   type WorldBoxCollider,
   type WorldCompiledPlacement,
@@ -193,9 +194,9 @@ world byte_budget {
   assert.equal(exact.gate.message, `All chunks within <= ${cap} bytes (peak ${cap}) of GLB data.`);
 };
 
-testChunkByteBudget(64, MAX_CHUNK_GLB_BYTES);
-testChunkByteBudget(128, MAX_CHUNK_GLB_BYTES * 4);
-testChunkByteBudget(32, MAX_CHUNK_GLB_BYTES);
+testChunkByteBudget(64, 2 * 1024 ** 2);
+testChunkByteBudget(128, 8 * 1024 ** 2);
+testChunkByteBudget(32, 2 * 1024 ** 2);
 
 const cells: WorldBoxCollider[] = [];
 for (let z = 0; z < 4; z += 1) {
@@ -333,7 +334,7 @@ assert.throws(
   /pinned_y cell.*floating/,
 );
 
-import { worldFixtures } from '../../src/compiler/world/compileCatalogs';
+import { placementFixtures } from '../../src/compiler/world/compileCatalogs';
 import { groundGeometry } from '../../src/compiler/world/placementFacts';
 {
   const file = 'custom.ashfox';
@@ -346,11 +347,10 @@ import { groundGeometry } from '../../src/compiler/world/placementFacts';
  }`,
     file,
   );
-  const catalog = worldFixtures(
-    source,
-    new Map([['reed', { id: 'reed', size: [2, 4, 3], role: 'prop' }]]),
+  const { fixtures: catalog } = placementFixtures(source, {
+    structures: new Map([['reed', { id: 'reed', size: [2, 4, 3], role: 'prop' }]]),
     file,
-  );
+  });
   const facts = groundGeometry(catalog, 'reed', source.pois[0]!.scale);
   assert.deepEqual(facts.footprint, [4, 6]);
   const resolver = new PlacementResolver(flatColumns());

@@ -2,7 +2,8 @@ import { testLayer } from '../support/atlas';
 import { testSurfaceCatalog } from '../support/look';
 import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
-import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
+
+import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlasLayers';
 
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { setVoxelLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
@@ -10,10 +11,12 @@ import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/world
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
+
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { compileTestWorld } from '../support/world';
 import { parseWorldSource } from '../../src/project/world';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 
 const EDGE_DELTA_LIMIT = 0.04;
 

@@ -10,9 +10,10 @@ import type { AnimationClip, TransformChannel } from '../../src';
 import { bakeClip } from '../../src/animation/bake';
 import {
   analyzeGltfClip,
+  gltfMixedStepTransitions,
   analyzeGltfClipAdaptations,
-  gltfMixedStepPreTime,
 } from '../../src/animation/capability/gltfExport';
+
 import type { ClipSpec } from '../../src/animation/contract';
 import { prepareBakedChannels } from '../../src/animation/numericChannel';
 import { IDENTITY_QUAT, quatAngleDeg, quatFromEulerXyzDeg } from '../../src/animation/quat';
@@ -277,7 +278,7 @@ const findChannel = (
   assert.ok(mixedAdaptations.every((a) => a.disposition === 'converted'));
 
   // Float32-unrepresentable transition bound is rejected explicitly.
-  assert.equal(gltfMixedStepPreTime(10_000, 10_000.0001), null);
+
   const posChannel = findChannel('mixed_all', 'root', 'position');
   const unrepresentableClip: AnimationClip = {
     ...mixedClip,
@@ -292,6 +293,10 @@ const findChannel = (
       },
     },
   };
+  assert.throws(
+    () => gltfMixedStepTransitions(unrepresentableClip.channels[posChannel.id]!),
+    /Float32 transition bound/,
+  );
   const issues = analyzeGltfClip(unrepresentableClip, 'gltf.2');
   assert.equal(issues.length, 1);
   assert.equal(issues[0]!.code, 'mixed_interpolation');

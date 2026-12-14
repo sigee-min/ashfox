@@ -8,7 +8,7 @@
 const VERTEX_CACHE_SIZE = 16;
 
 /** Average cache miss ratio (misses per triangle) for a FIFO post-transform cache. */
-export const fifoCacheMissRatio = (
+const fifoCacheMissRatio = (
   indices: ArrayLike<number>,
   vertexCount: number,
   cacheSize: number = VERTEX_CACHE_SIZE,
@@ -139,7 +139,7 @@ const nextFanVertex = (state: TipsifyState, candidates: readonly number[]): numb
 };
 
 /** Tipsify triangle ordering (linear time, deterministic); triangle winding is preserved. */
-export const tipsifyTriangles = (
+const tipsifyTriangles = (
   indices: ArrayLike<number>,
   vertexCount: number,
   cacheSize: number = VERTEX_CACHE_SIZE,

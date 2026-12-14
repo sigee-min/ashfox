@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { exists } from './fs.mjs';
-import { checkRetiredTermsInHtml } from './retiredTerms.mjs';
+import registry from '../../../../scripts/quality/retiredRegistry.js';
 
 const REQUIRED_METADATA = [
   '<meta name="description"',
@@ -83,7 +83,8 @@ export const checkHtmlPages = async (htmlFiles, outputRoot, failures) => {
   await Promise.all(
     htmlFiles.map(async (file) => {
       const html = await readFile(file, 'utf8');
-      checkRetiredTermsInHtml(file, html, failures);
+      for (const violation of registry.scanRetiredContractViolations(file, html))
+        failures.push(file + ': ' + violation.message + ' is published');
       const ids = collectHtmlIds(file, html, failures);
       const hrefs = [...html.matchAll(/\shref="([^"]+)"/g)].map((match) => match[1]);
       await Promise.all([

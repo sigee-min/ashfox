@@ -15,7 +15,8 @@ import {
   type ProjectDocument,
 } from '../../src';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { buildGltf } from '../../src/export/targets/gltf/exporter';
+
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import {
   identityMat4,
   invertAffineMat4,

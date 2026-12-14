@@ -28,7 +28,7 @@
     "test:skill": "node scripts/skill/test.js",
     "check:sdk-parity": "node scripts/quality/sdkParity.js",
     "quality:check": "node scripts/quality/runParallelChecks.js quality",
-    "quality:pr": "node scripts/quality/prCheck.js",
+    "quality:pr": "node scripts/quality/commitConvention.js --title",
     "quality:products": "node scripts/quality/products.test.js && node scripts/quality/products.js",
     "release:validate": "npm run build:cli && node scripts/quality/runParallelChecks.js release",
     "quality": "npm run build:cli && npm run test:skill && npm run test:audio-core && ASHFOX_CLI_PREBUILT=1 npm run test:cli && ASHFOX_CLI_PREBUILT=1 npm run test:site && npm run test:engine-core && node scripts/public/build.js && node scripts/public/test.js && npm run quality:check && node scripts/quality/deadcode.test.js && node scripts/quality/deadcode.js && npm run quality:products && node scripts/quality/audit.js && ASHFOX_CLI_PREBUILT=1 npm run release:validate"

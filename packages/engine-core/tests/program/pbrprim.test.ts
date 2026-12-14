@@ -12,7 +12,8 @@ import {
 import { compileDirectoryWorkspace } from '../support/camera';
 
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 

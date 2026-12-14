@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { compileSoundSource, evaluateSoundQuality, formatSoundGateFailure } from '../../src';
-import { analyzeSoundProducts } from '../../src/auditMetrics';
+
+import { analyzeSoundProducts } from '../../src/soundVariants';
 import { random } from '../../src/random';
 import { measure } from '../../src/render';
 import { createShockwave } from '../../src/shockwave';

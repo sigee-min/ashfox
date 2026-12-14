@@ -9,6 +9,7 @@ import type {
   InteriorRoomInput,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
+
 import { generateTranslucentWindowPanes } from '../../src/compiler/structure/interior/sunShaft';
 import type { TranslucentWindowPane } from '../../src/compiler/structure/interior/types';
 import { buildWindowCoverage } from '../../src/compiler/structure/interior/windowCoverage';

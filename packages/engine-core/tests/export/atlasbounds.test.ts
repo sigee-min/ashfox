@@ -18,6 +18,7 @@ import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } f
 import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/mesh/faceBounds';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import type { GltfDocument } from '../../src/export/targets/gltf/contract';
+
 import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 import {
   decodeMeshoptGltfView,

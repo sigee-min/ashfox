@@ -9,10 +9,8 @@ import {
   samplePropSkyExposure,
   uniformSkyExposureUv1,
 } from '../../src/export/targets/gltf/world/worldScatter';
-import {
-  resolvePropBundle,
-  type InstancedWorldProp,
-} from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { type InstancedWorldProp } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { readAccessor } from './blockglb';

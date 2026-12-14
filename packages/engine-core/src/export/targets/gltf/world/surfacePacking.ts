@@ -144,10 +144,10 @@ export const packWorldSurfaces = (
   applySurfaceRegistry(chunks, registry, channels);
   return registry;
 };
-export const applySurfaceRegistry = (
+const applySurfaceRegistry = (
   chunks: readonly { readonly draft: CompiledGltf }[],
   registry: SurfaceRegistry,
-  channels = chunks.flatMap((chunk) => channelsOf(chunk.draft)),
+  channels: readonly Channel[],
 ) => {
   for (const channel of channels) remapChannel(channel, registry);
   for (const chunk of chunks) {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { TextureAsset } from '../../src/model/texture';
 import { appendQuadBounds, propFaceBounds } from '../../src/compiler/structure/mesh/faceBounds';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
+
 import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 import { evaluateKernel } from '../support/glslkernel';
 

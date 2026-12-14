@@ -17,7 +17,7 @@ const catenarySagFactor = (t: number): number => {
 };
 
 /** Samples a 3D point in 1/16 coordinates along a catenary curve sagging downward in -Y. */
-export const sampleCatenaryPoint = (from16: Vec3, to16: Vec3, sag16: number, t: number): Vec3 => {
+const sampleCatenaryPoint = (from16: Vec3, to16: Vec3, sag16: number, t: number): Vec3 => {
   const u = Math.max(0, Math.min(1, t));
   const drop = Math.max(0, sag16) * catenarySagFactor(u);
   return [
@@ -492,8 +492,3 @@ export const compileDrapery = (spec: InteriorDraperySpec): readonly SubVoxelBoxI
   }
   return buildCablesOrPipes(spec);
 };
-
-/** Compiles all drapery specs in deterministic order. */
-export const compileAllDraperies = (
-  specs: readonly InteriorDraperySpec[],
-): readonly SubVoxelBoxIR[] => specs.flatMap((s) => compileDrapery(s));

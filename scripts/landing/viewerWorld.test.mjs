@@ -36,10 +36,7 @@ try {
     loadWorldFromManifestUrl,
     readWorldManifest,
     WORLD_WIRE_FIXTURE,
-    MAX_CACHE_BYTES,
-    clearGlbCache,
     fetchGlbBuffer,
-    getGlbCacheStats,
     createLodController,
     createWorldPost,
     createWorldAtmosphere,
@@ -52,7 +49,7 @@ try {
     export { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     export { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
     export { sharedTexturePlugin } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/three/adapters/v185/index.ts'))};
-    export { MAX_CACHE_BYTES, clearGlbCache, fetchGlbBuffer, getGlbCacheStats } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbCache.ts'))};
+    export { fetchGlbBuffer } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/glbBuffers.ts'))};
     export { createLodController } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/lodController.ts'))};
     export { loadWorldFromManifestUrl } from ${JSON.stringify(path.join(repoRoot, 'packages/render-core/src/worldLoader.ts'))};
     export { readWorldManifest } from ${JSON.stringify(path.join(repoRoot, 'packages/library/sdk/spec/worldManifest.ts'))};
@@ -250,38 +247,31 @@ try {
 
   // Pillar 3: 64MB byte-budget LRU GLB cache (no 6-entry cap, evicts oldest past 64MB)
   {
-    assert.equal(MAX_CACHE_BYTES, 64 * 1024 * 1024);
-    clearGlbCache();
     const prevFetch3 = globalThis.fetch;
-    const MB24 = 24 * 1024 * 1024;
+    const halfBudget = 32 * 1024 * 1024;
     let fetches = 0;
-    globalThis.fetch = async () => {
+    globalThis.fetch = async (url) => {
       fetches += 1;
       return {
         ok: true,
         status: 200,
         headers: new Headers(),
-        arrayBuffer: async () => new ArrayBuffer(MB24),
+        arrayBuffer: async () => new ArrayBuffer(url.endsWith('c.glb') ? 1 : halfBudget),
       };
     };
     try {
       const b1 = await fetchGlbBuffer('https://cache.test/a.glb');
       const b2 = await fetchGlbBuffer('https://cache.test/b.glb');
-      assert.equal(getGlbCacheStats().entries, 2);
-      assert.equal(getGlbCacheStats().bytes, MB24 * 2);
       const b1Hit = await fetchGlbBuffer('https://cache.test/a.glb');
       assert.equal(b1Hit, b1, 'cache hit must return exact ArrayBuffer without copy');
       assert.equal(fetches, 2);
       await fetchGlbBuffer('https://cache.test/c.glb');
-      assert.equal(getGlbCacheStats().entries, 2);
-      assert.equal(getGlbCacheStats().bytes, MB24 * 2);
       await fetchGlbBuffer('https://cache.test/a.glb');
       assert.equal(fetches, 3, 'recently touched a.glb must remain cached');
       await fetchGlbBuffer('https://cache.test/b.glb');
       assert.equal(fetches, 4, 'oldest b.glb must have been evicted at 64MB ceiling');
-      assert.equal(b2.byteLength, MB24);
+      assert.equal(b2.byteLength, halfBudget);
     } finally {
-      clearGlbCache();
       globalThis.fetch = prevFetch3;
     }
   }

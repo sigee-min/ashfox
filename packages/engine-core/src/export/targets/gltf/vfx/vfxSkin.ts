@@ -2,6 +2,7 @@ import type { LinearRgb } from '../../../../textures/colorSpace';
 import { createVertexColorWriter, type LinearVertexColors } from '../../../../textures/vertexColor';
 import { addVertexColorAttribute } from '../mesh/primitive';
 import {
+  RIGID_WEIGHT_BYTES,
   computePositionsBounds,
   normalizePositionsWithBounds,
   type PositionBounds,
@@ -106,7 +107,7 @@ const buildChunkGeometry = (mesh: WeldedVfxMesh, chunk: readonly VfxSkinCopy[]):
       );
       colors.corner(copy.color);
       joints.push(localJoint, 0, 0, 0);
-      weights.push(255, 0, 0, 0);
+      weights.push(...RIGID_WEIGHT_BYTES);
     }
     for (const index of mesh.indices) indices.push(base + index);
   });

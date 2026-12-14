@@ -7,10 +7,9 @@ import { testLayer } from '../support/atlas';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 
 import { columnGridIndex, lodColumnHeight } from '../../src/export/targets/gltf/world/worldColumns';
-import {
-  TERRAIN_SURFACE_STRATA,
-  resolveColumnSurface,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
+import { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { mm, triangleRect, vec, weldKey, type BlockMesh, type FaceRect } from './blockglb';
 

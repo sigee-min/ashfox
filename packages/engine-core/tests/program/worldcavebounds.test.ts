@@ -1,7 +1,8 @@
 import * as carve from '../../src/compiler/world/carve';
 import type { compileWorldFeatures } from '../../src/compiler/world/compileFeatures';
 import { compileTestWorld } from '../support/world';
-import { rasterBounds } from '../../src/compiler/world/subRaster';
+
+import { reserveCaveRaster } from '../../src/compiler/world/subRaster';
 import { mock } from 'node:test';
 import {
   collectCaveSubterraneanLights,
@@ -266,7 +267,13 @@ const testRasterBudget = (): void => {
   const main = 'entrance = (0,0,0); radius = 1024; path = (1,0,0);';
   const branch = 'branch spur { from = (1,0,0); exit = (2,0,0); radius = 1024; }';
   const passage = (extra: string) => `cave passage { ${main} ${branch} ${extra} }`;
-  assert.deepEqual(rasterBounds([-512, 0, -512], 1, n, side, 1), {
+  const edge = parseWorldSource(
+    world(
+      'cave edge { entrance = (0,0,0); path = (1,0,0); radius = 2; chamber corner { at = (-64,0,-64); size = (8,8,8); skylight = 1; } }',
+    ),
+    file,
+  );
+  assert.deepEqual(reserveCaveRaster(edge.caves, [], gridSize, size, 1)[0]!.shafts[0]!.bounds, {
     minX: 0,
     minZ: 0,
     maxX: 1,

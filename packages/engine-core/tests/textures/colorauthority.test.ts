@@ -10,15 +10,15 @@ import {
   PRESET_PROFILES,
   rampFromProfile,
   RAMP_PRESETS,
-  expandRampFive,
-  generateHueShiftedRamp,
   hexToOklch,
   mixOklabHex,
   oklchToHex,
   shiftHueToward,
 } from '../../src/textures/oklch';
+import { expandRampFive, generateHueShiftedRamp } from '../../src/textures/paletteRamp';
 import { tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { paletteRampStops } from '../../src/vfx/oklch';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { simulateVoxelBurst } from '../../src/vfx/particles';

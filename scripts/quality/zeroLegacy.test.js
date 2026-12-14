@@ -194,7 +194,9 @@ try {
     'export const old = 1;\n',
   );
   assert.deepStrictEqual(
-    retiredFileViolations(fixture).map((v) => v.file),
+    retiredFileViolations(fixture)
+      .map((v) => v.file)
+      .sort(),
     [
       'packages/engine-core/src/export/targets/gltf/world/worldBridge.ts',
       'packages/engine-core/src/export/targets/gltf/world/worldArchSynth.ts',
@@ -222,7 +224,7 @@ try {
       'packages/library/std/structure/interior/tavern.ashfox',
       'packages/library/std/structure/interior/workshop.ashfox',
       'packages/library/std/vfx/weapon/tracer.ashfox',
-    ],
+    ].sort(),
   );
   assert.ok(RETIRED_FILES.length >= 49, 'retired file registry covers all deleted legacy modules');
   // 3. Retired legacy tokens in production source, .ashfox, docs/, and docs/skills/ashfox/ must fail

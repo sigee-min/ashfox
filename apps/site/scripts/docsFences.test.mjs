@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { loadAllDocumentation, loadDocumentation } from '../src/docs.mjs';
+import { loadAllDocumentation } from '../src/docs.mjs';
+import { loadDocumentation } from '../src/documentation.mjs';
 import { localeRegistry } from '../src/locales.mjs';
 
 const fixture = await mkdtemp(path.join(tmpdir(), 'ashfox-docs-fences-'));

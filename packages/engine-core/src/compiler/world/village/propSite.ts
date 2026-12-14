@@ -431,3 +431,15 @@ export const placeTree = (ctx: DressingCtx, req: TreeRequest, spots: Iterable<Xz
   if (!req.optional) count(ctx, 'tree', false);
   return null;
 };
+
+export const firstWallWidth = (
+  choices: readonly WorldPropAsset[],
+  turn: number,
+  attempt: (asset: WorldPropAsset) => number,
+): number => {
+  for (let i = 0; i < choices.length; i += 1) {
+    const width = attempt(choices[(turn + i) % choices.length]!);
+    if (width) return width;
+  }
+  return 0;
+};

@@ -17,6 +17,7 @@ import {
 import { traceLoop, type LifeSpot } from './lifeLoop';
 import { buildingRoleProfile } from './roles';
 import type { VillageWalk } from './walkGrid';
+import { largestYardPatch } from './walkGrid';
 
 /** Ground one herd or brood keeps to. */
 interface AnimalYard {
@@ -97,23 +98,6 @@ const yardGround = (walk: VillageWalk, yard: AnimalYard): readonly number[] => {
     }
   }
   return largestYardPatch(walk, cells);
-};
-
-export const largestYardPatch = (
-  walk: Pick<VillageWalk, 'patchFrom'>,
-  cells: readonly number[],
-): readonly number[] => {
-  const inYard = new Set(cells);
-  let best: ReadonlySet<number> = new Set();
-  // Scan seeds once in reading order. A tie always belongs to the first patch.
-  for (const seed of cells) {
-    if (inYard.size <= best.size) break;
-    if (!inYard.has(seed)) continue;
-    const reached = walk.patchFrom(seed, inYard);
-    for (const cell of reached) inYard.delete(cell);
-    if (reached.size > best.size) best = reached;
-  }
-  return cells.filter((cell) => best.has(cell));
 };
 
 const wander = (

@@ -2,7 +2,8 @@ import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
 import { assertBeaconGeometry } from './beaconglb';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import { collectCivilAuditGates, createCivilPathQueries } from '../../src/audit/world/civilAudit';
 import {
   distSegmentToPlacementBox,
@@ -100,7 +101,10 @@ export const assertVillageTrees = (product: WorldProduct): void => {
     const [cx, cz] = key.split(':').map(Number) as [number, number];
     const chunk = buildWorldChunkArtifact(product, cx, cz);
     const label = `${product.id} ${chunk.glbPath}`;
-    assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, `${label}: ${chunk.glbBytes.length}`);
+    assert.ok(
+      checkWorldChunkByteBudget({ chunkSize: 64, chunks: [chunk] }).gate.passed,
+      `${label}: ${chunk.glbBytes.length}`,
+    );
     const materials = glbJson(chunk.glbBytes).materials ?? [];
     assert.ok(
       materials.some((m) => m.name === 'world_leaf_block'),

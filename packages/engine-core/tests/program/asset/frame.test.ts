@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 
 import {
   composeAssetFrames,
-  connectAssetFrames,
   invertAssetFrame,
   isAssetExactFrame,
   type AssetExactFrame,
@@ -48,7 +47,7 @@ assert.notEqual(inverse, null);
 const inverseRoundTrip = inverse === null ? null : composeAssetFrames(required, inverse);
 assert.deepEqual(inverseRoundTrip, identity);
 
-const placement = connectAssetFrames(provider, required);
+const placement = inverse && composeAssetFrames(provider, inverse);
 assert.notEqual(placement, null);
 const endpointWorld = placement === null ? null : composeAssetFrames(placement, required);
 assert.deepEqual(endpointWorld, provider);
@@ -58,7 +57,7 @@ assert.equal(Object.isFrozen(placement?.origin), true);
 
 const invalid = frame(origin(0n, 0n, 0n), axis(1, 0, 0), axis(1, 0, 0), axis(0, 0, 1), 1);
 assert.equal(isAssetExactFrame(invalid), false);
-assert.equal(connectAssetFrames(provider, invalid), null);
+assert.equal(invertAssetFrame(invalid), null);
 
 assert.equal(isAssetExactFrame(null), false);
 assert.equal(isAssetExactFrame({}), false);

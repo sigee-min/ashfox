@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-import { paintBorders } from '../../../src/compiler/program/asset/texture/decor';
+import { paintBorders } from '../../../src/compiler/program/asset/texture/borders';
 import {
   createPaintGridFactory,
   type TextureRegion,

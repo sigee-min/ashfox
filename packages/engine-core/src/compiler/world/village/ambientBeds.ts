@@ -11,11 +11,8 @@ import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
 import { environment } from '../weather';
 import { boulevardBedVolumes } from './ambientCorridor';
-import {
-  carveBedAgainstEnclosures,
-  type BedVolume,
-  type EnclosureIndex,
-} from './ambientEnclosures';
+import { carveBedAgainstEnclosures, type BedVolume } from './ambientEnclosures';
+import { type EnclosureIndex } from './enclosureIndex';
 import { addBoundsPoint, type BoundsDraft } from './ambientShared';
 import type { BoulevardSection } from './boulevard/contract';
 

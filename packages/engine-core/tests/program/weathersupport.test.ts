@@ -4,7 +4,8 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
-import { removalSchedules } from '../../src/compiler/structure/weather/weatherRules';
+
+import * as context from '../../src/compiler/structure/weather/weatherCtx';
 import { SupportTracker } from '../../src/compiler/structure/weather/support';
 import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
 import { applyWeatheringRules } from '../../src/compiler/structure/weather/weathering';
@@ -284,8 +285,13 @@ const limitReads =
   };
 
 const measureGlassSchedule = (size: IntVec3) => {
-  const create = mock.method(removalSchedules, 'glass');
-  const track = mock.method(removalSchedules, 'track');
+  const create = mock.fn(context.runRemovalSteps);
+  const getter = mock.getter(
+    require('../../src/compiler/structure/weather/weatherCtx'),
+    'runRemovalSteps',
+    () => create,
+  );
+  const track = mock.method(SupportTracker.prototype, 'canRemove');
   try {
     const result = weather(
       size,
@@ -295,9 +301,9 @@ const measureGlassSchedule = (size: IntVec3) => {
       limitReads(24),
     );
     assert.equal(create.mock.callCount(), 1);
-    assert.equal(track.mock.callCount(), 1);
-    const steps = create.mock.calls[0]!.result!;
-    const [, footprints] = track.mock.calls[0]!.arguments;
+    assert.equal(new Set(track.mock.calls.map((call) => call.this)).size, 1);
+    const [, steps, footprintAt] = create.mock.calls[0]!.arguments;
+    const footprints = footprintAt(track.mock.calls[0]!.arguments[0]);
     const [w, h, d] = size;
     assert.equal(steps.length, w * (h - 2) * d);
     assert.ok(steps.every(Number.isInteger), 'every candidate is a packed cell');
@@ -306,7 +312,7 @@ const measureGlassSchedule = (size: IntVec3) => {
     return result;
   } finally {
     track.mock.restore();
-    create.mock.restore();
+    getter.mock.restore();
   }
 };
 

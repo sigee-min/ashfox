@@ -6,11 +6,13 @@ import { compileTestWorld } from '../support/world';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
 import { compileNavGraph } from '../../src/compiler/world/navGraph';
 import type { WorldHeightfield, WorldCompiledSettlement } from '../../src/compiler/world/contract';
+
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import assert from 'node:assert/strict';
 import { createRoadRouter } from '../../src/compiler/world/astar';
-import { compileRoadNetwork, routeBlocker } from '../../src/compiler/world/layout';
+import { compileRoadNetwork } from '../../src/compiler/world/layout';
 import {
+  routeBlocker,
   gradeSingleRoutedEntry,
   type RoadCompileCtx,
 } from '../../src/compiler/world/roadGradePass';
@@ -19,11 +21,11 @@ import { smoothLegToSpline } from '../../src/compiler/world/roadSpline';
 import {
   ROAD_SURFACES,
   URBAN_ROAD_SURFACE_CODES,
-  createSurfaceLookup,
   roadSurfaceAt,
   surfaceIndexOf,
   resolveRoadSlopeTile,
 } from '../../src/compiler/world/roadSurface';
+import { createSurfaceLookup } from '../../src/compiler/world/surfaceLookup';
 import {
   tryPickTunnelShortcut,
   type TunnelShortcutEdge,

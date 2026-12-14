@@ -1,3 +1,4 @@
+import { WATER_UV_METRES } from './waterUv';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
@@ -10,7 +11,7 @@ import { isWetColumn, sampleVoxelColumnWater } from './worldColumns';
 
 const FALL_FLOW_SPEED = 2.6;
 const CHUTE_THICKNESS_M = 0.18;
-const WATER_UV_METRES = 8;
+
 const CASCADE_BANK_TUCK_M = 0.02;
 const CASCADE_SUBMERGE_M = 0.18;
 const PLUNGE_BOIL_RADIUS_M = 0.9;

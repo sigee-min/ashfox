@@ -23,8 +23,8 @@ import {
   prepareBakedQuatChannel,
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
-import { evaluateBreath, evaluateFlap, evaluatePeriodicSimplex } from '../../src/animation/wave';
 
+import { evaluateWave } from '../../src/animation/wave';
 // 1. Fritsch-Carlson monotone cubic: zero hold-overshoot
 const holdKeys = [
   { time: 0, value: [0, 0, 0] as Vec3, curve: { kind: 'smooth' as const } },
@@ -449,27 +449,27 @@ assert.ok(quatAngleDeg(composeJointQuat(IDENTITY_QUAT, qBase), qBase) < 1e-6);
 
 // 5. Periodic 2D-torus wave & breath/flap closure
 const period = 1.6;
-const w0 = evaluatePeriodicSimplex(0, period, 2.5, 4, 7);
-const wEnd = evaluatePeriodicSimplex(period, period, 2.5, 4, 7);
+const simplex = (time: number) =>
+  evaluateWave({ kind: 'simplex', period, freq: 2.5, amp: 4, seed: 7 }, time, period).value;
+const breath = (time: number) =>
+  evaluateWave({ kind: 'breath', period: 2, inhale: 0.42 }, time, 2).value;
+const flap = (time: number) =>
+  evaluateWave({ kind: 'flap', period: 1, downRatio: 0.38, comLiftAmp: 1.5 }, time, 1);
+const w0 = simplex(0);
+const wEnd = simplex(period);
 assert.ok(Math.abs(w0 - wEnd) <= 1e-9, `torus wave did not close: ${w0} vs ${wEnd}`);
 const wDt = 1e-5;
-const dw0 =
-  (evaluatePeriodicSimplex(wDt, period, 2.5, 4, 7) -
-    evaluatePeriodicSimplex(-wDt, period, 2.5, 4, 7)) /
-  (2 * wDt);
-const dwEnd =
-  (evaluatePeriodicSimplex(period + wDt, period, 2.5, 4, 7) -
-    evaluatePeriodicSimplex(period - wDt, period, 2.5, 4, 7)) /
-  (2 * wDt);
+const dw0 = (simplex(wDt) - simplex(-wDt)) / (2 * wDt);
+const dwEnd = (simplex(period + wDt) - simplex(period - wDt)) / (2 * wDt);
 assert.ok(Math.abs(dw0 - dwEnd) <= 1e-6, `torus wave velocity mismatch: ${dw0} vs ${dwEnd}`);
 
-const inhalePeak = evaluateBreath(0.42 * 2, 2, 0.42);
+const inhalePeak = breath(0.42 * 2);
 assert.ok(Math.abs(inhalePeak - 1) < 1e-6);
-assert.ok(Math.abs(evaluateBreath(0, 2, 0.42)) < 1e-6);
-const flapDown = evaluateFlap(0.19, 1, 0.38, 1.5);
-const flapEnd = evaluateFlap(1, 1, 0.38, 1.5);
-const flapStart = evaluateFlap(0, 1, 0.38, 1.5);
-assert.ok(Math.abs(flapEnd.wing - flapStart.wing) < 1e-6);
+assert.ok(Math.abs(breath(0)) < 1e-6);
+const flapDown = flap(0.19);
+const flapEnd = flap(1);
+const flapStart = flap(0);
+assert.ok(Math.abs(flapEnd.value - flapStart.value) < 1e-6);
 assert.ok(flapDown.comLift > 0, 'downstroke must produce positive CoM lift');
 
 // 6. quatFromMat4: exact rotations + finite unit fallback on 180deg, reflection, zero-scale, and NaN

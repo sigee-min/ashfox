@@ -220,12 +220,3 @@ export const invertAssetFrame = (frame: AssetExactFrame): AssetExactFrame | null
     return null;
   }
 };
-
-/** Transform placing a required local endpoint onto a provider world frame. */
-export const connectAssetFrames = (
-  providerWorld: AssetExactFrame,
-  requiredLocal: AssetExactFrame,
-): AssetExactFrame | null => {
-  const inverse = invertAssetFrame(requiredLocal);
-  return inverse === null ? null : composeAssetFrames(providerWorld, inverse);
-};

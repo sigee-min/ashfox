@@ -10,11 +10,10 @@ import {
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
-import {
-  compileInteriorProp,
-  compileInteriorProps,
-} from '../../src/compiler/structure/interior/props';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
+
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
 import { shellOf, snapshotOf, solidsOf, solveRoom } from '../support/interior';
 

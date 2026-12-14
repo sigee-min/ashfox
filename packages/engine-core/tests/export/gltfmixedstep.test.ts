@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
-import { analyzeGltfClip, gltfMixedStepPreTime } from '../../src/animation/capability/gltfExport';
+import {
+  analyzeGltfClip,
+  gltfMixedStepTransitions,
+} from '../../src/animation/capability/gltfExport';
+
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';
@@ -9,6 +13,13 @@ import { canonicalTextureBytes } from '../../src/export/texture';
 import type { AnimationClip, TransformChannel } from '../../src/model';
 import { exportProject } from './fixture';
 
+const transition = (start: number, end: number) =>
+  gltfMixedStepTransitions({
+    keys: [
+      { timeSeconds: start, interpolation: 'step' },
+      { timeSeconds: end, interpolation: 'linear' },
+    ],
+  })[0]!.preTime;
 const MAX_RAMP = 0.0001;
 const RAMP_TOL = 1e-7;
 
@@ -16,10 +27,10 @@ const RAMP_TOL = 1e-7;
 {
   // fround(1024.00009) = 1024.0001220703125 and its Float32 neighbour below is 1024: no
   // serialized pre-step time can keep the ramp within 0.1ms, so the transition is rejected.
-  assert.equal(gltfMixedStepPreTime(1023, 1024.00009), null);
-  assert.equal(gltfMixedStepPreTime(10_000, 10_000.0001), null);
+  assert.throws(() => transition(1023, 1024.00009), /Float32 transition bound/);
+  assert.throws(() => transition(10_000, 10_000.0001), /Float32 transition bound/);
   // At 512s Float32 spacing (2^-14s) still fits one in-bound pre-step time.
-  const pre = gltfMixedStepPreTime(511, 512.0001);
+  const pre = transition(511, 512.0001);
   assert.equal(pre, 512.00006103515625);
   assert.ok(Math.fround(512.0001) - pre! <= MAX_RAMP + RAMP_TOL);
   for (const [start, end] of [
@@ -28,7 +39,7 @@ const RAMP_TOL = 1e-7;
     [100, 100.00005],
     [255.9, 256.0001],
   ] as const) {
-    const t = gltfMixedStepPreTime(start, end)!;
+    const t = transition(start, end)!;
     assert.ok(t !== null, `bounded transition [${start}, ${end}] is representable`);
     assert.equal(Math.fround(t), t, 'pre-step time is a Float32 value');
     assert.ok(t > Math.fround(start) && t < Math.fround(end));
@@ -168,7 +179,7 @@ const pending = (async () => {
   const jumpIdx = times.indexOf(1);
   assert.ok(jumpIdx > 0, `jump key at 1s survives optimization: ${JSON.stringify(times)}`);
   const preTime = times[jumpIdx - 1]!;
-  assert.equal(preTime, gltfMixedStepPreTime(0, 1));
+  assert.equal(preTime, transition(0, 1));
   assert.ok(1 - preTime <= MAX_RAMP + RAMP_TOL, `serialized ramp ${1 - preTime}s`);
   assert.equal(
     values[(jumpIdx - 1) * 3],

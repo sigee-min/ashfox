@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { resolveUrbanNightLightProfile } from '../../src/compiler/world/fixtureLights';
-import { WORLD_PROP_CATALOG } from '../../src/compiler/world/village/propCatalog';
+
+import { STANDARD_FIXTURES } from '../../src/compiler/world/village/propCatalog';
 import type { PropGeometry } from '../../src/export/targets/gltf/world/worldModelProp';
-import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import {
   buildScatterEmissiveMaterial,
   buildScatterMaterial,
@@ -92,7 +94,7 @@ const testGlowSplit = (): void => {
     const { solid, emissive } = resolvePropBundle(asset, propModels);
     assert.ok((emissive?.indices.length ?? 0) > 0, `${asset} has emissive faces`);
     assert.ok(solid.indices.length > 0, `${asset} keeps opaque faces`);
-    const [hx, hz] = WORLD_PROP_CATALOG[asset].half;
+    const [hx, hz] = STANDARD_FIXTURES[asset].half;
     const box = boundsOf(solid, emissive);
     assert.ok(Math.max(-box.min[0]!, box.max[0]!) <= hx + 0.12, `${asset} inside its width`);
     assert.ok(Math.max(-box.min[2]!, box.max[2]!) <= hz + 0.12, `${asset} inside its depth`);

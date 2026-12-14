@@ -1,4 +1,4 @@
-import { findBridgeDeckAt } from '../bridgeDeck';
+import { indexBridgeDecks, findBridgeDeckAt } from '../bridgeDeck';
 import type {
   WorldCompiledBridge,
   WorldCompiledCave,
@@ -8,7 +8,7 @@ import type {
 } from '../contract';
 import { isPointInPlacement, placementCorners, placementBounds } from '../footprint';
 import { gridBoundsRange } from '../landUse';
-import { gridWorldCoord } from '../noise';
+import { measureRoadTerrainSlope, gridWorldCoord } from '../noise';
 import { sampleRoadTunnelFloorAt } from '../tunnelRoute';
 import {
   clampAboveNeighborWater,
@@ -400,11 +400,11 @@ const collectSettlementLaneVertices = (
 };
 
 /** Seals 1m voxel step transitions along all village lanes and dry overland roads after terrain quantization. */
-export const sealSettlementLaneSteps = (
+const sealSettlementLaneSteps = (
   settlements: readonly WorldCompiledSettlement[],
   env: LaneStepSealEnv,
-  roads: readonly WorldCompiledRoad[] = [],
-  bridges: readonly WorldCompiledBridge[] = [],
+  roads: readonly WorldCompiledRoad[],
+  bridges: readonly WorldCompiledBridge[],
 ): void => {
   const mask = new Uint8Array(env.gridSize * env.gridSize);
   for (const s of settlements) stampCompiledBuildingMask(s, env, mask);
@@ -419,4 +419,35 @@ export const sealSettlementLaneSteps = (
       prepareVoxelSteps(span, env, isMasked)();
     }
   }
+};
+
+export const sealAndMeasureRoads = (
+  settlements: readonly WorldCompiledSettlement[],
+  env: LaneStepSealEnv & {
+    readonly caves: readonly WorldCompiledCave[];
+  },
+  roads: readonly WorldCompiledRoad[],
+  bridges: readonly WorldCompiledBridge[],
+) => {
+  sealSettlementLaneSteps(settlements, env, roads, bridges);
+  const { heights, riverMask, gridSize, size, caves } = env;
+  const deckAt = indexBridgeDecks(bridges);
+  const skipDeck = (x: number, z: number) => Boolean(deckAt(x, z));
+  const sampleTunnel = (x: number, z: number) => sampleRoadTunnelFloorAt(caves, x, z);
+  return roads.map((road) => ({
+    ...road,
+    actualMaxSlope:
+      road.routeKind === 'ferry'
+        ? 0
+        : measureRoadTerrainSlope(
+            road.points,
+            road.maxSlopeLimit,
+            heights,
+            riverMask,
+            gridSize,
+            size,
+            skipDeck,
+            sampleTunnel,
+          ),
+  }));
 };

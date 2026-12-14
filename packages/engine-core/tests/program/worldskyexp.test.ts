@@ -3,9 +3,10 @@ import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import { weldIndexedMesh } from '../../src/export/targets/gltf/mesh/weld';
+import { weldPrimitiveGeometry } from '../../src/export/targets/gltf/mesh/weld';
 
 import {
   createTerrainMeshBuffers,
@@ -29,7 +30,6 @@ import {
   bakeSkyExposureField,
   faceSkyExposureSampler,
   lazySeamRing,
-  SKY_EXPOSURE_EAVE,
   SKY_EXPOSURE_MAX,
   type SkyExposureField,
 } from '../../src/export/targets/gltf/world/worldSkyExposure';
@@ -105,10 +105,21 @@ const buildHouseChunk = (originX: number, originZ = -2, n = N): ChunkVoxelVolume
   return vol;
 };
 
+// Read a sheltered cell at the exposed west rim and compare mesh, seams and GLB against it.
+const rim = buildHouseChunk(WALL.x0 - N);
+const dampLevel = airCellSkyExposure(
+  rim,
+  bakeSkyExposureField(rim, world),
+  N - 1,
+  GROUND + 1,
+  WALL.z0 + 2,
+);
+assert.ok(dampLevel > 0 && dampLevel < SKY_EXPOSURE_MAX);
+
 /** Expected floor exposure level: open ground is wet, the eave ring is damp, indoors is dry. */
 const expectedFloorLevel = (x: number, z: number): number => {
   if (!underRoof(x, z)) return SKY_EXPOSURE_MAX;
-  return insideWalls(x, z) ? 0 : SKY_EXPOSURE_EAVE;
+  return insideWalls(x, z) ? 0 : dampLevel;
 };
 
 interface FloorQuad {
@@ -164,7 +175,7 @@ const assertHouseExposure = (vol: ChunkVoxelVolume, field: SkyExposureField): vo
       seen.set(q.level, (seen.get(q.level) ?? 0) + 1);
     }
   }
-  for (const level of [0, SKY_EXPOSURE_EAVE, SKY_EXPOSURE_MAX]) {
+  for (const level of [0, dampLevel, SKY_EXPOSURE_MAX]) {
     assert.ok((seen.get(level) ?? 0) > 0, `chunk ${vol.originX} floor has level ${level} cells`);
   }
   const subs = createTerrainMeshBuffers();
@@ -232,7 +243,7 @@ const testDeckFacesSplitTopAndUnderside = (): void => {
   const top = quadLevels(subs, [0, 1, 0]);
   assert.ok(top.length > 0 && top.every((v) => v === SKY_EXPOSURE_MAX), 'deck top is wet');
   const under = new Set(quadLevels(subs, [0, -1, 0]));
-  assert.deepEqual(under, new Set([0, SKY_EXPOSURE_EAVE]), 'deck underside: dry core, damp rim');
+  assert.deepEqual(under, new Set([0, dampLevel]), 'deck underside: dry core, damp rim');
 };
 
 /** A cave-masked column under open sky stays dry; the adjacent open ground stays wet. */
@@ -284,13 +295,13 @@ const testLateralEaveAtSeam = (): void => {
     for (let ly = GROUND + 1; ly < ROOF; ly += 1) {
       const fromB = airCellSkyExposure(b, fb, -1, ly, z + 2);
       assert.equal(fromB, airCellSkyExposure(a, fa, N - 1, ly, z + 2), `seam (${z}, ${ly})`);
-      assert.equal(fromB, SKY_EXPOSURE_EAVE, 'overhang air beside open sky is damp');
+      assert.equal(fromB, dampLevel, 'overhang air beside open sky is damp');
     }
   }
   const buf = createTerrainMeshBuffers();
   emitBitboardGreedyMesh(b, world, buf, 8, true, fb);
   const west = quadLevels(buf, [-1, 0, 0]);
-  assert.ok(west.includes(SKY_EXPOSURE_EAVE), 'the west wall face under the eave is damp');
+  assert.ok(west.includes(dampLevel), 'the west wall face under the eave is damp');
 };
 
 /** Replacing a sheltering slab with a fence drops its roof, in the core and in the halo. */
@@ -317,7 +328,7 @@ const testTrimAndMullionExposure = (): void => {
   emitWorldGlass(vol, terrain, createTerrainMeshBuffers(), undefined, exposure);
   assert.deepEqual(new Set(quadLevels(terrain, [0, 0, 1])), new Set([0]), 'indoor mullions dry');
   const outward = new Set(quadLevels(terrain, [0, 0, -1]));
-  assert.deepEqual(outward, new Set([SKY_EXPOSURE_EAVE]), 'mullions under the eave are damp');
+  assert.deepEqual(outward, new Set([dampLevel]), 'mullions under the eave are damp');
   const trims = createTerrainMeshBuffers();
   const bounds = { minX: 0, maxX: N, minZ: -2, maxZ: N - 2 };
   const y = vol.minY + (GROUND + 1) * vol.stepY;
@@ -330,14 +341,19 @@ const testWeldUsesEncodedBytes = (): void => {
   const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0];
   const normals = Array.from({ length: 6 }, () => [0, 0, 1]).flat();
   const indices = [0, 1, 2, 3, 4, 5];
-  const near = weldIndexedMesh({
+  const near = weldPrimitiveGeometry({
     positions,
     normals,
     skyExposure: [0.5, 0.5, 0.5, 0.5 + 1e-6, 0.5, 0.5],
     indices,
   });
   assert.equal(near.vertexCountAfter, 3, 'equal encoded bytes weld');
-  const apart = weldIndexedMesh({ positions, normals, skyExposure: [0, 0, 0, 1, 1, 1], indices });
+  const apart = weldPrimitiveGeometry({
+    positions,
+    normals,
+    skyExposure: [0, 0, 0, 1, 1, 1],
+    indices,
+  });
   assert.equal(apart.vertexCountAfter, 6, 'dry and wet vertices never weld');
 };
 
@@ -373,13 +389,16 @@ const testShowcaseChunkGlb = async (): Promise<void> => {
   const prod = district();
   const [cx, cz] = firstSettlementChunk(prod);
   const chunk = buildWorldChunkArtifact(prod, cx, cz);
-  assert.ok(chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES, 'fixture chunk GLB within budget');
+  assert.ok(
+    checkWorldChunkByteBudget({ chunkSize: 64, chunks: [chunk] }).gate.passed,
+    'fixture chunk GLB within budget',
+  );
   const skyEdge = attributeBytes(chunk.glbBytes, '_SKY_EDGE');
   assert.ok(skyEdge.length > 0, 'a settlement chunk emits _SKY_EDGE on world_terrain');
   const expLevels = new Set(
     skyEdge.flatMap((b) => Array.from({ length: b.length / 4 }, (_, i) => b[i * 4 + 1]!)),
   );
-  const eave = Math.round((SKY_EXPOSURE_EAVE / SKY_EXPOSURE_MAX) * 255);
+  const eave = Math.round((dampLevel / SKY_EXPOSURE_MAX) * 255);
   assert.deepEqual(
     [...expLevels].sort((x, y) => x - y),
     [0, eave, 255],

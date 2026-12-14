@@ -1,12 +1,14 @@
 import { testSurfaceCatalog } from '../support/look';
 import { testAtlas } from '../support/atlas';
-import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
+
+import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
 import assert from 'node:assert/strict';
 import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
 import { DEFAULT_ASHFOX_SETTINGS, buildWorldGltfBundle, parseWorldSource } from '../../src';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
+
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tileBake';
 import { compileWithStdLook } from '../support/look';
 import { readGlbWaterVertices } from '../support/winding';
 
@@ -164,9 +166,9 @@ const unifiedLookProd = compileWithStdLook(
 assert.equal(unifiedLookProd.water.length, 3);
 const unifiedBundle = buildWorldGltfBundle(unifiedLookProd);
 const unifiedLookGlb = unifiedBundle.chunks[0]!.glbBytes;
-const unifiedManifest = readWorldManifest(JSON.parse(unifiedBundle.manifestJson));
+
 assert.equal(
-  horizonDrawBudget(unifiedLookProd, unifiedManifest),
+  checkChunkDrawBudget(unifiedLookProd, unifiedBundle).horizonBudget!,
   3,
   'one look gets one surface slot and one cascade slot',
 );
@@ -196,7 +198,11 @@ const pausedWorld = compileWithStdLook(
 const pausedBundle = buildWorldGltfBundle(pausedWorld, { water: { flowSpeed: 0 } });
 const pausedManifest = readWorldManifest(JSON.parse(pausedBundle.manifestJson));
 assert.equal(pausedManifest.waterFlowSpeed, 0);
-assert.equal(horizonDrawBudget(pausedWorld, pausedManifest), 5, 'pausing keeps two manifest looks');
+assert.equal(
+  checkChunkDrawBudget(pausedWorld, pausedBundle).horizonBudget!,
+  5,
+  'pausing keeps two manifest looks',
+);
 assert.equal(
   pausedBundle.horizonDrawCalls,
   5,

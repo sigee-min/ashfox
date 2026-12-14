@@ -6,7 +6,8 @@ import type { PlinthFaces } from './trimCandidates';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { packVoxelKey } from '../tiles/voxelKey';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
-import { resolveRoomTrimProfile, type TrimProfile } from './trimProfile';
+import { type TrimProfile } from './trimProfile';
+import { resolveRoomTrimProfile } from './roomTrim';
 
 const isPlinthFace = (
   t: TrimCtx,

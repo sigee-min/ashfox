@@ -8,7 +8,8 @@ import {
   readSpriteDocument,
   spritePreviewPng,
 } from '../../src/index';
-import { materialRamp } from '../../src/compiler/sprite/ramp';
+
+import { materialRamp } from '../../src/compiler/sprite/rampLut';
 import { prepareBadgeSdf } from '../../src/textures/shape/sdfBadge';
 import { evaluateMaterialShade, grainDelta } from '../../src/compiler/sprite/shade';
 import { SpriteInputError } from '../../src/project/sprite/contract';

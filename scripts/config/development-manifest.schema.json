@@ -329,7 +329,6 @@
       "additionalProperties": false,
       "required": [
         "scopes",
-        "maxFunctionLines",
         "maxNestingDepth",
         "maxCognitiveComplexity",
         "baseline"
@@ -343,9 +342,6 @@
             "type": "string",
             "pattern": "^(?:apps|packages)/[a-z0-9-]+/src/(?:[A-Za-z0-9_-]+/)*$"
           }
-        },
-        "maxFunctionLines": {
-          "$ref": "#/$defs/positiveSafeInteger"
         },
         "maxNestingDepth": {
           "$ref": "#/$defs/positiveSafeInteger"
@@ -725,12 +721,8 @@
         "contractFile",
         "testFileSuffix",
         "testFileExtension",
-        "testFileStem",
-        "maxTestFileStemLength",
-        "maxTestFileLines",
         "testOwnership",
-        "testDiscovery",
-        "testOwners"
+        "testDiscovery"
       ],
       "properties": {
         "contractFile": {
@@ -742,50 +734,11 @@
         "testFileExtension": {
           "const": ".ts"
         },
-        "testFileStem": {
-          "const": "lower-word"
-        },
-        "maxTestFileStemLength": {
-          "$ref": "#/$defs/positiveSafeInteger"
-        },
-        "maxTestFileLines": {
-          "$ref": "#/$defs/positiveSafeInteger"
-        },
         "testOwnership": {
           "const": "owner-directory-required"
         },
         "testDiscovery": {
           "const": "recursive-stable-nonempty"
-        },
-        "testOwners": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/testOwner"
-          }
-        }
-      }
-    },
-    "testOwner": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "workspace",
-        "roots"
-      ],
-      "properties": {
-        "workspace": {
-          "$ref": "#/$defs/repositoryPath"
-        },
-        "roots": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9]*$"
-          }
         }
       }
     },
@@ -793,24 +746,12 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "maxSourceFileLines",
-        "maxCodeFileStemLength",
-        "newSourceFileRatchetLines",
         "maxFunctionLines",
         "complexity",
         "ownerLayout",
         "forbiddenSourcePatterns"
       ],
       "properties": {
-        "maxSourceFileLines": {
-          "$ref": "#/$defs/positiveSafeInteger"
-        },
-        "maxCodeFileStemLength": {
-          "$ref": "#/$defs/positiveSafeInteger"
-        },
-        "newSourceFileRatchetLines": {
-          "$ref": "#/$defs/positiveSafeInteger"
-        },
         "maxFunctionLines": {
           "$ref": "#/$defs/positiveSafeInteger"
         },

@@ -14,7 +14,8 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
+
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 import { solveRoom } from '../support/interior';
 

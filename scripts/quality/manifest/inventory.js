@@ -1,12 +1,11 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { repoRoot } = require('./harness');
+const repoRoot = require('node:path').resolve(__dirname, '../../..');
 const tracked = require('node:child_process')
   .execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot, encoding: 'utf8' })
   .split('\0')
   .filter(Boolean);
 assert.deepEqual([...new Set(tracked.map((file) => file.split('/')[0]))].sort(), [
-  '.agents',
   '.git-blame-ignore-revs',
   '.gitattributes',
   '.github',

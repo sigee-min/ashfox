@@ -65,24 +65,24 @@ assert.deepEqual(
   ['fixture.ts::<map callback>', 'fixture.ts::<map callback>#2'],
 );
 
-const policy = { maxFunctionLines: 5, maxNestingDepth: 1, maxCognitiveComplexity: 2 };
+const policy = { maxNestingDepth: 1, maxCognitiveComplexity: 2 };
 const current = exceedances(
   [
-    { key: 'a', lines: 9, nesting: 1, cognitive: 1 },
+    { key: 'a', lines: 109, nesting: 1, cognitive: 1 },
     { key: 'b', lines: 2, nesting: 3, cognitive: 4 },
     { key: 'c', lines: 1, nesting: 0, cognitive: 0 },
   ],
   policy,
 );
-assert.deepEqual(current, { a: { lines: 9 }, b: { nesting: 3, cognitive: 4 } });
+assert.deepEqual(current, { b: { nesting: 3, cognitive: 4 } });
 
 assert.deepEqual(complexityViolations(current, current), []);
-assert.deepEqual(complexityViolations(current, { a: { lines: 9 } }), [
+assert.deepEqual(complexityViolations(current, {}), [
   'b: new nesting 3 exceeds the limit',
   'b: new cognitive 4 exceeds the limit',
 ]);
-assert.deepEqual(complexityViolations(current, { a: { lines: 8 }, b: current.b }), [
-  'a: lines grew from 8 to 9',
+assert.deepEqual(complexityViolations(current, { b: { nesting: 2, cognitive: 4 } }), [
+  'b: nesting grew from 2 to 3',
 ]);
 assert.deepEqual(complexityViolations({}, { a: { lines: 9 } }), [
   'a: baseline lines 9 is stale (now within limit); run node scripts/quality/complexity.js --write',

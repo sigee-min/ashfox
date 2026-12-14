@@ -123,12 +123,15 @@ try {
     'baseline.json',
     JSON.stringify({ [sdk]: { 'rule 1 lagoon': 3 }, [engine]: { 'rule 1 chair': 1 } }),
   );
-  assert.equal(check(root, baseline, false).length, 2);
+  const before = fs.readFileSync(baseline, 'utf8');
+  assert.deepEqual(check(root, baseline), []);
+  assert.equal(fs.readFileSync(baseline, 'utf8'), before);
   assert.deepEqual(check(root, baseline, true), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(baseline, 'utf8')), {
     [sdk]: { 'rule 1 lagoon': 2 },
   });
-  write(sdk, '');
+  fs.unlinkSync(path.join(root, sdk));
+  assert.deepEqual(check(root, baseline), []);
   assert.deepEqual(check(root, baseline, true), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(baseline, 'utf8')), {});
   write('baseline.json', JSON.stringify({ [sdk]: { 'rule 1 lagoon': -1 } }));

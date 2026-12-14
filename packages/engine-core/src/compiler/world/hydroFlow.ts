@@ -4,7 +4,7 @@ const D8_DX = new Int8Array([-1, 0, 1, -1, 1, -1, 0, 1]);
 const D8_DZ = new Int8Array([-1, -1, -1, 0, 0, 1, 1, 1]);
 const D8_DIST = new Float64Array([Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2]);
 
-export const visitPerimeter = (width: number, visit: (index: number) => void): void => {
+const visitPerimeter = (width: number, visit: (index: number) => void): void => {
   for (let z = 0; z < width; z++) {
     const row = z * width;
     if (z === 0 || z === width - 1) {

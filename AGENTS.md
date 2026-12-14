@@ -1,11 +1,5 @@
 # Repository agent bootstrap
 
-- Delete or simplify existing code before adding more.
-- Give each concept one authoritative source of truth.
-- Avoid temporary guards, duplicate branches and unnecessary wrappers.
-- Verify claims by running the relevant checks and showing their output.
-- Finish and verify one small unit of work at a time.
-
 Before changing this repository:
 
 1. Read [scripts/config/development-manifest.json](scripts/config/development-manifest.json), the versioned
@@ -19,6 +13,3 @@ Before changing this repository:
 
 The repository manifest governs changes to Ashfox itself. Asset authors use the
 native `.ashfox` sources, CLI and public user guides; these are separate audiences.
-Repository PR workflows (`open-pr`, `review-pr`) live in `.agents/skills/`;
-do not confuse them with the published asset-authoring skill in `docs/skills/ashfox/`.
-Do not copy the manifest's rules into this bootstrap file.

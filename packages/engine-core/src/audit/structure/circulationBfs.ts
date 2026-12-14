@@ -4,8 +4,8 @@ import {
   MAX_STEP_HEIGHT,
   physicsStates,
   stepRise,
-  type PhysicsState,
 } from '../../compiler/structure/meta/blockPhysics';
+import { type PhysicsState } from '../../compiler/structure/meta/collisionBoxes';
 import {
   classifyFootprintCell,
   classifyRoomCell,

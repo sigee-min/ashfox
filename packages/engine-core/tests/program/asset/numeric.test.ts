@@ -3,17 +3,16 @@ import { evaluateAssetCall } from '../../../src/compiler/program/asset/value/cal
 import { compileAssetExpression } from '../../../src/compiler/program/asset/value/compile';
 import {
   assetNumberValue,
-  ASSET_EXACT_INTEGER_BITS,
   AssetValueNumericLimitError,
   assetExactNumber,
   isAssetExactNumberWithinBudget,
 } from '../../../src/compiler/program/asset/value/contract';
 
-const limit = 1n << BigInt(ASSET_EXACT_INTEGER_BITS);
+const limit = BigInt('0x1' + '0'.repeat(128));
 const previous = (n: bigint, d: bigint): boolean =>
   [n, d].every((value) => {
     const absolute = value < 0n ? -value : value;
-    return absolute === 0n || absolute.toString(2).length <= ASSET_EXACT_INTEGER_BITS;
+    return absolute < limit;
   });
 // Exact boundaries around every power of two, for both signs and both fields.
 for (let bit = 0; bit <= 514; bit++) {

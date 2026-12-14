@@ -1,15 +1,19 @@
+type RoadRouteOptions = Parameters<
+  ReturnType<typeof import('../../src/compiler/world/astar').createRoadRouter>
+>[0];
 import { deckBounds, deckGrid } from '../../src/compiler/world/bridgeColumns';
 import { prepareRoadBridgesAndBanks } from '../../src/compiler/world/bridgeSynth';
 import { WorldInputError } from '../../src/project/world/contract';
 import { WORLD_BRIDGE_MAX_STAMPS } from '../../src/project/world/limits';
 import assert from 'node:assert/strict';
-import { createRoadRouter, type RoadRouteOptions } from '../../src/compiler/world/astar';
+import { createRoadRouter } from '../../src/compiler/world/astar';
 import { computeAStarEdgeCost } from '../../src/compiler/world/astarCost';
 import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { toDeckFootprints } from '../../src/compiler/world/bridgeAlign';
-import { compileRoadNetwork, routeBlocker } from '../../src/compiler/world/layout';
+import { compileRoadNetwork } from '../../src/compiler/world/layout';
 import { indexBridgeReach, indexRoadBridges } from '../../src/compiler/world/roadBridges';
 import {
+  routeBlocker,
   gradeSingleRoutedEntry,
   type RoadCompileCtx,
 } from '../../src/compiler/world/roadGradePass';

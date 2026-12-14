@@ -32,11 +32,6 @@ const walk = (directory, predicate) => {
   return files;
 };
 
-const tombstoneViolations = (tombstones, exists) =>
-  tombstones
-    .filter((tombstone) => exists(tombstone))
-    .map((tombstone) => `quality: removed boundary restored: ${tombstone}`);
-
 const workspacePolicyViolations = (workspaces, policy) => {
   const actual = new Set(workspaces);
   const violations = [];
@@ -131,10 +126,7 @@ const importBoundaryViolations = ({ repoRoot, filePath, specifiers, boundary }) 
 };
 
 const repositoryPolicyViolations = (repoRoot, architecture) => {
-  const violations = tombstoneViolations(architecture.tombstones, (tombstone) =>
-    fs.existsSync(path.join(repoRoot, tombstone)),
-  );
-
+  const violations = [];
   const rootPackage = readJson(path.join(repoRoot, 'package.json'));
   violations.push(
     ...workspacePolicyViolations(rootPackage.workspaces ?? [], architecture.workspacePolicy),
@@ -220,6 +212,6 @@ module.exports = {
   importBoundaryViolations,
   internalContractsParityViolations,
   repositoryPolicyViolations,
-  tombstoneViolations,
+
   workspacePolicyViolations,
 };

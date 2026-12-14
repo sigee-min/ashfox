@@ -11,7 +11,7 @@ const MAX_CHUNK_DRAW_CALLS = 16;
 /** Each water look can have a surface and a cascade draw. */
 const HORIZON_DRAWS_PER_WATER_LOOK = 2;
 
-export const horizonDrawBudget = (
+const horizonDrawBudget = (
   product: WorldProduct,
   manifest: Pick<WorldManifestWire, 'water'>,
 ): number =>
@@ -28,6 +28,7 @@ export const checkChunkDrawBudget = (
     return {
       maxChunkDrawCalls: 0,
       horizonDrawCalls: 1,
+      horizonBudget: undefined,
       gate: {
         id: 'chunk_draw_budget' as const,
         passed: true,
@@ -53,6 +54,7 @@ export const checkChunkDrawBudget = (
       : `Draw-call budget exceeded on ${bad.join(', ')}.`;
   return {
     maxChunkDrawCalls,
+    horizonBudget,
     horizonDrawCalls: bundle.horizonDrawCalls,
     gate: { id: 'chunk_draw_budget' as const, passed: bad.length === 0, message, targets: bad },
   };

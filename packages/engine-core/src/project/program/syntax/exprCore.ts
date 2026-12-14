@@ -2,7 +2,7 @@ import type { AshfoxExpr } from './blockAst';
 import type { ProgramToken } from './lex';
 
 /** Full binary operator precedence table shared across Ashfox expression parsers. */
-export const BINARY_PRECEDENCE: Readonly<Partial<Record<string, number>>> = Object.freeze({
+const BINARY_PRECEDENCE: Readonly<Partial<Record<string, number>>> = Object.freeze({
   '==': 1,
   '!=': 1,
   '<': 2,

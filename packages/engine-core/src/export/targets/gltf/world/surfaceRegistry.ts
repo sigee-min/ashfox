@@ -5,6 +5,7 @@ import { leafBindings, surfaceIndex, surfaceOf } from '../../../../compiler/surf
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
 import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
+
 import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainTilePx } from './worldAtlasSpec';
 

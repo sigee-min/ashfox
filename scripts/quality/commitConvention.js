@@ -109,8 +109,11 @@ const readCommits = (repoRoot, range) => {
 const main = () => {
   const repoRoot = path.resolve(__dirname, '..', '..');
   const manifest = readDevelopmentManifest(repoRoot);
-  const range = revisionRange(repoRoot, process.env);
-  const commits = readCommits(repoRoot, range);
+  const title = process.argv[2] === '--title';
+  const range = title ? 'PR title' : revisionRange(repoRoot, process.env);
+  const commits = title
+    ? [{ hash: 'PR', subject: process.argv[3] ?? '', body: '' }]
+    : readCommits(repoRoot, range);
   const violations = commitConventionViolations(manifest.workflow.commits, commits);
   if (violations.length > 0) {
     console.error(`commit convention gate failed for ${range}:`);

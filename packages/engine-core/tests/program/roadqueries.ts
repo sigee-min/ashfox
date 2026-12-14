@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { straightenBridgeDeckPoints } from '../../src/compiler/world/bridgeAlign';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
 import { compileRoadNetwork } from '../../src/compiler/world/layout';
-import { markPlacementCells } from '../../src/compiler/world/roadWaypoints';
+
+import { markBuildingCells } from '../../src/compiler/world/roadWaypoints';
 import { indexRoute } from '../../src/compiler/world/roadSamples';
 import { ensureGentleSpans } from '../../src/compiler/world/roadSwitchback';
 import {
@@ -37,8 +38,7 @@ const verifyExclusion = (source: WorldSourceUnit) => {
   for (const facingDeg of [0, 45, 90, 135, 180, 270]) {
     for (const x of [0, -15, 15]) {
       const p = { position: [x, 0, 0] as const, facingDeg, footprint: [4, 4] as const };
-      const masks = { buildings: new Uint8Array(65 ** 2), tightBuildings: new Uint8Array(65 ** 2) };
-      markPlacementCells(masks, p, 65, 32);
+      const masks = markBuildingCells([{ placements: [p] }], 65, 32);
       for (const [mask, margin] of [
         [masks.buildings, 1.35],
         [masks.tightBuildings, 0.4],

@@ -5,7 +5,7 @@ const path = require('node:path');
 const ts = require('typescript');
 const { collectDirectoryFiles, collectTypeScriptFiles } = require('../shared');
 const { readDevelopmentManifest } = require('./manifest');
-const { textCompare } = require('./manifest/contract');
+const { compareText } = require('../shared');
 const { getSourceAst } = require('./astCache');
 const { dependencyGraph: buildDependencyGraph } = require('./moduleGraph');
 
@@ -74,7 +74,7 @@ const createWorkspaceContext = (repoRoot = path.resolve(__dirname, '..', '..')) 
         fs
           .readdirSync(path.join(repoRoot, scope), { withFileTypes: true })
           .filter((entry) => entry.isDirectory())
-          .sort((a, b) => textCompare(a.name, b.name))
+          .sort((a, b) => compareText(a.name, b.name))
           .map((entry) => path.join(repoRoot, scope, entry.name))
           .filter((dir) => fs.existsSync(path.join(dir, 'package.json')))
           .map((directory) => ({ directory })),

@@ -6,7 +6,8 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { facingOccupancyFor } from '../../src/compiler/structure/interior/facingEnv';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
-import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
+
+import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
 import { structureOf } from './interior';
 
 export const makeRoom = (

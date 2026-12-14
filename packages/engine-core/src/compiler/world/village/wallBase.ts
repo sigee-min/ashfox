@@ -4,6 +4,7 @@ import { placeProp, type DressingCtx, type PropPose } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
 import { wallOutward, wallRuns, type WallRun, type WallSide } from './shell';
 import { yardPoint, type BuildingYard } from './yardAnchors';
+import { firstWallWidth } from './propSite';
 
 type WallFace = 'street' | 'side' | 'back';
 
@@ -91,18 +92,6 @@ const standPiece = (
     [posesAt(yard, run, along + half[0], half[1])],
   );
   return placed ? half[0] * 2 : 0;
-};
-
-export const firstWallWidth = (
-  choices: readonly WorldPropAsset[],
-  turn: number,
-  attempt: (asset: WorldPropAsset) => number,
-): number => {
-  for (let i = 0; i < choices.length; i += 1) {
-    const width = attempt(choices[(turn + i) % choices.length]!);
-    if (width) return width;
-  }
-  return 0;
 };
 
 /** Walks along a wall, setting pieces down with uneven gaps between them. */

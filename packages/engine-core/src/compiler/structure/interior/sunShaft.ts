@@ -49,7 +49,7 @@ const defaultSunForRoom = (room: InteriorRoomInput, cfg: InteriorSunShaftConfig)
 };
 
 /** Builds a closed InteriorSunShaftConfig calibrated to style mood. */
-export const defaultSunShaftConfig = (
+const defaultSunShaftConfig = (
   mood: StyleDnaMood,
   overrides?: Partial<InteriorSunShaftConfig>,
 ): InteriorSunShaftConfig => {

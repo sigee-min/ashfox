@@ -14,13 +14,13 @@ import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regim
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
-import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
+
+import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/terrainMaterial';
 import { makeTestChunkVolume } from '../support/chunkvolume';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import {
-  TERRAIN_SURFACE_STRATA,
-  resolveColumnSurface,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
+import { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import {
   emitWorldGlass,
   resolveWindowFrameLayerForRegime,

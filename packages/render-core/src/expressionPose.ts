@@ -17,7 +17,7 @@ interface AshfoxNodeUserData {
 }
 
 /** Identify whether a Three.js glTF object represents an `expression-variant` node via `ashfoxTags`. */
-export const resolveGltfExpressionVariant = (
+const resolveGltfExpressionVariant = (
   object: THREE.Object3D,
 ): { readonly isNeutral: boolean } | null => {
   const userData = (object.userData ?? {}) as AshfoxNodeUserData;

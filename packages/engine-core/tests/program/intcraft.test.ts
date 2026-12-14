@@ -12,10 +12,8 @@ import type {
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { testStructure } from '../support/interior';
-import {
-  compileInteriorProp,
-  compileInteriorProps,
-} from '../../src/compiler/structure/interior/props';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { evaluateRoomActivities } from '../../src/compiler/structure/interior/roomActivities';
 import {
   checkFinishAppropriateness,

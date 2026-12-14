@@ -8,6 +8,11 @@ import type {
   WorldChunkArtifact,
   WorldGltfBundle,
 } from '../../export/targets/gltf/world/worldGltf';
+/**
+ * GLB cap for nominal chunks up to 64 m. Raised from 1536 KiB for the #688 light bake, then a final time to 2048 KiB:
+ * merging only along exact affine `_LIGHT_ST` corner fields adds vertices on lamp-lit facades.
+ */
+const MAX_CHUNK_GLB_BYTES = 2048 * 1024;
 
 interface ParsedChunkGltf {
   readonly extensionsUsed?: readonly string[];
@@ -29,11 +34,6 @@ interface ParsedChunkGltf {
 
 const FLOAT32 = 5126;
 const QUANTIZED_ATTRS = ['POSITION', 'NORMAL', 'TANGENT', 'TEXCOORD_0'] as const;
-/**
- * GLB cap for nominal chunks up to 64 m. Raised from 1536 KiB for the #688 light bake, then a final time to 2048 KiB:
- * merging only along exact affine `_LIGHT_ST` corner fields adds vertices on lamp-lit facades.
- */
-export const MAX_CHUNK_GLB_BYTES = 2048 * 1024;
 
 const parseGlbJson = (bytes: Uint8Array): ParsedChunkGltf => {
   const parsed = parseGlbContainer<ParsedChunkGltf>(bytes);
@@ -120,7 +120,14 @@ export const checkWorldQuantAndDraws = (bundle: WorldGltfBundle | undefined) => 
   };
 };
 
-export const checkWorldChunkByteBudget = (bundle: WorldGltfBundle | undefined) => {
+export const checkWorldChunkByteBudget = (
+  bundle:
+    | {
+        readonly chunkSize: number;
+        readonly chunks: readonly Pick<WorldChunkArtifact, 'glbBytes' | 'glbPath'>[];
+      }
+    | undefined,
+) => {
   if (!bundle) {
     return {
       maxChunkGlbBytes: 0,

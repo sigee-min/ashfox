@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 
 import { buildAssetHir } from '../../../src/compiler/program/asset/hir';
 import { instantiateAsset } from '../../../src/compiler/program/asset/instantiate';
-import { mergeStyle, styleBody } from '../../../src/compiler/program/asset/styles';
+
+import { mergeStyle, styleBody } from '../../../src/compiler/program/asset/styleMerge';
 import { lowerAssetTextures } from '../../../src/compiler/program/asset/textureBinding';
 import { textureOperations } from '../../../src/compiler/program/asset/texturePlan';
 import type { ProgramTexturePattern } from '../../../src/project/program/syntax/contract';

@@ -30,7 +30,7 @@ import { checkFinishAppropriateness } from './roomProfile';
 import type { CirculationSnapshot } from './solverPath';
 import { countFloatingBoxes } from './support';
 
-export interface InteriorAuditInput {
+interface InteriorAuditInput {
   readonly room: InteriorRoomInput;
   readonly ir: InteriorSubVoxelIR;
   /** Final walkability of `ir.boxes`, as validated by the layout solver. */

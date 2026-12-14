@@ -9,7 +9,6 @@ import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldM
 import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { LEAF_SPECIES_IDS, type LeafBlockSpecies } from '../support/species';
-import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';
 import { testPropModels } from '../support/propbundle';
@@ -120,23 +119,21 @@ for (let i = 0; i < LEAF_SPECIES_IDS.length; i += 1) {
   const sp = LEAF_SPECIES_IDS[i]!;
   const pixels = leafPixels(sp);
   let [rSum, gSum, bSum, opaque, bled, redPx] = [0, 0, 0, 0, 0, 0];
-  for (let y = 0; y < LEAF_TILE_PX; y += 1) {
-    for (let x = 0; x < LEAF_TILE_PX; x += 1) {
-      const off = (y * LEAF_TILE_PX + x) * 4;
-      const [r, g, b, a] = [pixels[off]!, pixels[off + 1]!, pixels[off + 2]!, pixels[off + 3]!];
-      assert.ok(a === 0 || a === 255, `${sp} alpha must be binary {0, 255}, got ${a}`);
-      if (a === 255) {
-        rSum += r;
-        gSum += g;
-        bSum += b;
-        opaque += 1;
-        if (r > g + 60) redPx += 1;
-      } else if (g >= 24) {
-        bled += 1;
-      }
+  assert.equal(pixels.length, 16 * 16 * 4);
+  for (let off = 0; off < pixels.length; off += 4) {
+    const [r, g, b, a] = [pixels[off]!, pixels[off + 1]!, pixels[off + 2]!, pixels[off + 3]!];
+    assert.ok(a === 0 || a === 255, `${sp} alpha must be binary {0, 255}, got ${a}`);
+    if (a === 255) {
+      rSum += r;
+      gSum += g;
+      bSum += b;
+      opaque += 1;
+      if (r > g + 60) redPx += 1;
+    } else if (g >= 24) {
+      bled += 1;
     }
   }
-  const total = LEAF_TILE_PX * LEAF_TILE_PX;
+  const total = pixels.length / 4;
   const cov = opaque / total;
   assert.ok(
     cov >= 0.64 && cov <= 0.8,

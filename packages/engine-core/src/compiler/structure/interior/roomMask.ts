@@ -1,17 +1,12 @@
+import { isOpeningCell } from '../openingIndex';
+import type { IntVec3 } from '../../../project/structure/contract';
+import type { InteriorOpeningSpan } from './contract';
 import { visitFootprintBoxes, classifyRoomCell } from '../ops/octagon';
 import type { StructureGrid, StructureRoomMeta } from '../contract';
 
 export const ROOM_INSIDE = 1;
 export const ROOM_NEAR = 2;
 const ROOM_AIR = 4;
-
-// Shell construction checks its own bounds before the final grid exists.
-export const containsRoomAir = (
-  room: Pick<StructureRoomMeta, 'from' | 'to' | 'shape'>,
-  x: number,
-  y: number,
-  z: number,
-): boolean => classifyRoomCell(room, x, y, z) === 'interior';
 
 const ENCLOSED_ROOM_CACHE = new WeakMap<StructureGrid, Uint8Array>();
 
@@ -68,3 +63,29 @@ export const isInteriorRoomAirCell = (
   y: number,
   z: number,
 ): boolean => (roomFlagsAt(grid, x, y, z) & ROOM_AIR) !== 0;
+
+interface SafeCorbelPartition {
+  readonly safe: readonly IntVec3[];
+  readonly blocked: readonly IntVec3[];
+}
+
+/** Guards exterior corbels against penetrating enclosed interior rooms or openings. */
+export const filterSafeExteriorCorbels = (
+  candidates: readonly IntVec3[],
+  rooms: readonly Pick<StructureRoomMeta, 'from' | 'to' | 'enclosed'>[],
+  openings: readonly InteriorOpeningSpan[] = [],
+): SafeCorbelPartition => {
+  const safe: IntVec3[] = [];
+  const blocked: IntVec3[] = [];
+  for (const cell of candidates) {
+    if (
+      isOpeningCell(openings, ...cell) ||
+      rooms.some((room) => room.enclosed && classifyRoomCell(room, ...cell) === 'interior')
+    ) {
+      blocked.push(cell);
+    } else {
+      safe.push(cell);
+    }
+  }
+  return { safe, blocked };
+};

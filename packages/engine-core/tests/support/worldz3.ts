@@ -9,7 +9,8 @@ import type {
   WorldZ3VoxelBlock,
 } from '../../src/compiler/world/contract';
 import { navSurfaceY, worldGridIndex } from '../../src/compiler/world/walkability';
-import { resolveColumnSurface } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
 
 const CARDINAL_DEGS = new Set([0, 90, 180, 270]);
 const VALID_SHAPES = new Set(['full', 'stair', 'slab', 'wall', 'fence', 'lantern']);

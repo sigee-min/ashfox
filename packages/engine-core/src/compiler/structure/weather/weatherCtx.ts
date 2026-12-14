@@ -1,3 +1,4 @@
+import { SupportTracker, type RemovalCells } from './support';
 import type { BlockState } from '../../../project/structure/block';
 import { stateParts, toBlockState } from '../../../project/structure/block';
 import { AIR, resolveGridState, inheritableKeys } from '../tiles/blocks';
@@ -175,4 +176,41 @@ export const scanCells = (
 ): void => {
   const pad = stepXZ > 1 ? 1 : 0;
   for (let y = yMax; y >= yMin; y -= stepY) scanPlane(w, d, y, pad, stepXZ, fn);
+};
+
+type Footprints = readonly (number | readonly number[])[];
+export type CanRemove = (cells: RemovalCells) => boolean;
+
+export const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
+  (y * d + z) * w + x;
+
+/**
+ * Visits removal steps in order, sharing one support tracker between their connectivity checks. The
+ * tracker is built by the first check, from the grid and steps left at that point, so a rule that
+ * never checks connectivity never pays for it. Glass steps are their own footprints.
+ */
+export const runRemovalSteps = <T>(
+  ctx: IndexedWeatheringContext,
+  steps: readonly T[],
+  footprints: (first: number) => Footprints,
+  visit: (tracked: IndexedWeatheringContext, at: T, canRemove: CanRemove) => void,
+): void => {
+  let support: SupportTracker | null = null;
+  const tracked: IndexedWeatheringContext = {
+    ...ctx,
+    put: (x, y, z, state, assetAlias) => {
+      ctx.put(x, y, z, state, assetAlias);
+      support?.sync(cellIndex(ctx.size, x, y, z));
+    },
+  };
+  let step = 0;
+  const canRemove: CanRemove = (cells) => {
+    support ??= new SupportTracker(ctx, footprints(step), step);
+    return support.canRemove(step, cells);
+  };
+  steps.forEach((at, index) => {
+    step = index;
+    visit(tracked, at, canRemove);
+    support?.settle(step);
+  });
 };

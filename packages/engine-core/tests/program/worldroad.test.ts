@@ -14,6 +14,7 @@ import { generateMacroTerrain } from '../../src/compiler/world/macro';
 import { hasHighReliefRegion } from '../../src/compiler/world/relief';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+
 import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 

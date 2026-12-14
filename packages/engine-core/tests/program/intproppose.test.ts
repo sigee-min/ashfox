@@ -4,12 +4,11 @@ import type {
   InteriorPropSpec,
   InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import {
-  compileInteriorProps,
-  resolveInteriorPropJoins,
-} from '../../src/compiler/structure/interior/props';
+import { resolveInteriorPropJoins } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { NO_JOINS } from '../../src/compiler/structure/interior/propsGeo';
-import { planPropPlacements } from '../../src/compiler/structure/interior/solverPlace';
+
+import { planPropPlacements } from '../../src/compiler/structure/interior/groupPlacement';
 import {
   cloneOccupied,
   type StructuralOccupancy,

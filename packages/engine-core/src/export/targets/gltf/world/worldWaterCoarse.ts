@@ -1,3 +1,4 @@
+import { WATER_UV_METRES } from './waterUv';
 import type { GreedyMeshBuffers } from './worldBuffer';
 import type { PointExposureSampler } from './worldSkyExposure';
 import type { CascadeImpactSegment } from './worldWaterCasc';
@@ -8,8 +9,6 @@ import {
   type SolvedCorner,
   type WaterGrid,
 } from './worldWaterChutes';
-
-const WATER_UV_METRES = 8;
 
 const COARSE_MIN_DEPTH_M = 3.5;
 const IMPACT_CLEAR_PAD_M = 1.2;

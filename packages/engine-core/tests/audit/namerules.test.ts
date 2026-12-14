@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { auditModel, evaluateAssetQuality } from '../../src/audit/model/evaluate';
+import { auditModel } from '../../src/audit/model/telemetrySum';
+import { evaluateAssetQuality } from '../../src/audit/model/evaluate';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { probes } from './nameprobes';

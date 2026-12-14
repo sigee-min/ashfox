@@ -3,6 +3,7 @@ import type { Vec3 } from '../model/identity';
 import { add3, cross3, scale3 } from '../math/vec3';
 import { evaluateCurve } from './curves';
 import { keySample, trackClock } from './timing';
+const dotQuat = (a: Quat, b: Quat): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 
 const EPS = 1e-8;
 const DEG_TO_RAD = Math.PI / 180;
@@ -17,9 +18,6 @@ export const normalizeQuat = (q: Quat): Quat => {
 };
 
 export const conjugateQuat = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
-
-export const dotQuat = (a: Quat, b: Quat): number =>
-  a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
 
 export const alignQuatHemisphere = (ref: Quat, q: Quat): Quat =>
   dotQuat(ref, q) < 0 ? [-q[0], -q[1], -q[2], -q[3]] : q;

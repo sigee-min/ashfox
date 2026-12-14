@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { emitVfxGlb } from '../../src/export/targets/gltf/vfx/vfxGltf';
-import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/vfxState';
+
+import { clipTrackToClipStart } from '../../src/export/targets/gltf/vfx/clipStart';
 import { compileVfxRecipe } from '../../src/vfx/compile';
 import { vfxClipSpans, vfxParticleLifeAt } from '../../src/vfx/particleLife';
 import { VFX_UNIT_SCALE, type VfxEmitterSpec, type VfxRecipe } from '../../src/vfx/contract';

@@ -1,6 +1,7 @@
 import { readPaletteState as asState, stateKey as keyOf } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import { cell, literal } from '../support/blocks';
+
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testStructureCatalog } from '../support/look';
 import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';

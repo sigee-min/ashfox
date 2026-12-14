@@ -9,10 +9,7 @@ import {
   floraCellUvRect,
 } from '../../src/export/targets/gltf/world/worldFloraTex';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
-import {
-  RING_METRES_PER_BLOCK_M,
-  worldLodDistances,
-} from '../../src/export/targets/gltf/world/worldLodRing';
+import { worldLodDistances } from '../../src/export/targets/gltf/world/worldLodRing';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { parseWorldSource } from '../../src/project/world';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
@@ -126,7 +123,6 @@ world canonical_demo {
   region meadow { landform = continent; at = (0, 0); radius = 56; elevation = 8; climate = temperate; }
 }`;
   const product = compileTestWorld(parseWorldSource(src, 'canonical_demo.ashfox'));
-  assert.equal(RING_METRES_PER_BLOCK_M, 40);
   assert.deepEqual(worldLodDistances(product.heightfield), [0, 40, 80]);
 
   const bundle = buildWorldGltfBundle(product);

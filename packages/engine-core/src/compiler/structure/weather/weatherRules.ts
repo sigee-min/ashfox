@@ -3,9 +3,12 @@ import { AIR_STATE } from '../../../project/structure/block';
 import type { BlockState } from '../../../project/structure/block';
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
 import { voxelAt } from '../gridQuery';
-import { SupportTracker, type RemovalCells } from './support';
+
 import {
   findExteriorOutward,
+  runRemovalSteps,
+  cellIndex,
+  type CanRemove,
   hasAdjacentSolid,
   hasExposedCardinal,
   isCustomTagged,
@@ -24,50 +27,6 @@ type ExtraWeatheringRule = Extract<
 >;
 type WallBreachRule = Extract<ExtraWeatheringRule, { kind: 'wall_breach' }>;
 type ShatteredGlassRule = Extract<ExtraWeatheringRule, { kind: 'shattered_glass' }>;
-
-type CanRemove = (cells: RemovalCells) => boolean;
-
-const cellIndex = ([w, , d]: IntVec3, x: number, y: number, z: number): number =>
-  (y * d + z) * w + x;
-
-type Footprints = readonly (number | readonly number[])[];
-
-export const removalSchedules = {
-  glass: (): number[] => [],
-  track: (ctx: IndexedWeatheringContext, footprints: Footprints, first: number) =>
-    new SupportTracker(ctx, footprints, first),
-};
-
-/**
- * Visits removal steps in order, sharing one support tracker between their connectivity checks. The
- * tracker is built by the first check, from the grid and steps left at that point, so a rule that
- * never checks connectivity never pays for it. Glass steps are their own footprints.
- */
-const runRemovalSteps = <T>(
-  ctx: IndexedWeatheringContext,
-  steps: readonly T[],
-  footprints: (first: number) => Footprints,
-  visit: (tracked: IndexedWeatheringContext, at: T, canRemove: CanRemove) => void,
-): void => {
-  let support: SupportTracker | null = null;
-  const tracked: IndexedWeatheringContext = {
-    ...ctx,
-    put: (x, y, z, state, assetAlias) => {
-      ctx.put(x, y, z, state, assetAlias);
-      support?.sync(cellIndex(ctx.size, x, y, z));
-    },
-  };
-  let step = 0;
-  const canRemove: CanRemove = (cells) => {
-    support ??= removalSchedules.track(ctx, footprints(step), step);
-    return support.canRemove(step, cells);
-  };
-  steps.forEach((at, index) => {
-    step = index;
-    visit(tracked, at, canRemove);
-    support?.settle(step);
-  });
-};
 
 /** Rubble can fill an empty `y = 1` cell before its turn, so those cells stay eligible. */
 const mayHoldRubble = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
@@ -307,7 +266,7 @@ const applyShatteredGlass = (ctx: IndexedWeatheringContext, rule: ShatteredGlass
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
   if (rule.shard) ctx.resolve(rule.shard, ctx.ownerPath, [0, 0, 0]);
   if (rule.rate === 0) return;
-  const steps = removalSchedules.glass();
+  const steps: number[] = [];
   scanCells(ctx.size, 1, ctx.size[1] - 2, 1, 1, (x, y, z) => {
     if (shatterRoll(ctx, x, y, z) >= rule.rate) return;
     if (!mayHoldRubble(ctx, x, y, z) && !canShatterCell(ctx, x, y, z, targetState)) return;

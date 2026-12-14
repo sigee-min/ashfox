@@ -7,16 +7,15 @@ import {
   validateAssetProjectExportTarget,
 } from '../../src/export/pipeline/validate';
 import * as geckoApi from '../../src/export/targets/geckolib5/exporter';
-import { buildGltf, exportGltfResolved } from '../../src/export/targets/gltf/exporter';
+import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import {
   buildMinecraftJavaModel,
-  exportMinecraftJavaBlock,
-} from '../../src/export/targets/javaBlock/exporter';
-import {
   buildMinecraftJavaBlockState,
   buildMinecraftJavaPackMetadata,
-} from '../../src/export/targets/javaBlock/pack';
+} from '../../src/export/targets/javaBlock/exporter';
 import type { AssetProject } from '../../src/project/asset';
 import { exportProject } from './fixture';
 

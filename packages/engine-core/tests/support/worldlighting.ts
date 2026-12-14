@@ -9,7 +9,8 @@ import {
   createAshfoxWorldAtmosphere,
   createWorldLighting,
 } from '../../../../packages/library/sdk/three/adapters/v185';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import { collectInteriorLights } from '../../src/compiler/structure/meta/interiorLights';
 import type { PlayableInteriorHook } from '../../src/compiler/structure/interior/contract';
 import { isTreeAsset } from '../../src/compiler/world/treeCatalog';
@@ -68,7 +69,7 @@ const testChunkLighting = (product: WorldProduct): void => {
       const chunk = buildWorldChunkArtifact(product, x, z);
       const label = `${product.id} ${chunk.glbPath}`;
       assert.ok(
-        chunk.glbBytes.length <= MAX_CHUNK_GLB_BYTES,
+        checkWorldChunkByteBudget({ chunkSize: 64, chunks: [chunk] }).gate.passed,
         `${label} bytes: ${chunk.glbBytes.length}`,
       );
       const bytes = Buffer.from(chunk.glbBytes);

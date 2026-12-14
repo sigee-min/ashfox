@@ -1,5 +1,6 @@
 import { round2 } from '@ashfox/internal-contracts';
-import { colliderAxis, colliderCenter } from '../../../../compiler/world/subCoverage';
+import { colliderCenter } from '../../../../compiler/world/subCoverage';
+import { colliderAxis } from '../../../../compiler/world/colliderGrid';
 import { bridgeDeckHeightAt } from '../../../../compiler/world/bridgeDeck';
 import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import {
@@ -21,11 +22,8 @@ import {
 import { fixtureSpecOf, type FixtureCatalog } from '../../../../compiler/world/village/propCatalog';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
-import {
-  placeTreeOffset,
-  planBlockStamp,
-  type BlockStampPlan,
-} from '../../../../compiler/world/worldTreePlan';
+import { placeTreeOffset, planBlockStamp } from '../../../../compiler/world/worldTreePlan';
+import { type BlockStampPlan } from '../../../../compiler/world/treeStamp';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import { packWorldBoxes } from './worldBoxPacking';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';

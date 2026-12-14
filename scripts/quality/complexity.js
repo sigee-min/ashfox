@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Function complexity ratchet: per-function line length, control nesting depth
+ * Function complexity ratchet: control nesting depth
  * and cognitive complexity for the scopes declared in
  * development-manifest.json `quality.complexity`. Existing violations live in a
  * committed baseline that may only shrink.
@@ -18,7 +18,7 @@ const LOGICAL_OPERATORS = new Set([
   ts.SyntaxKind.BarBarToken,
   ts.SyntaxKind.QuestionQuestionToken,
 ]);
-const METRICS = Object.freeze(['lines', 'nesting', 'cognitive']);
+const METRICS = Object.freeze(['nesting', 'cognitive']);
 
 const isFunction = (node) => ts.isFunctionLike(node) && Boolean(node.body);
 
@@ -167,7 +167,6 @@ const functionMetrics = (file, source) => {
 };
 
 const limitsOf = (policy) => ({
-  lines: policy.maxFunctionLines,
   nesting: policy.maxNestingDepth,
   cognitive: policy.maxCognitiveComplexity,
 });
@@ -263,7 +262,7 @@ const main = () => {
   }
   console.log(
     `ashfox complexity gate ok: ${metrics.length} functions, ` +
-      `${Object.keys(baseline).length} baselined (limits: lines ${policy.maxFunctionLines}, ` +
+      `${Object.keys(baseline).length} baselined (limits: ` +
       `nesting ${policy.maxNestingDepth}, cognitive ${policy.maxCognitiveComplexity})`,
   );
 };

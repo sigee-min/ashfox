@@ -1,6 +1,7 @@
 import { ambienceSpec, INDEX_SOURCE, STD_INDEX } from '../support/defaults';
 import { collectSettlementBeds } from '../../src/compiler/world/village/ambientBeds';
-import { indexEnclosures } from '../../src/compiler/world/village/ambientEnclosures';
+
+import { indexEnclosures } from '../../src/compiler/world/village/enclosureIndex';
 import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbienceBed } from '../../../../packages/library/sdk/spec/ambience';
 import assert from 'node:assert/strict';

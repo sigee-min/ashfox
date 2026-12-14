@@ -12,7 +12,7 @@ export const packFaceEdgeWord = (negU: number, posU: number, negV: number, posV:
   ((posV & EDGE_MASK) << POS_V_SHIFT);
 
 /** Unpacks a 12-bit edge word into `[negU, posU, negV, posV]`. */
-export const unpackFaceEdgeKinds = (word: number): readonly [number, number, number, number] => [
+const unpackFaceEdgeKinds = (word: number): readonly [number, number, number, number] => [
   word & EDGE_MASK,
   (word >>> POS_U_SHIFT) & EDGE_MASK,
   (word >>> NEG_V_SHIFT) & EDGE_MASK,

@@ -1,6 +1,7 @@
 import { seededCatalog } from '../support/recipes';
 import assert from 'node:assert/strict';
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import {
   publishReadonly,

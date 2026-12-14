@@ -1,7 +1,7 @@
 'use strict';
 
-// Shared registry of retired files, tokens and syntax for zeroLegacy.js and retiredTerms.mjs.
-const RETIRED_FILES = require('./retiredFiles');
+// Shared registry of retired files, tokens and syntax for source and published HTML checks.
+const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'ARMOR_PIECE_RIG_NAME',
@@ -436,8 +436,46 @@ const extractModelStatementScope = (file, source) => {
   );
 };
 
+const scanTokenMatches = (text, rel, pattern, out) => {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(lines[i])) !== null) {
+      out.push({ kind: 'retired-token', file: rel, line: i + 1, token: match[0] });
+    }
+  }
+};
+
+const scanProductionTokens = (file, source, findings) => {
+  scanTokenMatches(source, file, GLOBAL_LEGACY_TOKEN_RE, findings);
+  if (
+    file.startsWith('packages/library/sdk/three/') ||
+    file.startsWith('packages/render-core/src/')
+  )
+    scanTokenMatches(source, file, THREE_POST_LEGACY_RE, findings);
+  if (file.startsWith('packages/library/sdk/unity/') && file.endsWith('.cs'))
+    scanTokenMatches(source, file, UNITY_PROPBLOCK_RE, findings);
+  const root = 'packages/engine-core/src/';
+  if (!file.startsWith(root) || !file.endsWith('.ts') || file.startsWith(root + 'export/')) return;
+  const rel = file.slice(root.length);
+  const allowed = ['model/exportFormat.ts', 'model/minecraftFormat.ts'].includes(rel);
+  if (
+    /\bSTRUCTURE_TO_ATLAS_TILE\b|startsWith\(['"]minecraft:/u.test(source) ||
+    (!allowed &&
+      (source.match(/minecraft:/gu)?.length ?? 0) > (rel === 'project/structure/block.ts' ? 1 : 0))
+  )
+    findings.push({ kind: 'block', file, message: 'Retired structure block literal or table' });
+};
 const scanRetiredContractViolations = (file, source) => {
   const findings = [];
+  if (
+    file.startsWith('packages/') ||
+    file.startsWith('apps/') ||
+    file.startsWith('scripts/landing/') ||
+    file.startsWith('docs/')
+  )
+    scanProductionTokens(file, source, findings);
   if (
     /^packages\/engine-core\/src\/project\/(?:structure|world)\//u.test(file) &&
     /\b(?:exprToScalar|formatBinaryExpr|assertClosedProps|assertClosedChoice|assertAllowedAttrs|readBlockAssigns|recordWorldProp|collectWorldProps|[A-Z_]+_KEYS)\b/u.test(
@@ -461,7 +499,7 @@ const scanRetiredContractViolations = (file, source) => {
   };
   check(RETIRED_AUTHORED_CONTRACT_TERMS, 'retired-contract', 'retired authored contract term');
   check(RETIRED_CAPTURE_MODE_TERMS, 'retired-capture', 'retired capture mode term');
-  if (!/\.(?:ashfox|md|html|json)$/u.test(file)) return findings;
+  if (!/\.(?:ashfox|md|json)$/u.test(file)) return findings;
   const universalScope = stripHostLanguageCodeBlocks(source);
   for (const term of RETIRED_UNIVERSAL_STATEMENT_SYNTAX) {
     if (term.test(universalScope)) {
@@ -487,12 +525,4 @@ const scanRetiredContractViolations = (file, source) => {
   return findings;
 };
 
-module.exports = Object.freeze({
-  GLOBAL_LEGACY_TOKEN_RE,
-  RETIRED_AUTHORED_CONTRACT_TERMS,
-  RETIRED_CAPTURE_MODE_TERMS,
-  RETIRED_FILES,
-  THREE_POST_LEGACY_RE,
-  UNITY_PROPBLOCK_RE,
-  scanRetiredContractViolations,
-});
+module.exports = Object.freeze({ RETIRED_FILES, scanRetiredContractViolations });

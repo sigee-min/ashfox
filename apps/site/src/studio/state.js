@@ -1,25 +1,8 @@
+import { isCodePaneScrollKey } from './scrollKeys.js';
 import { DOMAIN_IDS } from '../../../../scripts/landing/domains.js';
 export { is2dDomain, is3dDomain } from '../../../../scripts/landing/domains.js';
 
 export const DOMAINS = ['all', ...DOMAIN_IDS];
-
-const CODE_PANE_SCROLL_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  ' ',
-  'PageUp',
-  'PageDown',
-  'Home',
-  'End',
-]);
-
-/** Scroll keys typed inside a focusable code pane (`pre`) belong to the pane, not the studio. */
-export const isCodePaneScrollKey = (event) =>
-  CODE_PANE_SCROLL_KEYS.has(event.key) &&
-  typeof event.target?.closest === 'function' &&
-  event.target.closest('pre') !== null;
 
 export const FLY_MOVEMENT_CODES = Object.freeze({
   forward: Object.freeze(['KeyW', 'ArrowUp']),

@@ -18,7 +18,8 @@ import {
 } from '../../src/compiler/world/contract';
 import { smokeBuilding } from '../support/ambient';
 import { collectAmbientEmitters } from '../../src/compiler/world/village/ambient';
-import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/ambient';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { parseWorldSource } from '../../src/project/world';

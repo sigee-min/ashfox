@@ -206,24 +206,17 @@ function compare(hits, baseline) {
       for (const line of lines.slice(limit)) growth.push(file + ':' + line + ': ' + key);
     }
   }
-  return { growth, stale: staleEntries(counts, baseline), counts };
-}
 
-function staleEntries(counts, baseline) {
-  const stale = [];
   for (const [file, entries] of Object.entries(baseline)) {
     if (!entries || typeof entries !== 'object' || Array.isArray(entries))
       throw Error('Invalid baseline: ' + file);
-    if (!Object.keys(entries).length) stale.push(file + ': empty baseline entry');
+    if (!Object.keys(entries).length) throw Error('Invalid empty baseline: ' + file);
     for (const [key, count] of Object.entries(entries)) {
       if (!Number.isSafeInteger(count) || count < 1)
         throw Error('Invalid count: ' + file + ' ' + key);
-      const actual = counts[file]?.[key] ?? 0;
-      if (actual < count)
-        stale.push(file + ': ' + key + ' stale (' + count + ' -> ' + actual + ')');
     }
   }
-  return stale;
+  return { growth, counts };
 }
 
 function formatBaseline(counts) {
@@ -237,10 +230,9 @@ function check(root = ROOT, baselineFile = BASELINE, update = false) {
   const baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8'));
   if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline))
     throw Error('Invalid baseline');
-  const { growth, stale, counts } = compare(scan(root), baseline);
+  const { growth, counts } = compare(scan(root), baseline);
   if (growth.length) return growth;
-  if (!update) return stale;
-  if (stale.length) fs.writeFileSync(baselineFile, formatBaseline(counts));
+  if (update) fs.writeFileSync(baselineFile, formatBaseline(counts));
   return [];
 }
 

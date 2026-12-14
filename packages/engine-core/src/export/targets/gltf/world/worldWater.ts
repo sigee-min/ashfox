@@ -1,3 +1,4 @@
+import { WATER_UV_METRES } from './waterUv';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { pushQuadDepth, type GreedyMeshBuffers } from './worldBuffer';
 import { emitSubterraneanWater } from './worldSubWater';
@@ -30,8 +31,6 @@ import {
   type RiserCornerAttrs,
 } from './worldWaterFlow';
 import { waterRiserCorners } from './worldWaterHalo';
-
-const WATER_UV_METRES = 8;
 
 interface CascadeEdgeDrop {
   readonly hiA: number;

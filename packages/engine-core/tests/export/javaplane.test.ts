@@ -7,6 +7,7 @@ import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../src/export/minecraft/javaPlane';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
+
 import { buildMinecraftJavaModel } from '../../src/export/targets/javaBlock/exporter';
 import type { PlaneNode, ProjectDocument, Vec3 } from '../../src/model';
 import { exportProject } from './fixture';

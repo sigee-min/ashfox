@@ -1,5 +1,5 @@
-import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
-import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { checkChunkDrawBudget } from '../../src/audit/world/drawBudget';
+
 import assert from 'node:assert/strict';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { parseWorldSource } from '../../src/project/world';
@@ -246,7 +246,7 @@ const runGlbChecks = async (): Promise<void> => {
     'world_horizon',
   );
   assert.equal(assertWaterPrimitives(bundle.horizonGlbBytes, 'world_horizon.glb'), 1);
-  const basinBudget = horizonDrawBudget(world, readWorldManifest(JSON.parse(bundle.manifestJson)));
+  const basinBudget = checkChunkDrawBudget(world, bundle).horizonBudget!;
   assert.equal(basinBudget, 9, 'terrain plus two draws for each of four manifest water looks');
   assert.equal(
     bundle.horizonDrawCalls,
@@ -269,10 +269,7 @@ const runGlbChecks = async (): Promise<void> => {
   const oceanHorizon = glbJson(oceanBundle.horizonGlbBytes);
   assert.equal(oceanHorizon.meshes.length, 2);
   assert.equal(assertWaterPrimitives(oceanBundle.horizonGlbBytes, 'ocean_horizon.glb'), 1);
-  const oceanBudget = horizonDrawBudget(
-    oceanWorld,
-    readWorldManifest(JSON.parse(oceanBundle.manifestJson)),
-  );
+  const oceanBudget = checkChunkDrawBudget(oceanWorld, oceanBundle).horizonBudget!;
   assert.equal(oceanBudget, 7, 'terrain plus two draws for each of three manifest water looks');
   assert.equal(oceanBundle.horizonDrawCalls, 6, 'terrain and five ocean water primitives');
   assert.ok(oceanBundle.horizonDrawCalls <= oceanBudget);

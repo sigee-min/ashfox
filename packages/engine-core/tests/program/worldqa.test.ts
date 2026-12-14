@@ -17,10 +17,9 @@ import {
   sampleWorldSurfaceAt,
   sha256,
 } from '../support/worldqa';
-import {
-  buildDeclaredCanopyGlb,
-  buildDeclaredCanopyMesh,
-} from '../../src/export/targets/gltf/world/worldCanopy';
+import { buildDeclaredCanopyGlb } from '../../src/export/targets/gltf/world/worldCanopy';
+import { mock } from 'node:test';
+import { compileQuantizedGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
@@ -362,20 +361,28 @@ const runCaveAndMistChecks = (): void => {
     'zero_mist',
     'terrain { size = 64u; chunk_size = 64u; seed = 4; } look { preset = sunlit_voxel; valley_mist { altitude = 12; density = 0; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }',
   );
-  assert.equal(buildDeclaredCanopyMesh(zeroMistWorld), null);
-  assert.equal(buildDeclaredCanopyGlb(zeroMistWorld), undefined);
-
   const lowMistWorld = quickWorld(
     'low_mist',
     'terrain { size = 64u; chunk_size = 64u; seed = 4; } look { preset = sunlit_voxel; valley_mist { altitude = 12; density = 0.25; } clouds { altitude = 80; coverage = 0.5; } } region plateau { landform = continent; at = (0, 0); radius = 64; elevation = 24; climate = temperate; }',
   );
-  const lowMistMesh = buildDeclaredCanopyMesh(lowMistWorld)!;
-  assert.ok(Math.abs(lowMistMesh.colors[3]! - 0.25) < 1e-4, 'mist alpha must reflect density');
-  assert.equal(
-    lowMistMesh.indices.length,
-    6,
-    'clouds must be hard-cut leaving only valley mist quad',
+  // Observe the primitive before byte quantization to preserve the authored alpha check.
+  const encode = mock.fn(compileQuantizedGltfPrimitive);
+  const getter = mock.getter(
+    require('../../src/export/targets/gltf/mesh/primitive'),
+    'compileQuantizedGltfPrimitive',
+    () => encode,
   );
+  try {
+    assert.equal(buildDeclaredCanopyGlb(zeroMistWorld), undefined);
+    assert.equal(encode.mock.callCount(), 0);
+    assert.ok(buildDeclaredCanopyGlb(lowMistWorld));
+    assert.equal(encode.mock.callCount(), 1);
+    const [, , , , indices, , , colors] = encode.mock.calls[0]!.arguments;
+    assert.ok(Math.abs(colors!.values[3]! - 0.25) < 1e-4, 'mist alpha must reflect density');
+    assert.equal(indices.length, 6, 'clouds must be hard-cut leaving only valley mist quad');
+  } finally {
+    getter.mock.restore();
+  }
 
   // An extreme out-of-world cave waypoint is a bounds diagnostic before any O(dist) work
   const farCaveStart = Date.now();

@@ -6,10 +6,7 @@ translations and releases. To create assets or integrate Ashfox into a game, use
 
 The [development manifest](../scripts/config/development-manifest.json) and its
 [closed schema](../scripts/config/development-manifest.schema.json) are the versioned repository
-rule authority (including `hard-cut-replacement`, `ssot-elevation-no-smuggling`,
-`type-sealed-encapsulation`, and `engineering.testing.antiIllusionGates` with
-`multiPartitionMinimum: 2`). Read them before changing code, then use the
-[codebase map](../docs/architecture/codebase.md) for ownership and dependency boundaries.
+rule authority. Read the [codebase map](../docs/architecture/codebase.md) for ownership and dependency boundaries.
 This guide describes onboarding and commands rather than defining parallel rules.
 
 ## Product path
@@ -21,7 +18,7 @@ The website publishes documentation, examples and read-only model previews.
 
 Asset agents use the [Ashfox skill](../docs/skills/ashfox/SKILL.md), public guides and the
 installed CLI contract. Repository contributors use this guide, the development
-manifest, and the repository PR skills in `.agents/skills/` (`open-pr`, `review-pr`).
+manifest.
 The published `docs/skills/ashfox/` skill is an asset workflow guide, not a repository bootstrap.
 
 ## Project areas
@@ -66,9 +63,6 @@ not required for this product path.
 | Audio synthesis                                      | `npm run test:audio-core`                                                               |
 | Java pack delivery with built-in OGG                 | `npm --workspace @ashfox/cli run test:packs`                                            |
 | Repository rules, types, complexity and architecture | `npm run quality:check`                                                                 |
-| PR metadata and template check                       | `npm run quality:pr -- ...` (`node scripts/quality/prCheck.test.js`)                    |
-| Code formatting                                      | `npm run format`                                                                        |
-| Output determinism & glTF integrity                  | `npm run quality:products`                                                              |
 | Function size and complexity ratchet                 | `node scripts/quality/complexity.js`                                                    |
 | Complete release gate                                | `npm run quality`                                                                       |
 
@@ -111,8 +105,7 @@ revision-bound plan. Only the current main push can publish cache entries
 and merged timing samples. Quality assembles trace slices on instrumented
 pull requests. Preview runs separately and retains its own trust boundary.
 
-Register each new unit in `scripts/config/ci-tiers.json` and seed its time in
-`scripts/config/ci-test-timings.json`. Each Nightly-only unit needs a standard
+New tests enter the standard tier automatically. List nightly and tool exceptions in `scripts/config/ci-tiers.json`. Each Nightly-only unit needs a standard
 test exercising the same assertion. Scheduled discovery runs both tiers plus
 the full product, site build and browser checks. The standard planner and timing reports use
 `standardDeadline` in `scripts/quality/ciTestBudget.mjs` at three times each
@@ -127,21 +120,8 @@ timings for end-to-end comparisons.
 
 ## Pull request workflow
 
-Changes to `main` land through scoped pull requests rather than direct commits:
-
-- **Branch naming**: `<type>/<short-slug>` using a type from `workflow.commits.types`
-  in the development manifest (`feat`, `fix`, `refactor`, `test`, `docs`, `chore`)
-  and a lowercase kebab-case slug.
-- **PR title and merge strategy**: Use Conventional Commits matching the manifest
-  commit policy (`!`, plus a `BREAKING CHANGE:` footer when breaking). Default to
-  **Squash and merge** so the PR title becomes the commit on `main`.
-- **Template and CI check**: Fill all sections in
-  [PULL_REQUEST_TEMPLATE.md](PULL_REQUEST_TEMPLATE.md) (`Summary`,
-  `Scope & Impact` including `Retired authorities & tombstones`, `Verification`,
-  `Review Checklist` with all required constitutional anchors). Non-draft PRs
-  require checked verification and review items. CI validates this via
-  `.github/workflows/ci.yml`; dry-run locally with:
-  `npm run quality:pr -- --branch "$(git branch --show-current)" --title "<title>" --body-file <file>`
+Use the [pull request template](PULL_REQUEST_TEMPLATE.md) and check the title with
+`npm run quality:pr -- "<title>"`.
 
 Engine tests with `ASHFOX_TEST_JOBS=1` load files in order, awaiting each file’s
 synchronously registered `globalThis.__ashfoxEngineTestPromises` before loading

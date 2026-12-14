@@ -6,11 +6,14 @@ import { buildStructureBakedMesh, compileStructureUnits, parseStructureSource } 
 import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
-import { createShapeLookup } from '../../src/compiler/structure/mesh/greedyMesh';
+
+import { createShapeLookup } from '../../src/compiler/structure/mesh/greedyMask';
 import { isBoxBoundaryOccluded } from '../../src/compiler/structure/mesh/greedyMask';
 import { DIRS6 } from '../../src/compiler/structure/gridQuery';
-import { blockCollisionBoxes } from '../../src/compiler/structure/meta/blockPhysics';
-import { resolveStructureTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
+
+import { blockCollisionBoxes } from '../../src/compiler/structure/meta/collisionBoxes';
+
+import { resolveStructureTrimProfile } from '../../src/compiler/structure/trim/roomTrim';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 
 const structureGrid = (source: string): StructureGrid => {

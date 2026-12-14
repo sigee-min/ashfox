@@ -3,7 +3,8 @@ import type { WorldAmbienceEmitter } from '../../../../../../packages/library/sd
 import type { Vec3 } from '../../../model/identity';
 import type { AmbienceWaterRule, ResolvedWorldAmbience } from '../ambienceDesign';
 import type { WorldHeightfield, WorldRiver, WorldWaterfall } from '../contract';
-import { enclosureIndexAt, type EnclosureIndex } from './ambientEnclosures';
+import { enclosureIndexAt } from './ambientEnclosures';
+import { type EnclosureIndex } from './enclosureIndex';
 import { roundPoint } from './ambientShared';
 import { collectShorePaths, type ShoreMasks } from './shorePaths';
 

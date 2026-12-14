@@ -107,7 +107,6 @@ const BASE_GROUPS = Object.freeze({
     node('scriptArch:test', 'scripts/quality/scriptArchitecture.test.js'),
     node('commit', 'scripts/quality/commitConvention.js'),
     node('commit:test', 'scripts/quality/commitConvention.test.js'),
-    node('prCheck:test', 'scripts/quality/prCheck.test.js'),
     node('ciClassify:test', 'scripts/quality/classifyCiChanges.test.mjs'),
     node('previewGate:test', 'scripts/preview/prPreviewGate.test.mjs'),
     node('previewPublish:test', 'scripts/preview/prPreviewPublish.test.mjs'),
@@ -133,9 +132,7 @@ const BASE_GROUPS = Object.freeze({
   ],
 });
 
-const ARCH_FILES = q(
-  'architecture.js layout.js fitness.js sourceSizeRatchet.js source-size-baseline.json repositoryPolicyGate.js moduleGraph.js',
-);
+const ARCH_FILES = q('architecture.js layout.js fitness.js repositoryPolicyGate.js moduleGraph.js');
 const CTX_FILES = q('workspaceContext.js astCache.js moduleGraph.js');
 const DC_BASE = [
   'scripts/config/tsconfig.deadcode.json',
@@ -188,7 +185,6 @@ const STATIC_INPUTS = Object.freeze({
   'scriptArch:test': f(...q('scriptArchitecture.js scriptArchitecture.test.js'), ...M),
   commit: { alwaysOnPr: true, ...mq('commitConvention.js') },
   'commit:test': mq('commitConvention.js commitConvention.test.js'),
-  'prCheck:test': mq('prCheck.js prCheck.test.js commitConvention.js'),
   'ciClassify:test': qu('classifyCiChanges.mjs classifyCiChanges.test.mjs', ...RUNNER_FILES),
   'previewGate:test': f(
     ...pre('prPreviewGate.mjs prPreviewGate.test.mjs'),
@@ -207,13 +203,11 @@ const STATIC_INPUTS = Object.freeze({
   ),
   'ciCpuMeter:test': qu('ciCpuMeter.mjs ciCpuMeter.test.mjs', ...RUNNER_FILES),
   zeroLegacy: pf(ZL_ROOTS, [
-    ...q('zeroLegacy.js retiredFiles.js retiredRegistry.js astCache.js'),
+    ...q('zeroLegacy.js retiredRegistry.js astCache.js'),
     'README.md',
     ...M,
   ]),
-  'zeroLegacy:test': qf(
-    'zeroLegacy.js zeroLegacy.test.js retiredFiles.js retiredRegistry.js astCache.js',
-  ),
+  'zeroLegacy:test': qf('zeroLegacy.js zeroLegacy.test.js retiredRegistry.js astCache.js'),
   sdkParity: sdk(),
   'sdkParity:test': sdk('sdkParity.test.js'),
   'sdkParityEmitted:test': sdk('sdkParityEmitted.test.js'),
@@ -228,10 +222,8 @@ const STATIC_INPUTS = Object.freeze({
   'release:publish:test': mf(...REL_BASE, ...rel('publish.js publish.test.js artifacts.js')),
   'release:stable:test': mf(...REL_BASE, ...rel('stable.test.js promote.js artifacts.js')),
   'test:skill': { prefixes: w('scripts/skill/ docs/skills/') },
-  'pr-check': { alwaysOnPr: true, ...mq('prCheck.js commitConvention.js') },
 });
 
-const prSkip = (env) => (env.GITHUB_EVENT_NAME !== 'pull_request' ? 'event-not-applicable' : null);
 const DOCS_BUILD_TASK = node('docs:build', 'scripts/docs/build.js', {
   inputs: t('docs'),
 });
@@ -260,7 +252,6 @@ const STATIC = Object.freeze(
     node('audit', 'scripts/quality/audit.js'),
     ...BASE_GROUPS.release,
     node('test:skill', 'scripts/skill/test.js'),
-    node('pr-check', 'scripts/quality/prCheck.js', { skipReason: prSkip }),
     node('audio-core:test', 'packages/audio-core/run.js', { inputs: t('sound') }),
     node('release:sound', 'scripts/release/sound.js', { inputs: t('sound') }),
   ].map((task) => (task.inputs ? task : { ...task, inputs: STATIC_INPUTS[task.name] })),

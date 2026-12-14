@@ -76,7 +76,7 @@ const MODERN = { modernUrban: true } as const;
  * showcase model (`town_signpost`, `wall_lantern`, `war_banner`, ...) keep that model's name, so a
  * runtime can swap the baked voxels for the full model.
  */
-export const WORLD_PROP_CATALOG = {
+const WORLD_PROP_CATALOG = {
   village_well: spec('well', 1.1, 0.9, { solidM: 1.1, pursuit: WATER }),
   village_fountain: spec('fountain', 1.3, 1.3, {
     ...MODERN,

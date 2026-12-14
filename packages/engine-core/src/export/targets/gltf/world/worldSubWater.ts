@@ -1,3 +1,4 @@
+import { WATER_UV_METRES } from './waterUv';
 import {
   packWaterDepth,
   pushQuadCascade,
@@ -11,8 +12,6 @@ import { subterraneanIndex } from './worldSubIndex';
 import type { WaterGrid } from './worldWaterChutes';
 
 type SubGrid = Pick<WaterGrid, 'product' | 'originX' | 'originZ' | 'n' | 'stepM'>;
-
-const WATER_UV_METRES = 8;
 
 interface SubWaterCell {
   readonly wy: number;

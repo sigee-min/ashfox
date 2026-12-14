@@ -7,7 +7,8 @@ import type {
   InteriorSubVoxelIR,
   PlayableInteriorMeta,
 } from '../../src/compiler/structure/interior/contract';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
+
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import {
   compileStructureUnits,
   parseStructureSource,

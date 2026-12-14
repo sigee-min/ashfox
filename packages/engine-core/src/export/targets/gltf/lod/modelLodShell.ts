@@ -26,7 +26,7 @@ import type { Mat4 } from '../mesh/transform';
 import { buildRestMaps, computeWorldMatrices } from '../scene';
 import { subtractVec3 } from '../spatial';
 
-export const SCALE = 1 / 16;
+const SCALE = 1 / 16;
 export const [LOD1_TRIS, LOD2_MAX_TRIS] = [0.55, 60];
 const SMALL_VOL = 0.015;
 

@@ -31,10 +31,9 @@ import { surfaceIndexOf, URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/wor
 import { markStreetTreeGrateCell } from '../../src/compiler/world/village/streetTreeSite';
 import { dressGates, lightJunctions } from '../../src/compiler/world/village/streetDress';
 import { assertVillageTree } from '../../src/compiler/world/village/treeUse';
-import {
-  DEFAULT_BIOME_IDX,
-  resolveColumnSurface,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+
+import { resolveColumnSurface } from '../../src/export/targets/gltf/world/columnSurface';
+import { DEFAULT_BIOME_IDX } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { district, transitGrid } from '../support/district';
 
 /** #542 fixture-spacing table, as the issue specifies it (signal to signal is 2 m). */

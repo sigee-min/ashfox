@@ -10,13 +10,12 @@ import assert from 'node:assert/strict';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
 
-import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
-import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/terrainMaterial';
+
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { testPropModels } from '../support/propbundle';
-import {
-  STRATA_MID_DEPTH,
-  TERRAIN_SURFACE_STRATA,
-} from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { STRATA_MID_DEPTH } from '../../src/export/targets/gltf/world/worldSurfaceTable';
+import { TERRAIN_SURFACE_STRATA } from '../../src/export/targets/gltf/world/worldSurfaceTable';
 import { decodePrimitive, parseGlb } from './blockglb';
 import { compileTestWorld } from '../support/world';
 import { SURFACE_CLASSES } from '../../../../packages/library/sdk/spec/surface';

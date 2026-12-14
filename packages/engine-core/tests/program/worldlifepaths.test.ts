@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 
 import type { WorldProduct } from '../../src/compiler/world';
 import type { WorldCompiledSettlement, WorldVillageProp } from '../../src/compiler/world/contract';
-import { largestYardPatch, planAnimals } from '../../src/compiler/world/village/fauna';
+import { planAnimals } from '../../src/compiler/world/village/fauna';
 import type { WorldLifeLoop } from '../../src/compiler/world/village/lifeTypes';
 import {
   STANDARD_FIXTURES,
   type FixtureCatalog,
 } from '../../src/compiler/world/village/propCatalog';
 import { planResidents } from '../../src/compiler/world/village/residents';
-import { createVillageWalk, type VillageWalk } from '../../src/compiler/world/village/walkGrid';
+import {
+  largestYardPatch,
+  createVillageWalk,
+  type VillageWalk,
+} from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
 import { assertEveryoneWalks } from '../support/lifewalk';
 import { WALLED_CITY_WORLD } from '../support/towns';

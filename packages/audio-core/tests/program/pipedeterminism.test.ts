@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compileSoundSource } from '../../src';
-import { decodeWavMono } from '../../src/auditMetrics';
+import { analyzeSingleProduct } from '../../src/auditMetrics';
 import { fixture, native } from './fixture';
 
 const pipeSource = (pitch: number): string => {
@@ -26,7 +26,7 @@ try {
     for (const product of baseline) {
       assert.equal(product.frames, 4800);
       assert.equal(product.channels, 2);
-      assert.ok(decodeWavMono(product.wav, product.channels).some((sample) => sample !== 0));
+      assert.ok(analyzeSingleProduct(product).mono.some((sample) => sample !== 0));
     }
 
     for (const value of ['0', 'invalid']) {

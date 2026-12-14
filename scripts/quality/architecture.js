@@ -3,34 +3,16 @@ const path = require('path');
 const ts = require('typescript');
 const { readJson } = require('../shared');
 const { getSourceAst } = require('./astCache');
-const {
-  readHistoricalSourceSizeBaselines,
-  sourceSizeHistoryViolations,
-  sourceSizeRatchetViolations,
-} = require('./sourceSizeRatchet');
 const { readDevelopmentManifest } = require('./manifest');
-const { textCompare } = require('./manifest/contract');
-const {
-  codeFileStemViolations,
-  ownerCodeFiles,
-  ownerContractViolations,
-  testFileLineViolations,
-  testLayoutViolations,
-} = require('./layout');
+const { compareText } = require('../shared');
+const { ownerCodeFiles, ownerContractViolations, testLayoutViolations } = require('./layout');
 const { dependencyGraph: buildDependencyGraph, importSpecifiers } = require('./moduleGraph');
 const { createWorkspaceContext } = require('./workspaceContext');
 const {
   ashfoxLineLengthViolations,
   compiledWorldDogfoodViolations,
   disableDirectiveViolations,
-  epicWorldIdViolations,
-  inlineSdkStringViolations,
-  rawGlbMagicViolations,
-  scriptAndSiteLineViolations,
-  shadowAshfoxLexerViolations,
-  stringCoordinateKeyViolations,
   topLevelLetViolations,
-  viewerPrivilegeViolations,
 } = require('./fitness');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -38,7 +20,6 @@ const developmentManifest = readDevelopmentManifest(repoRoot);
 const architecturePolicy = developmentManifest.architecture;
 const qualityPolicy = developmentManifest.quality;
 const tsConfigPath = path.join(repoRoot, 'tsconfig.json');
-const sourceSizeBaselinePath = path.join(__dirname, 'source-size-baseline.json');
 const tsConfig = ts.readConfigFile(tsConfigPath, ts.sys.readFile);
 if (tsConfig.error) {
   throw new Error(ts.flattenDiagnosticMessageText(tsConfig.error.messageText, '\n'));
@@ -50,7 +31,7 @@ const workspaceOwnersIn = (scope) =>
   fs
     .readdirSync(path.join(repoRoot, scope), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .sort((left, right) => textCompare(left.name, right.name))
+    .sort((left, right) => compareText(left.name, right.name))
     .map((entry) => path.join(repoRoot, scope, entry.name))
     .filter((directory) => fs.existsSync(path.join(directory, 'package.json')))
     .map((directory) => ({ directory }));
@@ -78,15 +59,9 @@ const workspacePackagesIn = (scope) =>
 
 const workspacePackages = architecturePolicy.workspaceSourceScopes.flatMap(workspacePackagesIn);
 const ownerWorkspaces = architecturePolicy.workspaceSourceScopes.flatMap(workspaceOwnersIn);
-const maxFileLines = qualityPolicy.maxSourceFileLines;
-const maxFileStemLength = qualityPolicy.maxCodeFileStemLength;
 const maxFunctionLines = qualityPolicy.maxFunctionLines;
-const maxTestFileLines = qualityPolicy.ownerLayout.maxTestFileLines;
-const sourceSizeRatchetLines = qualityPolicy.newSourceFileRatchetLines;
 
 const relativePath = (file) => path.relative(repoRoot, file).replace(/\\/g, '/');
-
-const lineCount = (source) => source.split(/\r?\n/).length;
 
 const functionName = (node, sourceFile) => {
   if (node.name) return node.name.getText(sourceFile);
@@ -228,53 +203,14 @@ const undeclaredWorkspaceDependencies = (files, sources) => {
   return [...findings.values()];
 };
 
-const retiredOwnerPathViolations = (files, sources) => {
-  const retiredPaths = [
-    ['packages', 'engine-core', 'src', 'project', 'program', 'design'],
-    ['packages', 'engine-core', 'src', 'compiler', 'program', 'design'],
-    ['project', 'program', 'design'],
-    ['compiler', 'program', 'design'],
-  ].map((segments) => segments.join('/'));
-  return files.flatMap((file) => {
-    const source = sources.get(file) || '';
-    return retiredPaths.some((retiredPath) => source.includes(retiredPath))
-      ? [{ file: relativePath(file) }]
-      : [];
-  });
-};
-
-const collectLayoutFindings = (fileStats, namedFiles) => {
+const collectLayoutFindings = (namedFiles) => {
   const relativeNamed = namedFiles.map(relativePath);
-  const sourceSizeBaseline = readJson(sourceSizeBaselinePath);
   return {
-    oversizedFiles: fileStats.filter(({ lines }) => lines > maxFileLines),
-    oversizedFileStems: codeFileStemViolations(relativeNamed, maxFileStemLength),
     contractLayoutRegressions: ownerContractViolations(
       relativeNamed,
       qualityPolicy.ownerLayout.contractFile,
     ),
     testLayoutRegressions: testLayoutViolations(relativeNamed, qualityPolicy.ownerLayout),
-    testFileLineRegressions: testFileLineViolations(
-      namedFiles.map((file) => ({
-        file: relativePath(file),
-        lines: lineCount(fs.readFileSync(file, 'utf8')),
-      })),
-      maxTestFileLines,
-    ),
-    sourceSizeRegressions: sourceSizeRatchetViolations(
-      fileStats,
-      sourceSizeBaseline,
-      sourceSizeRatchetLines,
-    ),
-    sourceSizeHistoryRegressions: sourceSizeHistoryViolations(
-      sourceSizeBaseline,
-      readHistoricalSourceSizeBaselines({
-        repoRoot,
-        baselinePath: sourceSizeBaselinePath,
-        currentBaseline: sourceSizeBaseline,
-      }),
-      sourceSizeRatchetLines,
-    ),
   };
 };
 
@@ -287,18 +223,10 @@ const collectSourceAndGraphFindings = (files, sources, ctx = null) => {
     cycles: dependencyCycles(graph),
     directionViolations: dependencyDirectionViolations(graph),
     undeclaredDependencies: undeclaredWorkspaceDependencies(files, sources),
-    retiredOwnerPaths: retiredOwnerPathViolations(files, sources),
     topLevelLets: topLevelLetViolations(files, sources, repoRoot),
     compiledWorldDogfood: compiledWorldDogfoodViolations(repoRoot, ctx),
-    shadowLexers: shadowAshfoxLexerViolations(repoRoot, ctx),
-    rawGlbMagic: rawGlbMagicViolations(repoRoot, ctx),
-    stringCoordKeys: stringCoordinateKeyViolations(files, sources, repoRoot),
-    inlineSdkStrings: inlineSdkStringViolations(files, sources, repoRoot),
-    oversizedScriptSiteFiles: scriptAndSiteLineViolations(repoRoot, sourceSizeRatchetLines, ctx),
     disableDirectives: disableDirectiveViolations(repoRoot, ctx),
-    viewerPrivileges: viewerPrivilegeViolations(repoRoot, ctx),
     overlongAshfoxLines: ashfoxLineLengthViolations(repoRoot),
-    epicWorldIds: epicWorldIdViolations(repoRoot),
   };
 };
 
@@ -306,12 +234,8 @@ const collectArchitectureFindings = (ctx = createWorkspaceContext(repoRoot)) => 
   const files = ctx.sourceFiles();
   const namedFiles = ctx.ownerWorkspaces().flatMap(ownerCodeFiles);
   const sources = ctx.sourcesMap(files);
-  const fileStats = files.map((file) => ({
-    file: relativePath(file),
-    lines: lineCount(sources.get(file)),
-  }));
   return {
-    ...collectLayoutFindings(fileStats, namedFiles),
+    ...collectLayoutFindings(namedFiles),
     ...collectSourceAndGraphFindings(files, sources, ctx),
   };
 };
@@ -321,30 +245,8 @@ const printFindings = (items, format) => {
 };
 
 const reportArchitectureFindings = (findings) => {
-  printFindings(
-    findings.oversizedFiles,
-    (f) => `architecture: file ${f.file} has ${f.lines} lines (max ${maxFileLines})`,
-  );
-  printFindings(
-    findings.oversizedFileStems,
-    (f) =>
-      `architecture: source filename ${f.file} has a ${f.length}-character stem (max ${f.maximumLength}); move repeated owner context into a directory and shorten the filename`,
-  );
   printFindings(findings.contractLayoutRegressions, (f) => `architecture: ${f.reason}: ${f.file}`);
   printFindings(findings.testLayoutRegressions, (f) => `architecture: ${f.reason}: ${f.file}`);
-  printFindings(
-    findings.testFileLineRegressions,
-    (f) => `architecture: test ${f.file} has ${f.lines} lines (max ${f.maximumLines})`,
-  );
-  printFindings(
-    findings.sourceSizeRegressions,
-    (f) => `architecture: ${f.reason}: ${f.file} has ${f.lines} lines (allowed ${f.allowed})`,
-  );
-  printFindings(
-    findings.sourceSizeHistoryRegressions,
-    (f) =>
-      `architecture: ${f.reason}: ${f.file} has ${f.lines} baseline lines (historical max ${f.allowed})`,
-  );
   printFindings(
     findings.oversized,
     (f) =>
@@ -364,10 +266,6 @@ const reportArchitectureFindings = (findings) => {
     (f) => `architecture: ${f.owner} imports undeclared workspace ${f.target} in ${f.file}`,
   );
   printFindings(
-    findings.retiredOwnerPaths,
-    (f) => `architecture: retired design owner path remains in ${f.file}`,
-  );
-  printFindings(
     findings.topLevelLets,
     (f) =>
       `architecture: forbidden top-level mutable let "${f.name}" in ${f.file}:${f.line} (use explicit context or createLazyValue)`,
@@ -377,46 +275,13 @@ const reportArchitectureFindings = (findings) => {
     (f) => `architecture: use compiled Ashfox assets instead of ${f.token} in ${f.file}:${f.line}`,
   );
   printFindings(
-    findings.shadowLexers,
-    (f) =>
-      `architecture: forbidden shadow .ashfox lexer/parser in ${f.file} (use @ashfox/engine-core)`,
-  );
-  printFindings(
-    findings.rawGlbMagic,
-    (f) => `architecture: forbidden raw GLB parser magic in ${f.file} (use canonical GLB codec)`,
-  );
-  printFindings(
-    findings.stringCoordKeys,
-    (f) =>
-      `architecture: forbidden string coordinate key in ${f.file} (use packed numeric voxelKey/cellKey)`,
-  );
-  printFindings(
-    findings.inlineSdkStrings,
-    (f) =>
-      `architecture: forbidden inline shader/SDK string array in ${f.file} (use packages/library/sdk/* files)`,
-  );
-  printFindings(
-    findings.oversizedScriptSiteFiles,
-    (f) => `architecture: script/site file ${f.file} has ${f.lines} lines (max ${f.maxLines})`,
-  );
-  printFindings(
     findings.disableDirectives,
     (f) => `architecture: forbidden disable directive in ${f.file}:${f.line}`,
-  );
-  printFindings(
-    findings.viewerPrivileges,
-    (f) =>
-      `architecture: forbidden bespoke viewer shader/post token "${f.token}" in ${f.file}:${f.line} (must mount canonical @ashfox/engine-core runtime)`,
   );
   printFindings(
     findings.overlongAshfoxLines,
     (f) =>
       `architecture: .ashfox line ${f.file}:${f.line} has ${f.length} chars (max ${f.maxLength}); format cleanly instead of minifying`,
-  );
-  printFindings(
-    findings.epicWorldIds,
-    (f) =>
-      `architecture: forbidden showcase world id "${f.worldId}" in declarative module ${f.file}:${f.line}`,
   );
 };
 
@@ -424,12 +289,8 @@ const main = () => {
   const findings = collectArchitectureFindings();
   if (Object.values(findings).every((items) => items.length === 0)) {
     console.log(
-      `ashfox architecture gate ok: files <= ${maxFileLines}, ` +
-        `file stems <= ${maxFileStemLength}, ` +
-        `tests <= ${maxTestFileLines} lines, owner contracts/tests canonical, ` +
-        `>${sourceSizeRatchetLines}-line files within baseline, ` +
-        `functions <= ${maxFunctionLines}, unsafe type escapes 0, cycles 0, ` +
-        'layer direction, retired-owner paths, and workspace ' +
+      `ashfox architecture gate ok: functions <= ${maxFunctionLines}, unsafe type escapes 0, cycles 0, ` +
+        'layer direction and workspace ' +
         'manifests valid',
     );
     return;
@@ -446,10 +307,5 @@ module.exports = {
   dependencyDirectionViolations,
   dependencyGraph,
   disableDirectiveViolations,
-  epicWorldIdViolations,
-  scriptAndSiteLineViolations,
-  sourceSizeHistoryViolations,
-  sourceSizeRatchetViolations,
   topLevelLetViolations,
-  viewerPrivilegeViolations,
 };

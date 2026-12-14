@@ -18,7 +18,8 @@ import {
   writeStripSpec,
 } from '../mesh/subvoxelTrim';
 import { EAVE_BOARDS } from './trimSlotPresets';
-import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
+import { type TrimProfile } from './trimProfile';
+import { resolveTrimProfileAt } from './roomTrim';
 import type { TrimCtx, V3 } from './context';
 
 export type { TrimBoxEmitter, TrimCtx, TrimOrientedQuad, TrimStrutEmitter, V3 } from './context';

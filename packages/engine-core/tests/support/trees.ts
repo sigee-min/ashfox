@@ -9,11 +9,8 @@ import {
 } from '../../src/compiler/world/naturalCatalog';
 import { TREE_SPECIES_IDS, type TreeSpeciesId } from '../../src/compiler/world/treeCatalog';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  WORLD_BRIDGE_STYLES,
-  WORLD_FORT_KITS,
-  bridgeKitAlias,
-} from '../../src/project/world/contract';
+import { WORLD_BRIDGE_STYLES, bridgeKitAlias } from '../../src/project/world/contract';
+import { WORLD_FORT_KITS } from '../../src/project/world/contract';
 import { loadStdLibsCached } from './stdlibs';
 
 let cached: TestStampCatalog | undefined;
@@ -79,7 +76,9 @@ export const loadTestStampCatalog = (): TestStampCatalog => {
   const imports = [
     ...TREE_SPECIES_IDS.map((id) => stampImport(files, 'trees', id, treeSource(id))),
     ...NATURAL_PROP_FAMILIES.map((id) => stampImport(files, 'nature', id, naturalSource(id))),
-    ...WORLD_FORT_KITS.map((alias) => stampImport(files, 'civil', alias, kitSource(alias))),
+    ...Object.values(WORLD_FORT_KITS).map((alias) =>
+      stampImport(files, 'civil', alias, kitSource(alias)),
+    ),
     ...WORLD_BRIDGE_STYLES.map((style) =>
       stampImport(files, 'civil', bridgeKitAlias(style), kitSource(bridgeKitAlias(style))),
     ),

@@ -1,7 +1,4 @@
-import { isOpeningCell } from '../openingIndex';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { containsRoomAir } from './roomMask';
-import type { StructureRoomMeta } from '../contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
@@ -36,6 +33,7 @@ import {
   type TileTuple,
 } from './shellTrim';
 import { packCellKey } from '../tiles/voxelKey';
+import { filterSafeExteriorCorbels } from './roomMask';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -44,11 +42,6 @@ interface InteriorShellResult {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly corbel_blocked_cells: readonly IntVec3[];
   readonly shell_layer_count: number;
-}
-
-interface SafeCorbelPartition {
-  readonly safe: readonly IntVec3[];
-  readonly blocked: readonly IntVec3[];
 }
 
 const archSpec = (
@@ -205,27 +198,6 @@ export const resolveInteriorArchitecture = (
     ceiling,
     ...optionalArchitectureOverrides(spec, stripColor),
   };
-};
-
-/** Guards exterior corbels against penetrating enclosed interior rooms or openings. */
-export const filterSafeExteriorCorbels = (
-  candidates: readonly IntVec3[],
-  rooms: readonly Pick<StructureRoomMeta, 'from' | 'to' | 'enclosed'>[],
-  openings: readonly InteriorOpeningSpan[] = [],
-): SafeCorbelPartition => {
-  const safe: IntVec3[] = [];
-  const blocked: IntVec3[] = [];
-  for (const cell of candidates) {
-    if (
-      isOpeningCell(openings, ...cell) ||
-      rooms.some((room) => room.enclosed && containsRoomAir(room, ...cell))
-    ) {
-      blocked.push(cell);
-    } else {
-      safe.push(cell);
-    }
-  }
-  return { safe, blocked };
 };
 
 const emitCornerPosts = (

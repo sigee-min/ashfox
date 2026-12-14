@@ -8,7 +8,8 @@ import { emitRuns } from '../mesh/greedyMask';
 import { OUTWARD } from '../mesh/subvoxelTrim';
 import { DIR_BIT, emitOutwardBox, trimSolid, trimVox, type TrimCtx, type V3 } from './trimEaves';
 import { emitGableTrussFraming, hasClearGableFace } from './trimGableTruss';
-import { resolveTrimProfileAt, type TrimProfile } from './trimProfile';
+import { type TrimProfile } from './trimProfile';
+import { resolveTrimProfileAt } from './roomTrim';
 
 interface RawGableRow extends GableRow {
   readonly hasOpening: boolean;

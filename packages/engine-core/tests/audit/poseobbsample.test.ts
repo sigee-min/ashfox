@@ -6,9 +6,8 @@ import {
   sampleComposedQuaternionChannel,
 } from '../../src/animation/numericChannel';
 import { quatFromEulerXyzDeg } from '../../src/animation/quat';
-import type { WorldPose } from '../../src/animation/worldPose';
 import { evaluateMotionQuality } from '../../src/audit/model/motion';
-import { resolveBakedJointWorld } from '../../src/audit/model/motionDeathGate';
+import { prepareBakedWorldSampler } from '../../src/audit/model/motionDeathGate';
 import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
@@ -152,12 +151,6 @@ const readGltfStep = (glbBytes: Uint8Array, path: 'rotation' | 'translation', ti
     restRotation: IDENTITY,
     restScale: [1, 1, 1],
   };
-  const jointMap = new Map([['root', rigJoint]]);
-  const bakedChMap = new Map<string, BakedChannel>([
-    ['root:rotation', bakedRot],
-    ['root:position', bakedPos],
-  ]);
-
   const glbSrc = `ashfox 1
 model wolf {
   rig contract Rig {
@@ -245,21 +238,16 @@ model wolf {
     }
   });
 
-  const preparedBaked = prepareBakedChannels([bakedRot, bakedPos]);
+  const channels = [bakedRot, bakedPos];
+  const preparedBaked = prepareBakedChannels(channels);
+  const sampleWorld = prepareBakedWorldSampler([rigJoint], channels, preparedBaked);
   for (const [t, expectedQ, expectedPos] of boundarySamples) {
     const canonicalQ = sampleComposedQuaternionChannel(rotCh, t, [0, 0, 0])!;
     const canonicalPos = sampleComposedNumericTransformChannel(posCh, t, {
       restValue: [0, 0, 0],
     })!;
     const obbPose = poseBonesAt(nodes, chMap, t).get('root')!;
-    const bakedWorld = resolveBakedJointWorld(
-      'root',
-      jointMap,
-      bakedChMap,
-      t,
-      new Map<string, WorldPose>(),
-      new Set(),
-    );
+    const bakedWorld = sampleWorld(t).get('root')!;
 
     assertQuatClose(canonicalQ, expectedQ, `canonical@${t}`);
     assertQuatClose(obbPose.quat, canonicalQ, `poseObb@${t}`);

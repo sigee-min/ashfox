@@ -1,14 +1,17 @@
 import { stateKey } from '../../src/project/structure/block';
 import { testStructureCatalog } from '../support/look';
 import { fixture } from '../support/trimprobe';
+
 import { collectStructureLighting } from '../../src/compiler/world/worldState';
+
 import { compileWorldLife } from '../../src/compiler/world/village/life';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { roomFrameBox, placedBox } from '../../src/compiler/world/lightEnclosure';
 import { STUB_SIZES } from '../support/towerproxy';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
+
+import { checkWorldChunkByteBudget } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
@@ -428,8 +431,11 @@ const testTowerChunkBudget = (): void => {
   const towerChunk = buildTestChunk(product, 5, 2, 32, -64, 0, 260, []);
   const baseChunk = buildTestChunk(baseline, 5, 2, 32, -64, 0, 260, []);
   assert.ok(
-    towerChunk.glbBytes.byteLength <= MAX_CHUNK_GLB_BYTES,
-    `chunk GLB ${towerChunk.glbBytes.byteLength} bytes <= ${MAX_CHUNK_GLB_BYTES}`,
+    checkWorldChunkByteBudget({
+      chunkSize: 64,
+      chunks: [{ ...towerChunk, glbPath: 'towerstack.glb' }],
+    }).gate.passed,
+    `chunk GLB ${towerChunk.glbBytes.byteLength} bytes exceeds byte budget`,
   );
   assert.ok(
     towerChunk.drawCallsLod0 <= baseChunk.drawCallsLod0,

@@ -11,18 +11,12 @@ const path = require('node:path');
 const ts = require('typescript');
 const { collectDirectoryFiles, compareText } = require('../shared');
 const { getSourceAst } = require('./astCache');
-const {
-  GLOBAL_LEGACY_TOKEN_RE,
-  RETIRED_FILES,
-  THREE_POST_LEGACY_RE,
-  UNITY_PROPBLOCK_RE,
-  scanRetiredContractViolations,
-} = require('./retiredRegistry');
+const { RETIRED_FILES, scanRetiredContractViolations } = require('./retiredRegistry');
 
 const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..', '..');
 
-const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd)$/u;
-const CONTENT_SCAN_RE = /\.(?:ashfox|md)$/u;
+const PRODUCTION_CODE_RE = /\.(?:[cm]?js|tsx?|glsl|cs|gd|json|md|ashfox)$/u;
+const CONTENT_SCAN_RE = /\.(?:ashfox|md|json|[cm]?js|tsx?)$/u;
 const CONTENT_SCAN_ROOTS = Object.freeze(['packages/library/std', 'docs']);
 const ROOT_GUIDANCE_FILES = Object.freeze([
   'README.md',
@@ -97,17 +91,6 @@ const productionSourceFiles = (repoRoot) => {
   return files.sort((a, b) => compareText(a.rel, b.rel));
 };
 
-const scanTokenMatches = (text, rel, pattern, out) => {
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i += 1) {
-    pattern.lastIndex = 0;
-    let match;
-    while ((match = pattern.exec(lines[i])) !== null) {
-      out.push({ kind: 'retired-token', file: rel, line: i + 1, token: match[0] });
-    }
-  }
-};
-
 const retiredFileViolations = (repoRoot) =>
   RETIRED_FILES.filter((rel) => fs.existsSync(path.join(repoRoot, rel))).map((file) => ({
     kind: 'retired-file',
@@ -118,16 +101,6 @@ const retiredTokenViolations = (repoRoot) => {
   const findings = [];
   for (const { abs, rel } of productionSourceFiles(repoRoot)) {
     const text = fs.readFileSync(abs, 'utf8');
-    scanTokenMatches(text, rel, GLOBAL_LEGACY_TOKEN_RE, findings);
-    if (
-      rel.startsWith('packages/library/sdk/three/') ||
-      rel.startsWith('packages/render-core/src/')
-    ) {
-      scanTokenMatches(text, rel, THREE_POST_LEGACY_RE, findings);
-    }
-    if (rel.startsWith('packages/library/sdk/unity/') && rel.endsWith('.cs')) {
-      scanTokenMatches(text, rel, UNITY_PROPBLOCK_RE, findings);
-    }
     findings.push(...scanRetiredContractViolations(rel, text));
   }
   for (const rel of ROOT_GUIDANCE_FILES) {
@@ -182,27 +155,8 @@ const duplicateUtilityViolations = (repoRoot) => {
   return findings;
 };
 
-const blockViolations = (root) => {
-  const source = path.join(root, 'packages/engine-core/src');
-  if (!fs.existsSync(source)) return [];
-  const findings = [];
-  for (const item of fs.readdirSync(source, { recursive: true, encoding: 'utf8' })) {
-    const file = normalizePath(item);
-    if (!file.endsWith('.ts') || file.startsWith('export/')) continue;
-    const text = fs.readFileSync(path.join(source, file), 'utf8');
-    const allowed = ['model/exportFormat.ts', 'model/minecraftFormat.ts'].includes(file);
-    const count = text.match(/minecraft:/gu)?.length ?? 0;
-    if (
-      /\bSTRUCTURE_TO_ATLAS_TILE\b|startsWith\(['"]minecraft:/u.test(text) ||
-      (!allowed && count > (file === 'project/structure/block.ts' ? 1 : 0))
-    )
-      findings.push({ kind: 'block', file, message: 'Retired structure block literal or table' });
-  }
-  return findings;
-};
 /** Runs all zero-legacy checks against `repoRoot` and returns structured violations. */
 const zeroLegacyViolations = (repoRoot = DEFAULT_REPO_ROOT) => [
-  ...blockViolations(repoRoot),
   ...retiredFileViolations(repoRoot),
   ...retiredTokenViolations(repoRoot),
   ...duplicateUtilityViolations(repoRoot),

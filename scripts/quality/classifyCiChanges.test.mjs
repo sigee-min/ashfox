@@ -28,7 +28,7 @@ for (const event of ['push', 'schedule'])
   assert.deepEqual(resolveScope({ event, changedFiles: [] }).scope.flags, ALL_CI_FLAGS);
 assert.ok(classify(null).fallback);
 assert.equal(classify([]).reason, 'verified empty diff');
-assert.deepEqual(classify(['AGENTS.md']).staticTasks, ['commit', 'pr-check']);
+assert.deepEqual(classify(['AGENTS.md']).staticTasks, ['commit']);
 const leaf = 'packages/engine-core/src/user/new.ts';
 const custom = 'docs/showcase/assets/models/custom.ashfox';
 assert.equal(classify([leaf], () => ({ domains: [] })).flags.products, false);

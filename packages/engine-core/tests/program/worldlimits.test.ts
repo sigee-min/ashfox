@@ -1,4 +1,4 @@
-import { sealAndMeasureRoads } from '../../src/compiler/world/compileFeatures';
+import { sealAndMeasureRoads } from '../../src/compiler/world/village/padSeal';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { slopedTunnel, verifyRoadQueries } from './roadqueries';
 import { detectRoadCrossings } from '../../src/compiler/world/crossings';

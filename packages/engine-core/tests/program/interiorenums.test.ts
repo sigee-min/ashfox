@@ -24,10 +24,8 @@ import {
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
-import {
-  compileInteriorProp,
-  compileInteriorProps,
-} from '../../src/compiler/structure/interior/props';
+import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';

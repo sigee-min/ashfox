@@ -198,7 +198,7 @@ interface BuildingMasks {
   readonly tightBuildings: Uint8Array;
 }
 
-export const markPlacementCells = (
+const markPlacementCells = (
   out: BuildingMasks,
   p: PlacementBox,
   gridSize: number,
@@ -229,7 +229,7 @@ export const markPlacementCells = (
 
 const markFortCells = (
   out: BuildingMasks,
-  s: WorldCompiledSettlement,
+  s: Pick<WorldCompiledSettlement, 'village'>,
   gridSize: number,
   size: number,
 ): void => {
@@ -264,7 +264,10 @@ const markFortCells = (
 
 /** Marks cells covered by any placed structure, tower, or wall segment. */
 export const markBuildingCells = (
-  settlements: readonly WorldCompiledSettlement[],
+  settlements: readonly {
+    readonly placements: readonly PlacementBox[];
+    readonly village?: WorldCompiledSettlement['village'];
+  }[],
   gridSize: number,
   size: number,
 ): BuildingMasks => {

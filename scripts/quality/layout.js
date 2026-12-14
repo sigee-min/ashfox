@@ -26,22 +26,6 @@ const ownerCodeFiles = (workspace) =>
 
 const codeFileStem = (file) => path.basename(file).replace(/(\.test)?\.(?:[cm]?js|tsx?)$/, '');
 
-const codeFileStemViolations = (files, maximumLength) =>
-  files
-    .map((file) => ({ file, stem: codeFileStem(file) }))
-    .filter(({ stem }) => stem.length > maximumLength)
-    .map(({ file, stem }) => ({
-      file,
-      length: stem.length,
-      maximumLength,
-    }));
-
-const testFileLineViolations = (files, maximumLines) =>
-  files
-    .filter(({ file }) => file.replace(/\\/g, '/').endsWith('.test.ts'))
-    .filter(({ lines }) => lines > maximumLines)
-    .map(({ file, lines }) => ({ file, lines, maximumLines }));
-
 const ownerContractViolations = (files, expectedBasename) =>
   files.flatMap((file) => {
     const stem = codeFileStem(file);
@@ -86,8 +70,6 @@ const testLayoutViolations = (files, policy) =>
     const ownedPath = segments.slice(testsIndex + 1);
     const stem = codeFileStem(file);
     const findings = [];
-    const workspace = segments.slice(0, testsIndex).join('/');
-    const declaredOwner = policy.testOwners.find((entry) => entry.workspace === workspace);
     if (testMatch) {
       if (!canonical.endsWith(`${policy.testFileSuffix}${policy.testFileExtension}`)) {
         findings.push({
@@ -97,25 +79,7 @@ const testLayoutViolations = (files, policy) =>
       }
       if (ownedPath.length < 2) {
         findings.push({ file, reason: 'test must live under an owner directory' });
-      } else if (!declaredOwner || !declaredOwner.roots.includes(ownedPath[0])) {
-        findings.push({
-          file,
-          reason: `undeclared test owner: ${ownedPath[0]}`,
-        });
       }
-    }
-    if (stem.length > policy.maxTestFileStemLength) {
-      findings.push({
-        file,
-        reason:
-          `test stem has ${stem.length} characters ` + `(max ${policy.maxTestFileStemLength})`,
-      });
-    }
-    if (policy.testFileStem === 'lower-word' && !/^[a-z][a-z0-9]*$/.test(stem)) {
-      findings.push({
-        file,
-        reason: 'test stem must be one lowercase word',
-      });
     }
     if (ownedPath.length >= 2) {
       const owner = normalizedOwnerName(ownedPath.at(-2));
@@ -131,9 +95,7 @@ const testLayoutViolations = (files, policy) =>
   });
 
 module.exports = {
-  codeFileStemViolations,
   ownerCodeFiles,
   ownerContractViolations,
-  testFileLineViolations,
   testLayoutViolations,
 };

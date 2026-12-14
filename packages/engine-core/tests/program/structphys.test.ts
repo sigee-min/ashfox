@@ -19,13 +19,13 @@ import {
 import type { IntVec3, StairStyle } from '../../src/project/structure/contract';
 import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
 import {
-  blockCollisionBoxes,
   evaluationBlockAt,
   isStandCell,
   MAX_STEP_HEIGHT,
   physicsStates,
   stepRise,
 } from '../../src/compiler/structure/meta/blockPhysics';
+import { blockCollisionBoxes } from '../../src/compiler/structure/meta/collisionBoxes';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
 import {
   buildCustomPlacementsFromTags,

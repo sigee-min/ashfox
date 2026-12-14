@@ -1,10 +1,11 @@
+import { discoveredIds } from './ciInventory.mjs';
 import { ALL_CI_FLAGS } from './classifyCiChanges.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { CI_PLAN, DELIVERY_TRACKS } from './ciTestBudget.mjs';
 import tiers from '../config/ci-tiers.json' with { type: 'json' };
-import { requirements, tierOf } from './ciTiers.mjs';
+import { isStandard, requirements, tierOf } from './ciTiers.mjs';
 import { executionBudgets } from './ciTimings.mjs';
 
 export const CHECK_RECORDS = [
@@ -64,7 +65,7 @@ const unitKey = (id) =>
     : (id.startsWith('apps/') ? 'cli:' : 'engine:') + id;
 const validInventory = (plan) => {
   const nightly = Object.keys(tiers.nightly).map(unitKey).sort();
-  const expected = tiers.standard.map(unitKey);
+  const expected = discoveredIds().filter(isStandard).map(unitKey);
   if (plan.tier === 'nightly') expected.push(...nightly);
   const actual = [...plan.selection.included, ...plan.selection.excluded].sort();
   return (
@@ -108,7 +109,7 @@ const validScope = ({ scope, trace, event }) => {
     event === 'pull_request' &&
     Array.isArray(scope.changedFiles) &&
     Array.isArray(scope.staticTasks) &&
-    scope.staticTasks.includes('pr-check')
+    scope.staticTasks.includes('commit')
   );
 };
 

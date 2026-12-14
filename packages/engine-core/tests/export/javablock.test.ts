@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/exporter';
+import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
 import { readExportAdapterInput } from '../../src/project/exportInput';
 import type { ProjectDocument } from '../../src/model';

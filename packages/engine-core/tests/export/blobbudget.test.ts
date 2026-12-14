@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 
 import { BlobResolutionError, type ResolvedBlob } from '../../src/export/contract';
-import {
-  resolveGltfTextures,
-  validateResolvedTexture,
-} from '../../src/export/targets/gltf/material/textures';
+import { resolveGltfTextures } from '../../src/export/targets/gltf/material/textures';
+import { validateResolvedTexture } from '../../src/export/targets/gltf/material/textureValidation';
 import type { ProjectDocument, TextureAsset } from '../../src/model';
 import { sha256ByteDigest } from '../../src/provenance/digest';
 import { exportProject } from './fixture';

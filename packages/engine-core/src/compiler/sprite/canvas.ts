@@ -8,7 +8,8 @@ import {
   type PixelPaintContext,
   type SharedCellSample,
 } from './pixel';
-import type { RampLut } from './ramp';
+
+import type { RampLut } from './rampLut';
 import {
   finalTone,
   prepareShadeLight,

@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 
 import type { Quat } from '../../src/animation/contract';
-import { dotQuat, slerpQuat } from '../../src/animation/quat';
+import { slerpQuat } from '../../src/animation/quat';
+import { Quaternion } from 'three';
 import { ProjectExportError } from '../../src/export/contract';
+import { decimateLinearSamples } from '../../src/export/targets/gltf/animation/animDecimate';
 import {
-  decimateLinearSamples,
   MAX_QUAT_CHORD_RADIANS,
   ROTATION_ERROR_RADIANS,
   SCALE_ERROR,
   TRANSLATION_ERROR,
-} from '../../src/export/targets/gltf/animation/animDecimate';
+} from '../../src/animation/capability/gltfExport';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 import type { TransformChannel } from '../../src/model';
 import type { TransformChannelProperty } from '../../src/model/motion';
@@ -33,7 +34,7 @@ const at = (values: readonly number[], size: number, index: number): number[] =>
 const asQuat = (v: readonly number[]): Quat => [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1];
 
 const quatAngle = (left: readonly number[], right: readonly number[]): number =>
-  2 * Math.acos(Math.min(1, Math.abs(dotQuat(asQuat(left), asQuat(right)))));
+  new Quaternion(...asQuat(left)).angleTo(new Quaternion(...asQuat(right)));
 
 const sampleDistance = (
   property: TransformChannelProperty,

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { discoveredIds, readCaptureGroups } from './ciInventory.mjs';
 import unitTimings from '../tests/unitTimings.js';
 import { CI_PLAN, spreadPercent, standardDeadline } from './ciTestBudget.mjs';
 
@@ -18,10 +19,13 @@ const caseId = (file) => (file.includes('#') ? file.slice(file.indexOf('#')) : f
 export const executionBudgets = (tier) => {
   const { suites } = readTimingManifest();
   const cases = {};
-  for (const suite of ['engine-core', 'cli']) {
-    for (const [file, seed] of Object.entries(suites[suite])) {
-      cases[caseId(file)] = tier === 'nightly' ? 900_000 : standardDeadline(seed);
-    }
+  const groups = readCaptureGroups();
+  const engine = unitTimings.seedFor(suites, 'engine-core');
+  const cli = unitTimings.seedFor(suites, 'cli');
+  for (const id of discoveredIds(ROOT, groups)) {
+    const file = id.startsWith('#') ? 'apps/cli/tests/integration/' + groups[id.slice(1)] + id : id;
+    const seed = file.startsWith('apps/') ? cli(file) : engine(file);
+    cases[id] = tier === 'nightly' ? 900_000 : standardDeadline(seed);
   }
   // PR #1743 measured 73 s for all eight domains cold and 0.5 s for GLB validation.
   // A cache miss makes both passes cold because pass two always bypasses the cache.

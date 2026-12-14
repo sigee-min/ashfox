@@ -3,7 +3,6 @@ import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import { formatBlockState } from '../../src/project/structure/state';
-import { encodeStructureNbt } from '../../src/export/minecraft/nbt';
 
 const file = 'quartzgrove.ashfox';
 const source = `ashfox 1
@@ -60,7 +59,7 @@ const palm = product.blocks.get('palm_log')!;
 const custom = new Map(product.blocks);
 custom.set(palm.id, { ...palm, value: { ...palm.value, minecraft: 'quartzgrove:amber_log' } });
 checkSocket(
-  encodeStructureNbt(custom, { ...grid, states }),
+  exportStructureNbt({ blocks: custom, grid: { ...grid, states }, gridHooks: undefined }),
   0,
   'quartzgrove:amber_log[axis=x,waterlogged=false]',
 );
@@ -71,6 +70,10 @@ const outside = {
   position: [grid.size[0], 0, 0] as const,
 };
 const skipped = decodeStructureNbt(
-  encodeStructureNbt(product.blocks, { ...grid, sockets: [outside] }),
+  exportStructureNbt({
+    blocks: product.blocks,
+    grid: { ...grid, sockets: [outside] },
+    gridHooks: undefined,
+  }),
 );
 assert.ok(skipped.blocks.every((block) => !('nbt' in block)));

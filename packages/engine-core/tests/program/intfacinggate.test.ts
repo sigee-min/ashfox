@@ -13,7 +13,8 @@ import {
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import { facingOccupancyFor, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
 import { placedProps } from '../support/facing';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/props';
+
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { makeRoom, openGridOf, propAt } from '../support/facing';

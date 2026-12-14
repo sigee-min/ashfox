@@ -13,12 +13,14 @@ import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { bakeLaneCurbBorders } from '../../src/compiler/world/village/curbing';
 
 import type { VillageTerrainEnv } from '../../src/compiler/world/village/contract';
-import { firstWallWidth } from '../../src/compiler/world/village/wallBase';
+
+import { firstWallWidth } from '../../src/compiler/world/village/propSite';
 import { wearStreets } from '../../src/compiler/world/village/streetWear';
 import { isWorldPropAsset, propSpecOf } from '../../src/compiler/world/village/propCatalog';
 import { buildingAt, isUnbuiltGround } from '../../src/compiler/world/village/shell';
 import { worldGridIndex } from '../../src/compiler/world/walkability';
-import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
+
+import { resolvePropBundle } from '../../src/export/targets/gltf/world/propBundle';
 import { partitionScatterByCost } from '../../src/export/targets/gltf/world/worldScatterInst';
 import { roadSurfaceAt, surfaceIndexOf } from '../../src/compiler/world/roadSurface';
 

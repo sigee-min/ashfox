@@ -39,12 +39,8 @@ import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { sha256ByteDigest, sha256Digest } from '../../src/provenance/digest';
 import { findFullyOccludedCubes } from '../../src/sceneOcclusion';
 import { parseSurfaceColor } from '../../src/textures/color';
-import {
-  expandRampFive,
-  generateHueShiftedRamp,
-  hexToOklch,
-  oklchToHex,
-} from '../../src/textures/oklch';
+import { hexToOklch, oklchToHex } from '../../src/textures/oklch';
+import { expandRampFive, generateHueShiftedRamp } from '../../src/textures/paletteRamp';
 import { rasterizeTextureSpec } from '../../src/textures/textureRecipe/raster';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');

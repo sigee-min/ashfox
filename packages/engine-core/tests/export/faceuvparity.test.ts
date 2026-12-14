@@ -3,7 +3,8 @@ import { compileProjectBundleResolved, openAssetProject } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { buildGltf } from '../../src/export/targets/gltf/exporter';
+
+import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { gltfWorldFaces, minecraftWorldFaces } from '../support/bakeoracle';
 
 // Per-face Minecraft UVs follow the same east/west and up/down assignment as the box-UV layout:

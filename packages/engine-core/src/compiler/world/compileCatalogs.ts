@@ -95,7 +95,7 @@ const modelFixtures = (models?: ReadonlyMap<string, CompiledModel>) => {
 };
 
 /** Imported prop structures use their local block envelope (one block per metre). */
-export const worldFixtures = (
+const worldFixtures = (
   source: WorldSourceUnit,
   structures: WorldStructureCatalog,
   file: string,
@@ -123,7 +123,10 @@ export const worldFixtures = (
 
 // Placement can request any candidate, but the published catalog must be plain data
 // and must not retain the workspace or compile unused providers during serialization.
-export const placementFixtures = (source: WorldSourceUnit, inputs: WorldCompileInputs) => {
+export const placementFixtures = (
+  source: WorldSourceUnit,
+  inputs: Pick<WorldCompileInputs, 'structures' | 'file' | 'models' | 'implicitModels'>,
+) => {
   const base = worldFixtures(source, inputs.structures, inputs.file, inputs.models);
   if (!inputs.implicitModels?.size) return { fixtures: base, resolved: base };
   const fixtures = { ...base };

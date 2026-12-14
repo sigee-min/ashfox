@@ -60,7 +60,7 @@ const phaseInPeriod = (time: number, period: number): number => {
 };
 
 /** Asymmetric C1 breathing wave in [0, 1]: fast inhale, slower exhale. */
-export const evaluateBreath = (time: number, period: number, inhale = 0.42): number => {
+const evaluateBreath = (time: number, period: number, inhale = 0.42): number => {
   const ratio = Math.min(0.9, Math.max(0.1, inhale));
   const p = phaseInPeriod(time, period);
   if (p < ratio) {
@@ -77,7 +77,7 @@ interface FlapSample {
 }
 
 /** Asymmetric wing flap wave in [-1, 1] with synced CoM vertical lift. */
-export const evaluateFlap = (
+const evaluateFlap = (
   time: number,
   period: number,
   downRatio = 0.38,
@@ -101,7 +101,7 @@ export const evaluateFlap = (
 /**
  * Periodic 2D-torus simplex wave guaranteeing exact C-infinity closure over `period`.
  */
-export const evaluatePeriodicSimplex = (
+const evaluatePeriodicSimplex = (
   time: number,
   period: number,
   freq: number,

@@ -1,3 +1,4 @@
+import type { StructureProduct } from '../../compiler/structure/contract';
 import { compareText, crc32, encodeUtf8 } from '@ashfox/internal-contracts';
 import type { HooksDocument } from '../../hooks/contract';
 import { type IntVec2 } from '../../project/structure/contract';
@@ -11,7 +12,6 @@ import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
 import { javaBlockState } from './block';
 import { readPaletteState } from '../../project/structure/block';
 import type { BlockCatalog } from '../../compiler/structure/tiles/catalog';
-import type { StructureProduct } from '../../compiler/structure/contract';
 
 import {
   TAG_END,
@@ -20,6 +20,7 @@ import {
   TAG_LIST,
   TAG_COMPOUND,
 } from '../../compiler/structure/meta/nbtTags';
+
 export { decodeStructureNbt } from '../../compiler/structure/meta/nbtRead';
 const MAX_STRING_BYTES = 0xffff;
 
@@ -256,11 +257,11 @@ const writeBlocks = (
   return count;
 };
 
-export const encodeStructureNbt = (
-  blocks: BlockCatalog,
-  grid: StructureGrid,
-  hooks?: HooksDocument,
-): Uint8Array => {
+export const exportStructureNbt = ({
+  blocks,
+  grid,
+  gridHooks: hooks,
+}: Pick<StructureProduct, 'blocks' | 'grid' | 'gridHooks'>): Uint8Array => {
   const [wDim, hDim, dDim] = grid.size;
   const overrides = collectOverrides(grid, hooks);
   const states = grid.states.map((state) => javaBlockState(blocks, state));
@@ -291,6 +292,3 @@ export const encodeStructureNbt = (
   w.byte(TAG_END);
   return wrapGzipStored(w.bytes());
 };
-
-export const exportStructureNbt = ({ blocks, grid, gridHooks }: StructureProduct): Uint8Array =>
-  encodeStructureNbt(blocks, grid, gridHooks);

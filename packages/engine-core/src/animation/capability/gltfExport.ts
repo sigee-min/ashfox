@@ -33,7 +33,7 @@ const nextFloat32Up = (value: number): number => {
  * `fround(endTime) - preTime` stays within `GLTF_MIXED_STEP_MAX_RAMP_SECONDS`, or `null`
  * when Float32 precision cannot represent that bounded hold transition.
  */
-export const gltfMixedStepPreTime = (startTime: number, endTime: number): number | null => {
+const gltfMixedStepPreTime = (startTime: number, endTime: number): number | null => {
   if (!(endTime > startTime) || startTime < 0) return null;
   const fStart = Math.fround(startTime);
   const fEnd = Math.fround(endTime);
@@ -55,9 +55,9 @@ interface GltfMixedStepTransition {
  * The single owner of mixed STEP/LINEAR lowering: each `step` key followed by another key
  * yields its Float32 pre-step time and the jump key time. Throws when the bound cannot hold.
  */
-export const gltfMixedStepTransitions = (
-  channel: TransformChannel,
-): readonly GltfMixedStepTransition[] => {
+export const gltfMixedStepTransitions = (channel: {
+  readonly keys: readonly Pick<TransformChannel['keys'][number], 'timeSeconds' | 'interpolation'>[];
+}): readonly GltfMixedStepTransition[] => {
   const transitions: GltfMixedStepTransition[] = [];
   const keys = channel.keys;
   for (let i = 0; i < keys.length - 1; i += 1) {
@@ -340,3 +340,16 @@ export const analyzeGltfClipAdaptations = (
     ...mixedInterpolationAdaptations(clip, targetId, clipPath),
   ];
 };
+
+/**
+ * Error budgets for adaptive keyframe decimation. The visual contract is a maximum
+ * rotation error of 0.15 degrees per bone; the decimation budget keeps 0.01 degrees
+ * in reserve for the normalized SHORT quantization of rotation outputs.
+ */
+export const ROTATION_ERROR_RADIANS = (0.14 * Math.PI) / 180;
+/** Translation error in exported meters (after the unit scale is applied). */
+export const TRANSLATION_ERROR = 0.00049;
+/** Absolute scale-factor error. */
+export const SCALE_ERROR = 0.00049;
+/** Longest geodesic arc a single LINEAR rotation segment may span. */
+export const MAX_QUAT_CHORD_RADIANS = Math.PI / 3;

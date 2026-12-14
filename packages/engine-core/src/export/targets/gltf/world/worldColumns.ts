@@ -7,12 +7,9 @@ export { columnGridIndex } from '../../../../compiler/world/columnTop';
 export { worldLod0ColumnGrid, lodColumnCentre } from '../../../../compiler/world/columnGrid';
 export { WATER_FLUSH_OFFSET } from '../../../../compiler/world/waterSurface';
 import type { WorldProduct } from '../../../../compiler/world/contract';
-import {
-  DEFAULT_BIOME_IDX,
-  classifyWaterBand,
-  resolveColumnSurface,
-  worldWaterBands,
-} from './worldSurfaceTable';
+import { classifyWaterBand, worldWaterBands } from './worldSurfaceTable';
+import { resolveColumnSurface } from './columnSurface';
+import { DEFAULT_BIOME_IDX } from './worldSurfaceTable';
 
 export interface ChunkColumnScratch {
   capacity: number;

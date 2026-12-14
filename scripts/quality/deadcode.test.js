@@ -7,6 +7,8 @@ const ts = require('typescript');
 const {
   analyzeProgramUnusedExports,
   inspectUnusedExports,
+  scriptAndSiteFindings,
+  repositoryScripts,
   orphanDeclarationFiles,
   packageExportEntries,
   publicExportGraph,
@@ -15,6 +17,25 @@ const {
 
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-deadcode-'));
 try {
+  const jsRoot = path.join(fixture, 'js');
+  fs.mkdirSync(path.join(jsRoot, 'apps/site/src'), { recursive: true });
+  fs.writeFileSync(path.join(jsRoot, 'apps/site/src/site.js'), 'export const internalOnly=1;');
+  fs.writeFileSync(
+    path.join(jsRoot, 'apps/site/src/probe.test.mjs'),
+    "import {internalOnly} from './site.js';",
+  );
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: jsRoot });
+  git('init', '-q');
+  git('add', '.');
+  assert.deepEqual(repositoryScripts(jsRoot), ['export const internalOnly=1;']);
+  assert.deepEqual(scriptAndSiteFindings({ repoRoot: jsRoot }).unusedExports, [
+    { file: 'apps/site/src/site.js', symbol: 'internalOnly' },
+  ]);
+  fs.writeFileSync(
+    path.join(jsRoot, 'apps/site/src/landing.js'),
+    "import {internalOnly} from './site.js';",
+  );
+  assert.deepEqual(scriptAndSiteFindings({ repoRoot: jsRoot }).unusedExports, []);
   fs.mkdirSync(path.join(fixture, 'owner'));
   fs.writeFileSync(path.join(fixture, 'index.ts'), "export { value } from './owner/value';\n");
   fs.writeFileSync(path.join(fixture, 'owner/value.ts'), 'export const value = 1;\n');
@@ -76,8 +97,11 @@ try {
       ].join('\n'),
       publicExports,
     }).map((entry) => [entry.symbol, entry.kind]),
-    [['testProbe', 'test-only']],
-    'an export only tests read must fail, while a module-used export that tests also read passes',
+    [
+      ['testProbe', 'test-only'],
+      ['testedSeam', 'test-only'],
+    ],
+    'an export only tests read must fail, including symbols used locally',
   );
   assert.deepStrictEqual(
     inspectUnusedExports({
@@ -184,6 +208,7 @@ try {
       'export const localOnly = 3;',
       'export const usedLocal = localOnly + 1;',
       'export const testOnly = 4;',
+      'void testOnly;',
       'export const shared = 5;',
     ].join('\n'),
   );

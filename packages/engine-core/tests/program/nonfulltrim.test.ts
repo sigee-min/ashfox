@@ -18,17 +18,19 @@ import type {
   StructureGrid,
   StructureLightingField,
 } from '../../src/compiler/structure/contract';
-import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
+
+import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlasLayers';
 import { shapeRecipeRequirements } from '../../src/compiler/structure/mesh/shapes';
 import {
   describeBlockState,
   type BlockRenderLayer,
 } from '../../src/compiler/structure/tiles/blocks';
+
 import {
   resolveRoomTrimProfile,
   resolveStructureTrimProfile,
   resolveTrimProfileAt,
-} from '../../src/compiler/structure/trim/trimProfile';
+} from '../../src/compiler/structure/trim/roomTrim';
 const relPosix = (_owner: string, spec: string): string => spec;
 const compileOne = (src: string, file = 'nonfulltrim.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);

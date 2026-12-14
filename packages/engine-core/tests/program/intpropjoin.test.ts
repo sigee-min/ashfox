@@ -6,10 +6,8 @@ import type {
   StyleDna,
   SubVoxelBoxIR,
 } from '../../src/compiler/structure/interior/contract';
-import {
-  compileInteriorProps,
-  resolveInteriorPropJoins,
-} from '../../src/compiler/structure/interior/props';
+import { resolveInteriorPropJoins } from '../../src/compiler/structure/interior/props';
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { NO_JOINS, type JoinEdges } from '../../src/compiler/structure/interior/propsGeo';
 
 const RUSTIC_DNA: StyleDna = { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 };

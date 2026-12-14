@@ -23,6 +23,7 @@ import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { placedBox } from '../../src/compiler/world/lightEnclosure';
+
 import { collectStructureLighting } from '../../src/compiler/world/worldState';
 import { assertLightingRuntime, assertDistrictLighting } from '../support/worldlighting';
 

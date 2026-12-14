@@ -1,10 +1,5 @@
-import {
-  RAMP_PRESETS,
-  expandRampFive,
-  generateHueShiftedRamp,
-  relativeLuminance,
-  type RampPreset,
-} from '../../../../textures/oklch';
+import { RAMP_PRESETS, relativeLuminance, type RampPreset } from '../../../../textures/oklch';
+import { expandRampFive, generateHueShiftedRamp } from '../../../../textures/paletteRamp';
 import type {
   ProgramExpr,
   ProgramProperty,
