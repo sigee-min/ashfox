@@ -216,6 +216,34 @@ if (namedStandaloneMulti.ok) {
   assert.ok(namedStandaloneMulti.warnings?.some((w) => w.code === 'workspace.cue.missing_sound'));
 }
 
-console.log('cue linker unit ok');
+const names = ['cat', 'bat', 'cat', ...Array.from({ length: 256 }, (_, i) => 'sound_' + i)];
+const repeated = validateDirectoryCueLinks(twoEntries, {
+  sounds: names,
+  vfx: ['hat'],
+  models: ['a', 'b'].map((modelId) => ({
+    modelId,
+    filePath: modelId + '.ashfox',
+    anchors: [],
+    cues: ['hat', 'hat', 'cot'].map((name, time) => ({
+      kind: 'sound' as const,
+      clip: 'move',
+      time,
+      name,
+    })),
+  })),
+});
+assert.equal(repeated.length, 6);
+const first = repeated[0]!;
+assert.deepEqual(first.expected?.fields, names);
+assert.ok(Object.isFrozen(first.expected?.fields));
+assert.deepEqual(first.suggestions, ['bat']);
+for (const [i, d] of repeated.entries()) {
+  const model = i < 3 ? 'a' : 'b';
+  assert.equal(d.source?.path, model + '.ashfox');
+  assert.ok(d.message.includes(`Model "${model}" motion "move" cue at ${i % 3}s`));
+  assert.equal(d.expected, first.expected);
+  if (i % 3 !== 2) assert.equal(d.suggestions, first.suggestions);
+  else assert.deepEqual(d.suggestions, ['cat']);
+}
 
 console.log('cue linker unit ok');

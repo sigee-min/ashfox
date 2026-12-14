@@ -1,3 +1,4 @@
+import { transformFacing } from '../../../project/structure/facings';
 import type { IntVec3, StructureOp } from '../../../project/structure/contract';
 import type { StructureFloorMeta, StructureRoomMeta, StructureStairMeta } from '../contract';
 import { emitRoomShell } from './facade';
@@ -6,7 +7,6 @@ import {
   emitRoomJetty,
   getRoofGuard,
   runWeatherAndSocketOp,
-  transformFacing,
   transformJetty,
   transformRoomBounds,
 } from './frameOps';
@@ -171,7 +171,7 @@ const handleStairOp = (
   const geom = runStaircaseOp(
     ownerPath,
     state,
-    { ...op, facing },
+    { ...op, facing, mirrored: frame.mirrorX },
     [wx, wz],
     yFrom,
     yTo,
@@ -179,7 +179,11 @@ const handleStairOp = (
     state.openings,
     (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),
     (x, y, z) => ctx.putVoxel([x, y, z], 'minecraft:air', null, true),
-    (k, o, p) => ctx.resolvePalette(k, p, o),
+    (k, o, p) => {
+      const resolved = ctx.resolvePalette(k, p, o);
+      if (!resolved.state.includes('[')) return resolved;
+      return { ...resolved, state: transformBlockState(resolved.state, frame) };
+    },
     (c, m) => ctx.fail(c, m),
   );
   const stairs = STAIR_METAS.get(state) ?? [];
@@ -234,7 +238,8 @@ const handleFacadeOp = (
   state.stats.facadeCount += 1;
   runFacadeOp(
     ownerPath,
-    { ...op, targets: op.targets.map((t) => ({ ...t, wall: transformFacing(t.wall, frame) })) },
+    op,
+    frame,
     state.rooms,
     state.openings,
     (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),

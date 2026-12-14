@@ -1,5 +1,7 @@
 import { CUBE_FACE_DIRECTIONS, CUBE_FACE_FRAMES } from '../../model/scene';
 import type { BlockRotation, CardinalFacing, IntVec3 } from '../../project/structure/contract';
+import { CLOCKWISE_FACING, rotateCardinal } from '../../project/structure/facings';
+export { readFacing } from '../../project/structure/facings';
 import type { StructureGrid } from './contract';
 
 /** Six axis-aligned cube face directions in canonical mesh order. */
@@ -29,31 +31,19 @@ export const mapCardinals = <T>(
     Object.fromEntries(CARDINALS.map((dir) => [dir, project(dir)])) as Record<CardinalFacing, T>,
   );
 
+export const CARDINAL_OFFSETS = mapCardinals((dir) => {
+  const [x, , z] = CUBE_FACE_FRAMES[dir].normal;
+  return Object.freeze([x, z] as const);
+});
+
 /** Maps each cardinal facing to its opposite horizontal direction. */
-export const OPPOSITE = mapCardinals((dir) =>
-  CARDINALS.find((c) => c === CUBE_FACE_FRAMES[dir].opposite)!,
+export const OPPOSITE = mapCardinals((dir) => rotateCardinal(dir, 180));
+export const TURN_LEFT = mapCardinals((dir) => rotateCardinal(dir, 270));
+export const TURN_RIGHT = mapCardinals((dir) => rotateCardinal(dir, 90));
+
+const NORTH_FORWARD_YAW = mapCardinals(
+  (dir) => ((360 - CLOCKWISE_FACING.indexOf(dir) * 90) % 360) as BlockRotation,
 );
-
-export const TURN_LEFT: Readonly<Record<CardinalFacing, CardinalFacing>> = Object.freeze({
-  north: 'west',
-  west: 'south',
-  south: 'east',
-  east: 'north',
-});
-
-export const TURN_RIGHT = mapCardinals((dir) => OPPOSITE[TURN_LEFT[dir]]);
-
-export const readFacing = (props: Readonly<Record<string, string>>): CardinalFacing => {
-  const facing = props.facing;
-  return facing === 'south' || facing === 'east' || facing === 'west' ? facing : 'north';
-};
-
-const NORTH_FORWARD_YAW: Readonly<Record<CardinalFacing, BlockRotation>> = Object.freeze({
-  north: 0,
-  east: 270,
-  south: 180,
-  west: 90,
-});
 
 /** North-forward instance +Y CCW rotation, including quantized interior CW residual yaw. */
 export const northForwardInstanceYaw = (

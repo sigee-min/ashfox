@@ -8,11 +8,12 @@ import type {
 } from '../../../project/structure/contract';
 import { withBlockProperties } from '../../../project/structure/state';
 import type { StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { OPPOSITE } from '../gridQuery';
+import { CARDINAL_OFFSETS, OPPOSITE, TURN_LEFT, TURN_RIGHT } from '../gridQuery';
 import { isOctagonOutside, isOctagonPerimeter } from './octagon';
 
 interface StaircaseInput {
   readonly style: StairStyle;
+  readonly mirrored: boolean;
   readonly at: IntVec2;
   readonly yFrom: number;
   readonly yTo: number;
@@ -27,6 +28,7 @@ interface StaircaseInput {
 interface StairEvalContext {
   readonly ownerPath: string;
   readonly size: IntVec3;
+  readonly reserve: (work: number) => void;
   readonly room: StructureRoomMeta | null;
   readonly openings: readonly StructureOpeningMeta[];
   readonly blockAt: (x: number, y: number, z: number) => BlockDescriptor | undefined;
@@ -39,19 +41,6 @@ interface StairEvalContext {
   ) => { readonly state: string; readonly assetAlias: string | null };
   readonly fail: (code: string, message: string) => never;
 }
-
-const DIR = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-} as const;
-const RIGHT_DIR: Record<CardinalFacing, CardinalFacing> = {
-  north: 'east',
-  east: 'south',
-  south: 'west',
-  west: 'north',
-};
 
 export interface StaircaseGeometry {
   readonly exitFacing: CardinalFacing;
@@ -190,7 +179,12 @@ const placeStringerSupport = (
   );
 };
 
-type StairPlan = Pick<StaircaseInput, 'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width'>;
+type StairPlan = Pick<
+  StaircaseInput,
+  'style' | 'at' | 'yFrom' | 'yTo' | 'facing' | 'width' | 'mirrored'
+>;
+const lateral = (input: StairPlan, dir: CardinalFacing) =>
+  (input.mirrored ? TURN_LEFT : TURN_RIGHT)[dir];
 
 interface StairVisitor {
   readonly step: (x: number, y: number, z: number, facing: CardinalFacing) => void;
@@ -208,8 +202,8 @@ const visitRun = (
   steps: number,
   facing: CardinalFacing,
 ): void => {
-  const [fx, fz] = DIR[facing];
-  const [rx, rz] = DIR[RIGHT_DIR[facing]];
+  const [fx, fz] = CARDINAL_OFFSETS[facing];
+  const [rx, rz] = CARDINAL_OFFSETS[lateral(input, facing)];
   for (let i = 0; i < steps; i += 1) {
     const x = sx + fx * i;
     const y = yStart + i;
@@ -225,56 +219,60 @@ const visitRun = (
   }
 };
 
-const SPIRAL_RING: readonly [number, number, CardinalFacing | null][] = [
-  [0, -1, 'east'],
-  [1, -1, null],
-  [1, 0, 'south'],
-  [1, 1, null],
-  [0, 1, 'west'],
-  [-1, 1, null],
-  [-1, 0, 'north'],
-  [-1, -1, null],
-];
+// Each pair advances from a side midpoint to its corner, turning on the corner tread.
+const spiralTread = (input: StairPlan, i: number) => {
+  let forward = input.facing;
+  for (let side = 0; side < Math.floor(i / 2) % 4; side++) forward = lateral(input, forward);
+  const [dx, dz] = CARDINAL_OFFSETS[OPPOSITE[lateral(input, forward)]];
+  const [fx, fz] = CARDINAL_OFFSETS[forward];
+  const corner = i % 2;
+  return {
+    x: input.at[0] + dx + corner * fx,
+    z: input.at[1] + dz + corner * fz,
+    facing: corner ? lateral(input, forward) : forward,
+  };
+};
 
-const spiralStartOffset = (facing: CardinalFacing): number =>
-  facing === 'east' ? 0 : facing === 'south' ? 2 : facing === 'west' ? 4 : 6;
-
-const emitSpiral = (ctx: StairEvalContext, input: StaircaseInput, rise: number): void => {
+const visitSpiral = (
+  input: StairPlan,
+  post: (x: number, y: number, z: number) => void,
+  step: StairVisitor['step'],
+) => {
   const [cx, cz] = input.at;
-  const startOffset = spiralStartOffset(input.facing);
-  for (let y = input.yFrom + 1; y <= input.yTo; y += 1) {
-    const postKey = input.rail ?? input.landing ?? input.stair;
-    const post = ctx.resolve(postKey, ctx.ownerPath, [cx, y, cz]);
-    assertCellValid(ctx, cx, y, cz);
-    ctx.put(cx, y, cz, post.state, post.assetAlias);
-  }
-  for (let i = 0; i < rise; i += 1) {
-    const y = input.yFrom + 1 + i;
-    const [dx, dz, dir] = SPIRAL_RING[(startOffset + i) % SPIRAL_RING.length]!;
-    if (dir) placeStep(ctx, input, cx + dx, y, cz + dz, dir);
-    else {
-      // A corner is a tread facing the next side, never a full block: every rise stays a step.
-      const turn = SPIRAL_RING[(startOffset + i + 1) % SPIRAL_RING.length]![2]!;
-      placeStep(ctx, input, cx + dx, y, cz + dz, turn);
-      placeStringerSupport(ctx, input, cx + dx, y, cz + dz, turn);
-    }
+  for (let y = input.yFrom + 1; y <= input.yTo; y++) post(cx, y, cz);
+  for (let i = 0; i < input.yTo - input.yFrom; i++) {
+    const { x, z, facing } = spiralTread(input, i);
+    step(x, input.yFrom + 1 + i, z, facing);
   }
 };
 
-const computeTurnedLayout = (
-  input: Pick<StaircaseInput, 'style' | 'at' | 'yFrom' | 'facing' | 'width'>,
-  rise: number,
-) => {
+const emitSpiral = (ctx: StairEvalContext, input: StaircaseInput): void => {
+  visitSpiral(
+    input,
+    (cx, y, cz) => {
+      const postKey = input.rail ?? input.landing ?? input.stair;
+      const post = ctx.resolve(postKey, ctx.ownerPath, [cx, y, cz]);
+      assertCellValid(ctx, cx, y, cz);
+      ctx.put(cx, y, cz, post.state, post.assetAlias);
+    },
+    (x, y, z, dir) => {
+      placeStep(ctx, input, x, y, z, dir);
+      if ((y - input.yFrom) % 2 === 0) placeStringerSupport(ctx, input, x, y, z, dir);
+    },
+  );
+};
+
+const computeTurnedLayout = (input: StairPlan, rise: number) => {
   const firstSteps = Math.max(1, Math.floor(rise / 2));
   const secondSteps = rise - firstSteps;
   const uTurn = input.style === 'u_turn';
-  const [fx, fz] = DIR[input.facing];
+  const [fx, fz] = CARDINAL_OFFSETS[input.facing];
   const [lx, lz] = [input.at[0] + fx * firstSteps, input.at[1] + fz * firstSteps];
-  const turn = RIGHT_DIR[input.facing];
-  const [tx, tz] = DIR[turn];
+  const turn = lateral(input, input.facing);
+  const [tx, tz] = CARDINAL_OFFSETS[turn];
   const far = input.width - 1;
   const exitFacing = uTurn ? OPPOSITE[input.facing] : turn;
-  const [ex, ez] = DIR[exitFacing];
+  const [ex, ez] = CARDINAL_OFFSETS[exitFacing];
   const s2x = uTurn ? lx + tx * (input.width + far) + ex : lx + fx * far + tx * input.width;
   const s2z = uTurn ? lz + tz * (input.width + far) + ez : lz + fz * far + tz * input.width;
   return {
@@ -299,8 +297,8 @@ const visitFlights = (visit: StairVisitor, input: StairPlan): void => {
   }
   const t = computeTurnedLayout(input, rise);
   visitRun(visit, input, input.at[0], input.at[1], input.yFrom + 1, t.firstSteps, input.facing);
-  const [fx, fz] = DIR[input.facing];
-  const [tx, tz] = DIR[t.turn];
+  const [fx, fz] = CARDINAL_OFFSETS[input.facing];
+  const [tx, tz] = CARDINAL_OFFSETS[t.turn];
   const vLimit = t.uTurn ? input.width * 2 : input.width;
   for (let u = 0; u < input.width; u += 1) {
     for (let v = 0; v < vLimit; v += 1)
@@ -309,112 +307,78 @@ const visitFlights = (visit: StairVisitor, input: StairPlan): void => {
   visitRun(visit, input, t.s2x, t.s2z, t.landY + 1, t.secondSteps, t.exitFacing);
 };
 
-const pushRunSpan = (
-  out: IntVec3[],
-  [ox, oz, yStart, yStep]: readonly [number, number, number, number],
-  dir: CardinalFacing,
-  width: number,
-  [fromStep, toStep]: readonly [number, number],
-  widthDir: CardinalFacing = RIGHT_DIR[dir],
-): void => {
-  const [fx, fz] = DIR[dir];
-  const [rx, rz] = DIR[widthDir];
-  for (let i = fromStep; i <= toStep; i += 1) {
-    for (let w = 0; w < width; w += 1) {
-      out.push([ox + fx * i + rx * w, yStart + yStep * (i - fromStep), oz + fz * i + rz * w]);
-    }
-  }
-};
-
 type StairFootprint = Omit<StaircaseGeometry, 'railCells'>;
 
-const computeSpiralGeometry = (
-  input: Pick<StaircaseInput, 'at' | 'yFrom' | 'yTo' | 'facing'>,
-  rise: number,
-): StairFootprint => {
-  const [cx, cz] = input.at;
-  const start = spiralStartOffset(input.facing);
-  const stepCells: IntVec3[] = [];
-  for (let y = input.yFrom + 1; y <= input.yTo; y += 1) stepCells.push([cx, y, cz]);
-  for (let i = 0; i < rise; i += 1) {
-    const [dx, dz] = SPIRAL_RING[(start + i) % SPIRAL_RING.length]!;
-    stepCells.push([cx + dx, input.yFrom + 1 + i, cz + dz]);
+const flightEnds = (input: StairPlan) => {
+  const rise = input.yTo - input.yFrom;
+  if (input.style === 'spiral')
+    return { bottom: spiralTread(input, 0), top: spiralTread(input, rise - 1), width: 1 };
+  const [x, z] = input.at;
+  const bottom = { x, z, facing: input.facing };
+  const width = input.width;
+  if (input.style === 'straight') {
+    const [fx, fz] = CARDINAL_OFFSETS[input.facing];
+    return {
+      bottom,
+      width,
+      top: { x: x + fx * (rise - 1), z: z + fz * (rise - 1), facing: input.facing },
+    };
   }
-  const [dx0, dz0, d0] = SPIRAL_RING[start]!;
-  const [entryCells, exitCells]: [IntVec3[], IntVec3[]] = [[], []];
-  pushRunSpan(entryCells, [cx + dx0, cz + dz0, input.yFrom + 1, 0], OPPOSITE[d0!], 1, [1, 2]);
-  const topIdx = (start + rise - 1) % SPIRAL_RING.length;
-  const [dxl, dzl, dl] = SPIRAL_RING[topIdx]!;
-  const exitFacing = dl ?? SPIRAL_RING[(topIdx + 1) % SPIRAL_RING.length]![2]!;
-  pushRunSpan(exitCells, [cx + dxl, cz + dzl, input.yTo + 1, 0], exitFacing, 1, [1, 2]);
-  return { exitFacing, stepCells, entryCells, exitCells };
+  const t = computeTurnedLayout(input, rise);
+  const [ex, ez] = CARDINAL_OFFSETS[t.exitFacing];
+  return {
+    bottom,
+    width,
+    top: {
+      x: t.secondSteps > 0 ? t.s2x + ex * (t.secondSteps - 1) : t.lx,
+      z: t.secondSteps > 0 ? t.s2z + ez * (t.secondSteps - 1) : t.lz,
+      facing: t.exitFacing,
+    },
+  };
 };
 
-const computeTurnedGeometry = (
+const approach = (
+  ctx: StairEvalContext,
   input: StairPlan,
-  rise: number,
-  entryCells: readonly IntVec3[],
-): StairFootprint => {
-  const [stepCells, exitCells]: [IntVec3[], IntVec3[]] = [[], []];
-  const [sx, sz] = input.at;
-  const [fx, fz] = DIR[input.facing];
-  const t = computeTurnedLayout(input, rise);
-  pushRunSpan(stepCells, [sx, sz, input.yFrom + 1, 1], input.facing, input.width, [
-    0,
-    t.firstSteps - 1,
-  ]);
-  const [tx, tz] = DIR[t.turn];
-  for (let u = 0; u < input.width; u += 1) {
-    for (let v = 0; v < (t.uTurn ? input.width * 2 : input.width); v += 1) {
-      stepCells.push([t.lx + fx * u + tx * v, t.landY, t.lz + fz * u + tz * v]);
+  end: ReturnType<typeof flightEnds>['top'],
+  width: number,
+  kind: 'entry' | 'exit',
+) => {
+  const entry = kind === 'entry';
+  const [fx, fz] = CARDINAL_OFFSETS[entry ? OPPOSITE[end.facing] : end.facing];
+  const [rx, rz] = CARDINAL_OFFSETS[lateral(input, end.facing)];
+  const y = (entry ? input.yFrom : input.yTo) + 1;
+  const cells: IntVec3[] = [];
+  for (let i = 1; i <= 2; i++) {
+    for (let w = 0; w < width; w++) {
+      const x = end.x + fx * i + rx * w;
+      const z = end.z + fz * i + rz * w;
+      if (x < 0 || x >= ctx.size[0] || z < 0 || z >= ctx.size[2]) {
+        ctx.fail(
+          `structure.stair-${kind}-blocked`,
+          `Stair ${kind} (${x}, ${y}, ${z}) out of grid bounds`,
+        );
+      }
+      cells.push([x, y, z]);
     }
   }
-  pushRunSpan(stepCells, [t.s2x, t.s2z, t.landY + 1, 1], t.exitFacing, input.width, [
-    0,
-    t.secondSteps - 1,
-  ]);
-  const [ex, ez] = DIR[t.exitFacing];
-  const topOx = t.secondSteps > 0 ? t.s2x + ex * (t.secondSteps - 1) : t.lx;
-  const topOz = t.secondSteps > 0 ? t.s2z + ez * (t.secondSteps - 1) : t.lz;
-  pushRunSpan(exitCells, [topOx, topOz, input.yTo + 1, 0], t.exitFacing, input.width, [1, 2]);
-  return {
-    exitFacing: t.exitFacing,
-    stepCells,
-    entryCells,
-    exitCells,
-  };
+  return cells;
 };
 
-const computeFootprint = (input: StairPlan): StairFootprint => {
+const computeFootprint = (ctx: StairEvalContext, input: StairPlan): StairFootprint => {
+  const { bottom, top, width } = flightEnds(input);
+  const entryCells = approach(ctx, input, bottom, width, 'entry');
+  const exitCells = approach(ctx, input, top, width, 'exit');
   const rise = input.yTo - input.yFrom;
-  if (input.style === 'spiral') return computeSpiralGeometry(input, rise);
-  const [sx, sz] = input.at;
-  const entryCells: IntVec3[] = [];
-  pushRunSpan(
-    entryCells,
-    [sx, sz, input.yFrom + 1, 0],
-    OPPOSITE[input.facing],
-    input.width,
-    [1, 2],
-    RIGHT_DIR[input.facing],
-  );
-  if (input.style !== 'straight') return computeTurnedGeometry(input, rise, entryCells);
-  const [fx, fz] = DIR[input.facing];
-  const [stepCells, exitCells]: [IntVec3[], IntVec3[]] = [[], []];
-  pushRunSpan(stepCells, [sx, sz, input.yFrom + 1, 1], input.facing, input.width, [0, rise - 1]);
-  pushRunSpan(
-    exitCells,
-    [sx + fx * (rise - 1), sz + fz * (rise - 1), input.yTo + 1, 0],
-    input.facing,
-    input.width,
-    [1, 2],
-  );
-  return {
-    exitFacing: input.facing,
-    stepCells,
-    entryCells,
-    exitCells,
+  const landingRows = input.style === 'u_turn' ? 2 : input.style === 'l_turn' ? 1 : 0;
+  ctx.reserve(rise * (input.style === 'spiral' ? 2 : width) + landingRows * width * width);
+  const stepCells: IntVec3[] = [];
+  const collect = (x: number, y: number, z: number) => {
+    stepCells.push([x, y, z]);
   };
+  if (input.style === 'spiral') visitSpiral(input, collect, collect);
+  else visitFlights({ step: collect, landing: collect }, input);
+  return { stepCells, entryCells, exitCells, exitFacing: top.facing };
 };
 
 const createRailVisitor = (
@@ -438,10 +402,21 @@ export const emitStaircase = (ctx: StairEvalContext, input: StaircaseInput): Sta
   if (input.headroom < 2 || input.yTo <= input.yFrom) {
     ctx.fail('structure.invalid-stair', 'Staircase requires headroom >= 2 and yTo > yFrom');
   }
-  const plan = computeFootprint(input);
+  // The exit needs two walkable blocks above the last tread.
+  if (
+    !Number.isSafeInteger(input.yFrom) ||
+    !Number.isSafeInteger(input.yTo) ||
+    input.yFrom < 0 ||
+    input.yTo >= ctx.size[1]
+  ) {
+    ctx.fail('structure.invalid-stair', 'Translated staircase height out of grid bounds');
+  }
+  if (input.yTo + 2 >= ctx.size[1])
+    ctx.fail('structure.stair-exit-blocked', 'Stair top exit out of grid bounds');
+  const plan = computeFootprint(ctx, input);
   const railCells: IntVec3[] = [];
   const { rail } = input;
-  if (input.style === 'spiral') emitSpiral(ctx, input, input.yTo - input.yFrom);
+  if (input.style === 'spiral') emitSpiral(ctx, input);
   else
     visitFlights(
       {

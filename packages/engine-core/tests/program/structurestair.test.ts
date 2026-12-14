@@ -2,7 +2,8 @@ import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
-import { parseBlockState } from '../../src/project/structure/state';
+import { mirrorCardinal, CARDINAL_FACINGS } from '../../src/project/structure/facings';
+import { mirrorBlockState, parseBlockState } from '../../src/project/structure/state';
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import type { IntVec3 } from '../../src/project/structure/contract';
@@ -222,6 +223,7 @@ const checkRailWrites = (
   const blocks = new Map([[occupied.join(','), 'minecraft:stone']]);
   const { railCells } = emitStaircase(
     {
+      reserve: () => {},
       ownerPath: 'rails.ashfox',
       size: [12, 8, 12],
       room: null,
@@ -247,6 +249,7 @@ const checkRailWrites = (
     {
       style,
       at: [startX, 7],
+      mirrored: false,
       yFrom: 0,
       yTo: 4,
       facing: 'north',
@@ -270,4 +273,130 @@ testInvalidStairRise();
 testRotatedStairMetadata();
 testStairEntryExitCompileErrors();
 testCeilingBeamAndFloorTrimStairCutout();
+
+const parseFacing = (value?: string) => {
+  const src = `ashfox 1 structure test { size=(9b,9b,9b); staircase {
+ style=straight; at=(4b,4b); stair="minecraft:oak_stairs"; ${value === undefined ? '' : `facing=${value};`}
+ } }`;
+  const op = parseStructureSource(src, 'test.ashfox').ops[0]!;
+  assert.ok(op.op === 'staircase');
+  return op.facing;
+};
+for (const facing of CARDINAL_FACINGS) assert.equal(parseFacing(facing), facing);
+assert.equal(parseFacing(), 'north');
+for (const value of ['[north]', '[[north]]', '[east,west]']) {
+  assert.throws(
+    () => parseFacing(value),
+    (e: unknown) =>
+      e instanceof StructureInputError &&
+      e.detail.code === 'structure.syntax' &&
+      e.message.includes('scalar'),
+  );
+}
+
+const styles = ['straight', 'l_turn', 'u_turn', 'spiral'] as const;
+const stairsSource = (
+  style: string,
+  width: number,
+  yFrom: number,
+  yTo: number,
+  placement: string,
+) => `ashfox 1 structure flights {
+ size=(35b,8b,35b);
+ prefab Flight {
+ staircase {
+ style=${style}; at=(0b,0b); facing=north; width=${width}b;
+ y_from=${yFrom}b; y_to=${yTo}b;
+ stair="minecraft:oak_stairs"; landing="minecraft:oak_log[axis=x]"; rail="minecraft:oak_fence";
+ }
+ }
+ ${placement}
+}`;
+for (const style of styles) {
+  const translated = (from: number, to: number) =>
+    compileInline(stairsSource(style, 1, from, to, 'place Flight { at=(8b,1b,8b); }')).grid;
+  assert.equal(translated(-1, 4).stairs![0]!.yTo, 5);
+  for (const [from, to] of [
+    [-2, 4],
+    [-1, 5],
+    [-1, 1000000000],
+  ] as const) {
+    assert.throws(
+      () => translated(from, to),
+      (e: unknown) => e instanceof StructureInputError && /grid bounds/.test(e.message),
+    );
+  }
+}
+
+const checkReflection = (style: string, width: number, axis: 'x' | 'z', rotate: number) => {
+  const grid = compileInline(
+    stairsSource(
+      style,
+      width,
+      0,
+      5,
+      `mirror { axis=${axis}; center=17b;
+ place Flight { at=(8b,0b,8b); rotate=${rotate}; } }`,
+    ),
+  ).grid;
+  const [a, b] = grid.stairs!;
+  assert.ok(a && b);
+  const reflect = ([x, y, z]: IntVec3): IntVec3 => (axis === 'x' ? [34 - x, y, z] : [x, y, 34 - z]);
+  assert.equal(b.facing, mirrorCardinal(a.facing, axis));
+  assert.equal(b.exitFacing, mirrorCardinal(a.exitFacing, axis));
+  for (const key of ['stepCells', 'entryCells', 'exitCells', 'railCells'] as const) {
+    assert.deepEqual(b[key], a[key]?.map(reflect));
+    for (const pos of a[key] ?? []) {
+      const index = voxelAt(grid, ...pos);
+      const mirrored = voxelAt(grid, ...reflect(pos));
+      if (key === 'entryCells' || key === 'exitCells') assert.equal(mirrored, index);
+      else {
+        assert.ok(index > 0, `${style} ${width} ${axis} ${rotate} ${key} ${pos} index ${index}`);
+        assert.equal(grid.states[mirrored], mirrorBlockState(grid.states[index]!, axis));
+      }
+    }
+  }
+};
+for (const style of styles) {
+  for (const width of [1, 2, 4]) {
+    for (const axis of ['x', 'z'] as const) {
+      for (const rotate of [0, 90, 180, 270]) checkReflection(style, width, axis, rotate);
+    }
+  }
+}
+
+for (const style of styles) {
+  const rejectPlanning = (at: readonly [number, number], yTo: number) => {
+    const unexpected = (): never => assert.fail('invalid staircase reached planning or emission');
+    emitStaircase(
+      {
+        ownerPath: 'bounds',
+        size: [16, 8, 16],
+        room: null,
+        openings: [],
+        reserve: unexpected,
+        put: unexpected,
+        carve: unexpected,
+        resolve: unexpected,
+        blockAt: unexpected,
+        fail: (code) => {
+          throw new Error(code);
+        },
+      },
+      {
+        style,
+        at,
+        yFrom: 0,
+        yTo,
+        mirrored: false,
+        stair: 'stair',
+        width: 2,
+        headroom: 2,
+        facing: 'north',
+      },
+    );
+  };
+  assert.throws(() => rejectPlanning([8, 8], Number.MAX_SAFE_INTEGER), /invalid-stair/);
+  assert.throws(() => rejectPlanning([8, 15], 5), /stair-entry-blocked/);
+}
 console.log('ashfox staircase compile and trim cutout tests ok');

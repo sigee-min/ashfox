@@ -16,6 +16,7 @@ import type {
 import {
   asBool,
   asFacing,
+  asOptFacing,
   asInt,
   asIntVec2,
   asScalar,
@@ -92,7 +93,7 @@ export const parseStaircaseOp = (stmt: AshfoxNamedBlock, file: string): Structur
     op: 'staircase',
     style,
     at: asVec2(file, stmt.span, attrs.at, 'at'),
-    facing: asFacing(file, stmt.span, attrs.facing),
+    facing: asOptFacing(file, stmt.span, attrs.facing) ?? 'north',
     width,
     stair: asStr(file, stmt.span, attrs.stair, 'stair'),
     headroom,

@@ -1,3 +1,4 @@
+import { CARDINAL_FACINGS, CARDINAL_LABEL } from './facings';
 import type { AshfoxNamedBlock } from '../program/syntax/blockAst';
 import { assertClosedChoice } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
@@ -171,14 +172,7 @@ const parseWallRef = (
   const [room, wall] = parts as [string, string];
   return {
     room,
-    wall: assertClosedChoice(
-      wall,
-      ['north', 'south', 'east', 'west'] as const,
-      file,
-      span,
-      'north|south|east|west',
-      failAst,
-    ),
+    wall: assertClosedChoice(wall, CARDINAL_FACINGS, file, span, CARDINAL_LABEL, failAst),
   };
 };
 

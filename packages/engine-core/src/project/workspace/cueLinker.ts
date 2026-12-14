@@ -1,7 +1,6 @@
 import type { HooksDocument } from '../../hooks/contract';
 import type { CompiledModel } from '../../model/compiled';
-import { compareText } from '@ashfox/internal-contracts';
-import { choices } from '@ashfox/internal-contracts';
+import { compareText, choiceVocabulary } from '@ashfox/internal-contracts';
 import {
   errorDiagnostic,
   sortWorkspaceDiagnostics,
@@ -72,74 +71,46 @@ export const collectModelCueTarget = (
   });
 };
 
+const references = (names: readonly string[]) => choiceVocabulary(names, 'reference', 3);
+type References = ReturnType<typeof references>;
 const checkModelCue = (
   model: WorkspaceCueModelTarget,
   cue: WorkspaceCueRecord,
-  anchors: ReadonlySet<string>,
-  sounds: ReadonlySet<string>,
-  vfx: ReadonlySet<string>,
+  anchors: References,
+  assets: Readonly<Record<'sound' | 'vfx', References>>,
   input: WorkspaceCueLinkInput,
   diagnostics: WorkspaceDiagnostic[],
 ): void => {
   const ref = syntheticSourceRef(model.filePath);
   const where = `Model "${model.modelId}" motion "${cue.clip}" cue at ${cue.time}s`;
-  if (cue.anchor !== undefined && !anchors.has(cue.anchor)) {
+  const missingAnchor = cue.anchor === undefined ? undefined : anchors(cue.anchor);
+  if (missingAnchor) {
     const hint = `Add anchor/bone "${cue.anchor}" to "${model.modelId}" or fix the cue anchor.`;
     const msg = `${where} references missing anchor "${cue.anchor}".`;
     diagnostics.push(
-      errorDiagnostic(
-        'workspace.cue.missing_anchor',
-        msg,
-        ref,
-        undefined,
-        hint,
-        choices(cue.anchor, model.anchors, 'reference', 3),
-      ),
+      errorDiagnostic('workspace.cue.missing_anchor', msg, ref, undefined, hint, missingAnchor),
     );
   }
-  if (!input.isMultiAssetWorkspace) return;
+  if (!input.isMultiAssetWorkspace || cue.kind === 'event') return;
+  const missing = assets[cue.kind](cue.name);
+  if (!missing) return;
   const emitRef = input.strict ? errorDiagnostic : warningDiagnostic;
-  if (cue.kind === 'sound' && !sounds.has(cue.name)) {
-    const hint = `Declare sound "${cue.name}" in the workspace or fix the cue ID.`;
-    const msg = `${where} references missing sound "${cue.name}".`;
-    diagnostics.push(
-      emitRef(
-        'workspace.cue.missing_sound',
-        msg,
-        ref,
-        undefined,
-        hint,
-        choices(cue.name, input.sounds, 'reference', 3),
-      ),
-    );
-  }
-  if (cue.kind === 'vfx' && !vfx.has(cue.name)) {
-    const hint = `Declare vfx "${cue.name}" in the workspace or fix the cue ID.`;
-    const msg = `${where} references missing vfx "${cue.name}".`;
-    diagnostics.push(
-      emitRef(
-        'workspace.cue.missing_vfx',
-        msg,
-        ref,
-        undefined,
-        hint,
-        choices(cue.name, input.vfx, 'reference', 3),
-      ),
-    );
-  }
+  const hint = `Declare ${cue.kind} "${cue.name}" in the workspace or fix the cue ID.`;
+  const msg = `${where} references missing ${cue.kind} "${cue.name}".`;
+  const code = cue.kind === 'sound' ? 'workspace.cue.missing_sound' : 'workspace.cue.missing_vfx';
+  diagnostics.push(emitRef(code, msg, ref, undefined, hint, missing));
 };
 
 /** Validates cross-domain `sound`/`vfx` cue IDs and per-model `at <anchor>` references. */
 const validateWorkspaceCueLinks = (
   input: WorkspaceCueLinkInput,
 ): readonly WorkspaceDiagnostic[] => {
-  const soundSet = new Set(input.sounds);
-  const vfxSet = new Set(input.vfx);
+  const assets = { sound: references(input.sounds), vfx: references(input.vfx) };
   const diagnostics: WorkspaceDiagnostic[] = [];
   for (const model of input.models) {
-    const anchorSet = new Set(model.anchors);
+    const anchors = references(model.anchors);
     for (const cue of model.cues) {
-      checkModelCue(model, cue, anchorSet, soundSet, vfxSet, input, diagnostics);
+      checkModelCue(model, cue, anchors, assets, input, diagnostics);
     }
   }
   return sortWorkspaceDiagnostics(diagnostics);

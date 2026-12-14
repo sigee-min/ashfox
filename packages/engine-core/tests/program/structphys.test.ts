@@ -100,6 +100,7 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
   const g = makeGrid(size);
   emitStaircase(
     {
+      reserve: () => {},
       ownerPath: 'test',
       size,
       room: null,
@@ -115,6 +116,7 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
     {
       style,
       at: [12, 12],
+      mirrored: false,
       yFrom: 0,
       yTo: rise,
       facing: 'north',

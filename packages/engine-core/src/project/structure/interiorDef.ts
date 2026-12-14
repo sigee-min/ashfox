@@ -75,8 +75,7 @@ export type MoldingStyle = (typeof MOLDING_STYLES)[number];
 export const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
 export type MountSurface = (typeof MOUNT_SURFACES)[number];
 
-export type InteriorAnchor =
-  'north' | 'south' | 'east' | 'west' | 'nw' | 'ne' | 'sw' | 'se' | 'center';
+export type InteriorAnchor = CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center';
 
 export interface InteriorDnaAst {
   readonly arch: InteriorArchKind;

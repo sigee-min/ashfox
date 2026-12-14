@@ -403,6 +403,7 @@ export declare function suggestionText(
   names: Iterable<string>,
   limit?: number,
 ): string;
+export declare const choiceVocabulary: import('./diagnostic').ChoiceVocabulary;
 export declare function choices(
   actual: string,
   candidates: Iterable<string>,
@@ -410,7 +411,6 @@ export declare function choices(
   maxDistance?: number,
 ): DiagnosticDetails;
 export declare function diagnosticDetails(details: DiagnosticDetails): DiagnosticDetails;
-
 export declare function declFailure(
   code: string,
   summary: string,

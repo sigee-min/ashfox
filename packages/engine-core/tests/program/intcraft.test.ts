@@ -195,6 +195,7 @@ const testStairRailOccupancy = (): void => {
   const writes = new Set<string>();
   const geom = emitStaircase(
     {
+      reserve: () => {},
       ownerPath: 'craft.ashfox',
       size: [10, 8, 9],
       room: null,
@@ -212,6 +213,7 @@ const testStairRailOccupancy = (): void => {
     {
       style: 'straight',
       at: [3, 3],
+      mirrored: false,
       yFrom: 0,
       yTo: 4,
       facing: 'east',

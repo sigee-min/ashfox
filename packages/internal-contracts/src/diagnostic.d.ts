@@ -28,3 +28,8 @@ export interface DeclarationDiagnostic extends DiagnosticDetails {
   readonly message: string;
   readonly span: LineTableSpan;
 }
+export type ChoiceVocabulary = (
+  names: readonly string[],
+  type: string,
+  maxDistance: number,
+) => (actual: string) => DiagnosticDetails | undefined;

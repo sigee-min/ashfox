@@ -17,7 +17,8 @@ import type {
 } from '../../../project/structure/interiorDef';
 import type { StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
-import { transformAnchor, transformFacing } from '../ops/frameOps';
+import { transformFacing } from '../../../project/structure/facings';
+import { transformAnchor } from '../ops/frameOps';
 import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weather/weathering';
 import {
   PARTITION_FRAME,
