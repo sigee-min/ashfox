@@ -75,9 +75,7 @@ function unityProbe(source) {
 function godotProbe(source, runtime) {
   const line = runtime.split('\n').find((row) => row.startsWith('const SSR_SHADER := '));
   const compute = JSON.parse(line.slice('const SSR_SHADER := '.length));
-  const kernel = compute.match(
-    /\/\/ @ashfox:generated-start ssr[\s\S]*?\/\/ @ashfox:generated-end ssr/,
-  )[0];
+  const kernel = compute.match(/\/\/ @section receiver[\s\S]*?(?=\/\/ @section trace)/)[0];
   const receiver = JSON.parse(
     runtime
       .split('\n')

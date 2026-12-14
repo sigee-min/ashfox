@@ -14,41 +14,9 @@ layout(push_constant, std430) uniform Parameters {
   int refine;
 } params;
 
-// @ashfox:generated-start ssr
-// Generated from packages/library/sdk/shader-core/ssr.core.glsl (gdshader); do not edit.
-float ashfoxSsrReceiverWeight(float roughness, float upFacing) {
-  return (1.0 - smoothstep(0.08, 0.48, roughness)) * smoothstep(0.0, 0.65, upFacing);
-}
-
-float ashfoxSsrFresnel(float cosine) {
-  float f = 1.0 - clamp(cosine, 0.0, 1.0);
-  return 0.04 + 0.96 * f * f * f * f * f;
-}
-
-// Parametric distance to the next projected cell boundary, including a subpixel nudge.
-float ashfoxSsrStep(vec2 pixel, vec2 perPixel, vec2 forward, float cellSize) {
-  vec2 boundary = (floor(pixel / cellSize) + forward) * cellSize;
-  vec2 distanceToEdge = (abs(boundary - pixel) + 0.001 * cellSize) * perPixel;
-  return min(distanceToEdge.x, distanceToEdge.y);
-}
-
-vec2 ashfoxSsrRefine(vec2 interval, float difference) {
-  float mid = (interval.x + interval.y) * 0.5;
-  return difference >= 0.0 ? vec2(interval.x, mid) : vec2(mid, interval.y);
-}
-
-float ashfoxSsrThickness(float depth) {
-  return max(0.08, depth * 0.012);
-}
-
-float ashfoxSsrConfidence(vec2 uv, float dz, float depth, float facing) {
-  vec2 edge = min(uv, 1.0 - uv);
-  float thickness = ashfoxSsrThickness(depth);
-  return smoothstep(0.0, 0.16, min(edge.x, edge.y))
-    * (1.0 - smoothstep(0.0, thickness, abs(dz)))
-    * smoothstep(0.0, 0.25, facing);
-}
-// @ashfox:generated-end ssr
+layout(set = 0, binding = 5, std140) uniform View {
+  mat4 inverseProjection;
+} eye;
 
 // Store ceil-halved levels in consecutive rows so odd edge texels survive reduction.
 ivec2 levelSize(int level) {
@@ -82,9 +50,11 @@ float sceneDepth(vec2 uv) {
 }
 
 vec3 viewPoint(vec3 p) {
-  vec4 h = inverse(params.projection) * vec4(p.xy * 2.0 - 1.0, 1.0 - p.z, 1.0);
+  vec4 h = eye.inverseProjection * vec4(p.xy * 2.0 - 1.0, 1.0 - p.z, 1.0);
   return h.xyz / h.w;
 }
+
+float ashfoxSsrReceiverWeight(float roughness, float upFacing);
 
 vec4 decodeReceiver(vec4 packedNR, vec3 viewUp) {
   vec3 normal = normalize(packedNR.xyz * 2.0 - 1.0);
@@ -103,25 +73,75 @@ vec3 projectPoint(vec3 p) {
   return vec3(ndc.xy * 0.5 + 0.5, 1.0 - ndc.z);
 }
 
-vec4 refineHit(vec3 start, vec3 delta, vec2 interval, vec3 direction) {
-  for (int i = 0; i < params.refine; ++i) {
+vec3 viewNormal(vec2 uv, vec3 hit) {
+  return receiver(uv).xyz;
+}
+
+vec3 sceneColor(vec2 uv) {
+  ivec2 size = imageSize(scene);
+  return imageLoad(scene, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1)).rgb;
+}
+
+// @ashfox:generated-start ssr
+// Generated from packages/library/sdk/shader-core/ssr.core.glsl (gdshader); do not edit.
+// @section receiver
+float ashfoxSsrReceiverWeight(float roughness, float upFacing) {
+  return (1.0 - smoothstep(0.08, 0.48, roughness)) * smoothstep(0.0, 0.65, upFacing);
+}
+
+// @section math
+float ashfoxSsrFresnel(float cosine) {
+  float f = 1.0 - clamp(cosine, 0.0, 1.0);
+  return 0.04 + 0.96 * f * f * f * f * f;
+}
+
+// Parametric distance to the next projected cell boundary, including a subpixel nudge.
+float ashfoxSsrStep(vec2 pixel, vec2 perPixel, vec2 forward, float cellSize) {
+  vec2 boundary = (floor(pixel / cellSize) + forward) * cellSize;
+  vec2 distanceToEdge = (abs(boundary - pixel) + 0.001 * cellSize) * perPixel;
+  return min(distanceToEdge.x, distanceToEdge.y);
+}
+
+vec2 ashfoxSsrRefine(vec2 interval, float difference) {
+  float mid = (interval.x + interval.y) * 0.5;
+  if (difference >= 0.0) { return vec2(interval.x, mid); }
+  return vec2(mid, interval.y);
+}
+
+float ashfoxSsrThickness(float depth) {
+  return max(0.08, depth * 0.012);
+}
+
+float ashfoxSsrConfidence(vec2 uv, float dz, float depth, float facing) {
+  vec2 edge = min(uv, 1.0 - uv);
+  float thickness = ashfoxSsrThickness(depth);
+  return smoothstep(0.0, 0.16, min(edge.x, edge.y))
+    * (1.0 - smoothstep(0.0, thickness, abs(dz)))
+    * smoothstep(0.0, 0.25, facing);
+}
+
+// @section trace
+// Adapters supply projection, depth hierarchy, normal and radiance access.
+vec4 refineHit(vec3 start, vec3 delta, vec2 interval, vec3 direction, int refine) {
+  for (int i = 0; i < refine; i++) {
     vec3 p = start + delta * ((interval.x + interval.y) * 0.5);
     interval = ashfoxSsrRefine(interval, p.z - sceneDepth(p.xy));
   }
   vec3 p = start + delta * interval.y;
-  vec3 hit = viewPoint(vec3(p.xy, sceneDepth(p.xy)));
+  float hitZ = sceneDepth(p.xy);
+  if (hitZ >= 1.0) { return vec4(0.0); }
+  vec3 hit = viewPoint(vec3(p.xy, hitZ));
   float dz = hit.z - viewPoint(p).z;
-  if (abs(dz) > ashfoxSsrThickness(-hit.z)) return vec4(0.0);
-  float facing = dot(-direction, receiver(p.xy).xyz);
+  if (abs(dz) > ashfoxSsrThickness(-hit.z)) { return vec4(0.0); }
+  float facing = dot(-direction, viewNormal(p.xy, hit));
   float confidence = ashfoxSsrConfidence(p.xy, dz, -hit.z, facing);
-  return vec4(imageLoad(scene, clamp(ivec2(p.xy * vec2(imageSize(scene))), ivec2(0), imageSize(scene) - 1)).rgb, confidence);
+  return vec4(sceneColor(p.xy), confidence);
 }
 
-vec4 traceRay(vec3 origin, vec3 direction) {
+vec4 traceRay(vec3 origin, vec3 direction, vec2 size, int top, int iterations, int refine) {
   vec3 start = projectPoint(origin);
   float reach = direction.z > 0.0 ? min(200.0, -0.98 * origin.z / direction.z) : 200.0;
   vec3 delta = projectPoint(origin + direction * reach) - start;
-  vec2 size = vec2(imageSize(scene));
   vec2 pixel = start.xy * size;
   vec2 pixelDelta = delta.xy * size;
   vec2 perPixel = 1.0 / max(abs(pixelDelta), vec2(0.000001));
@@ -129,13 +149,13 @@ vec4 traceRay(vec3 origin, vec3 direction) {
   float zExit = abs(step(0.0, delta.z) - start.z) / max(abs(delta.z), 0.000001);
   float t = min(perPixel.x, perPixel.y) * 2.0;
   vec3 first = vec3(pixel, start.z) + t * vec3(pixelDelta, delta.z);
-  if (any(lessThan(first, vec3(0.0))) || any(greaterThan(first, vec3(size, 1.0)))) return vec4(0.0);
+  if (any(lessThan(first, vec3(0.0))) || any(greaterThan(first, vec3(size, 1.0)))) { return vec4(0.0); }
   vec2 exits = abs(forward * size - pixel) * perPixel;
   float end = min(min(1.0, zExit), min(exits.x, exits.y));
-  int level = min(params.top, 1);
+  int level = min(top, 1);
   float nextT = t;
   bool found = false;
-  for (int i = 0; i < params.iterations && t < end; ++i) {
+  for (int i = 0; i < iterations && t < end; ++i) {
     vec2 p = pixel + t * pixelDelta;
     ivec2 cell = min(ivec2(p), ivec2(size) - 1) >> (level + 1);
     nextT = min(end, t + ashfoxSsrStep(p, perPixel, forward, float(2 << level)));
@@ -145,12 +165,12 @@ vec4 traceRay(vec3 origin, vec3 direction) {
       --level;
     } else {
       t = nextT;
-      level = min(level + 1, params.top);
+      level = min(level + 1, top);
     }
   }
-  return found ? refineHit(start, delta, vec2(t, nextT), direction) : vec4(0.0);
+  return found ? refineHit(start, delta, vec2(t, nextT), direction, refine) : vec4(0.0);
 }
-
+// @ashfox:generated-end ssr
 
 void tracePixel(ivec2 pixel) {
   if (any(greaterThanEqual(pixel, imageSize(reflection)))) return;
@@ -162,7 +182,8 @@ void tracePixel(ivec2 pixel) {
   if (surface.w > 0.0 && z < 1.0) {
     vec3 v = normalize(p);
     vec3 n = surface.xyz;
-    vec4 hit = traceRay(p + n * max(0.015, -p.z * 0.0005), reflect(v, n));
+    vec4 hit = traceRay(p + n * max(0.015, -p.z * 0.0005), reflect(v, n),
+      vec2(imageSize(scene)), params.top, params.iterations, params.refine);
     // The water surface already carries the sky contribution on a miss.
     color = hit.rgb * hit.a * ashfoxSsrFresnel(dot(-v, n));
   }

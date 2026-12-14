@@ -253,6 +253,7 @@ const patchScatterGrid: ThreeShaderBridge['patchScatterGrid'] = (shader, grid) =
     shader.fragmentShader.replace('#include <map_fragment>', scatterChunks.frag_body!);
 };
 
+const receiverWeight = parseGlslSections(ssrCore).receiver! + '\n';
 const AERIAL_SECTIONS = parseGlslSections(worldAerialGlsl);
 const FLORA_SECTIONS = parseGlslSections(worldFloraGlsl);
 const ATLAS_SECTIONS = parseGlslSections(atlasPomGlsl);
@@ -262,7 +263,7 @@ const SHADOW_BAKE_SECTIONS = parseGlslSections(worldShadowBakeGlsl);
 const SHARED_NOISE = AERIAL_SECTIONS.noise!;
 export const WORLD_AERIAL_VERT_PARS = `${SHARED_NOISE}\n${AERIAL_SECTIONS.vert_pars!}`;
 export const WORLD_AERIAL_VERT_BODY = AERIAL_SECTIONS.vert_body!;
-export const WORLD_AERIAL_FRAG_PARS = ssrCore + AERIAL_SECTIONS.frag_pars!;
+export const WORLD_AERIAL_FRAG_PARS = receiverWeight + AERIAL_SECTIONS.frag_pars!;
 export const WORLD_AERIAL_WETNESS_BODY = AERIAL_SECTIONS.wetness_body!;
 export const WORLD_AERIAL_LIGHTS_BODY = AERIAL_SECTIONS.lights_body!;
 export const WORLD_AERIAL_FRAG_BODY = AERIAL_SECTIONS.frag_body!;
@@ -346,7 +347,7 @@ function patchAtlasPom(
 export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   crowdSkin: crowdSkinGlsl,
   ssrDepth,
-  ssrTrace: ssrCore + ssrTrace,
+  ssrTrace: ssrTrace.replace('// SSR_CORE', ssrCore),
   worldGradeVert: worldGradeVertGlsl,
   worldGradeFrag: worldGradeFragGlsl,
   worldGtaoFrag: worldGtaoFragGlsl,
@@ -368,7 +369,7 @@ export const THREE_V185_SHADERS: ThreeShaderBridge = Object.freeze({
   worldSkyVert: worldSkyVertGlsl,
   worldSkyFrag: worldSkyFragGlsl,
   worldWaterVert: worldWaterVertGlsl,
-  worldWaterFrag: ssrCore + worldWaterFragGlsl,
+  worldWaterFrag: receiverWeight + worldWaterFragGlsl,
   worldParticlesVert: worldParticlesVertGlsl,
   worldParticlesFrag: worldParticlesFragGlsl,
   worldWeatherVert: worldWeatherVertGlsl,
