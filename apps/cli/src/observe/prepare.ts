@@ -98,16 +98,18 @@ const addEquipmentMemoryReachable = (
 };
 
 const sealMemorySnapshot = (input: SourceInput): Snapshot => {
-  const name = input.name ?? 'main.ashfox';
-  if (!isSafeMemoryPath(name)) {
+  const requestedName = input.name ?? 'main.ashfox';
+  if (!isSafeMemoryPath(requestedName)) {
     throw new BuildFailure('observe.name', 'name must be a relative path ending in .ashfox', 2);
   }
+  const name = path.posix.normalize(requestedName);
   const files = input.files ?? {};
-  if (Object.prototype.hasOwnProperty.call(files, name))
-    throw new BuildFailure('observe.source', 'Entry is duplicated in files', 2);
-  for (const key of Object.keys(files))
+  for (const key of Object.keys(files)) {
     if (key.includes('..') || key.includes('\\') || path.isAbsolute(key))
       throw new BuildFailure('observe.path', key, 2);
+    if (path.posix.normalize(key) === name)
+      throw new BuildFailure('observe.source', 'Entry is duplicated in files', 2);
+  }
   const memory = { ...files, [name]: input.source! };
   const { snapshot, visited } = traceMemoryStandalone(memory, name);
   const reachable = new Set(visited);
