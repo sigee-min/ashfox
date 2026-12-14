@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { ambientBody, bindings, godotParticleBudget, transpileClass } from './godot';
 import { maskLiterals } from './source';
 
@@ -29,6 +30,7 @@ function ambientSource(runtime: string) {
     ].map((name) => ambientBody(runtime, name)),
   ]
     .join('\n')
+    .replace(': PackedFloat32Array =', ' =')
     .replace('for key in presets:', 'for key in presets.keys():')
     .replace('manifest.get("worldState", {}).get("life", {})', 'manifest.worldState.life')
     .replace(/(item.position|Vector3.ZERO) if point else ([\w.]+)/g, '(point ? $1 : $2)')
@@ -52,8 +54,11 @@ type Vec = ReturnType<typeof vector>;
 const ambientPrimitives = {
   ...bindings,
   INF: Infinity,
-  range: (a: number, b?: number) =>
-    Array.from({ length: b === undefined ? a : b - a }, (_, i) => i + (b === undefined ? 0 : a)),
+  range: (a: number, b?: number, step = 1) =>
+    Array.from(
+      { length: b === undefined ? a : (b - a) / step },
+      (_, i) => i * step + (b === undefined ? 0 : a),
+    ),
   clampi: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
   RegEx: {
     new: () => {
@@ -86,15 +91,50 @@ const ambientPrimitives = {
   },
 };
 
+// Observe custom-data writes in the packed array independently of mesh submissions.
+function stagingBuffer(writes: number[]) {
+  const data = Object.assign([] as number[], {
+    resize(this: number[], size: number) {
+      this.length = size;
+    },
+  });
+  // Godot clears the entire allocation natively before packing active slots.
+  data.fill = data.fill.bind(data);
+  return new Proxy(data, {
+    set(target, key, value) {
+      const index = Number(key);
+      const slot = Math.floor(index / 16);
+      if (index % 16 >= 12 && writes.at(-1) !== slot) writes.push(slot);
+      return Reflect.set(target, key, value);
+    },
+  });
+}
+
 function meshInputs() {
+  let bufferUploads = 0;
   const writes: number[] = [];
-  const bucket = () => ({
-    multimesh: { instance_count: 0, set_instance_custom_data: (slot: number) => writes.push(slot) },
+  const bucket = (key: string) => ({
+    multimesh: {
+      instance_count: 0,
+      set_instance_custom_data: (slot: number) => writes.push(slot),
+      set buffer(data: number[]) {
+        bufferUploads++;
+        assert.equal(data.length, this.instance_count * 16);
+        for (const row of groups[key]!.rows) {
+          for (let i = 0; i < row.y; i++) {
+            const base = (row.w + i) * 16;
+            assert.equal(data[base + 12], row.x);
+            assert.equal(data[base + 13], i);
+          }
+        }
+      },
+    },
   });
   const nodes: Record<string, ReturnType<typeof bucket>> = {};
-  const groups: Record<string, { previous: unknown[] }> = {};
+  const groups: Record<string, { previous: unknown[]; rows: (Vec & { w: number })[] }> = {};
   return {
     writes,
+    bufferUploads: () => bufferUploads,
     reset: () => {
       for (const key of Object.keys(nodes)) {
         delete nodes[key];
@@ -102,6 +142,7 @@ function meshInputs() {
       }
     },
     primitives: {
+      PackedFloat32Array: () => stagingBuffer(writes),
       _vfx_groups: groups,
       _vfx_active: Object.create({
         clear(this: Record<string, unknown>) {
@@ -111,7 +152,7 @@ function meshInputs() {
       _vfx_budget: {},
       NO_EMITTER: {},
       NO_ROWS: [],
-      _vfx_bucket: (key: string) => (nodes[key] ??= bucket()),
+      _vfx_bucket: (key: string) => (nodes[key] ??= bucket(key)),
       _prepare_bucket: (node: ReturnType<typeof bucket>, count: number) => {
         if (node.multimesh.instance_count < count)
           node.multimesh.instance_count = 2 ** Math.ceil(Math.log2(count));
@@ -213,9 +254,11 @@ export function godotAmbient(
       distance_to: (v: Vec) => Math.hypot(x - v.x, v.y, z - v.z),
     };
     const groups: Groups = instance._ambient_demand(eye, stage, remaining, draws);
+    const before = mesh.bufferUploads();
     mesh.writes.length = 0;
     for (const [key, group] of Object.entries(groups)) instance._draw_ambient(key, group, eye);
     return {
+      bufferUploads: mesh.bufferUploads() - before,
       writes: mesh.writes.slice(),
       visits: streams.reduce((n, s) => n + s.cursor, 0),
       rows: Object.values(groups).flatMap((g) => g.previous),
