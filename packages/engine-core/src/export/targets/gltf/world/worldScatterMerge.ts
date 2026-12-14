@@ -12,8 +12,6 @@ import {
 } from './worldScatter';
 import type { PointExposureSampler } from './worldSkyExposure';
 import {
-  instancedPropParts,
-  placedPropModelId,
   resolvePlacedPropBundle,
   type CompiledPropModels,
   type InstancedWorldProp,
@@ -142,6 +140,16 @@ const emitSolidScatterNode = (
   );
 };
 
+function* instanceDetails(instancedGroups: readonly ModelGroup[]) {
+  for (const [, group, { detailFor }] of instancedGroups) {
+    if (!detailFor) continue;
+    for (const inst of group) {
+      const detail = detailFor(inst);
+      if (detail) yield [inst, detail] as const;
+    }
+  }
+}
+
 interface MergedScatter {
   readonly solid?: GltfPrimitive;
   readonly glow?: GltfPrimitive;
@@ -169,14 +177,7 @@ const compileMergedScatter = (
   for (const inst of coalesced) {
     append(solid, inst, resolvePlacedPropBundle(inst, compiledModels).solid);
   }
-  for (const [modelId, group] of instancedGroups) {
-    const paintByModel = instancedPropParts(modelId, compiledModels)?.paintByModel;
-    if (!paintByModel?.size) continue;
-    for (const inst of group) {
-      const paint = paintByModel.get(placedPropModelId(inst, compiledModels))!;
-      append(solid, inst, paint);
-    }
-  }
+  for (const [inst, detail] of instanceDetails(instancedGroups)) append(solid, inst, detail);
   if (mats.emissive >= 0) {
     for (const inst of all) {
       const emissive = resolvePlacedPropBundle(inst, compiledModels).emissive;
@@ -252,17 +253,8 @@ export const appendCoalescedChunkScatter = (
     : { instancedGroups: [], coalesced: instances };
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
   let lod0Draws = 0;
-  for (const [modelId, group] of instancedGroups) {
-    lod0Draws += emitGpuInstancedGroup(
-      modelId,
-      group,
-      writer,
-      meshes,
-      nodes,
-      tierInstChildren,
-      mats,
-      compiledModels,
-    );
+  for (const group of instancedGroups) {
+    lod0Draws += emitGpuInstancedGroup(group, writer, meshes, nodes, tierInstChildren, mats);
   }
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
   const merged = compileMergedScatter(

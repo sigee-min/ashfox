@@ -14,9 +14,9 @@ import {
   type CompiledPropModels,
   type InstancedWorldProp,
 } from './worldScatterBatch';
+import type { ModelPropBundle, PropGeometry } from './worldModelProp';
+import { splitInstancedPropPaint } from './worldScatterPaint';
 
-const samePlacement = (a: InstancedWorldProp, b: InstancedWorldProp) =>
-  !('bundle' in a) || !('bundle' in b) || a.bundle === b.bundle;
 const COALESCE_VERT_BUDGET = 1_200;
 const MIN_GPU_INSTANCE_COUNT = 3;
 
@@ -27,17 +27,49 @@ const MIN_GPU_INSTANCE_COUNT = 3;
  */
 const MAX_INSTANCED_GROUPS = 10;
 
-export type ModelGroup = readonly [string, readonly InstancedWorldProp[]];
+type Placements = readonly [string, readonly InstancedWorldProp[]];
+interface GroupGeometry {
+  readonly solid: PropGeometry;
+  readonly detailFor?: (inst: InstancedWorldProp) => PropGeometry | undefined;
+}
+export type ModelGroup = readonly [...Placements, GroupGeometry];
 
-const solidForGroup = ([modelId, group]: ModelGroup, models: CompiledPropModels | undefined) =>
-  instancedPropParts(modelId, models)?.solid ?? resolvePlacedPropBundle(group[0]!, models).solid;
+// Ground and water contact vary by placement. Keep only common triangles in the instanced draw.
+function splitGroup(
+  [id, group]: Placements,
+  models: CompiledPropModels | undefined,
+): ModelGroup | undefined {
+  const parts = instancedPropParts(id, models);
+  if (parts) {
+    const geometry: GroupGeometry = {
+      solid: parts.solid,
+      detailFor: (inst) => parts.paintByModel.get(placedPropModelId(inst, models)),
+    };
+    return [id, group, geometry];
+  }
+  const first = resolvePlacedPropBundle(group[0]!, models);
+  if (!('bundle' in group[0]!)) return [id, group, first];
+  const variants = new Map<ModelPropBundle, PropGeometry>();
+  for (const inst of group) {
+    const bundle = resolvePlacedPropBundle(inst, models);
+    variants.set(bundle, bundle.solid);
+  }
+  if (variants.size === 1) return [id, group, first];
+  const split = splitInstancedPropPaint(variants);
+  if (!split) return undefined;
+  const geometry: GroupGeometry = {
+    solid: split.solid,
+    detailFor: (inst) => split.paintByModel.get(resolvePlacedPropBundle(inst, models)),
+  };
+  return [id, group, geometry];
+}
 
-const vertsOf = (entry: ModelGroup, models: CompiledPropModels | undefined): number =>
-  solidForGroup(entry, models).positions.length / 3;
+const vertsOf = ([id, group]: Placements, models: CompiledPropModels | undefined): number =>
+  (instancedPropParts(id, models)?.solid ?? resolvePlacedPropBundle(group[0]!, models).solid)
+    .positions.length / 3;
 
-/** Vertices a chunk stores less by drawing a group from one shared mesh. */
-const vertsSaved = (entry: ModelGroup, models: CompiledPropModels | undefined): number =>
-  vertsOf(entry, models) * (entry[1].length - 1);
+const vertsSaved = ([, group, { solid }]: ModelGroup): number =>
+  (solid.positions.length / 3) * (group.length - 1);
 
 /** Splits off the repeated props worth a GPU-instanced draw of their own; the rest share one. */
 export const partitionScatterByCost = (
@@ -55,10 +87,9 @@ export const partitionScatterByCost = (
         entry[1].length >= MIN_GPU_INSTANCE_COUNT &&
         vertsOf(entry, compiledModels) * entry[1].length > COALESCE_VERT_BUDGET,
     )
-    .sort(
-      (a, b) =>
-        vertsSaved(b, compiledModels) - vertsSaved(a, compiledModels) || (a[0] < b[0] ? -1 : 1),
-    )
+    .map((entry) => splitGroup(entry, compiledModels))
+    .filter((entry): entry is ModelGroup => entry !== undefined)
+    .sort((a, b) => vertsSaved(b) - vertsSaved(a) || (a[0] < b[0] ? -1 : 1))
     .slice(0, MAX_INSTANCED_GROUPS - (hasGlow ? 1 : 0));
   const drawn = new Set(ranked.flatMap(([, group]) => group));
   return {
@@ -117,16 +148,13 @@ const emitInstancedRoleNode = (
  * lists. Glow faces are not instanced: they join the chunk's single merged emissive draw.
  */
 export const emitGpuInstancedGroup = (
-  modelId: string,
-  group: readonly InstancedWorldProp[],
+  [modelId, group, { solid }]: ModelGroup,
   writer: GltfBinaryWriter,
   meshes: GltfMesh[],
   nodes: GltfNode[],
   tierChildren: readonly [number[], number[], number[]],
   mats: ScatterMaterialSlots,
-  compiledModels: CompiledPropModels | undefined,
 ): number => {
-  const solid = solidForGroup([modelId, group], compiledModels);
   const attributes = buildGroupAttributes(group, writer);
   // The pre-wetness stream is unchanged; each SDK binds an instance-local roof mask at stream-in.
   const primitive = compilePropPrimitive(
@@ -164,7 +192,6 @@ function groupPlacements(
       ? inst.asset
       : placedPropModelId(inst, compiledModels);
     const group = byModel.get(modelId);
-    if (group && !samePlacement(group[0]!, inst)) continue;
     if (group) group.push(inst);
     else byModel.set(modelId, [inst]);
   }
