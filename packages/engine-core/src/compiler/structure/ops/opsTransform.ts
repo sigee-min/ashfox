@@ -1,3 +1,4 @@
+import { describeScalar } from '../../../project/structure/expr';
 import type { StructureOp } from '../../../project/structure/contract';
 import { markStaticRefs, resolveStructurePrefab } from './hygiene';
 import { runWeatherAndSocketOp } from './frameOps';
@@ -15,7 +16,7 @@ const handleRepeatOp = (
   if (!Number.isInteger(count) || count < 0 || count > 64) {
     ctx.fail(
       'structure.syntax',
-      `repeat count = ${String(op.count)} must be an integer in 0..64, got ${count}`,
+      `repeat count = ${describeScalar(op.count)} must be an integer in 0..64, got ${count}`,
     );
   }
   if (count === 0) {

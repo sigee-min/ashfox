@@ -1,16 +1,9 @@
+import { blockSchema } from '@ashfox/internal-contracts';
+import { enumField } from '../program/syntax/domainFields';
 import type { AshfoxNamedBlock, AshfoxStatement } from '../program/syntax/blockAst';
-import { assertClosedChoice } from '../program/syntax/blockLowering';
+
 import type { SourceSpan } from '../source/contract';
-import {
-  asBool,
-  asNum,
-  asOptStr,
-  asStr,
-  assertAllowedAttrs,
-  failAst,
-  readBlockAssigns,
-  type AttrEntry,
-} from './grammar';
+import { asBool, asNum, asOptStr, asStr, failAst, attributes, type AttrEntry } from './grammar';
 import {
   BASEBOARD_STYLES,
   CEILING_FINISHES,
@@ -41,7 +34,27 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
+import { propFields, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
+const fields = {
+  arch: blockSchema(
+    'arch',
+    [],
+    [
+      'floor_pattern',
+      'baseboard',
+      'wainscot',
+      'molding',
+      'ceiling',
+      'ceiling_finish',
+      'trim_tile',
+      'accent_color',
+      'strip_light_color',
+    ],
+  ),
+  lighting: blockSchema('lighting', [], ['contact_ao_strength']),
+  sunshaft: blockSchema('sunshaft', [], ['enabled', 'sun_dir', 'intensity', 'shaft_length']),
+  dna: blockSchema('dna', [], ['arch', 'furn', 'mood', 'organic']),
+};
 
 interface InteriorDraft {
   readonly file: string;
@@ -66,7 +79,7 @@ const readOptEnum = <T extends string>(
 ): T | undefined => {
   if (v === undefined) return undefined;
   if (typeof v !== 'string') return failAst(file, span, label, String(v), allowed);
-  return assertClosedChoice(v, allowed, file, span, label, failAst);
+  return enumField(v, allowed, file, span, label, failAst);
 };
 
 const readOptAttrEnum = <T extends string>(
@@ -78,7 +91,7 @@ const readOptAttrEnum = <T extends string>(
 ): T | undefined => {
   if (entry === undefined) return undefined;
   const raw = asStr(file, span, entry, label);
-  return assertClosedChoice(raw, allowed, file, entry.span, label, failAst);
+  return enumField(raw, allowed, file, entry.span, label, failAst);
 };
 
 const parseDnaRecord = (
@@ -86,11 +99,6 @@ const parseDnaRecord = (
   file: string,
   span: SourceSpan,
 ): InteriorDnaAst => {
-  for (const key of Object.keys(raw)) {
-    if (key !== 'arch' && key !== 'furn' && key !== 'mood' && key !== 'organic') {
-      failAst(file, span, 'dna attribute', key, ['arch', 'furn', 'mood', 'organic']);
-    }
-  }
   const arch = readOptEnum(raw.arch, STYLE_DNA_ARCHES, file, span, 'dna.arch');
   if (!arch) failAst(file, span, 'dna.arch', String(raw.arch), STYLE_DNA_ARCHES);
   const furn = readOptEnum(raw.furn, STYLE_DNA_ARCHES, file, span, 'dna.furn');
@@ -112,25 +120,13 @@ const parseDnaRecord = (
 
 const parseDnaBlock = (stmt: AshfoxNamedBlock, file: string): InteriorDnaAst => {
   const raw: Record<string, unknown> = {};
-  for (const [k, entry] of Object.entries(readBlockAssigns(stmt.block, file))) raw[k] = entry.value;
+  for (const [k, entry] of Object.entries(attributes(stmt.block, file, fields.dna)))
+    raw[k] = entry.value;
   return parseDnaRecord(raw, file, stmt.span);
 };
 
-const ARCH_KEYS = new Set([
-  'floor_pattern',
-  'baseboard',
-  'wainscot',
-  'molding',
-  'ceiling',
-  'ceiling_finish',
-  'trim_tile',
-  'accent_color',
-  'strip_light_color',
-]);
-
 const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, ARCH_KEYS);
+  const attrs = attributes(stmt.block, file, fields.arch);
   const floor_pattern = readOptAttrEnum(
     attrs.floor_pattern,
     FLOOR_PATTERN_STYLES,
@@ -172,8 +168,7 @@ const parseArchBlock = (stmt: AshfoxNamedBlock, file: string): InteriorArchAst =
 };
 
 const parseLighting = (stmt: AshfoxNamedBlock, file: string): InteriorLightingAst => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(file, stmt.span, attrs, new Set(['contact_ao_strength']));
+  const attrs = attributes(stmt.block, file, fields.lighting);
   return {
     ...(attrs.contact_ao_strength
       ? {
@@ -189,13 +184,7 @@ const parseLighting = (stmt: AshfoxNamedBlock, file: string): InteriorLightingAs
 };
 
 const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAst => {
-  const attrs = readBlockAssigns(stmt.block, file);
-  assertAllowedAttrs(
-    file,
-    stmt.span,
-    attrs,
-    new Set(['enabled', 'sun_dir', 'intensity', 'shaft_length']),
-  );
+  const attrs = attributes(stmt.block, file, fields.sunshaft);
   return {
     ...(attrs.enabled ? { enabled: asBool(file, stmt.span, attrs.enabled, 'enabled') } : {}),
     ...(attrs.sun_dir ? { sun_dir: asNumVec3(file, stmt.span, attrs.sun_dir, 'sun_dir') } : {}),
@@ -245,7 +234,7 @@ const consumeInteriorBlock = (stmt: AshfoxNamedBlock, d: InteriorDraft): void =>
       parsePropFromParts(
         stmt.blockKind,
         stmt.name,
-        readBlockAssigns(stmt.block, d.file),
+        attributes(stmt.block, d.file, propFields),
         d.file,
         stmt.span,
         d.seq,

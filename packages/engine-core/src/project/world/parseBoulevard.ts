@@ -1,3 +1,6 @@
+import { enumField } from '../program/syntax/domainFields';
+import { worldFields } from '../../../../library/sdk/language/world';
+import { readWorldBlock } from './parseSpec';
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import {
   WORLD_BOULEVARD_MEDIANS,
@@ -5,23 +8,9 @@ import {
   type WorldBoulevardSpec,
   type WorldStreetwallSpec,
 } from './boulevard/contract';
-import { assertClosedChoice, assertClosedProps } from '../program/syntax/blockLowering';
-import type { SourceSpan } from '../source/contract';
-import { failWorld, readIdent, readNum, readVec2, recordWorldProp } from './parseSpec';
-import { parseStreetwallBlock } from './parseStreetwall';
 
-const BOULEVARD_KEYS: ReadonlySet<string> = new Set([
-  'from',
-  'to',
-  'lanes',
-  'lane_width',
-  'median',
-  'median_width',
-  'sidewalk_width',
-  'tree_pitch',
-  'crossings',
-  'frontage_setback',
-]);
+import { failWorld, readIdent, readNum, readVec2 } from './parseSpec';
+import { parseStreetwallBlock } from './parseStreetwall';
 
 const DEFAULT_LANE_WIDTH = 3.25;
 const DEFAULT_MEDIAN: WorldBoulevardMedian = 'planted';
@@ -54,7 +43,7 @@ const readBoulevardLanes = (expr: AshfoxExpr, file: string): 6 | 8 => {
 };
 
 const readBoulevardMedian = (expr: AshfoxExpr, file: string): WorldBoulevardMedian =>
-  assertClosedChoice(
+  enumField(
     readIdent(expr, file, 'boulevard median kind'),
     WORLD_BOULEVARD_MEDIANS,
     file,
@@ -96,27 +85,15 @@ const readBoulevardCrossings = (
 };
 
 const splitBoulevardBlock = (stmt: AshfoxNamedBlock, file: string) => {
-  const exprs = new Map<string, AshfoxExpr>();
-  const spans = new Map<string, SourceSpan>();
   let streetwall: WorldStreetwallSpec | undefined;
-  for (const child of stmt.block.statements) {
-    if (child.kind === 'assign') {
-      recordWorldProp(exprs, spans, child, file);
-    } else if (child.kind === 'named-block' && child.blockKind === 'streetwall') {
+  const { exprs, spans } = readWorldBlock(stmt.block, file, worldFields.boulevard, (child) => {
+    if (child.kind === 'named-block' && child.blockKind === 'streetwall') {
       if (streetwall) failWorld(file, child.span, 'single streetwall block', 'duplicate');
       streetwall = parseStreetwallBlock(child, file);
     } else {
       failWorld(file, child.span, 'boulevard property or streetwall block', child.kind);
     }
-  }
-  assertClosedProps(
-    exprs.keys(),
-    BOULEVARD_KEYS,
-    stmt.block.span,
-    (k) => spans.get(k)!,
-    file,
-    failWorld,
-  );
+  });
   return { exprs, spans, streetwall };
 };
 

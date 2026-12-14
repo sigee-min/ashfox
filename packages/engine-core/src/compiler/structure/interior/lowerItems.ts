@@ -10,7 +10,6 @@ import type { StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type AlcoveKind,
   type FramedFocalGroup,
   type FramedInteriorGroup,
   type FramedInteriorVolume,
@@ -20,9 +19,7 @@ import {
   type InteriorPropSpec,
   type InteriorVolumeSpec,
   type LoweredInteriorProp,
-  type RailingStyle,
   type StyleDnaArch,
-  type TrussStyle,
 } from './contract';
 import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
 import { expandCompositeGrouping, isCompositeGroupingKind } from './groupings';
@@ -50,7 +47,7 @@ const convertAlcoveAst = (
   return {
     kind: 'alcove',
     id: v.id,
-    alcove_kind: v.alcove_kind as AlcoveKind,
+    alcove_kind: v.alcove_kind,
     wall,
     at_u: v.at_u ?? Math.max(0, Math.floor((span - width) / 2)),
     width_b: width,
@@ -122,7 +119,7 @@ const lowerPlatformVolume = (
     edge_plan: v.edge_plan,
     ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
-    ...(v.railing ? { railing: v.railing as RailingStyle } : {}),
+    ...(v.railing ? { railing: v.railing } : {}),
   };
   volumes.push(volSpec);
   const zone = rectToFootprint(
@@ -149,7 +146,7 @@ const lowerMezzanineVolume = (
     on: v.on,
     depth: v.depth,
     y_offset_b: yOff,
-    railing: v.railing as RailingStyle,
+    railing: v.railing,
     ...(v.stair_at ? { stair_at: v.stair_at } : {}),
     ...(v.support_pillars !== undefined ? { support_pillars: v.support_pillars } : {}),
   };
@@ -204,7 +201,7 @@ export const lowerVolumeAst = (
     volumes.push({
       kind: 'open_truss',
       id: v.id,
-      style: v.style as TrussStyle,
+      style: v.style,
       axis: v.axis,
       ...(v.bay_spacing_b !== undefined ? { bay_spacing_b: v.bay_spacing_b } : {}),
       ...(v.ridge_height_16 !== undefined ? { ridge_height_16: v.ridge_height_16 } : {}),

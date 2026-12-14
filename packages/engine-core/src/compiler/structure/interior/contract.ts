@@ -1,3 +1,4 @@
+import type { interiorKinds } from '../../../../../library/sdk/language/interior';
 import type { Vec2, Vec3 } from '../../../model/identity';
 import type {
   AcousticSpace,
@@ -176,14 +177,7 @@ export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'grou
   readonly groups: readonly FramedInteriorGroup[];
 };
 
-export type InteriorStoryKind =
-  | 'tavern_meal'
-  | 'tea_ceremony'
-  | 'scholar_study'
-  | 'modern_workspace'
-  | 'scifi_diagnostics'
-  | 'hearth_prep'
-  | 'alchemy_brew';
+export type InteriorStoryKind = (typeof interiorKinds.story)[number];
 
 type StoryFacingSource = 'authored' | 'inherited';
 
@@ -198,8 +192,7 @@ export interface InteriorStorySpec {
   readonly seed?: number;
 }
 
-export type InteriorDraperyKind =
-  'curtains' | 'noren' | 'trailing_vine' | 'tapestry' | 'banner' | 'chains' | 'cables' | 'pipes';
+export type InteriorDraperyKind = (typeof interiorKinds.drapery)[number];
 export type InteriorDraperyTarget = 'windows' | 'doors' | 'ceiling_span' | 'wall' | 'shelf';
 
 export interface InteriorDraperySpec {

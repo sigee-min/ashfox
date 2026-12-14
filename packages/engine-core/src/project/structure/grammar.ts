@@ -1,4 +1,6 @@
-import { ashfoxNumberRatio } from '@ashfox/internal-contracts';
+import { evaluateNumeric } from '../program/syntax/exprCore';
+import { bindFields, enumField } from '../program/syntax/domainFields';
+import { type DeclSchema, ashfoxNumberRatio } from '@ashfox/internal-contracts';
 import { CARDINAL_FACINGS, CARDINAL_LABEL } from './facings';
 import type {
   AshfoxAssignStmt,
@@ -7,15 +9,7 @@ import type {
   AshfoxNamedBlock,
   AshfoxUnit,
 } from '../program/syntax/blockAst';
-import {
-  assertClosedChoice,
-  assertClosedProps,
-  assertSimpleAssign,
-  createDomainFail,
-  decodeSignedNumber,
-  decodeUnitNumber,
-  readVec3,
-} from '../program/syntax/blockLowering';
+import { createDomainFail, decodeSignedNumber, readVec3 } from '../program/syntax/blockLowering';
 import type { SourceSpan } from '../source/contract';
 
 import {
@@ -47,33 +41,8 @@ export interface AttrEntry {
   readonly unit?: AshfoxUnit;
 }
 
-const SCALAR_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block']);
 const NUM_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block', 'degree']);
 const NUM_PCT_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'block', 'degree', 'ratio']);
-
-const formatBinaryExpr = (op: string, left: AshfoxExpr, right: AshfoxExpr, file: string): string =>
-  `(${exprToScalar(left, file)} ${op} ${exprToScalar(right, file)})`;
-
-const scalarNumber = (expr: Extract<AshfoxExpr, { kind: 'number' }>, file: string): number => {
-  const decoded = decodeUnitNumber(expr, SCALAR_UNITS);
-  if (decoded.ok) return decoded.value;
-  return failAst(file, expr.span, 'integer or block unit (b)', decoded.rawUnit, ['b']);
-};
-
-export const exprToScalar = (expr: AshfoxExpr, file: string): StructureScalarExpr => {
-  if (expr.kind === 'number') return scalarNumber(expr, file);
-  if (expr.kind === 'unary') {
-    const inner = exprToScalar(expr.operand, file);
-    if (typeof inner === 'number') return expr.operator === '-' ? -inner : inner;
-    return `${expr.operator}${inner}`;
-  }
-  if (expr.kind === 'path') return expr.value;
-  if (expr.kind === 'call') {
-    return `${expr.callee}(${expr.args.map((a) => exprToScalar(a, file)).join(', ')})`;
-  }
-  if (expr.kind === 'binary') return formatBinaryExpr(expr.operator, expr.left, expr.right, file);
-  return failAst(file, expr.span, 'scalar expression', expr.kind);
-};
 
 export const exprToNumber = (expr: AshfoxExpr, file: string, allowPercent = false): number => {
   const decoded = decodeSignedNumber(expr, allowPercent ? NUM_PCT_UNITS : NUM_UNITS);
@@ -82,38 +51,25 @@ export const exprToNumber = (expr: AshfoxExpr, file: string, allowPercent = fals
   return failAst(file, decoded.span, 'numeric literal', decoded.actual, ['b', 'deg']);
 };
 
-const BINARY_OPS: Readonly<Partial<Record<string, (a: number, b: number) => number | null>>> = {
-  '+': (a, b) => a + b,
-  '-': (a, b) => a - b,
-  '*': (a, b) => a * b,
-  '/': (a, b) => (b !== 0 ? a / b : null),
+const constants = {
+  literal: (n: Extract<AshfoxExpr, { kind: 'number' }>) =>
+    NUM_UNITS.has(n.unit) ? ashfoxNumberRatio(n) : null,
 };
-
-const evalBinaryConst = (op: string, left: AshfoxExpr, right: AshfoxExpr): number | null => {
-  const fn = BINARY_OPS[op];
-  if (!fn) return null;
-  const l = evalConstNum(left);
-  const r = evalConstNum(right);
-  if (l === null || r === null) return null;
-  return fn(l, r);
-};
-
-const evalConstNum = (expr: AshfoxExpr): number | null => {
-  if (expr.kind === 'number') {
-    const valid = expr.unit === 'plain' || expr.unit === 'block' || expr.unit === 'degree';
-    return valid ? ashfoxNumberRatio(expr) : null;
-  }
-  if (expr.kind === 'unary') {
-    const inner = evalConstNum(expr.operand);
-    if (inner === null) return null;
-    return expr.operator === '-' ? -inner : inner;
-  }
-  if (expr.kind === 'binary') return evalBinaryConst(expr.operator, expr.left, expr.right);
-  return null;
-};
-
+const deferred = (
+  value: unknown,
+): value is Extract<AshfoxExpr, { kind: 'binary' | 'unary' | 'call' }> =>
+  typeof value === 'object' &&
+  value !== null &&
+  'kind' in value &&
+  (value.kind === 'binary' || value.kind === 'unary' || value.kind === 'call');
 const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
-  if (expr.kind === 'string' || expr.kind === 'boolean' || expr.kind === 'color') return expr.value;
+  if (
+    expr.kind === 'path' ||
+    expr.kind === 'string' ||
+    expr.kind === 'boolean' ||
+    expr.kind === 'color'
+  )
+    return expr.value;
   if (expr.kind === 'tuple' || expr.kind === 'list') {
     return expr.elements.map((e) => exprToAttrValue(e, file));
   }
@@ -128,9 +84,10 @@ const exprToAttrValue = (expr: AshfoxExpr, file: string): unknown => {
     }
     if (expr.unit === 'degree') return ashfoxNumberRatio(expr);
   }
-  const num = evalConstNum(expr);
+  const num = evaluateNumeric(expr, constants);
   if (num !== null) return num;
-  return exprToScalar(expr, file);
+  if (deferred(expr)) return expr;
+  return failAst(file, expr.span, 'scalar expression', expr.kind);
 };
 
 const readUnitNumber = (
@@ -152,8 +109,7 @@ const directNumberUnit = (expr: AshfoxExpr): AshfoxUnit | undefined => {
   return undefined;
 };
 
-export const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry => {
-  assertSimpleAssign(stmt, file, failAst);
+const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry => {
   const unitNum = readUnitNumber(stmt.value);
   if (unitNum)
     return {
@@ -171,53 +127,26 @@ export const readAssignEntry = (stmt: AshfoxAssignStmt, file: string): AttrEntry
   };
 };
 
-export const readBlockAssigns = (block: AshfoxBlock, file: string): Record<string, AttrEntry> => {
-  const attrs: Record<string, AttrEntry> = {};
-  for (const stmt of block.statements) {
-    if (stmt.kind !== 'assign') return failAst(file, stmt.span, 'property assignment', stmt.kind);
-    if (Object.hasOwn(attrs, stmt.path)) {
-      return failAst(file, stmt.span, `unique attribute ${stmt.path}`, stmt.path);
-    }
+export const attributes = (
+  block: AshfoxBlock,
+  file: string,
+  schema: DeclSchema,
+  child?: Parameters<typeof bindFields>[4],
+): Record<string, AttrEntry> => {
+  const attrs: Record<string, AttrEntry> = Object.create(null);
+  for (const stmt of bindFields(schema, block, file, failAst, child))
     attrs[stmt.path] = readAssignEntry(stmt, file);
-  }
   return attrs;
 };
 
-export const splitBlockParts = (
-  block: AshfoxBlock,
-  file: string,
-): { readonly attrs: Record<string, AttrEntry>; readonly blocks: readonly AshfoxNamedBlock[] } => {
-  const attrs: Record<string, AttrEntry> = {};
+export const splitBlockParts = (block: AshfoxBlock, file: string, schema: DeclSchema) => {
   const blocks: AshfoxNamedBlock[] = [];
-  for (const stmt of block.statements) {
-    if (stmt.kind === 'assign') {
-      if (Object.hasOwn(attrs, stmt.path)) {
-        return failAst(file, stmt.span, `unique attribute ${stmt.path}`, stmt.path);
-      }
-      attrs[stmt.path] = readAssignEntry(stmt, file);
-    } else if (stmt.kind === 'named-block') {
-      blocks.push(stmt);
-    } else {
+  const attrs = attributes(block, file, schema, (stmt) => {
+    if (stmt.kind !== 'named-block')
       return failAst(file, stmt.span, 'attribute or nested block', stmt.kind);
-    }
-  }
+    blocks.push(stmt);
+  });
   return { attrs, blocks };
-};
-
-export const assertAllowedAttrs = (
-  file: string,
-  span: SourceSpan,
-  attrs: Record<string, AttrEntry>,
-  allowed: ReadonlySet<string>,
-): void => {
-  assertClosedProps(
-    Object.keys(attrs),
-    allowed,
-    span,
-    (key) => attrs[key]?.span ?? span,
-    file,
-    failAst,
-  );
 };
 
 export const asScalar = (
@@ -229,11 +158,7 @@ export const asScalar = (
   if (entry?.unit === 'unit') {
     return failAst(file, entry.span, `${name} in blocks (b), not sub-voxel units (u)`, 'u');
   }
-  const val = entry?.value;
-  return (typeof val === 'number' && Number.isFinite(val)) ||
-    (typeof val === 'string' && val.length > 0)
-    ? val
-    : failAst(file, entry?.span ?? span, `${name} = <scalar_expr>`, String(val));
+  return asScalarComponent(file, span, entry, name, entry?.value);
 };
 
 const asScalarComponent = (
@@ -244,7 +169,8 @@ const asScalarComponent = (
   value: unknown,
 ): StructureScalarExpr =>
   (typeof value === 'number' && Number.isFinite(value)) ||
-  (typeof value === 'string' && value.length > 0)
+  (typeof value === 'string' && value.length > 0) ||
+  deferred(value)
     ? value
     : failAst(file, entry?.span ?? span, `${name} component`, String(value));
 
@@ -382,7 +308,7 @@ export const asFacing = (
   span: SourceSpan,
   entry: AttrEntry | undefined,
 ): CardinalFacing =>
-  assertClosedChoice(
+  enumField(
     asStr(file, span, entry, `scalar ${CARDINAL_LABEL}`),
     CARDINAL_FACINGS,
     file,

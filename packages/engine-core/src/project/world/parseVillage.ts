@@ -1,3 +1,4 @@
+import { worldFields, towerModules } from '../../../../library/sdk/language/world';
 import type {
   AshfoxBareStmt,
   AshfoxBlock,
@@ -9,7 +10,7 @@ import type { SourceSpan } from '../source/contract';
 import type { WorldTowerStackSpec, WorldVillageBuildingSpec } from './contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
 import {
-  collectWorldProps,
+  readWorldBlock,
   failWorld,
   readFacingDeg,
   readIdent,
@@ -18,10 +19,6 @@ import {
   readVec2,
 } from './parseSpec';
 
-const PLACEMENT_KEYS = ['at', 'offset', 'facing'] as const;
-const BUILDING_KEYS = new Set<string>(PLACEMENT_KEYS);
-const TOWER_MODULE_KEYS = ['podium', 'shaft', 'crown'] as const;
-const TOWER_KEYS = new Set<string>([...TOWER_MODULE_KEYS, 'floors', ...PLACEMENT_KEYS]);
 const PLAIN_UNITS = new Set(['plain'] as const);
 const BUILDING_SYNTAX = '<structure> [as <alias>] [{ at | offset; facing; }];';
 const TOWER_SYNTAX =
@@ -161,8 +158,8 @@ const parseTowerBuilding = (
   aliases: SettlementAliasAllocator,
   file: string,
 ): WorldVillageBuildingSpec => {
-  const props = collectWorldProps(stmt.block, file, TOWER_KEYS).exprs;
-  const [podium, shaft, crown] = TOWER_MODULE_KEYS.map((key) => {
+  const props = readWorldBlock(stmt.block, file, worldFields.tower).exprs;
+  const [podium, shaft, crown] = towerModules.map((key) => {
     const expr = props.get(key) ?? failWorld(file, stmt.span, TOWER_SYNTAX, `missing ${key}`);
     return readIdent(expr, file, `${key} structure`);
   });
@@ -189,7 +186,9 @@ const parseSingleBuilding = (
 ): WorldVillageBuildingSpec => {
   if (isTowerStmt(stmt)) return parseTowerBuilding(stmt, aliases, file);
   const header = parseBuildingHeader(stmt, file);
-  const props = header.block ? collectWorldProps(header.block, file, BUILDING_KEYS).exprs : null;
+  const props = header.block
+    ? readWorldBlock(header.block, file, worldFields.building).exprs
+    : null;
   const placement = readPlacementProps(props, stmt.span, file);
   const alias = allocateBuildingAlias(
     header.structure,

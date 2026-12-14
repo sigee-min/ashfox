@@ -1,6 +1,6 @@
 import { declFailure } from '@ashfox/internal-contracts';
 import type { SourceDiagnostic, SourceSpan } from '../../source/contract';
-import { ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
+import { evaluateArithmetic, ARITHMETIC_PRECEDENCE, tryParseBinaryExpr } from './exprCore';
 import { ALLOWED_NUMBER_UNITS, type ProgramToken } from './lex';
 import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
 
@@ -140,14 +140,6 @@ const combineUnits = (
     : unitDiag(ctx, 'program.static-for-unit', 'Remainder requires plain integer operands.', span);
 };
 
-const computeOp = (op: string, l: number, r: number, isInt: boolean): number => {
-  if (op === '+') return l + r;
-  if (op === '-') return l - r;
-  if (op === '*') return l * r;
-  if (op === '/') return isInt ? Math.trunc(l / r) : l / r;
-  return l % r;
-};
-
 const applyBinary = (
   op: string,
   left: StaticScalar,
@@ -166,7 +158,7 @@ const applyBinary = (
     );
   }
   const bothInt = left.isInt && right.isInt;
-  const value = computeOp(op, left.value, right.value, bothInt);
+  const value = evaluateArithmetic(op, left.value, right.value, bothInt);
   if (!Number.isFinite(value)) {
     return unitDiag(
       ctx,

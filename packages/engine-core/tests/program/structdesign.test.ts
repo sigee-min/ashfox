@@ -169,3 +169,43 @@ for (const material of ['spruce', 'ridge', 'trim', 'bark', 'glass', 'brick']) {
       error instanceof StructureInputError && error.detail.code === 'structure.unknown-block',
   );
 }
+
+for (const [body, suggestion] of [
+  ['alcove a { kind = fireplce; }', 'fireplace'],
+  ['alcove a { kind = unknown; }', 'fireplace'],
+  ['story tea_ceremny {}', 'tea_ceremony'],
+  ['drapery curtins {}', 'curtains'],
+  ['platform p { railing = timbr; }', 'timber'],
+  ['mezzanine m { on = north; railing = glss; }', 'glass'],
+  ['open_truss t { style = king_pst; }', 'king_post'],
+  ['partition p { style = colonnad; }', 'colonnade'],
+] as const) {
+  const room = (item: string) =>
+    parseStructureSource(
+      `ashfox 1 structure hall {
+ size = (9b,7b,9b);
+ floor f { y=0b; height=5b;
+ room r { from=(1b,1b); size=(7b,7b); interior { ${item} } } }
+ }`,
+      file,
+    );
+  assert.throws(
+    () => room(body),
+    (error: unknown) => {
+      assert.ok(error instanceof StructureInputError);
+      assert.equal(error.diagnostics[0]?.suggestions?.[0], suggestion, body);
+      return true;
+    },
+  );
+}
+const arithmetic = (expr: string) =>
+  parseStructureSource(
+    owner(`params {
+ a=3b; flag=true; result=${expr}; }`),
+    file,
+  ).params.result;
+assert.equal(arithmetic('max(ceil(a / 2), round(1.5)) + floor(abs(-a)) * flag'), 5);
+assert.equal(arithmetic('clamp(a * 2, 1, 4) % 3 == 1'), 1);
+for (const invalid of ['a / 0', 'a % 0', 'missing + 1', 'round(a,a)', 'unknown(a)']) {
+  assert.throws(() => arithmetic(invalid), StructureInputError);
+}

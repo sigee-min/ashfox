@@ -1,15 +1,8 @@
+import { worldFields } from '../../../../library/sdk/language/world';
 import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 import type { WorldStreetwallSpec } from './boulevard/contract';
 import { WORLD_HEIGHT_LIMIT } from './limits';
-import { collectWorldProps, failWorld, readIdent, readNum } from './parseSpec';
-
-const STREETWALL_KEYS: ReadonlySet<string> = new Set([
-  'podiums',
-  'variants',
-  'crown',
-  'floors',
-  'gap',
-]);
+import { readWorldBlock, failWorld, readIdent, readNum } from './parseSpec';
 
 const DEFAULT_FLOORS: readonly [number, number] = [20, 40];
 const DEFAULT_GAP: readonly [number, number] = [4, 8];
@@ -67,7 +60,7 @@ const required = (
 
 /** Parses the closed-key `streetwall { ... }` sub-block of a `boulevard`. */
 export const parseStreetwallBlock = (stmt: AshfoxNamedBlock, file: string): WorldStreetwallSpec => {
-  const { exprs } = collectWorldProps(stmt.block, file, STREETWALL_KEYS);
+  const { exprs } = readWorldBlock(stmt.block, file, worldFields.streetwall);
   return {
     podiums: readModuleList(required(stmt, exprs, 'podiums', file), file, 'podiums'),
     variants: readModuleList(required(stmt, exprs, 'variants', file), file, 'variants'),

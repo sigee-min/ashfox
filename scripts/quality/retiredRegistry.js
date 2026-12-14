@@ -434,29 +434,28 @@ const extractModelStatementScope = (file, source) => {
 const scanRetiredContractViolations = (file, source) => {
   const findings = [];
   if (
+    /^packages\/engine-core\/src\/project\/(?:structure|world)\//u.test(file) &&
+    /\b(?:exprToScalar|formatBinaryExpr|assertClosedProps|assertClosedChoice|assertAllowedAttrs|readBlockAssigns|recordWorldProp|collectWorldProps|[A-Z_]+_KEYS)\b/u.test(
+      source,
+    )
+  ) {
+    findings.push({
+      kind: 'retired-contract',
+      file,
+      message: 'retired structure or world field reader',
+    });
+  }
+  if (
     file.startsWith('packages/audio-core/src/') &&
     /\b(?:const|function)\s+closed\b/u.test(source)
   ) {
     findings.push({ kind: 'retired-contract', file, message: 'retired sound block reader' });
   }
-  for (const term of RETIRED_AUTHORED_CONTRACT_TERMS) {
-    if (term.test(source)) {
-      findings.push({
-        kind: 'retired-contract',
-        file,
-        message: 'retired authored contract term',
-      });
-    }
-  }
-  for (const term of RETIRED_CAPTURE_MODE_TERMS) {
-    if (term.test(source)) {
-      findings.push({
-        kind: 'retired-capture',
-        file,
-        message: 'retired capture mode term',
-      });
-    }
-  }
+  const check = (terms, kind, message) => {
+    for (const term of terms) if (term.test(source)) findings.push({ kind, file, message });
+  };
+  check(RETIRED_AUTHORED_CONTRACT_TERMS, 'retired-contract', 'retired authored contract term');
+  check(RETIRED_CAPTURE_MODE_TERMS, 'retired-capture', 'retired capture mode term');
   if (!/\.(?:ashfox|md|html|json)$/u.test(file)) return findings;
   const universalScope = stripHostLanguageCodeBlocks(source);
   for (const term of RETIRED_UNIVERSAL_STATEMENT_SYNTAX) {

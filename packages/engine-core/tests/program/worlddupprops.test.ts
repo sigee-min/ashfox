@@ -116,7 +116,7 @@ const DUPLICATE_CASES: readonly DuplicateCase[] = [
     column: 5,
   },
   {
-    label: 'region (collectWorldProps)',
+    label: 'region',
     source: wrapWorld([
       '  region ridge {',
       '    landform = continent;',
@@ -130,7 +130,7 @@ const DUPLICATE_CASES: readonly DuplicateCase[] = [
     column: 5,
   },
   {
-    label: 'clouds sub-block (collectWorldProps)',
+    label: 'clouds sub-block',
     source: wrapWorld([
       '  look {',
       '    clouds {',
@@ -210,3 +210,18 @@ assert.equal(validWorld.caves[0]?.radius, 4.25);
 assert.equal(validWorld.zones[0]?.danger, 2);
 assert.equal(validWorld.zones[0]?.encounter?.cooldown, 25);
 assert.equal(validWorld.zones[0]?.encounter?.maxActive, 3);
+
+for (const [body, field] of [
+  ['region ridge { raduis = 80; }', 'radius'],
+  ['settlement town { at = (0,0); flatten { elevtion = 2; } }', 'elevation'],
+  ['scatter trees { cluster { spacng = 1; } }', 'spacing'],
+] as const) {
+  assert.throws(
+    () => parseWorldSource(wrapWorld([body]), 'probe.ashfox'),
+    (error: unknown) => {
+      assert.ok(error instanceof WorldInputError);
+      assert.equal(error.diagnostics[0]?.suggestions?.[0], field);
+      return true;
+    },
+  );
+}

@@ -1,3 +1,4 @@
+import { bindFields, openExpressions } from '../program/syntax/domainFields';
 import { SourceFailureError } from '../source/failure';
 import { readAssetTraits } from '../program/syntax/designReader';
 import { DEFAULT_TRAITS, type AssetTraits } from '../program/syntax/schemas';
@@ -14,12 +15,7 @@ import type {
   AshfoxNamedBlock,
   AshfoxStatement,
 } from '../program/syntax/blockAst';
-import {
-  addUniqueImport,
-  assertSimpleAssign,
-  isHookPassBare,
-  parseAshfoxTop,
-} from '../program/syntax/blockLowering';
+import { addUniqueImport, isHookPassBare, parseAshfoxTop } from '../program/syntax/blockLowering';
 import { extractExportedDesignData, type DesignCheck } from '../program/syntax/designExtract';
 
 import {
@@ -42,7 +38,7 @@ import {
   type StructureSourceUnit,
 } from './contract';
 import { evaluateScalarExpr } from './expr';
-import { designReference, exprToNumber, exprToScalar, failAst } from './grammar';
+import { designReference, exprToNumber, failAst } from './grammar';
 import { STRUCTURE_OP_KINDS, parseOpStatements, parseSingleOp } from './ops';
 import { formatBlockState, minecraftStateError, parseBlockState } from './state';
 
@@ -140,10 +136,7 @@ const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry 
 };
 
 const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
-  for (const stmt of block.statements) {
-    if (stmt.kind !== 'assign')
-      return failAst(draft.file, stmt.span, 'palette key = value;', stmt.kind);
-    assertSimpleAssign(stmt, draft.file, failAst, 'palette key = value;');
+  for (const stmt of bindFields(openExpressions, block, draft.file, failAst)) {
     if (stmt.path in draft.palette) {
       return failAst(draft.file, stmt.span, `unique palette key ${stmt.path}`, stmt.path);
     }
@@ -153,10 +146,7 @@ const readPalette = (block: AshfoxBlock, draft: StructureDraft): void => {
 };
 
 const readParams = (block: AshfoxBlock, draft: StructureDraft): void => {
-  for (const stmt of block.statements) {
-    if (stmt.kind !== 'assign')
-      return failAst(draft.file, stmt.span, 'param key = value;', stmt.kind);
-    assertSimpleAssign(stmt, draft.file, failAst, 'param key = value;');
+  for (const stmt of bindFields(openExpressions, block, draft.file, failAst)) {
     if (stmt.path in draft.params) {
       return failAst(draft.file, stmt.span, `unique param ${stmt.path}`, stmt.path);
     }
@@ -166,7 +156,7 @@ const readParams = (block: AshfoxBlock, draft: StructureDraft): void => {
     } else if (stmt.value.kind === 'string' || stmt.value.kind === 'boolean') {
       draft.params[stmt.path] = stmt.value.value;
     } else {
-      const scalar = exprToScalar(stmt.value, draft.file);
+      const scalar = stmt.value;
       draft.paramSources[stmt.path] = scalar;
       draft.params[stmt.path] = evaluateScalarExpr(scalar, draft.params, draft.file, 'params');
     }
