@@ -90,7 +90,9 @@ class WaterSsr extends CompositorEffect:
 			u.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
 			if i == 1 or i == 2:
 				u.uniform_type = RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE
-				u.add_id(repeat_sampler if i == 2 and program == receiver else sampler)
+				# Missing ripples reuse binding 1's depth texture and nearest sampler.
+				var has_ripple: bool = program == receiver and i == 2 and ids[i] != ids[1]
+				u.add_id(repeat_sampler if has_ripple else sampler)
 			elif i == 0 and program == receiver:
 				u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
 			u.add_id(ids[i])

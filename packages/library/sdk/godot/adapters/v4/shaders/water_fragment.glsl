@@ -11,7 +11,7 @@ uniform float uHasRippleMap = 0.0;
 uniform float uFoamStyle = 1.0;
 uniform float uFoamPersistenceS = 1.8;
 uniform float uFoamBandWidthM = ASHFOX_WATER_CONTACT_FOAM_DEPTH_M;
-uniform float uChoppiness = 0.35;
+uniform float uChoppiness = ASHFOX_WATER_CHOPPINESS;
 uniform float uWaterCausticOctaves;
 uniform float uCloudCoverage;
 uniform float uDaylight = 1.0;
@@ -94,7 +94,8 @@ void fragment() {
   float p1 = fract(p0 + 0.5);
   float pBlend = abs(p0 * 2.0 - 1.0);
 
-  float distNormFade = 1.0 - smoothstep(toksvig_m, toksvig_m * 5.0, dist);
+  float toksvig = max(toksvig_m, 0.001);
+  float distNormFade = 1.0 - smoothstep(toksvig, toksvig * 5.0, dist);
   vec2 worldXZ = v_world_pos.xz;
   float fallUvY = UV.y * ASHFOX_WATER_UV_METRES;
   float gravStretch = sqrt(max(1.0 + 19.6 * max(fallUvY, 0.0), 1.0));

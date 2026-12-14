@@ -80,7 +80,11 @@ bool visibleWater(float z, float sceneZ, float slope) {
   return abs(z - sceneZ) <= 0.5 * slope + 0.00000012;
 }
 
-vec4 waterReceiver(vec3 normal, float roughness) {
+vec4 waterReceiver(vec3 normal, vec3 viewPosition, float roughness) {
+  // Overwrite the opaque receiver even when viewing the water from below.
+  if (dot(normal, viewPosition) >= 0.0) {
+    roughness = 1.0;
+  }
   return vec4(normal * 0.5 + 0.5, roughness * (127.0 / 255.0));
 }
 
@@ -91,6 +95,6 @@ void main() {
   float dist = length(eye);
   // @ashfox:surface
   vec3 normal = normalize(vec4(N, 0.0) * camera.viewRows);
-  imageStore(receivers, pixel, waterReceiver(normal, ggx_roughness));
+  imageStore(receivers, pixel, waterReceiver(normal, eye, ggx_roughness));
 }
 #endif

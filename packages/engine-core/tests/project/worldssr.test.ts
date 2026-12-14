@@ -13,6 +13,7 @@ import {
   buildUnityRuntimeTuningBlock,
 } from '../../src/sdk/unity/tuning';
 import { buildGodotWaterDefines, buildGodotRuntimeTuningConsts } from '../../src/sdk/godot/tuning';
+import { ambientBody, transpileClass } from '../support/nativewire/godot';
 import { evaluateKernel } from '../support/glslkernel';
 import { emitShaderCore } from '../../../../packages/library/sdk/shader-core/emit';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
@@ -98,13 +99,29 @@ const receiver = emitted('SSR_RECEIVER');
 const water = emitted('WATER_SHADER');
 assert.ok(water.includes('hint_depth_texture') && water.includes('depth_draw_always'));
 assert.ok(!water.includes('depth_prepass_alpha'));
-assert.ok(receiver.includes('imageStore(receivers, pixel, waterReceiver(normal, ggx_roughness))'));
+assert.ok(
+  receiver.includes('imageStore(receivers, pixel, waterReceiver(normal, eye, ggx_roughness))'),
+);
 assert.ok(
   receiver.includes(
     'if (!visibleWater(z, texelFetch(depthBuffer, pixel, 0).r, fwidth(z))) discard',
   ),
 );
-assert.ok(runtime.includes('surfaces[entry], depth, ripple, normals'));
+const ssr = runtime.split('class WaterSsr extends CompositorEffect:')[1]!;
+assert.match(
+  ssr,
+  /texture_get_rd_texture\(entry.ripple.get_rid\(\)\) if entry.ripple != null else depth/,
+);
+assert.ok(ssr.includes('_bindings(receiver, [surfaces[entry], depth, ripple, normals])'));
+assert.ok(ssr.includes('sampler = rd.sampler_create(RDSamplerState.new())'));
+assert.match(
+  ssr,
+  /state.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR\s+state.min_filter = RenderingDevice.SAMPLER_FILTER_LINEAR\s+repeat_sampler = rd.sampler_create\(state\)/,
+);
+assert.match(
+  ssr,
+  /var has_ripple: bool = program == receiver and i == 2 and ids\[i\] != ids\[1\]\s+u.add_id\(repeat_sampler if has_ripple else sampler\)/,
+);
 assert.match(
   runtime,
   /_draw_water\(depth, normals,[^\n]+\n\s*var bindings: RID = _bindings\(shader, \[buffers.get_color_layer\(view\), depth, normals,/,
@@ -115,12 +132,63 @@ for (const tag of ['sky', 'displace', 'ripple', 'surface']) {
     .split('// @ashfox:' + tag + '-end')[0]!;
   assert.ok(receiver.includes(block.trim()), tag);
 }
+const surface = runtime.split('class WaterSurface:')[1]!.split('\nclass ')[0]!;
+const helper = transpileClass('Surface', ambientBody(surface, '_water_float').split('\n'));
+const readFloat = new Function('material', 'float', helper + '\nreturn Surface._water_float;');
+const packed = surface.match(/PackedFloat32Array\(\[([\s\S]*?)float\(ripple != null\)/)![1]!;
+const uniforms = [...packed.matchAll(/_water_float\("(\w+)", (ASHFOX_WATER_\w+)\)/g)];
+assert.deepEqual(
+  uniforms.map((m) => m[1]),
+  ['flow_speed', 'wave_height', 'uChoppiness', 'toksvig_m', 'ggx_roughness'],
+);
+for (const [, name, key] of uniforms) {
+  assert.match(water, new RegExp('uniform float ' + name + '[^;]*= ' + key + ';'));
+  const fallback = Number(emitted(key!));
+  assert.ok(fallback > 0);
+  assert.equal(Number(water.split('#define ' + key + ' ')[1]!.split('\n')[0]), fallback);
+  for (const value of [null, 0, 0.25]) {
+    const read = readFloat({ get_shader_parameter: () => value }, Number);
+    assert.equal(read(name, fallback), value ?? fallback);
+  }
+}
+
+// Replay the shared fade and ripple normal at, inside and beyond the fade interval.
+const fade = receiver.match(/float toksvig = [^;]+;\s+float distNormFade = [^;]+;/)![0];
+const gain = receiver.match(/float gain = [^;]*distNormFade[^;]*;/)![0];
+const probe = `float rippleGain(float toksvig_m, float dist, float waveAmp, float chopGain) {
+  ${fade}
+  ${gain}
+  return gain;
+}`;
+const ripple = receiver.replace(
+  'vec3 sampleRipple(',
+  'vec3 sampleRipple(float uHasRippleMap, sampler2D ripple_map, ',
+);
+for (const distance of [-1, 0, 1]) {
+  for (const dist of [0, 0.003, 1, 3, 5]) {
+    const amplitude = evaluateKernel(probe, 'rippleGain', [distance, dist, 1, 1]);
+    for (const hasMap of [0, 1]) {
+      const normal = evaluateKernel(ripple, 'sampleRipple', [hasMap, 0, [0, 0], amplitude], {
+        texture: () => [1, 0, 0, 1],
+        ashfoxValueNoise: () => 0.5,
+      });
+      assert.ok(Array.isArray(normal) && normal.every(Number.isFinite));
+    }
+    if (dist === 0) assert.equal(amplitude, 1);
+    if (dist === 1) assert.equal(amplitude, distance > 0 ? 1 : 0.36);
+  }
+}
 const builtins = { vec4: (...args: (number | readonly number[])[]) => args.flat() };
-const selectReceiver = (sceneZ: number, roughness: number) => {
+const selectReceiver = (sceneZ: number, roughness: number, eye = [0, -1, -1]) => {
   // Upward bed, roughness 1, packed as in Forward+.
   let sample: readonly number[] = [0.5, 1, 0.5, 127 / 255];
   if (evaluateKernel(receiver, 'visibleWater', [0.6, sceneZ, 0])) {
-    const encoded = evaluateKernel(receiver, 'waterReceiver', [[0.6, 0.8, 0], roughness], builtins);
+    const encoded = evaluateKernel(
+      receiver,
+      'waterReceiver',
+      [[0.6, 0.8, 0], eye, roughness],
+      builtins,
+    );
     assert.ok(Array.isArray(encoded));
     sample = encoded.map((channel: number) => Math.round(channel * 255) / 255);
   }
@@ -133,6 +201,14 @@ const smooth = selectReceiver(0.6, 0.06);
 const expectedNormal = new THREE.Vector3(153, 205, 1).normalize();
 assert.ok(expectedNormal.distanceTo(new THREE.Vector3(smooth[0], smooth[1], smooth[2])) <= 1e-4);
 assert.equal(smooth[3], 1);
+for (const eye of [
+  [0, 1, -1],
+  [0, 0, -1],
+]) {
+  const underside = selectReceiver(0.6, 0.06, eye);
+  assert.deepEqual(underside.slice(0, 3), smooth.slice(0, 3));
+  assert.equal(underside[3], 0);
+}
 assert.equal(selectReceiver(0.7, 0.06)[3], 0);
 assert.equal(selectReceiver(0.6, 0.5)[3], 0);
 for (const [uv, dz, depth, facing, golden] of [

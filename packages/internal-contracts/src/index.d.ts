@@ -411,12 +411,7 @@ export declare function choices(
   maxDistance?: number,
 ): DiagnosticDetails;
 export declare function diagnosticDetails(details: DiagnosticDetails): DiagnosticDetails;
-export declare function declFailure(
-  code: string,
-  summary: string,
-  span: LineTableSpan,
-  details?: DiagnosticDetails,
-): DeclarationDiagnostic;
+export declare const declFailure: import('./diagnostic').DeclFailure;
 export declare function rootDiagnostics<
   T extends { readonly code: string; readonly span: LineTableSpan },
 >(diagnostics: readonly T[]): T[];
