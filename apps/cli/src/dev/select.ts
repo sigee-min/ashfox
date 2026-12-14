@@ -38,7 +38,9 @@ export const initialDevEntry = (
   entries: readonly DevEntryRef[],
   selectedFile?: string,
 ): string => {
-  if (selectedFile) {
+  // A standalone snapshot already contains the entry selected by the input file.
+  // Its logical asset path can include a prefix outside the physical snapshot root.
+  if (selectedFile && snapshot.outputSource === undefined) {
     const rel = workspaceRelativePath(snapshot, fs.realpathSync(selectedFile));
     const hit = entries.find((e) => e.file === rel);
     if (!hit) throw unknownEntry(rel, entries);
