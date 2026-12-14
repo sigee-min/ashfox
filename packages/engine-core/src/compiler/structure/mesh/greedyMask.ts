@@ -136,9 +136,6 @@ export const buildTileTable = (ctx: MeshCtx): TileTable => {
   };
 };
 
-export const maskTintKey = (qt: number): number =>
-  ((qt >> 16) << 6) | (((qt >> 10) & 3) << 4) | (((qt >> 6) & 3) << 2) | ((qt >> 2) & 3);
-
 // Unsigned slice coordinates are shared by opposite faces; project once by normal axis.
 const SLICE_AXES = Object.freeze(
   DIRS6.map((dir) => CUBE_FACE_FRAMES[dir])
@@ -170,9 +167,24 @@ export const writeSpanColors = (
   for (let i = 0; i < 12; i += 1) dst[base + i] = src[i]!;
 };
 
-export const copySpanColors = (src: Float64Array, cellIdx: number, dst: number[]): void => {
-  const base = cellIdx * 12;
-  for (let i = 0; i < 12; i += 1) dst[i] = src[base + i]!;
+// Each outer corner keeps the full-precision shade of its owning cell, even on reversed axes.
+export const copySpanColors = (
+  src: Float64Array,
+  cellIdx: number,
+  { axes: [, u, v], corners }: CubeFaceFrame,
+  width: number,
+  height: number,
+  stride: number,
+  dst: number[],
+): void => {
+  for (let i = 0; i < 12; i += 3) {
+    const col = corners[i + u]! * (width - 1);
+    const row = corners[i + v]! * (height - 1);
+    const base = (cellIdx + col + row * stride) * 12 + i;
+    dst[i] = src[base]!;
+    dst[i + 1] = src[base + 1]!;
+    dst[i + 2] = src[base + 2]!;
+  }
 };
 
 const axisOffset = (axis: 0 | 1 | 2, hw: number, hd: number): number =>

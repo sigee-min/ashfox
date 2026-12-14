@@ -147,58 +147,26 @@ const corner = compile(3, 'corner = se;');
 assert.deepEqual(smokePosition(corner), [[1, corner.chimneyTops![0]![1] + 2.2, 1]]);
 for (const width of [0, 5]) assert.throws(() => compile(width), StructureInputError);
 
-import { sampleVertexWeather } from '../../src/compiler/structure/weather/vertexWeather';
-function soot(grid: StructureGrid, x: number, y: number, z: number) {
-  const sample = { r: 0, g: 0, b: 0, bucket: 0 };
-  sampleVertexWeather(
-    grid,
-    { size: grid.size, sky: new Uint8Array(0) },
-    x,
-    y,
-    z,
-    x,
-    grid.size[1],
-    z,
-    'up',
-    sample,
-  );
-  return sample.bucket & 3;
-}
+import {
+  computeFaceShade,
+  computeStructureLighting,
+} from '../../src/compiler/structure/mesh/lighting';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 for (const style of ['gable', 'flat_parapet']) {
   for (const material of ['minecraft:bricks', 'minecraft:oak_planks']) {
     const grid = compile(1, undefined, style, material);
     const top = grid.chimneyTops![0]!;
-    const voxels = new Proxy(grid.voxels, {
-      get() {
-        throw Error('unexpected soot discovery read');
-      },
-    });
-    assert.equal(soot({ ...grid, voxels }, ...top), 2);
-    assert.equal(soot({ ...grid, chimneyTops: undefined, chimneyCount: 0 }, ...top), 0);
+    const descriptors = grid.states.map(describeBlockState);
+    const { lighting } = computeStructureLighting(grid, descriptors);
+    const { colors } = computeFaceShade(
+      grid,
+      descriptors,
+      lighting,
+      ...top,
+      'up',
+      false,
+      grid.size[1],
+    );
+    assert.deepEqual(colors, Array(12).fill(1));
   }
-}
-
-for (const count of [8, 512]) {
-  let reads = 0;
-  const chimneyTops = Array.from(
-    { length: count },
-    (_, i) =>
-      new Proxy([3 + 5 * i, 6, 3] as const, {
-        get(target, key) {
-          reads++;
-          return Reflect.get(target, key);
-        },
-      }),
-  );
-  const grid = { ...shifted, chimneyTops: [...chimneyTops, [3, 8, 3] as const] };
-  assert.equal(soot(grid, 3, 6, 3), 2);
-  const initial = reads;
-  for (let y = 3; y <= 10; y++) {
-    for (let dx = 0; dx <= 2; dx++) {
-      const strong = dx <= 1 && y >= 5 && y <= 9;
-      assert.equal(soot(grid, 3 + dx, y, 3), strong ? 2 : y >= 4 && y <= 9 ? 1 : 0);
-    }
-    assert.equal(soot(grid, 3, y, 6), 0);
-  }
-  assert.equal(reads, initial);
 }

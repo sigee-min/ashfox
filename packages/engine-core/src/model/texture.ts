@@ -131,7 +131,18 @@ export interface TexturePbrMaterial {
   readonly normalScale?: number;
 }
 
+export interface SurfaceTile {
+  readonly rect: readonly [number, number, number, number];
+  readonly layer: import('../../../library/sdk/spec/surface').SurfaceLayer &
+    Readonly<
+      Record<
+        keyof typeof import('../../../library/sdk/language/surface').surfaceFlags.fields,
+        boolean
+      >
+    >;
+}
 export interface TextureAsset {
+  readonly surfaceTiles?: readonly SurfaceTile[];
   id: AssetId;
   name: string;
   width: number;

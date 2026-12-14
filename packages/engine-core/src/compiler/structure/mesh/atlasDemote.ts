@@ -298,9 +298,10 @@ export const appendDemotedFullBatch = (
   dst: DemotableBatch,
   src: ReadableMeshBatch,
   rect?: UvRemapRect,
+  start = 0,
+  end = src.indices.length / 6,
 ): void => {
-  const quadCount = src.indices.length / 6;
-  for (let q = 0; q < quadCount; q += 1) {
+  for (let q = start; q < end; q += 1) {
     const uOff = q * 8;
     const plan = planQuadUv(src.uvs, uOff);
     if (plan.alpha.count === 1 && plan.beta.count === 1) {

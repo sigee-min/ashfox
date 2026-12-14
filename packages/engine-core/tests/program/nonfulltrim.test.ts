@@ -412,14 +412,14 @@ const testTrimShapeOutput = (baseGrid: StructureGrid, lighting: StructureLightin
         'opaque',
         'shell',
         156,
-        'ec49f2909591b3afcbb746fc312948d1680b1c15765619079e99d74af5233235',
+        '3c88a83e05095198ba3d1268557982c9d20af3b76b4832225e3045ff5152ddf8',
       ],
       [
         'struct_interior_atlas_opaque',
         'opaque',
         'interior',
         408,
-        'b0db5ffc205da9b957c1b3c4c2a39de4ea3a5de94599353bc4cebcd70cc32fe6',
+        'ecceb9094b7dae6f1651d257594d43b6af3351359253b449024eaf84c760becb',
       ],
     ],
   );

@@ -4,39 +4,13 @@ import { SourceFailureError } from '../../../../project/source/failure';
 import { leafBindings, surfaceIndex, surfaceOf } from '../../../../compiler/surface/surfaceLookup';
 export { surfaceOf };
 import { compareText } from '@ashfox/internal-contracts';
-import { SURFACE_CLASSES } from '../../../../../../../packages/library/sdk/spec/surface';
+import { layerMetadata, resolveLayer } from '../../../../compiler/surface/layer';
 import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { TERRAIN_TILE_PX, terrainAtlasSpec, type TerrainTilePx } from './worldAtlasSpec';
 
 type Catalog = Pick<WorldProduct, 'id' | 'surfaces'>;
 type Surface = WorldProduct['surfaces'][number];
 export const trimSurfaceLayer = (world: Catalog, id: string) => sourceTable(world).index(id);
-
-type OpticalClass = keyof typeof SURFACE_CLASSES;
-const resolveLayer = (indices: ReadonlyMap<string, number>, id: string) => {
-  const index = indices.get(id);
-  if (index === undefined) throw new Error('Missing collected surface ' + id);
-  return index;
-};
-
-const layerMetadata = (record: Surface, indices: ReadonlyMap<string, number>) => {
-  const { material, variation, border, connect } = record.value;
-  const { flags } = record.value;
-  const surfaceClass = flags.water
-    ? 'glass'
-    : flags.foliage
-      ? 'foliage'
-      : (material as OpticalClass);
-  return {
-    surfaceClass,
-    ...flags,
-    triplanar: flags.triplanar && record.value.tiling === 'world',
-    variation,
-    connectClass: connect,
-    borderLayer: border ? resolveLayer(indices, border) : -1,
-    weatheringClass: SURFACE_CLASSES[surfaceClass].weatheringClass,
-  };
-};
 
 const emissionLayers = (records: readonly Surface[]) =>
   records.flatMap(({ value, id }, layer) => {

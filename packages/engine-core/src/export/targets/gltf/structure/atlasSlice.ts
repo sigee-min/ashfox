@@ -31,6 +31,7 @@ export interface PackedStructureLayerAsset {
 }
 
 export interface SourceRgbaSlice {
+  readonly tiles?: TextureAsset['surfaceTiles'];
   readonly id: string;
   readonly width: number;
   readonly height: number;
@@ -71,6 +72,7 @@ const extractSlice = (tex: TextureAsset): SourceRgbaSlice | undefined => {
   return {
     pomDepthM: mrDec ? (tex.pbr?.pomDepthM ?? 0) : 0,
     id: tex.id,
+    tiles: tex.surfaceTiles,
     width: tex.pbr?.baseColor?.width ?? tex.width,
     height: tex.pbr?.baseColor?.height ?? tex.height,
     base,

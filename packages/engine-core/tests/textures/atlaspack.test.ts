@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 import { AUTO_ATLAS_GUTTER_PX, resolveAtlasPadding } from '../../src/textures/atlas/contract';
 import { packMaxRectsAtlas } from '../../src/textures/atlas/maxRects';
-import { packShelfAtlas, packUniformGridAtlas } from '../../src/textures/atlas/pack';
+import { packShelfAtlas } from '../../src/textures/atlas/pack';
 
 // 1. Default padding resolution derives 1px border margin from 2px gutter.
 {
@@ -62,21 +62,24 @@ import { packShelfAtlas, packUniformGridAtlas } from '../../src/textures/atlas/p
   assert.equal(tooSmall, null);
 }
 
-// 4. Uniform grid packer produces deterministic sorted grid slots with gutter and border margin.
+// 4. Shelf packing sorts uniform tiles by ID and preserves padding across rows.
 {
-  const grid = packUniformGridAtlas(
+  const grid = packShelfAtlas(
     [
       { id: 'tile_b', width: 16, height: 16 },
+      { id: 'tile_d', width: 16, height: 16 },
       { id: 'tile_a', width: 16, height: 16 },
       { id: 'tile_c', width: 16, height: 16 },
     ],
     { gutterPx: 2, borderMarginPx: 1, minDim: 16 },
   );
+  assert.ok(grid);
   assert.equal(grid.width, 64);
   assert.equal(grid.height, 64);
   assert.deepEqual(grid.placements.get('tile_a'), { x: 1, y: 1, width: 16, height: 16 });
   assert.deepEqual(grid.placements.get('tile_b'), { x: 19, y: 1, width: 16, height: 16 });
-  assert.deepEqual(grid.placements.get('tile_c'), { x: 1, y: 19, width: 16, height: 16 });
+  assert.deepEqual(grid.placements.get('tile_c'), { x: 37, y: 1, width: 16, height: 16 });
+  assert.deepEqual(grid.placements.get('tile_d'), { x: 1, y: 19, width: 16, height: 16 });
 }
 
 // 5. Incremental MaxRects pruning matches naive all-pairs oracle on a representative mixed fixture.

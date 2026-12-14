@@ -12,8 +12,6 @@ import {
 } from './worldScatter';
 import type { PointExposureSampler } from './worldSkyExposure';
 import {
-  instancedPropParts,
-  placedPropModelId,
   resolvePlacedPropBundle,
   type CompiledPropModels,
   type InstancedWorldProp,
@@ -21,6 +19,8 @@ import {
 import { emitGpuInstancedGroup, partitionScatterByCost, type ModelGroup } from './worldScatterInst';
 
 interface MergedPartBuffers {
+  readonly edge: number[];
+  readonly st: number[];
   readonly pos: number[];
   readonly nrm: number[];
   readonly uv: number[];
@@ -31,6 +31,8 @@ interface MergedPartBuffers {
 }
 
 const createMergedBuffers = (): MergedPartBuffers => ({
+  edge: [],
+  st: [],
   pos: [],
   nrm: [],
   uv: [],
@@ -40,6 +42,17 @@ const createMergedBuffers = (): MergedPartBuffers => ({
   idx: [],
 });
 
+function appendFaces(dst: MergedPartBuffers, src: PropGeometry) {
+  if (!src.faces && !dst.edge.length) return;
+  while (dst.edge.length < dst.uv.length) {
+    dst.edge.push(0);
+    dst.st.push(0);
+  }
+  for (let i = 0; i < src.uvs.length; i++) {
+    dst.edge.push(src.faces?.edge[i] ?? 0);
+    dst.st.push(src.faces?.st[i] ?? 0);
+  }
+}
 const appendPartInstance = (
   dst: MergedPartBuffers,
   src: PropGeometry,
@@ -50,6 +63,7 @@ const appendPartInstance = (
   compiledModels: CompiledPropModels | undefined,
   skyExposure = 1,
 ): void => {
+  appendFaces(dst, src);
   const baseV = dst.pos.length / 3;
   const [c, s] = [Math.cos(inst.rotationY), Math.sin(inst.rotationY)];
   const [tx, ty, tz] = inst.position;
@@ -89,6 +103,7 @@ const appendPartInstance = (
 };
 
 const toPropGeometry = (buf: MergedPartBuffers): PropGeometry => ({
+  ...(buf.edge.length ? { faces: { edge: buf.edge, st: buf.st } } : {}),
   positions: buf.pos,
   normals: buf.nrm,
   uvs: buf.uv,
@@ -125,6 +140,16 @@ const emitSolidScatterNode = (
   );
 };
 
+function* instanceDetails(instancedGroups: readonly ModelGroup[]) {
+  for (const [, group, { detailFor }] of instancedGroups) {
+    if (!detailFor) continue;
+    for (const inst of group) {
+      const detail = detailFor(inst);
+      if (detail) yield [inst, detail] as const;
+    }
+  }
+}
+
 interface MergedScatter {
   readonly solid?: GltfPrimitive;
   readonly glow?: GltfPrimitive;
@@ -152,14 +177,7 @@ const compileMergedScatter = (
   for (const inst of coalesced) {
     append(solid, inst, resolvePlacedPropBundle(inst, compiledModels).solid);
   }
-  for (const [modelId, group] of instancedGroups) {
-    const paintByModel = instancedPropParts(modelId, compiledModels)?.paintByModel;
-    if (!paintByModel?.size) continue;
-    for (const inst of group) {
-      const paint = paintByModel.get(placedPropModelId(inst, compiledModels))!;
-      append(solid, inst, paint);
-    }
-  }
+  for (const [inst, detail] of instanceDetails(instancedGroups)) append(solid, inst, detail);
   if (mats.emissive >= 0) {
     for (const inst of all) {
       const emissive = resolvePlacedPropBundle(inst, compiledModels).emissive;
@@ -235,17 +253,8 @@ export const appendCoalescedChunkScatter = (
     : { instancedGroups: [], coalesced: instances };
   const tierInstChildren: [number[], number[], number[]] = [[], [], []];
   let lod0Draws = 0;
-  for (const [modelId, group] of instancedGroups) {
-    lod0Draws += emitGpuInstancedGroup(
-      modelId,
-      group,
-      writer,
-      meshes,
-      nodes,
-      tierInstChildren,
-      mats,
-      compiledModels,
-    );
+  for (const group of instancedGroups) {
+    lod0Draws += emitGpuInstancedGroup(group, writer, meshes, nodes, tierInstChildren, mats);
   }
   // Each tier draws the same prop geometry. Keep tier-specific nodes and shadow flags.
   const merged = compileMergedScatter(

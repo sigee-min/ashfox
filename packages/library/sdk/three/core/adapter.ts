@@ -178,6 +178,7 @@ export interface ThreeShaderBridge {
     fragmentShader: string,
     water: WaterTuningSpec,
     quality: LookQualitySpec,
+    layers?: number,
   ): ThreeShaderSources;
   patchTerrainArray(
     vertexShader: string,

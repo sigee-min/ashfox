@@ -391,6 +391,20 @@ const texSlotInfo = (
     ? undefined
     : { index, ...(extra !== undefined && extraKey ? { [extraKey]: extra } : {}) };
 
+function remapAtlasLayers(extras: NonNullable<GlbMaterial['extras']>, plan: MaterialRewritePlan) {
+  const meta = extras.ashfoxTerrainArray as
+    { rects?: readonly (readonly [number, number, number, number])[] } | undefined;
+  if (!meta?.rects) return extras;
+  const { atlas } = plan;
+  const slot = atlas.slotByKey.get(plan.slotKey)!;
+  const rects = meta.rects.map(([x, y, w, h]) => [
+    (slot.x + x * slot.width) / atlas.width,
+    (slot.y + y * slot.height) / atlas.height,
+    (w * slot.width) / atlas.width,
+    (h * slot.height) / atlas.height,
+  ]);
+  return { ...extras, ashfoxTerrainArray: { ...meta, rects } };
+}
 const buildRewrittenMaterial = (
   ensureAtlasTexture: ReturnType<typeof indexAtlasTextures>,
   prevMat: GlbMaterial,
@@ -411,7 +425,7 @@ const buildRewrittenMaterial = (
     : undefined;
   const preserveMrFactors = plan.hasMr || mrTexIdx === undefined;
   return {
-    ...(prevMat.extras ? { extras: prevMat.extras } : {}),
+    ...(prevMat.extras ? { extras: remapAtlasLayers(prevMat.extras, plan) } : {}),
     ...(prevMat.name ? { name: prevMat.name } : {}),
     pbrMetallicRoughness: {
       baseColorTexture: { index: baseTexIdx },

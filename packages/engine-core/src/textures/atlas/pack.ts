@@ -94,35 +94,22 @@ export const packShelfAtlas = (
   return best;
 };
 
-/**
- * Deterministic square-grid packer for uniform-size tiles with explicit `AtlasPaddingPolicy`.
- */
-export const packUniformGridAtlas = (
-  items: readonly AtlasRectInput[],
+/** Reserve a balanced grid, then use the full rounded shelf width for placement. */
+export const packTileGrid = (
+  ids: readonly string[],
+  tilePx: number,
   policy: AtlasPaddingPolicy,
-): PackedAtlasLayout => {
+): PackedAtlasLayout | null => {
   const resolved = resolveAtlasPadding(policy);
   const { gutterPx, borderMarginPx, minDim, maxDim } = resolved;
-  const sorted = [...items].sort((a, b) => compareText(a.id, b.id));
-  const tileW = sorted.reduce((m, item) => Math.max(m, item.width), 0);
-  const tileH = sorted.reduce((m, item) => Math.max(m, item.height), 0);
-  const cols = Math.max(1, Math.ceil(Math.sqrt(sorted.length)));
-  const rows = Math.max(1, Math.ceil(sorted.length / cols));
-  const slotW = tileW + gutterPx;
-  const slotH = tileH + gutterPx;
-  const rawW = cols * slotW - gutterPx + 2 * borderMarginPx;
-  const rawH = rows * slotH - gutterPx + 2 * borderMarginPx;
-  const width = nextPow2(Math.max(minDim, rawW), minDim, maxDim);
-  const height = nextPow2(Math.max(minDim, rawH), minDim, maxDim);
-  const placements = new Map<string, AtlasPlacement>();
-  for (let i = 0; i < sorted.length; i += 1) {
-    const item = sorted[i]!;
-    placements.set(item.id, {
-      x: (i % cols) * slotW + borderMarginPx,
-      y: Math.floor(i / cols) * slotH + borderMarginPx,
-      width: item.width,
-      height: item.height,
-    });
-  }
-  return { width, height, placements };
+  const extent = (count: number) => count * (tilePx + gutterPx) - gutterPx + 2 * borderMarginPx;
+  const columns = Math.max(1, Math.ceil(Math.sqrt(ids.length)));
+  const rows = Math.ceil(ids.length / columns);
+  const width = nextPow2(extent(columns), minDim, maxDim);
+  if (width < extent(columns) || width > maxDim) return null;
+  const tiles = ids.map((id) => ({ id, width: tilePx, height: tilePx }));
+  return tryShelfPack(tiles, width, {
+    ...resolved,
+    minDim: nextPow2(extent(rows), minDim, maxDim),
+  });
 };

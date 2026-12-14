@@ -1,15 +1,16 @@
+import { layerMetadata } from '../../surface/layer';
 import { compareText } from '@ashfox/internal-contracts';
 import { readonlyByteCache, readonlyCache } from '../../../readonlyBuffer';
 import { deepFreeze } from '../../../immutable';
 import type { TextureAsset } from '../../../model/texture';
 import { surfaceOf, type SurfaceCatalog } from '../../surface/surfaceLookup';
 import { DEFAULT_ASHFOX_SETTINGS, type BlockTilePx } from '../../../settings';
-import { packUniformGridAtlas } from '../../../textures/atlas/pack';
+import { packTileGrid } from '../../../textures/atlas/pack';
 import { cachedStructureTile, tileIdentity } from './tile';
 import type { GrowableFloat64, GrowableUint32 } from '../../../math/typedBuffer';
 import type { TrimProfileRegistry } from '../trim/trimProfile';
 import type { BlockRenderLayer } from '../tiles/blocks';
-import type { StructureBakedBatch, StructureGrid } from '../contract';
+import type { AtlasRepeat, StructureBakedBatch, StructureGrid } from '../contract';
 import {
   appendDemotedFullBatch,
   appendPackedBatch,
@@ -23,6 +24,7 @@ import { createStructureTextureSheet } from './atlasSheet';
 
 type AtlasBatchLayer = StructureBakedBatch['layer'];
 interface AtlasBatchDraft {
+  repeats?: AtlasRepeat[];
   readonly layer: AtlasBatchLayer;
   readonly tileId: string;
   readonly textureId: string;
@@ -67,6 +69,35 @@ const packedCacheBoundary = readonlyByteCache<{
 
 const cloneTex = (asset: TextureAsset): TextureAsset => ({ ...asset, source: { ...asset.source } });
 
+// Tile aliases and border references share the same raster and layer record.
+const atlasSlots = (tileIds: readonly string[], catalog: SurfaceCatalog) => {
+  const visible = new Set(tileIds);
+  for (const id of visible) {
+    const border = surfaceOf(catalog, id).value.border;
+    if (border) visible.add(border);
+  }
+  const sorted: string[] = [];
+  const slots = new Map<string, number>();
+  const aliases = new Map<string, string>();
+  const bySurface = new Map<string, number>();
+  for (const id of [...visible].sort(compareText)) {
+    const surface = surfaceOf(catalog, id).id;
+    const slot = bySurface.get(surface) ?? sorted.length;
+    if (slot === sorted.length) {
+      bySurface.set(surface, slot);
+      sorted.push(id);
+    } else aliases.set(id, sorted[slot]!);
+    slots.set(id, slot);
+  }
+  return { sorted, slots, aliases };
+};
+
+const structureAtlasLayout = (sorted: readonly string[], tilePx: BlockTilePx) => {
+  const layout = packTileGrid(sorted, tilePx, { gutterPx: 2, borderMarginPx: 1, minDim: tilePx });
+  if (!layout) throw new RangeError('Structure surface atlas exceeds texture limits.');
+  return layout;
+};
+
 const buildPackedLayerAtlas = (
   layer: BlockRenderLayer,
   tileIds: readonly string[],
@@ -75,18 +106,15 @@ const buildPackedLayerAtlas = (
   atlasPrefix = 'struct_atlas',
 ): TextureAsset => {
   const tilePx = STRUCTURE_TILE_PX;
-  const sorted = [...new Set(tileIds)].sort(compareText);
+  const { sorted, slots, aliases } = atlasSlots(tileIds, catalog);
   const identity = sorted.map((id) => tileIdentity(catalog, id));
-  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${JSON.stringify([sorted, identity])}`;
+  const cacheKey = `${atlasPrefix}|${layer}|${tilePx}|${JSON.stringify([sorted, identity, [...aliases]])}`;
   const cached = packedCacheBoundary.get(cacheKey);
   if (cached) {
     for (const [k, v] of cached.rects) rects.set(k, v);
     return cloneTex(cached.asset);
   }
-  const layout = packUniformGridAtlas(
-    sorted.map((id) => ({ id, width: tilePx, height: tilePx })),
-    { gutterPx: 2, borderMarginPx: 1, minDim: tilePx },
-  );
+  const layout = structureAtlasLayout(sorted, tilePx);
   const { width, height } = layout;
   const textureId = structureAtlasTextureId(layer, atlasPrefix);
   const sheet = createStructureTextureSheet(
@@ -110,7 +138,20 @@ const buildPackedLayerAtlas = (
     layerRects.push([rectKey, subRect]);
     sheet.blit(cachedStructureTile(catalog, tileId, tilePx), px0, py0, 1);
   }
-  const asset = sheet.encode(textureId, layer, true);
+  for (const [id, source] of aliases) {
+    const key = tileLayerKey(layer, id);
+    const rect = rects.get(tileLayerKey(layer, source))!;
+    rects.set(key, rect);
+    layerRects.push([key, rect]);
+  }
+  const surfaceTiles = sorted.map((id) => {
+    const { x, y } = layout.placements.get(id)!;
+    return {
+      rect: [x / width, y / height, tilePx / width, tilePx / height] as const,
+      layer: layerMetadata(surfaceOf(catalog, id), slots),
+    };
+  });
+  const asset = { ...sheet.encode(textureId, layer, true), surfaceTiles };
   packedCacheBoundary.set(cacheKey, { asset, rects: layerRects });
   return cloneTex(asset);
 };
@@ -152,7 +193,18 @@ const buildSingleTileTexture = (
     surface.reliefDepthM,
   );
   sheet.blit(surface, 0, 0, 0);
-  const asset = sheet.encode(textureId, layer, false);
+  const asset = {
+    ...sheet.encode(textureId, layer, false),
+    surfaceTiles: [
+      {
+        rect: [0, 0, 1, 1] as const,
+        layer: layerMetadata(
+          surfaceOf(catalog, tileId),
+          new Map([[surfaceOf(catalog, tileId).value.border ?? '', -1]]),
+        ),
+      },
+    ],
+  };
   tileCacheBoundary.set(cacheKey, asset);
   return cloneTex(asset);
 };
@@ -223,6 +275,7 @@ interface AtlasTileEntry {
   readonly layer: BlockRenderLayer;
   readonly tileId: string;
   nonRepeating?: AtlasBatchDraft;
+  repeat?: AtlasBatchDraft;
   readonly demoted: AtlasBatchDraft[];
 }
 
@@ -254,26 +307,41 @@ const routeDemotedBatch = (
   appendDemotedFullBatch(dst, readableMeshBatch(b));
 };
 
+function collectNonRepeating(
+  nonRepeatingBatches: Map<string, AtlasBatchDraft>,
+  specialByKey: Map<string, AtlasBatchDraft>,
+  atlasByTile: Map<string, AtlasTileEntry>,
+) {
+  for (const b of nonRepeatingBatches.values()) {
+    if (b.indices.length === 0) continue;
+    if (b.layer === 'translucent') specialByKey.set(`${b.layer}:${b.textureId}`, b);
+    else tileEntry(atlasByTile, b.layer, b.tileId).nonRepeating = b;
+  }
+}
+
 const collectPackingPlan = (
   fullBatches: Map<string, AtlasBatchDraft>,
   promotedKeys: ReadonlySet<string>,
+  bordered: (tile: string) => boolean,
   nonRepeatingBatches: Map<string, AtlasBatchDraft>,
 ) => {
   const repeatingBatches: AtlasBatchDraft[] = [];
   const repeatingReqs: { readonly layer: AtlasBatchLayer; readonly tileId: string }[] = [];
   const specialByKey = new Map<string, AtlasBatchDraft>();
   const atlasByTile = new Map<string, AtlasTileEntry>();
-  for (const b of nonRepeatingBatches.values()) {
-    if (b.indices.length === 0) continue;
-    if (b.layer === 'translucent') specialByKey.set(`${b.layer}:${b.textureId}`, b);
-    else tileEntry(atlasByTile, b.layer, b.tileId).nonRepeating = b;
-  }
+  collectNonRepeating(nonRepeatingBatches, specialByKey, atlasByTile);
   for (const [key, b] of fullBatches) {
     if (b.indices.length === 0) continue;
-    if (promotedKeys.has(key)) {
+    if (!promotedKeys.has(key)) {
+      routeDemotedBatch(b, specialByKey, atlasByTile);
+      continue;
+    }
+    if (b.layer !== 'translucent' && bordered(b.tileId)) {
+      tileEntry(atlasByTile, b.layer, b.tileId).repeat = b;
+    } else {
       repeatingBatches.push(b);
       repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
-    } else routeDemotedBatch(b, specialByKey, atlasByTile);
+    }
   }
   const activeSpecial = [...specialByKey.values()];
   for (const b of activeSpecial) repeatingReqs.push({ layer: b.layer, tileId: b.tileId });
@@ -282,6 +350,26 @@ const collectPackingPlan = (
   );
   return { repeatingBatches, repeatingReqs, activeSpecial, atlasEntries };
 };
+
+function appendAtlasEntry(dst: AtlasBatchDraft, entry: AtlasTileEntry, rect: AtlasSubRect) {
+  if (entry.nonRepeating) appendPackedBatch(dst, readableMeshBatch(entry.nonRepeating), rect);
+  for (const src of entry.demoted) appendDemotedFullBatch(dst, readableMeshBatch(src), rect);
+  if (!entry.repeat) return;
+  // Preserve tile order and the merged run until export needs non-repeating atlas UVs.
+  const start = dst.indices.length / 6;
+  const src = readableMeshBatch(entry.repeat);
+  const localUvs = Array.from(src.uvs);
+  // Opposite corners span both axes even on rotated faces. Fit the covered
+  // tiles into one slot while retaining partial bands on the other axis.
+  const uvs = localUvs.map((value, i) => {
+    const opposite = localUvs[i ^ 4]!;
+    const first = Math.floor(Math.min(value, opposite));
+    const last = Math.ceil(Math.max(value, opposite));
+    return (value - first) / Math.max(1, last - first);
+  });
+  appendPackedBatch(dst, { ...src, uvs }, rect);
+  (dst.repeats ??= []).push({ start, end: dst.indices.length / 6, rect, localUvs });
+}
 
 const buildAtlasBatches = (
   atlasEntries: readonly AtlasTileEntry[],
@@ -300,14 +388,9 @@ const buildAtlasBatches = (
   const atlasByLayer = new Map<BlockRenderLayer, AtlasBatchDraft>();
   for (const entry of atlasEntries) {
     const rect = atlas.rects.get(tileLayerKey(entry.layer, source(entry)))!;
-    const dst =
-      atlasByLayer.get(entry.layer) ??
-      makeDraft(entry.layer, structureAtlasTextureId(entry.layer, atlasPrefix));
+    const dst = atlasByLayer.get(entry.layer) ?? makeDraft(entry.layer, rect.textureId);
     atlasByLayer.set(entry.layer, dst);
-    if (entry.nonRepeating) appendPackedBatch(dst, readableMeshBatch(entry.nonRepeating), rect);
-    for (const demotedSrc of entry.demoted) {
-      appendDemotedFullBatch(dst, readableMeshBatch(demotedSrc), rect);
-    }
+    appendAtlasEntry(dst, entry, rect);
   }
   const tileTextures = buildStructureTileTextures(repeatingReqs, catalog, tileTextureCache);
   return {
@@ -335,7 +418,12 @@ export const packStructureBatches = (
     return { batches: [], textures: {} };
   }
   const promotedKeys = selectRepeatingBatchKeys(fullBatches, repeatingKeys);
-  const plan = collectPackingPlan(fullBatches, promotedKeys, nonRepeatingBatches);
+  const plan = collectPackingPlan(
+    fullBatches,
+    promotedKeys,
+    (tile) => !!surfaceOf(catalog, profiles?.tileSource(tile) ?? tile).value.border,
+    nonRepeatingBatches,
+  );
   const { atlasBatches, textures } = buildAtlasBatches(
     plan.atlasEntries,
     catalog,
@@ -352,6 +440,7 @@ export const packStructureBatches = (
         appendQuadBounds(pomBounds, batch.uvs.subarray());
       return {
         pomBounds,
+        ...(batch.repeats ? { repeats: batch.repeats } : {}),
         layer: batch.layer,
         ...(role === 'interior' ? { role } : {}),
         textureId: batch.textureId,

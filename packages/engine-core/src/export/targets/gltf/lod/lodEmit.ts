@@ -1,3 +1,4 @@
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/surfaceFaces';
 import type { StructureProduct } from '../../../../compiler/structure/contract';
 import {
   prepareStructureLightBake,
@@ -43,20 +44,22 @@ export const buildLod1BaseMatMap = (materials: readonly GltfMaterial[]): Map<str
 
 const resolveLod1Texture = (
   product: StructureProduct,
-  st: LodEmitState,
+  st: StructureLodState,
   collapsedTex: Readonly<Record<string, TextureAsset>>,
   texId: string,
 ): TextureAsset | undefined => {
   const t = collapsedTex[texId];
   if (!t) return undefined;
   if (!st.textures.some((existing) => existing.name === t.name)) return t;
-  const sameHash = product.bakedMesh.textures[texId]?.source.contentHash === t.source.contentHash;
-  if (sameHash) return t;
+  const base = st.baseTextures.get(t.name);
+  if (base?.source.contentHash === t.source.contentHash) return t;
+  if (t.id !== t.name) return { ...t, name: t.id };
   const prefix = `${product.id}_lod1_`;
   return { ...t, id: prefix + t.id, name: prefix + t.name };
 };
 
 interface StructureLodState extends LodEmitState {
+  readonly baseTextures: ReadonlyMap<string, TextureAsset>;
   readonly additionalTextures: Map<number, TextureAsset>;
 }
 
@@ -90,8 +93,11 @@ const buildStructLod1 = (
   const active = collapsed.batches;
   const mats = buildLod1BaseMatMap(st.materials);
   const bounds = computePositionsBounds(active.map((b) => b.positions));
-  const prims = active.map((b) =>
-    compileQuantizedGltfPrimitive(
+  const sampleFaces = structureFaceSampler(product);
+  const prims = active.map((b) => {
+    const tiles = collapsed.textures[b.textureId]?.surfaceTiles;
+    const faces = tiles?.length ? sampleFaces(b) : undefined;
+    return compileQuantizedGltfPrimitive(
       st.writer,
       b.positions,
       b.normals,
@@ -109,13 +115,15 @@ const buildStructLod1 = (
       (matIdx) => matIdx !== undefined && st.materials[matIdx]?.normalTexture !== undefined,
       undefined,
       undefined,
-      undefined,
+      faces?.exposure,
       sampleLight(b),
       collapsed.textures[b.textureId]?.pbr?.pomDepthM && b.pomBounds.length
         ? b.pomBounds
         : undefined,
-    ),
-  );
+      faces?.faceEdge,
+      faces?.faceSt,
+    );
+  });
   return {
     meshIdx:
       st.meshes.push({
@@ -215,7 +223,10 @@ export const attachStructureLods = (
       additionalTextures,
       document: { ...compiled.document, nodes: compiled.document.nodes.map((n) => ({ ...n })) },
     };
-  const st = Object.assign(initLodState(compiled, options), { additionalTextures });
+  const baseTextures = new Map(
+    Object.values(product.bakedMesh.textures).map((texture) => [texture.name, texture] as const),
+  );
+  const st = Object.assign(initLodState(compiled, options), { additionalTextures, baseTextures });
   const sampleLight = options.sampleLight ?? prepareStructureLightBake(product);
   const l1Kids = collectStructLod1Kids(product, st, sampleLight, options.customBounds);
   const b2 = lods.lod2.batches.find((b) => b.indices.length > 0 && b.positions.length > 0);

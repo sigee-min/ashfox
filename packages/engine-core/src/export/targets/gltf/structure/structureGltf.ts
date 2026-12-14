@@ -1,3 +1,4 @@
+import { structureFaceSampler } from '../../../../compiler/structure/mesh/surfaceFaces';
 import type {
   StructureBakedBatch,
   StructureProduct,
@@ -43,6 +44,7 @@ interface GltfBuildCtx {
   readonly matReg: MaterialRegistry;
   readonly writer: GltfBinaryWriter;
   readonly sampleLight: StructureBatchLight;
+  sampleFaces: ReturnType<typeof structureFaceSampler>;
   usesGpuInstancing: boolean;
 }
 
@@ -56,6 +58,7 @@ const compileBakedVoxelMesh = (
   const bounds = computePositionsBounds(active.map((b) => b.positions));
   const primitives = active.map((batch) => {
     const tex = ctx.textures[batch.textureId];
+    const faces = tex?.surfaceTiles?.length ? ctx.sampleFaces(batch) : undefined;
     return compileQuantizedGltfPrimitive(
       ctx.writer,
       batch.positions,
@@ -68,9 +71,11 @@ const compileBakedVoxelMesh = (
       (matIdx) => matIdx !== undefined && ctx.matReg.materials[matIdx]?.normalTexture !== undefined,
       undefined,
       undefined,
-      undefined,
+      faces?.exposure,
       ctx.sampleLight(batch),
       tex?.pbr?.pomDepthM && batch.pomBounds.length ? batch.pomBounds : undefined,
+      faces?.faceEdge,
+      faces?.faceSt,
     );
   });
   return { mesh: { name: `${id}_voxels`, primitives }, bounds };
@@ -140,11 +145,13 @@ const createGltfBuildCtx = (
   normalTexIndexById: ReadonlyMap<string, number>,
   writer: GltfBinaryWriter,
   sampleLight: StructureBatchLight,
+  sampleFaces: ReturnType<typeof structureFaceSampler>,
 ): GltfBuildCtx => ({
   textures,
   matReg: createMaterialRegistry(texIndexById, mrTexIndexById, normalTexIndexById),
   writer,
   sampleLight,
+  sampleFaces,
   usesGpuInstancing: false,
 });
 
@@ -378,6 +385,7 @@ export const buildStructureGltf = (
     enc.normalTexIndexById,
     writer,
     prepareStructureLightBake(product),
+    structureFaceSampler(product),
   );
   const scene = emitStructureSceneGraph(
     product.id,

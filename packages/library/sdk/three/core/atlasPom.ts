@@ -1,3 +1,5 @@
+import { ASHFOX_SURFACE_CLASS_UNIFORMS, packTerrainSurfaceLayerUniforms } from './worldSurface';
+import type { AshfoxTerrainSurfaceLayerMeta } from './worldSurface';
 import * as THREE from 'three';
 import { LOOK_QUALITY_TIERS, type LookQualityTier } from '../../spec/look';
 import { validPomDepth, POM_BOUNDS_ATTRIBUTE, POM_BOUNDS_LAYOUT } from '../../spec/surface';
@@ -10,6 +12,7 @@ interface AtlasSettings {
   waterTuning: WaterTuningSpec;
   sunElevation: { value: number };
   depth: number;
+  surface: AtlasSurface | undefined;
 }
 
 interface PomBinding {
@@ -96,23 +99,25 @@ function bindAtlasPom(
   const depth: unknown = std.userData.pomDepthM;
   const tier = options?.quality ?? 'balanced';
   const quality = LOOK_QUALITY_TIERS[tier];
+  const surface = atlasSurface(mat);
   if (
     !std.isMeshStandardMaterial ||
     !validPomDepth(depth) ||
     !std.roughnessMap ||
-    !quality.pomSteps
+    (!quality.pomSteps && !surface)
   ) {
     removeAtlasHook(mat);
     return;
   }
   const water = options?.waterTuning ?? WORLD_WATER_TUNING;
-  const tag = `atlas|pom:${quality.pomSteps}:${quality.pomShadowSteps}:${tier}:${water.pomMidTierMaxM}`;
+  const tag = `atlas|layers:${surface?.layers.length ?? 0}|pom:${quality.pomSteps}:${quality.pomShadowSteps}:${tier}:${water.pomMidTierMaxM}`;
   const previous = pomBindings.get(mat);
   const settings = {
     quality: tier,
     waterTuning: water,
     sunElevation: options?.sunElevation ?? previous?.atlas?.sunElevation ?? { value: 1 },
     depth,
+    surface,
   };
   if (previous?.atlas && previous.tag() === tag) {
     Object.assign(previous.atlas, settings);
@@ -130,6 +135,15 @@ function patchAtlasShader(
   shader: THREE.WebGLProgramParametersWithUniforms,
   settings: AtlasSettings,
 ) {
+  const surface = settings.surface;
+  if (surface)
+    Object.assign(shader.uniforms, {
+      uAshfoxRects: { value: surface.rects.map((r) => new THREE.Vector4(...r)) },
+      uAshfoxSurfaceLayers: { value: packTerrainSurfaceLayerUniforms(surface.layers) },
+      uAshfoxSurfaceClasses: { value: ASHFOX_SURFACE_CLASS_UNIFORMS },
+      uAshfoxHasOrmhArr: { value: 1 },
+      uAshfoxHasNormArr: { value: 1 },
+    });
   Object.assign(shader.uniforms, {
     uAshfoxAtlasDepth: {
       get value() {
@@ -145,6 +159,7 @@ function patchAtlasShader(
       shader.fragmentShader,
       settings.waterTuning,
       LOOK_QUALITY_TIERS[settings.quality],
+      surface?.layers.length,
     ),
   );
 }
@@ -254,4 +269,65 @@ export function pomUniforms(settings: {
       },
     },
   };
+}
+
+interface AtlasSurface {
+  readonly layers: readonly AshfoxTerrainSurfaceLayerMeta[];
+  readonly rects: readonly (readonly [number, number, number, number])[];
+}
+export function atlasSurface(mat: THREE.Material): AtlasSurface | undefined {
+  const meta = mat.userData.ashfoxTerrainArray as AtlasSurface | undefined;
+  return meta?.rects ? meta : undefined;
+}
+// Uniform source tiles stay the same size through the shelf pack. Index their
+// centres by tile-sized bins so a sub-face never needs to scan the layer table.
+function tileIndex(tiles: AtlasSurface['rects']) {
+  const [, , w, h] = tiles[0]!;
+  const bins = new Map<number, number[]>();
+  const key = (x: number, y: number) => Math.floor(x / w) + 65536 * Math.floor(y / h);
+  for (const [i, [x, y]] of tiles.entries()) {
+    for (const k of new Set([key(x, y), key(x + w, y), key(x, y + h), key(x + w, y + h)])) {
+      const list = bins.get(k) ?? [];
+      list.push(i);
+      bins.set(k, list);
+    }
+  }
+  return (u: number, v: number) =>
+    bins.get(key(u, v))?.find((i) => {
+      const [x, y] = tiles[i]!;
+      return u >= x && v >= y && u <= x + w && v <= y + h;
+    }) ?? -1;
+}
+
+export function bindAtlasLayers(mesh: THREE.Mesh, surface: AtlasSurface) {
+  const geometry = mesh.geometry;
+  if (geometry.hasAttribute('ashfoxAtlasLayer')) return;
+  const bounds = geometry.getAttribute(POM_BOUNDS_ATTRIBUTE.toLowerCase());
+  const index = tileIndex(surface.rects);
+  const layers = new Float32Array(bounds.count);
+  for (let i = 0; i < bounds.count; i++) {
+    layers[i] = index((bounds.getX(i) + bounds.getZ(i)) / 2, (bounds.getY(i) + bounds.getW(i)) / 2);
+  }
+  geometry.setAttribute('ashfoxAtlasLayer', new THREE.BufferAttribute(layers, 1));
+}
+
+export function terrainPhysicalMaterial(
+  std: THREE.MeshStandardMaterial,
+): THREE.MeshPhysicalMaterial {
+  const physical = std as THREE.MeshPhysicalMaterial;
+  if (physical.isMeshPhysicalMaterial) {
+    physical.clearcoat = 0;
+    return physical;
+  }
+  const next = new THREE.MeshPhysicalMaterial();
+  const defines = next.defines;
+  // Atlas metadata can hold runtime textures. Copy the standard fields without
+  // serializing userData, then retain its runtime references.
+  const source = Object.create(std, { userData: { value: {} } }) as THREE.MeshStandardMaterial;
+  THREE.MeshStandardMaterial.prototype.copy.call(next, source);
+  next.userData = { ...std.userData };
+  next.defines = { ...std.defines, ...defines };
+  const hooks = threeAdapter().materialHooks;
+  hooks.install(next, hooks.read(std));
+  return next;
 }

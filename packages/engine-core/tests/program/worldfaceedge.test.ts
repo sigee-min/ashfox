@@ -21,10 +21,9 @@ import {
 import {
   FACE_SPECS,
   faceEdgeClassifier,
-  packFaceEdgeWord,
   remapFaceEdgeToUv,
-  unpackFaceEdgeKinds,
 } from '../../src/export/targets/gltf/world/worldFaceEdge';
+import { packFaceEdgeWord, unpackFaceEdgeKinds } from '../../src/math/faceEdge';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { bakeSkyExposureField } from '../../src/export/targets/gltf/world/worldSkyExposure';
 import { buildWorldTerrainTextures } from '../../src/export/targets/gltf/world/worldChunk';

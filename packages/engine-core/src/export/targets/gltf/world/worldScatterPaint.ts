@@ -1,9 +1,9 @@
 import { linearVertexColors } from '../../../../textures/vertexColor';
 import type { PropGeometry } from './worldModelProp';
 
-export interface InstancedPropParts {
+export interface InstancedPropParts<Key = string> {
   readonly solid: PropGeometry;
-  readonly paintByModel: ReadonlyMap<string, PropGeometry>;
+  readonly paintByModel: ReadonlyMap<Key, PropGeometry>;
 }
 
 const sameStream = (
@@ -25,7 +25,16 @@ const sameTopology = (a: PropGeometry, b: PropGeometry): boolean =>
   sameStream(a.positions, b.positions) &&
   sameStream(a.normals, b.normals);
 
+const sameFace = (a: PropGeometry, b: PropGeometry, vertex: number): boolean => {
+  if (!a.faces || !b.faces) return a.faces === b.faces;
+  return (
+    sameStream(a.faces.edge, b.faces.edge, vertex * 2, 2) &&
+    sameStream(a.faces.st, b.faces.st, vertex * 2, 2)
+  );
+};
+
 const sameAppearance = (a: PropGeometry, b: PropGeometry, vertex: number): boolean =>
+  sameFace(a, b, vertex) &&
   a.roles[vertex] === b.roles[vertex] &&
   sameStream(a.uvs, b.uvs, vertex * 2, 2) &&
   sameStream(a.colors.values, b.colors.values, vertex * a.colors.stride, a.colors.stride);
@@ -38,6 +47,9 @@ const extractFaces = (geom: PropGeometry, indices: readonly number[]): PropGeome
       Array.from({ length: stride }, (_, channel) => stream[vertex * stride + channel]!),
     );
   return {
+    ...(geom.faces
+      ? { faces: { edge: pick(geom.faces.edge, 2), st: pick(geom.faces.st, 2) } }
+      : {}),
     positions: pick(geom.positions, 3),
     normals: pick(geom.normals, 3),
     uvs: pick(geom.uvs, 2),
@@ -47,10 +59,10 @@ const extractFaces = (geom: PropGeometry, indices: readonly number[]): PropGeome
   };
 };
 
-/** Instance the shared faces and let the merged scatter draw carry authored paint differences. */
-export const splitInstancedPropPaint = (
-  variants: ReadonlyMap<string, PropGeometry>,
-): InstancedPropParts | undefined => {
+/** Instance the shared faces and let the merged scatter draw carry paint and contact differences. */
+export const splitInstancedPropPaint = <Key>(
+  variants: ReadonlyMap<Key, PropGeometry>,
+): InstancedPropParts<Key> | undefined => {
   const [base, ...others] = variants.values();
   if (!base || others.some((other) => !sameTopology(base, other))) return undefined;
   const shared: number[] = [];

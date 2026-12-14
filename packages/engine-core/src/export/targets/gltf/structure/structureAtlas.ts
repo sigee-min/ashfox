@@ -67,6 +67,23 @@ const blitLayerSlice = (
     blitAtlasAuxChannel(normRgba, w, s.normal, p, STRUCT_ATLAS_PAD, [128, 128, 255, 255]);
 };
 
+function remapTiles(slices: readonly SourceRgbaSlice[], rects: ReadonlyMap<string, UvRemapRect>) {
+  const tiles: import('../../../../model/texture').SurfaceTile[] = [];
+  for (const slice of slices) {
+    const r = rects.get(slice.id)!;
+    const offset = tiles.length;
+    for (const {
+      rect: [x, y, w, h],
+      layer,
+    } of slice.tiles ?? []) {
+      tiles.push({
+        rect: [r.u0 + x * r.uSpan, r.v0 + y * r.vSpan, w * r.uSpan, h * r.vSpan],
+        layer: { ...layer, borderLayer: layer.borderLayer < 0 ? -1 : layer.borderLayer + offset },
+      });
+    }
+  }
+  return tiles;
+}
 const packLayerSlices = (
   atlasId: string,
   layer: 'opaque' | 'cutout' | 'emissive',
@@ -101,18 +118,21 @@ const packLayerSlices = (
   return {
     rects,
     asset: {
-      texture: makeAtlasTextureAsset(
-        atlasId,
-        w,
-        h,
-        layer,
-        basePng,
-        mrPng,
-        repR,
-        repM,
-        depth,
-        doubleSided,
-      ),
+      texture: {
+        ...makeAtlasTextureAsset(
+          atlasId,
+          w,
+          h,
+          layer,
+          basePng,
+          mrPng,
+          repR,
+          repM,
+          depth,
+          doubleSided,
+        ),
+        surfaceTiles: remapTiles(slices, rects),
+      },
       basePng,
       ...(mrPng ? { mrPng } : {}),
       ...(normalPng ? { normalPng } : {}),
@@ -296,7 +316,14 @@ const packSingleLayer = (
 ): readonly StructureBakedBatch[] => {
   if (layerBatches.length === 0 && layerProps.length === 0) return [];
   if (layerBatches.length === 1 && layerProps.length === 0 && !batchNeedsDemote(layerBatches[0]!)) {
-    return layerBatches;
+    // Border surfaces already occupy a padded sheet. Give opaque atlases the same
+    // export identity as a collapsed layer without padding or resampling them again.
+    const batch = layerBatches[0]!;
+    const texture = textures[batch.textureId];
+    if (layer !== 'opaque' || !texture?.packedAtlas) return layerBatches;
+    // Keep the image name stable for content-based reuse across LODs.
+    nextTextures[atlasId] = { ...texture, id: atlasId };
+    return [{ ...batch, textureId: atlasId }];
   }
   const sources = collectLayerSources(layerBatches, layerProps, textures);
   const { packable, standalone } = partitionSources(sources);
@@ -314,6 +341,29 @@ const packSingleLayer = (
   ];
 };
 
+// A bordered repeat shares its sheet with the surrounding packed fragments.
+// Resolve it before the single-sheet fast path or any further atlas remapping.
+function resolveAtlasRepeats(
+  batch: StructureBakedBatch,
+  textures: Readonly<Record<string, TextureAsset>>,
+): StructureBakedBatch {
+  const { repeats, layer, role, textureId } = batch;
+  if (!repeats) return batch;
+  const dst = createMeshBatchBuffers();
+  let cursor = 0;
+  const uvs = Float64Array.from(batch.uvs);
+  for (const { start, end, rect, localUvs } of repeats) {
+    uvs.set(localUvs, start * 8);
+    appendDemotedFullBatch(dst, batch, undefined, cursor, start);
+    appendDemotedFullBatch(dst, { ...batch, uvs }, rect, start, end);
+    cursor = end;
+  }
+  appendDemotedFullBatch(dst, batch, undefined, cursor);
+  const pomBounds: number[] = [];
+  if (textures[textureId]?.pbr?.pomDepthM) appendQuadBounds(pomBounds, dst.uvs.subarray());
+  return { layer, role, textureId, pomBounds, ...finalizeMeshBatchBuffers(dst) };
+}
+
 /** Collapse per-layer structure batches and unique static props into single packed layer atlases. */
 export const collapseStructureBatches = (
   batches: readonly StructureBakedBatch[],
@@ -326,9 +376,9 @@ export const collapseStructureBatches = (
   const preEncoded = new Map<string, PackedStructureLayerAsset>();
   const outBatches: StructureBakedBatch[] = [];
   for (const layer of ['opaque', 'cutout', 'emissive'] as const) {
-    const lb = batches.filter(
-      (b) => b.layer === layer && b.indices.length > 0 && b.positions.length > 0,
-    );
+    const lb = batches
+      .filter((b) => b.layer === layer && b.indices.length > 0 && b.positions.length > 0)
+      .map((b) => resolveAtlasRepeats(b, textures));
     const lp = uniqueProps.filter((p) => p.layer === layer);
     if (!layers.has(layer) && lp.length === 0) {
       outBatches.push(...lb.map(standaloneBatch));

@@ -1,4 +1,5 @@
 import { modelFrame, fixtureVector as scatterVector } from '../../../../compiler/world/modelFrame';
+import { sampleVoxelColumnWater, isWetColumn } from './worldColumns';
 import type { WorldScatterInstance, WorldProduct } from '../../../../compiler/world/contract';
 import {
   isWorldPropAsset,
@@ -36,21 +37,40 @@ export type InstancedWorldProp =
 
 type FixtureSource = Pick<WorldProduct, 'fixtures' | 'structures' | 'id' | 'surfaces'>;
 
-const fixtureBundle = (product: FixtureSource, asset: string): ModelPropBundle | undefined => {
+function hasFixture(product: FixtureSource, asset: string) {
   const structure = fixtureSpecOf(product.fixtures, asset)?.structure;
   const ref = structure && product.structures?.[structure.id];
   return ref && compileStructurePropBundle(product, ref);
+}
+const fixtureCaches = new WeakMap<WorldProduct, Map<string, ModelPropBundle>>();
+const fixtureBundle = (product: WorldProduct, prop: PlacedWorldProp) => {
+  const structure = fixtureSpecOf(product.fixtures, prop.asset)?.structure;
+  const ref = structure && product.structures?.[structure.id];
+  if (!ref?.grid) return undefined;
+  const [x, y, z] = prop.position;
+  const { height, waterLevel } = sampleVoxelColumnWater(product, x, z);
+  const layer = (h: number) =>
+    Math.round((h - y) / (prop.scaleVec?.[1] ?? prop.scale)) - (ref.grid!.originY ?? 0);
+  const ground = layer(height),
+    water = isWetColumn(height, waterLevel) ? layer(waterLevel) : -1;
+  const key = JSON.stringify([prop.asset, ground, water]);
+  const cache = fixtureCaches.get(product) ?? new Map<string, ModelPropBundle>();
+  fixtureCaches.set(product, cache);
+  const bundle = cache.get(key) ?? compileStructurePropBundle(product, ref, { ground, water });
+  if (!bundle) return undefined;
+  cache.set(key, bundle);
+  return bundle;
 };
 
 export const collectInstancedProps = (
-  product: FixtureSource,
+  product: WorldProduct,
   props: readonly PlacedWorldProp[],
 ): InstancedWorldProp[] => {
   const instances: InstancedWorldProp[] = [];
   for (const prop of props) {
     if (isInstancedWorldProp(prop)) instances.push(prop);
     else {
-      const bundle = fixtureBundle(product, prop.asset);
+      const bundle = fixtureBundle(product, prop);
       if (bundle) instances.push({ ...prop, bundle });
     }
   }
@@ -104,7 +124,7 @@ export const listUndrawnAssets = (
   ]
     .filter(
       ({ asset }) =>
-        !isWorldPropAsset(asset) && !isBlockStampedAsset(asset) && !fixtureBundle(product, asset),
+        !isWorldPropAsset(asset) && !isBlockStampedAsset(asset) && !hasFixture(product, asset),
     )
     .map(({ owner, asset }) => `${owner}:${asset}`);
 

@@ -1,3 +1,4 @@
+import { attachSurfaceLayers } from '../structure/structureMat';
 import type { StructureBakedBatch } from '../../../../compiler/structure/contract';
 import { resolveStructureLayerMaterial } from '../../../../compiler/structure/layerMaterial';
 import type { ProjectDocument } from '../../../../model';
@@ -142,6 +143,7 @@ export const resolveLodMaterial = (
     { base: resolved.tid, mr: resolved.mrTid, normal: resolved.normalTid },
     uvTx,
   );
+  attachSurfaceLayers(mat, tex);
   const key = JSON.stringify(mat);
   const hit = mats.get(key);
   if (hit !== undefined) return hit;

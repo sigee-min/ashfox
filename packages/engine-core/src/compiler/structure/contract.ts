@@ -176,7 +176,16 @@ export interface StructureLightingField {
   readonly sky: Uint8Array;
 }
 
+export interface AtlasRepeat {
+  readonly localUvs: readonly number[];
+  readonly start: number;
+  readonly end: number;
+  readonly rect: import('./mesh/faceBounds').UvRemapRect;
+}
+
 export interface StructureBakedBatch {
+  /** Half-open quad ranges retaining tile-local UVs separately for export subdivision. */
+  readonly repeats?: readonly AtlasRepeat[];
   /** Per-vertex atlas UV rectangles, empty on untextured meshes. */
   readonly pomBounds: readonly number[];
   readonly layer: 'opaque' | 'cutout' | 'emissive' | 'translucent';
