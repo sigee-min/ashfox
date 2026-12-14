@@ -444,6 +444,8 @@ const finalizeInteriorRoom = (
     occ,
   );
   const audit = evaluateInteriorAudit({
+    surfaceItems: roomInput.props,
+    mounts: solved.custom_mounts,
     room: solved.resolved_room,
     ir,
     circulation: solved.circulation,

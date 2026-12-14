@@ -23,7 +23,8 @@ import {
 import { DEFAULT_ORGANIC_BY_ARCH } from './styleDna';
 
 import { evaluateInteriorCirculationGates } from './circulation';
-import { SURFACE_FUNCTION_POOLS, type SurfaceFunction } from './clutterItems';
+import { tagMatcher } from '../../assets/tagQuery';
+import type { CustomPropMount } from './types';
 import { evaluateInteriorSemanticGates } from './facingAudit';
 import { matchingPlacements } from './placementAssets';
 import type { CirculationSnapshot } from './solverPath';
@@ -38,6 +39,8 @@ interface InteriorAuditInput {
   readonly solids: CellSolids;
   readonly sunShafts: readonly InteriorSunShaftQuad[];
   readonly playableMeta: PlayableInteriorMeta;
+  readonly surfaceItems?: InteriorRoomInput['props'];
+  readonly mounts?: readonly CustomPropMount[];
   readonly nbt?: VanillaNbtLoweringIR;
 }
 
@@ -86,20 +89,22 @@ const makeGate = (
   ...(targets ? { targets } : {}),
 });
 
-const computeClutterMatchRatio = (ir: InteriorSubVoxelIR): number => {
-  let total = 0;
-  let matched = 0;
-  for (const box of ir.boxes) {
-    if (box.fixture !== 'detail') continue;
-    total++;
-    if (!box.clutter) matched++;
-    else {
-      const pool: readonly string[] =
-        SURFACE_FUNCTION_POOLS[box.clutter.surface as SurfaceFunction];
-      if (pool.includes(box.clutter.item)) matched++;
-    }
-  }
-  return total === 0 ? 1 : round4(matched / total);
+const computeClutterMatchRatio = ({ surfaceItems, mounts }: InteriorAuditInput): number => {
+  const requested = surfaceItems?.filter((p) => p.scatter);
+  if (!requested?.length) return 1;
+  const byId = new Map(mounts?.map((m) => [m.id, m]));
+  const matched = requested.filter(({ id, profile, asset_alias, query, scatter }) => {
+    const placed = byId.get(id);
+    return (
+      placed?.mount_on === 'counter_top' &&
+      placed.asset_alias === asset_alias &&
+      byId.has(scatter!.on) &&
+      profile &&
+      query &&
+      tagMatcher(query)(profile.tags)
+    );
+  });
+  return round4(matched.length / requested.length);
 };
 
 /** The target lowering is separate evidence, never a replacement for canonical geometry. */
@@ -327,7 +332,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     blocked_opening_count: circulation.blocked_opening_count,
     playable_hook_count: playableMeta.hooks.length,
     activity_completeness_ratio: activityCoverage(room),
-    clutter_match_ratio: computeClutterMatchRatio(ir),
+    clutter_match_ratio: computeClutterMatchRatio(input),
     finish_appropriate: finishCheck.passed,
   };
   const hard_gates = buildGates(metrics, input, finishCheck);

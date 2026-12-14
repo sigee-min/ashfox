@@ -1,154 +1,137 @@
 import assert from 'node:assert/strict';
-import { mock } from 'node:test';
-import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
-import {
-  CLUTTER_ITEMS,
-  CLUTTER_PALETTES,
-  SURFACE_FUNCTION_POOLS,
-  type ClutterKind,
-} from '../../src/compiler/structure/interior/clutterItems';
-import type {
-  InteriorPropSpec,
-  StyleDna,
-  SubVoxelBoxIR,
-} from '../../src/compiler/structure/interior/contract';
-import { materialsForStyle } from '../../src/compiler/structure/interior/propsGeo';
+import { compileEntries } from '../support/camera';
+import { loadStdLibsCached } from '../support/showcasecache';
 
-const ALL_KINDS = Object.keys(CLUTTER_ITEMS) as ClutterKind[];
-
-const withClutterRowSpy = <T>(
-  fn: () => T,
-): { readonly result: T; readonly calls: Readonly<Record<ClutterKind, number>> } => {
-  const spies = ALL_KINDS.map((kind) => [kind, mock.method(CLUTTER_ITEMS[kind], 'rows')] as const);
-  try {
-    const result = fn();
-    const calls = Object.fromEntries(
-      spies.map(([kind, spy]) => [kind, spy.mock.callCount()]),
-    ) as Record<ClutterKind, number>;
-    return { result, calls };
-  } finally {
-    for (const [, spy] of spies) spy.mock.restore();
-  }
-};
-
-const placedKindsFromBoxes = (boxes: readonly SubVoxelBoxIR[]): Record<string, number> => {
-  const seenSlots = new Set<string>();
-  const counts: Record<string, number> = {};
-  for (const box of boxes) {
-    const slotKey = box.id.split(':').slice(0, 2).join(':');
-    if (seenSlots.has(slotKey)) continue;
-    seenSlots.add(slotKey);
-    const kind = box.semantic_tag?.split(':')[2];
-    assert.ok(kind, `expected clutter semantic_tag on ${box.id}`);
-    counts[kind] = (counts[kind] ?? 0) + 1;
-  }
-  return counts;
-};
-
-const testExhaustiveRegistryAndStaticMetadata = (): void => {
-  const mat = materialsForStyle('rustic', 'warm_hearth');
-  const referenced = new Set<ClutterKind>();
-  for (const list of Object.values(CLUTTER_PALETTES)) {
-    for (const kind of list) referenced.add(kind);
-  }
-  for (const list of Object.values(SURFACE_FUNCTION_POOLS)) {
-    for (const kind of list) referenced.add(kind);
-  }
-  assert.equal(referenced.size, ALL_KINDS.length);
-  for (const kind of referenced) {
-    const desc = CLUTTER_ITEMS[kind];
-    assert.ok(desc.size[0] > 0 && desc.size[1] > 0, `positive size for ${kind}`);
-    assert.equal(typeof desc.emissive, 'boolean');
-    assert.ok(desc.rows(mat).length > 0, `non-empty rows for ${kind}`);
-  }
-};
-
-const testFilteringAndRejectedFitsBuildZeroGeometry = (): void => {
-  const narrowShelf: InteriorPropSpec = {
-    id: 'narrow_shf',
-    kind: 'shelving',
-    at: [1, 1, 1],
-    size: [1, 1],
-    facing: 'south',
-  };
-  const scifiDna: StyleDna = {
-    arch: 'scifi',
-    furn: 'scifi',
-    mood: 'cyber_neon',
-    organic: 0.6,
-  };
-  const { result, calls } = withClutterRowSpy(() =>
-    compileRoomSurfaceClutter([narrowShelf], new Map([['narrow_shf', 26]]), [], scifiDna, 7),
+const groups = [
+  'RusticTable',
+  'NordicTable',
+  'JapaneseTable',
+  'ModernTable',
+  'ScifiTable',
+  'GothicTable',
+  'IndustrialTable',
+  'DesertTable',
+  'DiningTable',
+  'KitchenPrep',
+  'SmithyBench',
+  'ShopCounter',
+];
+const assets = [
+  'counter',
+  'nightstand',
+  'writing_desk',
+  'cabinet',
+  'fireplace',
+  'console_terminal',
+];
+const cases = [
+  ...groups.map((group) => ['spruce_dining_table', group] as const),
+  ...assets.map(
+    (asset, n) =>
+      [
+        asset,
+        ['BarCounter', 'Nightstand', 'Desk', 'ShelfCabinet', 'Mantel', 'TechConsole'][n]!,
+      ] as const,
+  ),
+];
+const placements = cases
+  .map(
+    ([asset, group], n) =>
+      'place anchor_' +
+      n +
+      ' { asset = ' +
+      asset +
+      '; group = sets.' +
+      group +
+      '; at = (' +
+      (4 + (n % 5) * 5) +
+      ', 1, ' +
+      (4 + Math.floor(n / 5) * 5) +
+      '); facing = north; }',
+  )
+  .join('\n');
+const imports = [...assets, 'spruce_dining_table', 'decor', 'lighting']
+  .map((asset) => 'import "std/asset/furniture/' + asset + '" as ' + asset + ';')
+  .join('\n');
+const build = (extra = '') =>
+  compileEntries(
+    [
+      {
+        name: 'kitchen',
+        folder: 'structures',
+        source: `ashfox 1 structure kitchen {
+ ${imports}
+ import "std/structure/arrangement/surfaces" as sets;
+ size = (30b, 9b, 25b);
+ palette { oak = "minecraft:oak_planks"; }
+ floor ground { y = 0b; height = 7b;
+ room workshop { from = (1b,1b); size = (28b,23b); floor = oak; wall = oak; ceiling = oak;
+ interior {
+ ${placements}
+ place bare_desk { asset = spruce_dining_table; at = (24, 1, 19); facing = east; }
+ ${extra}
+ }
+ }
+ }
+}`,
+      },
+    ],
+    loadStdLibsCached(),
   );
-  assert.equal(result.length, 0, 'narrow shelf cannot fit tool_tray and blocks emissive items');
-  const totalCalls = Object.values(calls).reduce((sum, n) => sum + n, 0);
-  assert.equal(totalCalls, 0, 'filtering and failed fit checks must build zero geometry');
-};
 
-const assertEmissiveLimits = (boxes: readonly SubVoxelBoxIR[], furn: string): void => {
-  const emissiveByProp = new Map<string, Set<string>>();
-  for (const box of boxes) {
-    const [propId = '', slotTag = ''] = box.id.split(':');
-    const kind = box.semantic_tag?.split(':')[2] as ClutterKind;
-    if (!CLUTTER_ITEMS[kind].emissive) continue;
+const room = (extra = '') => {
+  const output = build(extra);
+  assert.ok(output.ok, output.ok ? '' : JSON.stringify(output.diagnostics));
+  return output.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+};
+const first = room();
+assert.deepEqual(first.custom_mounts, room().custom_mounts);
+assert.equal(first.custom_mounts.length, cases.length * 2 + 1);
+assert.equal(first.audit.metrics.clutter_match_ratio, 1);
+const byId = new Map(first.custom_mounts.map((m) => [m.id, m]));
+for (const [index, [, group]] of cases.entries()) {
+  const parent = 'anchor_' + index;
+  const members = first.input.props!.filter((item) => item.scatter?.on === parent);
+  assert.equal(members.length, 1, group);
+  const item = members[0]!;
+  assert.equal(item.profile?.mount, 'surface');
+  assert.ok(
+    item.query!.any!.some((tag) => item.profile!.tags.includes(tag)),
+    group,
+  );
+  if (group === 'KitchenPrep')
     assert.ok(
-      propId !== 'ns_a' && propId !== 'fp_a' && propId !== 'shf_a',
-      `non-emissive surface ${propId} must not place emissive item ${kind}`,
+      item.profile!.tags.some((tag) =>
+        ['cutting_board', 'wooden_bowl', 'herb_jar', 'spice_jars', 'bread_loaf'].includes(tag),
+      ),
     );
-    const slots = emissiveByProp.get(propId) ?? new Set<string>();
-    slots.add(slotTag);
-    emissiveByProp.set(propId, slots);
+  const mount = byId.get(item.id)!;
+  assert.equal(mount.asset_alias, item.asset_alias);
+  assert.equal(mount.facing, byId.get(parent)!.facing);
+  assert.equal(mount.mount_on, 'counter_top');
+  assert.ok(mount.at_16[1] > 16);
+}
+const cups = (count: number) =>
+  'scatter drinks { query = { all = [cup]; }; on = bare_desk; count = ' + count + '; }';
+const full = room(cups(4));
+const drinks = full.custom_mounts.filter((m) => m.id.startsWith('drinks:'));
+assert.equal(drinks.length, 4);
+const table = full.custom_mounts.find((m) => m.id === 'bare_desk')!.colliders![0]!;
+const bodies = drinks.map((m) => m.colliders[0]!);
+for (const [index, body] of bodies.entries()) {
+  assert.equal(body.from[1], table.to[1]);
+  for (const axis of [0, 2] as const) {
+    assert.ok(body.from[axis] >= table.from[axis] && body.to[axis] <= table.to[axis]);
   }
-  for (const [propId, slots] of emissiveByProp) {
-    assert.ok(slots.size <= 1, `${furn}: ${propId} must emit at most one emissive item`);
-  }
-};
-
-const assertStyleClutterInvariants = (
-  props: readonly InteriorPropSpec[],
-  surfaceY: ReadonlyMap<string, number>,
-  dna: StyleDna,
-): void => {
-  const first = withClutterRowSpy(() =>
-    compileRoomSurfaceClutter(props, surfaceY, [], dna, 42, 'tavern'),
-  );
-  const second = compileRoomSurfaceClutter(props, surfaceY, [], dna, 42, 'tavern');
-  assert.deepEqual(first.result, second, `deterministic output for ${dna.furn}`);
-  assert.ok(first.result.length > 0, `expected clutter boxes for ${dna.furn}`);
-
-  const placedByKind = placedKindsFromBoxes(first.result);
-  for (const kind of ALL_KINDS) {
-    assert.equal(
-      first.calls[kind],
-      placedByKind[kind] ?? 0,
-      `${dna.furn}: rows() calls for ${kind} must match placed count`,
+  for (const other of bodies.slice(0, index))
+    assert.ok(
+      [0, 2].some(
+        (axis) => body.to[axis]! <= other.from[axis]! || body.from[axis]! >= other.to[axis]!,
+      ),
     );
-  }
-  assertEmissiveLimits(first.result, dna.furn);
-};
-
-const testPlacedItemsBuildOnlyOwnDraftsAndPreserveEmissiveLimits = (): void => {
-  const props: readonly InteriorPropSpec[] = [
-    { id: 'tbl_a', kind: 'table', at: [2, 1, 2], size: [2, 1], facing: 'south' },
-    { id: 'ctr_a', kind: 'counter', at: [5, 1, 2], size: [2, 1], facing: 'east' },
-    { id: 'ns_a', kind: 'nightstand', at: [1, 1, 5], size: [1, 1], facing: 'south' },
-    { id: 'fp_a', kind: 'fireplace', at: [4, 1, 6], size: [2, 1], facing: 'north' },
-    { id: 'term_a', kind: 'terminal', at: [7, 1, 5], size: [2, 1], facing: 'west' },
-    { id: 'shf_a', kind: 'shelving', at: [9, 1, 2], size: [2, 1], facing: 'south' },
-  ];
-  const surfaceY = new Map(props.map((p) => [p.id, 28]));
-  const styles: readonly StyleDna[] = [
-    { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0.7 },
-    { arch: 'scifi', furn: 'scifi', mood: 'cyber_neon', organic: 0.4 },
-    { arch: 'gothic', furn: 'gothic', mood: 'arcane_dusk', organic: 0.6 },
-    { arch: 'desert', furn: 'desert', mood: 'sunbaked_ochre', organic: 0.5 },
-    { arch: 'japanese', furn: 'japanese', mood: 'zen_daylight', organic: 0.5 },
-    { arch: 'modern', furn: 'modern', mood: 'minimal_bright', organic: 0.2 },
-  ];
-  for (const dna of styles) assertStyleClutterInvariants(props, surfaceY, dna);
-};
-
-testExhaustiveRegistryAndStaticMetadata();
-testFilteringAndRejectedFitsBuildZeroGeometry();
-testPlacedItemsBuildOnlyOwnDraftsAndPreserveEmissiveLimits();
-console.log('ashfox lazy clutter lookup tests ok');
+}
+const overflow = build(cups(96));
+assert.ok(
+  !overflow.ok && overflow.diagnostics.some((d) => d.code === 'structure.insufficient-support'),
+  overflow.ok ? 'unexpected success' : JSON.stringify(overflow.diagnostics),
+);

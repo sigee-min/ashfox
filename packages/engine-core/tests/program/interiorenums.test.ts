@@ -244,7 +244,7 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
     assert.equal(props[0]?.kind, kind);
     const compiled = compileInteriorProps(props, roomInput.style_dna, 7);
     assert.ok(compiled.boxes.length > 0, kind);
-    assert.equal(compiled.surface_y_map.size, props.length);
+    assert.equal(compiled.surface_poses.size, props.length);
     assert.deepEqual(compiled, compileInteriorProps(props, roomInput.style_dna, 7));
   }
 };
@@ -378,7 +378,7 @@ const testSeatSurfaces = (): void => {
     assert.ok(box && hook, `${kind}/${style_override ?? furn}`);
     assert.equal(hook.seat_height_16, height);
     assert.equal(box.to_16[1], 36 + height);
-    assert.equal(result.surface_y_map.get(spec.id), box.to_16[1]);
+    assert.equal(result.surface_poses.get(spec.id)?.surface_y_16, box.to_16[1]);
     assert.equal(result.surface_poses.get(spec.id)?.surface_y_16, box.to_16[1]);
   }
 };

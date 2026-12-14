@@ -16,6 +16,7 @@ model console_terminal {
       bone root {
         cube base { origin = (-16u, 0u, -5u); size = (32u, 12u, 10u); surface = skin.worn_steel1; }
         cube rim { origin = (-16u, 12u, 1u); size = (32u, 12u, 2u); surface = skin.basalt1; }
+        cube equipmentShelf { origin = (-16u, 24u, -2u); size = (32u, 1u, 7u); surface = skin.worn_steel2; }
         cube display { origin = (-14u, 14u, 0u); size = (28u, 8u, 1u); surface = skin.glaze1; }
         cube keypad { origin = (-6u, 12u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
       }

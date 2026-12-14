@@ -8,7 +8,6 @@ import type {
   PlayableInteriorHook,
   SubVoxelBoxIR,
 } from './contract';
-import { compileRoomSurfaceClutter } from './clutter';
 import { compileDrapery } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
 import { type CompiledPropSurfacePose } from './props';
@@ -149,25 +148,13 @@ const resolveStoryForPlacement = (
   };
 };
 
-const compileStoriesAndClutter = (
+const compileStories = (
   room: InteriorRoomInput,
-  resolvedSpecs: readonly InteriorPropSpec[],
-  surfaceYMap: ReadonlyMap<string, number>,
   surfacePoses: ReadonlyMap<string, CompiledPropSurfacePose>,
   boxes: SubVoxelBoxIR[],
   hooks: PlayableInteriorHook[],
 ): readonly InteriorStorySpec[] => {
   const resolvedStories: InteriorStorySpec[] = [];
-  boxes.push(
-    ...compileRoomSurfaceClutter(
-      resolvedSpecs,
-      surfaceYMap,
-      room.stories ?? [],
-      room.style_dna,
-      room.seed,
-      room.kind,
-    ),
-  );
   for (const story of room.stories ?? []) {
     const resolvedStory = resolveStoryForPlacement(story, surfacePoses);
     resolvedStories.push(resolvedStory);
@@ -203,14 +190,7 @@ export const solveInteriorLayout = (
     ...compiledProps.hooks,
     ...anchors.flatMap(interactionForAnchor),
   ];
-  const resolvedStories = compileStoriesAndClutter(
-    room,
-    resolvedSpecs,
-    compiledProps.surface_y_map,
-    compiledProps.surface_poses,
-    boxes,
-    hooks,
-  );
+  const resolvedStories = compileStories(room, compiledProps.surface_poses, boxes, hooks);
   for (const box of (room.draperies ?? []).flatMap(compileDrapery)) {
     boxes.push(box);
   }

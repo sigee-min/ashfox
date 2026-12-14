@@ -2,18 +2,15 @@ import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import type {
   InteriorPropKind,
-  InteriorPropSpec,
   InteriorRoomInput,
   InteriorSubVoxelIR,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import {
   buildInteriorShell,
   resolveInteriorArchitecture,
@@ -236,7 +233,7 @@ const testStairRailOccupancy = (): void => {
   );
 };
 
-const testCraftPropsClutterVignettesAndActivities = (): void => {
+const testCraftPropsVignettesAndActivities = (): void => {
   const craftKinds: readonly InteriorPropKind[] = [
     'cooking_stove',
     'pot_rack',
@@ -267,29 +264,6 @@ const testCraftPropsClutterVignettesAndActivities = (): void => {
   assert.ok(
     wood.boxes.some((b) => Math.abs(b.rotation_y_deg ?? 0) > 0.1),
     'casual floor prop receives organic micro-jitter',
-  );
-
-  const prepSpecs: readonly InteriorPropSpec[] = [
-    {
-      id: 'prep_tbl',
-      kind: 'table',
-      at: [2, 1, 2],
-      size: [2, 1],
-      facing: 'south',
-    },
-  ];
-  const prepCompiled = compileInteriorProps(prepSpecs, RUSTIC, 7);
-  const prepClutter = compileRoomSurfaceClutter(
-    prepSpecs,
-    prepCompiled.surface_y_map,
-    [],
-    RUSTIC,
-    7,
-    'kitchen',
-  );
-  assert.ok(
-    prepClutter.every((b) => (b.semantic_tag ?? '').startsWith('clutter:kitchen_prep:')),
-    'kitchen table receives kitchen_prep surface clutter',
   );
 
   const story = {
@@ -399,5 +373,5 @@ testAuthoredPaletteAndFloorPatterns();
 testRoleAppropriateFinishesAndRugBudget();
 testUnifiedOcclusion();
 testStairRailOccupancy();
-testCraftPropsClutterVignettesAndActivities();
+testCraftPropsVignettesAndActivities();
 console.log('ashfox interior high-craft overhaul tests ok');

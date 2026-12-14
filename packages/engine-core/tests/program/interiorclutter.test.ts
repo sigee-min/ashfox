@@ -6,13 +6,10 @@ import {
   type InteriorPropSpec,
   type InteriorRoomInput,
   type StyleDna,
-  type StyleDnaArch,
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
-import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
-import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
 
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
@@ -189,121 +186,10 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
   assert.equal(storyClutter.length, 0, 'explicit story target must not receive auto-clutter');
 
   assert.equal(solved.placed_props.find((p) => p.id === 'ws_wall')?.surface_y_16, 33.5);
-  for (const bareId of [
-    'bare_tbl',
-    'bare_low',
-    'bare_ctr',
-    'bare_lctr',
-    'bare_ns',
-    'bare_cab',
-    'bare_shf',
-    'ws_wall',
-    'bare_fp',
-    'bare_term',
-  ]) {
-    const cBoxes = ir.boxes.filter((b) => b.id.startsWith(`${bareId}:clutter_`));
-    assert.ok(cBoxes.length > 0, `expected clutter boxes on bare surface ${bareId}`);
-    const minY = Math.min(...cBoxes.map((b) => b.from_16[1]));
-    const placed = solved.placed_props.find((p) => p.id === bareId)!;
-    const spec = solved.resolved_room.props!.find((p) => p.id === bareId)!;
-    const [wB, dB] = spec.size ?? [1, 1];
-    const [rw, rd] = spec.facing === 'east' || spec.facing === 'west' ? [dB, wB] : [wB, dB];
-    const [px0, pz0] = [spec.at[0] * 16, spec.at[2] * 16];
-    const [px1, pz1] = [px0 + rw * 16, pz0 + rd * 16];
-    assert.ok(
-      Math.abs(minY - placed.surface_y_16) <= 0.25,
-      `clutter on ${bareId} minY=${minY} must seat within 0.25 of surface_y_16=${placed.surface_y_16}`,
-    );
-    for (const cb of cBoxes) {
-      assert.ok(
-        cb.from_16[0] >= px0 - 0.01 &&
-          cb.to_16[0] <= px1 + 0.01 &&
-          cb.from_16[2] >= pz0 - 0.01 &&
-          cb.to_16[2] <= pz1 + 0.01,
-        `clutter box ${cb.id} must remain strictly inside ${bareId} footprint`,
-      );
-    }
-  }
-};
-
-const testStyleDiversityAndOrganicScaling = (): void => {
-  const styles: readonly StyleDnaArch[] = [
-    'rustic',
-    'modern',
-    'scifi',
-    'japanese',
-    'gothic',
-    'industrial',
-    'desert',
-    'nordic',
-  ];
-  const tagSets = new Map<StyleDnaArch, Set<string>>();
-  for (const arch of styles) {
-    const dna: StyleDna = {
-      arch,
-      furn: arch,
-      mood: 'minimal_bright',
-      organic: 0.6,
-    };
-    const props: readonly InteriorPropSpec[] = [
-      { id: 't1', kind: 'table', at: [3, 1, 3], size: [2, 1], facing: 'south' },
-      {
-        id: 't2',
-        kind: 'terminal',
-        at: [7, 1, 3],
-        size: [2, 1],
-        facing: 'south',
-      },
-    ];
-    const compiled = compileInteriorProps(props, dna, 42);
-    const clutterA = compileRoomSurfaceClutter(props, compiled.surface_y_map, [], dna, 42);
-    const clutterB = compileRoomSurfaceClutter(props, compiled.surface_y_map, [], dna, 42);
-    assert.deepEqual(clutterA, clutterB, 'clutter must be deterministic for same seed');
-    assert.ok(clutterA.length > 0);
-    tagSets.set(arch, new Set(clutterA.map((b) => b.semantic_tag ?? '')));
-  }
-  assert.notDeepEqual([...tagSets.get('rustic')!], [...tagSets.get('scifi')!]);
-  assert.notDeepEqual([...tagSets.get('modern')!], [...tagSets.get('japanese')!]);
-  assert.notDeepEqual([...tagSets.get('gothic')!], [...tagSets.get('desert')!]);
-
-  const props: readonly InteriorPropSpec[] = [
-    {
-      id: 't_org',
-      kind: 'table',
-      at: [3, 1, 3],
-      size: [2, 1],
-      facing: 'south',
-    },
-  ];
-  const zeroDna: StyleDna = {
-    arch: 'japanese',
-    furn: 'japanese',
-    mood: 'zen_daylight',
-    organic: 0,
-  };
-  const highDna: StyleDna = {
-    arch: 'rustic',
-    furn: 'rustic',
-    mood: 'warm_hearth',
-    organic: 0.9,
-  };
-  const zeroClutter = compileRoomSurfaceClutter(
-    props,
-    compileInteriorProps(props, zeroDna, 7).surface_y_map,
-    [],
-    zeroDna,
-    7,
+  assert.ok(
+    ir.boxes.every((b) => !b.id.includes(':clutter_')),
+    'Undeclared items cannot be inferred from furniture ids',
   );
-  const highClutter = compileRoomSurfaceClutter(
-    props,
-    compileInteriorProps(props, highDna, 7).surface_y_map,
-    [],
-    highDna,
-    7,
-  );
-  assert.ok(zeroClutter.every((b) => b.rotation_y_deg === undefined));
-  assert.ok(highClutter.some((b) => Math.abs(b.rotation_y_deg ?? 0) > 0.1));
-  assert.ok(highClutter.length > zeroClutter.length);
 };
 
 const testMoodEmissivesAndShellWallFinishing = (): void => {
@@ -487,7 +373,6 @@ const testHeroFurnitureSilhouettes = (): void => {
 };
 
 testClutterSeatingAndStoryNonOverlap();
-testStyleDiversityAndOrganicScaling();
 testMoodEmissivesAndShellWallFinishing();
 testHeroFurnitureSilhouettes();
 console.log('ashfox interior clutter, wall finishing & mood lighting tests ok');

@@ -107,6 +107,7 @@ module work_finishes {
       chart birch1 : birch {}
       chart glaze1 : glaze {}
       chart worn_steel1 : worn_steel {}
+      chart worn_steel2 : worn_steel {}
     }
   }
   export surface WoodpileFinish {

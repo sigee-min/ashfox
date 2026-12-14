@@ -16,6 +16,7 @@ model holo_screen {
       bone root {
         cube base { origin = (-9u, 0u, -5u); size = (18u, 3u, 10u); surface = skin.worn_steel1; }
         cube rim { origin = (-9u, 3u, 1u); size = (18u, 12u, 2u); surface = skin.basalt1; }
+        cube equipmentShelf { origin = (-9u, 15u, -2u); size = (18u, 1u, 7u); surface = skin.worn_steel2; }
         cube display { origin = (-7u, 5u, 0u); size = (14u, 8u, 1u); surface = skin.glaze1; }
         cube keypad { origin = (-6u, 3u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
       }
