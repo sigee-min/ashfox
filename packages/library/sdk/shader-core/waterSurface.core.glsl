@@ -110,3 +110,11 @@ float ashfoxWaterFoam(float depthDiffM, vec2 flowUv, float time, float crest, fl
   float combined = max(max(contactFoam * (1.0 + isSurf * 0.30), trailFoam), crestFoam);
   return saturate(combined * strength);
 }
+
+float waterUnderwaterRays(vec2 surfaceXZ, float time, float sunY, float clearSkyGate, float strength) {
+  float daylight = smoothstep(0.0, 0.22, sunY);
+  if (strength <= 0.0 || daylight <= 0.0 || clearSkyGate <= 0.001) {
+    return 0.0;
+  }
+  return ashfoxWaterCausticPattern(surfaceXZ, time, 1.0) * daylight * clearSkyGate * strength;
+}

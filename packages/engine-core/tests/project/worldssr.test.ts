@@ -222,7 +222,7 @@ for (const source of [
   assert.doesNotMatch(source, /\binverse\s*\(/);
 }
 assert.match(ssr, /elif i == 5:\s*u.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER/);
-assert.match(water, /sceneZ\(SCREEN_UV, INV_PROJECTION_MATRIX\)/);
+assert.match(water, /sceneViewPosition\(SCREEN_UV, INV_PROJECTION_MATRIX\)/);
 assert.match(compute, /binding = 5, std140\) uniform View \{\s*mat4 inverseProjection;\s*\} eye;/);
 assert.match(
   compute,

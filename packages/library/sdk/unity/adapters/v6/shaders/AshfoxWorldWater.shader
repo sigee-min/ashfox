@@ -255,12 +255,36 @@ Shader "Ashfox/WorldWater"
               return a2 / (3.14159265 * d * d) * vis * nl;
             }
 
-            float ashfoxSoftShoulderCap(float x, float shoulder, float cap) {
-              if (x <= shoulder) {
-                return x;
+            float3 softShoulderCap(float3 col, float cap) {
+              float lum = max(dot(col, float3(0.2126, 0.7152, 0.0722)), 0.0001);
+              float knee = 0.78;
+              if (lum <= knee) {
+                return col;
               }
-              float range = max(cap - shoulder, 0.0001);
-              return shoulder + range * (1.0 - exp(-(x - shoulder) / range));
+              float excess = lum - knee;
+              float span = cap - knee;
+              float compressed = knee + span * (excess / (excess + span));
+              return col * (compressed / lum);
+            }
+
+            float2 waterOpticalDepths(float3 surfaceWorld, float3 bedWorld) {
+              float3 waterPath = bedWorld - surfaceWorld;
+              return float2(sqrt(dot(waterPath, waterPath)), max(-waterPath.y, 0.0));
+            }
+
+            float3 waterBedCausticLight(float3 caustics, float3 sunIrrad, float3 extinction, float viewPathM) {
+              return caustics * sunIrrad * ashfoxBeerLambert(extinction, viewPathM);
+            }
+
+            float3 ashfoxWaterSkyFallback(float3 dir, float3 sunDir, float3 horizonColor, float3 skyColor, float3 sunColor) {
+              float h = clamp(dir.y, 0.0, 1.0);
+              float3 skyCol = lerp(horizonColor, skyColor, pow(h, 0.55));
+              float sunDot = max(dot(normalize(dir), sunDir), 0.0);
+              return skyCol + sunColor * (pow(sunDot, 220.0) * 1.45 + pow(sunDot, 16.0) * 0.16);
+            }
+
+            float ashfoxWaterReflectionAccess(float skyAccess) {
+              return smoothstep(0.25, 0.35, skyAccess);
             }
 
             // Solar irradiance reaching the water: fades through civil twilight and is exactly zero at night.
@@ -438,6 +462,14 @@ Shader "Ashfox/WorldWater"
               }
               float combined = max(max(contactFoam * (1.0 + isSurf * 0.30), trailFoam), crestFoam);
               return saturate(combined * strength);
+            }
+
+            float waterUnderwaterRays(float2 surfaceXZ, float time, float sunY, float clearSkyGate, float strength) {
+              float daylight = smoothstep(0.0, 0.22, sunY);
+              if (strength <= 0.0 || daylight <= 0.0 || clearSkyGate <= 0.001) {
+                return 0.0;
+              }
+              return ashfoxWaterCausticPattern(surfaceXZ, time, 1.0) * daylight * clearSkyGate * strength;
             }
             // @ashfox:generated-end waterSurface
 
@@ -754,7 +786,7 @@ Shader "Ashfox/WorldWater"
                 float3 reflDir = normalize(reflect(-V, N));
                 float3 skyReflCol = sampleSkyFallback(reflDir, L);
                 float vSkyAccess = i.vSkyAccess;
-                float reflAccess = smoothstep(0.18, 0.35, vSkyAccess) * step(0.25, vSkyAccess);
+                float reflAccess = ashfoxWaterReflectionAccess(vSkyAccess);
                 float3 reflCol = skyReflCol * reflAccess;
                 float planarValid = (1.0 - smoothstep(ASHFOX_PLANAR_VALID_MIN_M, ASHFOX_PLANAR_VALID_MAX_M, abs(i.worldPos.y - _WaterPlaneY))) * (1.0 - fallMask) * reflAccess;
                 if (_HasPlanarRefl > 0.5 && i.reflPos.w > 0.001 && _UnderwaterFactor < 0.5 && planarValid > 0.005) {
@@ -806,7 +838,8 @@ Shader "Ashfox/WorldWater"
                 col = lerp(col, float3(ASHFOX_FOAM_RGB), foamCover);
                 float alpha = 1.0;
 
-                if (_UnderwaterFactor > 0.001) {
+                col = lerp(col, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
+                if (_UnderwaterFactor > 0.0) {
                     float cosThetaI = max(0.0, dot(-V, N));
                     float winMask = smoothstep(ASHFOX_SNELL_CRIT_MIN, ASHFOX_SNELL_CRIT_MAX, cosThetaI);
                     float3 refrAirDir = dot(-V, -N) < -ASHFOX_SNELL_CRIT_COS ? normalize(refract(-V, -N, 1.333)) : normalize(float3(-V.x, 0.05, -V.z));
@@ -822,12 +855,7 @@ Shader "Ashfox/WorldWater"
                     col = lerp(col, i.vAshfoxAerial.rgb, i.vAshfoxAerial.a);
                 }
 
-                float lum = max(dot(col, float3(0.2126, 0.7152, 0.0722)), 0.0001);
-                if (lum > 0.78) {
-                    float ex = lum - 0.78;
-                    float sp = ASHFOX_BLOOM_SAFE_MAX_LUM - 0.78;
-                    col *= (0.78 + sp * (ex / (ex + sp))) / lum;
-                }
+                col = softShoulderCap(col, ASHFOX_BLOOM_SAFE_MAX_LUM);
                 return ashfoxWaterSceneComposite(col, sceneBehind, alpha);
             }
 
