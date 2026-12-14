@@ -61,6 +61,7 @@ const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   HeightBin: 'HEIGHT_BIN',
   Chunk: 'CHUNK',
   Life: 'LIFE',
+  WeatherPreset: 'WEATHER_PRESET',
   AmbientPreset: 'AMBIENT_PRESET',
   AmbientEmitter: 'AMBIENT_EMITTER',
   Ambience: 'AMBIENCE',
@@ -127,11 +128,19 @@ const buildAmbientRules = (rules: AmbientRules): string => {
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */
+const worldWireSource = () =>
+  injectRequiredMarker(
+    readSdkCoreFile('godot', 'world_wire.gd'),
+    '\t# @ashfox:ambient-wire',
+    readSdkCoreFile('godot', 'ambient_wire.gd').trimEnd(),
+    'world_wire.gd',
+  );
+
 const buildMainGodotWire = (rules: AmbientRules): string =>
   injectRequiredMarker(
     injectRequiredMarker(
       extractMarkedSection(
-        readSdkCoreFile('godot', 'world_wire.gd'),
+        worldWireSource(),
         '# @ashfox:wire-start',
         '# @ashfox:wire-end',
         'world wire in world_wire.gd',

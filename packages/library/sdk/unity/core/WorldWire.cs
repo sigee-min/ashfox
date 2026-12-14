@@ -218,6 +218,19 @@ namespace Ashfox.Runtime
 
         private static bool IsTimeStage(object v) => v is string s && Array.IndexOf(TimeStages, s) >= 0;
 
+        private static string WeatherError(object value)
+        {
+            if (!(value is Dictionary<string, object> state) ||
+                !state.TryGetValue("weatherPresets", out object rows)) return null;
+            if (!(rows is List<object> list)) return "worldState.weatherPresets must be a list";
+            for (int i = 0; i < list.Count; i++)
+            {
+                string err = RecordError(list[i], WeatherPreset, "worldState.weatherPresets[" + i + "]", false);
+                if (err != null) return err;
+            }
+            return null;
+        }
+
         private static string StagesError(object v)
         {
             if (!(v is Dictionary<string, object> state)) return null;
@@ -251,6 +264,7 @@ namespace Ashfox.Runtime
             }
             m.TryGetValue("worldState", out object worldState);
             err = StagesError(worldState); if (err != null) return err;
+            err = WeatherError(worldState); if (err != null) return err;
             if (worldState is Dictionary<string, object> state && state.TryGetValue("life", out object life))
             {
                 err = RecordError(life, Life, "worldState.life", true);

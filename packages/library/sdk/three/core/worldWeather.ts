@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WEATHER_VOLUME, type WorldAmbientPreset } from '../../spec/ambient';
+import { WORLD_AMBIENT_TUNING, WEATHER_VOLUME, type WorldAmbientPreset } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WetnessController, WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
@@ -34,10 +34,6 @@ export interface AshfoxWorldWeatherRuntimeController extends AshfoxWorldWeatherC
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void;
 }
 
-const WEATHER_PERIOD_S = 3600;
-const SPLASH_SHARE = 0.2;
-const SPLASH_MAX_COUNT = 2048;
-const INTENSITY_EPS = 1e-4;
 const CALM_WIND: LifeGroundPoint = { x: 0.7, z: 0.3 };
 
 const DEFAULT_RAIN = Object.freeze({
@@ -214,8 +210,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     if (state?.life?.ambientPresets) {
       const presets = state.life.ambientPresets;
       for (const { precipKind, precipPreset } of state.weatherPresets) {
-        if (precipKind && precipKind !== 'none' && precipPreset)
-          this.effects[precipKind] = presets[precipPreset];
+        if (precipKind !== 'none' && precipPreset) this.effects[precipKind] = presets[precipPreset];
       }
       this.effects.splash = presets.splash;
     }
@@ -230,7 +225,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     });
     const [heightMin, heightSpan] = this.occlusion.getHeightRange();
     this.shared = {
-      time: new WorldFrameClock(WEATHER_PERIOD_S),
+      time: new WorldFrameClock(WORLD_AMBIENT_TUNING.weatherPeriodS),
       wind: { value: new THREE.Vector2(CALM_WIND.x, CALM_WIND.z) },
       volumeOrigin: {
         value: new THREE.Vector3(
@@ -261,7 +256,10 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     if (!this.tierSpec.weatherSplashes) this.hideLayer(this.splashLayer);
-    if (this.activeKind !== 'none' && this.activeIntensity > INTENSITY_EPS) {
+    if (
+      this.activeKind !== 'none' &&
+      this.activeIntensity > WORLD_AMBIENT_TUNING.intensityEpsilon
+    ) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }
   }
@@ -289,7 +287,10 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   ): void {
     if (this.disposed) return;
     this.resolvePrecipState(precipKindHint);
-    if (this.activeKind === 'none' || this.activeIntensity <= INTENSITY_EPS) {
+    if (
+      this.activeKind === 'none' ||
+      this.activeIntensity <= WORLD_AMBIENT_TUNING.intensityEpsilon
+    ) {
       this.hideLayers();
       return;
     }
@@ -344,14 +345,17 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private resolvePrecipState(hint: WorldPrecipKind | undefined): void {
     const rain = this.wetness.getState().rainIntensity;
     const snow = this.wetness.getSnowIntensity();
-    if (rain <= INTENSITY_EPS && snow <= INTENSITY_EPS) {
+    if (
+      rain <= WORLD_AMBIENT_TUNING.intensityEpsilon &&
+      snow <= WORLD_AMBIENT_TUNING.intensityEpsilon
+    ) {
       this.activeKind = 'none';
       this.activeIntensity = 0;
       return;
     }
     const useSnow =
-      (hint === 'snow' && snow > INTENSITY_EPS) ||
-      (!(hint === 'rain' && rain > INTENSITY_EPS) && snow > rain);
+      (hint === 'snow' && snow > WORLD_AMBIENT_TUNING.intensityEpsilon) ||
+      (!(hint === 'rain' && rain > WORLD_AMBIENT_TUNING.intensityEpsilon) && snow > rain);
     this.activeKind = useSnow ? 'snow' : 'rain';
     this.activeIntensity = useSnow ? snow : rain;
   }
@@ -430,7 +434,10 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     }
     const splashCount =
       kind === 'rain' && spec.weatherSplashes
-        ? Math.min(SPLASH_MAX_COUNT, Math.floor(total * SPLASH_SHARE))
+        ? Math.min(
+            WORLD_AMBIENT_TUNING.splashMaxCount,
+            Math.floor(total * WORLD_AMBIENT_TUNING.splashShare),
+          )
         : 0;
     const precipCount = Math.max(1, total - splashCount);
     this.ensureLayers(splashCount > 0);

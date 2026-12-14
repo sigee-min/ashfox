@@ -175,12 +175,13 @@
         {
             bool rain = _snowIntensity <= 0;
             float intensity = rain ? _wetRainIntensity : _snowIntensity;
-            if (intensity <= 0.0001f || !_precipitation.TryGetValue(rain ? "rain" : "snow", out var drops))
+            var tuning = AshfoxSdkTuning.WORLD_AMBIENT_TUNING;
+            if (intensity <= tuning.intensityEpsilon || !_precipitation.TryGetValue(rain ? "rain" : "snow", out var drops))
                 return 0;
             int count = Mathf.Clamp(Mathf.FloorToInt(_tier.weatherParticlesMax * intensity + 0.5f),
                 1, _tier.weatherParticlesMax);
             bool available = _precipitation.TryGetValue("splash", out var splash);
-            int splashes = rain && _tier.weatherSplashes && available ? Math.Min(2048, count / 5) : 0;
+            int splashes = rain && _tier.weatherSplashes && available ? Math.Min(tuning.splashMaxCount, Mathf.FloorToInt(count * tuning.splashShare)) : 0;
             view.Add(_tier, drops.bucket, drops.source, count - splashes);
             return view.Add(_tier, splash.bucket, splash.source, splashes);
         }

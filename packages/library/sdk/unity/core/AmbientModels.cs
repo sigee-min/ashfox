@@ -95,8 +95,12 @@
             stageMask = item.stageMask;
             weather = rule.weather;
             bool point = item.shape == "point";
+            var tuning = AshfoxSdkTuning.WORLD_AMBIENT_TUNING;
             if (point)
-                bounds = new Bounds(AshfoxGltfSpace.ToUnity(item.position), Vector3.one * (2 * item.radius));
+            {
+                float radius = item.radius > 0 ? item.radius : tuning.pointRadiusM;
+                bounds = new Bounds(AshfoxGltfSpace.ToUnity(item.position), Vector3.one * (2 * radius));
+            }
             else
             {
                 var a = AshfoxGltfSpace.ToUnity(item.min);
@@ -104,7 +108,13 @@
                 bounds = new Bounds((a + b) * 0.5f, Vector3.Max(a, b) - Vector3.Min(a, b));
             }
             var p = rule.preset;
-            count = Mathf.CeilToInt(Mathf.Min(point ? 256 : 512, p.spawnRate * p.lifetime * item.rateScale));
+            var span = bounds.size;
+            float area = Mathf.Max(1f, span.x) * Mathf.Max(1f, span.z);
+            float scale = point ? 1f : Mathf.Clamp(Mathf.Sqrt(area / tuning.volumeAreaM2),
+                tuning.volumeScaleMin, tuning.volumeScaleMax);
+            int cap = point ? tuning.pointParticleCap : tuning.volumeParticleCap;
+            float demand = p.spawnRate * p.lifetime * item.rateScale * scale;
+            count = Mathf.FloorToInt(Mathf.Clamp(demand, 1f, cap) + 0.5f);
             bucket = Bucket(p);
         }
 

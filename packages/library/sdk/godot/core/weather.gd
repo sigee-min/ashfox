@@ -16,7 +16,7 @@
 			if str(w.get("preset", "")) == preset:
 				active_weather = preset
 				var precip := clampf(float(w.get("precipIntensity", 1.0)), 0.0, 1.0)
-				var kind: String = w.get("precipKind", "snow" if preset == "snowstorm" else preset)
+				var kind: String = w.precipKind
 				_precip_kind = kind
 				_wet_target_rain = precip if kind == "rain" else 0.0
 				_snow_target = precip if kind == "snow" else 0.0

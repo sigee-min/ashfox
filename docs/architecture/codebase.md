@@ -357,7 +357,10 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   In `std/core/vfx/ambient`, `WeatherRules` binds `rain` and `snowstorm` to volume presets.
   Each compiled `worldState.weatherPresets` row uses `precipKind` for motion and `precipPreset`
   to select an entry in `worldState.life.ambientPresets` for appearance. Dry rows carry
-  `null`. Binding rain to `firefly` uses its tint while retaining rain streaks and splashes.
+  `null`. All manifest readers reject a weather row with missing or unknown `precipKind`.
+  Use `none`, `rain` or `snow`. The SDKs share emitter limits, volume scaling, clock periods
+  and splash budgets through `WORLD_AMBIENT_TUNING` in `packages/library/sdk/spec/ambient.ts`.
+  Binding rain to `firefly` uses its tint while retaining rain streaks and splashes.
   Rebuild the world and SDK together when changing these bindings.
   Call `worldLightFixtures.register('harbor_signal', 8)` through engine-core before compiling
   a profile with `buildUrbanNightLight` and generating SDKs. Each ID has one positive finite weight.

@@ -153,7 +153,6 @@ const PARTICLE_TARGET_ROWS = 512;
 const PARTICLE_MAX_EMITTERS_PER_ROW = 512;
 const PARTICLE_STAGE_FADE_S = 2.0;
 const PARTICLE_WIND_BLEND_S = 2.5;
-const PARTICLE_PERIOD_S = 6300;
 const PARTICLE_CALM_WIND: LifeGroundPoint = { x: 0.7, z: 0.3 };
 const PARTICLE_DAYLIGHT = [
   [0.95, 0.8, 0.72],
@@ -227,13 +226,21 @@ interface ParticleRuntimeScratch {
   cullValid: boolean;
 }
 
-function particleBaseCount(emitter: WorldAmbientEmitter, preset: WorldAmbientPreset): number {
+function particleBaseCount(
+  emitter: WorldAmbientEmitter,
+  preset: WorldAmbientPreset,
+  tuning: AmbientTuningSpec,
+): number {
   const raw = preset.spawnRate * preset.lifetime * emitter.rateScale;
-  if (emitter.shape === 'point') return Math.max(1, Math.min(256, Math.round(raw)));
+  if (emitter.shape === 'point')
+    return Math.max(1, Math.min(tuning.pointParticleCap, Math.round(raw)));
   const dx = Math.max(1, emitter.max[0] - emitter.min[0]);
   const dz = Math.max(1, emitter.max[2] - emitter.min[2]);
-  const volumeScale = Math.min(6, Math.max(1, Math.sqrt((dx * dz) / 64)));
-  return Math.max(1, Math.min(512, Math.round(raw * volumeScale)));
+  const volumeScale = Math.min(
+    tuning.volumeScaleMax,
+    Math.max(tuning.volumeScaleMin, Math.sqrt((dx * dz) / tuning.volumeAreaM2)),
+  );
+  return Math.max(1, Math.min(tuning.volumeParticleCap, Math.round(raw * volumeScale)));
 }
 
 function writeParticleEmitterRow(
@@ -242,11 +249,12 @@ function writeParticleEmitterRow(
   emitter: WorldAmbientEmitter,
   preset: WorldAmbientPreset,
   kinematics: AmbientEngineKinematics,
+  tuning: AmbientTuningSpec,
   colorScratch: THREE.Color,
 ): void {
   const base = row * PARTICLE_TEX_COLS * 4;
   const shapeCode = AMBIENT_EMITTER_SHAPES.indexOf(emitter.shape);
-  const radius = emitter.radius ?? 0.22;
+  const radius = emitter.radius ?? tuning.pointRadiusM;
   const isPoint = emitter.shape === 'point';
   data[base + 0] = isPoint ? emitter.position[0] : emitter.min[0];
   data[base + 1] = isPoint ? emitter.position[1] : emitter.min[1];
@@ -319,7 +327,7 @@ function buildPackedAmbientEmitter(
   const dispMaxY = Math.max(0, vy0, vy1) * d1 + Math.max(0, preset.buoyancy * d2);
   const curlPad = 4 * Math.max(0, preset.curlStrength) * Math.min(1, safeLife * 0.85);
   const isPoint = emitter.shape === 'point';
-  const radius = emitter.radius ?? 0.22;
+  const radius = emitter.radius ?? tuning.pointRadiusM;
   const radiusBoost = isPoint ? Math.min(1.8, Math.max(1.0, radius / 0.5)) : 1.0;
   const spritePad = 1.45 * Math.max(preset.sizeStart, preset.sizeEnd, 0) * radiusBoost * 1.2;
   const padXZ = horizSpread + curlPad;
@@ -337,7 +345,7 @@ function buildPackedAmbientEmitter(
       shapeCode: 0,
       weatherGate: AMBIENT_PRESET_RULES[emitter.preset].weather,
       stageMask: emitter.stageMask,
-      baseCount: particleBaseCount(emitter, preset),
+      baseCount: particleBaseCount(emitter, preset, tuning),
       distMinX: x,
       distMinY: y,
       distMinZ: z,
@@ -364,7 +372,7 @@ function buildPackedAmbientEmitter(
     shapeCode: emitter.shape === 'box' ? 1 : 2,
     weatherGate: AMBIENT_PRESET_RULES[emitter.preset].weather,
     stageMask: emitter.stageMask,
-    baseCount: particleBaseCount(emitter, preset),
+    baseCount: particleBaseCount(emitter, preset, tuning),
     distMinX: minX,
     distMinY: minY,
     distMinZ: minZ,
@@ -884,7 +892,7 @@ export function createWorldParticlesController(
   emitterTex.flipY = false;
 
   const uniforms: ParticleSharedUniforms = {
-    time: new WorldFrameClock(PARTICLE_PERIOD_S),
+    time: new WorldFrameClock(tuning.particlePeriodS),
     stage: { value: new THREE.Vector4(0, 1, 0, 0) },
     wind: {
       value: new THREE.Vector2(PARTICLE_CALM_WIND.x, PARTICLE_CALM_WIND.z),
@@ -925,7 +933,7 @@ export function createWorldParticlesController(
     const item = buildPackedAmbientEmitter(i, bIdx, em, preset, kinematics, tuning);
     packed.push(item);
     bucketSpecs[bIdx]!.maxPossible += item.baseCount;
-    writeParticleEmitterRow(texData, i, em, preset, kinematics, colorScratch);
+    writeParticleEmitterRow(texData, i, em, preset, kinematics, tuning, colorScratch);
   }
   emitterTex.needsUpdate = true;
 

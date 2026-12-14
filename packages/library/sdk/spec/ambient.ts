@@ -140,6 +140,17 @@ export interface AmbientTuningSpec {
   readonly distanceFadeEndM: number;
   /** Hard cap on `WorldAmbientEmitter` entries assigned to any single world chunk. */
   readonly maxEmittersPerChunk: number;
+  readonly pointRadiusM: number;
+  readonly volumeAreaM2: number;
+  readonly volumeScaleMin: number;
+  readonly volumeScaleMax: number;
+  readonly pointParticleCap: number;
+  readonly volumeParticleCap: number;
+  readonly particlePeriodS: number;
+  readonly weatherPeriodS: number;
+  readonly intensityEpsilon: number;
+  readonly splashShare: number;
+  readonly splashMaxCount: number;
 }
 
 export const WORLD_AMBIENT_TUNING: AmbientTuningSpec = Object.freeze({
@@ -150,6 +161,17 @@ export const WORLD_AMBIENT_TUNING: AmbientTuningSpec = Object.freeze({
   distanceFadeStartM: 48,
   distanceFadeEndM: 96,
   maxEmittersPerChunk: 32,
+  pointRadiusM: 0.22,
+  volumeAreaM2: 64,
+  volumeScaleMin: 1,
+  volumeScaleMax: 6,
+  pointParticleCap: 256,
+  volumeParticleCap: 512,
+  particlePeriodS: 6300,
+  weatherPeriodS: 3600,
+  intensityEpsilon: 0.0001,
+  splashShare: 0.2,
+  splashMaxCount: 2048,
 });
 
 /** Tier-invariant scattering controls for the reduced-resolution volume. */

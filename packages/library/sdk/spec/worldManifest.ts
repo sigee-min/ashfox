@@ -12,6 +12,7 @@
  * any resource is fetched. Consumers type other sections checked as containers here.
  */
 
+import { WORLD_PRECIP_KINDS } from './wetness.ts';
 import { isWorldTimeStage } from './timeStages.ts';
 import { worldLifeModels } from './lifeModels.ts';
 import type { AmbientPresetId, AmbientRadiusPreset } from './ambient.ts';
@@ -21,7 +22,13 @@ import { checkWorldAmbience } from './ambienceWire.ts';
 import { readResolvedCamera, type ResolvedCamera } from './camera.ts';
 import type { ResolvedLook } from './look.ts';
 import { checkWorldAtmosphere, readLookHex } from './lookWire.ts';
-import { isWireRecord, wireOptional, wireRequired, type WireTable } from './wire.ts';
+import {
+  isWireRecord,
+  wireRecordError,
+  wireOptional,
+  wireRequired,
+  type WireTable,
+} from './wire.ts';
 import { checkWireRecord, failWorldWire } from './worldWire.ts';
 import { checkWorldWater, type ResolvedWater } from './waterWire.ts';
 
@@ -336,6 +343,25 @@ const checkWorldChunks = (chunks: readonly unknown[], perAxis: number): void => 
   });
 };
 
+export const WORLD_WEATHER_PRESET_WIRE = {
+  precipKind: wireRequired('enum', WORLD_PRECIP_KINDS),
+} as const satisfies WireTable;
+
+function checkWorldWeather(state: unknown): void {
+  if (!isWireRecord(state) || !('weatherPresets' in state)) return;
+  if (!Array.isArray(state.weatherPresets))
+    throw new TypeError('World manifest: worldState.weatherPresets must be a list');
+  state.weatherPresets.forEach((row: unknown, index: number) => {
+    const error = wireRecordError(
+      row,
+      WORLD_WEATHER_PRESET_WIRE,
+      `worldState.weatherPresets[${index}]`,
+      false,
+    );
+    if (error) throw new TypeError(`World manifest: ${error}`);
+  });
+}
+
 const checkWorldStages = (state: unknown): void => {
   if (!isWireRecord(state)) return;
   if ('urbanStageLighting' in state && typeof state.urbanStageLighting !== 'boolean')
@@ -436,6 +462,7 @@ function assertWorldManifest(value: unknown): asserts value is WorldManifestWire
   checkWorldGrid(doc);
   checkWorldCameraRecords(doc);
   checkWorldStages(doc.worldState);
+  checkWorldWeather(doc.worldState);
   checkWorldAtmosphere(doc.atmosphere);
   checkWorldWater(doc.water);
   checkWorldAmbience(doc.ambience);
