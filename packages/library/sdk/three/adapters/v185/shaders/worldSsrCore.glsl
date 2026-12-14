@@ -6,6 +6,15 @@ float ashfoxSsrReceiverWeight(float roughness, float upFacing) {
 }
 
 // @section math
+vec3 ashfoxSsrViewRay(vec3 p, float projectionW) {
+  if (projectionW > 0.5) { return vec3(0.0, 0.0, -1.0); }
+  return normalize(p);
+}
+
+vec3 ashfoxSsrOrigin(vec3 p, vec3 n) {
+  return p + n * max(0.015, -p.z * 0.0005);
+}
+
 float ashfoxSsrFresnel(float cosine) {
   float f = 1.0 - clamp(cosine, 0.0, 1.0);
   return 0.04 + 0.96 * f * f * f * f * f;

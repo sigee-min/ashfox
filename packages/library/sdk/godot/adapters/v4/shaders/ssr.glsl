@@ -90,6 +90,15 @@ float ashfoxSsrReceiverWeight(float roughness, float upFacing) {
 }
 
 // @section math
+vec3 ashfoxSsrViewRay(vec3 p, float projectionW) {
+  if (projectionW > 0.5) { return vec3(0.0, 0.0, -1.0); }
+  return normalize(p);
+}
+
+vec3 ashfoxSsrOrigin(vec3 p, vec3 n) {
+  return p + n * max(0.015, -p.z * 0.0005);
+}
+
 float ashfoxSsrFresnel(float cosine) {
   float f = 1.0 - clamp(cosine, 0.0, 1.0);
   return 0.04 + 0.96 * f * f * f * f * f;
@@ -180,9 +189,9 @@ void tracePixel(ivec2 pixel) {
   vec3 p = viewPoint(vec3(uv, z));
   vec3 color = vec3(0.0);
   if (surface.w > 0.0 && z < 1.0) {
-    vec3 v = normalize(p);
+    vec3 v = ashfoxSsrViewRay(p, params.projection[3][3]);
     vec3 n = surface.xyz;
-    vec4 hit = traceRay(p + n * max(0.015, -p.z * 0.0005), reflect(v, n),
+    vec4 hit = traceRay(ashfoxSsrOrigin(p, n), reflect(v, n),
       vec2(imageSize(scene)), params.top, params.iterations, params.refine);
     // The water surface already carries the sky contribution on a miss.
     color = hit.rgb * hit.a * ashfoxSsrFresnel(dot(-v, n));

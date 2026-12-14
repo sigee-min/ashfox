@@ -23,35 +23,56 @@ class SsrPlan:
 		sizes.append(trace)
 		sizes.append(size)
 
-	func _columns(projection: Projection) -> PackedFloat32Array:
-		var values: PackedFloat32Array = PackedFloat32Array()
-		for col in [projection.x, projection.y, projection.z, projection.w]:
-			values.append_array(PackedFloat32Array([col.x, col.y, col.z, col.w]))
-		return values
+	const STAGE_OFFSET := 80
+
+	static func set_stage(params: PackedByteArray, stage: int) -> void:
+		params.encode_s32(STAGE_OFFSET, stage)
+
+	func _write_row(bytes: PackedByteArray, offset: int, row: Vector3, w: float) -> void:
+		bytes.encode_float(offset, row.x)
+		bytes.encode_float(offset + 4, row.y)
+		bytes.encode_float(offset + 8, row.z)
+		bytes.encode_float(offset + 12, w)
+
+	func _columns(projection: Projection, size: int) -> PackedByteArray:
+		var bytes := PackedByteArray()
+		bytes.resize(size)
+		for axis in range(4):
+			var col: Vector4 = projection[axis]
+			for component in range(4):
+				bytes.encode_float(axis * 16 + component * 4, col[component])
+		return bytes
 
 	func inverse_projection(projection: Projection) -> PackedByteArray:
-		return _columns(projection.inverse()).to_byte_array()
+		return _columns(projection.inverse(), 64)
 
 	func parameters(projection: Projection, up: Vector3) -> PackedByteArray:
-		var values := _columns(projection)
-		values.append_array(PackedFloat32Array([up.x, up.y, up.z, 0]))
-		var bytes: PackedByteArray = values.to_byte_array()
-		bytes.append_array(PackedInt32Array([0, top, iterations, refine]).to_byte_array())
+		var bytes := _columns(projection, STAGE_OFFSET + 16)
+		_write_row(bytes, 64, up, 0.0)
+		set_stage(bytes, 0)
+		bytes.encode_s32(STAGE_OFFSET + 4, top)
+		bytes.encode_s32(STAGE_OFFSET + 8, iterations)
+		bytes.encode_s32(STAGE_OFFSET + 12, refine)
 		return bytes
 
 	# Match the 128-byte Camera block for each eye, including the translated view.
 	func receiver_camera(projection: Projection, camera: Transform3D, clock: Vector3) -> PackedByteArray:
 		var view: Transform3D = camera.affine_inverse()
 		var rows: Basis = view.basis.transposed()
-		var values := _columns(projection)
+		var bytes := _columns(projection, 128)
 		for axis in range(3):
-			var row: Vector3 = rows[axis]
-			values.append_array(PackedFloat32Array([row.x, row.y, row.z, view.origin[axis]]))
-		values.append_array(PackedFloat32Array([clock.x, clock.y, clock.z, 0.0]))
-		return values.to_byte_array()
+			_write_row(bytes, 64 + axis * 16, rows[axis], view.origin[axis])
+		_write_row(bytes, 112, clock, 0.0)
+		return bytes
 
 # Immutable snapshots cross the render thread. Only changed geometry needs uploading.
 class WaterSurface:
+	const OPENINGS := 12
+	const ZONES_XZ := OPENINGS + 4 * ASHFOX_SUB_MAX_OPENINGS
+	const ZONES_Y := ZONES_XZ + 4 * ASHFOX_SUB_MAX_ZONES
+	const DATA := ZONES_Y + 4 * ASHFOX_SUB_MAX_ZONES
+	const STRIDE := 16
+
 	var geometry: PackedByteArray
 	var count: int
 	var ripple: Texture2D
@@ -64,58 +85,91 @@ class WaterSurface:
 		material = sm
 		mesh = source.mesh
 		var arrays: Array = mesh.surface_get_arrays(surface)
-		for slot in [Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_NORMAL]:
+		if arrays.size() < Mesh.ARRAY_MAX:
+			return
+		for slot in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_NORMAL]:
 			if arrays[slot] == null:
 				return
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		count = indices.size() if not indices.is_empty() else vertices.size()
-		if sm.get_shader_parameter("uHasRippleMap") == 1.0:
+		if _water_float("uHasRippleMap", 0.0) > 0.5:
 			ripple = sm.get_shader_parameter("ripple_map") as Texture2D
-		var values: PackedFloat32Array = PackedFloat32Array([
-			_water_float("flow_speed", ASHFOX_WATER_FLOW_SPEED), _water_float("wave_height", ASHFOX_WATER_WAVE_HEIGHT),
-			_water_float("uChoppiness", ASHFOX_WATER_CHOPPINESS), _water_float("toksvig_m", ASHFOX_WATER_TOKSVIG_DIST_M),
-			_water_float("ggx_roughness", ASHFOX_WATER_ROUGHNESS),
-			float(ripple != null), count, count + 16 * vertices.size()
-		])
-		_append_sky(values)
+		var values := PackedFloat32Array()
+		values.resize(DATA + count + (STRIDE + 1) * vertices.size())
+		values[0] = _water_float("flow_speed", ASHFOX_WATER_FLOW_SPEED)
+		values[1] = _water_float("wave_height", ASHFOX_WATER_WAVE_HEIGHT)
+		values[2] = _water_float("uChoppiness", ASHFOX_WATER_CHOPPINESS)
+		values[3] = _water_float("toksvig_m", ASHFOX_WATER_TOKSVIG_DIST_M)
+		values[4] = _water_float("ggx_roughness", ASHFOX_WATER_ROUGHNESS)
+		values[5] = float(ripple != null)
+		values[6] = count
+		values[7] = count + STRIDE * vertices.size()
+		_write_sky(values)
 		for i in range(count):
-			values.append(indices[i] if not indices.is_empty() else i)
-		_append_vertices(values, arrays, vertices)
+			values[DATA + i] = indices[i] if not indices.is_empty() else i
+		_write_vertices(values, arrays, vertices)
 		geometry = values.to_byte_array()
 
 	func _water_float(uniform_name: String, fallback: float) -> float:
 		var value: Variant = material.get_shader_parameter(uniform_name)
-		return float(value) if value != null else fallback
+		if typeof(value) != TYPE_FLOAT and typeof(value) != TYPE_INT:
+			return fallback
+		return float(value) if is_finite(value) else fallback
 
-	func _append_sky(values: PackedFloat32Array) -> void:
-		var openings: Variant = material.get_shader_parameter("sub_opening_count")
-		var zones: Variant = material.get_shader_parameter("sub_zone_count")
-		var oc: int = int(openings) if openings != null else 0
-		var zc: int = int(zones) if zones != null else 0
-		values.append_array(PackedFloat32Array([oc, zc, 0.0, 0.0]))
-		_append_bounds(values, "sub_openings", oc, 32)
-		_append_bounds(values, "sub_zones_xz", zc, 16)
-		_append_bounds(values, "sub_zones_y", zc, 16)
+	func _bound_count(bounds: Variant, requested: int, capacity: int) -> int:
+		if not (bounds is Array or bounds is PackedVector4Array):
+			return 0
+		var used := clampi(requested, 0, mini(capacity, bounds.size()))
+		for i in range(used):
+			if not (bounds[i] is Vector4):
+				return i
+		return used
 
-	func _append_bounds(values: PackedFloat32Array, uniform_name: String, count_used: int, capacity: int) -> void:
-		var bounds: Variant = material.get_shader_parameter(uniform_name)
-		for i in range(count_used):
+	func _write_sky(values: PackedFloat32Array) -> void:
+		var openings: Variant = material.get_shader_parameter("sub_openings")
+		var xz: Variant = material.get_shader_parameter("sub_zones_xz")
+		var y: Variant = material.get_shader_parameter("sub_zones_y")
+		var oc := _bound_count(openings, int(_water_float("sub_opening_count", 0.0)), ASHFOX_SUB_MAX_OPENINGS)
+		var zc := _bound_count(xz, int(_water_float("sub_zone_count", 0.0)), ASHFOX_SUB_MAX_ZONES)
+		zc = _bound_count(y, zc, ASHFOX_SUB_MAX_ZONES)
+		for i in range(10, DATA):
+			values[i] = 0.0
+		values[8] = oc
+		values[9] = zc
+		_write_bounds(values, OPENINGS, openings, oc)
+		_write_bounds(values, ZONES_XZ, xz, zc)
+		_write_bounds(values, ZONES_Y, y, zc)
+
+	func _write_bounds(values: PackedFloat32Array, offset: int, bounds: Variant, used: int) -> void:
+		for i in range(used):
 			var item: Vector4 = bounds[i]
-			values.append_array(PackedFloat32Array([item.x, item.y, item.z, item.w]))
-		values.resize(values.size() + 4 * (capacity - count_used))
+			for k in range(4):
+				values[offset + i * 4 + k] = item[k]
 
-	func _append_vertices(values: PackedFloat32Array, arrays: Array, vertices: PackedVector3Array) -> void:
+	func _write_vertices(values: PackedFloat32Array, arrays: Array, vertices: PackedVector3Array) -> void:
 		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 		var waves: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
 		var motion: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM2]
+		var uvs: Variant = arrays[Mesh.ARRAY_TEX_UV]
+		var exposure: Variant = arrays[Mesh.ARRAY_CUSTOM0]
 		var basis: Basis = transform.basis.inverse().transposed()
+		var start := DATA + count
+		var sky := start + STRIDE * vertices.size()
 		for i in range(vertices.size()):
 			var pos: Vector3 = transform * vertices[i]
 			var n: Vector3 = (basis * normals[i]).normalized()
-			var uv: Vector2 = arrays[Mesh.ARRAY_TEX_UV][i] if arrays[Mesh.ARRAY_TEX_UV] != null else Vector2.ZERO
-			values.append_array(PackedFloat32Array([pos.x, pos.y, pos.z, uv.x, n.x, n.y, n.z, uv.y]))
-			values.append_array(waves.slice(i * 4, i * 4 + 4))
-			values.append_array(motion.slice(i * 4, i * 4 + 4))
-		for i in range(vertices.size()):
-			values.append(arrays[Mesh.ARRAY_CUSTOM0][i] if arrays[Mesh.ARRAY_CUSTOM0] != null else -1.0)
+			var uv: Vector2 = uvs[i] if uvs != null else Vector2.ZERO
+			var offset := start + STRIDE * i
+			values[offset] = pos.x
+			values[offset + 1] = pos.y
+			values[offset + 2] = pos.z
+			values[offset + 3] = uv.x
+			values[offset + 4] = n.x
+			values[offset + 5] = n.y
+			values[offset + 6] = n.z
+			values[offset + 7] = uv.y
+			for k in range(4):
+				values[offset + 8 + k] = waves[i * 4 + k]
+				values[offset + 12 + k] = motion[i * 4 + k]
+			values[sky + i] = exposure[i] if exposure != null else -1.0

@@ -1,4 +1,5 @@
 #version 450
+// @ashfox:tuning
 layout(push_constant, std430) uniform Camera {
   mat4 projection;
   mat3x4 viewRows;
@@ -8,9 +9,9 @@ layout(set = 0, binding = 0, std430) readonly buffer Surface {
   vec4 optics;
   vec4 material;
   vec4 sky;
-  vec4 openings[32];
-  vec4 zonesXZ[16];
-  vec4 zonesY[16];
+  vec4 openings[ASHFOX_SUB_MAX_OPENINGS];
+  vec4 zonesXZ[ASHFOX_SUB_MAX_ZONES];
+  vec4 zonesY[ASHFOX_SUB_MAX_ZONES];
   float data[];
 } body;
 #define water_time camera.clockRain.x
@@ -22,7 +23,6 @@ layout(set = 0, binding = 0, std430) readonly buffer Surface {
 #define toksvig_m body.optics.w
 #define ggx_roughness body.material.x
 #define uHasRippleMap body.material.y
-// @ashfox:tuning
 #ifdef VERTEX_STAGE
 #define IO out
 #else
@@ -80,9 +80,9 @@ bool visibleWater(float z, float sceneZ, float slope) {
   return abs(z - sceneZ) <= 0.5 * slope + 0.00000012;
 }
 
-vec4 waterReceiver(vec3 normal, vec3 viewPosition, float roughness) {
+vec4 waterReceiver(vec3 normal, vec3 viewRay, float roughness) {
   // Overwrite the opaque receiver even when viewing the water from below.
-  if (dot(normal, viewPosition) >= 0.0) {
+  if (dot(normal, viewRay) >= 0.0) {
     roughness = 1.0;
   }
   return vec4(normal * 0.5 + 0.5, roughness * (127.0 / 255.0));
@@ -95,6 +95,7 @@ void main() {
   float dist = length(eye);
   // @ashfox:surface
   vec3 normal = normalize(vec4(N, 0.0) * camera.viewRows);
-  imageStore(receivers, pixel, waterReceiver(normal, eye, ggx_roughness));
+  vec3 viewRay = camera.projection[3][3] == 1.0 ? vec3(0.0, 0.0, -1.0) : eye;
+  imageStore(receivers, pixel, waterReceiver(normal, viewRay, ggx_roughness));
 }
 #endif

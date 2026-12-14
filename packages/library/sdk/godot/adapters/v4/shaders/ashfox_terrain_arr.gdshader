@@ -33,10 +33,10 @@ uniform float uAshfoxSurfaceWetness = 0.0;
 uniform float uAshfoxPuddleCoverage = 0.0;
 uniform float uAshfoxRippleTime = 0.0;
 uniform float sub_opening_count = 0.0;
-uniform vec4 sub_openings[32];
+uniform vec4 sub_openings[ASHFOX_SUB_MAX_OPENINGS];
 uniform float sub_zone_count = 0.0;
-uniform vec4 sub_zones_xz[16];
-uniform vec4 sub_zones_y[16];
+uniform vec4 sub_zones_xz[ASHFOX_SUB_MAX_ZONES];
+uniform vec4 sub_zones_y[ASHFOX_SUB_MAX_ZONES];
 
 varying float v_sky_access;
 varying float v_sky_exposure;
@@ -54,7 +54,7 @@ float ashfox_compute_sub_sky_access(vec3 wp) {
 		return 1.0;
 	}
 	bool inside = false;
-	for (int zi = 0; zi < 16; zi++) {
+	for (int zi = 0; zi < ASHFOX_SUB_MAX_ZONES; zi++) {
 		if (float(zi) >= sub_zone_count) {
 			break;
 		}
@@ -69,7 +69,7 @@ float ashfox_compute_sub_sky_access(vec3 wp) {
 		return 1.0;
 	}
 	float min_d = 1e6;
-	for (int oi = 0; oi < 32; oi++) {
+	for (int oi = 0; oi < ASHFOX_SUB_MAX_OPENINGS; oi++) {
 		if (float(oi) >= sub_opening_count) {
 			break;
 		}

@@ -118,6 +118,29 @@ interface Statement {
   readonly member?: string;
 }
 
+const isCall = (line: string): boolean =>
+  /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_index_bounds|_ambient_streams|_prepare_bucket|_upload_ambient|mesh\.set_instance_custom_data)\(/.test(
+    line,
+  ) ||
+  /^(?:_column_pixels\.(?:set_pixel|blit_rect)|_column_changes\.clear|_columns\.update|_(?:read|pack|refresh)_columns)\(/.test(
+    line,
+  ) ||
+  /^(?:_segment|_nearest|_index_sources|_visit|_score|AmbienceMath\.offer|choices\.insert)\(/.test(
+    line,
+  ) ||
+  line === 'views.clear()' ||
+  line.startsWith('push_error(') ||
+  /^(?:_lock\.(?:lock|unlock)|_render_view)\(/.test(line) ||
+  line.startsWith('_insert_rank(') ||
+  line.startsWith('order(') ||
+  /^(?:player\.(?:play|stop)|stream\.set_meta|_(?:release|select|start|prune|transition)|erase)\(/.test(
+    line,
+  ) ||
+  /^(?:(?:bytes|params)\.encode_(?:float|s32)|set_stage|_write_(?:row|sky|bounds|vertices))\(/.test(
+    line,
+  ) ||
+  /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line);
+
 const gdStatement = (line: string): Statement => {
   const method =
     /^(?:static )?func (\w+)\((.*)\) -> (?:bool|String|PackedByteArray|int|void|float|Array|Dictionary|Vector2|Vector2i|Vector3|Color):$/.exec(
@@ -149,27 +172,7 @@ const gdStatement = (line: string): Statement => {
   if (line === 'break' || line === 'return') return { js: line };
   if (/^while .+:$/.test(line))
     return { js: `while (${gdExpression(line.slice(6, -1))}) {`, close: '}' };
-  if (
-    /^(?:regex\.compile|_pack_ambient|image\.set_pixel|gd_append|_index_bounds|_ambient_streams|_prepare_bucket|_upload_ambient|mesh\.set_instance_custom_data)\(/.test(
-      line,
-    ) ||
-    /^(?:_column_pixels\.(?:set_pixel|blit_rect)|_column_changes\.clear|_columns\.update|_(?:read|pack|refresh)_columns)\(/.test(
-      line,
-    ) ||
-    /^(?:_segment|_nearest|_index_sources|_visit|_score|AmbienceMath\.offer|choices\.insert)\(/.test(
-      line,
-    ) ||
-    line === 'views.clear()' ||
-    line.startsWith('push_error(') ||
-    /^(?:_lock\.(?:lock|unlock)|_render_view)\(/.test(line) ||
-    line.startsWith('_insert_rank(') ||
-    line.startsWith('order(') ||
-    /^(?:player\.(?:play|stop)|stream\.set_meta|_(?:release|select|start|prune|transition)|erase)\(/.test(
-      line,
-    ) ||
-    /^\w+\.(?:resize|fill|sort_custom|splice|pop)\(/.test(line)
-  )
-    return { js: gdExpression(line) };
+  if (isCall(line)) return { js: gdExpression(line) };
   if (line === 'continue') return { js: line };
   if (/^\w+(?:\[\w+\])?\.append\(.+\)$/.test(line)) return { js: gdExpression(line) };
   throw new Error(`Unsupported GDScript statement: ${line}`);
