@@ -25,7 +25,7 @@ vec4 ashfoxWeatherResponse(vec4 d, uvec4 kinds, float cavity, int surfaceId) {
   int id = ids[surfaceId];
   float sky = vAshfoxFace.w;
   if (id == ASHFOX_GRIME_ID) return response[id] * max(cavity, 1.0 - smoothstep(0.0, ASHFOX_GRIME_SKY, sky));
-  if (id == ASHFOX_UNWEATHERED_ID || vAshfoxFace.z < 2.0) return vec4(0.0);
+  if (id == ASHFOX_UNWEATHERED_ID || vAshfoxFace.z < 1.5) return vec4(0.0);
   float ground = ashfoxNearest(d, kinds, ASHFOX_GROUND);
   float contact = id == ASHFOX_DUST_ID ? ground : min(ground, ashfoxNearest(d, kinds, ASHFOX_WATER));
   if (contact >= ASHFOX_HEIGHTS[id]) return vec4(0.0);

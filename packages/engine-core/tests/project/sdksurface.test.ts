@@ -257,6 +257,9 @@ for (const [tier, variation, fade] of [
       const define = '#define ASHFOX_' + flag + ' ' + Number(tier !== 'mobile');
       assert.ok(frag.includes(define) && patched.vertexShader.includes(define));
     }
+    // Perspective interpolation can round a constant face state below its integer value.
+    assert.ok(frag.includes('bool hasFace = vAshfoxFace.z >= 0.5;'));
+    assert.ok(frag.includes('vAshfoxFace.z < 1.5) return vec4(0.0);'));
     const mainBody = frag.slice(frag.indexOf('void main()'));
     assert.ok(frag.includes(`#define ASHFOX_SURFACE_VARIATION ${Number(spec.surfaceVariation)}`));
     assert.ok(

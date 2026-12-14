@@ -224,7 +224,7 @@ int ashfoxLayerIdx = min(int(ashfoxArrLayer), ASHFOX_SURFACE_LAYER_CAPACITY - 1)
 vec4 ashfoxLayerMeta = uAshfoxSurfaceLayers[ashfoxLayerIdx];
 #if ASHFOX_FACE_DATA
 vec4 edgeDist = max(vec4(0.0), vec4(vAshfoxTerrainUv, vAshfoxFace.xy - vAshfoxTerrainUv).xzyw);
-bool hasFace = vAshfoxFace.z > 0.0;
+bool hasFace = vAshfoxFace.z >= 0.5;
 uvec4 edgeKinds = hasFace ? vAshfoxKinds : uvec4(ASHFOX_CONTINUE);
 bool nearEdge = any(lessThan(edgeDist, vec4(ASHFOX_EDGE_WIDTH)));
 float ashfoxCavity = nearEdge ? ashfoxEdgeBand(ashfoxNearest(edgeDist, edgeKinds, ASHFOX_CONCAVE), ASHFOX_BORDER_WIDTH) : 0.0;
