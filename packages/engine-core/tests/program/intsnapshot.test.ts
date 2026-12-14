@@ -50,7 +50,9 @@ const PLACE_AT: Readonly<Record<number, string>> = {
   270: '(1b, 0b, 17b)',
 };
 /** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
-const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
+const rotatedHouse = (
+  rotate: number,
+): string => `ashfox 1 structure house { import "std/asset/furniture/lighting" as lights;
   import "std/asset/furniture/nightstand" as side; import "std/asset/furniture/storage" as cupboards; import "std/asset/furniture/beds" as beds; import "std/asset/furniture/rug" as carpet;
   seed = 9; size = (19b, 14b, 19b);
   palette {
@@ -65,7 +67,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
           partition a { style = screen; axis = x; at = 6; from = 2; to = 13; doorway_at = 4; doorway_width = 2; }
           partition b { style = fusuma; axis = x; at = 10; from = 2; to = 13; doorway_at = 10; doorway_width = 2; }
           dining_set feast { at = (5, 1, 8); size = (2, 1); seats = 4; }
-          pendant lamp { on = center; } story scifi_diagnostics { on = feast; }
+          place lamp { asset = lights.Pendant; } story scifi_diagnostics { on = feast; }
         }
       }
       facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
@@ -74,7 +76,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
     }
     floor u { y = 5b; height = 5b;
       room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } place bed { asset = beds.SingleBed; facing = north; against = wall; } place lamp_table { asset = side; against = wall; facing = west; } place wardrobe { asset = cupboards.Wardrobe; facing = south; against = wall; } place rug { asset = carpet; } chandelier lamp { on = center; rotation_deg = 90; } }
+        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } place bed { asset = beds.SingleBed; facing = north; against = wall; } place lamp_table { asset = side; against = wall; facing = west; } place wardrobe { asset = cupboards.Wardrobe; facing = south; against = wall; } place rug { asset = carpet; } place lamp { asset = lights.Chandelier; rotation_deg = 90; } }
       }
     }
     staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }
@@ -174,21 +176,24 @@ const testRotatedHouseAgreement = (): void => {
     for (const room of interiors) {
       const hooks = room.playable_meta.hooks.filter((hook) => hook.kind === 'toggle_light');
       const emitters = room.ir.boxes.filter((box) => box.layer === 'emissive');
-      const ids = new Set(emitters.map((box) => `${room.room_id}:${box.id}`));
+      const ids = new Set([
+        ...(room.anchors ?? []).filter((a) => a.schema === 'std.toggle_light').map((a) => a.id),
+        ...emitters.map((box) => room.room_id + ':' + box.id),
+      ]);
       const hookIds = hooks.map((hook) => hook.light_id);
       assert.deepEqual(hookIds, [...ids]);
       const runtimeIds = [...lights.keys()].filter((id) => id.startsWith(`${room.room_id}:`));
       assert.deepEqual(runtimeIds, hookIds);
       const lampIds = hookIds.filter((id) => id.startsWith(`${room.room_id}:lamp:`));
-      assert.equal(lampIds.length, room === hall ? 1 : 4);
+      assert.deepEqual(lampIds, [room.room_id + ':lamp:glow']);
       const story = emitters.filter((box) => box.semantic_tag === 'story:scifi_diagnostics');
       assert.equal(story.length, room === hall ? 5 : 0);
     }
-    const globe = hall.ir.boxes.find((box) => box.id === 'lamp:globe:3')!;
-    const lamp = lights.get('hall:lamp:globe:3')!;
+    const globe = hall.anchors!.find((a) => a.id === 'hall:lamp:glow')!;
+    const lamp = lights.get(globe.id)!;
     const offset = structureFrameOffset(product.grid);
-    const anchor = globe.from_16.map((from, i) => (from + globe.to_16[i]!) / 32 + offset[i]!);
-    assert.deepEqual([lamp.position, lamp.color], [anchor, globe.color_tint]);
+    const anchor = globe.position.map((v, i) => v + offset[i]!);
+    assert.deepEqual([lamp.position, lamp.color], [anchor, globe.props.color]);
     assert.deepEqual(
       exportStructureNbt(compileInline(rotatedHouse(rotate))),
       exportStructureNbt(product),
@@ -453,17 +458,25 @@ const testRoomFixtureIndex = (): void => {
 const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   const unit = parseStructureSource(rotatedHouse(0), FILE);
   const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), rel);
+  const profile = compileInline(rotatedHouse(0)).grid.interiors![0]!.input.props!.find(
+    (p) => p.id === 'lamp',
+  )!.profile!;
   const op = {
     op: 'interior',
     room: 'r',
     volumes: [],
     groups: [],
-    props: [{ id: 'lamp', kind: 'pendant', on: 'center' }],
+    props: [{ id: 'lamp', kind: 'place', model: 'lamp' }],
     draperies: [],
     stories: [],
   } as const;
   const compile = () => {
-    const state = createEvalState(std, FILE, units, rel);
+    const state = createEvalState(
+      { ...std, profiles: new Map([[FILE + '#lamp', profile]]) },
+      FILE,
+      units,
+      rel,
+    );
     const plank = 'minecraft:oak_planks';
     state.states.push(cell(plank));
     state.stateToIdx.set(plank, 1);
@@ -487,7 +500,7 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
   assert.deepEqual(second!.nbt_lowering, first!.nbt_lowering);
   const ids = (room: typeof first) =>
     room!.playable_meta.hooks.flatMap((h) => (h.kind === 'toggle_light' ? [h.light_id] : []));
-  assert.ok(ids(first).includes('r:lamp:globe:3'));
+  assert.ok(ids(first).includes('r:lamp:glow'));
   assert.deepEqual(
     ids(second),
     ids(first).map((id) => id.replace(/^r:/u, 'r_1:')),

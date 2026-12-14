@@ -23,7 +23,7 @@ export const sha256 = (data: Uint8Array | string): string =>
 
 const structureSource = (id: string, w: number, d: number, stone: string): string =>
   `ashfox 1
-structure ${id} {
+structure ${id} { import "std/asset/furniture/pendant" as hanging;
   size = (${w}b, 5b, ${d}b);
   data_version = 3955;
   palette {
@@ -36,7 +36,7 @@ structure ${id} {
     room main {
       from = (1b, 1b); size = (${w - 2}b, ${d - 2}b); kind = living;
       floor = stone; wall = stone; frame = timber; ceiling = timber;
-      interior { pendant diffuse { on = center; drop = 0.75; } }
+      interior { place diffuse { asset = hanging; } }
     }
     facade main.south {
       window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = stone; }

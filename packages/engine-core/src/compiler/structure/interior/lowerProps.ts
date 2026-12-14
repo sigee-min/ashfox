@@ -16,7 +16,6 @@ import {
   type InteriorPropKind,
   type InteriorPropSpec,
   type LoweredInteriorProp,
-  type MountSurface,
 } from './contract';
 import { DEFAULT_PROP_SIZE, resolveAnchor, type ZoneFootprint } from './zoneRect';
 
@@ -56,14 +55,6 @@ const anchorPos = (
   return [x, yB, z];
 };
 
-const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
-  if (ast.mount_on) return ast.mount_on;
-  if (ast.kind === 'chandelier' || ast.kind === 'pendant') {
-    return 'ceiling';
-  }
-  return 'floor';
-};
-
 /** Resolves authored or kind-default XZ dimensions for an interior prop AST. */
 export const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
   ast.size ?? (ast.length ? [ast.length, 1] : (DEFAULT_PROP_SIZE[ast.kind] ?? [1, 1]));
@@ -84,15 +75,12 @@ export const convertPropAst = (
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
   const { facing_explicit = ast.facing !== undefined, at_explicit = ast.at !== undefined } = ast;
-  const mountOn = inferMountSurface(ast);
-  const defaultDrop = ast.kind === 'chandelier' ? 1.0 : 0.75;
-  const dropB = ast.drop ?? defaultDrop;
-  const floorY = mountOn === 'ceiling' ? room.to[1] - dropB : yB;
+  const mountOn = ast.mount_on ?? 'floor';
   return {
     id: ast.id,
     origin: ast,
     ...(ast.kind === 'place' ? {} : { kind: ast.kind as InteriorPropKind }),
-    at: ast.at ?? anchorPos(room, on, facingSize(size, facing), floorY, zone),
+    at: ast.at ?? anchorPos(room, on, facingSize(size, facing), yB, zone),
     size,
     facing,
     facing_explicit,
@@ -106,7 +94,6 @@ export const convertPropAst = (
       ['auto_join', ast.auto_join],
       ['rotation_deg', ast.rotation_deg],
       ['organic_jitter', ast.organic_jitter],
-      ['drop_b', mountOn === 'ceiling' ? (ast.at ? ast.drop : dropB) : undefined],
       ['query', ast.query],
       ['scatter', ast.scatter],
       ['model', ast.model],

@@ -177,7 +177,6 @@ export interface InteriorPropAst {
   readonly against?: 'wall';
   readonly scatter?: { readonly on: string; readonly count: number };
   readonly query?: import('../program/syntax/tagQuery').TagQuery;
-  readonly drop?: number;
   readonly on?: InteriorAnchor;
 }
 

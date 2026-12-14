@@ -42,12 +42,14 @@ structure hall {
   }
   floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
 }`;
-  if (left.includes('asset = ledge;'))
+  if (left.includes('asset = '))
     return compileFurnishedRoom(
       'hall',
       src.replace(
         'structure hall {',
-        'structure hall { import "std/asset/furniture/wall_shelf" as ledge;',
+        left.includes('lights.')
+          ? 'structure hall { import "std/asset/furniture/lighting" as lights;'
+          : 'structure hall { import "std/asset/furniture/wall_shelf" as ledge;',
       ),
     );
   const unit = parseStructureSource(src, 'hall.ashfox');
@@ -203,8 +205,8 @@ const testPartNamesAndGlassDoNotExemptFurniture = (): void => {
 const testSupportedAndExemptFixturesPass = (): void => {
   const cases = [
     'table t { on = center; size = (3, 2); } story tavern_meal { on = t; }',
-    'pendant p { on = center; }',
-    'chandelier c { on = center; }',
+    'place p { asset = lights.Pendant; }',
+    'place c { asset = lights.Chandelier; }',
     'place s { asset = ledge; at = (5, 3, 2); facing = south; }',
     'alcove a { kind = cryo_pod; wall = east; width = 3; height = 3; y_offset = 1b; }',
     'mezzanine m { on = north; depth = 3; railing = timber; support_pillars = false; table t { } }',

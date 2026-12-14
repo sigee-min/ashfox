@@ -120,7 +120,7 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
     testSurfaceCatalog,
     clearDoor.grid,
     clearDoor.lighting,
-    {},
+    clearDoor.customModels,
     { cutawayY: 4 },
   );
   assert.ok(maxMeshY(cutaway) <= 4.0001, `cutaway trim exceeded maxY=4: ${maxMeshY(cutaway)}`);
@@ -128,7 +128,7 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
     testSurfaceCatalog,
     clearDoor.grid,
     clearDoor.lighting,
-    {},
+    clearDoor.customModels,
   );
   assert.equal(rebuilt.trimCount, clearDoor.bakedMesh.trimCount);
 };

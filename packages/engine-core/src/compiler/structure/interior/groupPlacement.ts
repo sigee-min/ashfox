@@ -1,4 +1,3 @@
-import { resolveCeilingDrop } from './propBody';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import { cloneOccupied, type StructuralOccupancy } from './occupancy';
 import { isLowMount, propGridConflict } from './occupancyQuery';
@@ -211,8 +210,7 @@ export const planPropPlacements = (
   for (const prop of placementOrder) {
     if (specs.has(prop)) continue;
     const group = prop.group_id ? groups.get(prop.group_id) : undefined;
-    const sources = group ?? [prop];
-    const batch = sources.map((spec) => resolveCeilingDrop(spec, structure.bounds.ceilY));
+    const batch = group ?? [prop];
     const conflict = findAuthoredCollision(batch, structure);
     if (conflict) return conflict;
     const outcome = findPlacements(batch, search);
@@ -220,8 +218,8 @@ export const planPropPlacements = (
     outcome.poses.forEach((pose, index) => {
       const undo: ReservationUndo = [];
       reserveProp(propReservations(pose, search), search, undo);
-      withdrawals.set(sources[index]!, undo);
-      specs.set(sources[index]!, pose);
+      withdrawals.set(batch[index]!, undo);
+      specs.set(batch[index]!, pose);
     });
   }
   commitFacings(specs, withdrawals, search);

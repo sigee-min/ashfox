@@ -30,7 +30,7 @@ const floor = (i: number, width: number, depth: number, height = 4) => `
        place records {asset=storage.Cabinet; against=wall; facing=south;}
        place goods {asset=storage.Shelving; against=wall; facing=west;}
        counter desk { on = west; }
-       pendant light { on = center; drop = 0.8; }
+       place light { asset = hanging; }
      }
    }
    facade unit_${i}.south {
@@ -54,6 +54,7 @@ export const skylineSource = (name: keyof typeof skyline) => {
   const [count, role] = skyline[name];
   return `ashfox 1
  structure ${name} {
+ import "std/asset/furniture/pendant" as hanging;
  import "std/asset/furniture/storage" as storage;
  traits { tags = [${role}]; } size = (12b, ${count * 5}b, 12b);
  ${palette}
@@ -67,6 +68,7 @@ const blocks = new Map(
     const path = 'structures/blocks/' + id + '.ashfox';
     const source = `ashfox 1
  structure ${id} {
+ import "std/asset/furniture/pendant" as hanging;
  import "std/asset/furniture/storage" as storage;
  size = (${width}b, ${height}b, ${depth}b);
  params { offset = 2; }

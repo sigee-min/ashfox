@@ -42,7 +42,6 @@ const propFields = blockSchema(
     'rotation_deg',
     'organic_jitter',
     'mount_on',
-    'drop',
     'on',
   ],
 );
@@ -129,8 +128,6 @@ export const PROP_KINDS = new Set<string>([
   'chair',
   'fireplace',
   'counter',
-  'chandelier',
-  'pendant',
   'cooking_stove',
   'bench',
 ]);
@@ -258,7 +255,6 @@ const readPropMetaAttrs = (
   const out: {
     style_override?: InteriorArchKind;
     mount_on?: MountSurface;
-    drop?: number;
     on?: InteriorAnchor;
   } = {};
   if (attrs.style) {
@@ -283,7 +279,6 @@ const readPropMetaAttrs = (
       failAst,
     );
   }
-  if (attrs.drop) out.drop = asNum(file, span, attrs.drop, 'drop');
   if (attrs.on) out.on = asAnchor(file, span, attrs.on);
   return out;
 };

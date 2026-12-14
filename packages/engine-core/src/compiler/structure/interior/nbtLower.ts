@@ -1,3 +1,4 @@
+import type { Vec3 } from '../../../model/identity';
 import { resolveGridState, type BlockDescriptor } from '../tiles/blocks';
 import type { BlockCatalog } from '../tiles/catalog';
 import { defaultBlock } from '../tiles/catalog';
@@ -154,23 +155,23 @@ const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
 };
 
 const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): void => {
+  if (!inBounds(c, lx, ly, lz) || ly < 1 || ly >= c.h - 1) return;
+  for (let y = ly; y < c.h - 1; y++) {
+    const index = idxOf(c, lx, y, lz);
+    if (c.cells[index] !== AIR_STATE || c.protectedClear[index]) return;
+  }
   const lightState: BlockState = isHangingState(c, c.pal.light)
     ? c.pal.light
     : { ...defaultBlock(c.blocks, 'pendant_light'), properties: { hanging: 'true' } };
   setCell(c, lx, ly, lz, lightState);
   for (let cy = ly + 1; cy < c.h - 1; cy += 1) {
-    if (inBounds(c, lx, cy, lz) && c.cells[idxOf(c, lx, cy, lz)] === AIR_STATE) {
-      setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
-    }
+    setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
   }
 };
 
 const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void => {
   for (const box of subVoxelIR.boxes) {
-    if (
-      !box.lightSource ||
-      (box.fixture && !['suspended', 'mounted', 'detail', 'story'].includes(box.fixture))
-    )
+    if (!box.lightSource || (box.fixture && !['mounted', 'detail', 'story'].includes(box.fixture)))
       continue;
     const lx =
       Math.floor((box.from_16[0] + box.to_16[0]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[0];
@@ -178,11 +179,7 @@ const lowerSubVoxelBoxes = (c: LowerCtx, subVoxelIR: InteriorSubVoxelIR): void =
     const lz =
       Math.floor((box.from_16[2] + box.to_16[2]) / (2 * SUBVOXEL_UNITS_PER_BLOCK)) - c.off[2];
     if (ly < 1 || ly >= c.h - 1) continue;
-    if (box.fixture === 'suspended') {
-      lowerCeilingFixture(c, lx, ly, lz);
-    } else {
-      setCell(c, lx, ly, lz, c.pal.light);
-    }
+    setCell(c, lx, ly, lz, c.pal.light);
   }
 };
 
@@ -202,6 +199,7 @@ export const lowerInteriorToVanillaNbt = (
   blocks: BlockCatalog,
   room: InteriorRoomInput,
   subVoxelIR?: InteriorSubVoxelIR,
+  hangingLights: readonly Vec3[] = [],
 ): VanillaNbtLoweringIR => {
   const [w, h, d] = [
     Math.max(3, room.bounds_to[0] - room.bounds_from[0] + 1),
@@ -232,6 +230,14 @@ export const lowerInteriorToVanillaNbt = (
   applyOpeningsAndClearance(ctx);
   applyVolumes(ctx, room);
   if (subVoxelIR) lowerSubVoxelBoxes(ctx, subVoxelIR);
+  for (const [x, y, z] of hangingLights) {
+    lowerCeilingFixture(
+      ctx,
+      Math.floor(x) - ctx.off[0],
+      Math.floor(y) - ctx.off[1],
+      Math.floor(z) - ctx.off[2],
+    );
+  }
   while (runFloatingPrunePass(ctx)) continue;
   const min_headroom_b = computeMinHeadroom(ctx);
   const blocked_opening_count = countBlockedProtected(ctx);

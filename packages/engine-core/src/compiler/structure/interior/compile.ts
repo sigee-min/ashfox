@@ -421,7 +421,12 @@ const finalizeInteriorRoom = (
     ctx.sunShaftConfig.enabled === false
       ? []
       : generateInteriorSunShafts(roomInput, ctx.sunShaftConfig);
-  const nbtLowering = lowerInteriorToVanillaNbt(state.catalog.blocks, solved.resolved_room, ir);
+  const nbtLowering = lowerInteriorToVanillaNbt(
+    state.catalog.blocks,
+    solved.resolved_room,
+    ir,
+    solved.hangingLights,
+  );
   const playableMeta = emitPlayableInteriorMeta(
     solved.resolved_room,
     ir,

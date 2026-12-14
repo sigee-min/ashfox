@@ -1,3 +1,4 @@
+import { compileOne } from '../support/trimfixture';
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
 import { literal } from '../support/blocks';
@@ -18,11 +19,6 @@ import { testStructureSource } from '../support/structuresource';
 
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;
-
-const compileOne = (src: string, file = 'test.ashfox') => {
-  const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
-};
 
 const testStairBoxesNoDegenerateAndWatertight = (): void => {
   const shapes = ['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right'] as const;
@@ -62,7 +58,7 @@ const makeIntersectingRoofsSource = (reverseOrder: boolean): string => {
   const roofA = `roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; }`;
   const roofB = `roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; dormer { wall = south; offset = 0b; width = 3b; height = 3b; window = glass; } }`;
   return `ashfox 1
-structure l_wing {
+structure l_wing { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
   palette {
     wall = "minecraft:white_terracotta";
@@ -75,8 +71,8 @@ structure l_wing {
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
-    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
+    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
     facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
@@ -129,7 +125,7 @@ const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
 
 const testHipOuterCornersRemainIntact = (): void => {
   const src = `ashfox 1
-structure hip_hut {
+structure hip_hut { import "std/asset/furniture/pendant" as hanging;
   size = (13b, 12b, 13b);
   palette {
     wall = "minecraft:stone_bricks";
@@ -140,7 +136,7 @@ structure hip_hut {
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
   roof { on = hall; style = hip; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; under_eave = true; }
@@ -157,7 +153,7 @@ structure hip_hut {
 
 const testTrimDoesNotPolluteValley = (): void => {
   const src = `ashfox 1
-structure contrasting_trim {
+structure contrasting_trim { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
   palette {
     wall = "minecraft:white_terracotta";
@@ -171,8 +167,8 @@ structure contrasting_trim {
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
-    room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
+    room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     facade hall.south { arch { at = 3b; width = 2b; height = 3b; } }
     facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
     facade hall.west { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
@@ -211,7 +207,7 @@ structure narrow_dormer {
   assert.ok(narrow.grid.voxels.some((v) => v > 0));
 
   const quartzSrc = `ashfox 1
-structure quartz_valleys {
+structure quartz_valleys { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
   palette {
     wall = "minecraft:quartz_block";
@@ -224,8 +220,8 @@ structure quartz_valleys {
   }
   floor f0 {
     y = 0b; height = 5b;
-    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
-    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } pendant room_lamp { on = center; drop = 0.75; } } }
+    room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
+    room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
   }

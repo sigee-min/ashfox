@@ -9,7 +9,7 @@ import {
   type StyleMaterials,
 } from './propsGeo';
 import { buildBenchBoxes, buildCookingStoveBoxes, buildFireplaceBoxes } from './propsCraft';
-import { buildCeilingLightBoxes, buildChairGeometry } from './propsUnits';
+import { buildChairGeometry } from './propsUnits';
 import { buildPewGeometry, buildSofaGeometry } from './propsSofa';
 interface JoinRule {
   readonly group: string;
@@ -33,7 +33,6 @@ interface PropGeometryVariant {
 
 interface PropDefinition {
   readonly variant: (style: StyleDnaArch) => PropGeometryVariant;
-  readonly fixture?: 'suspended';
   readonly fixedDepthB?: number;
 }
 
@@ -81,12 +80,6 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
   },
   chair: geometryProp((c) => buildChairGeometry(c.mat)),
   fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
-  pendant: prop((c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b), 12, {
-    fixture: 'suspended',
-  }),
-  chandelier: prop((c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b), 16, {
-    fixture: 'suspended',
-  }),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
   bench: geometryProp((c) => topSurface(buildBenchBoxes(c.w16, c.mat))),
 };

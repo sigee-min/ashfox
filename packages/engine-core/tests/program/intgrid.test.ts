@@ -8,7 +8,7 @@ import {
   type CompiledModel,
   type StructureSourceUnit,
 } from '../../src/index';
-import { validAssetWorkspace } from './asset/fixture';
+import { VALID_ASSET_SOURCE, validAssetWorkspace } from './asset/fixture';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { isStandCell } from '../../src/compiler/structure/meta/blockPhysics';
 import { StructureInputError } from '../../src/project/structure/contract';
@@ -29,13 +29,15 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   );
 
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
-  const library = props.includes('asset = ledge;')
-    ? 'import "std/asset/furniture/wall_shelf" as ledge;'
-    : props.includes('kit.ToolRack')
-      ? 'import "std/asset/furniture/workshop" as kit;'
-      : props.includes('asset = mat;')
-        ? 'import "std/asset/furniture/rug" as mat;'
-        : '';
+  const library = props.includes('asset = hanging;')
+    ? ' import "std/asset/furniture/pendant" as hanging;'
+    : props.includes('asset = ledge;')
+      ? 'import "std/asset/furniture/wall_shelf" as ledge;'
+      : props.includes('kit.ToolRack')
+        ? 'import "std/asset/furniture/workshop" as kit;'
+        : props.includes('asset = mat;')
+          ? 'import "std/asset/furniture/rug" as mat;'
+          : '';
   const source = `ashfox 1 structure grid {
     ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
@@ -147,14 +149,14 @@ const testMountsAndElevatedSupport = (): void => {
   );
   const ceilingHole = 'carve { from = (7b, 6b, 7b); to = (7b, 6b, 7b); }';
   assert.throws(
-    () => compile('pendant lamp { at = (7, 5.25, 7); drop = 0.75; }', 'rect', ceilingHole),
+    () => compile('place lamp { asset = hanging; at = (7, 4.875, 7); }', 'rect', ceilingHole),
     /Room hall prop lamp conflicts with real grid/,
   );
   assert.throws(
-    () => compile('pendant lamp { at = (7, 3, 7); drop = 0.75; }'),
+    () => compile('place lamp { asset = hanging; at = (7, 3, 7); }'),
     /Room hall prop lamp conflicts with real grid/,
   );
-  const pendant = compile('pendant lamp { on = center; drop = 0.75; }', 'rect', ceilingHole);
+  const pendant = compile('place lamp { asset = hanging; }', 'rect', ceilingHole);
   const light = pendant.grid.interiors![0]!.playable_meta.hooks.find(
     (h) => h.kind === 'toggle_light' && h.id.includes('lamp'),
   );
@@ -232,8 +234,8 @@ const mountCell = (
 };
 
 const testMountedBodyOccupancy = (): void => {
-  const pendants = compile('pendant first { on = center; } pendant second { on = center; }').grid
-    .interiors![0]!;
+  const pendants = compile('place first { asset = hanging; } place second { asset = hanging; }')
+    .grid.interiors![0]!;
   assert.notDeepEqual(mountCell(pendants, 'first'), mountCell(pendants, 'second'));
   const walls = compile(`
     place lower { asset = kit.ToolRack; at = (2, 2, 7); facing = east; }
@@ -272,12 +274,17 @@ const testWallContact = (): void => {
 };
 
 const testCustomCeilingFixture = (): void => {
-  const model = compileAssetWorkspaceEntry(validAssetWorkspace(), {
-    packageName: 'wolf',
-    entryName: 'wolf',
-  });
-  assert.ok(model.ok);
   for (const drop of [1, 2]) {
+    const model = compileAssetWorkspaceEntry(
+      validAssetWorkspace(
+        VALID_ASSET_SOURCE.replace('4u, 4u, 4u', '4u, ' + 16 * drop + 'u, 4u').replaceAll(
+          '8px',
+          16 * drop + 4 + 'px',
+        ),
+      ),
+      { packageName: 'wolf', entryName: 'wolf' },
+    );
+    assert.ok(model.ok);
     const product = compile(
       `place custom { asset = fixture; at = (7, ${6 - drop}, 7); }`,
       'rect',

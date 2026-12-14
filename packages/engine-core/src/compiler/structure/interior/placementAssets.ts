@@ -280,7 +280,7 @@ const placeModel = (
   const mount_on =
     profile.mount === 'wall' || profile.mount === 'ceiling' ? profile.mount : spec.mount_on;
   const at =
-    mount_on === 'ceiling' && spec.drop_b === undefined && !spec.at_explicit
+    mount_on === 'ceiling' && !spec.at_explicit
       ? ([spec.at[0], ceiling - (max[1] - min[1]), spec.at[2]] as const)
       : spec.at;
   return { ...spec, at, profile, size, ...(mount_on ? { mount_on } : {}) };

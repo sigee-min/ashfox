@@ -39,6 +39,7 @@ interface SolvedRoomLayout {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly window_panes: readonly TranslucentWindowPane[];
   readonly circulation: CirculationSnapshot;
+  readonly hangingLights: readonly import('../../../model/identity').Vec3[];
   readonly anchors: readonly import('../../../hooks/contract').CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
@@ -185,7 +186,7 @@ export const solveInteriorLayout = (
   }));
   const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
   const custom_mounts = scatterOnSupports(room, resolvedSpecs, compiledProps.custom_mounts, source);
-  const anchors = mountAnchors(room, custom_mounts);
+  const { anchors, hangingLights } = mountAnchors(room, custom_mounts);
   const hooks: PlayableInteriorHook[] = [
     ...compiledProps.hooks,
     ...anchors.flatMap(interactionForAnchor),
@@ -208,6 +209,7 @@ export const solveInteriorLayout = (
     window_panes,
     custom_mounts,
     anchors,
+    hangingLights,
     hooks,
     circulation,
     placed_props,

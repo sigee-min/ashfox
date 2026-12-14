@@ -1,9 +1,9 @@
+import { compileOne } from '../support/trimfixture';
 import { literal } from '../support/blocks';
 import { cell } from '../support/blocks';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testSurfaceCatalog } from '../support/look';
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -13,13 +13,7 @@ import {
   emitRoofEavesAndBargeboards,
   type TrimCtx,
 } from '../../src/compiler/structure/trim/trimEaves';
-import {
-  buildStructureBakedMesh,
-  compileStructureUnits,
-  exportStructureGltfResolved,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
+import { buildStructureBakedMesh, exportStructureGltfResolved } from '../../src/index';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { tileSemantics } from '../../src/compiler/structure/tiles/tileSemantics';
 
@@ -33,13 +27,6 @@ import { testStructureSource } from '../support/structuresource';
 
 import { assertMixedRidges } from '../support/crown';
 const validator = require('gltf-validator');
-
-const relPosix = (_owner: string, spec: string): string => spec;
-
-const compileOne = (src: string, file = 'test.ashfox') => {
-  const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
-};
 
 const testTrimProfilesAcrossGenres = (): void => {
   const med = resolveTrimProfile('medieval');
@@ -110,7 +97,7 @@ const makeGenreRoomSource = (
   door: string,
   extraArch = '',
 ): string => `ashfox 1
-structure ${id} {
+structure ${id} { import "std/asset/furniture/pendant" as hanging;
   density = 2;
   seed = 17;
   size = (11b, 9b, 11b);
@@ -127,7 +114,7 @@ structure ${id} {
       plinth = wall; floor = floor; wall = wall; ceiling = wall;
       interior {
         dna { arch = ${arch}; }
-        pendant room_lamp { on = center; drop = 0.75; }
+        place room_lamp { asset = hanging; }
         ${extraArch}
       }
     }
@@ -239,7 +226,7 @@ const testDnaTrimEmissionInCompiledStructures = (): void => {
     testSurfaceCatalog,
     modern.grid,
     modern.lighting,
-    {},
+    modern.customModels,
     {
       trimTile: 'polished_andesite',
     },
@@ -286,7 +273,7 @@ const makeRoofTestSource = (
   style: 'flat_parapet' | 'cantilever' | 'armored_bulkhead',
   omitStair = false,
 ): string => `ashfox 1
-structure ${id} {
+structure ${id} { import "std/asset/furniture/pendant" as hanging;
   density = 2;
   seed = 33;
   size = (13b, 12b, 13b);
@@ -304,7 +291,7 @@ structure ${id} {
     room hall {
       from = (2b, 2b); size = (9b, 9b); kind = lab;
       plinth = rib; floor = deck; wall = wall; frame = rib; ceiling = rib;
-      interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } pendant room_lamp { on = center; drop = 0.75; } }
+      interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } place room_lamp { asset = hanging; } }
     }
     facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
     facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }

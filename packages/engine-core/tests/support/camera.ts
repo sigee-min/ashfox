@@ -104,8 +104,12 @@ export const countResolvers = <T>(run: () => T, expected: number): T => {
   }
 };
 
-export const compileFurnishedRoom = (name: string, source: string) => {
-  const result = compileEntries([{ name, folder: 'structures', source }], loadStdLibsCached());
+export const compileFurnishedRoom = (
+  name: string,
+  source: string,
+  libraries = loadStdLibsCached(),
+) => {
+  const result = compileEntries([{ name, folder: 'structures', source }], libraries);
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
   return result.products.find((p) => p.kind === 'structure')!.structure;
 };

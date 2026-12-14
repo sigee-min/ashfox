@@ -89,16 +89,7 @@ export interface InteriorArchitectureSpec {
 }
 
 export type InteriorPropKind =
-  | 'table'
-  | 'sofa'
-  | 'dining_set'
-  | 'chair'
-  | 'fireplace'
-  | 'counter'
-  | 'pendant'
-  | 'chandelier'
-  | 'cooking_stove'
-  | 'bench';
+  'table' | 'sofa' | 'dining_set' | 'chair' | 'fireplace' | 'counter' | 'cooking_stove' | 'bench';
 
 export interface PlayableCollider {
   readonly from: Vec3;
@@ -124,7 +115,6 @@ export interface InteriorPropSpec {
   readonly rotation_deg?: number;
   readonly organic_jitter?: number;
   readonly mount_on?: MountSurface;
-  readonly drop_b?: number;
   readonly asset_alias?: string;
   readonly model?: string;
   readonly scatter?: InteriorPropAst['scatter'];
@@ -256,7 +246,6 @@ export interface SubVoxelBoxIR {
     | 'trim'
     | 'overhead'
     | 'mounted'
-    | 'suspended'
     | 'curtain'
     | 'fabric'
     | 'pane'

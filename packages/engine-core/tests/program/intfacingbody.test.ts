@@ -72,7 +72,6 @@ const testMountedBodyCollisionDuringFacing = (): void => {
     mount_on: 'ceiling',
     at: [1, y, 3],
     size: [1, 1],
-    drop_b: dropB,
     facing: 'south',
     facing_explicit: true,
   });
@@ -155,7 +154,7 @@ const testCeilingAttachment = (): void => {
   assert.equal(mount.mount_on, 'ceiling');
   assert.equal(mount.at_16[1] + 16, room.bounds_to[1] * 16);
   assert.throws(
-    () => solveRoom(makeRoom([{ ...rack, drop_b: 0.75 }])),
+    () => solveRoom(makeRoom([{ ...rack, profile: { ...boxProfile(2, 0.75), mount: 'ceiling' } }])),
     /no free supported placement/,
   );
 };

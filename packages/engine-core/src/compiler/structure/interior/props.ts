@@ -217,10 +217,7 @@ const buildPlacedProp = (
   seed: number,
   joins: JoinEdges,
 ) => {
-  const { definition, style, variant, poseSizeB, localSizeB } = resolvePropGeometry(
-    spec,
-    styleDna.furn,
-  );
+  const { style, variant, poseSizeB, localSizeB } = resolvePropGeometry(spec, styleDna.furn);
   const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
   const [wB, dB] = poseSizeB;
   const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
@@ -257,7 +254,7 @@ const buildPlacedProp = (
     facing: effectivePropFacing(spec),
     rotation_y_deg: resolved.rotationYDeg,
   };
-  return { definition, mat, draft, organic, w16, d16, resolved, surface_pose };
+  return { mat, draft, organic, w16, d16, resolved, surface_pose };
 };
 
 /** Resolves the canonical compiled surface pose (height, geometry pivot, effective facing, yaw). */
@@ -299,7 +296,7 @@ export const compileInteriorProp = (
       surface_y_16: surface_pose.surface_y_16,
     };
   }
-  const { definition, mat, draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
+  const { mat, draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
     spec,
     styleDna,
     seed,
@@ -317,17 +314,7 @@ export const compileInteriorProp = (
       spec.zone_id,
     ),
     ...buildOrganicDetailBoxes(spec, resolved.origin16, w16, mat, organic, seed),
-  ].map((b) =>
-    definition.fixture
-      ? {
-          ...b,
-          fixture: definition.fixture,
-          collides: true,
-          contactShade: b.contact_ao !== undefined,
-          semantic_tag: spec.kind,
-        }
-      : b,
-  );
+  ];
   const hooks = [
     ...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, draft.surfaceY16),
   ];

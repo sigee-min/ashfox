@@ -1,3 +1,4 @@
+import { hangingEmissions } from '../../../../../library/sdk/language/interior';
 import { STATION_HOOK } from './contract';
 import type { CompiledAnchor } from '../../../hooks/contract';
 import { facingToNormal, transformAnchor, transformPoint } from '../../../hooks/transform';
@@ -52,11 +53,25 @@ const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: strin
 
 export const mountAnchors = (room: InteriorRoomInput, mounts: readonly CustomPropMount[]) => {
   const profiles = new Map(room.props?.map((s) => [s.id, s.profile]));
-  return mounts.flatMap(
-    (mount) =>
-      profiles.get(mount.id)?.sockets.map((socket) => mountAnchor(socket, mount, room.room_id)) ??
-      [],
-  );
+  const anchors: CompiledAnchor[] = [];
+  const hangingLights: Vec3[] = [];
+  for (const mount of mounts) {
+    const profile = profiles.get(mount.id);
+    if (!profile) continue;
+    const hanging = profile.mount === 'ceiling' && profile.activities.includes('illuminate');
+    for (const socket of profile.sockets) {
+      const anchor = mountAnchor(socket, mount, room.room_id);
+      anchors.push(anchor);
+      if (
+        hanging &&
+        socket.schema === 'std.toggle_light' &&
+        (socket.props.emission === hangingEmissions.lantern ||
+          socket.props.emission === hangingEmissions.soul)
+      )
+        hangingLights.push(anchor.position);
+    }
+  }
+  return { anchors, hangingLights };
 };
 
 export const interactionForAnchor = ({

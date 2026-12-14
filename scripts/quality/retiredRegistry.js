@@ -8,6 +8,8 @@ const GLOBAL_LEGACY_TOKENS = Object.freeze([
   'buildSwivelChair',
   'buildStoolGeometry',
   'buildCushionGeometry',
+  'resolveCeilingDrop',
+  'buildCeilingLightBoxes',
   'buildWoodpileBoxes',
   'buildNightstandBoxes',
   'tableStyleDims',

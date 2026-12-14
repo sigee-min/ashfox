@@ -1,5 +1,6 @@
+export const hangingEmissions = { lantern: 'lantern', soul: 'soul_lantern' } as const;
 export const interiorKinds = {
-  emission: ['lantern', 'torch', 'hearth', 'soul_lantern', 'emissive_prop'],
+  emission: [hangingEmissions.lantern, 'torch', 'hearth', hangingEmissions.soul, 'emissive_prop'],
   alcove: ['fireplace', 'altar', 'display', 'bunk', 'cryo_pod', 'shrine', 'tokonoma'],
   railing: ['none', 'timber', 'iron', 'glass', 'shoji', 'cable'],
   truss: ['a_frame', 'king_post', 'steel_web'],

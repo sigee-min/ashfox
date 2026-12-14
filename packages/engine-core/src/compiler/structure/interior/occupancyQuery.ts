@@ -134,10 +134,7 @@ const hasPropSupport = (
   if (spec.mount_on === 'wall') return true; // Backing is checked once for the complete footprint.
   if (spec.mount_on === 'ceiling') {
     const body = structure.propBodySpan(spec);
-    // A fixture's drop specifies its attachment point and
-    // is independent of the measured body.
-    const attachmentY = spec.drop_b !== undefined ? spec.at[1] + spec.drop_b : body.y1;
-    if (Math.abs(attachmentY - structure.bounds.ceilY) > 1e-8) return false;
+    if (Math.abs(body.y1 - structure.bounds.ceilY) > 1e-8) return false;
     return (
       structure.solidAt(cx, structure.bounds.ceilY, cz).some((box) => box.from[1] === 0) ||
       structure.ceilingSupports.has(packCellKey(cx, cz))

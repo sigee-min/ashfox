@@ -1,3 +1,5 @@
+import { compileFurnishedRoom } from '../support/camera';
+import { loadStdLibsCached } from '../support/stdlibs';
 import { cell } from '../support/blocks';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -154,7 +156,7 @@ for (const size of [
 }
 
 const fixture = (shape: 'rect' | 'octagon'): string => `ashfox 1
-structure sparse_nbt {
+structure sparse_nbt { import "std/asset/furniture/pendant" as hanging;
   size = (28b, 10b, 18b);
   palette {
     oak = "minecraft:oak_planks";
@@ -169,7 +171,7 @@ structure sparse_nbt {
       interior {
         dna { arch = rustic; }
         platform stage { from = (6, 6); size = (2, 2); height = 0.25b; }
-        pendant lamp { on = center; drop = 1.5; }
+        place lamp { asset = hanging; }
       }
     }
     room side {
@@ -192,14 +194,15 @@ const wireDigests = {
 };
 
 for (const shape of ['rect', 'octagon'] as const) {
-  const path = `sparse_${shape}.ashfox`;
-  const unit = parseStructureSource(fixture(shape), path);
-  const { grid } = evaluateStructure(
-    testStructureCatalog,
-    path,
-    new Map([[path, unit]]),
-    (_from, spec) => spec,
+  const libs = new Map(loadStdLibsCached());
+  const key = 'std/asset/furniture/pendant';
+  libs.set(
+    key,
+    libs
+      .get(key)!
+      .replace('8u, 2u); surface = skin.worn_steel1', '14u, 2u); surface = skin.worn_steel1'),
   );
+  const { grid } = compileFurnishedRoom('sparse_nbt', fixture(shape), libs);
   const nbt = checkedEncode(9, wireDigests[shape], grid);
   const decoded = decodeStructureNbt(nbt);
   const byPos = new Map(
