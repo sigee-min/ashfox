@@ -1,3 +1,4 @@
+import { WEATHER_GRID } from '../../spec/ambient';
 import * as THREE from 'three';
 
 /** Samples the highest occluder Y at world `(wx, wz)` (roof, bridge, canopy, or ground). */
@@ -13,10 +14,10 @@ export interface WeatherOcclusionStats {
   readonly updates: number;
 }
 
-export const WEATHER_OCCLUSION_RES = 64;
-export const WEATHER_OCCLUSION_SPAN_M = 32;
+export const WEATHER_OCCLUSION_RES = WEATHER_GRID.resolution;
+export const WEATHER_OCCLUSION_SPAN_M = WEATHER_GRID.span;
 export const WEATHER_OCCLUSION_CELL_M = WEATHER_OCCLUSION_SPAN_M / WEATHER_OCCLUSION_RES;
-const MAX_SPLASH_SLOPE_M = 0.75;
+const MAX_SPLASH_SLOPE_M = WEATHER_GRID.maxSplashSlope;
 const HEIGHT_MIN_DEFAULT = -32;
 const HEIGHT_MAX_DEFAULT = 160;
 const OCCLUDER_MARGIN_M = 0.05;

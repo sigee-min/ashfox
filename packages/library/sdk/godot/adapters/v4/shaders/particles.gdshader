@@ -120,28 +120,87 @@ vec4 ashfoxParticleColor(
 // @ashfox:generated-end particles
 
 uniform sampler2D emitters : filter_nearest, repeat_disable;
+// @soft-start
 uniform sampler2D scene_depth : hint_depth_texture, filter_nearest, repeat_disable;
+// @soft-end
 uniform int sprite;
 uniform bool additive;
-uniform bool soft;
 uniform vec2 near_fade;
 uniform float curl_frequency;
 uniform float clock_s;
 uniform vec2 wind;
 varying vec4 tint;
-varying vec4 controls;
+varying vec3 controls;
 varying vec3 world_center;
 
-vec3 spawn_center(vec4 origin, vec3 span, vec4 h) {
-	if (origin.w < 0.5) {
-		float angle = h.x * TAU;
-		float radius = sqrt(h.y) * span.x * 0.5;
-		return origin.xyz + vec3(cos(angle) * radius, (h.z - 0.5) * span.y * 0.2, sin(angle) * radius);
-	}
-	vec3 extent = span;
-	if (origin.w > 1.5) extent.y = min(span.y, 0.35);
-	return origin.xyz + h.xyz * extent;
+// @ashfox:generated-start particleIds
+// Generated from packages/library/sdk/shader-core/particleIds.core.glsl (gdshader); do not edit.
+const int ASHFOX_EMITTER_POINT = 0;
+const int ASHFOX_EMITTER_BOX = 1;
+const int ASHFOX_EMITTER_SURFACE = 2;
+const int ASHFOX_SPRITE_PUFF = 0;
+const int ASHFOX_SPRITE_VOXEL_CUBE = 1;
+const int ASHFOX_SPRITE_CROSS_CARD = 2;
+const int ASHFOX_SPRITE_SHARD = 3;
+
+// Emitter shapes are packed as exact integer values in the origin texel.
+bool ashfoxParticlePoint(float shape) {
+  return int(shape) == ASHFOX_EMITTER_POINT;
 }
+// @ashfox:generated-end particleIds
+// @ashfox:generated-start particleQuad
+// Generated from packages/library/sdk/shader-core/particleQuad.core.glsl (gdshader); do not edit.
+vec3 ashfoxParticleSpawn(vec4 emitter, vec3 extent, vec4 h) {
+  if (ashfoxParticlePoint(emitter.w)) {
+    float angle = h.x * 6.28318530718;
+    float radius = sqrt(h.y) * extent.x * 0.5;
+    return emitter.xyz + vec3(cos(angle) * radius, (h.z - 0.5) * extent.y * 0.2, sin(angle) * radius);
+  }
+  float height = int(emitter.w) == ASHFOX_EMITTER_SURFACE ? min(extent.y, 0.35) : extent.y;
+  return emitter.xyz + h.xyz * vec3(extent.x, height, extent.z);
+}
+
+vec3 ashfoxParticleVelocity(vec2 speeds, vec4 h) {
+  float spread = speeds.y * (0.35 + 0.65 * h.x);
+  float angle = h.w * 6.28318530718;
+  return vec3(cos(angle) * spread, speeds.x * (0.75 + 0.5 * h.y), sin(angle) * spread);
+}
+
+float ashfoxParticleExtent(float size, float shape, float radius, float seed) {
+  float jittered = size * (0.8 + 0.4 * seed);
+  return ashfoxParticlePoint(shape) ? jittered * clamp(radius / 0.5, 1.0, 1.8) : jittered;
+}
+
+vec2 ashfoxParticleCorner(vec2 quad, int spriteId, vec4 h, float phase) {
+  float turn = h.w * 6.28318530718 + phase * (h.z - 0.5) * 3.5;
+  vec2 localQuad = quad;
+  if (spriteId == ASHFOX_SPRITE_SHARD) {
+    turn = (h.z - 0.5) * 0.25;
+    localQuad *= vec2(0.45, 1.35);
+  }
+  float c = cos(turn);
+  float s = sin(turn);
+  return vec2(c * localQuad.x - s * localQuad.y, s * localQuad.x + c * localQuad.y);
+}
+// @ashfox:generated-end particleQuad
+// @ashfox:generated-start particleMask
+// Generated from packages/library/sdk/shader-core/particleMask.core.glsl (gdshader); do not edit.
+float ashfoxParticleMask(int spriteId, vec2 p, float h) {
+  if (spriteId == ASHFOX_SPRITE_VOXEL_CUBE) return 1.0 - smoothstep(0.58, 0.95, max(abs(p.x), abs(p.y)));
+  if (spriteId == ASHFOX_SPRITE_CROSS_CARD) {
+    float wave = sin(p.y * 4.5 + h * 12.0) * 0.08;
+    return 1.0 - smoothstep(0.42, 0.95, length(vec2((p.x + wave) * 1.45, p.y)));
+  }
+  if (spriteId == ASHFOX_SPRITE_SHARD) return 1.0 - smoothstep(0.28, 0.98, abs(p.x) * 2.1 + abs(p.y) * 0.85);
+  vec2 q = p * 3.0 + h * 31.0;
+  float lumps = sin(q.x * 1.7 + sin(q.y * 1.3)) * sin(q.y * 1.9 + sin(q.x * 1.1));
+  return 1.0 - smoothstep(0.14, 1.0, length(p) + lumps * 0.15);
+}
+
+float ashfoxParticleGain(bool isAdditive, float emissive, float y) {
+  return isAdditive ? max(emissive, 0.25) : 0.88 + 0.12 * y;
+}
+// @ashfox:generated-end particleMask
 
 void vertex() {
 	int row = int(INSTANCE_CUSTOM.x);
@@ -156,47 +215,27 @@ void vertex() {
 	float id = INSTANCE_CUSTOM.y;
 	vec3 phase = ashfoxParticlePhase(clock_s, life.x, fract(span.w + id * 0.61803399));
 	vec4 h = ashfoxParticleHash4(span.w, id, phase.z);
-	float spread = speeds.y * (0.35 + 0.65 * h.x);
-	vec3 velocity = vec3(cos(h.w * TAU) * spread, speeds.x * (0.75 + 0.5 * h.y), sin(h.w * TAU) * spread);
-	vec3 center = spawn_center(origin, span.xyz, h);
+	vec3 velocity = ashfoxParticleVelocity(speeds.xy, h);
+	vec3 center = ashfoxParticleSpawn(origin, span.xyz, h);
 	center += ashfoxParticleIntegrate(velocity, vec3(wind.x, 0.0, wind.y) * motion.y, life.w, motion.x, phase.y);
 	center += ashfoxParticleCurl(center + vec3(span.w * 7.0, 0.0, h.w * 11.0), clock_s, curl_frequency, motion.z, phase.y);
 	world_center = (MODEL_MATRIX * vec4(center, 1.0)).xyz;
 	vec4 view = VIEW_MATRIX * vec4(world_center, 1.0);
 	tint = ashfoxParticleColor(start.rgb, end.rgb, start.a, end.a, phase.x);
 	tint.a *= INSTANCE_CUSTOM.z * smoothstep(near_fade.x, near_fade.y, -view.z);
-	controls = vec4(h.w, motion.w, speeds.zw);
-	float size = ashfoxParticleSize(life.y, life.z, phase.x) * (0.8 + 0.4 * h.w);
-	if (origin.w < 0.5) size *= clamp(span.x / 0.5, 1.0, 1.8);
-	float turn = h.w * TAU + phase.x * (h.z - 0.5) * 3.5;
-	vec2 corner = VERTEX.xy;
-	if (sprite == 3) {
-		turn = (h.z - 0.5) * 0.25;
-		corner *= vec2(0.45, 1.35);
-	}
-	float c = cos(turn);
-	float s = sin(turn);
-	view.xy += mat2(vec2(c,s), vec2(-s,c)) * corner * size * step(0.003, tint.a);
+	controls = vec3(h.w, motion.w, speeds.z);
+	float size = ashfoxParticleExtent(ashfoxParticleSize(life.y, life.z, phase.x), origin.w, span.x, h.w);
+	vec2 corner = ashfoxParticleCorner(VERTEX.xy, sprite, h, phase.x);
+	view.xy += corner * size * length(MODEL_MATRIX[1].xyz) * step(0.003, tint.a);
 	MODELVIEW_MATRIX = mat4(1.0);
 	VERTEX = view.xyz;
 }
 
-float sprite_mask(vec2 p, float h) {
-	if (sprite == 1) return 1.0 - smoothstep(0.58, 0.95, max(abs(p.x), abs(p.y)));
-	if (sprite == 2) {
-		float wave = sin(p.y * 4.5 + h * 12.0) * 0.08;
-		return 1.0 - smoothstep(0.42, 0.95, length(vec2((p.x + wave) * 1.45, p.y)));
-	}
-	if (sprite == 3) return 1.0 - smoothstep(0.28, 0.98, abs(p.x) * 2.1 + abs(p.y) * 0.85);
-	vec2 q = p * 3.0 + h * 31.0;
-	float lumps = sin(q.x * 1.7 + sin(q.y * 1.3)) * sin(q.y * 1.9 + sin(q.x * 1.1));
-	return 1.0 - smoothstep(0.14, 1.0, length(p) + lumps * 0.15);
-}
-
 void fragment() {
 	vec2 p = vec2(UV.x, 1.0 - UV.y) * 2.0 - 1.0;
-	float alpha = tint.a * sprite_mask(p, controls.x);
-	if (soft && controls.z > 0.0) {
+	float alpha = tint.a * ashfoxParticleMask(sprite, p, controls.x);
+// @soft-start
+	if (controls.z > 0.0) {
 		float depth = textureLod(scene_depth, SCREEN_UV, 0.0).r;
 		#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 			depth = depth * 2.0 - 1.0;
@@ -204,15 +243,20 @@ void fragment() {
 		vec4 surface = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, depth, 1.0);
 		alpha *= smoothstep(0.0, controls.z, VERTEX.z - surface.z / surface.w);
 	}
+// @soft-end
 	if (alpha < 0.004) discard;
-	vec3 rgb = tint.rgb * (additive ? max(controls.y, 0.25) : 0.88 + 0.12 * p.y);
-	ALBEDO = rgb * controls.w;
-	EMISSION = rgb * mix(1.0, 0.08, controls.w);
+	vec3 rgb = tint.rgb * ashfoxParticleGain(additive, controls.y, p.y);
+	ALBEDO = rgb;
+// @lit-start
+	EMISSION = rgb * 0.08;
+// @lit-end
 	ALPHA = alpha;
 }
 
+// @lit-start
 void light() {
 	float visibility = ATTENUATION;
-	if (!LIGHT_IS_DIRECTIONAL && controls.w > 0.0) visibility *= point_visibility(world_center, point_slot(SPECULAR_AMOUNT));
+	if (!LIGHT_IS_DIRECTIONAL) visibility *= point_visibility(world_center, point_slot(SPECULAR_AMOUNT));
 	DIFFUSE_LIGHT += LIGHT_COLOR * visibility / PI;
 }
+// @lit-end

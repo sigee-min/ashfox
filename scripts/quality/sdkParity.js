@@ -50,7 +50,13 @@ const ADOPTION_PATH = 'packages/library/sdk/spec/adoption.json';
  * fails the gate instead of silently dropping the file from byte-parity enforcement.
  */
 const REQUIRED_SHADER_BLOCKS = Object.freeze({
-  'packages/library/sdk/godot/adapters/v4/shaders/particles.gdshader': ['noise', 'particles'],
+  'packages/library/sdk/godot/adapters/v4/shaders/particles.gdshader': [
+    'noise',
+    'particles',
+    'particleIds',
+    'particleQuad',
+    'particleMask',
+  ],
   'packages/library/sdk/godot/adapters/v4/shaders/volume.glsl': ['volume'],
   'packages/library/sdk/three/adapters/v185/shaders/worldVolume.glsl': ['volume'],
   'packages/library/sdk/three/adapters/v185/shaders/worldExposureMeter.frag.glsl': ['camera'],
@@ -115,7 +121,20 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
   'packages/library/sdk/three/adapters/v185/shaders/worldParticles.vert.glsl': [
     'noise',
     'particles',
+    'particleIds',
+    'particleQuad',
   ],
+  'packages/library/sdk/three/adapters/v185/shaders/worldParticles.frag.glsl': [
+    'particleIds',
+    'particleMask',
+  ],
+  'packages/library/sdk/godot/adapters/v4/shaders/weather.gdshader': [
+    'noise',
+    'weather',
+    'weatherMask',
+  ],
+  'packages/library/sdk/three/adapters/v185/shaders/worldWeather.vert.glsl': ['noise', 'weather'],
+  'packages/library/sdk/three/adapters/v185/shaders/worldWeather.frag.glsl': ['weatherMask'],
   'packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader': [
     'noise',
     'waterOptics',

@@ -15,6 +15,8 @@ function ambientSource(runtime: string) {
     ambientBody(runtime, '_retired_ambient'),
     ambientBody(runtime, '_pack_ambient'),
     ...[
+      '_ambient_lit',
+      '_sync_ambient_quality',
       '_index_bounds',
       '_vfx_cell',
       '_ambient_streams',
@@ -36,7 +38,7 @@ function ambientSource(runtime: string) {
     .replace('_vfx_position(item.max) - pos', 'subtract(_vfx_position(item.max),pos)')
     .replace(/var values := \[[\s\S]*?\n\t\t\]/, (value) => value.replace(/\n\s*/g, ' '))
     .replace('PARTICLE_SHAPES.find(', 'PARTICLE_SHAPES.indexOf(')
-    .replace('_vfx_streams.clear()', '_vfx_streams.length = 0')
+    .replaceAll('_vfx_streams.clear()', '_vfx_streams.length = 0')
     .replace('group.rows.append(', 'gd_append(group.rows, ');
   const masked = maskLiterals(body.replace(/^\t*#.*$/gm, ''));
   return masked.restore(transpileClass('Ambient', masked.code.split('\n')));
@@ -137,6 +139,9 @@ function ambientInputs(
     _vfx_presets: {},
     _vfx_quad: {},
     _vfx_texture: null,
+    _vfx_entries: [],
+    _vfx_bucket_presets: {},
+    _vfx_stats: {},
     _vfx_bins: {},
     _vfx_streams: streams,
     ParticleBudget: godotParticleBudget(runtime),
@@ -205,6 +210,10 @@ export function godotAmbient(
   const visible = frame(0, 0).rows.map((r) => r.x);
   mesh.reset();
   return {
+    changeDistance: (next: number) => {
+      inputs._tier.ambientDistanceM = next;
+      instance._sync_ambient_quality();
+    },
     weatherEffects: inputs._weather_effects,
     error,
     pixels,

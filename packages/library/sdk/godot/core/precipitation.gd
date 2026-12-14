@@ -1,5 +1,4 @@
-	const COLUMN_RES := 64
-	const COLUMN_SPAN := 32.0
+	# @ashfox:weather-grid
 	const COLUMN_STEP := COLUMN_SPAN / COLUMN_RES
 	var _columns: ImageTexture
 	var _column_pixels: Image
@@ -76,7 +75,7 @@
 		var dx := _column_slope(_column_heights[_column_slot(left, z)], _column_heights[_column_slot(right, z)])
 		var dz := _column_slope(_column_heights[_column_slot(x, top)], _column_heights[_column_slot(x, bottom)])
 		var code := roundi((h - _column_range.x) / _column_range.y * 65535.0)
-		var flat := 255 if maxf(dx, dz) <= 0.75 else 0
+		var flat := 255 if maxf(dx, dz) <= COLUMN_SLOPE else 0
 		return Color8(code >> 8, code & 255, flat, 255)
 
 	func _pack_columns(region: Rect2i) -> void:
@@ -165,7 +164,9 @@
 		_set_particle_param(mat, "mode", ["rain", "snow", "splash"].find(kind))
 		_set_particle_param(mat, "tint", color)
 		_set_particle_param(mat, "half_size", size)
-		_set_particle_param(mat, "origin", eye - Vector3(15, 6, 15))
+		var volume_size := Vector3(WEATHER_WIDTH, WEATHER_HEIGHT, WEATHER_WIDTH)
+		_set_particle_param(mat, "volume_size", volume_size)
+		_set_particle_param(mat, "origin", eye - Vector3(volume_size.x * 0.5, WEATHER_BELOW, volume_size.z * 0.5))
 		_set_particle_param(mat, "velocity", Vector3(_weather_wind.x * p.windCoupling, minf(-6.0 if rain else -0.6, p.buoyancy), _weather_wind.y * p.windCoupling))
 		_set_particle_param(mat, "curl", p.curlStrength)
 		_set_particle_param(mat, "columns", _columns)

@@ -92,7 +92,7 @@ function rainSource(runtime: string) {
       '_column_heights = new Float32Array(COLUMN_RES * COLUMN_RES)',
     );
   const masked = maskLiterals(body);
-  const constants = runtime.match(/^\tconst COLUMN_(?:RES|SPAN|STEP) := .+$/gm)!;
+  const constants = runtime.match(/^\tconst COLUMN_(?:RES|SPAN|STEP|SLOPE) := .+$/gm)!;
   return masked.restore(transpileClass('Rain', [...constants, ...masked.code.split('\n')]));
 }
 

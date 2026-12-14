@@ -9,7 +9,11 @@
  * `// @ashfox:generated-end <module>` markers inside engine shader files.
  */
 
-import { VOLUME_NOISE_RANKS } from '../spec/ambient.ts';
+import {
+  AMBIENT_EMITTER_SHAPES,
+  AMBIENT_SPRITE_SHAPES,
+  VOLUME_NOISE_RANKS,
+} from '../spec/ambient.ts';
 import { SURFACE_TUNING } from '../spec/surface.ts';
 
 export type ShaderCoreDialect = 'glsl' | 'gdshader' | 'hlsl' | 'wgsl';
@@ -28,6 +32,11 @@ export type ShaderCoreModule =
   | 'terrainPom'
   | 'volume'
   | 'particles'
+  | 'particleIds'
+  | 'particleQuad'
+  | 'particleMask'
+  | 'weather'
+  | 'weatherMask'
   | 'camera';
 
 const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[]>> = {
@@ -44,6 +53,11 @@ const DEPENDENCIES: Readonly<Record<ShaderCoreModule, readonly ShaderCoreModule[
   terrainPom: ['surface'],
   volume: [],
   particles: ['noise'],
+  particleIds: [],
+  particleQuad: ['particleIds'],
+  particleMask: ['particleIds'],
+  weather: ['noise'],
+  weatherMask: [],
   camera: [],
 };
 
@@ -148,6 +162,15 @@ const volumeRanks = (dialect: ShaderCoreDialect): string[] => {
   return [declaration, ''];
 };
 
+const declarations = (module: ShaderCoreModule, dialect: ShaderCoreDialect): string[] => {
+  if (module === 'volume') return volumeRanks(dialect);
+  if (module !== 'particleIds') return [];
+  const prefix = dialect === 'hlsl' ? 'static const int' : 'const int';
+  const ids = (kind: string, names: readonly string[]) =>
+    names.map((name, i) => `${prefix} ASHFOX_${kind}_${name.toUpperCase()} = ${i};`);
+  return [...ids('EMITTER', AMBIENT_EMITTER_SHAPES), ...ids('SPRITE', AMBIENT_SPRITE_SHAPES), ''];
+};
+
 /** Emits one kernel module in `dialect`; identical inputs always produce identical bytes. */
 export const emitShaderCore = (
   module: ShaderCoreModule,
@@ -161,7 +184,7 @@ export const emitShaderCore = (
     throw new Error(`shader-core: ${module} kernel violates the pure subset (${impure.source})`);
   const header = `// Generated from packages/library/sdk/shader-core/${module}.core.glsl (${dialect}); do not edit.`;
   const projected = module === 'surface' ? projectSurfaceTuning(source) : source;
-  const tile = module === 'volume' ? volumeRanks(dialect) : [];
+  const tile = declarations(module, dialect);
   return [header, ...tile, ...normalizeLines(translate(projected))].join('\n');
 };
 

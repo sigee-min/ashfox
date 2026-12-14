@@ -5,6 +5,8 @@ import {
   WORLD_AMBIENT_TUNING,
   type AmbientBlendMode,
   AMBIENT_PRESET_RULES,
+  AMBIENT_EMITTER_SHAPES,
+  AMBIENT_SPRITE_SHAPES,
   AMBIENT_PRESET_IDS,
   type AmbientPresetId,
   ambientRetirement,
@@ -146,13 +148,6 @@ export interface AshfoxWorldParticlesController {
   dispose(): void;
 }
 
-const PARTICLE_SPRITE_CODES: Readonly<Record<AmbientSpriteShape, number>> = Object.freeze({
-  puff: 0,
-  voxel_cube: 1,
-  cross_card: 2,
-  shard: 3,
-});
-
 const PARTICLE_TEX_COLS = 8;
 const PARTICLE_TARGET_ROWS = 512;
 const PARTICLE_MAX_EMITTERS_PER_ROW = 512;
@@ -250,7 +245,7 @@ function writeParticleEmitterRow(
   colorScratch: THREE.Color,
 ): void {
   const base = row * PARTICLE_TEX_COLS * 4;
-  const shapeCode = emitter.shape === 'point' ? 0 : emitter.shape === 'box' ? 1 : 2;
+  const shapeCode = AMBIENT_EMITTER_SHAPES.indexOf(emitter.shape);
   const radius = emitter.radius ?? 0.22;
   const isPoint = emitter.shape === 'point';
   data[base + 0] = isPoint ? emitter.position[0] : emitter.min[0];
@@ -437,7 +432,7 @@ function createParticleBucket(
   material.uniforms.uSkyTint = uniforms.skyTint;
   material.uniforms.uEmitterTex = uniforms.emitterTex;
   material.uniforms.uEmitterTexSize = uniforms.emitterTexSize;
-  material.uniforms.uSpriteShape = { value: PARTICLE_SPRITE_CODES[sprite] };
+  material.uniforms.uSpriteShape = { value: AMBIENT_SPRITE_SHAPES.indexOf(sprite) };
   material.uniforms.uIsAdditive = { value: isAdditive ? 1 : 0 };
 
   const mesh = new THREE.Mesh(geometry, material);

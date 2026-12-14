@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WorldAmbientPreset } from '../../spec/ambient';
+import { WEATHER_VOLUME, type WorldAmbientPreset } from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
 import type { WetnessController, WorldPrecipKind } from '../../spec/wetness';
 import { threeAdapter } from './adapter';
@@ -34,9 +34,6 @@ export interface AshfoxWorldWeatherRuntimeController extends AshfoxWorldWeatherC
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void;
 }
 
-const VOLUME_XZ_M = 30;
-const VOLUME_Y_M = 20;
-const VOLUME_BELOW_CAM_M = 6;
 const WEATHER_PERIOD_S = 3600;
 const SPLASH_SHARE = 0.2;
 const SPLASH_MAX_COUNT = 2048;
@@ -64,10 +61,9 @@ const DEFAULT_SNOW = Object.freeze({
 const DEFAULT_SPLASH = Object.freeze({ color: '#e6f4fc', alpha: 0.75, width: 0.14, height: 0.1 });
 
 interface WeatherLayer {
-  geometry: THREE.InstancedBufferGeometry;
+  readonly geometry: THREE.InstancedBufferGeometry;
   readonly material: THREE.ShaderMaterial;
   readonly mesh: THREE.Mesh;
-  capacity: number;
 }
 
 interface WeatherUniforms {
@@ -81,40 +77,19 @@ interface WeatherUniforms {
   readonly occlusionRange: { readonly value: THREE.Vector2 };
 }
 
-function hashSeed(index: number, channel: number): number {
-  let x = Math.imul((index + 1) ^ 0x9e3779b9, 0x45d9f3b + channel * 0x119de1f3);
-  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-}
-
-function createWeatherGeometry(capacity: number): THREE.InstancedBufferGeometry {
-  const safeCap = Math.max(1, capacity);
+function createWeatherGeometry(): THREE.InstancedBufferGeometry {
   const quad = new THREE.PlaneGeometry(2, 2);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setIndex(quad.index);
   geometry.setAttribute('position', quad.attributes.position!);
   quad.dispose();
-  const seeds = new Float32Array(safeCap * 4);
-  for (let i = 0; i < safeCap; i += 1) {
-    const base = i * 4;
-    seeds[base] = hashSeed(i, 0);
-    seeds[base + 1] = hashSeed(i, 1);
-    seeds[base + 2] = hashSeed(i, 2);
-    seeds[base + 3] = hashSeed(i, 3);
-  }
-  geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
   geometry.instanceCount = 0;
   return geometry;
 }
 
-function createWeatherLayer(
-  name: string,
-  capacity: number,
-  shared: WeatherUniforms,
-  mode: number,
-): WeatherLayer {
+function createWeatherLayer(name: string, shared: WeatherUniforms, mode: number): WeatherLayer {
   const { shaders } = threeAdapter();
-  const geometry = createWeatherGeometry(capacity);
+  const geometry = createWeatherGeometry();
   const material = new THREE.ShaderMaterial({
     vertexShader: shaders.worldWeatherVert,
     fragmentShader: shaders.worldWeatherFrag,
@@ -149,17 +124,7 @@ function createWeatherLayer(
   mesh.renderOrder = 6;
   mesh.userData.ashfoxCastShadow = false;
   mesh.raycast = () => {};
-  return { geometry, material, mesh, capacity: Math.max(1, capacity) };
-}
-
-function ensureLayerCapacity(layer: WeatherLayer, needed: number): void {
-  if (needed <= layer.capacity) return;
-  const old = layer.geometry;
-  const next = createWeatherGeometry(needed);
-  layer.geometry = next;
-  layer.mesh.geometry = next;
-  layer.capacity = Math.max(1, needed);
-  old.dispose();
+  return { geometry, material, mesh };
 }
 
 const STAGE_SKY_TINT: Readonly<Record<string, readonly [number, number, number]>> = {
@@ -268,9 +233,15 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       time: new WorldFrameClock(WEATHER_PERIOD_S),
       wind: { value: new THREE.Vector2(CALM_WIND.x, CALM_WIND.z) },
       volumeOrigin: {
-        value: new THREE.Vector3(-VOLUME_XZ_M * 0.5, -VOLUME_BELOW_CAM_M, -VOLUME_XZ_M * 0.5),
+        value: new THREE.Vector3(
+          -WEATHER_VOLUME.width * 0.5,
+          -WEATHER_VOLUME.belowCamera,
+          -WEATHER_VOLUME.width * 0.5,
+        ),
       },
-      volumeSize: { value: new THREE.Vector3(VOLUME_XZ_M, VOLUME_Y_M, VOLUME_XZ_M) },
+      volumeSize: {
+        value: new THREE.Vector3(WEATHER_VOLUME.width, WEATHER_VOLUME.height, WEATHER_VOLUME.width),
+      },
       skyTint: { value: new THREE.Vector3(1, 1, 1) },
       occlusionMap: { value: null },
       occlusionBounds: { value: new THREE.Vector4(0, 0, 1 / this.occlusion.getSpanM(), 0) },
@@ -419,9 +390,9 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       camZ = local.z;
     }
     this.shared.volumeOrigin.value.set(
-      camX - VOLUME_XZ_M * 0.5,
-      camY - VOLUME_BELOW_CAM_M,
-      camZ - VOLUME_XZ_M * 0.5,
+      camX - WEATHER_VOLUME.width * 0.5,
+      camY - WEATHER_VOLUME.belowCamera,
+      camZ - WEATHER_VOLUME.width * 0.5,
     );
     this.occlusion.update(camX, camZ);
     this.shared.occlusionMap.value = this.occlusion.getTexture() ?? null;
@@ -438,21 +409,14 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private ensureLayers(needSplash: boolean): void {
-    const maxP = this.budget.weatherMax;
     if (!this.precipLayer) {
-      this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', maxP, this.shared, 0);
+      this.precipLayer = createWeatherLayer('ashfoxWorldWeather_precip', this.shared, 0);
       this.group.add(this.precipLayer.mesh);
-    } else {
-      ensureLayerCapacity(this.precipLayer, maxP);
     }
-    if (!needSplash) return;
-    const splashCap = Math.min(SPLASH_MAX_COUNT, Math.max(1, Math.floor(maxP * SPLASH_SHARE)));
-    if (!this.splashLayer) {
-      this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splash', splashCap, this.shared, 2);
+    if (needSplash && !this.splashLayer) {
+      this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splash', this.shared, 2);
       applySplashPreset(this.splashLayer.material, this.effects.splash);
       this.group.add(this.splashLayer.mesh);
-    } else {
-      ensureLayerCapacity(this.splashLayer, splashCap);
     }
   }
 

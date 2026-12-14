@@ -487,7 +487,7 @@ assert.match(
 assert.match(gdRuntime, /_ambient_error\(state.life\)/);
 assert.match(gdRuntime, /_ambient_demand\(eye, stage, plan\[2\], plan\[3\]\)/);
 assert.match(gdRuntime, /mesh.visible_instance_count = count/);
-assert.match(gdRuntime, /if _tier.ambientLit:\s+_track_point_receiver\(mat\)/);
+assert.match(gdRuntime, /if lit:\s+_track_point_receiver\(mat\)/);
 assert.doesNotMatch(gdRuntime, /GPUParticles3D/);
 assert.match(gdRuntime, /if _tier.volumetricScale <= 0/);
 assert.match(gdRuntime, /effects.erase\(_volume\)/);
