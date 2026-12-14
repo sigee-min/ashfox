@@ -6,6 +6,7 @@ import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract'
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/worldLeafBlocks';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
+import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
 import {
   LEAF_SPECIES_IDS,
@@ -92,8 +93,7 @@ const testInstances = [
   },
 ];
 emitGpuInstancedGroup(
-  'village_well',
-  testInstances,
+  ['village_well', testInstances, resolvePlacedPropBundle(testInstances[0]!, testPropModels())],
   lodWriter,
   lodMeshes,
   lodNodes,
@@ -103,7 +103,6 @@ emitGpuInstancedGroup(
     solid: 0,
     emissive: -1,
   },
-  testPropModels(),
 );
 assert.equal(tierChildren[0].length, 1);
 assert.equal(tierChildren[1].length, 1);
