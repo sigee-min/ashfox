@@ -67,10 +67,8 @@ const run = async (): Promise<void> => {
   verifyGodotBindings(gdRuntime);
   assert.match(gdRuntime, /TONE_MAPPER_LINEAR/);
   assert.match(gdRuntime, /fog_aerial_perspective/);
-  for (const [name, spec] of Object.entries({
-    LOOK_QUALITY_TIERS,
-    WORLD_ATMO_TUNING,
-  })) {
+  const atmosphereSpecs = { LOOK_QUALITY_TIERS, WORLD_ATMO_TUNING };
+  for (const [name, spec] of Object.entries(atmosphereSpecs)) {
     const rows = gdRuntime.split('\n').filter((line) => line.startsWith(`const ${name} := `));
     assert.equal(rows.length, 1);
     assert.deepEqual(JSON.parse(rows[0]!.split(' := ')[1]!), spec);
