@@ -75,3 +75,29 @@ const halo = (x: number, len: number) =>
 assert.equal(halo(2, 6), 0);
 assert.equal(halo(0, 1), 0);
 assert.ok(halo(0, 6) > 0 && Math.abs(halo(0, 3) * 2 - halo(0, 6)) < 1e-6);
+
+const camera = kernels(source('AshfoxCamera.shader')).replaceAll('lerp(', 'mix(');
+assert.match(feature, /BeforeRenderingPostProcessing/);
+assert.match(feature, /renderer.EnqueuePass\(_dof\)[\s\S]*renderer.EnqueuePass\(_exposure\)/);
+assert.match(
+  runtime,
+  /Override\(profile, "DepthOfField"\)[\s\S]*WriteMember\(dof, "active", false\)/,
+);
+assert.match(camera, /log2\(max\(luma/);
+assert.match(camera, /exp2\(ev\)/);
+assert.doesNotMatch(camera, /@TAPS@|@ashfox:camera/);
+for (const [name, args, result] of [
+  ['ashfoxAdaptExposure', [1, -1, 3, 2, 0.25], 0.5],
+  ['ashfoxAdaptExposure', [-1, 1, 3, 2, 0.25], -0.25],
+  ['ashfoxMeterWeight', [[0.5, 0.5], 1], 1],
+  ['ashfoxMeterWeight', [[0, 1], 1], 0.25],
+  ['ashfoxMeterWeight', [[0.25, 0.75], 0], 1],
+  ['ashfoxCircleOfConfusion', [4, 2, 0.04, 2, 45000], 4.591836735],
+  ['ashfoxCircleOfConfusion', [1, 2, 0.04, 2, 45000], -9.18367347],
+  ['ashfoxCircleOfConfusion', [2, 2, 0.04, 2, 45000], 0],
+] as const) {
+  assert.ok(
+    Math.abs(Number(evaluateKernel(camera, name, [...args], {}, Math.fround)) - result) <= 1e-4,
+  );
+  assert.equal(camera.split(name + '(').length, 3);
+}

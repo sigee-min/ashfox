@@ -381,7 +381,7 @@ namespace UnityEngine
         public bool orthographic;public float orthographicSize=5,fieldOfView=60,nearClipPlane=.3f,farClipPlane=1000;
         public int cullingMask=-1,pixelWidth=800,pixelHeight=600;public RenderTexture targetTexture;
         public Matrix4x4 worldToCameraMatrix,projectionMatrix;
-        public void CopyFrom(Camera c){} public Matrix4x4 CalculateObliqueMatrix(Vector4 p)=>Matrix4x4.identity;public void Render(){}
+        public Vector3 WorldToViewportPoint(Vector3 p)=>p; public void CopyFrom(Camera c){} public Matrix4x4 CalculateObliqueMatrix(Vector4 p)=>Matrix4x4.identity;public void Render(){}
     }
     public static class QualitySettings {public static float lodBias=1;public static int maximumLODLevel=0,shadowCascades;public static float shadowDistance,shadowCascade2Split;public static ColorSpace activeColorSpace=ColorSpace.Linear;}
     public static class Graphics {
@@ -410,7 +410,8 @@ namespace UnityEngine
     public class AnimationClip : Object {public float length;public bool isLooping;public void SampleAnimation(GameObject go,float t){}}
     public enum AudioDataLoadState {Unloaded,Loaded}
     public class AudioClip : Object {public AudioDataLoadState loadState;public bool LoadAudioData()=>true;public int samples,frequency,channels;public float length;}
-    public class AudioSource : Behaviour {public AudioClip clip;public bool loop,playOnAwake,isPlaying;public float spatialBlend,volume,pitch,minDistance,maxDistance;public int timeSamples;public void Play(){} public void Stop(){} public void PlayOneShot(AudioClip c){}}
+    public class AudioLowPassFilter : Behaviour { public float cutoffFrequency; }
+    public class AudioSource : Behaviour {public Audio.AudioMixerGroup outputAudioMixerGroup;public float dopplerLevel;public AudioClip clip;public bool loop,playOnAwake,isPlaying;public float spatialBlend,volume,pitch,minDistance,maxDistance;public int timeSamples;public void Play()=>isPlaying=true; public void Stop()=>isPlaying=false; public void PlayOneShot(AudioClip c){}}
     public enum AudioType {OGGVORBIS,WAV}
     public enum AudioClipLoadType {Streaming,DecompressOnLoad}
     public class UniversalRenderPipelineAsset : Object {}

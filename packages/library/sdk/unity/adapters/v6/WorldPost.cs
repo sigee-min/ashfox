@@ -50,7 +50,10 @@
             // Volume.profile creates a private profile when sharedProfile is empty.
             var profile = ReadMember(volume, "profile");
             var look = Look;
-            if (profile == null || look == null) return;
+            if (profile == null) return;
+            var dof = Override(profile, "DepthOfField");
+            if (dof != null) WriteMember(dof, "active", false);
+            if (look == null) return;
             var mode = Universal("TonemappingMode");
             if (mode != null) Parameter(Override(profile, "Tonemapping"), "mode", Enum.Parse(mode, "ACES"));
             var bloom = Override(profile, "Bloom");
@@ -68,7 +71,7 @@
             Parameter(Override(profile, "Vignette"), "intensity", _tier.vignette);
         }
 
-        private float ExposureEv => Manifest.cameraSpawn?.camera?.exposure?.targetEv ?? Look.exposureEv;
+        private float ExposureEv => HasLens ? 0f : Look.exposureEv;
         private static Vector4 GradeVector(float[] rgb, float value) => new Vector4(rgb[0], rgb[1], rgb[2], value);
 
         private void BindGrade()
@@ -85,6 +88,8 @@
         public void SetQuality(string quality)
         {
             _tier = AshfoxSdkTuning.Quality(quality);
+            _nextRank = 0;
+            foreach (var view in _views.Values) view.lens?.Reset();
             ApplyAtmosphereStage();
         }
 

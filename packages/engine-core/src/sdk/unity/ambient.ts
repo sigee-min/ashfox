@@ -1,4 +1,9 @@
 import {
+  AMBIENCE_ACOUSTIC_SPACES,
+  WORLD_AMBIENCE_TUNING,
+} from '../../../../library/sdk/spec/ambience';
+import { AMBIENCE_RAIN_REGION } from '../../../../library/sdk/spec/ambienceWire';
+import {
   AMBIENT_PRESET_IDS,
   AMBIENT_PRESET_RULES,
   ambientRetirement,
@@ -24,3 +29,29 @@ export const ambientModels = () => {
     .replace('// @ashfox:presets', `public WorldAmbientPreset ${AMBIENT_PRESET_IDS.join(', ')};`)
     .replace('// @ashfox:rules', cases.join('\n                '));
 };
+
+export const ambienceModels = () =>
+  [
+    readSdkCoreFile('unity', 'AmbienceMath.cs').replace(
+      '// @ashfox:ambience-tuning',
+      [
+        ...Object.entries({
+          indoorOutdoorBedAttenDb: WORLD_AMBIENCE_TUNING.indoorOutdoorBedAttenDb,
+          indoorOutdoorBedLpfHz: WORLD_AMBIENCE_TUNING.indoorOutdoorBedLpfHz,
+          unoccludedLpfHz: WORLD_AMBIENCE_TUNING.unoccludedLpfHz,
+          crossEnclosureAttenDb: WORLD_AMBIENCE_TUNING.crossEnclosureAttenDb,
+          crossEnclosureLpfHz: WORLD_AMBIENCE_TUNING.crossEnclosureLpfHz,
+          indirectEnclosureAttenDb: WORLD_AMBIENCE_TUNING.indirectEnclosureAttenDb,
+          indirectEnclosureLpfHz: WORLD_AMBIENCE_TUNING.indirectEnclosureLpfHz,
+          crossfadeSeconds: WORLD_AMBIENCE_TUNING.crossfadeSeconds,
+          distanceRolloffPower: WORLD_AMBIENCE_TUNING.distanceRolloffPower,
+          audibleGainFloor: WORLD_AMBIENCE_TUNING.audibleGainFloor,
+          enclosurePriorityBonus: WORLD_AMBIENCE_TUNING.enclosurePriorityBonus,
+          weatherPriorityBonus: WORLD_AMBIENCE_TUNING.weatherPriorityBonus,
+        }).map(([name, value]) => `internal const double ${name} = ${value}d;`),
+        `internal const string RainRegion = ${JSON.stringify(AMBIENCE_RAIN_REGION)};`,
+        `internal static readonly string[] Spaces = { ${list(AMBIENCE_ACOUSTIC_SPACES)} };`,
+      ].join('\n        '),
+    ),
+    readSdkCoreFile('unity', 'AmbienceGrid.cs'),
+  ].join('\n');

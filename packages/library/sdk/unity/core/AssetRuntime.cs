@@ -160,10 +160,18 @@
             return source;
         }
 
+        internal AudioClip AmbienceClip(string id) => _audioClips.TryGetValue(id, out var clip) ? clip : null;
+
         public void ReturnAudioSource(AudioSource source)
         {
             if (source == null) return;
             source.Stop(); source.clip = null; source.loop = false;
+            var filter = source.GetComponent<AudioLowPassFilter>();
+            if (filter != null) filter.enabled = false;
+            source.outputAudioMixerGroup = null;
+            source.volume = source.spatialBlend = source.dopplerLevel = 1;
+            source.minDistance = 1;
+            source.maxDistance = 500;
             if (_disposed) { Destroy(source.gameObject); return; }
             source.gameObject.SetActive(false);
             _sourcePool.Push(source);
@@ -378,6 +386,7 @@
             {
                 if (focusPos.HasValue) world.UpdateColliderRing(focusPos.Value);
                 world.UpdateAtmosphere(dt);
+                world.UpdateAmbience(dt, focusPos);
                 world.ReleaseExpiredViews();
                 world.UpdatePoints(focusPos);
             }

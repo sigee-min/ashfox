@@ -244,20 +244,6 @@
         "godRayStrength",
         "underwaterClarity"
       ],
-      "ambience": [
-        "indoorOutdoorBedAttenDb",
-        "indoorOutdoorBedLpfHz",
-        "unoccludedLpfHz",
-        "crossEnclosureAttenDb",
-        "crossEnclosureLpfHz",
-        "indirectEnclosureAttenDb",
-        "indirectEnclosureLpfHz",
-        "crossfadeSeconds",
-        "distanceRolloffPower",
-        "audibleGainFloor",
-        "enclosurePriorityBonus",
-        "weatherPriorityBonus"
-      ],
       "faceEdge": [
         "bitsPerEdge",
         "viewByteStride",
