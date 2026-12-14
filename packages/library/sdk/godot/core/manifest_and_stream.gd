@@ -17,7 +17,8 @@ var manifest: Dictionary = {}
 var _assets_by_id: Dictionary = {}
 var _vfx_pools: Dictionary = {}
 var _vfx_scenes: Dictionary = {}
-var _audio_streams: Dictionary = {}
+var _registered_audio: Dictionary = {}
+var _loaded_audio: Dictionary = {}
 var _actors: Array = []
 var _crowds: Array = []
 var _worlds: Dictionary = {}
@@ -49,6 +50,7 @@ func load_manifest(path: String) -> Dictionary:
 		return {}
 	manifest = parsed
 	_manifest_dir = path.get_base_dir()
+	_loaded_audio.clear()
 	_vfx_blend_applied.clear()
 	_assets_by_id.clear()
 	for entry in manifest["assets"]:
@@ -63,10 +65,16 @@ func get_asset_entry(asset_id: String) -> Dictionary:
 	return _assets_by_id.get(asset_id, {}) if not asset_id.is_empty() else {}
 
 func register_audio_stream(sound_id: String, stream: AudioStream) -> void:
-	_audio_streams[sound_id] = stream
+	_loaded_audio.erase(sound_id)
+	_registered_audio[sound_id] = stream
+
+func _audio_stream(sound_id: String) -> AudioStream:
+	if _registered_audio.has(sound_id):
+		return _registered_audio[sound_id]
+	return _loaded_audio.get(sound_id)
 
 func _prepare_sound(sound_id: String) -> void:
-	if not _audio_streams.has(sound_id):
+	if _audio_stream(sound_id) == null:
 		load_audio_stream(sound_id, _manifest_dir)
 
 func _primary_variant(sound_id: String) -> Dictionary:
@@ -84,6 +92,8 @@ func variant_codec(sound_id: String) -> String:
 	return codec
 
 func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:
+	if _registered_audio.has(sound_id):
+		return _registered_audio[sound_id]
 	var file: String = str(_primary_variant(sound_id).get("file", ""))
 	if file.is_empty():
 		return null
@@ -96,7 +106,7 @@ func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:
 	if stream == null:
 		return null
 	stream.set_meta("ashfox_stream", is_streamed(sound_id))
-	register_audio_stream(sound_id, stream)
+	_loaded_audio[sound_id] = stream
 	return stream
 
 # Material name -> blend mode for one VFX, read from its manifest `.vfx.json`.

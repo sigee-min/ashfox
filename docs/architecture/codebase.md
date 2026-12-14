@@ -494,7 +494,11 @@ gain through GPU history. Native glow is disabled. CameraPost's four
 RGBA16F fields use 32 bytes per reduced pixel plus 16 bytes of history per
 view. Auto exposure adds eight bytes per group of 64 meter samples. Mobile skips the field passes and binds one-pixel textures. The runtime
 ranks nearby layers four times per second. It routes pooled players through
-enclosure filters and shared room sends. Godot uses AudioEffectReverb with
+enclosure filters and shared room sends. Interval shots start at their ranked
+gain, while continuous layers fade in. A successful `load_manifest` discards
+file-loaded audio for the next world. Streams supplied by `register_audio_stream`
+take precedence across reloads. A rejected manifest leaves both intact.
+Godot uses AudioEffectReverb with
 the registered impulse duration as a room-size input. Native audio comparison
 is still required because this differs from Web Audio convolution.
 
