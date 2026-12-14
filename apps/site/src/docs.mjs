@@ -73,11 +73,6 @@ const headingText = (html) =>
     .replace(/&([A-Za-z][A-Za-z0-9]*|#(?:[xX][\da-fA-F]+|\d+));/g, decodeHeadingEntity)
     .trim();
 
-const titleFromMarkdown = (markdown, fallback) => {
-  const match = markdown.match(/^#\s+(.+)$/m);
-  return match ? match[1].trim() : fallback;
-};
-
 const descriptionFromMarkdown = (markdown) => {
   const paragraphs = markdown
     .replace(/```[\s\S]*?```/g, '')
@@ -134,12 +129,14 @@ const allocateHeadingId = (base, usedIds, nextSuffix) => {
 const addHeadingIds = (html, originalHtml) => {
   const original = originalHtml ? [...originalHtml.matchAll(/<h([1-4])>([\s\S]*?)<\/h\1>/g)] : null;
   let heading = 0;
+  let title;
   const usedIds = new Set();
   const nextSuffix = new Map();
   const toc = [];
   const content = html.replace(/<h([1-4])>([\s\S]*?)<\/h\1>/g, (_match, levelValue, inner) => {
     const level = Number(levelValue);
     const text = headingText(inner);
+    if (level === 1) title ??= text;
     const source = original?.[heading++];
     if (original && (!source || source[1] !== levelValue))
       throw new Error('Translation heading structure differs from English');
@@ -150,7 +147,7 @@ const addHeadingIds = (html, originalHtml) => {
   });
   if (original && heading !== original.length)
     throw new Error('Translation heading count differs from English');
-  return { html: content, toc };
+  return { html: content, toc, title };
 };
 
 const collectPageRoutes = (pages, locale) => {
@@ -249,7 +246,7 @@ const loadDocumentationPage = async (
     contentLanguage: locale.code,
     section: page.section,
     sectionLabel: locale.sections[page.section] ?? page.sectionLabel,
-    title: titleFromMarkdown(markdown, path.basename(page.source, '.md')),
+    title: rendered.title || path.basename(page.source, '.md'),
     description: descriptionFromMarkdown(markdown),
     html: rendered.html,
     toc: rendered.toc,

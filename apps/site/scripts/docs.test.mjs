@@ -86,6 +86,9 @@ try {
     );
     await writeFile(path.join(fixture, 'README.md'), readme);
   }
+  await writeFile(path.join(fixture, 'README.md'), '#\n\n# Later heading');
+  const [emptyHeading] = await loadDocumentation(fixture);
+  assert.equal(emptyHeading.title, 'README');
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
@@ -110,6 +113,16 @@ await Promise.all(
     );
   }),
 );
+for (const [prefix, label] of [
+  ['', 'Runtime SDKs'],
+  ['/ko', '런타임 SDK'],
+]) {
+  const route = `${prefix}/docs/guides/sdk/`;
+  const title = `${label} (--sdk three|unity|godot)`;
+  const page = await readFile(path.join(siteRoot, 'dist', route, 'index.html'), 'utf8');
+  assert.ok(page.includes(`<title>${title} | Ashfox</title>`));
+  assert.ok(page.includes(`href="${route}">${title}</a>`));
+}
 await Promise.all(
   ['codebase', 'asset-codebase', 'review', 'asset-language'].map(async (internal) => {
     const route = `/docs/architecture/${internal}/`;

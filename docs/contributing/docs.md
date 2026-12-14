@@ -8,6 +8,10 @@ Public user pages are selected exclusively by `docs/public.json`. Keep repositor
 setup, build ownership and contributor commands in this directory or CONTRIBUTING.
 User guides use the installed local command `npx --no-install ashfox`.
 
+The first rendered H1 in each language supplies the plain-text title for the browser
+tab, navigation and search. Inline formatting stays visible in the article. If the
+first H1 is missing or has no text, the title is the source filename without `.md`.
+
 The site build runs `scripts/docs/build.js` to package the self-contained CLI and
 complete starter/project/client/game downloads, and runs `scripts/landing/build.js` to
 compile showcase sources and emit site-only specimen SVGs and Open Graph social cards at
