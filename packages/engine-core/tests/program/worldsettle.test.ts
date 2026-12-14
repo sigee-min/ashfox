@@ -223,6 +223,7 @@ assert.equal(compiled.ok, true, JSON.stringify(compiled.ok ? '' : compiled.diagn
 if (compiled.ok) {
   const product = compiled.products.find((p) => p.kind === 'world');
   assert.ok(product && product.kind === 'world');
+  assert.ok(product.world.models?.has('village_lantern'), 'publish models loaded during dressing');
   const p = product.world.settlements[0]!.placements[0]!;
   assert.equal(p.structure, 'long_hall', 'the runtime instantiates the compiled structure id');
   assert.deepEqual(p.footprint, [12, 4]);

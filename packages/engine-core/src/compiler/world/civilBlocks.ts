@@ -7,7 +7,7 @@ import type {
   WorldCompiledPlacement,
   WorldCompiledRoad,
   WorldCompiledSettlement,
-  WorldStructureCatalog,
+  WorldProduct,
   WorldStructureRef,
   WorldZ3BlockColumn,
   WorldZ3CivilBlocks,
@@ -25,7 +25,7 @@ import { isUnbuiltGround } from './village/shell';
 interface CivilBlocksInput {
   readonly rejectFoundation: (actual: string, expected: string) => never;
   readonly settlements: readonly WorldCompiledSettlement[];
-  readonly structures?: WorldStructureCatalog;
+  readonly structures: NonNullable<WorldProduct['structures']>;
   readonly bridges: readonly WorldCompiledBridge[];
   readonly roads: readonly WorldCompiledRoad[];
   readonly caves?: readonly WorldCompiledCave[];
@@ -185,7 +185,7 @@ const collectFoundations = (
         foundations,
         remaining,
       );
-      const top = isWorn ? wornApron(p, input.structures?.get(p.structure)) : plainTop;
+      const top = isWorn ? wornApron(p, input.structures[p.structure]) : plainTop;
       pads.push({ start, end: foundations.length, top });
     }
   }
@@ -325,9 +325,8 @@ const collectDoorSteps = (
   stairs: WorldZ3VoxelStep[],
   blocks: WorldZ3VoxelBlock[],
 ): void => {
-  const refs = new Map([...(input.structures?.values() ?? [])].map((ref) => [ref.id, ref]));
   for (const p of s.placements) {
-    const ref = refs.get(p.structure);
+    const ref = input.structures[p.structure];
     if (!ref) continue;
     const [inX, , inZ] = placementWorldDirection(p, [0, 0, -1]);
     const facing = cardinalFacingFromVec(Math.round(inX), Math.round(inZ));
