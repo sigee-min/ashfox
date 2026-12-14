@@ -101,6 +101,22 @@ const verifyReturnCrossings = () => {
     straightenBridgeDeckPoints(approach, [plan]),
     straightenBridgeDeckPoints(approach.slice(0, 3), [plan]),
   );
+  // In either direction, re-entering the margin on the same bank adds no crossing.
+  for (const x of [5, 6]) {
+    const turn = [
+      [-15, 0],
+      [0, 0],
+      [9, 0],
+      [x, 0],
+      [15, 0],
+    ] as const;
+    for (const points of [turn, [...turn].reverse()]) {
+      assert.deepEqual(
+        straightenBridgeDeckPoints(points, [plan]),
+        straightenBridgeDeckPoints([points[0]!, [0, 0], points[4]!], [plan]),
+      );
+    }
+  }
   for (const sign of [1, -1]) {
     const first = [
       [-15, 0],

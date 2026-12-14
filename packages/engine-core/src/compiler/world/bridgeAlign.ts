@@ -148,20 +148,43 @@ const afterHit = (route: Route, hit: Hit) => {
   return edit?.points[hit.offset + 1] ?? route.edits.get(next)?.points[0] ?? route.points[next];
 };
 
-// A side approach inside the span is part of the same crossing. Starting
-// another full traversal there would route the road back across open water.
-const reachesBank = (b: BridgeDeckSpec, pt: Pt2 | undefined) =>
-  pt !== undefined &&
-  Math.abs((pt[0] - b.at[0]) * b.direction[0] + (pt[1] - b.at[1]) * b.direction[1]) >= b.span / 2;
+const bank = (b: BridgeDeckSpec, pt: Pt2 | undefined) => {
+  if (!pt) return 0;
+  const along = (pt[0] - b.at[0]) * b.direction[0] + (pt[1] - b.at[1]) * b.direction[1];
+  return Math.abs(along) >= b.span / 2 ? Math.sign(along) : 0;
+};
+
+interface Visit extends Crossing {
+  readonly hitsDeck: boolean;
+}
+
+// A side approach or a turn on the same bank belongs to the adjacent
+// crossing. Guiding it independently would add a full traversal.
+const joinApproaches = (route: Route, b: BridgeDeckSpec, visits: readonly Visit[]) => {
+  const crosses = ({ first, last, hitsDeck }: Visit) =>
+    hitsDeck && bank(b, beforeHit(route, first)) * bank(b, afterHit(route, last)) === -1;
+  const joined: Visit[] = [];
+  for (const visit of visits) {
+    const prior = joined.at(-1);
+    if (!prior || (crosses(prior) && crosses(visit))) joined.push(visit);
+    else
+      joined[joined.length - 1] = {
+        first: prior.first,
+        last: visit.last,
+        hitsDeck: prior.hitsDeck || visit.hitsDeck,
+      };
+  }
+  return joined.filter((visit) => visit.hitsDeck);
+};
 
 const deckCrossings = (route: Route, order: number, b: BridgeDeckSpec, blocked: Blocked) => {
-  const crossings: Crossing[] = [];
+  const visits: Visit[] = [];
   let first: Hit | undefined;
   let last: Hit | undefined;
   let previous: Hit | undefined;
   let hitsDeck = false;
   const finish = () => {
-    if (hitsDeck && first && last) crossings.push({ first, last });
+    if (first && last) visits.push({ first, last, hitsDeck });
     first = last = undefined;
     hitsDeck = false;
   };
@@ -175,13 +198,7 @@ const deckCrossings = (route: Route, order: number, b: BridgeDeckSpec, blocked: 
     const across = Math.abs(-dx * direction[1] + dz * direction[0]);
     if (along > halfSpan + 2.5 || across > halfW + edgeMargin) return;
     const hit = { slot, offset };
-    if (
-      previous &&
-      !follows(route, previous, slot, offset) &&
-      reachesBank(b, afterHit(route, previous)) &&
-      reachesBank(b, beforeHit(route, hit))
-    )
-      finish();
+    if (previous && !follows(route, previous, slot, offset)) finish();
     // A neighbouring deck can own interior points of one continuous visit.
     previous = hit;
     if (blocked(pt)) return;
@@ -191,7 +208,7 @@ const deckCrossings = (route: Route, order: number, b: BridgeDeckSpec, blocked: 
   };
   inspectCandidates(route, order, inspect);
   finish();
-  return crossings;
+  return joinApproaches(route, b, visits);
 };
 
 const guideThroughDeckEnds = (
