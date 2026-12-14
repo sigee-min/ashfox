@@ -3,9 +3,7 @@ import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings';
 import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../textures/colorSpace';
 import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import { cachedStructureTile, tileIdentity } from '../mesh/tile';
-import type { PlayableCollider } from '../contract';
 import { surfaceIndex } from '../../surface/surfaceLookup';
-export type SurfaceMaterial = PlayableCollider['material'];
 export const knownTileIds = (catalog: SurfaceCatalog) =>
   catalog.surfaces.flatMap((r) => (r.value.finish ? r.value.tiles : []));
 export const isKnownTile = (catalog: SurfaceCatalog, tile: string) =>

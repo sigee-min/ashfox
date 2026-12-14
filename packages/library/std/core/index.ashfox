@@ -10,8 +10,6 @@ module index {
   import "std/world/surface/terrain" as terrain_surfaces;
   import "std/world/surface/structure" as structure_surfaces;
 
-  import "std/structure/block/catalog" as structure_blocks;
-
   export design SearchTerms {
     audio: string = "sound sfx voice";
     sfx: string = "sound voice";

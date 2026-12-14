@@ -1,5 +1,6 @@
 ashfox 1
 module structure {
+  import "std/structure/block/catalog" as structure_blocks;
   import "std/structure/surface/textures" as textures;
   import "std/structure/surface/materials" as materials;
   import "std/world/leaf/canopy" as canopy;

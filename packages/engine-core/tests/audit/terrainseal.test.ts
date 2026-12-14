@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { testLayer } from '../support/atlas';
 import { applySurfaceRegistry } from '../../src/export/targets/gltf/world/surfacePacking';
 import { buildSurfaceRegistry } from '../../src/export/targets/gltf/world/surfaceRegistry';
@@ -432,7 +433,7 @@ const borderTreeWorld = {
         bounds: [-1, 0, -1, 1, 3, 1] as const,
         rootFootprint: [0, 0],
         canopyClearanceM: 3,
-        palette: ['minecraft:oak_log', 'minecraft:oak_leaves'],
+        palette: [cell('oak_log').descriptor.side, cell('oak_leaves').block],
         cells: [
           0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, -1, 2, 0, 0, 1, 2, 0, 0, 0, 2, -1, 0, 0, 2, 1, 0, -1,
           3, 0, 1, 0, 3, 0, 1, 1, 3, 0, 1, 0, 3, -1, 1, 0, 3, 1, 1,

@@ -12,7 +12,7 @@ export type VoxelPut = (
   assetAlias: string | null,
 ) => void;
 
-export type StateResolve = (
+type StateResolve = (
   keyOrState: string,
   ownerPath: string,
   pos?: IntVec3,

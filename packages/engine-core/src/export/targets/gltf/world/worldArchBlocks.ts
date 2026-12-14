@@ -64,7 +64,7 @@ const rotateCardinalDeg = (deg: CardinalDeg, rotSteps: number): CardinalDeg => {
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
 
-export const descriptorTile = (desc: BlockDescriptor): string => {
+const descriptorTile = (desc: BlockDescriptor): string => {
   if (desc.shape === 'door') return doorPanelTile(desc);
   if (desc.shape === 'trapdoor') return desc.top;
   return desc.side;
