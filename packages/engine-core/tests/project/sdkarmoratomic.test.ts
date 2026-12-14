@@ -61,6 +61,14 @@ const caveWaterScript = `extends SceneTree
 func _initialize() -> void:
     call_deferred("run")
 
+func verify_writes(mat, required):
+    var writes = mat.get_meta("writes", [])
+    for key in required:
+        assert(writes.has(key), key)
+    for key in writes:
+        assert(writes.count(key) == 1, key)
+    mat.remove_meta("writes")
+
 func run() -> void:
     var runtime := AshfoxRuntime.new()
     root.add_child(runtime)
@@ -95,11 +103,76 @@ func run() -> void:
             assert(active != null and not previous.has(active))
             for key in expected:
                 assert(active.get_shader_parameter(key) == expected[key], key)
+    verify_receivers(world, data, template, meshes)
     world.dispose()
+    assert(world._bound_crowds.is_empty() and world._bound_actors.is_empty())
     runtime.queue_free()
     print("CAVE_WATER_OK")
     quit()
+
+func verify_receivers(world, data, template, meshes):
+    var actor := AshfoxActor.new()
+    world.root.add_child(actor)
+    var mesh := MeshInstance3D.new()
+    mesh.mesh = BoxMesh.new()
+    mesh.material_override = StandardMaterial3D.new()
+    actor.add_child(mesh)
+    world.bind_actor(actor)
+    var skin := ShaderMaterial.new()
+    var crowd := AshfoxRuntime.CrowdHandle.new(MultiMeshInstance3D.new(), skin, [skin], null, {})
+    world.bind_crowd(crowd)
+    world.unbind_actor(actor)
+    world.unbind_crowd(crowd)
+    world.bind_actor(actor)
+    world.bind_crowd(crowd)
+    var wet := ["uAshfoxRainIntensity","uAshfoxSurfaceWetness","uAshfoxPuddleCoverage","uAshfoxRippleTime","shore_map","shore_bounds","shore_range"]
+    assert(world._shore_tex != null and not data.water.is_empty())
+    for bodies in [data.water, []]:
+        world.manifest.water = bodies
+        world.set_water_material(template)
+        var active = world._water_shader_mats
+        assert(active.size() == 2)
+        for mat in active:
+            verify_writes(mat, wet + ["water_time", "uWaterCausticOctaves"])
+        active.insert(0, null)
+        world.update_water(0.1)
+        assert(active.size() == 2)
+        for mat in active:
+            verify_writes(mat, ["water_time"])
+        var state = {"rainIntensity": 0.6, "surfaceWetness": 0.5, "puddleCoverage": 0.3}
+        for look in [{}, data.atmosphere]:
+            world._look = look
+            for change in [world.set_weather.bind("rain"), world.update_wetness.bind(0.1), world.set_wetness.bind(state)]:
+                skin.set_meta("writes", [])
+                mesh.material_override.set_meta("writes", [])
+                change.call()
+                for mat in active + [skin, mesh.material_override]:
+                    verify_writes(mat, wet)
+                assert(not template.has_meta("writes"))
+            var values = wet.map(func(key): return mesh.material_override.get_shader_parameter(key))
+            assert(values == [0.6, 0.5, 0.3, world._wet_ripple_time, world._shore_tex, world._shore_bounds, world._shore_range])
+            print("water=", bodies.size(), " look=", not look.is_empty(), " receivers=", active.size()+2, " writes/uniform=1 template=0")
+    world.unload_chunk(0, 0)
+    assert(world._water_shader_mats.size() == 1)
+    meshes[1].free()
+    world.set_water_material(template)
+    assert(world._water_meshes.is_empty() and world._water_shader_mats.is_empty())
 `;
+
+function runGodot(godot: string, project: string, script: string) {
+  const args = [
+    '--headless',
+    '--path',
+    project,
+    '--script',
+    'res://' + script,
+    '--quit-after',
+    '150',
+  ];
+  const output = nativeCommand(godot, args);
+  assert.doesNotMatch(output, /SCRIPT ERROR|Failed to load script/);
+  return output;
+}
 
 const checkCaveWater = (project: string, godot: string): void => {
   const caves = [
@@ -107,18 +180,22 @@ const checkCaveWater = (project: string, godot: string): void => {
     { entrance: [-8, 0, 9], openings: [{ position: [-8, 0, 9], radius: 5 }] },
   ];
   write(project, 'world.json', JSON.stringify({ ...wetFixture().manifest, caves }));
+  // Count actual writes in this temporary generated project only.
+  const file = path.join(project, 'ashfox_runtime.gd');
+  const runtime = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(
+    file,
+    runtime.replace(
+      /^(\t+)(sm|mat|m|item|shader_mat)\.set_shader_parameter\(([^,]+),/gm,
+      '$1$2.set_meta("writes", $2.get_meta("writes", []) + [$3])\n$&',
+    ),
+  );
   write(project, 'cave.gd', caveWaterScript);
-  const output = nativeCommand(godot, [
-    '--headless',
-    '--path',
-    project,
-    '--script',
-    'res://cave.gd',
-    '--quit-after',
-    '150',
-  ]);
-  assert.doesNotMatch(output, /SCRIPT ERROR|Failed to load script/);
+  const output = runGodot(godot, project, 'cave.gd');
   assert.match(output, /CAVE_WATER_OK/);
+  const counts = output.match(/^water=.*$/gm) ?? [];
+  assert.equal(counts.length, 4);
+  console.log(counts.join('\n'));
 };
 
 const godot = process.env.ASHFOX_GODOT_PATH || onPath('godot4', 'godot', 'godot.exe');
@@ -142,16 +219,7 @@ if (godot) {
       '--quit',
     ]);
     assert.doesNotMatch(imported, /SCRIPT ERROR|Failed to load script/);
-    const output = nativeCommand(godot, [
-      '--headless',
-      '--path',
-      project,
-      '--script',
-      'res://armor.gd',
-      '--quit-after',
-      '150',
-    ]);
-    assert.doesNotMatch(output, /SCRIPT ERROR|Failed to load script/);
+    const output = runGodot(godot, project, 'armor.gd');
     assert.match(output, /ASHFOX_NATIVE_ARMOR_OK/);
     checkCaveWater(project, godot);
     console.log('Godot native armor and cave water replacement passed');

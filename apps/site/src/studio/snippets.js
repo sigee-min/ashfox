@@ -1,4 +1,4 @@
-import { is3dDomain } from './state.js';
+import { galleryDomain } from '../../../../scripts/landing/domains.js';
 import { readNineSliceInsets } from './stage2d.js';
 
 const THREE_PKG = 'three';
@@ -29,16 +29,16 @@ export const catalogFilePath = (entry) => {
 
 const fileStem = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.[^.]+$/u, '');
 
-const buildThreeSnippet = (entry) => {
-  if (entry.domain === 'world') {
+const buildThreeSnippet = (entry, format) => {
+  if (format === 'world') {
     return `import { createAshfoxRuntime } from './ashfox-runtime.js';
 
 const runtime = createAshfoxRuntime({ scene });
 const world = await runtime.loadWorld('${entry.outputHref}');
 await world.streamAround([0, 24, 0], 192);`;
   }
-  if (is3dDomain(entry.domain)) {
-    const clip = entry.motions?.[0] || entry.meta?.clips?.[0];
+  if (format === 'glb') {
+    const clip = entry.meta?.clips?.[0];
     const animationImport = clip ? `import * as THREE from '${THREE_PKG}';\n` : '';
     const animationState = clip ? 'let mixer;\n' : '';
     const animationSetup = clip
@@ -65,7 +65,7 @@ loader.load('${entry.outputHref}', (gltf) => {
   scene.add(gltf.scene);${animationSetup}
 });${animationUpdate}`;
   }
-  if (entry.domain === 'sound') {
+  if (format === 'wav') {
     const loopLine = entry.meta?.loop ? '\n  src.loop = true;' : '';
     return `const ctx = new AudioContext();
 const res = await fetch('${entry.outputHref}');
@@ -83,21 +83,21 @@ tex.minFilter = THREE.NearestFilter;
 tex.colorSpace = THREE.SRGBColorSpace;`;
 };
 
-const buildUnitySnippet = (entry) => {
+const buildUnitySnippet = (entry, format) => {
   const file = catalogFilePath(entry);
-  if (entry.domain === 'world') {
+  if (format === 'world') {
     return `// Ashfox Unity SDK (ashfox build --sdk unity); copy the world folder into StreamingAssets
 // runtime is the scene's AshfoxRuntime component
 var world = runtime.LoadWorldFromStreamingAssets("${file}");
 var chunks = world.ChunksInRadius(transform.position);`;
   }
-  if (is3dDomain(entry.domain)) {
+  if (format === 'glb') {
     return `// Using glTFast (com.unity.cloud.gltfast); copy the .glb into StreamingAssets
 var gltf = new GLTFast.GltfImport();
 await gltf.Load(System.IO.Path.Combine(Application.streamingAssetsPath, "${file}"));
 await gltf.InstantiateMainSceneAsync(transform);`;
   }
-  if (entry.domain === 'sound') {
+  if (format === 'wav') {
     const loopLine = entry.meta?.loop ? '\nsource.loop = true;' : '';
     return `AudioSource source = gameObject.AddComponent<AudioSource>();
 source.clip = Resources.Load<AudioClip>("${fileStem(file)}");${loopLine}
@@ -108,16 +108,16 @@ tex.filterMode = FilterMode.Point;
 var sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 16f);`;
 };
 
-const buildGodotSnippet = (entry) => {
+const buildGodotSnippet = (entry, format) => {
   const file = catalogFilePath(entry);
-  if (entry.domain === 'world') {
+  if (format === 'world') {
     return `# Ashfox Godot SDK (ashfox build --sdk godot); AshfoxRuntime node added as $AshfoxRuntime
 func _ready() -> void:
 \tvar world = $AshfoxRuntime.load_world("res://assets/${file}")
 \tvar chunks = world.chunks_in_radius(Vector3.ZERO)`;
   }
-  if (is3dDomain(entry.domain)) {
-    const clip = entry.motions?.[0] || entry.meta?.clips?.[0];
+  if (format === 'glb') {
+    const clip = entry.meta?.clips?.[0];
     const animLine = clip
       ? `
 \tvar player := instance.find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -129,7 +129,7 @@ func _ready() -> void:
 \tvar instance := scene.instantiate()
 \tadd_child(instance)${animLine}`;
   }
-  if (entry.domain === 'sound') {
+  if (format === 'wav') {
     const streamSetup = entry.meta?.loop
       ? `var stream := preload("res://assets/${file}").duplicate() as AudioStreamWAV
 \tstream.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -158,30 +158,33 @@ sprite.texture = preload("res://assets/${file}")
 sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST`;
 };
 
-export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => [
-  {
-    id: 'agent',
-    label: copy.useAgentPrompt || 'Agent Prompt',
-    code: buildAgentPrompt(entry, lang, agentGuideUrl),
-  },
-  {
-    id: 'cli',
-    label: copy.useCliBuild || 'CLI Build',
-    code: buildCliSnippet(entry),
-  },
-  {
-    id: 'three',
-    label: copy.useThreeJs || 'Three.js / Web',
-    code: buildThreeSnippet(entry),
-  },
-  {
-    id: 'unity',
-    label: copy.useUnity || 'Unity C#',
-    code: buildUnitySnippet(entry),
-  },
-  {
-    id: 'godot',
-    label: copy.useGodot || 'Godot GDScript',
-    code: buildGodotSnippet(entry),
-  },
-];
+export const buildUseSnippets = (entry, lang, copy, agentGuideUrl) => {
+  const { format } = galleryDomain(entry.domain);
+  return [
+    {
+      id: 'agent',
+      label: copy.useAgentPrompt || 'Agent Prompt',
+      code: buildAgentPrompt(entry, lang, agentGuideUrl),
+    },
+    {
+      id: 'cli',
+      label: copy.useCliBuild || 'CLI Build',
+      code: buildCliSnippet(entry),
+    },
+    {
+      id: 'three',
+      label: copy.useThreeJs || 'Three.js / Web',
+      code: buildThreeSnippet(entry, format),
+    },
+    {
+      id: 'unity',
+      label: copy.useUnity || 'Unity C#',
+      code: buildUnitySnippet(entry, format),
+    },
+    {
+      id: 'godot',
+      label: copy.useGodot || 'Godot GDScript',
+      code: buildGodotSnippet(entry, format),
+    },
+  ];
+};

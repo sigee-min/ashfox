@@ -1,9 +1,7 @@
-export const DOMAINS = ['all', 'model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
+import { DOMAIN_IDS } from '../../../../scripts/landing/domains.js';
+export { is2dDomain, is3dDomain } from '../../../../scripts/landing/domains.js';
 
-export const is3dDomain = (domain) =>
-  domain === 'model' || domain === 'structure' || domain === 'world' || domain === 'vfx';
-
-export const is2dDomain = (domain) => domain === 'sprite' || domain === 'tile';
+export const DOMAINS = ['all', ...DOMAIN_IDS];
 
 const CODE_PANE_SCROLL_KEYS = new Set([
   'ArrowUp',

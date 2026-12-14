@@ -9,46 +9,50 @@
 			_apply_subterranean_params_to_mat(mat as ShaderMaterial, _sub_shader_uniforms)
 
 	func _track_water_mat(mat: Material) -> void:
-		if mat == null:
+		if not (mat is ShaderMaterial or mat is BaseMaterial3D):
 			return
-		var id: int = mat.get_instance_id()
-		if _water_mat_seen.has(id):
+		_water_mat_refs[mat] = _water_mat_refs.get(mat, 0) + 1
+		if _water_mat_refs[mat] > 1:
 			return
-		_water_mat_seen[id] = true
 		if mat is ShaderMaterial:
-			var sm := mat as ShaderMaterial
-			_water_shader_mats.append(sm)
-			_bind_sub_shader_params(sm)
-			_bind_water_clock(sm, _motion_seconds())
-			if _has_aerial_params:
-				_apply_aerial_params_to_mat(sm)
-			_apply_wetness_params_to_mat(sm)
+			_bind_water_receiver(mat)
+			_track_shader(mat, _water_shader_mats)
 		elif mat is BaseMaterial3D:
-			_water_base_mats.append(mat as BaseMaterial3D)
+			_water_base_mats.append(mat)
+
+	func _unregister_water_mesh(mi: Variant) -> void:
+		_water_meshes.erase(mi)
+		if not is_instance_valid(mi):
+			return
+		for surface in range(_surface_count(mi)):
+			var mat: Material = mi.get_active_material(surface)
+			if not _water_mat_refs.has(mat):
+				continue
+			_water_mat_refs[mat] -= 1
+			if _water_mat_refs[mat] == 0:
+				_water_mat_refs.erase(mat)
+				if mat is ShaderMaterial:
+					_water_shader_mats.erase(mat)
+				else:
+					_water_base_mats.erase(mat)
+		if _water_meshes.is_empty():
+			_water_by_body.clear()
+
+	func _track_shader(sm: ShaderMaterial, mats: Array[ShaderMaterial]) -> void:
+		mats.append(sm)
+		if _has_aerial_params:
+			_apply_aerial_params_to_mat(sm)
+		_apply_wetness_params_to_mat(sm)
 
 	func _track_flora_mat(mat: Material) -> void:
-		if mat is ShaderMaterial:
-			var id: int = mat.get_instance_id()
-			if not _flora_mat_seen.has(id):
-				_flora_mat_seen[id] = true
-				var sm := mat as ShaderMaterial
-				_flora_mats.append(sm)
-				if _has_aerial_params:
-					_apply_aerial_params_to_mat(sm)
-				_apply_wetness_params_to_mat(sm)
+		if mat is ShaderMaterial and not _flora_mat_seen.has(mat.get_instance_id()):
+			_flora_mat_seen[mat.get_instance_id()] = true
+			_track_shader(mat, _flora_mats)
 
-	func _track_terrain_arr_mat(mat: Material) -> void:
-		if mat is ShaderMaterial:
-			var id: int = mat.get_instance_id()
-			if not _terrain_mat_seen.has(id):
-				_terrain_mat_seen[id] = true
-				var sm := mat as ShaderMaterial
-				_terrain_arr_mats.append(sm)
-				if _shared_base_arr != null:
-					_apply_terrain_arr_to_mat(sm)
-				if _has_aerial_params:
-					_apply_aerial_params_to_mat(sm)
-				_apply_wetness_params_to_mat(sm)
+	func _track_terrain_arr_mat(mat: ShaderMaterial) -> void:
+		if _shared_base_arr != null:
+			_apply_terrain_arr_to_mat(mat)
+		_track_shader(mat, _terrain_arr_mats)
 
 	func _is_instanced_scatter(node: Node, stop: Node) -> bool:
 		var cur := node
@@ -208,16 +212,17 @@
 			_flora_meshes.append(mi)
 
 	func bind_crowd(crowd: CrowdHandle) -> void:
-		if _disposed or crowd == null:
+		if _disposed or crowd == null or crowd.world == self:
 			return
-		if crowd.world != null and crowd.world != self:
+		if crowd.world != null:
 			push_error("Crowd already has an owning world")
 			return
 		crowd.world = self
-		if not _bound_crowds.has(crowd):
-			_bound_crowds.append(crowd)
-		for m in crowd.materials:
-			_apply_crowd_wetness_params_to_mat(m)
+		_bound_crowds.append(crowd)
+		_sync_crowd(crowd)
+
+	func _sync_crowd(crowd: CrowdHandle) -> void:
+		_deliver(crowd.materials, _apply_crowd_wetness)
 		crowd.sync_wet_exposure(query_wet_exposure_at)
 
 	func unbind_crowd(crowd: CrowdHandle) -> void:
@@ -226,15 +231,14 @@
 			crowd.world = null
 
 	func bind_actor(actor: AshfoxActor) -> void:
-		if _disposed or actor == null:
+		if _disposed or actor == null or actor._wet_world == self:
 			return
-		if actor._wet_world != null and actor._wet_world != self:
+		if actor._wet_world != null:
 			push_error("Actor already has an owning world")
 			return
 		actor._wet_world = self
-		if not _bound_actors.has(actor):
-			_bound_actors.append(actor)
-			actor.tree_exiting.connect(unbind_actor.bind(actor))
+		_bound_actors.append(actor)
+		actor.tree_exiting.connect(unbind_actor.bind(actor))
 		sync_actor_wet_exposure(actor)
 
 	func unbind_actor(actor: AshfoxActor) -> void:
@@ -306,20 +310,8 @@
 	func sync_dynamic_wet_exposure() -> void:
 		if _disposed:
 			return
-		for i in range(_bound_crowds.size() - 1, -1, -1):
-			var c = _bound_crowds[i]
-			if c == null or c.node == null or not is_instance_valid(c.node):
-				_bound_crowds.remove_at(i)
-				continue
-			for m in c.materials:
-				_apply_crowd_wetness_params_to_mat(m)
-			c.sync_wet_exposure(query_wet_exposure_at)
-		for i in range(_bound_actors.size() - 1, -1, -1):
-			var a = _bound_actors[i]
-			if a == null or not is_instance_valid(a):
-				_bound_actors.remove_at(i)
-				continue
-			sync_actor_wet_exposure(a as Node3D)
+		_deliver(_bound_crowds, _sync_crowd)
+		_deliver(_bound_actors, sync_actor_wet_exposure)
 
 	func configure_static_hierarchy(scope: Node, glb := PackedByteArray()) -> void:
 		if _disposed or scope == null:

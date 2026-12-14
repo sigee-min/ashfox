@@ -14,7 +14,7 @@ const { serveStaticFile } = require('../../shared/staticServer');
 const { catalogFileStem } = require('./compile');
 const { createThumbSpec } = require('../viewer/thumbSpec');
 
-const THUMB_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
+const { is3dDomain } = require('../domains');
 
 const bundleThumbRuntime = (root) =>
   buildSync({
@@ -122,7 +122,7 @@ const launchThumbServer = ({ outDir, thumbDir, runtimeJs, shardHtmls, onShardDon
 
 const buildThumbItems = (catalog) =>
   catalog
-    .filter((entry) => THUMB_DOMAINS.has(entry.domain))
+    .filter((entry) => is3dDomain(entry.domain))
     .map((entry) => {
       const spec = createThumbSpec(entry, { stripQuery: true });
       if (!spec.src) {
