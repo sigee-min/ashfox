@@ -78,7 +78,7 @@ assert.match(
   gdRuntime,
   /if not AmbientVolume\.has_light\(data\):\s+if _volume != null and _volume.enabled:\s+_volume.suspend\(\)\s+return\s+if _volume == null:[\s\S]*?_volume.publish\(data, _tier.volumetricScale\)\s+_volume.enabled = true/,
 );
-assert.match(volumeMethod('suspend'), /_snapshot = PackedFloat32Array\(\)[\s\S]*?enabled = false/);
+assert.match(volumeMethod('suspend'), /publish\(PackedFloat32Array\(\), 0\.0\)\s+enabled = false/);
 assert.match(
   volumeMethod('_dispatch'),
   /_device.buffer_update\([\s\S]*?for index in range\(2\):[\s\S]*?_device.compute_list_dispatch\([\s\S]*?_record_dispatch\(\)/,
