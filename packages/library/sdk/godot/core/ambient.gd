@@ -112,7 +112,7 @@
 		var lighting := ":lit" if _ambient_lit(p) else ":unlit"
 		var entry := {"row":row, "bounds":bounds, "count":count, "mask":int(item.stageMask), "preset":item.preset, "key":p.sprite + ":" + p.blend + lighting}
 		if not _vfx_groups.has(entry.key):
-			_vfx_groups[entry.key] = {"preset":p, "rows":[], "previous":[], "count":0}
+			_vfx_groups[entry.key] = {"preset":p, "rows":[], "previous":[], "count":0, "buffer":PackedFloat32Array()}
 		_vfx_entries.append(entry)
 		_index_bounds(entry, bounds)
 
@@ -209,19 +209,23 @@
 
 	func _prepare_bucket(node: MultiMeshInstance3D, count: int, eye: Vector3) -> void:
 		var mesh := node.multimesh
+		var mat := node.material_override as ShaderMaterial
+		var weather := mat.shader == _vfx_shaders.get("weather")
 		if mesh.instance_count < count:
 			mesh.instance_count = mini(_tier.ambientParticlesMax, nearest_po2(count))
-			for i in range(mesh.instance_count):
-				mesh.set_instance_transform(i, Transform3D.IDENTITY)
+			if weather:
+				for i in range(mesh.instance_count):
+					mesh.set_instance_transform(i, Transform3D.IDENTITY)
 		mesh.visible_instance_count = count
 		var radius := float(_tier.ambientDistanceM)
 		node.custom_aabb = AABB(eye - Vector3.ONE * radius, Vector3.ONE * radius * 2.0)
-		var mat := node.material_override as ShaderMaterial
-		if mat.shader == _vfx_shaders.get("weather"):
+		if weather:
 			_set_particle_param(mat, "clock_s", _weather_time)
 		else:
 			_set_particle_param(mat, "clock_s", _vfx_time)
 			_set_particle_param(mat, "wind", _weather_wind)
+			_set_particle_param(mat, "ambient_eye", eye)
+			_set_particle_param(mat, "ambient_range", Vector2(radius * PARTICLE_FADE, radius))
 		node.visible = true
 
 	# Packing establishes global point-first, then source order. Merge only
@@ -292,18 +296,36 @@
 
 	# Rows store texture index, allocated length, fade and bucket offset.
 	# Match by index so unchanged ranges survive earlier insertions/removals.
-	func _upload_ambient(mesh: MultiMesh, rows: Array, old: Array) -> void:
+	func _upload_ambient(mesh: MultiMesh, group: Dictionary, old: Array) -> void:
+		# MultiMesh packs three transform rows followed by RGBA custom data.
+		var stride := 16
+		var buffer: PackedFloat32Array = group.buffer
+		if buffer.size() != mesh.instance_count * stride:
+			buffer.resize(mesh.instance_count * stride)
+			buffer.fill(0.0)
+			for base in range(0, buffer.size(), stride):
+				buffer[base] = 1.0
+				buffer[base + 5] = 1.0
+				buffer[base + 10] = 1.0
+		var changed := false
 		var previous := 0
-		for row in rows:
+		for row in group.rows:
 			while previous < old.size() and old[previous].x < row.x:
 				previous += 1
 			var start := 0
 			if previous < old.size():
 				var prior: Vector4 = old[previous]
-				if prior.x == row.x and prior.z == row.z and prior.w == row.w:
+				if prior.x == row.x and prior.w == row.w:
 					start = int(prior.y)
+			if start >= int(row.y):
+				continue
+			changed = true
 			for i in range(start, int(row.y)):
-				mesh.set_instance_custom_data(int(row.w) + i, Color(row.x, i, row.z, 0))
+				var slot := (int(row.w) + i) * stride + 12
+				buffer[slot] = row.x
+				buffer[slot + 1] = i
+		if changed:
+			mesh.buffer = buffer
 
 	func _draw_ambient(key: String, group: Dictionary, eye: Vector3) -> void:
 		var node := _vfx_bucket(key, group.preset, false)
@@ -313,7 +335,7 @@
 		if mesh.instance_count < group.count:
 			old.clear()
 		_prepare_bucket(node, group.count, eye)
-		_upload_ambient(mesh, group.rows, old)
+		_upload_ambient(mesh, group, old)
 		group.previous = group.rows
 		group.rows = old
 

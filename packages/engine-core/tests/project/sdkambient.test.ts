@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { evaluateKernel } from '../support/glslkernel';
 import { buildGodotWire } from '../../src/sdk/godot/worldWire';
 import { AMBIENT_PRESET_RULES } from '../../../../packages/library/sdk/spec/ambient';
 import * as THREE from 'three';
@@ -465,11 +466,20 @@ const full = scene([...Array(128).fill(volume(-1, 1)), volume(72, 73)], 'clear',
 assert.equal(full(0, 0).writes.length, 65536);
 assert.deepEqual(full(2, 0).writes, []);
 const ranges = scene([volume(-1, 1), volume(72, 73), volume(0, 1)]);
-assert.equal(ranges(0, 0, 600).writes.length, 600);
+const initial = ranges(0, 0, 600);
+assert.equal(initial.writes.length, 600);
 const slots = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
-assert.deepEqual(ranges(1, 0, 600).writes, slots(512, 88));
+const moved = ranges(1, 0, 600);
+for (const { rows } of [initial, moved]) {
+  const layout = rows.flatMap((r) => [r.x, r.y, r.w]);
+  assert.deepEqual(layout, [0, 512, 0, 1, 88, 512]);
+}
+assert.ok(moved.rows[1]!.z > initial.rows[1]!.z);
+assert.deepEqual([moved.writes.length, moved.bufferUploads], [0, 0]);
+assert.equal(initial.bufferUploads, 1);
 assert.deepEqual(ranges(1, 0, 560).writes, []);
 assert.deepEqual(ranges(1, 0, 600).writes, slots(560, 40));
+assert.deepEqual(ranges(-25, 0, 600).writes, slots(512, 88));
 assert.deepEqual(ranges(0, 0, 800).writes, slots(512, 288));
 assert.deepEqual(ranges(-25, 0, 800).writes, slots(512, 288));
 // Crossing the capacity boundary resets all custom data, including the stable prefix.
@@ -477,3 +487,12 @@ const grow = scene([volume(-1, 1), volume(-1, 1)]);
 assert.equal(grow(0, 0, 512).writes.length, 512);
 assert.deepEqual(grow(0, 0, 513).writes, slots(0, 513));
 assert.deepEqual(grow(0, 0, 514).writes, [513]);
+
+const shader = JSON.parse(gdRuntime.split('const PARTICLE_SOURCE := ')[1]!.split('\n')[0]!);
+assert.ok(shader.includes('tint.a *= ambientFade(ambient_eye, origin.xyz, bounds, ambient_range)'));
+assert.ok(gdRuntime.includes('"ambient_range", Vector2(radius * PARTICLE_FADE, radius)'));
+[1, 0.84375, 0.5, 0.15625, 0].forEach((expected, i) => {
+  const eye = [51 + 12 * i, 1, 0];
+  const args = [eye, [1, 0, 0], [2, 2, 1], [48, 96]];
+  assert.equal(evaluateKernel(shader, 'ambientFade', args), expected);
+});

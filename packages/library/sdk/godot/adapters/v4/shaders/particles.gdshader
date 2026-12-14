@@ -129,6 +129,8 @@ uniform vec2 near_fade;
 uniform float curl_frequency;
 uniform float clock_s;
 uniform vec2 wind;
+uniform vec3 ambient_eye;
+uniform vec2 ambient_range;
 varying vec4 tint;
 varying vec3 controls;
 varying vec3 world_center;
@@ -202,6 +204,11 @@ float ashfoxParticleGain(bool isAdditive, float emissive, float y) {
 }
 // @ashfox:generated-end particleMask
 
+float ambientFade(vec3 eye, vec3 origin, vec3 extent, vec2 limits) {
+	vec3 gap = eye - clamp(eye, origin, origin + extent);
+	return 1.0 - smoothstep(limits.x, limits.y, sqrt(dot(gap, gap)));
+}
+
 void vertex() {
 	int row = int(INSTANCE_CUSTOM.x);
 	ivec2 base = ivec2((row % 128) * 8, row / 128);
@@ -222,7 +229,8 @@ void vertex() {
 	world_center = (MODEL_MATRIX * vec4(center, 1.0)).xyz;
 	vec4 view = VIEW_MATRIX * vec4(world_center, 1.0);
 	tint = ashfoxParticleColor(start.rgb, end.rgb, start.a, end.a, phase.x);
-	tint.a *= INSTANCE_CUSTOM.z * smoothstep(near_fade.x, near_fade.y, -view.z);
+	vec3 bounds = ashfoxParticlePoint(origin.w) ? vec3(0.0) : span.xyz;
+	tint.a *= ambientFade(ambient_eye, origin.xyz, bounds, ambient_range) * smoothstep(near_fade.x, near_fade.y, -view.z);
 	controls = vec3(h.w, motion.w, speeds.z);
 	float size = ashfoxParticleExtent(ashfoxParticleSize(life.y, life.z, phase.x), origin.w, span.x, h.w);
 	vec2 corner = ashfoxParticleCorner(VERTEX.xy, sprite, h, phase.x);
