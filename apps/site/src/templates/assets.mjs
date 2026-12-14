@@ -5,56 +5,21 @@ import { siteMessages } from '../messages.mjs';
 import { PAGE_SIZE } from '../studio/gallery.js';
 import { NINE_SLICE_PREVIEW_BOUNDS } from '../studio/stage2d.js';
 import { pageShell } from './shell.mjs';
-
-import { DOMAINS as DOMAIN_ORDER } from '../studio/state.js';
+import { galleryDomain } from '../../../../scripts/landing/domains.js';
+import { DOMAINS } from '../studio/state.js';
 
 const domainCounts = (catalog) => {
-  const counts = {
-    all: catalog.length,
-    model: 0,
-    structure: 0,
-    world: 0,
-    vfx: 0,
-    sprite: 0,
-    tile: 0,
-    sound: 0,
-  };
-  for (const item of catalog) counts[item.domain] = (counts[item.domain] || 0) + 1;
+  const counts = new Map([['all', catalog.length]]);
+  for (const { domain } of catalog) counts.set(domain, (counts.get(domain) || 0) + 1);
   return counts;
 };
 
-const domainLabel = (t, domain) => {
-  const map = {
-    all: t('studioAll'),
-    model: t('studioModels'),
-    structure: t('studioStructures'),
-    world: t('studioWorlds'),
-    vfx: t('studioVfx'),
-    sprite: t('studioSprites'),
-    tile: t('studioTiles'),
-    sound: t('studioSounds'),
-  };
-  return map[domain] || escapeHtml(domain);
-};
-
-const thumbSource = (entry) => {
-  if (entry.domain === 'sound' || entry.domain === 'sprite' || entry.domain === 'tile') {
-    return entry.thumbHref || entry.outputHref;
-  }
-  return entry.thumbHref || '';
-};
-
-const thumbClass = (domain) => {
-  if (domain === 'sprite' || domain === 'tile') return 'thumb-pixel';
-  if (domain === 'sound') return 'thumb-wave';
-  return 'thumb-3d';
-};
-
-const THREE_D_DOMAINS = new Set(['model', 'structure', 'vfx', 'world']);
+const domainLabel = (t, id) => t(id === 'all' ? 'studioAll' : galleryDomain(id).label);
 
 const renderThumbImg = (entry, lang) => {
-  const src = thumbSource(entry);
-  const is3d = THREE_D_DOMAINS.has(entry.domain);
+  const { preview } = galleryDomain(entry.domain);
+  const is3d = preview === '3d';
+  const src = entry.thumbHref || (is3d ? '' : entry.outputHref);
   if (!src && !is3d) return `<span class="thumb-fallback">${escapeHtml(entry.domain)}</span>`;
   const alt = escapeHtml(entry.name?.[lang] || entry.name?.en || entry.id);
   const threeDAttrs = is3d ? formatThumbAttrs(entry, escapeHtml) : '';
@@ -64,13 +29,13 @@ const renderThumbImg = (entry, lang) => {
     : is3d
       ? ` data-thumb-png="${escapeHtml(src)}" hidden`
       : ` src="${escapeHtml(src)}" loading="lazy"`;
-  return `<img class="${thumbClass(entry.domain)}"${srcAttr} alt="${alt}"${threeDAttrs}>`;
+  return `<img class="thumb-${preview}"${srcAttr} alt="${alt}"${threeDAttrs}>`;
 };
 
 const renderDomainTabs = (t, counts) =>
-  DOMAIN_ORDER.map(
+  DOMAINS.map(
     (id, index) =>
-      `<button type="button" class="studio-chip" data-domain-tab="${id}" aria-pressed="${String(index === 0)}">${domainLabel(t, id)} <span class="tab-count">${counts[id] || 0}</span></button>`,
+      `<button type="button" class="studio-chip" data-domain-tab="${id}" aria-pressed="${String(index === 0)}">${domainLabel(t, id)} <span class="tab-count">${counts.get(id) || 0}</span></button>`,
   ).join('');
 
 const renderGalleryCards = (catalog, t, lang) =>
@@ -338,7 +303,7 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
     <main id="main" class="studio" data-asset-studio data-studio-app data-studio-mode="gallery" data-locale="${locale.code}">
       <header class="studio-head" data-studio-topbar>
         <div class="studio-bar">
-          <h1 class="studio-title">${t('studioTitle')} <span class="studio-count" data-catalog-count>${counts.all} ${t('studioCountLabel')}</span></h1>
+          <h1 class="studio-title">${t('studioTitle')} <span class="studio-count" data-catalog-count>${catalog.length} ${t('studioCountLabel')}</span></h1>
           <div class="studio-chips" role="group" aria-label="${t('studioFilterLabel')}">
             ${renderDomainTabs(t, counts)}
           </div>
@@ -394,7 +359,7 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
     assets,
     body,
     config,
-    description: String(messages.studioSubtitle || '').replace('{count}', String(counts.all)),
+    description: String(messages.studioSubtitle || '').replace('{count}', String(catalog.length)),
     path: `${locale.prefix}/assets/`,
     title: messages.studioTitle,
     locale,

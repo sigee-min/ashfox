@@ -61,6 +61,30 @@ const makeWorldEntry = (id, structures) => ({
   ...(structures ? { structures } : {}),
 });
 
+const ids = ['model', 'structure', 'world', 'vfx', 'sprite', 'tile', 'sound'];
+for (const domain of ['all', 'unknown', '__proto__']) {
+  assert.throws(() => buildThumbItems([{ domain }]), /Unknown gallery domain/u);
+}
+for (const locale of localeRegistry.locales) {
+  const catalog = ids.map((domain) => ({ ...makeWorldEntry(domain), domain }));
+  const html = renderAssetsPage({ assets: SITE_ASSETS, catalog, config: SITE_CONFIG, locale });
+  assert.match(html, /data-catalog-count>7 /u);
+  const labels =
+    locale.code === 'ko'
+      ? ['전체', '모델', '건축물', '월드', 'VFX', '스프라이트', '타일', 'SFX']
+      : ['All', 'Models', 'Structures', 'Worlds', 'VFX', 'Sprites', 'Tiles', 'SFX'];
+  const tabs =
+    /data-domain-tab="([^"]+)" aria-pressed="(true|false)">([^<]+) <span class="tab-count">(\d+)/gu;
+  assert.deepEqual(
+    [...html.matchAll(tabs)].map((m) => m.slice(1)),
+    ['all', ...ids].map((id, i) => [id, String(i === 0), labels[i], i ? '1' : '7']),
+  );
+  assert.deepEqual(
+    [...html.matchAll(/<img class="thumb-([^"]+)"/gu)].map((m) => m[1]),
+    ['3d', '3d', '3d', '3d', 'pixel', 'pixel', 'wave'],
+  );
+}
+
 // Initial HTML must not let the preload scanner fetch prebuilt 3D PNGs before
 // the client resolves its active page (including page/filter/asset deep links).
 {

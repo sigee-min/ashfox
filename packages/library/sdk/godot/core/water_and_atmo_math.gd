@@ -437,6 +437,5 @@
 		_shared_base_arr = base
 		_shared_ormh_arr = ormh
 		_shared_norm_arr = normals
-		for sm in _terrain_arr_mats:
-			_apply_terrain_arr_to_mat(sm)
+		_deliver(_terrain_arr_mats, _apply_terrain_arr_to_mat)
 # @ashfox:water-and-atmo-end

@@ -197,14 +197,15 @@ export const resolveWorkspaceEntryCompilationFromSnapshot = (
     ]);
   }
   const context: EntryGraphContext = {
-    snapshot,
+    ...snapshot,
     diagnostics,
     importEdges: [],
     nodes: [],
     visited: new Map<string, WorkspaceGraphNode>(),
-    visiting: new Set<string>(),
+    visiting: new Map(),
+    edgeCount: 0,
   };
-  if (!visitEntryNode(context, root, [], 0) || diagnostics.length > 0) return failure(diagnostics);
+  if (!visitEntryNode(context, root) || diagnostics.length > 0) return failure(diagnostics);
   return finalizeEntryCompilation(
     snapshot,
     selector,

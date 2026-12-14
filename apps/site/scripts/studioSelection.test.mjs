@@ -174,6 +174,8 @@ const assertStage = (ctx, id, position, total) => {
 };
 
 for (const [entries, search, ids, normalized] of [
+  [catalog, '?domain=unknown', ['fox', 'knight', 'potion'], ''],
+  [catalog, '', ['fox', 'knight', 'potion'], ''],
   [catalog, '?asset=fox&q=unmatched&page=99', [], '?q=unmatched'],
   [catalog, '?asset=missing', ['fox', 'knight', 'potion'], ''],
   [catalog, '?asset=fox&q=knight', ['knight'], '?q=knight'],
@@ -185,6 +187,7 @@ for (const [entries, search, ids, normalized] of [
 ]) {
   withStudio(entries, search, ({ ctx, shown, historyCalls }) => {
     assertGallery(ctx, ids, normalized);
+    if (!normalized) assert.equal(ctx.state.domain, 'all');
     assert.equal(ctx.state.page, 1);
     assert.deepEqual(shown, [], 'invalid or invisible selections never load a fallback');
     assert.ok(historyCalls.every((method) => method === 'replaceState'));

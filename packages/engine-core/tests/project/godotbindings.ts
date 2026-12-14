@@ -63,8 +63,6 @@ function cameraSource(runtime: string) {
     .replace(': CameraAttributesPractical', ': Variant')
     .replace(': Vector2 =', ': Variant =')
     .replace('candidate is Camera3D', 'candidate != null')
-    .replaceAll(' is ShaderMaterial', ' != null')
-    .replaceAll(' as ShaderMaterial', '')
     .replaceAll('effects.append(', 'effects.push(')
     .replaceAll('stage.get(', 'gd_get(stage, ')
     .replace('compositor_effects.duplicate()', 'compositor_effects.slice()')
@@ -87,30 +85,24 @@ function cameraSource(runtime: string) {
   return masked.restore(transpileClass('View', code.split('\n')));
 }
 
-type Receiver = { writes: number };
 function receivers(count: number) {
   const group = () => Array.from({ length: count }, () => ({ writes: 0 }));
   const terrain = group(),
     flora = group(),
     water = group(),
     crowd = group();
-  const base = { writes: 0 };
-  const write = (mat: Receiver) => mat.writes++;
-  const list = (mats: Receiver[]) => mats.forEach(write);
+  const write = (mat: { writes: number }) => mat.writes++;
   return {
-    surfaces: [...terrain, ...flora, ...water, base],
+    surfaces: [...terrain, ...flora, ...water],
     crowd,
     fields: {
       _terrain_arr_mats: terrain,
       _flora_mats: flora,
       _water_shader_mats: water,
-      _water_material: base,
-      _bound_crowds: [{ node: {}, materials: crowd }],
-      _push_aerial_to_list: list,
-      _push_wetness_to_list: list,
+      _deliver: (items: object[], apply: (item: object) => void) => items.forEach(apply),
       _apply_aerial_params_to_mat: write,
       _apply_wetness_params_to_mat: write,
-      _apply_crowd_wetness_params_to_mat: write,
+      sync_dynamic_wet_exposure: () => crowd.forEach(write),
     },
   };
 }
@@ -163,6 +155,7 @@ function cameraFixture(source: string, count: number, spawn?: object) {
     _update_view(dt: number, point: object, candidate: object): void;
     _attach_post(): void;
     _apply_atmosphere_stage(): void;
+    _push_wetness_params(): void;
     _detach_post(): void;
     _restore_lens(): void;
     _detach_camera(): void;
@@ -267,6 +260,8 @@ function subjectChanges(source: string, count: number) {
   view._attach_post();
   assert.equal(stack.compositor_effects.length, 5);
   view._apply_atmosphere_stage();
+  assert.ok(surfaces.every((mat) => mat.writes === 1));
+  view._push_wetness_params();
   assert.ok(surfaces.every((mat) => mat.writes === 2));
   assert.ok(crowd.every((mat) => mat.writes === 1));
   view._detach_post();

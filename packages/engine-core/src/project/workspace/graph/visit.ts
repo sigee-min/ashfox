@@ -8,13 +8,11 @@ import {
   type LockedPackage,
   type Sha256Digest,
   type WorkspaceFile,
-  type WorkspaceParsedImport,
 } from '../contract';
 import {
   errorDiagnostic,
   errorMessage,
   type SourceRef,
-  type WorkspaceDiagnostic,
   type WorkspaceReadResult,
 } from '../diagnostic';
 import {
@@ -23,15 +21,18 @@ import {
   computeSourceContentHash,
 } from '../hash';
 import {
-  addDiagnostic,
-  implicitEntryImports,
+  checkTraversalLimits,
+  type ImportTraversal,
+  orderedImports,
+  resolveTraversalEdge,
+  traversalSource,
+  type ParsedState,
   keyFor,
   parseWorkspaceSource,
   qualified,
   sourceKey,
   type WorkspaceSourceParseCache,
 } from '../graphSource';
-import { resolveImport } from './resolve';
 import { createWorkspaceCompilationClosure, type WorkspaceCompilationClosure } from '../closure';
 import type {
   NodeRef,
@@ -56,22 +57,11 @@ export interface WorkspaceEntryCompilation {
   readonly closure: WorkspaceCompilationClosure;
 }
 
-export interface EntryGraphContext {
-  readonly snapshot: WorkspaceCompilationSnapshot;
-  readonly diagnostics: WorkspaceDiagnostic[];
+export interface EntryGraphContext extends ImportTraversal {
   readonly importEdges: WorkspaceGraphEdge[];
   readonly nodes: WorkspaceGraphNode[];
   readonly visited: Map<string, WorkspaceGraphNode>;
-  readonly visiting: Set<string>;
 }
-
-const packageFor = (
-  indexes: ReadonlyMap<string, PackageIndex>,
-  ref: NodeRef,
-): PackageIndex | undefined => indexes.get(ref.packageName);
-
-const fileFor = (pkg: PackageIndex, ref: NodeRef): WorkspaceFile | undefined =>
-  pkg.filesByPath.get(ref.path);
 
 const closureProjection = (
   entry: NodeRef,
@@ -121,115 +111,10 @@ const closureProjection = (
   }),
 });
 
-const visitEntryEdge = (
-  context: EntryGraphContext,
-  ref: NodeRef,
-  pkg: PackageIndex,
-  record: WorkspaceParsedImport,
-  aliases: Set<string>,
-  chain: readonly string[],
-  depth: number,
-  localEdges: WorkspaceGraphEdge[],
-): boolean => {
-  const { diagnostics, importEdges, snapshot } = context;
-  const { limits, indexes } = snapshot;
-  if (importEdges.length >= limits.maxImportEdges) {
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.budget.import_edges',
-        `Workspace import edges exceed ${limits.maxImportEdges}.`,
-        record.source,
-      ),
-    );
-    return false;
-  }
-  if (record.alias !== null && aliases.has(record.alias)) {
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.import.duplicate_alias',
-        `Import alias is declared more than once in ${qualified(ref.packageName, ref.path)}.`,
-        record.source,
-      ),
-    );
-    return false;
-  }
-  if (record.alias !== null) aliases.add(record.alias);
-  const target = resolveImport(ref, pkg, record, indexes);
-  if ('severity' in target) {
-    addDiagnostic(diagnostics, limits, target);
-    return false;
-  }
-  const edge: WorkspaceGraphEdge = Object.freeze({
-    from: qualified(ref.packageName, ref.path),
-    to: qualified(target.packageName, target.path),
-    packageName: target.packageName,
-    specifier: record.specifier,
-    alias: record.alias,
-    source: record.source,
-  });
-  localEdges.push(edge);
-  importEdges.push(edge);
-  return visitEntryNode(
-    context,
-    target,
-    [...chain, qualified(ref.packageName, ref.path)],
-    depth + 1,
-    record.source,
-  );
-};
-
-const checkNodeTraversalLimits = (
-  context: EntryGraphContext,
-  ref: NodeRef,
-  key: string,
-  chain: readonly string[],
-  depth: number,
-  offendingSource?: SourceRef,
-): boolean => {
-  const { diagnostics, visiting, snapshot } = context;
-  const { limits } = snapshot;
-  if (depth > limits.maxImportDepth) {
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.budget.import_depth',
-        `Import depth exceeds ${limits.maxImportDepth}.`,
-        offendingSource,
-        [...chain, qualified(ref.packageName, ref.path)],
-      ),
-    );
-    return false;
-  }
-  if (visiting.has(key)) {
-    const cycle = [...chain, qualified(ref.packageName, ref.path)];
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.import.cycle',
-        `Import cycle detected: ${cycle.join(' -> ')}.`,
-        offendingSource,
-        cycle,
-      ),
-    );
-    return false;
-  }
-  return true;
-};
-
 const buildVisitedNode = (
   ref: NodeRef,
   source: WorkspaceFile,
-  abi: ReturnType<typeof parseWorkspaceSource> extends infer T
-    ? T extends { readonly abi: infer A }
-      ? A
-      : never
-    : never,
+  abi: ParsedState['abi'],
   localEdges: readonly WorkspaceGraphEdge[],
   visited: ReadonlyMap<string, WorkspaceGraphNode>,
 ): WorkspaceGraphNode => {
@@ -259,45 +144,41 @@ const buildVisitedNode = (
 export const visitEntryNode = (
   context: EntryGraphContext,
   ref: NodeRef,
-  chain: readonly string[],
-  depth: number,
   offendingSource?: SourceRef,
 ): boolean => {
   const key = sourceKey(ref);
-  if (context.visited.has(key)) return true;
-  if (!checkNodeTraversalLimits(context, ref, key, chain, depth, offendingSource)) return false;
-  const { diagnostics, nodes, visited, visiting, snapshot } = context;
-  const { limits, indexes, cache } = snapshot;
-  const pkg = packageFor(indexes, ref);
-  const source = pkg === undefined ? undefined : fileFor(pkg, ref);
-  if (pkg === undefined || source === undefined) {
-    addDiagnostic(
-      diagnostics,
-      limits,
-      errorDiagnostic(
-        'workspace.import.source_missing',
-        `Imported source is unavailable: ${qualified(ref.packageName, ref.path)}.`,
-      ),
-    );
-    return false;
-  }
+  const { diagnostics, nodes, visited, visiting, limits, indexes, cache } = context;
+  if (visited.has(key)) return true;
+  if (!checkTraversalLimits(context, ref, key, offendingSource)) return false;
+  const pkg = indexes.get(ref.packageName);
+  const source = traversalSource(context, ref, pkg);
+  if (!pkg || !source) return false;
   const state = parseWorkspaceSource(indexes, ref, cache, diagnostics, limits);
-  if (state === undefined) return false;
-  visiting.add(key);
+  if (!state) return false;
+  const from = qualified(ref.packageName, ref.path);
+  visiting.set(key, from);
   const localEdges: WorkspaceGraphEdge[] = [];
-  const records = [...state.imports, ...implicitEntryImports(ref, state.unit, indexes)].sort(
-    (a, b) =>
-      compareText(a.specifier, b.specifier) || a.source.start.offset - b.source.start.offset,
-  );
   const aliases = new Set<string>();
-  for (const record of records) {
-    if (!visitEntryEdge(context, ref, pkg, record, aliases, chain, depth, localEdges)) {
-      visiting.delete(key);
-      return false;
+  try {
+    for (const record of orderedImports(ref, state, indexes)) {
+      const target = resolveTraversalEdge(context, ref, pkg, record, aliases);
+      if (!target) return false;
+      const edge = Object.freeze({
+        from,
+        to: qualified(target.packageName, target.path),
+        packageName: target.packageName,
+        specifier: record.specifier,
+        alias: record.alias,
+        source: record.source,
+      });
+      localEdges.push(edge);
+      context.importEdges.push(edge);
+      if (!visitEntryNode(context, target, record.source)) return false;
     }
+  } finally {
+    visiting.delete(key);
   }
   const node = buildVisitedNode(ref, source, state.abi, localEdges, visited);
-  visiting.delete(key);
   visited.set(key, node);
   nodes.push(node);
   return true;

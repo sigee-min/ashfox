@@ -90,5 +90,4 @@
 		if _wet_rain_intensity > 0.0 or _wet_surface > 0.0:
 			_wet_ripple_time = fmod(_wet_ripple_time + dt, 3600.0)
 		_push_wetness_params()
-		sync_dynamic_wet_exposure()
 		return get_wetness()

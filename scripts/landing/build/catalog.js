@@ -3,7 +3,8 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { GLB_DOMAINS, catalogFileStem } = require('./compile');
+const { galleryDomain, is3dDomain } = require('../domains');
+const { catalogFileStem } = require('./compile');
 const { inspectGlbMeta, parsePngDimensions, parseWavInfo, writeWaveSvg } = require('./inspect');
 const { formatGlbSpecs, formatPngSpecs, formatSoundSpecs } = require('./specs');
 
@@ -60,8 +61,9 @@ const readRenderedThumbHref = (outDir, id, requirePng) => {
 
 const resolveEntryMedia = (entry, asset, { outDir, requirePngThumbs = false }) => {
   const { domain } = asset;
-  if (GLB_DOMAINS.has(domain) || domain === 'world') {
-    const meta = asset.worldMeta || inspectGlbMeta(asset.bytes);
+  const { format } = galleryDomain(domain);
+  if (format === 'glb' || format === 'world') {
+    const meta = format === 'world' ? asset.worldMeta : inspectGlbMeta(asset.bytes);
     const thumbHref = readRenderedThumbHref(outDir, entry.id, requirePngThumbs);
     return {
       meta,
@@ -71,7 +73,7 @@ const resolveEntryMedia = (entry, asset, { outDir, requirePngThumbs = false }) =
       alternateWaveHref: null,
     };
   }
-  if (domain === 'sound') return buildSoundMetadata(asset, outDir);
+  if (format === 'wav') return buildSoundMetadata(asset, outDir);
   const dims = parsePngDimensions(asset.bytes);
   const meta = {
     width: dims.width,
@@ -152,7 +154,7 @@ const attachWorldStructures = (catalog, compiled) => {
 
 const applyRenderedThumbnails = (catalog, outDir) => {
   for (const record of catalog) {
-    if (!GLB_DOMAINS.has(record.domain) && record.domain !== 'world') continue;
+    if (!is3dDomain(record.domain)) continue;
     record.thumbHref = readRenderedThumbHref(outDir, record.id, true);
   }
 };

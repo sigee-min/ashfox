@@ -59,27 +59,17 @@ const runSnippet = (entry) => {
   return { imports, added, mixers, played, deltas, update, finishLoad };
 };
 
-// Model motions take precedence; VFX can select the first catalog clip instead.
-for (const [entry, name] of [
-  [
-    {
-      domain: 'model',
-      outputHref: '/media/catalog/model.glb',
-      motions: ['walk', 'run'],
-      meta: { clips: ['idle'] },
-    },
-    'walk',
-  ],
-  [
-    {
-      domain: 'vfx',
-      outputHref: '/media/catalog/effect.glb',
-      motions: [],
-      meta: { clips: ["burst's glow"] },
-    },
-    "burst's glow",
-  ],
+// The first catalog clip drives playback even when retired motion names conflict.
+for (const [domain, motions, name] of [
+  ['model', ['walk', 'run'], 'idle'],
+  ['vfx', [], "burst's glow"],
 ]) {
+  const entry = {
+    domain,
+    outputHref: '/media/catalog/' + domain + '.glb',
+    motions,
+    meta: { clips: [name, 'other'] },
+  };
   const snippet = runSnippet(entry);
   assert.deepEqual(snippet.imports, ['three', loaderModule, decoderModule]);
   assert.equal(typeof snippet.update, 'function');
