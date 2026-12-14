@@ -1,0 +1,145 @@
+ashfox 1
+module fixtures {
+  export design block_ladder : block {
+    palette_key = ladder;
+    form = panel; surface = ladder; minecraft = "ladder";
+    tags = [wood, furniture, interior];
+    layer = cutout;
+    passable = true;
+    climbable = true;
+    keys = [facing, waterlogged];
+  }
+  export design block_chain : block {
+    palette_key = chain;
+    defaults = [suspension];
+    form = post; surface = iron_bars; minecraft = "chain";
+    tags = [breachable, metal, overlay];
+    layer = cutout;
+  }
+  export design block_end_rod : block {
+    palette_key = end_rod;
+    form = post; surface = scifi_led_amber; minecraft = "end_rod";
+    tags = [breachable, metal, overlay];
+    layer = emissive;
+    emissive = warm;
+  }
+  export design block_flower_pot : block {
+    palette_key = flower_pot;
+    form = boxes; surface = flower_pot; minecraft = "flower_pot";
+    tags = [breachable, stone, furniture, interior];
+    layer = cutout;
+    passable = true;
+    boxes = [
+      { from = (5,0,5); to = (11,6,11); }
+    ];
+  }
+  export design block_anvil : block {
+    palette_key = anvil;
+    form = boxes; surface = iron_block; minecraft = "anvil";
+    tags = [breachable, metal, furniture, interior];
+    interact = repair;
+    keys = [facing];
+    boxes = [
+      { from = (2,0,2); to = (14,4,14); },
+      { from = (4,4,3); to = (12,5,13); },
+      { from = (6,5,4); to = (10,10,12); },
+      { from = (3,10,0); to = (13,16,16); }
+    ];
+  }
+  export design block_chipped_anvil : block {
+    palette_key = chipped_anvil;
+    form = boxes; surface = iron_block; minecraft = "chipped_anvil";
+    tags = [breachable, metal, furniture, interior];
+    interact = repair;
+    keys = [facing];
+    boxes = [
+      { from = (2,0,2); to = (14,4,14); },
+      { from = (4,4,3); to = (12,5,13); },
+      { from = (6,5,4); to = (10,10,12); },
+      { from = (3,10,0); to = (13,16,16); }
+    ];
+  }
+  export design block_damaged_anvil : block {
+    palette_key = damaged_anvil;
+    form = boxes; surface = iron_block; minecraft = "damaged_anvil";
+    tags = [breachable, metal, furniture, interior];
+    interact = repair;
+    keys = [facing];
+    boxes = [
+      { from = (2,0,2); to = (14,4,14); },
+      { from = (4,4,3); to = (12,5,13); },
+      { from = (6,5,4); to = (10,10,12); },
+      { from = (3,10,0); to = (13,16,16); }
+    ];
+  }
+  export design block_red_carpet : block {
+    palette_key = red_carpet;
+    form = sheet; surface = carpet_red; minecraft = "red_carpet";
+    tags = [stone, furniture, interior];
+    passable = true;
+  }
+  export design block_blue_carpet : block {
+    palette_key = blue_carpet;
+    form = sheet; surface = carpet_blue; minecraft = "blue_carpet";
+    tags = [stone, furniture, interior];
+    passable = true;
+  }
+  export design block_green_carpet : block {
+    palette_key = green_carpet;
+    form = sheet; surface = carpet_moss; minecraft = "green_carpet";
+    tags = [stone, furniture, interior];
+    passable = true;
+  }
+  export design block_lectern : block {
+    palette_key = lectern;
+    form = boxes; surface = spruce_planks; minecraft = "lectern";
+    tags = [breachable, plank, wood, furniture, interior];
+    top = oak_planks;
+    interact = workstation;
+    boxes = [
+      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
+      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
+      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
+      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+    ];
+  }
+  export design block_brewing_stand : block {
+    palette_key = brewing_stand;
+    form = boxes; surface = iron_bars; minecraft = "brewing_stand";
+    tags = [breachable, metal, furniture, interior];
+    layer = cutout;
+    interact = workstation;
+    passable = true;
+    boxes = [
+      { from = (5,0,5); to = (11,6,11); }
+    ];
+  }
+  export design block_armor_stand : block {
+    palette_key = armor_stand;
+    form = post; surface = oak_planks; minecraft = "armor_stand";
+    tags = [breachable, plank, wood, overlay];
+    layer = cutout;
+  }
+  export design block_oak_sign : block {
+    palette_key = oak_sign;
+    form = post; surface = oak_planks; minecraft = "oak_sign";
+    corbel = oak_stairs;
+    tags = [breachable, plank, wood, overlay];
+    layer = cutout;
+    passable = true;
+    keys = [rotation, waterlogged];
+  }
+  export design block_red_banner : block {
+    palette_key = red_banner;
+    form = post; surface = carpet_red; minecraft = "red_banner";
+    tags = [breachable, stone, overlay];
+    layer = cutout;
+    passable = true;
+    keys = [rotation];
+  }
+}

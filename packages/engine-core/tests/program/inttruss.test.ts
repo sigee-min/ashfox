@@ -1,3 +1,5 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
@@ -41,7 +43,7 @@ const columns = [
 ] as const satisfies readonly IntVec3[];
 
 const put = (state: EvalState, pos: IntVec3, block: string): void => {
-  putVoxel(state, FILE, pos, block, null, true);
+  putVoxel(state, FILE, pos, asState(block), null, true);
 };
 
 const makeState = (): EvalState => {
@@ -55,7 +57,7 @@ const makeState = (): EvalState => {
   );
   const relative = (_owner: string, spec: string) => spec;
   const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), relative);
-  const state = createEvalState(FILE, units, relative);
+  const state = createEvalState(testStructureCatalog, FILE, units, relative);
   for (let z = 1; z <= 5; z += 1) {
     for (let x = 1; x <= 5; x += 1) {
       put(state, [x, 0, z], PLANK);

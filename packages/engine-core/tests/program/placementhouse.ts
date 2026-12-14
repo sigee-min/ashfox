@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
@@ -92,7 +92,7 @@ structure ${id} {
     file,
   );
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, unit]]),
     {},

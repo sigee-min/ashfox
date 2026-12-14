@@ -1,3 +1,4 @@
+import type { BlockState } from '../../../project/structure/block';
 import { bodyObstruction } from '../meta/blockPhysics';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type {
@@ -32,13 +33,19 @@ interface StairEvalContext {
   readonly room: StructureRoomMeta | null;
   readonly openings: readonly StructureOpeningMeta[];
   readonly blockAt: (x: number, y: number, z: number) => BlockDescriptor | undefined;
-  readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
+  readonly put: (
+    x: number,
+    y: number,
+    z: number,
+    state: BlockState,
+    assetAlias: string | null,
+  ) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
     keyOrState: string,
     ownerPath: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null };
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
   readonly fail: (code: string, message: string) => never;
 }
 

@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
@@ -455,7 +455,7 @@ const testSourcePlacementDiagnostics = (): void => {
       }
     }`;
     return compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       rootFile,
       new Map([
         [rootFile, root],

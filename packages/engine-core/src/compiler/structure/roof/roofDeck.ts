@@ -1,12 +1,8 @@
+import type { BlockState } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import { formatBlockState, parseBlockState } from '../../../project/structure/state';
-import {
-  visitRoomPerimeter,
-  withStairFacing,
-  type StateResolve,
-  type VoxelPut,
-} from '../ops/octagon';
+import { visitRoomPerimeter, withStairFacing, type VoxelPut } from '../ops/octagon';
 
+import type { StateResolver as StateResolve } from './roofTypes';
 interface DeckRoofSpec {
   readonly axis: 'x' | 'z';
   readonly stair: string;
@@ -42,8 +38,8 @@ const putInwardCoping = (
   put: VoxelPut,
 ): void => {
   const res = resolve(key, owner, [x, y, z]);
-  const parsed = parseBlockState(res.state);
-  if (facing && parsed.name.endsWith('_stairs')) {
+
+  if (facing && res.definition?.form === 'stair') {
     put(x, y, z, withStairFacing(res.state, facing), null);
     return;
   }
@@ -66,10 +62,8 @@ const inwardFacing = (
   return x === x0 ? 'east' : 'west';
 };
 
-const toTopSlabIfSlab = (state: string): string => {
-  const parsed = parseBlockState(state);
-  if (!parsed.name.endsWith('_slab')) return state;
-  return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, type: 'top' } });
+const toTopSlabIfSlab = (state: BlockState): BlockState => {
+  return { ...state, properties: { ...state.properties, type: 'top' } };
 };
 
 const isSkylightCell = (x: number, z: number, min: IntVec3, max: IntVec3): boolean => {
@@ -96,10 +90,10 @@ const emitParapetMechanical = (min: IntVec3, max: IntVec3, y: number, put: Voxel
   const mz = min[2] + 2;
   const mw = w >= 8 ? 2 : 1;
   for (let dx = 0; dx < mw; dx += 1) {
-    put(mx + dx, y, mz, 'minecraft:smooth_stone', null);
+    put(mx + dx, y, mz, { block: 'smooth_stone' }, null);
   }
   if (y + 1 <= max[1]) {
-    put(mx, y + 1, mz, 'minecraft:iron_bars', null);
+    put(mx, y + 1, mz, { block: 'iron_bars' }, null);
   }
 };
 
@@ -116,10 +110,13 @@ const emitParapetDeck = (
   for (let z = min[2]; z <= max[2]; z += 1) {
     for (let x = min[0]; x <= max[0]; x += 1) {
       if (isSkylightCell(x, z, min, max)) {
-        put(x, y0, z, 'minecraft:glass', null);
+        put(x, y0, z, { block: 'glass' }, null);
       } else {
         const res = resolve(deckKey, owner, [x, y0, z]);
-        const state = y0 + 1 <= max[1] ? toTopSlabIfSlab(res.state) : res.state;
+        const state =
+          y0 + 1 <= max[1] && res.definition?.form === 'slab'
+            ? toTopSlabIfSlab(res.state)
+            : res.state;
         put(x, y0, z, state, res.assetAlias);
       }
     }
@@ -265,9 +262,9 @@ const emitBulkheadVentsAndAntenna = (
   }
   const ax = min[0] + 2;
   const az = min[2] + 2;
-  put(ax, y, az, 'minecraft:iron_bars', null);
+  put(ax, y, az, { block: 'iron_bars' }, null);
   if (y + 1 <= max[1]) {
-    put(ax, y + 1, az, 'minecraft:iron_bars', null);
+    put(ax, y + 1, az, { block: 'iron_bars' }, null);
   }
 };
 

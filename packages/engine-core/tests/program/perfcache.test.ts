@@ -1,3 +1,5 @@
+import { testStructureCatalog } from '../support/look';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { seededCatalog } from '../support/recipes';
 import { tileIdentity } from '../../src/compiler/structure/mesh/tile';
 import assert from 'node:assert/strict';
@@ -36,9 +38,7 @@ import {
   sliceShowcaseWorkspaceCached,
 } from '../support/workspacecache';
 import { verifyPackedAtlasCache } from '../support/packedcache';
-
 const STD_LIBS = loadStdLibsCached();
-
 // Compile-only sealing tests. No writable view or backing store is exposed.
 const assertReadonlyTypes = (
   texture: ReturnType<typeof buildStructureTileTextures>[string],
@@ -61,7 +61,6 @@ const assertReadonlyTypes = (
   void raw;
 };
 void assertReadonlyTypes;
-
 const withMode = (mode: 'development' | 'test' | 'production', run: () => void): void => {
   const previous = process.env.NODE_ENV;
   process.env.NODE_ENV = mode;
@@ -72,7 +71,6 @@ const withMode = (mode: 'development' | 'test' | 'production', run: () => void):
     else process.env.NODE_ENV = previous;
   }
 };
-
 const assertMutationDetected = (
   view: ReadonlyUint8Array | ReadonlyInt32Array,
   hit: () => unknown,
@@ -91,7 +89,6 @@ const assertMutationDetected = (
   }
   assert.doesNotThrow(hit);
 };
-
 const verifyPublicationBoundary = (): void => {
   withMode('test', () => {
     const raw = new Int32Array([0, 256, -1, 1024]);
@@ -128,7 +125,6 @@ const verifyPublicationBoundary = (): void => {
     }
   });
 };
-
 const verifyCompleteCacheChecks = (): void => {
   for (const mode of ['development', 'test'] as const) {
     withMode(mode, () => {
@@ -156,7 +152,6 @@ const verifyCompleteCacheChecks = (): void => {
     });
   }
 };
-
 const verifyAtlasSliceBoundary = (): void => {
   const tex = buildStructureTileTextures(
     [{ layer: 'opaque', tileId: 'oak_planks' }],
@@ -189,7 +184,6 @@ const verifyAtlasSliceBoundary = (): void => {
     Reflect.set(base, 0, original);
   }
 };
-
 const assertTypedEqual = (
   left: ArrayLike<number>,
   right: ArrayLike<number>,
@@ -207,7 +201,6 @@ const assertTypedEqual = (
     `${label} bytes`,
   );
 };
-
 const assertStructureBitExact = async (
   left: Extract<DirectoryProduct, { readonly kind: 'structure' }>,
   right: Extract<DirectoryProduct, { readonly kind: 'structure' }>,
@@ -220,7 +213,11 @@ const assertStructureBitExact = async (
     path: product.sourcePath,
     closureHash: product.closureHash,
   });
-  assertTypedEqual(left.structure.nbt, right.structure.nbt, `${id}.nbt`);
+  assertTypedEqual(
+    exportStructureNbt(left.structure),
+    exportStructureNbt(right.structure),
+    `${id}.nbt`,
+  );
   assertTypedEqual(left.structure.grid.voxels, right.structure.grid.voxels, `${id}.voxels`);
   assertTypedEqual(left.structure.lighting.sky, right.structure.lighting.sky, `${id}.sky`);
   assert.equal(
@@ -263,7 +260,6 @@ const assertStructureBitExact = async (
     }
   }
 };
-
 const assertSpriteBitExact = (
   left: Extract<DirectoryProduct, { readonly kind: 'sprite' }>,
   right: Extract<DirectoryProduct, { readonly kind: 'sprite' }>,
@@ -292,7 +288,6 @@ const assertSpriteBitExact = (
     `${id}.grain`,
   );
 };
-
 const BIT_EXACT_SLICE_TARGETS = {
   models: ['gliding_ray', 'tideline_heron'],
   sprites: ['wayfinder_dial', 'seed_pouch'],
@@ -360,9 +355,9 @@ const verifyEvalAndTileCacheIsolation = (): void => {
   const gridCache = new Map<string, EvaluatedStructureResult>();
   const archivePath = 'assets/structures/cliff_archive.ashfox';
   const kilnPath = 'assets/structures/kiln_hall.ashfox';
-  const uncachedArchive = evaluateStructure(archivePath, units, rel);
-  const cachedArchive = evaluateStructure(archivePath, units, rel, gridCache);
-  evaluateStructure(kilnPath, units, rel, gridCache);
+  const uncachedArchive = evaluateStructure(testStructureCatalog, archivePath, units, rel);
+  const cachedArchive = evaluateStructure(testStructureCatalog, archivePath, units, rel, gridCache);
+  evaluateStructure(testStructureCatalog, kilnPath, units, rel, gridCache);
   assert.equal(cachedArchive.prefabUses, uncachedArchive.prefabUses);
   assert.equal(canonicalJsonString(cachedArchive.grid), canonicalJsonString(uncachedArchive.grid));
   assert.ok(gridCache.has(archivePath));
@@ -372,19 +367,27 @@ const verifyEvalAndTileCacheIsolation = (): void => {
   assert.equal(Object.isFrozen(frozenArchive.grid), true);
   assert.equal(Object.isFrozen(frozenArchive.grid.states), true);
 
-  const cachedArchiveDirect = evaluateStructure(archivePath, units, rel, gridCache);
+  const cachedArchiveDirect = evaluateStructure(
+    testStructureCatalog,
+    archivePath,
+    units,
+    rel,
+    gridCache,
+  );
   assert.equal(cachedArchiveDirect, cachedArchive);
   assert.equal(cachedArchiveDirect.grid.voxels, cachedArchive.grid.voxels);
   const originalGrid = canonicalJsonString(cachedArchive.grid);
   const changedGrid = ownedCopy(cachedArchive.grid.voxels);
   changedGrid.fill(0);
   assert.equal(
-    canonicalJsonString(evaluateStructure(archivePath, units, rel, gridCache).grid),
+    canonicalJsonString(
+      evaluateStructure(testStructureCatalog, archivePath, units, rel, gridCache).grid,
+    ),
     originalGrid,
   );
   assertMutationDetected(
     cachedArchive.grid.voxels,
-    () => evaluateStructure(archivePath, units, rel, gridCache),
+    () => evaluateStructure(testStructureCatalog, archivePath, units, rel, gridCache),
     archivePath,
   );
 

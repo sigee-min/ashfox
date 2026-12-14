@@ -1,3 +1,4 @@
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { mock } from 'node:test';
 import type { StructurePropInstance } from '../../src/compiler/structure/contract';
 import assert from 'node:assert/strict';
@@ -130,7 +131,7 @@ assert.deepEqual(built.assetProfile.footprint, [
 assert.equal(built.assetProfile.supportSurfaces.length, 2);
 const plain = compile(structure(''), 'sample');
 assert.equal(plain.kind, 'structure');
-assert.deepEqual(built.structure.nbt, plain.structure.nbt);
+assert.deepEqual(exportStructureNbt(built.structure), exportStructureNbt(plain.structure));
 assert.deepEqual(built.structure.playableMeta, plain.structure.playableMeta);
 
 for (const [name, authored] of [

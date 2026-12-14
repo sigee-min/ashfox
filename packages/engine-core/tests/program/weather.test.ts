@@ -1,6 +1,9 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState, stateKey as keyOf } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { cell, literal } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { testStructureCatalog } from '../support/look';
 import { buildCustomPlacementsFromTags } from '../../src/compiler/structure/ops/hygiene';
-
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { runWeatherAndSocketOp } from '../../src/compiler/structure/ops/frameOps';
 import { visitRoomCorners } from '../../src/compiler/structure/ops/corners';
@@ -25,9 +28,7 @@ import {
   virtualLibrarySpecifierFromPath,
   type StructureSourceUnit,
 } from '../../src/index';
-
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
 const loadStdLibs = (): Map<string, string> => {
   const stdDir = path.join(REPO_ROOT, 'packages/library/std');
   const out = new Map<string, string>();
@@ -38,18 +39,15 @@ const loadStdLibs = (): Map<string, string> => {
   }
   return out;
 };
-
 const STD_LIBS = loadStdLibs();
 const relPosix = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
 const compileInline = (source: string) => {
   const units = new Map<string, StructureSourceUnit>([
     ['w.ashfox', parseStructureSource(source, 'w.ashfox')],
   ]);
-  return compileStructureUnits(testSurfaces, 'w.ashfox', units, {}, relPosix);
+  return compileStructureUnits(testStructureCatalog, 'w.ashfox', units, {}, relPosix);
 };
-
 const testRustStreakDeterministic = (): void => {
   const src = `ashfox 1
 structure rust_facility {
@@ -74,15 +72,18 @@ structure rust_facility {
 }`;
   const a = compileInline(src);
   const b = compileInline(src);
-  assert.deepEqual(a.nbt, b.nbt, 'rust_streak must be deterministic');
-  assert.ok(a.grid.states.includes('minecraft:exposed_copper'));
+  assert.deepEqual(
+    exportStructureNbt(a),
+    exportStructureNbt(b),
+    'rust_streak must be deterministic',
+  );
+  assert.ok(a.grid.states.map(literal).includes('minecraft:exposed_copper'));
   assert.equal(
     a.audit.hardGates.filter((g) => !g.passed).length,
     0,
     JSON.stringify(a.audit.hardGates.filter((g) => !g.passed)),
   );
 };
-
 const testWallBreachPreservesGates = (): void => {
   const src = `ashfox 1
 structure ruined_post {
@@ -109,12 +110,13 @@ structure ruined_post {
   const failed = built.audit.hardGates.filter((g) => !g.passed);
   assert.equal(failed.length, 0, `Hard gates failed after wall_breach: ${JSON.stringify(failed)}`);
   assert.ok(
-    built.grid.states.some((s) => s.includes('cobblestone_slab') || s.includes('cobblestone')),
+    built.grid.states
+      .map(literal)
+      .some((s) => s.includes('cobblestone_slab') || s.includes('cobblestone')),
   );
   const fullWall = built.grid.voxels.filter((v) => v === 0).length;
   assert.ok(fullWall > 0);
 };
-
 const testShatteredGlassAndVineOvergrowth = (): void => {
   const src = `ashfox 1
 structure overgrown_store {
@@ -147,10 +149,11 @@ structure overgrown_store {
   const built = compileInline(src);
   const failed = built.audit.hardGates.filter((g) => !g.passed);
   assert.equal(failed.length, 0, `Hard gates failed: ${JSON.stringify(failed)}`);
-  assert.ok(built.grid.states.some((s) => s.includes('oak_leaves')));
-  assert.ok(built.grid.states.some((s) => s.includes('light_gray_stained_glass_pane')));
+  assert.ok(built.grid.states.map(literal).some((s) => s.includes('oak_leaves')));
+  assert.ok(
+    built.grid.states.map(literal).some((s) => s.includes('light_gray_stained_glass_pane')),
+  );
 };
-
 const testDungeonAndGenreStdKitsHooks = (): void => {
   assert.ok(STD_LIBS.has('std/structure/dungeon/corridor'));
   assert.ok(STD_LIBS.has('std/structure/dungeon/chamber'));
@@ -158,7 +161,6 @@ const testDungeonAndGenreStdKitsHooks = (): void => {
   assert.ok(STD_LIBS.has('std/structure/arch/medieval'));
   assert.ok(!STD_LIBS.has('std/structure/furnish/lighting'));
   assert.ok(!STD_LIBS.has('std/structure/furnish/storage'));
-
   const medievalSrc = `ashfox 1
 structure citadel_gate {
   import "std/structure/arch/medieval" as arch;
@@ -222,29 +224,34 @@ structure citadel_gate {
   assert.equal(built.audit.hardGates.filter((g) => !g.passed).length, 0);
   assert.ok(built.hooks?.anchors.some((a) => a.id === 'gate_portal'));
 };
-
 testRustStreakDeterministic();
 testWallBreachPreservesGates();
 testShatteredGlassAndVineOvergrowth();
 testDungeonAndGenreStdKitsHooks();
 const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.length) => {
   const states = ['minecraft:air', ...blocks];
+  const typed = states.map(asState);
   const voxels = Int32Array.from(blocks, (block) => states.indexOf(block));
   const ctx: WeatheringContext = {
+    blocks: testStructureCatalog.blocks,
     size: [width, blocks.length / width, 1],
     voxels,
-    states,
+    states: typed,
     customTags: tags,
     rooms: new Map(),
     chimneyTops: [],
     groundY: 0,
     ownerPath: 'weather.ashfox',
     seed: 1,
-    resolve: (state) => ({ state, assetAlias: null }),
-    isEmptyWrite: (state) => state === states[0],
-    put: (x, y, z, state, alias) => {
+    resolve: (state) => ({ state: asState(state), assetAlias: null }),
+    isEmptyWrite: (state) => state.block === 'air',
+    put: (x, y, z, value, alias) => {
+      const state = toLiteral(value);
       const i = (y * ctx.size[2] + z) * ctx.size[0] + x;
-      if (!states.includes(state)) states.push(state);
+      if (!states.includes(state)) {
+        states.push(state);
+        typed.push(value);
+      }
       voxels[i] = states.indexOf(state);
       tags[i] = alias;
     },
@@ -257,12 +264,11 @@ const testGrid = (blocks: string[], tags: (string | null)[], width = blocks.leng
   const ctx = testGrid([target, 'minecraft:stone', target], [null, null, 'unseen']);
   applyWeatheringRules(ctx, [{ kind: 'ground_moss', target, into, height: 0, rate: 1 }]);
   assert.deepEqual(
-    Array.from(ctx.voxels, (i) => ctx.states[i]),
+    Array.from(ctx.voxels, (i) => toLiteral(ctx.states[i]!)),
     [into, 'minecraft:stone', target],
   );
   assert.equal(ctx.customTags?.[2], 'unseen');
 }
-
 for (const [target, into, expected] of [
   ['oak_stairs[facing=east]', 'exposed_copper', 'exposed_copper'],
   ['oak_stairs[facing=east]', 'air', 'air'],
@@ -301,10 +307,9 @@ for (const [target, into, expected] of [
       length: 1,
     },
   ]);
-  assert.equal(ctx.states[ctx.voxels[1]!], 'minecraft:' + expected);
+  assert.equal(toLiteral(ctx.states[ctx.voxels[1]!]!), 'minecraft:' + expected);
   if (expected === 'air') assert.equal(ctx.voxels[1], 0);
 }
-
 for (const depth of [0, 2]) {
   const { grid } = compileInline(`ashfox 1
 structure below {
@@ -313,13 +318,11 @@ palette {base="minecraft:stone"; moss="minecraft:cobblestone";}
 box {from=(0b,${-depth}b,0b);to=(2b,0b,2b);block=base;}
 weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 }`);
-  assert.equal(grid.states[grid.voxels[depth * 9]!], 'minecraft:cobblestone');
-
+  assert.equal(literal(grid.states[grid.voxels[depth * 9]!]!), 'minecraft:cobblestone');
   if (depth) {
-    assert.equal(grid.states[grid.voxels[0]!], 'minecraft:stone');
+    assert.equal(literal(grid.states[grid.voxels[0]!]!), 'minecraft:stone');
   }
 }
-
 {
   const base = testGrid(Array(64).fill('minecraft:stone'), Array(64).fill(null), 4);
   const ctx: WeatheringContext = {
@@ -333,7 +336,7 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
     }),
     resolve: (key) => {
       if (key === 'missing') throw Error('unknown key');
-      return { state: key, assetAlias: null };
+      return { state: asState(key), assetAlias: null };
     },
     put: () => assert.fail('unexpected write'),
   };
@@ -351,7 +354,6 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
     assert.throws(() => applyWeatheringRules(ctx, [{ ...rule, [key]: 'missing' }]), /unknown key/);
   }
 }
-
 {
   const target = 'minecraft:stone_bricks',
     into = 'minecraft:deepslate_bricks';
@@ -382,14 +384,28 @@ weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
       },
       [rule],
     );
-    assert.equal(ctx.states[ctx.voxels[1]!], into);
+    assert.equal(toLiteral(ctx.states[ctx.voxels[1]!]!), into);
     assert.deepEqual(
-      buildCustomPlacementsFromTags(ctx.size, ctx.voxels, ctx.states, tags, () => 'north'),
-      [{ x: 0, y: 0, z: 0, facing: 'north', assetAlias: 'unseen', fallbackState: target }],
+      buildCustomPlacementsFromTags(
+        ctx.size,
+        ctx.voxels,
+        ctx.states.map((s) => cell(keyOf(s))),
+        tags,
+        () => 'north',
+      ),
+      [
+        {
+          x: 0,
+          y: 0,
+          z: 0,
+          facing: 'north',
+          assetAlias: 'unseen',
+          fallbackState: target.replace('minecraft:', ''),
+        },
+      ],
     );
   }
 }
-
 const octagon = (x: number, width: number, depth: number) =>
   ({
     name: 'oct' + x,
@@ -400,7 +416,6 @@ const octagon = (x: number, width: number, depth: number) =>
     from: [x, 0, 0],
     to: [x + width - 1, 2, depth - 1],
   }) as const;
-
 for (let width = 3; width <= 96; width++) {
   for (let depth = 3; depth <= 96; depth++) {
     const room = octagon(7, width, depth);
@@ -424,7 +439,6 @@ for (let width = 3; width <= 96; width++) {
     assert.ok(reads <= 24 && actual.length <= 24, 'bounded corner work');
   }
 }
-
 {
   const file = 'weather.ashfox';
   const unit = parseStructureSource(
@@ -437,8 +451,8 @@ structure quoin {
     file,
   );
   const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relPosix);
-  const state = createEvalState(file, units, relPosix);
-  state.states.push('minecraft:stone');
+  const state = createEvalState(testStructureCatalog, file, units, relPosix);
+  state.states.push(cell('stone'));
   state.stateToIdx.set('minecraft:stone', 1);
   state.voxels.fill(1);
   const dispatch = (...rules: WeatheringRule[]) =>
@@ -476,10 +490,9 @@ structure quoin {
       }
     });
     assert.deepEqual(
-      Array.from(state.voxels, (v) => state.states[v]),
+      Array.from(state.voxels, (v) => literal(state.states[v]!)),
       expected,
     );
   }
 }
-
 console.log('ashfox genre weathering & structure kit tests ok');

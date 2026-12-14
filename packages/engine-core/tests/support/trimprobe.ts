@@ -1,3 +1,4 @@
+import { cell } from './blocks';
 import { isOpeningCell, openingsAt } from '../../src/compiler/structure/openingIndex';
 import { collectGableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
 import assert from 'node:assert/strict';
@@ -44,7 +45,7 @@ export const bareGrid = (size: V3, states: string[]) => {
   return {
     ...fixture,
     size,
-    states: ['minecraft:air', ...states],
+    states: ['minecraft:air', ...states].map(cell),
     voxels: new Int32Array(length),
     customTags: new Array<string | null>(length).fill(null),
     rooms: [],

@@ -1,3 +1,5 @@
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { STD_LOOK_LIBRARY, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -6,7 +8,6 @@ import {
 } from '../../../library/sdk/three/adapters/v185';
 import { localFixtures, mountLights } from '../../../render-core/src/mountedLights';
 import { testModelWorkspace } from '../support/propbundle';
-import { testSurfaces } from '../support/look';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -50,6 +51,10 @@ world probe {
   );
   const { files, packages, entries } = testModelWorkspace(['alley_pipes', 'village_bench']);
   const sources = new Map(files.map((file) => [file.path, file]));
+  for (const [spec, source] of STD_LOOK_LIBRARY) {
+    const path = virtualLibraryLogicalPath(spec);
+    sources.set(path, { path, source });
+  }
   for (const model of entries) {
     const source = `ashfox 1
 structure hall {
@@ -73,7 +78,7 @@ structure hall {
       model.name === 'alley_pipes' ? ['emissive_prop'] : [],
     );
     const { structures, paths } = resolveWorldStructures(
-      testSurfaces,
+      testStructureCatalog,
       unit,
       entry,
       (p) => sources.get(p)?.source,

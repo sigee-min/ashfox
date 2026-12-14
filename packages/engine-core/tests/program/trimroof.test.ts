@@ -1,5 +1,8 @@
+import { literal } from '../support/blocks';
+import { cell } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -34,7 +37,7 @@ const relPosix = (_owner: string, spec: string): string => spec;
 
 const compileOne = (src: string, file = 'test.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, relPosix);
+  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
 };
 
 const testTrimProfilesAcrossGenres = (): void => {
@@ -77,14 +80,26 @@ const testTrimProfilesAcrossGenres = (): void => {
   assert.equal(custom.primaryTile, 'polished_andesite');
   assert.equal(custom.mullionTile, 'polished_andesite');
 
-  assert.equal(inferArchFromGridStates(['minecraft:air', 'minecraft:cyan_concrete']), 'scifi');
-  assert.equal(inferArchFromGridStates(['minecraft:air', 'minecraft:smooth_quartz']), 'modern');
   assert.equal(
-    inferArchFromGridStates(['minecraft:air', 'minecraft:exposed_copper']),
+    inferArchFromGridStates(['minecraft:air', 'minecraft:cyan_concrete'].map(cell)),
+    'scifi',
+  );
+  assert.equal(
+    inferArchFromGridStates(['minecraft:air', 'minecraft:smooth_quartz'].map(cell)),
+    'modern',
+  );
+  assert.equal(
+    inferArchFromGridStates(['minecraft:air', 'minecraft:exposed_copper'].map(cell)),
     'industrial',
   );
-  assert.equal(inferArchFromGridStates(['minecraft:air', 'minecraft:deepslate_bricks']), 'dungeon');
-  assert.equal(inferArchFromGridStates(['minecraft:air', 'minecraft:oak_planks']), 'medieval');
+  assert.equal(
+    inferArchFromGridStates(['minecraft:air', 'minecraft:deepslate_bricks'].map(cell)),
+    'dungeon',
+  );
+  assert.equal(
+    inferArchFromGridStates(['minecraft:air', 'minecraft:oak_planks'].map(cell)),
+    'medieval',
+  );
 };
 
 const makeGenreRoomSource = (
@@ -163,10 +178,16 @@ const testCrownBoards = (base: ReturnType<typeof compileOne>['grid']): void => {
   const voxels = new Int32Array(4 * 4 * 4);
   for (const z of [1, 2]) voxels[(2 * 4 + z) * 4 + 2] = 1;
   const ctx: TrimCtx['ctx'] = {
-    grid: { ...base, size: [4, 4, 4], states, voxels: publishReadonly(voxels), interiors: [] },
+    grid: {
+      ...base,
+      size: [4, 4, 4],
+      states: states.map(cell),
+      voxels: publishReadonly(voxels),
+      interiors: [],
+    },
     maxY: 4,
-    descriptors: states.map(describeBlockState),
-    parsedStates: states.map(cacheBlockState),
+    descriptors: states.map(cell).map(describeBlockState),
+    parsedStates: states.map(cell).map(cacheBlockState),
   };
   for (const [arch, preset, depth, height] of [
     ['medieval', 'dark_oak_planks', 1.8, 2],
@@ -318,13 +339,24 @@ const testNonMedievalRoofSilhouettes = async (): Promise<void> => {
   for (const built of [flatA, flatB]) {
     const failed = built.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, JSON.stringify(failed));
-    assert.ok(built.grid.states.includes('minecraft:glass'), 'flat_parapet skylight expected');
-    assert.ok(built.grid.states.includes('minecraft:smooth_stone'), 'flat_parapet mechanical unit');
-    assert.ok(built.grid.states.includes('minecraft:iron_bars'), 'flat_parapet vent stack');
+    assert.ok(
+      built.grid.states.map(literal).includes('minecraft:glass'),
+      'flat_parapet skylight expected',
+    );
+    assert.ok(
+      built.grid.states.map(literal).includes('minecraft:smooth_stone'),
+      'flat_parapet mechanical unit',
+    );
+    assert.ok(
+      built.grid.states.map(literal).includes('minecraft:iron_bars'),
+      'flat_parapet vent stack',
+    );
   }
   assert.deepEqual(
-    flatA.nbt,
-    compileOne(makeRoofTestSource('roof_flat', 'flat_parapet', false), 'flat.ashfox').nbt,
+    exportStructureNbt(flatA),
+    exportStructureNbt(
+      compileOne(makeRoofTestSource('roof_flat', 'flat_parapet', false), 'flat.ashfox'),
+    ),
   );
   await validateGlb(flatA, 'roof_flat');
 
@@ -346,7 +378,10 @@ const testNonMedievalRoofSilhouettes = async (): Promise<void> => {
     0,
     JSON.stringify(armor.audit.hardGates.filter((g) => !g.passed)),
   );
-  assert.ok(armor.grid.states.includes('minecraft:iron_bars'), 'armored_bulkhead antenna');
+  assert.ok(
+    armor.grid.states.map(literal).includes('minecraft:iron_bars'),
+    'armored_bulkhead antenna',
+  );
   await validateGlb(armor, 'roof_armor');
 };
 
@@ -357,23 +392,23 @@ const meanVal = (arr: Float32Array): number => {
 };
 
 const testArchitecturalPbrClasses = (): void => {
-  assert.equal(tileSemantics('scifi_rib').pbr, 'brushed_metal');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'scifi_rib').pbr, 'brushed_metal');
   assert.equal(
     meanVal(bakeStructureTile(testSurfaceCatalog, 'brushed_metal', 128).metallic) >= 0.9,
     true,
   );
-  assert.equal(tileSemantics('anodized_mullion').pbr, 'anodized_metal');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'anodized_mullion').pbr, 'anodized_metal');
   assert.equal(
     meanVal(bakeStructureTile(testSurfaceCatalog, 'anodized_metal', 128).roughness) < 0.5,
     true,
   );
-  assert.equal(tileSemantics('riveted_iron').pbr, 'corrugated_steel');
-  assert.equal(tileSemantics('rusted_iron').pbr, 'corrugated_steel');
-  assert.equal(tileSemantics('corrugated_steel').pbr, 'corrugated_steel');
-  assert.equal(tileSemantics('iron_flue').pbr, 'corrugated_steel');
-  assert.equal(tileSemantics('scifi_led_cyan').pbr, 'emissive_glass');
-  assert.equal(tileSemantics('scifi_led_amber').pbr, 'emissive_glass');
-  assert.equal(tileSemantics('window_glow').pbr, 'emissive_glass');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'riveted_iron').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'rusted_iron').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'corrugated_steel').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'iron_flue').pbr, 'corrugated_steel');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'scifi_led_cyan').pbr, 'emissive_glass');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'scifi_led_amber').pbr, 'emissive_glass');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'window_glow').pbr, 'emissive_glass');
 
   for (const tile of [
     'light_gray_concrete',
@@ -383,16 +418,22 @@ const testArchitecturalPbrClasses = (): void => {
     'smooth_quartz',
     'concrete_coping',
   ]) {
-    assert.equal(tileSemantics(tile).pbr, 'architectural_concrete', tile);
+    assert.equal(tileSemantics(testSurfaceCatalog, tile).pbr, 'architectural_concrete', tile);
     const meanR = meanVal(bakeStructureTile(testSurfaceCatalog, tile, 128).roughness);
     assert.ok(meanR < 0.85, `${tile} should be smoother than rough stone (${meanR})`);
   }
 
-  assert.equal(describeBlockState('minecraft:light_gray_concrete').top, 'light_gray_concrete');
-  assert.equal(describeBlockState('minecraft:gray_concrete').top, 'gray_concrete');
-  assert.equal(describeBlockState('minecraft:smooth_quartz').top, 'smooth_quartz');
-  assert.equal(describeBlockState('minecraft:polished_andesite').top, 'polished_andesite');
-  assert.equal(describeBlockState('minecraft:polished_deepslate_stairs').top, 'deepslate_tiles');
+  assert.equal(
+    describeBlockState(cell('minecraft:light_gray_concrete')).top,
+    'light_gray_concrete',
+  );
+  assert.equal(describeBlockState(cell('minecraft:gray_concrete')).top, 'gray_concrete');
+  assert.equal(describeBlockState(cell('minecraft:smooth_quartz')).top, 'smooth_quartz');
+  assert.equal(describeBlockState(cell('minecraft:polished_andesite')).top, 'polished_andesite');
+  assert.equal(
+    describeBlockState(cell('minecraft:polished_deepslate_stairs')).top,
+    'deepslate_tiles',
+  );
 
   const concreteSurf = bakeStructureTile(testSurfaceCatalog, 'light_gray_concrete', 128);
   assert.equal(concreteSurf.size, 128);

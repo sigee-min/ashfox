@@ -96,7 +96,7 @@ const readMixEntry = (
     }
     return { state, weight };
   }
-  return failAst(file, expr.span, '"minecraft:..." [* weight]', expr.kind);
+  return failAst(file, expr.span, '"namespace:block" [* weight]', expr.kind);
 };
 
 const readAssetPaletteEntry = (
@@ -130,7 +130,7 @@ const readPaletteExpr = (expr: AshfoxExpr, file: string): StructurePaletteEntry 
       return failAst(
         file,
         expr.span,
-        'asset(alias, "minecraft:<blockstate>") with explicit fallback blockstate',
+        'asset(alias, "namespace:block") with explicit fallback blockstate',
         `asset(...) with ${expr.args.length} argument(s)`,
       );
     }

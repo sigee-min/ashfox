@@ -1,3 +1,6 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import { classifyFootprintCell, isFootprintCorner } from '../../src/compiler/structure/ops/octagon';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -57,6 +60,7 @@ const weather = (
 ) => {
   const [w, h, d] = size;
   const states = [AIR, STONE, GLASS];
+  const typed = states.map(asState);
   const index = (x: number, y: number, z: number) => (y * d + z) * w + x;
   const voxels = Int32Array.from({ length: w * h * d }, (_, i) =>
     cell(i % w, Math.floor(i / (w * d)), Math.floor(i / w) % d),
@@ -66,18 +70,23 @@ const weather = (
     {
       size,
       seed,
-      states,
+      blocks: testStructureCatalog.blocks,
+      states: typed,
       voxels,
       rooms: roomMap(rooms),
       openings,
       chimneyTops: [],
       groundY: 0,
       ownerPath: 'weather.ashfox',
-      resolve: (state) => ({ state, assetAlias: null }),
-      isEmptyWrite: (state) => states.indexOf(state) === 0,
-      put: (x, y, z, state) => {
+      resolve: (state) => ({ state: asState(state), assetAlias: null }),
+      isEmptyWrite: (state) => state.block === 'air',
+      put: (x, y, z, value) => {
+        const state = toLiteral(value);
         assert.ok(x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d);
-        if (!states.includes(state)) states.push(state);
+        if (!states.includes(state)) {
+          states.push(state);
+          typed.push(value);
+        }
         voxels[index(x, y, z)] = states.indexOf(state);
       },
       recordBreach: (x, y, z) => breaches.push([x, y, z]),

@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -23,7 +23,7 @@ const run = async (): Promise<void> => {
     source.path,
   );
   const product = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     source.path,
     new Map([[source.path, unit]]),
     {},

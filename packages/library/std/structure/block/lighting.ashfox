@@ -1,0 +1,140 @@
+ashfox 1
+module lighting {
+  export design block_stone_pressure_plate : block {
+    palette_key = stone_pressure_plate;
+    form = sheet; surface = smooth_stone; minecraft = "stone_pressure_plate";
+    tags = [stone, interior];
+    passable = true;
+  }
+  export design block_heavy_weighted_pressure_plate : block {
+    palette_key = heavy_weighted_pressure_plate;
+    form = sheet; surface = iron_block; minecraft = "heavy_weighted_pressure_plate";
+    tags = [metal, interior];
+    passable = true;
+  }
+  export design block_torch : block {
+    palette_key = torch;
+    form = boxes; surface = torch; minecraft = "torch";
+    tags = [stone, interior, overlay];
+    layer = emissive;
+    emissive = torch;
+    passable = true;
+    boxes = [
+      { from = (6.5,0,6.5); to = (9.5,1.5,9.5); surface = iron_flue; layer = opaque; },
+      { from = (6.75,8,6.75); to = (9.25,9,9.25); surface = iron_flue; layer = opaque; },
+      { from = (7.25,1.5,7.25); to = (8.75,8.5,8.75); surface = spruce_planks; layer = opaque; skip_mask = 48; },
+      { from = (6.5,8.8,6.5); to = (9.5,12,9.5); layer = emissive; skip_mask = 32; }
+    ];
+  }
+  export design block_wall_torch : block {
+    palette_key = wall_torch;
+    form = boxes; surface = torch; minecraft = "wall_torch";
+    tags = [stone, interior, overlay];
+    layer = emissive;
+    emissive = torch;
+    passable = true;
+    boxes = [
+      { from = (6.5,4,14.5); to = (9.5,8,16); surface = iron_flue; layer = opaque; },
+      { from = (7,5,11); to = (9,7,14.5); surface = iron_flue; layer = opaque; },
+      { from = (7.25,5,11.5); to = (8.75,10.5,13); surface = spruce_planks; layer = opaque; },
+      { from = (6.5,10,10.75); to = (9.5,13.5,13.75); layer = emissive; }
+    ];
+  }
+  export design block_lantern : block {
+    palette_key = lantern;
+    defaults = [rustic_light, japanese_light, desert_light, industrial_light, nordic_light, pendant_light];
+    form = boxes; surface = lantern; minecraft = "lantern";
+    tags = [metal];
+    layer = emissive;
+    emissive = warm;
+    passable = true;
+    keys = [hanging, waterlogged];
+    boxes = [
+      { from = (5,1,5); to = (11,7,11); layer = emissive; skip_mask = 48; },
+      { from = (4.5,0,4.5); to = (11.5,1,11.5); surface = iron_flue; layer = opaque; },
+      { from = (4.5,7,4.5); to = (11.5,8.5,11.5); surface = iron_flue; layer = opaque; },
+      { from = (6,8.5,6); to = (10,10,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
+      { from = (4.5,1,4.5); to = (5.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,1,4.5); to = (11.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (4.5,1,10.5); to = (5.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,1,10.5); to = (11.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; }
+    ];
+    alternate = hanging;
+    alternate_boxes = [
+      { from = (5,3,5); to = (11,9,11); layer = emissive; skip_mask = 48; },
+      { from = (4.5,2,4.5); to = (11.5,3,11.5); surface = iron_flue; layer = opaque; },
+      { from = (4.5,9,4.5); to = (11.5,10.5,11.5); surface = iron_flue; layer = opaque; },
+      { from = (6,10.5,6); to = (10,12,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
+      { from = (4.5,3,4.5); to = (5.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,3,4.5); to = (11.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (4.5,3,10.5); to = (5.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,3,10.5); to = (11.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (7.25,12,7.25); to = (8.75,16,8.75); surface = iron_flue; layer = opaque; skip_mask = 32; }
+    ];
+  }
+  export design block_soul_lantern : block {
+    palette_key = soul_lantern;
+    defaults = [gothic_light];
+    form = boxes; surface = soul_lantern; minecraft = "soul_lantern";
+    tags = [metal];
+    layer = emissive;
+    emissive = soul;
+    passable = true;
+    keys = [hanging, waterlogged];
+    boxes = [
+      { from = (5,1,5); to = (11,7,11); layer = emissive; skip_mask = 48; },
+      { from = (4.5,0,4.5); to = (11.5,1,11.5); surface = iron_flue; layer = opaque; },
+      { from = (4.5,7,4.5); to = (11.5,8.5,11.5); surface = iron_flue; layer = opaque; },
+      { from = (6,8.5,6); to = (10,10,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
+      { from = (4.5,1,4.5); to = (5.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,1,4.5); to = (11.5,7,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (4.5,1,10.5); to = (5.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,1,10.5); to = (11.5,7,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; }
+    ];
+    alternate = hanging;
+    alternate_boxes = [
+      { from = (5,3,5); to = (11,9,11); layer = emissive; skip_mask = 48; },
+      { from = (4.5,2,4.5); to = (11.5,3,11.5); surface = iron_flue; layer = opaque; },
+      { from = (4.5,9,4.5); to = (11.5,10.5,11.5); surface = iron_flue; layer = opaque; },
+      { from = (6,10.5,6); to = (10,12,10); surface = iron_flue; layer = opaque; skip_mask = 32; },
+      { from = (4.5,3,4.5); to = (5.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,3,4.5); to = (11.5,9,5.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (4.5,3,10.5); to = (5.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (10.5,3,10.5); to = (11.5,9,11.5); surface = iron_flue; layer = opaque; skip_mask = 48; },
+      { from = (7.25,12,7.25); to = (8.75,16,8.75); surface = iron_flue; layer = opaque; skip_mask = 32; }
+    ];
+  }
+  export design block_campfire : block {
+    palette_key = campfire;
+    defaults = [alcove_fire];
+    form = boxes; surface = campfire; minecraft = "campfire";
+    tags = [breachable, stone, furniture, interior];
+    layer = emissive;
+    emissive = fire;
+    keys = [facing, lit, signal_fire, waterlogged];
+    boxes = [
+      { from = (1,0,2); to = (15,4,6); surface = spruce_planks; layer = opaque; },
+      { from = (1,0,10); to = (15,4,14); surface = spruce_planks; layer = opaque; },
+      { from = (2,3.5,1); to = (6,7.5,15); surface = oak_planks; layer = opaque; },
+      { from = (10,3.5,1); to = (14,7.5,15); surface = oak_planks; layer = opaque; },
+      { from = (3,0,3); to = (13,2.5,13); surface = hearth_ember; layer = emissive; skip_mask = 32; },
+      { from = (5,2.5,5); to = (11,10,11); layer = emissive; skip_mask = 32; }
+    ];
+  }
+  export design block_soul_campfire : block {
+    palette_key = soul_campfire;
+    form = boxes; surface = campfire; minecraft = "soul_campfire";
+    tags = [breachable, stone, furniture, interior];
+    layer = emissive;
+    emissive = fire;
+    keys = [facing, lit, signal_fire, waterlogged];
+    boxes = [
+      { from = (1,0,2); to = (15,4,6); surface = spruce_planks; layer = opaque; },
+      { from = (1,0,10); to = (15,4,14); surface = spruce_planks; layer = opaque; },
+      { from = (2,3.5,1); to = (6,7.5,15); surface = oak_planks; layer = opaque; },
+      { from = (10,3.5,1); to = (14,7.5,15); surface = oak_planks; layer = opaque; },
+      { from = (3,0,3); to = (13,2.5,13); surface = hearth_ember; layer = emissive; skip_mask = 32; },
+      { from = (5,2.5,5); to = (11,10,11); layer = emissive; skip_mask = 32; }
+    ];
+  }
+}

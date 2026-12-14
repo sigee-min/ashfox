@@ -224,6 +224,7 @@
       "packages/engine-core/tests/program/baseboard.test.ts": 541,
       "packages/engine-core/tests/program/batchstore.test.ts": 6,
       "packages/engine-core/tests/program/blockmeshing.test.ts": 86,
+      "packages/engine-core/tests/program/blockrecords.test.ts": 1000,
       "packages/engine-core/tests/program/blocksem.test.ts": 385,
       "packages/engine-core/tests/program/boulevardgrammar.test.ts": 29,
       "packages/engine-core/tests/program/bracescan.test.ts": 8,

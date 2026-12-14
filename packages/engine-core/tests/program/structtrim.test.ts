@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { cell } from '../support/blocks';
 import { assertPaneSlots, assertPaneIntervals, assertChimneyMasks } from '../support/trimdetails';
 import {
   baseProbe,
@@ -39,7 +41,7 @@ function wallFixture(base: Grid, height: number) {
     ...base,
     size: [63, height, 1],
     customTags: Array(63 * height).fill(null),
-    states: ['minecraft:air', 'minecraft:oak_planks'],
+    states: ['minecraft:air', 'minecraft:oak_planks'].map(cell),
     voxels: publishReadonly(new Int32Array(63 * height).fill(1)),
     rooms: [],
     interiors: [],
@@ -96,7 +98,7 @@ function assertSeparateGables(base: Grid) {
       size: [15, 4, 1],
       rooms: [],
       interiors: [],
-      states: ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_stairs'],
+      states: ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_stairs'].map(cell),
       voxels: publishReadonly(cells.slice()),
       openings: [{ room: 'hall', kind: 'window', wall: 'north', from: [x, 1, 0], to: [x, 1, 0] }],
     };
@@ -199,7 +201,7 @@ const testAllTwelveCraftSlotProfiles = (): void => {
   for (const arch of ALL_ARCHES) {
     const prof = resolveTrimProfile(arch);
     for (const tile of collectSlotTiles(arch)) {
-      assert.ok(isKnownTile(tile), `${arch} uses unknown tile "${tile}"`);
+      assert.ok(isKnownTile(testSurfaceCatalog, tile), `${arch} uses unknown tile "${tile}"`);
     }
     assert.ok(prof.slots.plinth.depth > 0 && prof.slots.plinth.height > 0);
     assert.ok(prof.slots.opening.recessDepth > 0 && prof.slots.opening.sillDepth > 0);

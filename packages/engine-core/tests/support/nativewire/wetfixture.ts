@@ -1,5 +1,5 @@
 import { testTable } from '../atlas';
-import { testSurfaces } from '../look';
+import { testStructureCatalog } from '../look';
 import { createWetShelterSampler } from '../../../../../packages/library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -35,7 +35,7 @@ import type { AshfoxWorldManifest } from '../../../../../packages/library/sdk/th
 const roofProduct = (): WorldProduct => {
   const file = 'roof.ashfox';
   const roof = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([
       [

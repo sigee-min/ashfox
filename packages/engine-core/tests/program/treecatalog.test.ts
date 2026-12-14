@@ -1,3 +1,5 @@
+import { literal } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { testTreePackage } from '../support/trees';
@@ -9,7 +11,7 @@ import {
 } from '../../src/index';
 import { evaluateGlbPerformance } from '../../src/audit/model/performance';
 import { assertSourceBudget } from '../../src/compiler/directory/checks';
-import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 import {
   TREE_SPECIES_IDS,
   TREE_SCALE_TIERS,
@@ -17,7 +19,7 @@ import {
   type TreeSpeciesId,
 } from '../../src/compiler/world/treeCatalog';
 import { WORLD_BIOME_IDS } from '../../src/project/world/contract';
-import { LEAF_SPECIES_IDS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { LEAF_SPECIES_IDS } from '../support/species';
 import { loadShowcaseWorkspaceCached, loadStdLibsCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
 
@@ -56,9 +58,12 @@ for (const id of TREE_SPECIES_IDS) {
   assert.ok(meta.minClearanceM >= 0 && meta.minClearanceM < meta.minHeightM, `${id} clearance`);
   assert.ok(barkBlocks.has(meta.barkBlock), `${id} bark block is in the structure catalog`);
   if (meta.defaultLeafSpecies === null) {
-    assert.equal(meta.barkBlock, 'minecraft:deadwood_log', 'only deadwood snags are leafless');
+    assert.equal(meta.barkBlock, 'deadwood_log', 'only deadwood snags are leafless');
   } else {
-    assert.ok(LEAF_SPECIES_IDS.includes(meta.defaultLeafSpecies), `${id} leaf tile`);
+    assert.ok(
+      LEAF_SPECIES_IDS.some((id) => id === meta.defaultLeafSpecies),
+      `${id} leaf tile`,
+    );
   }
   const weights = Object.entries(meta.biomeWeights);
   assert.ok(weights.length > 0, `${id} has biome defaults`);
@@ -144,7 +149,7 @@ const voxelDigest = (p: StructureProduct): string => {
   assert.ok(p.grid.voxels instanceof Int32Array);
   return createHash('sha256')
     .update(Buffer.from(p.grid.voxels.buffer))
-    .update(p.grid.states.join('|'))
+    .update(p.grid.states.map(literal).join('|'))
     .digest('hex');
 };
 
@@ -181,7 +186,7 @@ const cellReader = (p: StructureProduct) => {
   return (x: number, y: number, z: number): Cell => {
     const v = p.grid.voxels[((y - oy) * d + z) * w + x]!;
     if (v <= 0) return 'air';
-    const state = p.grid.states[v]!;
+    const state = literal(p.grid.states[v]!);
     if (state.split('[')[0]!.endsWith('_leaves')) return 'leaf';
     return state.includes('axis=y') ? 'stem' : 'bark';
   };
@@ -231,7 +236,9 @@ const measureTree = (p: StructureProduct, minClearanceM: number): TreeShape => {
           ext.lowestLeaf = Math.min(ext.lowestLeaf, y);
         } else {
           count.bark += 1;
-          barkNames.add(p.grid.states[p.grid.voxels[((y - oy) * d + z) * w + x]!]!.split('[')[0]!);
+          barkNames.add(
+            literal(p.grid.states[p.grid.voxels[((y - oy) * d + z) * w + x]!]!).split('[')[0]!,
+          );
         }
         if (y <= clearRow) pitColumns.add(z * w + x);
         if (y >= 0 && y <= clearRow && c !== 'stem') clearanceIntrusions += 1;
@@ -319,7 +326,7 @@ const assertPitFit = (label: string, s: TreeShape, w: number): void => {
  * placed cells and no air, so gated-off forms leave pavement and terrain untouched.
  */
 const assertTemplateKeepsWorld = (label: string, p: StructureProduct): void => {
-  const nbt = decodeStructureNbt(p.nbt);
+  const nbt = decodeStructureNbt(exportStructureNbt(p));
   const air = nbt.blocks.filter((b) => nbt.palette[b.state]?.Name === 'minecraft:air');
   assert.equal(air.length, 0, `${label} places ${air.length} explicit air blocks`);
   assert.equal(p.grid.voxels.filter((v) => v === 0).length, 0, `${label} grid writes no air`);

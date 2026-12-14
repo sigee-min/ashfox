@@ -298,7 +298,10 @@ export const collectStaticInteriorColliders = (
       .map((box) => interiorBoxBounds(grid, box)),
   );
 
-export const collectInteriorColliders = (grid: StructureGrid): readonly PlayableCollider[] => {
+export const collectInteriorColliders = (
+  catalog: import('../../surface/surfaceLookup').SurfaceCatalog,
+  grid: StructureGrid,
+): readonly PlayableCollider[] => {
   const [w, , d] = grid.size;
   const [hw, hd] = [w / 2, d / 2];
   const originY = grid.originY ?? 0;
@@ -313,7 +316,7 @@ export const collectInteriorColliders = (grid: StructureGrid): readonly Playable
     for (const box of room.ir.boxes) {
       if (!isCollidingInteriorBox(box.semantic_tag ?? '')) continue;
       const material: ColliderMaterial =
-        box.layer === 'translucent' ? 'glass' : tileSemantics(box.tile_id).material;
+        box.layer === 'translucent' ? 'glass' : tileSemantics(catalog, box.tile_id).material;
       raw.push({
         roomIndex,
         id: box.id,

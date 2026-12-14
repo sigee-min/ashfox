@@ -70,5 +70,17 @@ for (const { id, example, fields, kinds } of language.declarations) {
         : source.replace('export design', body + 'export design'),
     );
   assert.ok(compile(example).ambience);
-  assert.throws(() => compile(example.replace('gain = 0.5', 'gain = 2')));
+  if (id === 'block') {
+    assert.throws(() => compile(example.replace('form = stair', 'form = statue')), {
+      name: 'SourceFailureError',
+      message: 'Expected enum, got statue.',
+    });
+  } else if (id === 'block_box') {
+    assert.throws(() => compile(example.replace('(4,8,4)', '(4,8)')), {
+      name: 'SourceFailureError',
+      message: 'Expected vec3, got (4, 8).',
+    });
+  } else {
+    assert.throws(() => compile(example.replace('gain = 0.5', 'gain = 2')));
+  }
 }

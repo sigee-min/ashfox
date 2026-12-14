@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -65,7 +66,7 @@ const fixture = () => {
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const models = { [`${FILE}#prop`]: compiled.model };
   const units = new Map([[FILE, parseStructureSource(SOURCE, FILE)]]);
-  const { grid } = evaluateStructure(FILE, units, (owner, spec) =>
+  const { grid } = evaluateStructure(testStructureCatalog, FILE, units, (owner, spec) =>
     path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec)),
   );
   assert.equal(grid.originY, -3);

@@ -1,3 +1,4 @@
+import { cell } from './blocks';
 import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -48,7 +49,7 @@ function assertRidgePair(base: Grid, full: string) {
     const grid: Grid = {
       ...base,
       size: [2, 4, 3],
-      states,
+      states: states.map(cell),
       voxels: publishReadonly(cells),
       rooms: [],
       interiors: [],
@@ -84,7 +85,7 @@ export function assertCrownCandidates(base: Grid) {
     ...base,
     size: [3, 4, 3],
     customTags: Array(36).fill(null),
-    states,
+    states: states.map(cell),
     rooms: [],
     interiors: [],
     voxels: publishReadonly(cells.slice()),

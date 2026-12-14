@@ -1,3 +1,4 @@
+import { cell } from './blocks';
 import type {
   InteriorRoomInput,
   SubVoxelBoxIR,
@@ -52,7 +53,7 @@ const physicsOf = (room: InteriorRoomInput) => {
   for (const o of room.openings) fill(o.from, o.to, 0);
   for (const cell of buildSculptedVolumes(room).sunken_cells) fill(cell, cell, 2);
   const states = ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_slab[type=bottom]'];
-  return gridOccupancyQuery({ size, voxels, states });
+  return gridOccupancyQuery({ size, voxels, states: states.map(cell) });
 };
 
 export const solidsOf = (room: InteriorRoomInput) => physicsOf(room).solidAt;

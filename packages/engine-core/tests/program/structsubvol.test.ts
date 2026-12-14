@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -8,7 +9,7 @@ const rel = (owner: string, spec: string): string =>
 
 const compileInline = (src: string) =>
   compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'subterranean_vol.ashfox',
     new Map([['subterranean_vol.ashfox', parseStructureSource(src, 'subterranean_vol.ashfox')]]),
     {},
@@ -109,7 +110,7 @@ const testValidSubterraneanPreservesOriginAndGrid = (): void => {
   assert.equal(grid.voxels.length, 9 * 12 * 9);
   const [w, , d] = grid.size;
   const voxelAt = (x: number, y: number, z: number): string =>
-    grid.states[grid.voxels[(y * d + z) * w + x] ?? 0] ?? 'minecraft:air';
+    literal(grid.states[grid.voxels[(y * d + z) * w + x] ?? 0]!) ?? 'minecraft:air';
   assert.equal(voxelAt(2, 0, 2), 'minecraft:stone_bricks');
   assert.equal(voxelAt(2, 4, 2), 'minecraft:oak_planks');
   assert.equal(grid.floors.length, 2);

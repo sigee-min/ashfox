@@ -1,3 +1,5 @@
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { createHash } from 'node:crypto';
 import { checkPackedLayers } from '../support/layerdecoder';
 import { parseGlbJson } from '../support/worldgltf';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
@@ -15,7 +17,6 @@ import { aoQuadUv1 } from '../../src/export/targets/gltf/world/worldTerrainAo';
 import { packTerrainSurfaceLayerUniforms } from '../../../../packages/library/sdk/three/adapters/v185';
 import { packSurfaceAtlas } from '../../src/export/targets/gltf/world/worldAtlas';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
-
 const trim = surfaceOf(testSurfaceCatalog, 'weathered_stone');
 assert.equal(trim.value.texture, 'blocks.block_weathered_stone');
 assert.equal(trim.value.flags.architecture, true);
@@ -35,7 +36,6 @@ assert.deepEqual(
   road.ids,
   buildSurfaceRegistry(testSurfaceCatalog, ['curb_stone', 'asphalt_road'], 64).ids,
 );
-
 const surfaces = Array.from({ length: 256 }, (_, i) => ({
   ...trim,
   id: 'Sample' + String(i).padStart(3, '0'),
@@ -65,7 +65,6 @@ for (const count of [30, 200, 255]) {
 }
 assert.throws(() => buildSurfaceRegistry(catalog, names, 64), /256.*Sample000.*Sample255/);
 for (const layer of [-1, 65535, 0.5]) assert.throws(() => aoQuadUv1(1, 1, 1, 1, layer), RangeError);
-
 // Identical pixels can have distinct contact, lighting and optical behaviour in each world.
 const overrides = {
   ...testSurfaceCatalog,
@@ -95,7 +94,6 @@ assert.equal(sourceTable(overrides).flags[slot]!.architecture, false);
 assert.equal(sourceTable(overrides).flags[slot]!.natural, true);
 assert.equal(sourceTable(testSurfaceCatalog).flags[slot]!.architecture, true);
 assert.equal(sourceTable(testSurfaceCatalog).flags[slot]!.natural, false);
-
 assert.ok(changed.metadata.pomDepthM[0]! > 0);
 const customAtlas = packSurfaceAtlas(changed.records, { blocks: { tilePx: 64 } });
 const ormh = decodePngBytesRgba(customAtlas.metallicRoughnessPng.bytes)!;
@@ -106,7 +104,6 @@ for (let p = 0; p < 64 * 64 * 4; p += 4) {
   assert.equal(ormh.rgba[p + 3], 0);
   assert.deepEqual([...normals.rgba.subarray(p, p + 3)], [128, 128, 255]);
 }
-
 // More records than the byte channel can hold are in scope. Only visible
 // surfaces count, including separate declarations using the same pixels.
 const base = compileTestWorld(
@@ -169,13 +166,11 @@ for (let bits = 0; bits < 8; bits++) {
   };
   assert.equal(packTerrainSurfaceLayerUniforms([entry])[0]!.x, 4 | (bits << 3));
 }
-
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog, testSurfaces } from '../support/look';
 import { heightSampler, bakeSurfaceTexture } from '../../src/textures/surface/kernel';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
 import { textureSchemas } from '../../src/project/world/textureSchema';
-
 const kernels = new Set<string>();
 for (const { recipe } of testSurfaces) {
   const field = heightSampler(recipe.value);
@@ -215,7 +210,6 @@ for (const [input, error] of [
   );
   assert.throws(resolveRecipe, new RegExp(error));
 }
-
 // Distinct canopy materials share the regular world layer budget.
 const blocks =
   'stone smooth_stone cobblestone mossy_cobblestone stone_bricks cracked_stone_bricks mossy_stone_bricks chiseled_stone_bricks deepslate_bricks deepslate_tiles bricks terracotta calcite white_terracotta light_gray_wool white_wool white_concrete light_gray_concrete gray_concrete smooth_quartz'.split(
@@ -256,7 +250,7 @@ import { evaluateStructure } from '../../src/compiler/structure/eval';
 const structureFrom = (body: string) => {
   const file = 'probe.ashfox';
   const unit = parseStructureSource('ashfox 1 structure probe {' + body + '}', file);
-  return evaluateStructure(file, new Map([[file, unit]]), () => file);
+  return evaluateStructure(testStructureCatalog, file, new Map([[file, unit]]), () => file);
 };
 const tree = structureFrom(
   'size = (26b, 9b, 26b); palette {' +
@@ -406,7 +400,13 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
 }`,
     file,
   );
-  const marker = compileStructureUnits(testSurfaces, file, new Map([[file, unit]]), {}, () => file);
+  const marker = compileStructureUnits(
+    testStructureCatalog,
+    file,
+    new Map([[file, unit]]),
+    {},
+    () => file,
+  );
   const world = {
     ...base,
     fixtures: {
@@ -419,6 +419,17 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
     scatters: [{ ...placement, asset: 'marker' }],
   };
   const chunk = buildWorldChunkArtifact(world, 1, 1);
+  const frozen = [
+    exportStructureNbt(marker),
+    buildStructureGlbBytes(marker, { includeLods: true }),
+    chunk.glbBytes,
+  ].map((bytes) => createHash('sha256').update(bytes).digest('hex'));
+  // Parent 6766b34f9, in NBT, structure GLB and scattered world chunk order.
+  assert.deepEqual(frozen, [
+    'a1fd6bf1ab9e94f762ddfa83cd76f7812127c99fc730caf825e51541c68b4253',
+    '536b2a364c4a351a5ee21d20dfe7a863ab046f9ea5fec15d14d8e2ba3ce12165',
+    '430de556216f2c98b5df5ea8065a20197425cc76570d2f6631d7dec269f32897',
+  ]);
   const registry = buildSurfaceRegistry(world, chunk.surfaceIds, 128);
   const atlas = decodePngBytesRgba(packSurfaceAtlas(registry.records).baseColorPng.bytes)!;
 

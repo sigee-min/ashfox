@@ -1,10 +1,11 @@
+import { cell } from '../support/blocks';
 import { testArchTiles, testLayer, testSlotCount, testSpec, testRecord } from '../support/atlas';
 import { testTile } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { TREE_SPECIES_IDS, TREE_SPECIES_META } from '../../src/compiler/world/treeCatalog';
 
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
-import { TREE_LEAF_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { leafBlocks as TREE_LEAF_BLOCKS } from '../support/blocks';
 import { buildChunkMediaArrays } from '../../src/export/targets/gltf/world/worldLeafTex';
 
 const NEW_BARK = [
@@ -66,7 +67,7 @@ for (const name of [
   'minecraft:spruce_leaves',
   ...TREE_LEAF_BLOCKS.map((b) => b.name),
 ]) {
-  const desc = describeBlockState(name);
+  const desc = describeBlockState(cell(name));
   const layer = testLayer(desc.side || desc.front || desc.top || 'stone_bricks');
   assert.equal(testRecord(desc.side).value.flags.foliage, true, `${name} stamps as foliage`);
   assert.notEqual(layer, testLayer('arch_stone_brick'), `${name} is not stone brick`);

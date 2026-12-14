@@ -1,3 +1,6 @@
+import { defaultBlock } from '../tiles/catalog';
+import { AIR_STATE } from '../../../project/structure/block';
+import type { BlockState } from '../../../project/structure/block';
 import type { IntVec3, WeatheringRule } from '../../../project/structure/contract';
 import { voxelAt } from '../gridQuery';
 import { SupportTracker, type RemovalCells } from './support';
@@ -70,31 +73,12 @@ const runRemovalSteps = <T>(
 const mayHoldRubble = (ctx: WeatheringContext, x: number, y: number, z: number): boolean =>
   y === 1 && voxelAt(ctx, x, y, z) <= 0;
 
-const RUSTABLE_TOKENS =
-  'iron_block,copper,concrete,smooth_stone,deepslate,stone_bricks,bricks,terracotta,quartz,andesite'.split(
-    ',',
-  );
-
-const EXCLUDED_WALL_TOKENS =
-  'door,bars,glass,stair,slab,lantern,torch,fence,wall,ladder,chest,bed,furnace,pressure_plate,carpet'.split(
-    ',',
-  );
-
-const isRustableBlockName = (name: string): boolean =>
-  !EXCLUDED_WALL_TOKENS.some((t) => name.includes(t)) &&
-  RUSTABLE_TOKENS.some((t) => name.includes(t));
-
-const isBreachableWallName = (name: string): boolean =>
-  !EXCLUDED_WALL_TOKENS.some((t) => name.includes(t)) && !name.includes('leaves');
-
-const isGlassName = (name: string): boolean => name.includes('glass');
-
 const dripRustDown = (
   ctx: WeatheringContext,
   x: number,
   startY: number,
   z: number,
-  targetState: string | null,
+  targetState: BlockState | null,
   intoKey: string,
   len: number,
 ): void => {
@@ -103,9 +87,15 @@ const dripRustDown = (
     const cv = voxelAt(ctx, x, cy, z);
     if (cv <= 0 || isCustomTagged(ctx, x, cy, z) || !hasExposedCardinal(ctx, x, cy, z)) break;
     const curState = ctx.states[cv]!;
-    if (!matchesOptionalTarget(curState, targetState, isRustableBlockName)) break;
+    if (!matchesOptionalTarget(ctx.blocks, curState, targetState, 'rustable')) break;
     const resolved = ctx.resolve(intoKey, ctx.ownerPath, [x, cy, z]);
-    ctx.put(x, cy, z, replaceWithPreservedProps(curState, resolved.state), resolved.assetAlias);
+    ctx.put(
+      x,
+      cy,
+      z,
+      replaceWithPreservedProps(ctx.blocks, curState, resolved.state),
+      resolved.assetAlias,
+    );
   }
 };
 
@@ -113,7 +103,7 @@ const applyRustColumn = (
   ctx: WeatheringContext,
   x: number,
   z: number,
-  targetState: string | null,
+  targetState: BlockState | null,
   intoKey: string,
   rule: Extract<ExtraWeatheringRule, { kind: 'rust_streak' }>,
 ): void => {
@@ -121,7 +111,7 @@ const applyRustColumn = (
   for (let y = h - 1; y >= 1; y -= 1) {
     const v = voxelAt(ctx, x, y, z);
     if (v <= 0 || isCustomTagged(ctx, x, y, z) || !hasExposedCardinal(ctx, x, y, z)) continue;
-    if (!matchesOptionalTarget(ctx.states[v]!, targetState, isRustableBlockName)) continue;
+    if (!matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'rustable')) continue;
     const above = voxelAt(ctx, x, y + 1, z);
     const triggerChance = above <= 0 || above !== v ? rule.rate : rule.rate * 0.35;
     if (seededNoise(ctx.seed + 53, x, y, z) >= triggerChance) continue;
@@ -136,7 +126,7 @@ const applyRustStreak = (
 ): void => {
   const [w, , d] = ctx.size;
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
-  const intoKey = rule.into ?? 'minecraft:exposed_copper';
+  const intoKey = rule.into ?? defaultBlock(ctx.blocks, 'patina').block;
   ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
   if (rule.rate === 0) return;
   for (let z = 0; z < d; z += 1) {
@@ -149,14 +139,14 @@ const canBreachCell = (
   x: number,
   y: number,
   z: number,
-  targetState: string | null,
+  targetState: BlockState | null,
 ): boolean => {
   const [w, h, d] = ctx.size;
   if (x < 0 || x >= w || y < 1 || y >= h - 1 || z < 0 || z >= d) return false;
   const v = voxelAt(ctx, x, y, z);
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return false;
   if (ctx.exclusions().blocksBreach(x, y, z)) return false;
-  return matchesOptionalTarget(ctx.states[v]!, targetState, isBreachableWallName);
+  return matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'breachable');
 };
 
 const placeBreachRubble = (
@@ -164,7 +154,7 @@ const placeBreachRubble = (
   bx: number,
   bz: number,
   outDir: readonly [number, number],
-  rubbleKey: string,
+  rubbleKey: string | undefined,
 ): void => {
   const [w, , d] = ctx.size;
   const rx = bx + outDir[0];
@@ -173,13 +163,17 @@ const placeBreachRubble = (
   if (ctx.exclusions().blocksVinesOrRubble(rx, 1, rz)) return;
   if (voxelAt(ctx, rx, 0, rz) <= 0) {
     if (hasAdjacentSolid(ctx, rx, 0, rz) && !isProtectedAir(ctx, rx, 0, rz)) {
-      const res = ctx.resolve('minecraft:cobblestone', ctx.ownerPath, [rx, 0, rz]);
-      ctx.put(rx, 0, rz, res.state, res.assetAlias);
+      ctx.put(rx, 0, rz, defaultBlock(ctx.blocks, 'rubble_base'), null);
     }
     return;
   }
   if (voxelAt(ctx, rx, 1, rz) <= 0 && !isProtectedAir(ctx, rx, 1, rz)) {
-    const res = ctx.resolve(rubbleKey, ctx.ownerPath, [rx, 1, rz]);
+    const res = rubbleKey
+      ? ctx.resolve(rubbleKey, ctx.ownerPath, [rx, 1, rz])
+      : {
+          state: { ...defaultBlock(ctx.blocks, 'rubble'), properties: { type: 'bottom' } },
+          assetAlias: null,
+        };
     ctx.put(rx, 1, rz, res.state, res.assetAlias);
   }
 };
@@ -224,8 +218,8 @@ const tryCarveBreachPatch = (
   x: number,
   y: number,
   z: number,
-  targetState: string | null,
-  rubbleKey: string,
+  targetState: BlockState | null,
+  rubbleKey: string | undefined,
   rule: WallBreachRule,
   canRemove: CanRemove,
 ): void => {
@@ -235,7 +229,7 @@ const tryCarveBreachPatch = (
   if (!cells.every(([cx, cy, cz]) => canBreachCell(ctx, cx, cy, cz, targetState))) return;
   if (!canRemove(new Set(cells.map(([cx, cy, cz]) => cellIndex(ctx.size, cx, cy, cz))))) return;
   for (const [cx, cy, cz] of cells) {
-    ctx.put(cx, cy, cz, 'minecraft:air', null);
+    ctx.put(cx, cy, cz, AIR_STATE, null);
     ctx.recordBreach?.(cx, cy, cz);
   }
   placeBreachRubble(ctx, x, z, outDir, rubbleKey);
@@ -243,8 +237,8 @@ const tryCarveBreachPatch = (
 
 const applyWallBreach = (ctx: IndexedWeatheringContext, rule: WallBreachRule): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
-  const rubbleKey = rule.rubble ?? 'minecraft:cobblestone_slab[type=bottom]';
-  ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
+  const rubbleKey = rule.rubble;
+  if (rubbleKey) ctx.resolve(rubbleKey, ctx.ownerPath, [0, 0, 0]);
   if (rule.rate === 0) return;
   const steps: IntVec3[] = [];
   scanCells(ctx.size, 1, ctx.size[1] - 2, 2, 2, (x, y, z) => {
@@ -272,17 +266,17 @@ const canShatterCell = (
   x: number,
   y: number,
   z: number,
-  targetState: string | null,
+  targetState: BlockState | null,
 ): boolean => {
   const v = voxelAt(ctx, x, y, z);
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return false;
-  return matchesOptionalTarget(ctx.states[v]!, targetState, isGlassName);
+  return matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'shatterable');
 };
 
 const stepShatterCell = (
   ctx: IndexedWeatheringContext,
   cell: number,
-  targetState: string | null,
+  targetState: BlockState | null,
   rule: ShatteredGlassRule,
   canRemove: CanRemove,
 ): void => {
@@ -297,13 +291,13 @@ const stepShatterCell = (
     const res = ctx.resolve(rule.shard, ctx.ownerPath, [x, y, z]);
     if (!ctx.isEmptyWrite(res.state)) {
       const current = ctx.states[voxelAt(ctx, x, y, z)]!;
-      ctx.put(x, y, z, replaceWithPreservedProps(current, res.state), res.assetAlias);
+      ctx.put(x, y, z, replaceWithPreservedProps(ctx.blocks, current, res.state), res.assetAlias);
       return;
     }
     // A failed break already ruled out removing this cell.
     if (breaks || !canRemove(cell)) return;
   }
-  ctx.put(x, y, z, 'minecraft:air', null);
+  ctx.put(x, y, z, AIR_STATE, null);
   ctx.recordBreach?.(x, y, z);
   const outDir = findExteriorOutward(ctx, x, y, z, 'exposure');
   if (outDir && rule.shard) placeBreachRubble(ctx, x, z, outDir, rule.shard);
@@ -332,7 +326,7 @@ const growVineStrand = (
   vx: number,
   startY: number,
   vz: number,
-  intoKey: string,
+  intoKey: string | undefined,
   maxLen: number,
 ): void => {
   for (let dy = 0; dy < maxLen && startY - dy >= 1; dy += 1) {
@@ -340,7 +334,12 @@ const growVineStrand = (
     if (voxelAt(ctx, vx, cy, vz) > 0 || isProtectedAir(ctx, vx, cy, vz)) break;
     if (ctx.exclusions().blocksVinesOrRubble(vx, cy, vz)) break;
     if (!hasAdjacentSolid(ctx, vx, cy, vz)) break;
-    const res = ctx.resolve(intoKey, ctx.ownerPath, [vx, cy, vz]);
+    const res = intoKey
+      ? ctx.resolve(intoKey, ctx.ownerPath, [vx, cy, vz])
+      : {
+          state: { ...defaultBlock(ctx.blocks, 'overgrowth'), properties: { persistent: 'true' } },
+          assetAlias: null,
+        };
     ctx.put(vx, cy, vz, res.state, res.assetAlias);
   }
 };
@@ -350,13 +349,13 @@ const stepVineCell = (
   x: number,
   y: number,
   z: number,
-  targetState: string | null,
-  intoKey: string,
+  targetState: BlockState | null,
+  intoKey: string | undefined,
   rule: Extract<ExtraWeatheringRule, { kind: 'vine_overgrowth' }>,
 ): void => {
   const v = voxelAt(ctx, x, y, z);
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
-  if (!matchesOptionalTarget(ctx.states[v]!, targetState, isBreachableWallName)) return;
+  if (!matchesOptionalTarget(ctx.blocks, ctx.states[v]!, targetState, 'breachable')) return;
   if (seededNoise(ctx.seed + 83, x, y, z) >= rule.rate * 0.45) return;
   const outDir = findExteriorOutward(ctx, x, y, z, 'growth');
   if (!outDir) return;
@@ -369,8 +368,8 @@ const applyVineOvergrowth = (
   rule: Extract<ExtraWeatheringRule, { kind: 'vine_overgrowth' }>,
 ): void => {
   const targetState = rule.target ? ctx.resolve(rule.target, ctx.ownerPath, [0, 0, 0]).state : null;
-  const intoKey = rule.into ?? 'minecraft:oak_leaves[persistent=true]';
-  ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
+  const intoKey = rule.into;
+  if (intoKey) ctx.resolve(intoKey, ctx.ownerPath, [0, 0, 0]);
   if (rule.rate === 0) return;
   scanCells(ctx.size, 2, ctx.size[1] - 2, 1, 1, (x, y, z) =>
     stepVineCell(ctx, x, y, z, targetState, intoKey, rule),

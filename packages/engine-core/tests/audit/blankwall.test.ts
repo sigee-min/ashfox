@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
@@ -34,7 +35,9 @@ const makeGrid = (size: readonly [number, number, number]) => {
     density: 2,
     seed: 1,
     size,
-    states,
+    get states() {
+      return states.map(cell);
+    },
     voxels: publishReadonly(voxels),
     customTags,
     customPlacements: [],

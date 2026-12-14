@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { evaluateCraftPillar } from '../../src/audit/structure/craftScore';
 import { evaluateArchitecture, evaluateFacade } from '../../src/audit/structure/facadeScore';
@@ -13,7 +14,7 @@ const grid: StructureGrid = {
   density: 2,
   seed: 1,
   size: [5, 10, 7],
-  states: ['minecraft:air'],
+  states: ['minecraft:air'].map(cell),
   voxels: publishReadonly(new Int32Array(350).fill(-1)),
   customTags: new Array<string | null>(350).fill(null),
   customPlacements: [],

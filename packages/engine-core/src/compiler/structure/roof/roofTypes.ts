@@ -1,3 +1,4 @@
+import type { BlockState } from '../../../project/structure/block';
 import type {
   IntVec3,
   MirrorAxis,
@@ -11,7 +12,7 @@ export type VoxelSetter = (
   x: number,
   y: number,
   z: number,
-  state: string,
+  state: BlockState,
   assetAlias: string | null,
 ) => void;
 
@@ -21,16 +22,21 @@ export type StateResolver = (
   keyOrState: string,
   ownerPath: string,
   pos?: IntVec3,
-) => { readonly state: string; readonly assetAlias: string | null };
+) => {
+  readonly definition: import('../tiles/catalog').BlockRecord['value'] | undefined;
+  readonly state: BlockState;
+  readonly assetAlias: string | null;
+};
 
 export interface RoofVoxelAccess {
+  readonly blocks: import('../tiles/catalog').BlockCatalog;
   readonly canPlace: (
     x: number,
     y: number,
     z: number,
     kind: 'roof' | 'gable' | 'soffit',
   ) => boolean;
-  readonly readVoxel: (x: number, y: number, z: number) => string | null;
+  readonly readVoxel: (x: number, y: number, z: number) => BlockState | null;
   readonly inBounds: (x: number, y: number, z: number) => boolean;
   readonly prevRoofMaxY: (x: number, z: number) => number;
   readonly isInsideRoom: (x: number, y: number, z: number) => boolean;
@@ -38,7 +44,7 @@ export interface RoofVoxelAccess {
     x: number,
     y: number,
     z: number,
-    state: string,
+    state: BlockState,
     assetAlias: string | null,
   ) => void;
 }

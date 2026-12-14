@@ -1,3 +1,4 @@
+import type { BlockState } from '../../../project/structure/block';
 import type {
   BlockRotation,
   CardinalFacing,
@@ -17,7 +18,7 @@ import {
 import { buildSocketMeta, isEmptyWrite, putVoxel, resolvePaletteEntry } from './jigsaw';
 import { canPlaceRoofCell, emitJettyApronAndCorbels } from './massing';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
-import { mirrorBlockState, rotateBlockState } from '../../../project/structure/state';
+import { reflectState, turnState } from '../../../project/structure/block';
 
 import { CLOCKWISE_FACING, isCardinal, transformFacing } from '../../../project/structure/facings';
 
@@ -132,13 +133,15 @@ export const runWeatherAndSocketOp = (
   }
   if (op.op === 'weathering') {
     state.stats.weatheringCount += 1;
+    const states = state.states;
     applyWeatheringRules(
       {
         seed: state.seed,
         groundY: state.groundY,
         size: state.size,
         voxels: state.voxels,
-        states: state.states,
+        states,
+        blocks: state.catalog.blocks,
         rooms: state.rooms,
         chimneyTops: state.chimneyTops,
         openings: state.openings,
@@ -147,7 +150,9 @@ export const runWeatherAndSocketOp = (
         ownerPath,
         resolve: (k, o, p) => resolvePaletteEntry(state, k, o, p),
         isEmptyWrite,
-        put: (x, y, z, s, a) => putVoxel(state, ownerPath, [x, y, z], s, a),
+        put: (x, y, z, s, a) => {
+          putVoxel(state, ownerPath, [x, y, z], s, a);
+        },
         recordBreach: (x, y, z) => state.intentionalBreaches.push([x, y, z]),
       },
       op.rules,
@@ -168,6 +173,7 @@ export const emitRoomJetty = (
 ): void => {
   const [w, h, d] = state.size;
   emitJettyApronAndCorbels({
+    blocks: state.catalog.blocks,
     ownerPath,
     shape: op.shape,
     from: bounds.from,
@@ -187,10 +193,10 @@ export const emitRoomJetty = (
   });
 };
 
-const toLocalState = (raw: string, frame: FrameTransform): string => {
+const toLocalState = (raw: BlockState, frame: FrameTransform): BlockState => {
   const invRot = ((360 - frame.rotate) % 360) as BlockRotation;
-  const unrot = rotateBlockState(raw, invRot);
-  return frame.mirrorX ? mirrorBlockState(unrot, 'x') : unrot;
+  const unrot = turnState(raw, invRot);
+  return frame.mirrorX ? reflectState(unrot, 'x') : unrot;
 };
 
 const readRoofVoxel = (
@@ -201,7 +207,7 @@ const readRoofVoxel = (
   x: number,
   y: number,
   z: number,
-): string | null => {
+): BlockState | null => {
   const [wx, wy, wz] = toW([x, y, z]);
   const [w, h, d] = state.size;
   if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) return null;
@@ -251,6 +257,7 @@ export const getRoofGuard = (
   const [w, h, d] = state.size;
   const { canPlace, commit } = stageRoof(state, toW, roofMaxY);
   const access: RoofVoxelAccess = {
+    blocks: state.catalog.blocks,
     canPlace,
     readVoxel: (x, y, z) => readRoofVoxel(state, worldPlaced, frame, toW, x, y, z),
     inBounds: (x, y, z) => {

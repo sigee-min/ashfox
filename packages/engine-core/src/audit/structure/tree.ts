@@ -13,11 +13,6 @@ import type {
   StructureBakedMesh,
   StructureGrid,
 } from '../../compiler/structure/contract';
-import {
-  isTreeBarkBlockName,
-  isTreeLeafBlockName,
-} from '../../compiler/structure/tiles/treeBlocks';
-import { minecraftStateError, parseBlockState } from '../../project/structure/state';
 import { computeMeshAndSemanticRatios } from './craftScore';
 
 /**
@@ -26,8 +21,6 @@ import { computeMeshAndSemanticRatios } from './craftScore';
  * (or an all-deadwood snag), the closed species bark/leaf catalog and one connected organism.
  */
 
-const DEADWOOD = 'minecraft:deadwood_log';
-const ALLOWED_EXTRAS: ReadonlySet<string> = new Set(['minecraft:vine']);
 const MIN_CONNECTED_RATIO = 0.95;
 const NEIGHBORS_26: readonly (readonly [number, number, number])[] = [-1, 0, 1]
   .flatMap((dx) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dz) => [dx, dy, dz] as const)))
@@ -48,14 +41,11 @@ interface TreeCensus {
   readonly speciesStates: number;
 }
 
-const classifyState = (state: string): StateClass => {
-  if (minecraftStateError(state) !== null) return 'invalid';
-  const { name } = parseBlockState(state);
-  if (isTreeBarkBlockName(name)) return 'bark';
-  if (isTreeLeafBlockName(name)) return 'leaf';
-  return ALLOWED_EXTRAS.has(name) ? 'extra' : 'invalid';
+const classifyState = ({ descriptor: d }: StructureGrid['states'][number]): StateClass => {
+  if (d.bark) return 'bark';
+  if (d.foliage) return 'leaf';
+  return d.clinging ? 'extra' : 'invalid';
 };
-
 const isSolid = (grid: StructureGrid, x: number, y: number, z: number): boolean => {
   const [w, h, d] = grid.size;
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return false;
@@ -159,10 +149,9 @@ const censusTree = (grid: StructureGrid): TreeCensus => {
     largestGroundedComponent:
       counts.groundBark > 0 ? countLargestGroundedComponent(grid, classes) : 0,
     height: Math.max(0, counts.top - groundRow(grid) + 1),
-    deadwoodOnly:
-      barkNames.length > 0 && barkNames.every((s) => parseBlockState(s).name === DEADWOOD),
-    invalidStates: usedStates.filter((s) => classifyState(s) === 'invalid'),
-    speciesStates: new Set(usedStates.map((s) => parseBlockState(s).name)).size,
+    deadwoodOnly: barkNames.length > 0 && barkNames.every((s) => s.block === 'deadwood_log'),
+    invalidStates: usedStates.filter((s) => classifyState(s) === 'invalid').map((s) => s.block),
+    speciesStates: new Set(usedStates.map((s) => s.block)).size,
   };
 };
 

@@ -42,7 +42,8 @@ module terrain {
     flags = { wet = true; snow = true; };
   }
   export design BeachSandSurface : surface {
-    tiles = [beach_sand, sand]; hosts = [beach_sand, desert_sand];
+    tiles = [beach_sand, sand];
+    finish = stone; relief_pattern = none; contact = stone; hosts = [beach_sand, desert_sand];
     texture = textures.beach_sand_texture; material = soil; variation = rot4;
     flags = { natural = true; wet = true; snow = true; };
   }
@@ -112,7 +113,8 @@ module terrain {
     flags = { natural = true; wet = true; snow = true; };
   }
   export design DirtSurface : surface {
-    tiles = [dirt]; hosts = [beach_sand, desert_sand, savanna]; horizon = true;
+    tiles = [dirt];
+    finish = stone; relief_pattern = none; contact = foliage; hosts = [beach_sand, desert_sand, savanna]; horizon = true;
     texture = textures.dirt_texture; material = soil; variation = rot4;
     flags = { natural = true; wet = true; snow = true; };
   }
@@ -122,12 +124,14 @@ module terrain {
     flags = { natural = true; wet = true; snow = true; };
   }
   export design GrassSideSurface : surface {
-    tiles = [grass_side]; flip_v = true;
+    tiles = [grass_side];
+    finish = stone; relief_pattern = none; contact = foliage; flip_v = true;
     texture = textures.grass_side_texture; material = foliage; variation = none;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
   export design GrassTopSurface : surface {
-    tiles = [grass_top]; side = grass_side; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
+    tiles = [grass_top];
+    finish = stone; relief_pattern = none; contact = foliage; side = grass_side; hosts = [ocean_floor, temperate_grass, temperate_forest, alpine_rock, snow_peak, tundra, savanna, tropical_rainforest, volcanic_basalt, riverbed]; horizon = true;
     texture = textures.grass_top_texture; material = foliage; variation = rot4;
     flags = { natural = true; wet = true; snow = true; foliage = true; };
   }
@@ -208,6 +212,7 @@ module terrain {
   }
   export design RiverbedPebbleSurface : surface {
     tiles = [riverbed_pebble, gravel];
+    finish = stone; relief_pattern = none; contact = stone;
     texture = textures.riverbed_pebble_texture; material = cobble; variation = rot4;
     flags = { natural = true; wet = true; snow = true; };
   }
@@ -227,7 +232,8 @@ module terrain {
     flags = { wet = true; snow = true; };
   }
   export design TerracottaSurface : surface {
-    tiles = [terracotta]; hosts = [beach_sand, desert_sand]; horizon = true;
+    tiles = [terracotta];
+    finish = plaster; relief_pattern = none; contact = stone; hosts = [beach_sand, desert_sand]; horizon = true;
     texture = textures.terracotta_texture; material = soil; variation = rot4;
     flags = { natural = true; wet = true; snow = true; };
   }

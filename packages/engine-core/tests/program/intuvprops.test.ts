@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { cell } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { BatchStore } from '../../src/compiler/structure/mesh/batch';
@@ -24,7 +25,7 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
     size: [w, h, d],
     density: 1,
     seed: 1,
-    states: ['minecraft:air'],
+    states: ['minecraft:air'].map(cell),
     voxels: publishReadonly(new Int32Array(w * h * d)),
     customTags: new Array(w * h * d).fill(null),
     customPlacements: [],
@@ -214,7 +215,7 @@ const testProportionalWorldSpaceBoxProjectedUvs = (): void => {
   // Verify full structure compile keeps all atlas UVs strictly inside [0, 1].
   const src = `ashfox 1 structure uv_struct { size = (11b, 7b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } dining_set d { at = (4, 1, 4); size = (3, 1); facing = north; } counter bar { at = (2, 1, 2); size = (3, 1); facing = south; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const product = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'uv.ashfox',
     new Map([['uv.ashfox', parseStructureSource(src, 'uv.ashfox')]]),
     {},

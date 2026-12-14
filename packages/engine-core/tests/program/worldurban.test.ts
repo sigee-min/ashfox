@@ -1,3 +1,4 @@
+import { literal } from '../support/blocks';
 import { terrainTiles } from '../support/atlas';
 import { testArchTiles, testLayer, testGlassLayer } from '../support/atlas';
 import { testTiles, testTile } from '../support/atlas';
@@ -370,7 +371,7 @@ const medSettle = millbank.settlements[0]!;
 const modernSettle = urbanA.settlements.find((s) => s.regime === 'modern_urban')!;
 const medBuilding = medSettle.placements.find((p) => {
   const grid = millbank.structures?.[p.structure]?.grid;
-  return grid && grid.states.some((st) => st.includes('glass'));
+  return grid && grid.states.map(literal).some((st) => st.includes('glass'));
 })!;
 // Place the modern settlement center right on top of the medieval building to prove no distance guessing.
 const overlapProduct = {

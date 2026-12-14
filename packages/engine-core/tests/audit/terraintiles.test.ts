@@ -3,7 +3,7 @@ import { testLayer } from '../support/atlas';
 import { testRecord, testTiles } from '../support/atlas';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { LEAF_SPECIES_IDS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { LEAF_SPECIES_IDS } from '../support/species';
 import { buildPackedStructureAtlases } from '../../src/compiler/structure/mesh/atlas';
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
 

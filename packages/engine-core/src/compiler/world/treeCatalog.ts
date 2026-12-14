@@ -3,7 +3,6 @@ import {
   type TreeSpeciesId,
   type WorldBiomeId,
 } from '../../project/world/contract';
-import type { LeafBlockSpecies } from '../../compiler/structure/tiles/treeBlocks';
 
 /**
  * Canonical `TreeSpeciesMeta` SSOT: the one registry of block-structure tree species families,
@@ -28,14 +27,14 @@ type TreeBarkLayer =
 
 /** Structure catalog bark log block a species trunk is authored with. */
 type TreeBarkBlock =
-  | 'minecraft:oak_log'
-  | 'minecraft:spruce_log'
-  | 'minecraft:dark_oak_log'
-  | 'minecraft:birch_log'
-  | 'minecraft:pine_log'
-  | 'minecraft:willow_log'
-  | 'minecraft:cherry_log'
-  | 'minecraft:deadwood_log';
+  | 'oak_log'
+  | 'spruce_log'
+  | 'dark_oak_log'
+  | 'birch_log'
+  | 'pine_log'
+  | 'willow_log'
+  | 'cherry_log'
+  | 'deadwood_log';
 
 /** Scale envelopes in metres; forest retains the existing species-specific bounds. */
 export const TREE_SCALE_TIERS = Object.freeze({
@@ -92,7 +91,7 @@ export interface TreeSpeciesMeta {
   /** Lowest permitted canopy underside above ground (pedestrian / vehicle clearance). */
   readonly minClearanceM: number;
   /** Default foliage surface tile; `null` only for leafless deadwood snags. */
-  readonly defaultLeafSpecies: LeafBlockSpecies | null;
+  readonly defaultLeafSpecies: string | null;
   readonly barkLayer: TreeBarkLayer;
   readonly barkBlock: TreeBarkBlock;
   /** Relative scatter weight per biome in `0..1`; absent biomes never host the species. */
@@ -114,7 +113,7 @@ const ROWS = {
     minClearanceM: 2.5,
     defaultLeafSpecies: 'oak',
     barkLayer: 'arch_oak_log',
-    barkBlock: 'minecraft:oak_log',
+    barkBlock: 'oak_log',
     biomeWeights: { temperate_forest: 1, temperate_grass: 0.6 },
   },
   norway_spruce: {
@@ -129,7 +128,7 @@ const ROWS = {
     minClearanceM: 0.5,
     defaultLeafSpecies: 'conifer',
     barkLayer: 'arch_timber_frame',
-    barkBlock: 'minecraft:spruce_log',
+    barkBlock: 'spruce_log',
     biomeWeights: { temperate_forest: 0.6, alpine_rock: 0.8, tundra: 0.3, snow_peak: 0.2 },
   },
   scots_pine: {
@@ -144,7 +143,7 @@ const ROWS = {
     minClearanceM: 6,
     defaultLeafSpecies: 'conifer',
     barkLayer: 'arch_pine_bark',
-    barkBlock: 'minecraft:pine_log',
+    barkBlock: 'pine_log',
     biomeWeights: { temperate_forest: 0.5, alpine_rock: 0.5, tundra: 0.2 },
   },
   silver_birch: {
@@ -159,7 +158,7 @@ const ROWS = {
     minClearanceM: 3,
     defaultLeafSpecies: 'birch',
     barkLayer: 'arch_birch_log',
-    barkBlock: 'minecraft:birch_log',
+    barkBlock: 'birch_log',
     biomeWeights: { temperate_forest: 0.7, temperate_grass: 0.5, tundra: 0.3 },
   },
   weeping_willow: {
@@ -174,7 +173,7 @@ const ROWS = {
     minClearanceM: 1.5,
     defaultLeafSpecies: 'willow',
     barkLayer: 'arch_willow_bark',
-    barkBlock: 'minecraft:willow_log',
+    barkBlock: 'willow_log',
     biomeWeights: { riverbed: 1, temperate_grass: 0.4 },
   },
   alpine_snag: {
@@ -189,7 +188,7 @@ const ROWS = {
     minClearanceM: 0,
     defaultLeafSpecies: null,
     barkLayer: 'arch_deadwood_bark',
-    barkBlock: 'minecraft:deadwood_log',
+    barkBlock: 'deadwood_log',
     biomeWeights: { alpine_rock: 0.6, snow_peak: 0.4, tundra: 0.3 },
   },
   orchard_tree: {
@@ -199,7 +198,7 @@ const ROWS = {
     minSpreadM: 5,
     defaultLeafSpecies: 'oak',
     barkLayer: 'arch_oak_log',
-    barkBlock: 'minecraft:oak_log',
+    barkBlock: 'oak_log',
     biomeWeights: { temperate_grass: 0.8 },
   },
   blossom_maple: {
@@ -209,7 +208,7 @@ const ROWS = {
     minSpreadM: 5,
     defaultLeafSpecies: 'sakura',
     barkLayer: 'arch_cherry_bark',
-    barkBlock: 'minecraft:cherry_log',
+    barkBlock: 'cherry_log',
     biomeWeights: { temperate_grass: 0.5, temperate_forest: 0.3 },
   },
   savanna_cypress: {
@@ -224,7 +223,7 @@ const ROWS = {
     minClearanceM: 1.5,
     defaultLeafSpecies: 'acacia',
     barkLayer: 'arch_dark_oak_log',
-    barkBlock: 'minecraft:dark_oak_log',
+    barkBlock: 'dark_oak_log',
     biomeWeights: { savanna: 1, desert_sand: 0.2 },
   },
   urban_street_tree: {
@@ -233,7 +232,7 @@ const ROWS = {
     ...TREE_SCALE_TIERS.street,
     defaultLeafSpecies: 'linden_urban',
     barkLayer: 'arch_oak_log',
-    barkBlock: 'minecraft:oak_log',
+    barkBlock: 'oak_log',
     biomeWeights: { temperate_grass: 0.3 },
   },
 } as const satisfies Readonly<Record<TreeSpeciesId, SpeciesRow>>;

@@ -1,5 +1,5 @@
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces as std } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
@@ -256,7 +256,7 @@ structure demote_parity {
   box { from = (4b, 0b, 4b); to = (5b, 0b, 4b); block = sr; }
 }`;
   const product = compileStructureUnits(
-    std,
+    testStructureCatalog,
     'demote_parity.ashfox',
     new Map([['demote_parity.ashfox', parseStructureSource(src, 'demote_parity.ashfox')]]),
     {},

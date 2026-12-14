@@ -286,7 +286,8 @@ const emitChimney = (
       }
     }
   }
-  if (c.cap) put(cx, topY + 1, cz, 'minecraft:stone_brick_slab[type=bottom]', null);
+  if (c.cap)
+    put(cx, topY + 1, cz, { block: 'stone_brick_slab', properties: { type: 'bottom' } }, null);
   return [cx, topY, cz];
 };
 
@@ -313,7 +314,8 @@ const emitSlopedBody = (
     return;
   }
   if (op.style === 'spire') {
-    emitSpireRoof(op, min, max, roofPut, resolve, ownerPath);
+    if (!op.access) throw new Error('Spire requires roof voxel access');
+    emitSpireRoof(op.access.blocks, op, min, max, roofPut, resolve, ownerPath);
     return;
   }
   let sMin = min;

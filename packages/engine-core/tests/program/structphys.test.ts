@@ -1,4 +1,9 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { testSurfaceCatalog } from '../support/look';
+import { cell } from '../support/blocks';
+import { blockNames } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import {
   collectStaticBlockColliders,
   mergeColliders,
@@ -27,7 +32,7 @@ import {
   parseFacingOf,
 } from '../../src/compiler/structure/ops/hygiene';
 import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
-import { describeBlockState, knownBlockNames } from '../../src/compiler/structure/tiles/blocks';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 
 const STAIR = 'minecraft:oak_stairs';
 
@@ -48,7 +53,7 @@ const makeGrid = (size: IntVec3) => {
     density: 1,
     seed: 1,
     size,
-    states,
+    states: states.map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array(w * h * d).fill(null),
     customPlacements: [],
@@ -68,7 +73,13 @@ const makeGrid = (size: IntVec3) => {
       rawSetCount: 0,
     },
   });
-  const live = { size, states, voxels };
+  const live = {
+    size,
+    get states() {
+      return states.map(cell);
+    },
+    voxels,
+  };
   return { put, at, grid, index, live };
 };
 
@@ -90,8 +101,12 @@ for (const [raw, expected] of [
     ['custom', null],
     parseFacingOf,
   );
-  assert.equal(physicsStates([door])[0]!.facing, expected, door);
-  assert.equal(buildPlayableStructureMeta(grid(), []).interactables[0]!.facing, expected, door);
+  assert.equal(physicsStates([door].map(cell))[0]!.facing, expected, door);
+  assert.equal(
+    buildPlayableStructureMeta(testSurfaceCatalog, grid(), []).interactables[0]!.facing,
+    expected,
+    door,
+  );
   assert.equal(placements[0]!.facing, expected, door);
 }
 
@@ -106,9 +121,9 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
       room: null,
       openings: [],
       blockAt: (x, y, z) => evaluationBlockAt(g.live, x, y, z),
-      put: (x, y, z, state) => g.put(x, y, z, state),
+      put: (x, y, z, state) => g.put(x, y, z, toLiteral(state)),
       carve: (x, y, z) => g.put(x, y, z, 'minecraft:air'),
-      resolve: (key) => ({ state: key, assetAlias: null }),
+      resolve: (key) => ({ state: asState(key), assetAlias: null }),
       fail: (code, message) => {
         throw new Error(`${code}: ${message}`);
       },
@@ -133,11 +148,11 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
 // R4-9: one passability table. The descriptor flags, the collider geometry and the audit
 // palette read the same answer for every catalog block.
 {
-  const names = knownBlockNames();
-  const metas = buildPaletteMeta(['minecraft:air', ...names]);
+  const names = blockNames();
+  const metas = buildPaletteMeta(['minecraft:air', ...names].map(cell));
   names.forEach((name, i) => {
-    const desc = describeBlockState(name);
-    const [state] = physicsStates([name]);
+    const desc = describeBlockState(cell(name));
+    const [state] = physicsStates([name].map(cell));
     const boxes = blockCollisionBoxes(desc, state!);
     assert.equal(boxes.length === 0, desc.passable, `${name}: collider vs passable`);
     if (desc.climbable) assert.ok(desc.passable, `${name}: climbable must be passable`);
@@ -152,8 +167,8 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
 // R4-8: colliders follow block shape, not one unit cube per block.
 {
   const shapeTop = (state: string) => {
-    const desc = describeBlockState(state);
-    const boxes = blockCollisionBoxes(desc, physicsStates([state])[0]!);
+    const desc = describeBlockState(cell(state));
+    const boxes = blockCollisionBoxes(desc, physicsStates([state].map(cell))[0]!);
     return { boxes, top: Math.max(0, ...boxes.map((b) => b.to[1])) / 16 };
   };
   assert.equal(shapeTop('minecraft:oak_slab[type=bottom]').top, 0.5);
@@ -170,7 +185,7 @@ const stairCase = (style: StairStyle, width: number, rise: number) => {
   // A compiled straight flight: every collider rise between adjacent treads is a step.
   const g = stairCase('straight', 1, 6);
   const grid = g.grid();
-  const meta = buildPlayableStructureMeta(grid, []);
+  const meta = buildPlayableStructureMeta(testSurfaceCatalog, grid, []);
   const descs = grid.states.map(describeBlockState);
   const states = physicsStates(grid.states);
   for (let i = 0; i < 5; i += 1) {
@@ -272,7 +287,7 @@ const compileExit = (before: string, after: string) => {
     ${after}
   }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, (_, spec) => spec).grid;
+  return compileStructureUnits(testStructureCatalog, file, units, {}, (_, spec) => spec).grid;
 };
 
 const setExit = (z: number, y: number, block: string) =>
@@ -295,12 +310,12 @@ for (const z of [9, 10]) {
     }
     const solid = setExit(z, y, 'minecraft:oak_planks');
     assert.throws(() => compileExit(solid, ''), exitError(/blocked by wall/));
-    assert.throws(() => compileExit('', solid), exitError(/blocked by minecraft:oak_planks/));
+    assert.throws(() => compileExit('', solid), exitError(/blocked by oak_planks/));
   }
 }
 assert.throws(
   () => compileExit('', setExit(9, 6, 'minecraft:torch') + setExit(9, 7, 'minecraft:oak_planks')),
-  exitError(/blocked by minecraft:oak_planks/),
+  exitError(/blocked by oak_planks/),
 );
 
 // Count distinct full-size collider arrays at emission and sweep input. The first

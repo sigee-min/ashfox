@@ -1,3 +1,4 @@
+import type { StructureCatalog } from './tiles/catalog';
 import { createPropMeasure } from '../assets/assetProfile';
 import type { CompiledModel } from '../../model/compiled';
 import type {
@@ -102,7 +103,7 @@ function* designVariants(
  * Entries without designs yield an empty map; callers compile the base entry as usual.
  */
 export const compileStructureDesignVariants = (
-  surfaces: StructureProduct['surfaces'],
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -119,10 +120,10 @@ export const compileStructureDesignVariants = (
       designName,
       // No evaluated-grid cache: it is keyed by entry path and would return the base grid.
       compileEvaluatedStructure(
-        surfaces,
+        catalog,
         rootPath,
         requireStructureEntry(rootPath, variant.units),
-        evaluateResolvedStructure(rootPath, variant, relative),
+        evaluateResolvedStructure(catalog, rootPath, variant, relative),
         customModels,
         evaluateAudit,
         resolveHooks,
@@ -137,13 +138,14 @@ export const compileStructureDesignVariants = (
 
 /** Pair each resolved design with its own grid, bypassing the path-only base cache. */
 export const evaluateStructureDesigns = (
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
 ): ReadonlyMap<string, EvaluatedStructureResult> => {
   const results = new Map<string, EvaluatedStructureResult>();
   for (const [name, variant] of designVariants(rootPath, units, relative)) {
-    results.set(name, evaluateResolvedStructure(rootPath, variant, relative));
+    results.set(name, evaluateResolvedStructure(catalog, rootPath, variant, relative));
   }
   return results;
 };

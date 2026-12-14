@@ -1,5 +1,7 @@
+import { literal } from '../support/blocks';
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -24,7 +26,7 @@ const source = `ashfox 1 structure window_coverage {
   }
 }`;
 const built = compileStructureUnits(
-  testSurfaces,
+  testStructureCatalog,
   path,
   new Map([[path, parseStructureSource(source, path)]]),
   {},
@@ -75,7 +77,9 @@ for (const panesPerRoom of [8, 64]) {
   const voxels = new Int32Array(built.grid.voxels.length);
   const grid: StructureGrid = {
     ...built.grid,
-    states: ['minecraft:air', 'minecraft:glass_pane', 'minecraft:iron_bars', 'minecraft:glass'],
+    states: ['minecraft:air', 'minecraft:glass_pane', 'minecraft:iron_bars', 'minecraft:glass'].map(
+      cell,
+    ),
     rooms: [],
     interiors,
     voxels: publishReadonly(voxels),
@@ -182,7 +186,7 @@ const compileBayFixture = (
   }`;
   const fixturePath = `bay_${wall}_${width}.ashfox`;
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     fixturePath,
     new Map([[fixturePath, parseStructureSource(src, fixturePath)]]),
     {},
@@ -211,13 +215,15 @@ const assertBayCellsCovered = (
     const isSide = u === 0 || u === width - 1;
     for (let y = bayOp.from[1]; y <= bayOp.to[1]; y += 1) {
       const frontIdx = idxOf(wx + ox, y, wz + oz);
-      assert.ok(grid.states[grid.voxels[frontIdx]!]?.startsWith('minecraft:glass_pane'));
+      assert.ok(literal(grid.states[grid.voxels[frontIdx]!]!)?.startsWith('minecraft:glass_pane'));
       assert.equal(cov[frontIdx], 1, `${wall} front covered`);
       assert.ok(boxIntersectsCell(frontPane.box, wx + ox, y, wz + oz));
 
       const mouthIdx = idxOf(wx, y, wz);
       if (isSide) {
-        assert.ok(grid.states[grid.voxels[mouthIdx]!]?.startsWith('minecraft:glass_pane'));
+        assert.ok(
+          literal(grid.states[grid.voxels[mouthIdx]!]!)?.startsWith('minecraft:glass_pane'),
+        );
         assert.equal(cov[mouthIdx], 1, `${wall} side covered`);
         assert.ok(sidePanes.some((p) => boxIntersectsCell(p.box, wx, y, wz)));
       } else {
@@ -420,7 +426,7 @@ const assertEditedBayGlazing = (material: string, edits: string): void => {
       const carved: boolean = edits.length > 0 && y === minY && x < maxX;
       const expected = carved ? 'minecraft:air' : material;
       const covered = !carved && material === 'minecraft:glass_pane';
-      assert.equal(grid.states[grid.voxels[index]!]!.split('[')[0], expected);
+      assert.equal(literal(grid.states[grid.voxels[index]!]!).split('[')[0], expected);
       assert.equal(coverage[index], Number(covered), `front coverage at ${x},${y}`);
       assert.equal(
         bayPanes.some(({ box }) => boxIntersectsCell(box, x, y, frontZ)),

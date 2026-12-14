@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../compiler/structure/tiles/catalog';
 export type { AssetProfile } from '../compiler/assets/contract';
 export {
   pickAsset,
@@ -79,14 +80,14 @@ export {
   type StructureProduct,
 } from '../compiler/structure';
 export const compileStructureUnits = (
-  surfaces: StructureProduct['surfaces'],
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
   relative: (owner: string, specifier: string) => string,
 ): StructureProduct =>
   compileStructureUnitsWithAudit(
-    surfaces,
+    catalog,
     rootPath,
     units,
     customModels,
@@ -95,14 +96,14 @@ export const compileStructureUnits = (
   );
 /** Compiles every own `designs` variant of a structure entry into its own audited product. */
 export const compileStructureDesignVariants = (
-  surfaces: StructureProduct['surfaces'],
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
   relative: (owner: string, specifier: string) => string,
 ): ReadonlyMap<string, StructureProduct> =>
   compileStructureDesignVariantsWithAudit(
-    surfaces,
+    catalog,
     rootPath,
     units,
     customModels,

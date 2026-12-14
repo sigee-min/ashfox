@@ -3,7 +3,7 @@ import { structureDefaults, INDEX_PATH } from '../../project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import { buildModuleAliasMap, collectHookModuleClosure } from './hooks';
 import { createRecordScope } from '../../project/stdlib/records';
-import { resolveSurfaces } from '../surface/surfaces';
+import { resolveStructureCatalog } from '../structure/tiles/catalog';
 import { ImportDepth } from './importDepth';
 import type { HookFloorFrame, HookRoomBounds, HooksDocument } from '../../hooks/contract';
 import { compileHooksForWorkspaceFile } from '../../hooks/resolve';
@@ -183,7 +183,7 @@ const createStructureGraphState = (
   customModelPaths: new Set(),
 });
 
-const structureSurfaces = (state: StructureGraphState, cache?: DirectoryWorkspaceCache) => {
+const structureCatalog = (state: StructureGraphState, cache?: DirectoryWorkspaceCache) => {
   const { entryPath, filesByPath, packages } = state;
   const index = filesByPath.get(INDEX_PATH);
   const defaults = index ? structureDefaults(index.source).map(virtualLibraryLogicalPath) : [];
@@ -192,7 +192,7 @@ const structureSurfaces = (state: StructureGraphState, cache?: DirectoryWorkspac
     filesByPath,
     buildModuleAliasMap({ packages }),
   );
-  return resolveSurfaces(
+  return resolveStructureCatalog(
     createRecordScope(
       paths,
       (path) => filesByPath.get(path)?.source,
@@ -220,10 +220,10 @@ export const compileDirectoryStructure = (
       hookPaths = paths;
     });
   const { units, customModels } = state;
-  const surfaces = structureSurfaces(state, cache);
+  const catalog = structureCatalog(state, cache);
   const measureProp = cache?.measureProp ?? createPropMeasure();
   const structure = compileStructureUnits(
-    surfaces,
+    catalog,
     entryPath,
     units,
     customModels,
@@ -237,7 +237,7 @@ export const compileDirectoryStructure = (
   );
   const variants = Object.fromEntries(
     compileStructureDesignVariants(
-      surfaces,
+      catalog,
       entryPath,
       units,
       customModels,

@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -14,7 +14,7 @@ const rel = (owner: string, spec: string): string =>
 
 const compileInline = (src: string) =>
   compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'circ_test.ashfox',
     new Map([['circ_test.ashfox', parseStructureSource(src, 'circ_test.ashfox')]]),
     {},

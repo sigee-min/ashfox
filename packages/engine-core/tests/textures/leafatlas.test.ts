@@ -7,10 +7,7 @@ import { FOLIAGE_CUTOFF, FOLIAGE_MAX_LOD } from '../../../library/sdk/spec/folia
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import {
-  LEAF_SPECIES_IDS,
-  leafStructureTileId,
-} from '../../src/compiler/structure/tiles/treeBlocks';
+import { LEAF_SPECIES_IDS, leafStructureTileId } from '../support/species';
 import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import { testTile } from '../support/atlas';

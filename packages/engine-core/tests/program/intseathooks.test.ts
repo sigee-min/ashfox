@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -331,7 +331,7 @@ const testDiningSeatCapacitySourceValidation = (): void => {
   ] as const) {
     const unit = parseStructureSource(diningStructSrc(body), file);
     const compiled = compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       file,
       new Map([[file, unit]]),
       {},

@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from './look';
 import assert from 'node:assert/strict';
 import { TrimProfileRegistry, resolveTrimProfile } from '../../src/index';
 import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
@@ -26,8 +27,10 @@ export function assertPaneSlots() {
       opening: { ...base.slots.opening, paneTile: 'sea_mist', paneLayer: 'cutout' as const },
     },
   };
-  assert.throws(() => new TrimProfileRegistry([custom]), /Unknown pane tile/);
-  const trimProfiles = new TrimProfileRegistry([custom], { sea_mist: 'copper_block' });
+  assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [custom]), /Unknown pane tile/);
+  const trimProfiles = new TrimProfileRegistry(testSurfaceCatalog, [custom], {
+    sea_mist: 'copper_block',
+  });
   custom.slots.opening.paneTile = 'changed';
   for (const [profile, tile, layer] of [
     [base, 'scifi_led_cyan', 'emissive'],

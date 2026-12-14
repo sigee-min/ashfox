@@ -1,4 +1,6 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
@@ -23,10 +25,15 @@ const roof = (on?: string, from: IntVec3 | null = null, to: IntVec3 | null = nul
     { op: 'roof', on, style: 'gable', axis: 'x', stair: 'stairs', ridge: 'ridge' },
     from,
     to,
-    index,
+    { ...index, catalog: testStructureCatalog },
     () => {},
     () => {},
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({
+      state: asState(state),
+      assetAlias: null,
+      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+        ?.value,
+    }),
     (code, message) => {
       throw new Error(`${code} ${message}`);
     },
@@ -83,7 +90,7 @@ structure aurora {
   roof { ${target} style = gable; axis = x; stair = stairs; ridge = ridge; gable = stone; }
 }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, (_, spec) => spec).grid;
+  return compileStructureUnits(testStructureCatalog, file, units, {}, (_, spec) => spec).grid;
 };
 const all = compile('on = all;');
 assert.equal(all.rooms.length, 2);
@@ -114,11 +121,16 @@ function gableWrites(axis: 'x' | 'z', pitch: RoofPitch, span: number) {
     (x, y, z, state) =>
       writes.push(
         alongX
-          ? [x, y, z, state]
-          : [z, y, x, state.replace('east', 'south').replace('west', 'north')],
+          ? [x, y, z, toLiteral(state)]
+          : [z, y, x, toLiteral(state).replace('east', 'south').replace('west', 'north')],
       ),
     () => {},
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({
+      state: asState(state),
+      assetAlias: null,
+      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+        ?.value,
+    }),
     'fixture',
   );
   assert.ok(writes.some((row) => String(row).includes('bricks')));
@@ -140,7 +152,7 @@ function roofState() {
   );
   const relative = (_owner: string, specifier: string) => specifier;
   const { units } = resolveStructureUnitDesigns(new Map([[file, unit]]), relative);
-  return createEvalState(file, units, relative);
+  return createEvalState(testStructureCatalog, file, units, relative);
 }
 function checkSoffits() {
   const state = roofState();
@@ -170,7 +182,12 @@ function checkSoffits() {
       if (y === 1 && z === 2) eaves.push(x);
     },
     () => {},
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({
+      state: asState(state),
+      assetAlias: null,
+      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+        ?.value,
+    }),
     'fixture',
   );
   assert.deepEqual(eaves, [2, 5, 6]);
@@ -201,11 +218,16 @@ function translatedRoof(offset: number, last: number, overhang = 0) {
       underEave: true,
     },
     state.rooms,
-    (x, y, z, s) => writes.push([x, y + offset, z, s].join(',')),
+    (x, y, z, s) => writes.push([x, y + offset, z, toLiteral(s)].join(',')),
     () => {},
     (state) => {
       assert.ok(++calls < 32);
-      return { state, assetAlias: null };
+      return {
+        state: asState(state),
+        assetAlias: null,
+        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+          ?.value,
+      };
     },
     'fixture',
   );
@@ -236,10 +258,15 @@ for (const base of [0, 4]) {
     new Map(),
     (x, y, z, state) => {
       assert.ok(y >= 0);
-      if (y < base) below.set([x, y, z].join(','), state);
+      if (y < base) below.set([x, y, z].join(','), toLiteral(state));
     },
     () => {},
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({
+      state: asState(state),
+      assetAlias: null,
+      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+        ?.value,
+    }),
     'fixture',
   );
   assert.deepEqual(below, expected);
@@ -273,7 +300,12 @@ function checkChimneyRoom() {
         writes++;
       },
       () => {},
-      (state) => ({ state, assetAlias: null }),
+      (state) => ({
+        state: asState(state),
+        assetAlias: null,
+        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+          ?.value,
+      }),
       'fixture',
     );
   assert.throws(
@@ -320,7 +352,12 @@ for (const rotate of [0, 90, 180, 270] as const) {
         state.voxels[(wy * 9 + wz) * 9 + wx] = 1;
       },
       () => {},
-      (state) => ({ state, assetAlias: null }),
+      (state) => ({
+        state: asState(state),
+        assetAlias: null,
+        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+          ?.value,
+      }),
       'repeated',
     );
     assert.equal(result.peakY, 0);

@@ -1,5 +1,6 @@
+import { cell } from '../support/blocks';
 import { testLayer } from '../support/atlas';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import {
@@ -76,7 +77,7 @@ structure cozy_hall {
   set { at = (4b, 2b, 1b); block = torch; }
 }`;
   const base = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'cozy_hall.ashfox',
     new Map([['cozy_hall.ashfox', parseStructureSource(src, 'cozy_hall.ashfox')]]),
     {},
@@ -173,9 +174,12 @@ structure cozy_hall {
   assert.equal(rep.issues.numWarnings, 0, JSON.stringify(rep.issues.messages));
 
   // Verify worldArchBlocks skips interior blocks (beds, chests, torches, anvils, furnaces) and preserves doors/shutters
-  assert.equal(isInteriorVoxelDescriptor(describeBlockState('minecraft:torch')), true);
-  assert.equal(isInteriorVoxelDescriptor(describeBlockState('minecraft:red_bed')), true);
-  assert.equal(isInteriorVoxelDescriptor(describeBlockState('minecraft:spruce_trapdoor')), false);
+  assert.equal(isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:torch'))), true);
+  assert.equal(isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:red_bed'))), true);
+  assert.equal(
+    isInteriorVoxelDescriptor(describeBlockState(cell('minecraft:spruce_trapdoor'))),
+    false,
+  );
   const file = 'shell_probe.ashfox';
   const source = parseWorldSource(
     `ashfox 1
@@ -213,7 +217,7 @@ ${VILLAGE_TREE_IMPORTS}
   };
   assert.equal(
     layerAt(0, 1, 0),
-    testLayer(describeBlockState('minecraft:stone_bricks').side),
+    testLayer(describeBlockState(cell('minecraft:stone_bricks')).side),
     'shell wall stamped into ChunkVoxelVolume with stone_bricks layer',
   );
   assert.equal(layerAt(2, 1, 2), -1, 'bed cleared from ChunkVoxelVolume shell');

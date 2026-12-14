@@ -1,3 +1,4 @@
+import type { GridState } from '../../../compiler/structure/tiles/blocks';
 import { compareText } from '@ashfox/internal-contracts';
 import { parseHexBytes } from '../../../textures/colorSpace';
 import { isKnownTile } from '../tiles/tileSemantics';
@@ -183,11 +184,12 @@ export class TrimProfileRegistry {
 
   /** Bind custom material names to procedural surfaces for this registry only. */
   constructor(
+    catalog: import('../../surface/surfaceLookup').SurfaceCatalog,
     profiles: readonly TrimProfile[],
     tileSources: Readonly<Record<string, string>> = {},
   ) {
     for (const [name, source] of Object.entries(tileSources)) {
-      if (!name.trim() || isKnownTile(name) || !isKnownTile(source))
+      if (!name.trim() || isKnownTile(catalog, name) || !isKnownTile(catalog, source))
         throw new Error(`Invalid trim tile: ${name} -> ${source}`);
       this.#tileSources.set(name, source);
     }
@@ -197,9 +199,10 @@ export class TrimProfileRegistry {
       if (!id.trim() || this.#profiles.has(id))
         throw new Error(`Invalid or duplicate trim profile: ${id}`);
       const tile = profile.slots.crown.eaveTile;
-      if (!isKnownTile(this.tileSource(tile))) throw new Error(`Unknown crown tile: ${tile}`);
+      if (!isKnownTile(catalog, this.tileSource(tile)))
+        throw new Error(`Unknown crown tile: ${tile}`);
       const { paneTile, paneLayer } = profile.slots.opening;
-      if (!isKnownTile(this.tileSource(paneTile)))
+      if (!isKnownTile(catalog, this.tileSource(paneTile)))
         throw new Error(`Unknown pane tile: ${paneTile}`);
       if (!['opaque', 'cutout', 'emissive'].includes(paneLayer))
         throw new Error(`Invalid pane layer: ${paneLayer}`);
@@ -219,7 +222,7 @@ export class TrimProfileRegistry {
   }
 }
 
-const DEFAULT_PROFILES = new TrimProfileRegistry([]);
+const DEFAULT_PROFILES = new TrimProfileRegistry({ id: 'builtin', surfaces: [] }, []);
 
 /** Select a structure-wide default by arch. Room-specific DNA still takes precedence locally. */
 export interface StructureTrimOptions {
@@ -249,11 +252,11 @@ export const resolveTrimProfile = (id: string, options?: TrimOverrides): TrimPro
   });
 };
 
-const hasStateToken = (states: readonly string[], token: string): boolean =>
-  states.some((s) => s.includes(token));
+const hasStateToken = (states: readonly GridState[], token: string): boolean =>
+  states.some((s) => s.block.includes(token));
 
 /** Infer architectural genre from grid block states when no interior DNA is declared. */
-export const inferArchFromGridStates = (states: readonly string[]): TrimArchKind => {
+export const inferArchFromGridStates = (states: readonly GridState[]): TrimArchKind => {
   if (
     hasStateToken(states, 'cyan_concrete') ||
     hasStateToken(states, 'cyan_stained_glass') ||

@@ -1,3 +1,5 @@
+import { cell } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { createHash } from 'node:crypto';
@@ -7,7 +9,8 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorRoomInput,
 } from '../../src/compiler/structure/interior/contract';
-import { decodeStructureNbt, encodeStructureNbt } from '../../src/compiler/structure/meta/nbt';
+import { decodeStructureNbt, encodeStructureNbt as encode } from '../../src/export/minecraft/nbt';
+const encodeStructureNbt = encode.bind(null, testStructureCatalog.blocks);
 import {
   computeValidatedStructureVolume,
   type IntVec3,
@@ -63,7 +66,7 @@ for (const size of [
 ] as const) {
   assert.equal(computeValidatedStructureVolume(size), size[0] * size[1] * size[2]);
   const room = largeRoom(size);
-  const empty = lowerInteriorToVanillaNbt(room);
+  const empty = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room);
   assert.equal(empty.blocks.length, 0);
   assert.deepEqual(empty.size, size);
   assert.equal(empty.clearance.min_headroom_b, size[1] - 2);
@@ -75,6 +78,7 @@ for (const size of [
   assert.ok(empty.palette.includes('minecraft:white_terracotta'));
 
   const sparse = lowerInteriorToVanillaNbt(
+    testStructureCatalog.blocks,
     {
       ...room,
       volumes: [
@@ -182,7 +186,12 @@ const wireDigests = {
 for (const shape of ['rect', 'octagon'] as const) {
   const path = `sparse_${shape}.ashfox`;
   const unit = parseStructureSource(fixture(shape), path);
-  const { grid } = evaluateStructure(path, new Map([[path, unit]]), (_from, spec) => spec);
+  const { grid } = evaluateStructure(
+    testStructureCatalog,
+    path,
+    new Map([[path, unit]]),
+    (_from, spec) => spec,
+  );
   const nbt = checkedEncode(9, wireDigests[shape], grid);
   const decoded = decodeStructureNbt(nbt);
   const byPos = new Map(
@@ -242,6 +251,7 @@ structure maximum_sparse_room {
   maximumPath,
 );
 const { grid: maximumGrid } = evaluateStructure(
+  testStructureCatalog,
   maximumPath,
   new Map([[maximumPath, maximumUnit]]),
   (_from, spec) => spec,
@@ -279,6 +289,7 @@ structure custom_nbt {
   customPath,
 );
 const { grid: customGrid } = evaluateStructure(
+  testStructureCatalog,
   customPath,
   new Map([[customPath, customUnit]]),
   (_from, spec) => spec,
@@ -290,10 +301,13 @@ assert.deepEqual(customNbt.palette[customNbt.blocks[0]!.state], {
 });
 
 // Exercise UTF-8 directly at the encoder boundary beyond the ASCII source grammar.
+const customBlocks = new Map(testStructureCatalog.blocks);
+const stone = customBlocks.get('stone')!;
+customBlocks.set('stone', { ...stone, value: { ...stone.value, minecraft: 'marsh:reed_tile' } });
 const encodeProperty = (key: string, value: string) =>
-  encodeStructureNbt({
+  encode(customBlocks, {
     ...customGrid,
-    states: ['minecraft:air', `marsh:reed_tile[${key}=${value}]`],
+    states: ['minecraft:air', `minecraft:stone[${key}=${value}]`].map(cell),
   });
 for (const limit of [asciiLimit, '界'.repeat(21845)]) {
   assert.equal(Buffer.byteLength(limit), 65535);

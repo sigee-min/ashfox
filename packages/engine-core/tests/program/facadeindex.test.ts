@@ -1,3 +1,5 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { testStructureCatalog } from '../support/look';
 import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 import assert from 'node:assert/strict';
 import type {
@@ -9,7 +11,7 @@ import { createOpeningPlan } from '../../src/compiler/structure/ops/openingPlan'
 import { createRoomIndex } from '../../src/compiler/structure/ops/roomIndex';
 import { runFacadeOp } from '../../src/compiler/structure/ops/jigsaw';
 
-type Target = Parameters<typeof runFacadeOp>[1]['targets'][number];
+type Target = Parameters<typeof runFacadeOp>[2]['targets'][number];
 
 const fixture = (count: number) => {
   const rooms = new Map<string, StructureRoomMeta>();
@@ -27,6 +29,7 @@ const fixture = (count: number) => {
   const output: StructureOpeningMeta[] = [];
   const place = (targets: Target[], ...positions: number[]) =>
     runFacadeOp(
+      testStructureCatalog.blocks,
       'fixture',
       {
         op: 'facade',
@@ -43,7 +46,7 @@ const fixture = (count: number) => {
       output,
       () => {},
       () => {},
-      (state) => ({ state, assetAlias: null }),
+      (state) => ({ state: asState(state), assetAlias: null }),
       (code) => {
         throw new Error(code);
       },
@@ -139,8 +142,9 @@ const target = {
   mirrored: false,
   reverse: false,
   ownerPath: 'fixture',
+  blocks: testStructureCatalog.blocks,
   fail,
-  resolve: (state: string) => ({ state, assetAlias: null }),
+  resolve: (state: string) => ({ state: asState(state), assetAlias: null }),
 } as const;
 {
   let writes = 0;

@@ -1,9 +1,14 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { cell } from '../support/./blocks';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
 import { mirrorCardinal, CARDINAL_FACINGS } from '../../src/project/structure/facings';
-import { mirrorBlockState, parseBlockState } from '../../src/project/structure/state';
+import { mirrorBlockState } from '../support/blocks';
+import { parseBlockState } from '../../src/project/structure/state';
 import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import type { IntVec3 } from '../../src/project/structure/contract';
@@ -14,7 +19,7 @@ const rel = (owner: string, spec: string): string =>
 
 const compileInline = (src: string) =>
   compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'stair_test.ashfox',
     new Map([['stair_test.ashfox', parseStructureSource(src, 'stair_test.ashfox')]]),
     {},
@@ -182,7 +187,13 @@ const testRotatedStairMetadata = (): void => {
     ...unit,
     prefabs: [{ ...prefab, ops: [{ ...stair, at }] }],
   };
-  const { grid } = compileStructureUnits(testSurfaces, file, new Map([[file, tracked]]), {}, rel);
+  const { grid } = compileStructureUnits(
+    testStructureCatalog,
+    file,
+    new Map([[file, tracked]]),
+    {},
+    rel,
+  );
   assert.equal(evaluations, 1);
   const direct = compileInline(
     makeTwoStorySrc({
@@ -197,7 +208,10 @@ const testRotatedStairMetadata = (): void => {
   assert.ok(rails, 'expected rail metadata for the rotated staircase');
   assert.equal(rails.length, 8);
   for (const pos of rails) {
-    assert.equal(parseBlockState(grid.states[voxelAt(grid, ...pos)]!).name, 'minecraft:oak_fence');
+    assert.equal(
+      parseBlockState(literal(grid.states[voxelAt(grid, ...pos)]!)).name,
+      'minecraft:oak_fence',
+    );
   }
 };
 
@@ -230,20 +244,20 @@ const checkRailWrites = (
       openings: [],
       blockAt: (x, y, z) => {
         const state = blocks.get([x, y, z].join(','));
-        return state ? describeBlockState(state) : undefined;
+        return state ? describeBlockState(cell(state)) : undefined;
       },
       put: (x, y, z, state) => {
         assert.ok(x >= 0 && x < 12 && y >= 0 && y < 8 && z >= 0 && z < 12);
-        blocks.set([x, y, z].join(','), state);
-        if (state === rail) writes.push([x, y, z]);
-        if (y === 2 && state.includes('half=bottom')) {
+        blocks.set([x, y, z].join(','), toLiteral(state));
+        if (toLiteral(state) === rail) writes.push([x, y, z]);
+        if (y === 2 && state.half === 'bottom') {
           assert.ok(writes.length > 0, 'first tread rails precede the second tread');
         }
       },
       carve: (x, y, z) => {
         blocks.delete([x, y, z].join(','));
       },
-      resolve: (state) => ({ state, assetAlias: null }),
+      resolve: (state) => ({ state: asState(state), assetAlias: null }),
       fail: (code, message) => assert.fail(code + message),
     },
     {
@@ -352,7 +366,10 @@ const checkReflection = (style: string, width: number, axis: 'x' | 'z', rotate: 
       if (key === 'entryCells' || key === 'exitCells') assert.equal(mirrored, index);
       else {
         assert.ok(index > 0, `${style} ${width} ${axis} ${rotate} ${key} ${pos} index ${index}`);
-        assert.equal(grid.states[mirrored], mirrorBlockState(grid.states[index]!, axis));
+        assert.equal(
+          literal(grid.states[mirrored]!),
+          mirrorBlockState(literal(grid.states[index]!), axis),
+        );
       }
     }
   }

@@ -1,3 +1,7 @@
+import { defaultBlock } from '../tiles/catalog';
+import type { BlockState } from '../../../project/structure/block';
+import { emptyCell, type GridState } from '../tiles/blocks';
+import type { StructureCatalog } from '../tiles/catalog';
 import { visitRoomCorners } from '../ops/corners';
 import { createRoomIndex, type RoomIndex } from '../ops/roomIndex';
 import {
@@ -13,11 +17,7 @@ import {
 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { createLazyValue } from '../../../lazy';
-import {
-  mirrorBlockState,
-  parseBlockState,
-  rotateBlockState,
-} from '../../../project/structure/state';
+import { reflectState, turnState } from '../../../project/structure/block';
 import type {
   EvaluatedStructureResult,
   StructureFloorMeta,
@@ -47,7 +47,8 @@ export interface EvalState extends RoomIndex {
   readonly carvedAir: Uint8Array;
   readonly protectedAir: Uint8Array;
   readonly stateToIdx: Map<string, number>;
-  readonly states: string[];
+  readonly states: GridState[];
+  readonly catalog: StructureCatalog;
   readonly usedImports: Map<string, Set<string>>;
   readonly palettes: Map<string, Map<string, PreparedPalette>>;
   readonly usedPaletteKeys: Map<string, Set<string>>;
@@ -119,6 +120,7 @@ const resolveValidatedGridBounds = (
 };
 
 export const createEvalState = (
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, ResolvedStructureUnit>,
   relative: (owner: string, specifier: string) => string,
@@ -139,8 +141,9 @@ export const createEvalState = (
     customTags: new Array<string | null>(volume).fill(null),
     carvedAir: new Uint8Array(volume),
     protectedAir: new Uint8Array(volume),
-    stateToIdx: new Map([['minecraft:air', 0]]),
-    states: ['minecraft:air'],
+    catalog,
+    stateToIdx: new Map([['air', 0]]),
+    states: [emptyCell],
     usedImports: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
     palettes: new Map(),
     usedPaletteKeys: new Map([...units.keys()].map((k) => [k, new Set<string>()])),
@@ -172,9 +175,9 @@ export const createEvalState = (
 };
 
 export const prepareWeightedPalette = (
-  entries: readonly { readonly state: string; readonly weight: number }[],
+  entries: readonly { readonly state: BlockState; readonly weight: number }[],
   seed: number,
-  validate: (state: string) => void,
+  validate: (state: BlockState) => void,
 ): ((pos: IntVec3) => PaletteResolution) => {
   let total = 0;
   const options = entries.map(({ state, weight }) => {
@@ -209,15 +212,15 @@ export const prepareWeightedPalette = (
   };
 };
 
-const matchesBlock = (actualState: string, targetState: string): boolean =>
-  parseBlockState(actualState).name === parseBlockState(targetState).name;
+const matchesBlock = (actualState: BlockState, targetState: BlockState): boolean =>
+  actualState.block === targetState.block;
 
 const tryReplaceVoxel = (
   ctx: WeatheringContext,
   x: number,
   y: number,
   z: number,
-  target: string,
+  target: BlockState,
   intoKey: string,
   prob: number,
   salt: number,
@@ -231,7 +234,7 @@ const tryReplaceVoxel = (
   const worldY = y - ctx.groundY;
   if (seededNoise(ctx.seed + salt, x, worldY, z) < prob) {
     const into = ctx.resolve(intoKey, ctx.ownerPath, [x, worldY, z]);
-    ctx.put(x, y, z, replaceWithPreservedProps(cur, into.state), into.assetAlias);
+    ctx.put(x, y, z, replaceWithPreservedProps(ctx.blocks, cur, into.state), into.assetAlias);
   }
 };
 
@@ -285,10 +288,10 @@ const trySootCell = (
   if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return;
   const v = ctx.voxels[(y * d + z) * w + x]!;
   if (v <= 0 || isCustomTagged(ctx, x, y, z)) return;
-  const name = parseBlockState(ctx.states[v]!).name;
-  if (!name.includes('bricks') && !name.includes('cobblestone')) return;
+  const name = ctx.states[v]!.block;
+  if (!ctx.blocks.get(name)?.value.tags.includes('sootable')) return;
   if (seededNoise(ctx.seed + 37, x, y, z) < rate)
-    ctx.put(x, y, z, 'minecraft:deepslate_bricks', null);
+    ctx.put(x, y, z, defaultBlock(ctx.blocks, 'soot'), null);
 };
 
 const applyChimneySoot = (
@@ -359,8 +362,8 @@ const applyFrameScalars = (
 export const applyFrame = (pt: IntVec3, frame: FrameTransform): IntVec3 =>
   applyFrameScalars(pt[0], pt[1], pt[2], frame);
 
-export const transformBlockState = (rawState: string, frame: FrameTransform): string =>
-  rotateBlockState(frame.mirrorX ? mirrorBlockState(rawState, 'x') : rawState, frame.rotate);
+export const transformBlockState = (rawState: BlockState, frame: FrameTransform): BlockState =>
+  turnState(frame.mirrorX ? reflectState(rawState, 'x') : rawState, frame.rotate);
 
 export const composeFrames = (outer: FrameTransform, inner: FrameTransform): FrameTransform => {
   const rawRotate = outer.mirrorX ? outer.rotate - inner.rotate : outer.rotate + inner.rotate;
@@ -405,9 +408,9 @@ const visitRegion = (
   }
 };
 
-const makeStateTransformer = (frame: FrameTransform): ((raw: string) => string) => {
-  const cache = new Map<string, string>();
-  return (raw: string): string => {
+const makeStateTransformer = (frame: FrameTransform): ((raw: BlockState) => BlockState) => {
+  const cache = new Map<BlockState, BlockState>();
+  return (raw: BlockState): BlockState => {
     let tx = cache.get(raw);
     if (tx === undefined) {
       tx = transformBlockState(raw, frame);
@@ -419,12 +422,12 @@ const makeStateTransformer = (frame: FrameTransform): ((raw: string) => string) 
 
 type RegionOp = Extract<StructureOp, { op: 'box' | 'hollow' | 'walls' | 'frame' | 'carve' }>;
 export interface PaletteResolution {
-  readonly state: string;
+  readonly state: BlockState;
   readonly assetAlias: string | null;
 }
 export type PreparedPalette = PaletteResolution | ((pos: IntVec3) => PaletteResolution);
 export const CARVED_AIR = Symbol('carved air');
-export type VoxelWrite = string | typeof CARVED_AIR;
+export type VoxelWrite = BlockState | typeof CARVED_AIR;
 type RegionPut = (pos: IntVec3, state: VoxelWrite, alias: string | null) => void;
 
 const regionWriter = (

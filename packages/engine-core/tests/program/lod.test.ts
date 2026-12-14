@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import {
   isInsideEnclosedRoom,
   isNearEnclosedRoom,
@@ -70,7 +70,7 @@ structure stair_hall {
 }`;
   const parsed = parseStructureSource(src, 'stair_hall.ashfox');
   const out = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'stair_hall.ashfox',
     new Map([['stair_hall.ashfox', parsed]]),
     {},

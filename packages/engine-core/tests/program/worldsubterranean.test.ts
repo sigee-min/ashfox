@@ -1,4 +1,4 @@
-import { testSurfaces as std } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -238,7 +238,7 @@ world sub_river_guard {
 const testBasementExcavationCoupling = (): void => {
   const sUnit = parseStructureSource(BASEMENT_SRC, 'keep_cellar.ashfox');
   const keepProduct = compileStructureUnits(
-    std,
+    testStructureCatalog,
     'keep_cellar.ashfox',
     new Map<string, StructureSourceUnit>([['keep_cellar.ashfox', sUnit]]),
     {},

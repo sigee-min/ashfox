@@ -101,10 +101,11 @@ const productDigest = (product) => {
     return { entry, kind, variants };
   }
   if (kind === 'structure') {
+    const { exportStructureNbt } = require('@ashfox/engine-core/exports/nonWorld');
     return {
       entry,
       kind,
-      nbt: sha256(product.structure.nbt),
+      nbt: sha256(exportStructureNbt(product.structure)),
       playableMeta: digestValue(product.structure.playableMeta),
       document: digestValue(product.structure.document),
     };

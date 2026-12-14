@@ -1,5 +1,5 @@
 import { fullLandUse } from '../../src/compiler/world/landUseView';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { compileStructureUnits, parseStructureSource } from '../../src';
@@ -12,7 +12,7 @@ import { compileWithStdLook } from '../support/look';
 const worldPath = 'review_fixture.ashfox';
 const structurePath = 'hall.ashfox';
 const structure = compileStructureUnits(
-  testSurfaces,
+  testStructureCatalog,
   structurePath,
   new Map([
     [

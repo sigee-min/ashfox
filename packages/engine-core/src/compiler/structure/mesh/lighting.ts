@@ -1,7 +1,7 @@
 import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, mapCubeFaces, type CubeFaceDirection } from '../../../model/scene';
 import type { BlockDescriptor } from '../tiles/blocks';
-import { isFoliageTile } from '../tiles/treeBlocks';
+
 import type {
   EmissiveAliases,
   PlayableLight,
@@ -126,7 +126,8 @@ const seedSkyColumn = (ctx: SkyCtx, x: number, z: number): void => {
     const idx = (y * d + z) * w + x;
     const v = ctx.grid.voxels[idx]!;
     if (v > 0 && ctx.grid.customTags[idx] === null && ctx.descs[v]!.solidOpaque) break;
-    if (v > 0 && isFoliageTile(ctx.descs[v]!.top)) light = Math.max(64, light - 56);
+    if (v > 0 && (ctx.descs[v]!.foliage || ctx.descs[v]!.clinging))
+      light = Math.max(64, light - 56);
     ctx.sky[idx] = light;
     enqueueRing(ctx.ring, idx);
   }

@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type {
   InteriorRoomInput,
@@ -50,7 +51,7 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     clear_path_cells: circulation.clear_path_cells,
     corbel_blocked_cells: [],
   };
-  const nbt = lowerInteriorToVanillaNbt(room, ir);
+  const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room, ir);
   const audit = evaluateInteriorAudit({
     room,
     ir,

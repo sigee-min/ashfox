@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { indexAuthoredCrossings, fitBridgeBends } from '../../src/compiler/world/bridgeColumns';
 import type { ResolvedBridgePlan } from '../../src/compiler/world/bridgeSynth';
@@ -319,7 +320,7 @@ for (const x of [3.5, -2.5]) {
     ...arch.structures![first!.structure]!.grid!,
     size,
     originY: 0,
-    states: ['minecraft:air', 'minecraft:stone'],
+    states: ['minecraft:air', 'minecraft:stone'].map(cell),
     voxels: publishReadonly(new Int32Array(4).fill(1)),
   };
   const obstacle: WorldCompiledPlacement = {
@@ -394,7 +395,7 @@ import { placementCenter } from '../../src/compiler/world/placement';
       id,
       size,
       originY: 0,
-      states: ['minecraft:air', 'minecraft:stone'],
+      states: ['minecraft:air', 'minecraft:stone'].map(cell),
       voxels: publishReadonly(new Int32Array(cells)),
     },
   });

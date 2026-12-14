@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { checkChartPacking } from './chartpacking';
 import { buildStructureGltf } from '../../src/export/targets/gltf/structure/structureGltf';
 import { buildGlb } from '../../src/export/targets/gltf/mesh/glb';
@@ -54,7 +54,7 @@ structure wall {
  box { from = (7b,0b,1b); to = (7b,3b,3b); block = c; }
 }`;
 const product = compileStructureUnits(
-  testSurfaces,
+  testStructureCatalog,
   file,
   new Map([[file, parseStructureSource(source, file)]]),
   {},

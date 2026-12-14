@@ -90,7 +90,7 @@ const closurePaths = (input: typeof hall) =>
     .sort();
 const probePaths = [...unused.map((item) => item.path), virtualLibraryLogicalPath(boardSpec)];
 assert.deepEqual(closurePaths(probe), probePaths.sort());
-const surfaceModules = [
+const structureModules = [
   'std/world/surface/terrain',
   'std/world/surface/textures',
   'std/world/surface/structure',
@@ -99,8 +99,16 @@ const surfaceModules = [
   'std/structure/surface/textures',
   'std/structure/surface/blocks',
   'std/structure/surface/fixtures',
+  'std/structure/block/bluebed',
+  'std/structure/block/fixtures',
+  'std/structure/block/lighting',
+  'std/structure/block/redbed',
+  'std/structure/block/shapes',
+  'std/structure/block/solids',
+  'std/structure/block/tables',
+  'std/structure/block/trees',
 ];
 assert.deepEqual(
   closurePaths(hall),
-  [...probePaths, ...surfaceModules.map(virtualLibraryLogicalPath)].sort(),
+  [...probePaths, ...structureModules.map(virtualLibraryLogicalPath)].sort(),
 );

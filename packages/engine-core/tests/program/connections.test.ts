@@ -1,11 +1,25 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
 import assert from 'node:assert/strict';
 import { createValleyRoofSetter } from '../../src/compiler/structure/roof/roofValley';
-import { solveBlockConnections } from '../../src/compiler/structure/solver';
+import { cell } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
+import { stateKey } from '../../src/project/structure/block';
+const solveBlockConnections = (
+  grid: Int32Array,
+  states: string[],
+  lookup: Map<string, number>,
+  size: Parameters<typeof solve>[4],
+) => {
+  const cells = states.map(cell);
+  solve(testStructureCatalog.blocks, grid, cells, lookup, size);
+  for (const s of cells.slice(states.length)) states.push(stateKey(s));
+};
+import { solveBlockConnections as solve } from '../../src/compiler/structure/solver';
 
-const air = 'minecraft:air';
-const stone = 'minecraft:stone';
-const fence = 'minecraft:oak_fence';
-const stair = 'minecraft:oak_stairs';
+const air = 'air';
+const stone = 'stone';
+const fence = 'oak_fence';
+const stair = 'oak_stairs';
 const fixedStair = stair + '[shape=inner_left]';
 const indices = (states: string[]) => new Map(states.map((state, i) => [state, i]));
 
@@ -23,11 +37,8 @@ for (const states of [[air], [air, stone], [air, fixedStair, stone]]) {
 
 for (const [block, expected] of [
   [stair, stair + '[facing=north,half=bottom,shape=straight]'],
-  [
-    'minecraft:cobblestone_wall',
-    'minecraft:cobblestone_wall[east=none,north=none,south=none,up=true,west=none]',
-  ],
-  ['minecraft:glass_pane', 'minecraft:glass_pane[east=false,north=false,south=false,west=false]'],
+  ['cobblestone_wall', 'cobblestone_wall[east=none,north=none,south=none,up=true,west=none]'],
+  ['glass_pane', 'glass_pane[east=false,north=false,south=false,west=false]'],
 ]) {
   const states = [air, stone, block];
   const grid = Int32Array.of(2);
@@ -64,21 +75,27 @@ const roofMiter = (existing: string, incoming: string): string | null => {
       stair,
       ridge: stone,
       access: {
+        blocks: testStructureCatalog.blocks,
         canPlace: () => true,
-        readVoxel: () => existing,
+        readVoxel: () => asState(existing),
         inBounds: () => true,
         prevRoofMaxY: () => 1,
         isInsideRoom: () => false,
         forcePut: (_x, _y, _z, state) => {
-          miter = state;
+          miter = stateKey(state);
         },
       },
     },
     () => undefined,
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({
+      state: asState(state),
+      assetAlias: null,
+      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+        ?.value,
+    }),
     'roof.ashfox',
   );
-  valley.put(1, 1, 1, incoming, null);
+  valley.put(1, 1, 1, asState(incoming), null);
   return miter;
 };
 
@@ -126,7 +143,7 @@ const probeStair = (front: number, back: number, blocker?: number, covered = fal
     stair + '[facing=west,shape=inner_left]',
     stair + '[facing=east,shape=inner_right]',
     stair + '[facing=north,shape=inner_left]',
-    'minecraft:oak_slab',
+    'oak_slab',
   ];
   const cells = new Int32Array(18);
   cells[4] = 1;

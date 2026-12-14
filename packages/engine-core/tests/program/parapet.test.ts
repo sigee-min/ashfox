@@ -1,3 +1,7 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { readPaletteState } from '../../src/project/structure/block';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { emitFlatParapetRoof } from '../../src/compiler/structure/roof/roofDeck';
 import type { IntVec3 } from '../../src/project/structure/contract';
@@ -5,8 +9,8 @@ import type { IntVec3 } from '../../src/project/structure/contract';
 const roof = {
   style: 'flat_parapet',
   axis: 'x',
-  stair: 'minecraft:stone_stairs',
-  trim: 'minecraft:stone_stairs',
+  stair: 'minecraft:stone_brick_stairs',
+  trim: 'minecraft:stone_brick_stairs',
   gable: 'minecraft:stone',
   ridge: 'minecraft:bricks',
   overhang: 0,
@@ -31,11 +35,15 @@ const render = (width: number, depth: number, height = 3) => {
     max,
     (x, y, z, state, alias) => {
       written++;
-      if (y > 0) voxels.push([x, y, z, state, alias]);
+      if (y > 0) voxels.push([x, y, z, toLiteral(state), alias]);
     },
     (key) => {
       if (key === roof.trim) visits++;
-      return { state: key, assetAlias: key };
+      return {
+        definition: testStructureCatalog.blocks.get(readPaletteState(key).block)?.value,
+        state: asState(key),
+        assetAlias: key,
+      };
     },
     'roof',
   );

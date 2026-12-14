@@ -335,10 +335,10 @@ const testStructureTilePbr = async (): Promise<void> => {
       );
     }
   }
-  assert.throws(() => tileSemantics('water'), /no semantics/);
-  assert.equal(tileSemantics('polished_andesite').pbr, 'polished_stone');
-  assert.equal(tileSemantics('oak_planks').pbr, 'wood');
-  assert.equal(tileSemantics('plaster_white').pbr, 'plaster');
+  assert.throws(() => tileSemantics(testSurfaceCatalog, 'water'), /no semantics/);
+  assert.equal(tileSemantics(testSurfaceCatalog, 'polished_andesite').pbr, 'polished_stone');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'oak_planks').pbr, 'wood');
+  assert.equal(tileSemantics(testSurfaceCatalog, 'plaster_white').pbr, 'plaster');
 
   const compiled = sliceShowcaseWorkspaceCached({ structures: ['kiln_hall'] });
   const prod = compiled.products.find(

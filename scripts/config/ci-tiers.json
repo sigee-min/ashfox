@@ -323,6 +323,7 @@
     "packages/engine-core/tests/program/baseboard.test.ts",
     "packages/engine-core/tests/program/batchstore.test.ts",
     "packages/engine-core/tests/program/blockmeshing.test.ts",
+    "packages/engine-core/tests/program/blockrecords.test.ts",
     "packages/engine-core/tests/program/blocksem.test.ts",
     "packages/engine-core/tests/program/boulevardgrammar.test.ts",
     "packages/engine-core/tests/program/bracescan.test.ts",

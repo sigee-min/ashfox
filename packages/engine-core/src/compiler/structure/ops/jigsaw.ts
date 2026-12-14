@@ -1,3 +1,6 @@
+import type { BlockState } from '../../../project/structure/block';
+import { internGridState } from '../tiles/blocks';
+import { readPaletteState } from '../../../project/structure/block';
 import { markPaletteReference } from './hygiene';
 import { evaluationBlockAt } from '../meta/blockPhysics';
 import { publishReadonly } from '../../../readonlyBuffer';
@@ -23,7 +26,6 @@ import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { emitStaircase, type StaircaseGeometry } from './staircase';
 import { assertCatalogBlock } from '../tiles/blockCheck';
-import { packVoxelKey } from '../tiles/voxelKey';
 import {
   applyFrame,
   applyLinear,
@@ -36,67 +38,6 @@ import {
   type PaletteResolution,
   type PreparedPalette,
 } from '../weather/weathering';
-
-export interface JigsawBlockEntity {
-  readonly pos: IntVec3;
-  readonly stateString: string;
-  readonly id: 'minecraft:jigsaw';
-  readonly name: string;
-  readonly target: string;
-  readonly pool: string;
-  readonly finalState: string;
-  readonly joint: 'rollable' | 'aligned';
-}
-
-const ORIENTATION_BY_FACING: Readonly<Record<CardinalFacing, string>> = {
-  north: 'north_up',
-  south: 'south_up',
-  east: 'east_up',
-  west: 'west_up',
-};
-
-const jigsawOrientationFor = (facing: CardinalFacing): string => ORIENTATION_BY_FACING[facing];
-
-const resourceLocation = (raw: string): string => {
-  const clean = raw.toLowerCase().replace(/[^a-z0-9_.:/-]/gu, '_');
-  return clean.includes(':') ? clean : `ashfox:${clean}`;
-};
-
-const toJigsawEntity = (
-  grid: StructureGrid,
-  socket: StructureSocketMeta,
-): JigsawBlockEntity | null => {
-  const [w, h, d] = grid.size;
-  const x = Math.floor(socket.position[0]);
-  const y = Math.floor(socket.position[1]);
-  const z = Math.floor(socket.position[2]);
-  if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) return null;
-  const idx = (y * d + z) * w + x;
-  const stateIdx = grid.voxels[idx]!;
-  const finalState = stateIdx > 0 ? (grid.states[stateIdx] ?? 'minecraft:air') : 'minecraft:air';
-  return {
-    pos: [x, y, z],
-    stateString: `minecraft:jigsaw[orientation=${jigsawOrientationFor(socket.normal)}]`,
-    id: 'minecraft:jigsaw',
-    name: resourceLocation(socket.id),
-    target: socket.target ? resourceLocation(socket.target) : 'minecraft:empty',
-    pool: socket.pool ? resourceLocation(socket.pool) : 'minecraft:empty',
-    finalState,
-    joint:
-      socket.schema === 'std.road' || socket.schema === 'std.courtyard' ? 'rollable' : 'aligned',
-  };
-};
-
-export const collectJigsawEntities = (
-  grid: StructureGrid,
-): ReadonlyMap<number, JigsawBlockEntity> => {
-  const byPos = new Map<number, JigsawBlockEntity>();
-  for (const socket of grid.sockets) {
-    const entity = toJigsawEntity(grid, socket);
-    if (entity) byPos.set(packVoxelKey(entity.pos[0], entity.pos[1], entity.pos[2]), entity);
-  }
-  return byPos;
-};
 
 const roomWallCenter = (room: StructureRoomMeta, wall: CardinalFacing): IntVec3 => {
   const cx = Math.floor((room.from[0] + room.to[0]) / 2);
@@ -162,18 +103,19 @@ const openingIndex = (
 };
 
 export const runFacadeOp = (
+  blocks: import('../tiles/catalog').BlockCatalog,
   ownerPath: string,
   op: Extract<StructureOp, { op: 'facade' }>,
   frame: FrameTransform,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
   openings: StructureOpeningMeta[],
-  put: (x: number, y: number, z: number, state: string, alias: string | null) => void,
+  put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void,
   carve: (x: number, y: number, z: number) => void,
   resolve: (
     key: string,
     owner: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
+  ) => { readonly state: BlockState; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
 ): void => {
   const plan = createOpeningPlan({ cells: openingIndex(openings, fail), put, carve, fail });
@@ -181,7 +123,7 @@ export const runFacadeOp = (
     const room = rooms.get(target.room);
     if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
     return stageFacadeTarget(
-      { ownerPath, room, ...wallOrientation(target.wall, frame), resolve, fail },
+      { blocks, ownerPath, room, ...wallOrientation(target.wall, frame), resolve, fail },
       op.openings,
       plan,
     );
@@ -199,13 +141,13 @@ export const runStaircaseOp = (
   yTo: number,
   room: StructureRoomMeta | null,
   openings: readonly StructureOpeningMeta[],
-  put: (x: number, y: number, z: number, state: string, alias: string | null) => void,
+  put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void,
   carve: (x: number, y: number, z: number) => void,
   resolve: (
     key: string,
     owner: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
+  ) => { readonly state: BlockState; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
 ): StaircaseGeometry => {
   return emitStaircase(
@@ -246,14 +188,14 @@ export const runRoofOp = (
   op: Extract<StructureOp, { op: 'roof' }>,
   explicitFrom: IntVec3 | null,
   explicitTo: IntVec3 | null,
-  { rooms, roofBounds }: Pick<EvalState, 'rooms' | 'roofBounds'>,
-  put: (x: number, y: number, z: number, state: string, alias: string | null) => void,
+  { rooms, roofBounds, catalog }: Pick<EvalState, 'rooms' | 'roofBounds' | 'catalog'>,
+  put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void,
   carve: (x: number, y: number, z: number) => void,
   resolve: (
     key: string,
     owner: string,
     pos?: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
+  ) => { readonly state: BlockState; readonly assetAlias: string | null },
   fail: (code: string, msg: string) => never,
   access?: RoofVoxelAccess,
 ) => {
@@ -281,7 +223,13 @@ export const runRoofOp = (
     rooms,
     put,
     carve,
-    resolve,
+    (key, owner, pos) => {
+      const result = resolve(key, owner, pos);
+      return {
+        ...result,
+        definition: catalog.blocks.get(result.state.block)?.value,
+      };
+    },
     ownerPath,
   );
 };
@@ -295,7 +243,7 @@ export const finalizeEvaluatedGrid = (
   },
   size: IntVec3,
   voxels: Int32Array,
-  states: readonly string[],
+  states: StructureGrid['states'],
   customTags: readonly (string | null)[],
   floors: readonly StructureFloorMeta[],
   rooms: readonly StructureRoomMeta[],
@@ -336,15 +284,6 @@ export const finalizeEvaluatedGrid = (
   ...(interiors && interiors.length > 0 ? { interiors } : {}),
 });
 
-const stateIndex = (state: EvalState, blockState: string): number => {
-  const existing = state.stateToIdx.get(blockState);
-  if (existing !== undefined) return existing;
-  const idx = state.states.length;
-  state.states.push(blockState);
-  state.stateToIdx.set(blockState, idx);
-  return idx;
-};
-
 export const resolvePaletteEntry = (
   state: EvalState,
   keyOrState: string,
@@ -365,11 +304,14 @@ export const preparePaletteEntry = (
     if (error !== null) {
       return failEval(ownerPath, 'structure.invalid-block', `Invalid "${keyOrState}": ${error}`);
     }
-    assertCatalogBlock(ownerPath, keyOrState);
-    return { state: keyOrState, assetAlias: null };
+    const parsed = readPaletteState(keyOrState);
+    assertCatalogBlock(state.catalog.blocks, ownerPath, parsed);
+    return { state: parsed, assetAlias: null };
   }
   const targetOwner = markPaletteReference(state, ownerPath, keyOrState);
   const entry = state.units.get(targetOwner)!.palette[keyOrState];
+  if (!entry && state.catalog.blocks.has(keyOrState))
+    return { state: { block: keyOrState }, assetAlias: null };
   if (!entry) {
     return failEval(ownerPath, 'structure.unknown-block', `Unknown palette key "${keyOrState}"`);
   }
@@ -380,31 +322,38 @@ export const preparePaletteEntry = (
   }
   const cached = palette.get(keyOrState);
   if (cached) return cached;
-  const prepared = prepareNamedEntry(state.seed, targetOwner, entry);
+  const prepared = prepareNamedEntry(state, state.seed, targetOwner, entry);
   palette.set(keyOrState, prepared);
   return prepared;
 };
 
 const prepareNamedEntry = (
+  state: EvalState,
   seed: number,
   targetOwner: string,
   entry: StructurePaletteEntry,
 ): PreparedPalette => {
   if (entry.kind === 'block') {
-    assertCatalogBlock(targetOwner, entry.state);
-    return { state: entry.state, assetAlias: null };
+    const parsed = readPaletteState(entry.state);
+    assertCatalogBlock(state.catalog.blocks, targetOwner, parsed);
+    return { state: parsed, assetAlias: null };
   }
   if (entry.kind === 'mix') {
-    return prepareWeightedPalette(entry.entries, seed, (block) =>
-      assertCatalogBlock(targetOwner, block),
+    return prepareWeightedPalette(
+      entry.entries.map(({ state, weight }) => ({ weight, state: readPaletteState(state) })),
+      seed,
+      (block) => assertCatalogBlock(state.catalog.blocks, targetOwner, block),
     );
   }
-  assertCatalogBlock(targetOwner, entry.fallback);
-  return { state: entry.fallback, assetAlias: `${targetOwner}#${entry.alias}` };
+  const parsed = readPaletteState(entry.fallback);
+  assertCatalogBlock(state.catalog.blocks, targetOwner, parsed);
+  return { state: parsed, assetAlias: `${targetOwner}#${entry.alias}` };
 };
 
-export const isEmptyWrite = (blockState: VoxelWrite) =>
-  blockState === CARVED_AIR || blockState === 'minecraft:air';
+export const isEmptyWrite = (
+  blockState: VoxelWrite,
+): blockState is typeof CARVED_AIR | (BlockState & { block: 'air' }) =>
+  blockState === CARVED_AIR || blockState.block === 'air';
 
 export const putVoxel = (
   state: EvalState,
@@ -428,7 +377,12 @@ export const putVoxel = (
     if (protectAir) state.protectedAir[index] = 1;
     return;
   }
-  state.voxels[index] = stateIndex(state, blockState);
+  state.voxels[index] = internGridState(
+    state.catalog.blocks,
+    state.states,
+    state.stateToIdx,
+    blockState,
+  );
   state.customTags[index] = assetAlias;
 };
 
@@ -436,7 +390,7 @@ export const putUnprotected = (
   state: EvalState,
   ownerPath: string,
   pos: IntVec3,
-  blockState: string,
+  blockState: BlockState,
   assetAlias: string | null,
 ): void => {
   const [w, _h, d] = state.size;

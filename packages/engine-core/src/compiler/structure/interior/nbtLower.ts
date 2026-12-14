@@ -1,3 +1,8 @@
+import { resolveGridState, type BlockDescriptor } from '../tiles/blocks';
+import type { BlockCatalog } from '../tiles/catalog';
+import { defaultBlock } from '../tiles/catalog';
+import { AIR_STATE, stateLiteral, type BlockState } from '../../../project/structure/block';
+import { VANILLA_NAMESPACE } from '../../../model/minecraftFormat';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import {
@@ -13,7 +18,7 @@ import {
   type VanillaNbtLoweringIR,
 } from './contract';
 import {
-  VANILLA_BY_ARCH,
+  interiorPalette,
   alcoveBaseState,
   applyOpeningsAndClearance,
   collectInteriorAdditions,
@@ -62,7 +67,7 @@ const applyMezzanineRailing = (
   yDeck: number,
 ): void => {
   if (vol.railing === 'none') return;
-  const rail = railStateFor(vol.railing, c.room.style_dna.arch);
+  const rail = railStateFor(c, vol.railing, c.room.style_dna.arch);
   const alongX = vol.on === 'north' || vol.on === 'south';
   const edgeMap: Record<CardinalFacing, number> = {
     north: z1,
@@ -104,7 +109,7 @@ const applyAlcoveVolume = (c: LowerCtx, vol: AlcoveVolumeSpec): void => {
   };
   const fixed = wallMap[vol.wall];
   const u0 = 1 + vol.at_u;
-  const stateAt = (dy: number) => alcoveBaseState(vol.alcove_kind, dy);
+  const stateAt = (dy: number) => alcoveBaseState(c, vol.alcove_kind, dy);
   for (let du = 0; du < vol.width_b; du += 1) {
     for (let dy = 0; dy < vol.height_b; dy += 1) {
       const [lx, ly, lz] = alongX ? [u0 + du, 1 + dy, fixed] : [fixed, 1 + dy, u0 + du];
@@ -119,7 +124,7 @@ const applyPartitionCol = (
   lx: number,
   lz: number,
   inDoor: boolean,
-  partState: string,
+  partState: BlockState,
 ): void => {
   if (inDoor) {
     for (let ly = 1; ly <= Math.min(2, c.h - 2); ly += 1) {
@@ -140,7 +145,7 @@ const applyPartitionVolume = (c: LowerCtx, vol: PartitionVolumeSpec): void => {
   const [s0, s1] = [span[0] - baseU, span[1] - baseU];
   const origS0 = vol.span_from - baseU;
   const doorAt = vol.doorway_at - baseU;
-  const partState = partitionBlockState(vol.style, c.pal);
+  const partState = partitionBlockState(c, vol.style, c.pal);
   for (let u = s0; u <= s1; u += 1) {
     const inDoor = u >= doorAt && u < doorAt + vol.doorway_width;
     if (!inDoor && vol.style === 'colonnade' && (u - origS0) % 2 !== 0) continue;
@@ -162,11 +167,13 @@ const SHELL_PREFIXES = [
 ];
 
 const lowerCeilingFixture = (c: LowerCtx, lx: number, ly: number, lz: number): void => {
-  const lightState = isHangingState(c.pal.light) ? c.pal.light : 'minecraft:lantern[hanging=true]';
+  const lightState: BlockState = isHangingState(c, c.pal.light)
+    ? c.pal.light
+    : { ...defaultBlock(c.blocks, 'pendant_light'), properties: { hanging: 'true' } };
   setCell(c, lx, ly, lz, lightState);
   for (let cy = ly + 1; cy < c.h - 1; cy += 1) {
-    if (inBounds(c, lx, cy, lz) && c.cells[idxOf(c, lx, cy, lz)] === 'minecraft:air') {
-      setCell(c, lx, cy, lz, 'minecraft:chain[axis=y]');
+    if (inBounds(c, lx, cy, lz) && c.cells[idxOf(c, lx, cy, lz)] === AIR_STATE) {
+      setCell(c, lx, cy, lz, { ...defaultBlock(c.blocks, 'suspension'), axis: 'y' });
     }
   }
 };
@@ -198,8 +205,11 @@ const applyVolumes = (ctx: LowerCtx, room: InteriorRoomInput): void => {
   }
 };
 
+const vanillaLiteral = (state: BlockState) => stateLiteral(state, VANILLA_NAMESPACE);
+
 /** Lower a room to sparse vanilla NBT additions and compact palette/clearance evidence. */
 export const lowerInteriorToVanillaNbt = (
+  blocks: BlockCatalog,
   room: InteriorRoomInput,
   subVoxelIR?: InteriorSubVoxelIR,
 ): VanillaNbtLoweringIR => {
@@ -208,14 +218,24 @@ export const lowerInteriorToVanillaNbt = (
     Math.max(4, room.bounds_to[1] - room.bounds_from[1] + 1),
     Math.max(3, room.bounds_to[2] - room.bounds_from[2] + 1),
   ];
+  const cache = new Map<BlockState, BlockDescriptor>();
   const ctx: LowerCtx = {
+    blocks,
+    describe: (s) => {
+      let hit = cache.get(s);
+      if (!hit) {
+        hit = resolveGridState(blocks, s).descriptor;
+        cache.set(s, hit);
+      }
+      return hit;
+    },
     w,
     h,
     d,
     off: room.bounds_from,
-    cells: new Array<string>(w * h * d).fill('minecraft:air'),
+    cells: new Array<BlockState>(w * h * d).fill(AIR_STATE),
     protectedClear: new Uint8Array(w * h * d),
-    pal: VANILLA_BY_ARCH[room.style_dna.arch],
+    pal: interiorPalette(blocks, room.style_dna.arch),
     room,
   };
   fillBaseShell(ctx);
@@ -225,15 +245,17 @@ export const lowerInteriorToVanillaNbt = (
   while (runFloatingPrunePass(ctx)) continue;
   const min_headroom_b = computeMinHeadroom(ctx);
   const blocked_opening_count = countBlockedProtected(ctx);
-  const palette = [
-    'minecraft:air',
-    ...[...new Set(ctx.cells)].filter((s) => s !== 'minecraft:air').sort(compareText),
-  ];
+  const palette = new Set([...new Set(ctx.cells)].map(vanillaLiteral));
+  const air = vanillaLiteral(AIR_STATE);
+  palette.delete(air);
   return {
     data_version: VANILLA_NBT_DATA_VERSION,
     size: [w, h, d],
-    palette,
-    blocks: collectInteriorAdditions(ctx),
+    palette: [air, ...[...palette].sort(compareText)],
+    blocks: collectInteriorAdditions(ctx).map(({ pos, state }) => ({
+      pos,
+      state: vanillaLiteral(state),
+    })),
     clearance: {
       min_headroom_b,
       blocked_opening_count,

@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
@@ -175,7 +176,7 @@ world facade {
     file,
   );
   const { structures } = resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     { ...unit, entryImports: unit.entryImports.filter((i) => i.alias === 'store') },
     file,
     () => storefront,
@@ -193,8 +194,10 @@ const checkWall = (base: WorldCompiledPlacement, ref: WorldStructureRef) => {
   const [w, h, d] = grid.size;
   const voxels = new Int32Array(w * h * d);
   const cell = (layer: number) => (layer * d + d - 1) * w + 1;
-  voxels[cell(0)] = grid.states.indexOf('minecraft:stone_bricks');
-  voxels[cell(3)] = grid.states.findIndex((state) => state.startsWith('minecraft:glass_pane'));
+  voxels[cell(0)] = grid.states.map(literal).indexOf('minecraft:stone_bricks');
+  voxels[cell(3)] = grid.states
+    .map(literal)
+    .findIndex((state) => state.startsWith('minecraft:glass_pane'));
   const structureRef = { ...ref, grid: { ...grid, originY: -2, voxels: publishReadonly(voxels) } };
   for (const offset of [-3, 0, 3]) {
     const [cx, , cz] = base.position;

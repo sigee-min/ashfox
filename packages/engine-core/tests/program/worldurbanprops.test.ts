@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { testTable } from '../support/atlas';
 import { modelFrame } from '../../src/compiler/world/modelFrame';
 import assert from 'node:assert/strict';
@@ -291,7 +291,7 @@ const run = async (): Promise<void> => {
   // 3. dressModernUrban populates avenues, alleys, frontages, and plazas deterministically.
   const src = parseWorldSource(MODERN_CITY_SRC, 'urban_phase2_probe.ashfox');
   const { structures } = resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     { ...src, entryImports: src.entryImports.filter((i) => i.alias === 'timber_house') },
     'worlds/urban_phase2_probe.ashfox',
     () => storefront,

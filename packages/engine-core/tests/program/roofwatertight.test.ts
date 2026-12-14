@@ -1,4 +1,7 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -18,7 +21,7 @@ const relPosix = (_owner: string, spec: string): string => spec;
 
 const compileOne = (src: string, file = 'test.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, relPosix);
+  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
 };
 
 const testStairBoxesNoDegenerateAndWatertight = (): void => {
@@ -87,7 +90,7 @@ const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
     const built = compileOne(makeIntersectingRoofsSource(reverse), `lwing_${reverse}.ashfox`);
     const failed = built.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, `reverse=${reverse} failed gates: ${JSON.stringify(failed)}`);
-    const stairs = built.grid.states.filter((s) => s.includes('_stairs'));
+    const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
     assert.ok(
       stairs.some((s) => s.includes('shape=inner_left')) &&
         stairs.some((s) => s.includes('shape=inner_right')),
@@ -99,9 +102,9 @@ const testIntersectingValleysAndRakeSoffits = async (): Promise<void> => {
     );
     const [w, _h, d] = built.grid.size;
     // Hall west gable wall should sit on x=2 (min[0] + overhang=1), with rake soffits on x=1 under slope stairs.
-    const gableWallState = built.grid.states[built.grid.voxels[(6 * d + 5) * w + 2]!]!;
+    const gableWallState = literal(built.grid.states[built.grid.voxels[(6 * d + 5) * w + 2]!]!);
     assert.equal(gableWallState, 'minecraft:white_terracotta');
-    const rakeSoffitState = built.grid.states[built.grid.voxels[(6 * d + 3) * w + 1]!]!;
+    const rakeSoffitState = literal(built.grid.states[built.grid.voxels[(6 * d + 3) * w + 1]!]!);
     assert.ok(
       rakeSoffitState.includes('half=top') && rakeSoffitState.includes('facing=north'),
       `expected half=top rake soffit at west overhang (1,6,3), got ${rakeSoffitState}`,
@@ -145,7 +148,7 @@ structure hip_hut {
   const built = compileOne(src, 'hip.ashfox');
   const failed = built.audit.hardGates.filter((g) => !g.passed);
   assert.equal(failed.length, 0, JSON.stringify(failed));
-  const stairs = built.grid.states.filter((s) => s.includes('_stairs'));
+  const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
   assert.ok(
     stairs.some((s) => s.includes('shape=outer_left') || s.includes('shape=outer_right')),
     'hip roof corners must resolve to outer_left/outer_right',
@@ -182,7 +185,7 @@ structure contrasting_trim {
   const built = compileOne(src, 'trim_valley.ashfox');
   const failed = built.audit.hardGates.filter((g) => !g.passed);
   assert.equal(failed.length, 0, JSON.stringify(failed));
-  const stairs = built.grid.states.filter((s) => s.includes('spruce_stairs'));
+  const stairs = built.grid.states.map(literal).filter((s) => s.includes('spruce_stairs'));
   assert.ok(
     stairs.every((s) => !s.includes('inner_left') && !s.includes('inner_right')),
     `contrasting trim_stair must not become an inner valley corner: ${JSON.stringify(stairs)}`,
@@ -231,11 +234,11 @@ structure quartz_valleys {
 }`;
   const quartz = compileOne(quartzSrc, 'quartz_valleys.ashfox');
   assert.ok(
-    !quartz.grid.states.includes('minecraft:quartz'),
+    !quartz.grid.states.map(literal).includes('minecraft:quartz'),
     'quartz_stairs must map to quartz_block',
   );
   assert.ok(
-    !quartz.grid.states.includes('minecraft:purpur'),
+    !quartz.grid.states.map(literal).includes('minecraft:purpur'),
     'purpur_stairs must map to purpur_block',
   );
 };
@@ -267,7 +270,7 @@ structure parallel_outer {
 }`;
   const outer = compileOne(outerSrc, 'parallel_outer.ashfox');
   const [w, _h, d] = outer.grid.size;
-  const centerState = outer.grid.states[outer.grid.voxels[(1 * d + 2) * w + 2]!]!;
+  const centerState = literal(outer.grid.states[outer.grid.voxels[(1 * d + 2) * w + 2]!]!);
   assert.ok(
     centerState.includes('shape=outer_right'),
     `expected outer_right with parallel rear stair, got ${centerState}`,
@@ -298,20 +301,20 @@ structure translated_prefab {
     ['translated_prefab.ashfox', parseStructureSource(rootSrc, 'translated_prefab.ashfox')],
   ]);
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'translated_prefab.ashfox',
     units,
     {},
     relPosix,
   );
-  const stairs = built.grid.states.filter((s) => s.includes('_stairs'));
+  const stairs = built.grid.states.map(literal).filter((s) => s.includes('_stairs'));
   assert.ok(
     stairs.some((s) => s.includes('shape=inner_left')) &&
       stairs.some((s) => s.includes('shape=inner_right')),
     `translated prefab roofs must preserve valley miters: ${JSON.stringify(stairs)}`,
   );
   const [w, _h, d] = built.grid.size;
-  const ridgeState = built.grid.states[built.grid.voxels[(13 * d + 10) * w + 5]!]!;
+  const ridgeState = literal(built.grid.states[built.grid.voxels[(13 * d + 10) * w + 5]!]!);
   assert.equal(
     ridgeState,
     'minecraft:spruce_slab[type=bottom]',
@@ -333,10 +336,15 @@ const testHipRidgeSpans = (): void => {
       [width - 1, maxY, depth - 1],
       (x, y, z, state) => {
         writes.push([x, y, z]);
-        if (state === ridge) ridges.push([x, y, z]);
-        else assert.ok(state.startsWith(stair));
+        if (toLiteral(state) === ridge) ridges.push([x, y, z]);
+        else assert.ok(toLiteral(state).startsWith(stair));
       },
-      (state) => ({ state, assetAlias: null }),
+      (state) => ({
+        state: asState(state),
+        assetAlias: null,
+        definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+          ?.value,
+      }),
       'hip.ashfox',
     );
     const backing = crest.map(([x, y, z]) => [x, y - 1, z]);
@@ -382,6 +390,7 @@ const testDormerColumns = (): void => {
           ridge: 'ridge',
           gable: 'wall',
           access: {
+            blocks: testStructureCatalog.blocks,
             canPlace: () => false,
             inBounds: () => true,
             isInsideRoom: () => false,
@@ -395,11 +404,17 @@ const testDormerColumns = (): void => {
         (x, y, z, state) => {
           if ((alongX ? z : x) !== depth) return;
           const u = alongX ? x : z;
-          if (y === 2 && state === 'ridge') ridge.push(u);
-          if (y === 1 && state === 'glass') windows.push(u);
+          if (y === 2 && state.block === 'ridge') ridge.push(u);
+          if (y === 1 && state.block === 'glass') windows.push(u);
         },
         () => {},
-        (state) => ({ state, assetAlias: null }),
+        (state) => ({
+          state: asState(state),
+          assetAlias: null,
+          definition: testStructureCatalog.blocks.get(
+            state.replace('minecraft:', '').split('[')[0]!,
+          )?.value,
+        }),
         'roof',
       );
       assert.deepEqual(ridge, expected, `${wall} ridge width ${width}`);

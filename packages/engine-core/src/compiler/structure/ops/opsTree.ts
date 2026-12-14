@@ -1,10 +1,10 @@
+import type { BlockState } from '../../../project/structure/block';
 import type {
   IntVec3,
   StructureCanopyOp,
   StructureLimbOp,
 } from '../../../project/structure/contract';
-import { formatBlockState, parseBlockState } from '../../../project/structure/state';
-import { isTreeBarkBlockName } from '../tiles/treeBlocks';
+
 import { applyFrame, transformBlockState } from '../weather/weathering';
 import { defineOpHandler, type StructureOpContext, type StructureOpHandler } from './opContext';
 
@@ -95,11 +95,18 @@ const stampDisc = (cells: LimbCells, c: IntVec3, r: number, axis: Axis): void =>
 const compareCells = (a: IntVec3, b: IntVec3): number => a[1] - b[1] || a[2] - b[2] || a[0] - b[0];
 
 /** Bark logs without an explicit `axis` follow the limb's dominant direction. */
-const limbBlockState = (state: string, direction: Axis): string => {
-  const parsed = parseBlockState(state);
-  if (!isTreeBarkBlockName(parsed.name) || parsed.properties.axis !== undefined) return state;
+const limbBlockState = (
+  ctx: StructureOpContext,
+  state: BlockState,
+  direction: Axis,
+): BlockState => {
+  if (
+    !ctx.state.catalog.blocks.get(state.block)?.value.tags.some((t) => t === 'bark') ||
+    state.axis !== undefined
+  )
+    return state;
   const axis = (['x', 'y', 'z'] as const)[direction];
-  return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, axis } });
+  return { ...state, axis };
 };
 
 /**
@@ -158,7 +165,7 @@ const handleLimbOp = (ctx: StructureOpContext, op: StructureLimbOp): void => {
   for (const { at: local, axis } of [...cells.values()].sort((a, b) => compareCells(a.at, b.at))) {
     const pos = applyFrame(local, ctx.frame);
     const res = ctx.resolvePalette(op.block, pos);
-    const state = res.assetAlias ? res.state : limbBlockState(res.state, axis);
+    const state = res.assetAlias ? res.state : limbBlockState(ctx, res.state, axis);
     ctx.putVoxel(pos, transformBlockState(state, ctx.frame), res.assetAlias);
   }
 };

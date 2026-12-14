@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import type { WorldCompiledParcel } from '../../src/compiler/world/contract';
 import { auditSkylineHierarchy } from '../../src/compiler/world/village/audit';
@@ -48,7 +49,7 @@ const grid: StructureGrid = {
   seed: 1,
   size: [8, 6, 8],
   originY: -2,
-  states: ['minecraft:air', 'minecraft:stone'],
+  states: ['minecraft:air', 'minecraft:stone'].map(cell),
   voxels: publishReadonly(voxels),
   customTags: Array.from({ length: voxels.length }, () => null),
   customPlacements: [],

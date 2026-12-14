@@ -126,6 +126,7 @@ const buildSourceTable = (world: Catalog) => {
     records,
     traits: records.map((r) => traitsOf(r, indices)),
     leaves: leafSlots(records, world.surfaces),
+    bark: new Set(records.flatMap((r, i) => (r.value.bark ? [i] : []))),
     horizon: new Set(records.flatMap((r, i) => (r.value.horizon ? [i] : []))),
     strata: buildColumnStrata(records, indices),
     draftSpec: terrainAtlasSpec(TERRAIN_TILE_PX, records.length),

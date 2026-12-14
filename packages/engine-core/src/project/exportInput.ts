@@ -159,7 +159,7 @@ const readJavaBlockModelOptions = (value: object): JavaBlockModelOptions => {
   if (parent !== undefined && (typeof parent !== 'string' || !JAVA_MODEL_PARENT.test(parent)))
     fail(
       'exportAdapter.parent',
-      'Value must be a namespaced model id such as minecraft:block/block.',
+      'Value must be a namespaced model id such as namespace:block/block.',
     );
   if (guiLight !== undefined && guiLight !== 'front' && guiLight !== 'side')
     fail('exportAdapter.guiLight', 'Value must be front or side.');

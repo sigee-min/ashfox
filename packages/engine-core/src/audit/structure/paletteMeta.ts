@@ -1,6 +1,8 @@
+import type { GridState } from '../../compiler/structure/tiles/blocks';
+import { stateParts } from '../../project/structure/block';
 import type { CardinalFacing } from '../../project/structure/contract';
 import { readFacing } from '../../project/structure/facings';
-import { parseBlockState } from '../../project/structure/state';
+
 import { describeBlockState, type BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 
 export interface StairInfo {
@@ -9,8 +11,8 @@ export interface StairInfo {
   readonly shape: string;
 }
 
-const readStairInfo = (state: string): StairInfo => {
-  const { properties } = parseBlockState(state);
+const readStairInfo = (state: GridState): StairInfo => {
+  const { properties } = stateParts(state);
   const facing = readFacing(properties);
   const half = properties.half === 'top' ? 'top' : 'bottom';
   return { facing, half, shape: properties.shape ?? 'straight' };
@@ -52,12 +54,12 @@ const isBarrierBlock = (
 };
 
 /** Pre-decodes every palette entry once so voxel passes stay O(1) per cell. */
-export const buildPaletteMeta = (states: readonly string[]): readonly PaletteStateMeta[] =>
+export const buildPaletteMeta = (states: readonly GridState[]): readonly PaletteStateMeta[] =>
   states.map((state, index) => {
     const descriptor = describeBlockState(state);
     if (index === 0) {
       return {
-        baseId: state,
+        baseId: state.block,
         descriptor,
         isDoor: false,
         isStair: false,
@@ -72,8 +74,7 @@ export const buildPaletteMeta = (states: readonly string[]): readonly PaletteSta
         isOpening: false,
       };
     }
-    const bracket = state.indexOf('[');
-    const baseId = bracket === -1 ? state : state.slice(0, bracket);
+    const baseId = state.block;
     const isDoor = descriptor.shape === 'door';
     const isStair = descriptor.shape === 'stair';
     const isSlab = descriptor.shape === 'slab';
@@ -90,7 +91,7 @@ export const buildPaletteMeta = (states: readonly string[]): readonly PaletteSta
       isStair,
       stairInfo: isStair ? readStairInfo(state) : null,
       isSlab,
-      isTopSlab: isSlab && state.includes('type=top'),
+      isTopSlab: isSlab && state.properties?.type === 'top',
       isLadder,
       isPassable,
       canStandOn,

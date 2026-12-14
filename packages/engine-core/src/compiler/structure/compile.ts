@@ -1,3 +1,4 @@
+import type { StructureCatalog } from './tiles/catalog';
 import { createPropMeasure, buildAssetProfile } from '../assets/assetProfile';
 import { hasHooksContent } from '../../hooks/resolve';
 import type { HooksDocument } from '../../hooks/contract';
@@ -7,7 +8,7 @@ import { sealCanonicalBoneFrame, type BoneNode, type SceneNode } from '../../mod
 import type { TextureAsset } from '../../model/texture';
 import { createProjectDocument } from '../../project/create';
 import { StructureInputError, type StructureSourceUnit } from '../../project/structure/contract';
-import { assertCatalogBlock } from './tiles/blockCheck';
+
 import { describeBlockState } from './tiles/blocks';
 import type {
   EvaluatedStructureResult,
@@ -20,7 +21,7 @@ import { evaluateStructure } from './eval';
 import { buildStructureBakedMesh } from './mesh/greedyMesh';
 import { collectEmissiveAliases, computeStructureLighting } from './mesh/lighting';
 import { buildStructureLodLevels } from './mesh/lod';
-import { encodeStructureNbt } from './meta/nbt';
+
 import { resolveSocketAnchors, toStructureFrame } from './meta/frame';
 import { buildPlayableStructureMeta } from './meta/playableMeta';
 import { mergeInteriorHooks } from './interior/hooksBridge';
@@ -103,7 +104,7 @@ export const requireStructureEntry = (
 };
 
 export const compileStructureUnits = (
-  surfaces: StructureProduct['surfaces'],
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -117,10 +118,10 @@ export const compileStructureUnits = (
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
   return compileEvaluatedStructure(
-    surfaces,
+    catalog,
     rootPath,
     root,
-    evaluateStructure(rootPath, units, relative, evaluatedGridCache),
+    evaluateStructure(catalog, rootPath, units, relative, evaluatedGridCache),
     customModels,
     evaluateAudit,
     resolveHooks,
@@ -131,7 +132,7 @@ export const compileStructureUnits = (
 };
 
 export const compileEvaluatedStructure = (
-  surfaces: StructureProduct['surfaces'],
+  catalog: StructureCatalog,
   rootPath: string,
   root: StructureSourceUnit,
   { grid, prefabUses }: EvaluatedStructureResult,
@@ -144,19 +145,19 @@ export const compileEvaluatedStructure = (
 ): StructureProduct => {
   const gridHooks = resolveSocketAnchors(grid, mergeInteriorHooks(grid, resolveHooks?.(grid)));
   const hooks = toStructureFrame(grid, gridHooks);
-  for (const state of grid.states) assertCatalogBlock(rootPath, state);
+
   const descriptors = grid.states.map(describeBlockState);
   const { lighting, lights } = computeStructureLighting(
     grid,
     descriptors,
     collectEmissiveAliases(customModels),
   );
-  const catalog = { id: rootPath, surfaces };
+  const surfaceCatalog = { id: rootPath, surfaces: catalog.surfaces };
   const options = { descriptors, tileTextureCache };
-  const bakedMesh = buildStructureBakedMesh(catalog, grid, lighting, customModels, options);
-  const lodLevels = buildStructureLodLevels(catalog, grid, lighting, customModels, options);
-  const playableMeta = buildPlayableStructureMeta(grid, lights, descriptors);
-  const nbt = encodeStructureNbt(grid, gridHooks);
+  const bakedMesh = buildStructureBakedMesh(surfaceCatalog, grid, lighting, customModels, options);
+  const lodLevels = buildStructureLodLevels(surfaceCatalog, grid, lighting, customModels, options);
+  const playableMeta = buildPlayableStructureMeta(surfaceCatalog, grid, lights, descriptors);
+
   const document = buildStubStructureDocument(grid, customModels);
   const audit = evaluateAudit(grid, prefabUses, lighting, bakedMesh, playableMeta.lights);
   return {
@@ -173,10 +174,11 @@ export const compileEvaluatedStructure = (
       },
       hooks,
     ),
-    surfaces,
+    surfaces: catalog.surfaces,
     grid,
     customModels,
-    nbt,
+    blocks: catalog.blocks,
+    gridHooks,
     lighting,
     bakedMesh,
     lodLevels,

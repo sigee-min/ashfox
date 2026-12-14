@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { DIR_BIT } from '../../src/compiler/structure/trim/trimEaves';
 import { emitWindowAndDoorTrims } from '../../src/compiler/structure/trim/trimOpenings';
@@ -28,7 +29,9 @@ const customProfile = (headerAccent: boolean, headerDepth: number) => {
 };
 
 for (const enabled of [false, true]) {
-  const profile = new TrimProfileRegistry([customProfile(enabled, 3)]).get('observatory');
+  const profile = new TrimProfileRegistry(testSurfaceCatalog, [customProfile(enabled, 3)]).get(
+    'observatory',
+  );
   const grid = bareGrid([3, 3, 2], ['minecraft:stone']);
   grid.voxels.fill(1, 12, 15);
   const { t, boxes } = trimProbe({
@@ -46,14 +49,19 @@ for (const enabled of [false, true]) {
 
 // Both gaps are positive until translated to the south/east wall.
 const shallow = 1.4 + Number.EPSILON;
-assert.throws(() => new TrimProfileRegistry([customProfile(true, shallow)]), /header accent/);
-assert.doesNotThrow(() => new TrimProfileRegistry([customProfile(false, shallow)]));
+assert.throws(
+  () => new TrimProfileRegistry(testSurfaceCatalog, [customProfile(true, shallow)]),
+  /header accent/,
+);
+assert.doesNotThrow(
+  () => new TrimProfileRegistry(testSurfaceCatalog, [customProfile(false, shallow)]),
+);
 
 const base = resolveTrimProfile('medieval');
 const opening = { ...base.slots.opening, headerDepth: 3.8 };
 const canopy = { ...base.slots.canopy, projection: 6.5 + 4 * Number.EPSILON };
 const narrow = { ...base, arch: 'arcade', slots: { ...base.slots, opening, canopy } };
-assert.throws(() => new TrimProfileRegistry([narrow]), /canopy bracket/);
+assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [narrow]), /canopy bracket/);
 
 const world = compileTestWorld(
   parseWorldSource(
@@ -199,7 +207,9 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
     ...grid,
     openings: [{ kind: 'door', room: 'hall', wall: 'north', from: [0, 0, 0], to: [0, 1, 0] }],
   });
-  const profile = new TrimProfileRegistry([customProfile(false, 1.2)]).get('observatory');
+  const profile = new TrimProfileRegistry(testSurfaceCatalog, [customProfile(false, 1.2)]).get(
+    'observatory',
+  );
   const masks: number[] = [];
   emitWindowAndDoorTrims({
     ...t,

@@ -1,3 +1,5 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { compileRoomSurfaceClutter } from '../../src/compiler/structure/interior/clutter';
@@ -202,12 +204,12 @@ const testStairRailOccupancy = (): void => {
       openings: [],
       blockAt: () => undefined,
       put: (x, y, z, state) => {
-        if (state === rail) writes.add([x, y, z].join(','));
+        if (toLiteral(state) === rail) writes.add([x, y, z].join(','));
       },
       carve: (x, y, z) => {
         writes.delete([x, y, z].join(','));
       },
-      resolve: (state) => ({ state, assetAlias: null }),
+      resolve: (state) => ({ state: asState(state), assetAlias: null }),
       fail: (code, message) => assert.fail(code + message),
     },
     {

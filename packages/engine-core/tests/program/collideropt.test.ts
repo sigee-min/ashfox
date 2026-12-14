@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { cell } from '../support/blocks';
 import { compileCradle } from '../support/cradle';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
@@ -39,7 +41,7 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
     density: 1,
     seed: 1,
     size: [3, 3, 3],
-    states: ['minecraft:air', 'minecraft:stone_bricks'],
+    states: ['minecraft:air', 'minecraft:stone_bricks'].map(cell),
     voxels: publishReadonly(new Int32Array(27).fill(1)),
     customTags: new Array(27).fill(null),
     customPlacements: [],
@@ -59,14 +61,24 @@ const pointInBoxCollider = (pt: readonly [number, number, number], c: ModelColli
       rawSetCount: 1,
     },
   };
-  const meta = buildPlayableStructureMeta(grid, [], grid.states.map(describeBlockState));
+  const meta = buildPlayableStructureMeta(
+    testSurfaceCatalog,
+    grid,
+    [],
+    grid.states.map(describeBlockState),
+  );
   assert.equal(meta.colliders.length, 1, '3x3x3 solid cube should merge into 1 collider');
 
   // Merge the top stair tread into the matching solid block directly above it.
-  const states = [...grid.states, 'minecraft:stone_brick_stairs[facing=north,half=top]'];
+  const states = [...grid.states, cell('stone_brick_stairs[facing=north,half=top]')];
   const cells = new Int32Array(27).fill(2, 0, 1).fill(1, 9, 10);
   const pair = { ...grid, states, voxels: publishReadonly(cells) };
-  const { colliders } = buildPlayableStructureMeta(pair, [], states.map(describeBlockState));
+  const { colliders } = buildPlayableStructureMeta(
+    testSurfaceCatalog,
+    pair,
+    [],
+    states.map(describeBlockState),
+  );
   assert.ok(colliders.some((box) => box.from[1] === 0.75 && box.to[1] === 2));
 }
 

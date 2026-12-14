@@ -105,6 +105,9 @@ run `ashfox docs schema ambience_preset --json`. In JavaScript, import
 `describeLanguage` from `@ashfox/cli` to read the full version 1 registry.
 The type column includes units, bounds, choices and record references.
 
+Structures and worlds load the built-in `block` records through `std/world/surface/structure`.
+Run `ashfox library std list structure/block` to find the modules that export them.
+
 <!-- ashfox:schema:start -->
 
 ### `ambience_layer`
@@ -150,6 +153,54 @@ Placement facts declared on a model or structure.
 | `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
 | `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
 
+### `block`
+
+Structure block with a surface and optional Java Edition binding.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `palette_key` | `{"kind":"tag"}` | true | — | Source palette identifier when different from the design name. |
+| `form` | `{"kind":"enum","values":["full","stair","slab","fence","wall","pane","door","trapdoor","post","panel","sheet","foliage","boxes"]}` | false | — | Geometry mechanism. |
+| `surface` | `{"kind":"tag"}` | false | — | Default surface. |
+| `top` | `{"kind":"tag"}` | true | — | Upper surface. |
+| `bottom` | `{"kind":"tag"}` | true | — | Lower surface. |
+| `front` | `{"kind":"tag"}` | true | — | Facing surface. |
+| `lit_front` | `{"kind":"tag"}` | true | — | Lit front surface. |
+| `panel` | `{"kind":"tag"}` | true | — | Door panel. |
+| `window` | `{"kind":"tag"}` | true | — | Door inset. |
+| `handle` | `{"kind":"tag"}` | true | — | Door handle. |
+| `trim` | `{"kind":"tag"}` | true | — | Door frame. |
+| `corbel` | `{"kind":"tag"}` | true | — | Stair used for corbels and arches. |
+| `backing` | `{"kind":"tag"}` | true | — | Full block supporting a stair. |
+| `boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
+| `alternate_boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
+| `alternate` | `{"kind":"enum","values":["hanging","head"]}` | true | — | State selecting alternate prisms. |
+| `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | `"opaque"` | Render pass. |
+| `emissive` | `{"kind":"enum","values":["soul","warm","fire","furnace","torch"]}` | true | — | Light profile. |
+| `interact` | `{"kind":"enum","values":["door","chest","furnace","repair","sleep","workstation"]}` | true | — | Interaction. |
+| `pillar` | `{"kind":"bool"}` | true | `false` | Orient end faces along the state axis. |
+| `walkable` | `{"kind":"bool"}` | true | — | Supports standing. |
+| `passable` | `{"kind":"bool"}` | true | `false` | Allows passage. |
+| `climbable` | `{"kind":"bool"}` | true | `false` | Allows vertical traversal. |
+| `defaults` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Placement roles supplied by this block. |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Classification tags. |
+| `keys` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | State properties inherited across substitutions. |
+| `minecraft` | `{"kind":"string"}` | true | — | Java Edition registry path. |
+
+### `block_box`
+
+A prism in sixteenths of a block.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `from` | `{"kind":"vec3","unit":"none"}` | false | — | Minimum corner. |
+| `to` | `{"kind":"vec3","unit":"none"}` | false | — | Maximum corner. |
+| `surface` | `{"kind":"tag"}` | true | — | Surface override. |
+| `trim` | `{"kind":"bool"}` | true | `false` | Use the surrounding trim surface. |
+| `role` | `{"kind":"enum","values":["top","bottom","side","front"]}` | true | — | Face material override. |
+| `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | — | Render pass. |
+| `skip_mask` | `{"kind":"number","unit":"none","integer":true,"min":0,"max":63}` | true | `0` | Hidden faces. |
+
 ### `leaf_texture`
 
 A stamped leaf mask and periodic cluster layout.
@@ -171,6 +222,10 @@ A named world material and its texture and contact properties.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `finish` | `{"kind":"enum","values":["anodized_metal","architectural_concrete","brushed_metal","corrugated_steel","emissive_glass","glass","metal","plaster","polished_stone","stone","wood"]}` | true | — | Structure tile finish. |
+| `relief_pattern` | `{"kind":"enum","values":["brick","none","plank","seam","tile"]}` | true | — | Structure tile relief_pattern. |
+| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Structure tile contact. |
+| `bark` | `{"kind":"bool"}` | true | `false` | Let canopy shade pass through this trunk surface. |
 | `tiles` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Block face identifiers bound to this surface. |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Classification tags. |
 | `texture` | `{"kind":"tag"}` | false | — | Source texture. |

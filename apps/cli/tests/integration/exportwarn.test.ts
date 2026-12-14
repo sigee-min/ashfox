@@ -1,4 +1,5 @@
-'use strict';
+import { exportStructureNbt } from '@ashfox/engine-core/exports/nonWorld';
+('use strict');
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -299,7 +300,7 @@ const assertStructureDelivery = async (
       nbt.files.map((f) => f.path),
       [`${name}.nbt`, `${name}.hooks.json`],
     );
-    assert.equal(Buffer.compare(nbt.files[0]!.bytes, product.structure.nbt), 0);
+    assert.equal(Buffer.compare(nbt.files[0]!.bytes, exportStructureNbt(product.structure)), 0);
     assert.equal(Buffer.compare(nbt.files[1]!.bytes, hooksBytes), 0);
     assert.equal(nbt.lineageTemplate, undefined);
   }

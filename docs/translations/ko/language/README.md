@@ -89,6 +89,9 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 `join`은 허용하는 연결 방식을 지정합니다. `access`에는 접근할 수 있도록 비워 둘 방향을 나열하고,
 `clearance`에는 확보할 여유 공간을 미터 단위로 입력합니다.
 
+구조물과 월드는 `std/world/surface/structure`를 통해 기본 `block` 레코드를 불러옵니다.
+이 레코드를 내보내는 모듈은 `ashfox library std list structure/block`으로 확인할 수 있습니다.
+
 <!-- ashfox:schema:start -->
 
 ### `ambience_layer`
@@ -134,6 +137,54 @@ Placement facts declared on a model or structure.
 | `join` | `{"kind":"enum","values":["none","run","corner"]}` | true | `"none"` | Permitted joining mode. |
 | `activities` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open activity tags. |
 
+### `block`
+
+Structure block with a surface and optional Java Edition binding.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `palette_key` | `{"kind":"tag"}` | true | — | Source palette identifier when different from the design name. |
+| `form` | `{"kind":"enum","values":["full","stair","slab","fence","wall","pane","door","trapdoor","post","panel","sheet","foliage","boxes"]}` | false | — | Geometry mechanism. |
+| `surface` | `{"kind":"tag"}` | false | — | Default surface. |
+| `top` | `{"kind":"tag"}` | true | — | Upper surface. |
+| `bottom` | `{"kind":"tag"}` | true | — | Lower surface. |
+| `front` | `{"kind":"tag"}` | true | — | Facing surface. |
+| `lit_front` | `{"kind":"tag"}` | true | — | Lit front surface. |
+| `panel` | `{"kind":"tag"}` | true | — | Door panel. |
+| `window` | `{"kind":"tag"}` | true | — | Door inset. |
+| `handle` | `{"kind":"tag"}` | true | — | Door handle. |
+| `trim` | `{"kind":"tag"}` | true | — | Door frame. |
+| `corbel` | `{"kind":"tag"}` | true | — | Stair used for corbels and arches. |
+| `backing` | `{"kind":"tag"}` | true | — | Full block supporting a stair. |
+| `boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
+| `alternate_boxes` | `{"kind":"list","of":{"kind":"record","schema":"block_box"},"maxItems":64}` | true | `[]` | Ordered local prisms. |
+| `alternate` | `{"kind":"enum","values":["hanging","head"]}` | true | — | State selecting alternate prisms. |
+| `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | `"opaque"` | Render pass. |
+| `emissive` | `{"kind":"enum","values":["soul","warm","fire","furnace","torch"]}` | true | — | Light profile. |
+| `interact` | `{"kind":"enum","values":["door","chest","furnace","repair","sleep","workstation"]}` | true | — | Interaction. |
+| `pillar` | `{"kind":"bool"}` | true | `false` | Orient end faces along the state axis. |
+| `walkable` | `{"kind":"bool"}` | true | — | Supports standing. |
+| `passable` | `{"kind":"bool"}` | true | `false` | Allows passage. |
+| `climbable` | `{"kind":"bool"}` | true | `false` | Allows vertical traversal. |
+| `defaults` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Placement roles supplied by this block. |
+| `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Classification tags. |
+| `keys` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | State properties inherited across substitutions. |
+| `minecraft` | `{"kind":"string"}` | true | — | Java Edition registry path. |
+
+### `block_box`
+
+A prism in sixteenths of a block.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `from` | `{"kind":"vec3","unit":"none"}` | false | — | Minimum corner. |
+| `to` | `{"kind":"vec3","unit":"none"}` | false | — | Maximum corner. |
+| `surface` | `{"kind":"tag"}` | true | — | Surface override. |
+| `trim` | `{"kind":"bool"}` | true | `false` | Use the surrounding trim surface. |
+| `role` | `{"kind":"enum","values":["top","bottom","side","front"]}` | true | — | Face material override. |
+| `layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | true | — | Render pass. |
+| `skip_mask` | `{"kind":"number","unit":"none","integer":true,"min":0,"max":63}` | true | `0` | Hidden faces. |
+
 ### `leaf_texture`
 
 A stamped leaf mask and periodic cluster layout.
@@ -155,6 +206,10 @@ A named world material and its texture and contact properties.
 
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
+| `finish` | `{"kind":"enum","values":["anodized_metal","architectural_concrete","brushed_metal","corrugated_steel","emissive_glass","glass","metal","plaster","polished_stone","stone","wood"]}` | true | — | Structure tile finish. |
+| `relief_pattern` | `{"kind":"enum","values":["brick","none","plank","seam","tile"]}` | true | — | Structure tile relief_pattern. |
+| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Structure tile contact. |
+| `bark` | `{"kind":"bool"}` | true | `false` | Let canopy shade pass through this trunk surface. |
 | `tiles` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | true | `[]` | Block face identifiers bound to this surface. |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":32}` | true | `[]` | Classification tags. |
 | `texture` | `{"kind":"tag"}` | false | — | Source texture. |

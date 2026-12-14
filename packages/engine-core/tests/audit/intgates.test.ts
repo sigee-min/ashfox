@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
@@ -177,7 +177,7 @@ structure bad_int_struct {
   set { at = (5b, 3b, 5b); block = torch; }
 }`;
   const prod = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'bad.ashfox',
     new Map<string, StructureSourceUnit>([
       ['bad.ashfox', parseStructureSource(badSrc, 'bad.ashfox')],

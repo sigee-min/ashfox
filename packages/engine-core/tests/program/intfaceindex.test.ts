@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import {
@@ -21,7 +22,7 @@ const grid: StructureGrid = {
   density: 1,
   seed: 1,
   size: [4, 6, 4],
-  states: ['minecraft:air'],
+  states: ['minecraft:air'].map(cell),
   voxels: publishReadonly(new Int32Array(96)),
   customTags: new Array(96).fill(null),
   customPlacements: [],

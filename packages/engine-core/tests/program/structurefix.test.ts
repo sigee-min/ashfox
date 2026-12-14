@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import { compileCradle } from '../support/cradle';
 import { compileTestModels } from '../support/propbundle';
 import { loadSlicedShowcaseWorkspace } from '../support/showcasecache';
@@ -117,7 +118,7 @@ structure s {
     ['s.ashfox', parseStructureSource(root, 's.ashfox')],
   ]);
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     's.ashfox',
     units,
     { 'm1.ashfox#prop': chest, 'm2.ashfox#prop': lantern },
@@ -196,7 +197,7 @@ structure mirror_test {
     ['root.ashfox', parseStructureSource(root, 'root.ashfox')],
   ]);
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'root.ashfox',
     units,
     { 'root.ashfox#rp': rotatedModel },
@@ -204,11 +205,11 @@ structure mirror_test {
   );
   const idx = (x: number, y: number, z: number) => (y * 10 + z) * 10 + x;
   assert.equal(
-    built.grid.states[built.grid.voxels[idx(5, 0, 5)]!],
+    literal(built.grid.states[built.grid.voxels[idx(5, 0, 5)]!]!),
     'minecraft:oak_stairs[facing=south,half=bottom,shape=straight]',
   );
   assert.equal(
-    built.grid.states[built.grid.voxels[idx(5, 0, 7)]!],
+    literal(built.grid.states[built.grid.voxels[idx(5, 0, 7)]!]!),
     'minecraft:oak_stairs[facing=north,half=bottom,shape=straight]',
   );
   assert.equal(built.bakedMesh.instances.length, 1);
@@ -239,7 +240,7 @@ structure ew_window {
   }
 }`;
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'ew.ashfox',
     new Map([['ew.ashfox', parseStructureSource(src, 'ew.ashfox')]]),
     {},
@@ -278,7 +279,7 @@ structure steep_${axis} {
   roof { style = gable; axis = ${axis}; from = (1b, 1b, 1b); to = (9b, 10b, 9b); pitch = steep; stair = stair; ridge = ridge; gable = stone; }
 }`;
     const built = compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       `steep_${axis}.ashfox`,
       new Map([[`steep_${axis}.ashfox`, parseStructureSource(src, `steep_${axis}.ashfox`)]]),
       {},

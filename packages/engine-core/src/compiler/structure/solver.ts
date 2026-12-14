@@ -1,6 +1,9 @@
+import { stateParts, toBlockState, type BlockState } from '../../project/structure/block';
+import { internGridState, type GridState } from './tiles/blocks';
+import type { BlockCatalog } from './tiles/catalog';
 import { CUBE_FACE_FRAMES } from '../../model/scene';
 import type { CardinalFacing, IntVec3 } from '../../project/structure/contract';
-import { formatBlockState, parseBlockState } from '../../project/structure/state';
+
 import type { StructureOpeningMeta, StructureRoomMeta } from './contract';
 import { OPPOSITE, TURN_LEFT, TURN_RIGHT, readFacing } from './gridQuery';
 import { classifyFootprintCell, classifyRoomCell } from './ops/octagon';
@@ -8,18 +11,20 @@ import { describeBlockState, type BlockDescriptor } from './tiles/blocks';
 
 interface SolverPaletteEntry {
   readonly name: string;
+  readonly sourceNamespace: BlockState['sourceNamespace'];
   readonly properties: Readonly<Record<string, string>>;
   readonly facing: CardinalFacing;
   readonly half: string;
   readonly descriptor: BlockDescriptor;
 }
 
-const buildPaletteTable = (states: readonly string[]): readonly (SolverPaletteEntry | null)[] =>
+const buildPaletteTable = (states: readonly GridState[]): readonly (SolverPaletteEntry | null)[] =>
   states.map((raw, idx) => {
     if (idx === 0) return null;
-    const { name, properties } = parseBlockState(raw);
+    const { name, properties } = stateParts(raw);
     return {
       name,
+      sourceNamespace: raw.sourceNamespace,
       properties,
       facing: readFacing(properties),
       half: properties.half ?? 'bottom',
@@ -122,7 +127,7 @@ const connects = (shape: ConnectionShape, neighbor: SolverPaletteEntry | null): 
   const desc = neighbor.descriptor;
   if (desc.solidOpaque || desc.shape === shape) return true;
   if (shape === 'wall') return desc.shape === 'pane';
-  return shape === 'pane' && neighbor.name === 'minecraft:glass';
+  return shape === 'pane' && desc.material === 'glass' && desc.shape === 'full';
 };
 
 const wallPost = (
@@ -144,7 +149,7 @@ const resolveConnectionState = (
   z: number,
   entry: SolverPaletteEntry,
   shape: ConnectionShape,
-): string => {
+): BlockState => {
   const aboveSolid = shape === 'wall' && paletteAt(voxels, palette, size, x, y + 1, z) !== null;
   const armVal = (dir: CardinalFacing): string => {
     const explicit = entry.properties[dir];
@@ -159,9 +164,13 @@ const resolveConnectionState = (
   const south = armVal('south');
   const west = armVal('west');
   const properties = { ...entry.properties, north, east, south, west };
-  if (shape !== 'wall') return formatBlockState({ name: entry.name, properties });
+  if (shape !== 'wall')
+    return toBlockState({ name: entry.name, properties }, entry.sourceNamespace);
   const up = entry.properties.up ?? wallPost(properties, aboveSolid);
-  return formatBlockState({ name: entry.name, properties: { ...properties, up } });
+  return toBlockState(
+    { name: entry.name, properties: { ...properties, up } },
+    entry.sourceNamespace,
+  );
 };
 
 type SolverShape = 'stair' | ConnectionShape;
@@ -185,25 +194,29 @@ const resolvePostVoxelState = (
   z: number,
   entry: SolverPaletteEntry,
   shape: SolverShape,
-): string => {
+): BlockState => {
   if (shape === 'stair') {
     const stairShape = resolveStairShape(voxels, palette, size, x, y, z, entry.facing, entry.half);
-    return formatBlockState({
-      name: entry.name,
-      properties: {
-        ...entry.properties,
-        facing: entry.facing,
-        half: entry.half,
-        shape: stairShape,
+    return toBlockState(
+      {
+        name: entry.name,
+        properties: {
+          ...entry.properties,
+          facing: entry.facing,
+          half: entry.half,
+          shape: stairShape,
+        },
       },
-    });
+      entry.sourceNamespace,
+    );
   }
   return resolveConnectionState(voxels, palette, size, x, y, z, entry, shape);
 };
 
 export const solveBlockConnections = (
+  blocks: BlockCatalog,
   voxels: Int32Array,
-  states: string[],
+  states: GridState[],
   stateToIdx: Map<string, number>,
   size: IntVec3,
 ): void => {
@@ -211,14 +224,6 @@ export const solveBlockConnections = (
   if (!palette.some(solverShape)) return;
   const [w, _h, d] = size;
   const origVoxels = voxels.slice();
-  const ensureIdx = (s: string): number => {
-    const existing = stateToIdx.get(s);
-    if (existing !== undefined) return existing;
-    const idx = states.length;
-    states.push(s);
-    stateToIdx.set(s, idx);
-    return idx;
-  };
   for (let idx = 0; idx < origVoxels.length; idx += 1) {
     const v = origVoxels[idx]!;
     const entry = v > 0 ? palette[v]! : null;
@@ -228,7 +233,7 @@ export const solveBlockConnections = (
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
     const next = resolvePostVoxelState(origVoxels, palette, size, x, y, z, entry, shape);
-    voxels[idx] = ensureIdx(next);
+    voxels[idx] = internGridState(blocks, states, stateToIdx, next);
   }
 };
 

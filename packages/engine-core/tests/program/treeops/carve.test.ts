@@ -1,4 +1,5 @@
-import { testSurfaces } from '../../support/look';
+import { exportStructureNbt } from '../../../src/export/minecraft/nbt';
+import { testStructureCatalog } from '../../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -16,7 +17,7 @@ const compile = (body: string) => {
     ${body}
   }`;
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},
@@ -27,7 +28,7 @@ const compile = (body: string) => {
 const crown = (droop: number) =>
   `canopy { center = (5b, 6b, 5b); radii = (4, 3, 4); block = leaves; density = 100; droop = ${droop}; }`;
 const blocks = (body: string) => {
-  const { palette, blocks } = decodeStructureNbt(compile(body).nbt);
+  const { palette, blocks } = decodeStructureNbt(exportStructureNbt(compile(body)));
   return new Map(blocks.map(({ pos, state }) => [pos.join(','), palette[state]!.Name]));
 };
 const carve = (pos: string) => `carve { from = (${pos}); to = (${pos}); }`;

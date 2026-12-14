@@ -1,11 +1,11 @@
 import { WORLD_BIOME_IDS } from '../../project/world/contract';
-import { leafBindings, type WorldSurface } from '../surface/surfaceLookup';
+import { leafBindings } from '../surface/surfaceLookup';
 import { resolveWorldPreviews, type WorldPreviewRequest } from '../camera/observation';
 import {
   validateAssetDeclarations,
   type AssetDeclarations,
 } from '../../project/directory/declarations';
-import { resolveSurfaces } from '../surface/surfaces';
+import { resolveStructureCatalog, type StructureCatalog } from '../structure/tiles/catalog';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createRecordScope } from '../../project/stdlib/records';
 import { createCameraLookup } from './resources';
@@ -33,7 +33,7 @@ import type { EvaluatedStructureResult, StructureGrid } from '../structure/contr
 import { evaluateStructureDesigns } from '../structure/designVariants';
 import { evaluateStructure } from '../structure/eval';
 import { SourceFailureError } from '../../project/source/failure';
-import { describeBlockState, isKnownBlockState } from '../structure/tiles/blocks';
+import { describeBlockState } from '../structure/tiles/blocks';
 import {
   compileWorld,
   type WorldProduct,
@@ -66,14 +66,12 @@ import {
   assertWorldResidentModels,
   resolveWorldModelImports,
 } from './worldResidents';
-
 const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, number, number]>> = {
   north: [0, 0, -1],
   south: [0, 0, 1],
   east: [1, 0, 0],
   west: [-1, 0, 0],
 };
-
 const appendFloorVolumes = (
   op: Extract<StructureSourceUnit['ops'][number], { op: 'floor' }>,
   params: StructureSourceUnit['params'],
@@ -197,15 +195,23 @@ const worldStructureRef = (
 };
 
 const addWorldStructureRefs = (
+  catalog: StructureCatalog,
   structures: Map<string, WorldStructureRef>,
   alias: string,
   path: string,
   { units, emissiveAliases }: StructureDependencies,
   evaluatedGridCache?: Map<string, EvaluatedStructureResult>,
 ): void => {
-  const base = evaluateStructure(path, units, resolveStructureImportPath, evaluatedGridCache);
+  const base = evaluateStructure(
+    catalog,
+    path,
+    units,
+    resolveStructureImportPath,
+    evaluatedGridCache,
+  );
   structures.set(alias, worldStructureRef(path, base, emissiveAliases));
   for (const [design, variant] of evaluateStructureDesigns(
+    catalog,
     path,
     units,
     resolveStructureImportPath,
@@ -257,6 +263,7 @@ const hasStampAlias = <Id extends string>(catalog: StampCatalog<Id>, alias: stri
 
 /** Validate the imported identity and ordered designs before compiling any stamping variants. */
 const readStamp = <Id extends string>(
+  records: StructureCatalog,
   catalog: StampCatalog<Id>,
   entryPath: string,
   imp: WorldStructureImport,
@@ -275,7 +282,7 @@ const readStamp = <Id extends string>(
     );
   }
   const { units } = collectStructureDependencies(path, structure, sources);
-  const variants = evaluateStructureDesigns(path, units, resolveStructureImportPath);
+  const variants = evaluateStructureDesigns(records, path, units, resolveStructureImportPath);
   const designs = [...variants.keys()];
   const expected = catalog.entries[id].variants;
   if (designs.length !== expected.length || designs.some((name, i) => name !== expected[i])) {
@@ -308,7 +315,7 @@ const assertKitImport = (
   );
 };
 
-const validateSurfaceBindings = (surfaces: readonly WorldSurface[]) => {
+const validateSurfaceBindings = ({ surfaces, blocks }: StructureCatalog) => {
   const biomes = new Set<string>(WORLD_BIOME_IDS);
   for (const { value, id, file } of surfaces) {
     const invalid = value.hosts.find((name) => !biomes.has(name));
@@ -323,7 +330,7 @@ const validateSurfaceBindings = (surfaces: readonly WorldSurface[]) => {
   }
   const leafBlocks = leafBindings(surfaces);
   for (const [block, id] of leafBlocks) {
-    if (!isKnownBlockState(block))
+    if (!blocks.has(block))
       throw new SourceFailureError([
         {
           code: 'surface.leaf',
@@ -337,7 +344,7 @@ const validateSurfaceBindings = (surfaces: readonly WorldSurface[]) => {
 
 /** Resolve world structure imports and bound tree and natural stamps. */
 export const resolveWorldStructures = (
-  surfaces: readonly WorldSurface[],
+  catalog: StructureCatalog,
   unit: WorldSourceUnit,
   entryPath: string,
   readSource: (path: string) => string | undefined,
@@ -351,7 +358,7 @@ export const resolveWorldStructures = (
   readonly naturalProps: WorldNaturalCatalog;
   readonly paths: readonly string[];
 } => {
-  const leafBlocks = validateSurfaceBindings(surfaces);
+  const leafBlocks = validateSurfaceBindings(catalog);
   const paths = new Set<string>();
   const sources = {
     readSource,
@@ -364,27 +371,20 @@ export const resolveWorldStructures = (
   for (const imp of unit.entryImports.filter((entry) => entry.kind === 'structure')) {
     const { path, structure } = readWorldStructure(entryPath, imp, sources);
     paths.add(path);
+    const args = [entryPath, imp, path, structure, sources, leafBlocks] as const;
     if (structure.role === 'tree' || hasStampAlias(TREES, imp.alias)) {
-      const [id, variants] = readStamp(TREES, entryPath, imp, path, structure, sources, leafBlocks);
+      const [id, variants] = readStamp(catalog, TREES, ...args);
       trees[id] = variants;
       continue;
     }
     if (hasStampAlias(NATURALS, imp.alias)) {
-      const [id, variants] = readStamp(
-        NATURALS,
-        entryPath,
-        imp,
-        path,
-        structure,
-        sources,
-        leafBlocks,
-      );
+      const [id, variants] = readStamp(catalog, NATURALS, ...args);
       naturalProps[id] = variants;
       continue;
     }
     assertKitImport(entryPath, imp, structure);
     const closure = collectStructureDependencies(path, structure, sources);
-    addWorldStructureRefs(structures, imp.alias, path, closure, evaluatedGridCache);
+    addWorldStructureRefs(catalog, structures, imp.alias, path, closure, evaluatedGridCache);
   }
   return { structures, trees, naturalProps, paths: [...paths] };
 };
@@ -422,9 +422,10 @@ const readWorldEntry = (
       request,
       { unit, ...viewContext },
     );
-  const surfaces = resolveSurfaces(scope.records);
+  const catalog = resolveStructureCatalog(scope.records);
+  const { surfaces } = catalog;
   const resolved = resolveWorldStructures(
-    surfaces,
+    catalog,
     unit,
     entryPath,
     readSource,

@@ -1,5 +1,7 @@
+import { literal } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { leafPixels } from '../support/recipes';
-import { testSurfaces as std } from '../support/look';
+import { testStructureCatalog as std } from '../support/look';
 import './treeops/growth';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -14,7 +16,6 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
-
 import { testStructureSource } from '../support/structuresource';
 const validator = require('gltf-validator');
 const relPosix = (_owner: string, spec: string): string => spec;
@@ -52,13 +53,13 @@ const voxelDigest = (p: StructureProduct): string => {
   assert.ok(p.grid.voxels instanceof Int32Array);
   return createHash('sha256')
     .update(Buffer.from(p.grid.voxels.buffer))
-    .update(p.grid.states.join('|'))
+    .update(p.grid.states.map(literal).join('|'))
     .digest('hex');
 };
 const stateAt = (p: StructureProduct, x: number, y: number, z: number): string => {
   const [w, , d] = p.grid.size;
   const v = p.grid.voxels[(y * d + z) * w + x]!;
-  return v > 0 ? p.grid.states[v]! : 'minecraft:air';
+  return v > 0 ? literal(p.grid.states[v]!) : 'minecraft:air';
 };
 const gateOf = (p: StructureProduct, id: string) => p.audit.hardGates.find((g) => g.id === id)!;
 // 1. role = tree + origin_y + limb + canopy compile, pass the tree profile, deterministically.
@@ -97,8 +98,9 @@ const engulfed = compile(
   ),
 );
 const barkCount = (p: StructureProduct): number =>
-  [...p.grid.voxels].filter((v) => v > 0 && p.grid.states[v]!.startsWith('minecraft:oak_log'))
-    .length;
+  [...p.grid.voxels].filter(
+    (v) => v > 0 && literal(p.grid.states[v]!).startsWith('minecraft:oak_log'),
+  ).length;
 assert.equal(barkCount(engulfed), barkCount(trunkOnly), 'canopy only fills air');
 assert.equal(stateAt(engulfed, 7, 5, 7), 'minecraft:oak_log[axis=y]');
 // 4. droop curtains hang below the crown rim; hollow carves interior negative space.
@@ -112,7 +114,7 @@ const lowestLeafY = (p: StructureProduct): number => {
   for (let y = 0; y < h; y += 1) {
     for (let i = y * w * d; i < (y + 1) * w * d; i += 1) {
       const v = p.grid.voxels[i]!;
-      if (v > 0 && p.grid.states[v]!.endsWith('_leaves')) return y;
+      if (v > 0 && literal(p.grid.states[v]!).endsWith('_leaves')) return y;
     }
   }
   return h;
@@ -127,7 +129,7 @@ const hollow = compile(
   ),
 );
 const leafCount = (p: StructureProduct): number =>
-  [...p.grid.voxels].filter((v) => v > 0 && p.grid.states[v]!.endsWith('_leaves')).length;
+  [...p.grid.voxels].filter((v) => v > 0 && literal(p.grid.states[v]!).endsWith('_leaves')).length;
 assert.ok(leafCount(hollow) < leafCount(solid), 'hollow pockets remove interior leaves');
 // 5. designs: every own variant compiles into a distinct deterministic grid.
 const variants = compileStructureDesignVariants(std, FILE, unitsOf(TREE_SRC), {}, relPosix);
@@ -150,7 +152,6 @@ assert.throws(
     ),
   /crown_q/,
 );
-
 // 6. tree audit fails closed when ungrounded, trunkless, canopy-less or off-catalog.
 const floating = compile(
   treeSource(
@@ -172,7 +173,6 @@ const stone = compile(
 assert.equal(gateOf(stone, 'tree_species_states').passed, false);
 const snag = compile(treeSource(TRUNK, undefined, 'bark = "minecraft:deadwood_log";'));
 assert.equal(gateOf(snag, 'tree_canopy').passed, true, 'all-deadwood snags may be leafless');
-
 // Distinct grounded trunks are one organism only if their occupied topology joins.
 // The 19-cell fixture joins its two trunks through a canopy, including a 3-axis diagonal.
 type TreeCell = readonly [number, number, number, 'bark' | 'leaves'];
@@ -219,7 +219,6 @@ assertConnectivity(
   false,
 );
 assertConnectivity(joinedTrunks, 100, true);
-
 // The tiny separate ground-contact component is visited first; the largest must win.
 const groundOutlier: TreeCell = [0, 0, 0, 'bark'];
 const floatingOutlier: TreeCell = [0, 10, 0, 'leaves'];
@@ -233,7 +232,6 @@ assertConnectivity(
   5,
   false,
 );
-
 // Stature counts occupied height from authored ground, not the buried grid floor.
 const statureOf = (p: StructureProduct) =>
   p.audit.pillars.flatMap((pillar) => pillar.metrics).find((metric) => metric.id === 'stature')!;
@@ -254,7 +252,6 @@ for (const originY of [0, -1, -12, -78]) {
     assert.equal(statureOf(compileCells([[4, -1, 4, 'bark']], originY, BARK)).value, 0);
   }
 }
-
 // 7. Parser closed sets: bad attributes, positive origin_y and bad canopy ranges fail.
 assert.throws(
   () => parseStructureSource(treeSource(TRUNK, 'origin_y = 2;', BARK), FILE),
@@ -279,7 +276,6 @@ assert.throws(
     ),
   /density/,
 );
-
 // 9. Design variants resolve imported design fields (in params and designs) before overriding.
 const RULES = './rules';
 const rulesSrc = `ashfox 1
@@ -318,7 +314,6 @@ const importedYoung = importedVariants.get('young')!;
 assert.ok(leafCount(importedYoung) < leafCount(importedBase), 'imported crown_r = 3 applies');
 assert.equal(stateAt(importedYoung, 7, 7, 7), 'minecraft:oak_log[axis=y]', 'trunk_h = 5 applies');
 assert.ok(!stateAt(importedYoung, 7, 8, 7).startsWith('minecraft:oak_log'), 'trunk stops');
-
 // 10. Limb coordinates are bounded before rasterization: a huge span fails promptly.
 const hugeStart = Date.now();
 assert.throws(
@@ -331,7 +326,6 @@ assert.throws(
   /out-of-bounds|outside grid/,
 );
 assert.ok(Date.now() - hugeStart < 2000, 'out-of-bounds limb rejects before path allocation');
-
 // 11. Curved limbs pass through the authored midpoint, deterministically.
 const ARC =
   'limb { from = (2b, 2b, 5b); to = (8b, 2b, 5b); mid = (5b, 8b, 5b); radius = 0; block = bark; }';
@@ -373,15 +367,18 @@ const willow = compile(
     'bark = "minecraft:willow_log"; leaves = "minecraft:willow_leaves";',
   ),
 );
-const nbtNames = decodeStructureNbt(willow.nbt).palette.map((e) => e.Name);
+const nbtNames = decodeStructureNbt(exportStructureNbt(willow)).palette.map((e) => e.Name);
 assert.ok(nbtNames.includes('minecraft:mangrove_log'), nbtNames.join());
 assert.ok(nbtNames.includes('minecraft:mangrove_leaves'), nbtNames.join());
 assert.ok(!nbtNames.some((n) => n.includes('willow')), 'no Ashfox-only ids in Java NBT');
-const willowLog = decodeStructureNbt(willow.nbt).palette.find(
+const willowLog = decodeStructureNbt(exportStructureNbt(willow)).palette.find(
   (e) => e.Name === 'minecraft:mangrove_log',
 );
 assert.equal(willowLog?.Properties?.axis, 'y', 'block state properties survive the mapping');
-assert.ok(willow.grid.states.includes('minecraft:willow_log[axis=y]'), 'grid keeps the species');
+assert.ok(
+  willow.grid.states.map(literal).includes('minecraft:willow_log[axis=y]'),
+  'grid keeps the species',
+);
 
 // 14. Workspace compilation exposes design variants under stable design keys.
 const workspaceConfig = JSON.stringify({

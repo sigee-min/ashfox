@@ -1,19 +1,18 @@
+import { stateLiteral, type BlockState } from '../../../project/structure/block';
 import type {
   CardinalFacing,
   IntVec3,
   StructureOp,
   ResolvedStructureUnit,
 } from '../../../project/structure/contract';
-import { parseBlockState } from '../../../project/structure/state';
 import type { StructureCustomPlacement } from '../contract';
-import { readFacing } from '../gridQuery';
 
 export const buildCustomPlacementsFromTags = (
   size: IntVec3,
   voxels: Int32Array,
-  states: readonly string[],
+  states: readonly import('../tiles/blocks').GridState[],
   customTags: readonly (string | null)[],
-  parseFacing: (state: string) => CardinalFacing,
+  parseFacing: (state: BlockState) => CardinalFacing,
 ): readonly StructureCustomPlacement[] => {
   const [w, _h, d] = size;
   const placements: StructureCustomPlacement[] = [];
@@ -23,14 +22,14 @@ export const buildCustomPlacementsFromTags = (
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
-    const fallbackState = states[voxels[idx]!] ?? 'minecraft:air';
+    const state = states[voxels[idx]!]!;
     placements.push({
       x,
       y,
       z,
       assetAlias: alias,
-      fallbackState,
-      facing: parseFacing(fallbackState),
+      fallbackState: stateLiteral(state),
+      facing: parseFacing(state),
     });
   }
   return placements;
@@ -259,5 +258,4 @@ export const verifyReachableHygiene = (
   }
 };
 
-export const parseFacingOf = (state: string): CardinalFacing =>
-  readFacing(parseBlockState(state).properties);
+export const parseFacingOf = (state: BlockState): CardinalFacing => state.facing ?? 'north';

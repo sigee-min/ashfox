@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -114,7 +114,7 @@ structure shoji_room {
 const compileSource = (file: string, source: string) => {
   const unit = parseStructureSource(source, file);
   const units = new Map<string, StructureSourceUnit>([[file, unit]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, rel);
+  return compileStructureUnits(testStructureCatalog, file, units, {}, rel);
 };
 
 // 1. Every generated interior anchor maps to a registered anchor-compatible std schema.

@@ -46,9 +46,8 @@ const SUB_SHAPE_SET = new Set<string>([
   'pane',
   'door',
   'trapdoor',
-  'lantern',
-  'carpet',
-  'vine',
+  'boxes',
+  'sheet',
 ]);
 
 type CardinalDeg = 0 | 90 | 180 | 270;
@@ -65,7 +64,7 @@ const rotateCardinalDeg = (deg: CardinalDeg, rotSteps: number): CardinalDeg => {
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
 
-export const descriptorTile = (desc: BlockDescriptor): string => {
+const descriptorTile = (desc: BlockDescriptor): string => {
   if (desc.shape === 'door') return doorPanelTile(desc);
   if (desc.shape === 'trapdoor') return desc.top;
   return desc.side;
@@ -103,6 +102,12 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
   return out;
 };
 
+const structureKind = (d: BlockDescriptor, glaze: boolean): SubVoxelKind => {
+  if (glaze) return 'pane';
+  if (d.hanging) return 'lantern';
+  if (d.shape === 'sheet') return d.clinging ? 'vine' : 'carpet';
+  return d.shape as SubVoxelKind;
+};
 const makeStructureSubVoxel = (
   cx: number,
   ly: number,
@@ -117,7 +122,8 @@ const makeStructureSubVoxel = (
   x: cx,
   y: ly,
   z: cz,
-  kind: glaze ? ('pane' as const) : (st.desc.shape as SubVoxelKind),
+  kind: structureKind(st.desc, glaze),
+  ...(st.desc.shape === 'boxes' && !st.desc.hanging ? { boxes: st.desc.boxes } : {}),
   layer,
   facing: rotateCardinalDeg(st.facing, steps),
   half: st.half,
