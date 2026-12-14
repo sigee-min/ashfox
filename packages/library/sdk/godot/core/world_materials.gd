@@ -4,6 +4,10 @@
 		_bind_water_surfaces(mi)
 		_water_meshes.append(mi)
 
+	func _bind_sub_shader_params(mat: Material) -> void:
+		if mat is ShaderMaterial:
+			_apply_subterranean_params_to_mat(mat as ShaderMaterial, _sub_shader_uniforms)
+
 	func _track_water_mat(mat: Material) -> void:
 		if mat == null:
 			return
@@ -14,6 +18,7 @@
 		if mat is ShaderMaterial:
 			var sm := mat as ShaderMaterial
 			_water_shader_mats.append(sm)
+			_bind_sub_shader_params(sm)
 			_bind_water_clock(sm, _motion_seconds())
 			if _has_aerial_params:
 				_apply_aerial_params_to_mat(sm)
@@ -195,6 +200,7 @@
 				_bind_flora_surface(mi, s, mat, scatter, is_ground_flora, is_leaf_block)
 			else:
 				_bind_lit_surface(mi, s, role, mat)
+			_bind_sub_shader_params(mi.get_active_material(s))
 		if any_flora:
 			if not has_shadow_surface and not _is_under_interior_props(mi, scope):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

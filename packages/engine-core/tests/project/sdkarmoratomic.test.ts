@@ -56,6 +56,71 @@ const onPath = (...names: string[]): string | undefined => {
   return undefined;
 };
 
+const caveWaterScript = `extends SceneTree
+
+func _initialize() -> void:
+    call_deferred("run")
+
+func run() -> void:
+    var runtime := AshfoxRuntime.new()
+    root.add_child(runtime)
+    var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world.json"))
+    var world := runtime.load_world_from_dict(data)
+    var meshes: Array[MeshInstance3D] = []
+    for cx in range(2):
+        var base := StandardMaterial3D.new()
+        base.resource_name = "world_water"
+        base.normal_texture = ImageTexture.new()
+        var plane := PlaneMesh.new()
+        plane.material = base
+        var mi := MeshInstance3D.new()
+        mi.mesh = plane
+        world.register_chunk(cx, 0, mi)
+        meshes.append(mi)
+    var template := ShaderMaterial.new()
+    template.shader = load("res://ashfox_world_water.gdshader")
+    var expected := {}
+    var initial := meshes[0].get_active_material(0) as ShaderMaterial
+    for key in ["sub_opening_count", "sub_openings", "sub_zone_count", "sub_zones_xz", "sub_zones_y"]:
+        expected[key] = initial.get_shader_parameter(key)
+    assert(expected.sub_opening_count == 2.0 and expected.sub_zone_count == 2.0)
+    for values in [expected.sub_openings, expected.sub_zones_xz, expected.sub_zones_y]:
+        assert(values.size() == 2)
+    for replacement in [template, null]:
+        var previous := meshes.map(func(mi): return mi.get_active_material(0))
+        world.set_water_material(replacement)
+        assert(meshes[0].get_active_material(0) != meshes[1].get_active_material(0))
+        for mi in meshes:
+            var active := mi.get_active_material(0) as ShaderMaterial
+            assert(active != null and not previous.has(active))
+            for key in expected:
+                assert(active.get_shader_parameter(key) == expected[key], key)
+    world.dispose()
+    runtime.queue_free()
+    print("CAVE_WATER_OK")
+    quit()
+`;
+
+const checkCaveWater = (project: string, godot: string): void => {
+  const caves = [
+    { entrance: [1, 2, 3], openings: [{ position: [1, 2, 3], radius: 4 }] },
+    { entrance: [-8, 0, 9], openings: [{ position: [-8, 0, 9], radius: 5 }] },
+  ];
+  write(project, 'world.json', JSON.stringify({ ...wetFixture().manifest, caves }));
+  write(project, 'cave.gd', caveWaterScript);
+  const output = nativeCommand(godot, [
+    '--headless',
+    '--path',
+    project,
+    '--script',
+    'res://cave.gd',
+    '--quit-after',
+    '150',
+  ]);
+  assert.doesNotMatch(output, /SCRIPT ERROR|Failed to load script/);
+  assert.match(output, /CAVE_WATER_OK/);
+};
+
 const godot = process.env.ASHFOX_GODOT_PATH || onPath('godot4', 'godot', 'godot.exe');
 if (godot) {
   withProject((project) => {
@@ -88,10 +153,11 @@ if (godot) {
     ]);
     assert.doesNotMatch(output, /SCRIPT ERROR|Failed to load script/);
     assert.match(output, /ASHFOX_NATIVE_ARMOR_OK/);
-    console.log('Godot native armor replacement passed');
+    checkCaveWater(project, godot);
+    console.log('Godot native armor and cave water replacement passed');
   });
 } else {
-  console.log('Godot native armor replacement skipped (set ASHFOX_GODOT_PATH)');
+  console.log('Godot native armor and cave water replacement skipped (set ASHFOX_GODOT_PATH)');
 }
 
 const prepareUnityProject = (project: string): void => {
