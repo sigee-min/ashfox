@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
@@ -18,7 +19,6 @@ import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { shellOf, solveRoom } from '../support/interior';
-
 const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRyokanRoom = (): InteriorRoomInput => ({
   room_id: 'main_tatami',
@@ -82,7 +82,6 @@ const makeRyokanRoom = (): InteriorRoomInput => ({
   ],
   seed: 101,
 });
-
 const makeTavernRoom = (): InteriorRoomInput => ({
   room_id: 'taproom',
   kind: 'tavern',
@@ -156,7 +155,6 @@ const makeTavernRoom = (): InteriorRoomInput => ({
   ],
   seed: 404,
 });
-
 const testClosedStyleDnaContract = (): void => {
   for (const arch of STYLE_DNA_ARCHES) {
     for (const furn of STYLE_DNA_ARCHES) {
@@ -169,7 +167,6 @@ const testClosedStyleDnaContract = (): void => {
   }
   const j = parseClosedStyleDna({ arch: 'modern', furn: 'japanese', organic: 0.12 });
   assert.deepEqual([j.arch, j.furn, j.organic], ['modern', 'japanese', 0.12]);
-
   for (const bad of [
     { arch: 'rustic', unknownKey: 1 },
     { arch: 'baroque' },
@@ -178,7 +175,6 @@ const testClosedStyleDnaContract = (): void => {
   ])
     assert.throws(() => parseClosedStyleDna(bad), InteriorContractError);
 };
-
 const testFiveLayerShellAndCorbelGuard = (): void => {
   const ryokan = makeRyokanRoom();
   const shell = shellOf(ryokan, [
@@ -277,7 +273,7 @@ const testVanillaNbtLoweringInvariants = (): void => {
     [ryokan, undefined],
     [tavern, adversarialIR],
   ] as const) {
-    const lowered = lowerInteriorToVanillaNbt(room, ir);
+    const lowered = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room, ir);
     assert.ok(
       lowered.data_version === VANILLA_NBT_DATA_VERSION &&
         lowered.clearance.passed &&
@@ -325,7 +321,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     !solved.circulation.clear_path_cells.some((c) => c[0] === 1 && c[2] === 3) &&
       solved.placed_props[0]!.nudged,
   );
-  const nbt = lowerInteriorToVanillaNbt(regRoom);
+  const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, regRoom);
   assert.ok(
     nbt.blocks.some((b) => b.pos[2] >= 8 && b.state.includes('slab')) &&
       !nbt.blocks.some((b) => b.pos[2] <= 2 && b.pos[1] === 1 && b.state.includes('slab')),

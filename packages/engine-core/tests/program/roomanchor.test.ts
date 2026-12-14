@@ -1,3 +1,4 @@
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { socketFramePoint } from '../../src/compiler/structure/meta/frame';
 import assert from 'node:assert/strict';
 import { decodeStructureNbt } from '../../src';
@@ -60,7 +61,8 @@ const build = (body: string) => {
 
 const direct = build(chamber);
 const check = (product: typeof direct, relative: number[], absolute: number[]) => {
-  const { grid, nbt } = product;
+  const { grid } = product;
+  const nbt = exportStructureNbt(product);
   const { hooks } = product;
   const { blocks, palette } = decodeStructureNbt(nbt);
   const cells = blocks

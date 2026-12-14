@@ -1,3 +1,5 @@
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
 import { parseStructureSource } from '../../src/index';
@@ -37,6 +39,7 @@ const build = (style: 'hip' | 'spire', custom: boolean, steps = 'tread') => {
     roof { on = hall; style = ${style}; axis = x; overhang = 0b; pitch = standard; stair = tile; ridge = cap; gable = stone; }
   }`;
   return evaluateStructure(
+    testStructureCatalog,
     owner,
     new Map([[owner, parseStructureSource(source, owner)]]),
     (_, path) => path,
@@ -58,7 +61,7 @@ for (const style of ['hip', 'spire'] as const) {
   for (let index = 0; index < plain.voxels.length; index += 1) {
     const id = plain.voxels[index]!;
     if (id < 0) continue;
-    const fallbackState = plain.states[id]!;
+    const fallbackState = literal(plain.states[id]!);
     const { name, properties } = parseBlockState(fallbackState);
     const alias = aliases.get(name);
     if (!alias) continue;

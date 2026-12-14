@@ -1,5 +1,6 @@
+import { defaultBlock, type BlockCatalog } from '../tiles/catalog';
+import type { BlockState } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3, RoofPitch } from '../../../project/structure/contract';
-import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { StructureRoomMeta } from '../contract';
 import { pitchStepY } from '../roof/roofPitch';
 
@@ -7,7 +8,7 @@ export type VoxelPut = (
   x: number,
   y: number,
   z: number,
-  state: string,
+  state: BlockState,
   assetAlias: string | null,
 ) => void;
 
@@ -15,7 +16,7 @@ export type StateResolve = (
   keyOrState: string,
   ownerPath: string,
   pos?: IntVec3,
-) => { readonly state: string; readonly assetAlias: string | null };
+) => { readonly state: BlockState; readonly assetAlias: string | null };
 
 export const octagonChamfer = (w: number, d: number): number =>
   w <= 2 || d <= 2 ? 0 : Math.max(1, Math.floor(Math.min(w, d) / 4));
@@ -152,16 +153,10 @@ export const octagonWallRange = (
 };
 
 export const withStairFacing = (
-  baseState: string,
+  baseState: BlockState,
   facing: CardinalFacing,
   half: 'bottom' | 'top' = 'bottom',
-): string => {
-  const parsed = parseBlockState(baseState);
-  return formatBlockState({
-    name: parsed.name,
-    properties: { ...parsed.properties, half, facing },
-  });
-};
+): BlockState => ({ ...baseState, half, facing });
 
 const emitHipRing = (
   y: number,
@@ -373,6 +368,7 @@ const visitSpireTierRows = (
 };
 
 const emitSpireFinial = (
+  blocks: BlockCatalog,
   cx: number,
   cz: number,
   startY: number,
@@ -386,10 +382,22 @@ const emitSpireFinial = (
   const cap = resolve(ridgeKey, owner, [cx, startY, cz]);
   put(cx, startY, cz, cap.state, cap.assetAlias);
   if (startY + 2 <= maxY) {
-    put(cx, startY + 1, cz, 'minecraft:dark_oak_fence', null);
-    put(cx, startY + 2, cz, 'minecraft:lantern[hanging=false]', null);
+    put(cx, startY + 1, cz, defaultBlock(blocks, 'finial_post'), null);
+    put(
+      cx,
+      startY + 2,
+      cz,
+      { ...defaultBlock(blocks, 'pendant_light'), properties: { hanging: 'false' } },
+      null,
+    );
   } else if (startY + 1 <= maxY) {
-    put(cx, startY + 1, cz, 'minecraft:lantern[hanging=false]', null);
+    put(
+      cx,
+      startY + 1,
+      cz,
+      { ...defaultBlock(blocks, 'pendant_light'), properties: { hanging: 'false' } },
+      null,
+    );
   }
 };
 
@@ -434,6 +442,7 @@ const emitSpireTier = (
 };
 
 export const emitSpireRoof = (
+  blocks: BlockCatalog,
   op: SpireSpec,
   min: IntVec3,
   max: IntVec3,
@@ -448,7 +457,7 @@ export const emitSpireRoof = (
   let [x1, z1] = [max[0] - inset, max[2] - inset];
   for (let level = 0; x0 <= x1 && z0 <= z1 && curY <= max[1]; level += 1) {
     if (x0 === x1 && z0 === z1) {
-      emitSpireFinial(x0, z0, curY, max[1], op.ridge, resolve, owner, put);
+      emitSpireFinial(blocks, x0, z0, curY, max[1], op.ridge, resolve, owner, put);
       break;
     }
     const tierH = op.pitch === 'shallow' ? 1 : op.pitch === 'steep' || level < 2 ? 2 : 1;

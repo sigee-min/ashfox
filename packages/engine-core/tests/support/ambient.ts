@@ -1,3 +1,4 @@
+import { cell } from './blocks';
 import type { WorldCompiledPlacement } from '../../src/compiler/world/contract';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import type { LitBuilding } from '../../src/compiler/world/village/ambient';
@@ -20,7 +21,7 @@ export const smokeBuilding = (
     density: 1,
     seed: 1,
     size: [5, 5, 5],
-    states: ['minecraft:air', 'minecraft:stone'],
+    states: ['minecraft:air', 'minecraft:stone'].map(cell),
     voxels: publishReadonly(voxels),
     customTags: Array.from({ length: voxels.length }, () => null),
     customPlacements: [],

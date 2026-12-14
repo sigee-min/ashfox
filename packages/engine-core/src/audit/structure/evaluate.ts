@@ -5,7 +5,7 @@ import {
   round2,
 } from '@ashfox/internal-contracts';
 import { deepFreeze } from '../../immutable';
-import { minecraftStateError } from '../../project/structure/state';
+
 import type {
   StructureAuditDeduction,
   StructureAuditEvaluator,
@@ -194,10 +194,8 @@ const envelopeGate = (enc: EnclosureResult): StructureAuditGate =>
     'Preserve solid exterior wall backing behind interior alcoves and volumes.',
   );
 
-const validMinecraftIdsGate = (grid: StructureGrid): StructureAuditGate => {
-  const validIds = grid.states.every(
-    (s) => s === 'minecraft:air' || minecraftStateError(s) === null,
-  );
+const validPaletteGate = (grid: StructureGrid): StructureAuditGate => {
+  const validIds = grid.states.every((s, i) => (i === 0 ? s.block === 'air' : s.block !== 'air'));
   const idMsg = validIds
     ? 'All palette states match canonical Minecraft IDs.'
     : 'Invalid Minecraft block state detected.';
@@ -206,7 +204,7 @@ const validMinecraftIdsGate = (grid: StructureGrid): StructureAuditGate => {
     validIds,
     idMsg,
     [],
-    'Use valid minecraft:block_id states.',
+    'Use valid namespace:block_id states.',
   );
 };
 
@@ -267,7 +265,7 @@ const buildGates = (
     envelopeGate(enc),
     watertightGate(water),
     blankWallGate(facade),
-    validMinecraftIdsGate(grid),
+    validPaletteGate(grid),
     ...buildStairGates(circ),
     ...buildInteriorSemanticGates(grid),
   ];

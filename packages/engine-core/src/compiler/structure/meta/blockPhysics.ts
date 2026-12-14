@@ -1,6 +1,8 @@
+import type { GridState } from '../../../compiler/structure/tiles/blocks';
+import { stateParts } from '../../../project/structure/block';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { parseBlockState, type ParsedBlockState } from '../../../project/structure/state';
+import { type ParsedBlockState } from '../../../project/structure/state';
 import type { StructureGrid } from '../contract';
 import { readFacing, voxelAt } from '../gridQuery';
 import { ironBarsBoxes, shapeBoxSpecs } from '../mesh/shapes';
@@ -30,18 +32,10 @@ export interface PhysicsState {
 const BARRIER_HEIGHT_16 = 24;
 const FULL_BOX: readonly LocalBox16[] = [{ from: [0, 0, 0], to: [16, 16, 16] }];
 /** Furniture-like shapes collide as one bounding box of their visible parts. */
-const BOUNDED_SHAPES = new Set<BlockDescriptor['shape']>([
-  'bed',
-  'chest',
-  'anvil',
-  'table',
-  'campfire',
-  'chain',
-]);
-
-export const physicsStates = (states: readonly string[]): readonly PhysicsState[] =>
+const BOUNDED_SHAPES = new Set<BlockDescriptor['shape']>(['boxes', 'post']);
+export const physicsStates = (states: readonly GridState[]): readonly PhysicsState[] =>
   states.map((s) => {
-    const parsed = parseBlockState(s);
+    const parsed = stateParts(s);
     return { parsed, facing: readFacing(parsed.properties) };
   });
 
@@ -142,7 +136,7 @@ type CellBlock = BlockDescriptor | undefined;
 
 /** Mutable evaluation grids grow their palette while operations run. */
 export const evaluationBlockAt = (
-  grid: PhysicsVoxelGrid & { readonly states: readonly string[] },
+  grid: PhysicsVoxelGrid & { readonly states: readonly GridState[] },
   x: number,
   y: number,
   z: number,
@@ -163,7 +157,7 @@ export const bodyObstruction = (feet: CellBlock, head: CellBlock): 0 | 1 | undef
 
 /** Binds voxel collision and stand-surface queries to a voxel grid whose block states are final. */
 export const gridOccupancyQuery = (
-  grid: PhysicsVoxelGrid & { readonly states: readonly string[] },
+  grid: PhysicsVoxelGrid & { readonly states: readonly GridState[] },
 ): GridOccupancyQuery => {
   const descriptors = grid.states.map(describeBlockState);
   const states = physicsStates(grid.states);

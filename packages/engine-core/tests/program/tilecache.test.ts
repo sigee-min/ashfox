@@ -1,14 +1,15 @@
+import { surfaceIndex } from '../../src/compiler/surface/surfaceLookup';
 import { seededCatalog } from '../support/recipes';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import { knownTileIds, tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
+import { tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
 import { cachedStructureTile } from '../../src/compiler/structure/mesh/tile';
 
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
 
 // One catalog of means fits. Touching the oldest entry protects it on overflow.
 {
-  const capacity = knownTileIds().length;
+  const capacity = surfaceIndex(testSurfaceCatalog).size;
   const stone = (seed: number) => tileMeanSrgb('stone', seededCatalog('stone', 300000 + seed));
   const hot = stone(0);
   const cold = stone(1);
@@ -20,10 +21,7 @@ import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/at
     stone(seed);
     assert.equal(tileMeanSrgb('smooth_stone', seededCatalog('stone', seed)), invariant);
   }
-  assert.throws(
-    () => tileMeanSrgb('unlisted_opaline_tile', testSurfaceCatalog),
-    /no semantics entry/,
-  );
+  assert.throws(() => tileMeanSrgb('unlisted_opaline_tile', testSurfaceCatalog), /Unknown surface/);
   assert.equal(stone(0), hot);
   const late = stone(capacity - 1);
   assert.equal(stone(capacity - 1), late);

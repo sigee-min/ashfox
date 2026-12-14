@@ -38,7 +38,8 @@ export const compileDirectoryWorkspace = (
     files,
     new Map([
       ...[...loadStdLibsCached()].filter(
-        ([path]) => path.includes('/surface/') || path.includes('/leaf/'),
+        ([path]) =>
+          path.includes('/block/') || path.includes('/surface/') || path.includes('/leaf/'),
       ),
       [STD_INDEX, INDEX_SOURCE],
       [cameraSpec, getCameraStdSource()],

@@ -1,5 +1,5 @@
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
@@ -296,7 +296,7 @@ structure pom_lod_box {
   box { from = (1b, 1b, 1b); to = (3b, 3b, 3b); block = w; }
 }`;
   const compiled = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'pom_lod_box.ashfox',
     new Map([['pom_lod_box.ashfox', parseStructureSource(baseSrc, 'pom_lod_box.ashfox')]]),
     {},

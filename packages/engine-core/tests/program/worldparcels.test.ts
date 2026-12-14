@@ -1,5 +1,5 @@
 import { testArchTiles, testLayer } from '../support/atlas';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
@@ -141,7 +141,7 @@ ${VILLAGE_TREE_IMPORTS}
   }
 }`;
 const towerStruct = compileStructureUnits(
-  testSurfaces,
+  testStructureCatalog,
   'tower_block.ashfox',
   new Map([
     [

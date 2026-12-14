@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import {
   CUBE_FACE_DIRECTIONS,
@@ -249,7 +250,7 @@ const gridOf = (neighbor?: Vec3, custom = false): StructureGrid => {
     density: 1,
     seed: 0,
     size: [5, 5, 5],
-    states: STATES,
+    states: STATES.map(cell),
     voxels: publishReadonly(voxels),
     customTags,
     customPlacements: [],
@@ -271,8 +272,8 @@ const gridOf = (neighbor?: Vec3, custom = false): StructureGrid => {
   };
 };
 
-const descriptors = STATES.map(describeBlockState);
-const states = STATES.map(cacheBlockState);
+const descriptors = STATES.map(cell).map(describeBlockState);
+const states = STATES.map(cell).map(cacheBlockState);
 const FULL: LocalBoxSpec = { from: [0, 0, 0], to: [16, 16, 16] };
 const INSET: LocalBoxSpec = { from: [1, 2, 3], to: [13, 14, 15] };
 const cull = (
@@ -324,8 +325,8 @@ const testGridShapeOrder = (): void => {
     (_layer, _tile, dir) => {
       dirs.push(dir);
     },
-    describeBlockState(state),
-    cacheBlockState(state),
+    describeBlockState(cell(state)),
+    cacheBlockState(cell(state)),
     ...CENTER,
     { from: [0, 0, 0], to: [0, 0, 0], uvs: [], colors: [] },
   );
@@ -343,8 +344,8 @@ const testCardinalTrimAndArmBits = (): void => {
     const mask = EXPECTED.find((f) => f.dir === e.opposite)!.bit;
     for (const block of ['oak_fence', 'iron_bars', 'cobblestone_wall']) {
       const state = `minecraft:${block}[${e.dir}=${block === 'cobblestone_wall' ? 'low' : 'true'}]`;
-      const cached = cacheBlockState(state);
-      const boxes = shapeBoxSpecs(describeBlockState(state), cached.parsed, cached.facing);
+      const cached = cacheBlockState(cell(state));
+      const boxes = shapeBoxSpecs(describeBlockState(cell(state)), cached.parsed, cached.facing);
       assert.ok(boxes.length > 1);
       assert.ok(
         boxes.slice(1).every((arm) => arm.skipMask === mask),

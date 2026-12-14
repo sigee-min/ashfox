@@ -1,3 +1,5 @@
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mock } from 'node:test';
@@ -15,7 +17,12 @@ structure jetty_test {
 }`;
   const relative = (owner: string, spec: string) =>
     path.posix.join(path.posix.dirname(owner), spec);
-  return evaluateStructure(file, new Map([[file, parseStructureSource(source, file)]]), relative);
+  return evaluateStructure(
+    testStructureCatalog,
+    file,
+    new Map([[file, parseStructureSource(source, file)]]),
+    relative,
+  );
 };
 
 const room = (name: string, from: string, size: string) =>
@@ -42,7 +49,7 @@ const testPlacedJetty = (rotation: 90 | 270, offset: string, west: string): void
 
   const [width, , depth] = placed.grid.size;
   const cell = (x: number, y: number, z: number) =>
-    placed.grid.states[placed.grid.voxels[(y * depth + z) * width + x]!];
+    literal(placed.grid.states[placed.grid.voxels[(y * depth + z) * width + x]!]!);
   assert.equal(cell(16, 4, 3), 'minecraft:oak_planks');
   assert.equal(cell(16, 3, 3), 'minecraft:oak_stairs[facing=west,half=top,shape=straight]');
   assert.deepEqual(placed.grid.states, direct.grid.states);

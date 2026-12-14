@@ -1,6 +1,6 @@
 import { selectCustomEntry } from '../../src/compiler/directory/structureCustom';
 
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { loadStdLibsCached } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { sealModelWorkspace } from '../../src/compiler/directory/modelWorkspace';
@@ -181,7 +181,7 @@ assert.ok(model);
 const rules = 'ashfox 1 module rules { export design Tree { material: string = "post"; } }';
 const compilePost = (source: string) =>
   compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'house.ashfox',
     new Map([
       ['house.ashfox', parseStructureSource(source, 'house.ashfox')],

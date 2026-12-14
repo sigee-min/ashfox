@@ -1,4 +1,4 @@
-import { testSurfaces } from './look';
+import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
 import { assertBeaconGeometry } from './beaconglb';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
@@ -453,7 +453,7 @@ export const assertCustomFixtureClearance = (base: string): void => {
       ),
     );
     const { structures, trees } = resolveWorldStructures(
-      testSurfaces,
+      testStructureCatalog,
       unit,
       entry,
       (path) => files.get(path)?.source,

@@ -1,3 +1,4 @@
+import type { StructureCatalog } from './tiles/catalog';
 import { voxelAt } from './gridQuery';
 import { bodyObstruction, evaluationBlockAt, hasStandSupport } from './meta/blockPhysics';
 import { evaluateScalarInt } from '../../project/structure/expr';
@@ -78,7 +79,7 @@ const assertExitCellValid = (
     failEval(
       rootPath,
       'structure.stair-exit-blocked',
-      `Stair top exit (${tx}, ${ty}, ${tz}) headroom blocked by ${blk}`,
+      `Stair top exit (${tx}, ${ty}, ${tz}) headroom blocked by ${blk.block}`,
     );
   }
 };
@@ -131,7 +132,8 @@ const finalizeEvalResult = (
   state: EvalState,
   originY: number,
 ): EvaluatedStructureResult => {
-  solveBlockConnections(state.voxels, state.states, state.stateToIdx, state.size);
+  const { catalog, voxels, states, stateToIdx, size } = state;
+  solveBlockConnections(catalog.blocks, voxels, states, stateToIdx, size);
   const rooms = resolveRoomEnclosure([...state.rooms.values()], state.voxels, state.size);
   const openings = resolveOpeningConnections(state.openings, rooms);
   const stairs = getStairMetas(state);
@@ -183,6 +185,7 @@ const finalizeEvalResult = (
 };
 
 export const evaluateStructure = (
+  catalog: StructureCatalog,
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   relative: (owner: string, specifier: string) => string,
@@ -192,12 +195,19 @@ export const evaluateStructure = (
   const cached = cache.get(rootPath);
   if (cached) return cached;
   const resolved = resolveStructureUnitDesigns(units, relative);
-  const result = evaluateResolvedStructure(rootPath, resolved, relative, evaluatedGridCache);
+  const result = evaluateResolvedStructure(
+    catalog,
+    rootPath,
+    resolved,
+    relative,
+    evaluatedGridCache,
+  );
   if (evaluatedGridCache) cache.set(rootPath, deepFreeze(result));
   return result;
 };
 
 export const evaluateResolvedStructure = (
+  catalog: StructureCatalog,
   rootPath: string,
   { units: resolvedUnits, usedImports: designUsedImports }: ResolvedStructureDesigns,
   relative: (owner: string, specifier: string) => string,
@@ -205,7 +215,14 @@ export const evaluateResolvedStructure = (
 ): EvaluatedStructureResult => {
   const root = resolvedUnits.get(rootPath)!;
   const originY = scanMinOriginY(root, rootPath);
-  const state = createEvalState(rootPath, resolvedUnits, relative, evaluatedGridCache, originY);
+  const state = createEvalState(
+    catalog,
+    rootPath,
+    resolvedUnits,
+    relative,
+    evaluatedGridCache,
+    originY,
+  );
   for (const [owner, aliases] of designUsedImports) {
     const target = state.usedImports.get(owner);
     if (target) for (const a of aliases) target.add(a);

@@ -1,4 +1,6 @@
-import { testSurfaces as std } from '../support/look';
+import { cell } from '../support/./blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { testStructureCatalog as std } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type {
@@ -79,7 +81,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
 }`;
 type Product = ReturnType<typeof compileInline>;
 const assertNbtMatchesWalkableCells = (product: Product, label: string): void => {
-  const decoded = decodeStructureNbt(product.nbt);
+  const decoded = decodeStructureNbt(exportStructureNbt(product));
   const nameAt = new Map(
     decoded.blocks.map((b) => [b.pos.join(','), decoded.palette[b.state]!.Name]),
   );
@@ -180,7 +182,11 @@ const testRotatedHouseAgreement = (): void => {
     const offset = structureFrameOffset(product.grid);
     const anchor = globe.from_16.map((from, i) => (from + globe.to_16[i]!) / 32 + offset[i]!);
     assert.deepEqual([lamp.position, lamp.color], [anchor, globe.color_tint]);
-    assert.deepEqual(compileInline(rotatedHouse(rotate)).nbt, product.nbt, 'recompile is stable');
+    assert.deepEqual(
+      exportStructureNbt(compileInline(rotatedHouse(rotate))),
+      exportStructureNbt(product),
+      'recompile is stable',
+    );
   }
   assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
 };
@@ -251,7 +257,6 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
   assert.ok(!audit.hard_gates.some((g) => g.id.startsWith('vanilla_')), 'no target supplied');
   return { circulation, audit };
 };
-
 const testRotatedRequiredHeadroom = (): void => {
   assert.equal(auditGeometry(BASE_ROOM, []).circulation.min_headroom_b, 4);
   // The raw box is south of the second door. Yaw moves it across the inward threshold.
@@ -280,7 +285,6 @@ const testRotatedRequiredHeadroom = (): void => {
   assert.match(clearance.message, /1.94b headroom/);
   assert.match(clearance.message, /reachable cell/);
 };
-
 const testHeadroomAndReachabilityShareOneAnswer = (): void => {
   const verdict = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
     const report = snapshotOf(room, boxes);
@@ -451,9 +455,9 @@ const testRepeatedRoomKeepsInstanceIdentity = (): void => {
     stories: [],
   } as const;
   const compile = () => {
-    const state = createEvalState(FILE, units, rel);
+    const state = createEvalState(std, FILE, units, rel);
     const plank = 'minecraft:oak_planks';
-    state.states.push(plank);
+    state.states.push(cell(plank));
     state.stateToIdx.set(plank, 1);
     const layer = state.size[0] * state.size[2];
     state.voxels.fill(1, 0, layer);

@@ -1,4 +1,6 @@
-import { testSurfaces } from '../support/look';
+import { cell, literal } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -20,11 +22,9 @@ import { classifyRoomCell } from '../../src/compiler/structure/ops/octagon';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { showcaseEntryNames, sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { testStructureSource } from '../support/structuresource';
-
 const validator = require('gltf-validator');
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
 const emptyMesh: StructureProduct['bakedMesh'] = {
   batches: [],
   textures: {},
@@ -32,7 +32,6 @@ const emptyMesh: StructureProduct['bakedMesh'] = {
   rawFaceCount: 0,
   mergedQuadCount: 0,
 };
-
 const makeLighting = ([w, h, d]: readonly [
   number,
   number,
@@ -41,7 +40,6 @@ const makeLighting = ([w, h, d]: readonly [
   size: [w, h, d],
   sky: new Uint8Array(w * h * d).fill(15),
 });
-
 const buildEnvelopeTestGrid = (breached: boolean): StructureGrid => {
   const [w, h, d] = [11, 8, 11] as const;
   const voxels = new Int32Array(w * h * d).fill(-1);
@@ -65,7 +63,9 @@ const buildEnvelopeTestGrid = (breached: boolean): StructureGrid => {
     density: 2,
     seed: 1,
     size: [w, h, d],
-    states,
+    get states() {
+      return states.map(cell);
+    },
     voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(w * h * d).fill(null),
     customPlacements: [],
@@ -95,7 +95,6 @@ const buildEnvelopeTestGrid = (breached: boolean): StructureGrid => {
     },
   };
 };
-
 const testExteriorEnvelopeGate = (): void => {
   const intact = evaluateStructureQuality(
     buildEnvelopeTestGrid(false),
@@ -124,7 +123,7 @@ const testExteriorEnvelopeGate = (): void => {
 const testWallThicknessAwareAlcoves = (): void => {
   const thinSrc = `ashfox 1 structure thin_niche { size = (15b, 10b, 15b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 2; width = 3; height = 3; } alcove shrine { kind = display; wall = east; at = 2; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const thin = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'thin.ashfox',
     new Map([['thin.ashfox', parseStructureSource(thinSrc, 'thin.ashfox')]]),
     {},
@@ -138,15 +137,18 @@ const testWallThicknessAwareAlcoves = (): void => {
   assert.ok(eastBoxes.length >= 3 && eastBoxes.every((b) => b.to_16[0] <= 12 * 16));
   const thickSrc = `ashfox 1 structure thick_alc { size = (15b, 10b, 15b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } box { from = (2b, 0b, 1b); to = (12b, 7b, 1b); block = oak; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const thick = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'ta.ashfox',
     new Map([['ta.ashfox', parseStructureSource(thickSrc, 'ta.ashfox')]]),
     {},
     rel,
   );
   const [tw, , td] = thick.grid.size;
-  assert.equal(thick.grid.states[thick.grid.voxels[(2 * td + 2) * tw + 7]!], 'minecraft:air');
-  const nbt = decodeStructureNbt(thick.nbt);
+  assert.equal(
+    literal(thick.grid.states[thick.grid.voxels[(2 * td + 2) * tw + 7]!]!),
+    'minecraft:air',
+  );
+  const nbt = decodeStructureNbt(exportStructureNbt(thick));
   const oakIdx = nbt.palette.findIndex((p) => p.Name === 'minecraft:oak_planks');
   assert.equal(
     nbt.blocks.some(
@@ -156,7 +158,7 @@ const testWallThicknessAwareAlcoves = (): void => {
   );
   const octSrc = `ashfox 1 structure oct_env { size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; roof = "minecraft:spruce_stairs"; ridge = "minecraft:spruce_slab[type=bottom]"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room tower { from = (1b, 1b); size = (9b, 9b); shape = octagon; kind = tower; plinth = stone; floor = oak; wall = stone; ceiling = oak; } facade tower.south { door { at = center; width = 1b; height = 2b; block = door; } } } roof { on = tower; style = hip; pitch = steep; stair = roof; ridge = ridge; } }`;
   const oct = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'oct.ashfox',
     new Map([['oct.ashfox', parseStructureSource(octSrc, 'oct.ashfox')]]),
     {},
@@ -187,7 +189,7 @@ const compileFootprint = (
     ${afterFloor}
   }`;
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'rooms.ashfox',
     new Map([['rooms.ashfox', parseStructureSource(source, 'rooms.ashfox')]]),
     {},
@@ -236,12 +238,12 @@ const changeVoxels = (
   changes: readonly (readonly [IntVec3, string])[],
 ): StructureGrid => {
   const voxels = Int32Array.from(grid.voxels);
-  const states = [...grid.states];
+  const states = grid.states.map(literal);
   for (const [[x, y, z], state] of changes) {
     if (!states.includes(state)) states.push(state);
     voxels[cellIndex(grid, x, y, z)] = states.indexOf(state);
   }
-  return { ...grid, states, voxels: publishReadonly(voxels) };
+  return { ...grid, states: states.map(cell), voxels: publishReadonly(voxels) };
 };
 
 const testRoomLeaks = (grid: StructureGrid, wall: IntVec3, inside: IntVec3): void => {

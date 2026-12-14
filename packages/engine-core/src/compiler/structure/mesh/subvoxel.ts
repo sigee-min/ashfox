@@ -4,7 +4,7 @@ import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { ParsedBlockState } from '../../../project/structure/state';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
-import { bx, em, MASK_D, MASK_U, MASK_UD, rotateBox, type LocalBoxSpec } from './subvoxelBox';
+import { bx, em, rotateBox, type LocalBoxSpec } from './subvoxelBox';
 
 const stairStepBoxes = (
   shape: string,
@@ -46,95 +46,6 @@ export const stairBoxes = (
   }
   return out;
 };
-
-export const bedBoxes = (
-  props: Readonly<Record<string, string>>,
-  facing: CardinalFacing,
-  trimTile: string,
-): readonly LocalBoxSpec[] => {
-  const head = props.part === 'head';
-  const b: LocalBoxSpec[] = [
-    bx(0, 0, 0, 2.5, 4, 2.5, 'spruce_planks'),
-    bx(13.5, 0, 0, 16, 4, 2.5, 'spruce_planks'),
-    bx(0, 0, 13.5, 2.5, 4, 16, 'spruce_planks'),
-    bx(13.5, 0, 13.5, 16, 4, 16, 'spruce_planks'),
-    bx(0, 3, 2, 1.5, 6, 14, trimTile),
-    bx(14.5, 3, 2, 16, 6, 14, trimTile),
-    bx(1, 4, 1, 15, 8.5, 15, 'plaster_white'),
-    bx(0, 4, head ? 0 : 14, 16, head ? 14 : 10, head ? 2 : 16, 'spruce_planks'),
-    bx(0, 4, head ? 0 : 13.5, 2.5, head ? 16 : 12, head ? 2.5 : 16, trimTile),
-    bx(13.5, 4, head ? 0 : 13.5, 16, head ? 16 : 12, head ? 2.5 : 16, trimTile),
-    {
-      from: [1, 8.5, head ? 7 : 0],
-      to: [15, 9.8, head ? 16 : 14],
-      role: 'top',
-      layer: 'opaque',
-      skipMask: MASK_D,
-    },
-    head
-      ? bx(2.5, 8.5, 2, 13.5, 11, 6.5, 'plaster_white')
-      : bx(1, 9.8, 0, 15, 10.6, 3, 'plaster_white'),
-  ];
-  return partitionBoxes(b).map((spec) => rotateBox(spec, facing));
-};
-
-export const tableBoxes = (trimTile: string): readonly LocalBoxSpec[] => [
-  { from: [0, 13.5, 0], to: [16, 16, 16], role: 'top', layer: 'opaque' },
-  {
-    from: [0.75, 12, 0.75],
-    to: [15.25, 13.5, 15.25],
-    role: 'side',
-    layer: 'opaque',
-    skipMask: MASK_U,
-  },
-  { from: [1.5, 0, 1.5], to: [4, 12, 4], role: 'side', layer: 'opaque', skipMask: MASK_U },
-  { from: [12, 0, 1.5], to: [14.5, 12, 4], role: 'side', layer: 'opaque', skipMask: MASK_U },
-  { from: [1.5, 0, 12], to: [4, 12, 14.5], role: 'side', layer: 'opaque', skipMask: MASK_U },
-  { from: [12, 0, 12], to: [14.5, 12, 14.5], role: 'side', layer: 'opaque', skipMask: MASK_U },
-  bx(2, 3, 4, 3.5, 4.5, 12, trimTile),
-  bx(12.5, 3, 4, 14, 4.5, 12, trimTile),
-  bx(3.5, 3, 7.25, 12.5, 4.5, 8.75, trimTile),
-];
-
-export const campfireBoxes = (): readonly LocalBoxSpec[] => [
-  bx(1, 0, 2, 15, 4, 6, 'spruce_planks'),
-  bx(1, 0, 10, 15, 4, 14, 'spruce_planks'),
-  bx(2, 3.5, 1, 6, 7.5, 15, 'oak_planks'),
-  bx(10, 3.5, 1, 14, 7.5, 15, 'oak_planks'),
-  em(3, 0, 3, 13, 2.5, 13, 'hearth_ember', MASK_D),
-  em(5, 2.5, 5, 11, 10, 11, undefined, MASK_D),
-];
-
-export const lanternBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSpec[] => {
-  const y = props.hanging === 'true' ? 2 : 0;
-  const out: LocalBoxSpec[] = [
-    em(5, y + 1, 5, 11, y + 7, 11, undefined, MASK_UD),
-    bx(4.5, y, 4.5, 11.5, y + 1, 11.5, 'iron_flue'),
-    bx(4.5, y + 7, 4.5, 11.5, y + 8.5, 11.5, 'iron_flue'),
-    bx(6, y + 8.5, 6, 10, y + 10, 10, 'iron_flue', 'opaque', MASK_D),
-    bx(4.5, y + 1, 4.5, 5.5, y + 7, 5.5, 'iron_flue', 'opaque', MASK_UD),
-    bx(10.5, y + 1, 4.5, 11.5, y + 7, 5.5, 'iron_flue', 'opaque', MASK_UD),
-    bx(4.5, y + 1, 10.5, 5.5, y + 7, 11.5, 'iron_flue', 'opaque', MASK_UD),
-    bx(10.5, y + 1, 10.5, 11.5, y + 7, 11.5, 'iron_flue', 'opaque', MASK_UD),
-  ];
-  if (y > 0) out.push(bx(7.25, y + 10, 7.25, 8.75, 16, 8.75, 'iron_flue', 'opaque', MASK_D));
-  return out;
-};
-
-export const torchBoxes = (name: string, facing: CardinalFacing): readonly LocalBoxSpec[] =>
-  name.includes('wall_torch')
-    ? [
-        bx(6.5, 4, 14.5, 9.5, 8, 16, 'iron_flue'),
-        bx(7, 5, 11, 9, 7, 14.5, 'iron_flue'),
-        bx(7.25, 5, 11.5, 8.75, 10.5, 13, 'spruce_planks'),
-        em(6.5, 10, 10.75, 9.5, 13.5, 13.75),
-      ].map((b) => rotateBox(b, facing))
-    : [
-        bx(6.5, 0, 6.5, 9.5, 1.5, 9.5, 'iron_flue'),
-        bx(6.75, 8, 6.75, 9.25, 9, 9.25, 'iron_flue'),
-        bx(7.25, 1.5, 7.25, 8.75, 8.5, 8.75, 'spruce_planks', 'opaque', MASK_UD),
-        em(6.5, 8.8, 6.5, 9.5, 12, 9.5, undefined, MASK_D),
-      ];
 
 /**
  * Open door leaf: a quarter turn about the hinge post. In the north frame the closed leaf lies

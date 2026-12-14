@@ -1,4 +1,4 @@
-import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
+import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
 import { createRecordScope } from '../../src/project/stdlib/records';
 import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';
@@ -94,13 +94,14 @@ export const testWorldContext = (unit: WorldSourceUnit, file: string) => ({
   resolvePreset: createPresetLookResolver(file, repoSource(new Map())),
 });
 
-export const testSurfaces = resolveSurfaces(
+export const testStructureCatalog = resolveStructureCatalog(
   createRecordScope(
     [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
     repoSource(new Map()),
   ).records,
 );
 
+export const testSurfaces = testStructureCatalog.surfaces;
 export const testSurfaceCatalog = { id: 'test', surfaces: testSurfaces };
 /** Compiles a parsed test world with the std environment modules and fixture prop catalog. */
 export const compileWithStdLook = (

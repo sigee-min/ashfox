@@ -1,3 +1,5 @@
+import { cell } from '../support/blocks';
+import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
 import assert from 'node:assert/strict';
 import { compiledModelToProjectDocument } from '../../src/project/create';
 import { evaluateAssetQuality, measureSceneGeometry } from '../../src';
@@ -11,7 +13,7 @@ import {
   type SceneGraph,
 } from '../../src/model/scene';
 import type { Vec3 } from '../../src/model/identity';
-import { bedBoxes, doorBoxes, glassPaneBoxes } from '../../src/compiler/structure/mesh/subvoxel';
+import { doorBoxes, glassPaneBoxes } from '../../src/compiler/structure/mesh/subvoxel';
 import { ironBarsBoxes } from '../../src/compiler/structure/mesh/shapes';
 import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
@@ -201,10 +203,19 @@ assert.deepEqual(partitionBoxes([left, { ...left, tileOverride: 'trim' }]), [
 ]);
 
 for (const dir of directions) {
-  for (const part of ['foot', 'head']) clean(bedBoxes({ part }, dir, 'trim'));
+  for (const part of ['foot', 'head'])
+    clean(
+      shapeBoxSpecs(
+        cell('red_bed[part=' + part + ']').descriptor,
+        { name: 'red_bed', properties: { part } },
+        dir,
+        false,
+        'trim',
+      ),
+    );
   for (const type of ['iron', 'oak', 'spruce'])
     for (const open of [true, false]) {
-      const desc = describeBlockState(`minecraft:${type}_door[open=${open}]`);
+      const desc = describeBlockState(cell(`minecraft:${type}_door[open=${open}]`));
       for (const half of ['upper', 'lower'])
         for (const hinge of ['left', 'right']) clean(doorBoxes(desc, { half, hinge }, dir, 'trim'));
     }

@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import assert from 'node:assert/strict';
@@ -43,9 +43,9 @@ structure oak {
   ]);
 
 const units = unitsFor('rules.Tree.height');
-const base = compileStructureUnits(testSurfaces, file, units, {}, relative);
-const products = compileStructureDesignVariants(testSurfaces, file, units, {}, relative);
-const evaluations = evaluateStructureDesigns(file, units, relative);
+const base = compileStructureUnits(testStructureCatalog, file, units, {}, relative);
+const products = compileStructureDesignVariants(testStructureCatalog, file, units, {}, relative);
+const evaluations = evaluateStructureDesigns(testStructureCatalog, file, units, relative);
 assert.deepEqual([...products.keys()], ['young', 'same']);
 assert.deepEqual([...evaluations.keys()], ['young', 'same']);
 for (const [name, product] of products) {
@@ -61,10 +61,10 @@ const error = (e: unknown) =>
   e.detail.file === file &&
   e.detail.actual === 'Unused import "rules"';
 assert.throws(
-  () => compileStructureDesignVariants(testSurfaces, file, unused, {}, relative),
+  () => compileStructureDesignVariants(testStructureCatalog, file, unused, {}, relative),
   error,
 );
-assert.throws(() => evaluateStructureDesigns(file, unused, relative), error);
+assert.throws(() => evaluateStructureDesigns(testStructureCatalog, file, unused, relative), error);
 
 const entry = 'worlds/probe.ashfox';
 const world = parseWorldSource(
@@ -98,7 +98,8 @@ structure moonvault {
   }
   anchor portal : std.entry { at = (4b, elevation, 7b); facing = south; }
 }`;
-  return resolveWorldStructures(testSurfaces, world, entry, () => source, new Map()).structures;
+  return resolveWorldStructures(testStructureCatalog, world, entry, () => source, new Map())
+    .structures;
 };
 
 const lower = 'export design lower { level: int = 1; }';

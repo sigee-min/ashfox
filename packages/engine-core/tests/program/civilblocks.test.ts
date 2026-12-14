@@ -1,7 +1,8 @@
+import { testStructureCatalog } from '../support/look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { storefront } from '../support/district';
-import { compileWithStdLook, testSurfaces } from '../support/look';
+import { compileWithStdLook } from '../support/look';
 import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { compileWorldCivilBlocks } from '../../src/compiler/world/civilBlocks';
@@ -356,7 +357,7 @@ const compileStorefronts = (alias: string) => {
     }`,
     file,
   );
-  const { structures } = resolveWorldStructures(testSurfaces, unit, file, () => storefront);
+  const { structures } = resolveWorldStructures(testStructureCatalog, unit, file, () => storefront);
   const imports = new Map(structures);
   // Serialization enumerates keys once. Rebuilding a door-step map would scan values per settlement.
   const keys = mock.method(imports, 'keys');

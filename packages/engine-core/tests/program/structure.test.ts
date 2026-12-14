@@ -1,5 +1,7 @@
+import { literal } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -110,13 +112,19 @@ const testLowLevelGridAndHonestBareAudit = (): void => {
     ['hut.ashfox', parseStructureSource(LOW_LEVEL_HUT, 'hut.ashfox')],
     ['deco.ashfox', parseStructureSource(TEST_MOD, 'deco.ashfox')],
   ]);
-  const product = compileStructureUnits(testSurfaces, 'hut.ashfox', units, {}, relativePosix);
+  const product = compileStructureUnits(
+    testStructureCatalog,
+    'hut.ashfox',
+    units,
+    {},
+    relativePosix,
+  );
   assert.equal(product.audit.passed, false);
   assert.ok(product.audit.score < 70);
-  assert.ok(product.grid.states.includes('minecraft:chest[facing=east]'));
-  assert.ok(product.grid.states.includes('minecraft:red_bed[facing=east,part=head]'));
+  assert.ok(product.grid.states.map(literal).includes('minecraft:chest[facing=east]'));
+  assert.ok(product.grid.states.map(literal).includes('minecraft:red_bed[facing=east,part=head]'));
 
-  const decoded = decodeStructureNbt(product.nbt);
+  const decoded = decodeStructureNbt(exportStructureNbt(product));
   assert.equal(decoded.dataVersion, 3955);
   assert.deepEqual(decoded.size, [9, 9, 9]);
   const center = decoded.blocks.find((b) => b.pos[0] === 4 && b.pos[1] === 2 && b.pos[2] === 4);
@@ -153,7 +161,7 @@ structure s {
 }`;
   const unusedUnits = new Map([['u.ashfox', parseStructureSource(unusedPalette, 'u.ashfox')]]);
   assert.throws(
-    () => compileStructureUnits(testSurfaces, 'u.ashfox', unusedUnits, {}, relativePosix),
+    () => compileStructureUnits(testStructureCatalog, 'u.ashfox', unusedUnits, {}, relativePosix),
     (e: unknown) =>
       e instanceof StructureInputError && e.detail.code === 'structure.unused-palette',
   );
@@ -184,7 +192,7 @@ structure s {
   anchor gate : std.road { at = (3b, 0b, 6b); facing = south; pool = "v:road"; target = "join"; }
 }`;
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     's.ashfox',
     new Map([['s.ashfox', parseStructureSource(customSrc, 's.ashfox')]]),
     { 's.ashfox#rp': pillarModel },
@@ -200,7 +208,7 @@ structure s {
   floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
   mount a { asset = lamp; at = (3, 1, 3); facing = east; rotation_deg = 90; } mount b { asset = lamp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
   const mounted = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     's.ashfox',
     new Map([['s.ashfox', parseStructureSource(mountSrc, 's.ashfox')]]),
     { 's.ashfox#rp': pillarModel },
@@ -208,13 +216,17 @@ structure s {
   );
   assert.deepEqual(rotations(mounted.bakedMesh), [180, 90]);
   assert.ok(
-    built.grid.states.some((s) => s.includes('minecraft:oak_fence') && s.includes('east=true')),
+    built.grid.states
+      .map(literal)
+      .some((s) => s.includes('minecraft:oak_fence') && s.includes('east=true')),
   );
   assert.ok(
-    built.grid.states.some((s) => s.includes('shape=outer_') || s.includes('shape=inner_')),
+    built.grid.states
+      .map(literal)
+      .some((s) => s.includes('shape=outer_') || s.includes('shape=inner_')),
   );
 
-  const nbt = decodeStructureNbt(built.nbt);
+  const nbt = decodeStructureNbt(exportStructureNbt(built));
   assert.ok(nbt.palette.some((e) => e.Name === 'minecraft:jigsaw'));
   assert.ok(nbt.blocks.some((b) => nbt.palette[b.state]?.Name === 'minecraft:jigsaw'));
 
@@ -345,7 +357,7 @@ structure lit_canopy {
   set { at = (3b, 1b, 3b); block = torch; }
 }`;
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'lit.ashfox',
     new Map([['lit.ashfox', parseStructureSource(src, 'lit.ashfox')]]),
     {},
@@ -388,7 +400,7 @@ structure placed_rooms {
   place HutB { at = (8b, 1b, 2b); rotate = 90; }
 }`;
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'placed.ashfox',
     new Map([['placed.ashfox', parseStructureSource(src, 'placed.ashfox')]]),
     {},
@@ -399,7 +411,9 @@ structure placed_rooms {
   assert.deepEqual(roomA.to, [15, 4, 15]);
   const [w, _h, d] = built.grid.size;
   const doorIdx = (1 * d + 15) * w + 13;
-  assert.ok(built.grid.states[built.grid.voxels[doorIdx]!]?.startsWith('minecraft:oak_door'));
+  assert.ok(
+    literal(built.grid.states[built.grid.voxels[doorIdx]!]!)?.startsWith('minecraft:oak_door'),
+  );
 
   const roomB = built.grid.rooms.find((r) => r.name === 'main_b')!;
   assert.deepEqual(roomB.from, [3, 1, 2]);
@@ -430,7 +444,7 @@ structure massing_test {
   roof { from = (3b, 12b, 3b); to = (9b, 18b, 9b); style = gable; axis = z; stair = stair; ridge = ridge; gable = stone; }
 }`;
   const built = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'm.ashfox',
     new Map([['m.ashfox', parseStructureSource(src, 'm.ashfox')]]),
     {},
@@ -443,7 +457,7 @@ structure massing_test {
   assert.ok(built.grid.openings.some((o) => o.kind === 'bay_window'));
   assert.ok(built.grid.openings.some((o) => o.kind === 'arcade'));
   assert.deepEqual(built.grid.openings.find((o) => o.kind === 'door')?.from, [7, 1, 10]);
-  assert.ok(built.grid.states.some((s) => s.includes('minecraft:lantern')));
+  assert.ok(built.grid.states.map(literal).some((s) => s.includes('minecraft:lantern')));
   const [w, _h, d] = built.grid.size;
   assert.equal(built.grid.voxels[(0 * d + 2) * w + 2], -1);
 };

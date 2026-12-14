@@ -1,0 +1,11 @@
+ashfox 1
+module catalog {
+  import "std/structure/block/bluebed" as bluebed;
+  import "std/structure/block/redbed" as redbed;
+  import "std/structure/block/tables" as tables;
+  import "std/structure/block/lighting" as lighting;
+  import "std/structure/block/solids" as solids;
+  import "std/structure/block/shapes" as shapes;
+  import "std/structure/block/fixtures" as fixtures;
+  import "std/structure/block/trees" as trees;
+}

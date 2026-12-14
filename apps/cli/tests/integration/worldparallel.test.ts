@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../../../../packages/engine-core/tests/support/look';
 import { testSurfaces } from '../../../../packages/engine-core/tests/support/look';
 import { testPropModels } from '../../../../packages/engine-core/tests/support/propbundle';
 import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
@@ -33,7 +34,7 @@ process.env.ASHFOX_JOBS = PARALLEL_JOBS;
 
 const runTests = async (): Promise<void> => {
   const unit = parseWorldSource(MULTI_CHUNK_WORLD, WORLD_ENTRY);
-  const resolved = resolveWorldStructures(testSurfaces, unit, WORLD_ENTRY, readWorldSource);
+  const resolved = resolveWorldStructures(testStructureCatalog, unit, WORLD_ENTRY, readWorldSource);
   const product = compileWorld(unit, {
     look: resolveLook(unit.look, WORLD_ENTRY, readWorldSource).look,
     surfaces: testSurfaces,

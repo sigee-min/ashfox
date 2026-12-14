@@ -28,7 +28,7 @@ export const leafBindings = (surfaces: SurfaceCatalog['surfaces']) => {
   const map = new Map<string, string>();
   for (const { value, recipe, id, file } of surfaces) {
     for (const name of value.leaf_blocks) {
-      const block = 'minecraft:' + name;
+      const block = name;
       if (recipe.schema !== 'leaf_texture' || !value.flags.foliage || map.has(block))
         throw new SourceFailureError([
           {

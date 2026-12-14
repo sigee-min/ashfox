@@ -1,3 +1,4 @@
+import { BEDROCK_COMPONENT } from '../model/minecraftFormat';
 import { encodeCanonicalPng } from '../textures/textureRecipe/png';
 import { createCanonicalTextureRaster } from '../textures/textureRecipe/raster';
 import {
@@ -183,7 +184,7 @@ const customShape = (
   local: readonly [string, string, string],
   direction: readonly (string | number)[],
 ): Readonly<Record<string, unknown>> => ({
-  'minecraft:emitter_shape_custom': {
+  [BEDROCK_COMPONENT.emitter_shape_custom]: {
     offset: [plus(offset[0]!, local[0]), plus(offset[1]!, local[1]), plus(offset[2]!, local[2])],
     direction,
   },
@@ -240,7 +241,7 @@ const shapeComponent = (emitter: VfxEmitterSpec): Readonly<Record<string, unknow
   if (emitter.shape === 'box') {
     const s = p.size;
     return {
-      'minecraft:emitter_shape_box': {
+      [BEDROCK_COMPONENT.emitter_shape_box]: {
         offset,
         half_dimensions: pxVec([s[0] * 0.5, s[1] * 0.5, s[2] * 0.5]),
         surface_only: false,
@@ -248,7 +249,7 @@ const shapeComponent = (emitter: VfxEmitterSpec): Readonly<Record<string, unknow
       },
     };
   }
-  return { 'minecraft:emitter_shape_point': { offset, direction: unitDirection } };
+  return { [BEDROCK_COMPONENT.emitter_shape_point]: { offset, direction: unitDirection } };
 };
 
 /** Pre-sampled OKLab stops from the same sampler as the baked GLB colours. */
@@ -289,7 +290,7 @@ const activationExpression = (recipe: VfxRecipe, emitter: VfxEmitterSpec): strin
 
 const lifetimeComponent = (recipe: VfxRecipe, emitter: VfxEmitterSpec): Record<string, unknown> => {
   return {
-    'minecraft:emitter_lifetime_expression': {
+    [BEDROCK_COMPONENT.emitter_lifetime_expression]: {
       activation_expression: activationExpression(recipe, emitter),
       expiration_expression:
         recipe.loop === 'loop' ? 0 : `variable.emitter_age >= ${num(recipe.durationSeconds)}`,
@@ -321,19 +322,19 @@ const collectLosses = (emitter: VfxEmitterSpec, out: BedrockParticleLoss[]): voi
 const motionComponents = (emitter: VfxEmitterSpec): Record<string, unknown> => {
   const spin = emitter.spinSpeedDeg ?? 0;
   return {
-    'minecraft:particle_initial_speed': `math.random(${num(px(emitter.speedMin))}, ${num(px(emitter.speedMax))})`,
+    [BEDROCK_COMPONENT.particle_initial_speed]: `math.random(${num(px(emitter.speedMin))}, ${num(px(emitter.speedMax))})`,
     ...(spin !== 0
       ? {
-          'minecraft:particle_initial_spin': {
+          [BEDROCK_COMPONENT.particle_initial_spin]: {
             rotation: 0,
             rotation_rate: `(math.random(0, 1) > 0.5 ? 1 : -1) * ${num(spin)}`,
           },
         }
       : {}),
-    'minecraft:particle_lifetime_expression': {
+    [BEDROCK_COMPONENT.particle_lifetime_expression]: {
       max_lifetime: `math.random(${num(emitter.lifeMin)}, ${num(emitter.lifeMax)})`,
     },
-    'minecraft:particle_motion_dynamic': {
+    [BEDROCK_COMPONENT.particle_motion_dynamic]: {
       linear_acceleration: [0, px(emitter.gravity), 0],
       linear_drag_coefficient: emitter.drag,
     },
@@ -348,7 +349,7 @@ const appearanceComponents = (
   // Particle meshes span one authored pixel per unit of size; billboard size is a half-extent.
   const halfSize = scaleCurve(lifeCurveMolang(emitter.sizeOverLife), px(0.5));
   return {
-    'minecraft:particle_appearance_billboard': {
+    [BEDROCK_COMPONENT.particle_appearance_billboard]: {
       size: [halfSize, halfSize],
       facing_camera_mode: (emitter.velocityStretch ?? 0) > 0 ? 'direction_y' : 'lookat_xyz',
       uv: {
@@ -358,7 +359,7 @@ const appearanceComponents = (
         uv_size: [SPRITE_SIZE, SPRITE_SIZE],
       },
     },
-    'minecraft:particle_appearance_tinting': {
+    [BEDROCK_COMPONENT.particle_appearance_tinting]: {
       color: {
         interpolant: 'variable.particle_age / variable.particle_lifetime',
         gradient: colorGradient(emitter, recipe),
@@ -408,7 +409,7 @@ const lowerEmitter = (
         },
       },
       components: {
-        'minecraft:emitter_rate_steady': {
+        [BEDROCK_COMPONENT.emitter_rate_steady]: {
           spawn_rate: Math.max(1, Math.round(count / bedrockSpawnWindow(emitter))),
           max_particles: count,
         },

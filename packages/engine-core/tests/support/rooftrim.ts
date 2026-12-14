@@ -1,3 +1,4 @@
+import { cell } from './blocks';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
@@ -57,7 +58,7 @@ const roofSample = (grid: MeshCtx['grid']) => {
 
 const sparseRoof = (base: MeshCtx['grid'], n: number) => {
   const states = [
-    base.states[0]!,
+    'minecraft:air',
     'minecraft:bricks',
     'minecraft:oak_stairs[facing=east,half=bottom]',
     'minecraft:oak_stairs[facing=north,half=top]',
@@ -77,7 +78,7 @@ const sparseRoof = (base: MeshCtx['grid'], n: number) => {
     ...base,
     size: [n, 8, n],
     rooms: [],
-    states,
+    states: states.map(cell),
     voxels: publishReadonly(cells),
     customTags: Array<null>(cells.length).fill(null),
   });
@@ -108,14 +109,14 @@ export function assertSparseRoof(grid: MeshCtx['grid']) {
   assert.deepEqual(large, reference);
   const voxels = publishReadonly(new Int32Array(32 ** 3).fill(1));
   for (const states of [
-    [grid.states[0]!, 'minecraft:stone'],
-    [grid.states[0]!, 'minecraft:stone', 'minecraft:bricks', 'minecraft:oak_stairs'],
+    ['minecraft:air', 'minecraft:stone'],
+    ['minecraft:air', 'minecraft:stone', 'minecraft:bricks', 'minecraft:oak_stairs'],
   ]) {
     const flat = roofSample({
       ...grid,
       size: [32, 32, 32],
       rooms: [],
-      states,
+      states: states.map(cell),
       voxels,
       customTags: Array<null>(voxels.length).fill(null),
     });

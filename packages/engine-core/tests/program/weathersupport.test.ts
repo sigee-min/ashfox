@@ -1,3 +1,6 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
@@ -144,26 +147,32 @@ const weather = (
 ): { readonly digest: string; readonly removed: number; readonly voxels: Int32Array } => {
   const voxels = source.slice();
   const states: string[] = [...STATES];
+  const typed = states.map(asState);
   const breaches: IntVec3[] = [];
   applyWeatheringRules(
     {
       seed,
       size,
       voxels: readable(voxels),
-      states,
+      blocks: testStructureCatalog.blocks,
+      states: typed,
       rooms: new Map(),
       chimneyTops: [],
       groundY: 0,
       ownerPath: 'w.ashfox',
-      resolve: (key, _owner, at) => ({ state: resolveState(key, at), assetAlias: null }),
-      isEmptyWrite,
-      put: (x, y, z, state) => {
+      resolve: (key, _owner, at) => ({ state: asState(resolveState(key, at)), assetAlias: null }),
+      isEmptyWrite: (s) => isEmptyWrite(toLiteral(s)),
+      put: (x, y, z, value) => {
+        const state = toLiteral(value);
         const cell = (y * size[2] + z) * size[0] + x;
         if (isEmptyWrite(state)) {
           voxels[cell] = AIR;
           return;
         }
-        if (!states.includes(state)) states.push(state);
+        if (!states.includes(state)) {
+          states.push(state);
+          typed.push(value);
+        }
         voxels[cell] = states.indexOf(state);
       },
       recordBreach: (x, y, z) => breaches.push([x, y, z]),

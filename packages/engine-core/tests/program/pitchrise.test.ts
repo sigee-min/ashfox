@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
 import type { RoofPitch, RoofStyle } from '../../src/project/structure/contract';
@@ -21,7 +22,7 @@ structure quartz_lantern {
 const profile = (style: RoofStyle, pitch: RoofPitch, maxY = 15) => {
   const unit = parseStructureSource(source(style, pitch, maxY), file);
   const { grid } = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, unit]]),
     {},
@@ -31,7 +32,9 @@ const profile = (style: RoofStyle, pitch: RoofPitch, maxY = 15) => {
   // Sample the first surface block of each inward course, skipping inverted backing stairs.
   return Array.from({ length: 6 }, (_, x) => {
     for (let y = 0; y < height; y++) {
-      const state = grid.states[grid.voxels[(y * depth + 5) * width + x]];
+      const index = grid.voxels[(y * depth + 5) * width + x]!;
+      if (index === -1) continue;
+      const state = literal(grid.states[index]!);
       if (state?.startsWith('minecraft:quartz_') && !state.includes('half=top')) return y - 3;
     }
     return null;

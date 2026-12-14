@@ -42,7 +42,9 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
         : Math.min(Math.floor(m.maxHeightM), Math.max(6, Math.ceil(m.minHeightM)) + i);
   const top = height - 1;
   const low = top - (i === 3 || (m.tier === 'street' && i === 2) ? 3 : 2);
-  const bark = barkOverrides[name] ? 'minecraft:' + barkOverrides[name] + '_log' : m.barkBlock;
+  const bark = barkOverrides[name]
+    ? 'minecraft:' + barkOverrides[name] + '_log'
+    : 'minecraft:' + m.barkBlock;
   const box = (
     x: number,
     y: number,

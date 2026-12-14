@@ -1,3 +1,5 @@
+import { testStructureCatalog } from '../support/look';
+import { readPaletteState as asState } from '../../src/project/structure/block';
 import assert from 'node:assert/strict';
 import {
   classifyFootprintCell,
@@ -15,11 +17,12 @@ const render = (width: number, depth: number, height: number, pitch: 'shallow' |
   const writes: Parameters<VoxelPut>[] = [];
   const max: IntVec3 = [min[0] + width - 1, min[1] + height - 1, min[2] + depth - 1];
   emitSpireRoof(
+    testStructureCatalog.blocks,
     { pitch, stair, ridge },
     min,
     max,
     (...args) => writes.push(args),
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({ state: asState(state), assetAlias: null }),
     'roof',
   );
   return writes;
@@ -56,7 +59,13 @@ const checkTier = (width: number, depth: number, steepHeight = 0) => {
                 : x === right
                   ? 'west'
                   : null;
-        expected.push([x, y, z, top && facing ? withStairFacing(stair, facing) : ridge, null]);
+        expected.push([
+          x,
+          y,
+          z,
+          top && facing ? withStairFacing(asState(stair), facing) : asState(ridge),
+          null,
+        ]);
       }
     }
   }

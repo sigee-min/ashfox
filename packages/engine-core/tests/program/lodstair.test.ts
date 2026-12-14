@@ -1,5 +1,6 @@
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -183,7 +184,7 @@ const makeStairGrid = (opts: {
     density: 2,
     seed: 7,
     size: opts.size,
-    states: ['minecraft:air', opts.stairState],
+    states: ['minecraft:air', opts.stairState].map(cell),
     voxels: publishReadonly(voxels),
     customTags,
     customPlacements,
@@ -389,7 +390,7 @@ structure lod_stair_e2e {
 }`;
   const compile = () =>
     compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       'lod_stair_e2e.ashfox',
       new Map([['lod_stair_e2e.ashfox', parseStructureSource(src, 'lod_stair_e2e.ashfox')]]),
       { 'lod_stair_e2e.ashfox#prop': propModel },

@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -254,7 +254,13 @@ const testShowcaseMastercraftFloor = (): void => {
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   let [sum, scored] = [0, 0];
   for (const f of files) {
-    const prod = compileStructureUnits(testSurfaces, `assets/structures/${f}`, units, {}, rel);
+    const prod = compileStructureUnits(
+      testStructureCatalog,
+      `assets/structures/${f}`,
+      units,
+      {},
+      rel,
+    );
     const failed = prod.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, `${f} failed hard gates: ${failed.map((g) => g.id).join(', ')}`);
     // The `tree` audit profile has no interior pillar (building-only checks are skipped).

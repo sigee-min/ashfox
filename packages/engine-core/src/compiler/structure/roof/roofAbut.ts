@@ -1,6 +1,7 @@
+import type { BlockState } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import { withStairFacing } from '../ops/octagon';
-import { isStairOrSlab } from './blockShape';
+import { formOf, isStairOrSlab } from './blockShape';
 import { pitchStepY } from './roofPitch';
 import { resolveSolidRoofBacking } from './roofValley';
 import type {
@@ -39,12 +40,12 @@ const backAbuttingColumn = (
   y: number,
   z: number,
   minY: number,
-  backing: string,
+  backing: BlockState,
 ): void => {
   for (let curY = y - 1; curY >= minY; curY -= 1) {
     if (!access.inBounds(x, curY, z) || access.isInsideRoom(x, curY, z)) break;
     const existing = access.readVoxel(x, curY, z);
-    if (existing !== null && !isStairOrSlab(existing)) break;
+    if (existing !== null && !isStairOrSlab(formOf(access, existing))) break;
     access.forcePut(x, curY, z, backing, null);
   }
 };
@@ -56,9 +57,9 @@ interface AbutExtendCtx {
   readonly dir: number;
   readonly minY: number;
   readonly alongX: boolean;
-  readonly backing: string;
-  readonly stairState: string;
-  readonly ridge: { readonly state: string; readonly assetAlias: string | null };
+  readonly backing: BlockState;
+  readonly stairState: BlockState;
+  readonly ridge: { readonly state: BlockState; readonly assetAlias: string | null };
   readonly fA: CardinalFacing;
   readonly fB: CardinalFacing;
   readonly valleyPut: VoxelSetter;
@@ -81,7 +82,7 @@ const extendSlopeSideInward = (
   ctx: AbutExtendCtx,
   vPos: number,
   y: number,
-  state: string,
+  state: BlockState,
 ): void => {
   for (let step = 1; step <= 12; step += 1) {
     const w = ctx.uStart + ctx.dir * step;

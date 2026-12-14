@@ -11,7 +11,7 @@ import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
-import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
+
 import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
@@ -152,7 +152,7 @@ const attenuateSkyColumn = (
  */
 export const attenuateSkyLightUnderLeaves = (vol: ChunkVoxelVolume, lv: ChunkLeafVolume): void => {
   if (lv.count === 0) return;
-  const wood = new Set(TREE_BARK_BLOCKS.map((b) => vol.surface.index(b.side)));
+  const wood = vol.surface.bark;
   const s = vol.stride;
   const h = vol.height;
   for (let pz = 0; pz < s; pz += 1) {

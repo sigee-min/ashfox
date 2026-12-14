@@ -1,4 +1,6 @@
-import { testSurfaces } from '../../support/look';
+import { literal } from '../../support/./blocks';
+import { exportStructureNbt } from '../../../src/export/minecraft/nbt';
+import { testStructureCatalog } from '../../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureDesignVariants,
@@ -44,13 +46,13 @@ structure repeat_test {
   }
 }`;
   const product = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     repeatFile,
     unitsOf(source, repeatFile),
     {},
     relPosix,
   );
-  const { blocks, palette } = decodeStructureNbt(product.nbt);
+  const { blocks, palette } = decodeStructureNbt(exportStructureNbt(product));
   assert.equal(blocks.length, positions.length, `count = ${count} emits one block per iteration`);
   assert.deepEqual(
     blocks.map(({ pos, state }) => ({ pos, name: palette[state]!.Name })),
@@ -80,7 +82,7 @@ structure gated_test {
 }`;
 const gatedFile = 'trees/gated_test.ashfox';
 const gated = compileStructureDesignVariants(
-  testSurfaces,
+  testStructureCatalog,
   gatedFile,
   unitsOf(gatedSource(), gatedFile),
   {},
@@ -91,34 +93,46 @@ for (const [design, kept, gone] of [
   ['birch_form', 'minecraft:birch', 'minecraft:oak'],
 ] as const) {
   const p = gated.get(design)!;
-  const placed = new Set([...p.grid.voxels].filter((v) => v > 0).map((v) => p.grid.states[v]!));
+  const placed = new Set(
+    [...p.grid.voxels].filter((v) => v > 0).map((v) => literal(p.grid.states[v]!)),
+  );
   assert.ok(
     [...placed].some((st) => st.startsWith(kept)),
     `${design} grows its own form`,
   );
   assert.ok(![...placed].some((st) => st.startsWith(gone)), `${design} emits no gated-off form`);
   assert.equal([...p.grid.voxels].filter((v) => v === 0).length, 0, `${design} writes no air`);
-  const nbt = decodeStructureNbt(p.nbt);
+  const nbt = decodeStructureNbt(exportStructureNbt(p));
   assert.ok(nbt.blocks.every((b) => nbt.palette[b.state]!.Name !== 'minecraft:air'));
   assert.equal(nbt.blocks.length, [...p.grid.voxels].filter((v) => v > 0).length);
 }
 // A zero count is a deterministic no-op: recompiling the gated-off design is byte-identical.
 const regated = compileStructureDesignVariants(
-  testSurfaces,
+  testStructureCatalog,
   gatedFile,
   unitsOf(gatedSource(), gatedFile),
   {},
   relPosix,
 );
 for (const design of ['oak_form', 'birch_form']) {
-  assert.deepEqual(regated.get(design)!.nbt, gated.get(design)!.nbt, `${design} is deterministic`);
+  assert.deepEqual(
+    exportStructureNbt(regated.get(design)!),
+    exportStructureNbt(gated.get(design)!),
+    `${design} is deterministic`,
+  );
 }
 const repeatErr = (source: string, kind: 'parse' | 'eval', expected: RegExp, what: string) =>
   assert.throws(
     () =>
       kind === 'parse'
         ? parseStructureSource(source, gatedFile)
-        : compileStructureUnits(testSurfaces, gatedFile, unitsOf(source, gatedFile), {}, relPosix),
+        : compileStructureUnits(
+            testStructureCatalog,
+            gatedFile,
+            unitsOf(source, gatedFile),
+            {},
+            relPosix,
+          ),
     (e: unknown) =>
       e instanceof StructureInputError &&
       e.detail.file === gatedFile &&
@@ -155,7 +169,7 @@ for (const [expr, got] of [
 assert.throws(
   () =>
     compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       gatedFile,
       unitsOf(gatedSource('sk', ' stray = "minecraft:stone";'), gatedFile),
       {},
@@ -188,7 +202,7 @@ structure gated_test {
   repeat { axis = y; count = mk; place birch_stem { at = (0b, 0b, 0b); rotate = 0; } }
 }`;
 const prefabGated = compileStructureDesignVariants(
-  testSurfaces,
+  testStructureCatalog,
   gatedFile,
   unitsOf(prefabGatedSource(), gatedFile),
   {},
@@ -199,14 +213,14 @@ for (const [design, gone] of [
   ['birch_form', 'minecraft:oak'],
 ] as const) {
   const p = prefabGated.get(design)!;
-  const placed = [...p.grid.voxels].filter((v) => v > 0).map((v) => p.grid.states[v]!);
+  const placed = [...p.grid.voxels].filter((v) => v > 0).map((v) => literal(p.grid.states[v]!));
   assert.ok(placed.length > 0, `${design} with a gated prefab compiles and grows`);
   assert.ok(!placed.some((st) => st.startsWith(gone)), `${design} skips its gated-off prefab`);
 }
 assert.throws(
   () =>
     compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       gatedFile,
       unitsOf(
         prefabGatedSource('\n  prefab stray_stump { set { at = (4b, 0b, 4b); block = oak; } }'),
@@ -259,9 +273,9 @@ const compileStatic = (root = staticRoot, parts = staticParts) => {
     ...moduleUnit,
     prefabs: moduleUnit.prefabs.map((p) => ({ ...p, exported: p.id === 'live' || p.id === 'off' })),
   });
-  return compileStructureUnits(testSurfaces, gatedFile, units, {}, relPosix);
+  return compileStructureUnits(testStructureCatalog, gatedFile, units, {}, relPosix);
 };
-assert.equal(decodeStructureNbt(compileStatic().nbt).blocks.length, 1);
+assert.equal(decodeStructureNbt(exportStructureNbt(compileStatic())).blocks.length, 1);
 for (const [root, parts, code] of [
   [
     staticRoot.replace('import "lamp', 'import "unused.ashfox" as unused; import "lamp'),

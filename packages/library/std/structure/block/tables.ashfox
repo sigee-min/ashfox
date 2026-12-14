@@ -1,0 +1,79 @@
+ashfox 1
+module tables {
+  export design block_smithing_table : block {
+    palette_key = smithing_table;
+    form = boxes; surface = dark_oak_planks; minecraft = "smithing_table";
+    tags = [breachable, plank, wood, furniture, interior];
+    top = iron_block;
+    interact = workstation;
+    boxes = [
+      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
+      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
+      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
+      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+    ];
+  }
+  export design block_fletching_table : block {
+    palette_key = fletching_table;
+    form = boxes; surface = birch_planks; minecraft = "fletching_table";
+    tags = [breachable, plank, wood, furniture, interior];
+    top = oak_planks;
+    interact = workstation;
+    boxes = [
+      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
+      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
+      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
+      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+    ];
+  }
+  export design block_cartography_table : block {
+    palette_key = cartography_table;
+    form = boxes; surface = dark_oak_planks; minecraft = "cartography_table";
+    tags = [breachable, plank, wood, furniture, interior];
+    top = oak_planks;
+    interact = workstation;
+    boxes = [
+      { from = (0,13.5,0); to = (16,16,16); role = top; layer = opaque; },
+      { from = (0.75,12,0.75); to = (15.25,13.5,15.25); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,1.5); to = (4,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,1.5); to = (14.5,12,4); role = side; layer = opaque; skip_mask = 16; },
+      { from = (1.5,0,12); to = (4,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (12,0,12); to = (14.5,12,14.5); role = side; layer = opaque; skip_mask = 16; },
+      { from = (2,3,4); to = (3.5,4.5,12); trim = true; layer = opaque; },
+      { from = (12.5,3,4); to = (14,4.5,12); trim = true; layer = opaque; },
+      { from = (3.5,3,7.25); to = (12.5,4.5,8.75); trim = true; layer = opaque; }
+    ];
+  }
+  export design block_chest : block {
+    palette_key = chest;
+    form = boxes; surface = chest; minecraft = "chest";
+    tags = [wood, furniture, interior];
+    interact = chest;
+    keys = [facing, type, waterlogged];
+    boxes = [
+      { from = (1,0,1); to = (15,14,15); },
+      { from = (7,7,0); to = (9,11,1); }
+    ];
+  }
+  export design block_trapped_chest : block {
+    palette_key = trapped_chest;
+    form = boxes; surface = chest; minecraft = "trapped_chest";
+    tags = [wood, furniture, interior];
+    interact = chest;
+    keys = [facing, type, waterlogged];
+    boxes = [
+      { from = (1,0,1); to = (15,14,15); },
+      { from = (7,7,0); to = (9,11,1); }
+    ];
+  }
+}

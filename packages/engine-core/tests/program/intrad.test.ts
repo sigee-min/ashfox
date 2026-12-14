@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   evaluateInteriorAudit,
@@ -411,7 +412,11 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     ...ir.boxes,
     box('window_blocker', [64, 32, 16], [80, 64, 32], 'oak_planks'),
   ]);
-  const windowNbt = lowerInteriorToVanillaNbt(room, obstructedWindow.ir);
+  const windowNbt = lowerInteriorToVanillaNbt(
+    testStructureCatalog.blocks,
+    room,
+    obstructedWindow.ir,
+  );
   assert.equal(windowNbt.clearance.passed, true);
   const windowFail = evaluateInteriorAudit({ ...obstructedWindow, nbt: windowNbt });
   assert.equal(obstructedWindow.circulation.blocked_opening_count, 1);

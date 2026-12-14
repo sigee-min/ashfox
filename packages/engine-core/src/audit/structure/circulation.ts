@@ -1,7 +1,9 @@
+import type { GridState } from '../../compiler/structure/tiles/blocks';
+import { stateParts } from '../../project/structure/block';
 import { round2, round4 } from '@ashfox/internal-contracts';
 import type { StructureGrid } from '../../compiler/structure/contract';
 import { classifyRoomCell, isEnclosedRoom } from '../../compiler/structure/ops/octagon';
-import { parseBlockState } from '../../project/structure/state';
+
 import { canStandAt, isPassableAt, runCirculationBfs } from './circulationBfs';
 import type { PaletteStateMeta } from './paletteMeta';
 import { evaluateGridStairGates } from './stairGates';
@@ -183,13 +185,13 @@ const scanWalkableAndConnectors = (
 };
 
 const buildLowerDoorStateMask = (
-  states: readonly string[],
+  states: readonly GridState[],
   paletteMeta: readonly PaletteStateMeta[],
 ): Uint8Array => {
   const mask = new Uint8Array(states.length);
   for (let i = 1; i < states.length; i += 1) {
     if (!paletteMeta[i]!.isDoor) continue;
-    if (parseBlockState(states[i]!).properties.half !== 'upper') mask[i] = 1;
+    if (stateParts(states[i]!).properties.half !== 'upper') mask[i] = 1;
   }
   return mask;
 };

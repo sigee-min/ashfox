@@ -1,4 +1,5 @@
-import { testSurfaceCatalog, testSurfaces } from '../support/look';
+import { cell } from '../support/blocks';
+import { testSurfaceCatalog, testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, rasterizeCanonicalTexture } from '../../src';
@@ -55,7 +56,7 @@ const eaveGrid: StructureGrid = {
     'minecraft:oak_planks',
     'minecraft:smooth_stone_slab[type=bottom]',
     'minecraft:oak_stairs[facing=north,half=bottom]',
-  ],
+  ].map(cell),
   voxels: publishReadonly(voxels),
   customTags: new Array(cells).fill(null),
   customPlacements: [],
@@ -113,7 +114,7 @@ structure eave_post {
   set { at = (3b, 4b, 2b); block = stair; }
 }`;
 const product = compileStructureUnits(
-  testSurfaces,
+  testStructureCatalog,
   'eave_post.ashfox',
   new Map([['eave_post.ashfox', parseStructureSource(structSrc, 'eave_post.ashfox')]]),
   {},

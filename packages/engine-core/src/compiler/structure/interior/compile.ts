@@ -1,6 +1,7 @@
+import { AIR_STATE } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
 import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
-import { parseBlockState } from '../../../project/structure/state';
+
 import {
   qualifyCustomAssetKey,
   type StructureOpeningMeta,
@@ -52,25 +53,6 @@ const collectCorbelCandidates = (room: StructureRoomMeta): readonly IntVec3[] =>
   return out;
 };
 
-const FRAGILE_EXTERIOR_SUBSTRS = [
-  '_slab',
-  '_trapdoor',
-  'lantern',
-  'torch',
-  '_stairs',
-  '_fence',
-  '_wall',
-  'glass_pane',
-  'iron_bars',
-  '_sign',
-  '_banner',
-  '_button',
-  'chain',
-  'flower_pot',
-  'vine',
-  '_door',
-];
-
 const isOpeningColumn = (
   openings: readonly StructureOpeningMeta[],
   wall: CardinalFacing,
@@ -85,8 +67,7 @@ const isOpeningColumn = (
 const isFragileOutwardBlock = (state: EvalState, x: number, y: number, z: number): boolean => {
   const v = voxelAt(state, x, y, z);
   if (v <= 0) return false;
-  const name = state.states[v] ?? '';
-  return FRAGILE_EXTERIOR_SUBSTRS.some((s) => name.includes(s));
+  return state.states[v]!.descriptor.shape !== 'full';
 };
 
 const canCarveAlcoveCell = (
@@ -101,13 +82,13 @@ const canCarveAlcoveCell = (
   if (isOpeningColumn(openings, carve.wall, x, z)) return false;
   const cur = voxelAt(state, x, y, z);
   if (cur <= 0) return false;
-  const curState = state.states[cur] ?? '';
+  const curState = state.states[cur]!;
   const curShape = describeBlockState(curState).shape;
   if (curShape === 'door' || curShape === 'pane') return false;
   const [ix, iz] = WALL_INWARD[carve.wall];
   const backing = voxelAt(state, x - ix, y, z - iz);
   if (backing <= 0 || isFragileOutwardBlock(state, x - ix, y, z - iz)) return false;
-  if (!describeBlockState(state.states[backing] ?? '').solidOpaque) return false;
+  if (!describeBlockState(state.states[backing]!).solidOpaque) return false;
   return voxelAt(state, x + ix, y, z + iz) <= 0;
 };
 
@@ -149,16 +130,23 @@ const applyVolumeCarvesToGrid = (
 ): void => {
   for (const c of carves) {
     if (canCarveAlcoveCell(state, c, openings))
-      putVoxel(state, ownerPath, c.pos, 'minecraft:air', null, true);
+      putVoxel(state, ownerPath, c.pos, AIR_STATE, null, true);
   }
   for (const p of doorways) {
-    putVoxel(state, ownerPath, p, 'minecraft:air', null, true);
-    putVoxel(state, ownerPath, [p[0], p[1] + 1, p[2]], 'minecraft:air', null, true);
+    putVoxel(state, ownerPath, p, AIR_STATE, null, true);
+    putVoxel(state, ownerPath, [p[0], p[1] + 1, p[2]], AIR_STATE, null, true);
   }
   const [w, h, d] = state.size;
   for (const [x, y, z] of sunkenCells) {
     if (x >= 0 && x < w && y >= 0 && y < h && z >= 0 && z < d) {
-      putVoxel(state, ownerPath, [x, y, z], 'minecraft:oak_slab[type=bottom]', null, true);
+      putVoxel(
+        state,
+        ownerPath,
+        [x, y, z],
+        { block: 'oak_slab', properties: { type: 'bottom' } },
+        null,
+        true,
+      );
     }
   }
 };
@@ -205,12 +193,10 @@ const findRoofCoverY = (state: EvalState, x: number, yStart: number, z: number):
 const isHangingBelowCell = (state: EvalState, x: number, yBelow: number, z: number): boolean => {
   const v = voxelAt(state, x, yBelow, z);
   if (v <= 0) return false;
-  const blockState = state.states[v] ?? '';
+  const blockState = state.states[v]!;
   const { shape } = describeBlockState(blockState);
   return (
-    parseBlockState(blockState).properties.hanging === 'true' ||
-    shape === 'chain' ||
-    shape === 'lantern'
+    blockState.properties?.hanging === 'true' || shape === 'post' || blockState.descriptor.hanging
   );
 };
 
@@ -228,11 +214,11 @@ const clearTrussCeilingCell = (
 ): void => {
   if (voxelAt(state, x, y, z) <= 0) return;
   if (!isHangingBelowCell(state, x, y - 1, z)) {
-    putVoxel(state, ownerPath, [x, y, z], 'minecraft:air', null, true);
+    putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
     return;
   }
   for (let cy = y; cy < yRoof; cy += 1) {
-    putVoxel(state, ownerPath, [x, cy, z], 'minecraft:chain', null, true);
+    putVoxel(state, ownerPath, [x, cy, z], { block: 'chain' }, null, true);
   }
 };
 
@@ -294,11 +280,16 @@ const reconcileRoomVoxels = (
 };
 
 /** Authored tile ids (architecture and volume trim) are checked whether or not a box uses them. */
-const assertAuthoredTiles = (ownerPath: string, input: InteriorRoomInput): void => {
+const assertAuthoredTiles = (
+  state: EvalState,
+  ownerPath: string,
+  input: InteriorRoomInput,
+): void => {
   const trim = input.architecture.trim_tile;
-  if (trim !== undefined) assertCatalogTile(ownerPath, trim);
+  if (trim !== undefined) assertCatalogTile(state.catalog.surfaces, ownerPath, trim);
   for (const v of input.volumes) {
-    if ('trim_tile' in v && v.trim_tile !== undefined) assertCatalogTile(ownerPath, v.trim_tile);
+    if ('trim_tile' in v && v.trim_tile !== undefined)
+      assertCatalogTile(state.catalog.surfaces, ownerPath, v.trim_tile);
   }
 };
 
@@ -311,7 +302,7 @@ const sampleTileAt = (
 ): string | undefined => {
   const v = voxelAt(state, x, y, z);
   if (v <= 0) return undefined;
-  const desc = describeBlockState(state.states[v] ?? '');
+  const desc = describeBlockState(state.states[v]!);
   if (!desc.solidOpaque) return undefined;
   return desc[face];
 };
@@ -358,7 +349,7 @@ const prepareInteriorRoom = (
 ): PreparedInteriorRoom => {
   const roomPalette = sampleRoomPalette(state, room);
   const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs, roomPalette);
-  assertAuthoredTiles(ownerPath, ctx.roomInput);
+  assertAuthoredTiles(state, ownerPath, ctx.roomInput);
   const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
   const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
   reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
@@ -410,12 +401,12 @@ const finalizeInteriorRoom = (
     clear_path_cells: solved.circulation.clear_path_cells,
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
-  for (const box of ir.boxes) assertCatalogTile(ownerPath, box.tile_id);
+  for (const box of ir.boxes) assertCatalogTile(state.catalog.surfaces, ownerPath, box.tile_id);
   const sunShafts =
     ctx.sunShaftConfig.enabled === false
       ? []
       : generateInteriorSunShafts(roomInput, ctx.sunShaftConfig);
-  const nbtLowering = lowerInteriorToVanillaNbt(solved.resolved_room, ir);
+  const nbtLowering = lowerInteriorToVanillaNbt(state.catalog.blocks, solved.resolved_room, ir);
   const playableMeta = emitPlayableInteriorMeta(
     solved.resolved_room,
     ir,

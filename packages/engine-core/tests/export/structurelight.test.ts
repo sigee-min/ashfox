@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -21,7 +21,7 @@ import { validator } from '../support/structurelod';
 const compile = (source: string): StructureProduct => {
   const path = 'test.ashfox';
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -280,7 +280,7 @@ set {at=(0b,0b,2b);block=base;}
 weathering {ground_moss {target=base; into=moss; height=0b; rate=100%;}}
 }`);
   const { grid, lighting } = product;
-  assert.equal(grid.states[grid.voxels[4]!], 'minecraft:cobblestone');
+  assert.equal(grid.states[grid.voxels[4]!]?.block, 'cobblestone');
   const { uAxis, vAxis } = FACE_BASIS.south;
   const ao = faceAo4(grid, grid.states.map(describeBlockState), 1, 0, 2, uAxis, vAxis, 3);
   const sky = sampleSkyVisibility(lighting, 1, 0, 2);

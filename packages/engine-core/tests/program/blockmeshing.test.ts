@@ -1,10 +1,10 @@
-import { testSurfaces as std } from '../support/look';
+import { literal } from '../support/blocks';
+import { cell } from '../support/blocks';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import {
-  mirrorBlockState,
-  parseBlockState,
-  rotateBlockState,
-} from '../../src/project/structure/state';
+import { mirrorBlockState, rotateBlockState } from '../support/blocks';
+import { parseBlockState } from '../../src/project/structure/state';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import type { StructureProduct } from '../../src/compiler/structure/contract';
@@ -20,13 +20,13 @@ import {
   tileForFace,
 } from '../../src/compiler/structure/mesh/faceTexture';
 import { shapeBoxSpecs } from '../../src/compiler/structure/mesh/shapes';
-import { doorHingeCorner, torchBoxes } from '../../src/compiler/structure/mesh/subvoxel';
+import { doorHingeCorner } from '../../src/compiler/structure/mesh/subvoxel';
 import { rotateBox, type LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 const FACINGS = ['north', 'east', 'south', 'west'] as const;
 const boxesOf = (state: string): readonly LocalBoxSpec[] => {
-  const cached = cacheBlockState(state);
-  return shapeBoxSpecs(describeBlockState(state), cached.parsed, cached.facing);
+  const cached = cacheBlockState(cell(state));
+  return shapeBoxSpecs(describeBlockState(cell(state)), cached.parsed, cached.facing);
 };
 const extent = (boxes: readonly LocalBoxSpec[], axis: 0 | 1 | 2): readonly [number, number] => [
   Math.min(...boxes.map((b) => b.from[axis])),
@@ -34,10 +34,10 @@ const extent = (boxes: readonly LocalBoxSpec[], axis: 0 | 1 | 2): readonly [numb
 ];
 // #R7-11: pillar `axis` orients end and side faces; horizontal sides turn the tile a quarter.
 const testPillarAxis = (): void => {
-  const log = describeBlockState('minecraft:oak_log');
-  const x = cacheBlockState('minecraft:oak_log[axis=x]');
-  const z = cacheBlockState('minecraft:oak_log[axis=z]');
-  const y = cacheBlockState('minecraft:oak_log[axis=y]');
+  const log = describeBlockState(cell('minecraft:oak_log'));
+  const x = cacheBlockState(cell('minecraft:oak_log[axis=x]'));
+  const z = cacheBlockState(cell('minecraft:oak_log[axis=z]'));
+  const y = cacheBlockState(cell('minecraft:oak_log[axis=y]'));
   assert.equal(tileForFace(log, 'east', x), log.top);
   assert.equal(tileForFace(log, 'west', x), log.bottom);
   for (const dir of ['up', 'down', 'north', 'south'] as const)
@@ -54,17 +54,17 @@ const testPillarAxis = (): void => {
   assert.equal(isPillarSideRotated(log, 'west', 'z'), true);
   assert.equal(isPillarSideRotated(log, 'north', 'y'), false);
   // Non-pillar blocks ignore a stray `axis`.
-  const bricks = describeBlockState('minecraft:stone_bricks');
+  const bricks = describeBlockState(cell('minecraft:stone_bricks'));
   assert.equal(isPillarSideRotated(bricks, 'up', 'x'), false);
   assert.equal(
-    tileForFace(bricks, 'up', cacheBlockState('minecraft:stone_bricks[axis=x]')),
+    tileForFace(bricks, 'up', cacheBlockState(cell('minecraft:stone_bricks[axis=x]'))),
     'stone_bricks',
   );
 };
 // #R7-12: vine is a face-attached leafy plane, never a glass pane with mullions.
 const testVine = (): void => {
-  const desc = describeBlockState('minecraft:vine[north=true,up=true]');
-  assert.equal(desc.shape, 'vine');
+  const desc = describeBlockState(cell('minecraft:vine[north=true,up=true]'));
+  assert.equal(desc.shape, 'sheet');
   assert.equal(desc.glazed, false);
   assert.equal(desc.layer, 'cutout');
   const boxes = boxesOf('minecraft:vine[east=false,north=true,south=false,up=true,west=false]');
@@ -73,8 +73,8 @@ const testVine = (): void => {
   assert.deepEqual(extent([boxes[1]!], 1), [15.2, 16]);
   for (const b of boxes) assert.equal(b.tileOverride, undefined, 'vine draws its own leaves tile');
   assert.equal(boxesOf('minecraft:vine').length, 4, 'bare vine draws all four sides');
-  assert.equal(describeBlockState('minecraft:glass_pane').glazed, true);
-  assert.equal(describeBlockState('minecraft:iron_bars').glazed, false);
+  assert.equal(describeBlockState(cell('minecraft:glass_pane')).glazed, true);
+  assert.equal(describeBlockState(cell('minecraft:iron_bars')).glazed, false);
 };
 // #R7-13: door leaves and open trapdoors hug the side opposite `facing`, like ladders and wall torches.
 const testDoorSide = (): void => {
@@ -93,7 +93,11 @@ const testDoorSide = (): void => {
     const ladder = boxesOf(`minecraft:ladder[facing=${f}]`);
     const [ll, lh] = extent(ladder, axis);
     assert.ok(ll >= lo && lh <= hi, `ladder ${f} on the same side`);
-    const torch = torchBoxes('minecraft:wall_torch', f);
+    const torch = shapeBoxSpecs(
+      cell('wall_torch').descriptor,
+      { name: 'wall_torch', properties: {} },
+      f,
+    );
     const [tl, th] = extent(torch, axis);
     assert.ok(lo === 0 ? tl <= 3 : th >= 13, `wall torch ${f} on the same side`);
   }
@@ -194,7 +198,6 @@ const testMirrorChirality = (): void => {
     'outer_right',
   );
 };
-
 // #1038: solve once, then serialize, render and collide the same directional state.
 interface ConnectionCase {
   readonly state: string;
@@ -280,7 +283,6 @@ const centerOf = (i: number): IntVec3 =>
   i === CONNECTION_CASES.length - 1 ? [0, 1, 0] : [4 * i + 2, 1, 2];
 const setBlock = ([x, y, z]: IntVec3, state: string): string =>
   `set { at = (${x}b, ${y}b, ${z}b); block = "minecraft:${state}"; }`;
-
 const compileConnectionCases = (): StructureProduct => {
   const ops = CONNECTION_CASES.flatMap(({ state, neighbors, above }, i) => {
     const [x, y, z] = centerOf(i);
@@ -299,21 +301,19 @@ const compileConnectionCases = (): StructureProduct => {
     ${ops.join('\n')}
   }`;
   return compileStructureUnits(
-    std,
+    testStructureCatalog,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
     (_o, s) => s,
   );
 };
-
 const boxArms = (boxes: readonly LocalBoxSpec[]): readonly boolean[] => [
   boxes.some((b) => b.from[2] === 0),
   boxes.some((b) => b.to[0] === 16),
   boxes.some((b) => b.to[2] === 16),
   boxes.some((b) => b.from[0] === 0),
 ];
-
 /** Inspect emitted quads inside the cell, excluding coplanar faces belonging to neighbors. */
 const meshArms = (product: StructureProduct, [x, y, z]: IntVec3): readonly boolean[] => {
   const [w, , d] = product.grid.size;
@@ -337,10 +337,8 @@ const meshArms = (product: StructureProduct, [x, y, z]: IntVec3): readonly boole
   }
   return arms;
 };
-
 const collisionOf = (state: string): readonly LocalBoxSpec[] =>
-  blockCollisionBoxes(describeBlockState(state), physicsStates([state])[0]!);
-
+  blockCollisionBoxes(describeBlockState(cell(state)), physicsStates([state].map(cell))[0]!);
 const testConnectionTransforms = (state: string): void => {
   for (const [boxes, build] of [
     [boxesOf(state), boxesOf],
@@ -365,19 +363,18 @@ const testConnectionTransforms = (state: string): void => {
     }
   }
 };
-
 const testSolvedConnections = (): void => {
   const product = compileConnectionCases();
   const { grid } = product;
   const [w, , d] = grid.size;
-  const nbt = decodeStructureNbt(product.nbt);
+  const nbt = decodeStructureNbt(exportStructureNbt(product));
   const descriptors = grid.states.map(describeBlockState);
   const states = physicsStates(grid.states);
   const solidsAt = gridOccupancyQuery(grid).solidAt;
   CONNECTION_CASES.forEach(({ expected, up, state: authored }, i) => {
     const center = centerOf(i);
     const [x, y, z] = center;
-    const state = grid.states[grid.voxels[(y * d + z) * w + x]!]!;
+    const state = literal(grid.states[grid.voxels[(y * d + z) * w + x]!]!);
     const { name, properties } = parseBlockState(state);
     assert.deepEqual(
       FACINGS.map((dir) => properties[dir]),
@@ -400,7 +397,6 @@ const testSolvedConnections = (): void => {
     testConnectionTransforms(state);
   });
 };
-
 const hasNorthCap = (product: StructureProduct, [x, y, z]: IntVec3): boolean => {
   const [w, , d] = product.grid.size;
   const origin = [x - w / 2, y, z - d / 2];
@@ -424,7 +420,6 @@ const hasNorthCap = (product: StructureProduct, [x, y, z]: IntVec3): boolean => 
   if (spans.length) assert.equal(end, 1);
   return spans.length > 0;
 };
-
 const testAsymmetricPaneEndFaces = (): void => {
   const path = 'asymmetric-panes.ashfox';
   const pairs: readonly (readonly [string, string, boolean])[] = [
@@ -439,7 +434,7 @@ const testAsymmetricPaneEndFaces = (): void => {
   ]);
   const source = `ashfox 1 structure asymmetric_panes { size = (9b, 3b, 4b); ${ops.join('\n')} }`;
   const product = compileStructureUnits(
-    std,
+    testStructureCatalog,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -462,7 +457,7 @@ const testSlabLodExtents = (): void => {
   const ops = cases.map(([suffix], i) => setBlock([2 * i, 1, i % 2], `oak_slab${suffix}`));
   const source = `ashfox 1 structure slabs { size = (7b, 3b, 3b); ${ops.join(' ')} }`;
   const product = compileStructureUnits(
-    std,
+    testStructureCatalog,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},

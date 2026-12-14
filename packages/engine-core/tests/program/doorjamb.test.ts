@@ -1,4 +1,6 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState, stateKey as keyOf } from '../../src/project/structure/block';
+import { cell, literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -35,7 +37,7 @@ structure windward {
   }
 }`;
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},
@@ -44,9 +46,9 @@ structure windward {
 };
 
 const checkMesh = (state: string, axis: 0 | 2, edge: number): void => {
-  const open = withBlockProperties(state, { open: 'true' });
-  const { parsed, facing } = cacheBlockState(open);
-  const boxes = shapeBoxSpecs(describeBlockState(open), parsed, facing);
+  const open = keyOf(withBlockProperties(asState(state), { open: 'true' }));
+  const { parsed, facing } = cacheBlockState(cell(open));
+  const boxes = shapeBoxSpecs(describeBlockState(cell(open)), parsed, facing);
   assert.ok(boxes.length > 0);
   for (const box of boxes) {
     assert.ok(edge === 0 ? box.to[axis] < 8 : box.from[axis] > 8, state);
@@ -68,7 +70,7 @@ const checkDoors = (width: number, hinge?: 'left' | 'right'): void => {
       const [x, y, z] = opening.from;
       const index = (y * d + z) * w + x + col * (axis === 0 ? 1 : w);
       for (const offset of [0, w * d]) {
-        checkMesh(grid.states[grid.voxels[index + offset]!]!, axis, edge);
+        checkMesh(literal(grid.states[grid.voxels[index + offset]!]!), axis, edge);
       }
       assert.equal(
         leaf.hingePivot?.[axis],

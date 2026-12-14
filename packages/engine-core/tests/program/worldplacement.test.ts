@@ -15,58 +15,15 @@ import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldA
 import { buildChunkBoxColliders } from '../../src/export/targets/gltf/world/worldColliders';
 import { packWorldBoxes } from '../../src/export/targets/gltf/world/worldBoxPacking';
 import { getLayerWorld } from '../../src/export/targets/gltf/world/worldChunkVolume';
-import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
-import {
-  ensureChunkColumnScratch,
-  fillChunkColumnScratch,
-} from '../../src/export/targets/gltf/world/worldColumns';
 import {
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
   type WorldChunkArtifact,
 } from '../../src/export/targets/gltf/world/worldGltf';
-import { testWorldNaturalProps } from '../support/world';
+
 import { compileWithStdLook } from '../support/look';
 
-const sites = [
-  ['south', 0, -45, -45],
-  ['east', 90, 45, -45],
-  ['north', 180, -45, 45],
-  ['west', 270, 45, 45],
-] as const;
-
-const worldWith = (ref: WorldStructureRef, chunkSize = 64): WorldProduct => {
-  const size = chunkSize === 65 ? 195 : 128;
-  const aligned = (value: number, width: number) => value + ((size + width) % 2) / 2;
-  const houses = sites.map(([facing, degrees, x, z]) => {
-    const [w, , d] = ref.size;
-    const across = aligned(x, degrees % 180 ? d : w);
-    const depth = aligned(z, degrees % 180 ? w : d);
-    return `house as house_${facing} { at = (${across}, ${depth}); facing = ${facing}; }`;
-  });
-  const source = parseWorldSource(
-    `ashfox 1
-world frame_probe {
-  import "./${ref.id}.ashfox" as house;
-  import "../structures/nature/natural_boulder.ashfox" as natural_boulder;
-  terrain { size = ${size}u; chunk_size = ${chunkSize}u; sea_level = 0; seed = 21; hydrology { rivers = 0; lakes = false; } }
-  region valley { landform = continent; at = (0, 0); radius = 80; elevation = 46; climate = temperate; }
-  settlement village {
-    at = (0, 0); radius = 45; center = none; infill = false; dressing = low;
-    buildings {
-      ${houses.join('\n')}
-    }
-  }
-}`,
-    'frame_probe.ashfox',
-  );
-  return compileWithStdLook(source, {
-    structures: new Map([['house', ref]]),
-    naturalProps: testWorldNaturalProps(source),
-    file: 'frame_probe.ashfox',
-  });
-};
-
+import { sites, worldWith, regionAt } from './placementworld';
 type Point = WorldCompiledPlacement['position'];
 
 const mount = (p: WorldCompiledPlacement, [x, y, z]: Point): Point => {
@@ -80,25 +37,6 @@ const mount = (p: WorldCompiledPlacement, [x, y, z]: Point): Point => {
     ] as const
   )[p.facingDeg / 90]!;
   return [px + dx, py + y, pz + dz];
-};
-
-const regionAt = (world: WorldProduct, [x, y, z]: Point) => {
-  const { chunkSize: n, size } = world.heightfield;
-  const origin = -size / 2;
-  const cx = Math.floor((x - origin) / n);
-  const cz = Math.floor((z - origin) / n);
-  const ox = origin + cx * n;
-  const oz = origin + cz * n;
-  const scratch = ensureChunkColumnScratch(null, n * n);
-  fillChunkColumnScratch(world, ox, oz, 1, n, scratch);
-  return {
-    volume: buildChunkVoxelVolume(world, scratch, ox, oz, n, 1, 1, {
-      minY: y - 2,
-      maxY: y + 7,
-    }),
-    cx,
-    cz,
-  };
 };
 
 for (const [w, d, chunkSize] of [

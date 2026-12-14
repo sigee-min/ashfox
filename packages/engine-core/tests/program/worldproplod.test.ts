@@ -8,10 +8,7 @@ import { buildTreeLeafBlockMaterial } from '../../src/export/targets/gltf/world/
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { resolvePlacedPropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { emitGpuInstancedGroup } from '../../src/export/targets/gltf/world/worldScatterInst';
-import {
-  LEAF_SPECIES_IDS,
-  type LeafBlockSpecies,
-} from '../../src/compiler/structure/tiles/treeBlocks';
+import { LEAF_SPECIES_IDS, type LeafBlockSpecies } from '../support/species';
 import { LEAF_TILE_PX } from '../../src/textures/surface/leaf';
 import { parseWorldSource } from '../../src/project/world';
 import { ALL_TREE_IMPORTS, NATURAL_PROP_IMPORTS, compileTestWorld } from '../support/world';

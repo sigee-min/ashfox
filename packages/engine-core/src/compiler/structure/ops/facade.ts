@@ -1,3 +1,5 @@
+import { AIR_STATE } from '../../../project/structure/block';
+import type { BlockState } from '../../../project/structure/block';
 import type {
   AcousticSpace,
   FacadeOpeningSpec,
@@ -17,16 +19,23 @@ import type { createOpeningPlan } from './openingPlan';
 import { buildWallFrame, doorHinge, type WallFrame, type WallOrientation } from './wallFrame';
 
 interface FacadeEvalContext extends WallOrientation {
+  readonly blocks: import('../tiles/catalog').BlockCatalog;
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
 
-  readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
+  readonly put: (
+    x: number,
+    y: number,
+    z: number,
+    state: BlockState,
+    assetAlias: string | null,
+  ) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
     keyOrState: string,
     ownerPath: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null };
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
   readonly fail: (code: string, message: string) => never;
 }
 
@@ -192,7 +201,7 @@ const placeDoorCell = (
   col: number,
   spec: FacadeOpeningSpec,
 ): void => {
-  const res = ctx.resolve(spec.block ?? 'minecraft:oak_door', ctx.ownerPath, [wx, y, wz]);
+  const res = ctx.resolve(spec.block ?? 'oak_door', ctx.ownerPath, [wx, y, wz]);
   const half = y === y0 ? 'lower' : 'upper';
   const facing = OPPOSITE[ctx.wall];
   const state = withBlockProperties(res.state, {
@@ -213,6 +222,7 @@ const emitMassingOpening = (
   spec: FacadeOpeningSpec,
 ): readonly BayGlazingFootprint[] => {
   const mCtx: MassingOpeningCtx = {
+    blocks: ctx.blocks,
     ownerPath: ctx.ownerPath,
     wall: ctx.wall,
     roomFromY: ctx.room.from[1],
@@ -246,7 +256,7 @@ const emitSingleOpening = (
       ctx.carve(wx, y, wz);
       if (spec.kind === 'door') placeDoorCell(ctx, wx, y, wz, y0, col, spec);
       else if (spec.kind === 'window') {
-        const res = ctx.resolve(spec.glass ?? 'minecraft:glass_pane', ctx.ownerPath, [wx, y, wz]);
+        const res = ctx.resolve(spec.glass ?? 'glass_pane', ctx.ownerPath, [wx, y, wz]);
         ctx.put(wx, y, wz, res.state, res.assetAlias);
       }
     }
@@ -349,16 +359,16 @@ const fillRoomVertical = (
   z: number,
   onPerim: boolean,
   wallKey: string | undefined,
-  put: (pos: IntVec3, state: string, assetAlias: string | null) => void,
-  putUnprotected: (pos: IntVec3, state: string, assetAlias: string | null) => void,
+  put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
+  putUnprotected: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
   resolve: (
     keyOrState: string,
     ownerPath: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
+  ) => { readonly state: BlockState; readonly assetAlias: string | null },
 ): void => {
   for (let y = spec.from[1] + 1; y <= spec.to[1] - 1; y += 1) {
-    if (!onPerim) putUnprotected([x, y, z], 'minecraft:air', null);
+    if (!onPerim) putUnprotected([x, y, z], AIR_STATE, null);
     else if (wallKey) {
       const res = resolve(wallKey, ownerPath, [x, y, z]);
       put([x, y, z], res.state, res.assetAlias);
@@ -384,13 +394,13 @@ const fillRoomColumn = (
   ownerPath: string,
   x: number,
   z: number,
-  put: (pos: IntVec3, state: string, assetAlias: string | null) => void,
-  putUnprotected: (pos: IntVec3, state: string, assetAlias: string | null) => void,
+  put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
+  putUnprotected: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
   resolve: (
     keyOrState: string,
     ownerPath: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
+  ) => { readonly state: BlockState; readonly assetAlias: string | null },
 ): void => {
   const roles = roomCellRoles(spec, x, z);
   if (!roles) return;
@@ -414,13 +424,13 @@ const fillRoomColumn = (
 export const emitRoomShell = (
   spec: RoomShellSpec,
   ownerPath: string,
-  put: (pos: IntVec3, state: string, assetAlias: string | null) => void,
-  putUnprotected: (pos: IntVec3, state: string, assetAlias: string | null) => void,
+  put: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
+  putUnprotected: (pos: IntVec3, state: BlockState, assetAlias: string | null) => void,
   resolve: (
     keyOrState: string,
     ownerPath: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null },
+  ) => { readonly state: BlockState; readonly assetAlias: string | null },
 ): StructureRoomMeta => {
   for (let z = spec.from[2]; z <= spec.to[2]; z += 1) {
     for (let x = spec.from[0]; x <= spec.to[0]; x += 1) {

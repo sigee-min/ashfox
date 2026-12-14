@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { roomWallCoords, wallStripBox } from '../../src/compiler/structure/interior/shellTrim';
@@ -70,7 +71,7 @@ const compile = (offset: number | null, options: CompileOptions = {}): Structure
   }`;
   const file = 'alcoves.ashfox';
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},
@@ -81,7 +82,8 @@ const compile = (offset: number | null, options: CompileOptions = {}): Structure
 const index = (grid: StructureGrid, [x, y, z]: IntVec3): number =>
   (y * grid.size[2] + z) * grid.size[0] + x;
 
-const stateAt = (grid: StructureGrid, i: number): string => grid.states[grid.voxels[i]!]!;
+const stateAt = (grid: StructureGrid, i: number): string | undefined =>
+  grid.states[grid.voxels[i]!] ? literal(grid.states[grid.voxels[i]!]!) : undefined;
 
 const assertGridCarves = (
   baseline: StructureGrid,

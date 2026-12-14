@@ -1,6 +1,8 @@
+import type { GridState } from '../../../compiler/structure/tiles/blocks';
+import { stateParts } from '../../../project/structure/block';
 import { CUBE_FACE_FRAMES, type CubeFaceDirection } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { parseBlockState, type ParsedBlockState } from '../../../project/structure/state';
+import { type ParsedBlockState } from '../../../project/structure/state';
 import type { BlockDescriptor } from '../tiles/blocks';
 import type { LocalBoxSpec } from './subvoxelBox';
 
@@ -13,8 +15,8 @@ export interface CachedBlockState {
 }
 
 /** The one parse of a palette state every structure mesher reads (facing and pillar axis). */
-export const cacheBlockState = (state: string): CachedBlockState => {
-  const parsed = parseBlockState(state);
+export const cacheBlockState = (state: GridState): CachedBlockState => {
+  const parsed = stateParts(state);
   const f = parsed.properties.facing;
   const a = parsed.properties.axis;
   return {

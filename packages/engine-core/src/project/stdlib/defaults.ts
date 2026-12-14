@@ -48,4 +48,5 @@ export const structureDefaults = (source: string): readonly string[] => [
   ...modelDefaults(source),
   standardSpecifier(() => source, 'terrain_surfaces'),
   standardSpecifier(() => source, 'structure_surfaces'),
+  standardSpecifier(() => source, 'structure_blocks'),
 ];

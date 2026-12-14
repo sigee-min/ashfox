@@ -1,3 +1,4 @@
+import { blockSchemas } from '../../structure/blockSchema';
 import { textureSchemas } from '../../world/textureSchema';
 import { surface, surfaceFlags } from '../../world/surfaceSchema';
 import { vfxSchemas } from '../../vfx/schema';
@@ -77,6 +78,7 @@ const assetRef = {
 export const LANGUAGE_SCHEMAS = deepFreeze({
   [assetTraits.id]: assetTraits,
   ...textureSchemas,
+  ...blockSchemas,
   [surface.id]: surface,
   [surfaceFlags.id]: surfaceFlags,
   [assetRef.id]: assetRef,

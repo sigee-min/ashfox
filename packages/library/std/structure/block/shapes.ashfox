@@ -1,0 +1,413 @@
+ashfox 1
+module shapes {
+  export design block_oak_stairs : block {
+    palette_key = oak_stairs;
+    form = stair; surface = oak_planks; minecraft = "oak_stairs";
+    tags = [plank, wood];
+    backing = oak_planks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_spruce_stairs : block {
+    palette_key = spruce_stairs;
+    form = stair; surface = spruce_planks; minecraft = "spruce_stairs";
+    tags = [plank, wood];
+    backing = spruce_planks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_dark_oak_stairs : block {
+    palette_key = dark_oak_stairs;
+    form = stair; surface = dark_oak_planks; minecraft = "dark_oak_stairs";
+    tags = [plank, wood];
+    backing = dark_oak_planks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_birch_stairs : block {
+    palette_key = birch_stairs;
+    form = stair; surface = birch_planks; minecraft = "birch_stairs";
+    tags = [plank, wood];
+    backing = birch_planks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_oak_slab : block {
+    palette_key = oak_slab;
+    defaults = [rustic_slab, desert_slab];
+    form = slab; surface = oak_planks; minecraft = "oak_slab";
+    corbel = oak_stairs;
+    tags = [plank, wood];
+  }
+  export design block_spruce_slab : block {
+    palette_key = spruce_slab;
+    defaults = [bay_slab, nordic_slab];
+    form = slab; surface = spruce_planks; minecraft = "spruce_slab";
+    corbel = spruce_stairs;
+    tags = [plank, wood];
+  }
+  export design block_dark_oak_slab : block {
+    palette_key = dark_oak_slab;
+    form = slab; surface = dark_oak_planks; minecraft = "dark_oak_slab";
+    corbel = dark_oak_stairs;
+    tags = [plank, wood];
+  }
+  export design block_birch_slab : block {
+    palette_key = birch_slab;
+    defaults = [japanese_slab];
+    form = slab; surface = birch_planks; minecraft = "birch_slab";
+    corbel = birch_stairs;
+    tags = [plank, wood];
+  }
+  export design block_oak_fence : block {
+    palette_key = oak_fence;
+    defaults = [wood_rail];
+    form = fence; surface = oak_planks; minecraft = "oak_fence";
+    corbel = oak_stairs;
+    tags = [plank, wood, framing];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_spruce_fence : block {
+    palette_key = spruce_fence;
+    form = fence; surface = spruce_planks; minecraft = "spruce_fence";
+    corbel = spruce_stairs;
+    tags = [plank, wood, framing];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_dark_oak_fence : block {
+    palette_key = dark_oak_fence;
+    defaults = [finial_post];
+    form = fence; surface = dark_oak_planks; minecraft = "dark_oak_fence";
+    corbel = dark_oak_stairs;
+    tags = [plank, wood, framing];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_oak_door : block {
+    palette_key = oak_door;
+    defaults = [rustic_door, desert_door];
+    form = door; surface = oak_door; minecraft = "oak_door";
+    corbel = oak_stairs;
+    tags = [wood];
+    panel = oak_planks;
+    window = glass;
+    handle = gold_block;
+    layer = cutout;
+    interact = door;
+    passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+  export design block_spruce_door : block {
+    palette_key = spruce_door;
+    defaults = [nordic_door];
+    form = door; surface = spruce_door; minecraft = "spruce_door";
+    corbel = spruce_stairs;
+    tags = [wood];
+    panel = spruce_planks;
+    window = glass;
+    handle = gold_block;
+    layer = cutout;
+    interact = door;
+    passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+  export design block_dark_oak_door : block {
+    palette_key = dark_oak_door;
+    defaults = [modern_door, gothic_door];
+    form = door; surface = spruce_door; minecraft = "dark_oak_door";
+    corbel = dark_oak_stairs;
+    tags = [wood];
+    panel = spruce_planks;
+    window = glass;
+    handle = gold_block;
+    layer = cutout;
+    interact = door;
+    passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+  export design block_iron_door : block {
+    palette_key = iron_door;
+    defaults = [scifi_door, industrial_door];
+    form = door; surface = iron_door; minecraft = "iron_door";
+    tags = [metal];
+    panel = iron_block;
+    window = iron_bars;
+    handle = iron_flue;
+    trim = iron_flue;
+    layer = cutout;
+    interact = door;
+    passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+  export design block_oak_trapdoor : block {
+    palette_key = oak_trapdoor;
+    form = trapdoor; surface = oak_trapdoor; minecraft = "oak_trapdoor";
+    corbel = oak_stairs;
+    tags = [wood, interior];
+    layer = cutout;
+    keys = [facing, half, open, powered, waterlogged];
+  }
+  export design block_spruce_trapdoor : block {
+    palette_key = spruce_trapdoor;
+    form = trapdoor; surface = spruce_trapdoor; minecraft = "spruce_trapdoor";
+    corbel = spruce_stairs;
+    tags = [wood, interior];
+    layer = cutout;
+    keys = [facing, half, open, powered, waterlogged];
+  }
+  export design block_dark_oak_trapdoor : block {
+    palette_key = dark_oak_trapdoor;
+    form = trapdoor; surface = dark_oak_planks; minecraft = "dark_oak_trapdoor";
+    corbel = dark_oak_stairs;
+    tags = [plank, wood, interior];
+    keys = [facing, half, open, powered, waterlogged];
+  }
+  export design block_cobblestone_stairs : block {
+    palette_key = cobblestone_stairs;
+    form = stair; surface = cobblestone; minecraft = "cobblestone_stairs";
+    tags = [sootable, stone];
+    backing = cobblestone;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_stone_brick_stairs : block {
+    palette_key = stone_brick_stairs;
+    form = stair; surface = stone_bricks; minecraft = "stone_brick_stairs";
+    tags = [stone];
+    backing = stone_bricks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_deepslate_brick_stairs : block {
+    palette_key = deepslate_brick_stairs;
+    form = stair; surface = deepslate_bricks; minecraft = "deepslate_brick_stairs";
+    tags = [stone];
+    backing = deepslate_bricks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_deepslate_tile_stairs : block {
+    palette_key = deepslate_tile_stairs;
+    form = stair; surface = deepslate_tiles; minecraft = "deepslate_tile_stairs";
+    tags = [stone];
+    backing = deepslate_tiles;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_polished_deepslate_stairs : block {
+    palette_key = polished_deepslate_stairs;
+    form = stair; surface = deepslate_tiles; minecraft = "polished_deepslate_stairs";
+    tags = [stone];
+    backing = polished_deepslate;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_smooth_quartz_stairs : block {
+    palette_key = smooth_quartz_stairs;
+    form = stair; surface = smooth_quartz; minecraft = "smooth_quartz_stairs";
+    tags = [stone];
+    backing = smooth_quartz;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_brick_stairs : block {
+    palette_key = brick_stairs;
+    form = stair; surface = bricks; minecraft = "brick_stairs";
+    tags = [stone];
+    backing = bricks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_cobblestone_slab : block {
+    palette_key = cobblestone_slab;
+    defaults = [rubble];
+    form = slab; surface = cobblestone; minecraft = "cobblestone_slab";
+    corbel = cobblestone_stairs;
+    tags = [sootable, stone];
+  }
+  export design block_stone_brick_slab : block {
+    palette_key = stone_brick_slab;
+    defaults = [gothic_slab, industrial_slab];
+    form = slab; surface = stone_bricks; minecraft = "stone_brick_slab";
+    corbel = stone_brick_stairs;
+    tags = [stone];
+  }
+  export design block_deepslate_tile_slab : block {
+    palette_key = deepslate_tile_slab;
+    defaults = [scifi_slab];
+    form = slab; surface = deepslate_tiles; minecraft = "deepslate_tile_slab";
+    corbel = deepslate_tile_stairs;
+    tags = [stone];
+  }
+  export design block_deepslate_brick_slab : block {
+    palette_key = deepslate_brick_slab;
+    form = slab; surface = deepslate_bricks; minecraft = "deepslate_brick_slab";
+    corbel = deepslate_brick_stairs;
+    tags = [stone];
+  }
+  export design block_polished_deepslate_slab : block {
+    palette_key = polished_deepslate_slab;
+    form = slab; surface = deepslate_tiles; minecraft = "polished_deepslate_slab";
+    corbel = deepslate_brick_stairs;
+    tags = [stone];
+  }
+  export design block_smooth_quartz_slab : block {
+    palette_key = smooth_quartz_slab;
+    form = slab; surface = smooth_quartz; minecraft = "smooth_quartz_slab";
+    tags = [stone];
+  }
+  export design block_smooth_stone_slab : block {
+    palette_key = smooth_stone_slab;
+    defaults = [modern_slab];
+    form = slab; surface = smooth_stone; minecraft = "smooth_stone_slab";
+    tags = [stone];
+  }
+  export design block_cobblestone_wall : block {
+    palette_key = cobblestone_wall;
+    form = wall; surface = cobblestone; minecraft = "cobblestone_wall";
+    corbel = cobblestone_stairs;
+    tags = [sootable, stone];
+    keys = [north, east, south, west, waterlogged, up];
+  }
+  export design block_stone_brick_wall : block {
+    palette_key = stone_brick_wall;
+    defaults = [stone_rail];
+    form = wall; surface = stone_bricks; minecraft = "stone_brick_wall";
+    corbel = stone_brick_stairs;
+    tags = [stone];
+    keys = [north, east, south, west, waterlogged, up];
+  }
+  export design block_mossy_stone_brick_wall : block {
+    palette_key = mossy_stone_brick_wall;
+    form = wall; surface = mossy_stone_bricks; minecraft = "mossy_stone_brick_wall";
+    corbel = stone_brick_stairs;
+    tags = [stone];
+    keys = [north, east, south, west, waterlogged, up];
+  }
+  export design block_deepslate_brick_wall : block {
+    palette_key = deepslate_brick_wall;
+    form = wall; surface = deepslate_bricks; minecraft = "deepslate_brick_wall";
+    corbel = deepslate_brick_stairs;
+    tags = [stone];
+    keys = [north, east, south, west, waterlogged, up];
+  }
+  export design block_glass_pane : block {
+    palette_key = glass_pane;
+    defaults = [glazing];
+    form = pane; surface = glass; minecraft = "glass_pane";
+    tags = [shatterable, glass, glazed];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_iron_bars : block {
+    palette_key = iron_bars;
+    defaults = [metal_rail];
+    form = pane; surface = iron_bars; minecraft = "iron_bars";
+    tags = [metal];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_vine : block {
+    palette_key = vine;
+    form = sheet; surface = leaves; minecraft = "vine";
+    tags = [breachable, foliage, clinging];
+    layer = cutout;
+    passable = true;
+  }
+  export design block_cauldron : block {
+    palette_key = cauldron;
+    form = slab; surface = deepslate_bricks; minecraft = "cauldron";
+    tags = [breachable, metal, furniture, interior];
+    interact = workstation;
+  }
+  export design block_polished_andesite_wall : block {
+    palette_key = polished_andesite_wall;
+    form = wall; surface = polished_andesite; minecraft = "polished_andesite_wall";
+    tags = [stone];
+    keys = [north, east, south, west, waterlogged, up];
+  }
+  export design block_quartz_stairs : block {
+    palette_key = quartz_stairs;
+    form = stair; surface = smooth_quartz; minecraft = "quartz_stairs";
+    tags = [stone];
+    backing = quartz_block;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_quartz_slab : block {
+    palette_key = quartz_slab;
+    form = slab; surface = smooth_quartz; minecraft = "quartz_slab";
+    tags = [stone];
+  }
+  export design block_purpur_stairs : block {
+    palette_key = purpur_stairs;
+    form = stair; surface = purpur; minecraft = "purpur_stairs";
+    tags = [stone];
+    backing = purpur_block;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_purpur_slab : block {
+    palette_key = purpur_slab;
+    form = slab; surface = purpur; minecraft = "purpur_slab";
+    tags = [stone];
+  }
+  export design block_cherry_stairs : block {
+    palette_key = cherry_stairs;
+    form = stair; surface = cherry_planks; minecraft = "cherry_stairs";
+    tags = [plank, wood];
+    backing = cherry_planks;
+    keys = [facing, half, shape, waterlogged];
+  }
+  export design block_cherry_slab : block {
+    palette_key = cherry_slab;
+    form = slab; surface = cherry_planks; minecraft = "cherry_slab";
+    tags = [plank, wood];
+  }
+  export design block_cherry_trapdoor : block {
+    palette_key = cherry_trapdoor;
+    form = trapdoor; surface = cherry_planks; minecraft = "cherry_trapdoor";
+    tags = [plank, wood, interior];
+    keys = [facing, half, open, powered, waterlogged];
+  }
+  export design block_birch_fence : block {
+    palette_key = birch_fence;
+    defaults = [screen_rail];
+    form = fence; surface = birch_planks; minecraft = "birch_fence";
+    corbel = birch_stairs;
+    tags = [plank, wood, framing];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_birch_door : block {
+    palette_key = birch_door;
+    defaults = [japanese_door];
+    form = door; surface = oak_door; minecraft = "birch_door";
+    corbel = birch_stairs;
+    tags = [wood];
+    panel = oak_planks;
+    window = glass;
+    handle = gold_block;
+    layer = cutout;
+    interact = door;
+    passable = true;
+    keys = [facing, half, hinge, open, powered];
+  }
+  export design block_cyan_stained_glass_pane : block {
+    palette_key = cyan_stained_glass_pane;
+    form = pane; surface = glass; minecraft = "cyan_stained_glass_pane";
+    tags = [shatterable, glass, glazed];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_light_blue_stained_glass_pane : block {
+    palette_key = light_blue_stained_glass_pane;
+    form = pane; surface = glass; minecraft = "light_blue_stained_glass_pane";
+    tags = [shatterable, glass, glazed];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_light_gray_stained_glass_pane : block {
+    palette_key = light_gray_stained_glass_pane;
+    form = pane; surface = glass; minecraft = "light_gray_stained_glass_pane";
+    tags = [shatterable, glass, glazed];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+  export design block_yellow_stained_glass_pane : block {
+    palette_key = yellow_stained_glass_pane;
+    form = pane; surface = glass; minecraft = "yellow_stained_glass_pane";
+    tags = [shatterable, glass, glazed];
+    layer = cutout;
+    keys = [north, east, south, west, waterlogged];
+  }
+}

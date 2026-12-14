@@ -1,5 +1,6 @@
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces as std } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { assertRoomProbes } from '../support/roomprobes';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -31,7 +32,7 @@ import {
 const relPosix = (_owner: string, spec: string): string => spec;
 const compileOne = (src: string, file = 'nonfulltrim.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(std, file, units, {}, relPosix);
+  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
 };
 const MULTI_ROOM_SOURCE = `ashfox 1
 structure room_trim_dispatch {
@@ -93,7 +94,7 @@ const spyInteriors = (
   });
 
 const testShapeRecipeRequirements = (): void => {
-  assert.deepEqual(shapeRecipeRequirements(describeBlockState('minecraft:glass_pane')), {
+  assert.deepEqual(shapeRecipeRequirements(describeBlockState(cell('minecraft:glass_pane'))), {
     needsTrim: true,
     needsGlow: true,
   });
@@ -102,7 +103,7 @@ const testShapeRecipeRequirements = (): void => {
     'minecraft:red_bed[facing=north,part=head]',
     'minecraft:smithing_table',
   ]) {
-    assert.deepEqual(shapeRecipeRequirements(describeBlockState(state)), {
+    assert.deepEqual(shapeRecipeRequirements(describeBlockState(cell(state))), {
       needsTrim: true,
       needsGlow: false,
     });
@@ -125,7 +126,7 @@ const testShapeRecipeRequirements = (): void => {
     'minecraft:oak_stairs',
     'minecraft:oak_slab',
   ]) {
-    assert.deepEqual(shapeRecipeRequirements(describeBlockState(state)), {
+    assert.deepEqual(shapeRecipeRequirements(describeBlockState(cell(state))), {
       needsTrim: false,
       needsGlow: false,
     });
@@ -164,7 +165,7 @@ const testNonTrimShapesSkipRoomProfileScans = (
       'minecraft:flower_pot',
       'minecraft:anvil',
       'minecraft:oak_trapdoor[facing=north,half=bottom,open=false]',
-    ],
+    ].map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array(w * h * d).fill(null),
     rooms: [],
@@ -206,7 +207,7 @@ const makeTrimShapeGrid = (baseGrid: StructureGrid): StructureGrid => {
       'minecraft:smithing_table',
       'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
       'minecraft:glass_pane[east=true,west=true]',
-    ],
+    ].map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array(w * h * d).fill(null),
     floors: [],

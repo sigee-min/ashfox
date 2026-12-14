@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { parseStructureSource, compileStructureUnits } from '../../../src';
 import { compileWorldTreeVariant } from '../../../src/compiler/world/treeVariant';
 import { leafBindings } from '../../../src/compiler/surface/surfaceLookup';
-import { testSurfaces } from '../../support/look';
+import { testStructureCatalog, testSurfaces } from '../../support/look';
 const leafBlocks = leafBindings(testSurfaces);
 
 const grow = (seed: number, height: number) => {
@@ -20,7 +20,7 @@ const grow = (seed: number, height: number) => {
  canopy { center = (14b, ${height + 3}b, 12b); radii = (3, 2, 3); density = 84; hollow = 35; block = foliage; }
  }`;
   const p = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, parseStructureSource(src, file)]]),
     {},

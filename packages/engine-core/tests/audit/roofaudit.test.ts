@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
@@ -38,7 +39,9 @@ const makeGrid = (
     density: 2,
     seed: 1,
     size,
-    states,
+    get states() {
+      return states.map(cell);
+    },
     voxels: publishReadonly(voxels),
     customTags,
     customPlacements: [],

@@ -1,5 +1,5 @@
 import { testLayer } from '../support/atlas';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, parseWorldSource } from '../../src';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -48,7 +48,7 @@ const compileHut = (name: string, core: string) => {
   const file = `${name}.ashfox`;
   const unit = parseStructureSource(hutSource(name, core), file);
   const s = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, unit]]),
     {},

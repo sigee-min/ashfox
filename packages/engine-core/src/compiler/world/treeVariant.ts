@@ -1,7 +1,6 @@
-import { parseBlockState } from '../../project/structure/state';
 import type { StructureGrid } from '../structure/contract';
-import { describeBlockState, isInteriorVoxelDescriptor } from '../structure/tiles/blocks';
-import { isTreeBarkBlockName } from '../structure/tiles/treeBlocks';
+import { isInteriorVoxelDescriptor } from '../structure/tiles/blocks';
+
 import type { TreeSpeciesId } from '../../project/world/contract';
 
 /**
@@ -27,17 +26,10 @@ export type WorldTreeCatalog = Readonly<
   Partial<Record<TreeSpeciesId, readonly WorldTreeVariant[]>>
 >;
 
-const bareBlockName = (state: string): string => state.split('[')[0]!;
-
-/** Which bare block names a compiled variant keeps. */
-type KeepBlock = (name: string) => boolean;
-
-/** Natural props keep every placed solid; air and interior-only voxels never stamp. */
-const keepPropBlock: KeepBlock = (name) => {
-  const desc = describeBlockState(name);
-  return desc.shape !== 'air' && !isInteriorVoxelDescriptor(desc);
-};
-
+type Cell = StructureGrid['states'][number];
+type KeepBlock = (state: Cell) => boolean;
+const keepPropBlock: KeepBlock = ({ descriptor }) =>
+  descriptor.shape !== 'air' && !isInteriorVoxelDescriptor(descriptor);
 interface VariantPalette {
   readonly names: string[];
   readonly grain: number[];
@@ -45,20 +37,25 @@ interface VariantPalette {
   readonly remap: Int32Array;
 }
 
-const buildPalette = (grid: StructureGrid, keep: KeepBlock): VariantPalette => {
+const grainAxis = (state: Cell) => (state.descriptor.bark ? (state.axis ?? 'y') : null);
+const buildPalette = (
+  grid: StructureGrid,
+  keep: KeepBlock,
+  leafBlocks: ReadonlyMap<string, string>,
+): VariantPalette => {
   const names: string[] = [];
   const grain: number[] = [];
   const byName = new Map<string, number>();
   const remap = new Int32Array(grid.states.length).fill(-1);
   grid.states.forEach((state, i) => {
-    const name = bareBlockName(state);
-    if (i === 0 || !keep(name)) return;
-    const axis = isTreeBarkBlockName(name) ? (parseBlockState(state).properties.axis ?? 'y') : null;
+    const name = state.block;
+    if (i === 0 || !keep(state)) return;
+    const axis = grainAxis(state);
     const key = axis ? name + ':' + axis : name;
     let idx = byName.get(key);
     if (idx === undefined) {
       idx = names.length;
-      names.push(name);
+      names.push(leafBlocks.has(name) ? name : state.descriptor.side);
       grain.push(axis === null ? -1 : 'xyz'.indexOf(axis));
       byName.set(key, idx);
     }
@@ -74,8 +71,8 @@ const buildPalette = (grid: StructureGrid, keep: KeepBlock): VariantPalette => {
  */
 const collectTrunk = (
   grid: StructureGrid,
-  stateAt: (x: number, y: number, z: number) => string | null,
-  isGrounded: (state: string | null) => boolean,
+  stateAt: (x: number, y: number, z: number) => Cell | null,
+  isGrounded: (state: Cell | null) => boolean,
   ax: number,
   az: number,
 ): number[] => {
@@ -165,18 +162,17 @@ const compileBlockVariant = (
   grid: StructureGrid,
   leafBlocks: ReadonlyMap<string, string>,
   keep: KeepBlock,
-  isGrounded: (name: string) => boolean,
+  isGrounded: KeepBlock,
 ): WorldTreeVariant => {
   const [w, , d] = grid.size;
   const oy = grid.originY ?? 0;
   const [ax, az] = [Math.floor(w / 2), Math.floor(d / 2)];
-  const palette = buildPalette(grid, keep);
-  const stateAt = (x: number, y: number, z: number): string | null => {
+  const palette = buildPalette(grid, keep, leafBlocks);
+  const stateAt = (x: number, y: number, z: number): Cell | null => {
     const v = grid.voxels[((y - oy) * d + z) * w + x]!;
     return v > 0 ? grid.states[v]! : null;
   };
-  const grounded = (state: string | null): boolean =>
-    state !== null && isGrounded(bareBlockName(state));
+  const grounded = (state: Cell | null): boolean => state !== null && isGrounded(state);
 
   return {
     design,
@@ -201,8 +197,8 @@ export const compileWorldTreeVariant = (
     design,
     grid,
     leafBlocks,
-    (name) => isTreeBarkBlockName(name) || leafBlocks.has(name),
-    isTreeBarkBlockName,
+    (state) => state.descriptor.bark || leafBlocks.has(state.block),
+    (state) => state.descriptor.bark,
   );
 
 /**

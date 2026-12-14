@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type { CubeFaceDirection } from '../../src/model/scene';
@@ -70,7 +71,7 @@ const fixtureGrid = (): StructureGrid => {
     density: 2,
     seed: 7,
     size,
-    states,
+    states: states.map(cell),
     voxels: publishReadonly(voxels),
     customTags,
     customPlacements,

@@ -1,4 +1,4 @@
-import { testSurfaces } from './look';
+import { testStructureCatalog } from './look';
 import { mergeVirtualLibraryFiles } from '../../src/project/stdlib/imports';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
@@ -138,6 +138,6 @@ export const boulevardProbe = () => {
  }`,
     file,
   );
-  const { structures, trees } = resolveWorldStructures(testSurfaces, unit, file, readBlock);
+  const { structures, trees } = resolveWorldStructures(testStructureCatalog, unit, file, readBlock);
   return { unit, options: { structures, trees, file } };
 };

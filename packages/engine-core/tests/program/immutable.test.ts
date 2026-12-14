@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileAssetWorkspaceEntry,
@@ -79,12 +79,24 @@ structure box_hut {
 }`;
   const units = new Map([['box_hut.ashfox', parseStructureSource(src, 'box_hut.ashfox')]]);
   const gridCache = new Map<string, EvaluatedStructureResult>();
-  const evaluated = evaluateStructure('box_hut.ashfox', units, (_o, p) => p, gridCache);
+  const evaluated = evaluateStructure(
+    testStructureCatalog,
+    'box_hut.ashfox',
+    units,
+    (_o, p) => p,
+    gridCache,
+  );
   assert.equal(Object.isFrozen(evaluated), true);
   assert.equal(Object.isFrozen(evaluated.grid), true);
   assert.equal(Object.isFrozen(evaluated.grid.states), true);
 
-  const product = compileStructureUnits(testSurfaces, 'box_hut.ashfox', units, {}, (_o, p) => p);
+  const product = compileStructureUnits(
+    testStructureCatalog,
+    'box_hut.ashfox',
+    units,
+    {},
+    (_o, p) => p,
+  );
   const firstTex = Object.values(product.bakedMesh.textures)[0];
   assert.ok(firstTex?.raster);
   assert.equal(Object.isFrozen(firstTex.raster), true);

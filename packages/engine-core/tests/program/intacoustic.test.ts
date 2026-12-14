@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import type { AcousticSpace } from '../../src/project/structure/contract';
@@ -46,7 +46,7 @@ const compileRoomStructure = (spec: AcousticCase) => {
     '}',
   ].join('\n');
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'acoustic.ashfox',
     new Map([['acoustic.ashfox', parseStructureSource(src, 'acoustic.ashfox')]]),
     {},

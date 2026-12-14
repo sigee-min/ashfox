@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import { ambientSpec, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,7 +33,7 @@ structure opal_kiln {
   }
 }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, (_owner, spec) => spec).grid;
+  return compileStructureUnits(testStructureCatalog, file, units, {}, (_owner, spec) => spec).grid;
 };
 
 const { ambient } = resolveWorldAmbient(file, (key) =>
@@ -133,7 +134,9 @@ for (const [width, start, center] of [
     for (let x = 0; x < 7; x++) {
       const inside = x >= start && x < start + width && z >= start && z < start + width;
       assert.equal(
-        grid.states[voxelAt(grid, x, y, z)] === 'minecraft:bricks',
+        (grid.states[voxelAt(grid, x, y, z)]
+          ? literal(grid.states[voxelAt(grid, x, y, z)]!)
+          : undefined) === 'minecraft:bricks',
         inside,
         `width ${width} at ${x},${z}`,
       );

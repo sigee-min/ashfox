@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { testTable } from '../support/atlas';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import assert from 'node:assert/strict';
@@ -72,7 +72,7 @@ const addWall = (ctx: ReturnType<typeof makeCtx>, depth: number) => {
     file,
   );
   const { grid } = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, src]]),
     {},

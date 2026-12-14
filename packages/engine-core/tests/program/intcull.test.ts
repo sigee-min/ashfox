@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { cell } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -44,7 +45,7 @@ const makeRoomGrid = (
     size: [w, h, d],
     density: 1,
     seed: 1,
-    states,
+    states: states.map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array(w * h * d).fill(null),
     customPlacements: [],
@@ -463,7 +464,7 @@ const testTrimRoomInteriorReductionBand = (): void => {
   // Also check inline multi-room structure with doorway/window does not over-cull.
   const src = `ashfox 1 structure cull_inline { size = (11b, 7b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; glass = "minecraft:glass_pane"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } dining_set d { at = (4, 1, 4); size = (3, 1); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } } } }`;
   const inline = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'cull_inline.ashfox',
     new Map([['cull_inline.ashfox', parseStructureSource(src, 'cull_inline.ashfox')]]),
     {},

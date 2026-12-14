@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
@@ -52,7 +53,7 @@ const fixture = ({ axis, target, neighbor, offset = [0, 0, 0] }: RunCase, len: n
     density: 1,
     seed: 1,
     size,
-    states,
+    states: states.map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array(voxels.length).fill(null),
     customPlacements: [],
@@ -74,8 +75,8 @@ const fixture = ({ axis, target, neighbor, offset = [0, 0, 0] }: RunCase, len: n
   };
   const ctx = {
     grid,
-    descriptors: states.map(describeBlockState),
-    parsedStates: states.map(cacheBlockState),
+    descriptors: states.map(cell).map(describeBlockState),
+    parsedStates: states.map(cell).map(cacheBlockState),
     lighting: { size, sky: new Uint8Array(voxels.length).fill(255) },
     maxY: h,
   };

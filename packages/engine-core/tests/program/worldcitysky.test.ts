@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import { records } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { skyline, skylineSource } from '../support/highrise';
@@ -120,8 +120,20 @@ const run = async (): Promise<void> => {
     const src = skylineSource(name);
     const ast = parseStructureSource(src, file);
     const resolve = (_owner: string, specifier: string) => specifier;
-    const a = compileStructureUnits(testSurfaces, file, new Map([[file, ast]]), {}, resolve);
-    const b = compileStructureUnits(testSurfaces, file, new Map([[file, ast]]), {}, resolve);
+    const a = compileStructureUnits(
+      testStructureCatalog,
+      file,
+      new Map([[file, ast]]),
+      {},
+      resolve,
+    );
+    const b = compileStructureUnits(
+      testStructureCatalog,
+      file,
+      new Map([[file, ast]]),
+      {},
+      resolve,
+    );
     const glbA = buildStructureGlbBytes(a);
     const glbB = buildStructureGlbBytes(b);
     assert.deepEqual(glbA, glbB, `${name} GLB must be byte-deterministic`);

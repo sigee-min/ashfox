@@ -1,5 +1,5 @@
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from './look';
+import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
 import {
   buildStructureBakedMesh,
@@ -23,7 +23,7 @@ structure harbor_roof {
     file,
   );
   const { grid, lighting } = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, unit]]),
     {},
@@ -39,7 +39,9 @@ structure harbor_roof {
     },
   };
 
-  const registry = new TrimProfileRegistry([harbor], { harbor_copper: 'copper_block' });
+  const registry = new TrimProfileRegistry(testSurfaceCatalog, [harbor], {
+    harbor_copper: 'copper_block',
+  });
   const options = { arch: 'harbor', trimProfiles: registry };
   harbor.slots.crown.eaveTile = 'riveted_iron';
   const profile = resolveStructureTrimProfile(grid, options);
@@ -50,12 +52,15 @@ structure harbor_roof {
     () => resolveStructureTrimProfile(grid, { arch: 'harbor' }),
     /Unknown trim profile/,
   );
-  assert.throws(() => new TrimProfileRegistry([base]), /duplicate trim profile/);
+  assert.throws(
+    () => new TrimProfileRegistry(testSurfaceCatalog, [base]),
+    /duplicate trim profile/,
+  );
   harbor.slots.crown.eaveTile = 'harbor_copper';
-  assert.throws(() => new TrimProfileRegistry([harbor]), /Unknown crown tile/);
+  assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [harbor]), /Unknown crown tile/);
 
   assert.throws(
-    () => new TrimProfileRegistry([harbor], { harbor_copper: 'missing' }),
+    () => new TrimProfileRegistry(testSurfaceCatalog, [harbor], { harbor_copper: 'missing' }),
     /Invalid trim tile/,
   );
   const mesh = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, {}, options);
@@ -66,7 +71,9 @@ structure harbor_roof {
     {},
     {
       arch: 'harbor',
-      trimProfiles: new TrimProfileRegistry([harbor], { harbor_copper: 'weathered_copper' }),
+      trimProfiles: new TrimProfileRegistry(testSurfaceCatalog, [harbor], {
+        harbor_copper: 'weathered_copper',
+      }),
     },
   );
   assertCopperBoards(mesh, weathered);

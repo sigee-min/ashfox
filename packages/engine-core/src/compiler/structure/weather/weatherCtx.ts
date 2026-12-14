@@ -1,17 +1,20 @@
-import { AIR, describeBlockState, inheritableKeys } from '../tiles/blocks';
+import type { BlockState } from '../../../project/structure/block';
+import { stateParts, toBlockState } from '../../../project/structure/block';
+import { AIR, resolveGridState, inheritableKeys } from '../tiles/blocks';
 import type { IntVec3 } from '../../../project/structure/contract';
-import { formatBlockState, parseBlockState } from '../../../project/structure/state';
 import type { RoomIndex } from '../ops/roomIndex';
 import type { StructureOpeningMeta } from '../contract';
 import { DIR_OFFSETS6, DIRS4, voxelAt } from '../gridQuery';
 import type { WeatheringExclusions } from './exclusions';
 
+import type { BlockCatalog } from '../tiles/catalog';
 export interface WeatheringContext {
+  readonly blocks: BlockCatalog;
   readonly groundY: number;
   readonly seed: number;
   readonly size: IntVec3;
   readonly voxels: Int32Array;
-  readonly states: readonly string[];
+  readonly states: readonly BlockState[];
   readonly rooms: RoomIndex['rooms'];
   readonly chimneyTops: readonly IntVec3[];
   readonly openings?: readonly StructureOpeningMeta[];
@@ -22,9 +25,15 @@ export interface WeatheringContext {
     keyOrState: string,
     ownerPath: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null };
-  readonly isEmptyWrite: (state: string) => boolean;
-  readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
+  readonly isEmptyWrite: (state: BlockState) => boolean;
+  readonly put: (
+    x: number,
+    y: number,
+    z: number,
+    state: BlockState,
+    assetAlias: string | null,
+  ) => void;
   readonly recordBreach?: (x: number, y: number, z: number) => void;
 }
 
@@ -84,38 +93,44 @@ export const hasAdjacentSolid = (
 };
 
 export const matchesOptionalTarget = (
-  actualState: string,
-  targetState: string | null,
-  fallbackCheck: (baseName: string) => boolean,
+  blocks: WeatheringContext['blocks'],
+  actualState: BlockState,
+  targetState: BlockState | null,
+  tag: 'rustable' | 'breachable' | 'shatterable',
 ): boolean => {
-  const name = parseBlockState(actualState).name;
-  if (targetState !== null) return name === parseBlockState(targetState).name;
-  return fallbackCheck(name);
+  const name = actualState.block;
+  if (targetState !== null) return name === targetState.block;
+  return blocks.get(name)?.value.tags.some((item) => item === tag) ?? false;
 };
 
 const compatibleKeys = (
-  actual: ReturnType<typeof parseBlockState>,
+  blocks: BlockCatalog,
+  actual: ReturnType<typeof stateParts>,
   name: string,
 ): readonly string[] => {
   if (actual.name === name) return Object.keys(actual.properties);
-  const source = describeBlockState(actual.name);
-  const dest = describeBlockState(name);
+  const source = resolveGridState(blocks, { block: actual.name }).descriptor;
+  const dest = resolveGridState(blocks, { block: name }).descriptor;
   if (source.shape !== dest.shape) return [];
   const allowed = inheritableKeys(dest);
   return inheritableKeys(source).filter((key) => allowed.includes(key));
 };
 
-export const replaceWithPreservedProps = (actualState: string, intoState: string): string => {
-  const into = parseBlockState(intoState);
-  if (into.name === AIR) return into.name;
-  if (!actualState.includes('[')) return intoState;
-  const actual = parseBlockState(actualState);
+export const replaceWithPreservedProps = (
+  blocks: BlockCatalog,
+  actualState: BlockState,
+  intoState: BlockState,
+): BlockState => {
+  const into = stateParts(intoState);
+  if (into.name === AIR) return intoState;
+  const actual = stateParts(actualState);
+  if (!Object.keys(actual.properties).length) return intoState;
   const properties: Record<string, string> = { ...into.properties };
-  for (const key of compatibleKeys(actual, into.name)) {
+  for (const key of compatibleKeys(blocks, actual, into.name)) {
     const value = actual.properties[key];
     if (value !== undefined) properties[key] ??= value;
   }
-  return formatBlockState({ name: into.name, properties });
+  return toBlockState({ name: into.name, properties }, intoState.sourceNamespace);
 };
 
 export const findExteriorOutward = (

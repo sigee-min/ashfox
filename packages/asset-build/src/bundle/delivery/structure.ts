@@ -1,5 +1,6 @@
 import {
   exportStructureGltfResolved,
+  exportStructureNbt,
   structurePerformanceKind,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { BuildFailure } from '../contract';
@@ -29,7 +30,7 @@ const compileStructureArtifacts = async (
   if (target.format === 'java_structure') {
     return {
       files: appendHooksArtifact(
-        [{ path: paths.nbt, bytes: product.structure.nbt }],
+        [{ path: paths.nbt, bytes: exportStructureNbt(product.structure) }],
         target.name,
         hooks,
       ),

@@ -1,3 +1,4 @@
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import assert from 'node:assert/strict';
 import * as EngineCore from '../../src/index';
 import {
@@ -320,7 +321,7 @@ const main = async (): Promise<void> => {
   assert.equal(structProd.structure.hooks?.volumes[0]?.id, 'shelter_zone');
   assert.equal(structProd.structure.hooks?.zones[0]?.id, 'courtyard_zone');
 
-  const decodedNbt = decodeStructureNbt(structProd.structure.nbt);
+  const decodedNbt = decodeStructureNbt(exportStructureNbt(structProd.structure));
   assert.ok(decodedNbt.palette.some((e) => e.Name === 'minecraft:trapped_chest'));
   assert.ok(decodedNbt.palette.some((e) => e.Name === 'minecraft:jigsaw'));
 

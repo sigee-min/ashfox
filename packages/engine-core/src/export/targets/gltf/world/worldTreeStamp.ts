@@ -15,10 +15,6 @@ import type { ColumnGrid } from '../../../../compiler/world/columnGrid';
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
-import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
-import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
-import { descriptorTile } from './worldArchBlocks';
-
 import {
   voxelIndex,
   getLayerWorld,
@@ -41,9 +37,6 @@ export type { ChunkLeafVolume };
 /** Palette entry of a variant: a solid terrain/architecture layer, or a leaf species. */
 type TreeBlockCode = { readonly solid: string } | { readonly leaf: number };
 
-const BARK_SIDE: ReadonlyMap<string, string> = new Map(
-  TREE_BARK_BLOCKS.map((b) => [b.name, b.side]),
-);
 type SurfaceTable = ChunkVoxelVolume['surface'];
 const codeCache = new WeakMap<SurfaceTable, WeakMap<WorldTreeVariant, readonly TreeBlockCode[]>>();
 const variantCodes = (
@@ -57,9 +50,7 @@ const variantCodes = (
   const codes = variant.palette.map((name): TreeBlockCode => {
     const leaf = surface.leaves.codes.get(name);
     if (leaf) return { leaf };
-    const solid = BARK_SIDE.get(name) ?? descriptorTile(describeBlockState(name));
-    const code = surface.leaves.codes.get(solid);
-    return code ? { leaf: code } : { solid };
+    return { solid: name };
   });
   cache.set(variant, codes);
   return codes;

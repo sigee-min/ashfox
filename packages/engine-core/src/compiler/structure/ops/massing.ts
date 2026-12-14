@@ -1,3 +1,6 @@
+import { defaultBlock } from '../tiles/catalog';
+import type { BlockState } from '../../../project/structure/block';
+import type { BlockCatalog } from '../tiles/catalog';
 import type { RoomIndex } from './roomIndex';
 import type {
   CardinalFacing,
@@ -5,11 +8,7 @@ import type {
   IntVec3,
   PorchSpec,
 } from '../../../project/structure/contract';
-import {
-  formatBlockState,
-  parseBlockState,
-  withBlockProperties,
-} from '../../../project/structure/state';
+import { withBlockProperties } from '../../../project/structure/state';
 import { OPPOSITE } from '../gridQuery';
 import { isOctagonOutside } from './octagon';
 import type { BayGlazingFootprint, StructureRoomMeta } from '../contract';
@@ -21,29 +20,19 @@ export interface FloorRoomEnvelope {
   readonly maxZ: number;
 }
 
-const STAIR_FROM_KEY: readonly [string, string][] = [
-  ['dark_oak', 'minecraft:dark_oak_stairs'],
-  ['spruce', 'minecraft:spruce_stairs'],
-  ['birch', 'minecraft:birch_stairs'],
-  ['oak', 'minecraft:oak_stairs'],
-  ['deepslate_tile', 'minecraft:deepslate_tile_stairs'],
-  ['deepslate', 'minecraft:deepslate_brick_stairs'],
-  ['stone_brick', 'minecraft:stone_brick_stairs'],
-  ['brick', 'minecraft:brick_stairs'],
-  ['cobble', 'minecraft:cobblestone_stairs'],
-];
-
-const inferCorbelStair = (rawState: string): string => {
-  const parsed = parseBlockState(rawState).name;
-  if (parsed.endsWith('_stairs')) return parsed;
-  const hit = STAIR_FROM_KEY.find(([tok]) => parsed.includes(tok));
-  return hit ? hit[1] : 'minecraft:spruce_stairs';
+const definitionFor = (blocks: BlockCatalog, source: BlockState) => blocks.get(source.block)?.value;
+const inferCorbelStair = (blocks: BlockCatalog, source: BlockState) => {
+  const record = blocks.get(source.block);
+  if (record?.value.form === 'stair') return { block: record.id };
+  return { block: record?.value.corbel ?? 'spruce_stairs' };
 };
-
-const beamWithAxis = (rawState: string, axis: 'x' | 'y' | 'z'): string => {
-  const parsed = parseBlockState(rawState);
-  if (!('axis' in parsed.properties) && !parsed.name.includes('log')) return rawState;
-  return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, axis } });
+const beamWithAxis = (
+  blocks: BlockCatalog,
+  rawState: BlockState,
+  axis: 'x' | 'y' | 'z',
+): BlockState => {
+  if (!rawState.axis && !definitionFor(blocks, rawState)?.pillar) return rawState;
+  return { ...rawState, axis };
 };
 
 type RoomBounds = Pick<StructureRoomMeta, 'from' | 'to'>;
@@ -137,6 +126,7 @@ const jettyDirStrips = (
 };
 
 interface JettyEmitCtx {
+  readonly blocks: import('../tiles/catalog').BlockCatalog;
   readonly ownerPath: string;
   readonly shape: 'rect' | 'octagon' | undefined;
   readonly from: IntVec3;
@@ -144,12 +134,12 @@ interface JettyEmitCtx {
   readonly edges: Readonly<Partial<Record<CardinalFacing, number>>>;
   readonly beamKey: string | undefined;
   readonly isEmpty: (x: number, y: number, z: number) => boolean;
-  readonly put: (pos: IntVec3, state: string, alias: string | null) => void;
+  readonly put: (pos: IntVec3, state: BlockState, alias: string | null) => void;
   readonly resolve: (
     key: string,
     owner: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null };
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
 }
 
 const jettyBeamAxis = (ctx: JettyEmitCtx, x: number, z: number, ns: boolean): 'x' | 'y' | 'z' => {
@@ -161,7 +151,7 @@ const jettyBeamAxis = (ctx: JettyEmitCtx, x: number, z: number, ns: boolean): 'x
 const emitJettyCell = (
   ctx: JettyEmitCtx,
   strip: JettyDirBounds,
-  corbelStair: string,
+  corbelStair: BlockState,
   x: number,
   z: number,
 ): void => {
@@ -170,7 +160,11 @@ const emitJettyCell = (
   const ns = strip.dir === 'north' || strip.dir === 'south';
   if (ctx.beamKey) {
     const res = ctx.resolve(ctx.beamKey, ctx.ownerPath, [x, yFloor, z]);
-    ctx.put([x, yFloor, z], beamWithAxis(res.state, jettyBeamAxis(ctx, x, z, ns)), res.assetAlias);
+    ctx.put(
+      [x, yFloor, z],
+      beamWithAxis(ctx.blocks, res.state, jettyBeamAxis(ctx, x, z, ns)),
+      res.assetAlias,
+    );
   }
   const u = ns ? x - strip.x0 : z - strip.z0;
   const uMax = ns ? strip.x1 - strip.x0 : strip.z1 - strip.z0;
@@ -180,7 +174,11 @@ const emitJettyCell = (
   }
 };
 
-const emitJettyStrip = (ctx: JettyEmitCtx, strip: JettyDirBounds, corbelStair: string): void => {
+const emitJettyStrip = (
+  ctx: JettyEmitCtx,
+  strip: JettyDirBounds,
+  corbelStair: BlockState,
+): void => {
   for (let z = strip.z0; z <= strip.z1; z += 1) {
     for (let x = strip.x0; x <= strip.x1; x += 1) emitJettyCell(ctx, strip, corbelStair, x, z);
   }
@@ -189,8 +187,10 @@ const emitJettyStrip = (ctx: JettyEmitCtx, strip: JettyDirBounds, corbelStair: s
 export const emitJettyApronAndCorbels = (ctx: JettyEmitCtx): void => {
   const strips = jettyDirStrips(ctx.from, ctx.to, ctx.edges);
   if (strips.length === 0) return;
-  const sample = ctx.beamKey ? ctx.resolve(ctx.beamKey, ctx.ownerPath, ctx.from).state : 'spruce';
-  const corbelStair = inferCorbelStair(sample);
+  const sample = ctx.beamKey
+    ? ctx.resolve(ctx.beamKey, ctx.ownerPath, ctx.from).state
+    : { block: 'spruce' };
+  const corbelStair = inferCorbelStair(ctx.blocks, sample);
   for (const strip of strips) emitJettyStrip(ctx, strip, corbelStair);
 };
 
@@ -201,12 +201,12 @@ interface PorchEmitCtx {
   readonly shape: 'rect' | 'octagon' | undefined;
   readonly spanLen: number;
   readonly cellAt: (u: number, d?: number) => readonly [number, number];
-  readonly put: (x: number, y: number, z: number, state: string, alias: string | null) => void;
+  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
   readonly resolve: (
     key: string,
     owner: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null };
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
 }
 
 const emitPorchPillars = (
@@ -277,21 +277,26 @@ export const emitPorchStructure = (
 };
 
 export interface MassingOpeningCtx {
+  readonly blocks: import('../tiles/catalog').BlockCatalog;
   readonly ownerPath: string;
   readonly wall: CardinalFacing;
   readonly roomFromY: number;
   readonly roomToY: number;
   readonly spanLen: number;
   readonly cellAt: (u: number, d?: number) => readonly [number, number];
-  readonly put: (x: number, y: number, z: number, state: string, alias: string | null) => void;
+  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
     key: string,
     owner: string,
     pos: IntVec3,
-  ) => { readonly state: string; readonly assetAlias: string | null };
+  ) => { readonly state: BlockState; readonly assetAlias: string | null };
 }
 
+const baySlab = (ctx: MassingOpeningCtx, type: 'top' | 'bottom') => ({
+  state: { ...defaultBlock(ctx.blocks, 'bay_slab'), properties: { type } },
+  assetAlias: null,
+});
 const emitBayColumn = (
   ctx: MassingOpeningCtx,
   u: number,
@@ -299,8 +304,8 @@ const emitBayColumn = (
   y1: number,
   isSideGlass: boolean,
   glassKey: string,
-  sillKey: string,
-  hoodKey: string,
+  sillKey: string | undefined,
+  hoodKey: string | undefined,
 ): void => {
   const [wx, wz] = ctx.cellAt(u, 0);
   const [bx, bz] = ctx.cellAt(u, 1);
@@ -314,14 +319,17 @@ const emitBayColumn = (
     ctx.put(bx, y, bz, g1.state, g1.assetAlias);
   }
   if (y0 - 1 >= ctx.roomFromY) {
-    const s = ctx.resolve(sillKey, ctx.ownerPath, [bx, y0 - 1, bz]);
+    const s = sillKey ? ctx.resolve(sillKey, ctx.ownerPath, [bx, y0 - 1, bz]) : baySlab(ctx, 'top');
     ctx.put(bx, y0 - 1, bz, s.state, s.assetAlias);
   }
   if (y1 + 1 <= ctx.roomToY) {
-    const h = ctx.resolve(hoodKey, ctx.ownerPath, [bx, y1 + 1, bz]);
-    const hoodState = parseBlockState(h.state).name.endsWith('_stairs')
-      ? withBlockProperties(h.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' })
-      : h.state;
+    const h = hoodKey
+      ? ctx.resolve(hoodKey, ctx.ownerPath, [bx, y1 + 1, bz])
+      : baySlab(ctx, 'bottom');
+    const hoodState =
+      definitionFor(ctx.blocks, h.state)?.form === 'stair'
+        ? withBlockProperties(h.state, { facing: OPPOSITE[ctx.wall], half: 'bottom' })
+        : h.state;
     ctx.put(bx, y1 + 1, bz, hoodState, h.assetAlias);
   }
 };
@@ -333,9 +341,9 @@ export const emitBayWindow = (
   y1: number,
   spec: FacadeOpeningSpec,
 ): readonly BayGlazingFootprint[] => {
-  const glassKey = spec.glass ?? 'minecraft:glass_pane';
-  const sillKey = spec.sill ?? spec.frame ?? 'minecraft:spruce_slab[type=top]';
-  const hoodKey = spec.lintel ?? spec.sill ?? 'minecraft:spruce_slab[type=bottom]';
+  const glassKey = spec.glass ?? 'glass_pane';
+  const sillKey = spec.sill ?? spec.frame;
+  const hoodKey = spec.lintel ?? spec.sill;
   const sideGlazing: BayGlazingFootprint[] = [];
   for (let col = 0; col < spec.width; col += 1) {
     const u = u0 + col;
@@ -384,8 +392,11 @@ export const emitArcadeOpening = (
     const [wx, wz] = ctx.cellAt(u0 + col, 0);
     for (let y = y0; y <= y1; y += 1) ctx.carve(wx, y, wz);
   }
-  const archSampleKey = spec.frame ?? spec.lintel ?? 'minecraft:stone_bricks';
-  const archStair = inferCorbelStair(ctx.resolve(archSampleKey, ctx.ownerPath, [0, y1, 0]).state);
+  const archSampleKey = spec.frame ?? spec.lintel ?? 'stone_bricks';
+  const archStair = inferCorbelStair(
+    ctx.blocks,
+    ctx.resolve(archSampleKey, ctx.ownerPath, [0, y1, 0]).state,
+  );
   if (spec.height >= 3 && spec.width >= 2) {
     const ns = ctx.wall === 'north' || ctx.wall === 'south';
     const [lx, lz] = ctx.cellAt(u0, 0);

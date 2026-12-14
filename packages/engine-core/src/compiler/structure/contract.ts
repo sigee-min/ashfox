@@ -140,8 +140,8 @@ export interface StructureGrid {
   readonly originY?: number;
   /** Audit profile selected by the structure role (`tree` skips building-only checks). */
   readonly auditProfile?: StructureAuditProfile;
-  /** Distinct canonical block states; index 0 is always "minecraft:air". */
-  readonly states: readonly string[];
+  /** Distinct canonical block states; index 0 is always air. */
+  readonly states: readonly import('./tiles/blocks').GridState[];
   /** Dense XYZ-indexed voxel buffer (-1 = untouched outside air, 0 = carved air, >=1 = state index). */
   readonly voxels: ReadonlyInt32Array;
   /** Asset alias tag per voxel index when placed via an `asset` palette entry, else null. */
@@ -255,7 +255,7 @@ export interface PlayableLight {
 
 export interface PlayableInteractable {
   readonly id: string;
-  readonly kind: 'door' | 'chest' | 'furnace' | 'anvil' | 'bed' | 'workstation';
+  readonly kind: NonNullable<import('./tiles/blocks').BlockDescriptor['interact']>;
   readonly position: Vec3;
   readonly facing: CardinalFacing;
   readonly hingePivot?: Vec3;
@@ -345,7 +345,8 @@ export interface StructureProduct {
   readonly id: string;
   readonly grid: StructureGrid;
   readonly customModels: Readonly<Record<string, CompiledModel>>;
-  readonly nbt: Uint8Array;
+  readonly blocks: import('./tiles/catalog').BlockCatalog;
+  readonly gridHooks: HooksDocument | undefined;
   readonly lighting: StructureLightingField;
   readonly bakedMesh: StructureBakedMesh;
   readonly lodLevels?: StructureLodLevels;

@@ -1,3 +1,6 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { emitRoof } from '../../src/compiler/structure/roof/roof';
 
@@ -20,6 +23,7 @@ const emit = (axis: 'x' | 'z', last: number, hit: number | null) => {
       ridge: 'minecraft:stone_brick_slab',
       gable: 'minecraft:bricks',
       access: {
+        blocks: testStructureCatalog.blocks,
         canPlace: () => true,
         inBounds: () => true,
         isInsideRoom: () => false,
@@ -37,10 +41,15 @@ const emit = (axis: 'x' | 'z', last: number, hit: number | null) => {
     new Map(),
     (x, y, z, state) => {
       const [u, v] = uv(x, z);
-      blocks.set(`${u},${y},${v}`, state);
+      blocks.set(`${u},${y},${v}`, toLiteral(state));
     },
     () => {},
-    (state) => ({ state, assetAlias: null }),
+    (state) => ({
+      state: asState(state),
+      assetAlias: null,
+      definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+        ?.value,
+    }),
     'ember:kiln',
   );
   return { blocks, probes };

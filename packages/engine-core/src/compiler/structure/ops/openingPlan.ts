@@ -1,9 +1,11 @@
+import type { BlockState } from '../../../project/structure/block';
+import { stateKey } from '../../../project/structure/block';
 import type { IntVec3 } from '../../../project/structure/contract';
 import type { StructureOpeningMeta } from '../contract';
 import { packVoxelKey } from '../tiles/voxelKey';
 
 interface BlockWrite {
-  readonly state: string;
+  readonly state: BlockState;
   readonly assetAlias: string | null;
 }
 
@@ -46,7 +48,7 @@ export const reserveCore = (
 interface Target {
   readonly cells: OpeningCells;
   readonly fail: Fail;
-  readonly put: (x: number, y: number, z: number, state: string, alias: string | null) => void;
+  readonly put: (x: number, y: number, z: number, state: BlockState, alias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
 }
 
@@ -69,7 +71,7 @@ const mergeTrim = (
       writes.push(write);
     } else if (
       'kind' in prev ||
-      prev.state !== write.block.state ||
+      stateKey(prev.state) !== stateKey(write.block.state) ||
       prev.assetAlias !== write.block.assetAlias
     ) {
       target.fail(

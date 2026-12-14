@@ -1,0 +1,186 @@
+ashfox 1
+module trees {
+  export design block_oak_log : block {
+    palette_key = oak_log;
+    form = full; surface = oak_log_side; minecraft = "oak_log";
+    corbel = oak_stairs;
+    tags = [breachable, plank, wood, bark, framing];
+    top = oak_log_top;
+    bottom = oak_log_top;
+    pillar = true;
+  }
+  export design block_spruce_log : block {
+    palette_key = spruce_log;
+    defaults = [japanese_trim, nordic_trim];
+    form = full; surface = spruce_log_side; minecraft = "spruce_log";
+    corbel = spruce_stairs;
+    tags = [breachable, plank, wood, bark, framing];
+    top = spruce_log_top;
+    bottom = spruce_log_top;
+    pillar = true;
+  }
+  export design block_dark_oak_log : block {
+    palette_key = dark_oak_log;
+    defaults = [rustic_trim];
+    form = full; surface = dark_oak_log_side; minecraft = "dark_oak_log";
+    corbel = dark_oak_stairs;
+    tags = [breachable, plank, wood, bark, framing];
+    top = dark_oak_log_top;
+    bottom = dark_oak_log_top;
+    pillar = true;
+  }
+  export design block_birch_log : block {
+    palette_key = birch_log;
+    form = full; surface = birch_log_side; minecraft = "birch_log";
+    corbel = birch_stairs;
+    tags = [breachable, plank, wood, bark, framing];
+    top = oak_log_top;
+    bottom = oak_log_top;
+    pillar = true;
+  }
+  export design block_palm_log : block {
+    palette_key = palm_log;
+    form = full; surface = palm_log_side; minecraft = "jungle_log";
+    tags = [breachable, plank, wood, bark, framing];
+    top = oak_log_top;
+    bottom = oak_log_top;
+    pillar = true;
+  }
+  export design block_pine_log : block {
+    palette_key = pine_log;
+    form = full; surface = pine_bark_side; minecraft = "spruce_log";
+    tags = [breachable, plank, wood, bark, framing];
+    top = spruce_log_top;
+    bottom = spruce_log_top;
+    pillar = true;
+  }
+  export design block_willow_log : block {
+    palette_key = willow_log;
+    form = full; surface = willow_bark_side; minecraft = "mangrove_log";
+    tags = [breachable, plank, wood, bark, framing];
+    top = oak_log_top;
+    bottom = oak_log_top;
+    pillar = true;
+  }
+  export design block_cherry_log : block {
+    palette_key = cherry_log;
+    form = full; surface = cherry_bark_side; minecraft = "cherry_log";
+    tags = [breachable, plank, wood, bark, framing];
+    top = oak_log_top;
+    bottom = oak_log_top;
+    pillar = true;
+  }
+  export design block_deadwood_log : block {
+    palette_key = deadwood_log;
+    form = full; surface = deadwood_bark_side; minecraft = "stripped_oak_log";
+    tags = [breachable, plank, wood, bark, framing];
+    pillar = true;
+  }
+  export design block_oak_leaves : block {
+    palette_key = oak_leaves;
+    defaults = [overgrowth];
+    form = foliage; surface = leaf_oak; minecraft = "oak_leaves";
+    corbel = oak_stairs;
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_birch_leaves : block {
+    palette_key = birch_leaves;
+    form = foliage; surface = leaf_birch; minecraft = "birch_leaves";
+    corbel = birch_stairs;
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_conifer_leaves : block {
+    palette_key = conifer_leaves;
+    form = foliage; surface = leaf_conifer; minecraft = "spruce_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_palm_leaves : block {
+    palette_key = palm_leaves;
+    form = foliage; surface = leaf_palm; minecraft = "jungle_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_shrub_leaves : block {
+    palette_key = shrub_leaves;
+    form = foliage; surface = leaf_shrub; minecraft = "azalea_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_berry_leaves : block {
+    palette_key = berry_leaves;
+    form = foliage; surface = leaf_berry; minecraft = "flowering_azalea_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_willow_leaves : block {
+    palette_key = willow_leaves;
+    form = foliage; surface = leaf_willow; minecraft = "mangrove_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_sakura_leaves : block {
+    palette_key = sakura_leaves;
+    form = foliage; surface = leaf_sakura; minecraft = "cherry_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_maple_autumn_leaves : block {
+    palette_key = maple_autumn_leaves;
+    form = foliage; surface = leaf_maple_autumn; minecraft = "dark_oak_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_spruce_snow_leaves : block {
+    palette_key = spruce_snow_leaves;
+    form = foliage; surface = leaf_spruce_snow; minecraft = "spruce_leaves";
+    corbel = spruce_stairs;
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_larch_gold_leaves : block {
+    palette_key = larch_gold_leaves;
+    form = foliage; surface = leaf_larch_gold; minecraft = "spruce_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_linden_urban_leaves : block {
+    palette_key = linden_urban_leaves;
+    form = foliage; surface = leaf_linden_urban; minecraft = "oak_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_cypress_leaves : block {
+    palette_key = cypress_leaves;
+    form = foliage; surface = leaf_cypress; minecraft = "spruce_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_acacia_leaves : block {
+    palette_key = acacia_leaves;
+    form = foliage; surface = leaf_acacia; minecraft = "acacia_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_moss_vine_leaves : block {
+    palette_key = moss_vine_leaves;
+    form = foliage; surface = leaf_moss_vine; minecraft = "azalea_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_ginkgo_gold_leaves : block {
+    palette_key = ginkgo_gold_leaves;
+    form = foliage; surface = leaf_ginkgo_gold; minecraft = "birch_leaves";
+    tags = [foliage];
+    layer = cutout;
+  }
+  export design block_spruce_leaves : block {
+    palette_key = spruce_leaves;
+    form = foliage; surface = leaf_conifer; minecraft = "spruce_leaves";
+    corbel = spruce_stairs;
+    tags = [foliage];
+    layer = cutout;
+  }
+}

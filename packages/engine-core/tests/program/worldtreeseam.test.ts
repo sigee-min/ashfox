@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { TREE_LEAF_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { leafBlocks as TREE_LEAF_BLOCKS } from '../support/blocks';
 
 import {
   addSubVoxelWorld,
@@ -257,7 +257,7 @@ import { worldLod0ColumnGrid } from '../../src/compiler/world/columnGrid';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import { stampGeometry } from '../../src/compiler/world/stampShape';
 import { getChunkBlockProps } from '../../src/export/targets/gltf/world/worldTreeIndex';
-import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 
 // The embedded variant has a wider second row. Its mask must follow the actual
 // contact, while the authored negative root stays below the ground plane.
@@ -283,7 +283,7 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
     bounds: [-2, -1, 0, 2, 1, 0] as const,
     canopyClearanceM: null,
     rootFootprint: [0, 0],
-    palette: [TREE_BARK_BLOCKS[i]!.name],
+    palette: [TREE_BARK_BLOCKS[i]!.side],
     heightM: 2,
     maxRadius: 2,
     cells: [0, -1, 0, 0, 0, 0, 0, 0, -2, 1, 0, 0, 0, 1, 0, 0, 2, 1, 0, 0],
@@ -332,7 +332,7 @@ import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks'
       );
       const before = getLayerWorld(vol, position[0], 3, position[2]);
       stampWorldTrees(vol, product, scratch);
-      const bark = TREE_BARK_BLOCKS.find((block) => block.name === expected.variant.palette[0])!;
+      const bark = TREE_BARK_BLOCKS.find((block) => block.side === expected.variant.palette[0])!;
       assert.notEqual(before, testLayer(bark.side));
       assert.equal(getLayerWorld(vol, position[0], 3, position[2]), testLayer(bark.side));
       assert.equal(scratch.flags[2 * n + (ox === 0 ? 0 : n - 1)]! & 8, 8);
@@ -359,7 +359,7 @@ import { placementWorldPoint } from '../../src/compiler/world/footprint';
   };
   const variant = {
     design: 'offset',
-    palette: [TREE_BARK_BLOCKS[0]!.name, TREE_LEAF_BLOCKS[0]!.name],
+    palette: [TREE_BARK_BLOCKS[0]!.side, TREE_LEAF_BLOCKS[0]!.name],
     grain: [1, -1],
     heightM: 3,
     maxRadius: 2,

@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
@@ -7,9 +8,7 @@ import {
   type StructureGrid,
   type StructureProduct,
 } from '../../src/index';
-
 type StructureBakedMesh = StructureProduct['bakedMesh'];
-
 const evaluateFixtureQuality = (grid: StructureGrid, uses: number, mesh: StructureBakedMesh) =>
   evaluateStructureQuality(
     grid,
@@ -18,7 +17,6 @@ const evaluateFixtureQuality = (grid: StructureGrid, uses: number, mesh: Structu
     mesh,
     computeStructureLighting(grid, grid.states.map(describeBlockState), {}).lights,
   );
-
 const makeGrid = (
   size: readonly [number, number, number],
   overrides: Partial<StructureGrid> = {},
@@ -34,7 +32,6 @@ const makeGrid = (
   const states = ['minecraft:air'];
   const stateIdx = new Map<string, number>([['minecraft:air', 0]]);
   const customTags = new Array<string | null>(w * h * d).fill(null);
-
   const set = (x: number, y: number, z: number, state: string): void => {
     let idx = stateIdx.get(state);
     if (idx === undefined) {
@@ -44,14 +41,15 @@ const makeGrid = (
     }
     voxels[(y * d + z) * w + x] = idx;
   };
-
   const grid: StructureGrid = {
     id: 'test_struct',
     dataVersion: 3955,
     density: 2,
     seed: 1,
     size,
-    states,
+    get states() {
+      return states.map(cell);
+    },
     voxels: publishReadonly(voxels),
     customTags,
     customPlacements: [],
@@ -74,7 +72,6 @@ const makeGrid = (
   };
   return { grid, voxels, customTags, states, set };
 };
-
 const emptyMesh: StructureBakedMesh = {
   batches: [],
   textures: {},
@@ -82,7 +79,6 @@ const emptyMesh: StructureBakedMesh = {
   rawFaceCount: 0,
   mergedQuadCount: 0,
 };
-
 const fillBox = (
   set: (x: number, y: number, z: number, state: string) => void,
   from: readonly [number, number, number],

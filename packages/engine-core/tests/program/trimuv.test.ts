@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { testSurfaceCatalog } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,9 +28,7 @@ import {
 } from '../../src/compiler/structure/trim/trimProfile';
 import { DIR_BIT, emitStructureTrimBox } from '../../src/compiler/structure/trim/trimEaves';
 import type { StructureGrid, StructureLightingField } from '../../src/compiler/structure/contract';
-
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
 const loadStdLibs = (
   dir = path.join(REPO_ROOT, 'packages/library/std'),
   rel = '',
@@ -46,10 +45,8 @@ const loadStdLibs = (
   }
   return out;
 };
-
 const STD_LIBS = loadStdLibs();
 const relPosix = (_owner: string, spec: string): string => spec;
-
 const makeMeshCtx = (grid: StructureGrid, lighting: StructureLightingField): MeshCtx => ({
   grid,
   descriptors: grid.states.map(describeBlockState),
@@ -58,20 +55,17 @@ const makeMeshCtx = (grid: StructureGrid, lighting: StructureLightingField): Mes
   maxY: grid.size[1],
   batches: new BatchStore(),
 });
-
 const makeScratch = (): NonFullScratch => ({
   from: [0, 0, 0],
   to: [0, 0, 0],
   uvs: new Array(8),
   colors: new Array(12).fill(1),
 });
-
 const emitTrimBatches = (grid: StructureGrid, lighting: StructureLightingField): BatchStore => {
   const ctx = makeMeshCtx(grid, lighting);
   emitArchitecturalTrims(ctx, makeScratch());
   return ctx.batches;
 };
-
 const compileTrimRoom = () => {
   const dir = path.resolve(__dirname, '../support/interior');
   const files: DirectoryFile[] = [
@@ -126,7 +120,6 @@ const compileTrimRoom = () => {
   assert.ok(room, 'expected compiled room structure');
   return room.structure;
 };
-
 const TWO_STORY_RUSTIC_SRC = `ashfox 1
 structure trim_uv_house {
   density = 2;
@@ -173,7 +166,6 @@ structure trim_uv_house {
     gable = wall;
   }
 }`;
-
 const assertFlowerBoxesFlush = (grid: StructureGrid, batches: BatchStore, label: string): void => {
   const fb = [...batches.batches.values()].find((b) => b.tileId === 'flower_box');
   assert.ok(fb && fb.positions.length > 0, `${label}: expected flower_box trim batch`);
@@ -247,7 +239,6 @@ const assertFlowerBoxesFlush = (grid: StructureGrid, batches: BatchStore, label:
   );
   assert.ok(maxOutward > 0.2 && maxOutward <= 0.55);
 };
-
 const assertBatchUvsOneToOne = (batch: BatchDraft): void => {
   const pos = batch.positions.toArray();
   const nrm = batch.normals.toArray();
@@ -303,7 +294,7 @@ const assertBatchUvsOneToOne = (batch: BatchDraft): void => {
 
 const compileHouse = (source = TWO_STORY_RUSTIC_SRC) =>
   compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'house.ashfox',
     new Map<string, StructureSourceUnit>([
       ['house.ashfox', parseStructureSource(source, 'house.ashfox')],
@@ -321,21 +312,26 @@ const customHeader = (headerDepth: number, arch = 'medieval') => {
 const testHeaderDepth = (): void => {
   const valid = { ...customHeader(3.75), arch: 'valid' };
   for (const depth of [NaN, Infinity, -Infinity, 0, -1, MAX_HEADER_DEPTH + 0.001, 1e9]) {
-    assert.throws(() => new TrimProfileRegistry([valid, customHeader(depth)]), {
+    assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [valid, customHeader(depth)]), {
       name: 'RangeError',
       message: /custom.*headerDepth/,
     });
   }
   assert.throws(() => resolveTrimProfile('valid'), /Unknown trim profile/);
-  assert.throws(() => new TrimProfileRegistry([customHeader(1.4, 'scifi')]), /header accent/);
+  assert.throws(
+    () => new TrimProfileRegistry(testSurfaceCatalog, [customHeader(1.4, 'scifi')]),
+    /header accent/,
+  );
   const shallow = customHeader(3.75);
   shallow.slots.canopy = { ...shallow.slots.canopy, projection: 6 };
-  assert.throws(() => new TrimProfileRegistry([shallow]), /canopy bracket/);
+  assert.throws(() => new TrimProfileRegistry(testSurfaceCatalog, [shallow]), /canopy bracket/);
 
   const { grid, lighting } = compileHouse(TWO_STORY_RUSTIC_SRC.replace('hall.south', 'hall.north'));
   const door = grid.openings.find((op) => op.kind === 'door' && op.wall === 'north')!;
   for (const depth of [3.75, MAX_HEADER_DEPTH]) {
-    const profile = new TrimProfileRegistry([customHeader(depth)]).get('custom');
+    const profile = new TrimProfileRegistry(testSurfaceCatalog, [customHeader(depth)]).get(
+      'custom',
+    );
     const ctx = makeMeshCtx({ ...grid, interiors: [], openings: [door] }, lighting);
     emitArchitecturalTrims(ctx, makeScratch(), profile);
     const batch = ctx.batches.get('opaque', 'custom_header');
@@ -350,9 +346,14 @@ const testSouthHeaderBoundary = (): void => {
   const door = grid.openings.find((op) => op.kind === 'door' && op.wall === 'south')!;
   const halfStep = 8 * Number.EPSILON;
   for (const depth of [Number.EPSILON, halfStep])
-    assert.throws(() => new TrimProfileRegistry([customHeader(depth)]), /custom.*headerDepth/);
+    assert.throws(
+      () => new TrimProfileRegistry(testSurfaceCatalog, [customHeader(depth)]),
+      /custom.*headerDepth/,
+    );
 
-  const profile = new TrimProfileRegistry([customHeader(halfStep * 2)]).get('custom');
+  const profile = new TrimProfileRegistry(testSurfaceCatalog, [customHeader(halfStep * 2)]).get(
+    'custom',
+  );
   const ctx = makeMeshCtx({ ...grid, interiors: [], openings: [door] }, lighting);
   emitArchitecturalTrims(ctx, makeScratch(), profile);
   const positions = ctx.batches.get('opaque', 'custom_header').positions.toArray();

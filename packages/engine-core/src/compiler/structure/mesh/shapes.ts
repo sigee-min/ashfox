@@ -11,18 +11,7 @@ import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
 import type { StructureGrid, StructureLightingField } from '../contract';
 import { faceUvOrigin, tileForFace, writeQuadUv, type CachedBlockState } from './faceTexture';
 import { computeFaceShade } from './lighting';
-import {
-  bedBoxes,
-  campfireBoxes,
-  doorBoxes,
-  glassPaneBoxes,
-  lanternBoxes,
-  stairBoxes,
-  tableBoxes,
-  torchBoxes,
-  trapdoorBoxes,
-  vineBoxes,
-} from './subvoxel';
+import { doorBoxes, glassPaneBoxes, stairBoxes, trapdoorBoxes, vineBoxes } from './subvoxel';
 import { rotateBox, type LocalBoxSpec } from './subvoxelBox';
 
 // Preserve the historical slice emission order: canonical axis pairs, negative side first.
@@ -101,18 +90,22 @@ const wallBoxes = (props: Readonly<Record<string, string>>): readonly LocalBoxSp
   return boxes;
 };
 
-const anvilBoxes = (facing: CardinalFacing): readonly LocalBoxSpec[] => [
-  rotateBox({ from: [2, 0, 2], to: [14, 4, 14] }, facing),
-  rotateBox({ from: [4, 4, 3], to: [12, 5, 13] }, facing),
-  rotateBox({ from: [6, 5, 4], to: [10, 10, 12] }, facing),
-  rotateBox({ from: [3, 10, 0], to: [13, 16, 16] }, facing),
-];
-
-const STATIC_SHAPES: Partial<Record<BlockDescriptor['shape'], readonly LocalBoxSpec[]>> = {
-  carpet: [{ from: [0, 0, 0], to: [16, 1, 16] }],
-  chain: [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }],
-  pot: [{ from: [5, 0, 5], to: [11, 6, 11] }],
-};
+const declaredBoxes: ShapeBuilder = (desc, _parsed, facing, _glow, trimTile) =>
+  desc.boxes.map((box) =>
+    rotateBox(
+      {
+        from: box.from,
+        to: box.to,
+        layer: box.layer,
+        role: box.role,
+        tileOverride: box.trim ? trimTile : box.surface,
+        skipMask: box.skip_mask,
+      },
+      facing,
+    ),
+  );
+const post = [{ from: [6.5, 0, 6.5], to: [9.5, 16, 9.5] }] as const;
+const sheet = [{ from: [0, 0, 0], to: [16, 1, 16] }] as const;
 // Bare and double slabs occupy the full cell; only explicit top/bottom states are half-height.
 export const slabBoxSpec = (p: Readonly<Record<string, string>>): LocalBoxSpec => ({
   from: [0, p.type === 'top' ? 8 : 0, 0],
@@ -155,19 +148,11 @@ const DYNAMIC_SHAPES: Partial<Record<BlockDescriptor['shape'], ShapeRecipe>> = {
     (d, p, _f, glow, t) => (d.glazed ? glassPaneBoxes(p, glow, t) : ironBarsBoxes(p.properties)),
     (d) => (d.glazed ? REQ_TRIM_GLOW : REQ_NONE),
   ),
-  vine: recipe((_d, p) => vineBoxes(p.properties)),
+  sheet: recipe((d, p) => (d.clinging ? vineBoxes(p.properties) : sheet)),
   door: recipe((d, p, f, _g, t) => doorBoxes(d, p.properties, f, t), REQ_TRIM),
-  lantern: recipe((_d, p) => lanternBoxes(p.properties)),
-  torch: recipe((_d, p, f) => torchBoxes(p.name, f)),
-  campfire: recipe(() => campfireBoxes()),
-  bed: recipe((_d, p, f, _g, t) => bedBoxes(p.properties, f, t), REQ_TRIM),
-  anvil: recipe((_d, _p, f) => anvilBoxes(f)),
-  table: recipe((_d, _p, _f, _g, t) => tableBoxes(t), REQ_TRIM),
-  chest: recipe((_d, _p, f) => [
-    { from: [1, 0, 1], to: [15, 14, 15] },
-    rotateBox({ from: [7, 7, 0], to: [9, 11, 1] }, f),
-  ]),
-  ladder: recipe((_d, _p, f) => [rotateBox({ from: [0, 0, 14], to: [16, 16, 16] }, f)]),
+  boxes: recipe(declaredBoxes, (d) => (d.boxes.some((box) => box.trim) ? REQ_TRIM : REQ_NONE)),
+  post: recipe(() => post),
+  panel: recipe((_d, _p, f) => [rotateBox({ from: [0, 0, 14], to: [16, 16, 16] }, f)]),
   trapdoor: recipe((_d, p, f) => trapdoorBoxes(p.properties, f)),
 };
 
@@ -177,7 +162,6 @@ const missingShape = (shape: BlockDescriptor['shape']): never => {
 
 /** Declares which per-voxel context lookups a shape recipe consumes. */
 export const shapeRecipeRequirements = (desc: BlockDescriptor): ShapeRecipeRequirements => {
-  if (STATIC_SHAPES[desc.shape]) return REQ_NONE;
   const entry = DYNAMIC_SHAPES[desc.shape];
   if (!entry) return missingShape(desc.shape);
   return typeof entry.requirements === 'function' ? entry.requirements(desc) : entry.requirements;
@@ -191,7 +175,6 @@ export const shapeBoxSpecs = (
   interiorGlow = false,
   trimTile = '',
 ): readonly LocalBoxSpec[] =>
-  STATIC_SHAPES[desc.shape] ??
   DYNAMIC_SHAPES[desc.shape]?.build(desc, parsed, facing, interiorGlow, trimTile) ??
   missingShape(desc.shape);
 

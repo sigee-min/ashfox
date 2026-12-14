@@ -1,3 +1,4 @@
+import type { BlockState } from '../../../project/structure/block';
 import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
 import type {
   ExprVec2,
@@ -39,7 +40,11 @@ export interface StructureOpContext {
     assetAlias: string | null,
     protectAir?: boolean,
   ) => void;
-  readonly putUnprotected: (pos: IntVec3, blockState: string, assetAlias: string | null) => void;
+  readonly putUnprotected: (
+    pos: IntVec3,
+    blockState: BlockState,
+    assetAlias: string | null,
+  ) => void;
   readonly fail: (code: string, message: string, targetOwner?: string) => never;
   readonly evalOp: (op: StructureOp) => void;
   readonly visitChildren: (ops: readonly StructureOp[], visit: StructureOpVisitor) => void;

@@ -1,6 +1,8 @@
+import type { GridState } from '../../../compiler/structure/tiles/blocks';
+import { stateParts } from '../../../project/structure/block';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import { parseBlockState } from '../../../project/structure/state';
+
 import type {
   PlayableInteractable,
   PlayableLight,
@@ -62,12 +64,12 @@ interface InteractablePaletteEntry {
 }
 
 const buildInteractablePalette = (
-  states: readonly string[],
+  states: readonly GridState[],
   descriptors: readonly BlockDescriptor[],
 ): readonly (InteractablePaletteEntry | null)[] =>
   states.map((s, idx) => {
     if (idx === 0) return null;
-    const parsed = parseBlockState(s);
+    const parsed = stateParts(s);
     const kind = interactableKindFor(descriptors[idx]!, parsed.properties);
     if (!kind) return null;
     const facing = readFacing(parsed.properties);
@@ -157,7 +159,7 @@ const buildNavigation = (
     const z = Math.floor(idx / w) % d;
     const y = Math.floor(idx / (w * d));
     const v = grid.voxels[idx]!;
-    if (v > 0 && descriptors[v]!.shape === 'door' && !grid.states[v]!.includes('half=upper')) {
+    if (v > 0 && descriptors[v]!.shape === 'door' && grid.states[v]!.properties?.half !== 'upper') {
       entryCells.push([x, y + originY, z]);
     }
     if (isStandCell(grid, descriptors, x, y, z)) {
@@ -196,6 +198,7 @@ const transformSockets = (grid: StructureGrid): readonly StructureSocketMeta[] =
   });
 
 export const buildPlayableStructureMeta = (
+  catalog: import('../../surface/surfaceLookup').SurfaceCatalog,
   grid: StructureGrid,
   lights: readonly PlayableLight[],
   descriptors: readonly BlockDescriptor[] = grid.states.map(describeBlockState),
@@ -212,7 +215,7 @@ export const buildPlayableStructureMeta = (
     unitsPerBlock: 1,
     bounds: { min: boundsMin, max: boundsMax },
     ...(subVols.length > 0 ? { subterraneanVolumes: subVols } : {}),
-    colliders: [...mergeColliders(grid, descriptors), ...collectInteriorColliders(grid)],
+    colliders: [...mergeColliders(grid, descriptors), ...collectInteriorColliders(catalog, grid)],
     zones,
     lights: collectInteriorLights(grid, lights),
     interactables: buildInteractables(grid, descriptors),

@@ -1,8 +1,9 @@
-import { testSurfaces } from '../support/look';
+import { exportStructureNbt } from '../../src/export/minecraft/nbt';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, decodeStructureNbt, parseStructureSource } from '../../src/index';
 import { formatBlockState } from '../../src/project/structure/state';
-import { encodeStructureNbt } from '../../src/compiler/structure/meta/nbt';
+import { encodeStructureNbt } from '../../src/export/minecraft/nbt';
 
 const file = 'quartzgrove.ashfox';
 const source = `ashfox 1
@@ -22,7 +23,7 @@ structure quartzgrove {
   anchor sky : std.road { at = (3b, 0b, 0b); facing = east; }
 }`;
 const product = compileStructureUnits(
-  testSurfaces,
+  testStructureCatalog,
   file,
   new Map([[file, parseStructureSource(source, file)]]),
   {},
@@ -44,19 +45,22 @@ const checkSocket = (bytes: Uint8Array, x: number, expected: string) => {
   assert.equal(formatBlockState({ name: Name, properties: Properties ?? {} }), expected);
 };
 
-checkSocket(product.nbt, 0, 'minecraft:jungle_log[axis=x]');
-checkSocket(product.nbt, 1, 'minecraft:spruce_log[axis=z]');
-checkSocket(product.nbt, 2, 'minecraft:oak_log[axis=y]');
-checkSocket(product.nbt, 3, 'minecraft:air');
+checkSocket(exportStructureNbt(product), 0, 'minecraft:jungle_log[axis=x]');
+checkSocket(exportStructureNbt(product), 1, 'minecraft:spruce_log[axis=z]');
+checkSocket(exportStructureNbt(product), 2, 'minecraft:oak_log[axis=y]');
+checkSocket(exportStructureNbt(product), 3, 'minecraft:air');
 
 const { grid } = product;
 const states = grid.states.map((state) =>
-  state === 'minecraft:palm_log[axis=x]'
-    ? 'quartzgrove:amber_log[waterlogged=false,axis=x]'
+  state.block === 'palm_log' && state.axis === 'x'
+    ? { ...state, properties: { waterlogged: 'false' } }
     : state,
 );
+const palm = product.blocks.get('palm_log')!;
+const custom = new Map(product.blocks);
+custom.set(palm.id, { ...palm, value: { ...palm.value, minecraft: 'quartzgrove:amber_log' } });
 checkSocket(
-  encodeStructureNbt({ ...grid, states }),
+  encodeStructureNbt(custom, { ...grid, states }),
   0,
   'quartzgrove:amber_log[axis=x,waterlogged=false]',
 );
@@ -66,5 +70,7 @@ const outside = {
   ...grid.sockets[0]!,
   position: [grid.size[0], 0, 0] as const,
 };
-const skipped = decodeStructureNbt(encodeStructureNbt({ ...grid, sockets: [outside] }));
+const skipped = decodeStructureNbt(
+  encodeStructureNbt(product.blocks, { ...grid, sockets: [outside] }),
+);
 assert.ok(skipped.blocks.every((block) => !('nbt' in block)));

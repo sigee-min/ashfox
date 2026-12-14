@@ -1,3 +1,6 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal as toLiteral } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import {
   applyFrame,
   composeFrames,
@@ -34,15 +37,16 @@ const fixture = (span = 5, wall: 'north' | 'east' = 'north', frame = IDENTITY_FR
   const writes: unknown[][] = [];
   const place = (openings: FacadeOpeningSpec[], walls: readonly CardinalFacing[] = [wall]) =>
     runFacadeOp(
+      testStructureCatalog.blocks,
       'house',
       { op: 'facade', targets: walls.map((wall) => ({ room: room.name, wall })), openings },
       frame,
       new Map([[room.name, room]]),
       metadata,
-      (...write) => writes.push(write),
+      (x, y, z, s, a) => writes.push([x, y, z, s.block === 'rock' ? 'rock' : toLiteral(s), a]),
       (...cell) => writes.push(cell),
       (key) => ({
-        state: key === 'stone' ? 'rock' : key.split('/')[0]!,
+        state: asState(key === 'stone' ? 'rock' : key.split('/')[0]!),
         assetAlias: key.split('/')[1] ?? null,
       }),
       (code, message) => {
@@ -182,7 +186,7 @@ const checkFrame = (
     const match = world.result.writes.find(
       (w) => w.length === 5 && pos.every((v, i) => w[i] === v),
     );
-    assert.deepEqual(match, [...pos, transformBlockState(state, frame), null]);
+    assert.deepEqual(match, [...pos, toLiteral(transformBlockState(asState(state), frame)), null]);
   }
   for (const m of local.result.metadata) {
     const a = map(...m.from),

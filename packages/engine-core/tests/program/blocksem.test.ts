@@ -1,7 +1,11 @@
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { literal } from '../support/blocks';
+import { cell } from '../support/blocks';
+import { blockNames } from '../support/blocks';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { preparePaletteEntry, resolvePaletteEntry } from '../../src/compiler/structure/ops/jigsaw';
 import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
-import { testSurfaceCatalog, testSurfaces } from '../support/look';
+import { testSurfaceCatalog, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,24 +25,17 @@ import {
   applyLinear,
 } from '../../src/compiler/structure/weather/weathering';
 import { StructureInputError, type IntVec3 } from '../../src/project/structure/contract';
-import {
-  describeBlockState,
-  isKnownBlockState,
-  knownBlockNames,
-} from '../../src/compiler/structure/tiles/blocks';
+import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import {
   isKnownTile,
   knownTileIds,
   tileMeanSrgb,
   tileSemantics,
 } from '../../src/compiler/structure/tiles/tileSemantics';
-import { solidBlockForStair } from '../../src/compiler/structure/tiles/stairSolid';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
 import { surfaceOf } from '../../src/compiler/surface/surfaceLookup';
-
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-
 const collectAshfox = (dir: string, out: string[] = []): string[] => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (e.name === 'dist' || e.name === 'node_modules' || e.name.startsWith('.')) continue;
@@ -48,12 +45,10 @@ const collectAshfox = (dir: string, out: string[] = []): string[] => {
   }
   return out;
 };
-
 const compileOne = (src: string, file = 'blocksem.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, (_o, s) => s);
+  return compileStructureUnits(testStructureCatalog, file, units, {}, (_o, s) => s);
 };
-
 const structureWith = (palette: string): string => `ashfox 1
 structure probe {
   size = (5b, 4b, 5b);
@@ -65,7 +60,6 @@ ${palette}
     room hall { from = (0b, 0b); size = (5b, 5b); kind = living; plinth = wall; floor = wall; wall = wall; ceiling = wall; }
   }
 }`;
-
 for (const alias of [null, 'opal.ashfox#prop']) {
   const from: IntVec3 = [0, 0, 0];
   const to: IntVec3 = [63, 31, 63];
@@ -80,10 +74,10 @@ for (const alias of [null, 'opal.ashfox#prop']) {
     (key) => {
       assert.equal(key, 'timber');
       resolutions++;
-      return { state: 'minecraft:oak_log[axis=x]', assetAlias: alias };
+      return { state: asState('minecraft:oak_log[axis=x]'), assetAlias: alias };
     },
     (_pos, state, asset) => {
-      assert.equal(state, 'minecraft:oak_log[axis=z]');
+      assert.deepEqual(state, asState('minecraft:oak_log[axis=z]'));
       assert.equal(asset, alias);
       writes++;
     },
@@ -121,7 +115,7 @@ structure mixed {
   for (let i = 0; i < 32; i++) {
     const noise = seededNoise(404, i % 8, Math.floor(i / 16), Math.floor(i / 8) % 2);
     const expected = noise <= 0.5 ? 'minecraft:stone' : 'minecraft:tuff';
-    assert.equal(grid.states[grid.voxels[i]!], expected);
+    assert.equal(literal(grid.states[grid.voxels[i]!]!), expected);
     seen.add(expected);
   }
   assert.equal(seen.size, 2);
@@ -145,34 +139,31 @@ structure mixed {
       },
     }));
     const root = { ...units.get(file)!, palette: { wall: { kind: 'mix' as const, entries } } };
-    const state = createEvalState(file, new Map([[file, root]]), relative);
+    const state = createEvalState(testStructureCatalog, file, new Map([[file, root]]), relative);
     const sample = preparePaletteEntry(state, 'wall', file);
     assert.ok(typeof sample === 'function');
     for (let i = 0; i < volume; i++) {
       const pos: IntVec3 = [i % 64, i >>> 12, (i >>> 6) % 64];
       const bucket = Math.ceil(seededNoise(state.seed, ...pos) * 256);
-      const expected = bucket > 0 && bucket % 2 === 0 ? 'minecraft:stone' : 'minecraft:tuff';
-      assert.equal(sample(pos).state, expected);
+      const expected = bucket > 0 && bucket % 2 === 0 ? 'stone' : 'tuff';
+      assert.equal(sample(pos).state.block, expected);
     }
     resolvePaletteEntry(state, 'wall', file);
     assert.equal(reads, 256);
     assert.equal(validations, 256);
   }
 }
-
 // The third cumulative limit equals the sample, but subtraction leaves a positive remainder.
 {
   const target = seededNoise(2, 0, 0, 0);
   const entries = [0.1, 0.2, target - (0.1 + 0.2), 1 - target].map((weight, i) => ({
-    state: String(i),
+    state: { block: String(i) },
     weight,
   }));
   const pick = prepareWeightedPalette(entries, 2, () => {});
-  assert.equal(pick([0, 0, 0]).state, '3');
+  assert.equal(pick([0, 0, 0]).state.block, '3');
 }
-
 type Shell = 'frame' | 'walls' | 'hollow';
-
 const shellReference = (kind: Shell, [xMax, yMax, zMax]: IntVec3, frame: FrameTransform) => {
   const cells: IntVec3[] = [];
   for (let y = 0; y <= yMax; y++) {
@@ -186,7 +177,6 @@ const shellReference = (kind: Shell, [xMax, yMax, zMax]: IntVec3, frame: FrameTr
   }
   return cells;
 };
-
 const checkShell = (kind: Shell, max: IntVec3, frame: FrameTransform) => {
   const expected = shellReference(kind, max, frame);
   const min: IntVec3 = [0, 0, 0];
@@ -210,10 +200,10 @@ const checkShell = (kind: Shell, max: IntVec3, frame: FrameTransform) => {
     (key) => (pos) => {
       assert.equal(key, 'opal_lattice');
       resolved.push(pos);
-      return { state: 'minecraft:stone', assetAlias: key };
+      return { state: asState('minecraft:stone'), assetAlias: key };
     },
     (pos, state, alias) => {
-      assert.equal(state, 'minecraft:stone');
+      assert.deepEqual(state, asState('minecraft:stone'));
       assert.equal(alias, 'opal_lattice');
       written.push(pos);
     },
@@ -225,7 +215,6 @@ const checkShell = (kind: Shell, max: IntVec3, frame: FrameTransform) => {
     `${kind}: ${lookups} lookups for ${expected.length} cells`,
   );
 };
-
 for (const kind of ['frame', 'walls', 'hollow'] as const) {
   checkShell(kind, [63, 31, 63], {
     offset: [0, 0, 0],
@@ -245,7 +234,6 @@ for (const kind of ['frame', 'walls', 'hollow'] as const) {
     }
   }
 }
-
 {
   const from: IntVec3 = [0, 0, 0];
   const to: IntVec3 = [4, 3, 2];
@@ -259,7 +247,7 @@ for (const kind of ['frame', 'walls', 'hollow'] as const) {
         { offset: from, rotate: 0, mirrorX: false },
         () => () => {
           if (writes === 3) throw new Error('palette failure');
-          return { state: 'minecraft:stone', assetAlias: null };
+          return { state: asState('minecraft:stone'), assetAlias: null };
         },
         () => {
           writes++;
@@ -269,7 +257,6 @@ for (const kind of ['frame', 'walls', 'hollow'] as const) {
   );
   assert.equal(writes, 3);
 }
-
 {
   const { grid } = compileOne(`ashfox 1
 structure opal_court {
@@ -277,7 +264,7 @@ structure opal_court {
   palette { opal_lattice = "minecraft:tuff"; }
   frame { from = (4b, 3b, 4b); to = (0b, 0b, 0b); block = opal_lattice; }
 }`);
-  assert.equal(grid.voxels.filter((id) => grid.states[id] === 'minecraft:tuff').length, 40);
+  assert.equal(grid.voxels.filter((id) => grid.states[id]?.block === 'tuff').length, 40);
 }
 
 // Every minecraft: block the std library and showcase author must resolve directly.
@@ -292,7 +279,11 @@ structure opal_court {
     for (const m of fs
       .readFileSync(file, 'utf8')
       .matchAll(/"(minecraft:[a-z0-9_]+(\[[^\]"]*\])?)"/g)) {
-      if (!isKnownBlockState(m[1]!)) missing.add(`${m[1]} (${path.relative(REPO_ROOT, file)})`);
+      if (
+        m[1] !== 'minecraft:air' &&
+        !testStructureCatalog.blocks.has(m[1]!.slice(10).split('[')[0]!)
+      )
+        missing.add(`${m[1]} (${path.relative(REPO_ROOT, file)})`);
     }
   }
   assert.deepEqual([...missing], [], 'std/showcase blocks missing from the catalog');
@@ -300,41 +291,44 @@ structure opal_court {
 
 // The tile catalog is closed both ways: painted <=> has semantics.
 {
-  for (const id of knownTileIds()) assert.ok(surfaceOf(testSurfaceCatalog, id));
-  for (const id of knownTileIds()) {
-    const sem = tileSemantics(id);
+  for (const id of knownTileIds(testSurfaceCatalog)) assert.ok(surfaceOf(testSurfaceCatalog, id));
+  for (const id of knownTileIds(testSurfaceCatalog)) {
+    const sem = tileSemantics(testSurfaceCatalog, id);
     if (/metal|steel/.test(sem.pbr)) assert.equal(sem.material, 'metal', id);
   }
-  assert.equal(isKnownTile('water'), false);
+  assert.equal(isKnownTile(testSurfaceCatalog, 'water'), false);
 }
 
 // Every block descriptor references known tiles and derives `light` from `emissive`.
-for (const name of knownBlockNames()) {
-  const d = describeBlockState(name);
+for (const name of blockNames()) {
+  const d = describeBlockState(cell(name));
   for (const face of [d.top, d.side, d.bottom, d.front])
-    assert.ok(isKnownTile(face), `${name}: ${face}`);
+    assert.ok(isKnownTile(testSurfaceCatalog, face), `${name}: ${face}`);
   assert.equal(d.light, d.emissive !== null, name);
 }
 // Every catalog stair names a catalog full block as its roof backing.
-for (const name of knownBlockNames()) {
-  if (describeBlockState(name).shape !== 'stair') continue;
-  const solid = solidBlockForStair(name);
-  assert.ok(solid && describeBlockState(solid).shape === 'full', `${name} -> ${solid}`);
+for (const name of blockNames()) {
+  if (describeBlockState(cell(name)).shape !== 'stair') continue;
+  const solid = testStructureCatalog.blocks.get(name)?.value.backing;
+  assert.ok(solid && describeBlockState(cell(solid)).shape === 'full', `${name} -> ${solid}`);
 }
-assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structure block catalog/);
+assert.throws(
+  () => describeBlockState(cell('minecraft:bedrock')),
+  /not in the structure block catalog/,
+);
 
 // Std/showcase blocks the old substring fallback mis-resolved now carry their own semantics.
 {
-  assert.equal(describeBlockState('minecraft:lectern').interact, 'workstation');
-  assert.equal(describeBlockState('minecraft:brewing_stand').shape, 'pot');
-  const blast = describeBlockState('minecraft:blast_furnace[lit=true]');
+  assert.equal(describeBlockState(cell('minecraft:lectern')).interact, 'workstation');
+  assert.equal(describeBlockState(cell('minecraft:brewing_stand')).shape, 'boxes');
+  const blast = describeBlockState(cell('minecraft:blast_furnace[lit=true]'));
   assert.equal(blast.emissive, 'furnace');
   assert.equal(blast.front, 'furnace_lit');
-  assert.equal(describeBlockState('minecraft:cherry_stairs').side, 'cherry_planks');
-  assert.equal(describeBlockState('minecraft:red_terracotta').side, 'red_terracotta');
-  assert.equal(describeBlockState('minecraft:gold_block').material, 'metal');
-  assert.equal(describeBlockState('minecraft:soul_lantern').emissive, 'soul');
-  assert.equal(describeBlockState('minecraft:oak_sign').passable, true);
+  assert.equal(describeBlockState(cell('minecraft:cherry_stairs')).side, 'cherry_planks');
+  assert.equal(describeBlockState(cell('minecraft:red_terracotta')).side, 'red_terracotta');
+  assert.equal(describeBlockState(cell('minecraft:gold_block')).material, 'metal');
+  assert.equal(describeBlockState(cell('minecraft:soul_lantern')).emissive, 'soul');
+  assert.equal(describeBlockState(cell('minecraft:oak_sign')).passable, true);
 }
 
 // Tile mean albedo (the LOD vertex tint) comes from the painted tile: grey masonry stays grey, leaves are green.
@@ -354,7 +348,7 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
     '= opaline;',
   );
   const grid = compileOne(source).grid;
-  const state = grid.states.find((name) => name === 'minecraft:stone');
+  const state = grid.states.find((name) => name.block === 'stone');
   assert.ok(state);
   const tile = describeBlockState(state).side;
   assert.equal(tileMeanSrgb(tile, testSurfaceCatalog), tileMeanSrgb('stone', testSurfaceCatalog));
@@ -373,7 +367,7 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
       'minecraft:red_banner',
       'minecraft:brewing_stand',
       'minecraft:iron_block',
-    ],
+    ].map(cell),
     voxels: new Int32Array([1, 2, 3]),
     customTags: [null, null, null],
     customPlacements: [],
@@ -394,7 +388,7 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
       rawSetCount: 3,
     },
   } as unknown as StructureGrid;
-  const meta = buildPlayableStructureMeta(grid, []);
+  const meta = buildPlayableStructureMeta(testSurfaceCatalog, grid, []);
   assert.deepEqual(
     meta.colliders.map((c) => c.material),
     ['metal'],
@@ -417,13 +411,13 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
         String(err.detail.actual).includes(name),
     );
   };
-  expectUnknown('    wall = "minecraft:bedrock";', 'minecraft:bedrock');
+  expectUnknown('    wall = "minecraft:bedrock";', 'Block "bedrock"');
   expectUnknown(
     '    wall = mix("minecraft:stone" * 90%, "minecraft:stone_brikcs" * 10%);',
-    'Did you mean "minecraft:stone_bricks"',
+    'Did you mean "stone_bricks"',
   );
   const ok = compileOne(structureWith('    wall = "minecraft:tuff";'));
-  assert.ok(ok.grid.states.includes('minecraft:tuff'));
+  assert.ok(ok.grid.states.map(literal).includes('minecraft:tuff'));
 }
 
 {
@@ -460,7 +454,7 @@ structure s {
     units.set('m1.ashfox', parseStructureSource(mod(value), 'm1.ashfox'));
     const relative = (_: string, spec: string) => path.posix.normalize(spec);
     assert.throws(
-      () => compileStructureUnits(testSurfaces, 's.ashfox', units, {}, relative),
+      () => compileStructureUnits(testStructureCatalog, 's.ashfox', units, {}, relative),
       (err: unknown) =>
         err instanceof StructureInputError &&
         err.detail.code === 'structure.unknown-block' &&

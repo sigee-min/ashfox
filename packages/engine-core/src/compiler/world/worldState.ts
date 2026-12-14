@@ -201,7 +201,7 @@ export const collectStructureLighting = (
 const weatherPresetsForClimates = (
   present: ReadonlySet<WorldClimate>,
   ambient: ResolvedWorldAmbient,
-) =>
+): WorldLivingState['weatherPresets'] =>
   Object.values(WORLD_WEATHER_PRESETS)
     .filter((preset) => preset.climates.some((climate) => present.has(climate)))
     .map((w) => ({

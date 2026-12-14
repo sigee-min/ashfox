@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
@@ -21,7 +22,7 @@ structure indigo_canopy {
   }
 }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  const { grid } = compileStructureUnits(testSurfaces, file, units, {}, (_, spec) => spec);
+  const { grid } = compileStructureUnits(testStructureCatalog, file, units, {}, (_, spec) => spec);
   return {
     stateAt: (x: number, z: number) => grid.states[grid.voxels[z * 7 + x]!]!,
     voxels: grid.voxels,
@@ -37,13 +38,13 @@ for (let z = 0; z < 7; z += 1) {
   for (let x = 0; x < 7; x += 1) {
     assert.ok(noOverhang.voxels[z * 7 + x]! <= 0);
     if (x !== 0 && x !== 6 && z !== 0 && z !== 6) continue;
-    assert.equal(stone(x, z), 'minecraft:stone');
+    assert.equal(literal(stone(x, z)), 'minecraft:stone');
     assert.equal(describeBlockState(stone(x, z)).shape, 'full');
-    assert.equal(slab(x, z), 'minecraft:smooth_quartz_slab[type=bottom]');
+    assert.equal(literal(slab(x, z)), 'minecraft:smooth_quartz_slab[type=bottom]');
     assert.equal(describeBlockState(slab(x, z)).shape, 'slab');
     const state = stairs(x, z);
     assert.equal(describeBlockState(state).shape, 'stair');
-    const { name, properties } = parseBlockState(state);
+    const { name, properties } = parseBlockState(literal(state));
     assert.equal(name, 'minecraft:oak_stairs');
     assert.equal(properties.half, 'top');
     const facing = z === 0 ? 'south' : z === 6 ? 'north' : x === 0 ? 'east' : 'west';

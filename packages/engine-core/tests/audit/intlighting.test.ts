@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { literal } from '../support/blocks';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 import {
@@ -102,7 +103,7 @@ const compileRoom = (
     set { at = (3b, ${origin + 2}b, 3b); block = prop; facing = east; }
   }`;
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     { [`${file}#${alias}`]: model },
@@ -204,7 +205,7 @@ const testReachBoundaries = (): void => {
   assert.equal(computeLitInteriorRatio(grid, palette, mask, sky, []), 0.5);
 
   const voxels = Int32Array.from(grid.voxels);
-  const stone = grid.states.indexOf('minecraft:stone_bricks');
+  const stone = grid.states.map(literal).indexOf('minecraft:stone_bricks');
   for (let y = 1; y <= 3; y += 1) {
     for (let z = 2; z <= 4; z += 1) voxels[(y * d + z) * w + 5] = stone;
   }
@@ -231,7 +232,7 @@ const testInteriorAndBlockLights = (): void => {
     set { at = (4b, 2b, 4b); block = torch; }
   }`;
   const product = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},

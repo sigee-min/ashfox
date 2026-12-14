@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits } from '../../src/index';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
@@ -128,7 +128,7 @@ structure house {
   ${body}
 }`;
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     file,
     new Map([
       [file, parseStructureSource(input, file)],

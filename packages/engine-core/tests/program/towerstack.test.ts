@@ -1,3 +1,5 @@
+import { stateKey } from '../../src/project/structure/block';
+import { testStructureCatalog } from '../support/look';
 import { fixture } from '../support/trimprobe';
 import { collectStructureLighting } from '../../src/compiler/world/worldState';
 import { compileWorldLife } from '../../src/compiler/world/village/life';
@@ -16,7 +18,7 @@ import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/worl
 import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { testSurfaces, compileWithStdLook, testWorldAmbient } from '../support/look';
+import { compileWithStdLook, testWorldAmbient } from '../support/look';
 import { compileBlock, readBlock as readAsset, withBasement } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
@@ -154,7 +156,7 @@ const testAuthoredModules = (): void => {
     assert.ok(g.voxels instanceof Int32Array);
     return createHash('sha256')
       .update(Buffer.from(g.voxels.buffer))
-      .update(g.states.join())
+      .update(g.states.map(stateKey).join())
       .digest('hex');
   });
   assert.equal(new Set(digests).size, 3, 'every shaft design has its own voxel digest');
@@ -207,7 +209,7 @@ const testDesignModuleReads = (): void => {
   const { probe, file, sources, root, middle, leaf, shaft } = designModuleProbe();
   const reads: string[] = [];
   const resolve = () =>
-    resolveWorldStructures(testSurfaces, probe, file, (key) => {
+    resolveWorldStructures(testStructureCatalog, probe, file, (key) => {
       reads.push(key);
       return sources.get(key);
     }).structures;
@@ -219,7 +221,7 @@ const testDesignModuleReads = (): void => {
   ] as const) {
     const grid = catalog.get(alias)?.grid;
     assert.ok(grid);
-    assert.equal(grid.states[grid.voxels[x]!], 'minecraft:stone');
+    assert.equal(grid.states[grid.voxels[x]!]?.block, 'stone');
   }
   sources.delete(leaf);
   reads.length = 0;
@@ -238,7 +240,7 @@ const testDesignCatalog = (): void => {
   const src = world(tower(20, 'storey.center'));
   const unit = parseWorldSource(src, 'assets/worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     unit,
     'assets/worlds/tower_probe.ashfox',
     readAsset,
@@ -283,7 +285,7 @@ const testPlacementHeightLimit = (): void => {
 const testSubterraneanOriginY = (): void => {
   const unit = parseWorldSource(world(tower(2)), 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     unit,
     'worlds/tower_probe.ashfox',
     readAsset,
@@ -337,7 +339,7 @@ const stampChunk = (product: WorldProduct, originX: number, originZ: number, n: 
 const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   const unit = parseWorldSource(world(tower(40)), 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     unit,
     'worlds/tower_probe.ashfox',
     readAsset,
@@ -396,7 +398,7 @@ const testTowerChunkBudget = (): void => {
   assert.equal(Math.max(...floors), 40);
 
   const { structures, trees } = resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     unit,
     'assets/worlds/banking.ashfox',
     readAsset,

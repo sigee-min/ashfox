@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import * as THREE from 'three';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
-import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
+import { barkBlocks as TREE_BARK_BLOCKS } from '../support/blocks';
 
 import {
   clearVoxelLocal,

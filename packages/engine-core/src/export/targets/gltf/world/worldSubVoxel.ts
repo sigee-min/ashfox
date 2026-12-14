@@ -12,7 +12,6 @@ import {
 } from './worldSubVoxelSky';
 import { aoQuadUv1 } from './worldTerrainAo';
 const FULL_FACE_UVS = [0, 0, 1, 0, 1, 1, 0, 1] as const;
-
 const pushBoxMeters = (
   buf: TerrainMeshBuffers,
   x0: number,
@@ -46,7 +45,6 @@ const pushBoxMeters = (
     [[x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1], [1, 0, 0], uvSideX, 1],
     [[x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0], [-1, 0, 0], uvSideX, 2],
   ];
-
   const up = sky.exposure.up / SKY_EXPOSURE_MAX;
   const down = sky.exposure.down / SKY_EXPOSURE_MAX;
   for (const [c, n, uv, bit] of faces) {
@@ -63,19 +61,16 @@ const pushBoxMeters = (
       );
   }
 };
-
 const slabSolidMask = (vol: ChunkVoxelVolume, sv: SubVoxelEntry): number =>
   (sv.x === vol.n - 1 && getLayerLocal(vol, vol.n, sv.y, sv.z) >= 0 ? 1 : 0) |
   (sv.x === 0 && getLayerLocal(vol, -1, sv.y, sv.z) >= 0 ? 2 : 0) |
   (sv.z === vol.n - 1 && getLayerLocal(vol, sv.x, sv.y, vol.n) >= 0 ? 4 : 0) |
   (sv.z === 0 && getLayerLocal(vol, sv.x, sv.y, -1) >= 0 ? 8 : 0);
-
 /** Slab skip-face bits `0..3` plus top `4..6` and underside `7..9` exposure, so dry and wet never merge. */
 const slabMergeMask = (vol: ChunkVoxelVolume, ctx: SubVoxelSkyContext, sv: SubVoxelEntry) => {
   const { up, down } = subVoxelExposure(vol, ctx, sv);
   return slabSolidMask(vol, sv) | (up << 4) | (down << 7);
 };
-
 const slabRowMatches = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -96,7 +91,6 @@ const slabRowMatches = (
   }
   return true;
 };
-
 const emitSlabRect = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -143,7 +137,6 @@ const emitSlabRect = (
     mask & 15,
   );
 };
-
 const emitGreedySlabs = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -169,7 +162,6 @@ const emitGreedySlabs = (
     }
   }
 };
-
 const emitMergedStairRun = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -217,7 +209,6 @@ const emitMergedStairRun = (
     );
   else pushBoxMeters(buf, x0, stepY0, z0, x0 + 0.5, stepY0 + 0.5, z0 + spanZ, sv.layer, ao, sky);
 };
-
 const stairMergeLen = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -248,7 +239,6 @@ const stairMergeLen = (
   }
   return len;
 };
-
 const emitGreedyStairs = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -268,7 +258,6 @@ const emitGreedyStairs = (
     emitMergedStairRun(vol, ctx, s, len, alongX, buf);
   }
 };
-
 const hasSubNeighbor = (
   vol: ChunkVoxelVolume,
   subLookup: Map<number, SubVoxelEntry>,
@@ -281,7 +270,6 @@ const hasSubNeighbor = (
   const nb = subLookup.get((z * vol.n + x) * vol.height + y);
   return nb !== undefined && (nb.kind === 'wall' || nb.kind === 'fence' || nb.kind === 'pane');
 };
-
 const emitWallPost = (
   x0: number,
   y0: number,
@@ -324,7 +312,6 @@ const emitWallPost = (
   if (c[3])
     pushBoxMeters(buf, x0 + 0.3125, y0, z0, x0 + 0.6875, y0 + 0.875, z0 + 0.25, sv.layer, ao, sky);
 };
-
 const FENCE_ARMS: readonly [number, number, number, number][] = [
   [0.625, 0.4375, 1, 0.5625],
   [0, 0.4375, 0.375, 0.5625],
@@ -391,6 +378,37 @@ const emitConnectingMicroBlock = (
   }
 };
 
+import { rotateBox } from '../../../../compiler/structure/mesh/subvoxelBox';
+const emitDeclaredBoxes = (
+  vol: ChunkVoxelVolume,
+  ctx: SubVoxelSkyContext,
+  sv: SubVoxelEntry,
+  buf: TerrainMeshBuffers,
+) => {
+  const x = vol.originX + sv.x * vol.stepM,
+    y = vol.minY + sv.y * vol.stepY,
+    z = vol.originZ + sv.z * vol.stepM;
+  const [ao, sky] = subSkyAndAo(vol, ctx, sv);
+  const dir = (['north', 'east', 'south', 'west'] as const)[sv.facing / 90]!;
+  for (const box of sv.boxes ?? []) {
+    const { from: a, to: b } = rotateBox(box, dir);
+    const layer = box.surface ? vol.surface.index(box.surface) : sv.layer;
+    pushBoxMeters(
+      buf,
+      x + a[0] / 16,
+      y + a[1] / 16,
+      z + a[2] / 16,
+      x + b[0] / 16,
+      y + b[1] / 16,
+      z + b[2] / 16,
+      layer,
+      ao,
+      sky,
+      box.skip_mask,
+      box.layer === 'emissive',
+    );
+  }
+};
 const emitSimpleSubVoxel = (
   vol: ChunkVoxelVolume,
   ctx: SubVoxelSkyContext,
@@ -401,6 +419,7 @@ const emitSimpleSubVoxel = (
   const y0 = vol.minY + sv.y * vol.stepY;
   const z0 = vol.originZ + sv.z * vol.stepM;
   const [ao, sky] = subSkyAndAo(vol, ctx, sv);
+  if (sv.kind === 'boxes') return emitDeclaredBoxes(vol, ctx, sv, buf);
   if (sv.kind === 'door') {
     if (sv.facing === 0)
       pushBoxMeters(buf, x0, y0, z0 + 0.8125, x0 + 1, y0 + 1, z0 + 1, sv.layer, ao, sky);

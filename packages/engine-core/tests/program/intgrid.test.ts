@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileAssetWorkspaceEntry,
@@ -15,7 +15,7 @@ import { StructureInputError } from '../../src/project/structure/contract';
 const FILE = 'grid.ashfox';
 const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     FILE,
     new Map([[FILE, unit]]),
     customModel ? { [FILE + '#fixture']: customModel } : {},
@@ -169,7 +169,7 @@ const testFramedPositionProvenance = (): void => {
         set { at = ${blocked}; block = oak; }
       }`;
       return compileStructureUnits(
-        testSurfaces,
+        testStructureCatalog,
         FILE,
         new Map([[FILE, parseStructureSource(source, FILE)]]),
         {},
@@ -281,7 +281,7 @@ const testComfortableHeadroomCoverage = (): void => {
     ['low ceiling', 'box { from = (2b, 3b, 2b); to = (6b, 3b, 5b); block = oak; }', 0, 13],
   ] as const) {
     const product = compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       FILE,
       new Map([[FILE, parseStructureSource(source(ceiling), FILE)]]),
       {},

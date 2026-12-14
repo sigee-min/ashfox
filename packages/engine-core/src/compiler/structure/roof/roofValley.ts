@@ -1,11 +1,9 @@
+import type { BlockState } from '../../../project/structure/block';
+import { stateParts } from '../../../project/structure/block';
 import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
-import {
-  formatBlockState,
-  parseBlockState,
-  withBlockProperties,
-} from '../../../project/structure/state';
+import { withBlockProperties } from '../../../project/structure/state';
 import { DIRS4, TURN_LEFT, TURN_RIGHT, readFacing } from '../gridQuery';
-import { describeBlockState } from '../tiles/blocks';
+
 import { withStairFacing } from '../ops/octagon';
 import type {
   AbuttingGableEnds,
@@ -14,19 +12,17 @@ import type {
   StateResolver,
   VoxelSetter,
 } from './roofTypes';
-import { solidBlockForStair } from '../tiles/stairSolid';
-import { isStairOrSlab } from './blockShape';
+
+import { formOf, isStairOrSlab } from './blockShape';
 import { pitchStepY } from './roofPitch';
 
-const isBottomRoofBlock = (state: string): boolean => {
-  const parsed = parseBlockState(state);
-  if (parsed.name.endsWith('_stairs')) return parsed.properties.half !== 'top';
-  return parsed.name.endsWith('_slab') && parsed.properties.type !== 'top';
+const isBottomRoofBlock = (access: RoofVoxelAccess, state: BlockState): boolean => {
+  if (formOf(access, state) === 'stair') return state.half !== 'top';
+  return formOf(access, state) === 'slab' && state.properties?.type !== 'top';
 };
 
-const isTopStair = (state: string): boolean => {
-  const parsed = parseBlockState(state);
-  return parsed.name.endsWith('_stairs') && parsed.properties.half === 'top';
+const isTopStair = (access: RoofVoxelAccess, state: BlockState): boolean => {
+  return formOf(access, state) === 'stair' && state.half === 'top';
 };
 
 const isOrthogonalFacing = (a: CardinalFacing, b: CardinalFacing): boolean =>
@@ -37,26 +33,26 @@ export const resolveSolidRoofBacking = (
   op: RoofOpInput,
   resolve: StateResolver,
   ownerPath: string,
-): string => {
-  const stairState = resolve(op.stair, ownerPath, op.from).state;
-  const derived = solidBlockForStair(parseBlockState(stairState).name);
-  if (derived) return derived;
+): BlockState => {
+  const derived = resolve(op.stair, ownerPath, op.from).definition?.backing;
+  if (derived) return { block: derived };
   if (op.gable) {
-    const gableState = resolve(op.gable, ownerPath, op.from).state;
-    if (!isStairOrSlab(gableState)) return gableState;
+    const gableState = resolve(op.gable, ownerPath, op.from);
+    if (!isStairOrSlab(gableState.definition?.form)) return gableState.state;
   }
-  const ridgeState = resolve(op.ridge, ownerPath, op.from).state;
-  return isStairOrSlab(ridgeState) ? 'minecraft:spruce_planks' : ridgeState;
+  const ridgeState = resolve(op.ridge, ownerPath, op.from);
+  return isStairOrSlab(ridgeState.definition?.form) ? { block: 'spruce_planks' } : ridgeState.state;
 };
 
 const miterOrthogonalStair = (
-  existing: string,
-  incoming: string,
+  access: RoofVoxelAccess,
+  existing: BlockState,
+  incoming: BlockState,
   mainStairName: string,
-): string | null => {
-  const a = parseBlockState(existing);
-  const b = parseBlockState(incoming);
-  if (!a.name.endsWith('_stairs') || !b.name.endsWith('_stairs')) return null;
+): BlockState | null => {
+  const a = stateParts(existing);
+  const b = stateParts(incoming);
+  if (formOf(access, existing) !== 'stair' || formOf(access, incoming) !== 'stair') return null;
   if ((a.properties.half ?? 'bottom') !== (b.properties.half ?? 'bottom')) return null;
   const f1 = readFacing(a.properties);
   const f2 = readFacing(b.properties);
@@ -64,7 +60,7 @@ const miterOrthogonalStair = (
   if (!shape) return null;
   const base =
     b.name === mainStairName && a.name !== mainStairName
-      ? formatBlockState({ name: b.name, properties: a.properties })
+      ? { ...existing, block: b.name }
       : existing;
   return withBlockProperties(base, { shape });
 };
@@ -74,20 +70,24 @@ const handleSameLevel = (
   x: number,
   y: number,
   z: number,
-  state: string,
+  state: BlockState,
   alias: string | null,
   mainStairName: string,
   valleyMiters: IntVec3[],
 ): boolean => {
   const existing = access.readVoxel(x, y, z);
   if (!existing) return false;
-  const miter = miterOrthogonalStair(existing, state, mainStairName);
+  const miter = miterOrthogonalStair(access, existing, state, mainStairName);
   if (miter) {
     access.forcePut(x, y, z, miter, null);
     valleyMiters.push([x, y, z]);
     return true;
   }
-  if (isTopStair(existing) && isBottomRoofBlock(state) && !access.isInsideRoom(x, y, z)) {
+  if (
+    isTopStair(access, existing) &&
+    isBottomRoofBlock(access, state) &&
+    !access.isInsideRoom(x, y, z)
+  ) {
     access.forcePut(x, y, z, state, alias);
     return true;
   }
@@ -99,10 +99,10 @@ const sealBuriedLower = (
   x: number,
   y: number,
   z: number,
-  backing: string,
+  backing: BlockState,
 ): void => {
   const prevState = access.readVoxel(x, y, z);
-  if (prevState && isStairOrSlab(prevState) && !access.isInsideRoom(x, y, z)) {
+  if (prevState && isStairOrSlab(formOf(access, prevState)) && !access.isInsideRoom(x, y, z)) {
     access.forcePut(x, y, z, backing, null);
   }
 };
@@ -113,12 +113,12 @@ const sealLowerOverlap = (
   y: number,
   z: number,
   prevMax: number,
-  backing: string,
+  backing: BlockState,
 ): void => {
   if (prevMax !== y + 1 || access.isInsideRoom(x, y, z)) return;
   const cur = access.readVoxel(x, y, z);
   const above = access.readVoxel(x, y + 1, z);
-  if (above && isBottomRoofBlock(above) && (cur === null || isTopStair(cur))) {
+  if (above && isBottomRoofBlock(access, above) && (cur === null || isTopStair(access, cur))) {
     access.forcePut(x, y, z, backing, null);
   }
 };
@@ -137,14 +137,14 @@ const priorMask = (access: RoofVoxelAccess, x: number, z: number, prevMax: numbe
 const putValleyAware = (
   access: RoofVoxelAccess,
   roofPut: VoxelSetter,
-  backing: string,
+  backing: BlockState,
   mainStairName: string,
   valleyMiters: IntVec3[],
   junctions: Junction[],
   x: number,
   y: number,
   z: number,
-  state: string,
+  state: BlockState,
   alias: string | null,
 ): void => {
   const prevMax = access.prevRoofMaxY(x, z);
@@ -179,7 +179,7 @@ const hasAdjacentPriorRoofAt = (
 
 const backCellBelow = (
   access: RoofVoxelAccess,
-  backing: string,
+  backing: BlockState,
   x: number,
   y: number,
   z: number,
@@ -193,7 +193,8 @@ const backCellBelow = (
     }
     return;
   }
-  if (below === null || isStairOrSlab(below)) access.forcePut(x, y - 1, z, backing, null);
+  if (below === null || isStairOrSlab(formOf(access, below)))
+    access.forcePut(x, y - 1, z, backing, null);
 };
 
 const isValleyJunctionCell = (
@@ -203,14 +204,14 @@ const isValleyJunctionCell = (
   z: number,
 ): boolean => {
   const cur = access.readVoxel(x, y, z);
-  if (!cur || !isBottomRoofBlock(cur) || !parseBlockState(cur).name.endsWith('_stairs')) {
+  if (!cur || !isBottomRoofBlock(access, cur) || formOf(access, cur) !== 'stair') {
     return false;
   }
-  const f = readFacing(parseBlockState(cur).properties);
+  const f = readFacing(stateParts(cur).properties);
   for (const [dx, dz] of DIRS4) {
     const nb = access.readVoxel(x + dx, y, z + dz);
-    if (!nb || !parseBlockState(nb).name.endsWith('_stairs')) continue;
-    const np = parseBlockState(nb).properties;
+    if (!nb || formOf(access, nb) !== 'stair') continue;
+    const np = stateParts(nb).properties;
     if (np.half !== 'top' && isOrthogonalFacing(f, readFacing(np))) return true;
   }
   return false;
@@ -218,7 +219,7 @@ const isValleyJunctionCell = (
 
 const sealValleyCorners = (
   access: RoofVoxelAccess,
-  backing: string,
+  backing: BlockState,
   valleyMiters: readonly IntVec3[],
   junctions: readonly Junction[],
   minY: number,
@@ -258,7 +259,7 @@ export const createValleyRoofSetter = (
     };
   }
   const backing = resolveSolidRoofBacking(op, resolve, ownerPath);
-  const mainStairName = parseBlockState(resolve(op.stair, ownerPath, op.from).state).name;
+  const mainStairName = resolve(op.stair, ownerPath, op.from).state.block;
   const valleyMiters: IntVec3[] = [];
   const junctions: Junction[] = [];
   return {
@@ -280,15 +281,14 @@ export const createValleyRoofSetter = (
     sealDormerCell: (x, y, z, minY) => {
       if (y - 1 < minY || access.isInsideRoom(x, y - 1, z)) return;
       const below = access.readVoxel(x, y - 1, z);
-      if (below && isStairOrSlab(below)) access.forcePut(x, y - 1, z, backing, null);
+      if (below && isStairOrSlab(formOf(access, below)))
+        access.forcePut(x, y - 1, z, backing, null);
     },
   };
 };
 
-const toTopSlab = (state: string): string | null => {
-  const parsed = parseBlockState(state);
-  if (!parsed.name.endsWith('_slab')) return null;
-  return formatBlockState({ name: parsed.name, properties: { ...parsed.properties, type: 'top' } });
+const toTopSlab = (state: BlockState): BlockState | null => {
+  return { ...state, properties: { ...state.properties, type: 'top' } };
 };
 
 const emitRakeColumnPair = (
@@ -299,11 +299,11 @@ const emitRakeColumnPair = (
   axis: 'x' | 'z',
   level: number,
   op: RoofOpInput,
-  stairState: string,
-  topRidge: string | null,
+  stairState: BlockState,
+  topRidge: BlockState | null,
   soffitPut: VoxelSetter,
 ): boolean => {
-  const place = (v: number, s: string) =>
+  const place = (v: number, s: BlockState) =>
     soffitPut(axis === 'x' ? u : v, y - 1, axis === 'x' ? v : u, s, null);
   if (a === b) {
     if (topRidge) place(a, topRidge);
@@ -359,9 +359,8 @@ export const emitUnderEaves = (
   const ey = min[1] - 1;
   const key = op.trim ?? op.stair;
   const place = (x: number, z: number, facing: CardinalFacing): void => {
-    const { state } = resolve(key, owner, [x, ey, z]);
-    const soffit =
-      describeBlockState(state).shape === 'stair' ? withStairFacing(state, facing, 'top') : state;
+    const { state, definition } = resolve(key, owner, [x, ey, z]);
+    const soffit = definition?.form === 'stair' ? withStairFacing(state, facing, 'top') : state;
     put(x, ey, z, soffit, null);
   };
   visitEaveEdges(op, min, max, place);
@@ -375,8 +374,8 @@ const emitRakeSlice = (
   maxV: number,
   half: number,
   op: RoofOpInput,
-  stairState: string,
-  topRidge: string | null,
+  stairState: BlockState,
+  topRidge: BlockState | null,
   soffitPut: VoxelSetter,
 ): void => {
   for (let level = 1; level < half; level += 1) {
@@ -419,7 +418,8 @@ export const emitGableRakeSoffits = (
   const leftGable = Math.min(maxU, minU + gableOffset);
   const rightGable = Math.max(minU, maxU - gableOffset);
   const stairState = resolve(op.trim ?? op.stair, ownerPath, min).state;
-  const topRidge = toTopSlab(resolve(op.ridge, ownerPath, min).state);
+  const ridge = resolve(op.ridge, ownerPath, min);
+  const topRidge = ridge.definition?.form === 'slab' ? toTopSlab(ridge.state) : null;
   const half = Math.ceil((maxV - minV + 1) / 2);
   for (let u = minU; u <= maxU; u += 1) {
     const isLeftOverhang = u < leftGable && !abut.abutMin;

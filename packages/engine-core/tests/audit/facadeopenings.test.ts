@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
 import { analyzeFacade, evaluateFacade } from '../../src/audit/structure/facadeScore';
@@ -12,7 +13,7 @@ const baseGrid: StructureGrid = {
   density: 2,
   seed: 1,
   size: [1, 1, 1],
-  states: ['minecraft:air'],
+  states: ['minecraft:air'].map(cell),
   voxels: publishReadonly(new Int32Array(1).fill(-1)),
   customTags: [null],
   customPlacements: [],
@@ -106,9 +107,7 @@ const facadeFixture = (padding: number, layout: FacadeLayout): StructureGrid => 
   return {
     ...baseGrid,
     size: [w, h, d],
-    states: ['air', 'stone_bricks', 'glass_pane', 'oak_door', 'stone_brick_stairs'].map(
-      (name) => `minecraft:${name}`,
-    ),
+    states: ['air', 'stone_bricks', 'glass_pane', 'oak_door', 'stone_brick_stairs'].map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(voxels.length).fill(null),
     rooms,
@@ -149,7 +148,7 @@ for (const roofed of [false, true]) {
   const fixture: StructureGrid = {
     ...baseGrid,
     size: [w, h, d],
-    states: ['minecraft:air', 'minecraft:stone_bricks', 'minecraft:glass_pane'],
+    states: ['minecraft:air', 'minecraft:stone_bricks', 'minecraft:glass_pane'].map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(voxels.length).fill(null),
   };
@@ -162,7 +161,7 @@ for (const state of [-1, 0, 1, 2]) {
   const fixture: StructureGrid = {
     ...baseGrid,
     size: [1, 2, 1],
-    states: ['minecraft:air', 'minecraft:glass_pane', 'minecraft:stone_bricks'],
+    states: ['minecraft:air', 'minecraft:glass_pane', 'minecraft:stone_bricks'].map(cell),
     voxels: publishReadonly(new Int32Array([-1, state])),
     customTags: [null, null],
     openings: [

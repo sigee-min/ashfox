@@ -1,5 +1,6 @@
+import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { buildStructureBakedMesh, compileStructureUnits, parseStructureSource } from '../../src';
 import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
@@ -15,7 +16,7 @@ import type { StructureGrid } from '../../src/compiler/structure/contract';
 const structureGrid = (source: string): StructureGrid => {
   const path = 'pane.ashfox';
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -134,7 +135,7 @@ const testPaneTrim = () => {
   const grid = {
     ...room,
     rooms: [],
-    states: ['minecraft:air', 'minecraft:glass_pane[east=true,west=true]'],
+    states: ['minecraft:air', 'minecraft:glass_pane[east=true,west=true]'].map(cell),
   };
   const descriptors = grid.states.map(describeBlockState);
   const parsedStates = grid.states.map(cacheBlockState);

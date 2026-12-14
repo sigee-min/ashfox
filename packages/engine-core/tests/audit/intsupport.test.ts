@@ -1,4 +1,4 @@
-import { testSurfaces } from '../support/look';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
@@ -43,7 +43,7 @@ structure hall {
 }`;
   const unit = parseStructureSource(src, 'hall.ashfox');
   return compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     'hall.ashfox',
     new Map([['hall.ashfox', unit]]),
     {},
@@ -131,7 +131,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
       boxes: finalBoxes,
       clear_path_cells: circulation.clear_path_cells,
     };
-    const nbt = lowerInteriorToVanillaNbt(room.input, ir);
+    const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room.input, ir);
     const audit = evaluateInteriorAudit({
       room: room.input,
       ir,

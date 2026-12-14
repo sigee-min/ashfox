@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { testLayer, testRecord, records } from '../support/atlas';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
@@ -76,7 +77,7 @@ const buildTestHouseRef = (): WorldStructureRef => {
     seed: 1,
     size: [w, h, d],
     originY: 0,
-    states,
+    states: states.map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(w * h * d).fill(null),
     customPlacements: [],
@@ -101,7 +102,7 @@ const buildTestHouseRef = (): WorldStructureRef => {
     size: [w, h, d],
     emissiveAliases: {},
     grid,
-    blockDescriptors: states.map(describeBlockState),
+    blockDescriptors: states.map(cell).map(describeBlockState),
   };
 };
 

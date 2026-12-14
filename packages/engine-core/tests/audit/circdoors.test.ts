@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
@@ -63,7 +65,7 @@ const buildGrid = (
     density: 2,
     seed: 1,
     size,
-    states: [...STATES],
+    states: [...STATES].map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(voxels.length).fill(null),
     customPlacements: [],
@@ -304,9 +306,11 @@ const testStackedDoorsAcrossStoreys = (): void => {
   // Subterranean originY shifts level-aware IDs identically to playableMeta navigation entryCells.
   const subConnected = { ...connected, originY: -4 };
   const subRes = runCirc(subConnected);
-  const navEntries = buildPlayableStructureMeta(subConnected, []).navigation.entryCells.map(
-    ([x, y, z]) => `door(${x},${y},${z})`,
-  );
+  const navEntries = buildPlayableStructureMeta(
+    testSurfaceCatalog,
+    subConnected,
+    [],
+  ).navigation.entryCells.map(([x, y, z]) => `door(${x},${y},${z})`);
   assert.deepEqual(subRes.accessibleDoorwayIds, ['door(4,-3,2)', 'door(4,1,2)']);
   assert.deepEqual(subRes.accessibleDoorwayIds, navEntries);
   assert.equal(subRes.accessibleDoorways, 2);

@@ -1,4 +1,4 @@
-import { testSurfaces } from './look';
+import { testStructureCatalog } from './look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { compileWithStdLook } from './look';
@@ -90,7 +90,7 @@ export const district = (plan = 'plaza_ring') => {
       districtFiles.has('structures/' + i.alias + '.ashfox'),
     ),
   };
-  const { structures } = resolveWorldStructures(testSurfaces, houses, file, (path) =>
+  const { structures } = resolveWorldStructures(testStructureCatalog, houses, file, (path) =>
     districtFiles.get(path),
   );
   return compileWithStdLook(unit, {

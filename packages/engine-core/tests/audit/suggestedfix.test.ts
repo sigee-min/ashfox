@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,12 +13,9 @@ import {
   type StructureGrid,
   type StructureProduct,
 } from '../../src';
-
 type StructureBakedMesh = StructureProduct['bakedMesh'];
 type StructureLightingField = StructureProduct['lighting'];
-
 const repoRoot = path.resolve(__dirname, '../../../..');
-
 const loadStdLibs = (
   dir = path.join(repoRoot, 'packages/library/std'),
   rel = '',
@@ -34,9 +32,7 @@ const loadStdLibs = (
   }
   return out;
 };
-
 const virtualLibs = loadStdLibs();
-
 const compileModel = (source: string, displace = false) => {
   const cfg =
     '{"format":"ashfox-workspace","version":1,"name":"suggested-fix-test","packages":[{"name":"suggested-fix-test","root":"assets/models","manifest":{"format":"ashfox-package","version":1,"dependencies":[],"entries":[{"name":"main","path":"main.ashfox"}],"modules":[]}}],"include":["assets/**/*.ashfox"],"ignore":[],"build":{"directory":"dist/build"},"exports":[]}';
@@ -316,7 +312,9 @@ const testWatertightSuggestedFixes = (): void => {
       density: 2,
       seed: 1,
       size: [w, h, d],
-      states,
+      get states() {
+        return states.map(cell);
+      },
       voxels: publishReadonly(voxels),
       customTags: new Array<string | null>(w * h * d).fill(null),
       customPlacements: [],

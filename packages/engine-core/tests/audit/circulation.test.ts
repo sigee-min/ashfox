@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
 import { analyzeEnclosure } from '../../src/audit/structure/enclosure';
@@ -72,7 +73,7 @@ const makeGrid = (rooms: readonly RoomFixture[], floors: readonly Floor[]): Stru
       'minecraft:stone',
       'minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]',
       'minecraft:oak_door[facing=north,half=upper,hinge=left,open=false]',
-    ],
+    ].map(cell),
     voxels: publishReadonly(voxels),
     customTags: new Array<string | null>(voxels.length).fill(null),
     customPlacements: [],
@@ -142,7 +143,7 @@ const testMixedReachability = (): void => {
   voxels[(4 * d + 2) * w + 2] = grid.states.length;
   const litGrid = {
     ...grid,
-    states: [...grid.states, 'minecraft:glowstone'],
+    states: [...grid.states, cell('glowstone')],
     voxels: publishReadonly(voxels),
   };
   assert.deepEqual(circulationGate(litGrid, 1), gate);
@@ -197,7 +198,7 @@ const withGridEdits = (
   for (const [x, y, z, state] of edits) voxels[(y * d + z) * w + x] = state;
   return {
     ...base,
-    states: [...base.states, ...EXTRA_STATES],
+    states: [...base.states, ...EXTRA_STATES.map(cell)],
     voxels: publishReadonly(voxels),
     ...overrides,
   };

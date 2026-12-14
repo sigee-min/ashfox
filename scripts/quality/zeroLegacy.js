@@ -182,8 +182,27 @@ const duplicateUtilityViolations = (repoRoot) => {
   return findings;
 };
 
+const blockViolations = (root) => {
+  const source = path.join(root, 'packages/engine-core/src');
+  if (!fs.existsSync(source)) return [];
+  const findings = [];
+  for (const item of fs.readdirSync(source, { recursive: true, encoding: 'utf8' })) {
+    const file = normalizePath(item);
+    if (!file.endsWith('.ts') || file.startsWith('export/')) continue;
+    const text = fs.readFileSync(path.join(source, file), 'utf8');
+    const allowed = ['model/exportFormat.ts', 'model/minecraftFormat.ts'].includes(file);
+    const count = text.match(/minecraft:/gu)?.length ?? 0;
+    if (
+      /\bSTRUCTURE_TO_ATLAS_TILE\b|startsWith\(['"]minecraft:/u.test(text) ||
+      (!allowed && count > (file === 'project/structure/block.ts' ? 1 : 0))
+    )
+      findings.push({ kind: 'block', file, message: 'Retired structure block literal or table' });
+  }
+  return findings;
+};
 /** Runs all zero-legacy checks against `repoRoot` and returns structured violations. */
 const zeroLegacyViolations = (repoRoot = DEFAULT_REPO_ROOT) => [
+  ...blockViolations(repoRoot),
   ...retiredFileViolations(repoRoot),
   ...retiredTokenViolations(repoRoot),
   ...duplicateUtilityViolations(repoRoot),

@@ -1,4 +1,4 @@
-import { testSurfaces } from './look';
+import { testStructureCatalog } from './look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -14,7 +14,7 @@ const relPosix = (_owner: string, spec: string): string => spec;
 
 export const compileOne = (src: string, file = 'test.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(testSurfaces, file, units, {}, relPosix);
+  return compileStructureUnits(testStructureCatalog, file, units, {}, relPosix);
 };
 
 export const makeBuildingSource = (

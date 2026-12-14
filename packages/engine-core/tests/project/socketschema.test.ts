@@ -1,6 +1,7 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateStructure } from '../../src/compiler/structure/eval';
-import { collectJigsawEntities } from '../../src/compiler/structure/ops/jigsaw';
+import { collectJigsawEntities } from '../../src/export/minecraft/jigsaw';
 import { StructureInputError, type StructureOp } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/project/structure/parse';
 
@@ -17,7 +18,9 @@ structure gate {
     file,
   );
 const evaluate = (unit: ReturnType<typeof parse>) =>
-  evaluateStructure(file, new Map([[file, unit]]), () => assert.fail('Unexpected import')).grid;
+  evaluateStructure(testStructureCatalog, file, new Map([[file, unit]]), () =>
+    assert.fail('Unexpected import'),
+  ).grid;
 
 type Schema = Extract<StructureOp, { op: 'anchor' }>['schema'];
 const joints = {

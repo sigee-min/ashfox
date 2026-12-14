@@ -1,3 +1,4 @@
+import { cell } from '../support/blocks';
 import { CARDINAL_FACINGS } from '../../src/project/structure/facings';
 import { transformJetty } from '../../src/compiler/structure/ops/frameOps';
 import {
@@ -11,7 +12,7 @@ import { parseBlockState } from '../../src/project/structure/state';
 import assert from 'node:assert/strict';
 import { StructureInputError } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/project/structure/parse';
-import { mirrorBlockState, rotateBlockState } from '../../src/project/structure/state';
+import { mirrorBlockState, rotateBlockState } from '../support/blocks';
 
 const FILE = 'palette.ashfox';
 const paletteSource = (entries: string): string => `ashfox 1
@@ -79,6 +80,6 @@ for (const state of [
 ]) {
   const props = parseBlockState(state).properties;
   assert.equal(readFacing(props), 'north');
-  assert.equal(buildPaletteMeta(['minecraft:air', state])[1]?.stairInfo?.facing, 'north');
+  assert.equal(buildPaletteMeta(['minecraft:air', state].map(cell))[1]?.stairInfo?.facing, 'north');
   assert.equal(rotateBlockState(mirrorBlockState(state, 'x'), 90), state);
 }

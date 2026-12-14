@@ -14,6 +14,42 @@ export const surface = {
   example:
     'ashfox 1 module example { export design Basalt : surface { tags = [rock, dark]; texture = textures.basalt; roughness = 0.9; metallic = 0; emissive = 0; height = 0.4; variants = 4; tiling = world; flags = { wet = true; snow = true; triplanar = true; }; } }',
   fields: {
+    finish: {
+      type: {
+        kind: 'enum',
+        values: [
+          'anodized_metal',
+          'architectural_concrete',
+          'brushed_metal',
+          'corrugated_steel',
+          'emissive_glass',
+          'glass',
+          'metal',
+          'plaster',
+          'polished_stone',
+          'stone',
+          'wood',
+        ],
+      },
+      optional: true,
+      doc: 'Structure tile finish.',
+    },
+    relief_pattern: {
+      type: { kind: 'enum', values: ['brick', 'none', 'plank', 'seam', 'tile'] },
+      optional: true,
+      doc: 'Structure tile relief_pattern.',
+    },
+    contact: {
+      type: { kind: 'enum', values: ['foliage', 'glass', 'metal', 'stone', 'wood'] },
+      optional: true,
+      doc: 'Structure tile contact.',
+    },
+    bark: {
+      type: { kind: 'bool' },
+      optional: true,
+      default: false,
+      doc: 'Let canopy shade pass through this trunk surface.',
+    },
     tiles: {
       type: { kind: 'list', of: tag, maxItems: 64 },
       optional: true,

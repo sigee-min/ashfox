@@ -1,7 +1,7 @@
 import { CUBE_FACE_FRAMES } from '../../../model/scene';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import type { BlockDescriptor, BlockRenderLayer } from '../tiles/blocks';
-import { tileSemantics } from '../tiles/tileSemantics';
+
 import type { StructureGrid, StructureOpeningMeta, StructureRoomMeta } from '../contract';
 import { CARDINALS, OPPOSITE, mapCardinals, nativeVoxelAt } from '../gridQuery';
 import { bx, MASK_D, MASK_U, MASK_UD, type LocalBoxSpec } from './subvoxelBox';
@@ -137,11 +137,8 @@ export const PERP_DIRS = mapCardinals((dir) => {
   return Object.freeze([negative, OPPOSITE[negative]] as const);
 });
 
-const isTimberWallTile = (t: string): boolean =>
-  tileSemantics(t).normal === 'plank' ||
-  t === 'plaster_white' ||
-  t === 'plaster_cream' ||
-  t === 'terracotta';
+const isTimberWallTile = ({ side: t, plank }: BlockDescriptor): boolean =>
+  plank || t === 'plaster_white' || t === 'plaster_cream' || t === 'terracotta';
 
 export const isChimneyBrickTile = (t: string): boolean =>
   t === 'bricks' || t === 'deepslate_tiles' || t === 'deepslate_bricks';
@@ -210,6 +207,6 @@ export const isTimberRoom = (
     [x1, z1],
   ].some(([px, pz]) => {
     const v = nativeVoxelAt(grid, px!, my, pz!);
-    return v > 0 && isTimberWallTile(descriptors[v]!.side);
+    return v > 0 && isTimberWallTile(descriptors[v]!);
   });
 };

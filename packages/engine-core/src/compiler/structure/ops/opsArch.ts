@@ -1,3 +1,4 @@
+import { AIR_STATE } from '../../../project/structure/block';
 import { transformFacing } from '../../../project/structure/facings';
 import type { IntVec3, StructureOp } from '../../../project/structure/contract';
 import type { StructureFloorMeta, StructureRoomMeta, StructureStairMeta } from '../contract';
@@ -178,10 +179,10 @@ const handleStairOp = (
     room,
     state.openings,
     (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),
-    (x, y, z) => ctx.putVoxel([x, y, z], 'minecraft:air', null, true),
+    (x, y, z) => ctx.putVoxel([x, y, z], AIR_STATE, null, true),
     (k, o, p) => {
       const resolved = ctx.resolvePalette(k, p, o);
-      if (!resolved.state.includes('[')) return resolved;
+
       return { ...resolved, state: transformBlockState(resolved.state, frame) };
     },
     (c, m) => ctx.fail(c, m),
@@ -217,7 +218,7 @@ const handleRoofOp = (ctx: StructureOpContext, op: Extract<StructureOp, { op: 'r
     state,
     (x, y, z, b, a) =>
       ctx.putVoxel(toW([x, y, z]), worldPlaced ? b : transformBlockState(b, frame), a),
-    (x, y, z) => ctx.putVoxel(toW([x, y, z]), 'minecraft:air', null),
+    (x, y, z) => ctx.putVoxel(toW([x, y, z]), AIR_STATE, null),
     (k, o, p) => ctx.resolvePalette(k, p ?? [0, 0, 0], o),
     (c, m) => ctx.fail(c, m),
     guard.access,
@@ -237,13 +238,14 @@ const handleFacadeOp = (
   const { state, ownerPath, frame } = ctx;
   state.stats.facadeCount += 1;
   runFacadeOp(
+    state.catalog.blocks,
     ownerPath,
     op,
     frame,
     state.rooms,
     state.openings,
     (x, y, z, s, a) => ctx.putVoxel([x, y, z], s, a),
-    (x, y, z) => ctx.putVoxel([x, y, z], 'minecraft:air', null),
+    (x, y, z) => ctx.putVoxel([x, y, z], AIR_STATE, null),
     (k, o, p) => ctx.resolvePalette(k, p, o),
     (c, m) => ctx.fail(c, m),
   );

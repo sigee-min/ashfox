@@ -1,4 +1,5 @@
-import { testSurfaces } from '../support/look';
+import { readPaletteState as asState } from '../../src/project/structure/block';
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -76,7 +77,7 @@ for (const name of STRUCTURES) {
     const src = wrapRoom(name, `${kind} room_lamp { on = center; drop = 0.75; }`);
     const unit = parseStructureSource(src, `${name}.ashfox`);
     const prod = compileStructureUnits(
-      testSurfaces,
+      testStructureCatalog,
       `${name}.ashfox`,
       new Map<string, StructureSourceUnit>([[`${name}.ashfox`, unit]]),
       {},
@@ -124,7 +125,7 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
 }`;
   const unit = parseStructureSource(src, `gothic_${drop}.ashfox`);
   const prod = compileStructureUnits(
-    testSurfaces,
+    testStructureCatalog,
     `gothic_${drop}.ashfox`,
     new Map<string, StructureSourceUnit>([[`gothic_${drop}.ashfox`, unit]]),
     {},
@@ -288,7 +289,12 @@ for (const style of DECK_ROOF_STYLES) {
     stair: 'minecraft:spruce_stairs',
     ridge: 'minecraft:stone',
   } as const;
-  const resolve = (state: string) => ({ state, assetAlias: null });
+  const resolve = (state: string) => ({
+    state: asState(state),
+    assetAlias: null,
+    definition: testStructureCatalog.blocks.get(state.replace('minecraft:', '').split('[')[0]!)
+      ?.value,
+  });
   const expected: IntVec3[] = [];
   deckEmitters[style](op, op.from, op.to, (x, y, z) => expected.push([x, y, z]), resolve, 'deck');
   const writes: IntVec3[] = [];

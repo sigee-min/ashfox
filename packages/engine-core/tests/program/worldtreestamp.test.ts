@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { treeSource, naturalSource } from '../support/stamps';
 import path from 'node:path';
@@ -33,7 +34,7 @@ import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
 import { loadTestTreeCatalog } from '../support/trees';
 import { ALL_TREE_IMPORTS, compileTestWorld } from '../support/world';
-import { testSurfaces, compileWithStdLook } from '../support/look';
+import { compileWithStdLook } from '../support/look';
 // 1. TreeSpeciesMeta asset registry: species ids resolve; the retired village aliases do not.
 for (const id of TREE_SPECIES_IDS) {
   const meta = TREE_SPECIES_META[id];
@@ -124,7 +125,7 @@ const files = new Map<string, string>();
 for (const [spec, source] of loadStdLibsCached()) files.set(`library/${spec}.ashfox`, source);
 const resolveImport = (line: string) =>
   resolveWorldStructures(
-    testSurfaces,
+    testStructureCatalog,
     parseWorldSource(
       `ashfox 1\nworld probe {\n  ${line}\n  terrain { size = 64u; chunk_size = 64u; }\n}\n`,
       ENTRY,

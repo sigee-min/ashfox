@@ -1,17 +1,26 @@
 import { compareText, crc32, encodeUtf8 } from '@ashfox/internal-contracts';
-import type { HooksDocument } from '../../../hooks/contract';
-import { type IntVec2 } from '../../../project/structure/contract';
+import type { HooksDocument } from '../../hooks/contract';
+import { type IntVec2 } from '../../project/structure/contract';
 import {
   formatBlockState,
   parseBlockState,
   type ParsedBlockState,
-} from '../../../project/structure/state';
-import type { StructureGrid } from '../contract';
-import { collectJigsawEntities, type JigsawBlockEntity } from '../ops/jigsaw';
-import { javaTreeBlockName } from '../tiles/treeBlocks';
+} from '../../project/structure/state';
+import type { StructureGrid } from '../../compiler/structure/contract';
+import { collectJigsawEntities, type JigsawBlockEntity } from './jigsaw';
+import { javaBlockState } from './block';
+import { readPaletteState } from '../../project/structure/block';
+import type { BlockCatalog } from '../../compiler/structure/tiles/catalog';
+import type { StructureProduct } from '../../compiler/structure/contract';
 
-import { TAG_END, TAG_INT, TAG_STRING, TAG_LIST, TAG_COMPOUND } from './nbtTags';
-export { decodeStructureNbt } from './nbtRead';
+import {
+  TAG_END,
+  TAG_INT,
+  TAG_STRING,
+  TAG_LIST,
+  TAG_COMPOUND,
+} from '../../compiler/structure/meta/nbtTags';
+export { decodeStructureNbt } from '../../compiler/structure/meta/nbtRead';
 const MAX_STRING_BYTES = 0xffff;
 
 class NbtWriter {
@@ -98,16 +107,14 @@ const wrapGzipStored = (raw: Uint8Array): Uint8Array => {
   return out;
 };
 
-const javaBlockState = (state: string): ParsedBlockState => {
-  const { name, properties } = parseBlockState(state);
-  return { name: javaTreeBlockName(name), properties };
+const targetState = (blocks: BlockCatalog, state: string): ParsedBlockState => {
+  return javaBlockState(blocks, readPaletteState(state));
 };
 
-const writePalette = (w: NbtWriter, states: readonly string[]): void => {
+const writePalette = (w: NbtWriter, states: readonly ParsedBlockState[]): void => {
   w.named(TAG_LIST, 'palette');
   w.listHeader(TAG_COMPOUND, states.length);
-  for (const state of states) {
-    const parsed = javaBlockState(state);
+  for (const parsed of states) {
     w.named(TAG_STRING, 'Name');
     w.str(parsed.name);
     const propKeys = Object.keys(parsed.properties).sort(compareText);
@@ -123,14 +130,14 @@ const writePalette = (w: NbtWriter, states: readonly string[]): void => {
   }
 };
 
-const writeJigsawCompound = (w: NbtWriter, nbt: JigsawBlockEntity): void => {
+const writeJigsawCompound = (blocks: BlockCatalog, w: NbtWriter, nbt: JigsawBlockEntity): void => {
   w.named(TAG_COMPOUND, 'nbt');
   const fields: readonly [string, string][] = [
     ['id', nbt.id],
     ['name', nbt.name],
     ['target', nbt.target],
     ['pool', nbt.pool],
-    ['final_state', formatBlockState(javaBlockState(nbt.finalState))],
+    ['final_state', formatBlockState(javaBlockState(blocks, nbt.finalState))],
     ['joint', nbt.joint],
   ];
   for (const [k, v] of fields) {
@@ -140,7 +147,7 @@ const writeJigsawCompound = (w: NbtWriter, nbt: JigsawBlockEntity): void => {
   w.byte(TAG_END);
 };
 
-type Override = string | JigsawBlockEntity;
+type Override = string | JigsawBlockEntity | { readonly stateString: string };
 
 const collectOverrides = (
   grid: StructureGrid,
@@ -160,7 +167,7 @@ const collectOverrides = (
     const y = Math.floor(anchor.position[1]);
     const z = Math.floor(anchor.position[2]);
     if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
-    overrides.set((y * d + z) * w + x, anchor.mcBlock);
+    overrides.set((y * d + z) * w + x, { stateString: anchor.mcBlock });
   }
   return overrides;
 };
@@ -178,7 +185,7 @@ const applyRoomNbtAdditions = (
     if (wx < 0 || wx >= w || wy < 0 || wy >= h || wz < 0 || wz >= d) continue;
     const index = (wy * d + wz) * w + wx;
     const v = grid.voxels[index]!;
-    if (v <= 0 || grid.states[v] === 'minecraft:air') {
+    if (v <= 0) {
       byIndex.set(index, cell.state);
     }
   }
@@ -215,6 +222,7 @@ const overrideState = (value: Override): string =>
   typeof value === 'string' ? value : value.stateString;
 
 const writeBlocks = (
+  blocks: BlockCatalog,
   w: NbtWriter,
   grid: StructureGrid,
   overrides: ReadonlyMap<number, Override>,
@@ -240,22 +248,31 @@ const writeBlocks = (
     w.int(row % depth);
     w.named(TAG_INT, 'state');
     w.int(state);
-    if (typeof override === 'object') writeJigsawCompound(w, override);
+    if (typeof override === 'object' && 'joint' in override)
+      writeJigsawCompound(blocks, w, override);
     w.byte(TAG_END);
     count += 1;
   }
   return count;
 };
 
-export const encodeStructureNbt = (grid: StructureGrid, hooks?: HooksDocument): Uint8Array => {
+export const encodeStructureNbt = (
+  blocks: BlockCatalog,
+  grid: StructureGrid,
+  hooks?: HooksDocument,
+): Uint8Array => {
   const [wDim, hDim, dDim] = grid.size;
   const overrides = collectOverrides(grid, hooks);
-  const states = [...grid.states];
-  const indices = new Map(states.map((state, i) => [state, i]));
+  const states = grid.states.map((state) => javaBlockState(blocks, state));
+  const indices = new Map(states.map((state, i) => [formatBlockState(state), i]));
   // The palette precedes blocks on the wire. Visit only overrides in voxel order.
   for (const i of [...overrides.keys()].sort((a, b) => a - b)) {
-    const state = overrideState(overrides.get(i)!);
-    if (!indices.has(state)) indices.set(state, states.push(state) - 1);
+    const override = overrides.get(i)!;
+    const state = overrideState(override);
+    if (indices.has(state)) continue;
+    const target =
+      typeof override === 'string' ? targetState(blocks, state) : parseBlockState(state);
+    indices.set(state, states.push(target) - 1);
   }
   const w = new NbtWriter();
   w.named(TAG_COMPOUND, '');
@@ -268,9 +285,12 @@ export const encodeStructureNbt = (grid: StructureGrid, hooks?: HooksDocument): 
   w.int(dDim);
   writePalette(w, states);
   w.named(TAG_LIST, 'blocks');
-  w.compoundList(() => writeBlocks(w, grid, overrides, indices));
+  w.compoundList(() => writeBlocks(blocks, w, grid, overrides, indices));
   w.named(TAG_LIST, 'entities');
   w.listHeader(TAG_END, 0);
   w.byte(TAG_END);
   return wrapGzipStored(w.bytes());
 };
+
+export const exportStructureNbt = ({ blocks, grid, gridHooks }: StructureProduct): Uint8Array =>
+  encodeStructureNbt(blocks, grid, gridHooks);
