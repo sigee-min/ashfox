@@ -17,8 +17,11 @@ export const axisOffsets = (grid: ColumnGrid, n: number, center: number, sign: n
   return [...columns.values()];
 };
 
-export const deckBounds = (grid: ColumnGrid, plan: ResolvedBridgePlan) => {
-  const { step } = worldLod0ColumnGrid(grid);
+export const deckGrid = (grid: ColumnGrid) =>
+  ({ grid, step: worldLod0ColumnGrid(grid).step }) as const;
+export type DeckGrid = ReturnType<typeof deckGrid>;
+
+export const deckBounds = ({ grid, step }: DeckGrid, plan: ResolvedBridgePlan) => {
   const [dx, dz] = plan.direction;
   const extent = (center: number, sign: number, count: number) => {
     const cell = (i: number) => columnAddress(grid, center + sign * axisOffset(count, i), step);
@@ -37,17 +40,18 @@ export const indexAuthoredCrossings = (
   grid: ColumnGrid,
   authored: readonly ResolvedBridgePlan[],
 ) => {
+  const columns = deckGrid(grid);
   const bins = new WorldBoundsIndex<{
     readonly horizontal: boolean;
     readonly bounds: ReturnType<typeof deckBounds>;
   }>();
   for (const deck of authored) {
-    const bounds = deckBounds(grid, deck);
+    const bounds = deckBounds(columns, deck);
     bins.add(bounds, { horizontal: Boolean(deck.direction[0]), bounds });
   }
   return (plan: ResolvedBridgePlan) => {
     if (!authored.length) return false;
-    const a = deckBounds(grid, plan);
+    const a = deckBounds(columns, plan);
     const alongX = Boolean(plan.direction[0]);
     return bins.some(a, ({ horizontal, bounds: b }) => {
       if (alongX === horizontal) return false;
@@ -61,13 +65,14 @@ export const indexAuthoredCrossings = (
 /** At a bend, shorten the generated approach in even increments. For an odd
  * overlap, trim one cell at the far bank to avoid a gap at the crossing. */
 export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) => {
+  const columns = deckGrid(grid);
   const reserved = new WorldBoundsIndex<ResolvedBridgePlan>();
-  for (const p of plans) if (!p.auto) reserved.add(deckBounds(grid, p), p);
+  for (const p of plans) if (!p.auto) reserved.add(deckBounds(columns, p), p);
   for (const [index, plan] of plans.entries()) {
     if (!plan.auto) continue;
     const [dx, dz] = plan.direction;
     const fits = (candidate: ResolvedBridgePlan) => {
-      const a = deckBounds(grid, candidate);
+      const a = deckBounds(columns, candidate);
       return !reserved.some(a, () => true);
     };
     if (!fits(plan)) {
@@ -86,6 +91,6 @@ export const fitBridgeBends = (grid: ColumnGrid, plans: ResolvedBridgePlan[]) =>
       }
     }
     // Leave an unresolved conflict visible to final placement validation.
-    reserved.add(deckBounds(grid, plans[index]!), plans[index]!);
+    reserved.add(deckBounds(columns, plans[index]!), plans[index]!);
   }
 };

@@ -1,3 +1,4 @@
+import { yardLandUse } from '../support/dressing';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -104,12 +105,7 @@ const makeContext = (village: PlannedVillage, refuseContents: boolean): Dressing
     env,
     lanes: [],
     roads: [],
-    landUse: {
-      gridSize: GRID_SIZE,
-      size: SIZE,
-      cellSize: CELL_SIZE,
-      cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
-    },
+    landUse: yardLandUse(env),
     ...createDressingClearance(village, [], dressingRoads(env, []), protectedBoxes),
     resolver: new PlacementResolver(env),
     masks: [],

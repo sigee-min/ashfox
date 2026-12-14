@@ -1,9 +1,10 @@
+import { fullLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { decodePngBytesRgba } from '../../src';
 import type { WorldProduct } from '../../src/compiler/world/contract';
 import { isPointInPlacement } from '../../src/compiler/world/footprint';
-import { isFloraHardExcludedLandUse, landUseAt } from '../../src/compiler/world/landUse';
+import { isFloraHardExcludedLandUse } from '../../src/compiler/world/landUse';
 import {
   buildWorldGltfBundle,
   type WorldGltfBundle,
@@ -286,6 +287,7 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
     const fUv = fMesh.uvs;
     const fUv1 = fMesh.uv1;
     const stepM = worldLod0ColumnGrid(hf).step;
+    const landUse = fullLandUse(product.landUse);
     const cellQuadCounts = new Map<string, number>();
     for (let i = 0; i < fPos.length / 3; i += 4) {
       const cx = (fPos[i * 3]! + fPos[(i + 1) * 3]! + fPos[(i + 2) * 3]! + fPos[(i + 3) * 3]!) / 4;
@@ -331,15 +333,13 @@ const verifyFloraAndAo = (product: WorldProduct, bundle: WorldGltfBundle): void 
       const [nx, ny, nz] = [fNrm[i * 3]!, fNrm[i * 3 + 1]!, fNrm[i * 3 + 2]!];
       assert.ok(Math.abs(Math.hypot(nx, ny, nz) - 1) < 0.015, 'flora normal unit length');
       assert.ok(ny >= 0.96, `flora normal upward-biased spherical (got ny=${ny})`);
-      if (product.landUse) {
-        const lu = landUseAt(product.landUse, wx, wz);
-        assert.equal(
-          isFloraHardExcludedLandUse(lu),
-          false,
-          `flora inside hard-excluded zone (${lu}) at (${wx}, ${wz})`,
-        );
-        if (lu === 'village_yard') yardFloraCount += 1;
-      }
+      const lu = landUse.sample(wx, wz);
+      assert.equal(
+        isFloraHardExcludedLandUse(lu),
+        false,
+        `flora inside hard-excluded zone (${lu}) at (${wx}, ${wz})`,
+      );
+      if (lu === 'village_yard') yardFloraCount += 1;
       const cx = lodColumnCentre(hf, wx, stepM);
       const cz = lodColumnCentre(hf, wz, stepM);
       const gIdx = columnGridIndex(hf, cx, cz);

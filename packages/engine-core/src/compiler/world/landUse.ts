@@ -1,3 +1,4 @@
+import { croppedLandUse, type LandUseView } from './landUseView';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type {
   WorldCompiledLane,
@@ -54,30 +55,6 @@ export const isVillageOrBuildingLandUse = (lu: WorldLandUse): boolean =>
 /** Hard flora-exclusion zones: buildings, door approaches, paved roads, plazas, and water. */
 export const isFloraHardExcludedLandUse = (lu: WorldLandUse): boolean =>
   lu === 'building_footprint' || lu === 'village_road' || lu === 'village_plaza' || lu === 'water';
-
-export interface LandUseWindow extends Omit<WorldLandUseMask, 'gridSize'> {
-  readonly x0: number;
-  readonly z0: number;
-  readonly width: number;
-}
-
-export const landUseAt = (
-  mask: WorldLandUseMask | LandUseWindow,
-  wx: number,
-  wz: number,
-): WorldLandUse => {
-  const half = mask.size * 0.5;
-  const x = Math.round((wx + half) / mask.cellSize);
-  const z = Math.round((wz + half) / mask.cellSize);
-  if ('width' in mask) {
-    const col = x - mask.x0;
-    if (col < 0 || col >= mask.width) return 'wild';
-    return WORLD_LAND_USE_KINDS[mask.cells[(z - mask.z0) * mask.width + col] ?? 0] ?? 'wild';
-  }
-  const gx = Math.max(0, Math.min(mask.gridSize - 1, x));
-  const gz = Math.max(0, Math.min(mask.gridSize - 1, z));
-  return WORLD_LAND_USE_KINDS[mask.cells[gz * mask.gridSize + gx] ?? 0] ?? 'wild';
-};
 
 interface LandUseBuildInputs {
   readonly gridSize: number;
@@ -461,11 +438,11 @@ export const gridBoundsRange = (
   ];
 };
 
-export const buildLandUseWindow = (
+const rasterizeLandUse = (
   inp: LandUseBuildInputs,
   bounds: WorldXzBounds | undefined,
   query: (region: WorldXzBounds) => readonly WorldCompiledSettlement[],
-): LandUseWindow => {
+) => {
   const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp, bounds);
   const { size, cellSize } = inp;
   if (bounds && !boundsOverlap(bounds, radiusBounds(0, 0, size / 2)))
@@ -488,9 +465,15 @@ export const buildLandUseWindow = (
   return { x0: gx0, z0: gz0, width, size, cellSize, cells };
 };
 
+export const buildLandUseWindow = (
+  inp: LandUseBuildInputs,
+  bounds: WorldXzBounds,
+  query: (region: WorldXzBounds) => readonly WorldCompiledSettlement[],
+): LandUseView => croppedLandUse(rasterizeLandUse(inp, bounds, query));
+
 export const buildWorldLandUseMask = (
   inp: LandUseBuildInputs & { readonly settlements: readonly WorldCompiledSettlement[] },
 ): WorldLandUseMask => {
-  const { cells } = buildLandUseWindow(inp, undefined, () => inp.settlements);
+  const { cells } = rasterizeLandUse(inp, undefined, () => inp.settlements);
   return { gridSize: inp.gridSize, size: inp.size, cellSize: inp.cellSize, cells };
 };

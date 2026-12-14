@@ -47,7 +47,7 @@ const n = 65,
 const at = (x: number, z: number) => (z + 32) * n + x + 32;
 const context = (): RoadCompileCtx => ({
   source,
-  bridges: indexRoadBridges(source),
+  bridges: indexRoadBridges(source, n),
   regions: new Map(),
   settlements: new Map(),
   buildings: new Uint8Array(count),

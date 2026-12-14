@@ -1,10 +1,6 @@
-import type {
-  WorldBiomeId,
-  WorldLandUse,
-  WorldLandUseMask,
-  WorldProduct,
-} from '../../../../compiler/world/contract';
-import { isFloraHardExcludedLandUse, landUseAt } from '../../../../compiler/world/landUse';
+import type { LandUseView } from '../../../../compiler/world/landUseView';
+import type { WorldBiomeId, WorldLandUse, WorldProduct } from '../../../../compiler/world/contract';
+import { isFloraHardExcludedLandUse } from '../../../../compiler/world/landUse';
 import { worldBlockHash } from '../../../../compiler/world/worldBlockHash';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { getChunkTreeCentersIndexed } from './worldTreeIndex';
@@ -299,18 +295,18 @@ export const isUnderCanopyShade = (
 ): boolean => trees.some(([tx, tz]) => (wx - tx) ** 2 + (wz - tz) ** 2 <= 30.25);
 
 export const allowedFloraLandUse = (
-  landUse: WorldLandUseMask,
+  landUse: LandUseView,
   wx: number,
   wz: number,
   stepM: number,
 ): WorldLandUse | null => {
-  const center = landUseAt(landUse, wx, wz);
+  const center = landUse.sample(wx, wz);
   if (isFloraHardExcludedLandUse(center)) return null;
   const r = 0.45 * stepM;
   for (let oz = -1; oz <= 1; oz += 1) {
     for (let ox = -1; ox <= 1; ox += 1) {
       if (ox === 0 && oz === 0) continue;
-      if (isFloraHardExcludedLandUse(landUseAt(landUse, wx + ox * r, wz + oz * r))) return null;
+      if (isFloraHardExcludedLandUse(landUse.sample(wx + ox * r, wz + oz * r))) return null;
     }
   }
   return center;

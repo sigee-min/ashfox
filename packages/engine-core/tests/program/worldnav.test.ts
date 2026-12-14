@@ -28,7 +28,7 @@ import { WORLD_GRID_MAX_SAMPLES } from '../../src/project/world/limits';
 import { findWorldPath } from '../support/navpath';
 import { compileTestWorld } from '../support/world';
 
-const strait = (bridge: string): WorldProduct =>
+const strait = (bridge: string, endpoints = 'from = (-24, 0); to = (24, 0)'): WorldProduct =>
   compileTestWorld(
     parseWorldSource(
       `ashfox 1
@@ -36,7 +36,7 @@ world strait_nav {
   terrain { size = 64u; chunk_size = 32u; sea_level = 0; ocean_floor = -12; seed = 3; hydrology { rivers = 0; lakes = false; } }
   region west_shore { landform = continent; at = (-30, 0); radius = 20; elevation = 10; climate = temperate; blend = 4; }
   region east_shore { landform = continent; at = (30, 0); radius = 20; elevation = 10; climate = temperate; blend = 4; }
-  road strait_road { from = (-24, 0); to = (24, 0); width = 4; max_slope = 0.5; surface = stone; }
+  road strait_road { ${endpoints}; width = 4; max_slope = 0.5; surface = stone; }
   ${bridge}
   landmark shore_cairn { kind = monolith; at = (-26, 6); elevation = 4; }
   landmark drowned_bell { kind = monolith; at = (0, 24); elevation = 4; }
@@ -49,6 +49,26 @@ world strait_nav {
 const UNBRIDGED = strait('');
 const BRIDGED = strait(
   'bridge strait_span { on = strait_road; at = (-3.2, 8.5); span = 30; width = 8; style = arch; }',
+);
+
+// Parent 7cfbaa17f, including every kit column and the four emitted navigation tiles.
+const checkParent = (world: WorldProduct, expected: string) => {
+  const hash = createHash('sha256')
+    .update(JSON.stringify(world.roads))
+    .update(world.landUse.cells)
+    .update(JSON.stringify(world.bridges.map((b) => b.kit)));
+  for (const z of [-32, 0])
+    for (const x of [-32, 0]) hash.update(encodeChunkNavBin(world, x, z).bytes);
+  assert.equal(hash.digest('hex'), expected);
+};
+checkParent(UNBRIDGED, '975aab5461c9767404a69a150a426284760028b7e0ab40ec06533f08751e8019');
+checkParent(BRIDGED, 'c0cf7a87baf38fa6440d0873f98eaafce67996577916caee610dee9beebc0fb7');
+checkParent(
+  strait(
+    'bridge ford { on = strait_road; at = (1, -4); span = 25; width = 5; style = arch; }',
+    'from = (-25, -9); to = (25, 6)',
+  ),
+  '3e18c1eca86a6692d93d6914d928758255e99fb0584e6691fbbed4aed2ab937d',
 );
 
 const gate = (prod: WorldProduct, id: string) =>
@@ -244,7 +264,7 @@ world grade_scratch {
 
   const makeContext = (): RoadCompileCtx => ({
     source,
-    bridges: indexRoadBridges(source),
+    bridges: indexRoadBridges(source, gridSize),
     regions: new Map(),
     settlements: new Map(),
     buildings: new Uint8Array(count),

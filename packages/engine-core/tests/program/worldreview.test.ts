@@ -1,8 +1,9 @@
+import { fullLandUse } from '../../src/compiler/world/landUseView';
 import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { compileStructureUnits, parseStructureSource } from '../../src';
-import { buildWorldLandUseMask, landUseAt } from '../../src/compiler/world/landUse';
+import { buildWorldLandUseMask } from '../../src/compiler/world/landUse';
 import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
 import { createVillageWalk } from '../../src/compiler/world/village/walkGrid';
 import { parseWorldSource } from '../../src/project/world';
@@ -130,7 +131,10 @@ try {
   });
   assert.ok(watch.mock.callCount() > 0, 'settlement geometry was indexed');
   assert.equal(mask.cells.length, world.heightfield.gridSize ** 2);
-  assert.equal(landUseAt(mask, placement.position[0], placement.position[2]), 'building_footprint');
+  assert.equal(
+    fullLandUse(mask).sample(placement.position[0], placement.position[2]),
+    'building_footprint',
+  );
 } finally {
   watch.mock.restore();
 }

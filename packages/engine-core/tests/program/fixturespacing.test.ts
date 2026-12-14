@@ -1,3 +1,4 @@
+import { yardLandUse } from '../support/dressing';
 import { PlacementResolver } from '../../src/compiler/world/placement';
 import assert from 'node:assert/strict';
 import type {
@@ -126,12 +127,7 @@ const makeCtx = (streetGraph: Partial<PlannedVillage['streetGraph']> = {}): Dres
     env,
     lanes: [],
     roads: [],
-    landUse: {
-      gridSize: GRID_SIZE,
-      size: SIZE,
-      cellSize: CELL_SIZE,
-      cells: new Uint8Array(GRID_SIZE * GRID_SIZE).fill(1),
-    },
+    landUse: yardLandUse(env),
     ...createDressingClearance(village, [], dressingRoads(env, []), []),
     resolver: new PlacementResolver(env),
     masks: [],

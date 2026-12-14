@@ -1,3 +1,4 @@
+import { fullLandUse, croppedLandUse } from '../../src/compiler/world/landUseView';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type {
@@ -13,7 +14,6 @@ import {
   buildWorldLandUseMask,
   buildLandUseWindow,
   settlementAabb,
-  landUseAt,
   hitsSettlementFootprint,
 } from '../../src/compiler/world/landUse';
 
@@ -187,10 +187,47 @@ const expectedCodes: Readonly<Record<WorldLandUse, number>> = {
   building_footprint: 4,
   water: 5,
 };
+// Half ties round toward the higher grid index, even on the negative side of the world.
+const square = {
+  gridSize: 3,
+  size: 4,
+  cellSize: 2,
+  width: 1,
+  cells: Uint8Array.of(1, 2, 3, 4, 5, 1, 2, 3, 4),
+};
+const clamped = fullLandUse(square);
+assert.equal(clamped.sample(-1.001, -2), 'village_yard');
+assert.equal(clamped.sample(-1, -2), 'village_plaza');
+assert.equal(clamped.sample(-1, -1), 'water');
+assert.equal(clamped.sample(-50, -50), 'village_yard');
+assert.equal(clamped.sample(50, -50), 'village_road');
+assert.equal(clamped.sample(-50, 50), 'village_plaza');
+assert.equal(clamped.sample(50, 50), 'building_footprint');
+const crop = croppedLandUse({
+  size: 8,
+  cellSize: 2,
+  x0: 1,
+  z0: 2,
+  width: 2,
+  cells: Uint8Array.of(1, 2, 3),
+});
+assert.equal(crop.sample(-3, -1), 'village_yard');
+assert.equal(crop.sample(-1, 0), 'village_plaza');
+assert.equal(crop.sample(-2, 1), 'village_road');
+assert.equal(crop.sample(0, 2), 'wild', 'missing last cell');
+for (const [x, z] of [
+  [-3.01, 2],
+  [1, 0],
+  [-2, -1.01],
+  [-2, 3],
+] as const)
+  assert.equal(crop.sample(x, z), 'wild');
+
 const full = buildWorldLandUseMask(inputs);
+const fullView = fullLandUse(full);
 for (const [x, z, expected] of cases) {
   assert.equal(full.cells[cellAt(x, z)], expectedCodes[expected], `mask code for ${expected}`);
-  assert.equal(landUseAt(full, x, z), expected, `land use at (${x}, ${z})`);
+  assert.equal(fullView.sample(x, z), expected, `land use at (${x}, ${z})`);
 }
 assert.equal(
   createHash('sha256').update(full.cells).digest('hex'),
@@ -214,7 +251,7 @@ try {
   for (let z = -128; z <= 128; z++) {
     for (let x = -128; x <= 128; x++) {
       const active = x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
-      assert.equal(landUseAt(regional, x, z), active ? landUseAt(full, x, z) : 'wild');
+      assert.equal(regional.sample(x, z), active ? fullView.sample(x, z) : 'wild');
     }
   }
   assert.ok(checks < 1000, `expected local distance checks, got ${checks}`);
@@ -269,14 +306,14 @@ for (const [x, z] of [
   [-128, 125],
   [-128, 129],
 ] as const)
-  assert.equal(landUseAt(clipped, x, z), 'wild');
-assert.equal(landUseAt(clipped, -128, 128), 'village_yard');
+  assert.equal(clipped.sample(x, z), 'wild');
+assert.equal(clipped.sample(-128, 128), 'village_yard');
 
 const outside = buildLandUseWindow(inputs, { minX: 130, maxX: 140, minZ: 5, maxZ: 12 }, () =>
   assert.fail('disjoint window queried geometry'),
 );
 assert.equal(outside.cells.length, 0);
-assert.equal(landUseAt(outside, 128, 6), 'wild');
+assert.equal(outside.sample(128, 6), 'wild');
 
 const ctx = makeCtx();
 reads = 0;
@@ -307,7 +344,7 @@ for (const [x, z, expected] of cases) {
   const window = buildLandUseWindow(inputs, { minX: x, maxX: x, minZ: z, maxZ: z }, (region) =>
     overlapping(region, town),
   );
-  assert.equal(landUseAt(window, x, z), expected);
+  assert.equal(window.sample(x, z), expected);
 }
 
 const parcel = (id: string, width: number): WorldCompiledParcel => ({

@@ -1,7 +1,6 @@
 import type {
   WorldCompiledLane,
   WorldCompiledRoad,
-  WorldLandUseMask,
   WorldVillageExclusionMask,
   WorldVillageProp,
 } from '../contract';
@@ -14,7 +13,7 @@ import {
   placementWorldPoint,
   type PlacementBox,
 } from '../footprint';
-import { landUseAt, type LandUseWindow } from '../landUse';
+import type { LandUseView } from '../landUseView';
 import { blockCentre } from '../columnGrid';
 import { columnLevel, type PlacementResolver } from '../placement';
 import { groundGeometry, mountOffset, reserveFixture } from '../placementFacts';
@@ -71,7 +70,7 @@ export interface DressingCtx {
   readonly env: VillageTerrainEnv;
   readonly lanes: readonly WorldCompiledLane[];
   readonly roads: readonly WorldCompiledRoad[];
-  readonly landUse: WorldLandUseMask | LandUseWindow;
+  readonly landUse: LandUseView;
   readonly clearance: ReturnType<typeof createDressingClearance>['clearance'];
   readonly props: readonly WorldVillageProp[];
   readonly masks: WorldVillageExclusionMask[];
@@ -158,7 +157,7 @@ const isCellSuitable = (
 ): boolean => {
   if (isCellWet(ctx.env, cell.idx)) return false;
   if (Math.abs(Math.round(ctx.env.heights[cell.idx]!) - levelY) > MAX_PROP_STEP_M) return false;
-  const use = landUseAt(ctx.landUse, cell.cx, cell.cz);
+  const use = ctx.landUse.sample(cell.cx, cell.cz);
   if (use === 'water' || use === 'wild') return false;
   if (zone === 'center') return true;
   if (checkUrban && isUrbanRoadwayCell(ctx.env, cell.idx)) return false;
