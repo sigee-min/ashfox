@@ -6,7 +6,16 @@ import { exists, walk } from './fs.mjs';
 import { DOMAINS } from '../../src/studio/state.js';
 const { ASSET_CATALOG } = landingCatalog;
 
-const VALID_STD_DOMAINS = new Set(['core', 'model', 'structure', 'vfx', 'sprite', 'sound']);
+const VALID_STD_DOMAINS = new Set([
+  'asset',
+  'core',
+  'model',
+  'sound',
+  'sprite',
+  'structure',
+  'vfx',
+  'world',
+]);
 const VERSION_QUERY_PATTERN = /\?v=[a-f0-9]{12}$/;
 
 const verifyCatalogHref = async (outputRoot, failures, href, label, requireVersion = true) => {
@@ -57,7 +66,7 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
   }
 };
 
-const checkStdlibEntry = (item, stdSpecifiers, catalogIds, failures) => {
+export const checkStdlibEntry = (item, stdSpecifiers, catalogIds, failures) => {
   if (!VALID_STD_DOMAINS.has(item.domain)) {
     failures.push(`Invalid stdlib domain ${item.domain} for ${item.specifier}`);
   }
