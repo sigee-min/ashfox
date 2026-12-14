@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { AshfoxCrowdHandle } from './types';
+import type { AshfoxWorldHandle } from './worldTypes';
 import { SCATTER_WET_PROBE_Y } from '../../spec/wetness';
 
 /** Samples sky-exposure in `[0, 1]` at world position `(x, y, z)` (`0` sheltered, `1` open sky). */
@@ -13,7 +15,6 @@ const ENTITY_EXPOSURE_REFS = new WeakMap<THREE.Object3D, AshfoxEntityWetExposure
 const SCRATCH_MAT = new THREE.Matrix4();
 const SCRATCH_POS = new THREE.Vector3();
 const SCRATCH_SCALE = new THREE.Vector3();
-const SCRATCH_QUAT = new THREE.Quaternion();
 const wetByMatrix = new WeakMap<THREE.InstancedBufferAttribute, THREE.InstancedBufferAttribute>();
 
 /** Ensures an `InstancedMesh` owns its per-instance `aAshfoxWetExposure` attribute before compile. */
@@ -120,31 +121,150 @@ export function prepareDynamicEntityWetExposure(root: THREE.Object3D): AshfoxEnt
   return ref;
 }
 
+function sampleWetInstances(inst: THREE.InstancedMesh, query: WorldWetExposureQuery): void {
+  const attr = ensureInstancedWetExposureAttr(inst);
+  const arr = attr.array as Float32Array;
+  let changed = false;
+  for (let i = 0; i < inst.count; i++) {
+    inst.getMatrixAt(i, SCRATCH_MAT);
+    SCRATCH_SCALE.setFromMatrixScale(SCRATCH_MAT);
+    if (SCRATCH_SCALE.x <= 1e-4 && SCRATCH_SCALE.y <= 1e-4 && SCRATCH_SCALE.z <= 1e-4) continue;
+    SCRATCH_POS.setFromMatrixPosition(SCRATCH_MAT).applyMatrix4(inst.matrixWorld);
+    const next = query(SCRATCH_POS.x, SCRATCH_POS.y + 0.9, SCRATCH_POS.z);
+    if (Math.abs(arr[i]! - next) > 1e-3) {
+      arr[i] = next;
+      changed = true;
+    }
+  }
+  if (changed) attr.needsUpdate = true;
+}
+
 /** Updates per-instance roof occlusion on dynamic instanced entities (BAT NPCs, animals, vehicles). */
 export function syncDynamicLifeWetExposure(
   root: THREE.Object3D,
   query: WorldWetExposureQuery,
 ): void {
   root.updateWorldMatrix(true, true);
-  root.traverse((obj) => {
+  root.traverseVisible((obj) => {
     const inst = obj as THREE.InstancedMesh;
-    if (!inst.isInstancedMesh || !inst.visible || !inst.geometry) return;
-    const attr = ensureInstancedWetExposureAttr(inst);
-    const arr = attr.array as Float32Array;
-    let changed = false;
-    for (let i = 0; i < inst.count; i += 1) {
-      inst.getMatrixAt(i, SCRATCH_MAT);
-      SCRATCH_MAT.decompose(SCRATCH_POS, SCRATCH_QUAT, SCRATCH_SCALE);
-      if (SCRATCH_SCALE.x <= 1e-4 && SCRATCH_SCALE.y <= 1e-4 && SCRATCH_SCALE.z <= 1e-4) continue;
-      SCRATCH_POS.applyMatrix4(inst.matrixWorld);
-      const next = query(SCRATCH_POS.x, SCRATCH_POS.y + 0.9, SCRATCH_POS.z);
-      if (Math.abs(arr[i]! - next) > 1e-3) {
-        arr[i] = next;
-        changed = true;
-      }
-    }
-    if (changed) attr.needsUpdate = true;
+    if (!inst.isInstancedMesh || !inst.geometry) return;
+    sampleWetInstances(inst, query);
   });
+}
+
+interface WetWorld {
+  readonly root: THREE.Object3D;
+  revision: number;
+}
+
+const wetWorlds = new WeakMap<WorldWetExposureQuery, WetWorld>();
+
+// Roof boxes are immutable manifest data. Streaming changes the cave sidecars
+// when a chunk joins or leaves the world. Moving the world moves both layers.
+export function trackWetWorld(world: AshfoxWorldHandle): () => void {
+  const { root, queryWetExposureAt } = world;
+  const state = { root, revision: 0 };
+  wetWorlds.set(queryWetExposureAt, state);
+  const invalidate = () => state.revision++;
+  root.addEventListener('childadded', invalidate);
+  root.addEventListener('childremoved', invalidate);
+  return () => {
+    root.removeEventListener('childadded', invalidate);
+    root.removeEventListener('childremoved', invalidate);
+    wetWorlds.delete(queryWetExposureAt);
+  };
+}
+
+interface WetCrowdSource {
+  readonly parts: THREE.InstancedMesh[];
+  readonly transform: THREE.Matrix4;
+  count: number;
+  revision: number;
+}
+
+interface WetCrowd {
+  readonly sources: WetCrowdSource[];
+  readonly worldTransform: THREE.Matrix4;
+  world: WetWorld | undefined;
+  roofRevision: number;
+  revision: number;
+}
+
+const wetCrowds = new WeakMap<THREE.Object3D, WetCrowd>();
+
+const sampledVersions = new WeakMap<THREE.InstancedBufferAttribute, number>();
+
+// A world tick can sample setter writes before the runtime uploads them.
+// Carry that sample forward only if no direct mesh update intervened.
+export function commitCrowdMatrix(matrix: THREE.InstancedBufferAttribute): void {
+  const sampled = sampledVersions.get(matrix) === matrix.version;
+  matrix.needsUpdate = true;
+  if (sampled) sampledVersions.set(matrix, matrix.version);
+}
+
+// Runtime setter revisions include uncommitted writes during a world-only tick.
+export function trackWetCrowd(crowd: AshfoxCrowdHandle) {
+  const sources = new Map<THREE.InstancedBufferAttribute, WetCrowdSource>();
+  for (const mesh of crowd.meshes) {
+    let source = sources.get(mesh.instanceMatrix);
+    if (!source) {
+      source = { parts: [], transform: new THREE.Matrix4(), count: -1, revision: -1 };
+      sources.set(mesh.instanceMatrix, source);
+    }
+    source.parts.push(mesh);
+  }
+  const state: WetCrowd = {
+    sources: [...sources.values()],
+    worldTransform: new THREE.Matrix4(),
+    world: undefined,
+    roofRevision: -1,
+    revision: 0,
+  };
+  wetCrowds.set(crowd.root, state);
+  return {
+    invalidate: () => state.revision++,
+    dispose: () => {
+      wetCrowds.delete(crowd.root);
+      state.sources.length = 0;
+      state.world = undefined;
+    },
+  };
+}
+
+function syncWetCrowd(crowd: WetCrowd, query: WorldWetExposureQuery): void {
+  const world = wetWorlds.get(query);
+  world?.root.updateWorldMatrix(true, false);
+  // Host-provided queries have no revision contract and must be resampled.
+  if (
+    !world ||
+    crowd.world !== world ||
+    crowd.roofRevision !== world.revision ||
+    !crowd.worldTransform.equals(world.root.matrixWorld)
+  ) {
+    crowd.revision++;
+    crowd.world = world;
+    if (world) {
+      crowd.worldTransform.copy(world.root.matrixWorld);
+      crowd.roofRevision = world.revision;
+    }
+  }
+  for (const source of crowd.sources) {
+    const part = source.parts.find((mesh) => mesh.visible);
+    if (!part) continue;
+    part.updateWorldMatrix(false, false);
+    if (
+      source.count === part.count &&
+      source.revision === crowd.revision &&
+      sampledVersions.get(part.instanceMatrix) === part.instanceMatrix.version &&
+      source.transform.equals(part.matrixWorld)
+    )
+      continue;
+    sampleWetInstances(part, query);
+    sampledVersions.set(part.instanceMatrix, part.instanceMatrix.version);
+    source.transform.copy(part.matrixWorld);
+    source.count = part.count;
+    source.revision = crowd.revision;
+  }
 }
 
 /**
@@ -173,10 +293,20 @@ export function syncDynamicEntityWetExposure(
   root: THREE.Object3D,
   query: WorldWetExposureQuery,
 ): number {
-  root.updateWorldMatrix(true, false);
+  const crowd = wetCrowds.get(root);
+  if (crowd) {
+    for (let node: THREE.Object3D | null = root; node; node = node.parent) {
+      if (!node.visible) return getEntityWetExposureRef(root).value;
+    }
+  }
   root.getWorldPosition(SCRATCH_POS);
   const exp = query(SCRATCH_POS.x, SCRATCH_POS.y + 0.9, SCRATCH_POS.z);
   const clamped = Math.min(1, Math.max(0, Number.isFinite(exp) ? exp : 1));
+  if (crowd) {
+    getEntityWetExposureRef(root).value = clamped;
+    syncWetCrowd(crowd, query);
+    return clamped;
+  }
   const ref = prepareDynamicEntityWetExposure(root);
   ref.value = clamped;
   root.traverse((obj) => {

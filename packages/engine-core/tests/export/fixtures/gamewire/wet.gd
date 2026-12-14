@@ -265,25 +265,28 @@ func verify_points(runtime: AshfoxRuntime, data: Dictionary) -> void:
 		world.update_point_lights(Vector3.ZERO, frame)
 	var materials := stream_scatter(world)
 	check_receivers(world, materials, true)
-	world.update_point_lights(Vector3.ZERO, 12)
-	check(world._depth_root.get_child_count() == 1, "live caster has proxy")
+	for frame in range(12, 15):
+		var distant := frame == 13
+		world._chunks["0_1"].node.position.x = 100 if distant else 0
+		world.update_point_lights(Vector3.ZERO, frame)
+		check(world._depth_root.get_child_count() == (0 if distant else 2), "expanded and batched proxies follow reach")
 	world.set_time_stage("noon")
-	world.update_point_lights(Vector3.ZERO, 13)
+	world.update_point_lights(Vector3.ZERO, 15)
 	check_receivers(world, materials, false)
 	check(world._depth_root.get_child_count() == 0, "idle pool drops proxies")
 	world.unload_chunk(0, 1)
-	for frame in range(14, 30):
+	for frame in range(16, 32):
 		materials = stream_scatter(world)
 		world.update_point_lights(Vector3.ZERO, frame)
-		check(world._casters.size() == 1, "one live daytime caster")
+		check(world._casters.size() == 2, "both live daytime casters")
 		world.unload_chunk(0, 1)
 		check(world._casters.is_empty() and world._depth_root.get_child_count() == 0, "daytime unload releases caster")
 	materials = stream_scatter(world)
 	world.set_time_stage("night")
-	for frame in range(30, 42):
+	for frame in range(32, 44):
 		world.update_point_lights(Vector3.ZERO, frame)
 	check_receivers(world, materials, true)
-	check(world._depth_root.get_child_count() == 1, "night rebuilds only current proxy")
+	check(world._depth_root.get_child_count() == 2, "night rebuilds only current proxies")
 	world.unload_chunk(0, 1)
 	check(world._casters.is_empty() and world._depth_root.get_child_count() == 0, "night unload releases proxy immediately")
 	world.dispose()

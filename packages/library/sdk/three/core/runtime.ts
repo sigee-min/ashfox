@@ -20,7 +20,7 @@ import type {
 } from './types';
 import { createServices } from './vfx';
 import { createWorldLoader } from './world';
-import { syncDynamicEntityWetExposure } from './worldWetExposure';
+import { syncDynamicEntityWetExposure, trackWetWorld, trackWetCrowd } from './worldWetExposure';
 import { readGameAssetsManifest } from '../../spec/gameManifest';
 import type { AshfoxWorldHandle } from './worldTypes';
 
@@ -197,8 +197,10 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
   const loadWorld: AshfoxRuntime['loadWorld'] = async (idOrUrl, worldOpts) => {
     const world = await rawLoadWorld(idOrUrl, worldOpts);
     const origDispose = world.dispose.bind(world);
+    const releaseWetWorld = trackWetWorld(world);
     (world as { dispose: () => void }).dispose = () => {
       disposeWorldEntities(world);
+      releaseWetWorld();
       origDispose();
     };
     return world;
@@ -262,9 +264,18 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
         crowdOpts?.parent ?? opts.scene,
         crowdOpts,
       );
+      const exposure = trackWetCrowd(raw);
       let crowdDisposed = false;
       const handle: AshfoxCrowdHandle = {
         ...raw,
+        setMatrix(...args) {
+          raw.setMatrix(...args);
+          exposure.invalidate();
+        },
+        setTransform(...args) {
+          raw.setTransform(...args);
+          exposure.invalidate();
+        },
         get count() {
           return raw.count;
         },
@@ -272,6 +283,7 @@ export function createAshfoxRuntime(opts: AshfoxRuntimeOptions): AshfoxRuntime {
           if (crowdDisposed) return;
           crowdDisposed = true;
           crowds.delete(handle);
+          exposure.dispose();
           unbindEntity(handle.root);
           raw.dispose();
           templates.release(template);

@@ -6,6 +6,7 @@ import {
   type AshfoxManifest,
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
+import { checkCrowdWetTicks } from '../support/crowdwet';
 import { gameWireFixture } from '../support/gamewire';
 
 const compileMat = (mat: THREE.MeshStandardMaterial) => {
@@ -222,6 +223,10 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     { id: 'cuirass', kind: 'model', model: 'cuirass.glb' },
   ]) as unknown as AshfoxManifest;
 
+  const split = new THREE.Mesh(actorTplGeo, [
+    actorTplMat,
+    new THREE.MeshStandardMaterial({ alphaTest: 0.5 }),
+  ]);
   const runtime = createAshfoxRuntime({
     scene,
     manifest: assetsManifest,
@@ -229,7 +234,7 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
       loadAsync: async (url: string) => {
         if (url.includes('hero'))
           return {
-            scene: mkActorScene(actorTplGeo, actorTplMat, true),
+            scene: mkActorScene(actorTplGeo, actorTplMat, true).add(split),
             animations: [],
           };
         if (url.includes('cuirass'))
@@ -272,6 +277,7 @@ const testRuntimeWetLifecycle = async (): Promise<void> => {
     manifest: worldManifest,
     streamSidecars: false,
   });
+  await checkCrowdWetTicks(runtime, world, scene);
   const c00 = (await world.loadChunk(0, 0))!;
   const c11 = (await world.loadChunk(1, 1))!;
   world.attachAtmosphere();

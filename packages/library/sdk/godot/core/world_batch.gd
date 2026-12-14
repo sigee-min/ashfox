@@ -165,7 +165,7 @@ class AshfoxWorldBatch:
 				elif tier == 2:
 					has_t2 = true
 			var is_ground_flora: bool = node_role(cur) == "flora_ground"
-			if cur is MeshInstance3D and (tier >= 0 or under_interior or is_ground_flora):
+			if (cur is MeshInstance3D or cur is MultiMeshInstance3D) and (tier >= 0 or under_interior or is_ground_flora):
 				items.append([cur, tier, under_interior, is_ground_flora])
 			for ch in cur.get_children():
 				stack.append([ch, tier, under_interior])
@@ -359,6 +359,10 @@ class AshfoxWorldBatch:
 			target.transform = source.transform
 			target.name = source.name
 			target.material_override = source.material_override
+			target.cast_shadow = source.cast_shadow
+			target.visible = source.visible
+			target.visibility_range_begin = source.visibility_range_begin
+			target.visibility_range_end = source.visibility_range_end
 			source.replace_by(target, true)
 			source.queue_free()
 		target.set_meta("extras", extras)
