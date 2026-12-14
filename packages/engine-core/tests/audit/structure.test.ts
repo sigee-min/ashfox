@@ -16,7 +16,7 @@ const evaluateFixtureQuality = (grid: StructureGrid, uses: number, mesh: Structu
     uses,
     { size: grid.size, sky: new Uint8Array(grid.voxels.length) },
     mesh,
-    computeStructureLighting(grid, grid.states.map(describeBlockState)).lights,
+    computeStructureLighting(grid, grid.states.map(describeBlockState), {}).lights,
   );
 
 const makeGrid = (

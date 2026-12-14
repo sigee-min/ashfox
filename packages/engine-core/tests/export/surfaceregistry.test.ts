@@ -413,7 +413,9 @@ box { from = (2b, 0b, 0b); to = (2b, 0b, 0b); block = b; }
       ...base.fixtures,
       marker: { kind: 'marker', half: [1.5, 1] as const, structure: { id: 'marker', heightM: 2 } },
     },
-    structures: { marker: { id: 'marker', size: marker.grid.size, grid: marker.grid } },
+    structures: {
+      marker: { id: 'marker', size: marker.grid.size, emissiveAliases: {}, grid: marker.grid },
+    },
     scatters: [{ ...placement, asset: 'marker' }],
   };
   const chunk = buildWorldChunkArtifact(world, 1, 1);

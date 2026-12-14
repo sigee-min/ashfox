@@ -211,7 +211,7 @@ const loneGrid: StructureGrid = {
   },
 };
 const descs = loneGrid.states.map(describeBlockState);
-const built = computeStructureLighting(loneGrid, descs);
+const built = computeStructureLighting(loneGrid, descs, {});
 assert.deepEqual(Object.keys(built.lighting).sort(), ['size', 'sky']);
 assert.equal(built.lights.length, 1, 'the lantern compiles to one runtime light descriptor');
 const openSky = { size: loneGrid.size, sky: new Uint8Array(cells).fill(255) };

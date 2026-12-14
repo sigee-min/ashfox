@@ -77,23 +77,23 @@ export const collectStructureOnlyCustomPaths = (
 
 const collectModelClosure = (
   entryPath: string,
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  readSource: (path: string) => string | undefined,
   collected: Map<string, DirectoryFile>,
   packages: DirectoryWorkspace['packages'],
   assetUnits?: Map<string, AssetSourceParseResult>,
 ): void => {
   if (collected.has(entryPath)) return;
-  const file = filesByPath.get(entryPath);
-  if (!file) throw new Error(`Missing custom model source: ${entryPath}`);
-  const parsed = parseAssetCached(entryPath, file.source, assetUnits);
+  const source = readSource(entryPath);
+  if (source === undefined) throw new Error(`Missing custom model source: ${entryPath}`);
+  const parsed = parseAssetCached(entryPath, source, assetUnits);
   if (!parsed.unit || parsed.diagnostics.length > 0) {
     throw parseFailureError(entryPath, parsed.diagnostics);
   }
-  collected.set(entryPath, file);
+  collected.set(entryPath, { path: entryPath, source });
   for (const imp of parsed.unit.imports) {
     const target = resolveModelImport(packages, entryPath, imp.path);
     // Let the sealed graph report unresolved specifiers at their source tokens.
-    if (target) collectModelClosure(target, filesByPath, collected, packages, assetUnits);
+    if (target) collectModelClosure(target, readSource, collected, packages, assetUnits);
   }
 };
 
@@ -134,7 +134,7 @@ export const selectCustomEntry = (
 export const compileImportedModel = (
   modelPath: string,
   packages: DirectoryWorkspace['packages'],
-  filesByPath: ReadonlyMap<string, DirectoryFile>,
+  readSource: (path: string) => string | undefined,
   cache: Map<string, CachedCustomModel>,
   touched: Set<string>,
   assetUnits?: Map<string, AssetSourceParseResult>,
@@ -145,14 +145,10 @@ export const compileImportedModel = (
     return cached.model;
   }
   const closure = new Map<string, DirectoryFile>();
-  collectModelClosure(modelPath, filesByPath, closure, packages, assetUnits);
+  collectModelClosure(modelPath, readSource, closure, packages, assetUnits);
   const closurePaths = Object.freeze([...closure.keys()]);
   for (const p of closurePaths) touched.add(p);
-  const entryUnit = parseAssetCached(
-    modelPath,
-    filesByPath.get(modelPath)!.source,
-    assetUnits,
-  ).unit!;
+  const entryUnit = parseAssetCached(modelPath, closure.get(modelPath)!.source, assetUnits).unit!;
   const selected = selectCustomEntry(
     withStandardAssets(packages, closurePaths),
     modelPath,

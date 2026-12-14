@@ -110,6 +110,7 @@ for (const [w, d, chunkSize] of [
   const world = worldWith({
     id: structure.id,
     size: structure.grid.size,
+    emissiveAliases: {},
     grid: structure.grid,
   });
   if (w === 19) checkHouseTextures(structure, world);

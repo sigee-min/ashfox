@@ -2,7 +2,12 @@ import type { CompiledModel } from '../../../model/compiled';
 import { CUBE_FACE_FRAMES, mapCubeFaces, type CubeFaceDirection } from '../../../model/scene';
 import type { BlockDescriptor } from '../tiles/blocks';
 import { isFoliageTile } from '../tiles/treeBlocks';
-import type { PlayableLight, StructureGrid, StructureLightingField } from '../contract';
+import type {
+  EmissiveAliases,
+  PlayableLight,
+  StructureGrid,
+  StructureLightingField,
+} from '../contract';
 import { DIR_OFFSETS6 } from '../gridQuery';
 import { aoQuadFlip } from '../../../math/voxelAo';
 import { collectInteriorLights } from '../meta/interiorLights';
@@ -31,28 +36,21 @@ const profile = (
 
 const PROFILES = {
   soul: profile('soul_lantern', '#78ebff', 1.15, 7),
-  rune: profile('emissive_prop', '#6ee6f5', 0.95, 6),
+  prop: profile('emissive_prop', '#6ee6f5', 0.95, 6),
   lantern: profile('lantern', '#ffd080', 1.2, 8),
   hearth: profile('hearth', '#ffa555', 1.35, 9),
   furnace: profile('hearth', '#ff964b', 0.95, 6),
   torch: profile('torch', '#ffc36e', 0.95, 6),
 } as const satisfies Record<string, EmissiveProfile>;
 
-const emissiveProfileForTag = (tag: string, desc: BlockDescriptor): EmissiveProfile | null => {
-  if (tag.includes('soul')) return PROFILES.soul;
-  if (tag.includes('rune')) return PROFILES.rune;
-  if (tag.includes('lantern') || tag.includes('lamp')) return PROFILES.lantern;
-  return desc.emissive ? PROFILES[desc.emissive] : null;
-};
-
-const collectEmissiveAliases = (
+export const collectEmissiveAliases = (
   customModels: Readonly<Record<string, CompiledModel>>,
-): ReadonlySet<string> => {
-  const aliases = new Set<string>();
+): EmissiveAliases => {
+  const aliases: Record<string, true> = {};
   for (const [alias, model] of Object.entries(customModels)) {
     for (const tex of Object.values(model.textures)) {
       if (tex.renderMode === 'emissive') {
-        aliases.add(alias);
+        aliases[alias] = true;
         break;
       }
     }
@@ -169,31 +167,28 @@ const floodSkyLight = (
 
 const lightProfileAt = (
   grid: StructureGrid,
-  descs: readonly BlockDescriptor[],
-  emissiveAliases: ReadonlySet<string>,
+  emissiveAliases: EmissiveAliases,
   stateProfiles: readonly (EmissiveProfile | null)[],
   idx: number,
 ): EmissiveProfile | null => {
   const v = grid.voxels[idx]!;
   if (v <= 0) return null;
   const tag = grid.customTags[idx]!;
-  if (!tag) return stateProfiles[v]!;
-  return emissiveProfileForTag(tag, descs[v]!) ?? (emissiveAliases.has(tag) ? PROFILES.rune : null);
+  return stateProfiles[v] ?? (tag && emissiveAliases[tag] === true ? PROFILES.prop : null);
 };
 
 /** Emits one runtime light descriptor per emissive block or prop; nothing is baked into COLOR_0. */
 const collectBlockLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
-  customModels: Readonly<Record<string, CompiledModel>>,
+  emissiveAliases: EmissiveAliases,
 ): readonly PlayableLight[] => {
   const [w, h, d] = grid.size;
   const [dx, dy, dz] = structureFrameOffset(grid);
-  const emissiveAliases = collectEmissiveAliases(customModels);
   const stateProfiles = precomputeStateProfiles(descs);
   const lights: PlayableLight[] = [];
   for (let idx = 0; idx < w * h * d; idx += 1) {
-    const active = lightProfileAt(grid, descs, emissiveAliases, stateProfiles, idx);
+    const active = lightProfileAt(grid, emissiveAliases, stateProfiles, idx);
     if (!active) continue;
     const x = idx % w;
     const z = Math.floor(idx / w) % d;
@@ -213,9 +208,9 @@ const collectBlockLights = (
 export const collectStructureLights = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
-  customModels: Readonly<Record<string, CompiledModel>> = {},
+  emissiveAliases: EmissiveAliases,
 ): readonly PlayableLight[] =>
-  collectInteriorLights(grid, collectBlockLights(grid, descs, customModels));
+  collectInteriorLights(grid, collectBlockLights(grid, descs, emissiveAliases));
 
 /**
  * Sky visibility (view-independent occlusion) plus the runtime light descriptors. Block,
@@ -225,7 +220,7 @@ export const collectStructureLights = (
 export const computeStructureLighting = (
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
-  customModels: Readonly<Record<string, CompiledModel>> = {},
+  emissiveAliases: EmissiveAliases,
 ): {
   readonly lighting: StructureLightingField;
   readonly lights: readonly PlayableLight[];
@@ -234,7 +229,7 @@ export const computeStructureLighting = (
   floodSkyLight(grid, descs, sky, createRingQueue(sky.length));
   return {
     lighting: { size: grid.size, sky },
-    lights: collectStructureLights(grid, descs, customModels),
+    lights: collectStructureLights(grid, descs, emissiveAliases),
   };
 };
 

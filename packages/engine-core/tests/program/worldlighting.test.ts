@@ -5,12 +5,20 @@ import {
   type AshfoxWorldNightLight,
 } from '../../../library/sdk/three/adapters/v185';
 import { localFixtures, mountLights } from '../../../render-core/src/mountedLights';
+import { testModelWorkspace } from '../support/propbundle';
+import { testSurfaces } from '../support/look';
+import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
+import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
+import { resolveWorldStructures } from '../../src/compiler/directory/world';
+import { parseWorldSource } from '../../src/project/world';
 import { bareGrid, fixture } from '../support/trimprobe';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import {
   computeStructureLighting,
   collectStructureLights,
 } from '../../src/compiler/structure/mesh/lighting';
+import type { PlayableLight } from '../../src/compiler/structure/contract';
+import type { WorldStructureRef } from '../../src/compiler/world/contract';
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { placementWorldPoint } from '../../src/compiler/world/footprint';
 import { placedBox } from '../../src/compiler/world/lightEnclosure';
@@ -28,12 +36,88 @@ const placements = ([0, 90, 180, 270] as const).map((facingDeg, i) => ({
   maxClearanceDelta: 0,
 }));
 
+const testCustomEmission = () => {
+  const entry = 'assets/world.ashfox';
+  const path = 'assets/hall.ashfox';
+  const unit = parseWorldSource(
+    `ashfox 1
+world probe {
+  import "./hall.ashfox" as hall;
+  terrain { size = 64u; chunk_size = 64u; }
+  settlement town { at = (0, 0); radius = 16; buildings { hall as home; } }
+}`,
+    entry,
+  );
+  const { files, packages, entries } = testModelWorkspace(['alley_pipes', 'village_bench']);
+  const sources = new Map(files.map((file) => [file.path, file]));
+  for (const model of entries) {
+    const source = `ashfox 1
+structure hall {
+  import "./${model.path.slice('assets/'.length)}" as quill_47;
+  role = hall;
+  size = (5b, 4b, 7b);
+  export design alternate {}
+  palette { post = asset(quill_47, "minecraft:stone"); }
+  set { at = (1b, 1b, 5b); block = post; facing = north; }
+}`;
+    sources.set(path, { path, source });
+    const { structure } = compileDirectoryStructure(
+      sources,
+      path,
+      evaluateStructureQuality,
+      packages,
+    );
+    const lights = structure.playableMeta.lights;
+    assert.deepEqual(
+      lights.map((l) => l.kind),
+      model.name === 'alley_pipes' ? ['emissive_prop'] : [],
+    );
+    const { structures, paths } = resolveWorldStructures(
+      testSurfaces,
+      unit,
+      entry,
+      (p) => sources.get(p)?.source,
+      new Map(),
+      undefined,
+      packages,
+    );
+    assert.ok(paths.includes(model.path));
+    assert.equal(structures.size, 2);
+    for (const ref of structures.values()) assertPlacedLights(ref, lights);
+  }
+};
+
+const assertPlacedLights = (ref: WorldStructureRef, lights: readonly PlayableLight[]) => {
+  const placed = placements.map((p) => ({
+    ...p,
+    structure: ref.id,
+    footprint: [ref.size[0], ref.size[2]] as const,
+  }));
+  const { interiorLights } = collectStructureLighting([{ name: 'town', placements: placed }], {
+    [ref.id]: ref,
+  });
+  assert.equal(interiorLights.length, placed.length * lights.length);
+  for (const [i, p] of placed.entries()) {
+    for (const [j, expected] of lights.entries()) {
+      const actual = interiorLights[i * lights.length + j]!;
+      assert.equal(actual.id, `town/${p.alias}/${expected.id}`);
+      assert.deepEqual(actual.position, placementWorldPoint(p, expected.position));
+      for (const key of ['intensity', 'color', 'radius'] as const)
+        assert.equal(actual[key], expected[key]);
+    }
+  }
+};
+
 const testBuildingEffects = () => {
-  const raw = bareGrid([4, 1, 1], ['minecraft:campfire', 'minecraft:torch', 'minecraft:lantern']);
-  raw.voxels.set([1, 2, 3, 3]);
-  raw.customTags[3] = 'rune';
+  const raw = bareGrid(
+    [4, 1, 1],
+    ['minecraft:campfire', 'minecraft:torch', 'minecraft:lantern', 'minecraft:stone'],
+  );
+  raw.voxels.set([1, 2, 3, 4]);
+  raw.customTags[3] = 'marker';
+  const emissiveAliases = { marker: true } as const;
   const grid = { ...raw, voxels: publishReadonly(raw.voxels) };
-  const lights = collectStructureLights(grid, grid.states.map(describeBlockState));
+  const lights = collectStructureLights(grid, grid.states.map(describeBlockState), emissiveAliases);
   assert.deepEqual(
     lights.map((light) => light.kind),
     ['hearth', 'torch', 'lantern', 'emissive_prop'],
@@ -53,7 +137,7 @@ const testBuildingEffects = () => {
   try {
     for (const regime of ['modern_urban', 'medieval_town'] as const) {
       const { interiorLights } = collectStructureLighting([{ name: 'town', regime, placements }], {
-        hall: { id: 'hall', size: grid.size, grid },
+        hall: { id: 'hall', size: grid.size, grid, emissiveAliases },
       });
       mounted.length = 0;
       for (const placement of placements) {
@@ -128,12 +212,12 @@ const testLocalLighting = () => {
   const blocks = grid.states.map(describeBlockState);
   const collect = () =>
     collectStructureLighting([{ name: 'town', placements }], {
-      hall: { id: 'hall', size: grid.size, grid },
+      hall: { id: 'hall', size: grid.size, grid, emissiveAliases: {} },
     });
   withAllocationCount(raw.voxels.length, (count) => {
-    const { lights } = computeStructureLighting(grid, blocks);
+    const { lights } = computeStructureLighting(grid, blocks, {});
     assert.equal(count(), 3);
-    assert.deepEqual(collectStructureLights(grid, blocks), lights);
+    assert.deepEqual(collectStructureLights(grid, blocks, {}), lights);
     assert.ok(lights.length > 3);
     const { interiorLights } = collect();
     assert.equal(count(), 0);
@@ -164,6 +248,7 @@ const testLocalLighting = () => {
 
 // Split by district plan: each world compiles and lights its chunks in its own unit.
 const run = async (): Promise<void> => {
+  testCustomEmission();
   testBuildingEffects();
   testLocalLighting();
   assertLightingRuntime();

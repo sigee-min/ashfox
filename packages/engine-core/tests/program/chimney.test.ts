@@ -157,7 +157,7 @@ for (const style of ['gable', 'flat_parapet']) {
     const grid = compile(1, undefined, style, material);
     const top = grid.chimneyTops![0]!;
     const descriptors = grid.states.map(describeBlockState);
-    const { lighting } = computeStructureLighting(grid, descriptors);
+    const { lighting } = computeStructureLighting(grid, descriptors, {});
     const { colors } = computeFaceShade(
       grid,
       descriptors,

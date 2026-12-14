@@ -171,6 +171,7 @@ const metroProd = compileWithStdLook(metroUnit, {
         id: 'tower_block',
         role: 'row_house',
         size: towerStruct.grid.size,
+        emissiveAliases: {},
         grid: towerStruct.grid,
       },
     ],

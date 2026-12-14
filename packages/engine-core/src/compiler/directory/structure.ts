@@ -87,7 +87,7 @@ const visitStructureUnit = (
     state.customModels[qualifyCustomAssetKey(ownerPath, alias)] = compileImportedModel(
       filePath,
       state.packages,
-      state.filesByPath,
+      (path) => state.filesByPath.get(path)?.source,
       state.modelCache,
       state.customModelPaths,
       state.assetUnits,

@@ -332,7 +332,10 @@ for (const x of [3.5, -2.5]) {
     padElevation: 5,
     maxClearanceDelta: 0,
   };
-  assert.equal(resolver.reserveStructure(obstacle, { id: 'stone', size, grid }, 5), null);
+  assert.equal(
+    resolver.reserveStructure(obstacle, { id: 'stone', size, emissiveAliases: {}, grid }, 5),
+    null,
+  );
   const wire = { position: [0.5, 6, 0.5], footprint: [8, 0.1], facingDeg: 0 } as const;
   const result = resolver.reserveMount('rising', wire, [3, 4], 2, true);
   if (x > 0) assert.equal(result, null);
@@ -385,6 +388,7 @@ import { placementCenter } from '../../src/compiler/world/placement';
   const moduleRef = (id: string, cells: number[]): WorldStructureRef => ({
     id,
     size,
+    emissiveAliases: {},
     grid: {
       ...grid,
       id,

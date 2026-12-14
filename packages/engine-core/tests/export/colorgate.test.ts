@@ -78,7 +78,7 @@ const eaveGrid: StructureGrid = {
 const eaveDescs = eaveGrid.states.map(describeBlockState);
 assert.equal(eaveDescs[2]!.shape, 'slab');
 assert.equal(eaveDescs[3]!.shape, 'stair');
-const eaveLight = computeStructureLighting(eaveGrid, eaveDescs).lighting;
+const eaveLight = computeStructureLighting(eaveGrid, eaveDescs, {}).lighting;
 const openSky = { size: eaveGrid.size, sky: new Uint8Array(cells).fill(255) };
 for (const lighting of [openSky, eaveLight]) {
   const faces = DIRS6.map((dir) => [

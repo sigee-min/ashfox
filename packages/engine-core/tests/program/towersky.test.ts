@@ -70,7 +70,7 @@ const grid: StructureGrid = {
 };
 const unit = parseWorldSource(source, 'mesa.ashfox');
 const catalog = new Map(testWorldStructures(unit, sizes));
-catalog.set(grid.id, { ...catalog.get(grid.id)!, grid });
+catalog.set(grid.id, { ...catalog.get(grid.id)!, emissiveAliases: {}, grid });
 const product = compileWithStdLook(unit, {
   file: 'mesa.ashfox',
   structures: catalog,

@@ -99,6 +99,7 @@ const buildTestHouseRef = (): WorldStructureRef => {
   return {
     id: 'house_voxel_test',
     size: [w, h, d],
+    emissiveAliases: {},
     grid,
     blockDescriptors: states.map(describeBlockState),
   };

@@ -41,9 +41,12 @@ type SerializedGrid = Omit<
   readonly voxels: BufferSliceSpec;
 };
 
-type SerializedStructureRef = Omit<NonNullable<WorldProduct['structures']>[string], 'grid'> & {
-  readonly grid?: SerializedGrid;
-};
+type StructureRef = NonNullable<WorldProduct['structures']>[string];
+type SerializedStructureRef =
+  | Extract<StructureRef, { readonly grid?: never }>
+  | (Omit<Extract<StructureRef, { readonly grid: object }>, 'grid'> & {
+      readonly grid: SerializedGrid;
+    });
 
 type TexturePbrMaterial = NonNullable<TextureAsset['pbr']>;
 type TexturePbrMapRaster = NonNullable<TexturePbrMaterial['baseColor']>;

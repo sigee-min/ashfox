@@ -60,7 +60,10 @@ world review_fixture {
   {
     file: worldPath,
     structures: new Map([
-      ['hall', { id: 'hall', grid: structure.grid, size: structure.grid.size }],
+      [
+        'hall',
+        { id: 'hall', emissiveAliases: {}, grid: structure.grid, size: structure.grid.size },
+      ],
     ]),
   },
 );

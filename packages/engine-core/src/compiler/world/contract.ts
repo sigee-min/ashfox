@@ -19,7 +19,11 @@ import type {
 import type { FixtureCatalog } from './village/propCatalog';
 import type { CompiledModel } from '../../model/compiled';
 import type { StructureRole } from '../../project/structure/contract';
-import type { StructureCustomPlacement, StructureGrid } from '../structure/contract';
+import type {
+  EmissiveAliases,
+  StructureCustomPlacement,
+  StructureGrid,
+} from '../structure/contract';
 import type { BlockDescriptor } from '../structure/tiles/blocks';
 import type { WorldTreeCatalog } from './treeVariant';
 import type { WorldNaturalCatalog } from './naturalCatalog';
@@ -180,19 +184,21 @@ export interface WorldCompiledPoi {
 }
 
 /** A structure a world imports: its compiled id, declared block size, and evaluated StructureGrid. */
-export interface WorldStructureRef {
+export type WorldStructureRef = {
   readonly id: string;
   readonly size: readonly [number, number, number];
   /** Declared building role; an undeclared structure is placed only where authored. */
   readonly role?: StructureRole;
   readonly subterraneanVolumes?: readonly WorldStructureSubVolume[];
   readonly subterraneanSockets?: readonly WorldStructureSubSocket[];
-  readonly grid?: StructureGrid;
   readonly blockDescriptors?: readonly BlockDescriptor[];
   readonly doorThresholds?: readonly WorldStructureDoorThreshold[];
   readonly customPlacements?: readonly StructureCustomPlacement[];
   readonly interiorProps?: readonly WorldStructureInteriorProp[];
-}
+} & (
+  | { readonly grid: StructureGrid; readonly emissiveAliases: EmissiveAliases }
+  | { readonly grid?: never; readonly emissiveAliases?: never }
+);
 
 /** Resolved world structure imports keyed by import alias. */
 export type WorldStructureCatalog = ReadonlyMap<string, WorldStructureRef>;
