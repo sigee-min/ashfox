@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import type { WorldCompiledParcel } from '../../src/compiler/world/contract';
@@ -44,6 +45,7 @@ world mesa {
 const voxels = new Int32Array(8 * 6 * 8).fill(1);
 const grid: StructureGrid = {
   id: 'basalt_base',
+  trim: testStructureCatalog.trim,
   dataVersion: 1,
   density: 1,
   seed: 1,

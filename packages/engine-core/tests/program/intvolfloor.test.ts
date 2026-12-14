@@ -367,7 +367,10 @@ const testInvalidFloorPatternsFailClosed = (): void => {
         : v,
     ),
   };
-  assert.throws(() => buildSculptedVolumes(tampered), /Unknown interior floor_pattern: bogus_vol/);
+  assert.throws(
+    () => buildSculptedVolumes(testStructureCatalog, tampered),
+    /Unknown interior floor_pattern: bogus_vol/,
+  );
 };
 
 testAllVolumeFloorPatternsDistinctAndAligned();

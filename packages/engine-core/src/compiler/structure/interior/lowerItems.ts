@@ -87,7 +87,7 @@ const lowerPlatformVolume = (
     edge_plan: v.edge_plan,
     ...(v.floor_pattern ? { floor_pattern: v.floor_pattern } : {}),
     ...(v.trim_tile ? { trim_tile: v.trim_tile } : {}),
-    ...(v.railing ? { railing: v.railing } : {}),
+    ...(v.railStyle ? { railing: v.railStyle } : {}),
   };
   volumes.push(volSpec);
   const zone = rectToFootprint(
@@ -113,7 +113,7 @@ const lowerMezzanineVolume = (
     on: v.on,
     depth: v.depth,
     y_offset_b: yOff,
-    railing: v.railing,
+    railing: v.railStyle,
     ...(v.stair_at ? { stair_at: v.stair_at } : {}),
     ...(v.support_pillars !== undefined ? { support_pillars: v.support_pillars } : {}),
   };

@@ -25,6 +25,7 @@ const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): Struc
   const [w, h, d] = [10, 6, 10];
   return {
     id: 'uv_test',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     size: [w, h, d],
     density: 1,

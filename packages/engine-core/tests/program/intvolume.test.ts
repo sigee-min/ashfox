@@ -5,8 +5,6 @@ import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
 import { StructureInputError } from '../../src/project/structure/contract';
 import {
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   VANILLA_NBT_DATA_VERSION,
   type InteriorRoomInput,
   type InteriorSubVoxelIR,
@@ -14,7 +12,7 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import {
   InteriorContractError,
-  parseClosedStyleDna,
+  resolveStyleDna,
 } from '../../src/compiler/structure/interior/styleDna';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 
@@ -26,7 +24,7 @@ const edge_plan = { step: 'south', rail: 'south' } as const;
 const makeRyokanRoom = (): InteriorRoomInput => ({
   room_id: 'main_tatami',
   kind: 'living',
-  style_dna: parseClosedStyleDna({
+  style_dna: resolveStyleDna(testStructureCatalog, {
     arch: 'japanese',
     furn: 'japanese',
     mood: 'zen_daylight',
@@ -88,7 +86,7 @@ const makeRyokanRoom = (): InteriorRoomInput => ({
 const makeTavernRoom = (): InteriorRoomInput => ({
   room_id: 'taproom',
   kind: 'tavern',
-  style_dna: parseClosedStyleDna({
+  style_dna: resolveStyleDna(testStructureCatalog, {
     arch: 'rustic',
     furn: 'rustic',
     mood: 'warm_hearth',
@@ -159,16 +157,20 @@ const makeTavernRoom = (): InteriorRoomInput => ({
   seed: 404,
 });
 const testClosedStyleDnaContract = (): void => {
-  for (const arch of STYLE_DNA_ARCHES) {
-    for (const furn of STYLE_DNA_ARCHES) {
-      const dna = parseClosedStyleDna({ arch, furn });
+  for (const arch of testStructureCatalog.styles.keys()) {
+    for (const furn of testStructureCatalog.styles.keys()) {
+      const dna = resolveStyleDna(testStructureCatalog, { arch, furn });
       assert.equal(dna.arch, arch);
       assert.equal(dna.furn, furn);
-      assert.ok(STYLE_DNA_MOODS.includes(dna.mood));
+      assert.ok(testStructureCatalog.moods.includes(dna.mood));
       assert.ok(dna.organic >= 0 && dna.organic <= 1);
     }
   }
-  const j = parseClosedStyleDna({ arch: 'modern', furn: 'japanese', organic: 0.12 });
+  const j = resolveStyleDna(testStructureCatalog, {
+    arch: 'modern',
+    furn: 'japanese',
+    organic: 0.12,
+  });
   assert.deepEqual([j.arch, j.furn, j.organic], ['modern', 'japanese', 0.12]);
   for (const bad of [
     { arch: 'rustic', unknownKey: 1 },
@@ -176,7 +178,7 @@ const testClosedStyleDnaContract = (): void => {
     { arch: 'scifi', organic: 1.5 },
     { arch: 'scifi', mood: 'neon' },
   ])
-    assert.throws(() => parseClosedStyleDna(bad), InteriorContractError);
+    assert.throws(() => resolveStyleDna(testStructureCatalog, bad), InteriorContractError);
 };
 const testFiveLayerShellAndCorbelGuard = (): void => {
   const ryokan = makeRyokanRoom();
@@ -214,7 +216,11 @@ const testFiveLayerShellAndCorbelGuard = (): void => {
 
   const scifiShell = shellOf({
     ...ryokan,
-    style_dna: parseClosedStyleDna({ arch: 'scifi', mood: 'cyber_neon', organic: 0.2 }),
+    style_dna: resolveStyleDna(testStructureCatalog, {
+      arch: 'scifi',
+      mood: 'cyber_neon',
+      organic: 0.2,
+    }),
     architecture: {
       floor_pattern: 'grate',
       baseboard: 'led_strip',
@@ -229,7 +235,7 @@ const testFiveLayerShellAndCorbelGuard = (): void => {
 
 const testSculptedSpatialVolumes = (): void => {
   const tavern = makeTavernRoom();
-  const vol = buildSculptedVolumes(tavern);
+  const vol = buildSculptedVolumes(testStructureCatalog, tavern);
   for (const t of 'volume_mezzanine,railing_timber,truss_king_post,truss_ridge,volume_sunken,alcove_fireplace,partition_colonnade'.split(
     ',',
   ))
@@ -238,7 +244,7 @@ const testSculptedSpatialVolumes = (): void => {
   assert.ok(vol.doorway_clearances.length >= 2);
   assert.throws(
     () =>
-      buildSculptedVolumes({
+      buildSculptedVolumes(testStructureCatalog, {
         ...tavern,
         volumes: [{ kind: 'platform', id: 'bad', size: [3, 2], height_16: 2, edge_plan }],
       }),
@@ -369,7 +375,7 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     ],
     props: [],
   };
-  const screenVol = buildSculptedVolumes(screenRoom);
+  const screenVol = buildSculptedVolumes(testStructureCatalog, screenRoom);
   assert.deepEqual(screenVol.doorway_clearances, [
     [5, 1, 5],
     [6, 1, 5],
@@ -459,7 +465,10 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     doorway_width: 0,
   } as const;
   const bigPart = { ...colPart, id: 'big', style: 'screen', span_to: 1_000_000_000 } as const;
-  const clampedVol = buildSculptedVolumes({ ...screenRoom, volumes: [bigPart] });
+  const clampedVol = buildSculptedVolumes(testStructureCatalog, {
+    ...screenRoom,
+    volumes: [bigPart],
+  });
   assert.ok(clampedVol.boxes.length <= 9 && clampedVol.boxes.length > 0);
   const colonnadeSolved = solveRoom({ ...screenRoom, volumes: [colPart], props: [] });
   assert.ok(colonnadeSolved.circulation.clear_path_cells.some((c) => c[0] === 2 && c[2] === 5));

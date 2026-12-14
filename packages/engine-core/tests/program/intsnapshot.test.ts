@@ -127,14 +127,14 @@ const testRotatedHouseAgreement = (): void => {
       const shape = product.grid.rooms.find((r) => r.name === room.room_id)?.shape;
       const structure = resolveStructuralOccupancy(
         room.input,
-        buildSculptedVolumes(room.input).boxes,
+        buildSculptedVolumes(std, room.input).boxes,
         { physics: gridOccupancyQuery(product.grid), shape },
       );
       const solved = solveInteriorLayout(
         std,
         room.input,
         structure,
-        buildInteriorShell(room.input, structure, []).boxes,
+        buildInteriorShell(std, room.input, structure, []).boxes,
       );
       const isAccessHook = (h: (typeof solved.hooks)[number]) =>
         h.kind === 'sit' || h.kind === 'station';
@@ -260,13 +260,13 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     clear_path_cells: circulation.clear_path_cells,
     corbel_blocked_cells: [],
   };
-  const audit = evaluateInteriorAudit({
+  const audit = evaluateInteriorAudit(std, {
     room,
     ir,
     circulation,
     solids: solidsOf(room),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(room, ir, [], 'timber_room'),
+    playableMeta: emitPlayableInteriorMeta(std, room, ir, [], 'timber_room'),
   });
   assert.equal(audit.metrics.min_headroom_b, circulation.min_headroom_b);
   assert.equal(audit.metrics.blocked_opening_count, circulation.blocked_opening_count);

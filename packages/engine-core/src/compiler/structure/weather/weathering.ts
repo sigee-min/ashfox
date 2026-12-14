@@ -50,7 +50,7 @@ export interface EvalState extends RoomIndex {
   readonly protectedAir: Uint8Array;
   readonly stateToIdx: Map<string, number>;
   readonly states: GridState[];
-  readonly catalog: StructureCatalog;
+  catalog: StructureCatalog;
   readonly usedImports: Map<string, Set<string>>;
   readonly palettes: Map<string, Map<string, PreparedPalette>>;
   readonly usedPaletteKeys: Map<string, Set<string>>;

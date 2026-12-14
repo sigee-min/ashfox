@@ -303,7 +303,7 @@ const compileHouse = (source = TWO_STORY_RUSTIC_SRC) =>
   );
 
 const customHeader = (headerDepth: number, arch = 'medieval') => {
-  const base = resolveTrimProfile(arch);
+  const base = resolveTrimProfile(testStructureCatalog.trim, arch);
   const opening = { ...base.slots.opening, headerDepth, headerTile: 'custom_header' };
   return { ...base, arch: 'custom', slots: { ...base.slots, opening } };
 };
@@ -316,7 +316,10 @@ const testHeaderDepth = (): void => {
       message: /custom.*headerDepth/,
     });
   }
-  assert.throws(() => resolveTrimProfile('valid'), /Unknown trim profile/);
+  assert.throws(
+    () => resolveTrimProfile(testStructureCatalog.trim, 'valid'),
+    /Unknown trim profile/,
+  );
   assert.throws(
     () => new TrimProfileRegistry(testSurfaceCatalog, [customHeader(1.4, 'scifi')]),
     /header accent/,

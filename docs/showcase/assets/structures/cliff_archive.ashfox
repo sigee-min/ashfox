@@ -1,5 +1,6 @@
 ashfox 1
 structure cliff_archive {
+  import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/desk_lamp" as f_desk_lamp;
   import "std/structure/arrangement/groups" as groups;
@@ -15,6 +16,7 @@ structure cliff_archive {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 992; density = 2; traits { tags = [hall]; }
+  style = styles.GothicInterior;
   size = (13b, 24b, 18b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

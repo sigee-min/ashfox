@@ -136,7 +136,7 @@ const testFrameAnchorFallback = (): void => {
       draperies: [],
       stories: [],
     };
-    const framed = transformInteriorOpByFrame(roomOp, rot90, ROOM_META);
+    const framed = transformInteriorOpByFrame(testStructureCatalog, roomOp, rot90, ROOM_META);
     const alc = framed.volumes[0]?.kind === 'platform' ? framed.volumes[0].nested[0] : undefined;
     assert.ok(alc && alc.item === 'alcove');
     assert.equal(
@@ -309,8 +309,8 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
   }));
   const idFrame = { rotate: 0 as const, mirrorX: false, offset: [0, 0, 0] as const };
   const trFrame = { rotate: 0 as const, mirrorX: false, offset };
-  const fId = transformInteriorOpByFrame(op, idFrame, ROOM_META);
-  const fTr = transformInteriorOpByFrame(op, trFrame, movedRoom);
+  const fId = transformInteriorOpByFrame(testStructureCatalog, op, idFrame, ROOM_META);
+  const fTr = transformInteriorOpByFrame(testStructureCatalog, op, trFrame, movedRoom);
   assert.equal(fId.groups.length, 1);
   assert.equal(fTr.groups.length, 1);
   assert.equal(fId.props.length, 1);
@@ -377,7 +377,7 @@ const assertWallLineCompositeFrameParity = (
   const reflection = { rotate: 0 as const, mirrorX: true, offset: [10, 0, 0] as const };
   const reflected = lowerInteriorAstToInput(
     testStructureCatalog,
-    transformInteriorOpByFrame(op, reflection, ROOM_META),
+    transformInteriorOpByFrame(testStructureCatalog, op, reflection, ROOM_META),
     ROOM_META,
     [],
     1,
@@ -429,14 +429,14 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
   const idFrame = { rotate: 0 as const, mirrorX: false, offset: [0, 0, 0] as const };
   const inId = lowerInteriorAstToInput(
     testStructureCatalog,
-    transformInteriorOpByFrame(op, idFrame, ROOM_META),
+    transformInteriorOpByFrame(testStructureCatalog, op, idFrame, ROOM_META),
     ROOM_META,
     [],
     1,
   ).roomInput;
   const inRot = lowerInteriorAstToInput(
     testStructureCatalog,
-    transformInteriorOpByFrame(op, rot90, rotRoom),
+    transformInteriorOpByFrame(testStructureCatalog, op, rot90, rotRoom),
     rotRoom,
     [],
     1,

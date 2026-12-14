@@ -9,13 +9,9 @@ import {
   CEILING_STYLES,
   FLOOR_PATTERN_STYLES,
   MOLDING_STYLES,
-  STYLE_DNA_ARCHES as SOURCE_ARCHES,
-  STYLE_DNA_MOODS as SOURCE_MOODS,
   WAINSCOT_STYLES,
 } from '../../src/project/structure/interiorDef';
 import {
-  STYLE_DNA_ARCHES as COMPILER_ARCHES,
-  STYLE_DNA_MOODS as COMPILER_MOODS,
   type FramedInteriorRoomOp,
   type InteriorPropSpec,
 } from '../../src/compiler/structure/interior/contract';
@@ -63,12 +59,17 @@ const extractInteriorOp = (body: string): FramedInteriorRoomOp => {
   assert.ok(floorOp && floorOp.op === 'floor');
   const roomOp = floorOp.ops.find((op) => op.op === 'room');
   assert.ok(roomOp && roomOp.op === 'room' && roomOp.interior);
-  return transformInteriorOpByFrame(roomOp.interior, IDENTITY_FRAME, ROOM_META);
+  return transformInteriorOpByFrame(
+    testStructureCatalog,
+    roomOp.interior,
+    IDENTITY_FRAME,
+    ROOM_META,
+  );
 };
 
 const assertSourceRejection = (body: string, expectedToken: string): void => {
   assert.throws(
-    () => parseStructureSource(wrapInterior(body), 'enum_room.ashfox'),
+    () => extractInteriorOp(body),
     (err: unknown) => {
       assert.ok(err instanceof StructureInputError);
       assert.equal(err.detail.file, 'enum_room.ashfox');
@@ -77,11 +78,6 @@ const assertSourceRejection = (body: string, expectedToken: string): void => {
       return true;
     },
   );
-};
-
-const testCanonicalSourceAndCompilerIdentity = (): void => {
-  assert.equal(COMPILER_ARCHES, SOURCE_ARCHES);
-  assert.equal(COMPILER_MOODS, SOURCE_MOODS);
 };
 
 const testRejectsUnknownArchitectureAndMountEnums = (): void => {
@@ -100,8 +96,10 @@ const testRejectsUnknownArchitectureAndMountEnums = (): void => {
 };
 
 const testAcceptsAllCanonicalEnumValues = (): void => {
-  for (const arch of SOURCE_ARCHES) {
-    for (const mood of SOURCE_MOODS) {
+  assert.equal(testStructureCatalog.styles.size, 8);
+  assert.equal(testStructureCatalog.moods.length, 6);
+  for (const arch of testStructureCatalog.styles.keys()) {
+    for (const mood of testStructureCatalog.moods) {
       const op = extractInteriorOp(`dna { arch = ${arch}; furn = ${arch}; mood = ${mood}; }`);
       const lowered = lowerInteriorAstToInput(testStructureCatalog, op, ROOM_META, [], 7);
       assert.equal(lowered.roomInput.style_dna.arch, arch);
@@ -317,7 +315,7 @@ const testSharedJoinGroup = (): void => {
     joined.map(({ joins, ...mount }) => mount),
   );
 };
-testCanonicalSourceAndCompilerIdentity();
+
 testRejectsUnknownArchitectureAndMountEnums();
 testAcceptsAllCanonicalEnumValues();
 testDefaultsAndNoFloorPatternFallback();

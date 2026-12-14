@@ -75,7 +75,7 @@ export const pilasterSpecs = (
   ];
 };
 
-export const positiveWallCoordinate = (depth: number): number => 16 + depth;
+import { positiveWallCoordinate } from '../trim/header';
 
 export const writeOutwardBoxSpec = (
   out: {

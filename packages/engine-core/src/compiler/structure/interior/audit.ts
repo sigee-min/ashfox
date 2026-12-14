@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import type { CellSolids } from '../meta/blockPhysics';
 import {
   DEFAULT_AUDIT_THRESHOLD,
@@ -20,7 +21,6 @@ import {
   type PlayableInteriorMeta,
   type VanillaNbtLoweringIR,
 } from './contract';
-import { DEFAULT_ORGANIC_BY_ARCH } from './styleDna';
 
 import { evaluateInteriorCirculationGates } from './circulation';
 import { tagMatcher } from '../../assets/tagQuery';
@@ -62,10 +62,9 @@ const computeClearPathRatio = (room: InteriorRoomInput, snapshot: CirculationSna
   return round4(clamp01(snapshot.clear_path_cells.length / Math.max(1, w * d * 0.45)));
 };
 
-const computeOrganicDelta = (room: InteriorRoomInput): number => {
+const computeOrganicDelta = (catalog: StructureCatalog, room: InteriorRoomInput): number => {
   const target =
-    0.5 *
-    (DEFAULT_ORGANIC_BY_ARCH[room.style_dna.arch] + DEFAULT_ORGANIC_BY_ARCH[room.style_dna.furn]);
+    0.5 * (catalog.style(room.style_dna.arch).organic + catalog.style(room.style_dna.furn).organic);
   return round4(Math.abs(room.style_dna.organic - target));
 };
 
@@ -313,7 +312,10 @@ const checkFinishAppropriateness = (
 };
 
 /** Evaluates interior quality audit across room activities, finishes, lighting, circulation, and hooks. */
-export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditReport => {
+export const evaluateInteriorAudit = (
+  catalog: StructureCatalog,
+  input: InteriorAuditInput,
+): InteriorAuditReport => {
   const { room, ir, circulation, solids, sunShafts, playableMeta } = input;
   const finishCheck = checkFinishAppropriateness(room.architecture, room.program?.finish);
   const windowOpenings = room.openings.filter(
@@ -324,7 +326,7 @@ export const evaluateInteriorAudit = (input: InteriorAuditInput): InteriorAuditR
     shell_layer_count: countShellLayers(room),
     light_fixture_count: playableMeta.hooks.filter((h) => h.kind === 'toggle_light').length,
     sunlit_opening_count: new Set(sunShafts.map((s) => s.opening_id)).size,
-    organic_calibration_delta: computeOrganicDelta(room),
+    organic_calibration_delta: computeOrganicDelta(catalog, room),
     clear_path_ratio: computeClearPathRatio(room, circulation),
     min_headroom_b: circulation.min_headroom_b,
     comfortable_headroom_ratio: circulation.comfortable_headroom_ratio,

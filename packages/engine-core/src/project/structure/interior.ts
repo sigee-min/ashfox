@@ -10,8 +10,6 @@ import {
   CEILING_STYLES,
   FLOOR_PATTERN_STYLES,
   MOLDING_STYLES,
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   WAINSCOT_STYLES,
   type InteriorArchAst,
   type InteriorDnaAst,
@@ -70,18 +68,6 @@ interface InteriorDraft {
   sunShaft?: InteriorSunShaftAst;
 }
 
-const readOptEnum = <T extends string>(
-  v: unknown,
-  allowed: readonly T[],
-  file: string,
-  span: SourceSpan,
-  label: string,
-): T | undefined => {
-  if (v === undefined) return undefined;
-  if (typeof v !== 'string') return failAst(file, span, label, String(v), allowed);
-  return enumField(v, allowed, file, span, label, failAst);
-};
-
 const readOptAttrEnum = <T extends string>(
   entry: AttrEntry | undefined,
   allowed: readonly T[],
@@ -99,10 +85,16 @@ const parseDnaRecord = (
   file: string,
   span: SourceSpan,
 ): InteriorDnaAst => {
-  const arch = readOptEnum(raw.arch, STYLE_DNA_ARCHES, file, span, 'dna.arch');
-  if (!arch) failAst(file, span, 'dna.arch', String(raw.arch), STYLE_DNA_ARCHES);
-  const furn = readOptEnum(raw.furn, STYLE_DNA_ARCHES, file, span, 'dna.furn');
-  const mood = readOptEnum(raw.mood, STYLE_DNA_MOODS, file, span, 'dna.mood');
+  const key = (name: string) => {
+    const value = raw[name];
+    if (value === undefined && name !== 'arch') return undefined;
+    if (typeof value !== 'string' || !value)
+      return failAst(file, span, 'dna.' + name, String(value));
+    return value;
+  };
+  const arch = key('arch'),
+    furn = key('furn'),
+    mood = key('mood');
   const oRaw = raw.organic;
   const organic =
     oRaw === undefined
@@ -111,6 +103,7 @@ const parseDnaRecord = (
         ? oRaw
         : failAst(file, span, 'dna.organic in 0..1', String(oRaw));
   return {
+    source: { file, span },
     arch: arch!,
     ...(furn ? { furn } : {}),
     ...(mood ? { mood } : {}),

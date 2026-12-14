@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from './blocks';
 import assert from 'node:assert/strict';
 import { publishReadonly } from '../../src/readonlyBuffer';
@@ -27,7 +28,7 @@ const roofSample = (grid: MeshCtx['grid']) => {
       parsedStates: grid.states.map(cacheBlockState),
       maxY: grid.size[1],
     },
-    profile: resolveTrimProfile('rustic'),
+    profile: resolveTrimProfile(testStructureCatalog.trim, 'rustic'),
     emitBox: record,
     emitStrut: record,
   };

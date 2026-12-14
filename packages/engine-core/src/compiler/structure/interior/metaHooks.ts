@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import { clamp01 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { AcousticSpace } from '../../../project/structure/contract';
@@ -22,9 +23,12 @@ const doorPivotFor = (op: InteriorOpeningSpan): Vec3 => {
   return [(op.from[0] + op.to[0] + 1) * 0.5, op.from[1], left ? op.from[2] : op.to[2] + 1];
 };
 
-const emitDoorHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): void => {
-  const kind =
-    room.style_dna.arch === 'japanese' || room.style_dna.arch === 'scifi' ? 'slide' : 'hinge';
+const emitDoorHooks = (
+  catalog: StructureCatalog,
+  room: InteriorRoomInput,
+  hooks: PlayableInteriorHook[],
+): void => {
+  const kind = catalog.style(room.style_dna.arch).sliding_doors ? 'slide' : 'hinge';
   for (const op of room.openings) {
     if (op.kind !== 'door') continue;
     const position: Vec3 = [
@@ -122,16 +126,17 @@ const pushAudio = (
 };
 
 const AUDIO_SPEC: Readonly<Record<string, readonly [InteriorAudioCueKind, number, number]>> = {
-  scholar_study: ['clock_tick', 6, -15],
-  modern_workspace: ['clock_tick', 6, -15],
-  alchemy_brew: ['water_drip', 6, -14],
   fireplace: ['hearth_crackle', 8, -8],
   tokonoma: ['chime', 8, -12],
   shrine: ['chime', 8, -12],
   cryo_pod: ['tech_hum', 6, -11],
 };
 
-const emitAudioHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]): void => {
+const emitAudioHooks = (
+  catalog: StructureCatalog,
+  room: InteriorRoomInput,
+  hooks: PlayableInteriorHook[],
+): void => {
   const center: Vec3 = [
     (room.bounds_from[0] + room.bounds_to[0] + 1) * 0.5,
     room.bounds_from[1] + 1,
@@ -143,13 +148,13 @@ const emitAudioHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]):
   }
   const u = SUBVOXEL_UNITS_PER_BLOCK;
   for (const s of room.stories ?? []) {
-    const sp = AUDIO_SPEC[s.kind];
+    const sp = catalog.vignette(s.kind, room.room_id).audio;
     if (sp)
       pushAudio(
         hooks,
         s.id,
         [s.center_xz_16[0] / u, s.surface_y_16 / u, s.center_xz_16[1] / u],
-        sp,
+        [sp.cue, sp.radius, sp.gain_db],
       );
   }
 };
@@ -159,17 +164,18 @@ const emitAudioHooks = (room: InteriorRoomInput, hooks: PlayableInteriorHook[]):
  * layout, so they sit on the geometry they describe; room openings, partitions, and lights add theirs.
  */
 export const emitPlayableInteriorMeta = (
+  catalog: StructureCatalog,
   room: InteriorRoomInput,
   ir: InteriorSubVoxelIR,
   layoutHooks: readonly PlayableInteriorHook[],
   acousticSpace: AcousticSpace,
 ): PlayableInteriorMeta => {
   const hooks: PlayableInteriorHook[] = [];
-  emitDoorHooks(room, hooks);
+  emitDoorHooks(catalog, room, hooks);
   emitPartitionHooks(room, hooks);
   hooks.push(...layoutHooks);
   emitLightToggleHooks(room.room_id, ir, hooks);
-  emitAudioHooks(room, hooks);
+  emitAudioHooks(catalog, room, hooks);
   const w = Math.max(1, room.bounds_to[0] - room.bounds_from[0] + 1);
   const d = Math.max(1, room.bounds_to[2] - room.bounds_from[2] + 1);
   const uniqueXz = new Set(ir.clear_path_cells.map((c) => packCellKey(c[0], c[2])));

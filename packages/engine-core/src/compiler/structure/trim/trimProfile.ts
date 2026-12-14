@@ -1,18 +1,18 @@
-import type { GridState } from '../../../compiler/structure/tiles/blocks';
 import { parseHexBytes } from '../../../textures/colorSpace';
 import { isKnownTile } from '../tiles/tileSemantics';
-import type { BlockRenderLayer } from '../tiles/blocks';
-import type { StructureGrid } from '../contract';
-import { type FacadeCraftSlots, type TrimArchKind } from './trimSlotPresets';
-import { positiveWallCoordinate } from '../mesh/subvoxelTrim';
-import { bracketArmInterval, headerSection } from './header';
-import { SLOTS_BY_ARCH, applySlotOverrides } from './trimSlots';
+type BlockRenderLayer =
+  import('../../../project/stdlib/records').RecordEntry<'trim_frame'>['value']['accent_layer'];
 
-type TrimFamily = 'medieval' | 'scifi' | 'modern' | 'industrial';
+import { type FacadeCraftSlots } from './trimSlotPresets';
+import { positiveWallCoordinate } from './header';
+import { bracketArmInterval, headerSection } from './header';
+import { applySlotOverrides } from './trimSlots';
 
 export interface TrimProfile {
   readonly arch: string;
-  readonly family: TrimFamily;
+  readonly family: string;
+  readonly timberFrame: boolean;
+  readonly warmTile?: string | undefined;
   readonly primaryTile: string;
   readonly bracketTile: string;
   readonly corbelTile: string;
@@ -24,100 +24,6 @@ export interface TrimProfile {
   readonly showFlowerBox: boolean;
   readonly slots: FacadeCraftSlots;
 }
-
-const MEDIEVAL_PROFILE: TrimProfile = Object.freeze({
-  arch: 'medieval',
-  family: 'medieval',
-  primaryTile: 'timber_trim',
-  bracketTile: 'iron_flue',
-  corbelTile: 'timber_trim',
-  archTile: 'stone_bricks',
-  beltTile: 'timber_trim',
-  accentTile: 'iron_flue',
-  accentLayer: 'opaque',
-  mullionTile: 'timber_trim',
-  showFlowerBox: true,
-  slots: SLOTS_BY_ARCH.medieval,
-});
-
-const SCIFI_PROFILE: TrimProfile = Object.freeze({
-  arch: 'scifi',
-  family: 'scifi',
-  primaryTile: 'scifi_rib',
-  bracketTile: 'scifi_rib',
-  corbelTile: 'scifi_rib',
-  archTile: 'scifi_rib',
-  beltTile: 'scifi_rib',
-  accentTile: 'scifi_led_cyan',
-  accentLayer: 'emissive',
-  mullionTile: 'scifi_rib',
-  showFlowerBox: false,
-  slots: SLOTS_BY_ARCH.scifi,
-});
-
-const MODERN_PROFILE: TrimProfile = Object.freeze({
-  arch: 'modern',
-  family: 'modern',
-  primaryTile: 'anodized_mullion',
-  bracketTile: 'anodized_mullion',
-  corbelTile: 'concrete_coping',
-  archTile: 'concrete_coping',
-  beltTile: 'concrete_coping',
-  accentTile: 'anodized_mullion',
-  accentLayer: 'opaque',
-  mullionTile: 'anodized_mullion',
-  showFlowerBox: false,
-  slots: SLOTS_BY_ARCH.modern,
-});
-
-const INDUSTRIAL_PROFILE: TrimProfile = Object.freeze({
-  arch: 'industrial',
-  family: 'industrial',
-  primaryTile: 'riveted_iron',
-  bracketTile: 'riveted_iron',
-  corbelTile: 'weathered_stone',
-  archTile: 'weathered_stone',
-  beltTile: 'riveted_iron',
-  accentTile: 'weathered_stone',
-  accentLayer: 'opaque',
-  mullionTile: 'riveted_iron',
-  showFlowerBox: false,
-  slots: SLOTS_BY_ARCH.industrial,
-});
-
-const withSlots = (arch: TrimArchKind, base: TrimProfile): TrimProfile =>
-  Object.freeze({ ...base, arch, slots: SLOTS_BY_ARCH[arch] });
-
-const BUILTIN_PROFILES = {
-  medieval: MEDIEVAL_PROFILE,
-  fantasy: withSlots('fantasy', MEDIEVAL_PROFILE),
-  rustic: withSlots('rustic', MEDIEVAL_PROFILE),
-  japanese: withSlots('japanese', MEDIEVAL_PROFILE),
-  nordic: withSlots('nordic', MEDIEVAL_PROFILE),
-  desert: withSlots('desert', { ...MEDIEVAL_PROFILE, archTile: 'terracotta' }),
-  scifi: SCIFI_PROFILE,
-  modern: MODERN_PROFILE,
-  dungeon: withSlots('dungeon', {
-    ...INDUSTRIAL_PROFILE,
-    primaryTile: 'weathered_stone',
-    bracketTile: 'riveted_iron',
-    mullionTile: 'riveted_iron',
-  }),
-  gothic: withSlots('gothic', {
-    ...INDUSTRIAL_PROFILE,
-    primaryTile: 'weathered_stone',
-    bracketTile: 'riveted_iron',
-    mullionTile: 'riveted_iron',
-  }),
-  industrial: INDUSTRIAL_PROFILE,
-  postapoc: withSlots('postapoc', {
-    ...INDUSTRIAL_PROFILE,
-    primaryTile: 'rusted_iron',
-    bracketTile: 'rusted_iron',
-    beltTile: 'rusted_iron',
-    mullionTile: 'rusted_iron',
-  }),
-} satisfies Record<TrimArchKind, TrimProfile>;
 
 const isAmberHex = (hex: string | undefined): boolean => {
   const bytes = parseHexBytes(hex);
@@ -131,7 +37,15 @@ interface TrimOverrides {
 }
 
 const snapshotSlots = <T extends FacadeCraftSlots>(slots: T): T => {
-  const copy = { ...slots };
+  const copy: T = {
+    ...slots,
+    opening: {
+      ...slots.opening,
+      section: Object.freeze(
+        slots.opening.section.map((p) => Object.freeze([p[0], p[1]] as const)),
+      ),
+    },
+  };
   for (const key in copy) {
     if (!Object.hasOwn(copy, key)) continue;
     copy[key] = { ...copy[key] };
@@ -177,13 +91,13 @@ const validateHeader = (profile: TrimProfile): void => {
 
 /** A caller-owned registry. Additional profiles register under their own arch IDs. */
 export class TrimProfileRegistry {
-  readonly #profiles = new Map<string, TrimProfile>(Object.entries(BUILTIN_PROFILES));
+  readonly #profiles = new Map<string, TrimProfile>();
 
   readonly #tileSources = new Map<string, string>();
 
   /** Bind custom material names to procedural surfaces for this registry only. */
   constructor(
-    catalog: import('../../surface/surfaceLookup').SurfaceCatalog,
+    catalog: import('../../surface/surfaceLookup').SurfaceCatalog & { readonly trim?: TrimLibrary },
     profiles: readonly TrimProfile[],
     tileSources: Readonly<Record<string, string>> = {},
   ) {
@@ -192,7 +106,7 @@ export class TrimProfileRegistry {
         throw new Error(`Invalid trim tile: ${name} -> ${source}`);
       this.#tileSources.set(name, source);
     }
-    for (const input of profiles) {
+    for (const input of [...Object.values(catalog.trim?.profiles ?? {}), ...profiles]) {
       const profile = snapshotProfile(input);
       const id = profile.arch;
       if (!id.trim() || this.#profiles.has(id))
@@ -221,8 +135,6 @@ export class TrimProfileRegistry {
   }
 }
 
-const DEFAULT_PROFILES = new TrimProfileRegistry({ id: 'builtin', surfaces: [] }, []);
-
 /** Select a structure-wide default by arch. Room-specific DNA still takes precedence locally. */
 export interface StructureTrimOptions {
   readonly arch?: string;
@@ -230,11 +142,17 @@ export interface StructureTrimOptions {
   readonly trimTile?: string;
 }
 
-export const resolveTrimProfile = (id: string, options?: TrimOverrides): TrimProfile => {
-  const base = (options?.trimProfiles ?? DEFAULT_PROFILES).get(id);
+export const resolveTrimProfile = (
+  library: TrimLibrary,
+  id: string,
+  options?: TrimOverrides,
+): TrimProfile => {
+  const base =
+    options?.trimProfiles?.get(id) ??
+    (Object.hasOwn(library.profiles, id) ? library.profiles[id] : undefined);
+  if (!base) throw new Error('Unknown trim profile: ' + id);
   const explicit = options?.trimTile;
-  const ledOverride =
-    base.family === 'scifi' && isAmberHex(options?.accentHex) ? 'scifi_led_amber' : null;
+  const ledOverride = base.warmTile && isAmberHex(options?.accentHex) ? base.warmTile : null;
   if (!explicit && !ledOverride) return base;
   return Object.freeze({
     ...base,
@@ -251,36 +169,111 @@ export const resolveTrimProfile = (id: string, options?: TrimOverrides): TrimPro
   });
 };
 
-const hasStateToken = (states: readonly GridState[], token: string): boolean =>
-  states.some((s) => s.block.includes(token));
+export interface TrimLibrary {
+  readonly profiles: Readonly<Record<string, TrimProfile>>;
+  readonly defaultArch: string | undefined;
+}
+export function readTrimProfiles(
+  records: import('../../../project/stdlib/records').RecordRegistry,
+  defaultArch: string | undefined,
+): TrimLibrary {
+  const profiles: Record<string, TrimProfile> = Object.create(null);
+  for (const { value } of records.all('trim_profile')) {
+    if (profiles[value.arch]) throw new Error('Duplicate trim profile: ' + value.arch);
+    const profile = snapshotProfile({
+      arch: value.arch,
+      family: value.family,
+      primaryTile: value.primary_tile,
+      bracketTile: value.bracket_tile,
+      corbelTile: value.corbel_tile,
+      archTile: value.arch_tile,
+      beltTile: value.belt_tile,
+      accentTile: value.accent_tile ?? null,
+      accentLayer: value.accent_layer,
+      mullionTile: value.mullion_tile,
+      showFlowerBox: value.show_flower_box,
+      timberFrame: value.timber_frame,
+      warmTile: value.warm_tile,
+      slots: {
+        ...openingSlots(value),
+        canopy: {
+          style: value.canopy.style,
+          roofTile: value.canopy.roof_tile,
+          trimTile: value.canopy.trim_tile,
+          bracketTile: value.canopy.bracket_tile,
+          projection: value.canopy.projection,
+          accentTile: value.canopy.accent_tile ?? null,
+          accentLayer: value.canopy.accent_layer,
+        },
+        crown: {
+          eaveStyle: value.crown.eave_style,
+          ridgeBeamTile: value.crown.ridge_beam_tile,
+          finialTile: value.crown.finial_tile,
+          eaveTile: value.crown.eave_tile,
+          bracketTile: value.crown.bracket_tile,
+          parapetStyle: value.crown.parapet_style,
+          copingTile: value.crown.coping_tile,
+          copingAccentTile: value.crown.coping_accent_tile,
+        },
+        details: {
+          pipeTile: value.details.pipe_tile,
+          pipeBracketTile: value.details.pipe_bracket_tile,
+          sconceFrameTile: value.details.sconce_frame_tile,
+          sconceGlowTile: value.details.sconce_glow_tile,
+          ventFrameTile: value.details.vent_frame_tile,
+          ventGrilleTile: value.details.vent_grille_tile,
+        },
+      },
+    });
+    validateHeader(profile);
+    profiles[profile.arch] = profile;
+  }
+  return { profiles: Object.freeze(profiles), defaultArch };
+}
 
-/** Infer architectural genre from grid block states when no interior DNA is declared. */
-export const inferArchFromGridStates = (states: readonly GridState[]): TrimArchKind => {
-  if (
-    hasStateToken(states, 'cyan_concrete') ||
-    hasStateToken(states, 'cyan_stained_glass') ||
-    (hasStateToken(states, 'sea_lantern') && hasStateToken(states, 'light_gray_concrete'))
-  ) {
-    return 'scifi';
-  }
-  if (
-    hasStateToken(states, 'smooth_quartz') ||
-    hasStateToken(states, 'light_blue_stained_glass') ||
-    (hasStateToken(states, 'light_gray_concrete') && hasStateToken(states, 'white_concrete'))
-  ) {
-    return 'modern';
-  }
-  if (hasStateToken(states, 'exposed_copper') || hasStateToken(states, 'weathered_copper')) {
-    return 'industrial';
-  }
-  if (
-    (hasStateToken(states, 'deepslate_bricks') || hasStateToken(states, 'deepslate_tiles')) &&
-    !hasStateToken(states, 'planks') &&
-    !hasStateToken(states, 'white_terracotta')
-  ) {
-    return 'dungeon';
-  }
-  return 'medieval';
-};
-
-export type GridInteriors = NonNullable<StructureGrid['interiors']>;
+function openingSlots(
+  value: import('../../../project/stdlib/records').RecordEntry<'trim_profile'>['value'],
+) {
+  return {
+    plinth: {
+      style: value.plinth.style,
+      tile: value.plinth.tile,
+      capTile: value.plinth.cap_tile,
+      depth: value.plinth.depth,
+      height: value.plinth.height,
+      capHeight: value.plinth.cap_height,
+      revealTile: value.plinth.reveal_tile,
+    },
+    frame: {
+      alwaysCornerPilasters: value.frame.always_corner_pilasters,
+      pilasterDepth: value.frame.pilaster_depth,
+      primaryTile: value.frame.primary_tile,
+      accentStyle: value.frame.accent_style,
+      shoeTile: value.frame.shoe_tile,
+      capitalTile: value.frame.capital_tile,
+      accentTile: value.frame.accent_tile ?? null,
+      accentLayer: value.frame.accent_layer,
+      beltDepth: value.frame.belt_depth,
+      beltHeight: value.frame.belt_height,
+      beltTile: value.frame.belt_tile,
+    },
+    opening: {
+      paneTile: value.opening.pane_tile,
+      paneLayer: value.opening.pane_layer,
+      headerStyle: value.opening.header_style,
+      jambDepth: value.opening.jamb_depth,
+      headerAccent: value.opening.header_accent,
+      headerDepth: value.opening.header_depth,
+      sillDepth: value.opening.sill_depth,
+      recessDepth: value.opening.recess_depth,
+      jambTile: value.opening.jamb_tile,
+      headerTile: value.opening.header_tile,
+      keystoneTile: value.opening.keystone_tile,
+      sillTile: value.opening.sill_tile,
+      mullionTile: value.opening.mullion_tile,
+      archTile: value.opening.arch_tile,
+      windowAccent: value.opening.window_accent,
+      section: value.opening.section,
+    },
+  };
+}

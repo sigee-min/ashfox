@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -49,6 +50,7 @@ const fixture = ({ axis, target, neighbor, offset = [0, 0, 0] }: RunCase, len: n
   }
   const grid: StructureGrid = {
     id: 'run_mask',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 1,
     seed: 1,

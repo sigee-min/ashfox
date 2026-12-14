@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from './blocks';
 
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -17,6 +18,7 @@ export const smokeBuilding = (
       for (let x = 2 - span; x <= 2 + span; x++) voxels[(3 * 5 + z) * 5 + x] = 1;
   const grid: StructureGrid = {
     id: alias,
+    trim: testStructureCatalog.trim,
     dataVersion: 1,
     density: 1,
     seed: 1,

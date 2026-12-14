@@ -60,6 +60,7 @@ interface StructureDraft {
   readonly ops: StructureSourceOp[];
   density: StructureDensity | null;
   seed: number | null;
+  style?: string;
   size: IntVec3 | null;
   originY: number | null;
   dataVersion: number | null;
@@ -180,6 +181,12 @@ const readSizeVec3 = (expr: AshfoxExpr, file: string): IntVec3 => {
 const SCALAR_HANDLERS: Readonly<
   Record<string, (stmt: AshfoxAssignStmt, draft: StructureDraft) => void>
 > = {
+  style: (stmt, draft) => {
+    const expr = stmt.value;
+    if (draft.style || expr.kind !== 'path' || expr.segments.length !== 2)
+      return failAst(draft.file, stmt.span, 'single style = alias.Design', stmt.path);
+    draft.style = expr.value;
+  },
   size: (stmt, draft) => {
     if (draft.size !== null) failAst(draft.file, stmt.span, 'single size', stmt.path);
     draft.size = readSizeVec3(stmt.value, draft.file);
@@ -220,7 +227,7 @@ const readScalarAssign = (stmt: AshfoxAssignStmt, draft: StructureDraft): void =
     failAst(
       draft.file,
       stmt.span,
-      'size, density, seed, origin_y, data_version, or outputs',
+      'size, style, density, seed, origin_y, data_version, or outputs',
       stmt.path,
       [...Object.keys(SCALAR_HANDLERS), 'outputs'],
     );
@@ -392,6 +399,7 @@ const buildStructureUnit = (
     ...(designChecks ? { designChecks } : {}),
     density: draft.density ?? DEFAULT_STRUCTURE_DENSITY,
     seed: draft.seed ?? 1,
+    ...(draft.style ? { style: draft.style } : {}),
     size: draft.size,
     ...(draft.originY !== null && draft.originY < 0 ? { originY: draft.originY } : {}),
     dataVersion: draft.dataVersion ?? DEFAULT_DATA_VERSION,

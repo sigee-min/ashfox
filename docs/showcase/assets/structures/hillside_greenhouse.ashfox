@@ -1,5 +1,6 @@
 ashfox 1
 structure hillside_greenhouse {
+  import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/desk_lamp" as f_desk_lamp;
@@ -12,6 +13,7 @@ structure hillside_greenhouse {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 651; density = 2; traits { tags = [farmhouse]; }
+  style = styles.RusticInterior;
   size = (13b, 24b, 20b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

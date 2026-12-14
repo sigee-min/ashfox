@@ -1,5 +1,6 @@
 ashfox 1
 structure tidal_observatory {
+  import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/desk_lamp" as f_desk_lamp;
   import "std/asset/furniture/display_case" as f_display_case;
@@ -11,6 +12,7 @@ structure tidal_observatory {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 382; density = 2; traits { tags = [watchtower]; }
+  style = styles.NordicInterior;
   size = (13b, 24b, 14b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

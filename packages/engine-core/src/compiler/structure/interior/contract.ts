@@ -10,15 +10,11 @@ import type {
 } from '../../../project/structure/contract';
 import {
   CEILING_FINISHES,
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   type BaseboardStyle,
   type CeilingFinish,
   type CeilingStyle,
   type FloorPatternStyle,
   type InteriorAnchor,
-  type InteriorArchKind,
-  type InteriorMoodKind,
   type InteriorPropAst,
   type InteriorRoomOp,
   type InteriorSubItemAst,
@@ -49,8 +45,6 @@ export {
 
 export {
   CEILING_FINISHES,
-  STYLE_DNA_ARCHES,
-  STYLE_DNA_MOODS,
   type BaseboardStyle,
   type CeilingFinish,
   type CeilingStyle,
@@ -65,8 +59,8 @@ export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
 export const VANILLA_NBT_DATA_VERSION = 3955 as const;
 export const MIN_VANILLA_HEADROOM_BLOCKS = 2 as const;
 
-export type StyleDnaArch = InteriorArchKind;
-export type StyleDnaMood = InteriorMoodKind;
+export type StyleDnaArch = string;
+export type StyleDnaMood = string;
 
 export interface StyleDna {
   readonly arch: StyleDnaArch;

@@ -56,6 +56,7 @@ const makeRoom = (overrides: Partial<InteriorRoomInput> = {}): InteriorRoomInput
 
 const testAuthoredPaletteAndFloorPatterns = (): void => {
   const tiles = resolveShellTiles(
+    testStructureCatalog,
     'rustic',
     {
       floor: 'birch_planks',
@@ -77,7 +78,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
       trim: 'dark_oak_planks',
     },
   });
-  const hbShell = buildInteriorShell(hbRoom, testStructure(hbRoom, []), []);
+  const hbShell = buildInteriorShell(testStructureCatalog, hbRoom, testStructure(hbRoom, []), []);
   const hbBoxes = hbShell.boxes.filter((b) => b.semantic_tag === 'floor_herringbone');
   assert.ok(hbBoxes.length >= 4 * 8 * 7, 'herringbone emits 4 parquet staves per cell');
   assert.ok(
@@ -93,7 +94,7 @@ const testAuthoredPaletteAndFloorPatterns = (): void => {
     const r = makeRoom({
       architecture: { ...makeRoom().architecture, floor_pattern: pat },
     });
-    const sh = buildInteriorShell(r, testStructure(r, []), []);
+    const sh = buildInteriorShell(testStructureCatalog, r, testStructure(r, []), []);
     assert.ok(
       sh.boxes.some((b) => b.semantic_tag === `floor_${pat}`),
       `floor pattern ${pat} emits tagged geometry`,
@@ -305,10 +306,10 @@ const testCraftPropsVignettesAndActivities = (): void => {
     ],
   });
   const occ = testStructure(kitchen, []);
-  const sh = buildInteriorShell(kitchen, occ, []);
+  const sh = buildInteriorShell(testStructureCatalog, kitchen, occ, []);
   const solved = solveInteriorLayout(testStructureCatalog, kitchen, occ, sh.boxes);
   const auditFor = (room: InteriorRoomInput) =>
-    evaluateInteriorAudit({
+    evaluateInteriorAudit(testStructureCatalog, {
       room,
       ir: {
         room_id: kitchen.room_id,

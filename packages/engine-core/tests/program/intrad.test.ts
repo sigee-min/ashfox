@@ -1,6 +1,6 @@
 import { diningSeats } from '../support/facing';
 import { socketModel } from '../support/facing';
-type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[0];
+type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[1];
 import { testStructureCatalog } from '../support/look';
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
@@ -291,7 +291,13 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
     ),
   );
 
-  const playable = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
+  const playable = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    room,
+    ir,
+    solveRoom(room).hooks,
+    'timber_room',
+  );
   assert.ok(playable.schema_version === 1 && playable.acoustic_space === 'timber_room');
   const kinds = new Set(playable.hooks.map((h) => h.kind));
   for (const k of ['sit', 'hinge', 'toggle_light', 'station', 'audio_emitter'] as const) {
@@ -345,7 +351,13 @@ const testSunShaftsPanesAndPlayableHooks = (): void => {
       },
     ],
   };
-  const ryokanMeta = emitPlayableInteriorMeta(ryokan, ir, solveRoom(ryokan).hooks, 'timber_room');
+  const ryokanMeta = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    ryokan,
+    ir,
+    solveRoom(ryokan).hooks,
+    'timber_room',
+  );
   assert.ok(
     ryokanMeta.hooks.some((h) => h.kind === 'slide') &&
       ryokanMeta.hooks.some((h) => h.kind === 'audio_emitter' && h.cue_kind === 'chime'),
@@ -370,7 +382,13 @@ const testInteriorAuditPassAndFailureGates = (): void => {
   const room = makeTavernRoom(0.75, '#f59e42');
   const ir = makeTavernIr();
   const sunShafts = generateInteriorSunShafts(testStructureCatalog, room);
-  const playableMeta = emitPlayableInteriorMeta(room, ir, solveRoom(room).hooks, 'timber_room');
+  const playableMeta = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    room,
+    ir,
+    solveRoom(room).hooks,
+    'timber_room',
+  );
   const circulation = snapshotOf(room, ir.boxes);
   const passInput: InteriorAuditInput = {
     room,
@@ -380,7 +398,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     sunShafts,
     playableMeta,
   };
-  const passReport = evaluateInteriorAudit(passInput);
+  const passReport = evaluateInteriorAudit(testStructureCatalog, passInput);
 
   assert.equal(passReport.passed, true, JSON.stringify(passReport));
   assert.ok(passReport.score >= 75, `Expected passing score >= 75, got ${passReport.score}`);
@@ -399,7 +417,10 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       organic: 0.9,
     },
   };
-  const noisyZenReport = evaluateInteriorAudit({ ...passInput, room: noisyZenRoom });
+  const noisyZenReport = evaluateInteriorAudit(testStructureCatalog, {
+    ...passInput,
+    room: noisyZenRoom,
+  });
   assert.ok(
     noisyZenReport.metrics.organic_calibration_delta >= 0.79 &&
       noisyZenReport.submetrics.find((s) => s.id === 'interior.organic')!.score < 2,
@@ -415,7 +436,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       passed: false,
     },
   };
-  const failNbtReport = evaluateInteriorAudit({ ...passInput, nbt: badNbt });
+  const failNbtReport = evaluateInteriorAudit(testStructureCatalog, { ...passInput, nbt: badNbt });
   assert.ok(!failNbtReport.passed && failNbtReport.score <= 45);
   assert.equal(failNbtReport.metrics.min_headroom_b, circulation.min_headroom_b);
   assert.equal(failNbtReport.metrics.blocked_opening_count, circulation.blocked_opening_count);
@@ -441,7 +462,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       }),
     ],
   };
-  const directFail = evaluateInteriorAudit({
+  const directFail = evaluateInteriorAudit(testStructureCatalog, {
     ...passInput,
     ...withAuditBoxes(passInput, blockedIr.boxes),
   });
@@ -464,7 +485,7 @@ const testInteriorAuditPassAndFailureGates = (): void => {
       semantic_tag: 'volume_mezzanine',
     }),
   ]);
-  const soffitFail = evaluateInteriorAudit({ ...lowSoffit, nbt: cleanNbt });
+  const soffitFail = evaluateInteriorAudit(testStructureCatalog, { ...lowSoffit, nbt: cleanNbt });
   assert.equal(lowSoffit.circulation.clear_path_cells.length, 0);
   assert.equal(lowSoffit.circulation.blocked_opening_count, 1);
   assert.equal(lowSoffit.circulation.min_headroom_b, 1.75);
@@ -487,7 +508,10 @@ const testInteriorAuditPassAndFailureGates = (): void => {
     obstructedWindow.ir,
   );
   assert.equal(windowNbt.clearance.passed, true);
-  const windowFail = evaluateInteriorAudit({ ...obstructedWindow, nbt: windowNbt });
+  const windowFail = evaluateInteriorAudit(testStructureCatalog, {
+    ...obstructedWindow,
+    nbt: windowNbt,
+  });
   assert.equal(obstructedWindow.circulation.blocked_opening_count, 1);
   assert.equal(windowFail.metrics.blocked_opening_count, 1);
   assert.equal(windowFail.hard_gates.find((g) => g.id === 'unblocked_openings')!.passed, false);

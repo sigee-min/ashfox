@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { compileFurnishedRoom } from '../support/camera';
 import { solidBoxFlags } from '../support/interior';
 import { cell } from '../support/blocks';
@@ -39,6 +40,7 @@ const makeRoomGrid = (
   }
   return {
     id: 'cull_room',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     size: [w, h, d],
     density: 1,
@@ -286,7 +288,7 @@ const testFloorWallAndOpeningCulling = (): void => {
 
 const testFloorPatternCulling = (): void => {
   const room: InteriorRoomInput = { ...baseRoom(), bounds_to: [3, 5, 3] };
-  const tiles = resolveShellTiles('rustic');
+  const tiles = resolveShellTiles(testStructureCatalog, 'rustic');
   const bakePattern = (pattern: FloorPatternStyle, cut = new Set<number>()): BatchStore => {
     const ir = makeIr(
       room,

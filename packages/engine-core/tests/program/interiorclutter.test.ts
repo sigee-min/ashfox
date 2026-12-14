@@ -5,7 +5,6 @@ import { resolveInteriorArchitecture } from '../../src/compiler/structure/interi
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import {
-  STYLE_DNA_MOODS,
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
   type InteriorRoomInput,
@@ -67,8 +66,14 @@ const auditSolvedRoom = (room: InteriorRoomInput) => {
     corbel_blocked_cells: shell.corbel_blocked_cells,
   };
   const sunShafts = generateInteriorSunShafts(testStructureCatalog, solved.resolved_room);
-  const meta = emitPlayableInteriorMeta(solved.resolved_room, ir, solved.hooks, 'timber_room');
-  const audit = evaluateInteriorAudit({
+  const meta = emitPlayableInteriorMeta(
+    testStructureCatalog,
+    solved.resolved_room,
+    ir,
+    solved.hooks,
+    'timber_room',
+  );
+  const audit = evaluateInteriorAudit(testStructureCatalog, {
     room: solved.resolved_room,
     mounts: solved.custom_mounts,
     ir,
@@ -217,7 +222,7 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
 const testMoodEmissivesAndShellWallFinishing = (): void => {
   const seenLampColors = new Set<string>();
   const seenEmberColors = new Set<string>();
-  for (const mood of STYLE_DNA_MOODS) {
+  for (const mood of testStructureCatalog.moods) {
     const dna: StyleDna = {
       arch: 'modern',
       furn: 'modern',
@@ -225,8 +230,8 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       organic: 0.2,
     };
     const pal = testStructureCatalog.mood(mood, 'interiorclutter');
-    seenLampColors.add(pal.lamp);
-    seenEmberColors.add(pal.ember);
+    seenLampColors.add(pal.fixture_tint);
+    seenEmberColors.add(pal.fire_tint);
     const room = makeRoom(
       dna,
       [
@@ -267,7 +272,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       `mood ${mood} failed hard gates ${JSON.stringify(audit.hard_gates.filter((g) => !g.passed))}`,
     );
     assert.ok(
-      ir.boxes.some((b) => b.semantic_tag === 'wall_sconce' && b.color_tint === pal.lamp),
+      ir.boxes.some((b) => b.semantic_tag === 'wall_sconce' && b.color_tint === pal.fixture_tint),
       `expected wall_sconce with mood lamp tint for ${mood}`,
     );
     assert.ok(
@@ -277,11 +282,11 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
       `expected coffered light cove with mood strip tint for ${mood}`,
     );
     assert.ok(
-      ir.boxes.some((b) => b.id.includes('flame_halo') && b.color_tint === pal.ember),
+      ir.boxes.some((b) => b.id.includes('flame_halo') && b.color_tint === pal.fire_tint),
       `expected candle flame with mood ember tint for ${mood}`,
     );
   }
-  assert.equal(seenLampColors.size, STYLE_DNA_MOODS.length);
+  assert.equal(seenLampColors.size, testStructureCatalog.moods.length);
   assert.ok(seenEmberColors.size >= 4);
 
   const shellRoom = makeRoom(
@@ -334,13 +339,19 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
   ] satisfies typeof ir.boxes;
   const circulation = snapshotOf(shellRoom, boxes);
   const advIr = { ...ir, boxes, clear_path_cells: circulation.clear_path_cells };
-  const advAudit = evaluateInteriorAudit({
+  const advAudit = evaluateInteriorAudit(testStructureCatalog, {
     room: shellRoom,
     ir: advIr,
     circulation,
     solids: solidsOf(shellRoom),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(shellRoom, advIr, [], 'timber_room'),
+    playableMeta: emitPlayableInteriorMeta(
+      testStructureCatalog,
+      shellRoom,
+      advIr,
+      [],
+      'timber_room',
+    ),
   });
   assert.equal(advAudit.metrics.floating_block_count, 1);
 };

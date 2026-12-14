@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { resolveTrimProfile } from '../../src/compiler/structure/trim/trimProfile';
@@ -7,7 +8,7 @@ import {
 } from '../../src/compiler/structure/trim/roomTrim';
 
 export const assertRoomProbes = (grid: StructureGrid): void => {
-  const base = resolveTrimProfile('modern');
+  const base = resolveTrimProfile(testStructureCatalog.trim, 'modern');
   for (const n of [64, 128]) {
     let checks = 0;
     const interiors = Array.from({ length: n }, (_, i) => {

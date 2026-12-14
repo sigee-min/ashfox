@@ -1,3 +1,4 @@
+import { interiorKinds } from '../../../../library/sdk/language/interior';
 import { WORLD_DISTRICTS, YARD_KITS } from '../../../../library/sdk/language/world';
 import type { RegisteredSchema } from '@ashfox/internal-contracts';
 import { assetQuery, tagQueryFields } from '../program/syntax/tagQuery';
@@ -7,6 +8,7 @@ import {
   CEILING_STYLES,
   FLOOR_PATTERN_STYLES,
   MOLDING_STYLES,
+  WAINSCOT_STYLES,
 } from './interiorDef';
 
 const flag = (doc: string) => ({ type: { kind: 'bool' }, optional: true, doc }) as const;
@@ -36,20 +38,85 @@ const distance = (doc: string, max = 96) =>
 const enabled = (doc: string) => ({ ...flag(doc), default: false }) as const;
 const color = (doc: string) => ({ type: { kind: 'color' }, optional: false, doc }) as const;
 const tile = (doc: string) => ({ type: tag, optional: false, doc }) as const;
+const mechanism = <T extends readonly string[]>(values: T, doc: string) =>
+  ({ ...choice(values, doc), optional: false }) as const;
 export const roomSchemas = {
+  structure_style: {
+    ...base,
+    id: 'structure_style',
+    doc: 'Architecture, materials and default interior treatment.',
+    example: example(
+      'structure_style',
+      'architecture = example; trim_profile = example; floor_pattern = plank; baseboard = trim; wainscot = paneled; molding = timber_cornice; ceiling = open_truss; primary_floor = birch_planks; alternate_floor = spruce_planks; edge_tile = timber_trim; wall_tile = birch_planks; plinth_tile = stone_bricks; ceiling_tile = birch_planks; timber = spruce_planks; truss = a_frame; mood = minimal_bright; organic = 0.25; furnishings = { wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta; };',
+    ),
+    fields: {
+      architecture: tile('Architecture key.'),
+      trim_profile: tile('Facade section key.'),
+      proportions: {
+        type: { kind: 'vec3', unit: 'none' },
+        optional: true,
+        doc: 'Relative facade dimensions.',
+      },
+      roof_pitch: { ...distance('Roof rise per span.'), optional: true },
+      opening_rhythm: { ...distance('Opening spacing.'), optional: true },
+      weathering: { type: fraction, optional: true, doc: 'Surface wear.' },
+      default_interior: enabled('Use when the room omits an architecture.'),
+      mood: tile('Default mood record.'),
+      organic: { type: fraction, optional: false, doc: 'Construction variation.' },
+      furnishings: {
+        type: { kind: 'record', schema: 'furniture_palette' },
+        optional: false,
+        doc: 'Surface roles.',
+      },
+      floor_pattern: mechanism(FLOOR_PATTERN_STYLES, 'Floor layout.'),
+      baseboard: mechanism(BASEBOARD_STYLES, 'Wall base.'),
+      wainscot: mechanism(WAINSCOT_STYLES, 'Lower wall panels.'),
+      molding: mechanism(MOLDING_STYLES, 'Upper wall finish.'),
+      ceiling: mechanism(CEILING_STYLES, 'Ceiling layout.'),
+      truss: mechanism(interiorKinds.truss, 'Roof support.'),
+      timber: tile('Structural material.'),
+      sliding_doors: enabled('Slide door panels along the opening.'),
+      lit_coffers: enabled('Illuminate ceiling recesses.'),
+      strip_light_color: { ...color('Default strip color.'), optional: true },
+      primary_floor: tile('Primary floor.'),
+      alternate_floor: tile('Alternate floor.'),
+      edge_tile: tile('Edge tile.'),
+      wall_tile: tile('Wall tile.'),
+      plinth_tile: tile('Plinth tile.'),
+      ceiling_tile: tile('Ceiling tile.'),
+    },
+  },
+  vignette_audio: {
+    ...base,
+    id: 'vignette_audio',
+    doc: 'Sound at a station.',
+    example: example('vignette_audio', 'cue = clock_tick; radius = 6; gain_db = -15;'),
+    fields: {
+      cue: mechanism(
+        ['clock_tick', 'water_drip', 'chime', 'tech_hum', 'fire_loop', 'hearth_crackle'] as const,
+        'Sound cue.',
+      ),
+      radius: distance('Range in blocks.'),
+      gain_db: {
+        type: { kind: 'number', unit: 'none', min: -96, max: 0 },
+        optional: false,
+        doc: 'Gain in decibels.',
+      },
+    },
+  },
   interior_mood: {
     ...base,
     id: 'interior_mood',
     doc: 'Indoor light palette, sunlight and contact shadows.',
     example: example(
       'interior_mood',
-      'lamp = #ffaa77; strip = #ffffff; ember = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6; contact_ao = 0.4;',
+      'fixture_tint = #ffaa77; strip = #ffffff; fire_tint = #ff8800; ember_core = #ffdd00; sun_dir = (0.3,-0.7,0.5); intensity = 0.4; shaft_length_b = 6; contact_ao = 0.4;',
     ),
     fields: {
-      lamp: color('Lamp tint.'),
+      fixture_tint: color('Lamp tint.'),
       strip: color('Strip tint.'),
-      ember: color('Ember tint.'),
-      ember_core: color('Hot ember tint.'),
+      fire_tint: color('Ember tint.'),
+      ember_core: color('Hot fire_tint tint.'),
       sun_dir: {
         type: { kind: 'vec3', unit: 'none' },
         optional: false,
@@ -66,7 +133,7 @@ export const roomSchemas = {
     doc: 'Furniture and wall surfaces.',
     example: example(
       'furniture_palette',
-      'wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; accent = plaster_cream; art = carpet_red; shelf = terracotta;',
+      'wood = birch_planks; dark_wood = oak_planks; trim = plaster_white; metal = iron_flue; stone = stone_bricks; fabric = carpet_blue; highlight_tile = plaster_cream; art = carpet_red; utility_tag = wall_shelf; display_tile = terracotta;',
     ),
     fields: {
       wood: tile('Primary wood.'),
@@ -75,9 +142,10 @@ export const roomSchemas = {
       metal: tile('Hardware.'),
       stone: tile('Stone.'),
       fabric: tile('Fabric.'),
-      accent: tile('Highlights.'),
+      highlight_tile: tile('Highlights.'),
       art: tile('Wall art.'),
-      shelf: tile('Shelf ornament.'),
+      utility_tag: tile('Semantic tag for wall storage.'),
+      display_tile: tile('Shelf ornament.'),
     },
   },
   building_site: {
@@ -162,12 +230,12 @@ export const roomSchemas = {
       to: { type: { kind: 'vec3', unit: 'none' }, optional: false, doc: 'Upper corner.' },
       surface: { type: tag, optional: true, doc: 'Fixed surface.' },
       role: choice(
-        ['wood', 'dark_wood', 'trim', 'metal', 'stone', 'fabric', 'accent'] as const,
+        ['wood', 'dark_wood', 'trim', 'metal', 'stone', 'fabric', 'highlight_tile'] as const,
         'Furniture palette role.',
       ),
       layer: choice(['opaque', 'emissive', 'translucent', 'cutout'] as const, 'Render pass.'),
       tint: { type: { kind: 'color' }, optional: true, doc: 'Fixed tint.' },
-      glow: choice(['lamp', 'ember_core', 'ember'] as const, 'Mood tint.'),
+      glow: choice(['fixture_tint', 'ember_core', 'fire_tint'] as const, 'Mood tint.'),
     },
   },
   vignette: {
@@ -179,6 +247,11 @@ export const roomSchemas = {
       'parts = [{name = board; from = (2,0,3); to = (12,1,10); role = wood;}];',
     ),
     fields: {
+      audio: {
+        type: { kind: 'record', schema: 'vignette_audio' },
+        optional: true,
+        doc: 'Sound at the station.',
+      },
       contact_shade: enabled('Shade every part at its support.'),
       parts: {
         type: { kind: 'list', of: { kind: 'record', schema: 'vignette_part' }, maxItems: 64 },

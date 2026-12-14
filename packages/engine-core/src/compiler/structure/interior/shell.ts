@@ -4,7 +4,6 @@ import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type BaseboardStyle,
   type CeilingStyle,
-  type FloorPatternStyle,
   type InteriorArchitectureSpec,
   type InteriorOpeningSpan,
   type InteriorPropSpec,
@@ -14,7 +13,6 @@ import {
   type StyleDna,
   type StyleDnaArch,
   type SubVoxelBoxIR,
-  type WainscotStyle,
 } from './contract';
 import { emitCeiling } from './ceilingTrim';
 import type { StructuralOccupancy } from './occupancy';
@@ -43,46 +41,6 @@ interface InteriorShellResult {
   readonly shell_layer_count: number;
 }
 
-const archSpec = (
-  floor_pattern: FloorPatternStyle,
-  baseboard: BaseboardStyle,
-  wainscot: WainscotStyle,
-  molding: MoldingStyle,
-  ceiling: CeilingStyle,
-  strip_light_color?: string,
-): InteriorArchitectureSpec => ({
-  floor_pattern,
-  baseboard,
-  wainscot,
-  molding,
-  ceiling,
-  ...(strip_light_color ? { strip_light_color } : {}),
-});
-
-const DEFAULT_ARCHITECTURE_BY_ARCH: Readonly<Record<StyleDnaArch, InteriorArchitectureSpec>> = {
-  rustic: archSpec('plank', 'stone_plinth', 'paneled', 'timber_cornice', 'beamed'),
-  japanese: archSpec('tatami', 'trim', 'shoji_lattice', 'timber_cornice', 'slatted'),
-  modern: archSpec('herringbone', 'trim', 'none', 'strip_light', 'coffered', '#fff1d0'),
-  scifi: archSpec('grate', 'led_strip', 'tech_ribbed', 'neon_channel', 'coffered', '#4ce8ff'),
-  gothic: archSpec('stone_slab', 'stone_plinth', 'stone_dado', 'stone_cornice', 'vault'),
-  desert: archSpec('tile', 'stone_plinth', 'brick_dado', 'stone_cornice', 'beamed'),
-  industrial: archSpec('flagstone', 'stone_plinth', 'none', 'none', 'open_truss'),
-  nordic: archSpec('plank', 'trim', 'paneled', 'timber_cornice', 'open_truss'),
-};
-
-const TILES_BY_ARCH: Readonly<Record<StyleDnaArch, string>> = {
-  rustic: 'oak_planks|spruce_planks|timber_trim|spruce_planks|stone_bricks|dark_oak_planks',
-  japanese: 'birch_planks|oak_planks|timber_trim|plaster_cream|spruce_planks|birch_planks',
-  modern: 'birch_planks|smooth_stone|dark_oak_planks|plaster_white|iron_flue|plaster_white',
-  scifi: 'iron_flue|deepslate_tiles|iron_block|deepslate_bricks|soul_lantern|deepslate_tiles',
-  gothic:
-    'deepslate_tiles|stone_bricks|deepslate_bricks|stone_bricks|stone_bricks|deepslate_bricks',
-  desert: 'terracotta|plaster_cream|oak_planks|bricks|gold_block|oak_planks',
-  industrial:
-    'stone_bricks|cobblestone|deepslate_bricks|cobblestone|deepslate_bricks|spruce_planks',
-  nordic: 'birch_planks|spruce_planks|timber_trim|birch_planks|stone_bricks|birch_planks',
-};
-
 const COMPLEMENT_FLOOR_TILE: Readonly<Record<string, string>> = {
   oak_planks: 'spruce_planks',
   spruce_planks: 'dark_oak_planks',
@@ -98,11 +56,19 @@ const COMPLEMENT_FLOOR_TILE: Readonly<Record<string, string>> = {
 
 /** Resolves the 6-slot shell tile tuple, honoring authored room palettes and trim overrides. */
 export const resolveShellTiles = (
+  catalog: StructureCatalog,
   arch: StyleDnaArch,
   palette?: InteriorRoomPalette,
   trimTile?: string,
 ): TileTuple => {
-  const [a = '', b = '', c = '', d = '', e = '', f = ''] = TILES_BY_ARCH[arch].split('|');
+  const {
+    primary_floor: a,
+    alternate_floor: b,
+    edge_tile: c,
+    wall_tile: d,
+    plinth_tile: e,
+    ceiling_tile: f,
+  } = catalog.style(arch);
   const floorA = palette?.floor ?? a;
   const floorB = palette?.floor ? (COMPLEMENT_FLOOR_TILE[palette.floor] ?? b) : b;
   const trim = trimTile ?? palette?.trim ?? c;
@@ -113,7 +79,7 @@ export const resolveShellTiles = (
 };
 
 const needsEmissiveStrip = (
-  arch: StyleDnaArch,
+  litCoffers: boolean,
   baseboard: BaseboardStyle,
   molding: MoldingStyle,
   ceiling: CeilingStyle,
@@ -121,7 +87,7 @@ const needsEmissiveStrip = (
   baseboard === 'led_strip' ||
   molding === 'strip_light' ||
   molding === 'neon_channel' ||
-  (ceiling === 'coffered' && (arch === 'modern' || arch === 'scifi'));
+  (ceiling === 'coffered' && litCoffers);
 
 const resolveStripLightColor = (
   catalog: StructureCatalog,
@@ -133,7 +99,7 @@ const resolveStripLightColor = (
   overrideColor?: string,
 ): string | undefined => {
   if (overrideColor !== undefined) return overrideColor;
-  return needsEmissiveStrip(dna.arch, baseboard, molding, ceiling)
+  return needsEmissiveStrip(catalog.style(dna.arch).lit_coffers, baseboard, molding, ceiling)
     ? catalog.mood(dna.mood, dna.arch).strip
     : baseColor;
 };
@@ -157,7 +123,7 @@ export const resolveInteriorArchitecture = (
   spec?: Partial<InteriorArchitectureSpec>,
   finish?: NonNullable<InteriorRoomInput['program']>['finish'],
 ): InteriorArchitectureSpec => {
-  const base = DEFAULT_ARCHITECTURE_BY_ARCH[dna.arch];
+  const base = catalog.style(dna.arch);
   const baseboard = spec?.baseboard ?? finish?.baseboard ?? base.baseboard;
   const molding = spec?.molding ?? finish?.molding ?? base.molding ?? 'none';
   const ceiling = spec?.ceiling ?? finish?.ceiling ?? base.ceiling;
@@ -220,12 +186,13 @@ const emitCornerPosts = (
 };
 
 const resolveShellContext = (
+  catalog: StructureCatalog,
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs'>,
 ) => {
   const [from, to] = [input.bounds_from, input.bounds_to];
   const arch = input.architecture;
-  const p = resolveShellTiles(input.style_dna.arch, input.room_palette, arch.trim_tile);
+  const p = resolveShellTiles(catalog, input.style_dna.arch, input.room_palette, arch.trim_tile);
   const walls = roomWallCoords(from, to);
   const { shaftCells, headroomCells, landingCells } = structure.stairs;
   const wallSkipCells = new Set([...shaftCells, ...landingCells]);
@@ -234,12 +201,14 @@ const resolveShellContext = (
 
 /** Generates the placement-invariant 5-layer architectural shell honoring palettes & room roles. */
 export const buildInteriorShell = (
+  catalog: StructureCatalog,
   input: InteriorRoomInput,
   structure: Pick<StructuralOccupancy, 'stairs'>,
   corbelCandidates: readonly IntVec3[],
 ): InteriorShellResult => {
   const [from, to, ops] = [input.bounds_from, input.bounds_to, input.openings];
   const { arch, p, walls, shaftCells, headroomCells, wallSkipCells } = resolveShellContext(
+    catalog,
     input,
     structure,
   );
@@ -288,6 +257,6 @@ export const buildInteriorWallDecor = (
   structure: Pick<StructuralOccupancy, 'stairs'>,
   props: readonly InteriorPropSpec[],
 ): readonly SubVoxelBoxIR[] => {
-  const { p, walls, wallSkipCells } = resolveShellContext(input, structure);
+  const { p, walls, wallSkipCells } = resolveShellContext(catalog, input, structure);
   return emitWallDecor(catalog, walls, input, p, wallSkipCells, props);
 };

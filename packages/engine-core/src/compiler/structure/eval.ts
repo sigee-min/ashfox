@@ -98,6 +98,15 @@ const validateUpperStairExits = (
   }
 };
 
+const selectStyle = (state: EvalState, file: string, ref: string) => {
+  const [alias, id] = ref.split('.');
+  const imp = state.units.get(file)!.imports.find((i) => i.alias === alias);
+  const record = imp && state.units.get(state.relative(file, imp.path))?.records?.[id!];
+  if (!imp || record?.schema !== 'structure_style')
+    return failEval(file, 'structure.unknown-style', 'Unknown structure style ' + ref);
+  state.usedImports.get(file)?.add(imp.alias);
+  return record.value;
+};
 const attachGridExtras = (
   baseGrid: EvaluatedStructureResult['grid'],
   stairs: readonly StructureStairMeta[],
@@ -107,6 +116,7 @@ const attachGridExtras = (
 ): EvaluatedStructureResult['grid'] => {
   return {
     ...baseGrid,
+    ...(root.style && catalog.trim.defaultArch ? { style: catalog.trim.defaultArch } : {}),
     ...(nbtSuspensions.length ? { nbtSuspensions } : {}),
     ...(originY < 0 ? { originY } : {}),
     ...(catalog.building(root.traits.tags).policy?.stamp === 'tree'
@@ -171,6 +181,7 @@ const finalizeEvalResult = (
     rooms,
     openings,
     state.sockets,
+    catalog.trim,
     state.hasRoofTrim,
     state.roofCount,
     state.dormerCount,
@@ -229,6 +240,14 @@ export const evaluateResolvedStructure = (
   for (const [owner, aliases] of designUsedImports) {
     const target = state.usedImports.get(owner);
     if (target) for (const a of aliases) target.add(a);
+  }
+  if (root.style) {
+    const style = selectStyle(state, rootPath, root.style);
+    state.catalog = {
+      ...catalog,
+      defaultInterior: style.architecture,
+      trim: { ...catalog.trim, defaultArch: style.trim_profile },
+    };
   }
   const rootFrame =
     originY < 0 ? { ...IDENTITY_FRAME, offset: [0, -originY, 0] as const } : IDENTITY_FRAME;

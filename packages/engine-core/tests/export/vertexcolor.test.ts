@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
@@ -188,6 +189,7 @@ voxels[stoneIdx] = 1;
 voxels[(5 * gd + 0) * gw + 0] = 2;
 const loneGrid: StructureGrid = {
   id: 'lone',
+  trim: testStructureCatalog.trim,
   dataVersion: 3955,
   density: 1,
   seed: 1,

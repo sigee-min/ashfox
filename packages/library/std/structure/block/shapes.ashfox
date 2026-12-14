@@ -57,7 +57,7 @@ module shapes {
   }
   export design block_oak_fence : block {
     palette_key = oak_fence;
-    defaults = [wood_rail];
+    defaults = [wood_rail, rustic_rail, japanese_rail, modern_rail, scifi_rail, desert_rail, industrial_rail, nordic_rail];
     form = fence; surface = oak_planks; minecraft = "oak_fence";
     corbel = oak_stairs;
     tags = [plank, wood, framing];
@@ -163,35 +163,35 @@ module shapes {
   export design block_cobblestone_stairs : block {
     palette_key = cobblestone_stairs;
     form = stair; surface = cobblestone; minecraft = "cobblestone_stairs";
-    tags = [sootable, stone];
+    tags = [masonry, sootable, stone];
     backing = cobblestone;
     keys = [facing, half, shape, waterlogged];
   }
   export design block_stone_brick_stairs : block {
     palette_key = stone_brick_stairs;
     form = stair; surface = stone_bricks; minecraft = "stone_brick_stairs";
-    tags = [stone];
+    tags = [masonry, stone];
     backing = stone_bricks;
     keys = [facing, half, shape, waterlogged];
   }
   export design block_deepslate_brick_stairs : block {
     palette_key = deepslate_brick_stairs;
     form = stair; surface = deepslate_bricks; minecraft = "deepslate_brick_stairs";
-    tags = [stone];
+    tags = [masonry, stone];
     backing = deepslate_bricks;
     keys = [facing, half, shape, waterlogged];
   }
   export design block_deepslate_tile_stairs : block {
     palette_key = deepslate_tile_stairs;
     form = stair; surface = deepslate_tiles; minecraft = "deepslate_tile_stairs";
-    tags = [stone];
+    tags = [masonry, stone];
     backing = deepslate_tiles;
     keys = [facing, half, shape, waterlogged];
   }
   export design block_polished_deepslate_stairs : block {
     palette_key = polished_deepslate_stairs;
     form = stair; surface = deepslate_tiles; minecraft = "polished_deepslate_stairs";
-    tags = [stone];
+    tags = [masonry, stone];
     backing = polished_deepslate;
     keys = [facing, half, shape, waterlogged];
   }
@@ -205,7 +205,7 @@ module shapes {
   export design block_brick_stairs : block {
     palette_key = brick_stairs;
     form = stair; surface = bricks; minecraft = "brick_stairs";
-    tags = [stone];
+    tags = [masonry, stone];
     backing = bricks;
     keys = [facing, half, shape, waterlogged];
   }
@@ -214,33 +214,33 @@ module shapes {
     defaults = [rubble];
     form = slab; surface = cobblestone; minecraft = "cobblestone_slab";
     corbel = cobblestone_stairs;
-    tags = [sootable, stone];
+    tags = [masonry, sootable, stone];
   }
   export design block_stone_brick_slab : block {
     palette_key = stone_brick_slab;
     defaults = [gothic_slab, industrial_slab];
     form = slab; surface = stone_bricks; minecraft = "stone_brick_slab";
     corbel = stone_brick_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
   }
   export design block_deepslate_tile_slab : block {
     palette_key = deepslate_tile_slab;
     defaults = [scifi_slab];
     form = slab; surface = deepslate_tiles; minecraft = "deepslate_tile_slab";
     corbel = deepslate_tile_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
   }
   export design block_deepslate_brick_slab : block {
     palette_key = deepslate_brick_slab;
     form = slab; surface = deepslate_bricks; minecraft = "deepslate_brick_slab";
     corbel = deepslate_brick_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
   }
   export design block_polished_deepslate_slab : block {
     palette_key = polished_deepslate_slab;
     form = slab; surface = deepslate_tiles; minecraft = "polished_deepslate_slab";
     corbel = deepslate_brick_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
   }
   export design block_smooth_quartz_slab : block {
     palette_key = smooth_quartz_slab;
@@ -251,35 +251,35 @@ module shapes {
     palette_key = smooth_stone_slab;
     defaults = [modern_slab];
     form = slab; surface = smooth_stone; minecraft = "smooth_stone_slab";
-    tags = [stone];
+    tags = [masonry, stone];
   }
   export design block_cobblestone_wall : block {
     palette_key = cobblestone_wall;
     form = wall; surface = cobblestone; minecraft = "cobblestone_wall";
     corbel = cobblestone_stairs;
-    tags = [sootable, stone];
+    tags = [masonry, sootable, stone];
     keys = [north, east, south, west, waterlogged, up];
   }
   export design block_stone_brick_wall : block {
     palette_key = stone_brick_wall;
-    defaults = [stone_rail];
+    defaults = [gothic_rail];
     form = wall; surface = stone_bricks; minecraft = "stone_brick_wall";
     corbel = stone_brick_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
     keys = [north, east, south, west, waterlogged, up];
   }
   export design block_mossy_stone_brick_wall : block {
     palette_key = mossy_stone_brick_wall;
     form = wall; surface = mossy_stone_bricks; minecraft = "mossy_stone_brick_wall";
     corbel = stone_brick_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
     keys = [north, east, south, west, waterlogged, up];
   }
   export design block_deepslate_brick_wall : block {
     palette_key = deepslate_brick_wall;
     form = wall; surface = deepslate_bricks; minecraft = "deepslate_brick_wall";
     corbel = deepslate_brick_stairs;
-    tags = [stone];
+    tags = [masonry, stone];
     keys = [north, east, south, west, waterlogged, up];
   }
   export design block_glass_pane : block {
@@ -308,13 +308,13 @@ module shapes {
   export design block_cauldron : block {
     palette_key = cauldron;
     form = slab; surface = deepslate_bricks; minecraft = "cauldron";
-    tags = [breachable, metal, furniture, interior];
+    tags = [masonry, breachable, metal, furniture, interior];
     interact = workstation;
   }
   export design block_polished_andesite_wall : block {
     palette_key = polished_andesite_wall;
     form = wall; surface = polished_andesite; minecraft = "polished_andesite_wall";
-    tags = [stone];
+    tags = [masonry, stone];
     keys = [north, east, south, west, waterlogged, up];
   }
   export design block_quartz_stairs : block {

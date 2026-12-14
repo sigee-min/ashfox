@@ -4,28 +4,6 @@ import type { SourceSpan } from '../source/contract';
 import type { CardinalFacing } from './facings';
 type IntVec2 = readonly [number, number];
 
-export const STYLE_DNA_ARCHES = [
-  'rustic',
-  'japanese',
-  'modern',
-  'scifi',
-  'gothic',
-  'desert',
-  'industrial',
-  'nordic',
-] as const;
-export type InteriorArchKind = (typeof STYLE_DNA_ARCHES)[number];
-
-export const STYLE_DNA_MOODS = [
-  'warm_hearth',
-  'zen_daylight',
-  'minimal_bright',
-  'cyber_neon',
-  'arcane_dusk',
-  'sunbaked_ochre',
-] as const;
-export type InteriorMoodKind = (typeof STYLE_DNA_MOODS)[number];
-
 export const BASEBOARD_STYLES = ['none', 'trim', 'stone_plinth', 'led_strip'] as const;
 export type BaseboardStyle = (typeof BASEBOARD_STYLES)[number];
 
@@ -79,9 +57,10 @@ export type MountSurface = (typeof MOUNT_SURFACES)[number];
 export type InteriorAnchor = CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center';
 
 export interface InteriorDnaAst {
-  readonly arch: InteriorArchKind;
-  readonly furn?: InteriorArchKind;
-  readonly mood?: InteriorMoodKind;
+  readonly source?: { readonly file: string; readonly span: SourceSpan };
+  readonly arch: string;
+  readonly furn?: string;
+  readonly mood?: string;
   readonly organic?: number;
 }
 
@@ -108,7 +87,7 @@ export type InteriorVolumeAst =
       step_facing?: CardinalFacing;
       floor_pattern?: FloorPatternStyle;
       trim_tile?: string;
-      railing?: (typeof interiorKinds.railing)[number];
+      railStyle?: (typeof interiorKinds.railing)[number];
       nested: readonly InteriorSubItemAst[];
     }>
   | Readonly<{
@@ -117,7 +96,7 @@ export type InteriorVolumeAst =
       on: CardinalFacing;
       depth: number;
       y_offset_b?: number;
-      railing: (typeof interiorKinds.railing)[number];
+      railStyle: (typeof interiorKinds.railing)[number];
       stair_at?: IntVec2;
       support_pillars?: boolean;
       nested: readonly InteriorSubItemAst[];
@@ -166,7 +145,6 @@ export interface InteriorPropAst {
   readonly length?: number;
   readonly facing?: CardinalFacing;
   readonly facing_explicit?: boolean;
-  readonly style_override?: InteriorArchKind;
   readonly seat_count?: number;
   readonly auto_join?: boolean;
   readonly rotation_deg?: number;

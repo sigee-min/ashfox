@@ -54,7 +54,7 @@ const emitPlinthUpperCourse = (
     smp,
   );
   if (p.style === 'armored_skirt' && p.revealTile) {
-    const layer = p.revealTile.startsWith('scifi_led') ? 'emissive' : 'opaque';
+    const layer = prof.accentLayer;
     const strip: [number, number, number, number, number, number, string, number, typeof layer] = [
       p.depth,
       p.depth + 0.35,

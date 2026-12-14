@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import { analyzeCirculation } from '../../src/audit/structure/circulation';
@@ -64,6 +65,7 @@ const makeGrid = (rooms: readonly RoomFixture[], floors: readonly Floor[]): Stru
   }
   return {
     id: 'circulation_fixture',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 2,
     seed: 1,

@@ -1,0 +1,116 @@
+ashfox 1 module trim {
+  export design MedievalSection : trim_profile {
+    arch = medieval; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim;
+      arch_tile = stone_bricks; belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim;
+      show_flower_box = true; timber_frame = true;
+    plinth = { style = stepped_masonry; tile = stone_bricks; cap_tile = polished_andesite; depth = 2; height = 8; cap_height = 2.5; };
+    frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
+      shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
+      belt_tile = timber_trim; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
+      keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
+      window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
+    canopy = { style = bracketed_eave; roof_tile = dark_oak_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = rafter_tails; ridge_beam_tile = dark_oak_planks; finial_tile = chiseled_stone_bricks; eave_tile = dark_oak_planks;
+      bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = lantern;
+      vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue; };
+  }
+  export design FantasySection : trim_profile {
+    arch = fantasy; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
+      belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
+      timber_frame = true;
+    plinth = { style = stepped_masonry; tile = mossy_stone_bricks; cap_tile = chiseled_stone_bricks; depth = 2; height = 8; cap_height = 2.5; };
+    frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
+      shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
+      belt_tile = timber_trim; };
+    opening = { pane_tile = soul_lantern; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
+      keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
+      window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
+    canopy = { style = bracketed_eave; roof_tile = dark_oak_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = rafter_tails; ridge_beam_tile = dark_oak_planks; finial_tile = gold_block; eave_tile = dark_oak_planks;
+      bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = soul_lantern;
+      vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue; };
+  }
+  export design RusticSection : trim_profile {
+    arch = rustic; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
+      belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
+      timber_frame = true;
+    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; depth = 2; height = 8; cap_height = 2.5; };
+    frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
+      shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
+      belt_tile = timber_trim; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
+      keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
+      window_accent = flower_box; section = [(0, 4.2), (0.7, 6.2)]; };
+    canopy = { style = bracketed_eave; roof_tile = spruce_planks; trim_tile = timber_trim; bracket_tile = iron_flue; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = rafter_tails; ridge_beam_tile = timber_trim; finial_tile = timber_trim; eave_tile = dark_oak_planks;
+      bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = lantern;
+      vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue; };
+  }
+  export design JapaneseSection : trim_profile {
+    arch = japanese; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim;
+      arch_tile = stone_bricks; belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim;
+      show_flower_box = true; timber_frame = true;
+    plinth = { style = stepped_masonry; tile = polished_andesite; cap_tile = deepslate_tiles; depth = 1.8; height = 7; cap_height = 2; };
+    frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
+      shoe_tile = polished_andesite; capital_tile = spruce_planks; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = timber_trim; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = timber_trim; header_tile = timber_trim;
+      keystone_tile = chiseled_stone_bricks; sill_tile = spruce_planks; mullion_tile = timber_trim; arch_tile = stone_bricks;
+      window_accent = shutter_bracket; section = [(0, 4.2), (0.7, 6.2)]; };
+    canopy = { style = bracketed_eave; roof_tile = deepslate_tiles; trim_tile = spruce_planks; bracket_tile = timber_trim; projection = 12;
+      accent_layer = opaque; };
+    crown = { eave_style = rafter_tails; ridge_beam_tile = deepslate_tiles; finial_tile = spruce_planks; eave_tile = spruce_planks;
+      bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = copper_block; pipe_bracket_tile = iron_flue; sconce_frame_tile = spruce_planks; sconce_glow_tile = window_glow;
+      vent_frame_tile = spruce_planks; vent_grille_tile = timber_trim; };
+  }
+  export design NordicSection : trim_profile {
+    arch = nordic; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
+      belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
+      timber_frame = true;
+    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; depth = 2.2; height = 9; cap_height = 2.5; };
+    frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = spruce_planks; accent_style = tie_beam_cap;
+      shoe_tile = cobblestone; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
+      belt_tile = timber_trim; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = timber_lintel; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = spruce_planks; header_tile = spruce_planks;
+      keystone_tile = chiseled_stone_bricks; sill_tile = stone_bricks; mullion_tile = timber_trim; arch_tile = stone_bricks;
+      window_accent = shutter_bracket; section = [(0, 4.2), (0.7, 6.2)]; };
+    canopy = { style = bracketed_eave; roof_tile = spruce_planks; trim_tile = timber_trim; bracket_tile = timber_trim; projection = 11;
+      accent_layer = opaque; };
+    crown = { eave_style = rafter_tails; ridge_beam_tile = spruce_planks; finial_tile = timber_trim; eave_tile = spruce_planks;
+      bracket_tile = timber_trim; parapet_style = none; coping_tile = stone_bricks; coping_accent_tile = chiseled_stone_bricks; };
+    details = { pipe_tile = iron_flue; pipe_bracket_tile = iron_flue; sconce_frame_tile = iron_flue; sconce_glow_tile = lantern;
+      vent_frame_tile = stone_bricks; vent_grille_tile = iron_flue; };
+  }
+  export design DesertSection : trim_profile {
+    arch = desert; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = terracotta;
+      belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
+      timber_frame = true;
+    plinth = { style = stepped_masonry; tile = terracotta; cap_tile = smooth_stone; depth = 2; height = 8; cap_height = 2.5; };
+    frame = { always_corner_pilasters = true; pilaster_depth = 1.6; primary_tile = terracotta; accent_style = tie_beam_cap;
+      shoe_tile = smooth_stone; capital_tile = chiseled_stone_bricks; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5;
+      belt_height = 3.5; belt_tile = terracotta; };
+    opening = { pane_tile = window_glow; pane_layer = emissive; header_style = keystone_arch; jamb_depth = 2; header_accent = false;
+      header_depth = 2.6; sill_depth = 2.8; recess_depth = 5.5; jamb_tile = terracotta; header_tile = smooth_stone;
+      keystone_tile = chiseled_stone_bricks; sill_tile = smooth_stone; mullion_tile = timber_trim; arch_tile = terracotta;
+      window_accent = shutter_bracket; section = [(0, 4), (0.5, 6)]; };
+    canopy = { style = arch_hood; roof_tile = terracotta; trim_tile = smooth_stone; bracket_tile = timber_trim; projection = 10;
+      accent_layer = opaque; };
+    crown = { eave_style = dentil_course; ridge_beam_tile = terracotta; finial_tile = smooth_stone; eave_tile = terracotta;
+      bracket_tile = timber_trim; parapet_style = stepped_coping; coping_tile = smooth_stone; coping_accent_tile = terracotta; };
+    details = { pipe_tile = terracotta; pipe_bracket_tile = iron_flue; sconce_frame_tile = gold_block; sconce_glow_tile = lantern;
+      vent_frame_tile = terracotta; vent_grille_tile = timber_trim; };
+  }
+}

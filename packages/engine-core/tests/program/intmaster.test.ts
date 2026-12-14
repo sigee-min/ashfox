@@ -17,7 +17,7 @@ import {
 import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 
 const makeMastercraftRoom = (
   kind: string,
@@ -26,7 +26,12 @@ const makeMastercraftRoom = (
 ): InteriorRoomInput => ({
   room_id: kind === 'smithy' ? 'smithy' : 'master_room',
   kind,
-  style_dna: parseClosedStyleDna({ arch, furn: arch, mood: 'warm_hearth', organic: 0.5 }),
+  style_dna: resolveStyleDna(testStructureCatalog, {
+    arch,
+    furn: arch,
+    mood: 'warm_hearth',
+    organic: 0.5,
+  }),
   architecture: {
     floor_pattern: 'plank',
     baseboard: 'trim',
@@ -78,7 +83,11 @@ const testSculptedHearthsAndAltars = (): void => {
       height_b: 3,
     },
   ]);
-  const vols = buildSculptedVolumes(hearthRoom, new Map([['hearth_1', false]]));
+  const vols = buildSculptedVolumes(
+    testStructureCatalog,
+    hearthRoom,
+    new Map([['hearth_1', false]]),
+  );
   const ids = new Set(vols.boxes.map((b) => b.id));
   assert.ok(ids.has('alc_hearth_1_arm'), 'fireplace should emit hanging kettle crane arm');
   assert.ok(ids.has('alc_hearth_1_ktl'), 'fireplace should emit hanging cauldron');
@@ -103,6 +112,7 @@ const testSculptedHearthsAndAltars = (): void => {
     },
   ]);
   const smithyVols = buildSculptedVolumes(
+    testStructureCatalog,
     { ...smithyRoom, program: { slots: [], tags: [], finish: { bellows: true } } },
     new Map([['forge_1', false]]),
   );
@@ -121,7 +131,11 @@ const testSculptedHearthsAndAltars = (): void => {
       height_b: 3,
     },
   ]);
-  const altarVols = buildSculptedVolumes(chapelRoom, new Map([['altar_1', false]]));
+  const altarVols = buildSculptedVolumes(
+    testStructureCatalog,
+    chapelRoom,
+    new Map([['altar_1', false]]),
+  );
   const aIds = new Set(altarVols.boxes.map((b) => b.id));
   assert.ok(
     aIds.has('alc_altar_1_cl') && aIds.has('alc_altar_1_ap'),
@@ -136,7 +150,7 @@ const testSculptedHearthsAndAltars = (): void => {
 const testArchitecturalMillworkAndProps = (): void => {
   const room = makeMastercraftRoom('living', 'rustic', []);
   const structure = testStructure(room, []);
-  const shell = buildInteriorShell(room, structure, []);
+  const shell = buildInteriorShell(testStructureCatalog, room, structure, []);
   const tags = new Set(shell.boxes.map((b) => b.semantic_tag));
   assert.ok(tags.has('molding_window'), 'shell should emit recessed window sill & jamb trim');
   assert.ok(
@@ -247,7 +261,11 @@ const testResolvedForgeProfileAndPrecedence = (): void => {
           bellows || wall_hooks
             ? { ...base, program: { slots: [], tags: [], finish: { bellows, wall_hooks } } }
             : base;
-        const vols = buildSculptedVolumes(room, new Map([['forge_1', false]]));
+        const vols = buildSculptedVolumes(
+          testStructureCatalog,
+          room,
+          new Map([['forge_1', false]]),
+        );
         const volIds = new Set(vols.boxes.map((b) => b.id));
         assert.equal(volIds.has('alc_forge_1_blw_l'), bellows, `${kind}/${name} bellows`);
         assert.equal(volIds.has('alc_forge_1_coal_heap'), bellows, `${kind}/${name} coal`);

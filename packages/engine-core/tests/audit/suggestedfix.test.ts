@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
@@ -308,6 +309,7 @@ const testWatertightSuggestedFixes = (): void => {
     }
     return {
       id: `watertight_${mode}`,
+      trim: testStructureCatalog.trim,
       dataVersion: 3955,
       density: 2,
       seed: 1,

@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import assert from 'node:assert/strict';
 import {
@@ -246,6 +247,7 @@ const gridOf = (neighbor?: Vec3, custom = false): StructureGrid => {
   }
   return {
     id: 'faces',
+    trim: testStructureCatalog.trim,
     dataVersion: 1,
     density: 1,
     seed: 0,

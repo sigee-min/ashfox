@@ -238,7 +238,7 @@ const testAstLoweringImplicitVsExplicitFacing = (): void => {
     ],
   };
 
-  const framed = transformInteriorOpByFrame(op, IDENTITY_FRAME, roomMeta);
+  const framed = transformInteriorOpByFrame(testStructureCatalog, op, IDENTITY_FRAME, roomMeta);
   const lowered = lowerInteriorAstToInput(
     testStructureCatalog,
     framed,

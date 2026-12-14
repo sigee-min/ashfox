@@ -47,6 +47,7 @@ voxels[at(1, 4, 2)] = 3;
 voxels[at(3, 4, 2)] = 3;
 const eaveGrid: StructureGrid = {
   id: 'eave',
+  trim: testStructureCatalog.trim,
   dataVersion: 3955,
   density: 1,
   seed: 1,

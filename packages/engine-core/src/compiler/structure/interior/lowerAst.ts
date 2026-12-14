@@ -15,7 +15,6 @@ import {
   type InteriorSunShaftConfig,
   type InteriorVolumeSpec,
   type LoweredInteriorProp,
-  type StyleDna,
   type TrussStyle,
 } from './contract';
 import { lowerFramedWallLineAnchor, lowerVolumeAst } from './lowerItems';
@@ -30,17 +29,6 @@ interface LoweredInteriorContext {
     readonly enabled?: boolean;
   };
 }
-
-const DEFAULT_TRUSS_BY_ARCH: Readonly<Record<StyleDna['arch'], TrussStyle>> = {
-  rustic: 'a_frame',
-  japanese: 'king_post',
-  modern: 'steel_web',
-  scifi: 'steel_web',
-  gothic: 'king_post',
-  desert: 'a_frame',
-  industrial: 'steel_web',
-  nordic: 'a_frame',
-};
 
 const toOpeningSpan = (op: StructureOpeningMeta, idx: number): InteriorOpeningSpan => ({
   id: `${op.room}_${op.wall}_${op.kind}_${idx}`,
@@ -152,13 +140,13 @@ const maybePushDefaultTruss = (
   architecture: InteriorArchitectureSpec,
   volumes: InteriorVolumeSpec[],
   room: StructureRoomMeta,
-  arch: StyleDna['arch'],
+  style: TrussStyle,
 ): void => {
   if (architecture.ceiling !== 'open_truss' || volumes.some((v) => v.kind === 'open_truss')) return;
   volumes.push({
     kind: 'open_truss',
     id: `${room.name}_truss`,
-    style: DEFAULT_TRUSS_BY_ARCH[arch],
+    style,
     axis: room.to[0] - room.from[0] >= room.to[2] - room.from[2] ? 'x' : 'z',
   });
 };
@@ -192,7 +180,7 @@ export const lowerInteriorAstToInput = (
   }
   const propsById = indexRoomProps(loweredProps, room.name);
   const props = [...propsById.values()];
-  maybePushDefaultTruss(architecture, volumes, room, dna.arch);
+  maybePushDefaultTruss(architecture, volumes, room, catalog.style(dna.arch).truss);
   return {
     roomInput: {
       room_id: room.name,

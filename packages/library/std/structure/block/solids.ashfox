@@ -49,78 +49,78 @@ module solids {
   export design block_stone : block {
     palette_key = stone;
     form = full; surface = stone; minecraft = "stone";
-    tags = [breachable, stone];
+    tags = [masonry, breachable, stone];
   }
   export design block_smooth_stone : block {
     palette_key = smooth_stone;
     form = full; surface = smooth_stone; minecraft = "smooth_stone";
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_cobblestone : block {
     palette_key = cobblestone;
     defaults = [rubble_base, industrial_floor];
     form = full; surface = cobblestone; minecraft = "cobblestone";
     corbel = cobblestone_stairs;
-    tags = [breachable, sootable, stone];
+    tags = [masonry, breachable, sootable, stone];
   }
   export design block_mossy_cobblestone : block {
     palette_key = mossy_cobblestone;
     form = full; surface = mossy_cobblestone; minecraft = "mossy_cobblestone";
     corbel = cobblestone_stairs;
-    tags = [breachable, sootable, stone];
+    tags = [masonry, breachable, sootable, stone];
   }
   export design block_stone_bricks : block {
     palette_key = stone_bricks;
     defaults = [gothic_wall];
     form = full; surface = stone_bricks; minecraft = "stone_bricks";
     corbel = stone_brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_cracked_stone_bricks : block {
     palette_key = cracked_stone_bricks;
     form = full; surface = stone_bricks; minecraft = "cracked_stone_bricks";
     corbel = stone_brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_mossy_stone_bricks : block {
     palette_key = mossy_stone_bricks;
     form = full; surface = mossy_stone_bricks; minecraft = "mossy_stone_bricks";
     corbel = stone_brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_chiseled_stone_bricks : block {
     palette_key = chiseled_stone_bricks;
     defaults = [gothic_trim];
     form = full; surface = chiseled_stone_bricks; minecraft = "chiseled_stone_bricks";
     corbel = stone_brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_deepslate_bricks : block {
     palette_key = deepslate_bricks;
     defaults = [soot, scifi_trim, gothic_floor];
     form = full; surface = deepslate_bricks; minecraft = "deepslate_bricks";
     corbel = deepslate_brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_deepslate_tiles : block {
     palette_key = deepslate_tiles;
     defaults = [scifi_floor];
     form = full; surface = deepslate_tiles; minecraft = "deepslate_tiles";
     corbel = deepslate_tile_stairs;
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_bricks : block {
     palette_key = bricks;
     defaults = [industrial_wall];
     form = full; surface = bricks; minecraft = "bricks";
     corbel = brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_terracotta : block {
     palette_key = terracotta;
     defaults = [desert_floor];
     form = full; surface = terracotta; minecraft = "terracotta";
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_calcite : block {
     palette_key = calcite;
@@ -173,13 +173,13 @@ module solids {
   export design block_polished_andesite : block {
     palette_key = polished_andesite;
     form = full; surface = polished_andesite; minecraft = "polished_andesite";
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_polished_deepslate : block {
     palette_key = polished_deepslate;
     form = full; surface = deepslate_tiles; minecraft = "polished_deepslate";
     corbel = deepslate_brick_stairs;
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_glass : block {
     palette_key = glass;
@@ -272,7 +272,7 @@ module solids {
   export design block_furnace : block {
     palette_key = furnace;
     form = full; surface = stone; minecraft = "furnace";
-    tags = [stone, furniture, interior];
+    tags = [masonry, stone, furniture, interior];
     top = smooth_stone;
     bottom = smooth_stone;
     front = furnace_front;
@@ -282,7 +282,7 @@ module solids {
   export design block_blast_furnace : block {
     palette_key = blast_furnace;
     form = full; surface = stone; minecraft = "blast_furnace";
-    tags = [stone, furniture, interior];
+    tags = [masonry, stone, furniture, interior];
     top = smooth_stone;
     bottom = smooth_stone;
     front = furnace_front;
@@ -318,12 +318,12 @@ module solids {
   export design block_andesite : block {
     palette_key = andesite;
     form = full; surface = polished_andesite; minecraft = "andesite";
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_tuff : block {
     palette_key = tuff;
     form = full; surface = tuff; minecraft = "tuff";
-    tags = [breachable, stone];
+    tags = [masonry, breachable, stone];
   }
   export design block_smooth_sandstone : block {
     palette_key = smooth_sandstone;
@@ -334,18 +334,18 @@ module solids {
     palette_key = cracked_deepslate_bricks;
     form = full; surface = deepslate_bricks; minecraft = "cracked_deepslate_bricks";
     corbel = deepslate_brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_red_nether_bricks : block {
     palette_key = red_nether_bricks;
     form = full; surface = red_nether_bricks; minecraft = "red_nether_bricks";
     corbel = brick_stairs;
-    tags = [breachable, rustable, sootable, stone];
+    tags = [masonry, breachable, rustable, sootable, stone];
   }
   export design block_red_terracotta : block {
     palette_key = red_terracotta;
     form = full; surface = red_terracotta; minecraft = "red_terracotta";
-    tags = [breachable, rustable, stone];
+    tags = [masonry, breachable, rustable, stone];
   }
   export design block_stripped_spruce_wood : block {
     palette_key = stripped_spruce_wood;

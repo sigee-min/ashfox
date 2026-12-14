@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
@@ -36,6 +37,7 @@ const placedDrapery = (
   room: StructureRoomMeta = routingRoom,
 ) => {
   const op = transformInteriorOpByFrame(
+    testStructureCatalog,
     {
       op: 'interior',
       room: room.name,

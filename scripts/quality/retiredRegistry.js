@@ -4,6 +4,13 @@
 const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  'inferArchFromGridStates',
+  'SLOTS_BY_ARCH',
+  'STYLE_DNA_ARCHES',
+  'DEFAULT_TRUSS_BY_ARCH',
+  'DEFAULT_ORGANIC_BY_ARCH',
+  'parseClosedStyleDna',
+  'ARCH_TIMBER',
   'bindPropBodySpans',
   'buildBenchBoxes',
   'buildDiningChair',

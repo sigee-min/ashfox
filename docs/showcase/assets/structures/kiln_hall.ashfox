@@ -1,5 +1,6 @@
 ashfox 1
 structure kiln_hall {
+  import "std/structure/style/interiors" as styles;
   import "std/asset/furniture/barrel_rack" as f_barrel_rack;
   import "std/asset/furniture/cabinet" as f_cabinet;
   import "std/asset/furniture/counter" as f_counter;
@@ -9,6 +10,7 @@ structure kiln_hall {
   import "std/structure/room/programs" as rooms;
   import "../module/quay/quay.ashfox" as quay;
   seed = 607; density = 2; traits { tags = [forge]; }
+  style = styles.IndustrialInterior;
   size = (17b, 24b, 14b);
   outputs = [java_structure, glb];
   preview exterior { sheet = exterior; }

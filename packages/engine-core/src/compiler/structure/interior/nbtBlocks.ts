@@ -61,9 +61,7 @@ export const railStateFor = (c: LowerCtx, style: RailingStyle, arch: StyleDnaArc
   if (style === 'iron' || style === 'cable') return defaultBlock(c.blocks, 'metal_rail');
   if (style === 'glass') return defaultBlock(c.blocks, 'glazing');
   if (style === 'shoji') return defaultBlock(c.blocks, 'screen_rail');
-  return arch === 'gothic'
-    ? defaultBlock(c.blocks, 'stone_rail')
-    : defaultBlock(c.blocks, 'wood_rail');
+  return defaultBlock(c.blocks, arch + '_rail');
 };
 
 export const alcoveBaseState = (

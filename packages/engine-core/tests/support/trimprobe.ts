@@ -1,8 +1,8 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from './blocks';
 import { isOpeningCell, openingsAt } from '../../src/compiler/structure/openingIndex';
 import { collectGableOpenings } from '../../src/compiler/structure/trim/gableOpenings';
 import assert from 'node:assert/strict';
-import type { TrimArchKind } from '../../src/compiler/structure/trim/trimSlotPresets';
 import { emitEntryCanopies } from '../../src/compiler/structure/trim/trimCanopy';
 import { emitWindowAndDoorTrims } from '../../src/compiler/structure/trim/trimOpenings';
 import { emitFacadeAccents } from '../../src/compiler/structure/trim/trimAccents';
@@ -30,7 +30,7 @@ export const trimProbe = (draft: Omit<StructureGrid, 'voxels'> & { voxels: Int32
       parsedStates: grid.states.map(cacheBlockState),
       maxY: grid.size[1],
     },
-    profile: resolveTrimProfile('medieval'),
+    profile: resolveTrimProfile(testStructureCatalog.trim, 'medieval'),
     emitStrut: () => 0,
     emitBox: (p, _, spec, tile) => {
       boxes.push({ p, from: [...spec.from], to: [...spec.to], tile });
@@ -73,8 +73,8 @@ export const baseProbe = (n: number, offset = 0, hole = false, oct = false) => {
   return trimProbe({ ...grid, rooms: [room, { ...room }] });
 };
 
-export function assertHeaderContacts(arch: TrimArchKind) {
-  const profile = resolveTrimProfile(arch);
+export function assertHeaderContacts(arch: string) {
+  const profile = resolveTrimProfile(testStructureCatalog.trim, arch);
   const { slots } = profile;
   for (const opening of [
     slots.opening,

@@ -59,14 +59,14 @@ const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[])
     corbel_blocked_cells: [],
   };
   const nbt = lowerInteriorToVanillaNbt(testStructureCatalog.blocks, room, ir);
-  const audit = evaluateInteriorAudit({
+  const audit = evaluateInteriorAudit(testStructureCatalog, {
     room,
     ir,
     mounts,
     circulation,
     solids: solidsOf(room),
     sunShafts: [],
-    playableMeta: emitPlayableInteriorMeta(room, ir, [], 'timber_room'),
+    playableMeta: emitPlayableInteriorMeta(testStructureCatalog, room, ir, [], 'timber_room'),
     nbt,
   });
   return { circulation, audit, nbt };
@@ -196,6 +196,7 @@ const testProjectedDisplayObstruction = (): void => {
       };
       // A thin wall gets a projected niche, not a carved recess.
       const { boxes, alcove_carve_specs } = buildSculptedVolumes(
+        testStructureCatalog,
         room,
         new Map([['display', false]]),
       );
@@ -234,7 +235,7 @@ const testClippedAlcoveCarveSpecs = (): void => {
     y_offset_16: 56,
     depth_16: 6,
   } as const;
-  const result = buildSculptedVolumes({
+  const result = buildSculptedVolumes(testStructureCatalog, {
     ...BASE_ROOM,
     volumes: [edge, { ...edge, id: 'outside', at_u: 9 }],
   });
@@ -304,7 +305,7 @@ const solidBox = (
 });
 
 const compileRoomBoxes = (room: InteriorRoomInput): SubVoxelBoxIR[] => [
-  ...buildSculptedVolumes(room).boxes,
+  ...buildSculptedVolumes(testStructureCatalog, room).boxes,
 ];
 
 const MEZ_LOFT = {
@@ -354,7 +355,7 @@ const testMezzanineOverheadAndSupportAccess = (): void => {
       ],
     };
 
-    const base = [...buildSculptedVolumes(room).boxes];
+    const base = [...buildSculptedVolumes(testStructureCatalog, room).boxes];
     const clear = auditGeometry(room, [
       ...base,
       solidBox('bm_s', 3 + dx, 2 + dz, 96, 112, 'ceiling_beam'),

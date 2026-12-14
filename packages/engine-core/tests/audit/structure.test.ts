@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from '../support/blocks';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import { computeStructureLighting } from '../../src/compiler/structure/mesh/lighting';
@@ -43,6 +44,7 @@ const makeGrid = (
   };
   const grid: StructureGrid = {
     id: 'test_struct',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 2,
     seed: 1,

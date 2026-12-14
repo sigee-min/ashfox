@@ -195,7 +195,7 @@ export const parsePlatformOrSunken = (
     ...(attrs.step_facing ? { step_facing: asFacing(file, stmt.span, attrs.step_facing) } : {}),
     ...(floorPattern ? { floor_pattern: floorPattern } : {}),
     ...pickOptStrs(file, stmt.span, attrs, [['trim_tile', 'trim_tile']]),
-    ...(attrs.railing ? { railing: choice(attrs.railing, file, 'railing') } : {}),
+    ...(attrs.railing ? { railStyle: choice(attrs.railing, file, 'railing') } : {}),
     nested: nested.map((n) => parseSubItem(n, file, seq)),
   };
 };
@@ -212,7 +212,7 @@ export const parseMezzanine = (
     on: asFacing(file, stmt.span, attrs.on),
     depth: attrs.depth ? asInt(file, stmt.span, attrs.depth, 'depth') : 3,
     ...(attrs.y_offset ? { y_offset_b: asInt(file, stmt.span, attrs.y_offset, 'y_offset') } : {}),
-    railing: attrs.railing ? choice(attrs.railing, file, 'railing') : 'timber',
+    railStyle: attrs.railing ? choice(attrs.railing, file, 'railing') : 'timber',
     ...(attrs.stair_at ? { stair_at: asIntVec2(file, stmt.span, attrs.stair_at, 'stair_at') } : {}),
     ...(attrs.support_pillars
       ? { support_pillars: asBool(file, stmt.span, attrs.support_pillars, 'support_pillars') }

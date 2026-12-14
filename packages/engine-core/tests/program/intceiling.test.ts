@@ -14,7 +14,7 @@ import {
   type SubVoxelBoxIR,
   type TrussStyle,
 } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitOpenTruss, type VolCtx } from '../../src/compiler/structure/interior/volumeOps';
 import { CEILING_STYLES } from '../../src/project/structure/interiorDef';
@@ -88,7 +88,7 @@ const testExposedCeilingEmitters = (): void => {
   const from = [0, 0, 0] as const;
   const to = [8, 4, 8] as const;
   const ceilingY = to[1] * U;
-  const palette = resolveShellTiles('modern');
+  const palette = resolveShellTiles(testStructureCatalog, 'modern');
 
   for (const style of CEILING_STYLES) {
     const fullBoxes = emitCeiling(from, to, style, palette, '#fff1d0', new Set(), 'full');
@@ -111,7 +111,11 @@ const testExposedCeilingEmitters = (): void => {
         const room: InteriorRoomInput = {
           room_id: 'truss_room',
           kind: 'storage',
-          style_dna: parseClosedStyleDna({ arch: 'rustic', mood: 'warm_hearth', organic: 0 }),
+          style_dna: resolveStyleDna(testStructureCatalog, {
+            arch: 'rustic',
+            mood: 'warm_hearth',
+            organic: 0,
+          }),
           architecture: {
             floor_pattern: 'plank',
             baseboard: 'none',

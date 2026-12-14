@@ -61,12 +61,13 @@ export const testStructure = (room: InteriorRoomInput, boxes: readonly SubVoxelB
 
 /** Structural occupancy of a hand-written room, with its volumes sculpted as in production. */
 export const structureOf = (room: InteriorRoomInput) =>
-  testStructure(room, buildSculptedVolumes(room).boxes);
+  testStructure(room, buildSculptedVolumes(testStructureCatalog, room).boxes);
 
 export const shellOf = (
   room: InteriorRoomInput,
-  corbels: Parameters<typeof buildInteriorShell>[2] = [],
-): ReturnType<typeof buildInteriorShell> => buildInteriorShell(room, structureOf(room), corbels);
+  corbels: Parameters<typeof buildInteriorShell>[3] = [],
+): ReturnType<typeof buildInteriorShell> =>
+  buildInteriorShell(testStructureCatalog, room, structureOf(room), corbels);
 
 /** Solves a hand-written room; `shellBoxes` defaults to an undecorated room. */
 export const solveRoom = (
@@ -96,7 +97,8 @@ const physicsOf = (room: InteriorRoomInput) => {
     0,
   );
   for (const o of room.openings) fill(o.from, o.to, 0);
-  for (const cell of buildSculptedVolumes(room).sunken_cells) fill(cell, cell, 2);
+  for (const cell of buildSculptedVolumes(testStructureCatalog, room).sunken_cells)
+    fill(cell, cell, 2);
   const states = ['minecraft:air', 'minecraft:oak_planks', 'minecraft:oak_slab[type=bottom]'];
   return gridOccupancyQuery({ size, voxels, states: states.map(cell) });
 };

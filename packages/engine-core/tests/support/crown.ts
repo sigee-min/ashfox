@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { cell } from './blocks';
 import { indexTrimCandidates } from '../../src/compiler/structure/trim/trimCandidates';
 import assert from 'node:assert/strict';
@@ -17,7 +18,7 @@ export function trimFixture(grid: Grid, emitBox: TrimCtx['emitBox'], maxY = grid
       parsedStates: grid.states.map(cacheBlockState),
       maxY,
     },
-    profile: resolveTrimProfile('rustic'),
+    profile: resolveTrimProfile(testStructureCatalog.trim, 'rustic'),
     emitBox,
     emitStrut: () => 1,
   };
@@ -119,7 +120,10 @@ export function assertCrownCandidates(base: Grid) {
     { ...grid, rooms: [room, room], voxels: publishReadonly(cells) },
     (p) => pos.push([...p]) && 1,
   );
-  emitRoofCrowns({ ...cap, profile: resolveTrimProfile('modern') }, new Map());
+  emitRoofCrowns(
+    { ...cap, profile: resolveTrimProfile(testStructureCatalog.trim, 'modern') },
+    new Map(),
+  );
   assert.deepEqual(pos, [
     [1, 3, 1],
     [1, 3, 1],

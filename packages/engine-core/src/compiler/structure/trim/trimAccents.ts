@@ -24,7 +24,7 @@ const emitDownspoutCol = (
   const yStart = room.from[1] + 1;
   const yEnd = Math.min(room.to[1], t.ctx.maxY - 1);
   if (yEnd - yStart < 1) return 0;
-  const a = prof.slots.accent;
+  const a = prof.slots.details;
   const backSkip = DIR_BIT[OPPOSITE[dir]];
   return emitRuns(
     yStart,
@@ -92,7 +92,7 @@ const emitSingleSconce = (
   if (!trimSolid(t, fx, y, fz) || trimVox(t, fx + ox, y, fz + oz) > 0) return 0;
   if (isInteriorRoomAirCell(t.ctx.grid, fx + ox, y, fz + oz)) return 0;
   if (isOpeningCell(t.ctx.grid.openings, fx, y, fz)) return 0;
-  const a = prof.slots.accent;
+  const a = prof.slots.details;
   const pos: V3 = [fx, y, fz];
   const backSkip = DIR_BIT[OPPOSITE[wall]];
   return (
@@ -135,7 +135,7 @@ const emitVentGrille = (
   dBase: number,
   prof: TrimProfile,
 ): number => {
-  const a = prof.slots.accent;
+  const a = prof.slots.details;
   const backSkip = DIR_BIT[OPPOSITE[dir]];
   return (
     emitOutwardBox(t, pos, dir, [

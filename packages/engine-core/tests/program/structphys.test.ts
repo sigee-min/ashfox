@@ -49,6 +49,7 @@ const makeGrid = (size: IntVec3) => {
   const at = (x: number, y: number, z: number) => states[voxels[index(x, y, z)]!]!;
   const grid = (): StructureGrid => ({
     id: 'phys',
+    trim: testStructureCatalog.trim,
     dataVersion: 3955,
     density: 1,
     seed: 1,

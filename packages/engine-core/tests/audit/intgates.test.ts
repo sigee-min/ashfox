@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import { compileFurnishedRoom } from '../support/camera';
 import {
   interactionForAnchor,
@@ -63,7 +64,7 @@ const makeRoomAndAudit = (
     clear_path_cells: circulation.clear_path_cells,
     walkable_ratio: circulation.walkable_ratio,
   };
-  return evaluateInteriorAudit({
+  return evaluateInteriorAudit(testStructureCatalog, {
     room,
     ir,
     mounts: compiled.custom_mounts,

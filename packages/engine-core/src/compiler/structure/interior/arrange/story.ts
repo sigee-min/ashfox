@@ -16,7 +16,7 @@ export const compileStoryVignette = (
   roomSeed: number,
   file = spec.id,
 ): StoryCompileResult => {
-  const palette = catalog.furniture(styleDna.furn, file);
+  const palette = catalog.style(styleDna.furn).furnishings;
   const mood = catalog.mood(styleDna.mood, file);
   const seed = spec.seed ?? roomSeed;
   const rotDeg = signedSeed(seed, `story:${spec.id}`) * 10 * styleDna.organic;

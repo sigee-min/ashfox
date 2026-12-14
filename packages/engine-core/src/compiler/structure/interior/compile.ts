@@ -437,7 +437,12 @@ const finalizeInteriorRoom = (
     physics,
     shape: room.shape,
   });
-  const shell = buildInteriorShell(roomInput, structure, collectCorbelCandidates(room));
+  const shell = buildInteriorShell(
+    state.catalog,
+    roomInput,
+    structure,
+    collectCorbelCandidates(room),
+  );
   const solved = solveInteriorLayout(state.catalog, roomInput, structure, shell.boxes, ownerPath);
   recordSuspensions(state, prepared, structure, solved.hangingLights);
   const ir: InteriorSubVoxelIR = {
@@ -459,6 +464,7 @@ const finalizeInteriorRoom = (
     solved.hangingLights,
   );
   const playableMeta = emitPlayableInteriorMeta(
+    state.catalog,
     solved.resolved_room,
     ir,
     solved.hooks,
@@ -483,7 +489,7 @@ const finalizeInteriorRoom = (
     },
     occ,
   );
-  const audit = evaluateInteriorAudit({
+  const audit = evaluateInteriorAudit(state.catalog, {
     surfaceItems: roomInput.props,
     mounts: solved.custom_mounts,
     room: solved.resolved_room,
@@ -516,7 +522,7 @@ export const compileEvaluatedInteriors = (
     if (!fixtures) throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
     const { room, openings: roomOpenings, stairs: roomStairs } = fixtures;
     const { measure, resolve } = placementResolver(state, ownerPath, room, frame);
-    const framed = transformInteriorOpByFrame(op, frame, room, measure);
+    const framed = transformInteriorOpByFrame(state.catalog, op, frame, room, measure);
     const palette = sampleRoomPalette(state, room, ownerPath);
     const ctx = lowerInteriorAstToInput(
       state.catalog,
@@ -529,7 +535,7 @@ export const compileEvaluatedInteriors = (
     );
     assertAuthoredTiles(state, ownerPath, ctx.roomInput);
     const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
-    const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
+    const volumes = buildSculptedVolumes(state.catalog, ctx.roomInput, thickWalls);
     const removed = reconcileRoomVoxels(
       state,
       ownerPath,

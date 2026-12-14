@@ -1,3 +1,4 @@
+import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import type { StructureGrid, StructureOpeningMeta } from '../../src/compiler/structure/contract';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -75,7 +76,7 @@ const assertRouting = (
 };
 
 export const assertOpeningTrim = (grid: StructureGrid, width: number): void => {
-  const profile = resolveTrimProfile('gothic');
+  const profile = resolveTrimProfile(testStructureCatalog.trim, 'gothic');
   for (const wall of ['north', 'east'] as const) {
     const op = grid.openings.find((o) => o.wall === wall && o.kind === 'window');
     assert.ok(op);
@@ -94,7 +95,7 @@ export const assertOpeningTrim = (grid: StructureGrid, width: number): void => {
     const clipped = collect(grid, op, profile, op.to[1] + 1);
     assert.ok(!clipped.some((box) => box.height === 6.8));
     if (width === 2) {
-      assertRouting(grid, op, resolveTrimProfile('medieval'), true);
+      assertRouting(grid, op, resolveTrimProfile(testStructureCatalog.trim, 'medieval'), true);
       assertRouting(grid, op, profile, false);
     }
   }

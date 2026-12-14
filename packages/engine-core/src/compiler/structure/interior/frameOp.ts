@@ -1,3 +1,4 @@
+import type { StructureCatalog } from '../tiles/catalog';
 import type { Vec3 } from '../../../model/identity';
 import type {
   BlockRotation,
@@ -38,7 +39,7 @@ import {
   scopeGroupSubItem,
   wallLineStep,
 } from './lowerProps';
-import { parseClosedStyleDna } from './styleDna';
+import { resolveStyleDna } from './styleDna';
 import { resolveLocalPartition } from './zoneRect';
 
 const isIdentityFrame = (f: FrameTransform): boolean =>
@@ -395,13 +396,15 @@ const frameWallLineGroup = (
 
 /** Transforms a deferred InteriorRoomOp by its owning prefab placement frame. */
 export const transformInteriorOpByFrame = (
+  catalog: StructureCatalog,
   op: InteriorRoomOp,
   f: FrameTransform,
   room: StructureRoomMeta,
   measure: Measure = (ast) => ast,
 ): FramedInteriorRoomOp => {
   const { op: _kind, dna: authoredDna, ...roomOp } = op;
-  const dna = parseClosedStyleDna(authoredDna ?? { arch: 'rustic' });
+  const { source, ...values } = authoredDna ?? { arch: catalog.defaultInterior, source: undefined };
+  const dna = resolveStyleDna(catalog, values, source);
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));

@@ -368,9 +368,10 @@ Furniture and wall surfaces.
 | `metal` | `{"kind":"tag"}` | false | — | Hardware. |
 | `stone` | `{"kind":"tag"}` | false | — | Stone. |
 | `fabric` | `{"kind":"tag"}` | false | — | Fabric. |
-| `accent` | `{"kind":"tag"}` | false | — | Highlights. |
+| `highlight_tile` | `{"kind":"tag"}` | false | — | Highlights. |
 | `art` | `{"kind":"tag"}` | false | — | Wall art. |
-| `shelf` | `{"kind":"tag"}` | false | — | Shelf ornament. |
+| `utility_tag` | `{"kind":"tag"}` | false | — | Semantic tag for wall storage. |
+| `display_tile` | `{"kind":"tag"}` | false | — | Shelf ornament. |
 
 ### `interior_mood`
 
@@ -378,10 +379,10 @@ Indoor light palette, sunlight and contact shadows.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `lamp` | `{"kind":"color"}` | false | — | Lamp tint. |
+| `fixture_tint` | `{"kind":"color"}` | false | — | Lamp tint. |
 | `strip` | `{"kind":"color"}` | false | — | Strip tint. |
-| `ember` | `{"kind":"color"}` | false | — | Ember tint. |
-| `ember_core` | `{"kind":"color"}` | false | — | Hot ember tint. |
+| `fire_tint` | `{"kind":"color"}` | false | — | Ember tint. |
+| `ember_core` | `{"kind":"color"}` | false | — | Hot fire_tint tint. |
 | `sun_dir` | `{"kind":"vec3","unit":"none"}` | false | — | Default sunlight direction. |
 | `intensity` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Shaft brightness. |
 | `shaft_length_b` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Shaft length in blocks. |
@@ -555,6 +556,39 @@ Select audit and village behavior by building traits.
 | `nonresident` | `{"kind":"bool"}` | true | `false` | Exclude from resident homes. |
 | `residential` | `{"kind":"bool"}` | true | `false` | Household without a trade. |
 
+### `structure_style`
+
+Architecture, materials and default interior treatment.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `architecture` | `{"kind":"tag"}` | false | — | Architecture key. |
+| `trim_profile` | `{"kind":"tag"}` | false | — | Facade section key. |
+| `proportions` | `{"kind":"vec3","unit":"none"}` | true | — | Relative facade dimensions. |
+| `roof_pitch` | `{"kind":"number","unit":"none","min":0,"max":96}` | true | — | Roof rise per span. |
+| `opening_rhythm` | `{"kind":"number","unit":"none","min":0,"max":96}` | true | — | Opening spacing. |
+| `weathering` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Surface wear. |
+| `default_interior` | `{"kind":"bool"}` | true | `false` | Use when the room omits an architecture. |
+| `mood` | `{"kind":"tag"}` | false | — | Default mood record. |
+| `organic` | `{"kind":"number","unit":"none","min":0,"max":1}` | false | — | Construction variation. |
+| `furnishings` | `{"kind":"record","schema":"furniture_palette"}` | false | — | Surface roles. |
+| `floor_pattern` | `{"kind":"enum","values":["plank","tatami","grate","tile","stone_slab","herringbone","flagstone","packed_earth"]}` | false | — | Floor layout. |
+| `baseboard` | `{"kind":"enum","values":["none","trim","stone_plinth","led_strip"]}` | false | — | Wall base. |
+| `wainscot` | `{"kind":"enum","values":["none","paneled","shoji_lattice","tech_ribbed","stone_dado","brick_dado"]}` | false | — | Lower wall panels. |
+| `molding` | `{"kind":"enum","values":["none","timber_cornice","stone_cornice","strip_light","neon_channel"]}` | false | — | Upper wall finish. |
+| `ceiling` | `{"kind":"enum","values":["flat","beamed","coffered","vault","slatted","open_truss"]}` | false | — | Ceiling layout. |
+| `truss` | `{"kind":"enum","values":["a_frame","king_post","steel_web"]}` | false | — | Roof support. |
+| `timber` | `{"kind":"tag"}` | false | — | Structural material. |
+| `sliding_doors` | `{"kind":"bool"}` | true | `false` | Slide door panels along the opening. |
+| `lit_coffers` | `{"kind":"bool"}` | true | `false` | Illuminate ceiling recesses. |
+| `strip_light_color` | `{"kind":"color"}` | true | — | Default strip color. |
+| `primary_floor` | `{"kind":"tag"}` | false | — | Primary floor. |
+| `alternate_floor` | `{"kind":"tag"}` | false | — | Alternate floor. |
+| `edge_tile` | `{"kind":"tag"}` | false | — | Edge tile. |
+| `wall_tile` | `{"kind":"tag"}` | false | — | Wall tile. |
+| `plinth_tile` | `{"kind":"tag"}` | false | — | Plinth tile. |
+| `ceiling_tile` | `{"kind":"tag"}` | false | — | Ceiling tile. |
+
 ### `surface`
 
 A named world material and its texture and contact properties.
@@ -643,6 +677,129 @@ Linear roughness response to normalized height.
 | `base` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | false | — | Roughness at zero elevation. |
 | `from_height` | `{"kind":"number","unit":"none","min":-1,"max":1,"integer":false}` | true | `0` | Change across the height interval. |
 
+### `trim_accent`
+
+Facade trim accent.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `pipe_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `pipe_bracket_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `sconce_frame_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `sconce_glow_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `vent_frame_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `vent_grille_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+
+### `trim_canopy`
+
+Facade trim canopy.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `style` | `{"kind":"enum","values":["bracketed_eave","flat_cantilever","armored_visor","arch_hood","none"]}` | false | — | Construction method. |
+| `roof_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `trim_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `bracket_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `projection` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `accent_tile` | `{"kind":"tag"}` | true | — | Surface role. |
+| `accent_layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | false | — | Render layer. |
+
+### `trim_crown`
+
+Facade trim crown.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `eave_style` | `{"kind":"enum","values":["rafter_tails","dentil_course","sleek_fascia","armored_eave"]}` | false | — | Construction method. |
+| `ridge_beam_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `finial_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `eave_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `bracket_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `parapet_style` | `{"kind":"enum","values":["none","stepped_coping","sleek_coping","armored_coping"]}` | false | — | Construction method. |
+| `coping_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `coping_accent_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+
+### `trim_frame`
+
+Facade trim frame.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `always_corner_pilasters` | `{"kind":"bool"}` | false | — | Enable this detail. |
+| `pilaster_depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `primary_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `accent_style` | `{"kind":"enum","values":["tie_beam_cap","conduit_seam","gusset_collar","anodized_reveal"]}` | false | — | Construction method. |
+| `shoe_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `capital_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `accent_tile` | `{"kind":"tag"}` | true | — | Surface role. |
+| `accent_layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | false | — | Render layer. |
+| `belt_depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `belt_height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `belt_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+
+### `trim_opening`
+
+Facade trim opening.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `pane_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `pane_layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | false | — | Render layer. |
+| `header_style` | `{"kind":"enum","values":["keystone_arch","cornice_hood","beveled_frame","timber_lintel"]}` | false | — | Construction method. |
+| `header_accent` | `{"kind":"bool"}` | false | — | Enable this detail. |
+| `jamb_depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `header_depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `sill_depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `recess_depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `jamb_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `header_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `keystone_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `sill_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `mullion_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `arch_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `window_accent` | `{"kind":"enum","values":["flower_box","brise_soleil","diagnostic_trim","shutter_bracket","none"]}` | false | — | Construction method. |
+| `section` | `{"kind":"list","maxItems":2,"of":{"kind":"vec2","unit":"none"}}` | false | — | Two successive depth offsets and elevations above the opening. |
+
+### `trim_plinth`
+
+Facade trim plinth.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `style` | `{"kind":"enum","values":["stepped_masonry","shadow_reveal","armored_skirt"]}` | false | — | Construction method. |
+| `tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `cap_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `reveal_tile` | `{"kind":"tag"}` | true | — | Surface role. |
+| `depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `cap_height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+
+### `trim_profile`
+
+Facade trim profile.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `arch` | `{"kind":"tag"}` | false | — | Lookup key. |
+| `family` | `{"kind":"tag"}` | false | — | Descriptive grouping. |
+| `timber_frame` | `{"kind":"bool"}` | false | — | Enable this detail. |
+| `warm_tile` | `{"kind":"tag"}` | true | — | Surface role. |
+| `primary_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `bracket_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `corbel_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `arch_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `belt_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `accent_tile` | `{"kind":"tag"}` | true | — | Surface role. |
+| `accent_layer` | `{"kind":"enum","values":["opaque","cutout","emissive"]}` | false | — | Render layer. |
+| `mullion_tile` | `{"kind":"tag"}` | false | — | Surface role. |
+| `show_flower_box` | `{"kind":"bool"}` | false | — | Enable this detail. |
+| `plinth` | `{"kind":"record","schema":"trim_plinth"}` | false | — | Facade plinth. |
+| `frame` | `{"kind":"record","schema":"trim_frame"}` | false | — | Facade frame. |
+| `opening` | `{"kind":"record","schema":"trim_opening"}` | false | — | Facade opening. |
+| `canopy` | `{"kind":"record","schema":"trim_canopy"}` | false | — | Facade canopy. |
+| `crown` | `{"kind":"record","schema":"trim_crown"}` | false | — | Facade crown. |
+| `details` | `{"kind":"record","schema":"trim_accent"}` | false | — | Facade accent. |
+
 ### `vfx_palette`
 
 An effect palette with four opaque colour stops.
@@ -660,8 +817,19 @@ Surface arrangement with a station anchor at its center.
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
+| `audio` | `{"kind":"record","schema":"vignette_audio"}` | true | — | Sound at the station. |
 | `contact_shade` | `{"kind":"bool"}` | true | `false` | Shade every part at its support. |
 | `parts` | `{"kind":"list","of":{"kind":"record","schema":"vignette_part"},"maxItems":64}` | false | — | Local geometry in draw order. |
+
+### `vignette_audio`
+
+Sound at a station.
+
+| Field | Type and constraints | Optional | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `cue` | `{"kind":"enum","values":["clock_tick","water_drip","chime","tech_hum","fire_loop","hearth_crackle"]}` | false | — | Sound cue. |
+| `radius` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Range in blocks. |
+| `gain_db` | `{"kind":"number","unit":"none","min":-96,"max":0}` | false | — | Gain in decibels. |
 
 ### `vignette_part`
 
@@ -673,10 +841,10 @@ A local detail in sixteenths of a block. Choose one surface or palette role.
 | `from` | `{"kind":"vec3","unit":"none"}` | false | — | Lower corner. |
 | `to` | `{"kind":"vec3","unit":"none"}` | false | — | Upper corner. |
 | `surface` | `{"kind":"tag"}` | true | — | Fixed surface. |
-| `role` | `{"kind":"enum","values":["wood","dark_wood","trim","metal","stone","fabric","accent"]}` | true | — | Furniture palette role. |
+| `role` | `{"kind":"enum","values":["wood","dark_wood","trim","metal","stone","fabric","highlight_tile"]}` | true | — | Furniture palette role. |
 | `layer` | `{"kind":"enum","values":["opaque","emissive","translucent","cutout"]}` | true | — | Render pass. |
 | `tint` | `{"kind":"color"}` | true | — | Fixed tint. |
-| `glow` | `{"kind":"enum","values":["lamp","ember_core","ember"]}` | true | — | Mood tint. |
+| `glow` | `{"kind":"enum","values":["fixture_tint","ember_core","fire_tint"]}` | true | — | Mood tint. |
 
 ### `wall_decor`
 

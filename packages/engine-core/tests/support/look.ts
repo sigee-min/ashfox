@@ -117,7 +117,11 @@ export const testStructureCatalog = resolveStructureCatalog(
 );
 
 export const testSurfaces = testStructureCatalog.surfaces;
-export const testSurfaceCatalog = { id: 'test', surfaces: testSurfaces };
+export const testSurfaceCatalog = {
+  id: 'test',
+  surfaces: testSurfaces,
+  trim: testStructureCatalog.trim,
+};
 /** Compiles a parsed test world with the std environment modules and fixture prop catalog. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,

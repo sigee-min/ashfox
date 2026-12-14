@@ -16,26 +16,6 @@ interface RawGableRow extends GableRow {
   readonly clearCount: number;
 }
 
-const MASONRY_SURFACES = new Set([
-  'stone_bricks',
-  'mossy_stone_bricks',
-  'cobblestone',
-  'mossy_cobblestone',
-  'bricks',
-  'deepslate_bricks',
-  'deepslate_tiles',
-  'polished_deepslate',
-  'chiseled_stone_bricks',
-  'polished_andesite',
-  'smooth_stone',
-  'stone',
-  'tuff',
-  'weathered_stone',
-  'red_nether_bricks',
-  'terracotta',
-  'red_terracotta',
-]);
-
 const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => {
   const st = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (st <= 0) return false;
@@ -54,8 +34,7 @@ const isOpeningCell = (t: TrimCtx, x: number, y: number, z: number): boolean => 
 const isWallTileMasonry = (t: TrimCtx, x: number, y: number, z: number): boolean => {
   const st = nativeVoxelAt(t.ctx.grid, x, y, z);
   if (st <= 0) return false;
-  const side = t.ctx.descriptors[st]?.side;
-  return side !== undefined && MASONRY_SURFACES.has(side);
+  return !!t.ctx.descriptors[st]?.masonry;
 };
 
 const classifyGableRow = (
@@ -243,7 +222,7 @@ const emitGableWindowAssembly = (
   let count =
     emitGablePaneAndMullions(t, pos, dir, prof, smp) +
     emitGableFrameAndSill(t, pos, dir, prof, smp);
-  if (!withShutters || prof.family !== 'medieval') return count;
+  if (!withShutters || !prof.timberFrame) return count;
   const left = at(uMid - 1);
   const right = at(uMid + 1);
   if (hasClearGableFace(t, left[0], gy, left[2], ox, oz)) {
@@ -332,11 +311,7 @@ const emitSingleGable = (
   const openings = collectGableOpenings(t, g, isOpeningCell);
   const feature = hasOpening || openings.exclusions.length ? null : pickGableFeatureCell(t, g);
   if (feature)
-    openings.addFeature(
-      feature.uMid,
-      feature.row.y,
-      feature.useWindow && prof.family === 'medieval',
-    );
+    openings.addFeature(feature.uMid, feature.row.y, feature.useWindow && prof.timberFrame);
   let count = emitGableTrussFraming(t, g, prof, openings);
   if (feature) {
     count += feature.useWindow

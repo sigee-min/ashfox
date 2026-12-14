@@ -240,7 +240,7 @@ const emitOpeningHeader = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfi
 };
 
 const emitWindowShutters = (t: TrimCtx, op: StructureOpeningMeta, prof: TrimProfile): number => {
-  if (prof.family !== 'medieval') return 0;
+  if (!prof.timberFrame) return 0;
   const { tx, tz, len } = openingSpan(op);
   const [ox, oz] = OUTWARD[op.wall];
   const yMax = Math.min(op.to[1], t.ctx.maxY - 1);

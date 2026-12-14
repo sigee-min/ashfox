@@ -7,7 +7,7 @@ import {
   type InteriorSubVoxelIR,
   type PartitionVolumeSpec,
 } from '../../src/compiler/structure/interior/contract';
-import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
+import { resolveStyleDna } from '../../src/compiler/structure/interior/styleDna';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
@@ -85,7 +85,7 @@ const cases: readonly [PartitionVolumeSpec, readonly number[], readonly number[]
 const room: InteriorRoomInput = {
   room_id: 'partition_room',
   kind: 'living',
-  style_dna: parseClosedStyleDna({ arch: 'japanese' }),
+  style_dna: resolveStyleDna(testStructureCatalog, { arch: 'japanese' }),
   architecture: {
     floor_pattern: 'tatami',
     baseboard: 'trim',
@@ -99,7 +99,7 @@ const room: InteriorRoomInput = {
   seed: 42,
 };
 
-const volumes = buildSculptedVolumes(room);
+const volumes = buildSculptedVolumes(testStructureCatalog, room);
 const ir: InteriorSubVoxelIR = {
   room_id: room.room_id,
   units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
@@ -107,7 +107,7 @@ const ir: InteriorSubVoxelIR = {
   clear_path_cells: [],
   corbel_blocked_cells: [],
 };
-const meta = emitPlayableInteriorMeta(room, ir, [], 'timber_room');
+const meta = emitPlayableInteriorMeta(testStructureCatalog, room, ir, [], 'timber_room');
 const expectedDoorways = cases.flatMap(([spec, cells]) =>
   cells.map((u) => (spec.axis === 'x' ? [u, 3, spec.at_pos] : [spec.at_pos, 3, u])),
 );
@@ -140,8 +140,8 @@ for (const [spec, , expectedCells] of cases) {
   assert.equal(hook.target_id, spec.id);
 }
 
-assert.deepEqual(buildSculptedVolumes(room), volumes);
-assert.deepEqual(emitPlayableInteriorMeta(room, ir, [], 'timber_room'), meta);
+assert.deepEqual(buildSculptedVolumes(testStructureCatalog, room), volumes);
+assert.deepEqual(emitPlayableInteriorMeta(testStructureCatalog, room, ir, [], 'timber_room'), meta);
 
 // Authored coordinates are in local room space, including one-sided defaults.
 // Keep the room asymmetric and off the origin to expose axis swaps and midpoint rounding.
@@ -206,6 +206,7 @@ const placeRoom = (frame: FrameTransform): StructureRoomMeta => {
 const lowerPartitions = (frame: FrameTransform) => {
   const placed = placeRoom(frame);
   const op = transformInteriorOpByFrame(
+    testStructureCatalog,
     {
       op: 'interior',
       room: placed.name,
@@ -246,7 +247,7 @@ const assertPartitionFrame = (frame: FrameTransform): void => {
     const expected = opening.map(map).sort((p, q) => p[k] - q[k]);
     assert.equal(spec.doorway_width, expected.length, message);
     if (expected.length > 0) assert.equal(spec.doorway_at, expected[0]![k], message);
-    const output = buildSculptedVolumes({ ...placed, volumes: [spec] });
+    const output = buildSculptedVolumes(testStructureCatalog, { ...placed, volumes: [spec] });
     assert.deepEqual(output.doorway_clearances, expected, message);
     if (lo > hi || ast.id === 'outside_fixed') assert.equal(output.boxes.length, 0, message);
   }
