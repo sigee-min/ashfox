@@ -172,8 +172,8 @@ export const inspectNativeSource = (source: string, file: string): NativeSourceM
   if (!implicit.length) return meta;
   return Object.freeze({
     ...meta,
-    ...(meta.kind === 'structure'
-      ? { needsStructureDesigns: sourceEdges(source).needsStructureDesigns }
+    ...(meta.kind === 'structure' && sourceEdges(source).needsStructureDesigns
+      ? { needsStructureDesigns: true }
       : {}),
     imports: Object.freeze([...meta.imports, ...implicit]),
   });

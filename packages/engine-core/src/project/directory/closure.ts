@@ -153,7 +153,7 @@ class ClosureStack {
 export const entrySourceImports = (
   owner: NativeSourceMetadata,
   kind: NativeSourceMetadata['kind'],
-  designs = true,
+  designs = false,
 ): readonly string[] => {
   if (kind === 'structure' && !designs && owner.surfaceImports) return owner.surfaceImports;
   if (kind === 'structure') return owner.structureImports ?? owner.imports;

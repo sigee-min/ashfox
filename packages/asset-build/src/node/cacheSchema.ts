@@ -57,7 +57,7 @@ const sourceMetadata = cacheShape.record({
 const validSourceMetadata = (value: unknown): value is NativeSourceMetadata => {
   if (!sourceMetadata(value)) return false;
   if (value.variantIds !== undefined && value.kind !== 'model') return false;
-  if ((value.kind === 'structure') !== (value.needsStructureDesigns !== undefined)) return false;
+  if (value.needsStructureDesigns !== undefined && value.kind !== 'structure') return false;
   if (value.surfaceImports && value.kind !== 'module') return false;
   if (value.kind === 'module') return value.outputs.length === 0;
   validateAssetDeclarations(value.kind, value.outputs, [], value.id);

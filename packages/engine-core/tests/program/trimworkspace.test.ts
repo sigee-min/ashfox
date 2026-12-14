@@ -17,7 +17,7 @@ const config = buildStandaloneWorkspace({
 });
 const libs = loadStdLibsCached();
 function design(name: string) {
-  const source = libs.get('std/world/surface/structure')!;
+  const source = libs.get('std/structure/surface/materials')!;
   const start = source.indexOf('export design ' + name + ' :');
   assert.ok(start >= 0);
   return source.slice(start, source.indexOf('\n  }', start) + 4);
