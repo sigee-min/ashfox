@@ -203,8 +203,11 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     ? `export const ASHFOX_GENERATED_ASSET_IDS = ${JSON.stringify(options.assetIds)} as const;\n`
     : '';
   const strip = (source: string): string => stripImportsAndInlineShaders(source, major);
+  const fixtureSeed = worldLightFixtures
+    .entries()
+    .map(([id, weight]) => [id, weight, worldLightFixtures.require(id).halo] as const);
   const bodyModules = [
-    `const WORLD_LIGHT_SEED = ${JSON.stringify(worldLightFixtures.entries())} as const;`,
+    `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
     ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readThreeCoreFile(file))),

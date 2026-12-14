@@ -1,4 +1,4 @@
-import { mountLights, localFixtures } from './mountedLights';
+import { mountLights, localFixtures, type LightPlacement } from './mountedLights';
 import type { WorldProduct } from '@ashfox/engine-core';
 import * as THREE from 'three';
 import {
@@ -10,10 +10,11 @@ import {
 
 const INTERIOR_PROP_CULL_M = 64;
 
-export type SettlementPlacement = Pick<
-  WorldProduct['settlements'][number]['placements'][number],
-  'structure' | 'settlement' | 'alias' | 'position' | 'facingDeg'
->;
+export type SettlementPlacement = LightPlacement &
+  Pick<
+    WorldProduct['settlements'][number]['placements'][number],
+    'structure' | 'position' | 'facingDeg'
+  >;
 
 export interface SettlementLoadOptions {
   readonly signal?: AbortSignal;

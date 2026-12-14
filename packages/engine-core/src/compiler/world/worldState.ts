@@ -23,6 +23,7 @@ import type {
 } from './contract';
 import type { WorldLightEnclosure } from './contractWorldEnv';
 import {
+  buildingLightEffects,
   buildPropGlowLight,
   buildUrbanNightLight,
   resolveUrbanNightLightProfile,
@@ -139,24 +140,15 @@ const localStructureLights = (grid: StructureGrid, ref: WorldStructureRef) => {
   return lights.map((light) => ({ ...light, box: enclosure(light.position) }));
 };
 
-/** Flame flicker of a structure light by kind; modern urban settlements hold every light steady. */
-const STRUCTURE_LIGHT_FLICKER: Readonly<Record<string, number>> = {
-  hearth: 0.1,
-  torch: 0.045,
-  emissive_prop: 0.045,
-};
-
 const placeStructureLights = (
   prefix: string,
   placement: WorldCompiledPlacement,
   descriptors: ReturnType<typeof localStructureLights>,
   out: WorldNightLight[],
-  modernUrban: boolean,
+  regime: WorldCompiledSettlement['regime'],
 ): void => {
   for (const light of descriptors) {
-    const key = light.kind === 'hearth';
     const enclosure = light.box && placedLightEnclosure(placement, light.box);
-    const flicker = modernUrban ? 0 : (STRUCTURE_LIGHT_FLICKER[light.kind] ?? 0);
     out.push({
       id: `${prefix}/${light.id}`,
       sourceKind: 'building',
@@ -165,8 +157,7 @@ const placeStructureLights = (
       color: light.color,
       intensity: light.intensity,
       radius: light.radius,
-      ...(key ? { shadow: true } : {}),
-      ...(flicker ? { flicker } : {}),
+      ...buildingLightEffects(light.kind, regime),
       ...(enclosure ? { enclosure } : {}),
     });
   }
@@ -198,13 +189,7 @@ export const collectStructureLighting = (
       if (bases.has(placement))
         buildings.push({ placement, grid, lights, roofY: placementRoofY(placement, structures) });
       const prefix = `${settlement.name}/${placement.alias}`;
-      placeStructureLights(
-        prefix,
-        placement,
-        lights,
-        interiorLights,
-        settlement.regime === 'modern_urban',
-      );
+      placeStructureLights(prefix, placement, lights, interiorLights, settlement.regime);
       appendSunlitRooms(sunlitRooms, placement, grid);
     }
   }

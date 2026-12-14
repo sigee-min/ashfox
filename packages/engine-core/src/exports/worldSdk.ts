@@ -10,6 +10,7 @@ export {
   worldNpcFile,
   type WorldNpcFileKind,
 } from '../../../../packages/library/sdk/spec/worldManifest';
+export { buildingLightEffects } from '../compiler/world/fixtureLights';
 export { WORLD_WEATHER_PRESETS } from '../compiler/world/weather';
 
 export {

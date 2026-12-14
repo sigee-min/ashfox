@@ -2,12 +2,26 @@
  * The single owner of lit catalog fixture light profiles: lamp-head anchors, colours and output
  * for lanterns, streetlights, bollards, neon and vending glow, and the night lights they emit.
  */
+import { MODERN_REGIME } from './village/regime';
 import { placementWorldPoint } from './footprint';
-import type { WorldNightLight, WorldVillageProp } from './contract';
+import type { CivilRegime, WorldNightLight, WorldVillageProp } from './contract';
 import {
   worldLightFixtures,
   type WorldLightFixture,
 } from '../../../../library/sdk/spec/lightFixtures';
+
+const HEARTH_KIND = 'hearth';
+
+/** Building hearths always cast shadows. Modern settlements keep every fixture steady. */
+export const buildingLightEffects = (
+  kind: string,
+  regime: CivilRegime | undefined,
+): Pick<WorldNightLight, 'shadow' | 'flicker'> => {
+  const steady = regime === MODERN_REGIME;
+  if (kind === HEARTH_KIND) return steady ? { shadow: true } : { shadow: true, flicker: 0.1 };
+  if (!steady && (kind === 'torch' || kind === 'emissive_prop')) return { flicker: 0.045 };
+  return {};
+};
 
 const NEON_COLORS = ['#2ef2ff', '#ff4fd8', '#ffae33'] as const;
 const STREETLIGHT_COLORS = ['#eef4ff', '#ffe6be'] as const;
@@ -166,7 +180,7 @@ export const buildUrbanNightLight = (
  * that the light pool ranks with door lanterns, below the street lamps.
  */
 export const buildPropGlowLight = (id: string, prop: WorldVillageProp): WorldNightLight => {
-  const isHearth = prop.kind === 'hearth';
+  const isHearth = prop.kind === HEARTH_KIND;
   return {
     id,
     sourceKind: 'poi',

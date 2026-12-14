@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {
+  createWorldLighting,
+  type AshfoxWorldNightLight,
+} from '../../../library/sdk/three/adapters/v185';
+import { localFixtures, mountLights } from '../../../render-core/src/mountedLights';
 import { bareGrid, fixture } from '../support/trimprobe';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import {
@@ -21,6 +27,54 @@ const placements = ([0, 90, 180, 270] as const).map((facingDeg, i) => ({
   padElevation: 10,
   maxClearanceDelta: 0,
 }));
+
+const testBuildingEffects = () => {
+  const raw = bareGrid([4, 1, 1], ['minecraft:campfire', 'minecraft:torch', 'minecraft:lantern']);
+  raw.voxels.set([1, 2, 3, 3]);
+  raw.customTags[3] = 'rune';
+  const grid = { ...raw, voxels: publishReadonly(raw.voxels) };
+  const lights = collectStructureLights(grid, grid.states.map(describeBlockState));
+  assert.deepEqual(
+    lights.map((light) => light.kind),
+    ['hearth', 'torch', 'lantern', 'emissive_prop'],
+  );
+  const fixtures = localFixtures({ lights });
+  const root = new THREE.Group();
+  const lighting = createWorldLighting(root);
+  const mounted: AshfoxWorldNightLight[] = [];
+  lighting.addInteriorLights = (batch) => {
+    mounted.push(...batch);
+  };
+  const effects = ({
+    id,
+    shadow,
+    flicker,
+  }: Pick<AshfoxWorldNightLight, 'id' | 'shadow' | 'flicker'>) => ({ id, shadow, flicker });
+  try {
+    for (const regime of ['modern_urban', 'medieval_town'] as const) {
+      const { interiorLights } = collectStructureLighting([{ name: 'town', regime, placements }], {
+        hall: { id: 'hall', size: grid.size, grid },
+      });
+      mounted.length = 0;
+      for (const placement of placements) {
+        const holder = new THREE.Group();
+        holder.rotation.y = THREE.MathUtils.degToRad(placement.facingDeg);
+        mountLights(holder, { ...placement, regime }, fixtures, root);
+      }
+      assert.deepEqual(mounted.map(effects), interiorLights.map(effects), regime);
+      assert.deepEqual(
+        mounted.slice(0, 4).map((light) => light.flicker),
+        regime === 'modern_urban' ? Array(4).fill(undefined) : [0.1, 0.045, undefined, 0.045],
+      );
+      assert.deepEqual(
+        mounted.slice(0, 4).map((light) => light.shadow),
+        [true, undefined, undefined, undefined],
+      );
+    }
+  } finally {
+    lighting.dispose();
+  }
+};
 
 const withAllocationCount = (volume: number, run: (count: () => number) => void) => {
   const bytes = Uint8Array,
@@ -110,6 +164,7 @@ const testLocalLighting = () => {
 
 // Split by district plan: each world compiles and lights its chunks in its own unit.
 const run = async (): Promise<void> => {
+  testBuildingEffects();
   testLocalLighting();
   assertLightingRuntime();
   await assertDistrictLighting('plaza_ring');

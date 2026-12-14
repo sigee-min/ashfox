@@ -26,10 +26,52 @@ const generatedLighting = () => {
   });
   const sdk = {} as Pick<
     typeof import('../../../library/sdk/three/adapters/v185'),
-    'binWorldLights' | 'selectNearbyLights' | 'worldLightFixtures'
+    'binWorldLights' | 'selectNearbyLights' | 'worldLightFixtures' | 'createWorldLighting'
   >;
   new Function('exports', 'require', outputText)(sdk, require);
   return sdk;
+};
+
+const testHalos = (create: typeof createWorldLighting) => {
+  const fixtures = [
+    'street_lamp',
+    'door_lantern',
+    'hearth',
+    'interior',
+    'beacon',
+    'neon',
+    'accent',
+    'cave',
+    'harbor_signal',
+    'dim_signal',
+  ];
+  const nightLights = fixtures.map((fixture, x) =>
+    buildUrbanNightLight(
+      fixture,
+      { position: [x, 0, -10], facingDeg: 0, scale: 1 },
+      { ...streetProf!, fixture, reachM: 0 },
+    ),
+  );
+  const pool = create(new THREE.Group(), {
+    defaultStage: 'night',
+    timeStages: [],
+    weatherPresets: [],
+    nightLights,
+  });
+  try {
+    pool.update(new THREE.PerspectiveCamera(), 0);
+    const active: number[] = [];
+    const halos: number[] = [];
+    pool.forEachPointLight((light) => active.push(light.position.x));
+    pool.forEachHaloLight((light) => halos.push(light.position.x));
+    assert.equal(active.length, fixtures.length);
+    assert.deepEqual(
+      halos.sort((a, b) => a - b),
+      [0, 1, 2, 3, 9],
+    );
+  } finally {
+    pool.dispose();
+  }
 };
 
 const testRegisteredFixture = () => {
@@ -41,6 +83,7 @@ const testRegisteredFixture = () => {
   for (const invalid of [0, -1, Infinity, NaN])
     assert.throws(() => worldLightFixtures.register(id, invalid), /positive finite/);
   worldLightFixtures.register(id, 8);
+  worldLightFixtures.register('dim_signal', 0.5, true);
   assert.throws(() => worldLightFixtures.register(id, 1), /already registered/);
   const signal = compile(id);
   const street = compile('street_lamp');
@@ -51,7 +94,8 @@ const testRegisteredFixture = () => {
     nightLights: [street, signal],
   } as const;
   const generated = generatedLighting();
-  for (const sdk of [{ binWorldLights, selectNearbyLights }, generated]) {
+  for (const sdk of [{ binWorldLights, selectNearbyLights, createWorldLighting }, generated]) {
+    testHalos(sdk.createWorldLighting);
     const index = sdk.binWorldLights(state);
     const picks = sdk.selectNearbyLights(
       index,
