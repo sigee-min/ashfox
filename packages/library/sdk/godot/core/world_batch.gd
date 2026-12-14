@@ -244,13 +244,27 @@ class AshfoxWorldBatch:
 		var streams := {}
 		for s in range(mini(count, prims.size())):
 			var attrs: Dictionary = prims[s].get("attributes", {})
-			for key in ["_LIGHT_ST", "_SKY_EDGE", "_WATER_MOTION"]:
+			for key in ["_LIGHT_ST", "_SKY_EDGE", "_WATER_MOTION", "_POM_BOUNDS"]:
 				if attrs.has(key):
 					streams[key] = true
 		return streams
 
 	static func _custom_format(flags: int, shift: int, channel: int, format: int) -> int:
 		return (flags & ~(Mesh.ARRAY_FORMAT_CUSTOM_MASK << shift)) | (format << shift) | channel
+
+	# Zero denotes no atlas. Use tile centres so shared UV edges cannot select a neighbour.
+	static func _atlas_slots(rects: Array, bounds: PackedFloat32Array) -> PackedFloat32Array:
+		var slots := PackedFloat32Array()
+		slots.resize(bounds.size() >> 2)
+		for i in slots.size():
+			var u := (bounds[i*4] + bounds[i*4+2]) * 0.5
+			var v := (bounds[i*4+1] + bounds[i*4+3]) * 0.5
+			for j in rects.size():
+				var r: Array = rects[j]
+				if u >= r[0] and v >= r[1] and u <= r[0]+r[2] and v <= r[1]+r[3]:
+					slots[i] = j + 1
+					break
+		return slots
 
 	static func _bind_surface(rebuilt: SurfaceMesh, mesh: ArrayMesh, s: int, prim: Dictionary, doc: Dictionary, data: PackedByteArray, views: Dictionary) -> bool:
 		var attrs: Dictionary = prim.get("attributes", {})
@@ -267,14 +281,20 @@ class AshfoxWorldBatch:
 			if sky.size() != n * 4:
 				push_error("Invalid _SKY_EDGE accessor layout or vertex count")
 				return false
+		var arrays := mesh.surface_get_arrays(s)
+		var flags := mesh.surface_get_format(s)
 		var index := int(prim.get("material", -1))
 		var materials: Array = doc.get("materials", [])
 		if index >= 0 and index < materials.size():
 			var atlas: Dictionary = materials[index].get("extras", {}).get("ashfoxTerrainArray", {})
 			if not atlas.is_empty():
 				rebuilt.surface_tables[s] = atlas
-		var arrays := mesh.surface_get_arrays(s)
-		var flags := mesh.surface_get_format(s)
+			if attrs.has("_POM_BOUNDS") and atlas.has("rects"):
+				var bounds := _read_attribute_accessor(doc, data, attrs["_POM_BOUNDS"], 4, true, n, views)
+				if bounds.size() != n * 4 or atlas.rects.size() > 256:
+					return false
+				arrays[Mesh.ARRAY_CUSTOM2] = _atlas_slots(atlas.rects, bounds)
+				flags = _custom_format(flags, Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM2, Mesh.ARRAY_CUSTOM_R_FLOAT)
 		if not bake.is_empty():
 			arrays[Mesh.ARRAY_CUSTOM3] = bake
 			flags = _custom_format(flags, Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT, Mesh.ARRAY_FORMAT_CUSTOM3, Mesh.ARRAY_CUSTOM_RGBA_FLOAT)
@@ -325,7 +345,7 @@ class AshfoxWorldBatch:
 				return false
 		mi.mesh = rebuilt
 		mi.set_instance_shader_parameter("has_sky_exposure", 1.0 if streams.has("_SKY_EDGE") else 0.0)
-		return streams.has("_SKY_EDGE") or streams.has("_LIGHT_ST")
+		return streams.has("_SKY_EDGE") or streams.has("_LIGHT_ST") or streams.has("_POM_BOUNDS")
 
 	# Reverse insertion lets pop_back consume duplicate names in original order.
 	static func _child_slots(parent: Node) -> Dictionary:

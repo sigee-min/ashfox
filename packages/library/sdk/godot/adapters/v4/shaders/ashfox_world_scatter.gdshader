@@ -152,10 +152,12 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 
 // @ashfox:surface-host
 varying vec4 voxel_face;
+varying flat float atlas_slot;
 varying vec4 voxel_optics;
 
 void vertex() {
 	baked_light = ashfoxBake(CUSTOM3);
+	atlas_slot = CUSTOM2.x;
 	voxel_face = surfaceFace(CUSTOM3.zw, CUSTOM1);
 	float t_sway = actor_material ? 0.0 : UV2.y;
 	if (t_sway > 0.0) {
@@ -229,7 +231,7 @@ void fragment() {
 	uint mode;
 	vec2 dx = dFdx(uv);
 	vec2 dy = dFdy(uv);
-	float layer = surfaceAtlas(uv,v_wet_world_pos,normalize(v_wet_world_norm),voxel_face,dx,dy,d,kinds,seed,mode);
+	float layer = surfaceAtlas(atlas_slot,uv,v_wet_world_pos,normalize(v_wet_world_norm),voxel_face,dx,dy,d,kinds,seed,mode);
 	voxel_optics = vec4(0.04,0.0,0.0,1.0);
 	vec4 c = layer >= 0.0 && has_albedo ? textureGrad(albedo_tex,uv,dx,dy)*albedo_col :
         (has_albedo ? texture(albedo_tex, uv) : vec4(1.0)) * albedo_col;
@@ -238,20 +240,22 @@ void fragment() {
 	float rough = actor_material ? actor_roughness : 0.82;
 	float metallic = actor_material ? actor_metallic : 0.0;
 	if (actor_material) {
-		if (actor_has_roughness_tex) { rough *= actor_channel(texture(actor_roughness_tex, uv), actor_roughness_channel); }
-		if (actor_has_metallic_tex) { metallic *= actor_channel(texture(actor_metallic_tex, uv), actor_metallic_channel); }
+		if (actor_has_roughness_tex) { rough *= actor_channel((layer >= 0.0 ? textureGrad(actor_roughness_tex, uv, dx, dy) : texture(actor_roughness_tex, uv)), actor_roughness_channel); }
+		if (actor_has_metallic_tex) { metallic *= actor_channel((layer >= 0.0 ? textureGrad(actor_metallic_tex, uv, dx, dy) : texture(actor_metallic_tex, uv)), actor_metallic_channel); }
 		SPECULAR = actor_specular;
-		vec3 em = actor_has_emission_tex ? texture(actor_emission_tex, uv).rgb : vec3(0.0);
+		vec3 em = actor_has_emission_tex ? (layer >= 0.0 ? textureGrad(actor_emission_tex, uv, dx, dy) : texture(actor_emission_tex, uv)).rgb : vec3(0.0);
 		EMISSION = (actor_emission_operator == 0 ? actor_emission.rgb + em : actor_emission.rgb * (actor_has_emission_tex ? em : vec3(1.0))) * actor_emission_energy;
 		if (actor_has_ao) {
-			AO = actor_channel(texture(actor_ao_tex, uv), actor_ao_channel);
+			AO = actor_channel((layer >= 0.0 ? textureGrad(actor_ao_tex, uv, dx, dy) : texture(actor_ao_tex, uv)), actor_ao_channel);
 			AO_LIGHT_AFFECT = actor_ao_light_affect;
 		}
 	}
 	vec3 wn = normalize(v_wet_world_norm);
 	vec2 tilt = vec2(0.0);
 	if (layer >= 0.0) {
-		vec4 optics = surfaceFinish(v_wet_world_pos,wn,length(VERTEX),layer,d,kinds,voxel_face,surfaceMacro(v_wet_world_pos),col,rough,tilt);
+		vec4 offsets;
+		vec4 optics = surfaceFinish(v_wet_world_pos,wn,length(VERTEX),layer,d,kinds,voxel_face,surfaceMacro(v_wet_world_pos),col,rough,offsets);
+		tilt = offsets.xy + offsets.zw;
 		SPECULAR = optics.x < 0.0 ? 0.5 : sqrt(optics.x / 0.16);
 		metallic = optics.x < 0.0 ? 1.0 : 0.0;
 		voxel_optics = optics;

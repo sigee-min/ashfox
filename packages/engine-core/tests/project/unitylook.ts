@@ -47,7 +47,35 @@ export function verifyUnityLook(
   assert.match(csRuntime, /mesh.SetUVs\(7, sky\)/);
   assert.match(csRuntime, /BindSurface\(material, tables\[i\]\)/);
   assert.match(unityTerrain, /LightingPhysicallyBased\(brdf, coat, sun/);
-  assert.match(leaf, /surfaceRects\[j\]/);
+  assert.match(
+    csRuntime,
+    /prim.attributes._POM_BOUNDS[\s\S]*AtlasSlot\(rects, bounds, j\)[\s\S]*mesh.SetUVs\(3, slots\)/,
+  );
+  assert.match(leaf, /o.atlasSlot = v.atlasSlot;[\s\S]*surfaceAtlas\(i.atlasSlot,/);
+  assert.match(leaf, /surfaceRects\[int\(source\)\]/);
+  assert.doesNotMatch(leaf, /for\s*\([^)]*surfaceCount/);
+  assert.match(
+    leaf,
+    /bool atlas = layer >= 0.0;[\s\S]*half4 c = Base\(i, atlas \? tex2Dgrad\(_MainTex, uv,/,
+  );
+  for (const map of [
+    '_MainTex',
+    '_MetallicGlossMap',
+    '_OcclusionMap',
+    '_EmissionMap',
+    '_BumpMap',
+  ]) {
+    assert.ok(leaf.includes('tex2Dgrad(' + map + ','));
+    assert.ok(leaf.includes('dx * ' + map + '_ST.xy, dy * ' + map + '_ST.xy'));
+  }
+  assert.match(
+    unityTerrain,
+    /ddx\(uv\)[\s\S]*ddy\(wp\)[\s\S]*normalize\(v\) \* tilt.y\) \* sign\(det\)/,
+  );
+  assert.match(
+    unityTerrain,
+    /faceUv = i.uv;[\s\S]*i.uv = surfaceUv[\s\S]*surfaceTilt\(tilt.xy, faceUv, i.worldPos\)/,
+  );
   const core = readFileSync(
     resolve(__dirname, '../../../library/sdk/shader-core/surface.core.glsl'),
     'utf8',

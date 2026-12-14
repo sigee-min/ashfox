@@ -69,13 +69,16 @@ func run() -> void:
     var layer := {"surfaceClass":"glass", "variation":"rot4", "borderLayer":-1}
     var atlas := {"layers":[layer,layer], "rects":[[0,0,0.5,1],[0.5,0,0.5,1]]}
     var doc := {
-        "meshes":[{"primitives":[{"material":0, "attributes":{"_SKY_EDGE":0,"_LIGHT_ST":1}}]}],
+        "meshes":[{"primitives":[{"material":0, "attributes":{"_SKY_EDGE":0,"_LIGHT_ST":1,"_POM_BOUNDS":2}}]}],
         "materials":[{"extras":{"ashfoxTerrainArray":atlas}}],
         "accessors":[{"bufferView":0,"componentType":5121,"count":3,"type":"VEC4","normalized":true},
-                     {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"}],
-        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":12},{"buffer":0,"byteOffset":12,"byteLength":12}]
+                     {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},
+                     {"bufferView":2,"componentType":5123,"count":3,"type":"VEC4","normalized":true}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":12},{"buffer":0,"byteOffset":12,"byteLength":12},{"buffer":0,"byteOffset":24,"byteLength":24}]
     }
     var raw := PackedByteArray([255,128,3,4,255,128,3,4,255,128,3,4,5,6,7,8,5,6,7,8,5,6,7,8])
+    for i in 3:
+        raw.append_array(PackedByteArray([0,128,0,0,255,255,255,255]))
     for role in ["terrain","structure"]:
         var node := MeshInstance3D.new()
         var arrays := []
@@ -90,6 +93,7 @@ func run() -> void:
         assert(node.mesh.get_surface_count() == 1)
         var streams := node.mesh.surface_get_arrays(0)
         assert(is_equal_approx(streams[Mesh.ARRAY_CUSTOM1][2],3.0/255.0) and is_equal_approx(streams[Mesh.ARRAY_CUSTOM1][3],4.0/255.0))
+        assert(streams[Mesh.ARRAY_CUSTOM2] == PackedFloat32Array([2,2,2]))
         assert(streams[Mesh.ARRAY_CUSTOM3][2] == 7 and streams[Mesh.ARRAY_CUSTOM3][3] == 8)
         world._bind_lit_surface(node,0,role,base_mat)
         var sm := node.get_surface_override_material(0) as ShaderMaterial

@@ -432,7 +432,7 @@ void fragment() {
 	vec3 col = textureGrad(base_arr, vec3(sample_uv,layer),dx,dy).rgb * v_sky_access;
 	float rough = ormh.g;
 	vec3 wet_n = normalize(v_wet_world_norm);
-	vec2 tilt;
+	vec4 tilt;
 	vec4 optics = surfaceFinish(v_wet_world_pos,wet_n,dist,layer,d,kinds,voxel_face,vAshfoxMacroVal,col,rough,tilt);
 	float f0 = optics.x < 0.0 ? 0.5 : sqrt(optics.x / 0.16);
 	SPECULAR = f0;
@@ -479,8 +479,9 @@ void fragment() {
 	}
 	ALBEDO = mix(col, vAshfoxAerial.rgb, vAshfoxAerial.a);
 	vec3 map_n = far_tier ? vec3(0.0,0.0,1.0) : textureGrad(norm_arr,vec3(sample_uv,layer),dx,dy).rgb*2.0-1.0;
-	map_n.xy = surfaceNormal(map_n.xy,seed,mode)+tilt;
-	NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n);
+	map_n.xy = surfaceNormal(map_n.xy,seed,mode)+tilt.zw;
+	NORMAL = normalize(mat3(normalize(v_view_t), normalize(v_view_b), normalize(NORMAL)) * map_n
+		+ mat3(VIEW_MATRIX) * surfaceTilt(tilt.xy, UV, v_wet_world_pos));
 	if (puddle_mask > 0.001) {
 		vec3 wet_view_n = normalize((VIEW_MATRIX * vec4(wet_n, 0.0)).xyz);
 		NORMAL = normalize(mix(NORMAL, wet_view_n, clamp(puddle_mask * ASHFOX_WET_NORMAL_FLATTEN, 0.0, 1.0)));

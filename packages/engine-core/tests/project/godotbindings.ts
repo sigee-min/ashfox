@@ -431,6 +431,19 @@ export function verifyGodotBindings(runtime: string) {
     const line = runtime.split('\n').find((row) => row.startsWith('const ' + label + ' := '))!;
     const shader = JSON.parse(line.slice(line.indexOf(':= ') + 3)) as string;
     assert.ok(shader.includes(kernel));
+    if (label === 'ASHFOX_WORLD_SCATTER_SHADER') {
+      assert.match(shader, /atlas_slot = CUSTOM2.x;[\s\S]*surfaceAtlas\(atlas_slot,/);
+      assert.match(shader, /surfaceRects\[int\(source\)\]/);
+      assert.doesNotMatch(shader, /for\s*\([^)]*surfaceCount/);
+      for (const map of ['roughness', 'metallic', 'emission', 'ao'])
+        assert.ok(shader.includes('layer >= 0.0 ? textureGrad(actor_' + map + '_tex, uv, dx, dy)'));
+    } else {
+      assert.match(
+        shader,
+        /dFdx\(uv\)[\s\S]*dFdy\(wp\)[\s\S]*normalize\(v\) \* tilt.y\) \* sign\(det\)/,
+      );
+      assert.match(shader, /mat3\(VIEW_MATRIX\) \* surfaceTilt\(tilt.xy, UV, v_wet_world_pos\)/);
+    }
     assert.equal(shader.match(/void light\(\)/g)?.length, 1);
     assert.match(shader, /surfaceFace\(CUSTOM3.zw, CUSTOM1\)/);
     assert.match(shader, /voxel_optics = optics;/);
@@ -443,6 +456,7 @@ export function verifyGodotBindings(runtime: string) {
   assert.match(runtime, /atlas.get\("layers", \[\]\)/);
   assert.match(runtime, /_bind_surface_layers\(sm, atlas\)/);
 
+  assert.match(runtime, /attrs\["_POM_BOUNDS"\][\s\S]*arrays\[Mesh.ARRAY_CUSTOM2\] = _atlas_slots/);
   shadowModes(runtime);
   assert.match(
     runtime,

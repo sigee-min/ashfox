@@ -161,6 +161,7 @@ namespace Ashfox.Runtime
         public int POSITION = -1;
         public int _SKY_EDGE = -1;
         public int _LIGHT_ST = -1;
+        public int _POM_BOUNDS = -1;
         public int TEXCOORD_1 = -1;
         public int _WATER_DEPTH = -1;
         public int _WATER_CASCADE = -1;

@@ -216,22 +216,25 @@ Material RegisterVoxel(AshfoxWorldHandle world, string role)
     var doc = JsonSerializer.Serialize(new {
         scenes = new[] { new { nodes = new[] { 0 } } }, scene = 0,
         nodes = new[] { new { name = role, mesh = 0, extras = new { ashfoxRole = role } } },
-        meshes = new[] { new { primitives = new[] { new { material = 0, attributes = new { POSITION = 0, _SKY_EDGE = 1, _LIGHT_ST = 2 } } } } },
+        meshes = new[] { new { primitives = new[] { new { material = 0, attributes = new { POSITION = 0, _SKY_EDGE = 1, _LIGHT_ST = 2, _POM_BOUNDS = 3 } } } } },
         materials = new[] { new { extras = new { ashfoxTerrainArray = atlas } } },
         accessors = new object[] { new { count = 3, type = "VEC3", componentType = 5126, bufferView = 0 },
             new { count = 3, type = "VEC4", componentType = 5121, bufferView = 1, normalized = true },
-            new { count = 3, type = "VEC4", componentType = 5121, bufferView = 2 } },
-        bufferViews = new[] { new { byteOffset = 0, byteLength = 36 }, new { byteOffset = 36, byteLength = 12 }, new { byteOffset = 48, byteLength = 12 } }
+            new { count = 3, type = "VEC4", componentType = 5121, bufferView = 2 },
+            new { count = 3, type = "VEC4", componentType = 5123, bufferView = 3, normalized = true } },
+        bufferViews = new[] { new { byteOffset = 0, byteLength = 36 }, new { byteOffset = 36, byteLength = 12 }, new { byteOffset = 48, byteLength = 12 }, new { byteOffset = 60, byteLength = 24 } }
     });
     var json = System.Text.Encoding.UTF8.GetBytes(doc.PadRight((doc.Length+3)/4*4));
     using var stream = new MemoryStream();
     using var writer = new BinaryWriter(stream);
-    writer.Write(0x46546C67); writer.Write(2); writer.Write(88+json.Length);
+    writer.Write(0x46546C67); writer.Write(2); writer.Write(112+json.Length);
     writer.Write(json.Length); writer.Write(0x4E4F534A); writer.Write(json);
-    writer.Write(60); writer.Write(0x004E4942); writer.Write(new byte[36]);
+    writer.Write(84); writer.Write(0x004E4942); writer.Write(new byte[36]);
     for (int i=0;i<3;i++) writer.Write(new byte[] {255,128,3,4});
     for (int i=0;i<3;i++) writer.Write(new byte[] {5,6,7,8});
+    for (int i=0;i<3;i++) writer.Write(new byte[] {0,128,0,0,255,255,255,255});
     world.RegisterStructure(root, glb:stream.ToArray());
+    Check(mesh.waterStreams[3].All(v=>v.x==2),"bounds centre selects second atlas tile");
     Check(mesh.waterStreams[7].All(v=>v.z==3/255f && v.w==4/255f),"normalized face edge bytes");
     Check(mesh.waterStreams[5].All(v=>v.z==7 && v.w==8),"raw face extents");
     var bound = renderer.sharedMaterials.Single();

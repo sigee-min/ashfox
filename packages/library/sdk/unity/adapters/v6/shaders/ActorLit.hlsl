@@ -15,6 +15,7 @@
             float2 uv1 : TEXCOORD1;
             float4 lightSt : TEXCOORD5;
             float4 skyEdge : TEXCOORD7;
+            float atlasSlot : TEXCOORD3;
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         struct Pixel
@@ -28,6 +29,7 @@
             float4 bake : TEXCOORD4;
             half3 vertexLights : TEXCOORD5;
             float4 face : TEXCOORD6;
+            nointerpolation float atlasSlot : TEXCOORD7;
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         Pixel LitVertex(Vertex v)
@@ -43,13 +45,14 @@
             o.uv = float4(v.uv, v.uv1);
             o.color = v.color;
             o.bake = DecodeLight(v.lightSt);
+            o.atlasSlot = v.atlasSlot;
             o.face = surfaceFace(v.lightSt.zw, v.skyEdge);
             o.vertexLights = VertexLighting(o.worldPos, o.normal);
             return o;
         }
-        half4 Base(Pixel i)
+        half4 Base(Pixel i, half4 texel)
         {
-            half4 c = tex2D(_MainTex, ActorTextureUv(i.uv, _MainTex_ST, _MainTex_ActorUv)) * _Color;
+            half4 c = texel * _Color;
             if (_ActorMaterial < 0.5 || _ActorVertexColor > 0.5) c *= i.color;
             if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
             return c;
@@ -76,12 +79,15 @@
                 uint seed = 0u, mode = 0u;
                 float2 dx = ddx(i.uv.xy), dy = ddy(i.uv.xy);
                 if (_BakedStructure > 0.5 && surfaceCount > 0.0)
-                    layer = surfaceAtlas(i.uv.xy,i.worldPos,normalize(i.normal),i.face,dx,dy,d,kinds,seed,mode);
-                half4 c = Base(i);
+                    layer = surfaceAtlas(i.atlasSlot,i.uv.xy,i.worldPos,normalize(i.normal),i.face,dx,dy,d,kinds,seed,mode);
+                bool atlas = layer >= 0.0;
+                float2 uv = ActorTextureUv(i.uv, _MainTex_ST, _MainTex_ActorUv);
+                half4 c = Base(i, atlas ? tex2Dgrad(_MainTex, uv, dx * _MainTex_ST.xy, dy * _MainTex_ST.xy) : tex2D(_MainTex, uv));
                 bool actor = _ActorMaterial > 0.5;
                 bool gltf = _ActorGltfPbr > 0.5;
                 float2 mr = ActorTextureUv(i.uv, _MetallicGlossMap_ST, _MetallicGlossMap_ActorUv);
-                half4 mg = !actor || _ActorHasMetallicMap > 0.5 ? tex2D(_MetallicGlossMap, mr) : 1;
+                half4 mg = !actor || _ActorHasMetallicMap > 0.5 ?
+                    (atlas ? tex2Dgrad(_MetallicGlossMap, mr, dx * _MetallicGlossMap_ST.xy, dy * _MetallicGlossMap_ST.xy) : tex2D(_MetallicGlossMap, mr)) : 1;
                 if (actor && _ActorSmoothnessAlbedo > 0.5) mg.a = c.a;
                 float metallic = (gltf ? mg.b : mg.r) * _Metallic;
                 float rough = gltf ? mg.g * _ActorRoughness : 1 - mg.a * _Glossiness;
@@ -90,8 +96,9 @@
                 float4 optics = float4(0.04,0,0,1);
                 if (layer >= 0.0)
                 {
-                    float2 tilt;
-                    optics = surfaceFinish(i.worldPos,normalize(i.normal),distance(i.worldPos,_WorldSpaceCameraPos),layer,d,kinds,i.face,surfaceMacro(i.worldPos),albedo,rough,tilt);
+                    float4 offsets;
+                    optics = surfaceFinish(i.worldPos,normalize(i.normal),distance(i.worldPos,_WorldSpaceCameraPos),layer,d,kinds,i.face,surfaceMacro(i.worldPos),albedo,rough,offsets);
+                    float2 tilt = offsets.xy + offsets.zw;
                     float3 b = cross(normalize(i.normal),i.tangent.xyz)*i.tangent.w;
                     float2 old = float2(dot(n,i.tangent.xyz),dot(n,b));
                     tilt += surfaceNormal(old,seed,mode)-old;
@@ -121,9 +128,11 @@
                 surface.alpha = c.a;
                 surface.metallic = metallic;
                 surface.smoothness = saturate(1-rough);
-                half4 ao = tex2D(_OcclusionMap, ActorTextureUv(i.uv, _OcclusionMap_ST, _OcclusionMap_ActorUv));
+                float2 aoUv = ActorTextureUv(i.uv, _OcclusionMap_ST, _OcclusionMap_ActorUv);
+                half4 ao = (atlas ? tex2Dgrad(_OcclusionMap, aoUv, dx * _OcclusionMap_ST.xy, dy * _OcclusionMap_ST.xy) : tex2D(_OcclusionMap, aoUv));
                 surface.occlusion = lerp(1, gltf ? ao.r : ao.g, _OcclusionStrength);
-                surface.emission = tex2D(_EmissionMap, ActorTextureUv(i.uv, _EmissionMap_ST, _EmissionMap_ActorUv)).rgb * _EmissionColor.rgb;
+                float2 emUv = ActorTextureUv(i.uv, _EmissionMap_ST, _EmissionMap_ActorUv);
+                surface.emission = (atlas ? tex2Dgrad(_EmissionMap, emUv, dx * _EmissionMap_ST.xy, dy * _EmissionMap_ST.xy) : tex2D(_EmissionMap, emUv)).rgb * _EmissionColor.rgb;
                 if (!actor || _BakedStructure > 0.5) surface.emission += i.bake.a * _AshfoxBlockLight.rgb;
             }
         ENDHLSL
@@ -198,7 +207,7 @@
                 o.pos = TransformWorldToHClip(ApplyShadowBias(o.worldPos, o.normal, lightDir));
                 return o;
             }
-            half4 ShadowFragment(Pixel i) : SV_Target { UNITY_SETUP_INSTANCE_ID(i); return Base(i); }
+            half4 ShadowFragment(Pixel i) : SV_Target { UNITY_SETUP_INSTANCE_ID(i); return Base(i, tex2D(_MainTex, ActorTextureUv(i.uv, _MainTex_ST, _MainTex_ActorUv))); }
             ENDHLSL
         }
         Pass
@@ -223,7 +232,7 @@
             float PointFragment(Pixel i) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(i);
-                Base(i);
+                Base(i, tex2D(_MainTex, ActorTextureUv(i.uv, _MainTex_ST, _MainTex_ActorUv)));
                 return AshfoxDepth(AshfoxDelta(i.worldPos));
             }
             ENDHLSL

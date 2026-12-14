@@ -31,6 +31,7 @@ export function nativeSurface(
   );
 
   // Both native lit adapters use the same layer packing, face classification and material terms.
+  const [dx, dy] = dialect === 'hlsl' ? ['ddx', 'ddy'] : ['dFdx', 'dFdy'];
   const body = `
 vec4 surfaceOptics(int id, out int climate) {
   ${optics.join('\n  ')}
@@ -40,6 +41,17 @@ vec4 surfaceOptics(int id, out int climate) {
 vec4 surfaceResponse(int id) {
   ${responses.join('\n  ')}
   return vec4(0.0,0.0,0.0,0.0);
+}
+vec3 surfaceTilt(vec2 tilt, vec2 uv, vec3 wp) {
+  vec2 dx = ${dx}(uv);
+  vec2 dy = ${dy}(uv);
+  vec3 px = ${dx}(wp);
+  vec3 py = ${dy}(wp);
+  float det = dx.x * dy.y - dx.y * dy.x;
+  vec3 u = px * dy.y - py * dx.y;
+  vec3 v = py * dx.x - px * dy.x;
+  if (dot(tilt,tilt) == 0.0 || det == 0.0) return vec3(0.0,0.0,0.0);
+  return (normalize(u) * tilt.x + normalize(v) * tilt.y) * sign(det);
 }
 ${edgeSource(t, edge)}${finishSource(t, edge)}${atlasSource}`;
 
@@ -117,14 +129,14 @@ vec2 surfaceNormal(vec2 n, uint seed, uint mode) {
   if (mode == 0u) return n;
   return vec2(dot(n,ashfoxUvLinear(vec2(1.0,0.0),seed,mode,0.0)),dot(n,ashfoxUvLinear(vec2(0.0,1.0),seed,mode,0.0)));
 }
-vec4 surfaceFinish(vec3 wp, vec3 wn, float dist, float layer, vec4 d, uvec4 k, vec4 face, float signalValue, inout vec3 col, inout float rough, out vec2 tilt) {
+vec4 surfaceFinish(vec3 wp, vec3 wn, float dist, float layer, vec4 d, uvec4 k, vec4 face, float signalValue, inout vec3 col, inout float rough, out vec4 tilt) {
   vec4 info = surfaceLayers[int(layer)];
   int climate;
   vec4 optics = surfaceOptics(int(info.y),climate);
   if (info.w >= 0.0) climate = int(info.w);
   if (surfaceQuality.y < 0.5) optics.z = 0.0;
   vec3 bevel = surfaceGates.x > 0.5 ? ashfoxEdgeBevel(d,k) : vec3(0.0,0.0,0.0);
-  tilt = bevel.xy * ${f(t.bevelStrength)};
+  tilt = vec4(bevel.xy * ${f(t.bevelStrength)}, 0.0, 0.0);
   float cavity = ashfoxEdgeBand(nearestKind(d,k,${edge.kindConcave}u),${f(t.borderWidthM)});
   vec4 weather = vec4(0.0,0.0,0.0,0.0);
   if (surfaceGates.z > 0.5 && min(face.x,face.y)>0.0) weather = surfaceWeather(d,k,face.w,wn.y,climate,cavity);
@@ -134,7 +146,7 @@ vec4 surfaceFinish(vec3 wp, vec3 wn, float dist, float layer, vec4 d, uvec4 k, v
   rough = rough*(1.0-signalValue*${f(t.macroRoughnessAmp)})+weather.a;
   if (dist < surfaceQuality.x && optics.y > 0.0) {
     vec3 detail = ashfoxDetailSurface(wp,optics.y,${f(t.detailScaleM)})*(1.0-smoothstep(0.0,surfaceQuality.x,dist));
-    tilt += detail.xy;
+    tilt.zw = detail.xy;
     rough += detail.z;
   }
   rough = clamp(rough,0.08,0.98);
@@ -146,26 +158,24 @@ float surfaceMacro(vec3 wp) {
 `;
 
 const atlasSource = `
-float surfaceAtlas(inout vec2 uv, vec3 wp, vec3 wn, vec4 face, inout vec2 dx, inout vec2 dy, out vec4 d, out uvec4 kinds, out uint seed, out uint mode) {
+float surfaceAtlas(float slot, inout vec2 uv, vec3 wp, vec3 wn, vec4 face, inout vec2 dx, inout vec2 dy, out vec4 d, out uvec4 kinds, out uint seed, out uint mode) {
   d = vec4(0.0,0.0,0.0,0.0);
   kinds = uvec4(0u,0u,0u,0u);
   seed = 0u;
   mode = 0u;
-  for (int j = 0; j < int(surfaceCount); j++) {
-    vec4 rect = surfaceRects[j];
-    vec2 tile = (uv-rect.xy)/rect.zw;
-    if (min(tile.x,tile.y) < 0.0 || max(tile.x,tile.y) > 1.0) continue;
-    d = surfaceDistances(tile*face.xy,face,kinds);
-    float layer = surfaceLayer(float(j),d,kinds);
-    vec4 target = surfaceRects[int(layer)];
-    dx /= rect.zw;
-    dy /= rect.zw;
-    vec2 varied = surfaceUv(tile,wp,wn,layer,dx,dy,seed,mode);
-    uv = target.xy + (mode == 0u ? tile : fract(varied))*target.zw;
-    dx *= target.zw;
-    dy *= target.zw;
-    return layer;
-  }
-  return -1.0;
+  if (slot < 1.0 || slot > surfaceCount) return -1.0;
+  float source = slot - 1.0;
+  vec4 rect = surfaceRects[int(source)];
+  vec2 tile = (uv-rect.xy)/rect.zw;
+  d = surfaceDistances(tile*face.xy,face,kinds);
+  float layer = surfaceLayer(source,d,kinds);
+  vec4 target = surfaceRects[int(layer)];
+  dx /= rect.zw;
+  dy /= rect.zw;
+  vec2 varied = surfaceUv(tile,wp,wn,layer,dx,dy,seed,mode);
+  uv = target.xy + (mode == 0u ? tile : fract(varied))*target.zw;
+  dx *= target.zw;
+  dy *= target.zw;
+  return layer;
 }
 `;

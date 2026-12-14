@@ -190,6 +190,7 @@
                 uint4 kinds;
                 float4 d = surfaceDistances(i.uv, i.face, kinds);
                 layer = surfaceLayer(layer, d, kinds);
+                float2 faceUv = i.uv;
                 float2 dx = ddx(i.uv), dy = ddy(i.uv);
                 uint seed, mode;
                 i.uv = surfaceUv(i.uv, i.worldPos, normalize(i.worldNorm), layer, dx, dy, seed, mode);
@@ -201,11 +202,12 @@
                 float4 col = _BaseArr.SampleGrad(sampler_BaseArr, coord, dx, dy);
                 float4 ormh = _OrmhArr.SampleGrad(sampler_OrmhArr, coord, dx, dy);
                 float rough = ormh.g;
-                float2 tilt;
+                float4 tilt;
                 float4 optics = surfaceFinish(i.worldPos, i.worldNorm, dist, layer, d, kinds, i.face, i.vAshfoxMacroVal, col.rgb, rough, tilt);
                 float3 mapN = farTier ? float3(0,0,1) : _NormArr.SampleGrad(sampler_NormArr, coord, dx, dy).xyz * 2.0 - 1.0;
-                mapN.xy = surfaceNormal(mapN.xy, seed, mode) + tilt;
-                i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm);
+                mapN.xy = surfaceNormal(mapN.xy, seed, mode) + tilt.zw;
+                i.worldNorm = normalize(mapN.x * i.tangentWS + mapN.y * i.bitangentWS + mapN.z * i.worldNorm
+                    + surfaceTilt(tilt.xy, faceUv, i.worldPos));
                 float skyAo = SAMPLE_TEXTURE2D(_AoLut, sampler_AoLut, float2(i.uv1.x, 0.5)).r * ashfoxPomAo(ormh.r);
                 if (!receiver) col.rgb = Irradiance(i, skyAo, transmission, col.rgb, rough, optics);
                 col.rgb += _AshfoxBlockLight.rgb * i.bake.a;
