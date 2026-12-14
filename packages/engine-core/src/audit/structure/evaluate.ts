@@ -49,7 +49,7 @@ const countInteriorFurniture = (grid: StructureGrid, furnitureTypes: Set<string>
   for (const interior of grid.interiors ?? []) {
     for (const p of interior.input.props ?? []) {
       props += 1;
-      const type = p.profile?.id ?? p.kind;
+      const type = p.profile?.id;
       if (type) furnitureTypes.add(type);
     }
   }

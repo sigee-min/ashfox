@@ -1,18 +1,18 @@
-import { boxProfile } from '../support/interior';
+import { socketModel } from '../support/facing';
+
 import assert from 'node:assert/strict';
-import type { InteriorPropSpec, StyleDna } from '../../src/compiler/structure/interior/contract';
+import type { InteriorPropSpec } from '../../src/compiler/structure/interior/contract';
 import {
   facingOccupancyFor,
   propCellRect as semanticRect,
 } from '../../src/compiler/structure/interior/facingEnv';
 import {
-  diningChairPoses,
   orientedPropFootprint,
   propCellRect,
   propFitsBounds,
   propFootprintCoords,
 } from '../../src/compiler/structure/interior/propFootprint';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+
 import {
   boxCellRange16,
   boxYawCosSin,
@@ -24,7 +24,7 @@ import type { CardinalFacing } from '../../src/project/structure/contract';
 const FACINGS: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
 const PROP: InteriorPropSpec = {
   id: 'table',
-  kind: 'table',
+  ...socketModel('std.station', 3, 1),
   at: [4.25, 1, -2.5],
   size: [3, 1],
   facing: 'north',
@@ -137,7 +137,12 @@ for (const pose of CASES) {
   for (const facing of FACINGS) testPose(pose, facing);
 }
 
-const unsized: InteriorPropSpec = { id: 'chair', kind: 'chair', at: [-2, 1, 5], facing: 'west' };
+const unsized: InteriorPropSpec = {
+  id: 'chair',
+  ...socketModel('std.sit', 1, 1),
+  at: [-2, 1, 5],
+  facing: 'west',
+};
 const unit = { x0: -2, x1: -2, z0: 5, z1: 5 };
 assert.deepEqual(propCellRect(unsized), unit);
 assert.deepEqual(propFootprintCoords(unsized, -2, 5), [[-2, 5]]);
@@ -223,7 +228,7 @@ const testCardinalSignedOrigins = (): void => {
         };
         const spec: InteriorPropSpec = {
           id: 'cardinal',
-          kind: 'table',
+          ...socketModel('std.station', w, d),
           at: [ox, 1, oz],
           size: [w, d],
           facing: 'north',
@@ -241,10 +246,9 @@ const testCardinalSignedOrigins = (): void => {
   }
 };
 
-const ZERO_DNA: StyleDna = { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0 };
 const TABLE: InteriorPropSpec = {
   id: 'tilted',
-  kind: 'table',
+  ...socketModel('std.station', 2, 1),
   at: [0, 1, 0],
   size: [2, 1],
   facing: 'north',
@@ -260,21 +264,14 @@ const testYawGeometryParity = (): void => {
     const isOmitted = omitted.includes(yaw);
     const expected = isOmitted ? UNROTATED_RECT : TILTED_RECT;
     const label = `effective yaw ${yaw}`;
-    const compiled = compileInteriorProp(spec, ZERO_DNA, 7);
-    const mount = compileInteriorProp(
-      { ...spec, asset_alias: 'test_mount', profile: boxProfile(2) },
-      ZERO_DNA,
-      7,
-    ).custom_mounts[0];
-    assert.ok(mount, label);
-    assert.equal(mount.rotation_y_deg, isOmitted ? 0 : yaw, label);
-    const geometryCells = new Set<string>();
-    for (const box of compiled.boxes) {
-      assert.equal(box.rotation_y_deg, isOmitted ? undefined : yaw, label);
-      assert.deepEqual(box.pivot_16, isOmitted ? undefined : [16, 16, 8], label);
-      const [x0, z0, x1, z1] = boxCellRange16(box);
-      for (const [x, z] of cellsOf({ x0, x1, z0, z1 })) geometryCells.add(`${x},${z}`);
-    }
+    const box = {
+      from_16: [0, 16, 0] as const,
+      to_16: [32, 32, 16] as const,
+      pivot_16: [16, 16, 8] as const,
+      rotation_y_deg: isOmitted ? 0 : yaw,
+    };
+    const [x0, z0, x1, z1] = boxCellRange16(box);
+    const geometryCells = new Set(cellsOf({ x0, z0, x1, z1 }).map(([x, z]) => x + ',' + z));
     assert.deepEqual(geometryCells, new Set(cellsOf(expected).map(([x, z]) => `${x},${z}`)), label);
     assert.deepEqual(propCellRect(spec), expected, label);
     assert.deepEqual(semanticRect(spec), expected, label);
@@ -287,17 +284,6 @@ const testYawGeometryParity = (): void => {
       const occupied = geometryCells.has(`${x},${z}`);
       assert.equal(occupancy.atCell(x, z, 1, 'other'), occupied ? spec : undefined, label);
     }
-  }
-};
-
-const testDiningYawParity = (): void => {
-  const dining: InteriorPropSpec = { ...TABLE, kind: 'dining_set', rotation_deg: 0 };
-  const baseline = compileInteriorProp(dining, ZERO_DNA, 7);
-  for (const yaw of [0.001, -0.001, 0.01, -0.01]) {
-    const nearZero = { ...dining, rotation_deg: yaw };
-    assert.deepEqual(diningChairPoses(nearZero), diningChairPoses(dining));
-    assert.deepEqual(compileInteriorProp(nearZero, ZERO_DNA, 7), baseline);
-    assert.deepEqual(propFootprintCoords(nearZero, 0, 0), propFootprintCoords(dining, 0, 0));
   }
 };
 
@@ -363,7 +349,7 @@ const testExactFractionalEdges = (): void => {
 testCardinalQuarterTurnExactness();
 testCardinalSignedOrigins();
 testYawGeometryParity();
-testDiningYawParity();
+
 testSymmetricNonCardinalAndFractionalOverlap();
 testExactFractionalEdges();
 

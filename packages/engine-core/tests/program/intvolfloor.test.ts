@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -74,6 +75,14 @@ structure vol_floor_host {
   }
   ${placed}
 }`;
+  if (interiorBody.includes('asset=seat'))
+    return compileFurnishedRoom(
+      'vol_floor_host',
+      src.replace(
+        'structure vol_floor_host {',
+        'structure vol_floor_host { import "std/asset/furniture/oak_chair" as seat;',
+      ),
+    ).grid.interiors![0]!;
   const product = compileStructureUnits(
     testStructureCatalog,
     FILE,
@@ -171,16 +180,16 @@ const assertMaskAndNestedAgreement = (
       b.from_16[2] < (rect.oz + rect.d) * U,
   );
   assert.equal(roomFloorInZone.length, 0, `${kind}/${pattern} room floor leaked into zone`);
-  const propBoxes = ir.boxes.filter((b) => b.id.startsWith('zone_seat:'));
-  assert.ok(propBoxes.length > 0, `${kind}/${pattern} missing nested prop boxes`);
-  assert.equal(Math.min(...propBoxes.map((b) => b.from_16[1])), surfY);
+  const mount = compiled.custom_mounts.find((m) => m.id === 'zone_seat');
+  assert.equal(mount?.zone_id, zoneId);
+  assert.equal(mount!.colliders[0]!.from[1] * U, surfY);
   assert.equal(audit.metrics.floating_block_count, 0, `${kind}/${pattern} floating blocks`);
 };
 
 const testAllVolumeFloorPatternsDistinctAndAligned = (): void => {
   for (const kind of ['platform', 'sunken'] as const) {
     const baseCompiled = compileRoom(
-      `${kind} zone { from = (3, 3); size = (3, 2); height = 0.25b; chair zone_seat {} }`,
+      `${kind} zone { from = (3, 3); size = (3, 2); height = 0.25b; place zone_seat {asset=seat;} }`,
     );
     const baseFloor = baseCompiled.ir.boxes.filter(
       (b) => b.zone_id === 'zone' && (b.semantic_tag ?? '').startsWith('floor_'),
@@ -189,7 +198,7 @@ const testAllVolumeFloorPatternsDistinctAndAligned = (): void => {
     const seen = new Set<string>([patternSignature(baseFloor)]);
 
     for (const pat of FLOOR_PATTERN_STYLES) {
-      const body = `${kind} zone { from = (3, 3); size = (3, 2); height = 0.25b; floor_pattern = ${pat}; chair zone_seat {} }`;
+      const body = `${kind} zone { from = (3, 3); size = (3, 2); height = 0.25b; floor_pattern = ${pat}; place zone_seat {asset=seat;} }`;
       const compiled = compileRoom(body);
       const floorBoxes = assertZoneFloorGeometry(
         kind,
@@ -226,7 +235,7 @@ const testMinimumSunkenBoundaryAndRotatedPrefab = (): void => {
     }
   }
   const rotated = compileRoom(
-    `platform stage { on = north; size = (3, 2); height = 0.5b; floor_pattern = tatami; chair zone_seat {} }`,
+    `platform stage { on = north; size = (3, 2); height = 0.5b; floor_pattern = tatami; place zone_seat {asset=seat;} }`,
     90,
   );
   assertZoneFloorGeometry('platform', 'tatami', 'stage', rotated.input, rotated.ir.boxes);

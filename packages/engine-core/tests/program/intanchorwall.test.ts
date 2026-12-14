@@ -34,7 +34,7 @@ import type {
   InteriorRoomOp,
   InteriorStoryAst,
 } from '../../src/project/structure/interiorDef';
-import { solveRoom } from '../support/interior';
+import { solveRoom, boxProfile } from '../support/interior';
 
 const EXPECTED_ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   north: 'south',
@@ -64,7 +64,12 @@ const TILE_TUPLE: TileTuple = ['oak', 'spruce', 'dark_oak', 'plaster', 'stone', 
 const testLowerPropsAndGroupingAnchors = (): void => {
   for (const anchor of ALL_ANCHORS) {
     const expected = EXPECTED_ANCHOR_FACING[anchor];
-    const propAst: InteriorPropAst = { id: `p_${anchor}`, kind: 'table', on: anchor };
+    const propAst: InteriorPropAst = {
+      id: `p_${anchor}`,
+      kind: 'place',
+      model: 'sample',
+      on: anchor,
+    };
     const lowered = convertPropAst(propAst, ROOM_META, 'center', 1);
     assert.ok(lowered);
     assert.equal(lowered.facing, expected, `convertPropAst implicit facing for ${anchor}`);
@@ -74,7 +79,13 @@ const testLowerPropsAndGroupingAnchors = (): void => {
     assert.ok(overridden);
     assert.equal(overridden.facing, explicit, `convertPropAst explicit facing for ${anchor}`);
 
-    const step = wallLineStep({ id: `wl_${anchor}`, kind: 'bench' }, ROOM_META, anchor, 2, 1);
+    const step = wallLineStep(
+      { id: `wl_${anchor}`, kind: 'place', model: 'sample' },
+      ROOM_META,
+      anchor,
+      2,
+      1,
+    );
     assert.equal(step.facing, expected, `wallLineStep implicit facing for ${anchor}`);
 
     const groupAst: InteriorPropAst = {
@@ -119,7 +130,7 @@ const testFrameAnchorFallback = (): void => {
           ],
         },
       ],
-      props: [{ id: `fp_${anchor}`, kind: 'table', on: anchor, at: [3, 1, 3] }],
+      props: [{ id: `fp_${anchor}`, kind: 'place', model: 'sample', on: anchor, at: [3, 1, 3] }],
       groups: [],
       draperies: [],
       stories: [],
@@ -263,16 +274,16 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
     room: 'hall',
     dna: { arch: 'rustic', organic: 0 },
     volumes: [],
-    props: [{ id: 'top_s', kind: 'chair', on: 'south' }],
+    props: [{ id: 'top_s', kind: 'place', model: 'sample', on: 'south' }],
     groups: [
       {
         id: 'wl_main',
         on: ['north'],
         items: [
-          { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
-          { item: 'prop', spec: { id: 'sn1', kind: 'table', at: [5, 1, 1] } },
-          { item: 'prop', spec: { id: 'c1', kind: 'chair' } },
-          { item: 'prop', spec: { id: 'b_exp', kind: 'bench', at: [7, 1, 1] } },
+          { item: 'prop', spec: { id: 't1', kind: 'place', model: 'sample', size: [2, 1] } },
+          { item: 'prop', spec: { id: 'sn1', kind: 'place', model: 'sample', at: [5, 1, 1] } },
+          { item: 'prop', spec: { id: 'c1', kind: 'place', model: 'sample' } },
+          { item: 'prop', spec: { id: 'b_exp', kind: 'place', model: 'sample', at: [7, 1, 1] } },
         ],
       },
     ],
@@ -318,8 +329,17 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
   assert.equal(byId(inTr.props, 'b_exp')?.group_id, 'wl_main');
   assert.deepEqual(byId(inId.props, 'c1')?.at, [3, 1, 1]);
   assert.deepEqual(byId(inTr.props, 'c1')?.at, [15, 3, 8]);
-  const sId = solveRoom(inId);
-  const sTr = solveRoom(inTr);
+  const resolved = (room: InteriorRoomInput) =>
+    solveRoom({
+      ...room,
+      props: room.props?.map((p) => ({
+        ...p,
+        profile: boxProfile(p.size?.[0], 1, p.size?.[1]),
+        material: 'wood' as const,
+      })),
+    });
+  const sId = resolved(inId);
+  const sTr = resolved(inTr);
   for (const id of ['t1', 'c1', 'b_exp']) {
     const pId = sId.placed_props.find((p) => p.id === id);
     const pTr = sTr.placed_props.find((p) => p.id === id);
@@ -369,7 +389,7 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
         id: 'wl_multi',
         on: ['north', 'east', 'nw'],
         items: [
-          { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
+          { item: 'prop', spec: { id: 't1', kind: 'place', model: 'sample', size: [2, 1] } },
           {
             item: 'prop',
             spec: {
@@ -380,7 +400,7 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
               size: [2, 1],
             },
           },
-          { item: 'prop', spec: { id: 'c1', kind: 'chair' } },
+          { item: 'prop', spec: { id: 'c1', kind: 'place', model: 'sample' } },
           { item: 'story', spec: { id: 'tea', kind: 'tavern_meal', on_target: 't1' } },
         ],
       },

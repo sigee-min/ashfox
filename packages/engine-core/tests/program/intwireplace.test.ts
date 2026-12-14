@@ -27,7 +27,7 @@ const compileOne = (
   );
 
 const HOST_SRC = `ashfox 1
-structure placed_host {
+structure placed_host { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables;
   import "std/asset/furniture/low_table" as low;
   size = (28b, 10b, 20b);
   palette { grass = "minecraft:grass_block"; stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
@@ -37,8 +37,8 @@ structure placed_host {
       dna { arch = rustic; organic = 0; }
       platform dais { from = (2, 2); size = (3, 2); height = 0.25b; } platform dais_def { height = 4u; }
       alcove alc_def { kind = display; } partition p_mid { style = screen; axis = x; } mezzanine loft { on = north; depth = 2; y_offset = 4; railing = timber; }
-      place lt_def { asset = low; at = (2, 1, 2); facing = east; } chair c_ctr { on = center; }
-      wall_line { on = south; table wl_t {} chair wl_c {} } wall_line { on = [north, east]; table desk {} story tavern_meal { on = desk; } }
+      place lt_def { asset = low; at = (2, 1, 2); facing = east; } place c_ctr {asset=seats.OakChair;}
+      wall_line { on = south; place wl_t {asset=tables.SideTable;} place wl_c {asset=seats.OakChair;} } wall_line { on = [north, east]; place desk {asset=tables.SideTable;} story tavern_meal { on = desk; } }
       drapery chains { from = (32, 64, 32); to = (96, 80, 96); }
     } }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }

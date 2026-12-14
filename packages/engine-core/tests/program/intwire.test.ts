@@ -20,7 +20,7 @@ const rel = (owner: string, spec: string): string =>
 // Leave the dining station center accessible between chair pairs, and keep the north
 // window beside (rather than behind) the hearth niche.
 const INTERIOR_TEST_SRC = `ashfox 1
-structure test_hall { import "std/asset/furniture/storage" as storage;
+structure test_hall { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables; import "std/asset/furniture/storage" as storage;
   density = 2;
   seed = 777;
   size = (15b, 14b, 15b);
@@ -60,7 +60,7 @@ structure test_hall { import "std/asset/furniture/storage" as storage;
           size = (5, 2);
           height = 0.25b;
           step_facing = south;
-          chair stage_seat {}
+          place stage_seat {asset=seats.OakChair;}
         }
         mezzanine loft {
           on = west;
@@ -73,7 +73,7 @@ structure test_hall { import "std/asset/furniture/storage" as storage;
         partition divider { style = colonnade; axis = x; at = 8; from = 2; to = 12; doorway_at = 7; doorway_width = 2; }
         place goods { asset = storage.Shelving; against = wall; facing = west; }
         place cupboard { asset = storage.Wardrobe; against = wall; facing = west; }
-        dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }
+        place hero_table {asset=tables.SpruceDiningTable;} place seat_0 {asset=seats.OakChair;} place seat_1 {asset=seats.OakChair;} place seat_2 {asset=seats.OakChair;} place seat_3 {asset=seats.OakChair;}
         story tavern_meal { on = hero_table; }
 
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
@@ -120,8 +120,8 @@ const assertCanonicalObstructionsFail = (): void => {
   // center cell is surrounded by table and chairs.
   const dining = compileRoom(
     INTERIOR_TEST_SRC.replace('size = (5, 1); seats = 4;', 'size = (3, 1); seats = 4;').replace(
-      'chair stage_seat {}',
-      'chair stage_seat { on = west; }',
+      'place stage_seat {asset=seats.OakChair;}',
+      'place stage_seat {asset=seats.OakChair; facing=east;}',
     ),
   );
   assert.equal(dining.audit.hard_gates.find((g) => g.id === 'canonical_clearance')!.passed, true);

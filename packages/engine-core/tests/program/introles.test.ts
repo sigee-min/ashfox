@@ -1,3 +1,10 @@
+import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
+import {
+  mountAnchors,
+  interactionForAnchor,
+} from '../../src/compiler/structure/interior/instanceHooks';
+import { diningSeats } from '../support/facing';
+import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
 import assert from 'node:assert/strict';
 import type { StructureRoomMeta } from '../../src/compiler/structure/contract';
@@ -10,7 +17,7 @@ import type {
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
 import {
   isFocalProp,
-  SEAT_PROP_KINDS,
+  isSeat,
   facingOccupancyFor,
   findFocalAlongRay,
   propCellRect,
@@ -19,7 +26,7 @@ import { relativePlacement } from '../../src/compiler/structure/interior/arrange
 import { convertPropAst } from '../../src/compiler/structure/interior/lowerProps';
 import { propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
 import { boxProfile, testStructure } from '../support/interior';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 
 const roomMeta: StructureRoomMeta = {
@@ -45,6 +52,10 @@ const roomWith = (props: readonly InteriorPropSpec[]): InteriorRoomInput => ({
   seed: 42,
 });
 
+const hooksFor = (props: readonly InteriorPropSpec[]) =>
+  mountAnchors(roomWith(props), compileInteriorProps(props).custom_mounts).anchors.flatMap(
+    interactionForAnchor,
+  );
 const relative = (
   anchor: InteriorPropSpec,
   child: InteriorPropSpec,
@@ -95,7 +106,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'pl
   const props = (['nw', 'se'] as const).flatMap((on, index) => {
     const id = 'focal@' + on + '_' + index;
     const base = convertPropAst(
-      { id, kind: focalKind, size: [2, 1], facing: 'north' },
+      { id, kind: 'place', model: focalKind, size: [2, 1], facing: 'north' },
       roomMeta,
       on,
       1,
@@ -103,17 +114,23 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'pl
       undefined,
       id,
     );
-    const anchor = focalKind === 'place' ? { ...appliance, ...base } : base;
-    const seat = convertPropAst(
-      { id: 'seat@' + on + '_' + index, kind: seatKind, size: [1, 1] },
-      roomMeta,
-      on,
-      1,
-    );
+    const anchor =
+      focalKind === 'place'
+        ? { ...appliance, ...base }
+        : { ...base, ...socketModel('std.station', 2, 1) };
+    const seat = {
+      ...socketModel('std.sit'),
+      ...convertPropAst(
+        { id: 'seat@' + on + '_' + index, kind: 'place', model: seatKind, size: [1, 1] },
+        roomMeta,
+        on,
+        1,
+      ),
+    };
     assert.equal(fits(relative(anchor, seat, 'beside', 0)), on === 'nw');
     return [anchor, relative(anchor, seat, 'beside', index)];
   });
-  const seats = props.filter((p) => SEAT_PROP_KINDS.has(p.kind));
+  const seats = props.filter((p) => isSeat(p));
   const focals = props.filter(isFocalProp);
   assert.equal(seats.length, 2);
   assert.equal(focals.length, 2);
@@ -138,7 +155,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'pl
         dist: 1,
       },
     );
-    const hooks = compileInteriorProp(seat, style, 42).hooks;
+    const hooks = hooksFor([seat]);
     assert.deepEqual(
       hooks.map((h) => h.kind),
       ['sit'],
@@ -146,9 +163,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'pl
     assert.equal(hooks[0]?.kind === 'sit' && hooks[0].facing, seat.facing);
   }
   assert.equal(alignmentGate(props).passed, true);
-  const reversed = props.map((p) =>
-    SEAT_PROP_KINDS.has(p.kind) ? { ...p, facing: OPPOSITE[p.facing] } : p,
-  );
+  const reversed = props.map((p) => (isSeat(p) ? { ...p, facing: OPPOSITE[p.facing] } : p));
   const failed = alignmentGate(reversed);
   assert.equal(failed.passed, false);
   assert.deepEqual(
@@ -174,7 +189,10 @@ const stove = {
     'stove',
   ),
 };
-const seat = convertPropAst({ id: 'bench', kind: 'bench' }, roomMeta, 'se', 1);
+const seat = {
+  ...socketModel('std.sit', 2),
+  ...convertPropAst({ id: 'bench', kind: 'place', size: [2, 1] }, roomMeta, 'se', 1),
+};
 assert.ok(!fits(relative(stove, seat, 'beside', 0)));
 const wide = [stove, relative(stove, seat, 'around', 0)];
 assert.deepEqual(wide[1]?.size, [2, 1]);
@@ -197,24 +215,24 @@ for (const { focalAt, facing, rotation_deg, expectedRect } of [
     expectedRect: { x0: 7, x1: 9, z0: 5, z1: 6 },
   },
 ] as const) {
-  const table = convertPropAst(
-    { id: 'table', kind: 'table', size: [1, 1], at: focalAt },
-    roomMeta,
-    'center',
-    1,
-    undefined,
-    undefined,
-    'table',
-  );
-  const bench = convertPropAst(
-    { id: 'bench', kind: 'bench', at: [8, 1, 5], facing, rotation_deg },
-    roomMeta,
-    'center',
-    1,
-    undefined,
-    undefined,
-    'table',
-  );
+  const table = {
+    id: 'table',
+    ...socketModel('std.station'),
+    size: [1, 1] as const,
+    at: focalAt,
+    facing: 'north' as const,
+    group_id: 'table',
+  };
+  const bench = {
+    id: 'bench',
+    ...socketModel('std.sit', 2),
+    size: [2, 1] as const,
+    at: [8, 1, 5] as const,
+    facing,
+    facing_explicit: true,
+    rotation_deg,
+    group_id: 'table',
+  };
   const props = [table, bench];
   assert.ok(fits(bench));
   assert.ok(!fits({ ...bench, at: [9, 1, 5] }));
@@ -235,7 +253,7 @@ for (const { focalAt, facing, rotation_deg, expectedRect } of [
 // Authored seat positions are not deferred, and access-only furniture is not a focal prop.
 const explicit = [
   convertPropAst(
-    { id: 'manual', kind: 'bench', at: [5, 1, 5], facing: 'north' },
+    { id: 'manual', kind: 'place', model: 'seat', at: [5, 1, 5], facing: 'north' },
     roomMeta,
     'nw',
     1,
@@ -252,7 +270,12 @@ const accessOnly = [
     material: 'wood',
     profile: { ...boxProfile(2, 28 / 16), access: ['north'] },
   } as const,
-  convertPropAst({ id: 'bench', kind: 'bench', on: 'east' }, roomMeta, 'nw', 1),
+  convertPropAst(
+    { id: 'bench', kind: 'place', model: 'sample', size: [2, 1], on: 'east' },
+    roomMeta,
+    'nw',
+    1,
+  ),
 ];
 assert.equal(accessOnly[1]?.id, 'bench');
 assert.deepEqual(accessOnly[1]?.at, [9, 1, 4]);
@@ -261,7 +284,7 @@ assert.equal(accessOnly[1]?.facing, 'west');
 // Station access and hook emission are independent, and a dining set is a focal, not a seat.
 assert.deepEqual(accessOnly[0]!.profile?.access, ['north']);
 assert.ok(!isFocalProp(accessOnly[0]!));
-assert.deepEqual(compileInteriorProp(accessOnly[0]!, style, 42).hooks, []);
+assert.deepEqual(hooksFor([accessOnly[0]!]), []);
 assert.deepEqual(appliance.profile!.access, ['north']);
 assert.equal(appliance.against, 'wall');
 assert.deepEqual(
@@ -271,18 +294,16 @@ assert.deepEqual(
     .sort(),
   ['audio_emitter', 'station', 'toggle_light'],
 );
-assert.ok(
-  isFocalProp({ id: 'd', kind: 'dining_set', at: [1, 1, 1], facing: 'north' }) &&
-    !SEAT_PROP_KINDS.has('dining_set'),
-);
-const diningHooks = compileInteriorProp(
-  { id: 'dining', kind: 'dining_set', at: [4, 1, 4], facing: 'north', seat_count: 2 },
-  style,
-  42,
-).hooks;
+const table: InteriorPropSpec = {
+  id: 'dining',
+  ...socketModel('std.station', 3),
+  at: [4, 1, 4],
+  size: [3, 1],
+  facing: 'north',
+};
+assert.ok(isFocalProp(table) && !isSeat(table));
 assert.deepEqual(
-  diningHooks.map((h) => h.id),
-  ['dining:station', 'dining:chair_0:sit', 'dining:chair_1:sit'],
+  hooksFor([table, ...diningSeats(table, 2)]).map((h) => h.kind),
+  ['station', 'sit', 'sit'],
 );
-
 console.log('ashfox interior role profile and grouped seat/focal regressions ok');

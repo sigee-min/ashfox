@@ -67,13 +67,9 @@ const lowerSingleStory = (
   props: readonly InteriorPropSpec[],
   propsById: ReadonlyMap<string, InteriorPropSpec>,
   room: StructureRoomMeta,
-  dna: StyleDna,
-  seed: number,
 ): InteriorStorySpec => {
   const u = SUBVOXEL_UNITS_PER_BLOCK;
-  const target = s.on_target
-    ? (propsById.get(s.on_target) ?? props.find((p) => p.kind === s.on_target))
-    : props[0];
+  const target = s.on_target ? propsById.get(s.on_target) : props[0];
   if (!target && s.on_target && s.on_target !== 'floor')
     throw new StructureInputError({
       code: 'structure.interior-prop-unplaced',
@@ -82,7 +78,7 @@ const lowerSingleStory = (
       expected: 'existing supporting surface',
       actual: s.on_target,
     });
-  const targetPose = target ? resolvePropSurfacePose(target, dna, seed) : undefined;
+  const targetPose = target?.profile ? resolvePropSurfacePose(target) : undefined;
   const center_xz_16: readonly [number, number] = targetPose
     ? [targetPose.pivot_16[0], targetPose.pivot_16[2]]
     : [((room.from[0] + room.to[0] + 1) * u) / 2, ((room.from[2] + room.to[2] + 1) * u) / 2];
@@ -104,10 +100,7 @@ const lowerStories = (
   propsById: ReadonlyMap<string, InteriorPropSpec>,
   props: readonly InteriorPropSpec[],
   room: StructureRoomMeta,
-  dna: StyleDna,
-  seed: number,
-): readonly InteriorStorySpec[] =>
-  stories.map((s) => lowerSingleStory(s, props, propsById, room, dna, seed));
+): readonly InteriorStorySpec[] => stories.map((s) => lowerSingleStory(s, props, propsById, room));
 
 type PropOrigin = LoweredInteriorProp['origin'];
 
@@ -207,7 +200,7 @@ export const lowerInteriorAstToInput = (
       volumes,
       ...(roomStairs.length > 0 ? { stairs: roomStairs } : {}),
       props,
-      stories: lowerStories(storyAsts, propsById, props, room, dna, seed),
+      stories: lowerStories(storyAsts, propsById, props, room),
       draperies: op.draperies.flatMap((d) => expandDraperyForRoom(d, room, openings)),
       seed,
     },

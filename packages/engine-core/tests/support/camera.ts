@@ -113,3 +113,21 @@ export const compileFurnishedRoom = (
   assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
   return result.products.find((p) => p.kind === 'structure')!.structure;
 };
+
+export const furnitureFixture = (asset: string, facing = 'north', rotation = 0) => {
+  const product = compileFurnishedRoom(
+    'furniture_fixture',
+    `ashfox 1 structure furniture_fixture {
+ import "std/asset/furniture/${asset}" as source;
+ size=(12b,7b,12b); palette { oak="minecraft:oak_planks"; }
+ floor f {y=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
+ interior {place subject {asset=source;at=(4,1,4);facing=${facing};rotation_deg=${rotation};} } } }
+}`,
+  );
+  const room = product.grid.interiors![0]!;
+  const mount = room.custom_mounts[0]!;
+  const cubes = Object.values(product.customModels[mount.asset_alias]!.scene.nodes).filter(
+    (n) => n.kind === 'cube',
+  );
+  return { room, mount, cubes };
+};

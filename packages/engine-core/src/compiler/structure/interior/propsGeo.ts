@@ -1,7 +1,7 @@
-import { clamp01, FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
+import { FNV1A_OFFSET, fnv1a32 } from '@ashfox/internal-contracts';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { DEFAULT_DINING_SET_SIZE } from '../../../project/structure/interiorProps';
+
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorPropSpec,
@@ -135,11 +135,6 @@ export interface LocalBoxDraft {
 }
 
 /** Draft boxes and the local Y of their designated support surface. */
-export interface LocalPropGeometry {
-  readonly boxes: readonly LocalBoxDraft[];
-  readonly surfaceY16: number;
-}
-
 export const box16 = (
   name: string | readonly [string, NonNullable<LocalBoxDraft['part']>],
   x0: number,
@@ -162,7 +157,7 @@ export const box16 = (
 
 /** Authored placement dimensions remain the pose envelope even for shallower geometry. */
 export const authoredPropSizeB = (spec: InteriorPropSpec): readonly [number, number] =>
-  spec.size ?? (spec.kind === 'dining_set' ? DEFAULT_DINING_SET_SIZE : [1, 1]);
+  spec.size ?? [1, 1];
 
 const rotatePt = ([x, y, z]: Vec3, w16: number, d16: number, facing: CardinalFacing): Vec3 => {
   if (facing === 'east') return [d16 - z, y, x];
@@ -272,195 +267,4 @@ export const finalizeLocalBoxes = (
       ...(zoneId ? { zone_id: zoneId } : {}),
     };
   });
-};
-
-export type BoxRow = Parameters<typeof box16>;
-export const toBoxes = (rows: readonly BoxRow[]): LocalBoxDraft[] => rows.map((r) => box16(...r));
-
-const tableCornerRows = (
-  w16: number,
-  d16: number,
-  joins: JoinEdges,
-  inset: number,
-  legW: number,
-  legTop: number,
-  legTile: string,
-  metal: string,
-): BoxRow[] => {
-  const corners: readonly [boolean, number, number][] = [
-    [!joins.left && !joins.front, inset, inset],
-    [!joins.right && !joins.front, w16 - inset - legW, inset],
-    [!joins.left && !joins.back, inset, d16 - inset - legW],
-    [!joins.right && !joins.back, w16 - inset - legW, d16 - inset - legW],
-  ];
-  const taperY = Math.min(legTop - 1, Math.max(2.5, legTop * 0.62));
-  const rows: BoxRow[] = [];
-  for (const [place, lx, lz] of corners) {
-    if (!place) continue;
-    rows.push(
-      ['foot', lx + 0.15, 0, lz + 0.15, lx + legW - 0.15, 1.1, lz + legW - 0.15, metal],
-      [
-        ['leg', 'caster'],
-        lx + 0.1,
-        1.1,
-        lz + 0.1,
-        lx + legW - 0.1,
-        taperY,
-        lz + legW - 0.1,
-        legTile,
-      ],
-      [
-        ['leg_taper', 'caster'],
-        lx - 0.15,
-        taperY,
-        lz - 0.15,
-        lx + legW + 0.15,
-        legTop,
-        lz + legW + 0.15,
-        legTile,
-      ],
-    );
-  }
-  return rows;
-};
-
-const tableApronRows = (
-  w16: number,
-  d16: number,
-  joins: JoinEdges,
-  apronY0: number,
-  apronY1: number,
-  tile: string,
-): BoxRow[] => {
-  const [ax0, ax1] = [joins.left ? 0 : 1.4, joins.right ? w16 : w16 - 1.4];
-  const [az0, az1] = [joins.front ? 0 : 1.4, joins.back ? d16 : d16 - 1.4];
-  const rows: BoxRow[] = [
-    ['apron', ax0 + 0.4, apronY0 + 0.4, az0 + 0.4, ax1 - 0.4, apronY1, az1 - 0.4, tile],
-  ];
-  if (!joins.front) rows.push(['apron_n', ax0, apronY0, az0, ax1, apronY1, az0 + 0.7, tile]);
-  if (!joins.back) rows.push(['apron_s', ax0, apronY0, az1 - 0.7, ax1, apronY1, az1, tile]);
-  if (!joins.left) rows.push(['apron_w', ax0, apronY0, az0, ax0 + 0.7, apronY1, az1, tile]);
-  if (!joins.right) rows.push(['apron_e', ax1 - 0.7, apronY0, az0, ax1, apronY1, az1, tile]);
-  return rows;
-};
-
-const tableStretcherRows = (
-  w16: number,
-  d16: number,
-  inset: number,
-  legW: number,
-  darkWood: string,
-): BoxRow[] => {
-  const sy = 2.6;
-  const [z0, z1] = [inset + legW, d16 - inset - legW];
-  return [
-    ['stretcher_l', inset + 0.4, sy, z0, inset + legW - 0.4, sy + 1.1, z1, darkWood],
-    ['stretcher_r', w16 - inset - legW + 0.4, sy, z0, w16 - inset - 0.4, sy + 1.1, z1, darkWood],
-    ['stretcher_mid', z0, sy + 0.1, d16 / 2 - 0.5, w16 - z0, sy + 1.0, d16 / 2 + 0.5, darkWood],
-  ];
-};
-
-export const buildTableBoxes = (
-  w16: number,
-  d16: number,
-  mat: StyleMaterials,
-  joins: JoinEdges,
-  style: StyleDnaArch,
-): readonly LocalBoxDraft[] => {
-  const h = 16,
-    topThick = 2.5,
-    inset = 1.5;
-  const legTile = style === 'modern' || style === 'scifi' ? mat.metal : mat.trim;
-  const legW = style === 'modern' ? 1.5 : 2.5;
-  const [lx0, lx1] = [joins.left ? 0 : 0.6, joins.right ? w16 : w16 - 0.6];
-  const [lz0, lz1] = [joins.front ? 0 : 0.6, joins.back ? d16 : d16 - 0.6];
-  const apronY0 = h - topThick - 1.9;
-  const apronY1 = h - topThick - 0.3;
-  const rows: BoxRow[] = [
-    ['top', 0, h - topThick + 0.6, 0, w16, h, d16, mat.wood],
-    ['sub_top', lx0, h - topThick - 0.3, lz0, lx1, h - topThick + 0.6, lz1, mat.darkWood],
-    ...tableApronRows(w16, d16, joins, apronY0, apronY1, mat.darkWood),
-    ...tableCornerRows(w16, d16, joins, inset, legW, apronY0, legTile, mat.metal),
-  ];
-  if (!joins.left && !joins.right && !joins.front && !joins.back) {
-    rows.push(...tableStretcherRows(w16, d16, inset, legW, mat.darkWood));
-  }
-  if (style === 'scifi' && !joins.front) {
-    rows.push([
-      'trim_glow',
-      1,
-      h - topThick,
-      0,
-      w16 - 1,
-      h - topThick + 0.5,
-      0.5,
-      'stained_glass',
-      'emissive',
-      mat.emissiveColor,
-    ]);
-  }
-  return toBoxes(rows);
-};
-
-export const buildCounterBoxes = (
-  w16: number,
-  mat: StyleMaterials,
-  style: StyleDnaArch,
-): readonly LocalBoxDraft[] => {
-  const rows: BoxRow[] = [
-    ['toe_kick', 1.4, 0, 2.4, w16 - 1.4, 2, 15, mat.darkWood],
-    ['body', 0.8, 2, 1.8, w16 - 0.8, 12.2, 15.2, mat.darkWood],
-    ['panel_l', 1.0, 2.2, 1.1, 2.6, 12.0, 1.8, mat.trim],
-    ['panel_r', w16 - 2.6, 2.2, 1.1, w16 - 1.0, 12.0, 1.8, mat.trim],
-    [['handle_l', 'detail'], 4.0, 9.2, 0.9, 6.8, 10.0, 1.8, mat.metal],
-    [['handle_r', 'detail'], w16 - 6.8, 9.2, 0.9, w16 - 4.0, 10.0, 1.8, mat.metal],
-    ['top', 0, 12.2, 0, w16, 14, 16, mat.wood],
-  ];
-  if (style === 'rustic' || style === 'industrial') {
-    rows.push(['footrail', 0, 2.5, 0.2, w16, 3.5, 1.1, mat.metal]);
-  } else if (style === 'scifi' || style === 'modern' || style === 'nordic') {
-    rows.push([
-      'under_led',
-      1,
-      11.4,
-      0.3,
-      w16 - 1,
-      12.1,
-      0.9,
-      'stained_glass',
-      'emissive',
-      mat.emissiveColor,
-    ]);
-  }
-  return toBoxes(rows);
-};
-
-interface OrganicTransform {
-  readonly rotation_y_deg: number;
-  readonly offset_x_16: number;
-  readonly offset_z_16: number;
-}
-
-/** Deterministic organic micro-rotation and sub-voxel offset calibrated by organic in [0, 1]. */
-export const computeOrganicTransform = (
-  seed: number,
-  id: string,
-  organic: number,
-  explicitDeg?: number,
-  isMovableSeat = false,
-  isCasualFloorProp = false,
-): OrganicTransform => {
-  const level = clamp01(organic);
-  if (explicitDeg !== undefined) {
-    return { rotation_y_deg: explicitDeg, offset_x_16: 0, offset_z_16: 0 };
-  }
-  if (level <= 0 || (!isMovableSeat && !isCasualFloorProp)) {
-    return { rotation_y_deg: 0, offset_x_16: 0, offset_z_16: 0 };
-  }
-  const ampYaw = isMovableSeat ? 16 : 8;
-  const ampOff = isMovableSeat ? 2 : 1.1;
-  const yaw = Math.round(signedSeed(seed, `${id}:yaw`) * ampYaw * level * 10) / 10;
-  const ox = Math.round(signedSeed(seed, `${id}:ox`) * ampOff * level * 10) / 10;
-  const oz = Math.round(signedSeed(seed, `${id}:oz`) * ampOff * level * 10) / 10;
-  return { rotation_y_deg: yaw, offset_x_16: ox, offset_z_16: oz };
 };

@@ -70,7 +70,7 @@ const propOrderTier = (
   if (isPassable(spec)) return 4;
   if (isLowMount(structure, spec)) return 3;
   if (isWallPerimeterProp(spec, room)) return 0;
-  if (spec.group_id || spec.kind === 'dining_set') return 1;
+  if (spec.group_id) return 1;
   return 2;
 };
 
@@ -178,18 +178,15 @@ export const solveInteriorLayout = (
   const structure = withShellSolids(baseStructure, shellBoxes);
   const { resolvedSpecs, placements } = resolvePropSpecs(room, structure, source);
   const wallDecorBoxes = buildInteriorWallDecor(room, structure, resolvedSpecs);
-  const compiledProps = compileInteriorProps(resolvedSpecs, room.style_dna, room.seed);
+  const compiledProps = compileInteriorProps(resolvedSpecs);
   const placed_props: ResolvedPropPlacement[] = placements.map((p) => ({
     ...p,
     surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
   }));
-  const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
+  const boxes: SubVoxelBoxIR[] = [];
   const custom_mounts = scatterOnSupports(room, resolvedSpecs, compiledProps.custom_mounts, source);
   const { anchors, hangingLights } = mountAnchors(room, custom_mounts);
-  const hooks: PlayableInteriorHook[] = [
-    ...compiledProps.hooks,
-    ...anchors.flatMap(interactionForAnchor),
-  ];
+  const hooks: PlayableInteriorHook[] = [...anchors.flatMap(interactionForAnchor)];
   const resolvedStories = compileStories(room, compiledProps.surface_poses, boxes, hooks);
   for (const box of (room.draperies ?? []).flatMap(compileDrapery)) {
     boxes.push(box);

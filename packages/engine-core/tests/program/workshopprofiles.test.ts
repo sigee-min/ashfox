@@ -1,7 +1,7 @@
 import { compileFurnishedRoom } from '../support/camera';
 import assert from 'node:assert/strict';
 import { evaluateStationAccess } from '../../src/compiler/structure/interior/facingAccess';
-import { facingOccupancyFor, propCellRect } from '../../src/compiler/structure/interior/facingEnv';
+import { propCellRect } from '../../src/compiler/structure/interior/facingEnv';
 
 const furniture = [
   ['Washstand', 12, 18, 'wash'],
@@ -82,7 +82,7 @@ for (const direction of ['north', 'east'] as const) {
   const room = product.grid.interiors![0]!;
   assert.equal(room.custom_mounts.length, furniture.length);
   const props = room.input.props!;
-  const occupancy = facingOccupancyFor(props);
+
   for (const [n, [name, parts, height, activity]] of furniture.entries()) {
     const item = props.find((p) => p.id === 'item_' + n)!;
     const mount = room.custom_mounts.find((m) => m.id === item.id)!;
@@ -213,12 +213,12 @@ for (const direction of ['north', 'east'] as const) {
     assert.equal(mount.facing, direction);
     const rect = propCellRect(item);
     for (const facing of ['north', 'east'] as const) {
-      const result = evaluateStationAccess(item, rect, facing, occupancy, (x, z) =>
+      const result = evaluateStationAccess(item, rect, facing, (x, z) =>
         facing === 'north' ? z === rect.z0 - 1 : x === rect.x1 + 1,
       );
       assert.equal(result.mode, 'front_open', name);
       assert.equal(
-        evaluateStationAccess(item, rect, facing, occupancy, (x, z) =>
+        evaluateStationAccess(item, rect, facing, (x, z) =>
           facing === 'north' ? z !== rect.z0 - 1 : x !== rect.x1 + 1,
         ).accessible,
         false,

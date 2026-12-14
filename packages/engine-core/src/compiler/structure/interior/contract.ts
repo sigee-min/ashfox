@@ -88,8 +88,6 @@ export interface InteriorArchitectureSpec {
   readonly strip_light_color?: string;
 }
 
-export type InteriorPropKind = 'table' | 'sofa' | 'dining_set' | 'chair' | 'counter' | 'bench';
-
 export interface PlayableCollider {
   readonly from: Vec3;
   readonly to: Vec3;
@@ -100,7 +98,7 @@ export interface InteriorPropSpec {
   readonly profile?: import('../../assets/contract').AssetProfile;
   readonly material?: PlayableCollider['material'];
   readonly id: string;
-  readonly kind?: InteriorPropKind;
+
   readonly zone_id?: string;
   readonly group_id?: string;
   readonly at: Vec3;
@@ -108,11 +106,8 @@ export interface InteriorPropSpec {
   readonly facing: CardinalFacing;
   readonly facing_explicit?: boolean;
   readonly at_explicit?: boolean;
-  readonly style_override?: StyleDnaArch;
-  readonly seat_count?: number;
-  readonly auto_join?: boolean;
   readonly rotation_deg?: number;
-  readonly organic_jitter?: number;
+
   readonly mount_on?: MountSurface;
   readonly asset_alias?: string;
   readonly model?: string;

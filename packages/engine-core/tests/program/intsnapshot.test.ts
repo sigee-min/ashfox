@@ -1,3 +1,5 @@
+import { diningSeats } from '../support/facing';
+import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
 import { cell } from '../support/./blocks';
 
@@ -52,7 +54,7 @@ const PLACE_AT: Readonly<Record<number, string>> = {
 /** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
 const rotatedHouse = (
   rotate: number,
-): string => `ashfox 1 structure house { import "std/asset/furniture/lighting" as lights;
+): string => `ashfox 1 structure house { import "std/asset/furniture/tables" as tables; import "std/asset/furniture/seating" as seats; import "std/asset/furniture/lighting" as lights;
   import "std/asset/furniture/nightstand" as side; import "std/asset/furniture/storage" as cupboards; import "std/asset/furniture/beds" as beds; import "std/asset/furniture/rug" as carpet;
   seed = 9; size = (19b, 14b, 19b);
   palette {
@@ -66,7 +68,11 @@ const rotatedHouse = (
           dna { arch = rustic; organic = 0; }
           partition a { style = screen; axis = x; at = 6; from = 2; to = 13; doorway_at = 4; doorway_width = 2; }
           partition b { style = fusuma; axis = x; at = 10; from = 2; to = 13; doorway_at = 10; doorway_width = 2; }
-          dining_set feast { at = (5, 1, 8); size = (2, 1); seats = 4; }
+          place feast {asset=tables.SpruceDiningTable;at=(5,1,8);facing=north;}
+ place a {asset=seats.OakChair;at=(5,1,7);facing=south;}
+ place b {asset=seats.OakChair;at=(6,1,7);facing=south;}
+ place c {asset=seats.OakChair;at=(5,1,9);facing=north;}
+ place d {asset=seats.OakChair;at=(6,1,9);facing=north;}
           place lamp { asset = lights.Pendant; } story scifi_diagnostics { on = feast; }
         }
       }
@@ -359,15 +365,18 @@ const testDiningSeatsSurroundTable = (): void => {
       const label = `${facing} ${size.join('x')}/${seat_count}`;
       const table: InteriorPropSpec = {
         id: 't',
-        kind: 'dining_set',
+        ...socketModel('std.station', ...size),
         at: [6, 1, 6],
         size,
         facing,
-        seat_count,
       };
       const solved = solveRoom({
         ...room,
-        props: [table, { id: 'lone', kind: 'chair', at: [2, 1, 11], facing: 'north' }],
+        props: [
+          table,
+          ...diningSeats(table, seat_count),
+          { id: 'lone', ...socketModel('std.sit', 1, 1), at: [2, 1, 11], facing: 'north' },
+        ],
       });
       const placed = solved.resolved_room.props!.find((p) => p.id === 't')!;
       const [w, d] = facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
@@ -391,19 +400,15 @@ const testDiningSeatsSurroundTable = (): void => {
           ),
           `${label}: no walkable cell beside the seat`,
         );
-        const chair = solved.boxes.filter((b) => b.id.startsWith(`${seat.prop_id}:`));
+        const chair = solved.custom_mounts.find((m) => m.id === seat.prop_id)!;
         assert.ok(
-          chair.some(
-            (b) =>
-              b.from_16[0] <= x * 16 &&
-              b.to_16[0] >= x * 16 &&
-              b.from_16[2] <= z * 16 &&
-              b.to_16[2] >= z * 16,
+          chair.colliders.some(
+            (b) => b.from[0] <= x && b.to[0] >= x && b.from[2] <= z && b.to[2] >= z,
           ),
           `${label}: seat hook is off its chair`,
         );
       }
-      assert.deepEqual(sits.find((h) => h.prop_id === 'lone')?.position, [2.5, 1, 11.5]);
+      assert.deepEqual(sits.find((h) => h.prop_id === 'lone')?.position, [2.5, 1.5, 11.5]);
     }
   }
 };

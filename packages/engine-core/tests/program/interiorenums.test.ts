@@ -1,14 +1,13 @@
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import { parseStructureSource } from '../../src/index';
-import { PROP_KINDS } from '../../src/project/structure/interiorProps';
+
 import { StructureInputError } from '../../src/project/structure/contract';
 import {
   BASEBOARD_STYLES,
   CEILING_STYLES,
   FLOOR_PATTERN_STYLES,
   MOLDING_STYLES,
-  MOUNT_SURFACES,
   STYLE_DNA_ARCHES as SOURCE_ARCHES,
   STYLE_DNA_MOODS as SOURCE_MOODS,
   WAINSCOT_STYLES,
@@ -17,14 +16,12 @@ import {
   STYLE_DNA_ARCHES as COMPILER_ARCHES,
   STYLE_DNA_MOODS as COMPILER_MOODS,
   type FramedInteriorRoomOp,
-  type InteriorPropKind,
   type InteriorPropSpec,
-  type StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { transformInteriorOpByFrame } from '../../src/compiler/structure/interior/frameOp';
 import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
@@ -94,8 +91,8 @@ const testRejectsUnknownArchitectureAndMountEnums = (): void => {
   assertSourceRejection('architecture { ceiling = bogus_ceiling; }', 'bogus_ceiling');
   assertSourceRejection('platform p { size = (2, 2); floor_pattern = bogus_plat; }', 'bogus_plat');
   assertSourceRejection('sunken s { size = (2, 2); floor_pattern = bogus_sunk; }', 'bogus_sunk');
-  assertSourceRejection('table t { mount_on = roof_beam; }', 'roof_beam');
-  assertSourceRejection('table t { style = bogus_arch; }', 'bogus_arch');
+  assertSourceRejection('place t { asset = a; mount_on = roof_beam; }', 'mount_on');
+  assertSourceRejection('place t { asset = a; style = bogus_arch; }', 'style');
   assertSourceRejection('dna { arch = bogus_dna; }', 'bogus_dna');
   assertSourceRejection('dna { arch = rustic; furn = bogus_furn; }', 'bogus_furn');
   assertSourceRejection('dna { arch = rustic; mood = bogus_mood; }', 'bogus_mood');
@@ -134,11 +131,6 @@ const testAcceptsAllCanonicalEnumValues = (): void => {
     const op = extractInteriorOp(`architecture { ceiling = ${ceiling}; }`);
     const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
     assert.equal(lowered.roomInput.architecture.ceiling, ceiling);
-  }
-  for (const mount_on of MOUNT_SURFACES) {
-    const op = extractInteriorOp(`table t { mount_on = ${mount_on}; }`);
-    const lowered = lowerInteriorAstToInput(op, ROOM_META, [], 7);
-    assert.equal(lowered.roomInput.props?.[0]?.mount_on, mount_on);
   }
 };
 
@@ -227,15 +219,14 @@ const testAnchoredCompositeOrigins = () => {
   assert.deepEqual(group('at = (3, 2.25, 3);').at, [3, 2.25, 3]);
 };
 
-const PROP_DNA: StyleDna = {
-  arch: 'rustic',
-  furn: 'rustic',
-  mood: 'warm_hearth',
-  organic: 0,
-};
-
 const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
   for (const kind of [
+    'table',
+    'counter',
+    'chair',
+    'bench',
+    'sofa',
+    'dining_set',
     'mount',
     'painting',
     'custom_prop',
@@ -272,56 +263,11 @@ const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
     'spice_shelf',
   ])
     assertSourceRejection(kind + ' retired { asset = plaque; }', kind);
-  for (const kind of PROP_KINDS) {
-    const op = extractInteriorOp(`${kind} test_prop { facing = east; }`);
-    const { roomInput } = lowerInteriorAstToInput(op, ROOM_META, [], 7);
-    const props = roomInput.props ?? [];
-    assert.equal(props.length, 1, kind);
-    assert.equal(props[0]?.kind, kind);
-    const compiled = compileInteriorProps(props, roomInput.style_dna, 7);
-    assert.ok(compiled.boxes.length > 0, kind);
-    assert.equal(compiled.surface_poses.size, props.length);
-    assert.deepEqual(compiled, compileInteriorProps(props, roomInput.style_dna, 7));
-  }
+  const prop = lowerRoom('place sample { asset = seat; facing = east; }').props![0]!;
+  assert.equal(prop.model, 'seat');
+  assert.equal(prop.facing, 'east');
+  assert.ok(!('kind' in prop));
 };
-
-type CraftCase = readonly [InteriorPropKind, string, number, number, boolean?];
-
-const CRAFT_CASES: readonly CraftCase[] = [['bench', 'leg_l', 5, 8.6]];
-
-const testCraftGeometryAndMetadata = (): void => {
-  for (const [kind, firstTag, count, height, tagAll] of CRAFT_CASES) {
-    for (const width of [1, 2]) {
-      const spec: InteriorPropSpec = {
-        id: kind,
-        kind,
-        at: [2, 1, 3],
-        size: [width, 1],
-        facing: 'north',
-      };
-      const north = compileInteriorProp(spec, PROP_DNA, 17);
-      const east = compileInteriorProp({ ...spec, facing: 'east' }, PROP_DNA, 17);
-      assert.equal(north.boxes.length, count, kind);
-      assert.equal(north.boxes[0]?.id, `${kind}:${firstTag}:0`);
-      assert.equal(north.surface_y_16, 16 + height);
-      assert.equal(
-        north.boxes.every((box) => box.semantic_tag === kind),
-        tagAll === true,
-      );
-      assert.deepEqual(
-        east.boxes.map((box) => box.id),
-        north.boxes.map((box) => box.id),
-      );
-      const a = north.boxes[0];
-      const b = east.boxes[0];
-      assert.ok(a && b, kind);
-      assert.ok(Math.abs(b.from_16[0] - (32 + 16 - (a.to_16[2] - 48))) < 1e-9, kind);
-      assert.ok(Math.abs(b.to_16[2] - (48 + a.to_16[0] - 32)) < 1e-9, kind);
-      assert.equal(east.surface_y_16, north.surface_y_16);
-    }
-  }
-};
-
 const testConcreteGeometryBoundaries = (): void => {
   const shelf: InteriorPropSpec = {
     id: 'shelf',
@@ -331,34 +277,18 @@ const testConcreteGeometryBoundaries = (): void => {
     at: [2, 1, 3],
     facing: 'north',
   };
-  assert.equal(compileInteriorProp(shelf, PROP_DNA, 7).surface_y_16, 44);
-  const wall = compileInteriorProp(
+  const floor = compileInteriorProps([shelf]);
+  assert.equal(floor.surface_poses.get(shelf.id)?.surface_y_16, 44);
+  const wall = compileInteriorProps([
     { ...shelf, profile: { ...boxProfile(2, 7 / 16), mount: 'wall' }, mount_on: 'wall' },
-    PROP_DNA,
-    7,
-  );
-  assert.equal(wall.surface_y_16, 23);
+  ]);
+  assert.equal(wall.surface_poses.get(shelf.id)?.surface_y_16, 23);
   assert.equal(wall.custom_mounts[0]!.mount_on, 'wall');
-  for (const kind of [
-    'study_nook',
-    'hearth_lounge',
-    'tavern_bar',
-    'bedroom_suite',
-    'unknown_prop',
-    '__proto__',
-    'constructor',
-    'toString',
-  ]) {
-    const invalid = { id: 'invalid', at: shelf.at, facing: shelf.facing, kind };
-    const expected = { message: `Unknown concrete interior prop: ${kind}` };
-    assert.throws(() => Reflect.apply(compileInteriorProp, null, [invalid, PROP_DNA, 7]), expected);
-    assert.throws(
-      () => Reflect.apply(compileInteriorProps, null, [[shelf, invalid], PROP_DNA, 7]),
-      expected,
-    );
-  }
+  assert.throws(
+    () => compileInteriorProps([shelf, { id: 'invalid', at: shelf.at, facing: shelf.facing }]),
+    /Unresolved asset invalid/,
+  );
 };
-
 const testSharedJoinGroup = (): void => {
   const base: InteriorPropSpec = {
     id: 't1',
@@ -370,12 +300,11 @@ const testSharedJoinGroup = (): void => {
     facing: 'north',
   };
   const next: InteriorPropSpec = { ...base, id: 't2', at: [3, 1, 2] };
-  const joined = compileInteriorProps([base, next], PROP_DNA, 7).custom_mounts;
-  const unjoined = compileInteriorProps(
-    [base, { ...next, auto_join: false }],
-    PROP_DNA,
-    7,
-  ).custom_mounts;
+  const joined = compileInteriorProps([base, next]).custom_mounts;
+  const unjoined = compileInteriorProps([
+    base,
+    { ...next, profile: { ...next.profile!, join: 'none' } },
+  ]).custom_mounts;
   assert.equal(joined[0]!.joins?.right, true);
   assert.equal(joined[1]!.joins?.left, true);
   assert.deepEqual(
@@ -383,61 +312,6 @@ const testSharedJoinGroup = (): void => {
     joined.map(({ joins, ...mount }) => mount),
   );
 };
-const testSeatSurfaces = (): void => {
-  const cases = [
-    ['chair', 'rustic', undefined, 'seat_pad', 8.9],
-    ['sofa', 'gothic', undefined, 'seat_cushion', 9.2],
-    ['sofa', 'rustic', 'gothic', 'seat_cushion', 9.2],
-    ['sofa', 'gothic', 'modern', 'cushion_l', 8.5],
-    ['bench', 'rustic', undefined, 'seat', 8.6],
-  ] as const;
-  for (const [kind, furn, style_override, part, height] of cases) {
-    const spec: InteriorPropSpec = {
-      id: 'seat',
-      kind,
-      at: [3, 2.25, 5],
-      facing: 'east',
-      size: [2, 1],
-      rotation_deg: 23,
-      style_override,
-    };
-    const result = compileInteriorProps([spec], { ...PROP_DNA, furn }, 17);
-    const box = result.boxes.find((entry) => entry.semantic_tag === `prop:${part}`);
-    const hook = result.hooks.find((entry) => entry.kind === 'sit');
-    assert.ok(box && hook, `${kind}/${style_override ?? furn}`);
-    assert.equal(hook.seat_height_16, height);
-    assert.equal(box.to_16[1], 36 + height);
-    assert.equal(result.surface_poses.get(spec.id)?.surface_y_16, box.to_16[1]);
-    assert.equal(result.surface_poses.get(spec.id)?.surface_y_16, box.to_16[1]);
-  }
-};
-
-const testDiningSeatSurfaces = (): void => {
-  const dining = compileInteriorProp(
-    { id: 'dine', kind: 'dining_set', at: [4, 2.25, 4], size: [3, 1], facing: 'west' },
-    { ...PROP_DNA, organic: 0.8 },
-    404,
-  );
-  const seats = dining.hooks.filter((hook) => hook.kind === 'sit');
-  assert.equal(seats.length, 6);
-  for (const hook of seats) {
-    const pad = dining.boxes.find((box) => box.id.startsWith(`${hook.prop_id}:seat_pad:`));
-    assert.equal(hook.seat_height_16, 8.9);
-    assert.equal(pad?.to_16[1], 36 + hook.seat_height_16);
-  }
-  assert.equal(dining.surface_y_16, 52);
-};
-
-const testLoweredStorySeatSurface = (): void => {
-  const room = lowerRoom(
-    'sofa pew { at = (3, 2, 3); style = gothic; } story tavern_meal { on = pew; }',
-  );
-  assert.equal(room.stories?.[0]?.surface_y_16, 32 + 9.2);
-};
-
-testSeatSurfaces();
-testDiningSeatSurfaces();
-testLoweredStorySeatSurface();
 testCanonicalSourceAndCompilerIdentity();
 testRejectsUnknownArchitectureAndMountEnums();
 testAcceptsAllCanonicalEnumValues();
@@ -446,6 +320,6 @@ testExplicitStudyOrigin();
 testNestedCompositeOrigins();
 testAnchoredCompositeOrigins();
 testEveryAuthoredPropReachesConcreteGeometry();
-testCraftGeometryAndMetadata();
+
 testConcreteGeometryBoundaries();
 testSharedJoinGroup();

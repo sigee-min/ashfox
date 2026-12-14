@@ -3,7 +3,7 @@ import type { StructureRoomMeta } from '../contract';
 import type { GridOccupancyQuery } from '../meta/blockPhysics';
 import { classifyFootprintCell } from '../ops/octagon';
 import { packCellKey } from '../tiles/voxelKey';
-import { bindPropBodySpans, type BodySpan } from './propBody';
+import { propSpanY, type CellSpan as BodySpan } from './zoneRect';
 import {
   type InteriorPropSpec,
   SUBVOXEL_UNITS_PER_BLOCK,
@@ -343,7 +343,7 @@ export const resolveStructuralOccupancy = (
     unsupportedFloor,
     ceilingSupports: collectCeilingSupports(bounds, volumeBoxes),
     floorSupports,
-    propBodySpan: bindPropBodySpans(room),
+    propBodySpan: propSpanY,
     doorClear,
     windowClear: collectWindowZones(room.openings),
     stairClear: collectStairClearZones(room, bounds, stairs.stepCells),

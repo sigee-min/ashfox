@@ -7,7 +7,7 @@ import {
   type InteriorPropSpec,
 } from './contract';
 import { MAX_STEP_OVER_16, isInsideBounds, type StructuralOccupancy } from './occupancy';
-import type { BodySpan } from './propBody';
+import type { CellSpan as BodySpan } from './zoneRect';
 import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
 import {
   isCellBlockedAt,

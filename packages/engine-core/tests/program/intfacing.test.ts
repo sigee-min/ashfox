@@ -1,3 +1,4 @@
+import { socketModel } from '../support/facing';
 import { compileEntries } from '../support/camera';
 import { loadStdLibsCached } from '../support/showcasecache';
 import assert from 'node:assert/strict';
@@ -44,14 +45,26 @@ const testFacingSolverAndExplicitPreservation = (): void => {
   const room = makeRoom([
     {
       id: 'tbl',
-      kind: 'table',
+      ...socketModel('std.station', 2, 1),
       at: [5, 1, 5],
       size: [2, 1],
       facing: 'north',
       facing_explicit: true,
     },
-    { id: 'auto_chair', kind: 'chair', at: [4, 1, 5], facing: 'north', facing_explicit: false },
-    { id: 'wall_chair', kind: 'chair', at: [1, 1, 5], facing: 'west', facing_explicit: false },
+    {
+      id: 'auto_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [4, 1, 5],
+      facing: 'north',
+      facing_explicit: false,
+    },
+    {
+      id: 'wall_chair',
+      ...socketModel('std.sit', 1, 1),
+      at: [1, 1, 5],
+      facing: 'west',
+      facing_explicit: false,
+    },
     {
       id: 'wall_shelf',
       asset_alias: 'shelf',
@@ -62,7 +75,13 @@ const testFacingSolverAndExplicitPreservation = (): void => {
       facing: 'west',
       facing_explicit: false,
     },
-    { id: 'explicit_bad', kind: 'chair', at: [9, 1, 5], facing: 'east', facing_explicit: true },
+    {
+      id: 'explicit_bad',
+      ...socketModel('std.sit', 1, 1),
+      at: [9, 1, 5],
+      facing: 'east',
+      facing_explicit: true,
+    },
   ]);
   const solved = placedProps(room, room.props!, structureOf(room));
   const byId = new Map(solved.map((p) => [p.id, p]));
@@ -88,7 +107,15 @@ const testFacingSolverAndExplicitPreservation = (): void => {
   );
 
   const partRoom = makeRoom(
-    [{ id: 'p_chair', kind: 'chair', at: [4, 1, 5], facing: 'north', facing_explicit: false }],
+    [
+      {
+        id: 'p_chair',
+        ...socketModel('std.sit', 1, 1),
+        at: [4, 1, 5],
+        facing: 'north',
+        facing_explicit: false,
+      },
+    ],
     [
       {
         kind: 'partition',
@@ -109,14 +136,14 @@ const testFacingSolverAndExplicitPreservation = (): void => {
 
 const focalSeat: InteriorPropSpec = {
   id: 'seat',
-  kind: 'bench',
+  ...socketModel('std.sit', 2, 1),
   group_id: 'pair',
   at: [4, 1, 4],
   facing: 'north',
 };
 const focalTable: InteriorPropSpec = {
   id: 'table',
-  kind: 'table',
+  ...socketModel('std.station', 1, 1),
   group_id: 'pair',
   at: [4, 1, 2],
   facing: 'north',
@@ -415,7 +442,7 @@ structure cp_test {
   const rotRoom = makeRoom([
     {
       id: 'rot_chair',
-      kind: 'chair',
+      ...socketModel('std.sit', 1, 1),
       at: [1, 1, 1],
       facing: 'south',
       rotation_deg: 90,
@@ -516,7 +543,7 @@ const measureFacingMisses = (side: number): number => {
       visits += 1;
       return 'seat_' + i;
     },
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     group_id: 'missing_focal',
     at: [2 + (i % side) * 4, 1, 2 + Math.floor(i / side) * 4],
     facing: 'north',

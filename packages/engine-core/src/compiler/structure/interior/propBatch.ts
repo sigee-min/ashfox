@@ -1,41 +1,29 @@
-import {
-  type InteriorPropSpec,
-  type PlayableInteriorHook,
-  type StyleDna,
-  type SubVoxelBoxIR,
-} from './contract';
+import { type InteriorPropSpec } from './contract';
 import type { CustomPropMount } from './types';
 import {
   type CompiledPropSurfacePose,
   resolveInteriorPropJoins,
-  compileInteriorProp,
+  resolvePropSurfacePose,
+  buildCustomMounts,
 } from './props';
 
 interface CompiledPropsBundle {
-  readonly boxes: readonly SubVoxelBoxIR[];
   readonly custom_mounts: readonly CustomPropMount[];
-  readonly hooks: readonly PlayableInteriorHook[];
+
   readonly surface_poses: ReadonlyMap<string, CompiledPropSurfacePose>;
 }
 
 /** Compiles an entire list of room props with automatic neighbor joining and surface lookup. */
-export const compileInteriorProps = (
-  specs: readonly InteriorPropSpec[],
-  styleDna: StyleDna,
-  seed: number,
-): CompiledPropsBundle => {
-  const boxes: SubVoxelBoxIR[] = [];
+export const compileInteriorProps = (specs: readonly InteriorPropSpec[]): CompiledPropsBundle => {
   const custom_mounts: CustomPropMount[] = [];
-  const hooks: PlayableInteriorHook[] = [];
+
   const surface_poses = new Map<string, CompiledPropSurfacePose>();
-  const joinList = resolveInteriorPropJoins(specs, styleDna.furn);
+  const joinList = resolveInteriorPropJoins(specs);
   for (let i = 0; i < specs.length; i += 1) {
     const spec = specs[i]!;
-    const res = compileInteriorProp(spec, styleDna, seed, joinList[i]);
-    boxes.push(...res.boxes);
-    custom_mounts.push(...res.custom_mounts);
-    hooks.push(...res.hooks);
-    surface_poses.set(spec.id, res.surface_pose);
+    const pose = resolvePropSurfacePose(spec);
+    custom_mounts.push(...buildCustomMounts(spec, pose.pivot_16, pose.rotation_y_deg, joinList[i]));
+    surface_poses.set(spec.id, pose);
   }
-  return { boxes, custom_mounts, hooks, surface_poses };
+  return { custom_mounts, surface_poses };
 };

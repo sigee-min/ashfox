@@ -4,7 +4,7 @@ import {
   type IntVec2,
   type IntVec3,
 } from '../../../project/structure/contract';
-import { DEFAULT_DINING_SET_SIZE } from '../../../project/structure/interiorProps';
+
 import type { InteriorVolumeAst } from '../../../project/structure/interiorDef';
 import { packCellKey } from '../tiles/voxelKey';
 import {
@@ -308,13 +308,6 @@ export const DIRS_4: readonly (readonly [number, number])[] = [
   [0, -1],
 ];
 
-export const DEFAULT_PROP_SIZE: Readonly<Record<string, IntVec2>> = {
-  dining_set: DEFAULT_DINING_SET_SIZE,
-  sofa: [2, 1],
-  counter: [3, 1],
-  bench: [2, 1],
-};
-
 export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
   const cx = Math.floor((op.from[0] + op.to[0]) / 2);
   const cz = Math.floor((op.from[2] + op.to[2]) / 2);
@@ -324,7 +317,7 @@ export const openingInwardCell = (op: InteriorOpeningSpan): IntVec3 => {
   return [cx - 1, op.from[1], cz];
 };
 
-interface CellSpan {
+export interface CellSpan {
   readonly y0: number;
   readonly y1: number;
 }

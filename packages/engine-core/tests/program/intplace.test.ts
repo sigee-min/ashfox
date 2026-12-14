@@ -1,3 +1,4 @@
+import { socketModel } from '../support/facing';
 import { boxProfile } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -135,7 +136,7 @@ const testFastPathAndNoCandidate = (): void => {
   const room = makeRoom(10, 7);
   const spec: InteriorPropSpec = {
     id: 'chair_fast',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [5, 1, 5],
     facing: 'north',
   };
@@ -155,7 +156,7 @@ const testFastPathAndNoCandidate = (): void => {
 const testDenseAndSparseParityWithReferenceSort = (): void => {
   const empty: ReadonlyOccupiedMap = new Map();
   const specs: readonly InteriorPropSpec[] = [
-    { id: 'chair_a', kind: 'chair', at: [6, 1, 6], facing: 'north' },
+    { id: 'chair_a', ...socketModel('std.sit', 1, 1), at: [6, 1, 6], facing: 'north' },
     {
       id: 'shelf_b',
       asset_alias: 'unit',
@@ -165,7 +166,13 @@ const testDenseAndSparseParityWithReferenceSort = (): void => {
       at: [6, 1, 6],
       facing: 'south',
     },
-    { id: 'table_c', kind: 'table', at: [4, 1, 5], size: [2, 1], facing: 'east' },
+    {
+      id: 'table_c',
+      ...socketModel('std.station', 2, 1),
+      at: [4, 1, 5],
+      size: [2, 1],
+      facing: 'east',
+    },
   ];
 
   for (const seed of [1, 17, 42, 99]) {
@@ -228,7 +235,7 @@ const testExactMinimumScoreTie = (): void => {
   };
   const spec: InteriorPropSpec = {
     id: 'chair_tie',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [1063, 1, 1041],
     facing: 'north',
   };
@@ -263,7 +270,7 @@ const testLinearOperationScaling = (): void => {
     const mid = Math.floor(dim / 2);
     const spec: InteriorPropSpec = {
       id: 'chair_scale',
-      kind: 'chair',
+      ...socketModel('std.sit', 1, 1),
       at: [mid, 1, mid],
       facing: 'north',
     };
@@ -293,14 +300,14 @@ const testGroupDeltaSharedMinSelection = (): void => {
   const room = makeRoom(10, 5);
   const memberA: InteriorPropSpec = {
     id: 'g_a',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     group_id: 'grp1',
     at: [7, 1, 5],
     facing: 'north',
   };
   const memberB: InteriorPropSpec = {
     id: 'g_b',
-    kind: 'chair',
+    ...socketModel('std.sit', 2, 1),
     group_id: 'grp1',
     at: [8, 1, 5],
     size: [2, 1],
@@ -328,7 +335,7 @@ const testGroupFailureLeavesReservationsUntouched = (): void => {
   const room = makeRoom(2, 2);
   const first: InteriorPropSpec = {
     id: 'left_chair',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [1, 1, 1],
     facing: 'north',
     group_id: 'pair',
@@ -379,7 +386,12 @@ const testDoorwayAndStairClearance = (): void => {
     ...makeRoom(3, 5),
     openings: [{ id: 'entry', kind: 'door', wall: 'south', from: [1, 1, 3], to: [1, 2, 3] }],
   };
-  const spec: InteriorPropSpec = { id: 'chair', kind: 'chair', at: [1, 1, 2], facing: 'north' };
+  const spec: InteriorPropSpec = {
+    id: 'chair',
+    ...socketModel('std.sit', 1, 1),
+    at: [1, 1, 2],
+    facing: 'north',
+  };
   const occupied: OccupiedMap = new Map();
   const stairClear: OccupiedMap = new Map();
   for (const cell of [packCellKey(1, 1), packCellKey(2, 1), packCellKey(2, 2)])
@@ -391,7 +403,7 @@ const testDoorwayAndStairClearance = (): void => {
 
   const lowMount: InteriorPropSpec = {
     ...spec,
-    kind: undefined,
+
     asset_alias: 'unit',
     material: 'wood' as const,
     profile: { ...boxProfile(1, 0.125), access: [] as const },
@@ -435,7 +447,7 @@ const testGroupedImplicitWallFacing = (): void => {
   };
   const chair: InteriorPropSpec = {
     id: 'seat',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     group_id: 'wall_pair',
     at: [1, 1, 3],
     facing: 'north',

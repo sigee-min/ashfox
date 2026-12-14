@@ -1,3 +1,4 @@
+import { socketModel } from '../support/facing';
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type {
@@ -76,7 +77,7 @@ const testGroupKeepsDistinctReservations = (): void => {
   };
   const chair: InteriorPropSpec = {
     id: 'chair',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [1, 1, 2],
     facing: 'north',
     group_id: 'pair',
@@ -103,7 +104,7 @@ const testGroupPrunesEquivalentReservations = (): void => {
   }));
   const chair: InteriorPropSpec = {
     id: 'first_chair',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [1, 1, 61],
     facing: 'north',
     group_id: 'furniture',
@@ -207,7 +208,7 @@ const cabinet: InteriorPropSpec = {
 for (const group_id of ['storage', 'other']) {
   const companion: InteriorPropSpec = {
     id: 'pair',
-    kind: 'chair',
+    ...socketModel('std.sit', 1, 1),
     at: [3, 1, 2],
     facing: 'north',
     group_id,
@@ -242,7 +243,7 @@ assertAnchoredTurn(makeRoom(2, 3), [anchored]);
 // South fits initially, but the next member needs the eastern cell.
 const seat: InteriorPropSpec = {
   id: 'seat',
-  kind: 'chair',
+  ...socketModel('std.sit', 1, 1),
   at: [2, 1, 1],
   facing: 'south',
   group_id: anchored.group_id,

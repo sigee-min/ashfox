@@ -1,7 +1,7 @@
 import { CLOCKWISE_FACING } from '../../../project/structure/facings';
 import type { CardinalFacing } from '../../../project/structure/contract';
 import { OPPOSITE } from '../gridQuery';
-import type { InteriorPropKind, InteriorPropSpec, InteriorRoomInput } from './contract';
+import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import { packCellKey } from '../tiles/voxelKey';
 import { isInsideBounds, type StructuralOccupancy } from './occupancy';
 import { propCellRect, propFootprintCoords, snapRotateFacing } from './propFootprint';
@@ -17,48 +17,10 @@ export const FACING_DIR: Readonly<Record<CardinalFacing, readonly [number, numbe
   west: [-1, 0],
 };
 
-type PropRole =
-  | 'fixed_seat'
-  | 'movable_seat'
-  | 'focal'
-  | 'front_access'
-  | 'perimeter_access'
-  | 'station_hook'
-  | 'casual_floor_jitter';
-
-/** Exhaustive roles for lowered props, shared by placement, facing, audit and hook emission.
- * Access requirements are independent of station hooks. A dining set is a focal prop;
- * its generated chairs, not the table itself, provide sit hooks.
- */
-const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>> = {
-  table: ['focal', 'perimeter_access', 'station_hook'],
-  sofa: ['fixed_seat'],
-  dining_set: ['focal', 'perimeter_access', 'station_hook'],
-  chair: ['movable_seat'],
-  counter: ['focal', 'front_access', 'station_hook'],
-  bench: ['fixed_seat', 'casual_floor_jitter'],
-};
-
-export const hasPropRole = (kind: InteriorPropSpec['kind'], role: PropRole): boolean =>
-  kind !== undefined && PROP_ROLE_PROFILE[kind].includes(role);
-
-// The string membership keys also accept source AST kinds before aliases are lowered.
-const kindsWithRole = (...roles: readonly PropRole[]): ReadonlySet<string | undefined> =>
-  new Set(
-    Object.entries(PROP_ROLE_PROFILE)
-      .filter(([, profile]) => roles.some((role) => profile.includes(role)))
-      .map(([kind]) => kind),
-  );
-
-export const SEAT_PROP_KINDS = kindsWithRole('fixed_seat', 'movable_seat');
-const FOCAL_PROP_KINDS = kindsWithRole('focal');
+export const isSeat = (spec: InteriorPropSpec) =>
+  Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.sit'));
 export const isFocalProp = (spec: InteriorPropSpec) =>
-  spec.profile
-    ? spec.profile.sockets.some((s) => s.schema === 'std.station')
-    : FOCAL_PROP_KINDS.has(spec.kind);
-export const STATION_ACCESS_KINDS = kindsWithRole('front_access', 'perimeter_access');
-export const FRONT_ACCESS_KINDS = kindsWithRole('front_access');
-
+  Boolean(spec.profile?.sockets.some((s) => s.schema === 'std.station'));
 export const effectiveFacingFor = (facing: CardinalFacing, rotationDeg?: number): CardinalFacing =>
   rotationDeg !== undefined ? snapRotateFacing(facing, rotationDeg).facing : facing;
 

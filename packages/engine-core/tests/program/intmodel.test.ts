@@ -86,8 +86,8 @@ for (const join of ['run', 'corner', 'none'] as const) {
   const a = placing({ ...cube, join });
   for (const facing of ['east', 'north'] as const) {
     const b: InteriorPropSpec = { ...a, id: 'next', at: [4, 1, 3], facing };
-    const { custom_mounts, boxes } = compileInteriorProps([a, b], makeRoom([]).style_dna, 0);
-    assert.equal(boxes.length, 0);
+    const { custom_mounts } = compileInteriorProps([a, b]);
+    assert.equal(custom_mounts.length, 2);
     const connected = join === 'corner' || (join === 'run' && facing === 'north');
     assert.equal(Boolean(custom_mounts[0]!.joins?.right), connected);
     assert.equal(

@@ -1,3 +1,5 @@
+import { furnitureFixture } from '../support/camera';
+import { socketModel } from '../support/facing';
 import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
@@ -10,7 +12,7 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { emitPlayableInteriorMeta } from '../../src/compiler/structure/interior/metaHooks';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+
 import { moodEmissivePalette } from '../../src/compiler/structure/interior/propsGeo';
 
 import { generateInteriorSunShafts } from '../../src/compiler/structure/interior/sunShaft';
@@ -88,14 +90,14 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
   const props: readonly InteriorPropSpec[] = [
     {
       id: 'story_tbl',
-      kind: 'table',
+      ...socketModel('std.station', 2, 1),
       at: [3, 1, 3],
       size: [2, 1],
       facing: 'south',
     },
     {
       id: 'bare_tbl',
-      kind: 'table',
+      ...socketModel('std.station', 2, 1),
       at: [7, 1, 3],
       size: [2, 1],
       facing: 'south',
@@ -110,7 +112,7 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
     },
     {
       id: 'bare_ctr',
-      kind: 'counter',
+      ...socketModel('std.station', 2, 1, ['north']),
       at: [1, 1, 8],
       size: [2, 1],
       facing: 'east',
@@ -183,7 +185,7 @@ const testClutterSeatingAndStoryNonOverlap = (): void => {
       size: [2, 1],
       facing: 'east',
     },
-    { id: 'sit_ch', kind: 'chair', at: [3, 1, 4], facing: 'north' },
+    { id: 'sit_ch', ...socketModel('std.sit', 1, 1), at: [3, 1, 4], facing: 'north' },
   ];
   const room = makeRoom(dna, props, [
     {
@@ -240,7 +242,7 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
         },
         {
           id: 'ns',
-          kind: 'table',
+          ...socketModel('std.station', 1, 1),
           at: [6, 1, 1],
           size: [1, 1],
           facing: 'south',
@@ -284,7 +286,15 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
 
   const shellRoom = makeRoom(
     { arch: 'rustic', furn: 'rustic', mood: 'warm_hearth', organic: 0.5 },
-    [{ id: 't', kind: 'table', at: [5, 1, 5], size: [2, 1], facing: 'south' }],
+    [
+      {
+        id: 't',
+        ...socketModel('std.station', 2, 1),
+        at: [5, 1, 5],
+        size: [2, 1],
+        facing: 'south',
+      },
+    ],
   );
   const { shell, ir, audit } = auditSolvedRoom(shellRoom);
   for (const tag of ['corner_post', 'baseboard_corner']) {
@@ -335,53 +345,19 @@ const testMoodEmissivesAndShellWallFinishing = (): void => {
   assert.equal(advAudit.metrics.floating_block_count, 1);
 };
 
-const testHeroFurnitureSilhouettes = (): void => {
-  const dna: StyleDna = {
-    arch: 'rustic',
-    furn: 'rustic',
-    mood: 'warm_hearth',
-    organic: 0.2,
-  };
-  const sofa = compileInteriorProp(
-    { id: 's', kind: 'sofa', at: [2, 1, 2], size: [2, 1], facing: 'south' },
-    dna,
-    1,
-  );
-  assert.ok(sofa.boxes.some((b) => b.id.includes(':throw_pillow_l:')));
-
-  const chair = compileInteriorProp(
-    { id: 'c', kind: 'chair', at: [2, 1, 2], facing: 'south' },
-    dna,
-    1,
-  );
-  assert.ok(chair.boxes.some((b) => b.id.includes(':splat_c:')));
-
-  const table = compileInteriorProp(
-    { id: 't', kind: 'table', at: [2, 1, 2], size: [2, 1], facing: 'south' },
-    dna,
-    1,
-  );
-  assert.ok(table.boxes.some((b) => b.id.includes(':leg_taper:')));
-  assert.ok(table.boxes.some((b) => b.id.includes(':apron_n:')));
-
-  const hearth = compileInteriorProp(
-    {
-      id: 'f',
-      asset_alias: 'fire',
-      material: 'stone',
-      profile: { ...boxProfile(2, 37 / 16), access: ['north'] },
-      against: 'wall',
-      at: [2, 1, 2],
-      size: [2, 1],
-      facing: 'south',
-    },
-    dna,
-    1,
-  );
-  assert.equal(hearth.custom_mounts[0]!.asset_alias, 'fire');
-  assert.equal(hearth.boxes.length, 0);
+const testHeroFurnitureSilhouettes = () => {
+  for (const [asset, upper, lower] of [
+    ['parlor_sofa', 'back', 'base'],
+    ['oak_chair', 'rail', 'seat'],
+    ['spruce_dining_table', 'top', 'apron'],
+  ] as const) {
+    const { mount, cubes } = furnitureFixture(asset);
+    const top = cubes.find((c) => c.name.endsWith(upper))!.bounds!;
+    const bottom = cubes.find((c) => c.name.endsWith(lower))!.bounds!;
+    assert.ok(top.to[1] > bottom.to[1], asset);
+    assert.equal(mount.colliders[0]!.material, 'wood');
+  }
 };
-
 testClutterSeatingAndStoryNonOverlap();
 testMoodEmissivesAndShellWallFinishing();
 testHeroFurnitureSilhouettes();

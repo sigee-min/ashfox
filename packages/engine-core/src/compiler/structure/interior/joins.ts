@@ -89,7 +89,7 @@ const indexPropEdges = (
   incoming: Map<string, IndexedJoinEdge[]>,
   outgoing: IndexedJoinEdge[],
 ): void => {
-  if (!target || spec.auto_join === false) return;
+  if (!target) return;
   const fp = orientedPropFootprint(spec, target.localSizeB);
   if (!fp.cardinal || fp.bounds[2] <= fp.bounds[0] || fp.bounds[3] <= fp.bounds[1]) return;
   const facingIdx = CW_DIRS.indexOf(fp.facing);

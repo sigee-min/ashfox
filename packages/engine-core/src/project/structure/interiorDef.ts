@@ -73,7 +73,7 @@ export const MOLDING_STYLES = [
 ] as const;
 export type MoldingStyle = (typeof MOLDING_STYLES)[number];
 
-export const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
+const MOUNT_SURFACES = ['floor', 'wall', 'ceiling', 'counter_top', 'alcove'] as const;
 export type MountSurface = (typeof MOUNT_SURFACES)[number];
 
 export type InteriorAnchor = CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center';
@@ -157,7 +157,7 @@ export type InteriorVolumeAst =
 
 export interface InteriorPropAst {
   readonly id: string;
-  readonly kind: string;
+  readonly kind: 'place';
   readonly source?: { readonly file: string; readonly span: SourceSpan };
   readonly at?: readonly [number, number, number];
   /** False when placement framing supplies a generated coordinate. */

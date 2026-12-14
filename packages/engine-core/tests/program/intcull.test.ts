@@ -1,6 +1,7 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { solidBoxFlags } from '../support/interior';
 import { cell } from '../support/blocks';
-import { testStructureCatalog } from '../support/look';
+
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,11 +19,7 @@ import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/m
 import { resolveShellTiles } from '../../src/compiler/structure/interior/shell';
 import { emitFloorPattern } from '../../src/compiler/structure/interior/shellFloor';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  virtualLibrarySpecifierFromPath,
-} from '../../src/index';
+import { virtualLibrarySpecifierFromPath } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
@@ -469,16 +466,10 @@ const testTrimRoomInteriorReductionBand = (): void => {
   );
 
   // Also check inline multi-room structure with doorway/window does not over-cull.
-  const src = `ashfox 1 structure cull_inline { size = (11b, 7b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; glass = "minecraft:glass_pane"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } dining_set d { at = (4, 1, 4); size = (3, 1); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } } } }`;
-  const inline = compileStructureUnits(
-    testStructureCatalog,
-    'cull_inline.ashfox',
-    new Map([['cull_inline.ashfox', parseStructureSource(src, 'cull_inline.ashfox')]]),
-    {},
-    (_o, p) => p,
-  );
+  const src = `ashfox 1 structure cull_inline { import "std/asset/furniture/tables" as tables; size = (11b, 7b, 11b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; glass = "minecraft:glass_pane"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (9b, 9b); kind = tavern; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } place d { asset=tables.SpruceDiningTable; at = (4, 1, 4); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } } } }`;
+  const inline = compileFurnishedRoom('cull_inline', src);
   const inlineBatches = new BatchStore();
-  emitInteriorBakedMeshes(inline.grid, inlineBatches, {}, inline.grid.size[1]);
+  emitInteriorBakedMeshes(inline.grid, inlineBatches, inline.customModels, inline.grid.size[1]);
   assert.ok(countBatchTris(inlineBatches) > 0);
 };
 

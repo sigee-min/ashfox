@@ -10,22 +10,16 @@ import {
   propClearanceSpan,
   propGridConflict,
 } from './occupancyQuery';
-import { hasDiningChairEntryAccess } from './facingAccess';
+
 import { isFrontBlockedAt, type PlacementSearch } from './solverReservations';
 import { hashSeed01 } from './propsGeo';
 import { packCellKey } from '../tiles/voxelKey';
-import {
-  diningChairPoses,
-  propCellRect,
-  propFitsBounds,
-  propFootprintCoords,
-} from './propFootprint';
+import { propCellRect, propFitsBounds, propFootprintCoords } from './propFootprint';
 import {
   DIRS_4,
   isCellBlockedAt,
   propSpanY,
   resolveZoneRect,
-  type ReadonlyOccupiedMap,
   type ZoneFootprint,
 } from './zoneRect';
 
@@ -46,9 +40,9 @@ const legalFootprint = (
   { structure, occupied }: PlacementSearch,
 ): Coords | undefined => {
   const rect = propCellRect(spec);
-  const chairs = diningChairPoses(spec);
-  if (!propFitsBounds(spec, x, z, bounds, rect, chairs)) return undefined;
-  const coords = propFootprintCoords(spec, x, z, bounds, rect, chairs);
+
+  if (!propFitsBounds(spec, x, z, bounds, rect)) return undefined;
+  const coords = propFootprintCoords(spec, x, z, bounds, rect);
   if (propGridConflict(structure, spec, x, z, { rect, coords })) return undefined;
   const span = propClearanceSpan(structure, spec);
   if (overlapsDoorway(structure, spec, coords, span)) return undefined;
@@ -102,38 +96,6 @@ const hasAdjacentOpenCell = (
   return false;
 };
 
-const diningAccessPenalty = (
-  spec: InteriorPropSpec,
-  x: number,
-  z: number,
-  bounds: ZoneFootprint,
-  occupied: PlacementSearch['occupied'],
-  stairCells: ReadonlyOccupiedMap,
-  structure: StructuralOccupancy,
-  span: { readonly y0: number; readonly y1: number },
-): number => {
-  if (spec.kind !== 'dining_set') return 0;
-  const selfCells = new Set(
-    propFootprintCoords(spec, x, z, bounds).map(([px, pz]) => packCellKey(px, pz)),
-  );
-  let pen = 0;
-  for (const pose of diningChairPoses(spec, x, z)) {
-    const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
-    const open = (nx: number, nz: number): boolean => {
-      if (nx < bounds.x0 || nx > bounds.x1 || nz < bounds.z0 || nz > bounds.z1) return false;
-      const k = packCellKey(nx, nz);
-      return (
-        isGridAccessCell(structure, nx, nz, span.y0) &&
-        !selfCells.has(k) &&
-        !isCellBlockedAt(occupied.clearance, k, span) &&
-        !isCellBlockedAt(stairCells, k, span)
-      );
-    };
-    if (!hasDiningChairEntryAccess(cx, cz, pose.facing, open)) pen += 150;
-  }
-  return pen;
-};
-
 // Access is declared in model space. Score its rotated cells before
 // committing a pose, including clearance reserved by earlier group members.
 const profilePenalty = (
@@ -175,9 +137,7 @@ const criticalPenalty = (
     if (isFrontBlockedAt(reservedFront, packCellKey(cx, cz), span, spec.group_id, includeInferred))
       pen += 120;
   }
-  return (
-    pen + diningAccessPenalty(spec, x, z, bounds, occupied, structure.stairClear, structure, span)
-  );
+  return pen;
 };
 
 interface ScoredCandidate<T> {
@@ -228,7 +188,6 @@ export const scorePose = (
 // Generated floor groups keep their layout orientation while searching offsets.
 // At authored positions and wall mounts, try the hinted pose before other turns.
 export const anchorOptions = (spec: InteriorPropSpec): readonly InteriorPropSpec[] => {
-  if (!spec.profile && !spec.at_explicit && spec.mount_on !== 'wall') return [spec];
   const options = poseOptions(spec);
   return options[0] === spec ? options : [spec, ...options.filter((pose) => pose !== spec)];
 };
@@ -284,7 +243,6 @@ export const findCandidatePlacement = (
         placed.score < (best.value.facing === spec.facing ? Math.floor(best.score) : best.score))
     )
       best = placed;
-    if (best && !spec.profile) break;
   }
   return best ? { kind: 'placed', value: best.value } : UNPLACEABLE;
 };

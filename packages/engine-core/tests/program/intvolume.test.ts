@@ -1,3 +1,4 @@
+import { socketModel } from '../support/facing';
 import { boxProfile } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -315,7 +316,15 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
       },
       { kind: 'sunken', id: 'pit', from: [4, 4], size: [2, 2], height_16: -4, edge_plan },
     ],
-    props: [{ id: 'at_pillar', kind: 'chair', at: [1, 1, 3], size: [1, 1], facing: 'south' }],
+    props: [
+      {
+        id: 'at_pillar',
+        ...socketModel('std.sit', 1, 1),
+        at: [1, 1, 3],
+        size: [1, 1],
+        facing: 'south',
+      },
+    ],
     stories: [],
     draperies: [],
     seed: 11,
@@ -382,8 +391,8 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
       height_16: 4,
       edge_plan,
       nested: [
-        { item: 'prop', spec: { id: 'p_c1', kind: 'chair' } },
-        { item: 'prop', spec: { id: 'p_c2', kind: 'chair' } },
+        { item: 'prop', spec: { id: 'p_c1', kind: 'place', model: 'sample' } },
+        { item: 'prop', spec: { id: 'p_c2', kind: 'place', model: 'sample' } },
       ],
     },
     {
@@ -416,7 +425,13 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
     ...screenRoom,
     volumes: [],
     props: [
-      { id: 'd_tbl', kind: 'dining_set', at: [4, 1, 4], size: [3, 1], facing: 'north' },
+      {
+        id: 'd_tbl',
+        ...socketModel('std.station', 3, 1),
+        at: [4, 1, 4],
+        size: [3, 1],
+        facing: 'north',
+      },
       {
         id: 'adj_cab',
         asset_alias: 'unit',
@@ -454,8 +469,20 @@ const testVolumeZoneAndDoorwayRegressions = (): void => {
       { kind: 'mezzanine', id: 'loft', on: 'north', depth: 4, y_offset_b: 4, railing: 'timber' },
     ],
     props: [
-      { id: 'gf_tbl', kind: 'table', at: [4, 1, 4], size: [1, 1], facing: 'north' },
-      { id: 'mz_chr', kind: 'chair', at: [4, 5, 4], size: [1, 1], facing: 'south' },
+      {
+        id: 'gf_tbl',
+        ...socketModel('std.station', 1, 1),
+        at: [4, 1, 4],
+        size: [1, 1],
+        facing: 'north',
+      },
+      {
+        id: 'mz_chr',
+        ...socketModel('std.sit', 1, 1),
+        at: [4, 5, 4],
+        size: [1, 1],
+        facing: 'south',
+      },
     ],
   });
   assert.ok(mezStack.placed_props.every((p) => !p.nudged));

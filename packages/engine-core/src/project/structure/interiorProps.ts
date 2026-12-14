@@ -3,52 +3,14 @@ import { enumField, readQuery } from '../program/syntax/domainFields';
 import type { AshfoxBlock, AshfoxNamedBlock, AshfoxBareStmt } from '../program/syntax/blockAst';
 
 import type { SourceSpan } from '../source/contract';
-import {
-  asBool,
-  asFacing,
-  asInt,
-  asIntVec2,
-  asNum,
-  asStr,
-  failAst,
-  attributes,
-  type AttrEntry,
-} from './grammar';
-import { MAX_STRUCTURE_DIM, type IntVec2 } from './contract';
-import {
-  MOUNT_SURFACES,
-  STYLE_DNA_ARCHES,
-  type InteriorAnchor,
-  type InteriorArchKind,
-  type InteriorPropAst,
-  type MountSurface,
-} from './interiorDef';
+import { asFacing, asInt, asNum, asStr, failAst, attributes, type AttrEntry } from './grammar';
+import { MAX_STRUCTURE_DIM } from './contract';
+import { type InteriorAnchor, type InteriorPropAst } from './interiorDef';
 const placeFields = blockSchema(
   'place',
   [],
   ['asset', 'query', 'at', 'facing', 'against', 'group', 'rotation_deg'],
 );
-const propFields = blockSchema(
-  'prop',
-  [],
-  [
-    'at',
-    'size',
-    'length',
-    'facing',
-    'style',
-    'seats',
-    'auto_join',
-    'rotation_deg',
-    'organic_jitter',
-    'mount_on',
-    'on',
-  ],
-);
-
-export const readPropFields = (stmt: AshfoxNamedBlock, file: string) =>
-  attributes(stmt.block, file, propFields);
-
 export const parsePlace = (
   stmt: AshfoxNamedBlock,
   file: string,
@@ -79,7 +41,11 @@ export const parsePlace = (
     kind: 'place',
     id: nextId(seq, 'place', stmt.name),
     source: { file, span },
-    ...readPropGeometryAttrs('place', attrs, file, span),
+    ...(attrs.at ? { at: asNumVec3(file, span, attrs.at, 'at') } : {}),
+    ...(attrs.facing ? { facing: asFacing(file, span, attrs.facing) } : {}),
+    ...(attrs.rotation_deg
+      ? { rotation_deg: asNum(file, span, attrs.rotation_deg, 'rotation_deg') }
+      : {}),
     ...(attrs.group ? { arrangement: asStr(file, span, attrs.group, 'group') } : {}),
     ...(attrs.against ? { against: 'wall' } : {}),
   };
@@ -119,15 +85,6 @@ const ANCHORS = new Set<string>([
   'sw',
   'se',
   'center',
-]);
-
-export const PROP_KINDS = new Set<string>([
-  'table',
-  'sofa',
-  'dining_set',
-  'chair',
-  'counter',
-  'bench',
 ]);
 
 export const nextId = (seq: { count: number }, prefix: string, name: string | null): string => {
@@ -189,112 +146,4 @@ const readBoundedInt = (
   const v = asInt(file, span, entry, name);
   if (v < 1 || v > max) failAst(file, span, `${name} within 1..${max}`, `${v}`);
   return v;
-};
-
-const readBoundedPropSize = (
-  file: string,
-  span: SourceSpan,
-  entry: AttrEntry,
-): [number, number] => {
-  const [w, d] = asIntVec2(file, span, entry, 'size');
-  if (w < 1 || d < 1 || w > MAX_STRUCTURE_DIM || d > MAX_STRUCTURE_DIM) {
-    failAst(file, span, `prop size within 1..${MAX_STRUCTURE_DIM}`, `(${w}, ${d})`);
-  }
-  return [w, d];
-};
-
-/** Canonical default XZ footprint (blocks) for an authored or lowered dining_set. */
-export const DEFAULT_DINING_SET_SIZE: IntVec2 = [3, 1];
-
-/** Canonical maximum chair count around a dining_set of width wB (long sides + two ends). */
-export const diningSeatCapacity = (widthB: number): number => widthB * 2 + 2;
-
-const readPropGeometryAttrs = (
-  kind: string,
-  attrs: Record<string, AttrEntry>,
-  file: string,
-  span: SourceSpan,
-): Partial<InteriorPropAst> => {
-  const out: {
-    at?: InteriorPropAst['at'];
-    size?: InteriorPropAst['size'];
-    length?: number;
-    facing?: InteriorPropAst['facing'];
-    seat_count?: number;
-    auto_join?: boolean;
-    rotation_deg?: number;
-    organic_jitter?: number;
-  } = {};
-  if (attrs.at) out.at = asNumVec3(file, span, attrs.at, 'at');
-  if (attrs.size) out.size = readBoundedPropSize(file, span, attrs.size);
-  if (attrs.length)
-    out.length = readBoundedInt(file, span, attrs.length, 'length', MAX_STRUCTURE_DIM);
-  if (attrs.facing) out.facing = asFacing(file, span, attrs.facing);
-  if (attrs.seats) {
-    const maxSeats =
-      kind === 'dining_set'
-        ? diningSeatCapacity(out.size?.[0] ?? out.length ?? DEFAULT_DINING_SET_SIZE[0])
-        : MAX_STRUCTURE_DIM * 2;
-    out.seat_count = readBoundedInt(file, attrs.seats.span, attrs.seats, 'seats', maxSeats);
-  }
-  if (attrs.auto_join) out.auto_join = asBool(file, span, attrs.auto_join, 'auto_join');
-  if (attrs.rotation_deg) out.rotation_deg = asNum(file, span, attrs.rotation_deg, 'rotation_deg');
-  if (attrs.organic_jitter) {
-    out.organic_jitter = asNum(file, span, attrs.organic_jitter, 'organic_jitter');
-  }
-  return out;
-};
-
-const readPropMetaAttrs = (
-  attrs: Record<string, AttrEntry>,
-  file: string,
-  span: SourceSpan,
-): Partial<InteriorPropAst> => {
-  const out: {
-    style_override?: InteriorArchKind;
-    mount_on?: MountSurface;
-    on?: InteriorAnchor;
-  } = {};
-  if (attrs.style) {
-    const styleRaw = asStr(file, span, attrs.style, 'style');
-    out.style_override = enumField(
-      styleRaw,
-      STYLE_DNA_ARCHES,
-      file,
-      attrs.style.span,
-      'style_dna arch',
-      failAst,
-    );
-  }
-  if (attrs.mount_on) {
-    const mountRaw = asStr(file, span, attrs.mount_on, 'mount_on');
-    out.mount_on = enumField(
-      mountRaw,
-      MOUNT_SURFACES,
-      file,
-      attrs.mount_on.span,
-      'mount_on',
-      failAst,
-    );
-  }
-  if (attrs.on) out.on = asAnchor(file, span, attrs.on);
-  return out;
-};
-
-/** Parses an interior prop directive from normalized attribute entries. */
-export const parsePropFromParts = (
-  kind: string,
-  name: string | null,
-  attrs: Record<string, AttrEntry>,
-  file: string,
-  span: SourceSpan,
-  seq: { count: number },
-): InteriorPropAst => {
-  return {
-    id: nextId(seq, kind, name),
-    kind,
-    source: { file, span },
-    ...readPropGeometryAttrs(kind, attrs, file, span),
-    ...readPropMetaAttrs(attrs, file, span),
-  };
 };

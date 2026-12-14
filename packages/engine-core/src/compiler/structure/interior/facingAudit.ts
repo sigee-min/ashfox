@@ -6,9 +6,8 @@ import {
   type InteriorAccessContext,
 } from './facingAccess';
 import {
-  FACING_DIR,
   isFocalProp,
-  SEAT_PROP_KINDS,
+  isSeat,
   effectivePropFacing,
   findFocalAlongRay,
   facingOccupancyFor,
@@ -18,7 +17,6 @@ import {
   type FacingOccupancy,
 } from './facingEnv';
 import type { CirculationSnapshot } from './solverPath';
-import { diningChairPoses } from './propFootprint';
 
 interface SemanticAuditGateResult {
   readonly id: string;
@@ -40,19 +38,7 @@ const checkChairFacingWall = (ctx: InteriorAccessContext): SemanticAuditGateResu
   const targets: string[] = [];
   const details: string[] = [];
   for (const p of ctx.props) {
-    if (p.kind === 'dining_set') {
-      diningChairPoses(p).forEach((pose, idx) => {
-        const [cx, cz] = [Math.floor(pose.cx), Math.floor(pose.cz)];
-        const [dx, dz] = FACING_DIR[pose.facing];
-        if (isWallOrPartitionCell(ctx.env, cx + dx, cz + dz, p.at[1], p.zone_id)) {
-          const cid = `${p.id}:chair_${idx}`;
-          targets.push(cid);
-          details.push(`${cid} (facing ${pose.facing})`);
-        }
-      });
-      continue;
-    }
-    if (!SEAT_PROP_KINDS.has(p.kind)) continue;
+    if (!isSeat(p)) continue;
     const f = effectivePropFacing(p);
     const front = frontCellsOfRect(ctx.index.rectFor(p), f);
     if (front.some(([x, z]) => isWallOrPartitionCell(ctx.env, x, z, p.at[1], p.zone_id))) {
@@ -192,7 +178,7 @@ const checkSeatAlignment = (ctx: InteriorAccessContext): SemanticAuditGateResult
   const targets: string[] = [];
   const hints: string[] = [];
   for (const p of ctx.props) {
-    if (!SEAT_PROP_KINDS.has(p.kind)) continue;
+    if (!isSeat(p)) continue;
     const f = effectivePropFacing(p);
     const rect = ctx.index.rectFor(p);
     if (findFocalAlongRay(rect, f, p.at[1], p.id, ctx.env, ctx.index, 2)) continue;

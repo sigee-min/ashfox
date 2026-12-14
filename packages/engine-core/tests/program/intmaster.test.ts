@@ -1,3 +1,5 @@
+import { furnitureFixture } from '../support/camera';
+
 import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
@@ -6,7 +8,7 @@ import {
   bakeSubVoxelWarmLight,
 } from '../../src/compiler/structure/interior/contactAo';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+
 import {
   buildInteriorShell,
   buildInteriorWallDecor,
@@ -166,26 +168,13 @@ const testArchitecturalMillworkAndProps = (): void => {
     'curtains should emit curtain rings',
   );
 
-  const dna = parseClosedStyleDna({
-    arch: 'gothic',
-    furn: 'gothic',
-    mood: 'warm_hearth',
-    organic: 0.4,
-  });
-  const pew = compileInteriorProp(
-    { id: 'pew_1', kind: 'sofa', at: [2, 1, 2], size: [3, 1], facing: 'east' },
-    dna,
-    7,
-  );
-  assert.ok(
-    pew.boxes.some((b) => b.id.includes(':kneeler:')),
-    'gothic sofa should render as carved church pew',
-  );
-
+  const pew = furnitureFixture('chapel_pew', 'east');
+  for (const part of ['bench', 'crest', 'back', 'east', 'west'])
+    assert.ok(pew.cubes.some((c) => c.name.endsWith(part)));
   const ir = {
     room_id: 'r',
     units_per_block: 16 as const,
-    boxes: [...shell.boxes, ...pew.boxes],
+    boxes: [...shell.boxes],
     clear_path_cells: [],
     corbel_blocked_cells: [],
   };

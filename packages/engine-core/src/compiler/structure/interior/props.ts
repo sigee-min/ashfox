@@ -1,29 +1,13 @@
 import { effectivePropYaw } from './zoneRect';
-import { STATION_HOOK } from './contract';
-import { clamp01 } from '@ashfox/internal-contracts';
+
 import { modelPivot, modelVolumes } from './modelPlacement';
 import type { Vec3 } from '../../../model/identity';
 import type { CardinalFacing } from '../../../project/structure/contract';
-import { diningChairPoses } from './propFootprint';
-import {
-  SUBVOXEL_UNITS_PER_BLOCK,
-  type InteriorPropSpec,
-  type PlayableInteriorHook,
-  type StyleDna,
-  type StyleDnaArch,
-  type SubVoxelBoxIR,
-} from './contract';
-import { effectivePropFacing, hasPropRole, SEAT_PROP_KINDS } from './facingEnv';
-import {
-  computeOrganicTransform,
-  NO_JOINS,
-  finalizeLocalBoxes,
-  materialsForStyle,
-  resolvePropPose,
-  type JoinEdges,
-} from './propsGeo';
-import { buildChairGeometry } from './propsUnits';
-import { resolvePropGeometry } from './propsDefinition';
+
+import { SUBVOXEL_UNITS_PER_BLOCK, type InteriorPropSpec } from './contract';
+import { effectivePropFacing } from './facingEnv';
+import { NO_JOINS, type JoinEdges } from './propsGeo';
+
 import { resolveJoinEdges } from './joins';
 import type { CustomPropMount } from './types';
 
@@ -34,107 +18,16 @@ export interface CompiledPropSurfacePose {
   readonly rotation_y_deg: number;
 }
 
-interface PropCompileResult {
-  readonly boxes: readonly SubVoxelBoxIR[];
-  readonly custom_mounts: readonly CustomPropMount[];
-  readonly hooks: readonly PlayableInteriorHook[];
-  readonly surface_y_16: number;
-  readonly surface_pose: CompiledPropSurfacePose;
-}
-
-/** Computes reciprocal neighbor join flags once across all props using a contacting-edge index. */
 export const resolveInteriorPropJoins = (
   specs: readonly InteriorPropSpec[],
-  defaultFurn: StyleDnaArch,
 ): readonly JoinEdges[] =>
   resolveJoinEdges(specs, (spec) => {
     if (spec.profile) {
       const { join, id } = spec.profile;
       return join === 'none' ? undefined : { group: id, mode: join, localSizeB: spec.size! };
     }
-    const { variant, localSizeB } = resolvePropGeometry(spec, defaultFurn);
-    return variant.joinGroup ? { ...variant.joinGroup, localSizeB } : undefined;
+    return undefined;
   });
-
-const buildDiningChairs = (
-  spec: InteriorPropSpec,
-  styleDna: StyleDna,
-  seed: number,
-  organic: number,
-): { boxes: SubVoxelBoxIR[]; hooks: PlayableInteriorHook[] } => {
-  const mat = materialsForStyle(spec.style_override ?? styleDna.furn, styleDna.mood);
-  const chair = buildChairGeometry(mat);
-  const boxes: SubVoxelBoxIR[] = [];
-  const hooks: PlayableInteriorHook[] = [];
-  diningChairPoses(spec).forEach((pose, idx) => {
-    const chairId = `${spec.id}:chair_${idx}`;
-    const j = computeOrganicTransform(seed, chairId, organic, undefined, true);
-    const organicYaw =
-      Math.abs(j.rotation_y_deg) < 4 && organic >= 0.5
-        ? 12 * (idx % 2 === 0 ? 1 : -1)
-        : j.rotation_y_deg;
-    const resolved = resolvePropPose(
-      [pose.cx - 0.5, spec.at[1], pose.cz - 0.5],
-      SUBVOXEL_UNITS_PER_BLOCK,
-      SUBVOXEL_UNITS_PER_BLOCK,
-      pose.facing,
-      j.offset_x_16,
-      j.offset_z_16,
-      pose.remDeg + organicYaw,
-    );
-    boxes.push(
-      ...finalizeLocalBoxes(
-        chairId,
-        chair.boxes,
-        resolved.origin16,
-        SUBVOXEL_UNITS_PER_BLOCK,
-        SUBVOXEL_UNITS_PER_BLOCK,
-        pose.facing,
-        resolved.rotationYDeg,
-        spec.zone_id,
-      ),
-    );
-    hooks.push({
-      kind: 'sit',
-      id: `${chairId}:sit`,
-      position: resolved.anchorPos,
-      facing: pose.facing,
-      seat_height_16: chair.surfaceY16,
-      prop_id: chairId,
-    });
-  });
-  return { boxes, hooks };
-};
-
-const collectPropHooks = (
-  spec: InteriorPropSpec,
-  centerPos: Vec3,
-  hookFacing: CardinalFacing,
-  surfaceY16: number,
-): readonly PlayableInteriorHook[] => {
-  const hooks: PlayableInteriorHook[] = [];
-  if (SEAT_PROP_KINDS.has(spec.kind)) {
-    hooks.push({
-      kind: 'sit',
-      id: `${spec.id}:sit`,
-      position: centerPos,
-      facing: hookFacing,
-      seat_height_16: surfaceY16,
-      prop_id: spec.id,
-    });
-  }
-  if (spec.kind && hasPropRole(spec.kind, 'station_hook')) {
-    hooks.push({
-      kind: STATION_HOOK,
-      id: `${spec.id}:station`,
-      position: centerPos,
-      facing: hookFacing,
-      station_kind: spec.kind,
-    });
-  }
-  return hooks;
-};
-
 export const buildCustomMounts = (
   spec: InteriorPropSpec,
   pivot16: Vec3,
@@ -163,122 +56,14 @@ export const buildCustomMounts = (
   ];
 };
 
-const buildPlacedProp = (
-  spec: InteriorPropSpec,
-  styleDna: StyleDna,
-  seed: number,
-  joins: JoinEdges,
-) => {
-  const { style, variant, poseSizeB, localSizeB } = resolvePropGeometry(spec, styleDna.furn);
-  const organic = clamp01(spec.organic_jitter ?? styleDna.organic);
-  const [wB, dB] = poseSizeB;
-  const [w16, d16] = [wB * SUBVOXEL_UNITS_PER_BLOCK, dB * SUBVOXEL_UNITS_PER_BLOCK];
-  const mat = materialsForStyle(style, styleDna.mood);
-  const draft = variant.build({
-    spec,
-    w16,
-    d16: localSizeB[1] * SUBVOXEL_UNITS_PER_BLOCK,
-    mat,
-    joins,
-    style,
-    seed,
-  });
-  const tr = computeOrganicTransform(
-    seed,
-    spec.id,
-    organic,
-    spec.rotation_deg,
-    hasPropRole(spec.kind, 'movable_seat'),
-    hasPropRole(spec.kind, 'casual_floor_jitter'),
-  );
-  const resolved = resolvePropPose(
-    spec.at,
-    w16,
-    d16,
-    spec.facing,
-    tr.offset_x_16,
-    tr.offset_z_16,
-    tr.rotation_y_deg,
-  );
-  const surface_pose: CompiledPropSurfacePose = {
-    surface_y_16: resolved.origin16[1] + draft.surfaceY16,
-    pivot_16: resolved.pivot16,
-    facing: effectivePropFacing(spec),
-    rotation_y_deg: resolved.rotationYDeg,
-  };
-  return { draft, organic, w16, d16, resolved, surface_pose };
-};
-
 /** Resolves the canonical compiled surface pose (height, geometry pivot, effective facing, yaw). */
-export const resolvePropSurfacePose = (
-  spec: InteriorPropSpec,
-  styleDna: StyleDna,
-  seed: number,
-): CompiledPropSurfacePose => {
-  if (!spec.profile) return buildPlacedProp(spec, styleDna, seed, NO_JOINS).surface_pose;
+export const resolvePropSurfacePose = (spec: InteriorPropSpec): CompiledPropSurfacePose => {
+  if (!spec.profile) throw new Error('Unresolved asset ' + spec.id);
   const pivot_16 = modelPivot(spec.profile, spec);
   return {
     pivot_16,
     surface_y_16: pivot_16[1] + spec.profile.bounds.max[1] * SUBVOXEL_UNITS_PER_BLOCK,
     facing: effectivePropFacing(spec),
     rotation_y_deg: effectivePropYaw(spec.rotation_deg),
-  };
-};
-
-/** Compiles a single parametric 1/16 interior prop with organic micro-jitter and mounts. */
-export const compileInteriorProp = (
-  spec: InteriorPropSpec,
-  styleDna: StyleDna,
-  seed: number,
-  joins: JoinEdges = NO_JOINS,
-): PropCompileResult => {
-  if (spec.profile) {
-    const surface_pose = resolvePropSurfacePose(spec, styleDna, seed);
-    const custom_mounts = buildCustomMounts(
-      spec,
-      surface_pose.pivot_16,
-      surface_pose.rotation_y_deg,
-      joins,
-    );
-    return {
-      boxes: [],
-      hooks: [],
-      custom_mounts,
-      surface_pose,
-      surface_y_16: surface_pose.surface_y_16,
-    };
-  }
-  const { draft, organic, w16, d16, resolved, surface_pose } = buildPlacedProp(
-    spec,
-    styleDna,
-    seed,
-    joins,
-  );
-  const boxes = [
-    ...finalizeLocalBoxes(
-      spec.id,
-      draft.boxes,
-      resolved.origin16,
-      w16,
-      d16,
-      spec.facing,
-      resolved.rotationYDeg,
-      spec.zone_id,
-    ),
-  ];
-  const hooks = [
-    ...collectPropHooks(spec, resolved.anchorPos, surface_pose.facing, draft.surfaceY16),
-  ];
-  if (spec.kind === 'dining_set') {
-    const chairs = buildDiningChairs(spec, styleDna, seed, organic);
-    boxes.push(...chairs.boxes);
-    hooks.push(...chairs.hooks);
-  }
-  return {
-    boxes,
-    custom_mounts: [],
-    hooks,
-    surface_y_16: surface_pose.surface_y_16,
-    surface_pose,
   };
 };

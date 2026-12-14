@@ -195,7 +195,7 @@ structure prop_check {
 assert.throws(
   () =>
     parseStructureSource(
-      makeInteriorSource('table t1 { on = center; variant = "rustic"; }'),
+      makeInteriorSource('place t1 { asset = desk; variant = "rustic"; }'),
       'p.ashfox',
     ),
   /variant/,
@@ -204,7 +204,7 @@ assert.throws(
 assert.throws(
   () =>
     parseStructureSource(
-      makeInteriorSource('table t2 { on = center; color = "#8b4513"; }'),
+      makeInteriorSource('place t2 { asset = desk; color = "#8b4513"; }'),
       'p.ashfox',
     ),
   /color/,

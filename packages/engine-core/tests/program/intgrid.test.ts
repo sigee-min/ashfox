@@ -29,17 +29,18 @@ const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   );
 
 const compile = (props: string, shape = 'rect', edits = '', customModel?: CompiledModel) => {
-  const library = props.includes('fires.')
-    ? 'import "std/asset/furniture/hearths" as fires; import "std/asset/furniture/workshop" as kit;'
-    : props.includes('asset = hanging;')
-      ? ' import "std/asset/furniture/pendant" as hanging;'
-      : props.includes('asset = ledge;')
-        ? 'import "std/asset/furniture/wall_shelf" as ledge;'
-        : props.includes('kit.ToolRack')
-          ? 'import "std/asset/furniture/workshop" as kit;'
-          : props.includes('asset = mat;')
-            ? 'import "std/asset/furniture/rug" as mat;'
-            : '';
+  const library = [
+    ['fires.', 'hearths', 'fires'],
+    ['kit.', 'workshop', 'kit'],
+    ['asset = hanging;', 'pendant', 'hanging'],
+    ['asset = ledge;', 'wall_shelf', 'ledge'],
+    ['asset = mat;', 'rug', 'mat'],
+    ['seats.', 'seating', 'seats'],
+    ['tables.', 'tables', 'tables'],
+  ]
+    .filter(([key]) => props.includes(key!))
+    .map(([, mod, alias]) => 'import "std/asset/furniture/' + mod + '" as ' + alias + ';')
+    .join(' ');
   const source = `ashfox 1 structure grid {
     ${library}${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
@@ -67,7 +68,7 @@ const hasCell = (cells: readonly (readonly number[])[], x: number, z: number): b
 const testGridAndShape = (): void => {
   for (const shape of ['rect', 'octagon']) {
     const props = `partition a { style = screen; axis = x; at = 5; from = 4; to = 10; doorway_at = 6; doorway_width = 2; }
-      chair seat { on = center; } place carpet { asset = mat; at = (9, 1, 9); }`;
+      place seat { asset = seats.OakChair;  } place carpet { asset = mat; at = (9, 1, 9); }`;
     // The octagonal corner is physically standable, but is outside the room shape.
     const edits = `${PILLAR} ${HOLE} set { at = (2b, 0b, 2b); block = oak; }`;
     const product = compile(props, shape, edits);
@@ -102,14 +103,14 @@ const testExplicitCollision = (): void => {
     [8, HOLE],
   ] as const) {
     assert.throws(
-      () => compile(`chair seat { at = (7, 1, ${z}); }`, 'rect', edit),
+      () => compile(`place seat { asset = seats.OakChair; at = (7, 1, ${z}); }`, 'rect', edit),
       /Room hall prop seat conflicts with real grid/,
     );
   }
   assert.throws(
     () =>
       compile(
-        'chair void_seat { at = (2, 1, 2); }',
+        'place void_seat { asset = seats.OakChair; at = (2, 1, 2); }',
         'octagon',
         'set { at = (2b, 0b, 2b); block = oak; }',
       ),
@@ -122,7 +123,7 @@ const testExplicitCollision = (): void => {
   assert.throws(
     () =>
       compile(
-        `chair seat { on = center; }`,
+        `place seat { asset = seats.OakChair;  }`,
         'rect',
         `box { from = (2b, 1b, 2b); to = (12b, 2b, 12b); block = oak; }`,
       ),
@@ -146,7 +147,7 @@ const testMountsAndElevatedSupport = (): void => {
     /Room hall prop shelf conflicts with real grid/,
   );
   assert.throws(
-    () => compile('chair elevated { at = (7, 3, 7); }'),
+    () => compile('place elevated { asset = seats.OakChair; at = (7, 3, 7); }'),
     /Room hall prop elevated conflicts with real grid/,
   );
   const ceilingHole = 'carve { from = (7b, 6b, 7b); to = (7b, 6b, 7b); }';
@@ -178,6 +179,7 @@ const testFramedPositionProvenance = (): void => {
   ] as const) {
     const framed = (member: string) => {
       const source = `ashfox 1 structure grid {
+        import "std/asset/furniture/seating" as seats; ${member.includes('tables.') ? 'import "std/asset/furniture/tables" as tables;' : ''}
         size = (24b, 8b, 24b); seed = 71;
         palette { oak = "minecraft:oak_planks"; }
         prefab wing {
@@ -192,15 +194,9 @@ const testFramedPositionProvenance = (): void => {
         place wing { at = ${offset}; rotate = ${rotate}; }
         set { at = ${blocked}; block = oak; }
       }`;
-      return compileStructureUnits(
-        testStructureCatalog,
-        FILE,
-        new Map([[FILE, parseStructureSource(source, FILE)]]),
-        {},
-        (_owner, spec) => spec,
-      ).grid.interiors![0]!;
+      return compileFurnishedRoom('grid', source).grid.interiors![0]!;
     };
-    const generated = framed('chair seat {}');
+    const generated = framed('place seat { asset = seats.OakChair; }');
     const seat = generated.input.props!.find((p) => p.id === 'seat')!;
     assert.equal(seat.at_explicit, false);
     const hook = generated.playable_meta.hooks.find(
@@ -208,14 +204,19 @@ const testFramedPositionProvenance = (): void => {
     );
     assert.ok(hook);
     assert.notDeepEqual(hook.position.map(Math.floor), seat.at);
-    const composite = framed('table desk {} chair chair_a {}');
+    const composite = framed(
+      'place desk { asset = tables.SideTable; } place chair_a { asset = seats.OakChair; }',
+    );
     assert.ok(composite.input.props!.every((p) => p.at_explicit === false));
     assert.throws(
-      () => framed('chair seat { at = (2, 1, 2); }'),
+      () => framed('place seat { asset = seats.OakChair; at = (2, 1, 2); }'),
       /Room .*hall prop seat conflicts with real grid/,
     );
     assert.throws(
-      () => framed('table desk { at = (2, 1, 2); } chair chair_a {}'),
+      () =>
+        framed(
+          'place desk { asset = tables.SideTable; at = (2, 1, 2); } place chair_a { asset = seats.OakChair; }',
+        ),
       /prop desk conflicts with real grid/,
     );
   }
@@ -354,17 +355,29 @@ const assertDuplicateId = (build: () => unknown, id: string, line: number): void
 
 const testDuplicatePropIds = (): void => {
   for (const [first, second, id] of [
-    ['table shared { size = (1, 1); }', 'table shared { size = (3, 2); }', 'shared'],
-    ['table table_2 {}', 'table {}', 'table_2'],
     [
-      'wall_line { on = [north, south]; bench seat {} }',
-      'wall_line { on = [north, east]; bench seat {} }',
+      'place shared { asset = tables.SideTable;  }',
+      'place shared { asset = tables.SideTable;  }',
+      'shared',
+    ],
+    ['place place_2 { asset = a; }', 'place { asset = b; }', 'place_2'],
+    [
+      'wall_line { on = [north, south]; place seat { asset = seats.OakBench; } }',
+      'wall_line { on = [north, east]; place seat { asset = seats.OakBench; } }',
       'seat@north_0',
     ],
-    ['table shared {}', 'platform stage { chair shared {} }', 'shared'],
+    [
+      'place shared { asset = tables.SideTable; }',
+      'platform stage { place shared { asset = seats.OakChair; } }',
+      'shared',
+    ],
     ['place shared { asset = a; group = g; }', 'place shared { asset = b; group = h; }', 'shared'],
   ] as const) {
-    assertDuplicateId(() => compile(`${first}\n          ${second}`), id, 11);
+    assertDuplicateId(
+      () => compileUnit(parseStructureSource(twoRoomSource(first + '\n        ' + second), FILE)),
+      id,
+      8,
+    );
   }
 };
 
@@ -378,14 +391,14 @@ const twoRoomSource = (hall: string) => `ashfox 1 structure identities {
       }
     }
     room study { from = (12b, 1b); size = (9b, 9b); floor = oak; wall = oak; ceiling = oak;
-      interior { table table { at = (15, 1, 4); } story tavern_meal { on = table; } }
+      interior { place table { asset = tables.SideTable; at = (15, 1, 4); } story tavern_meal { on = table; } }
     }
   }
 }`;
 
 const testGeneratedMemberCollision = (): void => {
   const source = twoRoomSource(
-    'wall_line { on = [north, south]; table group {} }\n        table member {}',
+    'wall_line { on = [north, south]; place group { asset = tables.SideTable; } }\n        place member { asset = tables.SideTable; }',
   );
   const unit = parseStructureSource(source, FILE);
   const [floor] = unit.ops;
@@ -402,10 +415,16 @@ const testGeneratedMemberCollision = (): void => {
 
 const testRoomScopedPropIds = (): void => {
   const source = twoRoomSource(
-    `table decoy { at = (2, 1, 2); } table table { size = (2,1); at = (6, 1, 6); }
+    `place decoy { asset = tables.SideTable; at = (2, 1, 2); } place table { asset = tables.SideTable;  at = (6, 1, 6); }
     story tavern_meal { on = table; }`,
   );
-  const { grid } = compileUnit(parseStructureSource(source, FILE));
+  const { grid } = compileFurnishedRoom(
+    'identities',
+    source.replace(
+      'structure identities {',
+      'structure identities { import "std/asset/furniture/tables" as tables;',
+    ),
+  );
   const [hall, study] = grid.interiors ?? [];
   assert.ok(hall && study);
   assert.deepEqual(
@@ -420,12 +439,12 @@ const testRoomScopedPropIds = (): void => {
     const story = room.input.stories?.[0];
     assert.ok(story);
     assert.equal(story.on_target, 'table');
-    const table = room.ir.boxes.find((box) => box.id.startsWith('table:top:'));
+    const table = room.custom_mounts.find((m) => m.id === 'table')?.colliders[0];
     const station = room.playable_meta.hooks.find((hook) => hook.id === `${story.id}:station`);
     assert.ok(table && station);
-    const [x0, , z0] = table.from_16;
-    const [x1, y1, z1] = table.to_16;
-    assert.deepEqual(station.position, [(x0 + x1) / 32, y1 / 16, (z0 + z1) / 32]);
+    const [x0, , z0] = table.from;
+    const [x1, y1, z1] = table.to;
+    assert.deepEqual(station.position, [(x0 + x1) / 2, y1, (z0 + z1) / 2]);
   }
 };
 

@@ -2,15 +2,9 @@ import { isPassable } from './facingEnv';
 import type { InteriorPropSpec, InteriorRoomInput } from './contract';
 import type { StructuralOccupancy } from './occupancy';
 import { isLowMount, isMounted, propClearanceSpan } from './occupancyQuery';
-import type { BodySpan } from './propBody';
+import type { CellSpan as BodySpan } from './zoneRect';
 import type { CirculationSpine } from './circulation';
-import {
-  FRONT_ACCESS_KINDS,
-  effectivePropFacing,
-  frontCellsOfRect,
-  profileAccessSides,
-  propCellRect,
-} from './facingEnv';
+import { profileAccessSides, propCellRect } from './facingEnv';
 import { packCellKey } from '../tiles/voxelKey';
 import { propFootprintCoords } from './propFootprint';
 import { resolveZoneRect, type OccupiedMap, type ZoneFootprint } from './zoneRect';
@@ -95,15 +89,10 @@ export const propReservations = (
   if (isMounted(spec) && !isLowMount(structure, spec)) return { cells, body };
 
   const clearance = propClearanceSpan(structure, spec);
-  if (!spec.profile?.access.length && !FRONT_ACCESS_KINDS.has(spec.kind))
-    return { cells, body, clearance };
+  if (!spec.profile?.access.length) return { cells, body, clearance };
   const rect = propCellRect(spec);
   const front = {
-    cells: cellKeys(
-      spec.profile
-        ? profileAccessSides(spec, rect).flat()
-        : frontCellsOfRect(rect, effectivePropFacing(spec)),
-    ),
+    cells: cellKeys(profileAccessSides(spec, rect).flat()),
     span: { ...clearance, owner: spec.group_id, inferred: spec.facing_explicit === false },
   };
   return { cells, body, clearance, front };

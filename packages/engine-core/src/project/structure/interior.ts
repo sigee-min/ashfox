@@ -34,14 +34,7 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import {
-  parsePlace,
-  parseScatter,
-  readPropFields,
-  PROP_KINDS,
-  asNumVec3,
-  parsePropFromParts,
-} from './interiorProps';
+import { parsePlace, parseScatter, asNumVec3 } from './interiorProps';
 const fields = {
   arch: blockSchema(
     'arch',
@@ -240,19 +233,6 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
 const consumeInteriorBlock = (stmt: AshfoxNamedBlock, d: InteriorDraft): void => {
   const fn = BLOCK_DISPATCH[stmt.blockKind];
   if (fn) return fn(stmt, d);
-  if (PROP_KINDS.has(stmt.blockKind)) {
-    d.props.push(
-      parsePropFromParts(
-        stmt.blockKind,
-        stmt.name,
-        readPropFields(stmt, d.file),
-        d.file,
-        stmt.span,
-        d.seq,
-      ),
-    );
-    return;
-  }
   failAst(d.file, stmt.span, 'interior directive', stmt.blockKind, Object.keys(BLOCK_DISPATCH));
 };
 

@@ -1,3 +1,5 @@
+import { diningSeats } from '../support/facing';
+import { socketModel } from '../support/facing';
 type InteriorAuditInput = Parameters<typeof evaluateInteriorAudit>[0];
 import { testStructureCatalog } from '../support/look';
 import { boxProfile } from '../support/interior';
@@ -100,7 +102,23 @@ const makeTavernRoom = (organic = 0.75, stainedGlass?: string): InteriorRoomInpu
       at: [8, 1, 4],
       facing: 'west',
     },
-    { id: 'dining_1', kind: 'dining_set', at: [4.5, 1, 4.5], facing: 'north', seat_count: 4 },
+    ...diningSeats(
+      {
+        id: 'dining_1',
+        ...socketModel('std.station', 3, 1),
+        at: [4, 1, 4],
+        size: [3, 1],
+        facing: 'north',
+      },
+      4,
+    ),
+    {
+      id: 'dining_1',
+      ...socketModel('std.station', 3, 1),
+      at: [4, 1, 4],
+      facing: 'north',
+      size: [3, 1],
+    },
     {
       id: 'bar_counter',
       asset_alias: 'bar',

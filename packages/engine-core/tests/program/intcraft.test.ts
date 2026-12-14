@@ -1,3 +1,5 @@
+import { furnitureFixture } from '../support/camera';
+import { socketModel } from '../support/facing';
 import { compileFurnishedRoom } from '../support/camera';
 import { readPaletteState as asState } from '../../src/project/structure/block';
 import { literal as toLiteral } from '../support/blocks';
@@ -5,13 +7,12 @@ import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import { bakeSubVoxelContactAo } from '../../src/compiler/structure/interior/contactAo';
 import type {
-  InteriorPropKind,
   InteriorRoomInput,
   InteriorSubVoxelIR,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { boxProfile, testStructure } from '../support/interior';
-import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
+
 import {
   buildInteriorShell,
   resolveInteriorArchitecture,
@@ -240,25 +241,14 @@ const testStairRailOccupancy = (): void => {
 };
 
 const testCraftPropsVignettesAndActivities = (): void => {
-  const craftKinds: readonly InteriorPropKind[] = ['bench'];
-  for (const kind of craftKinds) {
-    const res = compileInteriorProp(
-      { id: `p_${kind}`, kind, at: [2, 1, 2], facing: 'south' },
-      RUSTIC,
-      99,
-    );
-    assert.ok(res.boxes.length >= 5, `craft prop ${kind} should have detailed geometry`);
-  }
-  const bench = compileInteriorProp(
-    { id: 'wp', kind: 'bench', at: [2, 1, 2], facing: 'south' },
-    RUSTIC,
-    99,
-  );
-  assert.ok(
-    bench.boxes.some((b) => Math.abs(b.rotation_y_deg ?? 0) > 0.1),
-    'casual floor prop receives organic micro-jitter',
-  );
-
+  const { mount, cubes } = furnitureFixture('oak_bench', 'south', 90);
+  assert.equal(mount.rotation_y_deg, 90);
+  assert.deepEqual(cubes.map((c) => c.name.split('.').at(-1)).sort(), [
+    'east',
+    'front',
+    'rear',
+    'west',
+  ]);
   const story = {
     id: 'st0',
     kind: 'tavern_meal' as const,
@@ -296,7 +286,7 @@ const testCraftPropsVignettesAndActivities = (): void => {
       },
       {
         id: 'tb',
-        kind: 'dining_set',
+        ...socketModel('std.station', 2, 1),
         at: [2, 1, 4],
         size: [2, 1],
         facing: 'south',

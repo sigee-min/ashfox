@@ -8,7 +8,7 @@ import { snapshotOf } from '../support/interior';
 
 import { compileFurnishedRoom } from '../support/camera';
 const testCirculationSpineAndSubzoneOrder = (): void => {
-  const src = `ashfox 1 structure circ_room { import "std/asset/furniture/pendant" as hanging; import "std/asset/furniture/storage" as storage;
+  const src = `ashfox 1 structure circ_room { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables; import "std/asset/furniture/pendant" as hanging; import "std/asset/furniture/storage" as storage;
     size = (15b, 12b, 15b);
     palette {
       oak = "minecraft:oak_planks";
@@ -25,7 +25,7 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
           dna { arch = rustic; organic = 0; }
           architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
           place cupboard {asset=storage.Cabinet; against=wall; facing=east;} place goods {asset=storage.Shelving; against=wall; facing=east;}
-          dining_set feast { on = south; size = (2, 1); seats = 2; } story tavern_meal { on = feast; }
+          place feast {asset=tables.SpruceDiningTable;} place seat_0 {asset=seats.OakChair;} place seat_1 {asset=seats.OakChair;} story tavern_meal { on = feast; }
           place room_lamp { asset = hanging; }
         }
       }

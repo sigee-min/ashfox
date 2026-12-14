@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -22,7 +23,7 @@ const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 
 const RUSTIC_DOORS_SRC = `ashfox 1
-structure rustic_doors {
+structure rustic_doors { import "std/asset/furniture/seating" as seats; import "std/asset/furniture/tables" as tables;
   density = 2;
   seed = 42;
   size = (13b, 10b, 13b);
@@ -53,7 +54,7 @@ structure rustic_doors {
       interior {
         dna { arch = rustic; mood = warm_hearth; organic = 0.5; }
         alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
-        dining_set hero_table { size = (3, 1); seats = 2; }
+        place hero_table {asset=tables.SpruceDiningTable;} place seat_0 {asset=seats.OakChair;} place seat_1 {asset=seats.OakChair;}
 
       }
     }
@@ -116,7 +117,7 @@ const compileSource = (file: string, source: string) => {
 };
 
 // 1. Every generated interior anchor maps to a registered anchor-compatible std schema.
-const rustic = compileSource('rustic_doors.ashfox', RUSTIC_DOORS_SRC);
+const rustic = compileFurnishedRoom('rustic_doors', RUSTIC_DOORS_SRC);
 assert.ok(rustic.hooks && rustic.hooks.anchors.length > 0);
 for (const anchor of rustic.hooks.anchors) {
   const schema = getStdSchema(anchor.schema);

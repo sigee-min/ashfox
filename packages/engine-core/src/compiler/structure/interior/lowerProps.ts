@@ -13,11 +13,10 @@ import {
   type InteriorDraperySpec,
   type InteriorDraperyTarget,
   type InteriorOpeningSpan,
-  type InteriorPropKind,
   type InteriorPropSpec,
   type LoweredInteriorProp,
 } from './contract';
-import { DEFAULT_PROP_SIZE, resolveAnchor, type ZoneFootprint } from './zoneRect';
+import { resolveAnchor, type ZoneFootprint } from './zoneRect';
 
 /** Implicit facing for an anchored prop or interior group. */
 export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
@@ -57,7 +56,7 @@ const anchorPos = (
 
 /** Resolves authored or kind-default XZ dimensions for an interior prop AST. */
 export const resolvePropSize = (ast: InteriorPropAst): IntVec2 =>
-  ast.size ?? (ast.length ? [ast.length, 1] : (DEFAULT_PROP_SIZE[ast.kind] ?? [1, 1]));
+  ast.size ?? (ast.length ? [ast.length, 1] : [1, 1]);
 
 const facingSize = (size: IntVec2, facing: CardinalFacing): IntVec2 =>
   facing === 'east' || facing === 'west' ? [size[1], size[0]] : size;
@@ -79,7 +78,7 @@ export const convertPropAst = (
   return {
     id: ast.id,
     origin: ast,
-    ...(ast.kind === 'place' ? {} : { kind: ast.kind as InteriorPropKind }),
+
     at: ast.at ?? anchorPos(room, on, facingSize(size, facing), yB, zone),
     size,
     facing,
@@ -89,11 +88,8 @@ export const convertPropAst = (
     ...optFields<InteriorPropSpec>([
       ['zone_id', zoneId],
       ['group_id', groupId],
-      ['style_override', ast.style_override],
-      ['seat_count', ast.seat_count],
-      ['auto_join', ast.auto_join],
       ['rotation_deg', ast.rotation_deg],
-      ['organic_jitter', ast.organic_jitter],
+
       ['query', ast.query],
       ['scatter', ast.scatter],
       ['model', ast.model],

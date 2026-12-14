@@ -30,14 +30,11 @@ import {
   type InteriorVolumeAst,
 } from './interiorDef';
 import {
-  PROP_KINDS,
-  readPropFields,
   parsePlace,
   asAnchor,
   asAnchorList,
   asNumVec3,
   nextId,
-  parsePropFromParts,
   splitInteriorBlock,
 } from './interiorProps';
 const fields = {
@@ -154,18 +151,10 @@ const parseSubItem = (
   if (kind === 'story') return { item: 'story', spec: parseStory(stmt, file, seq) };
   if (kind === 'place' && stmt.kind === 'named-block')
     return { item: 'prop', spec: parsePlace(stmt, file, seq) };
-  if (PROP_KINDS.has(kind)) {
-    const attrs = stmt.kind === 'named-block' ? readPropFields(stmt, file) : {};
-    if (stmt.kind === 'bare' && stmt.items.length > 0)
-      failAst(file, stmt.span, `${kind} { ... } or ${kind};`, kind);
-    const name = stmt.kind === 'named-block' ? stmt.name : null;
-    return { item: 'prop', spec: parsePropFromParts(kind, name, attrs, file, stmt.span, seq) };
-  }
   return failAst(file, stmt.span, 'interior prop, alcove, or story', kind, [
     'alcove',
     'story',
     'place',
-    ...PROP_KINDS,
   ]);
 };
 
