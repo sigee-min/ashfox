@@ -23,7 +23,7 @@
 	v_view_t = normalize((VIEW_MATRIX * vec4(voxel_t, 0.0)).xyz);
 	v_view_b = normalize((VIEW_MATRIX * vec4(voxel_b, 0.0)).xyz);
 
-	// Intersect adjacent camera rays with the voxel face. On a planar face
+	// Intersect adjacent camera rays with the voxel face. For a flat face
 	// ray / dot(ray, n) is affine, so only perspective depth varies per pixel.
 	vec3 n_view = mat3(VIEW_MATRIX) * wn;
 	vec3 ray = PROJECTION_MATRIX[3].w == 0.0 ? mat3(VIEW_MATRIX) * cam_vec : vec3(0.0,0.0,1.0);
