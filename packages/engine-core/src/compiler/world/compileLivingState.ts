@@ -1,3 +1,4 @@
+import type { WorldClimate } from '../../project/world/contract';
 import type { WorldCompileInputs } from './compileCatalogs';
 import type {
   WorldProduct,
@@ -34,6 +35,7 @@ interface WorldLivingLayout extends Pick<WorldProduct, 'fixtures'> {
 }
 
 interface WorldLivingPlayLayer {
+  readonly presentClimates: ReadonlySet<WorldClimate>;
   readonly heightfield: WorldWalkContext['heightfield'];
 }
 
@@ -41,7 +43,7 @@ interface WorldLivingPlayLayer {
 export const compileWorldLivingState = (
   { look, ambient, ambience }: Pick<WorldCompileInputs, 'look' | 'ambient' | 'ambience'>,
   { fixtures, settlements, boulevards, feat, civil, scatters, hydro }: WorldLivingLayout,
-  { heightfield }: WorldLivingPlayLayer,
+  { heightfield, presentClimates }: WorldLivingPlayLayer,
   structures: Readonly<Record<string, WorldStructureRef>> | undefined,
 ): ReturnType<typeof compileLivingWorldState> =>
   compileLivingWorldState(
@@ -59,6 +61,7 @@ export const compileWorldLivingState = (
     feat.landmarks,
     scatters,
     {
+      presentClimates,
       rivers: hydro.rivers,
       waterfalls: feat.waterfalls,
       shoreMasks: hydro,

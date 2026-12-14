@@ -17,6 +17,10 @@ import {
 } from '../../../../packages/library/sdk/spec/ambient';
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
+import { compileBiomesAndSplatmap } from '../../src/compiler/world/biome';
+import { compileLivingWorldState } from '../../src/compiler/world/worldState';
+import { WORLD_CLIMATES } from '../../src/project/world/contract';
+import { testWorldAmbience, testWorldAmbient } from '../support/look';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
 import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
@@ -154,13 +158,7 @@ const testWorldManifestClosedSchema = (): void => {
     chunks: [{ cx: 0, cz: 0 }],
     worldState: { defaultStage: 'noon', timeStages: [], life },
   });
-  const { ambient } = resolveWorldAmbient('wire.ashfox', (p) =>
-    p === INDEX_PATH
-      ? INDEX_SOURCE
-      : p === virtualLibraryLogicalPath(ambientSpec)
-        ? STD_AMBIENT_SOURCE
-        : undefined,
-  );
+  const ambient = testWorldAmbient('wire.ashfox');
   const validEmitters = [
     {
       preset: 'chimney_smoke' as const,
@@ -347,6 +345,40 @@ const testWorldManifestClosedSchema = (): void => {
 };
 
 type World = ReturnType<typeof compileShowcaseWorld>;
+const testClimatePresence = (world: World) => {
+  const flat = new Float32Array(4);
+  const climates = new Uint8Array(4).fill(WORLD_CLIMATES.indexOf('volcanic'));
+  const heightfield = {
+    ...world.heightfield,
+    climates: new Proxy(world.heightfield.climates, {
+      get() {
+        throw new Error('ambient selection reread the climate grid');
+      },
+    }),
+  };
+  const shoreMasks = { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() };
+  const features = { rivers: [], waterfalls: [], shoreMasks, boulevards: [] };
+  const presets = () => {
+    const bio = compileBiomesAndSplatmap(flat, flat, flat, climates, flat, flat, flat, 2, 1, 0);
+    const { worldState } = compileLivingWorldState(
+      world.look,
+      testWorldAmbient('probe.ashfox'),
+      testWorldAmbience('probe.ashfox'),
+      { fixtures: world.fixtures, heightfield, settlements: [], bridges: [] },
+      [],
+      [],
+      [],
+      { presentClimates: bio.presentClimates, ...features },
+    );
+    return worldState.weatherPresets.map((row) => row.preset);
+  };
+  assert.deepEqual(presets(), ['clear', 'ashfall']);
+  climates[3] = WORLD_CLIMATES.indexOf('tropical');
+  assert.deepEqual(presets(), ['clear', 'rain', 'ashfall']);
+  climates.reverse();
+  assert.deepEqual(presets(), ['clear', 'rain', 'ashfall']);
+};
+
 const assertAmbient = (w: World) => {
   const id = w.id;
   const life = w.worldState.life;
@@ -444,7 +476,9 @@ const testShowcaseWorldsAmbient = () => {
     const manifest = buildWorldManifestJson(world, [], false, []);
     assert.equal(manifest, buildWorldManifestJson(compileShowcaseWorld(id), [], false, []), id);
   }
-  const town = assertAmbient(district());
+  const plaza = district();
+  testClimatePresence(plaza);
+  const town = assertAmbient(plaza);
   assert.ok((town.chimney_smoke ?? 0) >= 8);
   assert.ok((town.sun_dust ?? 0) > 0);
   assert.ok((town.fountain_mist ?? 0) > 0 && (town.splash ?? 0) > 0);

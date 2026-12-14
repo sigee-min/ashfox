@@ -11,6 +11,7 @@ export const climateAt = (idx: number): WorldClimate => {
 };
 
 interface BiomeSplatResult {
+  readonly presentClimates: ReadonlySet<WorldClimate>;
   readonly normals: Float32Array;
   readonly biomes: Uint8Array;
   readonly splatmap: Uint8Array;
@@ -180,6 +181,7 @@ export const compileBiomesAndSplatmap = (
   const normals = computeHeightNormals(heights, gridSize, cellSize);
   const biomes = new Uint8Array(count);
   const splatmap = new Uint8Array(count * 4);
+  const presentClimates = new Set<WorldClimate>();
   let heightMin = Infinity;
   let heightMax = -Infinity;
 
@@ -193,6 +195,7 @@ export const compileBiomesAndSplatmap = (
     const sedVal = sediment[idx]!;
     const soilDepth = computeSoilDepth(slope, erosionField[idx]!, sedVal, h - seaLevel);
     const climate = climateAt(climates[idx]!);
+    presentClimates.add(climate);
     const biomeIdx = classifyCellBiome(
       h,
       seaLevel,
@@ -209,5 +212,5 @@ export const compileBiomesAndSplatmap = (
     writeSplatWeights(splatmap, idx * 4, biomeIdx, soilDepth);
   }
 
-  return { normals, biomes, splatmap, heightMin, heightMax };
+  return { normals, biomes, splatmap, heightMin, heightMax, presentClimates };
 };

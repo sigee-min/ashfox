@@ -175,7 +175,7 @@ const compileWorldPlayLayer = (
     zones,
     civilBlocks,
   );
-  return { heightfield, zones, navGraph };
+  return { heightfield, zones, navGraph, presentClimates: bio.presentClimates };
 };
 
 const createVillageEnv = (

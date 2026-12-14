@@ -398,6 +398,7 @@ ${VILLAGE_TREE_IMPORTS}
       rivers: [],
       waterfalls: [],
       shoreMasks: { lakeMask: new Uint8Array(), oceanMask: new Uint8Array() },
+      presentClimates: new Set(['temperate']),
       boulevards: [],
     },
   );

@@ -2,11 +2,12 @@ import { worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { round2 } from '@ashfox/internal-contracts';
 import type { WorldAmbienceWire } from '../../../../../packages/library/sdk/spec/ambience';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
+import type { WorldClimate } from '../../project/world/contract';
 import { collectStructureLights } from '../structure/mesh/lighting';
 import { describeBlockState } from '../structure/tiles/blocks';
 import type { ResolvedWorldAmbience } from './ambienceDesign';
 import type { ResolvedWorldAmbient } from './ambientDesign';
-import { climateAt } from './biome';
+
 import { deriveTimeStages } from './atmoLook';
 import type {
   WorldCompiledCave,
@@ -196,13 +197,10 @@ export const collectStructureLighting = (
   return { buildingsBySettlement, interiorLights, sunlitRooms };
 };
 
-const presentClimates = (climates: Uint8Array): ReadonlySet<string> => {
-  const seen = new Set<string>();
-  for (const idx of new Set(climates)) seen.add(climateAt(idx));
-  return seen;
-};
-
-const weatherPresetsForClimates = (present: ReadonlySet<string>, ambient: ResolvedWorldAmbient) =>
+const weatherPresetsForClimates = (
+  present: ReadonlySet<WorldClimate>,
+  ambient: ResolvedWorldAmbient,
+) =>
   Object.values(WORLD_WEATHER_PRESETS)
     .filter((preset) => preset.climates.some((climate) => present.has(climate)))
     .map((w) => ({
@@ -211,6 +209,7 @@ const weatherPresetsForClimates = (present: ReadonlySet<string>, ambient: Resolv
     }));
 
 interface WorldAmbienceFeatures {
+  readonly presentClimates: ReadonlySet<WorldClimate>;
   readonly rivers: readonly WorldRiver[];
   readonly waterfalls: readonly WorldWaterfall[];
   readonly shoreMasks: ShoreMasks;
@@ -240,8 +239,7 @@ export const compileLivingWorldState = (
   structures?: Readonly<Record<string, WorldStructureRef>>,
 ): LivingWorldResult => {
   const { settlements, heightfield } = walk;
-  const present = presentClimates(heightfield.climates);
-  const weatherPresets = weatherPresetsForClimates(present, ambient);
+  const weatherPresets = weatherPresetsForClimates(features.presentClimates, ambient);
   const { buildingsBySettlement, interiorLights, sunlitRooms } = collectStructureLighting(
     settlements,
     structures,
