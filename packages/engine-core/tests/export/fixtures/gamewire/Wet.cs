@@ -377,6 +377,7 @@ void VerifyGltfActor(AshfoxAssetActor actor, Material original, float wetness, f
 var builtinArmor = VerifyActor(armorA, armorOriginal, .8f, 0);
 var urp = new UniversalRenderPipelineAsset();
 GraphicsSettings.currentRenderPipeline = urp;
+Points.Verify();
 runtime.Update(0f);
 var wetUrp = VerifyActor(actorA, actorOriginal, .8f, 0);
 var armorUrp = VerifyActor(armorA, armorOriginal, .8f, 0);

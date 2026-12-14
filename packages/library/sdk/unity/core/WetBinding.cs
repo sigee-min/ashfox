@@ -108,6 +108,7 @@
     internal sealed class AshfoxOwnedVariants<T>
     {
         private readonly HashSet<T> allocated = new HashSet<T>();
+        internal bool Contains(T resource) => allocated.Contains(resource);
         internal T Track(T resource) { allocated.Add(resource); return resource; }
         internal void Release(Action<T> destroy)
         {

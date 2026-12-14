@@ -149,6 +149,7 @@ namespace Ashfox.Runtime
                 _wetMatMap[key] = owned;
                 _wetSources[owned] = source;
                 _ownedWetMats.Add(owned);
+                World.TrackReceiver(owned);
             }
             owned.SetFloat("_AshfoxEntitySkyExposure", exposure);
             owned.SetFloat("_AshfoxEntitySurfaceWetness", World.GetWetness().surfaceWetness);

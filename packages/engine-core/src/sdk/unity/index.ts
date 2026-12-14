@@ -50,9 +50,15 @@ const actorShader = (major: SdkMajor<'unity'>, defines: string, lighting: string
   ).replaceAll('fixed4', 'half4');
   const uv = unitySection(source, 'actor-uv', 'actor UV mapping');
   const sway = unitySection(source, 'sway', 'leaf displacement').replaceAll('v.texcoord1', 'v.uv1');
+  const projection = unitySection(
+    readSdkAdapterFile('unity', major, 'shaders/PointDepth.shader'),
+    'point-projection',
+    'point shadow projection',
+  );
   const urp = readSdkAdapterFile('unity', major, 'shaders/ActorLit.hlsl')
     .replace('// @ashfox:actor-input', shared + '\n' + uv)
     .replace('// @ashfox:sway', sway)
+    .replace('// @ashfox:point-projection', projection)
     .replace('// @ashfox:lighting', lighting);
   return source.replace('// @ashfox:urp-actor', urp).replace('        // @ashfox:tuning', defines);
 };

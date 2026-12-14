@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildSync } from 'esbuild';
 import { generateRuntimeSdk } from '../../../src';
+import { unityPointProbe } from './unitypoints';
 import { wetFixture } from './wetfixture';
 import type { ManifestCase } from '../gamecases';
 
@@ -197,6 +198,7 @@ const checkThreeWaterCompile = (dir: string): void => {
       scene.add(mesh);
       renderer.compile(scene, camera);
       renderer.render(scene, camera);
+      ${unityPointProbe()}
       marker.textContent = 'ASHFOX_WATER_SHADER_OK';
       mesh.material.dispose(); geometry.dispose(); renderer.dispose();
     } catch (error) { marker.textContent = String(error); }
@@ -281,7 +283,8 @@ export const checkNativeWetBinding = (): void => {
       for (const file of generateRuntimeSdk('unity'))
         if (file.fileName.endsWith('.cs') || file.fileName.endsWith('.shader'))
           fs.writeFileSync(path.join(dir, file.fileName), file.content);
-      fs.copyFileSync(path.join(fixtureDir, 'UnityStubs.cs'), path.join(dir, 'UnityStubs.cs'));
+      for (const name of ['UnityStubs.cs', 'Points.cs'])
+        fs.copyFileSync(path.join(fixtureDir, name), path.join(dir, name));
       fs.writeFileSync(
         path.join(dir, 'Wet.csproj'),
         `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>${framework}</TargetFramework><RestoreSources></RestoreSources><NuGetAudit>false</NuGetAudit></PropertyGroup></Project>`,

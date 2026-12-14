@@ -374,7 +374,11 @@
                 c.Render();
             }
             var focusPos = cameraPosition ?? (Camera.main != null ? (Vector3?)Camera.main.transform.position : null);
-            if (focusPos.HasValue) for (int i = 0; i < _worlds.Count; i++) { _worlds[i].UpdateColliderRing(focusPos.Value); _worlds[i].UpdatePoints(focusPos.Value); }
+            foreach (var world in _worlds)
+            {
+                if (focusPos.HasValue) world.UpdateColliderRing(focusPos.Value);
+                world.UpdatePoints(focusPos);
+            }
             int cameraCount = Camera.allCamerasCount;
             if (_scatterCameras.Length < cameraCount) _scatterCameras = new Camera[cameraCount];
             if (cameraCount > 0) cameraCount = Camera.GetAllCameras(_scatterCameras);

@@ -335,7 +335,11 @@
         private void OnDestroy()
         {
             LifecycleState = "disposed";
-            for (int i = 0; i < _ownedWetMats.Count; i++) if (_ownedWetMats[i] != null) Destroy(_ownedWetMats[i]);
+            foreach (var material in _ownedWetMats)
+            {
+                World?.ForgetReceiver(material);
+                if (material != null) Destroy(material);
+            }
             _ownedWetMats.Clear();
             _wetMatMap.Clear();
             _wetSources.Clear();

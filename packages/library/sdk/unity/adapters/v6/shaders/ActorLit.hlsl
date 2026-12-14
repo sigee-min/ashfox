@@ -150,4 +150,31 @@
             half4 ShadowFragment(Pixel i) : SV_Target { UNITY_SETUP_INSTANCE_ID(i); return Base(i); }
             ENDHLSL
         }
+        Pass
+        {
+            Name "AshfoxPointDepth"
+            Tags { "LightMode"="AshfoxPointDepth" }
+            ZWrite Off ZTest Always
+            Blend One One
+            BlendOp Min
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex PointVertex
+            #pragma fragment PointFragment
+            #pragma multi_compile_instancing
+            // @ashfox:point-projection
+            Pixel PointVertex(Vertex v)
+            {
+                Pixel o = LitVertex(v);
+                o.pos = AshfoxProjectFace(AshfoxDelta(o.worldPos));
+                return o;
+            }
+            float PointFragment(Pixel i) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(i);
+                Base(i);
+                return AshfoxDepth(AshfoxDelta(i.worldPos));
+            }
+            ENDHLSL
+        }
     }

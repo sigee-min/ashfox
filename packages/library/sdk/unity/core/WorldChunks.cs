@@ -233,6 +233,12 @@
                                 variant.SetFloat("_AshfoxHasSkyExposure", 1f);
                                 return variant;
                             }, _ownedChunkMaterials);
+                        if (ReceivesPoints(target))
+                        {
+                            if (target == m && !_ownedChunkMaterials.Contains(m))
+                                target = _ownedChunkMaterials.Track(new Material(m) { name = m.name, enableInstancing = true });
+                            TrackReceiver(target);
+                        }
                         if (target != m) { mats[i] = target; matsChanged = true; }
                         else if (!target.enableInstancing) target.enableInstancing = true;
                         _sharedChunkMaterials[key] = target;
@@ -302,6 +308,7 @@
                         if (dst.HasProperty("_AshfoxHasSkyExposure")) dst.SetFloat("_AshfoxHasSkyExposure", hasSkyExp ? 1f : 0f);
                         _sharedChunkMaterials[floraKey] = dst;
                         _ownedChunkMaterials.Track(dst);
+                        TrackReceiver(dst);
                     }
                     r.sharedMaterial = dst;
                 }
