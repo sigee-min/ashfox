@@ -54,7 +54,7 @@ const compile = (
 model main {
   rig contract R {
     joint root { parent = none; role = root; channels = rotation; }
-    joint side { parent = root; role = body; channels = rotation; }
+    joint side { parent = root; role=chest; channels = rotation; }
   }
   skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }

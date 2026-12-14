@@ -287,11 +287,11 @@ const basePlateAndChalkyMetal = compileModel(`ashfox 1
 model main {
   rig contract R {
     joint root { parent = none; role = root; channels = rotation; }
-    joint pelvis { parent = root; role = body; channels = rotation; }
-    joint chest { parent = pelvis; role = body; channels = rotation; }
+    joint pelvis { parent = root; role=chest; channels = rotation; }
+    joint chest { parent = pelvis; role=chest; channels = rotation; }
     joint head { parent = chest; role = head; channels = rotation; }
-    joint leg_l { parent = pelvis; role = leg; channels = rotation; }
-    joint leg_r { parent = pelvis; role = leg; channels = rotation; }
+    joint leg_l { parent = pelvis; role=upper_limb;limb=leg;side=left; channels = rotation; }
+    joint leg_r { parent = pelvis; role=upper_limb;limb=leg;side=right; channels = rotation; }
   }
   skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }

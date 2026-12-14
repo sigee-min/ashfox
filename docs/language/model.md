@@ -282,6 +282,20 @@ A motion can only use channels allowed by its joint. `parent` and
 use signed orthogonal axes, and each skeleton bind supplies its rest `parent_origin`
 and any non-identity frame explicitly.
 
+Declare what each joint does with `role`. Use `role = hips;` for the pelvis and
+`upper_limb`, `lower_limb` or `end_limb` for limb segments. Set `limb` to `arm`,
+`leg`, `wing` or `tentacle` and supply `side = left;` or `side = right;`. For
+four-legged rigs, distinguish the two pairs with `pair = front;` or `pair = back;`.
+On the root, `locomotion = biped;` enables proportion retargeting and
+`locomotion = quadruped;` enables quadruped gait checks. A held joint uses
+`role = prop; attachment = held;`.
+
+Give a socket contract `role = grip;` or `role = armor;`. Armour metadata
+names a slot declared by the host rig. For a standalone item, place a
+`WeaponGripAnchor` from `std/core/hook/combat` at the main grip. Its nonzero
+`normal` points along local +Z, opposite the forward direction. Mark the solid
+that must touch the grip with `grip_contact = true;`.
+
 A skeleton bind uses **`parent_origin`**, measured in the parent joint's frame.
 A root uses the model frame. If an unrotated torso is at `y = 13u` and its
 shoulder should be at model `y = 19.5u`, bind the shoulder with

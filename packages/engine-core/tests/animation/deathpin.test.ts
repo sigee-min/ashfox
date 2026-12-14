@@ -1,3 +1,4 @@
+import { auditModel } from '../../src/audit/model/evaluate';
 import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import { decimateQuatSamples, decimateVec3Samples } from '../../src/animation/bake';
@@ -31,7 +32,13 @@ const IDENTITY_XFORM = {
   scale: [1, 1, 1] as Vec3,
 };
 
-const makeBone = (id: string, parentId: string | null, pivot: Vec3): BoneNode => ({
+const makeBone = (
+  id: string,
+  parentId: string | null,
+  pivot: Vec3,
+  binding: Partial<BoneNode>,
+): BoneNode => ({
+  ...binding,
   id: id as EntityId,
   name: id,
   kind: 'bone',
@@ -71,11 +78,15 @@ const sampleQuatCh = (ch: TransformChannel | undefined, t: number): Quat =>
   ch ? (sampleComposedQuaternionChannel(ch, t, [0, 0, 0]) ?? IDENTITY_QUAT) : IDENTITY_QUAT;
 
 const verifyPinnedDeath = (pelvisHeightU: number, dropU: number, label: string): void => {
-  const root = makeBone('root', null, [0, 0, 0]);
-  const pelvis = makeBone('pelvis', 'root', [0, pelvisHeightU, 0]);
-  const leftLeg = makeBone('left_leg', 'pelvis', [0, pelvisHeightU, 0]);
+  const root = makeBone('root', null, [0, 0, 0], { role: 'root' });
+  const pelvis = makeBone('opal', 'root', [0, pelvisHeightU, 0], { role: 'hips' });
+  const leftLeg = makeBone('left_leg', 'opal', [0, pelvisHeightU, 0], {
+    role: 'upper_limb',
+    limb: 'leg',
+    side: 'left',
+  });
   // Torso flank centered on pelvis + articulated leg reaching down to y = 0 at rest pose
-  const torso = makePlane('torso', 'pelvis', [6, 4], [0, 0, 0], [-3, pelvisHeightU - 2, 0]);
+  const torso = makePlane('torso', 'opal', [6, 4], [0, 0, 0], [-3, pelvisHeightU - 2, 0]);
   const foot = makePlane('foot', 'left_leg', [1, 2], [0, 0, 0], [-0.5, 0, 0]);
   const clip: AnimationClip = {
     id: `death_${label}` as ClipId,
@@ -201,10 +212,14 @@ verifyPinnedDeath(12.0, -12.0, 'sunk_biped');
 
 // Stage 1 core grounding + Stage 2 limb sprawl: downward arm must not prop pelvis in the air or penetrate floor.
 {
-  const root = makeBone('root', null, [0, 0, 0]);
-  const pelvis = makeBone('pelvis', 'root', [0, 12, 0]);
-  const chest = makeBone('chest', 'pelvis', [0, 16, 0]);
-  const leftArm = makeBone('left_arm', 'chest', [-4, 16, 0]);
+  const root = makeBone('root', null, [0, 0, 0], { role: 'root' });
+  const pelvis = makeBone('pelvis', 'root', [0, 12, 0], { role: 'hips' });
+  const chest = makeBone('chest', 'pelvis', [0, 16, 0], { role: 'chest' });
+  const leftArm = makeBone('left_arm', 'chest', [-4, 16, 0], {
+    role: 'upper_limb',
+    limb: 'arm',
+    side: 'left',
+  });
   const torso = makePlane('chest_box', 'chest', [6, 6], [0, 16, 0]);
   const armGeom = makePlane('arm_box', 'left_arm', [1, 8], [-4, 12, 0]);
   const clip: AnimationClip = {
@@ -288,6 +303,7 @@ assert.equal(slerpQuat(IDENTITY_QUAT, IDENTITY_QUAT, 0.5)[3], 1);
 
 // Plane basis skips transform.rotation during rest-world skin bound extraction.
 const pelvisBone: BoneNode = {
+  role: 'hips',
   id: 'pelvis' as EntityId,
   name: 'pelvis',
   kind: 'bone',
@@ -344,7 +360,8 @@ assert.ok(
 
 // Exercise actual held collapse clips on standard bipeds and quadrupeds.
 {
-  for (const { model } of compileActors()) {
+  for (const product of compileActors()) {
+    const model = auditModel(product);
     const name = model.name;
     assert.ok(
       Object.values(model.animations).some((c) => isDeathCollapseClip(c.name, c.loop)),
@@ -383,7 +400,7 @@ assert.ok(
     const joints = bones.map((b) => ({
       id: b.id,
       parentId: b.parentId,
-      role: 'body' as const,
+      role: 'chest' as const,
       channels: ['position' as const, 'rotation' as const, 'scale' as const],
       restPosition: b.transform.pivot,
       restRotation: quatFromEulerXyzDeg(b.transform.rotation),

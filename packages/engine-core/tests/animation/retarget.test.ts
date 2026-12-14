@@ -1,3 +1,4 @@
+import { auditModel } from '../../src/audit/model/evaluate';
 import { eyePalette, wideEyeStamp, eyeFace } from '../support/eyes';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -121,7 +122,7 @@ model hero {
   assert.equal(res.ok, true, res.ok ? '' : res.diagnostics.map((d) => d.message).join('\n'));
   const prod = res.products.find((p) => p.kind === 'model');
   assert.ok(prod && prod.kind === 'model');
-  return prod.model;
+  return auditModel(prod);
 };
 
 const syntheticClip: AnimationClip = {
@@ -168,18 +169,45 @@ const bonesOf = (model: CompiledModel): readonly BoneNode[] =>
 const stdBones = bonesOf(compileSkeletonModel('BipedSkeleton'));
 const dwarfBones = bonesOf(compileSkeletonModel('DwarfBipedSkeleton'));
 const warlordBones = bonesOf(compileSkeletonModel('WarlordBipedSkeleton'));
-const semMap = new Map(stdBones.map((b) => [b.name, b.id]));
 
 // Compiled bones store accumulated bind origins in transform.pivot while transform.position === [0,0,0].
 assert.deepEqual(stdBones.find((b) => b.name === 'pelvis')?.transform.position, [0, 0, 0]);
 assert.equal(
-  retargetHumanoidClip(syntheticClip, stdBones, semMap, 'BipedRig'),
+  retargetHumanoidClip(syntheticClip, stdBones),
   syntheticClip,
   'BipedSkeleton must yield 1.0 proportion ratios and identity retargeting',
 );
 
-const dwarfRetargeted = retargetHumanoidClip(syntheticClip, dwarfBones, semMap, 'BipedRig');
+const dwarfRetargeted = retargetHumanoidClip(syntheticClip, dwarfBones);
 assert.notEqual(dwarfRetargeted, syntheticClip);
+assert.throws(
+  () =>
+    retargetHumanoidClip(
+      syntheticClip,
+      dwarfBones.filter((b) => b.role !== 'hips'),
+    ),
+  /hips role/,
+);
+const rename = (id: string) => ('opal_' + id) as BoneNode['id'];
+const renamed = retargetHumanoidClip(
+  {
+    ...syntheticClip,
+    channels: Object.fromEntries(
+      Object.entries(syntheticClip.channels).map(([key, ch]) => [
+        key,
+        { ...ch, targetNodeId: rename(ch.targetNodeId) },
+      ]),
+    ),
+  },
+  dwarfBones.map((b) => ({
+    ...b,
+    id: rename(b.id),
+    name: rename(b.id),
+    parentId: b.parentId && rename(b.parentId),
+  })),
+);
+for (const ch of Object.values(dwarfRetargeted.channels))
+  assert.deepEqual(renamed.channels[ch.id]!.keys, ch.keys);
 const dwarfPelvis = dwarfRetargeted.channels.pelvis_pos!.keys[0]!.value;
 // Dwarf pelvis=7u/12u -> 0.583333; leg=(3.5+2.2)/10.5 -> 0.542857.
 assert.ok(
@@ -197,7 +225,7 @@ assert.ok(
   `Expected wide dwarf shoulder adduction >10deg, got ${dwarfArm[2]}`,
 );
 
-const warlordRetargeted = retargetHumanoidClip(syntheticClip, warlordBones, semMap, 'BipedRig');
+const warlordRetargeted = retargetHumanoidClip(syntheticClip, warlordBones);
 const warlordPelvis = warlordRetargeted.channels.pelvis_pos!.keys[0]!.value;
 const warlordArm = warlordRetargeted.channels.left_arm_rot!.keys[0]!.value;
 assert.ok(

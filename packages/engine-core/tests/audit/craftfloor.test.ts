@@ -89,8 +89,8 @@ interface GriffinOptions {
 const anatomySource = (o: GriffinOptions): string => {
   const hindRig = o.omitHindLegs
     ? ''
-    : `joint hindleg_l { parent = torso; role = leg; channels = rotation; }
-       joint hindleg_r { parent = torso; role = leg; channels = rotation; }`;
+    : `joint hindleg_l { parent = torso; role=upper_limb;limb=leg;side=left; channels = rotation; }
+       joint hindleg_r { parent = torso; role=upper_limb;limb=leg;side=right; channels = rotation; }`;
   const hindBinds = o.omitHindLegs
     ? ''
     : `bind hindleg_l { parent_origin = (-3u, -4u, 4u); }
@@ -99,14 +99,14 @@ const anatomySource = (o: GriffinOptions): string => {
 module anatomy {
   export rig contract R {
     joint root { parent = none; role = root; channels = (rotation, scale); }
-    joint torso { parent = root; role = body; channels = (position, rotation); }
+    joint torso { parent = root; role=chest; channels = (position, rotation); }
     joint head { parent = torso; role = head; channels = rotation; }
-    joint left_wing { parent = torso; role = wing; channels = rotation; }
-    joint left_wing_tip { parent = left_wing; role = wing; channels = rotation; }
-    joint right_wing { parent = torso; role = wing; channels = rotation; }
-    joint right_wing_tip { parent = right_wing; role = wing; channels = rotation; }
-    joint foreleg_l { parent = torso; role = leg; channels = rotation; }
-    joint foreleg_r { parent = torso; role = leg; channels = rotation; }
+    joint left_wing { parent = torso; role=wing;limb=wing;side=left; channels = rotation; }
+    joint left_wing_tip { parent = left_wing; role=wing;limb=wing;side=left; channels = rotation; }
+    joint right_wing { parent = torso; role=wing;limb=wing;side=right; channels = rotation; }
+    joint right_wing_tip { parent = right_wing; role=wing;limb=wing;side=right; channels = rotation; }
+    joint foreleg_l { parent = torso; role=upper_limb;limb=leg;side=left; channels = rotation; }
+    joint foreleg_r { parent = torso; role=upper_limb;limb=leg;side=right; channels = rotation; }
     ${hindRig}
     joint tail { parent = torso; role = tail; channels = rotation; }
   }

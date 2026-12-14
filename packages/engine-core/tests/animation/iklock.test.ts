@@ -197,7 +197,9 @@ const jointAt = (id: string, parentId: string | null, restPosition: Vec3): RigJo
   restPosition,
   restRotation: IDENTITY,
   restScale: [1, 1, 1],
-  role: 'leg',
+  role: 'upper_limb',
+  limb: 'leg',
+  side: 'none',
   channels: ['rotation'],
 });
 const fullWindow = [{ start: 0, end: 1 }];

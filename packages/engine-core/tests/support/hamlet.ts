@@ -57,7 +57,7 @@ module motion {
   export rig contract R {
     joint root { parent = none; role = root; channels = (rotation, position); }
     joint head { parent = root; role = head; channels = rotation; }
-    joint leg { parent = root; role = leg; channels = rotation; }
+    joint leg { parent = root; role=upper_limb;limb=leg;side=none; channels = rotation; }
   }
 ${clip('idle', 'head', 6)}
 ${clip('walk', 'leg', 35)}

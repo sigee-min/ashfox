@@ -1,3 +1,4 @@
+import { jointBinding } from '../../../model/joint';
 import { compareText } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import type { SourceSpan } from '../../../project/source/contract';
@@ -80,7 +81,7 @@ const addBone = (id: string, ctx: BoneBuildContext): AssetExactFrame | null => {
       semanticJoint: id,
       parentId: joint.parent,
       parentRestFrame: local,
-      role: joint.role,
+      ...jointBinding(joint),
       channels: joint.channels,
       mirror: joint.mirror,
       limits: joint.limits,
@@ -222,6 +223,7 @@ const collectRigSockets = (rig: NonNullable<TypedAssetHir['rigs'][string]>) =>
         freeze({
           id,
           contract: s.contract.name,
+          role: s.contract.socketRole,
           joint: s.joint,
           origin: freeze([
             exactUnit(s.frame.origin[0]),

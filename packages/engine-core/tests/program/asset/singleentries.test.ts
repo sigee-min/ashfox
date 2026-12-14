@@ -117,7 +117,7 @@ for (const body of [
   'connect body.socket -> tool.mount; variant alt { state = damaged; color = #123456; break_sound = "crack"; }',
   'component Frame { geometry { bone Root { cylinder leg { axis = z; radius = 2u; } } } }',
   rigBody(
-    'joint arm { channels = [position, rotation, scale]; role = wing; } socket grip: Tool { joint = arm; capacity = many; }',
+    'joint arm { channels = [position, rotation, scale]; role=wing;limb=wing;side=none; } socket grip: Tool { joint = arm; capacity = many; }',
   ),
   'surface contract Skin { chart a flat {} material = double; }',
   texture(

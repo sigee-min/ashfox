@@ -2,15 +2,15 @@ ashfox 1
 module winged{
 export rig contract WingedRig{
 joint root{parent=none;role=root;channels=(rotation,scale);}
-joint torso{parent=root;role=body;channels=(position,rotation);}
+joint torso{parent=root;role=chest;channels=(position,rotation);}
 joint head{parent=torso;role=head;channels=rotation;}
-joint left_wing{parent=torso;role=wing;channels=rotation;}
-joint left_wing_tip{parent=left_wing;role=wing;channels=rotation;}
-joint right_wing{parent=torso;role=wing;channels=rotation;}
-joint right_wing_tip{parent=right_wing;role=wing;channels=rotation;}
+joint left_wing{parent=torso;role=wing;limb=wing;side=left;channels=rotation;}
+joint left_wing_tip{parent=left_wing;role=wing;limb=wing;side=left;channels=rotation;}
+joint right_wing{parent=torso;role=wing;limb=wing;side=right;channels=rotation;}
+joint right_wing_tip{parent=right_wing;role=wing;limb=wing;side=right;channels=rotation;}
 joint tail{parent=torso;role=tail;channels=rotation;}
-joint left_leg{parent=torso;role=leg;channels=rotation;}
-joint right_leg{parent=torso;role=leg;channels=rotation;}
+joint left_leg{parent=torso;role=upper_limb;limb=leg;side=left;channels=rotation;}
+joint right_leg{parent=torso;role=upper_limb;limb=leg;side=right;channels=rotation;}
 }
 export skeleton WingedSkeleton implements WingedRig{
 bind root{parent_origin=(0,0,0);}

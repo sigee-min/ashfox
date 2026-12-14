@@ -1,3 +1,4 @@
+import type { JointBinding } from '../model/joint';
 import { freeze } from '../immutable';
 import { add3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
@@ -39,31 +40,36 @@ const MID_BODY_ENVELOPE_MARGIN_U = 0.2;
 const DEATH_COLLAPSE_RE =
   /(?:^|[_-])(?:death|die|dying|collapse|fall_dead|topple|slump)(?:$|[_-])/i;
 
-const RIGID_PROP_RE =
-  /(?:^|[_/])(?:weapon|shield|pavise|bow|crossbow|staff|cape|cloak|banner|quiver|wing|mantle|saddle|paul|scabbard|sword|halberd|club|cleaver|mallet|mortar|bomb|arrow)(?:$|[_/])/i;
-
-const CORE_ATTACH_RE =
-  /(?:^|[_/])(?:helm|helmet|sallet|kettle|hood|hat|crown|gorget|harness|cuirass|breastplate|rider_head)(?:$|[_/])/i;
-
-const WEAPON_BONE_RE =
-  /(?:^|[_/])(?:weapon|shield_item|bow|crossbow|staff|sword|halberd|club|cleaver|mallet|mortar|bomb|arrow)(?:$|[_/])/i;
-
-const CORE_MASS_RE =
-  /(?:^|_)(?:pelvis|spine|chest|chest_core|neck|head|torso|belly|body|stem|cap|core|rider_pelvis|rider_chest|rider_head)$/i;
-
 /** True when a clip is a `hold_on_last_frame` death/collapse clip. */
 export const isDeathCollapseClip = (name: string, loop: string): boolean =>
   loop === 'hold_on_last_frame' && DEATH_COLLAPSE_RE.test(name);
 
-/** True when a bone belongs to the core anatomical mass (torso/pelvis/chest/neck/head + rigid armor/helm). */
-export const isCoreMassBone = (boneId: string): boolean =>
-  CORE_ATTACH_RE.test(boneId) ||
-  (!boneId.includes('/') && !RIGID_PROP_RE.test(boneId) && CORE_MASS_RE.test(boneId));
-
-/** True when a bone is part of the creature body support (excluding rigid held/worn props). */
-export const isBodySupportBone = (boneId: string): boolean => !RIGID_PROP_RE.test(boneId);
+export const deathPartition = (bones: readonly (JointBinding & { readonly id: string })[]) => {
+  const core = new Set<string>(),
+    gear = new Set<string>(),
+    held = new Set<string>();
+  for (const bone of bones) {
+    const { role, id } = bone;
+    if (role === 'prop' || role === 'wing') gear.add(id);
+    if (role === 'prop' && bone.attachment === 'held') held.add(id);
+    if (
+      role === 'head' ||
+      role === 'neck' ||
+      role === 'chest' ||
+      role === 'hips' ||
+      role === 'spine'
+    )
+      core.add(id);
+  }
+  return {
+    isCore: (id: string) => core.has(id),
+    isWeapon: (id: string) => held.has(id),
+    isGear: (id: string) => gear.has(id),
+  };
+};
 
 interface SkinBoundsPartition {
+  readonly roles: ReturnType<typeof deathPartition>;
   readonly all: readonly SkinBonePoints[];
   readonly body: readonly SkinBonePoints[];
   readonly core: readonly SkinBonePoints[];
@@ -71,12 +77,15 @@ interface SkinBoundsPartition {
 }
 
 /** Partition skin bounds into full rig, body support (non-gear), and core mass (torso/head). */
-const partitionSkinBounds = (skinBounds: readonly SkinBonePoints[]): SkinBoundsPartition => {
-  const bodyRaw = skinBounds.filter((b) => isBodySupportBone(b.boneId));
+const partitionSkinBounds = (
+  skinBounds: readonly SkinBonePoints[],
+  roles: ReturnType<typeof deathPartition>,
+): SkinBoundsPartition => {
+  const bodyRaw = skinBounds.filter((b) => !roles.isGear(b.boneId));
   const body = bodyRaw.length > 0 ? bodyRaw : skinBounds;
-  const coreRaw = skinBounds.filter((b) => isCoreMassBone(b.boneId));
+  const coreRaw = skinBounds.filter((b) => roles.isCore(b.boneId));
   const hasCreatureCore = coreRaw.length > 0;
-  return { all: skinBounds, body, core: hasCreatureCore ? coreRaw : body, hasCreatureCore };
+  return { roles, all: skinBounds, body, core: hasCreatureCore ? coreRaw : body, hasCreatureCore };
 };
 
 const collapseBlendWeight = (time: number, duration: number): number => {
@@ -270,12 +279,12 @@ const sampleStage1Rows = (
     };
   });
 
-const selectPinBone = (bones: readonly BoneNode[], clip: AnimationClip): BoneNode | undefined => {
-  const pelvis = bones.find((b) => b.name === 'pelvis' || b.id === 'pelvis');
-  if (pelvis) return pelvis;
-  const posCh = Object.values(clip.channels).find((c) => c.property === 'position');
-  const tracked = posCh ? bones.find((b) => b.id === posCh.targetNodeId) : undefined;
-  return tracked ?? bones.find((b) => b.parentId === null);
+const selectPinBone = (bones: readonly BoneNode[]): BoneNode => {
+  for (const role of ['hips', 'chest', 'root']) {
+    const joint = bones.find((b) => b.role === role);
+    if (joint) return joint;
+  }
+  throw new Error('Death clip requires a hips, chest or root role.');
 };
 
 const applyStage1PositionDeltas = (
@@ -312,8 +321,7 @@ const pinSingleDeathClip = (
   decimateVec3Fn: DecimateVec3Fn,
   decimateQuatFn: DecimateQuatFn,
 ): AnimationClip => {
-  const pinBone = selectPinBone(bones, clip);
-  if (!pinBone) return clip;
+  const pinBone = selectPinBone(bones);
   const boneMap = new Map(bones.map((b) => [b.id as string, b]));
   const chMap = indexClipChannels(clip);
   const posCh = chMap.get(`${pinBone.id}:position`);
@@ -321,7 +329,7 @@ const pinSingleDeathClip = (
   const frames = times.map((t) =>
     sampleClipFrame(bones, boneMap, chMap, t, collapseBlendWeight(t, clip.durationSeconds)),
   );
-  const hasPelvis = pinBone.name === 'pelvis' || pinBone.id === 'pelvis';
+  const hasPelvis = pinBone.role === 'hips';
   const deltas = computeStage1Deltas(
     sampleStage1Rows(parts, frames, posCh),
     clip.durationSeconds,
@@ -333,16 +341,7 @@ const pinSingleDeathClip = (
     ? applyStage1PositionDeltas(bones, boneMap, pinBone, posCh, frames, deltas)
     : [];
   const boundsByBone = new Map(parts.all.map((b) => [b.boneId, b.localPoints]));
-  const modifiedJoints = solveFloorSprawl(
-    bones,
-    boundsByBone,
-    {
-      isCore: isCoreMassBone,
-      isWeapon: (id) => WEAPON_BONE_RE.test(id),
-      isGear: (id) => RIGID_PROP_RE.test(id) && !CORE_ATTACH_RE.test(id),
-    },
-    frames,
-  );
+  const modifiedJoints = solveFloorSprawl(bones, boundsByBone, parts.roles, frames);
   if (!stage1Moved && modifiedJoints.size === 0) return clip;
   return assembleModifiedDeathClip({
     clip,
@@ -374,8 +373,8 @@ export const pinDeathAnimationsToGround = (
   const allBones = [...allBonesMap.values()];
   const skinBounds = collectSceneSkinBounds(allBones, geomNodes);
   if (skinBounds.length === 0) return animations;
-  const parts = partitionSkinBounds(skinBounds);
-  const boneMap = new Map(allBones.map((b) => [b.id as string, b]));
+  const parts = partitionSkinBounds(skinBounds, deathPartition(allBones));
+  const boneMap = allBonesMap;
   const restFrame = sampleClipFrame(allBones, boneMap, new Map(), 0, 0);
   const restMinBodyY = computeMinMeshY(parts.body, restFrame.world);
   const out: Record<string, AnimationClip> = {};

@@ -74,15 +74,15 @@ model creature {
   rig contract Rig {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint pelvis { parent = root; role = pelvis; channels = (position, rotation, scale); }
-    joint torso { parent = pelvis; role = body; channels = (rotation, scale); limits { pitch = -35deg..45deg; } }
+    joint pelvis { parent = root; role=hips;side=none; channels = (position, rotation, scale); }
+    joint torso { parent = pelvis; role=chest; channels = (rotation, scale); limits { pitch = -35deg..45deg; } }
     joint head { parent = torso; role = head; channels = rotation; }
-    joint thigh_l { parent = pelvis; role = leg; channels = rotation; mirror = thigh_r; }
-    joint shin_l { parent = thigh_l; role = leg; channels = rotation; mirror = shin_r; }
-    joint thigh_r { parent = pelvis; role = leg; channels = rotation; mirror = thigh_l; }
-    joint shin_r { parent = thigh_r; role = leg; channels = rotation; mirror = shin_l; }
-    joint foot_l { parent = shin_l; role = leg; channels = rotation; mirror = foot_r; }
-    joint foot_r { parent = shin_r; role = leg; channels = rotation; mirror = foot_l; }
+    joint thigh_l { parent = pelvis; role=upper_limb;limb=leg;side=left; channels = rotation; mirror = thigh_r; }
+    joint shin_l { parent = thigh_l; role=lower_limb;limb=leg;side=left; channels = rotation; mirror = shin_r; }
+    joint thigh_r { parent = pelvis; role=upper_limb;limb=leg;side=right; channels = rotation; mirror = thigh_l; }
+    joint shin_r { parent = thigh_r; role=lower_limb;limb=leg;side=right; channels = rotation; mirror = shin_l; }
+    joint foot_l { parent = shin_l; role=end_limb;limb=leg;side=left; channels = rotation; mirror = foot_r; }
+    joint foot_r { parent = shin_r; role=end_limb;limb=leg;side=right; channels = rotation; mirror = foot_l; }
     joint tail_1 { parent = pelvis; role = tail; channels = rotation; }
     joint tail_2 { parent = tail_1; role = tail; channels = rotation; }
 
@@ -233,8 +233,8 @@ model spinner {
     joint rotor { parent = root; role = prop; channels = rotation; }
     joint turbine { parent = root; role = prop; channels = rotation; }
     joint wheel { parent = root; role = prop; channels = rotation; }
-    joint spine { parent = root; role = body; channels = rotation; }
-    joint arm_tip { parent = spine; role = arm; channels = rotation; }
+    joint spine { parent = root; role=spine; channels = rotation; }
+    joint arm_tip { parent = spine; role=upper_limb;limb=arm;side=none; channels = rotation; }
     joint decor_a { parent = root; role = prop; channels = rotation; }
     joint decor_b { parent = root; role = prop; channels = rotation; }
     joint decor_c { parent = root; role = prop; channels = rotation; }

@@ -1,3 +1,4 @@
+import { jointBinding } from '../../../model/joint';
 import { indexExpressionSlots } from '../../../model/expression';
 import { declFailure } from '@ashfox/internal-contracts';
 import { canonicalJsonString } from '../../../canonicalJson';
@@ -111,19 +112,23 @@ const collectAuthoringTelemetry = (
   const rigSockets = (ir.rigSockets ?? []).map((s) => ({
     id: s.id,
     contract: s.contract,
+    role: s.role,
     jointId: s.joint,
     origin: s.origin,
     xAxis: s.xAxis,
     upAxis: s.upAxis,
     zAxis: s.zAxis,
   }));
-  const boneRoles = ir.bones
-    .filter((b): b is typeof b & { readonly role: string } => typeof b.role === 'string')
-    .map((b) => ({ boneId: b.id, semanticJoint: b.semanticJoint, role: b.role }));
+  const boneRoles = ir.bones.map((b) => ({
+    boneId: b.id,
+    semanticJoint: b.semanticJoint,
+    ...jointBinding(b),
+  }));
   return {
     textures: textureTelemetry,
     rigContract: ir.rig.name,
     sockets: ir.connections.map((c) => ({
+      role: c.role,
       boneId: c.targetBoneId,
       fromPort: c.fromPort,
       toPort: c.toPort,
@@ -166,7 +171,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
   );
   if (!expressions.ok) return failWith(expressions.diagnostics);
   const animations = pinDeathAnimationsToGround(
-    rig.bones,
+    rig.solverBones,
     geometry.nodes,
     rig.animations,
     decimateVec3Samples,

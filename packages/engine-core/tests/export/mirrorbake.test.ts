@@ -58,7 +58,7 @@ model main {
     ${M}
     socket mount: Grip { joint = hand; capacity = one; }
     joint root { parent = none; role = root; ${M} channels = rotation; mirror = none; }
-    joint hand { parent = root; role = weapon; ${M} channels = rotation; mirror = none; }
+    joint hand { parent = root; role=prop;attachment=held; ${M} channels = rotation; mirror = none; }
   }
   socket contract Grip {}
   skeleton S implements R {

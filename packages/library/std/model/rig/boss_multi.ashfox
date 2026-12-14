@@ -8,18 +8,18 @@ export socket contract BackPylonSocket{
 }
 export rig contract BossMultiRig{
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
-joint pelvis{parent=root;role=pelvis;channels=(position,rotation);}
-joint torso{parent=pelvis;role=body;channels=(rotation,scale);}
-joint chest_core{parent=torso;role=prop;channels=(rotation,scale);}
+joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
+joint torso{parent=pelvis;role=chest;channels=(rotation,scale);}
+joint chest_core{parent=torso;role=chest;channels=(rotation,scale);}
 joint head{parent=torso;role=head;channels=rotation;}
-joint arm_upper_l{parent=torso;role=arm;channels=rotation;mirror=arm_upper_r;}
-joint arm_lower_l{parent=arm_upper_l;role=arm;channels=rotation;mirror=arm_lower_r;}
-joint arm_upper_r{parent=torso;role=arm;channels=rotation;mirror=arm_upper_l;}
-joint arm_lower_r{parent=arm_upper_r;role=arm;channels=rotation;mirror=arm_lower_l;}
-joint sub_arm_l{parent=torso;role=arm;channels=rotation;mirror=sub_arm_r;}
-joint sub_arm_r{parent=torso;role=arm;channels=rotation;mirror=sub_arm_l;}
-joint leg_l{parent=pelvis;role=leg;channels=rotation;mirror=leg_r;}
-joint leg_r{parent=pelvis;role=leg;channels=rotation;mirror=leg_l;}
+joint arm_upper_l{parent=torso;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=arm_upper_r;}
+joint arm_lower_l{parent=arm_upper_l;role=lower_limb;limb=arm;side=left;channels=rotation;mirror=arm_lower_r;}
+joint arm_upper_r{parent=torso;role=upper_limb;limb=arm;side=right;channels=rotation;mirror=arm_upper_l;}
+joint arm_lower_r{parent=arm_upper_r;role=lower_limb;limb=arm;side=right;channels=rotation;mirror=arm_lower_l;}
+joint sub_arm_l{parent=torso;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=sub_arm_r;}
+joint sub_arm_r{parent=torso;role=upper_limb;limb=arm;side=right;channels=rotation;mirror=sub_arm_l;}
+joint leg_l{parent=pelvis;role=upper_limb;limb=leg;side=left;channels=rotation;mirror=leg_r;}
+joint leg_r{parent=pelvis;role=upper_limb;limb=leg;side=right;channels=rotation;mirror=leg_l;}
 joint tail{parent=pelvis;role=tail;channels=rotation;}
 chain spine=[pelvis,torso,head];
 anchor slam_origin{joint=root;offset=(0,0,-20u);}

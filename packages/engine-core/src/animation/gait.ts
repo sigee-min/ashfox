@@ -1,6 +1,5 @@
 import {
   GAIT_DEFAULT_FOOT_ANCHORS,
-  GAIT_DEFAULT_IDS,
   type CueEvent,
   type FootLockWindow,
   type GaitFootRole,
@@ -192,17 +191,7 @@ const buildTrack = (
   keys: readonly TransformKeyframe[],
 ): GaitRoleTrack => ({ role, property, keys });
 
-/** Resolve a gait role to its rig joint: explicit mapping, else the conventional id; `null` disables. */
-const gaitJointId = (spec: GaitSpec, role: GaitJointRole): string | null => {
-  const mapped = spec.joints?.[role];
-  return mapped === undefined ? GAIT_DEFAULT_IDS[role] : mapped;
-};
-
-/** Resolve a gait foot side to its rig ik_limb: explicit mapping, else the conventional id. */
-export const gaitFootLimbId = (spec: GaitSpec, side: GaitFootRole): string | null => {
-  const mapped = spec.feet?.[side];
-  return mapped === undefined ? GAIT_DEFAULT_IDS[side] : mapped;
-};
+export const gaitFootLimbId = (spec: GaitSpec, side: GaitFootRole) => spec.feet[side];
 
 const sampleGaitFrame = (
   p: GaitPreset,
@@ -349,7 +338,7 @@ export const compileGait = (spec: GaitSpec, duration: number, fps = 30): GaitSyn
   const steps = Math.max(12, Math.round(safeDur * Math.max(12, fps)));
   const buffers = buildGaitBuffers(p, safeDur, steps);
   const tracks = buffers.tracks.flatMap((track): JointTrack[] => {
-    const jointId = gaitJointId(spec, track.role);
+    const jointId = spec.joints[track.role];
     return jointId === null ? [] : [{ jointId, property: track.property, keys: track.keys }];
   });
   const left = gaitFootLimbId(spec, 'foot_l');

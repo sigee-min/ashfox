@@ -14,6 +14,7 @@ import { canonicalTextureBytes } from '../../src/export/texture';
 import {
   channelOf,
   compileCreature,
+  compileCreatureSource,
   creatureSource,
   diagnosticCodes,
   onlyClip,
@@ -79,6 +80,25 @@ for (const [body, code] of [
 const LEGS =
   'thigh_l = left_thigh; shin_l = left_shin; thigh_r = right_thigh; shin_r = right_shin; foot_l = leg_l; foot_r = leg_r;';
 const GAIT_MAP = `${LEGS} arm_l = arm_l; arm_r = arm_r;`;
+const inferred = creatureSource(motionOf('layer walk : biped_walk {}'), ['m'])
+  .replaceAll('left_thigh', 'opal')
+  .replaceAll('right_shin', 'jasper');
+const autoWalk = compileCreatureSource(inferred);
+assert.ok(autoWalk.ok, JSON.stringify(autoWalk.ok ? [] : autoWalk.diagnostics));
+for (const id of ['opal', 'jasper'])
+  assert.ok(channelOf(onlyClip(autoWalk.document), id, 'rotation'));
+const missing = compileCreatureSource(
+  inferred.replace(
+    'joint opal { parent = pelvis; role=upper_limb;',
+    'joint opal { parent = pelvis; role=digit;',
+  ),
+);
+assert.ok(
+  !missing.ok &&
+    missing.diagnostics.some(
+      (d) => d.code === 'asset.motion-target' && d.message.includes('thigh_l'),
+    ),
+);
 const walk = compileCreature(motionOf(`layer walk : biped_walk { ${GAIT_MAP} }`), ['m']);
 assert.ok(walk.ok, JSON.stringify(diagnosticCodes(walk)));
 if (walk.ok) {
@@ -93,7 +113,10 @@ if (walk.ok) {
   );
 }
 for (const [body, code] of [
-  ['layer walk : biped_walk { foot_l = leg_l; foot_r = leg_r; }', 'asset.motion-target'],
+  [
+    'layer walk : biped_walk { thigh_l = absent; foot_l = leg_l; foot_r = leg_r; }',
+    'asset.motion-target',
+  ],
   [`layer walk : biped_walk { ${GAIT_MAP} frequency = 2; }`, 'workspace.source.invalid-property'],
   [
     `layer walk : biped_walk { ${GAIT_MAP.replace('foot_l = leg_l', 'foot_l = leg_q')} }`,

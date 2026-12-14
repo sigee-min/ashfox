@@ -206,7 +206,7 @@ model main {
 
 // 1. Canonical grip centered in handle & palm passes
 const validWeapon = `
-  cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
   cube receiver { origin = (-1u, 2u, -8u); size = (2u, 3u, 10u); surface = skin.receiver; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: validWeapon })).passed, true);
@@ -214,7 +214,7 @@ assert.equal(gateResult(makeBipedModel({ weaponBlock: validWeapon })).passed, tr
 // 2. Unaligned pistol grip (receiver at origin, grip 3u below) fails handheld_grip_alignment
 const offsetGripWeapon = `
   cube receiver { origin = (-1u, -2u, -8u); size = (2u, 2u, 10u); surface = skin.receiver; }
-  cube grip { origin = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }
+  cube grip { grip_contact=true; origin = (-1u, -5u, 1u); size = (2u, 3u, 2u); surface = skin.grip; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: offsetGripWeapon })).passed, false);
 
@@ -231,7 +231,7 @@ assert.equal(
 
 // 4. Severe rest body-piercing weapon hold fails handheld_grip_alignment
 const piercingRestWeapon = `
-  cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
   cube barrel { origin = (-12u, 2u, -1u); size = (13u, 2u, 2u); surface = skin.receiver; }
 `;
 assert.equal(gateResult(makeBipedModel({ weaponBlock: piercingRestWeapon })).passed, false);
@@ -245,7 +245,7 @@ const piercingMotion = `
   }
 `;
 const longSword = `
-  cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
+  cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; }
   cube blade { origin = (-1u, 2u, -1u); size = (2u, 12u, 2u); surface = skin.receiver; }
 `;
 assert.equal(
@@ -364,7 +364,7 @@ for (const opts of [
     motionBlock: `motion pierce_test for biped.BipedRig { duration = 1.0s; fps = 24; loop = loop; rest_relative = true; track right_arm.rotation { key 0s = (0deg, 0deg, 0deg) linear; key 0.5s = (0deg, 0deg, -70deg) linear; key 1.0s = (0deg, 0deg, 0deg) linear; } }`,
   },
   {
-    weaponBlock: `cube grip { origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
+    weaponBlock: `cube grip { grip_contact=true; origin = (-1u, -2u, -1u); size = (2u, 4u, 2u); surface = skin.grip; } cube spear_shaft { origin = (-8u, 2u, -1u); size = (40u, 2u, 2u); surface = skin.receiver; }`,
   },
   {
     weaponBlock: longSword,

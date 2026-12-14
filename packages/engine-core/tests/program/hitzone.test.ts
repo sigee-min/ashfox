@@ -163,9 +163,9 @@ const HITZONE_MODEL = `ashfox 1
 model main {
   rig contract R {
     joint root { parent = none; role = root; channels = rotation; }
-    joint torso { parent = root; role = body; channels = rotation; }
+    joint torso { parent = root; role=chest; channels = rotation; }
     joint head { parent = torso; role = head; channels = rotation; }
-    joint core { parent = torso; role = prop; channels = rotation; }
+    joint core { parent = torso; role=chest; channels = rotation; }
   }
   skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }
@@ -221,8 +221,8 @@ model main {
 
 for (const [literal, expected] of [
   ['root', 'root'],
-  ['"root"', 'root'],
-  ['RoOt', 'RoOt'],
+  ['hips', 'hips'],
+  ['prop', 'prop'],
 ] as const) {
   const source = HITZONE_MODEL.replace('role = root;', `role = ${literal};`);
   const result = compileDirectoryWorkspace(wsConfig, [
@@ -233,6 +233,22 @@ for (const [literal, expected] of [
   assert.ok(product?.kind === 'model');
   const root = product.telemetry?.boneRoles?.find((bone) => bone.semanticJoint === 'root');
   assert.equal(root?.role, expected, literal);
+}
+
+for (const role of ['"root"', 'RoOt', 'leg']) {
+  const result = compileDirectoryWorkspace(wsConfig, [
+    {
+      path: 'assets/models/main.ashfox',
+      source: HITZONE_MODEL.replace('role = root;', 'role = ' + role + ';'),
+    },
+  ]);
+  assert.ok(!result.ok);
+  assert.ok(
+    result.diagnostics.some(
+      (d) =>
+        d.code === 'asset.invalid-property' && d.message.includes('joint "role": Expected enum'),
+    ),
+  );
 }
 
 // 1. Bone-bound multi-collider hitzones + glTF emission.

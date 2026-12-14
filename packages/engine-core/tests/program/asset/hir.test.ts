@@ -256,7 +256,7 @@ expectInvalidFrame(withRootBind(shear), shear);
 const shearedLeaf = twoRigs.replace(
   'export rig contract OtherRig {',
   `export rig contract OtherRig {
-    joint leaf { parent = root; role = leaf; ${shear} channels = rotation; mirror = none; }`,
+    joint leaf { parent = root; role=prop;attachment=leaf; ${shear} channels = rotation; mirror = none; }`,
 );
 expectInvalidFrame(shearedLeaf, shear);
 const reflected = frame.replace('(0, 0, 1)', '(0, 0, -1)');

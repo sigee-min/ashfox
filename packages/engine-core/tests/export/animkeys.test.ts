@@ -25,7 +25,7 @@ model wolf {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation); }
     joint rotor { parent = root; role = prop; channels = rotation; }
-    joint arm { parent = root; role = arm; channels = rotation; }
+    joint arm { parent = root; role=upper_limb;limb=arm;side=none; channels = rotation; }
     joint wheel { parent = root; role = prop; channels = rotation; }
   }
   skeleton Skel implements Rig {

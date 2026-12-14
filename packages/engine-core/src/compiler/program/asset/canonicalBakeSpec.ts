@@ -1,7 +1,7 @@
+import { jointBinding } from '../../../model/joint';
 import { gaitFootLimbId } from '../../../animation/gait';
 import { normalizeQuat, quatFromEulerXyzDeg } from '../../../animation/quat';
 import type {
-  JointRole,
   JointTrack,
   PoseKeyframe,
   Quat,
@@ -23,20 +23,6 @@ import type {
 } from './ir';
 
 const RAD_TO_DEG = 180 / Math.PI;
-const VALID_ROLES = new Set<JointRole>([
-  'root',
-  'pelvis',
-  'body',
-  'head',
-  'arm',
-  'leg',
-  'wing',
-  'tail',
-  'cloth',
-  'weapon',
-  'prop',
-]);
-
 /** Converts a quaternion to intrinsic XYZ Euler degrees for animation channel lowering. */
 export const quatToEulerDeg = (q: Quat): readonly [number, number, number] => {
   const [x, y, z, w] = normalizeQuat(q);
@@ -122,12 +108,10 @@ const buildJointSpec = (
   const parentNode = node?.parentId ? nodeById.get(node.parentId) : undefined;
   const p = node?.transform.pivot ?? [0, 0, 0];
   const pp = parentNode?.transform.pivot ?? [0, 0, 0];
-  const role: JointRole =
-    bone.role && VALID_ROLES.has(bone.role as JointRole) ? (bone.role as JointRole) : 'body';
   return {
     id: bone.semanticJoint,
     parentId: bone.parentId,
-    role,
+    ...jointBinding(bone),
     channels: bone.channels && bone.channels.length > 0 ? bone.channels : ['rotation', 'scale'],
     restPosition: [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]],
     restRotation: quatFromEulerXyzDeg(node?.transform.rotation ?? [0, 0, 0]),

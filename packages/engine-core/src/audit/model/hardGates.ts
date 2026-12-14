@@ -16,6 +16,7 @@ import {
 } from './spatialFixes';
 import type { TelemetrySummary } from './telemetrySum';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
+import { gripSocket } from './weaponGripAxis';
 import { evaluateHandheldGripGate, evaluateNoBakedHandheldWeaponsGate } from './weaponGrip';
 
 const structuralGate = (
@@ -208,9 +209,7 @@ const isSocketMountedProp = (
 ): boolean => {
   if (profile !== 'prop') return false;
   return Boolean(
-    rawTelemetry?.rigContract === 'ArmorPieceRig' ||
-    rawTelemetry?.anchors?.some((a) => a.id === 'grip') ||
-    rawTelemetry?.rigSockets?.some((s) => s.id === 'grip' || s.contract === 'HandGrip'),
+    rawTelemetry?.rigContract === 'ArmorPieceRig' || rawTelemetry?.grip || gripSocket(rawTelemetry),
   );
 };
 
@@ -411,7 +410,7 @@ export const evaluateHardGates = (
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
-    evaluateJointIntegrityGate(model, scene, rawTelemetry),
+    evaluateJointIntegrityGate(model, scene),
     textureCoverageGate(raster),
     preGrainGate(telemetry, telemetryAvailable, raster, craft),
     antiNoiseCoherenceGate(raster),

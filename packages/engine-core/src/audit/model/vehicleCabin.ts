@@ -188,7 +188,7 @@ const evaluateSeatCavityGate = (
 
 const collectDoorBoneIds = (rawTelemetry?: AssetAuthoringTelemetry): readonly string[] =>
   (rawTelemetry?.boneRoles ?? [])
-    .filter((b) => b.role === 'door')
+    .filter((b) => b.attachment === 'door')
     .map((b) => b.boneId)
     .sort(compareText);
 

@@ -31,7 +31,12 @@ export function observe<T extends object, K extends keyof T, R>(
 }
 
 type Retarget = typeof retarget.retargetHumanoidClip;
-function correction([source, , map, rigName]: Parameters<Retarget>, result: ReturnType<Retarget>) {
+function correction(
+  rigName: string,
+  map: ReadonlyMap<string, string>,
+  source: Parameters<Retarget>[0],
+  result: ReturnType<Retarget>,
+) {
   const changed = Object.values(result.channels).filter(
     (c) =>
       c !== source.channels[c.id] &&
@@ -131,36 +136,45 @@ export function capture(): {
   products: ReturnType<typeof compileModels>;
   rigs: Map<string, ReturnType<typeof correction>[]>;
   surfaces: Map<string, ReturnType<typeof material>>;
-  partition: NonNullable<Parameters<typeof sprawl.solveFloorSprawl>[2]>;
+  partitions: Map<string, Parameters<typeof sprawl.solveFloorSprawl>[2]>;
 } {
   const rigs = new Map<string, ReturnType<typeof correction>[]>();
   const surfaces = new Map<string, ReturnType<typeof material>>();
-  let clips: ReturnType<typeof correction>[] = [];
-  let partition: Parameters<typeof sprawl.solveFloorSprawl>[2] | undefined;
+  let clips: [Parameters<Retarget>[0], ReturnType<Retarget>][] = [];
+  const partitions = new Map<string, Parameters<typeof sprawl.solveFloorSprawl>[2]>();
+  let current = '';
   const onRig =
     (lower: typeof rig.lowerAssetRigAndMotions): typeof lower =>
     (ir) => {
+      current = ir.asset.name;
       clips = [];
-      rigs.set(ir.asset.name, clips);
-      return lower(ir);
+      const lowered = lower(ir);
+      if (lowered.ok)
+        rigs.set(
+          ir.asset.name,
+          clips.map(([source, result]) =>
+            correction(ir.rig.name, lowered.boneIndex.semanticToId, source, result),
+          ),
+        );
+      return lowered;
     };
   const onClip =
     (apply: Retarget): Retarget =>
     (...args) => {
       const result = apply(...args);
-      clips.push(correction(args, result));
+      clips.push([args[0], result]);
       return result;
     };
   const onSprawl =
     (solve: typeof sprawl.solveFloorSprawl): typeof solve =>
     (...args) => {
-      partition = args[2];
+      partitions.set(current, args[2]);
       return solve(...args);
     };
   const withSprawl = () => observe(sprawl, 'solveFloorSprawl', onSprawl, compileModels);
   const withClips = () => observe(retarget, 'retargetHumanoidClip', onClip, withSprawl);
   const withRig = () => observe(rig, 'lowerAssetRigAndMotions', onRig, withClips);
   const products = captureMaterials(surfaces, withRig);
-  assert.ok(partition);
-  return { products, rigs, surfaces, partition };
+  assert.ok(partitions.size);
+  return { products, rigs, surfaces, partitions };
 }

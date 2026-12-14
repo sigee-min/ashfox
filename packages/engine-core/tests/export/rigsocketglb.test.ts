@@ -1,9 +1,8 @@
+import { hostImport, BIPED_ARMOR_SLOTS, QUADRUPED_ARMOR_SLOTS } from '../support/armor';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  BIPED_ARMOR_SLOTS,
-  QUADRUPED_ARMOR_SLOTS,
   encodeCanonicalPng,
   exportProductionProjectResolved,
   openAssetProject,
@@ -181,6 +180,7 @@ const armorPieceSource = (
 ): string => `ashfox 1
 model test_piece {
   import "std/model/armor/slots" as armor_slots;
+  ${hostImport(rig)}
   surface contract PieceSurface { chart plate box { coverage = opaque; } material = opaque; }
   surface plate_skin: PieceSurface {
     material = opaque;

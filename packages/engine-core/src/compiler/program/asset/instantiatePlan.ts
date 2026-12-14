@@ -180,6 +180,7 @@ const tryPlaceConnection = (
       fromPort: connection.fromPort,
       toInstance,
       toPort,
+      role: required.contract.socketRole,
       targetBoneId: required.geometryBoneId,
       parentBoneId: provider.parentBoneId,
       parentPlacement,

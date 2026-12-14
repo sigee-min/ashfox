@@ -52,7 +52,7 @@ model tideline_heron {
   export rig contract HeroRig {
     joint root { parent = none; role = root; channels = rotation; }
     joint fan { parent = root; role = tail; channels = rotation; }
-    joint wings { parent = root; role = body; channels = rotation; }
+    joint wings { parent = root; role=chest; channels = rotation; }
     joint neck { parent = root; role = neck; channels = rotation; }
     joint head { parent = neck; role = head; channels = rotation; }
     joint bill { parent = head; role = head; channels = rotation; }

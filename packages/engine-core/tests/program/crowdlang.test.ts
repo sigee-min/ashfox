@@ -18,7 +18,7 @@ const SIMPLE_RIGGED_MODEL = `ashfox 1
 model main {
   rig contract R {
     joint root { parent = none; role = root; channels = (rotation, position); }
-    joint arm { parent = root; role = arm; channels = rotation; }
+    joint arm { parent = root; role=upper_limb;limb=arm;side=none; channels = rotation; }
   }
   skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }

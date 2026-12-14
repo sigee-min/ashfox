@@ -9,8 +9,8 @@ model bedrock_actor {
     joint root { parent = none; role = root; channels = rotation; }
     joint body { parent = root; role = torso; channels = rotation; }
     joint head { parent = body; role = head; channels = rotation; }
-    joint arm_l { parent = body; role = arm; channels = rotation; }
-    joint arm_r { parent = body; role = arm; channels = rotation; }
+    joint arm_l { parent = body; role=upper_limb;limb=arm;side=left; channels = rotation; }
+    joint arm_r { parent = body; role=upper_limb;limb=arm;side=right; channels = rotation; }
   }
   skeleton ActorSkel implements ActorRig {
     bind root { parent_origin = (0u, 0u, 0u); }

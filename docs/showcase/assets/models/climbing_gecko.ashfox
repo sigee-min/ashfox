@@ -5,10 +5,10 @@ import "./finishes/climbing_gecko.ashfox" as inks;
 export rig contract HeroRig{
  joint root{parent=none;role=root;channels=rotation;}
  joint head{parent=root;role=head;channels=rotation;}
- joint left_fore{parent=root;role=leg;channels=rotation;}
- joint left_hind{parent=root;role=leg;channels=rotation;}
- joint right_fore{parent=root;role=leg;channels=rotation;}
- joint right_hind{parent=root;role=leg;channels=rotation;}
+ joint left_fore{parent=root;role=upper_limb;limb=leg;side=left;pair=front;channels=rotation;}
+ joint left_hind{parent=root;role=upper_limb;limb=leg;side=left;pair=back;channels=rotation;}
+ joint right_fore{parent=root;role=upper_limb;limb=leg;side=right;pair=front;channels=rotation;}
+ joint right_hind{parent=root;role=upper_limb;limb=leg;side=right;pair=back;channels=rotation;}
  joint tail_base{parent=root;role=tail;channels=rotation;}
  joint curl{parent=tail_base;role=tail;channels=rotation;}
 }

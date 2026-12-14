@@ -261,10 +261,16 @@ export const checkAssetHygiene = (
 ): readonly AssetDiagnostic[] => {
   const out: AssetDiagnostic[] = [];
   const index = indexReferences(closure);
+  checkArmorContracts(closure, hir, out, (file, { symbol }) => {
+    index.roots.add(symbol.key);
+    const edge = closure.imports.find(
+      (e) => e.importer.key === file && e.target.key === symbol.modulePath,
+    );
+    if (edge) index.aliases.set(file, new Set([...(index.aliases.get(file) ?? []), edge.alias]));
+  });
   const reachable = collectReachableSymbols(hir, index);
   checkUnusedImports(closure, index.aliases, out);
   checkUnusedDeclarations(closure, reachable, out);
   checkModularity(closure, hir, out);
-  checkArmorContracts(closure, hir, out);
   return out;
 };

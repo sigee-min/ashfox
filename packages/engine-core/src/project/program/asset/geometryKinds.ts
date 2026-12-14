@@ -20,6 +20,7 @@ const pivoted = { ...transform, pivot: 'vec3<unit>' } as const;
 const positioned = { ...pivoted, origin: 'vec3<unit>' } as const;
 const solid = {
   ...positioned,
+  grip_contact: 'bool',
   size: 'vec3<unit>',
   inflate: 'unit',
   mirror: 'bool',

@@ -29,58 +29,17 @@ import {
   type HandheldSocket,
 } from './weaponGripAxis';
 
-const SOCKET_TAG_PREFIX = 'socket:';
-const HANDHELD_PORTS = new Set(['grip', 'mount', 'off_hand']);
-const HANDHELD_PARENT_RE =
-  /(?:^|[/_])(?:weapon|weapon_mount|hand_l|hand_r|left_hand|right_hand|left_forearm|right_forearm)$/i;
-const HANDHELD_PORT_RE =
-  /(?:hand|grip|weapon|gun|bow|smg|rifle|staff|wand|blade|sword|bomb|shield)/i;
-const NON_HANDHELD_PORT_RE = /(?:head|cape|hair|chest|paul|boot|leg|wing|tail|back|core|pylon)/i;
-const HANDLE_PART_RE =
-  /(?:^|[/_])(?:grip|pistol_grip|hilt|handle|grip_wrap|handle_stem|grip_bar|staff)(?:$|[/_])/i;
-const CORE_BODY_RE =
-  /(?:^|[/_])(?:root|pelvis|spine|chest|neck|torso|head|left_leg|right_leg|left_shin|right_shin|left_foot|right_foot|chest_plate|gob_head|ponytail)(?:$|[/_])/i;
-const ARM_OR_HOLD_RE =
-  /(?:^|[/_])(?:left_arm|right_arm|left_forearm|right_forearm|left_hand|right_hand|arm_l|arm_r|hand_l|hand_r|weapon|weapon_mount|mag|bolt|paul_l|paul_r|shield|buckler)(?:$|[/_])/i;
-
-const parseSocketTag = (
-  bone: BoneNode,
-): { readonly fromPort: string; readonly toPort: string } | null => {
-  const tag = bone.tags?.find((t) => t.startsWith(SOCKET_TAG_PREFIX));
-  if (!tag) return null;
-  const body = tag.slice(SOCKET_TAG_PREFIX.length);
-  const arrow = body.indexOf('->');
-  if (arrow <= 0) return null;
-  return { fromPort: body.slice(0, arrow), toPort: body.slice(arrow + 2) };
-};
-
-const isHandheldSocket = (
-  bone: BoneNode,
-  socketByBone: ReadonlyMap<string, { readonly fromPort: string; readonly toPort: string }>,
-): HandheldSocket | null => {
-  const parsed = socketByBone.get(bone.id) ?? parseSocketTag(bone);
-  if (!parsed || !HANDHELD_PORTS.has(parsed.toPort)) return null;
-  if (NON_HANDHELD_PORT_RE.test(parsed.fromPort)) return null;
-  const parentMatch = bone.parentId !== null && HANDHELD_PARENT_RE.test(bone.parentId);
-  if (!parentMatch && !HANDHELD_PORT_RE.test(parsed.fromPort)) return null;
-  return { bone, fromPort: parsed.fromPort, toPort: parsed.toPort };
-};
-
 const collectHandheldSockets = (
   nodes: Readonly<Record<string, SceneNode>>,
   rawTelemetry?: AssetAuthoringTelemetry,
 ): readonly HandheldSocket[] => {
-  const socketByBone = new Map(
-    (rawTelemetry?.sockets ?? []).map((s) => [
-      s.boneId,
-      { fromPort: s.fromPort, toPort: s.toPort },
-    ]),
-  );
-  return Object.values(nodes)
-    .filter((n): n is BoneNode => n.kind === 'bone')
-    .map((bone) => isHandheldSocket(bone, socketByBone))
-    .filter((item): item is HandheldSocket => item !== null)
-    .sort((a, b) => compareText(a.bone.id, b.bone.id));
+  const sockets: HandheldSocket[] = [];
+  for (const socket of rawTelemetry?.sockets ?? []) {
+    const bone = nodes[socket.boneId];
+    if (bone?.kind === 'bone' && socket.role === 'grip')
+      sockets.push({ bone, fromPort: socket.fromPort, toPort: socket.toPort });
+  }
+  return sockets.sort((a, b) => compareText(a.bone.id, b.bone.id));
 };
 
 const resolveHandOwnerId = (
@@ -212,7 +171,9 @@ const checkHandleAndHandAlignment = (
   const weaponSolids = solids.filter((s) => boneIsOrDescendsFrom(s.parentId, bone.id, boneParents));
   if (weaponSolids.length === 0) return null;
   const socketPos = restWorld.get(bone.id)?.pos ?? bone.transform.pivot;
-  const handleSolids = weaponSolids.filter((s) => HANDLE_PART_RE.test(s.nodeId));
+  const handleSolids = weaponSolids.filter((s) =>
+    nodes[s.nodeId]?.tags?.some((tag) => tag === 'grip_contact'),
+  );
   const handleHit = closestSolid(socketPos, handleSolids.length > 0 ? handleSolids : weaponSolids);
   if (handleHit.dist > 0.35) {
     const worldToward = deltaTowardObb(socketPos, handleHit.obb);
@@ -238,23 +199,15 @@ const checkHandleAndHandAlignment = (
   );
 };
 
-const isCoreBodySolid = (
-  obb: AuditObb,
-  weaponRootIds: ReadonlySet<string>,
-  boneParents: ReadonlyMap<string, string | null> | undefined,
-): boolean => {
-  if (obb.parentId === null) return false;
-  for (const id of weaponRootIds) {
-    if (boneIsOrDescendsFrom(obb.parentId, id, boneParents)) return false;
-  }
-  if (
-    boneIsOrDescendsFrom(obb.parentId, 'mag', boneParents) ||
-    boneIsOrDescendsFrom(obb.parentId, 'bolt', boneParents)
-  ) {
-    return false;
-  }
-  return CORE_BODY_RE.test(obb.parentId) && !ARM_OR_HOLD_RE.test(obb.parentId);
-};
+const bodyJoint = (n: SceneNode) =>
+  n.kind === 'bone' &&
+  (n.role === 'hips' ||
+    n.role === 'chest' ||
+    n.role === 'neck' ||
+    n.role === 'head' ||
+    n.role === 'spine' ||
+    n.role === 'root' ||
+    n.limb === 'leg');
 
 const worstPoseClearanceViolation = (
   label: string,
@@ -302,7 +255,18 @@ const checkWeaponBodyClearance = (
   const weaponObbs = solids.filter((s) =>
     [...weaponRootIds].some((id) => boneIsOrDescendsFrom(s.parentId, id, boneParents)),
   );
-  const bodyObbs = solids.filter((s) => isCoreBodySolid(s, weaponRootIds, boneParents));
+  const nodes = Object.values(model.scene.nodes);
+  const props = nodes.filter((n) => n.kind === 'bone' && n.role === 'prop');
+  const core = new Set(
+    nodes
+      .filter(bodyJoint)
+      .filter((n) => !props.some((p) => boneIsOrDescendsFrom(n.parentId, p.id, boneParents)))
+      .map((n) => n.id),
+  );
+  const weapons = new Set(weaponObbs);
+  const bodyObbs = solids.filter(
+    (s) => s.parentId !== null && core.has(s.parentId) && !weapons.has(s),
+  );
   if (weaponObbs.length === 0 || bodyObbs.length === 0) return null;
   const restHit = worstPoseClearanceViolation(
     'rest',
@@ -392,36 +356,32 @@ export const evaluateHandheldGripGate = (
   };
 };
 
-const BAKED_WEAPON_SOLID_RE =
-  /(?:^|[^a-z])(?:sword|blade|hilt|guard|pommel|maul|hammer|axe|cleaver|halberd|spear|pike|lance|bow|crossbow|xbow|arrow|bolt|rifle|smg|gun|pistol|shotgun|mortar|bomb|staff|wand|totem|club|mallet|shield|buckler)(?:$|[^a-z])/i;
-const HAND_BONE_RE = /(?:^|[/_])(?:left_hand|right_hand|left_forearm|right_forearm|weapon)$/i;
-
 const isHumanoidCharacter = (model: CompiledModel): boolean => {
   if (model.profile === 'prop') return false;
-  const boneIds = new Set(
-    Object.values(model.scene.nodes)
-      .filter((n): n is BoneNode => n.kind === 'bone')
-      .map((n) => n.id),
-  );
+  const bones = Object.values(model.scene.nodes).filter((n) => n.kind === 'bone');
+  const hands = bones.filter((b) => b.role === 'end_limb' && b.limb === 'arm');
   return (
-    boneIds.has('right_hand') &&
-    boneIds.has('left_hand') &&
-    boneIds.has('chest') &&
-    boneIds.has('head') &&
-    boneIds.has('pelvis')
+    hands.some((b) => b.side === 'left') &&
+    hands.some((b) => b.side === 'right') &&
+    ['hips', 'chest', 'head'].every((role) => bones.some((b) => b.role === role))
   );
 };
 
 const isBakedWeaponSolid = (
   obb: AuditObb,
-  boneParents: ReadonlyMap<string, string | null>,
+  parents: ReadonlyMap<string, string | null>,
   nodes: CompiledModel['scene']['nodes'],
 ): boolean => {
-  if (obb.parentId === null) return false;
-  if (boneIsOrDescendsFrom(obb.parentId, 'weapon', boneParents)) return true;
-  if (!HAND_BONE_RE.test(obb.parentId)) return false;
-  const nodeName = nodes[obb.nodeId]?.name ?? obb.nodeId;
-  return BAKED_WEAPON_SOLID_RE.test(nodeName) || BAKED_WEAPON_SOLID_RE.test(obb.nodeId);
+  let id = obb.parentId;
+  while (id) {
+    const bone = nodes[id];
+    if (bone?.kind !== 'bone') return false;
+    if (bone.role === 'prop' && bone.attachment === 'held') return true;
+    if (bone.limb === 'arm')
+      return Boolean(nodes[obb.nodeId]?.tags?.some((tag) => tag === 'grip_contact'));
+    id = parents.get(id) ?? null;
+  }
+  return false;
 };
 
 /** Reject humanoids carrying socket-connected or hard-baked handheld weapons. */

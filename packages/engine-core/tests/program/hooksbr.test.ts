@@ -53,7 +53,7 @@ model sword_actor {
   import "shared_modules/br_rules" as br;
   rig contract ActorRig {
     joint root { parent = none; role = root; channels = rotation; }
-    joint hand_r { parent = root; role = limb; channels = rotation; }
+    joint hand_r { parent = root; role=end_limb;limb=arm;side=right; channels = rotation; }
   }
   skeleton ActorSkeleton implements ActorRig {
     bind root { parent_origin = (0u, 0u, 0u); }

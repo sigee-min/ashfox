@@ -5,18 +5,18 @@ export socket contract WingMount{
 export socket contract TailMount{
 }
 export rig contract WingedQuadrupedRig{
-joint root{parent=none;role=root;channels=(position,rotation,scale);}
-joint torso{parent=root;role=body;channels=(position,rotation,scale);limits{pitch=-25deg..30deg;}}
+joint root{parent=none;role=root;locomotion=quadruped;channels=(position,rotation,scale);}
+joint torso{parent=root;role=chest;channels=(position,rotation,scale);limits{pitch=-25deg..30deg;}}
 joint neck{parent=torso;role=neck;channels=rotation;limits{pitch=-30deg..35deg;yaw=-45deg..45deg;}}
 joint head{parent=neck;role=head;channels=rotation;limits{pitch=-35deg..40deg;yaw=-60deg..60deg;}}
-joint wing_l{parent=torso;role=wing;channels=rotation;mirror=wing_r;}
-joint wing_tip_l{parent=wing_l;role=wing;channels=rotation;mirror=wing_tip_r;}
-joint wing_r{parent=torso;role=wing;channels=rotation;mirror=wing_l;}
-joint wing_tip_r{parent=wing_r;role=wing;channels=rotation;mirror=wing_tip_l;}
-joint foreleg_l{parent=torso;role=leg;channels=rotation;mirror=foreleg_r;}
-joint foreleg_r{parent=torso;role=leg;channels=rotation;mirror=foreleg_l;}
-joint hindleg_l{parent=torso;role=leg;channels=rotation;mirror=hindleg_r;}
-joint hindleg_r{parent=torso;role=leg;channels=rotation;mirror=hindleg_l;}
+joint wing_l{parent=torso;role=wing;limb=wing;side=left;channels=rotation;mirror=wing_r;}
+joint wing_tip_l{parent=wing_l;role=wing;limb=wing;side=left;channels=rotation;mirror=wing_tip_r;}
+joint wing_r{parent=torso;role=wing;limb=wing;side=right;channels=rotation;mirror=wing_l;}
+joint wing_tip_r{parent=wing_r;role=wing;limb=wing;side=right;channels=rotation;mirror=wing_tip_l;}
+joint foreleg_l{parent=torso;role=upper_limb;limb=leg;side=left;channels=rotation;mirror=foreleg_r;}
+joint foreleg_r{parent=torso;role=upper_limb;limb=leg;side=right;channels=rotation;mirror=foreleg_l;}
+joint hindleg_l{parent=torso;role=upper_limb;limb=leg;side=left;channels=rotation;mirror=hindleg_r;}
+joint hindleg_r{parent=torso;role=upper_limb;limb=leg;side=right;channels=rotation;mirror=hindleg_l;}
 joint tail{parent=torso;role=tail;channels=rotation;limits{pitch=-35deg..45deg;}}
 joint tail_tip{parent=tail;role=tail;channels=rotation;limits{pitch=-35deg..45deg;}}
 chain tail_chain=[tail,tail_tip];

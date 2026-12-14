@@ -126,8 +126,8 @@ model ${name} {
   settings { density = 16; forward = north; profile = prop; }
   rig contract R {
     joint root { parent = none; role = root; channels = (position, rotation); }
-    joint rotor_1 { parent = root; role = joint; channels = rotation; }
-    joint rotor_2 { parent = root; role = joint; channels = rotation; }
+    joint rotor_1 { parent = root; role=prop;attachment=joint; channels = rotation; }
+    joint rotor_2 { parent = root; role=prop;attachment=joint; channels = rotation; }
   }
   skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }

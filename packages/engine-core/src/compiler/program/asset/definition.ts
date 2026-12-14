@@ -1,3 +1,4 @@
+import { jointBinding } from '../../../model/joint';
 import { freeze } from '../../../immutable';
 import type { JointLimits } from '../../../animation/contract';
 import type {
@@ -201,7 +202,7 @@ const buildRigJoint = (
     : freeze({
         id: joint.id,
         parent,
-        role: joint.role,
+        ...jointBinding(joint),
         frame: localFrame,
         channels: freeze([...joint.channels]),
         mirror,

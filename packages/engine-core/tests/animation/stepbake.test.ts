@@ -39,7 +39,7 @@ model wolf {
   rig contract Rig {
     handedness = right;
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint arm { parent = root; role = arm; channels = (position, rotation, scale); }
+    joint arm { parent = root; role=upper_limb;limb=arm;side=none; channels = (position, rotation, scale); }
   }
   skeleton Skel implements Rig {
     bind root { parent_origin = (0u, 0u, 0u); }

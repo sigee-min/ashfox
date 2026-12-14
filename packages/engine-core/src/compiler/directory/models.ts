@@ -163,19 +163,14 @@ const mergeModelHooks = (
   };
 };
 
-const attachWeaponMetaTelemetry = (
+const attachGrip = (
   telemetry: AssetAuthoringTelemetry | undefined,
   hooks: HooksDocument | undefined,
 ): AssetAuthoringTelemetry | undefined => {
-  if (telemetry === undefined) return undefined;
-  const meta = hooks?.meta.find(
-    (m) => m.schema === 'WeaponMeta' || m.schema.endsWith('.WeaponMeta'),
-  );
-  if (!meta) return telemetry;
-  return {
-    ...telemetry,
-    weaponMeta: { kind: String(meta.props.kind ?? ''), socket: String(meta.props.socket ?? '') },
-  };
+  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
+  return telemetry && grip
+    ? { ...telemetry, grip: { origin: grip.position, normal: grip.normal } }
+    : telemetry;
 };
 
 const duplicateRigFrameFailure = (duplicate: string, file: string): ModelCompileFailure => ({
@@ -222,7 +217,7 @@ const resolvePlacement = (
   }
   const { parts, colliders } = measureModelPhysics(model, authored);
   const hooks = mergeModelHooks(model, framed.hooks, colliders);
-  const telemetry = attachWeaponMetaTelemetry(authored, hooks);
+  const telemetry = attachGrip(authored, hooks);
   return { parts, hooks, telemetry };
 };
 

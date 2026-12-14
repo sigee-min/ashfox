@@ -1,3 +1,4 @@
+import { jointBinding } from '../../model/joint';
 import { auditSubmetric, ramp, round2 } from '@ashfox/internal-contracts';
 import type { BakedClip, BakedKey, RigJoint } from '../../animation/contract';
 import { quatFromEulerXyzDeg } from '../../animation/quat';
@@ -72,7 +73,7 @@ const toRigJoints = (model: CompiledModel): RigJoint[] =>
     .map((node) => ({
       id: node.id,
       parentId: node.parentId,
-      role: 'body',
+      ...jointBinding(node),
       channels: ['position', 'rotation', 'scale'],
       restPosition: node.transform.pivot,
       restRotation: quatFromEulerXyzDeg(node.transform.rotation),

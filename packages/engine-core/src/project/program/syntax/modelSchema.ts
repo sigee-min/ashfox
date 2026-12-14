@@ -1,3 +1,11 @@
+import {
+  SOCKET_ROLES,
+  JOINT_ROLES,
+  LIMBS,
+  SIDES,
+  LOCOMOTION,
+  LIMB_PAIRS,
+} from '../../../model/joint';
 import { TRANSFORM_CHANNELS } from '../../../model/motion';
 import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
 import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
@@ -129,7 +137,12 @@ export const modelSchemas = deepFreeze({
   frame: rig('frame', expressions('origin', 'x', 'y', 'z')),
   joint: rig('joint', {
     parent: ref(),
-    role: tag,
+    role: choices(JOINT_ROLES),
+    limb: choices(LIMBS),
+    side: choices(SIDES),
+    pair: choices(LIMB_PAIRS),
+    locomotion: choices(LOCOMOTION),
+    attachment: tag,
     mirror: ref(),
     channels: field(
       { kind: 'list', of: channels.type, maxItems: Number.MAX_SAFE_INTEGER },
@@ -149,7 +162,7 @@ export const modelSchemas = deepFreeze({
     mirror: ref(),
   }),
   bind: rig('bind', { parent_origin: expressionField }),
-  socketContract: rig('socket contract', { handedness }),
+  socketContract: rig('socket contract', { handedness, role: choices(SOCKET_ROLES) }),
   rig: rig('rig contract', { handedness }),
   chartAbi: surface('surface chart', {
     width: expressionField,

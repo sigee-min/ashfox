@@ -2,9 +2,9 @@ ashfox 1
 module slime{
 export rig contract SlimeRig{
 joint root{parent=none;role=root;channels=(position,rotation,scale);}
-joint body{parent=root;role=body;channels=(position,scale);}
-joint core{parent=body;role=prop;channels=(position,rotation);}
-joint crest{parent=body;role=ornament;channels=rotation;}
+joint body{parent=root;role=chest;channels=(position,scale);}
+joint core{parent=body;role=chest;channels=(position,rotation);}
+joint crest{parent=body;role=prop;attachment=ornament;channels=rotation;}
 }
 export skeleton SlimeSkeleton implements SlimeRig{
 bind root{parent_origin=(0,0,0);}

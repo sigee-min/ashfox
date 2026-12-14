@@ -1,3 +1,4 @@
+import { jointBinding } from '../../../model/joint';
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import {
@@ -33,6 +34,7 @@ type CanonicalRigLoweringResult =
       readonly ok: true;
       readonly boneIndex: BoneIndex;
       readonly bones: readonly BoneNode[];
+      readonly solverBones: readonly BoneNode[];
       readonly roots: readonly EntityId[];
       readonly animations: Readonly<Record<string, AnimationClip>>;
       readonly expressionSpecsByClipId: Readonly<Record<string, readonly LocatedExpression[]>>;
@@ -208,7 +210,13 @@ const lowerMotion = (
         initialDiagnostics,
       );
   if (diagnostics.length !== initialDiagnostics || clip === null) return null;
-  return retargetHumanoidClip(clip, bones, semanticToId, ir.rig.name);
+  try {
+    return retargetHumanoidClip(clip, bones);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    addIssue(diagnostics, location, 'asset.canonical-lowering', error.message);
+    return null;
+  }
 };
 
 /** Lower the canonical skeleton and its already-retargeted rest-space relative motions. */
@@ -217,6 +225,10 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
   try {
     const plan = lowerBones(ir.bones, diagnostics);
     if (plan === null) return deepFreeze({ ok: false, diagnostics });
+    const solverBones = plan.bones.map((b) => ({
+      ...b,
+      ...jointBinding(plan.index.byId.get(b.id)!),
+    }));
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
     const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
@@ -226,7 +238,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     )) {
       const clip = lowerMotion(
         ir,
-        plan.bones,
+        solverBones,
         motion,
         plan.index.semanticToId,
         seenIds,
@@ -248,6 +260,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       ok: true,
       boneIndex: plan.index,
       bones: plan.bones,
+      solverBones,
       roots: plan.roots,
       animations: Object.fromEntries(entries),
       expressionSpecsByClipId,

@@ -1,6 +1,6 @@
 ashfox 1
 module slots{
-export socket contract ArmorSlot{
+export socket contract ArmorSlot{role=armor;
 }
 export rig contract ArmorPieceRig{
 joint root{parent=none;role=root;channels=rotation;}

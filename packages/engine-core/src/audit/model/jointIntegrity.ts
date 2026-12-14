@@ -2,7 +2,6 @@ import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../model/compiled';
 import type { AnimationClip } from '../../model/motion';
 import type { BoneNode, SceneNode } from '../../model/scene';
-import type { AssetAuthoringTelemetry } from '../../model/telemetry';
 import type { AuditGateResult } from '../contract';
 import type { AuditSceneGeometry } from './geometry';
 import type { AuditObb } from './primObb';
@@ -23,10 +22,6 @@ const MAX_PROXIMAL_PARENT_CLIP = 2.2;
 const MAX_PROXIMAL_OTHER_CLIP = 1.2;
 const MIN_FLOOR_Y = -0.5;
 const BENT_MOTION_RE = /(?:walk|run|trot|gallop|sit|rest|death|bite|flinch|hit|pounce|sniff)/i;
-const LEG_BONE_RE =
-  /(?:^|\/)(?:(?:front|back|hind|fore)_(?:left|right)_)?(?:leg_)?(?:upper|lower|thigh|hock|shin|calf|paw|hoof|foreleg|hindleg|leg)(?:_[lr])?$/i;
-const TORSO_BONE_RE = /(?:^|\/)(?:pelvis|spine|chest|torso|body)$/i;
-
 interface SeamPair {
   readonly parentId: string;
   readonly childId: string;
@@ -51,15 +46,10 @@ const groupSolidsByBone = (obbs: readonly AuditObb[]): Map<string, AuditObb[]> =
   return byBone;
 };
 
-const isLegBone = (boneId: string, roleMap: ReadonlyMap<string, string>): boolean => {
-  const role = roleMap.get(boneId);
-  return role !== undefined ? role === 'leg' : LEG_BONE_RE.test(boneId);
-};
-
 const hasArticulatedChains = (
   bones: readonly BoneNode[],
   solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
-  roleMap: ReadonlyMap<string, string>,
+  legs: ReadonlySet<string>,
 ): boolean => {
   const parentsWithChildLeg = new Set<string>();
   for (const b of bones) {
@@ -67,15 +57,14 @@ const hasArticulatedChains = (
       b.parentId !== null &&
       solidsByBone.has(b.id) &&
       solidsByBone.has(b.parentId) &&
-      isLegBone(b.id, roleMap) &&
-      isLegBone(b.parentId, roleMap)
+      legs.has(b.id) &&
+      legs.has(b.parentId)
     ) {
       parentsWithChildLeg.add(b.parentId);
     }
   }
   const legChainRoots = bones.filter(
-    (b) =>
-      parentsWithChildLeg.has(b.id) && (b.parentId === null || !isLegBone(b.parentId, roleMap)),
+    (b) => parentsWithChildLeg.has(b.id) && (b.parentId === null || !legs.has(b.parentId)),
   );
   return legChainRoots.length >= 4;
 };
@@ -165,7 +154,7 @@ const checkLimbAgainstTorso = (
   torsoEntries: readonly (readonly [string, readonly AuditObb[]])[],
   parentId: string | null,
 ): string | null => {
-  const proximal = parentId !== null && TORSO_BONE_RE.test(parentId);
+  const proximal = torsoEntries.some(([id]) => id === parentId);
   for (const lObb of limbSolids) {
     for (const [torsoId, torsoSolids] of torsoEntries) {
       const hit = findTorsoSolidsClip(
@@ -279,7 +268,6 @@ const collectClipIssues = (clips: readonly AnimationClip[], ctx: AuditContext): 
 export const evaluateJointIntegrityGate = (
   model: CompiledModel | undefined,
   scene: AuditSceneGeometry,
-  rawTelemetry?: AssetAuthoringTelemetry,
 ): AuditGateResult => {
   if (!model || model.profile !== 'creature' || scene.boneCount < 6) {
     return skipJointGate('Articulated joint integrity check applies to multi-segment creatures.');
@@ -288,14 +276,16 @@ export const evaluateJointIntegrityGate = (
     (n): n is BoneNode => n.kind === 'bone' && scene.visibleNodeIds.has(n.id),
   );
   const solidsByBone = groupSolidsByBone(scene.obbs);
-  const roleMap = new Map((rawTelemetry?.boneRoles ?? []).map((r) => [r.boneId, r.role]));
-  if (!hasArticulatedChains(bones, solidsByBone, roleMap)) {
+  const legs = new Set<string>(bones.filter((b) => b.limb === 'leg').map((b) => b.id));
+  if (!hasArticulatedChains(bones, solidsByBone, legs)) {
     return skipJointGate('Non-articulated rig; multi-segment joint integrity check skipped.');
   }
   const clips = collectTargetClips(model);
   const seams = collectSeamPairs(bones, solidsByBone);
-  const limbIds = bones.filter((b) => isLegBone(b.id, roleMap)).map((b) => b.id);
-  const torsoIds = bones.filter((b) => TORSO_BONE_RE.test(b.id)).map((b) => b.id);
+  const limbIds = [...legs];
+  const torsoIds = bones
+    .filter((b) => b.role === 'hips' || b.role === 'spine' || b.role === 'chest')
+    .map((b) => b.id);
   const ctx: AuditContext = {
     model,
     seams,

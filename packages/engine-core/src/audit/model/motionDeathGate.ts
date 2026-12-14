@@ -1,5 +1,5 @@
 import type { BakedChannel, BakedClip, RigJoint, SkinBonePoints } from '../../animation/contract';
-import { isBodySupportBone, isCoreMassBone, isDeathCollapseClip } from '../../animation/deathPin';
+import { deathPartition, isDeathCollapseClip } from '../../animation/deathPin';
 import { prepareBakedChannels, type PreparedBakedChannels } from '../../animation/numericChannel';
 import {
   IDENTITY_WORLD,
@@ -122,20 +122,26 @@ export const findMatchingAnimClip = (
 ): AnimationClip | undefined =>
   model.animations[clip.id] ?? Object.values(model.animations).find((a) => a.name === clip.name);
 
+export const motionBones = (ctx: MotionGateContext) =>
+  ctx.model
+    ? Object.values(ctx.model.scene.nodes).filter((b) => b.kind === 'bone')
+    : (ctx.joints ?? []);
+
 const maxPelvisRelY = (clip: BakedClip, ctx: MotionGateContext): number => {
+  const hips = ctx.joints?.find((j) => j.role === 'hips');
+  const hipId = motionBones(ctx).find((b) => b.role === 'hips')?.id ?? hips?.id;
   const animClip = ctx.model ? findMatchingAnimClip(ctx.model, clip) : undefined;
   if (animClip) {
     const ch = Object.values(animClip.channels).find(
-      (c) => c.targetNodeId === 'pelvis' && c.property === 'position',
+      (c) => c.targetNodeId === hipId && c.property === 'position',
     );
     return ch && ch.keys.length > 0
       ? Math.max(...ch.keys.map((k) => (typeof k.value[1] === 'number' ? k.value[1] : 0)))
       : 0;
   }
-  const pelvisCh = clip.channels.find((c) => c.jointId === 'pelvis' && c.property === 'position');
+  const pelvisCh = clip.channels.find((c) => c.jointId === hips?.id && c.property === 'position');
   if (!pelvisCh || pelvisCh.keys.length === 0) return 0;
-  const restY =
-    ctx.joints?.find((j) => j.id === 'pelvis' || j.role === 'pelvis')?.restPosition[1] ?? 0;
+  const restY = hips?.restPosition[1] ?? 0;
   return Math.max(...pelvisCh.keys.map((k) => (k.value as Vec3)[1] - restY));
 };
 
@@ -163,6 +169,7 @@ const sampleObbFrameMetrics = (
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
   posed: ReadonlyMap<string, PosedTransform>,
+  roles: ReturnType<typeof deathPartition>,
   hasBody: boolean,
   hasCore: boolean,
 ): { readonly minAll: number; readonly minBody: number; readonly minCore: number } => {
@@ -173,8 +180,8 @@ const sampleObbFrameMetrics = (
     const pid = obb.parentId ?? '';
     const obbMinY = minObbCornersY(obb, restWorld, posed);
     if (obbMinY < minAll) minAll = obbMinY;
-    if ((!hasBody || isBodySupportBone(pid)) && obbMinY < minBody) minBody = obbMinY;
-    if (hasCore && isCoreMassBone(pid) && obbMinY < minCore) minCore = obbMinY;
+    if ((!hasBody || !roles.isGear(pid)) && obbMinY < minBody) minBody = obbMinY;
+    if (hasCore && roles.isCore(pid) && obbMinY < minCore) minCore = obbMinY;
   }
   return { minAll, minBody, minCore };
 };
@@ -183,10 +190,18 @@ const sampleDeathObbMetrics = (
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
   source: NonNullable<MotionClipPoses['source']>,
+  roles: ReturnType<typeof deathPartition>,
 ): DeathMetrics => {
-  const hasCore = obbs.some((o) => isCoreMassBone(o.parentId ?? ''));
-  const hasBody = obbs.some((o) => isBodySupportBone(o.parentId ?? ''));
-  const restMinBodyY = sampleObbFrameMetrics(obbs, restWorld, restWorld, hasBody, hasCore).minBody;
+  const hasCore = obbs.some((o) => roles.isCore(o.parentId ?? ''));
+  const hasBody = obbs.some((o) => !roles.isGear(o.parentId ?? ''));
+  const restMinBodyY = sampleObbFrameMetrics(
+    obbs,
+    restWorld,
+    restWorld,
+    roles,
+    hasBody,
+    hasCore,
+  ).minBody;
   let globalMinAllY = Infinity;
   let maxMidBodyY = -Infinity;
   let finalMinAllY = Infinity;
@@ -194,7 +209,7 @@ const sampleDeathObbMetrics = (
   const steps = 40;
   for (let s = 0; s <= steps; s += 1) {
     const posed = source.sample((s / steps) * source.duration);
-    const frame = sampleObbFrameMetrics(obbs, restWorld, posed, hasBody, hasCore);
+    const frame = sampleObbFrameMetrics(obbs, restWorld, posed, roles, hasBody, hasCore);
     if (frame.minAll < globalMinAllY) globalMinAllY = frame.minAll;
     if (frame.minBody > maxMidBodyY) maxMidBodyY = frame.minBody;
     if (s === steps) {
@@ -212,10 +227,11 @@ const sampleDeathSkinMetrics = (
   sample: BakedWorldSampler,
   samplers: PreparedBakedChannels,
 ): DeathMetrics => {
-  const hasCore = skinBounds.some((b) => isCoreMassBone(b.boneId));
-  const hasBody = skinBounds.some((b) => isBodySupportBone(b.boneId));
-  const bodyBounds = hasBody ? skinBounds.filter((b) => isBodySupportBone(b.boneId)) : skinBounds;
-  const coreBounds = hasCore ? skinBounds.filter((b) => isCoreMassBone(b.boneId)) : [];
+  const roles = deathPartition(joints);
+  const hasCore = skinBounds.some((b) => roles.isCore(b.boneId));
+  const hasBody = skinBounds.some((b) => !roles.isGear(b.boneId));
+  const bodyBounds = hasBody ? skinBounds.filter((b) => !roles.isGear(b.boneId)) : skinBounds;
+  const coreBounds = hasCore ? skinBounds.filter((b) => roles.isCore(b.boneId)) : [];
   const restMinBodyY = minSkinY(bodyBounds, prepareBakedWorldSampler(joints, [], samplers)(0));
   let globalMinAllY = Infinity;
   let maxMidBodyY = -Infinity;
@@ -253,7 +269,12 @@ export const checkDeathGroundContact = (
   }
   let metrics: DeathMetrics | null = null;
   if (ctx.obbs && ctx.obbs.length > 0 && restWorld && poses.source) {
-    metrics = sampleDeathObbMetrics(ctx.obbs, restWorld, poses.source);
+    metrics = sampleDeathObbMetrics(
+      ctx.obbs,
+      restWorld,
+      poses.source,
+      deathPartition(motionBones(ctx)),
+    );
   } else if (ctx.skinBounds?.length && ctx.joints?.length && poses.baked) {
     metrics = sampleDeathSkinMetrics(ctx.skinBounds, ctx.joints, clip, poses.baked, samplers);
   }

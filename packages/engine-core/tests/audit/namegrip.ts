@@ -54,7 +54,7 @@ function gripFrame(
   const aim = axis.findWeaponAimBoneId(model, sockets);
   const primary = axis.isPrimaryAxisMainHandWeapon(model, sockets, telemetry);
   const joint = sockets[0]?.bone.id ?? aim;
-  const rig = telemetry.rigSockets?.find((s) => s.id === 'grip' || s.contract === 'HandGrip');
+  const rig = axis.gripSocket(telemetry);
   const anchor = telemetry.anchors?.find((a) => a.id === 'grip');
   if (!joint && !primary && !rig && !anchor) return null;
   const id = joint ?? rig?.jointId ?? anchor?.jointId;

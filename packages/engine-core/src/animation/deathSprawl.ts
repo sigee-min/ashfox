@@ -112,12 +112,10 @@ const horizontalLocalX = (worldQuat: Quat, sign: number): Vec3 => {
   return hx > 1e-3 ? [lx[0] / hx, 0, lx[2] / hx] : [sign, 0, 0];
 };
 
-const anatomicalLiftAxis = (jointId: string, worldQuat: Quat): Vec3 => {
-  if (/(?:shin|hock|lower)/i.test(jointId)) return horizontalLocalX(worldQuat, -1);
-  if (/(?:leg|thigh|foot|paw|upper)/i.test(jointId)) return horizontalLocalX(worldQuat, 1);
-  if (/(?:left|arm_upper_l|rider_arm_l)/i.test(jointId)) return [0, 0, -1];
-  if (/(?:right|arm_upper_r|rider_arm_r)/i.test(jointId)) return [0, 0, 1];
-  return horizontalLocalX(worldQuat, 1);
+const anatomicalLiftAxis = (bone: BoneNode, worldQuat: Quat): Vec3 => {
+  if (bone.limb === 'arm' && bone.side === 'left') return [0, 0, -1];
+  if (bone.limb === 'arm' && bone.side === 'right') return [0, 0, 1];
+  return horizontalLocalX(worldQuat, bone.role === 'lower_limb' ? -1 : 1);
 };
 
 const alignWithPrevHorizontal = (cand: Vec3, prevWorld: Vec3 | null): Vec3 => {
@@ -139,7 +137,7 @@ const resolvePrevWorldAxis = (
 };
 
 const pickHorizontalAxis = (
-  jointId: string,
+  bone: BoneNode,
   jointPose: WorldPose,
   r: Vec3,
   len: number,
@@ -149,7 +147,7 @@ const pickHorizontalAxis = (
 ): { readonly axis: Vec3; readonly nearVertical: boolean } => {
   const h = Math.hypot(r[0], r[2]);
   if (h <= 0.3 * len) {
-    const anat = anatomicalLiftAxis(jointId, jointPose.quat);
+    const anat = anatomicalLiftAxis(bone, jointPose.quat);
     return { axis: alignWithPrevHorizontal(anat, prevWorld), nearVertical: true };
   }
   const cand: Vec3 = [-r[2] / h, 0, r[0] / h];
@@ -162,7 +160,7 @@ const pickHorizontalAxis = (
 };
 
 const computeLiftRotation = (
-  jointId: string,
+  bone: BoneNode,
   jointPose: WorldPose,
   lowestPt: Vec3,
   targetY: number,
@@ -173,15 +171,7 @@ const computeLiftRotation = (
   const r = sub3(lowestPt, jointPose.pos);
   const len = length3(r);
   if (len <= 0.25 || jointPose.pos[1] <= lowestPt[1] + 0.04) return null;
-  const picked = pickHorizontalAxis(
-    jointId,
-    jointPose,
-    r,
-    len,
-    allowOrthoSwitch,
-    iterAxis,
-    prevWorld,
-  );
+  const picked = pickHorizontalAxis(bone, jointPose, r, len, allowOrthoSwitch, iterAxis, prevWorld);
   let axis = picked.axis;
   const rDotA = r[0] * axis[0] + r[2] * axis[2];
   const rPerp: Vec3 = [r[0] - rDotA * axis[0], r[1], r[2] - rDotA * axis[2]];
@@ -233,7 +223,7 @@ const clampJointSubtreeToFloor = (
     const jPose = frame.world.get(jointId);
     if (!jPose) break;
     const solved = computeLiftRotation(
-      jointId,
+      bone,
       jPose,
       point,
       targetY,
