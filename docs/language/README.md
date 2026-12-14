@@ -105,6 +105,9 @@ run `ashfox docs schema ambience_preset --json`. In JavaScript, import
 `describeLanguage` from `@ashfox/cli` to read the full version 1 registry.
 The type column includes units, bounds, choices and record references.
 
+Structures and worlds load the built-in `block` records through `std/world/surface/structure`.
+Run `ashfox library std list structure/block` to find the modules that export them.
+
 <!-- ashfox:schema:start -->
 
 ### `ambience_layer`

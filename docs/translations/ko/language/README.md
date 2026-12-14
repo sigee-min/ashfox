@@ -89,6 +89,9 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 `join`은 허용하는 연결 방식을 지정합니다. `access`에는 접근할 수 있도록 비워 둘 방향을 나열하고,
 `clearance`에는 확보할 여유 공간을 미터 단위로 입력합니다.
 
+구조물과 월드는 `std/world/surface/structure`를 통해 기본 `block` 레코드를 불러옵니다.
+이 레코드를 내보내는 모듈은 `ashfox library std list structure/block`으로 확인할 수 있습니다.
+
 <!-- ashfox:schema:start -->
 
 ### `ambience_layer`
