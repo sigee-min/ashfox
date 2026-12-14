@@ -12,6 +12,7 @@ import {
   resolveSettings,
   sliceWorkspace,
   validateDirectoryModelGraph,
+  validateWorkspaceLayout,
   type AshfoxSettings,
   type DeclaredAssetKind,
   type DirectoryFile,
@@ -96,6 +97,18 @@ export const loadSourceMetadata = (
   dirty ||= Object.keys(cached).length !== Object.keys(nextIndex).length;
   if (dirty && cache?.enabled) writeCacheJson(cache, indexKey, nextIndex);
   return result;
+};
+
+export const assertWorkspaceLayout = (
+  config: DirectoryWorkspace,
+  metaByPath: ReadonlyMap<string, NativeSourceMetadata>,
+  entryPaths: readonly string[],
+): void => {
+  const violation = validateWorkspaceLayout(config, metaByPath, entryPaths);
+  if (violation) {
+    const { code, path: file, message } = violation;
+    throw failureFromDiagnostics([{ code, file, message }]);
+  }
 };
 
 export const validateDeclaredSnapshotFiles = (

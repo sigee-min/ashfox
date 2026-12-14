@@ -45,6 +45,7 @@ export {
   type WorldImportSources,
 } from './node/worldImports';
 export {
+  assertWorkspaceLayout,
   narrowSnapshotToEntries,
   requireEntryClosure,
   validateDeclaredSnapshotFiles,

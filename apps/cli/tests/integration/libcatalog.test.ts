@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { BuildFailure, readSnapshot } from '@ashfox/asset-build';
+import { planWorkspaceExecution } from '../../../../packages/asset-build/src/node/entryPlan';
 import type { WorkspacePackage } from '@ashfox/engine-core';
 
 const root = path.resolve(__dirname, '../../../..');
@@ -81,6 +83,45 @@ const assertDiagnosticParity = (wsPath: string, cwd: string, code: string, file?
     diagnostics.push(report.diagnostics);
   }
   assert.deepEqual(diagnostics[1], diagnostics[0], 'catalog must preserve check diagnostics');
+};
+
+const testSharedModuleLayout = (temp: string): void => {
+  const dir = path.join(temp, 'shared-layout');
+  fs.mkdirSync(path.join(dir, 'assets/models'), { recursive: true });
+  const wsPath = path.join(dir, '.ashfoxworkspace');
+  const models = modelPackage([{ subpath: './shared', path: 'shared.ashfox' }]);
+  const entries = ['first', 'second'].map((name) => ({ name, path: `${name}.ashfox` }));
+  fs.writeFileSync(
+    wsPath,
+    workspaceJson('shared-layout', [{ ...models, manifest: { ...models.manifest, entries } }]),
+  );
+  for (const entry of entries) {
+    fs.writeFileSync(
+      path.join(dir, models.root, entry.path),
+      `ashfox 1\nmodel ${entry.name} { import "./shared.ashfox" as shared; }\n`,
+    );
+  }
+  const file = 'assets/models/shared.ashfox';
+  fs.writeFileSync(path.join(dir, file), 'ashfox 1\nmodule shared {}\n');
+  const snapshot = readSnapshot(wsPath);
+  const cache = { enabled: false, directory: dir, fingerprint: 'shared-layout' };
+  const code = 'layout.shared-in-module';
+  assert.throws(
+    () => planWorkspaceExecution(snapshot, cache),
+    (error: unknown) => {
+      assert.ok(error instanceof BuildFailure);
+      assert.deepEqual(error.diagnostics, [
+        {
+          severity: 'error',
+          code,
+          file,
+          message: 'Shared module imported by 2 entries must live under assets/module/',
+        },
+      ]);
+      return true;
+    },
+  );
+  assertDiagnosticParity(wsPath, temp, code, file);
 };
 
 const testCatalogGraphValidation = (temp: string): void => {
@@ -414,6 +455,7 @@ const testPosixBackslashWorkspaceIdentity = (temp: string): void => {
 const main = (): void => {
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-libcatalog-')));
   try {
+    testSharedModuleLayout(temp);
     testCatalogGraphValidation(temp);
     testCatalogInvalidEdges(temp);
     testEffectiveSourceBudget(temp, 'files');
