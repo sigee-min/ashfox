@@ -155,9 +155,11 @@ void integrate(ivec2 pixel) {
 	vec3 endpoint = view_point(uv,depth);
 	float len = length(endpoint-p);
 	vec3 ray = (endpoint-p)/max(len,0.0001);
-	float jitter = ashfoxVolumeJitter(pixel, fog.w);
 	vec3 sum = local_lights(p,ray,len);
-	if (depth > 0.0 && sun_power.w > 0.0) sum += shafts(p,ray,len,jitter);
+	if (depth > 0.0 && sun_power.w > 0.0) {
+		float jitter = ashfoxVolumeJitter(pixel, fog.w);
+		sum += shafts(p,ray,len,jitter);
+	}
 	imageStore(volume,pixel,vec4(sum,min(-endpoint.z,65504.0)));
 }
 

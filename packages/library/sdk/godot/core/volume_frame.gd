@@ -12,6 +12,10 @@
 		_lock.unlock()
 		return result
 
+	static func has_light(data: PackedFloat32Array) -> bool:
+		# The packed header ends with settings. Read sun_power.w and settings.z.
+		return data.size() >= 52 and (data[43] > 0.0 or int(data[50]) > 0)
+
 	func publish(data: PackedFloat32Array, scale: float) -> void:
 		_lock.lock()
 		_snapshot = data

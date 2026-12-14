@@ -9,6 +9,7 @@ import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worl
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { compileWithStdLook, testWorldAmbient } from '../support/look';
 import { ALL_STD_PRESETS, STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
+import { ambientBody, bindings, transpileClass } from '../support/nativewire/godot';
 import { rainGrid } from '../support/nativewire/godotrain';
 import { godotAmbient } from '../support/nativewire/godotambient';
 import { generateRuntimeSdk } from '../../src';
@@ -72,6 +73,72 @@ assert.deepEqual(callback.trimEnd().split('\n').slice(-7), [
   '\t\t\t_apply_projection(data, scene.get_view_projection(eye))',
   '\t\t\t_dispatch(buffers, eye, data, internal)',
 ]);
+
+assert.match(
+  gdRuntime,
+  /if not AmbientVolume\.has_light\(data\):\s+if _volume != null and _volume.enabled:\s+_volume.suspend\(\)\s+return\s+if _volume == null:[\s\S]*?_volume.publish\(data, _tier.volumetricScale\)\s+_volume.enabled = true/,
+);
+assert.match(volumeMethod('suspend'), /publish\(PackedFloat32Array\(\), 0\.0\)\s+enabled = false/);
+assert.match(
+  volumeMethod('_dispatch'),
+  /_device.buffer_update\([\s\S]*?for index in range\(2\):[\s\S]*?_device.compute_list_dispatch\([\s\S]*?_record_dispatch\(\)/,
+);
+
+// Execute the emitted callback with two eyes, counting calls at the GPU boundary.
+const renderSource = ['has_light', '_render_callback']
+  .map((name) => ambientBody(volumeClass, name))
+  .join('\n')
+  .replace(': PackedFloat32Array', ': Array')
+  .replace(': RenderData', ': Dictionary')
+  .replace(' as RenderSceneBuffersRD', '')
+  .replace('Vector2i(Vector2(internal) * scale).max(Vector2i.ONE)', 'internal')
+  .replace('world.duplicate()', 'world.slice()')
+  .replace(/^\t\t\t(_apply_view|_apply_projection|_dispatch)\(/gm, '\t\t\tvar result$1 := $1(');
+const renderCode = transpileClass('Volume', renderSource.split('\n'));
+function renderVolume(energy: number, halos: number, size = 68, scale = 0.5) {
+  const snapshot = Array(size).fill(0);
+  if (size > 43) snapshot[43] = Math.fround(energy);
+  if (size > 50) snapshot[50] = halos;
+  const eyes: number[] = [];
+  let prepared = 0;
+  const noop = () => {};
+  const inputs = {
+    ...bindings,
+    _snapshot: snapshot,
+    _scale: scale,
+    _lock: { lock: noop, unlock: noop },
+    _prepare: () => ++prepared,
+    _next_jitter: noop,
+    _apply_view: noop,
+    _apply_projection: noop,
+    _dispatch: (_buffers: object, eye: number) => eyes.push(eye),
+  };
+  const render = new Function(
+    ...Object.keys(inputs),
+    renderCode + '\nreturn Volume._render_callback;',
+  )(...Object.values(inputs));
+  render(0, {
+    get_render_scene_buffers: () => ({
+      get_internal_size: () => ({ x: 32, y: 32 }),
+      get_view_count: () => 2,
+    }),
+    get_render_scene_data: () => ({
+      get_cam_transform: () => ({ translated_local: noop }),
+      get_view_eye_offset: noop,
+      get_view_projection: noop,
+    }),
+  });
+  return { prepared, eyes };
+}
+const idle = { prepared: 0, eyes: [] };
+const lit = { prepared: 1, eyes: [0, 1] };
+assert.deepEqual(renderVolume(0, 0), idle);
+assert.deepEqual(renderVolume(-1, 0), idle);
+assert.deepEqual(renderVolume(1, 0, 50), idle);
+assert.deepEqual(renderVolume(1, 1, 68, 0), idle);
+assert.deepEqual(renderVolume(2 ** -126, 0), lit);
+assert.deepEqual(renderVolume(0, 1), lit);
+assert.deepEqual(renderVolume(1, 2), lit);
 
 const file = 'weather.ashfox';
 const resolveWeather = (rule: string) =>

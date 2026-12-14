@@ -82,7 +82,7 @@ class AmbientVolume extends CompositorEffect:
 		var world := _snapshot
 		var scale := _scale
 		_lock.unlock()
-		if world.is_empty() or scale <= 0:
+		if scale <= 0 or not has_light(world):
 			return
 		var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 		if buffers == null:
@@ -108,9 +108,13 @@ class AmbientVolume extends CompositorEffect:
 		if what == NOTIFICATION_PREDELETE:
 			_free_resources()
 
-	func release() -> void:
+	func suspend() -> void:
+		# A queued callback must not reuse the last lit frame.
+		publish(PackedFloat32Array(), 0.0)
 		enabled = false
-		publish(PackedFloat32Array(), 0)
+
+	func release() -> void:
+		suspend()
 		RenderingServer.call_on_render_thread(_free_resources)
 
 	func _free_resources() -> void:
