@@ -19,20 +19,9 @@ import {
   virtualLibrarySpecifierFromPath,
   type NativeSourceMetadata,
 } from '@ashfox/engine-core';
-import { toModuleDetail, type LibraryModuleDetail } from './format';
+import { toModuleDetail, type LibraryCatalogEntry, type LibraryCatalogUsedBy } from './format';
 
 const WORKSPACE_CONFIG_FILES = new Set(['.ashfoxworkspace', '.ashfoxworkspace.mjs']);
-
-interface LibraryCatalogUsedBy {
-  readonly workspace: string;
-  readonly packageName: string;
-  readonly entryName: string;
-  readonly sourcePath: string;
-}
-
-interface LibraryCatalogEntry extends LibraryModuleDetail {
-  readonly usedBy: readonly LibraryCatalogUsedBy[];
-}
 
 interface ValidatedEntryClosure {
   readonly packageName: string;

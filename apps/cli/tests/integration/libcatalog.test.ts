@@ -397,6 +397,18 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
   assert.deepEqual(queryUsedBy([parentWs, childWs], temp, 'std/model/rig/biped'), expected);
   assert.deepEqual(queryUsedBy([childWs, parentWs], temp, 'std/model/rig/biped'), expected);
 
+  const args = ['library', 'std', 'catalog'];
+  const query = [...args, '--workspace', childWs, '--workspace', parentWs, '--workspace', childWs];
+  const text = runCli(query, temp);
+  assert.equal(text.status, 0, text.stderr);
+  const group = [
+    'std/model/rig/biped',
+    ...expected.map(
+      (ref) => `  ${ref.packageName}/${ref.entryName}  ${sourcePath}  (${ref.workspace})`,
+    ),
+  ];
+  assert.ok(text.stdout.includes(group.join('\n') + '\n'));
+  assert.doesNotMatch(runCli(args, temp).stdout, /Workspace imports/);
   const aliasDir = path.join(temp, 'shared-entry-alias');
   fs.symlinkSync(parentDir, aliasDir, 'dir');
   const repeated = queryUsedBy(
@@ -411,6 +423,17 @@ const testMultiWorkspaceIdentity = (temp: string): void => {
     'std/model/rig/biped',
   );
   assert.deepEqual(repeated, expected);
+  const sprites = { ...modelPackage(), name: 'sprites', root: 'assets/sprites' };
+  const spriteDir = path.join(childDir, sprites.root);
+  fs.renameSync(modelDir, spriteDir);
+  fs.writeFileSync(
+    path.join(spriteDir, 'probe.ashfox'),
+    'ashfox 1\nsprite probe { profile = tile; canvas = (64px, 64px); }\n',
+  );
+  fs.writeFileSync(childWs, workspaceJson('child-ws', [sprites]));
+  const unused = runCli([...args, '--workspace', childWs], temp);
+  assert.equal(unused.status, 0, unused.stderr);
+  assert.match(unused.stdout, /No standard-library modules are used/);
 };
 
 const testPosixBackslashWorkspaceIdentity = (temp: string): void => {
