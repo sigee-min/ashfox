@@ -130,6 +130,24 @@ try {
     limit: 10000,
   });
   assert.ok(nested.ok, nested.detail);
+  if (process.platform !== 'win32') {
+    const worker = "process.on('SIGTERM',()=>{});console.log(process.pid);setTimeout(()=>{},5000)";
+    const layer = (source) => `import {runUnit} from ${JSON.stringify(runner)};
+      await runUnit('nested',['--input-type=module','-e',${JSON.stringify(source)}],10000);`;
+    for (const [signal, status] of [
+      ['SIGTERM', 143],
+      ['SIGINT', 130],
+    ]) {
+      const outer = spawn(process.execPath, ['--input-type=module', '-e', layer(layer(worker))]);
+      const [data] = await once(outer.stdout, 'data');
+      const pid = Number(data);
+      assert.ok(Number.isSafeInteger(pid) && pid > 1);
+      const stopped = once(outer, 'exit');
+      outer.kill(signal);
+      assert.equal((await stopped)[0], status);
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    }
+  }
   const signalTest = spawn(process.execPath, [
     '--input-type=module',
     '-e',

@@ -4,9 +4,17 @@ const { spawnSync } = require('node:child_process');
 // Each deadline owns its process group, including deadlines inside another runner.
 const detached = process.platform !== 'win32';
 const running = new Set();
+// Each nested runner needs time to reap its workers before its own parent escalates.
+const grace = Number(process.env.ASHFOX_REAP_MS) || 1000;
+const nestedEnv = (env) => ({
+  ...env,
+  ASHFOX_REAP_MS: String(Math.max(100, Math.floor(grace / 2))),
+});
+let exitStatus;
 const abort = (signal) => {
-  for (const child of running) killGroup(child);
-  process.exit(signal === 'SIGINT' ? 130 : 143);
+  if (exitStatus) return;
+  exitStatus = signal === 'SIGINT' ? 130 : 143;
+  for (const child of running) terminate(child);
 };
 const track = (child) => {
   if (!running.size) {
@@ -17,6 +25,7 @@ const track = (child) => {
   child.once('close', () => {
     running.delete(child);
     if (!running.size) {
+      if (exitStatus) process.exit(exitStatus);
       process.off('SIGINT', abort);
       process.off('SIGTERM', abort);
     }
@@ -48,7 +57,7 @@ const terminate = (child) => {
   // Signal the leader directly. Its exit listener reaps the group even if it was
   // already exiting when another worker failed.
   if (!child.kill('SIGTERM')) return;
-  const force = setTimeout(() => child.kill('SIGKILL'), 250);
+  const force = setTimeout(() => child.kill('SIGKILL'), grace);
   child.once('exit', () => clearTimeout(force));
 };
 
@@ -81,4 +90,4 @@ const supervise = (child, id, ms, fail) => {
   child.once('close', cancel);
   return cancel;
 };
-module.exports = { detached, terminate, supervise };
+module.exports = { nestedEnv, detached, terminate, supervise };

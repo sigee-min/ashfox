@@ -1,5 +1,5 @@
 'use strict';
-const { supervise, detached } = require('../tests/deadline');
+const { supervise, detached, nestedEnv } = require('../tests/deadline');
 const { spawn } = require('node:child_process');
 const { GROUPS } = require('./ciGroups');
 const path = require('node:path');
@@ -24,7 +24,7 @@ const runTask = (task, env) =>
     const child = spawn(task.cmd, spawnArgs, {
       detached: Boolean(env.GITHUB_ACTIONS) && detached,
       cwd: REPO_ROOT,
-      env,
+      env: nestedEnv(env),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';

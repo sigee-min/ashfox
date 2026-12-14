@@ -14,7 +14,7 @@ export const runPhase = ({ slot, args, env, limit }) =>
     const child = spawn(process.execPath, args, {
       cwd: ROOT,
       detached: deadline.detached,
-      env: { ...base, ASHFOX_CLI_PREBUILT: '1', ...env },
+      env: deadline.nestedEnv({ ...base, ASHFOX_CLI_PREBUILT: '1', ...env }),
       stdio: 'inherit',
     });
     deadline.supervise(child, env.ASHFOX_CAPTURE_GROUP || slot, limit, (error) =>
