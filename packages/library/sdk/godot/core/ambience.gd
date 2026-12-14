@@ -176,6 +176,11 @@ class AmbiencePlayer:
 		parent = world.root
 		mix = AmbienceMix.new(world.manifest.ambience, world.manifest.get("worldState", {}).get("weatherPresets", []))
 		set_budget(tier)
+		refresh_sounds()
+
+	func refresh_sounds() -> void:
+		_reset_voices()
+		next_rank = 0.0
 		for preset in mix.wire.presets.values():
 			for layer in preset.layers:
 				host._prepare_sound(layer.sound)
@@ -199,10 +204,11 @@ class AmbiencePlayer:
 			return "Master"
 		var space: String = mix.wire.enclosures[id].space
 		var ir: String = mix.wire.get("reverb", {}).get(space, "")
-		if ir.is_empty() or not host._audio_streams.has(ir):
+		var impulse: AudioStream = null if ir.is_empty() else host._audio_stream(ir)
+		if impulse == null:
 			return "Master"
 		if not reverbs.has(space):
-			reverbs[space] = _reverb_bus(space, host._audio_streams[ir])
+			reverbs[space] = _reverb_bus(space, impulse)
 		return reverbs[space]
 
 	func _route(id: int, room: int) -> String:
@@ -233,17 +239,21 @@ class AmbiencePlayer:
 		free_players.append(player)
 		voices.erase(key)
 
+	static func _volume_db(gain: float) -> float:
+		return linear_to_db(maxf(gain, 1e-6))
+
 	func _start(choice: Dictionary, room: int, point: Vector3) -> void:
 		var player: AudioStreamPlayer3D = _new_player() if free_players.is_empty() else free_players.pop_back()
 		var layer: Dictionary = choice.layer
-		player.volume_db = -120.0
+		var one_shot: bool = layer.has("intervalS")
+		var gain: float = choice.gain if one_shot else 0.0
+		player.volume_db = _volume_db(gain)
 		player.global_position = mix.position(choice.entry, point)
 		player.bus = _route(choice.bus, room)
-		var one_shot: bool = layer.has("intervalS")
 		if not host.configure_audio_player(layer.sound, player, one_shot):
 			free_players.append(player)
 			return
-		voices[choice.key] = {"player": player, "choice": choice, "gain": 0.0, "target": choice.gain, "end": deadline}
+		voices[choice.key] = {"player": player, "choice": choice, "gain": gain, "target": choice.gain, "end": deadline}
 		if one_shot:
 			next_shot[choice.key] = clock + player.stream.get_length() + randf_range(layer.intervalS[0], layer.intervalS[1])
 
@@ -264,7 +274,7 @@ class AmbiencePlayer:
 				reverbs.erase(space)
 
 	func _eligible(key: int, sound: String) -> bool:
-		return host._audio_streams.has(sound) and (voices.has(key) or next_shot.get(key, 0.0) <= clock)
+		return host._audio_stream(sound) != null and (voices.has(key) or next_shot.get(key, 0.0) <= clock)
 
 	func _select(world: AshfoxWorldHandle, point: Vector3, room: int) -> void:
 		var ranked: Array = mix.rank(point, room, world.active_time_stage, world._wet_rain_intensity, world.active_weather, limit, _eligible)
@@ -304,7 +314,7 @@ class AmbiencePlayer:
 				continue
 			var blend: float = 1.0 if clock >= voice.end else dt / (voice.end - clock + dt)
 			voice.gain = lerpf(voice.gain, voice.target, blend)
-			voice.player.volume_db = linear_to_db(maxf(voice.gain, 1e-6))
+			voice.player.volume_db = _volume_db(voice.gain)
 			voice.player.global_position = mix.position(voice.choice.entry, point)
 		if clock >= next_rank:
 			_select(world, point, room)
@@ -320,9 +330,12 @@ class AmbiencePlayer:
 			_prune()
 		_transition(room, dt)
 
-	func dispose() -> void:
+	func _reset_voices() -> void:
 		for key in voices.keys():
 			_release(key)
 		_prune()
-		free_players.clear()
 		pending.clear()
+
+	func dispose() -> void:
+		_reset_voices()
+		free_players.clear()

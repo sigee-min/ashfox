@@ -142,14 +142,13 @@ for (const member of [
 // 6. GDScript audio streaming helpers.
 assert.match(gdRuntime, /func is_streamed\(sound_id: String\) -> bool:/);
 assert.match(gdRuntime, /func variant_codec\(sound_id: String\) -> String:/);
-const loadStream = bodyOf(
-  gdRuntime,
-  'func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:',
-);
+const loader = 'func load_audio_stream(sound_id: String, base_dir: String) -> AudioStream:';
+const loadStream = bodyOf(gdRuntime, loader);
 assert.match(loadStream, /AudioStreamOggVorbis\.load_from_file\(path\)/);
 assert.match(loadStream, /AudioStreamWAV\.load_from_file\(path\)/);
 assert.match(loadStream, /set_meta\("ashfox_stream", is_streamed\(sound_id\)\)/);
-assert.match(loadStream, /register_audio_stream\(sound_id, stream\)/);
+assert.match(loadStream, /_loaded_audio\[sound_id\] = stream/);
+assert.doesNotMatch(loadStream, /register_audio_stream\(/);
 
 // 7. GDScript actor: damage swaps free the prior node, audio player is lazy, shapes are cached.
 const gdDamage = bodyOf(gdActor, 'func set_damage_state(');

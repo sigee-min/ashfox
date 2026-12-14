@@ -50,7 +50,8 @@ func dispose() -> void:
 	_vfx_pools.clear()
 	_vfx_scenes.clear()
 	_vfx_specs.clear()
-	_audio_streams.clear()
+	_registered_audio.clear()
+	_loaded_audio.clear()
 
 func _exit_tree() -> void:
 	dispose()
