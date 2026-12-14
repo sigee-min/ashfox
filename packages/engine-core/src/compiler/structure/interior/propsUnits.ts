@@ -238,90 +238,7 @@ const cornerRows = (
   [`${tag}_br`, x1 - w, y0, z1 - w, x1, y1, z1, tile],
 ];
 
-const barrelRackBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
-  toBoxes([
-    ['skid_l', 0.8, 0, 1.8, 3.2, 1.5, 14.2, mat.darkWood],
-    ['skid_r', w16 - 3.2, 0, 1.8, w16 - 0.8, 1.5, 14.2, mat.darkWood],
-    [['cradle_l', 'caster'], 1, 1.5, 2, 3, 21.5, 14, mat.trim],
-    [['cradle_r', 'caster'], w16 - 3, 1.5, 2, w16 - 1, 21.5, 14, mat.trim],
-    [['barrel_lo', 'caster'], 3, 2, 3, w16 - 3, 11, 13, 'barrel_side'],
-    [['hoop_l', 'detail'], 4, 1.8, 2.8, 5.5, 11.2, 13.2, mat.metal],
-    [['hoop_r', 'detail'], w16 - 5.5, 1.8, 2.8, w16 - 4, 11.2, 13.2, mat.metal],
-    [['spigot', 'detail'], w16 / 2 - 1, 5, 1, w16 / 2 + 1, 7, 3, mat.metal],
-    [['spigot_tap', 'detail'], w16 / 2 - 0.4, 7, 1.1, w16 / 2 + 0.4, 8.2, 1.9, mat.accent],
-    [['mid_rail', 'detail'], 1.4, 12.0, 2.8, w16 - 1.4, 13.2, 13.6, mat.darkWood],
-    [['barrel_hi', 'caster'], 3.4, 13.2, 4.0, w16 - 3.4, 20.4, 12.6, 'barrel_side'],
-    [['hoop_hi_l', 'detail'], 4.6, 13.0, 3.8, 5.8, 20.6, 12.8, mat.metal],
-    [['hoop_hi_r', 'detail'], w16 - 5.8, 13.0, 3.8, w16 - 4.6, 20.6, 12.8, mat.metal],
-    [['bottle_shelf', 'relief'], 0.8, 21.5, 8.2, w16 - 0.8, 22.8, 15.2, mat.wood],
-    [
-      ['bottle_a', 'detail'],
-      2.4,
-      22.8,
-      10.0,
-      4.0,
-      26.2,
-      11.6,
-      'stained_glass',
-      'translucent',
-      '#6db36b',
-    ],
-    [
-      ['bottle_b', 'detail'],
-      5.2,
-      22.8,
-      10.2,
-      6.8,
-      25.8,
-      11.8,
-      'stained_glass',
-      'translucent',
-      '#d49a45',
-    ],
-    [
-      ['bottle_c', 'detail'],
-      w16 - 4.4,
-      22.8,
-      10.0,
-      w16 - 2.8,
-      26.4,
-      11.6,
-      'stained_glass',
-      'translucent',
-      '#8b2d2d',
-    ],
-  ]);
-
-const displayCaseBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] => {
-  const [hw, em] = [w16 / 2, mat.emissiveColor];
-  return toBoxes([
-    [['plinth', 'caster'], 1, 0, 1, w16 - 1, 9.5, 15, mat.darkWood],
-    [['plinth_trim', 'caster'], 0.8, 9.5, 0.8, w16 - 0.8, 10.3, 15.2, mat.metal],
-    ['liner', 2, 10.3, 2, w16 - 2, 11.5, 14, mat.fabric],
-    ['relic_base', hw - 2.6, 11.5, 5.4, hw + 2.6, 12.3, 10.6, mat.metal],
-    ['relic', hw - 1.8, 12.3, 6.2, hw + 1.8, 16.4, 9.8, 'stained_glass', 'emissive', em],
-    ...cornerRows('mullion', 1.3, w16 - 1.3, 1.3, 14.7, 0.8, 10.3, 24, mat.metal),
-    ['glass', 1.6, 10.3, 1.6, w16 - 1.6, 24, 14.4, 'glass', 'translucent'],
-    ['cap', 1, 24, 1, w16 - 1, 25.5, 15, mat.trim],
-  ]);
-};
-
-const holoScreenBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] => {
-  const em = mat.emissiveColor;
-  return toBoxes([
-    ['emitter_base', 1.5, 0, 5.5, w16 - 1.5, 1.4, 10.5, mat.darkWood],
-    ['emitter', 2.2, 1.4, 6, w16 - 2.2, 3, 10, mat.metal],
-    ['fin_l', 1.5, 1.4, 6.5, 2.3, 4.5, 9.5, mat.metal],
-    ['fin_r', w16 - 2.3, 1.4, 6.5, w16 - 1.5, 4.5, 9.5, mat.metal],
-    emRow(['beam', 'caster'], 2, 3, 7.5, w16 - 2, 22, 8.5, em, 'translucent'),
-    emRow('scan_hi', 3, 16, 7.2, w16 - 3, 18.6, 8.8, em),
-    emRow('scan_mid', 4.5, 12.2, 7.2, w16 - 4.5, 14.0, 8.8, em),
-    emRow('scan_lo', 3.8, 7.8, 7.2, w16 - 3.8, 10.0, 8.8, em),
-    emRow('top_bar', 2, 21.5, 7.1, w16 - 2, 22.6, 8.9, em),
-  ]);
-};
-
-const cabinetBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+export const cabinetBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ...cornerRows('foot', 1.0, w16 - 1.0, 2.2, 15.0, 1.6, 0, 2, mat.metal),
     [['carcass', 'caster'], 0.6, 2, 2, w16 - 0.6, 22, 15.5, mat.darkWood],
@@ -332,7 +249,7 @@ const cabinetBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[
     ['crown', 0, 22, 1, w16, 24, 16, mat.trim],
   ]);
 
-const wardrobeBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
+export const wardrobeBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft[] =>
   toBoxes([
     ...cornerRows('foot', 1.0, w16 - 1.0, 2.0, 15.0, 1.6, 0, 2.0, mat.darkWood),
     [['carcass', 'caster'], 0.6, 2.0, 2.0, w16 - 0.6, 28.5, 15.6, mat.darkWood],
@@ -342,18 +259,6 @@ const wardrobeBoxes = (w16: number, mat: StyleMaterials): readonly LocalBoxDraft
     [['handle_r', 'detail'], w16 / 2 + 1.0, 13.5, 0.6, w16 / 2 + 1.8, 16.5, 1.2, mat.metal],
     ['crown', 0, 28.5, 0.8, w16, 30.5, 16.0, mat.trim],
   ]);
-
-export const buildStorageBoxes = (
-  kind: 'barrel_rack' | 'display_case' | 'cabinet' | 'wardrobe' | 'holo_screen',
-  w16: number,
-  mat: StyleMaterials,
-): readonly LocalBoxDraft[] => {
-  if (kind === 'barrel_rack') return barrelRackBoxes(w16, mat);
-  if (kind === 'display_case') return displayCaseBoxes(w16, mat);
-  if (kind === 'holo_screen') return holoScreenBoxes(w16, mat);
-  if (kind === 'wardrobe') return wardrobeBoxes(w16, mat);
-  return cabinetBoxes(w16, mat);
-};
 
 export const buildCeilingLightBoxes = (
   kind: 'pendant' | 'chandelier',

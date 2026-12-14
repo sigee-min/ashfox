@@ -281,13 +281,6 @@ const testFurnitureSilhouettesAndVignettes = (): void => {
   assert.ok(term.boxes.some((b) => b.id.includes(':key_glow:') && b.layer === 'emissive'));
   assert.ok(term.boxes.some((b) => b.id.includes(':screen:') && b.layer === 'emissive'));
 
-  const dcase = compileInteriorProp(
-    { id: 'dc', kind: 'display_case', at: [2, 1, 2], facing: 'north' },
-    scifi,
-    1,
-  );
-  assert.ok(dcase.boxes.some((b) => b.id.includes(':mullion_fl:')));
-
   const cab = compileInteriorProp(
     { id: 'cb', kind: 'cabinet', at: [2, 1, 2], facing: 'north' },
     rustic,

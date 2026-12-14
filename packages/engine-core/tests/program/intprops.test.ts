@@ -40,10 +40,7 @@ const testParametricPropsAndAutoJoin = (): void => {
     'terminal',
     'dining_set',
     'fireplace',
-    'barrel_rack',
-    'display_case',
     'cabinet',
-    'holo_screen',
   ];
   for (const kind of kinds) {
     const res = compileInteriorProp(

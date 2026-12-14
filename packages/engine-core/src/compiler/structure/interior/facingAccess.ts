@@ -17,7 +17,7 @@ import {
   findFocalAlongRay,
   facingOccupancyFor,
   frontCellsOfRect,
-  profileAccessCells,
+  blockedAccessSides,
   isWallOrPartitionCell,
   sideCellsOfRect,
   type CellRect,
@@ -199,8 +199,7 @@ export const evaluateStationAccess = (
   isCellOpen: CellOpenPredicate,
 ): StationAccessResult => {
   if (spec.profile) {
-    const cells = profileAccessCells(spec, rect, facing);
-    const accessible = cells.every(([x, z]) => isCellOpen(x, z));
+    const accessible = !blockedAccessSides(spec, rect, isCellOpen, facing);
     return { accessible, mode: accessible ? 'front_open' : 'blocked', pairedSeat: false };
   }
   const front = frontCellsOfRect(rect, facing);

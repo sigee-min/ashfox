@@ -8,7 +8,7 @@ import {
   FRONT_ACCESS_KINDS,
   effectivePropFacing,
   frontCellsOfRect,
-  profileAccessCells,
+  profileAccessSides,
   propCellRect,
 } from './facingEnv';
 import { packCellKey } from '../tiles/voxelKey';
@@ -101,7 +101,7 @@ export const propReservations = (
   const front = {
     cells: cellKeys(
       spec.profile
-        ? profileAccessCells(spec, rect)
+        ? profileAccessSides(spec, rect).flat()
         : frontCellsOfRect(rect, effectivePropFacing(spec)),
     ),
     span: { ...clearance, owner: spec.group_id, inferred: spec.facing_explicit === false },

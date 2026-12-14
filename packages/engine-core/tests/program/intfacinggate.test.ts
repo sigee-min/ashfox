@@ -18,7 +18,7 @@ import { compileInteriorProps } from '../../src/compiler/structure/interior/prop
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { makeRoom, openGridOf, propAt } from '../support/facing';
-import { structureOf } from '../support/interior';
+import { boxProfile, structureOf } from '../support/interior';
 
 const testWideSeatSemanticGate = (): void => {
   // Competing-candidate regression: adjacent same-group focal + partially open north front used to
@@ -91,13 +91,26 @@ const testWideSeatSemanticGate = (): void => {
 
 const testStationSemanticGates = (): void => {
   // Full semantic audit gate passes after placedProps on previously divergent rooms.
-  for (const [id, kind, blockSides] of [
-    ['desk_c', 'counter', true],
-    ['rack_b', 'barrel_rack', false],
-    ['holo_h', 'holo_screen', false],
+  for (const [id, contact, blockSides] of [
+    ['desk_c', undefined, true],
+    ['rack_b', 'wood', false],
+    ['holo_h', 'metal', false],
   ] as const) {
     const props: InteriorPropSpec[] = [
-      { id, kind, at: [4, 1, 4], size: [1, 1], facing: 'north', facing_explicit: false },
+      {
+        id,
+        ...(contact
+          ? {
+              asset_alias: id,
+              material: contact,
+              profile: { ...boxProfile(), access: ['north'] as const },
+            }
+          : { kind: 'counter' as const }),
+        at: [4, 1, 4],
+        size: [1, 1],
+        facing: 'north',
+        facing_explicit: false,
+      },
       propAt('seat_n', 4, 3, 'chair'),
       ...(blockSides ? [propAt('side_w', 3, 4), propAt('side_e', 5, 4)] : []),
     ];
@@ -105,7 +118,12 @@ const testStationSemanticGates = (): void => {
     const solved = placedProps(initial, props, structureOf(initial));
     const room = makeRoom(solved);
     const compiled = compileInteriorProps(solved, room.style_dna, room.seed);
-    const snapshot = buildCirculationSnapshot(room, structureOf(room), compiled.boxes);
+    const snapshot = buildCirculationSnapshot(
+      room,
+      structureOf(room),
+      compiled.boxes,
+      compiled.custom_mounts,
+    );
     const gate = evaluateInteriorSemanticGates(room, snapshot).find(
       (g) => g.id === 'blocked_station_access',
     );

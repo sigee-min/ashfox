@@ -46,10 +46,7 @@ const PROP_ROLE_PROFILE: Readonly<Record<InteriorPropKind, readonly PropRole[]>>
   bed: ['wall_backed', 'perimeter_access', 'station_hook'],
   wardrobe: ['wall_backed', 'front_access', 'hinge_hook'],
   fireplace: ['focal', 'wall_backed', 'front_access', 'hearth_hooks'],
-  barrel_rack: ['front_access'],
-  display_case: ['wall_backed', 'front_access', 'hinge_hook'],
   cabinet: ['wall_backed', 'front_access', 'hinge_hook'],
-  holo_screen: ['focal', 'front_access', 'tech_hooks'],
   counter: ['focal', 'front_access', 'station_hook'],
   wall_shelf: ['wall_backed'],
   rug: ['passable'],
@@ -97,16 +94,26 @@ export const frontCellsOfRect = (
   return out;
 };
 
-export const profileAccessCells = (
+export const profileAccessSides = (
   spec: InteriorPropSpec,
   rect: CellRect,
   facing = effectivePropFacing(spec),
 ) => {
   const turns = CLOCKWISE_FACING.indexOf(facing);
-  return (spec.profile?.access ?? []).flatMap((side) =>
+  return (spec.profile?.access ?? []).map((side) =>
     frontCellsOfRect(rect, CLOCKWISE_FACING[(CLOCKWISE_FACING.indexOf(side) + turns) % 4]!),
   );
 };
+
+// Each declared approach side needs a reachable cell, including on a wide front.
+export const blockedAccessSides = (
+  spec: InteriorPropSpec,
+  rect: CellRect,
+  open: (x: number, z: number) => boolean,
+  facing = effectivePropFacing(spec),
+) =>
+  profileAccessSides(spec, rect, facing).filter((side) => !side.some(([x, z]) => open(x, z)))
+    .length;
 
 export const backCellsOfRect = (
   rect: CellRect,

@@ -182,7 +182,7 @@ const testPrunedNbtCellDoesNotClearTheGate = (): void => {
 
 const testPartNamesAndGlassDoNotExemptFurniture = (): void => {
   const product = compileRooms('');
-  for (const kind of ['shelving', 'display_case', 'cooking_stove'] as const) {
+  for (const kind of ['shelving', 'cooking_stove'] as const) {
     assert.throws(
       () => compileRooms(`${kind} p { at = (5, 3, 5); facing = north; }`),
       /Room left prop p conflicts with real grid/,
@@ -197,7 +197,6 @@ const testSupportedAndExemptFixturesPass = (): void => {
     'pendant p { on = center; }',
     'chandelier c { on = center; }',
     'wall_shelf s { at = (5, 3, 2); facing = south; }',
-    'display_case d { on = center; }',
     'alcove a { kind = cryo_pod; wall = east; width = 3; height = 3; y_offset = 1b; }',
     'mezzanine m { on = north; depth = 3; railing = timber; support_pillars = false; table t { } }',
     'platform m { on = center; size = (4, 3); height = 0.5b; railing = iron; }',

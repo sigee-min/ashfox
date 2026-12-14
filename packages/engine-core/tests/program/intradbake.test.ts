@@ -1,3 +1,4 @@
+import { compileFurnishedRoom } from '../support/camera';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
@@ -47,11 +48,24 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     1,
   );
   const [h0, h90] = [0, 90].map((d) =>
-    repTbl(
-      `holo_screen scr { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = ${d}; }`,
+    compileFurnishedRoom(
+      'ao_room',
+      makeAoSrc(0.4)
+        .replace(
+          'structure ao_room {',
+          'structure ao_room { import "std/asset/furniture/holo_screen" as screen;',
+        )
+        .replace(
+          'table tbl { at = (4, 1, 4); size = (2, 1); facing = north; }',
+          `place scr { asset = screen; at = (4, 1, 4); facing = north; rotation_deg = ${d}; }`,
+        ),
     ),
   );
-  assert.notDeepEqual(h0!.grid.interiors![0]!.ir.boxes, h90!.grid.interiors![0]!.ir.boxes);
+  assert.notDeepEqual(
+    h0!.grid.interiors![0]!.custom_mounts,
+    h90!.grid.interiors![0]!.custom_mounts,
+  );
+  assert.notDeepEqual(h0!.playableMeta.lights, h90!.playableMeta.lights);
   assert.ok(h0!.bakedMesh.instances.every((i) => !('lightRgb' in i)));
   const lids = new Set(h0!.playableMeta.lights.map((l) => l.id));
   const tids = h0!.grid

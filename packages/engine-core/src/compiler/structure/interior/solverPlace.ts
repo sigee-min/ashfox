@@ -1,4 +1,4 @@
-import { isPassable, profileAccessCells } from './facingEnv';
+import { isPassable, blockedAccessSides } from './facingEnv';
 import type { InteriorPropSpec } from './contract';
 import { type StructuralOccupancy } from './occupancy';
 import {
@@ -150,10 +150,12 @@ const profilePenalty = (
   structure: StructuralOccupancy,
 ) => {
   const span = propSpanY(spec);
-  const blocked = profileAccessCells(spec, propCellRect(spec)).some(
-    ([x, z]) =>
-      !isGridAccessCell(structure, x, z, span.y0) ||
-      isCellBlockedAt(occupied.clearance, packCellKey(x, z), span),
+  const blocked = blockedAccessSides(
+    spec,
+    propCellRect(spec),
+    (x, z) =>
+      isGridAccessCell(structure, x, z, span.y0) &&
+      !isCellBlockedAt(occupied.clearance, packCellKey(x, z), span),
   );
   const obstructs = coords.some(([x, z]) =>
     isFrontBlockedAt(reservedFront, packCellKey(x, z), span, undefined, true),

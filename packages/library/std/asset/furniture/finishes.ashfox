@@ -165,6 +165,19 @@ module finishes {
       chart spruce2 : spruce {}
     }
   }
+  export surface DisplayCaseFinish {
+    material opaque { edge_wear = 0.15; }
+    texture atlas {
+      density = 2; background = base; background_alpha = 255;
+      palette { base = wood.WoodParams.oak_shadow; }
+      chart mullion : brass {}
+      chart birch1 : birch {}
+      chart oak1 : oak {}
+      chart oak2 : oak {}
+      chart spruce1 : spruce {}
+      chart spruce2 : spruce {}
+    }
+  }
   export surface ShelvingFinish {
     material opaque { edge_wear = 0.15; }
     texture atlas {
@@ -224,6 +237,11 @@ module finishes {
     texture atlas {
       density = 2; background = base; background_alpha = 255;
       palette { base = wood.WoodParams.oak_shadow; }
+      chart small_keg : oak {}
+      chart band : worn_steel {}
+      chart ledge : spruce {}
+      chart bottle : brass {}
+      chart neck : brass {}
       chart oak1 : oak {}
       chart spruce1 : spruce {}
       chart spruce2 : spruce {}

@@ -74,7 +74,7 @@ structure test_hall {
         partition divider { style = colonnade; axis = x; at = 8; from = 2; to = 12; doorway_at = 7; doorway_width = 2; }
         wall_line {
           on = east;
-          barrel_rack { size = (2, 1); }
+          shelving { size = (2, 1); }
           cabinet { size = (2, 1); }
         }
         dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }

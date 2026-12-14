@@ -15,7 +15,8 @@ import {
   buildChairGeometry,
   buildRugBoxes,
   buildShelvingBoxes,
-  buildStorageBoxes,
+  cabinetBoxes,
+  wardrobeBoxes,
   buildTerminalBoxes,
 } from './propsUnits';
 import { buildPewGeometry, buildSofaGeometry } from './propsSofa';
@@ -104,11 +105,8 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
     fixedDepthB: 1,
   }),
   fireplace: prop((c) => buildFireplaceBoxes(c.w16, c.mat), 25),
-  barrel_rack: prop((c) => buildStorageBoxes('barrel_rack', c.w16, c.mat), 14),
-  display_case: prop((c) => buildStorageBoxes('display_case', c.w16, c.mat), 25.5),
-  cabinet: prop((c) => buildStorageBoxes('cabinet', c.w16, c.mat), 24),
-  wardrobe: prop((c) => buildStorageBoxes('wardrobe', c.w16, c.mat), 30.5),
-  holo_screen: prop((c) => buildStorageBoxes('holo_screen', c.w16, c.mat), 3),
+  cabinet: prop((c) => cabinetBoxes(c.w16, c.mat), 24),
+  wardrobe: prop((c) => wardrobeBoxes(c.w16, c.mat), 30.5),
   pendant: prop((c) => buildCeilingLightBoxes('pendant', c.mat, c.spec.drop_b), 12, {
     fixture: 'suspended',
   }),

@@ -55,7 +55,7 @@ structure yaw_col {
     room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        dining_set t_rot { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = 90; seats = 2; }
+        dining_set t_rot { at = (4, 1, 4); facing = north; rotation_deg = 90; seats = 2; }
         cabinet cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
         chair c_rot { at = (2, 1, 2); facing = north; rotation_deg = 90; }
         place m_east { asset = lamp; at = (1, 1, 7); facing = east; }
@@ -160,8 +160,8 @@ const testYawCollisionAndDrapery = (): void => {
 };
 
 const testMultiRoomAndPrefabRotate = (): void => {
-  const twoRoomSrc = `ashfox 1 structure mr { size = (17b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r1 { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { holo_screen scr { at = (4, 1, 4); size = (3, 1); facing = north; } } } room r2 { from = (9b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { holo_screen scr { at = (12, 1, 4); size = (3, 1); facing = north; } table t1 { at = (10, 1, 2); } table t2 { at = (14, 1, 2); } story tavern_meal { on = t1; } story tavern_meal { on = t2; } drapery chains { from = (160, 64, 32); to = (192, 64, 32); } drapery chains { from = (208, 64, 32); to = (240, 64, 32); } } } facade r1.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r2.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
-  const mr = compileOne('mr.ashfox', twoRoomSrc);
+  const twoRoomSrc = `ashfox 1 structure mr { import "std/asset/furniture/holo_screen" as screen; size = (17b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r1 { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (4, 1, 4); facing = north; } } } room r2 { from = (9b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { place scr { asset = screen; at = (12, 1, 4); facing = north; } table t1 { at = (10, 1, 2); } table t2 { at = (14, 1, 2); } story tavern_meal { on = t1; } story tavern_meal { on = t2; } drapery chains { from = (160, 64, 32); to = (192, 64, 32); } drapery chains { from = (208, 64, 32); to = (240, 64, 32); } } } facade r1.south { door { at = center; width = 1b; height = 2b; block = door; } } facade r2.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
+  const mr = compileFurnishedRoom('mr', twoRoomSrc);
   const mrLightIds = new Set(mr.playableMeta.lights.map((l) => l.id));
   const r2Boxes = mr.grid.interiors![1]!.ir.boxes;
   assert.equal(new Set(r2Boxes.map((b) => b.id)).size, r2Boxes.length);

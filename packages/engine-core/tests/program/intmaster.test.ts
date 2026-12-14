@@ -182,30 +182,10 @@ const testArchitecturalMillworkAndProps = (): void => {
     'gothic sofa should render as carved church pew',
   );
 
-  const rusticDna = parseClosedStyleDna({
-    arch: 'rustic',
-    furn: 'rustic',
-    mood: 'warm_hearth',
-    organic: 0.5,
-  });
-  const kegs = compileInteriorProp(
-    { id: 'keg_1', kind: 'barrel_rack', at: [2, 1, 2], size: [2, 1], facing: 'south' },
-    rusticDna,
-    7,
-  );
-  assert.ok(
-    kegs.boxes.some((b) => b.id.includes(':barrel_hi:')),
-    'barrel_rack should stack upper keg',
-  );
-  assert.ok(
-    kegs.boxes.some((b) => b.id.includes(':bottle_a:')),
-    'barrel_rack should include bottle shelf',
-  );
-
   const ir = {
     room_id: 'r',
     units_per_block: 16 as const,
-    boxes: [...shell.boxes, ...kegs.boxes],
+    boxes: [...shell.boxes, ...pew.boxes],
     clear_path_cells: [],
     corbel_blocked_cells: [],
   };

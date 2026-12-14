@@ -22,7 +22,7 @@ import {
 } from '../../src/compiler/structure/interior/facingEnv';
 import { placedProps } from '../support/facing';
 import { makeRoom, openGridOf, propAt } from '../support/facing';
-import { structureOf } from '../support/interior';
+import { boxProfile, structureOf } from '../support/interior';
 
 const FACINGS: readonly CardinalFacing[] = ['north', 'south', 'east', 'west'];
 
@@ -188,13 +188,10 @@ const testPairedSeatDeskCounterExceptions = (): void => {
 
 const testNonQualifyingFrontAccessProps = (): void => {
   const nonQualifying: readonly InteriorPropKind[] = [
-    'barrel_rack',
-    'holo_screen',
     'shelving',
     'cabinet',
     'fireplace',
     'wardrobe',
-    'display_case',
   ];
 
   for (const kind of nonQualifying) {
@@ -229,10 +226,11 @@ const testNonQualifyingFrontAccessProps = (): void => {
     }
   }
 
-  for (const kind of ['barrel_rack', 'holo_screen'] as const) {
+  for (const contact of ['wood', 'metal'] as const) {
     const prop: InteriorPropSpec = {
       id: 'wide_nq',
-      kind,
+      asset_alias: 'fixture',
+      profile: { ...boxProfile(2), contact, access: ['north'] },
       at: [4, 1, 4],
       size: [2, 1],
       facing: 'north',
@@ -255,6 +253,20 @@ const testNonQualifyingFrontAccessProps = (): void => {
       },
     );
     assert.deepEqual(evaluateInteriorAccess(room, grid).blocked_station_ids, []);
+    const both: InteriorPropSpec = {
+      ...prop,
+      profile: { ...prop.profile!, access: ['north', 'east'] },
+    };
+    assert.equal(
+      evaluateStationAccess(
+        both,
+        propCellRect(both),
+        'north',
+        facingOccupancyFor(room.props!),
+        open,
+      ).accessible,
+      false,
+    );
   }
 };
 
