@@ -11,7 +11,7 @@ import {
   ROTATION_ERROR_RADIANS,
   SCALE_ERROR,
   TRANSLATION_ERROR,
-} from '../../src/export/targets/gltf/animation/animationTolerance';
+} from '../../src/animation/capability/gltfExport';
 import { optimizeGltfAnimationSamples } from '../../src/export/targets/gltf/animation/samples';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import type { TransformChannel, TransformChannelProperty } from '../../src/model/motion';

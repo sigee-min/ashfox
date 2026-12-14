@@ -17,7 +17,7 @@ import { gridWorldCoord } from '../../src/compiler/world/noise';
 import {
   buildBuildingMask,
   sealPlacementPads,
-  sealSettlementLaneSteps,
+  sealAndMeasureRoads,
 } from '../../src/compiler/world/village/padSeal';
 import { collectMergedCaveAndBasementIntervals } from '../../src/export/targets/gltf/world/worldSubCuts';
 import { parseWorldSource } from '../../src/project/world';
@@ -144,7 +144,7 @@ for (const p of settlement.placements) assertPad(p, heights);
 heights.fill(35);
 riverMask[center] = 1;
 waterLevel[center + 1] = 36;
-sealSettlementLaneSteps([{ ...settlement, village: undefined }], env);
+sealAndMeasureRoads([{ ...settlement, village: undefined }], { ...env, caves: [] }, [], []);
 assert.equal(heights[center], 35);
 assert.equal(heights[center + 1], 35);
 assert.equal(heights[center - 1], 46);

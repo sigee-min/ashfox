@@ -1,5 +1,5 @@
 import { align4 } from '@ashfox/internal-contracts';
-import { quantizeWeightBytes } from './weightBytes';
+import { quantizeWeightBytes } from './unitByte';
 
 const MIN_HALF_EXTENT = 1e-6;
 
@@ -311,7 +311,7 @@ export const normalizedShort = (value: number): number =>
 export const normalizedUnsignedShort = (value: number): number =>
   Math.round(Math.max(0, Math.min(1, value)) * 65535);
 
-const RIGID_WEIGHT_BYTES = quantizeWeightBytes([1, 0, 0, 0]);
+export const RIGID_WEIGHT_BYTES = Object.freeze(quantizeWeightBytes([1, 0, 0, 0]));
 
 const writeUvPair = (
   view: DataView,

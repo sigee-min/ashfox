@@ -11,9 +11,9 @@ import { computeAStarEdgeCost } from '../../src/compiler/world/astarCost';
 import { isPointOnBridgeDeck } from '../../src/compiler/world/bridgeDeck';
 import { toDeckFootprints } from '../../src/compiler/world/bridgeAlign';
 import { compileRoadNetwork } from '../../src/compiler/world/layout';
-import { routeBlocker } from '../../src/compiler/world/routeBlocker';
 import { indexBridgeReach, indexRoadBridges } from '../../src/compiler/world/roadBridges';
 import {
+  routeBlocker,
   gradeSingleRoutedEntry,
   type RoadCompileCtx,
 } from '../../src/compiler/world/roadGradePass';

@@ -20,7 +20,7 @@ import {
   STREET_CROWN_M,
   type LaneSample,
 } from './modernLane';
-import { type AcceptedPole, mountUtilityWireSpan } from './wireSpan';
+import { type AcceptedPole, mountUtilityWireSpan } from './overhead';
 
 /** Boulevard kerb rhythm: a catalog street tree in its grate pit, then a bollard. */
 const ARTERIAL_CYCLE = ['urban_street_tree', 'modern_bollard'] as const;

@@ -16,7 +16,7 @@ import {
 } from '../../src/compiler/structure/interior/styleDna';
 import { lowerInteriorToVanillaNbt } from '../../src/compiler/structure/interior/nbtLower';
 
-import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/exteriorCorbels';
+import { filterSafeExteriorCorbels } from '../../src/compiler/structure/interior/roomMask';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import { shellOf, solveRoom } from '../support/interior';

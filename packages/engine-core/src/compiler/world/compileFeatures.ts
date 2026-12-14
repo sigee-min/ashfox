@@ -14,8 +14,7 @@ import type { compileHydrology } from './hydrology';
 import { compileLandmarks } from './landmark';
 import type { compileRoadNetwork } from './layout';
 import { compileExplicitBridges } from './poi';
-import { finalizeVillageColumns } from './village';
-import { sealAndMeasureRoads } from './roadSealing';
+import { finalizeVillageColumns, sealAndMeasureRoads } from './village';
 
 const compileRoadFeatures = (
   source: WorldSourceUnit,

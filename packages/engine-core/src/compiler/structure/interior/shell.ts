@@ -33,7 +33,7 @@ import {
   type TileTuple,
 } from './shellTrim';
 import { packCellKey } from '../tiles/voxelKey';
-import { filterSafeExteriorCorbels } from './exteriorCorbels';
+import { filterSafeExteriorCorbels } from './roomMask';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 

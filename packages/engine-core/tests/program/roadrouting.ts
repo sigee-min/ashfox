@@ -11,8 +11,8 @@ import { resolveTerrainOrRoadCell } from '../../src/export/targets/gltf/world/wo
 import assert from 'node:assert/strict';
 import { createRoadRouter } from '../../src/compiler/world/astar';
 import { compileRoadNetwork } from '../../src/compiler/world/layout';
-import { routeBlocker } from '../../src/compiler/world/routeBlocker';
 import {
+  routeBlocker,
   gradeSingleRoutedEntry,
   type RoadCompileCtx,
 } from '../../src/compiler/world/roadGradePass';

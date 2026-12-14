@@ -273,7 +273,7 @@ const testRasterBudget = (): void => {
     ),
     file,
   );
-  assert.deepEqual(reserveCaveRaster(edge.caves, [], 129, 128, 1)[0]!.shafts[0]!.bounds, {
+  assert.deepEqual(reserveCaveRaster(edge.caves, [], gridSize, size, 1)[0]!.shafts[0]!.bounds, {
     minX: 0,
     minZ: 0,
     maxX: 1,

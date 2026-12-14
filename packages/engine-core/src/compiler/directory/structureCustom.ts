@@ -10,11 +10,10 @@ import {
   SourceFailureError,
   workspaceFailures,
 } from '../../project/source/failure';
-import { withStandardAssets } from '../../project/directory/slice';
+import { selectCustomEntry, withStandardAssets } from '../../project/directory/slice';
 import { sealSelectedModels } from './modelWorkspace';
 import { compileAssetWorkspaceEntry } from '../program/asset/compile';
 import type { CachedCustomModel } from './cache';
-import { selectCustomEntry } from './customEntry';
 
 /** Resolves either a virtual `"std/..."` import or a relative structure `.ashfox` path. */
 export const resolveStructureImportPath = assetImportResolver(

@@ -52,7 +52,7 @@ import { type StructureTrimOptions } from '../trim/trimProfile';
 import { resolveStructureTrimProfile } from '../trim/roomTrim';
 import { emitInteriorBakedMeshes } from '../interior/mesh';
 import { buildWindowCoverage } from '../interior/windowCoverage';
-import { createShapeLookup } from './shapeLookup';
+import { createShapeLookup } from './greedyMask';
 
 const isFaceCulled = (
   g: GreedyState,

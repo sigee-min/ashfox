@@ -4,7 +4,7 @@ import { parseGlbContainer, readExportAdapterInput } from '../../src';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { decimateLinearSamples } from '../../src/export/targets/gltf/animation/animDecimate';
-import { TRANSLATION_ERROR } from '../../src/export/targets/gltf/animation/animationTolerance';
+import { TRANSLATION_ERROR } from '../../src/animation/capability/gltfExport';
 import { decimateFallbackSegment } from '../../src/export/targets/gltf/animation/animFallback';
 import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { decodeMeshoptGltfView } from '../../src/export/targets/gltf/mesh/meshopt';

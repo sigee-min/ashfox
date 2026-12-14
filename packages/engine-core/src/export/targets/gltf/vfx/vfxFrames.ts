@@ -3,7 +3,11 @@ import { createVertexColorWriter, type LinearVertexColors } from '../../../../te
 import type { CompiledVfxElement } from '../../../../vfx/contract';
 import type { GltfAnimation, GltfNode } from '../contract';
 import { addVertexColorAttribute } from '../mesh/primitive';
-import { computePositionsBounds, normalizePositionsWithBounds } from '../mesh/vertexLayout';
+import {
+  RIGID_WEIGHT_BYTES,
+  computePositionsBounds,
+  normalizePositionsWithBounds,
+} from '../mesh/vertexLayout';
 import { MAX_VFX_SKIN_JOINTS } from './vfxSkin';
 import {
   UNIT_SCALE,
@@ -52,7 +56,7 @@ const buildFrameGeometry = (el: CompiledVfxElement, frames: readonly VfxFrame[])
     }
     for (let v = 0; v < vertexCount; v += 1) {
       joints.push(f, 0, 0, 0);
-      weights.push(255, 0, 0, 0);
+      weights.push(...RIGID_WEIGHT_BYTES);
     }
     for (const index of srcIndices) indices.push(f * vertexCount + index);
   });

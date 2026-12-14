@@ -1,10 +1,8 @@
-import { selectCustomEntry } from '../../src/compiler/directory/customEntry';
-
 import { testStructureCatalog } from '../support/look';
 import { loadStdLibsCached } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { sealModelWorkspace } from '../../src/compiler/directory/modelWorkspace';
-import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
+import { selectCustomEntry, buildStandaloneWorkspace } from '../../src/project/directory/slice';
 import { DEFAULT_WORKSPACE_LIMITS } from '../../src/project/workspace';
 import {
   emptyWorkspaceLock,

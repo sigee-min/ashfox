@@ -334,7 +334,7 @@ assert.throws(
   /pinned_y cell.*floating/,
 );
 
-import { worldFixtures } from '../../src/compiler/world/fixtures';
+import { placementFixtures } from '../../src/compiler/world/compileCatalogs';
 import { groundGeometry } from '../../src/compiler/world/placementFacts';
 {
   const file = 'custom.ashfox';
@@ -347,11 +347,10 @@ import { groundGeometry } from '../../src/compiler/world/placementFacts';
  }`,
     file,
   );
-  const catalog = worldFixtures(
-    source,
-    new Map([['reed', { id: 'reed', size: [2, 4, 3], role: 'prop' }]]),
+  const { fixtures: catalog } = placementFixtures(source, {
+    structures: new Map([['reed', { id: 'reed', size: [2, 4, 3], role: 'prop' }]]),
     file,
-  );
+  });
   const facts = groundGeometry(catalog, 'reed', source.pois[0]!.scale);
   assert.deepEqual(facts.footprint, [4, 6]);
   const resolver = new PlacementResolver(flatColumns());

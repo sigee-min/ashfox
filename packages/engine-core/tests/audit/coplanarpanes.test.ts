@@ -7,7 +7,7 @@ import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox
 import { describeBlockState } from '../../src/compiler/structure/tiles/blocks';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
 
-import { createShapeLookup } from '../../src/compiler/structure/mesh/shapeLookup';
+import { createShapeLookup } from '../../src/compiler/structure/mesh/greedyMask';
 import { isBoxBoundaryOccluded } from '../../src/compiler/structure/mesh/greedyMask';
 import { DIRS6 } from '../../src/compiler/structure/gridQuery';
 

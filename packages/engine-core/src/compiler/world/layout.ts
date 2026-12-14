@@ -21,6 +21,8 @@ import { boundsOverlap, WorldSpatialBins, type WorldXzBounds } from './spatialBi
 import { placementBounds, placementCorners, placementsOverlap } from './footprint';
 import {
   buildRouteOpts,
+  routeBlocker,
+  type RoadItem,
   gradeSingleRoutedEntry,
   type ApproachConstraints,
   type RoadCompileCtx,
@@ -35,7 +37,6 @@ import {
   resolveRoadWaypoints,
   type Xz,
 } from './roadWaypoints';
-import { type RoadItem, routeBlocker } from './routeBlocker';
 
 const PLACEMENT_BIN_M = 16;
 

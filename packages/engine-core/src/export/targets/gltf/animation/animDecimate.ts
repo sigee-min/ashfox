@@ -7,7 +7,7 @@ import {
   TRANSLATION_ERROR,
   SCALE_ERROR,
   MAX_QUAT_CHORD_RADIANS,
-} from './animationTolerance';
+} from '../../../../animation/capability/gltfExport';
 
 const QUAT_EPS = 1e-8;
 const SLERP_LINEAR_THRESHOLD = 0.99995;

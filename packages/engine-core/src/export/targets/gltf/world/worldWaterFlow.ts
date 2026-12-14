@@ -1,3 +1,4 @@
+import { WATER_UV_METRES } from './waterUv';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import {
   pushQuadCascade,
@@ -27,7 +28,7 @@ interface WaterCornerSolution {
 export const WATER_DROP_THRESHOLD = 0.6;
 /** Unified drop threshold >= 0.6m emitting watertight bevel + flush fluid-fall manifolds. */
 export const CASCADE_MIN_DROP_M = 0.6;
-const WATER_UV_METRES = 8;
+
 /** Minimum clearance above a cell's quantized terrain top so sloped water never clips blocks. */
 const WATER_CLEARANCE = 0.25;
 

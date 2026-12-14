@@ -4,7 +4,7 @@ import {
   remapVertexAttribute,
   vertexFetchRemap,
 } from '../../src/export/targets/gltf/mesh/vertexCache';
-import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/weightBytes';
+import { quantizeWeightBytes } from '../../src/export/targets/gltf/mesh/unitByte';
 import { compileGltfPrimitive } from '../../src/export/targets/gltf/mesh/primitive';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 
