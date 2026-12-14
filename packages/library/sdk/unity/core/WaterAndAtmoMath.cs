@@ -341,9 +341,21 @@
             if (mainCam == null) return 0f;
             float t = Mathf.Clamp01((_waterPlaneY + 0.08f - mainCam.transform.position.y) / 0.20f);
             float uw = t * t * (3f - 2f * t);
-            PushWaterFloat("_UnderwaterFactor", uw);
+            PushWaterFloat("_UnderwaterFactor", uw, mainCam);
             ApplyUnderwaterOptics(uw);
             return uw;
+        }
+        private bool HasVisibleWaterInFrustum(Camera mainCam)
+        {
+            if (Root == null || _waterRenderers.Count == 0) return false;
+            var planes = GeometryUtility.CalculateFrustumPlanes(mainCam);
+            for (int i = _waterRenderers.Count - 1; i >= 0; i--)
+            {
+                var r = _waterRenderers[i];
+                if (r == null) { _waterRenderers.RemoveAt(i); continue; }
+                if (r.enabled && r.gameObject.activeInHierarchy && GeometryUtility.TestPlanesAABB(planes, r.bounds)) return true;
+            }
+            return false;
         }
         [Serializable] private sealed class TerrainArrayMetadata
         {

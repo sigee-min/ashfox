@@ -265,10 +265,11 @@
                 ApplyWaterAtmosphere(m);
             }
         }
-        private void PushWaterFloat(string prop, float val)
+        private void PushWaterFloat(string prop, float val, Camera camera)
         {
             Shader.SetGlobalFloat(prop, val);
             if (_waterMaterial != null && _waterMaterial.HasProperty(prop)) _waterMaterial.SetFloat(prop, val);
+            if (!HasVisibleWaterInFrustum(camera)) return;
             for (int i = _waterMaterials.Count - 1; i >= 0; i--)
             {
                 var m = _waterMaterials[i];
