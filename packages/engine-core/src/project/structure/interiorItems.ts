@@ -328,11 +328,9 @@ export const parseGroupBlock = (
   file: string,
   seq: { count: number },
 ): InteriorGroupAst => {
-  const kind = stmt.blockKind as InteriorGroupAst['kind'];
   const { attrs, nested } = splitInteriorBlock(stmt.block, file, fields.group);
   return {
-    kind,
-    id: nextId(seq, kind, stmt.name),
+    id: nextId(seq, 'wall_line', stmt.name),
     on: asAnchorList(file, attrs.on),
     items: nested.map((n) => parseSubItem(n, file, seq)),
   };

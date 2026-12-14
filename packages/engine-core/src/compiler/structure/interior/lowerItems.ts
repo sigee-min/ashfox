@@ -1,7 +1,6 @@
 import type { CardinalFacing, IntVec2 } from '../../../project/structure/contract';
 import type {
   InteriorAnchor,
-  InteriorPropAst,
   InteriorStoryAst,
   InteriorSubItemAst,
   InteriorVolumeAst,
@@ -10,19 +9,14 @@ import type { StructureRoomMeta } from '../contract';
 import { OPPOSITE } from '../gridQuery';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
-  type FramedFocalGroup,
-  type FramedInteriorGroup,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
   type FramedWallLineAnchor,
-  type InteriorPropSpec,
   type InteriorVolumeSpec,
   type LoweredInteriorProp,
 } from './contract';
-import { FOCAL_PROP_KINDS, SEAT_PROP_KINDS } from './facingEnv';
-import { ANCHOR_FACING, convertPropAst, scopeGroupSubItem } from './lowerProps';
-import { propCellRect, propFitsBounds } from './propFootprint';
+import { ANCHOR_FACING, convertPropAst } from './lowerProps';
 import {
   rectToFootprint,
   resolveMezzanineRect,
@@ -185,59 +179,7 @@ export const lowerVolumeAst = (
   }
 };
 
-const isCardinal = (on?: InteriorAnchor): on is CardinalFacing =>
-  on === 'north' || on === 'south' || on === 'east' || on === 'west';
-
-const seatCoordsOnSide = (
-  side: CardinalFacing,
-  focal: ZoneFootprint,
-  seat: ZoneFootprint,
-): readonly [number, number] => {
-  if (side === 'east') return [focal.x1 + 1 - seat.x0, focal.z0 - seat.z0];
-  if (side === 'west') return [focal.x0 - 1 - seat.x1, focal.z0 - seat.z0];
-  if (side === 'south') return [focal.x0 - seat.x0, focal.z1 + 1 - seat.z0];
-  return [focal.x0 - seat.x0, focal.z0 - 1 - seat.z1];
-};
-
-const placeSeatRelativeToFocal = (
-  seatAst: InteriorPropAst,
-  focal: InteriorPropSpec,
-  room: StructureRoomMeta,
-  floorY: number,
-  groupId: string,
-): LoweredInteriorProp => {
-  const seat = convertPropAst(
-    seatAst,
-    room,
-    seatAst.on ?? 'center',
-    floorY,
-    undefined,
-    undefined,
-    groupId,
-  );
-  const focalRect = propCellRect(focal);
-  const bounds: ZoneFootprint = {
-    x0: room.from[0] + 1,
-    x1: room.to[0] - 1,
-    z0: room.from[2] + 1,
-    z1: room.to[2] - 1,
-  };
-  const sides: CardinalFacing[] = isCardinal(seatAst.on)
-    ? [seatAst.on, ...(['south', 'east', 'west', 'north'] as const).filter((s) => s !== seatAst.on)]
-    : ['south', 'east', 'west', 'north'];
-  for (const side of sides) {
-    const candidate = { ...seat, facing: seatAst.facing ?? OPPOSITE[side] };
-    // The footprint at the origin includes any authored rotation around the prop's center.
-    const seatRect = propCellRect(candidate, candidate.facing, 0, 0);
-    const [sx, sz] = seatCoordsOnSide(side, focalRect, seatRect);
-    if (propFitsBounds(candidate, sx, sz, bounds)) {
-      return { ...candidate, at: [sx, floorY, sz] };
-    }
-  }
-  return seat;
-};
-
-const lowerFramedWallLineAnchor = (
+export const lowerFramedWallLineAnchor = (
   entry: FramedWallLineAnchor,
   room: StructureRoomMeta,
   volumes: InteriorVolumeSpec[],
@@ -250,72 +192,4 @@ const lowerFramedWallLineAnchor = (
     else if (sub.item === 'story') stories.push(sub.spec);
     else props.push(sub.spec);
   }
-};
-
-const lowerFocalGroupItems = (
-  scoped: readonly InteriorSubItemAst[],
-  room: StructureRoomMeta,
-  anchor: InteriorAnchor,
-  floorY: number,
-  groupId: string,
-  volumes: InteriorVolumeSpec[],
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-): void => {
-  let focalProp: InteriorPropSpec | undefined;
-  const deferredSeats: InteriorPropAst[] = [];
-  for (const sub of scoped) {
-    if (sub.item !== 'prop') {
-      lowerNestedItems([sub], room, anchor, floorY, undefined, volumes, props, stories);
-      continue;
-    }
-    if (SEAT_PROP_KINDS.has(sub.spec.kind) && !sub.spec.at) {
-      deferredSeats.push(sub.spec);
-      continue;
-    }
-    const member = convertPropAst(sub.spec, room, anchor, floorY, undefined, undefined, groupId);
-    props.push(member);
-    if (!focalProp && FOCAL_PROP_KINDS.has(member.kind)) focalProp = member;
-  }
-  for (const seat of deferredSeats) {
-    const conv = focalProp
-      ? placeSeatRelativeToFocal(seat, focalProp, room, floorY, groupId)
-      : convertPropAst(seat, room, anchor, floorY, undefined, undefined, groupId);
-    props.push(conv);
-  }
-};
-
-const lowerAnchoredGroupAnchor = (
-  group: FramedFocalGroup,
-  anchor: InteriorAnchor,
-  aIdx: number,
-  room: StructureRoomMeta,
-  volumes: InteriorVolumeSpec[],
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-): void => {
-  const floorY = room.from[1] + 1;
-  const suffix = group.on.length > 1 ? `@${anchor}_${aIdx}` : '';
-  const groupId = `${group.id}${suffix}`;
-  const propIds = new Set(group.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
-  const scoped = group.items.map((sub) => (suffix ? scopeGroupSubItem(sub, suffix, propIds) : sub));
-  lowerFocalGroupItems(scoped, room, anchor, floorY, groupId, volumes, props, stories);
-};
-
-export const lowerGroupProps = (
-  group: FramedInteriorGroup,
-  room: StructureRoomMeta,
-  volumes: InteriorVolumeSpec[],
-  props: LoweredInteriorProp[],
-  stories: InteriorStoryAst[],
-): void => {
-  if (group.kind === 'wall_line') {
-    for (const entry of group.anchors) {
-      lowerFramedWallLineAnchor(entry, room, volumes, props, stories);
-    }
-    return;
-  }
-  group.on.forEach((anchor, aIdx) =>
-    lowerAnchoredGroupAnchor(group, anchor, aIdx, room, volumes, props, stories),
-  );
 };

@@ -148,6 +148,32 @@ const bayLights = bay.products
 assert.ok(bayLights.length > 0);
 assert.ok(Math.abs(bayLights.reduce((total, l) => total + l.intensity, 0) - 120) < 1e-8);
 const interior = bay.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+const unlit = programmed(cryo.replace('level = 120; warmth = 0.7;', 'level = 0; warmth = 0;'));
+assert.ok(unlit.ok, unlit.ok ? '' : JSON.stringify(unlit.diagnostics));
+const neutral = unlit.products
+  .find((p) => p.kind === 'structure')!
+  .structure.playableMeta.lights.filter((l) => l.id.startsWith('hall:'));
+assert.deepEqual(
+  neutral.map((l) => l.id),
+  bayLights.map((l) => l.id),
+);
+assert.ok(neutral.every((l) => l.intensity === 0));
+for (const [index, light] of neutral.entries()) {
+  const warmed = bayLights[index]!;
+  assert.equal(warmed.color.slice(0, 3), light.color.slice(0, 3));
+  assert.ok(parseInt(warmed.color.slice(5), 16) < parseInt(light.color.slice(5), 16));
+}
+for (const [initial, invalid] of [
+  ['120;', '-1'],
+  ['0.7;', '1.01'],
+] as const) {
+  const result = programmed(cryo.replace(initial, invalid + ';'));
+  assert.ok(
+    !result.ok &&
+      result.diagnostics.some((d) => d.code === 'structure.syntax' && d.message.includes(invalid)),
+    result.ok ? 'unexpected success' : JSON.stringify(result.diagnostics),
+  );
+}
 assert.equal(interior.custom_mounts.length, 2);
 assert.equal(interior.input.room_palette?.wall, 'arch_plaster_clean');
 assert.equal(interior.input.architecture.wainscot, 'none');

@@ -17,7 +17,7 @@ import {
   type StyleDna,
   type TrussStyle,
 } from './contract';
-import { lowerGroupProps, lowerVolumeAst } from './lowerItems';
+import { lowerFramedWallLineAnchor, lowerVolumeAst } from './lowerItems';
 import { convertPropAst, expandDraperyForRoom } from './lowerProps';
 import { resolvePropSurfacePose } from './props';
 import { resolveInteriorArchitecture } from './shell';
@@ -185,7 +185,8 @@ export const lowerInteriorAstToInput = (
   const loweredProps: LoweredInteriorProp[] = [];
   const storyAsts: InteriorStoryAst[] = [...op.stories];
   for (const v of op.volumes) lowerVolumeAst(v, room, volumes, loweredProps, storyAsts);
-  for (const g of op.groups) lowerGroupProps(g, room, volumes, loweredProps, storyAsts);
+  for (const anchor of op.groups)
+    lowerFramedWallLineAnchor(anchor, room, volumes, loweredProps, storyAsts);
   for (const p of op.props) {
     loweredProps.push(convertPropAst(p, room, p.on ?? 'center', room.from[1] + 1));
   }

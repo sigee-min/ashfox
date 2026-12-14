@@ -4,7 +4,6 @@ import { OPPOSITE } from '../../src/compiler/structure/gridQuery';
 import type {
   InteriorPropSpec,
   InteriorRoomInput,
-  LoweredInteriorProp,
   StyleDna,
 } from '../../src/compiler/structure/interior/contract';
 import { evaluateInteriorSemanticGates } from '../../src/compiler/structure/interior/facingAudit';
@@ -18,11 +17,12 @@ import {
   findFocalAlongRay,
   propCellRect,
 } from '../../src/compiler/structure/interior/facingEnv';
-import { lowerGroupProps } from '../../src/compiler/structure/interior/lowerItems';
+import { relativePlacement } from '../../src/compiler/structure/interior/arrange/group';
+import { convertPropAst } from '../../src/compiler/structure/interior/lowerProps';
+import { propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
 import { testStructure } from '../support/interior';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
-import type { InteriorGroupAst } from '../../src/project/structure/interiorDef';
 
 const roomMeta: StructureRoomMeta = {
   name: 'room',
@@ -47,11 +47,29 @@ const roomWith = (props: readonly InteriorPropSpec[]): InteriorRoomInput => ({
   seed: 42,
 });
 
-const lower = (items: InteriorGroupAst['items'], on: InteriorGroupAst['on']) => {
-  const props: LoweredInteriorProp[] = [];
-  lowerGroupProps({ kind: 'centerpiece', id: 'pair', on, items }, roomMeta, [], props, []);
-  return props;
-};
+const relative = (
+  anchor: InteriorPropSpec,
+  child: InteriorPropSpec,
+  at: 'beside' | 'around',
+  index: number,
+) =>
+  relativePlacement(
+    anchor,
+    child,
+    {
+      query: { all: ['seat'], any: [], none: [] },
+      at,
+      count: [1, 1],
+      density: undefined,
+      facing: 'anchor',
+    },
+    index,
+    [],
+    'pair',
+    false,
+  );
+const fits = (p: InteriorPropSpec) =>
+  propFitsBounds(p, p.at[0], p.at[2], { x0: 1, x1: 9, z0: 1, z1: 9 });
 
 const alignmentGate = (props: readonly InteriorPropSpec[]) => {
   const room = roomWith(props);
@@ -64,14 +82,26 @@ const alignmentGate = (props: readonly InteriorPropSpec[]) => {
 };
 
 const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'cooking_stove') => {
-  // Both kinds use the same relative placement, even when authored before the focal prop.
-  const props = lower(
-    [
-      { item: 'prop', spec: { id: 'seat', kind: seatKind, on: 'east', size: [1, 1] } },
-      { item: 'prop', spec: { id: 'focal', kind: focalKind, size: [2, 1] } },
-    ],
-    ['nw', 'se'],
-  );
+  const props = (['nw', 'se'] as const).flatMap((on, index) => {
+    const id = 'focal@' + on + '_' + index;
+    const anchor = convertPropAst(
+      { id, kind: focalKind, size: [2, 1], facing: 'north' },
+      roomMeta,
+      on,
+      1,
+      undefined,
+      undefined,
+      id,
+    );
+    const seat = convertPropAst(
+      { id: 'seat@' + on + '_' + index, kind: seatKind, size: [1, 1] },
+      roomMeta,
+      on,
+      1,
+    );
+    assert.equal(fits(relative(anchor, seat, 'beside', 0)), on === 'nw');
+    return [anchor, relative(anchor, seat, 'beside', index)];
+  });
   const seats = props.filter((p) => SEAT_PROP_KINDS.has(p.kind));
   const focals = props.filter((p) => FOCAL_PROP_KINDS.has(p.kind));
   assert.equal(seats.length, 2);
@@ -80,7 +110,7 @@ const assertPairedRoles = (seatKind: 'chair' | 'bench', focalKind: 'table' | 'co
     seats.map((p) => [p.id, p.at, p.facing]),
     [
       ['seat@nw_0', [3, 1, 1], 'west'],
-      // The east and south sides are out of bounds; the seat uses the west side.
+      // At the southeast corner only the west side fits this pair.
       ['seat@se_1', [7, 1, 9], 'east'],
     ],
   );
@@ -120,14 +150,19 @@ for (const seat of ['chair', 'bench'] as const) {
   for (const focal of ['table', 'cooking_stove'] as const) assertPairedRoles(seat, focal);
 }
 
-// Benches retain their actual two-block footprint when falling back to another focal side.
-const wide = lower(
-  [
-    { item: 'prop', spec: { id: 'bench', kind: 'bench', on: 'east' } },
-    { item: 'prop', spec: { id: 'stove', kind: 'cooking_stove' } },
-  ],
-  ['se'],
+// A wide bench fits north of the stove but cannot fit on its east side.
+const stove = convertPropAst(
+  { id: 'stove', kind: 'cooking_stove', size: [2, 1], facing: 'north' },
+  roomMeta,
+  'se',
+  1,
+  undefined,
+  undefined,
+  'stove',
 );
+const seat = convertPropAst({ id: 'bench', kind: 'bench' }, roomMeta, 'se', 1);
+assert.ok(!fits(relative(stove, seat, 'beside', 0)));
+const wide = [stove, relative(stove, seat, 'around', 0)];
 assert.deepEqual(wide[1]?.size, [2, 1]);
 assert.deepEqual(wide[1]?.at, [8, 1, 8]);
 assert.equal(wide[1]?.facing, 'south');
@@ -148,14 +183,27 @@ for (const { focalAt, facing, rotation_deg, expectedRect } of [
     expectedRect: { x0: 7, x1: 9, z0: 5, z1: 6 },
   },
 ] as const) {
-  const props = lower(
-    [
-      { item: 'prop', spec: { id: 'bench', kind: 'bench', on: 'east', facing, rotation_deg } },
-      { item: 'prop', spec: { id: 'table', kind: 'table', size: [1, 1], at: focalAt } },
-    ],
-    ['center'],
+  const table = convertPropAst(
+    { id: 'table', kind: 'table', size: [1, 1], at: focalAt },
+    roomMeta,
+    'center',
+    1,
+    undefined,
+    undefined,
+    'table',
   );
-  const [table, bench] = props;
+  const bench = convertPropAst(
+    { id: 'bench', kind: 'bench', at: [8, 1, 5], facing, rotation_deg },
+    roomMeta,
+    'center',
+    1,
+    undefined,
+    undefined,
+    'table',
+  );
+  const props = [table, bench];
+  assert.ok(fits(bench));
+  assert.ok(!fits({ ...bench, at: [9, 1, 5] }));
   assert.ok(table && bench);
   assert.equal(table.id, 'table');
   assert.deepEqual(table.at, focalAt);
@@ -171,24 +219,22 @@ for (const { focalAt, facing, rotation_deg, expectedRect } of [
 }
 
 // Authored seat positions are not deferred, and access-only furniture is not a focal prop.
-const explicit = lower(
-  [
-    { item: 'prop', spec: { id: 'manual', kind: 'bench', at: [5, 1, 5], facing: 'north' } },
-    { item: 'prop', spec: { id: 'stove', kind: 'cooking_stove' } },
-  ],
-  ['nw'],
-);
+const explicit = [
+  convertPropAst(
+    { id: 'manual', kind: 'bench', at: [5, 1, 5], facing: 'north' },
+    roomMeta,
+    'nw',
+    1,
+  ),
+];
 assert.equal(explicit[0]?.id, 'manual');
 assert.deepEqual(explicit[0]?.at, [5, 1, 5]);
 assert.equal(explicit[0]?.facing, 'north');
 
-const accessOnly = lower(
-  [
-    { item: 'prop', spec: { id: 'bench', kind: 'bench', on: 'east' } },
-    { item: 'prop', spec: { id: 'shelf', kind: 'shelving' } },
-  ],
-  ['nw'],
-);
+const accessOnly = [
+  convertPropAst({ id: 'shelf', kind: 'shelving' }, roomMeta, 'nw', 1),
+  convertPropAst({ id: 'bench', kind: 'bench', on: 'east' }, roomMeta, 'nw', 1),
+];
 assert.equal(accessOnly[1]?.id, 'bench');
 assert.deepEqual(accessOnly[1]?.at, [9, 1, 4]);
 assert.equal(accessOnly[1]?.facing, 'west');

@@ -76,11 +76,9 @@ structure test_hall {
           barrel_rack { size = (2, 1); }
           cabinet { size = (2, 1); }
         }
-        centerpiece {
-          on = center;
-          dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }
-          story tavern_meal { on = hero_table; }
-        }
+        dining_set hero_table { size = (5, 1); seats = 4; organic_jitter = 0.2; }
+        story tavern_meal { on = hero_table; }
+
         drapery curtains { on = windows; tieback = true; color = "#8b2d2d"; }
         drapery banner { on = ceiling_span; color = "#c8963e"; }
         lighting { contact_ao_strength = 0.5; }
@@ -277,8 +275,8 @@ structure dedup_sunken {
       interior {
         dna { arch = rustic; }
         sunken pit { from = (4, 4); size = (2, 2); height = -0.25b; }
-        centerpiece { on = center; low_table tbl_a { size = (1, 1); } }
-        centerpiece { on = center; low_table tbl_b { size = (1, 1); } }
+        low_table tbl_a { size = (1, 1); }
+        low_table tbl_b { size = (1, 1); }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }

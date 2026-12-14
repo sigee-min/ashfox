@@ -1,8 +1,6 @@
 import { compileEntries } from '../support/camera';
 import { loadStdLibsCached } from '../support/showcasecache';
-import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
-import path from 'node:path';
 import type {
   InteriorPropSpec,
   InteriorRoomInput,
@@ -17,11 +15,7 @@ import {
 import { createFacingScorer } from '../../src/compiler/structure/interior/facingSolver';
 import { placedProps } from '../support/facing';
 import { buildCirculationSnapshot } from '../../src/compiler/structure/interior/solverPath';
-import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { solveRoom, structureOf } from '../support/interior';
-
-const rel = (owner: string, spec: string): string =>
-  path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 
 const makeRoom = (
   props: InteriorRoomInput['props'],
@@ -349,30 +343,33 @@ structure suite_hall {
   assert.ok(hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('lounge_nw:glow')));
   assert.ok(hooks.some((h) => h.kind === 'toggle_light' && h.light_id.includes('bedside:0:glow')));
 
-  // Verify centerpiece relative seat placement (chair { on = east; } sits next to table, not far east wall).
+  // The seat follows its desk, even away from the wall.
   const cpSrc = `ashfox 1
 structure cp_test {
+ import "std/asset/furniture/writing_desk" as desk;
+ import "std/asset/furniture/oak_chair" as seat;
+ import "std/asset/furniture/desk_lamp" as lamp;
+ import "std/structure/arrangement/groups" as groups;
   size = (12b, 8b, 12b);
   palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f { y = 0b; height = 6b;
-    room r { from = (1b, 1b); size = (10b, 10b); kind = living; floor = oak; wall = oak; ceiling = oak;
+    room r { from = (1b, 0b); size = (10b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        centerpiece { on = nw; table t { size = (2, 1); } chair c { on = east; } }
+        place t { asset = desk; group = groups.StudyNook; at = (3, 1, 2); facing = east; }
       }
     }
     facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
   }
 }`;
-  const cpProd = compileStructureUnits(
-    testStructureCatalog,
-    'cp.ashfox',
-    new Map([['cp.ashfox', parseStructureSource(cpSrc, 'cp.ashfox')]]),
-    {},
-    rel,
+  const cp = compileEntries(
+    [{ name: 'cp_test', folder: 'structures', source: cpSrc }],
+    loadStdLibsCached(),
   );
+  assert.ok(cp.ok, cp.ok ? '' : JSON.stringify(cp.diagnostics));
+  const cpProd = cp.products.find((p) => p.kind === 'structure')!.structure;
   const sit = cpProd.playableMeta.interiors![0]!.hooks.find(
-    (h) => h.kind === 'sit' && h.prop_id === 'c',
+    (h) => h.kind === 'sit' && h.prop_id === 't:0:0',
   );
   assert.ok(sit && sit.kind === 'sit');
   assert.deepEqual(

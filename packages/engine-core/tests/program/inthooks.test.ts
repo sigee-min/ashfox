@@ -53,10 +53,8 @@ structure rustic_doors {
       interior {
         dna { arch = rustic; mood = warm_hearth; organic = 0.5; }
         alcove hearth_niche { kind = fireplace; wall = north; width = 3; height = 3; }
-        centerpiece {
-          on = center;
-          dining_set hero_table { size = (3, 1); seats = 2; }
-        }
+        dining_set hero_table { size = (3, 1); seats = 2; }
+
       }
     }
     facade hall.south {

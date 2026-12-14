@@ -39,7 +39,7 @@ const testCirculationSpineAndSubzoneOrder = (): void => {
           dna { arch = rustic; organic = 0; }
           architecture { floor_pattern = herringbone; baseboard = trim; wainscot = paneled; ceiling = beamed; }
           wall_line { on = west; cabinet { size = (2, 1); } shelving { size = (2, 1); } }
-          centerpiece { on = south; dining_set feast { size = (2, 1); seats = 2; } story tavern_meal { on = feast; } }
+          dining_set feast { on = south; size = (2, 1); seats = 2; } story tavern_meal { on = feast; }
           pendant room_lamp { on = center; drop = 0.75; }
         }
       }

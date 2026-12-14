@@ -225,8 +225,6 @@ const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: Interi
     alcove: (s, d) => d.volumes.push(parseAlcove(s, d.file, d.seq)),
     partition: (s, d) => d.volumes.push(parsePartition(s, d.file, d.seq)),
     wall_line: (s, d) => d.groups.push(parseGroupBlock(s, d.file, d.seq)),
-    centerpiece: (s, d) => d.groups.push(parseGroupBlock(s, d.file, d.seq)),
-    corner: (s, d) => d.groups.push(parseGroupBlock(s, d.file, d.seq)),
     drapery: (s, d) => d.draperies.push(parseDrapery(s, d.file, d.seq)),
     story: (s, d) => d.stories.push(parseStory(s, d.file, d.seq)),
     lighting: (s, d) => {

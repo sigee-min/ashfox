@@ -18,7 +18,6 @@ import {
   type FloorPatternStyle,
   type InteriorAnchor,
   type InteriorArchKind,
-  type InteriorGroupAst,
   type InteriorMoodKind,
   type InteriorPropAst,
   type InteriorRoomOp,
@@ -173,19 +172,10 @@ export interface FramedWallLineAnchor {
     | { readonly item: 'prop'; readonly spec: LoweredInteriorProp }
   )[];
 }
-export interface FramedWallLineGroup {
-  readonly id: string;
-  readonly kind: 'wall_line';
-  readonly anchors: readonly FramedWallLineAnchor[];
-}
-export type FramedFocalGroup = Omit<InteriorGroupAst, 'kind'> & {
-  readonly kind: Exclude<InteriorGroupAst['kind'], 'wall_line'>;
-};
-export type FramedInteriorGroup = FramedWallLineGroup | FramedFocalGroup;
 export type FramedInteriorRoomOp = Omit<InteriorRoomOp, 'op' | 'volumes' | 'groups' | 'dna'> & {
   readonly dna: StyleDna;
   readonly volumes: readonly FramedInteriorVolume[];
-  readonly groups: readonly FramedInteriorGroup[];
+  readonly groups: readonly FramedWallLineAnchor[];
 };
 
 export type InteriorStoryKind = (typeof interiorKinds.story)[number];

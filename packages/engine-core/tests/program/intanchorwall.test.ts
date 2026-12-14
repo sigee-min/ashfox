@@ -267,7 +267,6 @@ const testWallLineTranslationPreservesGroupAndSolverDeltas = (): void => {
     groups: [
       {
         id: 'wl_main',
-        kind: 'wall_line',
         on: ['north'],
         items: [
           { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },
@@ -368,7 +367,6 @@ const testWallLineRotatedMultiAnchorPreservesGroupSemantics = (): void => {
     groups: [
       {
         id: 'wl_multi',
-        kind: 'wall_line',
         on: ['north', 'east', 'nw'],
         items: [
           { item: 'prop', spec: { id: 't1', kind: 'table', size: [2, 1] } },

@@ -1,3 +1,4 @@
+import { resolveInteriorArchitecture } from '../../src/compiler/structure/interior/shell';
 import assert from 'node:assert/strict';
 import {
   STYLE_DNA_MOODS,
@@ -27,13 +28,7 @@ const makeRoom = (
   room_id: `room_${style_dna.arch}`,
   kind: 'tavern',
   style_dna,
-  architecture: {
-    floor_pattern: 'plank',
-    baseboard: style_dna.arch === 'scifi' ? 'led_strip' : 'stone_plinth',
-    wainscot: style_dna.arch === 'modern' ? 'none' : 'paneled',
-    molding: style_dna.arch === 'modern' ? 'strip_light' : 'timber_cornice',
-    ceiling: style_dna.arch === 'modern' || style_dna.arch === 'scifi' ? 'coffered' : 'beamed',
-  },
+  architecture: resolveInteriorArchitecture(style_dna),
   bounds_from: [0, 0, 0],
   bounds_to: [12, 6, 12],
   openings: [

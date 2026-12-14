@@ -1,8 +1,6 @@
-import { testStructureCatalog } from '../support/look';
+import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   bakeSubVoxelContactAo,
   bakeSubVoxelWarmLight,
@@ -17,37 +15,6 @@ import { testStructure } from '../support/interior';
 import { buildSculptedVolumes } from '../../src/compiler/structure/interior/volume';
 import type { InteriorRoomInput } from '../../src/compiler/structure/interior/contract';
 import { parseClosedStyleDna } from '../../src/compiler/structure/interior/styleDna';
-import {
-  compileStructureUnits,
-  parseStructureSource,
-  type StructureSourceUnit,
-} from '../../src/index';
-
-const rel = (owner: string, spec: string): string => {
-  if (spec.startsWith('std/')) return spec.endsWith('.ashfox') ? spec : `${spec}.ashfox`;
-  const p = path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-  return p.endsWith('.ashfox') ? p : `${p}.ashfox`;
-};
-
-const loadAshfoxDir = (dir: string, prefix: string): Map<string, StructureSourceUnit> => {
-  const map = new Map<string, StructureSourceUnit>();
-  const walk = (d: string, p: string): void => {
-    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      const full = path.join(d, ent.name);
-      const key = p ? `${p}/${ent.name}` : ent.name;
-      if (ent.isDirectory()) walk(full, key);
-      else if (ent.name.endsWith('.ashfox')) {
-        try {
-          map.set(key, parseStructureSource(fs.readFileSync(full, 'utf8'), key));
-        } catch {
-          // Non-structure asset units are skipped.
-        }
-      }
-    }
-  };
-  walk(dir, prefix);
-  return map;
-};
 
 const makeMastercraftRoom = (
   kind: string,
@@ -249,20 +216,10 @@ const testArchitecturalMillworkAndProps = (): void => {
 };
 
 const testShowcaseMastercraftFloor = (): void => {
-  const root = path.resolve(__dirname, '../../../..');
-  const units = loadAshfoxDir(path.join(root, 'packages/library/std'), 'std');
-  for (const [k, v] of loadAshfoxDir(path.join(root, 'docs/showcase/assets'), 'assets'))
-    units.set(k, v);
   const files = showcaseEntryNames('structures').map((name) => name + '.ashfox');
   let [sum, scored] = [0, 0];
   for (const f of files) {
-    const prod = compileStructureUnits(
-      testStructureCatalog,
-      `assets/structures/${f}`,
-      units,
-      {},
-      rel,
-    );
+    const prod = compileShowcaseStructure(f).structure;
     const failed = prod.audit.hardGates.filter((g) => !g.passed);
     assert.equal(failed.length, 0, `${f} failed hard gates: ${failed.map((g) => g.id).join(', ')}`);
     // The `tree` audit profile has no interior pillar (building-only checks are skipped).

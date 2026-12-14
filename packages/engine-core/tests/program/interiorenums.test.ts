@@ -215,15 +215,15 @@ const testNestedCompositeOrigins = () => {
   }
 };
 const testAnchoredCompositeOrigins = () => {
-  for (const kind of ['wall_line', 'centerpiece', 'corner']) {
-    const group = (at: string) =>
-      lowerRoom(
-        `${kind} { on = north; place study { asset = desk; group = groups.StudyNook; ${at} } }`,
-      ).props![0]!;
-    assert.equal(group('').at[1], 1);
-    assert.equal(group('').arrangement, 'groups.StudyNook');
-    assert.deepEqual(group('at = (3, 2.25, 3);').at, [3, 2.25, 3]);
-  }
+  for (const kind of ['centerpiece', 'corner'])
+    assertSourceRejection(kind + ' { on = north; }', kind);
+  const group = (at: string) =>
+    lowerRoom(
+      `wall_line { on = north; place study { asset = desk; group = groups.StudyNook; ${at} } }`,
+    ).props![0]!;
+  assert.equal(group('').at[1], 1);
+  assert.equal(group('').arrangement, 'groups.StudyNook');
+  assert.deepEqual(group('at = (3, 2.25, 3);').at, [3, 2.25, 3]);
 };
 
 const PROP_DNA: StyleDna = {

@@ -221,7 +221,6 @@ export type InteriorSubItemAst =
   | Readonly<{ item: 'story'; spec: InteriorStoryAst }>;
 
 export interface InteriorGroupAst {
-  readonly kind: 'wall_line' | 'centerpiece' | 'corner';
   readonly id: string;
   readonly on: readonly InteriorAnchor[];
   readonly items: readonly InteriorSubItemAst[];

@@ -23,14 +23,11 @@ import { applyFrame, applyLinear, rotatePt, type FrameTransform } from '../weath
 import {
   PARTITION_FRAME,
   SUBVOXEL_UNITS_PER_BLOCK,
-  type FramedFocalGroup,
-  type FramedInteriorGroup,
   type FramedInteriorRoomOp,
   type FramedInteriorVolume,
   type FramedPartitionVolume,
   type FramedPlatformVolume,
   type FramedWallLineAnchor,
-  type FramedWallLineGroup,
 } from './contract';
 import { resolveRoutingFacing } from './drapery';
 import {
@@ -306,19 +303,6 @@ const xformDraperyAst = (
   };
 };
 
-const xformGroupAst = (
-  g: FramedFocalGroup,
-  f: FrameTransform,
-  room: StructureRoomMeta,
-): FramedFocalGroup => {
-  const fallbackOn = g.on.length === 1 ? (g.on[0] ?? 'center') : undefined;
-  return {
-    ...g,
-    on: g.on.map((a) => transformAnchor(a, f)),
-    items: g.items.map((n) => xformSubItem(n, f, room, fallbackOn)),
-  };
-};
-
 const unframePt = ([wx, wy, wz]: IntVec3, f: FrameTransform): IntVec3 => {
   const [dx, dy, dz] = [wx - f.offset[0], wy - f.offset[1], wz - f.offset[2]];
   const invRot = ((360 - f.rotate) % 360) as BlockRotation;
@@ -399,26 +383,11 @@ const frameWallLineGroup = (
   f: FrameTransform,
   room: StructureRoomMeta,
   localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-): FramedWallLineGroup => {
+): FramedWallLineAnchor[] => {
   const propIds = new Set(g.items.filter((i) => i.item === 'prop').map((i) => i.spec.id));
-  return {
-    id: g.id,
-    kind: 'wall_line',
-    anchors: g.on.map((anchor, aIdx) =>
-      frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds),
-    ),
-  };
-};
-
-const xformGroup = (
-  g: InteriorGroupAst,
-  f: FrameTransform,
-  room: StructureRoomMeta,
-  localRoom: Pick<StructureRoomMeta, 'from' | 'to'>,
-): FramedInteriorGroup => {
-  if (g.kind === 'wall_line') return frameWallLineGroup(g, f, room, localRoom);
-  const focal: FramedFocalGroup = { ...g, kind: g.kind };
-  return isIdentityFrame(f) ? focal : xformGroupAst(focal, f, room);
+  return g.on.map((anchor, aIdx) =>
+    frameWallLineAnchor(g, anchor, aIdx, f, room, localRoom, propIds),
+  );
 };
 
 /** Transforms a deferred InteriorRoomOp by its owning prefab placement frame. */
@@ -432,7 +401,7 @@ export const transformInteriorOpByFrame = (
   const identity = isIdentityFrame(f);
   const localRoom = identity ? room : unframeRoomBounds(room, f);
   const volumes = op.volumes.map((v) => xformVolumeAst(v, f, room, localRoom));
-  const groups = op.groups.map((g) => xformGroup(g, f, room, localRoom));
+  const groups = op.groups.flatMap((g) => frameWallLineGroup(g, f, room, localRoom));
   if (identity) return { ...roomOp, dna, volumes, groups };
   const sun = op.sunShaft;
   const sunDir = sun?.sun_dir

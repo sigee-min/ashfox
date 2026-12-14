@@ -4,6 +4,12 @@
 const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  'lowerFocalGroupItems',
+  'placeSeatRelativeToFocal',
+  'FramedFocalGroup',
+  'FramedWallLineGroup',
+  'lowerGroupProps',
+  'CUSTOM_PROP_AST_KINDS',
   'expandCompositeGrouping',
   'isCompositeGroupingKind',
   'COMPOSITE_GROUPING_KINDS',
@@ -513,8 +519,14 @@ const scanRetiredContractViolations = (file, source) => {
   if (
     file.endsWith('.ashfox') &&
     /^ashfox 1(?:\s|\/\/[^\n]*(?:\n|$))+structure\b/u.test(source.trim())
-  )
+  ) {
     check([/\brole\s*=(?!=)/u], 'retired-contract', 'Use structure traits for building selection');
+    check(
+      [/\b(?:centerpiece|corner|custom_prop)\s+(?:\w+\s*)?\{/u],
+      'retired-contract',
+      'Use place with an arrangement record',
+    );
+  }
   check(RETIRED_AUTHORED_CONTRACT_TERMS, 'retired-contract', 'retired authored contract term');
   check(RETIRED_CAPTURE_MODE_TERMS, 'retired-capture', 'retired capture mode term');
   if (!/\.(?:ashfox|md|json)$/u.test(file)) return findings;
