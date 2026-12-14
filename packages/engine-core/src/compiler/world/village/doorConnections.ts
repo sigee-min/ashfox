@@ -1,6 +1,6 @@
 import type { PlannedVillage, Xz } from './contract';
 import { isPointInPlacement } from '../footprint';
-import { indexPlacements } from '../placementIndex';
+import { nearbyStreetPlacements } from './clearance';
 
 type Entry = PlannedVillage['entries'][number];
 type Hits = (a: Xz, b: Xz) => boolean;
@@ -19,8 +19,12 @@ const hitsBox =
     samplesHit(a, b, (x, z) => isPointInPlacement(box, x, z, PADDING));
 
 export const doorObstructions = (entries: PlannedVillage['entries']): Hits => {
-  const at = indexPlacements(entries, PADDING);
-  const occupied = (x: number, z: number) => at(x, z) !== undefined;
+  const occupied = (x: number, z: number) => {
+    const point: Xz = [x, z];
+    return nearbyStreetPlacements(entries, point, point, PADDING).some(({ value }) =>
+      isPointInPlacement(value.placement, x, z, PADDING),
+    );
+  };
   return (a, b) => samplesHit(a, b, occupied);
 };
 

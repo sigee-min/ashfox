@@ -7,6 +7,7 @@ import {
   type PlacementBox,
 } from '../footprint';
 import { PROP_GAP_M, growPlacementBox, pathHalfClearance } from '../siteGeometry';
+import { indexPlacementBounds } from '../placementIndex';
 import { WorldSpatialBins, type WorldXzBounds } from '../spatialBins';
 import type { GameplayAnchor, PlannedVillage, VillageTerrainEnv, Xz } from './contract';
 import { TREE_SPECIES_META, type StreetOrCourtyardSpeciesId } from '../treeCatalog';
@@ -55,6 +56,23 @@ export const segmentBounds = (a: Xz, b: Xz): WorldXzBounds => ({
 
 export const pointBounds = (at: Xz, reach: number): WorldXzBounds =>
   expandBounds(segmentBounds(at, at), reach);
+
+type Entries = PlannedVillage['entries'];
+const streetPlacements = new WeakMap<
+  Entries,
+  ReturnType<typeof indexPlacementBounds<Entries[number]>>
+>();
+
+// Final placements are cardinal, so expanding the query by the exact margin
+// covers the rotated footprint. Planning and door connectors share one index.
+export const nearbyStreetPlacements = (entries: Entries, a: Xz, b: Xz, margin: number) => {
+  let query = streetPlacements.get(entries);
+  if (!query) {
+    query = indexPlacementBounds(entries, 0);
+    streetPlacements.set(entries, query);
+  }
+  return query(expandBounds(segmentBounds(a, b), margin));
+};
 
 const binsOf = <T>(values: readonly T[], boundsOf: (value: T) => WorldXzBounds) => {
   const bins = new WorldSpatialBins<T>(BIN_SPAN_M);
