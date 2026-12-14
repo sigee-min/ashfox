@@ -1,3 +1,4 @@
+import { IDENTITY_FRAME } from '../../src/compiler/structure/weather/weathering';
 import assert from 'node:assert/strict';
 import type {
   StructureOpeningMeta,
@@ -37,6 +38,7 @@ const fixture = (count: number) => {
           placement: { mode: 'at', at },
         })),
       },
+      IDENTITY_FRAME,
       rooms,
       output,
       () => {},
@@ -133,6 +135,9 @@ const fail = (code: string, message: string): never => {
 const target = {
   room: hall,
   wall: 'north',
+  localWall: 'north',
+  mirrored: false,
+  reverse: false,
   ownerPath: 'fixture',
   fail,
   resolve: (state: string) => ({ state, assetAlias: null }),

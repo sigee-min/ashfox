@@ -1,26 +1,25 @@
 import type {
   AcousticSpace,
-  CardinalFacing,
   FacadeOpeningSpec,
   IntVec3,
 } from '../../../project/structure/contract';
-import { withBlockFacing, withBlockProperties } from '../../../project/structure/state';
+import { mirrorHinge, withBlockProperties } from '../../../project/structure/state';
 import type { BayGlazingFootprint, StructureOpeningMeta, StructureRoomMeta } from '../contract';
-import { OPPOSITE, TURN_RIGHT } from '../gridQuery';
+import { OPPOSITE } from '../gridQuery';
 import {
   emitArcadeOpening,
   emitBayWindow,
   emitPorchStructure,
   type MassingOpeningCtx,
 } from './massing';
-import { classifyFootprintCell, isFootprintCorner, octagonWallRange } from './octagon';
-
+import { classifyFootprintCell, isFootprintCorner } from './octagon';
 import type { createOpeningPlan } from './openingPlan';
+import { buildWallFrame, doorHinge, type WallFrame, type WallOrientation } from './wallFrame';
 
-interface FacadeEvalContext {
+interface FacadeEvalContext extends WallOrientation {
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
-  readonly wall: CardinalFacing;
+
   readonly put: (x: number, y: number, z: number, state: string, assetAlias: string | null) => void;
   readonly carve: (x: number, y: number, z: number) => void;
   readonly resolve: (
@@ -30,49 +29,6 @@ interface FacadeEvalContext {
   ) => { readonly state: string; readonly assetAlias: string | null };
   readonly fail: (code: string, message: string) => never;
 }
-
-const OUTWARD: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
-  north: [0, -1],
-  south: [0, 1],
-  east: [1, 0],
-  west: [-1, 0],
-};
-
-interface WallFrame {
-  readonly spanLen: number;
-  readonly minY: number;
-  readonly maxY: number;
-  readonly cellAt: (u: number, depthOffset?: number) => readonly [number, number];
-}
-
-const buildWallFrame = (room: StructureRoomMeta, wall: CardinalFacing): WallFrame => {
-  const [x0, y0, z0] = room.from;
-  const [x1, y1, z1] = room.to;
-  const [ox, oz] = OUTWARD[wall];
-  const [u0, u1] =
-    room.shape === 'octagon'
-      ? octagonWallRange(room.from, room.to, wall)
-      : wall === 'north' || wall === 'south'
-        ? [x0 + 1, x1 - 1]
-        : [z0 + 1, z1 - 1];
-  const spanLen = u1 - u0 + 1;
-  if (wall === 'north' || wall === 'south') {
-    const zBase = wall === 'north' ? z0 : z1;
-    return {
-      spanLen,
-      minY: y0 + 1,
-      maxY: y1 - 1,
-      cellAt: (u, d = 0) => [u0 + u + ox * d, zBase + oz * d],
-    };
-  }
-  const xBase = wall === 'west' ? x0 : x1;
-  return {
-    spanLen,
-    minY: y0 + 1,
-    maxY: y1 - 1,
-    cellAt: (u, d = 0) => [xBase + ox * d, u0 + u + oz * d],
-  };
-};
 
 type FacadeTarget = Omit<FacadeEvalContext, 'put' | 'carve'>;
 
@@ -101,14 +57,14 @@ const resolveUOffsets = (ctx: FacadeTarget, frame: WallFrame, spec: FacadeOpenin
   return { start: p.margin, step, count: p.count };
 };
 
-const assertOpeningBounds = (
+const worldRunStart = (
   ctx: FacadeTarget,
   frame: WallFrame,
   u0: number,
   last: number,
   y0: number,
   spec: FacadeOpeningSpec,
-): void => {
+): number => {
   const u1 = last + spec.width - 1;
   const y1 = y0 + spec.height - 1;
   if (u0 < 0 || u1 >= frame.spanLen || y0 < frame.minY || y1 > frame.maxY) {
@@ -117,6 +73,8 @@ const assertOpeningBounds = (
       `Opening out of bounds on ${ctx.room.name}.${ctx.wall}`,
     );
   }
+  // Map the last local endpoint first when the transformed wall runs backwards.
+  return ctx.reverse ? frame.spanLen - 1 - u1 : u0;
 };
 
 const openingMeta = (
@@ -136,7 +94,7 @@ const openingMeta = (
     wall: ctx.wall,
     from: [Math.min(sx0, sx1), y0, Math.min(sz0, sz1)],
     to: [Math.max(sx0, sx1), y1, Math.max(sz0, sz1)],
-    ...(spec.hinge ? { hinge: spec.hinge } : {}),
+    ...(spec.hinge ? { hinge: ctx.mirrored ? mirrorHinge(spec.hinge) : spec.hinge } : {}),
     ...(spec.stainedGlassColor ? { stainedGlassColor: spec.stainedGlassColor } : {}),
   };
   return meta;
@@ -225,18 +183,6 @@ const emitShuttersAndFrame = (
   }
 };
 
-const doorHinge = (
-  spec: FacadeOpeningSpec,
-  facing: CardinalFacing,
-  col: number,
-): 'left' | 'right' => {
-  if (spec.width === 1) return spec.hinge ?? 'left';
-  // Columns advance along +X or +Z. Map the outer edge to the leaf's local frame.
-  const [dx, dz] = OUTWARD[TURN_RIGHT[facing]];
-  const rightAdvances = dx > 0 || dz > 0;
-  return col >= spec.width / 2 === rightAdvances ? 'right' : 'left';
-};
-
 const placeDoorCell = (
   ctx: FacadeEvalContext,
   wx: number,
@@ -249,9 +195,10 @@ const placeDoorCell = (
   const res = ctx.resolve(spec.block ?? 'minecraft:oak_door', ctx.ownerPath, [wx, y, wz]);
   const half = y === y0 ? 'lower' : 'upper';
   const facing = OPPOSITE[ctx.wall];
-  const state = withBlockProperties(withBlockFacing(res.state, facing), {
+  const state = withBlockProperties(res.state, {
+    facing,
     half,
-    hinge: doorHinge(spec, facing, col),
+    hinge: doorHinge(spec, ctx, col),
     open: 'false',
   });
   ctx.put(wx, y, wz, state, res.assetAlias);
@@ -340,8 +287,8 @@ export const stageFacadeTarget = (
   openings.forEach((spec, order) => {
     const y0 = frame.minY + (spec.yOffset ?? (spec.kind === 'window' ? 1 : 0));
     const { start, step, count } = resolveUOffsets(ctx, frame, spec);
-    assertOpeningBounds(ctx, frame, start, start + (count - 1) * step, y0, spec);
-    (pending[start] ??= []).push({ spec, y0, step, count, order });
+    const first = worldRunStart(ctx, frame, start, start + (count - 1) * step, y0, spec);
+    (pending[first] ??= []).push({ spec, y0, step, count, order });
   });
   const expanded: {
     meta: StructureOpeningMeta;

@@ -1,5 +1,5 @@
 import { ashfoxNumberRatio } from '@ashfox/internal-contracts';
-import { CARDINAL_FACINGS } from './facings';
+import { CARDINAL_FACINGS, CARDINAL_LABEL } from './facings';
 import type {
   AshfoxAssignStmt,
   AshfoxBlock,
@@ -383,11 +383,11 @@ export const asFacing = (
   entry: AttrEntry | undefined,
 ): CardinalFacing =>
   assertClosedChoice(
-    String(entry?.value),
+    asStr(file, span, entry, `scalar ${CARDINAL_LABEL}`),
     CARDINAL_FACINGS,
     file,
     entry?.span ?? span,
-    'north|south|east|west',
+    CARDINAL_LABEL,
     failAst,
   );
 

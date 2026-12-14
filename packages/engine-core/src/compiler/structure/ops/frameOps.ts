@@ -19,16 +19,7 @@ import { canPlaceRoofCell, emitJettyApronAndCorbels } from './massing';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
 import { mirrorBlockState, rotateBlockState } from '../../../project/structure/state';
 
-const CW_FACING: readonly CardinalFacing[] = ['north', 'east', 'south', 'west'];
-
-export const transformFacing = (facing: CardinalFacing, frame: FrameTransform): CardinalFacing => {
-  let mirrored = facing;
-  if (frame.mirrorX) {
-    if (facing === 'east') mirrored = 'west';
-    else if (facing === 'west') mirrored = 'east';
-  }
-  return CW_FACING[(CW_FACING.indexOf(mirrored) + frame.rotate / 90) % 4]!;
-};
+import { CLOCKWISE_FACING, isCardinal, transformFacing } from '../../../project/structure/facings';
 
 export const transformJetty = (
   jetty: Readonly<Partial<Record<CardinalFacing, number>>> | undefined,
@@ -36,7 +27,7 @@ export const transformJetty = (
 ): Readonly<Partial<Record<CardinalFacing, number>>> | undefined => {
   if (!jetty) return undefined;
   const out: Partial<Record<CardinalFacing, number>> = {};
-  for (const dir of CW_FACING) {
+  for (const dir of CLOCKWISE_FACING) {
     const val = jetty[dir];
     if (val !== undefined && val > 0) out[transformFacing(dir, frame)] = val;
   }
@@ -83,7 +74,7 @@ export const transformAnchor = (
   frame: FrameTransform,
 ): CardinalFacing | 'nw' | 'ne' | 'sw' | 'se' | 'center' => {
   if (anchor === 'center') return 'center';
-  if (anchor === 'north' || anchor === 'south' || anchor === 'east' || anchor === 'west') {
+  if (isCardinal(anchor)) {
     return transformFacing(anchor, frame);
   }
   const [fx, fz] = transformXZ(ROTATE_CORNER[anchor], frame);

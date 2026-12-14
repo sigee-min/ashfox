@@ -1,4 +1,4 @@
-import type { CardinalFacing } from './facings';
+import type { CardinalFacing, BlockRotation, MirrorAxis } from './facings';
 import type { AssetTraits } from '../program/syntax/schemas';
 import { SourceInputError, type SourceInputDetail } from '../source/failure';
 import type { AshfoxExpr, SourceImport } from '../program/syntax/blockAst';
@@ -53,8 +53,7 @@ const socketSchemas: ReadonlySet<string> = new Set(SOCKET_SCHEMAS);
 export const isSocketSchema = (schema: string): schema is SocketSchema => socketSchemas.has(schema);
 
 export type { CardinalFacing };
-export type BlockRotation = 0 | 90 | 180 | 270;
-export type MirrorAxis = 'x' | 'z';
+export type { BlockRotation, MirrorAxis };
 export type RepeatAxis = 'x' | 'y' | 'z';
 export const DECK_ROOF_STYLES = ['flat_parapet', 'cantilever', 'armored_bulkhead'] as const;
 export type DeckRoofStyle = (typeof DECK_ROOF_STYLES)[number];

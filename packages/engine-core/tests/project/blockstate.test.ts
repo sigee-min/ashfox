@@ -1,3 +1,13 @@
+import { CARDINAL_FACINGS } from '../../src/project/structure/facings';
+import { transformJetty } from '../../src/compiler/structure/ops/frameOps';
+import {
+  composeFrames,
+  IDENTITY_FRAME,
+  mirrorFrame,
+} from '../../src/compiler/structure/weather/weathering';
+import { buildPaletteMeta } from '../../src/audit/structure/paletteMeta';
+import { readFacing } from '../../src/compiler/structure/gridQuery';
+import { parseBlockState } from '../../src/project/structure/state';
 import assert from 'node:assert/strict';
 import { StructureInputError } from '../../src/project/structure/contract';
 import { parseStructureSource } from '../../src/project/structure/parse';
@@ -46,3 +56,29 @@ assert.equal(
   mirrorBlockState(canonical, 'z'),
   'minecraft:oak_stairs[facing=south,shape=outer_right]',
 );
+
+assert.deepEqual(CARDINAL_FACINGS, ['north', 'south', 'east', 'west']);
+for (const facing of CARDINAL_FACINGS) {
+  for (const axis of ['x', 'z'] as const) {
+    for (const rotate of [0, 90, 180, 270] as const) {
+      const frame = composeFrames({ ...IDENTITY_FRAME, rotate }, mirrorFrame(axis, 0));
+      const block = rotateBlockState(
+        mirrorBlockState(`minecraft:oak_stairs[facing=${facing}]`, axis),
+        rotate,
+      );
+      assert.deepEqual(transformJetty({ [facing]: 1 }, frame), {
+        [parseBlockState(block).properties.facing!]: 1,
+      });
+    }
+  }
+}
+for (const state of [
+  'minecraft:oak_stairs',
+  'minecraft:oak_stairs[facing=up]',
+  'minecraft:oak_stairs[facing=unknown]',
+]) {
+  const props = parseBlockState(state).properties;
+  assert.equal(readFacing(props), 'north');
+  assert.equal(buildPaletteMeta(['minecraft:air', state])[1]?.stairInfo?.facing, 'north');
+  assert.equal(rotateBlockState(mirrorBlockState(state, 'x'), 90), state);
+}

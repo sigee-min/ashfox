@@ -1,4 +1,5 @@
 import type { CardinalFacing } from '../../project/structure/contract';
+import { readFacing } from '../../project/structure/facings';
 import { parseBlockState } from '../../project/structure/state';
 import { describeBlockState, type BlockDescriptor } from '../../compiler/structure/tiles/blocks';
 
@@ -10,8 +11,7 @@ export interface StairInfo {
 
 const readStairInfo = (state: string): StairInfo => {
   const { properties } = parseBlockState(state);
-  const f = properties.facing;
-  const facing: CardinalFacing = f === 'south' || f === 'east' || f === 'west' ? f : 'north';
+  const facing = readFacing(properties);
   const half = properties.half === 'top' ? 'top' : 'bottom';
   return { facing, half, shape: properties.shape ?? 'straight' };
 };

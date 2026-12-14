@@ -99,6 +99,8 @@ A floor's jetty extends the exposed edges of its combined room footprint, includ
 | `limb { from = …; to = …; [mid = …;] radius = r0; [end_radius = r1;] block = k; }`                                                                       | Tapered integer trunk/bough/root segment (`radius 0..12`), curved through an optional `mid` point that the limb always passes through; every point must lie inside the grid; bark logs without `axis` follow the segment |
 | `canopy { center = …; radii = (rx, ry, rz); block = k; [density = 82;] [hollow = 0;] [droop = 0;] }`                                                     | Seeded organic leaf ellipsoid (`radii 1..24`): `density` % shell fill, `hollow` % inner air pockets, `droop` max hanging curtain; fills only air, never bark                                                             |
 
+Staircase `facing` takes one cardinal direction and defaults to `north`. The translated base must be inside the grid, with two clear blocks above the last step at the exit. Mirroring reverses the turn, width and rails. Facade offsets and center rounding use the local wall’s increasing X or Z axis before placement. A reflection swaps door hinges.
+
 Roof fields `under_eave` and `battlement` and chimney field `cap` accept the boolean literals `true` and `false`.
 
 Door and window headers show only the exposed ledge between courses in standalone and world meshes. An arched header needs solid support and clear space in front of every block under its keystone. For an even span, both middle blocks must qualify.

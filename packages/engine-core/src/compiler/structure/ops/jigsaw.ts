@@ -7,6 +7,7 @@ import type {
   StructureOp,
   StructurePaletteEntry,
 } from '../../../project/structure/contract';
+import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
 import { minecraftStateError } from '../../../project/structure/state';
 import type {
   StructureFloorMeta,
@@ -16,6 +17,7 @@ import type {
   StructureSocketMeta,
 } from '../contract';
 import { createOpeningPlan, reserveCore, type OpeningCells } from './openingPlan';
+import { wallOrientation } from './wallFrame';
 import { stageFacadeTarget } from './facade';
 import { emitRoof } from '../roof/roof';
 import type { RoofVoxelAccess } from '../roof/roofTypes';
@@ -162,6 +164,7 @@ const openingIndex = (
 export const runFacadeOp = (
   ownerPath: string,
   op: Extract<StructureOp, { op: 'facade' }>,
+  frame: FrameTransform,
   rooms: ReadonlyMap<string, StructureRoomMeta>,
   openings: StructureOpeningMeta[],
   put: (x: number, y: number, z: number, state: string, alias: string | null) => void,
@@ -178,7 +181,7 @@ export const runFacadeOp = (
     const room = rooms.get(target.room);
     if (!room) return fail('structure.unknown-room', `Unknown room "${target.room}" in facade`);
     return stageFacadeTarget(
-      { ownerPath, room, wall: target.wall, resolve, fail },
+      { ownerPath, room, ...wallOrientation(target.wall, frame), resolve, fail },
       op.openings,
       plan,
     );
@@ -189,8 +192,8 @@ export const runFacadeOp = (
 
 export const runStaircaseOp = (
   ownerPath: string,
-  grid: Pick<EvalState, 'size' | 'voxels' | 'states'>,
-  op: Extract<StructureOp, { op: 'staircase' }>,
+  grid: Pick<EvalState, 'size' | 'voxels' | 'states' | 'opCount'>,
+  op: Extract<StructureOp, { op: 'staircase' }> & { readonly mirrored: boolean },
   at: readonly [number, number],
   yFrom: number,
   yTo: number,
@@ -209,6 +212,11 @@ export const runStaircaseOp = (
     {
       ownerPath,
       size: grid.size,
+      reserve: (work) => {
+        grid.opCount += work;
+        if (grid.opCount > MAX_STRUCTURE_OPS)
+          fail('structure.budget', 'Staircase exceeds structure evaluation budget');
+      },
       room,
       openings,
       blockAt: (x, y, z) => evaluationBlockAt(grid, x, y, z),
@@ -219,6 +227,7 @@ export const runStaircaseOp = (
     },
     {
       style: op.style,
+      mirrored: op.mirrored,
       at,
       yFrom,
       yTo,
