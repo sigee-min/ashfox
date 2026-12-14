@@ -215,15 +215,8 @@ const run = async (): Promise<void> => {
     );
     assert.match(src, /refract\(/, `${name} underwater Snell refraction`);
   }
-  assert.match(csRuntime, /ConfigurePlanarReflection/);
-  assert.match(csRuntime, /AshfoxReflDetailLayer = 1/);
-  assert.match(csRuntime, /ReflMaxFarM = 220f/);
-  assert.match(csRuntime, /ReflMaxResPx = 512/);
-  assert.match(csRuntime, /HasVisibleWaterInFrustum/);
-  assert.match(csRuntime, /Mathf\.Min\(mainCam\.farClipPlane,\s*AshfoxReflMaxFarM\)/);
   assert.match(csRuntime, /Shader\.SetGlobalFloat\("_AshfoxPomEnable"/);
   assert.match(csRuntime, /120\.0/);
-  assert.match(csRuntime, /RenderPlanarReflection/);
   assert.match(csRuntime, /UpdateUnderwaterOptics/);
   assert.match(csRuntime, /BindTerrainPom/);
   assert.match(
@@ -240,7 +233,7 @@ const run = async (): Promise<void> => {
   const refinement = 'float hit = hi - stride * below / max(above + below, 0.00001);';
   assert.equal(csTerrain.split(refinement).length - 1, 1, 'one URP terrain POM refinement');
   assert.ok(csRuntime.includes(`public const string TerrainArray = ${JSON.stringify(csTerrain)};`));
-  assert.match(csWater, /_ReflectionTex/);
+  assert.doesNotMatch(csWater, /_ReflectionTex|planar/i);
   assert.match(csWater, /_UnderwaterFactor/);
   verifyRippleCache(gdRuntime);
   assert.match(gdRuntime, /#define ASHFOX_POM_MID_TIER_MAX_M 120\.0/);

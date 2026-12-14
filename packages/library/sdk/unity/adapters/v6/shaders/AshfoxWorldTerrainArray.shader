@@ -17,19 +17,8 @@ Shader "Ashfox/WorldTerrainArray"
     SubShader
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
-        Pass
-        {
-            Tags { "LightMode"="UniversalForwardOnly" }
-            HLSLPROGRAM
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma target 4.5
-            #pragma multi_compile_instancing
+        HLSLINCLUDE
+            // @ashfox:ssr-receiver
             // @ashfox:tuning
             TEXTURE2D_ARRAY(_BaseArr); SAMPLER(sampler_BaseArr);
             TEXTURE2D_ARRAY(_OrmhArr); SAMPLER(sampler_OrmhArr);
@@ -67,7 +56,6 @@ Shader "Ashfox/WorldTerrainArray"
             float uAshfoxSurfaceWetness;
             float uAshfoxPuddleCoverage;
             float uAshfoxRippleTime;
-            float uAshfoxReflectionTier;
 
             float ashfoxComputeSubSkyAccess(float3 wp)
             {
@@ -422,6 +410,37 @@ Shader "Ashfox/WorldTerrainArray"
             // @ashfox:generated-end wetness
 
             // @ashfox:terrain-lit
+        ENDHLSL
+        Pass
+        {
+            Tags { "LightMode"="UniversalForwardOnly" }
+            HLSLPROGRAM
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 4.5
+            #pragma multi_compile_instancing
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode"="DepthNormals" }
+            ZWrite On
+            AlphaToMask Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex vert
+            #pragma fragment Receiver
+            #pragma multi_compile_instancing
+            float4 Receiver(v2f i) : SV_Target
+            {
+                return shade(i, true);
+            }
             ENDHLSL
         }
         Pass
@@ -433,17 +452,6 @@ Shader "Ashfox/WorldTerrainArray"
             #pragma fragment fragShadow
             #pragma target 4.5
             #pragma multi_compile_instancing
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-
-            CBUFFER_START(UnityPerMaterial)
-                float _PomScale, _TileSize;
-                float _PomFadeStart;
-                float _PomFadeEnd;
-                float _UvScale;
-                float4 _MacroScales;
-                float _AshfoxHasSkyExposure;
-            CBUFFER_END
-
             struct ShadowVertex { float3 position : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             float4 vertShadow(ShadowVertex v) : SV_POSITION
             {

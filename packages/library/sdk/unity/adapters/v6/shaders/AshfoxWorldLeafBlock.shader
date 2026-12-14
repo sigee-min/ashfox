@@ -42,7 +42,6 @@ Shader "Ashfox/WorldLeafBlock"
         _AshfoxScatterSkyExposure ("Scatter Instance Sky Exposure", Float) = -1.0
         _AshfoxPuddleHorizonColor ("Puddle horizon color", Vector) = (0,0,0,0)
         _AshfoxPuddleZenithColor ("Puddle zenith color", Vector) = (0,0,0,0)
-        uAshfoxReflectionTier ("Puddle reflection tier", Float) = 0
     }
     // @ashfox:urp-actor
     SubShader
@@ -121,7 +120,6 @@ Shader "Ashfox/WorldLeafBlock"
         float uAshfoxSurfaceWetness;
         float uAshfoxPuddleCoverage;
         float uAshfoxRippleTime;
-        float uAshfoxReflectionTier;
         float4 _AshfoxPuddleHorizonColor;
         float4 _AshfoxPuddleZenithColor;
 
@@ -389,7 +387,6 @@ Shader "Ashfox/WorldLeafBlock"
                         flatTanN = normalize(float3(ripN.x, ripN.z, max(ripN.y, 0.1)));
                     }
                     o.Normal = normalize(lerp(o.Normal, flatTanN, saturate(puddleMask * ASHFOX_WET_NORMAL_FLATTEN)));
-                    if (uAshfoxReflectionTier > 0.5)
                     {
                         float3 wetView = normalize(IN.vViewDir);
                         float fresnel = 1.0 - saturate(dot(worldN, wetView));

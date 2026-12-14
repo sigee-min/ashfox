@@ -192,6 +192,12 @@ const sourceAliases = (code, source, specType) => {
       'g',
     );
     for (const match of code.matchAll(typed)) aliases.add(match[1]);
+    // C# method parameters place the type before the identifier.
+    const parameter = new RegExp(
+      '[(,]\\s*' + escapeRegExp(specType) + '\\s+(' + IDENT + ')\\s*[,)]',
+      'g',
+    );
+    for (const match of code.matchAll(parameter)) aliases.add(match[1]);
   }
   return aliases;
 };

@@ -51,25 +51,7 @@
             if (_ActorMaterial > 0.5 ? _AlphaClip > 0.5 : _IsOpaque < 0.5) clip(c.a - _Cutoff);
             return c;
         }
-        ENDHLSL
-        Pass
-        {
-            Tags { "LightMode"="UniversalForwardOnly" }
-            Blend [_SrcBlend] [_DstBlend]
-            ZWrite [_ZWrite]
-            AlphaToMask [_AlphaToMask]
-            HLSLPROGRAM
-            #pragma target 4.5
-            #pragma vertex LitVertex
-            #pragma fragment LitFragment
-            #pragma multi_compile_instancing
-            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
-            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
-            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
-            #pragma multi_compile _ _FORWARD_PLUS
-
+            // @ashfox:ssr-receiver
             float3 LitNormal(Pixel i)
             {
                 float3 n = normalize(i.normal);
@@ -82,7 +64,7 @@
                 return normalize(TransformTangentToWorld(tangentNormal, half3x3(t, cross(n,t)*i.tangent.w, n)));
             }
 
-            half4 LitFragment(Pixel i) : SV_Target
+            half4 shade(Pixel i, bool receiver)
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 half4 c = Base(i);
@@ -100,6 +82,7 @@
                 float puddle = actor ? 0 : ashfoxWetPuddleMask(wet,uAshfoxPuddleCoverage,ashfoxValueNoise(i.worldPos.xz * 0.35),n.y);
                 ashfoxApplyWetnessPbr(albedo,rough,n,wet,puddle,(1-metallic)*0.75,
                     float4(ASHFOX_WET_POROSITY_DARKEN,ASHFOX_WET_ROUGHNESS_DROP,ASHFOX_WET_MIN_ROUGHNESS,ASHFOX_WET_NORMAL_FLATTEN));
+                if (receiver) return float4(n, ashfoxSsrReceiverWeight(rough, n.y));
                 InputData data = (InputData)0;
                 data.positionWS = i.worldPos;
                 data.positionCS = i.pos;
@@ -122,6 +105,43 @@
                 half4 lit = UniversalFragmentPBR(data, surface);
                 if (_ActorPremultiply > 0.5) lit.rgb *= lit.a;
                 return lit;
+            }
+        ENDHLSL
+        Pass
+        {
+            Tags { "LightMode"="UniversalForwardOnly" }
+            Blend [_SrcBlend] [_DstBlend]
+            ZWrite [_ZWrite]
+            AlphaToMask [_AlphaToMask]
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex LitVertex
+            #pragma fragment LitFragment
+            #pragma multi_compile_instancing
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
+            #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SCREEN_SPACE_OCCLUSION
+            #pragma multi_compile _ _FORWARD_PLUS
+
+            half4 LitFragment(Pixel i) : SV_Target { return shade(i, false); }
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode"="DepthNormals" }
+            ZWrite On
+            AlphaToMask Off
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex LitVertex
+            #pragma fragment Receiver
+            #pragma multi_compile_instancing
+            float4 Receiver(Pixel i) : SV_Target
+            {
+                return shade(i, true);
             }
             ENDHLSL
         }

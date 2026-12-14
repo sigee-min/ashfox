@@ -74,7 +74,9 @@ const coreSource = (module: ShaderCoreModule): string =>
   const states = subShaders.map((sub) => {
     assert.match(sub, /"Queue"="Transparent"/, 'drawn after opaques');
     const passes = [...sub.matchAll(/\n {8}Pass\n[\s\S]*?ENDHLSL/g)].map((m) => m[0]);
-    assert.equal(passes.length, 1, 'one forward pass');
+    const urp = sub.includes('UniversalPipeline');
+    assert.equal(passes.length, urp ? 2 : 1);
+    if (urp) assert.match(passes[1]!, /DepthNormals[\s\S]*ZWrite On[\s\S]*ashfoxSsrReceiverWeight/);
     const pass = passes[0]!;
     for (const state of ['Blend Off', 'ZWrite On', 'Cull Off'])
       assert.match(pass, new RegExp(state));

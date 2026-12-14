@@ -221,6 +221,7 @@
     [Serializable] public sealed class AshfoxWorldCameraSpawn { public ResolvedCamera camera { get; internal set; } public float[] position = Array.Empty<float>(); public float[] target = Array.Empty<float>(); public float fovDeg = 46f; public float minDistance = 6f; public float maxDistance = 300f; }
     [Serializable] public sealed class AshfoxWorldManifest
     {
+        public ResolvedWater[] water = Array.Empty<ResolvedWater>();
         public float waterFlowSpeed = 1f;
         public int schemaVersion = 1; public string id = ""; public bool streaming; public float size; public float chunkSize; public int chunksPerAxis;
         public AshfoxAtmosphere atmosphere;
@@ -244,7 +245,7 @@
         private readonly Action _onDispose; private bool _disposed; private Material _waterMaterial; private float _waterTime;
         private bool _waterSceneColorWarned; private bool _hasWaterAtmosphere; private Vector3 _waterSunDir; private Color _waterSunColor, _waterSkyColor, _waterHorizonColor;
         private float _floraTime;
-        private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime; private string _wetReflectionTier = "puddle_env";
+        private float _wetRainIntensity; private float _wetTargetRain; private float _wetSurface; private float _wetPuddle; private float _wetRippleTime;
         private Texture2D _shoreTex; private Vector4 _shoreBounds = Vector4.zero; private Vector4 _shoreRange = new Vector4(0f, 1f, 0f, 0f);
         private readonly Dictionary<(int, int), AshfoxWorldChunkMeta> _chunkMetaByKey = new Dictionary<(int, int), AshfoxWorldChunkMeta>();
         private readonly Dictionary<(int, int), AshfoxShelterGrid> _shelterGrids = new Dictionary<(int, int), AshfoxShelterGrid>();
@@ -267,15 +268,9 @@
         private Texture2D _cloudLut;
         private float[] _waterGridY; private int _waterGridW; private bool _hasWaterGridData;
         private Light _sunLight; private Material _skyboxMat; private float _skyTime;
-        public const int AshfoxReflDetailLayer = AshfoxSdkTuning.AshfoxReflDetailLayer;
         public const int AshfoxInteriorPropLayer = 30;
-        private const float AshfoxReflMaxFarM = AshfoxSdkTuning.ReflMaxFarM;
-        private const int reflMaxResolutionPx = AshfoxWorldBatch.ReflMaxResolutionPx;
-        private const int AshfoxReflMaxResPx = reflMaxResolutionPx;
-        private const float AshfoxReflMicroPropRadiusM = AshfoxSdkTuning.ReflMicroPropRadiusM;
         private const float AshfoxInteriorCullDistM = AshfoxWorldBatch.InteriorCullDistanceM;
-        private Camera _reflCam; private RenderTexture _reflRt; private float _waterPlaneY; private int _reflDownsample = 2; private int _reflMask = ~0;
-        private bool _hasCachedRefl; private Vector3 _lastReflCamPos; private Quaternion _lastReflCamRot = Quaternion.identity; private float _lastReflWaterY; private int _reflSkipFrames;
+        private float _waterPlaneY;
         private bool _uwFogSaved; private bool _savedFogEnabled; private FogMode _savedFogMode; private Color _savedFogColor; private float _savedFogDensity;
         public const string AshfoxWorldTerrainArrayShader = AshfoxSdkShaders.TerrainArray;
         public const string AshfoxWorldTerrainPomShader = AshfoxWorldTerrainArrayShader;

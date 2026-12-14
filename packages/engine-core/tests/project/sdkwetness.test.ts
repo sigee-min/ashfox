@@ -31,7 +31,7 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
     coreSource('waterOptics'),
     readRepo('packages/library/sdk/three/adapters/v185/shaders/worldWater.frag.glsl'),
     readRepo('packages/library/sdk/godot/adapters/v4/shaders/ashfox_world_water.gdshader'),
-    readRepo('packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader').replaceAll(
+    readRepo('packages/library/sdk/unity/adapters/v6/shaders/WaterKernels.hlsl').replaceAll(
       'lerp(',
       'mix(',
     ),
@@ -126,6 +126,9 @@ const CORE_SOURCES = new Map<ShaderCoreModule, string>(
 
   for (const [rel, dialect] of WET_SHADERS) {
     const src = readRepo(rel)
+      .replace('            // @ashfox:water-kernels', () =>
+        readRepo('packages/library/sdk/unity/adapters/v6/shaders/WaterKernels.hlsl'),
+      )
       .replace('// @ashfox:terrain-lit', () =>
         readRepo('packages/library/sdk/unity/adapters/v6/shaders/TerrainLit.hlsl'),
       )

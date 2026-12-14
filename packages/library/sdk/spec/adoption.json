@@ -1,16 +1,7 @@
 {
   "description": "Staged adoption manifest for check:sdk-parity: spec symbols each engine SDK has not adopted yet. Remove entries as Phases adopt them; the gate fails on stale entries.",
   "stagedEmitterConstants": {
-    "unity": [
-      {
-        "issue": 1177,
-        "prefix": "STAGED_UNITY_PLANAR_"
-      },
-      {
-        "issue": 1177,
-        "prefix": "STAGED_PLANAR"
-      }
-    ],
+    "unity": [],
     "godot": []
   },
   "pending": {
@@ -199,7 +190,6 @@
         "defaultRefraction",
         "defaultUnderwaterClarity",
         "ior",
-        "uvMetres",
         "ripplePx",
         "normalScale",
         "baseColor",
@@ -217,32 +207,6 @@
         "foamAlphaBoostMax",
         "cascadeThicknessM",
         "boilApronMeters"
-      ],
-      "resolvedWater": [
-        "id",
-        "kind",
-        "preset",
-        "extinctionPerMeter",
-        "shoreExtinctionPerMeter",
-        "scatterAlbedo",
-        "fresnelF0",
-        "fresnelMax",
-        "minSurfaceAlpha",
-        "ggxRoughness",
-        "toksvigDistMeters",
-        "toksvigRoughnessGain",
-        "refractionStrength",
-        "causticStrength",
-        "foamStyle",
-        "foamStrength",
-        "foamBandWidthM",
-        "foamPersistenceS",
-        "waveScale",
-        "choppiness",
-        "flowSpeedScale",
-        "clarity",
-        "godRayStrength",
-        "underwaterClarity"
       ],
       "faceEdge": [
         "bitsPerEdge",

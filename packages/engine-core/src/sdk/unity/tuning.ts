@@ -32,9 +32,6 @@ import {
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
 } from '../../../../../packages/library/sdk/spec/runtime';
-import { STAGED_PLANAR } from '../planar';
-
-const STAGED_UNITY_PLANAR_CLIP_BIAS_M = 0.03;
 
 const T = WORLD_WATER_TUNING;
 const A = WORLD_ATMO_TUNING;
@@ -48,6 +45,7 @@ export const buildUnitySkyHlslDefines = (): string => '';
 
 export const buildUnityWaterHlslDefines = (): string =>
   hlslDefineBlock([
+    ['ASHFOX_WATER_UV_METRES', f(T.uvMetres)],
     ['ASHFOX_FLOW_PHASE_RATE', f(T.flowPhaseRate)],
     ['ASHFOX_FLOW_ALONG_FREQ', f(T.flowAlongFreq)],
     ['ASHFOX_FLOW_ACROSS_FREQ', f(T.flowAcrossFreq)],
@@ -66,9 +64,6 @@ export const buildUnityWaterHlslDefines = (): string =>
     ['ASHFOX_WATER_SHALLOW_SCATTER_RGB', T.shallowScatter.map(f).join(', ')],
     ['ASHFOX_WATER_DEEP_SCATTER_RGB', T.deepScatter.map(f).join(', ')],
     ['ASHFOX_WATER_SSS_TINT_RGB', T.sssTint.map(f).join(', ')],
-    ['ASHFOX_PLANAR_VALID_MIN_M', f(STAGED_PLANAR.validMinM)],
-    ['ASHFOX_PLANAR_VALID_MAX_M', f(STAGED_PLANAR.validMaxM)],
-    ['ASHFOX_PLANAR_REFL_DISTORT', f(STAGED_PLANAR.distort)],
     ['ASHFOX_DEFAULT_CLARITY', f(T.defaultClarity)],
     ['ASHFOX_TOKSVIG_ROUGHNESS_GAIN', f(T.toksvigRoughnessGain)],
     ['ASHFOX_STREAK_ALONG_FREQ', f(T.streakAlongFreq)],
@@ -145,11 +140,6 @@ const buildVfxSwitchArms = (): string =>
 const cFloat = (v: number): string => `${v}f`;
 
 const unityWaterConstLines = (): readonly string[] => [
-  `        public const int AshfoxReflDetailLayer = ${STAGED_PLANAR.detailLayer};`,
-  `        public const float ReflMaxFarM = ${cFloat(STAGED_PLANAR.maxFarM)};`,
-  `        public const int ReflMaxResPx = ${STAGED_PLANAR.maxResPx};`,
-  `        public const float ReflMicroPropRadiusM = ${cFloat(STAGED_PLANAR.microPropRadiusM)};`,
-  `        public const float PlanarClipBiasM = ${cFloat(STAGED_UNITY_PLANAR_CLIP_BIAS_M)};`,
   `        public const float PomHeightScale = ${cFloat(T.pomHeightScale)};`,
   `        public const float PomFadeEndM = ${cFloat(T.pomFadeEndM)};`,
   `        public const float DefaultWaterAnimSpeed = ${cFloat(0.08 * DEFAULT_ASHFOX_SETTINGS.water.flowSpeed)};`,

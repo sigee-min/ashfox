@@ -33,7 +33,6 @@ Shader "Ashfox/CrowdBatLit"
       float uAshfoxSurfaceWetness;
       float uAshfoxPuddleCoverage;
       float uAshfoxRippleTime;
-      float uAshfoxReflectionTier;
       // @ashfox:generated-start noise
       // Generated from packages/library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
       // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.

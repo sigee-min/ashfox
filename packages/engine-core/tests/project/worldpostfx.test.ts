@@ -439,25 +439,7 @@ function testRetiredTuning(): void {
   const adoption = JSON.parse(
     fs.readFileSync(path.join(repo, 'packages/library/sdk/spec/adoption.json'), 'utf8'),
   );
-  const staged = {
-    unity: [
-      { issue: 1177, prefix: 'STAGED_UNITY_PLANAR_' },
-      { issue: 1177, prefix: 'STAGED_PLANAR' },
-    ],
-    godot: [],
-  };
-  assert.deepEqual(adoption.stagedEmitterConstants, staged);
-  const sdk = path.join(repo, 'packages/engine-core/src/sdk');
-  const owners = new Map<string, Set<string>>([
-    ['STAGED_PLANAR', new Set([path.join(sdk, 'planar.ts')])],
-  ]);
-  for (const [engine, registrations] of Object.entries(staged)) {
-    for (const { prefix } of registrations) {
-      const files = owners.get(prefix) ?? new Set<string>();
-      files.add(path.join(sdk, engine, 'tuning.ts'));
-      owners.set(prefix, files);
-    }
-  }
+  assert.deepEqual(adoption.stagedEmitterConstants, { unity: [], godot: [] });
   const retired =
     /\b(?:bloomStrength|bloomRadius|bloomThreshold|gradeVibrance|gradeContrast|gradeShadowTint|gradeHighlightTint|gradeVignette|acesExposure|WORLD_GRADE_SHADER_SPEC)\b/;
   for (const base of ['packages/library/sdk', 'packages/engine-core/src']) {
@@ -468,11 +450,12 @@ function testRetiredTuning(): void {
       if (!entry.isFile() || entry.name.endsWith('.json')) continue;
       const file = path.join(entry.parentPath, entry.name);
       const source = fs.readFileSync(file, 'utf8');
-      assert.doesNotMatch(source, /STAGED_UNITY_POST_/, path.relative(repo, file));
+      assert.doesNotMatch(
+        source,
+        /STAGED_(?:UNITY_POST_|UNITY_PLANAR_|PLANAR)/,
+        path.relative(repo, file),
+      );
       assert.doesNotMatch(source, retired, path.relative(repo, file));
-      for (const [prefix, files] of owners) {
-        assert.equal(source.includes(prefix), files.has(file), path.relative(repo, file));
-      }
     }
   }
 }

@@ -253,7 +253,7 @@ namespace Ashfox.Runtime
             catch (FormatException e) { return e.Message; }
             string err = RecordError(doc, Manifest, "manifest", true); if (err != null) return err;
             var m = document = (Dictionary<string, object>)doc;
-            err = ResolvedCamera.ManifestError(m);
+            err = ResolvedCamera.ManifestError(m) ?? ResolvedWater.ManifestError(m);
             if (err != null) return err;
             double size = (double)m["size"], span = (double)m["chunkSize"] * (double)m["chunksPerAxis"];
             if (Math.Abs(span - size) > 1e-6 * size) return "chunkSize * chunksPerAxis (" + span.ToString(CultureInfo.InvariantCulture) + ") does not equal size (" + size.ToString(CultureInfo.InvariantCulture) + ")";

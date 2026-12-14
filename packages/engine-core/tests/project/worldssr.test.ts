@@ -26,6 +26,21 @@ const core = fs.readFileSync(
   'utf8',
 );
 const shaders = THREE_V185_ADAPTER.shaders;
+const unity = generateRuntimeSdk('unity');
+const unityShader = (name: string) => unity.find((file) => file.fileName === name)!.content;
+const hlsl = unityShader('AshfoxSsr.shader');
+assert.ok(hlsl.replace(/^        /gm, '').includes(emitShaderCore('ssr', core, 'hlsl')));
+for (const name of ['TerrainArray', 'LeafBlock', 'Water', 'FoliageMask']) {
+  const shader = unityShader('AshfoxWorld' + name + '.shader');
+  assert.match(shader, /"LightMode"="DepthNormals"/);
+  assert.equal(shader.match(/ashfoxSsrReceiverWeight\(/g)!.length >= 2, true);
+}
+const feature = unityShader('AshfoxVolumeFeature.cs');
+assert.match(feature, /EnqueuePass\(_ssr\)[\s\S]*EnqueuePass\(_dof\)/);
+for (const key of ['ssrScale', 'ssrHizLevels', 'ssrMaxIterations', 'ssrRefineSteps'])
+  assert.ok(feature.includes('tier.' + key));
+assert.match(hlsl, /Blend One One/);
+assert.doesNotMatch(hlsl, /lessThan|greaterThan|@ashfox:hiz-fetch/);
 const runtime = generateRuntimeSdk('godot')[0]!.content;
 const emitted = (name: string): string =>
   JSON.parse(
@@ -312,7 +327,7 @@ for (const [uv, dz, depth, facing, golden] of [
   [[0.2, 0.3], -0.04, 1, 1, 0.5],
   [[0.5, 0.5], 0, 1, -1, 0],
 ] as const) {
-  for (const source of [shaders.ssrTrace, compute]) {
+  for (const source of [shaders.ssrTrace, compute, hlsl.replace(/\bfloat([234])\b/g, 'vec$1')]) {
     const actual =
       smooth[3] * Number(evaluateKernel(source, 'ashfoxSsrConfidence', [uv, dz, depth, facing]));
     assert.ok(Math.abs(actual - golden) <= 1e-4);
@@ -435,6 +450,8 @@ for (const dir of [
   'packages/library/sdk/spec',
   'packages/library/sdk/three',
   'packages/library/sdk/godot',
+  'packages/library/sdk/unity',
+  'packages/engine-core/src/sdk/unity',
   'packages/engine-core/src/sdk/godot',
   'packages/render-core/src',
   'packages/engine-core/src/project/directory',
@@ -444,14 +461,18 @@ for (const dir of [
     recursive: true,
     withFileTypes: true,
   })) {
-    if (!entry.isFile() || !/\.(ts|glsl|gd|gdshader|gdshaderinc|json)$/.test(entry.name)) continue;
+    if (
+      !entry.isFile() ||
+      !/\.(ts|glsl|gd|gdshader|gdshaderinc|json|cs|shader|hlsl)$/.test(entry.name)
+    )
+      continue;
     const file = path.join(entry.parentPath, entry.name);
     const source = fs.readFileSync(file, 'utf8');
     assert.doesNotMatch(source, retired, file);
-    if (dir.endsWith('/godot'))
+    if (/\/(godot|unity)$/.test(dir))
       assert.doesNotMatch(
         source,
-        /planar|_refl_|refl_max|reflection_tier|reflection_tex|waterCausticsV1/i,
+        /planar|ReflDetailLayer|ReflMax|ReflMicro|_refl_|refl_max|reflection_tier|reflection_tex|waterCausticsV1/i,
         file,
       );
     if (['previewDecl.ts', 'contract.ts', 'weather.ts'].includes(entry.name))
@@ -468,14 +489,5 @@ const constants = (...parts: string[]) =>
     .join('\n')
     .split('\n')
     .filter((line) => /planar|refl/i.test(line));
-assert.deepEqual(constants(buildUnityWaterHlslDefines(), buildUnityRuntimeTuningBlock('', '')), [
-  '            #define ASHFOX_PLANAR_VALID_MIN_M 0.15',
-  '            #define ASHFOX_PLANAR_VALID_MAX_M 0.55',
-  '            #define ASHFOX_PLANAR_REFL_DISTORT 0.042',
-  '        public const int AshfoxReflDetailLayer = 1;',
-  '        public const float ReflMaxFarM = 220f;',
-  '        public const int ReflMaxResPx = 512;',
-  '        public const float ReflMicroPropRadiusM = 1.25f;',
-  '        public const float PlanarClipBiasM = 0.03f;',
-]);
+assert.deepEqual(constants(buildUnityWaterHlslDefines(), buildUnityRuntimeTuningBlock('', '')), []);
 assert.deepEqual(constants(buildGodotWaterDefines(), buildGodotRuntimeTuningConsts()), []);
