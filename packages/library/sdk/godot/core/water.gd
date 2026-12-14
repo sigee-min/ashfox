@@ -29,30 +29,32 @@
 	func _body_material(index: int, base: Material) -> Material:
 		if _water_material is BaseMaterial3D:
 			return _water_material
-		if _water_by_body.has(index):
-			return _water_by_body[index]
 		var bodies: Array = manifest.get("water", [])
-		if bodies.is_empty():
-			if _water_material is ShaderMaterial:
-				_set_water_uniforms(_water_material, {"uWaterCausticOctaves": float(_tier.waterCausticOctaves)})
+		if bodies.is_empty() and not (_water_material is ShaderMaterial):
 			return _water_material if _water_material != null else base
 		if index < 0 or index >= bodies.size():
-			return _body_material(0, base)
-		var sm: ShaderMaterial = ShaderMaterial.new()
+			index = 0
+		# Horizon and chunk surfaces can share a body but use different ripple maps.
+		var ripple: Texture2D = base.normal_texture if base is BaseMaterial3D else null
+		var key: Array = [index, ripple]
+		if _water_by_body.has(key):
+			return _water_by_body[key]
+		var sm: ShaderMaterial
 		if _water_material is ShaderMaterial:
 			sm = _water_material.duplicate() as ShaderMaterial
 		else:
 			if _water_shader == null:
 				_water_shader = Shader.new()
 				_water_shader.code = WATER_SHADER
+			sm = ShaderMaterial.new()
 			sm.shader = _water_shader
-		var params: Dictionary = _water_uniforms(ResolvedWater.new(bodies[index]))
+		var params: Dictionary = {} if bodies.is_empty() else _water_uniforms(ResolvedWater.new(bodies[index]))
 		params.uWaterCausticOctaves = float(_tier.waterCausticOctaves)
-		if base is BaseMaterial3D and base.normal_texture != null:
-			params.ripple_map = base.normal_texture
+		if ripple != null:
+			params.ripple_map = ripple
 			params.uHasRippleMap = 1.0
 		_set_water_uniforms(sm, params)
-		_water_by_body[index] = sm
+		_water_by_body[key] = sm
 		return sm
 
 	func _bind_water_surfaces(mi: MeshInstance3D) -> void:
