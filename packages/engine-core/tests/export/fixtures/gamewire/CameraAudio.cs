@@ -67,7 +67,27 @@ internal static class CameraAudio
         doc.AsObject().Remove("cameraSpawn");
         LateLens(doc.ToJsonString(), false);
         LateLens(doc.ToJsonString(), true);
-        Exercise(doc);
+        var fixture = JsonNode.Parse(File.ReadAllText("view.json"));
+        doc["cameraSpawn"] = JsonNode.Parse(fixture["spawn"].ToJsonString());
+        doc["ambience"] = JsonNode.Parse(fixture["ambience"].ToJsonString());
+        Exercise(doc, fixture);
+        IntervalShot(doc);
+    }
+
+    private static void IntervalShot(JsonNode doc)
+    {
+        doc["ambience"]["presets"]["river_flow"]["layers"][0]["intervalS"] = new JsonArray(1, 2);
+        var runtime = new GameObject("interval").AddComponent<AshfoxRuntime>();
+        runtime.RegisterAudioClip("sound", new AudioClip());
+        using (var world = runtime.LoadWorldFromJson(doc.ToJsonString()))
+        {
+            world.UpdateAmbience(0, Vector3.zero);
+            var shot = runtime.GetComponentsInChildren<AudioSource>().Single(s =>
+                s.isPlaying && !s.loop && s.transform.position.x == -2);
+            var occlusion = Cross(0, -1, new[] { new Boundary(0, Array.Empty<int>()) });
+            Near(shot.volume, DistanceGain(2, 1, 20) * occlusion.gain);
+        }
+        runtime.Dispose();
     }
 
     private static void LateLens(string manifest, bool applyGlb)
@@ -129,11 +149,8 @@ internal static class CameraAudio
         }
     }
 
-    private static void Exercise(JsonNode doc)
+    private static void Exercise(JsonNode doc, JsonNode fixture)
     {
-        var fixture = JsonNode.Parse(File.ReadAllText("view.json"));
-        doc["cameraSpawn"] = JsonNode.Parse(fixture["spawn"].ToJsonString());
-        doc["ambience"] = JsonNode.Parse(fixture["ambience"].ToJsonString());
         var runtime = new GameObject("view").AddComponent<AshfoxRuntime>();
         var camera = new GameObject("eye").AddComponent<Camera>();
         Camera.allCameras = new[] { camera };
@@ -143,6 +160,9 @@ internal static class CameraAudio
         {
             var group = new UnityEngine.Audio.AudioMixerGroup();
             world.ConfigureAmbienceMixer(group);
+            world.UpdateAmbience(0, Vector3.zero);
+            foreach (var layer in runtime.GetComponentsInChildren<AudioSource>().Where(s => s.isPlaying))
+                Near(layer.volume, 0);
             runtime.Update(1, camera);
             Near(camera.fieldOfView, world.Manifest.cameraSpawn.camera.fov);
             if (group.audioMixer.active != "stone_hall") throw new Exception("listener room");
