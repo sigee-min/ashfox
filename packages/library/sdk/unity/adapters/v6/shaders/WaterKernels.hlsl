@@ -1,51 +1,3 @@
-            // @ashfox:generated-start waterMotion
-            // Generated from packages/library/sdk/shader-core/waterMotion.core.glsl (hlsl); do not edit.
-            // XZ in glTF world metres. Projection (1,0,0) selects displacement,
-            // (0,1,0) and (0,0,1) its analytic partials at fixed local parameters.
-            float3 ashfoxSwell(float2 p, float2 dir, float k, float travel, float steep, float weight, float2 gain, float3 projection) {
-              float phase = k * (dot(dir, p) - travel);
-              float s = sin(phase);
-              float c = cos(phase);
-              float gradient = k * dot(dir, projection.yz);
-              float lateral = steep * gain.y * (projection.x * c - gradient * s) / k;
-              float height = 0.032 * weight * gain.x * (projection.x * s + gradient * c);
-              return float3(dir.x * lateral, height, dir.y * lateral);
-            }
-
-            float ashfoxChop(float2 p, float2 axis, float travel, float3 projection) {
-              float phase = dot(axis, p) - travel;
-              return projection.x * sin(phase) + dot(axis, projection.yz) * cos(phase);
-            }
-
-            // _WATER_DEPTH = round(metres * 64) + marine. _WATER_MOTION = height,
-            // choppiness and clock multiplier. Cascade XY carries crest and fall.
-            float3 ashfoxWaterMotion(float2 p, float2 flow, float packedDepth, float2 cascadeMask, float3 motion, float seconds, float3 projection) {
-              float marine = frac(packedDepth);
-              float shoreDamp = smoothstep(0.05, 0.95, floor(packedDepth) / 64.0);
-              float crest = clamp(max(cascadeMask.x * 2.0, cascadeMask.y * 20.0), 0.0, 1.0);
-              float scale = shoreDamp * (1.0 - crest) * max(motion.x, 0.0);
-              float chop = clamp(motion.y / 0.35, 0.15, 3.0);
-              float t = seconds * motion.z;
-              float2 gain = float2(scale * marine, shoreDamp * (1.0 - crest) * min(1.0, motion.x * chop) * marine);
-              float3 disp = ashfoxSwell(p, float2(0.860129, 0.510077), 0.46542113, 4.591044 * t, 0.22, 0.48, gain, projection);
-              disp += ashfoxSwell(p, float2(0.419058, -0.907959), 0.87266463, 3.3528245 * t * 1.15, 0.18, 0.32, gain, projection);
-              disp += ashfoxSwell(p, float2(-0.769039, 0.639201), 1.61107316, 2.467612 * t * 1.32, 0.14, 0.20, gain, projection);
-              float speed = sqrt(dot(flow, flow));
-              float2 dir = flow / max(speed, 0.0001);
-              float2 side = float2(-dir.y, dir.x);
-              float a = ashfoxChop(p, dir * 2.4 + side * 1.1, t * 3.8, projection);
-              float b = ashfoxChop(p, dir * 4.3 - side * 1.7, t * 5.2, projection);
-              float river = (1.0 - marine) * smoothstep(0.02, 0.35, speed) * scale;
-              return disp + float3(0.0, (a * 0.62 + b * 0.38) * 0.011 * river * chop, 0.0);
-            }
-
-            float3 ashfoxWaterNormal(float3 n, float2 p, float2 flow, float packedDepth, float2 cascadeMask, float3 motion, float seconds) {
-              float3 dx = float3(1.0, 0.0, 0.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, float3(0.0, 1.0, 0.0));
-              float3 dz = float3(0.0, 0.0, 1.0) + ashfoxWaterMotion(p, flow, packedDepth, cascadeMask, motion, seconds, float3(0.0, 0.0, 1.0));
-              return normalize(n + (cross(dz, dx) - float3(0.0, 1.0, 0.0)) * n.y);
-            }
-            // @ashfox:generated-end waterMotion
-
             // @ashfox:generated-start noise
             // Generated from packages/library/sdk/shader-core/noise.core.glsl (hlsl); do not edit.
             // Pure value-noise kernels shared by sky clouds, wetness ripples and terrain detail.
@@ -406,3 +358,37 @@
               normal = normalize(lerp(normal, float3(0.0, 1.0, 0.0), ((float3)(saturate(darkenDropMinFlatten.w * puddleMask)))));
             }
             // @ashfox:generated-end wetness
+
+            float ashfoxWaterSkyAccess(float3 wp)
+            {
+                if (_AshfoxSubOpeningCount < 0.5 || _AshfoxSubZoneCount < 0.5) return 1.0;
+                bool inside = false;
+                for (int zi = 0; zi < 16; zi++)
+                {
+                    if ((float)zi >= _AshfoxSubZoneCount) break;
+                    float4 xz = _AshfoxSubZonesXZ[zi];
+                    float4 yy = _AshfoxSubZonesY[zi];
+                    if (wp.x >= xz.x && wp.x <= xz.z && wp.z >= xz.y && wp.z <= xz.w && wp.y >= yy.x && wp.y <= yy.y) { inside = true; break; }
+                }
+                if (!inside) return 1.0;
+                float minD = 1e6;
+                for (int oi = 0; oi < 32; oi++)
+                {
+                    if ((float)oi >= _AshfoxSubOpeningCount) break;
+                    float4 op = _AshfoxSubOpenings[oi];
+                    minD = min(minD, max(length(wp - op.xyz) - op.w, 0.0));
+                }
+                return clamp(exp(-minD / 11.0), 0.03, 1.0);
+            }
+
+            float3 sampleRipple(float2 uv, float gain) {
+                if (_HasRippleMap > 0.5) {
+                  float3 m = UnpackNormal(tex2D(_RippleMap, uv));
+                  return normalize(float3(m.x * gain, 1.0, m.y * gain));
+                }
+                float hL = ashfoxValueNoise(uv * 8.0 + float2(-0.08, 0.0));
+                float hR = ashfoxValueNoise(uv * 8.0 + float2(0.08, 0.0));
+                float hD = ashfoxValueNoise(uv * 8.0 + float2(0.0, -0.08));
+                float hU = ashfoxValueNoise(uv * 8.0 + float2(0.0, 0.08));
+                return normalize(float3((hL - hR) * gain * 0.55, 1.0, (hD - hU) * gain * 0.55));
+              }

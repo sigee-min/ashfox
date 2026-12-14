@@ -142,8 +142,8 @@ const REQUIRED_SHADER_BLOCKS = Object.freeze({
     'waterSurface',
     'wetness',
   ],
+  'packages/library/sdk/unity/adapters/v6/shaders/AshfoxWorldWater.shader': ['waterMotion'],
   'packages/library/sdk/unity/adapters/v6/shaders/WaterKernels.hlsl': [
-    'waterMotion',
     'noise',
     'waterOptics',
     'waterSurface',
