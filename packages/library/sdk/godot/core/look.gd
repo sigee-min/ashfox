@@ -17,9 +17,8 @@
 		_sun_light = sun_light
 		if _world_env != world_env:
 			_detach_ssr()
-			_detach_camera()
 			_detach_volume()
-			_detach_post()
+			_detach_camera()
 		_world_env = world_env
 		_configure_sky(sky_shader)
 		_attach_post()

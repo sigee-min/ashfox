@@ -181,8 +181,8 @@ class AshfoxWorldHandle:
 		env.ssr_enabled = false
 		if _tier.ssrScale <= 0 or RenderingServer.get_current_rendering_method() != "forward_plus":
 			return
-		if _world_env.compositor == null:
-			_world_env.compositor = Compositor.new()
+		if _post_compositor != _world_env.compositor:
+			_attach_post()
 		if _ssr_stack == _world_env.compositor:
 			return
 		_detach_ssr()

@@ -339,7 +339,10 @@ function budgets() {
     runtime,
     /_detach_ssr\(\)\s+_tier = LOOK_QUALITY_TIERS\[quality\]\s+_push_water_param\("uWaterCausticOctaves", float\(_tier.waterCausticOctaves\)\)/,
   );
-  assert.match(runtime, /if _world_env != world_env:\s+_detach_ssr\(\)\s+_detach_camera\(\)/);
+  assert.match(
+    runtime,
+    /if _world_env != world_env:\s+_detach_ssr\(\)\s+_detach_volume\(\)\s+_detach_camera\(\)/,
+  );
   assert.match(runtime, /mix.rank\(point, room, .*limit, _eligible\)/);
   assert.match(runtime, /if voices.size\(\) >= limit:\s+break/);
   assert.match(runtime, /limit = tier.ambientVoicesMax/);

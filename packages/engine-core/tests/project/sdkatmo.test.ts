@@ -88,8 +88,10 @@ const run = async (): Promise<void> => {
   assert.equal(gdRuntime.match(/CameraPost\.new\(/g)?.length, 1);
   for (const binding of [
     /_configure_sky\(sky_shader\)\s+_attach_post\(\)\s+_apply_atmosphere_stage\(\)/,
-    /if _camera_effect != null:\s+effects\.append\(_camera_effect\)\s+effects\.append\(WorldGrade\.new\(_grade_parameters\(\)\)\)/,
-    /if camera == null:\s+return\s+if _camera_effect == null:\s+_camera_effect = CameraPost\.new\(\)\s+_attach_post\(\)/,
+    /if add_camera:\s+effects\.append\(_camera_effect\)\s+effects\.append\(_grade_effect\)/,
+    /camera\.fov = _camera_intent\.fov\s+if not is_instance_valid\(_world_env\):\s+return/,
+    /if create_post:\s+_camera_effect = CameraPost\.new\(\)\s+if create_post or _post_compositor != _world_env\.compositor:\s+_attach_post\(\)/,
+    /func dispose\(\) -> void:\s+if _disposed:\s+return\s+_disposed = true\s+_restore_lens\(\)[\s\S]*?_detach_camera\(\)/,
     /var ev: float = 0\.0\s+if _camera_effect == null:\s+ev = float\(_look\.exposureEv\)\s+if _anchor\.is_empty\(\) and not _camera_intent\.is_empty\(\):\s+ev = float\(_camera_intent\.exposure\.targetEv\)/,
   ]) {
     assert.match(gdRuntime, binding);

@@ -29,6 +29,10 @@ function shadowModes(runtime: string) {
 // Execute emitted dispatch and focus logic. Model one screen axis on a unit viewport.
 function cameraSource(runtime: string) {
   const names = [
+    '_initialize_look',
+    'configure_world_atmosphere',
+    '_restore_lens',
+    '_detach_camera',
     'set_camera',
     '_focus_uv',
     '_update_view',
@@ -46,24 +50,29 @@ function cameraSource(runtime: string) {
   const masked = maskLiterals(methods.join('\n'));
   let id = 0;
   const code = masked.code
+    .replace(/(sun_light|world_env|sky_shader): \w+ = null/g, '$1')
+    .replace(
+      /manifest\.get\((\w+), \{\}\)\.get\((\w+), \{\}\)/,
+      'gd_get(gd_get(manifest, $1, {}), $2, {})',
+    )
     .replace('subject: Node3D = null', 'subject')
     .replaceAll(': Camera3D', ': Variant')
     .replace(': CameraAttributesPractical', ': Variant')
-    .replace(': Array[CompositorEffect]', ': Array')
     .replace(': Vector2 =', ': Variant =')
     .replace('candidate is Camera3D', 'candidate != null')
     .replaceAll(' is ShaderMaterial', ' != null')
     .replaceAll(' as ShaderMaterial', '')
     .replaceAll('effects.append(', 'effects.push(')
     .replaceAll('stage.get(', 'gd_get(stage, ')
-    .replace('stack.find(', 'stack.indexOf(')
-    .replace('stack.insert(index, ', 'stack.splice(index, 0, ')
-    .replace('grade: CompositorEffect = effects.back()', 'grade := effects.at(-1)')
-    .replace('(grade as WorldGrade)', 'grade')
+    .replace('compositor_effects.duplicate()', 'compositor_effects.slice()')
     .replace(
-      '_original_compositor.compositor_effects + effects',
-      '_original_compositor.compositor_effects.concat(effects)',
+      'effects == _original_compositor.compositor_effects',
+      'sameEffects(effects, _original_compositor.compositor_effects)',
     )
+    .replace('effects.find(', 'effects.indexOf(')
+    .replace('effects.insert(index, ', 'effects.splice(index, 0, ')
+    .replaceAll('effects.erase(', 'erase(effects, ')
+    .replace('(_grade_effect as WorldGrade)', '_grade_effect')
     .replace(
       'camera.unproject_position(target) / camera.get_viewport().get_visible_rect().size',
       'camera.unproject_position(target)',
@@ -126,24 +135,62 @@ function stageFields() {
   };
 }
 
-function cameraFixture(source: string, count: number) {
+function cameraFixture(source: string, count: number, spawn?: object) {
   const materials = receivers(count);
   const focus: unknown[] = [];
   const environment = { compositor: { compositor_effects: [{ host: true }] as object[] } };
   const post = {
+    disposals: 0,
+    dispose() {
+      this.disposals++;
+    },
     resets: 0,
     reset_history() {
       this.resets++;
     },
     configure: (_intent: object, _tier: object, uv: unknown) => focus.push(uv),
   };
-  const fields = {
+  const fields = cameraFields(materials, environment, post, spawn);
+  const view = new Function(
+    ...Object.keys(fields),
+    source + '\nreturn { ...View, supplyLook: look => { _look = look; } };',
+  )(...Object.values(fields)) as {
+    supplyLook(look: object): void;
+    set_camera(record: object, subject: object | null): boolean;
+    _update_view(dt: number, point: object, candidate: object): void;
+    _attach_post(): void;
+    _apply_atmosphere_stage(): void;
+    _detach_post(): void;
+    _restore_lens(): void;
+    _detach_camera(): void;
+    _initialize_look(quality: string): void;
+    configure_world_atmosphere(sun: null, env: object): void;
+  };
+  const original = environment.compositor;
+  if (spawn) view._initialize_look('high');
+  else view._attach_post();
+  return { view, environment, focus, post, materials, original };
+}
+
+function cameraFields(
+  materials: ReturnType<typeof receivers>,
+  environment: object,
+  post: object,
+  spawn?: object,
+) {
+  return {
     ...bindings,
     ...materials.fields,
     _disposed: false,
     ...stageFields(),
     _tier: LOOK_QUALITY_TIERS.high,
-    _world_env: environment,
+    manifest: { cameraSpawn: { camera: { duplicate: () => spawn } } },
+    LOOK_QUALITY_TIERS,
+    _sun_light: null,
+    _configure_sky: () => {},
+    _detach_ssr: () => {},
+    _detach_volume: () => {},
+    _world_env: spawn ? null : environment,
     _camera_effect: null,
     _camera_intent: {},
     _camera_subject: null,
@@ -153,31 +200,24 @@ function cameraFixture(source: string, count: number) {
     _ambience: null,
     _post_compositor: null,
     _original_compositor: null,
+    sameEffects: (a: object[], b: object[]) =>
+      a.length === b.length && a.every((effect, i) => effect === b[i]),
     _grade_effect: null,
     _grade_parameters: () => [],
-    _restore_lens: () => {},
+    erase: (effects: object[], effect: object) => {
+      const index = effects.indexOf(effect);
+      if (index >= 0) effects.splice(index, 1);
+    },
     root: { is_inside_tree: () => true },
     is_instance_valid: Boolean,
     CameraAttributesPractical: { new: () => ({}) },
     CameraPost: { new: () => post },
-    Compositor: { new: () => ({}) },
+    Compositor: { new: () => ({ compositor_effects: [] }) },
     WorldGrade: { new: () => ({}) },
     AshfoxWorldWire: { camera_error: (value: object) => ('duplicate' in value ? '' : 'invalid') },
     push_error: () => {},
-    Vector2: {},
+    Vector2: (x: number, y: number) => ({ x, y }),
   };
-  const view = new Function(...Object.keys(fields), source + '\nreturn View;')(
-    ...Object.values(fields),
-  ) as {
-    set_camera(record: object, subject: object): boolean;
-    _update_view(dt: number, point: object, candidate: object): void;
-    _attach_post(): void;
-    _apply_atmosphere_stage(): void;
-    _detach_post(): void;
-  };
-  const original = environment.compositor;
-  view._attach_post();
-  return { view, environment, focus, post, materials, original };
 }
 
 function subjectChanges(source: string, count: number) {
@@ -222,8 +262,111 @@ function subjectChanges(source: string, count: number) {
   assert.ok(surfaces.every((mat) => mat.writes === 2));
   assert.ok(crowd.every((mat) => mat.writes === 1));
   view._detach_post();
-  assert.equal(environment.compositor, original);
+  assert.equal(environment.compositor, stack);
   assert.deepEqual(original.compositor_effects, [{ host: true }]);
+  assert.deepEqual(stack.compositor_effects, [reflection, { host: true }, volume]);
+}
+
+function cameraOnly(source: string) {
+  const spawn = testCamera().camera;
+  const { view, environment, focus, post } = cameraFixture(source, 2, spawn);
+  const attributes = {};
+  const camera = { fov: 85, attributes };
+  view._update_view(1 / 60, {}, camera);
+  assert.notEqual(spawn.fov, 85);
+  assert.equal(camera.fov, spawn.fov);
+  const override = { ...spawn, fov: 43 };
+  assert.notEqual(override.fov, spawn.fov);
+  assert.ok(view.set_camera({ duplicate: () => override }, null));
+  view._update_view(1 / 60, {}, camera);
+  assert.equal(camera.fov, override.fov);
+  assert.equal(camera.attributes, attributes);
+  assert.equal(focus.length, 0);
+  view.supplyLook({ exposureEv: 0 });
+  view.configure_world_atmosphere(null, environment);
+  assert.equal(camera.fov, override.fov);
+  view._update_view(1 / 60, {}, camera);
+  assert.equal(camera.fov, override.fov);
+  assert.equal(focus.length, 1);
+  assert.notEqual(camera.attributes, attributes);
+  view._restore_lens();
+  view._detach_camera();
+  assert.equal(post.disposals, 1);
+  assert.equal(camera.fov, 85);
+  assert.equal(camera.attributes, attributes);
+}
+
+function swapCompositor(source: string, refresh: 'environment' | 'view' | 'setter') {
+  const { view, environment, original, post } = cameraFixture(source, 2);
+  const camera = { fov: 77 };
+  assert.ok(view.set_camera({ duplicate: () => testCamera().camera }, null));
+  view._update_view(1 / 60, {}, camera);
+  const active = environment.compositor;
+  assert.deepEqual(active.compositor_effects, [{ host: true }, post, { camera: post }]);
+  const replacement = { compositor_effects: [{ other: true }] };
+  environment.compositor = replacement;
+  for (let i = 0; i < 2; i++) {
+    if (refresh === 'environment') view.configure_world_atmosphere(null, environment);
+    else if (refresh === 'setter')
+      assert.ok(view.set_camera({ duplicate: () => testCamera().camera }, null));
+    else view._update_view(1 / 60, {}, camera);
+    assert.notEqual(environment.compositor, replacement);
+    assert.deepEqual(active.compositor_effects, [{ host: true }]);
+    assert.deepEqual(original.compositor_effects, [{ host: true }]);
+    assert.deepEqual(environment.compositor.compositor_effects, [
+      { other: true },
+      post,
+      { camera: post },
+    ]);
+  }
+  const next = environment.compositor;
+  if (refresh === 'view') environment.compositor = original;
+  view._restore_lens();
+  view._detach_camera();
+  assert.equal(post.disposals, 1);
+  assert.deepEqual(original.compositor_effects, [{ host: true }]);
+  assert.equal(environment.compositor, refresh === 'view' ? original : replacement);
+  assert.deepEqual(next.compositor_effects, [{ other: true }]);
+  assert.deepEqual(replacement.compositor_effects, [{ other: true }]);
+}
+
+function sharedCompositor(source: string) {
+  const first = cameraFixture(source, 2, testCamera().camera);
+  const second = cameraFixture(source, 2, testCamera().camera);
+  const hosts = [{ before: true }, { after: true }];
+  const shared = { compositor_effects: [...hosts] };
+  first.environment.compositor = second.environment.compositor = shared;
+  function configure({ view, environment }: typeof first) {
+    view.supplyLook({ exposureEv: 0 });
+    view.configure_world_atmosphere(null, environment);
+    view._update_view(1 / 60, {}, { fov: 72 });
+    return environment.compositor;
+  }
+  const a = configure(first);
+  assert.equal(second.environment.compositor, shared);
+  assert.deepEqual(shared.compositor_effects, hosts);
+  const b = configure(second);
+  assert.notEqual(a, b);
+  assert.deepEqual(a.compositor_effects, [...hosts, first.post, { camera: first.post }]);
+  assert.deepEqual(b.compositor_effects, [...hosts, second.post, { camera: second.post }]);
+  const reversed = [...hosts].reverse();
+  const replacement = { compositor_effects: [...reversed] };
+  first.environment.compositor = replacement;
+  const next = configure(first);
+  assert.deepEqual(a.compositor_effects, hosts);
+  assert.deepEqual(replacement.compositor_effects, reversed);
+  assert.deepEqual(next.compositor_effects, [...reversed, first.post, { camera: first.post }]);
+  first.view._detach_camera();
+  assert.equal(first.environment.compositor, replacement);
+  assert.deepEqual(next.compositor_effects, reversed);
+  assert.equal(second.environment.compositor, b);
+  assert.deepEqual(b.compositor_effects, [...hosts, second.post, { camera: second.post }]);
+  second.view._detach_camera();
+  assert.equal(second.environment.compositor, shared);
+  assert.deepEqual(b.compositor_effects, hosts);
+  assert.deepEqual(shared.compositor_effects, hosts);
+  assert.equal(first.post.disposals, 1);
+  assert.equal(second.post.disposals, 1);
 }
 
 export function verifyGodotBindings(runtime: string) {
@@ -237,5 +380,8 @@ export function verifyGodotBindings(runtime: string) {
     /func _apply_atmosphere_stage\([\s\S]*?_bind_lighting\(sun, fill\)\s+_push_aerial_params\(\)/,
   );
   const source = cameraSource(runtime);
+  sharedCompositor(source);
+  cameraOnly(source);
+  for (const refresh of ['environment', 'view', 'setter'] as const) swapCompositor(source, refresh);
   for (const count of [32, 64]) subjectChanges(source, count);
 }
