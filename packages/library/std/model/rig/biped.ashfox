@@ -1,32 +1,32 @@
 ashfox 1
 module biped{
 import "std/model/armor/slots" as armor;
-export socket contract HandGrip{
+export socket contract HandGrip{role=grip;
 }
 export socket contract CapeMount{
 }
 export socket contract HeadMount{
 }
 export rig contract BipedRig{
-joint root{parent=none;role=root;channels=(rotation,scale);}
-joint pelvis{parent=root;role=pelvis;channels=(position,rotation);}
-joint spine{parent=pelvis;role=body;channels=rotation;}
-joint chest{parent=spine;role=body;channels=rotation;}
-joint neck{parent=chest;role=body;channels=rotation;}
+joint root{parent=none;role=root;locomotion=biped;channels=(rotation,scale);}
+joint pelvis{parent=root;role=hips;side=none;channels=(position,rotation);}
+joint spine{parent=pelvis;role=spine;channels=rotation;}
+joint chest{parent=spine;role=chest;channels=rotation;}
+joint neck{parent=chest;role=neck;channels=rotation;}
 joint head{parent=neck;role=head;channels=rotation;}
-joint left_arm{parent=chest;role=arm;channels=rotation;mirror=right_arm;}
-joint left_forearm{parent=left_arm;role=arm;channels=rotation;mirror=right_forearm;}
-joint left_hand{parent=left_forearm;role=arm;channels=rotation;mirror=right_hand;}
-joint right_arm{parent=chest;role=arm;channels=rotation;mirror=left_arm;}
-joint right_forearm{parent=right_arm;role=arm;channels=rotation;mirror=left_forearm;}
-joint right_hand{parent=right_forearm;role=arm;channels=rotation;mirror=left_hand;}
-joint weapon{parent=right_hand;role=weapon;channels=rotation;}
-joint left_leg{parent=pelvis;role=leg;channels=rotation;mirror=right_leg;}
-joint left_shin{parent=left_leg;role=leg;channels=rotation;mirror=right_shin;}
-joint left_foot{parent=left_shin;role=leg;channels=rotation;mirror=right_foot;}
-joint right_leg{parent=pelvis;role=leg;channels=rotation;mirror=left_leg;}
-joint right_shin{parent=right_leg;role=leg;channels=rotation;mirror=left_shin;}
-joint right_foot{parent=right_shin;role=leg;channels=rotation;mirror=left_foot;}
+joint left_arm{parent=chest;role=upper_limb;limb=arm;side=left;channels=rotation;mirror=right_arm;}
+joint left_forearm{parent=left_arm;role=lower_limb;limb=arm;side=left;channels=rotation;mirror=right_forearm;}
+joint left_hand{parent=left_forearm;role=end_limb;limb=arm;side=left;channels=rotation;mirror=right_hand;}
+joint right_arm{parent=chest;role=upper_limb;limb=arm;side=right;channels=rotation;mirror=left_arm;}
+joint right_forearm{parent=right_arm;role=lower_limb;limb=arm;side=right;channels=rotation;mirror=left_forearm;}
+joint right_hand{parent=right_forearm;role=end_limb;limb=arm;side=right;channels=rotation;mirror=left_hand;}
+joint weapon{parent=right_hand;role=prop;attachment=held;channels=rotation;}
+joint left_leg{parent=pelvis;role=upper_limb;limb=leg;side=left;channels=rotation;mirror=right_leg;}
+joint left_shin{parent=left_leg;role=lower_limb;limb=leg;side=left;channels=rotation;mirror=right_shin;}
+joint left_foot{parent=left_shin;role=end_limb;limb=leg;side=left;channels=rotation;mirror=right_foot;}
+joint right_leg{parent=pelvis;role=upper_limb;limb=leg;side=right;channels=rotation;mirror=left_leg;}
+joint right_shin{parent=right_leg;role=lower_limb;limb=leg;side=right;channels=rotation;mirror=left_shin;}
+joint right_foot{parent=right_shin;role=end_limb;limb=leg;side=right;channels=rotation;mirror=left_foot;}
 chain spine=[pelvis,spine,chest,neck,head];
 chain arm_l=[left_arm,left_forearm,left_hand];
 chain arm_r=[right_arm,right_forearm,right_hand];

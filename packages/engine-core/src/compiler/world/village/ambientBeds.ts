@@ -9,7 +9,7 @@ import type { ResolvedWorldAmbience } from '../ambienceDesign';
 import { WORLD_BIOME_IDS, type WorldCompiledSettlement, type WorldHeightfield } from '../contract';
 import type { WorldWeatherPresetSpec } from '../contractWorldEnv';
 import { worldChunkOrigin, worldGridIndex } from '../walkability';
-import { WORLD_WEATHER_PRESETS } from '../weather';
+import { environment } from '../weather';
 import { boulevardBedVolumes } from './ambientCorridor';
 import {
   carveBedAgainstEnclosures,
@@ -23,7 +23,7 @@ const SAMPLES_PER_AXIS = 8;
 const MIN_BIOME_SAMPLES = 6;
 const HIGHLAND_DELTA_M = 18;
 const MAX_PRESET_WIND_SPEED = Math.max(
-  ...Object.values(WORLD_WEATHER_PRESETS).map(({ windSpeed }) => windSpeed),
+  ...Object.values(environment.profiles).map(({ windSpeed }) => windSpeed),
 );
 
 const boxBedVolume = (min: Vec3, max: Vec3): BedVolume => ({ min, max, clipPlanes: [] });
@@ -189,10 +189,8 @@ const emitOneSettlementBeds = (
 ): void => {
   const regime = s.regime ?? 'rural';
   const v = s.village;
-  const isModern = regime === 'modern_urban';
-  const hasPlaza = Boolean(
-    v?.props.some((p) => p.kind === 'market_stall' || p.kind === 'well' || p.kind === 'fountain'),
-  );
+  const isModern = ambience.layout.broad.includes(regime);
+  const hasPlaza = Boolean(v?.props.some((p) => ambience.layout.plazas.includes(p.kind)));
   const [cx, cz] = v ? v.plazaCenter : s.at;
   const y0 = v ? v.plazaElevation : s.padElevation;
   if (hasPlaza && v) {

@@ -131,6 +131,12 @@ The supported declaration families are:
 - `motion` for named rig-joint tracks.
 - `settings`, `skeleton`, `motions`, `use`, and `connect` statements directly inside `model` for the selected skeleton, motions, component instances, and optional socket connections.
 
+Declare motion purpose with `purpose = collapse;` for held falls that require ground contact. Use `stride` or `symmetric_stride` for gait checks, `aim` or `aim_rest` for grip alignment, and `rest` or `action` for other clips. Renaming a motion does not select its purpose.
+
+Set `role = seat;` on a rig anchor to request a cabin clearance check. A `SeatMount` socket declares its own clearance target.
+
+A model can document a gate exception with `waive ground_contact = "Suspended display";` in the model body. Use a known model gate once and give a nonempty reason. The audit retains the measured result and reason. Only the named gate stops blocking delivery. The score and required threshold still apply.
+
 ## 3. Geometry and surfaces
 
 ### Components and geometry
@@ -281,6 +287,20 @@ A motion can only use channels allowed by its joint. `parent` and
 `mirror` name joints (omit `mirror` or set `mirror = none;` when absent; identity `handedness = right` and `frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }` may be omitted). Frames
 use signed orthogonal axes, and each skeleton bind supplies its rest `parent_origin`
 and any non-identity frame explicitly.
+
+Declare what each joint does with `role`. Use `role = hips;` for the pelvis and
+`upper_limb`, `lower_limb` or `end_limb` for limb segments. Set `limb` to `arm`,
+`leg`, `wing` or `tentacle` and supply `side = left;` or `side = right;`. For
+four-legged rigs, distinguish the two pairs with `pair = front;` or `pair = back;`.
+On the root, `locomotion = biped;` enables proportion retargeting and
+`locomotion = quadruped;` enables quadruped gait checks. A held joint uses
+`role = prop; attachment = held;`.
+
+Give a socket contract `role = grip;` or `role = armor;`. Armour metadata
+names a slot declared by the host rig. For a standalone item, place a
+`WeaponGripAnchor` from `std/core/hook/combat` at the main grip. Its nonzero
+`normal` points along local +Z, opposite the forward direction. Mark the solid
+that must touch the grip with `grip_contact = true;`.
 
 A skeleton bind uses **`parent_origin`**, measured in the parent joint's frame.
 A root uses the model frame. If an unrotated torso is at `y = 13u` and its

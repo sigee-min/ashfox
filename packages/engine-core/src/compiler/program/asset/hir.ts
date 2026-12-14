@@ -72,6 +72,8 @@ const symbolFor = (file: WorkspaceCompilationFile, declaration: AssetDeclaration
     modulePath: file.identity.key,
     name: declaration.id,
     kind: declaration.kind,
+    ...(declaration.kind === 'socket-contract' &&
+      declaration.role && { socketRole: declaration.role }),
     key: [file.identity.key, declaration.kind, declaration.id].join('\u0000'),
   });
 

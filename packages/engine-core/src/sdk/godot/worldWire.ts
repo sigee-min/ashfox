@@ -1,3 +1,4 @@
+import { environment } from '../../../../library/sdk/content/environment';
 import {
   CAMERA_LENS_LIMITS,
   CAMERA_LENS_WIRE,
@@ -6,7 +7,7 @@ import {
 import { WORLD_SPAWN_WIRE, WORLD_PREVIEW_WIRE } from '../../../../library/sdk/spec/worldManifest';
 import { wireRequired } from '../../../../library/sdk/spec/wire';
 import {
-  AMBIENT_PRESET_RULES,
+  effectRules,
   ambientRetirement,
   type AmbientPresetRule,
 } from '../../../../../packages/library/sdk/spec/ambient';
@@ -24,7 +25,7 @@ import {
 } from '../../../../../packages/library/sdk/spec/lookWire';
 import {
   WORLD_AMBIENT_PRESET_WIRE,
-  ambientEmitterWire,
+  WORLD_AMBIENT_EMITTER_WIRE,
 } from '../../../../../packages/library/sdk/spec/ambientWire';
 import { WORLD_WATER_WIRE } from '../../../../../packages/library/sdk/spec/waterWire';
 import { readSdkCoreFile } from '../library';
@@ -61,6 +62,7 @@ const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   HeightBin: 'HEIGHT_BIN',
   Chunk: 'CHUNK',
   Life: 'LIFE',
+  WeatherResponseFields: 'WEATHER_RESPONSE_FIELDS',
   WeatherPreset: 'WEATHER_PRESET',
   AmbientPreset: 'AMBIENT_PRESET',
   AmbientEmitter: 'AMBIENT_EMITTER',
@@ -70,7 +72,6 @@ const GODOT_CONST_NAMES: Readonly<Record<string, string>> = {
   AmbienceBed: 'BED',
   AmbiencePreset: 'PRESET',
   AmbienceLayer: 'LAYER',
-  AmbiencePresets: 'PRESETS',
   AmbienceReverb: 'REVERB',
   GameManifest: 'GAME_MANIFEST',
   GameFile: 'GAME_FILE',
@@ -122,9 +123,15 @@ const buildAmbientRules = (rules: AmbientRules): string => {
   );
   const tables = tableRows({
     AmbientPreset: WORLD_AMBIENT_PRESET_WIRE,
-    AmbientEmitter: ambientEmitterWire(Object.keys(rules)),
+    AmbientEmitter: WORLD_AMBIENT_EMITTER_WIRE,
   });
-  return buildGodotWireRules(tables) + '\n\tconst AMBIENT_RULES := ' + JSON.stringify(projected);
+  return (
+    buildGodotWireRules(tables) +
+    '\n\tconst AMBIENT_RULES := ' +
+    JSON.stringify(projected) +
+    '\n\tconst WEATHER_DEFAULTS := ' +
+    JSON.stringify(environment.profiles)
+  );
 };
 
 /** The `AshfoxWorldWire` and `AshfoxGameWire` inner classes with rule tables projected from the spec. */
@@ -174,7 +181,7 @@ export const resolvedWaterClass = (): string => {
   ].join('\n');
 };
 
-export const buildGodotWire = (rules: AmbientRules = AMBIENT_PRESET_RULES): string =>
+export const buildGodotWire = (rules: AmbientRules = effectRules): string =>
   [
     buildMainGodotWire(rules).replace(
       '\t# @ashfox:camera-wire',

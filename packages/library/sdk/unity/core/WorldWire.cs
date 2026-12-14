@@ -227,6 +227,8 @@ namespace Ashfox.Runtime
             {
                 string err = RecordError(list[i], WeatherPreset, "worldState.weatherPresets[" + i + "]", false);
                 if (err != null) return err;
+                err = ResponseError(state, (Dictionary<string, object>)list[i], "worldState.weatherPresets[" + i + "].response");
+                if (err != null) return err;
             }
             return null;
         }

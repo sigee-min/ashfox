@@ -10,22 +10,8 @@ import {
   tokenizeText,
   tokenVariants,
   type IndexedModule,
+  type Synonyms,
 } from './searchIndex';
-
-import { STD_INDEX, describeVirtualModule } from './resolve';
-
-type Synonyms = ReadonlyMap<string, readonly string[]>;
-const readSynonyms = (entries: ReadonlyMap<string, string>): Synonyms => {
-  const source = entries.get(STD_INDEX);
-  const terms = new Map<string, readonly string[]>();
-  if (!source) return terms;
-  for (const field of describeVirtualModule(STD_INDEX, source).params) {
-    if (field.type === 'string' && field.defaultValue) {
-      terms.set(field.name, tokenizeText(field.defaultValue));
-    }
-  }
-  return terms;
-};
 
 const KIND_FILTER_ALIASES: ReadonlyMap<string, readonly string[]> = new Map(
   Object.entries({
@@ -234,9 +220,10 @@ export const searchVirtualLibraries = (
   if (!normQuery || queryTokens.length === 0) return Object.freeze([]);
   if (options?.limit !== undefined && options.limit <= 0) return Object.freeze([]);
 
-  const synonyms = readSynonyms(entries);
+  const modules = indexedModules(entries);
+  const synonyms: Synonyms = modules.find((m) => m.synonyms)?.synonyms ?? new Map();
   const matches: VirtualLibrarySearchMatch[] = [];
-  for (const indexed of indexedModules(entries)) {
+  for (const indexed of modules) {
     if (!passesFilters(indexed, options)) continue;
     const scored = scoreModule(synonyms, indexed, normQuery, queryTokens);
     if (scored) matches.push(scored);

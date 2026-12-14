@@ -17,8 +17,29 @@
     [Serializable] public sealed class WorldAmbientPresets
     {
         // @ashfox:presets
+        private Dictionary<string, AmbientRule> bindings;
+
+        internal void Bind(Dictionary<string, object> document)
+        {
+            var state = (Dictionary<string, object>)document["worldState"];
+            if (!state.TryGetValue("life", out var life) ||
+                !((Dictionary<string, object>)life).TryGetValue("ambientPresets", out var raw)) return;
+            foreach (var pair in (Dictionary<string, object>)raw)
+            {
+                var row = (Dictionary<string, object>)pair.Value;
+                if (!row.ContainsKey("initSpeedY")) continue;
+                var preset = new WorldAmbientPreset {
+                    // @ashfox:binding
+                };
+                bindings ??= new Dictionary<string, AmbientRule>();
+                bindings.Add(pair.Key, new AmbientRule(preset, (float)(double)row["initSpeedY"],
+                    (float)(double)row["spreadSpeed"], row.TryGetValue("condition", out var gate) ? (string)gate : "", "", ""));
+            }
+        }
+
         internal AmbientRule Resolve(string id)
         {
+            if (bindings != null && bindings.TryGetValue(id, out var rule)) return rule;
             switch (id)
             {
                 // @ashfox:rules

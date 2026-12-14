@@ -18,7 +18,13 @@ const IDENTITY_XFORM = {
   scale: [1, 1, 1] as Vec3,
 };
 
-const makeBone = (id: string, parentId: string | null, pivot: Vec3): BoneNode => ({
+const makeBone = (
+  id: string,
+  parentId: string | null,
+  pivot: Vec3,
+  binding: Partial<BoneNode>,
+): BoneNode => ({
+  ...binding,
   id: id as EntityId,
   name: id,
   kind: 'bone',
@@ -56,7 +62,7 @@ const kf = (
 
 // 1. STEP interpolation boundaries on pelvis.position X/Z are preserved without linear smearing.
 {
-  const pelvisBone = makeBone('pelvis', null, [0, 4, 0]);
+  const pelvisBone = makeBone('pelvis', null, [0, 4, 0], { role: 'hips' });
   const basisPlane = makePlane('chest_box', 'pelvis', [4, 6], [0, 4, 0], [0, 4, 0]);
   const stepDeathClip: AnimationClip = {
     id: 'step_death' as ClipId,
@@ -82,6 +88,7 @@ const kf = (
     [pelvisBone],
     [basisPlane],
     { step_death: stepDeathClip },
+    { step_death: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -99,8 +106,12 @@ const kf = (
 
 // 2. STEP interpolation boundaries on limb rotation channels preserve exact authored jump times after Stage 2 sprawl.
 {
-  const torso = makeBone('pelvis', null, [0, 3, 0]);
-  const arm = makeBone('right_arm', 'pelvis', [1, 3, 0]);
+  const torso = makeBone('pelvis', null, [0, 3, 0], { role: 'hips' });
+  const arm = makeBone('right_arm', 'pelvis', [1, 3, 0], {
+    role: 'upper_limb',
+    limb: 'arm',
+    side: 'right',
+  });
   const torsoBox = makePlane('chest_box', 'pelvis', [2, 2], [0, 3, 0], [0, 3, 0]);
   const armBox = makePlane('arm_box', 'right_arm', [1, 3], [1, 3, 0], [1, 1.5, 0]);
   const rotStepClip: AnimationClip = {
@@ -130,6 +141,7 @@ const kf = (
     [torso, arm],
     [torsoBox, armBox],
     { rot_step_death: rotStepClip },
+    { rot_step_death: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );

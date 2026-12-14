@@ -1,3 +1,4 @@
+import { jointBinding } from '../../../model/joint';
 import { compareText } from '@ashfox/internal-contracts';
 import { deepFreeze, freeze } from '../../../immutable';
 import {
@@ -33,6 +34,10 @@ type CanonicalRigLoweringResult =
       readonly ok: true;
       readonly boneIndex: BoneIndex;
       readonly bones: readonly BoneNode[];
+      readonly motionPurposes: Readonly<
+        Record<string, import('../../../model/motion').MotionPurpose>
+      >;
+      readonly solverBones: readonly BoneNode[];
       readonly roots: readonly EntityId[];
       readonly animations: Readonly<Record<string, AnimationClip>>;
       readonly expressionSpecsByClipId: Readonly<Record<string, readonly LocatedExpression[]>>;
@@ -208,17 +213,32 @@ const lowerMotion = (
         initialDiagnostics,
       );
   if (diagnostics.length !== initialDiagnostics || clip === null) return null;
-  return retargetHumanoidClip(clip, bones, semanticToId, ir.rig.name);
+  try {
+    return retargetHumanoidClip(clip, bones);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    addIssue(diagnostics, location, 'asset.canonical-lowering', error.message);
+    return null;
+  }
 };
 
 /** Lower the canonical skeleton and its already-retargeted rest-space relative motions. */
+const failedRig = (diagnostics: AssetDiagnostic[]): CanonicalRigLoweringResult =>
+  deepFreeze({ ok: false, diagnostics: [...diagnostics].sort(compareDiagnostics) });
+
 export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLoweringResult => {
   const diagnostics: AssetDiagnostic[] = [];
   try {
     const plan = lowerBones(ir.bones, diagnostics);
     if (plan === null) return deepFreeze({ ok: false, diagnostics });
+    const solverBones = plan.bones.map((b) => ({
+      ...b,
+      ...jointBinding(plan.index.byId.get(b.id)!),
+    }));
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
+    const motionPurposes: Record<string, import('../../../model/motion').MotionPurpose> =
+      Object.create(null);
     const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
       Object.create(null);
     for (const motion of [...ir.motions].sort((left, right) =>
@@ -226,21 +246,18 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     )) {
       const clip = lowerMotion(
         ir,
-        plan.bones,
+        solverBones,
         motion,
         plan.index.semanticToId,
         seenIds,
         diagnostics,
         expressionSpecsByClipId,
       );
-      if (clip !== null) clips.push(clip);
+      if (!clip) continue;
+      if (motion.purpose) motionPurposes[clip.id] = motion.purpose;
+      clips.push(clip);
     }
-    if (diagnostics.length > 0) {
-      return deepFreeze({
-        ok: false,
-        diagnostics: [...diagnostics].sort(compareDiagnostics),
-      });
-    }
+    if (diagnostics.length > 0) return failedRig(diagnostics);
     const entries = clips
       .sort((left, right) => compareText(left.id, right.id))
       .map((clip) => [clip.id, clip] as const);
@@ -248,8 +265,10 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       ok: true,
       boneIndex: plan.index,
       bones: plan.bones,
+      solverBones,
       roots: plan.roots,
       animations: Object.fromEntries(entries),
+      motionPurposes,
       expressionSpecsByClipId,
     });
   } catch {
@@ -262,9 +281,6 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
         'Canonical rig lowering failed closed.',
       );
     }
-    return deepFreeze({
-      ok: false,
-      diagnostics: [...diagnostics].sort(compareDiagnostics),
-    });
+    return failedRig(diagnostics);
   }
 };

@@ -13,7 +13,7 @@ import {
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
-import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
+import { environment } from '../../src/compiler/world/weather';
 
 const BASE_PRESET: WorldAmbientPreset = {
   spawnRate: 20,
@@ -92,7 +92,7 @@ const makeManifest = (emitters: readonly WorldAmbientEmitter[]): AshfoxWorldMani
     worldState: {
       defaultStage: 'noon',
       timeStages: [NOON_STAGE],
-      weatherPresets: Object.values(WORLD_WEATHER_PRESETS),
+      weatherPresets: Object.values(environment.profiles),
       nightLights: [],
       life: {
         ambientPresets: TEST_PRESETS,

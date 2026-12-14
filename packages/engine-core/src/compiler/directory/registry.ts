@@ -1,8 +1,8 @@
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
-import { cameraPath, type DirectoryResources } from './resources';
+import { cameraPath, previewCamera, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews, type CameraViews } from '../camera/views';
-import { resolveLook } from '../look/resolve';
+import { resolveLook, createPresetLookResolver } from '../look/resolve';
 import { compareText } from '@ashfox/internal-contracts';
 import type { SoundProduct } from '@ashfox/audio-core';
 import { canonicalJsonString } from '../../canonicalJson';
@@ -253,7 +253,7 @@ const compileStructureDomain = (
     entry.path,
     (path) => ctx.filesByPath.get(path)?.source,
   );
-  const cameraResolver = ctx.cameraFor(ctx.filesByPath);
+  const cameraResolver = previewCamera(ctx, ctx, entry.path, result.rootUnit);
   const cameraViews = resolveCameraViews(
     cameraResolver,
     'structure',
@@ -341,6 +341,7 @@ export const runDomainEntry = <TKind extends DomainEntryKind, TProduct extends E
     outcome.outputs,
     outcome.previews,
     entry.path,
+    createPresetLookResolver(entry.path, (path) => ctx.filesByPath.get(path)?.source),
   );
   let hooks: HooksDocument | undefined;
   if (outcome.resolveHooks) {

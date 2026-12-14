@@ -1,3 +1,5 @@
+import type { SocketRole } from '../../../model/joint';
+import type { JointBinding } from '../../../model/joint';
 import type { AssetTraits } from '../syntax/schemas';
 import type { TypedDesign } from '../syntax/schemas';
 import type { ChartBody, ProgramExpr, SourceTexture } from '../syntax/contract';
@@ -27,11 +29,10 @@ export interface AssetJointLimitsDecl {
   readonly span: SourceSpan;
 }
 
-export interface AssetJointDecl {
+export interface AssetJointDecl extends JointBinding {
   readonly kind: 'joint';
   readonly id: string;
   readonly parent: AssetQualifiedName | null;
-  readonly role: string | null;
   readonly frame: AssetFrameDecl | null;
   readonly channels: readonly AssetMotionChannel[];
   readonly mirror: AssetQualifiedName | null;
@@ -58,6 +59,7 @@ export interface AssetIkLimbDecl {
 }
 
 export interface AssetAnchorDecl {
+  readonly role?: 'seat';
   readonly kind: 'anchor';
   readonly id: string;
   readonly joint: AssetQualifiedName;
@@ -66,6 +68,7 @@ export interface AssetAnchorDecl {
 }
 
 export interface AssetSocketContractDecl {
+  readonly role?: SocketRole;
   readonly kind: 'socket-contract';
   readonly exported: boolean;
   readonly id: string;
@@ -356,6 +359,7 @@ interface AssetModuleUnit {
 }
 
 interface AssetRootUnit {
+  readonly waivers?: import('../../../../../library/sdk/language/audit').AuditWaivers;
   readonly kind: 'asset';
   readonly id: string;
   readonly imports: readonly AssetImportDecl[];

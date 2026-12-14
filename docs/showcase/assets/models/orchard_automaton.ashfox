@@ -4,11 +4,11 @@ import "std/model/face/expressions" as lids;
 import "./finishes/orchard_automaton.ashfox" as inks;
 export rig contract HeroRig{
  joint root{parent=none;role=root;channels=rotation;}
- joint chassis{parent=root;role=body;channels=rotation;}
+ joint chassis{parent=root;role=chest;channels=rotation;}
  joint dome{parent=chassis;role=head;channels=rotation;}
- joint picker{parent=chassis;role=arm;channels=rotation;}
- joint claw{parent=picker;role=arm;channels=rotation;}
- joint basket_arm{parent=chassis;role=arm;channels=rotation;}
+ joint picker{parent=chassis;role=upper_limb;limb=arm;side=none;channels=rotation;}
+ joint claw{parent=picker;role=end_limb;limb=arm;side=none;channels=rotation;}
+ joint basket_arm{parent=chassis;role=upper_limb;limb=arm;side=none;channels=rotation;}
 }
 export skeleton HeroFrame implements HeroRig{
  bind root{parent_origin=(0,0,0);}

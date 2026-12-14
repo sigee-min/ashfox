@@ -47,8 +47,8 @@ const makeOverlapModel = (opts: {
 model main {
   rig contract R {
     joint root { parent = none; role = root; channels = rotation; }
-    joint chest { parent = root; role = body; channels = rotation; }
-    joint shoulder { parent = chest; role = leg; channels = rotation; }
+    joint chest { parent = root; role=chest; channels = rotation; }
+    joint shoulder { parent = chest; role=upper_limb;limb=leg;side=none; channels = rotation; }
   }
   skeleton S implements R {
     bind root { parent_origin = (0u, 0u, 0u); }

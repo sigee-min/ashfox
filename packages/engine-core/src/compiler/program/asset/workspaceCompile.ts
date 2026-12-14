@@ -29,6 +29,7 @@ import {
 type CandidateProduct = Extract<CompileAssetWorkspaceDetailedResult, { readonly ok: true }> & {
   readonly entry: WorkspaceEntrySelector;
   readonly outputs: readonly RawDeclaredOutput[];
+  readonly imports: WorkspaceEntryCompilation['closure']['root']['unit']['imports'];
   readonly previews: readonly RawDeclaredPreview[];
   readonly traits: AssetTraits;
   readonly look: LookBlockSpec;
@@ -117,6 +118,7 @@ const compiledProduct = (
     entry: selector,
     ...compiled,
     outputs: rootUnit.kind === 'asset' ? rootUnit.outputs : [],
+    imports: rootUnit.imports,
     previews: rootUnit.kind === 'asset' ? rootUnit.previews : [],
     traits: rootUnit.kind === 'asset' ? rootUnit.traits : DEFAULT_TRAITS,
     look: rootUnit.kind === 'asset' ? rootUnit.look : defaultLookBlock(rootUnit.span),

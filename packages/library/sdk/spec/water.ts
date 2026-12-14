@@ -83,20 +83,7 @@ const WATER_MIN_SURFACE_ALPHA = 0.06;
 const WATER_TOKSVIG_DIST_M = 38.0;
 const WATER_TOKSVIG_ROUGHNESS_GAIN = 0.28;
 
-/** Closed std water preset ids (`packages/library/std/core/water/presets.ashfox`). */
-export const WATER_PRESET_IDS = [
-  'alpine_stream',
-  'temperate_river',
-  'clear_lake',
-  'murky_pond',
-  'tropical_lagoon',
-  'coastal_shallow',
-  'deep_ocean',
-  'open_ocean',
-  'swamp',
-  'urban_fountain',
-] as const;
-export type WaterPresetId = (typeof WATER_PRESET_IDS)[number];
+export type WaterPresetId = string;
 
 /** Closed water-body kind taxonomy used by derivation rules and `ResolvedWater`. */
 export const WATER_BODY_KINDS = [

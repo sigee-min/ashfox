@@ -1,3 +1,4 @@
+import { JOINT_ROLES, LIMBS, SIDES, LOCOMOTION, LIMB_PAIRS } from '../../model/joint';
 import { isClosedContractRecord } from '@ashfox/internal-contracts';
 
 import { CUBE_FACE_DIRECTIONS, PLANE_FACE_DIRECTIONS } from '../../model';
@@ -149,7 +150,22 @@ type NodeRecordReader = (
 
 const NODE_RECORD_READERS: Readonly<Record<string, NodeRecordReader>> = {
   bone: (value, path, context) =>
-    closedRecord(value, path, BASE_REQUIRED, [...BASE_OPTIONAL, 'canonicalFrame'], context),
+    closedRecord(
+      value,
+      path,
+      BASE_REQUIRED,
+      [
+        ...BASE_OPTIONAL,
+        'canonicalFrame',
+        'role',
+        'limb',
+        'side',
+        'pair',
+        'locomotion',
+        'attachment',
+      ],
+      context,
+    ),
   locator: (value, path, context) =>
     closedRecord(value, path, BASE_REQUIRED, [...BASE_OPTIONAL, 'ignoreInheritedScale'], context),
   cube: cubeNodeRecord,
@@ -296,15 +312,33 @@ const validatePlaneNode = (
   validateFaces(record.faces, `${path}.faces`, PLANE_FACE_DIRECTIONS, context);
 };
 
+const validateJointBinding = (
+  record: ContractRecord,
+  path: string,
+  context: ContractContext,
+): void => {
+  for (const [key, values] of Object.entries({
+    role: JOINT_ROLES,
+    limb: LIMBS,
+    side: SIDES,
+    pair: LIMB_PAIRS,
+    locomotion: LOCOMOTION,
+  })) {
+    if (hasOwn(record, key)) expectLiteral(record[key], values, path + '.' + key, context);
+  }
+  if (hasOwn(record, 'attachment')) expectString(record.attachment, path + '.attachment', context);
+  if (hasOwn(record, 'canonicalFrame')) {
+    validateCanonicalFrame(record.canonicalFrame, `${path}.canonicalFrame`, context);
+  }
+};
+
 const validateKindFields = (
   kind: unknown,
   record: ContractRecord,
   path: string,
   context: ContractContext,
 ): void => {
-  if (kind === 'bone' && hasOwn(record, 'canonicalFrame')) {
-    validateCanonicalFrame(record.canonicalFrame, `${path}.canonicalFrame`, context);
-  }
+  if (kind === 'bone') validateJointBinding(record, path, context);
   if (kind === 'locator' && hasOwn(record, 'ignoreInheritedScale')) {
     expectBoolean(record.ignoreInheritedScale, `${path}.ignoreInheritedScale`, context);
   }

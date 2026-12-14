@@ -26,7 +26,7 @@ const buildSkinnedRigDocument = (): ProjectDocument => {
     '  settings { density = 16; forward = north; profile = creature; crowd = true; crowd_fps = 30; }',
     '  rig contract R {',
     '    joint root { parent = none; role = root; channels = (rotation, position); }',
-    '    joint leg { parent = root; role = leg; channels = rotation; }',
+    '    joint leg { parent = root; role=upper_limb;limb=leg;side=none; channels = rotation; }',
     '  }',
     '  skeleton S implements R {',
     '    bind root { parent_origin = (0u, 8u, 0u); }',

@@ -107,7 +107,7 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
     if (!(node instanceof THREE.Mesh)) return;
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
       const array = material.userData.ashfoxTerrainArray;
-      if (array) grid = array;
+      if (array && !array.rects) grid = array;
     }
   });
   if (!grid) throw new Error('Missing world atlas layout');
@@ -137,7 +137,17 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
     }
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
       if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-      if (material.userData.ashfoxTerrainArray) {
+      const array = material.userData.ashfoxTerrainArray;
+      if (array?.rects) {
+        // Structure sheets carry explicit shelf rectangles instead of a terrain grid.
+        const rects: Rect[] = array.rects.map(([x, y, w, h]: Rect) => [x, y, x + w, y + h]);
+        if (!material.map) throw new Error(`${node.name} lacks its structure atlas`);
+        verifyPackedTriangles(node, material.map, (u, v) =>
+          rects.find((rect) => contains(rect, u, v)),
+        );
+        continue;
+      }
+      if (array) {
         if (!node.geometry.hasAttribute('uv1'))
           throw new Error(`${node.name} lacks the array layer stream`);
         tiers.add(node.userData.ashfoxTier ?? node.parent?.userData.ashfoxTier);

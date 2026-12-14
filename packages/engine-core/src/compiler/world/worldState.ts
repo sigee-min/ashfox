@@ -45,7 +45,6 @@ import { collectWorldAmbience } from './village/ambient';
 import type { BoulevardSection } from './village/boulevard/contract';
 import type { ShoreMasks } from './village/shorePaths';
 import type { VillageWalkContext } from './village/walkGrid';
-import { WORLD_WEATHER_PRESETS } from './weather';
 
 const appendSettlementLights = (s: WorldCompiledSettlement, lights: WorldNightLight[]): void => {
   for (const prop of s.village?.props ?? []) {
@@ -202,12 +201,9 @@ const weatherPresetsForClimates = (
   present: ReadonlySet<WorldClimate>,
   ambient: ResolvedWorldAmbient,
 ): WorldLivingState['weatherPresets'] =>
-  Object.values(WORLD_WEATHER_PRESETS)
-    .filter((preset) => preset.climates.some((climate) => present.has(climate)))
-    .map((w) => ({
-      ...w,
-      precipPreset: w.precipKind === 'none' ? null : ambient.weatherRules[w.preset],
-    }));
+  [...ambient.weather.values()]
+    .map(({ profile }) => profile)
+    .filter((preset) => preset.climates.some((climate) => present.has(climate)));
 
 interface WorldAmbienceFeatures {
   readonly presentClimates: ReadonlySet<WorldClimate>;

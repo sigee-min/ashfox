@@ -4,12 +4,7 @@ import { deepFreeze } from '../../immutable';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import { lowerCameraFromBlock } from '../directory/cameraDecl';
-import {
-  bindLookBlock,
-  parseLookBlock,
-  type LookBlockSpec,
-  type ParsedLookBlock,
-} from '../directory/lookDecl';
+import { bindLookBlock, parseLookBlock, type ParsedLookBlock } from '../directory/lookDecl';
 import type { AshfoxNamedBlock, AshfoxTopDecl } from '../program/syntax/blockAst';
 import { parseAshfoxTokens, parseLexedProgram } from '../program/syntax/blockParser';
 import { lexProgramSource } from '../program/syntax/lex';
@@ -61,6 +56,7 @@ import {
 import { implicitStdModules } from '../stdlib/resolve';
 
 interface WorldDraft {
+  ambienceRules?: string;
   readonly file: string;
   readonly outputs: RawDeclaredOutput[];
   readonly previews: RawDeclaredPreview[];
@@ -355,40 +351,34 @@ const resolveWorldEdge = (
   explicitEdge ??
   (regions.some((r) => LANDLOCKED_LANDFORMS.has(r.landform)) ? 'landlocked' : 'ocean');
 
-/**
- * Binds a design look preset (`preset = alias.Design`) to its import, which then leaves the
- * entry imports; a world without a `look` block gets the default std preset.
- */
-const bindWorldLook = (
-  draft: WorldDraft,
-  headerSpan: SourceSpan,
-): { readonly look: LookBlockSpec; readonly entryImports: WorldEntryImport[] } => {
+const bindWorldPresets = (draft: WorldDraft, headerSpan: SourceSpan) => {
   const look = bindLookBlock(draft.look, draft.entryImports, headerSpan, draft.file, failWorld);
-  if (look.preset.kind === 'std') {
-    return { look, entryImports: draft.entryImports };
+  const aliases = new Set<string>();
+  if (draft.ambienceRules) aliases.add(draft.ambienceRules.split('.')[0]!);
+  if (look.preset.kind === 'design') aliases.add(look.preset.alias);
+  for (const value of [
+    draft.camera,
+    draft.water.world,
+    ...draft.water.bodies,
+    ...draft.previews.map((v) => v.camera),
+  ]) {
+    const ref = value?.preset;
+    if (ref?.includes('.')) aliases.add(ref.split('.')[0]!);
   }
-  const alias = look.preset.alias;
-  return {
-    look,
-    entryImports: draft.entryImports.filter((i) => i.alias !== alias),
-  };
+  const presetImports = draft.entryImports.filter((i) => aliases.has(i.alias));
+  const entryImports = draft.entryImports.filter((i) => !aliases.has(i.alias));
+  return { look, entryImports, presetImports };
 };
 
 /** Every module a world depends on: its imports and the canonical implicit world std modules. */
 export const worldSourceImports = (unit: WorldSourceUnit): readonly { readonly path: string }[] => [
   ...unit.entryImports,
-  ...(unit.look.preset.kind === 'design' ? [{ path: unit.look.preset.path }] : []),
+  ...(unit.presetImports ?? []),
   ...implicitStdModules('world').map((path) => ({ path })),
 ];
 
-/**
- * Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`.
- * Worlds importing resident models must use their canonical workspace-relative file path so
- * imports resolve against the workspace asset buckets, not the host filesystem.
- */
-export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
-  const top = parseTopWorldDecl(source, file);
-  const draft = createEmptyDraft(file);
+const parseWorldStatements = (top: ReturnType<typeof parseTopWorldDecl>, draft: WorldDraft) => {
+  const { file } = draft;
   SourceFailureError.readStatements(top.block.statements, (stmt) => {
     const outputs = lowerOutputsStmt(stmt, file);
     if (outputs !== null) draft.outputs.push(...outputs);
@@ -400,10 +390,28 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
         span: stmt.span,
       });
     else if (stmt.kind === 'named-block') handleNamedBlock(stmt, draft);
-    else if (stmt.kind === 'assign')
+    else if (stmt.kind === 'assign' && stmt.path === 'ambience') {
+      if (
+        draft.ambienceRules ||
+        stmt.value.kind !== 'path' ||
+        stmt.value.value.split('.').length !== 2
+      )
+        return failWorld(file, stmt.span, 'one qualified ambience rule list', stmt.path);
+      draft.ambienceRules = stmt.value.value;
+    } else if (stmt.kind === 'assign')
       failWorld(file, stmt.span, 'outputs assignment', stmt.path, ['outputs']);
     else failWorld(file, stmt.span, 'world block statement', stmt.kind);
   });
+};
+/**
+ * Parses and validates a native `ashfox 1` `world <id> { ... }` source into an immutable `WorldSourceUnit`.
+ * Worlds importing resident models must use their canonical workspace-relative file path so
+ * imports resolve against the workspace asset buckets, not the host filesystem.
+ */
+export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSourceUnit => {
+  const top = parseTopWorldDecl(source, file);
+  const draft = createEmptyDraft(file);
+  parseWorldStatements(top, draft);
   const baseTerrain = resolveBaseTerrain(draft);
   const regions = resolveWorldRegions(draft, baseTerrain.size);
   const terrain: WorldTerrainSpec = {
@@ -412,7 +420,7 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
   };
   validateWorldRoutes(draft, regions, draft.names.paths, file);
   validateWorldImportAliases(draft.entryImports, file);
-  const { look, entryImports } = bindWorldLook(draft, top.span);
+  const { look, entryImports, presetImports } = bindWorldPresets(draft, top.span);
   validateEntryImports(entryImports, draft, file);
   const fallbackSpan = top.span;
   validateWorldBounds(
@@ -426,6 +434,8 @@ export const parseWorldSource = (source: string, file = 'world.ashfox'): WorldSo
     outputs: draft.outputs,
     previews: draft.previews,
     entryImports,
+    ...(draft.ambienceRules ? { ambienceRules: draft.ambienceRules } : {}),
+    ...(presetImports.length ? { presetImports } : {}),
     terrain,
     look,
     ...(draft.camera ? { camera: draft.camera } : {}),

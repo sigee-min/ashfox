@@ -127,7 +127,6 @@ export { VFX_RUNTIME_BLEND, type VfxRuntimeBlend } from '../../../../packages/li
 export { vfxClipSpans, vfxParticleLifeAt, type VfxParticleClip } from '../vfx/particleLife';
 export { emitVfxGlb } from '../export/targets/gltf/vfx/vfxGltf';
 export { emitVfxRuntimeSpec } from '../vfx/specEmit';
-export { VFX_PALETTES } from '../vfx/presets';
 export { VfxInputError } from '../project/vfx/contract';
 export { parseVfxSource } from '../project/vfx/source';
 export { rollWorldEncounter } from '../sdk/encounterRoll';

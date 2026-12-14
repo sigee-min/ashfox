@@ -296,6 +296,7 @@ export interface HooksDocument {
 }
 
 export interface HookValidationOptions {
+  readonly armorSlots?: ReadonlyMap<string, ReadonlySet<string>>;
   readonly schemas?: readonly HookSchemaDecl[];
   readonly importedUnits?: Readonly<Record<string, HookSourceUnit>>;
   readonly includeStdSchemas?: boolean;

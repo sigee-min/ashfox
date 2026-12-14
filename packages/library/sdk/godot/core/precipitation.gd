@@ -180,19 +180,20 @@
 		_set_particle_param(mat, "span", COLUMN_SPAN)
 
 	func _draw_weather(eye: Vector3) -> Vector4i:
-		var rain := _wet_rain_intensity >= _snow
+		var rain := _drops >= _snow
 		if _precip_kind == "snow" and _snow > AMBIENT_TUNING.intensityEpsilon:
 			rain = false
-		elif _precip_kind == "rain" and _wet_rain_intensity > AMBIENT_TUNING.intensityEpsilon:
+		elif _precip_kind == "rain" and _drops > AMBIENT_TUNING.intensityEpsilon:
 			rain = true
-		var intensity := _wet_rain_intensity if rain else _snow
+		var intensity := _drops if rain else _snow
 		var kind := "rain" if rain else "snow"
 		if not _weather_effects.has(kind):
 			intensity = 0.0
-		var plan := ParticleBudget.reserve(_tier, intensity, rain and _weather_effects.has("splash"))
+		var plan := ParticleBudget.reserve(_tier, intensity, _impacts.has(kind))
 		if plan[0] > 0:
 			_sync_columns(eye)
 			_weather_layer(kind, plan[0], intensity, eye)
 		if plan[1] > 0:
+			_weather_effects["splash"] = _impacts[kind]
 			_weather_layer("splash", plan[1], intensity, eye)
 		return plan

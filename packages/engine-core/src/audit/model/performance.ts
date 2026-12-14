@@ -188,16 +188,9 @@ const primitiveTriangles = (
   return mode === 5 || mode === 6 ? Math.max(0, count - 2) : 0;
 };
 
-const nodeNameLodTier = (name: string | undefined): 0 | 1 | 2 | undefined => {
-  if (!name) return undefined;
-  if (/_lod1$/i.test(name)) return 1;
-  if (/_lod2$/i.test(name)) return 2;
-  return /_lod0$/i.test(name) ? 0 : undefined;
-};
-
 const readExplicitNodeTier = (node: ParsedNode): 0 | 1 | 2 | undefined => {
   const rawTier = (node as { extras?: { ashfoxTier?: unknown } }).extras?.ashfoxTier;
-  return rawTier === 0 || rawTier === 1 || rawTier === 2 ? rawTier : nodeNameLodTier(node.name);
+  return rawTier === 0 || rawTier === 1 || rawTier === 2 ? rawTier : undefined;
 };
 
 const assignNodeTiers = (nodes: readonly ParsedNode[]): Map<number, 0 | 1 | 2> => {

@@ -337,6 +337,7 @@ export const freezeUnitDecl = (
   declarations: readonly AssetDeclaration[],
   outputs: readonly RawDeclaredOutput[],
   previews: readonly RawDeclaredPreview[],
+  waivers: import('../../../../../library/sdk/language/audit').AuditWaivers,
   traits: AssetTraits,
   look: LookBlockSpec | null,
   span: SourceSpan,
@@ -350,6 +351,7 @@ export const freezeUnitDecl = (
       ? {
           outputs: Object.freeze([...outputs]),
           previews: Object.freeze([...previews]),
+          ...(Object.keys(waivers).length && { waivers: Object.freeze(waivers) }),
           traits,
           look,
         }

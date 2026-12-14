@@ -1,3 +1,4 @@
+import { jointBinding } from '../../model/joint';
 import {
   gradeForAudit,
   rankTopAuditDeductions,
@@ -40,7 +41,7 @@ const buildTopDeductions = (
   pillarDeductions: readonly AuditDeduction[],
 ): readonly AuditDeduction[] => {
   const gateDeductions: AuditDeduction[] = gates
-    .filter((g) => !g.passed)
+    .filter((g) => !g.passed && !g.waivedReason)
     .map((g) => ({
       metricId: `gate.${g.id}`,
       pillar: 'gate' as const,
@@ -53,45 +54,70 @@ const buildTopDeductions = (
   return rankTopAuditDeductions(gateDeductions, pillarDeductions);
 };
 
+// Solver declarations belong to the audit input, not the exported scene.
+export const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
+  if (!telemetry) return model;
+  const animations = { ...model.animations };
+  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
+    const clip = animations[id];
+    if (clip) animations[id] = { ...clip, purpose };
+  }
+  const nodes = { ...model.scene.nodes };
+  for (const binding of telemetry.boneRoles ?? []) {
+    const node = nodes[binding.boneId];
+    if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
+  }
+  return { ...model, animations, scene: { ...model.scene, nodes } };
+};
+
+const applyWaivers = (
+  gates: readonly AuditGateResult[],
+  waivers?: import('../../../../library/sdk/language/audit').AuditWaivers,
+) =>
+  waivers
+    ? gates.map((gate) => (waivers[gate.id] ? { ...gate, waivedReason: waivers[gate.id] } : gate))
+    : gates;
+
 /** Evaluate quantitative model + pre/post texture quality purely on CPU. */
 export const evaluateAssetQuality = (
   input: AuditModelInput,
   options: AuditOptions = {},
 ): AuditReport => {
-  const scene = analyzeSceneGeometry(input.model.scene, input.model.textures);
-  const anatomy = analyzeAnatomy(scene, input.model);
-  const { profile, source: profileSource } = resolveProfile(input.model, scene, options.profile);
+  const model = auditModel(input);
+  const scene = analyzeSceneGeometry(model.scene, model.textures);
+  const anatomy = analyzeAnatomy(scene, model);
+  const { profile, source: profileSource } = resolveProfile(model, scene, options.profile);
   const threshold = options.threshold ?? DEFAULT_AUDIT_THRESHOLD;
   const telemetryAvailable = input.telemetry !== undefined;
-  const telemetry = summarizeTelemetry(input.telemetry, input.model.forward);
-  const craft = evaluateCraftFloor(profile, input.model, scene);
-  const raster = craft.raster;
-  const hardGates = evaluateHardGates(
+  const telemetry = summarizeTelemetry(input.telemetry, model.forward);
+  const craft = evaluateCraftFloor(profile, model, scene);
+  const measured = evaluateHardGates(
     profile,
     scene,
-    raster,
+    craft.raster,
     telemetry,
     telemetryAvailable,
     craft,
-    input.model,
+    model,
     input.telemetry,
   );
+  const hardGates = applyWaivers(measured, input.telemetry?.waivers);
   const singleCubeBlock = profile === 'block' && scene.obbs.length === 1;
   const neonEyeTargets = hardGates.find((g) => g.id === 'natural_eye_chromaticity')?.targets ?? [];
-  const form = evaluateFormPillar(profile, scene, anatomy, input.model.forward, craft);
+  const form = evaluateFormPillar(profile, scene, anatomy, model.forward, craft);
   const texture = evaluateTexturePillar(
     profile,
     telemetry,
     telemetryAvailable,
-    raster,
+    craft.raster,
     singleCubeBlock,
     neonEyeTargets,
   );
-  const rig = evaluateRigPillar(profile, input.model, scene, telemetry, telemetryAvailable, raster);
+  const rig = evaluateRigPillar(profile, model, scene, telemetry, telemetryAvailable, craft.raster);
   const rawScore =
     form.pillar.score + texture.pillar.score + rig.pillar.score - craft.texturePenalty;
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
-  const allGatesPassed = hardGates.every((g) => g.passed);
+  const allGatesPassed = hardGates.every((g) => g.passed || !!g.waivedReason);
   const passed = allGatesPassed && score >= threshold;
   const craftTextureDeductions = craft.deductions.filter((d) => d.pillar === 'texture');
   return deepFreeze({
@@ -123,7 +149,7 @@ export const formatDeliveryGateFailure = (
   if (!hasProfile) {
     return `Model "${name}" requires settings { profile = creature | prop | block; } before build/export.`;
   }
-  const failedGates = report.hardGates.filter((g) => !g.passed).map((g) => g.id);
+  const failedGates = report.hardGates.filter((g) => !g.passed && !g.waivedReason).map((g) => g.id);
   const topFixes = report.topDeductions
     .slice(0, 3)
     .map((d) => `${d.metricId}: ${d.summary} -> ${d.fix}`)

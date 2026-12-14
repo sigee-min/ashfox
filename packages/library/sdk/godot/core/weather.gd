@@ -7,6 +7,9 @@
 		return {}
 
 	var _precip_kind := "none"
+	var _drops := 0.0
+	var _drops_target := 0.0
+	var _impacts := {}
 	var _snow := 0.0
 	var _snow_target := 0.0
 	var _weather_wind := Vector2(0.7, 0.3)
@@ -18,7 +21,18 @@
 				var precip := clampf(float(w.get("precipIntensity", 1.0)), 0.0, 1.0)
 				var kind: String = w.precipKind
 				_precip_kind = kind
-				_wet_target_rain = precip if kind == "rain" else 0.0
+				var response: Dictionary = w.get("response", AshfoxWorldWire.WEATHER_DEFAULTS.get(preset, {}))
+				_wet_target_rain = float(response.get("wetness", 0.0))
+				_drops_target = precip if kind == "rain" else 0.0
+				if kind != "none":
+					_weather_effects.erase(kind)
+					_impacts.erase(kind)
+					var effect = w.get("precipPreset")
+					var impact = response.get("impact")
+					if effect != null and _vfx_presets.has(effect):
+						_weather_effects[kind] = _vfx_presets[effect]
+						if impact != null and _vfx_presets.has(impact):
+							_impacts[kind] = _vfx_presets[impact]
 				_snow_target = precip if kind == "snow" else 0.0
 				_weather_wind = Vector2(0.7, 0.3) * float(w.get("windSpeed", 1.0))
 				_apply_atmosphere_stage()
@@ -51,6 +65,8 @@
 			if not is_nan(r) and not is_inf(r):
 				_wet_rain_intensity = clampf(r, 0.0, 1.0)
 				_wet_target_rain = _wet_rain_intensity
+				_drops = _wet_rain_intensity
+				_drops_target = _drops
 		if state.has("surfaceWetness"):
 			var w: float = float(state["surfaceWetness"])
 			if not is_nan(w) and not is_inf(w):
@@ -72,6 +88,7 @@
 	func update_wetness(dt: float) -> Dictionary:
 		if _disposed or dt <= 0.0 or is_nan(dt) or is_inf(dt):
 			return get_wetness()
+		_drops = _drops_target + (_drops - _drops_target) * exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC)
 		_snow = _snow_target + (_snow - _snow_target) * exp(-dt / ASHFOX_WET_RAIN_RAMP_SEC)
 		var steps: int = mini(2048, maxi(1, int(ceil(dt / 0.25))))
 		var h: float = dt / float(steps)

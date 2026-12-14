@@ -9,12 +9,12 @@ import type { TypedSurfaceContract } from '../contract';
 import type { AssetTextureUsage } from './contract';
 import { properties, readTexelVector, type TextureExpressionContext } from './expressions';
 import { readRole, type PaletteRole } from './palette';
-import { hasExplicitPbrKey, readPbrProperties, type ChartPbrSettings } from './pbr';
+import { readPbrProperties, type ChartPbrSettings } from './pbr';
 import { boxRegions, type TextureRegion } from './raster';
 import { integerContract, propertyIssue, type TextureReporter } from './report';
-import { resolveRolePbrDefaults } from './rolePbr';
 
 export interface DraftChart {
+  readonly paintKey: string;
   readonly fillRole: string;
   readonly chart: ProgramTextureChart;
   readonly abiWidth: number;
@@ -201,23 +201,12 @@ const parseChartOrigin = (
   return null;
 };
 
-const resolveChartPbrFallback = (
-  entries: ReadonlyMap<string, ProgramProperty>,
-  chart: ProgramTextureChart,
-  defaultPbr: ChartPbrSettings,
-  hasExplicitHeaderPbr: boolean,
-): ChartPbrSettings => {
-  if (hasExplicitPbrKey(entries)) return defaultPbr;
-  return resolveRolePbrDefaults(chart.id, chart.layout, defaultPbr, hasExplicitHeaderPbr);
-};
-
 const readChartOriginAndFill = (
   chart: ProgramTextureChart,
   context: TextureExpressionContext,
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
-  hasExplicitHeaderPbr: boolean,
 ) => {
   const props = chart.statements.filter((e): e is ProgramProperty => e.kind === 'property');
   const entries = properties(
@@ -245,11 +234,20 @@ const readChartOriginAndFill = (
     propertyIssue(report),
     fillEntry.span,
   );
-  const fallback = resolveChartPbrFallback(entries, chart, defaultPbr, hasExplicitHeaderPbr);
-  const pbr = readPbrProperties(entries, fallback, context, report);
+  const pbr = readPbrProperties(entries, defaultPbr, context, report);
   if (selected === null || pbr === null) return null;
+  const key = entries.get('paint_key')?.value;
+  if (key && key.kind !== 'name') {
+    report.report(
+      key.span,
+      'asset.texture.invalid-paint-key',
+      'A paint key must be an identifier.',
+    );
+    return null;
+  }
+  const paintKey = key?.value.replaceAll('__', ':');
   const parsed = parseChartOrigin(entries, chart.span, context, report);
-  return parsed === null ? null : { ...parsed, fillRole: selected.name, pbr };
+  return parsed === null ? null : { ...parsed, paintKey, fillRole: selected.name, pbr };
 };
 
 /** Validate and resolve regions, coverage, origin, fill, and PBR settings for one chart. */
@@ -262,7 +260,7 @@ export const prepareDraftChart = (
   palette: ReadonlyMap<string, PaletteRole>,
   defaultPbr: ChartPbrSettings,
   report: TextureReporter,
-  hasExplicitHeaderPbr = false,
+  ordinal: number,
 ): DraftChart | null => {
   if (chart.layout !== contractChart.layout) {
     report.report(
@@ -273,14 +271,7 @@ export const prepareDraftChart = (
     return null;
   }
   const resolved = resolveRegions(chart, contractChart, density, usages, report);
-  const placement = readChartOriginAndFill(
-    chart,
-    context,
-    palette,
-    defaultPbr,
-    report,
-    hasExplicitHeaderPbr,
-  );
+  const placement = readChartOriginAndFill(chart, context, palette, defaultPbr, report);
   if (resolved === null || placement === null) return null;
   const coverage = chartMask(
     chart,
@@ -296,6 +287,7 @@ export const prepareDraftChart = (
     abiWidth: resolved.width,
     abiHeight: resolved.height,
     fillRole: placement.fillRole,
+    paintKey: placement.paintKey ?? '@' + ordinal.toString().padStart(8, '0'),
     origin: placement.origin,
     originSpan: placement.originSpan,
     regions: resolved.regions,

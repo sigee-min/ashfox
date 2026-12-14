@@ -56,6 +56,11 @@ const matches = (
   return !alternatives.size;
 };
 
+export const tagMatcher = (query: TagQuery) => {
+  const clauses = normalize(query);
+  return (tags: readonly string[]) => matches(clauses, tags);
+};
+
 const candidateTags = (pool: readonly AssetCandidate[], rows: number) => {
   let remaining = MAX_TAG_DISTANCE_CELLS;
   const tags = new Set<string>();

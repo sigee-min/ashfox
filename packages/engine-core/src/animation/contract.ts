@@ -1,3 +1,5 @@
+import type { GaitKind } from '../../../library/sdk/language/gait';
+import type { JointBinding } from '../model/joint';
 import type { Vec3 } from '../model/identity';
 import type { MotionCue, TransformChannelProperty } from '../model/motion';
 
@@ -27,29 +29,15 @@ export interface CurveSpec {
 
 export type JointChannelKind = TransformChannelProperty;
 
-export type JointRole =
-  | 'root'
-  | 'pelvis'
-  | 'body'
-  | 'head'
-  | 'arm'
-  | 'leg'
-  | 'wing'
-  | 'tail'
-  | 'cloth'
-  | 'weapon'
-  | 'prop';
-
 export interface JointLimits {
   readonly pitch?: readonly [number, number];
   readonly yaw?: readonly [number, number];
   readonly roll?: readonly [number, number];
 }
 
-export interface RigJoint {
+export interface RigJoint extends JointBinding {
   readonly id: string;
   readonly parentId: string | null;
-  readonly role: JointRole;
   readonly channels: readonly JointChannelKind[];
   readonly restPosition: Vec3;
   readonly restRotation: Quat;
@@ -103,17 +91,7 @@ export interface WaveSpec {
   readonly comLiftAmp?: number;
 }
 
-export const GAIT_KINDS = [
-  'biped_walk',
-  'biped_run',
-  'biped_sneak',
-  'quadruped_trot',
-  'quadruped_gallop',
-  'avian_glide',
-  'hop',
-] as const;
-
-export type GaitKind = (typeof GAIT_KINDS)[number];
+export { GAIT_KINDS, type GaitKind } from '../../../library/sdk/language/gait';
 
 /** Gait-synthesized joint roles; each resolves to one rig joint or is disabled (`null`). */
 export const GAIT_JOINT_ROLES = [
@@ -134,29 +112,15 @@ export const GAIT_FOOT_ROLES = ['foot_l', 'foot_r'] as const;
 
 export type GaitFootRole = (typeof GAIT_FOOT_ROLES)[number];
 
-/** Single authority for the conventional ids a gait uses when the source names no mapping. */
-export const GAIT_DEFAULT_IDS: Readonly<Record<GaitJointRole | GaitFootRole, string>> = {
-  pelvis: 'pelvis',
-  torso: 'torso',
-  thigh_l: 'thigh_l',
-  shin_l: 'shin_l',
-  thigh_r: 'thigh_r',
-  shin_r: 'shin_r',
-  arm_l: 'shoulder_l',
-  arm_r: 'shoulder_r',
-  foot_l: 'left_leg',
-  foot_r: 'right_leg',
-};
-
 /** Conventional footstep cue anchors when the gait names none. */
 export const GAIT_DEFAULT_FOOT_ANCHORS = { left: 'foot_l', right: 'foot_r' } as const;
 
 export interface GaitSpec {
   readonly kind: GaitKind;
-  /** Resolved rig joint per gait role; omitted roles use `GAIT_DEFAULT_IDS`, `null` disables. */
-  readonly joints?: Readonly<Partial<Record<GaitJointRole, string | null>>>;
-  /** Resolved rig ik_limb per foot side; omitted sides use `GAIT_DEFAULT_IDS`, `null` disables. */
-  readonly feet?: Readonly<Partial<Record<GaitFootRole, string | null>>>;
+  /** A null binding explicitly disables the track. */
+  readonly joints: Readonly<Record<GaitJointRole, string | null>>;
+  /** A null binding explicitly disables the track. */
+  readonly feet: Readonly<Record<GaitFootRole, string | null>>;
   readonly stride?: number;
   readonly lift?: number;
   readonly bounce?: number;
@@ -291,6 +255,7 @@ export interface SkinBonePoints {
 }
 
 export interface ClipSpec {
+  readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;
   readonly duration: number;
@@ -307,6 +272,7 @@ export interface ClipSpec {
 }
 
 export interface BakedClip {
+  readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;
   readonly duration: number;

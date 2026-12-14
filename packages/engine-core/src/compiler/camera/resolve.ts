@@ -1,7 +1,5 @@
 import {
-  CAMERA_PRESET_IDS,
   CAMERA_VIEW_KINDS,
-  cameraFieldError,
   readResolvedCamera,
   type CameraOverrides,
   type CameraPresetId,
@@ -11,29 +9,19 @@ import {
 import { failDecl } from '../../project/directory/declTokens';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../../project/program/syntax/blockLowering';
-import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
-import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-
+import {
+  readRecordModule,
+  singleModuleRecords,
+  type RecordRegistry,
+} from '../../project/stdlib/records';
 import { deepFreeze } from '../../immutable';
-import { presetDesignName } from '../presetDesignName';
+import { presetLabel } from '../presetDesignName';
 
 type Design = ReadonlyMap<string, AshfoxExpr>;
 const scalar = (expr: AshfoxExpr, file: string): unknown => {
   const decoded = ashfoxScalarExprValue(expr);
   if (!decoded.ok) failDecl(file, 'Camera design expects a scalar', expr.span);
   return decoded.value;
-};
-
-const readDesign = (fields: Design, file: string) => {
-  const out: Record<string, unknown> = Object.create(null);
-  for (const [key, expr] of fields) {
-    const value = scalar(expr, file);
-    const error = cameraFieldError(key, value);
-    if (key === 'preset' || error)
-      failDecl(file, error ?? 'Preset design cannot set preset', expr.span);
-    out[key] = value;
-  }
-  return out;
 };
 
 const resolveRecord = (
@@ -79,12 +67,16 @@ const resolveRecord = (
   }
 };
 
-const readRules = (fields: Design, file: string): ReadonlyMap<CameraViewKind, CameraPresetId> => {
+const readRules = (
+  fields: Design,
+  file: string,
+  presets: ReadonlySet<string>,
+): ReadonlyMap<CameraViewKind, CameraPresetId> => {
   const rules = new Map<CameraViewKind, CameraPresetId>();
   for (const [key, expr] of fields) {
     const kind = CAMERA_VIEW_KINDS.find((k) => k === key);
     const id = scalar(expr, file);
-    const preset = CAMERA_PRESET_IDS.find((p) => p === id);
+    const preset = typeof id === 'string' && presets.has(id) ? id : undefined;
     if (!kind || !preset) failDecl(file, 'Invalid camera view-kind rule ' + key, expr.span);
     rules.set(kind, preset);
   }
@@ -102,32 +94,31 @@ export interface CameraResolver {
   ) => ResolvedCamera;
 }
 
-export const createCameraResolver = (source: string | undefined, file: string): CameraResolver => {
+export const createCameraResolver = (
+  source: string | undefined,
+  file: string,
+  workspace?: RecordRegistry,
+): CameraResolver => {
   if (source === undefined) failDecl(file, 'Missing implicit camera module');
-  const parsed = parseAshfoxProgram(source, file);
-  const top = parsed.file?.top;
-  if (!top || top.kind !== 'module' || parsed.diagnostics.length > 0)
-    failDecl(
-      file,
-      parsed.diagnostics[0]?.message ?? 'Expected camera module',
-      parsed.diagnostics[0]?.span,
-    );
-  const { designs } = extractExportedDesignData(top.block.statements);
-  const presets = new Map<CameraPresetId, Readonly<Record<string, unknown>>>();
-  for (const preset of CAMERA_PRESET_IDS) {
-    const fields = designs.get(presetDesignName(preset));
-    if (!fields) failDecl(file, 'Missing camera preset ' + preset);
-    const values = readDesign(fields, file);
-    resolveRecord('world_spawn', preset, values, 0, file);
-    presets.set(preset, values);
+  const unit = readRecordModule(file, source);
+  const records = workspace ?? singleModuleRecords(file, unit);
+  const presets = new Map<string, string>();
+  for (const { id, value } of records.all('camera_preset')) {
+    const label = presetLabel(id);
+    resolveRecord('world_spawn', label, value, 0, file);
+    presets.set(label, id);
   }
-  const rules = designs.get('ViewKinds');
-  if (!rules) failDecl(file, 'Missing camera ViewKinds design');
-  const defaults = readRules(rules, file);
+  const [rules] = unit.designs.values();
+  if (!rules || unit.designs.size !== 1) failDecl(file, 'Expected one camera view-kind design');
+  const defaults = readRules(rules, file, new Set(presets.keys()));
   return {
     resolve: (kind, lookEv, overrides = {}, owner = file) => {
       const { preset = defaults.get(kind)!, ...fields } = overrides;
-      return resolveRecord(kind, preset, { ...presets.get(preset), ...fields }, lookEv, owner);
+      const entry = records.get('camera_preset', {
+        id: presets.get(preset) ?? preset,
+        file: owner,
+      });
+      return resolveRecord(kind, preset, { ...entry.value, ...fields }, lookEv, owner);
     },
   };
 };

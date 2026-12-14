@@ -1,5 +1,5 @@
 import { localVectorOf } from '../../animation/worldPose';
-import { dot3, sub3 } from '../../math/vec3';
+import { cross3, normalize3, dot3, sub3 } from '../../math/vec3';
 import type { CompiledModel } from '../../model/compiled';
 import type { Vec3 } from '../../model/identity';
 import type { BoneNode } from '../../model/scene';
@@ -25,18 +25,12 @@ export interface GripIssue {
   readonly suggestedFix: AuditSuggestedFix;
 }
 
-const PRIMARY_WEAPON_KINDS = new Set([
-  'staff',
-  'onehand_melee',
-  'twohand_melee',
-  'crossbow',
-  'rifle',
-  'pistol',
-]);
-const STANCE_CAST_AIM_CLIP_RE =
-  /^(?:.*_)?(?:idle|stance|cast|channel|aim|brace|heal|ready|guard)(?:_.*)?$/i;
-const BOW_OR_SHIELD_CLIP_RE = /(?:^|_)(?:bow|shield)(?:_|$)/i;
-const MAX_STANCE_TIP_BACKWARD_Z = 0.2;
+export const gripSocket = (telemetry?: AssetAuthoringTelemetry) =>
+  telemetry?.rigSockets?.find((s) => s.role === 'grip');
+
+export const checksAim = (purpose: import('../../model/motion').MotionPurpose | undefined) =>
+  purpose === 'aim' || purpose === 'aim_rest';
+export const MAX_STANCE_TIP_BACKWARD_Z = 0.2;
 
 interface GripFrame {
   readonly origin: Vec3;
@@ -65,6 +59,13 @@ const resolveStandaloneGripFrame = (
   rawTelemetry: AssetAuthoringTelemetry | undefined,
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): GripFrame => {
+  if (rawTelemetry?.grip) {
+    const { origin, normal } = rawTelemetry.grip;
+    const zAxis = normalize3(normal);
+    const up: Vec3 = Math.abs(zAxis[1]) > 0.99 ? [0, 0, -1] : [0, 1, 0];
+    const xAxis = normalize3(cross3(up, zAxis));
+    return { origin, xAxis, yAxis: cross3(zAxis, xAxis), zAxis, jointPose: undefined };
+  }
   if (sockets.length > 0) {
     const first = sockets[0]!;
     const jointPose = restWorld.get(first.bone.id);
@@ -74,9 +75,7 @@ const resolveStandaloneGripFrame = (
       jointPose,
     };
   }
-  const rigGrip = rawTelemetry?.rigSockets?.find(
-    (s) => s.id === 'grip' || s.contract === 'HandGrip',
-  );
+  const rigGrip = gripSocket(rawTelemetry);
   if (rigGrip) {
     return {
       origin: rigGrip.origin,
@@ -86,38 +85,20 @@ const resolveStandaloneGripFrame = (
       jointPose: restWorld.get(rigGrip.jointId),
     };
   }
-  const anchorGrip = rawTelemetry?.anchors?.find((a) => a.id === 'grip');
-  return anchorGrip
-    ? {
-        origin: anchorGrip.offset,
-        ...IDENTITY_AXES,
-        jointPose: restWorld.get(anchorGrip.jointId),
-      }
-    : { origin: [0, 0, 0], ...IDENTITY_AXES, jointPose: undefined };
+  throw new Error('Standalone item requires a declared grip anchor with an axis.');
 };
 
-/** Return true if the compiled asset is a standalone main-hand weapon prop oriented on -Z. */
 export const isPrimaryAxisMainHandWeapon = (
   model: CompiledModel,
   sockets: readonly HandheldSocket[],
   rawTelemetry?: AssetAuthoringTelemetry,
-): boolean => {
-  if (model.profile !== 'prop') return false;
-  if (rawTelemetry?.weaponMeta) {
-    const { kind, socket } = rawTelemetry.weaponMeta;
-    return socket === 'main_hand' && PRIMARY_WEAPON_KINDS.has(kind);
-  }
-  const hasTipAnchor =
-    rawTelemetry?.anchors?.some((a) => a.id === 'tip' || a.id === 'muzzle') ?? false;
-  const hasHandGripRig =
-    rawTelemetry?.rigSockets?.some((s) => s.id === 'grip' || s.contract === 'HandGrip') ?? false;
-  const hasGripSocket = sockets.some((s) => s.toPort === 'grip');
-  return (
-    hasHandGripRig ||
-    (hasTipAnchor &&
-      (hasGripSocket || Boolean(rawTelemetry?.anchors?.some((a) => a.id === 'grip'))))
-  );
-};
+): boolean =>
+  model.profile === 'prop' &&
+  !sockets.some((s) => {
+    const owner = s.bone.parentId && model.scene.nodes[s.bone.parentId];
+    return owner && owner.kind === 'bone' && owner.limb === 'arm';
+  }) &&
+  Boolean(rawTelemetry?.grip || gripSocket(rawTelemetry) || sockets.length);
 
 const measureGripExtents = (
   solids: readonly AuditObb[],
@@ -169,8 +150,11 @@ export const findWeaponAimBoneId = (
 ): string | null => {
   if (model.profile === 'prop') return null;
   if (sockets.length > 0) return sockets[0]!.bone.id;
-  const weaponNode = model.scene.nodes['weapon'];
-  return weaponNode?.kind === 'bone' ? weaponNode.id : null;
+  return (
+    Object.values(model.scene.nodes).find(
+      (n) => n.kind === 'bone' && n.role === 'prop' && n.attachment === 'held',
+    )?.id ?? null
+  );
 };
 
 /** Enforce forward/upright -Z weapon tip orientation (dir.z <= +0.20) in stance/cast/aim clips. */
@@ -181,7 +165,7 @@ export const checkWeaponForwardInStanceClips = (
   const weaponBoneId = findWeaponAimBoneId(model, sockets);
   if (!weaponBoneId) return null;
   for (const clip of Object.values(model.animations)) {
-    if (!STANCE_CAST_AIM_CLIP_RE.test(clip.name) || BOW_OR_SHIELD_CLIP_RE.test(clip.name)) continue;
+    if (!checksAim(clip.purpose)) continue;
     const samplePose = prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(clip));
     for (const t of collectClipSampleTimes(clip)) {
       const posed = samplePose(t);
@@ -194,7 +178,7 @@ export const checkWeaponForwardInStanceClips = (
           suggestedFix: {
             target: weaponBoneId,
             field: 'rotation',
-            hint: `Adjust right_arm/right_hand/weapon pitch in "${clip.name}" so weapon -Z tip faces forward/up (dir.z <= +0.20).`,
+            hint: `Adjust held attachment pitch in "${clip.name}" so weapon -Z tip faces forward/up (dir.z <= +0.20).`,
           },
         };
       }

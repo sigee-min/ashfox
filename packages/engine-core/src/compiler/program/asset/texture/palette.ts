@@ -15,7 +15,7 @@ import type { AssetTextureIssue } from './contract';
 import type { TextureExpressionContext } from './expressions';
 
 export type PaletteRole =
-  | Readonly<{ readonly kind: 'accent'; readonly color: string }>
+  | Readonly<{ readonly kind: 'color'; readonly color: string }>
   | Readonly<{
       readonly kind: 'ramp';
       readonly shadow: string;
@@ -129,7 +129,7 @@ export const readPaletteRole = (
     );
     return null;
   }
-  if (colors.length === 1) return Object.freeze({ kind: 'accent', color: colors[0]! });
+  if (colors.length === 1) return Object.freeze({ kind: 'color', color: colors[0]! });
   if (isIncreasingRamp(colors)) {
     return rampRole(colors[0]!, colors[1]!, colors[2]!);
   }

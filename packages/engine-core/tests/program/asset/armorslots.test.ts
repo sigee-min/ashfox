@@ -1,3 +1,9 @@
+import {
+  hostImport,
+  ARMOR_RIG_SLOTS,
+  BIPED_ARMOR_SLOTS,
+  QUADRUPED_ARMOR_SLOTS,
+} from '../../support/armor';
 import assert from 'node:assert/strict';
 import { rigPortrait } from '../../support/eyes';
 import fs from 'node:fs';
@@ -7,13 +13,8 @@ import { compileDirectoryWorkspace } from '../../support/camera';
 import {
   ARMOR_MIN_CLEARANCE_U,
   ARMOR_PIECE_META_SCHEMA_ID,
-  ARMOR_RIG_SLOTS,
-  BIPED_ARMOR_SLOTS,
-  QUADRUPED_ARMOR_SLOTS,
   STD_ARMOR_PIECE_META_SCHEMA,
   getStdSchema,
-  isArmorRigContract,
-  isArmorSlotForRig,
   parseHooksSource,
   validateHooksUnit,
 } from '../../../src/hooks';
@@ -86,18 +87,15 @@ const assertArmorParity = (
   assert.deepEqual(declared, canonical, `${rig} armor_* sockets drift from ARMOR_RIG_SLOTS.${rig}`);
   for (const [slotId] of canonical) assert.deepEqual(sockets.get(slotId)?.origin, [0, 0, 0]);
 };
-// 1. Closed SSOT contract table & schema verification.
+// 1. Std fixture inventory and schema verification.
 assert.equal(ARMOR_MIN_CLEARANCE_U, 0.25);
 assert.equal(Object.keys(BIPED_ARMOR_SLOTS).length, 14);
 assert.equal(Object.keys(QUADRUPED_ARMOR_SLOTS).length, 9);
 assert.deepEqual(Object.keys(ARMOR_RIG_SLOTS).sort(), ['BipedRig', 'QuadrupedRig']);
-assert.equal(isArmorRigContract('BipedRig'), true);
-assert.equal(isArmorRigContract('QuadrupedRig'), true);
-assert.equal(isArmorRigContract('UnknownRig'), false);
-assert.equal(isArmorSlotForRig('BipedRig', 'armor_chest'), true);
-assert.equal(isArmorSlotForRig('BipedRig', 'armor_saddle'), false);
-assert.equal(isArmorSlotForRig('QuadrupedRig', 'armor_saddle'), true);
-assert.equal(isArmorSlotForRig('QuadrupedRig', 'armor_hand_l'), false);
+assert.ok('armor_chest' in BIPED_ARMOR_SLOTS);
+assert.ok(!('armor_saddle' in BIPED_ARMOR_SLOTS));
+assert.ok('armor_saddle' in QUADRUPED_ARMOR_SLOTS);
+assert.ok(!('armor_hand_l' in QUADRUPED_ARMOR_SLOTS));
 assert.equal(getStdSchema(ARMOR_PIECE_META_SCHEMA_ID), STD_ARMOR_PIECE_META_SCHEMA);
 
 const SURFACE_DEF = `
@@ -175,6 +173,7 @@ assertArmorParity('QuadrupedRig', quadSockets, QUADRUPED_ARMOR_SLOTS);
 const standalonePiece = (rig: string, slot: string, clearance: string, extra = '') => `ashfox 1
 model piece {
   import "std/model/armor/slots" as armor_slots;
+  ${hostImport(rig)}
   ${SURFACE_DEF}
   component Shell {
     requires rig skeleton: armor_slots.ArmorPieceRig;
@@ -404,7 +403,7 @@ module ${name} {
 }`,
 });
 
-const first = guardModule('first', 'armor_chest');
+const first = guardModule('first', 'lapel');
 const second = guardModule('second', 'armor_head');
 for (const guards of [[first, second], [second, first], [first]]) {
   const imports = guards
@@ -416,12 +415,12 @@ for (const guards of [[first, second], [second, first], [first]]) {
       return `export skeleton Ref_${id} implements ${id}.Guard { bind root { parent_origin = (0u, 0u, 0u); } }`;
     })
     .join('\n');
-  const host = equippedHost('biped', 'armor_chest')
+  const host = equippedHost('biped', 'lapel')
     .replace(rigPortrait('r.BipedRig'), '')
     .replace('std/model/rig/biped', './first.ashfox')
     .replaceAll('BipedRig', 'Guard')
     .replace('BipedSkeleton', 'GuardSkeleton');
-  const plate = armorModule('Guard', 'armor_chest').replace(
+  const plate = armorModule('Guard', 'lapel').replace(
     'export surface',
     imports + refs + 'export surface',
   );
@@ -441,7 +440,7 @@ for (const guards of [[first, second], [second, first], [first]]) {
   const rejected = equip(badHost);
   assert.deepEqual(diagCodes(rejected), ['armor.unsupported-slot']);
 
-  const source = standalonePiece('Guard', 'armor_chest', '0.25')
+  const source = standalonePiece('Guard', 'lapel', '0.25')
     .replace(SURFACE_DEF, 'import "./skin.ashfox" as s;')
     .replace('skin: PieceSurface', 'skin: s.PieceSurface')
     .replace('skin = plate_skin', 'skin = s.plate_skin');
@@ -483,6 +482,7 @@ const hooksInvalid = validateHooksUnit(
     }`,
     'armor_piece.ashfox',
   ).unit,
+  { armorSlots: new Map([['BipedRig', new Set(bipedSockets.keys())]]) },
 );
 assert.equal(hooksInvalid.ok, false);
 assert.ok(hooksInvalid.diagnostics.some((d) => d.code === 'armor.unsupported-slot'));

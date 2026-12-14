@@ -4,10 +4,10 @@ import "std/model/face/expressions" as lids;
 import "./finishes/gliding_ray.ashfox" as inks;
 export rig contract HeroRig{
  joint root{parent=none;role=root;channels=rotation;}
- joint port{parent=root;role=wing;channels=rotation;}
- joint port_tip{parent=port;role=wing;channels=rotation;}
- joint starboard{parent=root;role=wing;channels=rotation;}
- joint starboard_tip{parent=starboard;role=wing;channels=rotation;}
+ joint port{parent=root;role=wing;limb=wing;side=left;channels=rotation;}
+ joint port_tip{parent=port;role=wing;limb=wing;side=left;channels=rotation;}
+ joint starboard{parent=root;role=wing;limb=wing;side=right;channels=rotation;}
+ joint starboard_tip{parent=starboard;role=wing;limb=wing;side=right;channels=rotation;}
  joint tail{parent=root;role=tail;channels=rotation;}
  joint whip{parent=tail;role=tail;channels=rotation;}
 }
@@ -116,6 +116,7 @@ export motion glide for HeroRig {
  }
 }
 export motion idle for HeroRig {
+ purpose=rest;
  duration=3s;fps=24;loop=loop;
  expression gaze {
    at 2.04s..2.1s = shut via (lowered, half, slit) close lids.SoftLids.close reopen lids.SoftLids.reopen stagger 0.018s;

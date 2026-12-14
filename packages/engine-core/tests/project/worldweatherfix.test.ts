@@ -16,7 +16,7 @@ import {
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
-import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
+import { environment } from '../../src/compiler/world/weather';
 
 const BASE_PRESET: WorldAmbientPreset = {
   spawnRate: 20,
@@ -95,7 +95,7 @@ const makeBaseManifest = (overrides?: Record<string, unknown>): AshfoxWorldManif
     worldState: {
       defaultStage: 'noon',
       timeStages: [NOON_STAGE],
-      weatherPresets: Object.values(WORLD_WEATHER_PRESETS),
+      weatherPresets: Object.values(environment.profiles),
       nightLights: [],
     },
     chunks: [
@@ -286,7 +286,7 @@ const testExplicitZeroAndLegacyOmitted = async (): Promise<void> => {
       defaultStage: 'noon',
       timeStages: [NOON_STAGE],
       weatherPresets: [
-        WORLD_WEATHER_PRESETS.clear,
+        environment.profiles.clear,
         {
           preset: 'dry_rain',
           climates: ['temperate'],
@@ -405,7 +405,7 @@ const testLegacyV2ManifestAndSharedBudget = async (): Promise<void> => {
     worldState: {
       defaultStage: 'noon',
       timeStages: [NOON_STAGE],
-      weatherPresets: Object.values(WORLD_WEATHER_PRESETS),
+      weatherPresets: Object.values(environment.profiles),
       nightLights: [],
       life: {
         ambientPresets: TEST_PRESETS,

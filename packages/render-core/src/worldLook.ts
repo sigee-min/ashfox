@@ -5,7 +5,7 @@ import {
   type WetShelterPartition,
   type ShelterColumnGrid,
 } from '../../library/sdk/spec/wetness';
-import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
+import { environment } from '@ashfox/engine-core/exports/worldSdk';
 import type {
   AshfoxWorldChunkMeta,
   AshfoxWorldStateMeta,
@@ -32,7 +32,7 @@ export class ObservationStage {
     life: ReturnType<typeof createWorldLifeController>,
     camera: THREE.PerspectiveCamera,
   ): { readonly stageName: string; readonly windSpeed: number } {
-    const weather = WORLD_WEATHER_PRESETS[look.weather];
+    const weather = environment.profiles[look.weather];
     const targetStage = requestedStage ?? state?.defaultStage;
     const stage = state?.timeStages.find((entry) => entry.stage === targetStage);
     if (stage && (requestedStage !== undefined || weather.fogMultiplier !== 1)) {

@@ -2,6 +2,7 @@ ashfox 1
 module locomotion{
 import "std/model/rig/biped" as biped;
 export motion biped_idle for biped.BipedRig{
+purpose=aim_rest;
 duration=2.4s;
 fps=24;
 loop=loop;
@@ -84,6 +85,7 @@ track right_arm.rotation{key 0s=(48deg,-8deg,18deg)catmullrom;key 0.14s=(-6deg,-
 track right_forearm.rotation{key 0s=(64deg,0,0)catmullrom;key 0.14s=(58deg,0,0)catmullrom;key 0.28s=(52deg,0,0)catmullrom;key 0.42s=(60deg,0,0)catmullrom;key 0.56s=(64deg,0,0)catmullrom;}
 }
 export motion biped_crouch_idle for biped.BipedRig{
+purpose=aim_rest;
 duration=2.0s;
 fps=24;
 loop=loop;

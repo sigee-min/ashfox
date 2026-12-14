@@ -1,4 +1,8 @@
 import {
+  hostImport,
+  ARMOR_RIG_SLOTS,
+} from '../../../../../packages/engine-core/tests/support/armor';
+import {
   smallFace,
   smallHead,
   eyePalette,
@@ -6,7 +10,6 @@ import {
 import { prepare, sealObservation } from '../../../src/observe/prepare';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ARMOR_RIG_SLOTS } from '@ashfox/engine-core';
 
 export const makeArmorPieceSrc = (
   name: string,
@@ -17,6 +20,7 @@ export const makeArmorPieceSrc = (
 ) => `ashfox 1
 model ${name} {
   import "std/model/armor/slots" as armor_slots;
+  ${hostImport(rigName)}
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;
   surface contract S { chart plate box { coverage = opaque; } material = opaque; }

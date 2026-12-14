@@ -1,3 +1,12 @@
+import {
+  SOCKET_ROLES,
+  JOINT_ROLES,
+  LIMBS,
+  SIDES,
+  LOCOMOTION,
+  LIMB_PAIRS,
+} from '../../../model/joint';
+import { MOTION_PURPOSES } from '../../../../../library/sdk/language/motion';
 import { TRANSFORM_CHANNELS } from '../../../model/motion';
 import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
 import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
@@ -129,7 +138,12 @@ export const modelSchemas = deepFreeze({
   frame: rig('frame', expressions('origin', 'x', 'y', 'z')),
   joint: rig('joint', {
     parent: ref(),
-    role: tag,
+    role: choices(JOINT_ROLES),
+    limb: choices(LIMBS),
+    side: choices(SIDES),
+    pair: choices(LIMB_PAIRS),
+    locomotion: choices(LOCOMOTION),
+    attachment: tag,
     mirror: ref(),
     channels: field(
       { kind: 'list', of: channels.type, maxItems: Number.MAX_SAFE_INTEGER },
@@ -140,7 +154,11 @@ export const modelSchemas = deepFreeze({
   }),
   limits: rig('limits', expressions('pitch', 'yaw', 'roll')),
   socket: rig('socket', { joint: ref('missing-socket-joint'), capacity }),
-  anchor: rig('anchor', { joint: ref('missing-anchor-joint'), offset: expressionField }),
+  anchor: rig('anchor', {
+    role: choices(['seat']),
+    joint: ref('missing-anchor-joint'),
+    offset: expressionField,
+  }),
   ik_limb: rig('ik_limb', {
     chain: expressionField,
     end_effector: ref(),
@@ -149,7 +167,7 @@ export const modelSchemas = deepFreeze({
     mirror: ref(),
   }),
   bind: rig('bind', { parent_origin: expressionField }),
-  socketContract: rig('socket contract', { handedness }),
+  socketContract: rig('socket contract', { handedness, role: choices(SOCKET_ROLES) }),
   rig: rig('rig contract', { handedness }),
   chartAbi: surface('surface chart', {
     width: expressionField,
@@ -192,6 +210,7 @@ export const modelSchemas = deepFreeze({
   stamp: surface('stamp use', expressions(...STAMP_USE_KEYS)),
   motion: motion('motion', {
     ...expressions('duration', 'fps', 'rest_relative'),
+    purpose: choices(MOTION_PURPOSES),
     loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
   }),
   layer: motion('layer', { mode, ...expressions('mask', 'weight', 'mirror') }),

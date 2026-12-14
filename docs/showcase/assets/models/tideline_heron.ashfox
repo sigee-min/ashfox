@@ -24,27 +24,27 @@ model tideline_heron {
      rect pupil{x=1px;y=1px;width=3px;height=2px;fill=ink;}
      rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
     }
-    chart shank:natural_trim{}
-    chart heel:natural_shade{}
-    chart toe:natural_trim{}
-    chart breast:natural_light{}
-    chart mantle:natural_coat{}
-    chart tailfan:natural_ink{}
-    chart fold:natural_shade{}
-    chart quill:natural_coat{}
-    chart rise:natural_light{}
-    chart bend:natural_coat{}
-    chart throat:natural_light{}
-    chart skull:natural_light{}
-    chart crown:natural_ink{}
-    chart crest:natural_shade{}
-    chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
-    chart lowered flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
-    chart half flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
-    chart slit flat { fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
-    chart shut flat { fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
-    chart beak:natural_trim{}
-    chart point:natural_signal{}
+    chart shank:natural_trim{paint_key=hero_paint_bf4650437ee2__shank;}
+    chart heel:natural_shade{paint_key=hero_paint_bf4650437ee2__heel;}
+    chart toe:natural_trim{paint_key=hero_paint_bf4650437ee2__toe;}
+    chart breast:natural_light{paint_key=hero_paint_bf4650437ee2__breast;}
+    chart mantle:natural_coat{paint_key=hero_paint_bf4650437ee2__mantle;}
+    chart tailfan:natural_ink{paint_key=hero_paint_bf4650437ee2__tailfan;}
+    chart fold:natural_shade{paint_key=hero_paint_bf4650437ee2__fold;}
+    chart quill:natural_coat{paint_key=hero_paint_bf4650437ee2__quill;}
+    chart rise:natural_light{paint_key=hero_paint_bf4650437ee2__rise;}
+    chart bend:natural_coat{paint_key=hero_paint_bf4650437ee2__bend;}
+    chart throat:natural_light{paint_key=hero_paint_bf4650437ee2__throat;}
+    chart skull:natural_light{paint_key=hero_paint_bf4650437ee2__skull;}
+    chart crown:natural_ink{paint_key=hero_paint_bf4650437ee2__crown;}
+    chart crest:natural_shade{paint_key=hero_paint_bf4650437ee2__crest;}
+    chart gaze flat{paint_key=hero_paint_bf4650437ee2__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+    chart lowered flat {paint_key=hero_paint_bf4650437ee2__lowered; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp row { at = (1px, 0px); protect = true; } }
+    chart half flat {paint_key=hero_paint_bf4650437ee2__half; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } }
+    chart slit flat {paint_key=hero_paint_bf4650437ee2__slit; fill = ink; stamp glance { at = (0px, 0px); protect = true; } stamp half { at = (1px, 0px); protect = true; } stamp row { at = (1px, 3px); protect = true; } }
+    chart shut flat {paint_key=hero_paint_bf4650437ee2__shut; fill = ink; stamp contact { at = (1px, 0px); protect = true; } }
+    chart beak:natural_trim{paint_key=hero_paint_bf4650437ee2__beak;}
+    chart point:natural_signal{paint_key=hero_paint_bf4650437ee2__point;}
     tone painterly;
     grain soft{seed=43;}
    }
@@ -52,7 +52,7 @@ model tideline_heron {
   export rig contract HeroRig {
     joint root { parent = none; role = root; channels = rotation; }
     joint fan { parent = root; role = tail; channels = rotation; }
-    joint wings { parent = root; role = body; channels = rotation; }
+    joint wings { parent = root; role=chest; channels = rotation; }
     joint neck { parent = root; role = neck; channels = rotation; }
     joint head { parent = neck; role = head; channels = rotation; }
     joint bill { parent = head; role = head; channels = rotation; }
@@ -152,6 +152,7 @@ model tideline_heron {
   }
 
   export motion idle for HeroRig {
+    purpose = rest;
     duration = 3s; fps = 24; loop = loop;
     expression gaze {
       at 1.28s..1.315s = shut via (lowered, half, slit) close lids.QuickLids.close reopen lids.QuickLids.reopen stagger 0.009s;

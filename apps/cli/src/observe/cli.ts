@@ -8,6 +8,7 @@ import { assertObservationActive } from './cancellation';
 import { ChromeRenderer } from './chrome';
 import type { Media, ObservationCheckResult, SourceInput } from './contract';
 import { mergeEquipmentSpecs, resolveRenderEquipment } from './equipment';
+import { validateStudioPresets } from './studioLook';
 import { renderMedia } from './operations';
 import { sealObservation } from './prepare';
 import { readInput } from './read';
@@ -279,7 +280,9 @@ const writeMedia = async (media: Media, output: string | undefined, signal: Abor
 const parseRenderArgs = (args: readonly string[]) => {
   const { look, quality, cameraPreset, cameraSet, ...parsed } = parseArgs(args, 'render');
   try {
-    return { ...parsed, controls: readRenderControls({ look, quality, cameraPreset, cameraSet }) };
+    const controls = readRenderControls({ look, quality, cameraPreset, cameraSet });
+    validateStudioPresets(controls.look, controls.cameraOverrides?.preset);
+    return { ...parsed, controls };
   } catch (error) {
     throw new BuildFailure(
       'observe.arguments',

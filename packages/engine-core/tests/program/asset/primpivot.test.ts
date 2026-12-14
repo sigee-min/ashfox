@@ -46,7 +46,7 @@ model main {
       channels = rotation; mirror = none;
     }
     joint hand {
-      parent = root; role = weapon;
+      parent = root; role=prop;attachment=held;
       frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
       channels = rotation; mirror = none;
     }

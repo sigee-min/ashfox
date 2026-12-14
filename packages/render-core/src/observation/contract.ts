@@ -1,4 +1,4 @@
-import { LOOK_PRESET_IDS, type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
+import { type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import {
   readCameraOverrides,
   unknownCameraField,
@@ -8,7 +8,7 @@ import {
 import type { DeclaredPreviewSpec } from '@ashfox/engine-core';
 import {
   LOOK_QUALITY_TIERS,
-  WORLD_WEATHER_PRESETS,
+  environment,
   type WorldTimeStage,
 } from '@ashfox/engine-core/exports/worldSdk';
 
@@ -90,7 +90,7 @@ export const readRenderControls = (input: {
 };
 
 const isLookPreset = (value: string): value is NonNullable<ViewOptions['look']> =>
-  LOOK_PRESET_IDS.some((id) => id === value);
+  /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?$/u.test(value);
 
 const isQualityTier = (value: string): value is keyof typeof LOOK_QUALITY_TIERS =>
   Object.hasOwn(LOOK_QUALITY_TIERS, value);
@@ -124,7 +124,7 @@ type WorldLookInput = Pick<ViewOptions, keyof WorldObservationLook>;
 export const validateWorldObservationLook = (v: WorldLookInput): void => {
   if (v.quality !== undefined && !isQualityTier(v.quality))
     throw new Error(`world preview does not support quality = "${v.quality}"`);
-  if (v.weather !== undefined && !Object.hasOwn(WORLD_WEATHER_PRESETS, v.weather))
+  if (v.weather !== undefined && !Object.hasOwn(environment.profiles, v.weather))
     throw new Error(`world preview does not support weather = "${v.weather}"`);
   if (!isUnitFraction(v.wetness) || !isUnitFraction(v.rain))
     throw new Error('world preview wetness and rain must be in [0, 1]');
@@ -133,7 +133,7 @@ export const validateWorldObservationLook = (v: WorldLookInput): void => {
 export const resolveWorldObservationLook = (v: WorldLookInput): WorldObservationLook => {
   validateWorldObservationLook(v);
   const weather = v.weather ?? 'clear';
-  const rain = v.rain ?? (weather === 'rain' ? WORLD_WEATHER_PRESETS.rain.precipIntensity : 0);
+  const rain = v.rain ?? environment.profiles[weather].wetness;
   const wetness = v.wetness ?? rain;
   return { quality: v.quality ?? RENDER_QUALITY, weather, wetness, rain };
 };

@@ -163,6 +163,8 @@ const BODY_ATTRS: Readonly<
     }
     requireUnit(v, s, 'normal', ['plain']);
     b.normal = toVec3(v, s, 'normal').vec;
+    if (Math.hypot(...b.normal) === 0)
+      fail(s, 'hooks.syntax', 'Anchor normal must supply a nonzero axis.');
   },
   rotate: (s, b, v) => {
     requireUnit(v, s, 'rotate', ['plain', 'degree']);

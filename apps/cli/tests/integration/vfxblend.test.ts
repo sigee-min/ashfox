@@ -1,9 +1,9 @@
+import { stdVfxPalette } from '../../../../packages/engine-core/tests/support/vfxpalette';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
   compileVfxRecipe,
   emitVfxGlb,
-  VFX_PALETTES,
   VFX_RUNTIME_BLEND,
   vfxParticleLifeAt,
   type VfxBlendMode,
@@ -27,7 +27,7 @@ const base: VfxRecipe = {
   durationSeconds: 0.65,
   fps: 30,
   loop: 'once',
-  palette: VFX_PALETTES.EmberSolar,
+  palette: stdVfxPalette('EmberSolar'),
   elements: [
     {
       id: 'main_slash',
@@ -120,7 +120,7 @@ const runChecks = async () => {
     durationSeconds: 1.2,
     fps: 24,
     loop: 'loop',
-    palette: VFX_PALETTES.HearthGold,
+    palette: stdVfxPalette('HearthGold'),
     elements: [],
     emitters: [
       {

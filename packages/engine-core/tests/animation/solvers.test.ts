@@ -176,7 +176,8 @@ const testRig: RigSpec = {
     {
       id: 'pelvis',
       parentId: null,
-      role: 'pelvis',
+      role: 'hips',
+      side: 'none',
       channels: ['position', 'rotation', 'scale'],
       restPosition: [0, 8, 0],
       restRotation: IDENTITY_QUAT,
@@ -185,7 +186,7 @@ const testRig: RigSpec = {
     {
       id: 'torso',
       parentId: 'pelvis',
-      role: 'body',
+      role: 'chest',
       channels: ['rotation'],
       restPosition: [0, 5, 0],
       restRotation: IDENTITY_QUAT,
@@ -203,7 +204,9 @@ const testRig: RigSpec = {
     {
       id: 'shoulder_l',
       parentId: 'torso',
-      role: 'arm',
+      role: 'upper_limb',
+      limb: 'arm',
+      side: 'left',
       channels: ['rotation'],
       restPosition: [-4, 4, 0],
       restRotation: IDENTITY_QUAT,
@@ -212,7 +215,9 @@ const testRig: RigSpec = {
     {
       id: 'shoulder_r',
       parentId: 'torso',
-      role: 'arm',
+      role: 'upper_limb',
+      limb: 'arm',
+      side: 'right',
       channels: ['rotation'],
       restPosition: [4, 4, 0],
       restRotation: IDENTITY_QUAT,
@@ -222,7 +227,8 @@ const testRig: RigSpec = {
     {
       id: 'weapon',
       parentId: 'shoulder_r',
-      role: 'weapon',
+      role: 'prop',
+      attachment: 'held',
       channels: ['rotation', 'scale'],
       restPosition: [0, -5, 0],
       restRotation: IDENTITY_QUAT,
@@ -305,6 +311,19 @@ const shoulderRRot = bakedA.channels.find(
 assert.ok((shoulderRRot?.keys.length ?? 0) >= 3, 'mirror synthesis must populate shoulder_r');
 
 // 6. All 7 GaitKinds compile cleanly with footstep cues
+const gaitRig = {
+  joints: {
+    pelvis: 'pelvis',
+    torso: 'torso',
+    thigh_l: 'thigh_l',
+    thigh_r: 'thigh_r',
+    shin_l: 'shin_l',
+    shin_r: 'shin_r',
+    arm_l: 'shoulder_l',
+    arm_r: 'shoulder_r',
+  },
+  feet: { foot_l: 'left_leg', foot_r: 'right_leg' },
+};
 for (const kind of [
   'biped_walk',
   'biped_run',
@@ -314,7 +333,7 @@ for (const kind of [
   'avian_glide',
   'hop',
 ] as const) {
-  const g = compileGait({ kind }, 0.8, 30);
+  const g = compileGait({ ...gaitRig, kind }, 0.8, 30);
   assert.ok(g.tracks.length >= 6);
   if (kind !== 'avian_glide') assert.ok(g.cues.length >= 1, `${kind} must emit footstep cues`);
 }
@@ -331,7 +350,9 @@ const ikClip = bakeClip({
       {
         id: 'thigh',
         parentId: null,
-        role: 'leg',
+        role: 'upper_limb',
+        limb: 'leg',
+        side: 'none',
         channels: ['rotation'],
         restPosition: [0, 7, 0],
         restRotation: IDENTITY_QUAT,
@@ -340,7 +361,9 @@ const ikClip = bakeClip({
       {
         id: 'shin',
         parentId: 'thigh',
-        role: 'leg',
+        role: 'lower_limb',
+        limb: 'leg',
+        side: 'none',
         channels: ['rotation'],
         restPosition: [0, -4, 0],
         restRotation: IDENTITY_QUAT,
@@ -349,7 +372,9 @@ const ikClip = bakeClip({
       {
         id: 'foot',
         parentId: 'shin',
-        role: 'leg',
+        role: 'end_limb',
+        limb: 'leg',
+        side: 'none',
         channels: ['rotation'],
         restPosition: [0, -4, 0],
         restRotation: IDENTITY_QUAT,
@@ -398,7 +423,7 @@ const restSecondaryClip = bakeClip({
       {
         id: 'anchor',
         parentId: null,
-        role: 'body',
+        role: 'chest',
         channels: ['rotation'],
         restPosition: [0, 0, 0],
         restRotation: IDENTITY_QUAT,
@@ -459,7 +484,7 @@ const at04 = (ch: typeof syncL) =>
   ch.keys.find((k) => Math.abs(k.time - 0.4) < 0.02)!.value as Quat;
 assert.ok(quatAngleDeg(at04(syncR), mirrorQuatAcrossX(at04(syncL))) < 1e-2);
 
-const runGait = compileGait({ kind: 'biped_run' }, 0.8, 30);
+const runGait = compileGait({ ...gaitRig, kind: 'biped_run' }, 0.8, 30);
 for (const jid of ['torso', 'pelvis']) {
   assert.ok(
     runGait.tracks

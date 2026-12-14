@@ -8,7 +8,6 @@
 import {
   AMBIENCE_ACOUSTIC_SPACES,
   AMBIENCE_EMITTER_SHAPES,
-  AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
   ambienceWeatherRegion,
 } from './ambience.ts';
@@ -27,7 +26,7 @@ const WORLD_AMBIENCE_WIRE = {
 } as const satisfies WireTable;
 
 const WORLD_AMBIENCE_EMITTER_WIRE = {
-  preset: wireRequired('enum', AMBIENCE_PRESET_IDS),
+  preset: wireRequired('text'),
   shape: wireRequired('enum', AMBIENCE_EMITTER_SHAPES),
   position: wireOptional('vec3'),
   min: wireOptional('vec3'),
@@ -49,7 +48,7 @@ const WORLD_AMBIENCE_ENCLOSURE_WIRE = {
 } as const satisfies WireTable;
 
 const WORLD_AMBIENCE_BED_WIRE = {
-  preset: wireRequired('enum', AMBIENCE_PRESET_IDS),
+  preset: wireRequired('text'),
   region: wireRequired('text'),
   min: wireRequired('vec3'),
   max: wireRequired('vec3'),
@@ -74,10 +73,6 @@ const WORLD_AMBIENCE_LAYER_WIRE = {
   intervalS: wireOptional('list'),
 } as const satisfies WireTable;
 
-const WORLD_AMBIENCE_PRESETS_WIRE = Object.fromEntries(
-  AMBIENCE_PRESET_IDS.map((id) => [id, wireOptional('record')]),
-) satisfies WireTable;
-
 const WORLD_AMBIENCE_REVERB_WIRE = Object.fromEntries(
   AMBIENCE_REVERB_SPACES.map((space) => [space, wireOptional('text')]),
 ) satisfies WireTable;
@@ -90,7 +85,6 @@ export const WORLD_AMBIENCE_WIRES = {
   AmbienceBed: WORLD_AMBIENCE_BED_WIRE,
   AmbiencePreset: WORLD_AMBIENCE_PRESET_WIRE,
   AmbienceLayer: WORLD_AMBIENCE_LAYER_WIRE,
-  AmbiencePresets: WORLD_AMBIENCE_PRESETS_WIRE,
   AmbienceReverb: WORLD_AMBIENCE_REVERB_WIRE,
 } as const;
 
@@ -203,8 +197,9 @@ const checkAmbienceLayer = (raw: unknown, label: string): void => {
 };
 
 const checkAmbiencePresets = (raw: unknown, usedPresets: ReadonlySet<string>): void => {
-  const presets = checkWireRecord(raw, WORLD_AMBIENCE_PRESETS_WIRE, 'ambience.presets', true);
+  const presets = raw as Record<string, unknown>;
   for (const key of Object.keys(presets)) {
+    if (!usedPresets.has(key)) failWorldWire('ambience.presets unknown field ' + key);
     const preset = checkWireRecord(
       presets[key],
       WORLD_AMBIENCE_PRESET_WIRE,
@@ -216,7 +211,8 @@ const checkAmbiencePresets = (raw: unknown, usedPresets: ReadonlySet<string>): v
     layers.forEach((layer, i) => checkAmbienceLayer(layer, `ambience.presets.${key}.layers[${i}]`));
   }
   for (const id of usedPresets) {
-    if (!(id in presets)) failWorldWire(`ambience.presets is missing used preset "${id}"`);
+    if (!Object.hasOwn(presets, id))
+      failWorldWire(`ambience.presets is missing used preset "${id}"`);
   }
 };
 

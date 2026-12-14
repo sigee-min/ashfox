@@ -1,3 +1,4 @@
+import { waterPresets } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,6 @@ import {
   EQUIP_ALIGNMENT_ANCHORS,
   OFFHAND_IK_CHAINS,
   OFFHAND_IK_GRIP_ANCHOR,
-  WATER_PRESET_IDS,
   WETNESS_TUNING,
   WETNESS_UNIFORMS,
   WORLD_ATMO_TUNING as SPEC_ATMO,
@@ -32,7 +32,7 @@ assert.ok(Object.isFrozen(SPEC_WATER.underwaterExtinction));
 // 2. Std water optical presets obey linear Beer-Lambert and Fresnel invariants.
 const waterLib = testWorldWater('sdkspec.ashfox');
 const presets = Object.values(waterLib.presets);
-assert.deepEqual(Object.keys(waterLib.presets).sort(), [...WATER_PRESET_IDS].sort());
+assert.deepEqual(Object.keys(waterLib.presets).sort(), [...waterPresets].sort());
 const transmit = (sigma: number, depth: number): number => Math.exp(-sigma * depth);
 const meanSigma = (id: keyof typeof waterLib.presets): number =>
   waterLib.presets[id].extinctionPerMeter.reduce((sum, s) => sum + s, 0) / 3;

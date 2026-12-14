@@ -4,42 +4,15 @@ import type { AuditObb } from './primObb';
 
 const MAX_PAW_GROUND_Y = 0.6;
 
-interface LegChainIds {
-  readonly label: string;
-  readonly proximalRe: RegExp;
-  readonly distalRe: RegExp;
-  readonly footRe: RegExp;
-}
-
-const HIND_CHAINS: readonly LegChainIds[] = [
-  {
-    label: 'back_left',
-    proximalRe: /(?:^|\/)(?:back_left_thigh|bl_thigh)$/i,
-    distalRe: /(?:^|\/)(?:back_left_hock|bl_hock)$/i,
-    footRe: /(?:^|\/)(?:back_left_paw|bl_paw)$/i,
-  },
-  {
-    label: 'back_right',
-    proximalRe: /(?:^|\/)(?:back_right_thigh|br_thigh)$/i,
-    distalRe: /(?:^|\/)(?:back_right_hock|br_hock)$/i,
-    footRe: /(?:^|\/)(?:back_right_paw|br_paw)$/i,
-  },
-];
-
-const FORE_CHAINS: readonly LegChainIds[] = [
-  {
-    label: 'front_left',
-    proximalRe: /(?:^|\/)(?:front_left_upper|fl_upper)$/i,
-    distalRe: /(?:^|\/)(?:front_left_lower|fl_lower)$/i,
-    footRe: /(?:^|\/)(?:front_left_paw|fl_paw)$/i,
-  },
-  {
-    label: 'front_right',
-    proximalRe: /(?:^|\/)(?:front_right_upper|fr_upper)$/i,
-    distalRe: /(?:^|\/)(?:front_right_lower|fr_lower)$/i,
-    footRe: /(?:^|\/)(?:front_right_paw|fr_paw)$/i,
-  },
-];
+const legChains = (pair: 'front' | 'back') =>
+  (['left', 'right'] as const).map((side) => ({ label: pair + '_' + side, side, pair }));
+type LegChainIds = ReturnType<typeof legChains>[number];
+const HIND_CHAINS = legChains('back');
+const FORE_CHAINS = legChains('front');
+const segment = (bones: readonly BoneNode[], chain: LegChainIds, role: BoneNode['role']) =>
+  bones.find(
+    (b) => b.limb === 'leg' && b.side === chain.side && b.pair === chain.pair && b.role === role,
+  );
 
 const obbMinY = (o: AuditObb): number =>
   o.center[1] -
@@ -47,10 +20,11 @@ const obbMinY = (o: AuditObb): number =>
 
 const findBoneSolids = (
   bones: readonly BoneNode[],
-  pattern: RegExp,
+  chain: LegChainIds,
+  role: BoneNode['role'],
   solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
 ): readonly AuditObb[] => {
-  const match = bones.find((b) => pattern.test(b.id));
+  const match = segment(bones, chain, role);
   return match ? (solidsByBone.get(match.id) ?? []) : [];
 };
 
@@ -59,9 +33,9 @@ const checkHindChain = (
   bones: readonly BoneNode[],
   solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
 ): string | null => {
-  const thigh = findBoneSolids(bones, chain.proximalRe, solidsByBone);
-  const hock = findBoneSolids(bones, chain.distalRe, solidsByBone);
-  const paw = findBoneSolids(bones, chain.footRe, solidsByBone);
+  const thigh = findBoneSolids(bones, chain, 'upper_limb', solidsByBone);
+  const hock = findBoneSolids(bones, chain, 'lower_limb', solidsByBone);
+  const paw = findBoneSolids(bones, chain, 'end_limb', solidsByBone);
   if (thigh.length === 0 || hock.length === 0 || paw.length === 0) {
     return `Quadruped ${chain.label} hind leg must define sculpted thigh, hock, and paw segments.`;
   }
@@ -82,9 +56,9 @@ const checkForeChain = (
   bones: readonly BoneNode[],
   solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
 ): string | null => {
-  const upper = findBoneSolids(bones, chain.proximalRe, solidsByBone);
-  const lower = findBoneSolids(bones, chain.distalRe, solidsByBone);
-  const paw = findBoneSolids(bones, chain.footRe, solidsByBone);
+  const upper = findBoneSolids(bones, chain, 'upper_limb', solidsByBone);
+  const lower = findBoneSolids(bones, chain, 'lower_limb', solidsByBone);
+  const paw = findBoneSolids(bones, chain, 'end_limb', solidsByBone);
   if (upper.length === 0 || lower.length === 0 || paw.length === 0) {
     return `Quadruped ${chain.label} foreleg must define upper, lower, and grounded paw segments.`;
   }
@@ -101,7 +75,7 @@ export const findQuadrupedLegIssue = (
   solidsByBone: ReadonlyMap<string, readonly AuditObb[]>,
 ): string | null => {
   const bones = Object.values(model.scene.nodes).filter((n): n is BoneNode => n.kind === 'bone');
-  const hasQuadHind = HIND_CHAINS.every((c) => bones.some((b) => c.proximalRe.test(b.id)));
+  const hasQuadHind = HIND_CHAINS.every((c) => segment(bones, c, 'upper_limb'));
   if (!hasQuadHind) return null;
   for (const chain of HIND_CHAINS) {
     const issue = checkHindChain(chain, bones, solidsByBone);

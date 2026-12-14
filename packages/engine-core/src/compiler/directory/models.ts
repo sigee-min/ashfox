@@ -1,14 +1,14 @@
+import { isArmorPieceMetaSchema } from '../../hooks/armor/contract';
 import { entryKey } from './checks';
 import type { AssetProfile } from '../assets/contract';
 import { assetProfileId, buildAssetProfile, FootprintBudget } from '../assets/assetProfile';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
-import type { CameraResolver } from '../camera/resolve';
-import { type DirectoryResources } from './resources';
+import { previewCamera, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createLookDesignReader } from '../look/design';
-import { resolveLook } from '../look/resolve';
+import { resolveLook, createPresetLookResolver } from '../look/resolve';
 import type { DirectoryFile, DirectoryWorkspace } from '../../project/directory/contract';
 import {
   validateAssetDeclarations,
@@ -164,18 +164,16 @@ const mergeModelHooks = (
   };
 };
 
-const attachWeaponMetaTelemetry = (
+const attachEquipment = (
   telemetry: AssetAuthoringTelemetry | undefined,
   hooks: HooksDocument | undefined,
 ): AssetAuthoringTelemetry | undefined => {
-  if (telemetry === undefined) return undefined;
-  const meta = hooks?.meta.find(
-    (m) => m.schema === 'WeaponMeta' || m.schema.endsWith('.WeaponMeta'),
-  );
-  if (!meta) return telemetry;
+  const grip = hooks?.anchors.find((a) => a.props.hand === 'main');
+  if (!telemetry || !hooks) return telemetry;
   return {
     ...telemetry,
-    weaponMeta: { kind: String(meta.props.kind ?? ''), socket: String(meta.props.socket ?? '') },
+    armor: hooks.meta.some((m) => isArmorPieceMetaSchema(m.schema)),
+    ...(grip && { grip: { origin: grip.position, normal: grip.normal } }),
   };
 };
 
@@ -190,14 +188,18 @@ const duplicateRigFrameFailure = (duplicate: string, file: string): ModelCompile
   ],
 });
 
-const modelLookReader = ({ packages }: DirectoryWorkspace) =>
-  createLookDesignReader((owner, spec) => resolveWorkspaceImport(packages, owner, spec, true));
-
-const modelInputs = (expanded: ExpandedVariantModels, workspace: AuthoredAssetWorkspace) => {
+const modelInputs = (
+  expanded: ExpandedVariantModels,
+  workspace: AuthoredAssetWorkspace,
+  cache?: DirectoryWorkspaceCache,
+) => {
   const { modelEntries, filesByPath } = expanded;
   const modelSources = new Map(modelEntries.map((e) => [entryKey(e.entry), e.path]));
   const wsFiles = new Map(workspace.files.map((f) => [f.path, f.source]));
-  const readLookDesign = modelLookReader(expanded.config);
+  const readLookDesign = createLookDesignReader(
+    (owner, spec) => resolveWorkspaceImport(expanded.config.packages, owner, spec, true),
+    cache?.recordModules,
+  );
   const readLook = (p: string) => wsFiles.get(p) ?? filesByPath.get(p)?.source;
   return { modelSources, readLookDesign, readLook };
 };
@@ -219,7 +221,7 @@ const resolvePlacement = (
   }
   const { parts, colliders } = measureModelPhysics(model, authored);
   const hooks = mergeModelHooks(model, framed.hooks, colliders);
-  const telemetry = attachWeaponMetaTelemetry(authored, hooks);
+  const telemetry = attachEquipment(authored, hooks);
   return { parts, hooks, telemetry };
 };
 
@@ -228,16 +230,17 @@ const pushModelProducts = (
   expanded: ExpandedVariantModels,
   moduleAliases: ReadonlyMap<string, string>,
   output: ModelCompileOutput,
-  cameraResolver: CameraResolver,
+  resources: DirectoryResources,
 ): ModelCompileFailure | null => {
   const { filesByPath, originPaths, damageStates } = expanded;
   const { workspace } = checkedProducts;
-  const { modelSources, readLookDesign, readLook } = modelInputs(expanded, workspace);
+  const inputs = modelInputs(expanded, workspace, resources.cache);
+  const sources = { filesByPath, packages: expanded.config.packages };
   const budget = new FootprintBudget();
   for (const result of checkedProducts.products) {
     const { entry, traits } = result;
     const key = entryKey(entry);
-    const virtualPath = modelSources.get(key)!;
+    const virtualPath = inputs.modelSources.get(key)!;
     const sourcePath = originPaths.get(key) ?? virtualPath;
     const damageState = damageStates.get(key);
     const model = damageState ? Object.freeze({ ...result.model, damageState }) : result.model;
@@ -252,10 +255,12 @@ const pushModelProducts = (
     if (placement.failure) return placement.failure;
     const { parts, hooks, telemetry } = placement;
     const geometry = { kind: 'model', parts, file: sourcePath, budget } as const;
-    const { look } = resolveLook(result.look, sourcePath, readLook, readLookDesign);
-    const views = resolveCameraViews(cameraResolver, 'model', look, result.previews, sourcePath);
+    const { look } = resolveLook(result.look, sourcePath, inputs.readLook, inputs.readLookDesign);
+    const resolver = previewCamera(resources, sources, sourcePath, result);
+    const views = resolveCameraViews(resolver, 'model', look, result.previews, sourcePath);
+    const preset = createPresetLookResolver(sourcePath, inputs.readLook);
     const declarations = attachPreviewCameras(
-      validateAssetDeclarations('model', result.outputs, result.previews, sourcePath),
+      validateAssetDeclarations('model', result.outputs, result.previews, sourcePath, preset),
       views,
     );
     output.products.push(
@@ -468,7 +473,7 @@ export const compileModels = (
   files: readonly DirectoryFile[],
   filesByPath: Files,
   output: ModelCompileOutput,
-  { cache, cameraFor }: DirectoryResources,
+  resources: DirectoryResources,
 ): ModelCompileFailure | null => {
   if (!output.modelEntries.length) {
     const orphan = files.some(
@@ -485,10 +490,10 @@ export const compileModels = (
     files,
     filesByPath,
     output,
-    cache,
+    resources.cache,
   );
   if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
   const checked = compileWorkspaceCandidate(sealed.value, {}, true);
   if (!checked.ok) return mapModelDiagnostics(checked.diagnostics);
-  return pushModelProducts(checked, expanded, moduleAliases, output, cameraFor(filesByPath));
+  return pushModelProducts(checked, expanded, moduleAliases, output, resources);
 };

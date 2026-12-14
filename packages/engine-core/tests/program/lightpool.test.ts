@@ -35,11 +35,11 @@ const coverage: [
 ] = [true, true, true, true];
 assert.ok(coverage.every(Boolean));
 assert.deepEqual(
-  weather.map((kind) => weatherRainTarget('clear', 1, kind)),
+  weather.map((kind) => weatherRainTarget({ precipKind: kind, precipIntensity: 1 })),
   [0, 1, 0],
 );
 assert.deepEqual(
-  weather.map((kind) => weatherSnowTarget('clear', 1, kind)),
+  weather.map((kind) => weatherSnowTarget({ precipKind: kind, precipIntensity: 1 })),
   [0, 0, 1],
 );
 

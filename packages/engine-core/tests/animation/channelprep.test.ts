@@ -231,8 +231,8 @@ model wolf {
   rig contract Rig {
     handedness = right;
     joint pelvis { parent = none; role = root; channels = (position, rotation, scale); }
-    joint wing_l { parent = pelvis; role = arm; channels = rotation; mirror = wing_r; }
-    joint wing_r { parent = pelvis; role = arm; channels = rotation; mirror = wing_l; }
+    joint wing_l { parent = pelvis; role=upper_limb;limb=arm;side=left; channels = rotation; mirror = wing_r; }
+    joint wing_r { parent = pelvis; role=upper_limb;limb=arm;side=right; channels = rotation; mirror = wing_l; }
   }
   skeleton Skel implements Rig {
     bind pelvis { parent_origin = (0u, 8u, 0u); }

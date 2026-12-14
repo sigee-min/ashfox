@@ -19,8 +19,7 @@ world probe {
   terrain { size = 64u; chunk_size = 64u; seed = 5; hydrology { rivers = 0; lakes = false; } }
   region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
 }`;
-const design = (value: string) =>
-  preset.replace('fog_color: color = #cfe4f7;', `fog_color: color = ${value};`);
+const design = (value: string) => preset.replace('fog_color = #cfe4f7;', `fog_color = ${value};`);
 const inline = (value: string) => world(`fog_color = ${value};`);
 const resolve = (source: string, module: string) =>
   resolveLook(parseWorldSource(source, file).look, file, (lookup) =>

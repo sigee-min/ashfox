@@ -20,12 +20,7 @@ import {
   type TextureExpressionContext,
 } from './expressions';
 import { readPalette, readRole, type PaletteRole } from './palette';
-import {
-  DEFAULT_CHART_PBR,
-  hasExplicitPbrKey,
-  readPbrProperties,
-  type ChartPbrSettings,
-} from './pbr';
+import { DEFAULT_CHART_PBR, readPbrProperties, type ChartPbrSettings } from './pbr';
 import type { TextureStamp } from './raster';
 import { prepareStamps } from './stamps';
 import { propertyIssue, type TextureReporter } from './report';
@@ -266,7 +261,6 @@ const readRequiredHeader = (
   readonly density: 1 | 2 | 4;
   readonly renderMode: 'default' | 'emissive';
   readonly defaultPbr: ChartPbrSettings;
-  readonly hasExplicitHeaderPbr: boolean;
 }> | null => {
   const top = textureProperties(payload, report);
   if (top === null) return null;
@@ -302,7 +296,6 @@ const readRequiredHeader = (
     density,
     renderMode,
     defaultPbr,
-    hasExplicitHeaderPbr: hasExplicitPbrKey(top) || materialPbr.autoMetallic === false,
   };
 };
 
@@ -313,9 +306,7 @@ const resolveMaterialPbr = (
 ): ChartPbrSettings | null => {
   if (materialProperties === undefined || materialProperties.length === 0) return DEFAULT_CHART_PBR;
   const map = new Map(materialProperties.map((prop) => [prop.name, prop]));
-  const pbr = readPbrProperties(map, DEFAULT_CHART_PBR, context, report);
-  if (pbr === null) return null;
-  return hasExplicitPbrKey(map) ? { ...pbr, autoMetallic: false } : pbr;
+  return readPbrProperties(map, DEFAULT_CHART_PBR, context, report);
 };
 
 const preparePaletteAndStamps = (
@@ -385,7 +376,6 @@ export const prepareTexture = (
     inline.palette,
     header.defaultPbr,
     report,
-    header.hasExplicitHeaderPbr,
   );
   if (layout === null || report.bad) return null;
   return Object.freeze({

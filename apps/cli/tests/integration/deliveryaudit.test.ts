@@ -208,7 +208,7 @@ const assertImplicitModelCameraIdentity = async (): Promise<void> => {
   assert.ok(!source.includes('std/core/camera/presets'));
   const cameraFile = files.find((file) => file.path === CAMERA_STD_PATH);
   assert.ok(cameraFile);
-  const editedSource = cameraFile.source.replace('fov: ratio = 42;', 'fov: ratio = 43;');
+  const editedSource = cameraFile.source.replace('fov = 42;', 'fov = 43;');
   assert.notEqual(editedSource, cameraFile.source);
   const before = await inspectCameraDelivery(configuration, files);
   const after = await inspectCameraDelivery(

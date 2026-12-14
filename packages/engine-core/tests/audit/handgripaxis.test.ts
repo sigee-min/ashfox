@@ -103,6 +103,20 @@ model main {
 assert.equal(gateResult(standaloneStaff(-1)).passed, true, '-Z standalone staff should pass');
 assert.equal(gateResult(standaloneStaff(1)).passed, false, '+Z standalone staff must fail');
 
+const viaHook = (sign: number) =>
+  standaloneStaff(-1)
+    .replace('import "std/model/rig/biped" as biped;', 'import "std/core/hook/combat" as hooks;')
+    .replace('socket grip: biped.HandGrip { joint = root; capacity = one; }', '')
+    .replace(
+      'skeleton = S;',
+      'skeleton = S; anchor opal : hooks.WeaponGripAnchor { bone = root; at = (0u,0u,0u); normal = (0,0,' +
+        sign +
+        '); }',
+    );
+assert.equal(gateResult(viaHook(1)).passed, true);
+assert.equal(gateResult(viaHook(-1)).passed, false);
+assert.throws(() => gateResult(viaHook(0)), /nonzero axis/);
+
 const rotatedGripStaff = (mode: 'modelNegZ' | 'gripNegZ') => `ashfox 1
 model main {
   import "std/model/weapon/staff" as stf;
@@ -195,6 +209,7 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
   motion staff_cast for biped.BipedRig {
+    purpose = aim;
     duration = 0.6s; fps = 24; loop = once; rest_relative = true;
     track right_arm.rotation { key 0s = (${xDeg}deg, 0deg, 0deg) smooth; key 0.6s = (${xDeg}deg, 0deg, 0deg) smooth; }
   }

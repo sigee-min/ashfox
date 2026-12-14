@@ -183,11 +183,17 @@ const buildOverlapSuggestedFix = (
     small,
     small.parentId ? restWorld.get(small.parentId) : undefined,
   );
+  // A parent transform lets the author locate the obstacle in world space,
+  // independent of its display name. Standalone OBBs only have local IDs.
+  const obstacle =
+    large.parentId && restWorld.has(large.parentId)
+      ? 'the cube centered at (' + large.center.map(round2).join(', ') + ')'
+      : `"${large.nodeId}"`;
   return {
     target: small.nodeId,
     field: 'origin',
     delta,
-    hint: `Shift "${small.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to resolve severe cube overlap with "${large.nodeId}".`,
+    hint: `Shift "${small.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to resolve severe cube overlap with ${obstacle}.`,
   };
 };
 

@@ -1,5 +1,5 @@
 import { freeze } from '../../../immutable';
-import { isArmorSlotName } from '../../../hooks/armor/contract';
+
 import type { SourceSpan } from '../../../project/source/contract';
 import type {
   AssetAssemblyDecl,
@@ -235,7 +235,11 @@ const validateConnectionSourceType = (
   sourceType: AssetSymbolId | undefined,
   targetPort: Port,
 ): boolean => {
-  if (from[0] === 'skeleton' && rig.sockets[from[1]!] === undefined && isArmorSlotName(from[1]!)) {
+  if (
+    from[0] === 'skeleton' &&
+    rig.sockets[from[1]!] === undefined &&
+    targetPort.type.socketRole === 'armor'
+  ) {
     context.issue(
       state.path,
       span,

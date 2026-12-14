@@ -55,6 +55,20 @@ const runA = searchVirtualLibraries(virtualLibs, 'medieval knight rpg', { limit:
 const runB = searchVirtualLibraries(reversedLibs, 'medieval knight rpg', { limit: 10 });
 assert.deepEqual(runA, runB);
 assert.ok(runA.length >= 3);
+const dictionary = runA.find((hit) => hit.specifier === 'std/core/index');
+assert.equal(dictionary?.score, 54);
+const beds = runA.find((hit) => hit.specifier === 'std/core/ambience/presets');
+assert.equal(beds?.score, 53);
+assert.deepEqual(beds?.matchedExports, []);
+assert.deepEqual(dictionary?.matchedKeywords, ['medieval', 'rpg']);
+assert.deepEqual(
+  dictionary?.params.find((p) => p.name === 'rpg'),
+  {
+    name: 'rpg',
+    type: 'string',
+    defaultValue: '"quest npc potion loot medieval"',
+  },
+);
 
 const tieLibs = new Map<string, string>([
   ['std/model/prop/beta', 'ashfox 1\nmodule beta { export component AlphaPart { } }'],

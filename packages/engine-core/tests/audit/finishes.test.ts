@@ -24,7 +24,7 @@ function checkPalette(texture: PreparedTexture, natural: boolean) {
     const role = texture.palette.get(name);
     if (name === 'amber' && !role) continue;
     assert.ok(role, name);
-    const hex = role.kind === 'accent' ? role.color : role.base;
+    const hex = role.kind === 'color' ? role.color : role.base;
     const s = saturation(hex);
     const label = name + ' ' + hex;
     assert.ok(s <= 0.65, label);

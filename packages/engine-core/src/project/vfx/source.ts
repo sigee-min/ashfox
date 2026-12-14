@@ -13,7 +13,6 @@ import {
   type VfxRecipe,
   type VfxTextureSpec,
 } from '../../vfx/contract';
-import { VFX_PALETTES } from '../../vfx/presets';
 import { lowerOutputsStmt, type RawDeclaredOutput } from '../directory/declarations';
 import { lowerPreviewFromBlock, type RawDeclaredPreview } from '../directory/previewDecl';
 import type {
@@ -218,6 +217,10 @@ const collectVfxPalette = (stmt: AshfoxNamedBlock, file: string, acc: CollectedV
   if (acc.palettes.has(name) || acc.paletteBlocks.has(name)) {
     failVfx(file, stmt.span, 'unique palette name', name);
   }
+  if (stmt.typedDesign?.schema === 'vfx_palette') {
+    acc.palettes.set(name, { name, ...stmt.typedDesign.value });
+    return;
+  }
   const props = collectBlockAssigns(stmt.block, file, failVfx, true);
   if (hasPathPaletteColor(props)) {
     acc.paletteBlocks.set(name, stmt);
@@ -234,8 +237,8 @@ const collectVfxParams = (stmt: AshfoxNamedBlock, file: string, acc: CollectedVf
 };
 
 const collectExportedVfxDecl = (decl: AshfoxNamedBlock, file: string, acc: CollectedVfx): void => {
-  if (decl.blockKind === 'design') return;
-  if (decl.blockKind === 'palette') {
+  if (decl.blockKind === 'design' && decl.typedDesign?.schema !== 'vfx_palette') return;
+  if (decl.blockKind === 'palette' || decl.blockKind === 'design') {
     collectVfxPalette(decl, file, acc);
     return;
   }
@@ -327,18 +330,14 @@ const resolveVfxPalette = (
   file: string,
 ): VfxPalette => {
   if (paletteRef !== null) {
-    const resolved =
-      palettes.get(paletteRef) ??
-      (Object.hasOwn(VFX_PALETTES, paletteRef)
-        ? VFX_PALETTES[paletteRef as keyof typeof VFX_PALETTES]
-        : undefined);
+    const resolved = palettes.get(paletteRef);
     if (!resolved) {
       throw new VfxInputError({
         code: 'vfx.palette',
         file,
         ...(props.get('palette') ? { span: props.get('palette')!.span } : {}),
         pointer: 'palette',
-        expected: 'declared or preset palette name',
+        expected: 'declared palette name',
         actual: paletteRef,
       });
     }

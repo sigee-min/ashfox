@@ -1,3 +1,4 @@
+import { auditModel } from '../../src/audit/model/evaluate';
 import { compileActors } from '../support/actors';
 import assert from 'node:assert/strict';
 import { bakeClip, evaluateMotionQuality, type BakedClip, type ClipSpec } from '../../src';
@@ -16,7 +17,9 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   {
     id: 'pelvis',
     parentId: null,
-    role: 'pelvis',
+    role: 'hips',
+    locomotion: 'quadruped',
+    side: 'none',
     channels: ['position', 'rotation'],
     restPosition: [0, 10, 0],
     restRotation: IDENTITY_QUAT,
@@ -25,7 +28,10 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   {
     id: 'front_left_lower',
     parentId: 'pelvis',
-    role: 'leg',
+    role: 'lower_limb',
+    limb: 'leg',
+    side: 'left',
+    pair: 'front',
     channels: ['rotation'],
     restPosition: [-2, -5, -4],
     restRotation: IDENTITY_QUAT,
@@ -35,7 +41,10 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   {
     id: 'front_right_lower',
     parentId: 'pelvis',
-    role: 'leg',
+    role: 'lower_limb',
+    limb: 'leg',
+    side: 'right',
+    pair: 'front',
     channels: ['rotation'],
     restPosition: [2, -5, -4],
     restRotation: IDENTITY_QUAT,
@@ -45,7 +54,10 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   {
     id: 'back_left_hock',
     parentId: 'pelvis',
-    role: 'leg',
+    role: 'lower_limb',
+    limb: 'leg',
+    side: 'left',
+    pair: 'back',
     channels: ['rotation'],
     restPosition: [-2, -5, 4],
     restRotation: IDENTITY_QUAT,
@@ -55,7 +67,10 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   {
     id: 'back_right_hock',
     parentId: 'pelvis',
-    role: 'leg',
+    role: 'lower_limb',
+    limb: 'leg',
+    side: 'right',
+    pair: 'back',
     channels: ['rotation'],
     restPosition: [2, -5, 4],
     restRotation: IDENTITY_QUAT,
@@ -65,7 +80,10 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   {
     id: 'back_left_paw',
     parentId: 'back_left_hock',
-    role: 'leg',
+    role: 'end_limb',
+    limb: 'leg',
+    side: 'left',
+    pair: 'back',
     channels: ['rotation'],
     restPosition: [0, -5, 0],
     restRotation: IDENTITY_QUAT,
@@ -130,6 +148,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   const badDeath: BakedClip = {
     id: 'bad_death',
     name: 'bad_death',
+    purpose: 'collapse',
     duration: 1.0,
     fps: 24,
     loop: 'once',
@@ -153,7 +172,12 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   assert.ok(badReport.deductions.some((d) => d.includes('death_pelvis_pop')));
   assert.ok(badReport.deductions.some((d) => d.includes('death_ground_contact')));
 
-  const saluteClip: BakedClip = { ...badDeath, id: 'soldier_salute', name: 'soldier_salute' };
+  const saluteClip: BakedClip = {
+    ...badDeath,
+    purpose: 'action',
+    id: 'soldier_salute',
+    name: 'soldier_salute',
+  };
   const saluteReport = evaluateMotionQuality({ clips: [saluteClip], joints, skinBounds });
   assert.equal(
     saluteReport.deductions.some((d) => d.includes('death_')),
@@ -162,6 +186,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   );
 
   const pelvisBone: BoneNode = {
+    role: 'hips',
     id: 'pelvis' as EntityId,
     name: 'pelvis',
     kind: 'bone',
@@ -206,6 +231,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
     [pelvisBone],
     [pelvisPlane],
     { good_death: unpinnedDeath },
+    { good_death: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -213,6 +239,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   const bakedDeath: BakedClip = {
     id: pinnedDeath.id,
     name: pinnedDeath.name,
+    purpose: 'collapse',
     duration: pinnedDeath.durationSeconds,
     fps: pinnedDeath.fps,
     loop: 'once',
@@ -250,6 +277,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   const badTrot: BakedClip = {
     id: 'bad_trot',
     name: 'quad_trot',
+    purpose: 'symmetric_stride',
     duration: 0.76,
     fps: 24,
     loop: 'loop',
@@ -280,6 +308,28 @@ const makeQuadJoints = (): readonly RigJoint[] => [
     { boneId: 'back_left_paw', localPoints: [[0, 2.5, 0]] },
   ];
   const badReport = evaluateMotionQuality({ clips: [badTrot], joints, skinBounds });
+  const alias = (id: string) => 'opal' + joints.findIndex((j) => j.id === id);
+  const renamed = evaluateMotionQuality({
+    clips: [
+      {
+        ...badTrot,
+        channels: badTrot.channels.map((ch) => ({ ...ch, jointId: alias(ch.jointId) })),
+      },
+    ],
+    joints: joints.map((j) => ({
+      ...j,
+      id: alias(j.id),
+      parentId: j.parentId && alias(j.parentId),
+      mirror: j.mirror && alias(j.mirror),
+    })),
+    skinBounds: skinBounds.map((b) => ({ ...b, boneId: alias(b.boneId) })),
+  });
+  assert.deepEqual(
+    renamed.deductions,
+    badReport.deductions.map((d) =>
+      joints.reduce((msg, j) => msg.replaceAll(j.id, alias(j.id)), d),
+    ),
+  );
   assert.equal(badReport.passed, false);
   assert.ok(badReport.deductions.some((d) => d.includes('quad_swing_flexion')));
   assert.ok(badReport.deductions.some((d) => d.includes('quad_symmetry')));
@@ -305,6 +355,7 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
     const clips: BakedClip[] = Object.values(prod.model.animations).map((c) => ({
       id: c.id,
       name: c.name,
+      purpose: prod.telemetry?.motionPurposes?.[c.id],
       duration: c.durationSeconds,
       fps: c.fps,
       loop: c.loop === 'loop' ? 'loop' : 'once',
@@ -326,7 +377,7 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
     }));
     const report = evaluateMotionQuality({
       clips,
-      model: prod.model,
+      model: auditModel(prod),
       obbs: scene.obbs,
     });
     assert.equal(

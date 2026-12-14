@@ -4,7 +4,7 @@ import { compileVfxRecipe, readVfxRecipe } from '../../src/vfx/compile';
 import type { VfxPrimitiveMesh, VfxTextureKind } from '../../src/vfx/contract';
 import { bakeDissolveFlipbook } from '../../src/vfx/dissolve';
 import { hexToRgb01 } from '../../src/textures/oklch';
-import { VFX_PALETTES } from '../../src/vfx/presets';
+import { stdVfxPalette } from '../support/vfxpalette';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { buildVfxPrimitive } from '../../src/vfx/primitives';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
@@ -41,7 +41,7 @@ for (const kind of kinds) {
       seed: 42,
       posterize: kind === 'slash_streak' ? 4 : undefined,
     },
-    VFX_PALETTES.EmberSolar,
+    stdVfxPalette('EmberSolar'),
   );
   assert.equal(tex.alphaMode, 'soft');
   assert.equal(tex.rgba.length, 64 * 64 * 4);
@@ -57,14 +57,14 @@ for (const kind of kinds) {
 // 2. Dissolve erosion monotonicity & hot OKLCH burning edge band across all 4 modes.
 const baseTex = synthesizeVfxTexture(
   { kind: 'radial_flare', width: 32, height: 32, blendMode: 'additive', seed: 11 },
-  VFX_PALETTES.EmberSolar,
+  stdVfxPalette('EmberSolar'),
 );
-const edgeRgb = hexToRgb01(VFX_PALETTES.EmberSolar.mid).map((v) => Math.round(v * 255));
+const edgeRgb = hexToRgb01(stdVfxPalette('EmberSolar').mid).map((v) => Math.round(v * 255));
 for (const mode of ['voronoi', 'simplex', 'directional_wipe', 'radial_noise'] as const) {
   const atlas = bakeDissolveFlipbook(
     baseTex,
     { mode, frames: 10, edgeWidth: 0.16, edgeGlowRole: 'mid', seed: 99 },
-    VFX_PALETTES.EmberSolar,
+    stdVfxPalette('EmberSolar'),
   );
   assert.equal(atlas.frameCount, 10);
   assert.equal(atlas.atlasWidth, atlas.columns * 32);

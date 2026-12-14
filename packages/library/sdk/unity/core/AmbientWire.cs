@@ -1,7 +1,7 @@
-        private static string AmbientShapeError(Dictionary<string, object> row, string label)
+        private static string AmbientShapeError(Dictionary<string, object> row, Dictionary<string, object> effect, string label)
         {
             bool point = (string)row["shape"] == "point";
-            bool radius = Array.IndexOf(RadiusPresets, (string)row["preset"]) >= 0;
+            bool radius = effect.ContainsKey("requiresRadius") ? (bool)effect["requiresRadius"] : Array.IndexOf(RadiusPresets, (string)row["preset"]) >= 0;
             if (radius != row.ContainsKey("radius") || (radius && !point))
                 return label + " invalid radius for preset";
             if (point != row.ContainsKey("position") || point == row.ContainsKey("min") || point == row.ContainsKey("max"))
@@ -24,9 +24,13 @@
             foreach (var pair in presets)
             {
                 string label = path + "ambientPresets." + pair.Key;
-                if (Array.IndexOf(AmbientIds, pair.Key) < 0) return label + " unknown preset";
                 string violation = RecordError(pair.Value, AmbientPreset, label, true);
                 if (violation != null) return violation;
+                var effect = (Dictionary<string, object>)pair.Value;
+                if (Array.IndexOf(AmbientIds, pair.Key) < 0 || effect.ContainsKey("condition") ||
+                    effect.ContainsKey("initSpeedY") || effect.ContainsKey("spreadSpeed") || effect.ContainsKey("requiresRadius"))
+                    if (!effect.ContainsKey("initSpeedY") || !effect.ContainsKey("spreadSpeed") || !effect.ContainsKey("requiresRadius"))
+                        return label + " incomplete effect";
             }
             for (int i = 0; i < emitters.Count; i++)
             {
@@ -36,8 +40,29 @@
                 var row = (Dictionary<string, object>)emitters[i];
                 if ((double)row["stageMask"] > 15) return label + ".stageMask exceeds 15";
                 if (!presets.ContainsKey((string)row["preset"])) return label + " missing preset";
-                violation = AmbientShapeError(row, label);
+                violation = AmbientShapeError(row, (Dictionary<string, object>)presets[(string)row["preset"]], label);
                 if (violation != null) return violation;
             }
+            return null;
+        }
+
+        private static string ResponseError(Dictionary<string, object> state, Dictionary<string, object> row, string label)
+        {
+            if (!row.TryGetValue("response", out object value)) return null;
+            string err = RecordError(value, WeatherResponseFields, label, false);
+            if (err != null) return err;
+            var r = (Dictionary<string, object>)value;
+            if (r.Count != 3 || !r.ContainsKey("impact") || (double)r["wetness"] > 1 || (double)r["cloud"] > 1)
+                return label + " invalid response";
+            if (!row.TryGetValue("precipPreset", out object effect) || effect == null)
+                return r["impact"] == null ? null : label + " impact requires precipitation";
+            if (!(effect is string name) || name.Length == 0 || (string)row["precipKind"] == "none")
+                return label + " invalid effect";
+            if (row.TryGetValue("precipIntensity", out object intensity) && intensity is double n && n == 0) return null;
+            if (!state.TryGetValue("life", out object raw) || !(raw is Dictionary<string, object> life) ||
+                !life.TryGetValue("ambientPresets", out object values) || !(values is Dictionary<string, object> presets) ||
+                !presets.ContainsKey(name) || (r["impact"] != null &&
+                    (!(r["impact"] is string id) || id.Length == 0 || !presets.ContainsKey(id))))
+                return label + " unresolved effect";
             return null;
         }

@@ -41,7 +41,7 @@ for (const color of ['brown', 'blue']) {
   );
   assert.ok(decl?.kind === 'stamp-decl');
   const palette = new Map(
-    ['sclera', color, 'light'].map((name) => [name, { kind: 'accent' as const, color: '#ffffff' }]),
+    ['sclera', color, 'light'].map((name) => [name, { kind: 'color' as const, color: '#ffffff' }]),
   );
   const reporter = createTextureReporter('surface', decl.span, () => {});
   const stamp = prepareStamps([decl], palette, reporter)?.get('pupil');
@@ -67,7 +67,7 @@ const clipped = Object.values(combined.hir.surfaces)[0]?.textureSource?.payload.
   (s) => s.kind === 'stamp-decl',
 );
 assert.ok(clipped?.kind === 'stamp-decl');
-const palette = new Map([['blue', { kind: 'accent' as const, color: '#0000ff' }]]);
+const palette = new Map([['blue', { kind: 'color' as const, color: '#0000ff' }]]);
 const prepared = prepareStamps(
   [clipped],
   palette,

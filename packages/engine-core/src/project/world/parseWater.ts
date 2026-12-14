@@ -4,9 +4,7 @@ import type { AshfoxExpr, AshfoxNamedBlock } from '../program/syntax/blockAst';
 
 import {
   WATER_FOAM_STYLES,
-  WATER_PRESET_IDS,
   type WaterFoamStyle,
-  type WaterPresetId,
 } from '../../../../../packages/library/sdk/spec/water';
 import type { WorldWaterBodyOverrideSpec, WorldWaterOverrideSpec } from './contract';
 import { readWorldBlock, failWorld, readIdent, readNum } from './parseSpec';
@@ -26,16 +24,6 @@ const readNonNeg = (expr: AshfoxExpr, key: string, file: string): number => {
   }
   return val;
 };
-
-const readPreset = (expr: AshfoxExpr, file: string): WaterPresetId =>
-  enumField(
-    readIdent(expr, file, 'water preset'),
-    WATER_PRESET_IDS,
-    file,
-    expr.span,
-    'water preset',
-    failWorld,
-  );
 
 const readFoamStyle = (expr: AshfoxExpr, file: string): WaterFoamStyle =>
   enumField(
@@ -105,7 +93,7 @@ const parseWaterBlock = (stmt: AshfoxNamedBlock, file: string): WorldWaterOverri
   const ggxRoughness = exprs.get('ggx_roughness');
   const minAlpha = exprs.get('min_surface_alpha');
   return {
-    ...(preset ? { preset: readPreset(preset, file) } : {}),
+    ...(preset ? { preset: readIdent(preset, file, 'water preset') } : {}),
     ...(clarity ? { clarity: readUnit01(clarity, 'clarity', file) } : {}),
     ...(refraction
       ? { refractionStrength: readNonNeg(refraction, 'refraction_strength', file) }

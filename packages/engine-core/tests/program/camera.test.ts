@@ -1,3 +1,4 @@
+import { cameraPresets } from '../support/defaults';
 import { lookSpec, cameraSpec, STD_INDEX, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import { parsePreviewTokens } from '../../src/project/program/asset/preview';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
@@ -18,7 +19,6 @@ import {
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
-  CAMERA_PRESET_IDS,
   readCameraOverrides,
   readResolvedCamera,
 } from '../../../../packages/library/sdk/spec/camera';
@@ -55,7 +55,7 @@ world camera_probe {
   region core { landform = continent; at = (0, 0); radius = 24; elevation = 12; climate = temperate; }
   ${body}
 }`;
-for (const preset of CAMERA_PRESET_IDS) {
+for (const preset of cameraPresets) {
   const camera = resolver.resolve('world_spawn', 1.25, { preset });
   assert.equal(camera.preset, preset);
   assert.equal(camera.viewKind, 'world_spawn');
@@ -114,23 +114,23 @@ const testCameraValidation = (): void => {
   assert.throws(
     () =>
       createCameraResolver(
-        getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12.01;'),
+        getCameraStdSource().replace('max_coc_px = 0;', 'max_coc_px = 12.01;'),
         virtualLibraryLogicalPath(cameraSpec),
       ),
     /maxCocPx/,
   );
   const edge = createCameraResolver(
-    getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;'),
+    getCameraStdSource().replace('max_coc_px = 0;', 'max_coc_px = 12;'),
     virtualLibraryLogicalPath(cameraSpec),
   );
   assert.equal(edge.resolve('world_spawn', 0).maxCocPx, 12);
   assert.throws(
     () =>
       createCameraResolver(
-        getCameraStdSource().replace('max_coc_px:', 'unknown_key:'),
+        getCameraStdSource().replace('max_coc_px =', 'unknown_key ='),
         virtualLibraryLogicalPath(cameraSpec),
       ),
-    /Unknown camera field/,
+    /unknown_key/,
   );
   assert.throws(
     () => parseWorldSource(world('preview bad { fov = 64; }'), 'legacy.ashfox'),
@@ -332,7 +332,7 @@ testDirectoryCameras();
 countResolvers(() => {
   const lookup = createCameraLookup();
   const original = getCameraStdSource();
-  const changed = original.replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 12;');
+  const changed = original.replace('max_coc_px = 0;', 'max_coc_px = 12;');
   const files = (source: string) => {
     const path = virtualLibraryLogicalPath(cameraSpec);
     return new Map([
@@ -372,7 +372,7 @@ const testAssetGlbs = async (preset: string, ev: number): Promise<void> => {
   if (ev < 0)
     libraries.set(
       lookSpec,
-      libraries.get(lookSpec)!.replace('exposure_ev: ratio = 0.6;', 'exposure_ev: ratio = -0.6;'),
+      libraries.get(lookSpec)!.replace('exposure_ev = 0.6;', 'exposure_ev = -0.6;'),
     );
   testWorldExposure(look + probe, libraries, ev);
   const { cfg, files } = cameraWorkspace;
@@ -427,10 +427,7 @@ const testCameraExposure = async () => {
     files,
     new Map([
       ...libraries,
-      [
-        cameraSpec,
-        getCameraStdSource().replace('max_coc_px: ratio = 0;', 'max_coc_px: ratio = 13;'),
-      ],
+      [cameraSpec, getCameraStdSource().replace('max_coc_px = 0;', 'max_coc_px = 13;')],
     ]),
   );
   assert.equal(invalid.ok, false);

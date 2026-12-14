@@ -2,7 +2,7 @@ ashfox 1
 module nature{
 export rig contract FoliageRig{
 joint root{parent=none;role=root;channels=(rotation,scale);}
-joint trunk{parent=root;role=body;channels=rotation;}
+joint trunk{parent=root;role=chest;channels=rotation;}
 joint canopy{parent=trunk;role=prop;channels=rotation;}
 }
 export skeleton FoliageSkeleton implements FoliageRig{

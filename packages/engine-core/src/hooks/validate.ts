@@ -20,11 +20,7 @@ import {
   type HookVolumeDecl,
   type HookZoneDecl,
 } from './contract';
-import {
-  isArmorPieceMetaSchema,
-  validateArmorClearance,
-  validateArmorSlotForCanonicalRig,
-} from './armor/contract';
+import { isArmorPieceMetaSchema, validateArmorClearance } from './armor/contract';
 import { buildObbFromBox, facingToNormal, facingToYawDegrees, obbToAabb } from './transform';
 import {
   checkParentValid,
@@ -255,9 +251,15 @@ const validateArmorPieceMetaHook = (
   const rig = typeof props.rig === 'string' ? props.rig : undefined;
   const slot = typeof props.slot === 'string' ? props.slot : undefined;
   const clearanceU = typeof props.clearance_u === 'number' ? props.clearance_u : undefined;
-  if (rig !== undefined && slot !== undefined) {
-    const slotIssue = validateArmorSlotForCanonicalRig(rig, slot);
-    if (slotIssue) pushDiag(ctx, slotIssue.code, slotIssue.message, m.span, slot);
+  const slots = ctx.options.armorSlots;
+  if (slots && rig !== undefined && slot !== undefined && !slots.get(rig)?.has(slot)) {
+    pushDiag(
+      ctx,
+      'armor.unsupported-slot',
+      `Armor slot "${slot}" is not declared on rig contract "${rig}".`,
+      m.span,
+      slot,
+    );
   }
   if (clearanceU !== undefined) {
     const clearanceIssue = validateArmorClearance(clearanceU);

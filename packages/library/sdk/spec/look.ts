@@ -3,26 +3,14 @@
  *
  * Two authorities, never duplicated:
  * - Look presets (what a scene looks like) are authored once as `.ashfox`
- *   designs in `packages/library/std/core/look/presets.ashfox`; `LOOK_PRESET_IDS`
- *   names the shipped std presets and `ResolvedLook` is the compiled result of
+ *   records in std/core/look/presets. ResolvedLook is the compiled result of
  *   a preset plus a source's overrides.
  * - Quality tiers (how much a runtime spends) live only in
  *   `LOOK_QUALITY_TIERS`; any value that differs between tiers lives here.
  */
 import { WORLD_TIME_STAGES, type WorldTimeStage } from './timeStages.ts';
 
-/** Shipped `std/core/look/presets` design ids; a bare `look { preset = <id>; }` resolves here. */
-export const LOOK_PRESET_IDS = [
-  'sunlit_voxel',
-  'golden_hour',
-  'modern_daylight',
-  'moonlit_lantern',
-  'overcast_moody',
-] as const;
-export type LookPresetId = (typeof LOOK_PRESET_IDS)[number];
-
-/** Preset a source gets when it declares no `look` block. */
-export const DEFAULT_LOOK_PRESET: LookPresetId = 'sunlit_voxel';
+export type LookPresetId = string;
 
 export type LookQualityTier = 'ultra' | 'high' | 'balanced' | 'mobile';
 

@@ -1,3 +1,4 @@
+import { testCameraResolver } from '../../../../packages/engine-core/tests/support/camera';
 import { validateSinglePreview } from '../../../../packages/engine-core/src/project/directory/previewDecl';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -209,10 +210,14 @@ async function checkRenderArguments(): Promise<void> {
   ] as const) {
     let diagnostic = '';
     try {
-      parseWorldSource(
-        'ashfox 1 world invalid { preview { camera { ' + field + '; } } }',
+      const world = parseWorldSource(
+        'ashfox 1 world invalid { terrain { size = 64u; chunk_size = 64u; seed = 1; } region core { landform = continent; at = (0,0); radius = 24; elevation = 12; climate = temperate; } preview { camera { ' +
+          field +
+          '; } } }',
         'invalid.ashfox',
       );
+      // Open preset references are checked at binding, after the field syntax.
+      testCameraResolver().resolve('world_preview', 0, world.previews[0]!.camera);
     } catch (error) {
       diagnostic = (error as { diagnostics: { message: string }[] }).diagnostics[0]!.message;
     }

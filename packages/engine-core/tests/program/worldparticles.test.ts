@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
-import { AMBIENT_PRESET_IDS } from '../../../../packages/library/sdk/spec/ambient';
+import { effectRules } from '../../../../packages/library/sdk/spec/ambient';
 import { LOOK_QUALITY_TIERS } from '../../../../packages/library/sdk/spec/look';
 import {
   WORLD_HEIGHT_BIN_LAYOUT,
@@ -55,7 +55,7 @@ const testHardCutNoCreateLifeSmoke = (): void => {
 // 2. Finding 5: Authored preset roundtrip from std/core/vfx/ambient.ashfox reaches renderer;
 // engine-only kinematics remain distinct and missing presets fail closed.
 const testAuthoredPresetRoundtripReachesRenderer = (): void => {
-  for (const id of AMBIENT_PRESET_IDS) {
+  for (const id of Object.keys(effectRules) as (keyof typeof effectRules)[]) {
     const k = AMBIENT_ENGINE_KINEMATICS[id];
     assert.ok(Number.isFinite(k.initSpeedY) && Number.isFinite(k.spreadSpeed), `${id} kinematics`);
     assert.deepEqual(Object.keys(k).sort(), ['initSpeedY', 'spreadSpeed']);
@@ -63,11 +63,11 @@ const testAuthoredPresetRoundtripReachesRenderer = (): void => {
 
   // Mutate HearthFlame's spawn_rate (14 -> 36) and color_start (#fff0b8 -> #22ccff) in source.
   const modifiedSource = STD_AMBIENT_SOURCE.replace(
-    /export design HearthFlame \{[\s\S]*?\n  \}/,
+    /export design HearthFlame : ambient_effect \{[\s\S]*?\n  \}/,
     (block) =>
       block
-        .replace('spawn_rate: ratio = 14;', 'spawn_rate: ratio = 36;')
-        .replace('color_start: color = #fff0b8;', 'color_start: color = #22ccff;'),
+        .replace('spawn_rate = 14;', 'spawn_rate = 36;')
+        .replace('color_start = #fff0b8;', 'color_start = #22ccff;'),
   );
   assert.notEqual(modifiedSource, STD_AMBIENT_SOURCE);
   const { ambient } = resolveWorldAmbient('roundtrip.ashfox', (p) =>

@@ -3,9 +3,17 @@
         private GraphicsBuffer _sourceBuffer;
         private readonly Dictionary<Camera, AmbientView> _views = new Dictionary<Camera, AmbientView>();
         private readonly List<Camera> _expired = new List<Camera>();
-        private readonly Dictionary<string, (int source, int bucket)> _precipitation =
-            new Dictionary<string, (int, int)>();
-        private float _snowIntensity, _windSpeed;
+        private readonly Dictionary<(string, bool), (int source, int bucket)> _precipitation =
+            new Dictionary<(string, bool), (int, int)>();
+        private float _snowIntensity, _windSpeed, _drops, _dropTarget;
+        private string _rainProfile, _snowProfile;
+        private static readonly Dictionary<string, WeatherResponse> Responses =
+            new Dictionary<string, WeatherResponse> {
+                // @ashfox:weather
+            };
+
+        private static WeatherResponse Response(AshfoxWorldWeatherPreset w) =>
+            w.response ?? (Responses.TryGetValue(w.preset, out var response) ? response : null);
         private int _weatherRevision;
 
         public readonly struct AmbientStats
@@ -26,7 +34,10 @@
         private void SelectPrecipitation(AshfoxWorldWeatherPreset w)
         {
             _windSpeed = w.windSpeed;
-            _wetTargetRain = w.precipKind == "rain" ? Mathf.Clamp01(w.precipIntensity) : 0f;
+            _wetTargetRain = Mathf.Clamp01(Response(w)?.wetness ?? 0f);
+            if (w.precipKind == "rain") _rainProfile = w.preset;
+            if (w.precipKind == "snow") _snowProfile = w.preset;
+            _dropTarget = w.precipKind == "rain" ? Mathf.Clamp01(w.precipIntensity) : 0f;
             _snowIntensity = w.precipKind == "snow" ? Mathf.Clamp01(w.precipIntensity) : 0f;
         }
 
@@ -52,14 +63,17 @@
             {
                 var rule = life.ambientPresets.Resolve(id);
                 if (rule.preset == null || rule.preset.lifetime <= 0) return;
-                _precipitation.Add(kind, (sources.Count, AmbientRow.Bucket(rule.preset)));
+                _precipitation.Add((kind, mode == 3), (sources.Count, AmbientRow.Bucket(rule.preset)));
                 sources.Add(new ParticleSource(rule, default, kind, mode));
             }
             if (weather != null)
                 foreach (var w in weather)
-                    if (!string.IsNullOrEmpty(w.precipPreset))
-                        Weather(w.precipKind, w.precipPreset, w.precipKind == "rain" ? 1 : 2);
-            Weather("splash", "splash", 3);
+                {
+                    if (string.IsNullOrEmpty(w.precipPreset) || w.precipIntensity <= 0) continue;
+                    Weather(w.preset, w.precipPreset, w.precipKind == "rain" ? 1 : 2);
+                    var impact = Response(w)?.impact;
+                    if (!string.IsNullOrEmpty(impact)) Weather(w.preset, impact, 3);
+                }
             _particleSources = sources.ToArray();
         }
 
@@ -174,14 +188,15 @@
         private int ReserveWeather(AmbientView view)
         {
             bool rain = _snowIntensity <= 0;
-            float intensity = rain ? _wetRainIntensity : _snowIntensity;
+            string profile = rain ? _rainProfile : _snowProfile;
+            float intensity = rain ? _drops : _snowIntensity;
             var tuning = AshfoxSdkTuning.WORLD_AMBIENT_TUNING;
-            if (intensity <= tuning.intensityEpsilon || !_precipitation.TryGetValue(rain ? "rain" : "snow", out var drops))
+            if (intensity <= tuning.intensityEpsilon || profile == null || !_precipitation.TryGetValue((profile, false), out var drops))
                 return 0;
             int count = Mathf.Clamp(Mathf.FloorToInt(_tier.weatherParticlesMax * intensity + 0.5f),
                 1, _tier.weatherParticlesMax);
-            bool available = _precipitation.TryGetValue("splash", out var splash);
-            int splashes = rain && _tier.weatherSplashes && available ? Math.Min(tuning.splashMaxCount, Mathf.FloorToInt(count * tuning.splashShare)) : 0;
+            bool available = _precipitation.TryGetValue((profile, true), out var splash);
+            int splashes = _tier.weatherSplashes && available ? Math.Min(tuning.splashMaxCount, Mathf.FloorToInt(count * tuning.splashShare)) : 0;
             view.Add(_tier, drops.bucket, drops.source, count - splashes);
             return view.Add(_tier, splash.bucket, splash.source, splashes);
         }

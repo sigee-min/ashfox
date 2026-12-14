@@ -10,10 +10,8 @@ const file = virtualLibraryLogicalPath(lookSpec);
 const source = STD_LOOK_LIBRARY.get(lookSpec)!;
 
 const coverage = (literal: string): number => {
-  const moduleSource = source.replace(
-    'cloud_coverage: ratio = 0.32;',
-    `cloud_coverage: ratio = ${literal};`,
-  );
+  const moduleSource = source.replace('cloud_coverage = 0.32;', `cloud_coverage = ${literal};`);
+  assert.notEqual(moduleSource, source);
   return readLook(moduleSource, file, 'SunlitVoxel', (expected, actual) =>
     assert.fail(`Expected ${expected}, got ${actual}`),
   ).num('cloud_coverage');

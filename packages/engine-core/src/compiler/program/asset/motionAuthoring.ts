@@ -5,7 +5,6 @@ import { freeze } from '../../../immutable';
 import {
   LAYER_MODES,
   GAIT_DEFAULT_FOOT_ANCHORS,
-  GAIT_DEFAULT_IDS,
   GAIT_FOOT_ROLES,
   GAIT_JOINT_ROLES,
   type GaitFootRole,
@@ -203,34 +202,57 @@ export const checkLayerWeight = (
   context.issue(state.path, span, 'asset.invalid-property', 'Layer weight must lie in 0..1.');
 };
 
+const gaitFootBinding = (rig: TypedRigContract, side: 'left' | 'right') => {
+  const matches = Object.values(rig.ikLimbs).filter((l) => {
+    const end = rig.joints[l.endEffector];
+    return end?.role === 'end_limb' && end.limb === 'leg' && end.side === side;
+  });
+  return matches.length === 1 ? matches[0]!.id : null;
+};
+
+const gaitBinding = (rig: TypedRigContract, slot: GaitJointRole | GaitFootRole) => {
+  const side = slot.endsWith('_l') ? 'left' : 'right';
+  if (slot === 'foot_l' || slot === 'foot_r') {
+    return gaitFootBinding(rig, side);
+  }
+  const matches = Object.values(rig.joints).filter((j) => {
+    if (slot === 'pelvis') return j.role === 'hips';
+    if (slot === 'torso') return j.role === 'chest';
+    const limb = slot === 'arm_l' || slot === 'arm_r' ? 'arm' : 'leg';
+    const role = slot === 'shin_l' || slot === 'shin_r' ? 'lower_limb' : 'upper_limb';
+    return j.role === role && j.limb === limb && j.side === side;
+  });
+  return matches.length === 1 ? matches[0]!.id : null;
+};
+
 const resolveGaitId = (
   context: AssemblyContext,
   state: AssemblyState,
   map: ReadonlyMap<string, AssetPropertyDecl>,
   role: GaitJointRole | GaitFootRole,
-  known: Readonly<Record<string, unknown>>,
+  rig: TypedRigContract,
   kind: 'joint' | 'ik_limb',
   span: SourceSpan,
 ): string | null => {
   const prop = map.get(role);
-  const id = prop === undefined ? GAIT_DEFAULT_IDS[role] : nameValue(prop.value);
+  const known = kind === 'joint' ? rig.joints : rig.ikLimbs;
+  const id = prop === undefined ? gaitBinding(rig, role) : nameValue(prop.value);
   if (id === null) {
     context.issue(
       state.path,
       prop?.span ?? span,
-      'asset.invalid-property',
+      !prop && kind === 'joint' ? 'asset.motion-target' : 'asset.invalid-property',
       `Gait role ${role} must name a rig ${kind} or none.`,
     );
     return null;
   }
   if (id === 'none') return null;
   if (known[id] === undefined) {
-    const origin = prop ? `maps to` : `defaults to`;
     context.issue(
       state.path,
       prop?.span ?? span,
       kind === 'joint' ? 'asset.motion-target' : 'asset.invalid-property',
-      `Gait role ${role} ${origin} unknown rig ${kind} "${id}"; set ${role} = <${kind}>; or ${role} = none;.`,
+      `Gait role ${role} maps to unknown rig ${kind} "${id}"; set ${role} = <${kind}>; or ${role} = none;.`,
       undefined,
       choices(id, Object.keys(known).sort()),
     );
@@ -244,7 +266,7 @@ interface GaitMapping {
   readonly feet: Readonly<Record<GaitFootRole, string | null>>;
 }
 
-/** Resolve every gait role to a rig joint / ik_limb (explicit, conventional default, or none). */
+/** Resolve every gait role to a rig joint / ik_limb (explicit, declared role, or none). */
 export const resolveGaitMapping = (
   context: AssemblyContext,
   state: AssemblyState,
@@ -254,7 +276,7 @@ export const resolveGaitMapping = (
 ): GaitMapping => {
   const joints = {} as Record<GaitJointRole, string | null>;
   for (const role of GAIT_JOINT_ROLES) {
-    const id = resolveGaitId(context, state, map, role, rig.joints, 'joint', span);
+    const id = resolveGaitId(context, state, map, role, rig, 'joint', span);
     joints[role] = id;
     if (id === null) continue;
     checkJointChannel(context, state, rig, id, 'rotation', map.get(role)?.span ?? span);
@@ -264,7 +286,7 @@ export const resolveGaitMapping = (
   }
   const feet = {} as Record<GaitFootRole, string | null>;
   for (const role of GAIT_FOOT_ROLES) {
-    const id = resolveGaitId(context, state, map, role, rig.ikLimbs, 'ik_limb', span);
+    const id = resolveGaitId(context, state, map, role, rig, 'ik_limb', span);
     feet[role] = id;
     if (id !== null) checkIkLimb(context, state, rig, id, map.get(role)?.span ?? span);
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { WORLD_WEATHER_PRESETS } from '@ashfox/engine-core/exports/worldSdk';
+import { environment } from '@ashfox/engine-core/exports/worldSdk';
 import {
   DEFAULT_VIEW,
   resolveWorldObservationLook,
@@ -21,8 +21,8 @@ const testLookResolution = (): void => {
   assert.deepEqual(resolveWorldObservationLook({ weather: 'rain' }), {
     quality: 'high',
     weather: 'rain',
-    wetness: WORLD_WEATHER_PRESETS.rain.precipIntensity,
-    rain: WORLD_WEATHER_PRESETS.rain.precipIntensity,
+    wetness: environment.profiles.rain.precipIntensity,
+    rain: environment.profiles.rain.precipIntensity,
   });
   assert.deepEqual(
     resolveWorldObservationLook({

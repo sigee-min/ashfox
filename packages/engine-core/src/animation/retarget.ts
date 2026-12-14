@@ -23,10 +23,9 @@ const CANONICAL_SHOULDER_X = 5.5;
 const round6 = (n: number): number => (Math.abs(n) < 1e-6 ? 0 : Number(n.toFixed(6)));
 
 const localBoneOffset = (
-  bone: BoneNode | undefined,
+  bone: BoneNode,
   byId: ReadonlyMap<string, BoneNode>,
-): readonly [number, number, number] | null => {
-  if (!bone) return null;
+): readonly [number, number, number] => {
   const pos = bone.transform.position;
   if (Math.abs(pos[0]) + Math.abs(pos[1]) + Math.abs(pos[2]) > 1e-6) return pos;
   const parent = bone.parentId !== null ? byId.get(bone.parentId) : undefined;
@@ -35,39 +34,43 @@ const localBoneOffset = (
   return pp ? [p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]] : p;
 };
 
-const boneVecLen = (
-  bone: BoneNode | undefined,
-  byId: ReadonlyMap<string, BoneNode>,
-  fallback: number,
-): number => {
-  const p = localBoneOffset(bone, byId);
-  if (!p) return fallback;
-  return Math.hypot(p[0], p[1], p[2]);
+const bipedJoints = (bones: readonly BoneNode[]) => {
+  const get = (role: BoneNode['role'], limb?: BoneNode['limb'], side?: BoneNode['side']) => {
+    const matches = bones.filter(
+      (b) => b.role === role && (!limb || b.limb === limb) && (!side || b.side === side),
+    );
+    if (matches.length !== 1)
+      throw new Error(
+        'Biped retarget requires exactly one ' +
+          [role, limb, side].filter(Boolean).join(' ') +
+          ' role',
+      );
+    return matches[0]!;
+  };
+  const segment = (side: 'left' | 'right') => ({
+    arm: get('upper_limb', 'arm', side),
+    forearm: get('lower_limb', 'arm', side),
+    hand: get('end_limb', 'arm', side),
+    shin: get('lower_limb', 'leg', side),
+    foot: get('end_limb', 'leg', side),
+  });
+  return { hips: get('hips'), left: segment('left'), right: segment('right') };
 };
 
-/** Compute proportion ratios of a BipedRig skeleton relative to BipedSkeleton. */
 const computeBipedProportions = (
   bones: readonly BoneNode[],
-  semanticToId: ReadonlyMap<string, string>,
+  { hips, left, right }: ReturnType<typeof bipedJoints>,
 ): BipedProportionMetrics => {
   const byId = new Map(bones.map((b) => [b.id, b]));
-  const get = (sem: string): BoneNode | undefined => {
-    const id = semanticToId.get(sem) ?? sem;
-    return byId.get(id);
-  };
-  const pelvisOff = localBoneOffset(get('pelvis'), byId);
-  const pelvisHeight = pelvisOff ? Math.abs(pelvisOff[1]) : CANONICAL_PELVIS_Y;
-  const armL = boneVecLen(get('left_forearm'), byId, 5.5) + boneVecLen(get('left_hand'), byId, 4.5);
-  const armR =
-    boneVecLen(get('right_forearm'), byId, 5.5) + boneVecLen(get('right_hand'), byId, 4.5);
-  const armLength = (armL + armR) * 0.5;
-  const legL = boneVecLen(get('left_shin'), byId, 6) + boneVecLen(get('left_foot'), byId, 4.5);
-  const legR = boneVecLen(get('right_shin'), byId, 6) + boneVecLen(get('right_foot'), byId, 4.5);
-  const legLength = (legL + legR) * 0.5;
-  const leftArmOff = localBoneOffset(get('left_arm'), byId);
-  const rightArmOff = localBoneOffset(get('right_arm'), byId);
-  const sxL = leftArmOff ? Math.abs(leftArmOff[0]) : CANONICAL_SHOULDER_X;
-  const sxR = rightArmOff ? Math.abs(rightArmOff[0]) : CANONICAL_SHOULDER_X;
+  const offset = (bone: BoneNode) => localBoneOffset(bone, byId);
+  const length = (bone: BoneNode) => Math.hypot(...offset(bone));
+  const pelvisHeight = Math.abs(offset(hips)[1]);
+  const armLength =
+    (length(left.forearm) + length(left.hand) + (length(right.forearm) + length(right.hand))) * 0.5;
+  const legLength =
+    (length(left.shin) + length(left.foot) + (length(right.shin) + length(right.foot))) * 0.5;
+  const sxL = Math.abs(offset(left.arm)[0]);
+  const sxR = Math.abs(offset(right.arm)[0]);
   const shoulderHalfWidth = (sxL + sxR) * 0.5;
   return {
     pelvisHeight,
@@ -147,24 +150,20 @@ const retargetChannel = (
 };
 
 /**
- * Compile-time proportion-aware retargeting for canonical `BipedRig` clips.
+ * Compile-time proportion-aware retargeting for declared biped locomotion.
  * Identity on `BipedSkeleton` (`*Scale === 1`).
  */
 export const retargetHumanoidClip = (
   clip: AnimationClip,
   bones: readonly BoneNode[],
-  semanticToId: ReadonlyMap<string, string>,
-  rigName: string,
 ): AnimationClip => {
-  if (rigName !== 'BipedRig') return clip;
-  const metrics = computeBipedProportions(bones, semanticToId);
+  if (!bones.some((b) => b.locomotion === 'biped')) return clip;
+  const rig = bipedJoints(bones);
+  const metrics = computeBipedProportions(bones, rig);
   if (isIdentityMetrics(metrics)) return clip;
-  const pelvisId = semanticToId.get('pelvis') ?? 'pelvis';
-  const leftArmId = semanticToId.get('left_arm') ?? 'left_arm';
-  const rightArmId = semanticToId.get('right_arm') ?? 'right_arm';
   const nextChannels: Record<string, TransformChannel> = {};
   for (const [id, ch] of Object.entries(clip.channels)) {
-    nextChannels[id] = retargetChannel(ch, pelvisId, leftArmId, rightArmId, metrics);
+    nextChannels[id] = retargetChannel(ch, rig.hips.id, rig.left.arm.id, rig.right.arm.id, metrics);
   }
   return deepFreeze({ ...clip, channels: nextChannels });
 };

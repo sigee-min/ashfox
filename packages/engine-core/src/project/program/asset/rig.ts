@@ -88,13 +88,26 @@ const readJoint = (reader: AssetReader): AssetJointDecl => {
     } else if (reader.assignment()) values.push(readProperty(reader));
     else reader.scopeError('rig contract joint');
   });
-  const { channels = [], role = null } = readFields(reader, schemas.joint, values, id.span);
+  const {
+    channels = [],
+    role = null,
+    side,
+    limb,
+    pair,
+    locomotion,
+    attachment,
+  } = readFields(reader, schemas.joint, values, id.span);
   const mirrorValue = propertyValue(values, 'mirror');
   return Object.freeze({
     kind: 'joint',
     id: id.value,
     parent: optionalTarget(propertyValue(values, 'parent'), id.span),
     role,
+    side,
+    limb,
+    pair,
+    locomotion,
+    attachment,
     frame,
     channels,
     mirror: optionalTarget(mirrorValue, id.span),
@@ -197,10 +210,11 @@ const readAnchor = (reader: AssetReader): AssetAnchorDecl => {
   const start = reader.expectWord('anchor', 'Expected anchor.');
   const id = reader.id('Expected an anchor name.');
   const values = readProperties(reader, 'rig contract anchor');
-  const { joint: jointName } = readFields(reader, schemas.anchor, values, id.span);
+  const { joint: jointName, role } = readFields(reader, schemas.anchor, values, id.span);
   const jointExpr = propertyValue(values, 'joint');
   return Object.freeze({
     kind: 'anchor',
+    ...(role === 'seat' ? { role } : {}),
     id: id.value,
     joint: qualifiedFromName(jointName ?? null, jointExpr?.span ?? id.span),
     offset: propertyValue(values, 'offset') ?? null,
@@ -258,9 +272,15 @@ export const parseSocketContract = (
   const start = reader.expectWord('contract', 'Expected contract after socket.');
   const id = reader.id('Expected a socket contract name.');
   const { values, frame, close } = framedBlock(reader, 'socket contract');
-  const { handedness = 'right' } = readFields(reader, schemas.socketContract, values, id.span);
+  const { role, handedness = 'right' } = readFields(
+    reader,
+    schemas.socketContract,
+    values,
+    id.span,
+  );
   return Object.freeze({
     kind: 'socket-contract',
+    role,
     exported,
     id: id.value,
     handedness,

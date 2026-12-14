@@ -1,3 +1,5 @@
+import type { MotionPurpose } from '../../../library/sdk/language/motion';
+export type { MotionPurpose } from '../../../library/sdk/language/motion';
 import { compareText } from '@ashfox/internal-contracts';
 import type { ChannelId, ClipId, EntityId, KeyframeId } from './identity';
 
@@ -113,6 +115,7 @@ interface TimelineTriggerTrack {
 export type AnimationTriggerTrack = SoundTriggerTrack | ParticleTriggerTrack | TimelineTriggerTrack;
 
 export interface AnimationClip {
+  readonly purpose?: MotionPurpose;
   id: ClipId;
   name: string;
   durationSeconds: number;

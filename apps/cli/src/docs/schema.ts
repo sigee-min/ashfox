@@ -1,4 +1,4 @@
-import { suggestionText } from '@ashfox/internal-contracts';
+import { suggestionText, type FieldType } from '@ashfox/internal-contracts';
 import { BuildFailure } from '@ashfox/asset-build';
 import { describeLanguage, type LanguageDescription } from '@ashfox/engine-core';
 import { formatCliResult } from '../onboarding/cli';
@@ -9,6 +9,18 @@ const unknown = (label: string, name: string, names: readonly string[]): never =
     `Unknown ${label} "${name}".${suggestionText(name, names)}`,
     2,
   );
+};
+
+const describeType = (type: FieldType): string => {
+  if ('of' in type) {
+    const limit = type.kind === 'list' ? ', max ' + type.maxItems : '';
+    return type.kind + '<' + describeType(type.of) + limit + '>';
+  }
+  if ('values' in type) return type.kind + '(' + type.values.join('|') + ')';
+  if (type.kind === 'ref') return 'ref<' + type.target + '>';
+  if (type.kind === 'record') return type.schema;
+  const { kind, ...constraints } = type;
+  return Object.keys(constraints).length ? kind + JSON.stringify(constraints) : kind;
 };
 
 const card = (language: LanguageDescription, kind: string): string => {
@@ -33,7 +45,7 @@ const card = (language: LanguageDescription, kind: string): string => {
     lines.push('', `${decl.id} — ${decl.doc}`);
     for (const [name, field] of Object.entries(decl.fields)) {
       const fallback = field.default === undefined ? '' : ' = ' + JSON.stringify(field.default);
-      lines.push(`  ${name}${field.optional ? '?' : ''} ${JSON.stringify(field.type)}${fallback}`);
+      lines.push(`  ${name}${field.optional ? '?' : ''} ${describeType(field.type)}${fallback}`);
     }
   }
   lines.push(

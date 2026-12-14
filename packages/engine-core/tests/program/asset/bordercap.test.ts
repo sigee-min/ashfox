@@ -183,7 +183,7 @@ const regionAt = (width: number, height: number): TextureRegion => ({
 
 const countedGrid = (width: number, height: number) => {
   const grid = createPaintGridFactory(
-    new Map([['lichen_glow', { kind: 'accent', color: '#abcd12' }]]),
+    new Map([['lichen_glow', { kind: 'color', color: '#abcd12' }]]),
   )(width, height);
   let writes = 0;
   return {

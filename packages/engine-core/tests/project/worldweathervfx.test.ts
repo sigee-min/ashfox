@@ -1,3 +1,7 @@
+import { testWorldAmbient } from '../support/look';
+import { STD_AMBIENT_PATH, STD_AMBIENT_SOURCE } from '../support/worldparticles';
+import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
+import { WorldInputError } from '../../src/project/world';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
@@ -18,23 +22,23 @@ import {
   type AshfoxWorldManifest,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { THREE_V185_SHADERS } from '../../../../packages/library/sdk/three/adapters/v185/shaderAdapter';
-import { WORLD_WEATHER_PRESETS } from '../../src/compiler/world/weather';
+import { environment } from '../../src/compiler/world/weather';
 
 const TIERS: readonly LookQualityTier[] = ['ultra', 'high', 'balanced', 'mobile'];
 
-// 1. Single-authority precipKind in WORLD_WEATHER_PRESETS and LOOK_QUALITY_TIERS weather keys.
+// 1. Single-authority precipKind in environment.profiles and LOOK_QUALITY_TIERS weather keys.
 {
-  assert.equal(WORLD_WEATHER_PRESETS.clear.precipKind, 'none');
-  assert.equal(WORLD_WEATHER_PRESETS.rain.precipKind, 'rain');
-  assert.equal(WORLD_WEATHER_PRESETS.snowstorm.precipKind, 'snow');
-  assert.equal(WORLD_WEATHER_PRESETS.ashfall.precipKind, 'none');
+  assert.equal(environment.profiles.clear.precipKind, 'none');
+  assert.equal(environment.profiles.rain.precipKind, 'rain');
+  assert.equal(environment.profiles.snowstorm.precipKind, 'snow');
+  assert.equal(environment.profiles.ashfall.precipKind, 'none');
 
-  assert.equal(weatherRainTarget('rain', 0.72, 'rain'), 0.72);
-  assert.equal(weatherRainTarget('snowstorm', 0.85, 'snow'), 0);
-  assert.equal(weatherRainTarget('ashfall', 0.6, 'none'), 0);
-  assert.equal(weatherSnowTarget('snowstorm', 0.85, 'snow'), 0.85);
-  assert.equal(weatherSnowTarget('rain', 0.72, 'rain'), 0);
-  assert.equal(weatherSnowTarget('ashfall', 0.6, 'none'), 0);
+  assert.equal(weatherRainTarget(environment.profiles.rain), 0.72);
+  assert.equal(weatherRainTarget(environment.profiles.snowstorm), 0);
+  assert.equal(weatherRainTarget(environment.profiles.ashfall), 0);
+  assert.equal(weatherSnowTarget(environment.profiles.snowstorm), 0.85);
+  assert.equal(weatherSnowTarget(environment.profiles.rain), 0);
+  assert.equal(weatherSnowTarget(environment.profiles.ashfall), 0);
 
   assert.equal(LOOK_QUALITY_TIERS.ultra.weatherParticlesMax, 16384);
   assert.equal(LOOK_QUALITY_TIERS.high.weatherParticlesMax, 8192);
@@ -200,7 +204,7 @@ const runWorldIntegration = async (): Promise<void> => {
           ambientRgb: [0.9, 0.92, 0.96],
         },
       ],
-      weatherPresets: Object.values(WORLD_WEATHER_PRESETS),
+      weatherPresets: Object.values(environment.profiles),
       nightLights: [],
     },
     chunks: [
@@ -219,6 +223,38 @@ const runWorldIntegration = async (): Promise<void> => {
     ],
   } as unknown as AshfoxWorldManifest;
 
+  const { clear, rain, snowstorm } = environment.profiles;
+  const custom = { ...rain, preset: 'drizzle', precipIntensity: 0.31 };
+  for (const next of [rain, snowstorm, custom]) {
+    const isolated = await runtime.loadWorld('initial_' + next.preset, {
+      manifest: {
+        ...manifest,
+        worldState: { ...manifest.worldState!, weatherPresets: [clear, next] },
+      },
+      streamSidecars: false,
+    });
+    try {
+      isolated.update(30);
+      assert.equal(isolated.activeWeather, 'clear');
+      assert.deepEqual(isolated.getWetness(), {
+        rainIntensity: 0,
+        surfaceWetness: 0,
+        puddleCoverage: 0,
+      });
+      const weather = isolated.weather!;
+      weather.update(1, 'noon');
+      assert.equal(weather.getStats().kind, 'none');
+      assert.equal(weather.getStats().intensity, 0);
+      assert.equal(weather.getStats().drawCalls, 0);
+      assert.equal(isolated.setWeather(next.preset)?.preset, next.preset);
+      isolated.update(30);
+      assert.equal(weather.getStats().kind, next.precipKind);
+      assert.ok(weather.getStats().intensity > 0);
+      assert.ok(Math.abs(isolated.getWetness().rainIntensity - weatherRainTarget(next)) < 0.001);
+    } finally {
+      isolated.dispose();
+    }
+  }
   const world = await runtime.loadWorld('weather_vfx_test', { manifest, streamSidecars: false });
   world.attachAtmosphere();
   await world.loadChunk(1, 1);
@@ -333,3 +369,69 @@ const pending = runWorldIntegration().then(() => {
 (
   globalThis as typeof globalThis & { __ashfoxEngineTestPromises?: Promise<unknown>[] }
 ).__ashfoxEngineTestPromises?.push(pending);
+
+const customWeather = (binding: string) =>
+  testWorldAmbient(
+    'storm.ashfox',
+    new Map([
+      [
+        STD_AMBIENT_PATH,
+        STD_AMBIENT_SOURCE.replace(
+          /export design Rain : ambient_effect \{[^}]+\}/,
+          (rain) => rain + '\n  ' + rain.replace('Rain :', 'MistTrail :'),
+        )
+          .replace('label = rain;', 'label = shower;')
+          .replace('wetness = 0.72;', 'wetness = 0.13;')
+          .replace('effect = rain; impact = splash;', binding),
+      ],
+    ]),
+  );
+for (const invalid of [
+  'impact = splash;',
+  'effect = rain; impact = unknown;',
+  'effect = rain; impact = chimney_smoke;',
+]) {
+  assert.throws(() => customWeather(invalid), WorldInputError);
+}
+
+for (const [binding, expected, draws] of [
+  ['effect = mist_trail; impact = ember;', ['ember', 'mist_trail'], 2],
+  ['effect = rain; impact = ember;', ['ember', 'rain'], 2],
+  ['effect = rain;', ['rain'], 1],
+  ['', [], 0],
+] as const) {
+  const ambient = customWeather(binding);
+  const row = ambient.weather.get('shower')!.profile;
+  const ambientPresets = pickWorldAmbientPresets(ambient, [], [row]);
+  assert.deepEqual(Object.keys(ambientPresets), expected);
+  assert.equal(weatherRainTarget(row), 0.13);
+  assert.equal(weatherSnowTarget(row), 0);
+  const wetness = new WetnessController();
+  wetness.setTargetRain(weatherRainTarget(row), row.precipIntensity);
+  wetness.update(60);
+  assert.ok(Math.abs(wetness.getState().rainIntensity - 0.13) < 0.001);
+  const weather = createWorldWeatherController(new THREE.Group(), {
+    wetness,
+    quality: 'high',
+    worldState: {
+      defaultStage: 'noon',
+      timeStages: [],
+      nightLights: [],
+      weatherPresets: [row],
+      life: {
+        ambientPresets,
+        ambientEmitters: [],
+        residents: [],
+        animals: [],
+        flocks: [],
+        archetypes: [],
+      },
+    },
+  });
+  weather.update(0.01, 'noon');
+  const stats = weather.getStats();
+  assert.equal(stats.drawCalls, draws);
+  assert.equal(stats.visibleSplashes > 0, draws === 2);
+  if (draws) assert.ok(Math.abs(stats.intensity - 0.72) < 0.001);
+  weather.dispose();
+}

@@ -366,7 +366,11 @@ const lowerRecordNodes = (
   else if (kind === 'plane') one = lowerPlane(record, parent, surfaces, planMap, context);
   else if (kind === 'locator') one = lowerLocator(record, parent, context);
   else one = lowerCustomPrimRecord(record, parent, surfaces, planMap, context);
-  return one === null ? [] : [one];
+  if (!one) return [];
+  const contact = record.node.properties.find((p) => p.name === 'grip_contact')?.value;
+  return contact?.kind === 'boolean' && contact.value
+    ? [{ ...one, tags: [...(one.tags ?? []), 'grip_contact'] }]
+    : [one];
 };
 
 const lowerAssetGeometryChecked = (

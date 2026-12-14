@@ -74,7 +74,7 @@
             return null;
         }
 
-        private static string EmittersError(List<object> emitters, int enclosureCount, Dictionary<string, object> presets)
+        private static string EmittersError(List<object> emitters, int enclosureCount, Dictionary<string, object> presets, HashSet<string> used)
         {
             for (int i = 0; i < emitters.Count; i++)
             {
@@ -88,6 +88,7 @@
                     return label + ".enclosure must be -1 or a valid enclosure index";
                 err = ShapeError(emitter, label);
                 if (err != null) return err;
+                used.Add((string)emitter["preset"]);
                 if (!presets.ContainsKey((string)emitter["preset"])) return "ambience.presets is missing used preset " + emitter["preset"];
             }
             return null;
@@ -100,7 +101,7 @@
                 ((double)plane[0] != 0 || (double)plane[1] != 0 || (double)plane[2] != 0);
         }
 
-        private static string BedsError(List<object> beds, List<object> enclosures, Dictionary<string, object> presets)
+        private static string BedsError(List<object> beds, List<object> enclosures, Dictionary<string, object> presets, HashSet<string> used)
         {
             for (int i = 0; i < beds.Count; i++)
             {
@@ -113,6 +114,7 @@
                 var planes = (List<object>)bed["clipPlanes"];
                 if (planes.Count > 6 || !planes.TrueForAll(BedClipPlaneOk))
                     return label + ".clipPlanes must contain at most 6 finite planes with nonzero normals";
+                used.Add((string)bed["preset"]);
                 if (!presets.ContainsKey((string)bed["preset"])) return "ambience.presets is missing used preset " + bed["preset"];
                 foreach (Dictionary<string, object> enclosure in enclosures)
                     if (BoxesOverlap(bed, enclosure)) return label + " overlaps indoor ambience.enclosures";
@@ -138,14 +140,13 @@
             return null;
         }
 
-        private static string PresetsError(Dictionary<string, object> presets)
+        private static string PresetsError(Dictionary<string, object> presets, HashSet<string> used)
         {
-            string err = AshfoxWorldWire.RecordError(presets, AmbiencePresets, "ambience.presets", true);
-            if (err != null) return err;
             foreach (var preset in presets)
             {
+                if (!used.Contains(preset.Key)) return "ambience.presets unknown field " + preset.Key;
                 string label = "ambience.presets." + preset.Key;
-                err = AshfoxWorldWire.RecordError(preset.Value, AmbiencePreset, label, true);
+                string err = AshfoxWorldWire.RecordError(preset.Value, AmbiencePreset, label, true);
                 if (err != null) return err;
                 var layers = (List<object>)((Dictionary<string, object>)preset.Value)["layers"];
                 if (layers.Count == 0) return label + ".layers must not be empty";
@@ -164,11 +165,12 @@
             var presets = (Dictionary<string, object>)section["presets"];
             err = EnclosuresError(enclosures);
             if (err != null) return err;
-            err = EmittersError((List<object>)section["emitters"], enclosures.Count, presets);
+            var used = new HashSet<string>();
+            err = EmittersError((List<object>)section["emitters"], enclosures.Count, presets, used);
             if (err != null) return err;
-            err = BedsError((List<object>)section["beds"], enclosures, presets);
+            err = BedsError((List<object>)section["beds"], enclosures, presets, used);
             if (err != null) return err;
-            err = PresetsError(presets);
+            err = PresetsError(presets, used);
             if (err != null) return err;
             return section.TryGetValue("reverb", out object reverb)
                 ? AshfoxWorldWire.RecordError(reverb, AmbienceReverb, "ambience.reverb", true)

@@ -45,16 +45,21 @@ const rejectRecord: Reject = (file, span, expected, actual) => {
     },
   ]);
 };
-const readModule = (file: string, source: string, reject: Reject) => {
+export const readRecordModule = (
+  file: string,
+  source: string,
+  reject: Reject = rejectRecord,
+  context?: { unitKey: string },
+) => {
   const parsed = parseAshfoxProgram(source, file);
   if (parsed.diagnostics.length) throw parseFailureError(file, parsed.diagnostics);
   const statements = parsed.file!.top.block.statements;
-  const { designs, typedDesigns } = extractExportedDesignData(
+  const { designs, typedDesigns, checks } = extractExportedDesignData(
     statements,
     (design, check, span) =>
       reject(file, span, 'design check ' + design + '.' + check + ' to resolve to true', 'failed'),
     (span, expected, actual) => reject(file, span, expected, actual),
-    { unitKey: file },
+    context,
   );
   const spans = new Map<string, SourceSpan>();
   const aliases = new Map<string, string>();
@@ -63,13 +68,13 @@ const readModule = (file: string, source: string, reject: Reject) => {
       spans.set(stmt.declaration.name!, stmt.span);
     if (stmt.kind !== 'import') continue;
     const path = resolveImportPath(file, stmt.path);
-    if (aliases.has(stmt.alias)) reject(file, stmt.span, 'unique import', stmt.alias);
+    if (aliases.has(stmt.alias)) reject(file, stmt.span, 'unique import alias', stmt.alias);
     if (path) aliases.set(stmt.alias, path);
   }
-  return { kind: parsed.file!.top.kind, statements, designs, typedDesigns, aliases, spans };
+  return { kind: parsed.file!.top.kind, statements, designs, typedDesigns, checks, aliases, spans };
 };
 
-type RecordModule = ReturnType<typeof readModule>;
+type RecordModule = ReturnType<typeof readRecordModule>;
 export interface RecordScope {
   readonly records: RecordRegistry;
   readonly module: (file: string) => RecordModule | undefined;
@@ -113,7 +118,9 @@ const readRecords = (
   if (known !== undefined) return known;
   const source = read(file);
   const unit =
-    source !== undefined && declaresRecords(source) ? readModule(file, source, reject) : null;
+    source !== undefined && declaresRecords(source)
+      ? readRecordModule(file, source, reject, { unitKey: file })
+      : null;
   cache?.set(file, unit);
   return unit;
 };
@@ -124,6 +131,7 @@ export const createRecordScope = (
   read: (path: string) => string | undefined,
   reject: Reject = rejectRecord,
   cache?: RecordModuleCache,
+  entry?: { file: string; imports?: readonly { alias: string; path: string; target?: string }[] },
 ): RecordScope => {
   const modules = new Map<string, RecordModule>();
   const bySchema: Entries = new Map();
@@ -133,6 +141,29 @@ export const createRecordScope = (
     modules.set(file, unit);
     collect(bySchema, file, unit);
   }
+  const aliases = new Map<string, string>();
+  for (const { alias, path, target = resolveImportPath(entry!.file, path) } of entry?.imports ??
+    []) {
+    if (target) aliases.set(alias, target);
+  }
+  return {
+    records: recordRegistry(modules, bySchema, entry?.file, aliases),
+    module: (file) => modules.get(file),
+  };
+};
+
+export const singleModuleRecords = (file: string, unit: RecordModule) => {
+  const entries: Entries = new Map();
+  collect(entries, file, unit);
+  return recordRegistry(new Map([[file, unit]]), entries);
+};
+
+const recordRegistry = (
+  modules: Map<string, RecordModule>,
+  bySchema: Entries,
+  owner?: string,
+  aliases?: ReadonlyMap<string, string>,
+): RecordRegistry => {
   const sorted = new Map<SchemaId, readonly RecordEntry<SchemaId>[]>();
   for (const [schema, entries] of bySchema) {
     sorted.set(
@@ -149,7 +180,11 @@ export const createRecordScope = (
       const dot = ref.id.indexOf('.');
       const id = ref.id.slice(dot + 1);
       const target =
-        dot < 0 ? ref.target : modules.get(ref.file)?.aliases.get(ref.id.slice(0, dot));
+        dot < 0
+          ? ref.target
+          : (owner === ref.file ? aliases : modules.get(ref.file)?.aliases)?.get(
+              ref.id.slice(0, dot),
+            );
       const entry = entries?.get(id);
       if (entry && ((dot < 0 && !target) || entry.file === target)) return entry as RecordEntry<S>;
       const details = choices(id, entries?.keys() ?? [], schema);
@@ -168,5 +203,5 @@ export const createRecordScope = (
       ]);
     },
   });
-  return Object.freeze({ records, module: (file: string) => modules.get(file) });
+  return records;
 };

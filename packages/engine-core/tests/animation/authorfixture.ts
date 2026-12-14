@@ -7,17 +7,17 @@ import { workspaceFixture } from '../project/workspace/fixtures';
 const RIG = `
   rig contract Rig {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint pelvis { parent = root; role = pelvis; channels = (position, rotation, scale); }
-    joint torso { parent = pelvis; role = body; channels = (rotation, scale); }
+    joint pelvis { parent = root; role=hips;side=none; channels = (position, rotation, scale); }
+    joint torso { parent = pelvis; role=chest; channels = (rotation, scale); }
     joint head { parent = torso; role = head; channels = rotation; }
-    joint arm_l { parent = torso; role = arm; channels = rotation; }
-    joint arm_r { parent = torso; role = arm; channels = rotation; }
-    joint left_thigh { parent = pelvis; role = leg; channels = rotation; }
-    joint left_shin { parent = left_thigh; role = leg; channels = rotation; }
-    joint left_foot { parent = left_shin; role = leg; channels = rotation; }
-    joint right_thigh { parent = pelvis; role = leg; channels = rotation; }
-    joint right_shin { parent = right_thigh; role = leg; channels = rotation; }
-    joint right_foot { parent = right_shin; role = leg; channels = rotation; }
+    joint arm_l { parent = torso; role=upper_limb;limb=arm;side=left; channels = rotation; }
+    joint arm_r { parent = torso; role=upper_limb;limb=arm;side=right; channels = rotation; }
+    joint left_thigh { parent = pelvis; role=upper_limb;limb=leg;side=left; channels = rotation; }
+    joint left_shin { parent = left_thigh; role=lower_limb;limb=leg;side=left; channels = rotation; }
+    joint left_foot { parent = left_shin; role=end_limb;limb=leg;side=left; channels = rotation; }
+    joint right_thigh { parent = pelvis; role=upper_limb;limb=leg;side=right; channels = rotation; }
+    joint right_shin { parent = right_thigh; role=lower_limb;limb=leg;side=right; channels = rotation; }
+    joint right_foot { parent = right_shin; role=end_limb;limb=leg;side=right; channels = rotation; }
     ik_limb leg_l { chain = [left_thigh, left_shin]; pole = (0, 0, -1); ground = 0u; }
     ik_limb leg_r { chain = [right_thigh, right_shin]; pole = (0, 0, -1); ground = 0u; }
     anchor foot_l { joint = left_foot; offset = (0u, -1u, 0u); }
@@ -81,18 +81,21 @@ type OpenedProject = Extract<ReturnType<typeof openAssetProject>, { ok: true }>[
 
 export type CompiledCreature =
   | { readonly ok: true; readonly document: ProjectDocument; readonly project: OpenedProject }
-  | { readonly ok: false; readonly diagnostics: readonly { readonly code: string }[] };
+  | {
+      readonly ok: false;
+      readonly diagnostics: readonly { readonly code: string; readonly message: string }[];
+    };
 
 export const compileCreature = (motions: string, names: readonly string[]): CompiledCreature => {
+  return compileCreatureSource(creatureSource(motions, names));
+};
+export const compileCreatureSource = (source: string): CompiledCreature => {
   const result = openAssetProject({
-    workspace: workspaceFixture(
-      [{ path: 'creature/main.ashfox', source: creatureSource(motions, names) }],
-      {
-        root: 'creature',
-        packageName: 'creature',
-        entries: [{ name: 'creature', path: 'main.ashfox' }],
-      },
-    ),
+    workspace: workspaceFixture([{ path: 'creature/main.ashfox', source }], {
+      root: 'creature',
+      packageName: 'creature',
+      entries: [{ name: 'creature', path: 'main.ashfox' }],
+    }),
     entry: { packageName: 'creature', entryName: 'creature' },
     identity: { id: 'project:authoring', revision: 'r1', createdAt: '2026-01-01T00:00:00.000Z' },
   });

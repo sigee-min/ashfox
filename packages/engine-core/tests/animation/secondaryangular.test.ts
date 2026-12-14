@@ -229,7 +229,7 @@ const makeClip = (heading: Quat, keys: readonly TransformKeyframe[], loop: boole
       {
         id: 'parent',
         parentId: null,
-        role: 'body',
+        role: 'chest',
         restPosition: zero,
         restRotation: heading,
         restScale: [1, 1, 1],

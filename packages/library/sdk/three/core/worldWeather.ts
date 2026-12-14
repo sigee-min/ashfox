@@ -1,13 +1,25 @@
+import { environment } from '../../content/environment';
 import * as THREE from 'three';
-import { WORLD_AMBIENT_TUNING, WEATHER_VOLUME, type WorldAmbientPreset } from '../../spec/ambient';
+import {
+  weatherResponse,
+  WORLD_AMBIENT_TUNING,
+  WEATHER_VOLUME,
+  type WorldAmbientPreset,
+} from '../../spec/ambient';
 import { LOOK_QUALITY_TIERS, type LookQualitySpec, type LookQualityTier } from '../../spec/look';
-import type { WetnessController, WorldPrecipKind } from '../../spec/wetness';
+import {
+  weatherRainTarget,
+  weatherSnowTarget,
+  type WetnessController,
+  type WorldPrecipKind,
+} from '../../spec/wetness';
 import { threeAdapter } from './adapter';
 import { refreshWorldTransform, WorldFrameClock } from './worldFrame';
 import type { LifeGroundPoint } from './worldLifeWalk';
 import { createWorldParticleBudget, type WorldParticleBudget } from './worldParticles';
 import type {
   AshfoxWorldStateMeta,
+  AshfoxWorldWeatherPreset,
   AshfoxWorldWeatherController,
   AshfoxWorldWeatherStats,
 } from './worldTypes';
@@ -31,6 +43,7 @@ export interface AshfoxWorldWeatherOptions {
 
 export interface AshfoxWorldWeatherRuntimeController extends AshfoxWorldWeatherController {
   readonly occlusion: WeatherOcclusionMap;
+  setProfile(profile: AshfoxWorldWeatherPreset): void;
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void;
 }
 
@@ -184,7 +197,10 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   private readonly wetness: WetnessController;
   private readonly budget: WorldParticleBudget;
   private readonly unsubscribeBudget: () => void;
-  private readonly effects: Partial<Record<'rain' | 'snow' | 'splash', WorldAmbientPreset>> = {};
+  private readonly presets: NonNullable<AshfoxWorldStateMeta['life']>['ambientPresets'];
+  private readonly effects: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
+  private readonly impacts: Partial<Record<WorldPrecipKind, WorldAmbientPreset | null>> = {};
+  private appliedImpact: WorldAmbientPreset | null | undefined = null;
   private readonly shared: WeatherUniforms;
   private readonly localScratch = new THREE.Vector3();
   private readonly invGroupScratch = new THREE.Matrix4();
@@ -207,13 +223,11 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     this.wetness = options.wetness;
     const state = options.worldState;
-    if (state?.life?.ambientPresets) {
-      const presets = state.life.ambientPresets;
-      for (const { precipKind, precipPreset } of state.weatherPresets) {
-        if (precipKind !== 'none' && precipPreset) this.effects[precipKind] = presets[precipPreset];
-      }
-      this.effects.splash = presets.splash;
-    }
+    this.presets = state?.life?.ambientPresets;
+    const active = state?.weatherPresets[0];
+    for (const profile of state?.weatherPresets ?? Object.values(environment.profiles))
+      if (profile !== active) this.registerProfile(profile);
+    if (active) this.setProfile(active);
     this.group = new THREE.Group();
     this.group.name = 'ashfoxWorldWeather';
     parent.add(this.group);
@@ -256,14 +270,27 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     this.tier = this.budget.tier;
     this.tierSpec = LOOK_QUALITY_TIERS[this.tier];
     if (!this.tierSpec.weatherSplashes) this.hideLayer(this.splashLayer);
-    if (
-      this.activeKind !== 'none' &&
-      this.activeIntensity > WORLD_AMBIENT_TUNING.intensityEpsilon
-    ) {
+    if (this.activeKind !== 'none' && this.effects[this.activeKind] !== null) {
       this.syncLayers(this.activeKind, this.activeIntensity);
     }
   }
 
+  setProfile(row: AshfoxWorldWeatherPreset): void {
+    this.registerProfile(row);
+    const drops = row.precipKind === 'rain' ? (row.precipIntensity ?? 1) : 0;
+    this.wetness.setTargetRain(weatherRainTarget(row), drops);
+    this.wetness.setTargetSnow(weatherSnowTarget(row));
+  }
+
+  private registerProfile(row: AshfoxWorldWeatherPreset): void {
+    const { precipKind, precipPreset } = row;
+    if (precipKind === 'none') return;
+    const effect = precipPreset === null ? null : this.presets?.[precipPreset];
+    if (this.effects[precipKind] !== effect) this.appliedKind = '';
+    this.effects[precipKind] = effect;
+    const impact = weatherResponse(row)?.impact;
+    this.impacts[precipKind] = impact ? this.presets?.[impact] : null;
+  }
   setOcclusionQuery(query: WeatherOcclusionHeightQuery | undefined): void {
     if (!this.disposed) this.occlusion.setQueryHeight(query);
   }
@@ -287,10 +314,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   ): void {
     if (this.disposed) return;
     this.resolvePrecipState(precipKindHint);
-    if (
-      this.activeKind === 'none' ||
-      this.activeIntensity <= WORLD_AMBIENT_TUNING.intensityEpsilon
-    ) {
+    if (this.activeKind === 'none' || this.effects[this.activeKind] === null) {
       this.hideLayers();
       return;
     }
@@ -343,7 +367,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
   }
 
   private resolvePrecipState(hint: WorldPrecipKind | undefined): void {
-    const rain = this.wetness.getState().rainIntensity;
+    const rain = this.wetness.getDropIntensity();
     const snow = this.wetness.getSnowIntensity();
     if (
       rain <= WORLD_AMBIENT_TUNING.intensityEpsilon &&
@@ -419,7 +443,6 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
     }
     if (needSplash && !this.splashLayer) {
       this.splashLayer = createWeatherLayer('ashfoxWorldWeather_splash', this.shared, 2);
-      applySplashPreset(this.splashLayer.material, this.effects.splash);
       this.group.add(this.splashLayer.mesh);
     }
   }
@@ -433,7 +456,7 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
       return;
     }
     const splashCount =
-      kind === 'rain' && spec.weatherSplashes
+      this.impacts[kind] !== null && spec.weatherSplashes
         ? Math.min(
             WORLD_AMBIENT_TUNING.splashMaxCount,
             Math.floor(total * WORLD_AMBIENT_TUNING.splashShare),
@@ -441,8 +464,13 @@ class WorldWeatherRuntime implements AshfoxWorldWeatherRuntimeController {
         : 0;
     const precipCount = Math.max(1, total - splashCount);
     this.ensureLayers(splashCount > 0);
+    const impact = this.impacts[kind] ?? undefined;
+    if (splashCount && this.splashLayer && this.appliedImpact !== impact) {
+      applySplashPreset(this.splashLayer.material, impact);
+      this.appliedImpact = impact;
+    }
     if (this.appliedKind !== kind) {
-      applyPrecipPreset(this.precipLayer!.material, kind, this.effects[kind]);
+      applyPrecipPreset(this.precipLayer!.material, kind, this.effects[kind] ?? undefined);
       this.appliedKind = kind;
     }
     this.precipLayer!.material.uniforms.uIntensity!.value = intensity;

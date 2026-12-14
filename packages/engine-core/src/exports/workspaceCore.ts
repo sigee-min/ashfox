@@ -55,7 +55,7 @@ export {
 } from '../project/frame';
 export { validateProjectDocument } from '../validation/project/validate';
 export { type InvariantFinding } from '../validation/contract';
-export { CANONICAL_IDLE_CLIP_NAME } from '../animation/idle/contract';
+export { CANONICAL_IDLE_CLIP_NAME } from '../../../library/sdk/language/motion';
 export { inspectNativeSource, type NativeSourceMetadata } from '../project/directory/source';
 export {
   canonicalSourceNewlines,

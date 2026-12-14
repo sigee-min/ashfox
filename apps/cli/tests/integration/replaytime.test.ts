@@ -1,3 +1,4 @@
+import { stdVfxPalette } from '../../../../packages/engine-core/tests/support/vfxpalette';
 import './support/sheetencode';
 import { presetLook } from '../../src/observe/studioLook';
 const studio = { look: presetLook('sunlit_voxel'), quality: 'high', backdrop: 'sky' } as const;
@@ -10,7 +11,6 @@ import {
   clipPlaybackTime,
   compileVfxRecipe,
   emitVfxGlb,
-  VFX_PALETTES,
   vfxFlipbookFrameTime,
   type ProjectDocument,
 } from '@ashfox/engine-core';
@@ -188,7 +188,7 @@ const vfxFixtures: readonly VfxRecipe[] = [
     durationSeconds: 0.65,
     fps: 30,
     loop: 'once',
-    palette: VFX_PALETTES.EmberSolar,
+    palette: stdVfxPalette('EmberSolar'),
     elements: [
       {
         id: 'slash',
@@ -223,7 +223,7 @@ const vfxFixtures: readonly VfxRecipe[] = [
     durationSeconds: 1.2,
     fps: 24,
     loop: 'loop',
-    palette: VFX_PALETTES.HearthGold,
+    palette: stdVfxPalette('HearthGold'),
     elements: [],
     emitters: [
       {

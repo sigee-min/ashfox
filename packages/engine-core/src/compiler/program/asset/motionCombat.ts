@@ -134,7 +134,7 @@ const checkShakeLanding = (
     checkJointChannel(context, state, rig, joint, 'position', op.span);
     return;
   }
-  const landing = Object.values(rig.joints).filter((j) => j.role === 'root' || j.role === 'pelvis');
+  const landing = Object.values(rig.joints).filter((j) => j.role === 'root' || j.role === 'hips');
   if (landing.some((j) => j.channels.includes('position'))) return;
   context.issue(
     state.path,

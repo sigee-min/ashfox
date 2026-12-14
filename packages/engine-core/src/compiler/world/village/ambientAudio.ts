@@ -128,8 +128,11 @@ const emitBuildingRoleAndHearth = (
   const first = firstByBuilding.get(buildingKey) ?? -1;
   const room = collected.enclosures[first];
   const rolePreset = b.placement.role ? ambience.structureRoleRules[b.placement.role] : undefined;
-  const fire = b.lights.find((l) => l.kind === 'hearth');
-  const emitHearth = fire && b.placement.role !== 'forge';
+  const fire = b.lights.find((l) => ambience.lightPresets[l.kind]);
+  const emitHearth =
+    fire &&
+    !(b.placement.role && ambience.exclusiveRoles.has(b.placement.role)) &&
+    ambience.lightPresets[fire.kind];
   if (!rolePreset && !emitHearth) return;
   const anchor: Vec3 = fire
     ? placementWorldPoint(b.placement, fire.position)
@@ -155,12 +158,12 @@ const emitBuildingRoleAndHearth = (
   }
   if (emitHearth) {
     out.push({
-      preset: 'hearth_fire',
+      preset: emitHearth,
       shape: 'point',
       position: anchor,
       gainScale: 1,
       seed: `hearth_${settlementName}_${b.placement.alias}`,
-      stageMask: ambience.presets.hearth_fire.stageMask,
+      stageMask: ambience.presets[emitHearth].stageMask,
       enclosure,
     });
   }
@@ -308,7 +311,7 @@ export const collectAudioAmbience = (input: AmbienceCollectInput): WorldAmbience
   const usedPresets = new Set<AmbiencePresetId>();
   for (const e of cappedEmitters) usedPresets.add(e.preset);
   for (const b of beds) usedPresets.add(b.preset);
-  const presets: Partial<Record<AmbiencePresetId, WorldAmbiencePresetWire>> = {};
+  const presets: Record<AmbiencePresetId, WorldAmbiencePresetWire> = {};
   for (const id of [...usedPresets].sort(compareText)) {
     presets[id] = {
       layers: input.ambience.presets[id].layers.map(projectAmbienceLayerWire),

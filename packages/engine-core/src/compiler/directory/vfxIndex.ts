@@ -147,11 +147,12 @@ export const buildDesignPalette = (
   const edge = fields.edge ?? fields.outer;
   if (core?.kind !== 'color' || mid?.kind !== 'color' || edge?.kind !== 'color') return null;
   const smoke = fields.smoke;
+  if (smoke?.kind !== 'color') return null;
   return {
     name,
     core: core.value,
     mid: mid.value,
     edge: edge.value,
-    smoke: smoke?.kind === 'color' ? smoke.value : '#22242c',
+    smoke: smoke.value,
   };
 };

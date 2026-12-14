@@ -1,29 +1,24 @@
 import { standardSpecifier } from '../../project/stdlib/defaults';
 import {
-  AMBIENT_BLEND_MODES,
-  AMBIENT_PRESET_IDS,
-  AMBIENT_PRESET_RULES,
-  AMBIENT_SPRITE_SHAPES,
   AMBIENT_STAGE_BITS,
-  type AmbientBlendMode,
   type AmbientPresetId,
-  type AmbientSpriteShape,
   type AmbientVolumePreset,
   type WorldAmbientPreset,
 } from '../../../../../packages/library/sdk/spec/ambient';
+import {
+  createRecordScope,
+  type RecordScope,
+  type RecordEntry,
+} from '../../project/stdlib/records';
+import { presetLabel } from '../presetDesignName';
+import { resolveWeather, orderedRecords } from './weather';
 import type { Vec3 } from '../../model/identity';
 import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
-import { decodeUnitNumber } from '../../project/program/syntax/blockLowering';
-import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
-import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-import { lexProgramSource } from '../../project/program/syntax/lex';
 import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { SourceFailureError } from '../../project/source/failure';
 import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
 import { isWorldPropAsset } from './village/propCatalog';
-import { WORLD_WEATHER_PRESETS } from './weather';
-
-const VALID_SPRITES: readonly AmbientSpriteShape[] = AMBIENT_SPRITE_SHAPES;
 const STAGE_TOKENS: Readonly<Record<string, number>> = {
   day: AMBIENT_STAGE_BITS.day,
   dusk: AMBIENT_STAGE_BITS.dusk,
@@ -33,6 +28,12 @@ const ZERO_POS = { offset: 0, line: 1, column: 1 } as const;
 const ZERO_SPAN: SourceSpan = { start: ZERO_POS, end: ZERO_POS };
 
 export interface AmbientPresetSpec extends WorldAmbientPreset {
+  readonly motion: { readonly initSpeedY: number; readonly spreadSpeed: number };
+  readonly weather: string;
+  readonly requiresRadius: boolean;
+  readonly attachLight: boolean;
+  readonly height: number;
+  readonly surface: boolean;
   readonly id: AmbientPresetId;
   readonly stageMask: number;
 }
@@ -42,12 +43,7 @@ export interface AmbientPropRule {
   readonly offset: Vec3;
 }
 
-export type AmbientAreaKind =
-  'meadow' | 'riverbank' | 'sunlit_shaft' | 'deciduous_forest' | 'orchard_flower' | 'shoreline';
-
-type WeatherRow = (typeof WORLD_WEATHER_PRESETS)[keyof typeof WORLD_WEATHER_PRESETS];
-type WeatherRole = Exclude<WeatherRow, { precipKind: 'none' }>['preset'];
-type WeatherRules = Readonly<Record<WeatherRole, AmbientVolumePreset>>;
+export type AmbientAreaKind = string;
 
 export interface AmbientAreaRule {
   readonly kind: AmbientAreaKind;
@@ -60,20 +56,10 @@ export interface ResolvedWorldAmbient {
   readonly propRules: Readonly<Record<string, readonly AmbientPropRule[]>>;
   readonly structureChimneyPreset: AmbientPresetId;
   readonly areaRules: readonly AmbientAreaRule[];
-  readonly weatherRules: WeatherRules;
+  readonly boostedRoles: ReadonlySet<string>;
+  readonly layout: RecordEntry<'particle_layout'>['value'];
+  readonly weather: ReturnType<typeof resolveWeather>;
 }
-
-const presetDesignName = (id: AmbientPresetId): string =>
-  id
-    .split('_')
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join('');
-
-const isPresetId = (v: string): v is AmbientPresetId =>
-  (AMBIENT_PRESET_IDS as readonly string[]).includes(v);
-
-const isVolumePreset = (v: string): v is AmbientVolumePreset =>
-  isPresetId(v) && !AMBIENT_PRESET_RULES[v].requiresRadius;
 
 const parseStageMask = (raw: string, file: string, label: string): number => {
   let mask = 0;
@@ -83,46 +69,6 @@ const parseStageMask = (raw: string, file: string, label: string): number => {
     mask |= bit;
   }
   return mask;
-};
-
-const readNum = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-  design: string,
-): number => {
-  const expr = fields.get(key);
-  if (!expr || expr.kind !== 'number') {
-    return failWorld(
-      file,
-      expr?.span ?? ZERO_SPAN,
-      `${design}.${key} number`,
-      expr?.kind ?? 'missing',
-    );
-  }
-  const decoded = decodeUnitNumber(expr, 'any');
-  if (!decoded.ok || !Number.isFinite(decoded.value)) {
-    return failWorld(file, expr.span, `${design}.${key} finite number`, expr.unit);
-  }
-  return decoded.value;
-};
-
-const readColor = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-  design: string,
-): string => {
-  const expr = fields.get(key);
-  if (!expr || expr.kind !== 'color') {
-    return failWorld(
-      file,
-      expr?.span ?? ZERO_SPAN,
-      `${design}.${key} color`,
-      expr?.kind ?? 'missing',
-    );
-  }
-  return expr.value.toLowerCase();
 };
 
 const readStr = (
@@ -143,68 +89,45 @@ const readStr = (
   return expr.value;
 };
 
-const readBool = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  key: string,
-  file: string,
-  design: string,
-): boolean => {
-  const expr = fields.get(key);
-  if (!expr || expr.kind !== 'boolean') {
-    return failWorld(
-      file,
-      expr?.span ?? ZERO_SPAN,
-      `${design}.${key} bool`,
-      expr?.kind ?? 'missing',
-    );
-  }
-  return expr.value;
-};
-
-const parsePresetDesign = (
-  id: AmbientPresetId,
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  file: string,
-): AmbientPresetSpec => {
-  const name = presetDesignName(id);
-  const blend = readStr(fields, 'blend', file, name);
-  if (!(AMBIENT_BLEND_MODES as readonly string[]).includes(blend)) {
-    failWorld(file, ZERO_SPAN, `${name}.blend in additive|alpha`, blend);
-  }
-  const sprite = readStr(fields, 'sprite', file, name);
-  if (!(VALID_SPRITES as readonly string[]).includes(sprite)) {
-    failWorld(file, ZERO_SPAN, `${name}.sprite in ${VALID_SPRITES.join('|')}`, sprite);
-  }
+const projectEffect = (row: RecordEntry<'ambient_effect'>): AmbientPresetSpec => {
+  const v = row.value;
   return Object.freeze({
-    id,
-    spawnRate: readNum(fields, 'spawn_rate', file, name),
-    lifetime: readNum(fields, 'lifetime', file, name),
-    sizeStart: readNum(fields, 'size_start', file, name),
-    sizeEnd: readNum(fields, 'size_end', file, name),
-    colorStart: readColor(fields, 'color_start', file, name),
-    colorEnd: readColor(fields, 'color_end', file, name),
-    alphaStart: readNum(fields, 'alpha_start', file, name),
-    alphaEnd: readNum(fields, 'alpha_end', file, name),
-    blend: blend as AmbientBlendMode,
-    buoyancy: readNum(fields, 'buoyancy', file, name),
-    drag: readNum(fields, 'drag', file, name),
-    windCoupling: readNum(fields, 'wind_coupling', file, name),
-    curlStrength: readNum(fields, 'curl_strength', file, name),
-    lit: readBool(fields, 'lit', file, name),
-    emissiveGain: readNum(fields, 'emissive_gain', file, name),
-    softFade: readNum(fields, 'soft_fade', file, name),
-    stageMask: parseStageMask(
-      readStr(fields, 'stage_mask', file, name),
-      file,
-      `${name}.stage_mask`,
-    ),
-    sprite: sprite as AmbientSpriteShape,
+    id: presetLabel(row.id) as AmbientPresetId,
+    motion: { initSpeedY: v.initial_speed ?? 0, spreadSpeed: v.spread ?? 0 },
+    weather: v.condition ?? '',
+    requiresRadius: v.requires_radius ?? false,
+    attachLight: v.attach_light ?? false,
+    height: v.height,
+    surface: v.surface ?? false,
+    spawnRate: v.spawn_rate,
+    lifetime: v.lifetime,
+    sizeStart: v.size_start,
+    sizeEnd: v.size_end,
+    colorStart: v.color_start.toLowerCase(),
+    colorEnd: v.color_end.toLowerCase(),
+    alphaStart: v.alpha_start,
+    alphaEnd: v.alpha_end,
+    blend: v.blend,
+    buoyancy: v.buoyancy,
+    drag: v.drag,
+    windCoupling: v.wind_coupling,
+    curlStrength: v.curl_strength,
+    lit: v.lit,
+    emissiveGain: v.emissive_gain,
+    softFade: v.soft_fade,
+    stageMask: parseStageMask(v.stages.join(','), row.file, row.id),
+    sprite: v.sprite,
   });
 };
 
-const parsePropEntry = (raw: string, file: string, propId: string): AmbientPropRule => {
+const parsePropEntry = (
+  presets: ResolvedWorldAmbient['presets'],
+  raw: string,
+  file: string,
+  propId: string,
+): AmbientPropRule => {
   const [preset, coords] = raw.split(':');
-  if (!preset || !isPresetId(preset) || !coords) {
+  if (!preset || !Object.hasOwn(presets, preset) || !coords) {
     failWorld(file, ZERO_SPAN, `PropRules.${propId} "<preset>:x,y,z"`, raw);
   }
   const parts = coords.split(',').map(Number);
@@ -216,6 +139,7 @@ const parsePropEntry = (raw: string, file: string, propId: string): AmbientPropR
 };
 
 const parsePropRules = (
+  presets: ResolvedWorldAmbient['presets'],
   fields: ReadonlyMap<string, AshfoxExpr>,
   file: string,
 ): Readonly<Record<string, readonly AmbientPropRule[]>> => {
@@ -224,32 +148,29 @@ const parsePropRules = (
     if (!isWorldPropAsset(propId)) {
       failWorld(file, expr.span, 'WORLD_PROP_CATALOG id', propId);
     }
-    const raw = readStr(fields, propId, file, 'PropRules');
+    const raw = readStr(fields, propId, file, 'object attachments');
     out[propId] = Object.freeze(
-      raw.split('|').map((item) => parsePropEntry(item.trim(), file, propId)),
+      raw.split('|').map((item) => parsePropEntry(presets, item.trim(), file, propId)),
     );
   }
   return Object.freeze(out);
 };
 
-const AREA_KINDS: readonly AmbientAreaKind[] = [
-  'meadow',
-  'riverbank',
-  'sunlit_shaft',
-  'deciduous_forest',
-  'orchard_flower',
-  'shoreline',
-];
-
 const parseAreaRules = (
+  presets: ResolvedWorldAmbient['presets'],
   fields: ReadonlyMap<string, AshfoxExpr>,
   file: string,
 ): readonly AmbientAreaRule[] => {
   const out: AmbientAreaRule[] = [];
-  for (const kind of AREA_KINDS) {
-    const raw = readStr(fields, kind, file, 'AreaRules');
+  for (const kind of fields.keys()) {
+    const raw = readStr(fields, kind, file, 'region attachments');
     const [preset, stages] = raw.split(':');
-    if (!preset || !isVolumePreset(preset) || !stages) {
+    if (
+      !preset ||
+      !Object.hasOwn(presets, preset) ||
+      presets[preset as AmbientPresetId].requiresRadius ||
+      !stages
+    ) {
       failWorld(file, ZERO_SPAN, `AreaRules.${kind} "<preset>:<stages>"`, raw);
     }
     out.push(
@@ -263,28 +184,6 @@ const parseAreaRules = (
   return Object.freeze(out);
 };
 
-const parseWeatherRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string): WeatherRules => {
-  const roles = new Set<string>();
-  for (const w of Object.values(WORLD_WEATHER_PRESETS)) {
-    if (w.precipKind !== 'none') roles.add(w.preset);
-  }
-  const out: Record<string, AmbientVolumePreset> = {};
-  for (const [weatherId, expr] of fields) {
-    if (!roles.delete(weatherId)) {
-      failWorld(file, expr.span, 'WeatherRules precipitation role', weatherId);
-    }
-    const preset = readStr(fields, weatherId, file, 'WeatherRules');
-    if (!isVolumePreset(preset)) {
-      return failWorld(file, expr.span, `WeatherRules.${weatherId} ambient preset`, preset);
-    }
-    out[weatherId] = preset;
-  }
-  for (const missing of roles) {
-    failWorld(file, ZERO_SPAN, `WeatherRules.${missing} ambient preset`, 'missing');
-  }
-  return Object.freeze(out) as WeatherRules;
-};
-
 const requireDesign = (
   designs: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   name: string,
@@ -295,34 +194,48 @@ const requireDesign = (
   return fields!;
 };
 
-const parseAmbientModule = (source: string, modulePath: string): ResolvedWorldAmbient => {
-  const parsed = parseAshfoxTokens(lexProgramSource(source).tokens, source, modulePath);
-  const diagnostic = parsed.diagnostics[0];
-  if (diagnostic) {
-    failWorld(modulePath, diagnostic.span, 'valid ambient module source', diagnostic.message);
+export const attachmentLayout = <V>(
+  entries: readonly { readonly file: string; readonly value: V }[],
+  file: string,
+): V => {
+  const rows = entries.filter((r) => r.file === file);
+  if (rows.length !== 1)
+    return failWorld(file, ZERO_SPAN, 'one attachment layout', String(rows.length));
+  return rows[0]!.value;
+};
+const parseAmbientModule = (scope: RecordScope, modulePath: string): ResolvedWorldAmbient => {
+  const unit = scope.module(modulePath);
+  if (!unit) return failWorld(modulePath, ZERO_SPAN, 'ambient records', 'missing');
+  const { designs } = unit;
+  const presets: Record<AmbientPresetId, AmbientPresetSpec> = Object.create(null);
+  for (const row of orderedRecords(scope, scope.records.all('ambient_effect'), modulePath)) {
+    const effect = projectEffect(row);
+    if (Object.hasOwn(presets, effect.id))
+      failWorld(row.file, scope.module(row.file)!.spans.get(row.id)!, 'unique effect', effect.id);
+    presets[effect.id] = effect;
   }
-  const top = parsed.file?.top;
-  if (!top || top.kind !== 'module') failWorld(modulePath, ZERO_SPAN, 'module declaration', 'none');
-  const { designs } = extractExportedDesignData(top!.block.statements);
-  const presets = {} as Record<AmbientPresetId, AmbientPresetSpec>;
-  for (const id of AMBIENT_PRESET_IDS) {
-    presets[id] = parsePresetDesign(
-      id,
-      requireDesign(designs, presetDesignName(id), modulePath),
-      modulePath,
-    );
-  }
-  const structureFields = requireDesign(designs, 'StructureRules', modulePath);
-  const chimneyPreset = readStr(structureFields, 'chimney', modulePath, 'StructureRules');
-  if (!isPresetId(chimneyPreset)) {
+  const layout = attachmentLayout(scope.records.all('particle_layout'), modulePath);
+  const structureFields = requireDesign(designs, layout.structures, modulePath);
+  const chimneyPreset = readStr(structureFields, 'chimney', modulePath, 'building attachments');
+  if (!Object.hasOwn(presets, chimneyPreset)) {
     failWorld(modulePath, ZERO_SPAN, 'StructureRules.chimney ambient preset', chimneyPreset);
   }
   return Object.freeze({
     presets: Object.freeze(presets),
-    propRules: parsePropRules(requireDesign(designs, 'PropRules', modulePath), modulePath),
+    propRules: parsePropRules(
+      presets,
+      requireDesign(designs, layout.props, modulePath),
+      modulePath,
+    ),
+    boostedRoles: new Set(layout.boosted),
+    layout,
     structureChimneyPreset: chimneyPreset as AmbientPresetId,
-    areaRules: parseAreaRules(requireDesign(designs, 'AreaRules', modulePath), modulePath),
-    weatherRules: parseWeatherRules(requireDesign(designs, 'WeatherRules', modulePath), modulePath),
+    areaRules: parseAreaRules(
+      presets,
+      requireDesign(designs, layout.areas, modulePath),
+      modulePath,
+    ),
+    weather: resolveWeather(scope, presets, modulePath),
   });
 };
 
@@ -336,6 +249,7 @@ const MAX_AMBIENT_CACHE_ENTRIES = 4;
 export const resolveWorldAmbient = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
+  scope?: RecordScope,
 ): { readonly ambient: ResolvedWorldAmbient; readonly modulePath: string } => {
   const specifier = standardSpecifier(readSource, 'ambient');
   const modulePath = virtualLibraryLogicalPath(specifier);
@@ -343,10 +257,23 @@ export const resolveWorldAmbient = (
   if (source === undefined) {
     return failWorldImport(entryPath, ZERO_SPAN, 'workspace ambient module', specifier);
   }
+  if (scope) return { ambient: parseAmbientModule(scope, modulePath), modulePath };
   const cacheKey = `${modulePath}\0${source}`;
   const cached = AMBIENT_CACHE.get(cacheKey);
   if (cached) return { ambient: cached, modulePath };
-  const ambient = parseAmbientModule(source, modulePath);
+  let records: RecordScope;
+  try {
+    records = createRecordScope([modulePath], readSource, failWorld);
+  } catch (error) {
+    if (!(error instanceof SourceFailureError)) throw error;
+    return failWorld(
+      modulePath,
+      error.diagnostics[0]?.location?.span ?? ZERO_SPAN,
+      'valid ambient module source',
+      error.message,
+    );
+  }
+  const ambient = parseAmbientModule(records, modulePath);
   if (AMBIENT_CACHE.size >= MAX_AMBIENT_CACHE_ENTRIES) AMBIENT_CACHE.clear();
   AMBIENT_CACHE.set(cacheKey, ambient);
   return { ambient, modulePath };

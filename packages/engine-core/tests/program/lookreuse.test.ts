@@ -56,7 +56,7 @@ const extract = extraction.extractExportedDesignData;
 let passes = 0;
 const counted: typeof extract = (...args) => {
   const result = extract(...args);
-  if (result.designs.has('SunlitVoxel')) passes++;
+  if (result.typedDesigns.has('SunlitVoxel')) passes++;
   return result;
 };
 const spy = mock.getter(extraction, 'extractExportedDesignData', () => counted);
@@ -185,7 +185,7 @@ const snapshot = (moduleSource: string, override?: 'golden_hour') => {
 };
 
 const original = snapshot(source);
-const changed = snapshot(source.replace('exposure_ev: ratio = 0.6;', 'exposure_ev: ratio = 0.9;'));
+const changed = snapshot(source.replace('exposure_ev = 0.6;', 'exposure_ev = 0.9;'));
 assert.notEqual(original.exposureEv, changed.exposureEv);
 assert.equal(changed.exposureEv, 0.9);
 assert.equal(snapshot(source, 'golden_hour').preset, 'golden_hour');

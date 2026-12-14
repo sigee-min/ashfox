@@ -1,19 +1,11 @@
 import { isWireRecord, wireRecordError, wireRequired } from './wire.ts';
 
-export const CAMERA_PRESET_IDS = [
-  'natural_eye',
-  'cinematic_vista',
-  'street_level',
-  'portrait_subject',
-  'product_studio',
-  'fixed_exposure',
-] as const;
-export type CameraPresetId = (typeof CAMERA_PRESET_IDS)[number];
+export type CameraPresetId = string;
 export const CAMERA_VIEW_KINDS = ['world_spawn', 'world_preview', 'model', 'structure'] as const;
 export type CameraViewKind = (typeof CAMERA_VIEW_KINDS)[number];
 export const CAMERA_FOCUS_MODES = ['auto_center', 'subject', 'distance'] as const;
-const CAMERA_EXPOSURE_MODES = ['auto', 'manual'] as const;
-const CAMERA_METERING_MODES = ['center_weighted', 'average'] as const;
+export const CAMERA_EXPOSURE_MODES = ['auto', 'manual'] as const;
+export const CAMERA_METERING_MODES = ['center_weighted', 'average'] as const;
 interface CameraPresetFields {
   readonly fov: number;
   readonly aperture: number;
@@ -53,7 +45,7 @@ export interface ResolvedCamera {
 }
 export const CAMERA_LENS_WIRE = {
   viewKind: wireRequired('enum', CAMERA_VIEW_KINDS),
-  preset: wireRequired('enum', CAMERA_PRESET_IDS),
+  preset: wireRequired('text'),
   fov: wireRequired('positive'),
   aperture: wireRequired('positive'),
   focus: wireRequired('enum', CAMERA_FOCUS_MODES),

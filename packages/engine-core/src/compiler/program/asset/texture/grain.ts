@@ -241,7 +241,7 @@ export const applyGrainModes = (
   regions: readonly TextureRegion[],
   modeFor: (region: TextureRegion) => GrainMode,
   seed: number,
-  domain: string,
+  paintKey: string,
   path: string,
   span: SourceSpan,
   issue: AssetTextureIssue,
@@ -253,7 +253,7 @@ export const applyGrainModes = (
     issue(path, span, 'asset.texture-budget', 'Clustered grain exceeds the bounded work budget.');
     return false;
   }
-  const finalSeed = (seed ^ hashText(domain)) >>> 0;
+  const finalSeed = (seed ^ hashText(paintKey)) >>> 0;
   for (const region of active) {
     const mode = modeFor(region);
     if (mode === 'soft') softGrainRegion(region, grid, finalSeed);

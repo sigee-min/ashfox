@@ -100,7 +100,7 @@ const compose = (charts: readonly PreparedChart[], extraRoles = 0) => {
     palette: new Map<string, PaletteRole>([
       ...Array.from(
         { length: extraRoles },
-        (_, i) => ['accent' + (extraRoles - i), { kind: 'accent', color: '#123456' }] as const,
+        (_, i) => ['accent' + (extraRoles - i), { kind: 'color', color: '#123456' }] as const,
       ),
       ['body', body],
     ]),
@@ -236,7 +236,7 @@ assert.equal(grids.length, 100);
 const first = grids[0]!;
 assert.equal(new Set(grids.map((grid) => grid.roleIds)).size, 1);
 assert.equal(new Set(grids.map((grid) => grid.roles)).size, 1);
-assert.deepEqual(first.roles[0], { kind: 'accent', color: '#000000' });
+assert.deepEqual(first.roles[0], { kind: 'color', color: '#000000' });
 assert.equal(raster.roleId(first, 'accent1'), 1);
 assert.equal(raster.roleId(first, 'accent10'), 2);
 assert.equal(raster.roleId(first, 'body'), 100);

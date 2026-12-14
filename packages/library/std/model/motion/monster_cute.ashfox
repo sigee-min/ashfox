@@ -63,6 +63,7 @@ key 0.5s=(0,0,0)smooth;
 }
 }
 export motion poof_die for mushroom.MushroomRig{
+purpose=collapse;
 duration=0.6s;fps=30;loop=hold_on_last_frame;
 track root.position{
 key 0s=(0,0,0) snap;

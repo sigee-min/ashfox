@@ -1,9 +1,5 @@
 import type { CompiledAnchor, HooksDocument } from '../../../hooks/contract';
-import {
-  ARMOR_PIECE_RIG_NAME,
-  type ModelArmorMeta,
-  type ModelRigMeta,
-} from '../../../hooks/armor/contract';
+import { type ModelArmorMeta, type ModelRigMeta } from '../../../hooks/armor/contract';
 import { emptyHooksDocument } from '../../../hooks/resolve';
 import type { ModelHitZone } from '../../../model/hitzone';
 import type { RigSocketAuthoringTelemetry } from '../../../model/telemetry';
@@ -328,7 +324,7 @@ export const appendHooksToGltfDocument = <T extends GltfDocument>(
     worldMats,
     options.unitScale,
     offset,
-    armor !== undefined || options.rigContract === ARMOR_PIECE_RIG_NAME,
+    armor !== undefined,
   );
   const finalHooks = mergeFinalHooks(hooks, [...socketAnchors, ...mountAnchors]);
   const weapon = resolveWeaponExtras(finalHooks, nodes);

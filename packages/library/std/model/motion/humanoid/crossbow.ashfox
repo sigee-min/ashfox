@@ -2,6 +2,7 @@ ashfox 1
 module crossbow{
 import "std/model/rig/biped" as biped;
 export motion biped_crossbow_idle for biped.BipedRig{
+purpose=aim_rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.0s=(0,-0.7u,0)ease_in_out;key 2.0s=(0,-0.4u,0)smooth;}
 track spine.rotation{key 0s=(-2deg,-12deg,0)smooth;key 2.0s=(-2deg,-12deg,0)smooth;}
@@ -14,6 +15,7 @@ track left_forearm.rotation{key 0s=(36deg,0,0)smooth;key 2.0s=(36deg,0,0)smooth;
 track weapon.rotation{key 0s=(-12deg,0,0)smooth;key 2.0s=(-12deg,0,0)smooth;}
 }
 export motion biped_crossbow_aim for biped.BipedRig{
+purpose=aim;
 duration=1.4s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.3u,0)smooth;key 0.7s=(0,-0.45u,0)smooth;key 1.4s=(0,-0.3u,0)smooth;}
 track spine.rotation{key 0s=(-2deg,-8deg,0)smooth;key 0.7s=(-2deg,-8.5deg,0)smooth;key 1.4s=(-2deg,-8deg,0)smooth;}

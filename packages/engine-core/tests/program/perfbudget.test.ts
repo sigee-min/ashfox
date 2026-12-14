@@ -131,7 +131,8 @@ const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
     inst !== undefined ? { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: inst } } } : {};
   const nodes: Record<string, unknown>[] = [
     {
-      name: 'a_LOD0',
+      // An untagged root stays at tier zero even when its name suggests otherwise.
+      name: 'a_LOD2',
       mesh: 0,
       ...(opts.skinned ? { skin: 0 } : {}),
       ...(inst !== undefined ? { extensions: extInst } : {}),
@@ -140,12 +141,15 @@ const buildSyntheticGlb = (opts: SyntheticOpts): Uint8Array => {
   const sceneNodes = [0];
   if (idx1 !== undefined) {
     const n1 =
-      nodes.push({ name: 'a_LOD1', mesh: meshes.push({ primitives: prims(1, idx1) }) - 1 }) - 1;
+      nodes.push({
+        extras: { ashfoxTier: 1 },
+        mesh: meshes.push({ primitives: prims(1, idx1) }) - 1,
+      }) - 1;
     sceneNodes.push(n1);
     if (idx2 !== undefined) {
       const n2 =
         nodes.push({
-          name: 'a_LOD2',
+          extras: { ashfoxTier: 2 },
           mesh: meshes.push({ primitives: prims(opts.lod2Prims!, idx2) }) - 1,
         }) - 1;
       sceneNodes.push(n2);

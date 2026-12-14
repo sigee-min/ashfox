@@ -108,7 +108,7 @@ const collectDesignBlock = (
   return { fields: freeze(fields), checks };
 };
 
-const hasDesignChecks = (declaration: AshfoxNamedBlock) =>
+export const hasDesignChecks = (declaration: AshfoxNamedBlock) =>
   declaration.block.statements.some((item) => item.kind === 'bare' && item.stmtKind === 'check');
 
 const registerTypedDesign = (

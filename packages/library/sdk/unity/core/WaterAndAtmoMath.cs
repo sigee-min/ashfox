@@ -282,7 +282,7 @@
             if (rainIntensity.HasValue && !float.IsNaN(rainIntensity.Value) && !float.IsInfinity(rainIntensity.Value))
             {
                 _wetRainIntensity = Mathf.Clamp01(rainIntensity.Value);
-                _wetTargetRain = _wetRainIntensity;
+                _drops = _dropTarget = _wetTargetRain = _wetRainIntensity;
             }
             if (surfaceWetness.HasValue && !float.IsNaN(surfaceWetness.Value) && !float.IsInfinity(surfaceWetness.Value)) _wetSurface = Mathf.Clamp01(surfaceWetness.Value);
             if (puddleCoverage.HasValue && !float.IsNaN(puddleCoverage.Value) && !float.IsInfinity(puddleCoverage.Value)) _wetPuddle = Mathf.Clamp01(puddleCoverage.Value);
@@ -294,6 +294,7 @@
             if (_disposed || dt <= 0f || float.IsNaN(dt) || float.IsInfinity(dt)) return GetWetness();
             int steps = Math.Min(2048, Math.Max(1, Mathf.CeilToInt(dt / 0.25f)));
             float h = dt / steps;
+            _drops = _dropTarget + (_drops - _dropTarget) * Mathf.Exp(-dt / AshfoxSdkTuning.WetRainRampSec);
             float r0 = _wetRainIntensity;
             float wetness = _wetSurface;
             float puddles = _wetPuddle;

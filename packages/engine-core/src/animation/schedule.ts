@@ -178,7 +178,7 @@ const collectLayerTransitions = (
 
 const combatTargetsJoint = (transition: CombatTransition, joint: RigJoint): boolean => {
   if (transition.jointId !== undefined) return transition.jointId === joint.id;
-  if (transition.shakeTarget) return joint.role === 'root' || joint.role === 'pelvis';
+  if (transition.shakeTarget) return joint.role === 'root' || joint.role === 'hips';
   return true;
 };
 

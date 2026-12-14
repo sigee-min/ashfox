@@ -26,13 +26,13 @@ const FIXTURE_HEAD = `ashfox 1
 model snippet {
   rig contract CreatureRig {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint torso { parent = root; role = body; channels = (position, rotation, scale); }
+    joint torso { parent = root; role=chest; channels = (position, rotation, scale); }
     joint head { parent = torso; role = head; channels = rotation; }
-    joint wing_left { parent = torso; role = wing; channels = rotation; }
-    joint wing_right { parent = torso; role = wing; channels = rotation; }
-    joint thigh_l { parent = root; role = leg; channels = rotation; }
-    joint shin_l { parent = thigh_l; role = leg; channels = rotation; }
-    joint foot_l { parent = shin_l; role = leg; channels = rotation; }
+    joint wing_left { parent = torso; role=wing;limb=wing;side=left; channels = rotation; }
+    joint wing_right { parent = torso; role=wing;limb=wing;side=right; channels = rotation; }
+    joint thigh_l { parent = root; role=upper_limb;limb=leg;side=left; channels = rotation; }
+    joint shin_l { parent = thigh_l; role=lower_limb;limb=leg;side=left; channels = rotation; }
+    joint foot_l { parent = shin_l; role=end_limb;limb=leg;side=left; channels = rotation; }
     joint tail_1 { parent = torso; role = tail; channels = rotation; }
     joint tail_2 { parent = tail_1; role = tail; channels = rotation; }
     chain tail = [tail_1, tail_2];

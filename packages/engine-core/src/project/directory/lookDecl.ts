@@ -1,9 +1,5 @@
-import { isLookHex } from '../../../../../packages/library/sdk/spec/lookWire';
-import {
-  DEFAULT_LOOK_PRESET,
-  LOOK_PRESET_IDS,
-  type LookPresetId,
-} from '../../../../../packages/library/sdk/spec/look';
+import { normalizeLookColor, opaqueLookColor } from '../world/lookColor';
+import { type LookPresetId } from '../../../../../packages/library/sdk/spec/look';
 import type {
   AshfoxBlock,
   AshfoxExpr,
@@ -11,7 +7,6 @@ import type {
   AshfoxUnit,
 } from '../program/syntax/blockAst';
 import {
-  assertClosedChoice,
   assertClosedProps,
   assertSimpleAssign,
   createDomainFail,
@@ -34,7 +29,7 @@ export interface LookValleyMistSpec {
 
 /** `look { preset = ... }` target: a std `presets` design id or an imported user design. */
 export type LookPresetRef =
-  | { readonly kind: 'std'; readonly id: LookPresetId }
+  | { readonly kind: 'std'; readonly id?: LookPresetId }
   | {
       readonly kind: 'design';
       readonly alias: string;
@@ -58,7 +53,7 @@ export interface LookBlockSpec {
 
 /** Look preset reference before a unit's imports bind a design alias to its module. */
 export type ParsedLookPresetRef =
-  | { readonly kind: 'std'; readonly id: LookPresetId }
+  | { readonly kind: 'std'; readonly id?: LookPresetId }
   | { readonly kind: 'design'; readonly alias: string; readonly design: string };
 
 /** Parsed `look` block before import alias binding. */
@@ -82,46 +77,6 @@ const LOOK_KEYS = new Set(['preset', 'sun_elevation', 'sun_azimuth', 'fog_color'
 const CLOUDS_KEYS = new Set(['altitude', 'coverage']);
 const MIST_KEYS = new Set(['altitude', 'density']);
 type NumericLookKind = 'ratio' | 'degree' | 'altitude' | 'nonnegativeRatio' | 'coverage';
-type LookFieldKind = 'color' | 'text' | NumericLookKind;
-
-/** Closed field set of a look design: every std preset and imported user look declares exactly these. */
-export const LOOK_DESIGN_FIELDS = {
-  zenith: 'color',
-  horizon: 'color',
-  sun_halo: 'color',
-  horizon_glow: 'ratio',
-  alpenglow: 'ratio',
-  mie_halo: 'ratio',
-  sun_key_r: 'ratio',
-  sun_key_g: 'ratio',
-  sun_key_b: 'ratio',
-  sun_elevation: 'degree',
-  sun_azimuth: 'degree',
-  sky_bounce_r: 'ratio',
-  sky_bounce_g: 'ratio',
-  sky_bounce_b: 'ratio',
-  ground_bounce: 'color',
-  ambient_r: 'ratio',
-  ambient_g: 'ratio',
-  ambient_b: 'ratio',
-  fog_color: 'color',
-  fog_density: 'nonnegativeRatio',
-  fog_warm_mix: 'ratio',
-  fog_height_falloff: 'nonnegativeRatio',
-  cloud_altitude: 'altitude',
-  cloud_coverage: 'coverage',
-  exposure_ev: 'ratio',
-  grade_warm: 'color',
-  grade_cool: 'color',
-  grade_contrast: 'ratio',
-  grade_saturation: 'ratio',
-  bloom_threshold: 'ratio',
-  bloom_intensity: 'ratio',
-  block_light: 'color',
-  night_emissive_gain: 'nonnegativeRatio',
-  anchor_stage: 'text',
-} as const satisfies Readonly<Record<string, LookFieldKind>>;
-
 // Design arithmetic can yield a plain dimensionless value even in a ratio field.
 const RATIO_UNITS: ReadonlySet<AshfoxUnit> = new Set(['plain', 'ratio']);
 const LOOK_NUMERIC_UNITS: Readonly<Record<NumericLookKind, ReadonlySet<AshfoxUnit>>> = {
@@ -132,7 +87,7 @@ const LOOK_NUMERIC_UNITS: Readonly<Record<NumericLookKind, ReadonlySet<AshfoxUni
   coverage: RATIO_UNITS,
 };
 
-export const readLookNumber = (
+const readLookNumber = (
   expr: AshfoxExpr,
   kind: NumericLookKind,
   label: string,
@@ -217,13 +172,11 @@ const splitLookSubBlocks = (
   return { exprs, subs };
 };
 
-export const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
-  const expected = 'opaque #RRGGBB or #RRGGBBFF color';
+const readLookColorHex = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
+  const expected = opaqueLookColor;
   if (expr.kind !== 'color' && expr.kind !== 'string')
     return fail(file, expr.span, expected, expr.kind);
-  const hex = expr.value.toLowerCase();
-  const rgb = hex.length === 9 && hex.endsWith('ff') ? hex.slice(0, 7) : hex;
-  return isLookHex(rgb) ? rgb : fail(file, expr.span, expected, expr.value);
+  return normalizeLookColor(expr.value) ?? fail(file, expr.span, expected, expr.value);
 };
 
 const readLookIdent = (expr: AshfoxExpr, file: string, fail: FailLookSyntax): string => {
@@ -238,22 +191,10 @@ const parseCloudsBlock = (
 ): LookCloudsSpec => {
   const { exprs } = collectLookProps(block, file, CLOUDS_KEYS, fail);
   const altitude = exprs.has('altitude')
-    ? readLookNumber(
-        exprs.get('altitude')!,
-        LOOK_DESIGN_FIELDS.cloud_altitude,
-        'cloud_altitude',
-        file,
-        fail,
-      )
+    ? readLookNumber(exprs.get('altitude')!, 'altitude', 'cloud_altitude', file, fail)
     : 95;
   const coverage = exprs.has('coverage')
-    ? readLookNumber(
-        exprs.get('coverage')!,
-        LOOK_DESIGN_FIELDS.cloud_coverage,
-        'cloud_coverage',
-        file,
-        fail,
-      )
+    ? readLookNumber(exprs.get('coverage')!, 'coverage', 'cloud_coverage', file, fail)
     : 0.45;
   return { altitude, coverage };
 };
@@ -265,22 +206,10 @@ const parseValleyMistBlock = (
 ): LookValleyMistSpec => {
   const { exprs } = collectLookProps(block, file, MIST_KEYS, fail);
   const altitude = exprs.has('altitude')
-    ? readLookNumber(
-        exprs.get('altitude')!,
-        LOOK_DESIGN_FIELDS.cloud_altitude,
-        'cloud_altitude',
-        file,
-        fail,
-      )
+    ? readLookNumber(exprs.get('altitude')!, 'altitude', 'cloud_altitude', file, fail)
     : 14;
   const density = exprs.has('density')
-    ? readLookNumber(
-        exprs.get('density')!,
-        LOOK_DESIGN_FIELDS.cloud_coverage,
-        'valley_mist.density',
-        file,
-        fail,
-      )
+    ? readLookNumber(exprs.get('density')!, 'coverage', 'valley_mist.density', file, fail)
     : 0.35;
   return { altitude, density };
 };
@@ -293,20 +222,13 @@ const readLookPreset = (
   if (expr.kind === 'path' && expr.segments.length === 2) {
     return { kind: 'design', alias: expr.segments[0]!, design: expr.segments[1]! };
   }
-  const id = assertClosedChoice(
-    readLookIdent(expr, file, fail),
-    LOOK_PRESET_IDS,
-    file,
-    expr.span,
-    'look preset',
-    fail,
-  );
+  const id = readLookIdent(expr, file, fail);
   return { kind: 'std', id };
 };
 
 /** The look of a source without a `look` block: the default std preset, no overrides. */
 export const defaultLookBlock = (span: SourceSpan): LookBlockSpec => ({
-  preset: { kind: 'std', id: DEFAULT_LOOK_PRESET },
+  preset: { kind: 'std' },
   span,
 });
 
@@ -322,7 +244,7 @@ export const parseLookBlock = (
   const { exprs, subs } = splitLookSubBlocks(stmt.block, file, fail);
   const fogExpr = exprs.get('fog_density');
   const fogDensity = fogExpr
-    ? readLookNumber(fogExpr, LOOK_DESIGN_FIELDS.fog_density, 'fog_density', file, fail)
+    ? readLookNumber(fogExpr, 'nonnegativeRatio', 'fog_density', file, fail)
     : undefined;
   const elevation = exprs.get('sun_elevation');
   const azimuth = exprs.get('sun_azimuth');
@@ -332,24 +254,12 @@ export const parseLookBlock = (
   const overrides = {
     ...(elevation
       ? {
-          sunElevationDeg: readLookNumber(
-            elevation,
-            LOOK_DESIGN_FIELDS.sun_elevation,
-            'sun_elevation',
-            file,
-            fail,
-          ),
+          sunElevationDeg: readLookNumber(elevation, 'degree', 'sun_elevation', file, fail),
         }
       : {}),
     ...(azimuth
       ? {
-          sunAzimuthDeg: readLookNumber(
-            azimuth,
-            LOOK_DESIGN_FIELDS.sun_azimuth,
-            'sun_azimuth',
-            file,
-            fail,
-          ),
+          sunAzimuthDeg: readLookNumber(azimuth, 'degree', 'sun_azimuth', file, fail),
         }
       : {}),
     ...(fogColor ? { fogColor: readLookColorHex(fogColor, file, fail) } : {}),
@@ -417,7 +327,7 @@ export const parseLookTokens = (
 };
 
 /**
- * Binds a parsed `look` block (or omitted block -> `DEFAULT_LOOK_PRESET`) to its source
+ * Binds a parsed `look` block (or omitted block selecting the std default) to its source
  * imports so design presets carry their import specifier.
  */
 export const bindLookBlock = (

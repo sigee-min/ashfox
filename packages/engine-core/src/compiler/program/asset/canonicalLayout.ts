@@ -258,7 +258,6 @@ const solidBoxBoundsFromProps = (
 
 interface ParentSolid {
   readonly node: InstantiatedGeometryNode;
-  readonly preferred: boolean;
   bounds: ParentSolidBounds | null;
 }
 
@@ -274,10 +273,10 @@ const indexParentSolids = (
     if (node.kind !== 'cube' && node.kind !== 'taper' && node.kind !== 'wedge') continue;
     const parentId = state.parentFor(record);
     if (parentId === null) continue;
+    // Prefer a sculpted profile over box details, retaining authored order within each group.
     const current = solids.get(parentId);
-    if (current?.preferred) continue;
-    const preferred = /(?:^|\/)(?:skull|head)$/i.test(node.id);
-    if (!current || preferred) solids.set(parentId, { node, preferred, bounds: null });
+    if (!current || (current.node.kind === 'cube' && node.kind !== 'cube'))
+      solids.set(parentId, { node, bounds: null });
   }
   return solids;
 };

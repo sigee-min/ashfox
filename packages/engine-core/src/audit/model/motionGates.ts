@@ -4,6 +4,7 @@ import { mirrorQuatAcrossX, quatAngleDeg, rotateVec3ByQuat } from '../../animati
 import { createLazyValue } from '../../lazy';
 import {
   checkDeathGroundContact,
+  motionBones,
   findMatchingAnimClip,
   minSkinY,
   prepareBakedWorldSampler,
@@ -19,6 +20,7 @@ import {
 } from './poseObb';
 import type { AuditObb } from './primObb';
 
+import { checksAim, MAX_STANCE_TIP_BACKWARD_Z } from './weaponGripAxis';
 const EPS = 1e-6;
 /** Max per-frame rotation delta on non-`step` tracks (degrees). */
 const MAX_FRAME_JUMP_DEG = 35;
@@ -33,24 +35,33 @@ const MAX_BILATERAL_DIFF_DEG = 2.0;
 const REQUIRED_SWING_FLEX_DEG = -25;
 const MAX_SWING_EXT_DEG = 15;
 
-const QUAD_GAIT_RE = /^quad_(?:walk|trot|canter|run|gallop)$/;
-const SYMMETRIC_GAIT_RE = /^quad_(?:walk|trot)$/;
-const FOOT_BONE_RE = /_(?:paw|hoof|foot)$/;
-const FLEX_JOINT_RE = /^(?:front_.*_lower|back_.*_hock)$/;
-const STANCE_CAST_AIM_RE =
-  /^(?:.*_)?(?:idle|stance|cast|channel|aim|brace|heal|ready|guard)(?:_.*)?$/i;
-const BOW_OR_SHIELD_CLIP_RE = /(?:^|_)(?:bow|shield)(?:_|$)/i;
-const MAX_STANCE_TIP_BACKWARD_Z = 0.2;
+const gaitBindings = (ctx: MotionGateContext) => {
+  const bones = motionBones(ctx);
+  const legs = bones.filter((b) => b.limb === 'leg');
+  const opposite = new Map<string, string>();
+  for (const left of legs) {
+    if (left.side !== 'left') continue;
+    const right = legs.find(
+      (r) => r.side === 'right' && r.pair === left.pair && r.role === left.role,
+    );
+    if (right) opposite.set(left.id, right.id);
+  }
+  return {
+    quadruped: bones.some((b) => b.locomotion === 'quadruped'),
+    feet: new Set<string>(legs.filter((b) => b.role === 'end_limb').map((b) => b.id)),
+    flex: new Set<string>(legs.filter((b) => b.role === 'lower_limb').map((b) => b.id)),
+    opposite,
+    held: bones.find((b) => b.role === 'prop' && b.attachment === 'held')?.id,
+  };
+};
 
 const minObbYAt = (
   obbs: readonly AuditObb[],
   restWorld: ReadonlyMap<string, PosedTransform>,
   posed: ReadonlyMap<string, PosedTransform>,
-  boneFilter?: RegExp,
 ): number => {
   let minY = Infinity;
   for (const obb of obbs) {
-    if (boneFilter && (!obb.parentId || !boneFilter.test(obb.parentId))) continue;
     for (const c of transformObb(obb, restWorld, posed).corners) {
       if (c[1] < minY) minY = c[1];
     }
@@ -96,9 +107,13 @@ const quatPitchDeg = (q: Quat): number => {
   return (2 * Math.atan2(sign * q[0], sign * q[3]) * 180) / Math.PI;
 };
 
-const checkSwingFlexion = (clip: BakedClip, failures: string[]): void => {
+const checkSwingFlexion = (
+  flex: ReadonlySet<string>,
+  clip: BakedClip,
+  failures: string[],
+): void => {
   for (const ch of clip.channels) {
-    if (ch.property !== 'rotation' || !FLEX_JOINT_RE.test(ch.jointId) || ch.keys.length === 0) {
+    if (ch.property !== 'rotation' || !flex.has(ch.jointId) || ch.keys.length === 0) {
       continue;
     }
     let minDeg = Infinity;
@@ -117,17 +132,18 @@ const checkSwingFlexion = (clip: BakedClip, failures: string[]): void => {
 };
 
 const checkBilateralSymmetry = (
+  opposite: ReadonlyMap<string, string>,
   clip: BakedClip,
   failures: string[],
   samplers: PreparedBakedChannels,
 ): void => {
-  if (!SYMMETRIC_GAIT_RE.test(clip.name) || clip.duration <= EPS) return;
+  if (clip.purpose !== 'symmetric_stride' || clip.duration <= EPS) return;
   const rotMap = new Map(
     clip.channels.filter((c) => c.property === 'rotation').map((c) => [c.jointId, c]),
   );
   for (const [id, chL] of rotMap) {
-    if (!id.includes('_left_')) continue;
-    const chR = rotMap.get(id.replace('_left_', '_right_'));
+    const partner = opposite.get(id);
+    const chR = partner && rotMap.get(partner);
     if (!chR) continue;
     let maxDiff = 0;
     for (let s = 0; s < 24; s += 1) {
@@ -150,18 +166,17 @@ const sampleObbFootMinY = (
 ): number => {
   let minY = Infinity;
   for (let s = 0; s <= 32; s += 1) {
-    const y = minObbYAt(obbs, restWorld, source.sample((s / 32) * source.duration), FOOT_BONE_RE);
+    const y = minObbYAt(obbs, restWorld, source.sample((s / 32) * source.duration));
     if (y < minY) minY = y;
   }
   return minY;
 };
 
 const sampleSkinFootMinY = (
-  skinBounds: readonly SkinBonePoints[],
+  footBounds: readonly SkinBonePoints[],
   clip: BakedClip,
   sample: NonNullable<MotionClipPoses['baked']>,
 ): number => {
-  const footBounds = skinBounds.filter((b) => FOOT_BONE_RE.test(b.boneId));
   if (footBounds.length === 0) return Infinity;
   let minY = Infinity;
   for (let s = 0; s <= 32; s += 1) {
@@ -172,6 +187,7 @@ const sampleSkinFootMinY = (
 };
 
 const checkQuadFootGroundContact = (
+  feet: ReadonlySet<string>,
   clip: BakedClip,
   ctx: MotionGateContext,
   restWorld: ReadonlyMap<string, PosedTransform> | null,
@@ -180,9 +196,17 @@ const checkQuadFootGroundContact = (
 ): void => {
   let minFootY = Infinity;
   if (ctx.obbs && restWorld && poses.source) {
-    minFootY = sampleObbFootMinY(ctx.obbs, restWorld, poses.source);
+    minFootY = sampleObbFootMinY(
+      ctx.obbs.filter((o) => o.parentId && feet.has(o.parentId)),
+      restWorld,
+      poses.source,
+    );
   } else if (ctx.skinBounds && poses.baked) {
-    minFootY = sampleSkinFootMinY(ctx.skinBounds, clip, poses.baked);
+    minFootY = sampleSkinFootMinY(
+      ctx.skinBounds.filter((b) => feet.has(b.boneId)),
+      clip,
+      poses.baked,
+    );
   }
   if (Number.isFinite(minFootY) && (minFootY < MIN_QUAD_FOOT_Y_U || minFootY > MAX_QUAD_FOOT_Y_U)) {
     failures.push(
@@ -191,36 +215,22 @@ const checkQuadFootGroundContact = (
   }
 };
 
-const sampleWeaponDirZ = (
-  ctx: MotionGateContext,
-  poses: MotionClipPoses,
-  t: number,
-): number | null => {
-  const pose =
-    ctx.model?.scene.nodes['weapon']?.kind === 'bone'
-      ? poses.source?.sample(t).get('weapon')
-      : poses.baked?.(t, ['weapon']).get('weapon');
-  return pose ? rotateVec3ByQuat([0, 0, -1], pose.quat)[2] : null;
-};
-
 const checkWeaponStanceAimForward = (
   clip: BakedClip,
-  ctx: MotionGateContext,
+  held: string | undefined,
   failures: string[],
   poses: MotionClipPoses,
 ): void => {
-  if (!STANCE_CAST_AIM_RE.test(clip.name) || BOW_OR_SHIELD_CLIP_RE.test(clip.name)) return;
-  if (
-    ctx.model?.scene.nodes['weapon']?.kind !== 'bone' &&
-    !ctx.joints?.some((j) => j.id === 'weapon')
-  )
-    return;
+  if (!held || !checksAim(clip.purpose)) return;
+  const ids = [held];
   let worstZ = -Infinity;
   let worstT = 0;
   for (let s = 0; s <= 16; s += 1) {
     const t = (s / 16) * clip.duration;
-    const dz = sampleWeaponDirZ(ctx, poses, t);
-    if (dz !== null && dz > worstZ) {
+    const pose = poses.source?.sample(t).get(held) ?? poses.baked?.(t, ids).get(held);
+    if (!pose) continue;
+    const dz = rotateVec3ByQuat([0, 0, -1], pose.quat)[2];
+    if (dz > worstZ) {
       worstZ = dz;
       worstT = t;
     }
@@ -265,15 +275,16 @@ export const evaluateHardMotionGates = (
 ): readonly string[] => {
   const failures: string[] = [];
   const restWorld = ctx.model ? poseBonesAt(ctx.model.scene.nodes, new Map(), 0) : null;
+  const bindings = gaitBindings(ctx);
   for (const clip of ctx.clips) {
     const poses = prepareClipPoses(clip, ctx, samplers);
     checkRotationContinuity(clip, failures);
     checkDeathGroundContact(clip, ctx, restWorld, failures, poses, samplers);
-    checkWeaponStanceAimForward(clip, ctx, failures, poses);
-    if (QUAD_GAIT_RE.test(clip.name)) {
-      checkSwingFlexion(clip, failures);
-      checkBilateralSymmetry(clip, failures, samplers);
-      checkQuadFootGroundContact(clip, ctx, restWorld, failures, poses);
+    checkWeaponStanceAimForward(clip, bindings.held, failures, poses);
+    if (bindings.quadruped && (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride')) {
+      checkSwingFlexion(bindings.flex, clip, failures);
+      checkBilateralSymmetry(bindings.opposite, clip, failures, samplers);
+      checkQuadFootGroundContact(bindings.feet, clip, ctx, restWorld, failures, poses);
     }
   }
   return failures;

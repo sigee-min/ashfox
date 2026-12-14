@@ -88,10 +88,10 @@ const makeVehicleCase = (opts: {
 model main {
   rig contract TestRig {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint chassis { parent = root; role = body; channels = (position, rotation); }
-    joint door_l { parent = chassis; role = door; channels = rotation; mirror = door_r; }
-    joint door_r { parent = chassis; role = door; channels = rotation; mirror = door_l; }
-    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    joint chassis { parent = root; role=chest; channels = (position, rotation); }
+    joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
+    joint door_r { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_l; }
+    anchor seat_driver { role = seat; joint = chassis; offset = (-4.5u, 5u, -2.5u); }
   }
   skeleton TestSkel implements TestRig {
     bind root { parent_origin = (0u, 0u, 0u); }
@@ -429,11 +429,11 @@ model main {
   assert.match(buriedFix.hint, /main_box/);
   const gripSrc = `ashfox 1
 model main {
-  socket contract GripSocket {}
+  socket contract PalmPort { role=grip; }
   rig contract HRig {
     joint root { parent = none; role = root; channels = rotation; }
-    joint hand_r { parent = root; role = hand; channels = rotation; }
-    socket weapon_mount: GripSocket {
+    joint hand_r { parent = root; role=end_limb;limb=arm;side=right; channels = rotation; }
+    socket weapon_mount: PalmPort {
       joint = hand_r; capacity = one;
       frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); }
     }
@@ -464,7 +464,7 @@ model main {
     geometry { bone root { bone hand_r { cube palm { origin = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = skin.p; } } } }
   }
   component Sword {
-    requires socket grip: GripSocket;
+    requires socket grip: PalmPort;
     requires surface skin: Skin;
     bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
     geometry { bone root { cube hilt { origin = (-0.5u, 4u, -0.5u); size = (1u, 6u, 1u); surface = skin.h; } } }

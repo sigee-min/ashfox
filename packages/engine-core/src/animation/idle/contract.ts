@@ -1,8 +1,6 @@
 import type { AnimationClip, TransformChannel } from '../../model';
 import { transformChannelClosesLoop } from '../loopClosure';
 
-export const CANONICAL_IDLE_CLIP_NAME = 'idle';
-
 const isFiniteNumericVec3 = (value: unknown): value is readonly [number, number, number] =>
   Array.isArray(value) &&
   value.length === 3 &&
@@ -23,7 +21,6 @@ const transformChannelNumericallyCloses = (
 export const idleClipNumericallyCloses = (clip: AnimationClip): boolean => {
   const channels = Object.values(clip.channels);
   return (
-    clip.name === CANONICAL_IDLE_CLIP_NAME &&
     clip.loop === 'loop' &&
     channels.length > 0 &&
     channels.every((channel) => transformChannelNumericallyCloses(channel, clip.durationSeconds))

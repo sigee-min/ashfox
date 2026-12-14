@@ -13,6 +13,7 @@ export type AssetQualityProfile = 'creature' | 'prop' | 'block';
  */
 export interface CompiledModel {
   readonly faceRig?: {
+    readonly face?: boolean;
     readonly heads: readonly string[];
     readonly winged: boolean;
     readonly eyes: readonly {

@@ -207,6 +207,7 @@ const layoutSelectedSurfaces = (
   seen: Set<string>,
 ): readonly LayoutEntry[] => {
   const entries: LayoutEntry[] = [];
+  const paintUses = new Map<string, number>();
   for (const item of selected) {
     if (diagnostics.length >= MAX_DIAGNOSTICS) break;
     const surfaceUsages = [...(bySurface.get(item.surface.symbol.key) ?? [])].sort(compareUsage);
@@ -219,6 +220,7 @@ const layoutSelectedSurfaces = (
       (path, span, code, message, hint, details) =>
         addIssue(diagnostics, seen, { path, span }, code, message, hint, details),
       scene,
+      paintUses,
     );
 
     if (layout !== null) entries.push({ item, layout });

@@ -6,13 +6,13 @@
 
 `ashfox 1` 다음에 `sprite name { … }`를 씁니다. 루트 필수 속성은 `profile`, `canvas`이며 레이어는 원본 순서대로 이름 있는 선언입니다. `ui_9slice` 프로필은 `slice = (left, right, top, bottom);`(`px` 단위, 다른 프로필은 거부)가 필수이며, `{ nineSlice: { left, right, top, bottom } }` 메타데이터를 담은 `<target>.sprite.json`을 함께 출력합니다. `alpha`(`0..1`), 도형 `feather`(`px`), `clip_to` + `inset`은 내부 클리핑과 부드러운 알파 합성을 지원합니다.
 
-| 형태        | 예제                                                        |
-| ----------- | ----------------------------------------------------------- |
-| 대입        | `canvas = (128px, 128px);`                                  |
-| 중첩 레코드 | `shade { form = round; light = top_left; contrast = 2; }`   |
-| 목록        | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`     |
-| 빈 목록     | `axis = [];`                                                |
-| 참조        | `material = shared.steel;`                                  |
+| 형태        | 예제                                                      |
+| ----------- | --------------------------------------------------------- |
+| 대입        | `canvas = (128px, 128px);`                                |
+| 중첩 레코드 | `shade { form = round; light = top_left; contrast = 2; }` |
+| 목록        | `points = [(32px, 44px), (64px, 88px), (104px, 38px)];`   |
+| 빈 목록     | `axis = [];`                                              |
+| 참조        | `material = shared.steel;`                                |
 
 좌표(`canvas`, `at`, `axis`, 도형 점·위치·반지름·두께)에는 부동소수점 `px` 값을 쓸 수 있습니다. `contrast`, `specular`, `amount`, `density`, `jitter`, `seed` 등 단위 없는 수치에는 `px`를 쓰지 않으며 백분율(`%`)은 비율 필드에 허용됩니다.
 
@@ -20,14 +20,14 @@
 
 레이어 ID는 고유(`[a-z][a-z0-9_]{0,47}`)하며 선언 순서대로 합성됩니다.
 
-| 레이어                                                                                               | 필드                                                                                      | 의미                                                                                                  |
-| ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `fill name`                                                                                          | `material`, `pattern`, 선택 `grain`, `alpha`                                              | 전체 캔버스를 심리스 래핑 패턴으로 채움 (`tile` 용도)                                                 |
-| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | 도형 필드(`radius`, `from`/`to`, `rx`/`ry`), `material`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | 4×4 슈퍼샘플링 해석적 SDF 도형을 직접 선언해 래스터화 |
-| `part name`                                                                                          | `mask`, `material`, `at`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha` | 재사용 합성 SDF 마스크 명암 처리                                                                      |
-| `pattern name`                                                                                       | `material`, `pattern`, 선택 `clip`, `clip_to`, `inset`, `alpha`                           | 2D 표면 패턴(`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
-| `outline name`                                                                                       | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                              | 거리장 기반 부드러운 실루엣 아웃라인과 좌상단 내측 림 하이라이트                                      |
-| `erase name`                                                                                         | `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`) | 해석적 SDF로 내부 노치나 구멍 지우기                                                                  |
+| 레이어                                                                                                 | 필드                                                                                                                                                | 의미                                                                                                  |
+| ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `fill name`                                                                                            | `material`, `pattern`, 선택 `grain`, `alpha`                                                                                                        | 전체 캔버스를 심리스 래핑 패턴으로 채움 (`tile` 용도)                                                 |
+| `rect`/`ellipse`/`circle`/`capsule`/`polygon`/`line`/`blade`/`arc`/`ring`/`star`/`bezier`/`badge name` | 도형 필드(`radius`, `from`/`to`, `rx`/`ry`), `material`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip`, `clip_to`, `inset`, `feather`, `alpha` | 4×4 슈퍼샘플링 해석적 SDF 도형을 직접 선언해 래스터화                                                 |
+| `part name`                                                                                            | `mask`, `material`, `at`, `shade`, 선택 `grain`, `mirror`, `pattern`, `clip_to`, `inset`, `alpha`                                                   | 재사용 합성 SDF 마스크 명암 처리                                                                      |
+| `pattern name`                                                                                         | `material`, `pattern`, 선택 `clip`, `clip_to`, `inset`, `alpha`                                                                                     | 2D 표면 패턴(`solid`, `gradient`, `blotch`, `stripe`, `brick`, `plank`, `voronoi`, `dither`, `crack`) |
+| `outline name`                                                                                         | `mode` (`sel_out`, `dark`), `strength` (`1..3`), `inner_rim`                                                                                        | 거리장 기반 부드러운 실루엣 아웃라인과 좌상단 내측 림 하이라이트                                      |
+| `erase name`                                                                                           | `shape` (`rect`, `ellipse`, `capsule`, `polygon`, `line`, `blade`, `arc`, `ring`, `star`, `bezier`, `badge`)                                        | 해석적 SDF로 내부 노치나 구멍 지우기                                                                  |
 
 도형과 패턴 레이어에서는 `clip`을 명시했든 기본값을 사용하든 `clip_to`가 우선합니다. `clip_to`가 없으면 `clip = canvas;`는 투명한 픽셀에도 칠할 수 있고, `clip = occupied;`는 현재 캔버스의 알파에 비례해 적용 범위를 조절합니다. 도형의 기본값은 `canvas`, 패턴의 기본값은 `occupied`입니다.
 
@@ -54,6 +54,8 @@
 - `grain`: `mode` (`none`, `clustered`, `soft`, `directional`), `directional`일 때 `axis` (`horizontal`, `vertical`, `diagonal`), `amount` (`0..2`), `seed` (`0..4294967295`).
 
 ## 완전한 재사용 스프라이트
+
+공유 도형 매개변수는 `"std/sprite/ui/badges" as badges`로 가져옵니다. 마스크에서 `badge mark { variant = badges.pin.variant; cx = badges.pin.cx; cy = badges.pin.cy; rx = badges.pin.rx; ry = badges.pin.ry; }`처럼 사용하세요. 크기 값은 직접 지정해도 됩니다. `damage_digit` 디자인은 틀을 제공하며 글자는 마스크에서 지정합니다.
 
 `badge.ashfox`로 저장하세요:
 

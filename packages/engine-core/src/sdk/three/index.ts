@@ -1,3 +1,4 @@
+import { environment } from '../../../../library/sdk/content/environment';
 import { worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { WORLD_LIFE_CATALOG } from '../../../../../packages/library/sdk/content/worldLife';
 import {
@@ -209,6 +210,7 @@ const emitThreeSdk = (options?: SdkGenerationOptions): readonly GeneratedSdkFile
     .map(([id, weight]) => [id, weight, worldLightFixtures.require(id).halo] as const);
   const bodyModules = [
     `const WORLD_LIGHT_SEED = ${JSON.stringify(fixtureSeed)} as const;`,
+    `const environment = ${JSON.stringify(environment)} as const;`,
     `const WORLD_LIFE_CATALOG = ${JSON.stringify(WORLD_LIFE_CATALOG)} as const;`,
     ...THREE_SPEC_MODULES.map((file) => strip(readSdkSpecFile(file))),
     ...THREE_CORE_CONTRACT_MODULES.map((file) => strip(readThreeCoreFile(file))),

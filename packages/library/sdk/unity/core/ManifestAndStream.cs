@@ -114,7 +114,8 @@ namespace Ashfox.Runtime
 
     [Serializable] public sealed class AshfoxWorldTimeStage { public string stage = ""; public float sunElevationDeg; public float sunAzimuthDeg; public string skyColor = ""; public string horizonColor = ""; public string fogColor = ""; public float fogDensity; public float[] ambientRgb = Array.Empty<float>(); }
     [Serializable] public struct AshfoxWetnessState { public float rainIntensity; public float surfaceWetness; public float puddleCoverage; }
-    [Serializable] public sealed class AshfoxWorldWeatherPreset { public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public string precipKind, precipPreset; public float precipIntensity; }
+    [Serializable] public sealed class WeatherResponse { public float wetness, cloud; public string impact; }
+    [Serializable] public sealed class AshfoxWorldWeatherPreset { public WeatherResponse response; public string preset = "clear"; public string[] climates = Array.Empty<string>(); public float fogMultiplier = 1f; public float windSpeed; public string precipKind, precipPreset; public float precipIntensity; }
     [Serializable] public sealed class AshfoxWorldNightLight
     {
         private static readonly Dictionary<string, double> FixtureWeights = new Dictionary<string, double>

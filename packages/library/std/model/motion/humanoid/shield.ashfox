@@ -2,6 +2,7 @@ ashfox 1
 module shield{
 import "std/model/rig/biped" as biped;
 export motion shield_idle for biped.BipedRig{
+purpose=rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.5u,0)smooth;key 1.0s=(0,-0.8u,0)ease_in_out;key 2.0s=(0,-0.5u,0)smooth;}
 track left_arm.rotation{key 0s=(46deg,22deg,-18deg)smooth;key 1.0s=(48deg,22deg,-18deg)ease_in_out;key 2.0s=(46deg,22deg,-18deg)smooth;}

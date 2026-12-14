@@ -1,5 +1,6 @@
 import { nativeSurface, surfaceKernel, surfaceIds, surfaceVariation } from '../nativeSurface';
 import { WEATHERING_CLASSES } from '../../../../library/sdk/spec/surface';
+import { environment } from '../../../../library/sdk/content/environment';
 import { WORLD_POINT_LIGHT, worldLightFixtures } from '../../../../library/sdk/spec/lightFixtures';
 import { LOOK_QUALITY_TIERS } from '../../../../library/sdk/spec/look';
 import { ambienceModels, ambientModels } from './ambient';
@@ -204,7 +205,23 @@ const composeWorldAdapter = (major: SdkMajor<'unity'>, source: string): string =
     readSdkCoreFile('unity', 'WorldLook.cs'),
     readSdkCoreFile('unity', 'CameraFrame.cs'),
     readSdkCoreFile('unity', 'Ambience.cs'),
-    readSdkCoreFile('unity', 'AmbientFrame.cs'),
+    readSdkCoreFile('unity', 'AmbientFrame.cs').replace(
+      '// @ashfox:weather',
+      Object.values(environment.profiles)
+        .map(
+          ({ preset, wetness, impact, cloud }) =>
+            '[' +
+            JSON.stringify(preset) +
+            '] = new WeatherResponse { wetness = ' +
+            wetness +
+            'f, cloud = ' +
+            cloud +
+            'f, impact = ' +
+            JSON.stringify(impact) +
+            ' },',
+        )
+        .join('\n                '),
+    ),
     readSdkCoreFile('unity', 'WeatherGrid.cs'),
     readSdkCoreFile('unity', 'VolumeFrame.cs'),
     readSdkAdapterFile('unity', major, 'AmbientDraw.cs'),

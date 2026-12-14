@@ -1,3 +1,4 @@
+import type { AuditGateId } from '../../../library/sdk/language/audit';
 import type { AuditQualityGrade } from '@ashfox/internal-contracts';
 import type { AssetQualityProfile, CompiledModel } from '../model/compiled';
 import type { AssetAuthoringTelemetry } from '../model/telemetry';
@@ -6,26 +7,7 @@ export type QualityGrade = AuditQualityGrade;
 export type AuditProfileSource = 'authored' | 'override' | 'inferred';
 type AuditPillarId = 'form' | 'texture' | 'rig';
 
-export type AuditGateId =
-  | 'visible_texture_eyes'
-  | 'no_coplanar_overlap'
-  | 'visible_geometry'
-  | 'ground_contact'
-  | 'no_disconnected_floating_parts'
-  | 'no_buried_hidden_cubes'
-  | 'no_overhanging_expression_slots'
-  | 'no_occluded_expression_slots'
-  | 'readable_expression_eye_size'
-  | 'natural_eye_chromaticity'
-  | 'handheld_grip_alignment'
-  | 'no_baked_handheld_weapons'
-  | 'seat_cavity_clearance'
-  | 'door_hinge_flush'
-  | 'articulated_joint_integrity'
-  | 'texture_coverage_complete'
-  | 'pre_grain_authored_floor'
-  | 'anti_noise_coherence'
-  | 'profile_structural_minimum';
+export type { AuditGateId };
 
 export interface AuditSuggestedFix {
   readonly target: string;
@@ -43,6 +25,7 @@ export interface AuditFinding {
 }
 
 export interface AuditGateResult {
+  readonly waivedReason?: string;
   readonly id: AuditGateId;
   readonly passed: boolean;
   readonly message: string;

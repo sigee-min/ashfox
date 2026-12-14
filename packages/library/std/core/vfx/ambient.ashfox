@@ -3,268 +3,308 @@ ashfox 1
 // Every world depends on this module implicitly; the compiler resolves its designs and rules into
 // WorldAmbientEmitter manifest entries. Gameplay one-shots remain under std/vfx/**.
 module ambient {
-  export design HearthFlame {
-    spawn_rate: ratio = 14;
-    lifetime: ratio = 0.75;
-    size_start: ratio = 0.24;
-    size_end: ratio = 0.08;
-    color_start: color = #fff0b8;
-    color_end: color = #e85214;
-    alpha_start: ratio = 0.9;
-    alpha_end: ratio = 0;
-    blend: string = "additive";
-    buoyancy: ratio = 1.6;
-    drag: ratio = 0.4;
-    wind_coupling: ratio = 0.2;
-    curl_strength: ratio = 0.35;
-    lit: bool = false;
-    emissive_gain: ratio = 1.8;
-    soft_fade: ratio = 0.25;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "puff";
+  export design HearthFlame : ambient_effect {
+    initial_speed = 0.35; spread = 0.14;
+    height = 1;
+    spawn_rate = 14;
+    lifetime = 0.75;
+    size_start = 0.24;
+    size_end = 0.08;
+    color_start = #fff0b8;
+    color_end = #e85214;
+    alpha_start = 0.9;
+    alpha_end = 0;
+    blend = additive;
+    buoyancy = 1.6;
+    drag = 0.4;
+    wind_coupling = 0.2;
+    curl_strength = 0.35;
+    lit = false;
+    emissive_gain = 1.8;
+    soft_fade = 0.25;
+    stages = [day,dusk,night];
+    sprite = puff;
+    attach_light = true;
   }
 
-  export design Ember {
-    spawn_rate: ratio = 6;
-    lifetime: ratio = 1.8;
-    size_start: ratio = 0.06;
-    size_end: ratio = 0.02;
-    color_start: color = #ffd478;
-    color_end: color = #b8320e;
-    alpha_start: ratio = 0.95;
-    alpha_end: ratio = 0;
-    blend: string = "additive";
-    buoyancy: ratio = 1.1;
-    drag: ratio = 0.65;
-    wind_coupling: ratio = 0.45;
-    curl_strength: ratio = 0.75;
-    lit: bool = false;
-    emissive_gain: ratio = 2.2;
-    soft_fade: ratio = 0.15;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "voxel_cube";
+  export design Ember : ambient_effect {
+    initial_speed = 0.55; spread = 0.32;
+    height = 1;
+    spawn_rate = 6;
+    lifetime = 1.8;
+    size_start = 0.06;
+    size_end = 0.02;
+    color_start = #ffd478;
+    color_end = #b8320e;
+    alpha_start = 0.95;
+    alpha_end = 0;
+    blend = additive;
+    buoyancy = 1.1;
+    drag = 0.65;
+    wind_coupling = 0.45;
+    curl_strength = 0.75;
+    lit = false;
+    emissive_gain = 2.2;
+    soft_fade = 0.15;
+    stages = [day,dusk,night];
+    sprite = voxel_cube;
+    attach_light = true;
   }
 
-  export design ChimneySmoke {
-    spawn_rate: ratio = 3;
-    lifetime: ratio = 7.5;
-    size_start: ratio = 0.35;
-    size_end: ratio = 1.45;
-    color_start: color = #bdc2cc;
-    color_end: color = #7c828c;
-    alpha_start: ratio = 0.42;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = 0.95;
-    drag: ratio = 0.25;
-    wind_coupling: ratio = 0.7;
-    curl_strength: ratio = 0.45;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 1.2;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "puff";
+  export design ChimneySmoke : ambient_effect {
+    initial_speed = 0.35; spread = 0.12;
+    height = 2;
+    spawn_rate = 3;
+    lifetime = 7.5;
+    size_start = 0.35;
+    size_end = 1.45;
+    color_start = #bdc2cc;
+    color_end = #7c828c;
+    alpha_start = 0.42;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = 0.95;
+    drag = 0.25;
+    wind_coupling = 0.7;
+    curl_strength = 0.45;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 1.2;
+    stages = [day,dusk,night];
+    sprite = puff;
+    requires_radius = true;
   }
 
-  export design Firefly {
-    spawn_rate: ratio = 2.5;
-    lifetime: ratio = 4.2;
-    size_start: ratio = 0.08;
-    size_end: ratio = 0.06;
-    color_start: color = #e8ff7a;
-    color_end: color = #a8e838;
-    alpha_start: ratio = 0.85;
-    alpha_end: ratio = 0;
-    blend: string = "additive";
-    buoyancy: ratio = 0.08;
-    drag: ratio = 0.9;
-    wind_coupling: ratio = 0.15;
-    curl_strength: ratio = 0.95;
-    lit: bool = false;
-    emissive_gain: ratio = 2.4;
-    soft_fade: ratio = 0.3;
-    stage_mask: string = "night";
-    sprite: string = "puff";
+  export design Firefly : ambient_effect {
+    initial_speed = 0.05; spread = 0.18;
+    height = 4;
+    spawn_rate = 2.5;
+    lifetime = 4.2;
+    size_start = 0.08;
+    size_end = 0.06;
+    color_start = #e8ff7a;
+    color_end = #a8e838;
+    alpha_start = 0.85;
+    alpha_end = 0;
+    blend = additive;
+    buoyancy = 0.08;
+    drag = 0.9;
+    wind_coupling = 0.15;
+    curl_strength = 0.95;
+    lit = false;
+    emissive_gain = 2.4;
+    soft_fade = 0.3;
+    stages = [night];
+    sprite = puff;
   }
 
-  export design SunDust {
-    spawn_rate: ratio = 4;
-    lifetime: ratio = 5.5;
-    size_start: ratio = 0.05;
-    size_end: ratio = 0.04;
-    color_start: color = #fff4d4;
-    color_end: color = #ffe2a8;
-    alpha_start: ratio = 0.32;
-    alpha_end: ratio = 0;
-    blend: string = "additive";
-    buoyancy: ratio = -0.04;
-    drag: ratio = 1.1;
-    wind_coupling: ratio = 0.1;
-    curl_strength: ratio = 0.4;
-    lit: bool = true;
-    emissive_gain: ratio = 0.6;
-    soft_fade: ratio = 0.5;
-    stage_mask: string = "day,dusk";
-    sprite: string = "puff";
+  export design SunDust : ambient_effect {
+    initial_speed = 0; spread = 0.06;
+    height = 5;
+    spawn_rate = 4;
+    lifetime = 5.5;
+    size_start = 0.05;
+    size_end = 0.04;
+    color_start = #fff4d4;
+    color_end = #ffe2a8;
+    alpha_start = 0.32;
+    alpha_end = 0;
+    blend = additive;
+    buoyancy = -0.04;
+    drag = 1.1;
+    wind_coupling = 0.1;
+    curl_strength = 0.4;
+    lit = true;
+    emissive_gain = 0.6;
+    soft_fade = 0.5;
+    stages = [day,dusk];
+    sprite = puff;
   }
 
-  export design LeafFall {
-    spawn_rate: ratio = 3.5;
-    lifetime: ratio = 6;
-    size_start: ratio = 0.14;
-    size_end: ratio = 0.14;
-    color_start: color = #8ca844;
-    color_end: color = #c88632;
-    alpha_start: ratio = 0.92;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = -0.65;
-    drag: ratio = 0.85;
-    wind_coupling: ratio = 0.8;
-    curl_strength: ratio = 0.85;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 0.2;
-    stage_mask: string = "day,dusk";
-    sprite: string = "cross_card";
+  export design LeafFall : ambient_effect {
+    initial_speed = -0.1; spread = 0.22;
+    height = 8;
+    spawn_rate = 3.5;
+    lifetime = 6;
+    size_start = 0.14;
+    size_end = 0.14;
+    color_start = #8ca844;
+    color_end = #c88632;
+    alpha_start = 0.92;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = -0.65;
+    drag = 0.85;
+    wind_coupling = 0.8;
+    curl_strength = 0.85;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.2;
+    stages = [day,dusk];
+    sprite = cross_card;
   }
 
-  export design PetalFall {
-    spawn_rate: ratio = 4;
-    lifetime: ratio = 5.2;
-    size_start: ratio = 0.11;
-    size_end: ratio = 0.1;
-    color_start: color = #ffd8e4;
-    color_end: color = #f2a6be;
-    alpha_start: ratio = 0.88;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = -0.45;
-    drag: ratio = 1;
-    wind_coupling: ratio = 0.9;
-    curl_strength: ratio = 0.9;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 0.2;
-    stage_mask: string = "day,dusk";
-    sprite: string = "cross_card";
+  export design PetalFall : ambient_effect {
+    initial_speed = -0.08; spread = 0.24;
+    height = 6;
+    spawn_rate = 4;
+    lifetime = 5.2;
+    size_start = 0.11;
+    size_end = 0.1;
+    color_start = #ffd8e4;
+    color_end = #f2a6be;
+    alpha_start = 0.88;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = -0.45;
+    drag = 1;
+    wind_coupling = 0.9;
+    curl_strength = 0.9;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.2;
+    stages = [day,dusk];
+    sprite = cross_card;
   }
 
-  export design FountainMist {
-    spawn_rate: ratio = 8;
-    lifetime: ratio = 2.4;
-    size_start: ratio = 0.28;
-    size_end: ratio = 0.72;
-    color_start: color = #dceef8;
-    color_end: color = #ffffff;
-    alpha_start: ratio = 0.28;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = 0.35;
-    drag: ratio = 0.75;
-    wind_coupling: ratio = 0.55;
-    curl_strength: ratio = 0.5;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 0.8;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "puff";
+  export design FountainMist : ambient_effect {
+    initial_speed = 0.25; spread = 0.36;
+    height = 2;
+    spawn_rate = 8;
+    lifetime = 2.4;
+    size_start = 0.28;
+    size_end = 0.72;
+    color_start = #dceef8;
+    color_end = #ffffff;
+    alpha_start = 0.28;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = 0.35;
+    drag = 0.75;
+    wind_coupling = 0.55;
+    curl_strength = 0.5;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.8;
+    stages = [day,dusk,night];
+    sprite = puff;
   }
 
-  export design ShoreMist {
-    spawn_rate: ratio = 3;
-    lifetime: ratio = 4.8;
-    size_start: ratio = 0.65;
-    size_end: ratio = 1.6;
-    color_start: color = #d4e8f4;
-    color_end: color = #eef6fa;
-    alpha_start: ratio = 0.2;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = 0.15;
-    drag: ratio = 0.6;
-    wind_coupling: ratio = 0.65;
-    curl_strength: ratio = 0.35;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 1.4;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "puff";
+  export design ShoreMist : ambient_effect {
+    initial_speed = 0.08; spread = 0.22;
+    height = 3;
+    surface = true;
+    spawn_rate = 3;
+    lifetime = 4.8;
+    size_start = 0.65;
+    size_end = 1.6;
+    color_start = #d4e8f4;
+    color_end = #eef6fa;
+    alpha_start = 0.2;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = 0.15;
+    drag = 0.6;
+    wind_coupling = 0.65;
+    curl_strength = 0.35;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 1.4;
+    stages = [day,dusk,night];
+    sprite = puff;
   }
 
-  export design Splash {
-    spawn_rate: ratio = 12;
-    lifetime: ratio = 0.65;
-    size_start: ratio = 0.1;
-    size_end: ratio = 0.05;
-    color_start: color = #e6f4fc;
-    color_end: color = #b8daf0;
-    alpha_start: ratio = 0.75;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = -4.2;
-    drag: ratio = 0.3;
-    wind_coupling: ratio = 0.25;
-    curl_strength: ratio = 0.2;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 0.15;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "shard";
+  export design Splash : ambient_effect {
+    initial_speed = 1.85; spread = 0.85;
+    height = 1;
+    spawn_rate = 12;
+    lifetime = 0.65;
+    size_start = 0.1;
+    size_end = 0.05;
+    color_start = #e6f4fc;
+    color_end = #b8daf0;
+    alpha_start = 0.75;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = -4.2;
+    drag = 0.3;
+    wind_coupling = 0.25;
+    curl_strength = 0.2;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.15;
+    stages = [day,dusk,night];
+    sprite = shard;
   }
 
-  export design Rain {
-    spawn_rate: ratio = 45;
-    lifetime: ratio = 1.4;
-    size_start: ratio = 0.04;
-    size_end: ratio = 0.04;
-    color_start: color = #c8dcf0;
-    color_end: color = #a8c4dc;
-    alpha_start: ratio = 0.48;
-    alpha_end: ratio = 0.12;
-    blend: string = "alpha";
-    buoyancy: ratio = -14;
-    drag: ratio = 0.05;
-    wind_coupling: ratio = 0.45;
-    curl_strength: ratio = 0.05;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 0.4;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "shard";
+  export design Rain : ambient_effect {
+    initial_speed = -2.5; spread = 0.15; condition = rain;
+    height = 24;
+    spawn_rate = 45;
+    lifetime = 1.4;
+    size_start = 0.04;
+    size_end = 0.04;
+    color_start = #c8dcf0;
+    color_end = #a8c4dc;
+    alpha_start = 0.48;
+    alpha_end = 0.12;
+    blend = alpha;
+    buoyancy = -14;
+    drag = 0.05;
+    wind_coupling = 0.45;
+    curl_strength = 0.05;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.4;
+    stages = [day,dusk,night];
+    sprite = shard;
   }
 
-  export design Snow {
-    spawn_rate: ratio = 24;
-    lifetime: ratio = 5.5;
-    size_start: ratio = 0.09;
-    size_end: ratio = 0.08;
-    color_start: color = #f4f8ff;
-    color_end: color = #dce8f8;
-    alpha_start: ratio = 0.82;
-    alpha_end: ratio = 0;
-    blend: string = "alpha";
-    buoyancy: ratio = -1.2;
-    drag: ratio = 0.75;
-    wind_coupling: ratio = 0.85;
-    curl_strength: ratio = 0.65;
-    lit: bool = true;
-    emissive_gain: ratio = 0;
-    soft_fade: ratio = 0.4;
-    stage_mask: string = "day,dusk,night";
-    sprite: string = "puff";
+  export design Snow : ambient_effect {
+    initial_speed = -0.2; spread = 0.25; condition = snowstorm;
+    height = 24;
+    spawn_rate = 24;
+    lifetime = 5.5;
+    size_start = 0.09;
+    size_end = 0.08;
+    color_start = #f4f8ff;
+    color_end = #dce8f8;
+    alpha_start = 0.82;
+    alpha_end = 0;
+    blend = alpha;
+    buoyancy = -1.2;
+    drag = 0.75;
+    wind_coupling = 0.85;
+    curl_strength = 0.65;
+    lit = true;
+    emissive_gain = 0;
+    soft_fade = 0.4;
+    stages = [day,dusk,night];
+    sprite = puff;
   }
 
-  export design PropRules {
+  export design ParticleAttachments : particle_layout {
+    props = EffectObjects;
+    structures = EffectBuildings;
+    areas = EffectRegions;
+    terrain = [[temperate_grass, meadow], [riverbed, riverbank], [temperate_forest, deciduous_forest], [beach_sand, shoreline]];
+    dry = [meadow];
+    flowers = [village_garden, flower_trough, stone_planter, orchard_tree, blossom_maple];
+    light = hearth;
+    boosted = [forge];
+    rate = 1.35;
+  }
+
+  export design EffectObjects {
     village_hearth: string = "hearth_flame:0,0.65,0|ember:0,0.75,0|chimney_smoke:0,0.9,0";
     village_fountain: string = "fountain_mist:0,1.2,0|splash:0,0.9,0";
   }
 
-  export design StructureRules {
+  export design EffectBuildings {
     chimney: string = "chimney_smoke";
   }
 
-  export design AreaRules {
+  export design EffectRegions {
     meadow: string = "firefly:night";
     riverbank: string = "firefly:night";
     sunlit_shaft: string = "sun_dust:day,dusk";
@@ -273,8 +313,26 @@ module ambient {
     shoreline: string = "shore_mist:day,dusk,night";
   }
 
-  export design WeatherRules {
-    rain: string = "rain";
-    snowstorm: string = "snow";
+  export design ClearWeather : weather_preset {
+    label = clear;
+    climates = [temperate, arid, tropical, tundra, volcanic];
+    fog = 1; wind = 2.5; cloud = 0; precipitation = none; intensity = 0; wetness = 0;
+  }
+  export design RainWeather : weather_preset {
+    label = rain;
+    climates = [temperate, tropical];
+    fog = 1.6; wind = 7.5; cloud = 1; precipitation = rain; intensity = 0.72; wetness = 0.72;
+    effect = rain; impact = splash;
+  }
+  export design SnowstormWeather : weather_preset {
+    label = snowstorm;
+    climates = [tundra];
+    fog = 2.1; wind = 12; cloud = 1; precipitation = snow; intensity = 0.85; wetness = 0;
+    effect = snow;
+  }
+  export design AshfallWeather : weather_preset {
+    label = ashfall;
+    climates = [volcanic];
+    fog = 1.9; wind = 5.5; cloud = 1; precipitation = none; intensity = 0.6; wetness = 0;
   }
 }

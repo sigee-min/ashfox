@@ -223,6 +223,7 @@ const addWorldStructureRefs = (
 type WorldModels = Pick<WorldCompileInputs, 'models' | 'implicitModels'>;
 
 export interface DirectoryWorldPlan {
+  readonly ambience: WorldCompileInputs['ambience'];
   readonly previews?: AssetDeclarations;
   readonly unit: WorldSourceUnit;
   readonly build: (models?: WorldModels) => WorldProduct;
@@ -406,13 +407,16 @@ const readWorldEntry = (
   );
   const paths = collectImportDependencyPaths(filesByPath, roots, packages, cache);
   paths.add(entryPath);
-  const scope = createRecordScope(paths, readSource, failWorld, cache?.recordModules);
+  const scope = createRecordScope(paths, readSource, failWorld, cache?.recordModules, {
+    file: entryPath,
+    imports: parsed.presetImports,
+  });
   const unit = classifyWorldAssets(parsed, entryPath, readSource, scope);
   const { look, paths: lookPaths } = resolveLook(unit.look, entryPath, readSource);
   const viewContext = {
     look,
     file: entryPath,
-    cameraResolver: cameraFor(filesByPath),
+    cameraResolver: cameraFor(filesByPath, scope.records),
     resolvePreset: createPresetLookResolver(entryPath, readSource),
   };
   const previews =
@@ -434,15 +438,14 @@ const readWorldEntry = (
     packages,
     cache,
   );
-  const { ambient } = resolveWorldAmbient(entryPath, readSource);
-  const { water } = resolveWorldWaterModule(entryPath, readSource);
-  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope);
+  const { ambient } = resolveWorldAmbient(entryPath, readSource, scope);
+  const { water } = resolveWorldWaterModule(entryPath, readSource, scope);
+  const { ambience } = resolveWorldAmbience(entryPath, readSource, scope, unit.ambienceRules);
   for (const path of lookPaths) paths.add(path);
   const inputs = { surfaces, ...viewContext, ambient, water, ambience };
   return { unit, readSource, previews, resolved, paths, inputs };
 };
 
-/** Parses and compiles a directory-workspace `world` entry without building GLB chunk artifacts. */
 export const planDirectoryWorld = (
   filesByPath: ReadonlyMap<string, DirectoryFile>,
   entryPath: string,
@@ -475,6 +478,7 @@ export const planDirectoryWorld = (
   return {
     unit,
     build,
+    ambience: inputs.ambience,
     previews,
     paths,
     cameraViews: resolveWorldCameraViews(unit, inputs),

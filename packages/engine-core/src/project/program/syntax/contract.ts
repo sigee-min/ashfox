@@ -22,6 +22,7 @@ export type {
 export const PBR_PROPERTY = Object.freeze({
   roughness: 'roughness',
   metallic: 'metallic',
+  lumaMetallic: 'luma_metallic',
   roughnessVariation: 'roughness_variation',
   normalStrength: 'normal_strength',
   edgeWear: 'edge_wear',
@@ -36,7 +37,13 @@ export const STAMP_USE_KEYS = Object.freeze([
   'flip',
   'face_role',
 ]);
-export const CHART_PROPERTY_KEYS = Object.freeze(['origin', 'fill', 'grain', ...PBR_KEYS]);
+export const CHART_PROPERTY_KEYS = Object.freeze([
+  'origin',
+  'fill',
+  'grain',
+  'paint_key',
+  ...PBR_KEYS,
+]);
 
 /** Deterministic source-level procedural chart pattern. */
 export interface ProgramTexturePattern {

@@ -169,6 +169,7 @@ const assertQuatClose = (actual: Quat, expected: Quat, label: string, tolDeg = 1
   const idleClip: AnimationClip = {
     id: 'idle' as ClipId,
     name: 'idle',
+    purpose: 'aim_rest',
     durationSeconds: 1,
     fps: 24,
     loop: 'loop',

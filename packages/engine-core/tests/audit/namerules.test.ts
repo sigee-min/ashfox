@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { auditModel, evaluateAssetQuality } from '../../src/audit/model/evaluate';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 import { probes } from './nameprobes';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -5,25 +9,26 @@ import path from 'node:path';
 import { capture } from './namecapture';
 import { grip } from './namegrip';
 import { buildChannelLookup, poseBonesAt } from '../../src/audit/model/poseObb';
-import { isDeathCollapseClip, isBodySupportBone } from '../../src/animation/deathPin';
+import { isDeathCollapseClip, type deathPartition } from '../../src/animation/deathPin';
 import type { AnimationClip } from '../../src/model/motion';
 import type { CompiledModel } from '../../src/model/compiled';
 
 type Capture = ReturnType<typeof capture>;
-function deathRole(id: string, roles: Capture['partition']) {
+function deathRole(id: string, roles: ReturnType<typeof deathPartition>) {
   if (roles.isCore(id)) return 'core';
   if (roles.isWeapon(id)) return 'weapon';
   if (roles.isGear(id)) return 'gear';
-  return isBodySupportBone(id) ? 'support' : 'other';
+  return 'support';
 }
 function deaths(
   model: CompiledModel,
-  roles: Capture['partition'],
+  roles: ReturnType<typeof deathPartition> | undefined,
   clips: readonly AnimationClip[],
 ) {
   return Object.values(model.animations)
-    .filter((c) => isDeathCollapseClip(c.name, c.loop))
+    .filter((c) => isDeathCollapseClip(c.purpose, c.loop))
     .map((clip) => {
+      assert.ok(roles);
       const pose = poseBonesAt(model.scene.nodes, buildChannelLookup(clip), clip.durationSeconds);
       const joints = Array.from(pose, ([id, p]) => [
         id,
@@ -48,10 +53,11 @@ function deaths(
     });
 }
 
-function reportNameRules({ products, rigs, surfaces, partition }: Capture) {
+function reportNameRules({ products, rigs, surfaces, partitions }: Capture) {
   return products.map((product) => {
     assert.equal(product.kind, 'model');
-    const { model, telemetry } = product;
+    const { telemetry } = product;
+    const model = auditModel(product);
     assert.ok(telemetry);
     const clips = rigs.get(model.name);
     assert.ok(clips);
@@ -72,7 +78,7 @@ function reportNameRules({ products, rigs, surfaces, partition }: Capture) {
       asset: model.name,
       death: deaths(
         model,
-        partition,
+        partitions.get(model.name),
         clips.map((c) => c.source),
       ),
       retarget,
@@ -91,7 +97,7 @@ assert.ok(example && example.kind === 'model');
 assert.ok(rows.some((r) => r.death.some((c) => c.pin.length > 0)));
 assert.ok(rows.some((r) => r.retarget.corrections.length > 0));
 assert.ok(rows.some((r) => r.grip.frame));
-const boundary = probes(example.model, results.partition);
+const boundary = probes(auditModel(example));
 
 const encode = (row: unknown) =>
   JSON.stringify(row, (_, v) => (typeof v === 'number' ? Number(v.toFixed(6)) : v));
@@ -116,3 +122,27 @@ for (const area of ['death', 'retarget', 'grip', 'materials'] as const) {
   );
 }
 verify('nameprobes', Object.entries(boundary));
+
+function tramSnapshot(rename: (source: string) => string) {
+  const { cfg, files } = loadSlicedShowcaseWorkspace({ models: ['clockwork_tram'] });
+  const result = compileDirectoryWorkspace(
+    rename(cfg),
+    files.map(({ path, source }) => ({ path: rename(path), source: rename(source) })),
+    loadStdLibsCached(),
+  );
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const product = result.products[0]!;
+  assert.ok(product.kind === 'model');
+  return {
+    audit: evaluateAssetQuality(product),
+    textures: Object.values(product.model.textures).map(({ pbr, raster }) =>
+      createHash('sha256')
+        .update(JSON.stringify([pbr, raster]))
+        .digest('hex'),
+    ),
+  };
+}
+assert.deepEqual(
+  tramSnapshot((s) => s.replaceAll('clockwork_tram', 'wooden_train').replace(/\bdeck\b/g, 'dock')),
+  tramSnapshot((s) => s),
+);

@@ -1,3 +1,5 @@
+import type { SocketRole } from '../../../model/joint';
+import type { JointBinding } from '../../../model/joint';
 import type {
   CombatOps,
   CueEvent,
@@ -29,13 +31,12 @@ import type {
 } from './contract';
 
 /** Compiler-private plan. Every authored expression has already been evaluated. */
-export interface InstantiatedBone {
+export interface InstantiatedBone extends JointBinding {
   readonly id: string;
   readonly semanticJoint: string;
   readonly parentId: string | null;
   /** Origin and axes are relative to the parent joint, or model for a root. */
   readonly parentRestFrame: AssetExactFrame;
-  readonly role?: string | null;
   readonly channels?: readonly AssetMotionChannel[];
   readonly mirror?: string | null;
   readonly limits?: JointLimits | null;
@@ -121,6 +122,7 @@ export interface InstantiatedSurfaceBinding {
 }
 
 export interface InstantiatedSocketConnection {
+  readonly role?: SocketRole;
   readonly id: string;
   readonly fromInstance: string;
   readonly fromPort: string;
@@ -213,6 +215,7 @@ export interface InstantiatedMotion {
   readonly sourcePath: string;
   readonly duration: AssetNumberValue;
   readonly fps: AssetNumberValue;
+  readonly purpose?: import('../../../model/motion').MotionPurpose;
   readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
   readonly restRelative: AssetBooleanValue;
   readonly channels: readonly InstantiatedMotionChannel[];
@@ -237,6 +240,7 @@ export interface AssetBudgetLedger {
 }
 
 interface InstantiatedRigSocket {
+  readonly role?: SocketRole;
   readonly id: string;
   readonly contract: string;
   readonly joint: string;

@@ -1,5 +1,6 @@
 ashfox 1
 module quadruped_body{
+import "std/core/material/finish" as finish;
 import "std/model/rig/quadruped" as q;
 export surface contract QuadrupedCoatSurface{
 chart pelvis box{}
@@ -93,12 +94,12 @@ stamp wt{
 size=(4px,2px);
 rect ink_n{x=0px;y=0px;width=1px;height=2px;mirror=x;fill=n;}
 }
-chart pelvis box{
+chart pelvis box:finish.fur_finish{paint_key=coat__pelvis;
 fill=c;
 pattern gradient{to=m;axis=y;soft=0.18;}
 }
-chart spine box{fill=c;}
-chart chest box{
+chart spine box:finish.fur_finish{paint_key=coat__spine;fill=c;}
+chart chest box:finish.fur_finish{paint_key=coat__chest;
 fill=c;
 pattern gradient{to=m;axis=y;soft=0.18;}
 pattern ao{strength=0.3;radius=0.8u;}
@@ -106,56 +107,56 @@ face north{
 stamp rf{at=(2px,1px);protect=true;}
 }
 }
-chart accent box{
+chart accent box{paint_key=coat__accent;
 fill=c;
 pattern gradient{to=b;axis=y;soft=0.2;}
 }
-chart neck box{fill=c;}
-chart head box{
+chart neck box{paint_key=coat__neck;fill=c;}
+chart head box{paint_key=coat__head;
 fill=c;
 pattern gradient{to=m;axis=y;soft=0.18;}
 pattern ao{strength=0.22;radius=0.7u;}
 }
-chart muzzle box{fill=b;}
-chart nose box{fill=n;roughness=0.22;metallic=0.05;}
-chart ear box{
+chart muzzle box:finish.skin_finish{paint_key=coat__muzzle;fill=b;}
+chart nose box{paint_key=coat__nose;fill=n;roughness=0.22;metallic=0.05;}
+chart ear box:finish.fur_finish{paint_key=coat__ear;
 fill=m;
 pattern border{paint=b;width=1px;edges=bottom;}
 }
-chart limb_upper box{fill=c;}
-chart thigh box{fill=c;}
-chart limb_lower box{fill=b;}
-chart paw box{
+chart limb_upper box{paint_key=coat__limb_upper;fill=c;}
+chart thigh box:finish.fur_finish{paint_key=coat__thigh;fill=c;}
+chart limb_lower box{paint_key=coat__limb_lower;fill=b;}
+chart paw box:finish.leather_finish{paint_key=coat__paw;
 fill=b;
 face north{
 stamp wt{at=(0px,1px);protect=true;}
 }
 }
-chart tail_base box{fill=c;}
-chart tail_mid box{fill=m;}
-chart tail_tip box{fill=b;}
-chart tuft flat{mask{
+chart tail_base box:finish.fur_finish{paint_key=coat__tail_base;fill=c;}
+chart tail_mid box:finish.fur_finish{paint_key=coat__tail_mid;fill=m;}
+chart tail_tip box:finish.fur_finish{paint_key=coat__tail_tip;fill=b;}
+chart tuft flat{paint_key=coat__tuft;mask{
 rect panel1{mirror=y;x=0.5px;y=0.5px;width=2px;height=1px;}
 rect panel2{x=0px;y=0px;width=0.5px;height=2px;}
 rect panel3{x=0.5px;y=0px;width=1px;height=0.5px;}
 rect panel4{x=1px;y=2.5px;width=1px;height=0.5px;}
 rect panel5{mirror=y;x=2.5px;y=1px;width=0.5px;height=0.5px;}
 }fill=b;}
-chart face_neutral flat{
+chart face_neutral flat{paint_key=coat__face_neutral;
 mask{
 rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
 }
 fill=c;
 stamp en{at=(1px,2px);protect=true;}
 }
-chart face_blink flat{
+chart face_blink flat{paint_key=coat__face_blink;
 mask{
 rect panel1{mirror=x;x=0.5px;y=2px;width=1.5px;height=0.5px;}
 }
 fill=c;
 stamp eb{at=(1px,2px);protect=true;}
 }
-chart face_alert flat{
+chart face_alert flat{paint_key=coat__face_alert;
 mask{
 rect panel1{mirror=x;x=0.5px;y=1px;width=1.5px;height=1.5px;}
 }

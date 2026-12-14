@@ -1,10 +1,12 @@
+import { attachmentLayout } from './ambientDesign';
+import { bindAmbienceRules } from './ambienceRules';
+import { presetLabel } from '../presetDesignName';
 import { standardSpecifier } from '../../project/stdlib/defaults';
 import type { TypedDesign } from '../../project/program/syntax/schemas';
 import { createRecordScope, type RecordScope } from '../../project/stdlib/records';
 import {
   AMBIENCE_ACOUSTIC_SPACES,
   AMBIENCE_EMITTER_SHAPES,
-  AMBIENCE_PRESET_IDS,
   type AmbienceAcousticSpace,
   type AmbienceEmitterShape,
   type AmbiencePresetId,
@@ -59,9 +61,13 @@ export interface AmbienceWaterRuleSet {
 }
 
 export interface ResolvedWorldAmbience {
+  readonly exclusiveRoles: ReadonlySet<string>;
+  readonly layout: Extract<TypedDesign, { schema: 'sound_layout' }>['value'];
+  readonly selections: ReturnType<typeof bindAmbienceRules>['selections'];
   readonly imports: Readonly<Record<string, string>>;
   readonly presets: Readonly<Record<AmbiencePresetId, AmbiencePresetSpec>>;
   readonly propRules: Readonly<Record<string, readonly AmbiencePropRule[]>>;
+  readonly lightPresets: Readonly<Record<string, AmbiencePresetId>>;
   readonly structureSpaceRules: Readonly<Partial<Record<AmbienceAcousticSpace, AmbiencePresetId>>>;
   readonly structureRoleRules: Readonly<Record<string, AmbiencePresetId>>;
   readonly biomeRules: Readonly<Record<string, readonly AmbienceAreaRuleEntry[]>>;
@@ -70,15 +76,6 @@ export interface ResolvedWorldAmbience {
   readonly waterRules: AmbienceWaterRuleSet;
   readonly weatherRules: Readonly<Record<string, AmbiencePresetId>>;
 }
-
-const presetDesignName = (id: AmbiencePresetId): string =>
-  id
-    .split('_')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
-
-const isAmbiencePresetId = (value: string): value is AmbiencePresetId =>
-  (AMBIENCE_PRESET_IDS as readonly string[]).includes(value);
 
 const isAmbienceSpace = (value: string): value is AmbienceAcousticSpace =>
   (AMBIENCE_ACOUSTIC_SPACES as readonly string[]).includes(value);
@@ -178,12 +175,12 @@ const resolveLayer = (
 };
 
 const parsePresetDesign = (
-  id: AmbiencePresetId,
+  name: string,
   design: Extract<TypedDesign, { schema: 'ambience_preset' }>,
   imports: Readonly<Record<string, string>>,
   file: string,
 ): AmbiencePresetSpec => {
-  const name = presetDesignName(id);
+  const id = presetLabel(name);
   const layers = Object.freeze(
     design.value.layers.map((layer) => resolveLayer(layer, imports, file, name)),
   );
@@ -201,7 +198,7 @@ const ruleComponents = (
 ) => {
   const parts = raw.split(':');
   const preset = parts[0]!;
-  if (parts.length !== count || parts.some((part) => !part.trim()) || !isAmbiencePresetId(preset))
+  if (parts.length !== count || parts.some((part) => !part.trim()))
     return failWorld(
       file,
       span,
@@ -233,7 +230,7 @@ const parsePropRules = (
   const out: Record<string, readonly AmbiencePropRule[]> = {};
   for (const [propId, expr] of fields) {
     if (!isWorldPropAsset(propId)) failWorld(file, expr.span, 'WORLD_PROP_CATALOG id', propId);
-    const raw = readStr(fields, propId, file, 'PropRules');
+    const raw = readStr(fields, propId, file, 'props attachments');
     out[propId] = Object.freeze(
       raw.split('|').map((item) => parsePropEntry(item.trim(), file, propId, expr.span)),
     );
@@ -243,23 +240,23 @@ const parsePropRules = (
 
 const parseStructureRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
   const structureSpaceRules: Partial<Record<AmbienceAcousticSpace, AmbiencePresetId>> = {};
+  const lightPresets: Record<string, AmbiencePresetId> = Object.create(null);
   const structureRoleRules: Record<string, AmbiencePresetId> = {};
   for (const [key, expr] of fields) {
-    const preset = readStr(fields, key, file, 'StructureRules');
-    if (!isAmbiencePresetId(preset)) {
-      failWorld(file, expr.span, `StructureRules.${key} ambience preset`, preset);
-    }
-    if (key.startsWith('space_')) {
+    const preset = readStr(fields, key, file, 'structures attachments');
+    if (key.startsWith('light_')) lightPresets[key.slice('light_'.length)] = preset;
+    else if (key.startsWith('space_')) {
       const space = key.slice('space_'.length);
       if (!isAmbienceSpace(space)) failWorld(file, expr.span, 'AcousticSpace', space);
       structureSpaceRules[space as AmbienceAcousticSpace] = preset as AmbiencePresetId;
     } else if (key.startsWith('role_')) {
       structureRoleRules[key.slice('role_'.length)] = preset as AmbiencePresetId;
     } else {
-      failWorld(file, expr.span, 'StructureRules key space_* or role_*', key);
+      failWorld(file, expr.span, 'StructureRules key light_*, space_* or role_*', key);
     }
   }
   return {
+    lightPresets: Object.freeze(lightPresets),
     structureSpaceRules: Object.freeze(structureSpaceRules),
     structureRoleRules: Object.freeze(structureRoleRules),
   };
@@ -284,29 +281,18 @@ const parseAreaList = (
 };
 
 const parseAreaRules = (fields: ReadonlyMap<string, AshfoxExpr>, file: string) => {
-  const biomeRules: Record<string, readonly AmbienceAreaRuleEntry[]> = {};
   const areaKindRules: Record<string, readonly AmbienceAreaRuleEntry[]> = {};
-  const settlementKindRules: Record<string, readonly AmbienceAreaRuleEntry[]> = {};
   for (const [key, expr] of fields) {
     const entries = parseAreaList(
-      readStr(fields, key, file, 'AreaRules'),
+      readStr(fields, key, file, 'areas attachments'),
       file,
       `AreaRules.${key}`,
       expr.span,
     );
-    if (key.startsWith('biome_')) biomeRules[key.slice('biome_'.length)] = entries;
-    else if (key.startsWith('area_')) areaKindRules[key.slice('area_'.length)] = entries;
-    else if (key.startsWith('settlement_')) {
-      settlementKindRules[key.slice('settlement_'.length)] = entries;
-    } else {
-      failWorld(file, expr.span, 'AreaRules key biome_*|area_*|settlement_*', key);
-    }
+    if (!key.startsWith('area_')) failWorld(file, expr.span, 'AreaRules key area_*', key);
+    areaKindRules[key.slice('area_'.length)] = entries;
   }
-  return {
-    biomeRules: Object.freeze(biomeRules),
-    areaKindRules: Object.freeze(areaKindRules),
-    settlementKindRules: Object.freeze(settlementKindRules),
-  };
+  return Object.freeze(areaKindRules);
 };
 
 const parseWaterRule = (
@@ -314,7 +300,7 @@ const parseWaterRule = (
   key: string,
   file: string,
 ): AmbienceWaterRule => {
-  const raw = readStr(fields, key, file, 'WaterRules');
+  const raw = readStr(fields, key, file, 'water attachments');
   const span = fields.get(key)!.span;
   const label = 'WaterRules.' + key;
   const { preset, parts } = ruleComponents(raw, 3, file, span, label);
@@ -346,62 +332,64 @@ const parseWaterRules = (
   return rules;
 };
 
-const parseWeatherRules = (
-  fields: ReadonlyMap<string, AshfoxExpr>,
-  file: string,
-): Readonly<Record<string, AmbiencePresetId>> => {
-  const out: Record<string, AmbiencePresetId> = {};
-  for (const [key, expr] of fields) {
-    const preset = readStr(fields, key, file, 'WeatherRules');
-    if (!isAmbiencePresetId(preset)) {
-      failWorld(file, expr.span, `WeatherRules.${key} ambience preset`, preset);
-    }
-    out[key] = preset as AmbiencePresetId;
-  }
-  return Object.freeze(out);
-};
-
 const requireDesign = (
+  presets: ResolvedWorldAmbience['presets'],
   designs: ReadonlyMap<string, ReadonlyMap<string, AshfoxExpr>>,
   name: string,
   file: string,
 ): ReadonlyMap<string, AshfoxExpr> => {
   const fields = designs.get(name);
   if (!fields) failWorld(file, ZERO_SPAN, `exported design ${name}`, 'missing');
+  for (const [key, expr] of fields!) {
+    const raw = readStr(fields!, key, file, name);
+    for (const item of raw.split('|')) {
+      const id = item.trim().split(':')[0]!;
+      if (!Object.hasOwn(presets, id))
+        failWorld(file, expr.span, name + '.' + key + ' ambience preset', id, Object.keys(presets));
+    }
+  }
   return fields!;
 };
 
-const parseAmbienceModule = (scope: RecordScope, modulePath: string): ResolvedWorldAmbience => {
+const parseAmbienceModule = (
+  scope: RecordScope,
+  modulePath: string,
+  extra?: import('../../project/stdlib/records').RecordEntry<'ambience_rules'>,
+): ResolvedWorldAmbience => {
   const unit = scope.module(modulePath);
   if (!unit) return failWorld(modulePath, ZERO_SPAN, 'module with typed presets', 'missing');
   const imports = readImports(unit.statements, modulePath);
   const { designs } = unit;
-  const presets = {} as Record<AmbiencePresetId, AmbiencePresetSpec>;
-  for (const id of AMBIENCE_PRESET_IDS) {
-    presets[id] = parsePresetDesign(
-      id,
-      scope.records.get('ambience_preset', {
-        id: presetDesignName(id),
-        file: modulePath,
-        target: modulePath,
-      }),
-      imports,
-      modulePath,
-    );
+  const presets: Record<string, AmbiencePresetSpec> = Object.create(null);
+  const sources = new Map([[modulePath, imports]]);
+  for (const row of scope.records.all('ambience_preset')) {
+    const voices =
+      sources.get(row.file) ?? readImports(scope.module(row.file)!.statements, row.file);
+    sources.set(row.file, voices);
+    const preset = parsePresetDesign(row.id, row, voices, row.file);
+    if (Object.hasOwn(presets, preset.id))
+      failWorld(
+        row.file,
+        scope.module(row.file)!.spans.get(row.id)!,
+        'unique ambience preset label',
+        preset.id,
+      );
+    presets[preset.id] = preset;
   }
-  const structure = parseStructureRules(
-    requireDesign(designs, 'StructureRules', modulePath),
-    modulePath,
-  );
-  const area = parseAreaRules(requireDesign(designs, 'AreaRules', modulePath), modulePath);
+  const layout = attachmentLayout(scope.records.all('sound_layout'), modulePath);
+  const rules = (name: string) => requireDesign(presets, designs, name, modulePath);
+  const structure = parseStructureRules(rules(layout.structures), modulePath);
+  const area = parseAreaRules(rules(layout.areas), modulePath);
   return Object.freeze({
     imports,
     presets: Object.freeze(presets),
-    propRules: parsePropRules(requireDesign(designs, 'PropRules', modulePath), modulePath),
+    propRules: parsePropRules(rules(layout.props), modulePath),
     ...structure,
-    ...area,
-    waterRules: parseWaterRules(requireDesign(designs, 'WaterRules', modulePath), modulePath),
-    weatherRules: parseWeatherRules(requireDesign(designs, 'WeatherRules', modulePath), modulePath),
+    exclusiveRoles: new Set(layout.exclusive),
+    layout,
+    areaKindRules: area,
+    ...bindAmbienceRules(scope, modulePath, extra, presets),
+    waterRules: parseWaterRules(rules(layout.water), modulePath),
   });
 };
 
@@ -415,7 +403,8 @@ const MAX_AMBIENCE_CACHE_ENTRIES = 4;
 export const resolveWorldAmbience = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
-  scope?: RecordScope,
+  records?: RecordScope | Iterable<string>,
+  ruleList?: string,
 ): {
   readonly ambience: ResolvedWorldAmbience;
   readonly modulePath: string;
@@ -426,11 +415,25 @@ export const resolveWorldAmbience = (
   if (source === undefined) {
     return failWorldImport(entryPath, ZERO_SPAN, 'workspace ambience module', specifier);
   }
+  if (records) {
+    const scope =
+      'records' in records ? records : createRecordScope(records, readSource, failWorld);
+    return {
+      ambience: parseAmbienceModule(
+        scope,
+        modulePath,
+        ruleList
+          ? scope.records.get('ambience_rules', { file: entryPath, id: ruleList })
+          : undefined,
+      ),
+      modulePath,
+    };
+  }
   const cacheKey = `${modulePath}\0${source}`;
   const cached = AMBIENCE_CACHE.get(cacheKey);
   if (cached) return { ambience: cached, modulePath };
   const ambience = parseAmbienceModule(
-    scope ?? createRecordScope([modulePath], readSource, failWorld),
+    createRecordScope([modulePath], readSource, failWorld),
     modulePath,
   );
   if (AMBIENCE_CACHE.size >= MAX_AMBIENCE_CACHE_ENTRIES) AMBIENCE_CACHE.clear();

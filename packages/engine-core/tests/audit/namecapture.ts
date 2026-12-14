@@ -4,8 +4,10 @@ import * as rig from '../../src/compiler/program/asset/canonicalRig';
 import * as retarget from '../../src/animation/retarget';
 import * as sprawl from '../../src/animation/deathSprawl';
 import * as charts from '../../src/compiler/program/asset/texture/compose';
-import * as textures from '../../src/compiler/program/asset/texture/prepare';
-import * as roles from '../../src/compiler/program/asset/texture/rolePbr';
+import {
+  DEFAULT_CHART_PBR,
+  type ChartPbrSettings,
+} from '../../src/compiler/program/asset/texture/pbr';
 import { readGrainModeProperty } from '../../src/compiler/program/asset/texture/face';
 import {
   showcaseEntryNames,
@@ -31,7 +33,12 @@ export function observe<T extends object, K extends keyof T, R>(
 }
 
 type Retarget = typeof retarget.retargetHumanoidClip;
-function correction([source, , map, rigName]: Parameters<Retarget>, result: ReturnType<Retarget>) {
+function correction(
+  rigName: string,
+  map: ReadonlyMap<string, string>,
+  source: Parameters<Retarget>[0],
+  result: ReturnType<Retarget>,
+) {
   const changed = Object.values(result.channels).filter(
     (c) =>
       c !== source.channels[c.id] &&
@@ -51,19 +58,46 @@ function correction([source, , map, rigName]: Parameters<Retarget>, result: Retu
 }
 
 type Compose = typeof charts.composeTextureCharts;
-type Defaults = typeof roles.resolveRolePbrDefaults;
-// Identify a winning role by its resolved defaults.
-const samples = ['metal', 'gem', 'leather', 'skin', 'fur', 'cloth', 'wood'] as const;
-function roleName(resolve: Defaults, args: Parameters<Defaults>, result: ReturnType<Defaults>) {
-  const [, layout, base, header] = args;
-  if (header) return 'header';
-  if (result === base) return 'default';
-  const value = JSON.stringify(result);
-  const role = samples.find((id) => JSON.stringify(resolve(id, layout, base, false)) === value);
-  assert.ok(role, args[0]);
-  return 'rolePbr:' + role;
-}
+const samples = ['metal', 'gem', 'leather', 'skin', 'fur', 'cloth', 'wood'];
 
+// Compare actual compiled finishes, preserving the original labels in the frozen observations.
+export function probeFinishes(ids: readonly string[], styles: readonly string[] = []) {
+  const result = new Map<string, ChartPbrSettings>();
+  const source = `ashfox 1
+ model specimen {
+  ${styles.length ? 'import "std/core/material/finish" as f;' : ''}
+  rig contract R { joint root { parent = none; role = root; channels = rotation; } }
+  skeleton S implements R { bind root { parent_origin = (0u,0u,0u); } }
+  surface contract Skin { ${ids.map((id) => 'chart ' + id + ' box {}').join(' ')} material = opaque; }
+  surface s: Skin { material = opaque; texture atlas {
+    background = bg; background_alpha = 255; palette { bg = #101014; tone = (#404048,#686874,#90909e); }
+    ${ids.map((id, i) => 'chart ' + id + ' box' + (styles[i] ? ':f.' + styles[i] + '_finish' : '') + ' {fill=tone;}').join(' ')}
+  }}
+  component C { requires rig r: R; requires surface skin: Skin; bind bone root to r.root;
+    geometry { bone root { ${ids.map((id, i) => 'cube item' + i + ' { origin=(' + i * 3 + 'u,0u,0u); size=(2u,2u,2u);surface=skin.' + id + ';}').join(' ')} }}
+  }
+  settings { density=16;forward=north;profile=prop; } skeleton=S; use C as c {r=R;skin=s;}
+ }`;
+  observe(
+    charts,
+    'composeTextureCharts',
+    (compose) =>
+      (...args) => {
+        for (const { chart, pbr } of args[0].charts) result.set(chart.id, pbr);
+        return compose(...args);
+      },
+    () => compileActors({ specimen: source }),
+  );
+  return ids.map((id) => {
+    const pbr = result.get(id);
+    assert.ok(pbr, id);
+    return pbr;
+  });
+}
+const finishes = () =>
+  new Map(
+    probeFinishes(samples, samples).map((pbr, i) => [JSON.stringify(pbr), 'rolePbr:' + samples[i]]),
+  );
 function material(
   [prepared, , owner, report]: Parameters<Compose>,
   matches: ReadonlyMap<string, string>,
@@ -72,7 +106,8 @@ function material(
     owner,
     charts: prepared.charts.map(({ chart, pbr }) => [
       chart.id,
-      matches.get(chart.id) ?? 'explicit',
+      matches.get(JSON.stringify(pbr)) ??
+        (JSON.stringify(pbr) === JSON.stringify(DEFAULT_CHART_PBR) ? 'default' : 'explicit'),
       pbr.roughness,
       pbr.metallic,
       readGrainModeProperty(chart.statements, report) ?? prepared.grain.algorithm,
@@ -89,78 +124,64 @@ function compileModels() {
   return [...result.products, ...compileActors()];
 }
 
-const recordDefaults =
-  (matches: Map<string, string>) =>
-  (resolve: Defaults): Defaults =>
-  (...args) => {
-    const result = resolve(...args);
-    matches.set(args[0], roleName(resolve, args, result));
-    return result;
-  };
-
-type Prepare = typeof textures.prepareTexture;
-
-// Multiple surfaces can be prepared before any is composed. A repack also creates
-// a new prepared texture, so follow the exact layout chosen for composition.
 function captureMaterials<T>(surfaces: Map<string, ReturnType<typeof material>>, run: () => T) {
-  const byTexture = new WeakMap<textures.PreparedTexture, ReadonlyMap<string, string>>();
-  const onPrepare =
-    (prepare: Prepare): Prepare =>
-    (...args) => {
-      const matches = new Map<string, string>();
-      const prepared = observe(roles, 'resolveRolePbrDefaults', recordDefaults(matches), () =>
-        prepare(...args),
-      );
-      if (prepared) byTexture.set(prepared, matches);
-      return prepared;
-    };
-  const onSurface =
-    (compose: Compose): Compose =>
-    (...args) => {
-      const matches = byTexture.get(args[0]);
-      assert.ok(matches, args[2]);
-      const row = material(args, matches);
-      surfaces.set(row.owner, row);
-      return compose(...args);
-    };
-  const withCharts = () => observe(charts, 'composeTextureCharts', onSurface, run);
-  return observe(textures, 'prepareTexture', onPrepare, withCharts);
+  const matches = finishes();
+  return observe(
+    charts,
+    'composeTextureCharts',
+    (compose) =>
+      (...args) => {
+        const row = material(args, matches);
+        surfaces.set(row.owner, row);
+        return compose(...args);
+      },
+    run,
+  );
 }
 
 export function capture(): {
   products: ReturnType<typeof compileModels>;
   rigs: Map<string, ReturnType<typeof correction>[]>;
   surfaces: Map<string, ReturnType<typeof material>>;
-  partition: NonNullable<Parameters<typeof sprawl.solveFloorSprawl>[2]>;
+  partitions: Map<string, Parameters<typeof sprawl.solveFloorSprawl>[2]>;
 } {
   const rigs = new Map<string, ReturnType<typeof correction>[]>();
   const surfaces = new Map<string, ReturnType<typeof material>>();
-  let clips: ReturnType<typeof correction>[] = [];
-  let partition: Parameters<typeof sprawl.solveFloorSprawl>[2] | undefined;
+  let clips: [Parameters<Retarget>[0], ReturnType<Retarget>][] = [];
+  const partitions = new Map<string, Parameters<typeof sprawl.solveFloorSprawl>[2]>();
+  let current = '';
   const onRig =
     (lower: typeof rig.lowerAssetRigAndMotions): typeof lower =>
     (ir) => {
+      current = ir.asset.name;
       clips = [];
-      rigs.set(ir.asset.name, clips);
-      return lower(ir);
+      const lowered = lower(ir);
+      if (lowered.ok)
+        rigs.set(
+          ir.asset.name,
+          clips.map(([source, result]) =>
+            correction(ir.rig.name, lowered.boneIndex.semanticToId, source, result),
+          ),
+        );
+      return lowered;
     };
   const onClip =
     (apply: Retarget): Retarget =>
     (...args) => {
       const result = apply(...args);
-      clips.push(correction(args, result));
+      clips.push([args[0], result]);
       return result;
     };
   const onSprawl =
     (solve: typeof sprawl.solveFloorSprawl): typeof solve =>
     (...args) => {
-      partition = args[2];
+      partitions.set(current, args[2]);
       return solve(...args);
     };
   const withSprawl = () => observe(sprawl, 'solveFloorSprawl', onSprawl, compileModels);
   const withClips = () => observe(retarget, 'retargetHumanoidClip', onClip, withSprawl);
   const withRig = () => observe(rig, 'lowerAssetRigAndMotions', onRig, withClips);
   const products = captureMaterials(surfaces, withRig);
-  assert.ok(partition);
-  return { products, rigs, surfaces, partition };
+  assert.ok(partitions.size);
+  return { products, rigs, surfaces, partitions };
 }

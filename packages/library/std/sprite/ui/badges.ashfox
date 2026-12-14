@@ -1,0 +1,61 @@
+ashfox 1
+module badges {
+  export design lozenge {
+    variant: string = "diamond";
+    cx: number = 24;
+    cy: number = 24;
+    rx: number = 20;
+    ry: number = 22;
+  }
+  export design shield_shape {
+    variant: string = "shield";
+    cx: number = 48;
+    cy: number = 52;
+    rx: number = 42;
+    ry: number = 48;
+  }
+  export design crest_shape {
+    variant: string = "crest";
+    cx: number = 48;
+    cy: number = 52;
+    rx: number = 42;
+    ry: number = 48;
+  }
+  export design drop_shape {
+    variant: string = "drop";
+    cx: number = 16;
+    cy: number = 16;
+    rx: number = 12;
+    ry: number = 14;
+  }
+  export design damage_digit {
+    variant: string = "glyph";
+    cx: number = 16;
+    cy: number = 20;
+    rx: number = 12;
+    ry: number = 16;
+    stroke: number = 3.2;
+  }
+  export design pin {
+    variant: string = "diamond";
+    cx: number = 16;
+    cy: number = 16;
+    rx: number = 13;
+    ry: number = 14;
+  }
+  export design chev {
+    variant: string = "chevron";
+    cx: number = 16;
+    cy: number = 12;
+    rx: number = 12;
+    ry: number = 8;
+    stroke: number = 3;
+  }
+  export design speech_heart {
+    variant: string = "heart";
+    cx: number = 16;
+    cy: number = 16;
+    rx: number = 12;
+    ry: number = 12;
+  }
+}

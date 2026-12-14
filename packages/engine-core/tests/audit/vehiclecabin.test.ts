@@ -91,10 +91,10 @@ model main {
   socket contract SeatMount {}
   rig contract TestRig {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint chassis { parent = root; role = body; channels = (position, rotation); }
-    joint door_l { parent = chassis; role = door; channels = rotation; mirror = door_r; }
-    joint door_r { parent = chassis; role = door; channels = rotation; mirror = door_l; }
-    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    joint chassis { parent = root; role=chest; channels = (position, rotation); }
+    joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
+    joint door_r { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_l; }
+    anchor seat_driver { role = seat; joint = chassis; offset = (-4.5u, 5u, -2.5u); }
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;
@@ -230,7 +230,7 @@ model main {
   socket contract SeatMount {}
   rig contract RotRig {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint chassis { parent = root; role = body; channels = (position, rotation); }
+    joint chassis { parent = root; role=chest; channels = (position, rotation); }
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;
@@ -285,10 +285,10 @@ model main {
   socket contract SeatMount {}
   rig contract TestRig {
     joint root { parent = none; role = root; channels = (position, rotation, scale); }
-    joint chassis { parent = root; role = body; channels = (position, rotation); }
-    joint door_l { parent = chassis; role = door; channels = rotation; mirror = door_r; }
-    joint door_r { parent = chassis; role = door; channels = rotation; mirror = door_l; }
-    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    joint chassis { parent = root; role=chest; channels = (position, rotation); }
+    joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
+    joint door_r { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_l; }
+    anchor seat_driver { role = seat; joint = chassis; offset = (-4.5u, 5u, -2.5u); }
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;

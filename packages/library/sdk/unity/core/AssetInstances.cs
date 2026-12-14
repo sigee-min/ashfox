@@ -234,6 +234,7 @@
             var manifest = JsonUtility.FromJson<AshfoxWorldManifest>(worldJson);
             if (document.TryGetValue("cameraSpawn", out var spawn))
                 manifest.cameraSpawn.camera = ResolvedCamera.FromSpawn(spawn);
+            manifest.worldState?.life?.ambientPresets?.Bind(document);
             IndexWorldSpawnPoints(worldJson, manifest);
             AshfoxWorldHandle handle = null;
             handle = new AshfoxWorldHandle(manifest, baseDir, transform, () => DisposeWorldEntities(handle));

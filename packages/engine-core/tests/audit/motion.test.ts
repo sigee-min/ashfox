@@ -9,7 +9,8 @@ const rig: RigSpec = {
     {
       id: 'pelvis',
       parentId: null,
-      role: 'pelvis',
+      role: 'hips',
+      side: 'none',
       channels: ['position', 'rotation'],
       restPosition: [0, 8, 0],
       restRotation: IDENTITY_QUAT,
@@ -18,7 +19,7 @@ const rig: RigSpec = {
     {
       id: 'torso',
       parentId: 'pelvis',
-      role: 'body',
+      role: 'chest',
       channels: ['rotation'],
       restPosition: [0, 4, 0],
       restRotation: IDENTITY_QUAT,
@@ -36,7 +37,9 @@ const rig: RigSpec = {
     {
       id: 'thigh_l',
       parentId: 'pelvis',
-      role: 'leg',
+      role: 'upper_limb',
+      limb: 'leg',
+      side: 'left',
       channels: ['rotation'],
       restPosition: [-2, 0, 0],
       restRotation: IDENTITY_QUAT,
@@ -45,7 +48,9 @@ const rig: RigSpec = {
     {
       id: 'shin_l',
       parentId: 'thigh_l',
-      role: 'leg',
+      role: 'lower_limb',
+      limb: 'leg',
+      side: 'left',
       channels: ['rotation'],
       restPosition: [0, -4, 0],
       restRotation: IDENTITY_QUAT,
@@ -54,7 +59,9 @@ const rig: RigSpec = {
     {
       id: 'thigh_r',
       parentId: 'pelvis',
-      role: 'leg',
+      role: 'upper_limb',
+      limb: 'leg',
+      side: 'right',
       channels: ['rotation'],
       restPosition: [2, 0, 0],
       restRotation: IDENTITY_QUAT,
@@ -63,7 +70,9 @@ const rig: RigSpec = {
     {
       id: 'shin_r',
       parentId: 'thigh_r',
-      role: 'leg',
+      role: 'lower_limb',
+      limb: 'leg',
+      side: 'right',
       channels: ['rotation'],
       restPosition: [0, -4, 0],
       restRotation: IDENTITY_QUAT,
@@ -72,7 +81,9 @@ const rig: RigSpec = {
     {
       id: 'shoulder_l',
       parentId: 'torso',
-      role: 'arm',
+      role: 'upper_limb',
+      limb: 'arm',
+      side: 'left',
       channels: ['rotation'],
       restPosition: [-3, 3, 0],
       restRotation: IDENTITY_QUAT,
@@ -81,7 +92,9 @@ const rig: RigSpec = {
     {
       id: 'shoulder_r',
       parentId: 'torso',
-      role: 'arm',
+      role: 'upper_limb',
+      limb: 'arm',
+      side: 'right',
       channels: ['rotation'],
       restPosition: [3, 3, 0],
       restRotation: IDENTITY_QUAT,
@@ -96,6 +109,7 @@ const rig: RigSpec = {
 const idleSpec: ClipSpec = {
   id: 'idle',
   name: 'idle',
+  purpose: 'rest',
   duration: 1.6,
   fps: 30,
   loop: 'loop',
@@ -136,7 +150,22 @@ const runSpec: ClipSpec = {
     {
       id: 'gait',
       mode: 'base',
-      gait: { kind: 'biped_run', bounce: 1.4, footstepSound: 'step_dirt' },
+      gait: {
+        joints: {
+          pelvis: 'pelvis',
+          torso: 'torso',
+          thigh_l: 'thigh_l',
+          thigh_r: 'thigh_r',
+          shin_l: 'shin_l',
+          shin_r: 'shin_r',
+          arm_l: 'shoulder_l',
+          arm_r: 'shoulder_r',
+        },
+        feet: { foot_l: 'left_leg', foot_r: 'right_leg' },
+        kind: 'biped_run',
+        bounce: 1.4,
+        footstepSound: 'step_dirt',
+      },
     },
   ],
   secondaries: [

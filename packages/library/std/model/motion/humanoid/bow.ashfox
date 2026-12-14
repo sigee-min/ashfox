@@ -2,6 +2,7 @@ ashfox 1
 module bow{
 import "std/model/rig/biped" as biped;
 export motion biped_bow_idle for biped.BipedRig{
+purpose=rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.0s=(0,-0.7u,0)ease_in_out;key 2.0s=(0,-0.4u,0)smooth;}
 track spine.rotation{key 0s=(-2deg,-16deg,0)smooth;key 1.0s=(-2deg,-14deg,0)ease_in_out;key 2.0s=(-2deg,-16deg,0)smooth;}

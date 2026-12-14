@@ -12,7 +12,6 @@ import {
   renderSpaceImpulseResponse,
 } from '@ashfox/audio-core';
 import {
-  AMBIENCE_PRESET_IDS,
   AMBIENCE_REVERB_SPACES,
   ambienceCrossfadeAlpha,
   ambienceDistanceGain,
@@ -62,7 +61,7 @@ const testAmbienceModuleAndSounds = (): void => {
   const { ambience, modulePath } = resolveWorldAmbience('p.ashfox', readStd);
   assert.equal(modulePath, virtualLibraryLogicalPath(ambienceSpec));
   assert.equal(Object.keys(ambience.presets).length, 22);
-  for (const id of AMBIENCE_PRESET_IDS) {
+  for (const id of Object.keys(ambience.presets)) {
     const preset = ambience.presets[id];
     assert.ok(preset && preset.layers.length > 0, `seed preset ${id}`);
   }
@@ -70,11 +69,19 @@ const testAmbienceModuleAndSounds = (): void => {
   assert.ok(Object.keys(ambience.structureSpaceRules).length === 3, 'StructureRules spaces');
   assert.ok(Object.keys(ambience.structureRoleRules).length >= 3, 'StructureRules roles');
   assert.ok(Object.keys(ambience.biomeRules).length >= 8, 'AreaRules biomes');
+  assert.deepEqual(
+    ambience.biomeRules.tropical_rainforest?.map(({ preset }) => preset),
+    ['forest_birds', 'wind_open'],
+  );
+  assert.deepEqual(
+    ambience.biomeRules.desert_sand?.map(({ preset }) => preset),
+    ['wind_open'],
+  );
   assert.ok(Object.keys(ambience.waterRules).length >= 4, 'WaterRules present');
   assert.ok(Object.keys(ambience.weatherRules).length >= 2, 'WeatherRules present');
 
-  const allPresets: Partial<Record<AmbiencePresetId, WorldAmbiencePresetWire>> = {};
-  for (const id of AMBIENCE_PRESET_IDS) {
+  const allPresets: Record<AmbiencePresetId, WorldAmbiencePresetWire> = {};
+  for (const id of Object.keys(ambience.presets)) {
     allPresets[id] = {
       layers: ambience.presets[id].layers.map((l) => ({
         sound: l.sound,
@@ -123,7 +130,7 @@ const testAmbienceModuleAndSounds = (): void => {
   }
   const byId = new Map(compiled.map((entry) => [entry.id, entry.sounds]));
   const qualityFailures: string[] = [];
-  for (const id of AMBIENCE_PRESET_IDS) {
+  for (const id of Object.keys(ambience.presets)) {
     for (const layer of ambience.presets[id].layers) {
       const sounds = byId.get(layer.sound);
       assert.ok(sounds && sounds.length > 0, `compiled sound ${layer.sound} for ${id}`);
@@ -219,8 +226,15 @@ for (const regime of ['medieval_town', 'modern_urban'] as const) {
         'area_plaza: string = "plaza_crowd:day|plaza_crowd:day"',
       )
       .replace(
-        new RegExp(`settlement_${regime}: string = "[^"]+"`),
-        `settlement_${regime}: string = "plaza_crowd:night|plaza_crowd:dusk"`,
+        new RegExp(`\\[${regime}\\]; }; }; preset = \\w+; stages = \\[[^\\]]+\\];`, 'g'),
+        (() => {
+          let mask = 'night';
+          return () => {
+            const result = '[' + regime + ']; }; }; preset = PlazaCrowd; stages = [' + mask + '];';
+            mask = 'dusk';
+            return result;
+          };
+        })(),
       );
   });
   const beds: WorldAmbienceBed[] = [];

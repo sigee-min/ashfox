@@ -53,4 +53,5 @@ export const compileWorldWater = (
   source: WorldSourceUnit,
   env: Parameters<typeof resolveWorldWaterBodies>[1],
   water: ResolvedWorldWaterLibrary,
-) => resolveWorldWaterBodies(source, env, water);
+  file: string,
+) => resolveWorldWaterBodies(source, env, water, file);

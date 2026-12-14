@@ -9,7 +9,7 @@ import {
 } from '../../src/vfx/contract';
 import { curlNoise3D } from '../../src/vfx/noise';
 import { simulateVoxelBurst } from '../../src/vfx/particles';
-import { VFX_PALETTES } from '../../src/vfx/presets';
+import { stdVfxPalette } from '../support/vfxpalette';
 import { compileShowcaseVfxRecipesCached } from '../support/showcasecache';
 import { lowerBedrockParticles } from '../../src/vfx/bedrock';
 import { emitVfxRuntimeSpec } from '../../src/vfx/specEmit';
@@ -60,9 +60,13 @@ const bounceSpec = {
 };
 
 const ONCE_1S = { durationSeconds: 1.0, loop: 'once' } as const;
-const burst1 = simulateVoxelBurst(bounceSpec, VFX_PALETTES.EmberSolar, ONCE_1S);
-const burst2 = simulateVoxelBurst(bounceSpec, VFX_PALETTES.EmberSolar, ONCE_1S);
-const burstAlt = simulateVoxelBurst({ ...bounceSpec, seed: 778 }, VFX_PALETTES.EmberSolar, ONCE_1S);
+const burst1 = simulateVoxelBurst(bounceSpec, stdVfxPalette('EmberSolar'), ONCE_1S);
+const burst2 = simulateVoxelBurst(bounceSpec, stdVfxPalette('EmberSolar'), ONCE_1S);
+const burstAlt = simulateVoxelBurst(
+  { ...bounceSpec, seed: 778 },
+  stdVfxPalette('EmberSolar'),
+  ONCE_1S,
+);
 assert.deepEqual(burst1, burst2);
 assert.notDeepEqual(burst1.tracks[0]!.position, burstAlt.tracks[0]!.position);
 assert.equal(burst1.drawCalls, 1);
@@ -101,7 +105,7 @@ for (let i = 0; i < emitterShapes.length; i += 1) {
       particle: particleShapes[i % particleShapes.length]!,
       count: 6,
     },
-    VFX_PALETTES.StormCyan,
+    stdVfxPalette('StormCyan'),
     ONCE_1S,
   );
   assert.equal(b.particleCount, 6);
@@ -159,7 +163,7 @@ for (const [name, recipe] of Object.entries(SHOWCASE_VFX)) {
     ],
     colorOverLife: ['core', 'mid', 'edge'],
   };
-  const palette = VFX_PALETTES.EmberSolar;
+  const palette = stdVfxPalette('EmberSolar');
   // At 120 Hz these boundaries fall exactly on step 15 and one quarter past step 26.
   for (const [durationSeconds, expectedSteps, endY] of [
     [0.375, 15, -1],

@@ -1,3 +1,5 @@
+import type { SocketRole } from '../../../model/joint';
+import type { JointBinding } from '../../../model/joint';
 import type {
   CombatOps,
   CueEvent,
@@ -32,6 +34,7 @@ import type { AssetExactFrame } from './frame';
 export type AssetSymbolKind = AssetDeclaration['kind'];
 
 export interface AssetSymbolId {
+  readonly socketRole?: SocketRole;
   readonly modulePath: string;
   readonly name: string;
   readonly kind: AssetSymbolKind;
@@ -53,10 +56,9 @@ export type AssetTexelValue = AssetTypedNumberValue<'texel'>;
 /** HIR frame is the exact affine frame shared with frame composition. */
 export type TypedFrame = AssetExactFrame;
 
-interface TypedJoint {
+interface TypedJoint extends JointBinding {
   readonly id: string;
   readonly parent: string | null;
-  readonly role: string | null;
   readonly frame: TypedFrame;
   readonly channels: readonly AssetMotionChannel[];
   readonly mirror: string | null;
@@ -81,6 +83,7 @@ export interface TypedRigIkLimb {
 }
 
 export interface TypedRigAnchor {
+  readonly role?: 'seat';
   readonly id: string;
   readonly joint: string;
   readonly offset: readonly [number, number, number];
@@ -349,6 +352,7 @@ export interface TypedMotion {
   readonly rig: AssetSymbolId;
   readonly duration: AssetTypedNumberValue<'second'>;
   readonly fps: AssetIntegerValue;
+  readonly purpose?: import('../../../model/motion').MotionPurpose;
   readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
   readonly restRelative: AssetBooleanValue;
   readonly tracks: readonly TypedMotionTrack[];

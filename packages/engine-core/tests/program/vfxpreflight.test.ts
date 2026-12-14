@@ -8,7 +8,7 @@ import {
   type VfxRecipe,
   type VfxTextureKind,
 } from '../../src/vfx/contract';
-import { VFX_PALETTES } from '../../src/vfx/presets';
+import { stdVfxPalette } from '../support/vfxpalette';
 import { preflightVfxTextureBudget } from '../../src/vfx/texBudget';
 
 const element = (
@@ -64,7 +64,7 @@ const passing: VfxRecipe = {
   durationSeconds: 0.6,
   fps: 30,
   loop: 'once',
-  palette: VFX_PALETTES.EmberSolar,
+  palette: stdVfxPalette('EmberSolar'),
   elements: [element(32, 32, 9)],
   emitters: [],
 };

@@ -1,3 +1,4 @@
+import type { JointBinding } from '../model/joint';
 import { add3 } from '../math/vec3';
 import type { AssetId, EntityId, UvRect, Vec2, Vec3 } from './identity';
 
@@ -17,7 +18,7 @@ interface NodeBase {
   tags?: readonly string[];
 }
 
-export interface BoneNode extends NodeBase {
+export interface BoneNode extends NodeBase, JointBinding {
   kind: 'bone';
   /** Compiler-owned signed frame used to validate every target exporter. */
   canonicalFrame?: Readonly<{

@@ -167,6 +167,7 @@ interface ValidatedMotionHeader {
   readonly duration: AssetNumberValue;
   readonly fps: AssetIntegerValue;
   readonly loop: TypedMotion['loop'];
+  readonly purpose?: TypedMotion['purpose'];
   readonly restRelative: AssetBooleanValue;
 }
 
@@ -249,6 +250,10 @@ const validateMotionHeader = (
   const fps = fpsValue?.kind === 'number' && fpsValue.type === 'integer' ? fpsValue : null;
   const restRelative = restValue?.kind === 'boolean' ? restValue : null;
   validateMotionScalars(context, state, declaration, duration, fps, restRelative);
+  const purposeExpr = fields.get('purpose')?.value;
+  const purpose = modelSchemas.motion.fields.purpose.type.values.find(
+    (p) => purposeExpr?.kind === 'name' && p === purposeExpr.value,
+  );
   const loop = readMotionLoop(context, state, declaration, fields);
   if (duration === null || fps === null || restRelative === null || loop === null) return null;
   if (!withinFrameBudget(duration.value, fps.value)) {
@@ -264,6 +269,7 @@ const validateMotionHeader = (
     duration,
     fps: fps as AssetIntegerValue,
     loop,
+    purpose,
     restRelative: restRelative as AssetBooleanValue,
   };
 };
@@ -300,6 +306,7 @@ export const buildMotion = (
     duration: header.duration as TypedMotion['duration'],
     fps: header.fps,
     loop: header.loop,
+    ...(header.purpose && { purpose: header.purpose }),
     restRelative: header.restRelative,
     tracks: collectMotionTracks(context, state, declaration.tracks, buildTrackFn),
     layers: buildLayers(

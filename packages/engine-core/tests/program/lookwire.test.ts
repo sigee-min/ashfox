@@ -2,11 +2,7 @@ import { lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  DEFAULT_LOOK_PRESET,
-  type LookPresetId,
-  type ResolvedLook,
-} from '../../../../packages/library/sdk/spec/look';
+import { type LookPresetId, type ResolvedLook } from '../../../../packages/library/sdk/spec/look';
 import { readResolvedLook } from '../../../../packages/library/sdk/spec/lookWire';
 import {
   buildStructureGlbBytes,
@@ -35,8 +31,8 @@ const buildCustomLookModule = (): string => {
   const dusk = STD_LOOK_SOURCE.slice(STD_LOOK_SOURCE.indexOf('  export design GoldenHour'))
     .split('\n  }\n')[0]!
     .replace('GoldenHour', 'StudioLook')
-    .replace('zenith: color = #485c8c;', 'zenith: color = #20304a;')
-    .replace('exposure_ev: ratio = 0;', 'exposure_ev: ratio = 0.75;');
+    .replace('zenith = #485c8c;', 'zenith = #20304a;')
+    .replace('exposure_ev = 0;', 'exposure_ev = 0.75;');
   return `ashfox 1\nmodule custom_look {\n${dusk}\n  }\n}\n`;
 };
 
@@ -51,13 +47,14 @@ world look_probe {
 const STRUCTURE_TEMPLATE = (body: string): string => `ashfox 1
 structure look_probe {
   ${body}
-  box base { size = (2u, 2u, 2u); }
+  size = (3b, 3b, 3b);
+  palette { a = "minecraft:stone"; }
+  box { from = (0b, 0b, 0b); to = (2b, 0b, 2b); block = a; }
 }`;
 
 const MODEL_TEMPLATE = (body: string): string => `ashfox 1
 model look_probe {
   ${body}
-  box base { size = (2u, 2u, 2u); }
 }`;
 
 const normalizeError = (message: string): string =>
@@ -114,8 +111,8 @@ const testDefaultLookAndGlbInvariance = async (): Promise<void> => {
   const model = compiled.products.find((p) => p.kind === 'model');
   const structure = compiled.products.find((p) => p.kind === 'structure');
   assert.ok(model?.kind === 'model' && structure?.kind === 'structure');
-  assert.equal(model.look.preset, DEFAULT_LOOK_PRESET);
-  assert.equal(structure.look.preset, DEFAULT_LOOK_PRESET);
+  assert.equal(model.look.preset, 'sunlit_voxel');
+  assert.equal(structure.look.preset, 'sunlit_voxel');
 
   const modelDoc = compiledModelToProjectDocument(model.model);
   const modelWithLook = await compileModelGlbBytes(modelDoc, {
@@ -247,15 +244,19 @@ const captureAssetError = (source: string, file: string): string => {
 
 const testErrorParity = (): void => {
   const badPresetBlock = 'look { preset = no_such_preset; }';
-  const worldPresetErr = normalizeError(
-    captureError(() => parseWorldSource(WORLD_TEMPLATE(badPresetBlock), 'w.ashfox')),
+  const bindError = (look: Parameters<typeof resolveLook>[0], file: string) =>
+    normalizeError(captureError(() => resolveLook(look, file, readRepoOrExtra(new Map()))));
+  const worldPresetErr = bindError(
+    parseWorldSource(WORLD_TEMPLATE(badPresetBlock), 'w.ashfox').look,
+    'w.ashfox',
   );
-  const structPresetErr = normalizeError(
-    captureError(() => parseStructureSource(STRUCTURE_TEMPLATE(badPresetBlock), 's.ashfox')),
-  );
-  const modelPresetErr = normalizeError(
-    captureAssetError(MODEL_TEMPLATE(badPresetBlock), 'm.ashfox'),
-  );
+  const structure = parseStructureSource(STRUCTURE_TEMPLATE(badPresetBlock), 's.ashfox');
+  assert.ok(structure.look);
+  const structPresetErr = bindError(structure.look, 's.ashfox');
+  const model = parseAssetSource(MODEL_TEMPLATE(badPresetBlock), 'm.ashfox');
+  assert.ok(model.unit?.kind === 'asset', JSON.stringify(model.diagnostics));
+  const modelPresetErr = bindError(model.unit.look, 'm.ashfox');
+  assert.match(worldPresetErr, /NoSuchPreset/);
   assert.equal(structPresetErr, worldPresetErr);
   assert.equal(modelPresetErr, worldPresetErr);
 
@@ -277,7 +278,7 @@ const testErrorParity = (): void => {
   assert.equal(structKeyErr, worldKeyErr);
   assert.equal(modelKeyErr, worldKeyErr);
 
-  const validLook = resolveLook(DEFAULT_LOOK_PRESET, 'v.ashfox', readRepoOrExtra(new Map())).look;
+  const validLook = resolveLook('sunlit_voxel', 'v.ashfox', readRepoOrExtra(new Map())).look;
   assert.throws(() => readResolvedLook({ ...validLook, backdrop: 'studio' }), /unknown field/);
   assert.throws(() => readResolvedLook({ ...validLook, bogus: 1 }), /unknown field/);
   assert.throws(

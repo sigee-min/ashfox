@@ -27,58 +27,58 @@ export surface hero_paint{
    rect pupil{x=2px;y=0px;width=2px;height=4px;fill=ink;}
    rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
   }
-  chart belly:natural_light{}
-  chart back:dorsal_coat{}
-  chart band_0:natural_shade{}
-  chart band_1:natural_shade{}
-  chart band_2:natural_shade{}
-  chart skull:dorsal_coat{}
-  chart jaw:natural_light{}
-  chart snout:natural_coat{}
-  chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
-  chart lowered flat {
+  chart belly:natural_light{paint_key=hero_paint_0d92a7eaca6e__belly;}
+  chart back:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__back;}
+  chart band_0:natural_shade{paint_key=hero_paint_0d92a7eaca6e__band_0;}
+  chart band_1:natural_shade{paint_key=hero_paint_0d92a7eaca6e__band_1;}
+  chart band_2:natural_shade{paint_key=hero_paint_0d92a7eaca6e__band_2;}
+  chart skull:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__skull;}
+  chart jaw:natural_light{paint_key=hero_paint_0d92a7eaca6e__jaw;}
+  chart snout:natural_coat{paint_key=hero_paint_0d92a7eaca6e__snout;}
+  chart gaze flat{paint_key=hero_paint_0d92a7eaca6e__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart lowered flat {paint_key=hero_paint_0d92a7eaca6e__lowered;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp row { at = (1px, 0px); protect = true; }
   }
-  chart half flat {
+  chart half flat {paint_key=hero_paint_0d92a7eaca6e__half;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp half { at = (1px, 0px); protect = true; }
   }
-  chart slit flat {
+  chart slit flat {paint_key=hero_paint_0d92a7eaca6e__slit;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp half { at = (1px, 0px); protect = true; }
     stamp row { at = (1px, 3px); protect = true; }
   }
-  chart shut flat {
+  chart shut flat {paint_key=hero_paint_0d92a7eaca6e__shut;
     fill = ink;
     stamp contact { at = (1px, 0px); protect = true; }
   }
-  chart left_fore_thigh:natural_coat{}
-  chart left_fore_wrist:natural_shade{}
-  chart left_fore_pad:natural_trim{}
-  chart left_fore_toe_0:natural_light{}
-  chart left_fore_toe_1:natural_light{}
-  chart left_hind_thigh:natural_coat{}
-  chart left_hind_wrist:natural_shade{}
-  chart left_hind_pad:natural_trim{}
-  chart left_hind_toe_0:natural_light{}
-  chart left_hind_toe_1:natural_light{}
-  chart right_fore_thigh:natural_coat{}
-  chart right_fore_wrist:natural_shade{}
-  chart right_fore_pad:natural_trim{}
-  chart right_fore_toe_0:natural_light{}
-  chart right_fore_toe_1:natural_light{}
-  chart right_hind_thigh:natural_coat{}
-  chart right_hind_wrist:natural_shade{}
-  chart right_hind_pad:natural_trim{}
-  chart right_hind_toe_0:natural_light{}
-  chart right_hind_toe_1:natural_light{}
-  chart tail:dorsal_coat{}
-  chart tip:natural_shade{}
-  chart flag:natural_signal{}
+  chart left_fore_thigh:natural_coat{paint_key=hero_paint_0d92a7eaca6e__left_fore_thigh;}
+  chart left_fore_wrist:natural_shade{paint_key=hero_paint_0d92a7eaca6e__left_fore_wrist;}
+  chart left_fore_pad:natural_trim{paint_key=hero_paint_0d92a7eaca6e__left_fore_pad;}
+  chart left_fore_toe_0:natural_light{paint_key=hero_paint_0d92a7eaca6e__left_fore_toe_0;}
+  chart left_fore_toe_1:natural_light{paint_key=hero_paint_0d92a7eaca6e__left_fore_toe_1;}
+  chart left_hind_thigh:natural_coat{paint_key=hero_paint_0d92a7eaca6e__left_hind_thigh;}
+  chart left_hind_wrist:natural_shade{paint_key=hero_paint_0d92a7eaca6e__left_hind_wrist;}
+  chart left_hind_pad:natural_trim{paint_key=hero_paint_0d92a7eaca6e__left_hind_pad;}
+  chart left_hind_toe_0:natural_light{paint_key=hero_paint_0d92a7eaca6e__left_hind_toe_0;}
+  chart left_hind_toe_1:natural_light{paint_key=hero_paint_0d92a7eaca6e__left_hind_toe_1;}
+  chart right_fore_thigh:natural_coat{paint_key=hero_paint_0d92a7eaca6e__right_fore_thigh;}
+  chart right_fore_wrist:natural_shade{paint_key=hero_paint_0d92a7eaca6e__right_fore_wrist;}
+  chart right_fore_pad:natural_trim{paint_key=hero_paint_0d92a7eaca6e__right_fore_pad;}
+  chart right_fore_toe_0:natural_light{paint_key=hero_paint_0d92a7eaca6e__right_fore_toe_0;}
+  chart right_fore_toe_1:natural_light{paint_key=hero_paint_0d92a7eaca6e__right_fore_toe_1;}
+  chart right_hind_thigh:natural_coat{paint_key=hero_paint_0d92a7eaca6e__right_hind_thigh;}
+  chart right_hind_wrist:natural_shade{paint_key=hero_paint_0d92a7eaca6e__right_hind_wrist;}
+  chart right_hind_pad:natural_trim{paint_key=hero_paint_0d92a7eaca6e__right_hind_pad;}
+  chart right_hind_toe_0:natural_light{paint_key=hero_paint_0d92a7eaca6e__right_hind_toe_0;}
+  chart right_hind_toe_1:natural_light{paint_key=hero_paint_0d92a7eaca6e__right_hind_toe_1;}
+  chart tail:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__tail;}
+  chart tip:natural_shade{paint_key=hero_paint_0d92a7eaca6e__tip;}
+  chart flag:natural_signal{paint_key=hero_paint_0d92a7eaca6e__flag;}
   tone painterly;
   grain soft{seed=43;}
  }

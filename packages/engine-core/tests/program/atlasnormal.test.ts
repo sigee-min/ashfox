@@ -7,7 +7,7 @@ import {
 } from '../../src/compiler/program/asset/texture/pbr';
 import { createPaintGridFactory } from '../../src/compiler/program/asset/texture/raster';
 
-const makeGrid = createPaintGridFactory(new Map([['white', { kind: 'accent', color: '#ffffff' }]]));
+const makeGrid = createPaintGridFactory(new Map([['white', { kind: 'color', color: '#ffffff' }]]));
 
 const chart = (
   x: number,

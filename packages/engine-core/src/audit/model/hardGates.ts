@@ -16,6 +16,7 @@ import {
 } from './spatialFixes';
 import type { TelemetrySummary } from './telemetrySum';
 import { evaluateVehicleCabinGates } from './vehicleCabin';
+import { gripSocket } from './weaponGripAxis';
 import { evaluateHandheldGripGate, evaluateNoBakedHandheldWeaponsGate } from './weaponGrip';
 
 const structuralGate = (
@@ -178,8 +179,6 @@ const visibleGeometryGate = (scene: AuditSceneGeometry, hasVisible: boolean): Au
       }),
 });
 
-const BASE_PLATE_NAME_RE = /(?:^|\/)(?:base_?plate|pedestal|plinth|stand_?plate)$/i;
-
 const findCreatureBasePlate = (
   profile: AssetQualityProfile,
   scene: AuditSceneGeometry,
@@ -197,7 +196,7 @@ const findCreatureBasePlate = (
     const w = obb.aabbMax[0] - obb.aabbMin[0];
     const d = obb.aabbMax[2] - obb.aabbMin[2];
     const wideSlab = w >= totalSpanX * 0.72 && d >= totalSpanZ * 0.72 && w >= 4 && d >= 4;
-    if (wideSlab || BASE_PLATE_NAME_RE.test(obb.nodeId)) return obb;
+    if (wideSlab) return obb;
   }
   return null;
 };
@@ -207,11 +206,7 @@ const isSocketMountedProp = (
   rawTelemetry?: AssetAuthoringTelemetry,
 ): boolean => {
   if (profile !== 'prop') return false;
-  return Boolean(
-    rawTelemetry?.rigContract === 'ArmorPieceRig' ||
-    rawTelemetry?.anchors?.some((a) => a.id === 'grip') ||
-    rawTelemetry?.rigSockets?.some((s) => s.id === 'grip' || s.contract === 'HandGrip'),
-  );
+  return Boolean(rawTelemetry?.armor || rawTelemetry?.grip || gripSocket(rawTelemetry));
 };
 
 const groundContactGate = (
@@ -411,7 +406,7 @@ export const evaluateHardGates = (
     evaluateHandheldGripGate(model, scene, rawTelemetry),
     evaluateNoBakedHandheldWeaponsGate(model, scene, rawTelemetry),
     ...evaluateVehicleCabinGates(model, scene, rawTelemetry),
-    evaluateJointIntegrityGate(model, scene, rawTelemetry),
+    evaluateJointIntegrityGate(model, scene),
     textureCoverageGate(raster),
     preGrainGate(telemetry, telemetryAvailable, raster, craft),
     antiNoiseCoherenceGate(raster),

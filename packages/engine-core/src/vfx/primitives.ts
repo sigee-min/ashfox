@@ -1,3 +1,4 @@
+import { SLASH_ARC } from './contract';
 import { add3, length3, normalize3, scale3, sub3 } from '../math/vec3';
 import type { Vec3 } from '../model/identity';
 import type {
@@ -66,7 +67,7 @@ const buildSlashArc = (spec: VfxSlashArcSpec): VfxPrimitiveMesh => {
       );
     }
   }
-  return finalizeMesh('slash_arc', draft);
+  return finalizeMesh(SLASH_ARC, draft);
 };
 
 const evalCatmullRom = (p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: number): Vec3 => {
@@ -377,7 +378,7 @@ const buildBeam = (spec: VfxBeamSpec): VfxPrimitiveMesh => {
 /** Generate procedural low-poly voxel-harmonious VFX mesh with outward winding & UVs. */
 export const buildVfxPrimitive = (spec: VfxPrimitiveSpec): VfxPrimitiveMesh => {
   switch (spec.kind) {
-    case 'slash_arc':
+    case SLASH_ARC:
       return buildSlashArc(spec);
     case 'ribbon':
       return buildRibbon(spec);
