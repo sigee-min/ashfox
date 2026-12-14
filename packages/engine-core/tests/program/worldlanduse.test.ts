@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type {
   WorldCompiledLane,
+  WorldCompiledParcel,
   WorldCompiledPlacement,
   WorldCompiledSettlement,
   WorldLandUse,
@@ -10,9 +11,21 @@ import type {
 import type { WorldCompiledFortification } from '../../src/compiler/world/contractCivil';
 import {
   buildWorldLandUseMask,
+  buildLandUseWindow,
+  settlementAabb,
   landUseAt,
   hitsSettlementFootprint,
 } from '../../src/compiler/world/landUse';
+
+import { makeCtx } from '../support/dressing';
+import { boundsOverlap } from '../../src/compiler/world/spatialBins';
+import { distToPlacementBox } from '../../src/compiler/world/footprint';
+import {
+  compileVillageDressing,
+  dressingSettlements,
+} from '../../src/compiler/world/village/dressing';
+import { villageYards, yardPoint, anchorPoses } from '../../src/compiler/world/village/yardAnchors';
+import { planVillageTrees, stampVillageTrees } from '../../src/compiler/world/village/villageTrees';
 
 const placement = (x: number, z: number): WorldCompiledPlacement => ({
   settlement: 'town',
@@ -196,7 +209,8 @@ Math.hypot = (...values) => {
   return hypot(...values);
 };
 try {
-  const regional = buildWorldLandUseMask({ ...inputs, bounds });
+  const regional = buildLandUseWindow(inputs, bounds, () => inputs.settlements);
+  assert.equal(regional.cells.length, 64);
   for (let z = -128; z <= 128; z++) {
     for (let x = -128; x <= 128; x++) {
       const active = x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ;
@@ -240,3 +254,188 @@ for (const [x, z, kind] of cases) {
   if (kind !== 'water')
     assert.equal(hitsSettlementFootprint(x, z, 0, inputs.settlements), kind !== 'wild');
 }
+
+assert.equal(full.cells.length, gridSize ** 2);
+const clipped = buildLandUseWindow(
+  inputs,
+  { minX: -140, maxX: -125, minZ: 126, maxZ: 132 },
+  () => inputs.settlements,
+);
+assert.equal(clipped.cells.length, 12);
+clipped.cells.fill(1);
+for (const [x, z] of [
+  [-129, 126],
+  [-124, 126],
+  [-128, 125],
+  [-128, 129],
+] as const)
+  assert.equal(landUseAt(clipped, x, z), 'wild');
+assert.equal(landUseAt(clipped, -128, 128), 'village_yard');
+
+const outside = buildLandUseWindow(inputs, { minX: 130, maxX: 140, minZ: 5, maxZ: 12 }, () =>
+  assert.fail('disjoint window queried geometry'),
+);
+assert.equal(outside.cells.length, 0);
+assert.equal(landUseAt(outside, 128, 6), 'wild');
+
+const ctx = makeCtx();
+reads = 0;
+const query = dressingSettlements(trackedSites);
+const empty = compileVillageDressing(
+  ctx.village,
+  ctx.env,
+  [],
+  exclusionMasks,
+  [],
+  ctx.trees,
+  ctx.resolver,
+  query,
+);
+assert.deepEqual(empty, { props: [], report: {}, exclusionMasks });
+assert.equal(reads, 0);
+for (const site of sites) {
+  const x = settlementAabb(site).maxX;
+  for (const delta of [0, 0.01, -10]) {
+    const region = { minX: x + delta, maxX: x + delta + 65, minZ: 16, maxZ: 16 };
+    const expected = sites.filter((s) => boundsOverlap(settlementAabb(s), region));
+    assert.deepEqual(query(region, town), [town, ...expected]);
+  }
+}
+assert.equal(reads, sites.length, 'all queries share one traversal');
+const overlapping = dressingSettlements([nearby, { ...nearby, name: town.name }]);
+for (const [x, z, expected] of cases) {
+  const window = buildLandUseWindow(inputs, { minX: x, maxX: x, minZ: z, maxZ: z }, (region) =>
+    overlapping(region, town),
+  );
+  assert.equal(landUseAt(window, x, z), expected);
+}
+
+const parcel = (id: string, width: number): WorldCompiledParcel => ({
+  id,
+  streetId: 'main',
+  boundary: [],
+  center: [0, 0],
+  frontageEdge: [
+    [0, 0],
+    [1, 0],
+  ],
+  streetFacingDeg: 0,
+  width,
+  depth: 24,
+  elevation: 10,
+  districtName: 'rural',
+  districtRole: 'rural_homestead',
+  parcelKind: 'rural_homestead',
+});
+const entry = (parcelId: string, facingDeg: 0 | 90 | 180 | 270) => ({
+  placement: { ...placement(0, 0), alias: parcelId, role: 'dwelling' as const, facingDeg },
+  span: ctx.village.span,
+  parcelId,
+  doorThreshold: [0, 2] as const,
+});
+for (const n of [32, 64]) {
+  let keys = 0;
+  const parcels = Array.from({ length: n }, (_, i) => ({
+    ...parcel(String(i), 20),
+    get id() {
+      keys++;
+      return String(i);
+    },
+  }));
+  const entries = Array.from({ length: n + 1 }, (_, i) => entry(String(i), 90));
+  const plan = {
+    ...ctx.village,
+    regime: 'rural' as const,
+    entries,
+    parcels: [...parcels, parcel('0', 200)],
+  };
+  const yards = villageYards(plan);
+  assert.equal(yards[0]!.lot.maxX, 10);
+  assert.equal(yards[n]!.parcel, undefined);
+  assert.deepEqual(
+    yards[n]!.lot,
+    villageYards({ ...plan, parcels: [], entries: [entries[n]!] })[0]!.lot,
+  );
+  planVillageTrees(plan, 'rural', 97, ['orchard_tree'], yards);
+  assert.equal(keys, n, 'one parcel key read per lot including during tree planning');
+}
+
+for (const facing of [0, 90, 180, 270] as const) {
+  const plan = {
+    ...ctx.village,
+    regime: 'rural' as const,
+    entries: [entry('a', facing)],
+    parcels: [parcel('a', 20.25)],
+  };
+  const [yard] = villageYards(plan);
+  const ring: ReturnType<typeof yardPoint>[] = [];
+  for (let z = yard!.lot.backZ - 2; z <= yard!.wall.z; z += 0.5) {
+    for (let x = yard!.lot.minX - 3; x <= yard!.lot.maxX + 3; x += 0.5) {
+      const point = yardPoint(yard!, x, z);
+      const distance = distToPlacementBox(yard!.entry.placement, ...point);
+      if (distance >= 3 && distance <= 5) ring.push(point);
+    }
+  }
+  const seeded = () =>
+    planVillageTrees(plan, 'rural', 79)
+      .filter((site) => site.space === 'yard')
+      .map((site) => [site.asset, [...site.spots]] as const);
+  const result = seeded();
+  assert.equal(result.length, 3);
+  assert.deepEqual(seeded(), result);
+  result.forEach(([, spots], k) => {
+    const offset = k * Math.floor(ring.length / result.length);
+    assert.deepEqual(spots, [...ring.slice(offset), ...ring.slice(0, offset)]);
+  });
+}
+
+const remoteLot = { ...parcel('a', 10), center: [100, 0] as const };
+const remotePlan = {
+  ...ctx.village,
+  regime: 'rural' as const,
+  entries: [entry('a', 0)],
+  parcels: [remoteLot],
+};
+assert.ok(
+  !planVillageTrees(remotePlan, 'rural', 79, []).some((site) => site.space === 'yard'),
+  'empty rings do not request imports',
+);
+
+let projections = 0;
+const wide = {
+  ...entry('wide', 0),
+  placement: {
+    ...entry('wide', 0).placement,
+    get position() {
+      projections++;
+      return [0, 10, 0] as const;
+    },
+  },
+};
+const firstAttemptReads = (width: number) => {
+  const plan = {
+    ...ctx.village,
+    regime: 'rural' as const,
+    entries: [wide],
+    parcels: [parcel('wide', width)],
+  };
+  const yards = villageYards(plan);
+  const yardSites = planVillageTrees(plan, 'rural', 97, [], yards).filter(
+    (site) => site.space === 'yard',
+  );
+
+  const before = projections;
+  stampVillageTrees(ctx, 'yard', yardSites, yards);
+  assert.equal(projections, before, 'zero density cap skips imports and enumeration');
+  assert.throws(
+    () => stampVillageTrees({ ...ctx, village: plan }, 'yard', yardSites, yards),
+    /orchard_tree/,
+  );
+  assert.equal(projections, before, 'missing imports fail before generating candidates');
+  assert.ok(yardSites[0]!.spots[Symbol.iterator]().next().value);
+  assert.ok(anchorPoses(yards[0]!, 'yard', [1, 1], 1)[Symbol.iterator]().next().value);
+  return projections - before;
+};
+const smallReads = firstAttemptReads(20);
+assert.equal(firstAttemptReads(1000000), smallReads);
+assert.ok(smallReads <= 40, 'two first attempts project at most one row and its edges');

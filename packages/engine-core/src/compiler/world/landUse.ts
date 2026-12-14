@@ -15,7 +15,13 @@ import {
 } from './footprint';
 import { gridWorldCoord } from './noise';
 
-import { WorldReachTieredBins, WorldSpatialBins, type WorldXzBounds } from './spatialBins';
+import {
+  radiusBounds,
+  boundsOverlap,
+  WorldReachTieredBins,
+  WorldSpatialBins,
+  type WorldXzBounds,
+} from './spatialBins';
 import { resolveTreeAsset, TREE_SPECIES_META, treeCrownRadiusM } from './treeCatalog';
 import { isWaterCell } from './walkability';
 
@@ -49,12 +55,28 @@ export const isVillageOrBuildingLandUse = (lu: WorldLandUse): boolean =>
 export const isFloraHardExcludedLandUse = (lu: WorldLandUse): boolean =>
   lu === 'building_footprint' || lu === 'village_road' || lu === 'village_plaza' || lu === 'water';
 
-export const landUseAt = (mask: WorldLandUseMask, wx: number, wz: number): WorldLandUse => {
+export interface LandUseWindow extends Omit<WorldLandUseMask, 'gridSize'> {
+  readonly x0: number;
+  readonly z0: number;
+  readonly width: number;
+}
+
+export const landUseAt = (
+  mask: WorldLandUseMask | LandUseWindow,
+  wx: number,
+  wz: number,
+): WorldLandUse => {
   const half = mask.size * 0.5;
-  const gx = Math.max(0, Math.min(mask.gridSize - 1, Math.round((wx + half) / mask.cellSize)));
-  const gz = Math.max(0, Math.min(mask.gridSize - 1, Math.round((wz + half) / mask.cellSize)));
-  const code = mask.cells[gz * mask.gridSize + gx] ?? 0;
-  return WORLD_LAND_USE_KINDS[code] ?? 'wild';
+  const x = Math.round((wx + half) / mask.cellSize);
+  const z = Math.round((wz + half) / mask.cellSize);
+  if ('width' in mask) {
+    const col = x - mask.x0;
+    if (col < 0 || col >= mask.width) return 'wild';
+    return WORLD_LAND_USE_KINDS[mask.cells[(z - mask.z0) * mask.width + col] ?? 0] ?? 'wild';
+  }
+  const gx = Math.max(0, Math.min(mask.gridSize - 1, x));
+  const gz = Math.max(0, Math.min(mask.gridSize - 1, z));
+  return WORLD_LAND_USE_KINDS[mask.cells[gz * mask.gridSize + gx] ?? 0] ?? 'wild';
 };
 
 interface LandUseBuildInputs {
@@ -66,8 +88,6 @@ interface LandUseBuildInputs {
   readonly riverMask: Float32Array;
   readonly waterLevel: Float32Array;
   readonly roadMask: Float32Array;
-  readonly settlements: readonly WorldCompiledSettlement[];
-  readonly bounds?: WorldXzBounds;
 }
 
 type LanePoint = WorldCompiledLane['points'][number];
@@ -120,19 +140,12 @@ type SettlementShape =
       readonly bounds: WorldXzBounds;
     };
 
-const circleBounds = (x: number, z: number, r: number): WorldXzBounds => ({
-  minX: x - r,
-  maxX: x + r,
-  minZ: z - r,
-  maxZ: z + r,
-});
-
 const circleShape = (
   kind: SettlementLandUse,
   [x, z]: readonly [number, number],
   radius: number,
 ): SettlementShape | null =>
-  radius < 0 ? null : { shape: 'circle', kind, x, z, radius, bounds: circleBounds(x, z, radius) };
+  radius < 0 ? null : { shape: 'circle', kind, x, z, radius, bounds: radiusBounds(x, z, radius) };
 
 const boxShape = (kind: SettlementLandUse, box: PlacementBox, margin: number): SettlementShape => {
   const expanded: PlacementBox = {
@@ -345,7 +358,7 @@ interface BoundedGeometry {
 
 const SETTLEMENT_BOUNDS = new WeakMap<WorldCompiledSettlement, WorldXzBounds>();
 
-const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
+export const settlementAabb = (s: WorldCompiledSettlement): WorldXzBounds => {
   const cached = SETTLEMENT_BOUNDS.get(s);
   if (cached) return cached;
   const bounds = computeSettlementAabb(s);
@@ -448,21 +461,36 @@ export const gridBoundsRange = (
   ];
 };
 
-/** Builds the single-authority per-cell `WorldLandUseMask` for scatter, flora, and village passes. */
-export const buildWorldLandUseMask = (inp: LandUseBuildInputs): WorldLandUseMask => {
-  const cells = new Uint8Array(inp.gridSize * inp.gridSize);
-  const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp, inp.bounds);
+export const buildLandUseWindow = (
+  inp: LandUseBuildInputs,
+  bounds: WorldXzBounds | undefined,
+  query: (region: WorldXzBounds) => readonly WorldCompiledSettlement[],
+): LandUseWindow => {
+  const [gx0, gx1, gz0, gz1] = gridBoundsRange(inp, bounds);
+  const { size, cellSize } = inp;
+  if (bounds && !boundsOverlap(bounds, radiusBounds(0, 0, size / 2)))
+    return { x0: 0, z0: 0, width: 0, size, cellSize, cells: new Uint8Array(0) };
+  const width = gx1 - gx0 + 1;
+  const cells = new Uint8Array(width * (gz1 - gz0 + 1));
   const worldAt = (cell: number) => gridWorldCoord(cell, inp.gridSize, inp.size);
   const [minX, maxX, minZ, maxZ] = [worldAt(gx0), worldAt(gx1), worldAt(gz0), worldAt(gz1)];
-  const bins = indexGeometry(inp.settlements, { minX, maxX, minZ, maxZ });
+  const region = { minX, maxX, minZ, maxZ };
+  const bins = indexGeometry(query(region), region);
   for (let gz = gz0; gz <= gz1; gz += 1) {
     const wz = worldAt(gz);
     const row = gz * inp.gridSize;
     for (let gx = gx0; gx <= gx1; gx += 1) {
       const idx = row + gx;
       const wx = worldAt(gx);
-      cells[idx] = classifyCell(wx, wz, idx, inp, bins);
+      cells[(gz - gz0) * width + gx - gx0] = classifyCell(wx, wz, idx, inp, bins);
     }
   }
+  return { x0: gx0, z0: gz0, width, size, cellSize, cells };
+};
+
+export const buildWorldLandUseMask = (
+  inp: LandUseBuildInputs & { readonly settlements: readonly WorldCompiledSettlement[] },
+): WorldLandUseMask => {
+  const { cells } = buildLandUseWindow(inp, undefined, () => inp.settlements);
   return { gridSize: inp.gridSize, size: inp.size, cellSize: inp.cellSize, cells };
 };

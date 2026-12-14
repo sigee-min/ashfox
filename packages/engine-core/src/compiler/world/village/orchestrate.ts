@@ -16,7 +16,7 @@ import {
   type VillageTerrainEnv,
 } from './contract';
 import type { PlacementResolver } from '../placement';
-import { compileVillageDressing } from './dressing';
+import { compileVillageDressing, dressingSettlements } from './dressing';
 import type { VillageTreeScope } from './treeUse';
 import { fitRetainingWalls, traceStaircases } from './groundworks';
 import { compileVillageLanes, reassertVillagePlazaSurface } from './lanes';
@@ -159,8 +159,9 @@ export const finalizeCivilSettlements = (
   roads: readonly WorldCompiledRoad[],
   trees: VillageTreeScope,
   resolver: PlacementResolver,
-): readonly WorldCompiledSettlement[] =>
-  settlements.map((s) => {
+): readonly WorldCompiledSettlement[] => {
+  const query = dressingSettlements(settlements);
+  return settlements.map((s) => {
     const plan = planned.get(s.name);
     if (!plan || !s.village) return s;
 
@@ -179,7 +180,7 @@ export const finalizeCivilSettlements = (
       roads,
       trees,
       resolver,
-      settlements,
+      query,
     );
     return {
       ...s,
@@ -196,6 +197,7 @@ export const finalizeCivilSettlements = (
       },
     };
   });
+};
 
 const reseatFortification = (
   fort: NonNullable<NonNullable<WorldCompiledSettlement['village']>['fortification']>,

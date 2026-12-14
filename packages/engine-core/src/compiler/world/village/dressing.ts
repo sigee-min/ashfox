@@ -6,7 +6,9 @@ import type {
   WorldVillagePlacementReport,
   WorldVillageProp,
 } from '../contract';
-import { buildWorldLandUseMask } from '../landUse';
+import { buildLandUseWindow, settlementAabb } from '../landUse';
+import { WorldBoundsIndex, radiusBounds, type WorldXzBounds } from '../spatialBins';
+import { createLazyValue } from '../../../lazy';
 import type { PlacementResolver } from '../placement';
 import { createDressingClearance, dressingRoads } from './clearance';
 import type { PlannedVillage, VillageTerrainEnv } from './contract';
@@ -28,9 +30,23 @@ import {
 } from './streetDress';
 import { wearStreets } from './streetWear';
 import { groundWalls } from './wallBase';
-import { doorwayBox, type BuildingYard } from './yardAnchors';
-import { dressYards, villageYards } from './yardKits';
+import { doorwayBox, villageYards, type BuildingYard } from './yardAnchors';
+import { dressYards } from './yardKits';
 import { planVillageTrees, stampVillageTrees } from './villageTrees';
+
+export const dressingSettlements = (sites: readonly WorldCompiledSettlement[]) => {
+  const index = createLazyValue(() => {
+    const bins = new WorldBoundsIndex<WorldCompiledSettlement>();
+    for (const site of sites) bins.add(settlementAabb(site), site);
+    return bins;
+  });
+  return (region: WorldXzBounds, local: WorldCompiledSettlement) => {
+    const matches = [local];
+    for (const { value } of index().query(region))
+      if (value.name !== local.name) matches.push(value);
+    return matches;
+  };
+};
 
 const buildParcelMasks = (village: PlannedVillage): WorldVillageExclusionMask[] =>
   village.entries.map((e) => ({
@@ -75,31 +91,14 @@ const createDressingContext = (
   yards: readonly BuildingYard[],
   trees: VillageTreeScope,
   resolver: PlacementResolver,
-  allSettlements?: readonly WorldCompiledSettlement[],
+  settlements: ReturnType<typeof dressingSettlements>,
 ): DressingCtx => {
   const masks = [...buildParcelMasks(village), ...laneMasks];
   const villageSettlement = settlementOf(village, lanes, masks);
-  const settlements = allSettlements
-    ? allSettlements.map((s) => (s.name === village.name ? villageSettlement : s))
-    : [villageSettlement];
   const pad = Math.max(village.radius, village.safeZone) + 24;
-  const landUse = buildWorldLandUseMask({
-    gridSize: env.gridSize,
-    size: env.size,
-    cellSize: env.cellSize,
-    heights: env.heights,
-    seaLevel: env.seaLevel,
-    riverMask: env.riverMask,
-    waterLevel: env.waterLevel,
-    roadMask: env.roadMask,
-    settlements,
-    bounds: {
-      minX: village.at[0] - pad,
-      maxX: village.at[0] + pad,
-      minZ: village.at[1] - pad,
-      maxZ: village.at[1] + pad,
-    },
-  });
+  const landUse = buildLandUseWindow(env, radiusBounds(...village.at, pad), (region) =>
+    settlements(region, villageSettlement),
+  );
   return {
     resolver,
     village,
@@ -139,12 +138,14 @@ export const compileVillageDressing = (
   roads: readonly WorldCompiledRoad[],
   trees: VillageTreeScope,
   resolver: PlacementResolver,
-  allSettlements?: readonly WorldCompiledSettlement[],
+  settlements: ReturnType<typeof dressingSettlements>,
 ): {
   readonly props: readonly WorldVillageProp[];
   readonly exclusionMasks: readonly WorldVillageExclusionMask[];
   readonly report: WorldVillagePlacementReport['props'];
 } => {
+  if (!village.entries.length && village.center === 'none')
+    return { props: [], exclusionMasks: laneMasks, report: {} };
   const yards = villageYards(village);
   const ctx = createDressingContext(
     village,
@@ -155,27 +156,26 @@ export const compileVillageDressing = (
     yards,
     trees,
     resolver,
-    allSettlements,
+    settlements,
   );
-  if (village.entries.length > 0 || village.center !== 'none') {
-    const treeSeed = Math.round(village.at[0] * 31 + village.at[1] * 17) & 0xffff;
-    const treeSites = planVillageTrees(village, village.regime, treeSeed, trees.available, yards);
-    placeCenterpiece(ctx);
-    dressPlaza(ctx, treeSites);
-    dressGates(ctx);
-    if (village.regime === 'modern_urban') {
-      dressModernUrban(ctx, yards);
-    } else {
-      // Cultivated plots own their growing space before discretionary yard dressing.
-      dressFields(ctx);
-      dressYards(ctx, yards, treeSites);
-    }
-    stampVillageTrees(ctx, 'alley', treeSites);
-    lightJunctions(ctx);
-    if (village.regime !== 'modern_urban') {
-      lightStreets(ctx);
-      finishStreets(ctx, yards);
-    }
+
+  const treeSeed = Math.round(village.at[0] * 31 + village.at[1] * 17) & 0xffff;
+  const treeSites = planVillageTrees(village, village.regime, treeSeed, trees.available, yards);
+  placeCenterpiece(ctx);
+  dressPlaza(ctx, treeSites);
+  dressGates(ctx);
+  if (village.regime === 'modern_urban') {
+    dressModernUrban(ctx, yards);
+  } else {
+    // Cultivated plots own their growing space before discretionary yard dressing.
+    dressFields(ctx);
+    dressYards(ctx, yards, treeSites);
+  }
+  stampVillageTrees(ctx, 'alley', treeSites);
+  lightJunctions(ctx);
+  if (village.regime !== 'modern_urban') {
+    lightStreets(ctx);
+    finishStreets(ctx, yards);
   }
   return {
     props: ctx.props,

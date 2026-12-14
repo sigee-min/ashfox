@@ -302,16 +302,18 @@ const residentFixture = (s: WorldCompiledSettlement) => {
 
 const testResidentProps = (s: WorldCompiledSettlement): void => {
   const { spring, well, gardens, fixtures, placements, walk } = residentFixture(s);
-  for (const sources of [
-    [spring, well],
-    [well, spring],
-  ]) {
+  const east = gardens.slice(0, 2);
+  for (const [sources, plots, homes, own] of [
+    [[spring, well], gardens, placements, true],
+    [[well, spring], [...gardens.slice(2), ...east], [...placements].reverse(), true],
+    [[spring, well], east, placements, false],
+  ] as const) {
     const residents = planResidents(
       {
         ...s,
-        placements,
+        placements: homes,
         regime: 'medieval_town',
-        village: { ...s.village!, props: [...sources, ...gardens] },
+        village: { ...s.village!, props: [...sources, ...plots] },
       },
       () => walk,
       fixtures,
@@ -322,7 +324,7 @@ const testResidentProps = (s: WorldCompiledSettlement): void => {
       const chores = dawn.stops
         .filter((stop) => stop.activity === 'chores')
         .map((stop) => dawn.points[stop.at]![0]);
-      assert.deepEqual(chores, home === 'house_east' ? [50] : home === 'house' ? [70] : []);
+      assert.deepEqual(chores, home === 'house_east' ? [50] : own && home === 'house' ? [70] : []);
       return [dawn.points[water.at]![0], water.dwellS];
     });
     // The spring uses its right edge. The well rotates from its front to its left.

@@ -16,7 +16,7 @@ import { laneLength } from './laneLength';
 import { plazaRing } from './plazaRing';
 import { placeTree, type DressingCtx } from './propSite';
 import { buildingRoleProfile, type YardKit } from './roles';
-import { buildingYard, treeSpots, type BuildingYard } from './yardAnchors';
+import { villageYards, parcelMapFor, treeSpots, type BuildingYard } from './yardAnchors';
 
 /** The three settlement space kinds governed by the village tree density contract. */
 export type VillageTreeSpaceKind = 'plaza' | 'alley' | 'yard';
@@ -92,7 +92,7 @@ export interface VillageTreeSite {
   readonly asset: StreetOrCourtyardSpeciesId;
   readonly zone: 'ground' | 'paved';
   readonly optional?: true;
-  readonly spots: readonly Xz[];
+  readonly spots: Iterable<Xz>;
 }
 
 /** Classifies a village tree prop id into its density-table space, or `null` for orchards/arterials. */
@@ -139,14 +139,11 @@ const yardOpenAreaForPlacement = (
   return Math.max(0, lotW * lotD - placement.footprint[0] * placement.footprint[1]);
 };
 
-const parcelMapFor = (parcels?: readonly WorldCompiledParcel[]) =>
-  new Map((parcels ?? []).map((p) => [p.id, p]));
-
 /** Total open yard area (m²) across a compiled settlement's eligible yards. */
 export const settlementYardAreaM2 = (
   settlement: Pick<WorldCompiledSettlement, 'placements' | 'village'>,
 ): number => {
-  const parcels = parcelMapFor(settlement.village?.parcels);
+  const parcels = parcelMapFor(settlement.village?.parcels ?? []);
   return settlement.placements.reduce(
     (sum, p) => sum + yardOpenAreaForPlacement(p, parcels.get(p.parcelId ?? '')),
     0,
@@ -295,12 +292,6 @@ const planAlleySites = (
   return sites;
 };
 
-const rotateSpots = (spots: readonly Xz[], offset: number): readonly Xz[] => {
-  if (spots.length <= 1 || offset === 0) return spots;
-  const k = ((offset % spots.length) + spots.length) % spots.length;
-  return [...spots.slice(k), ...spots.slice(0, k)];
-};
-
 const sitesForYard = (
   plan: PlannedVillage,
   pool: readonly StreetOrCourtyardSpeciesId[],
@@ -313,10 +304,9 @@ const sitesForYard = (
   if (!YARD_KITS_WITH_TREES.has(kit)) return [];
   const target = yardTreeCountForArea(openAreaM2);
   if (target <= 0) return [];
-  const spots = treeSpots(yard);
-  if (spots.length === 0) return [];
+  const spots = treeSpots(yard, target);
+  if (!spots) return [];
   const [x, , z] = yard.entry.placement.position;
-  const step = Math.max(1, Math.floor(spots.length / target));
   return Array.from({ length: target }, (_, k): VillageTreeSite => {
     const roll = hash2d(x + k * 5, z - k * 3, seed + 569);
     const asset = pickSpecies(pool, plan.plazaElevation, available, roll);
@@ -326,7 +316,7 @@ const sitesForYard = (
       asset,
       zone: 'ground',
       ...(k > 0 || kit !== 'civic' ? { optional: true as const } : {}),
-      spots: rotateSpots(spots, k * step),
+      spots: spots(k),
     };
   });
 };
@@ -340,14 +330,11 @@ const planYardSites = (
 ): readonly VillageTreeSite[] => {
   if (VILLAGE_TREE_DENSITY[regime].yard.maxCount <= 0) return [];
   const pool = REGIME_SPECIES[regime].yard;
-  const parcels = parcelMapFor(plan.parcels);
+
   const measured = yards.map((yard, idx) => ({
     yard,
     idx,
-    openAreaM2: yardOpenAreaForPlacement(
-      yard.entry.placement,
-      parcels.get(yard.entry.parcelId ?? ''),
-    ),
+    openAreaM2: yardOpenAreaForPlacement(yard.entry.placement, yard.parcel),
   }));
   const ordered = [
     ...measured.filter((m) => m.openAreaM2 >= ROOMY_YARD_MIN_M2),
@@ -370,7 +357,7 @@ export const planVillageTrees = (
   yards?: readonly BuildingYard[],
 ): readonly VillageTreeSite[] => {
   if (plan.dressing === 'low') return [];
-  const resolvedYards = yards ?? plan.entries.map((e) => buildingYard(plan, e));
+  const resolvedYards = yards ?? villageYards(plan);
   return [
     ...planPlazaSites(plan, regime, seed, available),
     ...planAlleySites(plan, regime, seed, available),
@@ -385,10 +372,9 @@ const spaceAreaFor = (
 ): number => {
   if (space === 'plaza') return plazaAreaM2(ctx.village.plazaRadius);
   if (space === 'alley') return alleyAreaM2(ctx.lanes);
-  const parcels = parcelMapFor(ctx.village.parcels);
+
   return (yards ?? []).reduce(
-    (sum, y) =>
-      sum + yardOpenAreaForPlacement(y.entry.placement, parcels.get(y.entry.parcelId ?? '')),
+    (sum, y) => sum + yardOpenAreaForPlacement(y.entry.placement, y.parcel),
     0,
   );
 };
