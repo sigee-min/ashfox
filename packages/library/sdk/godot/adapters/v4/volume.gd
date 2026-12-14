@@ -10,6 +10,10 @@ class AmbientVolume extends CompositorEffect:
 
 # @ashfox:volume-frame
 
+	static func has_light(data: PackedFloat32Array) -> bool:
+		# The packed header ends with settings. Read sun_power.w and settings.z.
+		return data.size() >= 52 and (data[43] > 0.0 or int(data[50]) > 0)
+
 	func _init() -> void:
 		effect_callback_type = EFFECT_CALLBACK_TYPE_PRE_TRANSPARENT
 		access_resolved_depth = true
@@ -82,7 +86,7 @@ class AmbientVolume extends CompositorEffect:
 		var world := _snapshot
 		var scale := _scale
 		_lock.unlock()
-		if world.is_empty() or scale <= 0:
+		if scale <= 0 or not has_light(world):
 			return
 		var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
 		if buffers == null:
@@ -108,9 +112,16 @@ class AmbientVolume extends CompositorEffect:
 		if what == NOTIFICATION_PREDELETE:
 			_free_resources()
 
-	func release() -> void:
+	func suspend() -> void:
+		# A queued callback must not reuse the last lit frame.
+		_lock.lock()
+		_snapshot = PackedFloat32Array()
+		_scale = 0.0
+		_lock.unlock()
 		enabled = false
-		publish(PackedFloat32Array(), 0)
+
+	func release() -> void:
+		suspend()
 		RenderingServer.call_on_render_thread(_free_resources)
 
 	func _free_resources() -> void:

@@ -41,7 +41,6 @@
 			var height := maxf(sphere[1] - data[35], 0.0)
 			sphere[7] = data[44] * exp(-height * data[45])
 			data.append_array(PackedFloat32Array(sphere))
-		data.resize(52 + HALO_CAP * 8)
 
 	static func _halo_visible(planes: Array, pos: Vector3, radius: float) -> bool:
 		for plane in planes:
@@ -67,9 +66,10 @@
 			_detach_volume()
 		if _tier.volumetricScale <= 0 or not is_instance_valid(_world_env):
 			return
-		if _aerial_fog_density <= 0:
-			if _volume != null:
-				_volume.enabled = false
+		var data := _volume_data() if _aerial_fog_density > 0 else PackedFloat32Array()
+		if not AmbientVolume.has_light(data):
+			if _volume != null and _volume.enabled:
+				_volume.suspend()
 			return
 		if _volume == null:
 			if _post_compositor != _world_env.compositor:
@@ -79,5 +79,6 @@
 			_volume = AmbientVolume.new()
 			effects.append(_volume)
 			_volume_stack.compositor_effects = effects
-		_volume.publish(_volume_data(), _tier.volumetricScale)
+		data.resize(52 + HALO_CAP * 8)
+		_volume.publish(data, _tier.volumetricScale)
 		_volume.enabled = true
