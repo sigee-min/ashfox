@@ -80,13 +80,26 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 		sm.set_shader_parameter("albedo_col", bm.albedo_color)
 		return sm
 
-	# Imported glTF PBR materials use one isolated actor variant per mesh/surface.
-	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
-		var code: String = ASHFOX_WORLD_SCATTER_SHADER.replace(", fog_disabled", "").replace("uniform vec4 albedo_col =", "uniform vec4 albedo_col : source_color =")
+	static func _actor_sampler(code: String, bm: BaseMaterial3D) -> String:
 		var filters := ["filter_nearest", "filter_linear", "filter_nearest_mipmap", "filter_linear_mipmap", "filter_nearest_mipmap_anisotropic", "filter_linear_mipmap_anisotropic"]
 		code = code.replace("filter_nearest_mipmap", filters[bm.texture_filter])
 		if not bm.texture_repeat:
 			code = code.replace("repeat_enable", "repeat_disable")
+		return code
+
+	static func _bind_actor_coverage(sm: ShaderMaterial, bm: BaseMaterial3D) -> void:
+		sm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
+		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
+		sm.set_shader_parameter("albedo_col", bm.albedo_color)
+		sm.set_shader_parameter("actor_vertex_color", bm.vertex_color_use_as_albedo)
+		sm.set_shader_parameter("actor_uv_scale", Vector2(bm.uv1_scale.x, bm.uv1_scale.y))
+		sm.set_shader_parameter("actor_uv_offset", Vector2(bm.uv1_offset.x, bm.uv1_offset.y))
+		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
+
+	# Imported glTF PBR materials use one isolated actor variant per mesh/surface.
+	func _build_actor_shader_mat(bm: BaseMaterial3D) -> ShaderMaterial:
+		var code: String = ASHFOX_WORLD_SCATTER_SHADER.replace(", fog_disabled", "").replace("uniform vec4 albedo_col =", "uniform vec4 albedo_col : source_color =")
+		code = _actor_sampler(code, bm)
 		if bm.no_depth_test:
 			code = code.replace("render_mode ", "render_mode depth_test_disabled, ")
 		if bm.cull_mode == BaseMaterial3D.CULL_DISABLED:
@@ -95,7 +108,9 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			code = code.replace("cull_back", "cull_front")
 		var modes := ["blend_mix", "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha"]
 		code = code.replace("render_mode ", "render_mode " + modes[bm.blend_mode] + ", ")
-		if bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		var sm: ShaderMaterial = ScissorMaterial.new() if _is_scissor(bm) else ShaderMaterial.new()
+		if sm is ScissorMaterial:
+			sm.depth = _build_scissor_depth(bm)
 			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = actor_alpha_cutoff;")
 		elif bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_HASH:
 			code = code.replace("ROUGHNESS = rough;", "ROUGHNESS = rough; ALPHA = c.a; ALPHA_HASH_SCALE = actor_alpha_hash_scale;")
@@ -111,26 +126,23 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			code = code.replace("render_mode ", "render_mode unshaded, ")
 		var sh := Shader.new()
 		sh.code = code
-		var sm := ShaderMaterial.new()
 		sm.shader = sh
 		sm.resource_name = bm.resource_name
 		sm.render_priority = bm.render_priority
+		_bind_actor_coverage(sm, bm)
+		_bind_actor_pbr(sm, bm)
+		return sm
+
+	static func _bind_actor_pbr(sm: ShaderMaterial, bm: BaseMaterial3D) -> void:
 		sm.set_shader_parameter("actor_material", true)
-		sm.set_shader_parameter("has_albedo", bm.albedo_texture != null)
 		sm.set_shader_parameter("has_normal", bm.normal_enabled and bm.normal_texture != null)
-		sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 		sm.set_shader_parameter("normal_tex", bm.normal_texture)
-		sm.set_shader_parameter("albedo_col", bm.albedo_color)
-		sm.set_shader_parameter("actor_vertex_color", bm.vertex_color_use_as_albedo)
-		sm.set_shader_parameter("actor_uv_scale", Vector2(bm.uv1_scale.x,bm.uv1_scale.y))
-		sm.set_shader_parameter("actor_uv_offset", Vector2(bm.uv1_offset.x,bm.uv1_offset.y))
 		# ORMMaterial3D reads G/B directly. Unit factors preserve those samples.
 		var is_orm := bm is ORMMaterial3D
 		sm.set_shader_parameter("actor_roughness", 1.0 if is_orm else bm.roughness)
 		sm.set_shader_parameter("actor_metallic", 1.0 if is_orm else bm.metallic)
 		sm.set_shader_parameter("actor_specular", bm.metallic_specular)
 		sm.set_shader_parameter("actor_normal_scale", bm.normal_scale)
-		sm.set_shader_parameter("actor_alpha_cutoff", bm.alpha_scissor_threshold)
 		sm.set_shader_parameter("actor_alpha_hash_scale", bm.alpha_hash_scale)
 		sm.set_shader_parameter("actor_metallic_tex", bm.metallic_texture)
 		sm.set_shader_parameter("actor_has_metallic_tex", bm.metallic_texture != null)
@@ -157,7 +169,6 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			sm.set_shader_parameter("actor_ao_tex", bm.orm_texture)
 			sm.set_shader_parameter("actor_has_ao", true)
 			sm.set_shader_parameter("actor_ao_channel", BaseMaterial3D.TEXTURE_CHANNEL_RED)
-		return sm
 
 	func _actor_shader_exposure_binding(mat: ShaderMaterial) -> String:
 		if mat.shader == null:
@@ -197,6 +208,7 @@ static func _push_crowd_time(mats: Array, t: float) -> void:
 			var mat := mi.get_active_material(surface)
 			var entry: Dictionary = owned.get(surface, {})
 			if not entry.has("material") or entry["material"] != mat:
+				_release_caster(mi.get_instance_id())
 				_release_actor_variant(entry)
 				var binding := ""
 				if mat is BaseMaterial3D:
