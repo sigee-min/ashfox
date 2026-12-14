@@ -80,9 +80,7 @@ const collectSeamPairs = (
 
 const collectTargetClips = (model: CompiledModel): readonly AnimationClip[] =>
   Object.values(model.animations)
-    .filter((c) =>
-      Object.values(c.channels).some((ch) => ch.property === 'rotation' && ch.keys.length > 1),
-    )
+    .filter((c) => Object.values(c.channels).some((ch) => ch.keys.length > 1))
     .sort((a, b) => compareText(a.name, b.name));
 
 const pairTouches = (

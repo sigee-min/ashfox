@@ -248,7 +248,7 @@ function renderControls(panel, revision, name, select, change) {
     if (!values) {
       const input = document.createElement('input');
       input.value = value;
-      input.setAttribute('aria-label', key);
+      input.ariaLabel = key;
       input.addEventListener('change', () =>
         change(() => editField(revision, name, key, input.value)),
       );

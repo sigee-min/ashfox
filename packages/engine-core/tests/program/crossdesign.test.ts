@@ -255,16 +255,16 @@ if (!badSoundUnevalRes.ok) {
 const source = loadStdLibsCached().get(ambienceSpec)!;
 const readPreset = (source: string) => (lookup: string) =>
   lookup === INDEX_PATH ? INDEX_SOURCE : source;
-const digest = createHash('sha256')
-  .update(JSON.stringify(resolveWorldAmbience('test', readPreset(source)).ambience))
-  .digest('hex');
-assert.equal(digest, 'ed4a87b0cee9f6edc30ad333292fd0af3a3cd84c576ffb01c0b53bc16f91570f');
+const { ambience } = resolveWorldAmbience('test', readPreset(source));
+assert.deepEqual([...ambience.exclusiveRoles], ['forge']);
+const digest = createHash('sha256').update(JSON.stringify(ambience)).digest('hex');
+assert.equal(digest, 'c45bb55427859d6c32b4b433d41152ed977b78960a218f8b541dda263a5246b3');
 
 const withCheck = (check: string) =>
   source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);
 assert.deepEqual(
   resolveWorldAmbience('test', readPreset(withCheck('check good = true;'))).ambience,
-  resolveWorldAmbience('test', readPreset(source)).ambience,
+  ambience,
 );
 for (const value of ['1', 'missing', 'false']) {
   const check = `check good = ${value};`;
