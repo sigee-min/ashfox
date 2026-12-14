@@ -4,6 +4,17 @@
 const RETIRED_FILES = require('../config/development-manifest.json').architecture.tombstones;
 
 const GLOBAL_LEGACY_TOKENS = Object.freeze([
+  'bindPropBodySpans',
+  'buildBenchBoxes',
+  'buildDiningChair',
+  'buildChairGeometry',
+  'buildPewGeometry',
+  'buildSofaGeometry',
+  'PROP_DEFINITIONS',
+  'SOFA_PEW_VARIANT',
+  'SOFA_UPHOLSTERED_VARIANT',
+  'ConcretePropKind',
+  'resolvePropGeometry',
   'buildAnvilBoxes',
   'buildSwivelChair',
   'buildStoolGeometry',

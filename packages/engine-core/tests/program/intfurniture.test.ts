@@ -174,6 +174,29 @@ for (const [initial, invalid] of [
     result.ok ? 'unexpected success' : JSON.stringify(result.diagnostics),
   );
 }
+const decorated = cryo
+  .replace(
+    ' export design cryo_bay',
+    `
+ export design insulated : opening_style { sill_detail = false; plinth_trim = true; }
+ export design rails : wall_decor { hanging_rail = true; }
+ export design cryo_bay`,
+  )
+  .replace('wainscot = false;', 'wainscot = false; opening_style = insulated; wall_decor = rails;');
+const decoratedRoom = programmed(decorated);
+assert.ok(decoratedRoom.ok, decoratedRoom.ok ? '' : JSON.stringify(decoratedRoom.diagnostics));
+const finished = decoratedRoom.products.find((p) => p.kind === 'structure')!.structure.grid
+  .interiors![0]!;
+assert.ok(finished.ir.boxes.some((box) => box.id.startsWith('wkr_')));
+assert.ok(!interior.ir.boxes.some((box) => box.id.startsWith('wkr_')));
+assert.deepEqual(finished.input.program?.finish, {
+  floor: 'plank',
+  wall: 'plaster',
+  wainscot: false,
+  sill_detail: false,
+  plinth_trim: true,
+  hanging_rail: true,
+});
 assert.equal(interior.custom_mounts.length, 2);
 assert.equal(interior.input.room_palette?.wall, 'arch_plaster_clean');
 assert.equal(interior.input.architecture.wainscot, 'none');
@@ -182,6 +205,8 @@ assert.equal(interior.input.program?.slots[0]?.activity, 'hibernate');
 assert.equal(hall.grid.interiors![0]!.input.program, undefined);
 for (const [record, ref, code] of [
   [cryo.replace('plaster', 'unobtainium'), 'cryo_bay', 'structure.unknown-finish'],
+  [decorated.replace('= insulated;', '= rails;'), 'cryo_bay', 'structure.unknown-finish'],
+  [decorated.replace('= rails;', '= missing;'), 'cryo_bay', 'structure.unknown-finish'],
   [cryo, 'Unknown', 'structure.unknown-program'],
   [cryo.replace('single_bed', 'cryopod'), 'cryo_bay', 'asset.no-match'],
   [cryo.replace('(2,2)', '(3,1)'), 'cryo_bay', 'structure.slot-count'],

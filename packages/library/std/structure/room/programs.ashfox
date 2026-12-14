@@ -92,9 +92,17 @@ ashfox 1 module programs {
     tags = [cultivation];
     finish = { baseboard = trim; ceiling = slatted; };
   }
+  export design masonry : opening_style {
+    sill_detail = false;
+    plinth_trim = true;
+  }
+  export design forge_tools : wall_decor {
+    wall_hooks = true;
+    bellows = true;
+  }
   export design Kiln : room_program {
     tags = [workshop, ceramics];
-    finish = { baseboard = trim; sill_detail = false; plinth_trim = true; wall_hooks = true; bellows = true; ceiling = open_truss; };
+    finish = { baseboard = trim; opening_style = masonry; wall_decor = forge_tools; ceiling = open_truss; };
   }
   export design Observatory : room_program {
     tags = [study, observation];

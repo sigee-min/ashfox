@@ -397,6 +397,15 @@ Resolved look preset inputs.
 | `night_emissive_gain` | `{"kind":"number","unit":"ratio","min":0}` | false | — | Night emissive gain. |
 | `anchor_stage` | `{"kind":"enum","values":["dawn","noon","golden_hour","night"]}` | false | — | Anchor stage. |
 
+### `opening_style`
+
+Opening trim and window dressing.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `plinth_trim` | `{"kind":"bool"}` | true | — | Use the plinth surface for opening trim. |
+| `sill_detail` | `{"kind":"bool"}` | true | — | Dress the window ledge. |
+
 ### `particle_layout`
 
 Emitter attachment sources, terrain regions and structures.
@@ -426,14 +435,8 @@ Surface selectors.
 | `ceiling` | `{"kind":"enum","values":["flat","beamed","coffered","vault","slatted","open_truss"]}` | true | — | Ceiling construction. |
 | `baseboard` | `{"kind":"enum","values":["none","trim","stone_plinth","led_strip"]}` | true | — | Base molding. |
 | `molding` | `{"kind":"enum","values":["none","timber_cornice","stone_cornice","strip_light","neon_channel"]}` | true | — | Crown molding. |
-| `plinth_trim` | `{"kind":"bool"}` | true | — | Use the plinth surface for opening trim. |
-| `sill_detail` | `{"kind":"bool"}` | true | — | Dress the window ledge. |
-| `bellows` | `{"kind":"bool"}` | true | — | Fit bellows and a fuel bunker in the hearth recess. |
-| `loft_access` | `{"kind":"bool"}` | true | — | Provide a ladder on the north wall. |
-| `wall_hooks` | `{"kind":"bool"}` | true | — | Fit utility hooks on free walls. |
-| `hanging_rail` | `{"kind":"bool"}` | true | — | Mount a rail on free walls. |
-| `focal_art` | `{"kind":"bool"}` | true | — | Allow framed wall art. |
-| `wall_lighting` | `{"kind":"bool"}` | true | — | Prioritize wall lights over ornaments. |
+| `opening_style` | `{"kind":"tag"}` | true | — | Local opening_style record. |
+| `wall_decor` | `{"kind":"tag"}` | true | — | Local wall_decor record. |
 
 ### `room_light`
 
@@ -603,6 +606,19 @@ An effect palette with four opaque colour stops.
 | `mid` | `{"kind":"color"}` | false | — | Middle colour. |
 | `edge` | `{"kind":"color"}` | false | — | Outer colour. |
 | `smoke` | `{"kind":"color"}` | false | — | Smoke colour. |
+
+### `wall_decor`
+
+Wall fixtures and focal ornaments.
+
+| 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `bellows` | `{"kind":"bool"}` | true | — | Fit bellows and a fuel bunker in the hearth recess. |
+| `loft_access` | `{"kind":"bool"}` | true | — | Provide a ladder on the north wall. |
+| `wall_hooks` | `{"kind":"bool"}` | true | — | Fit utility hooks on free walls. |
+| `hanging_rail` | `{"kind":"bool"}` | true | — | Mount a rail on free walls. |
+| `focal_art` | `{"kind":"bool"}` | true | — | Allow framed wall art. |
+| `wall_lighting` | `{"kind":"bool"}` | true | — | Prioritize wall lights over ornaments. |
 
 ### `water_preset`
 

@@ -159,7 +159,13 @@ export type TypedDesign = {
 
 type ProgramFields = Fields<typeof roomSchemas.room_program.fields>;
 export type RoomProgram = Pick<ProgramFields, 'slots' | 'tags'> & {
-  readonly finish?: Partial<NonNullable<ProgramFields['finish']>> | undefined;
+  readonly finish?:
+    | Partial<
+        Omit<NonNullable<ProgramFields['finish']>, 'opening_style' | 'wall_decor'> &
+          Fields<typeof roomSchemas.opening_style.fields> &
+          Fields<typeof roomSchemas.wall_decor.fields>
+      >
+    | undefined;
   readonly light?: ProgramFields['light'];
 };
 type TraitFields = Fields<typeof assetTraits.fields>;

@@ -1,3 +1,4 @@
+import type { RoomProgram, TypedDesign } from '../../../project/program/syntax/schemas';
 import { AIR_STATE } from '../../../project/structure/block';
 import { transformFacing } from '../../../project/structure/facings';
 import type { IntVec3, StructureOp } from '../../../project/structure/contract';
@@ -290,21 +291,38 @@ export const ARCH_OP_HANDLERS: Readonly<Record<ArchOpKind, StructureOpHandler>> 
   weathering: defineOpHandler<'weathering'>(handleWeatheringOp),
 };
 
-function resolveProgram(ctx: StructureOpContext, owner: string, ref: string) {
+function resolveFinish(
+  ctx: StructureOpContext,
+  records: Readonly<Record<string, TypedDesign>>,
+  finish: NonNullable<Extract<TypedDesign, { schema: 'room_program' }>['value']['finish']>,
+): RoomProgram['finish'] {
+  const resolved = {};
+  for (const [field, value] of Object.entries(finish)) {
+    if (field !== 'opening_style' && field !== 'wall_decor') {
+      Object.assign(resolved, { [field]: value });
+      continue;
+    }
+    const record = records[finish[field]!];
+    if (record?.schema !== field)
+      return ctx.fail('structure.unknown-finish', 'Expected ' + field + ' record ' + value);
+    Object.assign(resolved, record.value);
+  }
+  return resolved;
+}
+
+function resolveProgram(ctx: StructureOpContext, owner: string, ref: string): RoomProgram {
   const { state } = ctx;
   const [alias, id, ...rest] = ref.split('.');
   const imp = state.units.get(owner)!.imports.find((i) => i.alias === alias);
-  const design =
-    imp && id && !rest.length
-      ? state.units.get(state.relative(owner, imp.path))?.records?.[id]
-      : undefined;
-  if (design?.schema !== 'room_program')
+  const records = imp && state.units.get(state.relative(owner, imp.path))?.records;
+  const design = id && !rest.length ? records?.[id] : undefined;
+  if (!imp || !records || design?.schema !== 'room_program')
     return ctx.fail('structure.unknown-program', 'Unknown room program ' + ref);
-  state.usedImports.get(owner)?.add(imp!.alias);
-  const { slots } = design.value;
-  if (!slots.some((slot) => slot.group)) return design.value;
+  state.usedImports.get(owner)?.add(imp.alias);
+  const { slots, finish } = design.value;
   return {
     ...design.value,
+    finish: finish && resolveFinish(ctx, records, finish),
     slots: slots.map((slot) => (slot.group ? { ...slot, group: alias + '.' + slot.group } : slot)),
   };
 }
