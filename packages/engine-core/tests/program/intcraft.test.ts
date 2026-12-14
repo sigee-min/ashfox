@@ -19,7 +19,7 @@ import {
   resolveShellTiles,
 } from '../../src/compiler/structure/interior/shell';
 import { solveInteriorLayout } from '../../src/compiler/structure/interior/solver';
-import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
+import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
 import { emitStaircase } from '../../src/compiler/structure/ops/staircase';
 import { packCellKey } from '../../src/compiler/structure/tiles/voxelKey';
 import { solidsOf, solidBoxFlags } from '../support/interior';

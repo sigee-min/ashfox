@@ -1,4 +1,4 @@
-import type { CardinalFacing, IntVec3 } from '../../../project/structure/contract';
+import type { CardinalFacing, IntVec3 } from '../../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
@@ -7,15 +7,16 @@ import {
   type InteriorVolumeSpec,
   type StyleDna,
   type SubVoxelBoxIR,
-} from './contract';
-import { moodEmissivePalette } from './propsGeo';
+} from '../contract';
+import { moodEmissivePalette } from '../propsGeo';
 import {
   isOpeningAt,
+  openingWallCellSpan,
   wallCellKey,
   wallStripBox as strip,
   type TileTuple,
   type WallSpan,
-} from './shellTrim';
+} from '../shellTrim';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 
@@ -260,7 +261,7 @@ const collectFlankingCells = (
   const out: number[] = [];
   for (const op of openings) {
     if (op.wall !== wc.wall || (op.kind !== 'door' && op.kind !== 'arch')) continue;
-    const [u0, u1] = wc.alongX ? [op.from[0], op.to[0]] : [op.from[2], op.to[2]];
+    const [u0, u1] = openingWallCellSpan(op, wc.alongX);
     out.push(u0 - 1, u1 + 1);
   }
   return out;
@@ -268,7 +269,7 @@ const collectFlankingCells = (
 
 const emitFlankingSconces = (
   wc: WallSpan,
-  cu: number,
+  cells: readonly number[],
   fy: number,
   input: InteriorRoomInput,
   p: TileTuple,
@@ -278,8 +279,9 @@ const emitFlankingSconces = (
   out: SubVoxelBoxIR[],
 ): number => {
   let count = sconces;
-  for (const flank of [cu - 2, cu + 2]) {
-    if (count >= 2 || !isWallCellFree(wc, flank, input, wallSkipCells, used)) continue;
+  for (const flank of cells) {
+    if (count >= 2) break;
+    if (!isWallCellFree(wc, flank, input, wallSkipCells, used)) continue;
     emitSconce(wc, flank, fy, p, input.style_dna, out);
     used.add(flank);
     count += 1;
@@ -308,7 +310,17 @@ const placePropFocalDecor = (
       else emitFocalTapestry(wc, cu, fy, p, input.style_dna, out);
       used.add(cu);
     }
-    sconces = emitFlankingSconces(wc, cu, fy, input, p, wallSkipCells, used, sconces, out);
+    sconces = emitFlankingSconces(
+      wc,
+      [cu - 2, cu + 2],
+      fy,
+      input,
+      p,
+      wallSkipCells,
+      used,
+      sconces,
+      out,
+    );
   }
   return sconces;
 };
@@ -392,13 +404,17 @@ const placeWallFocalAndFlanks = (
   const fy = (input.bounds_from[1] + 1) * U;
   const used = new Set<number>();
   let sconces = placePropFocalDecor(wc, input, props, p, wallSkipCells, used, out);
-  for (const u of collectFlankingCells(wc, input.openings)) {
-    if (sconces >= 2) break;
-    if (!isWallCellFree(wc, u, input, wallSkipCells, used)) continue;
-    emitSconce(wc, u, fy, p, input.style_dna, out);
-    used.add(u);
-    sconces += 1;
-  }
+  sconces = emitFlankingSconces(
+    wc,
+    collectFlankingCells(wc, input.openings),
+    fy,
+    input,
+    p,
+    wallSkipCells,
+    used,
+    sconces,
+    out,
+  );
   const midU = Math.floor((wc.uMin + wc.uMax) * 0.5);
   const finish = input.program?.finish;
   const utilCap = finish?.wall_hooks || finish?.hanging_rail || finish?.wall_lighting ? 1 : 2;

@@ -1,12 +1,12 @@
-import { STATION_HOOK } from './contract';
-import type { Vec3 } from '../../../model/identity';
+import { STATION_HOOK } from '../contract';
+import type { Vec3 } from '../../../../model/identity';
 import type {
   InteriorStoryKind,
   InteriorStorySpec,
   PlayableInteriorHook,
   StyleDna,
   SubVoxelBoxIR,
-} from './contract';
+} from '../contract';
 import {
   box16,
   finalizeLocalBoxes,
@@ -14,7 +14,7 @@ import {
   signedSeed,
   type LocalBoxDraft,
   type StyleMaterials,
-} from './propsGeo';
+} from '../propsGeo';
 
 const buildTavernMeal = (mat: StyleMaterials): readonly LocalBoxDraft[] => [
   box16('plate', 3, 0, 4, 10, 0.5, 11, mat.trim),

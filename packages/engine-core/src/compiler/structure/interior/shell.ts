@@ -18,8 +18,8 @@ import {
 import { moodEmissivePalette } from './propsGeo';
 import { emitCeiling } from './ceilingTrim';
 import type { StructuralOccupancy } from './occupancy';
-import { emitOpeningMillwork, emitStaircaseMillwork } from './openingMill';
-import { emitWallDecor } from './shellDecor';
+import { emitOpeningMillwork, emitStaircaseMillwork } from './arrange/opening';
+import { emitWallDecor } from './arrange/wall';
 import { collectSunkenMask, emitFloorPattern } from './shellFloor';
 import {
   cornerClear,

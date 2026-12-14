@@ -16,8 +16,8 @@ import { transformInteriorOpByFrame } from '../../src/compiler/structure/interio
 import { lowerInteriorAstToInput } from '../../src/compiler/structure/interior/lowerAst';
 import { lowerVolumeAst } from '../../src/compiler/structure/interior/lowerItems';
 import { convertPropAst, wallLineStep } from '../../src/compiler/structure/interior/lowerProps';
-import { emitOpeningMillwork } from '../../src/compiler/structure/interior/openingMill';
-import { emitWallDecor } from '../../src/compiler/structure/interior/shellDecor';
+import { emitOpeningMillwork } from '../../src/compiler/structure/interior/arrange/opening';
+import { emitWallDecor } from '../../src/compiler/structure/interior/arrange/wall';
 import {
   collectUnreservedWallRuns,
   isWallCellReserved,

@@ -22,7 +22,7 @@ import { planPropPlacements } from './groupPlacement';
 
 import { generateTranslucentWindowPanes } from './sunShaft';
 import type { CustomPropMount, TranslucentWindowPane } from './types';
-import { compileStoryVignette } from './vignettes';
+import { compileStoryVignette } from './arrange/story';
 import { resolveZoneRect } from './zoneRect';
 
 interface ResolvedPropPlacement {

@@ -10,7 +10,7 @@ import type {
 } from '../../src/compiler/structure/interior/contract';
 import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 
-import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
+import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
 import { boxProfile, snapshotOf, solveRoom } from '../support/interior';
 
 const ZEN_DNA: StyleDna = {

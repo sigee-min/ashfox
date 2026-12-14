@@ -1,12 +1,12 @@
-import type { IntVec3 } from '../../../project/structure/contract';
+import type { IntVec3 } from '../../../../project/structure/contract';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type InteriorOpeningSpan,
   type InteriorRoomInput,
   type InteriorStairSpan,
   type SubVoxelBoxIR,
-} from './contract';
-import { hashSeed01 } from './propsGeo';
+} from '../contract';
+import { hashSeed01 } from '../propsGeo';
 import {
   collectUnreservedWallRuns,
   isWallCellReserved,
@@ -17,8 +17,8 @@ import {
   wallStripBox as strip,
   type TileTuple,
   type WallSpan,
-} from './shellTrim';
-import { packCellKey } from '../tiles/voxelKey';
+} from '../shellTrim';
+import { packCellKey } from '../../tiles/voxelKey';
 
 const U = SUBVOXEL_UNITS_PER_BLOCK;
 

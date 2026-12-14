@@ -18,7 +18,7 @@ import {
 } from '../../src/compiler/structure/interior/contract';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
 
-import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
+import { compileStoryVignette } from '../../src/compiler/structure/interior/arrange/story';
 
 const makeMinimalGrid = (room: InteriorRoomInput, ir: InteriorSubVoxelIR): StructureGrid => {
   const [w, h, d] = [10, 6, 10];
