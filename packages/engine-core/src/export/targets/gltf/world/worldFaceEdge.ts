@@ -21,12 +21,7 @@ export const FACE_SPECS: readonly FaceAxisSpec[] = [
 ];
 
 import { classifyContact, packFaceEdgeWord } from '../../../../math/faceEdge';
-export {
-  packFaceEdgeWord,
-  unpackFaceEdgeKinds,
-  remapFaceEdgeToUv,
-  consumeEdgeAwareGreedyRectangle,
-} from '../../../../math/faceEdge';
+export { remapFaceEdgeToUv, consumeEdgeAwareGreedyRectangle } from '../../../../math/faceEdge';
 // Each core column has a one-cell halo in X/Z. Only Y needs clipping.
 interface Offset {
   readonly column: number;
