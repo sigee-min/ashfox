@@ -38,10 +38,11 @@ const toSnakeCaseTrap = (raw) => {
   return converted && converted !== raw ? converted : null;
 };
 
-const suggestClosest = (input, candidates, maxDistance = 2) => {
-  if (!input) return null;
-  const list = [...new Set(candidates)].filter(Boolean).sort();
-  if (list.length === 0) return null;
+const orderedCandidates = (unique) => [...unique].filter(Boolean).sort();
+const suggestClosest = (input, candidates, maxDistance = 2) =>
+  input ? closestOrdered(input, orderedCandidates(new Set(candidates)), maxDistance) : null;
+const closestOrdered = (input, list, maxDistance) => {
+  if (!input || list.length === 0) return null;
   const trapped = toSnakeCaseTrap(input);
   if (trapped !== null) {
     const exactTrap = list.find((candidate) => candidate.toLowerCase() === trapped);
@@ -85,13 +86,34 @@ const RETIRED_SYNTAX = Object.freeze({
   exciter: 'exciter { amount = …; }',
   source: 'voice name : type { … }',
 });
+const choiceDetails = (actual, expected, best) => ({
+  actual,
+  expected,
+  ...(best && best !== actual && { suggestions: Object.freeze([best]) }),
+});
 const choices = (actual, candidates, type = 'field', maxDistance = 2) => {
   const fields = [...candidates];
-  const best = suggestClosest(actual, fields, maxDistance);
-  return {
-    actual,
-    expected: { type, fields },
-    ...(best && best !== actual && { suggestions: [best] }),
+  return choiceDetails(actual, { type, fields }, suggestClosest(actual, fields, maxDistance));
+};
+
+// One resolver per linking scope. Preserve declaration order for diagnostics and
+// prepare a second, lexically ordered view only when a reference misses.
+const choiceVocabulary = (names, type, maxDistance) => {
+  const known = new Set(names);
+  let expected;
+  let ordered;
+  const misses = new Map();
+  return (actual) => {
+    if (known.has(actual)) return undefined;
+    const cached = misses.get(actual);
+    if (cached) return cached;
+    expected ??= Object.freeze({ type, fields: Object.freeze([...names]) });
+    ordered ??= orderedCandidates(known);
+    const details = Object.freeze(
+      choiceDetails(actual, expected, closestOrdered(actual, ordered, maxDistance)),
+    );
+    misses.set(actual, details);
+    return details;
   };
 };
 const renderSuggestion = ({ suggestions }) =>
@@ -147,6 +169,7 @@ module.exports = {
   declFailure,
   diagnosticDetails,
   choices,
+  choiceVocabulary,
   RETIRED_SYNTAX,
   rootDiagnostics,
   damerauLevenshtein,
