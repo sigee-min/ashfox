@@ -1,5 +1,10 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { WorldSpatialBins, type WorldXzBounds } from '../../src/compiler/world/spatialBins';
+import {
+  WorldBoundsIndex,
+  WorldSpatialBins,
+  type WorldXzBounds,
+} from '../../src/compiler/world/spatialBins';
 import { mock } from 'node:test';
 import { createScatterGeometry } from '../../src/compiler/world/scatterGeometry';
 import { createScatterPolicies } from '../../src/compiler/world/scatterPolicy';
@@ -197,11 +202,14 @@ const geometry = (count: number) => {
   };
 };
 
-const replay = (seed: number, count: number) => {
-  const env = geometry(count);
+const generate = (
+  seed: number,
+  env: ReturnType<typeof geometry>,
+  scatters: typeof source.scatters,
+) => {
   const hf = base.heightfield;
-  const input = { ...base.source, terrain: { ...base.source.terrain, seed }, scatters: [dense] };
-  const scatters = generateWorldScatter(
+  const input = { ...base.source, terrain: { ...base.source.terrain, seed }, scatters };
+  const instances = generateWorldScatter(
     input,
     env.settlements,
     env.roads,
@@ -216,8 +224,62 @@ const replay = (seed: number, count: number) => {
     env.caves,
     hf.cavePortalMask,
   );
+  return { ...base, ...env, source: input, scatters: instances };
+};
+
+const checkCold = (count: number) => {
+  let reads = 0;
+  const track = <T>(items: T[]) =>
+    new Proxy(items, {
+      get(target, key, receiver) {
+        reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+  const features = geometry(count);
+  const env = {
+    settlements: track(features.settlements),
+    roads: track(features.roads),
+    caves: track(features.caves),
+  };
+  const inserts = mock.method(WorldBoundsIndex.prototype, 'add');
+  const pois = track([...base.pois]);
+  try {
+    const empty = generate(3, env, []);
+    assert.deepEqual(empty.scatters, []);
+    const policies = createScatterPolicies({ ...empty, pois });
+    const plain = policies({ ...dense, avoid: [] });
+    const guarded = policies(dense);
+    assert.equal(reads, 0);
+    // Other audit gates read features independently of scatter.
+    evaluateWorldAudit(empty);
+    assert.equal(inserts.mock.callCount(), 0);
+    // Each site contributes one opening, one building, a safe zone and a mask.
+    const n = count + 1;
+    for (let i = 0; i < 2; i++) {
+      assert.equal(plain.exclusionAt(15, 0, dense.asset), 'cave clearance');
+      assert.equal(inserts.mock.callCount(), n);
+    }
+    for (let i = 0; i < 2; i++) {
+      assert.equal(plain.exclusionAt(20, 20, dense.asset), null);
+      assert.equal(inserts.mock.callCount(), 2 * n);
+    }
+    assert.equal(guarded.exclusionAt(-12, -20, dense.asset), 'settlements');
+    assert.equal(inserts.mock.callCount(), 4 * n);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(guarded.exclusionAt(0.5, 0.5, dense.asset), 'routes');
+      assert.equal(inserts.mock.callCount(), 4 * n + env.roads.length);
+    }
+  } finally {
+    inserts.mock.restore();
+  }
+};
+for (const count of [2, 128]) checkCold(count);
+
+const replay = (seed: number, count: number) => {
+  const world: WorldProduct = generate(seed, geometry(count), [dense]);
+  const { scatters } = world;
   assert.ok(scatters.length > 20);
-  const world: WorldProduct = { ...base, ...env, source: input, scatters };
   const probes = [
     [0.5, 0.5],
     [-12, -10],
@@ -238,7 +300,17 @@ const replay = (seed: number, count: number) => {
   return { scatters, reasons };
 };
 
-for (const seed of [3, 17]) {
+// SHA-256 of ordered instances and audit messages captured with eager construction.
+for (const [seed, digest] of [
+  [3, '68086459dc28a0ad43f56a2e0f3e4c52341d0c3024fbe30f7c6d93960ce84ff1'],
+  [17, 'a4f4b6aebc46d123a18cbf85c944e9b2f7ff8eed78e0da4a65d5d58b84dc1644'],
+] as const) {
+  assert.equal(
+    createHash('sha256')
+      .update(JSON.stringify(replay(seed, 2)))
+      .digest('hex'),
+    digest,
+  );
   const expected = exhaustiveBounds(() => replay(seed, 2));
   for (const count of [64, 128]) assert.deepEqual(replay(seed, count), expected);
 }
@@ -252,6 +324,7 @@ assert.equal(oversized.exclusionAt(0, 0, dense.asset), 'cave clearance');
 const comparisonCount = (count: number) => {
   const env = geometry(count);
   const policy = createScatterPolicies({ ...base, ...env })(dense);
+  policy.exclusionAt(20, 20, dense.asset);
   streetTreeSiteViolation([-12, 4], env);
   const distance = mock.method(Math, 'hypot');
   const rotation = mock.method(Math, 'cos');
@@ -274,12 +347,15 @@ for (const count of [64, 128]) assert.deepEqual(comparisonCount(count), comparis
 
 const denseVisits = (count: number) =>
   measureCandidateVisits(
-    () =>
-      createScatterGeometry(
+    () => {
+      const index = createScatterGeometry(
         [],
         [],
         Array.from({ length: count }, () => vault(0)),
-      ),
+      );
+      index.hitsOpening(0, 0, 0);
+      return index;
+    },
     (index) => {
       for (let i = 0; i < count; i++) assert.equal(index.hitsOpening(0, 0, Number.MAX_VALUE), true);
     },

@@ -1,3 +1,4 @@
+import { createLazyValue } from '../../lazy';
 import type { WorldCompiledCave, WorldCompiledRoad, WorldCompiledSettlement } from './contract';
 import {
   distToPlacementBox,
@@ -50,7 +51,6 @@ export const roadClearanceIndex = (roads: readonly WorldCompiledRoad[]) => {
 type Contains = (x: number, z: number) => boolean;
 const indexSettlements = (settlements: readonly WorldCompiledSettlement[]) => {
   const sites = new WorldBoundsIndex<Contains>();
-  const buildings = new WorldBoundsIndex<PlacementBox>();
   for (const site of settlements) {
     const [cx, cz] = site.at;
     const reach = site.safeZone + 1.5;
@@ -64,9 +64,16 @@ const indexSettlements = (settlements: readonly WorldCompiledSettlement[]) => {
         isPointInPlacement(box, x, z, 1),
       );
     }
+  }
+  return sites;
+};
+
+const indexBuildings = (settlements: readonly WorldCompiledSettlement[]) => {
+  const buildings = new WorldBoundsIndex<PlacementBox>();
+  for (const site of settlements) {
     for (const box of site.placements) buildings.add(placementBounds(box), box);
   }
-  return { sites, buildings };
+  return buildings;
 };
 
 // A finite authored scale can overflow when converted to a crown radius.
@@ -74,7 +81,7 @@ const near = (x: number, z: number, radius: number) =>
   radiusBounds(x, z, Math.min(Number.MAX_VALUE, radius + EDGE_PAD));
 
 const avoidedPath = (
-  paths: WorldBoundsIndex<RoadSegment>,
+  paths: () => WorldBoundsIndex<RoadSegment>,
   x: number,
   z: number,
   avoid: readonly WorldScatterAvoid[],
@@ -84,7 +91,7 @@ const avoidedPath = (
   if (!checkRoad && !checkRoute) return null;
   for (const {
     value: { road, a, b, margin },
-  } of paths.query(radiusBounds(x, z, 0))) {
+  } of paths().query(radiusBounds(x, z, 0))) {
     if (
       ((checkRoad && road.kind === 'road') || (checkRoute && road.kind === 'route')) &&
       laneSegmentDistance(x, z, a, b) <= margin
@@ -94,28 +101,34 @@ const avoidedPath = (
   return null;
 };
 
-export const createScatterGeometry = (
-  settlements: readonly WorldCompiledSettlement[],
-  roads: readonly WorldCompiledRoad[],
-  caves: readonly WorldCompiledCave[],
-) => {
-  const { sites, buildings } = indexSettlements(settlements);
-  const paths = roadClearanceIndex(roads);
+const indexOpenings = (caves: readonly WorldCompiledCave[]) => {
   const openings = new WorldBoundsIndex<WorldCompiledCave['openings'][number]>();
   for (const cave of caves) {
     for (const op of cave.openings)
       openings.add(radiusBounds(op.position[0], op.position[2], op.radius), op);
   }
+  return openings;
+};
+
+export const createScatterGeometry = (
+  settlements: readonly WorldCompiledSettlement[],
+  roads: readonly WorldCompiledRoad[],
+  caves: readonly WorldCompiledCave[],
+) => {
+  const sites = createLazyValue(() => indexSettlements(settlements));
+  const buildings = createLazyValue(() => indexBuildings(settlements));
+  const paths = createLazyValue(() => roadClearanceIndex(roads));
+  const openings = createLazyValue(() => indexOpenings(caves));
   return {
     hitsOpening: (x: number, z: number, r: number) =>
-      openings.some(
+      openings().some(
         near(x, z, r + 2.2),
         (op) => Math.hypot(x - op.position[0], z - op.position[2]) <= op.radius + r + 2.2,
       ),
     hitsBuilding: (x: number, z: number, r: number) =>
-      buildings.some(near(x, z, r + 0.75), (box) => distToPlacementBox(box, x, z) < r + 0.75),
+      buildings().some(near(x, z, r + 0.75), (box) => distToPlacementBox(box, x, z) < r + 0.75),
     hitsSettlement: (x: number, z: number) =>
-      sites.some(radiusBounds(x, z, 0), (contains) => contains(x, z)),
+      sites().some(radiusBounds(x, z, 0), (contains) => contains(x, z)),
     avoidedPath: (x: number, z: number, avoid: readonly WorldScatterAvoid[]) =>
       avoidedPath(paths, x, z, avoid),
   };
