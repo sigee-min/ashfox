@@ -496,7 +496,9 @@ view. Auto exposure adds eight bytes per group of 64 meter samples. Mobile skips
 ranks nearby layers four times per second. It routes pooled players through
 enclosure filters and shared room sends. Interval shots start at their ranked
 gain, while continuous layers fade in. A successful `load_manifest` discards
-file-loaded audio for the next world. Streams supplied by `register_audio_stream`
+cached file audio and prepares each live world's layers and room impulses from
+the new manifest. Loops restart on the next view update and interval shots
+keep their schedule. Streams supplied by `register_audio_stream`
 take precedence across reloads. A rejected manifest leaves both intact.
 Godot uses AudioEffectReverb with
 the registered impulse duration as a room-size input. Native audio comparison

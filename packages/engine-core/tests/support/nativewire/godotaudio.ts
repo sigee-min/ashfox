@@ -64,9 +64,16 @@ function audioSource(runtime: string) {
     'load_audio_stream',
     'configure_audio_player',
   ].map((name) => ambientBody(runtime, name).replace(/\n/g, '\n\t'));
-  const methods = ['_volume_db', '_eligible', '_release', '_start', '_select', 'update'].map(
-    (name) => ambientBody(player, name),
-  );
+  const methods = [
+    '_reset_voices',
+    'refresh_sounds',
+    '_volume_db',
+    '_eligible',
+    '_release',
+    '_start',
+    '_select',
+    'update',
+  ].map((name) => ambientBody(player, name));
   const body = [...loaders, ...methods]
     .join('\n')
     .replace(/: (AudioStreamPlayer3D|AudioStream|AshfoxWorldHandle)\b/g, ': Variant')
@@ -77,6 +84,12 @@ function audioSource(runtime: string) {
       'load_audio_stream(sound_id, _manifest_dir)',
       'var loaded = load_audio_stream(sound_id, _manifest_dir)',
     )
+    .replace(
+      /(\t+)(_reset_voices|world\._ambience\.refresh_sounds|host\._prepare_sound)\(/g,
+      '$1var result = $2(',
+    )
+    .replace('mix.wire.presets.values()', 'Object.values(mix.wire.presets)')
+    .replace('mix.wire.get("reverb", {}).values()', 'Object.values(mix.wire.get("reverb", {}))')
     .replace('entry["id"]', 'entry.id')
     .replace('AudioStreamWAV.load_from_file(', 'loadWav(')
     .replace('path.get_base_dir()', 'baseDir(path)')
@@ -113,11 +126,15 @@ function sharedMix(runtime: string) {
     stageMask: 15,
     gainScale: 1,
   };
-  mix._init(
-    { emitters: [emitter], beds: [], enclosures: [], presets: { river_flow: { layers } } },
-    [],
-  );
-  return mix;
+  const wire = {
+    emitters: [emitter],
+    beds: [],
+    enclosures: [],
+    presets: { river_flow: { layers } },
+    reverb: { room: 'impulse' },
+  };
+  mix._init(wire, []);
+  return { ...mix, wire };
 }
 
 function fileBindings(files: Map<string, AudioStreamWAV>, manifests: Map<string, object>) {
@@ -143,15 +160,9 @@ function fileBindings(files: Map<string, AudioStreamWAV>, manifests: Map<string,
   };
 }
 
-function audioRuntime(runtime: string) {
-  const players: Player[] = [];
-  const host = {};
-  const files = new Map<string, AudioStreamWAV>();
-  const manifests = new Map<string, object>();
-  const primitives = {
+function playerBindings(runtime: string, players: Player[]) {
+  return {
     ...bindings,
-    host,
-    ...fileBindings(files, manifests),
     AudioStreamWAV,
     AudioStreamOggVorbis,
     _new_player: () => {
@@ -179,18 +190,35 @@ function audioRuntime(runtime: string) {
     lerpf: (a: number, b: number, t: number) => a + (b - a) * t,
     randf_range: (lo: number) => lo,
   };
+}
+
+function audioRuntime(runtime: string) {
+  const players: Player[] = [];
+  const host = {};
+  const worlds: object[] = [];
+  const files = new Map<string, AudioStreamWAV>();
+  const manifests = new Map<string, object>();
+  const primitives = {
+    ...playerBindings(runtime, players),
+    ...fileBindings(files, manifests),
+    host,
+    _worlds: worlds,
+  };
   const audio = new Function(...Object.keys(primitives), audioSource(runtime) + '\nreturn Audio;')(
     ...Object.values(primitives),
   ) as {
     update(world: object, point: object, dt: number): void;
     load_manifest(path: string): object;
     register_audio_stream(id: string, stream: AudioStreamWAV | AudioStreamOggVorbis): void;
+    refresh_sounds(): void;
+    _audio_stream(id: string): AudioStreamWAV | AudioStreamOggVorbis | null;
     _prepare_sound(id: string): void;
     configure_audio_player(id: string, player: Player, oneShot: boolean): boolean;
   };
   Object.assign(host, audio);
   return {
     players,
+    worlds,
     audio,
     files,
     manifests,
@@ -248,6 +276,47 @@ function reload(runtime: string) {
   assert.equal(play(), explicit);
 }
 
+function liveReload(runtime: string) {
+  const { audio, worlds, players, advance, manifests, files } = audioRuntime(runtime);
+  const first = new AudioStreamWAV();
+  const second = new AudioStreamWAV();
+  const impulse = new AudioStreamWAV();
+  manifests.set('a/assets.json', manifest(10));
+  manifests.set('b/assets.json', {
+    assets: [...manifest(20).assets, { id: 'impulse', variants: [{ file: 'room.wav' }] }],
+  });
+  files.set('a/river.wav', first);
+  files.set('b/river.wav', second);
+  files.set('b/room.wav', impulse);
+  audio.load_manifest('a/assets.json');
+  audio.refresh_sounds();
+  worlds.push({ _ambience: null }, { _ambience: audio });
+  const looping = () => players.find((player) => player.playing && player.stream?.looping);
+  advance(0);
+  assert.equal(looping()?.stream, first);
+  audio.load_manifest('a/assets.json');
+  advance(0.25);
+  advance(0.25);
+  assert.equal(looping()?.stream, first);
+  audio.load_manifest('b/assets.json');
+  advance(0.01);
+  assert.equal(looping()?.stream, second);
+  assert.equal(second.loop_begin, 20);
+  assert.equal(audio._audio_stream('impulse'), impulse);
+  const shot = () => players.find((player) => player.playing && !player.stream?.looping);
+  assert.equal(shot(), undefined);
+  advance(2);
+  assert.ok(shot());
+  audio.load_manifest('invalid/assets.json');
+  assert.equal(looping()?.stream, second);
+  audio.load_manifest('a/assets.json');
+  assert.equal(audio._audio_stream('impulse'), null);
+  files.delete('a/river.wav');
+  audio.load_manifest('a/assets.json');
+  advance(3);
+  assert.ok(players.every((player) => !player.playing));
+}
+
 function shortShot(runtime: string, stream: AudioStreamWAV | AudioStreamOggVorbis, dt: number) {
   const { players, advance, audio, manifests } = audioRuntime(runtime);
   manifests.set('a/assets.json', manifest(10));
@@ -290,6 +359,7 @@ export function sharedSound(runtime: string) {
   assert.match(dispose, /_registered_audio\.clear\(\)/);
   assert.match(dispose, /_loaded_audio\.clear\(\)/);
   reload(runtime);
+  liveReload(runtime);
   for (const dt of [0.01, 0.1]) {
     shortShot(runtime, new AudioStreamWAV(), dt);
     shortShot(runtime, new AudioStreamOggVorbis(), dt);

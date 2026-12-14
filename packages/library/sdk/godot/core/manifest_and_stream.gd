@@ -55,6 +55,9 @@ func load_manifest(path: String) -> Dictionary:
 	_assets_by_id.clear()
 	for entry in manifest["assets"]:
 		_assets_by_id[entry["id"]] = entry
+	for world in _worlds:
+		if world._ambience != null:
+			world._ambience.refresh_sounds()
 	return manifest
 
 func load_json_doc(path: String) -> Dictionary:

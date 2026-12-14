@@ -176,6 +176,11 @@ class AmbiencePlayer:
 		parent = world.root
 		mix = AmbienceMix.new(world.manifest.ambience, world.manifest.get("worldState", {}).get("weatherPresets", []))
 		set_budget(tier)
+		refresh_sounds()
+
+	func refresh_sounds() -> void:
+		_reset_voices()
+		next_rank = 0.0
 		for preset in mix.wire.presets.values():
 			for layer in preset.layers:
 				host._prepare_sound(layer.sound)
@@ -325,9 +330,12 @@ class AmbiencePlayer:
 			_prune()
 		_transition(room, dt)
 
-	func dispose() -> void:
+	func _reset_voices() -> void:
 		for key in voices.keys():
 			_release(key)
 		_prune()
-		free_players.clear()
 		pending.clear()
+
+	func dispose() -> void:
+		_reset_voices()
+		free_players.clear()
