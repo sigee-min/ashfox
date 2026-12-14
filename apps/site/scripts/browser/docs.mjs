@@ -86,8 +86,54 @@ const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
   document.querySelector('#status').textContent = 'passed: docs search + copy + toc';
 };
 
+const checkTableScroll = async ({ w, d, qa, check, until }) => {
+  const tables = qa('.doc-article table');
+  let overflow = 0;
+  for (const table of tables) {
+    const frame = table.parentElement;
+    const bounds = frame.getBoundingClientRect();
+    check(bounds.left >= 0 && bounds.right <= w.innerWidth + 1, 'Table frame exceeds viewport');
+    if (frame.scrollWidth <= frame.clientWidth) {
+      await until(() => frame.tabIndex === -1, 'Fitting table adds an unnecessary tab stop');
+      continue;
+    }
+    check(frame.tabIndex === 0, 'Wide table must be in the tab order');
+    overflow++;
+    check(
+      w.getComputedStyle(frame).overflowX === 'auto',
+      'Wide table must support local scrolling',
+    );
+    frame.focus({ preventScroll: true });
+    check(d.activeElement === frame, 'Wide table cannot receive keyboard focus');
+    frame.scrollLeft = frame.scrollWidth;
+    const last = table.rows[0].cells[table.rows[0].cells.length - 1];
+    check(
+      frame.scrollLeft > 0 && last.getBoundingClientRect().right <= bounds.right + 1,
+      'Last column is outside the scrollable area',
+    );
+    frame.scrollLeft = 0;
+  }
+  check(
+    tables.length > 0 && (w.innerWidth > 320 || overflow > 0),
+    'Expected real reference tables',
+  );
+  check(
+    w.scrollX === 0 && d.documentElement.scrollWidth <= w.innerWidth + 1,
+    'Table widened the page',
+  );
+  document.documentElement.dataset.result = 'passed';
+  document.querySelector('#status').textContent =
+    `passed: ${overflow} wide tables of ${tables.length}`;
+};
+
 export const docsHarness = wrapHarness({
   src: '/ko/docs/guides/install/',
   helpers: { activateSearch, checkShortcut, runDocsChecks },
   entry: 'runDocsChecks',
+});
+
+export const docsTableHarness = wrapHarness({
+  src: '/docs/language/reference/',
+  helpers: { checkTableScroll },
+  entry: 'checkTableScroll',
 });

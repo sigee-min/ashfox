@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { PAGE_SIZE } from '../../src/studio/gallery.js';
 import { renderAssetsPage } from '../../src/templates/assets.mjs';
-import { docsHarness } from './docs.mjs';
+import { docsHarness, docsTableHarness } from './docs.mjs';
 import { landingHarness } from './landing.mjs';
 import { studioDeeplinkHarness, studioHarness } from './studio.mjs';
 
@@ -16,6 +16,7 @@ const HARNESS_BY_MODE = {
   studio: studioHarness,
   'studio-deeplink': studioDeeplinkHarness,
   docs: docsHarness,
+  'docs-tables': docsTableHarness,
 };
 
 // Exercise PNG-backed Studio even when the real site build uses client WebGL thumbnails.
