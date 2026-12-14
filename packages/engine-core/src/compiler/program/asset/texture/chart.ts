@@ -17,6 +17,7 @@ import type { TextureRegion } from './raster';
 import { ownEntries, type TextureReporter } from './report';
 
 export interface PreparedChart {
+  readonly paintKey: string;
   readonly fillRole: string;
   readonly chart: ProgramTextureChart;
   readonly abiWidth: number;
@@ -105,23 +106,25 @@ const resolveExplicitOrigins = (
       );
       return null;
     }
-    charts.push(
-      Object.freeze({
-        chart: draft.chart,
-        fillRole: draft.fillRole,
-        abiWidth: draft.abiWidth,
-        abiHeight: draft.abiHeight,
-        origin: draft.origin!,
-        autoPacked: false,
-        regions: draft.regions,
-        coverage: draft.coverage,
-        pbr: draft.pbr,
-      }),
-    );
+    charts.push(placedChart(draft, draft.origin!));
   }
   reportChartOverlaps(charts, report);
   return Object.freeze({ atlas, charts: Object.freeze(charts) });
 };
+
+const placedChart = (draft: DraftChart, origin: PreparedChart['origin']): PreparedChart =>
+  Object.freeze({
+    chart: draft.chart,
+    paintKey: draft.paintKey,
+    fillRole: draft.fillRole,
+    abiWidth: draft.abiWidth,
+    abiHeight: draft.abiHeight,
+    origin,
+    autoPacked: draft.origin === null,
+    regions: draft.regions,
+    coverage: draft.coverage,
+    pbr: draft.pbr,
+  });
 
 const finalizeChartPlacement = (
   drafts: readonly DraftChart[],
@@ -145,10 +148,18 @@ const finalizeChartPlacement = (
     );
     return null;
   }
-  const sorted = [...drafts].sort((left, right) => compareText(left.chart.id, right.chart.id));
+  const sorted = [...drafts].sort((left, right) => compareText(left.paintKey, right.paintKey));
+  if (sorted.some((d, i) => i > 0 && d.paintKey === sorted[i - 1]!.paintKey)) {
+    report.report(
+      payloadSpan,
+      'asset.texture.duplicate-paint-key',
+      'Each chart needs a unique paint key within its texture.',
+    );
+    return null;
+  }
   if (withoutOrigin.length === 0) return resolveExplicitOrigins(sorted, explicitAtlas, report);
   const packed = packCharts(
-    sorted.map((d) => ({ id: d.chart.id, width: d.abiWidth, height: d.abiHeight })),
+    sorted.map((d) => ({ id: d.paintKey, width: d.abiWidth, height: d.abiHeight })),
     explicitAtlas,
   );
   if (packed === null) {
@@ -159,20 +170,18 @@ const finalizeChartPlacement = (
     );
     return null;
   }
-  const charts = sorted.map((draft) =>
-    Object.freeze({
-      chart: draft.chart,
-      fillRole: draft.fillRole,
-      abiWidth: draft.abiWidth,
-      abiHeight: draft.abiHeight,
-      origin: packed.origins.get(draft.chart.id)!,
-      autoPacked: true,
-      regions: draft.regions,
-      coverage: draft.coverage,
-      pbr: draft.pbr,
-    }),
-  );
+  const charts = sorted.map((draft) => placedChart(draft, packed.origins.get(draft.paintKey)!));
   return Object.freeze({ atlas: packed.atlas, charts: Object.freeze(charts) });
+};
+
+// Rank first geometry uses, so paths and offsets determine ordering but never seed the raster.
+const paintOrdinals = (usages: readonly AssetTextureUsage[]) => {
+  const order = [...usages].sort(
+    (a, b) => compareText(a.path, b.path) || a.span.start.offset - b.span.start.offset,
+  );
+  const slots = new Map<string, number>();
+  for (const use of order) if (!slots.has(use.chart)) slots.set(use.chart, slots.size);
+  return slots;
 };
 
 /** Prepare and validate every contract-declared chart, auto-packing when origins are omitted. */
@@ -192,6 +201,7 @@ export const prepareCharts = (
   );
   const sourcesById = groupBy(sources, (source) => source.id);
   const usagesByChart = groupBy(usages, (usage) => usage.chart);
+  const ordinals = paintOrdinals(usages);
   const entries = ownEntries(contract.charts);
   const drafts: DraftChart[] = [];
   for (const [id, abi] of entries) {
@@ -213,6 +223,7 @@ export const prepareCharts = (
       palette,
       defaultPbr,
       report,
+      ordinals.get(id)!,
     );
     if (draft !== null) drafts.push(draft);
   }

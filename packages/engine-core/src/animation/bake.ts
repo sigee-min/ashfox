@@ -202,6 +202,7 @@ export const bakeClip = (clip: ClipSpec): BakedClip => {
   return deepFreeze({
     id: clip.id,
     name: clip.name,
+    ...(clip.purpose && { purpose: clip.purpose }),
     duration: clip.duration,
     fps: clip.fps,
     loop: clip.loop,

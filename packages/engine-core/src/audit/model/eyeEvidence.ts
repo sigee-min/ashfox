@@ -226,6 +226,7 @@ export const eyeFailure = (
 ): string | undefined => {
   if (
     (audit?.profile ?? model.profile) !== 'creature' &&
+    !model.faceRig?.face &&
     !model.faceRig?.heads.length &&
     !model.faceRig?.eyes.length &&
     !Object.values(model.scene.nodes).some(isExpressionVariantNode)

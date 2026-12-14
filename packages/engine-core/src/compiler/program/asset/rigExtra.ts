@@ -195,7 +195,13 @@ export const buildRigAnchors = (
     const offset = anchor.offset
       ? (evalRigVec3(context, state, anchor.offset, 'vec3<unit>') ?? [0, 0, 0])
       : ([0, 0, 0] as const);
-    anchors[anchor.id] = freeze({ id: anchor.id, joint, offset, span: anchor.span });
+    anchors[anchor.id] = freeze({
+      id: anchor.id,
+      ...(anchor.role && { role: anchor.role }),
+      joint,
+      offset,
+      span: anchor.span,
+    });
   }
   return freeze(anchors);
 };

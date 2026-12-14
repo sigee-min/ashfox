@@ -364,7 +364,7 @@ export const composeTextureCharts = (
     grainSeed: createLazyValue(() => readGrainSeed(prepared, context, report)),
   };
   for (const chart of prepared.charts) {
-    const result = applyChart(chart, compose, owner + ':' + chart.chart.id);
+    const result = applyChart(chart, compose, chart.paintKey);
     if (result === null) return null;
     chartTelemetry.push(result.telemetry);
     pbrGrids.push(result.pbrGrid);

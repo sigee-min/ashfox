@@ -28,11 +28,8 @@ export interface GripIssue {
 export const gripSocket = (telemetry?: AssetAuthoringTelemetry) =>
   telemetry?.rigSockets?.find((s) => s.role === 'grip');
 
-const STANCE_CAST_AIM_CLIP_RE =
-  /^(?:.*_)?(?:idle|stance|cast|channel|aim|brace|heal|ready|guard)(?:_.*)?$/i;
-const BOW_OR_SHIELD_CLIP_RE = /(?:^|_)(?:bow|shield)(?:_|$)/i;
-export const checksAim = (name: string) =>
-  STANCE_CAST_AIM_CLIP_RE.test(name) && !BOW_OR_SHIELD_CLIP_RE.test(name);
+export const checksAim = (purpose: import('../../model/motion').MotionPurpose | undefined) =>
+  purpose === 'aim' || purpose === 'aim_rest';
 export const MAX_STANCE_TIP_BACKWARD_Z = 0.2;
 
 interface GripFrame {
@@ -168,7 +165,7 @@ export const checkWeaponForwardInStanceClips = (
   const weaponBoneId = findWeaponAimBoneId(model, sockets);
   if (!weaponBoneId) return null;
   for (const clip of Object.values(model.animations)) {
-    if (!checksAim(clip.name)) continue;
+    if (!checksAim(clip.purpose)) continue;
     const samplePose = prepareBonePoseSampler(model.scene.nodes, buildChannelLookup(clip));
     for (const t of collectClipSampleTimes(clip)) {
       const posed = samplePose(t);

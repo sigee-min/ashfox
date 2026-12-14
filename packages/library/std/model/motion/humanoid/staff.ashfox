@@ -3,6 +3,7 @@ module staff{
 import "std/model/rig/biped" as biped;
 // Canonical -Z weapon grip staff motions (rest_relative = true; weapon tip stays forward/up, dir.z <= 0).
 export motion staff_idle for biped.BipedRig{
+purpose=aim_rest;
 duration=2.4s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.2s=(0,-0.7u,0)ease_in_out;key 2.4s=(0,-0.4u,0)smooth;}
 track spine.rotation{key 0s=(-2deg,8deg,0)smooth;key 1.2s=(0,10deg,0)ease_in_out;key 2.4s=(-2deg,8deg,0)smooth;}
@@ -15,6 +16,7 @@ track right_forearm.rotation{key 0s=(34deg,0,0)smooth;key 1.2s=(38deg,0,0)ease_i
 track weapon.rotation{key 0s=(0,38deg,0)smooth;key 1.2s=(-4deg,38deg,0)ease_in_out;key 2.4s=(0,38deg,0)smooth;}
 }
 export motion staff_cast for biped.BipedRig{
+purpose=aim;
 duration=0.85s;fps=30;loop=once;rest_relative=true;
 track pelvis.position{
 key 0s=(0,0,0)ease_in;
@@ -94,6 +96,7 @@ key 0.85s=(-16deg,0,0)smooth;
 cue 0.42s vfx "arcane_pulse" at weapon_tip;
 }
 export motion channel_loop for biped.BipedRig{
+purpose=aim;
 duration=1.6s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{
 key 0s=(0,-0.4u,0)catmullrom;

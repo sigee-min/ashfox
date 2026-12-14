@@ -210,10 +210,11 @@ const readAnchor = (reader: AssetReader): AssetAnchorDecl => {
   const start = reader.expectWord('anchor', 'Expected anchor.');
   const id = reader.id('Expected an anchor name.');
   const values = readProperties(reader, 'rig contract anchor');
-  const { joint: jointName } = readFields(reader, schemas.anchor, values, id.span);
+  const { joint: jointName, role } = readFields(reader, schemas.anchor, values, id.span);
   const jointExpr = propertyValue(values, 'joint');
   return Object.freeze({
     kind: 'anchor',
+    ...(role === 'seat' ? { role } : {}),
     id: id.value,
     joint: qualifiedFromName(jointName ?? null, jointExpr?.span ?? id.span),
     offset: propertyValue(values, 'offset') ?? null,

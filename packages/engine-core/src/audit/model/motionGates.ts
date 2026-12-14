@@ -35,8 +35,6 @@ const MAX_BILATERAL_DIFF_DEG = 2.0;
 const REQUIRED_SWING_FLEX_DEG = -25;
 const MAX_SWING_EXT_DEG = 15;
 
-const QUAD_GAIT_RE = /^quad_(?:walk|trot|canter|run|gallop)$/;
-const SYMMETRIC_GAIT_RE = /^quad_(?:walk|trot)$/;
 const gaitBindings = (ctx: MotionGateContext) => {
   const bones = motionBones(ctx);
   const legs = bones.filter((b) => b.limb === 'leg');
@@ -139,7 +137,7 @@ const checkBilateralSymmetry = (
   failures: string[],
   samplers: PreparedBakedChannels,
 ): void => {
-  if (!SYMMETRIC_GAIT_RE.test(clip.name) || clip.duration <= EPS) return;
+  if (clip.purpose !== 'symmetric_stride' || clip.duration <= EPS) return;
   const rotMap = new Map(
     clip.channels.filter((c) => c.property === 'rotation').map((c) => [c.jointId, c]),
   );
@@ -223,7 +221,7 @@ const checkWeaponStanceAimForward = (
   failures: string[],
   poses: MotionClipPoses,
 ): void => {
-  if (!held || !checksAim(clip.name)) return;
+  if (!held || !checksAim(clip.purpose)) return;
   const ids = [held];
   let worstZ = -Infinity;
   let worstT = 0;
@@ -283,7 +281,7 @@ export const evaluateHardMotionGates = (
     checkRotationContinuity(clip, failures);
     checkDeathGroundContact(clip, ctx, restWorld, failures, poses, samplers);
     checkWeaponStanceAimForward(clip, bindings.held, failures, poses);
-    if (bindings.quadruped && QUAD_GAIT_RE.test(clip.name)) {
+    if (bindings.quadruped && (clip.purpose === 'symmetric_stride' || clip.purpose === 'stride')) {
       checkSwingFlexion(bindings.flex, clip, failures);
       checkBilateralSymmetry(bindings.opposite, clip, failures, samplers);
       checkQuadFootGroundContact(bindings.feet, clip, ctx, restWorld, failures, poses);

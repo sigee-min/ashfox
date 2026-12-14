@@ -94,7 +94,7 @@ model main {
     joint chassis { parent = root; role=chest; channels = (position, rotation); }
     joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
     joint door_r { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_l; }
-    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    anchor seat_driver { role = seat; joint = chassis; offset = (-4.5u, 5u, -2.5u); }
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;
@@ -288,7 +288,7 @@ model main {
     joint chassis { parent = root; role=chest; channels = (position, rotation); }
     joint door_l { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_r; }
     joint door_r { parent = chassis; role=prop;attachment=door; channels = rotation; mirror = door_l; }
-    anchor seat_driver { joint = chassis; offset = (-4.5u, 5u, -2.5u); }
+    anchor seat_driver { role = seat; joint = chassis; offset = (-4.5u, 5u, -2.5u); }
     socket driver_seat: SeatMount {
       joint = chassis;
       capacity = one;

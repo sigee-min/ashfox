@@ -59,6 +59,7 @@ export interface AssetIkLimbDecl {
 }
 
 export interface AssetAnchorDecl {
+  readonly role?: 'seat';
   readonly kind: 'anchor';
   readonly id: string;
   readonly joint: AssetQualifiedName;

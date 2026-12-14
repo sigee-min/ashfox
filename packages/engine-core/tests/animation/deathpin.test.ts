@@ -90,7 +90,7 @@ const verifyPinnedDeath = (pelvisHeightU: number, dropU: number, label: string):
   const foot = makePlane('foot', 'left_leg', [1, 2], [0, 0, 0], [-0.5, 0, 0]);
   const clip: AnimationClip = {
     id: `death_${label}` as ClipId,
-    name: 'quad_death',
+    name: 'renamed',
     durationSeconds: 1.0,
     fps: 30,
     loop: 'hold_on_last_frame',
@@ -147,13 +147,16 @@ const verifyPinnedDeath = (pelvisHeightU: number, dropU: number, label: string):
     },
   };
 
+  const fake = { ...clip, id: 'fake', name: 'quad_death' };
   const pinned = pinDeathAnimationsToGround(
     [root, pelvis, leftLeg],
     [torso, foot],
-    { [clip.id]: clip },
+    { [clip.id]: clip, fake },
+    { [clip.id]: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );
+  assert.strictEqual(pinned.fake, fake);
   const outClip = pinned[clip.id]!;
   const posCh = outClip.channels.pelvis_pos;
   const rotCh = outClip.channels.pelvis_rot;
@@ -276,6 +279,7 @@ verifyPinnedDeath(12.0, -12.0, 'sunk_biped');
     [root, pelvis, chest, leftArm],
     [torso, armGeom],
     { [clip.id]: clip },
+    { [clip.id]: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -288,17 +292,24 @@ verifyPinnedDeath(12.0, -12.0, 'sunk_biped');
   );
 }
 
-// Token-boundary classification: match widened death/collapse verbs on hold_on_last_frame only.
-assert.equal(isDeathCollapseClip('soldier_salute', 'hold_on_last_frame'), false);
-assert.equal(isDeathCollapseClip('radiator_idle', 'hold_on_last_frame'), false);
-assert.equal(isDeathCollapseClip('biped_death_front', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('biped_death_back', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('wizard_death_slump', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('mounted_death', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('boss_collapse', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('topple', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('die_forward', 'hold_on_last_frame'), true);
-assert.equal(isDeathCollapseClip('quad_death', 'loop'), false);
+// A held pose only collapses with an explicit purpose, regardless of its name.
+for (const name of [
+  'soldier_salute',
+  'radiator_idle',
+  'biped_death_front',
+  'biped_death_back',
+  'wizard_death_slump',
+  'mounted_death',
+  'boss_collapse',
+  'topple',
+  'die_forward',
+  'quad_death',
+]) {
+  const clip = { name, loop: 'hold_on_last_frame' as const, purpose: 'collapse' as const };
+  assert.equal(isDeathCollapseClip(clip.purpose, clip.loop), true, name);
+  assert.equal(isDeathCollapseClip('action', clip.loop), false, name);
+  assert.equal(isDeathCollapseClip(clip.purpose, 'loop'), false, name);
+}
 assert.equal(slerpQuat(IDENTITY_QUAT, IDENTITY_QUAT, 0.5)[3], 1);
 
 // Plane basis skips transform.rotation during rest-world skin bound extraction.
@@ -349,6 +360,7 @@ const pinnedBasis = pinDeathAnimationsToGround(
   [pelvisBone],
   [basisPlane],
   { basis_death: basisDeathClip },
+  { basis_death: 'collapse' },
   decimateVec3Samples,
   decimateQuatSamples,
 );
@@ -364,7 +376,7 @@ assert.ok(
     const model = auditModel(product);
     const name = model.name;
     assert.ok(
-      Object.values(model.animations).some((c) => isDeathCollapseClip(c.name, c.loop)),
+      Object.values(model.animations).some((c) => isDeathCollapseClip(c.purpose, c.loop)),
       name,
     );
     const nodes = Object.values(model.scene.nodes);
@@ -374,6 +386,7 @@ assert.ok(
     const clips: BakedClip[] = Object.values(model.animations).map((c) => ({
       id: c.id,
       name: c.name,
+      purpose: c.purpose,
       duration: c.durationSeconds,
       fps: c.fps,
       loop: c.loop === 'loop' ? 'loop' : 'once',

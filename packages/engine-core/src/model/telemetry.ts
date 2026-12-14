@@ -29,6 +29,7 @@ interface SocketAuthoringTelemetry {
 }
 
 interface AnchorAuthoringTelemetry {
+  readonly role?: 'seat';
   readonly id: string;
   readonly jointId: string;
   readonly offset: readonly [number, number, number];
@@ -56,6 +57,7 @@ export interface GripFrameTelemetry {
 }
 
 export interface AssetAuthoringTelemetry {
+  readonly motionPurposes?: Readonly<Record<string, import('./motion').MotionPurpose>>;
   readonly textures: Readonly<Record<string, TextureAuthoringTelemetry>>;
   readonly armor?: boolean;
   readonly rigContract?: string;

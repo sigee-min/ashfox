@@ -25,6 +25,11 @@ const assetTraits = {
   doc: 'Placement facts declared on a model or structure.',
   fields: {
     tags: { type: openTags, optional: true, default: [], doc: 'Open selection tags.' },
+    face: {
+      type: { kind: 'bool' },
+      optional: true,
+      doc: 'Require visible eyes on a model even for a non-creature profile.',
+    },
     mount: {
       type: { kind: 'enum', values: ['ground', 'wall', 'ceiling', 'surface', 'span'] },
       optional: true,
@@ -149,7 +154,8 @@ export type TypedDesign = {
   };
 }[keyof Registry];
 
-export type AssetTraits = Fields<typeof assetTraits.fields>;
+type TraitFields = Fields<typeof assetTraits.fields>;
+export type AssetTraits = Omit<TraitFields, 'face'> & Partial<Pick<TraitFields, 'face'>>;
 const defaults = assetTraits.fields;
 export const DEFAULT_TRAITS: AssetTraits = Object.freeze({
   tags: defaults.tags.default,

@@ -54,6 +54,7 @@ const toBakedClips = (animations: Readonly<Record<string, AnimationClip>>): Bake
   Object.values(animations).map((clip) => ({
     id: clip.id,
     name: clip.name,
+    purpose: clip.purpose,
     duration: clip.durationSeconds,
     fps: clip.fps,
     loop: clip.loop === 'loop' ? 'loop' : 'once',

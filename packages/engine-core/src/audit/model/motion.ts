@@ -336,8 +336,9 @@ const evaluateCueSync = (
   clips: readonly BakedClip[],
 ): { readonly ratio: number; readonly cueCount: number } => {
   const totalCues = clips.reduce((s, c) => s + c.cues.length, 0);
-  const hasIdle = clips.some((c) => c.name.toLowerCase().includes('idle'));
-  const hasAction = clips.some((c) => !c.name.toLowerCase().includes('idle'));
+  const resting = clips.filter((c) => c.purpose === 'rest' || c.purpose === 'aim_rest').length;
+  const hasIdle = resting > 0;
+  const hasAction = resting < clips.length;
   const coverage = (hasIdle ? 0.25 : 0) + (hasAction ? 0.25 : 0);
   const cueRatio = ramp(totalCues, 0, 2);
   const validCues = clips.every((c) =>

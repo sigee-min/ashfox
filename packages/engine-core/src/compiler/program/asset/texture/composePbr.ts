@@ -60,7 +60,7 @@ const applyToneAndGrain = (
   chart: PreparedChart,
   modeFor: (region: TextureRegion) => GrainMode,
   compose: ComposeContext,
-  owner: string,
+  paintKey: string,
 ): number | null => {
   // Directional tone and contact AO are baked into base colour only for unlit (emissive)
   // targets. Lit textures leave face shading to the engine and keep AO in the ORM map.
@@ -76,7 +76,7 @@ const applyToneAndGrain = (
     chart.regions,
     modeFor,
     seed,
-    owner,
+    paintKey,
     compose.report.path,
     compose.prepared.grain.span,
     propertyIssue(compose.report),
@@ -191,7 +191,7 @@ const composeChartDetailsAndMask = (
   chart: PreparedChart,
   grid: PaintGrid,
   compose: ComposeContext,
-  owner: string,
+  paintKey: string,
 ): ChartCurvatureMask | undefined | null => {
   const { layers, prepared } = compose;
   const { emitDetail, emitGutter } = createChartDetailEmitter(
@@ -199,7 +199,7 @@ const composeChartDetailsAndMask = (
     prepared.width,
     prepared.height,
     prepared.backgroundAlpha,
-    owner,
+    paintKey,
     layers.emitDetail,
   );
   const chartKey = `${compose.surfaceKey}\u0000${chart.chart.id}`;
@@ -224,10 +224,10 @@ const composeChartDetailsAndMask = (
             emitDetail,
           )
       : emitDetail;
-  if (!gridDetails(grid, owner, chart.origin[0], chart.origin[1], emit)) return null;
+  if (!gridDetails(grid, paintKey, chart.origin[0], chart.origin[1], emit)) return null;
   if (!emitGutter()) return null;
   return emitGutterAlphaMasks(
-    `${owner}:coverage`,
+    `${paintKey}:coverage`,
     chart,
     prepared.width,
     prepared.height,
@@ -246,7 +246,7 @@ export const finalizeChartResult = (
   faceGrain: ReadonlyMap<TextureRegion, GrainMode>,
   chartGrain: GrainMode | undefined,
   compose: ComposeContext,
-  owner: string,
+  paintKey: string,
 ): Readonly<{
   readonly telemetry: ChartAuthoringTelemetry;
   readonly pbrGrid: ChartPbrGridEntry;
@@ -263,13 +263,13 @@ export const finalizeChartResult = (
     modeFor,
   );
   const hasRelief = hasChartReliefSignal(chart, grid);
-  const seed = applyToneAndGrain(grid, chart, modeFor, compose, owner);
+  const seed = applyToneAndGrain(grid, chart, modeFor, compose, paintKey);
   if (seed === null) return null;
   const albedo =
     compose.prepared.renderMode === 'default' && compose.prepared.tone === 'painterly'
       ? painterlyAlbedo(grid, chart.regions, seed)
       : grid;
-  const curvature = composeChartDetailsAndMask(chart, albedo, compose, owner);
+  const curvature = composeChartDetailsAndMask(chart, albedo, compose, paintKey);
   if (curvature === null) {
     compose.report.report(
       chart.chart.span,

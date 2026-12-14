@@ -83,6 +83,7 @@ export interface TypedRigIkLimb {
 }
 
 export interface TypedRigAnchor {
+  readonly role?: 'seat';
   readonly id: string;
   readonly joint: string;
   readonly offset: readonly [number, number, number];
@@ -351,6 +352,7 @@ export interface TypedMotion {
   readonly rig: AssetSymbolId;
   readonly duration: AssetTypedNumberValue<'second'>;
   readonly fps: AssetIntegerValue;
+  readonly purpose?: import('../../../model/motion').MotionPurpose;
   readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
   readonly restRelative: AssetBooleanValue;
   readonly tracks: readonly TypedMotionTrack[];

@@ -26,7 +26,7 @@ function deaths(
   clips: readonly AnimationClip[],
 ) {
   return Object.values(model.animations)
-    .filter((c) => isDeathCollapseClip(c.name, c.loop))
+    .filter((c) => isDeathCollapseClip(c.purpose, c.loop))
     .map((clip) => {
       assert.ok(roles);
       const pose = poseBonesAt(model.scene.nodes, buildChannelLookup(clip), clip.durationSeconds);

@@ -73,6 +73,10 @@ import는 따옴표 상대 경로(`"./animation.ashfox"`) 또는 내장 표준 �
 - `motion`: 이름 있는 관절 트랙.
 - `settings`, `skeleton`, `motions`, `use`, `connect`: `model` 본문에서 직접 지정하는 스켈레톤·동작·component 인스턴스와 선택적 socket 연결.
 
+지면에 닿아야 하는 쓰러짐 유지 동작은 `purpose = collapse;`로 선언합니다. 보행 검사에는 `stride` 또는 `symmetric_stride`, 그립 정렬에는 `aim` 또는 `aim_rest`, 그 밖의 클립에는 `rest` 또는 `action`을 사용합니다. 동작 이름을 바꿔도 용도는 바뀌지 않습니다.
+
+리그 앵커에 `role = seat;`를 지정하면 좌석 공간을 검사합니다. `SeatMount` 소켓은 자체 검사 대상을 선언합니다.
+
 ## 3. 형상과 표면
 
 ### 컴포넌트와 형상

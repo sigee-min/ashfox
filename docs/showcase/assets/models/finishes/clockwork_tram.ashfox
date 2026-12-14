@@ -13,28 +13,28 @@ export surface hero_paint{
    signal=ramp(#d79949,vivid);
    shade=ramp(#693b32,warm);
   }
-  chart deck:enamel_ink{}
-  chart sill:enamel_coat{}
-  chart stripe:polished_trim{}
-  chart post:enamel_light{}
-  chart aft:enamel_light{}
-  chart mid:enamel_coat{}
-  chart seat:enamel_shade{}
-  chart roof:enamel_coat{}
-  chart cap:enamel_light{ roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
-  chart lamp:enamel_signal{}
-  chart buffer:polished_trim{}
-  chart sign:enamel_ink{}
-  chart route:enamel_light{}
-  chart forward_wheel:enamel_ink{}
-  chart forward_hub:polished_band{}
-  chart forward_spoke:enamel_light{}
-  chart rear_wheel:enamel_ink{}
-  chart rear_hub:polished_band{}
-  chart rear_spoke:enamel_light{}
-  chart armature:polished_trim{}
-  chart bracket:enamel_ink{}
-  chart shoe:polished_trim{}
+  chart deck:enamel_ink{paint_key=hero_paint_c57416ed87bc__deck;}
+  chart sill:enamel_coat{paint_key=hero_paint_c57416ed87bc__sill;}
+  chart stripe:polished_trim{paint_key=hero_paint_c57416ed87bc__stripe;}
+  chart post:enamel_light{paint_key=hero_paint_c57416ed87bc__post;}
+  chart aft:enamel_light{paint_key=hero_paint_c57416ed87bc__aft;}
+  chart mid:enamel_coat{paint_key=hero_paint_c57416ed87bc__mid;}
+  chart seat:enamel_shade{paint_key=hero_paint_c57416ed87bc__seat;}
+  chart roof:enamel_coat{paint_key=hero_paint_c57416ed87bc__roof;}
+  chart cap:enamel_light{paint_key=hero_paint_c57416ed87bc__cap; roughness = 0.84; metallic = 0; roughness_variation = 0.07; normal_strength = 0.22; }
+  chart lamp:enamel_signal{paint_key=hero_paint_c57416ed87bc__lamp;}
+  chart buffer:polished_trim{paint_key=hero_paint_c57416ed87bc__buffer;}
+  chart sign:enamel_ink{paint_key=hero_paint_c57416ed87bc__sign;}
+  chart route:enamel_light{paint_key=hero_paint_c57416ed87bc__route;}
+  chart forward_wheel:enamel_ink{paint_key=hero_paint_c57416ed87bc__forward_wheel;}
+  chart forward_hub:polished_band{paint_key=hero_paint_c57416ed87bc__forward_hub;}
+  chart forward_spoke:enamel_light{paint_key=hero_paint_c57416ed87bc__forward_spoke;}
+  chart rear_wheel:enamel_ink{paint_key=hero_paint_c57416ed87bc__rear_wheel;}
+  chart rear_hub:polished_band{paint_key=hero_paint_c57416ed87bc__rear_hub;}
+  chart rear_spoke:enamel_light{paint_key=hero_paint_c57416ed87bc__rear_spoke;}
+  chart armature:polished_trim{paint_key=hero_paint_c57416ed87bc__armature;}
+  chart bracket:enamel_ink{paint_key=hero_paint_c57416ed87bc__bracket;}
+  chart shoe:polished_trim{paint_key=hero_paint_c57416ed87bc__shoe;}
   tone painterly;
   grain soft{seed=43;}
  }

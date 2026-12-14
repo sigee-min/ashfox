@@ -37,12 +37,8 @@ const MAX_SETTLED_CORE_Y_U = 0.65;
 const MAX_PELVIS_POP_U = 0.24;
 const MID_BODY_ENVELOPE_MARGIN_U = 0.2;
 
-const DEATH_COLLAPSE_RE =
-  /(?:^|[_-])(?:death|die|dying|collapse|fall_dead|topple|slump)(?:$|[_-])/i;
-
-/** True when a clip is a `hold_on_last_frame` death/collapse clip. */
-export const isDeathCollapseClip = (name: string, loop: string): boolean =>
-  loop === 'hold_on_last_frame' && DEATH_COLLAPSE_RE.test(name);
+export const isDeathCollapseClip = (purpose: AnimationClip['purpose'], loop: string): boolean =>
+  loop === 'hold_on_last_frame' && purpose === 'collapse';
 
 export const deathPartition = (bones: readonly (JointBinding & { readonly id: string })[]) => {
   const core = new Set<string>(),
@@ -362,11 +358,12 @@ export const pinDeathAnimationsToGround = (
   bones: readonly BoneNode[],
   geomNodes: readonly SceneNode[],
   animations: Readonly<Record<string, AnimationClip>>,
+  purposes: Readonly<Record<string, AnimationClip['purpose']>>,
   decimateVec3Fn: DecimateVec3Fn,
   decimateQuatFn: DecimateQuatFn,
 ): Readonly<Record<string, AnimationClip>> => {
   const entries = Object.entries(animations);
-  if (!entries.some(([, c]) => isDeathCollapseClip(c.name, c.loop))) return animations;
+  if (!entries.some(([, c]) => isDeathCollapseClip(purposes[c.id], c.loop))) return animations;
   const allBonesMap = new Map<string, BoneNode>();
   for (const b of bones) allBonesMap.set(b.id, b);
   for (const n of geomNodes) if (n.kind === 'bone') allBonesMap.set(n.id, n);
@@ -379,7 +376,7 @@ export const pinDeathAnimationsToGround = (
   const restMinBodyY = computeMinMeshY(parts.body, restFrame.world);
   const out: Record<string, AnimationClip> = {};
   for (const [id, clip] of entries) {
-    out[id] = isDeathCollapseClip(clip.name, clip.loop)
+    out[id] = isDeathCollapseClip(purposes[clip.id], clip.loop)
       ? pinSingleDeathClip(clip, allBones, parts, restMinBodyY, decimateVec3Fn, decimateQuatFn)
       : clip;
   }

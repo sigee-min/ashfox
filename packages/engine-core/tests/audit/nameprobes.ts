@@ -243,15 +243,21 @@ function aim(model: CompiledModel) {
       transform: { ...weapon.transform, rotation: [0, 180, 0] as Vec3 },
     },
   };
-  const names =
-    'idle stance cast channel aim brace heal ready guard bow_idle shield_cast other'.split(' ');
-  return names.map((name) => [
+  const cases = [
+    ...'idle stance cast channel aim brace heal ready guard'
+      .split(' ')
+      .map((name) => ({ name, purpose: 'aim' as const })),
+    ...'bow_idle shield_cast other'
+      .split(' ')
+      .map((name) => ({ name, purpose: 'action' as const })),
+  ];
+  return cases.map(({ name, purpose }) => [
     name,
     checkWeaponForwardInStanceClips(
       {
         ...model,
         scene: { ...model.scene, nodes },
-        animations: { a: { ...clip, name } },
+        animations: { a: { ...clip, name, purpose } },
       },
       [],
     )?.suggestedFix.target,
@@ -327,9 +333,12 @@ export function probes(model: CompiledModel) {
     'cloth',
     'wood',
   ]).map((pbr, i) => [ids[i], pbr]);
-  const collapse = 'death die dying collapse fall_dead topple slump undying'
-    .split(' ')
-    .map((name) => [name, isDeathCollapseClip(name, 'hold_on_last_frame')]);
+  const collapse = [
+    ...'death die dying collapse fall_dead topple slump'
+      .split(' ')
+      .map((name) => [name, isDeathCollapseClip('collapse', 'hold_on_last_frame')]),
+    ['undying', isDeathCollapseClip('action', 'hold_on_last_frame')],
+  ];
   const bindings = [
     { id: 'head', role: 'head' },
     { id: 'body', role: 'chest' },

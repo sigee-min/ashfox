@@ -109,6 +109,7 @@ const rig: RigSpec = {
 const idleSpec: ClipSpec = {
   id: 'idle',
   name: 'idle',
+  purpose: 'rest',
   duration: 1.6,
   fps: 30,
   loop: 'loop',

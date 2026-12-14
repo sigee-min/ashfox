@@ -114,44 +114,25 @@ if (normal.ok && reversed.ok) {
   }
 }
 
-// 2. Fail-closed on half-specified chart width without height.
-const halfSized = compileSingle(
-  autoPackedSource('normal').replace(
-    'chart body box { coverage = opaque; }',
-    'chart body box { width = 16px; coverage = opaque; }',
+const normalSource = autoPackedSource('normal');
+for (const invalid of [
+  normalSource.replace('coverage = opaque;', 'width = 16px; coverage = opaque;'),
+  normalSource.replace('fill = coat;', 'origin = (0px, 0px); fill = coat;'),
+  normalSource.replace(
+    'plane crest {',
+    'cube torso2 { origin = (4u, 0u, 0u); size = (2u, 2u, 2u); surface = skin.body; }\n        plane crest {',
   ),
-);
-assert.equal(halfSized.ok, false);
+  normalSource.replace('texture main_tex {', 'texture main_tex {\n      atlas = (8px, 8px);'),
+]) {
+  assert.notEqual(invalid, normalSource);
+  assert.equal(compileSingle(invalid).ok, false);
+}
 
-// 3. Fail-closed on mixed explicit origin and omitted auto-packed origin.
-const mixedOrigin = compileSingle(
-  autoPackedSource('normal').replace(
-    'chart body box { fill = coat; }',
-    'chart body box { origin = (0px, 0px); fill = coat; }',
-  ),
-);
-assert.equal(mixedOrigin.ok, false);
-
-// 4. Fail-closed when shared chart is used by mismatched cube sizes.
-const mismatchedUse = compileSingle(
-  autoPackedSource('normal').replace(
-    'plane crest { origin = (-1u, 6u, 0u); size = (2u, 2u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.badge; }',
-    'cube torso2 { origin = (4u, 0u, 0u); size = (2u, 2u, 2u); surface = skin.body; }\n        plane crest { origin = (-1u, 6u, 0u); size = (2u, 2u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.badge; }',
-  ),
-);
-assert.equal(mismatchedUse.ok, false);
-
-// 5. Fail-closed when explicit atlas is too small for auto-packed charts.
-const tooSmall = compileSingle(
-  autoPackedSource('normal').replace(
-    'texture main_tex {',
-    'texture main_tex {\n      atlas = (8px, 8px);',
-  ),
-);
-assert.equal(tooSmall.ok, false);
-
+// Pin the original paint identities for these two pre-key atlas byte fixtures.
 const pairedSource = (edge: number) =>
   autoPackedSource('normal')
+    .replace('fill = coat;', 'paint_key=coat_fb46480be0e9__body; fill = coat;')
+    .replace('fill = crest;', 'paint_key=coat_fb46480be0e9__badge; fill = crest;')
     .replace(
       '  component Body {',
       `  surface contract Trim {
@@ -163,7 +144,7 @@ surface trim: Trim {
   texture trim_tex {
     background = bg; background_alpha = 255;
     palette { bg = #101010; stripe = (#402010, #804020, #c06030); }
-    chart panel flat { fill = stripe; }
+    chart panel flat { paint_key=trim_534d01fcee80__panel; fill = stripe; }
     grain clustered { seed = 11; }
     tone voxel;
   }
@@ -489,3 +470,27 @@ assert.deepEqual(
   observeAtlas(toneAndDesign.replace('size = (4u, 6u', 'size = (fill.base, 6u')),
   observeAtlas(toneAndDesign.replace('to=fill.base', 'to=#804020')),
 );
+
+for (const [key, error] of [
+  ['same', 'duplicate'],
+  ['42', 'invalid'],
+] as const) {
+  const invalid = normalSource.replaceAll('fill =', 'paint_key=' + key + '; fill =');
+  const result = compileSingle(invalid);
+  assert.ok(!result.ok);
+  const code = 'asset.texture.' + error + '-paint-key';
+  assert.ok(result.diagnostics.some((d) => d.code === code));
+}
+
+for (const key of ['', 'paint_key=independent;']) {
+  const custom = normalSource.replace('fill = coat;', key + 'fill = coat;');
+  const renamed = custom.replaceAll('body', 'aardvark').replaceAll('badge', 'zigzag');
+  const paint = (source: string) => {
+    const result = compileSingle(source);
+    assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+    const item = result.products[0]!;
+    assert.ok(item.kind === 'model');
+    return Object.values(item.model.textures).map(({ raster, pbr }) => [raster, pbr]);
+  };
+  assert.deepEqual(paint(renamed), paint(custom));
+}

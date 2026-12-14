@@ -44,7 +44,7 @@ const skipGate = (id: AuditGateId, message: string, fix: string): AuditGateResul
 const collectSeatTargets = (rawTelemetry?: AssetAuthoringTelemetry): readonly SeatTarget[] => {
   const out: SeatTarget[] = [];
   for (const a of rawTelemetry?.anchors ?? []) {
-    if (a.id.startsWith('seat_')) {
+    if (a.role === 'seat') {
       out.push({
         label: `anchor:${a.id}`,
         jointId: a.jointId,
@@ -140,11 +140,7 @@ const collectSeatOccupantRoots = (rawTelemetry?: AssetAuthoringTelemetry): Reado
   );
   const roots = new Set<string>();
   for (const conn of rawTelemetry?.sockets ?? []) {
-    if (
-      seatSocketIds.has(conn.fromPort) ||
-      conn.fromPort.startsWith('seat_') ||
-      conn.fromPort.endsWith('_seat')
-    ) {
+    if (seatSocketIds.has(conn.fromPort)) {
       roots.add(conn.boneId);
     }
   }
@@ -157,12 +153,12 @@ const evaluateSeatCavityGate = (
   restWorld: ReadonlyMap<string, PosedTransform>,
 ): AuditGateResult => {
   const fix =
-    'Replace solid cab blocks with a hollow cabin shell (floor, firewall, pillars, roof) and align seat_* / SeatMount to open seat cushions.';
+    'Replace solid cab blocks with a hollow cabin shell (floor, firewall, pillars, roof) and align seat-role / SeatMount to open seat cushions.';
   const seats = collectSeatTargets(rawTelemetry);
   if (seats.length === 0) {
     return skipGate(
       'seat_cavity_clearance',
-      'No seat_* anchors or SeatMount sockets declared.',
+      'No seat-role anchors or SeatMount sockets declared.',
       fix,
     );
   }

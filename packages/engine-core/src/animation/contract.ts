@@ -1,3 +1,4 @@
+import type { GaitKind } from '../../../library/sdk/language/gait';
 import type { JointBinding } from '../model/joint';
 import type { Vec3 } from '../model/identity';
 import type { MotionCue, TransformChannelProperty } from '../model/motion';
@@ -90,17 +91,7 @@ export interface WaveSpec {
   readonly comLiftAmp?: number;
 }
 
-export const GAIT_KINDS = [
-  'biped_walk',
-  'biped_run',
-  'biped_sneak',
-  'quadruped_trot',
-  'quadruped_gallop',
-  'avian_glide',
-  'hop',
-] as const;
-
-export type GaitKind = (typeof GAIT_KINDS)[number];
+export { GAIT_KINDS, type GaitKind } from '../../../library/sdk/language/gait';
 
 /** Gait-synthesized joint roles; each resolves to one rig joint or is disabled (`null`). */
 export const GAIT_JOINT_ROLES = [
@@ -264,6 +255,7 @@ export interface SkinBonePoints {
 }
 
 export interface ClipSpec {
+  readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;
   readonly duration: number;
@@ -280,6 +272,7 @@ export interface ClipSpec {
 }
 
 export interface BakedClip {
+  readonly purpose?: import('../model/motion').MotionPurpose;
   readonly id: string;
   readonly name: string;
   readonly duration: number;

@@ -1,13 +1,4 @@
 {
-  "packages/engine-core/src/animation/contract.ts": {"rule 1 biped_walk":1,"rule 1 biped_run":1},
-  "packages/engine-core/src/animation/deathPin.ts": {"rule 3 test":1},
-  "packages/engine-core/src/animation/gait.ts": {"rule 1 biped_walk":1,"rule 1 biped_run":1},
-  "packages/engine-core/src/animation/idle/contract.ts": {"rule 1 idle":1},
-  "packages/engine-core/src/audit/model/motion.ts": {"rule 3 includes":2,"rule 1 idle":2},
-  "packages/engine-core/src/audit/model/motionGates.ts": {"rule 3 test":2},
-  "packages/engine-core/src/audit/model/performance.ts": {"rule 3 test":3},
-  "packages/engine-core/src/audit/model/vehicleCabin.ts": {"rule 3 startsWith":1},
-  "packages/engine-core/src/audit/model/weaponGripAxis.ts": {"rule 1 idle":1,"rule 1 guard":1,"rule 3 test":2},
   "packages/engine-core/src/audit/structure/blankSlice.ts": {"rule 1 cobblestone":3},
   "packages/engine-core/src/audit/structure/interiorScore.ts": {"rule 3 includes":1},
   "packages/engine-core/src/audit/structure/tree.ts": {"rule 1 root_flare":1},

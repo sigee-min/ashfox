@@ -108,7 +108,12 @@ const collectAuthoringTelemetry = (
   }
   const anchors = Object.values(ir.anchors ?? {})
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((a) => ({ id: a.id, jointId: a.joint, offset: a.offset }));
+    .map((a) => ({
+      id: a.id,
+      ...(a.role && { role: a.role }),
+      jointId: a.joint,
+      offset: a.offset,
+    }));
   const rigSockets = (ir.rigSockets ?? []).map((s) => ({
     id: s.id,
     contract: s.contract,
@@ -174,6 +179,7 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     rig.solverBones,
     geometry.nodes,
     rig.animations,
+    rig.motionPurposes,
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -187,12 +193,16 @@ const lowerClosure = (closure: WorkspaceEntryCompilation['closure']): LoweringRe
     textures.resolution,
     location,
     expressions.plans,
+    closure.root.unit.kind === 'asset' && closure.root.unit.traits.face === true,
   );
   if (!finalized.ok) return { ok: false, result: failWithDiagnostics(finalized.diagnostics) };
   return {
     ok: true,
     model: finalized.model,
-    telemetry: collectAuthoringTelemetry(textures.plans, instantiated.ir),
+    telemetry: {
+      ...collectAuthoringTelemetry(textures.plans, instantiated.ir),
+      motionPurposes: rig.motionPurposes,
+    },
   };
 };
 

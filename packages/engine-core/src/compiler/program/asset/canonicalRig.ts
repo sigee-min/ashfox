@@ -34,6 +34,9 @@ type CanonicalRigLoweringResult =
       readonly ok: true;
       readonly boneIndex: BoneIndex;
       readonly bones: readonly BoneNode[];
+      readonly motionPurposes: Readonly<
+        Record<string, import('../../../model/motion').MotionPurpose>
+      >;
       readonly solverBones: readonly BoneNode[];
       readonly roots: readonly EntityId[];
       readonly animations: Readonly<Record<string, AnimationClip>>;
@@ -234,6 +237,8 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
     }));
     const seenIds = new Map<string, string>();
     const clips: AnimationClip[] = [];
+    const motionPurposes: Record<string, import('../../../model/motion').MotionPurpose> =
+      Object.create(null);
     const expressionSpecsByClipId: Record<string, readonly LocatedExpression[]> =
       Object.create(null);
     for (const motion of [...ir.motions].sort((left, right) =>
@@ -248,11 +253,11 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
         diagnostics,
         expressionSpecsByClipId,
       );
-      if (clip !== null) clips.push(clip);
+      if (!clip) continue;
+      if (motion.purpose) motionPurposes[clip.id] = motion.purpose;
+      clips.push(clip);
     }
-    if (diagnostics.length > 0) {
-      return failedRig(diagnostics);
-    }
+    if (diagnostics.length > 0) return failedRig(diagnostics);
     const entries = clips
       .sort((left, right) => compareText(left.id, right.id))
       .map((clip) => [clip.id, clip] as const);
@@ -263,6 +268,7 @@ export const lowerAssetRigAndMotions = (ir: InstantiatedAssetIr): CanonicalRigLo
       solverBones,
       roots: plan.roots,
       animations: Object.fromEntries(entries),
+      motionPurposes,
       expressionSpecsByClipId,
     });
   } catch {

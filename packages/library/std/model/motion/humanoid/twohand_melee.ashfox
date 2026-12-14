@@ -2,6 +2,7 @@ ashfox 1
 module twohand_melee{
 import "std/model/rig/biped" as biped;
 export motion twohand_idle for biped.BipedRig{
+purpose=aim_rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.6u,0)smooth;key 1.0s=(0,-0.9u,0)ease_in_out;key 2.0s=(0,-0.6u,0)smooth;}
 track spine.rotation{key 0s=(-4deg,14deg,0)smooth;key 1.0s=(-3deg,16deg,0)ease_in_out;key 2.0s=(-4deg,14deg,0)smooth;}
@@ -27,6 +28,7 @@ track weapon.rotation{key 0s=(-38deg,0,18deg)smooth;key 0.45s=(-72deg,0,10deg) s
 cue 0.42s sound "melee_whoosh" at weapon_tip;
 }
 export motion spear_brace for biped.BipedRig{
+purpose=aim;
 duration=1.6s;fps=24;loop=loop;
 track pelvis.position{
 key 0s=(0,-3.4u,0.6u)catmullrom;

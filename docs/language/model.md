@@ -131,6 +131,10 @@ The supported declaration families are:
 - `motion` for named rig-joint tracks.
 - `settings`, `skeleton`, `motions`, `use`, and `connect` statements directly inside `model` for the selected skeleton, motions, component instances, and optional socket connections.
 
+Declare motion purpose with `purpose = collapse;` for held falls that require ground contact. Use `stride` or `symmetric_stride` for gait checks, `aim` or `aim_rest` for grip alignment, and `rest` or `action` for other clips. Renaming a motion does not select its purpose.
+
+Set `role = seat;` on a rig anchor to request a cabin clearance check. A `SeatMount` socket declares its own clearance target.
+
 ## 3. Geometry and surfaces
 
 ### Components and geometry

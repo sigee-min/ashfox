@@ -2,6 +2,7 @@ ashfox 1
 module onehand_melee{
 import "std/model/rig/biped" as biped;
 export motion onehand_idle for biped.BipedRig{
+purpose=aim_rest;
 duration=2.0s;fps=24;loop=loop;rest_relative=true;
 track pelvis.position{key 0s=(0,-0.4u,0)smooth;key 1.0s=(0,-0.7u,0)ease_in_out;key 2.0s=(0,-0.4u,0)smooth;}
 track spine.rotation{key 0s=(-3deg,8deg,0)smooth;key 1.0s=(-2deg,10deg,0)ease_in_out;key 2.0s=(-3deg,8deg,0)smooth;}
@@ -324,6 +325,7 @@ key 0.62s=(0,0,0)smooth;
 }
 }
 export motion guard for biped.BipedRig{
+purpose=aim;
 duration=1.2s;fps=24;loop=loop;
 track pelvis.position{
 key 0s=(0,-1.2u,0)catmullrom;

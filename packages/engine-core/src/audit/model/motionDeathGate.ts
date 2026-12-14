@@ -260,7 +260,7 @@ export const checkDeathGroundContact = (
   poses: MotionClipPoses,
   samplers: PreparedBakedChannels,
 ): void => {
-  if (!isDeathCollapseClip(clip.name, clip.loopMode ?? clip.loop)) return;
+  if (!isDeathCollapseClip(clip.purpose, clip.loopMode ?? clip.loop)) return;
   const popY = maxPelvisRelY(clip, ctx);
   if (popY > MAX_DEATH_PELVIS_POP_U + 1e-4) {
     failures.push(

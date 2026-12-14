@@ -439,6 +439,7 @@ const lowerInstantiatedMotion = (
     duration: motion.duration,
     fps: motion.fps,
     loop: motion.loop,
+    ...(motion.purpose && { purpose: motion.purpose }),
     restRelative: motion.restRelative,
     channels,
     layers: freeze(layers),

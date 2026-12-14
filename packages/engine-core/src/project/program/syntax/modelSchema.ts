@@ -6,6 +6,7 @@ import {
   LOCOMOTION,
   LIMB_PAIRS,
 } from '../../../model/joint';
+import { MOTION_PURPOSES } from '../../../../../library/sdk/language/motion';
 import { TRANSFORM_CHANNELS } from '../../../model/motion';
 import { ASSET_VALUE_TYPES, ASSET_CURVES } from '../asset/baseTypes';
 import { geometryKinds, isSlotVariant } from '../asset/geometryKinds';
@@ -153,7 +154,11 @@ export const modelSchemas = deepFreeze({
   }),
   limits: rig('limits', expressions('pitch', 'yaw', 'roll')),
   socket: rig('socket', { joint: ref('missing-socket-joint'), capacity }),
-  anchor: rig('anchor', { joint: ref('missing-anchor-joint'), offset: expressionField }),
+  anchor: rig('anchor', {
+    role: choices(['seat']),
+    joint: ref('missing-anchor-joint'),
+    offset: expressionField,
+  }),
   ik_limb: rig('ik_limb', {
     chain: expressionField,
     end_effector: ref(),
@@ -205,6 +210,7 @@ export const modelSchemas = deepFreeze({
   stamp: surface('stamp use', expressions(...STAMP_USE_KEYS)),
   motion: motion('motion', {
     ...expressions('duration', 'fps', 'rest_relative'),
+    purpose: choices(MOTION_PURPOSES),
     loop: choices(['once', 'loop', 'hold_on_last_frame'], 'invalid-motion-loop'),
   }),
   layer: motion('layer', { mode, ...expressions('mask', 'weight', 'mirror') }),

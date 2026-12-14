@@ -92,6 +92,10 @@ const accepted = (input: string) => {
   assert.ok(gate(product.model).passed);
   return product.model;
 };
+const withFace = (s: string) => s.replace('model main {', 'model main { traits { face = true; }');
+const tagged = compile(withFace(nonCreature));
+assert.ok(!tagged.ok && tagged.diagnostics.some((d) => d.code === 'asset.missing-visible-eyes'));
+assert.ok(accepted(withFace(source.replace('profile = creature', 'profile = prop'))).faceRig?.face);
 const prop = accepted(nonCreature);
 assert.equal(
   evaluateAssetQuality({ model: prop }, { profile: 'creature' }).hardGates.find(

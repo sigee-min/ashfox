@@ -381,6 +381,7 @@ const verifyUnfrozenAuditPrep = (clip: BakedClip, joints: readonly RigJoint[]): 
     ...clip,
     id: 'death',
     name: 'death',
+    purpose: 'collapse' as const,
     loop: 'once',
     loopMode: 'hold_on_last_frame',
   } as const;

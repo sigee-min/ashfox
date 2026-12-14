@@ -23,47 +23,47 @@ export surface hero_paint{
    rect pupil{x=1px;y=1px;width=4px;height=2px;fill=ink;}
    rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
   }
-  chart keel:natural_light{}
-  chart mantle:natural_coat{}
-  chart ridge:natural_shade{}
-  chart gaze flat{fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
-  chart lowered flat {
+  chart keel:natural_light{paint_key=hero_paint_45743fad5169__keel;}
+  chart mantle:natural_coat{paint_key=hero_paint_45743fad5169__mantle;}
+  chart ridge:natural_shade{paint_key=hero_paint_45743fad5169__ridge;}
+  chart gaze flat{paint_key=hero_paint_45743fad5169__gaze;fill=ink;stamp glance{face_role=eye;at=(0px,0px);protect=true;}}
+  chart lowered flat {paint_key=hero_paint_45743fad5169__lowered;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp row { at = (1px, 0px); protect = true; }
   }
-  chart half flat {
+  chart half flat {paint_key=hero_paint_45743fad5169__half;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp row { at = (1px, 0px); protect = true; }
     stamp row { at = (1px, 3px); protect = true; }
   }
-  chart slit flat {
+  chart slit flat {paint_key=hero_paint_45743fad5169__slit;
     fill = ink;
     stamp glance { at = (0px, 0px); protect = true; }
     stamp half { at = (1px, 0px); protect = true; }
     stamp row { at = (1px, 3px); protect = true; }
   }
-  chart shut flat {
+  chart shut flat {paint_key=hero_paint_45743fad5169__shut;
     fill = ink;
     stamp contact { at = (1px, 0px); protect = true; }
   }
-  chart lobe:natural_trim{}
-  chart gill:natural_shade{}
-  chart port_web:natural_coat{}
-  chart port_fleck:natural_trim{}
-  chart port_spot:natural_light{}
-  chart port_lip:natural_trim{}
-  chart port_blade:natural_shade{}
-  chart port_tip:natural_trim{}
-  chart starboard_web:natural_coat{}
-  chart starboard_fleck:natural_trim{}
-  chart starboard_spot:natural_light{}
-  chart starboard_lip:natural_trim{}
-  chart starboard_blade:natural_shade{}
-  chart starboard_tip:natural_trim{}
-  chart tail:natural_coat{}
-  chart tip:natural_trim{}
+  chart lobe:natural_trim{paint_key=hero_paint_45743fad5169__lobe;}
+  chart gill:natural_shade{paint_key=hero_paint_45743fad5169__gill;}
+  chart port_web:natural_coat{paint_key=hero_paint_45743fad5169__port_web;}
+  chart port_fleck:natural_trim{paint_key=hero_paint_45743fad5169__port_fleck;}
+  chart port_spot:natural_light{paint_key=hero_paint_45743fad5169__port_spot;}
+  chart port_lip:natural_trim{paint_key=hero_paint_45743fad5169__port_lip;}
+  chart port_blade:natural_shade{paint_key=hero_paint_45743fad5169__port_blade;}
+  chart port_tip:natural_trim{paint_key=hero_paint_45743fad5169__port_tip;}
+  chart starboard_web:natural_coat{paint_key=hero_paint_45743fad5169__starboard_web;}
+  chart starboard_fleck:natural_trim{paint_key=hero_paint_45743fad5169__starboard_fleck;}
+  chart starboard_spot:natural_light{paint_key=hero_paint_45743fad5169__starboard_spot;}
+  chart starboard_lip:natural_trim{paint_key=hero_paint_45743fad5169__starboard_lip;}
+  chart starboard_blade:natural_shade{paint_key=hero_paint_45743fad5169__starboard_blade;}
+  chart starboard_tip:natural_trim{paint_key=hero_paint_45743fad5169__starboard_tip;}
+  chart tail:natural_coat{paint_key=hero_paint_45743fad5169__tail;}
+  chart tip:natural_trim{paint_key=hero_paint_45743fad5169__tip;}
   tone painterly;
   grain soft{seed=43;}
  }

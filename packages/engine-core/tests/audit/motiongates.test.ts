@@ -148,6 +148,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   const badDeath: BakedClip = {
     id: 'bad_death',
     name: 'bad_death',
+    purpose: 'collapse',
     duration: 1.0,
     fps: 24,
     loop: 'once',
@@ -171,7 +172,12 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   assert.ok(badReport.deductions.some((d) => d.includes('death_pelvis_pop')));
   assert.ok(badReport.deductions.some((d) => d.includes('death_ground_contact')));
 
-  const saluteClip: BakedClip = { ...badDeath, id: 'soldier_salute', name: 'soldier_salute' };
+  const saluteClip: BakedClip = {
+    ...badDeath,
+    purpose: 'action',
+    id: 'soldier_salute',
+    name: 'soldier_salute',
+  };
   const saluteReport = evaluateMotionQuality({ clips: [saluteClip], joints, skinBounds });
   assert.equal(
     saluteReport.deductions.some((d) => d.includes('death_')),
@@ -225,6 +231,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
     [pelvisBone],
     [pelvisPlane],
     { good_death: unpinnedDeath },
+    { good_death: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -232,6 +239,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   const bakedDeath: BakedClip = {
     id: pinnedDeath.id,
     name: pinnedDeath.name,
+    purpose: 'collapse',
     duration: pinnedDeath.durationSeconds,
     fps: pinnedDeath.fps,
     loop: 'once',
@@ -269,6 +277,7 @@ const makeQuadJoints = (): readonly RigJoint[] => [
   const badTrot: BakedClip = {
     id: 'bad_trot',
     name: 'quad_trot',
+    purpose: 'symmetric_stride',
     duration: 0.76,
     fps: 24,
     loop: 'loop',
@@ -346,6 +355,7 @@ const toNumVec3 = (v: AnimationVec3): Vec3 => [
     const clips: BakedClip[] = Object.values(prod.model.animations).map((c) => ({
       id: c.id,
       name: c.name,
+      purpose: prod.telemetry?.motionPurposes?.[c.id],
       duration: c.durationSeconds,
       fps: c.fps,
       loop: c.loop === 'loop' ? 'loop' : 'once',

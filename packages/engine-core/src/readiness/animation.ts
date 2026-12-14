@@ -1,5 +1,6 @@
 import { blockingCanonicalAnimationPreviewIssues } from '../animation/capability/project';
-import { CANONICAL_IDLE_CLIP_NAME, idleClipNumericallyCloses } from '../animation/idle/contract';
+import { CANONICAL_IDLE_CLIP_NAME } from '../../../library/sdk/language/motion';
+import { idleClipNumericallyCloses } from '../animation/idle/contract';
 import { loopClipTransformChannelsClose } from '../animation/loopClosure';
 import type { AnimationClip, ProjectDocument, TransformChannel } from '../model';
 import type { ProductionReadinessFinding } from './contract';

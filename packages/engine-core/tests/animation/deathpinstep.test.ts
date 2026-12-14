@@ -88,6 +88,7 @@ const kf = (
     [pelvisBone],
     [basisPlane],
     { step_death: stepDeathClip },
+    { step_death: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );
@@ -140,6 +141,7 @@ const kf = (
     [torso, arm],
     [torsoBox, armBox],
     { rot_step_death: rotStepClip },
+    { rot_step_death: 'collapse' },
     decimateVec3Samples,
     decimateQuatSamples,
   );

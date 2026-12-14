@@ -215,6 +215,7 @@ export interface InstantiatedMotion {
   readonly sourcePath: string;
   readonly duration: AssetNumberValue;
   readonly fps: AssetNumberValue;
+  readonly purpose?: import('../../../model/motion').MotionPurpose;
   readonly loop: 'once' | 'loop' | 'hold_on_last_frame';
   readonly restRelative: AssetBooleanValue;
   readonly channels: readonly InstantiatedMotionChannel[];

@@ -29,6 +29,7 @@ track right_leg.rotation{key 0s=(0,0,0) snap;key 0.16s=(16deg,0,6deg)ease_out;ke
 track right_shin.rotation{key 0s=(0,0,0) snap;key 0.16s=(-38deg,0,0)ease_out;key 0.7s=(0,0,0)smooth;}
 }
 export motion biped_guard_break for biped.BipedRig{
+purpose=aim;
 duration=0.8s;fps=30;loop=once;
 track pelvis.position{key 0s=(0,-1u,0) snap;key 0.2s=(0,-2u,2.5u)ease_out;key 0.8s=(0,0,0)smooth;}
 track chest.rotation{key 0s=(-10deg,-14deg,0) snap;key 0.2s=(24deg,32deg,10deg)ease_out;key 0.8s=(0,0,0)smooth;}
@@ -54,6 +55,7 @@ track right_leg.rotation{key 0s=(18deg,0,5deg)catmullrom;key 0.8s=(14deg,0,5deg)
 track right_shin.rotation{key 0s=(-34deg,0,0)catmullrom;key 0.8s=(-28deg,0,0)catmullrom;key 1.6s=(-34deg,0,0)catmullrom;}
 }
 export motion biped_death_front for biped.BipedRig{
+purpose=collapse;
 duration=1s;fps=30;loop=hold_on_last_frame;
 track pelvis.position{key 0s=(0,0,0)ease_in;key 0.3s=(0,-4.6u,-1u)ease_out;key 0.7s=(0,-9.4u,-3u)ease_in;key 1s=(0,-10.0u,-3.5u)ease_out;}
 track pelvis.rotation{key 0s=(0,0,0)ease_in;key 0.3s=(-22deg,0,0)ease_out;key 0.7s=(-82deg,0,4deg)ease_in;key 1s=(-86deg,0,4deg)ease_out;}
@@ -71,6 +73,7 @@ track right_shin.rotation{key 0s=(0,0,0)ease_in;key 0.3s=(-84deg,0,0)ease_out;ke
 track right_foot.rotation{key 0s=(0,0,0)ease_in;key 0.3s=(28deg,0,0)ease_out;key 0.7s=(-54deg,0,0)smooth;key 1s=(-64deg,0,0)ease_out;}
 }
 export motion biped_death_back for biped.BipedRig{
+purpose=collapse;
 duration=1s;fps=30;loop=hold_on_last_frame;
 track pelvis.position{key 0s=(0,0,0)ease_in;key 0.14s=(0,-0.5u,0.4u)smooth;key 0.3s=(0,-3.2u,1.4u)ease_out;key 0.7s=(0,-9.2u,4u)ease_in;key 1s=(0,-10.0u,4.5u)ease_out;}
 track pelvis.rotation{key 0s=(0,0,0)ease_in;key 0.3s=(26deg,0,0)ease_out;key 0.7s=(82deg,0,-4deg)ease_in;key 1s=(86deg,0,-4deg)ease_out;}

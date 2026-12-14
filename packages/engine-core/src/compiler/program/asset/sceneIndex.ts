@@ -251,6 +251,7 @@ const surfaceDiagnostics = (
 const faceRigOf = (
   ir: InstantiatedAssetIr,
   plans: readonly AssetTexturePlan[],
+  face: boolean,
 ): CompiledModel['faceRig'] => {
   const heads = ir.bones.filter((b) => b.role === 'head').map((b) => b.id);
   const winged = ir.bones.some((b) => b.role === 'wing');
@@ -270,7 +271,9 @@ const faceRigOf = (
       ];
     }),
   );
-  return heads.length || eyes.length || winged ? { heads, winged, eyes } : undefined;
+  return heads.length || eyes.length || winged || face
+    ? { heads, winged, eyes, ...(face && { face }) }
+    : undefined;
 };
 
 /** Index scene nodes, check parent cycles and bindings, and assemble the frozen CompiledModel. */
@@ -284,6 +287,7 @@ export const finalizeCompiledModel = (
   resolution: readonly [number, number],
   location: RootLocation,
   expressionPlans: ReadonlyMap<string, ExpressionPlan>,
+  face = false,
 ): FinalizeModelResult => {
   const orderedNodes = [...rigNodes, ...geometryNodes].sort((l, r) => compareText(l.id, r.id));
   const texResult = buildTextureRecord(
@@ -305,7 +309,7 @@ export const finalizeCompiledModel = (
   const scene = { roots: Object.freeze([...roots].sort(compareText)), nodes: nodeRecord };
   if (!allDiagnostics.length) allDiagnostics.push(...surfaceDiagnostics(scene, ir, location));
   if (allDiagnostics.length) return deepFreeze({ ok: false as const, diagnostics: allDiagnostics });
-  const faceRig = faceRigOf(ir, plans);
+  const faceRig = faceRigOf(ir, plans, face);
   const hitzones = hzResolved.hitzones;
   const model: CompiledModel = {
     id: `model:${sha256Digest(ir.asset.key).slice('sha256:'.length)}`,

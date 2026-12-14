@@ -56,13 +56,18 @@ const buildTopDeductions = (
 
 // Solver declarations belong to the audit input, not the exported scene.
 export const auditModel = ({ model, telemetry }: AuditModelInput): CompiledModel => {
-  if (!telemetry?.boneRoles?.length) return model;
+  if (!telemetry) return model;
+  const animations = { ...model.animations };
+  for (const [id, purpose] of Object.entries(telemetry.motionPurposes ?? {})) {
+    const clip = animations[id];
+    if (clip) animations[id] = { ...clip, purpose };
+  }
   const nodes = { ...model.scene.nodes };
-  for (const binding of telemetry.boneRoles) {
+  for (const binding of telemetry.boneRoles ?? []) {
     const node = nodes[binding.boneId];
     if (node?.kind === 'bone') nodes[node.id] = { ...node, ...jointBinding(binding) };
   }
-  return { ...model, scene: { ...model.scene, nodes } };
+  return { ...model, animations, scene: { ...model.scene, nodes } };
 };
 
 /** Evaluate quantitative model + pre/post texture quality purely on CPU. */

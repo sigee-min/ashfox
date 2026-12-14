@@ -209,6 +209,7 @@ model main {
   settings { density = 16; forward = north; profile = creature; }
   skeleton = biped.BipedSkeleton;
   motion staff_cast for biped.BipedRig {
+    purpose = aim;
     duration = 0.6s; fps = 24; loop = once; rest_relative = true;
     track right_arm.rotation { key 0s = (${xDeg}deg, 0deg, 0deg) smooth; key 0.6s = (${xDeg}deg, 0deg, 0deg) smooth; }
   }
