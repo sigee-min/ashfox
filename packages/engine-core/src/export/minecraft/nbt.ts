@@ -150,8 +150,46 @@ const writeJigsawCompound = (blocks: BlockCatalog, w: NbtWriter, nbt: JigsawBloc
 
 type Override = string | JigsawBlockEntity | { readonly stateString: string };
 
+const omitSuspension = (
+  overrides: Map<number, Override>,
+  light: number,
+  ceiling: number,
+  step: number,
+) => {
+  overrides.delete(light);
+  for (let j = light + step; j < ceiling; j += step) {
+    const chain = overrides.get(j);
+    if (typeof chain === 'string' && chain.startsWith('minecraft:chain')) overrides.delete(j);
+  }
+};
+
+const reconcileSuspensions = (
+  grid: StructureGrid,
+  overrides: Map<number, Override>,
+  blocks: BlockCatalog,
+): void => {
+  const step = grid.size[0] * grid.size[2];
+  for (const { light, ceiling, trussState } of grid.nbtSuspensions ?? []) {
+    const lamp = overrides.get(light);
+    if (typeof lamp !== 'string' || !lamp.includes('hanging=true')) continue;
+    const occupied = grid.voxels[ceiling]! > 0;
+    const support = grid.states[occupied ? grid.voxels[ceiling]! : (trussState ?? 0)];
+    const clear =
+      !overrides.has(ceiling) &&
+      support?.descriptor.shape === 'full' &&
+      support.descriptor.solidOpaque;
+    if (clear) {
+      if (!occupied)
+        overrides.set(ceiling, { stateString: formatBlockState(javaBlockState(blocks, support)) });
+      continue;
+    }
+    omitSuspension(overrides, light, ceiling, step);
+  }
+};
+
 const collectOverrides = (
   grid: StructureGrid,
+  blocks: BlockCatalog,
   hooks?: HooksDocument,
 ): ReadonlyMap<number, Override> => {
   const [w, h, d] = grid.size;
@@ -170,6 +208,7 @@ const collectOverrides = (
     if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d) continue;
     overrides.set((y * d + z) * w + x, { stateString: anchor.mcBlock });
   }
+  reconcileSuspensions(grid, overrides, blocks);
   return overrides;
 };
 
@@ -263,7 +302,7 @@ export const exportStructureNbt = ({
   gridHooks: hooks,
 }: Pick<StructureProduct, 'blocks' | 'grid' | 'gridHooks'>): Uint8Array => {
   const [wDim, hDim, dDim] = grid.size;
-  const overrides = collectOverrides(grid, hooks);
+  const overrides = collectOverrides(grid, blocks, hooks);
   const states = grid.states.map((state) => javaBlockState(blocks, state));
   const indices = new Map(states.map((state, i) => [formatBlockState(state), i]));
   // The palette precedes blocks on the wire. Visit only overrides in voxel order.

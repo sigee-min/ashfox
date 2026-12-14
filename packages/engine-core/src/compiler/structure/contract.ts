@@ -136,7 +136,14 @@ export interface StructureSemanticStats {
   readonly rawSetCount: number;
 }
 
+export interface NbtSuspension {
+  readonly light: number;
+  readonly ceiling: number;
+  readonly trussState?: number;
+}
+
 export interface StructureGrid {
+  readonly nbtSuspensions?: readonly NbtSuspension[];
   readonly id: string;
   readonly dataVersion: number;
   readonly density: StructureDensity;

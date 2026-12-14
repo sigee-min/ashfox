@@ -7,6 +7,7 @@ import {
   type StructureRoomMeta,
   type StructureStairMeta,
 } from '../contract';
+import { packCellKey } from '../tiles/voxelKey';
 import { voxelAt } from '../gridQuery';
 import { gridOccupancyQuery, type GridOccupancyQuery } from '../meta/blockPhysics';
 import { putVoxel } from '../ops/jigsaw';
@@ -202,9 +203,15 @@ const clearTrussCeilingCell = (
   ownerPath: string,
   y: number,
   { x, z, yRoof }: TrussCeilingColumn,
+  removed: Map<number, number>,
 ): void => {
-  if (voxelAt(state, x, y, z) <= 0) return;
+  const value = voxelAt(state, x, y, z);
+  if (value <= 0) return;
   if (!isHangingBelowCell(state, x, y - 1, z)) {
+    const [w, , d] = state.size;
+    const index = (y * d + z) * w + x;
+    // Preserve only an unprotected solid removed by this carve, never pre-existing air.
+    if (!state.protectedAir[index] && !state.customTags[index]) removed.set(index, value);
     putVoxel(state, ownerPath, [x, y, z], AIR_STATE, null, true);
     return;
   }
@@ -238,6 +245,7 @@ const clearOpenTrussCeiling = (
   room: StructureRoomMeta,
   rooms: readonly StructureRoomMeta[],
   input: Pick<InteriorRoomInput, 'architecture' | 'volumes'>,
+  removed: Map<number, number>,
 ): void => {
   if (
     input.architecture.ceiling !== 'open_truss' &&
@@ -247,7 +255,8 @@ const clearOpenTrussCeiling = (
   }
   const columns = planTrussCeiling(state, room, rooms);
   if (columns === null) return;
-  for (const column of columns) clearTrussCeilingCell(state, ownerPath, room.to[1], column);
+  for (const column of columns)
+    clearTrussCeilingCell(state, ownerPath, room.to[1], column, removed);
 };
 
 const reconcileRoomVoxels = (
@@ -258,7 +267,7 @@ const reconcileRoomVoxels = (
   room: StructureRoomMeta,
   rooms: readonly StructureRoomMeta[],
   input: InteriorRoomInput,
-): void => {
+): ReadonlyMap<number, number> => {
   applyVolumeCarvesToGrid(
     state,
     ownerPath,
@@ -267,7 +276,9 @@ const reconcileRoomVoxels = (
     volumes.sunken_cells,
     roomOpenings,
   );
-  clearOpenTrussCeiling(state, ownerPath, room, rooms, input);
+  const removed = new Map<number, number>();
+  clearOpenTrussCeiling(state, ownerPath, room, rooms, input, removed);
+  return removed;
 };
 
 /** Authored tile ids (architecture and volume trim) are checked whether or not a box uses them. */
@@ -356,6 +367,7 @@ const sampleRoomPalette = (
 
 /** Room lowered and reconciled into the shared voxel grid, ready for occupancy and layout. */
 interface PreparedInteriorRoom {
+  readonly removed: ReadonlyMap<number, number>;
   readonly frame: FrameTransform;
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
@@ -387,6 +399,24 @@ const disambiguateRoomLights = (
   };
 };
 
+const recordSuspensions = (
+  state: EvalState,
+  prepared: PreparedInteriorRoom,
+  structure: ReturnType<typeof resolveStructuralOccupancy>,
+  lights: ReturnType<typeof solveInteriorLayout>['hangingLights'],
+) => {
+  const [w, , d] = state.size;
+  for (const position of lights) {
+    const [x, y, z] = position.map(Math.floor) as [number, number, number];
+    const ceiling = (structure.bounds.ceilY * d + z) * w + x;
+    const light = (y * d + z) * w + x;
+    const trussState = structure.ceilingSupports.has(packCellKey(x, z))
+      ? prepared.removed.get(ceiling)
+      : undefined;
+    state.nbtSuspensions.push({ light, ceiling, ...(trussState ? { trussState } : {}) });
+  }
+};
+
 const finalizeInteriorRoom = (
   state: EvalState,
   prepared: PreparedInteriorRoom,
@@ -409,6 +439,7 @@ const finalizeInteriorRoom = (
   });
   const shell = buildInteriorShell(roomInput, structure, collectCorbelCandidates(room));
   const solved = solveInteriorLayout(roomInput, structure, shell.boxes, ownerPath);
+  recordSuspensions(state, prepared, structure, solved.hangingLights);
   const ir: InteriorSubVoxelIR = {
     room_id,
     units_per_block: SUBVOXEL_UNITS_PER_BLOCK,
@@ -493,8 +524,16 @@ export const compileEvaluatedInteriors = (
     assertAuthoredTiles(state, ownerPath, ctx.roomInput);
     const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
     const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
-    reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
-    return { ownerPath, room, ctx, roomOpenings, volumes, frame };
+    const removed = reconcileRoomVoxels(
+      state,
+      ownerPath,
+      volumes,
+      roomOpenings,
+      room,
+      rooms,
+      ctx.roomInput,
+    );
+    return { ownerPath, room, ctx, roomOpenings, volumes, frame, removed };
   });
   const physics = gridOccupancyQuery(state);
   const roomCounts = new Map<string, number>();

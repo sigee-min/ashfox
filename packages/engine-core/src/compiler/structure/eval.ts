@@ -101,12 +101,13 @@ const validateUpperStairExits = (
 const attachGridExtras = (
   baseGrid: EvaluatedStructureResult['grid'],
   stairs: readonly StructureStairMeta[],
-  { intentionalBreaches: breaches, chimneyTops, catalog }: EvalState,
+  { intentionalBreaches: breaches, chimneyTops, catalog, nbtSuspensions }: EvalState,
   originY: number,
   root: StructureSourceUnit,
 ): EvaluatedStructureResult['grid'] => {
   return {
     ...baseGrid,
+    ...(nbtSuspensions.length ? { nbtSuspensions } : {}),
     ...(originY < 0 ? { originY } : {}),
     ...(catalog.building(root.traits.tags).policy?.stamp === 'tree'
       ? { auditProfile: 'tree' as const }

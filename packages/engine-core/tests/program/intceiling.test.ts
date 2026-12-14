@@ -1,3 +1,4 @@
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { frozenGeometry } from '../support/interior';
 import { testStructureCatalog } from '../support/look';
 import { compileShowcaseStructure } from '../support/showworld';
@@ -237,6 +238,27 @@ const verifyHangingLight = (
   );
 };
 
+const verifyIntegratedLights = (prod: ReturnType<typeof compileShowcaseStructure>['structure']) => {
+  const decoded = decodeStructureNbt(exportStructureNbt(prod));
+  const [w, , d] = prod.grid.size;
+  const cells = new Map(
+    decoded.blocks.map(({ pos: [x, y, z], state }) => [
+      (y * d + z) * w + x,
+      decoded.palette[state]!,
+    ]),
+  );
+  const fixtures = prod.grid.nbtSuspensions ?? [];
+  assert.equal(fixtures.length, prod.grid.interiors!.length);
+  for (const { light, ceiling, trussState } of fixtures) {
+    assert.equal(cells.get(light)?.Properties?.hanging, 'true');
+    assert.equal(ceiling, light + w * d);
+    if (trussState) {
+      assert.equal(prod.grid.voxels[ceiling], 0);
+      assert.equal(cells.get(ceiling)?.Name, 'minecraft:dark_oak_planks');
+    } else assert.ok(prod.grid.voxels[ceiling]! > 0);
+  }
+};
+
 const testShowcaseInvarianceAndHeadroomGate = (): void => {
   const root = path.resolve(__dirname, '../../../..');
   const structDir = path.join(root, 'docs/showcase/assets/structures');
@@ -254,6 +276,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
 
   for (const relFile of files) {
     const prod = compileShowcaseStructure(relFile).structure;
+    if (prod.grid.interiors?.length) verifyIntegratedLights(prod);
     for (const room of prod.grid.interiors ?? []) {
       roomCount += 1;
       verifyHangingLight(room);

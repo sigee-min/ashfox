@@ -20,6 +20,7 @@ import type { InteriorRoomOp } from '../../../project/structure/interiorDef';
 import { createLazyValue } from '../../../lazy';
 import { reflectState, turnState } from '../../../project/structure/block';
 import type {
+  NbtSuspension,
   EvaluatedStructureResult,
   StructureFloorMeta,
   StructureSocketMeta,
@@ -45,6 +46,7 @@ export interface EvalState extends RoomIndex {
   readonly voxels: Int32Array;
   readonly customTags: (string | null)[];
   readonly carvedAir: Uint8Array;
+  readonly nbtSuspensions: NbtSuspension[];
   readonly protectedAir: Uint8Array;
   readonly stateToIdx: Map<string, number>;
   readonly states: GridState[];
@@ -140,6 +142,7 @@ export const createEvalState = (
     voxels: new Int32Array(volume).fill(-1),
     customTags: new Array<string | null>(volume).fill(null),
     carvedAir: new Uint8Array(volume),
+    nbtSuspensions: [],
     protectedAir: new Uint8Array(volume),
     catalog,
     stateToIdx: new Map([['air', 0]]),

@@ -1,3 +1,5 @@
+import { ownedCopy, publishReadonly } from '../../src/readonlyBuffer';
+import { decodeStructureNbt, exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { compileFurnishedRoom } from '../support/camera';
 import { loadStdLibsCached } from '../support/stdlibs';
 import { readPaletteState as asState } from '../../src/project/structure/block';
@@ -171,6 +173,23 @@ structure gothic_drop_${String(drop).replace('.', '_')} {
     chains.map((b) => b.pos),
     Array.from({ length: Math.ceil(drop) - 1 }, (_, i) => [x, y + 1 + i, z]),
   );
+  // Remove the actual attachment from the integrated grid. Neither the light
+  // nor its chain may float, even though the room alone has a ceiling.
+  const voxels = ownedCopy(prod.grid.voxels);
+  const [w, , d] = prod.grid.size;
+  const [ox, , oz] = interior.input.bounds_from;
+  const top = interior.input.bounds_to[1];
+  const index = (top * d + oz + z) * w + ox + x;
+  assert.ok(voxels[index]! > 0);
+  voxels[index] = 0;
+  const decoded = decodeStructureNbt(
+    exportStructureNbt({ ...prod, grid: { ...prod.grid, voxels: publishReadonly(voxels) } }),
+  );
+  const column = decoded.blocks.filter(
+    ({ pos }) => pos[0] === ox + x && pos[2] === oz + z && pos[1] >= y && pos[1] <= top,
+  );
+  assert.equal(column.length, top - y + 1);
+  for (const cell of column) assert.equal(decoded.palette[cell.state]!.Name, 'minecraft:air');
   const ceilingY16 = interior.input.bounds_to[1] * 16;
   const colliders = interior.custom_mounts.find((m) => m.id === 'nave_light')!.colliders;
   assert.equal(Math.min(...colliders.map((c) => c.from[1])), ceilingY16 / 16 - drop);
