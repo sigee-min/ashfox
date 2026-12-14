@@ -128,6 +128,7 @@ export const convertPropAst = (
       ['organic_jitter', ast.organic_jitter],
       ['drop_b', mountOn === 'ceiling' ? (ast.at ? ast.drop : dropB) : undefined],
       ['query', ast.query],
+      ['scatter', ast.scatter],
       ['model', ast.model],
       ['against', ast.against],
       [

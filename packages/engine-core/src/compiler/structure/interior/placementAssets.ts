@@ -1,43 +1,90 @@
+import { MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
 import { pickAsset, type TagQuery } from '../../assets/tagQuery';
 import { qualifyCustomAssetKey, type StructureRoomMeta } from '../contract';
-import { voxelAt } from '../gridQuery';
 import { resolvePaletteEntry } from '../ops/jigsaw';
-import { describeBlockState, resolveGridState } from '../tiles/blocks';
+import { resolveGridState } from '../tiles/blocks';
 import { failEval, type EvalState } from '../weather/weathering';
 import type { InteriorPropSpec } from './contract';
 
-const chooseModel = (state: EvalState, owner: string, query: TagQuery, site: string) => {
-  const prefix = qualifyCustomAssetKey(owner, '');
-  const aliases = new Map<string, string>();
+// Only the declaring unit's imports and their public asset_ref exports are visible.
+const assetScope = (state: EvalState, owner: string) => {
+  const keys = new Map<string, string>();
+  for (const { alias, path } of state.units.get(owner)!.imports) {
+    const direct = qualifyCustomAssetKey(owner, alias);
+    if (state.catalog.profiles?.has(direct)) keys.set(alias, direct);
+    else {
+      const target = state.relative(owner, path);
+      for (const [name, source] of Object.entries(state.units.get(target)?.assetExports ?? {}))
+        keys.set(alias + '.' + name, qualifyCustomAssetKey(target, source));
+    }
+  }
+  return keys;
+};
+
+const chooseModel = (
+  state: EvalState,
+  owner: string,
+  query: TagQuery,
+  site: string,
+  surface: boolean,
+  keys: ReadonlyMap<string, string>,
+) => {
   const pool = [];
-  for (const [key, profile] of state.catalog.profiles ?? []) {
-    if (!key.startsWith(prefix)) continue;
-    const alias = key.slice(prefix.length);
-    state.usedImports.get(owner)?.add(alias);
-    if (!aliases.has(profile.id)) pool.push({ profile, weight: 1 });
-    if (alias < (aliases.get(profile.id) ?? alias) || !aliases.has(profile.id))
-      aliases.set(profile.id, alias);
+  const selected = new Map<string, string>();
+  for (const [ref, key] of keys) {
+    const profile = state.catalog.profiles?.get(key);
+    if (!profile) return failEval(owner, 'structure.missing-model', 'Missing model for ' + ref);
+    state.usedImports.get(owner)?.add(ref.split('.')[0]!);
+    if ((profile.mount === 'surface') !== surface) continue;
+    const previous = selected.get(profile.id);
+    if (!previous) pool.push({ profile, weight: 1 });
+    if (!previous || key < previous) selected.set(profile.id, key);
   }
   const picked = pickAsset(query, pool, state.seed, site, true);
   if (!picked.ok) return failEval(owner, picked.diagnostic.code, picked.diagnostic.message);
-  return aliases.get(picked.asset.id)!;
+  return selected.get(picked.asset.id)!;
 };
 
-export const bindPlacement = (
+export const bindPlacements = (
+  state: EvalState,
+  owner: string,
+  room: StructureRoomMeta,
+  specs: readonly InteriorPropSpec[],
+) => {
+  const keys = assetScope(state, owner);
+  if (specs.reduce((sum, s) => sum + (s.scatter?.count ?? 1), 0) > MAX_STRUCTURE_OPS)
+    return failEval(owner, 'source.budget', 'Too many placements in ' + room.name);
+  return specs.flatMap((input) =>
+    Array.from({ length: input.scatter?.count ?? 1 }, (_, index) => {
+      const spec = input.scatter ? { ...input, id: input.id + ':' + index } : input;
+      if (spec.model) state.usedImports.get(owner)?.add(spec.model.split('.')[0]!);
+      const key = spec.query
+        ? chooseModel(
+            state,
+            owner,
+            spec.query,
+            room.name + '.' + spec.id,
+            Boolean(spec.scatter),
+            keys,
+          )
+        : keys.get(spec.model ?? '');
+      return bindPlacement(state, owner, spec, key);
+    }),
+  );
+};
+
+const bindPlacement = (
   state: EvalState,
   ownerPath: string,
   spec: InteriorPropSpec,
-  room: StructureRoomMeta,
+  key: string | undefined,
 ): InteriorPropSpec => {
-  const model =
-    spec.model ??
-    (spec.query && chooseModel(state, ownerPath, spec.query, room.name + '.' + spec.id));
-  if (!model && !spec.asset_alias) return spec;
+  if (!spec.model && !spec.query && !spec.asset_alias) return spec;
   const entry = spec.asset_alias
     ? resolvePaletteEntry(state, spec.asset_alias, ownerPath)
     : undefined;
   const asset_alias =
-    entry?.assetAlias ?? qualifyCustomAssetKey(ownerPath, model ?? spec.asset_alias!);
+    key ?? entry?.assetAlias ?? qualifyCustomAssetKey(ownerPath, spec.asset_alias ?? spec.model!);
   const profile = state.catalog.profiles?.get(asset_alias);
   if (!profile && entry) return { ...spec, asset_alias };
   if (!profile)
@@ -46,7 +93,12 @@ export const bindPlacement = (
       'structure.missing-model',
       'Missing model ' + asset_alias + ' for ' + spec.id,
     );
-  if (model) state.usedImports.get(ownerPath)?.add(model);
+  if (profile.mount === 'surface' && !spec.scatter)
+    return failEval(
+      ownerPath,
+      'structure.unsupported-mount',
+      spec.id + ' requires a support surface',
+    );
   const { min, max } = profile.bounds;
   const size = [
     Math.max(1, Math.ceil(max[0] - min[0])),
@@ -54,10 +106,8 @@ export const bindPlacement = (
   ] as const;
   const mount_on =
     profile.mount === 'wall' || profile.mount === 'ceiling' ? profile.mount : spec.mount_on;
-  const material = entry
-    ? resolveGridState(state.catalog.blocks, entry.state).descriptor.material
-    : describeBlockState(
-        state.states[voxelAt(state, room.from[0] + 1, room.from[1], room.from[2] + 1)]!,
-      ).material;
+  const material =
+    profile.contact ??
+    (entry ? resolveGridState(state.catalog.blocks, entry.state).descriptor.material : 'stone');
   return { ...spec, asset_alias, profile, material, size, ...(mount_on ? { mount_on } : {}) };
 };

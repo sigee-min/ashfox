@@ -1,0 +1,89 @@
+import { STATION_HOOK } from './contract';
+import type { CompiledAnchor } from '../../../hooks/contract';
+import { facingToNormal, transformAnchor } from '../../../hooks/transform';
+import { scale3 } from '../../../math/vec3';
+import { CARDINAL_FACINGS } from '../../../project/structure/facings';
+import { northForwardInstanceYaw } from '../gridQuery';
+import {
+  SUBVOXEL_UNITS_PER_BLOCK as U,
+  type PlayableInteriorHook,
+  type InteriorRoomInput,
+} from './contract';
+import type { CustomPropMount } from './types';
+
+const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: string) => {
+  const id = [room, mount.id, socket.id].join(':');
+  const { schema, props, position, normal, rotation, space } = socket;
+  const light = schema === 'std.toggle_light';
+  const seat = schema === 'std.sit';
+  const anchor: CompiledAnchor = {
+    id,
+    schema,
+    position: scale3(position, 1 / U),
+    normal,
+    rotation,
+    space,
+    room,
+    parent: { kind: 'room', id: room },
+    props: light ? { ...props, light_id: id } : seat ? { ...props, prop_id: mount.id } : props,
+  };
+  return transformAnchor(anchor, {
+    postTransforms: [
+      {
+        kind: 'rotate',
+        degrees: [0, northForwardInstanceYaw(mount.facing, mount.rotation_y_deg), 0],
+      },
+      { kind: 'translate', offset: scale3(mount.at_16, 1 / U) },
+    ],
+  });
+};
+
+export const mountAnchors = (room: InteriorRoomInput, mounts: readonly CustomPropMount[]) => {
+  const profiles = new Map(room.props?.map((s) => [s.id, s.profile]));
+  return mounts.flatMap(
+    (mount) =>
+      profiles.get(mount.id)?.sockets.map((socket) => mountAnchor(socket, mount, room.room_id)) ??
+      [],
+  );
+};
+
+export const interactionForAnchor = ({
+  schema,
+  id,
+  position,
+  normal,
+  props,
+}: CompiledAnchor): PlayableInteriorHook[] => {
+  const facing =
+    CARDINAL_FACINGS.find((dir) => facingToNormal(dir).every((v, i) => v === normal[i])) ?? 'south';
+  switch (schema) {
+    case 'std.toggle_light':
+      return [
+        {
+          kind: 'toggle_light',
+          id,
+          position,
+          color: String(props.color),
+          default_on: Boolean(props.default_on),
+          light_id: id,
+        },
+      ];
+    case 'std.sit':
+      return [
+        {
+          kind: 'sit',
+          id,
+          position,
+          facing,
+          seat_height_16: Number(props.height_offset) * U,
+          prop_id: String(props.prop_id),
+        },
+      ];
+    case 'std.station':
+      return [
+        { kind: STATION_HOOK, id, position, facing, station_kind: String(props.station_kind) },
+      ];
+    default:
+      return [];
+  }
+};

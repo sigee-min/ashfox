@@ -31,7 +31,7 @@ import { resolveContactAoStrength } from './contactAo';
 import { resolveStructuralOccupancy } from './occupancy';
 import { indexRoomFixtures } from './roomFixtures';
 import { buildInteriorShell } from './shell';
-import { bindPlacement } from './placementAssets';
+import { bindPlacements } from './placementAssets';
 import { solveInteriorLayout } from './solver';
 import { emitPlayableInteriorMeta } from './metaHooks';
 
@@ -376,7 +376,7 @@ const finalizeInteriorRoom = (
   const { ownerPath, room, ctx, roomOpenings, volumes } = prepared;
   const glazed = resolveRoomGlazing(state, ctx.roomInput, roomOpenings);
   const roomInput = glazed.props?.length
-    ? { ...glazed, props: glazed.props.map((prop) => bindPlacement(state, ownerPath, prop, room)) }
+    ? { ...glazed, props: bindPlacements(state, ownerPath, room, glazed.props) }
     : glazed;
   const { room_id, style_dna } = roomInput;
   const structure = resolveStructuralOccupancy(roomInput, volumes.boxes, {
@@ -415,6 +415,7 @@ const finalizeInteriorRoom = (
       nbt_lowering: nbtLowering,
       playable_meta: playableMeta,
       custom_mounts: solved.custom_mounts,
+      ...(solved.anchors.length ? { anchors: solved.anchors } : {}),
     },
     occ,
   );

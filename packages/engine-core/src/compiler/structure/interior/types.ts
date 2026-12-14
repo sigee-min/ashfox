@@ -44,5 +44,6 @@ export interface CompiledInteriorRoom {
   readonly nbt_lowering: VanillaNbtLoweringIR;
   readonly playable_meta: PlayableInteriorMeta;
   readonly audit: InteriorAuditReport;
+  readonly anchors?: readonly import('../../../hooks/contract').CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
 }

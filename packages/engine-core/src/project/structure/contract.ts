@@ -325,6 +325,7 @@ export interface StructureSourceUnit<Ref extends StructureDesignRef = StructureD
   readonly kind: 'structure' | 'module';
   readonly id: string;
   readonly imports: readonly StructureImport[];
+  readonly assetExports?: Readonly<Record<string, string>>;
   readonly hookAliases?: readonly string[];
   readonly outputs: readonly RawDeclaredOutput[];
   readonly previews: readonly RawDeclaredPreview[];

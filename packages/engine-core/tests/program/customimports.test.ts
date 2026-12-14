@@ -124,10 +124,17 @@ const compile = (
   missing: Missing = 'none',
   height = 10,
   mounted?: string,
+  module?: string,
+  scatter = false,
 ) => {
   const embedded = mode !== 'direct';
   const local = target.startsWith('./');
   const packages = fixturePackages(mode, local, missing);
+  if (scatter) packages[0]!.manifest.modules.push({ subpath: './cup', path: 'cup.ashfox' });
+  if (module)
+    packages
+      .find((p) => p.name === 'buildings')!
+      .manifest.modules.push({ subpath: './decor', path: 'decor.ashfox' });
   const config = {
     format: 'ashfox-workspace',
     version: 1,
@@ -142,14 +149,32 @@ const compile = (
     {
       path: 'assets/models/prop.ashfox',
       source: mounted
-        ? prop(target).replace('settings {', 'traits { mount = wall; tags = [plaque]; } settings {')
+        ? prop(target).replace(
+            'settings {',
+            'traits { mount = wall; tags = [plaque]; contact = metal; } settings {',
+          )
         : prop(target),
     },
+    ...(scatter
+      ? [
+          {
+            path: 'assets/models/cup.ashfox',
+            source: prop(target)
+              .replace('model prop', 'model cup')
+              .replace('#557788', '#bb8855')
+              .replace(
+                'settings {',
+                'traits {mount = surface; tags = [cup]; contact = glass;} anchor wick : std.toggle_light { at = (1u,8u,0u); color = "#ffcc88"; default_on = false; } anchor brew : std.station { at = (0u,4u,0u); facing = north; station_kind = "tea"; } settings {',
+              ),
+          },
+        ]
+      : []),
     { path: 'assets/module/rigs/kit.ashfox', source: rig },
     {
       path: local ? 'assets/models/kit.ashfox' : 'assets/module/shared/kit.ashfox',
       source: kit(height),
     },
+    ...(module ? [{ path: 'assets/structures/decor.ashfox', source: module }] : []),
     ...(embedded ? [{ path: 'assets/structures/house.ashfox', source: mounted ?? house }] : []),
   ]);
 };
@@ -376,7 +401,7 @@ const floating = compile(
 assert.ok(!floating.ok);
 assert.match(floating.diagnostics[0]!.message, /plaque/);
 
-const place = (fields: string) =>
+const place = (fields: string, module?: string) =>
   compile(
     'embedded',
     'shared/fur',
@@ -384,7 +409,9 @@ const place = (fields: string) =>
     10,
     wallHost
       .replace('post = asset(prop, "minecraft:oak_planks");', '')
-      .replace('mount plaque { asset = post; }', 'place plaque { ' + fields + ' }'),
+      .replace('mount plaque { asset = post; }', 'place plaque { ' + fields + ' }')
+      .replace('../models/prop.ashfox', module ? './decor.ashfox' : '../models/prop.ashfox'),
+    module,
   );
 for (const fields of ['asset = prop;', 'query = { all = [plaque]; }; against = wall;']) {
   const result = place(fields);
@@ -403,3 +430,60 @@ for (const fields of [
 const noMatch = place('query = { all = [plaqe]; };');
 assert.ok(!noMatch.ok);
 assert.match(noMatch.diagnostics[0]!.message, /Closest tags: plaque/);
+
+assert.equal(plaque.collider?.material, 'metal');
+const decor = `ashfox 1 module decor {
+ import "../models/prop.ashfox" as inner;
+ export design Sign : asset_ref { source = inner; }
+}`;
+for (const selector of ['asset = prop.Sign;', 'query = { any = [plaque]; };']) {
+  const linked = place(selector, decor);
+  assert.ok(linked.ok, JSON.stringify(linked.ok ? [] : linked.diagnostics));
+  const compiled = linked.products.find((p) => p.kind === 'structure')!.structure;
+  assert.deepEqual(compiled.grid.interiors![0]!.custom_mounts, [
+    { ...plaque, asset_alias: 'assets/structures/decor.ashfox#inner' },
+  ]);
+}
+assert.equal(place('asset = prop.inner;', decor).ok, false);
+const scatter = (fields: string) =>
+  compile(
+    'embedded',
+    'shared/fur',
+    'none',
+    10,
+    wallHost
+      .replace('structure house {', 'structure house { import "../models/cup.ashfox" as cup;')
+      .replace(
+        'mount plaque { asset = post; }',
+        'mount plaque { asset = post; } scatter cups { query = { any = [cup,bottle]; }; ' +
+          fields +
+          ' }',
+      ),
+    undefined,
+    true,
+  );
+const stacked = scatter('on = plaque; count = 1;');
+assert.ok(stacked.ok, JSON.stringify(stacked.ok ? [] : stacked.diagnostics));
+const tower = stacked.products.find((p) => p.kind === 'structure')!.structure;
+const wick = tower.hooks!.anchors.find((a) => a.schema === 'std.toggle_light')!;
+assert.deepEqual(wick.position, [-0.0625, 2.125, -3.375]);
+assert.equal(wick.props.default_on, false);
+const glow = tower.playableMeta.lights.find((l) => l.id === wick.props.light_id)!;
+assert.deepEqual(glow.position, wick.position);
+assert.equal(glow.color, '#ffcc88');
+const station = tower.hooks!.anchors.find((a) => a.schema === 'std.station')!;
+assert.equal(station.props.station_kind, 'tea');
+assert.deepEqual(station.normal, [0, 0, 1]);
+const cup = tower.grid.interiors![0]!.custom_mounts[1]!;
+assert.deepEqual(cup.at_16, [72, 26, 18]);
+assert.equal(cup.facing, plaque.facing);
+assert.equal(cup.collider?.material, 'glass');
+assert.equal(cup.collider?.from[1], plaque.collider?.to[1]);
+for (const fields of [
+  'on = plaque; count = 0;',
+  'on = plaque; count = 97;',
+  'on = plaque; count = 2;',
+  'on = missing; count = 1;',
+  'count = 1;',
+])
+  assert.equal(scatter(fields).ok, false, fields);

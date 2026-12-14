@@ -34,7 +34,13 @@ import {
   parsePlatformOrSunken,
   parseStory,
 } from './interiorItems';
-import { readPropFields, PROP_KINDS, asNumVec3, parsePropFromParts } from './interiorProps';
+import {
+  parseScatter,
+  readPropFields,
+  PROP_KINDS,
+  asNumVec3,
+  parsePropFromParts,
+} from './interiorProps';
 const fields = {
   arch: blockSchema(
     'arch',
@@ -197,6 +203,9 @@ const parseSunShaft = (stmt: AshfoxNamedBlock, file: string): InteriorSunShaftAs
 
 const BLOCK_DISPATCH: Readonly<Record<string, (stmt: AshfoxNamedBlock, d: InteriorDraft) => void>> =
   {
+    scatter: (s, d) => {
+      d.props.push(parseScatter(s, d.file, d.seq));
+    },
     dna: (s, d) => {
       if (d.dna !== undefined) failAst(d.file, s.span, 'single dna', s.blockKind);
       d.dna = parseDnaBlock(s, d.file);

@@ -157,6 +157,7 @@ const checkStructureUnitHygiene = (
 ): void => {
   const imports = new Set(usedImports.get(filePath));
   for (const alias of previewCameraAliases(unit.previews)) imports.add(alias);
+  for (const alias of Object.values(unit.assetExports ?? {})) imports.add(alias);
   for (const alias of unit.hookAliases ?? []) imports.add(alias);
   if (unit.look?.preset.kind === 'design') imports.add(unit.look.preset.alias);
   const paletteKeys = usedPaletteKeys.get(filePath)!;

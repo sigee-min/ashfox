@@ -60,6 +60,7 @@ export {
   type WainscotStyle,
 };
 
+export const STATION_HOOK = 'station';
 export const SUBVOXEL_UNITS_PER_BLOCK = 16 as const;
 export const VANILLA_NBT_DATA_VERSION = 3955 as const;
 export const MIN_VANILLA_HEADROOM_BLOCKS = 2 as const;
@@ -133,7 +134,7 @@ export type InteriorPropKind =
 export interface PlayableCollider {
   readonly from: Vec3;
   readonly to: Vec3;
-  readonly material: 'stone' | 'wood' | 'metal' | 'glass' | 'foliage';
+  readonly material: NonNullable<import('../../assets/contract').AssetProfile['contact']>;
 }
 
 export interface InteriorPropSpec {
@@ -157,6 +158,7 @@ export interface InteriorPropSpec {
   readonly drop_b?: number;
   readonly asset_alias?: string;
   readonly model?: string;
+  readonly scatter?: InteriorPropAst['scatter'];
   readonly query?: InteriorPropAst['query'];
   readonly against?: 'wall';
 }
@@ -384,11 +386,11 @@ export type PlayableInteriorHook =
       light_id: string;
     }>
   | Readonly<{
-      kind: 'station';
+      kind: typeof STATION_HOOK;
       id: string;
       position: Vec3;
       facing: CardinalFacing;
-      station_kind: InteriorPropKind | InteriorStoryKind;
+      station_kind: string;
     }>
   | Readonly<{
       kind: 'audio_emitter';

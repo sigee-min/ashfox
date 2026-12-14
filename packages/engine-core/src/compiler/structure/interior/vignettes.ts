@@ -1,3 +1,4 @@
+import { STATION_HOOK } from './contract';
 import type { Vec3 } from '../../../model/identity';
 import type {
   InteriorStoryKind,
@@ -233,7 +234,7 @@ export const compileStoryVignette = (
   ];
   const hooks: PlayableInteriorHook[] = [
     {
-      kind: 'station',
+      kind: STATION_HOOK,
       id: `${spec.id}:station`,
       position: worldPos,
       facing: spec.facing,

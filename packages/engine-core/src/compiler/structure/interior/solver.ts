@@ -11,6 +11,8 @@ import { compileRoomSurfaceClutter } from './clutter';
 import { compileDrapery } from './drapery';
 import { WALL_BACKED_KINDS } from './facingEnv';
 import { type CompiledPropSurfacePose } from './props';
+import { interactionForAnchor, mountAnchors } from './instanceHooks';
+import { scatterOnSupports } from './scatter';
 import { compileInteriorProps } from './propBatch';
 import { withShellSolids, type StructuralOccupancy } from './occupancy';
 import { isLowMount } from './occupancyQuery';
@@ -38,6 +40,7 @@ interface SolvedRoomLayout {
   readonly boxes: readonly SubVoxelBoxIR[];
   readonly window_panes: readonly TranslucentWindowPane[];
   readonly circulation: CirculationSnapshot;
+  readonly anchors: readonly import('../../../hooks/contract').CompiledAnchor[];
   readonly custom_mounts: readonly CustomPropMount[];
   readonly hooks: readonly PlayableInteriorHook[];
   readonly placed_props: readonly ResolvedPropPlacement[];
@@ -98,7 +101,11 @@ const resolvePropSpecs = (
   resolvedSpecs: InteriorPropSpec[];
   placements: Omit<ResolvedPropPlacement, 'surface_y_16'>[];
 } => {
-  const ordered = orderPropsArchitecturally(room.props ?? [], room, structure);
+  const ordered = orderPropsArchitecturally(
+    room.props?.filter((s) => !s.scatter) ?? [],
+    room,
+    structure,
+  );
   const outcome = planPropPlacements(ordered, room, structure);
   if (outcome.kind === 'collision')
     return failEval(
@@ -205,7 +212,12 @@ export const solveInteriorLayout = (
     surface_y_16: compiledProps.surface_poses.get(p.id)?.surface_y_16 ?? 0,
   }));
   const boxes: SubVoxelBoxIR[] = [...compiledProps.boxes];
-  const hooks: PlayableInteriorHook[] = [...compiledProps.hooks];
+  const custom_mounts = scatterOnSupports(room, resolvedSpecs, compiledProps.custom_mounts, source);
+  const anchors = mountAnchors(room, custom_mounts);
+  const hooks: PlayableInteriorHook[] = [
+    ...compiledProps.hooks,
+    ...anchors.flatMap(interactionForAnchor),
+  ];
   const resolvedStories = compileStoriesAndClutter(
     room,
     resolvedSpecs,
@@ -229,7 +241,8 @@ export const solveInteriorLayout = (
   return {
     boxes: finalBoxes,
     window_panes,
-    custom_mounts: compiledProps.custom_mounts,
+    custom_mounts,
+    anchors,
     hooks,
     circulation,
     placed_props,

@@ -25,6 +25,7 @@ const assetTraits = {
   doc: 'Placement facts declared on a model or structure.',
   fields: {
     tags: { type: openTags, optional: true, default: [], doc: 'Open selection tags.' },
+    contact: { ...surface.fields.contact, doc: 'Contact material of the placed model.' },
     face: {
       type: { kind: 'bool' },
       optional: true,
@@ -155,7 +156,8 @@ export type TypedDesign = {
 }[keyof Registry];
 
 type TraitFields = Fields<typeof assetTraits.fields>;
-export type AssetTraits = Omit<TraitFields, 'face'> & Partial<Pick<TraitFields, 'face'>>;
+export type AssetTraits = Omit<TraitFields, 'face' | 'contact'> &
+  Partial<Pick<TraitFields, 'face' | 'contact'>>;
 const defaults = assetTraits.fields;
 export const DEFAULT_TRAITS: AssetTraits = Object.freeze({
   tags: defaults.tags.default,

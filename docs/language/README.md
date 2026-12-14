@@ -216,6 +216,7 @@ Placement facts declared on a model or structure.
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":128}` | true | `[]` | Open selection tags. |
+| `contact` | `{"kind":"enum","values":["foliage","glass","metal","stone","wood"]}` | true | — | Contact material of the placed model. |
 | `face` | `{"kind":"bool"}` | true | — | Require visible eyes on a model even for a non-creature profile. |
 | `mount` | `{"kind":"enum","values":["ground","wall","ceiling","surface","span"]}` | true | `"ground"` | Attachment constraint. |
 | `collision` | `{"kind":"enum","values":["solid","walkable","flat","overhang","none"]}` | true | `"solid"` | Placement collision class. |

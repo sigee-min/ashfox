@@ -1,3 +1,4 @@
+import { STATION_HOOK } from './contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { canonicalRotatePoint } from '../../../model/transform';
 import { northForwardInstanceYaw } from '../gridQuery';
@@ -181,7 +182,7 @@ const collectPropHooks = (
   }
   if (hasPropRole(spec.kind, 'station_hook')) {
     hooks.push({
-      kind: 'station',
+      kind: STATION_HOOK,
       id: `${spec.id}:station`,
       position: centerPos,
       facing: hookFacing,
@@ -238,7 +239,7 @@ const mountCollider = (spec: InteriorPropSpec, pivot: Vec3, rotation: number) =>
   return { from: corner(Math.min), to: corner(Math.max), material };
 };
 
-const buildCustomMounts = (
+export const buildCustomMounts = (
   spec: InteriorPropSpec,
   pivot16: Vec3,
   rotDeg: number,

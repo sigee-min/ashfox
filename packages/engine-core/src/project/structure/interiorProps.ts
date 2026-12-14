@@ -68,6 +68,10 @@ const parsePlace = (
   const query = attrs.query?.source;
   const placement = attrs.against ? { against: 'wall' as const } : {};
   if (!query) return { ...placement, model: asStr(file, span, attrs.asset, 'asset') };
+  return { query: readQuery(query, file), ...placement };
+};
+
+const readQuery = (query: NonNullable<AttrEntry['source']>, file: string): TagQuery => {
   if (query.kind !== 'map') return failAst(file, query.span, 'tag query', query.kind);
   const result = readDeclaration(
     { id: 'asset_query', since: 1, doc: 'Match imported assets.', fields: tagQueryFields },
@@ -77,7 +81,29 @@ const parsePlace = (
   const error = result.diagnostics[0];
   if (error)
     return failAst(file, error.span, 'tag query', error.actual ?? '', error.expected?.fields);
-  return { query: result.value as TagQuery, ...placement };
+  return result.value as TagQuery;
+};
+
+const scatterFields = blockSchema('scatter', [], ['query', 'on', 'count']);
+export const parseScatter = (
+  stmt: AshfoxNamedBlock,
+  file: string,
+  seq: { count: number },
+): InteriorPropAst => {
+  const { query, on, count } = attributes(stmt.block, file, scatterFields);
+  const { span } = stmt;
+  if (!query?.source || !count || !on)
+    return failAst(file, span, 'query, on and count', 'incomplete scatter');
+  return {
+    kind: 'place',
+    id: nextId(seq, 'scatter', stmt.name),
+    source: { file, span },
+    query: readQuery(query.source, file),
+    scatter: {
+      on: asStr(file, span, on, 'on'),
+      count: readBoundedInt(file, span, count, 'count', MAX_STRUCTURE_DIM),
+    },
+  };
 };
 
 const ANCHORS = new Set<string>([
