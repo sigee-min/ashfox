@@ -12,6 +12,10 @@ The first rendered H1 in each language supplies the plain-text title for the bro
 tab, navigation and search. Inline formatting stays visible in the article. If the
 first H1 is missing or has no text, the title is the source filename without `.md`.
 
+Search excerpts, page metadata and social previews share a description from the
+first eligible paragraph in each language. Link labels and inline code contribute
+their visible text, including punctuation in names such as `KHR_materials_unlit`.
+
 The site build runs `scripts/docs/build.js` to package the self-contained CLI and
 complete starter/project/client/game downloads, and runs `scripts/landing/build.js` to
 compile showcase sources and emit site-only specimen SVGs and Open Graph social cards at

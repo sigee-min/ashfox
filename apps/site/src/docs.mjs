@@ -5,22 +5,26 @@ import path from 'node:path';
 
 import { escapeHtml } from '@ashfox/internal-contracts';
 import { Marked } from 'marked';
-import headingEntities from './htmlEntities.json' with { type: 'json' };
+import htmlEntities from './htmlEntities.json' with { type: 'json' };
 import { DOMAINS } from './studio/state.js';
 
 // A relative destination cannot contain a scheme delimiter or entity before its path.
 const isSafeDestination = (href) => /^(?:https?:|mailto:|tel:|[^:/?#&]*(?:[/?#]|$))/i.test(href);
 
+const inlineLiterals = {
+  html({ text }) {
+    return text.startsWith('<!--') ? '' : escapeHtml(text);
+  },
+  text(token) {
+    return token.escaped ? escapeHtml(token.text) : false;
+  },
+};
+
 const documentationMarkdown = (relativePath, routes) =>
   new Marked({
     gfm: true,
     renderer: {
-      html({ text }) {
-        return text.startsWith('<!--') ? '' : escapeHtml(text);
-      },
-      text(token) {
-        return token.escaped ? escapeHtml(token.text) : false;
-      },
+      ...inlineLiterals,
       link(token) {
         if (!isSafeDestination(token.href)) return this.parser.parseInline(token.tokens);
         token.href = resolveDestination(token.href, relativePath, routes);
@@ -50,9 +54,9 @@ const c1Replacements = [
   0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
 ];
 
-const decodeHeadingEntity = (entity, reference) => {
+const decodeEntity = (entity, reference) => {
   if (!reference.startsWith('#')) {
-    const codepoints = headingEntities[entity];
+    const codepoints = htmlEntities[entity];
     return codepoints ? String.fromCodePoint(...codepoints) : entity;
   }
   const hexadecimal = /^#[xX]/.test(reference);
@@ -67,29 +71,38 @@ const decodeHeadingEntity = (entity, reference) => {
 // data but are not decoded here.
 // Strip actual markup first, then decode the renderer's escapes and numeric references
 // exactly once so literal inline code remains text, even when it looks like HTML.
-const headingText = (html) =>
+const renderedText = (html) =>
   html
     .replace(/<[^>]*>/g, '')
-    .replace(/&([A-Za-z][A-Za-z0-9]*|#(?:[xX][\da-fA-F]+|\d+));/g, decodeHeadingEntity)
+    .replace(/&([A-Za-z][A-Za-z0-9]*|#(?:[xX][\da-fA-F]+|\d+));/g, decodeEntity)
     .trim();
 
-const descriptionFromMarkdown = (markdown) => {
-  const paragraphs = markdown
-    .replace(/```[\s\S]*?```/g, '')
-    .split(/\n\s*\n/)
-    .map((value) => value.replace(/\s+/g, ' ').trim())
-    .filter(
-      (value) =>
-        value.length > 30 &&
-        !value.startsWith('#') &&
-        !value.startsWith('- ') &&
-        !value.startsWith('|'),
-    );
-  return (
-    paragraphs[0] ?? 'ashfox guides for creating, reviewing, saving, and exporting low-poly assets.'
-  )
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_`]/g, '');
+// Render link labels and image alternatives without their destinations in plain-text previews.
+function renderLabel({ tokens }) {
+  return this.parser.parseInline(tokens);
+}
+
+const previewMarkdown = new Marked({
+  renderer: {
+    ...inlineLiterals,
+    link: renderLabel,
+    image(token) {
+      return isSafeDestination(token.href) ? renderLabel.call(this, token) : escapeHtml(token.text);
+    },
+    br: () => ' ',
+  },
+});
+
+const descriptionFromParagraph = (tokens) => {
+  for (const token of tokens) {
+    if (token.type !== 'paragraph') continue;
+    const source = token.raw.replace(/\s+/g, ' ').trim();
+    if (source.length <= 30 || source.startsWith('#') || source.startsWith('|')) continue;
+    const html = previewMarkdown.Parser.parseInline(token.tokens, previewMarkdown.defaults);
+    const text = renderedText(html).replace(/[ \t\r\n]+/g, ' ');
+    if (text) return text;
+  }
+  return 'ashfox guides for creating, reviewing, saving, and exporting low-poly assets.';
 };
 
 const resolveDestination = (href, relativePath, routes) => {
@@ -135,12 +148,12 @@ const addHeadingIds = (html, originalHtml) => {
   const toc = [];
   const content = html.replace(/<h([1-4])>([\s\S]*?)<\/h\1>/g, (_match, levelValue, inner) => {
     const level = Number(levelValue);
-    const text = headingText(inner);
+    const text = renderedText(inner);
     if (level === 1) title ??= text;
     const source = original?.[heading++];
     if (original && (!source || source[1] !== levelValue))
       throw new Error('Translation heading structure differs from English');
-    const base = slugify(source ? headingText(source[2]) : text);
+    const base = slugify(source ? renderedText(source[2]) : text);
     const id = allocateHeadingId(base, usedIds, nextSuffix);
     if (level >= 2) toc.push({ id, level, text });
     return `<h${level} id="${id}">${inner}</h${level}>`;
@@ -233,8 +246,10 @@ const loadDocumentationPage = async (
       return codeBlocks[Number(index)];
     });
   }
+  const tokens = parser.lexer(markdown);
+  const description = descriptionFromParagraph(tokens);
   const rendered = addHeadingIds(
-    parser.parse(markdown),
+    parser.parser(tokens),
     isTranslatedLocale ? parser.parse(original) : null,
   );
   return {
@@ -247,7 +262,7 @@ const loadDocumentationPage = async (
     section: page.section,
     sectionLabel: locale.sections[page.section] ?? page.sectionLabel,
     title: rendered.title || path.basename(page.source, '.md'),
-    description: descriptionFromMarkdown(markdown),
+    description,
     html: rendered.html,
     toc: rendered.toc,
   };

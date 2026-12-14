@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setImmediate as afterEvents } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { escapeHtml } from '@ashfox/internal-contracts';
 import { loadDocumentation } from '../src/docs.mjs';
 import { localeRegistry } from '../src/locales.mjs';
 
@@ -86,9 +87,46 @@ try {
     );
     await writeFile(path.join(fixture, 'README.md'), readme);
   }
+  // The source paragraph threshold is evaluated before link labels and emphasis are rendered.
+  const summary = [
+    '# Heading',
+    '<!-- This maintenance comment is not part of the visible article. -->',
+    '123456789012345678901234567890',
+    '- A list item that is long enough to exceed the paragraph threshold',
+    '| A long table column that should not supply the description |',
+    '```md\nThis code block is long enough to exceed the paragraph threshold.\n```',
+    'Read **[_the guide_][guide]** for `a_b*c`, raw_name, \\*star\\*,  \n' +
+      'and ``` a `` b ```, ![a diagram][guide], ![*plain*](data:), &amp; and `<x>&amp;`.',
+    '[guide]: architecture/syntax.md',
+  ];
+  const source = summary.join('\n\n');
+  await writeFile(path.join(fixture, 'README.md'), source);
+  await writeFile(path.join(translated, 'README.md'), source.replace('Read **', '참고 **'));
+  await writeFile(
+    path.join(translated, 'revisions.json'),
+    JSON.stringify({
+      ...revisions,
+      'README.md': createHash('sha256').update(source).digest('hex'),
+    }),
+  );
+  for (const [locale, verb] of [
+    [undefined, 'Read'],
+    [ko, '참고'],
+  ]) {
+    const [document] = await loadDocumentation(fixture, locale);
+    assert.equal(
+      document.description,
+      verb +
+        ' the guide for a_b*c, raw_name, *star*, and a `` b, a diagram, *plain*, & and <x>&amp;.',
+    );
+  }
   await writeFile(path.join(fixture, 'README.md'), '#\n\n# Later heading');
   const [emptyHeading] = await loadDocumentation(fixture);
   assert.equal(emptyHeading.title, 'README');
+  assert.equal(
+    emptyHeading.description,
+    'ashfox guides for creating, reviewing, saving, and exporting low-poly assets.',
+  );
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
@@ -258,6 +296,34 @@ const searchFixture = (lang) => {
     clickOpen: () => nodes.open.dispatchEvent(new Event('click')),
   };
 };
+
+for (const [lang, prefix] of [
+  ['en', ''],
+  ['ko', '/ko'],
+]) {
+  const route = `${prefix}/docs/guides/vfx/`;
+  const html = await readFile(path.join(siteRoot, 'dist', route, 'index.html'), 'utf8');
+  const indexPath = html.match(/data-docs-search-url="([^"]+)"/)[1];
+  const index = JSON.parse(await readFile(path.join(siteRoot, 'dist', indexPath), 'utf8'));
+  const description = index.find((doc) => doc.route === route).description;
+  assert.ok(description.includes('KHR_materials_unlit'));
+  const article = JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/)[1]);
+  assert.equal(article.description, description);
+  for (const field of [
+    'name="description"',
+    'property="og:description"',
+    'name="twitter:description"',
+  ]) {
+    assert.ok(html.includes(`<meta ${field} content="${escapeHtml(description)}">`));
+  }
+  const ui = searchFixture(lang);
+  ui.clickOpen();
+  ui.input.value = 'KHR_materials_unlit';
+  ui.requests[0].resolve(Response.json(index));
+  await afterEvents();
+  const result = ui.results.children.find((child) => child.href === route);
+  assert.ok(result?.textContent.includes('KHR_materials_unlit'), route);
+}
 
 const entry = {
   title: 'Sound',
