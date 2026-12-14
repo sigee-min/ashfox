@@ -13,7 +13,7 @@ import type { AshfoxExpr } from '../../project/program/syntax/blockAst';
 import { ashfoxScalarExprValue } from '../../project/program/syntax/blockLowering';
 import { parseAshfoxProgram } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
-import { CAMERA_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+
 import { deepFreeze } from '../../immutable';
 import { presetDesignName } from '../presetDesignName';
 
@@ -102,8 +102,7 @@ export interface CameraResolver {
   ) => ResolvedCamera;
 }
 
-export const createCameraResolver = (source: string | undefined): CameraResolver => {
-  const file = virtualLibraryLogicalPath(CAMERA_STD_MODULE);
+export const createCameraResolver = (source: string | undefined, file: string): CameraResolver => {
   if (source === undefined) failDecl(file, 'Missing implicit camera module');
   const parsed = parseAshfoxProgram(source, file);
   const top = parsed.file?.top;

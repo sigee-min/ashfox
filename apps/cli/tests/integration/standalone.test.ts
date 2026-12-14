@@ -7,12 +7,14 @@ import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
 import { readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
 import {
-  implicitStdModules,
+  STD_INDEX,
   virtualLibraryLogicalPath,
 } from '../../../../packages/engine-core/src/project/stdlib/resolve';
 
 const root = path.resolve(__dirname, '../../../..');
-const implicitPaths = implicitStdModules('model').map(virtualLibraryLogicalPath);
+const implicitPaths = [STD_INDEX, 'std/core/camera/presets', 'std/core/look/presets'].map(
+  virtualLibraryLogicalPath,
+);
 const implicitSources = Object.fromEntries(
   implicitPaths.map((file) => [
     file,
@@ -71,8 +73,8 @@ const verifyDiamondSnapshots = (directory: string): void => {
   };
   try {
     const before = readSnapshot(entry);
-    // Canonical configuration and source bytes including implicit camera and look presets.
-    assert.equal(before.hash, 'af786180391ce4f2ebbdb74095d96eea1073621e89dc55364d520396aedcfea0');
+    // Canonical configuration and source bytes including the standard index and camera and look presets.
+    assert.equal(before.hash, 'deddd662a7c48b9d1b84d5c08f1f2e459c393663fee40f1242faae93d867c35f');
     assert.deepEqual(
       before.files,
       expectedInspected.map((file) => ({

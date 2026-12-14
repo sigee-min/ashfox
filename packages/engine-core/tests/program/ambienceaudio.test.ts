@@ -1,3 +1,4 @@
+import { ambienceSpec, INDEX_SOURCE, STD_INDEX } from '../support/defaults';
 import { collectSettlementBeds } from '../../src/compiler/world/village/ambientBeds';
 import { indexEnclosures } from '../../src/compiler/world/village/ambientEnclosures';
 import { AMBIENT_STAGE_BITS } from '../../../../packages/library/sdk/spec/ambient';
@@ -30,12 +31,7 @@ import {
   compileAmbienceSoundAssets,
 } from '../../src/compiler/world/ambienceAssets';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
-import {
-  WORLD_AMBIENCE_STD_MODULE,
-  WORLD_IMPLICIT_STD_MODULES,
-  extractSourceImports,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { SourceInputError } from '../../src/project/source/failure';
 import { parseWorldSource, worldSourceImports } from '../../src/project/world';
 import { STD_LOOK_LIBRARY } from '../support/look';
@@ -56,17 +52,15 @@ const assertNear = (actual: number, expected: number, tol: number, label: string
 
 // std/core/ambience/presets resolves all 22 seed presets + all 5 attach rule groups.
 const testAmbienceModuleAndSounds = (): void => {
-  assert.ok(WORLD_IMPLICIT_STD_MODULES.includes(WORLD_AMBIENCE_STD_MODULE));
+  assert.ok(extractSourceImports(INDEX_SOURCE).includes(ambienceSpec));
   const probe = 'ashfox 1\nworld p { terrain { size = 64u; chunk_size = 64u; seed = 1; } }';
-  assert.ok(extractSourceImports(probe).includes(WORLD_AMBIENCE_STD_MODULE));
+  assert.ok(extractSourceImports(probe).includes(STD_INDEX));
   assert.ok(
-    worldSourceImports(parseWorldSource(probe, 'p.ashfox')).some(
-      (i) => i.path === WORLD_AMBIENCE_STD_MODULE,
-    ),
+    worldSourceImports(parseWorldSource(probe, 'p.ashfox')).some((i) => i.path === STD_INDEX),
   );
 
   const { ambience, modulePath } = resolveWorldAmbience('p.ashfox', readStd);
-  assert.equal(modulePath, virtualLibraryLogicalPath(WORLD_AMBIENCE_STD_MODULE));
+  assert.equal(modulePath, virtualLibraryLogicalPath(ambienceSpec));
   assert.equal(Object.keys(ambience.presets).length, 22);
   for (const id of AMBIENCE_PRESET_IDS) {
     const preset = ambience.presets[id];
@@ -218,7 +212,7 @@ testMixerVectorsAndTiers();
 for (const regime of ['medieval_town', 'modern_urban'] as const) {
   const { ambience } = resolveWorldAmbience('beds.ashfox', (path) => {
     const src = readStd(path);
-    if (path !== virtualLibraryLogicalPath(WORLD_AMBIENCE_STD_MODULE)) return src;
+    if (path !== virtualLibraryLogicalPath(ambienceSpec)) return src;
     return src
       ?.replace(
         'area_plaza: string = "plaza_crowd:day,dusk"',

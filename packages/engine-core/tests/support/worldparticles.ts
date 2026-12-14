@@ -1,3 +1,4 @@
+import { ambientSpec, INDEX_SOURCE, INDEX_PATH } from './defaults';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
@@ -8,19 +9,16 @@ import {
 import type { WorldAmbientEmitter } from '../../../../packages/library/sdk/spec/worldManifest';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { pickWorldAmbientPresets } from '../../src/compiler/world/village/life';
-import {
-  WORLD_AMBIENT_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 export const REPO_ROOT = path.resolve(__dirname, '../../../..');
-export const STD_AMBIENT_PATH = virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE);
+export const STD_AMBIENT_PATH = virtualLibraryLogicalPath(ambientSpec);
 export const STD_AMBIENT_SOURCE = fs.readFileSync(
   path.join(REPO_ROOT, 'packages', STD_AMBIENT_PATH),
   'utf8',
 );
 const STD_AMBIENT = resolveWorldAmbient('worldparticles.ashfox', (p) =>
-  p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
+  p === INDEX_PATH ? INDEX_SOURCE : p === STD_AMBIENT_PATH ? STD_AMBIENT_SOURCE : undefined,
 ).ambient;
 
 export const ALL_STD_PRESETS: WorldAmbientPresetMap = pickWorldAmbientPresets(

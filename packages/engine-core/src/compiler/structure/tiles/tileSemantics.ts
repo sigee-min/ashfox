@@ -1,11 +1,8 @@
 import type { Vec3 } from '../../../model/identity';
 import { DEFAULT_ASHFOX_SETTINGS } from '../../../settings';
 import { SRGB_BYTE_TO_LINEAR, linearChannelToSrgb } from '../../../textures/colorSpace';
-import {
-  STRUCTURE_TILE_IDS,
-  cachedProceduralStructureTile,
-  isSeedInvariantStructureTile,
-} from '../../../textures/procedural/structure';
+import type { SurfaceCatalog } from '../../surface/surfaceLookup';
+import { cachedStructureTile, tileIdentity } from '../mesh/tile';
 import type { PlayableCollider } from '../contract';
 import { TREE_LEAF_BLOCKS } from './treeBlocks';
 
@@ -150,11 +147,9 @@ const SEMANTICS = new Map<string, TileSemantics>(
 );
 
 /** Every structure tile id with both semantics and a 128px procedural synthesizer. */
-export const knownTileIds = (): readonly string[] =>
-  [...SEMANTICS.keys()].filter((id) => STRUCTURE_TILE_IDS.has(id));
+export const knownTileIds = (): readonly string[] => [...SEMANTICS.keys()];
 
-export const isKnownTile = (tileId: string): boolean =>
-  SEMANTICS.has(tileId) && STRUCTURE_TILE_IDS.has(tileId);
+export const isKnownTile = (tileId: string): boolean => SEMANTICS.has(tileId);
 
 /** The single authority for tile semantics; unknown tiles are a compiler invariant violation. */
 export const tileSemantics = (tileId: string): TileSemantics => {
@@ -171,21 +166,16 @@ const ALBEDO_CACHE = new Map<string, Vec3 | null>();
  * The one per-tile albedo: the 128px procedural tile averaged over its covered texels in
  * linear RGB the way GPU minification does, returned as sRGB [0..1]. Null when no opaque texel.
  */
-export const tileMeanSrgb = (tileId: string, seed: number): Vec3 | null => {
+export const tileMeanSrgb = (tileId: string, catalog: SurfaceCatalog): Vec3 | null => {
   tileSemantics(tileId);
-  const effSeed = isSeedInvariantStructureTile(tileId) ? 0 : seed;
-  const key = `${tileId}|${effSeed}`;
+  const key = tileIdentity(catalog, tileId);
   const cached = ALBEDO_CACHE.get(key);
   if (cached !== undefined) {
     ALBEDO_CACHE.delete(key);
     ALBEDO_CACHE.set(key, cached);
     return cached;
   }
-  const surf = cachedProceduralStructureTile(
-    tileId,
-    DEFAULT_ASHFOX_SETTINGS.blocks.tilePx,
-    effSeed,
-  );
+  const surf = cachedStructureTile(catalog, tileId, DEFAULT_ASHFOX_SETTINGS.blocks.tilePx);
   const bytes = surf.rgba;
   let [lr, lg, lb, w] = [0, 0, 0, 0];
   for (let i = 0; i < surf.size * surf.size * 4; i += 4) {

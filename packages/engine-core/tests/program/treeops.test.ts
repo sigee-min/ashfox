@@ -1,3 +1,5 @@
+import { leafPixels } from '../support/recipes';
+import { testSurfaces as std } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -11,17 +13,13 @@ import {
   type StructureSourceUnit,
 } from '../../src/index';
 import { compileDirectoryWorkspace } from '../support/camera';
-import { rasterizeLeafSpeciesTile } from '../../src/textures/procedural/leafBlockAtlas';
+
 import { testStructureSource } from '../support/structuresource';
-
 const validator = require('gltf-validator');
-
 const relPosix = (_owner: string, spec: string): string => spec;
 const FILE = 'trees/oak_test.ashfox';
-
 const BOTH = 'bark = "minecraft:oak_log"; leaves = "minecraft:oak_leaves";';
 const BARK = 'bark = "minecraft:oak_log";';
-
 const treeSource = (
   body: string,
   header = 'role = tree; origin_y = -2;',
@@ -38,7 +36,6 @@ structure oak_test {
   palette { ${palette} }
   ${body}
 }`;
-
 const TRUNK =
   'limb { from = (7b, -2b, 7b); to = (7b, trunk_h, 7b); radius = 1; end_radius = 0; block = bark; }';
 const BOUGH =
@@ -46,13 +43,10 @@ const BOUGH =
 const CROWN =
   'canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }';
 const TREE_SRC = treeSource(`${TRUNK}\n  ${BOUGH}\n  ${CROWN}`);
-
 const unitsOf = (src: string, file = FILE): Map<string, StructureSourceUnit> =>
   new Map([[file, parseStructureSource(src, file)]]);
-
 const compile = (src: string): StructureProduct =>
-  compileStructureUnits(FILE, unitsOf(src), {}, relPosix);
-
+  compileStructureUnits(std, FILE, unitsOf(src), {}, relPosix);
 const voxelDigest = (p: StructureProduct): string => {
   assert.ok(p.grid.voxels instanceof Int32Array);
   return createHash('sha256')
@@ -60,15 +54,12 @@ const voxelDigest = (p: StructureProduct): string => {
     .update(p.grid.states.join('|'))
     .digest('hex');
 };
-
 const stateAt = (p: StructureProduct, x: number, y: number, z: number): string => {
   const [w, , d] = p.grid.size;
   const v = p.grid.voxels[(y * d + z) * w + x]!;
   return v > 0 ? p.grid.states[v]! : 'minecraft:air';
 };
-
 const gateOf = (p: StructureProduct, id: string) => p.audit.hardGates.find((g) => g.id === id)!;
-
 // 1. role = tree + origin_y + limb + canopy compile, pass the tree profile, deterministically.
 const product = compile(TREE_SRC);
 assert.equal(product.audit.profile, 'tree');
@@ -80,7 +71,6 @@ for (const id of ['max_blank_exterior_wall', 'weatherproof_enclosure', 'roof_wat
   assert.equal(gateOf(product, id), undefined, `tree profile skips building gate ${id}`);
 }
 assert.equal(voxelDigest(compile(TREE_SRC)), voxelDigest(product), 'double compile is identical');
-
 // 2. limb: symmetric integer trunk cross-section around its axis, tapering toward `to`.
 const trunkOnly = compile(treeSource(TRUNK, 'origin_y = -2;', BARK));
 assert.equal(trunkOnly.audit.profile, 'structure', 'non-tree roles keep the building profile');
@@ -99,7 +89,6 @@ for (let y = 0; y < 12; y += 1) {
 assert.notEqual(stateAt(trunkOnly, 8, 0, 7), 'minecraft:air', 'radius 1 at the base');
 assert.equal(stateAt(trunkOnly, 8, 10, 7), 'minecraft:air', 'tapers to radius 0 at the top');
 assert.notEqual(stateAt(trunkOnly, 7, 10, 7), 'minecraft:air');
-
 // 3. canopy never overwrites bark: a canopy engulfing the trunk keeps every bark voxel.
 const engulfed = compile(
   treeSource(
@@ -111,7 +100,6 @@ const barkCount = (p: StructureProduct): number =>
     .length;
 assert.equal(barkCount(engulfed), barkCount(trunkOnly), 'canopy only fills air');
 assert.equal(stateAt(engulfed, 7, 5, 7), 'minecraft:oak_log[axis=y]');
-
 // 4. droop curtains hang below the crown rim; hollow carves interior negative space.
 const weeping = compile(
   treeSource(
@@ -140,20 +128,20 @@ const hollow = compile(
 const leafCount = (p: StructureProduct): number =>
   [...p.grid.voxels].filter((v) => v > 0 && p.grid.states[v]!.endsWith('_leaves')).length;
 assert.ok(leafCount(hollow) < leafCount(solid), 'hollow pockets remove interior leaves');
-
 // 5. designs: every own variant compiles into a distinct deterministic grid.
-const variants = compileStructureDesignVariants(FILE, unitsOf(TREE_SRC), {}, relPosix);
+const variants = compileStructureDesignVariants(std, FILE, unitsOf(TREE_SRC), {}, relPosix);
 assert.deepEqual([...variants.keys()], ['young', 'mature']);
 const young = variants.get('young')!;
 const mature = variants.get('mature')!;
 assert.ok(young.audit.passed && mature.audit.passed);
 assert.notEqual(voxelDigest(young), voxelDigest(mature));
 assert.ok(leafCount(mature) > leafCount(young), 'derived crown_y and crown_r follow the design');
-const again = compileStructureDesignVariants(FILE, unitsOf(TREE_SRC), {}, relPosix);
+const again = compileStructureDesignVariants(std, FILE, unitsOf(TREE_SRC), {}, relPosix);
 assert.equal(voxelDigest(again.get('mature')!), voxelDigest(mature));
 assert.throws(
   () =>
     compileStructureDesignVariants(
+      std,
       FILE,
       unitsOf(TREE_SRC.replace('crown_r: int = 3;', 'crown_q: int = 3;')),
       {},
@@ -317,8 +305,8 @@ const importedUnits = new Map([
   [FILE, parseStructureSource(importedSrc, FILE)],
   [RULES, parseStructureSource(rulesSrc, RULES)],
 ]);
-const importedBase = compileStructureUnits(FILE, importedUnits, {}, relPosix);
-const importedVariants = compileStructureDesignVariants(FILE, importedUnits, {}, relPosix);
+const importedBase = compileStructureUnits(std, FILE, importedUnits, {}, relPosix);
+const importedVariants = compileStructureDesignVariants(std, FILE, importedUnits, {}, relPosix);
 assert.deepEqual([...importedVariants.keys()], ['young', 'same']);
 assert.equal(
   voxelDigest(importedVariants.get('same')!),
@@ -472,7 +460,7 @@ const main = async (): Promise<void> => {
     bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength),
   );
   assert.ok(png);
-  const leafTile = rasterizeLeafSpeciesTile('oak');
+  const leafTile = leafPixels('oak');
   const leafColors = new Set<string>();
   for (let i = 0; i < leafTile.length; i += 4) {
     if (leafTile[i + 3] === 255)

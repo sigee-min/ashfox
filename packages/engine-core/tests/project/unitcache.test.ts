@@ -1,10 +1,7 @@
+import { STD_INDEX } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { inspectNativeSource, type NativeSourceMetadata } from '../../src/project/directory/source';
-import {
-  CAMERA_STD_MODULE,
-  WORLD_LOOK_STD_MODULE,
-  WORLD_IMPLICIT_STD_MODULES,
-} from '../../src/project/stdlib/resolve';
+
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { inspectCachedSource } from '../../src/compiler/directory/layout';
@@ -219,7 +216,7 @@ const checkEffectSources = () => {
 
 const checkInspection = () => {
   const inspect = inspector(createDirectoryWorkspaceCache());
-  const presets = [CAMERA_STD_MODULE, WORLD_LOOK_STD_MODULE];
+  const presets = [STD_INDEX];
   const model = inspect(
     'ashfox 1\nmodel wall { variant ivy {} variant moss {} }',
     'wall.ashfox',
@@ -248,7 +245,7 @@ world isle {
     'isle.ashfox',
     'world',
   );
-  assert.deepEqual(world.imports, WORLD_IMPLICIT_STD_MODULES);
+  assert.deepEqual(world.imports, [STD_INDEX]);
   inspect(
     `ashfox 1
 sprite grass {

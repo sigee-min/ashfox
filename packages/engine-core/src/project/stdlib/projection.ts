@@ -250,8 +250,9 @@ export const projectModuleDescription = (
 export const projectSourceImports = (
   tokens: readonly ProgramToken[],
   implicitImports: (kind: string) => readonly string[],
-): readonly string[] => {
+) => {
   const header = parseModuleHeader(tokens);
+  let hasDeclarations = false;
   const imports: string[] = [];
   let idx = header.bodyStart;
   while (idx < header.bodyEnd) {
@@ -259,12 +260,16 @@ export const projectSourceImports = (
     if (tok.value === 'import' && tokens[idx + 1]?.kind === 'string') {
       imports.push(tokens[idx + 1]!.value);
       idx = readStmtEnd(tokens, idx, header.bodyEnd) + 1;
-    } else if (isSymbol(tok, '{')) {
-      idx = matchBrace(tokens, idx) + 1;
     } else {
-      idx += 1;
+      hasDeclarations = true;
+      idx = isSymbol(tok, '{') ? matchBrace(tokens, idx) + 1 : idx + 1;
     }
   }
   imports.push(...implicitImports(header.unitKind));
-  return Object.freeze(imports);
+  return {
+    kind: header.unitKind,
+    // Header and import probes need camera defaults only. A buildable structure has operations.
+    needsStructureSurfaces: header.unitKind === 'structure' && hasDeclarations,
+    imports: Object.freeze(imports),
+  };
 };

@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import {
@@ -74,6 +75,7 @@ structure vol_floor_host {
   ${placed}
 }`;
   const product = compileStructureUnits(
+    testSurfaces,
     FILE,
     new Map([[FILE, parseStructureSource(src, FILE)]]),
     {},

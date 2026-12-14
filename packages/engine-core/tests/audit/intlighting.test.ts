@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 import {
@@ -101,6 +102,7 @@ const compileRoom = (
     set { at = (3b, ${origin + 2}b, 3b); block = prop; facing = east; }
   }`;
   return compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     { [`${file}#${alias}`]: model },
@@ -230,6 +232,7 @@ const testInteriorAndBlockLights = (): void => {
     set { at = (4b, 2b, 4b); block = torch; }
   }`;
   const product = compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},

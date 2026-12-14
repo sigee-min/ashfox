@@ -1,4 +1,7 @@
 import { selectCustomEntry } from '../../src/compiler/directory/structureCustom';
+
+import { testSurfaces } from '../support/look';
+import { loadStdLibsCached } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { sealModelWorkspace } from '../../src/compiler/directory/modelWorkspace';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
@@ -178,6 +181,7 @@ assert.ok(model);
 const rules = 'ashfox 1 module rules { export design Tree { material: string = "post"; } }';
 const compilePost = (source: string) =>
   compileStructureUnits(
+    testSurfaces,
     'house.ashfox',
     new Map([
       ['house.ashfox', parseStructureSource(source, 'house.ashfox')],
@@ -243,3 +247,86 @@ for (const count of [64, 128]) {
   const reordered = selectCustomEntry(packages, paths[0]!, 'prop', paths.slice(0, 4).reverse());
   assert.deepEqual(reordered.packages[0]!.manifest.modules, modules.slice(1, 4));
 }
+
+const entry = 'assets/structures/lodge.ashfox';
+const lodge = `ashfox 1 structure lodge {
+  import "std/asset/notice_board" as board;
+  size = (15b, 8b, 15b);
+  palette { oak = "minecraft:oak_planks"; sign = asset(board, "minecraft:lantern[hanging=true]"); }
+  floor ground { y = 0b; height = 6b;
+    room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
+      interior {
+        dna { arch = rustic; organic = 0; }
+        architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
+        chandelier hanging { on = center; asset = sign; drop = 1; }
+      }
+    }
+  }
+}`;
+const config = buildStandaloneWorkspace({
+  entries: [{ name: 'lodge', path: entry }],
+  filePaths: [entry],
+});
+const interior = compileDirectoryWorkspace(
+  config.configJson,
+  [{ path: entry, source: lodge }],
+  loadStdLibsCached(),
+);
+assert.ok(interior.ok, interior.ok ? '' : JSON.stringify(interior.diagnostics));
+assert.equal(interior.products.length, 1);
+const mounted = interior.products[0]!;
+assert.ok(mounted.kind === 'structure');
+assert.ok(mounted.structure.customModels[entry + '#board']);
+assert.ok(mounted.structure.bakedMesh.instances.some((i) => i.assetKey === entry + '#board'));
+assert.equal(mounted.structure.grid.interiors![0]!.custom_mounts.length, 1);
+
+const recordFiles = ['one', 'two'].map((name) => ({
+  path: 'assets/module/' + name + '.ashfox',
+  source:
+    'ashfox 1 module ' +
+    name +
+    ' { export design Finish { floor: string = "oak"; } export design Brook : ambience_preset { layers = []; } }',
+}));
+const cabin = {
+  path: 'assets/structures/cabin.ashfox',
+  source: `ashfox 1 structure cabin {
+   import "../module/two.ashfox" as two;
+   size=(5b,4b,5b);
+   palette { oak = "minecraft:oak_planks"; }
+   box { from=(0b,0b,0b); to=(4b,0b,4b); block=two.Finish.floor; }
+  }`,
+};
+const recordConfig = buildStandaloneWorkspace({
+  entries: [
+    { name: 'lodge', path: entry },
+    { name: 'cabin', path: cabin.path },
+  ],
+  filePaths: [entry, cabin.path, ...recordFiles.map((f) => f.path)],
+});
+const checkRecords = (aliases: string[]) =>
+  compileDirectoryWorkspace(
+    recordConfig.configJson,
+    [
+      {
+        path: entry,
+        source: lodge
+          .replace('floor = oak;', 'floor = one.Finish.floor;')
+          .replace(
+            'structure lodge {',
+            'structure lodge { ' +
+              aliases
+                .map((name) => 'import "../module/' + name + '.ashfox" as ' + name + ';')
+                .join(' '),
+          ),
+      },
+      cabin,
+      ...recordFiles,
+    ],
+    loadStdLibsCached(),
+  );
+const duplicate = checkRecords(['one', 'two']);
+assert.ok(!duplicate.ok);
+assert.equal(duplicate.diagnostics[0]?.code, 'record.duplicate');
+assert.match(duplicate.diagnostics[0]!.message, /one\.ashfox.*two\.ashfox/);
+const isolated = checkRecords(['one']);
+assert.ok(isolated.ok, isolated.ok ? '' : JSON.stringify(isolated.diagnostics));

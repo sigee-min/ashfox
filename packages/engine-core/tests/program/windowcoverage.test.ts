@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
@@ -22,6 +24,7 @@ const source = `ashfox 1 structure window_coverage {
   }
 }`;
 const built = compileStructureUnits(
+  testSurfaces,
   path,
   new Map([[path, parseStructureSource(source, path)]]),
   {},
@@ -102,11 +105,18 @@ for (const panesPerRoom of [8, 64]) {
   voxels[voxelIndex(0, 3, 2)] = 3;
 
   paneReads = 0;
-  const actual = buildStructureBakedMesh(grid, built.lighting, {}, { cutawayY });
+  const actual = buildStructureBakedMesh(
+    testSurfaceCatalog,
+    grid,
+    built.lighting,
+    {},
+    { cutawayY },
+  );
   assert.equal(paneReads, 2 * panesPerRoom, 'A mesh build reads each pane once');
   const expectedVoxels = voxels.slice();
   for (const index of covered) expectedVoxels[index] = 0;
   const expected = buildStructureBakedMesh(
+    testSurfaceCatalog,
     {
       ...grid,
       interiors: interiors.map((interior) => ({ ...interior, window_panes: [] })),
@@ -172,6 +182,7 @@ const compileBayFixture = (
   }`;
   const fixturePath = `bay_${wall}_${width}.ashfox`;
   return compileStructureUnits(
+    testSurfaces,
     fixturePath,
     new Map([[fixturePath, parseStructureSource(src, fixturePath)]]),
     {},
@@ -272,8 +283,9 @@ const assertMeshSuppressionParity = (
       tile_id: 'glass',
     },
   };
-  const actualMesh = buildStructureBakedMesh(grid, res.lighting, {});
+  const actualMesh = buildStructureBakedMesh(testSurfaceCatalog, grid, res.lighting, {});
   const allCoveredMesh = buildStructureBakedMesh(
+    testSurfaceCatalog,
     {
       ...grid,
       interiors: grid.interiors!.map((r, i) => ({
@@ -287,6 +299,7 @@ const assertMeshSuppressionParity = (
   assertMeshesEqual(actualMesh, allCoveredMesh, `${wall} mesh suppression parity`);
 
   const onlyFlatMesh = buildStructureBakedMesh(
+    testSurfaceCatalog,
     {
       ...grid,
       interiors: grid.interiors!.map((r) => ({
@@ -298,6 +311,7 @@ const assertMeshSuppressionParity = (
     {},
   );
   const uncoveredMesh = buildStructureBakedMesh(
+    testSurfaceCatalog,
     { ...grid, interiors: grid.interiors!.map((r) => ({ ...r, window_panes: [] })) },
     res.lighting,
     {},

@@ -1,15 +1,11 @@
+import { terrainTiles } from '../support/atlas';
+import { testLayer } from '../support/atlas';
 /**
  * Block-grid gate metrics (terrain design G1-G3) over decoded chunk meshes. Every metric is a
  * plain count so worldblock.test.ts can lock it at zero or ratchet it against a recorded value.
  */
 import type { WorldProduct } from '../../src/compiler/world/contract';
-import {
-  ATLAS_SLOT_ALBEDO,
-  ATLAS_SLOT_COUNT,
-  TERRAIN_ATLAS_TILES,
-  atlasTileIndex,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { columnGridIndex, lodColumnHeight } from '../../src/export/targets/gltf/world/worldColumns';
 import {
   TERRAIN_SURFACE_STRATA,
@@ -71,7 +67,7 @@ export const blockTileAt = (product: WorldProduct, wx: number, wz: number, y: nu
   const hf = product.heightfield;
   const idx = columnGridIndex(hf, wx, wz);
   const block = { wx, wz, y, seed: product.source.terrain.seed };
-  return resolveColumnSurface(hf, idx, block).slotIdx;
+  return testLayer(resolveColumnSurface(hf, idx, block).slot);
 };
 
 const GRID_EPS = 0.004;
@@ -147,29 +143,33 @@ const quadCorners = (mesh: BlockMesh, [t, u]: readonly [number, number]): number
   return [shared[0]!, others[0]!, shared[1]!, others[1]!];
 };
 
-const layerOfCorners = (mesh: BlockMesh, corners: readonly number[]): number => {
+const layerOfCorners = (
+  surfaceIds: readonly string[],
+  mesh: BlockMesh,
+  corners: readonly number[],
+): number => {
   if (mesh.uv1.length === 0) return -1;
   const layers = corners.map((v) => Math.round(mesh.uv1[v * 2 + 1]! * 255));
   const first = layers[0]!;
-  if (first < 0 || first >= ATLAS_SLOT_COUNT) return -1;
-  return layers.every((l) => l === first) ? first : -1;
+  if (first < 0 || first >= surfaceIds.length) return -1;
+  return layers.every((l) => l === first) ? testLayer(surfaceIds[first]!) : -1;
 };
 
 const VALID_SIDE_ALBEDOS = new Set<number>([
-  ...TERRAIN_ATLAS_TILES.flatMap((t) => {
+  ...terrainTiles.flatMap((t) => {
     const s = TERRAIN_SURFACE_STRATA[t];
-    return [atlasTileIndex(s.topCap), atlasTileIndex(s.midLayer), atlasTileIndex(s.deepLayer)];
+    return [testLayer(s.topCap), testLayer(s.midLayer), testLayer(s.deepLayer)];
   }),
-  atlasTileIndex('alpine_cliff'),
-  atlasTileIndex('dirt'),
-  atlasTileIndex('grass_top'),
-  atlasTileIndex('moss'),
-  resolveAnyTileLayer('stone_brick'),
-  resolveAnyTileLayer('arch_moss_brick'),
-  resolveAnyTileLayer('arch_oak_log'),
-  resolveAnyTileLayer('arch_birch_log'),
-  resolveAnyTileLayer('arch_palm_log'),
-  resolveAnyTileLayer('arch_timber_frame'),
+  testLayer('alpine_cliff'),
+  testLayer('dirt'),
+  testLayer('grass_top'),
+  testLayer('moss'),
+  testLayer('stone_brick'),
+  testLayer('arch_moss_brick'),
+  testLayer('arch_oak_log'),
+  testLayer('arch_birch_log'),
+  testLayer('arch_palm_log'),
+  testLayer('arch_timber_frame'),
 ]);
 
 const collectStampedFootprintCols = (product: WorldProduct): Set<string> => {
@@ -200,7 +200,7 @@ const isStampedSide = (rect: FaceRect, stampedCols: ReadonlySet<string>): boolea
 export const blockMapping = (
   product: WorldProduct,
   mesh: BlockMesh,
-  _tileM: number,
+  surfaceIds: readonly string[],
   seen?: Set<string>,
 ): BlockMappingReport => {
   const { quads, unpaired } = pairQuads(mesh);
@@ -211,7 +211,7 @@ export const blockMapping = (
   const faces = quads.map((pair) => {
     const corners = quadCorners(mesh, pair);
     const rect = triangleRect(mesh, pair[0])!;
-    const layer = layerOfCorners(mesh, corners);
+    const layer = layerOfCorners(surfaceIds, mesh, corners);
     if (
       rect.up &&
       isInt(rect.min[0]) &&
@@ -234,7 +234,7 @@ export const blockMapping = (
       uvOffSlot += 1;
       continue;
     }
-    const albedo = ATLAS_SLOT_ALBEDO[layer] ?? -1;
+    const albedo = layer;
     if (rect.up) {
       seen?.add(`top:${albedo}`);
       const x0 = Math.round(rect.min[0]);

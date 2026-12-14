@@ -1,6 +1,7 @@
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
 import { preparePaletteEntry, resolvePaletteEntry } from '../../src/compiler/structure/ops/jigsaw';
 import { seededNoise } from '../../src/compiler/structure/weather/weatherCtx';
+import { testSurfaceCatalog, testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +35,7 @@ import {
 import { solidBlockForStair } from '../../src/compiler/structure/tiles/stairSolid';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { buildPlayableStructureMeta } from '../../src/compiler/structure/meta/playableMeta';
-import { STRUCTURE_TILE_IDS } from '../../src/textures/procedural/structure';
+import { surfaceOf } from '../../src/compiler/surface/surfaceLookup';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -50,7 +51,7 @@ const collectAshfox = (dir: string, out: string[] = []): string[] => {
 
 const compileOne = (src: string, file = 'blocksem.ashfox') => {
   const units = new Map<string, StructureSourceUnit>([[file, parseStructureSource(src, file)]]);
-  return compileStructureUnits(file, units, {}, (_o, s) => s);
+  return compileStructureUnits(testSurfaces, file, units, {}, (_o, s) => s);
 };
 
 const structureWith = (palette: string): string => `ashfox 1
@@ -299,7 +300,7 @@ structure opal_court {
 
 // The tile catalog is closed both ways: painted <=> has semantics.
 {
-  assert.deepEqual([...knownTileIds()].sort(), [...STRUCTURE_TILE_IDS].sort());
+  for (const id of knownTileIds()) assert.ok(surfaceOf(testSurfaceCatalog, id));
   for (const id of knownTileIds()) {
     const sem = tileSemantics(id);
     if (/metal|steel/.test(sem.pbr)) assert.equal(sem.material, 'metal', id);
@@ -339,10 +340,10 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
 // Tile mean albedo (the LOD vertex tint) comes from the painted tile: grey masonry stays grey, leaves are green.
 {
   for (const id of ['stone_bricks', 'deepslate_bricks', 'stone']) {
-    const [r, g, b] = tileMeanSrgb(id, 1)!;
+    const [r, g, b] = tileMeanSrgb(id, testSurfaceCatalog)!;
     assert.ok(Math.abs(r - b) < 0.06 && Math.abs(r - g) < 0.06, `${id} albedo ${[r, g, b]}`);
   }
-  const [lr, lg, lb] = tileMeanSrgb('leaves', 1)!;
+  const [lr, lg, lb] = tileMeanSrgb('leaves', testSurfaceCatalog)!;
   assert.ok(lg > lr && lg > lb, 'leaves albedo must be green');
 }
 
@@ -356,7 +357,7 @@ assert.throws(() => describeBlockState('minecraft:bedrock'), /not in the structu
   const state = grid.states.find((name) => name === 'minecraft:stone');
   assert.ok(state);
   const tile = describeBlockState(state).side;
-  assert.equal(tileMeanSrgb(tile, grid.seed), tileMeanSrgb('stone', grid.seed));
+  assert.equal(tileMeanSrgb(tile, testSurfaceCatalog), tileMeanSrgb('stone', testSurfaceCatalog));
 }
 
 // Colliders and interactables read the descriptor, not the block name.
@@ -457,8 +458,9 @@ structure s {
     'mix("minecraft:stone", "minecraft:bogus" * 0.000001)',
   ]) {
     units.set('m1.ashfox', parseStructureSource(mod(value), 'm1.ashfox'));
+    const relative = (_: string, spec: string) => path.posix.normalize(spec);
     assert.throws(
-      () => compileStructureUnits('s.ashfox', units, {}, (_, spec) => path.posix.normalize(spec)),
+      () => compileStructureUnits(testSurfaces, 's.ashfox', units, {}, relative),
       (err: unknown) =>
         err instanceof StructureInputError &&
         err.detail.code === 'structure.unknown-block' &&

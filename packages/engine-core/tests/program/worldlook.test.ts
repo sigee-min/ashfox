@@ -1,3 +1,4 @@
+import { lookSpec, STD_INDEX } from '../support/defaults';
 import { propSource } from '../support/propmodel';
 import { treeSource } from '../support/stamps';
 import { mock } from 'node:test';
@@ -16,15 +17,7 @@ import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worl
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { moduleOnlyViolation } from '../../src/project/directory/canonicalLayout';
 import { inspectNativeSource } from '../../src/project/directory/source';
-import {
-  CAMERA_STD_MODULE,
-  WORLD_AMBIENCE_STD_MODULE,
-  WORLD_AMBIENT_STD_MODULE,
-  WORLD_LOOK_STD_MODULE,
-  WORLD_WATER_STD_MODULE,
-  extractSourceImports,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { extractSourceImports, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { WorldInputError, parseWorldSource, worldSourceImports } from '../../src/project/world';
 import { WORLD_ATMO_TUNING } from '../../src/settings';
 import { STD_LOOK_LIBRARY, compileWithStdLook, testWorldLook } from '../support/look';
@@ -32,7 +25,7 @@ import { STD_LOOK_LIBRARY, compileWithStdLook, testWorldLook } from '../support/
 // #687: std look presets are the single world lighting authority; LOOK_QUALITY_TIERS the tier one.
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
-const STD_LOOK_PATH = virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE);
+const STD_LOOK_PATH = virtualLibraryLogicalPath(lookSpec);
 const STD_LOOK_SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'packages', STD_LOOK_PATH), 'utf8');
 
 const world = (body: string, id = 'look_probe'): string => `ashfox 1
@@ -284,14 +277,7 @@ assert.equal(falloffs.size, LOOK_PRESET_IDS.length, 'each authored std falloff i
   assert.ok(prepared.paths.has('assets/module/mylook.ashfox'));
   assert.deepEqual(
     worldSourceImports(prepared.unit).map((i) => i.path),
-    [
-      '../module/mylook.ashfox',
-      WORLD_LOOK_STD_MODULE,
-      WORLD_AMBIENT_STD_MODULE,
-      CAMERA_STD_MODULE,
-      WORLD_WATER_STD_MODULE,
-      WORLD_AMBIENCE_STD_MODULE,
-    ],
+    ['../module/mylook.ashfox', STD_INDEX],
   );
   const prepareLook = (source: string) => {
     const inputs = new Map(files);
@@ -464,8 +450,8 @@ expectWorldError(
   const meta = inspectNativeSource(STD_LOOK_SOURCE, STD_LOOK_PATH);
   assert.equal(meta.kind, 'module');
   assert.equal(moduleOnlyViolation(STD_LOOK_PATH, meta.kind), null);
-  assert.ok(extractSourceImports(world('')).includes(WORLD_LOOK_STD_MODULE));
-  assert.ok(inspectNativeSource(world(''), 'w.ashfox').imports.includes(WORLD_LOOK_STD_MODULE));
+  assert.ok(extractSourceImports(world('')).includes(STD_INDEX));
+  assert.ok(inspectNativeSource(world(''), 'w.ashfox').imports.includes(STD_INDEX));
   assert.equal(extractSourceImports(STD_LOOK_SOURCE).length, 0);
 }
 

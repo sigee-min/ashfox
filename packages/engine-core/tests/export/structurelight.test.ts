@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -20,6 +21,7 @@ import { validator } from '../support/structurelod';
 const compile = (source: string): StructureProduct => {
   const path = 'test.ashfox';
   return compileStructureUnits(
+    testSurfaces,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -130,9 +132,12 @@ const assertBounceOcclusion = (): void => {
   assert.deepEqual(cellar, [0, 0, 0, 0], 'the sealed cellar receives no sky bounce');
 };
 
+// LOD2 bakes the linear mean of each surface recipe into COLOR_0. Against the
+// painter fixtures only these horizon colours changed. LOD0 and LOD1 retained
+// every colour byte, as did the non-colour streams at all three tiers.
 const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   cliff_archive: {
-    COLOR_0: '0f58463533e72d233c9971ce15977a34791fbd3225022b6765ff87c9d461cc93',
+    COLOR_0: 'eccd20a4668f9f3d84d8d0eaee61bd5e36e1ab3b024676462167dcd2e4496f01',
     NORMAL: 'd4f9f6e5e6a9ee2f7eacee62ae85f5499dd684145641d502d4d22ac64b1cfc30',
     POSITION: 'db0ded78533ede05bd623223d6c9912909eeb840aa7dc92c57ebd4d72f6e1e8d',
     TANGENT: 'd978b604153c324191b11863d7382f8efb052cb53ab6afc5d4e6240052a14ad5',
@@ -141,7 +146,7 @@ const baselines: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     indices: '7513a6a2aa6b8742fe4adfcac8e3306bee4b660c7b93b342d3a50099f0803b99',
   },
   kiln_hall: {
-    COLOR_0: '1bd072541bc9ca56ebcc2b61a169158a5ca8e00447efe543d09ac79906b4271b',
+    COLOR_0: 'ac55d08408465caadc4b4ac5d24a078af8c2fccf61d553d21b08597e470f75a1',
     NORMAL: '8268ce359cb17b038ebc976a213d20f97cb5255ba71bf99a971e5164d01790bd',
     POSITION: '1c35f1dc74a57f873a5ce3dcbb0b9fb7fa5de4cad6e94c079b81ab58840d80b8',
     TANGENT: '9a2836a3a5b5618ac24365f3ca47f0a7c88d67d07381c2fc79900542987bb3ae',

@@ -1,3 +1,6 @@
+import { resolveSurfaces } from '../../src/compiler/surface/surfaces';
+import { createRecordScope } from '../../src/project/stdlib/records';
+import { STD_INDEX } from './defaults';
 import { testCameraResolver } from './camera';
 import { testPropModels } from './propbundle';
 import fs from 'node:fs';
@@ -19,7 +22,6 @@ import {
 } from '../../src/compiler/world/waterLook';
 import type { WorldCompileInputs } from '../../src/compiler/world/compileCatalogs';
 import {
-  WORLD_IMPLICIT_STD_MODULES,
   extractSourceImports,
   isVirtualLibrarySpecifier,
   virtualLibraryLogicalPath,
@@ -41,7 +43,7 @@ const repoSource =
 
 const buildStdLookLibrary = (): ReadonlyMap<string, string> => {
   const map = new Map<string, string>();
-  const queue = [...WORLD_IMPLICIT_STD_MODULES];
+  const queue = [STD_INDEX];
   while (queue.length > 0) {
     const spec = queue.pop()!;
     if (map.has(spec)) continue;
@@ -85,16 +87,28 @@ export const testWorldAmbience = (
   extra: ReadonlyMap<string, string> = new Map(),
 ): ResolvedWorldAmbience => resolveWorldAmbience(entryPath, repoSource(extra)).ambience;
 
+export const testSurfaces = resolveSurfaces(
+  createRecordScope(
+    [...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath),
+    repoSource(new Map()),
+  ).records,
+);
+
+export const testSurfaceCatalog = { id: 'test', surfaces: testSurfaces };
 /** Compiles a parsed test world with the std environment modules and fixture prop catalog. */
 export const compileWithStdLook = (
   unit: WorldSourceUnit,
-  inputs: Omit<WorldCompileInputs, 'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water'> = {
+  inputs: Omit<
+    WorldCompileInputs,
+    'look' | 'ambient' | 'ambience' | 'cameraResolver' | 'water' | 'surfaces'
+  > = {
     structures: new Map(),
     file: `${unit.id}.ashfox`,
   },
 ): WorldProduct =>
   compileWorld(unit, {
     ...inputs,
+    surfaces: testSurfaces,
     models: inputs.models ?? testPropModels(),
     look: testWorldLook(unit, inputs.file),
     cameraResolver: testCameraResolver(),

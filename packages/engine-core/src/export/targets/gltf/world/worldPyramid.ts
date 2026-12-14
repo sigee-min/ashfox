@@ -105,7 +105,7 @@ const sampleBaseColumns = (
   return base;
 };
 
-const SLOT_COUNT_MAX = 256;
+const SLOT_COUNT_MAX = 1 << 16;
 const slotCounts = new Uint16Array(SLOT_COUNT_MAX);
 
 type CellRange = readonly [number, number, number, number];

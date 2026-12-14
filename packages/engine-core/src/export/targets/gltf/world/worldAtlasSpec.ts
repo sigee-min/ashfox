@@ -55,9 +55,3 @@ export const terrainAtlasSpec = (tilePx: TerrainTilePx, slotCount: number): Terr
     height: best!.rows * slotPx,
   };
 };
-
-/** Pixel origin of a slot's tile (inside its gutter). */
-export const slotTileOrigin = (spec: TerrainAtlasSpec, slot: number): readonly [number, number] => [
-  (slot % spec.cols) * spec.slotPx + spec.gutterPx,
-  Math.floor(slot / spec.cols) * spec.slotPx + spec.gutterPx,
-];

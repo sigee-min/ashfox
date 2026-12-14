@@ -122,6 +122,8 @@ vec3 nonPerturbedNormal = normal;
 uniform vec3 uSunDir;
 uniform vec3 uFloraSunColor;
 uniform float uFloraSssStrength;
+uniform vec2 uLeafGrid;
+uniform vec4 uLeafTransmission[64];
 uniform vec3 uFloraSssColor;
 uniform float uFloraSssPower;
 
@@ -129,11 +131,19 @@ uniform float uFloraSssPower;
 #include <lights_fragment_end>
 vec3 ashfoxSunV = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
 vec3 ashfoxUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+float ashfoxTransmission = uFloraSssStrength;
+#ifdef USE_MAP
+if (uLeafGrid.x > 0.0) {
+  vec2 cell = floor(vMapUv * uLeafGrid);
+  int slot = int(cell.y * uLeafGrid.x + cell.x);
+  ashfoxTransmission = uLeafTransmission[slot / 4][slot % 4];
+}
+#endif
 vec3 ashfoxSssHalf = normalize(ashfoxSunV + geometryNormal * 0.45);
 float ashfoxBackDot = pow(clamp(dot(geometryViewDir, -ashfoxSssHalf), 0.0, 1.0), uFloraSssPower);
 float ashfoxWrap = mix(0.25, 0.5, clamp(uFloraSunColor.r - uFloraSunColor.b, 0.0, 1.0));
 float ashfoxWrapSun = clamp(ashfoxWrap - (1.0 - ashfoxWrap) * dot(geometryNormal, ashfoxSunV), 0.0, 1.0);
 float ashfoxHemiUp = 0.5 + 0.5 * dot(geometryNormal, ashfoxUpV);
 float ashfoxDay = clamp(uSunDir.y * 1.5 + 0.35, 0.15, 1.0);
-reflectedLight.directDiffuse += diffuseColor.rgb * uFloraSssColor * uFloraSunColor * (ashfoxBackDot * 1.15 + 0.22 * ashfoxWrapSun) * uFloraSssStrength * ashfoxDay;
+reflectedLight.directDiffuse += diffuseColor.rgb * uFloraSssColor * uFloraSunColor * (ashfoxBackDot * 1.15 + 0.22 * ashfoxWrapSun) * ashfoxTransmission * ashfoxDay;
 reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(0.18, 0.28, 0.16), vec3(0.42, 0.58, 0.26), ashfoxHemiUp) * mix(0.14, 0.28, ashfoxHemiUp) * ashfoxDay;

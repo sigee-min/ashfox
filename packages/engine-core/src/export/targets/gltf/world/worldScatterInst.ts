@@ -139,6 +139,7 @@ export const emitGpuInstancedGroup = (
   const primitive = compilePropPrimitive(
     writer,
     solid,
+    mats.surface,
     mats.solid,
     uniformSkyExposureUv1(solid.positions.length / 3, 0),
   );

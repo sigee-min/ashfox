@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -145,6 +146,7 @@ structure prop_hall {
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = stone; }
 }`;
   const baseOut = compileStructureUnits(
+    testSurfaces,
     'prop_hall.ashfox',
     new Map([['prop_hall.ashfox', parseStructureSource(baseSrc, 'prop_hall.ashfox')]]),
     {},

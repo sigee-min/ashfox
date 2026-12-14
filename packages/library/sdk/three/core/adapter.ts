@@ -9,7 +9,7 @@ import type { WaterTuningSpec } from '../../spec/water';
 import type { WorldLightBakeSpec } from '../../spec/worldManifest';
 
 /** Capacity of the per-world terrain surface layer table uniform (`uAshfoxSurfaceLayers`). */
-export const MAX_ASHFOX_SURFACE_LAYERS = 128;
+export const MAX_ASHFOX_SURFACE_LAYERS = 255;
 /** Fixed number of canonical surface optical classes in `SURFACE_CLASSES`. */
 export const ASHFOX_SURFACE_CLASS_COUNT = 10;
 
@@ -165,6 +165,14 @@ export interface ThreeShaderBridge {
   gradeHeader(water: WaterTuningSpec): string;
   particlesHeader(ambient: AmbientTuningSpec): string;
   lightBakeHeader(bake?: WorldLightBakeSpec): string;
+  patchScatterGrid(
+    shader: THREE.WebGLProgramParametersWithUniforms,
+    grid: {
+      source: readonly [number, number];
+      packed: readonly [number, number];
+      slots: readonly number[];
+    },
+  ): void;
   patchAtlasPom(
     vertexShader: string,
     fragmentShader: string,

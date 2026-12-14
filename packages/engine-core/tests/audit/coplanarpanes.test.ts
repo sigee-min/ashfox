@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { buildStructureBakedMesh, compileStructureUnits, parseStructureSource } from '../../src';
 import type { LocalBoxSpec } from '../../src/compiler/structure/mesh/subvoxelBox';
@@ -13,6 +15,7 @@ import type { StructureGrid } from '../../src/compiler/structure/contract';
 const structureGrid = (source: string): StructureGrid => {
   const path = 'pane.ashfox';
   return compileStructureUnits(
+    testSurfaces,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -42,6 +45,7 @@ const enclosed = (grid: StructureGrid): StructureGrid => ({
 const isolated = paneGrid(1, 'glass_pane');
 for (const grid of [isolated, enclosed(isolated)]) {
   const mesh = buildStructureBakedMesh(
+    testSurfaceCatalog,
     grid,
     { size: grid.size, sky: new Uint8Array(9).fill(255) },
     {},

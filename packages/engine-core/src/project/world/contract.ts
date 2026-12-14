@@ -224,11 +224,11 @@ export interface WorldRegionSpec {
 
 /**
  * A world `import "<relative path>" as <alias>;`. `structure` imports feed settlement `buildings`,
- * streetwalls and stamp kits; `model` imports (only from `assets/models/`) provide the humanoid
+ * streetwalls and stamp kits; `model` imports (including standard assets and files from `assets/models/`) provide the humanoid
  * archetypes residents need, matched by the imported model's unit id.
  */
 export interface WorldEntryImport {
-  readonly kind: 'structure' | 'model';
+  readonly kind: 'structure' | 'model' | 'asset';
   readonly alias: string;
   readonly path: string;
   readonly span: SourceSpan;

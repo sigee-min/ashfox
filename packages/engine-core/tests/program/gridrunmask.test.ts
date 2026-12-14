@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { buildStructureBakedMesh } from '../../src/compiler/structure/mesh/greedyMesh';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -171,7 +172,7 @@ for (const run of cases) {
 // A long enough course retains repeating batches instead of demoting all merged quads.
 const testBakedRun = (run: RunCase, dir: CubeFaceDirection, plane: number, len: number) => {
   const f = fixture(run, len);
-  const mesh = buildStructureBakedMesh(f.ctx.grid, f.ctx.lighting, {});
+  const mesh = buildStructureBakedMesh(testSurfaceCatalog, f.ctx.grid, f.ctx.lighting, {});
   const {
     axes: [n, u, v],
     normalSign,

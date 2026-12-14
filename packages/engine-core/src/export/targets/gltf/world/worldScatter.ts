@@ -1,3 +1,4 @@
+import type { sourceTable } from './surfaceRegistry';
 import { SCATTER_WET_PROBE_Y } from '../../../../../../../packages/library/sdk/spec/wetness';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
@@ -23,6 +24,7 @@ export {
 /** Indices of the chunk's opaque `world_scatter` and self-lit `world_scatter_emissive` materials. */
 export interface ScatterMaterialSlots {
   readonly solid: number;
+  readonly surface: ReturnType<typeof sourceTable>;
   /** `-1` when no prop in the chunk carries glow faces. */
   readonly emissive: number;
 }
@@ -49,15 +51,23 @@ export const samplePropSkyExposure = (
 export const compilePropPrimitive = (
   writer: GltfBinaryWriter,
   geom: PropGeometry,
+  surface: ScatterMaterialSlots['surface'],
   materialIdx: number,
   uv1?: Float32Array,
 ): GltfPrimitive => {
-  const tangents = computeOrthogonalTangents(geom.positions, geom.normals, geom.uvs, geom.indices);
+  const { cols, rows } = surface.draftSpec;
+  const uvs = new Array<number>(geom.uvs.length);
+  for (let i = 0; i < geom.roles.length; i++) {
+    const slot = surface.index(geom.roles[i]!);
+    uvs[2 * i] = ((slot % cols) + geom.uvs[2 * i]!) / cols;
+    uvs[2 * i + 1] = (Math.floor(slot / cols) + geom.uvs[2 * i + 1]!) / rows;
+  }
+  const tangents = computeOrthogonalTangents(geom.positions, geom.normals, uvs, geom.indices);
   return compileGltfPrimitive(
     writer,
     geom.positions,
     geom.normals,
-    geom.uvs,
+    uvs,
     undefined,
     Math.max(0, materialIdx),
     geom.indices,

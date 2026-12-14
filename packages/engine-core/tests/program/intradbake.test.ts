@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { emitInteriorBakedMeshes } from '../../src/compiler/structure/interior/mesh';
 import { propFitsBounds } from '../../src/compiler/structure/interior/propFootprint';
@@ -10,6 +11,7 @@ const testContactAoPropagationAndOversizedPropRejection = (): void => {
     `ashfox 1 structure ao_room { size = (9b, 7b, 9b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; organic = 0; } lighting { contact_ao_strength = ${ao}; } table tbl { at = (4, 1, 4); size = (2, 1); facing = north; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const compileOne = (s: string) =>
     compileStructureUnits(
+      testSurfaces,
       'h.ashfox',
       new Map([['h.ashfox', parseStructureSource(s, 'h.ashfox')]]),
       {},

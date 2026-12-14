@@ -1,3 +1,4 @@
+import { testSurfaceCatalog } from '../support/look';
 import { assertRoofParity, assertSparseRoof } from '../support/rooftrim';
 import assert from 'node:assert/strict';
 import { buildStructureBakedMesh } from '../../src/index';
@@ -115,9 +116,20 @@ const testCanopyClearanceAndCutawaySafety = (): void => {
     'modern flat_cantilever canopy brackets must preserve exposed underside face',
   );
   // Cutaway at y=4 must never emit trim geometry above y=4.0
-  const cutaway = buildStructureBakedMesh(clearDoor.grid, clearDoor.lighting, {}, { cutawayY: 4 });
+  const cutaway = buildStructureBakedMesh(
+    testSurfaceCatalog,
+    clearDoor.grid,
+    clearDoor.lighting,
+    {},
+    { cutawayY: 4 },
+  );
   assert.ok(maxMeshY(cutaway) <= 4.0001, `cutaway trim exceeded maxY=4: ${maxMeshY(cutaway)}`);
-  const rebuilt = buildStructureBakedMesh(clearDoor.grid, clearDoor.lighting, {});
+  const rebuilt = buildStructureBakedMesh(
+    testSurfaceCatalog,
+    clearDoor.grid,
+    clearDoor.lighting,
+    {},
+  );
   assert.equal(rebuilt.trimCount, clearDoor.bakedMesh.trimCount);
 };
 

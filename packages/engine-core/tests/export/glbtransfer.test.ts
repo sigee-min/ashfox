@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import {
@@ -115,7 +116,7 @@ structure keep {
 }`,
     path,
   );
-  return compileStructureUnits(path, new Map([[path, unit]]), {}, (_, spec) => spec);
+  return compileStructureUnits(testSurfaces, path, new Map([[path, unit]]), {}, (_, spec) => spec);
 };
 
 const checkLodAtlas = (bundle: ExportBundle, includeLods: boolean) => {

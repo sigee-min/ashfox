@@ -6,6 +6,9 @@ export type AshfoxTerrainSurfaceVariation = 'rot4' | 'mirror' | 'offset' | 'none
 export type AshfoxTerrainSurfaceClassId = keyof typeof SURFACE_CLASSES;
 
 export interface AshfoxTerrainSurfaceLayerMeta {
+  readonly wet: boolean;
+  readonly snow: boolean;
+  readonly triplanar: boolean;
   readonly variation: AshfoxTerrainSurfaceVariation;
   readonly surfaceClass: AshfoxTerrainSurfaceClassId;
   readonly borderLayer: number;
@@ -65,19 +68,24 @@ export function terrainSurfaceClassIndex(surfaceClass?: AshfoxTerrainSurfaceClas
 
 /**
  * Packs `extras.ashfoxTerrainArray.layers[]` into a fixed-length uniform `vec4` array:
- * `(variationMask, classIndex, borderLayer, connectClass)`.
+ * `(variationMask | dry:8 | snowFree:16 | triplanar:32, classIndex, borderLayer, connectClass)`.
  */
 export function packTerrainSurfaceLayerUniforms(
   layers?: readonly AshfoxTerrainSurfaceLayerMeta[],
 ): THREE.Vector4[] {
   const packed: THREE.Vector4[] = [];
-  const count = Math.min(MAX_ASHFOX_SURFACE_LAYERS, layers?.length ?? 0);
+  const count = layers?.length ?? 0;
+  if (count > MAX_ASHFOX_SURFACE_LAYERS)
+    throw new Error('Terrain layer limit is ' + MAX_ASHFOX_SURFACE_LAYERS);
   for (let i = 0; i < MAX_ASHFOX_SURFACE_LAYERS; i += 1) {
     if (i < count) {
       const entry = layers![i]!;
       packed.push(
         new THREE.Vector4(
-          terrainVariationToMask(entry.variation),
+          terrainVariationToMask(entry.variation) |
+            (entry.wet ? 0 : 8) |
+            (entry.snow ? 0 : 16) |
+            (entry.triplanar ? 32 : 0),
           terrainSurfaceClassIndex(entry.surfaceClass),
           Number.isFinite(entry.borderLayer) ? entry.borderLayer : -1,
           Number.isFinite(entry.connectClass) ? entry.connectClass : 0,

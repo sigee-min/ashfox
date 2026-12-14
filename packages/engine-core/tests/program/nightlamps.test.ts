@@ -1,3 +1,4 @@
+import { testTable } from '../support/atlas';
 import assert from 'node:assert/strict';
 import type { GltfMaterial, GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
@@ -149,6 +150,7 @@ const emit = (instances: readonly InstancedWorldProp[]) => {
     nodes,
     [0, 1, 2],
     {
+      surface: testTable,
       solid: 7,
       emissive: 8,
     },

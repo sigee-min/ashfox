@@ -168,10 +168,11 @@ const digestChunk = (chunk: WorldChunkArtifact): string => {
     .digest('hex');
 };
 
+// Cuts contain geometry and portal state. Surface slots are assigned during packing.
 // Recorded with the exhaustive sampler, including the two chunks on either side of x = 0.
 assert.equal(
   digestSamples(product),
-  'b6bd10756b5385b39eaaa4736ada52f745b43d1e38034d05d4b925e78947d7db',
+  'b30aa3143cf682233e3017bbf1929f39fc268d0a48e68640421b5c1bb2eecf63',
 );
 // Recompile the world and build neighboring chunks in reverse order to check
 // byte stability with fresh world-owned caches and different traversal order.
@@ -241,9 +242,14 @@ for (const [i, chunk] of chunks.entries()) {
 // Terrain stores sky and edges alongside packed lighting and extents in two 4-byte views.
 // Meshopt groups triangles by face data before reordering vertices (#797).
 // Both GLBs now carry _WATER_MOTION and retain flooded cuts through LOD2.
+// Each GLB packs its own surface registry before mesh compression.
+assert.deepEqual(
+  chunks.map((chunk) => chunk.surfaceIds.length),
+  [8, 10],
+);
 assert.deepEqual(chunks.map(digestChunk), [
-  'c7e1f487067f292a53ed043edcf0b8df0477685e83bab897c479417f04d5c49c',
-  '354495e204e51ee83acea13aebcc2606a94345bd4a8107e810c43e0d5c44e0f7',
+  'a7d393b50a5a422c8f7798e722a3c3dc807c5b16e52018adf5eee0dea7120d76',
+  '6304b180eddf7dd1b5949cf56db3a1a4d564c0d85f848a1a3982a0db9b5ffb5b',
 ]);
 
 // A coalesced prop in an emitted subterranean span uses the very ASUB bytes delivered to runtime.

@@ -1,3 +1,4 @@
+import { standardSpecifier } from '../../project/stdlib/defaults';
 import { compareText } from '@ashfox/internal-contracts';
 import {
   WATER_BODY_KINDS,
@@ -15,7 +16,7 @@ import { parseAshfoxTokens } from '../../project/program/syntax/blockParser';
 import { extractExportedDesignData } from '../../project/program/syntax/designExtract';
 import { lexProgramSource } from '../../project/program/syntax/lex';
 import type { SourceSpan } from '../../project/source/contract';
-import { WORLD_WATER_STD_MODULE, virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../project/stdlib/resolve';
 import {
   WORLD_BIOME_IDS,
   WORLD_CLIMATES,
@@ -242,10 +243,11 @@ export const resolveWorldWaterModule = (
   entryPath: string,
   readSource: (path: string) => string | undefined,
 ): { readonly water: ResolvedWorldWaterLibrary; readonly modulePath: string } => {
-  const modulePath = virtualLibraryLogicalPath(WORLD_WATER_STD_MODULE);
+  const specifier = standardSpecifier(readSource, 'water');
+  const modulePath = virtualLibraryLogicalPath(specifier);
   const source = readSource(modulePath);
   if (source === undefined) {
-    return failWorldImport(entryPath, ZERO_SPAN, 'workspace water module', WORLD_WATER_STD_MODULE);
+    return failWorldImport(entryPath, ZERO_SPAN, 'workspace water module', specifier);
   }
   const key = `${modulePath}\0${source}`;
   const cached = WATER_LIB_CACHE.get(key);

@@ -1,3 +1,4 @@
+import { testSurfaces as std } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type {
@@ -32,22 +33,19 @@ const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
 const compileInline = (src: string) =>
-  compileStructureUnits(FILE, new Map([[FILE, parseStructureSource(src, FILE)]]), {}, rel);
-
+  compileStructureUnits(std, FILE, new Map([[FILE, parseStructureSource(src, FILE)]]), {}, rel);
 const STEP: Readonly<Record<CardinalFacing, readonly [number, number]>> = {
   north: [0, -1],
   south: [0, 1],
   east: [1, 0],
   west: [-1, 0],
 };
-
 const PLACE_AT: Readonly<Record<number, string>> = {
   0: '(1b, 0b, 1b)',
   90: '(17b, 0b, 1b)',
   180: '(17b, 0b, 17b)',
   270: '(1b, 0b, 17b)',
 };
-
 /** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
 const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
   seed = 9; size = (19b, 14b, 19b);
@@ -79,9 +77,7 @@ const rotatedHouse = (rotate: number): string => `ashfox 1 structure house {
   }
   place wing { at = ${PLACE_AT[rotate]}; rotate = ${rotate}; }
 }`;
-
 type Product = ReturnType<typeof compileInline>;
-
 const assertNbtMatchesWalkableCells = (product: Product, label: string): void => {
   const decoded = decodeStructureNbt(product.nbt);
   const nameAt = new Map(
@@ -104,7 +100,6 @@ const assertNbtMatchesWalkableCells = (product: Product, label: string): void =>
     }
   }
 };
-
 const testRotatedHouseAgreement = (): void => {
   const structuralCounts = new Set<number>();
   for (const rotate of [0, 90, 180, 270]) {
@@ -189,7 +184,6 @@ const testRotatedHouseAgreement = (): void => {
   }
   assert.equal(structuralCounts.size, 1, 'partitions and stairs rotate with the placed module');
 };
-
 const BASE_ROOM: InteriorRoomInput = {
   room_id: 'r',
   kind: 'hall',
@@ -223,7 +217,6 @@ const BASE_ROOM: InteriorRoomInput = {
   ],
   seed: 1,
 };
-
 const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   id: `beam_${x}_${z}`,
   from_16: [x * 16, 16 + bottom16, z * 16],
@@ -232,7 +225,6 @@ const beam = (x: number, z: number, bottom16: number): SubVoxelBoxIR => ({
   layer: 'opaque',
   semantic_tag: 'ceiling_beam',
 });
-
 const auditGeometry = (room: InteriorRoomInput, boxes: readonly SubVoxelBoxIR[]) => {
   const circulation = snapshotOf(room, boxes);
   const ir: InteriorSubVoxelIR = {

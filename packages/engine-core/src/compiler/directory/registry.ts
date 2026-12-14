@@ -1,6 +1,6 @@
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
-import { CAMERA_PATH, type DirectoryResources } from './resources';
+import { cameraPath, type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews, type CameraViews } from '../camera/views';
 import { resolveLook } from '../look/resolve';
 import { compareText } from '@ashfox/internal-contracts';
@@ -249,7 +249,7 @@ const compileStructureDomain = (
     ctx.cache,
     assetProfileId(entry.entry),
   );
-  const cameraResolver = ctx.cameraFor(ctx.filesByPath.get(CAMERA_PATH)?.source);
+  const cameraResolver = ctx.cameraFor(ctx.filesByPath);
   const cameraViews = resolveCameraViews(
     cameraResolver,
     'structure',
@@ -263,7 +263,7 @@ const compileStructureDomain = (
     (path) => ctx.filesByPath.get(path)?.source,
   );
   const closureHash = structureClosureHash(ctx.filesByPath, entry.path, [
-    CAMERA_PATH,
+    cameraPath(ctx.filesByPath),
     ...lookPaths,
     ...result.structurePaths,
     ...result.customPaths,

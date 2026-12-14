@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -30,6 +31,7 @@ structure stacked_doors {
 
 const path = 'stacked.ashfox';
 const built = compileStructureUnits(
+  testSurfaces,
   path,
   new Map([[path, parseStructureSource(source, path)]]),
   {},

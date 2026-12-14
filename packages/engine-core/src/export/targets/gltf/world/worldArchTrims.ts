@@ -12,7 +12,7 @@ import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
 import type { Vec3 } from '../../../../model/identity';
 import type { CubeFaceDirection } from '../../../../model/scene';
-import { resolveAnyTileLayer } from './worldAtlas';
+import { trimSurfaceLayer } from './surfaceRegistry';
 import { pushTerrainQuad, type TerrainMeshBuffers } from './worldBuffer';
 import type { FaceExposureSampler } from './worldSkyExposure';
 import { aoQuadUv1 } from './worldTerrainAo';
@@ -158,7 +158,7 @@ const indexWorldTrims = (product: WorldProduct): WorldSpatialBins<WorldTrim> => 
             low,
             high,
             faces: directions.filter((_, bit) => (trim.skip & (1 << bit)) === 0),
-            layer: resolveAnyTileLayer(trim.tile),
+            layer: trimSurfaceLayer(product, trim.tile),
             glass: trim.tile === 'window_glow',
             modernUrban,
           },
@@ -228,6 +228,7 @@ export const emitChunkArchFace = (
 };
 
 const emitOrientedTrim = (
+  product: WorldProduct,
   terrain: TerrainMeshBuffers,
   trim: OrientedTrim,
   bounds: WorldXzBounds,
@@ -238,7 +239,7 @@ const emitOrientedTrim = (
   const z = (v0[2] + v2[2]) * 0.5;
   if (x < bounds.minX || x >= bounds.maxX || z < bounds.minZ || z >= bounds.maxZ) return false;
   const corners = [...v0, ...v1, ...v2, ...v3];
-  const uv1 = aoQuadUv1(1, 1, 1, 1, resolveAnyTileLayer(trim.tile));
+  const uv1 = aoQuadUv1(1, 1, 1, 1, trimSurfaceLayer(product, trim.tile));
   const wet = quadExposure(exposure, corners, normal);
   pushTerrainQuad(terrain, corners, normal, uvs, uv1, false, undefined, wet);
   return true;
@@ -259,7 +260,7 @@ export const emitChunkArchTrims = (
   let count = 0;
   for (const trim of indexWorldTrims(product).query(bounds)) {
     if (trim.kind === 'oriented') {
-      count += Number(emitOrientedTrim(terrain, trim, bounds, exposure));
+      count += Number(emitOrientedTrim(product, terrain, trim, bounds, exposure));
       continue;
     }
     const target = trim.glass

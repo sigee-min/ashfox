@@ -1,3 +1,4 @@
+import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
@@ -9,10 +10,7 @@ import {
 } from '../../src/export/targets/gltf/world/worldColumns';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  TERRAIN_ATLAS_TILES,
-  atlasTileIndex,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+
 import {
   chunkTerrainMesh,
   countColorPrimitives,
@@ -81,8 +79,9 @@ const RECORDED = {
   // The compact naturalSource boulder stamp uses one-sided normals at world edges.
   // Edge-aware greedy merging (#797) splits quads along surface boundaries.
   // LOD0 +6120 verts (+4.77%) / LOD1 +1564 (+5.06%) / LOD2 +444 (+5.24%) / -1 G3 edge.
-  lodVertices: [134472, 32480, 8912],
-  lodTriangles: [67236, 16240, 4456],
+  // Per-world surfaces remove two LOD0 quads and one LOD2 quad (#1406).
+  lodVertices: [134464, 32480, 8908],
+  lodTriangles: [67232, 16240, 4454],
   g3NonManifoldEdges: 1484,
   g4CoarseSameLodWallOverlapM2: [304, 1040],
 } as const;
@@ -169,7 +168,7 @@ const assertTileCoverage = (product: WorldProduct): void => {
     'dirt_path',
   ];
   for (const name of expectedTiles) {
-    const t = TERRAIN_ATLAS_TILES.indexOf(name as (typeof TERRAIN_ATLAS_TILES)[number]);
+    const t = testLayer(name);
     assert.ok(tiles.has(t), `tile ${t} (${name}) absent`);
   }
   assert.equal(product.caves.length + product.bridges.length, 0, 'fixture stays on the block grid');
@@ -193,7 +192,11 @@ const assertBudgetsAndFrames = (chunks: readonly ChunkLods[]): void => {
   }
 };
 
-const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly ChunkLods[]) => {
+const assertBlockMappingAndClosure = (
+  product: WorldProduct,
+  chunks: readonly ChunkLods[],
+  surfaceIds: readonly string[],
+) => {
   const g1 = {
     nonQuads: 0,
     nonGridFaces: 0,
@@ -205,7 +208,7 @@ const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly Ch
   const seen = new Set<string>();
   for (const c of chunks) {
     const lod0 = c.lods[0]!;
-    const m = blockMapping(product, lod0, 1, seen);
+    const m = blockMapping(product, lod0, surfaceIds, seen);
     const cl = closure(lod0, c.bounds);
     for (const k of Object.keys(g1) as (keyof typeof g1)[]) g1[k] += m[k];
     for (const k of Object.keys(g3) as (keyof typeof g3)[]) g3[k] += cl[k];
@@ -213,7 +216,7 @@ const assertBlockMappingAndClosure = (product: WorldProduct, chunks: readonly Ch
   // G1 lock: every LOD0 greedy quad maps to an integer grid rect and valid Texture2DArray layer.
   for (const k of Object.keys(g1) as (keyof typeof g1)[]) assert.equal(g1[k], 0, `G1 ${k}`);
   for (const tile of ['dirt', 'alpine_cliff', 'grass_side'] as const)
-    assert.ok(seen.has(`side:${atlasTileIndex(tile)}`), `side ${tile}`);
+    assert.ok(seen.has(`side:${testLayer(tile)}`), `side ${tile}`);
   // G3 lock: 0 open cracks inside every chunk; greedy merging + closed overhangs permit greedy T-vertices.
   assert.equal(g3.openEdgeM, 0, 'G3 open edge metres');
   ratchet('G3 nonManifoldEdges', g3.nonManifoldEdges, RECORDED.g3NonManifoldEdges);
@@ -379,7 +382,7 @@ const runTests = async (): Promise<void> => {
       LODS.map((l) => chunks[i]!.lods[l]!.positions.length / 3),
     ),
   );
-  assertBlockMappingAndClosure(product, chunks);
+  assertBlockMappingAndClosure(product, chunks, bundle.surfaceIds);
   assertChunkSeams(product, chunks);
   assertPyramidOrder(product, chunks, bundle.horizonGlbBytes);
   assertNoBakedLight(product, bundle);

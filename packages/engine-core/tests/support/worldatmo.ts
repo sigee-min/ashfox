@@ -1,3 +1,5 @@
+import { cameraSpec } from './defaults';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CameraOverrides } from '../../../../packages/library/sdk/spec/camera';
@@ -66,6 +68,7 @@ const resolveCamera = createCameraResolver(
     path.resolve(__dirname, '../../../../packages/library/std/core/camera/presets.ashfox'),
     'utf8',
   ),
+  virtualLibraryLogicalPath(cameraSpec),
 );
 
 export const testCamera = (ev = 0, overrides?: CameraOverrides) => {

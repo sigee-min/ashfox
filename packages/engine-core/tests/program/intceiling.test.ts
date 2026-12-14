@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { compileShowcaseStructure } from '../support/showworld';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
@@ -185,6 +186,7 @@ const testExposedCompiledHeadroom = (): void => {
     );
     const unit = parseStructureSource(src, `exposed_${style}.ashfox`);
     const prod = compileStructureUnits(
+      testSurfaces,
       `exposed_${style}.ashfox`,
       new Map([[`exposed_${style}.ashfox`, unit]]),
       {},
@@ -291,7 +293,7 @@ const testShowcaseInvarianceAndHeadroomGate = (): void => {
     checkedExplicitFull += 1;
     const altUnits = new Map(baseUnits);
     altUnits.set(entryKey, parseStructureSource(withExplicitFull, entryKey));
-    const altProd = compileStructureUnits(entryKey, altUnits, {}, rel);
+    const altProd = compileStructureUnits(testSurfaces, entryKey, altUnits, {}, rel);
     assert.equal(
       digest(altProd.grid.interiors),
       digest(prod.grid.interiors),

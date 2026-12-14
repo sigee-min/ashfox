@@ -1,3 +1,4 @@
+import { testTable } from '../support/atlas';
 import { testVehicleLanes } from '../support/vehiclelanes';
 import type { WorldCompiledLane, WorldCompiledSettlement } from '../../src/compiler/world/contract';
 import { laneLength } from '../../src/compiler/world/village/laneLength';
@@ -420,7 +421,7 @@ const exportSedans = (sedans: readonly InstancedWorldProp[], useInstancing = tru
     meshes,
     nodes,
     [0, 1, 2],
-    { solid: 0, emissive: -1 },
+    { surface: testTable, solid: 0, emissive: -1 },
     paints,
     useInstancing,
   );

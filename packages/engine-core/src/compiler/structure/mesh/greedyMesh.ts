@@ -1,8 +1,12 @@
+import type { SurfaceCatalog } from '../../surface/surfaceLookup';
+import { packGreedyMesh } from './atlas';
+import type { StructureBakedMesh } from '../contract';
+
 import { consumeGreedyRectangle } from '../../../math/greedyRectangle';
 import type { CompiledModel } from '../../../model/compiled';
 import type { TextureAsset } from '../../../model/texture';
 import type { CubeFaceDirection } from '../../../model/scene';
-import { packStructureBatches } from './atlas';
+
 import {
   BatchStore,
   collectPropInstances,
@@ -20,12 +24,7 @@ import {
   isInteriorVoxelDescriptor,
   type BlockDescriptor,
 } from '../tiles/blocks';
-import type {
-  GableCellKey,
-  StructureBakedMesh,
-  StructureGrid,
-  StructureLightingField,
-} from '../contract';
+import type { GableCellKey, StructureGrid, StructureLightingField } from '../contract';
 import {
   buildTileTable,
   copySpanColors,
@@ -427,38 +426,7 @@ const initGreedyState = (
   };
 };
 
-const packGreedyMesh = (
-  g: GreedyState,
-  grid: StructureGrid,
-  tileTextureCache?: Map<string, TextureAsset>,
-  profiles?: StructureTrimOptions['trimProfiles'],
-) => {
-  const shell = packStructureBatches(
-    g.fullBatches.batches,
-    g.repeatingKeys,
-    g.ctx.batches.batches,
-    grid,
-    tileTextureCache,
-    'struct_atlas',
-    'shell',
-    profiles,
-  );
-  const interior = packStructureBatches(
-    g.intFullBatches.batches,
-    g.intRepeatingKeys,
-    g.intBatches.batches,
-    grid,
-    tileTextureCache,
-    'struct_interior_atlas',
-    'interior',
-  );
-  return {
-    batches: [...shell.batches, ...interior.batches],
-    textures: { ...shell.textures, ...interior.textures },
-  };
-};
-
-export const buildStructureBakedMesh = (
+export const buildStructureDraft = (
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -467,7 +435,7 @@ export const buildStructureBakedMesh = (
     readonly descriptors?: readonly BlockDescriptor[];
     readonly tileTextureCache?: Map<string, TextureAsset>;
   },
-): StructureBakedMesh => {
+) => {
   const maxY = Math.min(grid.size[1], options?.cutawayY ?? grid.size[1]);
   const descriptors = options?.descriptors ?? grid.states.map(describeBlockState);
   const g = initGreedyState(grid, lighting, descriptors, maxY);
@@ -480,14 +448,24 @@ export const buildStructureBakedMesh = (
     emitInteriorBakedMeshes(grid, g.intBatches, customModels, maxY, lighting),
     grid.originY ?? 0,
   );
-  const packed = packGreedyMesh(g, grid, options?.tileTextureCache, options?.trimProfiles);
+
   return {
-    batches: packed.batches,
-    textures: packed.textures,
+    g,
     instances: [...collectPropInstances(grid, customModels, maxY), ...interiorInstances],
     rawFaceCount: fullCounts.rawFaces + nonFullCount,
     mergedQuadCount: fullCounts.mergedQuads + nonFullCount,
     trimCount,
     ...(articulatedGables.size > 0 ? { articulatedGables: [...articulatedGables].sort() } : {}),
+  };
+};
+export const buildStructureBakedMesh = (
+  catalog: SurfaceCatalog,
+  ...args: Parameters<typeof buildStructureDraft>
+): StructureBakedMesh => {
+  const { g, ...mesh } = buildStructureDraft(...args);
+  const options = args[3];
+  return {
+    ...mesh,
+    ...packGreedyMesh(catalog, g, args[0], options?.tileTextureCache, options?.trimProfiles),
   };
 };

@@ -1,3 +1,4 @@
+import { testTable } from '../support/atlas';
 import assert from 'node:assert/strict';
 import type { WorldPropAsset } from '../../src/compiler/world/village';
 import type { GltfMesh, GltfNode } from '../../src/export/targets/gltf/contract';
@@ -56,7 +57,7 @@ assert.deepEqual(
     meshes,
     nodes,
     [0, 1, 2],
-    { solid: 0, emissive: 1 },
+    { surface: testTable, solid: 0, emissive: 1 },
     propModels,
     false,
     sampler,
@@ -99,7 +100,7 @@ const encodeScatter = (
     meshes,
     nodes,
     [0, 1, 2],
-    { solid: 0, emissive },
+    { surface: testTable, solid: 0, emissive },
     propModels,
     true,
     sample,
@@ -203,8 +204,20 @@ for (const count of [9, 10, 11, 12]) {
   assert.ok(verifyBudget(crowded, 1).result.lod0Draws <= 11);
 }
 const [wZero, wBaked] = [new GltfBinaryWriter(), new GltfBinaryWriter()];
-compilePropPrimitive(wZero, geom, 0, uniformSkyExposureUv1(geom.positions.length / 3, 0));
-compilePropPrimitive(wBaked, geom, 0, uniformSkyExposureUv1(geom.positions.length / 3, 1));
+compilePropPrimitive(
+  wZero,
+  geom,
+  testTable,
+  0,
+  uniformSkyExposureUv1(geom.positions.length / 3, 0),
+);
+compilePropPrimitive(
+  wBaked,
+  geom,
+  testTable,
+  0,
+  uniformSkyExposureUv1(geom.positions.length / 3, 1),
+);
 assert.equal(wBaked.byteLength, wZero.byteLength);
 console.log(
   'worldscatterwet: baked coalesced UV1 and unchanged GPU scatter GLB/draw budget verified',

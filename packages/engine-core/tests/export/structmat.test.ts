@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import { buildStructureGlbBytes, compileStructureUnits, parseStructureSource } from '../../src';
@@ -28,14 +30,12 @@ import {
   createMaterialRegistry,
   getLayerMaterialIndex,
 } from '../../src/export/targets/gltf/structure/structureMat';
-
 const LAYERS: readonly StructureBakedBatch['layer'][] = [
   'opaque',
   'cutout',
   'emissive',
   'translucent',
 ];
-
 const makeTexture = (id: string, overrides: Partial<TextureAsset> = {}): TextureAsset => ({
   id,
   name: id,
@@ -55,7 +55,6 @@ const makeTexture = (id: string, overrides: Partial<TextureAsset> = {}): Texture
   raster: { background: '#808080', backgroundAlpha: 255, canvasDetails: [] },
   ...overrides,
 });
-
 const TEXTURES = [
   makeTexture('plain'),
   makeTexture('double', { renderSides: 'double' }),
@@ -63,11 +62,9 @@ const TEXTURES = [
   makeTexture('beam', { renderMode: 'additive' }),
   makeTexture('glass', { pbr: { roughness: 0.2, metallic: 0.1 } }),
 ];
-
 /** Material payload with texture indices erased, so tiers can be compared by policy alone. */
 const policyView = (mat: GltfMaterial): unknown =>
   JSON.parse(JSON.stringify(mat), (key, value) => (key === 'index' ? 0 : value));
-
 // 1. LOD0 (structure registry) and LOD1 (lodMat) serialize the same descriptor per layer.
 for (const tex of TEXTURES) {
   for (const layer of LAYERS) {
@@ -84,7 +81,6 @@ for (const tex of TEXTURES) {
     };
     const lod1 = st.materials[resolveLodMaterial(st, tex, layer, new Map())!]!;
     assert.deepEqual(policyView(lod1), policyView(lod0), `${tex.id}/${layer} LOD0 vs LOD1`);
-
     // 2. The descriptor is what both tiers serialize.
     const policy = resolveStructureLayerMaterial(layer, tex);
     assert.equal(lod0.alphaMode ?? 'OPAQUE', policy.alphaMode, `${tex.id}/${layer} alphaMode`);
@@ -104,13 +100,11 @@ for (const tex of TEXTURES) {
     assert.equal(lod0.extras?.ashfoxBlendMode, policy.blendMode, `${tex.id}/${layer} blend`);
   }
 }
-
 // 3. Translucent layers keep their alpha factor on every tier; masked layers keep the cutoff.
 const glass = resolveStructureLayerMaterial('translucent', TEXTURES[0]!);
 assert.equal(glass.alphaMode, 'BLEND');
 assert.equal(glass.opacity, 0.45);
 assert.equal(resolveStructureLayerMaterial('emissive', TEXTURES[1]!).alphaMode, 'MASK');
-
 // 4. Samplers carry mipmapped minification except for binary cutouts.
 const samplers: GltfSampler[] = [];
 const nearest = ensureGltfSampler(samplers, resolveAssetTextureFilter(TEXTURES[0]!));
@@ -136,15 +130,17 @@ const cutout = makeTexture('cut', {
 const cut = ensureGltfSampler(samplers, resolveAssetTextureFilter(cutout));
 assert.deepEqual(samplers[cut], { magFilter: 9728, minFilter: 9728, wrapS: 10497, wrapT: 10497 });
 assert.equal(ensureGltfSampler(samplers, resolveAssetTextureFilter(TEXTURES[1]!)), nearest);
-
 // 5. Packed atlases stay single-level until their 2px gutters are mip-safe (no 9984/9987).
 const MIP = new Set([9984, 9987]);
-const packed = buildPackedStructureAtlases([
-  { layer: 'opaque', tileId: 'stone_bricks' },
-  { layer: 'opaque', tileId: 'oak_planks' },
-  { layer: 'emissive', tileId: 'glowstone' },
-  { layer: 'cutout', tileId: 'leaves' },
-]);
+const packed = buildPackedStructureAtlases(
+  [
+    { layer: 'opaque', tileId: 'stone_bricks' },
+    { layer: 'opaque', tileId: 'oak_planks' },
+    { layer: 'emissive', tileId: 'glowstone' },
+    { layer: 'cutout', tileId: 'leaves' },
+  ],
+  testSurfaceCatalog,
+);
 assert.ok(Object.keys(packed.textures).length >= 2);
 for (const tex of Object.values(packed.textures)) {
   assert.equal(tex.packedAtlas, true, `${tex.id} is a packed atlas`);
@@ -156,14 +152,12 @@ for (const tex of Object.values(packed.textures)) {
 assert.ok(!MIP.has(resolveAssetTextureFilter(makeTexture('pk', { packedAtlas: true })).minFilter));
 assert.deepEqual(resolvePackedAtlasFilter('nearest'), { magFilter: 9728, minFilter: 9728 });
 assert.deepEqual(resolvePackedAtlasFilter('linear'), { magFilter: 9729, minFilter: 9729 });
-
 // 6. glTF samplers read back through the same authority; mixed or unknown codes are rejected.
 assert.deepEqual(readGltfTextureFilter(9728, 9984), { magFilter: 9728, minFilter: 9984 });
 assert.deepEqual(readGltfTextureFilter(undefined, undefined), { magFilter: 9729, minFilter: 9729 });
 assert.deepEqual(readGltfTextureFilter(9729, 9987), { magFilter: 9729, minFilter: 9987 });
 assert.equal(readGltfTextureFilter(9728, 9987), null);
 assert.equal(readGltfTextureFilter(9729, 9985), null);
-
 // 7. LOD1 reuse: an opaque batch never picks up the BLEND material LOD0 made for the same
 // texture on the translucent layer.
 {
@@ -188,7 +182,6 @@ assert.equal(readGltfTextureFilter(9729, 9985), null);
   assert.equal(resolveLodMaterial(st, tex, 'translucent', mats), blendIdx);
   assert.equal(st.materials.length, 2, 'no duplicate materials for reused tiers');
 }
-
 // 8. An atlas ORM texture (contact AO in R) ships the same way on every tier: it replaces the
 // scalar factors and is the occlusion map at PBR_OCCLUSION_STRENGTH. The render-core preview
 // asserts the matching projection (apps/cli tests/integration/structmat.test.ts).
@@ -303,6 +296,7 @@ structure pom_lod_box {
   box { from = (1b, 1b, 1b); to = (3b, 3b, 3b); block = w; }
 }`;
   const compiled = compileStructureUnits(
+    testSurfaces,
     'pom_lod_box.ashfox',
     new Map([['pom_lod_box.ashfox', parseStructureSource(baseSrc, 'pom_lod_box.ashfox')]]),
     {},
@@ -415,8 +409,20 @@ structure pom_lod_box {
   pushTestQuad(nrDraft, 50, 1, 1);
   nonRepBatches.set(`opaque:${nrTex}`, nrDraft);
 
-  const packedA = packStructureBatches(fullBatches, repeatingKeys, nonRepBatches, compiled.grid);
-  const packedB = packStructureBatches(fullBatches, repeatingKeys, nonRepBatches, compiled.grid);
+  const packedA = packStructureBatches(
+    fullBatches,
+    repeatingKeys,
+    nonRepBatches,
+    compiled.grid,
+    testSurfaceCatalog,
+  );
+  const packedB = packStructureBatches(
+    fullBatches,
+    repeatingKeys,
+    nonRepBatches,
+    compiled.grid,
+    testSurfaceCatalog,
+  );
   assert.deepEqual(packedA.batches, packedB.batches);
   assert.equal(nonRepBatches.size, 1, 'demoted opaque batches do not materialize in nonRepBatches');
   assert.equal(nrDraft.indices.length, 6, 'pre-existing non-rep draft is not mutated by demotion');

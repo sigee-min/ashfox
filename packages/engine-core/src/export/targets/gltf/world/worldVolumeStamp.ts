@@ -15,8 +15,7 @@ import {
   columnLayerBounds,
   columnSolidIntervals,
   expandVolumeWorldYRange,
-  FALLBACK_STRATA,
-  STRATA_INDICES,
+  columnStrata,
 } from './worldRisers';
 import { isBuriedInsideBuildingFootprint } from './worldSkyLight';
 import type { SolidInterval } from './worldSubCuts';
@@ -53,7 +52,9 @@ const computeVolumeYRange = (
   return { minY, maxY: Math.max(minY + unit * 2, maxY), terrainFloorY: range[0] };
 };
 
+import { sourceTable } from './surfaceRegistry';
 const createEmptyVolume = (
+  product: WorldProduct,
   originX: number,
   originZ: number,
   n: number,
@@ -80,7 +81,9 @@ const createEmptyVolume = (
     terrainFloorY,
     height,
     wordsY,
-    layers: new Uint8Array(cells),
+    surface: sourceTable(product),
+    surfaceFlags: sourceTable(product).flags,
+    layers: new Uint16Array(cells),
     opaqueBits: new Uint32Array(stride * stride * wordsY),
     skyLight: new Uint8Array(cells),
     wetCol: new Uint8Array(stride * stride),
@@ -222,7 +225,7 @@ const fillColumnSpans = (
   floorTopAll: boolean,
 ): void => {
   const topTile = scratch.tiles[cIdx]!;
-  const strata = STRATA_INDICES[topTile] ?? FALLBACK_STRATA;
+  const [mid, deep] = columnStrata(vol.surface, topTile);
   const rawBot = isHalo
     ? vol.minY
     : colEdgeBorderBottom(
@@ -243,17 +246,7 @@ const fillColumnSpans = (
     ? columnSolidIntervals(product, cxW, czW, colTop, bot, vol.stepM)
     : [[bot, colTop]];
   for (const iv of intervals) {
-    fillColumnInterval(
-      vol,
-      cx,
-      cz,
-      iv,
-      colTop,
-      topTile,
-      strata[1],
-      strata[2],
-      isHalo || floorTopAll,
-    );
+    fillColumnInterval(vol, cx, cz, iv, colTop, topTile, mid, deep, isHalo || floorTopAll);
   }
 };
 
@@ -318,7 +311,7 @@ export const buildChunkVoxelVolume = (
   const range =
     forcedRange ??
     computeVolumeYRange(product, scratch, originX, originZ, n, stepM, stepY, alignFactor);
-  const vol = createEmptyVolume(originX, originZ, n, stepM, stepY, range);
+  const vol = createEmptyVolume(product, originX, originZ, n, stepM, stepY, range);
   const hasSub =
     product.caves.length > 0 ||
     product.settlements.some((s) =>

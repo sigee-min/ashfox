@@ -1,3 +1,4 @@
+import { createRecordScope } from '../../project/stdlib/records';
 import { diagnosticDetails } from '@ashfox/internal-contracts';
 import { createCameraLookup, type DirectoryResources } from './resources';
 import { AUDIO_POLICY } from '@ashfox/audio-core';
@@ -24,7 +25,12 @@ import {
   sortDirectoryProducts,
   type DirectoryEntry as Entry,
 } from './checks';
-import { checkDirectoryModularity, directoryCompilationExportsCheck } from './hooks';
+import {
+  buildModuleAliasMap,
+  collectHookModuleClosure,
+  checkDirectoryModularity,
+  directoryCompilationExportsCheck,
+} from './hooks';
 import { validateCanonicalLayout } from './layout';
 import { compileModels } from './models';
 import {
@@ -92,6 +98,22 @@ export const entryTopKind = (
   return kind;
 };
 
+const entryRecords = (
+  packages: DirectoryWorkspace['packages'],
+  files: Files,
+  cache?: DirectoryWorkspaceCache,
+) => {
+  const aliases = buildModuleAliasMap({ packages });
+  return (entry: string) =>
+    createRecordScope(
+      collectHookModuleClosure([entry], files, aliases),
+      (path) => files.get(path)?.source,
+      undefined,
+      cache?.recordModules,
+    );
+};
+
+const domainsWithRecords = new Set<string | undefined>(['world', 'structure']);
 const runEntryLoop = <
   TProduct extends NonWorldDirectoryProduct | (EntryProductBase & { readonly kind: 'world' }),
 >(
@@ -120,8 +142,10 @@ const runEntryLoop = <
     resources,
     settings,
   );
+  const recordsFor = entryRecords(packages, filesByPath, resources.cache);
   for (const e of entries) {
     const domainKind = resolveDomainKind(kinds.get(e.path));
+    if (!domainsWithRecords.has(domainKind)) recordsFor(e.path);
     if (!domainKind) {
       output.modelEntries.push(e);
       continue;

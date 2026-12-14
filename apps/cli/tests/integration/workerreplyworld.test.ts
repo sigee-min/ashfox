@@ -16,7 +16,7 @@ const chunkHashes = (value: Result) => {
   return value.chunks.map((chunk) => [
     chunk.cx,
     chunk.cz,
-    digest(chunk.glbBytes),
+    digest(chunk.draft.binary),
     digest(chunk.heightBinBytes),
     digest(chunk.navBinBytes),
     chunk.subBinBytes ? digest(chunk.subBinBytes) : null,
@@ -41,5 +41,5 @@ runReplyTest('worker world chunk and default atlas replies ok', async (probe) =>
   assert.equal(chunks.report.files.length, 7);
   assertTargetReply(chunks.report, /\.sub\.bin$/);
   assert.deepEqual(chunkHashes(chunks.value), chunkHashes(await executeWorkerTask(chunkTask)));
-  await assertWorldAtlasReplies(probe, task, []);
+  await assertWorldAtlasReplies(probe, task, ['terrain_base', 'terrain_mr', 'terrain_normal']);
 });

@@ -1,3 +1,4 @@
+import { INDEX_PATH, modelDefaults } from '../../project/stdlib/defaults';
 import { diagnosticDetails } from '@ashfox/internal-contracts';
 import type { HookDiagnostic, HooksDocument, HookTransformContext } from '../../hooks/contract';
 import {
@@ -17,7 +18,9 @@ import {
 } from '../../project/stdlib/resolve';
 import type { WorkspaceEntrySelector } from '../../project/workspace';
 
-export const buildModuleAliasMap = (config: DirectoryWorkspace): ReadonlyMap<string, string> => {
+export const buildModuleAliasMap = (
+  config: Pick<DirectoryWorkspace, 'packages'>,
+): ReadonlyMap<string, string> => {
   const aliases = new Map<string, string>();
   for (const pkg of config.packages) {
     for (const mod of pkg.manifest.modules) {
@@ -29,6 +32,9 @@ export const buildModuleAliasMap = (config: DirectoryWorkspace): ReadonlyMap<str
   return aliases;
 };
 
+const modelImports = (path: string, source: string) =>
+  path === INDEX_PATH ? modelDefaults(source) : extractSourceImports(source);
+
 const enqueueHookImports = (
   filePath: string,
   source: string,
@@ -38,7 +44,7 @@ const enqueueHookImports = (
   moduleAliases?: ReadonlyMap<string, string>,
 ): void => {
   const dir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
-  for (const spec of extractSourceImports(source)) {
+  for (const spec of modelImports(filePath, source)) {
     const next = isVirtualLibrarySpecifier(spec)
       ? virtualLibraryLogicalPath(spec)
       : spec.startsWith('.')

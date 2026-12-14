@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -123,6 +124,7 @@ const testExteriorEnvelopeGate = (): void => {
 const testWallThicknessAwareAlcoves = (): void => {
   const thinSrc = `ashfox 1 structure thin_niche { size = (15b, 10b, 15b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 2; width = 3; height = 3; } alcove shrine { kind = display; wall = east; at = 2; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const thin = compileStructureUnits(
+    testSurfaces,
     'thin.ashfox',
     new Map([['thin.ashfox', parseStructureSource(thinSrc, 'thin.ashfox')]]),
     {},
@@ -136,6 +138,7 @@ const testWallThicknessAwareAlcoves = (): void => {
   assert.ok(eastBoxes.length >= 3 && eastBoxes.every((b) => b.to_16[0] <= 12 * 16));
   const thickSrc = `ashfox 1 structure thick_alc { size = (15b, 10b, 15b); palette { oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } box { from = (2b, 0b, 1b); to = (12b, 7b, 1b); block = oak; } floor f { y = 0b; height = 7b; room r { from = (2b, 2b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak; interior { dna { arch = rustic; } alcove hearth { kind = fireplace; wall = north; at = 3; width = 3; height = 3; } } } facade r.south { door { at = center; width = 1b; height = 2b; block = door; } } } }`;
   const thick = compileStructureUnits(
+    testSurfaces,
     'ta.ashfox',
     new Map([['ta.ashfox', parseStructureSource(thickSrc, 'ta.ashfox')]]),
     {},
@@ -153,6 +156,7 @@ const testWallThicknessAwareAlcoves = (): void => {
   );
   const octSrc = `ashfox 1 structure oct_env { size = (11b, 8b, 11b); palette { stone = "minecraft:stone_bricks"; oak = "minecraft:oak_planks"; roof = "minecraft:spruce_stairs"; ridge = "minecraft:spruce_slab[type=bottom]"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; } floor f { y = 0b; height = 5b; room tower { from = (1b, 1b); size = (9b, 9b); shape = octagon; kind = tower; plinth = stone; floor = oak; wall = stone; ceiling = oak; } facade tower.south { door { at = center; width = 1b; height = 2b; block = door; } } } roof { on = tower; style = hip; pitch = steep; stair = roof; ridge = ridge; } }`;
   const oct = compileStructureUnits(
+    testSurfaces,
     'oct.ashfox',
     new Map([['oct.ashfox', parseStructureSource(octSrc, 'oct.ashfox')]]),
     {},
@@ -183,6 +187,7 @@ const compileFootprint = (
     ${afterFloor}
   }`;
   return compileStructureUnits(
+    testSurfaces,
     'rooms.ashfox',
     new Map([['rooms.ashfox', parseStructureSource(source, 'rooms.ashfox')]]),
     {},

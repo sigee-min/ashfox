@@ -1,3 +1,4 @@
+import { standardSpecifier } from '../../project/stdlib/defaults';
 import {
   LOOK_PRESET_IDS,
   type LookPresetId,
@@ -9,7 +10,7 @@ import type { LookBlockSpec } from '../../project/directory/lookDecl';
 import { assertClosedChoice } from '../../project/program/syntax/blockLowering';
 import type { SourceSpan } from '../../project/source/contract';
 import { failWorld, failWorldImport } from '../../project/world/parseSpec';
-import { WORLD_LOOK_STD_MODULE } from '../../project/stdlib/resolve';
+
 import { presetDesignName } from '../presetDesignName';
 import { createLookDesignReader, type LookDesignValues } from './design';
 
@@ -105,7 +106,7 @@ export const resolveLook = (
         }
       : specOrPreset;
   const ref = spec.preset;
-  const specifier = ref.kind === 'std' ? WORLD_LOOK_STD_MODULE : ref.path;
+  const specifier = ref.kind === 'std' ? standardSpecifier(readSource, 'look') : ref.path;
   const modulePath = readLookDesign.resolve(entryPath, specifier);
   const source = modulePath === null ? undefined : readSource(modulePath);
   if (modulePath === null || source === undefined) {

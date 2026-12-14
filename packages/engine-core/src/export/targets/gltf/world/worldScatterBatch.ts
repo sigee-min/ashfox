@@ -33,12 +33,12 @@ type ModelPlacement = PlacedWorldProp & { readonly asset: WorldPropAsset };
 export type InstancedWorldProp =
   ModelPlacement | (PlacedWorldProp & { readonly bundle: ModelPropBundle });
 
-type FixtureSource = Pick<WorldProduct, 'fixtures' | 'structures'>;
+type FixtureSource = Pick<WorldProduct, 'fixtures' | 'structures' | 'id' | 'surfaces'>;
 
 const fixtureBundle = (product: FixtureSource, asset: string): ModelPropBundle | undefined => {
   const structure = fixtureSpecOf(product.fixtures, asset)?.structure;
   const ref = structure && product.structures?.[structure.id];
-  return ref && compileStructurePropBundle(ref);
+  return ref && compileStructurePropBundle(product, ref);
 };
 
 export const collectInstancedProps = (

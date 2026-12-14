@@ -1,10 +1,11 @@
+import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import * as THREE from 'three';
 import type { WorldProduct, WorldScatterInstance } from '../../src/compiler/world/contract';
 import { sampleVoxelColumnElevation } from '../../src/compiler/world/noise';
 import { TREE_BARK_BLOCKS } from '../../src/compiler/structure/tiles/treeBlocks';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import {
   clearVoxelLocal,
   getLayerWorld,
@@ -179,7 +180,7 @@ const c11 = buildStampedVol(0, 0);
 
 // Catalog trunks fuse into ChunkVoxelVolume: the anchor column at each placement's ground block
 // holds catalog bark, and the lowest bark of that column stands on solid ground.
-const CATALOG_BARK = new Set(TREE_BARK_BLOCKS.map((b) => resolveAnyTileLayer(b.side)));
+const CATALOG_BARK = new Set(TREE_BARK_BLOCKS.map((b) => testLayer(b.side)));
 const trunkChecks = [
   [c00, 'english_oak', -1, oak0Y, -25],
   [c10, 'scots_pine', 0, pine90Y, -13],
@@ -397,7 +398,7 @@ const runAsyncChecks = async (): Promise<void> => {
   const manifest = JSON.parse(serial.manifestJson) as {
     textureFiles: string[];
   };
-  assert.ok(manifest.textureFiles.includes('chunks/textures/leaf_base.png'));
+  assert.ok(!manifest.textureFiles.includes('chunks/textures/leaf_base.png'));
   assert.equal(
     manifest.textureFiles.some((f) => f.includes('shoot')),
     false,

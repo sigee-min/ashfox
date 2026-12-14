@@ -1,3 +1,4 @@
+import { lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import {
   type WorldTimeStage,
 } from '../../../../packages/library/sdk/spec/worldManifest';
 import { deriveTimeStages } from '../../src/compiler/world/atmoLook';
-import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource } from '../../src/project/world';
 import { testWorldLook } from '../support/look';
 
@@ -31,12 +32,7 @@ world prism {
 );
 const source = fs
   .readFileSync(
-    path.resolve(
-      __dirname,
-      '../../../..',
-      'packages',
-      virtualLibraryLogicalPath(WORLD_LOOK_STD_MODULE),
-    ),
+    path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(lookSpec)),
     'utf8',
   )
   .replace('export design SunlitVoxel', 'export design PrismVeil');

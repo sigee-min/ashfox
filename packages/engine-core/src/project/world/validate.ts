@@ -1,5 +1,5 @@
 import { entryBucketViolation } from '../directory/canonicalLayout';
-import { resolveImportPath } from '../stdlib/resolve';
+import { resolveImportPath, isStdAssetPath, isVirtualLibrarySpecifier } from '../stdlib/resolve';
 import type { WorldBoulevardSpec } from './boulevard/contract';
 import type { SourceSpan } from '../source/contract';
 import {
@@ -130,11 +130,14 @@ export const validateWorldImportAliases = (
 /** Classifies world imports by their resolved canonical workspace path. */
 export const worldImportKind = (file: string, specifier: string): WorldEntryImport['kind'] => {
   const resolved = resolveImportPath(file, specifier);
+  if (resolved && isStdAssetPath(resolved)) return 'asset';
   return resolved && !entryBucketViolation(resolved, 'model') ? 'model' : 'structure';
 };
 
 const assertRelativeImportPaths = (imports: readonly WorldEntryImport[], file: string): void => {
   for (const imp of imports) {
+    if (isVirtualLibrarySpecifier(imp.path) && isStdAssetPath(resolveImportPath(file, imp.path)!))
+      continue;
     if (!imp.path.startsWith('./') && !imp.path.startsWith('../')) {
       failWorldImport(file, imp.span, 'relative world import path', imp.path);
     }
@@ -186,7 +189,7 @@ export const validateEntryImports = (
 ): void => {
   assertRelativeImportPaths(imports, file);
   const structureImports = imports.filter((imp) => imp.kind === 'structure');
-  const aliases = new Set(structureImports.map((imp) => imp.alias));
+  const aliases = new Set(imports.filter((i) => i.kind !== 'model').map((imp) => imp.alias));
   const used = new Set([...pois, ...scatters].map(({ asset }) => asset));
   for (const s of settlements) {
     for (const b of s.buildings) {

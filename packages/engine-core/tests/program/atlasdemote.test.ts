@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces as std } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src';
 import type { StructureBakedBatch } from '../../src/compiler/structure/contract';
@@ -20,12 +22,10 @@ import {
 } from '../../src/export/targets/gltf/structure/atlasSlice';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import type { TextureAsset } from '../../src/model/texture';
-
 const EPS = 1e-6;
 const approx = (a: number, b: number, label: string): void => {
   assert.ok(Math.abs(a - b) <= EPS, `${label}: expected ${b}, got ${a}`);
 };
-
 const approxArray = (
   actual: readonly number[],
   expected: readonly number[],
@@ -36,19 +36,16 @@ const approxArray = (
     approx(actual[i]!, expected[i]!, `${label}[${i}]`);
   }
 };
-
 const quadUv = (pu: number, pv: number, du: number, dv: number): number[] => {
   const out = new Array<number>(8);
   writeQuadUv(out, pu, pv, du, dv);
   return out;
 };
-
 const rotUv = (pu: number, pv: number, du: number, dv: number): number[] => {
   const out = new Array<number>(8);
   writeQuadUvRotated(out, pu, pv, du, dv);
   return out;
 };
-
 const makeQuadBatch = (
   w: number,
   h: number,
@@ -64,7 +61,6 @@ const makeQuadBatch = (
   b.indices.pushQuadIndices(0, flip);
   return b;
 };
-
 const demote = (
   src: ReturnType<typeof createMeshBatchBuffers>,
   rect?: { u0: number; v0: number; uSpan: number; vSpan: number },
@@ -73,7 +69,6 @@ const demote = (
   appendDemotedFullBatch(dst, readableMeshBatch(src), rect);
   return finalizeMeshBatchBuffers(dst);
 };
-
 const makeTexture = (id: string): TextureAsset => ({
   id,
   name: id,
@@ -92,7 +87,6 @@ const makeTexture = (id: string): TextureAsset => ({
   renderSides: 'auto',
   raster: { background: '#808080', backgroundAlpha: 255, canvasDetails: [] },
 });
-
 const verifyRotatedPillarDemotion = (): void => {
   for (const [mw, mh, flip] of [
     [3, 2, false],
@@ -103,13 +97,11 @@ const verifyRotatedPillarDemotion = (): void => {
     const src = makeQuadBatch(mw, mh, uvs, flip);
     const saved = countMultiQuadSavings(src.uvs.subarray());
     assert.equal(saved, mw * mh - 1, `rotated ${mw}x${mh} savings`);
-
     const rect = { u0: 0.25, v0: 0.5, uSpan: 0.5, vSpan: 0.25 };
     const out = demote(src, rect);
     const quads = out.indices.length / 6;
     assert.equal(quads, mw * mh, `rotated ${mw}x${mh} quad count`);
     assert.equal(quads - 1, saved, `rotated ${mw}x${mh} extra quads match savings`);
-
     const expectedUv = [
       rect.u0,
       rect.v0,
@@ -143,7 +135,6 @@ const verifyRotatedPillarDemotion = (): void => {
     assert.equal(coveredCells.size, mw * mh, `rotated ${mw}x${mh} covers all unique unit cells`);
   }
 };
-
 const verifyAllQuarterTurnsAndOrientations = (): void => {
   const cases: readonly (readonly [string, readonly number[], readonly number[]])[] = [
     ['0deg', [0, 2, 3, 2, 3, 0, 0, 0], [0, 1, 1, 1, 1, 0, 0, 0]],
@@ -163,12 +154,10 @@ const verifyAllQuarterTurnsAndOrientations = (): void => {
     }
   }
 };
-
 const verifyFractionalSpansAndUnitSubquads = (): void => {
   const rect = { u0: 0.1, v0: 0.2, uSpan: 0.4, vSpan: 0.5 };
   const mapUv = (uv: readonly number[]): number[] =>
     uv.map((val, idx) => (idx % 2 === 0 ? rect.u0 + val * rect.uSpan : rect.v0 + val * rect.vSpan));
-
   // Stretched bottom slab strip: 3 x 0.5 with V in [0.5, 1.0].
   const botSrc = makeQuadBatch(3, 0.5, quadUv(0, 0.5, 3, 0.5));
   assert.equal(countMultiQuadSavings(botSrc.uvs.subarray()), 2);
@@ -181,14 +170,12 @@ const verifyFractionalSpansAndUnitSubquads = (): void => {
       `bottom slab q${q}`,
     );
   }
-
   // Stretched top slab strip: 3 x 0.5 with V in [0.0, 0.5].
   const topOut = demote(makeQuadBatch(3, 0.5, quadUv(0, 0, 3, 0.5)));
   assert.equal(topOut.indices.length / 6, 3);
   for (let q = 0; q < 3; q += 1) {
     approxArray(topOut.uvs.slice(q * 8, q * 8 + 8), [0, 0.5, 1, 0.5, 1, 0, 0, 0], `top slab q${q}`);
   }
-
   // Stretched stair strip with fractional U band [0.5, 1.0] and repeating V span 4.
   const stairSrc = makeQuadBatch(0.5, 4, quadUv(0.5, 0, 0.5, 4));
   assert.equal(countMultiQuadSavings(stairSrc.uvs.subarray()), 3);
@@ -201,7 +188,6 @@ const verifyFractionalSpansAndUnitSubquads = (): void => {
       `stair U-band q${q}`,
     );
   }
-
   // Stretched rotated partial band: V repeats 0..3, U stays in [0.5, 1.0].
   const rotPartialOut = demote(makeQuadBatch(3, 0.5, rotUv(0, 0.5, 3, 0.5)));
   assert.equal(rotPartialOut.indices.length / 6, 3);
@@ -270,6 +256,7 @@ structure demote_parity {
   box { from = (4b, 0b, 4b); to = (5b, 0b, 4b); block = sr; }
 }`;
   const product = compileStructureUnits(
+    std,
     'demote_parity.ashfox',
     new Map([['demote_parity.ashfox', parseStructureSource(src, 'demote_parity.ashfox')]]),
     {},
@@ -415,7 +402,13 @@ structure demote_parity {
   };
   addRotated('oak_log_side', 3, 3, 2); // savings = 3 * 5 = 15 >= 12 -> promoted!
   addRotated('spruce_log_side', 1, 2, 3); // savings = 5 < 12 -> demoted into 6 quads!
-  const packed = packStructureBatches(fullBatches, repeatingKeys, new Map(), product.grid);
+  const packed = packStructureBatches(
+    fullBatches,
+    repeatingKeys,
+    new Map(),
+    product.grid,
+    testSurfaceCatalog,
+  );
   assert.deepEqual(
     packed.batches.map((b) => b.textureId),
     ['struct_atlas_opaque', 'struct_opaque_oak_log_side'],

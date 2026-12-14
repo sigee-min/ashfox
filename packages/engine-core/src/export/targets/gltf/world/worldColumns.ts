@@ -1,3 +1,5 @@
+import { WORLD_BIOME_IDS } from '../../../../compiler/world/contract';
+import { sourceTable } from './surfaceRegistry';
 import {
   WATER_FLUSH_OFFSET,
   hasStandingWater,
@@ -9,7 +11,6 @@ import { sampleGridBilinear } from '../../../../compiler/world/noise';
 import { worldChunkIndex, worldChunkOrigin } from '../../../../compiler/world/walkability';
 import { computeWorldBaseStep } from '../../../../project/world/limits';
 import {
-  BIOME_TILE_IDX,
   DEFAULT_BIOME_IDX,
   classifyWaterBand,
   resolveColumnSurface,
@@ -20,8 +21,8 @@ export interface ChunkColumnScratch {
   capacity: number;
   heights: Float32Array;
   biomes: Uint8Array;
-  tiles: Uint8Array;
-  slots: Uint8Array;
+  tiles: Uint16Array;
+  slots: Uint16Array;
   flags: Uint8Array;
   keys: Uint32Array;
   waterTops: Float32Array;
@@ -41,17 +42,19 @@ export const ensureChunkColumnScratch = (
   cellCount: number,
 ): ChunkColumnScratch => {
   if (current && current.capacity >= cellCount) return current;
+  // Volume stamping samples one halo column immediately after the core grid.
+  const capacity = cellCount + 1;
   return {
     capacity: cellCount,
-    heights: new Float32Array(cellCount),
-    biomes: new Uint8Array(cellCount),
-    tiles: new Uint8Array(cellCount),
-    slots: new Uint8Array(cellCount),
-    flags: new Uint8Array(cellCount),
-    keys: new Uint32Array(cellCount),
-    waterTops: new Float32Array(cellCount),
-    visited: new Uint8Array(cellCount),
-    waterBands: new Int8Array(cellCount),
+    heights: new Float32Array(capacity),
+    biomes: new Uint8Array(capacity),
+    tiles: new Uint16Array(capacity),
+    slots: new Uint16Array(capacity),
+    flags: new Uint8Array(capacity),
+    keys: new Uint32Array(capacity),
+    waterTops: new Float32Array(capacity),
+    visited: new Uint8Array(capacity),
+    waterBands: new Int8Array(capacity),
     seed: 0,
   };
 };
@@ -232,11 +235,11 @@ export const writeColumnSample = (
   const hf = product.heightfield;
   const seed = product.source?.terrain.seed ?? 0;
   scratch.seed = seed;
-  writeSingleColumnScratch(hf, seed, scratch, cellIdx, columnGridIndex(hf, wx, wz), wx, wz);
+  writeSingleColumnScratch(product, seed, scratch, cellIdx, columnGridIndex(hf, wx, wz), wx, wz);
 };
 
 const writeSingleColumnScratch = (
-  hf: WorldProduct['heightfield'],
+  product: WorldProduct,
   seed: number,
   scratch: ChunkColumnScratch,
   cellIdx: number,
@@ -244,10 +247,11 @@ const writeSingleColumnScratch = (
   wx: number,
   wz: number,
 ): void => {
+  const hf = product.heightfield;
   const h = columnTopHeight(hf, idx, wx, wz);
   const rawBiome = hf.biomes[idx]!;
-  const biomeIdx = rawBiome < BIOME_TILE_IDX.length ? rawBiome : DEFAULT_BIOME_IDX;
-  const { tileIdx, slotIdx, topRot90 } = resolveColumnSurface(hf, idx, {
+  const biomeIdx = rawBiome < WORLD_BIOME_IDS.length ? rawBiome : DEFAULT_BIOME_IDX;
+  const { tile, slot, topRot90 } = resolveColumnSurface(hf, idx, {
     wx,
     wz,
     y: h - 1,
@@ -255,7 +259,9 @@ const writeSingleColumnScratch = (
   });
   scratch.heights[cellIdx] = h;
   scratch.biomes[cellIdx] = biomeIdx;
-  scratch.tiles[cellIdx] = tileIdx;
+  const { index } = sourceTable(product);
+  const slotIdx = index(slot);
+  scratch.tiles[cellIdx] = tile === slot ? slotIdx : index(tile);
   scratch.slots[cellIdx] = slotIdx;
   const mask = hf.cavePortalMask[idx]!;
   scratch.flags[cellIdx] =
@@ -289,7 +295,7 @@ export const fillChunkColumnScratch = (
     for (let lx = 0; lx < n; lx += 1) {
       const wx = originX + (lx + 0.5) * stepM;
       writeSingleColumnScratch(
-        hf,
+        product,
         seed,
         scratch,
         cellRow + lx,

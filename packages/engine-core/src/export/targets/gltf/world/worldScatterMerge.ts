@@ -24,6 +24,7 @@ interface MergedPartBuffers {
   readonly pos: number[];
   readonly nrm: number[];
   readonly uv: number[];
+  readonly roles: PropGeometry['roles'][number][];
   readonly uv1: number[];
   readonly col: number[];
   readonly idx: number[];
@@ -33,6 +34,7 @@ const createMergedBuffers = (): MergedPartBuffers => ({
   pos: [],
   nrm: [],
   uv: [],
+  roles: [],
   uv1: [],
   col: [],
   idx: [],
@@ -62,6 +64,7 @@ const appendPartInstance = (
   const slopeK = inst.riseY && spanX > 1e-4 ? inst.riseY / spanX : 0;
   const vCount = src.positions.length / 3;
   for (let v = 0; v < vCount; v += 1) {
+    dst.roles.push(src.roles[v]!);
     const i = v * 3;
     const [lx, ly, lz] = [
       src.positions[i]! * sx,
@@ -89,6 +92,7 @@ const toPropGeometry = (buf: MergedPartBuffers): PropGeometry => ({
   positions: buf.pos,
   normals: buf.nrm,
   uvs: buf.uv,
+  roles: buf.roles,
   colors: linearVertexColors(buf.col, 4),
   indices: buf.idx,
 });
@@ -168,6 +172,7 @@ const compileMergedScatter = (
           solid: compilePropPrimitive(
             writer,
             toPropGeometry(solid),
+            mats.surface,
             mats.solid,
             new Float32Array(solid.uv1),
           ),
@@ -178,6 +183,7 @@ const compileMergedScatter = (
           glow: compilePropPrimitive(
             writer,
             toPropGeometry(glow),
+            mats.surface,
             mats.emissive,
             new Float32Array(glow.uv1),
           ),

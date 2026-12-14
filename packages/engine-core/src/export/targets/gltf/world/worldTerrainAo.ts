@@ -34,6 +34,11 @@ export const buildTerrainAoLutPng = (): WorldAtlasPng => getTerrainAoLutPng();
 
 const aoToLutU = (ao: number): number => (0.5 + clamp01(ao) * (LUT_WIDTH - 1)) / LUT_WIDTH;
 
+// Multiplication by 257 expands an 8-bit layer to UNORM16. Its inverse
+// modulo 65536 is -255, so larger draft indices also round-trip before
+// the bundle assigns the final 0..254 layers.
+export const decodeDraftSurface = (v: number) => (Math.round(v * 65535) * -255) & 65535;
+
 /** Builds a 4-corner `TEXCOORD_1` tuple (`x = AO LUT U`, `y = Texture2DArray layer / 255`). */
 export const aoQuadUv1 = (
   ao0: number,
@@ -42,7 +47,9 @@ export const aoQuadUv1 = (
   ao3 = ao0,
   layer = 0,
 ): readonly [number, number, number, number, number, number, number, number] => {
-  const layerV = clamp01(layer / 255);
+  if (!Number.isInteger(layer) || layer < 0 || layer >= 65535)
+    throw new RangeError('Invalid terrain surface layer ' + layer);
+  const layerV = ((layer * 257) & 65535) / 65535;
   return [
     aoToLutU(ao0),
     layerV,

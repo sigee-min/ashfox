@@ -10,13 +10,13 @@ import { MAX_CHUNK_GLB_BYTES } from '../../src/audit/world/chunkPerf';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { stackedPlacements } from '../../src/compiler/world/village/towerStack';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../support/chunk';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import { buildPlacementWindowToneGrid } from '../../src/export/targets/gltf/world/worldWindowLod';
 import { waitForMeshoptEncoder } from '../../src/index';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
-import { compileWithStdLook, testWorldAmbient } from '../support/look';
+import { testSurfaces, compileWithStdLook, testWorldAmbient } from '../support/look';
 import { compileBlock, readBlock as readAsset } from '../support/highrise';
 import type {
   WorldCompiledPlacement,
@@ -27,19 +27,15 @@ import {
   ensureChunkColumnScratch,
   fillChunkColumnScratch,
 } from '../../src/export/targets/gltf/world/worldColumns';
-
 const MODULES = ['foyer', 'storey', 'attic'] as const;
-
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof WorldInputError &&
   error.detail.code === code &&
   (error.detail.span?.start.line ?? 0) >= 1;
-
 const IMPORTS = [
   ...MODULES.map((m) => `import "../structures/blocks/${m}.ashfox" as ${m};`),
   'import "../structures/trees/urban_street_tree.ashfox" as urban_street_tree;',
 ].join('\n  ');
-
 const world = (towerBody: string, size = 256): string =>
   `ashfox 1
 world tower_probe {
@@ -211,7 +207,7 @@ const testDesignModuleReads = (): void => {
   const { probe, file, sources, root, middle, leaf, shaft } = designModuleProbe();
   const reads: string[] = [];
   const resolve = () =>
-    resolveWorldStructures(probe, file, (key) => {
+    resolveWorldStructures(testSurfaces, probe, file, (key) => {
       reads.push(key);
       return sources.get(key);
     }).structures;
@@ -242,6 +238,7 @@ const testDesignCatalog = (): void => {
   const src = world(tower(20, 'storey.center'));
   const unit = parseWorldSource(src, 'assets/worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'assets/worlds/tower_probe.ashfox',
     readAsset,
@@ -286,6 +283,7 @@ const testPlacementHeightLimit = (): void => {
 const testSubterraneanOriginY = (): void => {
   const unit = parseWorldSource(world(tower(2)), 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'worlds/tower_probe.ashfox',
     readAsset,
@@ -345,6 +343,7 @@ const stampChunk = (product: WorldProduct, originX: number, originZ: number, n: 
 const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   const unit = parseWorldSource(world(tower(40)), 'worlds/tower_probe.ashfox');
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'worlds/tower_probe.ashfox',
     readAsset,
@@ -353,8 +352,8 @@ const testFortyFloorStampedEquivalenceAndDeterminism = (): void => {
   const b = compileWithStdLook(unit, { structures, trees, file: 'worlds/tower_probe.ashfox' });
   assert.equal(JSON.stringify(a.settlements), JSON.stringify(b.settlements), 'deterministic');
 
-  const glbA = buildSingleChunkGlb(a, 1, 1, -32, -32, 0, 260, []);
-  const glbB = buildSingleChunkGlb(b, 1, 1, -32, -32, 0, 260, []);
+  const glbA = buildTestChunk(a, 1, 1, -32, -32, 0, 260, []);
+  const glbB = buildTestChunk(b, 1, 1, -32, -32, 0, 260, []);
   assert.ok(Buffer.from(glbA.glbBytes).equals(Buffer.from(glbB.glbBytes)), 'byte-identical GLB');
 
   const settlement = a.settlements[0]!;
@@ -403,6 +402,7 @@ const testTowerChunkBudget = (): void => {
   assert.equal(Math.max(...floors), 40);
 
   const { structures, trees } = resolveWorldStructures(
+    testSurfaces,
     unit,
     'assets/worlds/banking.ashfox',
     readAsset,
@@ -429,8 +429,8 @@ const testTowerChunkBudget = (): void => {
     })),
   };
   // Chunk (5, 2) covers x=[32,64), z=[-64,-32) containing 40-floor bank_3 at (48, -40).
-  const towerChunk = buildSingleChunkGlb(product, 5, 2, 32, -64, 0, 260, []);
-  const baseChunk = buildSingleChunkGlb(baseline, 5, 2, 32, -64, 0, 260, []);
+  const towerChunk = buildTestChunk(product, 5, 2, 32, -64, 0, 260, []);
+  const baseChunk = buildTestChunk(baseline, 5, 2, 32, -64, 0, 260, []);
   assert.ok(
     towerChunk.glbBytes.byteLength <= MAX_CHUNK_GLB_BYTES,
     `chunk GLB ${towerChunk.glbBytes.byteLength} bytes <= ${MAX_CHUNK_GLB_BYTES}`,

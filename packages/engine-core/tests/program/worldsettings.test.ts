@@ -1,15 +1,12 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testAtlas } from '../support/atlas';
 import { horizonDrawBudget } from '../../src/audit/world/drawBudget';
 import assert from 'node:assert/strict';
 import { createAshfoxWaterMaterial } from '../../../../packages/library/sdk/three/adapters/v185';
-import {
-  DEFAULT_ASHFOX_SETTINGS,
-  buildTerrainPbrAtlas,
-  buildWorldGltfBundle,
-  parseWorldSource,
-} from '../../src';
+import { DEFAULT_ASHFOX_SETTINGS, buildWorldGltfBundle, parseWorldSource } from '../../src';
 import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
-import { synthesizeProceduralStructureTile } from '../../src/textures/procedural/structure';
+import { bakeStructureTile } from '../../src/compiler/structure/mesh/tile';
 import { compileWithStdLook } from '../support/look';
 import { readGlbWaterVertices } from '../support/winding';
 
@@ -66,10 +63,10 @@ assert.equal(threeMat.uniforms.uGodRayStrength!.value, 1.35);
 assert.equal(threeMat.uniforms.uUnderwaterClarity!.value, 0.42);
 threeMat.dispose();
 
-// 3. buildTerrainPbrAtlas reflects normalStrength override & preserves default fast path.
-const defAtlas = buildTerrainPbrAtlas();
-assert.equal(buildTerrainPbrAtlas({ blocks: { normalStrength: 0.35 } }), defAtlas);
-const strongAtlas = buildTerrainPbrAtlas({ blocks: { normalStrength: 0.7 } });
+// 3. testAtlas reflects normalStrength override & matches explicit defaults.
+const defAtlas = testAtlas();
+assert.deepEqual(testAtlas({ blocks: { normalStrength: 0.35 } }), defAtlas);
+const strongAtlas = testAtlas({ blocks: { normalStrength: 0.7 } });
 assert.notEqual(strongAtlas.normalPng.bytes.length, 0);
 assert.equal(
   Buffer.from(defAtlas.normalPng.bytes).equals(Buffer.from(strongAtlas.normalPng.bytes)),
@@ -78,13 +75,13 @@ assert.equal(
 );
 
 // 4. Procedural structure tile synthesizer honors normalStrength and tilePx settings.
-const calmPlanks = synthesizeProceduralStructureTile(
+const calmPlanks = bakeStructureTile(
+  testSurfaceCatalog,
   'oak_planks',
   128,
-  3,
   DEFAULT_ASHFOX_SETTINGS.blocks,
 );
-const vividPlanks = synthesizeProceduralStructureTile('oak_planks', 128, 3, {
+const vividPlanks = bakeStructureTile(testSurfaceCatalog, 'oak_planks', 128, {
   ...DEFAULT_ASHFOX_SETTINGS.blocks,
   normalStrength: 0.7,
 });

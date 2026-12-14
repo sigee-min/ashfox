@@ -50,12 +50,13 @@ vAshfoxViewT = normalize((viewMatrix * vec4(ashfoxVoxelT, 0.0)).xyz);
 vAshfoxViewB = normalize((viewMatrix * vec4(ashfoxVoxelB, 0.0)).xyz);
 
 // @section arr_frag_pars
+#define ASHFOX_TERRAIN_FLAGS
 uniform highp sampler2DArray uAshfoxTerrainBaseArr;
 uniform highp sampler2DArray uAshfoxTerrainOrmhArr;
 uniform highp sampler2DArray uAshfoxTerrainNormArr;
 uniform float uAshfoxHasOrmhArr;
 uniform float uAshfoxHasNormArr;
-uniform vec4 uAshfoxPomDepth[ASHFOX_SURFACE_LAYER_CAPACITY / 4];
+uniform vec4 uAshfoxPomDepth[(ASHFOX_SURFACE_LAYER_CAPACITY + 3) / 4];
 uniform float uAshfoxSunElevation;
 uniform float uAshfoxPomFadeStart;
 uniform float uAshfoxPomFadeEnd;
@@ -188,9 +189,7 @@ vec3 ashfoxTerrainTangentNormal(vec2 uv, float layer, vec2 gradX, vec2 gradY, ve
 
 // @section arr_frag_setup
 #include <logdepthbuf_fragment>
-vec2 ashfoxArrBaseUv = vAshfoxTerrainUv;
-vec2 ashfoxUvDx = dFdx(ashfoxArrBaseUv);
-vec2 ashfoxUvDy = dFdy(ashfoxArrBaseUv);
+
 // Interpolate the linear vector across merged faces before measuring distance and angle.
 float ashfoxDist = length(vAshfoxTView);
 bool ashfoxFarTier = ashfoxDist > ASHFOX_POM_MID_TIER_MAX_M;
@@ -198,12 +197,22 @@ float ashfoxArrLayer = clamp(floor(vAshfoxTerrainUv1.y * 255.0 + 0.5), 0.0, floa
 int ashfoxLayerIdx = min(int(ashfoxArrLayer), ASHFOX_SURFACE_LAYER_CAPACITY - 1);
 vec4 ashfoxLayerMeta = uAshfoxSurfaceLayers[ashfoxLayerIdx];
 vec4 ashfoxClassOptics = uAshfoxSurfaceClasses[int(ashfoxLayerMeta.y)];
+uint ashfoxSurfaceFlags = uint(ashfoxLayerMeta.x);
+// On axial voxel faces the three planar weights are one-hot. Use the
+// same signed world axes as the tangent frame for all texture channels.
+vec2 ashfoxArrBaseUv = vAshfoxTerrainUv;
+if ((ashfoxSurfaceFlags & 32u) != 0u) {
+  vec3 projected = mat3(viewMatrix) * vAshfoxWorldPos;
+  ashfoxArrBaseUv = vec2(dot(projected, vAshfoxViewT), dot(projected, vAshfoxViewB));
+}
+vec2 ashfoxUvDx = dFdx(ashfoxArrBaseUv);
+vec2 ashfoxUvDy = dFdy(ashfoxArrBaseUv);
 vec2 ashfoxStochUv = ashfoxArrBaseUv;
 vec2 ashfoxUvGradX = ashfoxUvDx;
 vec2 ashfoxUvGradY = ashfoxUvDy;
 vec3 ashfoxRotTView = vAshfoxTView / max(ashfoxDist, 0.0001);
 mat2 ashfoxUvTransform = mat2(1.0);
-uint ashfoxVarMask = uint(ashfoxLayerMeta.x);
+uint ashfoxVarMask = ashfoxSurfaceFlags & 7u;
 bool ashfoxVaries = ashfoxVarMask != 0u;
 float ashfoxF0 = ashfoxVaries && ashfoxClassOptics.x >= 0.0 ? ashfoxClassOptics.x : 0.04;
 float ashfoxBlockWeight = 0.0;

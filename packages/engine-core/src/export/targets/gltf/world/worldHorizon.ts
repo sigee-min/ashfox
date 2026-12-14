@@ -8,7 +8,9 @@ import { buildGlb } from '../mesh/glb';
 import { compressGltfWithMeshoptSync, isMeshoptEncoderReady } from '../mesh/meshopt';
 import { compileGltfPrimitive } from '../mesh/primitive';
 import { quantizeGltfDocument } from '../mesh/quantize';
-import { ATLAS_SLOT_COUNT, atlasSlotAlbedoSrgb } from './worldAtlas';
+import { decodeDraftSurface } from './worldTerrainAo';
+import { sourceTable } from './surfaceRegistry';
+
 import { chunkLodBlockSizes } from './worldBorder';
 import { type GreedyMeshBuffers } from './worldBuffer';
 import { appendOceanExtension } from './worldOceanMesh';
@@ -36,8 +38,8 @@ type Rgb = readonly [number, number, number];
 class HorizonPalette {
   readonly colors: Rgb[] = [];
 
-  constructor() {
-    for (let s = 0; s < ATLAS_SLOT_COUNT; s += 1) this.colors.push(atlasSlotAlbedoSrgb(s));
+  constructor(product: WorldProduct) {
+    this.colors.push(...sourceTable(product).albedo);
   }
 
   addColor(rgb: Rgb): number {
@@ -119,8 +121,8 @@ const appendHorizonChunk = (
     reg.terrain.indices,
   );
   for (let i = 0; i < reg.terrain.positions.length / 3; i += 1) {
-    const layer = Math.round((reg.terrain.uv1?.[i * 2 + 1] ?? 0) * 255);
-    dst.entries.push(Math.max(0, Math.min(ATLAS_SLOT_COUNT - 1, layer)));
+    const layer = decodeDraftSurface(reg.terrain.uv1?.[i * 2 + 1] ?? 0);
+    dst.entries.push(layer);
   }
   appendHorizonWater(dst.water, reg.water);
 };
@@ -322,7 +324,7 @@ const compileHorizonWater = (
  * one-row albedo palette (no `COLOR_0`) and, when the world has water, one separate water node/mesh.
  */
 export const buildWorldHorizonGlb = (product: WorldProduct): Uint8Array => {
-  const palette = new HorizonPalette();
+  const palette = new HorizonPalette(product);
   const mesh = buildHorizonMesh(product);
   applyHorizonMountainTones(product, mesh, palette);
   const width = palette.width;

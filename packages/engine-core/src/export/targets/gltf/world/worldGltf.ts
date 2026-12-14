@@ -17,7 +17,8 @@ import {
   type WorldChunkMeta,
   type WorldTextureArtifact,
 } from './worldChunk';
-import { buildSingleChunkGlb } from './worldChunkGlb';
+import { packWorldSurfaces } from './surfacePacking';
+import { prepareSingleChunkGlb, encodeChunkDraft } from './worldChunkGlb';
 import type { ChunkTerrainSeal } from './worldSeal';
 import { buildChunkBoxColliders } from './worldColliders';
 import { buildWorldHorizonGlb } from './worldHorizon';
@@ -46,8 +47,13 @@ export interface WorldChunkArtifact {
   readonly terrainSeal: ChunkTerrainSeal;
 }
 
+export type WorldChunkDraft = Omit<WorldChunkArtifact, 'glbBytes'> & {
+  readonly draft: ReturnType<typeof prepareSingleChunkGlb>['draft'];
+};
+
 export interface WorldGltfBundle {
   /** Nominal terrain partition size in metres, independent of emitted geometry bounds. */
+  readonly surfaceIds: readonly string[];
   readonly chunkSize: number;
   readonly chunks: readonly WorldChunkArtifact[];
   readonly horizonGlbPath: string;
@@ -78,16 +84,16 @@ const collectChunkProps = (
 const formatWorldChunkArtifact = (
   cx: number,
   cz: number,
-  built: ReturnType<typeof buildSingleChunkGlb>,
+  built: ReturnType<typeof prepareSingleChunkGlb>,
   hBin: ReturnType<typeof encodeChunkHeightBin>,
   nav: ReturnType<typeof encodeChunkNavBin>,
   meta: ReturnType<typeof collectChunkMeta>,
   subBin?: { readonly path: string; readonly bytes: Uint8Array },
-): WorldChunkArtifact => ({
+): WorldChunkDraft => ({
   cx,
   cz,
   glbPath: worldChunkFile(cx, cz, 'glb'),
-  glbBytes: built.glbBytes,
+  draft: built.draft,
   heightBinPath: worldChunkFile(cx, cz, 'height'),
   heightBinBytes: hBin.bytes,
   navBinPath: worldChunkFile(cx, cz, 'nav'),
@@ -185,12 +191,12 @@ const buildSubMetaArtifact = (
   cz: number,
   originX: number,
   originZ: number,
-  built: ReturnType<typeof buildSingleChunkGlb>,
+  built: ReturnType<typeof prepareSingleChunkGlb>,
   props: ReturnType<typeof collectChunkProps>,
   hBin: ReturnType<typeof encodeChunkHeightBin>,
   nav: ReturnType<typeof encodeChunkNavBin>,
   shelter: ReturnType<typeof buildShelter>,
-): WorldChunkArtifact => {
+): WorldChunkDraft => {
   const { colliders, subRaw } = shelter;
   const subPath = worldChunkFile(cx, cz, 'sub');
   const meta = collectChunkMeta(
@@ -226,11 +232,11 @@ const buildWorldChunkArtifactWithCache = (
   cz: number,
   prepCache: Map<string, PreparedChunk>,
   settings?: AshfoxSettingsOverride,
-): WorldChunkArtifact => {
+): WorldChunkDraft => {
   const { originX, originZ, props, shelter } = prepareChunk(product, cx, cz, prepCache);
   const hBin = encodeChunkHeightBin(product, originX, originZ);
   const nav = encodeChunkNavBin(product, originX, originZ);
-  const built = buildSingleChunkGlb(
+  const built = prepareSingleChunkGlb(
     product,
     cx,
     cz,
@@ -247,12 +253,20 @@ const buildWorldChunkArtifactWithCache = (
 };
 
 /** Compiles one terrain chunk's GLB, height bin, nav bin, and metadata. */
-export const buildWorldChunkArtifact = (
+export const prepareWorldChunk = (
   product: WorldProduct,
   cx: number,
   cz: number,
   settings?: AshfoxSettingsOverride,
-): WorldChunkArtifact => buildWorldChunkArtifactWithCache(product, cx, cz, new Map(), settings);
+): WorldChunkDraft => buildWorldChunkArtifactWithCache(product, cx, cz, new Map(), settings);
+
+export const buildWorldChunkArtifact = (
+  ...args: Parameters<typeof prepareWorldChunk>
+): WorldChunkArtifact & { readonly surfaceIds: readonly string[] } => {
+  const { draft, ...chunk } = prepareWorldChunk(...args);
+  const { ids } = packWorldSurfaces(args[0], [{ draft }], args[3]);
+  return { ...chunk, surfaceIds: ids, glbBytes: encodeChunkDraft(draft) };
+};
 
 /** Draw calls of a GLB: one per primitive (terrain, and water when it is present). */
 const countGlbPrimitives = (glb: Uint8Array): number => {
@@ -266,16 +280,16 @@ const countGlbPrimitives = (glb: Uint8Array): number => {
 /** Sorts prebuilt chunks in canonical `(cz, cx)` order and builds horizon, canopy, and manifest. */
 export const assembleWorldGltfBundle = (
   product: WorldProduct,
-  rawChunks: readonly WorldChunkArtifact[],
+  rawChunks: readonly WorldChunkDraft[],
   prebuiltHorizon?: Uint8Array,
   prebuiltCanopy?: Uint8Array,
   settings?: AshfoxSettingsOverride,
   options?: { readonly partial?: boolean },
 ): WorldGltfBundle => {
-  const chunks = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
+  const drafts = [...rawChunks].sort((a, b) => a.cz - b.cz || a.cx - b.cx);
   // The manifest lists every POI; each must be drawn by exactly one chunk in a full export.
   if (!options?.partial) {
-    const chunkPois = chunks.reduce((sum, c) => sum + c.meta.poiCount, 0);
+    const chunkPois = drafts.reduce((sum, c) => sum + c.meta.poiCount, 0);
     if (chunkPois !== product.pois.length) {
       throw new Error(
         `World ${product.id}: ${product.pois.length} manifest POIs but ${chunkPois} chunk POIs`,
@@ -285,8 +299,14 @@ export const assembleWorldGltfBundle = (
   const horizonGlbBytes = prebuiltHorizon ?? buildWorldHorizonGlb(product);
   const canopyGlbBytes =
     prebuiltCanopy !== undefined ? prebuiltCanopy : buildDeclaredCanopyGlb(product);
-  const textures = buildWorldTerrainTextures(settings, product.floraSprites);
+  const registry = packWorldSurfaces(product, drafts, settings);
+  const chunks = drafts.map(({ draft, ...chunk }) => ({
+    ...chunk,
+    glbBytes: encodeChunkDraft(draft),
+  }));
+  const textures = buildWorldTerrainTextures(registry, settings, product.floraSprites);
   return {
+    surfaceIds: registry.ids,
     chunkSize: product.heightfield.chunkSize,
     chunks,
     horizonGlbPath: 'world_horizon.glb',
@@ -312,7 +332,7 @@ export const buildWorldGltfBundle = (
 ): WorldGltfBundle => {
   const hf = product.heightfield;
   const prepCache = new Map<string, PreparedChunk>();
-  const chunks: WorldChunkArtifact[] = [];
+  const chunks: WorldChunkDraft[] = [];
   for (let cz = 0; cz < hf.chunksPerAxis; cz += 1) {
     for (let cx = 0; cx < hf.chunksPerAxis; cx += 1)
       chunks.push(buildWorldChunkArtifactWithCache(product, cx, cz, prepCache, settings));

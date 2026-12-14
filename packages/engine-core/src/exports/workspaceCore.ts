@@ -94,6 +94,7 @@ export {
 } from '../project/directory/canonicalLayout';
 export {
   collectEntryClosure,
+  entrySourceImports,
   workspaceEntryDeclarations,
   joinPackagePath,
   resolvePackageImport,
@@ -102,6 +103,7 @@ export {
 export {
   buildStandaloneWorkspace,
   sliceWorkspace,
+  withStandardAssets,
   type SliceWorkspaceOptions,
   type StandaloneWorkspaceOptions,
   type WorkspaceSliceResult,

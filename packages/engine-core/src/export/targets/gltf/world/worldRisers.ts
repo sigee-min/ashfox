@@ -3,7 +3,7 @@ import type { WorldKitStamp } from '../../../../compiler/world/contractCivil';
 import { placementBounds } from '../../../../compiler/world/footprint';
 import type { WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
-import { TERRAIN_ATLAS_TILES, atlasTileIndex } from './worldAtlas';
+import type { sourceTable } from './surfaceRegistry';
 import {
   architectureRegion,
   chunkRegion,
@@ -12,7 +12,6 @@ import {
 } from './worldRegion';
 import { collectMergedCaveAndBasementIntervals, type SolidInterval } from './worldSubCuts';
 import { subterraneanIndex } from './worldSubIndex';
-import { TERRAIN_SURFACE_STRATA } from './worldSurfaceTable';
 import { getChunkBlockProps } from './worldTreeIndex';
 
 /** Volume Y headroom (blocks) above a natural block prop's ground. */
@@ -65,14 +64,11 @@ export const columnLayerBounds = (
   (floorTop ? Math.floor : Math.ceil)((hi - minY) / stepY),
 ];
 
-/** Top-tile `[topCap, midLayer, deepLayer]` atlas indices and fallback cliff tuple. */
-export const STRATA_INDICES: readonly (readonly [number, number, number])[] =
-  TERRAIN_ATLAS_TILES.map((tile) => {
-    const s = TERRAIN_SURFACE_STRATA[tile];
-    return [atlasTileIndex(s.topCap), atlasTileIndex(s.midLayer), atlasTileIndex(s.deepLayer)];
-  });
-export const FALLBACK_STRATA = STRATA_INDICES[atlasTileIndex('alpine_cliff')]!;
-
+export const columnStrata = (table: ReturnType<typeof sourceTable>, tile: number) => {
+  const strata = table.strata[tile];
+  if (!strata) throw new Error('Unknown surface slot ' + tile);
+  return strata;
+};
 const supportedFloor = (y: number) => Math.floor(y) - 2;
 
 const expandCaveSegRange = (

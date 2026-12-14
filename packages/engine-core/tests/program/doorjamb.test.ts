@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { cacheBlockState } from '../../src/compiler/structure/mesh/faceTexture';
@@ -34,6 +35,7 @@ structure windward {
   }
 }`;
   return compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},

@@ -1,9 +1,9 @@
+import { sourceTable } from './surfaceRegistry';
 import { isWetColumn } from './worldColumns';
 import { oceanSurface } from '../../../../compiler/world/waterSurface';
 import { fbm2d } from '../../../../compiler/world/noise';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 
-import { ATLAS_SLOT_ALBEDO, atlasSlotIndex, atlasTileIndex } from './worldAtlas';
 import { chunkLodBlockSizes } from './worldBorder';
 import { sampleOuterHeight, outerChunkSubSteps, oceanPadding } from './worldOceanBed';
 import { appendOceanTile } from './worldOceanMesh';
@@ -84,33 +84,24 @@ interface OuterHorizonTarget {
   readonly water: GreedyMeshBuffers;
 }
 
-const SLOT_GRASS = ATLAS_SLOT_ALBEDO[atlasSlotIndex('grass_top')]!;
-const SLOT_MOSS = ATLAS_SLOT_ALBEDO[atlasSlotIndex('moss')]!;
-const SLOT_LICHEN = ATLAS_SLOT_ALBEDO[atlasSlotIndex('tundra_lichen')]!;
-const SLOT_ROCK = ATLAS_SLOT_ALBEDO[atlasSlotIndex('alpine_rock')]!;
-const SLOT_CLIFF = ATLAS_SLOT_ALBEDO[atlasSlotIndex('alpine_cliff')]!;
-const SLOT_TERRACOTTA = ATLAS_SLOT_ALBEDO[atlasSlotIndex('terracotta')]!;
-const SLOT_SNOW = ATLAS_SLOT_ALBEDO[atlasSlotIndex('snow_top')]!;
-const SLOT_SAND = ATLAS_SLOT_ALBEDO[atlasSlotIndex('beach_sand')]!;
-const SLOT_PEBBLE = ATLAS_SLOT_ALBEDO[atlasSlotIndex('riverbed_pebble')]!;
-const SLOT_DIRT = ATLAS_SLOT_ALBEDO[atlasTileIndex('dirt')]!;
-
+const FOREST_FLOOR = 'moss';
+const CLIFF = 'alpine_cliff';
 const pickOuterAlpineSlot = (
   alt: number,
   slope: number,
   patch: number,
   snowLine: number,
-): number => {
-  if (alt >= snowLine && slope < 0.65) return SLOT_SNOW;
+): string => {
+  if (alt >= snowLine && slope < 0.65) return 'snow_top';
   if (slope >= 0.48 || alt >= snowLine - 14) {
-    return patch > 0.28 ? SLOT_CLIFF : SLOT_ROCK;
+    return patch > 0.28 ? CLIFF : 'alpine_rock';
   }
   if (alt >= 34) {
-    if (patch > 0.28) return SLOT_DIRT;
-    return patch < -0.18 ? SLOT_MOSS : SLOT_LICHEN;
+    if (patch > 0.28) return 'dirt';
+    return patch < -0.18 ? FOREST_FLOOR : 'tundra_lichen';
   }
-  if (patch > 0.3) return SLOT_TERRACOTTA;
-  return patch < -0.18 ? SLOT_MOSS : SLOT_GRASS;
+  if (patch > 0.3) return 'terracotta';
+  return patch < -0.18 ? FOREST_FLOOR : 'grass_top';
 };
 
 const pickOuterTopSlot = (
@@ -121,10 +112,10 @@ const pickOuterTopSlot = (
   wx: number,
   wz: number,
   seed: number,
-): number => {
+): string => {
   const alt = h - seaLevel;
-  if (alt <= -1) return SLOT_PEBBLE;
-  if (alt <= 2.5) return SLOT_SAND;
+  if (alt <= -1) return 'riverbed_pebble';
+  if (alt <= 2.5) return 'beach_sand';
   const slope = maxDrop / Math.max(1, step);
   const patch = fbm2d(wx * 0.008, wz * 0.008, seed + 3001, 2);
   return pickOuterAlpineSlot(alt, slope, patch, 74 + patch * 14);
@@ -250,14 +241,15 @@ const emitOuterColumn = (
   const sea = product.heightfield.seaLevel;
   const seed = product.source.terrain.seed;
   const topSlot = pickOuterTopSlot(h, maxDrop, step, sea, wx, wz, seed);
-  pushOuterQuad(dst, [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0], [0, 1, 0], topSlot);
+  pushOuterQuad(
+    dst,
+    [x0, h, z0, x0, h, z1, x1, h, z1, x1, h, z0],
+    [0, 1, 0],
+    sourceTable(product).index(topSlot),
+  );
   const wallSlot =
-    topSlot === SLOT_TERRACOTTA
-      ? SLOT_TERRACOTTA
-      : maxDrop > 12 || h - sea > 28
-        ? SLOT_CLIFF
-        : SLOT_DIRT;
-  for (const seg of segs) emitStitchedWall(dst, seg, h, wallSlot);
+    topSlot === 'terracotta' ? 'terracotta' : maxDrop > 12 || h - sea > 28 ? CLIFF : 'dirt';
+  for (const seg of segs) emitStitchedWall(dst, seg, h, sourceTable(product).index(wallSlot));
   if (waterY !== null && isWetColumn(h, waterY)) {
     appendOceanTile(product, dst.water, x0, z0, step);
   }

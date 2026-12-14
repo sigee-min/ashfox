@@ -1,3 +1,4 @@
+import { doorPanelTile } from '../../../../compiler/structure/mesh/subvoxel';
 import { structureFrameOffset } from '../../../../compiler/structure/meta/frame';
 import {
   cacheBlockState,
@@ -21,12 +22,7 @@ import {
 } from '../../../../compiler/world/footprint';
 import { WorldSpatialBins, type WorldXzBounds } from '../../../../compiler/world/spatialBins';
 import { stackedPlacements } from '../../../../compiler/world/village/towerStack';
-import {
-  isArchitectureAtlasLayer,
-  resolveAnyTileLayer,
-  WORLD_GLASS_LAYER,
-  WORLD_WINDOW_GLOW_LAYER,
-} from './worldAtlas';
+import { sourceTable } from './surfaceRegistry';
 import {
   addSubVoxelLocal,
   addSubVoxelWorld,
@@ -69,23 +65,15 @@ const rotateCardinalDeg = (deg: CardinalDeg, rotSteps: number): CardinalDeg => {
   return step === 1 ? 90 : step === 2 ? 180 : step === 3 ? 270 : 0;
 };
 
-/** Atlas layer a structure block descriptor stamps with (architecture and natural props). */
-export const resolveDescriptorLayer = (desc: BlockDescriptor): number => {
-  if (desc.shape === 'door') return resolveAnyTileLayer(desc.front || 'arch_door_oak');
-  if (desc.shape === 'trapdoor') {
-    return resolveAnyTileLayer(desc.top || desc.front || 'arch_shutter_wood');
-  }
-  if (desc.shape === 'pane') {
-    return resolveAnyTileLayer(desc.glazed ? 'arch_glass' : 'arch_iron_bars');
-  }
-  if (desc.shape === 'lantern' || desc.light) return resolveAnyTileLayer(desc.side || 'lantern');
-  return resolveAnyTileLayer(desc.side || desc.front || desc.top || 'stone_bricks');
+export const descriptorTile = (desc: BlockDescriptor): string => {
+  if (desc.shape === 'door') return doorPanelTile(desc);
+  if (desc.shape === 'trapdoor') return desc.top;
+  return desc.side;
 };
-
 interface CachedStateLayer {
   readonly desc: BlockDescriptor;
   readonly parsed: CachedBlockState;
-  readonly layer: number;
+  readonly tile: string | null;
   readonly half: 'bottom' | 'top';
   readonly facing: CardinalDeg;
 }
@@ -106,7 +94,7 @@ const getStructureStateCache = (ref: WorldStructureRef): readonly CachedStateLay
     out[i] = {
       desc,
       parsed,
-      layer: resolveDescriptorLayer(desc),
+      tile: desc.shape === 'air' || isInteriorVoxelDescriptor(desc) ? null : descriptorTile(desc),
       half,
       facing: FACING_TO_DEG[parsed.facing] ?? 0,
     };
@@ -152,16 +140,18 @@ const stampStructureCell = (
 ): void => {
   const coarse = vol.stepM > 1 || vol.stepY > 1;
   const st = v > 0 ? cache[v] : undefined;
-  if (!st || isInteriorVoxelDescriptor(st.desc) || st.desc.shape === 'air') {
+  if (!st || st.tile === null) {
     if (!coarse) clearVoxelLocal(vol, cx, ly, cz);
     return;
   }
-  const glaze = st.layer === WORLD_GLASS_LAYER;
+  const sourceLayer = vol.surface.index(st.tile);
+  const { paneLod } = vol.surface.traits[sourceLayer]!;
+  const glaze = paneLod !== undefined;
   const isFull = !glaze && !SUB_SHAPE_SET.has(st.desc.shape);
   const structureAlreadyStamped =
-    coarse && isArchitectureAtlasLayer(getLayerLocal(vol, cx, ly, cz));
+    coarse && vol.surfaceFlags[getLayerLocal(vol, cx, ly, cz)]?.architecture;
   if (structureAlreadyStamped && !isFull && !glaze) return;
-  const layer = glaze && promoteSubToFull ? WORLD_WINDOW_GLOW_LAYER : st.layer;
+  const layer = glaze && promoteSubToFull ? paneLod : sourceLayer;
   if (isFull || promoteSubToFull) {
     setVoxelLocal(vol, cx, ly, cz, layer, true, st.desc.light);
     return;
@@ -252,11 +242,8 @@ const stampStructurePlacement = (
   }
 };
 
-/** The only light-bearing civil block is the lantern (by shape or by tile). */
-const civilBlockEmitsLight = (b: WorldZ3VoxelBlock): boolean =>
-  b.shape === 'lantern' || b.tile === 'lantern';
-
 const stampCivilBlocks = (
+  product: WorldProduct,
   vol: ChunkVoxelVolume,
   blocks: readonly WorldZ3VoxelBlock[],
   promoteSubToFull: boolean,
@@ -269,12 +256,23 @@ const stampCivilBlocks = (
   const hiZ = vol.originZ + spanM + pad;
   for (const b of blocks) {
     if (b.x < loX || b.x > hiX || b.z < loZ || b.z > hiZ) continue;
-    const layer = resolveAnyTileLayer(b.tile);
+    const layer = sourceTable(product).index(b.tile);
     if (b.shape === 'full' || promoteSubToFull) {
-      if (b.shape !== 'full' && isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z)))
+      if (b.shape !== 'full' && vol.surfaceFlags[getLayerWorld(vol, b.x, b.y, b.z)]?.architecture)
         continue;
-      setVoxelWorld(vol, b.x, b.y, b.z, layer, true, civilBlockEmitsLight(b));
-    } else if (vol.stepM === 1 || !isArchitectureAtlasLayer(getLayerWorld(vol, b.x, b.y, b.z))) {
+      setVoxelWorld(
+        vol,
+        b.x,
+        b.y,
+        b.z,
+        layer,
+        true,
+        b.shape === 'lantern' || vol.surface.traits[layer]!.emitsLight,
+      );
+    } else if (
+      vol.stepM === 1 ||
+      !vol.surfaceFlags[getLayerWorld(vol, b.x, b.y, b.z)]?.architecture
+    ) {
       addSubVoxelWorld(vol, b.x, b.y, b.z, b.shape, layer, b.facing, b.half ?? 'bottom');
     }
   }
@@ -368,6 +366,7 @@ const indexSettlement = (
     indexKitStamp(index, product, stamp);
   }
   const frameLayer = resolveWindowFrameLayerForRegime(
+    sourceTable(product),
     settlement.regime,
     settlement.village?.palette,
   );
@@ -404,7 +403,10 @@ const getArchIndex = (product: WorldProduct): ArchIndex => {
   for (const b of product.civilBlocks ?? []) {
     const bounds = squareBounds(b.x, b.z, 0);
     index.civil.add(bounds, b);
-    if (civilBlockEmitsLight(b)) {
+    if (
+      b.shape === 'lantern' ||
+      sourceTable(product).traits[sourceTable(product).index(b.tile)]!.emitsLight
+    ) {
       const cell = { minX: b.x, maxX: b.x + 1, minZ: b.z, maxZ: b.z + 1 };
       index.emitters.add(cell, cell);
     }
@@ -450,10 +452,10 @@ export const stampHorizonVolumeSkylines = (vol: ChunkVoxelVolume, product: World
       vol,
       squareBounds(b.x + 0.5, b.z + 0.5, vol.stepM * 0.5),
       b.y + 1,
-      resolveAnyTileLayer(b.tile),
+      sourceTable(product).index(b.tile),
     );
   }
-  const stoneLayer = resolveAnyTileLayer('arch_stone_brick');
+  const stoneLayer = vol.surface.index('stone_bricks');
   for (const { bounds, topY } of index.skylines.query(stampBounds(vol, 0))) {
     paintVolumeTopBox(vol, bounds, topY, stoneLayer);
   }
@@ -466,7 +468,7 @@ export const stampWorldArchBlocks = (
   promoteSubToFull = false,
 ): void => {
   const index = getArchIndex(product);
-  stampCivilBlocks(vol, index.civil.query(stampBounds(vol)), promoteSubToFull);
+  stampCivilBlocks(product, vol, index.civil.query(stampBounds(vol)), promoteSubToFull);
   const region = architectureRegion(vol.originX, vol.originZ, vol.n * vol.stepM, vol.stepM);
   for (const stamp of index.architecture.query(region)) {
     stamp(vol, promoteSubToFull);

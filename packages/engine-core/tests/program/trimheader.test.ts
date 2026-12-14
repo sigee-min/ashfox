@@ -10,7 +10,7 @@ import { computeStructureLighting } from '../../src/compiler/structure/mesh/ligh
 import { emitArchitecturalTrims } from '../../src/compiler/structure/trim/trim';
 import { OUTWARD } from '../../src/compiler/structure/mesh/subvoxelTrim';
 import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+import { trimSurfaceLayer } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
@@ -186,7 +186,7 @@ for (const wall of ['north', 'south', 'east', 'west'] as const) {
       terrain.normals,
       y,
       normal,
-      (v) => terrain.uv1![v * 2 + 1] === resolveAnyTileLayer(tile) / 255,
+      (v) => terrain.uv1![v * 2 + 1] === trimSurfaceLayer(product, tile) / 255,
     );
     assert.ok(Math.abs(worldArea - expected) < 1e-6, `${arch} ${wall} world area ${worldArea}`);
   }

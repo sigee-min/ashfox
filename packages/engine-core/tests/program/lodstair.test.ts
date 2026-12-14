@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {
@@ -250,7 +252,9 @@ const testCustomTaggedPropStopsRunOnBothAxes = (propModel: CompiledModel): void 
         { pos: [1, 1, 2], facing },
       ],
     });
-    const lods = buildStructureLodLevels(grid, lighting, { 'prop#a': propModel });
+    const lods = buildStructureLodLevels(testSurfaceCatalog, grid, lighting, {
+      'prop#a': propModel,
+    });
     const expected: WedgeSpan[] = [
       { x0: 1, x1: 3, y0: 1, y1: 2, z0: 1, z1: 2 },
       { x0: 4, x1: 6, y0: 1, y1: 2, z0: 1, z1: 2 },
@@ -285,7 +289,9 @@ const testCustomTaggedPropStopsRunOnBothAxes = (propModel: CompiledModel): void 
         { pos: [2, 1, 1], facing },
       ],
     });
-    const lods = buildStructureLodLevels(grid, lighting, { 'prop#a': propModel });
+    const lods = buildStructureLodLevels(testSurfaceCatalog, grid, lighting, {
+      'prop#a': propModel,
+    });
     const expected: WedgeSpan[] = [
       { x0: 1, x1: 2, y0: 1, y1: 2, z0: 1, z1: 3 },
       { x0: 2, x1: 3, y0: 1, y1: 2, z0: 2, z1: 4 },
@@ -319,7 +325,7 @@ const testEnclosedRoomStopsRunOnBothAxes = (): void => {
     ],
     enclosedRooms: [{ from: [3, 0, 1], to: [5, 3, 3] }],
   });
-  const xLods = buildStructureLodLevels(xCase.grid, xCase.lighting, {});
+  const xLods = buildStructureLodLevels(testSurfaceCatalog, xCase.grid, xCase.lighting, {});
   const xExpected: WedgeSpan[] = [
     { x0: 1, x1: 3, y0: 1, y1: 2, z0: 2, z1: 3 },
     { x0: 6, x1: 8, y0: 1, y1: 2, z0: 2, z1: 3 },
@@ -344,7 +350,7 @@ const testEnclosedRoomStopsRunOnBothAxes = (): void => {
     ],
     enclosedRooms: [{ from: [1, 0, 3], to: [3, 3, 5] }],
   });
-  const zLods = buildStructureLodLevels(zCase.grid, zCase.lighting, {});
+  const zLods = buildStructureLodLevels(testSurfaceCatalog, zCase.grid, zCase.lighting, {});
   const zExpected: WedgeSpan[] = [
     { x0: 2, x1: 3, y0: 1, y1: 2, z0: 1, z1: 3 },
     { x0: 2, x1: 3, y0: 1, y1: 2, z0: 6, z1: 8 },
@@ -383,6 +389,7 @@ structure lod_stair_e2e {
 }`;
   const compile = () =>
     compileStructureUnits(
+      testSurfaces,
       'lod_stair_e2e.ashfox',
       new Map([['lod_stair_e2e.ashfox', parseStructureSource(src, 'lod_stair_e2e.ashfox')]]),
       { 'lod_stair_e2e.ashfox#prop': propModel },

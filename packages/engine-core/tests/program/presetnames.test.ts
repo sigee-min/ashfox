@@ -1,3 +1,4 @@
+import { cameraSpec, lookSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -9,11 +10,7 @@ import { LOOK_PRESET_IDS, type LookPresetId } from '../../../../packages/library
 import { createCameraResolver } from '../../src/compiler/camera/resolve';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { presetDesignName } from '../../src/compiler/presetDesignName';
-import {
-  CAMERA_STD_MODULE,
-  WORLD_LOOK_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const names: Record<CameraPresetId | LookPresetId, string> = {
   natural_eye: 'NaturalEye',
@@ -48,21 +45,32 @@ const readModule = (moduleId: string) =>
     'utf8',
   );
 
-const camera = readModule(CAMERA_STD_MODULE);
-const resolver = createCameraResolver(camera);
+const camera = readModule(cameraSpec);
+const resolver = createCameraResolver(camera, virtualLibraryLogicalPath(cameraSpec));
 for (const preset of CAMERA_PRESET_IDS) {
   assert.equal(resolver.resolve('model', 0, { preset }).preset, preset);
 }
 assert.throws(
-  () => createCameraResolver(camera.replace('natural_eye', 'natural__eye')),
+  () =>
+    createCameraResolver(
+      camera.replace('natural_eye', 'natural__eye'),
+      virtualLibraryLogicalPath(cameraSpec),
+    ),
   /Invalid camera view-kind rule/,
 );
 
-const look = readModule(WORLD_LOOK_STD_MODULE);
+const look = readModule(lookSpec);
 for (const preset of LOOK_PRESET_IDS) {
-  assert.equal(resolveLook(preset, 'test.ashfox', () => look).look.preset, preset);
+  assert.equal(
+    resolveLook(preset, 'test.ashfox', (lookup) => (lookup === INDEX_PATH ? INDEX_SOURCE : look))
+      .look.preset,
+    preset,
+  );
 }
 assert.throws(
-  () => resolveLook('golden__hour' as LookPresetId, 'test.ashfox', () => look),
+  () =>
+    resolveLook('golden__hour' as LookPresetId, 'test.ashfox', (lookup) =>
+      lookup === INDEX_PATH ? INDEX_SOURCE : look,
+    ),
   /look preset/,
 );

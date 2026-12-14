@@ -1,3 +1,7 @@
+import { terrainTiles } from '../support/atlas';
+import { propRoles } from '../support/atlas';
+import { testLayer, testSlotCount } from '../support/atlas';
+import { testSurfaceCatalog } from '../support/look';
 /**
  * Static world-block invariants: exhaustive terrain strata and atlas roles, and the greedy mesh
  * UV transform that terrain materials rely on.
@@ -5,13 +9,7 @@
 import assert from 'node:assert/strict';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { parseWorldSource } from '../../src/project/world';
-import {
-  ATLAS_SLOT_COUNT,
-  atlasSlotIndex,
-  TERRAIN_ATLAS_TILES,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
-import { PROP_SURFACE_ROLES } from '../../src/export/targets/gltf/world/worldAtlasPbr';
+
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
 import { resolvePropBundle } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { testPropModels } from '../support/propbundle';
@@ -22,13 +20,28 @@ import {
 import { decodePrimitive, parseGlb } from './blockglb';
 import { compileTestWorld } from '../support/world';
 import { SURFACE_CLASSES } from '../../../../packages/library/sdk/spec/surface';
-import { WORLD_SURFACE_LAYERS } from '../../src/export/targets/gltf/world/worldSurfaceLayers';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { columnStrata } from '../../src/export/targets/gltf/world/worldRisers';
+const table = sourceTable(testSurfaceCatalog);
+const testLayers = table.layers;
 
 const assertExhaustiveStrata = (): void => {
-  assert.deepEqual(Object.keys(TERRAIN_SURFACE_STRATA).sort(), [...TERRAIN_ATLAS_TILES].sort());
+  assert.deepEqual(Object.keys(TERRAIN_SURFACE_STRATA).sort(), [...terrainTiles].sort());
   assert.equal(STRATA_MID_DEPTH, 3);
-  for (const tile of TERRAIN_ATLAS_TILES) {
-    assert.ok(!tile.endsWith('_lip'), `forbidden *_lip tile in TERRAIN_ATLAS_TILES: ${tile}`);
+  for (let slot = 0; slot < testSlotCount; slot++) {
+    const [mid, deep] = columnStrata(table, slot);
+    assert.equal(table.index(table.id(mid)), mid);
+    assert.equal(table.index(table.id(deep)), deep);
+    if (table.flags[slot]!.architecture) assert.deepEqual([mid, deep], [slot, slot]);
+  }
+  assert.throws(() => columnStrata(table, testSlotCount), /Unknown surface slot/);
+  for (const tile of terrainTiles) {
+    const { midLayer, deepLayer } = TERRAIN_SURFACE_STRATA[tile];
+    assert.deepEqual(columnStrata(table, testLayer(tile)), [
+      testLayer(midLayer),
+      testLayer(deepLayer),
+    ]);
+    assert.ok(!tile.endsWith('_lip'), `forbidden *_lip tile in terrainTiles: ${tile}`);
     assert.equal(
       TERRAIN_SURFACE_STRATA[tile].topCap,
       tile,
@@ -41,13 +54,13 @@ const assertExhaustiveStrata = (): void => {
   assert.notEqual(TERRAIN_SURFACE_STRATA.beach_sand.midLayer, 'alpine_cliff');
   assert.equal(TERRAIN_SURFACE_STRATA.terracotta.midLayer, 'terracotta');
   assert.equal(
-    (PROP_SURFACE_ROLES as readonly string[]).includes('prop_bark_top'),
+    (propRoles as readonly string[]).includes('prop_bark_top'),
     false,
-    'prop_bark_top must not exist in PROP_SURFACE_ROLES',
+    'prop_bark_top must not exist in propRoles',
   );
   assert.ok(resolvePropBundle('village_bench', testPropModels()).solid.positions.length > 0);
   const matExtras = (
-    buildTerrainPbrMaterial(1).extras as {
+    buildTerrainPbrMaterial(testSurfaceCatalog, 1).extras as {
       ashfoxTerrainArray: {
         cols: number;
         rows: number;
@@ -115,8 +128,8 @@ assertExhaustiveStrata();
 assertGreedyUvTransform();
 
 const assertSurfaceLayers = (): void => {
-  const layers = WORLD_SURFACE_LAYERS;
-  assert.equal(layers.length, ATLAS_SLOT_COUNT);
+  const layers = testLayers;
+  assert.equal(layers.length, testSlotCount);
   assert.ok(Object.isFrozen(layers));
   for (const layer of layers) {
     assert.ok(Object.isFrozen(layer));
@@ -139,14 +152,14 @@ const assertSurfaceLayers = (): void => {
     'grass_side',
     'alpine_cliff_b',
   ]) {
-    assert.equal(layers[resolveAnyTileLayer(tile)]?.variation, 'none', tile);
+    assert.equal(layers[testLayer(tile)]?.variation, 'none', tile);
   }
-  const curb = resolveAnyTileLayer('curb_stone');
-  assert.equal(layers[resolveAnyTileLayer('asphalt_road')]?.borderLayer, curb);
-  assert.equal(layers[resolveAnyTileLayer('grass_top_tropical')]?.surfaceClass, 'foliage');
+  const curb = testLayer('curb_stone');
+  assert.equal(layers[testLayer('asphalt_road')]?.borderLayer, curb);
+  assert.equal(layers[testLayer('grass_top_tropical')]?.surfaceClass, 'foliage');
   // The structure alias "terracotta" must not overwrite the distinct terrain slot.
-  assert.equal(layers[atlasSlotIndex('terracotta')]?.surfaceClass, 'soil');
-  assert.equal(layers[resolveAnyTileLayer('arch_terracotta')]?.surfaceClass, 'ceramic_tile');
+  assert.equal(layers[testLayer('terracotta')]?.surfaceClass, 'soil');
+  assert.equal(layers[testLayer('arch_terracotta')]?.surfaceClass, 'ceramic_tile');
 };
 
 assertSurfaceLayers();

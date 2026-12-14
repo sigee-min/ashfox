@@ -101,6 +101,7 @@ function* designVariants(
  * Entries without designs yield an empty map; callers compile the base entry as usual.
  */
 export const compileStructureDesignVariants = (
+  surfaces: StructureProduct['surfaces'],
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -116,6 +117,7 @@ export const compileStructureDesignVariants = (
       designName,
       // No evaluated-grid cache: it is keyed by entry path and would return the base grid.
       compileEvaluatedStructure(
+        surfaces,
         rootPath,
         requireStructureEntry(rootPath, variant.units),
         evaluateResolvedStructure(rootPath, variant, relative),

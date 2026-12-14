@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, StructureInputError } from '../../src/index';
 import type { RoofPitch, RoofStyle } from '../../src/project/structure/contract';
@@ -19,7 +20,13 @@ structure quartz_lantern {
 
 const profile = (style: RoofStyle, pitch: RoofPitch, maxY = 15) => {
   const unit = parseStructureSource(source(style, pitch, maxY), file);
-  const { grid } = compileStructureUnits(file, new Map([[file, unit]]), {}, (_, spec) => spec);
+  const { grid } = compileStructureUnits(
+    testSurfaces,
+    file,
+    new Map([[file, unit]]),
+    {},
+    (_, spec) => spec,
+  );
   const [width, height, depth] = grid.size;
   // Sample the first surface block of each inward course, skipping inverted backing stairs.
   return Array.from({ length: 6 }, (_, x) => {

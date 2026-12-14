@@ -1,3 +1,4 @@
+import { testLayer, testRecord, records } from '../support/atlas';
 import { publishReadonly } from '../../src/readonlyBuffer';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldG
 import { buildWorldHorizonGlb } from '../../src/export/targets/gltf/world/worldHorizon';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import {
   addSubVoxelWorld,
   getLayerLocal,
@@ -165,7 +166,7 @@ for (const ch of bundle.chunks) {
     if (!mesh) continue;
     for (let i = 1; i < mesh.uv1.length; i += 2) {
       const layer = Math.round(mesh.uv1[i]! * 255);
-      if (layer >= 44) {
+      if (testRecord(bundle.surfaceIds[layer]!).value.flags.architecture) {
         if (lod === 0) sawArchLayerInLod0 = true;
         if (lod === 1) sawArchLayerInLod1 = true;
         if (lod === 2) sawArchLayerInLod2 = true;
@@ -213,8 +214,9 @@ for (const ch of bundle.chunks) {
         const spanY = maxY - minY;
         const spanZ = maxZ - minZ;
         const layer = Math.round(mesh.uv1[vs[0]! * 2 + 1]! * 255);
-        const fit =
-          layer === resolveAnyTileLayer('lantern') || layer === resolveAnyTileLayer('soul_lantern');
+        const fit = ['lantern', 'soul_lantern'].some(
+          (id) => bundle.surfaceIds[layer] === testRecord(id).id,
+        );
         const wSpan = fit ? 1 : spanY < 1e-3 ? spanX : Math.max(spanX, spanZ);
         const hSpan = fit ? 1 : spanY < 1e-3 ? spanZ : spanY;
         assert.ok(
@@ -235,9 +237,9 @@ assert.equal(
   1,
   '1 canonical world_voxel_terrain_pbr material across world',
 );
-assert.equal(sawArchLayerInLod0, true, 'LOD0 chunks bake architectural/bridge layers 44..63');
-assert.equal(sawArchLayerInLod1, true, 'LOD1 chunks downsample architectural/bridge layers 44..63');
-assert.equal(sawArchLayerInLod2, true, 'LOD2 chunks downsample architectural/bridge layers 44..63');
+assert.equal(sawArchLayerInLod0, true, 'LOD0 chunks bake architectural/bridge layers');
+assert.equal(sawArchLayerInLod1, true, 'LOD1 chunks downsample architectural/bridge layers');
+assert.equal(sawArchLayerInLod2, true, 'LOD2 chunks downsample architectural/bridge layers');
 
 // 4. Placed StructureGrid furniture=true cleared cleanly without baking furniture voxels into shell, and worldSettle strips exterior shells.
 const villageReg = buildVoxelRegionMesh(prod, -64, -64, 64, 1);
@@ -249,7 +251,7 @@ const settleTs = fs.readFileSync(
 assert.equal(/buildInstancedShellGroup|mountSingleStructure/.test(settleTs), false);
 assert.match(settleTs, /INTERIOR_PROP_CULL_M = 64/);
 
-// 5. world_horizon encodes architectural skyline palette layers (`>= 44`) in its vertex UVs.
+// 5. world_horizon encodes architectural skyline palette layers in its vertex UVs.
 const horizonGlb = buildWorldHorizonGlb(prod);
 const { doc: hDoc, bin: hBin } = parseGlb(horizonGlb);
 const hNode = hDoc.nodes.find((n) => n.mesh === 0)!;
@@ -262,8 +264,8 @@ for (let i = 0; i < hPrim.uvs.length; i += 2) {
   hDistinctSlots.add(Math.round(hPrim.uvs[i]! * hWidth - 0.5));
 }
 assert.ok(
-  Array.from(hDistinctSlots).some((u) => u >= 44 && u < 64),
-  'world_horizon includes architectural skyline palette slots 44..63',
+  Array.from(hDistinctSlots).some((u) => records[u]?.value.flags.architecture),
+  'world_horizon includes architectural skyline palette slots',
 );
 
 // 6 & 7. Large 128m chunk fallback preserves LOD1/LOD2 architecture & maps >64m offsets via vol.stepM.
@@ -295,7 +297,8 @@ ${VILLAGE_TREE_IMPORTS}
     for (let i = 0; i < m.uv1.length / 2; i += 1) {
       const layer = Math.round(m.uv1[i * 2 + 1]! * 255);
       const vx = m.positions[i * 3]!;
-      if (layer >= 44 && vx >= 24 && vx <= 58) farArchVerts += 1;
+      if (testRecord(b128.surfaceIds[layer]!).value.flags.architecture && vx >= 24 && vx <= 58)
+        farArchVerts += 1;
     }
     assert.ok(farArchVerts > 0, `128m chunk LOD${lod} preserves far architecture at >64m offset`);
   }
@@ -303,7 +306,7 @@ ${VILLAGE_TREE_IMPORTS}
   let [hitsAtTarget, doubledHits] = [0, 0];
   for (let i = 0; i < (step2Reg.terrain.uv1?.length ?? 0) / 2; i += 1) {
     const layer = Math.round(step2Reg.terrain.uv1![i * 2 + 1]! * 255);
-    if (layer < 44) continue;
+    if (!records[layer]!.value.flags.architecture) continue;
     const vx = step2Reg.terrain.positions[i * 3]!;
     if (vx >= 24 && vx <= 58) hitsAtTarget += 1;
     if (vx > 65) doubledHits += 1;
@@ -325,7 +328,7 @@ world z3_sub_pool {
   fillChunkColumnScratch(flatProd, -32, -32, 1, 64, sc0);
   const vol0 = buildChunkVoxelVolume(flatProd, sc0, -32, -32, 64, 1, 1);
   stampWorldArchBlocks(vol0, flatProd);
-  const roofLayer = resolveAnyTileLayer('arch_roof_clay');
+  const roofLayer = testLayer('arch_roof_clay');
   const kinds = ['slab', 'stair', 'wall', 'fence'] as const;
   for (let z = 0; z < 4; z += 1) {
     for (let x = 0; x < 4; x += 1) {

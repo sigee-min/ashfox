@@ -1,3 +1,4 @@
+import { testLayer } from '../support/atlas';
 import { chimneyFixture } from './trimdetails';
 import { testWorldAmbience, testWorldAmbient } from './look';
 import assert from 'node:assert/strict';
@@ -17,7 +18,7 @@ import { alignPlacementCenter, placementWorldPoint } from '../../src/compiler/wo
 import { compileLivingWorldState } from '../../src/compiler/world/worldState';
 import { waitForMeshoptEncoder } from '../../src/export/targets/gltf/mesh/meshopt';
 import { emitChunkArchTrims } from '../../src/export/targets/gltf/world/worldArchTrims';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildWorldWindowMaterial } from '../../src/export/targets/gltf/world/worldChunk';
 import { getLayerLocal, setVoxelLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
@@ -370,7 +371,7 @@ const testExpandedAtlasLayers = (product: WorldProduct): void => {
       maxY: 1,
     });
     for (const tile of ['arch_chiseled_stone', 'arch_glass']) {
-      const layer = resolveAnyTileLayer(tile);
+      const layer = testLayer(tile);
       assert.ok(layer > 63);
       setVoxelLocal(volume, 0, 0, 0, layer);
       assert.equal(getLayerLocal(volume, 0, 0, 0), layer, tile);
@@ -384,11 +385,8 @@ export const assertLightingRuntime = (): void => {
   testSkyAccessPreservesShader(false);
   testSkyAccessPreservesShader(true);
   assert.ok(buildWorldWindowMaterial(false, 1).emissiveFactor![0] > 0.5);
-  assert.notEqual(
-    resolveAnyTileLayer('chiseled_stone_bricks'),
-    resolveAnyTileLayer('stone_bricks'),
-  );
-  assert.notEqual(resolveAnyTileLayer('dark_oak_log_side'), resolveAnyTileLayer('spruce_log_side'));
+  assert.notEqual(testLayer('chiseled_stone_bricks'), testLayer('stone_bricks'));
+  assert.notEqual(testLayer('dark_oak_log_side'), testLayer('spruce_log_side'));
 };
 
 export const assertDistrictLighting = async (id: string): Promise<void> => {

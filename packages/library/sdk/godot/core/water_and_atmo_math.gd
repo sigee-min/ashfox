@@ -387,7 +387,7 @@
 	func bind_terrain_atlases(terrain_array: Dictionary, base_tex: Texture2D, ormh_tex: Texture2D, norm_tex: Texture2D) -> void:
 		var depths = terrain_array.get("pomDepthM")
 		var count := int(terrain_array.get("layerCount", 0))
-		if not depths is Array or count <= 0 or count > 256 or depths.size() != count:
+		if not depths is Array or count <= 0 or count > 255 or depths.size() != count:
 			push_error("Invalid terrain layer relief depths")
 			return
 		for d in depths:

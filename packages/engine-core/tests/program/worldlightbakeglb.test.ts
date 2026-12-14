@@ -1,3 +1,4 @@
+import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { showcaseEntryNames } from '../support/showcasecache';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -20,7 +21,7 @@ import {
   encodeChunkHeightBin,
 } from '../../src/export/targets/gltf/world/worldChunk';
 import { buildWorldChunkArtifact } from '../../src/export/targets/gltf/world/worldGltf';
-import { buildSingleChunkGlb } from '../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../support/chunk';
 import { parseWorldSource } from '../../src/project/world';
 import { compileTestWorld } from '../support/world';
 import { compileShowcaseWorld } from '../support/showworld';
@@ -176,8 +177,7 @@ const testShowcasePartition = (): void => {
     const z = worldChunkOrigin(hf, cz);
     const heights = encodeChunkHeightBin(product, x, z);
     const build = (bake: boolean) =>
-      buildSingleChunkGlb(product, cx, cz, x, z, heights.min, heights.max, [], undefined, bake)
-        .glbBytes;
+      buildTestChunk(product, cx, cz, x, z, heights.min, heights.max, [], undefined, bake).glbBytes;
     compareChunkStreams(build(false), build(true));
   };
   for (const id of showcaseEntryNames('worlds').slice(0, 2))
@@ -303,7 +303,9 @@ const testChunkGlbCarriesLightBake = async (): Promise<void> => {
   const acc = json.accessors[attr]!;
   assert.deepEqual([acc.type, acc.componentType, acc.normalized], ['VEC4', 5121, undefined]);
   const textures = new Map(
-    buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
+    buildWorldTerrainTextures({ records: first.surfaceIds.map((id) => surfaceOf(world, id)) }).map(
+      (t) => [t.path.replace(/^chunks\//, ''), t.bytes],
+    ),
   );
   const report = await gltfValidator.validateBytes(first.glbBytes, {
     externalResourceFunction: async (uri: string) => {

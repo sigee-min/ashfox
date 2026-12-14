@@ -1,3 +1,7 @@
+import { testLayer } from '../support/atlas';
+import { surfaceOf } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import {
@@ -5,15 +9,7 @@ import {
   WORLD_LIGHT_ST_ATTRIBUTE,
   WORLD_SKY_EDGE_ATTRIBUTE,
 } from '../../../../packages/library/sdk/spec/worldManifest';
-import {
-  atlasTileIndex,
-  isNaturalTerrainLayer,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
-import {
-  terrainContactFlags,
-  TERRAIN_TILE_METADATA,
-} from '../../src/export/targets/gltf/world/worldAtlasPbr';
+
 import {
   createTerrainMeshBuffers,
   pushTerrainQuad,
@@ -47,27 +43,15 @@ const gltfValidator = createRequire(__filename)('gltf-validator') as {
   ): Promise<{ readonly issues: { readonly numErrors: number; readonly numWarnings: number } }>;
 };
 
-const STONE = resolveAnyTileLayer('arch_stone_brick');
-const TIMBER = resolveAnyTileLayer('arch_timber_frame');
-const GRASS = atlasTileIndex('grass_top');
-const DIRT = atlasTileIndex('dirt');
+const STONE = testLayer('arch_stone_brick');
+const TIMBER = testLayer('arch_timber_frame');
+const GRASS = testLayer('grass_top');
+const DIRT = testLayer('dirt');
 
 const testTerrainContactMetadata = (): void => {
-  const remapped = {
-    ...TERRAIN_TILE_METADATA,
-    snow_top: { ...TERRAIN_TILE_METADATA.snow_top, module: 'stone' },
-    glacier_crust: { module: 'snow', natural: true },
-  } as const;
-  const tiles = [
-    'glacier_crust',
-    'snow_top',
-    'asphalt_road',
-    'concrete_slab',
-    'alpine_rock',
-  ] as const;
-  assert.deepEqual([...terrainContactFlags(tiles, remapped)], [1, 1, 0, 0, 1]);
+  assert.equal(sourceTable(testSurfaceCatalog).flags[GRASS]!.natural, true);
   for (const tile of ['asphalt_road', 'concrete_slab'] as const) {
-    assert.equal(isNaturalTerrainLayer(atlasTileIndex(tile)), false);
+    assert.equal(sourceTable(testSurfaceCatalog).flags[testLayer(tile)]!.natural, false);
   }
 };
 
@@ -456,7 +440,9 @@ const testChunkGlbContractAndValidation = async (): Promise<void> => {
   }
 
   const textures = new Map(
-    buildWorldTerrainTextures().map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
+    buildWorldTerrainTextures({
+      records: first.surfaceIds.map((id) => surfaceOf(minimalWorld, id)),
+    }).map((t) => [t.path.replace(/^chunks\//, ''), t.bytes]),
   );
   const report = await gltfValidator.validateBytes(first.glbBytes, {
     externalResourceFunction: async (uri: string) => {

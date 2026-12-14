@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
@@ -31,7 +32,7 @@ structure ${id} {
   ]);
   const reads: string[] = [];
   const resolve = () =>
-    resolveWorldStructures(world, entry, (path) => {
+    resolveWorldStructures(testSurfaces, world, entry, (path) => {
       reads.push(path);
       return files.get(path);
     });

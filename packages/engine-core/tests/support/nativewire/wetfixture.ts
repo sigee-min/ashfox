@@ -1,8 +1,10 @@
+import { testTable } from '../atlas';
+import { testSurfaces } from '../look';
 import { createWetShelterSampler } from '../../../../../packages/library/sdk/spec/wetness';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { compileStructureUnits, parseStructureSource } from '../../../src';
-import { buildSingleChunkGlb } from '../../../src/export/targets/gltf/world/worldChunkGlb';
+import { buildTestChunk } from '../chunk';
 import { encodeChunkHeightBin } from '../../../src/export/targets/gltf/world/worldChunk';
 import {
   samplePropSkyExposure,
@@ -33,6 +35,7 @@ import type { AshfoxWorldManifest } from '../../../../../packages/library/sdk/th
 const roofProduct = (): WorldProduct => {
   const file = 'roof.ashfox';
   const roof = compileStructureUnits(
+    testSurfaces,
     file,
     new Map([
       [
@@ -160,7 +163,7 @@ const verifyWorldScatter = (
       .filter((p): p is typeof p & InstancedWorldProp => isInstancedWorldProp(p))
       .filter((p) => (p.position[0] < 0 ? 0 : 1) === cx);
     const h = encodeChunkHeightBin(instanced, cx * 32 - 32, 0);
-    const baseline = buildSingleChunkGlb(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
+    const baseline = buildTestChunk(instanced, cx, 1, cx * 32 - 32, 0, h.min, h.max, props);
     assert.deepEqual(
       chunk.glbBytes,
       baseline.glbBytes,
@@ -225,7 +228,7 @@ const verifyWorldScatter = (
     );
     if (x === -7.9) {
       const h = encodeChunkHeightBin(merged, cx * 32 - 32, 0);
-      const original = buildSingleChunkGlb(
+      const original = buildTestChunk(
         merged,
         cx,
         1,
@@ -382,7 +385,7 @@ const mixedWater = (query: (x: number, y: number, z: number) => number) => {
     meshes,
     nodes,
     [1, 2, 3],
-    { solid: 2, emissive: -1 },
+    { surface: testTable, solid: 2, emissive: -1 },
     testPropModels(),
     true,
     query,

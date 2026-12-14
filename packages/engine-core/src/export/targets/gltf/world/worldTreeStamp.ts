@@ -15,14 +15,10 @@
  */
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import type { WorldTreeVariant } from '../../../../compiler/world/treeVariant';
-import {
-  TREE_BARK_BLOCKS,
-  TREE_LEAF_BLOCKS,
-} from '../../../../compiler/structure/tiles/treeBlocks';
-import type { LeafBlockSpecies } from '../../../../textures/procedural/leafBlockAtlas';
+import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
-import { resolveDescriptorLayer } from './worldArchBlocks';
-import { atlasTileIndex, isArchitectureAtlasLayer, resolveAnyTileLayer } from './worldAtlas';
+import { descriptorTile } from './worldArchBlocks';
+
 import { getLayerWorld, setVoxelLocal, type ChunkVoxelVolume } from './worldChunkVolume';
 import type { ChunkColumnScratch } from './worldColumns';
 import {
@@ -38,30 +34,31 @@ export type { ChunkLeafVolume };
 
 /** Deepest a grounded root column reaches down a slope looking for solid ground (blocks). */
 const ROOT_REACH_BLOCKS = 6;
-const CANOPY_LAYER = atlasTileIndex('moss');
 
 /** Palette entry of a variant: a solid terrain/architecture layer, or a leaf species. */
-type TreeBlockCode = { readonly solid: number } | { readonly leaf: LeafBlockSpecies };
+type TreeBlockCode = { readonly solid: string } | { readonly leaf: number };
 
 const BARK_SIDE: ReadonlyMap<string, string> = new Map(
   TREE_BARK_BLOCKS.map((b) => [b.name, b.side]),
 );
-const LEAF_SPECIES: ReadonlyMap<string, LeafBlockSpecies> = new Map(
-  TREE_LEAF_BLOCKS.map((b) => [b.name, b.species]),
-);
-const CODE_CACHE = new WeakMap<WorldTreeVariant, readonly TreeBlockCode[]>();
-
-const variantCodes = (variant: WorldTreeVariant): readonly TreeBlockCode[] => {
-  const hit = CODE_CACHE.get(variant);
+type SurfaceTable = ChunkVoxelVolume['surface'];
+const codeCache = new WeakMap<SurfaceTable, WeakMap<WorldTreeVariant, readonly TreeBlockCode[]>>();
+const variantCodes = (
+  surface: SurfaceTable,
+  variant: WorldTreeVariant,
+): readonly TreeBlockCode[] => {
+  const cache = codeCache.get(surface) ?? new WeakMap<WorldTreeVariant, readonly TreeBlockCode[]>();
+  codeCache.set(surface, cache);
+  const hit = cache.get(variant);
   if (hit) return hit;
   const codes = variant.palette.map((name): TreeBlockCode => {
-    const leaf = LEAF_SPECIES.get(name);
+    const leaf = surface.leaves.codes.get(name);
     if (leaf) return { leaf };
-    const bark = BARK_SIDE.get(name);
-    if (bark) return { solid: resolveAnyTileLayer(bark) };
-    return { solid: resolveDescriptorLayer(describeBlockState(name)) };
+    const solid = BARK_SIDE.get(name) ?? descriptorTile(describeBlockState(name));
+    const code = surface.leaves.codes.get(solid);
+    return code ? { leaf: code } : { solid };
   });
-  CODE_CACHE.set(variant, codes);
+  cache.set(variant, codes);
   return codes;
 };
 
@@ -101,7 +98,7 @@ const placeBark = (
   if (!isInsideWorld(wx, wz, half)) return false;
   const [cx, ly, cz] = localCell(vol, wx, wy, wz);
   if (ly < 0 || ly >= vol.height || cx < -1 || cx > vol.n || cz < -1 || cz > vol.n) return false;
-  if (isArchitectureAtlasLayer(getLayerWorld(vol, wx, wy, wz))) return false;
+  if (vol.surfaceFlags[getLayerWorld(vol, wx, wy, wz)]?.architecture) return false;
   if (hasSubVoxelLocal(vol, cx, ly, cz)) return false;
   setVoxelLocal(vol, cx, ly, cz, layer);
   return true;
@@ -114,7 +111,7 @@ const placeLeaf = (
   wx: number,
   wy: number,
   wz: number,
-  species: LeafBlockSpecies,
+  species: number,
   groundY: number,
   half: number,
 ): void => {
@@ -137,13 +134,16 @@ const groundRootColumn = (
   }
 };
 
-const COLUMN_BASE_CACHE = new WeakMap<WorldTreeVariant, ReadonlySet<number>>();
+const COLUMN_BASE_CACHE = new WeakMap<readonly TreeBlockCode[], ReadonlySet<number>>();
 
 /** Cell offsets of the lowest solid cell in every `(x, z)` column of a natural variant. */
-const naturalColumnBases = (variant: WorldTreeVariant): ReadonlySet<number> => {
-  const hit = COLUMN_BASE_CACHE.get(variant);
+const naturalColumnBases = (
+  variant: WorldTreeVariant,
+  codes: readonly TreeBlockCode[],
+): ReadonlySet<number> => {
+  const hit = COLUMN_BASE_CACHE.get(codes);
   if (hit) return hit;
-  const codes = variantCodes(variant);
+
   const lowest = new Map<string, number>();
   const { cells } = variant;
   for (let i = 0; i < cells.length; i += 4) {
@@ -153,7 +153,7 @@ const naturalColumnBases = (variant: WorldTreeVariant): ReadonlySet<number> => {
     if (prev === undefined || cells[i + 1]! < cells[prev + 1]!) lowest.set(key, i);
   }
   const bases = new Set(lowest.values());
-  COLUMN_BASE_CACHE.set(variant, bases);
+  COLUMN_BASE_CACHE.set(codes, bases);
   return bases;
 };
 
@@ -164,19 +164,20 @@ const stampBlockSolid = (
   half: number,
   scratch?: ChunkColumnScratch,
 ): void => {
-  const codes = variantCodes(plan.variant);
+  const codes = variantCodes(vol.surface, plan.variant);
   const { cells, trunk } = plan.variant;
   const baseY = e.groundY + plan.yEmbed;
   // Trees root cells on the ground plane; natural props also ground every column's base cell.
-  const bases = e.tree ? null : naturalColumnBases(plan.variant);
+  const bases = e.tree ? null : naturalColumnBases(plan.variant, codes);
   for (let i = 0; i < cells.length; i += 4) {
     const code = codes[cells[i + 3]!]!;
     if (!('solid' in code)) continue;
     const ly = cells[i + 1]!;
     const [dx, dz] = placeTreeOffset(plan, cells[i]!, cells[i + 2]!);
     const [wx, wy, wz] = [e.bx + dx, baseY + ly, e.bz + dz];
-    if (placeBark(vol, wx, wy, wz, code.solid, half) && (ly <= 0 || bases?.has(i))) {
-      groundRootColumn(vol, wx, wy, wz, code.solid, half);
+    const layer = vol.surface.index(code.solid);
+    if (placeBark(vol, wx, wy, wz, layer, half) && (ly <= 0 || bases?.has(i))) {
+      groundRootColumn(vol, wx, wy, wz, layer, half);
     }
   }
   for (let i = 0; i < trunk.length; i += 3) {
@@ -192,7 +193,7 @@ const stampBlockLeaves = (
   plan: BlockStampPlan,
   half: number,
 ): void => {
-  const codes = variantCodes(plan.variant);
+  const codes = variantCodes(vol.surface, plan.variant);
   const { cells } = plan.variant;
   const baseY = e.groundY + plan.yEmbed;
   for (let i = 0; i < cells.length; i += 4) {
@@ -234,7 +235,7 @@ export const stampHorizonTreeSilhouettes = (vol: ChunkVoxelVolume, product: Worl
       for (let dx = -r; dx <= r; dx += 1) {
         const [cx, cz] = [ax + dx, az + dz];
         if (dx * dx + dz * dz > r * r || cx < 0 || cx >= vol.n || cz < 0 || cz >= vol.n) continue;
-        setVoxelLocal(vol, cx, ly, cz, CANOPY_LAYER);
+        setVoxelLocal(vol, cx, ly, cz, vol.surface.index('moss'));
       }
     }
   }

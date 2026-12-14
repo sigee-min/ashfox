@@ -25,7 +25,6 @@ const WORLD_PNG_NAMES = [
   'terrain_normal',
   'terrain_ao_lut',
   'flora_base',
-  'leaf_base',
 ];
 
 type WorldTask = Extract<WorkerTaskInput, { kind: 'build-world' }>;

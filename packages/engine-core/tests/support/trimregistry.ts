@@ -1,3 +1,5 @@
+import { testSurfaceCatalog } from '../support/look';
+import { testSurfaces } from './look';
 import assert from 'node:assert/strict';
 import {
   buildStructureBakedMesh,
@@ -21,6 +23,7 @@ structure harbor_roof {
     file,
   );
   const { grid, lighting } = compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, unit]]),
     {},
@@ -55,8 +58,9 @@ structure harbor_roof {
     () => new TrimProfileRegistry([harbor], { harbor_copper: 'missing' }),
     /Invalid trim tile/,
   );
-  const mesh = buildStructureBakedMesh(grid, lighting, {}, options);
+  const mesh = buildStructureBakedMesh(testSurfaceCatalog, grid, lighting, {}, options);
   const weathered = buildStructureBakedMesh(
+    testSurfaceCatalog,
     grid,
     lighting,
     {},

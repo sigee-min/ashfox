@@ -1,3 +1,4 @@
+import { testSurfaces as std } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   mirrorBlockState,
@@ -31,7 +32,6 @@ const extent = (boxes: readonly LocalBoxSpec[], axis: 0 | 1 | 2): readonly [numb
   Math.min(...boxes.map((b) => b.from[axis])),
   Math.max(...boxes.map((b) => b.to[axis])),
 ];
-
 // #R7-11: pillar `axis` orients end and side faces; horizontal sides turn the tile a quarter.
 const testPillarAxis = (): void => {
   const log = describeBlockState('minecraft:oak_log');
@@ -61,7 +61,6 @@ const testPillarAxis = (): void => {
     'stone_bricks',
   );
 };
-
 // #R7-12: vine is a face-attached leafy plane, never a glass pane with mullions.
 const testVine = (): void => {
   const desc = describeBlockState('minecraft:vine[north=true,up=true]');
@@ -77,7 +76,6 @@ const testVine = (): void => {
   assert.equal(describeBlockState('minecraft:glass_pane').glazed, true);
   assert.equal(describeBlockState('minecraft:iron_bars').glazed, false);
 };
-
 // #R7-13: door leaves and open trapdoors hug the side opposite `facing`, like ladders and wall torches.
 const testDoorSide = (): void => {
   const opposite: Readonly<Record<(typeof FACINGS)[number], readonly [0 | 2, number, number]>> = {
@@ -115,7 +113,6 @@ const testDoorSide = (): void => {
     }
   }
 };
-
 // #R7-14: walls honour `up` and `tall`.
 const testWallUpTall = (): void => {
   const straight = boxesOf(
@@ -136,7 +133,6 @@ const testWallUpTall = (): void => {
     'post when up',
   );
 };
-
 // #R7-16: a mirrored state's geometry is the mirrored geometry of the original.
 const occupancy = (boxes: readonly LocalBoxSpec[], height = 16): string => {
   const cells: string[] = [];
@@ -303,6 +299,7 @@ const compileConnectionCases = (): StructureProduct => {
     ${ops.join('\n')}
   }`;
   return compileStructureUnits(
+    std,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -442,6 +439,7 @@ const testAsymmetricPaneEndFaces = (): void => {
   ]);
   const source = `ashfox 1 structure asymmetric_panes { size = (9b, 3b, 4b); ${ops.join('\n')} }`;
   const product = compileStructureUnits(
+    std,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},
@@ -464,6 +462,7 @@ const testSlabLodExtents = (): void => {
   const ops = cases.map(([suffix], i) => setBlock([2 * i, 1, i % 2], `oak_slab${suffix}`));
   const source = `ashfox 1 structure slabs { size = (7b, 3b, 3b); ${ops.join(' ')} }`;
   const product = compileStructureUnits(
+    std,
     path,
     new Map([[path, parseStructureSource(source, path)]]),
     {},

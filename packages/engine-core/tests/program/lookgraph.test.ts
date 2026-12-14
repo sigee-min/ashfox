@@ -1,16 +1,17 @@
+import { lookSpec } from '../support/defaults';
 import assert from 'node:assert/strict';
 import { readCompiledModelAuthority } from '../../src/compiler/directory/models';
 import { prepareDirectoryWorld } from '../../src/compiler/directory/world';
 import { createLookDesignReader } from '../../src/compiler/look/design';
 import { resolveLook } from '../../src/compiler/look/resolve';
 import { compileFailure } from '../../src/compiler/directory/registry';
-import { WORLD_LOOK_STD_MODULE, virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { parseWorldSource, WorldInputError } from '../../src/project/world';
 import { compileDirectoryWorkspace } from '../support/camera';
 import { STD_LOOK_LIBRARY } from '../support/look';
 import { loadSlicedShowcaseWorkspace, loadStdLibsCached } from '../support/showcasecache';
 
-const preset = STD_LOOK_LIBRARY.get(WORLD_LOOK_STD_MODULE)!
+const preset = STD_LOOK_LIBRARY.get(lookSpec)!
   .split('  export design SunlitVoxel {')[1]!
   .split('\n  }')[0]!;
 const root = (check: string) => `ashfox 1

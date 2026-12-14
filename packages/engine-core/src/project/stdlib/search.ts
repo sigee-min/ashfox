@@ -12,40 +12,20 @@ import {
   type IndexedModule,
 } from './searchIndex';
 
-const SYNONYM_MAP: ReadonlyMap<string, readonly string[]> = new Map(
-  Object.entries({
-    audio: ['sound', 'sfx', 'voice'],
-    sfx: ['sound', 'voice'],
-    sound: ['sfx', 'audio', 'voice'],
-    fx: ['vfx'],
-    vfx: ['fx', 'particle', 'emitter'],
-    particle: ['vfx', 'emitter'],
-    hud: ['ui'],
-    ui: ['hud', 'panel', 'marker', 'bar'],
-    sword: ['blade', 'weapon', 'slash', 'melee'],
-    axe: ['blade', 'weapon', 'melee'],
-    bow: ['archery', 'arrow', 'crossbow'],
-    archery: ['bow', 'arrow', 'crossbow'],
-    arrow: ['bow', 'archery', 'bolt'],
-    crossbow: ['bow', 'archery', 'bolt'],
-    magic: ['arcane', 'spell', 'caster'],
-    spell: ['magic', 'arcane', 'caster'],
-    heal: ['medical', 'medkit', 'potion', 'vital'],
-    health: ['medical', 'medkit', 'potion', 'vital'],
-    cozy: ['storybook', 'pastel', 'chibi', 'cute', 'hearth', 'tavern'],
-    rpg: ['quest', 'npc', 'potion', 'loot', 'medieval'],
-    scary: ['horror', 'stinger'],
-    futuristic: ['scifi', 'plasma', 'energy', 'mech', 'drone'],
-    cyber: ['scifi', 'plasma', 'mech', 'drone'],
-    forest: ['foliage', 'woodland', 'nature', 'tree'],
-    woods: ['foliage', 'woodland', 'nature', 'tree'],
-    hedge: ['foliage', 'bush', 'shrub'],
-    shrub: ['foliage', 'bush', 'hedge'],
-    treasure: ['loot', 'chest', 'currency', 'gold'],
-    shop: ['vendor', 'merchant', 'town'],
-    hook: ['schema', 'anchor', 'volume'],
-  }),
-);
+import { STD_INDEX, describeVirtualModule } from './resolve';
+
+type Synonyms = ReadonlyMap<string, readonly string[]>;
+const readSynonyms = (entries: ReadonlyMap<string, string>): Synonyms => {
+  const source = entries.get(STD_INDEX);
+  const terms = new Map<string, readonly string[]>();
+  if (!source) return terms;
+  for (const field of describeVirtualModule(STD_INDEX, source).params) {
+    if (field.type === 'string' && field.defaultValue) {
+      terms.set(field.name, tokenizeText(field.defaultValue));
+    }
+  }
+  return terms;
+};
 
 const KIND_FILTER_ALIASES: ReadonlyMap<string, readonly string[]> = new Map(
   Object.entries({
@@ -93,6 +73,9 @@ const passesFilters = (mod: IndexedModule, options?: VirtualLibrarySearchOptions
 const hasAny = (variants: readonly string[], set: ReadonlySet<string>): boolean =>
   variants.some((v) => set.has(v));
 
+const EXACT_EXPORT_SCORE = 40;
+const STEM_EXPORT_SCORE = 14;
+
 const scoreExportMatch = (
   mod: IndexedModule,
   qToken: string,
@@ -103,14 +86,18 @@ const scoreExportMatch = (
   let extra = 0;
   for (const exp of mod.indexedExports) {
     let pts = 0;
-    if (exp.normalizedName === qToken) pts = 40;
+    if (exp.normalizedName === qToken) pts = EXACT_EXPORT_SCORE;
     else if (exp.tokens.has(qToken)) pts = 22;
-    else if (hasAny(qVariants, exp.variants)) pts = 14;
+    else if (hasAny(qVariants, exp.variants)) pts = STEM_EXPORT_SCORE;
     if (pts === 0) continue;
     matchedExports.add(exp.name);
     if (pts > best) best = pts;
     else extra = Math.min(3, extra + 1);
   }
+  // Parts of surface names often identify objects that use the material.
+  // Keep full export matches strong and cap partial catalog hits at the stem weight.
+  if (mod.desc.category === 'surface' && best < EXACT_EXPORT_SCORE)
+    return Math.min(best, STEM_EXPORT_SCORE);
   return best + extra;
 };
 
@@ -140,6 +127,7 @@ const fieldBuckets = (
 ];
 
 const scoreModuleToken = (
+  synonyms: Synonyms,
   mod: IndexedModule,
   qToken: string,
   matchedExports: Set<string>,
@@ -161,17 +149,18 @@ const scoreModuleToken = (
     matchedKeywords.add(qToken);
     return { score: directTotal, matched: true };
   }
-  const synScore = scoreSynonymMatch(mod, qVariants, matchedKeywords);
+  const synScore = scoreSynonymMatch(synonyms, mod, qVariants, matchedKeywords);
   return { score: synScore, matched: synScore > 0 };
 };
 
 const scoreSynonymMatch = (
+  synonyms: Synonyms,
   mod: IndexedModule,
   qVariants: readonly string[],
   matchedKeywords: Set<string>,
 ): number => {
   for (const variant of qVariants) {
-    const syns = SYNONYM_MAP.get(variant) ?? [];
+    const syns = synonyms.get(variant) ?? [];
     for (const syn of syns) {
       if (mod.allDirectTokens.has(syn) || mod.allVariants.has(syn)) {
         matchedKeywords.add(syn);
@@ -183,14 +172,15 @@ const scoreSynonymMatch = (
 };
 
 const phraseBonus = (mod: IndexedModule, normQuery: string): number => {
-  const { specifier, id, module: modName, unitId } = mod.desc;
-  if (specifier === normQuery || id === normQuery) return 120;
+  const { specifier, id: moduleKey, module: modName, unitId } = mod.desc;
+  if (specifier === normQuery || moduleKey === normQuery) return 120;
   if (modName === normQuery || unitId.toLowerCase() === normQuery) return 80;
-  if (normQuery.length >= 3 && id.includes(normQuery)) return 30;
+  if (normQuery.length >= 3 && moduleKey.includes(normQuery)) return 30;
   return 0;
 };
 
 const scoreModule = (
+  synonyms: Synonyms,
   mod: IndexedModule,
   normQuery: string,
   queryTokens: readonly string[],
@@ -200,7 +190,7 @@ const scoreModule = (
   let total = phraseBonus(mod, normQuery);
   let matchedCount = 0;
   for (const qToken of queryTokens) {
-    const res = scoreModuleToken(mod, qToken, matchedExports, matchedKeywords);
+    const res = scoreModuleToken(synonyms, mod, qToken, matchedExports, matchedKeywords);
     total += res.score;
     if (res.matched) matchedCount += 1;
   }
@@ -244,10 +234,11 @@ export const searchVirtualLibraries = (
   if (!normQuery || queryTokens.length === 0) return Object.freeze([]);
   if (options?.limit !== undefined && options.limit <= 0) return Object.freeze([]);
 
+  const synonyms = readSynonyms(entries);
   const matches: VirtualLibrarySearchMatch[] = [];
   for (const indexed of indexedModules(entries)) {
     if (!passesFilters(indexed, options)) continue;
-    const scored = scoreModule(indexed, normQuery, queryTokens);
+    const scored = scoreModule(synonyms, indexed, normQuery, queryTokens);
     if (scored) matches.push(scored);
   }
   matches.sort((a, b) => b.score - a.score || compareText(a.specifier, b.specifier));

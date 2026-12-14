@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -302,6 +303,7 @@ const assertBatchUvsOneToOne = (batch: BatchDraft): void => {
 
 const compileHouse = (source = TWO_STORY_RUSTIC_SRC) =>
   compileStructureUnits(
+    testSurfaces,
     'house.ashfox',
     new Map<string, StructureSourceUnit>([
       ['house.ashfox', parseStructureSource(source, 'house.ashfox')],

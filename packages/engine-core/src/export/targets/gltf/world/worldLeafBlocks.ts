@@ -11,10 +11,11 @@ import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive, lightBakeStream } from '../mesh/primitive';
 import { normalizePositionsWithBounds, type PositionBounds } from '../mesh/vertexLayout';
 import { TREE_BARK_BLOCKS } from '../../../../compiler/structure/tiles/treeBlocks';
-import { resolveAnyTileLayer } from './worldAtlas';
+
 import { worldBlockHash } from './worldBlockHash';
 import { getLayerLocal, type ChunkVoxelVolume } from './worldChunkVolume';
-import { LEAF_SPECIES_IDS, leafSpeciesUvRect } from './worldLeafTex';
+import type { SurfaceCatalog } from '../../../../compiler/surface/surfaceLookup';
+import { sourceTable } from './surfaceRegistry';
 import { sampleQuadLightBake, type LightBakeField } from './worldLightBake';
 import {
   createEmptyLeafVolume,
@@ -120,11 +121,8 @@ const CORNER_UV_SIGNS: readonly (readonly [number, number])[] = [
 const fract01 = (v: number): number => v - Math.floor(v);
 
 /** Every catalog bark layer: canopy shade passes down through trunks and limbs. */
-const WOOD_LAYERS: ReadonlySet<number> = new Set(
-  TREE_BARK_BLOCKS.map((b) => resolveAnyTileLayer(b.side)),
-);
-
 const attenuateSkyColumn = (
+  wood: ReadonlySet<number>,
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   base: number,
@@ -138,7 +136,7 @@ const attenuateSkyColumn = (
       continue;
     }
     const solidCode = vol.layers[idx]!;
-    if (solidCode !== 0 && !WOOD_LAYERS.has(solidCode - 1)) {
+    if (solidCode !== 0 && !wood.has(solidCode - 1)) {
       shadeDrop = 0;
       continue;
     }
@@ -154,11 +152,12 @@ const attenuateSkyColumn = (
  */
 export const attenuateSkyLightUnderLeaves = (vol: ChunkVoxelVolume, lv: ChunkLeafVolume): void => {
   if (lv.count === 0) return;
+  const wood = new Set(TREE_BARK_BLOCKS.map((b) => vol.surface.index(b.side)));
   const s = vol.stride;
   const h = vol.height;
   for (let pz = 0; pz < s; pz += 1) {
     for (let px = 0; px < s; px += 1) {
-      attenuateSkyColumn(vol, lv, (pz * s + px) * h, h);
+      attenuateSkyColumn(wood, vol, lv, (pz * s + px) * h, h);
     }
   }
 };
@@ -208,7 +207,7 @@ export const downsampleLeafVolume = (
 ): ChunkLeafVolume => {
   const out = createEmptyLeafVolume(volCoarse);
   if (lv0.count === 0) return out;
-  const votes = new Int32Array(LEAF_SPECIES_IDS.length + 1);
+  const votes = new Int32Array(volCoarse.surface.leaves.slots.length + 1);
   for (let cz = 0; cz < out.n; cz += 1) {
     for (let cx = 0; cx < out.n; cx += 1) {
       for (let ly = 0; ly < out.height; ly += 1) {
@@ -265,6 +264,7 @@ const leafCornerAo = (
 };
 
 interface LeafMeshDraft {
+  readonly rects: readonly (readonly [number, number, number, number])[];
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
@@ -314,8 +314,7 @@ const emitLeafFace = (
   const [nx, ny, nz] = face.normal;
   const [ax, ay, az] = [cx + nx, ly + ny, cz + nz];
   if (isLeafOrSolid(vol, lv, ax, ay, az) !== 0) return;
-  const sp = LEAF_SPECIES_IDS[code - 1]!;
-  const [u0, v0, u1, v1] = leafSpeciesUvRect(sp);
+  const [u0, v0, u1, v1] = draft.rects[code - 1]!;
   const uvCorners: readonly (readonly [number, number])[] = [
     [u0, v1],
     [u1, v1],
@@ -385,13 +384,27 @@ const emitLeafFacePass = (
  * `uv1`, and per-vertex `_LIGHT_ST` when a light field is given.
  */
 export const emitLeafBlockMesh = (
+  catalog: SurfaceCatalog,
   vol: ChunkVoxelVolume,
   lv: ChunkLeafVolume,
   seed: number,
   light?: LightBakeField,
 ): LeafBlockMeshBuffer | null => {
   if (lv.count === 0) return null;
+  const table = sourceTable(catalog);
+  const { cols, rows } = table.draftSpec;
   const draft: LeafMeshDraft = {
+    rects: table.leaves.slots.map((slot) => {
+      const x = slot % cols,
+        y = Math.floor(slot / cols);
+      const inset = 0.05 / 16;
+      return [
+        (x + inset) / cols,
+        (y + inset) / rows,
+        (x + 1 - inset) / cols,
+        (y + 1 - inset) / rows,
+      ] as const;
+    }),
     positions: [],
     normals: [],
     uvs: [],
@@ -419,7 +432,7 @@ export const emitLeafBlockMesh = (
   };
 };
 
-/** Canonical `world_leaf_block` alpha-cutout voxel leaf material bound to `leaf_base.png` (NEAREST). */
+/** Canonical `world_leaf_block` alpha-cutout voxel leaf material bound to the packed terrain sheet (NEAREST). */
 export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial => ({
   name: 'world_leaf_block',
   pbrMetallicRoughness: {
@@ -432,7 +445,7 @@ export const buildTreeLeafBlockMaterial = (leafBaseTexIdx: number): GltfMaterial
   doubleSided: false,
   extras: {
     ashfoxFlora: { windSway: true, swayAmplitude: 0.045, swayFrequency: 1.15 },
-    ashfoxSss: { strength: 0.34, color: [0.58, 0.74, 0.24], power: 2.2 },
+    ashfoxSss: { color: [0.58, 0.74, 0.24], power: 2.2 },
   },
 });
 

@@ -268,7 +268,7 @@ export interface WorldZ3VoxelBlock {
   readonly z: number;
   readonly shape: WorldZ3BlockShape;
   readonly half?: 'bottom' | 'top';
-  readonly tile: WorldZ3TileRole;
+  readonly tile: string;
   readonly facing: 0 | 90 | 180 | 270;
   readonly kind: WorldZ3AssemblyKind;
   readonly ownerId?: string;

@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -21,9 +22,15 @@ const run = async (): Promise<void> => {
     }`,
     source.path,
   );
-  const product = compileStructureUnits(source.path, new Map([[source.path, unit]]), {}, () => {
-    throw new Error('Unexpected import');
-  });
+  const product = compileStructureUnits(
+    testSurfaces,
+    source.path,
+    new Map([[source.path, unit]]),
+    {},
+    () => {
+      throw new Error('Unexpected import');
+    },
+  );
   const descriptor = exportTargetDescriptorForPreset('glb');
   const { artifact } = descriptor;
   const modelPath = 'build/Pillar.v1';

@@ -1,3 +1,4 @@
+import { testSurfaces } from '../../support/look';
 import assert from 'node:assert/strict';
 import {
   compileStructureUnits,
@@ -15,6 +16,7 @@ const compile = (body: string) => {
     ${body}
   }`;
   return compileStructureUnits(
+    testSurfaces,
     file,
     new Map([[file, parseStructureSource(source, file)]]),
     {},

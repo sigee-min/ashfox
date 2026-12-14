@@ -7,6 +7,8 @@ export { resolveWorldAmbience } from '../compiler/world/ambienceDesign';
 export { compileDirectoryWorkspace, type DirectoryProduct } from './workspace';
 export {
   assembleWorldGltfBundle,
+  prepareWorldChunk,
+  type WorldChunkDraft,
   buildWorldChunkArtifact,
   buildWorldGltfBundle,
   type WorldChunkArtifact,

@@ -1,3 +1,4 @@
+import { ironDoor, woodenDoor, type DoorParts } from './door';
 import { parseBlockState } from '../../../project/structure/state';
 import type { PlayableInteractable } from '../contract';
 import { derivePhysicsFlags, type BlockPhysicsFlags } from './passability';
@@ -39,6 +40,7 @@ export interface BlockDescriptor extends BlockPhysicsFlags {
   readonly zone: BlockZoneKind;
   readonly solidOpaque: boolean;
   /** Door leaf state. Other shapes have no door leaf. */
+  readonly doorParts: DoorParts | null;
   readonly doorOpen: boolean | null;
   readonly furniture: boolean;
   /** Derived: `emissive !== null`. */
@@ -62,7 +64,7 @@ type BlockExtra = Partial<Omit<BlockDescriptor, 'doorOpen' | 'light' | 'shape' |
 type Derived =
   keyof BlockPhysicsFlags | 'light' | 'material' | 'interact' | 'emissive' | 'doorOpen';
 const seal = (
-  base: Omit<BlockDescriptor, Derived | 'keys' | 'framing' | 'glazed' | 'pillar'>,
+  base: Omit<BlockDescriptor, Derived | 'doorParts' | 'keys' | 'framing' | 'glazed' | 'pillar'>,
   extra: BlockExtra | undefined,
 ): BlockDescriptor => {
   const side = extra?.side ?? base.side;
@@ -75,6 +77,7 @@ const seal = (
     emissive: resolved,
     light: resolved !== null,
     doorOpen: null,
+    doorParts: extra?.doorParts ?? null,
     material: extra?.material ?? tileSemantics(side).material,
     interact: extra?.interact ?? traits?.interact ?? null,
     ...derivePhysicsFlags(base.shape, { ...base, ...extra }, extra),
@@ -180,11 +183,13 @@ const shapeBlock = (shape: BlockShapeKind, tile: string, extra?: BlockExtra): Bl
     extra,
   );
 
+const door = (front: string, doorParts: DoorParts) => shapeBlock('door', front, { doorParts });
 const LOG: BlockExtra = { framing: true, pillar: true };
 const FURNITURE: BlockExtra = { layer: 'opaque', zone: 'interior', furniture: true };
 
+const oakPanel = 'oak_planks';
 const WOOD_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
-  'minecraft:oak_planks': full('oak_planks'),
+  'minecraft:oak_planks': full(oakPanel),
   'minecraft:spruce_planks': full('spruce_planks'),
   'minecraft:dark_oak_planks': full('dark_oak_planks'),
   'minecraft:birch_planks': full('birch_planks'),
@@ -207,13 +212,10 @@ const WOOD_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
   'minecraft:oak_fence': shapeBlock('fence', 'oak_planks'),
   'minecraft:spruce_fence': shapeBlock('fence', 'spruce_planks'),
   'minecraft:dark_oak_fence': shapeBlock('fence', 'dark_oak_planks'),
-  'minecraft:oak_door': shapeBlock('door', 'oak_door', { zone: 'exterior', layer: 'cutout' }),
-  'minecraft:spruce_door': shapeBlock('door', 'spruce_door', { zone: 'exterior', layer: 'cutout' }),
-  'minecraft:dark_oak_door': shapeBlock('door', 'spruce_door', {
-    zone: 'exterior',
-    layer: 'cutout',
-  }),
-  'minecraft:iron_door': shapeBlock('door', 'iron_door', { zone: 'exterior', layer: 'cutout' }),
+  'minecraft:oak_door': door('oak_door', woodenDoor(oakPanel)),
+  'minecraft:spruce_door': door('spruce_door', woodenDoor('spruce_planks')),
+  'minecraft:dark_oak_door': door('spruce_door', woodenDoor('spruce_planks')),
+  'minecraft:iron_door': door('iron_door', ironDoor),
   'minecraft:oak_trapdoor': shapeBlock('trapdoor', 'oak_trapdoor', {
     zone: 'interior',
     layer: 'cutout',
@@ -414,7 +416,7 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
     layer: 'opaque',
   }),
   'minecraft:birch_fence': shapeBlock('fence', 'birch_planks'),
-  'minecraft:birch_door': shapeBlock('door', 'oak_door', { zone: 'exterior', layer: 'cutout' }),
+  'minecraft:birch_door': door('oak_door', woodenDoor(oakPanel)),
   'minecraft:cyan_stained_glass_pane': shapeBlock('pane', 'glass'),
   'minecraft:light_blue_stained_glass_pane': shapeBlock('pane', 'glass'),
   'minecraft:light_gray_stained_glass_pane': shapeBlock('pane', 'glass'),
@@ -428,7 +430,7 @@ const EXTENDED_CATALOG: Readonly<Record<string, BlockDescriptor>> = {
 
 const LEAF: BlockExtra = { layer: 'cutout', solidOpaque: false };
 
-/** Species bark logs (opaque pillars) and `leaf_base.png` species cutout leaves. */
+/** Species bark logs (opaque pillars) and foliage surface cutout leaves. */
 const TREE_CATALOG: Readonly<Record<string, BlockDescriptor>> = Object.fromEntries([
   ...TREE_BARK_BLOCKS.map((b) => [b.name, full(b.top, b.side, undefined, undefined, LOG)]),
   ...TREE_LEAF_BLOCKS.map((b) => [b.name, full(b.tile, b.tile, b.tile, b.tile, LEAF)]),
@@ -453,10 +455,7 @@ const LIT_FURNACES = new Set(['minecraft:furnace', 'minecraft:blast_furnace']);
 /** Every block name in the closed catalog (air excluded). */
 export const knownBlockNames = (): readonly string[] => [...ALL_BLOCKS.keys()];
 
-/**
- * True when a structure block belongs to the interior overlay (furniture, torches, interior
- * lights, pressure plates, hanging chains/banners/signs) rather than the exterior terrain shell.
- */
+/** Interior overlays are excluded from the exterior terrain shell. */
 export const isInteriorVoxelDescriptor = (desc: BlockDescriptor): boolean =>
   desc.furniture ||
   desc.shape === 'torch' ||
@@ -473,11 +472,6 @@ export const isKnownBlockState = (state: string): boolean => {
   return name === AIR || ALL_BLOCKS.has(name);
 };
 
-/**
- * Resolves a block state against the closed catalog. Unknown names are a compiler
- * invariant violation: authored states are rejected by `structure.unknown-block`
- * before any consumer sees them.
- */
 export const describeBlockState = (state: string): BlockDescriptor => {
   const parsed = parseBlockState(state);
   if (parsed.name === AIR) return AIR_DESCRIPTOR;

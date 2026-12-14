@@ -1,9 +1,9 @@
 import { checkAliasSuggestions } from '../support/aliases';
+import { ambienceSpec, INDEX_SOURCE, INDEX_PATH } from '../support/defaults';
 import { decodeUnitNumber } from '../../src/project/program/syntax/blockLowering';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { loadStdLibsCached } from '../support/stdlibs';
 import {
   readDeclaration,
   type DeclSchema,
@@ -252,24 +252,25 @@ if (!badSoundUnevalRes.ok) {
 }
 
 // Schema-bound designs share both parser entry points.
-const presets = resolve(__dirname, '../../../library/std/core/ambience/presets.ashfox');
-const source = readFileSync(presets, 'utf8');
+const source = loadStdLibsCached().get(ambienceSpec)!;
+const readPreset = (source: string) => (lookup: string) =>
+  lookup === INDEX_PATH ? INDEX_SOURCE : source;
 const digest = createHash('sha256')
-  .update(JSON.stringify(resolveWorldAmbience('test', () => source).ambience))
+  .update(JSON.stringify(resolveWorldAmbience('test', readPreset(source)).ambience))
   .digest('hex');
 assert.equal(digest, 'ed4a87b0cee9f6edc30ad333292fd0af3a3cd84c576ffb01c0b53bc16f91570f');
 
 const withCheck = (check: string) =>
   source.replace(' : ambience_preset {', ` : ambience_preset { ${check}`);
 assert.deepEqual(
-  resolveWorldAmbience('test', () => withCheck('check good = true;')).ambience,
-  resolveWorldAmbience('test', () => source).ambience,
+  resolveWorldAmbience('test', readPreset(withCheck('check good = true;'))).ambience,
+  resolveWorldAmbience('test', readPreset(source)).ambience,
 );
 for (const value of ['1', 'missing', 'false']) {
   const check = `check good = ${value};`;
   const input = withCheck(check);
   assert.throws(
-    () => resolveWorldAmbience('test', () => input),
+    () => resolveWorldAmbience('test', readPreset(input)),
     (error: unknown) => {
       assert.ok(error instanceof SourceFailureError);
       const diagnostic = error.diagnostics[0]!;
@@ -377,7 +378,9 @@ const layer = design.typedDesign.value.layers[0]!;
 assert.deepEqual(layer.interval, [0.25, 2]);
 assert.deepEqual(layer.weather, [0, 0]);
 assert.ok(Object.isFrozen(layer) && Object.isFrozen(layer.interval));
-assert.throws(() => resolveWorldAmbience('test', () => source.replace(' : ambience_preset', '')));
+assert.throws(() =>
+  resolveWorldAmbience('test', readPreset(source.replace(' : ambience_preset', ''))),
+);
 
 const schema: DeclSchema = {
   id: 'example',

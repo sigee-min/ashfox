@@ -1,0 +1,45 @@
+ashfox 1
+module index {
+  // Each imported namespace contributes its exported records to the default registry.
+  import "std/core/look/presets" as look;
+  import "std/core/vfx/ambient" as ambient;
+  import "std/core/camera/presets" as camera;
+  import "std/core/water/presets" as water;
+  import "std/core/ambience/presets" as ambience;
+
+  import "std/world/surface/terrain" as terrain_surfaces;
+  import "std/world/surface/structure" as structure_surfaces;
+
+  export design SearchTerms {
+    audio: string = "sound sfx voice";
+    sfx: string = "sound voice";
+    sound: string = "sfx audio voice";
+    fx: string = "vfx";
+    vfx: string = "fx particle emitter";
+    particle: string = "vfx emitter";
+    hud: string = "ui";
+    ui: string = "hud panel marker bar";
+    sword: string = "blade weapon slash melee";
+    axe: string = "blade weapon melee";
+    bow: string = "archery arrow crossbow";
+    archery: string = "bow arrow crossbow";
+    arrow: string = "bow archery bolt";
+    crossbow: string = "bow archery bolt";
+    magic: string = "arcane spell caster";
+    spell: string = "magic arcane caster";
+    heal: string = "medical medkit potion vital";
+    health: string = "medical medkit potion vital";
+    cozy: string = "storybook pastel chibi cute hearth tavern";
+    rpg: string = "quest npc potion loot medieval";
+    scary: string = "horror stinger";
+    futuristic: string = "scifi plasma energy mech drone";
+    cyber: string = "scifi plasma mech drone";
+    forest: string = "foliage woodland nature tree";
+    woods: string = "foliage woodland nature tree";
+    hedge: string = "foliage bush shrub";
+    shrub: string = "foliage bush hedge";
+    treasure: string = "loot chest currency gold";
+    shop: string = "vendor merchant town";
+    hook: string = "schema anchor volume";
+  }
+}

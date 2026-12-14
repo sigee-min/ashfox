@@ -1,0 +1,297 @@
+ashfox 1
+module textures {
+  export design grass_top_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 7; relief = 0.01; metallic = 0;
+    ramp = [#586735, #667543, #748351];
+    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design moss_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 8; relief = 0.01; metallic = 0;
+    ramp = [#4b5d2d, #5d6f3f, #6f8151];
+    layers = [{ kernel = blotch; scale = 8; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design snow_top_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 9; relief = 0.02; metallic = 0;
+    ramp = [#c5ced9, #d7e0eb, #e9f2fd];
+    layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design alpine_rock_texture : surface_texture {
+    contrast = 2.1; size = 128px; seed = 10; relief = 0.05; metallic = 0;
+    ramp = [#474d57, #5f656f, #777d87];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design dark_basalt_texture : surface_texture {
+    contrast = 1.88; size = 128px; seed = 11; relief = 0.05; metallic = 0;
+    ramp = [#15191f, #2d3137, #454950];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }, { kernel = cracks; scale = 5; amount = 0.08; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design terracotta_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 12; relief = 0.02; metallic = 0;
+    ramp = [#8a4827, #9c5a39, #ae6c4b];
+    layers = [{ kernel = fbm; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design beach_sand_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 13; relief = 0.02; metallic = 0;
+    ramp = [#b59e6f, #c7b081, #d9c293];
+    layers = [{ kernel = fbm; scale = 16; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }, { kernel = ripples; scale = 5; amount = 0.08; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design cobble_road_texture : surface_texture {
+    contrast = 2.95; size = 128px; seed = 14; relief = 0.04; metallic = 0;
+    ramp = [#5f5b55, #716d67, #837f79];
+    layers = [{ kernel = voronoi; scale = 13; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design asphalt_road_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 15; relief = 0.02; metallic = 0;
+    ramp = [#242931, #363b43, #484d55];
+    layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design asphalt_lane_dashed_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 16; relief = 0.02; metallic = 0;
+    ramp = [#1b2028, #2c3038, #444853, #b9b7a0];
+    layers = [{ kernel = stripes; pattern = dashed; scale = 1; width = 6px; amount = 0.7; }, { kernel = speckle; scale = 40; amount = 0.3; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design asphalt_crosswalk_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 17; relief = 0.02; metallic = 0;
+    ramp = [#252932, #3b3e43, #494d51, #797b74];
+    layers = [{ kernel = stripes; pattern = horizontal; scale = 5; width = 4px; amount = 0.7; }, { kernel = speckle; scale = 40; amount = 0.3; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design concrete_slab_texture : surface_texture {
+    contrast = 2.65; size = 128px; seed = 18; relief = 0.02; metallic = 0;
+    ramp = [#7b7e81, #939699, #abaeb1];
+    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design sidewalk_paver_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 19; relief = 0.02; metallic = 0;
+    ramp = [#777b7e, #8f9396, #a7abae];
+    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design curb_stone_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 20; relief = 0.02; metallic = 0;
+    ramp = [#797d83, #91959b, #a9adb3];
+    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design storm_drain_grate_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 21; relief = 0.02; metallic = 0.9;
+    ramp = [#2a3039, #3c424b, #4e545d];
+    layers = [{ kernel = stripes; scale = 12; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.4; from_height = -0.12; };
+  }
+  export design manhole_cover_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 22; relief = 0.02; metallic = 0.9;
+    ramp = [#161924, #343942, #525965];
+    layers = [{ kernel = stripes; pattern = rings; scale = 8; width = 3px; amount = 0.5; }, { kernel = fbm; scale = 30; amount = 0.5; }];
+    roughness = { base = 0.4; from_height = -0.12; };
+  }
+  export design tree_grate_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 23; relief = 0.02; metallic = 0.9;
+    ramp = [#575a60, #696c72, #7b7e84];
+    layers = [{ kernel = stripes; scale = 12; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.4; from_height = -0.12; };
+  }
+  export design riverbed_pebble_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 24; relief = 0.03; metallic = 0;
+    ramp = [#9d978d, #afa99f, #c1bbb1];
+    layers = [{ kernel = voronoi; scale = 8; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design tundra_lichen_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 25; relief = 0.01; metallic = 0;
+    ramp = [#58603f, #6a7251, #7c8463];
+    layers = [{ kernel = blotch; scale = 8; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design volcanic_ash_texture : surface_texture {
+    contrast = 1.1; size = 128px; seed = 26; relief = 0.02; metallic = 0;
+    ramp = [#201d24, #322f36, #444148];
+    layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design cave_stone_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 27; relief = 0.05; metallic = 0;
+    ramp = [#2c313a, #444952, #5c616a];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design bridge_timber_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 28; relief = 0.015; metallic = 0;
+    ramp = [#5d4023, #6c4a31, #7d5c44];
+    layers = [{ kernel = planks; scale = 6; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design bridge_arch_texture : surface_texture {
+    contrast = 2.8; size = 128px; seed = 29; relief = 0.03; metallic = 0;
+    ramp = [#69645c, #817c74, #99948c];
+    layers = [{ kernel = bricks; scale = 4; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design dirt_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 30; relief = 0.02; metallic = 0;
+    ramp = [#5b3a22, #6d4c34, #7f5e46];
+    layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design dirt_path_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 31; relief = 0.02; metallic = 0;
+    ramp = [#725535, #846747, #967959];
+    layers = [{ kernel = speckle; scale = 48; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design alpine_cliff_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 32; relief = 0.05; metallic = 0;
+    ramp = [#525251, #646463, #767675];
+    layers = [{ kernel = strata; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design alpine_cliff_b_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 33; relief = 0.05; metallic = 0;
+    ramp = [#515151, #636363, #757575];
+    layers = [{ kernel = strata; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design alpine_cliff_c_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 34; relief = 0.05; metallic = 0;
+    ramp = [#545353, #666565, #787777];
+    layers = [{ kernel = strata; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design alpine_cliff_d_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 35; relief = 0.05; metallic = 0;
+    ramp = [#535352, #656564, #777776];
+    layers = [{ kernel = strata; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design dark_basalt_b_texture : surface_texture {
+    contrast = 1.72; size = 128px; seed = 36; relief = 0.05; metallic = 0;
+    ramp = [#15191f, #2d3137, #454950];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design dark_basalt_c_texture : surface_texture {
+    contrast = 1.72; size = 128px; seed = 37; relief = 0.05; metallic = 0;
+    ramp = [#15191f, #2d3137, #454950];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design dark_basalt_d_texture : surface_texture {
+    contrast = 1.72; size = 128px; seed = 38; relief = 0.05; metallic = 0;
+    ramp = [#15191f, #2d3137, #454950];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design cave_stone_b_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 39; relief = 0.05; metallic = 0;
+    ramp = [#2c313a, #444952, #5c616a];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design cave_stone_c_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 40; relief = 0.05; metallic = 0;
+    ramp = [#2d323b, #454a53, #5d626b];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design cave_stone_d_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 41; relief = 0.05; metallic = 0;
+    ramp = [#2c323a, #444a52, #5c626a];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design grass_side_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 42; relief = 0.02; metallic = 0;
+    ramp = [#50341e, #714f34, #6d5233, #667c45];
+    layers = [{ kernel = stripes; pattern = horizontal; phase = 0.34; scale = 1; width = 27px; amount = 0.64; }, { kernel = fbm; scale = 9; amount = 0.36; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design grass_top_tropical_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 43; relief = 0.01; metallic = 0;
+    ramp = [#536331, #657543, #778755];
+    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_bark_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 44; relief = 0.015; metallic = 0;
+    ramp = [#bebebe, #d0d0d0, #e2e2e2];
+    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_bark_pale_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 45; relief = 0.015; metallic = 0;
+    ramp = [#dddddd, #efefef, #ffffff];
+    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_leaf_broad_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 46; relief = 0.01; metallic = 0;
+    ramp = [#c4c4c4, #d6d6d6, #e8e8e8];
+    layers = [{ kernel = blotch; scale = 8; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_moss_rock_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 47; relief = 0.05; metallic = 0;
+    ramp = [#bababa, #d2d2d2, #eaeaea];
+    layers = [{ kernel = voronoi; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_stone_cut_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 48; relief = 0.05; metallic = 0;
+    ramp = [#c1c1c1, #d9d9d9, #f1f1f1];
+    layers = [{ kernel = tiles; scale = 3; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_wood_plank_texture : surface_texture {
+    contrast = 2.4; size = 128px; seed = 49; relief = 0.015; metallic = 0;
+    ramp = [#bebebe, #d6d6d6, #eeeeee];
+    layers = [{ kernel = planks; scale = 6; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_thatch_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 50; relief = 0.025; metallic = 0;
+    ramp = [#b8b8b8, #cacaca, #dcdcdc];
+    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_cloth_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 51; relief = 0.025; metallic = 0;
+    ramp = [#c2c2c2, #d4d4d4, #e6e6e6];
+    layers = [{ kernel = fibers; scale = 5; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_metal_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 52; relief = 0.025; metallic = 0.9;
+    ramp = [#c6c6c6, #d8d8d8, #eaeaea];
+    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.4; from_height = -0.12; };
+  }
+  export design prop_glass_glow_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 53; relief = 0.025; metallic = 0;
+    ramp = [#afafaf, #c1c1c1, #d3d3d3];
+    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.24; from_height = -0.12; };
+  }
+  export design prop_soil_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 54; relief = 0.025; metallic = 0;
+    ramp = [#afafaf, #c1c1c1, #d3d3d3];
+    layers = [{ kernel = fbm; scale = 7; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.88; from_height = -0.12; };
+  }
+  export design prop_water_texture : surface_texture {
+    contrast = 1.55; size = 128px; seed = 55; relief = 0.025; metallic = 0;
+    ramp = [#c4c4c4, #d6d6d6, #e8e8e8];
+    layers = [{ kernel = fbm; scale = 16; width = 2px; amount = 0.65; }, { kernel = fbm; scale = 25; amount = 0.35; }];
+    roughness = { base = 0.24; from_height = -0.12; };
+  }
+}

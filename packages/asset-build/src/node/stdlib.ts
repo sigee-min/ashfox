@@ -4,18 +4,14 @@ import {
   isDeliveryPath,
   isSourcePath,
   canonicalSourceNewlines,
-  extractSourceImports,
+  mergeVirtualLibraryFiles,
   isStdLibraryLogicalPath,
-  isVirtualLibrarySpecifier,
   MAX_STD_FILES,
-  resolveSourceImport,
-  virtualLibraryLogicalPath,
   virtualLibrarySpecifierFromPath,
   type DirectoryFile,
 } from '@ashfox/engine-core/exports/nonWorld';
 import { compareText } from '@ashfox/internal-contracts';
 import { BuildFailure } from '../bundle/contract';
-import { digest } from '../shared/digest';
 import { readRegularFileBounded, type BoundedFile } from './boundedRead';
 import { contained, noLinks } from './paths';
 
@@ -27,7 +23,6 @@ declare global {
 export const LOCAL_STD_ROOT = 'library/std';
 
 const MAX_STD_BYTES = 8 * 1024 * 1024;
-const MAX_IMPORT_CACHE_ENTRIES = 2048;
 
 export interface LocalStdOverrides {
   readonly root: string;
@@ -38,7 +33,6 @@ let cachedDiskStdLibrary: {
   readonly root: string | null;
   readonly entries: ReadonlyMap<string, string>;
 } | null = null;
-const sourceImportCache = new Map<string, readonly string[]>();
 
 const normalizeStdEntries = (
   entries: Iterable<readonly [string, string]>,
@@ -268,47 +262,6 @@ const mergeStdLibraries = (
   return new Map(sorted);
 };
 
-const getCachedSourceImports = (source: string): readonly string[] => {
-  const key = digest(source);
-  const mem = sourceImportCache.get(key);
-  if (mem) return mem;
-  const imports = extractSourceImports(source);
-  if (sourceImportCache.size >= MAX_IMPORT_CACHE_ENTRIES) sourceImportCache.clear();
-  sourceImportCache.set(key, imports);
-  return imports;
-};
-
-const buildAvailableStdMap = (
-  effective: ReadonlyMap<string, string>,
-  files: readonly DirectoryFile[],
-): Map<string, string> => {
-  const available = new Map<string, string>();
-  for (const [spec, source] of effective) {
-    if (isVirtualLibrarySpecifier(spec)) available.set(virtualLibraryLogicalPath(spec), source);
-  }
-  for (const file of files) available.set(file.path, file.source);
-  return available;
-};
-
-const enqueueStdDependencies = (
-  current: DirectoryFile,
-  available: ReadonlyMap<string, string>,
-  present: Set<string>,
-  queue: DirectoryFile[],
-  added: DirectoryFile[],
-): void => {
-  for (const spec of getCachedSourceImports(current.source)) {
-    const target = resolveSourceImport(current.path, spec, available);
-    if (!target || !isStdLibraryLogicalPath(target) || present.has(target)) continue;
-    const source = available.get(target);
-    if (source === undefined) continue;
-    present.add(target);
-    const created = { path: target, source };
-    added.push(created);
-    queue.push(created);
-  }
-};
-
 /** Injects transitively referenced virtual `std/*` files deterministically; local overrides win. */
 export const resolveStdLibraryFiles = (
   files: readonly DirectoryFile[],
@@ -318,14 +271,12 @@ export const resolveStdLibraryFiles = (
   const effective = mergeStdLibraries(virtualLibraries, localOverrides ? [localOverrides] : []);
   const withLocalOverrides = applyLocalOverridesToExisting(files, localOverrides?.entries);
   if (effective.size === 0) return withLocalOverrides;
-  const available = buildAvailableStdMap(effective, withLocalOverrides);
-  const present = new Set(withLocalOverrides.map((f) => f.path));
-  const queue = [...withLocalOverrides];
-  const added: DirectoryFile[] = [];
-  while (queue.length > 0) {
-    enqueueStdDependencies(queue.pop()!, available, present, queue, added);
-  }
-  if (added.length === 0) return withLocalOverrides;
+  const merged = mergeVirtualLibraryFiles(withLocalOverrides, effective, (path, source) => ({
+    path,
+    source,
+  }));
+  if (merged === withLocalOverrides) return merged;
+  const added = merged.slice(withLocalOverrides.length);
   added.sort((a, b) => compareText(a.path, b.path));
   return [...withLocalOverrides, ...added];
 };

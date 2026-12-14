@@ -1,3 +1,5 @@
+import { testLayer } from '../support/atlas';
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource, parseWorldSource } from '../../src';
 import type { WorldProduct } from '../../src/compiler/world/contract';
@@ -16,7 +18,7 @@ import {
   resolveCoarseFeatureSampling,
   stageCoarseFeatures,
 } from '../../src/export/targets/gltf/world/worldCoarseFeatures';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { blockLightReaches } from '../../src/export/targets/gltf/world/worldBlockLight';
 import { buildVoxelRegionMesh } from '../../src/export/targets/gltf/world/worldMesh';
 import {
@@ -45,7 +47,13 @@ structure ${name} {
 const compileHut = (name: string, core: string) => {
   const file = `${name}.ashfox`;
   const unit = parseStructureSource(hutSource(name, core), file);
-  const s = compileStructureUnits(file, new Map([[file, unit]]), {}, (_o, spec) => spec);
+  const s = compileStructureUnits(
+    testSurfaces,
+    file,
+    new Map([[file, unit]]),
+    {},
+    (_o, spec) => spec,
+  );
   return { id: s.id, size: s.grid.size, grid: s.grid };
 };
 
@@ -118,11 +126,7 @@ const pooledVolume = (x: number, z: number): ChunkVoxelVolume => {
   return stageCoarseFeatures(world, scratch, x, z, n, 2, downsample, sampling).volume;
 };
 
-/**
- * Clay roofs and gold blocks stamp glowstone's atlas layer (`arch_roof_clay`); stamping and LOD
- * pooling keep the descriptor identity instead, so only the hut's lantern seeds light and opens
- * a light window.
- */
+/** Clay and gold have distinct layers. Only the lantern seeds the pooled light window. */
 const testStampedEmitterIdentity = (): void => {
   const [lamp, clay] = [hutPlacement(0), hutPlacement(1)];
   assert.equal(hasLightEmittersIn(world, around(lamp, 4)), true, 'the lantern hut emits');
@@ -135,9 +139,10 @@ const testStampedEmitterIdentity = (): void => {
     lampVol.subVoxels.some((sv) => sv.kind === 'lantern'),
     'LOD0 stamps the lantern',
   );
-  const glow = resolveAnyTileLayer('glowstone');
   for (const vol of [lampVol, clayVol]) {
-    assert.ok(cellsWith(vol, glow) >= 10, 'the roof and gold carry the glowstone layer');
+    assert.equal(cellsWith(vol, testLayer('red_terracotta')), vol === lampVol ? 25 : 26);
+    assert.equal(cellsWith(vol, testLayer('gold_block')), 1);
+    assert.equal(cellsWith(vol, testLayer('glowstone')), 0);
     assert.equal(vol.lightEmitters.size, 0, 'no roof or gold cell is an emitter');
   }
   assert.ok(pooledVolume(...chunkOf(lamp)).lightEmitters.size > 0, 'LOD1 pools the lantern');

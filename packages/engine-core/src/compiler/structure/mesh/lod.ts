@@ -1,3 +1,4 @@
+import type { SurfaceCatalog } from '../../surface/surfaceLookup';
 import type { TextureAsset } from '../../../model/texture';
 import { compareText } from '@ashfox/internal-contracts';
 import type { CompiledModel } from '../../../model/compiled';
@@ -48,7 +49,25 @@ const buildInstances = (
   return out;
 };
 
+const packTier = (ctx: LodCtx, tileTextureCache?: Map<string, TextureAsset>) => {
+  return ctx.horizon
+    ? {
+        batches: [...ctx.nonRep.values()]
+          .filter((b) => b.indices.length > 0)
+          .map((batch) => finalizeBatchDraft(batch, ctx.grid.originY ?? 0)),
+        textures: {},
+      }
+    : packStructureBatches(
+        ctx.full.batches,
+        ctx.rep,
+        ctx.nonRep.batches,
+        ctx.grid,
+        ctx.catalog,
+        tileTextureCache,
+      );
+};
 const buildTier = (
+  catalog: SurfaceCatalog,
   grid: StructureGrid,
   descs: readonly BlockDescriptor[],
   states: readonly CachedBlockState[],
@@ -59,6 +78,7 @@ const buildTier = (
   tileTextureCache?: Map<string, TextureAsset>,
 ): StructureBakedMesh => {
   const ctx: LodCtx = {
+    catalog,
     grid,
     descs,
     states,
@@ -86,14 +106,7 @@ const buildTier = (
   const vol = grid.size[0] * grid.size[1] * grid.size[2];
   const vis = new Uint8Array(vol);
   for (let i = 0; i < vol; i += 1) other += emitNonFull(ctx, vis, i);
-  const packed = horizon
-    ? {
-        batches: [...ctx.nonRep.values()]
-          .filter((b) => b.indices.length > 0)
-          .map((batch) => finalizeBatchDraft(batch, grid.originY ?? 0)),
-        textures: {},
-      }
-    : packStructureBatches(ctx.full.batches, ctx.rep, ctx.nonRep.batches, grid, tileTextureCache);
+  const packed = packTier(ctx, tileTextureCache);
   const sortedBatches = [...packed.batches].sort(
     (a, b) => compareText(a.layer, b.layer) || compareText(a.textureId, b.textureId),
   );
@@ -108,6 +121,7 @@ const buildTier = (
 };
 
 export const buildStructureLodLevels = (
+  catalog: SurfaceCatalog,
   grid: StructureGrid,
   lighting: StructureLightingField,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -121,6 +135,7 @@ export const buildStructureLodLevels = (
   const ext = buildExtMask(grid, lighting);
   return {
     lod1: buildTier(
+      catalog,
       grid,
       descs,
       states,
@@ -131,6 +146,7 @@ export const buildStructureLodLevels = (
       options?.tileTextureCache,
     ),
     lod2: buildTier(
+      catalog,
       grid,
       descs,
       states,

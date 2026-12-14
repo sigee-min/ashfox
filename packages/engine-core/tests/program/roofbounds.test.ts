@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { compileStructureUnits, parseStructureSource } from '../../src/index';
 import { resolveStructureUnitDesigns } from '../../src/compiler/structure/designResolve';
@@ -82,7 +83,7 @@ structure aurora {
   roof { ${target} style = gable; axis = x; stair = stairs; ridge = ridge; gable = stone; }
 }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  return compileStructureUnits(file, units, {}, (_, spec) => spec).grid;
+  return compileStructureUnits(testSurfaces, file, units, {}, (_, spec) => spec).grid;
 };
 const all = compile('on = all;');
 assert.equal(all.rooms.length, 2);

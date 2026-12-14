@@ -72,6 +72,7 @@ for (let v = 0; v < benchSolid.positions.length / 3; v += 1) {
 // 4. Synthetic lone-quad linear color geometry for COLOR_0 quantization check below.
 const greyLinear = srgbChannelToLinear(0.5);
 const lone: PropGeometry = {
+  roles: ['prop_metal', 'prop_metal', 'prop_metal', 'prop_metal'],
   positions: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0],
   normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
   uvs: [0, 0, 1, 0, 1, 1, 0, 1],

@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { StructureInputError, compileStructureUnits, parseStructureSource } from '../../src/index';
@@ -12,6 +13,7 @@ const rel = (owner: string, spec: string): string =>
 
 const compileInline = (src: string) =>
   compileStructureUnits(
+    testSurfaces,
     'stair_test.ashfox',
     new Map([['stair_test.ashfox', parseStructureSource(src, 'stair_test.ashfox')]]),
     {},
@@ -179,7 +181,7 @@ const testRotatedStairMetadata = (): void => {
     ...unit,
     prefabs: [{ ...prefab, ops: [{ ...stair, at }] }],
   };
-  const { grid } = compileStructureUnits(file, new Map([[file, tracked]]), {}, rel);
+  const { grid } = compileStructureUnits(testSurfaces, file, new Map([[file, tracked]]), {}, rel);
   assert.equal(evaluations, 1);
   const direct = compileInline(
     makeTwoStorySrc({

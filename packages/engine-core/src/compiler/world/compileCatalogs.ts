@@ -38,6 +38,7 @@ export const serializeWorldCatalogs = (inputs: WorldCompileInputs) => {
   return {
     structures,
     catalogs: {
+      surfaces: inputs.surfaces,
       ...(structures ? { structures } : {}),
       ...(trees ? { trees } : {}),
       ...(naturalProps ? { naturalProps } : {}),
@@ -65,6 +66,7 @@ export interface WorldCompileInputs {
   /** Resolved `std/core/water/presets` presets and derivation rules (`resolveWorldWaterModule`). */
   readonly water: ResolvedWorldWaterLibrary;
   /** Resolved `std/core/ambience/presets` presets and attach rules (`resolveWorldAmbience`). */
+  readonly surfaces: readonly import('../surface/surfaces').WorldSurface[];
   readonly ambience: ResolvedWorldAmbience;
 }
 

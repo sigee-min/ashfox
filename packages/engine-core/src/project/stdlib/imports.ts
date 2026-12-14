@@ -1,0 +1,88 @@
+import { INDEX_PATH, modelDefaults, structureDefaults } from './defaults';
+import {
+  sourceEdges,
+  isVirtualLibrarySpecifier,
+  isStdLibraryLogicalPath,
+  resolveSourceImport,
+  STD_INDEX,
+  virtualLibraryLogicalPath,
+} from './resolve';
+
+type Source = { readonly path: string; readonly source: string };
+
+const enqueueVirtualDeps = <T extends Source>(
+  current: T,
+  imports: readonly string[],
+  available: ReadonlyMap<string, string>,
+  present: Set<string>,
+  makeFile: (path: string, source: string) => T,
+  added: T[],
+  queue: T[],
+): void => {
+  for (const spec of imports) {
+    const target = resolveSourceImport(current.path, spec, available);
+    if (!target || !isStdLibraryLogicalPath(target) || present.has(target)) continue;
+    const source = available.get(target);
+    if (source === undefined) continue;
+    present.add(target);
+    const created = makeFile(target, source);
+    added.push(created);
+    queue.push(created);
+  }
+};
+
+const availableSources = (
+  files: readonly Source[],
+  virtualLibraries: ReadonlyMap<string, string>,
+) => {
+  const available = new Map<string, string>();
+  for (const [spec, source] of virtualLibraries) {
+    if (isVirtualLibrarySpecifier(spec)) available.set(virtualLibraryLogicalPath(spec), source);
+  }
+  for (const file of files) available.set(file.path, file.source);
+  return available;
+};
+
+/** Injects transitively referenced virtual `std/*` files, letting local `library/std/` override. */
+export const mergeVirtualLibraryFiles = <T extends Source>(
+  files: readonly T[],
+  virtualLibraries: ReadonlyMap<string, string> | undefined,
+  makeFile: (path: string, source: string) => T,
+): readonly T[] => {
+  if (!virtualLibraries || virtualLibraries.size === 0) return files;
+  const available = availableSources(files, virtualLibraries);
+  const present = new Set(files.map((f) => f.path));
+  const queue = [...files];
+  const added: T[] = [];
+  const enqueue = (file: T, imports: readonly string[]) =>
+    enqueueVirtualDeps(file, imports, available, present, makeFile, added, queue);
+  // Expand the index after all explicit imports so a mixed snapshot includes every domain.
+  let index: T | undefined;
+  let full = false;
+  let structures = false;
+  while (queue.length) {
+    const file = queue.pop()!;
+    if (file.path === INDEX_PATH) {
+      index = file;
+      continue;
+    }
+    const { kind, imports, needsStructureSurfaces } = sourceEdges(file.source);
+    structures ||= needsStructureSurfaces;
+    full ||= kind === 'world' || (kind === 'module' && imports.includes(STD_INDEX));
+    enqueue(file, imports);
+  }
+  if (index)
+    enqueue(
+      index,
+      full
+        ? sourceEdges(index.source).imports
+        : structures
+          ? structureDefaults(index.source)
+          : modelDefaults(index.source),
+    );
+  while (queue.length) {
+    const file = queue.pop()!;
+    enqueue(file, sourceEdges(file.source).imports);
+  }
+  return added.length > 0 ? [...files, ...added] : files;
+};

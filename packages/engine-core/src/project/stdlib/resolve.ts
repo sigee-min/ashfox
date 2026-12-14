@@ -4,34 +4,11 @@ import { ASHFOX_PACKAGE_FORMAT, ASHFOX_PACKAGE_VERSION } from '../workspace/cont
 import type { VirtualLibraryDescriptor, VirtualModuleDescription } from './contract';
 import { parseModuleHeader, projectModuleDescription, projectSourceImports } from './projection';
 
-const STD_LIBRARY_PREFIX = 'std/';
-
-/** Std camera presets consumed by every camera-bearing asset. */
-export const CAMERA_STD_MODULE = 'std/core/camera/presets';
-/** Std look presets module every `world` depends on implicitly (its look resolves there). */
-export const WORLD_LOOK_STD_MODULE = 'std/core/look/presets';
-/** Std ambient VFX presets & auto-attach rules module every `world` depends on implicitly. */
-export const WORLD_AMBIENT_STD_MODULE = 'std/core/vfx/ambient';
-/** Std water presets & kind×biome derivation rules module every `world` depends on implicitly. */
-export const WORLD_WATER_STD_MODULE = 'std/core/water/presets';
-/** Std world ambience presets & auto-attach rules module every `world` depends on implicitly. */
-export const WORLD_AMBIENCE_STD_MODULE = 'std/core/ambience/presets';
-/** Canonical list of std modules every `world` depends on implicitly. */
-export const WORLD_IMPLICIT_STD_MODULES: readonly string[] = Object.freeze([
-  WORLD_LOOK_STD_MODULE,
-  WORLD_AMBIENT_STD_MODULE,
-  CAMERA_STD_MODULE,
-  WORLD_WATER_STD_MODULE,
-  WORLD_AMBIENCE_STD_MODULE,
-]);
-const CAMERA_AND_LOOK_STD_MODULES = Object.freeze([CAMERA_STD_MODULE, WORLD_LOOK_STD_MODULE]);
-const IMPLICIT_STD_MODULES: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  world: WORLD_IMPLICIT_STD_MODULES,
-  model: CAMERA_AND_LOOK_STD_MODULES,
-  structure: CAMERA_AND_LOOK_STD_MODULES,
-});
+export const STD_INDEX = 'std/core/index';
+const STD_LIBRARY_PREFIX = STD_INDEX.slice(0, STD_INDEX.indexOf('/') + 1);
+const DEFAULT_IMPORTS = Object.freeze([STD_INDEX]);
 export const implicitStdModules = (kind: string): readonly string[] =>
-  Object.hasOwn(IMPLICIT_STD_MODULES, kind) ? IMPLICIT_STD_MODULES[kind]! : [];
+  kind === 'world' || kind === 'model' || kind === 'structure' ? DEFAULT_IMPORTS : [];
 const STD_LOGICAL_ROOT = 'library/std/';
 
 const VIRTUAL_SPECIFIER_RE = /^std\/[a-z][a-z0-9_]*(?:\/[a-z][a-z0-9_]*){1,3}$/;
@@ -66,6 +43,9 @@ export const virtualLibrarySpecifierFromPath = (logicalPath: string): string | n
 /** Returns true when `logicalPath` points to a canonical `library/std/**` module path. */
 export const isStdLibraryLogicalPath = (logicalPath: string): boolean =>
   virtualLibrarySpecifierFromPath(logicalPath) !== null;
+
+export const isStdAssetPath = (path: string): boolean =>
+  path.startsWith(STD_LOGICAL_ROOT + 'asset/') && isStdLibraryLogicalPath(path);
 
 const resolveRelativePath = (ownerPath: string, specifier: string): string | null => {
   if (!specifier.startsWith('./') && !specifier.startsWith('../')) return null;
@@ -103,13 +83,13 @@ export const resolveSourceImport = (
   return resolved;
 };
 
-const normalizeStdSpecifier = (specifierOrId: string): string => {
-  const trimmed = specifierOrId.trim().replace(/^\/+|\/+$/gu, '');
+const normalizeStdSpecifier = (specifierOrKey: string): string => {
+  const trimmed = specifierOrKey.trim().replace(/^\/+|\/+$/gu, '');
   const withPrefix = trimmed.startsWith(STD_LIBRARY_PREFIX)
     ? trimmed
     : `${STD_LIBRARY_PREFIX}${trimmed}`;
   if (!isVirtualLibrarySpecifier(withPrefix)) {
-    throw new Error(`Invalid virtual library specifier: ${specifierOrId}`);
+    throw new Error(`Invalid virtual library specifier: ${specifierOrKey}`);
   }
   return withPrefix;
 };
@@ -197,8 +177,8 @@ const rememberAnalysis = (analysis: ModuleAnalysis): void => {
 };
 
 /** Shared analysis for the library descriptor, description and search index projections. */
-const analyzeVirtualModule = (specifierOrId: string, source: string): ModuleAnalysis => {
-  const spec = normalizeStdSpecifier(specifierOrId);
+const analyzeVirtualModule = (specifierOrKey: string, source: string): ModuleAnalysis => {
+  const spec = normalizeStdSpecifier(specifierOrKey);
   const cached = analysisCache.get(spec);
   if (cached?.source === source) return cached;
   evictAnalysis(spec);
@@ -209,9 +189,9 @@ const analyzeVirtualModule = (specifierOrId: string, source: string): ModuleAnal
 
 /** Extracts module path, domain, category, imports, exported symbols, and params from source. */
 export const describeVirtualModule = (
-  specifierOrId: string,
+  specifierOrKey: string,
   source: string,
-): VirtualModuleDescription => analyzeVirtualModule(specifierOrId, source).description;
+): VirtualModuleDescription => analyzeVirtualModule(specifierOrKey, source).description;
 
 /** Enumerates canonical modules in specifier order without inspecting source. */
 export const listVirtualModuleAnalyses = (
@@ -249,50 +229,10 @@ export const filterVirtualLibraries = (
  * plus the canonical implicit std dependencies of camera-bearing units.
  */
 export const extractSourceImports = (source: string): readonly string[] =>
+  sourceEdges(source).imports;
+
+export const sourceEdges = (source: string) =>
   projectSourceImports(lexSourceTokens(source), implicitStdModules);
-
-const enqueueVirtualDeps = <T extends { readonly path: string; readonly source: string }>(
-  current: T,
-  available: ReadonlyMap<string, string>,
-  present: Set<string>,
-  makeFile: (path: string, source: string) => T,
-  added: T[],
-  queue: T[],
-): void => {
-  for (const spec of extractSourceImports(current.source)) {
-    const target = resolveSourceImport(current.path, spec, available);
-    if (!target || !isStdLibraryLogicalPath(target) || present.has(target)) continue;
-    const source = available.get(target);
-    if (source === undefined) continue;
-    present.add(target);
-    const created = makeFile(target, source);
-    added.push(created);
-    queue.push(created);
-  }
-};
-
-/** Injects transitively referenced virtual `std/*` files, letting local `library/std/` override. */
-export const mergeVirtualLibraryFiles = <
-  T extends { readonly path: string; readonly source: string },
->(
-  files: readonly T[],
-  virtualLibraries: ReadonlyMap<string, string> | undefined,
-  makeFile: (path: string, source: string) => T,
-): readonly T[] => {
-  if (!virtualLibraries || virtualLibraries.size === 0) return files;
-  const available = new Map<string, string>();
-  for (const [spec, source] of virtualLibraries) {
-    if (isVirtualLibrarySpecifier(spec)) available.set(virtualLibraryLogicalPath(spec), source);
-  }
-  for (const file of files) available.set(file.path, file.source);
-  const present = new Set(files.map((f) => f.path));
-  const queue = [...files];
-  const added: T[] = [];
-  while (queue.length > 0) {
-    enqueueVirtualDeps(queue.pop()!, available, present, makeFile, added, queue);
-  }
-  return added.length > 0 ? [...files, ...added] : files;
-};
 
 /** Builds a synthetic `"std"` workspace package entry for any `library/std/**` logical paths. */
 export const buildStdPackageEntry = (logicalPaths: Iterable<string>) => {

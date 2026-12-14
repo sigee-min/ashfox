@@ -12,6 +12,7 @@ import type { AshfoxWetnessState, WorldPrecipKind } from '../../spec/wetness';
 
 export interface AshfoxWetnessUniforms {
   readonly uAshfoxRainIntensity: { value: number };
+  readonly uAshfoxSnowIntensity: { value: number };
   readonly uAshfoxSurfaceWetness: { value: number };
   readonly uAshfoxPuddleCoverage: { value: number };
   readonly uAshfoxRippleTime: { value: number };

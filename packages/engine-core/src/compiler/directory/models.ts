@@ -3,7 +3,7 @@ import { assetProfileId, buildAssetProfile } from '../assets/assetProfile';
 import type { ResolvedCamera } from '../../../../../packages/library/sdk/spec/camera';
 import type { ResolvedLook } from '../../../../../packages/library/sdk/spec/look';
 import type { CameraResolver } from '../camera/resolve';
-import { CAMERA_PATH, type DirectoryResources } from './resources';
+import { type DirectoryResources } from './resources';
 import { attachPreviewCameras, resolveCameraViews } from '../camera/views';
 import { resolveWorkspaceImport } from '../../project/directory/closure';
 import { createLookDesignReader } from '../look/design';
@@ -491,6 +491,5 @@ export const compileModels = (
   if (!sealed.ok) return mapModelDiagnostics(sealed.diagnostics);
   const checked = compileWorkspaceCandidate(sealed.value, {}, true);
   if (!checked.ok) return mapModelDiagnostics(checked.diagnostics);
-  const source = checked.workspace.files.find((file) => file.path === CAMERA_PATH)?.source;
-  return pushModelProducts(checked, expanded, moduleAliases, output, cameraFor(source));
+  return pushModelProducts(checked, expanded, moduleAliases, output, cameraFor(filesByPath));
 };

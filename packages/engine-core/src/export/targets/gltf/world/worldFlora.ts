@@ -10,7 +10,8 @@ import { createVertexColorWriter } from '../../../../textures/vertexColor';
 import type { GltfMaterial, GltfPrimitive } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
 import { compileGltfPrimitive } from '../mesh/primitive';
-import { atlasSlotAlbedoSrgb, atlasTileIndex } from './worldAtlas';
+import { sourceTable } from './surfaceRegistry';
+
 import { columnGridIndex, isWetColumn, type ChunkColumnScratch } from './worldColumns';
 import { emitFloraPlant, type FloraEmitTarget, type FloraMeshBuffer } from './worldFloraCard';
 import {
@@ -27,23 +28,6 @@ import { chunkFloraFeatures, insideAnyBox, type ExclusionBox } from './worldFlor
 import { sampleAoColumn } from './worldTerrainAo';
 
 export type { FloraMeshBuffer } from './worldFloraCard';
-
-const DIRT_IDX = atlasTileIndex('dirt');
-const GRASS_HOST_TILES: ReadonlySet<number> = new Set([
-  atlasTileIndex('grass_top'),
-  atlasTileIndex('moss'),
-  atlasTileIndex('tundra_lichen'),
-]);
-const ARID_HOST_TILES: ReadonlySet<number> = new Set([
-  atlasTileIndex('beach_sand'),
-  DIRT_IDX,
-  atlasTileIndex('terracotta'),
-]);
-const isAllowedHostTile = (biome: WorldBiomeId, tileIdx: number): boolean => {
-  if (biome === 'beach_sand' || biome === 'desert_sand') return ARID_HOST_TILES.has(tileIdx);
-  if (biome === 'savanna') return GRASS_HOST_TILES.has(tileIdx) || tileIdx === DIRT_IDX;
-  return GRASS_HOST_TILES.has(tileIdx);
-};
 
 const NEIGHBOR_8: readonly (readonly [number, number])[] = [
   [-1, 0],
@@ -196,7 +180,7 @@ const canEmitFloraColumn = (
     isWetColumn(h, scratch.waterTops[cellIdx]!) ||
     h <= hf.seaLevel ||
     (scratch.flags[cellIdx]! & 9) !== 0 ||
-    !isAllowedHostTile(biome, scratch.tiles[cellIdx]!)
+    !sourceTable(ctx.product).traits[scratch.tiles[cellIdx]!]!.hosts.includes(biome)
   ) {
     return false;
   }
@@ -243,7 +227,7 @@ const emitColumnFlora = (ctx: ChunkFloraCtx, lx: number, lz: number): void => {
     ctx.treeCenters,
   );
   if (!profile) return;
-  const [sr, sg, sb] = atlasSlotAlbedoSrgb(scratch.slots[cellIdx]!);
+  const [sr, sg, sb] = sourceTable(ctx.product).albedo[scratch.slots[cellIdx]!]!;
   emitFloraPlant(ctx.dst, {
     wx,
     h,

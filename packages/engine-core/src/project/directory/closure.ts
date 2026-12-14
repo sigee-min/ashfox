@@ -150,13 +150,23 @@ class ClosureStack {
   }
 }
 
+export const entrySourceImports = (
+  owner: NativeSourceMetadata,
+  kind: NativeSourceMetadata['kind'],
+): readonly string[] => {
+  if (kind === 'structure') return owner.structureImports ?? owner.imports;
+  if (kind === 'model') return owner.cameraImports ?? owner.imports;
+  return owner.imports;
+};
+
 const enqueueClosureImports = (
   { path: cur, meta: owner, allowPkg }: ClosureSource,
   packages: Packages,
   metaByPath: Metadata,
   queue: ClosureStack,
+  kind: DeclaredAssetKind,
 ): ClosureFailure | null => {
-  for (const spec of owner.imports) {
+  for (const spec of entrySourceImports(owner, kind)) {
     const target = resolveWorkspaceImport(packages, cur, spec, allowPkg);
     const meta = target ? metaByPath.get(target) : undefined;
     if (!target || !meta) {
@@ -234,7 +244,7 @@ export const collectEntryClosure = (
     for (const root of worldRoots(packages, metaByPath)) queue.push(root);
   }
   for (let next = queue.pop(); next; next = queue.pop()) {
-    const failure = enqueueClosureImports(next, packages, metaByPath, queue);
+    const failure = enqueueClosureImports(next, packages, metaByPath, queue, entry.kind);
     if (failure) return { ok: false, failure };
   }
   return { ok: true, kind: entry.kind, paths: [...queue.seen].sort(compareText) };

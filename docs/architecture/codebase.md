@@ -9,6 +9,19 @@ ignore, package, build, pack, and export rules when needed; it is not required t
 author or compile an asset. Generated products and receipts are rebuildable outputs.
 See [Directory workspace](../guides/workspace.md).
 
+The compiler discovers defaults through `std/core/index`. Its imports name the namespaces
+used by each domain. Model and structure builds follow the camera and look imports, including
+when compiling world sidecars. A workspace source at the same logical path replaces a bundled
+source. Each entry collects schema-bound exports from its own dependencies. Two files in that
+closure cannot export the same ID for the same schema.
+
+Standard models and structures live under `library/std/asset/`. Import a model such as
+`std/asset/notice_board` directly for a world scatter or a structure palette, including
+interior mounts. A standard asset module can also import a model or structure as `item`
+and declare `export design board : asset_ref { source = item; }`. Importing that module
+as `board` in a world selects the corresponding record. The selected asset retains its
+declared ID. Private imports do not add directory products.
+
 The shared source header is `ashfox 1`. Five asset domains (`model`, `sprite`,
 `sound`, `structure`, `vfx`) and `hooks` units share the unified block lexer/parser
 in `project/program/syntax/` (with `project/world/` parsing `world` units) plus
@@ -312,6 +325,15 @@ through the template pipeline and `DOMAIN_ENTRY_COMPILERS` registry in
   audited in `audit/world/`, animated by the standalone Three.js module `packages/library/sdk/three/v185/worldLife.ts` (not yet in the generated SDK bundle), exported across `export/targets/gltf/world/` (`worldGltf.ts`, `worldChunk.ts`, `worldMesh.ts`, `worldBuffer.ts`,
   `worldColumns.ts`, `worldPyramid.ts`, `worldLodRing.ts`, `worldSurfaceTable.ts`, `worldRisers.ts`, `worldWater.ts`, `worldScatter.ts`, `worldAtlas.ts`, `worldCanopy.ts`, `worldQa.ts`,
   `worldQaCam.ts`; 3D world capture runs on real WebGL in `packages/render-core/src/worldRender.ts`), and parallelized across chunks via `asset-build` (`worldShared.ts`, `worldChunkPool.ts`).
+  World surfaces resolve `side`, `opaque`, `pane_lod` and `border` against the same catalog
+  of surface IDs and tile aliases. The source declarations also set `flip_v`, `hosts`,
+  `horizon`, `emits_light` and `verge`. For tree and natural stamps, bind block names without the
+  Minecraft namespace through `leaf_blocks` on a foliage surface with a `leaf_texture`.
+  Leaf codes, LOD votes and packed rectangles follow the bound surfaces.
+  With `variants = 4`, world block coordinates choose one of four deterministic recipes
+  before greedy merging. Only visible choices consume packed layers. With `tiling = local`,
+  a merged face spans one tile and skips triplanar projection. World tiling repeats per metre.
+  Scattered structures split repeating faces at tile boundaries before the world atlas is packed.
   Ocean horizon tiles use the same resolved column wetness as the water halo.
   The extension samples each side by integer chunk index so fractional chunk
   sizes produce one ray at each corner.

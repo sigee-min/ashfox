@@ -3,7 +3,6 @@
  * merging for world-chunk terrain quads.
  */
 import { WORLD_FACE_EDGE } from '../../../../../../../packages/library/sdk/spec/worldManifest';
-import { isNaturalTerrainLayer } from './worldAtlas';
 import type { ChunkVoxelVolume } from './worldChunkVolume';
 
 export interface FaceAxisSpec {
@@ -86,21 +85,23 @@ const wet = (vol: ChunkVoxelVolume, col: number, y: number): boolean =>
   y >= 0 && y <= vol.waterTopLy[col]!;
 
 const classifyContact = (
+  vol: ChunkVoxelVolume,
   front: number,
   beside: number,
   layer: number,
   bottom: boolean,
   back: number,
 ): number => {
-  const natural = isNaturalTerrainLayer(layer);
-  if (!natural && bottom && isNaturalTerrainLayer(beside)) return WORLD_FACE_EDGE.kindGroundContact;
+  const natural = vol.surfaceFlags[layer]?.natural;
+  if (!natural && bottom && vol.surfaceFlags[beside]?.natural)
+    return WORLD_FACE_EDGE.kindGroundContact;
   if (front >= 0)
-    return !natural && isNaturalTerrainLayer(front)
+    return !natural && vol.surfaceFlags[front]?.natural
       ? WORLD_FACE_EDGE.kindGroundContact
       : WORLD_FACE_EDGE.kindConcave;
   if (beside === layer) return WORLD_FACE_EDGE.kindContinue;
   if (beside >= 0)
-    return !natural && isNaturalTerrainLayer(beside)
+    return !natural && vol.surfaceFlags[beside]?.natural
       ? WORLD_FACE_EDGE.kindGroundContact
       : WORLD_FACE_EDGE.kindMaterialChange;
   return back >= 0 ? WORLD_FACE_EDGE.kindConvex : WORLD_FACE_EDGE.kindOpen;
@@ -128,7 +129,7 @@ const classifySingleEdge = (
       return WORLD_FACE_EDGE.kindWaterContact;
     if (!submerged && beside < 0 && wet(vol, bc, by)) return WORLD_FACE_EDGE.kindWaterContact;
   }
-  return classifyContact(front, beside, layer, side.y < 0, back);
+  return classifyContact(vol, front, beside, layer, side.y < 0, back);
 };
 
 /** Resolve the five linear offsets once per direction, outside the voxel pass. */

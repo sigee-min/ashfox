@@ -59,17 +59,6 @@ export const parseHexBytes = (
   allowBare = true,
 ): readonly [number, number, number] | null => parseHexRgbBytes(hex, allowBare);
 
-/** Converts `#rrggbb` (or bare `rrggbb`) sRGB hex into a linear `[0, 1]` RGB triple. */
-export const hexToLinear = (hex: string): LinearRgb => {
-  const bytes = parseHexBytes(hex);
-  if (!bytes) return linearFactor(0, 0, 0);
-  return linearFactor(
-    SRGB_BYTE_TO_LINEAR[bytes[0]]!,
-    SRGB_BYTE_TO_LINEAR[bytes[1]]!,
-    SRGB_BYTE_TO_LINEAR[bytes[2]]!,
-  );
-};
-
 /** Averages sRGB texel bytes in linear light (decode first, then average). */
 interface SrgbTexelAverage {
   add(r: number, g: number, b: number): void;

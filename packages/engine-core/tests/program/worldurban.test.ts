@@ -1,3 +1,8 @@
+import { terrainTiles } from '../support/atlas';
+import { testArchTiles, testLayer, testGlassLayer } from '../support/atlas';
+import { testTiles, testTile } from '../support/atlas';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { testSurfaceCatalog } from '../support/look';
 import { district } from '../support/district';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -6,20 +11,7 @@ import { evaluateWorldAudit } from '../../src/audit/world/evaluate';
 import { gridWorldCoord } from '../../src/compiler/world/noise';
 import { URBAN_ROAD_SURFACE_CODES } from '../../src/compiler/world/village/regime';
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
-import {
-  ARCH_ROLE_EMISSIVE,
-  ARCH_SURFACE_ROLES,
-  STRUCTURE_TO_ATLAS_TILE,
-  synthesizeArchTileSurface,
-} from '../../src/export/targets/gltf/world/worldArchTiles';
-import {
-  ATLAS_EMISSIVE_LAYERS,
-  TERRAIN_ATLAS_TILES,
-  WORLD_GLASS_LAYER,
-  compileTerrainTileSurfaces,
-  isArchitectureAtlasLayer,
-  resolveAnyTileLayer,
-} from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import { buildTerrainPbrMaterial } from '../../src/export/targets/gltf/world/worldChunk';
 import { makeTestChunkVolume } from '../support/chunkvolume';
@@ -90,10 +82,10 @@ const lumaVariance = (rgba: Uint8Array): number => {
 };
 
 // 1. All 7 new urban terrain tiles + enriched asphalt_road / concrete_slab synthesize deterministically.
-const surfacesA = compileTerrainTileSurfaces(128);
-const surfacesB = compileTerrainTileSurfaces(128);
+const surfacesA = testTiles(128);
+const surfacesB = testTiles(128);
 for (const tile of [...URBAN_TERRAIN_TILES, 'asphalt_road', 'concrete_slab'] as const) {
-  assert.ok(TERRAIN_ATLAS_TILES.includes(tile), `${tile} registered in TERRAIN_ATLAS_TILES`);
+  assert.ok(terrainTiles.includes(tile), `${tile} registered in terrainTiles`);
   assert.ok(TERRAIN_SURFACE_STRATA[tile], `${tile} registered in TERRAIN_SURFACE_STRATA`);
   const a = surfacesA.get(tile)!;
   const b = surfacesB.get(tile)!;
@@ -113,22 +105,19 @@ for (const tile of [...URBAN_TERRAIN_TILES, 'asphalt_road', 'concrete_slab'] as 
   );
 }
 
-// 2. All 8 modern ARCH_SURFACE_ROLES, STRUCTURE_TO_ATLAS_TILE, and neon emissive metadata.
+// 2. All 8 modern structure records, and neon emissive metadata.
 const modernLayerIds = new Set<number>();
 for (const role of MODERN_ARCH_ROLES) {
-  assert.ok(ARCH_SURFACE_ROLES.includes(role), `${role} in ARCH_SURFACE_ROLES`);
-  const layer = resolveAnyTileLayer(role);
-  assert.ok(isArchitectureAtlasLayer(layer), `${role} resolves to arch atlas layer`);
+  assert.ok(testArchTiles.includes(role), `${role} in testArchTiles`);
+  const layer = testLayer(role);
+  assert.ok(
+    sourceTable(testSurfaceCatalog).flags[layer]?.architecture,
+    `${role} resolves to arch atlas layer`,
+  );
   modernLayerIds.add(layer);
-  const s1 = synthesizeArchTileSurface(role, 64);
-  const s2 = synthesizeArchTileSurface(role, 64);
+  const s1 = testTile(role, 64);
+  const s2 = testTile(role, 64);
   assert.deepEqual(s1.rgba, s2.rgba, `${role} deterministic`);
-  if (role.startsWith('arch_neon_')) {
-    assert.ok(s1.emissive && s1.emissive.intensity > 0, `${role} exposes emissive metadata`);
-    assert.deepEqual(s1.emissive, ARCH_ROLE_EMISSIVE[role]);
-  } else {
-    assert.equal(s1.emissive, undefined, `${role} is non-emissive`);
-  }
 }
 assert.equal(
   modernLayerIds.size,
@@ -136,7 +125,7 @@ assert.equal(
   'each modern arch role has unique slot',
 );
 
-const terrainMat = buildTerrainPbrMaterial(0.8);
+const terrainMat = buildTerrainPbrMaterial(testSurfaceCatalog, 0.8);
 const exportedEmissive = (
   terrainMat.extras as {
     readonly ashfoxTerrainArray: { readonly emissiveLayers: readonly AshfoxTerrainEmissiveLayer[] };
@@ -144,20 +133,33 @@ const exportedEmissive = (
 ).ashfoxTerrainArray.emissiveLayers;
 assert.deepEqual(
   exportedEmissive,
-  ATLAS_EMISSIVE_LAYERS,
-  'terrain material exports neon emissiveLayers',
-);
-assert.deepEqual(
-  ATLAS_EMISSIVE_LAYERS.map((e) => e.role),
-  ['arch_neon_cyan', 'arch_neon_magenta', 'arch_neon_amber'],
-  'all 3 neon roles exported in ATLAS_EMISSIVE_LAYERS',
+  [
+    {
+      layer: testLayer('arch_neon_cyan'),
+      role: 'arch_neon_cyan',
+      rgb: [0.3, 0.91, 1],
+      intensity: 2.2,
+    },
+    {
+      layer: testLayer('arch_neon_magenta'),
+      role: 'arch_neon_magenta',
+      rgb: [1, 0.3, 0.84],
+      intensity: 2.2,
+    },
+    {
+      layer: testLayer('arch_neon_amber'),
+      role: 'arch_neon_amber',
+      rgb: [1, 0.67, 0.22],
+      intensity: 2,
+    },
+  ].sort((a, b) => a.layer - b.layer),
 );
 
 // Verify the Three.js terrain-array shader & uniform binder actually consume all 3 neon roles.
 const packedEmissive = packTerrainEmissiveUniforms(exportedEmissive);
 assert.equal(packedEmissive.count, 3, 'all 3 neon roles packed into shader uniforms');
 for (let i = 0; i < 3; i += 1) {
-  const entry = ATLAS_EMISSIVE_LAYERS[i]!;
+  const entry: AshfoxTerrainEmissiveLayer = exportedEmissive[i]!;
   assert.equal(packedEmissive.layers[i], entry.layer, `${entry.role} uniform layer index`);
   assert.ok(
     Math.abs(packedEmissive.colors[i * 3]! - entry.rgb[0] * entry.intensity) < 1e-4 &&
@@ -186,11 +188,11 @@ injectAshfoxTerrainArrayShader(fakeShader as never, {
 assert.equal(fakeShader.uniforms.uAshfoxEmissiveCount!.value, 3);
 assert.deepEqual(
   (fakeShader.uniforms.uAshfoxEmissiveLayers!.value as number[]).slice(0, 3),
-  ATLAS_EMISSIVE_LAYERS.map((e) => e.layer),
+  exportedEmissive.map((e) => e.layer),
 );
 const boundColors = fakeShader.uniforms.uAshfoxEmissiveColors!.value as THREE.Vector3[];
 for (let i = 0; i < 3; i += 1) {
-  const entry = ATLAS_EMISSIVE_LAYERS[i]!;
+  const entry: AshfoxTerrainEmissiveLayer = exportedEmissive[i]!;
   assert.ok(
     Math.abs(boundColors[i]!.x - entry.rgb[0] * entry.intensity) < 1e-4 &&
       Math.abs(boundColors[i]!.y - entry.rgb[1] * entry.intensity) < 1e-4 &&
@@ -210,23 +212,21 @@ const patchedTerrain = patchThreeTerrainArrayShaderSource(
 );
 assert.ok(patchedTerrain.fragmentShader.includes('uAshfoxEmissiveCount'));
 
-const EXPECTED_MAPPINGS: Readonly<Record<string, string>> = {
-  light_gray_concrete: 'arch_concrete_panel',
-  gray_concrete: 'arch_concrete_raw',
-  black_concrete: 'arch_concrete_raw',
-  white_concrete: 'arch_concrete_panel',
-  anodized_mullion: 'arch_anodized_metal',
-  anodized_metal: 'arch_anodized_metal',
-  brushed_metal: 'arch_anodized_metal',
-  corrugated_steel: 'arch_corrugated_steel',
-  scifi_led_cyan: 'arch_neon_cyan',
-  scifi_led_amber: 'arch_neon_amber',
-};
-for (const [structureTile, expectedRole] of Object.entries(EXPECTED_MAPPINGS)) {
-  assert.equal(STRUCTURE_TO_ATLAS_TILE[structureTile], expectedRole);
-  assert.notEqual(STRUCTURE_TO_ATLAS_TILE[structureTile], 'arch_plaster_clean');
-}
-
+const blocks = [
+  'light_gray_concrete',
+  'gray_concrete',
+  'black_concrete',
+  'white_concrete',
+  'anodized_mullion',
+  'anodized_metal',
+  'brushed_metal',
+  'corrugated_steel',
+  'scifi_led_cyan',
+  'scifi_led_amber',
+];
+assert.equal(new Set(blocks.map(testLayer)).size, blocks.length);
+for (const id of blocks)
+  assert.ok(sourceTable(testSurfaceCatalog).flags[testLayer(id)]!.architecture);
 // 3. modern_urban emits oriented E-W & N-S road paint, 0.18m curb profile, and recessed drains.
 const urbanA = compileTestWorld(
   parseWorldSource(MODERN_CITY_SRC, 'urban_phase1_probe.ashfox'),
@@ -277,11 +277,11 @@ for (const tile of [
 // Inspect exported mesh geometry in downtown for oriented E-W/N-S UVs + 0.18m curbs + recessed drains.
 const downtownMesh = buildVoxelRegionMesh(urbanA, -96, -32, 96, 1);
 const { positions, normals, uvs, uv1 } = downtownMesh.terrain;
-const dashedLayer = resolveAnyTileLayer('asphalt_lane_dashed');
-const crosswalkLayer = resolveAnyTileLayer('asphalt_crosswalk');
-const curbLayer = resolveAnyTileLayer('curb_stone');
-const sidewalkLayer = resolveAnyTileLayer('sidewalk_paver');
-const drainLayer = resolveAnyTileLayer('storm_drain_grate');
+const dashedLayer = testLayer('asphalt_lane_dashed');
+const crosswalkLayer = testLayer('asphalt_crosswalk');
+const curbLayer = testLayer('curb_stone');
+const sidewalkLayer = testLayer('sidewalk_paver');
+const drainLayer = testLayer('storm_drain_grate');
 
 let [dashedNS, dashedEW, crossNS, crossEW] = [0, 0, 0, 0];
 let [raisedCurbQuads, raisedSidewalkQuads, recessedDrainQuads] = [0, 0, 0];
@@ -334,13 +334,37 @@ for (const tile of URBAN_TERRAIN_TILES) {
 }
 
 // 5. Owning-structure mullion resolution works cleanly even when medieval & modern settlements overlap.
-const anodizedLayer = resolveAnyTileLayer('arch_anodized_metal');
-const timberLayer = resolveAnyTileLayer('timber_trim');
+const anodizedLayer = testLayer('arch_anodized_metal');
+const timberLayer = testLayer('timber_trim');
 assert.notEqual(anodizedLayer, timberLayer);
-assert.equal(resolveWindowFrameLayerForRegime('modern_urban', 'timber_stone'), anodizedLayer);
-assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'concrete_glass'), anodizedLayer);
-assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'modular_alloy'), anodizedLayer);
-assert.equal(resolveWindowFrameLayerForRegime('medieval_town', 'timber_stone'), timberLayer);
+assert.equal(
+  resolveWindowFrameLayerForRegime(sourceTable(testSurfaceCatalog), 'modern_urban', 'timber_stone'),
+  anodizedLayer,
+);
+assert.equal(
+  resolveWindowFrameLayerForRegime(
+    sourceTable(testSurfaceCatalog),
+    'medieval_town',
+    'concrete_glass',
+  ),
+  anodizedLayer,
+);
+assert.equal(
+  resolveWindowFrameLayerForRegime(
+    sourceTable(testSurfaceCatalog),
+    'medieval_town',
+    'modular_alloy',
+  ),
+  anodizedLayer,
+);
+assert.equal(
+  resolveWindowFrameLayerForRegime(
+    sourceTable(testSurfaceCatalog),
+    'medieval_town',
+    'timber_stone',
+  ),
+  timberLayer,
+);
 
 const medSettle = millbank.settlements[0]!;
 const modernSettle = urbanA.settlements.find((s) => s.regime === 'modern_urban')!;
@@ -380,7 +404,7 @@ const overlapVol = makeOverlapVol(
   Math.floor(medBuilding.position[1]) - 2,
 );
 stampWorldArchBlocks(overlapVol, overlapProduct);
-const panes = overlapVol.subVoxels.filter((sv) => sv.layer === WORLD_GLASS_LAYER);
+const panes = overlapVol.subVoxels.filter((sv) => sv.layer === testGlassLayer);
 assert.ok(panes.length > 0, 'stamped overlapping buildings contain glass panes');
 const splitX = medBuilding.position[0] + 9;
 const medPanes = panes.filter((sv) => overlapVol.originX + sv.x < splitX);

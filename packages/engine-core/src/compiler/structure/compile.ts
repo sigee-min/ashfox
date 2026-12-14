@@ -103,6 +103,7 @@ export const requireStructureEntry = (
 };
 
 export const compileStructureUnits = (
+  surfaces: StructureProduct['surfaces'],
   rootPath: string,
   units: ReadonlyMap<string, StructureSourceUnit>,
   customModels: Readonly<Record<string, CompiledModel>>,
@@ -115,6 +116,7 @@ export const compileStructureUnits = (
 ): StructureProduct => {
   const root = requireStructureEntry(rootPath, units);
   return compileEvaluatedStructure(
+    surfaces,
     rootPath,
     root,
     evaluateStructure(rootPath, units, relative, evaluatedGridCache),
@@ -127,6 +129,7 @@ export const compileStructureUnits = (
 };
 
 export const compileEvaluatedStructure = (
+  surfaces: StructureProduct['surfaces'],
   rootPath: string,
   root: StructureSourceUnit,
   { grid, prefabUses }: EvaluatedStructureResult,
@@ -141,14 +144,10 @@ export const compileEvaluatedStructure = (
   for (const state of grid.states) assertCatalogBlock(rootPath, state);
   const descriptors = grid.states.map(describeBlockState);
   const { lighting, lights } = computeStructureLighting(grid, descriptors, customModels);
-  const bakedMesh = buildStructureBakedMesh(grid, lighting, customModels, {
-    descriptors,
-    tileTextureCache,
-  });
-  const lodLevels = buildStructureLodLevels(grid, lighting, customModels, {
-    descriptors,
-    tileTextureCache,
-  });
+  const catalog = { id: rootPath, surfaces };
+  const options = { descriptors, tileTextureCache };
+  const bakedMesh = buildStructureBakedMesh(catalog, grid, lighting, customModels, options);
+  const lodLevels = buildStructureLodLevels(catalog, grid, lighting, customModels, options);
   const playableMeta = buildPlayableStructureMeta(grid, lights, descriptors);
   const nbt = encodeStructureNbt(grid, gridHooks);
   const document = buildStubStructureDocument(grid, customModels);
@@ -161,6 +160,7 @@ export const compileEvaluatedStructure = (
       { kind: 'structure', mesh: bakedMesh, models: customModels },
       hooks,
     ),
+    surfaces,
     grid,
     customModels,
     nbt,

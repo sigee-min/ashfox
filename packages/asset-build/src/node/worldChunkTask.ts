@@ -1,8 +1,5 @@
 import type { AshfoxSettingsOverride } from '@ashfox/engine-core/exports/nonWorld';
-import {
-  buildWorldChunkArtifact,
-  type WorldChunkArtifact,
-} from '@ashfox/engine-core/exports/world';
+import { prepareWorldChunk, type WorldChunkDraft } from '@ashfox/engine-core/exports/world';
 import { unpackWorldFromBuffer, type WorldSharedLayout } from './worldShared';
 
 export interface BuildWorldChunkInput {
@@ -16,7 +13,7 @@ export interface BuildWorldChunkInput {
 
 export interface BuildWorldChunkOutput {
   readonly kind: 'build-world-chunk';
-  readonly chunks: readonly WorldChunkArtifact[];
+  readonly chunks: readonly WorldChunkDraft[];
 }
 
 /** Compiles the assigned chunks against one zero-copy world view. */
@@ -24,8 +21,6 @@ export const runBuildWorldChunkTask = (task: BuildWorldChunkInput): BuildWorldCh
   const product = unpackWorldFromBuffer(task.worldKey, task.buffer, task.layout);
   return {
     kind: 'build-world-chunk',
-    chunks: task.coordinates.map(([cx, cz]) =>
-      buildWorldChunkArtifact(product, cx, cz, task.settings),
-    ),
+    chunks: task.coordinates.map(([cx, cz]) => prepareWorldChunk(product, cx, cz, task.settings)),
   };
 };

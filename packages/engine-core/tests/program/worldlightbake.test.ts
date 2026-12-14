@@ -1,16 +1,22 @@
+import { testLayer } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { WORLD_LIGHT_BAKE } from '../../../../packages/library/sdk/spec/worldManifest';
 import { blockOwnerRadius } from '../../src/export/targets/gltf/world/worldBlockLight';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import {
   clearVoxelLocal,
+  getLayerLocal,
   setVoxelLocal,
   type ChunkVoxelVolume,
 } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import { buildChunkVoxelVolume } from '../../src/export/targets/gltf/world/worldVolumeStamp';
 import { ensureChunkColumnScratch } from '../../src/export/targets/gltf/world/worldColumns';
-import { faceAoRun } from '../../src/export/targets/gltf/world/worldGreedyFace';
+import {
+  faceAoRun,
+  packFaceMergeKey,
+  emitFaceSliceQuad,
+} from '../../src/export/targets/gltf/world/worldGreedyFace';
 import { emitBitboardGreedyMesh } from '../../src/export/targets/gltf/world/worldGreedyMesh';
 import { attenuateSkyLightUnderLeaves } from '../../src/export/targets/gltf/world/worldLeafBlocks';
 import {
@@ -43,9 +49,9 @@ world light_bake_test {
 const RANGE = { minY: 0, maxY: 24 } as const;
 const GROUND = 6;
 const N = 32;
-const STONE = resolveAnyTileLayer('stone');
-const RED = resolveAnyTileLayer('terracotta');
-const GLOW = resolveAnyTileLayer('glowstone');
+const STONE = testLayer('stone');
+const RED = testLayer('terracotta');
+const GLOW = testLayer('glowstone');
 const LEVELS = WORLD_LIGHT_BAKE.blockLightLevels;
 /** Tint step index of a neutral (unbounced) channel. */
 const NEUTRAL = 0;
@@ -132,16 +138,13 @@ const testEnclosedRoomFalloff = (): void => {
   assert.deepEqual(far, [0, 0, 0, 0]);
 };
 
-/**
- * Glowstone shares its atlas layer with clay roofs, gold and copper (`arch_roof_clay`) and torches
- * share `arch_timber_trim` with timber trim: only the stamped descriptor identity seeds light.
- */
-const testAliasedLayersDoNotEmit = (): void => {
-  assert.equal(resolveAnyTileLayer('red_terracotta'), GLOW, 'clay roofs alias glowstone');
-  assert.equal(resolveAnyTileLayer('torch'), resolveAnyTileLayer('timber_trim'));
+// A layer alone cannot seed block light without a stamped emitter.
+const testLayerIdentityAndEmission = (): void => {
+  const layers = [GLOW, testLayer('red_terracotta'), testLayer('torch'), testLayer('timber_trim')];
+  assert.equal(new Set(layers).size, 4);
   const lit = stampVolume(roomStamp(LAMP), -4, -4);
   assert.equal(lit.lightEmitters.size, 1, 'exactly the lamp cell is an emitter');
-  for (const layer of [GLOW, resolveAnyTileLayer('timber_trim')]) {
+  for (const layer of layers) {
     const dark = stampVolume(roomStamp(layer), -4, -4);
     assert.equal(dark.lightEmitters.size, 0, `layer ${layer} alone is not an emitter`);
     assert.equal(
@@ -208,12 +211,12 @@ const testCanopyShadesTheBounce = (): void => {
 
 /** The bake writes exact corner samples and splits greedy quads along exact-affine boundaries. */
 const testEmittedCornerSamples = (): void => {
-  const surface = 1 | (1 << 19) | (3 << 20);
-  const strip = faceAoRun(surface | (1 << 7) | (2 << 10) | (3 << 13) | (1 << 16));
+  const surface = 255 | (1 << 20) | (3 << 21);
+  const strip = faceAoRun(surface | (1 << 8) | (2 << 11) | (3 << 14) | (1 << 17));
   assert.ok(strip);
-  assert.equal(strip.keyAt(1, 0), surface | (2 << 7) | (3 << 10) | (5 << 13) | (3 << 16));
+  assert.equal(strip.keyAt(1, 0), surface | (2 << 8) | (3 << 11) | (5 << 14) | (3 << 17));
   assert.equal(strip.keyAt(1, 1), null, 'a non-affine AO strip cannot grow in both axes');
-  assert.equal(strip.mergedKey(2, 1), surface | (1 << 7) | (3 << 10) | (5 << 13) | (1 << 16));
+  assert.equal(strip.mergedKey(2, 1), surface | (1 << 8) | (3 << 11) | (5 << 14) | (1 << 17));
   const lamped: Stamp = (x, ly, z) => {
     const room = roomStamp(LAMP)(x, ly, z);
     return room !== -1 || ly <= GROUND ? room : bounceStamp(x + 12, ly, z);
@@ -267,7 +270,7 @@ const testFarStampedOwner = (): void => {
 };
 
 testEnclosedRoomFalloff();
-testAliasedLayersDoNotEmit();
+testLayerIdentityAndEmission();
 testRedWallBounceAndShadow();
 testCanopyShadesTheBounce();
 testEmittedCornerSamples();
@@ -356,4 +359,28 @@ for (const descending of [false, true]) {
     small > 0 && large <= 2 * small + 2 && large <= 4 * 128,
     JSON.stringify({ descending, small, large }),
   );
+}
+
+// The volume reserves byte zero for air. Even the last solid layer must leave AO intact.
+{
+  const vol = stampVolume(() => -1, 0, 0, 4);
+  const exposure = bakeSkyExposureField(vol, world);
+  const keys = new Set<number>();
+  for (let layer = 0; layer < 255; layer++) {
+    setVoxelLocal(vol, 1, 1, 1, layer);
+    const saved = getLayerLocal(vol, 1, 1, 1);
+    assert.equal(saved, layer);
+    const key = packFaceMergeKey(vol, 1, 1, 1, 0, saved, 8, exposure);
+    keys.add(key);
+    assert.equal(key & 255, layer + 1);
+    const buffer = createTerrainMeshBuffers();
+    emitFaceSliceQuad(vol, world, buffer, 0, 1, 1, 1, 1, 1, key, 8);
+    const expected =
+      layer === testLayer('arch_glass') || layer === testLayer('arch_window_glow')
+        ? testLayer('arch_iron')
+        : layer;
+    for (let v = 0; v < 4; v++)
+      assert.equal(Math.round(Math.fround(buffer.uv1![2 * v + 1]!) * 255), expected);
+  }
+  assert.equal(keys.size, 255);
 }

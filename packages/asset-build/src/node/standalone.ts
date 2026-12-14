@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import {
   isSourcePath,
   buildStandaloneWorkspace,
+  entrySourceImports,
   inspectNativeSource,
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
@@ -77,6 +78,7 @@ const readStandaloneSource = (state: StandaloneVisitState, relative: string): st
 };
 
 interface StandaloneImporter {
+  readonly entryKind: ReturnType<typeof inspectNativeSource>['kind'];
   readonly owner: string;
   readonly specifier: string;
 }
@@ -132,9 +134,11 @@ const visitStandaloneModule = (
     throw new BuildFailure('source.budget', relative);
   state.files.push({ path: relative, source });
   state.active.add(relative);
-  for (const specifier of unit.imports) {
+  const entryKind = importer?.entryKind ?? unit.kind;
+  for (const specifier of entrySourceImports(unit, entryKind)) {
     const target = resolveStandaloneImport(relative, specifier);
     const child = visitStandaloneModule(state, target, depth + 1, {
+      entryKind,
       owner: relative,
       specifier,
     });

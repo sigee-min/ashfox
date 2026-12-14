@@ -1,3 +1,5 @@
+import { testSurfaces } from '../support/look';
+import { ambientSpec, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,10 +8,7 @@ import { voxelAt } from '../../src/compiler/structure/gridQuery';
 import type { StructureGrid } from '../../src/compiler/structure/contract';
 import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { collectAmbientEmitters, type LitBuilding } from '../../src/compiler/world/village/ambient';
-import {
-  WORLD_AMBIENT_STD_MODULE,
-  virtualLibraryLogicalPath,
-} from '../../src/project/stdlib/resolve';
+import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 
 const file = 'opal_kiln.ashfox';
 const compile = (
@@ -33,19 +32,16 @@ structure opal_kiln {
   }
 }`;
   const units = new Map([[file, parseStructureSource(source, file)]]);
-  return compileStructureUnits(file, units, {}, (_owner, spec) => spec).grid;
+  return compileStructureUnits(testSurfaces, file, units, {}, (_owner, spec) => spec).grid;
 };
 
-const { ambient } = resolveWorldAmbient(file, () =>
-  fs.readFileSync(
-    path.resolve(
-      __dirname,
-      '../../../..',
-      'packages',
-      virtualLibraryLogicalPath(WORLD_AMBIENT_STD_MODULE),
-    ),
-    'utf8',
-  ),
+const { ambient } = resolveWorldAmbient(file, (key) =>
+  key === INDEX_PATH
+    ? INDEX_SOURCE
+    : fs.readFileSync(
+        path.resolve(__dirname, '../../../..', 'packages', virtualLibraryLogicalPath(ambientSpec)),
+        'utf8',
+      ),
 );
 
 const kilnBuilding = (grid: StructureGrid): LitBuilding => {

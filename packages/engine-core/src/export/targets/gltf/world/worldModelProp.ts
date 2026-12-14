@@ -6,7 +6,14 @@
  * tiles (1 shared `world_scatter` material, 1 shared `world_scatter_emissive` material,
  * zero embedded prop PNGs) with `WeakMap` memoization.
  */
-import { buildStructureBakedMesh } from '../../../../compiler/structure/mesh/greedyMesh';
+import { surfaceOf } from '../../../../compiler/surface/surfaceLookup';
+import {
+  appendDemotedFullBatch,
+  createMeshBatchBuffers,
+  finalizeMeshBatchBuffers,
+  readableMeshBatch,
+} from '../../../../compiler/structure/mesh/atlasDemote';
+import { buildStructureDraft } from '../../../../compiler/structure/mesh/greedyMesh';
 import { computeStructureLighting } from '../../../../compiler/structure/mesh/lighting';
 import { describeBlockState } from '../../../../compiler/structure/tiles/blocks';
 import type { WorldStructureRef } from '../../../../compiler/world/contract';
@@ -39,7 +46,7 @@ import {
   transformPrimitiveByWorldMat4,
 } from '../mesh/transform';
 import { computeWorldMatrices, restTranslation } from '../scene';
-import { propRoleUvRect } from './worldAtlas';
+
 import type { PropSurfaceRole } from './worldAtlasPbr';
 import { TERRAIN_TILE_PX } from './worldAtlasSpec';
 
@@ -47,6 +54,7 @@ export interface PropGeometry {
   readonly positions: readonly number[];
   readonly normals: readonly number[];
   readonly uvs: readonly number[];
+  readonly roles: readonly string[];
   readonly colors: LinearVertexColors;
   readonly indices: readonly number[];
 }
@@ -69,6 +77,7 @@ interface PropDraft {
   readonly positions: number[];
   readonly normals: number[];
   readonly uvs: number[];
+  readonly roles: string[];
   readonly colors: VertexColorWriter;
   readonly indices: number[];
 }
@@ -94,6 +103,7 @@ const createDraft = (): PropDraft => ({
   positions: [],
   normals: [],
   uvs: [],
+  roles: [],
   colors: createVertexColorWriter(4),
   indices: [],
 });
@@ -102,6 +112,7 @@ const finishDraft = (draft: PropDraft): PropGeometry => ({
   positions: draft.positions,
   normals: draft.normals,
   uvs: draft.uvs,
+  roles: draft.roles,
   colors: draft.colors.finish(),
   indices: draft.indices,
 });
@@ -304,15 +315,8 @@ const classifyPropSurfaceRole = (
   return 'prop_stone_cut';
 };
 
-const remapAtlasUv = (role: PropSurfaceRole, u: number, v: number): readonly [number, number] => {
-  const [u0, v0, u1, v1] = propRoleUvRect(role);
-  const spanU = (u1 - u0) * (1 - 2 * ATLAS_TILE_INSET);
-  const spanV = (v1 - v0) * (1 - 2 * ATLAS_TILE_INSET);
-  const origU = u0 + (u1 - u0) * ATLAS_TILE_INSET;
-  const origV = v0 + (v1 - v0) * ATLAS_TILE_INSET;
-  return [origU + spanU * clamp(u, 0, 1), origV + spanV * clamp(v, 0, 1)];
-};
-
+const insetUv = (value: number) =>
+  ATLAS_TILE_INSET + (1 - 2 * ATLAS_TILE_INSET) * clamp(value, 0, 1);
 const emitFlattenedPrimitive = (
   item: FlattenedPrim,
   draft: PropDraft,
@@ -342,12 +346,8 @@ const emitFlattenedPrimitive = (
         prim.normals[vi * 3 + 1]!,
         prim.normals[vi * 3 + 2]!,
       );
-      const [au, av] = remapAtlasUv(
-        role,
-        prim.uvs ? (prim.uvs[vi * 2] ?? 0.5) : 0.5,
-        prim.uvs ? (prim.uvs[vi * 2 + 1] ?? 0.5) : 0.5,
-      );
-      draft.uvs.push(au, av);
+      draft.roles.push(role);
+      draft.uvs.push(insetUv(prim.uvs?.[vi * 2] ?? 0.5), insetUv(prim.uvs?.[vi * 2 + 1] ?? 0.5));
       draft.colors.corner(albedo, 1, 1);
       draft.indices.push(base + c);
     }
@@ -388,29 +388,66 @@ const flattenProp = (
   };
 };
 
-const structureBundles = new WeakMap<WorldStructureRef, ModelPropBundle>();
+// Split repeated faces before packing. Structure vertex colors already carry tint and AO.
+const appendFixture = (
+  draft: PropDraft,
+  prim: ReturnType<typeof finalizeMeshBatchBuffers>,
+  id: string,
+) => {
+  const base = draft.positions.length / 3;
+  for (let i = 0; i < prim.positions.length; i += 3) {
+    draft.positions.push(prim.positions[i]!, prim.positions[i + 1]!, prim.positions[i + 2]!);
+    draft.normals.push(prim.normals[i]!, prim.normals[i + 1]!, prim.normals[i + 2]!);
+    draft.colors.corner(linearFactor(prim.colors[i]!, prim.colors[i + 1]!, prim.colors[i + 2]!));
+    draft.roles.push(id);
+  }
+  for (const uv of prim.uvs) draft.uvs.push(insetUv(uv));
+  for (const index of prim.indices) draft.indices.push(base + index);
+};
+
+type Catalog = import('../../../../compiler/surface/surfaceLookup').SurfaceCatalog;
+const bundlesByCatalog = new WeakMap<
+  Catalog['surfaces'],
+  WeakMap<WorldStructureRef, ModelPropBundle>
+>();
 
 /** Baked structure batches already use the centred footprint and authored ground plane. */
-export const compileStructurePropBundle = (ref: WorldStructureRef): ModelPropBundle | undefined => {
+export const compileStructurePropBundle = (
+  catalog: Catalog,
+  ref: WorldStructureRef,
+): ModelPropBundle | undefined => {
+  const structureBundles =
+    bundlesByCatalog.get(catalog.surfaces) ?? new WeakMap<WorldStructureRef, ModelPropBundle>();
+  bundlesByCatalog.set(catalog.surfaces, structureBundles);
   const cached = structureBundles.get(ref);
   if (cached) return cached;
   const { grid } = ref;
   if (!grid) return undefined;
   const descriptors = ref.blockDescriptors ?? grid.states.map(describeBlockState);
   const { lighting } = computeStructureLighting(grid, descriptors);
-  const mesh = buildStructureBakedMesh(grid, lighting, {}, { descriptors });
-  const prims = mesh.batches.map((prim) => ({
-    prim,
-    tex: mesh.textures[prim.textureId],
-    emissive: prim.layer === 'emissive',
-  }));
-  if (!prims.some(({ prim }) => prim.indices.length > 0)) return undefined;
-  const { bounds, yOffset } = computePropBounds(prims, false);
-  const bundle = flattenProp(prims, bounds, yOffset, (tex) => {
-    const raster = tex.pbr?.baseColor;
-    if (!raster) throw new Error(`Missing structure atlas base color for "${tex.id}".`);
-    return raster;
-  });
+  const { g } = buildStructureDraft(grid, lighting, {}, { descriptors });
+  const batches = [g.fullBatches, g.ctx.batches, g.intFullBatches, g.intBatches].flatMap(
+    (store) => [...store.batches.values()],
+  );
+  const solid = createDraft(),
+    glow = createDraft();
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const batch of batches) {
+    if (!batch.indices.length) continue;
+    const tile = surfaceOf(catalog, batch.tileId);
+    const split = createMeshBatchBuffers();
+    appendDemotedFullBatch(split, readableMeshBatch(batch));
+    const prim = finalizeMeshBatchBuffers(split, grid.originY);
+    expandBoundsFromPositions(prim.positions, lo, hi);
+    appendFixture(batch.layer === 'emissive' ? glow : solid, prim, tile.id);
+  }
+  if (!Number.isFinite(lo[1])) return undefined;
+  const bundle: ModelPropBundle = {
+    solid: finishDraft(solid),
+    ...(glow.indices.length ? { emissive: finishDraft(glow) } : {}),
+    bounds: { min: lo, max: hi, size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]] },
+  };
   structureBundles.set(ref, bundle);
   return bundle;
 };

@@ -550,6 +550,7 @@ varying vec3 vAshfoxWetNorm;
 varying vec4 vAshfoxAerial;
 uniform float uAshfoxRainIntensity;
 uniform float uAshfoxSurfaceWetness;
+uniform float uAshfoxSnowIntensity;
 uniform float uAshfoxPuddleCoverage;
 uniform float uAshfoxRippleTime;
 uniform sampler2D uAshfoxShoreMap;
@@ -660,6 +661,16 @@ void ashfoxApplyWetnessPbr(inout vec3 albedo, inout float roughness, inout vec3 
 // @ashfox:generated-end wetness
 
 // @section wetness_body
+#ifdef ASHFOX_TERRAIN_FLAGS
+if ((ashfoxSurfaceFlags & 16u) == 0u && uAshfoxSnowIntensity > 0.0) {
+  float snowCover = ashfoxWetSkyMask(vAshfoxSkyExposure, uAshfoxSnowIntensity, uAshfoxWetRipple.w)
+    * max(normalize(vAshfoxWetNorm).y, 0.0);
+  material.diffuseColor = mix(material.diffuseColor, vec3(0.9), snowCover);
+  material.diffuseContribution = material.diffuseColor * (1.0 - material.metalness);
+  material.roughness = mix(material.roughness, 0.9, snowCover);
+}
+if ((ashfoxSurfaceFlags & 8u) == 0u)
+#endif
 if (uAshfoxSurfaceWetness > 0.0 || uAshfoxShoreRange.z > 0.5) {
   vec3 ashfoxWetN = normalize(vAshfoxWetNorm);
   float ashfoxUpFacing = clamp(ashfoxWetN.y, -1.0, 1.0);

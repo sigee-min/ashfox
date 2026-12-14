@@ -40,8 +40,14 @@ for (const unit of language.units) {
   const card = schema('--card', unit.id);
   assert.ok(card.includes(unit.doc));
   assert.ok(Buffer.byteLength(card, 'utf8') <= 12000);
-  for (const decl of language.declarations)
-    assert.equal(card.includes(decl.id), decl.kinds.includes(unit.id));
+  // Enum values and record references can also contain declaration IDs.
+  const headings = card.split('\n').filter((line) => /^[a-z][a-z0-9_]* — /u.test(line));
+  assert.deepEqual(
+    headings,
+    language.declarations
+      .filter((decl) => decl.kinds.includes(unit.id))
+      .map((decl) => `${decl.id} — ${decl.doc}`),
+  );
 }
 for (const decl of language.declarations) {
   assert.deepEqual(JSON.parse(schema(decl.id, '--json')).result, { schemaVersion: 1, ...decl });

@@ -1,3 +1,5 @@
+import { testLayer } from '../support/atlas';
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,8 +24,9 @@ import {
   terrainVariationToMask,
 } from '../../../../packages/library/sdk/three/adapters/v185';
 import { generateAllRuntimeSdks } from '../../src';
-import { atlasSlotIndex } from '../../src/export/targets/gltf/world/worldAtlas';
-import { WORLD_SURFACE_LAYERS } from '../../src/export/targets/gltf/world/worldSurfaceLayers';
+
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+const testLayers = sourceTable(testSurfaceCatalog).layers;
 const CORE_DIR = path.resolve(__dirname, '../../../../packages/library/sdk/shader-core');
 const surfaceGlsl =
   `${emitShaderCore('noise', fs.readFileSync(path.join(CORE_DIR, 'noise.core.glsl'), 'utf8'), 'glsl')}\n` +
@@ -59,7 +62,6 @@ const compileHash21 = (): ((x: number, y: number) => number) => {
   ) as (x: number, y: number) => number;
 };
 const hash21 = compileHash21();
-
 const compileBlockHash = (): ((cell: readonly [number, number, number]) => number) => {
   const body = kernelBody(surfaceGlsl, 'ashfoxBlockHash')
     .replace(
@@ -77,7 +79,6 @@ const compileBlockHash = (): ((cell: readonly [number, number, number]) => numbe
     cell: readonly [number, number, number],
   ) => number;
 };
-
 const compileUvKernels = () => {
   const linearBody = kernelBody(surfaceGlsl, 'ashfoxUvLinear')
     .replace(/\buint\s+(\w+)\s*=/g, 'let $1 =')
@@ -106,10 +107,8 @@ const compileUvKernels = () => {
   ) as (uv: readonly [number, number], hash: number, mask: number) => readonly [number, number];
   return { uvLinear, stochUv };
 };
-
 const blockHash = compileBlockHash();
 const { uvLinear, stochUv } = compileUvKernels();
-
 // 1. LOOK_QUALITY_TIERS exposes Phase A3 surface tier keys with exact spec budgets.
 for (const [tier, variation, fade] of [
   ['ultra', true, 24],
@@ -122,8 +121,7 @@ for (const [tier, variation, fade] of [
   assert.equal(spec.surfaceVariation, variation, `${tier} surfaceVariation`);
   assert.equal(spec.surfaceDetailFadeM, fade, `${tier} surfaceDetailFadeM`);
 }
-
-// 2. Surface class optical table and layer table packing match SURFACE_CLASSES & WORLD_SURFACE_LAYERS.
+// 2. Surface class optical table and layer table packing match SURFACE_CLASSES & testLayers.
 {
   assert.equal(ASHFOX_SURFACE_CLASS_UNIFORMS.length, ASHFOX_SURFACE_CLASS_COUNT);
   const classOrder = Object.keys(SURFACE_CLASSES) as (keyof typeof SURFACE_CLASSES)[];
@@ -146,20 +144,29 @@ for (const [tier, variation, fade] of [
   ] as const) {
     assert.equal(terrainVariationToMask(v), mask);
   }
-  const packedLayers = packTerrainSurfaceLayerUniforms(WORLD_SURFACE_LAYERS);
+  const full = Array.from({ length: 255 }, (_, index) => ({
+    ...testLayers[0]!,
+    borderLayer: index,
+  }));
+  const packed = packTerrainSurfaceLayerUniforms(full);
+  assert.deepEqual(
+    packed.map((v) => v.z),
+    full.map((v) => v.borderLayer),
+  );
+  assert.throws(() => packTerrainSurfaceLayerUniforms([...full, full[0]!]), /255/);
+  const packedLayers = packTerrainSurfaceLayerUniforms(testLayers);
   assert.equal(packedLayers.length, MAX_ASHFOX_SURFACE_LAYERS);
-  const curb = atlasSlotIndex('curb_stone');
+  const curb = testLayer('curb_stone');
   for (const [slot, expected] of [
     ['cobble_road', [1, terrainSurfaceClassIndex('cobble'), -1, 2]],
     ['asphalt_road', [4, terrainSurfaceClassIndex('stone'), curb, 2]],
     ['sidewalk_paver', [2, terrainSurfaceClassIndex('ceramic_tile'), curb, 2]],
     ['asphalt_lane_dashed', [0, terrainSurfaceClassIndex('stone'), curb, 2]],
   ] as const) {
-    assert.deepEqual(packedLayers[atlasSlotIndex(slot)]!.toArray(), [...expected]);
+    assert.deepEqual(packedLayers[testLayer(slot)]!.toArray(), [...expected]);
   }
-  assert.deepEqual(packedLayers[WORLD_SURFACE_LAYERS.length]!.toArray(), [0, 0, -1, 0]);
+  assert.deepEqual(packedLayers[testLayers.length]!.toArray(), [0, 0, -1, 0]);
 }
-
 // 3. Physical terrain materials, once-per-world layer upload, and one program per tier.
 {
   const makeAtlas = () => {
@@ -173,22 +180,8 @@ for (const [tier, variation, fade] of [
     tilePx: 2,
     layerCount: 2,
     pomDepthM: [0.03, 0.03],
-    layers: [
-      {
-        variation: 'rot4' as const,
-        surfaceClass: 'cobble' as const,
-        borderLayer: -1,
-        connectClass: 2,
-      },
-      {
-        variation: 'none' as const,
-        surfaceClass: 'glass' as const,
-        borderLayer: -1,
-        connectClass: 4,
-      },
-    ],
+    layers: [testLayers[testLayer('cobble_road')]!, testLayers[testLayer('bridge_timber')]!],
   };
-
   const cacheKeys = new Set<string>();
   for (const tier of ['ultra', 'high', 'balanced', 'mobile'] as const) {
     const worldRoot = new THREE.Group();
@@ -203,13 +196,10 @@ for (const [tier, variation, fade] of [
     chunkA.add(meshA);
     chunkB.add(meshB);
     worldRoot.add(chunkA, chunkB);
-
     bindWorldRootPom(chunkA, worldRoot, { quality: tier });
     bindWorldRootPom(chunkB, worldRoot, { quality: tier });
-
     assert.ok(meshA.material instanceof THREE.MeshPhysicalMaterial, `${tier} chunkA is physical`);
     assert.ok(meshB.material instanceof THREE.MeshPhysicalMaterial, `${tier} chunkB is physical`);
-
     const bundleA = resolveAshfoxTerrainArray(meshA.material, worldRoot)!;
     const bundleB = resolveAshfoxTerrainArray(meshB.material, worldRoot)!;
     assert.equal(
@@ -440,7 +430,7 @@ const smoothstep = (low: number, high: number, value: number): number => {
     }
   }
 
-  const none = WORLD_SURFACE_LAYERS[atlasSlotIndex('bridge_timber')]!;
+  const none = testLayers[testLayer('bridge_timber')]!;
   assert.equal(terrainVariationToMask(none.variation), 0);
   assert.ok(SURFACE_CLASSES[none.surfaceClass].microRoughnessAmp > 0);
   assert.match(highFragment, /ashfoxVaries = ashfoxVarMask != 0u/);

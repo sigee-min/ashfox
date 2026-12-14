@@ -237,7 +237,7 @@ function patchTerrainProgram(
   },
 ): void {
   const { waterTuning, quality } = settings;
-  const depth = new Float32Array(MAX_ASHFOX_SURFACE_LAYERS);
+  const depth = new Float32Array(Math.ceil(MAX_ASHFOX_SURFACE_LAYERS / 4) * 4);
   depth.set(bundle.pomDepthM);
   const packedEmissive = packTerrainEmissiveUniforms(bundle.emissiveLayers);
   const surfaceLayers = bundle.surfaceLayers ?? packTerrainSurfaceLayerUniforms();

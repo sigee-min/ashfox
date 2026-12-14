@@ -59,6 +59,11 @@ runReplyTest('worker custom flora atlas replies ok', (probe) =>
       targetFiles(await executeWorkerTask(planned)),
       targetFiles(await executeWorkerTask(direct)),
     );
-    await assertWorldAtlasReplies(probe, planned, ['flora_base']);
+    await assertWorldAtlasReplies(probe, planned, [
+      'flora_base',
+      'terrain_base',
+      'terrain_mr',
+      'terrain_normal',
+    ]);
   }),
 );

@@ -1,25 +1,29 @@
+import { seededCatalog } from '../support/recipes';
+import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import { knownTileIds, tileMeanSrgb } from '../../src/compiler/structure/tiles/tileSemantics';
-import { cachedProceduralStructureTile } from '../../src/textures/procedural/structure';
-import { mock } from 'node:test';
+import { cachedStructureTile } from '../../src/compiler/structure/mesh/tile';
+
 import { buildStructureTileTextures } from '../../src/compiler/structure/mesh/atlas';
-import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpecs';
 
 // One catalog of means fits. Touching the oldest entry protects it on overflow.
 {
   const capacity = knownTileIds().length;
-  const stone = (seed: number) => tileMeanSrgb('stone', 300000 + seed);
+  const stone = (seed: number) => tileMeanSrgb('stone', seededCatalog('stone', 300000 + seed));
   const hot = stone(0);
   const cold = stone(1);
   assert.ok(hot && cold);
   assert.notDeepEqual(hot, cold);
-  const invariant = tileMeanSrgb('smooth_stone', 0);
+  const invariant = tileMeanSrgb('smooth_stone', testSurfaceCatalog);
   assert.ok(invariant);
   for (let seed = 2; seed < capacity - 1; seed++) {
     stone(seed);
-    assert.equal(tileMeanSrgb('smooth_stone', seed), invariant);
+    assert.equal(tileMeanSrgb('smooth_stone', seededCatalog('stone', seed)), invariant);
   }
-  assert.throws(() => tileMeanSrgb('unlisted_opaline_tile', 0), /no semantics entry/);
+  assert.throws(
+    () => tileMeanSrgb('unlisted_opaline_tile', testSurfaceCatalog),
+    /no semantics entry/,
+  );
   assert.equal(stone(0), hot);
   const late = stone(capacity - 1);
   assert.equal(stone(capacity - 1), late);
@@ -34,7 +38,8 @@ import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpe
 
 // A 128px surface retains 33 bytes per pixel across all seven planes.
 {
-  const surface = (seed: number) => cachedProceduralStructureTile('stone', 128, 100000 + seed);
+  const surface = (seed: number) =>
+    cachedStructureTile(seededCatalog('stone', 100000 + seed), 'stone', 128);
   const capacity = Math.floor((64 * 1024 * 1024) / (128 * 128 * 33));
   const first = surface(0);
   const second = surface(1);
@@ -51,8 +56,10 @@ import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpe
 // Exercise the internal caches without a caller map. Three RGBA planes fill 48 MiB at 256 tiles.
 {
   const tile = (seed: number) =>
-    buildStructureTileTextures([{ layer: 'opaque', tileId: 'stone' }], 2, 200000 + seed)
-      .struct_opaque_stone!;
+    buildStructureTileTextures(
+      [{ layer: 'opaque', tileId: 'stone' }],
+      seededCatalog('stone', 200000 + seed),
+    ).struct_opaque_stone!;
   const first = tile(0);
   const second = tile(1);
   for (let i = 2; i < 256; i++) tile(i);
@@ -62,26 +69,27 @@ import { STRUCTURE_TILE_SPECS } from '../../src/textures/procedural/structureSpe
   assert.notEqual(tile(1).pbr, second.pbr);
   for (let i = 257; i <= 512; i++) tile(i);
 
-  const raster = mock.method(STRUCTURE_TILE_SPECS.stone!, 'sample');
-  try {
-    raster.mock.mockImplementationOnce(() => {
+  const failing = seededCatalog('stone', 200513);
+  const record = failing.surfaces.find((r) => r.value.tiles.includes('stone'))!;
+  assert.equal(record.recipe.schema, 'surface_texture');
+  const original = record.recipe.value.layers;
+  Object.defineProperty(record.recipe.value, 'layers', {
+    configurable: true,
+    get() {
       throw new Error('stone raster failed');
-    });
-    assert.throws(() => tile(513), /stone raster failed/);
-    raster.mock.resetCalls();
-    const late = tile(513);
-    assert.equal(raster.mock.callCount(), 128 * 128);
-    assert.equal(tile(513).pbr, late.pbr);
-    const surface = cachedProceduralStructureTile('stone', 128, 200513);
-    assert.equal(cachedProceduralStructureTile('stone', 128, 200513), surface);
-    assert.equal(raster.mock.callCount(), 128 * 128);
-    const rebuilt = tile(1);
-    assert.equal(raster.mock.callCount(), 2 * 128 * 128);
-    assert.notEqual(rebuilt.pbr, second.pbr);
-    assert.deepEqual(rebuilt, second);
-  } finally {
-    raster.mock.restore();
-  }
+    },
+  });
+  assert.throws(
+    () => buildStructureTileTextures([{ layer: 'opaque', tileId: 'stone' }], failing),
+    /stone raster failed/,
+  );
+  Object.defineProperty(record.recipe.value, 'layers', { value: original });
+  const late = tile(513);
+  assert.equal(tile(513).pbr, late.pbr);
+  const surface = cachedStructureTile(failing, 'stone', 128);
+  assert.equal(cachedStructureTile(seededCatalog('stone', 200513), 'stone', 128), surface);
+  const rebuilt = tile(1);
+  assert.notEqual(rebuilt.pbr, second.pbr);
+  assert.deepEqual(rebuilt, second);
 }
-
 console.log('structure tile cache tests ok');

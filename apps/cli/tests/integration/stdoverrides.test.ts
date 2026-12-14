@@ -11,6 +11,8 @@ import {
   resolveStdLibraryFiles,
 } from '../../../../packages/asset-build/src/node/stdlib';
 import type { DiskCacheContext } from '../../../../packages/asset-build/src/node/diskCache';
+import { INDEX_SOURCE } from '../../../../packages/engine-core/tests/support/defaults';
+import { modelDefaults } from '../../../../packages/engine-core/src/project/stdlib/defaults';
 import {
   implicitStdModules,
   virtualLibraryLogicalPath,
@@ -55,13 +57,15 @@ model probe {
 
 // The isolated bundled and disk libraries must contain the canonical implicit
 // dependencies of the probe, using the same authored std sources.
-const implicitFiles = implicitStdModules('model').map((specifier) => {
-  const logicalPath = virtualLibraryLogicalPath(specifier);
-  return {
-    path: logicalPath,
-    source: fs.readFileSync(path.resolve(__dirname, '../../../../packages', logicalPath), 'utf8'),
-  };
-});
+const implicitFiles = [...implicitStdModules('model'), ...modelDefaults(INDEX_SOURCE)]
+  .sort()
+  .map((specifier) => {
+    const logicalPath = virtualLibraryLogicalPath(specifier);
+    return {
+      path: logicalPath,
+      source: fs.readFileSync(path.resolve(__dirname, '../../../../packages', logicalPath), 'utf8'),
+    };
+  });
 const implicitPaths = implicitFiles.map((file) => file.path);
 const bundled = {
   ...Object.fromEntries(

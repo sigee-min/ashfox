@@ -1,11 +1,7 @@
 import * as THREE from 'three';
-import { TERRAIN_ATLAS_SPEC } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldAtlas';
+
 import { FLORA_CELL_IDS } from '../../../../../packages/engine-core/src/project/directory/worldFlora';
 import { floraCellUvRect } from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldFloraTex';
-import {
-  LEAF_SPECIES_IDS,
-  leafSpeciesUvRect,
-} from '../../../../../packages/engine-core/src/export/targets/gltf/world/worldLeafTex';
 import { requireArrayBinding } from '../../../../../scripts/tests/terrainArray';
 
 type Rect = readonly [number, number, number, number];
@@ -17,22 +13,22 @@ const contains = ([left, top, right, bottom]: Rect, u: number, v: number): boole
   u >= left - EPSILON && u <= right + EPSILON && v >= top - EPSILON && v <= bottom + EPSILON;
 
 const floraRects = FLORA_CELL_IDS.map(floraCellUvRect);
-const leafRects = LEAF_SPECIES_IDS.map(leafSpeciesUvRect);
 
-const terrainRect: RectLookup = (u, v) => {
-  const { cols, rows } = TERRAIN_ATLAS_SPEC;
-  const column = Math.floor(u * cols);
-  const row = Math.floor(v * rows);
-  return [column / cols, row / rows, (column + 1) / cols, (row + 1) / rows];
-};
+const terrainRect =
+  (cols: number, rows: number): RectLookup =>
+  (u, v) => {
+    const column = Math.floor(u * cols);
+    const row = Math.floor(v * rows);
+    return [column / cols, row / rows, (column + 1) / cols, (row + 1) / rows];
+  };
 
-const PACKED_TEXTURES: Readonly<Record<string, RectLookup>> = {
+const packedTextures = (terrainRect: RectLookup): Readonly<Record<string, RectLookup>> => ({
   terrain_base: terrainRect,
+  terrain_cutout: terrainRect,
   terrain_mr: terrainRect,
   terrain_normal: terrainRect,
   flora_base: (u, v) => floraRects.find((rect) => contains(rect, u, v)),
-  leaf_base: (u, v) => leafRects.find((rect) => contains(rect, u, v)),
-};
+});
 
 const verifyPackedTriangles = (
   mesh: THREE.Mesh,
@@ -106,6 +102,16 @@ function isParticleBucket(node: THREE.Mesh): boolean {
 }
 
 export const auditWorldAtlas = (root: THREE.Object3D): void => {
+  let grid: { cols: number; rows: number } | undefined;
+  root.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      const array = material.userData.ashfoxTerrainArray;
+      if (array) grid = array;
+    }
+  });
+  if (!grid) throw new Error('Missing world atlas layout');
+  const lookups = packedTextures(terrainRect(grid.cols, grid.rows));
   const terrainMaterials = new Set<THREE.Material>();
   const tiers = new Set<number>();
   let packedMeshes = 0;
@@ -140,7 +146,7 @@ export const auditWorldAtlas = (root: THREE.Object3D): void => {
         continue;
       }
       for (const texture of [material.map, material.roughnessMap, material.normalMap]) {
-        const lookup = texture && PACKED_TEXTURES[texture.name];
+        const lookup = texture && lookups[texture.name];
         if (!texture || !lookup) continue;
         verifyPackedTriangles(node, texture, lookup);
         packedMeshes += 1;

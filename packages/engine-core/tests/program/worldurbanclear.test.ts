@@ -1,3 +1,4 @@
+import { testTable } from '../support/atlas';
 import assert from 'node:assert/strict';
 import type { WorldCompiledLane, WorldVillageProp } from '../../src/compiler/world/contract';
 import type { PlacementBox } from '../../src/compiler/world/footprint';
@@ -22,10 +23,8 @@ import {
 } from '../../src/export/targets/gltf/world/worldScatterBatch';
 import { appendCoalescedChunkScatter } from '../../src/export/targets/gltf/world/worldScatterMerge';
 import { testPropModels } from '../support/propbundle';
-
 import { makeCtx, SIZE, GRID_SIZE, GROUND_Y, CELL_SIZE } from '../support/dressing';
 import { reseatVillageProps } from '../../src/compiler/world/village/dressing';
-
 const makeBuildingEntry = (
   alias: string,
   x: number,
@@ -56,7 +55,6 @@ const makeBuildingEntry = (
     end: { line: 1, column: 1, offset: 0 },
   },
 });
-
 const customSpans = (wire: WorldVillageProp) => {
   const custom = registerWireSites(
     { ...wire, id: 'crossing', asset: 'copper_line', kind: 'cable', position: [0, GROUND_Y, 8] },
@@ -460,7 +458,7 @@ const run = (): void => {
       meshes,
       nodes,
       [0, 1, 2],
-      { solid: 0, emissive: -1 },
+      { surface: testTable, solid: 0, emissive: -1 },
       propModels,
       true,
     );

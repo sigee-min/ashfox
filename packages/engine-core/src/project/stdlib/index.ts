@@ -1,3 +1,4 @@
+export { mergeVirtualLibraryFiles } from './imports';
 export type { VirtualLibrarySearchMatch, VirtualModuleDescription } from './contract';
 export {
   buildStdPackageEntry,
@@ -7,7 +8,6 @@ export {
   isStdLibraryLogicalPath,
   isVirtualLibrarySpecifier,
   listVirtualLibraries,
-  mergeVirtualLibraryFiles,
   resolveImportPath,
   resolveSourceImport,
   virtualLibraryLogicalPath,

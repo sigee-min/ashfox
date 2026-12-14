@@ -1,3 +1,5 @@
+import { testLayer } from '../support/atlas';
+import { testSurfaces } from '../support/look';
 import { compileTestModels } from '../support/propbundle';
 import assert from 'node:assert/strict';
 import {
@@ -11,7 +13,7 @@ import {
   describeBlockState,
   isInteriorVoxelDescriptor,
 } from '../../src/compiler/structure/tiles/blocks';
-import { resolveAnyTileLayer } from '../../src/export/targets/gltf/world/worldAtlas';
+
 import { stampWorldArchBlocks } from '../../src/export/targets/gltf/world/worldArchBlocks';
 import { getLayerLocal } from '../../src/export/targets/gltf/world/worldChunkVolume';
 import type { WorldStructureRef } from '../../src/compiler/world/contract';
@@ -74,6 +76,7 @@ structure cozy_hall {
   set { at = (4b, 2b, 1b); block = torch; }
 }`;
   const base = compileStructureUnits(
+    testSurfaces,
     'cozy_hall.ashfox',
     new Map([['cozy_hall.ashfox', parseStructureSource(src, 'cozy_hall.ashfox')]]),
     {},
@@ -208,7 +211,7 @@ ${VILLAGE_TREE_IMPORTS}
   };
   assert.equal(
     layerAt(0, 1, 0),
-    resolveAnyTileLayer(describeBlockState('minecraft:stone_bricks').side),
+    testLayer(describeBlockState('minecraft:stone_bricks').side),
     'shell wall stamped into ChunkVoxelVolume with stone_bricks layer',
   );
   assert.equal(layerAt(2, 1, 2), -1, 'bed cleared from ChunkVoxelVolume shell');

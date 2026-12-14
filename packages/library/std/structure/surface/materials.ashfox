@@ -1,0 +1,241 @@
+ashfox 1
+module materials {
+  import "std/structure/surface/fixtures" as fixtures;
+  import "std/structure/surface/blocks" as blocks;
+  export design Block_stone : surface {
+    tiles = [stone]; texture = blocks.block_stone; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_smooth_stone : surface {
+    tiles = [smooth_stone]; texture = blocks.block_smooth_stone; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_tuff : surface {
+    tiles = [tuff]; texture = blocks.block_tuff; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_cobblestone : surface {
+    tiles = [cobblestone]; texture = blocks.block_cobblestone; material = cobble;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_mossy_cobblestone : surface {
+    tiles = [mossy_cobblestone]; texture = blocks.block_mossy_cobblestone; material = cobble;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_weathered_stone : surface {
+    tiles = [weathered_stone]; texture = blocks.block_weathered_stone; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_bricks : surface {
+    tiles = [bricks]; texture = blocks.block_bricks; material = brick;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_red_nether_bricks : surface {
+    tiles = [red_nether_bricks]; texture = blocks.block_red_nether_bricks; material = brick;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_purpur : surface {
+    tiles = [purpur]; texture = blocks.block_purpur; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_plaster_cream : surface {
+    tiles = [plaster_cream]; texture = blocks.block_plaster_cream; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_light_gray_concrete : surface {
+    tiles = [light_gray_concrete]; texture = blocks.block_light_gray_concrete; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_gray_concrete : surface {
+    tiles = [gray_concrete]; texture = blocks.block_gray_concrete; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_black_concrete : surface {
+    tiles = [black_concrete]; texture = blocks.block_black_concrete; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_white_concrete : surface {
+    tiles = [white_concrete]; texture = blocks.block_white_concrete; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_cyan_concrete : surface {
+    tiles = [cyan_concrete]; texture = blocks.block_cyan_concrete; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_concrete_coping : surface {
+    tiles = [concrete_coping]; texture = blocks.block_concrete_coping; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_smooth_quartz : surface {
+    tiles = [smooth_quartz]; texture = blocks.block_smooth_quartz; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_oak_planks : surface {
+    tiles = [oak_planks]; texture = blocks.block_oak_planks; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_birch_planks : surface {
+    tiles = [birch_planks]; texture = blocks.block_birch_planks; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_cherry_planks : surface {
+    tiles = [cherry_planks]; texture = blocks.block_cherry_planks; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_spruce_log_side : surface {
+    tiles = [spruce_log_side]; texture = blocks.block_spruce_log_side; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_oak_log_top : surface {
+    tiles = [oak_log_top]; texture = blocks.block_oak_log_top; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_spruce_log_top : surface {
+    tiles = [spruce_log_top]; texture = blocks.block_spruce_log_top; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_dark_oak_log_top : surface {
+    tiles = [dark_oak_log_top]; texture = blocks.block_dark_oak_log_top; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_bookshelf : surface {
+    tiles = [bookshelf]; texture = blocks.block_bookshelf; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_crafting_side : surface {
+    tiles = [crafting_side]; texture = blocks.block_crafting_side; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_crafting_top : surface {
+    tiles = [crafting_top]; texture = blocks.block_crafting_top; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_barrel_side : surface {
+    tiles = [barrel_side]; texture = blocks.block_barrel_side; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_ladder : surface {
+    tiles = [ladder]; texture = blocks.block_ladder; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_chest : surface {
+    tiles = [chest]; texture = blocks.block_chest; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_oak_trapdoor : surface {
+    tiles = [oak_trapdoor]; texture = blocks.block_oak_trapdoor; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_spruce_trapdoor : surface {
+    tiles = [spruce_trapdoor]; texture = blocks.block_spruce_trapdoor; material = wood;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_bed_red : surface {
+    tiles = [bed_red]; texture = fixtures.block_bed_red; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_bed_blue : surface {
+    tiles = [bed_blue]; texture = fixtures.block_bed_blue; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_carpet_red : surface {
+    tiles = [carpet_red]; texture = fixtures.block_carpet_red; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_carpet_blue : surface {
+    tiles = [carpet_blue]; texture = fixtures.block_carpet_blue; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_carpet_moss : surface {
+    tiles = [carpet_moss]; texture = fixtures.block_carpet_moss; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_flower_pot : surface {
+    tiles = [flower_pot]; texture = fixtures.block_flower_pot; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_flower_box : surface {
+    tiles = [flower_box]; texture = fixtures.block_flower_box; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_furnace_front : surface {
+    tiles = [furnace_front]; texture = fixtures.block_furnace_front; material = brick;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_furnace_lit : surface {
+    tiles = [furnace_lit]; texture = fixtures.block_furnace_lit; material = brick;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_hearth_ember : surface {
+    tiles = [hearth_ember]; texture = fixtures.block_hearth_ember; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_campfire : surface {
+    tiles = [campfire]; texture = fixtures.block_campfire; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_torch : surface {
+    tiles = [torch]; texture = fixtures.block_torch; material = stone;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_gold_block : surface {
+    tiles = [gold_block]; texture = fixtures.block_gold_block; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_iron_door : surface {
+    tiles = [iron_door]; texture = fixtures.block_iron_door; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_scifi_rib : surface {
+    tiles = [scifi_rib]; texture = fixtures.block_scifi_rib; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_brushed_metal : surface {
+    tiles = [brushed_metal]; texture = fixtures.block_brushed_metal; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_anodized_mullion : surface {
+    tiles = [anodized_mullion]; texture = fixtures.block_anodized_mullion; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_copper_block : surface {
+    tiles = [copper_block]; texture = fixtures.block_copper_block; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_oxidized_copper : surface {
+    tiles = [oxidized_copper]; texture = fixtures.block_oxidized_copper; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_exposed_copper : surface {
+    tiles = [exposed_copper]; texture = fixtures.block_exposed_copper; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_weathered_copper : surface {
+    tiles = [weathered_copper]; texture = fixtures.block_weathered_copper; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_iron_flue : surface {
+    tiles = [iron_flue]; texture = fixtures.block_iron_flue; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_riveted_iron : surface {
+    tiles = [riveted_iron]; texture = fixtures.block_riveted_iron; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_rusted_iron : surface {
+    tiles = [rusted_iron]; texture = fixtures.block_rusted_iron; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_stained_glass : surface {
+    tiles = [stained_glass]; pane_lod = window_glow; texture = fixtures.block_stained_glass; material = glass;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_emissive_glass : surface {
+    tiles = [emissive_glass]; texture = fixtures.block_emissive_glass; material = glass;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+  export design Block_glowstone : surface {
+    tiles = [glowstone]; texture = fixtures.block_glowstone; material = metal;
+    flags = { wet = true; snow = true; architecture = true; };
+  }
+}

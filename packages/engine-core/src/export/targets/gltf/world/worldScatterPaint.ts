@@ -26,6 +26,7 @@ const sameTopology = (a: PropGeometry, b: PropGeometry): boolean =>
   sameStream(a.normals, b.normals);
 
 const sameAppearance = (a: PropGeometry, b: PropGeometry, vertex: number): boolean =>
+  a.roles[vertex] === b.roles[vertex] &&
   sameStream(a.uvs, b.uvs, vertex * 2, 2) &&
   sameStream(a.colors.values, b.colors.values, vertex * a.colors.stride, a.colors.stride);
 
@@ -40,6 +41,7 @@ const extractFaces = (geom: PropGeometry, indices: readonly number[]): PropGeome
     positions: pick(geom.positions, 3),
     normals: pick(geom.normals, 3),
     uvs: pick(geom.uvs, 2),
+    roles: vertices.map((v) => geom.roles[v]!),
     colors: linearVertexColors(pick(geom.colors.values, geom.colors.stride), geom.colors.stride),
     indices: indices.map((vertex) => remap.get(vertex)!),
   };

@@ -420,41 +420,35 @@
         }
         public static Texture2DArray BuildTerrainTexture2DArray(Texture2D atlas, int cols, int rows, int tilePx, int layerCount, bool linear)
         {
-            if (atlas == null || cols <= 0 || tilePx <= 0 || layerCount <= 0) return null;
+            if (atlas == null || cols <= 0 || rows <= 0 || tilePx <= 0 || layerCount <= 0 || layerCount > 255 ||
+                (long)cols * rows < layerCount || (long)cols * tilePx != atlas.width || (long)rows * tilePx != atlas.height) return null;
             var arr = new Texture2DArray(tilePx, tilePx, layerCount, atlas.format, true, linear) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear, anisoLevel = 16 };
             for (int l = 0; l < layerCount; l++)
             {
                 int x0 = (l % cols) * tilePx; int y0 = atlas.height - (l / cols + 1) * tilePx;
-                if (x0 + tilePx > atlas.width || y0 < 0) continue;
                 Graphics.CopyTexture(atlas, 0, 0, x0, y0, tilePx, tilePx, arr, l, 0, 0, 0);
             }
             arr.Apply(true, false); return arr;
         }
-        private static void ApplyTerrainArraysToMaterial(Material m, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask, float scale, float fadeEnd)
+        private static void ApplyTerrainArraysToMaterial(Material m, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float scale, float fadeEnd)
         {
             if (m == null) return;
             if (m.HasProperty("_BaseArr")) m.SetTexture("_BaseArr", baseArr);
             if (m.HasProperty("_OrmhArr") && ormhArr != null) m.SetTexture("_OrmhArr", ormhArr);
             if (m.HasProperty("_NormArr") && normArr != null) m.SetTexture("_NormArr", normArr);
-            if (orientMask != null)
-            {
-                PackOrientMaskBits(orientMask, out int lo, out int hi);
-                if (m.HasProperty("_OrientMaskLo")) m.SetInt("_OrientMaskLo", lo);
-                if (m.HasProperty("_OrientMaskHi")) m.SetInt("_OrientMaskHi", hi);
-            }
             if (m.HasProperty("_PomScale")) m.SetFloat("_PomScale", scale);
             if (m.HasProperty("_PomFadeEnd")) m.SetFloat("_PomFadeEnd", fadeEnd);
         }
-        private static void ApplyTerrainArraysToRenderer(Renderer r, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask, float scale, float fadeEnd)
+        private static void ApplyTerrainArraysToRenderer(Renderer r, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float scale, float fadeEnd)
         {
             if (r == null || IsWaterRenderer(r)) return;
-            foreach (var m in r.sharedMaterials) ApplyTerrainArraysToMaterial(m, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
+            foreach (var m in r.sharedMaterials) ApplyTerrainArraysToMaterial(m, baseArr, ormhArr, normArr, scale, fadeEnd);
         }
-        public static void BindTerrainArray(GameObject scope, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float[] orientMask = null, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
+        public static void BindTerrainArray(GameObject scope, Texture2DArray baseArr, Texture2DArray ormhArr, Texture2DArray normArr, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
         {
             Shader.SetGlobalFloat("_AshfoxPomEnable", 1f);
             if (scope == null || baseArr == null) return;
-            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) ApplyTerrainArraysToRenderer(r, baseArr, ormhArr, normArr, orientMask, scale, fadeEnd);
+            foreach (var r in scope.GetComponentsInChildren<Renderer>(true)) ApplyTerrainArraysToRenderer(r, baseArr, ormhArr, normArr, scale, fadeEnd);
         }
         public static void BindTerrainPom(GameObject scope, Texture2D heightMap, float scale = AshfoxSdkTuning.PomHeightScale, float fadeEnd = AshfoxSdkTuning.PomFadeEndM)
         {

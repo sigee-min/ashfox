@@ -2,7 +2,7 @@ import type { SpriteProduct } from '../../../../compiler/sprite/contract';
 import type { WorldProduct } from '../../../../compiler/world/contract';
 import { atmosphereFromLook } from '../../../../../../../packages/library/sdk/spec/lookAtmosphere';
 import { SURFACE_TUNING } from '../../../../../../../packages/library/sdk/spec/surface';
-import { WORLD_SURFACE_LAYERS } from './worldSurfaceLayers';
+import { sourceTable } from './surfaceRegistry';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
 import { canonicalJsonString } from '../../../../canonicalJson';
 import {
@@ -19,19 +19,11 @@ import type {
   GltfNode,
 } from '../contract';
 import type { GltfBinaryWriter } from '../mesh/binary';
-import {
-  ATLAS_EMISSIVE_LAYERS,
-  ATLAS_POM_DEPTH_M,
-  ATLAS_SLOT_COUNT,
-  ATLAS_TILE_UV_RECTS,
-  TERRAIN_ATLAS_SPEC,
-  atlasTileIndex,
-  buildTerrainPbrAtlas,
-} from './worldAtlas';
+import { packSurfaceAtlas } from './worldAtlas';
 import type { WorldBoxCollider } from '../../../../compiler/world/contract';
 import type { WorldAtlasPng } from './atlasPng';
 import { buildFloraAtlasPng } from './worldFloraTex';
-import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays, buildLeafAtlasPng } from './worldLeafTex';
+import { TERRAIN_TEXTURE_URIS, buildChunkMediaArrays } from './worldLeafTex';
 import { buildTerrainAoLutPng } from './worldTerrainAo';
 import {
   appendWaterMaterialIndices,
@@ -292,17 +284,17 @@ export interface WorldTextureArtifact extends WorldAtlasPng {
 
 /** The shared terrain, flora, and 16x16 leaf block atlas images at their bundle paths. */
 export const buildWorldTerrainTextures = (
+  registry: Pick<import('./surfaceRegistry').SurfaceRegistry, 'records'>,
   settings?: AshfoxSettingsOverride,
   floraSprites?: ReadonlyMap<FloraCellId, SpriteProduct>,
 ): readonly WorldTextureArtifact[] => {
-  const atlas = buildTerrainPbrAtlas(settings);
+  const atlas = packSurfaceAtlas(registry.records, settings);
   const pngs = [
     atlas.baseColorPng,
     atlas.metallicRoughnessPng,
     atlas.normalPng,
     buildTerrainAoLutPng(),
     buildFloraAtlasPng(floraSprites),
-    buildLeafAtlasPng(),
   ];
   return TERRAIN_TEXTURE_URIS.map(([, uri], i) => ({
     path: `chunks/${uri}`,
@@ -335,21 +327,21 @@ const TERRAIN_UV_TRANSFORM_SCALE = 1 / TERRAIN_UV_UNIT_SCALE;
 
 // A plain glTF viewer samples one neutral texel. The SDK arrays use the original UV
 // attribute, without the glTF base map transform.
-const fallbackRect = atlasTileIndex('alpine_rock') * 4;
-const TERRAIN_FALLBACK_TRANSFORM: NonNullable<
+const viewerTransform = ({
+  cols,
+  rows,
+}: ReturnType<typeof sourceTable>['draftSpec']): NonNullable<
   GltfMaterial['pbrMetallicRoughness']['baseColorTexture']
->['extensions'] = {
+>['extensions'] => ({
   KHR_texture_transform: {
     scale: [0, 0],
-    offset: [
-      (ATLAS_TILE_UV_RECTS[fallbackRect]! + ATLAS_TILE_UV_RECTS[fallbackRect + 2]!) / 2,
-      (ATLAS_TILE_UV_RECTS[fallbackRect + 1]! + ATLAS_TILE_UV_RECTS[fallbackRect + 3]!) / 2,
-    ],
+    offset: [0.5 / cols, 0.5 / rows],
   },
-};
+});
 
 /** Terrain PBR material descriptor (`Texture2DArray` metadata + canonical `1/256m` UV transform). */
 export const buildTerrainPbrMaterial = (
+  world: Pick<WorldProduct, 'id' | 'surfaces'>,
   aoStrength: number,
   bindOcclusion = true,
   name = 'world_voxel_terrain_pbr',
@@ -359,11 +351,11 @@ export const buildTerrainPbrMaterial = (
   pbrMetallicRoughness: {
     baseColorTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.baseColor,
-      extensions: TERRAIN_FALLBACK_TRANSFORM,
+      extensions: viewerTransform(sourceTable(world).draftSpec),
     },
     metallicRoughnessTexture: {
       index: CHUNK_ATLAS_TEXTURE_INDICES.metallicRoughness,
-      extensions: TERRAIN_FALLBACK_TRANSFORM,
+      extensions: viewerTransform(sourceTable(world).draftSpec),
     },
     metallicFactor: 1,
     roughnessFactor: 1,
@@ -379,17 +371,17 @@ export const buildTerrainPbrMaterial = (
     : {}),
   extras: {
     ashfoxTerrainArray: {
-      cols: TERRAIN_ATLAS_SPEC.cols,
-      rows: TERRAIN_ATLAS_SPEC.rows,
-      tilePx: TERRAIN_ATLAS_SPEC.tilePx,
-      layerCount: ATLAS_SLOT_COUNT,
+      cols: sourceTable(world).draftSpec.cols,
+      rows: sourceTable(world).draftSpec.rows,
+      tilePx: sourceTable(world).draftSpec.tilePx,
+      layerCount: sourceTable(world).layers.length,
       uvScale: TERRAIN_UV_TRANSFORM_SCALE,
       hasOrmhHeight: true,
-      pomDepthM: ATLAS_POM_DEPTH_M,
-      layers: WORLD_SURFACE_LAYERS,
+      pomDepthM: sourceTable(world).pomDepthM,
+      layers: sourceTable(world).layers,
       macroScaleM: [SURFACE_TUNING.macroNearM, SURFACE_TUNING.macroFarM],
       normalUri: 'textures/terrain_normal.png',
-      emissiveLayers: ATLAS_EMISSIVE_LAYERS,
+      emissiveLayers: sourceTable(world).emissiveLayers,
     },
   },
 });
@@ -399,6 +391,7 @@ export const buildTerrainPbrMaterial = (
  * material (1 opaque terrain draw call per chunk; zero chunk macro PNGs).
  */
 export const buildChunkMaterials = (
+  world: WorldProduct,
   writer: GltfBinaryWriter,
   waterBodies: readonly WaterBodyMaterialPlan[],
   waterSettings: AshfoxWaterSettings = DEFAULT_ASHFOX_SETTINGS.water,
@@ -406,14 +399,15 @@ export const buildChunkMaterials = (
   includeNormal = true,
 ): {
   materials: GltfMaterial[];
+  surface: ReturnType<typeof sourceTable>;
   waterBodyMats: ReturnType<typeof appendWaterMaterialIndices>;
   water: ReturnType<typeof buildWaterMaterialSlots> | null;
 } => {
   const slots = chunkTextureSlotLayout(includeNormal);
   const materials: GltfMaterial[] = [
-    buildTerrainPbrMaterial(aoStrength, true, undefined, slots.aoLut),
+    buildTerrainPbrMaterial(world, aoStrength, true, undefined, slots.aoLut),
   ];
-  // Water owns image/texture directly after shared terrain/flora/leaf maps, and sampler index 4.
+  // Water owns image/texture directly after shared terrain/flora maps, and sampler index 4.
   const waterIdx = slots.mediaCount;
   const waterSamplerIdx = 4;
   const water =
@@ -422,13 +416,13 @@ export const buildChunkMaterials = (
           writer,
           waterIdx,
           waterSamplerIdx,
-          waterIdx,
+          waterIdx - 1,
           waterSettings,
           waterBodies,
         )
       : null;
   const waterBodyMats = appendWaterMaterialIndices(materials, water);
-  return { materials, waterBodyMats, water };
+  return { materials, waterBodyMats, water, surface: sourceTable(world) };
 };
 
 export { buildWorldWindowMaterial, type WorldWindowTone } from './worldWindowLod';

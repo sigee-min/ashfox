@@ -1,12 +1,3 @@
-import {
-  LEAF_SPECIES_IDS,
-  type LeafBlockSpecies,
-} from '../../../textures/procedural/leafBlockAtlas';
-import {
-  leafStructureTileId,
-  type LeafStructureTileId,
-} from '../../../textures/procedural/leafStructureTiles';
-
 /** One opaque species bark log state: block name, end-grain (top/bottom) tile and bark side tile. */
 export interface TreeBarkBlock {
   readonly name: string;
@@ -32,7 +23,7 @@ export const TREE_BARK_BLOCKS: readonly TreeBarkBlock[] = Object.freeze([
   bark('deadwood_log', 'deadwood_bark_side', 'deadwood_bark_side', 'minecraft:stripped_oak_log'),
 ]);
 
-/** One binary-alpha cutout leaf state bound to a `leaf_base.png` species tile. */
+/** One binary-alpha cutout leaf state bound to a foliage surface tile. */
 export interface TreeLeafBlock {
   readonly name: string;
   readonly species: LeafBlockSpecies;
@@ -42,7 +33,7 @@ export interface TreeLeafBlock {
 }
 
 /** Closest vanilla Java Edition leaves for each Ashfox leaf species. */
-const LEAF_JAVA: Readonly<Record<LeafBlockSpecies, string>> = {
+const LEAF_JAVA = {
   oak: 'oak_leaves',
   birch: 'birch_leaves',
   conifer: 'spruce_leaves',
@@ -60,6 +51,13 @@ const LEAF_JAVA: Readonly<Record<LeafBlockSpecies, string>> = {
   moss_vine: 'azalea_leaves',
   ginkgo_gold: 'birch_leaves',
 };
+
+export type LeafBlockSpecies = keyof typeof LEAF_JAVA;
+export const LEAF_SPECIES_IDS = Object.freeze(Object.keys(LEAF_JAVA) as LeafBlockSpecies[]);
+export type LeafStructureTileId = `leaf_${LeafBlockSpecies}`;
+
+export const leafStructureTileId = (species: LeafBlockSpecies): LeafStructureTileId =>
+  `leaf_${species}`;
 
 const leafBlock = (name: string, species: LeafBlockSpecies): TreeLeafBlock =>
   Object.freeze({

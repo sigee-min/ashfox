@@ -96,6 +96,7 @@ const buildStructureCutSlices = (
       {
         ...structure,
         bakedMesh: buildStructureBakedMesh(
+          structure,
           structure.grid,
           structure.lighting,
           structure.customModels,
@@ -109,6 +110,7 @@ const buildStructureCutSlices = (
 export const projectStructurePayload = (structure: StructureProduct, glb: Uint8Array) => ({
   id: structure.id,
   size: structure.grid.size,
+  surfaces: structure.surfaces,
   isTree: structure.grid.auditProfile === 'tree',
   glb,
   playableMeta: structure.playableMeta,
@@ -125,6 +127,7 @@ const structurePayload = (
       ? {
           ...structure,
           bakedMesh: buildStructureBakedMesh(
+            structure,
             structure.grid,
             structure.lighting,
             structure.customModels,

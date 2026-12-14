@@ -1,3 +1,4 @@
+import { testSurfaces } from '../support/look';
 import assert from 'node:assert/strict';
 import { evaluateInteriorAudit } from '../../src/compiler/structure/interior/audit';
 import type {
@@ -41,7 +42,13 @@ structure hall {
   floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
 }`;
   const unit = parseStructureSource(src, 'hall.ashfox');
-  return compileStructureUnits('hall.ashfox', new Map([['hall.ashfox', unit]]), {}, (_o, p) => p);
+  return compileStructureUnits(
+    testSurfaces,
+    'hall.ashfox',
+    new Map([['hall.ashfox', unit]]),
+    {},
+    (_o, p) => p,
+  );
 };
 
 const roomOf = (product: StructureProduct, id: string): CompiledInteriorRoom => {
