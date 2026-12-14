@@ -1,7 +1,8 @@
 import { STATION_HOOK } from './contract';
 import type { CompiledAnchor } from '../../../hooks/contract';
-import { facingToNormal, transformAnchor } from '../../../hooks/transform';
-import { scale3 } from '../../../math/vec3';
+import { facingToNormal, transformAnchor, transformPoint } from '../../../hooks/transform';
+import type { Vec3 } from '../../../model/identity';
+import { add3, scale3 } from '../../../math/vec3';
 import { CARDINAL_FACINGS } from '../../../project/structure/facings';
 import { northForwardInstanceYaw } from '../gridQuery';
 import {
@@ -14,9 +15,15 @@ import type { CustomPropMount } from './types';
 const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: string) => {
   const id = [room, mount.id, socket.id].join(':');
   const { schema, props, position, normal, rotation, space } = socket;
+  const turn = {
+    kind: 'rotate',
+    degrees: [0, northForwardInstanceYaw(mount.facing, mount.rotation_y_deg), 0],
+  } as const;
   const light = schema === 'std.toggle_light';
   const seat = schema === 'std.sit';
   const door = schema === 'std.door_slide' || schema === 'std.door_hinge';
+  // Hinge offsets are block vectors. Rotate them without applying the mount translation.
+  const offset = props.pivot_offset as Vec3 | undefined;
   const anchor: CompiledAnchor = {
     id,
     schema,
@@ -31,17 +38,15 @@ const mountAnchor = (socket: CompiledAnchor, mount: CustomPropMount, room: strin
       : seat
         ? { ...props, prop_id: mount.id }
         : door
-          ? { ...props, target_id: [room, mount.id, props.target_id ?? socket.id].join(':') }
+          ? {
+              ...props,
+              ...(offset ? { pivot_offset: transformPoint(offset, [turn]) } : {}),
+              target_id: [room, mount.id, props.target_id ?? socket.id].join(':'),
+            }
           : props,
   };
   return transformAnchor(anchor, {
-    postTransforms: [
-      {
-        kind: 'rotate',
-        degrees: [0, northForwardInstanceYaw(mount.facing, mount.rotation_y_deg), 0],
-      },
-      { kind: 'translate', offset: scale3(mount.at_16, 1 / U) },
-    ],
+    postTransforms: [turn, { kind: 'translate', offset: scale3(mount.at_16, 1 / U) }],
   });
 };
 
@@ -72,7 +77,7 @@ export const interactionForAnchor = ({
           id,
           position,
           facing,
-          pivot: position,
+          pivot: props.pivot_offset ? add3(position, props.pivot_offset as Vec3) : position,
           travel: Number(schema === 'std.door_hinge' ? props.swing_deg : props.travel),
           target_id: String(props.target_id),
         },

@@ -1,3 +1,13 @@
+import { DEFAULT_TRAITS } from '../../src/project/program/syntax/schemas';
+import type { AssetProfile } from '../../src/compiler/assets/contract';
+export const boxProfile = (width = 1, height = 1, depth = 1): AssetProfile => ({
+  ...DEFAULT_TRAITS,
+  id: 'box',
+  bounds: { min: [0, 0, 0], max: [width, height, depth] },
+  footprint: [[0, 0, width, depth]],
+  sockets: [],
+  supportSurfaces: [],
+});
 import assert from 'node:assert/strict';
 import { cell } from './blocks';
 import type {

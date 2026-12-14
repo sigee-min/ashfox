@@ -11,7 +11,7 @@ import { compileDrapery } from '../../src/compiler/structure/interior/drapery';
 import { compileInteriorProp } from '../../src/compiler/structure/interior/props';
 import { compileInteriorProps } from '../../src/compiler/structure/interior/propBatch';
 import { compileStoryVignette } from '../../src/compiler/structure/interior/vignettes';
-import { snapshotOf, solveRoom } from '../support/interior';
+import { boxProfile, snapshotOf, solveRoom } from '../support/interior';
 
 const ZEN_DNA: StyleDna = {
   arch: 'japanese',
@@ -161,6 +161,7 @@ const testOrganicAndMounts = (): void => {
       facing: 'south',
       mount_on: 'alcove',
       asset_alias: 'custom_bonsai',
+      profile: boxProfile(),
     },
     ZEN_DNA,
     7,

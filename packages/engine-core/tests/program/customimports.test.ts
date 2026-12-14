@@ -286,13 +286,13 @@ const entry = 'assets/structures/lodge.ashfox';
 const lodge = `ashfox 1 structure lodge {
   import "std/asset/notice_board" as board;
   size = (15b, 8b, 15b);
-  palette { oak = "minecraft:oak_planks"; sign = asset(board, "minecraft:lantern[hanging=true]"); }
+  palette { oak = "minecraft:oak_planks";  }
   floor ground { y = 0b; height = 6b;
     room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
         architecture { floor_pattern = plank; baseboard = none; wainscot = none; ceiling = flat; }
-        chandelier hanging { on = center; asset = sign; drop = 1; }
+        place hanging { asset = board; }
       }
     }
   }
@@ -366,13 +366,14 @@ const isolated = checkRecords(['one']);
 assert.ok(isolated.ok, isolated.ok ? '' : JSON.stringify(isolated.diagnostics));
 
 const wallHost = house
+  .replace('post = asset(prop, "minecraft:oak_planks");', '')
   .replace('size = (5b, 5b, 5b);', 'size = (9b, 7b, 9b);')
   .replace('palette {', 'palette { oak = "minecraft:oak_planks";')
   .replace(
     'set { at = (2b, 1b, 2b); block = post; facing = north; }',
     `floor f { y = 0b; height = 6b;
   room r { from = (0b, 0b); size = (9b, 9b); kind = living; floor = oak; wall = oak; ceiling = oak;
-    interior { mount plaque { asset = post; } }
+    interior { place plaque { asset = prop; } }
   }
 }`,
   );
@@ -396,7 +397,7 @@ const floating = compile(
   'shared/fur',
   'none',
   10,
-  wallHost.replace('asset = post;', 'asset = post; at = (4, 2, 4);'),
+  wallHost.replace('asset = prop;', 'asset = prop; at = (4, 2, 4);'),
 );
 assert.ok(!floating.ok);
 assert.match(floating.diagnostics[0]!.message, /plaque/);
@@ -408,8 +409,7 @@ const place = (fields: string, module?: string) =>
     'none',
     10,
     wallHost
-      .replace('post = asset(prop, "minecraft:oak_planks");', '')
-      .replace('mount plaque { asset = post; }', 'place plaque { ' + fields + ' }')
+      .replace('place plaque { asset = prop; }', 'place plaque { ' + fields + ' }')
       .replace('../models/prop.ashfox', module ? './decor.ashfox' : '../models/prop.ashfox'),
     module,
   );
@@ -424,6 +424,8 @@ for (const fields of [
   'asset = prop; query = { any = [plaque]; };',
   'query = { allt = [plaque]; };',
   'asset = prop; against = north;',
+  'asset = prop; rotation_deg = 45;',
+  'asset = post;',
 ]) {
   assert.equal(place(fields).ok, false, fields);
 }
@@ -454,8 +456,8 @@ const scatter = (fields: string) =>
     wallHost
       .replace('structure house {', 'structure house { import "../models/cup.ashfox" as cup;')
       .replace(
-        'mount plaque { asset = post; }',
-        'mount plaque { asset = post; } scatter cups { query = { any = [cup,bottle]; }; ' +
+        'place plaque { asset = prop; }',
+        'place plaque { asset = prop; } scatter cups { query = { any = [cup,bottle]; }; ' +
           fields +
           ' }',
       ),

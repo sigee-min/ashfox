@@ -9,7 +9,6 @@ import {
   asInt,
   asIntVec2,
   asNum,
-  asOptStr,
   asStr,
   failAst,
   attributes,
@@ -27,7 +26,7 @@ import {
 const placeFields = blockSchema(
   'place',
   [],
-  ['asset', 'query', 'at', 'facing', 'against', 'group'],
+  ['asset', 'query', 'at', 'facing', 'against', 'group', 'rotation_deg'],
 );
 const propFields = blockSchema(
   'prop',
@@ -43,7 +42,6 @@ const propFields = blockSchema(
     'rotation_deg',
     'organic_jitter',
     'mount_on',
-    'asset',
     'drop',
     'on',
   ],
@@ -71,6 +69,13 @@ export const parsePlace = (
       failAst,
     );
   const query = attrs.query?.source;
+  if (attrs.rotation_deg && asNum(file, span, attrs.rotation_deg, 'rotation_deg') % 90 !== 0)
+    return failAst(
+      file,
+      attrs.rotation_deg.span,
+      'rotation_deg in quarter turns',
+      String(attrs.rotation_deg.value),
+    );
   const placement: InteriorPropAst = {
     kind: 'place',
     id: nextId(seq, 'place', stmt.name),
@@ -140,7 +145,6 @@ export const PROP_KINDS = new Set<string>([
   'holo_screen',
   'counter',
   'wall_shelf',
-  'custom_prop',
   'rug',
   'chandelier',
   'pendant',
@@ -156,8 +160,6 @@ export const PROP_KINDS = new Set<string>([
   'quench_trough',
   'anvil',
   'bench',
-  'mount',
-  'painting',
 ]);
 
 export const nextId = (seq: { count: number }, prefix: string, name: string | null): string => {
@@ -283,7 +285,6 @@ const readPropMetaAttrs = (
   const out: {
     style_override?: InteriorArchKind;
     mount_on?: MountSurface;
-    asset_alias?: string;
     drop?: number;
     on?: InteriorAnchor;
   } = {};
@@ -298,8 +299,6 @@ const readPropMetaAttrs = (
       failAst,
     );
   }
-  const assetAlias = asOptStr(file, span, attrs.asset, 'asset');
-  if (assetAlias) out.asset_alias = assetAlias;
   if (attrs.mount_on) {
     const mountRaw = asStr(file, span, attrs.mount_on, 'mount_on');
     out.mount_on = enumField(

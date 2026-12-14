@@ -299,3 +299,34 @@ for (const [prefab, counts] of Object.entries({
     );
   }
 }
+
+// The two bench cells (3,4) and (4,4) turn into (11,26) and (10,26).
+// Their shared center must survive late resolution of the model footprint.
+const turned = compileDirectoryWorkspace(
+  config.configJson,
+  [
+    {
+      path,
+      source: `ashfox 1 structure lodge {
+ import "std/asset/furniture/oak_bench" as bench;
+ size = (32b,8b,32b);
+ palette { oak = "minecraft:oak_planks"; }
+ prefab wing {
+  floor g { y = 0b; height = 6b;
+    room hall { from = (1b,1b); size = (11b,11b); floor = oak; wall = oak; ceiling = oak;
+      interior {
+        place seat { asset = bench; at = (3,1,4); facing = north; }
+      }
+    }
+  }
+ }
+ place wing { at = (14b,0b,30b); rotate = 180; }
+}`,
+    },
+  ],
+  loadStdLibsCached(),
+);
+assert.ok(turned.ok, turned.ok ? '' : JSON.stringify(turned.diagnostics));
+const wing = turned.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+assert.deepEqual(wing.custom_mounts[0]!.at_16, [11 * 16, 16, 26.5 * 16]);
+assert.equal(wing.custom_mounts[0]!.facing, 'south');

@@ -45,7 +45,7 @@ const beside = (r: ZoneFootprint, w: number, d: number, side: CardinalFacing, n:
   }
 };
 
-const projectedSize = (spec: InteriorPropSpec, facing: CardinalFacing) => {
+export const projectedSize = (spec: InteriorPropSpec, facing: CardinalFacing) => {
   const [w, d] = spec.size!;
   return facing === 'east' || facing === 'west' ? ([d, w] as const) : ([w, d] as const);
 };
@@ -71,14 +71,18 @@ export const relativePlacement = (
   index: number,
   openings: readonly InteriorOpeningSpan[],
   owner: string,
+  mirrored: boolean,
 ): InteriorPropSpec => {
   if (item.at === 'on_top') return child;
   if (item.at === 'along_wall') return { ...child, against: 'wall', facing_explicit: false };
   if (item.at === 'in_opening') return atOpening(child, openings[index], owner);
   const r = propCellRect(anchor);
   const sides = item.at === 'beside' ? [1, 3] : [0, 2, 1, 3];
+  const offset = sides[index % sides.length]!;
   const side =
-    CLOCKWISE_FACING[(CLOCKWISE_FACING.indexOf(anchor.facing) + sides[index % sides.length]!) % 4]!;
+    CLOCKWISE_FACING[
+      (CLOCKWISE_FACING.indexOf(anchor.facing) + (mirrored ? 4 - offset : offset)) % 4
+    ]!;
   const stack = item.at === 'under' || item.at === 'above';
   const facing =
     stack || item.facing === 'parallel'

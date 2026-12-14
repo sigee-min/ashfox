@@ -1,3 +1,4 @@
+import { makeRoom } from '../support/facing';
 import { computeOrganicTransform } from '../../src/compiler/structure/interior/propsGeo';
 import { testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
@@ -25,7 +26,7 @@ import {
   diningChairPoses,
   snapRotateFacing,
 } from '../../src/compiler/structure/interior/propFootprint';
-import { solveRoom } from '../support/interior';
+import { boxProfile, solveRoom } from '../support/interior';
 
 const ORGANIC_DNA: StyleDna = {
   arch: 'rustic',
@@ -171,15 +172,30 @@ const testOrganicStandaloneSeatsAlignHooks = (): void => {
 
   const mountChair: InteriorPropSpec = {
     id: 'mounted_stool',
-    kind: 'stool',
+    kind: 'custom_prop',
     at: [3, 1, 5],
+    size: [1, 1],
     facing: 'north',
     asset_alias: 'custom_stool',
+    profile: {
+      ...boxProfile(),
+      sockets: [
+        {
+          schema: 'std.sit',
+          id: 'seat',
+          space: '3d',
+          position: [0, 0, 0],
+          normal: [0, 0, -1],
+          rotation: [0, 0, 0],
+          props: { height_offset: 0.5 },
+        },
+      ],
+    },
   };
-  const mountRes = compileInteriorProp(mountChair, ORGANIC_DNA, 77);
+  const mountRes = solveRoom({ ...makeRoom([mountChair]), style_dna: ORGANIC_DNA, seed: 77 });
   const mountHook = sitHookFor(mountRes.hooks, mountChair.id);
   assert.deepEqual(
-    mountRes.custom_mounts[0]?.at_16,
+    mountRes.custom_mounts[0]!.at_16,
     mountHook.position.map((v) => v * SUBVOXEL_UNITS_PER_BLOCK),
   );
 };

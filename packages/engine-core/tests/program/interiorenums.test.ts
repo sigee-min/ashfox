@@ -234,18 +234,16 @@ const PROP_DNA: StyleDna = {
 };
 
 const testEveryAuthoredPropReachesConcreteGeometry = (): void => {
+  for (const kind of ['mount', 'painting', 'custom_prop'])
+    assertSourceRejection(kind + ' retired { asset = plaque; }', kind);
   for (const kind of PROP_KINDS) {
     const op = extractInteriorOp(`${kind} test_prop { facing = east; }`);
     const { roomInput } = lowerInteriorAstToInput(op, ROOM_META, [], 7);
     const props = roomInput.props ?? [];
     assert.equal(props.length, 1, kind);
-    const expectedKind = kind === 'mount' || kind === 'painting' ? 'custom_prop' : kind;
-    assert.equal(props[0]?.kind, expectedKind);
+    assert.equal(props[0]?.kind, kind);
     const compiled = compileInteriorProps(props, roomInput.style_dna, 7);
-    if (props[0]?.kind === 'custom_prop') {
-      assert.equal(compiled.boxes.length, 0);
-      assert.equal(compiled.custom_mounts.length, 1);
-    } else assert.ok(compiled.boxes.length > 0, kind);
+    assert.ok(compiled.boxes.length > 0, kind);
     assert.equal(compiled.surface_y_map.size, props.length);
     assert.deepEqual(compiled, compileInteriorProps(props, roomInput.style_dna, 7));
   }

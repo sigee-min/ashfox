@@ -10,7 +10,7 @@ import {
 } from '../../src/compiler/structure/interior/propFootprint';
 import { resolveZoneRect } from '../../src/compiler/structure/interior/zoneRect';
 import { makeRoom } from '../support/facing';
-import { solveRoom, structureOf } from '../support/interior';
+import { boxProfile, solveRoom, structureOf } from '../support/interior';
 
 const testCandidateFootprintReuse = (): void => {
   let rotationReads = 0;
@@ -65,6 +65,8 @@ const testMountedBodyCollisionDuringFacing = (): void => {
   const ceilingDrop = (y: number, dropB: number): InteriorPropSpec => ({
     id: 'lamp',
     kind: 'custom_prop',
+    asset_alias: 'drop',
+    profile: { ...boxProfile(1, dropB), mount: 'ceiling' },
     mount_on: 'ceiling',
     at: [1, y, 3],
     size: [1, 1],

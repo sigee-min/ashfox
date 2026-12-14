@@ -22,10 +22,8 @@ import { evaluateInteriorAudit } from './audit';
 import {
   SUBVOXEL_UNITS_PER_BLOCK,
   type AlcoveVolumeSpec,
-  type FramedInteriorRoomOp,
   type InteriorRoomInput,
   type InteriorRoomPalette,
-  type InteriorStairSpan,
   type InteriorSubVoxelIR,
 } from './contract';
 import type { CompiledInteriorRoom } from './types';
@@ -358,30 +356,13 @@ const sampleRoomPalette = (
 
 /** Room lowered and reconciled into the shared voxel grid, ready for occupancy and layout. */
 interface PreparedInteriorRoom {
+  readonly frame: FrameTransform;
   readonly ownerPath: string;
   readonly room: StructureRoomMeta;
   readonly ctx: ReturnType<typeof lowerInteriorAstToInput>;
   readonly roomOpenings: readonly StructureOpeningMeta[];
   readonly volumes: ReturnType<typeof buildSculptedVolumes>;
 }
-
-const prepareInteriorRoom = (
-  state: EvalState,
-  ownerPath: string,
-  op: FramedInteriorRoomOp,
-  room: StructureRoomMeta,
-  roomOpenings: readonly StructureOpeningMeta[],
-  rooms: readonly StructureRoomMeta[],
-  roomStairs: readonly InteriorStairSpan[],
-): PreparedInteriorRoom => {
-  const roomPalette = sampleRoomPalette(state, room, ownerPath);
-  const ctx = lowerInteriorAstToInput(op, room, roomOpenings, state.seed, roomStairs, roomPalette);
-  assertAuthoredTiles(state, ownerPath, ctx.roomInput);
-  const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
-  const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
-  reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
-  return { ownerPath, room, ctx, roomOpenings, volumes };
-};
 
 const disambiguateRoomLights = (
   compiled: Omit<CompiledInteriorRoom, 'audit'>,
@@ -418,7 +399,7 @@ const finalizeInteriorRoom = (
     glazed.props?.length || room.program
       ? {
           ...glazed,
-          props: bindPlacements(state, ownerPath, room, glazed.props ?? [], glazed.openings),
+          props: bindPlacements(state, ownerPath, room, glazed, prepared.frame),
         }
       : glazed;
   const { room_id, style_dna } = roomInput;
@@ -487,26 +468,27 @@ export const compileEvaluatedInteriors = (
   stairs: readonly StructureStairMeta[] = [],
 ): readonly CompiledInteriorRoom[] => {
   const fixturesByRoom = indexRoomFixtures(rooms, openings, stairs);
-  const prepared: PreparedInteriorRoom[] = [];
-  for (const { ownerPath, op, frame } of specs) {
+  // Reconcile every room before any placement reads the shared physics grid.
+  const prepared = specs.map(({ ownerPath, op, frame = IDENTITY_FRAME }) => {
     const fixtures = fixturesByRoom.get(op.room);
-    if (!fixtures) {
-      throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
-    }
-    const { room } = fixtures;
-    const transformedOp = transformInteriorOpByFrame(op, frame ?? IDENTITY_FRAME, room);
-    prepared.push(
-      prepareInteriorRoom(
-        state,
-        ownerPath,
-        transformedOp,
-        room,
-        fixtures.openings,
-        rooms,
-        fixtures.stairs,
-      ),
+    if (!fixtures) throw new Error(`Unknown interior target room "${op.room}" in ${ownerPath}`);
+    const { room, openings: roomOpenings, stairs: roomStairs } = fixtures;
+    const framed = transformInteriorOpByFrame(op, frame, room);
+    const palette = sampleRoomPalette(state, room, ownerPath);
+    const ctx = lowerInteriorAstToInput(
+      framed,
+      room,
+      roomOpenings,
+      state.seed,
+      roomStairs,
+      palette,
     );
-  }
+    assertAuthoredTiles(state, ownerPath, ctx.roomInput);
+    const thickWalls = resolveAlcoveThickWalls(state, ctx.roomInput, roomOpenings);
+    const volumes = buildSculptedVolumes(ctx.roomInput, thickWalls);
+    reconcileRoomVoxels(state, ownerPath, volumes, roomOpenings, room, rooms, ctx.roomInput);
+    return { ownerPath, room, ctx, roomOpenings, volumes, frame };
+  });
   const physics = gridOccupancyQuery(state);
   const roomCounts = new Map<string, number>();
   return prepared.map((item) => {

@@ -286,7 +286,14 @@ export const findCandidatePlacement = (
   let best: ScoredCandidate<InteriorPropSpec> | undefined;
   for (const { pose, score } of anchors) {
     const placed = findPosition(pose, search, bounds, score);
-    if (placed && (!best || placed.score < best.score)) best = placed;
+    // Keep the requested facing on equal cost. Seeded jitter still separates
+    // equally good alternatives when that facing cannot be used.
+    if (
+      placed &&
+      (!best ||
+        placed.score < (best.value.facing === spec.facing ? Math.floor(best.score) : best.score))
+    )
+      best = placed;
     if (best && !spec.profile) break;
   }
   return best ? { kind: 'placed', value: best.value } : UNPLACEABLE;

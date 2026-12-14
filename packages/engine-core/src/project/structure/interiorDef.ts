@@ -172,7 +172,6 @@ export interface InteriorPropAst {
   readonly rotation_deg?: number;
   readonly organic_jitter?: number;
   readonly mount_on?: MountSurface;
-  readonly asset_alias?: string;
   readonly model?: string;
   readonly arrangement?: string;
   readonly against?: 'wall';

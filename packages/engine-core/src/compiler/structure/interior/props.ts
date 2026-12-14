@@ -1,3 +1,4 @@
+import { effectivePropYaw } from './zoneRect';
 import { STATION_HOOK } from './contract';
 import { clamp01 } from '@ashfox/internal-contracts';
 import { modelPivot, modelVolumes } from './modelPlacement';
@@ -296,7 +297,7 @@ export const resolvePropSurfacePose = (
     pivot_16,
     surface_y_16: pivot_16[1] + spec.profile.bounds.max[1] * SUBVOXEL_UNITS_PER_BLOCK,
     facing: effectivePropFacing(spec),
-    rotation_y_deg: spec.rotation_deg ?? 0,
+    rotation_y_deg: effectivePropYaw(spec.rotation_deg),
   };
 };
 
@@ -362,7 +363,7 @@ export const compileInteriorProp = (
   }
   return {
     boxes,
-    custom_mounts: buildCustomMounts(spec, resolved.pivot16, resolved.rotationYDeg),
+    custom_mounts: [],
     hooks,
     surface_y_16: surface_pose.surface_y_16,
     surface_pose,

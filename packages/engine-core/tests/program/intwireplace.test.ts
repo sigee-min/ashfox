@@ -1,4 +1,4 @@
-import { testStructureCatalog } from '../support/look';
+import { fixtureProfile, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { compileTestModels } from '../support/propbundle';
@@ -13,7 +13,12 @@ const compileOne = (
   models: Parameters<typeof compileStructureUnits>[3] = {},
 ) =>
   compileStructureUnits(
-    testStructureCatalog,
+    {
+      ...testStructureCatalog,
+      profiles: new Map(
+        Object.entries(models).map(([key, model]) => [key, fixtureProfile(key, model)]),
+      ),
+    },
     f,
     new Map([[f, parseStructureSource(s, f)]]),
     models,
@@ -43,7 +48,7 @@ const YAW_COLLISION_SRC = `ashfox 1
 structure yaw_col {
   import "./wall_lantern.ashfox" as lamp;
   size = (11b, 8b, 11b);
-  palette { lantern = asset(lamp, "minecraft:lantern[hanging=false]"); oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
+  palette {  oak = "minecraft:oak_planks"; door = "minecraft:oak_door[facing=north,half=lower,hinge=left,open=false]"; }
   floor f { y = 0b; height = 6b;
     room r { from = (0b, 0b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior {
@@ -51,7 +56,7 @@ structure yaw_col {
         dining_set t_rot { at = (4, 1, 4); size = (3, 1); facing = north; rotation_deg = 90; seats = 2; }
         cabinet cab_hit { at = (5, 1, 3); size = (1, 1); facing = south; }
         chair c_rot { at = (2, 1, 2); facing = north; rotation_deg = 90; }
-        mount m_east { asset = lantern; at = (1, 1, 6); size = (3, 1); facing = east; }
+        place m_east { asset = lamp; at = (1, 1, 7); facing = east; }
         wall_line { on = [north, south]; chair wl_c {} }
       }
     }
@@ -144,7 +149,9 @@ const testYawCollisionAndDrapery = (): void => {
     [[6.5, 1, 3.5], 'west', 'east'],
   );
   const clrHit = yawRoom.ir.clear_path_cells.some((c) => (c[0] === 5 || c[0] === 6) && c[2] === 3);
-  assert.deepEqual([yawRoom.custom_mounts[0]?.at_16, clrHit], [[24, 16, 120], false]);
+  // The lantern spans -2.5..3.5 units on local Z. Facing east places
+  // its center half a unit west of the pivot, at the cell center.
+  assert.deepEqual([yawRoom.custom_mounts[0]?.at_16, clrHit], [[24.5, 16, 120], false]);
   const badDrap =
     'ashfox 1 structure d { size = (9b, 6b, 9b); floor f { y = 0b; height = 5b; room r { from = (0b, 0b); size = (9b, 9b); kind = living; interior { drapery noren { split_panels = 1000000000; } } } } }';
   assert.throws(() => parseStructureSource(badDrap, 'd.ashfox'));

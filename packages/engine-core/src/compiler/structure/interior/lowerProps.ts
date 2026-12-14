@@ -33,8 +33,6 @@ export const ANCHOR_FACING: Readonly<Record<InteriorAnchor, CardinalFacing>> = {
   center: 'south',
 };
 
-const CUSTOM_PROP_AST_KINDS = new Set(['mount', 'painting', 'custom_prop']);
-
 const optFields = <T extends object>(entries: readonly [string, unknown][]): Partial<T> => {
   const out: Record<string, unknown> = {};
   for (const [k, v] of entries) {
@@ -63,12 +61,7 @@ const inferMountSurface = (ast: InteriorPropAst): MountSurface => {
   if (ast.kind === 'chandelier' || ast.kind === 'pendant' || ast.kind === 'pot_rack') {
     return 'ceiling';
   }
-  if (
-    ast.kind === 'wall_shelf' ||
-    ast.kind === 'spice_shelf' ||
-    ast.kind === 'tool_rack' ||
-    ast.kind === 'painting'
-  ) {
+  if (ast.kind === 'wall_shelf' || ast.kind === 'spice_shelf' || ast.kind === 'tool_rack') {
     return 'wall';
   }
   return 'floor';
@@ -90,13 +83,7 @@ export const convertPropAst = (
   zone?: ZoneFootprint,
   groupId?: string,
 ): LoweredInteriorProp => {
-  const isCeilingLight = ['chandelier', 'pendant'].includes(ast.kind);
-  const kind: InteriorPropKind =
-    ast.kind === 'place' ||
-    CUSTOM_PROP_AST_KINDS.has(ast.kind) ||
-    (isCeilingLight && Boolean(ast.asset_alias))
-      ? 'custom_prop'
-      : (ast.kind as InteriorPropKind);
+  const kind = ast.kind === 'place' ? 'custom_prop' : (ast.kind as InteriorPropKind);
   const size = resolvePropSize(ast);
   const on = ast.on ?? onFallback;
   const facing = ast.facing ?? ANCHOR_FACING[on];
@@ -129,10 +116,6 @@ export const convertPropAst = (
       ['model', ast.model],
       ['against', ast.against],
       ['arrangement', ast.arrangement],
-      [
-        'asset_alias',
-        ast.asset_alias ?? (CUSTOM_PROP_AST_KINDS.has(ast.kind) ? ast.id : undefined),
-      ],
     ]),
   };
 };

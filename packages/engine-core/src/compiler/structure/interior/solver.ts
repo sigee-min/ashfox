@@ -49,11 +49,7 @@ interface SolvedRoomLayout {
 
 const isWallPerimeterProp = (spec: InteriorPropSpec, room: InteriorRoomInput): boolean => {
   if (spec.mount_on === 'wall') return true;
-  if (
-    !WALL_BACKED_KINDS.has(spec.kind) &&
-    spec.kind !== 'barrel_rack' &&
-    spec.kind !== 'custom_prop'
-  ) {
+  if (!WALL_BACKED_KINDS.has(spec.kind) && spec.kind !== 'barrel_rack' && !spec.profile) {
     return false;
   }
   const b = resolveZoneRect(room, spec.zone_id);

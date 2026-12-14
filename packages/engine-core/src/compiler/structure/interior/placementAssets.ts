@@ -2,14 +2,12 @@ import { fnv1a32 } from '@ashfox/internal-contracts';
 import { modelMask } from './modelPlacement';
 import type { AssetProfile } from '../../assets/contract';
 import { MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
-import { relativePlacement, resolveArrangement } from './arrange/group';
-import type { InteriorOpeningSpan } from './contract';
+import { effectivePropFacing } from './facingEnv';
+import { projectedSize, relativePlacement, resolveArrangement } from './arrange/group';
+import type { InteriorOpeningSpan, InteriorRoomInput, InteriorPropSpec } from './contract';
 import { pickAsset, tagMatcher, type TagQuery } from '../../assets/tagQuery';
 import { qualifyCustomAssetKey, type StructureRoomMeta } from '../contract';
-import { resolvePaletteEntry } from '../ops/jigsaw';
-import { resolveGridState } from '../tiles/blocks';
-import { failEval, type EvalState } from '../weather/weathering';
-import type { InteriorPropSpec } from './contract';
+import { applyLinear, type FrameTransform, failEval, type EvalState } from '../weather/weathering';
 
 export const matchingPlacements = (props: readonly InteriorPropSpec[], query: TagQuery) => {
   const match = tagMatcher(query);
@@ -61,8 +59,8 @@ export const bindPlacements = (
   state: EvalState,
   owner: string,
   room: StructureRoomMeta,
-  specs: readonly InteriorPropSpec[],
-  openings: readonly InteriorOpeningSpan[],
+  { props: specs = [], openings }: InteriorRoomInput,
+  frame: FrameTransform,
 ) => {
   const keys = assetScope(state, owner);
   const profiles = new Map<string, AssetProfile>();
@@ -80,7 +78,7 @@ export const bindPlacements = (
           keys,
         )
       : keys.get(spec.model ?? '');
-    return bindPlacement(state, owner, spec, key, profiles, room.to[1]);
+    return frameModel(bindPlacement(state, owner, spec, key, profiles, room.to[1]), frame);
   };
   const placements = specs.flatMap((input) =>
     input.scatter
@@ -90,7 +88,21 @@ export const bindPlacements = (
       : bind(input),
   );
   fillSlots(state, owner, room, placements, keys, profiles);
-  return expandGroups(placements, openings, state, owner, bind);
+  return expandGroups(placements, openings, state, owner, bind, frame.mirrorX);
+};
+
+// The prefab frame transforms the authored cell before asset resolution. Once
+// the footprint is known, move to its lower corner on each reversed axis.
+const frameModel = (spec: InteriorPropSpec, frame: FrameTransform): InteriorPropSpec => {
+  if (!spec.profile) return spec;
+  const { rotation_deg, ...rest } = spec;
+  const facing = effectivePropFacing(spec);
+  const placement = rotation_deg === undefined ? spec : { ...rest, facing };
+  if (!spec.at_explicit || (!frame.rotate && !frame.mirrorX)) return placement;
+  const [dx, , dz] = applyLinear([1, 0, 1], frame);
+  const [w, d] = projectedSize(spec, facing);
+  const [x, y, z] = spec.at;
+  return { ...placement, at: [dx < 0 ? x - w + 1 : x, y, dz < 0 ? z - d + 1 : z] };
 };
 
 const arrangementZone = (spec: InteriorPropSpec) => (spec.zone_id ? { zone_id: spec.zone_id } : {});
@@ -101,6 +113,7 @@ const expandGroups = (
   state: EvalState,
   owner: string,
   bind: (input: InteriorPropSpec) => InteriorPropSpec,
+  mirrored: boolean,
 ) => {
   let total = placements.length;
   const result: InteriorPropSpec[] = [];
@@ -133,8 +146,8 @@ const expandGroups = (
         ...(item.at === 'on_top' ? { scatter: { on: spec.id, count: 1 } } : {}),
       };
       for (let n = 0; n < count; n++) {
-        const child = bind({ ...member, id: id + ':' + n, kind: 'custom_prop' });
-        result.push(relativePlacement(anchor, child, item, n, openings, owner));
+        const child = bind({ id: id + ':' + n, kind: 'custom_prop', ...member });
+        result.push(relativePlacement(anchor, child, item, n, openings, owner, mirrored));
       }
     }
   }
@@ -223,14 +236,9 @@ const bindPlacement = (
   profiles: Map<string, AssetProfile>,
   ceiling: number,
 ): InteriorPropSpec => {
-  if (!spec.model && !spec.query && !spec.asset_alias) return spec;
-  const entry = spec.asset_alias
-    ? resolvePaletteEntry(state, spec.asset_alias, ownerPath)
-    : undefined;
-  const asset_alias =
-    key ?? entry?.assetAlias ?? qualifyCustomAssetKey(ownerPath, spec.asset_alias ?? spec.model!);
+  if (!spec.model && !spec.query) return spec;
+  const asset_alias = key ?? qualifyCustomAssetKey(ownerPath, spec.model!);
   const model = state.catalog.profiles?.get(asset_alias);
-  if (!model && entry) return { ...spec, asset_alias };
   if (!model)
     return failEval(
       ownerPath,
@@ -249,9 +257,7 @@ const bindPlacement = (
     profile = { ...model, footprint };
     profiles.set(asset_alias, profile);
   }
-  const material =
-    profile.contact ??
-    (entry ? resolveGridState(state.catalog.blocks, entry.state).descriptor.material : 'stone');
+  const material = profile.contact ?? 'stone';
   return placeModel({ ...spec, asset_alias, material }, profile, ownerPath, ceiling);
 };
 

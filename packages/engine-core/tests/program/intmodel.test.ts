@@ -110,3 +110,27 @@ for (const collision of ['solid', 'flat', 'none'] as const) {
     collision === 'solid' ? ['work'] : [],
   );
 }
+
+const hinged = placing({
+  ...cube,
+  sockets: [
+    {
+      id: 'hinge',
+      schema: 'std.door_hinge',
+      position: [8, 8, 0],
+      normal: [0, 0, -1],
+      rotation: [0, 0, 0],
+      space: '3d',
+      props: { target_id: 'panel', swing_deg: 90, pivot_offset: [0.25, 0, 0] },
+    },
+  ],
+});
+const cabinet = solveRoom(makeRoom([{ ...hinged, facing: 'east' }]));
+const hinge = cabinet.hooks.find((h) => h.kind === 'hinge');
+assert.ok(hinge?.kind === 'hinge');
+assert.deepEqual(hinge.position, [4, 1.5, 3.5]);
+assert.deepEqual(hinge.pivot, [4, 1.5, 3.75]);
+assert.deepEqual(
+  cabinet.anchors.find((a) => a.schema === 'std.door_hinge')!.props.pivot_offset,
+  [0, 0, 0.25],
+);

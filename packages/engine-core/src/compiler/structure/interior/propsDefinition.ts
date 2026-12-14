@@ -94,7 +94,7 @@ const SOFA_UPHOLSTERED_VARIANT: PropGeometryVariant = {
 };
 
 /** Exhaustive concrete geometry and its local metadata; composite AST groupings expand separately. */
-const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
+const PROP_DEFINITIONS: Readonly<Partial<Record<InteriorPropKind, PropDefinition>>> = {
   table: prop((c) => buildTableBoxes(c.w16, c.d16, c.mat, c.joins, false, c.style), 16, {
     joinGroup: { group: 'table', mode: 'corner' },
   }),
@@ -138,7 +138,6 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
   chandelier: prop((c) => buildCeilingLightBoxes('chandelier', c.mat, c.spec.drop_b), 16, {
     fixture: 'suspended',
   }),
-  custom_prop: prop(() => [], 0),
   cooking_stove: prop((c) => buildCookingStoveBoxes(c.w16, c.mat), 15.2),
   pot_rack: geometryProp((c) => topSurface(buildPotRackBoxes(c.w16, c.mat, c.spec.drop_b)), {
     fixture: 'rack',
@@ -158,7 +157,7 @@ const PROP_DEFINITIONS: Readonly<Record<InteriorPropKind, PropDefinition>> = {
 const propDefinition = (kind: InteriorPropKind): PropDefinition => {
   if (!Object.hasOwn(PROP_DEFINITIONS, kind))
     throw new Error(`Unknown concrete interior prop: ${kind}`);
-  return PROP_DEFINITIONS[kind];
+  return PROP_DEFINITIONS[kind]!;
 };
 
 export const resolvePropGeometry = (spec: InteriorPropSpec, defaultFurn: StyleDnaArch) => {

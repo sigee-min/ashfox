@@ -1,3 +1,4 @@
+import { boxProfile } from '../support/interior';
 import assert from 'node:assert/strict';
 import type { InteriorPropSpec, StyleDna } from '../../src/compiler/structure/interior/contract';
 import {
@@ -261,7 +262,7 @@ const testYawGeometryParity = (): void => {
     const label = `effective yaw ${yaw}`;
     const compiled = compileInteriorProp(spec, ZERO_DNA, 7);
     const mount = compileInteriorProp(
-      { ...spec, kind: 'custom_prop', asset_alias: 'test_mount' },
+      { ...spec, kind: 'custom_prop', asset_alias: 'test_mount', profile: boxProfile(2) },
       ZERO_DNA,
       7,
     ).custom_mounts[0];

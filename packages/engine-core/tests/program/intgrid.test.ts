@@ -1,4 +1,4 @@
-import { testStructureCatalog } from '../support/look';
+import { fixtureProfile, testStructureCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import {
   compileAssetWorkspaceEntry,
@@ -15,7 +15,12 @@ import { StructureInputError } from '../../src/project/structure/contract';
 const FILE = 'grid.ashfox';
 const compileUnit = (unit: StructureSourceUnit, customModel?: CompiledModel) =>
   compileStructureUnits(
-    testStructureCatalog,
+    customModel
+      ? {
+          ...testStructureCatalog,
+          profiles: new Map([[FILE + '#fixture', fixtureProfile(FILE, customModel, 'ceiling')]]),
+        }
+      : testStructureCatalog,
     FILE,
     new Map([[FILE, unit]]),
     customModel ? { [FILE + '#fixture']: customModel } : {},
@@ -26,7 +31,7 @@ const compile = (props: string, shape = 'rect', edits = '', customModel?: Compil
   const source = `ashfox 1 structure grid {
     ${customModel ? 'import "./fixture.ashfox" as fixture;' : ''}
     size = (15b, 8b, 15b); seed = 71;
-    palette { oak = "minecraft:oak_planks"; ${customModel ? 'fixture_asset = asset(fixture, "minecraft:lantern[hanging=true]");' : ''} ${edits.includes('block = slab') ? 'slab = "minecraft:oak_slab[type=bottom]";' : ''} ${edits.includes('block = fence') ? 'fence = "minecraft:oak_fence";' : ''} }
+    palette { oak = "minecraft:oak_planks";  ${edits.includes('block = slab') ? 'slab = "minecraft:oak_slab[type=bottom]";' : ''} ${edits.includes('block = fence') ? 'fence = "minecraft:oak_fence";' : ''} }
     floor g { y = 0b; height = 6b;
       room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; shape = ${shape}; floor = oak; wall = oak; ceiling = oak;
         interior {
@@ -246,7 +251,7 @@ const testCustomCeilingFixture = (): void => {
   assert.ok(model.ok);
   for (const drop of [1, 2]) {
     const product = compile(
-      `chandelier custom { on = center; asset = fixture_asset; drop = ${drop}; }`,
+      `place custom { asset = fixture; at = (7, ${6 - drop}, 7); }`,
       'rect',
       '',
       model.model,

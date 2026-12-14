@@ -1,4 +1,4 @@
-import { testStructureCatalog } from '../support/look';
+import { fixtureProfile, testStructureCatalog } from '../support/look';
 import { testSurfaceCatalog } from '../support/look';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -45,8 +45,8 @@ structure origin_fixture {
       floor = stone; wall = stone; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
-        mount a { asset = lamp; at = (3, -2, 3); facing = east; }
-        mount b { asset = lamp; at = (5, -2, 5); facing = west; }
+        place a { asset = prop; at = (3, -2, 3); facing = east; }
+        place b { asset = prop; at = (5, -2, 5); facing = west; }
       }
     }
   }
@@ -66,8 +66,14 @@ const fixture = () => {
   assert.ok(compiled.ok, compiled.ok ? '' : JSON.stringify(compiled.diagnostics));
   const models = { [`${FILE}#prop`]: compiled.model };
   const units = new Map([[FILE, parseStructureSource(SOURCE, FILE)]]);
-  const { grid } = evaluateStructure(testStructureCatalog, FILE, units, (owner, spec) =>
-    path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec)),
+  const { grid } = evaluateStructure(
+    {
+      ...testStructureCatalog,
+      profiles: new Map([[FILE + '#prop', fixtureProfile(FILE, compiled.model)]]),
+    },
+    FILE,
+    units,
+    (owner, spec) => path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec)),
   );
   assert.equal(grid.originY, -3);
   const { lighting } = computeStructureLighting(

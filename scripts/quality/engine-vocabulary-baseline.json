@@ -20,7 +20,7 @@
   "packages/engine-core/src/compiler/structure/interior/hooksBridge.ts": {"rule 1 chair":1},
   "packages/engine-core/src/compiler/structure/interior/lowerAst.ts": {"rule 1 gothic":1,"rule 1 desert":1},
   "packages/engine-core/src/compiler/structure/interior/lowerItems.ts": {"rule 1 railing":2},
-  "packages/engine-core/src/compiler/structure/interior/lowerProps.ts": {"rule 1 chandelier":3,"rule 1 pendant":2,"rule 1 pot_rack":1,"rule 1 wall_shelf":1,"rule 1 spice_shelf":1,"rule 1 tool_rack":1,"rule 1 curtains":1},
+  "packages/engine-core/src/compiler/structure/interior/lowerProps.ts": {"rule 1 chandelier":2,"rule 1 pendant":1,"rule 1 pot_rack":1,"rule 1 wall_shelf":1,"rule 1 spice_shelf":1,"rule 1 tool_rack":1,"rule 1 curtains":1},
   "packages/engine-core/src/compiler/structure/interior/metaHooks.ts": {"rule 1 scholar_study":1,"rule 1 modern_workspace":1,"rule 1 fireplace":1,"rule 1 shrine":1},
   "packages/engine-core/src/compiler/structure/interior/nbtBlocks.ts": {"rule 1 gothic":1,"rule 1 fireplace":1},
   "packages/engine-core/src/compiler/structure/interior/propFootprint.ts": {"rule 1 dining_set":1},
