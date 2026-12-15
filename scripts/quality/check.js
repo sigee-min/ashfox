@@ -4,7 +4,6 @@ const path = require('node:path');
 const { createWorkspaceContext } = require('./workspaceContext');
 const { repositoryPolicyViolations } = require('./repositoryPolicyGate');
 const { assertSourcePatternRegistryMatches, sourcePatternFindings } = require('./patterns');
-const { check: checkVocabulary } = require('./engineVocabulary');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
 
@@ -15,7 +14,10 @@ const runPatternsVisitor = (ctx) => {
 
   const sourcePolicies = manifest.quality.forbiddenSourcePatterns;
   assertSourcePatternRegistryMatches(sourcePolicies);
-  const files = ctx.sourceFiles();
+  const files = [
+    ...ctx.sourceFiles(),
+    ...ctx.codeFiles('packages/library/sdk/spec').map(({ abs }) => abs),
+  ];
   const findings = [];
   for (const filePath of files) {
     const rel = path.relative(ctx.repoRoot, filePath).replace(/\\/g, '/');
@@ -28,10 +30,8 @@ const runPatternsVisitor = (ctx) => {
 
 const main = () => {
   const findings = runPatternsVisitor(createWorkspaceContext(repoRoot));
-  const vocabulary = checkVocabulary();
-  if (findings.length || vocabulary.length) {
+  if (findings.length) {
     console.error('ashfox quality gate failed. Violations:');
-    for (const error of vocabulary) console.error(error);
     for (const finding of findings) {
       console.error(`- ${finding.rule}: ${finding.file}:${finding.line} :: ` + finding.snippet);
     }

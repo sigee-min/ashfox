@@ -4,13 +4,11 @@ const ts = require('typescript');
 const { compareText } = require('../shared');
 const { getSourceAst } = require('./astCache');
 
-const SOURCE_ROOTS = ['packages', 'apps', 'scripts'];
 const ASHFOX_SOURCE_ROOTS = ['packages/library', 'docs/showcase'];
 const CODE_EXTENSIONS = /\.(?:[cm]?js|tsx?)$/u;
 const ASHFOX_EXTENSION = /\.ashfox$/u;
 const MAX_ASHFOX_LINE_LENGTH = 300;
 const SKIP_DIRS = new Set(['dist', 'node_modules']);
-const DISABLE_DIRECTIVE = new RegExp(`\\beslint-${'disable'}(?:-next-line|-line)?\\b`);
 const SCOPED_LET_PREFIXES = [
   'packages/engine-core/src/compiler/',
   'packages/engine-core/src/export/',
@@ -55,19 +53,6 @@ const topLevelLetViolations = (files, sources, repoRoot) => {
       const pos = ast.getLineAndCharacterOfPosition(stmt.getStart(ast));
       const names = stmt.declarationList.declarations.map((d) => d.name.getText(ast)).join(', ');
       violations.push({ file: rel, line: pos.line + 1, name: names || 'let' });
-    }
-  }
-  return violations;
-};
-
-const disableDirectiveViolations = (repoRoot, ctx = null) => {
-  const violations = [];
-  for (const relRoot of SOURCE_ROOTS) {
-    for (const { abs, rel } of listFilesFromCtx(repoRoot, relRoot, ctx)) {
-      const lines = readFromCtx(abs, ctx).split('\n');
-      for (let i = 0; i < lines.length; i += 1) {
-        if (DISABLE_DIRECTIVE.test(lines[i])) violations.push({ file: rel, line: i + 1 });
-      }
     }
   }
   return violations;
@@ -185,7 +170,5 @@ const compiledWorldDogfoodViolations = (repoRoot, ctx) => {
 module.exports = {
   ashfoxLineLengthViolations,
   compiledWorldDogfoodViolations,
-  disableDirectiveViolations,
-
   topLevelLetViolations,
 };

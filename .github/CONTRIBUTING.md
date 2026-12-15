@@ -4,9 +4,9 @@ This guide is for people changing Ashfox itself: its implementation, documentati
 translations and releases. To create assets or integrate Ashfox into a game, use
 [the user documentation](../docs/README.md).
 
-The [development manifest](../scripts/config/development-manifest.json) and its
-[closed schema](../scripts/config/development-manifest.schema.json) are the versioned repository
-rule authority. Read the [codebase map](../docs/architecture/codebase.md) for ownership and dependency boundaries.
+The [development manifest](../scripts/config/development-manifest.json) defines
+formatting, commit, versioning, quality and architecture rules.
+Read the [codebase map](../docs/architecture/codebase.md) for ownership and dependency boundaries.
 This guide describes onboarding and commands rather than defining parallel rules.
 
 ## Product path
