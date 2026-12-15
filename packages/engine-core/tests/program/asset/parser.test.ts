@@ -86,7 +86,7 @@ if (valid.ok) {
     assert.equal(instantiated.ir.instances[0]!.placementAuthority, 'rig');
     assert.equal(instantiated.ir.instances[1]!.placementAuthority, 'socket');
     assert.equal(instantiated.ir.instances[1]!.placement.origin[1]!.numerator, 22n);
-    assert.equal(instantiated.ir.motions[0]!.channels[0]!.targetBoneId, 'chest');
+    assert.equal(instantiated.ir.motions[0]!.tracks[0]!.target, 'chest');
     assert.equal(instantiated.ir.surfaces.length, 1);
     assert.ok(Object.isFrozen(instantiated.ir));
   }
@@ -115,7 +115,7 @@ if (rotatedHir.ok) {
   assert.equal(rotated.ok, true);
   if (rotated.ok)
     assert.deepEqual(
-      rotated.ir.motions[0]!.channels[0]!.keys[1]!.value.values.map(
+      rotated.ir.motions[0]!.tracks[0]!.keyframes[1]!.value.values.map(
         (entry) => entry.value.numerator,
       ),
       [0n, -10n, 0n],

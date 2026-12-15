@@ -18,10 +18,11 @@ import {
 import type { AnimationClip } from '../../../model/motion';
 import type { AssetDiagnostic } from '../../../project/program/asset/contract';
 import { NUMBER_BOUNDARY, addIssue, canonicalNumber, type Location } from './canonicalSupport';
-import type { InstantiatedAssetIr, InstantiatedMotion } from './ir';
+import type { InstantiatedAssetIr } from './ir';
+import type { TypedMotion, TypedMotionExpression, TypedExpressionEntry } from './contract';
 
 const checkMotionSlotSchedule = (
-  exp: NonNullable<InstantiatedAssetIr['motions'][number]['expressions']>[number],
+  exp: TypedMotionExpression,
   sourcePath: string,
   slots: ExpressionSlots,
   diagnostics: AssetDiagnostic[],
@@ -72,7 +73,7 @@ export const validateMotionExpressionRefs = (
 };
 
 const readTimes = (
-  entry: NonNullable<InstantiatedMotion['expressions']>[number]['entries'][number],
+  entry: TypedExpressionEntry,
   location: Location,
   diagnostics: AssetDiagnostic[],
 ) => {
@@ -113,7 +114,7 @@ const scheduleBuilder = (slot: string) => {
 };
 
 const lowerSchedule = (
-  exp: NonNullable<InstantiatedMotion['expressions']>[number],
+  exp: TypedMotionExpression,
   duration: number,
   location: Location,
   diagnostics: AssetDiagnostic[],
@@ -160,7 +161,7 @@ export type LocatedExpression = ExpressionMotionSlotSpec & Location;
 
 /** Lower declarative facial expression slots inside an instantiated rig motion. */
 export const lowerMotionExpressions = (
-  motion: InstantiatedMotion,
+  motion: TypedMotion,
   duration: number,
   location: Location,
   diagnostics: AssetDiagnostic[],
@@ -168,7 +169,7 @@ export const lowerMotionExpressions = (
   const specs: LocatedExpression[] = [];
   for (const exp of motion.expressions ?? []) {
     const spec = lowerSchedule(exp, duration, location, diagnostics);
-    if (spec.entries.length) specs.push({ ...spec, path: motion.sourcePath, span: exp.span });
+    if (spec.entries.length) specs.push({ ...spec, path: location.path, span: exp.span });
   }
   return freeze(specs);
 };

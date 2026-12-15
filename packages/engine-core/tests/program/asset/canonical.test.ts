@@ -20,17 +20,13 @@ import {
 import type {
   AssetSymbolId,
   AssetSymbolKind,
-  AssetUnitVectorValue,
+  TypedMotion,
+  TypedMotionKey,
+  TypedMotionTrack,
 } from '../../../src/compiler/program/asset/contract';
 import type { AssetExactFrame, AssetSignedAxis } from '../../../src/compiler/program/asset/frame';
 import { lowerAssetRigAndMotions } from '../../../src/compiler/program/asset/canonicalRig';
-import type {
-  InstantiatedAssetIr,
-  InstantiatedBone,
-  InstantiatedMotion,
-  InstantiatedMotionChannel,
-  InstantiatedMotionKey,
-} from '../../../src/compiler/program/asset/ir';
+import type { InstantiatedAssetIr, InstantiatedBone } from '../../../src/compiler/program/asset/ir';
 
 const span = sourceSpan('dragon.ashfox', 0, 1);
 const axis = (x: -1 | 0 | 1, y: -1 | 0 | 1, z: -1 | 0 | 1): AssetSignedAxis =>
@@ -51,11 +47,13 @@ const frame = (
   }) as AssetExactFrame;
 const number = (value: bigint, unit: 'plain' | 'second' | 'degree' | 'ratio'): AssetNumberValue =>
   assetNumberValue(assetExactNumber(value, 1n, unit));
+const secondsValue = (value: bigint) => number(value, 'second') as TypedMotion['duration'];
+const fpsValue = (value: bigint) => number(value, 'plain') as TypedMotion['fps'];
 const vector = (values: readonly [bigint, bigint, bigint], type: 'vec3<degree>' | 'vec3<ratio>') =>
   assetVectorValue(
     values.map((value) => number(value, type === 'vec3<degree>' ? 'degree' : 'ratio')),
     type,
-  );
+  ) as TypedMotionKey['value'];
 const symbol = (kind: AssetSymbolKind, name: string, key: string): AssetSymbolId =>
   Object.freeze({ modulePath: key.split('\u0000')[0]!, name, kind, key });
 
@@ -75,45 +73,56 @@ const bone = (
 
 const key = (
   time: bigint,
-  value: AssetUnitVectorValue | ReturnType<typeof vector>,
+  value: TypedMotionKey['value'],
   interpolation: 'linear' | 'step' | 'catmullrom' = 'linear',
-): InstantiatedMotionKey =>
+): TypedMotionKey =>
   Object.freeze({
-    time: number(time, 'second'),
+    time: secondsValue(time),
+    curve: {
+      kind: interpolation === 'catmullrom' ? ('smooth' as const) : interpolation,
+    },
     value,
     interpolation,
     span,
   });
 
-const channel = (
-  targetBoneId: string,
+const track = (
+  target: string,
   property: 'rotation' | 'scale',
-  keys: readonly InstantiatedMotionKey[],
-): InstantiatedMotionChannel =>
+  keyframes: readonly TypedMotionKey[],
+): TypedMotionTrack =>
   Object.freeze({
-    id: 'source-channel-id',
-    targetBoneId,
+    target,
     property,
-    keys,
+    keyframes,
     span,
   });
 
 const motion = (
   keyName: string,
-  channels: readonly InstantiatedMotionChannel[],
-): InstantiatedMotion =>
+  tracks: readonly TypedMotionTrack[],
+): InstantiatedAssetIr['motions'][number] =>
   Object.freeze({
     symbol: symbol('motion', 'idle', keyName),
     sourcePath: 'dragon/motion.ashfox',
-    duration: number(1n, 'second'),
-    fps: number(24n, 'plain'),
+    duration: secondsValue(1n),
+    fps: fpsValue(24n),
     loop: 'loop',
     restRelative: assetBooleanValue(true),
-    channels,
+    tracks,
+    rig: symbol('rig-contract', 'DragonRig', 'dragon\u0000rig\u0000DragonRig'),
+    layers: [],
+    waves: [],
+    poses: [],
+    poseKeys: [],
+    iks: [],
+    secondaries: [],
+    combat: {},
+    cues: [],
     span,
   });
 
-const baseIr = (motions: readonly InstantiatedMotion[] = []): InstantiatedAssetIr => {
+const baseIr = (motions: InstantiatedAssetIr['motions'] = []): InstantiatedAssetIr => {
   const budget = Object.freeze({
     limits: Object.freeze({
       instances: 1024,
@@ -153,17 +162,17 @@ const baseIr = (motions: readonly InstantiatedMotion[] = []): InstantiatedAssetI
 };
 
 const validMotionA = motion('pkg-a\u0000motion\u0000idle', [
-  channel('child', 'scale', [
+  track('child', 'scale', [
     key(0n, vector([1n, 1n, 1n], 'vec3<ratio>')),
     key(1n, vector([2n, 1n, 1n], 'vec3<ratio>')),
   ]),
-  channel('root', 'rotation', [
+  track('root', 'rotation', [
     key(0n, vector([0n, 0n, 0n], 'vec3<degree>')),
     key(1n, vector([10n, 0n, 0n], 'vec3<degree>')),
   ]),
 ]);
 const validMotionB = motion('pkg-b\u0000motion\u0000idle', [
-  channel('root', 'rotation', [key(0n, vector([0n, 0n, 0n], 'vec3<degree>'))]),
+  track('root', 'rotation', [key(0n, vector([0n, 0n, 0n], 'vec3<degree>'))]),
 ]);
 
 const valid = lowerAssetRigAndMotions(baseIr([validMotionB, validMotionA]));
@@ -268,9 +277,9 @@ const reversed = lowerAssetRigAndMotions({
 assert.deepEqual(reversed, valid);
 
 // A final mode change requires sampling even when the rotation itself is small.
-const lowerRotation = (keys: readonly InstantiatedMotionKey[]) =>
+const lowerRotation = (keys: readonly TypedMotionKey[]) =>
   lowerAssetRigAndMotions(
-    baseIr([motion('rotation\u0000motion\u0000idle', [channel('root', 'rotation', keys)])]),
+    baseIr([motion('rotation\u0000motion\u0000idle', [track('root', 'rotation', keys)])]),
   );
 
 const firstStep = key(0n, vector([0n, 0n, 0n], 'vec3<degree>'), 'step');
@@ -324,11 +333,11 @@ const cycle = lowerAssetRigAndMotions({
 assert.equal(cycle.ok, false);
 if (!cycle.ok) assert.ok(cycle.diagnostics.some((item) => item.code === 'asset.bone-cycle'));
 
-const unsafeTime = number(1n << 60n, 'second');
+const unsafeTime = secondsValue(1n << 60n);
 const unsafeMotion = Object.freeze({
   ...validMotionB,
-  channels: Object.freeze([
-    channel('root', 'rotation', [
+  tracks: Object.freeze([
+    track('root', 'rotation', [
       Object.freeze({
         ...key(0n, vector([0n, 0n, 0n], 'vec3<degree>')),
         time: unsafeTime,
@@ -344,7 +353,7 @@ if (!unsafe.ok)
 const zeroScale = lowerAssetRigAndMotions(
   baseIr([
     motion('pkg-zero\u0000motion\u0000scale', [
-      channel('child', 'scale', [key(0n, vector([0n, 1n, 1n], 'vec3<ratio>'))]),
+      track('child', 'scale', [key(0n, vector([0n, 1n, 1n], 'vec3<ratio>'))]),
     ]),
   ]),
 );
@@ -355,7 +364,7 @@ if (!zeroScale.ok)
 const missingTarget = lowerAssetRigAndMotions(
   baseIr([
     motion('pkg-missing\u0000motion\u0000target', [
-      channel('missing', 'rotation', [key(0n, vector([0n, 0n, 0n], 'vec3<degree>'))]),
+      track('missing', 'rotation', [key(0n, vector([0n, 0n, 0n], 'vec3<degree>'))]),
     ]),
   ]),
 );
@@ -448,8 +457,8 @@ for (const [seconds, fps, hirError, canonicalError] of [
     baseIr([
       {
         ...validMotionB,
-        duration: number(BigInt(seconds), 'second'),
-        fps: number(BigInt(fps), 'plain'),
+        duration: secondsValue(BigInt(seconds)),
+        fps: fpsValue(BigInt(fps)),
       },
     ]),
   );
@@ -468,13 +477,13 @@ if (valid.ok) {
   const entries = Array.from({ length: 257 }, (_, index) => ({
     variant: `missing${index}`,
     aperture: null,
-    startTime: number(0n, 'second'),
+    startTime: secondsValue(0n),
     endTime: null,
     span: sourceSpan('x'.repeat(257), index, index + 1),
   }));
   const schedule = { slot: 'eyes', entries, span };
   const unknown = { ...schedule, slot: 'unknown' };
-  const validate = (expressions: NonNullable<InstantiatedMotion['expressions']>) =>
+  const validate = (expressions: NonNullable<TypedMotion['expressions']>) =>
     validateMotionExpressionRefs(
       baseIr([{ ...validMotionA, expressions }]),
       indexExpressionSlots([node]),
