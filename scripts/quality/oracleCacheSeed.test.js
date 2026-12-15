@@ -51,8 +51,11 @@ try {
   const cache = diskCache.createDiskCache(scratch, 'seed-test');
   const dir = cache.directory;
   const env = diskCache.DISK_CACHE_TOUCH_LOG_ENV;
-  const initial = { interfaceHash: `sha256:${'a'.repeat(64)}` };
-  const rewritten = { interfaceHash: `sha256:${'b'.repeat(64)}` };
+  const initial = {
+    sourceHash: `sha256:${'a'.repeat(64)}`,
+    buildKey: `sha256:${'b'.repeat(64)}`,
+  };
+  const rewritten = { ...initial, buildKey: `sha256:${'c'.repeat(64)}` };
 
   // Restored archive: a warm hit, an entry rewritten this run, and two stale entries.
   diskCache.writeCacheJson(cache, 'hit', initial);
@@ -72,8 +75,8 @@ try {
   ]);
 
   const logDir = startTouchLog(env);
-  assert.deepEqual(diskCache.readCacheJson(cache, 'hit', cacheJson.packageInterface), initial);
-  assert.equal(diskCache.readCacheJson(cache, 'absent', cacheJson.packageInterface), null);
+  assert.deepEqual(diskCache.readCacheJson(cache, 'hit', cacheJson.buildIdentity), initial);
+  assert.equal(diskCache.readCacheJson(cache, 'absent', cacheJson.buildIdentity), null);
   diskCache.writeCacheJson(cache, 'rewrite', rewritten);
   diskCache.writeCacheBinary(cache, 'fresh', { ok: true, byteCount: 32 }, [new Uint8Array(32)]);
   delete process.env[env];
@@ -106,11 +109,8 @@ try {
   const seed = listCacheEntries(dir);
   const seedBytes = [...seed.values()].reduce((sum, size) => sum + size, 0);
   const warmLog = startTouchLog(env);
-  assert.deepEqual(diskCache.readCacheJson(cache, 'hit', cacheJson.packageInterface), initial);
-  assert.deepEqual(
-    diskCache.readCacheJson(cache, 'rewrite', cacheJson.packageInterface),
-    rewritten,
-  );
+  assert.deepEqual(diskCache.readCacheJson(cache, 'hit', cacheJson.buildIdentity), initial);
+  assert.deepEqual(diskCache.readCacheJson(cache, 'rewrite', cacheJson.buildIdentity), rewritten);
   assert.deepEqual(diskCache.readCacheBinary(cache, 'fresh', validateOggEntry)?.meta, {
     ok: true,
     byteCount: 32,
