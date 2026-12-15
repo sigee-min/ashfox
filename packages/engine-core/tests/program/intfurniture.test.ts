@@ -1,3 +1,6 @@
+import { roomSeries } from '../support/roomseries';
+import { compileFailure } from '../../src/compiler/directory/registry';
+import { withNodeBytes } from '../export/hashguard';
 import assert from 'node:assert/strict';
 import { buildStructureGlbBytes } from '../../src';
 import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
@@ -109,33 +112,34 @@ const vertexCount = (glb: typeof doc, name: string) => {
 const furniture = 'lodge_furniture_mesh';
 const total = vertexCount(doc, furniture);
 assert.equal(doc.meshes.find((m) => m.name === 'lodge_furniture_voxels')?.primitives.length, 1);
-for (const m of mounts) {
-  const instances = hall.bakedMesh.instances.filter((i) => i.assetKey === m.asset_alias);
-  assert.equal(instances.length, m.asset_alias === key ? cups.length : 1);
-  if (m.asset_alias === key) continue;
-  assert.ok(!doc.meshes.some((mesh) => mesh.name === m.asset_alias));
-  const without = parseGlb(
-    buildStructureGlbBytes(
-      {
-        ...hall,
-        bakedMesh: {
-          ...hall.bakedMesh,
-          instances: hall.bakedMesh.instances.filter((i) => i.assetKey !== m.asset_alias),
+withNodeBytes(() => {
+  for (const m of mounts) {
+    const instances = hall.bakedMesh.instances.filter((i) => i.assetKey === m.asset_alias);
+    assert.equal(instances.length, m.asset_alias === key ? cups.length : 1);
+    if (m.asset_alias === key) continue;
+    assert.ok(!doc.meshes.some((mesh) => mesh.name === m.asset_alias));
+    const without = parseGlb(
+      buildStructureGlbBytes(
+        {
+          ...hall,
+          bakedMesh: {
+            ...hall.bakedMesh,
+            instances: hall.bakedMesh.instances.filter((i) => i.assetKey !== m.asset_alias),
+          },
         },
-      },
-      { includeLods: false },
-    ),
-  );
-  assert.ok(vertexCount(without, furniture) < total, m.id);
-  for (const id of ['lodge_mesh', 'lodge_interior_mesh'])
-    assert.equal(vertexCount(without, id), vertexCount(doc, id));
-}
-
-const programsPath = 'assets/module/programs.ashfox';
-const programs = buildStandaloneWorkspace({
-  entries: [{ name: 'lodge', path }],
-  filePaths: [path, programsPath],
+        { includeLods: false },
+      ),
+    );
+    assert.ok(vertexCount(without, furniture) < total, m.id);
+    for (const id of ['lodge_mesh', 'lodge_interior_mesh'])
+      assert.equal(vertexCount(without, id), vertexCount(doc, id));
+  }
 });
+const room = roomSeries();
+const failure =
+  (code: string, detail = '') =>
+  (error: unknown) =>
+    compileFailure(error).diagnostics.some((d) => d.code === code && d.message.includes(detail));
 const cryo = `ashfox 1 module programs {
  export design cryo_bay : room_program {
    tags = [laboratory]; light = {level = 120; warmth = 0.7;};
@@ -146,14 +150,9 @@ const cryo = `ashfox 1 module programs {
    ];
  }
 }`;
-const programmed = (record: string, ref = 'cryo_bay') =>
-  compileDirectoryWorkspace(
-    programs.configJson,
-    [
-      { path: programsPath, source: record },
-      {
-        path,
-        source: `ashfox 1 structure lodge {
+const programmed = (record: string, ref = 'cryo_bay', compile = room) =>
+  compile(
+    `ashfox 1 structure lodge {
    import "../module/programs.ashfox" as rooms;
    import "std/asset/furniture/beds" as beds;
    size = (20b,8b,20b);
@@ -162,23 +161,15 @@ const programmed = (record: string, ref = 'cryo_bay') =>
      room hall { from = (1b,1b); size = (18b,18b); floor = oak; wall = oak; ceiling = oak; program = rooms.${ref}; }
    }
  }`,
-      },
-    ],
-    loadStdLibsCached(),
+    record,
   );
 const bay = programmed(cryo);
-assert.ok(bay.ok, bay.ok ? '' : JSON.stringify(bay.diagnostics));
-const bayLights = bay.products
-  .find((p) => p.kind === 'structure')!
-  .structure.playableMeta.lights.filter((l) => l.id.startsWith('hall:'));
+const bayLights = bay.playableMeta.lights.filter((l) => l.id.startsWith('hall:'));
 assert.ok(bayLights.length > 0);
 assert.ok(Math.abs(bayLights.reduce((total, l) => total + l.intensity, 0) - 120) < 1e-8);
-const interior = bay.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+const interior = bay.grid.interiors![0]!;
 const unlit = programmed(cryo.replace('level = 120; warmth = 0.7;', 'level = 0; warmth = 0;'));
-assert.ok(unlit.ok, unlit.ok ? '' : JSON.stringify(unlit.diagnostics));
-const neutral = unlit.products
-  .find((p) => p.kind === 'structure')!
-  .structure.playableMeta.lights.filter((l) => l.id.startsWith('hall:'));
+const neutral = unlit.playableMeta.lights.filter((l) => l.id.startsWith('hall:'));
 assert.deepEqual(
   neutral.map((l) => l.id),
   bayLights.map((l) => l.id),
@@ -193,11 +184,9 @@ for (const [initial, invalid] of [
   ['120;', '-1'],
   ['0.7;', '1.01'],
 ] as const) {
-  const result = programmed(cryo.replace(initial, invalid + ';'));
-  assert.ok(
-    !result.ok &&
-      result.diagnostics.some((d) => d.code === 'structure.syntax' && d.message.includes(invalid)),
-    result.ok ? 'unexpected success' : JSON.stringify(result.diagnostics),
+  assert.throws(
+    () => programmed(cryo.replace(initial, invalid + ';')),
+    failure('structure.syntax', invalid),
   );
 }
 const decorated = cryo
@@ -209,10 +198,7 @@ const decorated = cryo
  export design cryo_bay`,
   )
   .replace('wainscot = false;', 'wainscot = false; opening_style = insulated; wall_decor = rails;');
-const decoratedRoom = programmed(decorated);
-assert.ok(decoratedRoom.ok, decoratedRoom.ok ? '' : JSON.stringify(decoratedRoom.diagnostics));
-const finished = decoratedRoom.products.find((p) => p.kind === 'structure')!.structure.grid
-  .interiors![0]!;
+const finished = programmed(decorated).grid.interiors![0]!;
 assert.ok(finished.ir.boxes.some((box) => box.id.startsWith('wkr_')));
 assert.ok(!interior.ir.boxes.some((box) => box.id.startsWith('wkr_')));
 assert.deepEqual(finished.input.program?.finish, {
@@ -237,11 +223,7 @@ for (const [record, ref, code] of [
   [cryo.replace('single_bed', 'cryopod'), 'cryo_bay', 'asset.no-match'],
   [cryo.replace('(2,2)', '(3,1)'), 'cryo_bay', 'structure.slot-count'],
 ] as const) {
-  const invalid = programmed(record, ref);
-  assert.ok(
-    !invalid.ok && invalid.diagnostics.some((d) => d.code === code),
-    invalid.ok ? 'unexpected success' : JSON.stringify(invalid.diagnostics),
-  );
+  assert.throws(() => programmed(record, ref), failure(code));
 }
 
 const paired = cryo
@@ -255,13 +237,10 @@ const paired = cryo
  export design cryo_bay`,
   )
   .replace('count = (2,2);', 'count = (1,1); group = companions;');
-const pairedRoom = (record = paired) => {
-  const output = programmed(record);
-  assert.ok(output.ok, output.ok ? '' : JSON.stringify(output.diagnostics));
-  return output.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
-};
+const pairedRoom = (record = paired, compile = room) =>
+  programmed(record, 'cryo_bay', compile).grid.interiors![0]!;
 const pair = pairedRoom();
-assert.deepEqual(pair.custom_mounts, pairedRoom().custom_mounts);
+assert.deepEqual(pair.custom_mounts, pairedRoom(paired, roomSeries()).custom_mounts);
 assert.equal(pair.custom_mounts.length, 2);
 const stacked = pairedRoom(paired.replace('at = beside', 'at = above'));
 const [base, upper] = stacked.custom_mounts;
@@ -269,21 +248,8 @@ assert.equal(upper!.at_16[1], base!.at_16[1] + 14);
 assert.equal(upper!.colliders![0]!.from[1], base!.colliders![0]!.to[1]);
 
 const suspended = (anchor: string, relation: string) =>
-  compileDirectoryWorkspace(
-    programs.configJson,
-    [
-      {
-        path: programsPath,
-        source: `ashfox 1 module programs {
- export design stack : arrangement {
- anchor = {query = {all = [${anchor}];};};
- items = [{query = {all = [${anchor === 'pendant' ? 'crate' : 'pendant'}];}; at = ${relation};}];
- }
- }`,
-      },
-      {
-        path,
-        source: `ashfox 1 structure lodge {
+  room(
+    `ashfox 1 structure lodge {
  import "../module/programs.ashfox" as rooms;
  import "std/asset/furniture/pendant" as pendant;
  import "std/asset/furniture/spruce_crate" as crate;
@@ -295,31 +261,29 @@ const suspended = (anchor: string, relation: string) =>
  }
  }
  }`,
-      },
-    ],
-    loadStdLibsCached(),
+    `ashfox 1 module programs {
+ export design stack : arrangement {
+ anchor = {query = {all = [${anchor}];};};
+ items = [{query = {all = [${anchor === 'pendant' ? 'crate' : 'pendant'}];}; at = ${relation};}];
+ }
+ }`,
   );
 for (const [anchor, relation] of [
   ['pendant', 'under'],
   ['crate', 'above'],
 ] as const) {
-  const result = suspended(anchor, relation);
-  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  const room = result.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+  const room = suspended(anchor, relation).grid.interiors![0]!;
   const [top, bottom] = [...room.custom_mounts].sort((a, b) => b.at_16[1] - a.at_16[1]);
   assert.equal(top!.mount_on, 'ceiling');
   assert.equal(top!.at_16[1], room.input.bounds_to[1] * 16 - 18);
   assert.equal(bottom!.at_16[1], relation === 'under' ? top!.at_16[1] - 12 : 16);
   assert.deepEqual([bottom!.at_16[0], bottom!.at_16[2]], [top!.at_16[0], top!.at_16[2]]);
 }
-for (const outside of [
-  programmed(paired.replace('at = beside', 'at = under')),
-  suspended('pendant', 'above'),
-]) {
-  assert.ok(
-    !outside.ok && outside.diagnostics.some((d) => d.code === 'structure.interior-prop-unplaced'),
-  );
-}
+assert.throws(
+  () => programmed(paired.replace('at = beside', 'at = under')),
+  failure('structure.interior-prop-unplaced'),
+);
+assert.throws(() => suspended('pendant', 'above'), failure('structure.interior-prop-unplaced'));
 const [first, second] = pair.custom_mounts;
 assert.equal(first!.facing, second!.facing);
 assert.equal(first!.at_16[2], second!.at_16[2]);
@@ -329,11 +293,7 @@ for (const [bad, code] of [
   [paired.replace('all = [bed]', 'all = [stool]'), 'structure.invalid-anchor'],
   [paired.replace('count = (1,1)', 'count = (97,97)'), 'source.budget'],
 ] as const) {
-  const output = programmed(bad);
-  assert.ok(
-    !output.ok && output.diagnostics.some((d) => d.code === code),
-    output.ok ? 'unexpected success' : JSON.stringify(output.diagnostics),
-  );
+  assert.throws(() => programmed(bad), failure(code));
 }
 
 const tea = lodge('tea').grid.interiors![0]!.custom_mounts;
@@ -365,30 +325,20 @@ assert.equal(hanging.kind, 'lantern');
 
 // Small prefabs exercise wall mounting, grouped access and measured profiles
 // in the narrowest standard rooms, with a nonzero placement frame.
-for (const [prefab, counts] of Object.entries({
+const roomCounts = {
   NarrowCottage: [6],
   LoftCottage: [6, 4],
   BrickRowHouse: [6, 4],
   SlateRowHouse: [5, 4],
   ArtisanShop: [7, 4],
   Homestead: [6],
-})) {
-  const result = compileDirectoryWorkspace(
-    config.configJson,
-    [
-      {
-        path,
-        source: `ashfox 1 structure lodge {
+};
+for (const [prefab, counts] of Object.entries(roomCounts)) {
+  const rooms = room(`ashfox 1 structure lodge {
     import "std/structure/arch/village" as kit;
     size=(20b,24b,20b); seed=13; density=1;
     place kit.${prefab} { at=(3b,0b,3b); rotate=0; }
-  }`,
-      },
-    ],
-    loadStdLibsCached(),
-  );
-  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
-  const rooms = result.products.find((p) => p.kind === 'structure')!.structure.grid.interiors!;
+  }`).grid.interiors!;
   assert.deepEqual(
     rooms.map((r) => r.custom_mounts.length),
     counts,

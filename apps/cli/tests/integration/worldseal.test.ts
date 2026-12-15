@@ -24,7 +24,7 @@ const DEPENDENCIES = [
 ];
 
 const createInputs = (temp: string) => {
-  const file = writeGreenvaleWorkspace(temp);
+  const file = writeGreenvaleWorkspace(temp, 48);
   const root = path.join(temp, 'assets');
   const original = fs.readFileSync(path.join(root, TAVERN), 'utf8');
   fs.writeFileSync(
@@ -283,7 +283,7 @@ const verifyAbsentCanopy = async (bundle: WorldGltfBundle): Promise<void> => {
 };
 
 const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promise<void> => {
-  const options = { previewViews: ['top_wide'] } as const;
+  const options = { previewViews: ['top_wide'], settings: { blocks: { tilePx: 16 } } } as const;
   const diskPrepared = await prepareObservation(disk, options);
   const inlinePrepared = await prepareObservation(inline, options);
   assert.equal(diskPrepared.kind, 'world');
@@ -297,7 +297,7 @@ const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promi
     diskPrepared.worldView?.world.settlements,
     inlinePrepared.worldView?.world.settlements,
   );
-  const full = prepare(disk);
+  const full = prepare(disk, options);
   assert.equal(full.files, disk.files);
   assert.equal(full.product?.kind, 'world');
   const { world, bundle, sourcePath } = full.product;
@@ -309,7 +309,22 @@ const assertPreparedFromSealed = async (disk: Snapshot, inline: Snapshot): Promi
   });
   try {
     assert.ok(server.structures.tavern);
+    const manifestUrl = new URL(server.manifestUrl);
+    const unauthOrigin = `${manifestUrl.protocol}//${manifestUrl.host}`;
+    const unauthNull = await fetch(`${unauthOrigin}/${bundle.manifestPath}`, {
+      headers: { origin: 'null' },
+    });
+    assert.equal(unauthNull.status, 403);
+    assert.equal(unauthNull.headers.get('access-control-allow-origin'), null);
+
+    const viewerManifest = await fetch(server.manifestUrl, {
+      headers: { origin: 'null' },
+    });
+    assert.equal(viewerManifest.status, 200);
+    assert.equal(viewerManifest.headers.get('access-control-allow-origin'), 'null');
+
     const reply = await fetch(server.structures.tavern);
+    assert.equal(reply.headers.get('access-control-allow-origin'), null);
     assert.equal(reply.status, 200);
     assert.equal(
       Buffer.from(await reply.arrayBuffer())

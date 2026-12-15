@@ -157,10 +157,8 @@ const testCrossingContinuity = (
   }
 };
 
-const testBoundaries = (): void => {
+const testBoundaries = (section: BoulevardSection): void => {
   const unit = parseWorldSource(world(AXIS, WALL), 'w.ashfox');
-  const product = compileTestWorld(unit, STUB_SIZES);
-  const section = product.boulevards[0]!;
   const spec = unit.boulevards[0]!.streetwall!;
   const modules = { podiumWidths: [32, 16], shaftWidth: 16, depth: 16 };
   const short: BoulevardSection = { ...section, length: 12, crossings: [] };
@@ -229,8 +227,9 @@ const testWidePodiumRule = (): void => {
 const run = async (): Promise<void> => {
   await waitForMeshoptEncoder();
   testWidePodiumRule();
-  testBoundaries();
-  testChunkBudget(testCompiledStreetwall(96));
+  const product = testCompiledStreetwall(96);
+  testBoundaries(product.boulevards[0]!);
+  testChunkBudget(product);
   console.log('streetwall tests ok');
 };
 

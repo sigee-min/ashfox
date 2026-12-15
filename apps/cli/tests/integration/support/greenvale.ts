@@ -6,8 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveWorkspaceImport } from '../../../../../packages/engine-core/src/project/directory/closure';
 import { testModelWorkspace } from '../../../../../packages/engine-core/tests/support/propbundle';
-import { prepare, sealObservation } from '../../../src/observe/prepare';
-import { startWorldAssetServer } from '../../../src/observe/worldServer';
 
 const props = testModelWorkspace([...testDressingIds, 'chicken', 'flock_bird']);
 // Standalone model imports must use normalized ./ paths without parent segments.
@@ -26,7 +24,7 @@ const propImports = props.entries.map(({ name, path: entryPath }) => {
   return `  import "${relative}" as ${name};`;
 });
 
-const WORLD_FIXTURE = `ashfox 1
+const worldFixture = (chunkSize: number) => `ashfox 1
 world greenvale {
 
   import "../structures/tavern.ashfox" as tavern;
@@ -34,8 +32,8 @@ ${propImports.join('\n')}
   import "../structures/trees/scots_pine.ashfox" as scots_pine;
   import "../structures/civil/bridge_arch.ashfox" as bridge_arch;
   terrain {
-    size = 128u;
-    chunk_size = 64u;
+    size = ${2 * chunkSize}u;
+    chunk_size = ${chunkSize}u;
     streaming = true;
     sea_level = 0;
     ocean_floor = -16;
@@ -147,10 +145,10 @@ const writeGreenvaleProps = (temp: string): void => {
  * Writes the greenvale world, its tavern and its imported fixture assets under `temp`;
  * returns the world source path.
  */
-export const writeGreenvaleWorkspace = (temp: string): string => {
+export const writeGreenvaleWorkspace = (temp: string, chunkSize = 64): string => {
   const worldPath = path.join(temp, 'assets/worlds/greenvale.ashfox');
   fs.mkdirSync(path.dirname(worldPath), { recursive: true });
-  fs.writeFileSync(worldPath, WORLD_FIXTURE, 'utf8');
+  fs.writeFileSync(worldPath, worldFixture(chunkSize), 'utf8');
   const tavernPath = path.join(temp, 'assets/structures/tavern.ashfox');
   fs.mkdirSync(path.dirname(tavernPath), { recursive: true });
   fs.writeFileSync(
@@ -189,38 +187,3 @@ export const isPngBytes = (bytes: Buffer): boolean =>
   bytes[1] === 0x50 &&
   bytes[2] === 0x4e &&
   bytes[3] === 0x47;
-
-export const verifyWorldServerStructures = async (worldPath: string): Promise<void> => {
-  const snapshot = sealObservation({ file: worldPath });
-  const prepared = prepare(snapshot);
-  assert.equal(prepared.product?.kind, 'world');
-  const server = await startWorldAssetServer(prepared.product.world, prepared.product.bundle, {
-    sourcePath: prepared.product.sourcePath,
-    files: prepared.files,
-    workspace: snapshot.config,
-  });
-  try {
-    assert.ok(server.structures.tavern, 'expected settlement structure URL for tavern');
-    const manifestUrl = new URL(server.manifestUrl);
-    const unauthOrigin = `${manifestUrl.protocol}//${manifestUrl.host}`;
-    const unauthNull = await fetch(`${unauthOrigin}/${prepared.product.bundle.manifestPath}`, {
-      headers: { origin: 'null' },
-    });
-    assert.equal(unauthNull.status, 403);
-    assert.equal(unauthNull.headers.get('access-control-allow-origin'), null);
-
-    const viewerManifest = await fetch(server.manifestUrl, {
-      headers: { origin: 'null' },
-    });
-    assert.equal(viewerManifest.status, 200);
-    assert.equal(viewerManifest.headers.get('access-control-allow-origin'), 'null');
-
-    const res = await fetch(server.structures.tavern);
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get('access-control-allow-origin'), null);
-    const glb = Buffer.from(await res.arrayBuffer());
-    assert.equal(glb.toString('utf8', 0, 4), 'glTF');
-  } finally {
-    await server.close();
-  }
-};

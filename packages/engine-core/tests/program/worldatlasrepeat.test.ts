@@ -8,7 +8,8 @@ import { terrainAtlasSpec } from '../../src/export/targets/gltf/world/worldAtlas
 
 const TILE_SIZES = [16, 32, 64] as const;
 const PNG_KEYS = ['baseColorPng', 'metallicRoughnessPng', 'normalPng'] as const;
-const BAKE_PAIRS = 15;
+// Nightly includes standard files. Only the optimizer stress duration differs.
+const BAKE_PAIRS = process.env.ASHFOX_TEST_TIER === 'standard' ? 2 : 15;
 const firstBakes = new Map<number, readonly string[]>();
 
 // Check physical height normalization after warm-up, not just equality between

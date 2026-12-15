@@ -451,8 +451,7 @@ const testManifestParity = async (): Promise<void> => {
     /Unsupported native member/,
   );
   const tools = nativeTools();
-  checkNativeWire(tools, gd, cs, cases);
-  checkNativeWire(tools, gd, cs, ambienceManifestCases, 'world');
+  checkNativeWire(tools, gd, cs, cases, ambienceManifestCases);
   checkNativeWetBinding(tools);
   // CI requires the real engines. Prove a native-only mutation is rejected at the numeric boundary.
   if (process.env.CI !== undefined) {

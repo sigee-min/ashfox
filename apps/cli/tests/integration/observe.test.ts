@@ -1,4 +1,5 @@
 'use strict';
+import { assertCheckError, checkOutput } from './support/observecheck';
 import { runeBricksSource } from './support/runebricks';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,41 +54,23 @@ const success = (reply: ReturnType<typeof run>) => {
   return reply.stdout;
 };
 
-const assertCheckError = (
-  args: string[],
-  code: string,
-  message: string,
-  stdin: string | Buffer = '{invalid source}',
-): void => {
-  const reply = run(['check', ...args], stdin);
-  const command = args.join(' ');
-  assert.equal(reply.status, 2, command);
-  assert.deepEqual(
-    JSON.parse(String(reply.stdout)),
-    {
-      format: 'ashfox-cli-result',
-      version: 1,
-      command: 'check',
-      ok: false,
-      result: null,
-      diagnostics: [{ severity: 'error', code, message }],
-    },
-    command,
-  );
-};
-
-const checkDependencyPaths = (): void => {
+const checkDependencyPaths = async (): Promise<void> => {
   const canonical = 'module/shared.ashfox';
   const aliases = ['./module/shared.ashfox', 'module/./shared.ashfox'];
   for (const verb of ['check', 'render']) {
-    const invoke = (key: string) =>
-      success(run([verb, '--input-json'], JSON.stringify({ ...input, files: { [key]: shared } })));
-    const expected = invoke(canonical);
-    for (const alias of aliases) assert.deepEqual(invoke(alias), expected);
+    const payload = (key: string) => JSON.stringify({ ...input, files: { [key]: shared } });
+    const expected = success(run([verb, '--input-json'], payload(canonical)));
+    for (const alias of aliases) {
+      const bytes =
+        verb === 'check'
+          ? await checkOutput(['--input-json'], payload(alias))
+          : success(run([verb, '--input-json'], payload(alias)));
+      assert.deepEqual(bytes, expected);
+    }
   }
   for (const keys of [[canonical, aliases[0]!], [aliases[0]!, canonical], aliases]) {
     const files = Object.fromEntries(keys.map((key) => [key, shared]));
-    assertCheckError(
+    await assertCheckError(
       ['--input-json'],
       'observe.source',
       'Duplicate memory source: ' + canonical,
@@ -99,7 +82,7 @@ const checkDependencyPaths = (): void => {
     '/module/shared.ashfox',
     'module\\shared.ashfox',
   ]) {
-    assertCheckError(
+    await assertCheckError(
       ['--input-json'],
       'observe.path',
       key,
@@ -108,34 +91,54 @@ const checkDependencyPaths = (): void => {
   }
 };
 
-const checkFlagDiagnostics = (workspace: string, directory: string, file: string): void => {
+const checkFlagDiagnostics = async (
+  workspace: string,
+  directory: string,
+  file: string,
+): Promise<void> => {
   for (const inputArgs of [[workspace], [directory], [file], ['--stdin'], ['--input-json']]) {
-    assertCheckError([...inputArgs, '--json', '--json'], 'observe.arguments', 'Duplicate --json');
-    assertCheckError(
+    await assertCheckError(
+      [...inputArgs, '--json', '--json'],
+      'observe.arguments',
+      'Duplicate --json',
+    );
+    await assertCheckError(
       ['--no-cache', ...inputArgs, '--no-cache', '--json'],
       'observe.arguments',
       'Duplicate --no-cache',
     );
-    assertCheckError(
+    await assertCheckError(
       ['--json', ...inputArgs, '--unknown'],
       'observe.arguments',
       'Unknown option: --unknown',
     );
   }
-  assertCheckError([file, '--stdin', '--json'], 'observe.arguments', 'Choose file or stdin');
-  assertCheckError(['--stdin', '--name'], 'observe.arguments', 'Missing or unknown option: --name');
-  assertCheckError(
+  await assertCheckError([file, '--stdin', '--json'], 'observe.arguments', 'Choose file or stdin');
+  await assertCheckError(
+    ['--stdin', '--name'],
+    'observe.arguments',
+    'Missing or unknown option: --name',
+  );
+  await assertCheckError(
     ['--stdin', '--name', '--json'],
     'observe.arguments',
     'Missing or unknown option: --name',
   );
   for (const flagArgs of [['--stdin'], ['--input-json'], ['--name', 'test.ashfox']]) {
-    assertCheckError([...flagArgs, ...flagArgs], 'observe.arguments', `Duplicate ${flagArgs[0]}`);
+    await assertCheckError(
+      [...flagArgs, ...flagArgs],
+      'observe.arguments',
+      `Duplicate ${flagArgs[0]}`,
+    );
   }
   for (const inputArgs of [[workspace], [directory], [file], ['--input-json']]) {
-    assertCheckError([...inputArgs, '--name', ''], 'observe.arguments', '--name requires --stdin');
+    await assertCheckError(
+      [...inputArgs, '--name', ''],
+      'observe.arguments',
+      '--name requires --stdin',
+    );
   }
-  assertCheckError(
+  await assertCheckError(
     [directory, '--no-cache'],
     'cli.arguments',
     'Directory verification accepts only --json',
@@ -235,7 +238,7 @@ const testEmptyPaths = async (): Promise<void> => {
       assert.equal(JSON.parse(stderr).error.code, 'observe.arguments');
     }
   }
-  assertCheckError(['', 'other.ashfox'], 'observe.arguments', 'Duplicate input');
+  await assertCheckError(['', 'other.ashfox'], 'observe.arguments', 'Duplicate input');
   for (const outputs of [
     ['', 'valid.png'],
     ['valid.png', ''],
@@ -247,7 +250,7 @@ const testEmptyPaths = async (): Promise<void> => {
   }
 };
 
-const checkNewlineParity = (): void => {
+const checkNewlineParity = async (): Promise<void> => {
   const name = 'moss_brick.ashfox';
   const fixture = fs.readFileSync(
     path.join(__dirname, '../../../../docs/showcase/assets/sprites', name),
@@ -262,12 +265,12 @@ const checkNewlineParity = (): void => {
       [['--stdin', '--name', name], source],
       [['--input-json'], JSON.stringify({ source, name })],
     ] as const) {
-      const result = JSON.parse(String(success(run(['check', ...flags], payload)))).result;
+      const result = JSON.parse(String(await checkOutput(flags, payload))).result;
       assert.equal(result.revision, checked.revision);
       assert.deepEqual(success(run(['render', ...flags, '--view', 'inspect'], payload)), png);
     }
   }
-  assertCheckError(
+  await assertCheckError(
     ['--stdin', '--name', name, '--json'],
     'observe.source',
     'Missing or oversized memory source: ' + name,
@@ -275,7 +278,7 @@ const checkNewlineParity = (): void => {
   );
 };
 
-const checkStdinEncoding = (): void => {
+const checkStdinEncoding = async (): Promise<void> => {
   const message = 'Expected valid UTF-8 on stdin';
   for (const [flags, bytes] of [
     [[], [0xff]],
@@ -283,7 +286,7 @@ const checkStdinEncoding = (): void => {
     [['--input-json'], [0x7b, 0xff, 0x7d]],
   ] as const) {
     const invalid = Buffer.from(bytes);
-    assertCheckError([...flags, '--json'], 'observe.arguments', message, invalid);
+    await assertCheckError([...flags, '--json'], 'observe.arguments', message, invalid);
     const render = run(['render', ...flags], invalid);
     assert.equal(render.status, 2);
     assert.equal(render.stdout.length, 0);
@@ -295,9 +298,9 @@ const checkStdinEncoding = (): void => {
   success(run(['check', '--input-json'], valid));
 };
 
-async function main() {
-  checkStdinEncoding();
-  checkNewlineParity();
+async function checkInputs() {
+  await checkStdinEncoding();
+  await checkNewlineParity();
   await testEmptyPaths();
   testGifPreviewPreflight();
   const checkedSprite = JSON.parse(
@@ -307,7 +310,7 @@ async function main() {
     const files = { 'module/shared.ashfox': shared.replaceAll('\n', newline) };
     const graph = JSON.stringify({ ...input, files });
     assert.deepEqual(
-      JSON.parse(String(success(run(['check', '--input-json'], graph)))).result,
+      JSON.parse(String(await checkOutput(['--input-json'], graph))).result,
       checkedSprite,
     );
   }
@@ -316,32 +319,34 @@ async function main() {
   assert.equal(checkedSprite.evidence.length, 16384);
   assert.equal(checkedSprite.audit.passed, true);
   assert.deepEqual(checkedSprite.declarations.outputs, [{ format: 'png' }]);
-  checkDependencyPaths();
+  await checkDependencyPaths();
   const dottedEntry = { ...input, name: 'sprites/./apple.ashfox' };
-  const dottedReply = success(run(['check', '--input-json'], JSON.stringify(dottedEntry)));
+  const dottedReply = await checkOutput(['--input-json'], JSON.stringify(dottedEntry));
   assert.deepEqual(JSON.parse(String(dottedReply)).result, checkedSprite);
   for (const key of [input.name, './sprites/apple.ashfox']) {
-    assertCheckError(
+    await assertCheckError(
       ['--input-json'],
       'observe.source',
       'Entry is duplicated in files',
       JSON.stringify({ ...dottedEntry, files: { ...input.files, [key]: shared } }),
     );
   }
-  assertCheckError(
+  await assertCheckError(
     ['--input-json'],
     'observe.contract',
     'Expected nonempty string: name',
     JSON.stringify({ ...input, name: '' }),
   );
   for (const name of ['models/../main.ashfox', '/main.ashfox', 'models\\main.ashfox']) {
-    assertCheckError(
+    await assertCheckError(
       ['--stdin', '--name', name],
       'observe.name',
       'name must be a relative path ending in .ashfox',
     );
   }
+}
 
+function checkRetiredFlags() {
   const retiredExport = run(['export', '--input-json'], JSON.stringify(input));
   assert.equal(retiredExport.status, 2);
   const retiredPngInput = run(['check', 'fake.png']);
@@ -355,7 +360,9 @@ async function main() {
   assert.notEqual(bad.status, 0);
   assert.equal(bad.stdout.length, 0);
   assert.match(bad.stderr.toString(), /error/);
+}
 
+function checkAncestors() {
   const ignored = path.join(temp, '.ashfoxworkspace');
   fs.writeFileSync(ignored, 'invalid workspace deliberately ignored');
   const standaloneDir = path.join(temp, 'standalone');
@@ -414,6 +421,10 @@ model isolated_block {
 
   fs.unlinkSync(ignored);
   success(run(['check', spacedInput]));
+  return { standaloneDir, markerPath };
+}
+
+function checkOutputPath() {
   const spacedOutput = path.join(temp, ' output with spaces.png ');
   const inspectInput = {
     ...input,
@@ -430,11 +441,16 @@ model isolated_block {
     0,
   );
   assert.deepEqual(fs.readFileSync(spacedOutput), expectedPng);
-
+}
+async function main() {
+  await checkInputs();
+  checkRetiredFlags();
+  const { standaloneDir, markerPath } = checkAncestors();
+  checkOutputPath();
   const workspace = path.join(temp, 'workspace', '.ashfoxworkspace');
   fs.mkdirSync(path.dirname(workspace));
   fs.writeFileSync(workspace, '{}');
-  checkFlagDiagnostics(workspace, standaloneDir, markerPath);
+  await checkFlagDiagnostics(workspace, standaloneDir, markerPath);
 
   const markerCheck = JSON.parse(String(success(run(['check', markerPath])))).result;
   assert.equal(markerCheck.kind, 'model');
