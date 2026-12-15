@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { compileSoundSource } from '../../src';
 import type { EnvelopeControl } from '../../src/contract';
 import { evaluateGain, gainBounds } from '../../src/envelope';
 
@@ -55,6 +56,33 @@ const releaseMid = Math.round(0.9 * RATE);
 assert.ok(
   evaluateGain(adsrExp, releaseMid, FRAMES, RATE) < evaluateGain(adsrLin, releaseMid, FRAMES, RATE),
 );
+
+// Both steps have a shortest duration of 300 ms.
+for (const [duration, attack, release] of [
+  ['300ms', 100, 100],
+  ['600ms; vary_duration = 50%..100%', 50, 150],
+] as const) {
+  const compile = (releaseMs: number) =>
+    compileSoundSource(
+      `ashfox 1
+sound note {
+  profile = ui;
+  duration = 600ms;
+  seed = 1;
+  voice tone : osc {
+    waveform = sine;
+    pitch = 440hz;
+    gain { env = adsr; attack = ${attack}ms; decay = 100ms; sustain = 0.6; release = ${releaseMs}ms; peak = 0.7; }
+  }
+  seq notes { step a { voice = tone; at = 0ms; duration = ${duration}; } }
+  master { peak = -2db; }
+}`,
+      'note.ashfox',
+    );
+  assert.ok(compile(release - 1)[0]!.wav.length > 44);
+  assert.ok(compile(release)[0]!.wav.length > 44);
+  assert.throws(() => compile(release + 1), /envelope segment sum .* exceeds shortest duration/);
+}
 
 // 3. gainBounds handles envelopes and curves.
 assert.deepEqual(gainBounds(adExp), [0, 0.8]);
