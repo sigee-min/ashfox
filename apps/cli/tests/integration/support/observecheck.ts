@@ -39,11 +39,21 @@ const dispatch = async (
   const input = Readable.from([Buffer.from(stdin)]);
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
-  const capture = (chunks: Buffer[]) => (chunk: string | Uint8Array, callback?: () => void) => {
-    chunks.push(Buffer.from(chunk));
-    if (typeof callback === 'function') queueMicrotask(callback);
-    return true;
-  };
+  const capture =
+    (chunks: Buffer[]) =>
+    (
+      chunk: string | Uint8Array,
+      encoding?: BufferEncoding | (() => void),
+      callback?: () => void,
+    ) => {
+      if (typeof encoding === 'function') {
+        callback = encoding;
+        encoding = undefined;
+      }
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, encoding) : Buffer.from(chunk));
+      if (callback) queueMicrotask(callback);
+      return true;
+    };
   const restore: (() => void)[] = [];
   try {
     const inputMock = mock.getter(process, 'stdin', () => input);

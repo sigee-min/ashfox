@@ -58,7 +58,7 @@ export const withWeatherWorld = async (
     const worldPath = path.join(temp, 'assets/worlds/weather_probe.ashfox');
     fs.mkdirSync(path.dirname(worldPath), { recursive: true });
     fs.writeFileSync(worldPath, WEATHER_WORLD, 'utf8');
-    await commandOutput([worldPath]);
+    await run(worldPath);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
