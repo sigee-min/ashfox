@@ -229,14 +229,71 @@ const paired = cryo
  export design cryo_bay`,
   )
   .replace('count = (2,2);', 'count = (1,1); group = companions;');
-const pairedRoom = () => {
-  const output = programmed(paired);
+const pairedRoom = (record = paired) => {
+  const output = programmed(record);
   assert.ok(output.ok, output.ok ? '' : JSON.stringify(output.diagnostics));
   return output.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
 };
 const pair = pairedRoom();
 assert.deepEqual(pair.custom_mounts, pairedRoom().custom_mounts);
 assert.equal(pair.custom_mounts.length, 2);
+const stacked = pairedRoom(paired.replace('at = beside', 'at = above'));
+const [base, upper] = stacked.custom_mounts;
+assert.equal(upper!.at_16[1], base!.at_16[1] + 14);
+assert.equal(upper!.colliders![0]!.from[1], base!.colliders![0]!.to[1]);
+
+const suspended = (anchor: string, relation: string) =>
+  compileDirectoryWorkspace(
+    programs.configJson,
+    [
+      {
+        path: programsPath,
+        source: `ashfox 1 module programs {
+ export design stack : arrangement {
+ anchor = {query = {all = [${anchor}];};};
+ items = [{query = {all = [${anchor === 'pendant' ? 'crate' : 'pendant'}];}; at = ${relation};}];
+ }
+ }`,
+      },
+      {
+        path,
+        source: `ashfox 1 structure lodge {
+ import "../module/programs.ashfox" as rooms;
+ import "std/asset/furniture/pendant" as pendant;
+ import "std/asset/furniture/spruce_crate" as crate;
+ size = (12b,8b,12b);
+ palette { oak = "minecraft:oak_planks"; }
+ floor ground { y = 0b; height = 6b;
+ room hall { from = (1b,1b); size = (10b,10b); floor = oak; wall = oak; ceiling = oak;
+ interior { place focal { asset = ${anchor}; group = rooms.stack; } }
+ }
+ }
+ }`,
+      },
+    ],
+    loadStdLibsCached(),
+  );
+for (const [anchor, relation] of [
+  ['pendant', 'under'],
+  ['crate', 'above'],
+] as const) {
+  const result = suspended(anchor, relation);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  const room = result.products.find((p) => p.kind === 'structure')!.structure.grid.interiors![0]!;
+  const [top, bottom] = [...room.custom_mounts].sort((a, b) => b.at_16[1] - a.at_16[1]);
+  assert.equal(top!.mount_on, 'ceiling');
+  assert.equal(top!.at_16[1], room.input.bounds_to[1] * 16 - 18);
+  assert.equal(bottom!.at_16[1], relation === 'under' ? top!.at_16[1] - 12 : 16);
+  assert.deepEqual([bottom!.at_16[0], bottom!.at_16[2]], [top!.at_16[0], top!.at_16[2]]);
+}
+for (const outside of [
+  programmed(paired.replace('at = beside', 'at = under')),
+  suspended('pendant', 'above'),
+]) {
+  assert.ok(
+    !outside.ok && outside.diagnostics.some((d) => d.code === 'structure.interior-prop-unplaced'),
+  );
+}
 const [first, second] = pair.custom_mounts;
 assert.equal(first!.facing, second!.facing);
 assert.equal(first!.at_16[2], second!.at_16[2]);

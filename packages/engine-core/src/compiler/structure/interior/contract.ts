@@ -95,6 +95,8 @@ export interface InteriorPropSpec {
 
   readonly zone_id?: string;
   readonly group_id?: string;
+  /** Vertical contact with the anchor of a rigid arrangement. */
+  readonly group_support?: true;
   readonly at: Vec3;
   readonly size?: IntVec2;
   readonly facing: CardinalFacing;

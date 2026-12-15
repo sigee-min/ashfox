@@ -1,5 +1,6 @@
 import type { InteriorPropAst } from '../../../project/structure/interiorDef';
 import { fnv1a32 } from '@ashfox/internal-contracts';
+import { propHeight } from './zoneRect';
 import { modelMask } from './modelPlacement';
 import type { AssetProfile } from '../../assets/contract';
 import { MAX_STRUCTURE_DIM, MAX_STRUCTURE_OPS } from '../../../project/structure/contract';
@@ -290,13 +291,12 @@ const placeModel = (
       'structure.unsupported-mount',
       spec.id + ' requires a support surface',
     );
-  const { min, max } = profile.bounds;
   const size = placementSize(profile);
   const mount_on =
     profile.mount === 'wall' || profile.mount === 'ceiling' ? profile.mount : spec.mount_on;
   const at =
     mount_on === 'ceiling' && !spec.at_explicit
-      ? ([spec.at[0], ceiling - (max[1] - min[1]), spec.at[2]] as const)
+      ? ([spec.at[0], ceiling - propHeight(profile), spec.at[2]] as const)
       : spec.at;
   return { ...spec, at, profile, size, ...(mount_on ? { mount_on } : {}) };
 };

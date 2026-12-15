@@ -131,6 +131,10 @@ const hasPropSupport = (
   cx: number,
   cz: number,
 ): boolean => {
+  if (spec.group_support) {
+    const { y0, y1 } = structure.propBodySpan(spec);
+    return y0 >= structure.bounds.floorY && y1 <= structure.bounds.ceilY;
+  }
   if (spec.mount_on === 'wall') return true; // Backing is checked once for the complete footprint.
   if (spec.mount_on === 'ceiling') {
     const body = structure.propBodySpan(spec);
@@ -159,7 +163,7 @@ export const propGridConflict = (
   const { bounds, gridSolids } = structure;
   const span = structure.propBodySpan(spec);
   const body =
-    isMounted(spec) || isPassable(spec)
+    isMounted(spec) || isPassable(spec) || spec.group_support
       ? {
           y0: span.y0,
           y1: spec.mount_on === 'ceiling' ? Math.min(span.y1, bounds.ceilY) : span.y1,

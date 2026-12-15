@@ -4,8 +4,9 @@ import { CLOCKWISE_FACING, type CardinalFacing } from '../../../../project/struc
 import { OPPOSITE } from '../../gridQuery';
 import { failEval, type EvalState } from '../../weather/weathering';
 import type { InteriorPropSpec, InteriorOpeningSpan } from '../contract';
-import { propCellRect } from '../propFootprint';
-import type { ZoneFootprint } from '../zoneRect';
+import { packCellKey } from '../../tiles/voxelKey';
+import { propCellRect, propFootprintCoords } from '../propFootprint';
+import { propHeight, propSpanY, type ZoneFootprint } from '../zoneRect';
 
 type Item = Extract<TypedDesign, { schema: 'arrangement' }>['value']['items'][number];
 
@@ -64,6 +65,28 @@ const atOpening = (
   return { ...child, at, facing, facing_explicit: true, at_explicit: true };
 };
 
+const stacked = (
+  anchor: InteriorPropSpec,
+  child: InteriorPropSpec,
+  relation: 'above' | 'under',
+  r: ZoneFootprint,
+  owner: string,
+): InteriorPropSpec => {
+  const { facing } = anchor;
+  const [w, d] = projectedSize(child, facing);
+  const x = centered(r.x0, r.x1, w),
+    z = centered(r.z0, r.z1, d);
+  const member = { ...child, group_id: anchor.id, facing, facing_explicit: true };
+  if (child.mount_on === 'ceiling') return { ...member, at: [x, child.at[1], z] };
+  // Both poses translate together, so their footprint contact is invariant during search.
+  const cells = propFootprintCoords(anchor, anchor.at[0], anchor.at[2], undefined, r);
+  const support = new Set(cells.map((cell) => packCellKey(...cell)));
+  if (!propFootprintCoords(member, x, z).some((cell) => support.has(packCellKey(...cell))))
+    return failEval(owner, 'structure.interior-prop-unplaced', child.id + ' misses ' + anchor.id);
+  const span = propSpanY(anchor);
+  const y = relation === 'above' ? span.y1 : span.y0 - propHeight(child.profile);
+  return { ...member, at: [x, y, z], group_support: true };
+};
 export const relativePlacement = (
   anchor: InteriorPropSpec,
   child: InteriorPropSpec,
@@ -77,22 +100,16 @@ export const relativePlacement = (
   if (item.at === 'along_wall') return { ...child, against: 'wall', facing_explicit: false };
   if (item.at === 'in_opening') return atOpening(child, openings[index], owner);
   const r = propCellRect(anchor);
+  if (item.at === 'under' || item.at === 'above') return stacked(anchor, child, item.at, r, owner);
   const sides = item.at === 'beside' ? [1, 3] : [0, 2, 1, 3];
   const offset = sides[index % sides.length]!;
   const side =
     CLOCKWISE_FACING[
       (CLOCKWISE_FACING.indexOf(anchor.facing) + (mirrored ? 4 - offset : offset)) % 4
     ]!;
-  const stack = item.at === 'under' || item.at === 'above';
   const facing =
-    stack || item.facing === 'parallel'
-      ? anchor.facing
-      : item.facing === 'outward'
-        ? side
-        : OPPOSITE[side];
+    item.facing === 'parallel' ? anchor.facing : item.facing === 'outward' ? side : OPPOSITE[side];
   const [w, d] = projectedSize(child, facing);
-  const [x, z] = stack
-    ? [centered(r.x0, r.x1, w), centered(r.z0, r.z1, d)]
-    : beside(r, w, d, side, Math.floor(index / sides.length));
+  const [x, z] = beside(r, w, d, side, Math.floor(index / sides.length));
   return { ...child, group_id: anchor.id, at: [x, child.at[1], z], facing, facing_explicit: true };
 };
