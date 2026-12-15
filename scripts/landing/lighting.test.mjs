@@ -197,7 +197,7 @@ const assertNativeKeys = (press) => {
   ]) {
     assert.equal(press(key, code, targetIn('pre')), 0, `code pane: ${code}`);
   }
-  for (const tag of ['button', 'a']) {
+  for (const tag of ['button', 'a', 'summary']) {
     assert.equal(press(' ', 'Space', targetIn(tag)), 0, `native Space: ${tag}`);
   }
   assert.equal(press('r', 'KeyR', targetIn('input')), 0);

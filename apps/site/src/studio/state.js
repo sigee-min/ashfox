@@ -25,7 +25,7 @@ export const shortcutOwner = (event, mode) => {
     target?.isContentEditable ||
     target?.closest?.('input, textarea, select, [contenteditable]') ||
     isCodePaneScrollKey(event) ||
-    (event.key === ' ' && target?.closest?.('button, a'))
+    (event.key === ' ' && target?.closest?.('button, a, summary'))
   )
     return 'native';
   if (event.key === '/') return 'studio';

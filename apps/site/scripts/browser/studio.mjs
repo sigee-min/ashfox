@@ -107,6 +107,8 @@ const runStudioDeeplinkChecks = async ({ w, d, q, until, check }) => {
       !q('[data-stage-3d]').hidden,
     'Deep-link must hide gallery and show 3D stage',
   );
+  checkMenuSpace({ w, d, q, check }, '[data-language-menu] summary');
+  checkMenuSpace({ w, d, q, check }, '[data-hud-menu] summary');
   const initialUrl = w.location.href;
   const tabs = [...d.querySelectorAll('[data-inspector-tab]')];
   tabs[0].focus();
@@ -200,6 +202,6 @@ export const studioHarness = wrapHarness({
 
 export const studioDeeplinkHarness = wrapHarness({
   src: '/assets/?asset=tideline_heron',
-  helpers: { runStudioDeeplinkChecks },
+  helpers: { checkMenuSpace: studioStageHelpers.checkMenuSpace, runStudioDeeplinkChecks },
   entry: 'runStudioDeeplinkChecks',
 });
