@@ -12,12 +12,7 @@ export {
 } from '../export/compatibility';
 export { exportProductionProjectResolved } from '../export/pipeline/production';
 export { compileModelGlbBytes, type CompileModelGlbOptions } from '../export/targets/gltf/exporter';
-export {
-  compileProjectBundleResolved,
-  verifyExportBundleForProject,
-} from '../export/pipeline/compile';
-export { validateAssetProjectExportTarget } from '../export/pipeline/validate';
-export { verifyExportBundleLineage } from '../export/pipeline/bundle';
+export { compileProjectBundleResolved } from '../export/pipeline/compile';
 export { adaptProjectForExport, type ExportAdaptedDocument } from '../export/adapter';
 export {
   readExportAdapterInput,

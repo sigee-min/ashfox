@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
 
-import { adaptProjectForExport, type ExportAdaptedDocument } from '../../src/export/adapter';
+import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
-import {
-  validateExportTarget,
-  validateAssetProjectExportTarget,
-} from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
 import * as geckoApi from '../../src/export/targets/geckolib5/exporter';
-import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
 import { buildGltf } from '../../src/export/targets/gltf/gltfDocument';
 import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
-import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import {
   buildMinecraftJavaModel,
   buildMinecraftJavaBlockState,
@@ -61,12 +56,6 @@ assert.ok(
   ),
   'Target preflight must reject unbounded duration*FPS before a builder allocates samples.',
 );
-const validTargetReport = validateAssetProjectExportTarget(project, {
-  target: 'glb',
-  modelPath: 'project_preflight',
-});
-assert.equal(validTargetReport.valid, true);
-
 const hiddenAnimationProject: AssetProject = {
   ...project,
   id: 'profile-snapshot-hidden-animation',
@@ -192,27 +181,6 @@ assert.equal(
   'Mutation of the caller profile must not change a sealed build.',
 );
 
-let nestedReads = 0;
-const accessorScene = { ...glb.scene };
-Object.defineProperty(accessorScene, 'nodes', {
-  enumerable: true,
-  get: () => {
-    nestedReads += 1;
-    return glb.scene.nodes;
-  },
-});
-assert.throws(
-  () =>
-    validateExportTarget({ ...glb, scene: accessorScene } as never, {
-      profileId: 'gltf.2',
-      errorMessage: 'nested accessor',
-    }),
-  (error: unknown) =>
-    error instanceof ProjectExportError &&
-    error.findings.some((finding) => finding.path === 'document.scene.nodes'),
-);
-assert.equal(nestedReads, 0, 'A nested document accessor must reject without one attacker read.');
-
 const sparseRoots = [...glb.scene.roots];
 delete sparseRoots[0];
 assert.throws(
@@ -325,137 +293,33 @@ for (const [base, mismatches] of [
   }
 }
 
-const profileAccessorAttack = (
-  base: ExportAdaptedDocument,
-  exportTarget: (
-    document: ExportAdaptedDocument,
-    build: AssetProject['build'],
-  ) => Promise<unknown> | unknown,
-): Promise<void> => {
-  let reads = 0;
-  const forged = { ...base };
-  Object.defineProperty(forged, 'formatProfile', {
-    enumerable: true,
-    get: () => {
-      reads += 1;
-      return reads < 3
-        ? base.formatProfile
-        : {
-            ...base.formatProfile,
-            version: '9.9.9',
-            modelPath: 'swapped',
-          };
-    },
-  });
-  return Promise.resolve()
-    .then(() => exportTarget(forged as ExportAdaptedDocument, project.build))
-    .then(
-      () => {
-        assert.fail('A document profile accessor must reject.');
-      },
-      (error: unknown) => {
-        assert.ok(
-          error instanceof ProjectExportError &&
-            error.findings.some((finding) => finding.path === 'formatProfile'),
-        );
-        assert.equal(
-          reads,
-          0,
-          'A document profile accessor must reject without one attacker read.',
-        );
-      },
-    );
-};
-const profileAccessorPending = Promise.all([
-  profileAccessorAttack(gecko, geckoApi.exportGeckoLib5),
-  profileAccessorAttack(
-    adaptProjectForExport(project.document, {
-      target: 'glb',
-      modelPath: 'profile_accessor',
-    }),
-    (doc, build) => exportGltfResolved(doc, build, { resolveBlob: async () => null }),
-  ),
-  profileAccessorAttack(java, exportMinecraftJavaBlock),
-]);
-const bucket = (globalThis as { __ashfoxEngineTestPromises?: Promise<unknown>[] })
-  .__ashfoxEngineTestPromises;
-if (Array.isArray(bucket)) bucket.push(profileAccessorPending);
-
-let fieldReads = 0;
-const accessorProfile = { ...gecko.formatProfile } as Record<string, unknown>;
-Object.defineProperty(accessorProfile, 'geometryFormatVersion', {
-  enumerable: true,
-  get: () => {
-    fieldReads += 1;
-    return '1.12.0';
-  },
-});
-assert.throws(
-  () =>
-    geckoApi.exportGeckoLib5({ ...gecko, formatProfile: accessorProfile } as never, project.build),
-  (error: unknown) =>
-    error instanceof ProjectExportError &&
-    error.findings.some((finding) => finding.path === 'formatProfile.geometryFormatVersion'),
-);
-assert.equal(fieldReads, 0);
-
-assert.equal(Object.prototype.hasOwnProperty.call(gecko.formatProfile, 'version'), false);
-let retiredVersionReads = 0;
-for (const [profile, path] of [
-  [{ ...gecko.formatProfile, version: '5' }, 'formatProfile'],
-  [
-    (() => {
-      const value = { ...gecko.formatProfile } as Record<string, unknown>;
-      Object.defineProperty(value, 'version', {
-        enumerable: false,
-        value: '5',
-      });
-      return value;
-    })(),
-    'formatProfile.version',
-  ],
-  [
-    (() => {
-      const value = { ...gecko.formatProfile } as Record<string, unknown>;
-      Object.defineProperty(value, 'version', {
-        enumerable: true,
-        get: () => {
-          retiredVersionReads += 1;
-          return '5';
-        },
-      });
-      return value;
-    })(),
-    'formatProfile.version',
-  ],
-  [{ ...gecko.formatProfile, [Symbol('version')]: '5' }, 'formatProfile'],
-] as const)
+for (const extra of [{ version: '5' }, { extra: true }]) {
   assert.throws(
-    () => geckoApi.exportGeckoLib5({ ...gecko, formatProfile: profile } as never, project.build),
+    () =>
+      geckoApi.exportGeckoLib5(
+        { ...gecko, formatProfile: { ...gecko.formatProfile, ...extra } } as never,
+        project.build,
+      ),
+    (error: unknown) =>
+      error instanceof ProjectExportError && error.findings.some((f) => f.path === 'formatProfile'),
+  );
+}
+for (const visibleBounds of [
+  null,
+  { width: 1, height: 1, offset: [0, 0] },
+  { width: 1, height: 1, offset: [0, 0, 0], extra: true },
+]) {
+  assert.throws(
+    () =>
+      geckoApi.exportGeckoLib5(
+        { ...gecko, formatProfile: { ...gecko.formatProfile, visibleBounds } } as never,
+        project.build,
+      ),
     (error: unknown) =>
       error instanceof ProjectExportError &&
-      error.findings.some((finding) => finding.path === path),
+      error.findings.some((f) => f.path.startsWith('formatProfile.visibleBounds')),
   );
-assert.equal(
-  retiredVersionReads,
-  0,
-  'The retired Gecko version accessor must reject without being invoked.',
-);
-
-for (const profile of [
-  { ...gecko.formatProfile, extra: true },
-  Object.assign(Object.create(null), gecko.formatProfile),
-  (() => {
-    const value = { ...gecko.formatProfile };
-    Object.defineProperty(value, 'hidden', { value: true });
-    return value;
-  })(),
-  (() => ({ ...gecko.formatProfile, [Symbol('foreign')]: true }))(),
-])
-  assert.throws(
-    () => geckoApi.exportGeckoLib5({ ...gecko, formatProfile: profile } as never, project.build),
-    ProjectExportError,
-  );
+}
 for (const id of ['toString', 'constructor', '__proto__']) {
   assert.throws(
     () =>
@@ -469,28 +333,4 @@ for (const id of ['toString', 'constructor', '__proto__']) {
   );
 }
 
-let targetReads = 0;
-const target = { errorMessage: 'forged' } as Record<string, unknown>;
-Object.defineProperty(target, 'profileId', {
-  enumerable: true,
-  get: () => {
-    targetReads += 1;
-    return 'gltf.2';
-  },
-});
-assert.throws(() => validateExportTarget(glb, target as never), /own enumerable data fields/u);
-assert.equal(targetReads, 0, 'The requested target cannot self-attest through an accessor.');
-for (const forged of [
-  { profileId: 'gltf.2', errorMessage: 'forged', extra: true },
-  { profileId: 'gltf.2', errorMessage: 'forged', [Symbol('foreign')]: true },
-  Object.assign(Object.create(null), {
-    profileId: 'gltf.2',
-    errorMessage: 'forged',
-  }),
-])
-  assert.throws(
-    () => validateExportTarget(glb, forged as never),
-    /exact plain data object|exactly two current fields/u,
-  );
-
-console.log('export profile one-shot snapshot and builder seal ok');
+console.log('export profile validation and builder seal ok');

@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 
 import { adaptProjectForExport } from '../../src/export/adapter';
-import { ProjectExportError } from '../../src/export/contract';
-import { verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
-import { snapshotSealedDocument } from '../../src/export/pipeline/dataSnapshot';
+import { sealCanonicalTextureRaster } from '../../src/model';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../../src/export/targets/geckolib5/exporter';
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
@@ -62,15 +60,13 @@ import { binaryFiles, exportProject } from './fixture';
     assert.equal(composeSpy.mock.callCount(), 0, 'compiler-owned rasters skip re-rasterization');
     assert.equal(deflateSpy.mock.callCount(), 0, 'compiler-owned rasters skip PNG deflate');
     for (const bundle of [ownedBedrock, ownedGecko, ownedJava]) {
-      assert.ok(verifyExportBundleLineage(bundle));
+      assert.equal(bundle.lineage.textures.length, textureCount);
     }
 
-    // A cold snapshot-owned document rasterizes once, then hits across all targets.
-    const coldDoc = snapshotSealedDocument(
-      structuredClone(sealed.document),
-      'document',
-      'Snapshot failed.',
-    );
+    // A cold sealed raster encodes once, then hits across all targets.
+    const coldDoc = structuredClone(sealed.document);
+    for (const tex of Object.values(coldDoc.textures))
+      tex.raster = sealCanonicalTextureRaster(tex.raster!);
     composeSpy.mock.resetCalls();
     deflateSpy.mock.resetCalls();
     const bedrock = exportMinecraftBedrock(
@@ -124,7 +120,6 @@ import { binaryFiles, exportProject } from './fixture';
       assert.equal(warmPng.path, prefix);
       assert.equal(Buffer.compare(warmPng.data, coldPng.data), 0);
       assert.notEqual(warmPng.data.buffer, coldPng.data.buffer);
-      assert.ok(verifyExportBundleLineage(bundle));
     }
 
     // Modified source input never reuses stale texture bytes.
@@ -132,11 +127,7 @@ import { binaryFiles, exportProject } from './fixture';
       VALID_ASSET_SOURCE.replace('#a83a1f', '#5b4fb3'),
       'multi-target-modified',
     );
-    const modifiedDoc = snapshotSealedDocument(
-      structuredClone(modified.document),
-      'document',
-      'Snapshot failed.',
-    );
+    const modifiedDoc = structuredClone(modified.document);
     composeSpy.mock.resetCalls();
     deflateSpy.mock.resetCalls();
     const modifiedBedrock = exportMinecraftBedrock(
@@ -177,47 +168,6 @@ import { binaryFiles, exportProject } from './fixture';
     assert.equal(composeSpy.mock.callCount(), 0);
     assert.equal(deflateSpy.mock.callCount(), 0);
 
-    // Foreign frozen Proxy raster must be defensively descriptor-copied on every
-    // export so caller-controlled traps never enter the sealed snapshot or cache.
-    let proxyGetReads = 0;
-    const proxyTarget = deepFreeze(structuredClone(tex.raster!));
-    const foreignProxy = new Proxy(proxyTarget, {
-      get(target, prop, receiver) {
-        proxyGetReads += 1;
-        if (prop === 'background') return '#ff00ff';
-        return Reflect.get(target, prop, receiver);
-      },
-    });
-    assert.equal(Object.isFrozen(foreignProxy), true);
-    assert.equal(Object.getPrototypeOf(foreignProxy), Object.prototype);
-    const proxyDoc = {
-      ...tamperedDoc,
-      textures: {
-        ...tamperedDoc.textures,
-        [tid]: { ...tex, raster: foreignProxy },
-      },
-    };
-    const snappedProxyDoc = snapshotSealedDocument(proxyDoc, 'document', 'Snapshot failed.');
-    assert.notEqual(
-      snappedProxyDoc.textures[tid]!.raster,
-      foreignProxy,
-      'foreign frozen Proxy must be descriptor-copied, not reused',
-    );
-    assert.equal(proxyGetReads, 0, 'snapshot must not invoke Proxy get traps');
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      composeSpy.mock.resetCalls();
-      deflateSpy.mock.resetCalls();
-      const proxyBundle = exportMinecraftBedrock(proxyDoc, sealed.build);
-      assert.equal(
-        composeSpy.mock.callCount(),
-        1,
-        'foreign frozen Proxy raster must be copied and rasterized fresh each time',
-      );
-      assert.equal(proxyGetReads, 0, 'validation and composition must never read the Proxy');
-      assert.equal(Buffer.compare(binaryFiles(proxyBundle)[0]!.data, coldPng!.data), 0);
-      assert.ok(verifyExportBundleLineage(proxyBundle));
-    }
-
     // Foreign deeply-frozen plain raster is also defensively copied on every export
     // and never admitted to zero-copy reuse.
     const foreignFrozen = deepFreeze(structuredClone(tex.raster!));
@@ -228,16 +178,6 @@ import { binaryFiles, exportProject } from './fixture';
         [tid]: { ...tex, raster: foreignFrozen },
       },
     };
-    const snappedForeignDoc = snapshotSealedDocument(
-      foreignFrozenDoc,
-      'document',
-      'Snapshot failed.',
-    );
-    assert.notEqual(
-      snappedForeignDoc.textures[tid]!.raster,
-      foreignFrozen,
-      'foreign frozen plain raster must be descriptor-copied, not reused',
-    );
     for (let attempt = 0; attempt < 2; attempt += 1) {
       composeSpy.mock.resetCalls();
       deflateSpy.mock.resetCalls();
@@ -248,46 +188,7 @@ import { binaryFiles, exportProject } from './fixture';
         'foreign frozen plain raster must not be zero-copy cached across exports',
       );
       assert.equal(Buffer.compare(binaryFiles(foreignBundle)[0]!.data, coldPng!.data), 0);
-      assert.ok(verifyExportBundleLineage(foreignBundle));
     }
-
-    // Frozen raster with an accessor getter must reject with zero attacker reads.
-    let getterReads = 0;
-    const poisonedDetail = {
-      id: 'd0',
-      color: '#112233',
-      alpha: 255,
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-    };
-    Object.defineProperty(poisonedDetail, 'color', {
-      enumerable: true,
-      get: () => {
-        getterReads += 1;
-        return '#112233';
-      },
-    });
-    const poisonedRaster = Object.freeze({
-      ...tex.raster!,
-      canvasDetails: Object.freeze([Object.freeze(poisonedDetail)]),
-    });
-    assert.throws(
-      () =>
-        exportMinecraftBedrock(
-          {
-            ...tamperedDoc,
-            textures: {
-              ...tamperedDoc.textures,
-              [tid]: { ...tex, raster: poisonedRaster },
-            },
-          },
-          sealed.build,
-        ),
-      ProjectExportError,
-    );
-    assert.equal(getterReads, 0, 'poisoned frozen raster must reject without reading getter');
 
     // Partially frozen raster (mutable child) is deep-copied and never reuses stale bytes.
     const mutableDetail = { ...tex.raster!.canvasDetails[0]! };

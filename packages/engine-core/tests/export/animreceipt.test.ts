@@ -8,10 +8,7 @@ import type { AnimationExportTarget } from '../../src/animation/capability/types
 import { createExportAdaptationReceipt } from '../../src/export/adaptations/receipt';
 import { adaptProjectForExport, type ExportAdaptedDocument } from '../../src/export/adapter';
 import { compileProjectBundleResolved } from '../../src/export/pipeline/compile';
-import {
-  validateAssetProjectExportTarget,
-  validateExportTarget,
-} from '../../src/export/pipeline/validate';
+import { validateExportTarget } from '../../src/export/pipeline/validate';
 import type { AnimationClip, ProjectDocument } from '../../src/model';
 import type { AssetProject } from '../../src/project/asset';
 import type { ExportAdapterInput } from '../../src/project/exportInput';
@@ -196,10 +193,6 @@ const targetCases: readonly {
 
 const run = async (): Promise<void> => {
   for (const { adapter, profileId } of targetCases) {
-    const preflight = validateAssetProjectExportTarget(project, adapter);
-    assert.deepEqual(Object.keys(preflight).sort(), ['findings', 'valid']);
-    assert.equal(preflight.valid, true);
-
     const adapted = adaptProjectForExport(project.document, adapter);
     const validated = validateExportTarget(adapted, {
       profileId,
@@ -341,7 +334,7 @@ const run = async (): Promise<void> => {
     const second = await compileProjectBundleResolved(project, adapter, { resolveBlob });
 
     assert.equal(Object.isFrozen(first.adaptations), true);
-    assert.deepEqual(first.findings, preflight.findings);
+    assert.deepEqual(first.findings, validated.findings);
     assert.deepEqual(first.adaptations, expectedReceipt);
     assert.deepEqual(first.adaptations, second.adaptations);
     assert.deepEqual(first.findings, second.findings);

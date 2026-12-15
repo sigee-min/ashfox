@@ -23,7 +23,6 @@ import { buildGlb } from '../targets/gltf/mesh/glb';
 import { compressGltfWithMeshopt, compressGltfWithMeshoptSync } from '../targets/gltf/mesh/meshopt';
 import { buildStructureGltf } from '../targets/gltf/structure/structureGltf';
 import { createExportBundle } from './bundle';
-import { snapshotExportData } from './dataSnapshot';
 
 interface StructureGltfOptions {
   readonly includeLods?: boolean;
@@ -80,11 +79,7 @@ const exportBakedStructureBundle = async (
   identity: Omit<AssetBuildIdentity, 'productHash'>,
   options: StructureGltfOptions,
 ): Promise<ExportBundle> => {
-  const { camera, look } = snapshotExportData(
-    { camera: options.camera, look: options.look },
-    'structure.options',
-    'Structure options snapshot failed.',
-  );
+  const { camera, look } = structuredClone({ camera: options.camera, look: options.look });
   const { compiled, textures } = buildStructureGltf(product, { includeLods: options.includeLods });
   const docStub = createProjectDocument({
     id: product.id,
@@ -92,12 +87,10 @@ const exportBakedStructureBundle = async (
     revision: product.document.revision,
     createdAt: product.document.createdAt,
   });
-  const snapshot = snapshotExportData(
+  const adapted = adaptProjectForExport(
     { ...docStub, settings: product.document.settings, textures },
-    'structure.document',
-    'Structure document snapshot failed.',
+    { target: 'glb', modelPath },
   );
-  const adapted = adaptProjectForExport(snapshot, { target: 'glb', modelPath });
   const metaFile = createCompactJsonExportFile(
     'manifest',
     `${modelPath}.structure.json`,

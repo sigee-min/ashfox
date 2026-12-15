@@ -4,12 +4,11 @@ import type { ExportAdaptedDocument } from '../adapter';
 import type { AssetBuildIdentity } from '../../project/asset';
 import type { InvariantFinding } from '../../validation/contract';
 import { createExportAdaptationReceipt } from '../adaptations/receipt';
-import { canonicalJsonString } from '../../canonicalJson';
+import { deepFreeze } from '../../immutable';
 import { createCompactJsonExportFile } from '../json';
 import type { ExportBundle, ExportFile, ExportTargetId } from '../contract';
 import { EXPORT_BUNDLE_SCHEMA_VERSION } from '../contract';
 import { sha256ByteDigest, sha256Utf8Summary } from '../../provenance/digest';
-import { snapshotExportData } from './dataSnapshot';
 import type { BaseTextureBinding } from '../adapter/contract';
 import { minecraftTextureBinding, minecraftTexturePath } from '../minecraft/texture';
 import { materialImages, sameMaterialImages } from '../targets/gltf/bindings';
@@ -19,26 +18,6 @@ import { parseGlbContainer } from '../targets/gltf/mesh/glb';
 import { takeOwnedFile, type OwnedExportFile } from '../owned';
 
 const lineagePath = 'ashfox-lineage.json';
-const sealedLineages = new WeakMap<object, ExportBundle['lineage']>();
-const sealedEnvelopes = new WeakMap<object, string>();
-
-const bundleEnvelope = (bundle: ExportBundle): string =>
-  JSON.stringify({
-    schemaVersion: bundle.schemaVersion,
-    projectId: bundle.projectId,
-    revision: bundle.revision,
-    target: bundle.target,
-    rootPath: bundle.rootPath,
-    entrypoints: bundle.entrypoints,
-    files: bundle.files.map((file) => ({
-      kind: file.kind,
-      role: file.role,
-      path: file.path,
-      contentType: file.contentType,
-    })),
-    findings: bundle.findings,
-    adaptations: bundle.adaptations,
-  });
 
 const baseImageDigest = (gltf: GltfDocument, binChunk: Uint8Array, index: number) => {
   const image = gltf.images?.[index];
@@ -331,7 +310,7 @@ export const createExportBundle = (
   );
   const lineageFile = createCompactJsonExportFile('manifest', lineagePath, lineage);
   const files = Object.freeze([...contentFiles, lineageFile]);
-  const bundle: ExportBundle = Object.freeze({
+  return Object.freeze({
     schemaVersion: EXPORT_BUNDLE_SCHEMA_VERSION,
     projectId: document.id,
     revision: document.revision,
@@ -340,134 +319,7 @@ export const createExportBundle = (
     entrypoints: Object.freeze([...content.entrypoints]),
     files,
     lineage,
-    findings: snapshotExportData(findings, 'export.findings', 'Export findings snapshot failed.'),
-    adaptations: snapshotExportData(
-      createExportAdaptationReceipt(document, animationCapabilities),
-      'export.adaptations',
-      'Export adaptation snapshot failed.',
-    ),
+    findings: deepFreeze(structuredClone(findings)),
+    adaptations: deepFreeze(createExportAdaptationReceipt(document, animationCapabilities)),
   });
-  sealedLineages.set(bundle, lineage);
-  sealedEnvelopes.set(bundle, bundleEnvelope(bundle));
-  return bundle;
 };
-
-const hasValidBundleHeader = (bundle: ExportBundle): boolean => {
-  if (
-    bundle.schemaVersion !== EXPORT_BUNDLE_SCHEMA_VERSION ||
-    sealedLineages.get(bundle) !== bundle.lineage ||
-    sealedEnvelopes.get(bundle) !== bundleEnvelope(bundle)
-  ) {
-    return false;
-  }
-  const lineage = bundle.lineage;
-  return (
-    lineage.target.id === bundle.target.id &&
-    lineage.target.version === bundle.target.version &&
-    lineage.projectId === bundle.projectId &&
-    lineage.revision === bundle.revision &&
-    lineage.rootPath === bundle.rootPath &&
-    JSON.stringify(lineage.entrypoints) === JSON.stringify(bundle.entrypoints)
-  );
-};
-
-const hasValidLineageManifest = (bundle: ExportBundle): boolean => {
-  const manifests = bundle.files.filter((file) => file.path === lineagePath);
-  return (
-    manifests.length === 1 &&
-    manifests[0]?.kind === 'json' &&
-    manifests[0].text === canonicalJsonString(bundle.lineage)
-  );
-};
-
-const contentFileMatchesLineage = (
-  file: ExportFile,
-  entry: ExportBundle['lineage']['files'][number] | undefined,
-): boolean => {
-  if (
-    entry === undefined ||
-    entry.kind !== file.kind ||
-    entry.role !== file.role ||
-    entry.contentType !== file.contentType
-  ) {
-    return false;
-  }
-  if (file.kind === 'blob-copy') {
-    return (
-      entry.sha256 === file.source.contentHash &&
-      entry.byteLength === (file.source.byteLength ?? null)
-    );
-  }
-  if (file.kind === 'json') {
-    const { sha256, byteLength } = sha256Utf8Summary(file.text);
-    return entry.sha256 === sha256 && entry.byteLength === byteLength;
-  }
-  return entry.sha256 === sha256ByteDigest(file.data) && entry.byteLength === file.data.byteLength;
-};
-
-const hasValidContentFiles = (bundle: ExportBundle): boolean => {
-  const contentFiles = bundle.files.filter((file) => file.path !== lineagePath);
-  if (
-    contentFiles.length !== bundle.lineage.files.length ||
-    new Set(contentFiles.map((file) => file.path)).size !== contentFiles.length
-  ) {
-    return false;
-  }
-  const expected = new Map(bundle.lineage.files.map((entry) => [entry.path, entry]));
-  if (expected.size !== bundle.lineage.files.length) return false;
-  return contentFiles.every((file) => contentFileMatchesLineage(file, expected.get(file.path)));
-};
-
-const hasValidEmbeddedGlbTextures = (bundle: ExportBundle): boolean => {
-  const textures = bundle.lineage.textures;
-  if (
-    new Set(textures.map((entry) => entry.id)).size !== textures.length ||
-    textures.some((entry) => new Set(entry.coverageIds).size !== entry.coverageIds.length)
-  ) {
-    return false;
-  }
-  const embeddedFile = bundle.files.find(isGlbModel);
-  if (embeddedFile === undefined) return bundle.target.id !== 'gltf.2';
-  try {
-    const { digests } = readBaseImages(embeddedFile);
-    return (
-      new Set(textures.map((entry) => entry.embeddedImageIndex)).size === digests.size &&
-      textures.every(
-        (entry) =>
-          entry.embeddedImageIndex !== null &&
-          digests.get(entry.embeddedImageIndex) === entry.embeddedSha256,
-      )
-    );
-  } catch {
-    return false;
-  }
-};
-
-const hasValidExternalTexturePaths = (bundle: ExportBundle): boolean => {
-  if (bundle.target.id === 'gltf.2')
-    return bundle.lineage.textures.every((texture) => texture.path === null);
-  const emitted = new Map(
-    bundle.lineage.files.filter((file) => file.role === 'texture').map((file) => [file.path, file]),
-  );
-  for (const texture of bundle.lineage.textures) {
-    if (texture.path === null) return false;
-    const fileEntry = emitted.get(texture.path);
-    if (
-      fileEntry === undefined ||
-      texture.pngSha256 !== fileEntry.sha256 ||
-      texture.byteLength !== fileEntry.byteLength
-    ) {
-      return false;
-    }
-    emitted.delete(texture.path);
-  }
-  return emitted.size === 0;
-};
-
-/** Verifies the target envelope and every emitted non-manifest byte. */
-export const verifyExportBundleLineage = (bundle: ExportBundle): boolean =>
-  hasValidBundleHeader(bundle) &&
-  hasValidLineageManifest(bundle) &&
-  hasValidContentFiles(bundle) &&
-  hasValidEmbeddedGlbTextures(bundle) &&
-  hasValidExternalTexturePaths(bundle);

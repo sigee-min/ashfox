@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import { adaptProjectForExport } from '../../src/export/adapter';
 import { createTextureCopy } from '../../src/export/minecraft';
-import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
+import { createExportBundle } from '../../src/export/pipeline/bundle';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { createGltfBundle } from '../../src/export/targets/gltf/bundle';
 
@@ -38,9 +38,6 @@ for (const name of ['stone_normal', 'stone_mr']) {
     const pack = exportMinecraftJavaBlock(java, project.build);
     const path = `assets/demo/textures/block/ashfox/${name}.png`;
     assert.equal(pack.lineage.textures[0]!.path, path);
-    assert.ok(verifyExportBundleLineage(pack));
-    binaryFiles(pack)[0]!.data[0] ^= 1;
-    assert.equal(verifyExportBundleLineage(pack), false);
 
     const validation = validateExportTarget(
       adaptProjectForExport(source, { target: 'glb', modelPath: name }),
@@ -63,7 +60,6 @@ for (const name of ['stone_normal', 'stone_mr']) {
     assert.equal(bundle.lineage.textures.length, 1);
     assert.equal(bundle.lineage.textures[0]!.embeddedImageIndex, slots.baseColor.imageIndex);
     assert.equal(bundle.lineage.textures[0]!.embeddedSha256, texture.source.contentHash);
-    assert.ok(verifyExportBundleLineage(bundle));
     if (!maps) continue;
     assert.ok(slots.normal && slots.metallicRoughness);
     const swapped = { ...slots, normal: slots.metallicRoughness, metallicRoughness: slots.normal };
@@ -113,7 +109,6 @@ const publishMixed = () =>
     mixed.animationCapabilities,
   );
 const valid = publishMixed();
-assert.ok(verifyExportBundleLineage(valid));
 assert.equal(valid.lineage.textures.length, 1);
 assert.equal(shared.document.materials!.length, 2);
 const [primary, front] = shared.document.materials!;
@@ -158,7 +153,6 @@ const assemble = (files: Parameters<typeof createExportBundle>[3]['files']) =>
     analyzeProjectAnimationCapabilities(document, document.formatProfile.id),
   );
 const bundle = assemble(copies);
-assert.ok(verifyExportBundleLineage(bundle));
 assert.deepEqual(
   bundle.lineage.textures.map((t) => t.path),
   copies.map((f) => f.path).reverse(),

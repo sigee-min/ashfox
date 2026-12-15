@@ -43,7 +43,6 @@ export { expressionSlotPlacement, isExpressionVariantNode } from './expression';
 export {
   PBR_OCCLUSION_STRENGTH,
   isSealedCanonicalTextureRaster,
-  registerSealedTextureRasterSnapshot,
   sealCanonicalTextureRaster,
   type BlobRef,
   type TextureAsset,

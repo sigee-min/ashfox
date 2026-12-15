@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 import { analyzeProjectAnimationCapabilities } from '../../src/animation/capability/project';
 import type { ExportAdaptedDocument } from '../../src/export/adapter';
-import { createExportBundle, verifyExportBundleLineage } from '../../src/export/pipeline/bundle';
+import { createExportBundle } from '../../src/export/pipeline/bundle';
 import { exportMinecraftJavaBlock } from '../../src/export/targets/javaBlock/pack';
 import { canonicalTextureBytes } from '../../src/export/texture';
 import { type BinaryExportFile, type ExportBundle } from '../../src/export/contract';
@@ -79,7 +79,6 @@ const trackPngCopies = (run: () => ExportBundle) => {
   assert.equal(file.contentType, 'image/png');
   const bundle = assemble(bedrockDoc, [file]);
   assert.ok(binaryFiles(bundle)[0]!.data.byteLength > 0);
-  assert.ok(verifyExportBundleLineage(bundle));
 }
 
 // 2. Java / GeckoLib5 layout uses assets/<namespace>/textures/<path>.<ext>
@@ -148,7 +147,6 @@ const trackPngCopies = (run: () => ExportBundle) => {
   assert.equal(copies.length, 1, 'only the encoder cache-detachment slice is needed');
   assert.equal(published.data === copies[0], true, 'bundle adopts the exact returned array');
   assert.equal(digest(published.data), expected);
-  assert.ok(verifyExportBundleLineage(bundle));
 
   const next = createTextureCopy(document, texture);
   assert.equal('data' in next, false, 'the internal handoff never exposes raw bytes');
@@ -156,8 +154,6 @@ const trackPngCopies = (run: () => ExportBundle) => {
   const independentData = binaryFiles(independent)[0]!.data;
   assert.notEqual(independentData.buffer, published.data.buffer);
   published.data[0] ^= 0xff;
-  assert.equal(verifyExportBundleLineage(bundle), false);
-  assert.ok(verifyExportBundleLineage(independent));
   assert.equal(digest(independentData), expected);
   assert.equal(digest(canonicalTextureBytes(document, texture)), expected);
   assert.throws(() => assemble(document, [next]), /already been transferred/u);
@@ -170,7 +166,6 @@ const trackPngCopies = (run: () => ExportBundle) => {
   assert.notEqual(stored.data.buffer, callerBytes.buffer);
   callerBytes[0] ^= 0xff;
   assert.equal(digest(stored.data), expected);
-  assert.ok(verifyExportBundleLineage(callerBundle));
 
   // A lineage mismatch must fail before an owned file can enter a bundle.
   assert.throws(
@@ -269,7 +264,6 @@ const largeTexture = (base: TextureAsset): TextureAsset => {
     assert.equal(bundle.lineage.textures[index]?.pngSha256, texture.source.contentHash);
     assert.equal(bundle.lineage.textures[index]?.byteLength, texture.source.byteLength);
   }
-  assert.ok(verifyExportBundleLineage(bundle));
 }
 
 // 7. A late path conflict must leave every payload available for a corrected batch.
@@ -316,6 +310,5 @@ for (const conflict of ['model.bin', 'ashfox-lineage.json']) {
     retry.lineage.files.map((file) => file.path),
     ['model.bin', png.path, 'extra.bin'],
   );
-  assert.ok(verifyExportBundleLineage(retry));
   assert.throws(() => assemble(document, [png]), /already been transferred/u);
 }
