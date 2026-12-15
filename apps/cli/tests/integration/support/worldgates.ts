@@ -41,8 +41,10 @@ const structures = (name: Street) => {
         .replace('spruce_slab', boards[i >> 2] + '_slab'),
     ),
   );
-  if (name === 'district')
+  if (name === 'district') {
     files.set('structures/nature/shrub_hedge.ashfox', naturalSource('shrub_hedge'));
+    files.set('structures/trees/english_oak.ashfox', treeSource('english_oak'));
+  }
   for (const id of VILLAGE_TREE_SPECIES)
     files.set('structures/trees/' + id + '.ashfox', treeSource(id));
   return [...files].map(([file, source]) => ({ path: 'assets/' + file, source }));
