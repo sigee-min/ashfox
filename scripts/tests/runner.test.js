@@ -166,7 +166,7 @@ assert.notEqual(failedBuild.status, 0);
 assert.match(failedBuild.stderr, /build failed/);
 assert.doesNotMatch(failedBuild.stdout, /unexpected dispatch/);
 
-// Drive the real pool protocol with measured worker durations, without a 20 s sleep.
+// Drive the real pool protocol with measured worker durations, without waiting for the deadline.
 const { monitor } = require('./pool');
 const { EventEmitter } = require('node:events');
 const checkDuration = (tier, elapsed, budgets) => {
@@ -201,9 +201,9 @@ const checkDuration = (tier, elapsed, budgets) => {
     else process.env.ASHFOX_TEST_TIER = prev;
   }
 };
-assert.equal(checkDuration('standard', 20000), undefined);
-assert.match(checkDuration('standard', 20001), /exceeded 20000 ms/);
+assert.equal(checkDuration('standard', 120000), undefined);
+assert.match(checkDuration('standard', 120001), /exceeded 120000 ms/);
 assert.equal(checkDuration('nightly', 900000), undefined);
 assert.match(checkDuration('nightly', 900001), /exceeded 900000 ms/);
-assert.equal(checkDuration('standard', 20001, { 'example.test.ts': 21000 }), undefined);
+assert.equal(checkDuration('standard', 120001, { 'example.test.ts': 121000 }), undefined);
 assert.match(checkDuration('standard', 101, { 'example.test.ts': 100 }), /exceeded 100 ms/);
