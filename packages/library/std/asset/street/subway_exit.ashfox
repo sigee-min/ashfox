@@ -67,27 +67,27 @@ model subway_exit {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube threshold { origin = (-40u, 0u, -12u); size = (80u, 1u, 24u); surface = skin.threshold; }
-        cube sill { origin = (-40u, 1u, -12u); size = (80u, 4u, 2u); surface = skin.sill; }
-        cube back { origin = (-40u, 1u, 10u); size = (80u, 4u, 2u); surface = skin.back; }
-        cube post { origin = (-38u, 5u, -12u); size = (2u, 38u, 2u); mirror_x = post_right; surface = skin.post; }
-        cube rear { origin = (-38u, 5u, 10u); size = (2u, 38u, 2u); mirror_x = rear_right; surface = skin.rear; }
-        cube lintel { origin = (-40u, 43u, -12u); size = (80u, 3u, 2u); surface = skin.lintel; }
-        cube ridge { origin = (-40u, 43u, 10u); size = (80u, 3u, 2u); surface = skin.ridge; }
-        cube glass { origin = (-40u, 46u, -12u); size = (80u, 1u, 24u); surface = skin.glass; }
-        cube rail { origin = (-36u, 18u, -12u); size = (72u, 2u, 2u); surface = skin.rail; }
-        cube handrail { origin = (-36u, 18u, 10u); size = (72u, 2u, 2u); surface = skin.handrail; }
-        cube sign { origin = (29u, 35u, -10u); size = (9u, 8u, 20u); surface = skin.sign; }
-        cube strip { origin = (38u, 38u, -9u); size = (1u, 2u, 18u); surface = glow.led; }
-        cube tread_0 { origin = (-39u, 1u, -10u); size = (8u, 1u, 20u); surface = skin.tread_0; }
-        cube tread_1 { origin = (-31u, 1u, -10u); size = (8u, 2u, 20u); surface = skin.tread_1; }
-        cube tread_2 { origin = (-23u, 1u, -10u); size = (8u, 3u, 20u); surface = skin.tread_2; }
-        cube tread_3 { origin = (-15u, 1u, -10u); size = (8u, 4u, 20u); surface = skin.tread_3; }
-        cube tread_4 { origin = (-7u, 1u, -10u); size = (8u, 5u, 20u); surface = skin.tread_4; }
-        cube tread_5 { origin = (1u, 1u, -10u); size = (8u, 6u, 20u); surface = skin.tread_5; }
-        cube tread_6 { origin = (9u, 1u, -10u); size = (8u, 7u, 20u); surface = skin.tread_6; }
-        cube tread_7 { origin = (17u, 1u, -10u); size = (8u, 8u, 20u); surface = skin.tread_7; }
-        cube tread_8 { origin = (25u, 1u, -10u); size = (8u, 9u, 20u); surface = skin.tread_8; }
+        cube threshold { at = (-40u, 0u, -12u); size = (80u, 1u, 24u); surface = skin.threshold; }
+        cube sill { at = (-40u, 1u, -12u); size = (80u, 4u, 2u); surface = skin.sill; }
+        cube back { at = (-40u, 1u, 10u); size = (80u, 4u, 2u); surface = skin.back; }
+        cube post { at = (-38u, 5u, -12u); size = (2u, 38u, 2u); mirror_x = post_right; surface = skin.post; }
+        cube rear { at = (-38u, 5u, 10u); size = (2u, 38u, 2u); mirror_x = rear_right; surface = skin.rear; }
+        cube lintel { at = (-40u, 43u, -12u); size = (80u, 3u, 2u); surface = skin.lintel; }
+        cube ridge { at = (-40u, 43u, 10u); size = (80u, 3u, 2u); surface = skin.ridge; }
+        cube glass { at = (-40u, 46u, -12u); size = (80u, 1u, 24u); surface = skin.glass; }
+        cube rail { at = (-36u, 18u, -12u); size = (72u, 2u, 2u); surface = skin.rail; }
+        cube handrail { at = (-36u, 18u, 10u); size = (72u, 2u, 2u); surface = skin.handrail; }
+        cube sign { at = (29u, 35u, -10u); size = (9u, 8u, 20u); surface = skin.sign; }
+        cube strip { at = (38u, 38u, -9u); size = (1u, 2u, 18u); surface = glow.led; }
+        cube tread_0 { at = (-39u, 1u, -10u); size = (8u, 1u, 20u); surface = skin.tread_0; }
+        cube tread_1 { at = (-31u, 1u, -10u); size = (8u, 2u, 20u); surface = skin.tread_1; }
+        cube tread_2 { at = (-23u, 1u, -10u); size = (8u, 3u, 20u); surface = skin.tread_2; }
+        cube tread_3 { at = (-15u, 1u, -10u); size = (8u, 4u, 20u); surface = skin.tread_3; }
+        cube tread_4 { at = (-7u, 1u, -10u); size = (8u, 5u, 20u); surface = skin.tread_4; }
+        cube tread_5 { at = (1u, 1u, -10u); size = (8u, 6u, 20u); surface = skin.tread_5; }
+        cube tread_6 { at = (9u, 1u, -10u); size = (8u, 7u, 20u); surface = skin.tread_6; }
+        cube tread_7 { at = (17u, 1u, -10u); size = (8u, 8u, 20u); surface = skin.tread_7; }
+        cube tread_8 { at = (25u, 1u, -10u); size = (8u, 9u, 20u); surface = skin.tread_8; }
       }
     }
   }

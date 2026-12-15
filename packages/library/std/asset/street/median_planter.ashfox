@@ -39,13 +39,13 @@ model median_planter {
     bind bone root to frame.root;
     geometry {
       bone root {
-        cube plinth { origin = (-19u, 0u, -6u); size = (38u, 2u, 12u); surface = skin.plinth; }
-        cube bed { origin = (-21u, 2u, -7u); size = (42u, 7u, 14u); surface = skin.bed; }
-        cube rim { origin = (-22u, 8u, -8u); size = (44u, 2u, 16u); surface = skin.rim; }
-        cube soil { origin = (-20u, 10u, -6u); size = (40u, 1u, 12u); surface = skin.soil; }
-        cube hedge { origin = (-19u, 11u, -5u); size = (38u, 3u, 10u); surface = skin.hedge; }
-        cube tuft { origin = (-16u, 14u, -4u); size = (8u, 2u, 7u); mirror_x = tuft_right; surface = skin.tuft; }
-        cube bud { origin = (-5u, 14u, -3u); size = (9u, 1u, 7u); surface = skin.bud; }
+        cube plinth { at = (-19u, 0u, -6u); size = (38u, 2u, 12u); surface = skin.plinth; }
+        cube bed { at = (-21u, 2u, -7u); size = (42u, 7u, 14u); surface = skin.bed; }
+        cube rim { at = (-22u, 8u, -8u); size = (44u, 2u, 16u); surface = skin.rim; }
+        cube soil { at = (-20u, 10u, -6u); size = (40u, 1u, 12u); surface = skin.soil; }
+        cube hedge { at = (-19u, 11u, -5u); size = (38u, 3u, 10u); surface = skin.hedge; }
+        cube tuft { at = (-16u, 14u, -4u); size = (8u, 2u, 7u); mirror_x = tuft_right; surface = skin.tuft; }
+        cube bud { at = (-5u, 14u, -3u); size = (9u, 1u, 7u); surface = skin.bud; }
       }
     }
   }
