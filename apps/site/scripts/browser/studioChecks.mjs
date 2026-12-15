@@ -250,7 +250,23 @@ const check2dStages = async ({ w, q, until, check }) => {
   );
 };
 
-const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
+const checkMenuSpace = ({ w, d, q, check }, selector) => {
+  const target = q(selector);
+  target.focus();
+  check(d.activeElement === target, `Cannot focus ${selector}`);
+  const url = w.location.href;
+  const event = new w.KeyboardEvent('keydown', {
+    key: ' ',
+    code: 'Space',
+    bubbles: true,
+    cancelable: true,
+  });
+  target.dispatchEvent(event);
+  check(!event.defaultPrevented, `Studio intercepted Space on ${selector}`);
+  check(w.location.href === url, 'Space on a menu changed the asset');
+};
+
+const checkAudioAndInspectorTabs = async ({ w, d, q, qa, until, check }) => {
   openCard(q, 'glass_chime');
   await until(
     () => !q('[data-stage-audio]').hidden && q('[data-audio-canvas]'),
@@ -258,6 +274,7 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
   );
   const audio = q('[data-studio-audio]');
   const playBtn = q('[data-audio-play]');
+  checkMenuSpace({ w, d, q, check }, '[data-language-menu] summary');
   check(audio.paused && audio.preload === 'none', 'Audio must not autoplay');
   check(playBtn.getAttribute('aria-pressed') === 'false', 'Audio play button must start unpressed');
   q('[data-audio-loop]').click();
@@ -320,6 +337,7 @@ const checkAudioAndInspectorTabs = async ({ w, q, qa, until, check }) => {
 };
 
 export const studioStageHelpers = {
+  checkMenuSpace,
   openCard,
   checkVisiblePrebuiltThumbs,
   checkInitialPrebuiltThumbs,

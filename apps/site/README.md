@@ -17,5 +17,8 @@ compiled output. Asset Studio presents five works per category, with sprite and
 tile cards classified by the compiled sprite profile. Waveforms come from the
 same WAV files that play in the inspector.
 
+In Asset Studio, Space opens or closes the focused language or View menu.
+Outside interactive controls, the preview keeps its playback and fly shortcuts.
+
 Run `npm --workspace @ashfox/site run test:browser` for interaction and responsive
 checks alongside `npm run test:site` for localized pages and public links.
