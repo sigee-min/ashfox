@@ -1,6 +1,6 @@
 import type { AssetProfile } from '../assets/contract';
 import { pickAsset, tagMatcher, type AssetCandidate } from '../assets/tagQuery';
-import type { RecordScope } from '../../project/stdlib/records';
+import { floraKey, type RecordScope } from '../../project/stdlib/records';
 import { isStdAssetPath, virtualLibrarySpecifierFromPath } from '../../project/stdlib/resolve';
 import {
   WORLD_FAUNA_CLIPS,
@@ -70,7 +70,7 @@ const withGrowthImports = (
     const mod = path && scope.module(path);
     if (!mod || mod.kind !== 'module') return true;
     return ![...mod.typedDesigns].some(([id, d]) => {
-      if (d.schema === 'flora') return selectors.some((match) => match(id, d.value.tags));
+      if (d.schema === 'flora') return selectors.some((match) => match(path, id, d.value.tags));
       return (d.schema === 'tree_species' || d.schema === 'natural_family') && used.has(id);
     });
   });
@@ -90,11 +90,11 @@ const resolvePlantReferences = (
   if (!unit.floraQueries) return unit;
   return {
     ...unit,
-    floraQueries: unit.floraQueries.map((rule) =>
-      rule.query
-        ? rule
-        : { ...rule, asset: scope.records.get('flora', { file, id: rule.asset }).id },
-    ),
+    floraQueries: unit.floraQueries.map((rule) => {
+      if (rule.query) return rule;
+      const row = scope.records.get('flora', { file, id: rule.asset });
+      return { ...rule, asset: floraKey(row.file, row.id) };
+    }),
   };
 };
 export const classifyWorldAssets = (

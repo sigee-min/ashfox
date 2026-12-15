@@ -1,3 +1,4 @@
+import { createRecordScope } from '../../src/project/stdlib/records';
 import { buildWorldGltfBundle } from '../../src/export/targets/gltf/world/worldGltf';
 import { decodePngBytesRgba } from '../../src';
 import { FLORA_CELL_GUTTER_PX, FLORA_CELL_STRIDE_PX } from '../../src/project/directory/worldFlora';
@@ -314,3 +315,35 @@ files.set(invalidPath, {
   source: files.get(invalidPath)!.source.replace('to_material = lime', 'to_material = missing'),
 });
 assert.throws(() => prepareDirectoryWorld(files, entry, []), /Failed to compile flora sprite/);
+
+const patchFields = (duplicate: boolean) => {
+  const sources = new Map<string, string>();
+  const plant = (name: string, texture: string) =>
+    sources.set(
+      name + '.ashfox',
+      `ashfox 1 module ${name} {
+    export design Fern : flora { tags = [green]; form = cross; texture = ${texture}; }
+  }`,
+    );
+  plant('plants', 'fern');
+  if (duplicate) plant('other', 'short_grass');
+  sources.set(
+    'patch.ashfox',
+    `ashfox 1 module patch {
+    import "./plants.ashfox" as plants;
+    ${duplicate ? 'import "./other.ashfox" as other;' : ''}
+    export design Garden : flora_patch {
+      habitats = [yard]; density = 1;
+      species = [{ plant = plants.Fern; weight = 2; }${duplicate ? ', { plant = other.Fern; weight = 1; }' : ''}];
+    }
+  }`,
+  );
+  const scope = createRecordScope(sources.keys(), (file) => sources.get(file));
+  const { flora } = product.compileWorldFloraFields(undefined, product.resolvePlants(scope));
+  return flora.habitats.yard![0]!.species.map(({ cell, weight }) => [flora.cells[cell], weight]);
+};
+assert.deepEqual(patchFields(false), [['fern', 2]]);
+assert.deepEqual(patchFields(true), [
+  ['fern', 2],
+  ['short_grass', 1],
+]);

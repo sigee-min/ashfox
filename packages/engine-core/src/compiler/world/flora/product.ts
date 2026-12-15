@@ -2,7 +2,7 @@ import type { SpriteProduct } from '../../sprite/contract';
 import { assertFloraCanvas, type FloraCellId } from '../../../project/directory/worldFlora';
 import type { WorldFloraProduct } from './contract';
 
-import type { RecordScope, RecordEntry } from '../../../project/stdlib/records';
+import { floraKey, type RecordScope, type RecordEntry } from '../../../project/stdlib/records';
 import type { FloraQuery } from '../../../project/world/contract';
 import type { BiomeFloraProfile } from './contract';
 import { orderedRecords } from '../weather';
@@ -11,34 +11,37 @@ import { FLORA_CELL_IDS, assertFloraCapacity } from '../../../project/directory/
 
 export const resolvePlants = (scope: RecordScope) => ({
   plants: scope.records.all('flora'),
-  patches: orderedRecords(scope, scope.records.all('flora_patch'), '').map((row) => row.value),
+  patches: orderedRecords(scope, scope.records.all('flora_patch'), '').map(({ file, value }) => ({
+    ...value,
+    species: value.species.map(({ plant, weight }) => ({
+      plant: scope.records.get('flora', { file, id: plant }),
+      weight,
+    })),
+  })),
 });
 type Plants = ReturnType<typeof resolvePlants>;
-type Plant = RecordEntry<'flora'>['value'];
-type Share = { plant: string; weight: number };
+type Plant = RecordEntry<'flora'>;
+type Share = { plant: Plant; weight: number };
 export const plantSelector = (q: FloraQuery) => {
   const matches = q.query && tagMatcher(q.query);
-  return (id: string, tags: readonly string[]) => (matches ? matches(tags) : q.asset === id);
+  return (file: string, id: string, tags: readonly string[]) =>
+    matches ? matches(tags) : q.asset === floraKey(file, id);
 };
 const select = (plants: Plants['plants'], q: FloraQuery) => {
   const matches = plantSelector(q);
   const species = plants
-    .filter((p) => matches(p.id, p.value.tags))
-    .map((p) => ({ plant: p.id, weight: 1 }));
+    .filter((p) => matches(p.file, p.id, p.value.tags))
+    .map((p) => ({ plant: p, weight: 1 }));
   if (!species.length || q.density > 1) throw new Error('Invalid flora selection for ' + q.habitat);
   return { habitats: [q.habitat], density: q.density, species };
 };
-const resolveCells = (
-  selected: readonly Share[],
-  pool: Map<string, Plant>,
-  sprites?: ReadonlyMap<string, SpriteProduct>,
-) => {
+const resolveCells = (selected: readonly Share[], sprites?: ReadonlyMap<string, SpriteProduct>) => {
   const ids = new Set<string>();
-  for (const { plant } of selected) {
-    const value = pool.get(plant);
-    if (!value) throw new Error('Missing flora design ' + plant);
+  for (const {
+    plant: { value, id },
+  } of selected) {
     if (value.height && (value.height[0] <= 0 || value.height[1] < value.height[0]))
-      throw new Error('Invalid flora height ' + plant);
+      throw new Error('Invalid flora height ' + id);
     ids.add(value.texture.split('.').pop()!);
     if (value.upper) ids.add(value.upper);
   }
@@ -58,17 +61,15 @@ export const compileWorldFloraFields = (
 ): WorldFloraProduct => {
   for (const [id, { raster }] of floraSprites ?? [])
     assertFloraCanvas(id, raster.width, raster.height);
-  const pool = new Map(plants.map((row) => [row.id, row.value]));
   const rules = queries.length ? queries.map((q) => select(plants, q)) : patches;
   const cells = resolveCells(
     rules.flatMap((r) => r.species),
-    pool,
     floraSprites,
   );
   const habitats: Record<string, BiomeFloraProfile[]> = Object.create(null);
   for (const rule of rules) {
     const species = rule.species.map(({ plant, weight }) => {
-      const value = pool.get(plant)!;
+      const { value } = plant;
       return {
         ...value,
         weight,
