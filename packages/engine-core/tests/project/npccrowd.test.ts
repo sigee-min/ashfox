@@ -210,6 +210,8 @@ const testFlockBindings = async () => {
   const doc = JSON.parse(buildWorldManifestJson(world, [], false, []));
   readWorldManifest(doc);
   const life = doc.worldState.life as NonNullable<typeof world.worldState.life>;
+  assert.doesNotMatch(JSON.stringify(world.settlements), /"flock":/);
+  assert.doesNotMatch(JSON.stringify(doc.settlements), /"flock":/);
   assert.deepEqual(life.flocks, world.worldState.life!.flocks);
   assert.deepEqual(
     life.flocks.map((f) => [f.settlement, f.model]),

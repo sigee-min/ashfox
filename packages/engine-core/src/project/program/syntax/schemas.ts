@@ -180,7 +180,15 @@ type RoadSection = {
 };
 export type SettlementTheme = Omit<
   Fields<typeof themeSchemas.settlement_theme.fields>,
-  'scale' | 'kit_set' | 'windows' | 'road' | 'avenue' | 'population' | 'animals' | 'vehicles'
+  | 'scale'
+  | 'kit_set'
+  | 'windows'
+  | 'road'
+  | 'avenue'
+  | 'population'
+  | 'animals'
+  | 'vehicles'
+  | 'flock'
 > & {
   readonly vehicles: readonly Fields<typeof themeSchemas.vehicle.fields>[];
   readonly animals: readonly Fields<typeof themeSchemas.animal.fields>[];

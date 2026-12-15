@@ -1,7 +1,12 @@
 import { round2 } from '@ashfox/internal-contracts';
 import { createLazyValue } from '../../../lazy';
 import type { ResolvedWorldAmbient } from '../ambientDesign';
-import type { WorldCompiledSettlement, WorldCompiledPoi, WorldScatterInstance } from '../contract';
+import type {
+  SettlementTheme,
+  WorldCompiledSettlement,
+  WorldCompiledPoi,
+  WorldScatterInstance,
+} from '../contract';
 import type { WorldLightEnclosure, WorldLivingState } from '../contractWorldEnv';
 import { collectAmbientEmitters, pickWorldAmbientPresets, type LitBuilding } from './ambient';
 import { DAYLIGHT, planAnimals } from './fauna';
@@ -20,8 +25,8 @@ const FLOCK_CLEARANCE_M = 6;
 const birdsOver = (
   s: WorldCompiledSettlement,
   buildings: readonly RoofedBuilding[],
+  model: string | undefined,
 ): readonly WorldBirdFlock[] => {
-  const model = s.theme?.flock;
   if (model === undefined) return [];
   const tallest = buildings.reduce<RoofedBuilding | null>(
     (a, b) => (a && a.roofY >= b.roofY ? a : b),
@@ -54,6 +59,7 @@ export const compileWorldLife = (
   scatters: readonly WorldScatterInstance[],
   sunlitRooms: readonly WorldLightEnclosure[] = [],
   weatherPresets: WorldLivingState['weatherPresets'] = [],
+  flockModels?: ReadonlyMap<SettlementTheme, string>,
 ): WorldLifeState | undefined => {
   const parts = walkCtx.settlements.map((s) => {
     const buildings = buildingsBySettlement.get(s.name) ?? [];
@@ -62,7 +68,7 @@ export const compileWorldLife = (
     return {
       residents: planResidents(s, getWalk, walkCtx.fixtures),
       animals,
-      flocks: birdsOver(s, buildings),
+      flocks: birdsOver(s, buildings, s.theme && flockModels?.get(s.theme)),
       vehicles: planVehicles(s),
     };
   });

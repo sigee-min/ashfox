@@ -67,6 +67,7 @@ export const compileWorldLivingState = (
     scatters,
     {
       presentClimates,
+      flockModels: civilProfiles.themes.flockModels,
       rivers: hydro.rivers,
       waterfalls: feat.waterfalls,
       shoreMasks: hydro,
