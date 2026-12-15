@@ -26,6 +26,8 @@ CLI를 통합 에셋 컴파일러·렌더러로 사용하세요. `.ashfox` 원�
 
 `--name`이나 JSON으로 지정하는 엔트리 경로에는 `.`을 포함할 수 있습니다. 예를 들어 `models/./main.ashfox`와 `models/main.ashfox`는 같은 엔트리를 가리킵니다. JSON의 `files` 키가 이 엔트리를 가리키면 중복 오류가 발생합니다.
 
+각 명령에 파이프로 전달하는 소스와 `--input-json` 데이터는 UTF-8이어야 합니다. 잘못된 바이트가 있으면 `check`와 `render`는 `observe.arguments` 오류와 함께 종료 코드 2를 반환합니다.
+
 입력 경로(`check ""`, `render ""`)나 출력 경로(`--output ""`)에 빈 문자열을 명시하면 stdin을 읽거나 렌더링하기 전에 `observe.arguments` 오류로 거부합니다. 공백을 포함한 경로는 그대로 유지합니다. 입력을 생략하면 파이프로 전달한 stdin을 읽고, `--output`을 생략하면 리다이렉션 또는 파이프된 stdout에 미디어 바이트를 씁니다. stdin 소스에서 `--name ""`는 기본 이름 `main.ashfox`를 유지합니다.
 
 모델 렌더링은 반복 가능한 `--equip <slot>=<path-or-id>` 바인딩과 `--input-json`의 `equipment` 맵을 지원합니다. `__proto__`를 포함한 슬롯 키는 파일 해석과 소켓 검증까지 보존되며, 선언되지 않은 소켓에 접근할 수 있게 하지는 않습니다. CLI 플래그에서 또는 JSON과 CLI 입력 사이에서 같은 슬롯을 반복하면 거부합니다. 장비 파일이 없거나 소켓을 알 수 없으면 오류를 보고합니다.
