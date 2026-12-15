@@ -56,9 +56,11 @@ const treeForm = (id: TreeSpeciesId, name: string, i: number) => {
   const trunk = 'stem_' + i;
   const ops = [];
   if (name === 'tall_spire') {
-    for (let y = 3; y <= top; y += 3) {
-      const radius = y < 10 ? 3 : y < 19 ? 2 : 1;
-      ops.push(box(center - radius, y, center - radius, center + radius, y, center + radius));
+    for (let y = 3; y < top; y += 4) {
+      const radius = y < 10 ? 4 : y < 19 ? 3 : 2;
+      ops.push(
+        `canopy { center = (${center}b, ${y}b, ${center}b); radii = (${radius}, 2, ${radius}); block = leaf; }`,
+      );
     }
   } else if (id === 'alpine_snag' && i > 0) {
     const y = i === 1 ? 5 : 8;
