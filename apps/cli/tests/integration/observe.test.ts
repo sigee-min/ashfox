@@ -54,12 +54,13 @@ const success = (reply: ReturnType<typeof run>) => {
   return reply.stdout;
 };
 
-const checkDependencyPaths = async (): Promise<void> => {
+const checkDependencyPaths = async (checked: Buffer): Promise<void> => {
   const canonical = 'module/shared.ashfox';
   const aliases = ['./module/shared.ashfox', 'module/./shared.ashfox'];
   for (const verb of ['check', 'render']) {
     const payload = (key: string) => JSON.stringify({ ...input, files: { [key]: shared } });
-    const expected = success(run([verb, '--input-json'], payload(canonical)));
+    const expected =
+      verb === 'check' ? checked : success(run([verb, '--input-json'], payload(canonical)));
     for (const alias of aliases) {
       const bytes =
         verb === 'check'
@@ -302,9 +303,8 @@ async function checkInputs() {
   await checkNewlineParity();
   await testEmptyPaths();
   await testGifPreviewPreflight();
-  const checkedSprite = JSON.parse(
-    String(success(run(['check', '--input-json'], JSON.stringify(input)))),
-  ).result;
+  const checked = success(run(['check', '--input-json'], JSON.stringify(input)));
+  const checkedSprite = JSON.parse(String(checked)).result;
   for (const newline of ['\r\n', '\r']) {
     const files = { 'module/shared.ashfox': shared.replaceAll('\n', newline) };
     const graph = JSON.stringify({ ...input, files });
@@ -318,7 +318,7 @@ async function checkInputs() {
   assert.equal(checkedSprite.evidence.length, 16384);
   assert.equal(checkedSprite.audit.passed, true);
   assert.deepEqual(checkedSprite.declarations.outputs, [{ format: 'png' }]);
-  await checkDependencyPaths();
+  await checkDependencyPaths(checked);
   const dottedEntry = { ...input, name: 'sprites/./apple.ashfox' };
   const dottedReply = await checkOutput(['--input-json'], JSON.stringify(dottedEntry));
   assert.deepEqual(JSON.parse(String(dottedReply)).result, checkedSprite);
@@ -400,15 +400,12 @@ model isolated_block {
     String(success(run(['check', '--stdin', '--name', 'isolated_block.ashfox'], isolatedBlockSrc))),
   ).result;
   assert.equal(isolatedMarkerCheck.kind, 'model');
-  const mainCheck = success(run(['check', '--stdin', '--name', 'main.ashfox'], isolatedBlockSrc));
-  for (const name of ['', './main.ashfox']) {
+  const mainCheck = success(run(['check', '--stdin'], isolatedBlockSrc));
+  for (const name of ['main.ashfox', '', './main.ashfox']) {
     assert.deepEqual(await checkOutput(['--stdin', '--name', name], isolatedBlockSrc), mainCheck);
   }
 
-  assert.deepEqual(
-    success(run(['check'], isolatedBlockSrc)),
-    success(run(['check', '--stdin'], isolatedBlockSrc)),
-  );
+  assert.deepEqual(success(run(['check'], isolatedBlockSrc)), mainCheck);
   const spacedInput = path.join(temp, ' directory with spaces ', 'source.ashfox');
   fs.mkdirSync(path.dirname(spacedInput));
   fs.writeFileSync(spacedInput, isolatedBlockSrc);
