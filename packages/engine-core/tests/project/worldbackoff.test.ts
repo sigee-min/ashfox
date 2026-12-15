@@ -2,11 +2,10 @@ import { registerTest } from '../support/pending';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createChunkRetryBackoff } from '../../../render-core/src/chunkBackoff';
-import type { ChunkStreamEntry } from '../../../render-core/src/chunkGrid';
+import { createChunkGrid, type ChunkStreamEntry } from '../../../render-core/src/chunkGrid';
 import { disposeGlbTree } from '../../../render-core/src/glbLoad';
 import { loadWorldFromManifestUrl } from '../../../render-core/src/worldLoader';
 import { createProgressTracker } from '../../../render-core/src/worldProgress';
-import { attachDynamicChunkStreamer } from '../../../render-core/src/worldStreamer';
 import { WORLD_WIRE_FIXTURE } from './worldwirefix';
 
 interface ChunkStreamerHandle {
@@ -222,7 +221,7 @@ const testInterleavedProgress = (totalCount: number): void => {
   }
 };
 
-const testStationaryStreamer = async (distantCount: number): Promise<void> => {
+const testStationaryGrid = (distantCount: number): void => {
   let inspections = 0;
   const makeEntry = (cx: number, cz: number): ChunkStreamEntry =>
     new Proxy<ChunkStreamEntry>(
@@ -249,33 +248,24 @@ const testStationaryStreamer = async (distantCount: number): Promise<void> => {
   for (let i = 0; i < distantCount; i += 1) {
     entries.push(makeEntry(1000 + i, i % 2 === 0 ? 1 : 1000 + i));
   }
-  const root = new THREE.Group();
+  const candidates = createChunkGrid(entries);
   const activeKeys = new Set<string>();
-  attachDynamicChunkStreamer(entries, {
-    root,
-    viewRadius: 5,
-    activeKeys,
-    loadGlb: async () => ({ scene: new THREE.Group() }),
-    commitPart: ({ scene }) => root.add(scene),
-    refreshHorizon: () => {},
-  });
-  const streamer = root.userData.__ashfoxChunkStreamer as ChunkStreamerHandle;
-  const camera = new THREE.Vector3(15, 0, 15);
-  streamer.requestInRadius(camera);
-  await flushMicrotasks();
+  for (const entry of candidates(15, 15, 25)) {
+    activeKeys.add(entry.key);
+    entry.state = 'loaded';
+  }
   assert.deepEqual(
     [...activeKeys].sort(),
     ['0_1', '1_1', '2_1'],
     'include tangencies on both radius edges and exclude the diagonal corner',
   );
   inspections = 0;
-  for (let frame = 0; frame < 20; frame += 1) streamer.requestInRadius(camera);
+  for (let frame = 0; frame < 20; frame += 1) assert.deepEqual([...candidates(15, 15, 25)], []);
   assert.equal(
     inspections,
     20 * (4 + 4), // Four state reads and four bounds reads for the unloaded corner.
     `only local candidates inspected with ${distantCount} distant entries`,
   );
-  disposeGlbTree(root);
 };
 
 const run = async (): Promise<void> => {
@@ -283,8 +273,8 @@ const run = async (): Promise<void> => {
   await testWorldLoaderBackoff();
   testInterleavedProgress(4);
   testInterleavedProgress(4096);
-  await testStationaryStreamer(0);
-  await testStationaryStreamer(1024);
+  testStationaryGrid(0);
+  testStationaryGrid(1024);
   console.log('worldLoader chunk backoff tests passed');
 };
 

@@ -13,15 +13,18 @@ import {
   bindHorizonTiles,
   bindWorldRootPom,
   createWorldLighting,
+  chunkPriority,
+  createChunkScheduler,
   deduplicateWorldMaterials,
   getWorldLighting,
   initPartTextures,
   resolveRelUrl,
 } from '../../../packages/library/sdk/three/adapters/v185';
-import { loadWorldHeightBins, runWithConcurrency } from './worldBins';
-import { chunkDistSqXZ, type ChunkStreamEntry } from './chunkGrid';
+import { loadWorldHeightBins } from './worldBins';
+import { chunkDistSqXZ, createChunkGrid, type ChunkStreamEntry } from './chunkGrid';
 import { createProgressTracker } from './worldProgress';
-import { attachDynamicChunkStreamer } from './worldStreamer';
+import { createChunkRetryBackoff } from './chunkBackoff';
+import { disposeGlbTree } from './glbLoad';
 import {
   placeSettlementStructures,
   type SettlementLoadOptions,
@@ -30,10 +33,6 @@ import {
 
 const WORLD_DETAIL_LAYER = 1;
 const WORLD_VIEW_RADIUS_M = 152;
-const MAX_CONCURRENT_DECODES = 4;
-const FRAME_COMMIT_BUDGET_MS = 2.5;
-const MAX_CHUNKS_PER_FRAME = 2;
-
 /** Render-core view of a manifest validated by the canonical `readWorldManifest` wire schema. */
 interface WorldManifestDoc extends WorldManifestWire {
   readonly chunks: readonly Pick<AshfoxWorldChunkMeta, 'cx' | 'cz' | 'boxColliders'>[];
@@ -68,14 +67,6 @@ interface LoadedWorldBundle {
 type InitialManifestParts = Pick<LoadedWorldBundle, 'heightBins'> & {
   readonly structures: THREE.Group;
 };
-
-interface CameraBasis2D {
-  readonly x: number;
-  readonly z: number;
-  readonly fwdX: number;
-  readonly fwdZ: number;
-  readonly hasFwd: boolean;
-}
 
 const buildChunkEntries = (manifest: WorldManifestDoc, manifestUrl: string): ChunkStreamEntry[] => {
   const { chunkSize } = manifest;
@@ -115,53 +106,27 @@ const collectBaseFiles = (manifest: WorldManifestDoc, manifestUrl: string) => {
   return baseItems;
 };
 
-const readCameraBasis = (
-  camera?: THREE.Camera,
-  focus?: THREE.Vector3,
-  fallbackPos?: readonly [number, number, number],
-): CameraBasis2D => {
-  if (!camera) {
-    return {
-      x: focus?.x ?? fallbackPos?.[0] ?? 0,
-      z: focus?.z ?? fallbackPos?.[2] ?? 0,
-      fwdX: 0,
-      fwdZ: 0,
-      hasFwd: false,
-    };
-  }
-  const camPos = camera.getWorldPosition(new THREE.Vector3());
-  const camFwd = camera.getWorldDirection(new THREE.Vector3());
-  const len = Math.hypot(camFwd.x, camFwd.z);
-  if (len <= 1e-4) return { x: camPos.x, z: camPos.z, fwdX: 0, fwdZ: 0, hasFwd: false };
-  return {
-    x: camPos.x,
-    z: camPos.z,
-    fwdX: camFwd.x / len,
-    fwdZ: camFwd.z / len,
-    hasFwd: true,
-  };
-};
-
-const scoreChunkPriority = (entry: ChunkStreamEntry, basis: CameraBasis2D): number => {
-  const dx = (entry.minX + entry.maxX) * 0.5 - basis.x;
-  const dz = (entry.minZ + entry.maxZ) * 0.5 - basis.z;
-  const dist = Math.hypot(dx, dz);
-  const dot = basis.hasFwd && dist > 1e-4 ? (dx * basis.fwdX + dz * basis.fwdZ) / dist : 0;
-  return dist * (dot > 0 ? 1 - 0.35 * dot : 1);
-};
-
 const selectInitialChunks = (
   entries: readonly ChunkStreamEntry[],
-  basis: CameraBasis2D,
+  opts: LoadWorldOptions,
+  spawn: readonly [number, number, number] | undefined,
   viewRadius: number,
-  filterByRadius: boolean,
 ): ChunkStreamEntry[] => {
+  const pos =
+    opts.camera?.getWorldPosition(new THREE.Vector3()) ??
+    opts.focus ??
+    new THREE.Vector3(...(spawn ?? []));
+  const score = chunkPriority(pos, opts.camera);
   const rSq = viewRadius * viewRadius;
-  const filtered = filterByRadius
-    ? entries.filter((entry) => chunkDistSqXZ(entry, basis.x, basis.z) <= rSq)
-    : entries;
+  const filtered =
+    opts.camera || opts.focus
+      ? entries.filter((entry) => chunkDistSqXZ(entry, pos.x, pos.z) <= rSq)
+      : entries;
   return filtered
-    .map((entry) => ({ entry, score: scoreChunkPriority(entry, basis) }))
+    .map((entry) => ({
+      entry,
+      score: score((entry.minX + entry.maxX) * 0.5, (entry.minZ + entry.maxZ) * 0.5),
+    }))
     .sort((a, b) => a.score - b.score || a.entry.cz - b.entry.cz || a.entry.cx - b.entry.cx)
     .map((s) => s.entry);
 };
@@ -195,47 +160,6 @@ const commitSinglePart = (
   initPartTextures(part.scene, opts.renderer, root);
   const ud = root.userData as { __ashfoxLodEpoch?: number };
   ud.__ashfoxLodEpoch = (ud.__ashfoxLodEpoch ?? 0) + 1;
-};
-
-const commitPartsWithBudget = async (
-  parts: readonly {
-    readonly entry: ChunkStreamEntry;
-    readonly scene: THREE.Object3D;
-  }[],
-  root: THREE.Group,
-  floraUniforms: Set<{ value: number }>,
-  opts: LoadWorldOptions,
-  activeKeys: Set<string>,
-): Promise<void> => {
-  if (parts.length === 0) return;
-  const commitItem = (item: {
-    readonly entry: ChunkStreamEntry;
-    readonly scene: THREE.Object3D;
-  }) => {
-    commitSinglePart({ name: item.entry.name, scene: item.scene }, root, floraUniforms, opts);
-    item.entry.state = 'loaded';
-    item.entry.scene = item.scene;
-    activeKeys.add(item.entry.key);
-  };
-  if (typeof requestAnimationFrame !== 'function') {
-    for (const part of parts) commitItem(part);
-    return;
-  }
-  let idx = 0;
-  while (idx < parts.length) {
-    if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const t0 = performance.now();
-    let committed = 0;
-    while (
-      idx < parts.length &&
-      committed < MAX_CHUNKS_PER_FRAME &&
-      (committed === 0 || performance.now() - t0 < FRAME_COMMIT_BUDGET_MS)
-    ) {
-      commitItem(parts[idx++]!);
-      committed += 1;
-    }
-  }
 };
 
 const createBaseWorldRoot = (manifest: WorldManifestDoc): THREE.Group => {
@@ -284,6 +208,62 @@ const loadBasePart =
     return { name, scene };
   };
 
+const createViewerChunks = (
+  root: THREE.Group,
+  opts: LoadWorldOptions,
+  floraUniforms: Set<{ value: number }>,
+  horizonTiles: ReturnType<typeof bindWorldHorizonTiles>,
+) => {
+  const scheduler = createChunkScheduler();
+  const activeKeys = new Set<string>();
+  const backoff = createChunkRetryBackoff<ChunkStreamEntry>({ now: opts.now });
+  const staged = new Set<THREE.Object3D>();
+  const dispose = () => {
+    scheduler.dispose();
+    backoff.dispose();
+    opts.signal?.removeEventListener('abort', dispose);
+    staged.forEach(disposeGlbTree);
+    staged.clear();
+  };
+  opts.signal?.throwIfAborted();
+  opts.signal?.addEventListener('abort', dispose, { once: true });
+
+  const decode = (entry: ChunkStreamEntry, onProgress?: (p: number) => void) => {
+    entry.state = 'loading';
+    return scheduler.decode(entry.key, 0, async () => {
+      const { scene } = await opts.loadGlb(entry.url, {
+        signal: opts.signal,
+        onProgress,
+      });
+      if (scheduler.disposed) disposeGlbTree(scene);
+      else staged.add(scene);
+      return scene;
+    });
+  };
+  const mount = (entry: ChunkStreamEntry, scene: THREE.Object3D) => {
+    staged.delete(scene);
+    commitSinglePart({ name: entry.name, scene }, root, floraUniforms, opts);
+    entry.state = 'loaded';
+    activeKeys.add(entry.key);
+  };
+  // Camera additions mount on decode completion. Only the initial batch waits for frames.
+  const request = async (entry: ChunkStreamEntry, onMounted?: (scene: THREE.Object3D) => void) => {
+    try {
+      const scene = await decode(entry);
+      if (!scene || scheduler.disposed) return;
+      mount(entry, scene);
+      root.userData.__ashfoxWaterMountChunk?.(scene);
+      backoff.recordSuccess(entry);
+      horizonTiles?.refresh(activeKeys);
+      onMounted?.(scene);
+    } catch {
+      if (entry.state === 'loading') entry.state = 'unloaded';
+      if (!scheduler.disposed) backoff.recordFailure(entry);
+    }
+  };
+  return { scheduler, activeKeys, backoff, dispose, decode, mount, request };
+};
+
 const loadWorldManifestParts = async (
   manifest: WorldManifestDoc,
   manifestUrl: string,
@@ -294,12 +274,11 @@ const loadWorldManifestParts = async (
   const viewRadius = opts.viewRadius ?? WORLD_VIEW_RADIUS_M;
   const baseItems = collectBaseFiles(manifest, manifestUrl);
   const chunkEntries = buildChunkEntries(manifest, manifestUrl);
-  const basis = readCameraBasis(opts.camera, opts.focus, manifest.cameraSpawn?.position);
   const initialChunks = selectInitialChunks(
     chunkEntries,
-    basis,
+    opts,
+    manifest.cameraSpawn?.position,
     viewRadius,
-    Boolean(opts.camera || opts.focus),
   );
   const reportPart = createProgressTracker(
     baseItems.length + initialChunks.length,
@@ -307,42 +286,53 @@ const loadWorldManifestParts = async (
   );
   opts.onProgress?.(0.08);
   const baseParts = await Promise.all(baseItems.map(loadBasePart(opts, reportPart)));
-  for (const part of baseParts) commitSinglePart(part, root, floraUniforms, opts);
+  baseParts.forEach((part) => commitSinglePart(part, root, floraUniforms, opts));
   const horizonTiles = bindWorldHorizonTiles(root, manifest);
   if (horizonTiles) root.userData.__ashfoxHorizonTiles = horizonTiles;
   if (baseParts.length > 0) opts.onPartialMount?.(root);
   const placements = (manifest.settlements ?? []).flatMap(
     ({ placements, theme }) => placements?.map((placement) => ({ ...placement, theme })) ?? [],
   );
-  const [heightBins, structures, chunkParts] = await Promise.all([
-    loadWorldHeightBins(manifest, manifestUrl, opts.signal),
-    placeSettlementStructures(placements, opts, root),
-    runWithConcurrency(initialChunks, MAX_CONCURRENT_DECODES, opts.signal, async (entry, i) => ({
-      entry,
-      scene: (
-        await opts.loadGlb(entry.url, {
-          signal: opts.signal,
-          onProgress: (p) => reportPart(baseItems.length + i, p),
-        })
-      ).scene,
-    })),
-  ]);
-  if (root.userData.heightBins === undefined) root.userData.heightBins = heightBins;
-  const activeKeys = new Set<string>();
-  await commitPartsWithBudget(chunkParts, root, floraUniforms, opts, activeKeys);
-  const refreshHorizon = () => horizonTiles?.refresh(activeKeys);
-  refreshHorizon();
-  attachDynamicChunkStreamer(chunkEntries, {
-    root,
+  const chunks = createViewerChunks(root, opts, floraUniforms, horizonTiles);
+  const { scheduler, activeKeys, backoff, dispose, decode, mount, request } = chunks;
+  let parts: InitialManifestParts;
+  try {
+    const [heightBins, structures, scenes] = await Promise.all([
+      loadWorldHeightBins(manifest, manifestUrl, opts.signal),
+      placeSettlementStructures(placements, opts, root),
+      Promise.all(
+        initialChunks.map((entry, i) => decode(entry, (p) => reportPart(baseItems.length + i, p))),
+      ),
+    ]);
+    if (root.userData.heightBins === undefined) root.userData.heightBins = heightBins;
+    opts.signal?.throwIfAborted();
+    await Promise.all(
+      initialChunks.map((entry, i) => scheduler.commit(entry.key, () => mount(entry, scenes[i]!))),
+    );
+    opts.signal?.throwIfAborted();
+    horizonTiles?.refresh(activeKeys);
+    parts = { heightBins, structures };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+
+  const candidates = createChunkGrid(chunkEntries);
+  const rSq = viewRadius * viewRadius;
+  root.userData.__ashfoxChunkStreamer = {
     viewRadius,
     activeKeys,
-    signal: opts.signal,
-    now: opts.now,
-    loadGlb: opts.loadGlb,
-    commitPart: (part) => commitSinglePart(part, root, floraUniforms, opts),
-    refreshHorizon,
-  });
-  return { heightBins, structures };
+    dispose,
+    failureCount: () => backoff.size(),
+    requestInRadius({ x, z }: THREE.Vector3, onMounted?: (scene: THREE.Object3D) => void) {
+      if (scheduler.disposed) return;
+      backoff.evictWhere((entry) => entry.state === 'unloaded' && chunkDistSqXZ(entry, x, z) > rSq);
+      for (const entry of candidates(x, z, rSq)) {
+        if (backoff.canAttempt(entry)) void request(entry, onMounted);
+      }
+    },
+  };
+  return parts;
 };
 
 /** Loads a compiled `.world.json` manifest, base horizon/canopy, radius-filtered chunks, height bins, and instanced structures. */

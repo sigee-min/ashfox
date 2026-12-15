@@ -29,22 +29,3 @@ export const loadWorldHeightBins = async (
   );
   return heightBins;
 };
-
-export const runWithConcurrency = async <T, R>(
-  items: readonly T[],
-  limit: number,
-  signal: AbortSignal | undefined,
-  worker: (item: T, index: number) => Promise<R>,
-): Promise<R[]> => {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const runWorker = async (): Promise<void> => {
-    while (cursor < items.length) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const idx = cursor++;
-      results[idx] = await worker(items[idx]!, idx);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, runWorker));
-  return results;
-};

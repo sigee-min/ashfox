@@ -4,7 +4,7 @@ interface ChunkFailureRecord {
   readonly retryAtMs: number;
 }
 
-export interface ChunkRetryBackoff<Key> {
+interface ChunkRetryBackoff<Key> {
   canAttempt(key: Key, nowMs?: number): boolean;
   recordFailure(key: Key, nowMs?: number): ChunkFailureRecord;
   recordSuccess(key: Key): void;
