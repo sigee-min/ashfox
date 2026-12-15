@@ -87,6 +87,9 @@ encoder uses a fixed quality-5 profile with a deterministic stream serial, and
 PCM input is the source compiler's 48 kHz WAV, downmixed to mono when the event
 declares `"channels": "mono"`.
 
+When a stereo source is too quiet for a loudness measurement, mono conversion
+still limits its peak to the source peak. Silent input stays silent.
+
 The example's format 88.0 comes from the
 [26.2 release notes](https://www.minecraft.net/en-us/article/minecraft-java-edition-26-2).
 The modern metadata fields follow the

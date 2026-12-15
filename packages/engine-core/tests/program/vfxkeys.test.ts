@@ -479,4 +479,20 @@ assert.deepEqual(Object.keys(validUnit.elementBlocks).sort(), ['ring_fx', 'share
 assert.deepEqual(Object.keys(validUnit.emitterBlocks).sort(), ['dust', 'shared']);
 assert.deepEqual(Object.keys(validUnit.recipeBlocks).sort(), ['secondary', 'shared']);
 
+// The loop seam is at clip time 0 and duration, not at each element's local endpoints.
+const loopClip = (window: string, alpha: string) =>
+  compileWith(`duration = 0.6s; fps = 30; loop = loop; ${pal}
+    element h : lib.halo { at = 0.1s..0.5s; alpha = 0 -> 1 -> 0; }
+    element a : lib.arc { at = ${window}; scale = 1 -> 1; alpha = ${alpha}; }`);
+for (const window of ['0.05s..0.4s', '0.2s..0.55s']) {
+  assert.doesNotThrow(() => loopClip(window, '1 -> 0'));
+}
+for (const window of ['0s..0.4s', '0.2s..0.6s']) {
+  assert.throws(
+    () => loopClip(window, '1 -> 1'),
+    (error: unknown) => error instanceof VfxInputError && error.detail.code === 'vfx.audit',
+  );
+}
+assert.doesNotThrow(() => loopClip('0s..0.6s', '1 -> 1'));
+
 console.log('vfx key schema tests ok');

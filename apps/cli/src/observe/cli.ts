@@ -214,7 +214,12 @@ const resolveMemoryInput = async (
   signal: AbortSignal,
 ): Promise<SourceInput> => {
   const bytes = await inputBytes(signal);
-  const source = FATAL_UTF8_DECODER.decode(bytes);
+  let source: string;
+  try {
+    source = FATAL_UTF8_DECODER.decode(bytes);
+  } catch {
+    throw new BuildFailure('observe.arguments', 'Expected valid UTF-8 on stdin', 2);
+  }
   if (parsed.inputJson) {
     let payload: unknown;
     try {

@@ -55,6 +55,8 @@ npx --no-install ashfox render ember_arc.ashfox --view flipbook --output flame-s
 npx --no-install ashfox build ember_arc.ashfox --json
 ```
 
+For `loop = loop`, the audit compares each element’s scale times alpha at the start and end of the clip. An element outside its `at` window contributes zero. A flash entirely inside the clip can therefore fade from full opacity to zero without causing a loop mismatch.
+
 ## Craft, blend, and runtime budgets
 
 1. **Layered readability**: Combine crisp geometric elements (`slash_arc`, `ribbon`, `ring`, `beam`, `dome`) with deterministic `emitter` particle bursts, quantized color palettes (`core` -> `mid` -> `edge` -> `smoke`), and sharp dissolve silhouettes (`voronoi`, `simplex`, `directional_wipe`, `radial_noise`).

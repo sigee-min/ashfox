@@ -57,7 +57,7 @@ const assertCheckError = (
   args: string[],
   code: string,
   message: string,
-  stdin = '{invalid source}',
+  stdin: string | Buffer = '{invalid source}',
 ): void => {
   const reply = run(['check', ...args], stdin);
   const command = args.join(' ');
@@ -243,7 +243,28 @@ const checkNewlineParity = (): void => {
   );
 };
 
+const checkStdinEncoding = (): void => {
+  const message = 'Expected valid UTF-8 on stdin';
+  for (const [flags, bytes] of [
+    [[], [0xff]],
+    [['--stdin'], [0xe2, 0x82]],
+    [['--input-json'], [0x7b, 0xff, 0x7d]],
+  ] as const) {
+    const invalid = Buffer.from(bytes);
+    assertCheckError([...flags, '--json'], 'observe.arguments', message, invalid);
+    const render = run(['render', ...flags], invalid);
+    assert.equal(render.status, 2);
+    assert.equal(render.stdout.length, 0);
+    const { error } = JSON.parse(String(render.stderr));
+    assert.equal(error.code, 'observe.arguments');
+    assert.equal(error.message, message);
+  }
+  const valid = JSON.stringify({ ...input, source: source + '// 사과 �' });
+  success(run(['check', '--input-json'], valid));
+};
+
 async function main() {
+  checkStdinEncoding();
   checkNewlineParity();
   await testEmptyPaths();
   testGifPreviewPreflight();

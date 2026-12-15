@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  compileSoundSource,
   decodeCanonicalPcm16Samples,
   decodeCanonicalPcm16Wav,
   downmixWavToMono,
@@ -7,6 +8,7 @@ import {
   inspectWav,
 } from '../../src';
 import { measureLufs } from '../../src/loudness';
+import { envelope, fixture, native } from './fixture';
 import { random } from '../../src/random';
 
 // Java pack mono downmix keeps the stereo master's loudness under its peak, for
@@ -67,6 +69,38 @@ for (const residual of [0, 1]) {
 const silence = downmixWavToMono(encodeWav(new Float64Array(RATE * 2), RATE, 2));
 assert.equal(decode(silence).channels, 1);
 assert.equal(peakOf(decode(silence).pcm), 0);
+
+// Below the absolute gate a centered tone still needs the source peak ceiling.
+for (const gain of [0.0005, 0.0008]) {
+  const base = fixture();
+  const source = native({
+    ...base,
+    channels: 2,
+    voices: [{ ...base.voices[0]!, gain: envelope(gain) }],
+  });
+  const wav = compileSoundSource(source, 'test.ashfox')[0]!.wav;
+  const stereo = decode(wav);
+  assert.equal(measureLufs(stereo.pcm, 2, RATE), -Infinity);
+  const mono = decode(downmixWavToMono(wav));
+  assert.equal(mono.channels, 1);
+  assert.ok(peakOf(mono.pcm) > 0);
+  assert.ok(peakOf(mono.pcm) <= peakOf(stereo.pcm));
+}
+
+// A quiet signal on one side stays at the unboosted equal-power mix.
+const leftOnly = new Float64Array(RATE * 2);
+for (let i = 0; i < RATE; i += 1) leftOnly[i * 2] = (7 * Math.sin((i * Math.PI) / 24)) / 32767;
+const leftWav = encodeWav(leftOnly, RATE, 2);
+const leftPcm = decode(leftWav).pcm;
+assert.equal(measureLufs(leftPcm, 2, RATE), -Infinity);
+assert.deepEqual(
+  downmixWavToMono(leftWav),
+  encodeWav(
+    Float64Array.from({ length: RATE }, (_, i) => leftPcm[i * 2]! * Math.SQRT1_2),
+    RATE,
+    1,
+  ),
+);
 
 // Short signals are measurable below the absolute gate. An eight-LSB tone
 // previously passed the floating-point solve but the encoded PCM missed by 1.1 LU.

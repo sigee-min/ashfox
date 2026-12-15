@@ -41,6 +41,8 @@ When piping memory sources with relative imports, send `--input-json` with `{ "n
 
 The entry name in `--name` or JSON may include `.` segments. For example, `models/./main.ashfox` and `models/main.ashfox` identify the same entry. A JSON `files` key that names this entry is rejected as a duplicate.
 
+Pipe source text and `--input-json` data as UTF-8. If stdin contains invalid UTF-8, `check` and `render` report `observe.arguments` and exit with status 2.
+
 An explicitly empty input path (`check ""` or `render ""`) or output path (`--output ""`) is rejected with `observe.arguments` before reading stdin or rendering. Paths containing spaces are preserved. Omitting the input still reads piped stdin, and omitting `--output` still writes media bytes to redirected or piped stdout. For stdin sources, `--name ""` retains the default `main.ashfox` name.
 
 Model renders accept repeated `--equip <slot>=<path-or-id>` bindings and an `equipment` map in `--input-json`. Slot keys, including `__proto__`, are preserved through file resolution and socket validation; they do not grant access to undeclared sockets. Repeating a slot in CLI flags or across JSON and CLI input is rejected. Missing equipment files and unknown sockets report errors.

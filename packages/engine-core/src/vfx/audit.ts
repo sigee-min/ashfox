@@ -117,20 +117,17 @@ const evaluateCleanEnvelope = (compiled: CompiledVfx): VfxAuditMetric => {
       detail: ok ? 'once clip cleanly decays to 0 at end' : 'non-zero element/particle at clip end',
     };
   }
-  const mismatches = compiled.elements.filter((el) => {
-    const startVal = (el.scaleCurve[0]?.value ?? 1) * (el.alphaCurve[0]?.value ?? 1);
-    const endVal =
-      (el.scaleCurve[el.scaleCurve.length - 1]?.value ?? 1) *
-      (el.alphaCurve[el.alphaCurve.length - 1]?.value ?? 1);
-    return Math.abs(startVal - endVal) > 0.08;
-  });
-  const ok = mismatches.length === 0;
+  const ok = compiled.elements.every(
+    (el) =>
+      Math.abs(sampleElementEnergy(el, 0) - sampleElementEnergy(el, compiled.durationSeconds)) <=
+      0.08,
+  );
   return {
     id: 'vfx.cleanEnvelope',
     score: ok ? 20 : 8,
     maxScore: 20,
     passed: ok,
-    detail: ok ? 'loop clip boundary C0/C1 continuous' : 'loop start/end mismatch',
+    detail: ok ? 'loop element envelopes match at clip boundaries' : 'loop start/end mismatch',
   };
 };
 
