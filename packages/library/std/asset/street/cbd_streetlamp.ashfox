@@ -4,7 +4,7 @@ model cbd_streetlamp {
   import "std/model/prop/street_finish" as finish;
 
   traits { tags = [cbd_streetlamp, street]; contact = metal; }
-  resource FrameFinish : surface_contract {
+  export resource CbdStreetlampFrame : surface_contract {
     chart shoe { layout = box; coverage = opaque; }
     chart base { layout = box; coverage = opaque; }
     chart mast { layout = box; coverage = opaque; }
@@ -13,7 +13,7 @@ model cbd_streetlamp {
     chart hood { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : FrameFinish {
+  surface frame_skin : CbdStreetlampFrame {
     material = opaque;
     texture atlas {
       density = 1; background = void; background_alpha = 255;
@@ -33,7 +33,7 @@ model cbd_streetlamp {
   }
   component Fixture {
     requires rig frame : urban.UrbanPropRig;
-    requires surface skin : FrameFinish;
+    requires surface skin : CbdStreetlampFrame;
     requires surface glow : urban.UrbanLedSurface;
     bind bone root to frame.root;
     geometry {

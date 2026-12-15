@@ -6,7 +6,7 @@ model modern_bollard {
 
   traits { tags = [modern_bollard, street]; contact = metal; }
 
-  resource LitBollardFrame : surface_contract {
+  export resource LitBollardFrame : surface_contract {
     chart base { layout = box; coverage = opaque; }
     chart shaft { layout = box; coverage = opaque; }
     chart cap { layout = box; coverage = opaque; }

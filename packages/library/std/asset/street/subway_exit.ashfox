@@ -4,7 +4,7 @@ model subway_exit {
   import "std/model/prop/street_finish" as finish;
 
   traits { tags = [subway_exit, street]; contact = metal; }
-  resource FrameFinish : surface_contract {
+  export resource SubwayExitFrame : surface_contract {
     chart threshold { layout = box; coverage = opaque; }
     chart sill { layout = box; coverage = opaque; }
     chart back { layout = box; coverage = opaque; }
@@ -27,7 +27,7 @@ model subway_exit {
     chart tread_8 { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : FrameFinish {
+  surface frame_skin : SubwayExitFrame {
     material = opaque;
     texture atlas {
       density = 1; background = void; background_alpha = 255;
@@ -62,7 +62,7 @@ model subway_exit {
   }
   component Fixture {
     requires rig frame : urban.UrbanPropRig;
-    requires surface skin : FrameFinish;
+    requires surface skin : SubwayExitFrame;
     requires surface glow : urban.UrbanLedSurface;
     bind bone root to frame.root;
     geometry {

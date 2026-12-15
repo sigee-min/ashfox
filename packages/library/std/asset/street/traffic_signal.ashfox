@@ -5,7 +5,7 @@ model traffic_signal {
 
   traits { tags = [traffic_signal, street]; contact = metal; }
 
-  resource SignalFrame : surface_contract {
+  export resource SignalFrame : surface_contract {
     chart footing { layout = box; coverage = opaque; }
     chart pole { layout = box; coverage = opaque; }
     chart arm { layout = box; coverage = opaque; }

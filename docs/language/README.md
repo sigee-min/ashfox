@@ -511,7 +511,7 @@ Fixture request
 
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `role` | `{"kind":"tag"}` | true | — | Role of a planted natural asset. |
+| `role` | `{"kind":"tag"}` | true | — | Planting role or measured furniture slot. |
 | `asset` | `{"kind":"asset"}` | true | — | Fixture reference. |
 | `query` | `{"kind":"record","schema":"asset_query"}` | true | — | Match candidate tags. |
 | `at` | `{"kind":"enum","values":["door","front","side","back","yard","wall","corner","sign","post","eave","seam","boundary","gate","edge","crossing","cable","row","center","junction","verge","ring","pole","stock","grove","hedgerow","shrub","midpoint","parking"]}` | false | — | Placement anchor. |

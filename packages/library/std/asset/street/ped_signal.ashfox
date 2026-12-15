@@ -3,7 +3,7 @@ model ped_signal {
   import "std/model/prop/modern_urban" as urban;
 
   traits { tags = [ped_signal, street]; contact = metal; }
-  resource FrameFinish : surface_contract {
+  export resource PedSignalFrame : surface_contract {
     chart shoe { layout = box; coverage = opaque; }
     chart mast { layout = box; coverage = opaque; }
     chart button { layout = box; coverage = opaque; }
@@ -11,7 +11,7 @@ model ped_signal {
     chart visor { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : FrameFinish {
+  surface frame_skin : PedSignalFrame {
     material = opaque;
     texture atlas {
       density = 1; background = void; background_alpha = 255;
@@ -52,7 +52,7 @@ model ped_signal {
   }
   component Fixture {
     requires rig frame : urban.UrbanPropRig;
-    requires surface skin : FrameFinish;
+    requires surface skin : PedSignalFrame;
     requires surface glow : LensFinish;
     bind bone root to frame.root;
     geometry {

@@ -3,14 +3,14 @@ model median_guardrail {
   import "std/model/prop/modern_urban" as urban;
 
   traits { tags = [median_guardrail, street]; contact = metal; }
-  resource FrameFinish : surface_contract {
+  export resource MedianGuardrailFrame : surface_contract {
     chart post { layout = box; coverage = opaque; }
     chart cap { layout = box; coverage = opaque; }
     chart beam { layout = box; coverage = opaque; }
     chart inset { layout = box; coverage = opaque; }
     material = opaque;
   }
-  surface frame_skin : FrameFinish {
+  surface frame_skin : MedianGuardrailFrame {
     material = opaque;
     texture atlas {
       density = 1; background = void; background_alpha = 255;
@@ -28,7 +28,7 @@ model median_guardrail {
   }
   component Fixture {
     requires rig frame : urban.UrbanPropRig;
-    requires surface skin : FrameFinish;
+    requires surface skin : MedianGuardrailFrame;
     bind bone root to frame.root;
     geometry {
       bone root {

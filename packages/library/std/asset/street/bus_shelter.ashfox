@@ -6,7 +6,7 @@ model bus_shelter {
 
   traits { tags = [bus_shelter, street]; contact = metal; }
 
-  resource ShelterFrame : surface_contract {
+  export resource ShelterFrame : surface_contract {
     chart slab { layout = box; coverage = opaque; }
     chart post { layout = box; coverage = opaque; }
     chart roof { layout = box; coverage = opaque; }

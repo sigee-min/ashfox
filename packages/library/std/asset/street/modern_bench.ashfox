@@ -5,7 +5,7 @@ model modern_bench {
 
   traits { tags = [modern_bench, street]; contact = metal; }
 
-  resource ModernBenchFrame : surface_contract {
+  export resource ModernBenchFrame : surface_contract {
     chart leg { layout = box; coverage = opaque; }
     chart slat { layout = box; coverage = opaque; }
     chart back { layout = box; coverage = opaque; }

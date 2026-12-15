@@ -6,7 +6,7 @@ model modern_streetlight {
 
   traits { tags = [modern_streetlight, street]; contact = metal; }
 
-  resource StreetlightFrame : surface_contract {
+  export resource StreetlightFrame : surface_contract {
     chart footing { layout = box; coverage = opaque; }
     chart pole { layout = box; coverage = opaque; }
     chart arm { layout = box; coverage = opaque; }
