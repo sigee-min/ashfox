@@ -35,9 +35,15 @@ export const downmixWavToMono = (wav: Uint8Array): Uint8Array => {
     peak = Math.max(peak, Math.abs(l), Math.abs(r));
     mono[i] = (l + r) * Math.SQRT1_2;
   }
+  if (peak === 0) return encodeWav(mono, rate, 1);
   const targetLufs = measureLufs(stereo, 2, rate);
-  if (!Number.isFinite(targetLufs)) return encodeWav(mono, rate, 1);
-  const policy = { gainDb: 0, peakDb: 20 * Math.log10(Math.min(1, peak)), targetLufs, limit: true };
+  // Below the loudness gate the source still sets the limiter ceiling.
+  const policy = {
+    gainDb: 0,
+    peakDb: 20 * Math.log10(Math.min(1, peak)),
+    ...(Number.isFinite(targetLufs) ? { targetLufs } : {}),
+    limit: true,
+  };
   const [pcm] = masterVariants([{ work: mono, padded: null }], policy, 1, rate, {
     scope: 'downmix',
     finalize: quantizePcm16,
