@@ -1,3 +1,5 @@
+import { SourceFailureError } from '../../source/failure';
+import { failDecl } from '../../directory/declTokens';
 import { createDeclarationImports, declFailure } from '@ashfox/internal-contracts';
 import { readTypedDesign as readDesign } from './designReader';
 import { freeze } from '../../../immutable';
@@ -158,11 +160,14 @@ const parseImportStmt = (s: BlockParserState, topLevel: boolean): AshfoxImportSt
 const parseAssignStmt = (s: BlockParserState): AshfoxAssignStmt => {
   const path = readDottedPath(s, true, 'Expected a snake_case property key.');
   expectSym(s, '=', 'Expected = in an assignment.');
-  const value = parseExpr(s);
-  const easing = value.kind === 'transition' ? null : parseOptionalEasing(s);
-  const semi = expectSym(s, ';', 'Assignments must end with ;.');
+  const value = parseExpr(s, s.model === 'camera' && path.value === 'preset');
+  const easing = s.model || value.kind === 'transition' ? null : parseOptionalEasing(s);
+  // Camera values are checked before the terminating separator.
+  const semi =
+    s.model === 'camera' ? currentTok(s) : expectSym(s, ';', 'Assignments must end with ;.');
   return freeze({
     kind: 'assign',
+    ...(s.model ? { keySpan: path.span } : {}),
     path: path.value,
     segments: path.segments,
     value,
@@ -174,18 +179,23 @@ const parseAssignStmt = (s: BlockParserState): AshfoxAssignStmt => {
 export const parseNamedBlock = (s: BlockParserState): AshfoxNamedBlock => {
   const kindTok = expectIdent(s, 'Expected block keyword.');
   validateSnakeKey(s, kindTok);
-  const hasName = !checkSym(s, '{') && !checkSym(s, ':');
+  const hasName = !checkSym(s, '{') && (s.model ? s.model === 'preview' : !checkSym(s, ':'));
+  if (s.model && hasName && currentTok(s).kind !== 'identifier')
+    failDecl(s.path, 'Expected preview view name or "{"', currentTok(s).span);
+  const header = currentTok(s).span;
   const name = hasName ? readDottedPath(s, false, 'Expected a block name.').value : null;
-  const typeRef = matchSym(s, ':') ? readDottedPath(s, false, 'Expected a type reference.') : null;
+  const typeRef =
+    !s.model && matchSym(s, ':') ? readDottedPath(s, false, 'Expected a type reference.') : null;
   const block = parseBlock(s, null);
   return freeze({
     kind: 'named-block',
+    ...(s.model ? { keySpan: kindTok.span } : {}),
     blockKind: kindTok.value,
     name,
     typeRef: typeRef?.value ?? null,
     typedDesign: kindTok.value === 'design' && typeRef ? readDesign(s, typeRef, block, name) : null,
     block,
-    span: joinSpan(kindTok.span, block.span),
+    span: joinSpan(s.model === 'preview' ? header : kindTok.span, block.span),
   });
 };
 
@@ -214,7 +224,7 @@ const readBareItem = (s: BlockParserState, kind: string, items: AshfoxBareItem[]
     items.push(freeze({ kind: 'symbol', value: '?', span: sym.span }));
     return;
   }
-  if (kind === 'use' && items.length === 0) {
+  if (!s.model && kind === 'use' && items.length === 0) {
     const path = readDottedPath(s, false, 'Expected component name.');
     items.push(freeze({ kind: 'expr', value: freeze({ kind: 'path', ...path }) }));
     const afterParen = checkSym(s, '(') ? skipBalancedParenPos(s.tokens, s.index) : null;
@@ -232,16 +242,27 @@ const readBareItem = (s: BlockParserState, kind: string, items: AshfoxBareItem[]
   items.push(freeze({ kind: 'expr', value: expr }));
 };
 
+const moreBareItems = (s: BlockParserState, count: number, keys?: Set<string>) => {
+  if (!keys) return !checkSym(s, '{') && !checkSym(s, ';') && !checkSym(s, '}') && !atEnd(s);
+  if (count % 3 === 1 && !checkSym(s, '=')) expectSym(s, '=', 'Expected output assignment.');
+  if (count % 3 !== 0) return true;
+  if (s.truncated || checkSym(s, ';')) return false;
+  const tok = currentTok(s);
+  if (tok.kind !== 'identifier') failDecl(s.path, 'Expected output attribute name');
+  s.truncated = keys.has(tok.value);
+  keys.add(tok.value);
+  return true;
+};
+
 const parseBareStmt = (s: BlockParserState): AshfoxBareStmt => {
   const kindTok = expectIdent(s, 'Expected a statement keyword.');
   validateSnakeKey(s, kindTok);
   const items: AshfoxBareItem[] = [];
-  while (!checkSym(s, '{') && !checkSym(s, ';') && !checkSym(s, '}') && !atEnd(s)) {
-    readBareItem(s, kindTok.value, items);
-  }
+  const keys = s.model ? new Set<string>() : undefined;
+  while (moreBareItems(s, items.length, keys)) readBareItem(s, kindTok.value, items);
   if (kindTok.value === 'check' && checkSym(s, '{'))
     failAt(s, 'design.invalid-check', 'Expected a semicolon after the design check.');
-  const semi = expectSym(s, ';', 'Statements must end with ";".');
+  const semi = s.truncated ? currentTok(s) : expectSym(s, ';', 'Statements must end with ";".');
   return freeze({
     kind: 'bare',
     stmtKind: kindTok.value,
@@ -256,8 +277,34 @@ const kebabSlice = (s: BlockParserState, endPos: number): string => {
   return raw;
 };
 
-const parseStatement = (s: BlockParserState, topLevel: boolean): AshfoxStatement | null => {
+const declarationStatement = (s: BlockParserState) => {
+  const tok = currentTok(s);
+  if (!s.depth)
+    return s.model === 'outputs' && isAssignStart(s) ? parseAssignStmt(s) : parseNamedBlock(s);
+  if (s.model === 'outputs') {
+    if (tok.kind !== 'identifier') failDecl(s.path, 'Expected output format name');
+    return parseBareStmt(s);
+  }
+  if (tok.kind !== 'identifier')
+    failDecl(
+      s.path,
+      s.model === 'preview' ? 'Expected preview field name' : 'Expected camera field',
+      tok.span,
+    );
+  const next = peekTok(s);
+  const nested = next.kind === 'symbol' && next.value === '{';
+  if (s.model === 'preview' && tok.value === 'camera' && nested) {
+    s.model = 'camera';
+    const stmt = parseNamedBlock(s);
+    s.model = 'preview';
+    return stmt;
+  }
+  return parseAssignStmt(s);
+};
+
+export const parseStatement = (s: BlockParserState, topLevel: boolean): AshfoxStatement | null => {
   countStmt(s);
+  if (s.model) return declarationStatement(s);
   const kebabEnd = findKebabAssignmentEnd(s);
   if (kebabEnd !== null) {
     const bad = currentTok(s);
@@ -286,40 +333,66 @@ const parseStatement = (s: BlockParserState, topLevel: boolean): AshfoxStatement
   return null;
 };
 
+const finishDeclarationField = (s: BlockParserState) => {
+  const max = s.maxFields;
+  // A nested camera and a scalar camera field may coexist. Only assignments count toward the schema limit.
+  const keys = new Set<string | null>();
+  return (stmt: AshfoxStatement) => {
+    if (s.model === 'camera') expectSym(s, ';', 'Assignments must end with ;.');
+    if (!max) return s.truncated;
+    const key = stmt.kind === 'assign' ? stmt.path : null;
+    s.truncated ||= keys.has(key) || keys.add(key).size > max + Number(keys.has(null));
+    return s.truncated;
+  };
+};
+
 type ImportScope = ReturnType<typeof createDeclarationImports>;
+const readStatements = (
+  s: BlockParserState,
+  aliases: ImportScope | null,
+  statements: AshfoxStatement[],
+) => {
+  const finishField = s.model && finishDeclarationField(s);
+  let sawNonImport = false;
+  while (!checkSym(s, '}') && !atEnd(s)) {
+    const before = s.index;
+    const stmt = parseStatement(s, aliases !== null);
+    if (s.index === before) takeTok(s);
+    if (!stmt) continue;
+    if (stmt.kind === 'import' && sawNonImport) {
+      failAt(
+        s,
+        'program.import-order',
+        'All import statements must appear at the top of the declaration block.',
+        { kind: 'identifier', value: 'import', span: stmt.span },
+      );
+    }
+    if (stmt.kind === 'import') aliases?.add(stmt.alias);
+    else sawNonImport = true;
+    statements.push(stmt);
+    if (finishField?.(stmt)) break;
+  }
+};
 const parseBlock = (s: BlockParserState, aliases: ImportScope | null): AshfoxBlock => {
   const open = expectSym(s, '{', 'Expected { to begin a block.');
   enterDepth(s, open);
   const statements: AshfoxStatement[] = [];
-  let sawNonImport = false;
   try {
-    while (!checkSym(s, '}') && !atEnd(s)) {
-      const before = s.index;
-      const stmt = parseStatement(s, aliases !== null);
-      if (stmt !== null) {
-        if (stmt.kind === 'import' && sawNonImport) {
-          failAt(
-            s,
-            'program.import-order',
-            'All import statements must appear at the top of the declaration block.',
-            { kind: 'identifier', value: 'import', span: stmt.span },
-          );
-        }
-        if (stmt.kind === 'import') aliases?.add(stmt.alias);
-        else sawNonImport = true;
-        statements.push(stmt);
-      }
-      if (s.index === before) takeTok(s);
-    }
-    const close = expectSym(s, '}', 'Expected } to close a block.');
-    return freeze({
-      kind: 'block',
-      statements: freeze(statements),
-      span: joinSpan(open.span, close.span),
-    });
+    readStatements(s, aliases, statements);
+  } catch (error) {
+    if (s.model !== 'camera' || !(error instanceof SourceFailureError)) throw error;
+    // Let the camera reader check the parsed fields before reporting a later syntax error.
+    s.truncated = error;
   } finally {
     leaveDepth(s);
   }
+  const close = s.truncated ? currentTok(s) : expectSym(s, '}', 'Expected } to close a block.');
+  return freeze({
+    kind: 'block',
+    statements: freeze(statements),
+    span: joinSpan(open.span, close.span),
+    ...(s.truncated instanceof Error ? { error: s.truncated } : {}),
+  });
 };
 
 type FileState = BlockParserState & { readonly imports: ImportScope };

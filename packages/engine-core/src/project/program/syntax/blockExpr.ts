@@ -1,3 +1,4 @@
+import { failDecl } from '../../directory/declTokens';
 import { exactDecimalParts, SHORT_TO_DESIGN_UNIT } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { docsHint, suggestUnit } from '../../source/suggest';
@@ -20,6 +21,7 @@ import {
   leaveDepth,
   matchSym,
   peekTok,
+  readDottedPath,
   takeTok,
   validateSnakeKey,
   type BlockParserState,
@@ -89,8 +91,15 @@ const parseCommaList = <S extends ExpressionState>(
   close: string,
   items: Parsed<S>[] = [],
 ) => {
+  if (s.model === 'preview') return freeze([...items, parseExpr(s)]);
   while (!checkSym(s, close) && !atEnd(s)) {
-    items.push(parseExpr(s));
+    if (s.model === 'outputs' && currentTok(s).kind !== 'identifier')
+      failDecl(s.path, 'Expected output format name');
+    items.push(
+      s.model === 'outputs'
+        ? (freeze({ kind: 'path', ...readDottedPath(s, false) }) as Parsed<S>)
+        : parseExpr(s),
+    );
     if (!matchSym(s, ',')) break;
   }
   return freeze(items);
@@ -103,9 +112,10 @@ const closeItems = (s: ExpressionState, close: string, label: string) => {
   return expectSym(s, close, `Expected ${close} to close a ${label}.`);
 };
 
-const parseIdentOrCall = (s: ExpressionState): Expr => {
+const parseIdentOrCall = (s: ExpressionState, preset = false): Expr => {
   const first = takeTok(s);
-  if (first.value === 'true' || first.value === 'false')
+  const qualified = preset && checkSym(s, '.');
+  if (!qualified && ['true', 'false'].includes(first.value))
     return freeze({
       kind: 'boolean',
       value: first.value === 'true',
@@ -113,13 +123,19 @@ const parseIdentOrCall = (s: ExpressionState): Expr => {
     });
   const segments = [first.value];
   let end = first.span;
-  while (!s.asset && checkSym(s, '.') && peekTok(s).kind === 'identifier') {
+  while (
+    !s.asset &&
+    (!s.model || (qualified && segments.length === 1)) &&
+    checkSym(s, '.') &&
+    peekTok(s).kind === 'identifier'
+  ) {
     takeTok(s);
     const next = takeTok(s);
     segments.push(next.value);
     end = next.span;
   }
-  if (!matchSym(s, '(')) {
+
+  if (s.model || !matchSym(s, '(')) {
     if (s.asset) return freeze({ kind: 'name', value: first.value, span: first.span });
     return freeze({
       kind: 'path',
@@ -143,9 +159,10 @@ const parseSequence = (s: ExpressionState): Expr => {
   const tuple = open.value === '(';
   const close = tuple ? ')' : ']';
   const items: Expr[] = [];
-  if (tuple && (s.asset || !checkSym(s, ')'))) {
+  if (tuple && (s.asset || s.model || !checkSym(s, ')'))) {
     const first = parseExpr(s);
-    if (!matchSym(s, ',')) {
+    if (s.model) expectSym(s, ',', 'Expected the second tuple element.');
+    else if (!matchSym(s, ',')) {
       expectSym(s, ')', 'Expected ) to close a grouped expression.');
       return first;
     }
@@ -213,14 +230,14 @@ const assetMember = (
   return freeze({ kind: 'member', object, member, span });
 };
 
-const parseAtom = (s: ExpressionState): Expr | null => {
+const parseAtom = (s: ExpressionState, preset = false): Expr | null => {
   const tok = currentTok(s);
   if (tok.kind === 'number') return parseNumberExpr(s);
   if (tok.kind === 'string' || tok.kind === 'color') {
     takeTok(s);
     return freeze({ kind: tok.kind, value: tok.value, span: tok.span });
   }
-  if (tok.kind === 'identifier') return parseIdentOrCall(s);
+  if (tok.kind === 'identifier') return parseIdentOrCall(s, preset);
   if (checkSym(s, '(') || checkSym(s, '[')) return parseSequence(s);
   if (!s.asset && checkSym(s, '{')) return parseInlineMap(s);
   return null;
@@ -331,10 +348,46 @@ export const parseOptionalEasing = (s: BlockParserState): AshfoxEasing | null =>
   });
 };
 
-export function parseExpr<S extends ExpressionState>(s: S): Parsed<S>;
-export function parseExpr(s: ExpressionState): Expr {
+// A duplicate key must be diagnosed before its potentially large literal is read.
+const declarationNumber = (tok: ProgramToken, sign?: ProgramToken): AshfoxExpr =>
+  freeze({
+    kind: 'scalar',
+    span: sign ? joinSpan(sign.span, tok.span) : tok.span,
+    get text() {
+      return sign ? '-' + tok.value : tok.value;
+    },
+    get value() {
+      return Number(this.text);
+    },
+  });
+const declarationAtom = (s: BlockParserState, preset: boolean): Expr => {
+  if (s.model === 'outputs' && s.depth === 1) {
+    if (!checkSym(s, '[')) expectSym(s, '[', 'Expected a format list.');
+    return parseSequence(s);
+  }
+  if (s.model === 'preview' && s.depth === 2 && checkSym(s, '(')) return parseSequence(s);
+  const dot = peekTok(s);
+  if (preset && dot.kind === 'symbol' && dot.value === '.' && peekTok(s, 2).kind !== 'identifier')
+    failDecl(s.path, 'Expected camera preset name', peekTok(s, 2).span);
+  return declarationScalar(s, preset);
+};
+const declarationScalar = (s: BlockParserState, preset: boolean): Expr => {
+  const component = s.model === 'preview' && s.depth === 3;
+  const sign = !component && checkSym(s, '-') ? takeTok(s) : undefined;
+  const tok = currentTok(s);
+  if (tok.kind === 'number') return declarationNumber(takeTok(s), sign);
+  if (component && tok.kind === 'symbol')
+    return freeze({ kind: 'string', value: takeTok(s).value, span: tok.span });
+  if (!sign && (tok.kind === 'identifier' || tok.kind === 'string')) return parseAtom(s, preset)!;
+  if (s.model === 'preview') failDecl(s.path, 'Expected a preview scalar', tok.span);
+  failDecl(s.path, sign ? 'Expected number after "-"' : `Unexpected token "${tok.value}"`);
+};
+
+export function parseExpr<S extends ExpressionState>(s: S, preset?: boolean): Parsed<S>;
+export function parseExpr(s: ExpressionState, preset = false): Expr {
   enterDepth(s);
   try {
+    if (s.model) return declarationAtom(s, preset);
     if (s.asset) return parseBinary(s);
     const first = parseRangeExpr(s);
     if (!checkSym(s, '->')) return first;

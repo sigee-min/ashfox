@@ -159,7 +159,12 @@ export const ashfoxScalarExprValue = (
     const val = ashfoxNumberRatio(expr.operand);
     return { ok: true, value: expr.operator === '-' ? -val : val };
   }
-  if (expr.kind === 'string' || expr.kind === 'boolean' || expr.kind === 'path') {
+  if (
+    expr.kind === 'scalar' ||
+    expr.kind === 'string' ||
+    expr.kind === 'boolean' ||
+    expr.kind === 'path'
+  ) {
     return { ok: true, value: expr.value };
   }
   return { ok: false, kind: expr.kind };

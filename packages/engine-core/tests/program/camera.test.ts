@@ -1,7 +1,5 @@
 import { cameraPresets } from '../support/defaults';
 import { lookSpec, cameraSpec, STD_INDEX, INDEX_PATH, INDEX_SOURCE } from '../support/defaults';
-import { parsePreviewTokens } from '../../src/project/program/asset/preview';
-import { lexProgramSource } from '../../src/project/program/syntax/lex';
 import { mock } from 'node:test';
 const sourceLexer: typeof import('../../src/project/source/lexer') = require('../../src/project/source/lexer');
 import {
@@ -438,22 +436,21 @@ const testCameraExposure = async () => {
 globalThis.__ashfoxEngineTestPromises?.push(testCameraExposure());
 
 {
-  const parse = (source: string) =>
-    parsePreviewTokens(lexProgramSource(source).tokens, 1, 'preview.ashfox').preview;
+  const prefix = 'ashfox 1 model sample { ';
+  const parse = (source: string) => parseAssetSource(prefix + source + ' }', 'preview.ashfox');
   for (const block of ['preview { size = (16,16); }', 'preview named { camera { fov = 60; } }']) {
     for (const match of block.matchAll(/[{}=;]/g)) {
       const index = match.index;
       const broken = block.slice(0, index) + '"' + match[0] + '"' + block.slice(index + 1);
-      assert.throws(
-        () => parse(broken),
-        (err: unknown) =>
-          err instanceof SourceFailureError &&
-          err.diagnostics[0]?.location?.span?.start.offset === index,
-        broken,
-      );
+      const { unit, diagnostics } = parse(broken);
+      assert.equal(unit, null);
+      assert.equal(diagnostics[0]?.code, 'asset.invalid-declaration', broken);
+      assert.equal(diagnostics[0].span.start.offset, prefix.length + index, broken);
     }
   }
-  const valid = parse('preview { clip = ";"; camera { fov = 60; } }');
+  const { unit } = parse('preview { clip = ";"; camera { fov = 60; } }');
+  assert.equal(unit?.kind, 'asset');
+  const valid = unit.previews[0]!;
   assert.equal(valid.properties.clip, ';');
   assert.equal(valid.camera?.fov, 60);
 }
@@ -479,12 +476,9 @@ for (const camera of [
 
 {
   for (const bad of ['15', '2049', '16.00000000000000001']) {
-    const text = `preview { size = (${bad},16); }`;
-    assert.throws(
-      () => parsePreviewTokens(lexProgramSource(text).tokens, 1, 'bad.ashfox'),
-      (err: unknown) =>
-        err instanceof SourceFailureError &&
-        err.diagnostics[0]?.location?.span?.start.offset === text.indexOf(bad),
-    );
+    const text = `ashfox 1 model sample { preview { size = (${bad},16); } }`;
+    const { unit, diagnostics } = parseAssetSource(text, 'bad.ashfox');
+    assert.equal(unit, null);
+    assert.equal(diagnostics[0]?.span.start.offset, text.indexOf(bad));
   }
 }

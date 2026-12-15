@@ -1,9 +1,9 @@
 import { MODEL_AUDIT_GATES, type AuditGateId } from '../../../../../library/sdk/language/audit';
 import { createDeclarationImports, diagnosticDetails } from '@ashfox/internal-contracts';
 import { readAssetTraits } from '../syntax/designReader';
-import { parseNamedBlock } from '../syntax/blockParser';
+import { parseNamedBlock, parseStatement } from '../syntax/blockParser';
 import { DEFAULT_TRAITS, type AssetTraits } from '../syntax/schemas';
-import { BlockAbort, type BlockParserState } from '../syntax/blockCursor';
+import { BlockAbort, peekTok, type BlockParserState } from '../syntax/blockCursor';
 import type { SourceSpan } from '../../source/contract';
 import { sourceFailures } from '../../source/failure';
 import { buildAssemblyDecl, createAssemblyState, readAssemblyEntry } from './assembly';
@@ -21,7 +21,6 @@ import { ParserCursor, ParserLimit } from './parserCursor';
 import {
   HOOK_DECL_KINDS,
   ParserAbort,
-  applyUnitDeclarationTokens,
   buildParseResult,
   consumeAssetHeader,
   freezeUnitDecl,
@@ -34,14 +33,18 @@ import {
 } from './parserSupport';
 import { parseRigContract, parseSkeleton, parseSocketContract } from './rig';
 import { parseStyle, parseStamp, parseMask, parseSurface, parseSurfaceContract } from './surface';
-import type { RawDeclaredOutput } from '../../directory/declarations';
+import { lowerOutputsStmt, type RawDeclaredOutput } from '../../directory/declarations';
 import {
   bindLookBlock,
   parseLookTokens,
   type LookBlockSpec,
   type ParsedLookBlock,
 } from '../../directory/lookDecl';
-import type { RawDeclaredPreview } from '../../directory/previewDecl';
+import {
+  lowerPreviewFromBlock,
+  modelPreviewSchema,
+  type RawDeclaredPreview,
+} from '../../directory/previewDecl';
 
 interface UnitDeclarations {
   outputs: RawDeclaredOutput[];
@@ -196,7 +199,7 @@ export class Parser extends ParserCursor {
         return this.abort();
     }
   }
-  private failDeclError(error: unknown): never {
+  private failDeclError(error: unknown, span = this.current().span): never {
     const failures = sourceFailures(error);
     if (failures)
       for (const failure of failures) {
@@ -206,7 +209,7 @@ export class Parser extends ParserCursor {
           severity: 'error',
           message: failure.message,
           path: this.path,
-          span: failure.location?.span ?? this.current().span,
+          span: failure.location?.span ?? span,
         });
       }
     else
@@ -273,22 +276,22 @@ export class Parser extends ParserCursor {
       return true;
     }
     if (this.unitLookBlock(kind, decls)) return true;
-    const isOutputs = this.matchWord('outputs');
-    if (!isOutputs && !this.matchWord('preview')) return false;
-    if (kind !== 'asset') {
-      this.fail('asset.invalid-declaration', 'outputs and preview apply only to models.');
-    }
+    const outputs = this.checkWord('outputs');
+    if (!outputs && !this.checkWord('preview')) return false;
+    const state = this.blockState(new Set());
+    state.model = outputs ? 'outputs' : 'preview';
+    if (!outputs) state.maxFields = Object.keys(modelPreviewSchema.fields).length;
+    const header = peekTok(this);
+    if (kind !== 'asset')
+      this.fail('asset.invalid-declaration', 'outputs and preview apply only to models.', header);
     try {
-      this.index = applyUnitDeclarationTokens(
-        this.tokens,
-        this.index,
-        this.path,
-        isOutputs,
-        decls.outputs,
-        decls.previews,
-      );
+      const stmt = parseStatement(state, false)!;
+      if (stmt.kind === 'named-block' && stmt.blockKind === 'preview')
+        decls.previews.push(lowerPreviewFromBlock(stmt, this.path, true));
+      else decls.outputs.push(...lowerOutputsStmt(stmt, this.path)!);
+      this.index = state.index;
     } catch (error) {
-      this.failDeclError(error);
+      this.failDeclError(error, header.span);
     }
     return true;
   }

@@ -6,9 +6,9 @@ import type { ProgramToken } from '../syntax/lex';
 import type { SourceSpan } from '../../source/contract';
 import { docsHint, snakeDetails } from '../../source/suggest';
 import { choices, rootDiagnostics, compareText, toSnakeCaseTrap } from '@ashfox/internal-contracts';
-import { parseOutputsTokens, type RawDeclaredOutput } from '../../directory/declarations';
+import { type RawDeclaredOutput } from '../../directory/declarations';
 import type { LookBlockSpec } from '../../directory/lookDecl';
-import { parsePreviewTokens } from './preview';
+
 import type { RawDeclaredPreview } from '../../directory/previewDecl';
 import {
   ASHFOX_ASSET_GRAMMAR,
@@ -287,22 +287,6 @@ const readKebabKeyName = (tokens: readonly Token[], index: number): string => {
     end += 2;
   }
   return raw;
-};
-
-export const applyUnitDeclarationTokens = (
-  tokens: readonly Token[],
-  index: number,
-  path: string,
-  isOutputs: boolean,
-  outputs: RawDeclaredOutput[],
-  previews: RawDeclaredPreview[],
-): number => {
-  const res = isOutputs
-    ? parseOutputsTokens(tokens, index, path)
-    : parsePreviewTokens(tokens, index, path);
-  if ('outputs' in res) outputs.push(...res.outputs);
-  else previews.push(res.preview);
-  return res.nextIndex;
 };
 
 const UNIT_SCOPE_DECLS = [
