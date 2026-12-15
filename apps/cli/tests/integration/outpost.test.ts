@@ -25,14 +25,11 @@ const counts = new Map<string, number>();
 for (const { source } of sources) {
   const unit = /^ashfox 1\s+(model|world|structure|sprite) (\w+)/.exec(source);
   if (unit) identities.add(unit[2]!);
-  for (const [, id, schema] of source.matchAll(/export design (\w+)\s*:\s*(\w+)/g)) {
-    identities.add(id!);
+  for (const [, , schema] of source.matchAll(/export design (\w+)\s*:\s*(\w+)/g)) {
     counts.set(schema!, (counts.get(schema!) ?? 0) + 1);
   }
-  for (const [, id] of source.matchAll(
-    /export (?:design|voice|surface|resource|skeleton|style) (\w+)/g,
-  ))
-    identities.add(id!);
+  for (const [, id, label] of source.matchAll(/export \w+ (\w+)|(?:label|tiles) = \[?(\w+)/g))
+    identities.add((id ?? label)!);
   assert.doesNotMatch(source, /\bminecraft\b/);
 }
 for (const [key, count] of Object.entries({
@@ -54,7 +51,7 @@ for (const [key, count] of Object.entries({
 }))
   assert.equal(counts.get(key), count, key);
 
-type Entry = { kind: string; id: string; meta: string; model: string };
+type Entry = { kind: string; id: string; meta: string; model: string; files: { path: string }[] };
 type Identity = (text: string) => string;
 
 const workspace = (replace: Identity) => {
@@ -146,51 +143,109 @@ const surfaceSignature = (mesh: Mesh) => {
 
 // Compare decoded mesh data, including node and instance transforms. File order,
 // node names, atlas indices and JSON metadata can change with the identifiers.
-const geometry = async (dir: string) => {
+const sceneHash = (scene: Object3D, file: string) => {
+  scene.updateMatrixWorld(true);
+  const meshes: string[] = [];
+  scene.traverse((node: Object3D) => {
+    const mesh = node as Mesh;
+    if (!mesh.isMesh) return;
+    const hash = createHash('sha256').update(JSON.stringify(mesh.matrixWorld.elements));
+    const signature = surfaceSignature(mesh);
+    assert.ok(signature, file);
+    hash.update(signature);
+    if ('instanceMatrix' in node) {
+      const instances = node as InstancedMesh;
+      assert.ok(instances.count > 0, file);
+      const matrices = Array.from({ length: instances.count }, (_, i) =>
+        instances.instanceMatrix.array.slice(16 * i, 16 * i + 16).join(','),
+      );
+      hash.update(matrices.sort().join('|'));
+    }
+    meshes.push(hash.digest('hex'));
+  });
+  assert.ok(meshes.length, file);
+  return createHash('sha256').update(meshes.sort().join(',')).digest('hex');
+};
+const geometry = async (dir: string, files: string[], reverse: Identity) => {
   const loader = createFileLoader();
   loader.setMeshoptDecoder(
     require('three/examples/jsm/libs/meshopt_decoder.module.js').MeshoptDecoder,
   );
   const hashes: string[] = [];
-  for (const file of fs
-    .readdirSync(dir, { recursive: true, encoding: 'utf8' })
-    .filter((p) => p.endsWith('.glb'))) {
-    const { scene } = await loader.loadAsync(path.join(dir, file));
-    scene.updateMatrixWorld(true);
-    const meshes: string[] = [];
-    scene.traverse((node: Object3D) => {
-      const mesh = node as Mesh;
-      if (!mesh.isMesh) return;
-      const hash = createHash('sha256').update(JSON.stringify(mesh.matrixWorld.elements));
-      hash.update(surfaceSignature(mesh));
-      if ('instanceMatrix' in node) {
-        const instances = node as InstancedMesh;
-        const matrices = Array.from({ length: instances.count }, (_, i) =>
-          instances.instanceMatrix.array.slice(16 * i, 16 * i + 16).join(','),
-        );
-        hash.update(matrices.sort().join('|'));
+  const textures = new Map<string, string[]>();
+  for (const file of files.filter((p) => p.endsWith('.glb'))) {
+    const { scene, parser } = await loader.loadAsync(path.join(dir, file));
+    for (const image of parser.json.images ?? []) {
+      if (!image.uri) continue;
+      const target = path.posix.join(path.posix.dirname(file), image.uri);
+      assert.ok(files.includes(target), target);
+      if (target.startsWith('textures/')) {
+        const slots = textures.get(target) ?? [];
+        slots.push(reverse(file));
+        textures.set(target, slots);
       }
-      meshes.push(hash.digest('hex'));
-    });
-    assert.ok(meshes.length, file);
-    hashes.push(
-      path.basename(file) +
-        ':' +
-        createHash('sha256').update(meshes.sort().join(',')).digest('hex'),
-    );
+    }
+    const hash = sceneHash(scene, file);
+    hashes.push(reverse(file) + ':' + hash);
+    if (reverse(file) === 'structures/relay/relay.glb') {
+      scene.position.x += 1;
+      assert.notEqual(sceneHash(scene, file), hash, 'moving the relay must change its geometry');
+    }
   }
-  for (const name of ['c_0_0', 'c_0_1', 'c_1_0', 'c_1_1', 'world_horizon'])
-    assert.ok(
-      hashes.some((hash) => hash.startsWith(name + '.glb:')),
-      name,
-    );
-  return hashes.sort();
+  // Shared PNG paths are hashes of atlas bytes. Identify each by all of its
+  // consumers, preserving reference multiplicity and sharing across GLBs.
+  const inventory = files.map((file) => {
+    if (!file.startsWith('textures/')) return reverse(file);
+    const digest = createHash('sha256')
+      .update(fs.readFileSync(path.join(dir, file)))
+      .digest('hex');
+    assert.equal(file, 'textures/' + digest.slice(0, 12) + '.png');
+    const slots = textures.get(file);
+    assert.ok(slots, file);
+    return 'textures/' + slots.sort().join('|');
+  });
+  return { files: inventory.sort(), geometry: hashes.sort() };
 };
 
-const verify = async (replace: Identity) => {
-  let hashes: string[] = [];
-  await withRealPack(workspace(replace), async (dir, sdk, manifest) => {
+const inventory = (entries: Entry[], reverse: Identity) =>
+  entries
+    .map(({ kind, id, model, meta, files }) => ({
+      kind,
+      id: reverse(id),
+      model: model && reverse(model),
+      meta: meta && reverse(meta),
+      files: files.map((f) => reverse(f.path)).sort(),
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+
+const assertFlock = (flocks: { model?: string }[], replace: Identity) =>
+  assert.deepEqual(
+    flocks.map((f) => f.model),
+    [replace('survey_drone')],
+  );
+
+const verify = async (replace: Identity, reverse: Identity) => {
+  const project = workspace(replace);
+  let result:
+    | (Awaited<ReturnType<typeof geometry>> & {
+        assets: ReturnType<typeof inventory>;
+        structure: unknown;
+      })
+    | undefined;
+  await withRealPack(project, async (dir, sdk, manifest) => {
     const entries: Entry[] = manifest.assets;
+    const files = fs
+      .readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((file) => fs.statSync(path.join(dir, file)).isFile());
+    assert.equal(entries.filter((e) => e.kind === 'model').length, 10);
+    for (const asset of project.assets) {
+      const entry = entries.find((e) => e.id === asset.id);
+      assert.equal(entry?.kind, asset.kind, asset.id);
+      if (asset.kind !== 'world')
+        assert.equal(entry?.model, asset.path + '/' + asset.source + '.glb');
+    }
+    for (const entry of entries)
+      for (const file of entry.files) assert.ok(files.includes(file.path), file.path);
     const cs = fs.readFileSync(path.join(sdk, 'AshfoxRuntime.cs'), 'utf8');
     const gd = fs.readFileSync(path.join(sdk, 'ashfox_runtime.gd'), 'utf8');
     const fields = unityFields(cs, 'AshfoxAssetEntry');
@@ -200,6 +255,29 @@ const verify = async (replace: Identity) => {
         fs.readFileSync(path.join(dir, entries.find((e) => e.kind === kind)!.meta), 'utf8'),
       );
     const world = meta('world');
+    const structure = meta('structure');
+    assert.equal(structure.interiors.length, 2);
+    for (const room of structure.interiors) {
+      assert.equal(
+        room.hooks.filter((hook: { kind: string }) => hook.kind === 'station').length,
+        3,
+        room.room_id,
+      );
+    }
+    const worldDir = 'worlds/' + replace('kepler_relay') + '/';
+    for (const name of [
+      'chunks/c_0_0',
+      'chunks/c_0_1',
+      'chunks/c_1_0',
+      'chunks/c_1_1',
+      'world_horizon',
+      'npcs/field_medic',
+      'npcs/probe_pilot',
+      'npcs/ion_sled',
+      'npcs/survey_drone',
+    ]) {
+      assert.ok(files.includes(worldDir + replace(name) + '.glb'), name);
+    }
     const manifestFields = unityFields(cs, 'AshfoxWorldManifest');
     const wire = JSON.parse(gd.match(/const MANIFEST := (\{.*\})/)![1]!);
     for (const [key, rule] of Object.entries(wire)) {
@@ -213,11 +291,16 @@ const verify = async (replace: Identity) => {
     }
     for (const [, key] of gd.matchAll(/manifest\.get\("(\w+)"/g)) assert.ok(key! in world, key);
     assert.match(gd, /AshfoxGameWire\.manifest_error\(parsed\)/);
-    assert.deepEqual(
-      world.worldState.life.flocks.map((f: { model: string }) => f.model),
-      [replace('survey_drone')],
+    const flocks = world.worldState.life.flocks;
+    assertFlock(flocks, replace);
+    assert.throws(
+      () =>
+        assertFlock(
+          flocks.map(() => ({})),
+          replace,
+        ),
+      assert.AssertionError,
     );
-    assert.equal(meta('structure').interiors.length, 2);
     assert.deepEqual(
       [...world.worldState.life.residentModels].sort(),
       ['field_medic', 'probe_pilot'].map(replace).sort(),
@@ -228,7 +311,9 @@ const verify = async (replace: Identity) => {
       ),
     );
     assert.ok(
-      world.worldState.weatherPresets.some((v: { preset: string }) => v.preset === 'dustveil'),
+      world.worldState.weatherPresets.some(
+        (v: { preset: string }) => v.preset === replace('dustveil'),
+      ),
     );
     assert.ok(entries.some((e) => e.id === 'ambience/signal/' + replace('oscillator')));
     const runtime = loadThreeSdk(sdk)({
@@ -250,20 +335,34 @@ const verify = async (replace: Identity) => {
     } finally {
       runtime.dispose();
     }
-    hashes = await geometry(dir);
+    result = {
+      ...(await geometry(dir, files, reverse)),
+      assets: inventory(entries, reverse),
+      structure: JSON.parse(reverse(JSON.stringify(structure))),
+    };
   });
-  return hashes;
+  assert.ok(result);
+  return result;
 };
 
+const substitute =
+  (names: Map<string, string>): Identity =>
+  (text) =>
+    text.replace(/\b\w+\b/g, (id) => names.get(id) ?? id);
+
 const run = async () => {
-  const original = await verify((text) => text);
+  const original = await verify(String, String);
   const names = new Map([...identities].map((id) => [id, 'x' + randomBytes(8).toString('hex')]));
-  const renamed = await verify((text) => text.replace(/\b\w+\b/g, (id) => names.get(id) ?? id));
   const reverse = new Map([...names].map(([k, v]) => [v, k]));
-  assert.deepEqual(
-    renamed.map((file) => file.replace(/^\w+/, (id) => reverse.get(id) ?? id)).sort(),
-    original,
-  );
+  assert.equal(reverse.size, identities.size);
+  const renamed = await verify(substitute(names), substitute(reverse));
+  assert.deepEqual(renamed, original);
+  console.log('Outpost original and rename matched', {
+    identities: names.size,
+    files: original.files.length,
+    assets: original.assets.length,
+    glbs: original.geometry.length,
+  });
 };
 run().catch((error) => {
   console.error(error);
