@@ -4,7 +4,7 @@ import { runDevCommand } from '../dev/cli';
 import { runDocsCommand } from '../docs/cli';
 import { runLibraryCommand } from '../library/cli';
 import { runMediaCommand } from '../observe/cli';
-import { runOnboarding } from '../onboarding/cli';
+import { isHelpOrVersion, runOnboarding } from '../onboarding/cli';
 import { runBuildCommand } from './build';
 import { runCheckCommand } from './check';
 import { CLI_VERBS, formatVerbHelp, isCliVerb, type CliVerb } from './usage';
@@ -37,11 +37,9 @@ const CLI_COMMANDS: Readonly<Record<CliVerb, CliCommandHandler>> = Object.freeze
   },
 });
 
-const HELP_OR_VERSION = new Set(['help', '--help', '--version']);
-
 /** Routes parsed CLI invocation to help/version onboarding or the closed 8-verb command table. */
 export const dispatchCliCommand = async (context: CliCommandContext): Promise<void> => {
-  if (HELP_OR_VERSION.has(context.command)) {
+  if (isHelpOrVersion(context.command)) {
     runOnboarding(context.args);
     return;
   }
@@ -52,7 +50,10 @@ export const dispatchCliCommand = async (context: CliCommandContext): Promise<vo
       2,
     );
   }
-  if (context.args.slice(1).includes('--help')) {
+  // A later -h can be an option value (for example, render --output -h).
+  const shortHelp =
+    context.args[1] === '-h' || (context.command === 'init' && context.args.includes('-h'));
+  if (shortHelp || context.args.includes('--help')) {
     process.stdout.write(formatVerbHelp(context.command));
     return;
   }

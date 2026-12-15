@@ -185,6 +185,17 @@ const main = async (): Promise<void> => {
     assert.equal(result.status, 0);
     assert.match(result.stdout, /init <new-folder>/);
   }
+  for (const args of [[], ['init'], ['render'], ['library']]) {
+    const short = run(...args, '-h');
+    assert.equal(short.status, 0);
+    assert.equal(short.stdout, run(...args, '--help').stdout);
+    assert.equal(short.stderr, '');
+  }
+  assert.equal(run('init', '--json', '-h').stdout, run('init', '--help').stdout);
+  assert.equal(fs.existsSync(path.join(temp, '-h')), false);
+  const search = run('library', 'search', '-h', '--json');
+  assert.equal(search.status, 0);
+  assert.equal(JSON.parse(search.stdout).result.query, '-h');
   assert.equal(run('--version').stdout.trim(), require('../../../../package.json').version);
   assert.notEqual(run('--version', 'extra').status, 0);
   const diagnosed = run('doctor', '--json');
@@ -263,6 +274,9 @@ const main = async (): Promise<void> => {
   for (const target of ['empty', 'file', 'link']) assert.equal(run('init', target).status, 2);
   assert.equal(fs.readFileSync(path.join(temp, 'file'), 'utf8'), 'preserve');
   assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
+  assert.equal(run('init', './-h').status, 0);
+  assert.ok(fs.existsSync(path.join(temp, '-h/.ashfoxworkspace.mjs')));
+  assert.equal(run('init', '-h').status, 0);
   const plain = run('init', 'my-game');
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, /^Build: ashfox build my-game\/\.ashfoxworkspace\.mjs --json$/m);
