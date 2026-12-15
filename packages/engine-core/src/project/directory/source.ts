@@ -169,7 +169,7 @@ const inspectWorldRecords = (meta: NativeSourceMetadata, file: string, source: s
   const fixtureIds: string[] = [];
   const growthRecords: Array<NonNullable<NativeSourceMetadata['growthRecords']>[number]> = [];
   for (const [id, d] of readRecordModule(file, source).typedDesigns) {
-    if (d.schema === 'world_fixture') fixtureIds.push(d.value.asset);
+    if (d.schema === 'world_fixture') fixtureIds.push(d.value.asset, ...(d.value.paints ?? []));
     if (d.schema === 'tree_species' || d.schema === 'natural_family')
       growthRecords.push({
         kind: d.schema === 'tree_species' ? 'trees' : 'natural',
