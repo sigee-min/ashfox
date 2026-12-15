@@ -90,10 +90,10 @@ commits in `git blame`.
 ## Replaying CI
 
 Run `node scripts/quality/ciInventory.test.mjs` to compare runner discovery
-with the three disjoint shards. To replay a shard after building the CLI, use
-`node scripts/quality/ciTestJob.mjs --shard 1/3`. Set `GITHUB_EVENT_NAME=schedule`
-for nightly coverage. New tests run by default. Nightly cases and tool
-requirements live in `scripts/config/ci-tiers.json`.
+with the four disjoint shards. To replay a shard after building the CLI, use
+`node scripts/quality/ciTestJob.mjs --shard 1/4`. For nightly coverage, use
+`GITHUB_EVENT_NAME=schedule node scripts/quality/ciTestJob.mjs --shard 1/3`.
+New tests run by default. Nightly cases and tool requirements live in `scripts/config/ci-tiers.json`.
 
 Pull requests select changed workspaces and their transitive consumers.
 Engine changes reach integration tests through package dependencies. CLI changes do not select the engine workspace. Shared and

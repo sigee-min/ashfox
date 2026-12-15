@@ -2,7 +2,12 @@ const { fork } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { register, prepareEngineModules } = require('../../scripts/tests/tsRegister');
-const { discoverTests, parseShardSpec, selectTests } = require('../../scripts/tests/discovery');
+const {
+  discoverTests,
+  parseShardSpec,
+  selectTests,
+  isExclusive,
+} = require('../../scripts/tests/discovery');
 const { prepareFixtureCompilerHash } = require('../../scripts/tests/fixtureCompiler');
 const { runParallelPool, monitor, serve, detached } = require('../../scripts/tests/pool');
 const { poolSize } = require('../../scripts/tests/poolSize');
@@ -135,6 +140,7 @@ const main = async () => {
   const testsDir = process.env.ASHFOX_ENGINE_TEST_DIR || path.join(__dirname, 'tests');
   const tests = discoverTests(testsDir);
   const options = {
+    heavy: isExclusive,
     ...parseRunnerArgs(process.argv.slice(2)),
     label: 'engine-core tests',
     listFile: process.env.ASHFOX_TEST_FILES || undefined,
@@ -164,10 +170,7 @@ const main = async () => {
     // before the ordinary pool, without changing concurrency for other files.
     const shared = [];
     for (const file of selected) {
-      if (
-        options.tier === 'standard' &&
-        /^\/\/ @exclusive-cpu$/m.test(fs.readFileSync(file, 'utf8'))
-      ) {
+      if (options.tier === 'standard' && isExclusive(file)) {
         console.log('Exclusive CPU:', path.relative(testsDir, file));
         await run([file]);
       } else shared.push(file);

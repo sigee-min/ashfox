@@ -1,7 +1,7 @@
 import { requirements } from './ciTiers.mjs';
 import deadline from '../tests/deadline.js';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { currentShard } from './ciInventory.mjs';
@@ -43,6 +43,11 @@ if (import.meta.main) {
       ASHFOX_TEST_TIER: tier,
       ASHFOX_CAPTURE_GROUP: group,
     };
+    if (!group) {
+      const list = path.join(dir, slot + '.json');
+      writeFileSync(list, JSON.stringify(job[slot]));
+      env.ASHFOX_TEST_FILES = list;
+    }
     const result = await runPhase({
       slot,
       args,
@@ -53,8 +58,8 @@ if (import.meta.main) {
   };
   try {
     console.log('Shard', spec, tier, job.engine.length, job.cli.length, job.capture);
-    if (job.engine.length) await run('engine', ['packages/engine-core/run.js', '--shard', spec]);
-    if (job.cli.length) await run('cli', ['apps/cli/run.js', 'default', '--shard', spec]);
+    if (job.engine.length) await run('engine', ['packages/engine-core/run.js']);
+    if (job.cli.length) await run('cli', ['apps/cli/run.js', 'default']);
     for (const group of job.capture) await run(group, ['apps/cli/run.js', 'capture'], group);
   } finally {
     rmSync(dir, { recursive: true, force: true });

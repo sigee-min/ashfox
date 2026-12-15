@@ -4,7 +4,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { discoverTests, parseShardSpec, requireTests, selectTests } = require('./discovery');
+const {
+  shardQueue,
+  isPoolSubject,
+  discoverTests,
+  parseShardSpec,
+  requireTests,
+  selectTests,
+} = require('./discovery');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-tests-'));
 try {
@@ -42,6 +49,20 @@ try {
       `rejects invalid shard ${invalid}`,
     );
   }
+  const pool = path.join(root, 'build.test.ts');
+  const marked = path.join(nested, 'marker.test.ts');
+  fs.writeFileSync(pool, '// @exclusive-cpu\n');
+  fs.writeFileSync(marked, "import 'node:path';\n// @exclusive-cpu\n");
+  const split = (files) =>
+    [1, 2, 3, 4].map((index) =>
+      shardQueue(files, { index, total: 4 }, (file) => path.relative(root, file), isPoolSubject),
+    );
+  assert.deepEqual(split([]), [[], [], [], []]);
+  const third = path.join(root, 'z.test.ts');
+  fs.writeFileSync(third, '');
+  const uneven = [pool, marked, first, second, pool, third];
+  assert.deepEqual(split(uneven), [[pool, second], [marked, first], [third], []]);
+  assert.deepEqual(split([...uneven].reverse()), split(uneven));
   const shardFixtures = Array.from({ length: 64 }, (_, i) => i + '.test.ts').sort();
   const combinedShards = [1, 2, 3, 4].flatMap((index) =>
     selectTests(shardFixtures, { shard: { index, total: 4 }, label: 'sharded tests' }),
