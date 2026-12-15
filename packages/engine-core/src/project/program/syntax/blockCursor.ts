@@ -1,4 +1,4 @@
-import { afterStatement } from './lex';
+import { afterStatement } from '@ashfox/internal-contracts/program';
 import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { snakeDetails, docsHint } from '../../source/suggest';

@@ -256,13 +256,6 @@ const parseStatement = (state: ParseState): void => {
 
 const parseHeaderAndUnit = (state: ParseState): boolean => {
   if (peek(state).value === 'ashfox') {
-    if (peek(state, 1).value === '-') {
-      return fail(
-        state,
-        'hooks.legacy-header-forbidden',
-        'Legacy hyphenated header is forbidden; use "ashfox 1".',
-      );
-    }
     take(state);
     const ver = peek(state);
     if (ver.kind !== 'number' || ver.value !== '1') {

@@ -156,14 +156,6 @@ const chartStatement = (
   claimed: Set<string> | null,
 ): ProgramChartStatement => {
   if (scope === 'face' && reader.checkWord('pattern')) return pattern(reader, null)!;
-  if (reader.checkWord('shade')) {
-    reader.fail(
-      'program.retired-syntax',
-      'Texture shade is retired; use texture-level tone voxel.',
-      reader.current(),
-    );
-    return reader.abort();
-  }
   if (reader.checkWord('stamp')) {
     return stampUse(reader);
   }
@@ -271,14 +263,6 @@ export const parseProgramTextureStatement = (reader: ProgramTextureReader): Sour
   if (reader.checkWord('grain')) return grain(reader);
   if (reader.checkWord('tone')) return tone(reader);
   if (reader.checkWord('stamp')) return stampDeclaration(reader);
-  if (reader.checkWord('shade')) {
-    reader.fail(
-      'program.retired-syntax',
-      'Texture shade is retired; use texture-level tone voxel.',
-      reader.current(),
-    );
-    return reader.abort();
-  }
   return reader.property('texture');
 };
 

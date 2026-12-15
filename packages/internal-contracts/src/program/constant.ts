@@ -36,11 +36,8 @@ const decimal = (n: bigint, d: bigint) => {
 export const constantAt = (tokens: readonly Token[], start: number) => {
   const next = expressionEnd(tokens, start);
   if (next === null) return null;
-  const expression = tokens
-    .slice(start, next)
-    .map((t) => t.value)
-    .join(' ');
-  if (expression.length > 512) return null;
+  const expression = tokens.slice(start, next);
+  if (expression.reduce((n, t) => n + t.value.length + 1, -1) > 512) return null;
   const ast = parseDesignExpr(expression);
   if (!ast) return null;
   const value = evalDesignExpr(ast, '', new Map(), new Map(), new Set());

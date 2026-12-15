@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
   compileSoundSource,
+  parseSoundUnit,
+  SoundSyntaxError,
   parseSoundSource,
   render,
   master,
@@ -16,6 +18,52 @@ const recipe = fixture(),
 assert.deepEqual(products, compileSoundSource(text, 'sound.ashfox'));
 assert.deepEqual(products[0].wav, products[1].wav, 'unmodulated FM has no random behavior');
 
+const expanded = text.replace(
+  'seed = 123;',
+  `
+// voices = []; }
+meta marker : fx.note { text = "}; voices = []; {"; }
+anchor spot : fx.position { /* } */ data = "{;"; }
+for i in 0..1 { for j in 0..1 { seed = (123 + i + j); } }
+`,
+);
+assert.notEqual(expanded, text);
+assert.deepEqual(parseSoundUnit(expanded).hookAliases, ['fx']);
+assert.deepEqual(compileSoundSource(expanded, 'sound.ashfox'), products);
+const repeated = `ashfox 1 sound test {
+ for i in 0..2 { for j in 0..2 {
+   voice v_\${i}_\${j} : noise { color = white; }
+ } }
+ preview { label = "};"; }
+}`;
+assert.deepEqual(
+  parseSoundUnit(repeated).voices.map((v) => v.id),
+  ['v_0_0', 'v_0_1', 'v_1_0', 'v_1_1'],
+);
+assert.equal(
+  parseSoundUnit(repeated).previews[0]?.fieldSpans.label?.start.offset,
+  repeated.indexOf('label'),
+);
+for (const [bad, token] of [
+  ['colro = white;', 'colro'],
+  ['color = "white";', '"white"'],
+  ['color = @;', '@'],
+  ['gain = 12ms;', '12ms'],
+  ['gain = typo;', 'typo'],
+] as const) {
+  const source = repeated.replace('color = white;', bad);
+  assert.throws(
+    () => parseSoundUnit(source),
+    (error: unknown) => {
+      assert.ok(error instanceof SoundSyntaxError);
+      const { start, end } = error.diagnostics[0]!.span;
+      assert.equal(start.line, 3);
+      assert.equal(start.offset, source.indexOf(token));
+      assert.equal(end.offset, start.offset + token.length);
+      return true;
+    },
+  );
+}
 for (const product of products) {
   const b = Buffer.from(product.wav);
   assert.equal(b.toString('ascii', 0, 4), 'RIFF');

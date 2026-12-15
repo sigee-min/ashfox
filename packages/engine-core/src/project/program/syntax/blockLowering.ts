@@ -21,17 +21,6 @@ import type {
 } from './blockAst';
 import { parseAshfoxProgram } from './blockParser';
 
-/** Hook pass-through block/statement keywords shared across asset domains. */
-export const HOOK_PASS_KINDS: ReadonlySet<string> = new Set([
-  'schema',
-  'anchor',
-  'volume',
-  'cue',
-  'meta',
-  'zone',
-  'target',
-]);
-
 interface SyntaxIssueDetail {
   readonly details?: DiagnosticDetails;
   readonly issues?: readonly SourceDiagnostic[];

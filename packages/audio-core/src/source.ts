@@ -1,24 +1,28 @@
-import { expandSoundSource } from '@ashfox/internal-contracts/program';
+import {
+  scanProgram,
+  expandStaticForTokens,
+  afterStatement,
+  HOOK_PASS_KINDS,
+} from '@ashfox/internal-contracts/program';
 import { roundedScalar } from './scalar';
 import { SOUND_SOURCE_KINDS } from './readSource';
 import {
-  createLineTable,
+  choices,
+  parseDesignExpr,
+  coerceDesignExprUnit,
+  DECLARED_DESIGN_UNITS,
   exceedsUtf8ByteLimit,
-  spanInLineTable,
+  literalExpression,
   type DesignAstExpr,
   type LineTableSpan,
 } from '@ashfox/internal-contracts';
 import type { SoundRecipe } from './contract';
-import { MAX_SOUND_SEQUENCES, list } from './validate';
+import { MAX_SOUND_SEQUENCES, list, SoundSyntaxError, SOUND_DOCS_HINT } from './validate';
 import { readRecipe } from './read';
-import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
 import { applySoundDefaults, parseParamBlock, type SoundParameter } from './soundParams';
-import { SoundCursor, parseEnumIdent, soundAssignments } from './sourceBlock';
-import { parseUnitScalar, readNumberAndUnit, type ParamEntry, type UnitDim } from './soundUnits';
+import { SoundParser, parseUnitScalar, parseEnumIdent, soundAssignments } from './sourceBlock';
+import type { ParamEntry, UnitDim } from './soundUnits';
 import {
-  literalEntryToDesignAst,
-  parseSoundDesignCheckExpr,
-  parseSoundDesignFieldExpr,
   resolvePendingSoundDesigns,
   type PendingSoundDesign,
   type SoundDesignCheck,
@@ -30,7 +34,6 @@ import {
   parseSpaceBlock,
   parseVoiceBlock,
 } from './sourceVoice';
-import { HOOK_DECL_KEYWORDS, skipHookDeclaration } from './hookSkip';
 
 export interface SoundImportDecl {
   readonly pathSpan: LineTableSpan;
@@ -68,72 +71,42 @@ export interface SoundSourceUnit {
   readonly report: (error: unknown) => never;
 }
 
-interface SoundPreviewDraft {
-  readonly name: string;
-  readonly properties: Readonly<Record<string, unknown>>;
-  readonly offsets: Readonly<Record<string, readonly [number, number]>>;
-}
-
-const parsePreview = (cursor: SoundCursor, start: number): SoundPreviewDraft => {
-  const name = cursor.peek() !== '{' ? cursor.name() : 'default';
+const parsePreview = (cursor: SoundParser, start: number): SoundPreviewRaw => {
+  const name = cursor.symbol !== '{' ? cursor.name() : 'default';
   cursor.take('{');
   const out: Record<string, unknown> = {};
-  const offsets: Record<string, readonly [number, number]> = Object.create(null);
+  const fieldSpans: Record<string, LineTableSpan> = Object.create(null);
   cursor.statements(() => {
-    const fieldStart = cursor.offset;
+    const fieldStart = cursor.index;
     const k = cursor.name();
     if (Object.hasOwn(out, k)) cursor.fail(`duplicate field ${k}`);
     cursor.take('=');
-    const next = cursor.peek();
     if (k === 'size') {
       cursor.take('(');
       const w = roundedScalar(parseUnitScalar(cursor, 'raw'));
       cursor.take(',');
       out[k] = [w, roundedScalar(parseUnitScalar(cursor, 'raw'))];
       cursor.take(')');
-    } else if (next === '"') out[k] = cursor.stringLiteral();
-    else if (!/^[a-zA-Z_]/.test(next)) out[k] = roundedScalar(parseUnitScalar(cursor, 'raw'));
+    } else if (cursor.current.kind === 'string') out[k] = cursor.read('string').value;
+    else if (cursor.current.kind !== 'identifier')
+      out[k] = roundedScalar(parseUnitScalar(cursor, 'raw'));
     else {
       const w = cursor.dotted();
       out[k] = w === 'true' ? true : w === 'false' ? false : w;
     }
     cursor.take(';');
-    offsets[k] = [fieldStart, cursor.offset];
+    fieldSpans[k] = cursor.span(fieldStart);
   });
   cursor.take('}');
-  offsets[''] = [start, cursor.offset];
-  return { name, properties: out, offsets };
+  fieldSpans[''] = cursor.span(start);
+  return { name, properties: out, fieldSpans };
 };
 
-const locateSoundPreviews = (
-  previews: readonly SoundPreviewDraft[],
-  source: string,
-): readonly SoundPreviewRaw[] => {
-  if (!previews.length) return [];
-  const lines = createLineTable(source);
-  return previews.map(({ name, properties, offsets }) => ({
-    name,
-    properties,
-    fieldSpans: Object.fromEntries(
-      Object.entries(offsets).map(([key, [start, end]]) => [
-        key,
-        spanInLineTable(lines, start, end),
-      ]),
-    ),
-  }));
-};
-
-const parseOutputsDecl = (cursor: SoundCursor): SoundOutputRaw[] => {
-  if (!cursor.tryTake('='))
-    cursor.fail(
-      'outputs requires "= [...];" in ashfox 1',
-      undefined,
-      undefined,
-      'sound.legacy-syntax',
-    );
+const parseOutputsDecl = (cursor: SoundParser): SoundOutputRaw[] => {
+  cursor.take('=');
   cursor.take('[');
   const out: SoundOutputRaw[] = [];
-  while (cursor.peek() !== ']') {
+  while (cursor.symbol !== ']') {
     out.push({ format: cursor.name(), attributes: {} });
     if (!cursor.tryTake(',')) break;
   }
@@ -146,11 +119,12 @@ interface SoundUnitDraft {
   readonly kind: 'sound' | 'module';
   readonly imports: SoundImportDecl[];
   readonly aliases: Set<string>;
+  readonly hookAliases: Set<string>;
   readonly params: Record<string, SoundParameter>;
   readonly designs: Record<string, Record<string, ParamEntry>>;
   readonly pendingDesigns: PendingSoundDesign[];
   readonly outputs: SoundOutputRaw[];
-  readonly previews: SoundPreviewDraft[];
+  readonly previews: SoundPreviewRaw[];
   readonly voices: SoundNamedDecl[];
   readonly sequences: SoundNamedDecl[];
   readonly sequenceNames: Set<string>;
@@ -159,24 +133,16 @@ interface SoundUnitDraft {
   seenNonImport: boolean;
 }
 
-const checkExportScope = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {
+const checkExportScope = (cursor: SoundParser, exported: boolean, draft: SoundUnitDraft): void => {
   if (exported && draft.kind !== 'module') cursor.fail('export applies only inside module');
   if (draft.kind === 'module' && !exported) cursor.fail('module declarations must be exported');
 };
 
-const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {
+const parseVoiceDecl = (cursor: SoundParser, exported: boolean, draft: SoundUnitDraft): void => {
   checkExportScope(cursor, exported, draft);
   const id = cursor.name();
-  if (!cursor.tryTake(':'))
-    cursor.fail(
-      'voice requires ": <type>" in ashfox 1',
-      undefined,
-      undefined,
-      'sound.legacy-syntax',
-    );
+  cursor.take(':');
   const rawType = cursor.name();
-  if (rawType === 'resonator')
-    cursor.fail('resonator is removed', undefined, undefined, 'sound.legacy-source');
   const sourceKind = SOUND_SOURCE_KINDS.includes(rawType)
     ? rawType
     : cursor.fail(
@@ -186,7 +152,7 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
       );
   if (draft.voiceNames.has(id)) cursor.fail(`duplicate voice ${id}`);
   draft.voiceNames.add(id);
-  cursor.spans.set(`recipe.voices[${draft.voices.length}]`, cursor.offset);
+  cursor.markAfter(`recipe.voices[${draft.voices.length}]`);
   draft.voices.push({
     exported,
     id,
@@ -194,15 +160,17 @@ const parseVoiceDecl = (cursor: SoundCursor, exported: boolean, draft: SoundUnit
   });
 };
 
-const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitDraft): void => {
+const parseSeqNamed = (cursor: SoundParser, exported: boolean, draft: SoundUnitDraft): void => {
   checkExportScope(cursor, exported, draft);
   const id = cursor.name();
-  if (draft.sequenceNames.has(id)) cursor.fail(`duplicate seq ${id}`);
+  if (draft.sequenceNames.has(id)) {
+    const point = cursor.tokens[cursor.index - 1]!.span.end;
+    cursor.failAt({ start: point, end: point }, `duplicate seq ${id}`);
+  }
   draft.sequenceNames.add(id);
   const path = `recipe.sequences[${draft.sequences.length}]`;
-  cursor.spans.set(path, cursor.offset);
-  if (draft.sequences.length === MAX_SOUND_SEQUENCES)
-    cursor.spans.set('recipe.sequences', cursor.offset);
+  cursor.markAfter(path);
+  if (draft.sequences.length === MAX_SOUND_SEQUENCES) cursor.markAfter('recipe.sequences');
   if (cursor.tryTake('=')) {
     // `seq <id> = alias.seq_id;` instantiates an exported module sequence in the owning unit.
     if (exported)
@@ -223,7 +191,7 @@ const parseSeqNamed = (cursor: SoundCursor, exported: boolean, draft: SoundUnitD
   draft.sequences.push({ exported, id, value: parseSeqDecl(cursor, `sequence.${id}`, path) });
 };
 
-const BODY_BLOCKS: Record<string, readonly [string, (c: SoundCursor) => Record<string, unknown>]> =
+const BODY_BLOCKS: Record<string, readonly [string, (c: SoundParser) => Record<string, unknown>]> =
   {
     space: ['space', parseSpaceBlock],
     loop: ['playback', parseLoopBlock],
@@ -239,14 +207,14 @@ const ROOT_SCALARS: Record<string, UnitDim | 'enum' | 'playback'> = {
 };
 
 const parseSoundScalar = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   first: string,
   keyOffset: number,
   draft: SoundUnitDraft,
 ): void => {
   const key = first,
     dim = ROOT_SCALARS[first]!;
-  cursor.spans.set(`recipe.${key}`, keyOffset);
+  cursor.mark(`recipe.${key}`, keyOffset);
   if (Object.hasOwn(draft.body, key)) cursor.fail(`duplicate property ${first}`);
   cursor.take('=');
   if (dim === 'enum') draft.body[key] = parseEnumIdent(cursor);
@@ -267,22 +235,11 @@ const SOUND_BODY_KEYS = [
 ];
 
 const parseSoundBodyStmt = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   first: string,
   keyOffset: number,
   draft: SoundUnitDraft,
 ): void => {
-  if (Object.hasOwn(RETIRED_SYNTAX.sound, first))
-    cursor.fail(
-      `"${first}" is removed in ashfox 1`,
-      undefined,
-      {
-        actual: first,
-        expected: { type: 'sound', fields: SOUND_BODY_KEYS },
-        suggestions: [RETIRED_SYNTAX.sound[first]!],
-      },
-      'sound.legacy-syntax',
-    );
   if (first === 'outputs') draft.outputs.push(...parseOutputsDecl(cursor));
   else if (first === 'preview') draft.previews.push(parsePreview(cursor, keyOffset));
   else if (first === 'variants') {
@@ -298,12 +255,12 @@ const parseSoundBodyStmt = (
   else cursor.fail(`unknown recipe field "${first}"`, undefined, choices(first, SOUND_BODY_KEYS));
 };
 
-const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
+const parseSoundImport = (cursor: SoundParser, draft: SoundUnitDraft): void => {
   if (draft.seenNonImport) cursor.fail('imports must appear at top of block');
-  const { value: p, span: pathSpan } = cursor.stringWithSpan();
+  const { value: p, span: pathSpan } = cursor.read('string');
   if (cursor.name() !== 'as') cursor.fail('expected as after import path');
   const alias = cursor.name(),
-    params = cursor.peek() === '{' ? parseParamBlock(cursor) : undefined;
+    params = cursor.symbol === '{' ? parseParamBlock(cursor) : undefined;
   if (params) cursor.tryTake(';');
   else cursor.take(';');
   if (draft.aliases.has(alias)) cursor.fail(`duplicate import alias ${alias}`);
@@ -311,36 +268,29 @@ const parseSoundImport = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
   draft.imports.push({ path: p, pathSpan, alias, ...(params ? { params } : {}) });
 };
 
-const parseDesignWordValue = (cursor: SoundCursor): ParamEntry | null => {
-  const w = cursor.name();
-  if (cursor.peek() !== ';') return null;
-  if (w === 'true') return { value: true };
-  if (w === 'false') return { value: false };
-  return { value: w };
-};
-
-const parseDesignFieldValue = (cursor: SoundCursor): ParamEntry | null => {
-  const next = cursor.peek();
-  if (next === '#') return { value: cursor.match(/^#[0-9a-fA-F]{6}/, 'expected color') };
-  if (next === '"') return { value: cursor.stringLiteral() };
-  if (/^[a-zA-Z_]/.test(next)) return parseDesignWordValue(cursor);
-  if (!/^[-+0-9.]/.test(next)) return null;
-  const { num, unit } = readNumberAndUnit(cursor);
-  return cursor.peek() === ';' ? { value: Number(num), ...(unit ? { unit } : {}) } : null;
-};
-
-const readToSemicolon = (cursor: SoundCursor): string => {
-  const start = cursor.offset;
-  while (cursor.peek() !== ';' && cursor.peek() !== '}' && cursor.peek() !== '') {
-    if (cursor.peek() === '"') cursor.stringLiteral();
-    else cursor.offset += 1;
-  }
-  const raw = cursor.source.slice(start, cursor.offset).trim();
+const designExpression = (cursor: SoundParser): DesignAstExpr => {
+  const start = cursor.index;
+  while (cursor.current.kind !== 'eof' && cursor.symbol !== ';' && cursor.symbol !== '}')
+    cursor.index++;
+  const expr = parseDesignExpr(cursor.tokens.slice(start, cursor.index));
+  const span = cursor.span(start);
+  if (!expr) return cursor.failAt(span, 'expected design expression');
   cursor.take(';');
-  return raw;
+  return { ...expr, span };
 };
 
-const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void => {
+// Preserve the authored unit for module overrides, including signed literals.
+const designNumber = (expr: DesignAstExpr): ParamEntry | undefined => {
+  const literal = expr.kind === 'unary' ? expr.operand : expr;
+  if (literal.kind !== 'number') return;
+  const sign = expr.kind === 'unary' && expr.operator === '-' ? -1 : 1;
+  return {
+    value: sign * Number(literal.text),
+    ...(literal.rawUnit ? { unit: literal.rawUnit } : {}),
+  };
+};
+
+const parseSoundDesignDecl = (cursor: SoundParser, draft: SoundUnitDraft): void => {
   if (draft.kind !== 'module') cursor.fail('export design applies only inside module');
   const designId = cursor.name();
   cursor.take('{');
@@ -352,8 +302,8 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
     if (field === 'check') {
       const name = cursor.name();
       cursor.take('=');
-      cursor.space();
-      checks.push(parseSoundDesignCheckExpr(name, cursor.offset, readToSemicolon(cursor)));
+      const expr = designExpression(cursor);
+      checks.push({ name, expr, span: expr.span });
       return;
     }
     cursor.take(':');
@@ -363,34 +313,35 @@ const parseSoundDesignDecl = (cursor: SoundCursor, draft: SoundUnitDraft): void 
       cursor.take('>');
     }
     cursor.take('=');
-    cursor.space();
-    const valStart = cursor.offset;
-    const val = parseDesignFieldValue(cursor);
-    if (val !== null && cursor.tryTake(';')) {
-      fields[field] = val;
-      rawDesigns[field] =
-        typeof val.value === 'number'
-          ? parseSoundDesignFieldExpr(
-              cursor.source.slice(valStart, cursor.offset - 1),
-              fieldType,
-              valStart,
-            )
-          : literalEntryToDesignAst(val, fieldType, valStart);
-      return;
-    }
-    cursor.offset = valStart;
-    rawDesigns[field] = parseSoundDesignFieldExpr(readToSemicolon(cursor), fieldType, valStart);
+    const expr = designExpression(cursor);
+    const number = designNumber(expr);
+    if (number) fields[field] = number;
+    rawDesigns[field] =
+      expr.kind === 'path' && expr.segments.length === 1
+        ? { kind: 'string', value: expr.value, span: expr.span }
+        : coerceDesignExprUnit(expr, DECLARED_DESIGN_UNITS[fieldType] ?? null);
   });
   cursor.take('}');
   draft.pendingDesigns.push({ designId, fields, rawDesigns, checks });
 };
 
-const parseUnitStatement = (
-  cursor: SoundCursor,
-  draft: SoundUnitDraft & { readonly hookAliases: Set<string> },
-): void => {
-  cursor.space();
-  const keyOffset = cursor.offset,
+const readHookReferences = (cursor: SoundParser, aliases: Set<string>) => {
+  const end = afterStatement(cursor.tokens, cursor.index);
+  for (; cursor.index < end; cursor.index++) {
+    const token = cursor.current;
+    const dot = cursor.tokens[cursor.index + 1];
+    if (
+      token.kind === 'identifier' &&
+      dot?.kind === 'symbol' &&
+      dot.value === '.' &&
+      cursor.tokens[cursor.index - 1]?.value !== '.'
+    )
+      aliases.add(token.value);
+  }
+};
+
+const parseUnitStatement = (cursor: SoundParser, draft: SoundUnitDraft): void => {
+  const keyOffset = cursor.index,
     first = cursor.name();
   if (first === 'import') {
     parseSoundImport(cursor, draft);
@@ -400,13 +351,13 @@ const parseUnitStatement = (
   if (first === 'params') parseParamBlock(cursor, draft.params);
   else if (first === 'voice') parseVoiceDecl(cursor, false, draft);
   else if (first === 'seq') parseSeqNamed(cursor, false, draft);
-  else if (HOOK_DECL_KEYWORDS.has(first)) skipHookDeclaration(cursor, draft.hookAliases);
+  else if (HOOK_PASS_KINDS.has(first)) readHookReferences(cursor, draft.hookAliases);
   else if (first === 'export') {
     const k = cursor.name();
     if (k === 'voice') parseVoiceDecl(cursor, true, draft);
     else if (k === 'seq') parseSeqNamed(cursor, true, draft);
     else if (k === 'design') parseSoundDesignDecl(cursor, draft);
-    else if (k === 'schema') skipHookDeclaration(cursor, draft.hookAliases);
+    else if (k === 'schema') readHookReferences(cursor, draft.hookAliases);
     else cursor.fail('expected voice, seq, design, or schema after export');
   } else if (draft.kind === 'module')
     cursor.fail('module allows only import, params, and export voice/seq/design/schema');
@@ -417,24 +368,40 @@ const MAX_SOUND_SOURCE_BYTES = 262144;
 
 export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSourceUnit => {
   if (exceedsUtf8ByteLimit(source, MAX_SOUND_SOURCE_BYTES))
-    new SoundCursor('', file).fail('sound source exceeds 256 KiB');
-  source = expandSoundSource(source, (issue) => {
-    const original = new SoundCursor(source, file);
-    original.offset = issue.span.start.offset;
-    return original.fail(issue.message, issue.hint, issue, issue.code);
-  });
-  const cursor = new SoundCursor(source, file);
-  for (const tok of ['ashfox', '1']) {
-    cursor.take(tok);
-    if (!/^(?:\s|\/\/|\/\*)/u.test(source.slice(cursor.offset)))
-      cursor.fail('expected "ashfox 1" header with whitespace');
-  }
+    throw new SoundSyntaxError(
+      file,
+      literalExpression(0).span,
+      'sound source exceeds 256 KiB',
+      SOUND_DOCS_HINT,
+    );
+  const scanned = scanProgram(source, Infinity);
+  const [header, version] = scanned.tokens;
+  if (
+    header?.kind !== 'identifier' ||
+    header.value !== 'ashfox' ||
+    version?.kind !== 'number' ||
+    version.value !== '1'
+  )
+    throw new SoundSyntaxError(
+      file,
+      version?.span ?? header!.span,
+      'expected "ashfox 1" header with whitespace',
+      SOUND_DOCS_HINT,
+    );
+  const { tokens, diagnostics } = scanned.diagnostics.length
+    ? scanned
+    : expandStaticForTokens(scanned.tokens);
+  const issue = diagnostics[0];
+  if (issue)
+    throw new SoundSyntaxError(file, issue.span, issue.message, SOUND_DOCS_HINT, issue, issue.code);
+  const cursor = new SoundParser(tokens, file);
+  if (tokens.length > 16001) cursor.failAt(tokens[16000]!.span, 'token budget exceeded');
+  cursor.index = 2;
   const rawKind = cursor.name();
-  if (rawKind !== 'sound' && rawKind !== 'module') cursor.fail('expected sound or module');
-  cursor.space();
-  cursor.spans.set('recipe.id', cursor.offset);
-  const draft: SoundUnitDraft & { readonly hookAliases: Set<string> } = {
-    kind: rawKind === 'module' ? 'module' : 'sound',
+  if (rawKind !== 'sound' && rawKind !== 'module') return cursor.fail('expected sound or module');
+  cursor.mark('recipe.id');
+  const draft: SoundUnitDraft = {
+    kind: rawKind,
     imports: [],
     aliases: new Set(),
     hookAliases: new Set(),
@@ -454,20 +421,16 @@ export const parseSoundUnit = (source: string, file = 'sound.ashfox'): SoundSour
   cursor.take('{');
   cursor.statements(() => parseUnitStatement(cursor, draft));
   cursor.take('}');
-  if (cursor.peek() !== '') cursor.fail('unexpected trailing source');
+  if (cursor.current.kind !== 'eof') cursor.fail('unexpected trailing source');
   resolvePendingSoundDesigns(
     draft.pendingDesigns,
     draft.designs,
-    (offset, msg): never => {
-      cursor.offset = offset;
-      return cursor.fail(msg);
-    },
+    (offset, msg) => cursor.failAt(tokens.find((t) => t.span.start.offset === offset)!.span, msg),
     draft.imports.length > 0,
   );
   const { pendingDesigns, sequenceNames: _seq, voiceNames: _voices, ...unitDraft } = draft;
   return {
     ...unitDraft,
-    previews: locateSoundPreviews(draft.previews, source),
     ...(Object.keys(draft.designs).length > 0 ? { designs: draft.designs } : {}),
     ...(pendingDesigns.length > 0 ? { pendingDesigns } : {}),
     hookAliases: [...draft.hookAliases],

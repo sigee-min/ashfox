@@ -1,5 +1,3 @@
-import { retiredPlacements } from './placement';
-import { retiredHeaders } from './retired';
 import { rootDiagnostics } from '@ashfox/internal-contracts';
 import { scanProgram, type ProgramToken } from '@ashfox/internal-contracts/program';
 import { sourceLengthDiagnostic, sourceSpan } from '../../source/lexer';
@@ -59,11 +57,7 @@ export const lexProgramSource = (source: string) => {
   const result = scanProgram(source, Infinity);
   return {
     tokens: Object.freeze(expandImports(result.tokens)),
-    diagnostics: rootDiagnostics([
-      ...result.diagnostics,
-      ...retiredHeaders(result.tokens, source),
-      ...retiredPlacements(result.tokens, source),
-    ]),
+    diagnostics: result.diagnostics,
   };
 };
 // Discovery only needs the third token. Domain parsers still validate the complete source.
@@ -104,19 +98,4 @@ export const recoverUnitDiagnostics = (
   return rootDiagnostics(
     [...diagnostics, ...additional].sort((a, b) => a.span.start.offset - b.span.start.offset),
   );
-};
-
-/** Resume at the next sibling. Delimiters inside strings or nested blocks do not end it. */
-export const afterStatement = (tokens: readonly ProgramToken[], start: number): number => {
-  let depth = 0;
-  for (let i = start; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.kind === 'eof') return i;
-    if (token.kind !== 'symbol') continue;
-    if (token.value === '{') depth++;
-    if (token.value === '}') depth--;
-    if (depth < 0) return i;
-    if (!depth && (token.value === ';' || token.value === '}')) return i + 1;
-  }
-  return tokens.length;
 };

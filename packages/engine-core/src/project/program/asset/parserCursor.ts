@@ -1,4 +1,4 @@
-import { afterStatement } from '../syntax/lex';
+import { afterStatement } from '@ashfox/internal-contracts/program';
 import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { ProgramExpr } from '../syntax/contract';
 import { parseProgramExpression } from '../syntax/expression';

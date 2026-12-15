@@ -36,7 +36,7 @@ const {
   readAshfoxUnitSuffix,
   skipAshfoxSpace,
 } = require('./lexical');
-const { parseDesignExpr } = require('./designParse');
+const { parseDesignExpr, numberParts } = require('./designParse');
 const {
   blockSchema,
   loweredBlock,
@@ -294,7 +294,6 @@ const {
   choiceVocabulary,
   suggestClosest,
   toSnakeCaseTrap,
-  RETIRED_SYNTAX,
   rootDiagnostics,
 } = require('./diagnostic');
 const deterministicZipEntries = (entries, options) =>
@@ -365,6 +364,7 @@ module.exports = {
   nextPow2,
   normalizeWaveformPeaks,
   parseDesignExpr,
+  numberParts,
   positionInLineTable,
   PROJECT_DOCUMENT_SCHEMA_VERSION,
   ramp,
@@ -396,7 +396,6 @@ module.exports = {
   diagnosticDetails,
   choices,
   choiceVocabulary,
-  RETIRED_SYNTAX,
   rootDiagnostics,
   suggestClosest,
   toSnakeCaseTrap,

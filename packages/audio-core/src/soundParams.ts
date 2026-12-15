@@ -1,19 +1,12 @@
 import { isSoundDecimal, roundedScalar, type SoundScalar } from './scalar';
-import type { SoundCursor } from './sourceBlock';
-import {
-  convertUnitValue,
-  isParamRef,
-  type ParamValue,
-  type UnitDim,
-  readNumberAndUnit,
-} from './soundUnits';
+import { type SoundParser, readNumberAndUnit } from './sourceBlock';
+import { convertUnitValue, isParamRef, type ParamValue, type UnitDim } from './soundUnits';
 
 export type SoundParameter =
   { readonly value: string | boolean } | { readonly decimal: string; readonly unit?: string };
-const readParamValue = (cursor: SoundCursor): SoundParameter => {
-  const next = cursor.peek();
-  if (next === '"') return { value: cursor.stringLiteral() };
-  if (/^[a-zA-Z_]/.test(next)) {
+const readParamValue = (cursor: SoundParser): SoundParameter => {
+  if (cursor.current.kind === 'string') return { value: cursor.read('string').value };
+  if (cursor.current.kind === 'identifier') {
     const w = cursor.name();
     return { value: w === 'true' ? true : w === 'false' ? false : w };
   }
@@ -22,15 +15,13 @@ const readParamValue = (cursor: SoundCursor): SoundParameter => {
 };
 
 export const parseParamBlock = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   declarations?: Record<string, SoundParameter>,
 ): Record<string, SoundParameter> => {
   cursor.take('{');
   const out: Record<string, SoundParameter> = declarations ?? Object.create(null);
   cursor.statements(() => {
-    const key = cursor.name();
-    if (/[A-Z]/.test(key))
-      cursor.fail(`camelCase param "${key}" removed`, undefined, undefined, 'sound.legacy-syntax');
+    const key = cursor.field();
     if (Object.hasOwn(out, key)) cursor.fail(`duplicate param ${key}`, undefined, { actual: key });
     cursor.take('=');
     out[key] = readParamValue(cursor);

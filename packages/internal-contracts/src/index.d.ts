@@ -102,6 +102,14 @@ export declare const ASHFOX_TOP_KINDS: import('./language').ProgramKinds;
 export declare const ASHFOX_UNIT_SUFFIXES: readonly string[];
 export declare const ASHFOX_LANGUAGE_KEYWORDS: readonly string[];
 
+type ProgramTokenKind = 'identifier' | 'number' | 'string' | 'color' | 'symbol' | 'eof';
+
+export interface ProgramToken {
+  readonly kind: ProgramTokenKind;
+  readonly value: string;
+  readonly span: LineTableSpan;
+}
+
 export interface LineTable {
   readonly length: number;
   readonly starts: readonly number[];
@@ -310,7 +318,11 @@ export declare const resolveCrossModuleDesigns: <TSpan = LineTableSpan>(
   productAt?: DesignEvalContext['productAt'],
 ) => ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>>;
 
-export declare const parseDesignExpr: (src: string) => DesignAstExpr | null;
+export declare const numberParts: (token: ProgramToken) => {
+  text: string;
+  rawUnit: string;
+};
+export declare const parseDesignExpr: (tokens: readonly ProgramToken[]) => DesignAstExpr | null;
 
 export declare const escapeHtml: (value: unknown) => string;
 export declare const MIME_BY_EXT: Readonly<Record<string, string>>;
@@ -398,11 +410,6 @@ export declare const deterministicZipEntries: (
 
 import type { DiagnosticDetails, DeclarationDiagnostic } from './diagnostic';
 export * from './diagnostic';
-export declare const RETIRED_SYNTAX: {
-  readonly placement: Readonly<Record<string, string>>;
-  readonly declaration: Readonly<Record<string, string>>;
-  readonly sound: Readonly<Record<string, string>>;
-} & Readonly<Record<'fov' | 'palette' | 'exciter' | 'source', string>>;
 export declare function suggestionText(
   actual: string,
   names: Iterable<string>,

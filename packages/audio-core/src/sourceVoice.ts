@@ -1,24 +1,18 @@
 import { MAX_SEQUENCE_STEPS } from './validate';
 import { soundSchemas } from './schema';
-import { choices, RETIRED_SYNTAX } from '@ashfox/internal-contracts';
+import { choices } from '@ashfox/internal-contracts';
+import { convertUnitValue, type ParamValue, type UnitDim } from './soundUnits';
 import {
-  convertUnitValue,
+  type SoundParser,
   parseUnitScalar,
   readNumberAndUnit,
-  type ParamValue,
-  type UnitDim,
-} from './soundUnits';
-import {
-  SoundCursor,
   parseBool,
   parseCurveOrScalar,
   parseEnumIdent,
   soundAssignments,
 } from './sourceBlock';
 
-const parseVowels = (cursor: SoundCursor): string | ParamValue => {
-  if (cursor.peek() === '"')
-    cursor.fail('vowels must be unquoted in ashfox 1', undefined, undefined, 'sound.legacy-syntax');
+const parseVowels = (cursor: SoundParser): string | ParamValue => {
   const first = cursor.name();
   if (!cursor.tryTake('->'))
     return cursor.params.has(first) ? { $param: first, $dim: 'raw' } : first;
@@ -29,13 +23,13 @@ const parseVowels = (cursor: SoundCursor): string | ParamValue => {
 };
 
 const parseBracketList = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   key: 'formants' | 'bandwidths',
   curvePath: string | undefined,
 ): unknown[] => {
   cursor.take('[');
   const items: unknown[] = [];
-  while (cursor.peek() !== ']') {
+  while (cursor.symbol !== ']') {
     items.push(
       key === 'formants' && curvePath
         ? parseCurveOrScalar(cursor, 'hz', `${curvePath}[${items.length}]`)
@@ -63,7 +57,7 @@ const CURVE_FIELDS = new Set(
 );
 
 const parseAttrVal = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   key: string,
   curvePath: string | undefined,
   extraDims: Record<string, UnitDim>,
@@ -88,7 +82,7 @@ const parseAttrVal = (
 
 const HDR_FIELD: Record<string, string> = { drive: 'mode', filter: 'kind', fx: 'kind' };
 const parseSubBlock = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   key: string,
   extraDims: Record<string, UnitDim> = {},
   path?: string,
@@ -96,34 +90,17 @@ const parseSubBlock = (
   const hdrField = HDR_FIELD[key];
   let hdrVal: string | undefined;
   if (hdrField) {
-    if (!cursor.tryTake(':'))
-      cursor.fail(
-        `${key} requires ": <type> { ... }" in ashfox 1`,
-        undefined,
-        undefined,
-        'sound.legacy-syntax',
-      );
+    cursor.take(':');
     hdrVal = cursor.name();
   }
-  if (cursor.peek() !== '{')
-    cursor.fail(`${key} requires { ... } block`, undefined, undefined, 'sound.legacy-syntax');
   cursor.take('{');
   const obj: Record<string, unknown> = hdrVal && hdrField ? { [hdrField]: hdrVal } : {};
   cursor.statements(() => {
-    const keyOffset = cursor.offset;
-    const rawKey = cursor.name();
-    if (/[A-Z]/.test(rawKey)) {
-      const known = [...Object.keys(KEY_MAP), ...Object.keys(FIELD_DIMS), ...IDENT_FIELDS];
-      cursor.fail(
-        `camelCase "${rawKey}" removed`,
-        undefined,
-        choices(rawKey, known),
-        'sound.legacy-syntax',
-      );
-    }
+    const keyOffset = cursor.index;
+    const rawKey = cursor.field();
     const k = KEY_MAP[rawKey] ?? rawKey;
     if (Object.hasOwn(obj, k)) cursor.fail(`duplicate field ${rawKey}`);
-    if (path !== undefined) cursor.spans.set(`${path}.${k}`, keyOffset);
+    if (path !== undefined) cursor.mark(`${path}.${k}`, keyOffset);
     cursor.take('=');
     obj[k] = parseAttrVal(cursor, k, key === 'filter' ? `${path}.${k}` : undefined, extraDims);
     cursor.take(';');
@@ -132,7 +109,7 @@ const parseSubBlock = (
   return obj;
 };
 
-const parseEqBlock = (cursor: SoundCursor): Record<string, unknown> => {
+const parseEqBlock = (cursor: SoundParser): Record<string, unknown> => {
   cursor.take('{');
   const eq: Record<string, unknown> = {};
   cursor.statements(() => {
@@ -144,13 +121,7 @@ const parseEqBlock = (cursor: SoundCursor): Record<string, unknown> => {
         choices(band, Object.keys(soundSchemas.eq.fields)),
       );
     if (Object.hasOwn(eq, band)) cursor.fail(`duplicate eq band ${band}`);
-    if (!cursor.tryTake('='))
-      cursor.fail(
-        'eq band requires tuple syntax "= (hz, db);" in ashfox 1',
-        undefined,
-        undefined,
-        'sound.legacy-syntax',
-      );
+    cursor.take('=');
     cursor.take('(');
     const hz = parseUnitScalar(cursor, 'hz'),
       db = (cursor.take(','), parseUnitScalar(cursor, 'db'));
@@ -172,12 +143,12 @@ interface VoiceDraft {
 }
 
 const VOICE_ASSIGN = new Set('highpass lowpass pan'.split(' '));
-const setOnce = (cursor: SoundCursor, obj: Record<string, unknown>, key: string, val: unknown) => {
+const setOnce = (cursor: SoundParser, obj: Record<string, unknown>, key: string, val: unknown) => {
   if (Object.hasOwn(obj, key)) cursor.fail(`duplicate field ${key}`);
   obj[key] = val;
 };
 
-const parseVoiceAssign = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): void => {
+const parseVoiceAssign = (cursor: SoundParser, rawKey: string, d: VoiceDraft): void => {
   cursor.take('=');
   if (VOICE_ASSIGN.has(rawKey))
     setOnce(
@@ -193,9 +164,9 @@ const parseVoiceAssign = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): v
   cursor.take(';');
 };
 
-const parseGainStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
+const parseGainStmt = (cursor: SoundParser, d: VoiceDraft): void => {
   if (d.voice.gain !== undefined) cursor.fail('duplicate gain');
-  if (cursor.peek() === '{') {
+  if (cursor.symbol === '{') {
     d.voice.gain = parseSubBlock(cursor, 'gain');
     return;
   }
@@ -204,7 +175,7 @@ const parseGainStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
   cursor.take(';');
 };
 
-const parseDriveStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
+const parseDriveStmt = (cursor: SoundParser, d: VoiceDraft): void => {
   if (d.voice.drive !== undefined) cursor.fail('duplicate drive');
   if (!cursor.tryTake('=')) {
     d.voice.drive = parseSubBlock(cursor, 'drive');
@@ -214,15 +185,8 @@ const parseDriveStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
   cursor.take(';');
 };
 
-const parseExciterStmt = (cursor: SoundCursor, d: VoiceDraft): void => {
+const parseExciterStmt = (cursor: SoundParser, d: VoiceDraft): void => {
   if (d.voice.exciter !== undefined) cursor.fail('duplicate exciter');
-  if (cursor.peek() === '=')
-    cursor.fail(
-      'scalar exciter = <num> removed; use ' + RETIRED_SYNTAX.exciter,
-      undefined,
-      undefined,
-      'sound.legacy-syntax',
-    );
   d.voice.exciter = parseSubBlock(cursor, 'exciter', { freq: 'hz' });
 };
 
@@ -236,34 +200,12 @@ const voiceFields = (kind: string) => {
   );
 };
 
-const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): void => {
-  if (/[A-Z]/.test(rawKey)) {
-    cursor.fail(
-      `camelCase "${rawKey}" removed`,
-      undefined,
-      choices(rawKey, d.fields),
-      'sound.legacy-syntax',
-    );
-  }
-  if (rawKey === 'source')
-    cursor.fail(
-      'source = { ... } removed in ashfox 1; use ' + RETIRED_SYNTAX.source,
-      undefined,
-      undefined,
-      'sound.legacy-syntax',
-    );
-  if (rawKey === 'cutoff' || rawKey === 'q')
-    cursor.fail(
-      `inline "${rawKey}" removed; use filter : bandpass { cutoff = ...; }`,
-      undefined,
-      undefined,
-      'sound.legacy-syntax',
-    );
+const parseVoiceStmt = (cursor: SoundParser, rawKey: string, d: VoiceDraft): void => {
   if (!d.fields.has(rawKey))
     cursor.fail(`voice.${rawKey}: unknown field`, undefined, choices(rawKey, d.fields, 'voice'));
   if (rawKey === 'gain') parseGainStmt(cursor, d);
   else if (rawKey === 'eq') setOnce(cursor, d.voice, 'eq', parseEqBlock(cursor));
-  else if (rawKey === 'drive' && !(d.source.kind === 'shockwave' && cursor.peek() === '='))
+  else if (rawKey === 'drive' && !(d.source.kind === 'shockwave' && cursor.symbol === '='))
     parseDriveStmt(cursor, d);
   else if (rawKey === 'exciter') parseExciterStmt(cursor, d);
   else if (rawKey === 'fx')
@@ -277,7 +219,7 @@ const parseVoiceStmt = (cursor: SoundCursor, rawKey: string, d: VoiceDraft): voi
 
 /** Lower a `voice <id>: <type> { ... }` block into a raw voice record. */
 export const parseVoiceBlock = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   path: string,
   sourceKind: string,
   voiceIndex: number,
@@ -291,14 +233,14 @@ export const parseVoiceBlock = (
     path: `recipe.voices[${voiceIndex}]`,
   };
   cursor.statements(() => {
-    const keyOffset = (cursor.space(), cursor.offset),
+    const keyOffset = cursor.index,
       rawKey = cursor.name();
-    cursor.spans.set(`${path}.${rawKey}`, keyOffset);
+    cursor.mark(`${path}.${rawKey}`, keyOffset);
     parseVoiceStmt(cursor, rawKey, d);
     const key = KEY_MAP[rawKey] ?? rawKey;
     const prefix = d.path;
     const owner = Object.hasOwn(d.source, key) ? prefix + '.source' : prefix;
-    cursor.spans.set(`${owner}.${key}`, keyOffset);
+    cursor.mark(`${owner}.${key}`, keyOffset);
   });
   cursor.take('}');
   if (sourceKind === 'whoosh' && d.source.velocity === undefined) {
@@ -309,7 +251,7 @@ export const parseVoiceBlock = (
   return d.voice;
 };
 
-const parseSeqStep = (cursor: SoundCursor, id: string, path: string): Record<string, unknown> => {
+const parseSeqStep = (cursor: SoundParser, id: string, path: string): Record<string, unknown> => {
   const {
     vary_timing: timing,
     vary_pitch: pitchCents,
@@ -339,7 +281,7 @@ const parseSeqStep = (cursor: SoundCursor, id: string, path: string): Record<str
   );
   return { id, at: 0, ...fields, ...(Object.keys(vary).length ? { vary } : {}) };
 };
-const checkStepCount = (cursor: SoundCursor, indexed: string, count: number): void => {
+const checkStepCount = (cursor: SoundParser, indexed: string, count: number): void => {
   if (count >= MAX_SEQUENCE_STEPS)
     cursor.fail(
       `${indexed}.steps: expected 1..${MAX_SEQUENCE_STEPS} entries; received ${count + 1}`,
@@ -351,21 +293,19 @@ const checkStepCount = (cursor: SoundCursor, indexed: string, count: number): vo
 
 /** Lower a `seq <id> { ... }` block into a raw sequence record. */
 export const parseSeqDecl = (
-  cursor: SoundCursor,
+  cursor: SoundParser,
   path: string,
   indexed: string,
 ): Record<string, unknown> => {
-  if (cursor.peek() !== '{')
-    cursor.fail('seq header attributes removed', undefined, undefined, 'sound.legacy-syntax');
   cursor.take('{');
   let start: unknown = 0,
     repeat: Record<string, unknown> | undefined,
     sawStart = false;
   const steps: Record<string, unknown>[] = [];
   cursor.statements(() => {
-    const pos = cursor.offset;
+    const pos = cursor.index;
     const stmt = cursor.name();
-    cursor.spans.set(`${indexed}.${stmt}`, pos);
+    cursor.mark(`${indexed}.${stmt}`, pos);
     if (stmt === 'start') {
       if (sawStart) cursor.fail('duplicate start in seq');
       sawStart = true;
@@ -386,9 +326,9 @@ export const parseSeqDecl = (
     } else if (stmt === 'step') {
       checkStepCount(cursor, indexed, steps.length);
       const stepId = cursor.name();
-      cursor.spans.set(`${path}.steps[${steps.length}]`, cursor.offset);
+      cursor.markAfter(`${path}.steps[${steps.length}]`);
       const stepPath = `${indexed}.steps[${steps.length}]`;
-      cursor.spans.set(stepPath, pos);
+      cursor.mark(stepPath, pos);
       steps.push(parseSeqStep(cursor, stepId, stepPath));
     } else {
       cursor.fail(
@@ -403,7 +343,7 @@ export const parseSeqDecl = (
 };
 
 /** Lower a `loop { ... }` block; an omitted crossfade is derived after parameter resolution. */
-export const parseLoopBlock = (cursor: SoundCursor): Record<string, unknown> => {
+export const parseLoopBlock = (cursor: SoundParser): Record<string, unknown> => {
   const raw = soundAssignments(cursor, 'loop', {
     at: ['at', { range: 'sec' }],
     xfade: ['xfade', 'sec'],
@@ -414,7 +354,7 @@ export const parseLoopBlock = (cursor: SoundCursor): Record<string, unknown> => 
 };
 
 /** Lower a `space { ... }` block into a raw space record. */
-export const parseSpaceBlock = (cursor: SoundCursor): Record<string, unknown> =>
+export const parseSpaceBlock = (cursor: SoundParser): Record<string, unknown> =>
   soundAssignments(cursor, 'space', {
     preset: ['preset', 'enum'],
     mix: ['mix', 'raw'],
@@ -426,7 +366,7 @@ export const parseSpaceBlock = (cursor: SoundCursor): Record<string, unknown> =>
   });
 
 /** Lower a `master { ... }` block into a raw master output record. */
-export const parseMasterBlock = (cursor: SoundCursor): Record<string, unknown> => ({
+export const parseMasterBlock = (cursor: SoundParser): Record<string, unknown> => ({
   gainDb: 0,
   ...soundAssignments(cursor, 'master', {
     gain: ['gainDb', 'db'],

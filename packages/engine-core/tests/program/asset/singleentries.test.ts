@@ -170,7 +170,7 @@ for (const [body, code] of [
   [texture('chart a { layout = flat; face north {} }'), 'invalid-scope'],
   [texture('chart a { layout = box; stamp A {} }'), 'invalid-scope'],
   [texture('chart a { layout = flat; coverage = 1; }'), 'retired-coverage'],
-  [texture('shade voxel;'), 'retired-syntax'],
+
   [motion('layer look { mode = nonsense; }'), 'invalid-property'],
   ['component A { param x: nonsense; }', 'invalid-slot-type'],
   [motion('track arm.rotation { key 0s = (0deg,0deg,0deg) nonsense; }'), 'missing-interpolation'],
@@ -317,6 +317,11 @@ for (const [body, token, code, message] of [
   );
 }
 
+for (const body of ['shade voxel;', 'chart a { layout = flat; shade voxel; }']) {
+  const parsed = parseModel(texture(body));
+  assert.equal(parsed.diagnostics[0]?.span.start.offset, parsed.source.indexOf('shade'));
+  assert.match(parsed.diagnostics[0]!.code, /(?:unknown|invalid)-property/);
+}
 const slotDiagnostics = (count: number, extra: string) => {
   const names = Array.from({ length: count }, (_, i) => 'custom' + i + ' = skin.eye; ').join('');
   return parseModel(

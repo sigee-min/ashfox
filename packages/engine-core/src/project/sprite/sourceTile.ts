@@ -1,5 +1,5 @@
 import { SourceFailureError } from '../source/failure';
-import { RETIRED_SYNTAX, readDeclaration, literalExpression } from '@ashfox/internal-contracts';
+import { readDeclaration, literalExpression } from '@ashfox/internal-contracts';
 import { declarationSchemas } from '../program/syntax/schemas';
 import {
   DEFAULT_ASHFOX_SETTINGS,
@@ -83,40 +83,37 @@ export const lowerSpriteTileDecl = (
     layers: [],
   };
   SourceFailureError.readStatements(decl.block.statements, (stmt) => lowerStmt(stmt, item));
-  if ('palette' in item) {
-    syntaxFail(
-      file,
-      decl.span,
-      RETIRED_SYNTAX.palette + ' declarations (sprite palette removed)',
-      'palette',
-    );
-  }
   const schema = declarationSchemas.sprite.tile;
   const span = decl.span;
-  const entries = Object.keys(schema.fields)
-    .filter((key) => Object.hasOwn(item, key))
-    .map((key) => ({ key, value: { ...literalExpression(item[key]), span }, span }));
+  const { id: _id, profile: _profile, canvas, layers, ...properties } = item;
+  const entries = Object.entries(properties).map(([key, value]) => ({
+    key,
+    value: { ...literalExpression(value), span },
+    span,
+  }));
   const result = readDeclaration(schema, { span, entries }, { schemas: {}, imports: new Set() });
   const error = result.diagnostics[0];
   if (error)
     return syntaxFail(
       file,
       span,
-      'number ' + error.expected?.range?.join('..'),
+      error.expected?.range
+        ? 'number ' + error.expected.range.join('..')
+        : Object.keys(schema.fields).join(' | '),
       error.actual ?? '',
     );
   const fields = result.value!;
   return {
     id: decl.name!,
     profile: 'tile',
-    canvas: item.canvas as readonly [number, number],
+    canvas: canvas as readonly [number, number],
     roughness: fields.roughness as number,
     metallic: fields.metallic as number,
     normalStrength: resolveSettingsValue(
       fields.normal_strength as number | undefined,
       blocks.normalStrength,
     ),
-    layers: item.layers as readonly Record<string, unknown>[],
+    layers: layers as readonly Record<string, unknown>[],
   };
 };
 

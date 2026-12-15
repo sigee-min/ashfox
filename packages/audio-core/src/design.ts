@@ -1,9 +1,6 @@
 import {
-  DECLARED_DESIGN_UNITS,
   DESIGN_UNIT_TO_SHORT,
   ashfoxNumberRatio,
-  coerceDesignExprUnit,
-  parseDesignExpr,
   resolveCrossModuleDesigns,
   resolveDesignFields,
   verifyDesignChecks,
@@ -14,15 +11,10 @@ import {
 } from '@ashfox/internal-contracts';
 import type { ParamEntry } from './soundUnits';
 
-type OffsetSpan = {
-  readonly start: { readonly offset: number; readonly line: number; readonly column: number };
-  readonly end: { readonly offset: number; readonly line: number; readonly column: number };
-};
-
 export interface SoundDesignCheck {
   readonly name: string;
   readonly expr: DesignAstExpr;
-  readonly span: OffsetSpan;
+  readonly span: LineTableSpan;
 }
 
 export interface PendingSoundDesign {
@@ -34,42 +26,8 @@ export interface PendingSoundDesign {
 
 interface CrossSoundDesignUnit {
   readonly imports: readonly { readonly path: string; readonly alias: string }[];
-  readonly designs?: Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>;
   readonly pendingDesigns?: readonly PendingSoundDesign[];
 }
-
-const offsetToSpan = (offset: number): OffsetSpan => ({
-  start: { offset, line: 1, column: 1 },
-  end: { offset, line: 1, column: 1 },
-});
-
-const INVALID_EXPR = (offset: number): DesignAstExpr => ({
-  kind: 'path',
-  segments: ['__invalid__'],
-  value: '__invalid__',
-  span: offsetToSpan(offset) as LineTableSpan,
-});
-
-export const parseSoundDesignFieldExpr = (
-  raw: string,
-  fieldType: string,
-  offset: number,
-): DesignAstExpr => {
-  const parsed = parseDesignExpr(raw);
-  if (!parsed) return INVALID_EXPR(offset);
-  const declared = DECLARED_DESIGN_UNITS[fieldType] ?? null;
-  return { ...coerceDesignExprUnit(parsed, declared), span: offsetToSpan(offset) };
-};
-
-export const parseSoundDesignCheckExpr = (
-  name: string,
-  offset: number,
-  raw: string,
-): SoundDesignCheck => ({
-  name,
-  expr: { ...(parseDesignExpr(raw) ?? INVALID_EXPR(offset)), span: offsetToSpan(offset) },
-  span: offsetToSpan(offset),
-});
 
 type FailAt = (offset: number, msg: string) => never;
 
@@ -170,37 +128,13 @@ export const resolvePendingSoundDesigns = (
   syncResolvedFields(pending, designMap, designsOut, failAt);
 };
 
-export const literalEntryToDesignAst = (
-  entry: ParamEntry,
-  fieldType = '',
-  offset = 0,
-): DesignAstExpr => {
-  const span = offsetToSpan(offset);
-  if (typeof entry.value === 'boolean') {
-    return { kind: 'boolean', value: entry.value, span };
-  }
-  if (typeof entry.value === 'number') {
-    const parsed = parseDesignExpr(`${entry.value}${entry.unit ?? ''}`);
-    if (!parsed) return INVALID_EXPR(offset);
-    return coerceDesignExprUnit(parsed, DECLARED_DESIGN_UNITS[fieldType] ?? null);
-  }
-  const isColor = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(entry.value);
-  return { kind: isColor ? 'color' : 'string', value: entry.value, span };
-};
-
 const buildCrossInputs = (units: ReadonlyMap<string, CrossSoundDesignUnit>) => {
-  const inputs = new Map<string, CrossDesignModuleInput<OffsetSpan>>();
+  const inputs = new Map<string, CrossDesignModuleInput<LineTableSpan>>();
   const outByUnit = new Map<string, Record<string, Record<string, ParamEntry>>>();
   for (const [unitPath, unit] of units) {
     const rawDesigns: Record<string, Record<string, DesignAstExpr>> = {};
     const designChecks: Record<string, readonly SoundDesignCheck[]> = {};
     const outDesigns: Record<string, Record<string, ParamEntry>> = {};
-    for (const [designId, fields] of Object.entries(unit.designs ?? {})) {
-      rawDesigns[designId] = {};
-      outDesigns[designId] = { ...fields };
-      for (const [f, entry] of Object.entries(fields))
-        rawDesigns[designId]![f] = literalEntryToDesignAst(entry);
-    }
     for (const pending of unit.pendingDesigns ?? []) {
       rawDesigns[pending.designId] = {
         ...(rawDesigns[pending.designId] ?? {}),
@@ -223,7 +157,7 @@ export const resolveCrossModuleSoundDesigns = (
   failAt: FailInUnit,
 ): ReadonlyMap<string, Readonly<Record<string, Readonly<Record<string, ParamEntry>>>>> => {
   const { inputs, outByUnit } = buildCrossInputs(units);
-  const resolved = resolveCrossModuleDesigns<OffsetSpan>(
+  const resolved = resolveCrossModuleDesigns<LineTableSpan>(
     inputs,
     relativePath,
     onImportUsed,

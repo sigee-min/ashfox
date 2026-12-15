@@ -480,7 +480,10 @@ sound budget {
   fs.writeFileSync(input, legacy);
   const rejected = await commandOutput(['check', input, '--json']);
   assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stdout, /legacy-syntax|removed/);
+  const [issue] = JSON.parse(rejected.stdout).diagnostics;
+  assert.equal(issue.code, 'sound.syntax');
+  assert.match(issue.message, /unknown recipe field "voices"/);
+  assert.equal(issue.location.span.start.offset, legacy.indexOf('voices = []'));
   await assertSoundColdWarmParity();
   console.log('Sound DSL tests passed');
 };
