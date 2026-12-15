@@ -16,6 +16,7 @@ for (const target of document.querySelectorAll('[data-current-year]')) {
 
 const copyWithTextarea = (text) => {
   if (typeof document.execCommand !== 'function') return false;
+  const previous = document.activeElement;
   const fallback = document.createElement('textarea');
   fallback.value = text;
   fallback.setAttribute('readonly', '');
@@ -26,7 +27,9 @@ const copyWithTextarea = (text) => {
     fallback.select();
     return document.execCommand('copy');
   } finally {
+    const restoreFocus = document.activeElement === fallback;
     fallback.remove();
+    if (restoreFocus) previous?.focus?.({ preventScroll: true });
   }
 };
 
@@ -121,18 +124,31 @@ for (const block of document.querySelectorAll('.doc-article pre')) {
   button.className = 'copy-code';
   button.type = 'button';
   const labels = block.closest('[data-copy-label]')?.dataset;
-  button.textContent = labels?.copyLabel ?? 'Copy';
+  const idleLabel = labels?.copyLabel ?? 'Copy';
+  button.textContent = idleLabel;
   button.setAttribute('aria-label', labels?.copyCodeLabel ?? 'Copy code');
+  const status = document.createElement('span');
+  status.className = 'copy-status';
+  status.setAttribute('role', 'status');
+  let revision = 0;
+  let resetTimer;
+  const reset = () => {
+    button.textContent = idleLabel;
+    status.textContent = '';
+  };
   button.addEventListener('click', async () => {
+    const attempt = ++revision;
+    window.clearTimeout(resetTimer);
+    reset();
     const copied = await window.ashfoxCopyText(code.textContent ?? '');
+    if (attempt !== revision) return;
     button.textContent = copied
       ? (labels?.copiedLabel ?? siteCopy.copied)
       : (labels?.copyFailedLabel ?? 'Copy failed');
-    window.setTimeout(() => {
-      button.textContent = labels?.copyLabel ?? 'Copy';
-    }, 1_200);
+    status.textContent = button.textContent;
+    resetTimer = window.setTimeout(reset, 1_200);
   });
-  block.append(langPill, button);
+  block.append(langPill, button, status);
 }
 
 const tocLinks = [...document.querySelectorAll('.page-toc a')];

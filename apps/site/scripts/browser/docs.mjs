@@ -55,6 +55,77 @@ const checkShortcut = ({ w, d, check }, dialog, input, opener, modifier, returnF
   check(d.activeElement === returnFocus, 'Search shortcut did not restore focus');
 };
 
+const checkCodeCopy = async ({ w, d, qa, check, until }) => {
+  const [first, second] = qa('.doc-article pre .copy-code');
+  const labels = first.closest('[data-copy-label]').dataset;
+  const status = (button) => button.parentElement.querySelector('[role="status"]');
+  const writes = [];
+  Object.defineProperty(w.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: (text) => new Promise((resolve, reject) => writes.push({ text, resolve, reject })),
+    },
+  });
+  const timers = new Map();
+  let nextTimer = 0;
+  const schedule = w.setTimeout;
+  const cancel = w.clearTimeout;
+  w.setTimeout = (fn, ms, ...args) => {
+    if (ms !== 1200) return schedule(fn, ms, ...args);
+    const id = --nextTimer;
+    timers.set(id, fn);
+    return id;
+  };
+  w.clearTimeout = (id) => {
+    if (id < 0) timers.delete(id);
+    else cancel(id);
+  };
+  first.focus();
+  first.click();
+  writes[0].resolve();
+  await until(() => first.textContent === labels.copiedLabel, 'Copy did not succeed');
+  check(status(first)?.textContent === labels.copiedLabel, 'Copy success was not announced');
+  check(d.activeElement === first, 'Copy moved focus');
+  first.click();
+  first.click();
+  writes[2].reject(Error('Denied'));
+  await until(() => first.textContent === labels.copyFailedLabel, 'Copy denial was not shown');
+  check(d.activeElement === first, 'Copy denial moved focus');
+  writes[1].resolve();
+  second.click();
+  writes[3].resolve();
+  await until(() => second.textContent === labels.copiedLabel, 'Second block copy failed');
+  check(
+    status(first).textContent === labels.copyFailedLabel &&
+      first.textContent === labels.copyFailedLabel &&
+      status(second).textContent === labels.copiedLabel,
+    'An older response or another block replaced clipboard feedback',
+  );
+  w.setTimeout = schedule;
+  w.clearTimeout = cancel;
+  check(timers.size === 2, 'Only the latest result per block should reset');
+  for (const reset of timers.values()) reset();
+  for (const [button, write] of [
+    [first, writes[0]],
+    [second, writes[3]],
+  ]) {
+    check(
+      status(button).textContent === '' && button.textContent === labels.copyLabel,
+      'Copy feedback did not reset',
+    );
+    check(
+      write.text === button.parentElement.querySelector('code').textContent,
+      'Copied text must match the code block',
+    );
+  }
+  Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: undefined });
+  d.execCommand = () => false;
+  first.focus();
+  first.click();
+  await until(() => status(first).textContent === labels.copyFailedLabel, 'Fallback failure lost');
+  check(d.activeElement === first, 'Temporary clipboard field lost focus on removal');
+};
+
 const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
   const trigger = q('[data-docs-search-open]');
   const dialog = q('[data-docs-search-dialog]');
@@ -90,6 +161,7 @@ const runDocsChecks = async ({ w, d, q, qa, until, check }) => {
   trigger.blur();
   checkShortcut({ w, d, check }, dialog, inp, d.body, 'ctrlKey', trigger);
   check(qa('.doc-article pre .copy-code').length >= 1, 'Docs code copy buttons missing');
+  await checkCodeCopy({ w, d, qa, check, until });
   check(d.documentElement.scrollWidth <= w.innerWidth + 1, 'Docs horizontal overflow');
   document.documentElement.dataset.result = 'passed';
   document.querySelector('#status').textContent = 'passed: docs search + copy + toc';
@@ -137,7 +209,7 @@ const checkTableScroll = async ({ w, d, qa, check, until }) => {
 
 export const docsHarness = wrapHarness({
   src: '/ko/docs/guides/install/',
-  helpers: { activateSearch, checkShortcut, runDocsChecks },
+  helpers: { activateSearch, checkShortcut, checkCodeCopy, runDocsChecks },
   entry: 'runDocsChecks',
 });
 
