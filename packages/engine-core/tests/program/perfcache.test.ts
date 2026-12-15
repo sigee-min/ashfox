@@ -1,20 +1,25 @@
-import { testStructureCatalog } from '../support/look';
+import { STD_LOOK_LIBRARY } from '../support/look';
+import {
+  collectStructureDependencies,
+  worldModelResolver,
+} from '../../src/compiler/directory/worldDependencies';
+import { resolveStructureImportPath } from '../../src/compiler/directory/structureCustom';
+import { resolveStructureCatalog } from '../../src/compiler/structure/tiles/catalog';
+import { createRecordScope } from '../../src/project/stdlib/records';
 
 import { exportStructureNbt } from '../../src/export/minecraft/nbt';
 import { seededCatalog } from '../support/recipes';
 import { tileIdentity } from '../../src/compiler/structure/mesh/tile';
 import assert from 'node:assert/strict';
-import path from 'node:path';
+
 import {
   canonicalJsonString,
   compileDirectoryWorkspace,
   evaluateStructureQuality,
   exportStructureGltfResolved,
-  isVirtualLibrarySpecifier,
   parseStructureSource,
   virtualLibraryLogicalPath,
   type DirectoryProduct,
-  type StructureSourceUnit,
 } from '../../src/index';
 import { exportDirectoryWorkspace as compileDirectoryWithMode } from '../../src/export/directory';
 
@@ -335,31 +340,37 @@ const verifyShowcaseBitExact = async (): Promise<void> => {
   }
 };
 
-const verifyEvalAndTileCacheIsolation = (): void => {
+const structureEvaluators = () => {
   const { files } = loadSlicedShowcaseWorkspace({ structures: BIT_EXACT_SLICE_TARGETS.structures });
-  const units = new Map<string, StructureSourceUnit>();
-  for (const f of files) {
-    if (f.path.startsWith('assets/structures/') || f.path.startsWith('assets/module/quay/')) {
-      units.set(f.path, parseStructureSource(f.source, f.path));
-    }
-  }
-  for (const [spec, source] of STD_LIBS) {
-    if (spec.startsWith('std/structure/')) {
-      const logical = virtualLibraryLogicalPath(spec);
-      units.set(logical, parseStructureSource(source, logical));
-    }
-  }
-  const rel = (owner: string, spec: string): string =>
-    isVirtualLibrarySpecifier(spec)
-      ? virtualLibraryLogicalPath(spec)
-      : path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
-
+  const sources = new Map(files.map((f) => [f.path, f.source]));
+  for (const [spec, source] of STD_LIBS) sources.set(virtualLibraryLogicalPath(spec), source);
+  const readSource = (path: string) => sources.get(path);
+  const resolveModel = worldModelResolver(readSource, [], new Set());
+  return (path: string) => {
+    const root = parseStructureSource(sources.get(path)!, path);
+    const { units, profiles } = collectStructureDependencies(path, root, {
+      readSource,
+      resolveModel,
+      units: undefined,
+    });
+    const paths = [...[...STD_LOOK_LIBRARY.keys()].map(virtualLibraryLogicalPath), ...units.keys()];
+    const catalog = {
+      ...resolveStructureCatalog(createRecordScope(paths, readSource).records),
+      profiles,
+    };
+    return (cache?: Map<string, EvaluatedStructureResult>) =>
+      evaluateStructure(catalog, path, units, resolveStructureImportPath, cache);
+  };
+};
+const verifyEvalCacheIsolation = (): void => {
+  const prepare = structureEvaluators();
   const gridCache = new Map<string, EvaluatedStructureResult>();
   const archivePath = 'assets/structures/cliff_archive.ashfox';
   const kilnPath = 'assets/structures/kiln_hall.ashfox';
-  const uncachedArchive = evaluateStructure(testStructureCatalog, archivePath, units, rel);
-  const cachedArchive = evaluateStructure(testStructureCatalog, archivePath, units, rel, gridCache);
-  evaluateStructure(testStructureCatalog, kilnPath, units, rel, gridCache);
+  const archive = prepare(archivePath);
+  const uncachedArchive = archive();
+  const cachedArchive = archive(gridCache);
+  prepare(kilnPath)(gridCache);
   assert.equal(cachedArchive.prefabUses, uncachedArchive.prefabUses);
   assert.equal(canonicalJsonString(cachedArchive.grid), canonicalJsonString(uncachedArchive.grid));
   assert.ok(gridCache.has(archivePath));
@@ -369,30 +380,16 @@ const verifyEvalAndTileCacheIsolation = (): void => {
   assert.equal(Object.isFrozen(frozenArchive.grid), true);
   assert.equal(Object.isFrozen(frozenArchive.grid.states), true);
 
-  const cachedArchiveDirect = evaluateStructure(
-    testStructureCatalog,
-    archivePath,
-    units,
-    rel,
-    gridCache,
-  );
+  const cachedArchiveDirect = archive(gridCache);
   assert.equal(cachedArchiveDirect, cachedArchive);
   assert.equal(cachedArchiveDirect.grid.voxels, cachedArchive.grid.voxels);
   const originalGrid = canonicalJsonString(cachedArchive.grid);
   const changedGrid = ownedCopy(cachedArchive.grid.voxels);
   changedGrid.fill(0);
-  assert.equal(
-    canonicalJsonString(
-      evaluateStructure(testStructureCatalog, archivePath, units, rel, gridCache).grid,
-    ),
-    originalGrid,
-  );
-  assertMutationDetected(
-    cachedArchive.grid.voxels,
-    () => evaluateStructure(testStructureCatalog, archivePath, units, rel, gridCache),
-    archivePath,
-  );
-
+  assert.equal(canonicalJsonString(archive(gridCache).grid), originalGrid);
+  assertMutationDetected(cachedArchive.grid.voxels, () => archive(gridCache), archivePath);
+};
+const verifyTileCacheIsolation = () => {
   const tileCache = new Map<string, ReturnType<typeof buildStructureTileTextures>[string]>();
   const reqs = [
     { layer: 'opaque' as const, tileId: 'timber_trim' },
@@ -483,7 +480,8 @@ const main = async (): Promise<void> => {
   withMode('test', verifyPackedAtlasCache);
   await waitForMeshoptEncoder();
   await verifyShowcaseBitExact();
-  verifyEvalAndTileCacheIsolation();
+  verifyEvalCacheIsolation();
+  verifyTileCacheIsolation();
   runBenchmarks();
   console.log('ashfox perfcache tests ok');
 };
