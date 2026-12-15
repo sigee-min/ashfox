@@ -1,12 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {
-  complexityViolations,
-  exceedances,
-  functionMetrics,
-  tightenedBaseline,
-} = require('./complexity');
+const { exceedances, functionMetrics } = require('./complexity');
 
 const metricsFor = (source) => functionMetrics('fixture.ts', source);
 const byKey = (source) => new Map(metricsFor(source).map((metric) => [metric.key, metric]));
@@ -75,28 +70,5 @@ const current = exceedances(
   policy,
 );
 assert.deepEqual(current, { b: { nesting: 3, cognitive: 4 } });
-
-assert.deepEqual(complexityViolations(current, current), []);
-assert.deepEqual(complexityViolations(current, {}), [
-  'b: new nesting 3 exceeds the limit',
-  'b: new cognitive 4 exceeds the limit',
-]);
-assert.deepEqual(complexityViolations(current, { b: { nesting: 2, cognitive: 4 } }), [
-  'b: nesting grew from 2 to 3',
-]);
-assert.deepEqual(complexityViolations({}, { a: { lines: 9 } }), [
-  'a: baseline lines 9 is stale (now within limit); run node scripts/quality/complexity.js --write',
-]);
-assert.match(complexityViolations({ a: { lines: 7 } }, { a: { lines: 9 } })[0], /stale \(now 7\)/);
-
-// Tightening never admits growth or new entries unless explicitly accepted.
-assert.deepEqual(
-  tightenedBaseline({ a: { lines: 7 }, b: { nesting: 3 } }, { a: { lines: 9 } }, false),
-  {
-    a: { lines: 7 },
-  },
-);
-assert.deepEqual(tightenedBaseline({ a: { lines: 10 } }, { a: { lines: 9 } }, false), {});
-assert.deepEqual(tightenedBaseline({ b: { nesting: 3 } }, {}, true), { b: { nesting: 3 } });
 
 console.log('ashfox complexity gate tests ok');

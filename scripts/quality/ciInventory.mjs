@@ -96,10 +96,7 @@ export function shardUnits(spec, tier, enabled = true) {
     shard,
     ({ kind, id }) =>
       kind === 'capture' ? 'apps/cli/tests/integration/' + groups[id] + '#' + id : id,
-    ({ kind, id }) =>
-      kind === 'engine'
-        ? discovery.isExclusive(path.join(ROOT, id))
-        : kind === 'cli' && discovery.isPoolSubject(path.join(ROOT, id)),
+    ({ kind, id }) => kind === 'cli' && discovery.isPoolSubject(id),
   );
   for (const { kind, id } of queue) job[kind].push(id);
   return job;

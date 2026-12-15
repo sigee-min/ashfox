@@ -1,15 +1,8 @@
 'use strict';
 
-/**
- * Function complexity ratchet: control nesting depth
- * and cognitive complexity for the scopes declared in
- * development-manifest.json `quality.complexity`. Existing violations live in a
- * committed baseline that may only shrink.
- */
-const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-const { collectTypeScriptFiles, compareText, readJson } = require('../shared');
+const { collectTypeScriptFiles, compareText } = require('../shared');
 const { getSourceAst } = require('./astCache');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -186,74 +179,28 @@ const exceedances = (metrics, policy) => {
   return Object.fromEntries(entries);
 };
 
-/** Compares current exceedances with the committed baseline. */
-const complexityViolations = (current, baseline) => {
-  const findings = [];
-  for (const [key, values] of Object.entries(current)) {
-    for (const [metric, value] of Object.entries(values)) {
-      const allowed = baseline[key]?.[metric];
-      if (allowed === undefined) findings.push(`${key}: new ${metric} ${value} exceeds the limit`);
-      else if (value > allowed) findings.push(`${key}: ${metric} grew from ${allowed} to ${value}`);
-    }
-  }
-  for (const [key, values] of Object.entries(baseline)) {
-    for (const [metric, allowed] of Object.entries(values)) {
-      const value = current[key]?.[metric];
-      if (value === undefined || value < allowed) {
-        findings.push(
-          `${key}: baseline ${metric} ${allowed} is stale (now ${value ?? 'within limit'}); ` +
-            'run node scripts/quality/complexity.js --write',
-        );
-      }
-    }
-  }
-  return findings;
-};
-
-/** Baseline that only shrinks: keeps current values that do not exceed the old ones. */
-const tightenedBaseline = (current, baseline, acceptNew) => {
-  const next = {};
-  for (const [key, values] of Object.entries(current)) {
-    const kept = Object.entries(values).filter(([metric, value]) => {
-      const allowed = baseline[key]?.[metric];
-      return allowed === undefined ? acceptNew : value <= allowed;
-    });
-    if (kept.length) next[key] = Object.fromEntries(kept);
-  }
-  return next;
-};
-
 const runComplexityVisitor = (ctx) => {
   const policy = ctx.manifest().quality.complexity;
-  const baselinePath = path.join(ctx.repoRoot, policy.baseline);
   const scopeRoots = policy.scopes.map((scope) => path.join(ctx.repoRoot, scope));
   const metrics = collectTypeScriptFiles(scopeRoots, { includeDeclarations: false }).flatMap(
     (file) =>
       functionMetrics(path.relative(ctx.repoRoot, file).replace(/\\/g, '/'), ctx.readSource(file)),
   );
   const current = exceedances(metrics, policy);
-  const baseline = readJson(baselinePath);
   return {
     policy,
-    baselinePath,
     metrics,
-    current,
-    baseline,
-    findings: complexityViolations(current, baseline),
+    findings: Object.entries(current).flatMap(([key, values]) =>
+      Object.entries(values).map(
+        ([metric, value]) => `${key}: ${metric} ${value} exceeds the limit`,
+      ),
+    ),
   };
 };
 
 const main = () => {
   const { createWorkspaceContext } = require('./workspaceContext');
-  const { policy, baselinePath, metrics, current, baseline, findings } = runComplexityVisitor(
-    createWorkspaceContext(ROOT),
-  );
-  if (process.argv.includes('--write')) {
-    const next = tightenedBaseline(current, baseline, process.argv.includes('--accept-new'));
-    fs.writeFileSync(baselinePath, `${JSON.stringify(next, null, 2)}\n`);
-    console.log(`complexity baseline written: ${Object.keys(next).length} functions`);
-    return;
-  }
+  const { policy, metrics, findings } = runComplexityVisitor(createWorkspaceContext(ROOT));
   if (findings.length) {
     console.error('ashfox complexity gate failed:');
     for (const finding of findings) console.error(`- ${finding}`);
@@ -261,8 +208,7 @@ const main = () => {
     return;
   }
   console.log(
-    `ashfox complexity gate ok: ${metrics.length} functions, ` +
-      `${Object.keys(baseline).length} baselined (limits: ` +
+    `ashfox complexity gate ok: ${metrics.length} functions (limits: ` +
       `nesting ${policy.maxNestingDepth}, cognitive ${policy.maxCognitiveComplexity})`,
   );
 };
@@ -270,8 +216,6 @@ const main = () => {
 if (require.main === module) main();
 
 module.exports = Object.freeze({
-  complexityViolations,
   exceedances,
   functionMetrics,
-  tightenedBaseline,
 });

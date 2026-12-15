@@ -59,9 +59,8 @@ const POOL_SUBJECT_TESTS = new Set([
   'showcasecache.test.ts',
   'worldsedanparity.test.ts',
 ]);
-const isExclusive = (file) => /^\/\/ @exclusive-cpu\r?$/m.test(fs.readFileSync(file, 'utf8'));
 
-const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file)) || isExclusive(file);
+const isPoolSubject = (file) => POOL_SUBJECT_TESTS.has(path.basename(file));
 
 // Stable repository order within each stratum. A file can only occupy one slot.
 const shardQueue = (files, { index, total }, id = (file) => file, heavy = () => false) => {
@@ -121,7 +120,6 @@ const requireTests = (tests) => tests.map((test) => require(test));
 const integrationRoots = ['apps/cli', 'packages/asset-build', 'packages/render-core'];
 module.exports = {
   integrationRoots,
-  isExclusive,
   isPoolSubject,
   discoverTests,
   shardQueue,

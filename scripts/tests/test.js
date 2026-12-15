@@ -50,9 +50,7 @@ try {
     );
   }
   const pool = path.join(root, 'build.test.ts');
-  const marked = path.join(nested, 'marker.test.ts');
-  fs.writeFileSync(pool, '// @exclusive-cpu\n');
-  fs.writeFileSync(marked, "import 'node:path';\n// @exclusive-cpu\n");
+  const otherPool = path.join(nested, 'perfcaching.test.ts');
   const split = (files) =>
     [1, 2, 3, 4].map((index) =>
       shardQueue(files, { index, total: 4 }, (file) => path.relative(root, file), isPoolSubject),
@@ -60,8 +58,8 @@ try {
   assert.deepEqual(split([]), [[], [], [], []]);
   const third = path.join(root, 'z.test.ts');
   fs.writeFileSync(third, '');
-  const uneven = [pool, marked, first, second, pool, third];
-  assert.deepEqual(split(uneven), [[pool, second], [marked, first], [third], []]);
+  const uneven = [pool, otherPool, first, second, pool, third];
+  assert.deepEqual(split(uneven), [[pool, second], [otherPool, first], [third], []]);
   assert.deepEqual(split([...uneven].reverse()), split(uneven));
   const shardFixtures = Array.from({ length: 64 }, (_, i) => i + '.test.ts').sort();
   const combinedShards = [1, 2, 3, 4].flatMap((index) =>

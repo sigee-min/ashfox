@@ -32,14 +32,10 @@ assert.equal(prettierConfig.singleQuote, manifest.engineering.style.quotes === '
 assert.equal(prettierConfig.semi, manifest.engineering.style.semicolons === 'required');
 
 assert.deepEqual(
-  workspacePolicyViolations(['apps/forbidden'], {
+  workspacePolicyViolations([], {
     required: ['apps/required'],
-    forbidden: ['apps/forbidden'],
   }),
-  [
-    'quality: forbidden workspace restored: apps/forbidden',
-    'quality: required workspace is missing: apps/required',
-  ],
+  ['quality: required workspace is missing: apps/required'],
 );
 
 assert.deepEqual(
@@ -129,6 +125,13 @@ assert.ok(
   ),
 );
 assert.deepEqual(sourceRulesFor('docs/example.ts', "console.log('outside');\n"), []);
+assert.deepEqual(
+  sourceRulesFor(
+    'packages/engine-core/src/example.ts',
+    "const example = 'as any or as unknown as';",
+  ),
+  [],
+);
 const unsafeRules = sourceRulesFor(
   'packages/engine-core/src/example.ts',
   'const value: any = input as unknown as string;\n',

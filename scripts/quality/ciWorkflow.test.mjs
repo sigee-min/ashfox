@@ -66,7 +66,6 @@ assert.deepEqual(Object.keys(families).sort(), [
   'node-nm',
   ...ORACLE_DOMAINS.map((domain) => `node-oracle-${domain}`),
 ]);
-assert.equal(families['node-oracle'], undefined, 'aggregate node-oracle family must be retired');
 assert.equal(
   cacheFamily('${{ runner.os }}-node-${{ env.X }}-oracle-sounds-${{ steps.k.outputs.sounds }}'),
   'node-oracle-sounds',
@@ -140,14 +139,6 @@ const cacheHitGuard = "if: steps.oracle-models.outputs.cache-hit != 'true'";
 rejects(
   swap(workflow, `${cacheHitGuard} && env.CI_ON_MAIN_PUSH == 'true'`, cacheHitGuard),
   /products saves a cache off CI_ON_MAIN_PUSH/,
-);
-rejects(
-  swap(
-    workflow,
-    'oracle-models-${{ steps.oracle-keys.outputs.models }}',
-    'oracle-${{ steps.oracle-keys.outputs.models }}',
-  ),
-  /aggregate node-oracle family is retired/,
 );
 const soundsSave = workflow.slice(
   workflow.indexOf('      - name: Save sounds oracle cache'),

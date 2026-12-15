@@ -135,38 +135,6 @@ for (const [source, detail] of [
 
 console.log('engine-core runner async contract ok');
 
-const isolatedBuild = runSuite(
-  {
-    'program/first.test.ts': "// @exclusive-cpu\nconsole.log('build', process.pid);",
-    'program/other.test.ts':
-      "import 'node:path';\n// @exclusive-cpu\nconsole.log('other', process.pid);",
-    'a.test.ts': "console.log('first', process.pid);",
-    'b.test.ts': "console.log('second', process.pid);",
-  },
-  2,
-  { ASHFOX_TEST_TIER: 'standard' },
-);
-assert.equal(isolatedBuild.status, 0, isolatedBuild.stderr);
-const results = [...isolatedBuild.stdout.matchAll(/^(build|other|first|second) (\d+)$/gm)];
-assert.deepEqual(results.map((match) => match[1]).sort(), ['build', 'first', 'other', 'second']);
-assert.equal(results[0][1], 'build');
-assert.equal(results[1][1], 'other');
-assert.notEqual(results[0][2], results[1][2]);
-assert.ok(
-  results.slice(2).every((match) => match[2] !== results[0][2] && match[2] !== results[1][2]),
-);
-const failedBuild = runSuite(
-  {
-    'program/first.test.ts': "// @exclusive-cpu\nthrow new Error('build failed');",
-    'a.test.ts': "console.log('unexpected dispatch');",
-  },
-  2,
-  { ASHFOX_TEST_TIER: 'standard' },
-);
-assert.notEqual(failedBuild.status, 0);
-assert.match(failedBuild.stderr, /build failed/);
-assert.doesNotMatch(failedBuild.stdout, /unexpected dispatch/);
-
 // Drive the real pool protocol with measured worker durations, without waiting for the deadline.
 const { monitor } = require('./pool');
 const { EventEmitter } = require('node:events');

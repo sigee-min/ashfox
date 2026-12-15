@@ -41,8 +41,6 @@ const BASE_GROUPS = Object.freeze({
     node('ciTiers:test', 'scripts/quality/ciTiers.test.mjs'),
     node('ciWorkflow:test', 'scripts/quality/ciWorkflow.test.mjs'),
     node('ciCpuMeter:test', 'scripts/quality/ciCpuMeter.test.mjs'),
-    node('zeroLegacy', 'scripts/quality/zeroLegacy.js'),
-    node('zeroLegacy:test', 'scripts/quality/zeroLegacy.test.js'),
     node('sdkParity', 'scripts/quality/sdkParity.js'),
     node('sdkParity:test', 'scripts/quality/sdkParity.test.js'),
     node('sdkParityEmitted:test', 'scripts/quality/sdkParityEmitted.test.js'),

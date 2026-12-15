@@ -4,21 +4,13 @@
  * glTF validity gate for the product oracle: every `.glb` the oracle builds,
  * including GLBs inside `.zip` pack artifacts, is run through the Khronos glTF
  * validator before any digest is compared or sealed, so a reseal can never
- * bless spec-invalid output. Errors and warnings both fail unless listed in
- * KNOWN_ISSUES with their exact count; a known issue whose count changes (worse
- * or fixed) also fails so the list is tightened in the same change.
+ * bless spec-invalid output. Errors and warnings both fail.
  */
 const os = require('node:os');
 const path = require('node:path');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { unzipSync } = require('fflate');
 const { compareText } = require('../shared');
-
-/**
- * Spec violations present in current products, each `{ path, code, count, finding }` with
- * its exact count and owning finding. Empty: every built GLB validates clean.
- */
-const KNOWN_ISSUES = Object.freeze([]);
 
 const SEVERITY = Object.freeze({ 0: 'error', 1: 'warning' });
 
@@ -34,12 +26,6 @@ const expandArtifacts = (artifacts) =>
           .map(([name, bytes]) => ({ path: `${file.path}!/${name}`, bytes }))
       : [file],
   );
-
-/** Lists every GLB path the gate validates, packed entries included. */
-const listGlbPaths = (artifacts) =>
-  expandArtifacts(artifacts)
-    .map((file) => file.path)
-    .filter((file) => file.endsWith('.glb'));
 
 const groupMessages = (glbPath, messages) => {
   const grouped = new Map();
@@ -132,20 +118,9 @@ const validateWithWorkers = async (glbs, externalEntries, workerCount) => {
 };
 
 /** Validates every GLB artifact; returns sorted `{ path, code, severity, count, sample }` rows. */
-/**
- * Round-robin partition of the sorted GLB paths for `{ index, total }`; the union of
- * shards 1..total is every GLB exactly once. No shard selects every GLB.
- */
-const selectGlbShard = (glbPaths, shard) => {
-  const sorted = [...new Set(glbPaths)].sort(compareText);
-  if (!shard) return new Set(sorted);
-  return new Set(sorted.filter((_, index) => index % shard.total === shard.index - 1));
-};
-
-/** Validates every GLB, or only the GLB paths in `only` when that set is given. */
-const validateGlbArtifacts = async (artifacts, validator, only) => {
+const validateGlbArtifacts = async (artifacts, validator) => {
   const files = expandArtifacts(artifacts);
-  const glbs = files.filter((item) => item.path.endsWith('.glb') && (!only || only.has(item.path)));
+  const glbs = files.filter((item) => item.path.endsWith('.glb'));
   // One validator pool per process, sized to the CPUs of the runner.
   const workerCount = os.availableParallelism();
   if (!validator && glbs.length > 1 && workerCount > 1) {
@@ -173,33 +148,4 @@ const validateGlbArtifacts = async (artifacts, validator, only) => {
   return rows.sort((a, b) => compareText(a.path, b.path) || compareText(a.code, b.code));
 };
 
-/** Splits validator rows against the known-issue list into failures and drifted entries. */
-const gateIssues = (rows, known = KNOWN_ISSUES) => {
-  const match = (row, item) => item.path === row.path && item.code === row.code;
-  const failures = rows.filter((row) => !known.some((item) => match(row, item)));
-  const stale = known
-    .map((item) => ({ ...item, observed: rows.find((row) => match(row, item))?.count ?? 0 }))
-    .filter((item) => item.observed !== item.count);
-  return { failures, stale };
-};
-
-const formatGateReport = ({ failures, stale }) => [
-  ...failures.map(
-    (row) => `${row.path}: ${row.severity} ${row.code} x${row.count} (${row.sample})`,
-  ),
-  ...stale.map(
-    (item) =>
-      `${item.path}: known issue ${item.code} (finding ${item.finding}) expected ` +
-      `x${item.count}, observed x${item.observed}; ` +
-      (item.observed > item.count ? 'the defect grew' : 'tighten or remove the KNOWN_ISSUES entry'),
-  ),
-];
-
-module.exports = Object.freeze({
-  KNOWN_ISSUES,
-  formatGateReport,
-  gateIssues,
-  listGlbPaths,
-  selectGlbShard,
-  validateGlbArtifacts,
-});
+module.exports = Object.freeze({ validateGlbArtifacts });

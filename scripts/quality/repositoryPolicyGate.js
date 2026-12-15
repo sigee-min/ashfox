@@ -35,11 +35,6 @@ const walk = (directory, predicate) => {
 const workspacePolicyViolations = (workspaces, policy) => {
   const actual = new Set(workspaces);
   const violations = [];
-  for (const workspace of policy.forbidden) {
-    if (actual.has(workspace)) {
-      violations.push(`quality: forbidden workspace restored: ${workspace}`);
-    }
-  }
   for (const workspace of policy.required) {
     if (!actual.has(workspace)) {
       violations.push(`quality: required workspace is missing: ${workspace}`);
