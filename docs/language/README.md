@@ -21,6 +21,13 @@ On narrow screens, scroll wide reference tables horizontally to read the remaini
 Use `time` for VFX intervals and `x_axis`, `y_axis`, `z_axis` for frame basis directions.
 A single measurement keeps its specific name, such as a road's `width` or a cylinder's `height`.
 
+For a custom `tree_species`, `seed_offset` adds a signed 32-bit integer to the terrain seed and defaults to zero.
+Upgrading from name-based variation can change the branch design, quarter turn, mirror and forest root depth.
+To preserve placement, calculate `(fnv1a32("trees/" + oldId) + oldOffset) | 0` once in JavaScript
+using 32-bit FNV-1a and zero for an omitted old offset. Save the signed result as `seed_offset`.
+For example, `moonwood` with no previous offset becomes `seed_offset = -1750909625;`.
+Keep this number and branch order unchanged when renaming the species. Standard trees already use their previous values.
+
 ## Find a specification
 
 | Reference                               | Contents                                                                                       |
@@ -1215,7 +1222,7 @@ Growth and form
 | Field | Type and constraints | Optional | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Tags for world queries. |
-| `seed_offset` | `{"kind":"number","unit":"none","integer":true,"min":-2147483648,"max":2147483647}` | true | — | Offset the asset hash to preserve authored stamp variation. |
+| `seed_offset` | `{"kind":"number","unit":"none","integer":true,"min":-2147483648,"max":2147483647}` | true | — | Signed 32-bit value added to the terrain seed for tree variation. Defaults to zero and stays fixed across species renames. |
 | `tier` | `{"kind":"enum","values":["forest","courtyard","street"]}` | false | — | Planting scale from the tree envelopes. |
 | `branches` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Branch designs in authored order. |
 | `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |

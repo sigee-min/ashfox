@@ -97,7 +97,10 @@ export const growthSchemas = {
     ),
     fields: {
       tags,
-      seed_offset,
+      seed_offset: optional(
+        seed_offset.type,
+        'Signed 32-bit value added to the terrain seed for tree variation. Defaults to zero and stays fixed across species renames.',
+      ),
       tier: field({ kind: 'enum', values: treeTiers }, 'Planting scale from the tree envelopes.'),
       branches: field(list, 'Branch designs in authored order.'),
       height: field(pair, 'Height range in metres.'),

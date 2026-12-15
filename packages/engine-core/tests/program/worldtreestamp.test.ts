@@ -18,6 +18,7 @@ import type { WorldSourceUnit } from '../../src/project/world/contract';
 import { assertTreePoiClearance } from '../../src/compiler/world/treeImports';
 import { isBlockStampedAsset } from '../../src/export/targets/gltf/world/worldTreeIndex';
 import { treeChunkMarginM } from '../../src/compiler/world/worldTreePlan';
+import { worldBlockHash } from '../../src/compiler/world/worldBlockHash';
 import { planTreeStamp } from '../../src/compiler/world/treeStamp';
 import { WorldInputError, parseWorldSource } from '../../src/project/world';
 import { loadStdLibsCached } from '../support/showcasecache';
@@ -445,7 +446,7 @@ for (const count of [8, 16]) {
   );
 }
 
-// 6. Placement plan: seeded per (worldSeed, bx, bz, species); covers every transform and variant.
+// 6. Placement plan: seeded per (worldSeed, bx, bz, seed_offset); covers every transform and variant.
 const planProd: Pick<WorldProduct, 'growth' | 'trees' | 'source'> = paletteProd;
 assert.equal(planTreeStamp(planProd, 'unknown_species', 3, 4), null, 'unknown species id');
 assert.equal(planTreeStamp(planProd, 'granite_boulder', 3, 4), null, 'non-tree asset');
@@ -454,6 +455,38 @@ assert.deepEqual(
   planTreeStamp(planProd, 'english_oak', 3, 4),
   planTreeStamp(again, 'english_oak', 3, 4),
 );
+// Effective salts captured before the standard records migrated to direct offsets.
+for (const [id, salt] of Object.entries({
+  english_oak: 131,
+  norway_spruce: 8050,
+  scots_pine: 15969,
+  silver_birch: 23888,
+  weeping_willow: 31807,
+  alpine_snag: 39726,
+  orchard_tree: 47645,
+  blossom_maple: 55564,
+  savanna_cypress: 63483,
+  urban_street_tree: 71402,
+})) {
+  const meta = planProd.growth.species[id]!;
+  assert.equal(meta.salt, salt, id);
+  const variants = planProd.trees![id]!;
+  for (let x = -64; x < 64; x++) {
+    const hash = worldBlockHash(x, 0, 3, 91 + salt);
+    const plan = planTreeStamp(planProd, id, x, 3)!;
+    assert.equal(plan.variant, variants[hash % variants.length]);
+    assert.equal(plan.rotSteps, (hash >>> 10) & 3);
+    assert.equal(plan.mirrorX, Boolean(hash & 4096));
+    assert.equal(plan.yEmbed, meta.tier === 'forest' && ((hash >>> 13) & 3) === 0 ? -1 : 0);
+  }
+}
+for (const [id, salt] of Object.entries({
+  natural_boulder: 977,
+  deadfall: 8884,
+  shrub_hedge: 16791,
+})) {
+  assert.equal(familyProfiles[id]!.salt, salt, id);
+}
 const reseeded = {
   ...planProd,
   source: { ...planProd.source, terrain: { ...planProd.source.terrain, seed: 92 } },

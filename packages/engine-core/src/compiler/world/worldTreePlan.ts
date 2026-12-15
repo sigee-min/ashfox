@@ -1,7 +1,7 @@
 import { placementWorldDirection } from './footprint';
 /**
  * Deterministic block-structure placement SSOT for catalog trees and natural props. One hash of
- * `(worldSeed, bx, bz, speciesId)` picks a tree's design variant, quarter turn, X mirror and
+ * `(worldSeed + seed_offset, bx, bz)` picks a tree's design variant, quarter turn, X mirror and
  * tier-permitted root embed; a natural prop stamps the design its asset id names, turned by its
  * placement and mirrored by hash. LOD0/LOD1/LOD2 stamping, colliders, horizon silhouettes and
  * volume Y ranges all read this one plan.

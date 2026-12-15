@@ -11,11 +11,6 @@ export const emptyGrowth: Growth = { species: {}, families: {}, designs: {} };
 const reject = (file: string, message: string): never => {
   throw new SourceFailureError([{ file, code: 'world.growth', message }]);
 };
-// Resolve once per record so changing registry order cannot change a placement.
-const stampIdentity = <T extends string>(structureRef: T, offset = 0) => ({
-  structureRef,
-  salt: (fnv1a32(structureRef) + offset) | 0,
-});
 const checkVariants = (file: string, id: string, names: readonly string[]) => {
   if (!names.length || new Set(names).size !== names.length)
     reject(file, 'Expected unique designs for ' + id);
@@ -43,7 +38,8 @@ const speciesOf = (
   return Object.freeze({
     yardWeights,
     speciesId: id,
-    ...stampIdentity(`trees/${id}` as const, v.seed_offset),
+    structureRef: `trees/${id}` as const,
+    salt: v.seed_offset ?? 0,
     variants: v.branches,
     tags: v.tags,
     tier: v.tier,
@@ -79,9 +75,11 @@ export const resolveGrowth = (scope: RecordScope): Growth => {
       if (designs[name] || species[name]) reject(file, 'Ambiguous natural design ' + name);
       designs[name] = id;
     }
+    const structureRef = `nature/${id}` as const;
     families[id] = Object.freeze({
       family: id,
-      ...stampIdentity(`nature/${id}` as const, value.seed_offset),
+      structureRef,
+      salt: (fnv1a32(structureRef) + (value.seed_offset ?? 0)) | 0,
       variants: value.variants,
       species: value.form,
       tags: value.tags,

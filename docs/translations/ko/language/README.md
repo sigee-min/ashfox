@@ -18,6 +18,13 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`, `z_axis`로 지정합니다.
 도로의 `width`나 원기둥의 `height`처럼 치수가 하나인 경우에는 해당 치수의 이름을 그대로 씁니다.
 
+사용자 정의 `tree_species`의 `seed_offset`은 지형 시드에 더하는 부호 있는 32비트 정수이며 기본값은 0입니다.
+이름으로 변형을 정하던 버전에서 업그레이드하면 가지 디자인, 90도 단위 회전, 좌우 반전, 숲 나무의 뿌리 깊이가 달라질 수 있습니다.
+기존 배치를 유지하려면 32비트 FNV-1a를 사용해 JavaScript에서 `(fnv1a32("trees/" + oldId) + oldOffset) | 0`을 한 번 계산하세요.
+기존 오프셋이 없으면 0으로 계산하고 부호 있는 결과를 `seed_offset`에 저장하세요.
+예를 들어 오프셋이 없던 `moonwood`에는 `seed_offset = -1750909625;`를 지정합니다.
+수종 이름을 바꿀 때는 이 값과 가지 순서를 유지하세요. 표준 나무에는 이미 기존 값이 적용되어 있습니다.
+
 ## 스펙 찾아보기
 
 | 레퍼런스                         | 내용                                                                                     |
@@ -1204,7 +1211,7 @@ Growth and form
 | 필드 | 타입과 제약 조건 | 선택 여부 | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
 | `tags` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Tags for world queries. |
-| `seed_offset` | `{"kind":"number","unit":"none","integer":true,"min":-2147483648,"max":2147483647}` | true | — | Offset the asset hash to preserve authored stamp variation. |
+| `seed_offset` | `{"kind":"number","unit":"none","integer":true,"min":-2147483648,"max":2147483647}` | true | — | Signed 32-bit value added to the terrain seed for tree variation. Defaults to zero and stays fixed across species renames. |
 | `tier` | `{"kind":"enum","values":["forest","courtyard","street"]}` | false | — | Planting scale from the tree envelopes. |
 | `branches` | `{"kind":"list","of":{"kind":"tag"},"maxItems":64}` | false | — | Branch designs in authored order. |
 | `height` | `{"kind":"vec2","unit":"none"}` | false | — | Height range in metres. |
