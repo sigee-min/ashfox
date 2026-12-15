@@ -42,7 +42,7 @@ import {
   validateSnakeKey,
   type BlockParserState,
 } from './blockCursor';
-import { parseBlockExpr, parseOptionalEasing } from './blockExpr';
+import { parseExpr, parseOptionalEasing } from './blockExpr';
 import { lexProgramSource, recoverUnitDiagnostics, type ProgramToken } from './lex';
 import { expandStaticForTokens } from '@ashfox/internal-contracts/program';
 
@@ -158,7 +158,7 @@ const parseImportStmt = (s: BlockParserState, topLevel: boolean): AshfoxImportSt
 const parseAssignStmt = (s: BlockParserState): AshfoxAssignStmt => {
   const path = readDottedPath(s, true, 'Expected a snake_case property key.');
   expectSym(s, '=', 'Expected = in an assignment.');
-  const value = parseBlockExpr(s);
+  const value = parseExpr(s);
   const easing = value.kind === 'transition' ? null : parseOptionalEasing(s);
   const semi = expectSym(s, ';', 'Assignments must end with ;.');
   return freeze({
@@ -221,7 +221,7 @@ const readBareItem = (s: BlockParserState, kind: string, items: AshfoxBareItem[]
     while (afterParen !== null && s.index < afterParen) takeTok(s);
     return;
   }
-  const expr = parseBlockExpr(s);
+  const expr = parseExpr(s);
   if (expr.kind === 'path' && checkSym(s, '=')) {
     validateSnakeKey(s, {
       kind: 'identifier',

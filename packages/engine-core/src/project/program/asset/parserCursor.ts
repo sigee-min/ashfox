@@ -1,8 +1,18 @@
 import { afterStatement } from '@ashfox/internal-contracts/program';
 import { declFailure, type DiagnosticDetails } from '@ashfox/internal-contracts';
 import type { ProgramExpr } from '../syntax/contract';
-import { parseProgramExpression } from '../syntax/expression';
-import { PROGRAM_PARSE_NESTING_LIMIT } from '../../limits';
+import { parseExpr } from '../syntax/blockExpr';
+import {
+  currentTok,
+  takeTok,
+  atEnd,
+  checkSym,
+  matchSym,
+  checkWord,
+  enterDepth,
+  leaveDepth,
+  expectSym,
+} from '../syntax/blockCursor';
 import type { SourceSpan } from '../../source/contract';
 import type { AssetDiagnostic, AssetQualifiedName } from './contract';
 import {
@@ -18,30 +28,29 @@ export class ParserLimit extends ParserAbort {}
 
 /** Low-level token stream cursor, diagnostic recorder, and recovery primitives for asset parsing. */
 export class ParserCursor {
-  protected index = 0;
-  private depth = 0;
+  readonly asset = true;
+  index = 0;
+  depth = 0;
   private declarations = 0;
   protected lastBlockEnd: SourceSpan | null = null;
-  protected readonly diagnostics: AssetDiagnostic[] = [];
+  readonly diagnostics: AssetDiagnostic[] = [];
 
   constructor(
-    protected readonly tokens: readonly Token[],
+    readonly tokens: readonly Token[],
     protected readonly source: string,
-    protected readonly path: string,
+    readonly path: string,
   ) {}
 
   protected current(): Token {
-    return this.tokens[this.index] ?? this.tokens[this.tokens.length - 1]!;
+    return currentTok(this);
   }
 
   protected end(): boolean {
-    return this.current().kind === 'eof';
+    return atEnd(this);
   }
 
   protected take(): Token {
-    const token = this.current();
-    if (!this.end()) this.index += 1;
-    return token;
+    return takeTok(this);
   }
 
   protected prevSpan(): SourceSpan {
@@ -54,17 +63,15 @@ export class ParserCursor {
   }
 
   protected check(value: string): boolean {
-    return !this.end() && this.current().kind === 'symbol' && this.current().value === value;
+    return checkSym(this, value);
   }
 
   protected match(value: string): boolean {
-    if (!this.check(value)) return false;
-    this.take();
-    return true;
+    return matchSym(this, value);
   }
 
   protected checkWord(value: string): boolean {
-    return !this.end() && this.current().kind === 'identifier' && this.current().value === value;
+    return checkWord(this, value);
   }
 
   protected matchWord(value: string): boolean {
@@ -101,9 +108,7 @@ export class ParserCursor {
   }
 
   protected expect(value: string, message: string): Token {
-    if (this.check(value)) return this.take();
-    this.fail('asset.expected-token', message);
-    return this.current();
+    return expectSym(this, value, message);
   }
 
   protected expectWord(value: string, message: string): Token {
@@ -113,15 +118,11 @@ export class ParserCursor {
   }
 
   protected enter(token = this.current()): void {
-    this.depth += 1;
-    if (this.depth > PROGRAM_PARSE_NESTING_LIMIT) {
-      this.fail('asset.nesting-limit', 'Asset source nesting exceeds the parser limit.', token);
-      throw new ParserLimit();
-    }
+    enterDepth(this, token);
   }
 
   protected leave(): void {
-    this.depth -= 1;
+    leaveDepth(this);
   }
 
   protected count(): void {
@@ -176,17 +177,7 @@ export class ParserCursor {
   }
 
   protected expression(): ProgramExpr {
-    return parseProgramExpression({
-      qualifiedNames: true,
-      current: () => this.current(),
-      take: () => this.take(),
-      check: (value) => this.check(value),
-      match: (value) => this.match(value),
-      fail: (code, message, token, hint, details) =>
-        this.fail(code.replace(/^(?:model|program)\./, 'asset.'), message, token, hint, details),
-      enterDepth: () => this.enter(),
-      leaveDepth: () => this.leave(),
-    });
+    return parseExpr(this);
   }
 
   protected assignment(): boolean {

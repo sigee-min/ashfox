@@ -2,9 +2,17 @@ import assert from 'node:assert/strict';
 
 import {
   ARITHMETIC_PRECEDENCE,
+  PROGRAM_PARSE_NESTING_LIMIT,
   parseBinaryExpr,
   tryParseBinaryExpr,
 } from '@ashfox/internal-contracts/program';
+import { ParserCursor } from '../../src/project/program/asset/parserCursor';
+import { parseExpr } from '../../src/project/program/syntax/blockExpr';
+import {
+  BlockAbort,
+  currentTok,
+  type ExpressionState,
+} from '../../src/project/program/syntax/blockCursor';
 import { lexProgramSource } from '../../src/project/program/syntax/lex';
 
 type TestAst =
@@ -131,4 +139,80 @@ const parseWith = (
 {
   assert.equal(parseWith('1 + bad', { failOnPrimary: 'bad' }).runTry(), null);
   assert.equal(parseWith('1 / 0', { failOnOp: '/' }).runTry(), null);
+}
+
+// Exercise the same token stream at the two declaration boundaries.
+for (const asset of [true, false]) {
+  const domain = asset ? 'asset' : 'program';
+  const cursor = (source: string): ExpressionState => {
+    const { tokens } = lexProgramSource(source);
+    return asset
+      ? new ParserCursor(tokens, source, 'test')
+      : {
+          tokens,
+          path: 'test',
+          diagnostics: [],
+          imports: new Set(),
+          index: 0,
+          depth: 0,
+          statements: 0,
+        };
+  };
+  const read = (source: string) => {
+    const state = cursor(source);
+    const expr = parseExpr(state);
+    assert.ok(Object.isFrozen(expr));
+    assert.equal(state.depth, 0);
+    return { expr, diagnostics: state.diagnostics, next: currentTok(state).value };
+  };
+
+  const { expr, diagnostics } = read('f(g(.5ms), 12.5%, -(1 + 2) * 3)');
+  assert.deepEqual(diagnostics, []);
+  assert.ok(expr.kind === 'call' && Object.isFrozen(expr.args));
+  const [inner, percent, product] = expr.args;
+  assert.ok(inner?.kind === 'call' && percent?.kind === 'number');
+  const ms = inner.args[0];
+  assert.ok(ms?.kind === 'number');
+  assert.equal(ms.unit, asset ? 'second' : 'millisecond');
+  assert.equal(ms.numerator, 5n);
+  assert.equal(ms.denominator, asset ? 10000n : 10n);
+  assert.equal(percent.numerator, 125n);
+  assert.equal(percent.denominator, asset ? 1000n : 10n);
+  assert.ok(product?.kind === 'binary' && product.operator === '*');
+  assert.ok(product.left.kind === 'unary' && product.left.operand.kind === 'binary');
+
+  const pair = read('(1, 2)').expr;
+  assert.equal(pair.kind, asset ? 'vector' : 'tuple');
+  assert.equal(pair.span.start.offset, asset ? 1 : 0);
+  assert.equal(pair.span.end.offset, 6);
+  assert.equal(read('[1, 2]').expr.kind, asset ? 'vector' : 'list');
+  assert.equal(read('a.x').expr.kind, asset ? 'member' : 'path');
+  assert.equal(read('a.x.b').expr.kind, asset ? 'name' : 'path');
+  assert.equal(read('a.b(c)').next, asset ? '(' : '');
+  assert.equal(read('f().x.y').diagnostics[0]?.code, asset ? 'asset.invalid-member' : undefined);
+  assert.equal(read('f(a=1)').diagnostics.length, asset ? 1 : 0);
+  assert.equal(read('1..2 -> 3 linear(1)').expr.kind, asset ? 'number' : 'transition');
+
+  const invalid = read('3degg').diagnostics[0]!;
+  assert.equal(invalid.code, domain + '.invalid-number-unit');
+  assert.deepEqual(invalid.suggestions, ['deg']);
+  assert.equal(invalid.span.end.offset, 5);
+  const missing = read('f(1;');
+  assert.equal(missing.next, ';');
+  assert.equal(missing.diagnostics[0]?.code, domain + '.expected-token');
+  assert.equal(missing.diagnostics[0]?.span.start.offset, 3);
+
+  const limit = PROGRAM_PARSE_NESTING_LIMIT;
+  for (const [open, close] of [
+    ['(', ')'],
+    ['f(', ')'],
+    ['[', ']'],
+    ['-', ''],
+  ] as const) {
+    const nested = (n: number) => open.repeat(n) + '1' + close.repeat(n);
+    assert.deepEqual(read(nested(limit - 1)).diagnostics, []);
+    const state = cursor(nested(limit));
+    assert.throws(() => parseExpr(state), BlockAbort);
+    assert.equal(state.diagnostics[0]?.code, domain + '.nesting-limit');
+  }
 }

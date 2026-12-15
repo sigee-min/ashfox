@@ -1,25 +1,12 @@
-import { SHORT_TO_DESIGN_UNIT } from '@ashfox/internal-contracts';
+import { exactDecimalParts, SHORT_TO_DESIGN_UNIT } from '@ashfox/internal-contracts';
 import { freeze } from '../../../immutable';
 import { docsHint, suggestUnit } from '../../source/suggest';
 import type {
-  AshfoxBoolExpr,
-  AshfoxCallExpr,
-  AshfoxColorExpr,
-  AshfoxEasing,
   AshfoxExpr,
+  AshfoxEasing,
   AshfoxInlineMapExpr,
-  AshfoxListExpr,
   AshfoxMapEntry,
-  AshfoxMemberExpr,
-  AshfoxNumberExpr,
-  AshfoxPathExpr,
-  AshfoxRangeExpr,
-  AshfoxStringExpr,
-  AshfoxTransitionExpr,
   AshfoxTransitionStep,
-  AshfoxTupleExpr,
-  AshfoxUnaryExpr,
-  AshfoxUnit,
 } from './blockAst';
 import {
   atEnd,
@@ -36,37 +23,46 @@ import {
   takeTok,
   validateSnakeKey,
   type BlockParserState,
+  type ExpressionState,
+  type AssetExpressionState,
 } from './blockCursor';
-import type { ProgramBinaryOperator } from './contract';
+import type { ProgramToken } from './lex';
+import type { ProgramBinaryOperator, ProgramExpr, ProgramUnit } from './contract';
 import { parseBinaryExpr } from '@ashfox/internal-contracts/program';
 
-const exactDecimal = (
-  text: string,
-): { readonly numerator: bigint; readonly denominator: bigint } | null => {
-  const match = /^([0-9]+)(?:\.([0-9]+))?$/.exec(text) ?? /^\.(\d+)$/.exec(text);
-  if (match === null) return null;
-  const fraction = match[2] ?? (text.startsWith('.') ? match[1]! : '');
-  const whole = text.startsWith('.') ? '0' : (match[1] ?? '0');
-  return {
-    numerator: BigInt(whole + fraction),
-    denominator: 10n ** BigInt(fraction.length),
-  };
+// A recursive descent keeps the same state throughout, so every child belongs
+// to the same expression domain as its parent.
+type Expr = ProgramExpr | AshfoxExpr;
+type Parsed<S> = S extends AssetExpressionState ? ProgramExpr : AshfoxExpr;
+
+const assetUnits: Readonly<Partial<Record<string, ProgramUnit>>> = {
+  '': 'plain',
+  u: 'unit',
+  px: 'texel',
+  deg: 'degree',
+  s: 'second',
+  ms: 'second',
+  '%': 'ratio',
 };
 
-const parseNumberExpr = (s: BlockParserState): AshfoxNumberExpr => {
+const assetDivisor = (suffix: string) => (suffix === 'ms' ? 1000n : suffix === '%' ? 100n : 1n);
+
+const parseNumberExpr = (s: ExpressionState): Expr => {
   const tok = takeTok(s);
   const match = /^([0-9]+(?:\.[0-9]+)?|\.[0-9]+)([A-Za-z%]*)$/.exec(tok.value);
-  const parsed = match === null ? null : exactDecimal(match[1]!);
+  const parsed = match === null ? null : exactDecimalParts(match[1]!);
   const rawUnit = match?.[2] ?? '';
-  const unit: AshfoxUnit | undefined = SHORT_TO_DESIGN_UNIT[rawUnit];
+  const units = s.asset ? assetUnits : SHORT_TO_DESIGN_UNIT;
+  const unit = units[rawUnit];
+  const domain = s.asset ? 'asset' : 'program';
   if (match === null || parsed === null) {
-    failAt(s, 'program.invalid-number', 'Numeric literals must be finite.', tok);
+    failAt(s, `${domain}.invalid-number`, 'Numeric literals must be finite.', tok);
   } else if (unit === undefined) {
-    const allowed = Object.keys(SHORT_TO_DESIGN_UNIT).filter(Boolean);
+    const allowed = Object.keys(units).filter(Boolean);
     const suggested = suggestUnit(rawUnit, allowed);
     failAt(
       s,
-      'program.invalid-number-unit',
+      `${domain}.invalid-number-unit`,
       `Unsupported numeric unit "${rawUnit}".`,
       tok,
       docsHint('model'),
@@ -80,7 +76,7 @@ const parseNumberExpr = (s: BlockParserState): AshfoxNumberExpr => {
   return freeze({
     kind: 'number',
     numerator: parsed?.numerator ?? 0n,
-    denominator: parsed?.denominator ?? 1n,
+    denominator: (parsed?.denominator ?? 1n) * (s.asset ? assetDivisor(rawUnit) : 1n),
     text: match?.[1] ?? '0',
     unit: unit ?? 'plain',
     rawUnit,
@@ -88,86 +84,81 @@ const parseNumberExpr = (s: BlockParserState): AshfoxNumberExpr => {
   });
 };
 
-const parseCommaList = (s: BlockParserState, close: string): readonly AshfoxExpr[] => {
-  const items: AshfoxExpr[] = [];
+const parseCommaList = <S extends ExpressionState>(
+  s: S,
+  close: string,
+  items: Parsed<S>[] = [],
+) => {
   while (!checkSym(s, close) && !atEnd(s)) {
-    items.push(parseBlockExpr(s));
+    items.push(parseExpr(s));
     if (!matchSym(s, ',')) break;
   }
   return freeze(items);
 };
 
-const parseIdentOrCall = (s: BlockParserState): AshfoxExpr => {
+const closeItems = (s: ExpressionState, close: string, label: string) => {
+  const tok = currentTok(s);
+  // A quoted closer ends asset recovery without consuming the string.
+  if (s.asset && tok.value === close && tok.kind !== 'symbol') return tok;
+  return expectSym(s, close, `Expected ${close} to close a ${label}.`);
+};
+
+const parseIdentOrCall = (s: ExpressionState): Expr => {
   const first = takeTok(s);
-  if (first.value === 'true' || first.value === 'false') {
+  if (first.value === 'true' || first.value === 'false')
     return freeze({
       kind: 'boolean',
       value: first.value === 'true',
       span: first.span,
-    } satisfies AshfoxBoolExpr);
-  }
+    });
   const segments = [first.value];
-  let endSpan = first.span;
-  while (checkSym(s, '.') && peekTok(s).kind === 'identifier') {
+  let end = first.span;
+  while (!s.asset && checkSym(s, '.') && peekTok(s).kind === 'identifier') {
     takeTok(s);
     const next = takeTok(s);
     segments.push(next.value);
-    endSpan = next.span;
+    end = next.span;
   }
-  const full = segments.join('.');
   if (!matchSym(s, '(')) {
+    if (s.asset) return freeze({ kind: 'name', value: first.value, span: first.span });
     return freeze({
       kind: 'path',
       segments: freeze(segments),
-      value: full,
-      span: joinSpan(first.span, endSpan),
-    } satisfies AshfoxPathExpr);
+      value: segments.join('.'),
+      span: joinSpan(first.span, end),
+    });
   }
   const args =
-    currentTok(s).kind === 'identifier' && peekTok(s).value === '='
+    !s.asset && currentTok(s).kind === 'identifier' && peekTok(s).value === '='
       ? freeze([parseInlineMap(s, first, ')')])
       : parseCommaList(s, ')');
-  const close = expectSym(s, ')', 'Expected ) to close a call.');
-  return freeze({
-    kind: 'call',
-    callee: full,
-    args,
-    span: joinSpan(first.span, close.span),
-  } satisfies AshfoxCallExpr);
+  const span = joinSpan(first.span, closeItems(s, ')', 'call').span);
+  return s.asset
+    ? freeze({ kind: 'call', name: first.value, args: args as ProgramExpr[], span })
+    : freeze({ kind: 'call', callee: segments.join('.'), args: args as AshfoxExpr[], span });
 };
 
-const parseTupleOrGroup = (s: BlockParserState): AshfoxExpr => {
+const parseSequence = (s: ExpressionState): Expr => {
   const open = takeTok(s);
-  if (checkSym(s, ')')) {
-    const close = takeTok(s);
-    return freeze({
-      kind: 'tuple',
-      elements: freeze([]),
-      span: joinSpan(open.span, close.span),
-    } satisfies AshfoxTupleExpr);
+  const tuple = open.value === '(';
+  const close = tuple ? ')' : ']';
+  const items: Expr[] = [];
+  if (tuple && (s.asset || !checkSym(s, ')'))) {
+    const first = parseExpr(s);
+    if (!matchSym(s, ',')) {
+      expectSym(s, ')', 'Expected ) to close a grouped expression.');
+      return first;
+    }
+    items.push(first);
   }
-  const first = parseBlockExpr(s);
-  if (!matchSym(s, ',')) {
-    expectSym(s, ')', 'Expected ) to close a grouped expression.');
-    return first;
-  }
-  const rest = parseCommaList(s, ')');
-  const close = expectSym(s, ')', 'Expected ) to close a tuple.');
+  const elements = parseCommaList(s, close, items);
+  const end = closeItems(s, close, tuple ? 'tuple' : s.asset ? 'vector' : 'list');
+  const span = joinSpan(s.asset && tuple ? items[0]!.span : open.span, end.span);
+  if (s.asset) return freeze({ kind: 'vector', values: elements as ProgramExpr[], span });
   return freeze({
-    kind: 'tuple',
-    elements: freeze([first, ...rest]),
-    span: joinSpan(open.span, close.span),
-  } satisfies AshfoxTupleExpr);
-};
-
-const parseListExpr = (s: BlockParserState): AshfoxListExpr => {
-  const open = takeTok(s);
-  const elements = parseCommaList(s, ']');
-  const close = expectSym(s, ']', 'Expected ] to close a list.');
-  return freeze({
-    kind: 'list',
-    elements,
-    span: joinSpan(open.span, close.span),
+    kind: tuple ? 'tuple' : 'list',
+    elements: elements as AshfoxExpr[],
+    span,
   });
 };
 
@@ -179,7 +170,7 @@ const parseInlineMap = (s: BlockParserState, open = takeTok(s), end = '}'): Ashf
       const key = expectIdent(s, 'Expected snake_case key in inline map.');
       validateSnakeKey(s, key);
       expectSym(s, '=', 'Expected = in inline map entry.');
-      const value = parseBlockExpr(s);
+      const value = parseExpr(s);
       if (end === ')') {
         if (!checkSym(s, end)) expectSym(s, ',', 'Expected comma between named arguments.');
       } else if (!matchSym(s, ';') && !checkSym(s, end)) matchSym(s, ',');
@@ -187,62 +178,102 @@ const parseInlineMap = (s: BlockParserState, open = takeTok(s), end = '}'): Ashf
     }
     const close =
       end === ')' ? currentTok(s) : expectSym(s, '}', 'Expected } to close inline map.');
-    return freeze({ kind: 'map', entries: freeze(entries), span: joinSpan(open.span, close.span) });
+    return freeze({
+      kind: 'map',
+      entries: freeze(entries),
+      span: joinSpan(open.span, close.span),
+    });
   } finally {
     leaveDepth(s);
   }
 };
 
-const parseAtom = (s: BlockParserState): AshfoxExpr => {
-  const tok = currentTok(s);
-  if (tok.kind === 'number') return parseNumberExpr(s);
-  if (tok.kind === 'string') {
-    takeTok(s);
-    return freeze({ kind: 'string', value: tok.value, span: tok.span } satisfies AshfoxStringExpr);
+const assetMember = (
+  s: AssetExpressionState,
+  object: ProgramExpr,
+  token: ProgramToken,
+): ProgramExpr => {
+  const member = token.value;
+  const span = joinSpan(object.span, token.span);
+  // A further segment resolves a tentative axis (a.x.b) as qualification.
+  if (object.kind === 'member' && object.object.kind === 'name') {
+    const value = [object.object.value, object.member, member].join('.');
+    return freeze({ kind: 'name', value, span });
   }
-  if (tok.kind === 'color') {
-    takeTok(s);
-    return freeze({ kind: 'color', value: tok.value, span: tok.span } satisfies AshfoxColorExpr);
+  if (member !== 'x' && member !== 'y' && member !== 'z') {
+    if (object.kind === 'name')
+      return freeze({ kind: 'name', value: object.value + '.' + member, span });
+    failAt(s, 'asset.invalid-member', 'Vector member access only supports .x, .y, or .z.', token);
+    return object;
   }
-  if (tok.kind === 'identifier') return parseIdentOrCall(s);
-  if (checkSym(s, '(')) return parseTupleOrGroup(s);
-  if (checkSym(s, '[')) return parseListExpr(s);
-  if (checkSym(s, '{')) return parseInlineMap(s);
-  failAt(s, 'program.expected-expression', 'Expected an expression.', tok);
-  if (!checkSym(s, ';') && !checkSym(s, '}')) takeTok(s);
-  return freeze({
-    kind: 'number',
-    numerator: 0n,
-    denominator: 1n,
-    text: '0',
-    unit: 'plain',
-    rawUnit: '',
-    span: tok.span,
-  });
+  if (object.kind === 'member') {
+    failAt(s, 'asset.invalid-member', 'Vector member access cannot be chained.', token);
+    return object;
+  }
+  return freeze({ kind: 'member', object, member, span });
 };
 
-const parsePostfix = (s: BlockParserState): AshfoxExpr => {
-  let result = parseAtom(s);
-  while (checkSym(s, '.') && peekTok(s).kind === 'identifier') {
+const parseAtom = (s: ExpressionState): Expr | null => {
+  const tok = currentTok(s);
+  if (tok.kind === 'number') return parseNumberExpr(s);
+  if (tok.kind === 'string' || tok.kind === 'color') {
     takeTok(s);
-    const member = takeTok(s);
+    return freeze({ kind: tok.kind, value: tok.value, span: tok.span });
+  }
+  if (tok.kind === 'identifier') return parseIdentOrCall(s);
+  if (checkSym(s, '(') || checkSym(s, '[')) return parseSequence(s);
+  if (!s.asset && checkSym(s, '{')) return parseInlineMap(s);
+  return null;
+};
+
+const parsePostfix = (s: ExpressionState): Expr => {
+  const tok = currentTok(s);
+  let result = parseAtom(s);
+  if (!result) {
+    failAt(
+      s,
+      s.asset ? 'asset.expected-expression' : 'program.expected-expression',
+      'Expected an expression.',
+      tok,
+    );
+    if (!checkSym(s, ';') && !checkSym(s, '}')) takeTok(s);
     result = freeze({
-      kind: 'member',
-      object: result,
-      member: member.value,
-      span: joinSpan(result.span, member.span),
-    } satisfies AshfoxMemberExpr);
+      kind: 'number',
+      numerator: 0n,
+      denominator: 1n,
+      text: '0',
+      unit: 'plain',
+      rawUnit: '',
+      span: tok.span,
+    });
+    if (s.asset) return result;
+  }
+  while (checkSym(s, '.') && (s.asset || peekTok(s).kind === 'identifier')) {
+    takeTok(s);
+    if (currentTok(s).kind !== 'identifier') {
+      failAt(s, 'asset.expected-identifier', 'A vector member requires x, y, or z after the dot.');
+      break;
+    }
+    const member = takeTok(s);
+    result = s.asset
+      ? assetMember(s, result as ProgramExpr, member)
+      : freeze({
+          kind: 'member',
+          object: result as AshfoxExpr,
+          member: member.value,
+          span: joinSpan(result.span, member.span),
+        });
   }
   return result;
 };
 
-const parseBlockBinary = (s: BlockParserState): AshfoxExpr =>
-  parseBinaryExpr<AshfoxExpr>({
+const parseBinary = <S extends ExpressionState>(s: S): Parsed<S> =>
+  parseBinaryExpr<Expr>({
     current: () => currentTok(s),
     take: () => takeTok(s),
     primary: () => parsePostfix(s),
     withDepth: (op, parse) => {
-      enterDepth(s, op);
+      enterDepth(s, s.asset ? currentTok(s) : op);
       try {
         return parse();
       } finally {
@@ -255,7 +286,7 @@ const parseBlockBinary = (s: BlockParserState): AshfoxExpr =>
         operator: op.value as '+' | '-',
         operand,
         span: joinSpan(op.span, operand.span),
-      } satisfies AshfoxUnaryExpr),
+      } as Expr),
     binary: (op, left, right) =>
       freeze({
         kind: 'binary',
@@ -263,19 +294,19 @@ const parseBlockBinary = (s: BlockParserState): AshfoxExpr =>
         left,
         right,
         span: joinSpan(left.span, right.span),
-      }),
-  });
+      } as Expr),
+  }) as Parsed<S>;
 
 const parseRangeExpr = (s: BlockParserState): AshfoxExpr => {
-  const min = parseBlockBinary(s);
+  const min = parseBinary(s);
   if (!matchSym(s, '..')) return min;
-  const max = parseBlockBinary(s);
+  const max = parseBinary(s);
   return freeze({
     kind: 'range',
     min,
     max,
     span: joinSpan(min.span, max.span),
-  } satisfies AshfoxRangeExpr);
+  });
 };
 
 export const parseOptionalEasing = (s: BlockParserState): AshfoxEasing | null => {
@@ -283,16 +314,28 @@ export const parseOptionalEasing = (s: BlockParserState): AshfoxEasing | null =>
   const name = takeTok(s);
   validateSnakeKey(s, name);
   if (!matchSym(s, '(')) {
-    return freeze({ kind: 'easing', name: name.value, args: freeze([]), span: name.span });
+    return freeze({
+      kind: 'easing',
+      name: name.value,
+      args: freeze([]),
+      span: name.span,
+    });
   }
   const args = parseCommaList(s, ')');
   const close = expectSym(s, ')', 'Expected ) to close easing arguments.');
-  return freeze({ kind: 'easing', name: name.value, args, span: joinSpan(name.span, close.span) });
+  return freeze({
+    kind: 'easing',
+    name: name.value,
+    args,
+    span: joinSpan(name.span, close.span),
+  });
 };
 
-export const parseBlockExpr = (s: BlockParserState): AshfoxExpr => {
+export function parseExpr<S extends ExpressionState>(s: S): Parsed<S>;
+export function parseExpr(s: ExpressionState): Expr {
   enterDepth(s);
   try {
+    if (s.asset) return parseBinary(s);
     const first = parseRangeExpr(s);
     if (!checkSym(s, '->')) return first;
     const steps: AshfoxTransitionStep[] = [
@@ -309,8 +352,8 @@ export const parseBlockExpr = (s: BlockParserState): AshfoxExpr => {
       kind: 'transition',
       steps: freeze(steps),
       span: joinSpan(first.span, last.span),
-    } satisfies AshfoxTransitionExpr);
+    });
   } finally {
     leaveDepth(s);
   }
-};
+}
