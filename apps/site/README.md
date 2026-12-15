@@ -8,6 +8,9 @@ language: `/` and `/docs/` in English, `/ko/` and `/ko/docs/` in Korean.
 - The site imports no product or engine package.
 - `dist/` contains the site fragment consumed by `npm run build:public`.
 
+Documentation search includes Ashfox commands in inline code and code blocks.
+For example, search for `ashfox doctor` to find the installation and CLI guides.
+
 The copied agent instruction points to the selected language’s asset workflow guide.
 See [localization maintenance](../../docs/contributing/localization.md) to add a language.
 Canonical and social metadata use `https://ashfox.io`.

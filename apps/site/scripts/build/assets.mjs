@@ -178,6 +178,7 @@ export const buildDocsSearch = async ({ documents, locales, outputRoot, assets }
           route: doc.route,
           description: doc.description,
           headings: doc.toc.map((t) => t.text),
+          commands: doc.commands,
         })),
       ),
     );

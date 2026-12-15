@@ -331,6 +331,7 @@ const entry = {
   section: 'Guide',
   description: 'Audio',
   headings: [],
+  commands: [],
 };
 for (const [lang, error, retry] of [
   ['en', 'Could not load the search index.', 'Try again'],
@@ -343,6 +344,7 @@ for (const [lang, error, retry] of [
     (request) => request.resolve(Response.json({})),
     (request) => request.resolve(Response.json([entry, null])),
     (request) => request.resolve(Response.json([{ ...entry, headings: 'invalid' }])),
+    (request) => request.resolve(Response.json([{ ...entry, commands: [null] }])),
   ]) {
     const ui = searchFixture(lang);
     ui.clickOpen();
@@ -386,6 +388,7 @@ const catalog = Array.from({ length: 30 }, (_, i) => ({
   route: `/docs/onlyroute/${i}/`,
   section: i % 3 === 0 ? 'Other' : 'GUIDE',
   description: i === 29 ? 'Unique Audio' : 'Overview',
+  commands: i === 29 ? ['ashfox doctor'] : i === 0 ? ['ashfox guide'] : [],
   headings: i < 12 ? ['Limit'] : i === 29 ? ['Wave', 'FoRm'] : [],
 }));
 const haystacks = catalog.map(
@@ -395,7 +398,8 @@ const ui = searchFixture('en');
 ui.clickOpen();
 ui.requests[0].resolve(Response.json(catalog));
 await afterEvents();
-assert.deepEqual(ui.calls.normalize, [...haystacks, '']);
+const normalization = haystacks.flatMap((hay, i) => [hay, catalog[i].commands.join('\n')]);
+assert.deepEqual(ui.calls.normalize, [...normalization, '']);
 assert.deepEqual(ui.calls.match, []);
 
 const resultRoutes = () =>
@@ -413,6 +417,7 @@ for (const [query, indices, scanCount] of [
   ['UNIQUE audio', [29], 30],
   ['wave FORM', [29], 30],
   ['Audio Wave', [29], 30],
+  ['ASHFOX doctor', [29], 30],
   ['onlyroute', [], 30],
 ]) {
   ui.calls.normalize.length = 0;
@@ -423,7 +428,7 @@ for (const [query, indices, scanCount] of [
   if (indices.length === 0) assert.equal(ui.results.textContent, 'No results found.');
   assert.deepEqual(ui.calls.normalize, [query.trim()], query);
   assert.deepEqual(
-    ui.calls.match,
+    ui.calls.match.filter((text) => text.startsWith('doc ')),
     haystacks.slice(0, scanCount).map((hay) => hay.toLowerCase()),
     query,
   );
