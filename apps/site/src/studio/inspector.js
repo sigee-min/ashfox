@@ -219,7 +219,7 @@ const renderAssetInspector = async (els, state, entry, ctx) => {
   if (els.specsEl) els.specsEl.textContent = entry.specs?.[ctx.lang] || entry.specs?.en || '';
   if (els.summaryEl)
     els.summaryEl.textContent = entry.summary?.[ctx.lang] || entry.summary?.en || '';
-  if (els.downloadEl) els.downloadEl.href = entry.outputHref;
+  if (els.downloadEl) els.downloadEl.href = entry.downloadHref;
   if (els.srcPathEl) els.srcPathEl.textContent = entry.sourcePath;
   if (els.srcLinkEl) els.srcLinkEl.href = entry.sourceHref;
 

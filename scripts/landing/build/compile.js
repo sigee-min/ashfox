@@ -9,48 +9,30 @@ const {
   listShowcaseWorkspaces,
 } = require('../workspaces.js');
 const { inspectGlbMeta } = require('./inspect');
-const { worldChunkFile } = require('../../../packages/library/sdk/spec/worldManifest.ts');
-
 const { galleryDomain } = require('../domains');
 const catalogFileStem = (id) => id.replaceAll('_', '-');
 
-const collectWorldPackage = (dir, expId, outputRelDir) => {
-  const manifestRel = `${expId}.world.json`;
-  const manifestBytes = fs.readFileSync(path.join(dir, manifestRel));
+// The CLI verifies the complete world inventory before publishing its export mirror.
+const collectWorldPackage = ({ directory, files }, outputRelDir) => {
+  const manifestRel = files.find((file) => file.endsWith('.world.json'));
+  if (!manifestRel) throw new Error(`Missing world manifest in ${directory}`);
+  const manifestBytes = fs.readFileSync(path.join(directory, manifestRel));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
   const extraFiles = [];
   const lodSet = new Set();
   let triangles = 0;
   let vertices = 0;
-  let totalGlbBytes = 0;
-
-  const pushAssetFile = (relPath, countGlb = false) => {
-    const abs = path.join(dir, relPath);
-    if (!fs.existsSync(abs)) return;
-    const bytes = fs.readFileSync(abs);
-    extraFiles.push({ outPath: path.posix.join(outputRelDir, relPath), bytes });
-    if (countGlb) {
-      totalGlbBytes += bytes.byteLength;
-      const meta = inspectGlbMeta(bytes);
-      triangles += meta.triangles;
-      vertices += meta.vertices;
-      for (const lod of meta.lods) lodSet.add(lod);
-    }
-  };
-
-  if (manifest.horizonFile) pushAssetFile(manifest.horizonFile, true);
-  if (manifest.canopyFile) pushAssetFile(manifest.canopyFile, true);
-  // Chunk GLBs reference the shared terrain atlas by relative URI instead of embedding it.
-  for (const rel of manifest.textureFiles || []) {
-    pushAssetFile(rel, false);
-    const abs = path.join(dir, rel);
-    if (fs.existsSync(abs)) totalGlbBytes += fs.statSync(abs).size;
-  }
-  for (const chunk of manifest.chunks || []) {
-    pushAssetFile(worldChunkFile(chunk.cx, chunk.cz, 'glb'), true);
-    pushAssetFile(worldChunkFile(chunk.cx, chunk.cz, 'meta'), false);
-    // Height bins feed the world loader's terrain height metadata.
-    pushAssetFile(worldChunkFile(chunk.cx, chunk.cz, 'height'), false);
+  let byteLength = manifestBytes.byteLength;
+  for (const file of files) {
+    if (file === manifestRel) continue;
+    const bytes = fs.readFileSync(path.join(directory, file));
+    extraFiles.push({ outPath: path.posix.join(outputRelDir, file), bytes });
+    byteLength += bytes.byteLength;
+    if (!file.endsWith('.glb')) continue;
+    const meta = inspectGlbMeta(bytes);
+    triangles += meta.triangles;
+    vertices += meta.vertices;
+    for (const lod of meta.lods) lodSet.add(lod);
   }
   const lods = ['LOD0', 'LOD1', 'LOD2'].filter((tier) => lodSet.has(tier));
   const structureIds = [
@@ -59,6 +41,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
     ),
   ].sort();
   return {
+    outputFile: path.posix.join(outputRelDir, manifestRel),
     bytes: manifestBytes,
     extraFiles,
     structureIds,
@@ -69,7 +52,7 @@ const collectWorldPackage = (dir, expId, outputRelDir) => {
       clips: [],
       chunks: (manifest.chunks || []).length,
       worldSize: manifest.size,
-      byteLength: totalGlbBytes + manifestBytes.byteLength,
+      byteLength,
       ...(manifest.edge ? { edge: manifest.edge } : {}),
     },
   };
@@ -92,8 +75,10 @@ const buildCompiledRecord = (entry, built) => {
   const domain = kind === 'sprite' && metadata?.profile === 'tile' ? 'tile' : kind;
   const { format } = galleryDomain(domain);
   const stem = catalogFileStem(entry.id);
-  const outputFile =
-    format === 'world' ? `worlds/${stem}/${entry.id}.world.json` : `${stem}.${format}`;
+  if (format === 'world') {
+    return { domain, sourcePath, ...collectWorldPackage(built, `worlds/${stem}`) };
+  }
+  const outputFile = `${stem}.${format}`;
   const base = { domain, sourcePath, outputFile };
   if (format === 'glb') {
     const extraFiles = [];
@@ -107,9 +92,6 @@ const buildCompiledRecord = (entry, built) => {
       }
     }
     return { ...base, bytes: fs.readFileSync(path.join(dir, `${entry.id}.glb`)), extraFiles };
-  }
-  if (format === 'world') {
-    return { ...base, ...collectWorldPackage(dir, entry.id, path.posix.dirname(outputFile)) };
   }
   if (format === 'png') {
     const spriteJsonPath = path.join(dir, `${entry.id}.sprite.json`);

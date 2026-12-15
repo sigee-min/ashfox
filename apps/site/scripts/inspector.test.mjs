@@ -27,8 +27,10 @@ const entry = (id) => ({
   sourcePath: `docs/showcase/${id}.ashfox`,
   sourceHref: `/source/${id}.ashfox`,
   outputHref: `/media/catalog/${id}.glb`,
+  downloadHref: `/media/catalog/${id}.glb`,
 });
 const inspectorElements = () => {
+  const download = element();
   const camera = element();
   const code = element();
   const button = element();
@@ -46,6 +48,7 @@ const inspectorElements = () => {
   };
   const elements = new Map([
     ['[data-studio-inspector]', element()],
+    ['[data-inspector-download]', download],
     ['[data-inspector-code]', code],
     ['[data-camera-panel]', camera],
     ['[data-copy-asset-source]', button],
@@ -60,7 +63,7 @@ const inspectorElements = () => {
     querySelector: (selector) => elements.get(selector) ?? null,
     querySelectorAll: () => [],
   };
-  return { root, camera, code, button, raw, retry, specs, specRows, prompt, useList };
+  return { root, download, camera, code, button, raw, retry, specs, specRows, prompt, useList };
 };
 
 const timerFixture = () => {
@@ -455,6 +458,12 @@ const exerciseClipboardTransport = async () => {
 await exerciseClipboardTransport();
 
 for (const locale of localeRegistry.locales) {
+  const world = {
+    ...entry('bay'),
+    domain: 'world',
+    outputHref: '/media/catalog/worlds/bay/bay.world.json',
+    downloadHref: '/media/catalog/worlds/bay.zip',
+  };
   const html = renderAssetsPage({
     assets: {
       css: '/style.css',
@@ -462,12 +471,21 @@ for (const locale of localeRegistry.locales) {
       viewerJs: '/viewer.js',
       social: { landing: '/social.png' },
     },
-    catalog: [entry('fox')],
+    catalog: [world],
     config: { siteOrigin: 'https://preview.test:8443' },
     locale,
   });
   assert.match(html, /<button[^>]*data-copy-asset-source disabled>/u);
   assert.match(html, /<button[^>]*data-source-retry hidden>/u);
+  assert.ok(html.includes(`data-inspector-download href="${world.downloadHref}"`));
+  await withInspector(locale, async ({ inspector, download, requests }) => {
+    for (const asset of [world, entry('fox')]) {
+      const pending = inspector.render(asset);
+      assert.equal(download.href, asset.downloadHref);
+      requests.at(-1).resolve(new Response(asset === world ? 'ashfox 1 world bay {}' : ''));
+      await pending;
+    }
+  });
   await withInspector(locale, exerciseCamera);
   await withInspector(locale, exerciseFailure);
   await withInspector(locale, exerciseStale);

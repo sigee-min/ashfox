@@ -104,6 +104,7 @@ const collectExportDirectories = async (workspaces, temp) => {
       }
       byId.set(exp.id, {
         directory: exp.directory,
+        files: catalogAsset.files.map((file) => file.path.slice(`assets/${exp.id}/`.length)),
         kind: catalogAsset.kind,
         metadata: catalogAsset.metadata,
         sourcePath: resolveExportSourcePath(wsDirRel, ws, wsExp, temp),

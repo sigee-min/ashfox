@@ -18,7 +18,8 @@ const buildThreeSnippet = (entry, format) => {
     return `import { createAshfoxRuntime } from './ashfox-runtime.js';
 
 const runtime = createAshfoxRuntime({ scene });
-const world = await runtime.loadWorld('${entry.outputHref}');
+// Extract the world ZIP into the web root.
+const world = await runtime.loadWorld('/${catalogFilePath(entry)}');
 await world.streamAround([0, 24, 0], 192);`;
   }
   if (format === 'glb') {
@@ -70,7 +71,7 @@ tex.colorSpace = THREE.SRGBColorSpace;`;
 const buildUnitySnippet = (entry, format) => {
   const file = catalogFilePath(entry);
   if (format === 'world') {
-    return `// Ashfox Unity SDK (ashfox build --sdk unity); copy the world folder into StreamingAssets
+    return `// Ashfox Unity SDK (ashfox build --sdk unity); extract the ZIP into StreamingAssets
 // runtime is the scene's AshfoxRuntime component
 var world = runtime.LoadWorldFromStreamingAssets("${file}");
 var chunks = world.ChunksInRadius(transform.position);`;
@@ -96,6 +97,7 @@ const buildGodotSnippet = (entry, format) => {
   const file = catalogFilePath(entry);
   if (format === 'world') {
     return `# Ashfox Godot SDK (ashfox build --sdk godot); AshfoxRuntime node added as $AshfoxRuntime
+# Extract the ZIP into res://assets/
 func _ready() -> void:
 \tvar world = $AshfoxRuntime.load_world("res://assets/${file}")
 \tvar chunks = world.chunks_in_radius(Vector3.ZERO)`;

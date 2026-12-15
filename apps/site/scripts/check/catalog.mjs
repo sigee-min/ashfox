@@ -35,6 +35,7 @@ const checkCatalogEntry = async (entry, outputRoot, actualDomainCounts, failures
   actualDomainCounts[entry.domain] = (actualDomainCounts[entry.domain] || 0) + 1;
   const checks = [
     verifyCatalogHref(outputRoot, failures, entry.outputHref, 'output'),
+    verifyCatalogHref(outputRoot, failures, entry.downloadHref, 'download'),
     exists(path.join(outputRoot, entry.sourceHref)).then((ok) => {
       if (!ok) failures.push(`Missing catalog source: ${entry.sourceHref}`);
     }),

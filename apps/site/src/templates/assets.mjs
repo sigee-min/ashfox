@@ -245,7 +245,7 @@ const renderInspector = (t, initial, locale) => `
           <p class="panel-specs" data-inspector-specs>${escapeHtml(initial.specs?.[locale.code] || initial.specs?.en || '')}</p>
           <p class="panel-summary" data-inspector-summary>${escapeHtml(initial.summary?.[locale.code] || initial.summary?.en || '')}</p>
           <div class="inspector-actions">
-            <a class="button button-primary" data-inspector-download href="${escapeHtml(initial.outputHref)}" download>${t('studioDownload')} ↓</a>
+            <a class="button button-primary" data-inspector-download href="${escapeHtml(initial.downloadHref)}" download>${t('studioDownload')} ↓</a>
             <button type="button" class="button button-ghost" data-copy-asset-prompt>${t('studioCopyPrompt')}</button>
           </div>
         </div>
@@ -290,7 +290,7 @@ export const renderAssetsPage = ({ assets, catalog, config, locale = defaultLoca
     name: { en: '', ko: '' },
     specs: { en: '', ko: '' },
     summary: { en: '', ko: '' },
-    outputHref: '',
+    downloadHref: '',
     sourcePath: '',
     sourceHref: '',
   };
