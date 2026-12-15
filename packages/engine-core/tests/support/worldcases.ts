@@ -79,6 +79,21 @@ const asCase = (label: string, doc: Doc, diagnostic?: RegExp): ManifestCase => (
   ...(diagnostic ? { diagnostic } : {}),
 });
 const withAmbience = (patch: Doc): Doc => withField('ambience', { ...base, ...patch });
+const chimney = {
+  residentModels: [],
+  ambientPresets: { chimney_smoke: ALL_STD_PRESETS.chimney_smoke },
+  ambientEmitters: [
+    {
+      preset: 'chimney_smoke',
+      shape: 'point',
+      position: [1, 2, 3],
+      radius: 0.4,
+      rateScale: 1,
+      stageMask: 15,
+      seed: 'inn',
+    },
+  ],
+};
 const legacyField = ['sound', 'Zones'].join('');
 const mist = { ...ALL_STD_PRESETS.snow, initSpeedY: -2, spreadSpeed: 0.1, requiresRadius: false };
 const mistWorld = (response: Doc, effect: Doc = mist) =>
@@ -141,6 +156,12 @@ export const ambienceManifestCases: readonly ManifestCase[] = [
     'legacy resident list',
     withState({ life: { ambientEmitters: [], archetypes: [] } }),
     /worldState.life/,
+  ),
+  asCase('chimney smoke', withState({ life: chimney })),
+  asCase(
+    'extra smoke field',
+    withState({ life: { ...chimney, smoke: [] } }),
+    /worldState.life.*unknown field/,
   ),
   asCase(
     'retired life field',

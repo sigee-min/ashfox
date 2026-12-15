@@ -52,7 +52,6 @@
             foreach (var item in life.ambientEmitters)
             {
                 var rule = life.ambientPresets.Resolve(item.preset);
-                if (rule.Retired(item)) continue;
                 var row = new AmbientRow(rule, item, sources.Count);
                 sources.Add(new ParticleSource(rule, row.bounds, item.seed, 0));
                 (item.shape == "point" ? points : volumes).Add(row);

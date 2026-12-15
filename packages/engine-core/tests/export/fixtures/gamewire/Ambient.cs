@@ -79,6 +79,19 @@ internal static class Ambient
                 }
             }
         }
+        var box = JsonNode.Parse("{\"shape\":\"box\",\"preset\":\"firefly\",\"min\":[0,0,0],\"max\":[1,1,1],\"rateScale\":1,\"stageMask\":15}");
+        life["ambientEmitters"] = new JsonArray(box);
+        int? expected = null;
+        foreach (var seed in new[] { "garden", "weather_garden_firefly" })
+        {
+            box["seed"] = seed;
+            using var world = runtime.LoadWorldFromJson(doc.ToJsonString());
+            runtime.Update(120f, camera);
+            var stats = world.GetAmbientStats(camera);
+            int count = stats.particles - stats.weather;
+            expected ??= count;
+            if (count <= 0 || count != expected) throw new Exception("Ambient count changed with seed");
+        }
         if (GraphicsBuffer.live != baseline || AshfoxWorldHandle.VolumeWorlds.ContainsKey(camera))
             throw new Exception("ambient resource leak");
     }

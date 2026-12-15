@@ -344,6 +344,12 @@ func verify_bat(runtime: AshfoxRuntime, world: AshfoxRuntime.AshfoxWorldHandle) 
 	check(AshfoxRuntime._compute_bat_aabb(panels,rest) == expected,"original snapshot retained")
 
 func _run() -> void:
+	var boxes := []
+	for id in ["garden", "weather_garden_firefly"]:
+		boxes.append({"preset": "firefly", "shape": "box", "seed": id, "min": [0, 0, 0], "max": [1, 1, 1], "stageMask": 15, "rateScale": 1})
+	var rows := []
+	var error := AshfoxRuntime.AshfoxWorldHandle._ambient_rows({"ambientEmitters": boxes}, rows, 1024)
+	check(error.is_empty() and rows == boxes, "ambient rows preserve both authored seeds")
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://wet.json"))
 	var runtime := AshfoxRuntime.new()
 	root.add_child(runtime)

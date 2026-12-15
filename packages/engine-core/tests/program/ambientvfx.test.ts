@@ -230,7 +230,6 @@ const testWorldManifestClosedSchema = (): void => {
         ambientEmitters: validEmitters,
       },
     ],
-    ['legacy smoke field', { residentModels: [], residents: [], smoke: [], ambientEmitters: [] }],
     [
       'unknown key',
       {

@@ -14,7 +14,6 @@ function ambientSource(runtime: string) {
     ambientBody(runtime, '_ambient_error'),
     ambientBody(runtime, '_ambient_rows'),
     ambientBody(runtime, '_index_ambient'),
-    ambientBody(runtime, '_retired_ambient'),
     ambientBody(runtime, '_pack_ambient'),
     ...[
       '_ambient_lit',
@@ -60,17 +59,6 @@ const ambientPrimitives = {
       (_, i) => i * step + (b === undefined ? 0 : a),
     ),
   clampi: (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)),
-  RegEx: {
-    new: () => {
-      let compiled: RegExp;
-      return {
-        compile: (source: string) => {
-          compiled = new RegExp(source);
-        },
-        search: (seed: string) => compiled.exec(seed),
-      };
-    },
-  },
   Vector2: Array,
   Vector2i: (x: number, y: number) => ({ x, y, toString: () => [x, y].join(',') }),
   Vector4: (x: number, y: number, z: number, w: number) => ({ x, y, z, w }),

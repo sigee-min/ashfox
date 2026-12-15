@@ -3,7 +3,7 @@ import {
   WORLD_AMBIENCE_TUNING,
 } from '../../../../library/sdk/spec/ambience';
 import { AMBIENCE_RAIN_REGION } from '../../../../library/sdk/spec/ambienceWire';
-import { effectRules, ambientRetirement } from '../../../../library/sdk/spec/ambient';
+import { effectRules } from '../../../../library/sdk/spec/ambient';
 import { WORLD_AMBIENT_PRESET_WIRE } from '../../../../library/sdk/spec/ambientWire';
 import { readSdkCoreFile } from '../library';
 
@@ -20,8 +20,7 @@ export const ambientWire = () =>
 export const ambientModels = () => {
   const cases = ids.map((id) => {
     const { motion, weather } = effectRules[id];
-    const { shape, pattern } = ambientRetirement(id);
-    return `case "${id}": return new AmbientRule(${id}, ${motion.initSpeedY}f, ${motion.spreadSpeed}f, "${weather}", "${shape}", ${JSON.stringify(pattern)});`;
+    return `case "${id}": return new AmbientRule(${id}, ${motion.initSpeedY}f, ${motion.spreadSpeed}f, "${weather}");`;
   });
   return readSdkCoreFile('unity', 'AmbientModels.cs')
     .replace('// @ashfox:presets', `public WorldAmbientPreset ${ids.join(', ')};`)

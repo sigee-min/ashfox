@@ -44,11 +44,10 @@
 		if capacity >= 128:
 			var row_bytes := 8 * 128 * 16
 			capacity = 128 * mini(limit, floori(float(AMBIENT_MAX_BYTES) / row_bytes))
-		var filters := {}
 		var items: Array = life.get("ambientEmitters", [])
 		for point in [true, false]:
 			for item in items:
-				if (item.shape == "point") != point or _retired_ambient(item, filters):
+				if (item.shape == "point") != point:
 					continue
 				if rows.size() >= capacity:
 					return "worldState.life.ambientEmitters exceeds the RGBAF texture limit"
@@ -70,19 +69,6 @@
 			var item: Dictionary = rows[row]
 			_pack_ambient(image, row, item, item.shape == "point")
 		_vfx_texture = ImageTexture.create_from_image(image)
-
-	static func _retired_ambient(item: Dictionary, filters: Dictionary) -> bool:
-		if not AshfoxWorldWire.AMBIENT_RULES.has(item.preset):
-			return false
-		var rule: Dictionary = AshfoxWorldWire.AMBIENT_RULES[item.preset].retirement
-		if item.shape != rule.shape:
-			return false
-		if not filters.has(item.preset):
-			var regex := RegEx.new()
-			regex.compile(rule.pattern)
-			filters[item.preset] = regex
-		var filter_regex: RegEx = filters[item.preset]
-		return filter_regex.search(item.seed) != null
 
 	static func _ambient_lit(preset: Dictionary) -> bool:
 		return preset.lit and preset.blend != "additive"
