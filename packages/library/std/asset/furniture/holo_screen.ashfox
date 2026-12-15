@@ -19,15 +19,15 @@ model holo_screen {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-9u, 0u, -5u); size = (18u, 3u, 10u); surface = skin.worn_steel1; }
-        cube rim { origin = (-9u, 3u, 1u); size = (18u, 12u, 2u); surface = skin.basalt1; }
-        cube equipmentShelf { origin = (-9u, 15u, -2u); size = (18u, 1u, 7u); surface = skin.worn_steel2; }
-        cube diode_0 { origin = (-7u, 5u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
-        cube diode_1 { origin = (5u, 5u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
-        cube diode_2 { origin = (-7u, 11u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
-        cube diode_3 { origin = (5u, 11u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
-        cube display { origin = (-7u, 5u, 0u); size = (14u, 8u, 1u); surface = skin.glaze1; }
-        cube keypad { origin = (-6u, 3u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
+        cube base { at = (-9u, 0u, -5u); size = (18u, 3u, 10u); surface = skin.worn_steel1; }
+        cube rim { at = (-9u, 3u, 1u); size = (18u, 12u, 2u); surface = skin.basalt1; }
+        cube equipmentShelf { at = (-9u, 15u, -2u); size = (18u, 1u, 7u); surface = skin.worn_steel2; }
+        cube diode_0 { at = (-7u, 5u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
+        cube diode_1 { at = (5u, 5u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
+        cube diode_2 { at = (-7u, 11u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
+        cube diode_3 { at = (5u, 11u, -1u); size = (2u, 2u, 1u); surface = glow.core; }
+        cube display { at = (-7u, 5u, 0u); size = (14u, 8u, 1u); surface = skin.glaze1; }
+        cube keypad { at = (-6u, 3u, -4u); size = (12u, 1u, 3u); surface = skin.birch1; }
       }
     }
   }

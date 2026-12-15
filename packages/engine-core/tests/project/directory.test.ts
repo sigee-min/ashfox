@@ -87,8 +87,7 @@ module shared {
   export resource leaf : material { ramp { mode = auto; base = #509a44; preset = organic; } }
   export resource bark : material { ramp { mode = auto; base = #734b34; preset = wood; } }
   export resource stem : mask {
-    width = 16px;
-    height = 24px;
+    size = (16px, 24px);
     capsule stem_shaft { from = (8px, 22px); to = (11px, 4px); radius = 2.5px; }
   }
 }`;
@@ -99,7 +98,7 @@ sprite apple {
   profile = item;
   canvas = (128px, 128px);
   ellipse body {
-    cx = 64px; cy = 72px; rx = 36px; ry = 32px;
+    at = (64px, 72px); rx = 36px; ry = 32px;
     material = shared.red_skin;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
     grain soft { amount = 1; seed = 23; }
@@ -111,7 +110,7 @@ sprite apple {
     shade { form = cylinder; light = top_left; contrast = 2; axis = [(8px, 2px), (8px, 22px)]; }
   }
   ellipse shine {
-    cx = 46px; cy = 54px; rx = 6px; ry = 4px;
+    at = (46px, 54px); rx = 6px; ry = 4px;
     material = shared.leaf;
     shade { form = round; light = top_left; contrast = 1; }
   }
@@ -197,10 +196,12 @@ if (parityCompiled.ok && parityCompiled.products[0]!.kind === 'sprite') {
     masks: [
       {
         id: 'stem',
-        width: 16,
-        height: 24,
+        size: [16, 24],
         shapes: [
-          { shape: { kind: 'capsule', x1: 8, y1: 22, x2: 11, y2: 4, radius: 2.5 }, mode: 'add' },
+          {
+            shape: { kind: 'capsule', from: [8, 22], to: [11, 4], radius: 2.5 },
+            mode: 'add',
+          },
         ],
         mirror: 'none',
       },
@@ -216,7 +217,7 @@ if (parityCompiled.ok && parityCompiled.products[0]!.kind === 'sprite') {
         {
           id: 'body',
           op: 'shape',
-          shape: { kind: 'ellipse', cx: 64, cy: 72, rx: 36, ry: 32 },
+          shape: { kind: 'ellipse', at: [64, 72], rx: 36, ry: 32 },
           material: 'red_skin',
           shade: { form: 'round', light: 'top_left', contrast: 2, specular: 1 },
           grain: { mode: 'soft', amount: 1, seed: 23 },
@@ -241,7 +242,7 @@ if (parityCompiled.ok && parityCompiled.products[0]!.kind === 'sprite') {
         {
           id: 'shine',
           op: 'shape',
-          shape: { kind: 'ellipse', cx: 46, cy: 54, rx: 6, ry: 4 },
+          shape: { kind: 'ellipse', at: [46, 54], rx: 6, ry: 4 },
           material: 'leaf',
           shade: { form: 'round', light: 'top_left', contrast: 1 },
         },

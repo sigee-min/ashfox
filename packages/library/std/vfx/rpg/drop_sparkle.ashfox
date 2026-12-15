@@ -29,10 +29,10 @@ module drop_sparkle {
   }
 
   export element loot_column : beam {
-    at = 0s..duration;
+    time = 0s..duration;
     blend = additive;
-    start = (0u, 0u, 0u);
-    end = (0u, height, 0u);
+    from = (0u, 0u, 0u);
+    to = (0u, height, 0u);
     width = 3.2u;
     style = column;
     seed = seed;
@@ -43,7 +43,7 @@ module drop_sparkle {
   }
 
   export element loot_base_ring : ring {
-    at = 0s..duration;
+    time = 0s..duration;
     blend = additive;
     radius = (radius * 0.35)..radius;
     segments = 20;
@@ -56,7 +56,7 @@ module drop_sparkle {
   }
 
   export emitter loot_motes : voxel_burst {
-    at = 0s..(duration * 0.8);
+    time = 0s..(duration * 0.8);
     seed = seed;
     count = 18;
     shape = ring(radius * 0.55);
@@ -65,14 +65,14 @@ module drop_sparkle {
     life = 0.28s..0.5s;
     gravity = 12u;
     drag = 2.0;
-    vortex { axis = (0, 1, 0); center = (0u, height * 0.35, 0u); strength = 5; }
+    vortex { axis = (0, 1, 0); at = (0u, height * 0.35, 0u); strength = 5; }
     size_over_life = 0.85u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
   }
 
   export element glint_star : ring {
-    at = 0s..0.48s;
+    time = 0s..0.48s;
     blend = additive;
     radius = 1u..(radius * 0.85);
     segments = 16;
@@ -84,7 +84,7 @@ module drop_sparkle {
   }
 
   export emitter coin_twinkles : voxel_burst {
-    at = 0.02s..0.42s;
+    time = 0.02s..0.42s;
     seed = seed + 9;
     count = 14;
     shape = sphere(radius * 0.45);
@@ -104,10 +104,10 @@ module drop_sparkle {
     loop = loop;
     palette = RarityGold;
     element loot_column : beam {
-      at = 0s..duration;
+      time = 0s..duration;
       blend = additive;
-      start = (0u, 0u, 0u);
-      end = (0u, height, 0u);
+      from = (0u, 0u, 0u);
+      to = (0u, height, 0u);
       width = 3.2u;
       style = column;
       seed = seed;
@@ -117,7 +117,7 @@ module drop_sparkle {
       alpha = 0.55 -> 0.9 -> 0.55;
     }
     element loot_base_ring : ring {
-      at = 0s..duration;
+      time = 0s..duration;
       blend = additive;
       radius = (radius * 0.35)..radius;
       segments = 20;
@@ -129,7 +129,7 @@ module drop_sparkle {
       alpha = 0.6 -> 0.9 -> 0.6;
     }
     emitter loot_motes : voxel_burst {
-      at = 0s..(duration * 0.8);
+      time = 0s..(duration * 0.8);
       seed = seed;
       count = 18;
       shape = ring(radius * 0.55);
@@ -138,7 +138,7 @@ module drop_sparkle {
       life = 0.28s..0.5s;
       gravity = 12u;
       drag = 2.0;
-      vortex { axis = (0, 1, 0); center = (0u, height * 0.35, 0u); strength = 5; }
+      vortex { axis = (0, 1, 0); at = (0u, height * 0.35, 0u); strength = 5; }
       size_over_life = 0.85u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;
@@ -151,7 +151,7 @@ module drop_sparkle {
     loop = once;
     palette = RarityGold;
     element glint_star : ring {
-      at = 0s..0.48s;
+      time = 0s..0.48s;
       blend = additive;
       radius = 1u..(radius * 0.85);
       segments = 16;
@@ -162,7 +162,7 @@ module drop_sparkle {
       alpha = 0.8 -> 1.0 snap -> 0;
     }
     emitter coin_twinkles : voxel_burst {
-      at = 0.02s..0.42s;
+      time = 0.02s..0.42s;
       seed = seed + 9;
       count = 14;
       shape = sphere(radius * 0.45);

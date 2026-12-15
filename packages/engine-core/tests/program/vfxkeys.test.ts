@@ -11,8 +11,8 @@ const base = `ashfox 1
 vfx keys_fx {
   duration = 0.6s; fps = 30; loop = once;
   palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  element arc : slash_arc { at = 0s..0.4s; blend = additive; radius = 6u..14u; tip_taper = 0.5; texture slash_streak { seed = 3; } scale = 0.7 -> 1.1 ease_in_out; alpha = 1 -> 0; }
-  element bolt : beam { start = (0u, 20u, 0u); end = (0u, 0u, 0u); width = 2u; style = lightning; jagged = 1.5; forks = 2; fork_depth = 2; }
+  element arc : slash_arc { time = 0s..0.4s; blend = additive; radius = 6u..14u; tip_taper = 0.5; texture slash_streak { seed = 3; } scale = 0.7 -> 1.1 ease_in_out; alpha = 1 -> 0; }
+  element bolt : beam { from = (0u, 20u, 0u); to = (0u, 0u, 0u); width = 2u; style = lightning; jagged = 1.5; forks = 2; fork_depth = 2; }
   emitter dust : voxel_burst { count = 12; shape = box(4u, 1u, 6u); particle = puff; vortex { strength = 4; radial_pull = 2; } }
   emitter halo : voxel_burst { count = 8; shape = ring(5u, 3u); color_over_life = core -> edge; }
 }`;
@@ -61,12 +61,12 @@ rejects('core -> edge;', 'core -> mid ease_out -> edge;', 'ease_out');
 const lib = `ashfox 1
 module lib {
   export design Hot : vfx_palette { core = #ff2200cc; mid = #ff8a24; edge = #b8250e; smoke = #22242c; }
-  export element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
-  export element halo : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+  export element arc : slash_arc { time = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  export element halo : ring { time = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
   export recipe burst {
     duration = 0.6s; fps = 30; loop = once;
-    element ring : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
-    element arc : slash_arc { at = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+    element ring : ring { time = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+    element arc : slash_arc { time = 0.05s..0.38s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
   }
 }`;
 const pal = 'palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }';
@@ -235,7 +235,7 @@ for (const stale of ['bevel_height', 'jagged_amp', 'width = start', 'color_over_
 assert.throws(
   () =>
     parseVfxSource(
-      `ashfox 1\nvfx typo_pal {\n  duration = 0.6s; fps = 30; loop = once; palette = UnknownSolar;\n  element arc : slash_arc { at = 0s..0.4s; radius = 6u..14u; }\n}`,
+      `ashfox 1\nvfx typo_pal {\n  duration = 0.6s; fps = 30; loop = once; palette = UnknownSolar;\n  element arc : slash_arc { time = 0s..0.4s; radius = 6u..14u; }\n}`,
       'typo_pal.ashfox',
     ),
   (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.palette',
@@ -243,7 +243,7 @@ assert.throws(
 assert.throws(
   () =>
     parseVfxSource(
-      `ashfox 1\nvfx no_pal {\n  duration = 0.6s; fps = 30; loop = once;\n  element arc : slash_arc { at = 0s..0.4s; radius = 6u..14u; }\n}`,
+      `ashfox 1\nvfx no_pal {\n  duration = 0.6s; fps = 30; loop = once;\n  element arc : slash_arc { time = 0s..0.4s; radius = 6u..14u; }\n}`,
       'no_pal.ashfox',
     ),
   (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.palette',
@@ -251,7 +251,7 @@ assert.throws(
 assert.throws(
   () =>
     parseVfxSource(
-      `ashfox 1\nvfx partial_pal {\n  duration = 0.6s; fps = 30; loop = once;\n  palette { core = #ffffff; mid = #ff8800; }\n  element arc : slash_arc { at = 0s..0.4s; radius = 6u..14u; }\n}`,
+      `ashfox 1\nvfx partial_pal {\n  duration = 0.6s; fps = 30; loop = once;\n  palette { core = #ffffff; mid = #ff8800; }\n  element arc : slash_arc { time = 0s..0.4s; radius = 6u..14u; }\n}`,
       'partial_pal.ashfox',
     ),
   (err: unknown) => err instanceof VfxInputError && err.detail.code === 'vfx.syntax',
@@ -277,8 +277,8 @@ vfx local_design {
     smoke: color = #3d2824;
   }
   duration = 0.6s; fps = 30; loop = once; palette = Hot;
-  element arc : slash_arc { at = 0.05s..0.4s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
-  element halo : ring { at = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
+  element arc : slash_arc { time = 0.05s..0.4s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  element halo : ring { time = 0.05s..0.42s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = 0.5 -> 1.2; alpha = 0.3 -> 0.9 -> 0.0; }
 }`,
       },
     ],
@@ -299,7 +299,7 @@ assert.throws(
 vfx bad_design_pal {
   export design NotPal { x: number = 1; }
   duration = 0.6s; fps = 30; loop = once; palette = NotPal;
-  element arc : slash_arc { at = 0.05s..0.4s; radius = 6u..14u; }
+  element arc : slash_arc { time = 0.05s..0.4s; radius = 6u..14u; }
 }`,
           },
         ],
@@ -406,8 +406,8 @@ module dup_palette_key {
 rejectsVfxDup(
   `ashfox 1
 module dup_element {
-  export element slash : slash_arc { at = 0s..0.4s; radius = 6u..14u; }
-  export element slash : ring { at = 0s..0.4s; radius = 2u..8u; }
+  export element slash : slash_arc { time = 0s..0.4s; radius = 6u..14u; }
+  export element slash : ring { time = 0s..0.4s; radius = 2u..8u; }
 }`,
   'unique exported element name',
   'slash',
@@ -464,8 +464,8 @@ module distinct_vfx {
   params { speed = 4; }
   export resource shared : palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
   export resource frost : palette { core = #ffffff; mid = #88ccff; edge = #2255aa; smoke = #223344; }
-  export element shared : slash_arc { at = 0s..0.4s; radius = 6u..14u; }
-  export element ring_fx : ring { at = 0s..0.4s; radius = 2u..8u; }
+  export element shared : slash_arc { time = 0s..0.4s; radius = 6u..14u; }
+  export element ring_fx : ring { time = 0s..0.4s; radius = 2u..8u; }
   export emitter shared : voxel_burst { count = 8; }
   export emitter dust : voxel_burst { count = 12; }
   export recipe shared { duration = 0.5s; }
@@ -482,8 +482,8 @@ assert.deepEqual(Object.keys(validUnit.recipeBlocks).sort(), ['secondary', 'shar
 // The loop seam is at clip time 0 and duration, not at each element's local endpoints.
 const loopClip = (window: string, alpha: string) =>
   compileWith(`duration = 0.6s; fps = 30; loop = loop; ${pal}
-    element h : lib.halo { at = 0.1s..0.5s; alpha = 0 -> 1 -> 0; }
-    element a : lib.arc { at = ${window}; scale = 1 -> 1; alpha = ${alpha}; }`);
+    element h : lib.halo { time = 0.1s..0.5s; alpha = 0 -> 1 -> 0; }
+    element a : lib.arc { time = ${window}; scale = 1 -> 1; alpha = ${alpha}; }`);
 for (const window of ['0.05s..0.4s', '0.2s..0.55s']) {
   assert.doesNotThrow(() => loopClip(window, '1 -> 0'));
 }

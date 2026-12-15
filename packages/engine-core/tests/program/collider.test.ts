@@ -30,15 +30,15 @@ const modelSource = (profile: 'creature' | 'prop' | 'block', cubes: string): str
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart body { layout = box; coverage = opaque; }
@@ -74,7 +74,7 @@ const creatureRes = compileDirectoryWorkspace(wsConfig, [
     path: 'assets/models/main.ashfox',
     source: modelSource(
       'creature',
-      'cube torso { origin = (-4u, 0u, -4u); size = (8u, 24u, 8u); surface = skin.body; }',
+      'cube torso { at = (-4u, 0u, -4u); size = (8u, 24u, 8u); surface = skin.body; }',
     ),
   },
 ]);
@@ -106,8 +106,8 @@ const propRes = compileDirectoryWorkspace(wsConfig, [
     path: 'assets/models/main.ashfox',
     source: modelSource(
       'prop',
-      `cube leg_l { origin = (-8u, 0u, -2u); size = (2u, 12u, 4u); surface = skin.body; }
-       cube leg_r { origin = (6u, 0u, -2u); size = (2u, 12u, 4u); surface = skin.body; }`,
+      `cube leg_l { at = (-8u, 0u, -2u); size = (2u, 12u, 4u); surface = skin.body; }
+       cube leg_r { at = (6u, 0u, -2u); size = (2u, 12u, 4u); surface = skin.body; }`,
     ),
   },
 ]);

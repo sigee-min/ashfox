@@ -21,7 +21,7 @@ sprite probe {
   export resource m : material { ramp { mode = auto; base = #7a68c8; preset = gem; } }
   canvas = (64px, 64px);
   ${model === 'ui_9slice' ? 'profile = ui_9slice; slice = (16px, 16px, 16px, 16px);' : 'profile = item;'}
-  ${shape ?? 'rect sample { x = 8px; y = 8px; width = 48px; height = 48px; radius = 9px;'}
+  ${shape ?? 'rect sample { at = (8px, 8px); size = (48px, 48px); radius = 9px;'}
     material = m;
     shade { ${model === undefined ? '' : `model = ${model};`} ${shade} }
   }

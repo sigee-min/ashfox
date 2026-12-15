@@ -38,23 +38,23 @@ const source = `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     socket mount: Grip { joint = hand; capacity = one; }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
     joint hand {
       parent = root; role=prop;attachment=held;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   resource Grip : socket_contract {}
   skeleton S : R {
-    bind root { parent_origin = (0u, 10u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind hand { parent_origin = (4u, 2u, -1u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 10u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind hand { parent_origin = (4u, 2u, -1u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart base { layout = box; coverage = opaque; }
@@ -79,11 +79,11 @@ model main {
     bind bone root to skeleton.root;
     bind bone hand to skeleton.hand;
     bind socket mount to bone hand {
-      frame { origin = (2u, -3u, 4u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { at = (2u, -3u, 4u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     }
     geometry {
       bone root {
-        cube base { origin = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin.base; }
+        cube base { at = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin.base; }
         bone hand {}
       }
     }
@@ -91,14 +91,14 @@ model main {
   component Prop {
     requires socket grip: Grip;
     requires surface skin: Skin;
-    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
     geometry {
       bone root {
-        cube c_rot { origin = (-1u, 4u, -1u); size = (2u, 2u, 2u); pivot = (0.5u, 0u, -1u); rotation = (-14deg, 0deg, 0deg); surface = skin.part; }
-        taper t_rot { origin = (-1u, 6u, -1u); size = (2u, 2u, 2u); top_scale = (0.4, 0.4); axis = y; pivot = (0.5u, 0u, -1u); rotation = (-14deg, 0deg, 0deg); surface = skin.part; }
-        wedge w_rot { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); slope = north; pivot = (0.5u, 0u, -1u); rotation = (-14deg, 0deg, 0deg); surface = skin.part; }
-        cylinder cyl_rot { origin = (0u, 0u, 0u); radius = 1u; radius_top = 1u; height = 4u; sides = 8; axis = y; pivot = (0.5u, 0u, -1u); rotation = (-14deg, 0deg, 0deg); surface = skin.cyl; }
-        taper t_nopiv { origin = (-1u, 10u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = y; rotation = (10deg, 0deg, 0deg); surface = skin.part; }
+        cube c_rot { at = (-1u, 4u, -1u); size = (2u, 2u, 2u); pivot = (0.5u, 0u, -1u); rotate = (-14deg, 0deg, 0deg); surface = skin.part; }
+        taper t_rot { at = (-1u, 6u, -1u); size = (2u, 2u, 2u); top_scale = (0.4, 0.4); axis = y; pivot = (0.5u, 0u, -1u); rotate = (-14deg, 0deg, 0deg); surface = skin.part; }
+        wedge w_rot { at = (-1u, 8u, -1u); size = (2u, 2u, 2u); slope = north; pivot = (0.5u, 0u, -1u); rotate = (-14deg, 0deg, 0deg); surface = skin.part; }
+        cylinder cyl_rot { at = (0u, 0u, 0u); radius = 1u; radius_top = 1u; height = 4u; sides = 8; axis = y; pivot = (0.5u, 0u, -1u); rotate = (-14deg, 0deg, 0deg); surface = skin.cyl; }
+        taper t_nopiv { at = (-1u, 10u, -1u); size = (2u, 2u, 2u); top_scale = (0.5, 0.5); axis = y; rotate = (10deg, 0deg, 0deg); surface = skin.part; }
       }
     }
   }
@@ -110,7 +110,11 @@ model main {
 }`;
 
 interface GlbJson {
-  nodes: Array<{ name?: string; translation?: [number, number, number]; mesh?: number }>;
+  nodes: Array<{
+    name?: string;
+    translation?: [number, number, number];
+    mesh?: number;
+  }>;
   meshes: Array<{ primitives: Array<{ attributes: Record<string, number> }> }>;
   accessors: Array<{ min?: number[]; max?: number[] }>;
 }

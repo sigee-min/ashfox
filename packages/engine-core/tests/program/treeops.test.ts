@@ -45,7 +45,7 @@ const TRUNK =
 const BOUGH =
   'limb { from = (7b, 4b, 7b); to = (11b, 8b, 7b); mid = (10b, 5b, 7b); radius = 0; block = bark; }';
 const CROWN =
-  'canopy { center = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }';
+  'canopy { at = (7b, crown_y, 7b); radii = (crown_r, 3, crown_r); block = leaves; density = 85; hollow = 40; }';
 const TREE_SRC = treeSource(`${TRUNK}\n  ${BOUGH}\n  ${CROWN}`);
 const unitsOf = (src: string, file = FILE): Map<string, StructureSourceUnit> =>
   new Map([[file, parseStructureSource(src, file)]]);
@@ -96,7 +96,7 @@ assert.notEqual(stateAt(trunkOnly, 7, 10, 7), 'minecraft:air');
 // 3. canopy never overwrites bark: a canopy engulfing the trunk keeps every bark voxel.
 const engulfed = compile(
   treeSource(
-    `${TRUNK}\n  canopy { center = (7b, 5b, 7b); radii = (5, 6, 5); block = leaves; density = 100; }`,
+    `${TRUNK}\n  canopy { at = (7b, 5b, 7b); radii = (5, 6, 5); block = leaves; density = 100; }`,
   ),
 );
 const barkCount = (p: StructureProduct): number =>
@@ -108,7 +108,7 @@ assert.equal(stateAt(engulfed, 7, 5, 7), 'minecraft:oak_log[axis=y]');
 // 4. droop curtains hang below the crown rim; hollow carves interior negative space.
 const weeping = compile(
   treeSource(
-    `${TRUNK}\n  canopy { center = (7b, 11b, 7b); radii = (6, 3, 6); block = leaves; droop = 5; }`,
+    `${TRUNK}\n  canopy { at = (7b, 11b, 7b); radii = (6, 3, 6); block = leaves; droop = 5; }`,
   ),
 );
 const lowestLeafY = (p: StructureProduct): number => {
@@ -123,11 +123,11 @@ const lowestLeafY = (p: StructureProduct): number => {
 };
 assert.ok(lowestLeafY(weeping) < 13 - 3, 'droop curtains hang below the ellipsoid underside');
 const solid = compile(
-  treeSource(`${TRUNK}\n  canopy { center = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; }`),
+  treeSource(`${TRUNK}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; }`),
 );
 const hollow = compile(
   treeSource(
-    `${TRUNK}\n  canopy { center = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; hollow = 70; }`,
+    `${TRUNK}\n  canopy { at = (7b, 9b, 7b); radii = (5, 4, 5); block = leaves; hollow = 70; }`,
   ),
 );
 const leafCount = (p: StructureProduct): number =>
@@ -273,7 +273,7 @@ assert.throws(
   () =>
     compile(
       treeSource(
-        `${TRUNK}\n  canopy { center = (7b, 9b, 7b); radii = (3, 3, 3); block = leaves; density = 0; }`,
+        `${TRUNK}\n  canopy { at = (7b, 9b, 7b); radii = (3, 3, 3); block = leaves; density = 0; }`,
       ),
     ),
   /density/,
@@ -352,7 +352,7 @@ assert.equal(gateOf(buried, 'tree_grounded').passed, true, 'buried roots cross a
 const underground = compile(
   treeSource(
     'limb { from = (7b, -12b, 7b); to = (7b, -5b, 7b); radius = 1; block = bark; }\n  ' +
-      'canopy { center = (7b, -3b, 7b); radii = (3, 2, 3); block = leaves; }',
+      'canopy { at = (7b, -3b, 7b); radii = (3, 2, 3); block = leaves; }',
     'traits { tags = [tree]; } origin_y = -12;',
   ),
 );

@@ -115,7 +115,7 @@ const testRoleAppropriateFinishesAndRugBudget = (): void => {
     `ashfox 1 structure weave {
  import "std/asset/furniture/rug" as carpet;
  size=(12b,7b,12b); palette { oak=oak_planks; }
- floor f {y=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
+ floor f {at=0b;height=5b; room r {from=(1b,1b);size=(10b,10b);floor=oak;wall=oak;ceiling=oak;
  interior {place mat {asset=carpet;at=(4,1,4);} } } }
 }`,
   );

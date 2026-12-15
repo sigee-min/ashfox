@@ -14,14 +14,14 @@ model alchemy {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { origin = (-11u, 0u, -6u); size = (2u, 12u, 2u); surface = skin.spruce1; }
-        cube leftRear { origin = (-11u, 0u, 4u); size = (2u, 12u, 2u); surface = skin.spruce1; }
-        cube rightFront { origin = (9u, 0u, -6u); size = (2u, 12u, 2u); surface = skin.spruce1; }
-        cube rightRear { origin = (9u, 0u, 4u); size = (2u, 12u, 2u); surface = skin.spruce1; }
-        cube slab { origin = (-12u, 12u, -7u); size = (24u, 2u, 14u); surface = skin.basalt1; }
-        cube vessel { origin = (-5u, 14u, -4u); size = (10u, 7u, 8u); surface = skin.glaze1; }
-        cube neck { origin = (-2u, 21u, -2u); size = (4u, 3u, 4u); surface = skin.brass1; }
-        cube stopper { origin = (-1u, 24u, -1u); size = (2u, 1u, 2u); surface = skin.oak1; }
+        cube leftFront { at = (-11u, 0u, -6u); size = (2u, 12u, 2u); surface = skin.spruce1; }
+        cube leftRear { at = (-11u, 0u, 4u); size = (2u, 12u, 2u); surface = skin.spruce1; }
+        cube rightFront { at = (9u, 0u, -6u); size = (2u, 12u, 2u); surface = skin.spruce1; }
+        cube rightRear { at = (9u, 0u, 4u); size = (2u, 12u, 2u); surface = skin.spruce1; }
+        cube slab { at = (-12u, 12u, -7u); size = (24u, 2u, 14u); surface = skin.basalt1; }
+        cube vessel { at = (-5u, 14u, -4u); size = (10u, 7u, 8u); surface = skin.glaze1; }
+        cube neck { at = (-2u, 21u, -2u); size = (4u, 3u, 4u); surface = skin.brass1; }
+        cube stopper { at = (-1u, 24u, -1u); size = (2u, 1u, 2u); surface = skin.oak1; }
       }
     }
   }

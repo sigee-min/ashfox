@@ -99,7 +99,7 @@ const elementFx = (scale: string): string => `ashfox 1
 vfx scale_fx {
   duration = 1s; fps = 30; loop = once;
   palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  element ring : slash_arc { at = 0s..1s; radius = 4u..8u; ${scale} alpha = 1 -> 0; }
+  element ring : slash_arc { time = 0s..1s; radius = 4u..8u; ${scale} alpha = 1 -> 0; }
 }`;
 for (const easing of ['snap', 'ease_out', 'ease_in', 'ease_in_out']) {
   const compiled = compileVfxRecipe(

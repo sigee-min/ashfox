@@ -140,15 +140,15 @@ model creature {
     geometry {
       bone root {
         bone pelvis {
-          cube hip { origin = (-2u, 6u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; }
-          bone torso { cube chest { origin = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
-          bone head { cube skull { origin = (-2u, 14u, -2u); size = (4u, 4u, 4u); surface = skin_port.skull; } }
-          bone thigh_l { cube ul { origin = (-3u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_l { cube ll { origin = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_l { cube fl { origin = (-3u, 0u, -3u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
-          bone thigh_r { cube ur { origin = (1u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone shin_r { cube lr { origin = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_r { cube fr { origin = (1u, 0u, -3u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
-          bone tail_1 { cube t1 { origin = (-1u, 7u, 2u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
-          bone tail_2 { cube t2 { origin = (-1u, 7u, 6u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          cube hip { at = (-2u, 6u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; }
+          bone torso { cube chest { at = (-2u, 10u, -2u); size = (4u, 4u, 4u); surface = skin_port.body; } }
+          bone head { cube skull { at = (-2u, 14u, -2u); size = (4u, 4u, 4u); surface = skin_port.skull; } }
+          bone thigh_l { cube ul { at = (-3u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          bone shin_l { cube ll { at = (-3u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_l { cube fl { at = (-3u, 0u, -3u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
+          bone thigh_r { cube ur { at = (1u, 4u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          bone shin_r { cube lr { at = (1u, 0u, -1u); size = (2u, 4u, 2u); surface = skin_port.limb; } bone foot_r { cube fr { at = (1u, 0u, -3u); size = (2u, 4u, 2u); surface = skin_port.limb; } } }
+          bone tail_1 { cube t1 { at = (-1u, 7u, 2u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
+          bone tail_2 { cube t2 { at = (-1u, 7u, 6u); size = (2u, 4u, 2u); surface = skin_port.limb; } }
         }
       }
     }
@@ -266,17 +266,17 @@ model spinner {
     bind bone decor_a to r.decor_a; bind bone decor_b to r.decor_b; bind bone decor_c to r.decor_c;
     geometry {
       bone root {
-        cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-        bone rotor { cube blade { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone turbine { cube fan { origin = (-1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone wheel { cube rim { origin = (-1u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        cube hub { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+        bone rotor { cube blade { at = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone turbine { cube fan { at = (-1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone wheel { cube rim { at = (-1u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
         bone spine {
-          cube back { origin = (1u, 3u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-          bone arm_tip { cube hand { origin = (1u, 5u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+          cube back { at = (1u, 3u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+          bone arm_tip { cube hand { at = (1u, 5u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
         }
-        bone decor_a { cube da { origin = (-3u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone decor_b { cube db { origin = (1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone decor_c { cube dc { origin = (-3u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone decor_a { cube da { at = (-3u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone decor_b { cube db { at = (1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone decor_c { cube dc { at = (-3u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
       }
     }
   }

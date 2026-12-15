@@ -14,14 +14,14 @@ model spice_shelf {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube board { origin = (-8u, 0u, -3u); size = (16u, 2u, 6u); surface = skin.oak1; }
-        cube rail { origin = (-8u, 2u, 2u); size = (16u, 4u, 1u); surface = skin.birch1; }
-        cube crimson0 { origin = (-7u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
-        cube brass0 { origin = (-6u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
-        cube crimson8 { origin = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
-        cube brass8 { origin = (-1u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
-        cube crimson16 { origin = (3u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
-        cube brass16 { origin = (4u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
+        cube board { at = (-8u, 0u, -3u); size = (16u, 2u, 6u); surface = skin.oak1; }
+        cube rail { at = (-8u, 2u, 2u); size = (16u, 4u, 1u); surface = skin.birch1; }
+        cube crimson0 { at = (-7u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
+        cube brass0 { at = (-6u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
+        cube crimson8 { at = (-2u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
+        cube brass8 { at = (-1u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
+        cube crimson16 { at = (3u, 2u, -2u); size = (4u, 4u, 4u); surface = skin.crimson1; }
+        cube brass16 { at = (4u, 6u, -2u); size = (2u, 1u, 4u); surface = skin.brass1; }
       }
     }
   }

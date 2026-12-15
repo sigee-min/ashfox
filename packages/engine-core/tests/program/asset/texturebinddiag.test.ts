@@ -124,7 +124,7 @@ const payload = (
     id: 'body',
     layout,
     statements: Object.freeze([
-      property('origin', vectorExpr([numberExpr(0n, 1n, 'texel'), numberExpr(0n, 1n, 'texel')])),
+      property('at', vectorExpr([numberExpr(0n, 1n, 'texel'), numberExpr(0n, 1n, 'texel')])),
       property('fill', nameExpr('body')),
     ]),
     span: span('surface.ashfox', 7),

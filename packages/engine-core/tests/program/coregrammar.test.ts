@@ -15,12 +15,12 @@ const common = `design Grid { step = 1 + 2 * 3; }
 const entries = {
   model: 'for i in 0..params.count { component part_${i} { geometry {} } }',
   sprite:
-    'for i in 0..params.count { rect bar_${i} { x = 1px + 2px; y = 0px; width = 1px; height = 1px; } }',
+    'for i in 0..params.count { rect bar_${i} { at = (1px + 2px, 0px); size = (1px, 1px); } }',
   vfx: `duration = 1s; fps = 24; loop = once;
  palette p { core = #fff4c2; mid = #ff962a; edge = #cc3311; smoke = #44332a; }
  palette = p;
  for i in 0..params.count { element ring_\${i} : slash_arc {
- at = 0.1s..0.5s; blend = additive; radius = 4u..10u; arc = -60deg..60deg;
+ time = 0.1s..0.5s; blend = additive; radius = 4u..10u; arc = -60deg..60deg;
  texture slash_streak { posterize = 4; bristles = 50%; seed = Grid.step; }
  scale = 0.8 -> 1.1; alpha = 0.5 -> 1.0 -> 0.0; } }`,
   sound: 'for i in 0..params.count { voice note_${i} : noise { color = white; } }',

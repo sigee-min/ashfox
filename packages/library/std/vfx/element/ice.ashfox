@@ -28,7 +28,7 @@ module ice {
   }
 
   export element ice_crown : ring {
-    at = 0s..(duration * 0.68);
+    time = 0s..(duration * 0.68);
     blend = additive;
     radius = (radius * 0.2)..radius;
     segments = 18;
@@ -41,7 +41,7 @@ module ice {
   }
 
   export emitter ice_shards : voxel_burst {
-    at = 0.02s..(duration * 0.62);
+    time = 0.02s..(duration * 0.62);
     seed = seed;
     count = 24;
     shape = cone(42deg, 3u);
@@ -50,7 +50,7 @@ module ice {
     life = 0.22s..0.42s;
     gravity = -22u;
     drag = 1.5;
-    ground { y = 0u; bounce = 35%; friction = 75%; }
+    ground { at = 0u; bounce = 35%; friction = 75%; }
     size_over_life = 1.1u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.4;
@@ -58,7 +58,7 @@ module ice {
   }
 
   export element frost_ring : ring {
-    at = 0s..(duration * 0.85);
+    time = 0s..(duration * 0.85);
     blend = blend;
     radius = (radius * 0.25)..(radius * 1.1);
     segments = 20;
@@ -72,7 +72,7 @@ module ice {
   }
 
   export emitter frost_puffs : voxel_burst {
-    at = 0.04s..(duration * 0.68);
+    time = 0.04s..(duration * 0.68);
     seed = seed + 7;
     count = 22;
     shape = sphere(radius * 0.55);
@@ -93,7 +93,7 @@ module ice {
     loop = once;
     palette = GlacialBlue;
     element ice_crown : ring {
-      at = 0s..(duration * 0.68);
+      time = 0s..(duration * 0.68);
       blend = additive;
       radius = (radius * 0.2)..radius;
       segments = 18;
@@ -105,7 +105,7 @@ module ice {
       alpha = 0.8 -> 1.0 snap -> 0;
     }
     emitter ice_shards : voxel_burst {
-      at = 0.02s..(duration * 0.62);
+      time = 0.02s..(duration * 0.62);
       seed = seed;
       count = 24;
       shape = cone(42deg, 3u);
@@ -114,7 +114,7 @@ module ice {
       life = 0.22s..0.42s;
       gravity = -22u;
       drag = 1.5;
-      ground { y = 0u; bounce = 35%; friction = 75%; }
+      ground { at = 0u; bounce = 35%; friction = 75%; }
       size_over_life = 1.1u -> 0u;
       color_over_life = core -> mid -> edge;
       velocity_stretch = 1.4;
@@ -128,7 +128,7 @@ module ice {
     loop = once;
     palette = RimeCyan;
     element frost_ring : ring {
-      at = 0s..0.8s;
+      time = 0s..0.8s;
       blend = blend;
       radius = (radius * 0.25)..(radius * 1.1);
       segments = 20;
@@ -141,7 +141,7 @@ module ice {
       alpha = 0.75 -> 0.5 -> 0;
     }
     emitter frost_puffs : voxel_burst {
-      at = 0.04s..0.64s;
+      time = 0.04s..0.64s;
       seed = seed + 7;
       count = 22;
       shape = sphere(radius * 0.55);

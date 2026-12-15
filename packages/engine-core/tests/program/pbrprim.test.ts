@@ -53,7 +53,10 @@ const exportModelGlb = async (prod: CompiledModelProduct): Promise<Uint8Array> =
 };
 
 interface ValidatorReport {
-  issues: { numErrors: number; messages: { severity: number; code: string; message: string }[] };
+  issues: {
+    numErrors: number;
+    messages: { severity: number; code: string; message: string }[];
+  };
 }
 
 const validator = require('gltf-validator') as {
@@ -76,9 +79,16 @@ const parseGlbJson = (glb: Uint8Array) => {
       occlusionTexture?: { index: number };
     }>;
     meshes: Array<{ primitives: Array<Record<string, unknown>> }>;
-    nodes: Array<{ name?: string; scale?: [number, number, number]; mesh?: number }>;
+    nodes: Array<{
+      name?: string;
+      scale?: [number, number, number];
+      mesh?: number;
+    }>;
     animations?: Array<{
-      channels: Array<{ target: { node?: number; path: string }; sampler: number }>;
+      channels: Array<{
+        target: { node?: number; path: string };
+        sampler: number;
+      }>;
       samplers: Array<{ interpolation?: string }>;
     }>;
   };
@@ -114,15 +124,15 @@ const baseRigAndSettings = (geometry: string, surfaceBody: string, extraMotion =
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   ${surfaceBody}
   component Body {
@@ -144,7 +154,7 @@ model main {
 
 const testUniformScalarPbr = async (): Promise<void> => {
   const src = baseRigAndSettings(
-    'cube box1 { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }',
+    'cube box1 { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }',
     `resource Skin : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
      surface coat: Skin {
        material opaque { roughness = 0.72; metallic = 0.15; }
@@ -179,9 +189,9 @@ const testUniformScalarPbr = async (): Promise<void> => {
 
 const testMixedPbrAndPrimitives = async (): Promise<void> => {
   const src = baseRigAndSettings(
-    `taper horn { origin = (-2u, 0u, -2u); size = (4u, 6u, 4u); top_scale = (0.35, 0.35); axis = y; surface = skin.metal_part; }
-     wedge ramp { origin = (3u, 0u, -2u); size = (4u, 4u, 4u); slope = north; surface = skin.wood_part; }
-     cylinder barrel { origin = (-5u, 0u, 0u); radius = 2u; radius_top = 1.5u; height = 6u; sides = 8; axis = y; surface = skin.metal_part; }`,
+    `taper horn { at = (-2u, 0u, -2u); size = (4u, 6u, 4u); top_scale = (0.35, 0.35); axis = y; surface = skin.metal_part; }
+     wedge ramp { at = (3u, 0u, -2u); size = (4u, 4u, 4u); slope = north; surface = skin.wood_part; }
+     cylinder barrel { at = (-5u, 0u, 0u); radius = 2u; radius_top = 1.5u; height = 6u; sides = 8; axis = y; surface = skin.metal_part; }`,
     `resource Skin : surface_contract {
        chart metal_part { layout = box; coverage = opaque; }
        chart wood_part { layout = box; coverage = opaque; }
@@ -260,9 +270,9 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
 
 const testFacialExpressions = async (): Promise<void> => {
   const src = baseRigAndSettings(
-    `cube head { origin = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
+    `cube head { at = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
      expression_slot face {
-       origin = (2u, 4u, -2u);
+       at = (2u, 4u, -2u);
        size = (4u, 4u);
        u_axis = (-1u, 0u, 0u);
        v_axis = (0u, 1u, 0u);
@@ -387,7 +397,7 @@ const testEdgeCasesFromReview = (): void => {
   const coneRes = compileOne(
     baseRigAndSettings(
       `cylinder tip {
-        origin = (2u, 0u, 0u); radius = 3u; radius_top = 0u; height = 4u; sides = 8; axis = x;
+        at = (2u, 0u, 0u); radius = 3u; radius_top = 0u; height = 4u; sides = 8; axis = x;
         mirror_x = tip_m;
         surface = skin.c;
       }`,
@@ -420,8 +430,8 @@ const testEdgeCasesFromReview = (): void => {
       chart neutral { layout = flat; fill = body; }
     }
   }`;
-  const slotDecl = `cube head { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
-    expression_slot face { origin = (-2u, 0u, -2u); size = (4u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.neutral; }`;
+  const slotDecl = `cube head { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
+    expression_slot face { at = (-2u, 0u, -2u); size = (4u, 4u); u_axis = (-1u, 0u, 0u); v_axis = (0u, 1u, 0u); neutral = skin.neutral; }`;
   const assertHasCode = (res: ReturnType<typeof compileOne>, code: string): void => {
     assert.equal(res.ok, false);
     if (!res.ok) {

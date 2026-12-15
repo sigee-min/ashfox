@@ -82,13 +82,13 @@ sprite apple {
   profile = item;
   canvas = (128px, 128px);
   ellipse body {
-    cx = 64px; cy = 72px; rx = 38px; ry = 34px;
+    at = (64px, 72px); rx = 38px; ry = 34px;
     material = shared.red_skin;
     shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
     grain soft { amount = 1; seed = 23; }
   }
   part stem_top { mask = shared.stem; material = shared.bark_wood; at = (56px, 24px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  star shine { cx = 48px; cy = 54px; outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
+  star shine { at = (48px, 54px); outer_r = 10px; inner_r = 3px; points = 4; material = shared.glint_gold; shade { form = flat; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `,
@@ -99,7 +99,7 @@ module shared {
   export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
   export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
   export resource stem : mask {
-    width = 16px; height = 20px;
+    size = (16px, 20px);
     capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
   }
 }
@@ -216,7 +216,7 @@ model box_demo {
     requires rig skeleton: Rig;
     requires surface skin: Surf;
     bind bone root to skeleton.root;
-    geometry { bone root { cube body { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+    geometry { bone root { cube body { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   settings { density = 16; forward = north; ${profileLine} }
   skeleton = Skel;

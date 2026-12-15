@@ -70,9 +70,9 @@ model study {
     }
   }
   export resource Fur : surface_contract {
-    chart snout { layout = box; width = 8px; height = 4px; coverage = opaque; }
-    chart head { layout = box; width = Dimensions.chart_width; height = Dimensions.chart_height; coverage = opaque; }
-    chart plume { layout = box; width = 8px; height = 3px; coverage = opaque; }
+    chart snout { layout = box; size = (8px, 4px); coverage = opaque; }
+    chart head { layout = box; size = (Dimensions.chart_width, Dimensions.chart_height); coverage = opaque; }
+    chart plume { layout = box; size = (8px, 3px); coverage = opaque; }
     material = opaque;
   }
   export surface red_fur: Fur {
@@ -90,11 +90,11 @@ model study {
       }
       stamp eye { size = (1px, 2px); dot iris { at = (0px, 1px); fill = eye; } dot glint { at = (0px, 0px); fill = cream; } }
       chart snout { layout = box;
-        origin = (0px, 16px); fill = muzzle; grain = clustered;
+        at = (0px, 16px); fill = muzzle; grain = clustered;
         pattern ao { strength = 0.4; radius = 0.7u; }
       }
       chart head { layout = box;
-        origin = Dimensions.chart_origin; fill = coat; grain = soft;
+        at = Dimensions.chart_origin; fill = coat; grain = soft;
         pattern border { paint = cream; width = 1px; edges = bottom; }
         pattern ao { strength = 0.35; radius = 0.6u; }
         face north {
@@ -103,7 +103,7 @@ model study {
         }
       }
       chart plume { layout = box;
-        origin = (24px, 16px); fill = cream; grain = none;
+        at = (24px, 16px); fill = cream; grain = none;
         pattern ao { strength = 0.35; radius = 0.6u; }
       }
       grain clustered { seed = 8923; }
@@ -117,18 +117,18 @@ model study {
     geometry {
       bone root {
         cube head {
-          origin = Dimensions.origin;
+          at = Dimensions.origin;
           size = Dimensions.size;
           surface = skin.head;
         }
         cube plume {
-          origin = (-1u, 4u, -1u);
+          at = (-1u, 4u, -1u);
           size = (2u, 1u, 2u);
           pivot = (0u, 4u, 0u);
-          rotation = (0deg, 22.5deg, 0deg);
+          rotate = (0deg, 22.5deg, 0deg);
           surface = skin.plume;
         }
-        cube snout { origin = (-1u, 0u, -4u); size = (2u, 2u, 2u); surface = skin.snout; }
+        cube snout { at = (-1u, 0u, -4u); size = (2u, 2u, 2u); surface = skin.snout; }
       }
     }
   }
@@ -166,9 +166,9 @@ transparent cells, and the protection rectangle keep their original bounds.
 For example, an 8-pixel-deep head with an asymmetric 3×3 eye can use:
 
 ```text
-stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }
+stamp eye { size = (3px, 3px); rect outline { at = (0px, 0px); size = (3px, 1px); mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { at = (1px, 1px); size = (2px, 1px); fill = iris; } }
 chart head { layout = box;
-  origin = (0px, 0px); fill = coat;
+  at = (0px, 0px); fill = coat;
   face west { stamp eye { anchor = top_left; offset = (1px, 2px); } }
   face east { stamp eye { anchor = top_right; offset = (-1px, 2px); flip = x; } }
 }

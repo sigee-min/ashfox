@@ -252,7 +252,7 @@ assert.equal(docsHint('model'), "Hint: run 'ashfox docs model'");
   assert.throws(
     () =>
       parseStructureSource(
-        'ashfox 1\nstructure hall {\n  size = (10b, 6b, 10b);\n  floor f {\n    y = 0b;\n    height = 4b;\n    room main {\n      from = (1b, 1b);\n      size = (7b, 7b);\n      interior {\n        dna { arch = rustic; }\n        partiion divider { axis = x; }\n      }\n    }\n  }\n}',
+        'ashfox 1\nstructure hall {\n  size = (10b, 6b, 10b);\n  floor f {\n    at = 0b;\n    height = 4b;\n    room main {\n      from = (1b, 1b);\n      size = (7b, 7b);\n      interior {\n        dna { arch = rustic; }\n        partiion divider { axis = x; }\n      }\n    }\n  }\n}',
         'hall.ashfox',
       ),
     (err: unknown) => {
@@ -371,7 +371,7 @@ process.stdout.write('suggest: fuzzy suggestions, case traps, and domain hints p
     'duration',
     'radius',
     'alpha',
-    'position',
+    'pitch',
     'bristles',
     'frames',
     'edge_glow',
@@ -420,12 +420,12 @@ process.stdout.write('suggest: fuzzy suggestions, case traps, and domain hints p
     broken(unit('model', 'settings { forwad = north; forward = south; }'))[0]?.fix,
     undefined,
   );
-  const preview = broken(unit('model', 'preview { widt = 45; hight = 42; }'));
+  const preview = broken(unit('model', 'preview { siz = (45,42); zom = 1; }'));
   assert.deepEqual(
     preview.map((d) => [d.actual, d.fix?.replacement]),
     [
-      ['widt', 'width'],
-      ['hight', 'height'],
+      ['siz', 'size'],
+      ['zom', 'zoom'],
     ],
   );
   const invalidKeys = Array.from({ length: 5 }, (_, i) => 'unknown_' + i + ' = 1;').join(' ');

@@ -45,7 +45,7 @@ structure carousel_pavilion {
   place quay.QuayBeacon { at = (12b, 0b, 14b); rotate = 0; }
 
   floor ground {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room gallery {
       from = (2b, 2b); size = (11b, 11b); kind = hall; shape = octagon;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
@@ -62,14 +62,14 @@ structure carousel_pavilion {
     }
     facade gallery.south {
       door {
-        at = center; width = 1b; height = 2b; block = door; hinge = left;
+        at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = beam;
         porch { depth = 1; floor = base; pillars = post; lamps = lamp; steps = step; }
       }
     }
     facade daylight {
       on = [gallery.west, gallery.east, gallery.north];
-      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = ledge; lintel = beam; }
     }
   }
 

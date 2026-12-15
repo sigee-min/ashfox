@@ -63,8 +63,8 @@ Declare named `preview` blocks inside an asset entry and select one with `--view
 
 ```text
 model fox {
-  preview default { azimuth = 45; elevation = 20; width = 640; height = 360; }
-  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
+  preview default { azimuth = 45; elevation = 20; size = (640, 360); }
+  preview turnaround { sheet = turnaround; size = (1024, 1024); }
   preview wag { kind = gif; clip = "tail_wag"; duration = 1; fps = 8; }
   ...
 }
@@ -84,7 +84,7 @@ Use new filenames when repeating these commands. Sound checking returns compiled
 | `camera`                            | `perspective`, `native`, `front`, `back`, `left`, `right`, `top`, `bottom` (model/structure)                                                                                                              |
 | `sheet`                             | `turnaround` (`FRONT`, `3/4`, `SIDE`, `BACK` for model/structure) or `inspect` (pure-CPU `1x/zoom/silhouette/luma/palette` for sprites/tiles; pure-CPU `waveform/spectrogram/6-band/variants` for sounds) |
 | `azimuth`, `elevation`, `zoom`      | Orbit angles (`-360..360`, `-89..89`) and zoom (`0.1..10`) (model/structure)                                                                                                                              |
-| `width`, `height`                   | Integer `16..2048` (defaults `640x360` for model/structure/waveform)                                                                                                                                      |
+| `size = (width, height)`                   | Integer `16..2048` (defaults `640x360` for model/structure/waveform)                                                                                                                                      |
 | `look`                              | `sunlit_voxel`, `golden_hour`, `modern_daylight`, `moonlit_lantern`, `overcast_moody`                                                                                                                     |
 | `background`                        | `environment`/`transparent`/`checker`/`light`/`dark`                                                                                                                                                      |
 | `clip`, `time`                      | Clip ID/name and seconds (model)                                                                                                                                                                          |

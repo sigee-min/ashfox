@@ -103,7 +103,11 @@ export const isPrimaryAxisMainHandWeapon = (
 const measureGripExtents = (
   solids: readonly AuditObb[],
   gripFrame: GripFrame,
-): { readonly maxNegZ: number; readonly maxPosZ: number; readonly maxAbsXY: number } => {
+): {
+  readonly maxNegZ: number;
+  readonly maxPosZ: number;
+  readonly maxAbsXY: number;
+} => {
   let maxNegZ = 0;
   let maxPosZ = 0;
   let maxAbsXY = 0;
@@ -177,7 +181,7 @@ export const checkWeaponForwardInStanceClips = (
           message: `${clip.name}@${t.toFixed(2)}s: weapon tip points backward (dir.z=${dir[2].toFixed(2)} > +${MAX_STANCE_TIP_BACKWARD_Z.toFixed(2)}).`,
           suggestedFix: {
             target: weaponBoneId,
-            field: 'rotation',
+            field: 'rotate',
             hint: `Adjust held attachment pitch in "${clip.name}" so weapon -Z tip faces forward/up (dir.z <= +0.20).`,
           },
         };

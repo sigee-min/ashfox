@@ -250,7 +250,7 @@ const courtyard = makeBuildingSource(
   'chiseled_stone_bricks',
 ).replace('hall.west', 'hall.north');
 for (const width of [2, 3]) {
-  const source = courtyard.replaceAll('width = 2b', `width = ${width}b`);
+  const source = courtyard.replaceAll('size = (2b,', `size = (${width}b,`);
   assertOpeningTrim(compileOne(source, 'saffron_court.ashfox').grid, width);
 }
 
@@ -390,14 +390,14 @@ structure frame_graph_test {
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor ground {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room r0 { from = (2b, 2b); size = (11b, 9b); kind = living; plinth = stone; floor = planks; wall = stone; ceiling = planks; }
-    facade r0.south { door { at = 3b; width = 1b; height = 2b; block = door; } }
+    facade r0.south { door { at = 3b; size = (1b, 2b); block = door; } }
   }
   floor upper {
-    y = 4b; height = 4b; jetty_s = 1b; jetty_n = 1b;
+    at = 4b; height = 4b; jetty_s = 1b; jetty_n = 1b;
     room r1 { from = (2b, 2b); size = (11b, 9b); kind = living; floor = planks; wall = plaster; ceiling = planks; }
-    facade r1.south { window { at = 2b; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade r1.south { window { at = 2b; size = (1b, 2b); y_offset = 1b; glass = glass; } }
   }
   roof { on = r1; style = gable; axis = z; overhang = 1b; pitch = steep; stair = roof; ridge = ridge; gable = plaster; }
   box { from = (7b, 9b, 1b); to = (7b, 10b, 1b); block = glass; }

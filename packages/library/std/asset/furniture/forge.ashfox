@@ -16,14 +16,14 @@ model forge {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-13u, 0u, -8u); size = (26u, 3u, 16u); surface = skin.basalt1; }
-        cube back { origin = (-10u, 3u, 5u); size = (20u, 8u, 3u); surface = skin.basalt2; }
-        cube grate { origin = (-10u, 3u, -4u); size = (20u, 2u, 9u); surface = skin.worn_steel1; }
-        cube coals { origin = (-9u, 5u, -3u); size = (18u, 3u, 7u); surface = glow.core; }
-        cube mantle { origin = (-13u, 11u, -7u); size = (26u, 3u, 15u); surface = skin.worn_steel2; }
-        cube left { origin = (-13u, 3u, -6u); size = (3u, 8u, 14u); surface = skin.basalt3; }
-        cube right { origin = (10u, 3u, -6u); size = (3u, 8u, 14u); surface = skin.basalt3; }
-        cube bellows { origin = (-6u, 14u, -4u); size = (12u, 4u, 8u); surface = skin.hide1; }
+        cube base { at = (-13u, 0u, -8u); size = (26u, 3u, 16u); surface = skin.basalt1; }
+        cube back { at = (-10u, 3u, 5u); size = (20u, 8u, 3u); surface = skin.basalt2; }
+        cube grate { at = (-10u, 3u, -4u); size = (20u, 2u, 9u); surface = skin.worn_steel1; }
+        cube coals { at = (-9u, 5u, -3u); size = (18u, 3u, 7u); surface = glow.core; }
+        cube mantle { at = (-13u, 11u, -7u); size = (26u, 3u, 15u); surface = skin.worn_steel2; }
+        cube left { at = (-13u, 3u, -6u); size = (3u, 8u, 14u); surface = skin.basalt3; }
+        cube right { at = (10u, 3u, -6u); size = (3u, 8u, 14u); surface = skin.basalt3; }
+        cube bellows { at = (-6u, 14u, -4u); size = (12u, 4u, 8u); surface = skin.hide1; }
       }
     }
   }

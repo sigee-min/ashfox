@@ -440,7 +440,7 @@ globalThis.__ashfoxEngineTestPromises?.push(testCameraExposure());
 {
   const parse = (source: string) =>
     parsePreviewTokens(lexProgramSource(source).tokens, 1, 'preview.ashfox').preview;
-  for (const block of ['preview { width = 16; }', 'preview named { camera { fov = 60; } }']) {
+  for (const block of ['preview { size = (16,16); }', 'preview named { camera { fov = 60; } }']) {
     for (const match of block.matchAll(/[{}=;]/g)) {
       const index = match.index;
       const broken = block.slice(0, index) + '"' + match[0] + '"' + block.slice(index + 1);
@@ -479,7 +479,7 @@ for (const camera of [
 
 {
   for (const bad of ['15', '2049', '16.00000000000000001']) {
-    const text = `preview { width = ${bad}; }`;
+    const text = `preview { size = (${bad},16); }`;
     assert.throws(
       () => parsePreviewTokens(lexProgramSource(text).tokens, 1, 'bad.ashfox'),
       (err: unknown) =>

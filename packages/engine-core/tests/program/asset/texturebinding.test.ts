@@ -127,7 +127,7 @@ const payload = (
     layout,
     statements: Object.freeze([
       property(
-        'origin',
+        'at',
         vectorExpr([
           numberExpr(BigInt(originX), 1n, 'texel'),
           numberExpr(BigInt(originY), 1n, 'texel'),

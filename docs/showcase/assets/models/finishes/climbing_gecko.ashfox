@@ -23,9 +23,9 @@ export surface hero_paint{
   stamp contact = lids.lid_contact(coat, ink);
   stamp glance{
    size=(6px,4px);
-   rect iris{x=1px;y=0px;width=4px;height=4px;fill=amber;}
-   rect pupil{x=2px;y=0px;width=2px;height=4px;fill=ink;}
-   rect glint{x=3px;y=1px;width=1px;height=1px;fill=light;}
+   rect iris{at=(1px, 0px);size=(4px, 4px);fill=amber;}
+   rect pupil{at=(2px, 0px);size=(2px, 4px);fill=ink;}
+   rect glint{at=(3px, 1px);size=(1px, 1px);fill=light;}
   }
   chart belly:natural_light{paint_key=hero_paint_0d92a7eaca6e__belly;}
   chart back:dorsal_coat{paint_key=hero_paint_0d92a7eaca6e__back;}

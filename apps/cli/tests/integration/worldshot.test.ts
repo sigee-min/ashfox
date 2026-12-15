@@ -282,7 +282,7 @@ assert.throws(() => assertShadowMotion(lit, edge), /absent/);
 
 {
   const map = (ev: number) =>
-    `preview map { camera = top; width = 96; height = 64; background = transparent; camera { ev_compensation = ${ev}; } }`;
+    `preview map { camera = top; size = (96, 64); background = transparent; camera { ev_compensation = ${ev}; } }`;
   const source = `ashfox 1 world map_test {
  camera { fov = 35; focus = distance; }
  terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 11; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }

@@ -303,7 +303,7 @@ const checkDoorPoseClearance = (
           message: `${pd.nodeId} clips ${c.nodeId} by ${depth.toFixed(2)}u at ${label} (max ${MAX_DOOR_CLIP_DEPTH.toFixed(2)}u).`,
           suggestedFix: {
             target: pd.nodeId,
-            field: 'origin',
+            field: 'at',
             delta,
             hint: `Shift "${pd.nodeId}" or hinge by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) to clear "${c.nodeId}" at ${label}.`,
           },

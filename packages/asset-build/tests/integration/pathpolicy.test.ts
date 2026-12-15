@@ -317,8 +317,8 @@ sprite main {
   import "std/sprite/item/currency" as cur;
   profile = item;
   canvas = (64px, 64px);
-  circle disc { cx = 32px; cy = 32px; radius = 22px; material = cur.gold_coin; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; } }
-  star emblem { cx = 32px; cy = 32px; outer_r = 12px; inner_r = 6px; points = 6; material = cur.sun_crest; shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; axis = [(20px, 20px), (44px, 44px)]; } }
+  circle disc { at = (32px, 32px); radius = 22px; material = cur.gold_coin; shade { form = round; model = emboss; light = top_left; contrast = 2; specular = 2; bevel_width = 4px; } }
+  star emblem { at = (32px, 32px); outer_r = 12px; inner_r = 6px; points = 6; material = cur.sun_crest; shade { form = bevel; model = emboss; light = top_left; contrast = 2; specular = 2; axis = [(20px, 20px), (44px, 44px)]; } }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
     fs.mkdirSync(path.join(root, spriteRoot), { recursive: true });

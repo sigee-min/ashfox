@@ -10,19 +10,19 @@ sprite glazed_courtyard {
 
   fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 1px; seed = 54; edge_material = tint_a; } }
   rect block_0_0 {
-    x = 1px; y = 1px; width = 30px; height = 30px; radius = 2px;
+    at = (1px, 1px); size = (30px, 30px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_0 {
-    x = 33px; y = 1px; width = 30px; height = 30px; radius = 2px;
+    at = (33px, 1px); size = (30px, 30px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_0_1 {
-    x = 1px; y = 33px; width = 30px; height = 30px; radius = 2px;
+    at = (1px, 33px); size = (30px, 30px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_1 {
-    x = 33px; y = 33px; width = 30px; height = 30px; radius = 2px;
+    at = (33px, 33px); size = (30px, 30px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   pattern vein {
@@ -34,7 +34,7 @@ sprite glazed_courtyard {
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_16_16 {
-    cx = 16px; cy = 16px; rx = 5px; ry = 5px;
+    at = (16px, 16px); rx = 5px; ry = 5px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   polygon inlay_16_48 {
@@ -42,7 +42,7 @@ sprite glazed_courtyard {
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_16_48 {
-    cx = 16px; cy = 48px; rx = 5px; ry = 5px;
+    at = (16px, 48px); rx = 5px; ry = 5px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   polygon inlay_48_16 {
@@ -50,7 +50,7 @@ sprite glazed_courtyard {
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_48_16 {
-    cx = 48px; cy = 16px; rx = 5px; ry = 5px;
+    at = (48px, 16px); rx = 5px; ry = 5px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   polygon inlay_48_48 {
@@ -58,7 +58,7 @@ sprite glazed_courtyard {
     material = tint_c; shade { form = flat; }
   }
   ellipse pool_48_48 {
-    cx = 48px; cy = 48px; rx = 5px; ry = 5px;
+    at = (48px, 48px); rx = 5px; ry = 5px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
 }

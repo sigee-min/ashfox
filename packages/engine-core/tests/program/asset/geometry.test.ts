@@ -184,7 +184,7 @@ const boxSurface = { port: 'skin', chart: 'body', surface: skin, span: span() };
 for (const count of [512, 2048]) {
   const solid = (kind: InstantiatedGeometryNode['kind'], id: string, parent: string, x: number) =>
     geometry(kind, id, parent, [
-      property('origin', vector([x, 0, 0])),
+      property('at', vector([x, 0, 0])),
       property('size', vector([2, 3, 4])),
     ]);
   const skull = solid('taper', 'body/SKULL', 'root', 10);
@@ -289,7 +289,7 @@ for (const [id, semanticJoint, code] of [
       `body/cube/${direction}`,
       'root',
       direction === 'north'
-        ? [property('enabled', assetBooleanValue(false)), property('rotation', number(90, 'plain'))]
+        ? [property('enabled', assetBooleanValue(false)), property('rotate', number(90, 'plain'))]
         : [],
     ),
   );
@@ -297,7 +297,7 @@ for (const [id, semanticJoint, code] of [
     'cube',
     'body/cube',
     'root',
-    [property('origin', vector([1, 2, 3])), property('size', vector([2, 3, 4]))],
+    [property('at', vector([1, 2, 3])), property('size', vector([2, 3, 4]))],
     faces,
     boxSurface,
   );
@@ -326,7 +326,7 @@ for (const [id, semanticJoint, code] of [
     'bone',
     'body/private',
     'root',
-    [property('position', vector([2, 0, 0])), property('visible', assetBooleanValue(false))],
+    [property('at', vector([2, 0, 0])), property('visible', assetBooleanValue(false))],
     [locator],
   );
   const result = issuesFor(baseIr([instance('body', [privateBone])]), []);
@@ -349,7 +349,7 @@ for (const rootOrigin of [
     'cube',
     'mount/anchor/plate',
     'mount/anchor',
-    [property('origin', vector([0, 0, 0])), property('size', vector([1, 1, 1]))],
+    [property('at', vector([0, 0, 0])), property('size', vector([1, 1, 1]))],
     [],
     boxSurface,
   );
@@ -406,7 +406,7 @@ for (const rootOrigin of [
     'body/plane',
     'root',
     [
-      property('origin', vector([1, 2, 3])),
+      property('at', vector([1, 2, 3])),
       property('size', assetVectorValue([number(4), number(2)], 'vec2<unit>')),
       property('u_axis', vector([1, 0, 0])),
       property('v_axis', vector([0, 1, 0])),
@@ -437,7 +437,7 @@ for (const rootOrigin of [
     'body/cube',
     'root',
     [
-      property('origin', vector([0, 0, 0])),
+      property('at', vector([0, 0, 0])),
       property('size', assetVectorValue([rational(1n, 2n), number(1), number(1)], 'vec3<unit>')),
     ],
     [],
@@ -459,7 +459,7 @@ for (const rootOrigin of [
     'cube',
     'body/cube',
     'root',
-    [property('origin', vector([0, 0, 0])), property('size', vector([1, 1, 1]))],
+    [property('at', vector([0, 0, 0])), property('size', vector([1, 1, 1]))],
     [geometry('face', 'body/cube/north', 'root')],
     boxSurface,
   );

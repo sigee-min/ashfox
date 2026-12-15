@@ -77,9 +77,10 @@ export const compileWorldFloraFields = (
   const habitats: Record<string, BiomeFloraProfile[]> = Object.create(null);
   for (const rule of rules) {
     const species = rule.species.map(({ plant, weight }) => {
-      const { value } = plant;
+      const { card_width, ...value } = plant.value;
       return {
         ...value,
+        ...(card_width === undefined ? {} : { width: card_width }),
         weight,
         cell: cells.indexOf(value.texture.split('.').pop()!),
         ...(value.upper && { upperCell: cells.indexOf(value.upper) }),

@@ -40,7 +40,7 @@ const flatPanels = (
     layout: 'flat',
     span: span(i + 1),
     statements: [
-      property('origin', vector([number(BigInt(i * size), 1n, 'texel'), number(0n, 1n, 'texel')])),
+      property('at', vector([number(BigInt(i * size), 1n, 'texel'), number(0n, 1n, 'texel')])),
       property('fill', name('body')),
     ],
   }));
@@ -86,7 +86,7 @@ const flatPanels = (
         ? {
             ...entry,
             statements: [
-              property('origin', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
+              property('at', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
               property('fill', name('body')),
             ],
           }

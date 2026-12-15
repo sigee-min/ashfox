@@ -326,7 +326,7 @@ module materials {
     arch = rustic; family = medieval; primary_tile = timber_trim; bracket_tile = iron_flue; corbel_tile = timber_trim; arch_tile = stone_bricks;
       belt_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; mullion_tile = timber_trim; show_flower_box = true;
       timber_frame = true;
-    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; depth = 2; height = 8; cap_height = 2.5; };
+    plinth = { style = stepped_masonry; tile = cobblestone; cap_tile = stone_bricks; size = (2, 8); cap_height = 2.5; };
     frame = { always_corner_pilasters = false; pilaster_depth = 1.8; primary_tile = timber_trim; accent_style = tie_beam_cap;
       shoe_tile = stone_bricks; capital_tile = timber_trim; accent_tile = iron_flue; accent_layer = opaque; belt_depth = 2.5; belt_height = 3.5;
       belt_tile = timber_trim; };

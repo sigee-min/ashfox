@@ -115,7 +115,7 @@ const appendGeometryLayout = (
     return frame ? { origin: frame.origin, componentOffset: frame.origin } : null;
   }
   const pivot = readUnitProperty(record, 'pivot', context);
-  const position = readUnitProperty(record, 'position', context);
+  const position = readUnitProperty(record, 'at', context);
   if (!pivot || !position) return null;
   return {
     origin: add(add(pivot, position), parent.componentOffset),
@@ -130,10 +130,10 @@ const shiftTargetNames = (node: GeometryRecord['node']): readonly string[] => {
     node.kind === 'wedge' ||
     node.kind === 'cylinder'
   ) {
-    return ['origin', 'pivot'];
+    return ['at', 'pivot'];
   }
   if (node.kind === 'bone') return ['pivot'];
-  return node.properties.some((value) => value.name === 'position') ? ['position'] : ['origin'];
+  return ['at'];
 };
 
 const applyShiftProperty = (
@@ -224,7 +224,7 @@ const solidBoxBoundsFromProps = (
   context: Context,
 ): ParentSolidBounds | null => {
   const props = new Map(node.properties.map((p) => [p.name, p]));
-  const originProp = props.get('origin');
+  const originProp = props.get('at');
   const sizeProp = props.get('size');
   if (!originProp || !sizeProp) return null;
   const oEx = exactVector(originProp, 'vec3<unit>', context, node.sourcePath, node.span);

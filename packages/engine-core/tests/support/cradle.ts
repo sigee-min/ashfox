@@ -27,9 +27,9 @@ model cradle {
   requires rig r: R; requires surface s: Skin;
   bind bone base to r.root;
   geometry { bone base {
-   cube board { origin = (-7u,0u,-5u); size = (14u,2u,10u); surface = s.floor; }
-   cube left { origin = (-7u,2u,-5u); size = (2u,10u,10u); mirror_x = right; surface = s.rail; }
-   plane banner { origin = (-6u,12u,0u); size = (6u,6u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u); surface = s.flag; }
+   cube board { at = (-7u,0u,-5u); size = (14u,2u,10u); surface = s.floor; }
+   cube left { at = (-7u,2u,-5u); size = (2u,10u,10u); mirror_x = right; surface = s.rail; }
+   plane banner { at = (-6u,12u,0u); size = (6u,6u); u_axis = (1u,0u,0u); v_axis = (0u,1u,0u); surface = s.flag; }
   } }
  }
  settings { density = 16; forward = north; profile = prop; }

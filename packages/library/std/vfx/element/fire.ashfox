@@ -28,7 +28,7 @@ module fire {
   }
 
   export element flame_dome : dome {
-    at = 0s..(duration * 0.85);
+    time = 0s..(duration * 0.85);
     blend = additive;
     shape = hemisphere;
     radius = radius;
@@ -41,7 +41,7 @@ module fire {
   }
 
   export emitter flame_sparks : voxel_burst {
-    at = 0.04s..(duration * 0.72);
+    time = 0.04s..(duration * 0.72);
     seed = seed;
     count = 24;
     shape = cone(48deg, 3u);
@@ -62,7 +62,7 @@ module fire {
     loop = once;
     palette = EmberSolar;
     element flame_dome : dome {
-      at = 0s..(duration * 0.85);
+      time = 0s..(duration * 0.85);
       blend = additive;
       shape = hemisphere;
       radius = radius;
@@ -74,7 +74,7 @@ module fire {
       alpha = 0.7 -> 1.0 snap -> 0;
     }
     emitter flame_sparks : voxel_burst {
-      at = 0.04s..(duration * 0.72);
+      time = 0.04s..(duration * 0.72);
       seed = seed;
       count = 24;
       shape = cone(48deg, 3u);

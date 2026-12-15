@@ -209,8 +209,8 @@ structure s {
   assert.deepEqual(rotations(built.lodLevels.lod1), [0, 270, 180, 90]);
   assert.equal(built.lodLevels.lod2.instances.length, 0);
   const mountSrc = `ashfox 1 structure mounted { import "./wall_lantern.ashfox" as rp; size = (9b, 7b, 9b); palette { stone = stone_bricks; }
-  floor f { y = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
-  place a { asset = rp; at = (3, 1, 3); facing = east; rotation_deg = 90; } place b { asset = rp; at = (5, 1, 5); facing = north; rotation_deg = -90; } } } } }`;
+  floor f { at = 0b; height = 5b; room r { from = (1b, 1b); size = (7b, 7b); kind = living; floor = stone; wall = stone; ceiling = stone; interior { dna { arch = rustic; organic = 0; }
+  place a { asset = rp; at = (3, 1, 3); facing = east; rotate = 90; } place b { asset = rp; at = (5, 1, 5); facing = north; rotate = -90; } } } } }`;
   const mounted = compileStructureUnits(
     { ...testStructureCatalog, profiles: new Map([['s.ashfox#rp', assetProfile]]) },
     's.ashfox',
@@ -271,8 +271,14 @@ structure s {
       nodes: {
         name?: string;
         children?: number[];
-        extras?: { ashfoxRole?: string; cullDistanceM?: number; castShadowInWorld?: boolean };
-        extensions?: { EXT_mesh_gpu_instancing?: { attributes: { TRANSLATION: number } } };
+        extras?: {
+          ashfoxRole?: string;
+          cullDistanceM?: number;
+          castShadowInWorld?: boolean;
+        };
+        extensions?: {
+          EXT_mesh_gpu_instancing?: { attributes: { TRANSLATION: number } };
+        };
       }[];
     };
     const interiorNode = gltf.nodes.find((n) => n.name === 's_interior_props');
@@ -384,19 +390,19 @@ structure placed_rooms {
   }
   prefab HutA {
     floor f0 {
-      y = 0b; height = 4b;
+      at = 0b; height = 4b;
       room main_a { from = (1b, 1b); size = (5b, 5b); kind = living; plinth = stone; floor = plank; wall = stone; ceiling = plank; }
       facade main_a.south {
-        door { at = center; width = 1b; height = 2b; block = door; }
+        door { at = center; size = (1b, 2b); block = door; }
       }
     }
   }
   prefab HutB {
     floor f1 {
-      y = 0b; height = 4b;
+      at = 0b; height = 4b;
       room main_b { from = (0b, 0b); size = (4b, 6b); kind = living; plinth = stone; floor = plank; wall = stone; ceiling = plank; }
       facade main_b.south {
-        door { at = center; width = 1b; height = 2b; block = door; }
+        door { at = center; size = (1b, 2b); block = door; }
       }
     }
   }
@@ -430,18 +436,18 @@ const testMassingOctagonSpireAndValleys = (): void => {
 structure massing_test {
   size = (15b, 22b, 15b);
   palette { stone = stone_bricks; plank = oak_planks; timber = spruce_log(axis = y); stair = deepslate_brick_stairs; ridge = deepslate_brick_slab(type = bottom); glass = glass_pane; sill = spruce_slab(type = top); door = oak_door(facing = north, half = lower, hinge = left, open = false); }
-  floor f0 { y = 0b; height = 4b;
+  floor f0 { at = 0b; height = 4b;
     room base { from = (2b, 2b); size = (9b, 9b); kind = tower; shape = octagon; plinth = stone; floor = plank; wall = stone; frame = timber; ceiling = plank; }
     facade base.south {
-      door { at = 3b; width = 1b; height = 2b; block = door; }
-      arcade { at = 0b; width = 2b; height = 3b; frame = timber; lintel = sill; }
+      door { at = 3b; size = (1b, 2b); block = door; }
+      arcade { at = 0b; size = (2b, 3b); frame = timber; lintel = sill; }
     }
     facade base.east {
-      bay_window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; frame = timber; sill = sill; lintel = sill; }
+      bay_window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; frame = timber; sill = sill; lintel = sill; }
     }
   }
   floor f1 {
-    y = 4b; height = 4b; jetty = 1b;
+    at = 4b; height = 4b; jetty = 1b;
     room top { from = (2b, 2b); size = (9b, 9b); kind = tower; shape = octagon; floor = plank; wall = stone; frame = timber; ceiling = stone; }
   }
   roof { on = top; style = spire; axis = x; overhang = 0b; pitch = steep; stair = stair; ridge = ridge; gable = stone; battlement = true; }

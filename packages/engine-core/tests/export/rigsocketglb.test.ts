@@ -25,8 +25,12 @@ import { compileActors } from '../support/actors';
 const validator = require('gltf-validator') as {
   validateBytes(
     data: Uint8Array,
-    options?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
-  ): Promise<{ issues: { numErrors: number; numWarnings: number; messages: unknown[] } }>;
+    options?: {
+      externalResourceFunction?: (uri: string) => Promise<Uint8Array>;
+    },
+  ): Promise<{
+    issues: { numErrors: number; numWarnings: number; messages: unknown[] };
+  }>;
 };
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
@@ -195,7 +199,7 @@ model test_piece {
     requires rig skeleton: armor_slots.ArmorPieceRig;
     requires surface skin: PieceSurface;
     bind bone root to skeleton.root;
-    geometry { bone root { cube shell { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
+    geometry { bone root { cube shell { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.plate; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = armor_slots.ArmorPieceSkeleton;

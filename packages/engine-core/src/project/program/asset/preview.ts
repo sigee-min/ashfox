@@ -73,6 +73,26 @@ const readEntry = (tokens: readonly ProgramToken[], index: number, file: string)
   const key = tokens[index]!;
   assertPreviewKey(key.value, file, key.span);
   let i = expectTok(tokens, index + 1, '=', file);
+  if (isDeclSymbol(tokens[i], '(')) {
+    const width = tokens[i + 1]!,
+      height = tokens[i + 3]!;
+    expectTok(tokens, i + 2, ',', file);
+    expectTok(tokens, i + 4, ')', file);
+    i = expectTok(tokens, i + 5, ';', file);
+    const span = { start: key.span.start, end: tokens[i - 1]!.span.end };
+    const entry: Entry = {
+      key: key.value,
+      span,
+      get value(): DeclarationExpression {
+        return {
+          kind: 'tuple',
+          elements: [width, height].map((t) => previewInput(key.value, t, undefined, file)),
+          span: { start: width.span.start, end: height.span.end },
+        };
+      },
+    };
+    return { entry, nextIndex: i };
+  }
   const sign = isDeclSymbol(tokens[i], '-') ? tokens[i++] : undefined;
   const token = tokens[i];
   if (

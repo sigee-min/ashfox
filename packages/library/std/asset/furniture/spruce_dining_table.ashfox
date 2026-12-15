@@ -14,12 +14,12 @@ model spruce_dining_table {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { origin = (-14u, 0u, -6u); size = (2u, 14u, 2u); surface = skin.spruce1; }
-        cube leftRear { origin = (-14u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
-        cube rightFront { origin = (12u, 0u, -6u); size = (2u, 14u, 2u); surface = skin.spruce1; }
-        cube rightRear { origin = (12u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
-        cube top { origin = (-16u, 14u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
-        cube apron { origin = (-12u, 11u, -6u); size = (24u, 3u, 2u); surface = skin.birch1; }
+        cube leftFront { at = (-14u, 0u, -6u); size = (2u, 14u, 2u); surface = skin.spruce1; }
+        cube leftRear { at = (-14u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
+        cube rightFront { at = (12u, 0u, -6u); size = (2u, 14u, 2u); surface = skin.spruce1; }
+        cube rightRear { at = (12u, 0u, 4u); size = (2u, 14u, 2u); surface = skin.spruce1; }
+        cube top { at = (-16u, 14u, -8u); size = (32u, 2u, 16u); surface = skin.oak1; }
+        cube apron { at = (-12u, 11u, -6u); size = (24u, 3u, 2u); surface = skin.birch1; }
       }
     }
   }

@@ -6,8 +6,8 @@ import { createTextureReporter } from '../../../src/compiler/program/asset/textu
 import { compileWorkspace, root, surface, rig } from './parserfixture';
 
 const eye = `size = (4px, 3px);
- ellipse white { cx = 2px; cy = 1.5px; rx = 2px; ry = 1.5px; fill = sclera; }
- rect pupil { x = 1px; y = 1px; width = 2px; height = 2px; fill = iris; }
+ ellipse white { at = (2px, 1.5px); rx = 2px; ry = 1.5px; fill = sclera; }
+ rect pupil { at = (1px, 1px); size = (2px, 2px); fill = iris; }
  dot glint { at = (1px, 1px); fill = light; }`;
 const parse = (body: string) =>
   parseAssetSource(`ashfox 1
@@ -61,9 +61,9 @@ assert.ok(!badArity.ok && badArity.diagnostics.some((d) => d.code === 'asset.sta
 const combined = compile(
   'blue',
   `size = (6px, 1px);
-  rect field { x = 0px; y = 0px; width = 6px; height = 1px; fill = iris; }
+  rect field { at = (0px, 0px); size = (6px, 1px); fill = iris; }
   dot gaps { at = (0px, 0px); repeat { count = 3; step = (2px, 0px); } mode = subtract; fill = iris; }
-  rect clip { x = 0px; y = 0px; width = 4px; height = 1px; mode = intersect; fill = iris; }`,
+  rect clip { at = (0px, 0px); size = (4px, 1px); mode = intersect; fill = iris; }`,
 );
 assert.ok(combined.ok);
 const clipped = Object.values(combined.hir.surfaces)[0]?.textureSource?.payload.statements.find(

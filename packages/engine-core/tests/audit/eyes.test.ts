@@ -51,12 +51,12 @@ for (const invalid of [
   source.replace('fill = pale; }\n      }', 'fill = dark; }\n      }'),
   source.replace('dark = ramp(#233140, cool)', 'dark = ramp(#00ff00, cool)'),
   source.replace(
-    'cube beta { origin = (-2u,1u,-4u); size = (1u,1u,1u); mirror_x = gamma;',
-    'cube cover { origin = (-3u,1u,-5u); size = (6u,4u,2u);',
+    'cube beta { at = (-2u,1u,-4u); size = (1u,1u,1u); mirror_x = gamma;',
+    'cube cover { at = (-3u,1u,-5u); size = (6u,4u,2u);',
   ),
   source.replace(
-    'cube beta { origin = (-2u,1u,-4u); size = (1u,1u,1u);',
-    'cube beta { origin = (-2u,2u,-5u); size = (2u,2u,2u);',
+    'cube beta { at = (-2u,1u,-4u); size = (1u,1u,1u);',
+    'cube beta { at = (-2u,2u,-5u); size = (2u,2u,2u);',
   ),
   unrelated.replace('beta', 'magic_eye').replace('gamma', 'neon_eye'),
   source.replace('face north', 'face south'),
@@ -160,8 +160,8 @@ const rejected = (input: string) => {
 
 const open = accepted(
   visor(`
-  rect top { x = 0px; y = 0px; width = 6px; height = 2px; mirror = y; }
-  rect bridge { x = 2.5px; y = 2px; width = 1px; height = 2px; }
+  rect top { at = (0px, 0px); size = (6px, 2px); mirror = y; }
+  rect bridge { at = (2.5px, 2px); size = (1px, 2px); }
 `),
 );
 const visorNode = open.scene.nodes['c/a/visor'];
@@ -175,8 +175,8 @@ for (const rotation of [90, 180, 270] as const) {
   assert.equal(gate({ ...open, scene: { ...open.scene, nodes } }).passed, rotation === 180);
 }
 const cover = visor(`
-  rect top { x = 0.5px; y = 0px; width = 5.5px; height = 0.5px; }
-  rect rest { x = 0px; y = 0.5px; width = 6px; height = 5.5px; }
+  rect top { at = (0.5px, 0px); size = (5.5px, 0.5px); }
+  rect rest { at = (0px, 0.5px); size = (6px, 5.5px); }
 `);
 const shield = Object.values(open.textures).find((t) => t.raster?.alphaMasks?.length)!;
 const closed = {
@@ -196,10 +196,10 @@ const portrait = source
   .replace('role = root', 'role = head')
   .replace(
     /cube beta .*}/,
-    'cube skull { origin = (-6u,0u,-2u); size = (12u,12u,6u); surface = paint.bead; }',
+    'cube skull { at = (-6u,0u,-2u); size = (12u,12u,6u); surface = paint.bead; }',
   )
   .replace('(-3u,0u,-3u); size = (6u,6u,6u)', '(-3u,3u,-3u); size = (6u,6u,1u)');
-const broad = portrait.replace('width = 3px; height = 4px;', 'width = 4px; height = 4px;');
+const broad = portrait.replace('size = (3px, 4px);', 'size = (4px, 4px);');
 const panel = accepted(broad);
 accepted(
   broad
@@ -211,7 +211,7 @@ accepted(
 const ornament = portrait
   .replace('(-3u,3u,-3u); size = (6u,6u,1u)', '(-1u,12u,-3u); size = (2u,2u,1u)')
   .replace('size = (8px,4px)', 'size = (4px,4px)')
-  .replace('width = 3px;', 'width = 2px;')
+  .replace('size = (3px, 4px);', 'size = (2px, 4px);')
   .replace('at = (2px,4px)', 'at = (0px,0px)');
 rejected(ornament);
 rejected(ornament.replace('12u,-3u)', '5u,-3u)'));

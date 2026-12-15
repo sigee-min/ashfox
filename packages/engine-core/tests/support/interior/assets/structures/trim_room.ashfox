@@ -10,7 +10,7 @@ structure trim_room {
     plinth = asset(stand, solids.block_stone);
   }
   floor level {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room studio {
       from = (1b, 1b); size = (9b, 8b); kind = living;
       wall = boards; floor = boards; ceiling = boards;
@@ -20,7 +20,7 @@ structure trim_room {
       }
     }
     facade studio.east {
-      window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = pane; }
+      window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; }
     }
   }
   set { at = (5b, 1b, 4b); block = plinth; }

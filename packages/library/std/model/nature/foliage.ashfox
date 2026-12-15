@@ -13,173 +13,173 @@ export resource TreeSurface : surface_contract{chart bark { layout = box;}chart 
 export component GrassTuft { param tuft_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:GrassSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotation=(0,45deg,0);
-plane a{origin=(-8u*tuft_scale,0,0);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
-plane b{origin=(0,0,-8u*tuft_scale);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
+geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotate=(0,45deg,0);
+plane a{at=(-8u*tuft_scale,0,0);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
+plane b{at=(0,0,-8u*tuft_scale);size=(16u*tuft_scale,16u*tuft_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
 }}}}}}
 export component FernCluster { param fern_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:FernSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
-geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotation=(0,45deg,0);
-plane a{origin=(-8u*fern_scale,0,0);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.frond;}
-plane b{origin=(0,0,-8u*fern_scale);size=(16u*fern_scale,16u*fern_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.frond;}
+geometry{bone R{bone T{bone C{bone xcross{pivot=(0,0,0);rotate=(0,45deg,0);
+plane a{at=(-8u*fern_scale,0,0);size=(16u*fern_scale,16u*fern_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.frond;}
+plane b{at=(0,0,-8u*fern_scale);size=(16u*fern_scale,16u*fern_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.frond;}
 }}}}}}
 export component Reeds { param reed_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:ReedSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{bone T{bone C{
-cube sa{origin=(-2u*reed_scale,0,-2u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube sb{origin=(1u*reed_scale,0,-1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube sc{origin=(0,0,1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
-cube ha{origin=(-2.5u*reed_scale,13u*reed_scale,-2.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
-cube hc{origin=(-0.5u*reed_scale,13u*reed_scale,0.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
-bone xcross{pivot=(0,0,0);rotation=(0,45deg,0);
-plane ba{origin=(-8u*reed_scale,0,0);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
-plane bb{origin=(0,0,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
+cube sa{at=(-2u*reed_scale,0,-2u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
+cube sb{at=(1u*reed_scale,0,-1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
+cube sc{at=(0,0,1u*reed_scale);size=(1u*reed_scale,16u*reed_scale,1u*reed_scale);surface=skin.stalk;}
+cube ha{at=(-2.5u*reed_scale,13u*reed_scale,-2.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
+cube hc{at=(-0.5u*reed_scale,13u*reed_scale,0.5u*reed_scale);size=(2u*reed_scale,4u*reed_scale,2u*reed_scale);surface=skin.cattail;}
+bone xcross{pivot=(0,0,0);rotate=(0,45deg,0);
+plane ba{at=(-8u*reed_scale,0,0);size=(16u*reed_scale,16u*reed_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.blade;}
+plane bb{at=(0,0,-8u*reed_scale);size=(16u*reed_scale,16u*reed_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.blade;}
 }}}}}}
 export component FallenLog { param log_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:FallenLogSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube wn{origin=(-11u*log_scale,0,-4u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
-cube ws{origin=(-11u*log_scale,0,2u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
-cube fl{origin=(-10u*log_scale,0,-2u*log_scale);size=(20u,2u,4u);surface=skin.hollow;}
+cube wn{at=(-11u*log_scale,0,-4u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
+cube ws{at=(-11u*log_scale,0,2u*log_scale);size=(22u,5u,2u);surface=skin.bark;}
+cube fl{at=(-10u*log_scale,0,-2u*log_scale);size=(20u,2u,4u);surface=skin.hollow;}
 bone T{
-cube rf{origin=(-11u*log_scale,5u*log_scale,-3.5u*log_scale);size=(22u,2u,7u);surface=skin.bark_top;}
-cube sb{origin=(3.5u*log_scale,6.5u*log_scale,-2.5u*log_scale);size=(3u,3u,3u);surface=skin.stub;}
-cube st{origin=(4.8u*log_scale,9u*log_scale,-1.8u*log_scale);size=(3u,3u,3u);surface=skin.stub;}
+cube rf{at=(-11u*log_scale,5u*log_scale,-3.5u*log_scale);size=(22u,2u,7u);surface=skin.bark_top;}
+cube sb{at=(3.5u*log_scale,6.5u*log_scale,-2.5u*log_scale);size=(3u,3u,3u);surface=skin.stub;}
+cube st{at=(4.8u*log_scale,9u*log_scale,-1.8u*log_scale);size=(3u,3u,3u);surface=skin.stub;}
 bone C{
-cube mw{origin=(-9.5u*log_scale,6.8u*log_scale,-2.8u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
-cube me{origin=(-1.5u*log_scale,6.8u*log_scale,-2.2u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
-cube fa{origin=(-6.5u*log_scale,3.5u*log_scale,-5.5u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
-cube fb{origin=(-3u*log_scale,2.2u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
-cube fc{origin=(5.5u*log_scale,2.8u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
+cube mw{at=(-9.5u*log_scale,6.8u*log_scale,-2.8u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
+cube me{at=(-1.5u*log_scale,6.8u*log_scale,-2.2u*log_scale);size=(7u,2u,5u);surface=skin.moss;}
+cube fa{at=(-6.5u*log_scale,3.5u*log_scale,-5.5u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
+cube fb{at=(-3u*log_scale,2.2u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
+cube fc{at=(5.5u*log_scale,2.8u*log_scale,-5.2u*log_scale);size=(4u,1u,2u);surface=skin.fungus;}
 }}}}}
 export component Bush { param bush_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:ShrubSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube s0{origin=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
-cube s1{origin=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
-cube bw{origin=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
+cube s0{at=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
+cube s1{at=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
+cube bw{at=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
 bone T{bone C{
-plane lf{origin=(-4u*bush_scale,2u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lb{origin=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane ll{origin=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lr{origin=(4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane mf{origin=(-4u*bush_scale,5u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mb{origin=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane ml{origin=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mr{origin=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane tt{origin=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
+plane lf{at=(-4u*bush_scale,2u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane lb{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane ll{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane lr{at=(4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane mf{at=(-4u*bush_scale,5u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane mb{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane ml{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane mr{at=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane tt{at=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
 }}}}}
 export component BerryBush { param bush_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:BushSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube s0{origin=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
-cube s1{origin=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
-cube bw{origin=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
+cube s0{at=(-1.5u*bush_scale,0,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
+cube s1{at=(-1.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);surface=skin.stem;}
+cube bw{at=(-4.5u*bush_scale,3u*bush_scale,-1.5u*bush_scale);size=(3u*bush_scale,3u*bush_scale,3u*bush_scale);mirror_x=be;surface=skin.stem;}
 bone T{bone C{
-plane lf{origin=(-4u*bush_scale,2u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lb{origin=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane ll{origin=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane lr{origin=(4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane mf{origin=(-4u*bush_scale,5u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mb{origin=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane ml{origin=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane mr{origin=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
-plane tt{origin=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
-plane bf{origin=(-4u*bush_scale,2.5u*bush_scale,4.1u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.berry;}
-plane bb{origin=(-4u*bush_scale,2.5u*bush_scale,-4.1u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.berry;}
-plane bl{origin=(-4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
-plane br{origin=(4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
+plane lf{at=(-4u*bush_scale,2u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane lb{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane ll{at=(-4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane lr{at=(4u*bush_scale,2u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane mf{at=(-4u*bush_scale,5u*bush_scale,4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane mb{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane ml{at=(-4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane mr{at=(4u*bush_scale,5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_mid;}
+plane tt{at=(-4u*bush_scale,13u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
+plane bf{at=(-4u*bush_scale,2.5u*bush_scale,4.1u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.berry;}
+plane bb{at=(-4u*bush_scale,2.5u*bush_scale,-4.1u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.berry;}
+plane bl{at=(-4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
+plane br{at=(4.1u*bush_scale,2.5u*bush_scale,-4u*bush_scale);size=(8u*bush_scale,8u*bush_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.berry;}
 }}}}}
 export component Hedge { param hedge_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:HedgeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube sc{origin=(-1u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);surface=skin.stem;}
-cube sl{origin=(-6u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);mirror_x=sr;surface=skin.stem;}
+cube sc{at=(-1u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);surface=skin.stem;}
+cube sl{at=(-6u*hedge_scale,0,-1u*hedge_scale);size=(2u*hedge_scale,10u*hedge_scale,2u*hedge_scale);mirror_x=sr;surface=skin.stem;}
 bone T{bone C{
-plane hfl{origin=(-8u*hedge_scale,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hfr{origin=(0,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hbl{origin=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hbr{origin=(0,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hl{origin=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane hr{origin=(8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
-plane ht{origin=(-8u*hedge_scale,10u*hedge_scale,-4u*hedge_scale);size=(16u*hedge_scale,8u*hedge_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
+plane hfl{at=(-8u*hedge_scale,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hfr{at=(0,0,4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hbl{at=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hbr{at=(0,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hl{at=(-8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane hr{at=(8u*hedge_scale,0,-4u*hedge_scale);size=(8u*hedge_scale,10u*hedge_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.leaf_low;}
+plane ht{at=(-8u*hedge_scale,10u*hedge_scale,-4u*hedge_scale);size=(16u*hedge_scale,8u*hedge_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.leaf_top;}
 }}}}}
 export component OakTree { param tree_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:TreeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube t0{origin=(-3u*tree_scale,0,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
-cube t1{origin=(-3u*tree_scale,6u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
-cube rw{origin=(-9u*tree_scale,0,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);mirror_x=re;surface=skin.bark;}
+cube t0{at=(-3u*tree_scale,0,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube t1{at=(-3u*tree_scale,6u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube rw{at=(-9u*tree_scale,0,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);mirror_x=re;surface=skin.bark;}
 bone T{
-cube t2{origin=(-3u*tree_scale,12u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
-cube t3{origin=(-3u*tree_scale,18u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
-cube bw{origin=(-9u*tree_scale,16u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);mirror_x=be;surface=skin.bark;}
-cube bn{origin=(-3u*tree_scale,17u*tree_scale,-9u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
-cube bs{origin=(-3u*tree_scale,18u*tree_scale,3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube t2{at=(-3u*tree_scale,12u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube t3{at=(-3u*tree_scale,18u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube bw{at=(-9u*tree_scale,16u*tree_scale,-3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);mirror_x=be;surface=skin.bark;}
+cube bn{at=(-3u*tree_scale,17u*tree_scale,-9u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
+cube bs{at=(-3u*tree_scale,18u*tree_scale,3u*tree_scale);size=(6u*tree_scale,6u*tree_scale,6u*tree_scale);surface=skin.bark;}
 bone C{
-plane lf{origin=(-9u*tree_scale,16u*tree_scale,9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
-plane lb{origin=(-9u*tree_scale,16u*tree_scale,-9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
-plane ll{origin=(-9u*tree_scale,16u*tree_scale,-9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
-plane lr{origin=(9u*tree_scale,16u*tree_scale,-9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
-plane mf{origin=(-6u*tree_scale,20u*tree_scale,6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane mb{origin=(-6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane ml{origin=(-6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane mr{origin=(6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane tt{origin=(-6u*tree_scale,28u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,12u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
+plane lf{at=(-9u*tree_scale,16u*tree_scale,9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
+plane lb{at=(-9u*tree_scale,16u*tree_scale,-9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
+plane ll{at=(-9u*tree_scale,16u*tree_scale,-9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
+plane lr{at=(9u*tree_scale,16u*tree_scale,-9u*tree_scale);size=(18u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
+plane mf{at=(-6u*tree_scale,20u*tree_scale,6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane mb{at=(-6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane ml{at=(-6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane mr{at=(6u*tree_scale,20u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane tt{at=(-6u*tree_scale,28u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,12u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
 }}}}}
 export component BirchTree { param tree_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:TreeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube t0{origin=(-2u*tree_scale,0,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
-cube t1{origin=(-2u*tree_scale,6u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
+cube t0{at=(-2u*tree_scale,0,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
+cube t1{at=(-2u*tree_scale,6u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
 bone T{
-cube t2{origin=(-2u*tree_scale,12u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
-cube t3{origin=(-2u*tree_scale,18u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
-cube t4{origin=(-2u*tree_scale,24u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
-cube bw{origin=(-6u*tree_scale,18u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);mirror_x=be;surface=skin.bark;}
+cube t2{at=(-2u*tree_scale,12u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
+cube t3{at=(-2u*tree_scale,18u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
+cube t4{at=(-2u*tree_scale,24u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);surface=skin.bark;}
+cube bw{at=(-6u*tree_scale,18u*tree_scale,-2u*tree_scale);size=(4u*tree_scale,6u*tree_scale,4u*tree_scale);mirror_x=be;surface=skin.bark;}
 bone C{
-plane lf{origin=(-6u*tree_scale,18u*tree_scale,6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
-plane lb{origin=(-6u*tree_scale,18u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
-plane ll{origin=(-6u*tree_scale,18u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
-plane lr{origin=(6u*tree_scale,18u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
-plane mf{origin=(-4u*tree_scale,24u*tree_scale,4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane mb{origin=(-4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane ml{origin=(-4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane mr{origin=(4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane tt{origin=(-4u*tree_scale,30u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
+plane lf{at=(-6u*tree_scale,18u*tree_scale,6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
+plane lb{at=(-6u*tree_scale,18u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
+plane ll{at=(-6u*tree_scale,18u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
+plane lr{at=(6u*tree_scale,18u*tree_scale,-6u*tree_scale);size=(12u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
+plane mf{at=(-4u*tree_scale,24u*tree_scale,4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane mb{at=(-4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane ml{at=(-4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane mr{at=(4u*tree_scale,24u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,6u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane tt{at=(-4u*tree_scale,30u*tree_scale,-4u*tree_scale);size=(8u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
 }}}}}
 export component PineTree { param tree_scale:ratio=1;
 requires rig skeleton:nat.FoliageRig;requires surface skin:TreeSurface;
 bind bone R to skeleton.root;bind bone T to skeleton.trunk;bind bone C to skeleton.canopy;
 geometry{bone R{
-cube t0{origin=(-2.5u*tree_scale,0,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
-cube t1{origin=(-2.5u*tree_scale,6u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
-cube t2{origin=(-2.5u*tree_scale,12u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
+cube t0{at=(-2.5u*tree_scale,0,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
+cube t1{at=(-2.5u*tree_scale,6u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
+cube t2{at=(-2.5u*tree_scale,12u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
 bone T{
-cube t3{origin=(-2.5u*tree_scale,18u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
-cube t4{origin=(-2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
-cube bw{origin=(-7.5u*tree_scale,12u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);mirror_x=be;surface=skin.bark;}
+cube t3{at=(-2.5u*tree_scale,18u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
+cube t4{at=(-2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);surface=skin.bark;}
+cube bw{at=(-7.5u*tree_scale,12u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,6u*tree_scale,5u*tree_scale);mirror_x=be;surface=skin.bark;}
 bone C{
-plane af{origin=(-7.5u*tree_scale,10u*tree_scale,7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
-plane ab{origin=(-7.5u*tree_scale,10u*tree_scale,-7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
-plane al{origin=(-7.5u*tree_scale,10u*tree_scale,-7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
-plane ar{origin=(7.5u*tree_scale,10u*tree_scale,-7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
-plane bf{origin=(-5u*tree_scale,18u*tree_scale,5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane bb{origin=(-5u*tree_scale,18u*tree_scale,-5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane bl{origin=(-5u*tree_scale,18u*tree_scale,-5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane br{origin=(5u*tree_scale,18u*tree_scale,-5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
-plane cf{origin=(-2.5u*tree_scale,24u*tree_scale,2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_top;}
-plane cb{origin=(-2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_top;}
-plane cl{origin=(-2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_top;}
-plane cr{origin=(2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_top;}
-plane ctop{origin=(-2.5u*tree_scale,29u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
+plane af{at=(-7.5u*tree_scale,10u*tree_scale,7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
+plane ab{at=(-7.5u*tree_scale,10u*tree_scale,-7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_low;}
+plane al{at=(-7.5u*tree_scale,10u*tree_scale,-7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
+plane ar{at=(7.5u*tree_scale,10u*tree_scale,-7.5u*tree_scale);size=(15u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_low;}
+plane bf{at=(-5u*tree_scale,18u*tree_scale,5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane bb{at=(-5u*tree_scale,18u*tree_scale,-5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane bl{at=(-5u*tree_scale,18u*tree_scale,-5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane br{at=(5u*tree_scale,18u*tree_scale,-5u*tree_scale);size=(10u*tree_scale,8u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_mid;}
+plane cf{at=(-2.5u*tree_scale,24u*tree_scale,2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_top;}
+plane cb{at=(-2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(1,0,0);v_axis=(0,1,0);surface=skin.crown_top;}
+plane cl{at=(-2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_top;}
+plane cr{at=(2.5u*tree_scale,24u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(0,0,1);v_axis=(0,1,0);surface=skin.crown_top;}
+plane ctop{at=(-2.5u*tree_scale,29u*tree_scale,-2.5u*tree_scale);size=(5u*tree_scale,5u*tree_scale);u_axis=(1,0,0);v_axis=(0,0,1);surface=skin.crown_top;}
 }}}}}
 }

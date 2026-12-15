@@ -43,7 +43,7 @@ module kit {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube shaft { origin = (-2u, 0u, -2u); size = (4u, ${height}u, 4u); surface = skin.shaft; }
+        cube shaft { at = (-2u, 0u, -2u); size = (4u, ${height}u, 4u); surface = skin.shaft; }
       }
     }
   }
@@ -253,7 +253,7 @@ const lodge = `ashfox 1 structure lodge {
   import "std/asset/notice_board" as board;
   size = (15b, 8b, 15b);
   palette { oak = oak_planks;  }
-  floor ground { y = 0b; height = 6b;
+  floor ground { at = 0b; height = 6b;
     room hall { from = (1b, 1b); size = (13b, 13b); kind = hall; floor = oak; wall = oak; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
@@ -337,7 +337,7 @@ const wallHost = house
   .replace('palette {', 'palette { oak = oak_planks;')
   .replace(
     'set { at = (2b, 1b, 2b); block = post; facing = north; }',
-    `floor f { y = 0b; height = 6b;
+    `floor f { at = 0b; height = 6b;
   room r { from = (0b, 0b); size = (9b, 9b); kind = living; floor = oak; wall = oak; ceiling = oak;
     interior { place plaque { asset = prop; } }
   }
@@ -390,7 +390,7 @@ for (const fields of [
   'asset = prop; query = { any = [plaque]; };',
   'query = { allt = [plaque]; };',
   'asset = prop; against = north;',
-  'asset = prop; rotation_deg = 45;',
+  'asset = prop; rotate = 45;',
   'asset = post;',
 ]) {
   assert.equal(place(fields).ok, false, fields);

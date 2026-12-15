@@ -26,7 +26,9 @@ export function checkHouseTextures(structure: ReturnType<typeof house>, world: W
   for (let i = 1; i < mesh.uv1.length; i += 2) layers.add(Math.round(mesh.uv1[i]! * 255));
   const chunk = parseGlbJson(glb) as {
     images: { name: string; uri: string }[];
-    materials: { extras?: { ashfoxTerrainArray?: { cols: number; tilePx: number } } }[];
+    materials: {
+      extras?: { ashfoxTerrainArray?: { cols: number; tilePx: number } };
+    }[];
   };
   const { cols, tilePx: n } = chunk.materials
     .map((m) => m.extras?.ashfoxTerrainArray)
@@ -81,12 +83,12 @@ structure ${id} {
     door = oak_door(facing = south, half = lower, hinge = left, open = false);
   }
   floor main {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room hall {
       from = (0b, 0b); size = (${w}b, ${d}b); kind = living;
       floor = stone; wall = stone; ceiling = stone;
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
 }`,
     file,

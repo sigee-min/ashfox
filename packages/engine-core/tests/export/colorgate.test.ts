@@ -200,10 +200,10 @@ const texSource = (mode: 'default' | 'emissive', ao: boolean, grain: boolean) =>
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
-  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } }
+  skeleton S : R { bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } }
   resource Skin : surface_contract { chart blk { layout = box; coverage = opaque; } chart nb { layout = box; coverage = opaque; } material = opaque; }
   surface skin: Skin {
     material = opaque;
@@ -223,8 +223,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube block { origin = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = skin.blk; }
-        cube nb { origin = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.nb; }
+        cube block { at = (-3u, 0u, -3u); size = (6u, 6u, 6u); surface = skin.blk; }
+        cube nb { at = (3u, 0u, -3u); size = (4u, 6u, 6u); surface = skin.nb; }
       }
     }
   }

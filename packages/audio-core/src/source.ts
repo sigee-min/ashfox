@@ -85,7 +85,13 @@ const parsePreview = (cursor: SoundCursor, start: number): SoundPreviewDraft => 
     if (Object.hasOwn(out, k)) cursor.fail(`duplicate field ${k}`);
     cursor.take('=');
     const next = cursor.peek();
-    if (next === '"') out[k] = cursor.stringLiteral();
+    if (k === 'size') {
+      cursor.take('(');
+      const w = roundedScalar(parseUnitScalar(cursor, 'raw'));
+      cursor.take(',');
+      out[k] = [w, roundedScalar(parseUnitScalar(cursor, 'raw'))];
+      cursor.take(')');
+    } else if (next === '"') out[k] = cursor.stringLiteral();
     else if (!/^[a-zA-Z_]/.test(next)) out[k] = roundedScalar(parseUnitScalar(cursor, 'raw'));
     else {
       const w = cursor.dotted();

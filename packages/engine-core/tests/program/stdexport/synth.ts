@@ -29,7 +29,8 @@ type Modules = ReadonlyMap<string, StdModule>;
 
 const TONE =
   'palette { ink = ramp(#182030, cool); void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); }';
-const FRAME = 'frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+const FRAME =
+  'frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const HOST_RIG =
   'resource HostRig : rig_contract { joint root { parent = none; role = root; channels = rotation; } }\n' +
   '  skeleton HostSkeleton : HostRig { bind root { parent_origin = (0u, 0u, 0u); } }';
@@ -70,9 +71,9 @@ const surfaceInstance = (modules: Modules, imports: Imports, id: string, ref: St
     .map(([chart, kind, cover]) => {
       const mask =
         cover === 'binary' && kind === 'flat'
-          ? 'pattern border { paint = ink; width = 1px; edges = top; } mask { rect panel { x = 1px; y = 0px; width = 2px; height = 256px; } } '
+          ? 'pattern border { paint = ink; width = 1px; edges = top; } mask { rect panel { at = (1px, 0px); size = (2px, 256px); } } '
           : cover === 'binary'
-            ? 'mask { rect full { x = 0px; y = 0px; width = 256px; height = 256px; } } '
+            ? 'mask { rect full { at = (0px, 0px); size = (256px, 256px); } } '
             : '';
       return `chart ${chart} { layout = ${kind}; ${mask}fill = tone; }`;
     })
@@ -113,7 +114,7 @@ const hostComponent = (rig: RigChoice, sockets: readonly [string, string][]) => 
   return (
     `  component Host { requires rig s: ${rig.rigRef}; requires surface u: HostSurface; ${provides.join(' ')} ` +
     `bind bone hb to s.${rig.root}; ${binds.join(' ')} ` +
-    'geometry { bone hb { cube c { origin = (-2u, -32u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n' +
+    'geometry { bone hb { cube c { at = (-2u, -32u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }\n' +
     `  use host : Host { s = ${rig.rigRef}; u = host_skin; }`
   );
 };

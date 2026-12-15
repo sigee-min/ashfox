@@ -188,7 +188,7 @@ assert.equal(isBlockStampedAsset(testGrowth, 'std/sign_post'), false);
     parseWorldSource(
       `ashfox 1
 world vista_probe {
-  preview vista { camera = perspective; azimuth = 215; elevation = 18; zoom = 0.85; width = 640; height = 400; }
+  preview vista { camera = perspective; azimuth = 215; elevation = 18; zoom = 0.85; size = (640, 400); }
   terrain { size = 128u; chunk_size = 64u; edge = ocean; seed = 3; }
   region core { landform = continent; at = (0, 0); radius = 50; elevation = 32; climate = temperate; }
 }`,

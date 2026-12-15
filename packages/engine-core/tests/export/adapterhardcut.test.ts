@@ -190,7 +190,7 @@ assert.throws(
 
 const empty = exportProject(undefined, 'adapter-hardcut');
 const alternate = exportProject(
-  VALID_ASSET_SOURCE.replace('origin = (-2u, 0u, -2u)', 'origin = (-1u, 0u, -2u)'),
+  VALID_ASSET_SOURCE.replace('at = (-2u, 0u, -2u)', 'at = (-1u, 0u, -2u)'),
   'adapter-alternate',
 );
 

@@ -22,10 +22,10 @@ module heal_beam {
   }
 
   export element beam_core : beam {
-    at = 0s..(duration * 0.9);
+    time = 0s..(duration * 0.9);
     blend = additive;
-    start = (0u, 0u, 0u);
-    end = (0u, 0u, length);
+    from = (0u, 0u, 0u);
+    to = (0u, 0u, length);
     width = width;
     style = column;
     seed = seed;
@@ -37,7 +37,7 @@ module heal_beam {
   }
 
   export element halo_ring : ring {
-    at = 0.05s..(duration * 0.85);
+    time = 0.05s..(duration * 0.85);
     blend = additive;
     radius = 2u..7u;
     segments = 16;
@@ -49,7 +49,7 @@ module heal_beam {
   }
 
   export emitter motes : voxel_burst {
-    at = 0.04s..(duration * 0.72);
+    time = 0.04s..(duration * 0.72);
     seed = seed;
     count = 20;
     shape = sphere(4u);
@@ -58,7 +58,7 @@ module heal_beam {
     life = 0.2s..0.38s;
     gravity = 10u;
     drag = 2.0;
-    vortex { axis = (0, 0, 1); center = (0u, 0u, length * 0.5); strength = 6; }
+    vortex { axis = (0, 0, 1); at = (0u, 0u, length * 0.5); strength = 6; }
     size_over_life = 0.9u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
@@ -70,10 +70,10 @@ module heal_beam {
     loop = once;
     palette = VitalGreen;
     element beam_core : beam {
-      at = 0s..(duration * 0.9);
+      time = 0s..(duration * 0.9);
       blend = additive;
-      start = (0u, 0u, 0u);
-      end = (0u, 0u, length);
+      from = (0u, 0u, 0u);
+      to = (0u, 0u, length);
       width = width;
       style = column;
       seed = seed;
@@ -84,7 +84,7 @@ module heal_beam {
       alpha = 0.35 -> 1.0 -> 0;
     }
     element halo_ring : ring {
-      at = 0.05s..(duration * 0.85);
+      time = 0.05s..(duration * 0.85);
       blend = additive;
       radius = 2u..7u;
       segments = 16;
@@ -95,7 +95,7 @@ module heal_beam {
       alpha = 0.85 -> 0.5 -> 0;
     }
     emitter motes : voxel_burst {
-      at = 0.04s..(duration * 0.72);
+      time = 0.04s..(duration * 0.72);
       seed = seed;
       count = 20;
       shape = sphere(4u);
@@ -104,7 +104,7 @@ module heal_beam {
       life = 0.2s..0.38s;
       gravity = 10u;
       drag = 2.0;
-      vortex { axis = (0, 0, 1); center = (0u, 0u, length * 0.5); strength = 6; }
+      vortex { axis = (0, 0, 1); at = (0u, 0u, length * 0.5); strength = 6; }
       size_over_life = 0.9u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;

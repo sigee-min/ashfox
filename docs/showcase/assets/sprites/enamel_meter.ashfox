@@ -11,15 +11,15 @@ sprite enamel_meter {
   preview inspect { sheet = inspect; }
 
   rect body {
-    x = 5px; y = 11px; width = 54px; height = 43px; radius = 10px;
+    at = (5px, 11px); size = (54px, 43px); radius = 10px;
     material = tint_b; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect inset {
-    x = 9px; y = 15px; width = 46px; height = 32px; radius = 7px;
+    at = (9px, 15px); size = (46px, 32px); radius = 7px;
     material = tint_a; shade { form = flat; }
   }
   rect face {
-    x = 11px; y = 17px; width = 42px; height = 28px; radius = 6px;
+    at = (11px, 17px); size = (42px, 28px); radius = 6px;
     material = tint_c; shade { form = flat; }
   }
   capsule marker_0 {
@@ -63,19 +63,19 @@ sprite enamel_meter {
     material = tint_e; shade { form = flat; }
   }
   ellipse hub {
-    cx = 32px; cy = 40px; rx = 5px; ry = 5px;
+    at = (32px, 40px); rx = 5px; ry = 5px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_0 {
-    x = 23px; y = 49px; width = 4px; height = 2px; radius = 1px;
+    at = (23px, 49px); size = (4px, 2px); radius = 1px;
     material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_1 {
-    x = 30px; y = 49px; width = 4px; height = 2px; radius = 1px;
+    at = (30px, 49px); size = (4px, 2px); radius = 1px;
     material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect lamp_2 {
-    x = 37px; y = 49px; width = 4px; height = 2px; radius = 1px;
+    at = (37px, 49px); size = (4px, 2px); radius = 1px;
     material = tint_d; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }

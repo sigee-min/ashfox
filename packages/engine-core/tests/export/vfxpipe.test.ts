@@ -85,13 +85,13 @@ vfx spark_probe {
   palette = pal.EmberSolar;
 
   element main_slash : slash_arc {
-    at = 0.10s..0.34s;
+    time = 0.10s..0.34s;
     blend = additive;
     radius = 7u..18u;
     arc = -75deg..95deg;
     pitch = 14deg;
-    position = (0u, 2u, 0u);
-    rotation = (15deg, 0deg, 0deg);
+    at = (0u, 2u, 0u);
+    rotate = (15deg, 0deg, 0deg);
     spin = 90deg;
     texture slash_streak { posterize = 4; bristles = 60%; }
     dissolve directional_wipe { frames = 10; edge_glow = core; }
@@ -99,7 +99,7 @@ vfx spark_probe {
   }
 
   emitter sparks : voxel_burst {
-    at = 0.13s..0.62s;
+    time = 0.13s..0.62s;
     seed = 42;
     count = 24;
     shape = cone(55deg, 3u);
@@ -109,7 +109,7 @@ vfx spark_probe {
     gravity = -28u;
     drag = 1.4;
     turbulence = curl(1.8, 7u);
-    ground { y = 0u; bounce = 45%; friction = 70%; }
+    ground { at = 0u; bounce = 45%; friction = 70%; }
     size_over_life = 1.2u -> 0.9u -> 0u;
     color_over_life = core -> mid -> edge;
   }
@@ -208,7 +208,11 @@ if (compiled.ok) {
       animChannels.some((c) => c.target.path === 'scale' && c.target.node === elNode.children[1]),
     );
     const skinNode = (
-      gltf.nodes as Array<{ mesh?: number; skin?: number; extras?: { ashfoxKind?: string } }>
+      gltf.nodes as Array<{
+        mesh?: number;
+        skin?: number;
+        extras?: { ashfoxKind?: string };
+      }>
     ).find((n) => n.extras?.ashfoxKind === 'vfx_burst_skin');
     assert.ok(skinNode?.skin !== undefined, 'expected burst to emit a skinned chunk node');
     const colorAcc = gltf.accessors[gltf.meshes[skinNode!.mesh!].primitives[0].attributes.COLOR_0];

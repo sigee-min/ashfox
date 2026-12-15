@@ -111,9 +111,9 @@ sprite ${id} {
   import "std/sprite/tile/flora" as flora;
   profile = item;
   canvas = (64px, 64px);
-  ellipse crown { cx = 32px; cy = 25px; rx = 19px; ry = 18px; material = flora.biome_leaf; shade { form = round; light = top_left; contrast = 2; } }
-  ellipse glint { cx = ${20 + index}px; cy = 21px; rx = 5px; ry = 8px; material = flora.biome_leaf_tip; shade { form = flat; } }
-  rect stem { x = 29px; y = 36px; width = 6px; height = 23px; material = flora.reed_stem; shade { form = flat; } }
+  ellipse crown { at = (32px, 25px); rx = 19px; ry = 18px; material = flora.biome_leaf; shade { form = round; light = top_left; contrast = 2; } }
+  ellipse glint { at = (${20 + index}px, 21px); rx = 5px; ry = 8px; material = flora.biome_leaf_tip; shade { form = flat; } }
+  rect stem { at = (29px, 36px); size = (6px, 23px); material = flora.reed_stem; shade { form = flat; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }`,
 }));
@@ -354,7 +354,7 @@ sprite frond {
  profile = item;
  canvas = (64px,64px);
  export resource jade : material { ramp { mode = auto; base = #509a44; preset = organic; } }
- circle stem { cx = 32px; cy = 32px; radius = 12px; material = jade; shade { form = round; light = top_left; contrast = 2; } }
+ circle stem { at = (32px, 32px); radius = 12px; material = jade; shade { form = round; light = top_left; contrast = 2; } }
 }`,
   };
   const files = new Map([[path, sprite]]);

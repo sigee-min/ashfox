@@ -14,9 +14,9 @@ model floor_cushion {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-6u, 0u, -6u); size = (12u, 1u, 12u); surface = skin.hide1; }
-        cube welt { origin = (-7u, 1u, -7u); size = (14u, 1u, 14u); surface = skin.birch1; }
-        cube pad { origin = (-6u, 2u, -6u); size = (12u, 1u, 12u); surface = skin.crimson1; }
+        cube base { at = (-6u, 0u, -6u); size = (12u, 1u, 12u); surface = skin.hide1; }
+        cube welt { at = (-7u, 1u, -7u); size = (14u, 1u, 14u); surface = skin.birch1; }
+        cube pad { at = (-6u, 2u, -6u); size = (12u, 1u, 12u); surface = skin.crimson1; }
       }
     }
   }

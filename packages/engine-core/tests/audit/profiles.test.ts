@@ -124,11 +124,11 @@ for (const product of gallery.products) {
 }
 const minRig = `  resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton Skel : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }`;
 
 const blockSingleSource = (densePattern: boolean): string => `ashfox 1
@@ -150,7 +150,7 @@ ${minRig}
         trim = (#3f444c, #5f6670, #c2c8d1);
         moss = (#3a592b, #5b8242, #87b563);
       }
-      stamp crest { size = (4px, 3px); rect moss { x = 1px; y = 0px; width = 2px; height = 3px; fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }
+      stamp crest { size = (4px, 3px); rect moss { at = (1px, 0px); size = (2px, 3px); fill = moss; } dot moss_2 { at = (0px, 1px); mirror = x; fill = moss; } }
       chart block { layout = box;
         fill = base;
         grain = clustered;
@@ -169,7 +169,7 @@ ${minRig}
     bind bone root to skel.root;
     geometry {
       bone root {
-        cube main { origin = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = skin.block; }
+        cube main { at = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = skin.block; }
       }
     }
   }
@@ -232,10 +232,10 @@ ${minRig}
     bind bone root to skel.root;
     geometry {
       bone root {
-        cube base { origin = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.base; }
-        cube arm { origin = (-3u, 1u, -1u); size = (2u, 6u, 2u); surface = skin.arm; }
-        cube top_arm { origin = (-3u, 7u, -0.5u); size = (6u, 2u, 1u); pivot = (-2u, 7u, 0u); rotation = (0deg, 0deg, 22.5deg); surface = skin.top_arm; }
-        cube shade { origin = (1u, 6u, -2u); size = (4u, 3u, 4u); surface = skin.shade; }
+        cube base { at = (-3u, 0u, -3u); size = (6u, 1u, 6u); surface = skin.base; }
+        cube arm { at = (-3u, 1u, -1u); size = (2u, 6u, 2u); surface = skin.arm; }
+        cube top_arm { at = (-3u, 7u, -0.5u); size = (6u, 2u, 1u); pivot = (-2u, 7u, 0u); rotate = (0deg, 0deg, 22.5deg); surface = skin.top_arm; }
+        cube shade { at = (1u, 6u, -2u); size = (4u, 3u, 4u); surface = skin.shade; }
       }
     }
   }

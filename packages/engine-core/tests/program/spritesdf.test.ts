@@ -1,3 +1,4 @@
+import { shapeSource } from '../support/shapeSource';
 import assert from 'node:assert/strict';
 import { compileSpriteDocument } from '../../src/compiler/sprite/compile';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
@@ -93,8 +94,14 @@ const fixtureHashes = (variant: BadgeVariant, rotation: number) => {
         id: `shape_${i}`,
         op: 'shape',
         material: 'gold',
-        shade: { form: 'round', model: 'gold', light: 'top_left', contrast: 2, specular: 2 },
-        shape,
+        shade: {
+          form: 'round',
+          model: 'gold',
+          light: 'top_left',
+          contrast: 2,
+          specular: 2,
+        },
+        shape: shapeSource(shape),
       })),
     },
   });
@@ -208,7 +215,7 @@ const shapeLayer = (id: string, material: string, shade: object, shape: ShapeSpe
   op: 'shape',
   material,
   shade,
-  shape,
+  shape: shapeSource(shape),
 });
 const partLayer = (
   id: string,
@@ -241,10 +248,14 @@ const cylinderBuilt = compileSpriteDocument(
     masks: [
       {
         id: 'corner_plate',
-        width: 24,
-        height: 24,
+        size: [24, 24],
         mirror: 'none',
-        shapes: [{ mode: 'add', shape: { kind: 'rect', x: 2, y: 2.25, width: 20, height: 20 } }],
+        shapes: [
+          {
+            mode: 'add',
+            shape: { kind: 'rect', at: [2, 2.25], size: [20, 20] },
+          },
+        ],
       },
     ],
     materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } }],
@@ -277,16 +288,30 @@ const curveBuilt = compileSpriteDocument(
     masks: [
       {
         id: 'crest_blade',
-        width: 24,
-        height: 24,
+        size: [24, 24],
         mirror: 'none',
         shapes: [
-          { mode: 'add', shape: blade(3, 21, 20, 3, 6, 1.5, 2.2, 3.5) },
-          { mode: 'add', shape: bezier(pts(2, 18, 9, 4, 15, 20, 22, 6), 3.2, 1.2) },
-          { mode: 'add', shape: { kind: 'ellipse', cx: 12, cy: 12, rx: 5, ry: 3, rotation: 37 } },
+          {
+            mode: 'add',
+            shape: shapeSource(blade(3, 21, 20, 3, 6, 1.5, 2.2, 3.5)),
+          },
+          {
+            mode: 'add',
+            shape: bezier(pts(2, 18, 9, 4, 15, 20, 22, 6), 3.2, 1.2),
+          },
+          {
+            mode: 'add',
+            shape: { kind: 'ellipse', at: [12, 12], rx: 5, ry: 3, rotate: 37 },
+          },
           {
             mode: 'subtract',
-            shape: { kind: 'rect', x: 9, y: 9, width: 6, height: 4, radius: 0.8, rotation: -24 },
+            shape: {
+              kind: 'rect',
+              at: [9, 9],
+              size: [6, 4],
+              radius: 0.8,
+              rotate: -24,
+            },
           },
         ],
       },

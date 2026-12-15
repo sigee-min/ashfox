@@ -22,20 +22,20 @@ structure cache_hall {
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor ground {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (2b, 2b); size = (7b, 7b); kind = forge;
       plinth = base; wall = wall; floor = boards; ceiling = boards; frame = post;
     }
     facade hall.south {
       door {
-        at = center; width = 1b; height = 2b; block = door; hinge = left;
+        at = center; size = (1b, 2b); block = door; hinge = left;
         frame = post; lintel = post;
       }
     }
     facade daylight {
       on = [hall.west, hall.east, hall.north];
-      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = base; lintel = post; }
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = base; lintel = post; }
     }
   }
   roof {

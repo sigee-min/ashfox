@@ -29,7 +29,7 @@ const wrapInterior = (body: string): string =>
     'ashfox 1 structure enum_room {',
     '  size = (9b, 7b, 9b);',
     '  floor f {',
-    '    y = 0b;',
+    '    at = 0b;',
     '    height = 5b;',
     '    room r {',
     '      from = (1b, 1b);',

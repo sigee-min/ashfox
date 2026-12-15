@@ -280,7 +280,7 @@ model probe {
   component Body {
     requires rig r: body.R; requires surface s: SC;
     bind bone root to r.root;
-    geometry { bone root { cube box_body { origin = (0u, 0u, 0u); size = (4u, h, 4u); surface = s.box_skin; } } }
+    geometry { bone root { cube box_body { at = (0u, 0u, 0u); size = (4u, h, 4u); surface = s.box_skin; } } }
   }
   use main : Body { r = body.R; s = skin; }
   ${variants.map((v, i) => `variant ${v} { h = ${i % 2 === 0 ? 4 : 8}u; }`).join('\n  ')}

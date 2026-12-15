@@ -29,10 +29,10 @@ module lightning {
   }
 
   export element bolt_beam : beam {
-    at = 0s..(duration * 0.78);
+    time = 0s..(duration * 0.78);
     blend = additive;
-    start = (0u, height, 0u);
-    end = (0u, 0u, 0u);
+    from = (0u, height, 0u);
+    to = (0u, 0u, 0u);
     width = width;
     style = lightning;
     jagged = 3.5;
@@ -45,7 +45,7 @@ module lightning {
   }
 
   export emitter arc_sparks : voxel_burst {
-    at = 0.04s..(duration * 0.65);
+    time = 0.04s..(duration * 0.65);
     seed = seed;
     count = 24;
     shape = cone(58deg, 3u);
@@ -54,7 +54,7 @@ module lightning {
     life = 0.16s..0.34s;
     gravity = -24u;
     drag = 1.6;
-    ground { y = 0u; bounce = 45%; friction = 70%; }
+    ground { at = 0u; bounce = 45%; friction = 70%; }
     size_over_life = 1.0u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.8;
@@ -67,10 +67,10 @@ module lightning {
     loop = once;
     palette = StormArc;
     element bolt_beam : beam {
-      at = 0s..(duration * 0.78);
+      time = 0s..(duration * 0.78);
       blend = additive;
-      start = (0u, height, 0u);
-      end = (0u, 0u, 0u);
+      from = (0u, height, 0u);
+      to = (0u, 0u, 0u);
       width = width;
       style = lightning;
       jagged = 3.5;
@@ -82,7 +82,7 @@ module lightning {
       alpha = 1.0 -> 0.6 -> 0;
     }
     emitter arc_sparks : voxel_burst {
-      at = 0.04s..(duration * 0.65);
+      time = 0.04s..(duration * 0.65);
       seed = seed;
       count = 24;
       shape = cone(58deg, 3u);
@@ -91,7 +91,7 @@ module lightning {
       life = 0.16s..0.34s;
       gravity = -24u;
       drag = 1.6;
-      ground { y = 0u; bounce = 45%; friction = 70%; }
+      ground { at = 0u; bounce = 45%; friction = 70%; }
       size_over_life = 1.0u -> 0u;
       color_over_life = core -> mid -> edge;
       velocity_stretch = 1.8;

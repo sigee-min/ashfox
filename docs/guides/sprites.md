@@ -29,7 +29,7 @@ sprite gem {
     grain { mode = soft; amount = 1; seed = 13; }
   }
   star glint_star {
-    cx = 58px; cy = 32px; outer_r = 10px; inner_r = 3px; points = 4;
+    at = (58px, 32px); outer_r = 10px; inner_r = 3px; points = 4;
     material = prism;
     shade { form = flat; }
     grain { mode = none; amount = 0; seed = 1; }

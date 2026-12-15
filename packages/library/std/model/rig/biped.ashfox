@@ -38,92 +38,92 @@ anchor foot_r{joint=right_foot;offset=(0,-1.5u,0);}
 socket main_hand:HandGrip{
 joint=weapon;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket off_hand:HandGrip{
 joint=left_hand;
 capacity=one;
-frame{origin=(0,-1.5u,-1u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,-1.5u,-1u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket back_mount:CapeMount{
 joint=chest;
 capacity=one;
-frame{origin=(0,5.5u,2.2u);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,5.5u,2.2u);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket head_mount:HeadMount{
 joint=head;
 capacity=one;
-frame{origin=(0,7u,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,7u,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_head:armor.ArmorSlot{
 joint=head;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_chest:armor.ArmorSlot{
 joint=chest;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_shoulder_l:armor.ArmorSlot{
 joint=left_arm;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_shoulder_r:armor.ArmorSlot{
 joint=right_arm;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_arm_l:armor.ArmorSlot{
 joint=left_forearm;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_arm_r:armor.ArmorSlot{
 joint=right_forearm;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_hand_l:armor.ArmorSlot{
 joint=left_hand;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_hand_r:armor.ArmorSlot{
 joint=right_hand;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_waist:armor.ArmorSlot{
 joint=pelvis;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_back:armor.ArmorSlot{
 joint=chest;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_leg_l:armor.ArmorSlot{
 joint=left_leg;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_leg_r:armor.ArmorSlot{
 joint=right_leg;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_foot_l:armor.ArmorSlot{
 joint=left_foot;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 socket armor_foot_r:armor.ArmorSlot{
 joint=right_foot;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 }
 export skeleton BipedSkeleton : BipedRig{

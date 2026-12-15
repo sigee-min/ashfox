@@ -16,7 +16,7 @@ export const makeArmorPieceSrc = (
   rigName: string,
   slot: string,
   setId = 'test_set',
-  bounds = 'origin = (-4u, -1u, -4u); size = (8u, 7u, 8u);',
+  bounds = 'at = (-4u, -1u, -4u); size = (8u, 7u, 8u);',
 ) => `ashfox 1
 model ${name} {
   import "std/model/armor/slots" as armor_slots;
@@ -60,7 +60,7 @@ const clipSource = (rig: Rig, joint: string, motion: string, angle: number) => `
       key 1s = (0deg, 0deg, 0deg) smooth;
     }
   }
-  preview ${motion}_flipbook { sheet = flipbook; clip = "${motion}"; width = 512; height = 512; }
+  preview ${motion}_flipbook { sheet = flipbook; clip = "${motion}"; size = (512, 512); }
 `;
 
 // Each distinct socket joint carries a two-unit reference cube for the clearance rays.
@@ -88,14 +88,14 @@ model ${name} {
     requires surface k: S;
     ${joints.map((j) => `bind bone ${j} to s.${j};`).join(' ')}
     geometry {
-      ${joints.map((j, i) => `bone ${j} { cube ref_${j} { origin = (${corners.get(j) ?? `-1u,${3 * i}u,-1u`}); size = (2u,2u,2u); surface = k.${j === 'head' ? 'portrait' : 'body'}; } }`).join(' ')}
+      ${joints.map((j, i) => `bone ${j} { cube ref_${j} { at = (${corners.get(j) ?? `-1u,${3 * i}u,-1u`}); size = (2u,2u,2u); surface = k.${j === 'head' ? 'portrait' : 'body'}; } }`).join(' ')}
     }
   }
   use body : Body { s = rig.${rig}; k = skin; }
   ${clipSource(rig, 'spine', 'walk', 15)}
   ${clipSource(rig, 'chest', second, -25)}
   motions = [walk, ${second}];
-  preview turnaround { sheet = turnaround; width = 1024; height = 1024; }
+  preview turnaround { sheet = turnaround; size = (1024, 1024); }
 }`;
 };
 
@@ -123,7 +123,7 @@ export const writeArmorFixture = (dir: string, rig: Rig, setId: string) => {
     const id = setId + '_' + slot;
     // Separate front and back plates for sockets sharing a joint.
     const z = slot === 'armor_back' || slot === 'armor_saddle' ? '1.25' : '-2.25';
-    const bounds = `origin = (-1u,-1u,${z}u); size = (2u,2u,1u);`;
+    const bounds = `at = (-1u,-1u,${z}u); size = (2u,2u,1u);`;
     slots[slot] = write(id, makeArmorPieceSrc(id, rig, slot, setId, bounds));
   }
   return { host, slots };

@@ -66,8 +66,7 @@ const opaqueInput = {
         material: 'stone',
         pattern: {
           kind: 'brick' as const,
-          width: 16,
-          height: 8,
+          size: [16, 8],
           mortar: 1,
           stagger: 8,
           seed: 5,
@@ -100,7 +99,7 @@ const edgeInput = {
       {
         id: 'top_left',
         op: 'shape' as const,
-        shape: { kind: 'rect' as const, x: 0, y: 0, width: 4, height: 4 },
+        shape: { kind: 'rect' as const, at: [0, 0], size: [4, 4] },
         material: 'red',
         shade: { form: 'flat' as const },
         grain: { mode: 'none' as const, amount: 0, seed: 1 },
@@ -110,7 +109,7 @@ const edgeInput = {
       {
         id: 'bottom_right',
         op: 'shape' as const,
-        shape: { kind: 'rect' as const, x: 60, y: 60, width: 4, height: 4 },
+        shape: { kind: 'rect' as const, at: [60, 60], size: [4, 4] },
         material: 'blue',
         shade: { form: 'flat' as const },
         grain: { mode: 'none' as const, amount: 0, seed: 1 },
@@ -142,7 +141,7 @@ const insetInput = {
       {
         id: 'box',
         op: 'shape' as const,
-        shape: { kind: 'rect' as const, x: 10, y: 14, width: 16, height: 12 },
+        shape: { kind: 'rect' as const, at: [10, 14], size: [16, 12] },
         material: 'gold',
         shade: { form: 'flat' as const },
         grain: { mode: 'none' as const, amount: 0, seed: 1 },
@@ -174,7 +173,7 @@ const translucentInput = {
       {
         id: 'halo',
         op: 'shape' as const,
-        shape: { kind: 'ellipse' as const, cx: 32, cy: 32, rx: 16, ry: 12 },
+        shape: { kind: 'ellipse' as const, at: [32, 32], rx: 16, ry: 12 },
         material: 'gem',
         alpha: 0.35,
         shade: {
@@ -222,11 +221,13 @@ const emptyBuild = compileSpriteDocument(
     masks: [
       {
         id: 'cancelled',
-        width: 32,
-        height: 32,
+        size: [32, 32],
         shapes: [
-          { mode: 'add', shape: { kind: 'rect', x: 4, y: 4, width: 16, height: 16 } },
-          { mode: 'subtract', shape: { kind: 'rect', x: 4, y: 4, width: 16, height: 16 } },
+          { mode: 'add', shape: { kind: 'rect', at: [4, 4], size: [16, 16] } },
+          {
+            mode: 'subtract',
+            shape: { kind: 'rect', at: [4, 4], size: [16, 16] },
+          },
         ],
       },
     ],

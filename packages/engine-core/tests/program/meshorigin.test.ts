@@ -39,7 +39,7 @@ structure origin_fixture {
     lamp = asset(prop, lantern(hanging = false));
   }
   floor basement {
-    y = -3b; height = 4b;
+    at = -3b; height = 4b;
     room cellar {
       from = (1b, 1b); size = (7b, 7b); kind = storage;
       floor = stone; wall = stone; ceiling = oak;

@@ -159,14 +159,14 @@ structure room_probe {
     oak_floor = oak_planks;
   }
   floor ground {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room taproom {
       from = (1b, 1b); size = (15b, 9b); kind = tavern;
       floor = oak_floor;
       zone hearth_lounge { from = (1b, 1b); size = (6b, 5b); floor_offset = -0.25b; }
     }
     facade taproom.south {
-      door main { at = 2b; width = 2b; height = 2b; hinge = left; porch { depth = 2b; } }
+      door main { at = 2b; size = (2b, 2b); hinge = left; porch { depth = 2b; } }
     }
   }
 }`;
@@ -180,13 +180,13 @@ vfx spark_probe {
   duration = 0.65s; fps = 30; loop = once;
   palette = pal.EmberSolar;
   element main_slash : slash_arc {
-    at = 0.10s..0.34s; blend = additive;
+    time = 0.10s..0.34s; blend = additive;
     radius = 7u..18u; arc = -75deg..95deg;
     rotation_y = -35deg -> 115deg snap;
     curve_test = 0u -> 6.5u cubic_bezier(0.2, 0, 0.8, 1) -> 0u;
   }
   emitter sparks : voxel_burst {
-    at = 0.13s..0.62s; count = 28;
+    time = 0.13s..0.62s; count = 28;
     size_over_life = 1.2u -> 0.9u -> 0u;
     color_over_life = core -> mid -> edge;
   }
@@ -234,7 +234,7 @@ module game_world {
   }
 
   const badKeys = [
-    'ashfox 1\nmodel x { ' + 'parent-' + 'origin = (0u, 0u, 0u); }',
+    'ashfox 1\nmodel x { ' + 'parent-' + 'at = (0u, 0u, 0u); }',
     'ashfox 1\nmodel x { ' + 'background-' + 'alpha = 255; }',
     'ashfox 1\nmodel x { ' + 'to' + 'Material = shared.steel; }',
     'ashfox 1\nsound x { ' + 'sample' + 'Rate = 48000hz; }',
@@ -272,8 +272,8 @@ module rig {
   const surfaceSrc = `ashfox 1
 module surface {
   export resource Fur : surface_contract {
-    chart head { layout = box; width = 16px; height = 8px; }
-    chart ear { layout = flat; width = 4px; height = 4px; }
+    chart head { layout = box; size = (16px, 8px); }
+    chart ear { layout = flat; size = (4px, 4px); }
     material = double;
   }
   export surface coat: Fur {
@@ -288,9 +288,9 @@ module surface {
         bg = #3a231c; ink = #151921; glint = #f8f3eb;
         coat = (#5c3324, #8c4f37, #bf7252);
       }
-      stamp glance { size = (4px,2px); rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
-      chart head { layout = box; origin = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); face_role = eye; } } }
-      chart ear { layout = flat; origin = (0px, 16px); fill = coat; }
+      stamp glance { size = (4px,2px); rect iris { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
+      chart head { layout = box; at = (0px, 0px); fill = coat; face north { stamp glance { at = (0px,1px); face_role = eye; } } }
+      chart ear { layout = flat; at = (0px, 16px); fill = coat; }
     }
   }
 }`;
@@ -306,9 +306,9 @@ module body {
     geometry {
       bone root {
         bone head {
-          cube skull { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
+          cube skull { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.head; }
           plane ear_l {
-            origin = (-2.1u, 3u, 0u); size = (4u, 4u);
+            at = (-2.1u, 3u, 0u); size = (4u, 4u);
             u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u);
             mirror_x = ear_r;
             surface = skin.ear;

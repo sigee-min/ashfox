@@ -37,7 +37,7 @@ const lowerFaceRotation = (
   properties: ReadonlyMap<string, PropertyEntry>,
   context: Context,
 ): 0 | 90 | 180 | 270 | null => {
-  const entry = properties.get('rotation');
+  const entry = properties.get('rotate');
   if (entry === undefined) return 0;
   const exact = exactNumber(entry, 'plain', context, node.sourcePath, node.span);
   const value =
@@ -225,7 +225,7 @@ export const lowerLocator = (
       'Locator nodes cannot contain surfaces or geometry children.',
     );
   }
-  const transform = transformFor(properties, context, node.sourcePath, node.span, false);
+  const transform = transformFor(properties, context, node.sourcePath, node.span, false, 'at');
   return transform === null
     ? null
     : {
@@ -254,7 +254,7 @@ const lowerPrivateBone = (
       'Bone nodes cannot own surface chart bindings.',
     );
   }
-  const transform = transformFor(properties, context, node.sourcePath, node.span, true);
+  const transform = transformFor(properties, context, node.sourcePath, node.span, true, 'at');
   return transform === null
     ? null
     : {

@@ -40,6 +40,7 @@ import {
   asPaletteRole,
   asRange,
   asVec3,
+  asSize,
   failVfx,
   type VfxParamEnv,
 } from './expr';
@@ -95,10 +96,11 @@ const readElementTexture = (
   }
   const kind = readTextureKind(stmt, file);
   const { props } = readVfxBlock(stmt.block, file, ['texture']);
+  const [width, height] = props.has('size') ? asSize(props.get('size')!, file, env) : [64, 64];
   return {
     kind,
-    width: props.has('width') ? asNumber(props.get('width')!, file, env) : 64,
-    height: props.has('height') ? asNumber(props.get('height')!, file, env) : 64,
+    width,
+    height,
     blendMode,
     seed: props.has('seed') ? asNumber(props.get('seed')!, file, env) : 7,
     ...(props.has('posterize') ? { posterize: asNumber(props.get('posterize')!, file, env) } : {}),
@@ -157,7 +159,9 @@ export const readVfxElement = (
   );
   const textureBlock = blocks.get('texture');
   const dissolveBlock = blocks.get('dissolve');
-  const [startTime, endTime] = props.has('at') ? asRange(props.get('at')!, file, env) : [0, 0.5];
+  const [startTime, endTime] = props.has('time')
+    ? asRange(props.get('time')!, file, env)
+    : [0, 0.5];
   const blendMode: VfxBlendMode = props.has('blend')
     ? asChoice(props.get('blend')!, VFX_BLENDS, file, env)
     : 'additive';
@@ -172,8 +176,8 @@ export const readVfxElement = (
     texture: readElementTexture(textureBlock, blendMode, file, env),
     ...(dissolveBlock ? { dissolve: readElementDissolve(dissolveBlock, file, env) } : {}),
     colorRole: props.has('color') ? asPaletteRole(props.get('color')!, file, env) : 'core',
-    ...(props.has('position') ? { position: asVec3(props.get('position')!, file, env) } : {}),
-    ...(props.has('rotation') ? { rotationDeg: asVec3(props.get('rotation')!, file, env) } : {}),
+    ...(props.has('at') ? { position: asVec3(props.get('at')!, file, env) } : {}),
+    ...(props.has('rotate') ? { rotationDeg: asVec3(props.get('rotate')!, file, env) } : {}),
     ...(props.has('spin') ? { spinDeg: asNumber(props.get('spin')!, file, env) } : {}),
     scaleCurve: scaleExpr ? asNumberCurve(scaleExpr, file, env) : DEFAULT_VFX_SCALE_CURVE,
     ...(alphaExpr ? { alphaCurve: asNumberCurve(alphaExpr, file, env) } : {}),

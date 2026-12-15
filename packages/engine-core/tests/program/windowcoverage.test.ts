@@ -20,7 +20,7 @@ import { compileStructureUnits, parseStructureSource } from '../../src/index';
 const path = 'window_coverage.ashfox';
 const source = `ashfox 1 structure window_coverage {
   size = (9b, 6b, 8b);
-  floor ground { y = 0b; height = 5b;
+  floor ground { at = 0b; height = 5b;
     room hall { from = (1b, 1b); size = (6b, 6b); kind = living;
       interior { dna { arch = rustic; } }
     }
@@ -173,17 +173,17 @@ const compileBayFixture = (
       plank = oak_planks;
       glass = ${material.slice('minecraft:'.length)};
     }
-    floor ground { y = 0b; height = 5b;
+    floor ground { at = 0b; height = 5b;
       room hall {
         from = (2b, 2b); size = (8b, 8b); kind = living;
         floor = plank; wall = stone; ceiling = plank;
         interior { dna { arch = rustic; } }
       }
       facade hall.${wall} {
-        bay_window { at = center; width = ${width}b; height = 2b; y_offset = 1b; glass = glass; stained_glass_color = "#ffb347"; }
+        bay_window { at = center; size = (${width}b, 2b); y_offset = 1b; glass = glass; stained_glass_color = "#ffb347"; }
       }
       facade hall.${flatWall} {
-        window { at = center; width = 2b; height = 2b; y_offset = 1b; }
+        window { at = center; size = (2b, 2b); y_offset = 1b; }
       }
     }
     ${edits}

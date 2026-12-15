@@ -12,11 +12,11 @@ vfx ember_arc {
   loop = once;
   palette { core = #fff6d6; mid = #ff9f38; edge = #e34224; smoke = #4a2a24; }
 
-  preview flipbook { sheet = flipbook; background = dark; width = 512; height = 512; }
-  preview peak { time = 0.22s; background = dark; azimuth = 35; elevation = 24; width = 640; height = 480; }
+  preview flipbook { sheet = flipbook; background = dark; size = (512, 512); }
+  preview peak { time = 0.22s; background = dark; azimuth = 35; elevation = 24; size = (640, 480); }
 
   element main_slash : slash_arc {
-    at = 0.08s..0.38s;
+    time = 0.08s..0.38s;
     blend = additive;
     radius = 7u..18u;
     arc = -85deg..105deg;
@@ -29,7 +29,7 @@ vfx ember_arc {
   }
 
   emitter sparks : voxel_burst {
-    at = 0.10s..0.60s;
+    time = 0.10s..0.60s;
     seed = 42;
     count = 28;
     shape = cone(55deg, 3u);
@@ -39,7 +39,7 @@ vfx ember_arc {
     gravity = -28u;
     drag = 1.4;
     turbulence = curl(1.8, 7u);
-    ground { y = 0u; bounce = 45%; friction = 70%; }
+    ground { at = 0u; bounce = 45%; friction = 70%; }
     size_over_life = 1.2u -> 0.9u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.4;

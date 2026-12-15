@@ -14,13 +14,13 @@ model nightstand {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube leftFront { origin = (-5u, 0u, -5u); size = (2u, 11u, 2u); surface = skin.spruce1; }
-        cube leftRear { origin = (-5u, 0u, 3u); size = (2u, 11u, 2u); surface = skin.spruce1; }
-        cube rightFront { origin = (3u, 0u, -5u); size = (2u, 11u, 2u); surface = skin.spruce1; }
-        cube rightRear { origin = (3u, 0u, 3u); size = (2u, 11u, 2u); surface = skin.spruce1; }
-        cube top { origin = (-7u, 11u, -7u); size = (14u, 2u, 14u); surface = skin.oak1; }
-        cube apron { origin = (-3u, 8u, -5u); size = (6u, 3u, 2u); surface = skin.birch1; }
-        cube shelf { origin = (-3u, 2u, -5u); size = (6u, 1u, 10u); surface = skin.birch2; }
+        cube leftFront { at = (-5u, 0u, -5u); size = (2u, 11u, 2u); surface = skin.spruce1; }
+        cube leftRear { at = (-5u, 0u, 3u); size = (2u, 11u, 2u); surface = skin.spruce1; }
+        cube rightFront { at = (3u, 0u, -5u); size = (2u, 11u, 2u); surface = skin.spruce1; }
+        cube rightRear { at = (3u, 0u, 3u); size = (2u, 11u, 2u); surface = skin.spruce1; }
+        cube top { at = (-7u, 11u, -7u); size = (14u, 2u, 14u); surface = skin.oak1; }
+        cube apron { at = (-3u, 8u, -5u); size = (6u, 3u, 2u); surface = skin.birch1; }
+        cube shelf { at = (-3u, 2u, -5u); size = (6u, 1u, 10u); surface = skin.birch2; }
       }
     }
   }

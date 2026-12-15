@@ -18,7 +18,7 @@ const source = (easing: string) => `ashfox 1
 vfx ease_fx {
   duration = 1s; fps = 30; loop = once;
   palette { core = #fff7d6; mid = #ff8a24; edge = #b8250e; smoke = #3d2824; }
-  element ring : slash_arc { at = 0s..1s; radius = 4u..8u; scale = 0.2 -> 1.6 ${easing}; alpha = 1 -> 0; }
+  element ring : slash_arc { time = 0s..1s; radius = 4u..8u; scale = 0.2 -> 1.6 ${easing}; alpha = 1 -> 0; }
 }`;
 
 interface GlbJson {
@@ -34,7 +34,10 @@ interface GlbJson {
       readonly sampler: number;
       readonly target: { readonly node: number; readonly path: string };
     }[];
-    readonly samplers: readonly { readonly input: number; readonly output: number }[];
+    readonly samplers: readonly {
+      readonly input: number;
+      readonly output: number;
+    }[];
   }[];
 }
 

@@ -49,10 +49,10 @@ model wolf {
     bind bone arm to r.arm; bind bone wheel to r.wheel;
     geometry {
       bone root {
-        cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-        bone rotor { cube blade { origin = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone arm { cube hand { origin = (1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
-        bone wheel { cube rim { origin = (-1u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        cube hub { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+        bone rotor { cube blade { at = (-1u, 8u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone arm { cube hand { at = (1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        bone wheel { cube rim { at = (-1u, 2u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
       }
     }
   }
@@ -328,9 +328,9 @@ const pendingBundles = (async () => {
   );
   assert.ok(glbFile?.kind === 'binary');
   const gltfAnimations =
-    parseGlbContainer<{ animations: { name: string; samplers: { interpolation: string }[] }[] }>(
-      glbFile.data,
-    )!.gltf.animations ?? [];
+    parseGlbContainer<{
+      animations: { name: string; samplers: { interpolation: string }[] }[];
+    }>(glbFile.data)!.gltf.animations ?? [];
   for (const name of ['combo', 'stepbig']) {
     const animation = gltfAnimations.find((entry) => entry.name === name);
     assert.ok(

@@ -111,7 +111,7 @@ const texture = (
     span: span(),
   });
   const chartStatements: ProgramTextureChart['statements'][number][] = [
-    property('origin', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
+    property('at', vector([number(0n, 1n, 'texel'), number(0n, 1n, 'texel')])),
     property('fill', name('body')),
   ];
   if (mask !== null) {
@@ -206,7 +206,10 @@ const usage = (width: number, height: number): AssetTextureUsage =>
 
 const build = (source: ProgramTextureDecl, width: number, height: number) => {
   const { typedSurface, typedContract } = sourceAndContract(width, height, source);
-  const diagnostics: Array<{ readonly code: string; readonly span: SourceSpan }> = [];
+  const diagnostics: Array<{
+    readonly code: string;
+    readonly span: SourceSpan;
+  }> = [];
   const issue: AssetTextureIssue = (_path, owner, code) => diagnostics.push({ code, span: owner });
   const plan = materializeAssetTexturePlan(
     typedSurface,
@@ -420,8 +423,8 @@ const build = (source: ProgramTextureDecl, width: number, height: number) => {
               ...chart,
               statements: Object.freeze(
                 chart.statements.map((child) =>
-                  child.kind === 'property' && child.name === 'origin'
-                    ? property('origin', vector([number(4n, 1n, 'texel'), number(4n, 1n, 'texel')]))
+                  child.kind === 'property' && child.name === 'at'
+                    ? property('at', vector([number(4n, 1n, 'texel'), number(4n, 1n, 'texel')]))
                     : child,
                 ),
               ),

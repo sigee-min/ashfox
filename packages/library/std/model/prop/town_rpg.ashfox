@@ -20,13 +20,13 @@ requires surface skin:SignpostSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-taper base_plinth{origin=(-3u,0,-3u);size=(6u,3u,6u);top_scale=(0.7,0.7);axis=y;surface=skin.plinth;}
-cube post_mast{origin=(-1.5u,3u,-1.5u);size=(3u,18u*height_scale,3u);surface=skin.post;}
-cube finial_cap{origin=(-2u,3u+18u*height_scale,-2u);size=(4u,2u,4u);surface=skin.cap;}
-cube upper_board{origin=(-2u,15u*height_scale,-1u);size=(10u,4u,2u);pivot=(0,17u*height_scale,0);rotation=(0,-8deg,2deg);surface=skin.board;}
-wedge upper_arrow{origin=(8u,15u*height_scale,-1u);size=(3u,4u,2u);slope=east;pivot=(0,17u*height_scale,0);rotation=(0,-8deg,2deg);surface=skin.arm;}
-cube lower_board{origin=(-9u,10u*height_scale,-1u);size=(10u,4u,2u);pivot=(0,12u*height_scale,0);rotation=(0,10deg,-2deg);surface=skin.board;}
-wedge lower_arrow{origin=(-12u,10u*height_scale,-1u);size=(3u,4u,2u);slope=west;pivot=(0,12u*height_scale,0);rotation=(0,10deg,-2deg);surface=skin.arm;}
+taper base_plinth{at=(-3u,0,-3u);size=(6u,3u,6u);top_scale=(0.7,0.7);axis=y;surface=skin.plinth;}
+cube post_mast{at=(-1.5u,3u,-1.5u);size=(3u,18u*height_scale,3u);surface=skin.post;}
+cube finial_cap{at=(-2u,3u+18u*height_scale,-2u);size=(4u,2u,4u);surface=skin.cap;}
+cube upper_board{at=(-2u,15u*height_scale,-1u);size=(10u,4u,2u);pivot=(0,17u*height_scale,0);rotate=(0,-8deg,2deg);surface=skin.board;}
+wedge upper_arrow{at=(8u,15u*height_scale,-1u);size=(3u,4u,2u);slope=east;pivot=(0,17u*height_scale,0);rotate=(0,-8deg,2deg);surface=skin.arm;}
+cube lower_board{at=(-9u,10u*height_scale,-1u);size=(10u,4u,2u);pivot=(0,12u*height_scale,0);rotate=(0,10deg,-2deg);surface=skin.board;}
+wedge lower_arrow{at=(-12u,10u*height_scale,-1u);size=(3u,4u,2u);slope=west;pivot=(0,12u*height_scale,0);rotate=(0,10deg,-2deg);surface=skin.arm;}
 }
 }
 }

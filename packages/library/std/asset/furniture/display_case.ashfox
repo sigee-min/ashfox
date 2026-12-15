@@ -14,13 +14,13 @@ model display_case {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube plinth { origin = (-8u, 0u, -6u); size = (16u, 2u, 12u); surface = skin.spruce1; }
-        cube cap { origin = (-8u, 24u, -6u); size = (16u, 2u, 12u); surface = skin.birch1; }
-        cube back { origin = (-6u, 2u, 5u); size = (12u, 22u, 1u); surface = skin.spruce2; }
-        cube west { origin = (-8u, 2u, -6u); size = (2u, 22u, 12u); surface = skin.oak1; }
-        cube east { origin = (6u, 2u, -6u); size = (2u, 22u, 12u); surface = skin.oak1; }
-        cube shelf9 { origin = (-6u, 9u, -6u); size = (12u, 1u, 11u); surface = skin.oak2; }
-        cube shelf17 { origin = (-6u, 17u, -6u); size = (12u, 1u, 11u); surface = skin.oak2; }
+        cube plinth { at = (-8u, 0u, -6u); size = (16u, 2u, 12u); surface = skin.spruce1; }
+        cube cap { at = (-8u, 24u, -6u); size = (16u, 2u, 12u); surface = skin.birch1; }
+        cube back { at = (-6u, 2u, 5u); size = (12u, 22u, 1u); surface = skin.spruce2; }
+        cube west { at = (-8u, 2u, -6u); size = (2u, 22u, 12u); surface = skin.oak1; }
+        cube east { at = (6u, 2u, -6u); size = (2u, 22u, 12u); surface = skin.oak1; }
+        cube shelf9 { at = (-6u, 9u, -6u); size = (12u, 1u, 11u); surface = skin.oak2; }
+        cube shelf17 { at = (-6u, 17u, -6u); size = (12u, 1u, 11u); surface = skin.oak2; }
       }
     }
   }

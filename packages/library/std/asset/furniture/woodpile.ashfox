@@ -14,15 +14,15 @@ model woodpile {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube log0_0 { origin = (-8u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
-        cube log0_1 { origin = (-4u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
-        cube log0_2 { origin = (0u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
-        cube log0_3 { origin = (4u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
-        cube log1_0 { origin = (-6u, 4u, -6u); size = (4u, 4u, 12u); surface = skin.oak1; }
-        cube log1_1 { origin = (-2u, 4u, -6u); size = (4u, 4u, 12u); surface = skin.oak1; }
-        cube log1_2 { origin = (2u, 4u, -6u); size = (4u, 4u, 12u); surface = skin.oak1; }
-        cube log2_0 { origin = (-4u, 8u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
-        cube log2_1 { origin = (0u, 8u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
+        cube log0_0 { at = (-8u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
+        cube log0_1 { at = (-4u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
+        cube log0_2 { at = (0u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
+        cube log0_3 { at = (4u, 0u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
+        cube log1_0 { at = (-6u, 4u, -6u); size = (4u, 4u, 12u); surface = skin.oak1; }
+        cube log1_1 { at = (-2u, 4u, -6u); size = (4u, 4u, 12u); surface = skin.oak1; }
+        cube log1_2 { at = (2u, 4u, -6u); size = (4u, 4u, 12u); surface = skin.oak1; }
+        cube log2_0 { at = (-4u, 8u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
+        cube log2_1 { at = (0u, 8u, -6u); size = (4u, 4u, 12u); surface = skin.spruce1; }
       }
     }
   }

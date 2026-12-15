@@ -14,10 +14,10 @@ model framed_painting {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube frame { origin = (-9u, 0u, 0u); size = (18u, 14u, 1u); surface = skin.spruce1; }
-        cube sky { origin = (-8u, 7u, -1u); size = (16u, 6u, 1u); surface = skin.birch1; }
-        cube hill { origin = (-8u, 1u, -1u); size = (16u, 6u, 1u); surface = skin.hide1; }
-        cube sun { origin = (2u, 9u, -2u); size = (2u, 2u, 1u); surface = skin.brass1; }
+        cube frame { at = (-9u, 0u, 0u); size = (18u, 14u, 1u); surface = skin.spruce1; }
+        cube sky { at = (-8u, 7u, -1u); size = (16u, 6u, 1u); surface = skin.birch1; }
+        cube hill { at = (-8u, 1u, -1u); size = (16u, 6u, 1u); surface = skin.hide1; }
+        cube sun { at = (2u, 9u, -2u); size = (2u, 2u, 1u); surface = skin.brass1; }
       }
     }
   }

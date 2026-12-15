@@ -36,14 +36,14 @@ export component Buoy{
  bind bone root to frame.root;
  geometry{
   bone root{
-   cube foot{origin=(-5u,0,-5u);size=(10u,4u,10u);surface=metal.foot;}
-   cube socket{origin=(-3u,4u,-3u);size=(6u,10u,6u);surface=metal.shaft;}
-   cube ring{origin=(-4u,14u,-4u);size=(8u,2u,8u);surface=metal.ring;}
-   cube mast{origin=(-2u,16u,-2u);size=(4u,26u,4u);surface=metal.mast;}
-   cube sill{origin=(-5u,42u,-5u);size=(10u,2u,10u);surface=metal.copper;}
-   cube globe{origin=(-4u,44u,-4u);size=(8u,10u,8u);surface=glow.lens;}
-   cube hood{origin=(-5u,54u,-5u);size=(10u,2u,10u);surface=metal.copper;}
-   cube finial{origin=(-2u,56u,-2u);size=(4u,2u,4u);surface=metal.finial;}
+   cube foot{at=(-5u,0,-5u);size=(10u,4u,10u);surface=metal.foot;}
+   cube socket{at=(-3u,4u,-3u);size=(6u,10u,6u);surface=metal.shaft;}
+   cube ring{at=(-4u,14u,-4u);size=(8u,2u,8u);surface=metal.ring;}
+   cube mast{at=(-2u,16u,-2u);size=(4u,26u,4u);surface=metal.mast;}
+   cube sill{at=(-5u,42u,-5u);size=(10u,2u,10u);surface=metal.copper;}
+   cube globe{at=(-4u,44u,-4u);size=(8u,10u,8u);surface=glow.lens;}
+   cube hood{at=(-5u,54u,-5u);size=(10u,2u,10u);surface=metal.copper;}
+   cube finial{at=(-2u,56u,-2u);size=(4u,2u,4u);surface=metal.finial;}
   }
  }
 }

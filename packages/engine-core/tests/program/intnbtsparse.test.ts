@@ -164,7 +164,7 @@ structure sparse_nbt { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f {
-    y = 1b; height = 6b;
+    at = 1b; height = 6b;
     room hall {
       from = (2b, 2b); size = (13b, 13b); kind = living; shape = ${shape};
       floor = oak; wall = stone; ceiling = oak;
@@ -182,7 +182,7 @@ structure sparse_nbt { import "std/asset/furniture/pendant" as hanging;
         platform stage { from = (18, 4); size = (2, 2); height = 0.25b; }
       }
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   set { at = (6b, 2b, 6b); block = stone; }
 }`;
@@ -248,7 +248,7 @@ structure maximum_sparse_room {
   size = (96b, 14b, 96b);
   palette { oak = oak_planks; stone = stone_bricks; }
   floor f {
-    y = 0b; height = 13b;
+    at = 0b; height = 13b;
     room hall {
       from = (0b, 0b); size = (96b, 96b); kind = living;
       floor = oak; wall = stone; ceiling = oak;

@@ -79,9 +79,9 @@ model main {
     bind bone side to skeleton.side;
     geometry {
       bone root {
-        cube a { origin = (0u, 0u, 0u); size = (10u, 2u, 1u); pivot = (0u, 0u, 0u); rotation = (0deg, 0deg, ${rotation}deg); surface = skin.paint; }
+        cube a { at = (0u, 0u, 0u); size = (10u, 2u, 1u); pivot = (0u, 0u, 0u); rotate = (0deg, 0deg, ${rotation}deg); surface = skin.paint; }
         ${separate ? 'bone side {' : ''}
-        cube b { origin = (${x}u, 0u, 0u); size = (10u, 2u, 1u); pivot = (0u, 0u, 0u); rotation = (0deg, 0deg, ${rotation}deg); surface = skin.paint; }
+        cube b { at = (${x}u, 0u, 0u); size = (10u, 2u, 1u); pivot = (0u, 0u, 0u); rotate = (0deg, 0deg, ${rotation}deg); surface = skin.paint; }
         ${separate ? '}' : 'bone side {}'}
       }
     }
@@ -269,7 +269,7 @@ assert.ok(mirrorCase(10).ok);
 const reflected = compile(10, false, 0, (s) =>
   s
     .replace('cube b {', 'cube b { mirror_x = reflected;')
-    .replace('origin = (10u, 0u, 0u);', 'origin = (-10u, 0u, 0u);'),
+    .replace('at = (10u, 0u, 0u);', 'at = (-10u, 0u, 0u);'),
 );
 assert.ok(
   !reflected.ok &&
@@ -279,7 +279,7 @@ assert.ok(
 );
 const variants = (x: number) =>
   compile(10, true, 0, (s) =>
-    s.replace('origin = (10u, 0u, 0u);', 'origin = (distance, 0u, 0u);').replace(
+    s.replace('at = (10u, 0u, 0u);', 'at = (distance, 0u, 0u);').replace(
       'skeleton = S;',
       `skeleton = S;
  variant intact { state = intact; distance = 10u; }
@@ -300,11 +300,11 @@ assert.ok(
 const pivotCase = (x: number, angle: number) =>
   compile(x, false, 0, (source) =>
     source
-      .replace('cube a { origin = (0u,', 'cube a { origin = (9u,')
+      .replace('cube a { at = (0u,', 'cube a { at = (9u,')
       .replaceAll('size = (10u, 2u, 1u)', 'size = (2u, 2u, 2u)')
       .replace('pivot = (0u, 0u, 0u)', 'pivot = (10u, 0u, 0u)')
-      .replace('rotation = (0deg,', `rotation = (${angle}deg,`)
-      .replace(`cube b { origin = (${x}u, 0u,`, `cube b { origin = (${x}u, -1u,`),
+      .replace('rotate = (0deg,', `rotate = (${angle}deg,`)
+      .replace(`cube b { at = (${x}u, 0u,`, `cube b { at = (${x}u, -1u,`),
   );
 
 const separated = pivotCase(-1, 45);

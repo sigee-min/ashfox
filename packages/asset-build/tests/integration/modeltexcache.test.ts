@@ -31,7 +31,7 @@ const source = BEDROCK_ACTOR_SOURCE.replace(
 )
   .replace(
     'cube skull {',
-    'cube cap { origin = (-3u, 24u, -3u); size = (6u, 1u, 6u); surface = accent.top; } cube skull {',
+    'cube cap { at = (-3u, 24u, -3u); size = (6u, 1u, 6u); surface = accent.top; } cube skull {',
   )
   .replace('coat = skin;', 'coat = skin; accent = brass;');
 const files = resolveStdLibraryFiles([{ path: fixturePath, source }]);

@@ -21,9 +21,9 @@ structure orchard_tree {
   place parts.OrchardFork { at = (3b, shoulder - 1, 3b); rotate = 0; }
   limb { from = (2b, 4b, 3b); to = (1b, shoulder, 4b); radius = 0; block = stock; }
   limb { from = (2b, 4b, 3b); to = (2b, crest - 1, 1b); radius = 0; block = stock; }
-  canopy { center = (4b, shoulder, 3b); radii = (1, end, 2); block = fruit; density = 86; hollow = 32; }
-  canopy { center = (4b, shoulder + 1, 2b); radii = (1, 1, 1); block = crown; density = 82; hollow = 34; }
-  canopy { center = (2b, shoulder, 4b); radii = (2, 1, 1); block = crown; density = 82; hollow = 36; }
-  canopy { center = (2b, crest - 1, 2b); radii = (2, 1, 1); block = fruit; density = 89; hollow = 30; }
-  canopy { center = (3b, crest - 1, 3b); radii = (end, 1, 2); block = crown; density = 85; hollow = 28; }
+  canopy { at = (4b, shoulder, 3b); radii = (1, end, 2); block = fruit; density = 86; hollow = 32; }
+  canopy { at = (4b, shoulder + 1, 2b); radii = (1, 1, 1); block = crown; density = 82; hollow = 34; }
+  canopy { at = (2b, shoulder, 4b); radii = (2, 1, 1); block = crown; density = 82; hollow = 36; }
+  canopy { at = (2b, crest - 1, 2b); radii = (2, 1, 1); block = fruit; density = 89; hollow = 30; }
+  canopy { at = (3b, crest - 1, 3b); radii = (end, 1, 2); block = crown; density = 85; hollow = 28; }
 }

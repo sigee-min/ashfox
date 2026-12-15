@@ -22,7 +22,7 @@ module summon_circle {
   }
 
   export element sigil_ring : ring {
-    at = 0s..(duration * 0.92);
+    time = 0s..(duration * 0.92);
     blend = additive;
     radius = (radius * 0.2)..radius;
     segments = 24;
@@ -36,7 +36,7 @@ module summon_circle {
   }
 
   export element pillar_glow : dome {
-    at = (duration * 0.15)..(duration * 0.85);
+    time = (duration * 0.15)..(duration * 0.85);
     blend = additive;
     shape = cone;
     radius = radius * 0.55;
@@ -49,7 +49,7 @@ module summon_circle {
   }
 
   export emitter rising_runes : voxel_burst {
-    at = 0.1s..(duration * 0.72);
+    time = 0.1s..(duration * 0.72);
     seed = seed;
     count = 24;
     shape = ring(radius * 0.75);
@@ -58,7 +58,7 @@ module summon_circle {
     life = 0.28s..0.48s;
     gravity = 14u;
     drag = 1.8;
-    vortex { axis = (0, 1, 0); center = (0u, 8u, 0u); strength = 5; }
+    vortex { axis = (0, 1, 0); at = (0u, 8u, 0u); strength = 5; }
     size_over_life = 1.0u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
@@ -70,7 +70,7 @@ module summon_circle {
     loop = once;
     palette = EldritchViolet;
     element sigil_ring : ring {
-      at = 0s..(duration * 0.92);
+      time = 0s..(duration * 0.92);
       blend = additive;
       radius = (radius * 0.2)..radius;
       segments = 24;
@@ -83,7 +83,7 @@ module summon_circle {
       alpha = 0.4 -> 1.0 -> 0;
     }
     element pillar_glow : dome {
-      at = (duration * 0.15)..(duration * 0.85);
+      time = (duration * 0.15)..(duration * 0.85);
       blend = additive;
       shape = cone;
       radius = radius * 0.55;
@@ -95,7 +95,7 @@ module summon_circle {
       alpha = 0.2 -> 0.9 -> 0;
     }
     emitter rising_runes : voxel_burst {
-      at = 0.1s..(duration * 0.72);
+      time = 0.1s..(duration * 0.72);
       seed = seed;
       count = 24;
       shape = ring(radius * 0.75);
@@ -104,7 +104,7 @@ module summon_circle {
       life = 0.28s..0.48s;
       gravity = 14u;
       drag = 1.8;
-      vortex { axis = (0, 1, 0); center = (0u, 8u, 0u); strength = 5; }
+      vortex { axis = (0, 1, 0); at = (0u, 8u, 0u); strength = 5; }
       size_over_life = 1.0u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;

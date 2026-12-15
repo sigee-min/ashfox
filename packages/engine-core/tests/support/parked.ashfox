@@ -39,5 +39,5 @@ model parked {
   variant sedan_taxi { paint_ramp = (#9b7012, #e6b422, #ffe171); }
   variant sedan_white { paint_ramp = (#a6aab2, #dbdee3, #ffffff); }
 
-  preview default { azimuth = 35; elevation = 18; width = 720; height = 720; }
+  preview default { azimuth = 35; elevation = 18; size = (720, 720); }
 }

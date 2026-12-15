@@ -21,14 +21,14 @@ module portal_gate {
   }
 
   export element gate_torus : dome {
-    at = 0s..duration;
+    time = 0s..duration;
     blend = additive;
     shape = torus;
     radius = radius;
     inner_radius = radius * 0.7;
     subdiv = 1;
     color = mid;
-    rotation = (90deg, 0deg, 0deg);
+    rotate = (90deg, 0deg, 0deg);
     spin = 360deg;
     texture magic_circle { runes = 10; rings = 2; seed = seed; }
     scale = 0.96 -> 1.04 -> 0.96;
@@ -36,14 +36,14 @@ module portal_gate {
   }
 
   export element event_horizon : ring {
-    at = 0s..duration;
+    time = 0s..duration;
     blend = additive;
     radius = (radius * 0.1)..(radius * 0.72);
     segments = 20;
     ripple_amp = 0.35;
     ripple_freq = 4;
     color = core;
-    rotation = (90deg, 0deg, 0deg);
+    rotate = (90deg, 0deg, 0deg);
     spin = -180deg;
     texture ring_wave { rings = 3; seed = seed + 5; }
     scale = 0.9 -> 1.05 -> 0.9;
@@ -51,7 +51,7 @@ module portal_gate {
   }
 
   export emitter rift_wisps : voxel_burst {
-    at = 0.05s..(duration * 0.8);
+    time = 0.05s..(duration * 0.8);
     seed = seed;
     count = 20;
     shape = ring(radius * 0.8);
@@ -60,7 +60,7 @@ module portal_gate {
     life = 0.25s..0.45s;
     gravity = 0u;
     drag = 2.0;
-    vortex { axis = (0, 0, 1); center = (0u, 0u, 0u); strength = 6; }
+    vortex { axis = (0, 0, 1); at = (0u, 0u, 0u); strength = 6; }
     size_over_life = 0.9u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = additive;
@@ -72,35 +72,35 @@ module portal_gate {
     loop = loop;
     palette = VoidGate;
     element gate_torus : dome {
-      at = 0s..duration;
+      time = 0s..duration;
       blend = additive;
       shape = torus;
       radius = radius;
       inner_radius = radius * 0.7;
       subdiv = 1;
       color = mid;
-      rotation = (90deg, 0deg, 0deg);
+      rotate = (90deg, 0deg, 0deg);
       spin = 360deg;
       texture magic_circle { runes = 10; rings = 2; seed = seed; }
       scale = 0.96 -> 1.04 -> 0.96;
       alpha = 0.72 -> 0.96 -> 0.72;
     }
     element event_horizon : ring {
-      at = 0s..duration;
+      time = 0s..duration;
       blend = additive;
       radius = (radius * 0.1)..(radius * 0.72);
       segments = 20;
       ripple_amp = 0.35;
       ripple_freq = 4;
       color = core;
-      rotation = (90deg, 0deg, 0deg);
+      rotate = (90deg, 0deg, 0deg);
       spin = -180deg;
       texture ring_wave { rings = 3; seed = seed + 5; }
       scale = 0.9 -> 1.05 -> 0.9;
       alpha = 0.55 -> 0.9 -> 0.55;
     }
     emitter rift_wisps : voxel_burst {
-      at = 0.05s..(duration * 0.8);
+      time = 0.05s..(duration * 0.8);
       seed = seed;
       count = 20;
       shape = ring(radius * 0.8);
@@ -109,7 +109,7 @@ module portal_gate {
       life = 0.25s..0.45s;
       gravity = 0u;
       drag = 2.0;
-      vortex { axis = (0, 0, 1); center = (0u, 0u, 0u); strength = 6; }
+      vortex { axis = (0, 0, 1); at = (0u, 0u, 0u); strength = 6; }
       size_over_life = 0.9u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = additive;

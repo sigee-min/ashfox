@@ -123,12 +123,12 @@ sprite badge_item {
   profile = item;
   canvas = (64px, 64px);
   ellipse body {
-    cx = 32px; cy = 32px; rx = 18px; ry = 18px;
+    at = (32px, 32px); rx = 18px; ry = 18px;
     material = steel;
     shade { form = round; model = metal; light = top_left; contrast = 2; }
   }
   ellipse crest {
-    cx = 32px; cy = 32px; rx = 10px; ry = 10px;
+    at = (32px, 32px); rx = 10px; ry = 10px;
     material = gold;
     shade { form = round; model = gold; light = top_left; contrast = 2; }
     clip_to = body;
@@ -140,7 +140,7 @@ sprite badge_item {
     alpha = 0.5;
   }
   erase hole {
-    ellipse { cx = 32px; cy = 32px; rx = 4px; ry = 4px; }
+    ellipse { at = (32px, 32px); rx = 4px; ry = 4px; }
   }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
@@ -237,12 +237,12 @@ sprite all_erased {
   profile = item;
   canvas = (64px, 64px);
   rect box {
-    x = 8px; y = 8px; width = 48px; height = 48px;
+    at = (8px, 8px); size = (48px, 48px);
     material = stone;
     shade { form = flat; }
   }
   erase wipe {
-    rect { x = 0px; y = 0px; width = 64px; height = 64px; }
+    rect { at = (0px, 0px); size = (64px, 64px); }
   }
 }`;
 
@@ -279,7 +279,7 @@ sprite scale256 {
   profile = item;
   canvas = (256px, 256px);
   ellipse disc {
-    cx = 128px; cy = 128px; rx = 64px; ry = 64px;
+    at = (128px, 128px); rx = 64px; ry = 64px;
     material = steel;
     shade { form = round; model = metal; light = top_left; contrast = 2; }
   }
@@ -322,7 +322,7 @@ sprite rim {
   profile = item;
   canvas = (64px, 64px);
   rect body {
-    x = 8px; y = 8px; width = 48px; height = 48px;
+    at = (8px, 8px); size = (48px, 48px);
     material = stone;
     shade { form = round; light = left; contrast = 2; }
   }

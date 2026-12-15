@@ -236,7 +236,10 @@ export interface DesignEvalContext {
 }
 
 export interface CrossDesignModuleInput<TSpan = LineTableSpan> {
-  readonly imports: readonly { readonly path: string; readonly alias: string }[];
+  readonly imports: readonly {
+    readonly path: string;
+    readonly alias: string;
+  }[];
   readonly rawDesigns?: Readonly<Record<string, Readonly<Record<string, DesignAstExpr>>>>;
   readonly designChecks?: Readonly<Record<string, readonly DesignCheckEntry<TSpan>[]>>;
 }
@@ -396,6 +399,7 @@ export declare const deterministicZipEntries: (
 import type { DiagnosticDetails, DeclarationDiagnostic } from './diagnostic';
 export * from './diagnostic';
 export declare const RETIRED_SYNTAX: {
+  readonly placement: Readonly<Record<string, string>>;
   readonly declaration: Readonly<Record<string, string>>;
   readonly sound: Readonly<Record<string, string>>;
 } & Readonly<Record<'fov' | 'palette' | 'exciter' | 'source', string>>;
@@ -426,7 +430,10 @@ export type DeclarationExpression = { readonly span: LineTableSpan } & (
       readonly operator: '+' | '-';
       readonly operand: DeclarationExpression;
     }
-  | { readonly kind: 'tuple' | 'list'; readonly elements: readonly DeclarationExpression[] }
+  | {
+      readonly kind: 'tuple' | 'list';
+      readonly elements: readonly DeclarationExpression[];
+    }
   | { readonly kind: 'map'; readonly entries: readonly DeclarationEntry[] }
   | { readonly kind: 'binary' | 'call' | 'member' }
   | { readonly kind: 'child'; readonly key: string }

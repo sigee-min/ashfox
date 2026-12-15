@@ -14,9 +14,9 @@ model board_and_knife {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube board { origin = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.birch1; }
-        cube blade { origin = (-2u, 1u, 0u); size = (3u, 1u, 1u); surface = skin.worn_steel1; }
-        cube grip { origin = (1u, 1u, 0u); size = (2u, 1u, 1u); surface = skin.oak1; }
+        cube board { at = (-3u, 0u, -2u); size = (6u, 1u, 4u); surface = skin.birch1; }
+        cube blade { at = (-2u, 1u, 0u); size = (3u, 1u, 1u); surface = skin.worn_steel1; }
+        cube grip { at = (1u, 1u, 0u); size = (2u, 1u, 1u); surface = skin.oak1; }
       }
     }
   }

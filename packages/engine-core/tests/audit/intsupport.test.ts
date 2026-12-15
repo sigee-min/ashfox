@@ -31,7 +31,7 @@ const roomSource = (id: string, x: number, items: string): string => `
       from = (${x}b, 1b); size = (11b, 11b); kind = living; floor = oak; wall = oak; ceiling = oak;
       interior { dna { arch = rustic; } ${BARE_SHELL} ${items} }
     }
-    facade ${id}.south { door { at = center; width = 1b; height = 2b; block = door; } }`;
+    facade ${id}.south { door { at = center; size = (1b, 2b); block = door; } }`;
 
 /** Compiles two adjacent rooms through the production path, which always lowers NBT. */
 const compileRooms = (left: string, right = '', facade = ''): StructureProduct => {
@@ -42,7 +42,7 @@ structure hall {
     oak = oak_planks;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
-  floor f { y = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
+  floor f { at = 0b; height = 7b; ${roomSource('left', 1, left)} ${roomSource('right', 13, right)} ${facade} }
 }`;
   const items = left + right;
   const imports = [
@@ -114,7 +114,7 @@ const floatingProp = (product: StructureProduct, spec: InteriorPropSpec): number
 
 const testRaisedPropFailsBeforeGeometry = (): void => {
   const table = (y: number, deg: number): string =>
-    `place tbl { asset = desk; at = (5, ${y}, 5); facing = north; rotation_deg = ${deg}; }`;
+    `place tbl { asset = desk; at = (5, ${y}, 5); facing = north; rotate = ${deg}; }`;
   for (const deg of [0, 90, 180, 270]) {
     assert.throws(() => compileRooms(table(3, deg)), /Room left prop tbl conflicts with real grid/);
     const product = compileRooms('', table(1, deg).replace('(5,', '(18,'));
@@ -230,7 +230,7 @@ const testSupportedAndExemptFixturesPass = (): void => {
     'place p { asset = lights.Pendant; }',
     'place c { asset = lights.Chandelier; }',
     'place s { asset = ledge; at = (5, 3, 2); facing = south; }',
-    'alcove a { kind = cryo_pod; wall = east; width = 3; height = 3; y_offset = 1b; }',
+    'alcove a { kind = cryo_pod; wall = east; size = (3, 3); y_offset = 1b; }',
     'mezzanine m { on = north; depth = 3; railing = timber; support_pillars = false; place t { asset = desk; } }',
     'platform m { on = center; size = (4, 3); height = 0.5b; railing = iron; }',
     'drapery curtains { }',
@@ -260,7 +260,7 @@ const testRecessedFloorDoesNotCarryNominalHeight = (): void => {
 };
 
 const testWallOpeningDoesNotCarryAShelf = (): void => {
-  const arch = 'facade left.north { arch { at = center; width = 5b; height = 4b; } }';
+  const arch = 'facade left.north { arch { at = center; size = (5b, 4b); } }';
   const shelf = (x: number): string =>
     `place s { asset = ledge; at = (${x}, 4, 2); facing = south; }`;
   assert.throws(
@@ -273,7 +273,7 @@ const testWallOpeningDoesNotCarryAShelf = (): void => {
 
 const testYawMovesTheContactFootprint = (): void => {
   const table = (deg: number): string =>
-    `place tbl { asset = desk; at = (5, 2, 2); facing = east; rotation_deg = ${deg}; }`;
+    `place tbl { asset = desk; at = (5, 2, 2); facing = east; rotate = ${deg}; }`;
   const empty = compileRooms('');
   for (const [deg, touches] of [
     [0, true],

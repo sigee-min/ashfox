@@ -14,7 +14,7 @@ anchor arrow_tip{joint=arrow;offset=(0,0,-15.75u);}
 socket grip:biped.HandGrip{
 joint=root;
 capacity=one;
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 }
 export skeleton BowSkeleton : BowRig{
@@ -47,30 +47,30 @@ bind bone string_lower to skeleton.string_lower;
 bind bone arrow to skeleton.arrow;
 geometry{
 bone root{
-cube grip_wrap{origin=(-1.5u,-2u,-2u);size=(3u,4u,2u);surface=skin.grip;}
-cube riser_upper{origin=(-1u,2u,-2u);size=(2u,2u,2u);pivot=(0,2u,-1u);rotation=(-10deg,0,0);surface=skin.riser;}
-cube riser_lower{origin=(-1u,-4u,-2u);size=(2u,2u,2u);pivot=(0,-2u,-1u);rotation=(10deg,0,0);surface=skin.riser;}
+cube grip_wrap{at=(-1.5u,-2u,-2u);size=(3u,4u,2u);surface=skin.grip;}
+cube riser_upper{at=(-1u,2u,-2u);size=(2u,2u,2u);pivot=(0,2u,-1u);rotate=(-10deg,0,0);surface=skin.riser;}
+cube riser_lower{at=(-1u,-4u,-2u);size=(2u,2u,2u);pivot=(0,-2u,-1u);rotate=(10deg,0,0);surface=skin.riser;}
 bone upper_limb{
-taper limb_top{origin=(-1u,4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,4u,-0.5u);rotation=(18deg*draw_scale,0,0);surface=skin.limb;}
-cube upper_nock{origin=(-1u,8.5u,-0.5u);size=(2u,2u,2u);pivot=(0,4u,-0.5u);rotation=(18deg*draw_scale,0,0);surface=skin.tip;}
+taper limb_top{at=(-1u,4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,4u,-0.5u);rotate=(18deg*draw_scale,0,0);surface=skin.limb;}
+cube upper_nock{at=(-1u,8.5u,-0.5u);size=(2u,2u,2u);pivot=(0,4u,-0.5u);rotate=(18deg*draw_scale,0,0);surface=skin.tip;}
 bone string_upper{
-cube string_top{origin=(-0.5u,0,2.25u);size=(1u,9u,1u);surface=skin.string;}
+cube string_top{at=(-0.5u,0,2.25u);size=(1u,9u,1u);surface=skin.string;}
 }
 }
 bone lower_limb{
-taper limb_bot{origin=(-1u,-4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,-4u,-0.5u);rotation=(180deg - 18deg*draw_scale,0,0);surface=skin.limb;}
-cube lower_nock{origin=(-1u,-10.5u,-0.5u);size=(2u,2u,2u);pivot=(0,-4u,-0.5u);rotation=(-18deg*draw_scale,0,0);surface=skin.tip;}
+taper limb_bot{at=(-1u,-4u,-1.5u);size=(2u,5u,2u);top_scale=(0.65,0.65);axis=y;pivot=(0,-4u,-0.5u);rotate=(180deg - 18deg*draw_scale,0,0);surface=skin.limb;}
+cube lower_nock{at=(-1u,-10.5u,-0.5u);size=(2u,2u,2u);pivot=(0,-4u,-0.5u);rotate=(-18deg*draw_scale,0,0);surface=skin.tip;}
 bone string_lower{
-cube string_bot{origin=(-0.5u,-9u,2.25u);size=(1u,9u,1u);surface=skin.string;}
+cube string_bot{at=(-0.5u,-9u,2.25u);size=(1u,9u,1u);surface=skin.string;}
 }
 }
 bone arrow{
-cube arrow_shaft{origin=(-0.5u,-0.5u,-12.75u);size=(1u,1u,15u);surface=skin.shaft;}
-cube fletch_v{origin=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
-cube fletch_v_opp{origin=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
-cube fletch_h{origin=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotation=(0,0,90deg);surface=skin.fletch;}
-cube fletch_h_opp{origin=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotation=(0,0,90deg);surface=skin.fletch;}
-taper broadhead{origin=(-1u,-1u,-15.75u);size=(2u,2u,3u);top_scale=(0.12,0.12);axis=z;pivot=(0,0,-14.25u);rotation=(0,180deg,0);surface=skin.head;}
+cube arrow_shaft{at=(-0.5u,-0.5u,-12.75u);size=(1u,1u,15u);surface=skin.shaft;}
+cube fletch_v{at=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
+cube fletch_v_opp{at=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);surface=skin.fletch;}
+cube fletch_h{at=(-0.5u,0.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotate=(0,0,90deg);surface=skin.fletch;}
+cube fletch_h_opp{at=(-0.5u,-1.5u,0.25u);size=(1u,1u,2u);pivot=(0,0,0.75u);rotate=(0,0,90deg);surface=skin.fletch;}
+taper broadhead{at=(-1u,-1u,-15.75u);size=(2u,2u,3u);top_scale=(0.12,0.12);axis=z;pivot=(0,0,-14.25u);rotate=(0,180deg,0);surface=skin.head;}
 }
 }
 }

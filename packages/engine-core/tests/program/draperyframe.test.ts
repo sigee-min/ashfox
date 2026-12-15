@@ -210,7 +210,7 @@ const draperySource = (body: string): string => `ashfox 1
 structure pleat_test {
   size = (9b, 6b, 9b);
   floor f {
-    y = 0b;
+    at = 0b;
     height = 5b;
     room r {
       from = (0b, 0b);

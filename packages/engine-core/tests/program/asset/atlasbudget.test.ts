@@ -52,7 +52,7 @@ const panel = (x: number, rows: number, width = 1, edgeWear = 0): PreparedChart 
     statements: [
       {
         kind: 'property',
-        name: 'origin',
+        name: 'at',
         value: { kind: 'vector', values: [pixels(x), pixels(0)], span },
         span,
       },

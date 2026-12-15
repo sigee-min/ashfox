@@ -57,7 +57,7 @@ const testStairBoxesNoDegenerateAndWatertight = (): void => {
 
 const makeIntersectingRoofsSource = (reverseOrder: boolean): string => {
   const roofA = `roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; }`;
-  const roofB = `roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; dormer { wall = south; offset = 0b; width = 3b; height = 3b; window = glass; } }`;
+  const roofB = `roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; under_eave = true; dormer { wall = south; offset = 0b; size = (3b, 3b); window = glass; } }`;
   return `ashfox 1
 structure l_wing { import "std/asset/furniture/pendant" as hanging;
   size = (17b, 17b, 17b);
@@ -71,12 +71,12 @@ structure l_wing { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
-    facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade wing.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade hall.south { arch { at = 6b; size = (2b, 3b); } }
+    facade hall.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
   }
   ${reverseOrder ? `${roofB}\n  ${roofA}` : `${roofA}\n  ${roofB}`}
 }`;
@@ -136,9 +136,9 @@ structure hip_hut { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall { from = (2b, 2b); size = (9b, 9b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   roof { on = hall; style = hip; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; under_eave = true; }
 }`;
@@ -167,14 +167,14 @@ structure contrasting_trim { import "std/asset/furniture/pendant" as hanging;
     glass = glass_pane;
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall { from = (1b, 2b); size = (7b, 11b); kind = living; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     room loft { from = (7b, 2b); size = (7b, 9b); kind = bedroom; plinth = stone; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade hall.south { arch { at = 3b; width = 2b; height = 3b; } }
-    facade hall.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
-    facade hall.west { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
-    facade loft.north { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
-    facade loft.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { arch { at = 3b; size = (2b, 3b); } }
+    facade hall.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
+    facade hall.west { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
+    facade loft.north { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
+    facade loft.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   roof { from = (0b, 5b, 1b); to = (7b, 13b, 13b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; }
   roof { on = loft; style = gable; axis = z; overhang = 1b; pitch = standard; stair = stair; trim = trim; ridge = ridge; gable = wall; under_eave = true; }
@@ -201,7 +201,7 @@ structure narrow_dormer {
   }
   roof {
     from = (0b, 2b, 0b); to = (4b, 8b, 2b); style = gable; axis = x; overhang = 0b; pitch = standard; stair = stair; ridge = ridge; gable = wall;
-    dormer { wall = north; offset = 0b; width = 3b; height = 3b; window = glass; }
+    dormer { wall = north; offset = 0b; size = (3b, 3b); window = glass; }
   }
 }`;
   const narrow = compileOne(narrowSrc, 'narrow_dormer.ashfox');
@@ -220,11 +220,11 @@ structure quartz_valleys { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall { from = (2b, 2b); size = (13b, 7b); kind = living; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
     room wing { from = (6b, 8b); size = (7b, 6b); kind = bedroom; plinth = wall; floor = floor; wall = wall; ceiling = floor; interior { dna { arch = rustic; } place room_lamp { asset = hanging; } } }
-    facade wing.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade hall.south { arch { at = 6b; width = 2b; height = 3b; } }
+    facade wing.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade hall.south { arch { at = 6b; size = (2b, 3b); } }
   }
   roof { on = hall; style = gable; axis = x; overhang = 1b; pitch = standard; stair = stair; ridge = ridge; gable = wall; }
   roof { on = wing; style = gable; axis = z; overhang = 1b; pitch = standard; stair = purpur_stair; ridge = purpur_ridge; gable = wall; }

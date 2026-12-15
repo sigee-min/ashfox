@@ -84,10 +84,10 @@ model overhang_demo {
     bind bone head to skeleton.head;
     geometry {
       bone root {
-        cube base { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
+        cube base { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
         bone head {
-          cube skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; }
-          expression_slot face { origin = (3u, 10u, -7.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }
+          cube skull { at = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; }
+          expression_slot face { at = (3u, 10u, -7.5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }
         }
       }
     }
@@ -327,7 +327,7 @@ model tideline_heron {
   }
   component Box {
     requires surface skin: Skin;
-    geometry { cube body { origin = (-2u, 12u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
+    geometry { cube body { at = (-2u, 12u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
   }
   settings { density = 16; forward = north; profile = prop; }
   use b : Box { skin = s; }
@@ -341,7 +341,10 @@ model tideline_heron {
       const chunk = failDecoder.decode(next.value ?? new Uint8Array());
       for (const line of chunk.split('\n')) {
         if (!line.startsWith('data: ')) continue;
-        const payload = JSON.parse(line.slice(6)) as { kind?: string; type?: string };
+        const payload = JSON.parse(line.slice(6)) as {
+          kind?: string;
+          type?: string;
+        };
         if (payload.kind === 'update') sawUpdate = true;
         if (payload.type === 'asset_updated') sawAssetUpdated = true;
       }

@@ -16,7 +16,7 @@ sprite hashcheck {
   export resource ink : material { ramp { mode = auto; base = #097bda; preset = metal; } }
   profile = item;
   canvas = (${size}px, ${size}px);
-  rect stamp { x = 2px; y = 3px; width = ${size - 4}px; height = ${size - 6}px; material = ink; shade { form = round; model = metal; light = top_left; contrast = 2; } }
+  rect stamp { at = (2px, 3px); size = (${size - 4}px, ${size - 6}px); material = ink; shade { form = round; model = metal; light = top_left; contrast = 2; } }
 }`,
     file,
   );

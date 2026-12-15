@@ -64,12 +64,12 @@ structure rust_facility { import "std/asset/furniture/pendant" as hanging;
     door = iron_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room bay {
       from = (1b, 1b); size = (7b, 7b); kind = lab; plinth = floor; floor = floor; wall = metal; ceiling = metal;
       interior { dna { arch = rustic; } place room_lamp { asset = hanging; } }
     }
-    facade bay.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade bay.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   weathering {
     rust_streak { target = metal; into = rust; rate = 85%; length = 4b; }
@@ -100,12 +100,12 @@ structure ruined_post { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (1b, 1b); size = (9b, 9b); kind = outpost; plinth = floor; floor = floor; wall = wall; ceiling = wall;
       interior { dna { arch = rustic; } place room_lamp { asset = hanging; } }
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   weathering {
     wall_breach { target = wall; rubble = rubble; rate = 90%; max_width = 2b; height = 2b; }
@@ -135,15 +135,15 @@ structure overgrown_store { import "std/asset/furniture/pendant" as hanging;
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room shop {
       from = (1b, 1b); size = (9b, 9b); kind = shop; plinth = floor; floor = floor; wall = wall; ceiling = wall;
       interior { dna { arch = rustic; } place room_lamp { asset = hanging; } }
     }
-    facade shop.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade shop.south { door { at = center; size = (1b, 2b); block = door; } }
     facade side_win {
       on = [shop.east, shop.west, shop.north];
-      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = glass; }
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = glass; }
     }
   }
   weathering {
@@ -178,7 +178,7 @@ structure citadel_gate { import "std/asset/furniture/lighting" as lights; import
     door = oak_door(facing = north, half = lower, hinge = left, open = false);
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (1b, 1b); size = (9b, 9b); kind = tavern; plinth = floor; floor = floor; wall = wall; frame = beam; ceiling = wall;
       interior {
@@ -188,7 +188,7 @@ structure citadel_gate { import "std/asset/furniture/lighting" as lights; import
         place room_lamp { asset = lights.Chandelier; }
       }
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   place arch.StoneArchway { at = (0b, 0b, 0b); rotate = 0; }
   anchor gate_portal : world_hook.PortalGate { room = hall; at = (4b, 1b, 8b); facing = south; target_world = "overworld"; destination = "courtyard"; }

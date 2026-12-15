@@ -64,19 +64,19 @@ sprite sample {
   resource c : material { ramp { mode = auto; base = #40c960; preset = organic; } }
   resource d : material { ramp { mode = auto; base = #c9a040; preset = organic; } }
   ellipse one {
-    cx = 20px; cy = 20px; rx = 10px; ry = 10px; material = a;
+    at = (20px, 20px); rx = 10px; ry = 10px; material = a;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse two {
-    cx = 44px; cy = 20px; rx = 10px; ry = 10px; material = b;
+    at = (44px, 20px); rx = 10px; ry = 10px; material = b;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse three {
-    cx = 20px; cy = 44px; rx = 10px; ry = 10px; material = c;
+    at = (20px, 44px); rx = 10px; ry = 10px; material = c;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   ellipse four {
-    cx = 44px; cy = 44px; rx = 10px; ry = 10px; material = d;
+    at = (44px, 44px); rx = 10px; ry = 10px; material = d;
     shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
 }`;

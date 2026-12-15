@@ -13,8 +13,8 @@ world geothermal_terraces {
     clouds { altitude = 108; coverage = 0.39; }
     valley_mist { altitude = 19; density = 0.58; }
   }
-  preview vista { camera = perspective; position = (12, 52, 23); target = (-3, 28, 0); camera { fov = 62; } stage = noon; weather = ashfall; width = 720; height = 432; }
-  preview crossing { camera = perspective; position = (0, 38, 17); target = (0, 31, -10); camera { fov = 68; } stage = noon; weather = ashfall; width = 720; height = 432; }
+  preview vista { camera = perspective; at = (12, 52, 23); target = (-3, 28, 0); camera { fov = 62; } stage = noon; weather = ashfall; size = (720, 432); }
+  preview crossing { camera = perspective; at = (0, 38, 17); target = (0, 31, -10); camera { fov = 68; } stage = noon; weather = ashfall; size = (720, 432); }
 
   region rim {
     landform = caldera; at = (0, 0); radius = 58; elevation = 54;

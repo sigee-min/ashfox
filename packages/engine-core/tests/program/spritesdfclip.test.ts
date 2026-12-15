@@ -1,3 +1,4 @@
+import { shapeSource } from '../support/shapeSource';
 import type { ShapeSpec } from '../../src/textures/shape/contract';
 import assert from 'node:assert/strict';
 import { paintSpriteStages } from '../../src/compiler/sprite/paint';
@@ -33,16 +34,16 @@ const fullCanvasRect: ShapeSpec = { kind: 'rect', x: 0, y: 0, width: 64, height:
   const occupied = {
     ...rectLayer,
     id: 'occupied',
-    shape: { kind: 'rect', x: 8, y: 8, width: 24, height: 48 },
+    shape: { kind: 'rect', at: [8, 8], size: [24, 48] },
   };
   const target = {
     ...rectLayer,
     id: 'target',
-    shape: { kind: 'rect', x: 24, y: 8, width: 24, height: 48 },
+    shape: { kind: 'rect', at: [24, 8], size: [24, 48] },
     alpha: 0,
   };
   for (const overlay of [
-    { ...rectLayer, shape: fullCanvasRect },
+    { ...rectLayer, shape: shapeSource(fullCanvasRect) },
     { op: 'pattern', pattern: { kind: 'solid' } },
   ]) {
     for (const clip of [undefined, 'canvas', 'occupied']) {

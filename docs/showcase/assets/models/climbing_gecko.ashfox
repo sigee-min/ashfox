@@ -35,50 +35,50 @@ export component HeroForm{
  bind bone curl to rigging.curl;
  geometry{
   bone root{
-   cube belly{origin=(-3u,0,-6u);size=(6u,2u,12u);surface=finish.belly;}
-   cube back{origin=(-3u,2u,-6u);size=(6u,3u,13u);surface=finish.back;}
-   cube band_0{origin=(-2u,5u,-4u);size=(4u,1u,1u);surface=finish.band_0;}
-   cube band_1{origin=(-2u,5u,0);size=(4u,1u,1u);surface=finish.band_1;}
-   cube band_2{origin=(-2u,5u,4u);size=(4u,1u,1u);surface=finish.band_2;}
+   cube belly{at=(-3u,0,-6u);size=(6u,2u,12u);surface=finish.belly;}
+   cube back{at=(-3u,2u,-6u);size=(6u,3u,13u);surface=finish.back;}
+   cube band_0{at=(-2u,5u,-4u);size=(4u,1u,1u);surface=finish.band_0;}
+   cube band_1{at=(-2u,5u,0);size=(4u,1u,1u);surface=finish.band_1;}
+   cube band_2{at=(-2u,5u,4u);size=(4u,1u,1u);surface=finish.band_2;}
    bone head{
-    cube skull{origin=(-4u,1u,-11u);size=(8u,4u,5u);surface=finish.skull;}
-    cube jaw{origin=(-2.5u,1u,-12u);size=(5u,1u,1u);surface=finish.jaw;}
-    cube snout{origin=(-3u,2u,-13u);size=(6u,2u,3u);surface=finish.snout;pivot=(0,3u,-11.5u);rotation=(-10deg,0,0);}
-    expression_slot gaze{origin=(4u,2u,-10.5u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
+    cube skull{at=(-4u,1u,-11u);size=(8u,4u,5u);surface=finish.skull;}
+    cube jaw{at=(-2.5u,1u,-12u);size=(5u,1u,1u);surface=finish.jaw;}
+    cube snout{at=(-3u,2u,-13u);size=(6u,2u,3u);surface=finish.snout;pivot=(0,3u,-11.5u);rotate=(-10deg,0,0);}
+    expression_slot gaze{at=(4u,2u,-10.5u);size=(3u,2u);placement=lateral_pair;neutral=finish.gaze; lowered = finish.lowered; half = finish.half; slit = finish.slit; shut = finish.shut;}
    }
    bone left_fore{
-    cube left_fore_thigh{origin=(-7u,1u,-5u);size=(5u,2u,3u);surface=finish.left_fore_thigh;pivot=(-4.5u,2.0u,-3.5u);rotation=(0,18deg,0);}
-    cube left_fore_wrist{origin=(-7u,1.5u,-8u);size=(2u,2u,5u);surface=finish.left_fore_wrist;}
-    cube left_fore_pad{origin=(-8u,0,-9u);size=(4u,2u,3u);surface=finish.left_fore_pad;}
-    cube left_fore_toe_0{origin=(-4.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.left_fore_toe_0;pivot=(-4u,0.5u,-8.5u);rotation=(0,22deg,0);}
-    cube left_fore_toe_1{origin=(-7.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.left_fore_toe_1;pivot=(-7u,0.5u,-8.5u);rotation=(0,-22deg,0);}
+    cube left_fore_thigh{at=(-7u,1u,-5u);size=(5u,2u,3u);surface=finish.left_fore_thigh;pivot=(-4.5u,2.0u,-3.5u);rotate=(0,18deg,0);}
+    cube left_fore_wrist{at=(-7u,1.5u,-8u);size=(2u,2u,5u);surface=finish.left_fore_wrist;}
+    cube left_fore_pad{at=(-8u,0,-9u);size=(4u,2u,3u);surface=finish.left_fore_pad;}
+    cube left_fore_toe_0{at=(-4.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.left_fore_toe_0;pivot=(-4u,0.5u,-8.5u);rotate=(0,22deg,0);}
+    cube left_fore_toe_1{at=(-7.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.left_fore_toe_1;pivot=(-7u,0.5u,-8.5u);rotate=(0,-22deg,0);}
    }
    bone left_hind{
-    cube left_hind_thigh{origin=(-7u,1u,3u);size=(5u,2u,3u);surface=finish.left_hind_thigh;pivot=(-4.5u,2.0u,4.5u);rotation=(0,18deg,0);}
-    cube left_hind_wrist{origin=(-7u,1.5u,4u);size=(2u,2u,5u);surface=finish.left_hind_wrist;}
-    cube left_hind_pad{origin=(-8u,0,7u);size=(4u,2u,3u);surface=finish.left_hind_pad;}
-    cube left_hind_toe_0{origin=(-4.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.left_hind_toe_0;pivot=(-4u,0.5u,9.5u);rotation=(0,-22deg,0);}
-    cube left_hind_toe_1{origin=(-7.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.left_hind_toe_1;pivot=(-7u,0.5u,9.5u);rotation=(0,22deg,0);}
+    cube left_hind_thigh{at=(-7u,1u,3u);size=(5u,2u,3u);surface=finish.left_hind_thigh;pivot=(-4.5u,2.0u,4.5u);rotate=(0,18deg,0);}
+    cube left_hind_wrist{at=(-7u,1.5u,4u);size=(2u,2u,5u);surface=finish.left_hind_wrist;}
+    cube left_hind_pad{at=(-8u,0,7u);size=(4u,2u,3u);surface=finish.left_hind_pad;}
+    cube left_hind_toe_0{at=(-4.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.left_hind_toe_0;pivot=(-4u,0.5u,9.5u);rotate=(0,-22deg,0);}
+    cube left_hind_toe_1{at=(-7.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.left_hind_toe_1;pivot=(-7u,0.5u,9.5u);rotate=(0,22deg,0);}
    }
    bone right_fore{
-    cube right_fore_thigh{origin=(2u,1u,-5u);size=(5u,2u,3u);surface=finish.right_fore_thigh;pivot=(4.5u,2.0u,-3.5u);rotation=(0,-18deg,0);}
-    cube right_fore_wrist{origin=(5u,1.5u,-8u);size=(2u,2u,5u);surface=finish.right_fore_wrist;}
-    cube right_fore_pad{origin=(4u,0,-9u);size=(4u,2u,3u);surface=finish.right_fore_pad;}
-    cube right_fore_toe_0{origin=(3.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.right_fore_toe_0;pivot=(4u,0.5u,-8.5u);rotation=(0,-22deg,0);}
-    cube right_fore_toe_1{origin=(6.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.right_fore_toe_1;pivot=(7u,0.5u,-8.5u);rotation=(0,22deg,0);}
+    cube right_fore_thigh{at=(2u,1u,-5u);size=(5u,2u,3u);surface=finish.right_fore_thigh;pivot=(4.5u,2.0u,-3.5u);rotate=(0,-18deg,0);}
+    cube right_fore_wrist{at=(5u,1.5u,-8u);size=(2u,2u,5u);surface=finish.right_fore_wrist;}
+    cube right_fore_pad{at=(4u,0,-9u);size=(4u,2u,3u);surface=finish.right_fore_pad;}
+    cube right_fore_toe_0{at=(3.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.right_fore_toe_0;pivot=(4u,0.5u,-8.5u);rotate=(0,-22deg,0);}
+    cube right_fore_toe_1{at=(6.5u,0.5u,-10u);size=(1u,1u,3u);surface=finish.right_fore_toe_1;pivot=(7u,0.5u,-8.5u);rotate=(0,22deg,0);}
    }
    bone right_hind{
-    cube right_hind_thigh{origin=(2u,1u,3u);size=(5u,2u,3u);surface=finish.right_hind_thigh;pivot=(4.5u,2.0u,4.5u);rotation=(0,-18deg,0);}
-    cube right_hind_wrist{origin=(5u,1.5u,4u);size=(2u,2u,5u);surface=finish.right_hind_wrist;}
-    cube right_hind_pad{origin=(4u,0,7u);size=(4u,2u,3u);surface=finish.right_hind_pad;}
-    cube right_hind_toe_0{origin=(3.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.right_hind_toe_0;pivot=(4u,0.5u,9.5u);rotation=(0,22deg,0);}
-    cube right_hind_toe_1{origin=(6.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.right_hind_toe_1;pivot=(7u,0.5u,9.5u);rotation=(0,-22deg,0);}
+    cube right_hind_thigh{at=(2u,1u,3u);size=(5u,2u,3u);surface=finish.right_hind_thigh;pivot=(4.5u,2.0u,4.5u);rotate=(0,-18deg,0);}
+    cube right_hind_wrist{at=(5u,1.5u,4u);size=(2u,2u,5u);surface=finish.right_hind_wrist;}
+    cube right_hind_pad{at=(4u,0,7u);size=(4u,2u,3u);surface=finish.right_hind_pad;}
+    cube right_hind_toe_0{at=(3.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.right_hind_toe_0;pivot=(4u,0.5u,9.5u);rotate=(0,22deg,0);}
+    cube right_hind_toe_1{at=(6.5u,0.5u,8u);size=(1u,1u,3u);surface=finish.right_hind_toe_1;pivot=(7u,0.5u,9.5u);rotate=(0,-22deg,0);}
    }
    bone tail_base{
-    cube tail{origin=(-2u,1u,6u);size=(4u,4u,7u);surface=finish.tail;pivot=(0.0u,3.0u,9.5u);rotation=(-9deg,0,0);}
+    cube tail{at=(-2u,1u,6u);size=(4u,4u,7u);surface=finish.tail;pivot=(0.0u,3.0u,9.5u);rotate=(-9deg,0,0);}
     bone curl{
-     cube tip{origin=(-1u,1u,12u);size=(2u,2u,9u);surface=finish.tip;pivot=(0.0u,2.0u,16.5u);rotation=(10deg,0,0);}
-     cube flag{origin=(-0.5u,1u,20u);size=(1u,1u,4u);surface=finish.flag;}
+     cube tip{at=(-1u,1u,12u);size=(2u,2u,9u);surface=finish.tip;pivot=(0.0u,2.0u,16.5u);rotate=(10deg,0,0);}
+     cube flag{at=(-0.5u,1u,20u);size=(1u,1u,4u);surface=finish.flag;}
     }
    }
   }

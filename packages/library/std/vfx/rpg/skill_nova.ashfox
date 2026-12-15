@@ -29,10 +29,10 @@ module skill_nova {
   }
 
   export element meteor_streak : beam {
-    at = 0s..(duration * 0.42);
+    time = 0s..(duration * 0.42);
     blend = additive;
-    start = (8u, height, -6u);
-    end = (0u, 0u, 0u);
+    from = (8u, height, -6u);
+    to = (0u, 0u, 0u);
     width = 5.5u;
     style = column;
     seed = seed;
@@ -44,7 +44,7 @@ module skill_nova {
   }
 
   export element impact_dome : dome {
-    at = (duration * 0.24)..(duration * 0.85);
+    time = (duration * 0.24)..(duration * 0.85);
     blend = additive;
     shape = hemisphere;
     radius = radius;
@@ -57,7 +57,7 @@ module skill_nova {
   }
 
   export emitter meteor_debris : voxel_burst {
-    at = (duration * 0.26)..(duration * 0.78);
+    time = (duration * 0.26)..(duration * 0.78);
     seed = seed;
     count = 32;
     shape = sphere(radius * 0.25);
@@ -66,7 +66,7 @@ module skill_nova {
     life = 0.22s..0.46s;
     gravity = -26u;
     drag = 1.4;
-    ground { y = 0u; bounce = 42%; friction = 70%; }
+    ground { at = 0u; bounce = 42%; friction = 70%; }
     size_over_life = 1.15u -> 0u;
     color_over_life = core -> mid -> edge;
     velocity_stretch = 1.5;
@@ -74,7 +74,7 @@ module skill_nova {
   }
 
   export element blizzard_sigil : ring {
-    at = 0s..(duration * 0.92);
+    time = 0s..(duration * 0.92);
     blend = additive;
     radius = (radius * 0.25)..radius;
     segments = 24;
@@ -88,7 +88,7 @@ module skill_nova {
   }
 
   export element blizzard_cyclone : dome {
-    at = 0.06s..(duration * 0.88);
+    time = 0.06s..(duration * 0.88);
     blend = blend;
     shape = cone;
     radius = radius * 0.72;
@@ -103,7 +103,7 @@ module skill_nova {
   }
 
   export emitter frost_vortex : voxel_burst {
-    at = 0.04s..(duration * 0.8);
+    time = 0.04s..(duration * 0.8);
     seed = seed + 13;
     count = 30;
     shape = ring(radius * 0.75);
@@ -112,7 +112,7 @@ module skill_nova {
     life = 0.26s..0.52s;
     gravity = -8u;
     drag = 1.8;
-    vortex { axis = (0, 1, 0); center = (0u, height * 0.3, 0u); strength = 8; }
+    vortex { axis = (0, 1, 0); at = (0u, height * 0.3, 0u); strength = 8; }
     turbulence = curl(1.8, 6u);
     size_over_life = 1.0u -> 0u;
     color_over_life = core -> mid -> edge;
@@ -125,10 +125,10 @@ module skill_nova {
     loop = once;
     palette = MeteorCrimson;
     element meteor_streak : beam {
-      at = 0s..(duration * 0.42);
+      time = 0s..(duration * 0.42);
       blend = additive;
-      start = (8u, height, -6u);
-      end = (0u, 0u, 0u);
+      from = (8u, height, -6u);
+      to = (0u, 0u, 0u);
       width = 5.5u;
       style = column;
       seed = seed;
@@ -139,7 +139,7 @@ module skill_nova {
       alpha = 0.8 -> 1.0 snap -> 0;
     }
     element impact_dome : dome {
-      at = (duration * 0.24)..(duration * 0.85);
+      time = (duration * 0.24)..(duration * 0.85);
       blend = additive;
       shape = hemisphere;
       radius = radius;
@@ -151,7 +151,7 @@ module skill_nova {
       alpha = 0.9 -> 1.0 snap -> 0;
     }
     emitter meteor_debris : voxel_burst {
-      at = (duration * 0.26)..(duration * 0.78);
+      time = (duration * 0.26)..(duration * 0.78);
       seed = seed;
       count = 32;
       shape = sphere(radius * 0.25);
@@ -160,7 +160,7 @@ module skill_nova {
       life = 0.22s..0.46s;
       gravity = -26u;
       drag = 1.4;
-      ground { y = 0u; bounce = 42%; friction = 70%; }
+      ground { at = 0u; bounce = 42%; friction = 70%; }
       size_over_life = 1.15u -> 0u;
       color_over_life = core -> mid -> edge;
       velocity_stretch = 1.5;
@@ -174,7 +174,7 @@ module skill_nova {
     loop = once;
     palette = GlacialStorm;
     element blizzard_sigil : ring {
-      at = 0s..1.0s;
+      time = 0s..1.0s;
       blend = additive;
       radius = (radius * 0.25)..radius;
       segments = 24;
@@ -187,7 +187,7 @@ module skill_nova {
       alpha = 0.5 -> 0.95 -> 0;
     }
     element blizzard_cyclone : dome {
-      at = 0.06s..0.95s;
+      time = 0.06s..0.95s;
       blend = blend;
       shape = cone;
       radius = radius * 0.72;
@@ -201,7 +201,7 @@ module skill_nova {
       alpha = 0.65 -> 0.45 -> 0;
     }
     emitter frost_vortex : voxel_burst {
-      at = 0.04s..0.88s;
+      time = 0.04s..0.88s;
       seed = seed + 13;
       count = 30;
       shape = ring(radius * 0.75);
@@ -210,7 +210,7 @@ module skill_nova {
       life = 0.26s..0.52s;
       gravity = -8u;
       drag = 1.8;
-      vortex { axis = (0, 1, 0); center = (0u, height * 0.3, 0u); strength = 8; }
+      vortex { axis = (0, 1, 0); at = (0u, height * 0.3, 0u); strength = 8; }
       turbulence = curl(1.8, 6u);
       size_over_life = 1.0u -> 0u;
       color_over_life = core -> mid -> edge;

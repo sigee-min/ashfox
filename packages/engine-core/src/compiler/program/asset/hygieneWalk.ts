@@ -230,8 +230,7 @@ const walkSurfaceContract = (
   refs: FileRefSet,
 ): void => {
   for (const ch of decl.charts) {
-    walkExpr(ch.width, refs);
-    walkExpr(ch.height, refs);
+    walkExpr(ch.size, refs);
   }
 };
 

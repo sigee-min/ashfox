@@ -18,7 +18,7 @@ structure fork {
   limb { from = (5b, -1b, 5b); to = (5b, 5b, 5b); radius = 0; block = wood; }
   limb { from = (5b, 0b, 5b); to = (3b, 0b, 5b); radius = 0; block = wood; }
   limb { from = (5b, 2b, 5b); to = (8b, 2b, 5b); radius = 0; block = wood; }
-  canopy { center = (8b, 4b, 5b); radii = (1, 1, 1); density = 100; block = foliage; }
+  canopy { at = (8b, 4b, 5b); radii = (1, 1, 1); density = 100; block = foliage; }
 }`;
 const { grid } = compileStructureUnits(
   testStructureCatalog,

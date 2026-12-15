@@ -29,7 +29,7 @@ const config = JSON.stringify({
 
 const chamber = `
   floor deck {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room alcove {
       from = (1b, 2b); size = (5b, 6b);
       floor = stone; wall = stone; ceiling = stone;

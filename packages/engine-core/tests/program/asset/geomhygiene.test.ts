@@ -6,7 +6,7 @@ const creatureCubeLines = (count: number): string =>
   Array.from(
     { length: count },
     (_, i) =>
-      `        cube p${i} { origin = (-2u, ${i}u, -2u); size = (4u, 1u, 4u); surface = skin.c; }`,
+      `        cube p${i} { at = (-2u, ${i}u, -2u); size = (4u, 1u, 4u); surface = skin.c; }`,
   ).join('\n');
 
 const monolithicCreatureMain = `ashfox 1
@@ -73,7 +73,7 @@ const slot = (extra: string) =>
   `expression_slot eyes { size = (D.width, 1u); neutral = skin.eye; ${extra} }`;
 const mixed = Object.entries(hosts)
   .map(([host, fields]) => {
-    const block = `${host} shape_${host} { origin = (${host === 'cube' ? 6 : 14}u, 0u, 0u); ${fields}`;
+    const block = `${host} shape_${host} { at = (${host === 'cube' ? 6 : 14}u, 0u, 0u); ${fields}`;
     for (const bindings of ['', 'surface = skin.c; surface = skin.c;']) {
       const result = geometryResult(`${block} ${bindings} }`);
       assert.equal(result.ok, false);
@@ -90,7 +90,7 @@ const mixed = Object.entries(hosts)
     return `${block} surface = skin.${host === 'plane' ? 'eye' : 'c'}; }`;
   })
   .join('\n');
-const nested = `bone limb { locator tip {} ${mixed} ${slot('placement = front; origin = (10u,0u,0u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);')} }`;
+const nested = `bone limb { locator tip {} ${mixed} ${slot('placement = front; at = (10u,0u,0u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);')} }`;
 for (const count of [19, 20]) {
   const result = geometryResult(nested + creatureCubeLines(count - 5));
   const diagnostics = result.ok ? [] : result.diagnostics;
@@ -158,7 +158,7 @@ assert.ok(propOverLineLimit.diagnostics.some((d) => d.message.includes('221 non-
 const unseen = geometryResult(
   creatureCubeLines(1) +
     slot(
-      'aurora = skin.eye; placement = front; origin = (2u,0u,-2u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);',
+      'aurora = skin.eye; placement = front; at = (2u,0u,-2u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u);',
     ),
 );
 assert.ok(unseen.ok, unseen.ok ? '' : JSON.stringify(unseen.diagnostics));

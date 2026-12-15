@@ -49,10 +49,10 @@ requires surface skin:VillageBenchSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube leg_l{origin=(-9u,0,-3u);size=(2u,6u,6u);surface=skin.leg;}
-cube leg_r{origin=(7u,0,-3u);size=(2u,6u,6u);surface=skin.leg;}
-cube seat{origin=(-11u,6u,-4u);size=(22u,2u,8u);surface=skin.seat;}
-cube backrest{origin=(-11u,8u,3u);size=(22u,6u,1u);surface=skin.backrest;}
+cube leg_l{at=(-9u,0,-3u);size=(2u,6u,6u);surface=skin.leg;}
+cube leg_r{at=(7u,0,-3u);size=(2u,6u,6u);surface=skin.leg;}
+cube seat{at=(-11u,6u,-4u);size=(22u,2u,8u);surface=skin.seat;}
+cube backrest{at=(-11u,8u,3u);size=(22u,6u,1u);surface=skin.backrest;}
 }
 }
 }
@@ -62,9 +62,9 @@ requires surface skin:VillagePostSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube plinth{origin=(-3u,0,-3u);size=(6u,3u,6u);surface=skin.plinth;}
-cube shaft{origin=(-2u,3u,-2u);size=(4u,20u,4u);surface=skin.shaft;}
-cube cap{origin=(-3u,23u,-3u);size=(6u,2u,6u);surface=skin.cap;}
+cube plinth{at=(-3u,0,-3u);size=(6u,3u,6u);surface=skin.plinth;}
+cube shaft{at=(-2u,3u,-2u);size=(4u,20u,4u);surface=skin.shaft;}
+cube cap{at=(-3u,23u,-3u);size=(6u,2u,6u);surface=skin.cap;}
 }
 }
 }
@@ -82,10 +82,10 @@ requires surface skin:PlanterSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube basin{origin=box_origin((0,0,0),vec3(w,h,d),(0.5,0,0.5));size=vec3(w,h,d);surface=skin.basin;}
-cube soil{origin=box_origin(vec3(0,h,0),vec3(w - 2u,1u,d - 2u),(0.5,0,0.5));size=vec3(w - 2u,1u,d - 2u);surface=skin.soil;}
-taper sprig_l{origin=(1u,1u,-2u)+vec3(0,h,0) - vec3(w/2,0,0);size=(4u,5u,4u);top_scale=(1.3,1.3);axis=y;mirror_x=sprig_r;surface=skin.sprig;}
-taper bloom{origin=(-2.5u,0,-2.5u)+vec3(0,h+1u,0);size=(5u,6u,5u);top_scale=(1.2,1.2);axis=y;surface=skin.bloom;}
+cube basin{at=box_origin((0,0,0),vec3(w,h,d),(0.5,0,0.5));size=vec3(w,h,d);surface=skin.basin;}
+cube soil{at=box_origin(vec3(0,h,0),vec3(w - 2u,1u,d - 2u),(0.5,0,0.5));size=vec3(w - 2u,1u,d - 2u);surface=skin.soil;}
+taper sprig_l{at=(1u,1u,-2u)+vec3(0,h,0) - vec3(w/2,0,0);size=(4u,5u,4u);top_scale=(1.3,1.3);axis=y;mirror_x=sprig_r;surface=skin.sprig;}
+taper bloom{at=(-2.5u,0,-2.5u)+vec3(0,h+1u,0);size=(5u,6u,5u);top_scale=(1.2,1.2);axis=y;surface=skin.bloom;}
 }
 }
 }
@@ -102,10 +102,10 @@ requires surface skin:WallGrowthSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube mat{origin=box_origin((0,0,0),vec3(w,h,t),(0.5,0,0.5));size=vec3(w,h,t);surface=skin.mat;}
-taper tuft_l{origin=vec3(1u,0,0) - vec3(w/2,0,tuft_w/2);size=vec3(tuft_w,tuft_h,tuft_w);top_scale=(0.6,0.6);axis=y;pivot=vec3(1u,0,0) - vec3(w/2,0,0);rotation=(0,0,12deg);mirror_x=tuft_r;surface=skin.tuft;}
-taper tuft_m{origin=(-1u,0,-1u) - vec3(w/4,0,0);size=(2u,3u,2u);top_scale=(0.6,0.6);axis=y;pivot=(0,0,0) - vec3(w/4,0,0);rotation=(0,0,-10deg);mirror_x=tuft_mr;surface=skin.sprout;}
-taper tuft_c{origin=(0,0,0) - vec3(tuft_w/2,0,tuft_w/2);size=vec3(tuft_w,tuft_h,tuft_w);top_scale=(0.6,0.6);axis=y;surface=skin.tuft;}
+cube mat{at=box_origin((0,0,0),vec3(w,h,t),(0.5,0,0.5));size=vec3(w,h,t);surface=skin.mat;}
+taper tuft_l{at=vec3(1u,0,0) - vec3(w/2,0,tuft_w/2);size=vec3(tuft_w,tuft_h,tuft_w);top_scale=(0.6,0.6);axis=y;pivot=vec3(1u,0,0) - vec3(w/2,0,0);rotate=(0,0,12deg);mirror_x=tuft_r;surface=skin.tuft;}
+taper tuft_m{at=(-1u,0,-1u) - vec3(w/4,0,0);size=(2u,3u,2u);top_scale=(0.6,0.6);axis=y;pivot=(0,0,0) - vec3(w/4,0,0);rotate=(0,0,-10deg);mirror_x=tuft_mr;surface=skin.sprout;}
+taper tuft_c{at=(0,0,0) - vec3(tuft_w/2,0,tuft_w/2);size=vec3(tuft_w,tuft_h,tuft_w);top_scale=(0.6,0.6);axis=y;surface=skin.tuft;}
 }
 }
 }
@@ -122,12 +122,12 @@ requires surface skin:KerbSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube block_l{origin=(-7.75u,0,-2u);size=(5u,2u,3u);pivot=(-5.25u,0,-0.5u);rotation=(0,3deg,0);mirror_x=block_r;surface=skin.block;}
-cube block_c{origin=(-2.5u,0,-2u);size=(5u,2u,3u);surface=skin.block;}
-wedge cap_l{origin=(-7.75u,2u,-2u);size=(5u,1u,3u);slope=north;pivot=(-5.25u,2u,-0.5u);rotation=(0,3deg,0);mirror_x=cap_r;surface=skin.cap;}
-wedge cap_c{origin=(-2.5u,2u,-2u);size=(5u,1u,3u);slope=north;surface=skin.cap;}
-cube sett_o{origin=(-7u,0,1.5u);size=(2u,1u,1u);pivot=(-6u,0,2u);rotation=(0,12deg,0);mirror_x=sett_or;surface=skin.sett;}
-cube sett_i{origin=(-3u,0,1.5u);size=(2u,1u,1u);pivot=(-2u,0,2u);rotation=(0,-9deg,0);mirror_x=sett_ir;surface=skin.sett;}
+cube block_l{at=(-7.75u,0,-2u);size=(5u,2u,3u);pivot=(-5.25u,0,-0.5u);rotate=(0,3deg,0);mirror_x=block_r;surface=skin.block;}
+cube block_c{at=(-2.5u,0,-2u);size=(5u,2u,3u);surface=skin.block;}
+wedge cap_l{at=(-7.75u,2u,-2u);size=(5u,1u,3u);slope=north;pivot=(-5.25u,2u,-0.5u);rotate=(0,3deg,0);mirror_x=cap_r;surface=skin.cap;}
+wedge cap_c{at=(-2.5u,2u,-2u);size=(5u,1u,3u);slope=north;surface=skin.cap;}
+cube sett_o{at=(-7u,0,1.5u);size=(2u,1u,1u);pivot=(-6u,0,2u);rotate=(0,12deg,0);mirror_x=sett_or;surface=skin.sett;}
+cube sett_i{at=(-3u,0,1.5u);size=(2u,1u,1u);pivot=(-2u,0,2u);rotate=(0,-9deg,0);mirror_x=sett_ir;surface=skin.sett;}
 }
 }
 }
@@ -147,12 +147,12 @@ requires surface glow:VillageGlowSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube plate{origin=(-1.5u,4u,-6u);size=(3u,8u,1u);surface=skin.plate;}
-cube arm{origin=(-0.5u,10u,-5u);size=(1u,1u,8u);surface=skin.arm;}
-cube rod{origin=(-0.5u,7u,1.5u);size=(1u,3u,1u);surface=skin.rod;}
-cube base{origin=(-2u,0,0);size=(4u,1u,4u);surface=skin.base;}
-cube core{origin=(-1.5u,1u,0.5u);size=(3u,4u,3u);surface=glow.glow;}
-taper hood{origin=(-2.5u,5u,-0.5u);size=(5u,2u,5u);top_scale=(0.4,0.4);axis=y;surface=skin.hood;}
+cube plate{at=(-1.5u,4u,-6u);size=(3u,8u,1u);surface=skin.plate;}
+cube arm{at=(-0.5u,10u,-5u);size=(1u,1u,8u);surface=skin.arm;}
+cube rod{at=(-0.5u,7u,1.5u);size=(1u,3u,1u);surface=skin.rod;}
+cube base{at=(-2u,0,0);size=(4u,1u,4u);surface=skin.base;}
+cube core{at=(-1.5u,1u,0.5u);size=(3u,4u,3u);surface=glow.glow;}
+taper hood{at=(-2.5u,5u,-0.5u);size=(5u,2u,5u);top_scale=(0.4,0.4);axis=y;surface=skin.hood;}
 }
 }
 }
@@ -169,11 +169,11 @@ requires surface skin:BuntingSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube rope{origin=box_origin((0,3u,0),vec3(span,1u,1u),(0.5,0,0.5));size=vec3(span,1u,1u);surface=skin.rope;}
-cube flag_o{origin=(-1.5u,0,-0.5u) - vec3(span*3/8,0,0);size=(3u,3u,1u);mirror_x=flag_or;surface=skin.flag_a;}
-cube flag_m{origin=(-1.5u,0,-0.5u) - vec3(span/4,0,0);size=(3u,3u,1u);mirror_x=flag_mr;surface=skin.flag_b;}
-cube flag_i{origin=(-1.5u,0,-0.5u) - vec3(span/8,0,0);size=(3u,3u,1u);mirror_x=flag_ir;surface=skin.flag_a;}
-cube flag_c{origin=(-1.5u,0,-0.5u);size=(3u,3u,1u);surface=skin.flag_b;}
+cube rope{at=box_origin((0,3u,0),vec3(span,1u,1u),(0.5,0,0.5));size=vec3(span,1u,1u);surface=skin.rope;}
+cube flag_o{at=(-1.5u,0,-0.5u) - vec3(span*3/8,0,0);size=(3u,3u,1u);mirror_x=flag_or;surface=skin.flag_a;}
+cube flag_m{at=(-1.5u,0,-0.5u) - vec3(span/4,0,0);size=(3u,3u,1u);mirror_x=flag_mr;surface=skin.flag_b;}
+cube flag_i{at=(-1.5u,0,-0.5u) - vec3(span/8,0,0);size=(3u,3u,1u);mirror_x=flag_ir;surface=skin.flag_a;}
+cube flag_c{at=(-1.5u,0,-0.5u);size=(3u,3u,1u);surface=skin.flag_b;}
 }
 }
 }
@@ -190,9 +190,9 @@ requires surface skin:ClothLineSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube line{origin=box_origin(at+(0,7u,0),vec3(span,1u,1u),(0.5,0,0.5));size=vec3(span,1u,1u);surface=skin.line;}
-cube sheet_l{origin=at+(-3u,0,-0.5u) - vec3(span*3/10,0,0);size=(6u,7u,1u);mirror_x=sheet_r;surface=skin.sheet;}
-cube shirt_l{origin=at+(-2u,2u,-0.5u) - vec3(span/10,0,0);size=(4u,5u,1u);mirror_x=shirt_r;surface=skin.shirt;}
+cube line{at=box_origin(at+(0,7u,0),vec3(span,1u,1u),(0.5,0,0.5));size=vec3(span,1u,1u);surface=skin.line;}
+cube sheet_l{at=at+(-3u,0,-0.5u) - vec3(span*3/10,0,0);size=(6u,7u,1u);mirror_x=sheet_r;surface=skin.sheet;}
+cube shirt_l{at=at+(-2u,2u,-0.5u) - vec3(span/10,0,0);size=(4u,5u,1u);mirror_x=shirt_r;surface=skin.shirt;}
 }
 }
 }
@@ -208,8 +208,8 @@ requires surface skin:LinePostSurface;
 bind bone root to skeleton.root;
 geometry{
 bone root{
-cube post_l{origin=(-1u,1u,-1u) - vec3(span/2,0,0);size=vec3(2u,h - 1u,2u);mirror_x=post_r;surface=skin.post;}
-cube foot_l{origin=(-2u,0,-3u) - vec3(span/2,0,0);size=(4u,1u,6u);mirror_x=foot_r;surface=skin.foot;}
+cube post_l{at=(-1u,1u,-1u) - vec3(span/2,0,0);size=vec3(2u,h - 1u,2u);mirror_x=post_r;surface=skin.post;}
+cube foot_l{at=(-2u,0,-3u) - vec3(span/2,0,0);size=(4u,1u,6u);mirror_x=foot_r;surface=skin.foot;}
 }
 }
 }

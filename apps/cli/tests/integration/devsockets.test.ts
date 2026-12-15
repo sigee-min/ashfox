@@ -410,7 +410,7 @@ const main = async (): Promise<void> => {
     'joint root {',
     `socket hand: Grip {
       joint = arm_r; capacity = one;
-      frame { origin = (0u, -6u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { at = (0u, -6u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     }
     joint root {`,
   );

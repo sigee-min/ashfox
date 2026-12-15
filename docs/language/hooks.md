@@ -95,7 +95,7 @@ structure shrine_outpost {
   }
 
   floor ground {
-    y = 0b;
+    at = 0b;
     height = 4b;
     room cell {
       from = (1b, 1b); size = (7b, 6b); kind = outpost; plinth = cobble; floor = plank; wall = plaster; frame = timber; ceiling = spruce;
@@ -109,13 +109,13 @@ structure shrine_outpost {
     }
     facade cell.south {
       door {
-        at = center; width = 1b; height = 2b; block = door; hinge = left; frame = timber; lintel = beam;
+        at = center; size = (1b, 2b); block = door; hinge = left; frame = timber; lintel = beam;
         porch { depth = 1; floor = stone_brick; pillars = timber; lamps = porch_lamp; steps = porch_stair; }
       }
     }
     facade windows {
       on = [cell.east, cell.west, cell.north];
-      window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
+      window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; sill = sill; shutter = shutter; lintel = beam; }
     }
   }
 

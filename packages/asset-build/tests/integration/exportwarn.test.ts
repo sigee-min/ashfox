@@ -68,9 +68,9 @@ model crate {
     bind bone root to s.root;
     geometry {
       bone root {
-        cube blade { origin = (-2u, 4u, -2u); size = (4u, 8u, 4u); surface = u.blade; }
-        cube guard { origin = (-4u, 3u, -2u); size = (8u, 1u, 4u); rotation = (0deg, 22.5deg, 0deg); surface = u.guard; }
-        cube grip { origin = (-1u, 0u, -1u); size = (2u, 3u, 2u); surface = u.grip; }
+        cube blade { at = (-2u, 4u, -2u); size = (4u, 8u, 4u); surface = u.blade; }
+        cube guard { at = (-4u, 3u, -2u); size = (8u, 1u, 4u); rotate = (0deg, 22.5deg, 0deg); surface = u.guard; }
+        cube grip { at = (-1u, 0u, -1u); size = (2u, 3u, 2u); surface = u.grip; }
       }
     }
   }
@@ -130,7 +130,10 @@ const writeWorkspace = (dir: string): string => {
 
 // Real sources cannot pass the quality gates while carrying a non-error export finding, so the
 // delivery seam injects one into every export bundle; everything above it runs unmodified.
-const injectExportWarning = (): { readonly calls: () => number; readonly restore: () => void } => {
+const injectExportWarning = (): {
+  readonly calls: () => number;
+  readonly restore: () => void;
+} => {
   const mutable = deliveryContract as {
     collectBundleArtifacts: typeof deliveryContract.collectBundleArtifacts;
   };

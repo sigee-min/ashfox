@@ -99,15 +99,15 @@ const rgbAt = (rgba: { at(i: number): number | undefined }, w: number, x: number
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart hull { layout = box; coverage = opaque; }
@@ -125,7 +125,7 @@ model main {
       }
       chart hull { layout = box; fill = bark; }
       chart leaf { layout = flat;
-        mask { rect full { x = 0px; y = 0px; width = 4px; height = 4px; } }
+        mask { rect full { at = (0px, 0px); size = (4px, 4px); } }
         fill = leafc;
       }
       grain none;
@@ -137,8 +137,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube block { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.hull; }
-        plane card { origin = (0u, 4u, 0u); size = (4u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.leaf; }
+        cube block { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.hull; }
+        plane card { at = (0u, 4u, 0u); size = (4u, 4u); u_axis = (1u, 0u, 0u); v_axis = (0u, 1u, 0u); surface = skin.leaf; }
       }
     }
   }
@@ -149,8 +149,8 @@ model main {
   for (const explicit of [false, true]) {
     const placed = explicit
       ? source
-          .replace('fill = bark;', 'origin = (0px, 0px); fill = bark;')
-          .replace('fill = leafc;', 'origin = (0px, 16px); fill = leafc;')
+          .replace('fill = bark;', 'at = (0px, 0px); fill = bark;')
+          .replace('fill = leafc;', 'at = (0px, 16px); fill = leafc;')
       : source;
     assert.ok(compileModel(placed).ok);
     for (const [fill, code] of [
@@ -257,15 +257,15 @@ model main {
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource BigSkin : surface_contract { chart hull { layout = box; coverage = opaque; } material = opaque; }
   resource SmallSkin : surface_contract { chart cap { layout = box; coverage = opaque; } material = opaque; }
@@ -296,8 +296,8 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube big_box { origin = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = big_s.hull; }
-        cube small_box { origin = (-2u, 16u, -2u); size = (4u, 4u, 4u); surface = small_s.cap; }
+        cube big_box { at = (-8u, 0u, -8u); size = (16u, 16u, 16u); surface = big_s.hull; }
+        cube small_box { at = (-2u, 16u, -2u); size = (4u, 4u, 4u); surface = small_s.cap; }
       }
     }
   }

@@ -2,6 +2,6 @@ ashfox 1
 module fasteners{
 export resource square_stud : stamp { params { brass = color; }
 size=(2px,2px);
-rect brass{x=0px;y=0px;width=2px;height=2px;fill=brass;}
+rect brass{at=(0px, 0px);size=(2px, 2px);fill=brass;}
 }
 }

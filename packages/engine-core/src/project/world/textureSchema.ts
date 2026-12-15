@@ -51,7 +51,12 @@ const layer = {
       default: 'vertical',
       doc: 'Stripe layout.',
     },
-    depth: { type: scalar(0, 1), optional: true, default: 0.5, doc: 'Joint depth.' },
+    joint_depth: {
+      type: scalar(0, 1),
+      optional: true,
+      default: 0.5,
+      doc: 'Joint depth.',
+    },
   },
 } as const satisfies RegisteredSchema;
 const roughness = {
@@ -75,7 +80,7 @@ const texture = {
   id: 'surface_texture',
   doc: 'Seamless maps',
   example:
-    'ashfox 1 module example { export design basalt : surface_texture { size = 64px; seed = 7; ramp = [#1d1f24, #2b2e35, #3c4049]; layers = [{ kernel = voronoi; scale = 6; amount = 0.6; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.3; }, { kernel = cracks; width = 1px; depth = 0.5; }]; roughness = { base = 0.9; from_height = -0.1; }; } }',
+    'ashfox 1 module example { export design basalt : surface_texture { size = 64px; seed = 7; ramp = [#1d1f24, #2b2e35, #3c4049]; layers = [{ kernel = voronoi; scale = 6; amount = 0.6; }, { kernel = fbm; scale = 18; octaves = 3; amount = 0.3; }, { kernel = cracks; width = 1px; joint_depth = 0.5; }]; roughness = { base = 0.9; from_height = -0.1; }; } }',
   fields: {
     size: { type: scalar(1, 512, 'texel', true), optional: false, doc: 'Reference edge length.' },
     seed: {

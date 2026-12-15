@@ -34,11 +34,11 @@ const rigModule = `ashfox 1
 module rigmod {
   export resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   export skeleton Skel : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
 }`;
 
@@ -52,7 +52,7 @@ module geom {
     bind bone root to skel.root;
     geometry {
       bone root {
-        cube main { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
+        cube main { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
       }
     }
   }
@@ -68,7 +68,7 @@ ${minRig}
     bind bone root to skel.root;
     geometry {
       bone root {
-        cube main { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
+        cube main { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
       }
     }
   }
@@ -112,7 +112,7 @@ ${minRig}
     requires rig skel: R;
     requires surface skin: S;
     bind bone root to skel.root;
-    geometry { bone root { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
+    geometry { bone root { cube c { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
   }
   settings { density = 16; forward = north; profile = block; }
     skeleton = Skel;
@@ -123,11 +123,11 @@ const mixedModule = `ashfox 1
 module mixed {
   export resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   export skeleton Skel : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   export resource S : surface_contract { chart c { layout = box; coverage = opaque; } material = opaque; }
   export surface Mat: S {
@@ -146,7 +146,7 @@ module mixed {
     requires rig skel: R;
     requires surface skin: S;
     bind bone root to skel.root;
-    geometry { bone root { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
+    geometry { bone root { cube c { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.c; } } }
   }
 }`;
 

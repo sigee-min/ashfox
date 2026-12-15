@@ -92,7 +92,7 @@ module shared {
   export resource bark_wood : material { ramp { mode = auto; base = #734b34; preset = wood; } }
   export resource glint_gold : material { ramp { mode = auto; base = #fff5e6; preset = warm; } }
   export resource stem : mask {
-    width = 16px; height = 20px;
+    size = (16px, 20px);
     capsule body { from = (8px, 16px); to = (11px, 3px); radius = 3.2px; r2 = 2.5px; }
   }
 }
@@ -105,14 +105,14 @@ sprite apple {
   profile = item;
   canvas = (64px, 64px);
   ellipse body {
-    cx = 32px; cy = 36px; rx = 19px; ry = 17px;
+    at = (32px, 36px); rx = 19px; ry = 17px;
     material = shared.red_skin;
     shade { form = round; model = glass; light = top_left; contrast = 2; specular = 2; }
     grain soft { amount = 1; seed = 23; }
   }
   part stem_top { mask = shared.stem; material = shared.bark_wood; at = (24px, 2px); shade { form = cylinder; light = top_left; contrast = 2; axis = [(4px, 0px), (12px, 20px)]; } }
-  circle crown_dimple { cx = 32px; cy = 24px; radius = 3px; material = dimple_tone; shade { form = round; light = top_left; contrast = 1; } }
-  star shine { cx = 24px; cy = 27px; outer_r = 5px; inner_r = 2px; points = 4; material = shared.glint_gold; shade { form = flat; } }
+  circle crown_dimple { at = (32px, 24px); radius = 3px; material = dimple_tone; shade { form = round; light = top_left; contrast = 1; } }
+  star shine { at = (24px, 27px); outer_r = 5px; inner_r = 2px; points = 4; material = shared.glint_gold; shade { form = flat; } }
   outline rim { mode = sel_out; strength = 2; inner_rim = true; }
 }
 `;

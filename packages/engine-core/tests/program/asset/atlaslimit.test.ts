@@ -45,9 +45,9 @@ const compileRibbon = (width: number, origin: number | null, contractWidth = wid
     'chart body { layout = box',
     'chart ribbon { layout = flat',
   )
-    .replace('width = 16px;', `width = ${contractWidth}px;`)
+    .replace('size = (16px, 8px);', `size = (${contractWidth}px, 8px);`)
     .replace('atlas = (16px, 8px);', origin === null ? '' : `atlas = (${max}px, 8px);`)
-    .replace('origin = (0px, 0px);', origin === null ? '' : `origin = (${origin}px, 0px);`)
+    .replace('at = (0px, 0px);', origin === null ? '' : `at = (${origin}px, 0px);`)
     .replace('cube torso', 'plane auroraRibbon')
     .replace(
       'size = (4u, 4u, 4u);',

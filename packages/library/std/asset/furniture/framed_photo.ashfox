@@ -14,9 +14,9 @@ model framed_photo {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube foot { origin = (-2u, 0u, -1u); size = (4u, 1u, 2u); surface = skin.oak1; }
-        cube frame { origin = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.spruce1; }
-        cube photo { origin = (-1u, 2u, -1u); size = (2u, 2u, 1u); surface = skin.birch1; }
+        cube foot { at = (-2u, 0u, -1u); size = (4u, 1u, 2u); surface = skin.oak1; }
+        cube frame { at = (-2u, 1u, 0u); size = (4u, 4u, 1u); surface = skin.spruce1; }
+        cube photo { at = (-1u, 2u, -1u); size = (2u, 2u, 1u); surface = skin.birch1; }
       }
     }
   }

@@ -26,7 +26,7 @@ const compile = (body: string) => {
 };
 
 const crown = (droop: number) =>
-  `canopy { center = (5b, 6b, 5b); radii = (4, 3, 4); block = leaves; density = 100; droop = ${droop}; }`;
+  `canopy { at = (5b, 6b, 5b); radii = (4, 3, 4); block = leaves; density = 100; droop = ${droop}; }`;
 const blocks = (body: string) => {
   const { palette, blocks } = decodeStructureNbt(exportStructureNbt(compile(body)));
   return new Map(blocks.map(({ pos, state }) => [pos.join(','), palette[state]!.Name]));

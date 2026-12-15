@@ -19,9 +19,8 @@ const allOpsRaw = {
   masks: [
     {
       id: 'crest',
-      width: 16,
-      height: 16,
-      shapes: [{ shape: { kind: 'ellipse', cx: 8, cy: 8, rx: 6, ry: 6 }, mode: 'add' }],
+      size: [16, 16],
+      shapes: [{ shape: { kind: 'ellipse', at: [8, 8], rx: 6, ry: 6 }, mode: 'add' }],
     },
   ],
   materials: [
@@ -37,7 +36,7 @@ const allOpsRaw = {
       {
         id: 'body',
         op: 'shape',
-        shape: { kind: 'ellipse', cx: 32, cy: 32, rx: 20, ry: 20 },
+        shape: { kind: 'ellipse', at: [32, 32], rx: 20, ry: 20 },
         material: 'steel',
         shade: { form: 'round', model: 'metal', light: 'top_left', contrast: 3, specular: 2 },
         grain: { mode: 'directional', axis: 'diagonal', amount: 2, seed: 7 },
@@ -48,10 +47,8 @@ const allOpsRaw = {
         op: 'shape',
         shape: {
           kind: 'blade',
-          x1: 18,
-          y1: 44,
-          x2: 46,
-          y2: 18,
+          from: [18, 44],
+          to: [46, 18],
           base_width: 8,
           tip_width: 2,
           belly: 2,
@@ -106,7 +103,7 @@ const allOpsRaw = {
       {
         id: 'notch',
         op: 'erase',
-        shape: { kind: 'rect', x: 44, y: 44, width: 8, height: 8 },
+        shape: { kind: 'rect', at: [44, 44], size: [8, 8] },
         mirror: 'none',
       },
       {

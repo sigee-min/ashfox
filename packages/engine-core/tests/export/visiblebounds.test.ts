@@ -13,16 +13,16 @@ const source = VALID_ASSET_SOURCE.replace(
   '      bone root {',
   `      bone root {
         bone arm {
-          pivot = (1u, 4u, 0u); rotation = (0deg, 0deg, 25deg);
-          cube upper { origin = (-2u, 4u, -2u); size = (4u, 4u, 4u); inflate = 0.5u; surface = skin.body; }
+          pivot = (1u, 4u, 0u); rotate = (0deg, 0deg, 25deg);
+          cube upper { at = (-2u, 4u, -2u); size = (4u, 4u, 4u); inflate = 0.5u; surface = skin.body; }
           bone wrist {
-            pivot = (2u, 8u, 0u); rotation = (0deg, 20deg, 0deg);
-            cube palm { origin = (0u, 8u, -2u); size = (4u, 4u, 4u); inflate = 1u;
-              pivot = (1u, 9u, 0u); rotation = (15deg, 0deg, 0deg); surface = skin.body; }
-            cube cuff { origin = (-2u, 12u, -2u); size = (4u, 4u, 4u); inflate = -0.5u; surface = skin.body; }
+            pivot = (2u, 8u, 0u); rotate = (0deg, 20deg, 0deg);
+            cube palm { at = (0u, 8u, -2u); size = (4u, 4u, 4u); inflate = 1u;
+              pivot = (1u, 9u, 0u); rotate = (15deg, 0deg, 0deg); surface = skin.body; }
+            cube cuff { at = (-2u, 12u, -2u); size = (4u, 4u, 4u); inflate = -0.5u; surface = skin.body; }
           }
           bone tip {
-            cube finger { origin = (4u, 6u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
+            cube finger { at = (4u, 6u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
           }
         }`,
 );

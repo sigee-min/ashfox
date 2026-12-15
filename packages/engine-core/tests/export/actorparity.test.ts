@@ -21,7 +21,7 @@ import type {
 import { ExportAdapterInputError, type ExportAdapterInput } from '../../src/project/exportInput';
 import { exportProject } from './fixture';
 
-const frame = 'frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }';
+const frame = 'frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }';
 const source = `ashfox 1
 model wolf {
   resource R : rig_contract {
@@ -52,10 +52,10 @@ model wolf {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube plain { origin = (-2u, 0u, -2u); size = (4u, 40u, 4u); surface = skin.a; }
-        cube mirrored { origin = (4u, 0u, 0u); size = (2u, 3u, 1u); mirror = true; surface = skin.b; }
+        cube plain { at = (-2u, 0u, -2u); size = (4u, 40u, 4u); surface = skin.a; }
+        cube mirrored { at = (4u, 0u, 0u); size = (2u, 3u, 1u); mirror = true; surface = skin.b; }
         cube holed {
-          origin = (-6u, 0u, 0u); size = (2u, 3u, 1u); surface = skin.c;
+          at = (-6u, 0u, 0u); size = (2u, 3u, 1u); surface = skin.c;
           face east { enabled = false; }
         }
       }

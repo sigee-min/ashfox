@@ -26,11 +26,10 @@ module foliage {
   }
 
   export resource leaf_cluster : mask {
-    width = 24px;
-    height = 16px;
-    circle left_lobe { cx = 8px; cy = 8px; radius = 6.5px; }
-    circle right_lobe { cx = 16px; cy = 8px; radius = 6.5px; }
-    circle top_lobe { cx = 12px; cy = 5px; radius = 5px; }
+    size = (24px, 16px);
+    circle left_lobe { at = (8px, 8px); radius = 6.5px; }
+    circle right_lobe { at = (16px, 8px); radius = 6.5px; }
+    circle top_lobe { at = (12px, 5px); radius = 5px; }
   }
 
   export resource meadow_canopy : tile {

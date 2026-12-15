@@ -299,7 +299,7 @@ const testRoomProbes = (): void => {
 structure spaced {
   density = 2; seed = 42; size = (${7 * count}b, 7b, 7b);
   palette { stone = stone_bricks; }
-  floor ground { y = 0b; height = 4b; ${rooms.join(' ')} }
+  floor ground { at = 0b; height = 4b; ${rooms.join(' ')} }
 }`);
     let reads = 0;
     const tracked = product.grid.rooms.map((room) => ({

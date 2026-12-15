@@ -26,13 +26,13 @@ const build = (style: 'hip' | 'spire', custom: boolean, steps = 'tread') => {
       cap = ${material('pearlCap', 'spruce_slab(type = bottom)')};
     }
     floor base {
-      y = 0b; height = 5b;
+      at = 0b; height = 5b;
       room hall { from = (3b, 3b); size = (9b, 9b); kind = tower; floor = stone; wall = stone; ceiling = stone; }
       facade hall.north {
-        window { at = center; width = 1b; height = 2b; y_offset = 1b; shutter = leaf; }
+        window { at = center; size = (1b, 2b); y_offset = 1b; shutter = leaf; }
       }
       facade hall.south {
-        door { at = center; width = 1b; height = 2b; porch { depth = 2b; floor = stone; steps = ${steps}; } }
+        door { at = center; size = (1b, 2b); porch { depth = 2b; floor = stone; steps = ${steps}; } }
       }
     }
     roof { on = hall; style = ${style}; axis = x; overhang = 0b; pitch = standard; stair = tile; ridge = cap; gable = stone; }

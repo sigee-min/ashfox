@@ -61,18 +61,13 @@ const optionalChartSizes = (
   readonly width: AssetTexelValue | null;
   readonly height: AssetTexelValue | null;
 }> | null => {
-  if (chart.width === null && chart.height === null) return { width: null, height: null };
-  if (chart.width === null || chart.height === null) {
-    issue(
-      path,
-      chart.span,
-      'asset.invalid-size',
-      'Chart width and height must either both be declared or both be omitted for auto-inference.',
-    );
+  if (chart.size === null) return { width: null, height: null };
+  if (chart.size.kind !== 'vector' || chart.size.values.length !== 2) {
+    issue(path, chart.span, 'asset.invalid-size', 'Chart size requires (width, height) in pixels.');
     return null;
   }
-  const width = texel(chart.width, path, chart.span, issue);
-  const height = texel(chart.height, path, chart.span, issue);
+  const width = texel(chart.size.values[0]!, path, chart.span, issue);
+  const height = texel(chart.size.values[1]!, path, chart.span, issue);
   return width !== null && height !== null ? { width, height } : null;
 };
 
@@ -118,8 +113,7 @@ const inferredContract = (
       kind: 'chart-abi',
       id: chart.id,
       layout: chart.layout,
-      width: null,
-      height: null,
+      size: null,
       coverage: chart.statements.some((s) => s.kind === 'mask') ? 'binary' : 'opaque',
       span: chart.span,
     })),

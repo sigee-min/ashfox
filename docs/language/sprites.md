@@ -14,7 +14,7 @@ Write `ashfox 1` followed by `sprite name { … }`. Required root properties are
 | Empty list    | `axis = [];`                                              |
 | Reference     | `material = shared.steel;`                                |
 
-Coordinates and dimensions (`canvas`, `at`, `axis`, shape positions/radii/thickness) support subpixel floating-point `px` values. Unitless controls (`contrast`, `specular`, `amount`, `density`, `jitter`, `seed`) forbid `px` (percent `%` is supported for fractional ratios). Unquoted `snake_case` enum names and identifiers are standard.
+Coordinates and dimensions (`canvas`, `at`, `size`, `axis`, shape positions/radii/thickness) support subpixel floating-point `px` values. Unitless controls (`contrast`, `specular`, `amount`, `density`, `jitter`, `seed`) forbid `px` (percent `%` is supported for fractional ratios). Unquoted `snake_case` enum names and identifiers are standard.
 
 ## Layer declarations
 
@@ -35,7 +35,7 @@ In a `blotch` pattern, `density = 0%;` leaves the base material visible. At `den
 
 ### Surface channels and compound masks
 
-`export resource name : mask { width = 128px; height = 128px; capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.
+`export resource name : mask { size = (128px, 128px); capsule base { ... } }` builds reusable analytical silhouettes from any SDF primitive. Layers may clip cleanly inside any earlier layer's interior using `clip_to = layer_id;` and optional `inset = 3px;` without edge bleeding.
 
 ```ashfox
 ashfox 1
@@ -67,7 +67,7 @@ Inside a sprite or imported sprite `module`, declare `export resource name : mas
 
 ## Complete reusable sprite
 
-Import `"std/sprite/ui/badges" as badges` for shared shape parameters. For example, a mask can use `badge mark { variant = badges.pin.variant; cx = badges.pin.cx; cy = badges.pin.cy; rx = badges.pin.rx; ry = badges.pin.ry; }`. Set any dimension locally to resize it. The `damage_digit` design supplies the frame, and the mask supplies the glyph text.
+Import `"std/sprite/ui/badges" as badges` for shared shape parameters. For example, a mask can use `badge mark { variant = badges.pin.variant; at = (badges.pin.cx, badges.pin.cy); rx = badges.pin.rx; ry = badges.pin.ry; }`. Set any dimension locally to resize it. The `damage_digit` design supplies the frame, and the mask supplies the glyph text.
 
 Save as `badge.ashfox`:
 
@@ -88,14 +88,14 @@ sprite badge {
     grain { mode = clustered; amount = 1; seed = 11; }
   }
   ellipse inlay_gem {
-    cx = 64px; cy = 60px; rx = 22px; ry = 26px;
+    at = (64px, 60px); rx = 22px; ry = 26px;
     clip_to = shield; inset = 6px;
     material = ruby;
     shade { form = facet; model = gem; light = top_left; contrast = 3; specular = 2; }
     grain { mode = soft; amount = 1; seed = 19; }
   }
   star glint_star {
-    cx = 54px; cy = 48px; outer_r = 12px; inner_r = 3.5px; points = 4;
+    at = (54px, 48px); outer_r = 12px; inner_r = 3.5px; points = 4;
     material = ruby;
     shade { form = flat; }
     grain { mode = none; amount = 0; seed = 1; }

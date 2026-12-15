@@ -28,7 +28,7 @@ const fixture = (world: Scene) => {
   process.once('exit', () => fs.rmSync(temp, { recursive: true, force: true }));
   const file = path.join(temp, world + '.ashfox');
   const shot = (name: string, stage: string) =>
-    `preview ${name} { camera = perspective; stage = ${stage}; position = (${coast ? 25 : 19}, 11, 4); target = (12, 5, 1); width = 640; height = 400; }`;
+    `preview ${name} { camera = perspective; stage = ${stage}; at = (${coast ? 25 : 19}, 11, 4); target = (12, 5, 1); size = (640, 400); }`;
   const coast = world === 'coast';
   fs.writeFileSync(
     file,
@@ -342,7 +342,7 @@ const boundaries = async () => {
   const source = `ashfox 1
 world quartz_delta {
   terrain { size = 64u; chunk_size = 32u; chunk_quads = 4; seed = 13; edge = ocean; sea_level = 6; hydrology { rivers = 0; lakes = false; } }
-  preview unfamiliar_gully { camera = perspective; stage = noon; position = (20, 18, 30); target = (0, 6, 0); width = 96; height = 64; quality = balanced; weather = rain; wetness = 1; rain = 0.8; }
+  preview unfamiliar_gully { camera = perspective; stage = noon; at = (20, 18, 30); target = (0, 6, 0); size = (96, 64); quality = balanced; weather = rain; wetness = 1; rain = 0.8; }
   region delta { landform = island; at = (0, 0); radius = 14; elevation = 10; climate = temperate; }
 }`;
   const prepared = prepareWorldSnapshot(sealObservation({ source, name: 'quartz_delta.ashfox' }));

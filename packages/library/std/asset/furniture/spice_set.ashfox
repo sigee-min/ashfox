@@ -14,10 +14,10 @@ model spice_set {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube shelf { origin = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.oak1; }
-        cube jar { origin = (-3u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.crimson1; }
-        cube lid { origin = (-3u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube vial { origin = (0u, 1u, -1u); size = (2u, 3u, 2u); surface = skin.spruce1; }
+        cube shelf { at = (-3u, 0u, -1u); size = (6u, 1u, 2u); surface = skin.oak1; }
+        cube jar { at = (-3u, 1u, -1u); size = (2u, 2u, 2u); surface = skin.crimson1; }
+        cube lid { at = (-3u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
+        cube vial { at = (0u, 1u, -1u); size = (2u, 3u, 2u); surface = skin.spruce1; }
       }
     }
   }

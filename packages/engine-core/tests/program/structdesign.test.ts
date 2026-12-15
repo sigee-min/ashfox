@@ -150,7 +150,7 @@ assert.throws(() => resolve(keyAsState), failsAt(file, keyAsState, 'rules.Tree.l
 const roofBody = `roof {
   from = (2b, 2b, 2b); to = (10b, 8b, 10b); style = rules.Tree.roof; axis = x;
   stair = rules.Tree.spruce; ridge = rules.Tree.ridge; trim = rules.Tree.trim; gable = rules.Tree.bark;
-  dormer { wall = north; width = 3b; height = 3b; window = rules.Tree.glass; }
+  dormer { wall = north; size = (3b, 3b); window = rules.Tree.glass; }
   chimney { corner = se; block = rules.Tree.brick; }
 }`;
 const grid = compile(roofBody);
@@ -184,7 +184,7 @@ for (const [body, suggestion] of [
     parseStructureSource(
       `ashfox 1 structure hall {
  size = (9b,7b,9b);
- floor f { y=0b; height=5b;
+ floor f { at=0b; height=5b;
  room r { from=(1b,1b); size=(7b,7b); interior { ${item} } } }
  }`,
       file,

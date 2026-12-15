@@ -26,7 +26,9 @@ const validator = require('gltf-validator') as {
   validateBytes: (
     bytes: Uint8Array,
     opts?: { externalResourceFunction?: (uri: string) => Promise<Uint8Array> },
-  ) => Promise<{ issues: { numErrors: number; numWarnings: number; messages?: unknown[] } }>;
+  ) => Promise<{
+    issues: { numErrors: number; numWarnings: number; messages?: unknown[] };
+  }>;
 };
 
 const BR_RULES = `ashfox 1
@@ -99,10 +101,10 @@ model sword_actor {
     bind bone hand_r to skeleton.hand_r;
     geometry {
       bone root {
-        cube plinth { origin = (-2u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.base; }
+        cube plinth { at = (-2u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.base; }
       }
       bone hand_r {
-        cube blade { origin = (-1u, -2u, -1u); size = (2u, 8u, 2u); surface = skin.blade; }
+        cube blade { at = (-1u, -2u, -1u); size = (2u, 8u, 2u); surface = skin.blade; }
       }
     }
   }
@@ -125,14 +127,14 @@ structure outpost {
     door = oak_door(facing = south, half = lower, hinge = left, open = false);
   }
   floor ground {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room br_bunker {
       from = (1b, 1b); size = (8b, 7b); kind = br_bunker;
       floor = plank; wall = stone; frame = timber; ceiling = plank;
       anchor vault_chest : br.LootSpawn { at = (3b, 1b, 3b); facing = south; tier = epic; table = "br:vault"; }
       volume shelter_zone : br.StormShelter { from = (0b, 0b, 0b); size = (8b, 4b, 7b); enclosure = enclosed; shield_ratio = 0.9; }
     }
-    facade br_bunker.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade br_bunker.south { door { at = center; size = (1b, 2b); block = door; } }
     anchor entry_door : std.entry { at = (5b, 1b, 7b); facing = south; width = 1; room = br_bunker; }
   }
   zone courtyard_zone : std.courtyard { from = (1b, 0b, 8b); to = (9b, 4b, 10b); enclosure = semi_open; shape = rect; pool = "yard"; }
@@ -146,8 +148,8 @@ sprite medkit {
   export resource case_white : material { ramp { mode = auto; base = #f0f0f0; preset = cool; } }
   export resource cross_red : material { ramp { mode = auto; base = #cc2222; preset = vivid; } }
   profile = item; canvas = (128px, 128px);
-  rect body { x = 24px; y = 24px; width = 80px; height = 80px; radius = 12px; material = case_white; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } }
-  badge cross { variant = cross; cx = 64px; cy = 64px; rx = 24px; ry = 24px; material = cross_red; shade { form = bevel; model = emboss; light = top_left; contrast = 2; axis = [(40px, 40px), (88px, 88px)]; } clip_to = body; }
+  rect body { at = (24px, 24px); size = (80px, 80px); radius = 12px; material = case_white; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(24px, 24px), (104px, 104px)]; } }
+  badge cross { variant = cross; at = (64px, 64px); rx = 24px; ry = 24px; material = cross_red; shade { form = bevel; model = emboss; light = top_left; contrast = 2; axis = [(40px, 40px), (88px, 88px)]; } clip_to = body; }
   anchor pickup : br.LootSpawn { at = (64px, 64px); tier = rare; table = "br:meds"; }
   outputs { png; }
 }`;
@@ -245,7 +247,12 @@ const parseGlbJson = (bytes: Uint8Array) => {
   assert.equal(magic, 'glTF');
   const jsonLen = Buffer.from(bytes).readUInt32LE(12);
   return JSON.parse(Buffer.from(bytes.subarray(20, 20 + jsonLen)).toString('utf8')) as {
-    nodes: { name?: string; mesh?: number; children?: number[]; translation?: number[] }[];
+    nodes: {
+      name?: string;
+      mesh?: number;
+      children?: number[];
+      translation?: number[];
+    }[];
     meshes?: { primitives: unknown[] }[];
     extras?: { ashfox?: { hooks?: { anchors: unknown[]; cues: unknown[] } } };
   };

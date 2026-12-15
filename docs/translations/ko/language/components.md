@@ -56,4 +56,4 @@ rig에 연결된 형상은 선택한 skeleton을 따릅니다. 직접 바인딩�
 
 요구 socket마다 제공자 하나가 정확히 필요하고 제공자는 one·many 용량을 지킵니다. 계약 불일치·endpoint 누락·복수 부착 권한·연결 순환은 실패합니다. 방향은 `provider.port -> required.port`입니다.
 
-skeleton의 `parent_origin`은 부모 관절 프레임이며 형상·socket frame의 `origin`은 각 로컬 공간입니다. 오프셋 작성 전 [리그와 스켈레톤](model.md#4-rigs-and-skeletons)을 읽고 부착점 변경 후 정지 포즈와 모든 동작을 확인하세요.
+skeleton의 `parent_origin`은 부모 관절 프레임이며 형상·socket frame의 `at`은 각 로컬 공간입니다. 오프셋 작성 전 [리그와 스켈레톤](model.md#4-rigs-and-skeletons)을 읽고 부착점 변경 후 정지 포즈와 모든 동작을 확인하세요.

@@ -90,12 +90,12 @@ model main {
     requires surface u: stf.MageStaffSurface;
     bind bone root to s.root;
     geometry { bone root {
-      cube handle { origin = (-1u, -1u, -2u); size = (2u, 2u, 4u); surface = u.wrap; }
-      cube ferrule { origin = (-1u, -1u, ${dirSign === -1 ? 2 : -4}u); size = (2u, 2u, 2u); surface = u.ferrule; }
-      cube shaft { origin = (-1u, -1u, ${dirSign === -1 ? -10 : 2}u); size = (2u, 2u, 8u); surface = u.shaft; }
-      cube ring { origin = (-1u, -1u, ${dirSign === -1 ? -12 : 10}u); size = (2u, 2u, 2u); surface = u.ring; }
-      cube cradle { origin = (-1u, -1u, ${dirSign === -1 ? -14 : 12}u); size = (2u, 2u, 2u); surface = u.cradle; }
-      cube head { origin = (-2u, -2u, ${dirSign === -1 ? -18 : 14}u); size = (4u, 4u, 4u); surface = u.orb; }
+      cube handle { at = (-1u, -1u, -2u); size = (2u, 2u, 4u); surface = u.wrap; }
+      cube ferrule { at = (-1u, -1u, ${dirSign === -1 ? 2 : -4}u); size = (2u, 2u, 2u); surface = u.ferrule; }
+      cube shaft { at = (-1u, -1u, ${dirSign === -1 ? -10 : 2}u); size = (2u, 2u, 8u); surface = u.shaft; }
+      cube ring { at = (-1u, -1u, ${dirSign === -1 ? -12 : 10}u); size = (2u, 2u, 2u); surface = u.ring; }
+      cube cradle { at = (-1u, -1u, ${dirSign === -1 ? -14 : 12}u); size = (2u, 2u, 2u); surface = u.cradle; }
+      cube head { at = (-2u, -2u, ${dirSign === -1 ? -18 : 14}u); size = (4u, 4u, 4u); surface = u.orb; }
     } }
   }
   use main : Body { s = R; u = skin; }
@@ -124,10 +124,10 @@ model main {
   settings { density = 16; forward = north; profile = prop; }
   resource R : rig_contract {
     joint root { parent = none; role = root; channels = rotation; }
-    socket grip: biped.HandGrip { joint = root; capacity = one; frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 0, -1); z = (0, 1, 0); } }
+    socket grip: biped.HandGrip { joint = root; capacity = one; frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 0, -1); z_axis = (0, 1, 0); } }
     anchor tip { joint = root; offset = ${mode === 'gripNegZ' ? '(0u, -16u, 0u)' : '(0u, 0u, -16u)'}; }
   }
-  skeleton S : R { bind root { parent_origin = (0u, 4u, 0u); frame { x = (0, 0, 1); y = (0, 1, 0); z = (-1, 0, 0); } } }
+  skeleton S : R { bind root { parent_origin = (0u, 4u, 0u); frame { x_axis = (0, 0, 1); y_axis = (0, 1, 0); z_axis = (-1, 0, 0); } } }
   skeleton = S;
   surface skin: stf.MageStaffSurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${'shaft wrap ferrule cradle orb ring'
     .split(' ')
@@ -138,12 +138,12 @@ model main {
     requires surface u: stf.MageStaffSurface;
     bind bone root to s.root;
     geometry { bone root {
-      cube handle { origin = (-1u, -1u, -1u); size = (2u, 2u, 2u); surface = u.wrap; }
-      cube ferrule { origin = ${mode === 'gripNegZ' ? '(-1u, 1u, -1u)' : '(-1u, -1u, 1u)'}; size = (2u, 2u, 2u); surface = u.ferrule; }
-      cube shaft { origin = ${mode === 'gripNegZ' ? '(-1u, -10u, -1u); size = (2u, 9u, 2u)' : '(-1u, -1u, -10u); size = (2u, 2u, 9u)'}; surface = u.shaft; }
-      cube ring { origin = ${mode === 'gripNegZ' ? '(-1u, -12u, -1u)' : '(-1u, -1u, -12u)'}; size = (2u, 2u, 2u); surface = u.ring; }
-      cube cradle { origin = ${mode === 'gripNegZ' ? '(-1u, -14u, -1u)' : '(-1u, -1u, -14u)'}; size = (2u, 2u, 2u); surface = u.cradle; }
-      cube head { origin = ${mode === 'gripNegZ' ? '(-2u, -18u, -2u)' : '(-2u, -2u, -18u)'}; size = (4u, 4u, 4u); surface = u.orb; }
+      cube handle { at = (-1u, -1u, -1u); size = (2u, 2u, 2u); surface = u.wrap; }
+      cube ferrule { at = ${mode === 'gripNegZ' ? '(-1u, 1u, -1u)' : '(-1u, -1u, 1u)'}; size = (2u, 2u, 2u); surface = u.ferrule; }
+      cube shaft { at = ${mode === 'gripNegZ' ? '(-1u, -10u, -1u); size = (2u, 9u, 2u)' : '(-1u, -1u, -10u); size = (2u, 2u, 9u)'}; surface = u.shaft; }
+      cube ring { at = ${mode === 'gripNegZ' ? '(-1u, -12u, -1u)' : '(-1u, -1u, -12u)'}; size = (2u, 2u, 2u); surface = u.ring; }
+      cube cradle { at = ${mode === 'gripNegZ' ? '(-1u, -14u, -1u)' : '(-1u, -1u, -14u)'}; size = (2u, 2u, 2u); surface = u.cradle; }
+      cube head { at = ${mode === 'gripNegZ' ? '(-2u, -18u, -2u)' : '(-2u, -2u, -18u)'}; size = (4u, 4u, 4u); surface = u.orb; }
     } }
   }
   use main : Body { s = R; u = skin; }
@@ -165,15 +165,15 @@ const boxes = (names: string, fill: string) =>
     .map((c) => `chart ${c} { layout = box; fill = ${fill}; }`)
     .join(' ');
 const wpnSurf = `resource WpnSurf : surface_contract { chart body { layout = box; coverage = opaque; } chart tip { layout = box; coverage = opaque; } material = double; } surface wpn_s: WpnSurf { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; wood = (#4a3020, #7a5238, #a87656); } chart body { layout = box; fill = wood; } chart tip { layout = box; fill = wood; } } }`;
-const bowComp = `component TestBow { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube riser { origin = (-1u, -4u, -1u); size = (2u, 8u, 2u); surface = skin.body; } cube arrow { origin = (-0.5u, -0.5u, -12u); size = (1u, 1u, 12u); surface = skin.tip; } } } }`;
-const xbowComp = `component TestCrossbow { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube stock { origin = (-0.5u, -0.5u, -10u); size = (1u, 1u, 11u); surface = skin.body; } cube prod { origin = (-6u, 0u, -9u); size = (12u, 1u, 1u); surface = skin.tip; } } } }`;
-const staffComp = `component TestStaff { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } } geometry { bone root { cube shaft { origin = (-0.5u, -0.5u, -14u); size = (1u, 1u, 24u); surface = skin.body; } cube orb { origin = (-1.5u, -1.5u, -19u); size = (3u, 3u, 3u); surface = skin.tip; } } } }`;
+const bowComp = `component TestBow { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } geometry { bone root { cube riser { at = (-1u, -4u, -1u); size = (2u, 8u, 2u); surface = skin.body; } cube arrow { at = (-0.5u, -0.5u, -12u); size = (1u, 1u, 12u); surface = skin.tip; } } } }`;
+const xbowComp = `component TestCrossbow { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } geometry { bone root { cube stock { at = (-0.5u, -0.5u, -10u); size = (1u, 1u, 11u); surface = skin.body; } cube prod { at = (-6u, 0u, -9u); size = (12u, 1u, 1u); surface = skin.tip; } } } }`;
+const staffComp = `component TestStaff { requires surface skin: WpnSurf; requires socket grip: biped.HandGrip; bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } } geometry { bone root { cube shaft { at = (-0.5u, -0.5u, -14u); size = (1u, 1u, 24u); surface = skin.body; } cube orb { at = (-1.5u, -1.5u, -19u); size = (3u, 3u, 3u); surface = skin.tip; } } } }`;
 const humanSurfs = `surface body_surf: body_kit.HumanBodySurface { material = double; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 255; palette { bg = #101218; tone = (#3c4252, #6f7991, #abb6cf); } ${boxes('pelvis belt waist chest chest_detail shoulder neck head jaw brow ear upper_arm forearm hand thumb thigh shin boot_cuff boot sole', 'tone')} } }
   surface face_s: body_kit.HumanFaceSurface { material = cutout; texture atlas { density = 2; atlas = (128px, 128px); background = bg; background_alpha = 0; palette { bg = #000000; glint = ramp(#e1dec4, warm); ink = (#101218, #20242c, #303642); } ${'neutral blink happy angry hurt'
     .split(' ')
     .map(
       (c) =>
-        `chart ${c} { layout = flat; mask { rect full { x = 0px; y = 0px; width = 6px; height = 4px; } } fill = ink; pattern border { paint = glint; width = 1px; edges = top; } }`,
+        `chart ${c} { layout = flat; mask { rect full { at = (0px, 0px); size = (6px, 4px); } } fill = ink; pattern border { paint = glint; width = 1px; edges = top; } }`,
     )
     .join(' ')} } }`;
 

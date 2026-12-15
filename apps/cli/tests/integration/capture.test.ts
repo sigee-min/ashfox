@@ -304,9 +304,7 @@ async function testModelSheetEncodes(browser: ChromeRenderer) {
 
 async function testGifRender() {
   const gifResult = await runAsync(['render', '--input-json', '--view', 'v'], {
-    input: boxInputJson(
-      'kind = gif; mode = turntable; width = 64; height = 64; duration = 0.5; fps = 2;',
-    ),
+    input: boxInputJson('kind = gif; mode = turntable; size = (64, 64); duration = 0.5; fps = 2;'),
   });
   assert.equal(gifResult.status, 0, gifResult.stderr.toString());
   assert.equal(gifResult.stderr.length, 0);
@@ -341,7 +339,7 @@ async function testCliRenders() {
   const [smokeResult, geckoResult, pavilionResult, retiredResults, badClip, noBrowser] =
     await Promise.all([
       runAsync(['render', '--input-json', '--view', 'v'], {
-        input: boxInputJson('camera = left; width = 160; height = 128; background = checker;'),
+        input: boxInputJson('camera = left; size = (160, 128); background = checker;'),
       }),
       runAsync(['render', gecko]),
       runAsync(['render', pavilion]),

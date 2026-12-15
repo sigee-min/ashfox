@@ -14,10 +14,10 @@ model birch_planter {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube pot { origin = (-2u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.hide1; }
-        cube trunk { origin = (0u, 2u, 0u); size = (1u, 3u, 1u); surface = skin.spruce1; }
-        cube leaf { origin = (-2u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
-        cube crown { origin = (-1u, 5u, -1u); size = (3u, 2u, 3u); surface = skin.birch2; }
+        cube pot { at = (-2u, 0u, -2u); size = (4u, 2u, 4u); surface = skin.hide1; }
+        cube trunk { at = (0u, 2u, 0u); size = (1u, 3u, 1u); surface = skin.spruce1; }
+        cube leaf { at = (-2u, 3u, -1u); size = (2u, 1u, 2u); surface = skin.birch1; }
+        cube crown { at = (-1u, 5u, -1u); size = (3u, 2u, 3u); surface = skin.birch2; }
       }
     }
   }

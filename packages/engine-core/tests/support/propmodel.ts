@@ -68,10 +68,10 @@ module marker {
     requires surface skin: Skin; requires surface tip: Tip;
     bind bone root to skeleton.root;
     geometry { bone root {
-      cube foot { origin = vec3(0u - w / 2, 0u, inset - d / 2); size = vec3(w,h / 2,d); surface = skin.body; }
-      cube post { origin = vec3(0u - w / 4,h / 2,inset - d / 4); size = vec3(w / 2,h / 2,d / 2); surface = skin.post; }
-      cube brace { origin = vec3(0u - w / 4 - rail,h / 2,inset - d / 4); size = vec3(rail,h / 2,d / 2); surface = skin.brace; mirror_x = right; pivot = vec3(0u - w / 4,h / 2,inset); rotation = (0deg,0deg,tilt); }
-      cube cap { origin = vec3(0u - span / 2,top - cap_h,inset - d / 2); size = vec3(span,cap_h,d); surface = tip.cap; }
+      cube foot { at = vec3(0u - w / 2, 0u, inset - d / 2); size = vec3(w,h / 2,d); surface = skin.body; }
+      cube post { at = vec3(0u - w / 4,h / 2,inset - d / 4); size = vec3(w / 2,h / 2,d / 2); surface = skin.post; }
+      cube brace { at = vec3(0u - w / 4 - rail,h / 2,inset - d / 4); size = vec3(rail,h / 2,d / 2); surface = skin.brace; mirror_x = right; pivot = vec3(0u - w / 4,h / 2,inset); rotate = (0deg,0deg,tilt); }
+      cube cap { at = vec3(0u - span / 2,top - cap_h,inset - d / 2); size = vec3(span,cap_h,d); surface = tip.cap; }
     } }
   }
 }`,

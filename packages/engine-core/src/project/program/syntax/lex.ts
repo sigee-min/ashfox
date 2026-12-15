@@ -1,3 +1,4 @@
+import { retiredPlacements } from './placement';
 import { retiredHeaders } from './retired';
 import { rootDiagnostics } from '@ashfox/internal-contracts';
 import { scanProgram, type ProgramToken } from '@ashfox/internal-contracts/program';
@@ -58,7 +59,11 @@ export const lexProgramSource = (source: string) => {
   const result = scanProgram(source, Infinity);
   return {
     tokens: Object.freeze(expandImports(result.tokens)),
-    diagnostics: rootDiagnostics([...result.diagnostics, ...retiredHeaders(result.tokens, source)]),
+    diagnostics: rootDiagnostics([
+      ...result.diagnostics,
+      ...retiredHeaders(result.tokens, source),
+      ...retiredPlacements(result.tokens, source),
+    ]),
   };
 };
 // Discovery only needs the third token. Domain parsers still validate the complete source.

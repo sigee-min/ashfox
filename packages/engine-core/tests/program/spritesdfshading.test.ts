@@ -1,3 +1,12 @@
+import { shapeSource } from '../support/shapeSource';
+const sourceMask = ({ width, height, shapes, ...props }: SpriteMask) => ({
+  ...props,
+  size: [width, height],
+  shapes: shapes.map(({ mode, shape }) => ({
+    mode,
+    shape: shapeSource(shape),
+  })),
+});
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
@@ -21,7 +30,7 @@ const plate: SpriteMask = {
 const renderRoundPart = (material: 'gold' | 'steel', at: Point, scale: number) => {
   const built = compileSpriteDocument(
     {
-      masks: [plate],
+      masks: [sourceMask(plate)],
       materials: [
         { id: 'steel', ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' } },
         { id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } },
@@ -80,7 +89,7 @@ const clippedRimTone = (shade: LitSpriteShade, scale: number): number | null => 
   const at = [12, 12] as const;
   const built = compileSpriteDocument(
     {
-      masks: [plate],
+      masks: [sourceMask(plate)],
       materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } }],
       item: {
         id: 'clipped_rim',
@@ -90,7 +99,11 @@ const clippedRimTone = (shade: LitSpriteShade, scale: number): number | null => 
           {
             id: 'clip',
             op: 'shape',
-            shape: { kind: 'rect', x: 0, y: at[1] + 8 * scale, width: 128, height: 64 },
+            shape: {
+              kind: 'rect',
+              at: [0, at[1] + 8 * scale],
+              size: [128, 64],
+            },
             material: 'gold',
             shade: { form: 'flat' },
             mirror: 'none',
@@ -217,7 +230,7 @@ const checkGradientProbes = () => {
   };
   try {
     const built = compileSpriteDocument({
-      masks: [plate],
+      masks: [sourceMask(plate)],
       materials: [{ id: 'gold', ramp: { mode: 'auto', base: '#d8a642', preset: 'warm' } }],
       item: {
         id: 'gradient_probes',
@@ -229,7 +242,7 @@ const checkGradientProbes = () => {
             op: 'shape',
             material: 'gold',
             shade: glass,
-            shape: { kind: 'ring', cx: 90, cy: 84, radius: 17, thickness: 7 },
+            shape: { kind: 'ring', at: [90, 84], radius: 17, thickness: 7 },
           },
           {
             id: 'base',
@@ -237,7 +250,7 @@ const checkGradientProbes = () => {
             material: 'gold',
             shade: { form: 'flat' },
             feather: 1,
-            shape: { kind: 'rect', x: 8, y: 8, width: 50, height: 48, rotation: 17 },
+            shape: { kind: 'rect', at: [8, 8], size: [50, 48], rotate: 17 },
           },
           {
             id: 'plate',
@@ -262,7 +275,7 @@ const checkGradientProbes = () => {
             op: 'erase',
             clip_to: 'base',
             inset: 1,
-            shape: { kind: 'ellipse', cx: 22, cy: 14, rx: 11, ry: 7, rotation: 27 },
+            shape: { kind: 'ellipse', at: [22, 14], rx: 11, ry: 7, rotate: 27 },
           },
         ],
       },
@@ -323,8 +336,13 @@ checkGradientProbes();
     } as const;
     const built = compileSpriteDocument(
       {
-        masks: [{ ...mask, width: 64, height: 64 }],
-        materials: [{ id: 'steel', ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' } }],
+        masks: [sourceMask({ ...mask, width: 64, height: 64 })],
+        materials: [
+          {
+            id: 'steel',
+            ramp: { mode: 'auto', base: '#7b93a8', preset: 'metal' },
+          },
+        ],
         item: {
           id: 'parity',
           canvas: [64, 64],
@@ -332,7 +350,7 @@ checkGradientProbes();
           layers: [
             part
               ? { ...paint, op: 'part', mask: mask.id, at: [0, 0], scale: 1 }
-              : { ...paint, op: 'shape', shape },
+              : { ...paint, op: 'shape', shape: shapeSource(shape) },
           ],
         },
       },

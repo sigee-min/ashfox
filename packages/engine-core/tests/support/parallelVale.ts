@@ -14,14 +14,14 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
     glass = glass_pane;
   }
   floor ground {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room main {
       from = (1b, 1b); size = (${w - 2}b, ${d - 2}b); kind = living;
       floor = stone; wall = stone; frame = timber; ceiling = timber;
       interior { place diffuse { asset = hanging; } }
     }
     facade main.south {
-      window { at = center; width = 1b; height = 1b; y_offset = 1b; glass = glass; sill = stone; }
+      window { at = center; size = (1b, 1b); y_offset = 1b; glass = glass; sill = stone; }
     }
   }
 }

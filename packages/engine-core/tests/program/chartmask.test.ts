@@ -21,21 +21,17 @@ const sample = (shapes: string, density: 1 | 2 | 4 = 1) => {
 };
 
 const capsule = 'capsule lock { from = (3px, 1px); to = (8px, 11px); radius = 2px; mirror = x; }';
-const trim = 'rect trim { mode = subtract; x = 0px; y = 10px; width = 12px; height = 2px; }';
+const trim = 'rect trim { mode = subtract; at = (0px, 10px); size = (12px, 2px); }';
 const repeated =
-  'circle dots { cx = 2px; cy = 2px; radius = 1.5px; repeat { count = 3; step = (4px, 0px); } }';
-const clip = 'rect clip { mode = intersect; x = 0px; y = 0px; width = 6px; height = 12px; }';
+  'circle dots { at = (2px, 2px); radius = 1.5px; repeat { count = 3; step = (4px, 0px); } }';
+const clip = 'rect clip { mode = intersect; at = (0px, 0px); size = (6px, 12px); }';
 const rows = sample(repeated + clip);
 assert.ok(rows.ok);
 assert.equal(rows.bits.slice(12, 24), '011001000000');
 assert.equal(sample(trim).ok, false);
+assert.equal(sample(capsule + 'rect far { at = (16px, 0px); size = (2px, 4px); }').ok, false);
 assert.equal(
-  sample(capsule + 'rect far { x = 16px; y = 0px; width = 2px; height = 4px; }').ok,
-  false,
-);
-assert.equal(
-  sample(capsule + 'rect erase { mode = subtract; x = 0px; y = 0px; width = 12px; height = 12px; }')
-    .ok,
+  sample(capsule + 'rect erase { mode = subtract; at = (0px, 0px); size = (12px, 12px); }').ok,
   false,
 );
 for (const bad of [
@@ -65,7 +61,7 @@ const silhouette = (source: string, density: 1 | 2 | 4) => {
 for (const source of [
   capsule + trim,
   repeated,
-  'rect soft { x = 2px; y = 2px; width = 8px; height = 8px; radius = 2px; chamfer = 1px; }',
+  'rect soft { at = (2px, 2px); size = (8px, 8px); radius = 2px; chamfer = 1px; }',
 ]) {
   const base = silhouette(source, 1);
   for (const d of [2, 4] as const) {
@@ -94,17 +90,17 @@ for (const source of [
   }
 }
 for (const source of [
-  'ellipse oval { cx = 6px; cy = 5px; rx = 4px; ry = 3px; }',
+  'ellipse oval { at = (6px, 5px); rx = 4px; ry = 3px; }',
   'polygon wing { points = [(1px,1px),(8px,1px),(5px,9px)]; }',
-  'arc arc1 { cx = 6px; cy = 6px; radius = 3px; thickness = 1px; start_deg = 0deg; end_deg = 180deg; }',
-  'ring loop { cx = 5px; cy = 5px; radius = 3px; thickness = 1px; }',
-  'star sun { cx = 5px; cy = 5px; outer_r = 5px; inner_r = 2px; points = 5; }',
+  'arc arc1 { at = (6px, 6px); radius = 3px; thickness = 1px; start_deg = 0deg; end_deg = 180deg; }',
+  'ring loop { at = (5px, 5px); radius = 3px; thickness = 1px; }',
+  'star sun { at = (5px, 5px); outer_r = 5px; inner_r = 2px; points = 5; }',
   'line stroke { from = (1px,1px); to = (8px,8px); thickness = 1px; }',
   'path bend { points = [(1px,1px),(8px,1px),(5px,9px)]; thickness = 1px; }',
 ])
   assert.equal(sample(source).ok, true, source);
 
-const retired = parseAssetSource(surface.replace('origin = (0px, 0px);', 'coverage = 1010;'));
+const retired = parseAssetSource(surface.replace('at = (0px, 0px);', 'coverage = 1010;'));
 assert.ok(
   retired.diagnostics.some((d) => d.code === 'asset.retired-coverage' && d.hint?.includes('mask')),
 );
@@ -167,7 +163,7 @@ const expectedPngHashes = [
   '4cf3f728cb6e3d3740a915914249b262053dd49b25f0f422f088950f314848a7',
 ];
 for (const [i, shape] of [
-  'rect stamp { x = 2px; y = 3px; width = 60px; height = 58px; radius = 4px;',
+  'rect stamp { at = (2px, 3px); size = (60px, 58px); radius = 4px;',
   'capsule stamp { from = (4px, 8px); to = (50px, 42px); radius = 4px;',
 ].entries()) {
   const file = 'maskproof.ashfox';

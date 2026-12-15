@@ -280,7 +280,7 @@ const compileExit = (before: string, after: string) => {
       stair = oak_stairs;
     }
     floor u {
-      y = 5b; height = 4b;
+      at = 5b; height = 4b;
       room loft { from = (1b, 1b); size = (11b, 11b); kind = bedroom; floor = oak; wall = oak; ceiling = oak; }
     }
     ${before}

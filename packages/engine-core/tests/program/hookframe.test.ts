@@ -26,7 +26,7 @@ structure hut {
   density = 2; seed = 7; size = (9b, 6b, 9b);
   palette { stone = stone_bricks; plank = oak_planks; }
   floor ground {
-    y = 0b; height = 4b;
+    at = 0b; height = 4b;
     room cell {
       from = (1b, 1b); size = (7b, 6b);
       floor = plank; wall = stone; ceiling = plank;
@@ -50,7 +50,7 @@ model knight {
     socket head_helm: HelmSocket {
       joint = head;
       capacity = one;
-      frame { origin = (0u, 4u, 0u); x = (0, 0, -1); y = (0, 1, 0); z = (1, 0, 0); }
+      frame { at = (0u, 4u, 0u); x_axis = (0, 0, -1); y_axis = (0, 1, 0); z_axis = (1, 0, 0); }
     }
   }
   skeleton KnightSkeleton : KnightRig {
@@ -63,7 +63,7 @@ model knight {
     texture atlas {
       density = 2; background = shade; background_alpha = 255;
       palette { shade = #2b303a; steel = (#5c6678, #8d9bb0, #c8d4e6); }
-      stamp pair { size = (4px, 2px); rect iris { x = 0px; y = 0px; width = 2px; height = 2px; mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body { layout = box; fill = steel; grain = soft; } chart helmet { layout = box; fill = steel; grain = soft; face north { stamp pair { face_role = eye; at = (2px, 3px); } } }
+      stamp pair { size = (4px, 2px); rect iris { at = (0px, 0px); size = (2px, 2px); mirror = x; fill = shade; } dot glint { at = (0px, 0px); mirror = x; fill = steel; } } chart body { layout = box; fill = steel; grain = soft; } chart helmet { layout = box; fill = steel; grain = soft; face north { stamp pair { face_role = eye; at = (2px, 3px); } } }
     }
   }
   component KnightBody {
@@ -72,8 +72,8 @@ model knight {
     bind bone root to skeleton.root;
     bind bone head to skeleton.head;
     geometry {
-      bone root { cube torso { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
-      bone head { cube skull { origin = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.helmet; } }
+      bone root { cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; } }
+      bone head { cube skull { at = (-2u, 4u, -2u); size = (4u, 4u, 4u); surface = skin.helmet; } }
     }
   }
   settings { density = 16; forward = north; profile = prop; }

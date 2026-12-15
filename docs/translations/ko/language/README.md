@@ -4,6 +4,19 @@ Ashfox DSL은 모델·픽셀 스프라이트·사운드·VFX·구조물·월드�
 
 좁은 화면에서는 표를 가로로 스크롤해 오른쪽 열을 읽을 수 있습니다. 키보드에서는 표의 스크롤 영역에 초점을 두고 왼쪽·오른쪽 방향키를 사용하세요.
 
+## 배치 필드
+
+| 키 | 의미 |
+| --- | --- |
+| `at` | 기준점 좌표. 사각형은 시작 모서리, 원은 중심 |
+| `size` | 전체 크기. 2차원은 (너비, 높이), 3차원은 (너비, 높이, 깊이) |
+| `from`, `to` | 두 모서리 또는 시작점과 끝점 |
+| `rotate` | 도 단위 회전 |
+| `facing` | 동서남북 방향 |
+| `offset` | 기준점에서의 상대 이동량 |
+
+VFX의 시간 구간은 `time`, 프레임의 기저 방향은 `x_axis`, `y_axis`, `z_axis`로 지정합니다.
+
 ## 스펙 찾아보기
 
 | 레퍼런스                         | 내용                                                                                     |
@@ -579,7 +592,7 @@ Ground sprite
 | `texture` | `{"kind":"asset"}` | false | — | Sprite reference. |
 | `upper` | `{"kind":"tag"}` | true | — | Second sprite above the first. |
 | `height` | `{"kind":"vec2","unit":"metre"}` | true | — | Height range. |
-| `width` | `{"kind":"number","unit":"metre","min":0.001}` | true | — | Card width. |
+| `card_width` | `{"kind":"number","unit":"metre","min":0.001}` | true | — | Card width. |
 | `blades` | `{"kind":"number","unit":"none","integer":true,"min":1,"max":16}` | true | — | Upright card count. |
 | `bend` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Tip deflection. |
 | `emissive` | `{"kind":"number","unit":"none","min":0,"max":1}` | true | — | Self illumination. |
@@ -1154,7 +1167,7 @@ Height operation
 | `width` | `{"kind":"number","unit":"texel","min":0,"max":256,"integer":false}` | true | `1` | Line width at recipe resolution. |
 | `phase` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0` | Stripe shift in periods. |
 | `pattern` | `{"kind":"enum","values":["vertical","horizontal","dashed","rings"]}` | true | `"vertical"` | Stripe layout. |
-| `depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint depth. |
+| `joint_depth` | `{"kind":"number","unit":"none","min":0,"max":1,"integer":false}` | true | `0.5` | Joint depth. |
 
 ### `texture_roughness`
 
@@ -1295,8 +1308,7 @@ Wall base
 | `tile` | `{"kind":"tag"}` | false | — | Surface role. |
 | `cap_tile` | `{"kind":"tag"}` | false | — | Surface role. |
 | `reveal_tile` | `{"kind":"tag"}` | true | — | Surface role. |
-| `depth` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
-| `height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
+| `size` | `{"kind":"vec2","unit":"none","min":0,"max":96}` | false | — | Depth and height in sixteenths. |
 | `cap_height` | `{"kind":"number","unit":"none","min":0,"max":96}` | false | — | Extent in sixteenths. |
 
 ### `trim_profile`

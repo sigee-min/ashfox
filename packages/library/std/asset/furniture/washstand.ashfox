@@ -14,18 +14,18 @@ model washstand {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-7u, 0u, -6u); size = (14u, 2u, 12u); surface = skin.oak1; }
-        cube water { origin = (-5u, 2u, -5u); size = (10u, 10u, 10u); surface = skin.glaze1; }
-        cube west { origin = (-7u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
-        cube east { origin = (5u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
-        cube front { origin = (-5u, 2u, -6u); size = (10u, 11u, 1u); surface = skin.birch1; }
-        cube back { origin = (-5u, 2u, 5u); size = (10u, 11u, 1u); surface = skin.birch1; }
-        cube pipe { origin = (-1u, 13u, 5u); size = (2u, 5u, 1u); surface = skin.brass1; }
-        cube spout { origin = (-1u, 17u, 2u); size = (2u, 1u, 3u); surface = skin.worn_steel1; }
-        cube rimLeft { origin = (-7u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
-        cube rimRight { origin = (5u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
-        cube faucetLeft { origin = (-4u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
-        cube faucetRight { origin = (2u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
+        cube base { at = (-7u, 0u, -6u); size = (14u, 2u, 12u); surface = skin.oak1; }
+        cube water { at = (-5u, 2u, -5u); size = (10u, 10u, 10u); surface = skin.glaze1; }
+        cube west { at = (-7u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
+        cube east { at = (5u, 2u, -6u); size = (2u, 11u, 12u); surface = skin.spruce1; }
+        cube front { at = (-5u, 2u, -6u); size = (10u, 11u, 1u); surface = skin.birch1; }
+        cube back { at = (-5u, 2u, 5u); size = (10u, 11u, 1u); surface = skin.birch1; }
+        cube pipe { at = (-1u, 13u, 5u); size = (2u, 5u, 1u); surface = skin.brass1; }
+        cube spout { at = (-1u, 17u, 2u); size = (2u, 1u, 3u); surface = skin.worn_steel1; }
+        cube rimLeft { at = (-7u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
+        cube rimRight { at = (5u, 13u, -6u); size = (2u, 1u, 12u); surface = skin.birch2; }
+        cube faucetLeft { at = (-4u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
+        cube faucetRight { at = (2u, 13u, 5u); size = (2u, 2u, 1u); surface = skin.brass2; }
       }
     }
   }

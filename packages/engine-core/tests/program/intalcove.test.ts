@@ -38,18 +38,18 @@ const backing = (wall: CardinalFacing, mode: BackingMode): string => {
 
 const compile = (offset: number | null, options: CompileOptions = {}): StructureGrid => {
   const { backing: backingMode = 'standard', at = 2, kind = 'display', depth } = options;
-  const depthAttr = depth !== undefined ? ` depth = ${depth};` : '';
+  const depthAttr = depth !== undefined ? `, ${depth}` : '';
   const alcoves =
     offset === null
       ? ''
       : WALLS.map(
           (wall) =>
-            `alcove a_${wall} { kind = ${kind}; wall = ${wall}; at = ${at}; width = 2; height = 2; y_offset = ${offset}b;${depthAttr} }`,
+            `alcove a_${wall} { kind = ${kind}; wall = ${wall}; at = ${at}; size = (2, 2${depthAttr}); y_offset = ${offset}b; }`,
         ).join('\n');
   const windows = WALLS.filter((wall) => wall !== 'south')
     .map(
       (wall) =>
-        `facade r.${wall} { window { at = center; width = 1b; height = 2b; y_offset = 1b; glass = glass; } }`,
+        `facade r.${wall} { window { at = center; size = (1b, 2b); y_offset = 1b; glass = glass; } }`,
     )
     .join('\n');
   const source = `ashfox 1 structure alcoves {
@@ -61,13 +61,13 @@ const compile = (offset: number | null, options: CompileOptions = {}): Structure
       door = oak_door(facing = south, half = lower, hinge = left, open = false);
     }
     ${WALLS.map((wall) => backing(wall, backingMode)).join('\n')}
-    floor f { y = 1b; height = 7b;
+    floor f { at = 1b; height = 7b;
       room r { from = (2b, 2b); size = (11b, 11b); kind = living;
         floor = oak; wall = oak; ceiling = oak;
         interior { dna { arch = rustic; } ${alcoves} }
       }
       ${windows}
-      facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
+      facade r.south { door { at = center; size = (1b, 2b); block = door; } }
     }
   }`;
   const file = 'alcoves.ashfox';

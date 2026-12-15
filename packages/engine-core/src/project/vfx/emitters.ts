@@ -80,8 +80,8 @@ const readBeamPrim = (
   file: string,
   env?: VfxParamEnv,
 ): VfxPrimitiveSpec => {
-  const start: Vec3 = props.has('start') ? asVec3(props.get('start')!, file, env) : [0, 32, 0];
-  const end: Vec3 = props.has('end') ? asVec3(props.get('end')!, file, env) : [0, 0, 0];
+  const start: Vec3 = props.has('from') ? asVec3(props.get('from')!, file, env) : [0, 32, 0];
+  const end: Vec3 = props.has('to') ? asVec3(props.get('to')!, file, env) : [0, 0, 0];
   const width = props.has('width') ? asNumber(props.get('width')!, file, env) : 3;
   const style = props.has('style')
     ? asChoice(props.get('style')!, ['column', 'lightning'] as const, file, env)
@@ -240,7 +240,10 @@ const readEmitterShape = (
   expr: AshfoxExpr | undefined,
   file: string,
   env?: VfxParamEnv,
-): { readonly shape: VfxEmitterShape; readonly params?: VfxEmitterShapeParams } => {
+): {
+  readonly shape: VfxEmitterShape;
+  readonly params?: VfxEmitterShapeParams;
+} => {
   if (!expr) return { shape: 'cone' };
   if (expr.kind === 'path') {
     const shape = asChoice(expr, EMITTER_SHAPES, file, env);
@@ -291,7 +294,7 @@ const readVortex = (block: AshfoxNamedBlock | undefined, file: string, env?: Vfx
   const v = readVfxBlock(block.block, file, ['vortex']).props;
   return {
     axis: (v.has('axis') ? asVec3(v.get('axis')!, file, env) : [0, 1, 0]) as Vec3,
-    center: (v.has('center') ? asVec3(v.get('center')!, file, env) : [0, 4, 0]) as Vec3,
+    center: (v.has('at') ? asVec3(v.get('at')!, file, env) : [0, 4, 0]) as Vec3,
     strength: v.has('strength') ? asNumber(v.get('strength')!, file, env) : 6,
     ...(v.has('radial_pull') ? { radialPull: asNumber(v.get('radial_pull')!, file, env) } : {}),
   };
@@ -301,7 +304,7 @@ const readGround = (block: AshfoxNamedBlock | undefined, file: string, env?: Vfx
   if (!block) return undefined;
   const g = readVfxBlock(block.block, file, ['ground']).props;
   return {
-    y: g.has('y') ? asNumber(g.get('y')!, file, env) : 0,
+    y: g.has('at') ? asNumber(g.get('at')!, file, env) : 0,
     bounce: g.has('bounce') ? asNumber(g.get('bounce')!, file, env) : 0.45,
     friction: g.has('friction') ? asNumber(g.get('friction')!, file, env) : 0.7,
   };
@@ -361,7 +364,9 @@ export const readVfxEmitter = (
   const { props, blocks } = readVfxBlock(stmt.block, file, ['emitter'], ['ground', 'vortex']);
   const ground = blocks.get('ground');
   const vortex = blocks.get('vortex');
-  const [startTime, endTime] = props.has('at') ? asRange(props.get('at')!, file, env) : [0, 0.5];
+  const [startTime, endTime] = props.has('time')
+    ? asRange(props.get('time')!, file, env)
+    : [0, 0.5];
   const { shape, params } = readEmitterShape(props.get('shape'), file, env);
   const [speedMin, speedMax] = props.has('speed')
     ? asRange(props.get('speed')!, file, env)

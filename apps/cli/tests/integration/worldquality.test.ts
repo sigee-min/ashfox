@@ -25,11 +25,10 @@ const transparentViews = ['clear_normal', 'clear_dim'] as const;
 const preview = (name: string, options: string) => `
   preview ${name} {
     camera = perspective;
-    position = (32, 18, 44);
+    at = (32, 18, 44);
     target = (0, 6, 0);
     camera { fov = 52; }
-    width = 99;
-    height = 67;
+    size = (99, 67);
     stage = golden_hour;
     weather = rain;
     wetness = 0.4;
@@ -279,7 +278,9 @@ async function run(): Promise<void> {
   checkDeclarations();
   await waitForMeshoptEncoder();
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'ashfox-quality-'));
-  const globals = globalThis as typeof globalThis & { ASHFOX_OBSERVER_BUNDLE?: string };
+  const globals = globalThis as typeof globalThis & {
+    ASHFOX_OBSERVER_BUNDLE?: string;
+  };
   const previous = globals.ASHFOX_OBSERVER_BUNDLE;
   const browser = new ChromeRenderer();
   try {

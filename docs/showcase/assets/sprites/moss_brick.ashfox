@@ -10,43 +10,43 @@ sprite moss_brick {
 
   fill grout { material = tint_b; pattern voronoi { cells = 8; jitter = 0.2; edge_width = 1px; seed = 54; edge_material = tint_a; } }
   rect block_0_0 {
-    x = 1px; y = 1px; width = 30px; height = 14px; radius = 2px;
+    at = (1px, 1px); size = (30px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_0 {
-    x = 33px; y = 1px; width = 30px; height = 14px; radius = 2px;
+    at = (33px, 1px); size = (30px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_1_1 {
-    x = 1px; y = 17px; width = 14px; height = 14px; radius = 2px;
+    at = (1px, 17px); size = (14px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_17_1 {
-    x = 17px; y = 17px; width = 14px; height = 14px; radius = 2px;
+    at = (17px, 17px); size = (14px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_1 {
-    x = 33px; y = 17px; width = 30px; height = 14px; radius = 2px;
+    at = (33px, 17px); size = (30px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_0_2 {
-    x = 1px; y = 33px; width = 30px; height = 14px; radius = 2px;
+    at = (1px, 33px); size = (30px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_2 {
-    x = 33px; y = 33px; width = 30px; height = 14px; radius = 2px;
+    at = (33px, 33px); size = (30px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_1_3 {
-    x = 1px; y = 49px; width = 14px; height = 14px; radius = 2px;
+    at = (1px, 49px); size = (14px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect half_17_3 {
-    x = 17px; y = 49px; width = 14px; height = 14px; radius = 2px;
+    at = (17px, 49px); size = (14px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   rect block_1_3 {
-    x = 33px; y = 49px; width = 30px; height = 14px; radius = 2px;
+    at = (33px, 49px); size = (30px, 14px); radius = 2px;
     material = tint_a; shade { form = round; light = top_left; contrast = 2; specular = 1; }
   }
   pattern vein {

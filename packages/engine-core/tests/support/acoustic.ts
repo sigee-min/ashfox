@@ -16,7 +16,7 @@ structure ${id} {
  pane = glass_pane;
  }
  floor ground {
- y = 0b; height = 5b;
+ at = 0b; height = 5b;
  room reception {
  from = (1b,1b); size = (7b,8b); kind = common;
  plinth = stone; wall = ${wall}; floor = timber; ceiling = timber; frame = stone;
@@ -26,13 +26,13 @@ structure ${id} {
  plinth = stone; wall = timber; floor = timber; ceiling = timber; frame = stone;
  }
  facade reception.south {
- door { at = center; width = 1b; height = 2b; block = entry; hinge = left; frame = stone; lintel = timber; }
+ door { at = center; size = (1b, 2b); block = entry; hinge = left; frame = stone; lintel = timber; }
  }
  facade reception.east {
- door { at = center; width = 1b; height = 2b; block = entry; hinge = left; frame = stone; lintel = timber; }
+ door { at = center; size = (1b, 2b); block = entry; hinge = left; frame = stone; lintel = timber; }
  }
  facade closet.east {
- window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = pane; sill = stone; lintel = timber; }
+ window { at = center; size = (2b, 2b); y_offset = 1b; glass = pane; sill = stone; lintel = timber; }
  }
  }
 }`;

@@ -10,7 +10,7 @@ sprite short_grass {
   import "std/sprite/tile/flora" as flora;
   profile = item;
   canvas = (64px, 64px);
-  ellipse leaf { cx = 31px; cy = 35px; rx = 14px; ry = 22px; material = flora.biome_leaf; shade { form = round; light = top_left; contrast = 2; } }
+  ellipse leaf { at = (31px, 35px); rx = 14px; ry = 22px; material = flora.biome_leaf; shade { form = round; light = top_left; contrast = 2; } }
   outline rim { mode = sel_out; strength = 1; inner_rim = true; }
 }`;
 export const other = {

@@ -154,21 +154,21 @@ model main {
 };
 
 const hollowCab = `
-  cube floor_pan { origin = (-9u, 8u, -11.5u); size = (18u, 1u, 15u); surface = skin.floor; }
-  cube firewall { origin = (-9u, 9u, -11.5u); size = (18u, 4u, 2u); surface = skin.firewall; }
-  cube a_pillar_l { origin = (-10u, 8u, -11.5u); size = (1u, 11u, 2u); mirror_x = a_pillar_r; surface = skin.a_pillar; }
-  cube b_pillar_l { origin = (-10u, 8u, 0.5u); size = (1u, 11u, 3u); mirror_x = b_pillar_r; surface = skin.b_pillar; }
-  cube rear_wall { origin = (-9u, 9u, 1.5u); size = (18u, 10u, 2u); surface = skin.rear_wall; }
-  cube roof { origin = (-10u, 19u, -11.5u); size = (20u, 1u, 15u); surface = skin.roof; }
+  cube floor_pan { at = (-9u, 8u, -11.5u); size = (18u, 1u, 15u); surface = skin.floor; }
+  cube firewall { at = (-9u, 9u, -11.5u); size = (18u, 4u, 2u); surface = skin.firewall; }
+  cube a_pillar_l { at = (-10u, 8u, -11.5u); size = (1u, 11u, 2u); mirror_x = a_pillar_r; surface = skin.a_pillar; }
+  cube b_pillar_l { at = (-10u, 8u, 0.5u); size = (1u, 11u, 3u); mirror_x = b_pillar_r; surface = skin.b_pillar; }
+  cube rear_wall { at = (-9u, 9u, 1.5u); size = (18u, 10u, 2u); surface = skin.rear_wall; }
+  cube roof { at = (-10u, 19u, -11.5u); size = (20u, 1u, 15u); surface = skin.roof; }
 `;
 
 const testVehicleCabinSuggestedFixes = (): void => {
   const solidCab = compileModel(
     makeVehicleCase({
       solidOnly: true,
-      cabGeometry: `cube solid_cab { origin = (-10u, 8u, -11.5u); size = (20u, 11u, 15u); surface = skin.body; }`,
-      doorGeometryL: `cube panel_l { origin = (-11u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
-      doorGeometryR: `cube panel_r { origin = (10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+      cabGeometry: `cube solid_cab { at = (-10u, 8u, -11.5u); size = (20u, 11u, 15u); surface = skin.body; }`,
+      doorGeometryL: `cube panel_l { at = (-11u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+      doorGeometryR: `cube panel_r { at = (10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
     }),
   );
   const seatGate: AuditFinding = solidCab.hardGates.find((g) => g.id === 'seat_cavity_clearance')!;
@@ -184,8 +184,8 @@ const testVehicleCabinSuggestedFixes = (): void => {
       doorPivotL: '(-12u, 2u, -6u)',
       doorPivotR: '(12u, 2u, -6u)',
       cabGeometry: hollowCab,
-      doorGeometryL: `cube panel_l { origin = (-10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
-      doorGeometryR: `cube panel_r { origin = (9u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+      doorGeometryL: `cube panel_l { at = (-10u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
+      doorGeometryR: `cube panel_r { at = (9u, 8u, -9.5u); size = (1u, 11u, 10u); surface = skin.door; }`,
     }),
   );
   const doorGate = floatingDoor.hardGates.find((g) => g.id === 'door_hinge_flush')!;
@@ -227,10 +227,10 @@ model main {
     bind bone head to skeleton.head;
     geometry {
       bone root {
-        cube base { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
+        cube base { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; }
         bone head {
-          cube skull { origin = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; }
-          expression_slot face { origin = (3u, 10u, -5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }
+          cube skull { at = (-4u, 8u, -5u); size = (8u, 8u, 8u); surface = skin.body; }
+          expression_slot face { at = (3u, 10u, -5u); size = (6u, 4u); u_axis = (-1u,0u,0u); v_axis = (0u,1u,0u); neutral = skin.eye; }
         }
       }
     }
@@ -246,7 +246,7 @@ model main {
   assert.equal(overhangGate.passed, false);
   const fix = assertSuggestedFixShape(overhangGate.suggestedFix);
   assert.equal(fix.target, 'b/root/head/face/neutral');
-  assert.equal(fix.field, 'origin');
+  assert.equal(fix.field, 'at');
   assert.deepEqual(fix.delta, [0, 0, 2.52]);
   const corrected = compileModel(exprSource);
   assert.equal(
@@ -396,10 +396,10 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube decoy_slab { origin = (-6u, 4u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
-        cube main_box { origin = (-4u, 3u, -4u); size = (8u, 8u, 8u); surface = skin.b1; }
-        cube inner_buried { origin = (-1u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
-        cube floating_bit { origin = (8u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b3; }
+        cube decoy_slab { at = (-6u, 4u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
+        cube main_box { at = (-4u, 3u, -4u); size = (8u, 8u, 8u); surface = skin.b1; }
+        cube inner_buried { at = (-1u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b2; }
+        cube floating_bit { at = (8u, 5u, -1u); size = (2u, 2u, 2u); surface = skin.b3; }
       }
     }
   }
@@ -413,11 +413,11 @@ model main {
   assert.equal(groundGate.passed, false);
   const groundFix = assertSuggestedFixShape(groundGate.suggestedFix);
   assert.equal(groundFix.target, 'geometry');
-  assert.equal(groundFix.field, 'origin');
+  assert.equal(groundFix.field, 'at');
   assert.deepEqual(groundFix.delta, [0, -3, 0]);
   const groundedSrc = ungroundedSrc.replace(
-    /origin = \(([^,]+), ([^u]+)u,/g,
-    (_, x: string, y: string) => `origin = (${x}, ${Number(y) + groundFix.delta![1]}u,`,
+    /\bat = \(([^,]+), ([^u]+)u,/g,
+    (_, x: string, y: string) => `at = (${x}, ${Number(y) + groundFix.delta![1]}u,`,
   );
   assert.equal(
     compileModel(groundedSrc).hardGates.find((g) => g.id === 'ground_contact')?.passed,
@@ -439,7 +439,7 @@ model main {
     joint hand_r { parent = root; role=end_limb;limb=arm;side=right; channels = rotation; }
     socket weapon_mount: PalmPort {
       joint = hand_r; capacity = one;
-      frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); }
+      frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); }
     }
   }
   skeleton HSkel : HRig {
@@ -465,13 +465,13 @@ model main {
     requires surface skin: Skin;
     bind bone root to skeleton.root;
     bind bone hand_r to skeleton.hand_r;
-    geometry { bone root { bone hand_r { cube palm { origin = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = skin.p; } } } }
+    geometry { bone root { bone hand_r { cube palm { at = (-1u, 7u, -1u); size = (2u, 2u, 2u); surface = skin.p; } } } }
   }
   component Sword {
     requires socket grip: PalmPort;
     requires surface skin: Skin;
-    bind socket grip to bone root { frame { origin = (0u, 0u, 0u); x = (1,0,0); y = (0,1,0); z = (0,0,1); } }
-    geometry { bone root { cube hilt { origin = (-0.5u, 4u, -0.5u); size = (1u, 6u, 1u); surface = skin.h; } } }
+    bind socket grip to bone root { frame { at = (0u, 0u, 0u); x_axis = (1,0,0); y_axis = (0,1,0); z_axis = (0,0,1); } }
+    geometry { bone root { cube hilt { at = (-0.5u, 4u, -0.5u); size = (1u, 6u, 1u); surface = skin.h; } } }
   }
   settings { density = 16; forward = north; profile = prop; }
   skeleton = HSkel;
@@ -483,7 +483,7 @@ model main {
   const gripGate = gripBad.hardGates.find((g) => g.id === 'handheld_grip_alignment')!;
   assert.equal(gripGate.passed, false);
   const gripFix = assertSuggestedFixShape(gripGate.suggestedFix);
-  assert.equal(gripFix.field, 'origin');
+  assert.equal(gripFix.field, 'at');
   assert.match(gripFix.target, /hilt$/);
   assert.deepEqual(gripFix.delta, [0, -4, 0]);
   const gripFixed = compileModel(

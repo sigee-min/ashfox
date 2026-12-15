@@ -118,6 +118,16 @@ export const asColor = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): stri
   return resolved.value;
 };
 
+export const asSize = (
+  expr: AshfoxExpr,
+  file: string,
+  env?: VfxParamEnv,
+): readonly [number, number] => {
+  const v = resolveExprRef(expr, env);
+  if (v.kind !== 'tuple' || v.elements.length !== 2)
+    return failVfx(file, v.span, '(width, height)', v.kind);
+  return [asNumber(v.elements[0]!, file, env), asNumber(v.elements[1]!, file, env)];
+};
 export const asVec3 = (expr: AshfoxExpr, file: string, env?: VfxParamEnv): Vec3 => {
   const resolved = resolveExprRef(expr, env);
   return readVec3(

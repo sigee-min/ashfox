@@ -43,7 +43,7 @@ const soundEntry = `ashfox 1
 sound bell {
   import "../module/tones.ashfox" as t { hz = 720hz; };
   outputs = [wav];
-  preview default { width = 320; height = 160; variant = main; }
+  preview default { size = (320, 160); variant = main; }
   profile = ui;
   duration = 0.5s;
   sample_rate = 48000hz;
@@ -168,7 +168,7 @@ assert.equal(
 // Sprite declarations + unused declaration hygiene.
 const spriteMod = `ashfox 1
 module sprite_parts {
-  export resource square : mask { width = 64px; height = 64px; rect r { x = 4px; y = 4px; width = 56px; height = 56px; radius = 6px; } }
+  export resource square : mask { size = (64px, 64px); rect r { at = (4px, 4px); size = (56px, 56px); radius = 6px; } }
   export resource gold : material { ramp { mode = explicit; colors = [#6c4a12, #c99728, #ffe16e]; } }
 }`;
 const spriteWithPreview = `ashfox 1
@@ -207,7 +207,7 @@ sprite badge {
   export resource c : material { ramp { mode = explicit; colors = [#444444, #999999, #eeeeee]; } }
   profile = item;
   canvas = (128px, 128px);
-  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
+  circle dot { at = (64px, 64px); radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
 const deadSpriteImportRes = compileDirectoryWorkspace(
   ws(
@@ -276,11 +276,11 @@ model totem {
   preview spin { kind = gif; mode = turntable; fps = 8; duration = 1; }
   export resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   export skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   export resource C : surface_contract { chart body { layout = box; coverage = opaque; } material = opaque; }
   export surface tex: C {
@@ -291,7 +291,7 @@ model totem {
     requires rig s: R;
     requires surface k: C;
     bind bone root to s.root;
-    geometry { bone root { cube body { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = k.body; } } }
+    geometry { bone root { cube body { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = k.body; } } }
   }
   settings { density = 16; forward = north; profile = prop; } skeleton = S; use b : B { s = R; k = tex; }
 }`;
@@ -330,7 +330,7 @@ const gifFailures = [
   {
     name: 'bell',
     path: 'sounds/bell.ashfox',
-    source: soundEntry.replace('width = 320;', 'width = 320; kind = gif;'),
+    source: soundEntry.replace('size = (320, 160);', 'size = (320, 160); kind = gif;'),
     module: { subpath: './tones', path: 'module/tones.ashfox', source: soundMod },
     field: 'kind = gif',
     message: /sound preview does not support kind = "gif"/,
@@ -408,7 +408,7 @@ sprite dim_sp {
   import "../module/dim_mod.ashfox" as m;
   export resource c : material { ramp { mode = auto; base = m.Derived.tone; preset = warm; } }
   profile = item; canvas = (128px, 128px);
-  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
+  circle dot { at = (64px, 64px); radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }
 }`;
 const dimStructSrc = `ashfox 1
 structure dim_st {
@@ -423,8 +423,8 @@ vfx dim_fx {
   import "../module/dim_mod.ashfox" as m;
   duration = 0.6s; fps = 30; loop = once;
   palette P { core = m.Derived.tone; mid = #ff8800; edge = #882200; smoke = #222222; }
-  element arc : slash_arc { at = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
-  element w : ring { at = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = m.T.pct_copy -> m.T.pct_double; alpha = 0.3 -> m.T.z_mix -> 0.0; }
+  element arc : slash_arc { time = 0.05s..0.45s; blend = additive; radius = 6u..14u; arc = -80deg..80deg; pitch = 10deg; texture slash_streak { posterize = 4; bristles = 50%; seed = 9; } dissolve directional_wipe { frames = 8; edge_glow = core; } scale = 0.7 -> 1.1; alpha = 0.4 -> 1.0 -> 0.0; }
+  element w : ring { time = 0.08s..0.52s; blend = additive; radius = 2u..12u; segments = 24; bevel = 0.4; texture magic_circle { runes = 12; rings = 3; seed = 9; } scale = m.T.pct_copy -> m.T.pct_double; alpha = 0.3 -> m.T.z_mix -> 0.0; }
 }`;
 const dimRes = compileDirectoryWorkspace(
   ws(
@@ -462,7 +462,7 @@ for (const [entry, filePath, src] of [
   [
     { name: 'bad_sp', path: 'sprites/bad_sp.ashfox' },
     'assets/sprites/bad_sp.ashfox',
-    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export resource c : material { ramp { mode = auto; base = t.T.color; preset = warm; } }\n  profile = item; canvas = (128px, 128px);\n  circle dot { cx = 64px; cy = 64px; radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
+    `ashfox 1\nsprite bad_sp {\n  import "../module/bad_design.ashfox" as t;\n  export resource c : material { ramp { mode = auto; base = t.T.color; preset = warm; } }\n  profile = item; canvas = (128px, 128px);\n  circle dot { at = (64px, 64px); radius = 24px; material = c; shade { form = round; light = top_left; contrast = 2; } }\n}`,
   ],
   [
     { name: 'bad_st', path: 'structures/bad_st.ashfox' },
@@ -472,7 +472,7 @@ for (const [entry, filePath, src] of [
   [
     { name: 'bad_fx', path: 'vfx/bad_fx.ashfox' },
     'assets/vfx/bad_fx.ashfox',
-    `ashfox 1\nvfx bad_fx {\n  import "../module/bad_design.ashfox" as t;\n  duration = 0.5s; fps = 30; loop = once;\n  palette P { core = t.T.color; mid = #ff8800; edge = #882200; smoke = #222222; }\n  element e : ring { at = 0.05s..0.4s; blend = additive; radius = 2u..10u; segments = 16; }\n}`,
+    `ashfox 1\nvfx bad_fx {\n  import "../module/bad_design.ashfox" as t;\n  duration = 0.5s; fps = 30; loop = once;\n  palette P { core = t.T.color; mid = #ff8800; edge = #882200; smoke = #222222; }\n  element e : ring { time = 0.05s..0.4s; blend = additive; radius = 2u..10u; segments = 16; }\n}`,
   ],
   [
     { name: 'bad_sd', path: 'sounds/bad_sd.ashfox' },

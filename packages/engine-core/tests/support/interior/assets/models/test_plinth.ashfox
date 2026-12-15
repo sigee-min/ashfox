@@ -17,7 +17,7 @@ model test_plinth {
     bind bone root to mount.root;
     geometry {
       bone root {
-        cube slab { origin = (-6u, 0u, -6u); size = (12u, 4u, 12u); surface = stone.slab; }
+        cube slab { at = (-6u, 0u, -6u); size = (12u, 4u, 12u); surface = stone.slab; }
       }
     }
   }

@@ -17,6 +17,7 @@ import type {
 } from './contract';
 import {
   asInt,
+  asIntVec2,
   asNum,
   asOptStr,
   asStr,
@@ -38,8 +39,7 @@ const fields = {
       'repeat',
       'margin',
       'symmetric',
-      'width',
-      'height',
+      'size',
       'y_offset',
       ...OPENING_MATERIALS,
       'recess',
@@ -140,9 +140,9 @@ const parseOpening = (
   const kind = stmt.blockKind as FacadeOpeningSpec['kind'];
   const { attrs, blocks } = splitBlockParts(stmt.block, file, fields.opening);
   const porch = readSinglePorch(blocks, file);
-  const [defW, defH] = defaultOpeningSize(kind);
-  const width = attrs.width ? asInt(file, stmt.span, attrs.width, 'width') : defW;
-  const height = attrs.height ? asInt(file, stmt.span, attrs.height, 'height') : defH;
+  const [width, height] = attrs.size
+    ? asIntVec2(file, stmt.span, attrs.size, 'size')
+    : defaultOpeningSize(kind);
   validateOpeningSize(kind, width, height, file, stmt.span);
   const hingeRaw = asOptStr(file, stmt.span, attrs.hinge, 'hinge');
   const hinge =

@@ -37,7 +37,7 @@ model ${name} {
   motions = [m.${motion.split('.')[1]}];
   resource S : surface_contract { chart portrait { layout = box; coverage = opaque; } chart b { layout = box; coverage = opaque; } material = opaque; }
   surface skin: S { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { ${eyePalette} void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b { layout = box; fill = tone; } ${smallFace} ${smallHead} } }
-  component C { requires rig s: r.${rig.split('.')[1]}Rig; requires surface u: S; bind bone ${root} to s.${root}; bind bone head to s.head; geometry { bone head { cube skull { origin = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = u.portrait; } } bone ${root} { cube c { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }
+  component C { requires rig s: r.${rig.split('.')[1]}Rig; requires surface u: S; bind bone ${root} to s.${root}; bind bone head to s.head; geometry { bone head { cube skull { at = (-1u, 23u, -1u); size = (2u, 2u, 2u); surface = u.portrait; } } bone ${root} { cube c { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = u.b; } } } }
   use main : C { s = r.${rig.split('.')[1]}Rig; u = skin; }
 }`;
 
@@ -80,7 +80,10 @@ const openModel = (name: string, source: string) => {
   return opened.project;
 };
 
-type McEnvelope = { readonly vector?: readonly number[]; readonly post?: readonly number[] };
+type McEnvelope = {
+  readonly vector?: readonly number[];
+  readonly post?: readonly number[];
+};
 type McKey = readonly number[] | McEnvelope;
 const axisValues = (channel: unknown, axis: number): readonly number[] => {
   assert.ok(channel && typeof channel === 'object' && !Array.isArray(channel));
@@ -143,7 +146,7 @@ model ${name} {
   motions = [hover];
   resource Srf : surface_contract { chart b { layout = box; coverage = opaque; } material = opaque; }
   surface skin: Srf { material = opaque; texture atlas { density = 2; background = void; background_alpha = 255; palette { void = #282c34; tone = (#3c4252, #6f7991, #abb6cf); } chart b { layout = box; fill = tone; } } }
-  component C { requires rig s: R; requires surface u: Srf; bind bone root to s.root; bind bone rotor_1 to s.rotor_1; bind bone rotor_2 to s.rotor_2; geometry { bone root { cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone rotor_1 { cube b1 { origin = (3u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone rotor_2 { cube b2 { origin = (-5u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
+  component C { requires rig s: R; requires surface u: Srf; bind bone root to s.root; bind bone rotor_1 to s.rotor_1; bind bone rotor_2 to s.rotor_2; geometry { bone root { cube hub { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = u.b; } bone rotor_1 { cube b1 { at = (3u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } bone rotor_2 { cube b2 { at = (-5u, 3u, -1u); size = (2u, 2u, 2u); surface = u.b; } } } } }
   use main : C { s = R; u = skin; }
 }`;
 

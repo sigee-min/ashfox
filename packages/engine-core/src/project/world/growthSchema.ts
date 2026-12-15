@@ -31,7 +31,7 @@ export const growthSchemas = {
       texture: field({ kind: 'asset' }, 'Sprite reference.'),
       upper: optional(tag, 'Second sprite above the first.'),
       height: optional({ kind: 'vec2', unit: 'metre' }, 'Height range.'),
-      width: optional({ kind: 'number', unit: 'metre', min: 0.001 }, 'Card width.'),
+      card_width: optional({ kind: 'number', unit: 'metre', min: 0.001 }, 'Card width.'),
       blades: optional(
         { kind: 'number', unit: 'none', integer: true, min: 1, max: 16 },
         'Upright card count.',

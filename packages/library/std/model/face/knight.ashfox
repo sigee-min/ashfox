@@ -18,29 +18,29 @@ hurt_red=#e04f46;
 }
 stamp visor_neutral{
 size=(10px,3px);
-rect slit{x=0px;y=0px;width=10px;height=1px;mirror=y;fill=slit;}
+rect slit{at=(0px, 0px);size=(10px, 1px);mirror=y;fill=slit;}
 dot slit_2{at=(0px,1px);mirror=x;fill=slit;}
-rect glow{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=glow;}
-rect slit_3{x=3px;y=1px;width=4px;height=1px;fill=slit;}
+rect glow{at=(1px, 1px);size=(2px, 1px);mirror=x;fill=glow;}
+rect slit_3{at=(3px, 1px);size=(4px, 1px);fill=slit;}
 }
 stamp visor_blink{
 size=(10px,3px);
-rect slit{x=0px;y=0px;width=10px;height=3px;fill=slit;}
+rect slit{at=(0px, 0px);size=(10px, 3px);fill=slit;}
 }
 stamp visor_fierce{
 size=(10px,3px);
-rect slit{x=0px;y=0px;width=10px;height=1px;fill=slit;}
-rect slit_2{x=0px;y=1px;width=1px;height=2px;mirror=x;fill=slit;}
-rect fierce{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=fierce;}
-rect slit_3{x=3px;y=1px;width=4px;height=2px;fill=slit;}
-rect glow{x=1px;y=2px;width=2px;height=1px;mirror=x;fill=glow;}
+rect slit{at=(0px, 0px);size=(10px, 1px);fill=slit;}
+rect slit_2{at=(0px, 1px);size=(1px, 2px);mirror=x;fill=slit;}
+rect fierce{at=(1px, 1px);size=(2px, 1px);mirror=x;fill=fierce;}
+rect slit_3{at=(3px, 1px);size=(4px, 2px);fill=slit;}
+rect glow{at=(1px, 2px);size=(2px, 1px);mirror=x;fill=glow;}
 }
 stamp visor_hurt{
 size=(10px,3px);
-rect slit{x=0px;y=0px;width=10px;height=1px;mirror=y;fill=slit;}
+rect slit{at=(0px, 0px);size=(10px, 1px);mirror=y;fill=slit;}
 dot slit_2{at=(0px,1px);mirror=x;fill=slit;}
-rect hurt_red{x=1px;y=1px;width=2px;height=1px;mirror=x;fill=hurt_red;}
-rect slit_3{x=3px;y=1px;width=4px;height=1px;fill=slit;}
+rect hurt_red{at=(1px, 1px);size=(2px, 1px);mirror=x;fill=hurt_red;}
+rect slit_3{at=(3px, 1px);size=(4px, 1px);fill=slit;}
 }
 chart neutral:expression { layout = flat;
 stamp visor_neutral{at=(1px,2px);protect=true;}

@@ -11,10 +11,9 @@ const HEIGHT = 60;
 const perspective = (name: string, options: string): string => `
   preview ${name} {
     camera = perspective;
-    position = (40, 32, 64);
+    at = (40, 32, 64);
     target = (0, 18, 0);
-    width = ${WIDTH};
-    height = ${HEIGHT};
+    size = (${WIDTH}, ${HEIGHT});
     ${options}
   }`;
 
@@ -36,8 +35,7 @@ world weather_probe {
   ${perspective('snow_transparent', `${TRANSPARENT_DRY} weather = snowstorm;`)}
   preview top_rain {
     camera = top;
-    width = 160;
-    height = 100;
+    size = (160, 100);
     weather = rain;
   }
   region valley {

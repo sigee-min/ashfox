@@ -300,7 +300,7 @@ export const transformFor = (
   path: string,
   ownerSpan: SourceSpan,
   allowPivot: boolean,
-  positionFallback: Vec3 = zero(),
+  positionKey: 'at' | 'offset' = 'offset',
 ): Transform | null => {
   const readOptional = (
     name: string,
@@ -314,8 +314,8 @@ export const transformFor = (
       ? null
       : exactToVector3(exact, NUMBER_BOUNDARY, context, path, entry.span);
   };
-  const position = readOptional('position', 'vec3<unit>', positionFallback);
-  const rotation = readOptional('rotation', 'vec3<degree>', zero());
+  const position = readOptional(positionKey, 'vec3<unit>', zero());
+  const rotation = readOptional('rotate', 'vec3<degree>', zero());
   const pivot = allowPivot ? readOptional('pivot', 'vec3<unit>', zero()) : zero();
   if (position === null || rotation === null || pivot === null) return null;
   return { position, rotation, scale: vector3([1, 1, 1]), pivot };

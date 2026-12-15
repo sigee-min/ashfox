@@ -15,11 +15,11 @@ model lantern {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube base { origin = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.brass1; }
-        cube light { origin = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = glow.core; }
-        cube hood { origin = (-3u, 8u, -3u); size = (6u, 2u, 6u); surface = skin.basalt1; }
-        cube west { origin = (-3u, 2u, -1u); size = (1u, 6u, 2u); surface = skin.brass2; }
-        cube east { origin = (2u, 2u, -1u); size = (1u, 6u, 2u); surface = skin.brass2; }
+        cube base { at = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.brass1; }
+        cube light { at = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = glow.core; }
+        cube hood { at = (-3u, 8u, -3u); size = (6u, 2u, 6u); surface = skin.basalt1; }
+        cube west { at = (-3u, 2u, -1u); size = (1u, 6u, 2u); surface = skin.brass2; }
+        cube east { at = (2u, 2u, -1u); size = (1u, 6u, 2u); surface = skin.brass2; }
       }
     }
   }

@@ -48,7 +48,7 @@ const buildScaleSpriteSource = (withClipChains: boolean): string => {
     const clipParent = `layer_${Math.floor(i / 4) * 4}`;
     lines.push(`  ellipse layer_${i} {`);
     lines.push(
-      `    cx = ${cx}px; cy = ${cy}px; rx = ${isClipped ? 6 : 9}px; ry = ${isClipped ? 6 : 9}px;`,
+      `    at = (${cx}px, ${cy}px); rx = ${isClipped ? 6 : 9}px; ry = ${isClipped ? 6 : 9}px;`,
     );
     lines.push(`    material = ${mat};`);
     lines.push('    shade { form = round; model = metal; light = top_left; contrast = 2; }');
@@ -438,7 +438,7 @@ sprite mixed {
     }
   }
   ellipse boss {
-    cx = 20px; cy = 20px; rx = 10px; ry = 10px;
+    at = (20px, 20px); rx = 10px; ry = 10px;
     material = gold;
     shade { form = round; model = metal; light = top_left; contrast = 2; }
   }
@@ -449,10 +449,10 @@ sprite mixed {
     alpha = 0.5;
   }
   erase notch {
-    ellipse { cx = 48px; cy = 48px; rx = 6px; ry = 6px; }
+    ellipse { at = (48px, 48px); rx = 6px; ry = 6px; }
   }
   ellipse rivet {
-    cx = 48px; cy = 16px; rx = 5px; ry = 5px;
+    at = (48px, 16px); rx = 5px; ry = 5px;
     material = gold;
     shade { form = round; model = gold; light = top_left; contrast = 2; }
   }

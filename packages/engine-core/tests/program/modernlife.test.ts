@@ -145,11 +145,10 @@ const testWorldPreviewStageValidation = (): void => {
       properties: {
         camera: 'perspective',
         stage: 'night',
-        position: [-1.5, 26.8, 42],
+        at: [-1.5, 26.8, 42],
         target: [0, 31.5, -12],
 
-        width: 960,
-        height: 600,
+        size: [960, 600],
       },
     },
     new Set(),
@@ -173,21 +172,21 @@ const testWorldPreviewStageValidation = (): void => {
     () =>
       validateSinglePreview(
         'world',
-        { name: 'half_cam', properties: { position: [0, 10, 0] } },
+        { name: 'half_cam', properties: { at: [0, 10, 0] } },
         new Set(),
         'transit.ashfox',
       ),
-    /position and target must be specified together/,
+    /at and target must be specified together/,
   );
   assert.throws(
     () =>
       validateSinglePreview(
         'model',
-        { name: 'bad_pos', properties: { position: [0, 10, 0] } },
+        { name: 'bad_pos', properties: { at: [0, 10, 0] } },
         new Set(),
         'hero.ashfox',
       ),
-    /position requires world asset/,
+    /at requires world asset/,
   );
 };
 

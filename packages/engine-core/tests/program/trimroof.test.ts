@@ -110,7 +110,7 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
     door = ${door};
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room bay {
       from = (1b, 1b); size = (9b, 9b); kind = lab;
       plinth = wall; floor = floor; wall = wall; ceiling = wall;
@@ -120,8 +120,8 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
         ${extraArch}
       }
     }
-    facade bay.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade bay.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade bay.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade bay.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
   }
 }`;
 
@@ -289,14 +289,14 @@ structure ${id} { import "std/asset/furniture/pendant" as hanging;
     glass = glass_pane;
   }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (2b, 2b); size = (9b, 9b); kind = lab;
       plinth = rib; floor = deck; wall = wall; frame = rib; ceiling = rib;
       interior { dna { arch = ${style === 'armored_bulkhead' ? 'scifi' : 'modern'}; } place room_lamp { asset = hanging; } }
     }
-    facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-    facade hall.east { window { at = center; width = 2b; height = 2b; y_offset = 1b; glass = glass; } }
+    facade hall.south { door { at = center; size = (1b, 2b); block = door; } }
+    facade hall.east { window { at = center; size = (2b, 2b); y_offset = 1b; glass = glass; } }
   }
   roof {
     on = hall;

@@ -38,7 +38,7 @@ structure ${id} {
     cap = spruce_slab(type = bottom);
   }
   floor ground {
-    y = 0b; height = ${height}b;
+    at = 0b; height = ${height}b;
     room parlor {
       from = (1b, 1b); size = (7b, 8b); kind = ${role === 'forge' ? 'forge' : 'common'};
       plinth = stone; wall = stone; floor = timber; ceiling = timber; frame = stone;
@@ -48,11 +48,11 @@ structure ${id} {
       }
     }
     facade parlor.south {
-      door { at = center; width = 1b; height = 2b; block = entry; hinge = left; frame = stone; lintel = timber; }
+      door { at = center; size = (1b, 2b); block = entry; hinge = left; frame = stone; lintel = timber; }
     }
     facade windows {
       on = [parlor.east, parlor.north];
-      window { at = center; width = 3b; height = 2b; y_offset = 1b; glass = pane; sill = cap; lintel = timber; }
+      window { at = center; size = (3b, 2b); y_offset = 1b; glass = pane; sill = cap; lintel = timber; }
     }
   }
   roof {

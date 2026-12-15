@@ -26,15 +26,13 @@ module panel {
   }
 
   export resource corner_bracket : mask {
-    width = 24px;
-    height = 24px;
-    rect arm_h { x = 2px; y = 2px; width = 18px; height = 5px; radius = 1px; }
-    rect arm_v { x = 2px; y = 2px; width = 5px; height = 18px; radius = 1px; }
+    size = (24px, 24px);
+    rect arm_h { at = (2px, 2px); size = (18px, 5px); radius = 1px; }
+    rect arm_v { at = (2px, 2px); size = (5px, 18px); radius = 1px; }
   }
 
   export resource center_plaque : mask {
-    width = 64px;
-    height = 64px;
-    rect plaque { x = 2px; y = 2px; width = 60px; height = 60px; chamfer = 6px; }
+    size = (64px, 64px);
+    rect plaque { at = (2px, 2px); size = (60px, 60px); chamfer = 6px; }
   }
 }

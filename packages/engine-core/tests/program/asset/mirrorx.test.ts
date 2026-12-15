@@ -35,15 +35,15 @@ const mirrorSource = (extraGeometry = ''): string => `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
     joint root {
       parent = none; role = root;
-      frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
+      frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
       channels = rotation; mirror = none;
     }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart body { layout = box; coverage = opaque; }
@@ -70,18 +70,18 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube torso { origin = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
+        cube torso { at = (-2u, 0u, -2u); size = (4u, 4u, 4u); surface = skin.body; }
         cube ear_left {
-          origin = (-4u, 4u, -1u);
+          at = (-4u, 4u, -1u);
           size = (2u, 3u, 1u);
           pivot = (-3u, 4u, 0u);
-          rotation = (5deg, 10deg, -15deg);
+          rotate = (5deg, 10deg, -15deg);
           mirror_x = ear_right;
           surface = skin.ear;
           face east { enabled = false; }
         }
         plane tuft_left {
-          origin = (-4u, 7u, 0u);
+          at = (-4u, 7u, 0u);
           size = (2u, 2u);
           u_axis = (1u, 0u, 0u);
           v_axis = (0u, 1u, 0u);
@@ -161,16 +161,14 @@ if (compiled.ok) {
 // Self mirror_x rejected.
 const selfMirror = compileSingle(
   mirrorSource(
-    'cube bad { origin = (0u, 0u, 0u); size = (1u, 1u, 1u); mirror_x = bad; surface = skin.ear; }',
+    'cube bad { at = (0u, 0u, 0u); size = (1u, 1u, 1u); mirror_x = bad; surface = skin.ear; }',
   ),
 );
 assert.equal(selfMirror.ok, false);
 
 // Duplicate emitted sibling id rejected.
 const duplicateMirror = compileSingle(
-  mirrorSource(
-    'cube ear_right { origin = (2u, 4u, -1u); size = (2u, 3u, 1u); surface = skin.ear; }',
-  ),
+  mirrorSource('cube ear_right { at = (2u, 4u, -1u); size = (2u, 3u, 1u); surface = skin.ear; }'),
 );
 assert.equal(duplicateMirror.ok, false);
 
@@ -183,19 +181,19 @@ const fraction = (power: bigint) => `1u / ${1n << power}`;
 // Agate reaches the largest legal numerator magnitude (2^512 - 1) and must not report.
 const overflowSource = mirrorSource(`
   cube agate {
-    origin = (-${fraction(511n)}, 0u, 0u);
+    at = (-${fraction(511n)}, 0u, 0u);
     size = (2u, 3u, 1u);
     mirror_x = agate_copy;
     surface = skin.ear;
   }
   cube opaline {
-    origin = (${fraction(256n)}, 0u, 0u);
+    at = (${fraction(256n)}, 0u, 0u);
     size = (${fraction(256n)}, 1u, 1u);
     mirror_x = opaline_copy;
     surface = skin.ear;
   }
   plane vellum {
-    origin = (0u, ${fraction(170n)}, 0u);
+    at = (0u, ${fraction(170n)}, 0u);
     size = (${fraction(171n)}, 1u);
     u_axis = (0u, ${fraction(171n)}, 0u);
     v_axis = (0u, 0u, 1u);
@@ -221,7 +219,7 @@ if (!overflow.ok) {
 
 const customMirror = compileSingle(
   mirrorSource(`cube jasper {
-    origin = (-4.5u, 0u, 0u);
+    at = (-4.5u, 0u, 0u);
     size = (2u, 3u, 1u);
     mirror_x = jasper_copy;
     surface = skin.ear;

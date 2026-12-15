@@ -22,7 +22,7 @@ module splinter {
   }
 
   export element impact_flash : ring {
-    at = 0s..(duration * 0.38);
+    time = 0s..(duration * 0.38);
     blend = additive;
     radius = (2u * scale)..(8u * scale);
     segments = 14;
@@ -33,7 +33,7 @@ module splinter {
   }
 
   export emitter wood_shards : voxel_burst {
-    at = 0s..(duration * 0.35);
+    time = 0s..(duration * 0.35);
     seed = seed;
     count = count;
     shape = cone(52deg, 2u);
@@ -43,7 +43,7 @@ module splinter {
     gravity = -34u;
     drag = 1.1;
     spin_speed = 480deg;
-    ground { y = 0u; bounce = 42%; friction = 75%; }
+    ground { at = 0u; bounce = 42%; friction = 75%; }
     size_over_life = (1.1u * scale) -> (0.75u * scale) -> 0u;
     color_over_life = core -> mid -> edge;
     blend = premul;
@@ -55,7 +55,7 @@ module splinter {
     loop = once;
     palette = TimberChips;
     element impact_flash : ring {
-      at = 0s..(duration * 0.38);
+      time = 0s..(duration * 0.38);
       blend = additive;
       radius = (2u * scale)..(8u * scale);
       segments = 14;
@@ -65,7 +65,7 @@ module splinter {
       alpha = 0.9 -> 0.4 -> 0;
     }
     emitter wood_shards : voxel_burst {
-      at = 0s..(duration * 0.35);
+      time = 0s..(duration * 0.35);
       seed = seed;
       count = count;
       shape = cone(52deg, 2u);
@@ -75,7 +75,7 @@ module splinter {
       gravity = -34u;
       drag = 1.1;
       spin_speed = 480deg;
-      ground { y = 0u; bounce = 42%; friction = 75%; }
+      ground { at = 0u; bounce = 42%; friction = 75%; }
       size_over_life = (1.1u * scale) -> (0.75u * scale) -> 0u;
       color_over_life = core -> mid -> edge;
       blend = premul;

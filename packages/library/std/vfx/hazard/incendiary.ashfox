@@ -21,7 +21,7 @@ module incendiary {
   }
 
   export element flame_pool : ring {
-    at = 0s..(duration * 0.88);
+    time = 0s..(duration * 0.88);
     blend = additive;
     radius = (radius * 0.18)..radius;
     segments = 24;
@@ -35,7 +35,7 @@ module incendiary {
   }
 
   export emitter fire_tongues : voxel_burst {
-    at = 0.04s..(duration * 0.72);
+    time = 0.04s..(duration * 0.72);
     seed = seed;
     count = 26;
     shape = ring(radius * 0.65);
@@ -51,7 +51,7 @@ module incendiary {
   }
 
   export element smoke_crown : ring {
-    at = 0s..(duration * 0.85);
+    time = 0s..(duration * 0.85);
     blend = blend;
     radius = (radius * 0.2)..(radius * 0.95);
     segments = 20;
@@ -65,7 +65,7 @@ module incendiary {
   }
 
   export emitter oil_smoke : voxel_burst {
-    at = 0.04s..(duration * 0.68);
+    time = 0.04s..(duration * 0.68);
     seed = seed + 9;
     count = 24;
     shape = cone(32deg, radius * 0.35);
@@ -86,7 +86,7 @@ module incendiary {
     loop = once;
     palette = FuelBlaze;
     element flame_pool : ring {
-      at = 0s..(duration * 0.88);
+      time = 0s..(duration * 0.88);
       blend = additive;
       radius = (radius * 0.18)..radius;
       segments = 24;
@@ -99,7 +99,7 @@ module incendiary {
       alpha = 0.75 -> 0.95 -> 0;
     }
     emitter fire_tongues : voxel_burst {
-      at = 0.04s..(duration * 0.72);
+      time = 0.04s..(duration * 0.72);
       seed = seed;
       count = 26;
       shape = ring(radius * 0.65);
@@ -121,7 +121,7 @@ module incendiary {
     loop = once;
     palette = TarSmoke;
     element smoke_crown : ring {
-      at = 0s..1.05s;
+      time = 0s..1.05s;
       blend = blend;
       radius = (radius * 0.2)..(radius * 0.95);
       segments = 20;
@@ -134,7 +134,7 @@ module incendiary {
       alpha = 0.85 -> 0.45 -> 0;
     }
     emitter oil_smoke : voxel_burst {
-      at = 0.04s..0.85s;
+      time = 0.04s..0.85s;
       seed = seed + 9;
       count = 24;
       shape = cone(32deg, radius * 0.35);

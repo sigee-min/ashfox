@@ -93,15 +93,15 @@ component는 재사용 형상 트리를 소유합니다. 보통 rig contract·su
 
 | 노드              | 필수 속성                                                            | 유용한 선택 속성                                                                                                                                         |
 | ----------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bone`            | 없음                                                                 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
-| `cube`            | `origin`, `size`, surface chart 하나                                 | `position`, `rotation`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
-| `plane`           | `origin`, `size`, `u_axis`, `v_axis`, surface chart 하나             | `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                                                   |
-| `taper`           | `origin`, `size`, `top_scale`, surface chart 하나                    | `axis` (`x\|y\|z`, 기본값 `y`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                                                   |
-| `wedge`           | `origin`, `size`, surface chart 하나                                 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `position`, `rotation`, `pivot`, `visible`, `mirror_x`                                             |
-| `cylinder`        | `origin`, `radius`, `height`, surface chart 하나                     | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `position`, `rotation`, `pivot`, `visible`, `mirror_x` |
-| `expression_slot` | `origin`, `size`, `u_axis`, `v_axis`, 이름이 지정된 표정별 평면 차트 | `position`, `rotation`, `pivot`, `visible`                                                                                                               |
-| `locator`         | 없음                                                                 | `position`, `rotation`, `visible`                                                                                                                        |
-| cube 안 `face`    | 없음                                                                 | `enabled`, `rotation`                                                                                                                                    |
+| `bone`            | 없음                                                                 | `at`, `rotate`, `pivot`, `visible`                                                                                                               |
+| `cube`            | `at`, `size`, surface chart 하나                                 | `offset`, `rotate`, `pivot`, `visible`, `inflate`, `mirror`, `mirror_x`                                                                              |
+| `plane`           | `at`, `size`, `u_axis`, `v_axis`, surface chart 하나             | `rotate`, `pivot`, `visible`, `mirror_x`                                                                                                   |
+| `taper`           | `at`, `size`, `top_scale`, surface chart 하나                    | `axis` (`x\|y\|z`, 기본값 `y`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                                                   |
+| `wedge`           | `at`, `size`, surface chart 하나                                 | `slope` (`north\|south\|east\|west`, 기본값 `north`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x`                                             |
+| `cylinder`        | `at`, `radius`, `height`, surface chart 하나                     | `sides` (`6\|8\|12`, 기본값 `8`), `axis` (`x\|y\|z`, 기본값 `y`), `radius_top` (기본값 `radius`), `offset`, `rotate`, `pivot`, `visible`, `mirror_x` |
+| `expression_slot` | `at`, `size`, `u_axis`, `v_axis`, 이름이 지정된 표정별 평면 차트 | `rotate`, `pivot`, `visible`                                                                                                               |
+| `locator`         | 없음                                                                 | `at`, `rotate`, `visible`                                                                                                                        |
+| cube 안 `face`    | 없음                                                                 | `enabled`, `rotate`                                                                                                                                    |
 
 `head` 역할의 관절이 있는 생물과 캐릭터는 눈이 또렷하게 보이도록 만드세요. 색 대비가 뚜렷한 활성 `expression_slot`을 사용하거나, 텍스처에 스탬프를 먼저 선언한 뒤 보이는 면에 `stamp glance { face_role = eye; at = (2px, 1px); protect = true; }`처럼 배치하세요. `face_role = eye`는 스탬프를 배치할 때 지정합니다. 가려지거나 덧칠된 무늬와 돌출된 큐브는 눈으로 인정되지 않습니다. 별도의 얼굴 패널에 눈 스탬프를 찍어도 됩니다. 눈 무늬는 두개골 윤곽 안에 두고, 보이는 부분이 두개골 투영 면적의 4% 이상을 차지하도록 하세요. 컷아웃 바이저를 씌울 때는 눈 위치에 구멍을 내세요.
 
@@ -111,7 +111,7 @@ bone에는 bone·cube·plane·taper·wedge·cylinder·expression_slot·locator�
 
 `expression_slot`의 기본 표정은 `neutral`입니다. `neutral`이 없으면 첫 번째 표정을 사용합니다. `expression_slot`은 단일 아틀라스를 공유하는 `0.02u` 오프셋 평면(추가 드로우 콜 0)을 생성하며 `motion` 안의 `expression <slot> { at 0.00s = neutral; at 1.45s..1.49s = shut via (lowered, half, slit) close 0.084s reopen 0.156s stagger 0.009s; }` 트랙이 glTF `STEP` `scale` 키프레임으로 베이크됩니다.
 
-cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 position·rotation·pivot을 추가하지 마세요.
+cube·plane 크기는 양수여야 합니다. plane의 size는 unit 두 성분이고 `u_axis`·`v_axis`는 서로 다른 부호 있는 단위 축입니다. 바인딩된 본은 이미 rig에서 배치를 받으므로 충돌하는 `at`·`rotate`·`pivot`을 추가하지 마세요.
 
 ### 표면 계약과 표면
 
@@ -137,7 +137,7 @@ rig contract는 관절 이름·부모 관계·로컬 프레임·허용 채널·�
 
 소켓 계약에 `role = grip;` 또는 `role = armor;`를 지정합니다. 방어구 메타데이터에는 호스트 리그가 선언한 슬롯 이름을 씁니다. 독립 아이템은 주 손잡이 위치에 `std/core/hook/combat`의 `WeaponGripAnchor`를 배치합니다. `normal`은 전방의 반대인 로컬 +Z 방향을 가리키며 영벡터일 수 없습니다. 손잡이에 닿아야 하는 입체에는 `grip_contact = true;`를 지정합니다.
 
-바인딩의 **`parent_origin`**은 부모 관절 프레임 기준이고 루트는 모델 프레임입니다. 회전 없는 몸통 y가 `13u`, 어깨 모델 y가 `19.5u`, x가 `6.5u`라면 `(6.5u, 6.5u, 0u)`를 사용합니다. 부모 프레임은 자식 배치 전에 이 오프셋을 회전·반사합니다. 모호한 skeleton `origin`은 별칭 없이 거부합니다. 형상·socket frame의 origin은 각 문서화된 공간을 유지합니다.
+바인딩의 **`parent_origin`**은 부모 관절 프레임 기준이고 루트는 모델 프레임입니다. 회전 없는 몸통 y가 `13u`, 어깨 모델 y가 `19.5u`, x가 `6.5u`라면 `(6.5u, 6.5u, 0u)`를 사용합니다. 부모 프레임은 자식 배치 전에 이 오프셋을 회전·반사합니다. 모호한 skeleton `at`은 별칭 없이 거부합니다. 형상·socket frame의 origin은 각 문서화된 공간을 유지합니다.
 
 ## 5. 동작
 

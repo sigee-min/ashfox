@@ -35,7 +35,7 @@ sprite panel {
   profile = ui_9slice;
   canvas = (128px, 128px);
   ${slice}
-  rect outer { x = 4px; y = 4px; width = 120px; height = 120px; radius = 6px; material = bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(4px, 4px), (124px, 124px)]; } }
+  rect outer { at = (4px, 4px); size = (120px, 120px); radius = 6px; material = bezel; shade { form = bevel; model = ui_9slice; light = top_left; contrast = 2; axis = [(4px, 4px), (124px, 124px)]; } }
   outline edge { mode = sel_out; strength = 2; inner_rim = true; }
 }`;
 
@@ -275,7 +275,9 @@ interface SpriteRuntime {
     worldSize: readonly [number, number];
     nineSlice?: unknown;
   }>;
-  loadSpriteAtlas(): Promise<{ frameUv(id: string): readonly number[] | undefined }>;
+  loadSpriteAtlas(): Promise<{
+    frameUv(id: string): readonly number[] | undefined;
+  }>;
 }
 const js = ts.transpileModule(sources.three!, {
   compilerOptions: {

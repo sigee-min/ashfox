@@ -74,7 +74,7 @@ export function probeFinishes(ids: readonly string[], styles: readonly string[] 
     ${ids.map((id, i) => `chart ${id}${styles[i] ? ' : f.' + styles[i] + '_finish' : ''} { layout = box; fill = tone; }`).join(' ')}
   }}
   component C { requires rig r: R; requires surface skin: Skin; bind bone root to r.root;
-    geometry { bone root { ${ids.map((id, i) => 'cube item' + i + ' { origin=(' + i * 3 + 'u,0u,0u); size=(2u,2u,2u);surface=skin.' + id + ';}').join(' ')} }}
+    geometry { bone root { ${ids.map((id, i) => 'cube item' + i + ' { at=(' + i * 3 + 'u,0u,0u); size=(2u,2u,2u);surface=skin.' + id + ';}').join(' ')} }}
   }
   settings { density=16;forward=north;profile=prop; } skeleton=S; use c : C {r=R;skin=s;}
  }`;

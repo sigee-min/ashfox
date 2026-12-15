@@ -56,7 +56,7 @@ structure probe {
 ${palette}
   }
   floor f0 {
-    y = 0b; height = 3b;
+    at = 0b; height = 3b;
     room hall { from = (0b, 0b); size = (5b, 5b); kind = living; plinth = wall; floor = wall; wall = wall; ceiling = wall; }
   }
 }`;
@@ -461,7 +461,7 @@ structure probe {
   size = (9b, 6b, 9b);
   palette { wall = stone_bricks; plank = oak_planks; }
   floor f0 {
-    y = 0b; height = 5b;
+    at = 0b; height = 5b;
     room hall {
       from = (1b, 1b); size = (7b, 7b); kind = living; plinth = wall; floor = plank; wall = wall; ceiling = plank;
       interior {

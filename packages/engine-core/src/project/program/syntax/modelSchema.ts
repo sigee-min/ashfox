@@ -135,7 +135,7 @@ export const modelSchemas = deepFreeze({
     domain: choices(['rig', 'surface', 'socket'], 'invalid-port-domain', false),
   }),
   provided: schema('provided socket', { capacity }),
-  frame: rig('frame', expressions('origin', 'x', 'y', 'z')),
+  frame: rig('frame', expressions('at', 'x_axis', 'y_axis', 'z_axis')),
   joint: rig('joint', {
     parent: ref(),
     role: choices(JOINT_ROLES),
@@ -171,8 +171,7 @@ export const modelSchemas = deepFreeze({
   rig: rig('rig contract', { handedness }),
   chartAbi: surface('surface chart', {
     layout,
-    width: expressionField,
-    height: expressionField,
+    size: expressionField,
     coverage: {
       ...choices(['opaque', 'binary', 'optional'], 'invalid-coverage'),
       default: 'opaque',

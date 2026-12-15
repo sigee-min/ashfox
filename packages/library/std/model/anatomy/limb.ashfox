@@ -30,14 +30,14 @@ export component DigitigradeHindleg{
 requires socket mount:LimbSocket;
 requires surface skin:BeastHindlegSurface;
 bind socket mount to bone root{
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 geometry{
 bone root{
-cube thigh{origin=(-2u,-3.5u,-2u);size=(4u,4u,4u);pivot=(0,0,0);rotation=(8deg,0,0);surface=skin.thigh;}
-cube shin{origin=(-1.5u,-5.8u,-0.5u);size=(3u,3u,3u);pivot=(0,-4.3u,1u);rotation=(-16deg,0,0);surface=skin.shin;}
-cube hock{origin=(-1u,-8u,-1.4u);size=(2u,3u,2u);pivot=(0,-7.8u,-0.4u);rotation=(18deg,0,0);surface=skin.hock;}
-cube paw{origin=(-1.5u,-9.8u,-2.8u);size=(3u,2u,3u);surface=skin.paw;}
+cube thigh{at=(-2u,-3.5u,-2u);size=(4u,4u,4u);pivot=(0,0,0);rotate=(8deg,0,0);surface=skin.thigh;}
+cube shin{at=(-1.5u,-5.8u,-0.5u);size=(3u,3u,3u);pivot=(0,-4.3u,1u);rotate=(-16deg,0,0);surface=skin.shin;}
+cube hock{at=(-1u,-8u,-1.4u);size=(2u,3u,2u);pivot=(0,-7.8u,-0.4u);rotate=(18deg,0,0);surface=skin.hock;}
+cube paw{at=(-1.5u,-9.8u,-2.8u);size=(3u,2u,3u);surface=skin.paw;}
 }
 }
 }
@@ -45,14 +45,14 @@ export component RaptorForeleg{
 requires socket mount:LimbSocket;
 requires surface skin:RaptorForelegSurface;
 bind socket mount to bone root{
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 geometry{
 bone root{
-cube leg{origin=(-1.5u,-7u,-1.5u);size=(3u,8u,3u);pivot=(0,0,0);rotation=(-5deg,0,0);surface=skin.leg;}
-cube foot{origin=(-2.5u,-9u,-4.5u);size=(5u,2u,5u);surface=skin.foot;}
-cube talon_inner{origin=(-2.5u,-10u,-8.5u);size=(2u,2u,4u);surface=skin.talon;}
-cube talon_outer{origin=(0.5u,-10u,-8.5u);size=(2u,2u,4u);surface=skin.talon;}
+cube leg{at=(-1.5u,-7u,-1.5u);size=(3u,8u,3u);pivot=(0,0,0);rotate=(-5deg,0,0);surface=skin.leg;}
+cube foot{at=(-2.5u,-9u,-4.5u);size=(5u,2u,5u);surface=skin.foot;}
+cube talon_inner{at=(-2.5u,-10u,-8.5u);size=(2u,2u,4u);surface=skin.talon;}
+cube talon_outer{at=(0.5u,-10u,-8.5u);size=(2u,2u,4u);surface=skin.talon;}
 }
 }
 }
@@ -60,13 +60,13 @@ export component WarriorBoot{
 requires socket mount:LimbSocket;
 requires surface skin:WarriorBootSurface;
 bind socket mount to bone root{
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 geometry{
 bone root{
-cube leg{origin=(-2u,-5u,-2u);size=(4u,5u,4u);surface=skin.leg;}
-cube cuff{origin=(-2.5u,-7u,-2.5u);size=(5u,2u,5u);surface=skin.cuff;}
-cube boot{origin=(-2u,-10u,-4u);size=(4u,3u,6u);surface=skin.boot;}
+cube leg{at=(-2u,-5u,-2u);size=(4u,5u,4u);surface=skin.leg;}
+cube cuff{at=(-2.5u,-7u,-2.5u);size=(5u,2u,5u);surface=skin.cuff;}
+cube boot{at=(-2u,-10u,-4u);size=(4u,3u,6u);surface=skin.boot;}
 }
 }
 }
@@ -74,12 +74,12 @@ export component SculptedPauldronLeft{
 requires socket mount:LimbSocket;
 requires surface skin:PauldronSurface;
 bind socket mount to bone root{
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 geometry{
 bone root{
-cube plate{origin=(-4.5u,-1u,-2.5u);size=(5u,3u,5u);pivot=(0,0,0);rotation=(0,0,16deg);surface=skin.plate;}
-cube trim{origin=(-5u,1.5u,-2u);size=(4u,1u,4u);pivot=(0,0,0);rotation=(0,0,16deg);surface=skin.trim;}
+cube plate{at=(-4.5u,-1u,-2.5u);size=(5u,3u,5u);pivot=(0,0,0);rotate=(0,0,16deg);surface=skin.plate;}
+cube trim{at=(-5u,1.5u,-2u);size=(4u,1u,4u);pivot=(0,0,0);rotate=(0,0,16deg);surface=skin.trim;}
 }
 }
 }
@@ -87,12 +87,12 @@ export component SculptedPauldronRight{
 requires socket mount:LimbSocket;
 requires surface skin:PauldronSurface;
 bind socket mount to bone root{
-frame{origin=(0,0,0);x=(1,0,0);y=(0,1,0);z=(0,0,1);}
+frame{at=(0,0,0);x_axis=(1,0,0);y_axis=(0,1,0);z_axis=(0,0,1);}
 }
 geometry{
 bone root{
-cube plate{origin=(-0.5u,-1u,-2.5u);size=(5u,3u,5u);pivot=(0,0,0);rotation=(0,0,-16deg);surface=skin.plate;}
-cube trim{origin=(1u,1.5u,-2u);size=(4u,1u,4u);pivot=(0,0,0);rotation=(0,0,-16deg);surface=skin.trim;}
+cube plate{at=(-0.5u,-1u,-2.5u);size=(5u,3u,5u);pivot=(0,0,0);rotate=(0,0,-16deg);surface=skin.plate;}
+cube trim{at=(1u,1.5u,-2u);size=(4u,1u,4u);pivot=(0,0,0);rotate=(0,0,-16deg);surface=skin.trim;}
 }
 }
 }

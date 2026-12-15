@@ -199,12 +199,12 @@ model main {
     geometry {
       bone root {
         bone torso {
-          cube chest { origin = (-4u, 12u, -3u); size = (8u, 12u, 6u); surface = skin.chest; }
+          cube chest { at = (-4u, 12u, -3u); size = (8u, 12u, 6u); surface = skin.chest; }
           bone head {
-            cube skull { origin = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; }
+            cube skull { at = (-4u, 24u, -4u); size = (8u, 8u, 8u); surface = skin.head; }
           }
           bone core {
-            cube crystal { origin = (-2u, 17u, -5u); size = (4u, 4u, 4u); surface = skin.core; }
+            cube crystal { at = (-2u, 17u, -5u); size = (4u, 4u, 4u); surface = skin.core; }
           }
         }
       }
@@ -312,8 +312,13 @@ const runAsync = async (): Promise<void> => {
     const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
     assert.ok(glbFile && glbFile.kind === 'binary');
     const gltfJson = parseGlbContainer<{
-      nodes: Array<{ name?: string; extras?: { ashfox?: { hitzone?: { id: string } } } }>;
-      extras?: { ashfox?: { hooks?: { colliders?: { hitzones?: unknown[] } } } };
+      nodes: Array<{
+        name?: string;
+        extras?: { ashfox?: { hitzone?: { id: string } } };
+      }>;
+      extras?: {
+        ashfox?: { hooks?: { colliders?: { hitzones?: unknown[] } } };
+      };
     }>(glbFile.data)!.gltf;
     assert.ok(gltfJson.nodes.some((n) => n.name === 'hitzone_head'));
     assert.ok(gltfJson.nodes.some((n) => n.name === 'hitzone_weakpoint'));

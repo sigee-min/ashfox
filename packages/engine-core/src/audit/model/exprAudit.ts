@@ -93,8 +93,16 @@ const worstOverhangSample = (
   points: readonly Vec3[],
   solids: SolidIndex,
   margin: number,
-): { readonly pt: Vec3; readonly solid: AuditObb; readonly dist: number } | null => {
-  let worst: { readonly pt: Vec3; readonly solid: AuditObb; readonly dist: number } | null = null;
+): {
+  readonly pt: Vec3;
+  readonly solid: AuditObb;
+  readonly dist: number;
+} | null => {
+  let worst: {
+    readonly pt: Vec3;
+    readonly solid: AuditObb;
+    readonly dist: number;
+  } | null = null;
   for (const pt of points) {
     const hit = solids.nearest(pt, pointDistanceToObb);
     if (!hit) continue;
@@ -130,7 +138,7 @@ const buildOverhangFix = (
     [near[0] - hit.pt[0], near[1] - hit.pt[1], near[2] - hit.pt[2]],
     plane.parentId ? restWorld.get(plane.parentId) : undefined,
   );
-  const field = plane.expressionPlacement === 'corner_wrap' ? 'position' : 'origin';
+  const field = 'at';
   return {
     target: plane.nodeId,
     field,
@@ -248,7 +256,7 @@ const buildOcclusionFix = (
   );
   return {
     target: occluder.nodeId,
-    field: 'origin',
+    field: 'at',
     delta,
     hint: `Shift "${occluder.nodeId}" by (${delta[0]}u, ${delta[1]}u, ${delta[2]}u) so it does not occlude expression_slot "${expr.nodeId}".`,
   };

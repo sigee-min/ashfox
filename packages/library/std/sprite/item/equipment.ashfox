@@ -24,27 +24,23 @@ module equipment {
   }
 
   export resource heater_shield : mask {
-    width = 96px;
-    height = 104px;
-    badge shield_shape { variant = badges.shield_shape.variant; cx = badges.shield_shape.cx; cy = badges.shield_shape.cy; rx = badges.shield_shape.rx; ry = badges.shield_shape.ry; }
+    size = (96px, 104px);
+    badge shield_shape { variant = badges.shield_shape.variant; at = (badges.shield_shape.cx, badges.shield_shape.cy); rx = badges.shield_shape.rx; ry = badges.shield_shape.ry; }
   }
 
   export resource crest_shield : mask {
-    width = 96px;
-    height = 104px;
-    badge crest_shape { variant = badges.crest_shape.variant; cx = badges.crest_shape.cx; cy = badges.crest_shape.cy; rx = badges.crest_shape.rx; ry = badges.crest_shape.ry; }
+    size = (96px, 104px);
+    badge crest_shape { variant = badges.crest_shape.variant; at = (badges.crest_shape.cx, badges.crest_shape.cy); rx = badges.crest_shape.rx; ry = badges.crest_shape.ry; }
   }
 
   export resource helm_dome : mask {
-    width = 80px;
-    height = 80px;
-    ellipse dome { cx = 40px; cy = 36px; rx = 32px; ry = 30px; }
-    rect visor_cut { mode = subtract; x = 28px; y = 38px; width = 24px; height = 26px; radius = 4px; }
+    size = (80px, 80px);
+    ellipse dome { at = (40px, 36px); rx = 32px; ry = 30px; }
+    rect visor_cut { mode = subtract; at = (28px, 38px); size = (24px, 26px); radius = 4px; }
   }
 
   export resource ring_band : mask {
-    width = 64px;
-    height = 64px;
-    ring band { cx = 32px; cy = 32px; radius = 24px; thickness = 8px; }
+    size = (64px, 64px);
+    ring band { at = (32px, 32px); radius = 24px; thickness = 8px; }
   }
 }

@@ -46,37 +46,31 @@ ${propImports.join('\n')}
     azimuth = 25;
     elevation = 30;
     zoom = 1.1;
-    width = 320;
-    height = 200;
+    size = (320, 200);
   }
   preview rear {
     camera = perspective;
     azimuth = 205;
     elevation = 30;
     zoom = 1.1;
-    width = 320;
-    height = 200;
+    size = (320, 200);
   }
   preview top_wide {
     camera = top;
-    width = 320;
-    height = 200;
+    size = (320, 200);
   }
   preview front_view {
     camera = front;
-    width = 160;
-    height = 100;
+    size = (160, 100);
   }
   preview back_view {
     camera = back;
-    width = 160;
-    height = 100;
+    size = (160, 100);
   }
   preview trans_view {
     camera = perspective;
     background = transparent;
-    width = 160;
-    height = 100;
+    size = (160, 100);
     weather = rain;
     wetness = 0.6;
     rain = 0.8;

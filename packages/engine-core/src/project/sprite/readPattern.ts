@@ -5,6 +5,7 @@ import {
   readBool,
   spriteEnum,
   readInt,
+  readPixelSize,
   readNum,
   spriteObject,
   spriteBlock,
@@ -79,11 +80,11 @@ const readBrickOrPlank = (
 ): SpritePatternSpec => {
   if (kind === 'brick') {
     spriteBlock(file, p, pointer, declarationSchemas.sprite.brick);
-    const w = readInt(file, p.width, `${pointer}/width`, 2, 256);
+    const [w, height] = readPixelSize(file, p.size, pointer + '/size', 2);
     return {
       kind,
       width: w,
-      height: readInt(file, p.height, `${pointer}/height`, 2, 256),
+      height,
       mortar: p.mortar === undefined ? 1 : readInt(file, p.mortar, `${pointer}/mortar`, 0, 8),
       stagger:
         p.stagger === undefined
@@ -170,7 +171,7 @@ export const checkTilePeriod = (
   file: string,
   pointer: string,
 ): void => {
-  const divides = (key: 'period' | 'width' | 'height', value: number, axis: 'x' | 'y'): void => {
+  const divides = (key: 'period' | 'size' | 'height', value: number, axis: 'x' | 'y'): void => {
     const size = axis === 'x' ? width : height;
     if (size % value !== 0) {
       failSprite(file, `${pointer}/${key}`, `divisor of tile ${axis} extent (${size}px)`, value);
@@ -181,11 +182,12 @@ export const checkTilePeriod = (
     if (p.axis !== 'y') divides('period', p.period, 'x');
     if (p.axis !== 'x') divides('period', p.period, 'y');
   }
-  if (p.kind === 'brick' || p.kind === 'plank') divides('height', p.height, 'y');
+  if (p.kind === 'plank') divides('height', p.height, 'y');
   if (p.kind === 'brick') {
-    divides('width', p.width, 'x');
+    divides('size', p.height, 'y');
+    divides('size', p.width, 'x');
     if (p.stagger !== 0 && (height / p.height) % 2 !== 0) {
-      failSprite(file, `${pointer}/height`, 'even row count for staggered tile bricks', p.height);
+      failSprite(file, `${pointer}/size`, 'even row count for staggered tile bricks', p.height);
     }
   }
 };

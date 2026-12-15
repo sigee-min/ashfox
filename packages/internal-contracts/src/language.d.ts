@@ -18,7 +18,11 @@ export type DesignUnit =
 export type RefTarget = 'import' | 'export';
 // These names are also serialized in hook schema documents.
 export type HookLiteralType =
-  | { readonly kind: 'int' | 'float'; readonly min?: number; readonly max?: number }
+  | {
+      readonly kind: 'int' | 'float';
+      readonly min?: number;
+      readonly max?: number;
+    }
   | { readonly kind: 'union'; readonly values: readonly string[] }
   | { readonly kind: 'asset' }
   | { readonly kind: 'vec2' | 'vec3'; readonly unit?: never }
@@ -36,7 +40,13 @@ export type FieldType =
       readonly integer?: boolean;
     }
   | { readonly kind: 'color' | 'tag' }
-  | { readonly kind: 'vec2' | 'vec3'; readonly unit: DesignUnit | 'none' }
+  | {
+      readonly kind: 'vec2' | 'vec3';
+      readonly unit: DesignUnit | 'none';
+      readonly min?: number;
+      readonly max?: number;
+      readonly integer?: boolean;
+    }
   | { readonly kind: 'enum'; readonly values: readonly string[] }
   | { readonly kind: 'ref'; readonly target: RefTarget }
   | { readonly kind: 'record'; readonly schema: string }
@@ -75,7 +85,10 @@ export interface LanguageDeclaration extends RegisteredSchema {
 
 export interface LanguageDescription {
   readonly schemaVersion: 1;
-  readonly units: readonly { readonly id: LanguageUnit; readonly doc: string }[];
+  readonly units: readonly {
+    readonly id: LanguageUnit;
+    readonly doc: string;
+  }[];
   readonly suffixes: Readonly<Record<string, DesignUnit>>;
   readonly declarations: readonly LanguageDeclaration[];
 }

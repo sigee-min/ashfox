@@ -24,20 +24,20 @@ const kernels: Record<Layer['kernel'], Kernel> = {
     (u, v) =>
       1 - clamp01(periodicVoronoi2(u, v, s, s, 0.85, seed).f1),
   cracks:
-    ({ scale: s, depth }, seed, w) =>
+    ({ scale: s, joint_depth: depth }, seed, w) =>
     (u, v) =>
       0.5 - depth * (1 - smoothstep(0, w, periodicVoronoi2(u, v, s, s, 0.85, seed).edge)),
   planks:
-    ({ scale: s, depth }, seed, w) =>
+    ({ scale: s, joint_depth: depth }, seed, w) =>
     (u, v) =>
       joints(u + 0.25 + 0.5 * (Math.floor(v * s + 0.5) % 2), v * s + 0.5, w, depth) +
       0.3 * (periodicFbm2(u, v, 2, s * 6, 2, seed) - 0.5),
   bricks:
-    ({ scale: s, depth }, _seed, w) =>
+    ({ scale: s, joint_depth: depth }, _seed, w) =>
     (u, v) =>
       joints(u * s + 0.25 + 0.5 * (Math.floor(v * 2 * s + 0.5) % 2), v * 2 * s + 0.5, w, depth),
   tiles:
-    ({ scale: s, depth }, _seed, w) =>
+    ({ scale: s, joint_depth: depth }, _seed, w) =>
     (u, v) =>
       joints(u * s + 0.5, v * s + 0.5, w, depth),
   strata:

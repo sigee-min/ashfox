@@ -19,7 +19,7 @@ const ELIDED = new Set([
   'docs/guides/animation.md:model shorebird {',
   'docs/guides/observe.md:model fox {',
   'docs/guides/observe.md:model marker {',
-  'docs/guides/precision-modeling.md:stamp eye { size = (3px, 3px); rect outline { x = 0px; y = 0px; width = 3px; height = 1px; mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { x = 1px; y = 1px; width = 2px; height = 1px; fill = iris; } }',
+  'docs/guides/precision-modeling.md:stamp eye { size = (3px, 3px); rect outline { at = (0px, 0px); size = (3px, 1px); mirror = y; fill = outline; } dot outline_2 { at = (0px, 1px); fill = outline; } rect iris { at = (1px, 1px); size = (2px, 1px); fill = iris; } }',
 ]);
 
 const FIXTURE_HEAD = `ashfox 1
@@ -57,7 +57,7 @@ model snippet {
     texture atlas {
       atlas = (32px, 32px); density = 1; background = fur; background_alpha = 255;
       palette { ink = #151921; glint = #f8f3eb; fur = (#6e4219, #8b5a2b, #ab7644); }
-      stamp glance { size = (4px,2px); rect iris { x = 0px; y = 0px; width = 1px; height = 2px; mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
+      stamp glance { size = (4px,2px); rect iris { at = (0px, 0px); size = (1px, 2px); mirror = x; fill = ink; } dot shine { at = (0px,0px); mirror = x; fill = glint; } }
       chart skull { layout = box; fill = fur; face east { stamp glance { at = (0px,1px); face_role = eye; } } }
       chart body { layout = box; fill = fur; grain = none; }
     }
@@ -71,8 +71,8 @@ model snippet {
     bind bone tail_1 to r.tail_1; bind bone tail_2 to r.tail_2;
     geometry {
       bone root {
-        cube hub { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-        bone torso { bone head { cube skull { origin = (-2u,10u,-2u); size = (4u,4u,4u); surface = s.skull; } } bone wing_left {} bone wing_right {} bone tail_1 { bone tail_2 {} } }
+        cube hub { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+        bone torso { bone head { cube skull { at = (-2u,10u,-2u); size = (4u,4u,4u); surface = s.skull; } } bone wing_left {} bone wing_right {} bone tail_1 { bone tail_2 {} } }
         bone thigh_l { bone shin_l { bone foot_l {} } }
       }
     }

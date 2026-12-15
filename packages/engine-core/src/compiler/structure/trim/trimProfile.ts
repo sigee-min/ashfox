@@ -97,7 +97,9 @@ export class TrimProfileRegistry {
 
   /** Bind custom material names to procedural surfaces for this registry only. */
   constructor(
-    catalog: import('../../surface/surfaceLookup').SurfaceCatalog & { readonly trim?: TrimLibrary },
+    catalog: import('../../surface/surfaceLookup').SurfaceCatalog & {
+      readonly trim?: TrimLibrary;
+    },
     profiles: readonly TrimProfile[],
     tileSources: Readonly<Record<string, string>> = {},
   ) {
@@ -241,8 +243,8 @@ function openingSlots(
       style: value.plinth.style,
       tile: value.plinth.tile,
       capTile: value.plinth.cap_tile,
-      depth: value.plinth.depth,
-      height: value.plinth.height,
+      depth: value.plinth.size[0],
+      height: value.plinth.size[1],
       capHeight: value.plinth.cap_height,
       ...(value.plinth.reveal_tile ? { revealTile: value.plinth.reveal_tile } : {}),
     },

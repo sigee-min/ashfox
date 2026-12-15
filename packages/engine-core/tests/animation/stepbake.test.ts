@@ -60,8 +60,8 @@ model wolf {
     bind bone root to r.root; bind bone arm to r.arm;
     geometry {
       bone root {
-        cube base { origin = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
-        bone arm { cube limb { origin = (-1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
+        cube base { at = (-1u, 0u, -1u); size = (2u, 2u, 2u); surface = s.body; }
+        bone arm { cube limb { at = (-1u, 4u, -1u); size = (2u, 2u, 2u); surface = s.body; } }
       }
     }
   }
@@ -330,9 +330,9 @@ const pending = (async () => {
   const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
   assert.ok(glbFile?.kind === 'binary');
   const anims =
-    parseGlbContainer<{ animations: { name: string; samplers: { interpolation: string }[] }[] }>(
-      glbFile.data,
-    )!.gltf.animations ?? [];
+    parseGlbContainer<{
+      animations: { name: string; samplers: { interpolation: string }[] }[];
+    }>(glbFile.data)!.gltf.animations ?? [];
   const posStepAnim = anims.find((a) => a.name === 'pos_step_only');
   assert.ok(posStepAnim?.samplers.every((s) => s.interpolation === 'STEP'));
   const mixedAnim = anims.find((a) => a.name === 'mixed_all');

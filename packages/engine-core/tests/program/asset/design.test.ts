@@ -23,12 +23,11 @@ const design = `export design Dimensions {
 const withDesign = (body: string) =>
   VALID_ASSET_SOURCE.replace('model wolf {', 'model wolf {\n' + body);
 const source = withDesign(design)
-  .replace('origin = (0u, 0u, 0u);', 'origin = Dimensions.zero;')
-  .replaceAll('width = 16px;', 'width = Dimensions.width;')
-  .replaceAll('height = 8px;', 'height = Dimensions.height;')
+  .replace('at = (0u, 0u, 0u);', 'at = Dimensions.zero;')
+  .replaceAll('size = (16px, 8px);', 'size = (Dimensions.width, Dimensions.height);')
   .replace('atlas = (16px, 8px);', 'atlas = (Dimensions.width, Dimensions.height);')
-  .replace('origin = (0px, 0px);', 'origin = Dimensions.atlas_origin;')
-  .replace('origin = (-2u, 0u, -2u);', 'origin = Dimensions.origin;')
+  .replace('at = (0px, 0px);', 'at = Dimensions.atlas_origin;')
+  .replace('at = (-2u, 0u, -2u);', 'at = Dimensions.origin;')
   .replace('size = (4u, 4u, 4u);', 'size = Dimensions.size;')
   .replace('seed = 23;', 'seed = Dimensions.seed;');
 

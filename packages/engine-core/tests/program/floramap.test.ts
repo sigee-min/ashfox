@@ -264,7 +264,7 @@ for (const size of [128, 256]) {
     source: `ashfox 1 module plants {
  export design GlowReed : flora {
  tags = [reed, alien, wetland]; form = blades; height = (0.4m, 1.1m);
- width = 0.3m; blades = 7; bend = 0.35;
+ card_width = 0.3m; blades = 7; bend = 0.35;
  texture = leaves.glow_frond; emissive = 0.6; wind = 0.8;
  }
  }`,

@@ -97,8 +97,6 @@ const PREVIEW_ENUMS = {
 } as const;
 
 const PREVIEW_NUMERIC_RANGES: Readonly<Record<string, readonly [number, number, boolean]>> = {
-  width: [16, 2048, true],
-  height: [16, 2048, true],
   azimuth: [-360, 360, false],
   elevation: [-89, 89, false],
   zoom: [0.1, 10, false],
@@ -130,6 +128,16 @@ const MODEL_STRUCTURE_PREVIEW_KEYS = new Set([
 
 const previewField = (type: FieldType) => ({ type, optional: true, doc: type.kind });
 const previewFields = Object.fromEntries([
+  [
+    'size',
+    previewField({
+      kind: 'vec2',
+      unit: 'none',
+      min: 16,
+      max: 2048,
+      integer: true,
+    }),
+  ] as const,
   ...Object.entries(PREVIEW_ENUMS).map(
     ([key, values]) => [key, previewField({ kind: 'enum', values })] as const,
   ),
@@ -185,7 +193,7 @@ export class ModelPreview implements RawDeclaredPreview {
     Object.freeze(this);
   }
 }
-const KNOWN_PREVIEW_KEYS = new Set([...Object.keys(previewFields), 'position', 'target']);
+const KNOWN_PREVIEW_KEYS = new Set([...Object.keys(previewFields), 'at', 'target']);
 export const assertPreviewKey = (key: string, file: string, span?: SourceSpan): void => {
   if (key === 'fov')
     failDecl(file, 'preview fov is removed; use ' + RETIRED_SYNTAX.fov, span, {
@@ -215,7 +223,12 @@ const validatePreviewValue = (
     assertNonempty(key, val, file, span);
     return val;
   }
-  if (readLiteral(type, literalExpression(val)).value) return val;
+  const expr = literalExpression(val);
+  const input =
+    type.kind === 'vec2' && Array.isArray(val)
+      ? { kind: 'tuple' as const, elements: val.map(literalExpression), span: expr.span }
+      : expr;
+  if (readLiteral(type, input).value) return val;
   if (type.kind === 'enum') failDecl(file, `Invalid ${key} "${String(val)}"`, span);
   if (type.kind === 'bool') failDecl(file, `Preview field ${key} must be boolean`, span);
   failDecl(file, `Preview field ${key} out of range`, span);
@@ -257,7 +270,7 @@ const validateStageValue = (
 
 const validateWorldCameraKey = (
   kind: DeclaredAssetKind,
-  key: 'position' | 'target',
+  key: 'at' | 'target',
   val: unknown,
   file: string,
   span?: SourceSpan,
@@ -309,7 +322,7 @@ const validatePreviewField = (
   if (key === 'stage') return validateStageValue(kind, val, file, span);
   if (key === 'scale' && kind !== 'sprite') failDecl(file, 'scale requires sprite asset', span);
   if (key === 'variant' && kind !== 'sound') failDecl(file, 'variant requires sound asset', span);
-  if (key === 'position' || key === 'target') {
+  if (key === 'at' || key === 'target') {
     return validateWorldCameraKey(kind, key, val, file, span);
   }
   assertPreviewDomain(kind, key, file, span);
@@ -332,7 +345,7 @@ const assertWorldPreviewSpec = (out: DeclaredPreviewSpec, file: string): void =>
     failDecl(file, `world preview does not support camera = "${out.camera}"`);
   }
   if ((out.position !== undefined) !== (out.target !== undefined)) {
-    failDecl(file, 'world preview position and target must be specified together');
+    failDecl(file, 'world preview at and target must be specified together');
   }
 };
 
@@ -417,6 +430,20 @@ const assertCameraBlockKind = (
   }
 };
 
+const previewProperties = (kind: DeclaredAssetKind, raw: RawDeclaredPreview, file: string) => {
+  const out: MutablePreview = { name: raw.name };
+  assertCameraBlockKind(kind, raw, file);
+  for (const [key, val] of Object.entries(raw.properties)) {
+    const value =
+      raw instanceof ModelPreview && kind === 'model'
+        ? val
+        : validatePreviewField(kind, key, val, file, previewSpan(raw, key));
+    if (key === 'size' && Array.isArray(value)) {
+      [out.width, out.height] = value;
+    } else Reflect.set(out, key === 'at' ? 'position' : key, value);
+  }
+  return out;
+};
 /** Validates and freezes a single `preview` declaration for an asset kind. */
 export const validateSinglePreview = (
   kind: DeclaredAssetKind,
@@ -430,16 +457,7 @@ export const validateSinglePreview = (
   }
   if (seen.has(raw.name)) failDecl(file, `Duplicate preview view "${raw.name}"`);
   seen.add(raw.name);
-  const out: MutablePreview = { name: raw.name };
-  assertCameraBlockKind(kind, raw, file);
-  if (kind === 'model' && raw instanceof ModelPreview) {
-    Object.assign(out, raw.properties);
-  } else {
-    for (const [key, val] of Object.entries(raw.properties)) {
-      const span = previewSpan(raw, key);
-      Reflect.set(out, key, validatePreviewField(kind, key, val, file, span));
-    }
-  }
+  const out = previewProperties(kind, raw, file);
   if (out.look) resolveLook?.(out.look);
   const captureFailure = validateCapturePreview(kind, out.kind === 'gif', out);
   if (captureFailure) {

@@ -197,14 +197,14 @@ structure bad_int_struct {
  import "std/asset/furniture/oak_chair" as chair;
   size = (11b, 8b, 11b);
   palette { stone = stone_bricks; oak = oak_planks; door = oak_door(facing = north, half = lower, hinge = left, open = false); torch = torch; }
-  floor f { y = 0b; height = 5b;
+  floor f { at = 0b; height = 5b;
     room r { from = (1b, 1b); size = (9b, 9b); kind = living; floor = oak; wall = stone; ceiling = oak;
       interior {
         dna { arch = rustic; organic = 0; }
         place c_wall { asset=chair; at = (2, 1, 2); facing = north; }
       }
     }
-    facade r.south { door { at = center; width = 1b; height = 2b; block = door; } }
+    facade r.south { door { at = center; size = (1b, 2b); block = door; } }
   }
   roof { on = r; style = flat_parapet; axis = x; overhang = 0b; trim = stone; ridge = stone; }
   set { at = (5b, 3b, 5b); block = torch; }

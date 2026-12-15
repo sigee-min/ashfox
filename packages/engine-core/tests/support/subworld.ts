@@ -110,7 +110,7 @@ structure keep_cellar {
     door_hi = oak_door(facing = east, half = upper, hinge = left, open = false);
   }
   floor cellar {
-    y = -4b;
+    at = -4b;
     height = 4b;
     room cellar_vault {
       from = (1b, 1b); size = (10b, 10b); kind = vault;
@@ -118,7 +118,7 @@ structure keep_cellar {
     }
   }
   floor ground {
-    y = 0b;
+    at = 0b;
     height = 5b;
     room hall {
       from = (1b, 1b); size = (10b, 10b); kind = foyer;

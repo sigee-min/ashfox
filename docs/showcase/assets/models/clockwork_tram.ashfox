@@ -25,34 +25,34 @@ export component HeroForm{
  bind bone return_arm to rigging.return_arm;
  geometry{
   bone root{
-   cube deck{origin=(-6u,4u,-11u);size=(12u,1u,22u);surface=finish.deck;}
-   cube sill{origin=(-6u,5u,-10u);size=(12u,4u,20u);surface=finish.sill;}
-   cube stripe{origin=(-6u,9u,-10u);size=(12u,1u,20u);surface=finish.stripe;}
-   cube post{origin=(-6u,10u,-10u);size=(1u,6u,1u);surface=finish.post;mirror_x=other_post;}
-   cube aft{origin=(-6u,10u,9u);size=(1u,6u,1u);surface=finish.aft;mirror_x=other_aft;}
-   cube mid{origin=(-6u,10u,-1u);size=(1u,6u,2u);surface=finish.mid;mirror_x=other_mid;}
-   cube seat{origin=(-5u,9u,6u);size=(10u,3u,3u);surface=finish.seat;pivot=(0,10.5u,7.5u);rotation=(9deg,0,0);}
-   cube roof{origin=(-7u,16u,-11u);size=(14u,1u,22u);surface=finish.roof;}
-   cube cap{origin=(-6u,17u,-10u);size=(12u,1u,20u);surface=finish.cap;}
-   cube lamp{origin=(-2u,6u,-11u);size=(4u,2u,1u);surface=finish.lamp;pivot=(0,7u,-10.5u);rotation=(7deg,0,0);}
-   cube buffer{origin=(-5u,4u,-12u);size=(10u,1u,2u);surface=finish.buffer;pivot=(0,4.5u,-11u);rotation=(-10deg,0,0);}
-   cube sign{origin=(-4u,14u,-11u);size=(8u,2u,1u);surface=finish.sign;pivot=(0,15u,-10.5u);rotation=(7deg,0,0);}
-   cube route{origin=(-2u,14u,-12u);size=(4u,1u,1u);surface=finish.route;}
+   cube deck{at=(-6u,4u,-11u);size=(12u,1u,22u);surface=finish.deck;}
+   cube sill{at=(-6u,5u,-10u);size=(12u,4u,20u);surface=finish.sill;}
+   cube stripe{at=(-6u,9u,-10u);size=(12u,1u,20u);surface=finish.stripe;}
+   cube post{at=(-6u,10u,-10u);size=(1u,6u,1u);surface=finish.post;mirror_x=other_post;}
+   cube aft{at=(-6u,10u,9u);size=(1u,6u,1u);surface=finish.aft;mirror_x=other_aft;}
+   cube mid{at=(-6u,10u,-1u);size=(1u,6u,2u);surface=finish.mid;mirror_x=other_mid;}
+   cube seat{at=(-5u,9u,6u);size=(10u,3u,3u);surface=finish.seat;pivot=(0,10.5u,7.5u);rotate=(9deg,0,0);}
+   cube roof{at=(-7u,16u,-11u);size=(14u,1u,22u);surface=finish.roof;}
+   cube cap{at=(-6u,17u,-10u);size=(12u,1u,20u);surface=finish.cap;}
+   cube lamp{at=(-2u,6u,-11u);size=(4u,2u,1u);surface=finish.lamp;pivot=(0,7u,-10.5u);rotate=(7deg,0,0);}
+   cube buffer{at=(-5u,4u,-12u);size=(10u,1u,2u);surface=finish.buffer;pivot=(0,4.5u,-11u);rotate=(-10deg,0,0);}
+   cube sign{at=(-4u,14u,-11u);size=(8u,2u,1u);surface=finish.sign;pivot=(0,15u,-10.5u);rotate=(7deg,0,0);}
+   cube route{at=(-2u,14u,-12u);size=(4u,1u,1u);surface=finish.route;}
    bone forward{
-    cube forward_wheel{origin=(-6u,0,-9u);size=(2u,4u,4u);surface=finish.forward_wheel;mirror_x=other_forward_wheel;}
-    cube forward_hub{origin=(-8u,1u,-8u);size=(1u,2u,2u);surface=finish.forward_hub;mirror_x=other_forward_hub;}
-    cube forward_spoke{origin=(-7u,1.5u,-9u);size=(1u,1u,4u);surface=finish.forward_spoke;mirror_x=other_forward_spoke;pivot=(-6.5u,2u,-7u);rotation=(32deg,0,0);}
+    cube forward_wheel{at=(-6u,0,-9u);size=(2u,4u,4u);surface=finish.forward_wheel;mirror_x=other_forward_wheel;}
+    cube forward_hub{at=(-8u,1u,-8u);size=(1u,2u,2u);surface=finish.forward_hub;mirror_x=other_forward_hub;}
+    cube forward_spoke{at=(-7u,1.5u,-9u);size=(1u,1u,4u);surface=finish.forward_spoke;mirror_x=other_forward_spoke;pivot=(-6.5u,2u,-7u);rotate=(32deg,0,0);}
    }
    bone rear{
-    cube rear_wheel{origin=(-6u,0,5u);size=(2u,4u,4u);surface=finish.rear_wheel;mirror_x=other_rear_wheel;}
-    cube rear_hub{origin=(-8u,1u,6u);size=(1u,2u,2u);surface=finish.rear_hub;mirror_x=other_rear_hub;}
-    cube rear_spoke{origin=(-7u,1.5u,5u);size=(1u,1u,4u);surface=finish.rear_spoke;mirror_x=other_rear_spoke;pivot=(-6.5u,2u,7u);rotation=(32deg,0,0);}
+    cube rear_wheel{at=(-6u,0,5u);size=(2u,4u,4u);surface=finish.rear_wheel;mirror_x=other_rear_wheel;}
+    cube rear_hub{at=(-8u,1u,6u);size=(1u,2u,2u);surface=finish.rear_hub;mirror_x=other_rear_hub;}
+    cube rear_spoke{at=(-7u,1.5u,5u);size=(1u,1u,4u);surface=finish.rear_spoke;mirror_x=other_rear_spoke;pivot=(-6.5u,2u,7u);rotate=(32deg,0,0);}
    }
    bone pickup{
-    cube armature{origin=(-3u,19.5u,-4u);size=(1u,1u,10u);surface=finish.armature;mirror_x=other_armature;pivot=(-2.5u,20.0u,1.0u);rotation=(-23deg,0,0);}
+    cube armature{at=(-3u,19.5u,-4u);size=(1u,1u,10u);surface=finish.armature;mirror_x=other_armature;pivot=(-2.5u,20.0u,1.0u);rotate=(-23deg,0,0);}
     bone return_arm{
-     cube bracket{origin=(-3.5u,23.0u,-4u);size=(1u,1u,10u);surface=finish.bracket;mirror_x=other_bracket;pivot=(-3u,23.5u,1.0u);rotation=(24deg,0,0);}
-     cube shoe{origin=(-5u,25.0u,-5u);size=(10u,1u,2u);surface=finish.shoe;}
+     cube bracket{at=(-3.5u,23.0u,-4u);size=(1u,1u,10u);surface=finish.bracket;mirror_x=other_bracket;pivot=(-3u,23.5u,1.0u);rotate=(24deg,0,0);}
+     cube shoe{at=(-5u,25.0u,-5u);size=(10u,1u,2u);surface=finish.shoe;}
     }
    }
   }

@@ -28,7 +28,7 @@ module shockwave {
   }
 
   export element wave_ring : ring {
-    at = 0s..(duration * 0.82);
+    time = 0s..(duration * 0.82);
     blend = additive;
     radius = 2u..radius;
     segments = 24;
@@ -43,7 +43,7 @@ module shockwave {
   }
 
   export emitter debris : voxel_burst {
-    at = 0s..(duration * 0.52);
+    time = 0s..(duration * 0.52);
     seed = seed;
     count = 22;
     shape = ring(radius * 0.35);
@@ -52,7 +52,7 @@ module shockwave {
     life = 0.22s..0.4s;
     gravity = -28u;
     drag = 1.4;
-    ground { y = 0u; bounce = 35%; friction = 75%; }
+    ground { at = 0u; bounce = 35%; friction = 75%; }
     size_over_life = 1.0u -> 0u;
     color_over_life = core -> mid -> edge;
     blend = premul;
@@ -64,7 +64,7 @@ module shockwave {
     loop = once;
     palette = KineticWave;
     element wave_ring : ring {
-      at = 0s..(duration * 0.82);
+      time = 0s..(duration * 0.82);
       blend = additive;
       radius = 2u..radius;
       segments = 24;
@@ -78,7 +78,7 @@ module shockwave {
       alpha = 0.9 -> 0.5 -> 0;
     }
     emitter debris : voxel_burst {
-      at = 0s..(duration * 0.52);
+      time = 0s..(duration * 0.52);
       seed = seed;
       count = 22;
       shape = ring(radius * 0.35);
@@ -87,7 +87,7 @@ module shockwave {
       life = 0.22s..0.4s;
       gravity = -28u;
       drag = 1.4;
-      ground { y = 0u; bounce = 35%; friction = 75%; }
+      ground { at = 0u; bounce = 35%; friction = 75%; }
       size_over_life = 1.0u -> 0u;
       color_over_life = core -> mid -> edge;
       blend = premul;

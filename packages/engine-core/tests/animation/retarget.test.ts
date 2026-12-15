@@ -99,8 +99,8 @@ model hero {
     bind bone LL to skeleton.left_leg; bind bone LS to skeleton.left_shin; bind bone LT to skeleton.left_foot;
     bind bone RL to skeleton.right_leg; bind bone RS to skeleton.right_shin; bind bone RT to skeleton.right_foot;
     geometry {
-      bone R { bone P { cube torso { origin = (-2u, 10u, -2u); size = (4u, 8u, 4u); surface = skin.body; }
-        bone S { bone C { bone N { bone H { cube skull { origin = (-2u,18u,-2u); size = (4u,4u,4u); surface = skin.skull; } } } bone LA { bone LF { bone LH {} } } bone RA { bone RF { bone RH { bone W {} } } } } }
+      bone R { bone P { cube torso { at = (-2u, 10u, -2u); size = (4u, 8u, 4u); surface = skin.body; }
+        bone S { bone C { bone N { bone H { cube skull { at = (-2u,18u,-2u); size = (4u,4u,4u); surface = skin.skull; } } } bone LA { bone LF { bone LH {} } } bone RA { bone RF { bone RH { bone W {} } } } } }
         bone LL { bone LS { bone LT {} } } bone RL { bone RS { bone RT {} } }
       } }
     }

@@ -15,9 +15,9 @@ model lit_datapad {
     bind bone root to rigging.root;
     geometry {
       bone root {
-        cube case { origin = (-2u, 0u, -3u); size = (4u, 1u, 6u); surface = skin.basalt1; }
-        cube display { origin = (-2u, 1u, -3u); size = (4u, 1u, 4u); surface = glow.core; }
-        cube key { origin = (-1u, 1u, 2u); size = (2u, 1u, 1u); surface = skin.brass1; }
+        cube case { at = (-2u, 0u, -3u); size = (4u, 1u, 6u); surface = skin.basalt1; }
+        cube display { at = (-2u, 1u, -3u); size = (4u, 1u, 4u); surface = glow.core; }
+        cube key { at = (-1u, 1u, 2u); size = (2u, 1u, 1u); surface = skin.brass1; }
       }
     }
   }

@@ -31,7 +31,10 @@ const workspaceConfig = (): string =>
 
 const compileAndAudit = (
   source: string,
-  options?: { readonly profile?: AssetQualityProfile; readonly threshold?: number },
+  options?: {
+    readonly profile?: AssetQualityProfile;
+    readonly threshold?: number;
+  },
 ): AuditReport => {
   const compiled = compileDirectoryWorkspace(workspaceConfig(), [
     { path: 'assets/models/main.ashfox', source },
@@ -46,11 +49,11 @@ const lv0Source = (): string => `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart body { layout = box; coverage = opaque; }
@@ -68,7 +71,7 @@ model main {
     requires rig skeleton: R;
     requires surface skin: Skin;
     bind bone root to skeleton.root;
-    geometry { bone root { cube c0 { origin = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
+    geometry { bone root { cube c0 { at = (-4u, 0u, -4u); size = (8u, 8u, 8u); surface = skin.body; } } }
   }
   settings { density = 16; forward = north; profile = creature; }
     skeleton = S;
@@ -79,11 +82,11 @@ const lv1Source = (): string => `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart torso { layout = box; coverage = opaque; }
@@ -110,14 +113,14 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube torso { origin = (-4u, 6u, -3u); size = (8u, 6u, 6u); surface = skin.torso; }
-        cube head { origin = (-3u, 12u, -5u); size = (6u, 5u, 5u); surface = skin.head; }
-        cube ear_l { origin = (-3u, 17u, -3u); size = (2u, 2u, 2u); surface = skin.ear; }
-        cube ear_r { origin = (1u, 17u, -3u); size = (2u, 2u, 2u); surface = skin.ear; }
-        cube leg_fl { origin = (-3u, 0u, -2.5u); size = (2u, 6u, 2u); surface = skin.leg; }
-        cube leg_fr { origin = (1u, 0u, -2.5u); size = (2u, 6u, 2u); surface = skin.leg; }
-        cube leg_bl { origin = (-3u, 0u, 0.5u); size = (2u, 6u, 2u); surface = skin.leg; }
-        cube leg_br { origin = (1u, 0u, 0.5u); size = (2u, 6u, 2u); surface = skin.leg; }
+        cube torso { at = (-4u, 6u, -3u); size = (8u, 6u, 6u); surface = skin.torso; }
+        cube head { at = (-3u, 12u, -5u); size = (6u, 5u, 5u); surface = skin.head; }
+        cube ear_l { at = (-3u, 17u, -3u); size = (2u, 2u, 2u); surface = skin.ear; }
+        cube ear_r { at = (1u, 17u, -3u); size = (2u, 2u, 2u); surface = skin.ear; }
+        cube leg_fl { at = (-3u, 0u, -2.5u); size = (2u, 6u, 2u); surface = skin.leg; }
+        cube leg_fr { at = (1u, 0u, -2.5u); size = (2u, 6u, 2u); surface = skin.leg; }
+        cube leg_bl { at = (-3u, 0u, 0.5u); size = (2u, 6u, 2u); surface = skin.leg; }
+        cube leg_br { at = (1u, 0u, 0.5u); size = (2u, 6u, 2u); surface = skin.leg; }
       }
     }
   }
@@ -202,27 +205,27 @@ const creatureSource = (level: 2 | 3 | 4): string => {
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    joint body { parent = root; role=chest; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    joint head { parent = body; role = head; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    joint jaw { parent = head; role=digit; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    joint leg_fl { parent = body; role=upper_limb;limb=leg;side=none; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    joint leg_fr { parent = body; role=upper_limb;limb=leg;side=none; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
-    ${highCraft ? 'joint tail { parent = body; role = tail; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
-    ${lv4 ? 'joint leg_bl { parent = body; role=upper_limb;limb=leg;side=none; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
-    ${lv4 ? 'joint leg_br { parent = body; role=upper_limb;limb=leg;side=none; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    joint body { parent = root; role=chest; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    joint head { parent = body; role = head; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    joint jaw { parent = head; role=digit; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    joint leg_fl { parent = body; role=upper_limb;limb=leg;side=none; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    joint leg_fr { parent = body; role=upper_limb;limb=leg;side=none; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
+    ${highCraft ? 'joint tail { parent = body; role = tail; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
+    ${lv4 ? 'joint leg_bl { parent = body; role=upper_limb;limb=leg;side=none; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
+    ${lv4 ? 'joint leg_br { parent = body; role=upper_limb;limb=leg;side=none; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }' : ''}
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind body { parent_origin = (0u, 6u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind head { parent_origin = (0u, 5u, -5u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind jaw { parent_origin = (0u, -1u, -2u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind leg_fl { parent_origin = (-3u, -1u, -4u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    bind leg_fr { parent_origin = (3u, -1u, -4u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
-    ${highCraft ? 'bind tail { parent_origin = (0u, 2u, 6u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }' : ''}
-    ${lv4 ? 'bind leg_bl { parent_origin = (-3u, -1u, 4u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }' : ''}
-    ${lv4 ? 'bind leg_br { parent_origin = (3u, -1u, 4u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }' : ''}
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind body { parent_origin = (0u, 6u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind head { parent_origin = (0u, 5u, -5u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind jaw { parent_origin = (0u, -1u, -2u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind leg_fl { parent_origin = (-3u, -1u, -4u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    bind leg_fr { parent_origin = (3u, -1u, -4u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
+    ${highCraft ? 'bind tail { parent_origin = (0u, 2u, 6u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }' : ''}
+    ${lv4 ? 'bind leg_bl { parent_origin = (-3u, -1u, 4u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }' : ''}
+    ${lv4 ? 'bind leg_br { parent_origin = (3u, -1u, 4u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }' : ''}
   }
   motion idle : R {
     duration = 2s; fps = 20; loop = loop; rest_relative = true;
@@ -249,9 +252,9 @@ model main {
         dark = (#32221b, #4a3126, #694536);
         eye = #242630; ${eyePalette}
       }
-      ${highCraft ? 'stamp eye_dot { size = (3px, 3px); rect eye { x = 0px; y = 0px; width = 3px; height = 3px; fill = eye; } dot shine { at = (1px,1px); fill = sparkle; } }' : eyeStamp}
+      ${highCraft ? 'stamp eye_dot { size = (3px, 3px); rect eye { at = (0px, 0px); size = (3px, 3px); fill = eye; } dot shine { at = (1px,1px); fill = sparkle; } }' : eyeStamp}
       ${allBoxIds.map(boxChartRule).join('\n      ')}
-      ${lv4 ? 'chart fin { layout = flat; fill = coat; mask { rect panel1 { x = 0px; y = 1px; width = 2px; height = 1.5px; } rect panel2 { x = 0px; y = 2.5px; width = 1px; height = 1px; } rect panel3 { x = 1px; y = 0px; width = 1px; height = 1px; } rect panel4 { x = 0.5px; y = 0.5px; width = 0.5px; height = 0.5px; } rect panel5 { x = 1px; y = 2.5px; width = 0.5px; height = 0.5px; } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
+      ${lv4 ? 'chart fin { layout = flat; fill = coat; mask { rect panel1 { at = (0px, 1px); size = (2px, 1.5px); } rect panel2 { at = (0px, 2.5px); size = (1px, 1px); } rect panel3 { at = (1px, 0px); size = (1px, 1px); } rect panel4 { at = (0.5px, 0.5px); size = (0.5px, 0.5px); } rect panel5 { at = (1px, 2.5px); size = (0.5px, 0.5px); } } grain = soft; pattern gradient { to = belly; axis = y; space = model; soft = 0.2; } }' : ''}
       grain clustered { seed = 42; }
       tone ${highCraft ? 'painterly' : 'voxel'};
     }
@@ -266,30 +269,30 @@ model main {
     ${lv4 ? 'bind bone leg_fr to skeleton.leg_fr; bind bone tail to skeleton.tail; bind bone leg_bl to skeleton.leg_bl; bind bone leg_br to skeleton.leg_br;' : highCraft ? 'bind bone leg_fr to skeleton.leg_fr; bind bone tail to skeleton.tail;' : ''}
     geometry {
       bone body {
-        cube torso_core { origin = (-4u, 5u, -4u); size = (8u, 7u, 10u); surface = skin.torso; }
-        cube chest { origin = ${lv4 ? '(-3.5u, 4u, -8.5u); size = (7u, 6u, 4u)' : '(-3.5u, 4u, -6.5u); size = (7u, 6u, 5u)'}; ${lv4 ? 'pivot = (0u, 7u, -6.5u); rotation = (12deg, 0deg, 0deg);' : ''} surface = skin.chest; }
-        cube ruff { origin = ${lv4 ? '(-4.5u, 11.5u, -5.5u)' : '(-4.5u, 10u, -5.5u)'}; size = (9u, 3u, 4u); ${lv4 ? 'pivot = (0u, 12.5u, -4u); rotation = (-10deg, 0deg, 0deg);' : ''} surface = skin.ruff; }
-        ${lv4 ? 'cube ridge_l { origin = (-3u, 11.5u, -2u); size = (2u, 2u, 6u); pivot = (-2u, 11.5u, 1u); rotation = (0deg, 0deg, -18deg); mirror_x = ridge_r; surface = skin.ridge; }' : ''}
-        ${lv4 ? 'plane crest_l { origin = (-4u, 11u, -2u); size = (2u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); mirror_x = crest_r; surface = skin.fin; }' : ''}
+        cube torso_core { at = (-4u, 5u, -4u); size = (8u, 7u, 10u); surface = skin.torso; }
+        cube chest { at = ${lv4 ? '(-3.5u, 4u, -8.5u); size = (7u, 6u, 4u)' : '(-3.5u, 4u, -6.5u); size = (7u, 6u, 5u)'}; ${lv4 ? 'pivot = (0u, 7u, -6.5u); rotate = (12deg, 0deg, 0deg);' : ''} surface = skin.chest; }
+        cube ruff { at = ${lv4 ? '(-4.5u, 11.5u, -5.5u)' : '(-4.5u, 10u, -5.5u)'}; size = (9u, 3u, 4u); ${lv4 ? 'pivot = (0u, 12.5u, -4u); rotate = (-10deg, 0deg, 0deg);' : ''} surface = skin.ruff; }
+        ${lv4 ? 'cube ridge_l { at = (-3u, 11.5u, -2u); size = (2u, 2u, 6u); pivot = (-2u, 11.5u, 1u); rotate = (0deg, 0deg, -18deg); mirror_x = ridge_r; surface = skin.ridge; }' : ''}
+        ${lv4 ? 'plane crest_l { at = (-4u, 11u, -2u); size = (2u, 4u); u_axis = (0u, 0u, 1u); v_axis = (0u, 1u, 0u); mirror_x = crest_r; surface = skin.fin; }' : ''}
         bone head {
-          cube skull { origin = (-4u, 9u, -12u); size = (8u, 7u, 7u); ${highCraft ? 'pivot = (0u, 12u, -9u); rotation = (5deg, 0deg, 0deg);' : ''} surface = skin.head; }
-          cube muzzle { origin = (-2.5u, 9.5u, -15u); size = (5u, 3u, 4u); surface = skin.muzzle; }
-          cube nose { origin = (-1u, 11.5u, ${lv4 ? '-16u); size = (2u, 2u, 2u)' : '-16u); size = (2u, 1u, 1u)'}; surface = skin.nose; }
-          cube ear_l { origin = (-4u, 16u, -10u); size = (2u, 4u, 2u); ${highCraft ? 'pivot = (-3u, 15u, -9u); rotation = (0deg, 0deg, -16deg); mirror_x = ear_r;' : ''} surface = skin.ear; }
-          ${!highCraft ? 'cube ear_r { origin = (2u, 16u, -10u); size = (2u, 4u, 2u); surface = skin.ear; }' : ''}
+          cube skull { at = (-4u, 9u, -12u); size = (8u, 7u, 7u); ${highCraft ? 'pivot = (0u, 12u, -9u); rotate = (5deg, 0deg, 0deg);' : ''} surface = skin.head; }
+          cube muzzle { at = (-2.5u, 9.5u, -15u); size = (5u, 3u, 4u); surface = skin.muzzle; }
+          cube nose { at = (-1u, 11.5u, ${lv4 ? '-16u); size = (2u, 2u, 2u)' : '-16u); size = (2u, 1u, 1u)'}; surface = skin.nose; }
+          cube ear_l { at = (-4u, 16u, -10u); size = (2u, 4u, 2u); ${highCraft ? 'pivot = (-3u, 15u, -9u); rotate = (0deg, 0deg, -16deg); mirror_x = ear_r;' : ''} surface = skin.ear; }
+          ${!highCraft ? 'cube ear_r { at = (2u, 16u, -10u); size = (2u, 4u, 2u); surface = skin.ear; }' : ''}
           bone jaw {
-            cube lower_jaw { origin = (-2u, 8u, -14.5u); size = (4u, 2u, 4u); ${lv4 ? 'pivot = (0u, 9.5u, -11u); rotation = (8deg, 0deg, 0deg);' : ''} surface = skin.jaw; }
+            cube lower_jaw { at = (-2u, 8u, -14.5u); size = (4u, 2u, 4u); ${lv4 ? 'pivot = (0u, 9.5u, -11u); rotate = (8deg, 0deg, 0deg);' : ''} surface = skin.jaw; }
           }
         }
         bone leg_fl {
-          cube upper_fl { origin = ${lv4 ? '(-4.5u, 3u, -5.5u); size = (3u, 3u, 3u)' : '(-4.5u, 3u, -5.5u); size = (3u, 5u, 3u)'}; ${highCraft ? 'mirror_x = upper_fr;' : ''} surface = skin.u_leg_f; }
-          cube paw_fl { origin = (-4u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }
-          ${!highCraft ? 'cube upper_fr { origin = (1.5u, 3u, -5.5u); size = (3u, 5u, 3u); surface = skin.u_leg_f; } cube paw_fr { origin = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }' : ''}
+          cube upper_fl { at = ${lv4 ? '(-4.5u, 3u, -5.5u); size = (3u, 3u, 3u)' : '(-4.5u, 3u, -5.5u); size = (3u, 5u, 3u)'}; ${highCraft ? 'mirror_x = upper_fr;' : ''} surface = skin.u_leg_f; }
+          cube paw_fl { at = (-4u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }
+          ${!highCraft ? 'cube upper_fr { at = (1.5u, 3u, -5.5u); size = (3u, 5u, 3u); surface = skin.u_leg_f; } cube paw_fr { at = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; }' : ''}
         }
-        ${highCraft ? 'bone leg_fr { cube paw_fr { origin = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; } }' : ''}
-        ${lv4 ? 'bone leg_bl { cube upper_bl { origin = (-4.5u, 3u, 2.5u); size = (3u, 3u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { origin = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : highCraft ? 'cube upper_bl { origin = (-4.5u, 3u, 2.5u); size = (3u, 5u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { origin = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } cube paw_br { origin = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; }' : ''}
-        ${lv4 ? 'bone leg_br { cube paw_br { origin = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : ''}
-        ${highCraft ? `bone tail { cube tail_a { origin = (-2u, 6u, 5u); size = (4u, 4u, 6u); pivot = (0u, 8u, 5u); rotation = (18deg, 0deg, 0deg); surface = skin.tail_a; } cube tail_b { origin = (-1.5u, 7u, 10u); size = (3u, 3u, 5u); ${lv4 ? 'pivot = (0u, 8.5u, 10u); rotation = (24deg, 0deg, 0deg);' : ''} surface = skin.tail_b; } }` : ''}
+        ${highCraft ? 'bone leg_fr { cube paw_fr { at = (1u, 0u, -6u); size = (3u, 3u, 4u); surface = skin.paw_f; } }' : ''}
+        ${lv4 ? 'bone leg_bl { cube upper_bl { at = (-4.5u, 3u, 2.5u); size = (3u, 3u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { at = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : highCraft ? 'cube upper_bl { at = (-4.5u, 3u, 2.5u); size = (3u, 5u, 3u); mirror_x = upper_br; surface = skin.u_leg_b; } cube paw_bl { at = (-4u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } cube paw_br { at = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; }' : ''}
+        ${lv4 ? 'bone leg_br { cube paw_br { at = (1u, 0u, 2u); size = (3u, 3u, 4u); surface = skin.paw_b; } }' : ''}
+        ${highCraft ? `bone tail { cube tail_a { at = (-2u, 6u, 5u); size = (4u, 4u, 6u); pivot = (0u, 8u, 5u); rotate = (18deg, 0deg, 0deg); surface = skin.tail_a; } cube tail_b { at = (-1.5u, 7u, 10u); size = (3u, 3u, 5u); ${lv4 ? 'pivot = (0u, 8.5u, 10u); rotate = (24deg, 0deg, 0deg);' : ''} surface = skin.tail_b; } }` : ''}
       }
     }
   }
@@ -304,11 +307,11 @@ const propSource = (profileLine = 'profile = prop;'): string => `ashfox 1
 model main {
   resource R : rig_contract {
     handedness = right;
-    frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); }
-    joint root { parent = none; role = root; frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } channels = rotation; mirror = none; }
+    frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); }
+    joint root { parent = none; role = root; frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } channels = rotation; mirror = none; }
   }
   skeleton S : R {
-    bind root { parent_origin = (0u, 0u, 0u); frame { x = (1, 0, 0); y = (0, 1, 0); z = (0, 0, 1); } }
+    bind root { parent_origin = (0u, 0u, 0u); frame { x_axis = (1, 0, 0); y_axis = (0, 1, 0); z_axis = (0, 0, 1); } }
   }
   resource Skin : surface_contract {
     chart base { layout = box; coverage = opaque; }
@@ -334,9 +337,9 @@ model main {
     bind bone root to skeleton.root;
     geometry {
       bone root {
-        cube foot { origin = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.base; }
-        cube core { origin = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = skin.metal; }
-        cube cap { origin = (-3.5u, 8u, -3.5u); size = (7u, 2u, 7u); pivot = (0u, 8u, 0u); rotation = (0deg, 22.5deg, 0deg); surface = skin.cap; }
+        cube foot { at = (-3u, 0u, -3u); size = (6u, 2u, 6u); surface = skin.base; }
+        cube core { at = (-2u, 2u, -2u); size = (4u, 6u, 4u); surface = skin.metal; }
+        cube cap { at = (-3.5u, 8u, -3.5u); size = (7u, 2u, 7u); pivot = (0u, 8u, 0u); rotate = (0deg, 22.5deg, 0deg); surface = skin.cap; }
       }
     }
   }

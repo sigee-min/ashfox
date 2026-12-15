@@ -16,7 +16,7 @@ for (const direction of ['north', 'east', 'south', 'west']) {
     `ashfox 1 structure seats {
  import "std/asset/furniture/seating" as seats;
  size=(19b,8b,12b); palette { oak=oak_planks; }
- floor f { y=0b; height=6b;
+ floor f { at=0b; height=6b;
  room r { from=(1b,1b); size=(17b,10b); floor=oak; wall=oak; ceiling=oak;
  interior { ${placements.join('\n')} }
  }
