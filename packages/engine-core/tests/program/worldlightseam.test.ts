@@ -36,7 +36,7 @@ structure ${name} {
     floor = stone_bricks;
     roof = red_terracotta;
     gold = gold_block;
-    core = "${core}";
+    core = ${core};
   }
   box { from = (0b, 0b, 0b); to = (4b, 0b, 4b); block = floor; }
   box { from = (0b, 3b, 0b); to = (4b, 3b, 4b); block = roof; }
@@ -83,8 +83,8 @@ ${settlement('clay_village', 'clay_hut', ...CLAY_AT)}
 const world = compileWithStdLook(source, {
   trees: testWorldTrees(source),
   structures: new Map([
-    ['lamp_hut', compileHut('lamp_hut', 'minecraft:lantern')],
-    ['clay_hut', compileHut('clay_hut', 'minecraft:red_terracotta')],
+    ['lamp_hut', compileHut('lamp_hut', 'lantern')],
+    ['clay_hut', compileHut('clay_hut', 'red_terracotta')],
   ]),
   file,
 });
