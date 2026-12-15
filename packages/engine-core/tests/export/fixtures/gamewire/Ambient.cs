@@ -11,10 +11,16 @@ internal static class Ambient
     {
         var life = JsonUtility.FromJson<AshfoxWorldLife>(File.ReadAllText("population.json"));
         var models = AshfoxLifeModel.Load(life, ".");
-        if (models.Count != 3 || models["wagon"].Bat != null || !models["elk"].Clips.ContainsKey("browse")
+        if (models.Count != 5 || models["wagon"].Bat != null || !models["elk"].Clips.ContainsKey("browse")
             || !models["miner"].Clips.ContainsKey("work"))
             throw new Exception("Resolved population sidecars");
+        foreach (var id in new[] { "swift", "tern" })
+            if (!models[id].Clips.ContainsKey("glide") || !models[id].Clips.ContainsKey("flap"))
+                throw new Exception("Missing flight clips for " + id);
         foreach (var invalid in new[] {
+            "{\"residentModels\":[],\"flocks\":[{}]}",
+            "{\"residentModels\":[],\"flocks\":[{\"model\":\"../bad\"}]}",
+            "{\"residentModels\":[],\"flocks\":[{\"model\":\"elk\"}],\"animals\":[{\"species\":\"elk\",\"feed\":\"browse\",\"scale\":1.5}]}",
             "{\"residentModels\":[null]}",
             "{\"archetypes\":[\"miner\"]}",
             "{\"residentModels\":[],\"animals\":[{\"species\":\"elk\"}]}",

@@ -105,7 +105,16 @@ export const LIFE: AshfoxWorldLifeMeta = {
       ],
     },
   ],
-  flocks: [{ id: 'crows', center: [0, 40, 0], radius: 12, count: 7, stages: ['noon'] }],
+  flocks: [
+    {
+      id: 'crows',
+      model: 'flock_bird',
+      center: [0, 40, 0],
+      radius: 12,
+      count: 7,
+      stages: ['noon'],
+    },
+  ],
   residentModels: ['npc_farmer'],
 };
 

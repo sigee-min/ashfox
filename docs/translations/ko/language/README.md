@@ -931,6 +931,7 @@ Planning inputs
 | `palette` | `{"kind":"enum","values":["timber_stone","masonry_slate","stucco_tile","concrete_glass","modular_alloy"]}` | false | — | Default building palette. |
 | `vehicles` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Vehicle designs in lane order. |
 | `animals` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Animal designs in selection order. |
+| `flock` | `{"kind":"asset"}` | true | — | Model ID for a flock above the tallest roof. |
 | `population` | `{"kind":"list","of":{"kind":"asset"},"maxItems":128}` | true | `[]` | Resident designs in selection order. |
 | `crossings` | `{"kind":"asset"}` | false | — | Ordered automatic bridge rules. |
 | `windows` | `{"kind":"asset"}` | false | — | Window materials, grid and lighting. |

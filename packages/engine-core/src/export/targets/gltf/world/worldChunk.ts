@@ -1,5 +1,5 @@
 import type { SpriteProduct } from '../../../../compiler/sprite/contract';
-import type { WorldProduct } from '../../../../compiler/world/contract';
+import type { WorldProduct, SettlementTheme } from '../../../../compiler/world/contract';
 import { atmosphereFromLook } from '../../../../../../../packages/library/sdk/spec/lookAtmosphere';
 import { sourceTable } from './surfaceRegistry';
 import type { FloraCellId } from '../../../../project/directory/worldFlora';
@@ -220,6 +220,13 @@ const manifestNetworkFields = (product: WorldProduct) => ({
   ),
 });
 
+// The resolved model travels only on life.flocks, never as a second runtime binding.
+const withoutFlock = <T extends { readonly theme?: SettlementTheme }>(value: T) => {
+  if (!value.theme) return value;
+  const { flock, ...theme } = value.theme;
+  return { ...value, theme };
+};
+
 /** Serializes the deterministic `.world.json` world manifest (wire schema in `worldManifest.ts`). */
 export const buildWorldManifestJson = (
   product: WorldProduct,
@@ -258,7 +265,9 @@ export const buildWorldManifestJson = (
     worldState: product.worldState,
     ambience: product.ambience,
     regions: product.source.regions,
-    settlements: product.settlements,
+    settlements: product.settlements.map((s) =>
+      s.village ? { ...withoutFlock(s), village: withoutFlock(s.village) } : withoutFlock(s),
+    ),
     ...manifestNetworkFields(product),
     waterfalls: product.waterfalls,
     lakes: product.lakes,

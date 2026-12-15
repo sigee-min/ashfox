@@ -2,7 +2,6 @@ import { WORLD_LIFE_CATALOG } from '../content/worldLife.ts';
 import { isWireRecord } from './wire.ts';
 import { failWorldWire } from './worldWire.ts';
 
-export const WORLD_FLOCK_MODEL = WORLD_LIFE_CATALOG.flock;
 export const NPC_CLIPS = WORLD_LIFE_CATALOG.motions.resident;
 export interface WorldModelBinding {
   readonly id: string;
@@ -20,7 +19,6 @@ function animalBinding(animal: unknown): WorldModelBinding {
   if (
     !isWireRecord(animal) ||
     !isLifeName(animal.species) ||
-    animal.species === WORLD_FLOCK_MODEL ||
     !isLifeName(animal.feed) ||
     typeof animal.scale !== 'number' ||
     !Number.isFinite(animal.scale) ||
@@ -31,13 +29,16 @@ function animalBinding(animal: unknown): WorldModelBinding {
 }
 
 /** Validate identities and sidecar requirements before constructing manifest-relative paths. */
-export function worldModelBindings(life: unknown): WorldModelBinding[] {
+export function worldModelBindings(
+  life: unknown,
+  conflict: (id: string) => never = (id) => failWorldWire('Conflicting life model ' + id),
+): WorldModelBinding[] {
   if (!isWireRecord(life)) return [];
   const models = new Map<string, WorldModelBinding>();
   const add = (model: WorldModelBinding) => {
     const old = models.get(model.id);
     if (old && (old.scale !== model.scale || old.clips.join() !== model.clips.join()))
-      failWorldWire('Conflicting life model ' + model.id);
+      conflict(model.id);
     models.set(model.id, model);
   };
   for (const id of Array.isArray(life.residentModels) ? life.residentModels : []) {
@@ -45,8 +46,11 @@ export function worldModelBindings(life: unknown): WorldModelBinding[] {
     add({ id, clips: NPC_CLIPS, scale: 1 });
   }
   for (const animal of Array.isArray(life.animals) ? life.animals : []) add(animalBinding(animal));
-  if (Array.isArray(life.flocks) && life.flocks.length)
-    add({ id: WORLD_FLOCK_MODEL, clips: WORLD_LIFE_CATALOG.motions.flight, scale: 0.42 });
+  for (const flock of Array.isArray(life.flocks) ? life.flocks : []) {
+    if (!isWireRecord(flock) || !isLifeName(flock.model))
+      return failWorldWire('Invalid flock model');
+    add({ id: flock.model, clips: WORLD_LIFE_CATALOG.motions.flight, scale: 0.42 });
+  }
   for (const vehicle of Array.isArray(life.vehicles) ? life.vehicles : []) {
     if (!isWireRecord(vehicle) || !isLifeName(vehicle.model) || !isLifeName(vehicle.kind))
       return failWorldWire('Invalid vehicle model');

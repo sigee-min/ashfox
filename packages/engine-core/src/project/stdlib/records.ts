@@ -11,6 +11,7 @@ type SchemaId = TypedDesign['schema'];
 export type RecordEntry<S extends SchemaId> = Extract<TypedDesign, { schema: S }> & {
   readonly id: string;
   readonly file: string;
+  readonly span?: SourceSpan;
 };
 interface RecordRef {
   readonly id: string;
@@ -103,7 +104,7 @@ const collect = (bySchema: Entries, file: string, unit: RecordModule) => {
             file,
         },
       ]);
-    entries.set(key, Object.freeze({ ...design, id, file }));
+    entries.set(key, Object.freeze({ ...design, id, file, span: unit.spans.get(id) }));
     bySchema.set(design.schema, entries);
   }
 };

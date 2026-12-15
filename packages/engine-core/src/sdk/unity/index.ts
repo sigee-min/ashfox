@@ -8,7 +8,6 @@ import { ambienceModels, ambientModels } from './ambient';
 import { gradeShader } from '../grade';
 import { GAME_WIRE_LIMITS } from '../gameManifest';
 import { foliageSampler } from '../../../../library/sdk/spec/foliage';
-import { unityLifeModels } from '../lifeModels';
 import {
   resolveSdkMajor,
   type GeneratedSdkFile,
@@ -237,7 +236,12 @@ const composeManifest = (
       .replace('@BAT_VERSION@', String(GAME_WIRE_LIMITS.crowdBatVersion))
       .replace(
         '// @ashfox:life-models',
-        () => ambienceModels() + '\n' + ambientModels() + '\n' + unityLifeModels(),
+        () =>
+          ambienceModels() +
+          '\n' +
+          ambientModels() +
+          '\n' +
+          readSdkCoreFile('unity', 'LifeModels.cs'),
       ),
     '    // @ashfox:tuning-types',
     buildUnityRuntimeTuningBlock(crowdShader, terrainArrayShader),

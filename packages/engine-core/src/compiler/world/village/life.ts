@@ -21,6 +21,8 @@ const birdsOver = (
   s: WorldCompiledSettlement,
   buildings: readonly RoofedBuilding[],
 ): readonly WorldBirdFlock[] => {
+  const model = s.theme?.flock;
+  if (model === undefined) return [];
   const tallest = buildings.reduce<RoofedBuilding | null>(
     (a, b) => (a && a.roofY >= b.roofY ? a : b),
     null,
@@ -30,6 +32,7 @@ const birdsOver = (
   return [
     {
       id: `flock_${s.name}`,
+      model,
       settlement: s.name,
       center: [round2(x), round2(tallest.roofY + FLOCK_CLEARANCE_M), round2(z)],
       radius: round2(Math.min(26, Math.max(10, s.radius * 0.4))),

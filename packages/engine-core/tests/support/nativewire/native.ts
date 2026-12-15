@@ -329,6 +329,7 @@ function writeLifeFixture(dir: string, { manifest, glb }: ReturnType<typeof wetF
     residents: [{ model: 'miner', carry: 'dusk', speedMps: 1.3 }],
     animals: [{ species: 'elk', scale: 1.5, feed: 'browse' }],
     vehicles: [{ kind: 'utility', model: 'wagon' }],
+    flocks: [{ model: 'tern' }, { model: 'swift' }, { model: 'tern' }],
     ambientEmitters: [],
   };
   const read = (value: unknown) =>

@@ -8,7 +8,13 @@ static func population(check: Callable) -> void:
 	var life: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://population.json"))
 	var models := {}
 	check.call(AshfoxRuntime.AshfoxLifeModels.read(life, "res://", models), "resolved population")
-	check.call(models.size() == 3 and not models.wagon.has("bat") and models.elk.meta.clips.has("browse") and models.miner.meta.clips.has("work"), "population sidecars")
+	check.call(models.size() == 5 and not models.wagon.has("bat") and models.elk.meta.clips.has("browse") and models.miner.meta.clips.has("work"), "population sidecars")
+	for id in ["swift", "tern"]:
+		check.call(models[id].meta.clips.has_all(["glide", "flap"]), "flight clips for " + id)
+	for model in [null, "../bad", "elk"]:
+		var bad := life.duplicate(true)
+		bad.flocks[0].model = model
+		check.call(not AshfoxRuntime.AshfoxLifeModels.read(bad, "res://", {}), "reject invalid or conflicting flock")
 	for invalid in [{}, {"archetypes": ["miner"]}, {"residentModels": [], "animals": [{"species": "elk"}]}, {"residentModels": [], "vehicles": [{"kind": "utility"}]}]:
 		check.call(not AshfoxRuntime.AshfoxLifeModels.read(invalid, "res://", {}), "reject retired life record")
 

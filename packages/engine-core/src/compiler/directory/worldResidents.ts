@@ -2,10 +2,7 @@ import type { AssetProfile } from '../assets/contract';
 import { pickAsset, tagMatcher, type AssetCandidate } from '../assets/tagQuery';
 import { floraKey, type RecordScope } from '../../project/stdlib/records';
 import { isStdAssetPath, virtualLibrarySpecifierFromPath } from '../../project/stdlib/resolve';
-import {
-  WORLD_FLOCK_MODEL,
-  worldLifeModels,
-} from '../../../../../packages/library/sdk/spec/lifeModels';
+import { worldModelBindings } from '../../../../../packages/library/sdk/spec/lifeModels';
 import { entryBucketViolation } from '../../project/directory/canonicalLayout';
 import { inspectNativeSource, type NativeSourceMetadata } from '../../project/directory/source';
 import { growthPath } from '../../project/world/contract';
@@ -283,20 +280,32 @@ export const assertWorldResidentModels = (
   validateEntryImports(unit.entryImports, unit, entryPath, consumedStamps(world, kitStamps));
   const life = world.worldState.life;
   if (!life) return;
-  const missing = worldLifeModels(life).filter((a) => !models.byArchetype.has(a));
-  if (missing.length === 0) return;
-  const settlement =
-    life.residents.find((r) => r.model === missing[0])?.settlement ??
-    life.animals.find((a) => a.species === missing[0])?.settlement ??
-    (missing[0] === WORLD_FLOCK_MODEL
-      ? life.flocks[0]?.settlement
-      : life.vehicles?.find((v) => v.model === missing[0])?.settlement);
-  failWorldImport(
-    entryPath,
-    unit.settlements.find((s) => s.name === settlement)?.span ??
+  const owner = (id: string) => {
+    const settlement =
+      life.flocks.find((f) => f.model === id)?.settlement ??
+      life.residents.find((r) => r.model === id)?.settlement ??
+      life.animals.find((a) => a.species === id)?.settlement ??
+      life.vehicles?.find((v) => v.model === id)?.settlement;
+    return (
+      unit.settlements.find((s) => s.name === settlement)?.span ??
       unit.boulevards.find((b) => streetwallSettlementName(b.name) === settlement)?.streetwall
         ?.span ??
-      unit.look.span,
+      unit.look.span
+    );
+  };
+  const bindings = worldModelBindings(life, (id) =>
+    failWorldImport(
+      entryPath,
+      owner(id),
+      'one compatible role per model',
+      'Conflicting life model ' + id,
+    ),
+  );
+  const missing = bindings.filter(({ id }) => !models.byArchetype.has(id)).map(({ id }) => id);
+  if (missing.length === 0) return;
+  failWorldImport(
+    entryPath,
+    owner(missing[0]!),
     `model imports providing life models for world "${unit.id}"`,
     `missing ${missing.join(', ')}`,
   );

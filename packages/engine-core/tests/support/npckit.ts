@@ -166,6 +166,10 @@ export const realNpcLoader = async (
     });
     for (const f of delivered.files) files.set(`npcs/${f.path}`, f.bytes);
   }
+  return npcSidecarLoader(files);
+};
+
+export const npcSidecarLoader = (files: ReadonlyMap<string, Uint8Array>): AshfoxWorldNpcLoader => {
   const decoder = (
     MeshoptModule as { MeshoptDecoder?: Parameters<GLTFLoader['setMeshoptDecoder']>[0] }
   ).MeshoptDecoder;

@@ -1,3 +1,13 @@
+import * as THREE from 'three';
+import { buildWorldManifestJson } from '../../src/export/targets/gltf/world/worldChunk';
+import { readWorldManifest } from '../../src/export/targets/gltf/world/worldManifest';
+import { SourceFailureError } from '../../src/project/source/failure';
+import { WorldInputError } from '../../src/project/world';
+import { npcSidecarLoader } from '../support/npckit';
+import {
+  loadWorldNpcKit,
+  createWorldLifeController,
+} from '../../../library/sdk/three/adapters/v185';
 import { worldModelBindings } from '../../../../packages/library/sdk/spec/lifeModels';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -111,10 +121,151 @@ const hamletSidecars = (files: readonly DirectoryFile[]) =>
     workspace: HAMLET_WORKSPACE,
   });
 
+const themePath = 'library/std/world/theme/settlements.ashfox';
+
+const flockHamlet = (model: string | undefined) => {
+  const files = hamletFiles().map(({ path, source }) => ({
+    path,
+    source: path === HAMLET_WORLD_PATH ? source.replace(/^.*flock_bird.*$/m, '') : source,
+  }));
+  const map = new Map(withStd(files));
+  map.set(themePath, {
+    path: themePath,
+    source: map
+      .get(themePath)!
+      .source.replace('flock = flock_bird;', model === undefined ? '' : 'flock = ' + model + ';'),
+  });
+  return prepareDirectoryWorld(map, HAMLET_WORLD_PATH, HAMLET_WORKSPACE.packages).world;
+};
+
+const testFlockBindings = async () => {
+  assert.deepEqual(flockHamlet(undefined).worldState.life!.flocks, []);
+  assert.throws(
+    () => flockHamlet('"../bad"'),
+    (error) => {
+      assert.ok(error instanceof SourceFailureError);
+      assert.equal(error.diagnostics[0]!.location?.file, themePath);
+      assert.match(error.message, /Invalid flock model/);
+      return true;
+    },
+  );
+  assert.throws(
+    () => flockHamlet('tern'),
+    (error) => {
+      assert.ok(error instanceof WorldInputError);
+      assert.equal(error.detail.file, HAMLET_WORLD_PATH);
+      assert.match(error.message, /missing tern/);
+      const source = hamletFiles().find((f) => f.path === HAMLET_WORLD_PATH)!.source;
+      assert.match(source.split('\n')[error.detail.span!.start.line - 1]!, /settlement hamlet/);
+      return true;
+    },
+  );
+  assert.throws(
+    () => flockHamlet('chicken'),
+    (error) => {
+      assert.ok(error instanceof WorldInputError);
+      assert.equal(error.detail.file, HAMLET_WORLD_PATH);
+      assert.match(error.message, /Conflicting life model chicken/);
+      return true;
+    },
+  );
+
+  const files = hamletFiles().map(({ path, source }) => {
+    if (path !== HAMLET_WORLD_PATH) return { path, source };
+    const second = source
+      .slice(source.indexOf('  settlement hamlet'), source.lastIndexOf('}'))
+      .replace('settlement hamlet {', 'settlement harbor { theme = TownTheme;')
+      .replace('at = (0, 0)', 'at = (32, 0)');
+    return {
+      path,
+      source:
+        source
+          .slice(0, source.lastIndexOf('}'))
+          .replace(
+            'world hamlet {',
+            'world hamlet { import "../models/livestock/tern.ashfox" as tern;',
+          )
+          .replace(
+            'settlement hamlet {\n    at = (0, 0)',
+            'settlement hamlet {\n    at = (-32, 0)',
+          ) +
+        second +
+        '}',
+    };
+  });
+  const bird = files.find((f) => f.path.endsWith('/flock_bird.ashfox'))!;
+  files.push({
+    path: bird.path.replace('flock_bird', 'tern'),
+    source: bird.source.replaceAll('flock_bird', 'tern'),
+  });
+  const map = new Map(withStd(files));
+  map.set(themePath, {
+    path: themePath,
+    source: map
+      .get(themePath)!
+      .source.replace('flock = flock_bird;', 'flock = tern;')
+      .replaceAll(', LargeHerd, SmallHerd', ''),
+  });
+  const world = prepareDirectoryWorld(map, HAMLET_WORLD_PATH, HAMLET_WORKSPACE.packages).world;
+  const doc = JSON.parse(buildWorldManifestJson(world, [], false, []));
+  readWorldManifest(doc);
+  const life = doc.worldState.life as NonNullable<typeof world.worldState.life>;
+  assert.deepEqual(life.flocks, world.worldState.life!.flocks);
+  assert.deepEqual(
+    life.flocks.map((f) => [f.settlement, f.model]),
+    [
+      ['hamlet', 'tern'],
+      ['harbor', 'flock_bird'],
+    ],
+  );
+  const sidecars = await compileWorldLifeModels(world, {
+    files,
+    sourcePath: HAMLET_WORLD_PATH,
+    workspace: HAMLET_WORKSPACE,
+  });
+  const bytes = new Map(sidecars.map((f) => [f.path, f.bytes]));
+  for (const model of ['tern', 'flock_bird']) {
+    const base = 'npcs/' + model;
+    assert.equal(Buffer.from(bytes.get(base + '.glb')!).toString('utf8', 0, 4), 'glTF');
+    const meta = JSON.parse(Buffer.from(bytes.get(base + '.bat.json')!).toString());
+    assert.equal(bytes.get(base + '.bat.bin')!.length, meta.width * meta.height * 8);
+    assert.deepEqual(Object.keys(meta.clips).sort(), ['flap', 'glide']);
+  }
+  const kit = await loadWorldNpcKit(worldModelBindings(life), npcSidecarLoader(bytes));
+  const root = new THREE.Group();
+  const controller = createWorldLifeController(root, life, { npcs: kit });
+  controller.update(0.5, 'noon');
+  const birds: THREE.InstancedMesh[] = [];
+  root.traverseVisible((o) => {
+    if (o instanceof THREE.InstancedMesh && o.name === 'ashfoxWorldBirds') birds.push(o);
+  });
+  assert.equal(birds.length, 2);
+  for (const [i, mesh] of birds.entries()) {
+    const flock = life.flocks.find((f) => f.model === ['flock_bird', 'tern'][i])!;
+    assert.equal(mesh.count, flock.count);
+    const pose = new THREE.Matrix4();
+    mesh.getMatrixAt(0, pose);
+    assert.ok(Math.abs(pose.elements[12]! - flock.center[0]) <= flock.radius);
+    assert.ok(Math.abs(pose.getMaxScaleOnAxis() - 0.42) < 1e-6);
+  }
+  controller.dispose();
+};
+
 const testHamletCompilesItsNpcs = async (): Promise<void> => {
   const files = hamletFiles();
   const world = compileHamlet(files);
   assert.deepEqual(world.worldState.life?.residentModels, ['npc_villager']);
+  assert.deepEqual(world.worldState.life?.flocks, [
+    {
+      id: 'flock_hamlet',
+      settlement: 'hamlet',
+      model: 'flock_bird',
+      center: [-5.5, 40, 11.5],
+      radius: 10,
+      count: 7,
+      stages: ['dawn', 'noon', 'golden_hour'],
+    },
+  ]);
   const sidecars = await hamletSidecars(files);
   assert.deepEqual(
     sidecars.map((f) => f.path),
@@ -438,6 +589,7 @@ const testStandardSidecars = async () => {
 };
 
 const pending = (async () => {
+  await testFlockBindings();
   await testStandardSidecars();
   await testHamletCompilesItsNpcs();
   await testHamletWithoutArchetypeFailsClosed();

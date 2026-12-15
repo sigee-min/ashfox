@@ -421,6 +421,19 @@ structure hall {
     assert.equal(manifest.atmosphere?.fogColor, expected.fogColor);
     assert.equal(manifest.atmosphere?.fogDensity, expected.fogDensity);
     assert.equal(doc.worldState.defaultStage, stage);
+    const flock = doc.worldState.life!.flocks[0]!;
+    assert.equal(flock.model, 'flock_bird');
+    assert.throws(
+      () =>
+        readWorldManifest({
+          ...doc,
+          worldState: {
+            ...doc.worldState,
+            life: { ...doc.worldState.life, flocks: [{ ...flock, model: '../invalid' }] },
+          },
+        }),
+      /Invalid flock model/,
+    );
     assert.deepEqual(
       doc.worldState.timeStages.find((s) => s.stage === stage),
       expected,
