@@ -66,7 +66,7 @@ const room = view('lodge', 'night', '5.5,33.2,11', '5.5,33.2,18', 60, [640, 400]
 const views = (name: Street) =>
   name === 'district'
     ? 'look { preset = sunlit_voxel; fog_density = 0.009; }\n' +
-      view('npc_closeup', 'noon', '13.95,32.3,-34.5', '10.5,31.86,-34.5', 26) +
+      view('npc_closeup', 'noon', '48.8,31.55,13.35', '47.5,30.86,9.5', 26) +
       view('plaza_day', 'noon', '0,35,6', '-9,45,-18') +
       view('plaza_night', 'night', '0,35,6', '-9,45,-18') +
       view('paving', 'night', '-9,32.6,0', '-2,32,1') +
@@ -340,7 +340,7 @@ const DISTRICT_GATE: CaptureGate = {
   world: 'district',
   day: 'plaza_day',
   night: 'plaza_night',
-  resident: 'resident_millbank_lot_2',
+  resident: 'resident_millbank_lot_7',
   sameFraming: true,
 };
 
