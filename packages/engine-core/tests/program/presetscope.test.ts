@@ -3,6 +3,7 @@ import { resolveWorldAmbient } from '../../src/compiler/world/ambientDesign';
 import { resolveWorldAmbience } from '../../src/compiler/world/ambienceDesign';
 import { resolveWorldWaterModule } from '../../src/compiler/world/waterLook';
 import { createRecordScope, type RecordModuleCache } from '../../src/project/stdlib/records';
+import { standardPath } from '../../src/project/stdlib/defaults';
 import { virtualLibraryLogicalPath } from '../../src/project/stdlib/resolve';
 import { ambientSpec, ambienceSpec, waterSpec, INDEX_PATH } from '../support/defaults';
 import { STD_LOOK_LIBRARY } from '../support/look';
@@ -15,7 +16,12 @@ const read = (path: string) => sources.get(path);
 const audio = virtualLibraryLogicalPath(ambienceSpec);
 const vfx = virtualLibraryLogicalPath(ambientSpec);
 const water = virtualLibraryLogicalPath(waterSpec);
-const paths = [audio, vfx, water];
+const fixtures = standardPath(read, 'fixtures');
+const assets = [
+  fixtures,
+  ...['dressing', 'flora', 'natural', 'trees'].map((ns) => standardPath(read, ns)),
+];
+const paths = [audio, vfx, water, ...assets];
 const scope = createRecordScope(paths, read);
 const json = (value: unknown) => JSON.stringify(value);
 const standalone = () => {
@@ -25,8 +31,20 @@ const standalone = () => {
     return read(path);
   };
   const effects = resolveWorldAmbient(entry, lookup);
-  assert.deepEqual([...reads], [INDEX_PATH, vfx]);
-  assert.deepEqual(effects, resolveWorldAmbient(entry, read, scope));
+  assert.deepEqual([...reads], [INDEX_PATH, vfx, ...assets]);
+  // Compare compiled selectors by behavior across the authored site tags.
+  const snapshot = ({ modulePath, ambient: { kits, ...ambient } }: typeof effects) => {
+    const tags = scope.records
+      .all('dressing_kit')
+      .flatMap(({ value }) => Object.values(value.when?.tags ?? {}).flat());
+    const sites = [[], ...[...new Set(tags)].map((tag) => [tag])];
+    const zones = [...kits].map(([zone, rules]) => [
+      zone,
+      rules.map(({ match, ...rule }) => ({ ...rule, matches: sites.map(match) })),
+    ]);
+    return { modulePath, ambient, zones };
+  };
+  assert.deepEqual(snapshot(effects), snapshot(resolveWorldAmbient(entry, read, scope)));
   const sound = resolveWorldAmbience(entry, read);
   assert.deepEqual(sound, resolveWorldAmbience(entry, read, scope));
   assert.deepEqual(sound, resolveWorldAmbience('pack.world', read, paths.values()));
@@ -52,6 +70,7 @@ const workspace = (gain: number) => {
   const cache: RecordModuleCache = new Map();
   const local = 'sounds.ashfox';
   const files = new Map([
+    [fixtures, read(fixtures)!],
     [audio, read(audio)!.replace('gain = 0.65;', `gain = ${gain};`)],
     [
       local,
@@ -69,7 +88,7 @@ const workspace = (gain: number) => {
   const cold = createRecordScope(files.keys(), lookup, undefined, cache, owner);
   return () => {
     const warm = createRecordScope(
-      [local, audio, local],
+      [local, audio, fixtures, local],
       () => assert.fail('warm scope reparsed'),
       undefined,
       cache,
@@ -116,7 +135,7 @@ for (const [path, resolve, offset, area] of [
   assert.throws(() => resolve(entry, replace(path, offset, '1,bad,3')), /finite vec3 offset/);
   assert.throws(
     () => resolve(entry, replace(path, 'village_hearth: string', 'absent_prop: string')),
-    /WORLD_PROP_CATALOG/,
+    /fixture asset/,
   );
   assert.throws(
     () => resolve(entry, replace(path, area + ':day,dusk', area + ':all')),
