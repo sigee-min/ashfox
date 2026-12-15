@@ -5,7 +5,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { mock } from 'node:test';
-import { readSingleSnapshot, readSnapshot } from '@ashfox/asset-build';
+import { build as rebuild } from './support/build';
+import { waitForMeshoptEncoder } from '@ashfox/engine-core';
+import { readSingleSnapshot, readSnapshot, verifyCurrent } from '@ashfox/asset-build';
 import {
   STD_INDEX,
   virtualLibraryLogicalPath,
@@ -39,6 +41,8 @@ const diamondSources: Readonly<Record<string, string>> = {
   'modules/shared.ashfox': 'ashfox 1\nmodule shared {}\n',
 };
 
+const expectedSources: Readonly<Record<string, string>> = { ...diamondSources, ...implicitSources };
+
 const verifyDiamondSnapshots = (directory: string): void => {
   writeSources(directory, diamondSources);
   fs.mkdirSync(path.join(directory, '.git'));
@@ -50,10 +54,7 @@ const verifyDiamondSnapshots = (directory: string): void => {
   const open = mock.method(fs, 'openSync');
   const expected = Object.keys(diamondSources).sort();
   const expectedInspected = [...expected, ...implicitPaths].sort();
-  const expectedSources: Readonly<Record<string, string>> = {
-    ...diamondSources,
-    ...implicitSources,
-  };
+
   const assertSingleReadAndParse = (): void => {
     const opened = open.mock.calls
       .map((call) => call.arguments[0])
@@ -186,19 +187,18 @@ const run = (command: string, input: string) => {
   assert.equal(result.signal, null, result.stderr);
   return JSON.parse(String(result.stdout));
 };
-try {
-  verifyDiamondDiagnostics(path.join(temp, 'diagnostics'));
-  verifyCachedDepthLimit(path.join(temp, 'depth'));
-  verifyDiamondSnapshots(path.join(temp, 'diamond'));
-  for (const [folder, file, kind] of [
-    ['docs/showcase/assets', 'sprites/seed_pouch.ashfox', 'sprite'],
-    ['docs/showcase/assets', 'models/tideline_heron.ashfox', 'model'],
-    ['docs/showcase/assets', 'sounds/leaf_steps.ashfox', 'sound'],
-  ]) {
-    const baseDir = path.join(temp, kind, folder.endsWith('/assets') ? 'assets' : '');
-    fs.cpSync(path.join(root, folder), baseDir, { recursive: true });
+const verifyEntries = async (baseDir: string) => {
+  await waitForMeshoptEncoder();
+  const signal = new AbortController().signal;
+  const hashes = new Map<string, string>();
+  for (const [file, kind] of [
+    ['sprites/seed_pouch.ashfox', 'sprite'],
+    ['models/tideline_heron.ashfox', 'model'],
+    ['sounds/leaf_steps.ashfox', 'sound'],
+  ] as const) {
     const input = path.join(baseDir, file);
-    fs.writeFileSync(path.join(path.dirname(input), 'unrelated.ashfox'), 'invalid unrelated file');
+    const unrelated = path.join(path.dirname(input), 'unrelated.ashfox');
+    fs.writeFileSync(unrelated, 'invalid unrelated file');
     const check = run('check', input);
     assert.equal(check.ok, true, JSON.stringify(check));
     assert.deepEqual(
@@ -207,16 +207,22 @@ try {
     );
     const build = run('build', input);
     assert.equal(build.ok, true, JSON.stringify(build));
-    assert.equal(run('build', input).result.bundleHash, build.result.bundleHash);
+    assert.equal((await rebuild(input, signal)).bundleHash, build.result.bundleHash);
+    hashes.set(kind, build.result.bundleHash);
     const id = check.result.products[0].entry.entryName;
-    assert.equal(run('check', path.join(baseDir, 'dist', id, 'build')).ok, true);
-    assert.equal(fs.existsSync(path.join(temp, kind, '.ashfoxworkspace')), false);
+    assert.equal(
+      verifyCurrent(path.join(baseDir, 'dist', id, 'build')).bundleHash,
+      build.result.bundleHash,
+    );
+    assert.equal(fs.existsSync(path.join(temp, '.ashfoxworkspace')), false);
+    fs.unlinkSync(unrelated);
   }
-  const pouch = path.join(temp, 'sprite/assets/sprites/seed_pouch.ashfox');
+  return hashes;
+};
+const verifyImports = (baseDir: string, lfHash: string) => {
+  const pouch = path.join(baseDir, 'sprites/seed_pouch.ashfox');
   const original = fs.readFileSync(pouch, 'utf8');
-  const pointer = fs.readFileSync(
-    path.join(temp, 'sprite/assets/dist/seed_pouch/build/current.json'),
-  );
+  const pointer = fs.readFileSync(path.join(baseDir, 'dist/seed_pouch/build/current.json'));
   fs.writeFileSync(
     pouch,
     original.replace(
@@ -226,7 +232,7 @@ try {
   );
   assert.equal(run('build', pouch).ok, false);
   assert.deepEqual(
-    fs.readFileSync(path.join(temp, 'sprite/assets/dist/seed_pouch/build/current.json')),
+    fs.readFileSync(path.join(baseDir, 'dist/seed_pouch/build/current.json')),
     pointer,
   );
   // A missing relative import is the importer's source error (exit 1), not a host crash.
@@ -253,18 +259,20 @@ try {
   fs.writeFileSync(pouch, '\uFEFF' + original);
   assert.equal(run('check', pouch).ok, false, 'BOM must not be silently removed by the host');
   fs.writeFileSync(pouch, original);
-  assert.equal(run('check', path.join(temp, 'sprite/assets/module/quay/quay.ashfox')).ok, false);
+  assert.equal(run('check', path.join(baseDir, 'module/quay/quay.ashfox')).ok, false);
   // One canonical newline form: a CRLF checkout builds the same bytes as an LF checkout.
-  const lfHash = run('build', pouch).result.bundleHash;
+
   fs.writeFileSync(pouch, original.replace(/\n/g, '\r\n'));
   const crlf = run('build', pouch);
   assert.equal(crlf.ok, true, JSON.stringify(crlf));
   assert.equal(crlf.result.bundleHash, lfHash, 'CRLF and LF sources must hash identically');
   fs.writeFileSync(pouch, original);
+  verifyCaseSensitivity(baseDir, pouch);
+};
+
+const verifyCaseSensitivity = (baseDir: string, pouch: string) => {
   // Relative imports resolve by exact name on every OS, not by the host's case folding.
-  const gateDir = path.join(temp, 'gate/assets');
-  fs.cpSync(path.join(root, 'docs/showcase/assets'), gateDir, { recursive: true });
-  const gate = path.join(gateDir, 'structures/kiln_hall.ashfox');
+  const gate = path.join(baseDir, 'structures/kiln_hall.ashfox');
   const gateSource = fs.readFileSync(gate, 'utf8');
   fs.writeFileSync(gate, gateSource.replace('../module/quay/quay', '../module/quay/Quay'));
   const mismatched = run('check', gate);
@@ -281,6 +289,19 @@ try {
   console.log(
     'standalone native model/sprite/sound: no workspace, deterministic build, import boundary, stale output and policy precedence ok',
   );
-} finally {
-  fs.rmSync(temp, { recursive: true, force: true });
-}
+};
+const main = async () => {
+  verifyDiamondDiagnostics(path.join(temp, 'diagnostics'));
+  verifyCachedDepthLimit(path.join(temp, 'depth'));
+  verifyDiamondSnapshots(path.join(temp, 'diamond'));
+  const baseDir = path.join(temp, 'assets');
+  fs.cpSync(path.join(root, 'docs/showcase/assets'), baseDir, { recursive: true });
+  const hashes = await verifyEntries(baseDir);
+  verifyImports(baseDir, hashes.get('sprite')!);
+};
+main()
+  .finally(() => fs.rmSync(temp, { recursive: true, force: true }))
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

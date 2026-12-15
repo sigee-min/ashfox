@@ -399,6 +399,7 @@ const unexpectedGrid = (): never => assert.fail('inactive settlement requested a
 assert.deepEqual(planAnimals(inactive, unexpectedGrid), []);
 assert.deepEqual(planResidents(inactive, unexpectedGrid, city.fixtures), []);
 
+const localPlans = crowded.map((s) => planLife(city, s));
 const testLocalBlocks = (count: number): void => {
   let reads = 0;
   const remote = Array.from({ length: count }, (_, i) => ({
@@ -410,8 +411,8 @@ const testLocalBlocks = (count: number): void => {
     },
   }));
   const world = { ...city, civilBlocks: [...city.civilBlocks!, ...remote] };
-  for (const s of crowded) {
-    const expected = planLife(city, s);
+  for (const [i, s] of crowded.entries()) {
+    const expected = localPlans[i];
     const actual = planLife(world, s);
     assert.deepEqual(actual, expected);
     assert.equal(reads, count, 'only index construction touches distant blocks');

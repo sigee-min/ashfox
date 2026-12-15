@@ -34,8 +34,9 @@ export const assertWorldAtlasReplies = async (
   probe: Probe,
   task: WorldTask,
   disposableNames: readonly string[],
+  expected?: ReturnType<typeof targetFiles>,
 ): Promise<void> => {
-  const localBytes = targetFiles(await executeWorkerTask(task));
+  const localBytes = expected ?? targetFiles(await executeWorkerTask(task));
   // Reuse the worker: detaching cached atlas bytes corrupts later builds, whereas
   // newly encoded PNGs must transfer on every build (including across multiple targets).
   for (let run = 0; run < 2; run += 1) {

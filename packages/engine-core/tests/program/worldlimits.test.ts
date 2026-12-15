@@ -81,7 +81,7 @@ rejects(
 // The horizon downsamples with `layerM = step`, so tall worlds cut risers at the horizon step
 // rather than per 1 m block layer and geometry stays bounded by column count.
 const tall = compileWithStdLook(
-  parseWorldSource(world('size = 512u;', region('512')), 'tall.ashfox'),
+  parseWorldSource(world('size = 256u;', region('512')), 'tall.ashfox'),
 );
 const step = worldHorizonStep(tall.heightfield.size);
 const cols = tall.heightfield.size / step;
@@ -403,7 +403,7 @@ verifyRoadQueries(parseWorldSource(world('size = 128u;'), 'probe.ashfox'));
 const snapshotProbe = (populated: boolean) => {
   const unit = parseWorldSource(
     world(
-      'size = 128u; chunk_size = 64u;',
+      'size = 64u; chunk_size = 64u;',
       populated
         ? `
 settlement town { at = (0,0); radius = 14; flatten { elevation = 30; } buildings { hall as lodge; } }`

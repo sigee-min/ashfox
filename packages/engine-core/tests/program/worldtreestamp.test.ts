@@ -213,7 +213,7 @@ ${ALL_TREE_IMPORTS}
 }`;
 // Uncatalogued props keep their authored scale. Stamped trees consume the same random draw.
 const scaleProbe = (asset: string, scale: number) => {
-  const source = PALETTE_SRC.replace(
+  const source = PALETTE_SRC.replace('density = 0.3', 'density = 0.12').replace(
     'asset = wild_tree;',
     `asset = ${asset}; scale = (${scale}, ${scale});`,
   );

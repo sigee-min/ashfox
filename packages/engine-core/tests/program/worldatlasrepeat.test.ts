@@ -1,5 +1,5 @@
 import { testLayer, testSlotCount } from '../support/atlas';
-import { testAtlas, testTiles, records } from '../support/atlas';
+import { testAtlas, testTile, records } from '../support/atlas';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { decodePngBytesRgba } from '../../src/audit/raster/pngDecode';
@@ -17,12 +17,11 @@ const assertHeightBytes = (tilePx: (typeof TILE_SIZES)[number], png: Uint8Array)
   const decoded = decodePngBytesRgba(png);
   assert.ok(decoded);
   const spec = terrainAtlasSpec(tilePx, testSlotCount);
-  const surfaces = testTiles(tilePx);
   for (const tile of ['moss', 'prop_metal', 'arch_stone_brick', 'arch_neon_cyan']) {
     const slot = testLayer(tile);
     const x0 = (slot % spec.cols) * spec.slotPx + spec.gutterPx;
     const y0 = Math.floor(slot / spec.cols) * spec.slotPx + spec.gutterPx;
-    const { height, reliefDepthM } = surfaces.get(tile)!;
+    const { height, reliefDepthM } = testTile(records[slot]!.id, tilePx);
     assert.equal(records[slot]!.recipe.value.relief, reliefDepthM, `${tile} POM depth`);
     const heightScale = 1 / reliefDepthM;
     for (let y = 0; y < tilePx; y += 1) {

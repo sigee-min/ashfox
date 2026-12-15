@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   shardQueue,
+  cliBatches,
   isPoolSubject,
   discoverTests,
   parseShardSpec,
@@ -61,6 +62,13 @@ try {
   const uneven = [pool, otherPool, first, second, pool, third];
   assert.deepEqual(split(uneven), [[pool, second], [otherPool, first], [third], []]);
   assert.deepEqual(split([...uneven].reverse()), split(uneven));
+  const subject = path.join(root, 'perfcaching.test.ts');
+  assert.deepEqual(
+    [...cliBatches([first, pool, second, subject])],
+    [[pool], [subject], [first, second]],
+  );
+  assert.deepEqual([...cliBatches([pool])], [[pool]]);
+  assert.deepEqual([...cliBatches([first, second])], [[first, second]]);
   const shardFixtures = Array.from({ length: 64 }, (_, i) => i + '.test.ts').sort();
   const combinedShards = [1, 2, 3, 4].flatMap((index) =>
     selectTests(shardFixtures, { shard: { index, total: 4 }, label: 'sharded tests' }),

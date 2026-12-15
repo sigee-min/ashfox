@@ -117,6 +117,16 @@ const selectTests = (tests, options = {}) => {
 
 const requireTests = (tests) => tests.map((test) => require(test));
 
+// Pool subjects start first and own all CPUs until their worker drains.
+function* cliBatches(files) {
+  const ordinary = [];
+  for (const file of files) {
+    if (isPoolSubject(file)) yield [file];
+    else ordinary.push(file);
+  }
+  if (ordinary.length) yield ordinary;
+}
+
 const integrationRoots = ['apps/cli', 'packages/asset-build', 'packages/render-core'];
 module.exports = {
   integrationRoots,
@@ -124,6 +134,7 @@ module.exports = {
   discoverTests,
   shardQueue,
   parseShardSpec,
+  cliBatches,
   requireTests,
   selectTests,
 };

@@ -7,6 +7,7 @@ import childProcess, { ChildProcess, spawnSync } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { mock } from 'node:test';
 import { Worker } from 'node:worker_threads';
+import { runOnboarding } from '../../src/onboarding/cli';
 import { runJob } from '@ashfox/asset-build';
 import type { SoundSource } from '../../../../packages/audio-core/src/contract';
 import { readSource } from '../../../../packages/audio-core/src/readSource';
@@ -180,18 +181,20 @@ const verifyRenderLimits = async (render: { version: number; limits: RenderLimit
 };
 
 const main = async (): Promise<void> => {
-  for (const args of [[], ['--help'], ['help']]) {
-    const result = run(...args);
+  const help = run('--help');
+  for (const result of [run(), help, run('help')]) {
     assert.equal(result.status, 0);
     assert.match(result.stdout, /init <new-folder>/);
   }
+  const initHelp = run('init', '--help');
   for (const args of [[], ['init'], ['render'], ['library']]) {
     const short = run(...args, '-h');
     assert.equal(short.status, 0);
-    assert.equal(short.stdout, run(...args, '--help').stdout);
+    const long = !args.length ? help : args[0] === 'init' ? initHelp : run(...args, '--help');
+    assert.equal(short.stdout, long.stdout);
     assert.equal(short.stderr, '');
   }
-  assert.equal(run('init', '--json', '-h').stdout, run('init', '--help').stdout);
+  assert.equal(run('init', '--json', '-h').stdout, initHelp.stdout);
   assert.equal(fs.existsSync(path.join(temp, '-h')), false);
   const search = run('library', 'search', '-h', '--json');
   assert.equal(search.status, 0);
@@ -266,12 +269,19 @@ const main = async (): Promise<void> => {
     fs.readFileSync(path.join(builtDir, 'items_wayfinder_dial.png')).subarray(1, 4).toString(),
     'PNG',
   );
-  assert.notEqual(run('init', 'missing/child').status, 0);
+  assert.throws(() => runOnboarding(['init', path.join(temp, 'missing/child')]), {
+    code: 'init.parent',
+    exitCode: 2,
+  });
   assert.equal(fs.existsSync(path.join(temp, 'missing')), false);
   fs.mkdirSync(path.join(temp, 'empty'));
   fs.writeFileSync(path.join(temp, 'file'), 'preserve');
   fs.symlinkSync(path.join(temp, 'assets'), path.join(temp, 'link'), 'junction');
-  for (const target of ['empty', 'file', 'link']) assert.equal(run('init', target).status, 2);
+  for (const target of ['empty', 'file', 'link'])
+    assert.throws(() => runOnboarding(['init', path.join(temp, target)]), {
+      code: 'init.destination',
+      exitCode: 2,
+    });
   assert.equal(fs.readFileSync(path.join(temp, 'file'), 'utf8'), 'preserve');
   assert.deepEqual(fs.readFileSync(path.join(temp, dialRel)), original);
   assert.equal(run('init', './-h').status, 0);
@@ -288,7 +298,7 @@ const main = async (): Promise<void> => {
     ['doctor', 'extra'],
     ['--help', 'extra'],
   ]) {
-    assert.equal(run(...args).status, 2);
+    assert.throws(() => runOnboarding(args), { code: 'cli.arguments', exitCode: 2 });
   }
   console.log(
     'CLI onboarding: runtime capabilities and limits, help/version, optional tools, offline starter and collision preservation pass',

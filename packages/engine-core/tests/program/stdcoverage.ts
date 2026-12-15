@@ -1,0 +1,155 @@
+import { buildStandaloneWorkspace } from '../../src/project/directory/slice';
+import { compileDirectoryWorkspace } from '../support/camera';
+import { cameraSpec, lookSpec, STD_INDEX } from '../support/defaults';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  evaluateAssetQuality,
+  mergeVirtualLibraryFiles,
+  virtualLibraryLogicalPath,
+} from '../../src';
+import { scanStdLibrary } from './stdexport/scan';
+
+const modules = scanStdLibrary();
+const library = new Map([...modules].map(([spec, mod]) => [spec, mod.source]));
+const sources = fs
+  .readdirSync(path.resolve(__dirname, '../../../../packages/library/std'), {
+    recursive: true,
+    encoding: 'utf8',
+  })
+  .filter((file) => file.endsWith('.ashfox'));
+assert.ok(modules.has('std/sprite/tile/flora'));
+assert.equal(modules.size, sources.length);
+
+// Probe each module independently. A direct import of every module at once would
+// hide missing transitive dependencies and accidental eager loading.
+const checkClosure = (spec: string) => {
+  const expected = new Set([spec]);
+  for (const current of expected) {
+    const mod = modules.get(current);
+    assert.ok(mod, `Unresolved import ${current} from ${spec}`);
+    for (const dependency of mod.imports.values()) expected.add(dependency);
+  }
+  if ([...expected].some((dep) => /^model /mu.test(modules.get(dep)!.source))) {
+    expected.add(STD_INDEX);
+    expected.add(cameraSpec);
+    expected.add(lookSpec);
+  }
+  const input = {
+    path: 'assets/probe.ashfox',
+    source: `ashfox 1 module probe { import "${spec}" as subject; }`,
+  };
+  const resolved = mergeVirtualLibraryFiles([input], library, (path, source) => ({ path, source }));
+  assert.deepEqual(
+    resolved.map((file) => file.path).sort(),
+    [input.path, ...[...expected].map(virtualLibraryLogicalPath)].sort(),
+    spec,
+  );
+  for (const current of expected) {
+    assert.equal(
+      resolved.find((file) => file.path === virtualLibraryLogicalPath(current))?.source,
+      library.get(current),
+    );
+  }
+};
+
+const structureModules = [
+  'std/world/surface/terrain',
+  'std/world/surface/textures',
+  'std/world/surface/structure',
+  'std/world/leaf/canopy',
+  'std/structure/surface/materials',
+  'std/structure/surface/textures',
+  'std/structure/surface/blocks',
+  'std/structure/surface/fixtures',
+  'std/structure/block/bluebed',
+  'std/structure/block/fixtures',
+  'std/structure/block/lighting',
+  'std/structure/block/redbed',
+  'std/structure/block/shapes',
+  'std/structure/block/solids',
+  'std/structure/block/tables',
+  'std/structure/block/trees',
+];
+const checkHall = () => {
+  const hall = {
+    path: 'assets/structures/hall.ashfox',
+    source: `ashfox 1
+structure hall {
+  import "std/asset/notice_board" as board;
+  size = (5b,5b,5b);
+  palette { sign = asset(board, oak_planks); }
+  set { at = (2b,1b,2b); block = sign; facing = north; }
+}`,
+  };
+  const config = buildStandaloneWorkspace({
+    entries: [{ name: 'hall', path: hall.path }],
+    filePaths: [hall.path],
+  });
+  const result = compileDirectoryWorkspace(config.configJson, [hall], library);
+  assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.diagnostics));
+  assert.equal(result.products.length, 1);
+  assert.equal(result.products[0]?.kind, 'structure');
+  const unused = mergeVirtualLibraryFiles(
+    [{ path: hall.path, source: 'ashfox 1 structure hall {}' }],
+    library,
+    (path, source) => ({ path, source }),
+  );
+  assert.deepEqual(
+    unused.map((item) => item.path).sort(),
+    [hall.path, ...[cameraSpec, lookSpec, STD_INDEX].map(virtualLibraryLogicalPath)].sort(),
+  );
+
+  const boardSpec = 'std/asset/notice_board';
+  const probe = {
+    path: hall.path,
+    source: `ashfox 1 structure hall { import "${boardSpec}" as board; }`,
+  };
+  const closurePaths = (input: typeof hall) =>
+    mergeVirtualLibraryFiles([input], library, (path, source) => ({ path, source }))
+      .map((file) => file.path)
+      .sort();
+  const probePaths = [...unused.map((item) => item.path), virtualLibraryLogicalPath(boardSpec)];
+  assert.deepEqual(closurePaths(probe), probePaths.sort());
+  assert.deepEqual(
+    closurePaths(hall),
+    [...probePaths, ...structureModules.map(virtualLibraryLogicalPath)].sort(),
+  );
+};
+const furniture = [...library].flatMap(([spec, source]) => {
+  if (!spec.startsWith('std/asset/furniture/') || !/^model /mu.test(source)) return [];
+  const name = spec.split('/').at(-1)!;
+  return [{ name, path: 'assets/models/' + name + '.ashfox', source }];
+});
+// Each model is a standalone entry. Also exercise the public collection imports in customimports.
+const audit = ({ name, path, source }: (typeof furniture)[number]) => {
+  const suite = buildStandaloneWorkspace({ entries: [{ name, path }], filePaths: [path] });
+  const batch = compileDirectoryWorkspace(suite.configJson, [{ path, source }], library);
+  assert.ok(batch.ok, batch.ok ? '' : JSON.stringify(batch.diagnostics));
+  assert.equal(batch.products.length, 1);
+  const product = batch.products[0];
+  assert.ok(product?.kind === 'model');
+  const profile = product.assetProfile;
+  assert.ok(profile?.sockets.length, name);
+  assert.ok(profile.tags.length, name);
+  return evaluateAssetQuality(product)
+    .hardGates.filter((g) => !g.passed)
+    .map((g) => name + ' ' + g.message);
+};
+export const checkLibrary = (full: boolean) => {
+  const specs = full
+    ? [...modules.keys()]
+    : [
+        'std/asset/notice_board',
+        'std/sprite/tile/flora',
+        'std/asset/furniture/tables',
+        'std/structure/arch/medieval',
+      ];
+  for (const spec of specs) checkClosure(spec);
+  if (!full) checkHall();
+  const models = full ? furniture : [furniture[0]!, furniture.at(-1)!];
+  assert.ok(new Set(models).size >= 2);
+  assert.deepEqual(models.flatMap(audit), []);
+  console.log('Verified', specs.length, 'import closures and', models.length, 'furniture models');
+};

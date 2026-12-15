@@ -1,5 +1,5 @@
 import { diningSeats, socketModel } from '../support/facing';
-import { loadStdLibsCached } from '../support/stdlibs';
+import { houseFiles, rotations } from './snapshothouse';
 import { createDirectoryWorkspaceCache } from '../../src/compiler/directory/cache';
 import { compileDirectoryStructure } from '../../src/compiler/directory/structure';
 import { evaluateStructureQuality } from '../../src/audit/structure/evaluate';
@@ -37,70 +37,19 @@ import { decodeStructureNbt, parseStructureSource } from '../../src/index';
 import type { IntVec3 } from '../../src/project/structure/contract';
 import { snapshotOf, solidsOf, solveRoom, STEP, ceilingBeam, stairHall } from '../support/interior';
 const BASE_ROOM = stairHall();
-
 const rel = (owner: string, spec: string): string =>
   path.posix.normalize(path.posix.join(path.posix.dirname(owner), spec));
 const FILE = 'snap.ashfox';
 
-const PLACE_AT: Readonly<Record<number, string>> = {
-  0: '(1b, 0b, 1b)',
-  90: '(17b, 0b, 1b)',
-  180: '(17b, 0b, 17b)',
-  270: '(1b, 0b, 17b)',
-};
-/** Two floors, two partitions, two doors, a window, and a staircase, placed at any rotation. */
-const rotatedHouse = (
-  rotate: number,
-): string => `ashfox 1 structure house { import "std/asset/furniture/tables" as tables; import "std/asset/furniture/seating" as seats; import "std/asset/furniture/lighting" as lights;
-  import "std/asset/furniture/nightstand" as side; import "std/asset/furniture/storage" as cupboards; import "std/asset/furniture/beds" as beds; import "std/asset/furniture/rug" as carpet;
-  seed = 9; size = (19b, 14b, 19b);
-  palette {
-    oak = oak_planks; stair = oak_stairs; glass = glass_pane;
-    door = oak_door(facing = north, half = lower, hinge = left, open = false);
-  }
-  prefab wing {
-    floor g { y = 0b; height = 5b;
-      room hall { from = (1b, 1b); size = (14b, 14b); kind = tavern; floor = oak; wall = oak; ceiling = oak;
-        interior {
-          dna { arch = rustic; organic = 0; }
-          partition a { style = screen; axis = x; at = 6; from = 2; to = 13; doorway_at = 4; doorway_width = 2; }
-          partition b { style = fusuma; axis = x; at = 10; from = 2; to = 13; doorway_at = 10; doorway_width = 2; }
-          place feast {asset=tables.SpruceDiningTable;at=(5,1,8);facing=north;}
- place a {asset=seats.OakChair;at=(5,1,7);facing=south;}
- place b {asset=seats.OakChair;at=(6,1,7);facing=south;}
- place c {asset=seats.OakChair;at=(5,1,9);facing=north;}
- place d {asset=seats.OakChair;at=(6,1,9);facing=north;}
-          place lamp { asset = lights.Pendant; } story scifi_diagnostics { on = feast; }
-        }
-      }
-      facade hall.south { door { at = center; width = 1b; height = 2b; block = door; } }
-      facade hall.west { door { at = 2b; width = 1b; height = 2b; block = door; } }
-      facade hall.east { window { at = center; width = 2b; height = 1b; y_offset = 1b; glass = glass; } }
-    }
-    floor u { y = 5b; height = 5b;
-      room loft { from = (1b, 1b); size = (14b, 14b); kind = bedroom; floor = oak; wall = oak; ceiling = oak;
-        interior { dna { arch = nordic; organic = 0; } partition c { style = screen; axis = z; at = 4; from = 2; to = 13; } place bed { asset = beds.SingleBed; facing = north; against = wall; } place lamp_table { asset = side; against = wall; facing = west; } place wardrobe { asset = cupboards.Wardrobe; facing = south; against = wall; } place rug { asset = carpet; } place lamp { asset = lights.Chandelier; rotation_deg = 90; } }
-      }
-    }
-    staircase { in_room = hall; style = u_turn; at = (9b, 3b); y_from = 0b; y_to = 5b; facing = east; width = 1b; stair = stair; landing = oak; headroom = 3b; }
-  }
-  place wing { at = ${PLACE_AT[rotate]}; rotate = ${rotate}; }
-}`;
-const rotations = Object.keys(PLACE_AT).map(Number);
+// Each pass independently compiles the same immutable prefab and placements.
 const compileHouses = () => {
   const cache = createDirectoryWorkspaceCache();
-  const files = new Map<string, { path: string; source: string }>();
-  for (const [id, source] of loadStdLibsCached()) {
-    const path = 'library/' + id + '.ashfox';
-    files.set(path, { path, source });
-  }
   return new Map(
     rotations.map((rotate) => {
       const path = 'house_' + rotate + '.ashfox';
-      files.set(path, { path, source: rotatedHouse(rotate) });
       return [
         rotate,
-        compileDirectoryStructure(files, path, evaluateStructureQuality, [], cache).structure,
+        compileDirectoryStructure(houseFiles, path, evaluateStructureQuality, [], cache).structure,
       ] as const;
     }),
   );
@@ -129,6 +78,51 @@ const assertNbtMatchesWalkableCells = (product: Product, label: string): void =>
     }
   }
 };
+const assertRoomAgreement = (
+  product: Product,
+  room: NonNullable<Product['grid']['interiors']>[number],
+  label: string,
+): void => {
+  // Solve the authored placements again to compare their resolved footprint and access hooks.
+  const shape = product.grid.rooms.find((r) => r.name === room.room_id)?.shape;
+  const structure = resolveStructuralOccupancy(
+    room.input,
+    buildSculptedVolumes(std, room.input).boxes,
+    { physics: gridOccupancyQuery(product.grid), shape },
+  );
+  const solved = solveInteriorLayout(
+    std,
+    room.input,
+    structure,
+    buildInteriorShell(std, room.input, structure, []).boxes,
+  );
+  const isAccessHook = (h: (typeof solved.hooks)[number]) =>
+    h.kind === 'sit' || h.kind === 'station';
+  assert.deepEqual(
+    solved.hooks.filter(isAccessHook),
+    room.playable_meta.hooks.filter(isAccessHook),
+    label,
+  );
+  const snapshot = buildCirculationSnapshot(
+    solved.resolved_room,
+    structure,
+    room.ir.boxes,
+    room.custom_mounts,
+  );
+  assert.deepEqual(room.ir.clear_path_cells, snapshot.clear_path_cells, label);
+  assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
+  assert.equal(room.audit.metrics.min_headroom_b, snapshot.min_headroom_b, label);
+  assert.equal(room.audit.metrics.blocked_opening_count, snapshot.blocked_opening_count, label);
+  const gates = new Map(room.audit.hard_gates.map((gate) => [gate.id, gate]));
+  assert.equal(gates.get('canonical_clearance')?.passed, snapshot.passed, label);
+  assert.equal(gates.get('vanilla_clearance')?.passed, room.nbt_lowering.clearance.passed, label);
+  for (const g of evaluateInteriorCirculationGates(room.input, snapshot)) {
+    assert.deepEqual(gates.get(g.id), g, label);
+    assert.equal(g.passed, true, `${label}: ${room.room_id} ${g.message}`);
+  }
+  assert.equal(room.input.stairs?.length, 1, `${label}: ${room.room_id} owns the staircase`);
+};
+
 const testRotatedHouseAgreement = (): void => {
   const structuralCounts = new Set<number>();
   const repeated = compileHouses();
@@ -140,50 +134,7 @@ const testRotatedHouseAgreement = (): void => {
       interiors.map((r) => r.room_id),
       ['hall', 'loft'],
     );
-    for (const room of interiors) {
-      // Solve the authored placements again to compare their resolved footprint and access hooks.
-      const shape = product.grid.rooms.find((r) => r.name === room.room_id)?.shape;
-      const structure = resolveStructuralOccupancy(
-        room.input,
-        buildSculptedVolumes(std, room.input).boxes,
-        { physics: gridOccupancyQuery(product.grid), shape },
-      );
-      const solved = solveInteriorLayout(
-        std,
-        room.input,
-        structure,
-        buildInteriorShell(std, room.input, structure, []).boxes,
-      );
-      const isAccessHook = (h: (typeof solved.hooks)[number]) =>
-        h.kind === 'sit' || h.kind === 'station';
-      assert.deepEqual(
-        solved.hooks.filter(isAccessHook),
-        room.playable_meta.hooks.filter(isAccessHook),
-        label,
-      );
-      const snapshot = buildCirculationSnapshot(
-        solved.resolved_room,
-        structure,
-        room.ir.boxes,
-        room.custom_mounts,
-      );
-      assert.deepEqual(room.ir.clear_path_cells, snapshot.clear_path_cells, label);
-      assert.equal(room.playable_meta.clear_path_cells, room.ir.clear_path_cells);
-      assert.equal(room.audit.metrics.min_headroom_b, snapshot.min_headroom_b, label);
-      assert.equal(room.audit.metrics.blocked_opening_count, snapshot.blocked_opening_count, label);
-      const gates = new Map(room.audit.hard_gates.map((gate) => [gate.id, gate]));
-      assert.equal(gates.get('canonical_clearance')?.passed, snapshot.passed, label);
-      assert.equal(
-        gates.get('vanilla_clearance')?.passed,
-        room.nbt_lowering.clearance.passed,
-        label,
-      );
-      for (const g of evaluateInteriorCirculationGates(room.input, snapshot)) {
-        assert.deepEqual(gates.get(g.id), g, label);
-        assert.equal(g.passed, true, `${label}: ${room.room_id} ${g.message}`);
-      }
-      assert.equal(room.input.stairs?.length, 1, `${label}: ${room.room_id} owns the staircase`);
-    }
+    for (const room of interiors) assertRoomAgreement(product, room, label);
     const [hall, loft] = [interiors[0]!, interiors[1]!];
     assert.ok(hall.ir.boxes.at(-1)!.semantic_tag!.startsWith('window_pane_'), label);
     assert.equal(hall.window_panes.length, 1);
@@ -440,7 +391,7 @@ const testRoomFixtureIndex = (): void => {
   );
 };
 const testRepeatedRoomKeepsInstanceIdentity = (): void => {
-  const unit = parseStructureSource(rotatedHouse(0), FILE);
+  const unit = parseStructureSource(houseFiles.get('house_0.ashfox')!.source, FILE);
   const { units } = resolveStructureUnitDesigns(new Map([[FILE, unit]]), rel);
   const profile = houses
     .get(0)!

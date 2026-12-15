@@ -1,5 +1,8 @@
 {
   "nightly": {
+    "apps/cli/tests/integration/checksettingsfull.test.ts": ["apps/cli/tests/integration/checksettings.test.ts"],
+    "packages/engine-core/tests/program/stdcoveragefull.test.ts": ["packages/engine-core/tests/program/stdcoverage.test.ts"],
+    "packages/engine-core/tests/program/stdexport/compilefull.test.ts": ["packages/engine-core/tests/program/stdexport/compile.test.ts"],
     "#cli": ["apps/cli/tests/integration/observe.test.ts","apps/cli/tests/integration/replaytime.test.ts"],
     "#forest": ["apps/cli/tests/integration/visual.test.ts"],
     "#horse": ["apps/cli/tests/integration/visual.test.ts"],

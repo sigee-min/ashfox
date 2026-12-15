@@ -43,7 +43,7 @@ const assertInvalidation = (root: string, files: readonly DirectoryFile[], hash:
 
 runReplyTest('worker custom flora atlas replies ok', (probe) =>
   withFloraRoot(async (root) => {
-    const direct = worldReplyTask([grass]);
+    const direct = { ...worldReplyTask([grass]), settings: { blocks: { tilePx: 16 as const } } };
     const cold = planWorld(root, direct.files);
     assert.ok(cold.closurePaths.includes(floraPath));
     assert.ok(cold.closurePaths.includes(materialPath));
@@ -55,15 +55,12 @@ runReplyTest('worker custom flora atlas replies ok', (probe) =>
       configuration: warm.subConfigJson,
       files: warm.files,
     };
-    assert.deepEqual(
-      targetFiles(await executeWorkerTask(planned)),
-      targetFiles(await executeWorkerTask(direct)),
+    const expected = targetFiles(await executeWorkerTask(direct));
+    await assertWorldAtlasReplies(
+      probe,
+      planned,
+      ['flora_base', 'terrain_base', 'terrain_mr', 'terrain_normal'],
+      expected,
     );
-    await assertWorldAtlasReplies(probe, planned, [
-      'flora_base',
-      'terrain_base',
-      'terrain_mr',
-      'terrain_normal',
-    ]);
   }),
 );

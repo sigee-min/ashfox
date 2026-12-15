@@ -1,7 +1,7 @@
 import { literal } from '../support/blocks';
 import { terrainTiles } from '../support/atlas';
 import { testArchTiles, testLayer, testGlassLayer } from '../support/atlas';
-import { testTiles, testTile } from '../support/atlas';
+import { testTile } from '../support/atlas';
 import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
 import { testSurfaceCatalog } from '../support/look';
 import { district } from '../support/district';
@@ -83,13 +83,11 @@ const lumaVariance = (rgba: Uint8Array): number => {
 };
 
 // 1. All 7 new urban terrain tiles + enriched asphalt_road / concrete_slab synthesize deterministically.
-const surfacesA = testTiles(128);
-const surfacesB = testTiles(128);
 for (const tile of [...URBAN_TERRAIN_TILES, 'asphalt_road', 'concrete_slab'] as const) {
   assert.ok(terrainTiles.includes(tile), `${tile} registered in terrainTiles`);
   assert.ok(TERRAIN_SURFACE_STRATA[tile], `${tile} registered in TERRAIN_SURFACE_STRATA`);
-  const a = surfacesA.get(tile)!;
-  const b = surfacesB.get(tile)!;
+  const a = testTile(tile, 128);
+  const b = testTile(tile, 128);
   assert.equal(a.size, 128, `${tile} size`);
   assert.deepEqual(a.rgba, b.rgba, `${tile} deterministic rgba`);
   assert.deepEqual(a.height, b.height, `${tile} deterministic height`);

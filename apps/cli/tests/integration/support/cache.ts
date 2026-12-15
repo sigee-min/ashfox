@@ -124,14 +124,17 @@ const verifyWorkspaceDeterminismAndBench = async (tempRoot: string, full: boolea
   process.env.ASHFOX_JOBS = PARALLEL_JOBS;
   assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
 
-  // Parallel cold (noCache)
-  const tParallel = performance.now();
-  const parallelBundle = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
-    noCache: true,
-  });
-  const parallelColdMs = performance.now() - tParallel;
-  assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
-  assertBundlesIdentical(`parallel vs single`, singleBundle, parallelBundle);
+  let parallelColdMs = 0;
+  if (full) {
+    // Parallel cold (noCache)
+    const tParallel = performance.now();
+    const parallelBundle = await compileNodeBundle(snap, TOOLCHAIN, undefined, {
+      noCache: true,
+    });
+    parallelColdMs = performance.now() - tParallel;
+    assert.equal(fs.existsSync(path.join(wsDir, '.ashfox-cache')), false);
+    assertBundlesIdentical(`parallel vs single`, singleBundle, parallelBundle);
+  }
 
   // Populate cache, then measure warm rebuild & warm check
   const populated = await compileNodeBundle(snap, TOOLCHAIN);
@@ -205,9 +208,9 @@ const checkEdits = async (
   assertBundlesIdentical('compiler invalidator bump', fresh, bumped);
 };
 
-const verifyCliFlagsAndDeterminism = (tempRoot: string, full: boolean): void => {
+const verifyCliFlagsAndDeterminism = (tempRoot: string): void => {
   const dir = path.join(tempRoot, 'cli-verify');
-  const cfg = copyShowcaseProbe(dir, full);
+  const cfg = copyShowcaseProbe(dir, true);
 
   const singleCli = runCli(['build', cfg, '--no-cache', '--json'], {
     ASHFOX_JOBS: '1',
@@ -230,6 +233,10 @@ const verifyCliFlagsAndDeterminism = (tempRoot: string, full: boolean): void => 
   assert.equal(fs.existsSync(path.join(dir, '.ashfox-cache')), true, 'build populates cache');
   assert.equal(parallelCli.result.bundleHash, singleCli.result.bundleHash);
 
+  verifyCliChecks(cfg);
+};
+
+const verifyCliChecks = (cfg: string) => {
   const checkNoCache = runCli(['check', cfg, '--no-cache', '--json']);
   const checkCached = runCli(['check', cfg, '--json']);
   assert.equal(checkNoCache.result.sourceHash, checkCached.result.sourceHash);
@@ -269,8 +276,10 @@ const verifySpriteTargetCache = async (
 export const checkCache = async (tempRoot: string, full: boolean) => {
   const stats = await verifyWorkspaceDeterminismAndBench(tempRoot, full);
   const dir = path.join(tempRoot, 'showcase');
-  verifyCliFlagsAndDeterminism(tempRoot, full);
-  await verifySpriteTargetCache(tempRoot, dir);
+  if (full) {
+    verifyCliFlagsAndDeterminism(tempRoot);
+    await verifySpriteTargetCache(tempRoot, dir);
+  } else verifyCliChecks(path.join(dir, '.ashfoxworkspace'));
   await checkEdits(tempRoot, dir, stats.warmBundle, full);
   return stats;
 };
