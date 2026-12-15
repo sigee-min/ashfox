@@ -3,20 +3,9 @@ import type { AssetId, ProjectDocument, TextureAsset } from '../../model';
 import { resourceToken } from '../../resourceToken';
 import type { ExportFormatProfile } from '../../model/exportFormat';
 import type { MinecraftTextureBinding } from './contract';
-import { type ExportPreset } from '../compatibility';
 import { exportProfileForAdapter } from '../compatibility/profiles';
 import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
-import { bakeMirroredBoneFrames, unbakeMirroredBoneFrames, type FoldedCube } from './mirrorBake';
-
-/**
- * Ephemeral delivery configuration.  It is deliberately not part of the
- * persisted project: changing a delivery target cannot alter compiler-owned
- * geometry, texture layout, authoring evidence, or animation state.
- */
-interface ResolvedExportAdapter {
-  target: ExportPreset;
-  profile: ExportFormatProfile;
-}
+import { bakeMirroredBoneFrames } from './mirrorBake';
 
 export interface ExportTextureAsset extends TextureAsset {
   minecraft?: MinecraftTextureBinding;
@@ -31,112 +20,16 @@ export interface ExportAdaptedDocument extends Omit<ProjectDocument, 'textures'>
     readonly sceneTranslation?: readonly [number, number, number];
     /** Actor bones whose mirror scale was folded into descendants, top-down. */
     readonly mirroredBoneIds?: readonly string[];
-    /** Authored UV mode and exact X bounds of each cube the fold rewrote. */
-    readonly mirroredCubes?: Readonly<Record<string, FoldedCube>>;
   };
 }
 
-type DeliveryShapedProject = ProjectDocument & {
-  formatProfile?: unknown;
-  deliveryAdaptation?: unknown;
-  textures: Readonly<Record<AssetId, ExportTextureAsset>>;
-};
-
-const canonicalTextureAssets = (
-  textures: Readonly<Record<AssetId, ExportTextureAsset>>,
-): Record<AssetId, TextureAsset> =>
-  Object.fromEntries(
-    Object.entries(textures).map(([id, texture]) => {
-      const { minecraft: _minecraft, ...canonicalTexture } = texture;
-      return [id, canonicalTexture];
-    }),
-  );
-
-/**
- * Strips delivery-only fields even if a caller accidentally supplies a prior
- * adapter view. This makes each target selection a fresh projection from
- * canonical project authority, never a conversion from another target.
- */
-/** Fails closed: a present but malformed fold record must not pass as canonical. */
-const deliveryMirroredBoneIds = (adaptation: unknown): readonly string[] => {
-  if (typeof adaptation !== 'object' || adaptation === null) return [];
-  if (!('mirroredBoneIds' in adaptation)) return [];
-  const ids = adaptation.mirroredBoneIds;
-  if (!Array.isArray(ids) || !ids.every((id: unknown) => typeof id === 'string')) {
-    throw new TypeError('deliveryAdaptation.mirroredBoneIds must be a list of bone ids.');
-  }
-  return ids as readonly string[];
-};
-
-const isFinitePair = (value: unknown): boolean =>
-  Array.isArray(value) &&
-  value.length === 2 &&
-  value.every((v: unknown) => typeof v === 'number' && Number.isFinite(v));
-
-const isFoldedCube = (value: unknown): value is FoldedCube => {
-  if (typeof value !== 'object' || value === null) return false;
-  const cube = value as Record<string, unknown>;
-  return (
-    typeof cube['boxUv'] === 'boolean' &&
-    typeof cube['mirror'] === 'boolean' &&
-    (cube['uvOffset'] === undefined || isFinitePair(cube['uvOffset'])) &&
-    isFinitePair(cube['spanX'])
-  );
-};
-
-/** Fails closed like the bone list: a malformed cube record must not pass as canonical. */
-const deliveryMirroredCubes = (adaptation: unknown): Readonly<Record<string, FoldedCube>> => {
-  if (typeof adaptation !== 'object' || adaptation === null) return {};
-  if (!('mirroredCubes' in adaptation)) return {};
-  const record = adaptation.mirroredCubes;
+export const assertCanonicalExportInput = (document: ProjectDocument): void => {
   if (
-    typeof record !== 'object' ||
-    record === null ||
-    Array.isArray(record) ||
-    !Object.values(record).every(isFoldedCube)
-  ) {
-    throw new TypeError('deliveryAdaptation.mirroredCubes must map cube ids to fold records.');
-  }
-  return record as Readonly<Record<string, FoldedCube>>;
-};
-
-const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): ProjectDocument => {
-  const {
-    formatProfile: _formatProfile,
-    deliveryAdaptation: _deliveryAdaptation,
-    textures,
-    ...canonicalFields
-  } = document;
-  const canonical = {
-    ...canonicalFields,
-    textures: canonicalTextureAssets(textures),
-  } as ProjectDocument;
-  const translation =
-    typeof _deliveryAdaptation === 'object' &&
-    _deliveryAdaptation !== null &&
-    'sceneTranslation' in _deliveryAdaptation &&
-    Array.isArray(_deliveryAdaptation.sceneTranslation) &&
-    _deliveryAdaptation.sceneTranslation.length === 3 &&
-    _deliveryAdaptation.sceneTranslation.every(
-      (value: unknown) => typeof value === 'number' && Number.isFinite(value),
-    )
-      ? (_deliveryAdaptation.sceneTranslation as [number, number, number])
-      : null;
-  const mirrored = deliveryMirroredBoneIds(_deliveryAdaptation);
-  const unmirrored = unbakeMirroredBoneFrames(
-    canonical,
-    mirrored,
-    deliveryMirroredCubes(_deliveryAdaptation),
-  );
-  return translation
-    ? {
-        ...unmirrored,
-        scene: translatedScene(
-          unmirrored.scene,
-          translation.map((value) => -value) as [number, number, number],
-        ),
-      }
-    : unmirrored;
+    'formatProfile' in document ||
+    'deliveryAdaptation' in document ||
+    Object.values(document.textures).some((texture) => 'minecraft' in texture)
+  )
+    throw new TypeError('Export requires a canonical project without delivery fields.');
 };
 
 /**
@@ -148,10 +41,7 @@ const canonicalProjectFromDeliveryShape = (document: DeliveryShapedProject): Pro
  */
 const JAVA_BLOCK_SCENE_TRANSLATION = Object.freeze([8, 0, 8] as const);
 
-const translatedScene = (
-  scene: ProjectDocument['scene'],
-  translation: readonly [number, number, number],
-): ProjectDocument['scene'] => ({
+const javaBlockScene = (scene: ProjectDocument['scene']): ProjectDocument['scene'] => ({
   ...scene,
   nodes: Object.fromEntries(
     Object.entries(scene.nodes).map(([id, node]) => {
@@ -162,11 +52,9 @@ const translatedScene = (
           ...node,
           transform: {
             ...node.transform,
-            position: node.transform.position.map((value, axis) => value + translation[axis]!) as [
-              number,
-              number,
-              number,
-            ],
+            position: node.transform.position.map(
+              (value, axis) => value + JAVA_BLOCK_SCENE_TRANSLATION[axis]!,
+            ) as [number, number, number],
           },
         },
       ];
@@ -174,30 +62,8 @@ const translatedScene = (
   ),
 });
 
-/** Removes ephemeral delivery data before canonical validation or persistence. */
-export const canonicalProjectFromExportAdapter = (
-  document: ExportAdaptedDocument,
-): ProjectDocument => canonicalProjectFromDeliveryShape(document);
-
-const isMinecraftProfile = (
-  profile: ExportFormatProfile,
-): profile is Extract<
-  ExportFormatProfile,
-  {
-    id: 'minecraft.java_block' | 'minecraft.bedrock' | 'minecraft.java.geckolib5';
-  }
-> =>
-  profile.id === 'minecraft.java_block' ||
-  profile.id === 'minecraft.bedrock' ||
-  profile.id === 'minecraft.java.geckolib5';
-
 const profileKind = (
-  profile: Extract<
-    ExportFormatProfile,
-    {
-      id: 'minecraft.java_block' | 'minecraft.bedrock' | 'minecraft.java.geckolib5';
-    }
-  >,
+  profile: Exclude<ExportFormatProfile, { id: 'gltf.2' }>,
 ): 'block' | 'item' | 'entity' =>
   profile.id === 'minecraft.java_block'
     ? profile.modelKind
@@ -205,22 +71,11 @@ const profileKind = (
       ? profile.geometryKind
       : profile.assetKind;
 
-function resolveExportAdapter(input: ExportAdapterInput): ResolvedExportAdapter {
-  if (arguments.length !== 1)
-    throw new TypeError('resolveExportAdapter expects closed adapter input.');
-  const snapshot = readExportAdapterInput(input);
-  const profile = exportProfileForAdapter(snapshot);
-  if (!profile) {
-    throw new TypeError('exportAdapter.target: Unsupported current target.');
-  }
-  return { target: snapshot.target, profile };
-}
-
 const adapterTextures = (
   document: ProjectDocument,
   profile: ExportFormatProfile,
 ): ExportAdaptedDocument['textures'] => {
-  if (!isMinecraftProfile(profile)) return document.textures;
+  if (profile.id === 'gltf.2') return document.textures;
   return Object.fromEntries(
     Object.entries(document.textures)
       .sort(([left], [right]) => compareText(left, right))
@@ -271,44 +126,35 @@ const createMinecraftTextureBinding = (
 
 /** Builds a non-persisted target view immediately before export. */
 export function adaptProjectForExport(
-  document: ProjectDocument,
+  canonical: ProjectDocument,
   input: ExportAdapterInput,
 ): ExportAdaptedDocument {
   if (arguments.length !== 2)
     throw new TypeError('adaptProjectForExport expects a document and closed adapter input.');
-  const canonical = canonicalProjectFromDeliveryShape(document as DeliveryShapedProject);
-  return adaptCanonicalProjectForExport(canonical, input);
-}
-
-/** Project a canonical document without undoing delivery transforms. */
-export function adaptCanonicalProjectForExport(
-  canonical: ProjectDocument,
-  input: ExportAdapterInput,
-): ExportAdaptedDocument {
-  const adapter = resolveExportAdapter(input);
+  assertCanonicalExportInput(canonical);
+  const profile = exportProfileForAdapter(readExportAdapterInput(input));
+  if (!profile) throw new TypeError('exportAdapter.target: Unsupported current target.');
   const sceneTranslation =
-    adapter.profile.id === 'minecraft.java_block' ? JAVA_BLOCK_SCENE_TRANSLATION : null;
-  const actor =
-    adapter.profile.id === 'minecraft.bedrock' || adapter.profile.id === 'minecraft.java.geckolib5';
+    profile.id === 'minecraft.java_block' ? JAVA_BLOCK_SCENE_TRANSLATION : null;
+  const actor = profile.id === 'minecraft.bedrock' || profile.id === 'minecraft.java.geckolib5';
   const mirror = actor ? bakeMirroredBoneFrames(canonical) : null;
   if (mirror && mirror.bakedBoneIds.length > 0) {
     return {
       ...mirror.document,
-      formatProfile: adapter.profile,
-      textures: adapterTextures(mirror.document, adapter.profile),
+      formatProfile: profile,
+      textures: adapterTextures(mirror.document, profile),
       deliveryAdaptation: {
         mirroredBoneIds: mirror.bakedBoneIds,
-        ...(Object.keys(mirror.cubes).length > 0 ? { mirroredCubes: mirror.cubes } : {}),
       },
     };
   }
   return {
     ...canonical,
-    formatProfile: adapter.profile,
-    textures: adapterTextures(canonical, adapter.profile),
+    formatProfile: profile,
+    textures: adapterTextures(canonical, profile),
     ...(sceneTranslation
       ? {
-          scene: translatedScene(canonical.scene, sceneTranslation),
+          scene: javaBlockScene(canonical.scene),
           deliveryAdaptation: { sceneTranslation },
         }
       : {}),

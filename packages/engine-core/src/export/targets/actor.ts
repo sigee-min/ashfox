@@ -14,7 +14,7 @@ import type { MinecraftAnimationCompileOptions } from '../minecraft/types';
 import { createExportBundle } from '../pipeline/bundle';
 import {
   assertValidatedExportTargetDocument,
-  type validateExportTarget,
+  type ValidatedExportTarget,
 } from '../pipeline/validate';
 
 type ActorProfile = MinecraftBedrockExportProfile | MinecraftJavaGeckoLib5ExportProfile;
@@ -30,7 +30,7 @@ interface ActorPolicy {
 }
 
 export const buildMinecraftActorBundle = (
-  validation: Readonly<ReturnType<typeof validateExportTarget<ActorProfile['id']>>>,
+  validation: Readonly<ValidatedExportTarget<ActorProfile['id']>>,
   build: AssetBuildIdentity,
   policy: ActorPolicy,
 ): ExportBundle => {

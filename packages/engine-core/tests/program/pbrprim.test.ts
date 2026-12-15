@@ -1,3 +1,4 @@
+import { exportTargetDescriptorForPreset } from '../../src/export/compatibility';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { ProjectExportError } from '../../src/export/contract';
 import { registerTest } from '../support/pending';
@@ -10,7 +11,6 @@ import {
   exportStructureGltfResolved,
   openAssetProject,
   rasterizeTexture,
-  adaptProjectForExport,
 } from '../../src';
 import { compileDirectoryWorkspace } from '../support/camera';
 
@@ -239,17 +239,20 @@ const testMixedPbrAndPrimitives = async (): Promise<void> => {
   assert.equal(opened.ok, true, opened.ok ? '' : JSON.stringify(opened));
   if (!opened.ok) return;
   for (const target of ['bedrock', 'geckolib5', 'java_block'] as const) {
-    const adapted = adaptProjectForExport(opened.project.document, {
-      target,
-      namespace: 'demo',
-      modelPath: 'main',
-    });
     assert.throws(
       () =>
-        validateExportTarget(adapted, {
-          profileId: adapted.formatProfile.id,
-          errorMessage: target,
-        }),
+        validateExportTarget(
+          opened.project.document,
+          {
+            target,
+            namespace: 'demo',
+            modelPath: 'main',
+          },
+          {
+            profileId: exportTargetDescriptorForPreset(target).target.id,
+            errorMessage: target,
+          },
+        ),
       (error: unknown) =>
         error instanceof ProjectExportError &&
         error.findings.some((d) => d.code === 'format.unsupported_data'),

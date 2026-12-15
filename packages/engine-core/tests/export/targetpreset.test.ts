@@ -10,7 +10,8 @@ import {
 import { exportProject } from './fixture';
 
 const project = exportProject(undefined, 'target-preset');
-const glb = adaptProjectForExport(project.document, { target: 'glb', modelPath: 'target_preset' });
+const adapter = { target: 'glb', modelPath: 'target_preset' } as const;
+const glb = adaptProjectForExport(project.document, adapter);
 const target = { profileId: 'gltf.2', errorMessage: 'Invalid target.' } as const;
 const unknown = { ...glb.formatProfile, id: 'unregistered' };
 
@@ -23,19 +24,29 @@ assert.throws(
     path: 'formatProfile.id',
   },
 );
-assert.throws(
-  // @ts-expect-error Target validation rejects unknown profiles before preset resolution.
-  () => validateExportTarget({ ...glb, formatProfile: unknown }, target),
-  (error) =>
-    error instanceof ProjectExportError &&
-    error.findings[0]?.code === 'format.unsupported_data' &&
-    error.findings[0].path === 'formatProfile.id',
-);
-
-const validated = validateExportTarget(glb, target);
+for (const input of [
+  glb,
+  Object.defineProperty({ ...project.document }, 'formatProfile', { value: glb.formatProfile }),
+  { ...glb, formatProfile: unknown },
+  { ...project.document, deliveryAdaptation: undefined },
+  {
+    ...project.document,
+    textures: Object.fromEntries(
+      Object.entries(project.document.textures).map(([id, t]) => [
+        id,
+        { ...t, minecraft: undefined },
+      ]),
+    ),
+  },
+]) {
+  assert.throws(() => validateExportTarget(input, adapter, target), /canonical project/);
+  assert.throws(() => adaptProjectForExport(input, adapter), /canonical project/);
+}
+const { validation: validated } = validateExportTarget(project.document, adapter, target);
 assertValidatedExportTargetDocument(validated.document, 'glb');
 assert.throws(
-  () => validateExportTarget(glb, { ...target, profileId: 'minecraft.bedrock' }),
+  () =>
+    validateExportTarget(project.document, adapter, { ...target, profileId: 'minecraft.bedrock' }),
   (error) => {
     assert.ok(error instanceof ProjectExportError);
     assert.equal(error.message, target.errorMessage);

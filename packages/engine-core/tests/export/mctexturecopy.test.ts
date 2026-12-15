@@ -226,15 +226,16 @@ const largeTexture = (base: TextureAsset): TextureAsset => {
 {
   const base = Object.values(project.document.textures)[0]!;
   const large = largeTexture(base);
-  const document = adaptProjectForExport(
-    {
-      ...project.document,
-      textures: { [large.id]: large, [base.id]: base },
-    },
-    { target: 'java_block', namespace: 'ashfox', modelPath: 'wolf' },
-  );
+
   const { bundle, copies } = trackPngCopies(() =>
-    exportMinecraftJavaBlock(document, project.build),
+    exportMinecraftJavaBlock(
+      {
+        ...project.document,
+        textures: { [large.id]: large, [base.id]: base },
+      },
+      { target: 'java_block', namespace: 'ashfox', modelPath: 'wolf' },
+      project.build,
+    ),
   );
   const files = binaryFiles(bundle);
   assert.equal(files.length, 2);

@@ -30,19 +30,24 @@ for (const name of ['stone_normal', 'stone_mr']) {
     const { pbr: _pbr, ...plain } = base;
     const texture = { ...plain, name, ...(maps ? { pbr } : {}) };
     const source = { ...project.document, textures: { [texture.id]: texture } };
-    const java = adaptProjectForExport(source, {
-      target: 'java_block',
-      namespace: 'demo',
-      modelPath: name,
-    });
-    const pack = exportMinecraftJavaBlock(java, project.build);
+
+    const pack = exportMinecraftJavaBlock(
+      source,
+      {
+        target: 'java_block',
+        namespace: 'demo',
+        modelPath: name,
+      },
+      project.build,
+    );
     const path = `assets/demo/textures/block/ashfox/${name}.png`;
     assert.equal(pack.lineage.textures[0]!.path, path);
 
     const validation = validateExportTarget(
-      adaptProjectForExport(source, { target: 'glb', modelPath: name }),
+      source,
+      { target: 'glb', modelPath: name },
       { profileId: 'gltf.2', errorMessage: 'invalid texture fixture' },
-    );
+    ).validation;
     const glb = buildGltf(validation.document);
     const publish = (compiled: typeof glb) =>
       createGltfBundle(
@@ -89,16 +94,14 @@ const plane = {
   faces: { front: cube.faces.north, back: cube.faces.south },
 };
 const mixed = validateExportTarget(
-  adaptProjectForExport(
-    {
-      ...project.document,
-      scene: { ...scene, nodes: { ...scene.nodes, plane } },
-      textures: { [base.id]: { ...base, renderSides: 'double', pbr } },
-    },
-    { target: 'glb', modelPath: 'mixed' },
-  ),
+  {
+    ...project.document,
+    scene: { ...scene, nodes: { ...scene.nodes, plane } },
+    textures: { [base.id]: { ...base, renderSides: 'double', pbr } },
+  },
+  { target: 'glb', modelPath: 'mixed' },
   { profileId: 'gltf.2', errorMessage: 'invalid mixed fixture' },
-);
+).validation;
 const shared = buildGltf(mixed.document);
 const publishMixed = () =>
   createGltfBundle(

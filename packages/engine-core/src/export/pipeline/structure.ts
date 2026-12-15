@@ -17,7 +17,7 @@ import { assertExportBundleMatchesPreset } from '../compatibility/target';
 import { glbBundleContent } from '../targets/gltf/bundle';
 import type { BlobResolver, ExportBundle } from '../contract';
 import { createCompactJsonExportFile } from '../json';
-import { validateStructureGltfTarget } from './validate';
+import { gltfValidationTarget, validateExportTarget } from './validate';
 import { exportValidatedGltf } from '../targets/gltf/exporter';
 import { buildGlb } from '../targets/gltf/mesh/glb';
 import { compressGltfWithMeshopt, compressGltfWithMeshoptSync } from '../targets/gltf/mesh/meshopt';
@@ -173,7 +173,14 @@ export async function exportStructureGltfResolved(
   if (isStructureProduct(input)) {
     return exportBakedStructureBundle(input, modelPath, identity, options);
   }
-  const { canonical, validation } = validateStructureGltfTarget(input, modelPath);
+  const { canonical, validation } = validateExportTarget(
+    input,
+    { target: 'glb', modelPath },
+    {
+      ...gltfValidationTarget,
+      snapshot: { path: 'structure.document', errorMessage: 'Structure document snapshot failed.' },
+    },
+  );
   const build = {
     ...identity,
     productHash: sha256Digest(canonicalJsonString(canonical)) as Sha256Digest,

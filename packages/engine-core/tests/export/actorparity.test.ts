@@ -82,17 +82,16 @@ assert.ok(westUv[0] > westUv[2], 'baked mirror flips the face U axis');
 assert.equal(holed.boxUv, false, 'a disabled face cannot be expressed by box UV');
 assert.equal(holed.faces.east.enabled, false);
 
-const adapt = (doc: ProjectDocument) =>
-  adaptProjectForExport(doc, { target: 'bedrock', namespace: 'demo', modelPath: 'parity' });
-
+const parity = { target: 'bedrock', namespace: 'demo', modelPath: 'parity' } as const;
 // Clipless Bedrock bundles omit animation, while GeckoLib 5 requires an empty animation file.
 assert.deepEqual(Object.keys(document.animations), []);
-const bedrockBundle = exportMinecraftBedrock(adapt(document), build);
+const bedrockBundle = exportMinecraftBedrock(document, parity, build);
 assert.deepEqual(bedrockBundle.entrypoints, ['models/entity/parity.geo.json']);
 assert.ok(!bedrockBundle.files.some((file) => file.role === 'animation'));
 
 const geckoBundle = exportGeckoLib5(
-  adaptProjectForExport(document, { target: 'geckolib5', namespace: 'demo', modelPath: 'parity' }),
+  document,
+  { target: 'geckolib5', namespace: 'demo', modelPath: 'parity' },
   build,
 );
 const geckoAnimationPath = 'assets/demo/geckolib/animations/entity/parity.animation.json';
@@ -105,10 +104,10 @@ assert.ok(geckoAnimation?.kind === 'json' && geckoAnimation.role === 'animation'
 assert.deepEqual(JSON.parse(geckoAnimation.text).animations, {});
 
 // #R2-15: visible bounds always emitted, derived from the exported geometry.
-const validated = validateExportTarget(adapt(document), {
+const validated = validateExportTarget(document, parity, {
   profileId: 'minecraft.bedrock',
   errorMessage: 'Bedrock parity validation failed.',
-});
+}).validation;
 const geometry = buildMinecraftGeometry(validated.document, {
   formatVersion: '1.21.0',
   identifier: 'geometry.parity',
@@ -140,7 +139,7 @@ assert.ok(target?.kind === 'cube');
 (target.faces.north as { textureId: string | null }).textureId = secondId;
 assert.throws(
   () =>
-    validateExportTarget(adapt(twoTextures), {
+    validateExportTarget(twoTextures, parity, {
       profileId: 'minecraft.bedrock',
       errorMessage: 'Bedrock parity validation failed.',
     }),
@@ -157,11 +156,12 @@ assert.ok(javaCube?.kind === 'cube');
 assert.throws(
   () =>
     validateExportTarget(
-      adaptProjectForExport(mirroredJava, {
+      mirroredJava,
+      {
         target: 'java_block',
         namespace: 'demo',
         modelPath: 'parity',
-      }),
+      },
       { profileId: 'minecraft.java_block', errorMessage: 'Java parity validation failed.' },
     ),
   (error: unknown) =>
@@ -176,7 +176,7 @@ const actorFindings = (mutate: (cube: Record<string, unknown>) => void) => {
   assert.ok(cube?.kind === 'cube' && cube.boxUv);
   mutate(cube as unknown as Record<string, unknown>);
   try {
-    validateExportTarget(adapt(doc), {
+    validateExportTarget(doc, parity, {
       profileId: 'minecraft.bedrock',
       errorMessage: 'Bedrock parity validation failed.',
     });
@@ -288,11 +288,8 @@ animatedDoc.animations = {
     triggers: {},
   },
 };
-const multiBedrock = exportMinecraftBedrock(
-  adaptProjectForExport(animatedDoc, sampleBedrockInput),
-  build,
-);
-const multiGecko = exportGeckoLib5(adaptProjectForExport(animatedDoc, sampleGeckoInput), build);
+const multiBedrock = exportMinecraftBedrock(animatedDoc, sampleBedrockInput, build);
+const multiGecko = exportGeckoLib5(animatedDoc, sampleGeckoInput, build);
 assert.deepEqual(multiBedrock.entrypoints, [
   'models/entity/fauna/canine/dire_wolf.geo.json',
   'animations/fauna/canine/dire_wolf.animation.json',

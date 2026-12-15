@@ -13,9 +13,8 @@ import {
   parseStructureSource,
   rasterizeTexture,
 } from '../../src';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
-import { exportGltfResolved } from '../../src/export/targets/gltf/exporter';
+import { exportValidatedGltf } from '../../src/export/targets/gltf/exporter';
 import { collapseStructureBatches } from '../../src/export/targets/gltf/structure/structureAtlas';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 
@@ -55,9 +54,13 @@ const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
   if (!opened.ok) return;
   const doc = opened.project.document;
   const texByKey = new Map(Object.values(doc.textures).map((t) => [t.source.key, t]));
-  const adapted = adaptProjectForExport(doc, { target: 'glb', modelPath: 'tideline_heron' });
-  const validated = validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'err' });
-  const bundle = await exportGltfResolved(validated.document, opened.project.build, {
+
+  const validated = validateExportTarget(
+    doc,
+    { target: 'glb', modelPath: 'tideline_heron' },
+    { profileId: 'gltf.2', errorMessage: 'err' },
+  ).validation;
+  const bundle = await exportValidatedGltf(validated, opened.project.build, {
     resolveBlob: async (ref) => {
       const t = texByKey.get(ref.key);
       return t
@@ -98,9 +101,13 @@ const testHeronAndArchiveDrawCalls = async (): Promise<void> => {
       },
     },
   };
-  const hAdapted = adaptProjectForExport(hybridDoc, { target: 'glb', modelPath: 'hybrid' });
-  const hBundle = await exportGltfResolved(
-    validateExportTarget(hAdapted, { profileId: 'gltf.2', errorMessage: 'err' }).document,
+
+  const hBundle = await exportValidatedGltf(
+    validateExportTarget(
+      hybridDoc,
+      { target: 'glb', modelPath: 'hybrid' },
+      { profileId: 'gltf.2', errorMessage: 'err' },
+    ).validation,
     opened.project.build,
     {
       resolveBlob: async (ref) => {
@@ -338,9 +345,13 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
       (f as { uv?: readonly [number, number, number, number] }).uv = [0, 0, 16, 16];
     });
   });
-  const ad = adaptProjectForExport(doc, { target: 'glb', modelPath: 'pbr_diff' });
-  const val = validateExportTarget(ad, { profileId: 'gltf.2', errorMessage: 'err' });
-  const b = await exportGltfResolved(val.document, opened.project.build, {
+
+  const val = validateExportTarget(
+    doc,
+    { target: 'glb', modelPath: 'pbr_diff' },
+    { profileId: 'gltf.2', errorMessage: 'err' },
+  ).validation;
+  const b = await exportValidatedGltf(val, opened.project.build, {
     resolveBlob: async () => ({ bytes: png16, contentType: 'image/png' }),
   });
   const glb = b.files.find((f) => f.kind === 'binary' && f.role === 'model');
@@ -365,9 +376,13 @@ const testScalarPbrDiffAndOversizedAtlasFallback = async (): Promise<void> => {
     tex_a: cloneTex('tex_a', 2048, 2048, 0.5, 0, png2048),
     tex_b: cloneTex('tex_b', 2048, 2048, 0.5, 0, png2048),
   };
-  const bigAd = adaptProjectForExport(bigDoc, { target: 'glb', modelPath: 'big_fb' });
-  const bigVal = validateExportTarget(bigAd, { profileId: 'gltf.2', errorMessage: 'err' });
-  const bigB = await exportGltfResolved(bigVal.document, opened.project.build, {
+
+  const bigVal = validateExportTarget(
+    bigDoc,
+    { target: 'glb', modelPath: 'big_fb' },
+    { profileId: 'gltf.2', errorMessage: 'err' },
+  ).validation;
+  const bigB = await exportValidatedGltf(bigVal, opened.project.build, {
     resolveBlob: async () => ({ bytes: png2048, contentType: 'image/png' }),
   });
   assert.ok(bigB.files.some((f) => f.kind === 'binary' && f.role === 'model'));

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { sealCanonicalTextureRaster } from '../../src/model';
 import { exportMinecraftBedrock } from '../../src/export/targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../../src/export/targets/geckolib5/exporter';
@@ -34,27 +33,30 @@ import { binaryFiles, exportProject } from './fixture';
     composeSpy.mock.resetCalls();
     deflateSpy.mock.resetCalls();
     const ownedBedrock = exportMinecraftBedrock(
-      adaptProjectForExport(sealed.document, {
+      sealed.document,
+      {
         target: 'bedrock',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       sealed.build,
     );
     const ownedGecko = exportGeckoLib5(
-      adaptProjectForExport(sealed.document, {
+      sealed.document,
+      {
         target: 'geckolib5',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       sealed.build,
     );
     const ownedJava = exportMinecraftJavaBlock(
-      adaptProjectForExport(sealed.document, {
+      sealed.document,
+      {
         target: 'java_block',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       sealed.build,
     );
     assert.equal(composeSpy.mock.callCount(), 0, 'compiler-owned rasters skip re-rasterization');
@@ -70,11 +72,12 @@ import { binaryFiles, exportProject } from './fixture';
     composeSpy.mock.resetCalls();
     deflateSpy.mock.resetCalls();
     const bedrock = exportMinecraftBedrock(
-      adaptProjectForExport(coldDoc, {
+      coldDoc,
+      {
         target: 'bedrock',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       sealed.build,
     );
     assert.equal(composeSpy.mock.callCount(), textureCount, 'cold bedrock rasterizes once');
@@ -83,27 +86,30 @@ import { binaryFiles, exportProject } from './fixture';
     deflateSpy.mock.resetCalls();
 
     const bedrockAlias = exportMinecraftBedrock(
-      adaptProjectForExport(coldDoc, {
+      coldDoc,
+      {
         target: 'bedrock',
         namespace: 'ashfox',
         modelPath: 'wolf_alias',
-      }),
+      },
       sealed.build,
     );
     const gecko = exportGeckoLib5(
-      adaptProjectForExport(coldDoc, {
+      coldDoc,
+      {
         target: 'geckolib5',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       sealed.build,
     );
     const java = exportMinecraftJavaBlock(
-      adaptProjectForExport(coldDoc, {
+      coldDoc,
+      {
         target: 'java_block',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       sealed.build,
     );
     assert.equal(composeSpy.mock.callCount(), 0, 'warm Minecraft targets skip rasterization');
@@ -131,11 +137,12 @@ import { binaryFiles, exportProject } from './fixture';
     composeSpy.mock.resetCalls();
     deflateSpy.mock.resetCalls();
     const modifiedBedrock = exportMinecraftBedrock(
-      adaptProjectForExport(modifiedDoc, {
+      modifiedDoc,
+      {
         target: 'bedrock',
         namespace: 'ashfox',
         modelPath: 'wolf',
-      }),
+      },
       modified.build,
     );
     assert.equal(composeSpy.mock.callCount(), textureCount, 'modified source rasterizes fresh');
@@ -145,22 +152,19 @@ import { binaryFiles, exportProject } from './fixture';
     deflateSpy.mock.resetCalls();
 
     // Tampered source hash on an already-cached immutable raster still fails lineage.
-    const tamperedDoc = adaptProjectForExport(coldDoc, {
-      target: 'bedrock',
-      namespace: 'ashfox',
-      modelPath: 'wolf_bad',
-    });
-    const [tid, tex] = Object.entries(tamperedDoc.textures)[0]!;
+    const adapter = { target: 'bedrock', namespace: 'ashfox', modelPath: 'wolf_bad' } as const;
+    const [tid, tex] = Object.entries(coldDoc.textures)[0]!;
     assert.throws(
       () =>
         exportMinecraftBedrock(
           {
-            ...tamperedDoc,
+            ...coldDoc,
             textures: {
-              ...tamperedDoc.textures,
+              ...coldDoc.textures,
               [tid]: { ...tex, source: { ...tex.source, contentHash: 'sha256:0' } },
             },
           },
+          adapter,
           sealed.build,
         ),
       /failed canonical PNG lineage validation/u,
@@ -172,16 +176,16 @@ import { binaryFiles, exportProject } from './fixture';
     // and never admitted to zero-copy reuse.
     const foreignFrozen = deepFreeze(structuredClone(tex.raster!));
     const foreignFrozenDoc = {
-      ...tamperedDoc,
+      ...coldDoc,
       textures: {
-        ...tamperedDoc.textures,
+        ...coldDoc.textures,
         [tid]: { ...tex, raster: foreignFrozen },
       },
     };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       composeSpy.mock.resetCalls();
       deflateSpy.mock.resetCalls();
-      const foreignBundle = exportMinecraftBedrock(foreignFrozenDoc, sealed.build);
+      const foreignBundle = exportMinecraftBedrock(foreignFrozenDoc, adapter, sealed.build);
       assert.equal(
         composeSpy.mock.callCount(),
         1,
@@ -203,12 +207,13 @@ import { binaryFiles, exportProject } from './fixture';
     deflateSpy.mock.resetCalls();
     const firstPartial = exportMinecraftBedrock(
       {
-        ...tamperedDoc,
+        ...coldDoc,
         textures: {
-          ...tamperedDoc.textures,
+          ...coldDoc.textures,
           [tid]: { ...tex, raster: partialRaster, source: { ...tex.source, ...partialSummary } },
         },
       },
+      adapter,
       sealed.build,
     );
     assert.equal(composeSpy.mock.callCount(), 1, 'mutable child rasterizes fresh');
@@ -220,12 +225,13 @@ import { binaryFiles, exportProject } from './fixture';
     deflateSpy.mock.resetCalls();
     const secondPartial = exportMinecraftBedrock(
       {
-        ...tamperedDoc,
+        ...coldDoc,
         textures: {
-          ...tamperedDoc.textures,
+          ...coldDoc.textures,
           [tid]: { ...tex, raster: partialRaster, source: { ...tex.source, ...changedSummary } },
         },
       },
+      adapter,
       sealed.build,
     );
     assert.equal(composeSpy.mock.callCount(), 1, 'mutated raster re-rasterizes');

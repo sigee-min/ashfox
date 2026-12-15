@@ -13,7 +13,6 @@ import {
 } from '../../src';
 import { sliceShowcaseWorkspaceCached } from '../support/showcasecache';
 import { triCountOf, validator } from '../support/structurelod';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { sealCanonicalBoneFrame } from '../../src/model';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
 import { canonicalTextureBytes } from '../../src/export/texture';
@@ -184,8 +183,11 @@ const testCreatureModelsThreeTierLod = async (): Promise<void> => {
     );
     assert.ok(mesh2.indices.length > 0 && mesh2.colors.length === mesh2.positions.length);
 
-    const adapted = adaptProjectForExport(doc, { target: 'glb', modelPath: entryName });
-    const validated = validateExportTarget(adapted, { profileId: 'gltf.2', errorMessage: 'err' });
+    const validated = validateExportTarget(
+      doc,
+      { target: 'glb', modelPath: entryName },
+      { profileId: 'gltf.2', errorMessage: 'err' },
+    ).validation;
     const compiled = buildGltf(validated.document);
     const withLod = attachModelLods(compiled, doc);
     assert.ok(
@@ -232,7 +234,8 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
   const resolveBlob = async (blob: { key: string }) => textures.get(blob.key) ?? null;
 
   const glbBundle = await exportGltfResolved(
-    adaptProjectForExport(doc, { target: 'glb', modelPath: 'tideline_heron' }),
+    doc,
+    { target: 'glb', modelPath: 'tideline_heron' },
     opened.project.build,
     { resolveBlob },
   );
@@ -274,7 +277,8 @@ const testGlbContainerAndMixedLod1 = async (): Promise<void> => {
   const reduced = buildModelLod1Document(hybridDoc);
   for (const cube of pedestal) assert.ok(reduced.scene.nodes[cube.id]);
   const hybridBundle = await exportGltfResolved(
-    adaptProjectForExport(hybridDoc, { target: 'glb', modelPath: 'hybrid' }),
+    hybridDoc,
+    { target: 'glb', modelPath: 'hybrid' },
     opened.project.build,
     { resolveBlob },
   );

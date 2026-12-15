@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
 import { parseGlbContainer, readExportAdapterInput } from '../../src';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { decimateLinearSamples } from '../../src/export/targets/gltf/animation/animDecimate';
 import { TRANSLATION_ERROR } from '../../src/animation/capability/gltfExport';
@@ -268,13 +267,15 @@ const pendingGlb = (async () => {
       },
     ]),
   );
-  const adapted = adaptProjectForExport(
+
+  const bundle = await exportGltfResolved(
     document,
     readExportAdapterInput({ target: 'glb', modelPath: 'f32budget' }),
+    base.build,
+    {
+      resolveBlob: async (blob) => textures.get(blob.key) ?? null,
+    },
   );
-  const bundle = await exportGltfResolved(adapted, base.build, {
-    resolveBlob: async (blob) => textures.get(blob.key) ?? null,
-  });
   const glbFile = bundle.files.find((f) => f.kind === 'binary' && f.path.endsWith('.glb'));
   assert.ok(glbFile?.kind === 'binary', 'expected compiled GLB binary');
 
@@ -443,14 +444,16 @@ const pendingGlb = (async () => {
     ...base.document,
     animations: { [unsolvableClip.id]: unsolvableClip },
   };
-  const unsolvableAdapted = adaptProjectForExport(
-    unsolvableDoc,
-    readExportAdapterInput({ target: 'glb', modelPath: 'f32unsolvable' }),
-  );
+
   await assert.rejects(
-    exportGltfResolved(unsolvableAdapted, base.build, {
-      resolveBlob: async (blob) => textures.get(blob.key) ?? null,
-    }),
+    exportGltfResolved(
+      unsolvableDoc,
+      readExportAdapterInput({ target: 'glb', modelPath: 'f32unsolvable' }),
+      base.build,
+      {
+        resolveBlob: async (blob) => textures.get(blob.key) ?? null,
+      },
+    ),
     (err: unknown) => {
       assert.ok(err instanceof ProjectExportError, 'unsolvable clip must throw ProjectExportError');
       const [finding] = err.findings;

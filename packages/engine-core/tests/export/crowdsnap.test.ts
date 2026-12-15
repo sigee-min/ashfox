@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { gltfValidationTarget, validateExportTarget } from '../../src/export/pipeline/validate';
 import { VALID_ASSET_SOURCE } from '../program/asset/fixture';
 import { exportProject } from './fixture';
@@ -11,7 +10,11 @@ const CROWD_SOURCE = VALID_ASSET_SOURCE.replace(
 assert.notEqual(CROWD_SOURCE, VALID_ASSET_SOURCE, 'Crowd fixture must change the settings.');
 
 const crowd = exportProject(CROWD_SOURCE, 'crowd-export');
-const adapted = adaptProjectForExport(crowd.document, { target: 'glb', modelPath: 'crowd' });
-const { document } = validateExportTarget(adapted, gltfValidationTarget);
+
+const { document } = validateExportTarget(
+  crowd.document,
+  { target: 'glb', modelPath: 'crowd' },
+  gltfValidationTarget,
+).validation;
 assert.equal(document.settings.crowd, true);
 assert.equal(document.settings.crowdFps, 24);

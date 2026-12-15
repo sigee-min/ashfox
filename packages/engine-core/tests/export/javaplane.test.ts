@@ -3,7 +3,6 @@ import { buildMinecraftGeometry } from '../../src/export/minecraft/geometry';
 import { compileGltfPlanePrimitiveData } from '../../src/export/targets/gltf/mesh/plane';
 import { GltfBinaryWriter } from '../../src/export/targets/gltf/mesh/binary';
 import assert from 'node:assert/strict';
-import { adaptProjectForExport } from '../../src/export/adapter';
 import { ProjectExportError } from '../../src/export/contract';
 import { javaPlaneBox, lowerJavaPlaneFace } from '../../src/export/minecraft/javaPlane';
 import { validateExportTarget } from '../../src/export/pipeline/validate';
@@ -176,13 +175,15 @@ const textured = (node: PlaneNode, id: string): PlaneNode => ({
     back: { ...face, textureId, uv: [8, 0, 12, 2] },
   },
 });
-const javaDoc = (doc: ProjectDocument) =>
-  adaptProjectForExport(doc, { target: 'java_block', namespace: 'demo', modelPath: 'plane' });
 const validateJava = (doc: ProjectDocument) =>
-  validateExportTarget(javaDoc(doc), {
-    profileId: 'minecraft.java_block',
-    errorMessage: 'Java plane validation failed.',
-  });
+  validateExportTarget(
+    doc,
+    { target: 'java_block', namespace: 'demo', modelPath: 'plane' },
+    {
+      profileId: 'minecraft.java_block',
+      errorMessage: 'Java plane validation failed.',
+    },
+  ).validation;
 const wall = plane({ normal: [1, 0, 0], uAxis: [0, 1, 0], vAxis: [0, 0, 1] });
 const model = buildMinecraftJavaModel(
   validateJava(withPlanes([textured(floor, 'floor'), textured(wall, 'wall')])).document,

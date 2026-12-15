@@ -1,6 +1,5 @@
 import type { AssetProject } from '../../project/asset';
-import { adaptProjectForExport, type ExportAdaptedDocument } from '../adapter';
-import type { ExportAdapterInput } from '../../project/exportInput';
+import { readExportAdapterInput, type ExportAdapterInput } from '../../project/exportInput';
 import { exportMinecraftBedrock } from '../targets/bedrock/exporter';
 import { exportGeckoLib5 } from '../targets/geckolib5/exporter';
 import { exportGltfResolved } from '../targets/gltf/exporter';
@@ -11,25 +10,7 @@ import { openedDocumentDigest } from '../../commands/workspace/open';
 import { canonicalJsonString } from '../../canonicalJson';
 import { sha256Digest } from '../../provenance/digest';
 import { isFullyFrozen } from '../../immutable';
-import { assertExportBundleMatchesPreset, exportPresetForProfile } from '../compatibility/target';
-
-const compileMinecraftProjectBundle = (
-  document: ExportAdaptedDocument,
-  build: AssetProject['build'],
-): ExportBundle => {
-  switch (document.formatProfile.id) {
-    case 'minecraft.java_block':
-      return exportMinecraftJavaBlock(document, build);
-    case 'minecraft.bedrock':
-      return exportMinecraftBedrock(document, build);
-    case 'minecraft.java.geckolib5':
-      return exportGeckoLib5(document, build);
-    default:
-      throw new Error(
-        `Unsupported export target "${String((document.formatProfile as { id?: string }).id)}".`,
-      );
-  }
-};
+import { assertExportBundleMatchesPreset } from '../compatibility/target';
 
 export async function compileProjectBundleResolved(
   project: AssetProject,
@@ -45,12 +26,13 @@ export async function compileProjectBundleResolved(
   const { document, build } = project;
   if (!isFullyFrozen(document) && sha256Digest(canonicalJsonString(document)) !== digest)
     throw new TypeError('Asset project workspace, entry, and document do not agree.');
-  const adapted = adaptProjectForExport(document, adapter);
-  const requestedPreset = exportPresetForProfile(adapted.formatProfile);
-  const bundle =
-    adapted.formatProfile.id === 'gltf.2'
-      ? await exportGltfResolved(adapted, build, options)
-      : compileMinecraftProjectBundle(adapted, build);
-  assertExportBundleMatchesPreset(requestedPreset, bundle);
+  const input = readExportAdapterInput(adapter);
+  const bundle = await {
+    glb: exportGltfResolved,
+    bedrock: exportMinecraftBedrock,
+    java_block: exportMinecraftJavaBlock,
+    geckolib5: exportGeckoLib5,
+  }[input.target](document, input, build, options);
+  assertExportBundleMatchesPreset(input.target, bundle);
   return bundle;
 }

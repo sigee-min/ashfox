@@ -429,38 +429,35 @@ for (const [depth, leafCount] of [
 // 4. End-to-end validateExportTarget handles deep hierarchies across Java, Bedrock, and glTF.
 {
   const javaValidated = validateExportTarget(
-    adaptProjectForExport(createDeepHierarchyProject(false), {
+    createDeepHierarchyProject(false),
+    {
       target: 'java_block',
       namespace: 'ashfox',
       modelPath: 'deep_java',
-    }),
+    },
     { profileId: 'minecraft.java_block', errorMessage: 'java deep chain failed' },
-  );
+  ).validation;
   assert.equal(javaValidated.profile.id, 'minecraft.java_block');
 
   const bedrockValidated = validateExportTarget(
-    adaptProjectForExport(
-      addBoneAnimation(createDeepHierarchyProject(true), `bone_${CHAIN_DEPTH - 1}`),
-      {
-        target: 'bedrock',
-        namespace: 'ashfox',
-        modelPath: 'deep_actor',
-      },
-    ),
+    addBoneAnimation(createDeepHierarchyProject(true), `bone_${CHAIN_DEPTH - 1}`),
+    {
+      target: 'bedrock',
+      namespace: 'ashfox',
+      modelPath: 'deep_actor',
+    },
     { profileId: 'minecraft.bedrock', errorMessage: 'bedrock deep chain failed' },
-  );
+  ).validation;
   assert.equal(bedrockValidated.profile.id, 'minecraft.bedrock');
 
   const gltfValidated = validateExportTarget(
-    adaptProjectForExport(
-      addBoneAnimation(createDeepHierarchyProject(true), `bone_${CHAIN_DEPTH - 1}`),
-      {
-        target: 'glb',
-        modelPath: 'deep_gltf',
-      },
-    ),
+    addBoneAnimation(createDeepHierarchyProject(true), `bone_${CHAIN_DEPTH - 1}`),
+    {
+      target: 'glb',
+      modelPath: 'deep_gltf',
+    },
     { profileId: 'gltf.2', errorMessage: 'gltf deep chain failed' },
-  );
+  ).validation;
   assert.equal(gltfValidated.profile.id, 'gltf.2');
 }
 
