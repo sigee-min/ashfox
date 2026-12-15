@@ -99,6 +99,7 @@ const THREE_CORE_MODULES: readonly string[] = [
   'worldPointShadows.ts',
   'worldLightRank.ts',
   'worldLights.ts',
+  'worldCascades.ts',
   'worldAtmo.ts',
   'worldGradeLut.ts',
   'worldPostDraw.ts',

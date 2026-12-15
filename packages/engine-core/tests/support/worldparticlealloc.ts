@@ -26,9 +26,6 @@ type SamplingProfile = {
   readonly head: SamplingNode;
   readonly samples: readonly { readonly size: number; readonly nodeId: number }[];
 };
-const ALLOCATION_ALLOWLIST = [
-  '/node_modules/three/examples/jsm/csm/CSM.js', // temporary until #1229
-];
 type AllocationSite = {
   readonly modulePath: string;
   readonly name: string;
@@ -45,8 +42,7 @@ const collectWorldUpdateIds = (
   const fn = node.callFrame.functionName;
   const nextUpdate =
     inUpdate || (url.endsWith('/packages/library/sdk/three/core/world.ts') && fn === 'update');
-  // Native frames (including Math.min/max/sqrt) have no URL: attribute them to their caller's
-  // module, but never exempt callees that have a module of their own.
+  // Native frames inherit the caller's module for diagnostic attribution.
   const modulePath = url || ownerModule;
   const nextProbe = inProbe || (url.endsWith('/worldparticlealloc.ts') && fn === 'allocationProbe');
   if (nextUpdate) {
@@ -60,7 +56,7 @@ const collectWorldUpdateIds = (
 const summarizeAllocationProfile = (profile: SamplingProfile) => {
   const ids = new Map<number, AllocationSite>();
   collectWorldUpdateIds(profile.head, false, '', false, ids);
-  let addonBytes = 0;
+  let totalBytes = 0;
   let particleBytes = 0;
   let probeBytes = 0;
   const bySite = new Map<string, number>();
@@ -68,17 +64,14 @@ const summarizeAllocationProfile = (profile: SamplingProfile) => {
     const site = ids.get(sample.nodeId);
     if (!site) continue;
     if (site.inProbe) probeBytes += sample.size;
-    if (ALLOCATION_ALLOWLIST.some((path) => site.modulePath.endsWith(path))) {
-      addonBytes += sample.size;
-    } else {
-      if (site.modulePath.endsWith('/packages/library/sdk/three/core/worldParticles.ts')) {
-        particleBytes += sample.size;
-      }
-      const key = `${site.modulePath}:${site.name}`;
-      bySite.set(key, (bySite.get(key) ?? 0) + sample.size);
+    totalBytes += sample.size;
+    if (site.modulePath.endsWith('/packages/library/sdk/three/core/worldParticles.ts')) {
+      particleBytes += sample.size;
     }
+    const key = `${site.modulePath}:${site.name}`;
+    bySite.set(key, (bySite.get(key) ?? 0) + sample.size);
   }
-  return { addonBytes, particleBytes, probeBytes, bySite };
+  return { totalBytes, particleBytes, probeBytes, bySite };
 };
 
 // Deterministic ownership regression: only the SDK world update subtree counts.
@@ -111,7 +104,9 @@ const testAllocationAttribution = (): void => {
   }));
   const measured = summarizeAllocationProfile({ head, samples });
   assert.equal(measured.particleBytes, 48, 'direct particle and native child allocations count');
-  assert.equal(measured.addonBytes, 32, 'CSM and its native child retain their owner');
+  assert.equal(measured.totalBytes, 144, 'every sample under world.update counts');
+  assert.equal(measured.bySite.get(addon + ':update'), 16);
+  assert.equal(measured.bySite.get(addon + ':sqrt'), 16);
   assert.equal(measured.probeBytes, 32, 'positive control counts its own descendants');
   assert.equal(measured.bySite.get('/three/math.js:min'), 16);
   assert.equal(measured.bySite.has(particle + ':syncParticleBuckets'), true);
@@ -342,7 +337,7 @@ const assertTransientControls = async (
 
 const assertIntegratedBudget = (integratedAlloc: Awaited<ReturnType<MeasureAllocation>>): void => {
   console.log(
-    `integrated world.update over ${INTEGRATED_FRAMES} frames: vendored CSM addon ${integratedAlloc.addonBytes} B (reported only), particle-owned ${integratedAlloc.particleBytes} B`,
+    `integrated world.update over ${INTEGRATED_FRAMES} frames: total ${integratedAlloc.totalBytes / INTEGRATED_FRAMES} B/frame, particle-owned ${integratedAlloc.particleBytes} B`,
   );
   const particleSites = [...integratedAlloc.bySite].filter(([site]) =>
     site.includes('/packages/library/sdk/three/core/worldParticles.ts:'),
@@ -352,12 +347,14 @@ const assertIntegratedBudget = (integratedAlloc: Awaited<ReturnType<MeasureAlloc
     0,
     `zero particle-owned allocations (${particleSites.map(([site, bytes]) => `${site}=${bytes}B`).join(', ')})`,
   );
-  for (const [site, bytes] of integratedAlloc.bySite) {
-    assert.ok(
-      bytes <= INTEGRATED_FRAMES * 16 * 1024,
-      `integrated world.update ${site}: ${bytes / INTEGRATED_FRAMES} B/frame <= 16 KiB/frame`,
-    );
-  }
+  const cascadeSites = [...integratedAlloc.bySite].filter(([site]) =>
+    site.includes('/three/core/worldCascades.ts:'),
+  );
+  assert.deepEqual(cascadeSites, [], 'zero cascade-owned allocations');
+  assert.ok(
+    integratedAlloc.totalBytes <= INTEGRATED_FRAMES * 16 * 1024,
+    'whole world.update exceeds 16 KiB/frame',
+  );
 };
 
 const testIntegratedZeroAlloc = async (densest: Fixture): Promise<void> => {
