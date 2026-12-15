@@ -1,4 +1,5 @@
-import { testStructureCatalog } from '../support/look';
+import { surfaceWorld } from '../support/worldsurfaces';
+import { testBridgeProfiles, testStructureCatalog } from '../support/look';
 import { resolveWorldStructures } from '../../src/compiler/directory/world';
 import { parseWorldSource } from '../../src/project/world';
 import { storefront } from '../support/district';
@@ -167,6 +168,7 @@ const buildFixture = (includeRoadBlockingPiers: boolean) => {
 
   return {
     input: {
+      roadBindings: testBridgeProfiles.roadBindings,
       rejectFoundation: (actual: string, expected: string): never => {
         throw new RangeError(`${expected}: ${actual}`);
       },
@@ -338,7 +340,7 @@ for (const fixture of [
   assert.equal(emitted, 0);
 }
 
-const compileStorefronts = (alias: string) => {
+const compileStorefronts = (alias: string, custom?: ReturnType<typeof surfaceWorld>) => {
   const file = 'worlds/shops.ashfox';
   const settlement = (name: string, x: number, facing: string, offset: string) => `
     settlement ${name} {
@@ -362,7 +364,13 @@ const compileStorefronts = (alias: string) => {
   // Serialization enumerates keys once. Rebuilding a door-step map would scan values per settlement.
   const keys = mock.method(imports, 'keys');
   const values = mock.method(imports, 'values');
-  const world = compileWithStdLook(unit, { file, structures: imports });
+  const world = compileWithStdLook(
+    unit,
+    { file, structures: imports },
+    undefined,
+    custom?.profiles,
+    custom?.surfaces,
+  );
   const imported = imports.get(alias)!;
   const { distantProxy, facadeTrim, ...store } = world.structures!.store!;
   assert.equal(store.grid, imported.grid);
@@ -399,4 +407,56 @@ assert.deepEqual(renamed.blocks, original.blocks);
 assert.deepEqual(renamed.facadeTrim, original.facadeTrim);
 assert.equal(original.scans, 1);
 assert.equal(renamed.scans, 1);
+const masonry = surfaceWorld('port');
+const shops = compileStorefronts('store', masonry);
+assert.deepEqual(
+  shops.blocks,
+  original.blocks!.map((b) => (b.tile === 'bridge_arch' ? { ...b, tile: 'arch_port' } : b)),
+);
+assert.equal(
+  shops.blocks!.filter(
+    (b) =>
+      b.ownerId?.endsWith('.shop') &&
+      b.kind === 'staircase' &&
+      b.shape === 'stair' &&
+      b.tile === 'arch_port',
+  ).length,
+  2,
+);
+const port = rampartSettlement(
+  [
+    [0, 0],
+    [2, 0],
+  ],
+  0,
+);
+const walls = compileWorldCivilBlocks({
+  ...buildFixture(false).input,
+  roads: [],
+  roadBindings: masonry.profiles.roadBindings,
+  settlements: [
+    {
+      ...port,
+      village: {
+        ...port.village!,
+        retainingWalls: (['quay', 'masonry'] as const).map((style, z) => ({
+          id: style,
+          style,
+          start: [0, z],
+          end: [2, z],
+          topY: 5,
+          bottomY: 2,
+          thickness: 1,
+        })),
+      },
+    },
+  ],
+});
+for (const [id, tile] of [
+  ['quay', 'arch_port'],
+  ['masonry', 'stone_brick'],
+]) {
+  const blocks = walls.civilBlocks.filter((b) => b.ownerId === id);
+  assert.ok(blocks.length && blocks.every((b) => b.tile === tile));
+}
 console.log('civilblocks tests ok');

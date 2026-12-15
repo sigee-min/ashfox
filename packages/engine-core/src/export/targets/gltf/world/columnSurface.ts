@@ -61,6 +61,7 @@ export const resolveColumnSurface = (
     const strip = hf.roadTiles?.[idx];
     if (strip && strip.code === hf.roadSurface[idx]) return tileResult(strip.tile, true);
     const resolved = resolveTerrainOrRoadCell(
+      hf.roadBindings,
       hf.biomeProfiles[rawBiome]!,
       roadVal,
       hf.roadSurface[idx]!,

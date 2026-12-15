@@ -1,3 +1,7 @@
+import { surfaceWorld } from '../support/worldsurfaces';
+import { appendOuterHorizonRings } from '../../src/export/targets/gltf/world/worldLodRing';
+import { sourceTable } from '../../src/export/targets/gltf/world/surfaceRegistry';
+import { createTerrainMeshBuffers } from '../../src/export/targets/gltf/world/worldBuffer';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { WorldProduct } from '../../src/compiler/world';
@@ -30,6 +34,59 @@ world coarse_seam {
     'coarse_seam.ashfox',
   ),
 );
+
+const outerSlot = ({ profiles, surfaces }: ReturnType<typeof surfaceWorld>, altitude: number) => {
+  const hf = world.heightfield;
+  const owner: WorldProduct = {
+    ...world,
+    surfaces,
+    heightfield: {
+      ...hf,
+      heights: new Float32Array(hf.heights.length).fill(20),
+      oceanFloor: 20,
+      seaLevel: 20 - altitude,
+      biomes: new Uint8Array(hf.biomes.length),
+      biomeProfiles: profiles.biomes,
+      climateProfiles: profiles.climates,
+      primaryClimate: profiles.primary,
+      roadBindings: profiles.roadBindings,
+    },
+  };
+  const dst: Parameters<typeof appendOuterHorizonRings>[1] = {
+    positions: [],
+    normals: [],
+    indices: [],
+    entries: [],
+    water: { ...createTerrainMeshBuffers(), colors: [], depth: [], cascade: [] },
+  };
+  appendOuterHorizonRings(owner, dst);
+  const vertex = dst.positions.findIndex(
+    (x, i) => i % 3 === 0 && x === -80 && dst.positions[i + 2] === 0 && dst.normals[i + 1] === 1,
+  );
+  assert.ok(vertex >= 0);
+  assert.equal(dst.positions[vertex + 1], 20);
+  return { slot: dst.entries[vertex / 3], index: sourceTable(owner).index };
+};
+const coast = surfaceWorld('bay');
+const inland = surfaceWorld('lake', (s) => s.replaceAll('shore = beach_sand;', ''));
+const alternate = surfaceWorld('delta', (s) =>
+  s
+    .replace('primary = TemperateClimate;', 'primary = TundraClimate;')
+    .replace('shore = beach_sand;', 'shore = temperate_grass;'),
+);
+for (const [fixture, alt, tile] of [
+  [coast, -1, 'riverbed_pebble'],
+  [coast, -0.99, 'sand_bay'],
+  [coast, 1, 'sand_bay'],
+  [inland, 1, 'riverbed_pebble'],
+  [alternate, 1, 'grass_top'],
+  [coast, 2.5, 'sand_bay'],
+] as const) {
+  const { slot, index } = outerSlot(fixture, alt);
+  assert.equal(slot, index(tile));
+}
+const above = outerSlot(coast, 2.51);
+assert.notEqual(above.slot, above.index('sand_bay'));
 
 const bridgeZ = -24;
 const bridgeY =

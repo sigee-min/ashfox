@@ -1,3 +1,4 @@
+import type { RoadBindings } from '../../../../compiler/world/biomeProfiles';
 import { roadSurfaceAt } from '../../../../compiler/world/roadSurface';
 import type { WorldHeightfield } from '../../../../compiler/world/contract';
 
@@ -64,14 +65,22 @@ export const classifyWaterBand = (depth: number, shore: boolean): number => {
 export const ROAD_CROSS_SECTION_MIN_MASK = 0.36;
 
 const classifyRoadCrossSection = (
+  bindings: RoadBindings,
   roadMaskVal: number,
   roadSurfaceIdx: number,
 ): { readonly tile: string; readonly topRot90: boolean } | null => {
   const profile = roadSurfaceAt(roadSurfaceIdx).section;
   if (roadMaskVal >= profile.coreMin) {
-    return { tile: profile.coreTile, topRot90: profile.topRot90 === true };
+    return {
+      tile: 'base' in profile ? profile.coreTile : bindings[profile.coreTile],
+      topRot90: profile.topRot90 === true,
+    };
   }
-  if (roadMaskVal >= profile.edgeMin) return { tile: profile.edgeTile, topRot90: false };
+  if (roadMaskVal >= profile.edgeMin)
+    return {
+      tile: 'base' in profile ? profile.edgeTile : bindings[profile.edgeTile],
+      topRot90: false,
+    };
   return null;
 };
 
@@ -99,12 +108,13 @@ export const tileResult = (tile: string, isRoad = false, topRot90 = false): Cell
 };
 
 export const resolveTerrainOrRoadCell = (
+  bindings: RoadBindings,
   profile: WorldHeightfield['biomeProfiles'][number],
   roadMaskVal: number,
   roadSurfaceIdx: number,
 ): CellSurfaceResult => {
   if (roadMaskVal >= ROAD_CROSS_SECTION_MIN_MASK) {
-    const classified = classifyRoadCrossSection(roadMaskVal, roadSurfaceIdx);
+    const classified = classifyRoadCrossSection(bindings, roadMaskVal, roadSurfaceIdx);
     if (classified) return tileResult(classified.tile, true, classified.topRot90);
   }
   return { tile: profile.base, slot: profile.slot, isRoad: false };

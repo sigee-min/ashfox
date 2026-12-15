@@ -85,6 +85,7 @@ const verifyPaint = () => {
     gradeBridgeApproaches([road], [deck(0)], unconstrained(road), grid);
     const at = (i: number) =>
       resolveTerrainOrRoadCell(
+        testBridgeProfiles.roadBindings,
         testBridgeProfiles.biomes[0]!,
         grid.roadMask[i]!,
         grid.roadSurface[i]!,

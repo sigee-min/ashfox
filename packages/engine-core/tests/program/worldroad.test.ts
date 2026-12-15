@@ -205,7 +205,12 @@ world voxel_road_probe {
   }
 
   const tile = (mask: number, code: number) =>
-    resolveTerrainOrRoadCell(testBridgeProfiles.biomes[2]!, mask, code).tile;
+    resolveTerrainOrRoadCell(
+      testBridgeProfiles.roadBindings,
+      testBridgeProfiles.biomes[2]!,
+      mask,
+      code,
+    ).tile;
   assert.equal(tile(1, 0), 'cobble_road');
   assert.equal(tile(0.45, 0), 'bridge_arch');
   assert.equal(tile(0.25, 0), 'grass_top');

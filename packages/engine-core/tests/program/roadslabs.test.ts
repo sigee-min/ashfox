@@ -1,3 +1,4 @@
+import { surfaceWorld } from '../support/worldsurfaces';
 import { testBridgeProfiles } from '../support/look';
 import assert from 'node:assert/strict';
 import type {
@@ -19,6 +20,8 @@ const emit = (
   bridges: readonly WorldCompiledBridge[],
   settlements: readonly WorldCompiledSettlement[],
   occupied = new Set<string>(),
+  roadBindings = testBridgeProfiles.roadBindings,
+  code = 1,
 ) => {
   const stairs: WorldZ3VoxelStep[] = [];
   const shoulders: WorldZ3BlockColumn[] = [];
@@ -46,7 +49,8 @@ const emit = (
         },
       ],
       roadMask: new Float32Array(count).fill(1),
-      roadSurface: new Uint8Array(count).fill(1),
+      roadBindings,
+      roadSurface: new Uint8Array(count).fill(code),
       riverMask: new Float32Array(count),
       waterLevel: new Float32Array(count),
       seaLevel: 0,
@@ -115,6 +119,18 @@ const exhaustive = (b: WorldCompiledBridge, p: WorldCompiledPlacement) => {
 };
 
 const clear = emit([], []);
+const { roadBindings } = surfaceWorld('hill').profiles;
+for (const [code, tile] of [
+  [2, 'arch_hill'],
+  [4, 'sand_hill'],
+] as const) {
+  const hill = emit([], [], new Set(), roadBindings, code);
+  assert.ok(hill.blocks.some((b) => b.tile === tile));
+  assert.deepEqual(
+    hill.blocks,
+    clear.blocks.map((b) => (b.tile === 'dirt_path' ? { ...b, tile } : b)),
+  );
+}
 assert.ok(clear.stairs.length > 100);
 for (const facingDeg of [0, 90, 180, 270] as const) {
   const p = { ...house, facingDeg };

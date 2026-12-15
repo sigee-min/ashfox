@@ -95,6 +95,7 @@ const smokePosition = (grid: StructureGrid) => {
       moisture: samples(),
       climates: new Uint8Array(9),
       biomeProfiles: testBridgeProfiles.biomes,
+      roadBindings: testBridgeProfiles.roadBindings,
       climateProfiles: testBridgeProfiles.climates,
       primaryClimate: testBridgeProfiles.primary,
       biomes: new Uint8Array(9),

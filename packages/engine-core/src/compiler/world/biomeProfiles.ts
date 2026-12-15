@@ -5,6 +5,14 @@ import { ZERO_SPAN } from './presetScope';
 import type { RecordEntry, RecordRegistry } from '../../project/stdlib/records';
 import { SourceFailureError } from '../../project/source/failure';
 
+import { ROAD_TILE_ROLES, ROAD_SURFACES } from '../../../../library/sdk/spec/roadSurfaces';
+import type { RegisteredTile } from './contractWorldEnv';
+
+export const surfaceTile = (records: RecordRegistry, file: string, id: string) => {
+  const row = records.get('surface', { file, id });
+  return (row.value.tiles[0] ?? row.id) as RegisteredTile;
+};
+
 type Rule = RecordEntry<'terrain_rule'>['value'];
 const invalid = (file: string, message: string): never => {
   throw new SourceFailureError([{ file, code: 'world.biome', message }]);
@@ -52,10 +60,7 @@ const gridOrder = <S extends 'biome' | 'climate_profile'>(
   return entries;
 };
 const resolveBiomes = (records: RecordRegistry, rows: readonly RecordEntry<'biome'>[]) => {
-  const tile = (file: string, id: string) => {
-    const row = records.get('surface', { file, id });
-    return row.value.tiles[0] ?? row.id;
-  };
+  const tile = (file: string, id: string) => surfaceTile(records, file, id);
   const decode = (file: string, rows: readonly Rule[]) =>
     rows.map(({ surface, when }) => {
       validate(file, when);
@@ -150,9 +155,23 @@ export const resolveTerrain = (records: RecordRegistry) => {
   const labels = climates.map((c) => c.label);
   if (new Set(labels).size !== labels.length) invalid(file, 'Duplicate climate label');
   const primary = rows.indexOf(records.get('climate_profile', { file, id: value.primary }));
-  return { biomes, climates, labels, primary, ranges };
+  const roadTile = (role: 'arch' | 'sand') => {
+    const rule = records.get('terrain_rule', { file, id: 'road_' + role });
+    if (rule.value.when) invalid(rule.file, 'Expected unconditional road surface for ' + role);
+    return surfaceTile(records, rule.file, rule.value.surface);
+  };
+  const roadBindings = {
+    ...ROAD_TILE_ROLES,
+    arch: roadTile('arch'),
+    sand: roadTile('sand'),
+  } as const;
+  // Lane profiles select a byte code by their core tile.
+  const cores = Object.values(ROAD_SURFACES).map(({ coreTile }) => roadBindings[coreTile]);
+  if (new Set(cores).size !== cores.length) invalid(file, 'Ambiguous road core surface');
+  return { biomes, climates, labels, primary, ranges, roadBindings };
 };
 export type TerrainProfiles = ReturnType<typeof resolveTerrain>;
+export type RoadBindings = TerrainProfiles['roadBindings'];
 
 export const validateTerrain = (
   profiles: TerrainProfiles,
